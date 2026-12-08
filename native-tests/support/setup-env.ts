@@ -31,6 +31,9 @@ jest.mock('expo-linking', () => ({
 jest.mock('react-native/Libraries/AppState/AppState', () => require('./fakes').appStateFake());
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
+// The glass's light is a Skia shader (an ES-module package with a native canvas): under jest it draws
+// nothing. The glass around it — the frost, fills, press scale — renders as on a phone.
+jest.mock('@/ui/glass/glass-light', () => ({ GlassLight: () => null }));
 
 // Native modules. jest-expo registers every Expo native module with methods that resolve to `undefined`
 // — including `addListener`, which on a phone returns a subscription. Each module is re-registered as a
