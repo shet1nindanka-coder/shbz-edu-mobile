@@ -48,7 +48,7 @@ import { TeacherActionsSheet, type TeacherAction } from './accounts/teacher-acti
 import { TeacherRow } from './accounts/teacher-row';
 import { useCreateAccountForm } from './accounts/use-create-account-form';
 import { ListSlice } from './list-slice';
-import { ListToolbar } from './list-toolbar';
+import { ListToolbar } from '@/components/list-toolbar';
 
 type PageNotice = { tone: 'success' | 'error'; text: string };
 

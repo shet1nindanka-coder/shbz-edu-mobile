@@ -8,7 +8,7 @@ import { JOURNAL_DEFAULT_DAYS, JOURNAL_MAX, JOURNAL_PERIODS, JOURNAL_STEP, group
 import { zonedDayNumber, zonedYear, type DisplayZone } from '@/domain/time-zone';
 import { format, plural, type Dictionary } from '@/lib/i18n';
 
-import { chipsOf, type ToolbarChip, type ToolbarGroup } from '../list-toolbar-logic';
+import { chipsOf, type ToolbarChip, type ToolbarGroup } from '@/components/list-toolbar/logic';
 
 type JournalDict = Dictionary['planner']['journal'];
 

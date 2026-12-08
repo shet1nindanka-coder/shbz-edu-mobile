@@ -21,7 +21,7 @@ import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, EmptyState, IconButton, LoadingState, Notice, Panel, Panels, Screen, SectionCaption, Text } from '@/ui';
 
 import { ListSlice } from './list-slice';
-import { ListToolbar } from './list-toolbar';
+import { ListToolbar } from '@/components/list-toolbar';
 import { JournalDetailBody } from './panel/journal-detail-body';
 import { JournalDetailSheet } from './panel/journal-detail-sheet';
 import { JournalEntryCard } from './panel/journal-entry-card';

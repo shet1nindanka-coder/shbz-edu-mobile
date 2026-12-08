@@ -5,7 +5,7 @@
 import type { StudentListQuery, StudentListScope } from '@/api/types';
 import { STUDENT_LIST_MAX, STUDENT_LIST_STEP } from '@/domain/student-list';
 import { format, type Dictionary } from '@/lib/i18n';
-import type { ToolbarChip, ToolbarGroup } from '@/screens/developer/list-toolbar-logic';
+import type { ToolbarChip, ToolbarGroup } from '@/components/list-toolbar/logic';
 
 type StudentsDict = Dictionary['students'];
 

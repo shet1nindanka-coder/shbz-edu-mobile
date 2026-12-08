@@ -10,7 +10,7 @@ import type { DisplayZone } from '@/domain/time-zone';
 import { format, plural, type Dictionary } from '@/lib/i18n';
 import { canSubmitStudentForm } from '@/screens/teacher/students/account-form';
 
-import { chipsOf, type ToolbarChip, type ToolbarGroup } from '../list-toolbar-logic';
+import { chipsOf, type ToolbarChip, type ToolbarGroup } from '@/components/list-toolbar/logic';
 
 type StudentsDict = Dictionary['students'];
 

@@ -24,7 +24,7 @@ import {
   withRole,
   type AccountListState,
 } from "../src/screens/developer/accounts/accounts-logic";
-import { chipsOf } from "../src/screens/developer/list-toolbar-logic";
+import { chipsOf } from "../src/components/list-toolbar/logic";
 
 const ru = getDictionary("ru").students;
 const en = getDictionary("en").students;

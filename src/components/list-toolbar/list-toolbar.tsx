@@ -5,7 +5,7 @@ import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Button, Icon, IconButton, PressableScale, Text, TextField, chipColors } from '@/ui';
 
-import { TOOLBAR_SEARCH_DEBOUNCE_MS, type ToolbarChip, type ToolbarGroup } from './list-toolbar-logic';
+import { TOOLBAR_SEARCH_DEBOUNCE_MS, type ToolbarChip, type ToolbarGroup } from './logic';
 
 export type ListToolbarSearch = {
   value: string;

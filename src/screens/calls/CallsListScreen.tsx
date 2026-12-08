@@ -8,7 +8,7 @@ import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type AppLink, type ScreenParams } from '@/navigation';
 import { useCurrentUser } from '@/providers';
-import { ListToolbar } from '@/screens/developer/list-toolbar';
+import { ListToolbar } from '@/components/list-toolbar';
 import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
 import {
   INITIAL_STUDENT_LIST,

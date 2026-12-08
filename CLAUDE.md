@@ -79,8 +79,11 @@ src/ui/             Reusable primitives (Text, Button, Card, Input, Segmented, S
                     Badge, StatusBadge, ProgressBar, Skeleton, EmptyState, Screen, AppBar…).
 src/components/     Shared composites and hooks used by several areas: math (MathContent), files (FileCard,
                     FileViewer, PhotoGrid), retry-wait (useRetryWait, RetryWaitLine), load-failure (LoadFailure),
-                    undo-toast, date-time, action-sheet, lessons (handout), progress-history. A helper that two
-                    areas need goes here (or to src/domain / src/services), never into one area's folder.
+                    undo-toast, date-time, action-sheet, lessons (handout), progress-history, list-toolbar
+                    (ListToolbar — the one search pattern: search + «что показано» sheet + chips; pure rules in
+                    `list-toolbar/logic`), month-calendar (MonthCalendar — the month of every «Расписание»; each
+                    area builds its own weeks). A helper that two areas need goes here (or to src/domain /
+                    src/services), never into one area's folder.
 src/services/       Device services: session (secure storage), preferences, biometrics, notifications,
                     files, photos (camera / gallery / document pickers), network/offline, realtime, query
                     (QueryClient offline rules, pending writes, mergeQueryData), clock, keep-awake. Each hides
