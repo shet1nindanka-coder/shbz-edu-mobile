@@ -69,6 +69,8 @@ export function IconButton({
       disabled={disabled}
       onPress={onPress}
       hitSlop={hitSlopFor(width, height)}
+      // Glass answers a press itself: it grows under the finger and springs back (Glisse's touch feel).
+      scaleTo={variant === 'glass' ? 1 : undefined}
       testID={testID}
       style={[
         styles.base,
@@ -85,13 +87,12 @@ export function IconButton({
           : variant === 'circle'
             ? { borderColor: c.outlineHover }
             : variant === 'glass'
-              ? { opacity: 0.7 }
+              ? null
               : { backgroundColor: c.tabHover }
       }
     >
-      {({ pressed }) => (
-        <>
-          {variant === 'glass' ? <Glass style={styles.glassFill} /> : null}
+      {({ pressed }) => {
+        const glyph = (
           <View style={variant === 'danger' && !pressed ? styles.dimmed : null}>
             <Icon
               name={icon}
@@ -112,9 +113,21 @@ export function IconButton({
               }
             />
           </View>
-          {badge ? <CountBadge count={badge} style={styles.badge} /> : null}
-        </>
-      )}
+        );
+        return (
+          <>
+            {variant === 'glass' ? (
+              // The icon lies on the glass and grows with it when the glass answers the finger.
+              <Glass interactive style={styles.glassFill} contentStyle={styles.glassContent}>
+                {glyph}
+              </Glass>
+            ) : (
+              glyph
+            )}
+            {badge ? <CountBadge count={badge} style={styles.badge} /> : null}
+          </>
+        );
+      }}
     </PressableScale>
   );
 }
@@ -131,6 +144,7 @@ const useStyles = makeStyles((t) => ({
   circleActive: { borderRadius: t.radii.md, backgroundColor: t.colors.soft2, borderColor: t.colors.textStrong },
   glass: { borderWidth: 0 },
   glassFill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
+  glassContent: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   raised: { backgroundColor: t.colors.cardBg, borderColor: t.colors.line2 },
   // The remove glyph is quiet until touched (opacity 0.55 → 1 on the site).
   dimmed: { opacity: 0.55 },

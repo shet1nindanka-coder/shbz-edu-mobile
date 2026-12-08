@@ -6,7 +6,7 @@ scales, components, the dock, screen layouts. The specs still rule on behaviour,
 the site, limits and error codes.
 
 The feel: light and simple, like Telegram. A light-grey page, white borderless cards with a soft shadow,
-one accent, glass only on navigation.
+one accent, liquid glass only on navigation and controls.
 
 ## 1. Rules that come from the owner's remarks — do not undo them
 
@@ -89,14 +89,33 @@ All tokens live in `src/theme/colors.ts` (values of the mockups' `a.css`). Read 
 | red | `#fbe9ea` / `#a8262f` / `#c2313c` | `#3a1a1e` / `#ff8f97` / `#ff6b75` | «нужна помощь» |
 | streak | `#fff1e0` / `#8a4a00`, flame `#f2922e` | `#33230f` / `#ffb561` | «огонёк» |
 | `glass` / `glassLine` | `rgba(255,255,255,.62)` / `.9` | `rgba(30,33,38,.6)` / `rgba(255,255,255,.14)` | dock, round header buttons |
+| `glassClear` / `glassPressed` | `rgba(255,255,255,.14)` / `rgba(236,236,240,.85)` | `rgba(255,255,255,.12)` / `rgba(70,70,70,.62)` | lenses (dock, switch, segment), pressed glass |
+| `glassSurface` / `glassEdge` | `rgba(250,250,252,.86)` / `rgba(0,0,0,.08)` | `rgba(28,28,31,.86)` / `rgba(255,255,255,.08)` | sheets, dialogs, menus / the 0.5 pt edge line |
 
 **One accent:** the mint gradient `#5ac8ea → #36e0a4` (`gradients.accent`) — only for the main action
 and for progress (primary button, progress fill, switch "on", the avatar of the signed-in user, the icon
 tile of a screen's main card).
 
-**Glass** (`<Glass>`): translucent fill over a blurred backdrop (`expo-blur`), a light rim, a deep soft
-shadow. Navigation only — the dock and the round header buttons. Android gets a nearly opaque fill
-instead of a blur.
+**Liquid glass** (`<Glass>`, `src/ui/glass/`; owner's decision of 08.12.2026, after Glisse —
+glisse.kelvinzhang.ca, Apple's Liquid Glass for the web). One material with the props of Glisse / SwiftUI:
+`variant` (none — the glass of controls; `regular` frosted; `clear` see-through; `surface` — the heavier
+glass of sheets, dialogs and menus), `interactive` (lit under the finger, grown by 15 pt, stretched along
+a drag, sprung back), `tint`, `lit` (lit from outside, e.g. a carried lens).
+
+- **iOS 26+** — the system draws it (`expo-glass-effect` `GlassView`): it really bends what is behind it.
+- **Elsewhere** — a frost (`expo-blur`; Android blurs only over the screens' `BlurTargetView`, i.e. the
+  dock — glass inside a screen cannot blur its own container and keeps a near-opaque fill) under the glass's
+  own light, drawn by a Skia shader ported from Glisse (`optics.ts`, tests `tests/glass-optics.test.ts`):
+  a rim lit from the upper left and its echo from the lower right, the 0.5 pt edge line, a glow inside the
+  lit sides, a faint split of colour at the bevel, the light under a finger. React Native gives a shader no
+  access to the views behind the glass, so this glass lights and frosts but does not bend them. The web
+  build draws the same light with CSS.
+- «Reduce transparency» (iOS) — a near-opaque fill, no light.
+
+**Where:** the dock and its lens (white drop at rest; carried by a finger it turns into clear glass),
+the round header buttons (interactive), every bottom sheet (so dialogs and menus too — `surface`), the
+switch knob while held, the segmented thumb while it travels. **Never** cards, rows, fields or the main
+action: the paper stays paper.
 
 **Shadows** (`theme.shadows`): `card` (cards), `glass`, `popover` (sheets, the search panel),
 `accentGlow` (primary button), `segment`, `lens`.

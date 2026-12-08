@@ -49,11 +49,17 @@ export const lightColors = {
   redSolid: '#c2313c',
   redBorder: CLEAR,
 
-  // ── glass: navigation only (dock, round header buttons) ──
+  // ── glass: navigation and controls (dock, header buttons, sheets, menus, switch and segment thumbs) ──
   glass: 'rgba(255, 255, 255, 0.62)',
   /** Glass without a blur behind it (Android, reduced transparency): nearly opaque. */
   glassSolid: 'rgba(255, 255, 255, 0.92)',
   glassLine: 'rgba(255, 255, 255, 0.9)',
+  /** Liquid glass (Glisse values): see-through «clear», pressed, the heavier surface of sheets and menus. */
+  glassClear: 'rgba(255, 255, 255, 0.14)',
+  glassPressed: 'rgba(236, 236, 240, 0.85)',
+  glassSurface: 'rgba(250, 250, 252, 0.86)',
+  /** The 0.5 pt edge line under the rim's light. */
+  glassEdge: 'rgba(0, 0, 0, 0.08)',
   glow1: 'rgba(90, 200, 234, 0.36)',
   glow2: 'rgba(54, 224, 164, 0.2)',
   lensTop: 'rgba(255, 255, 255, 0.97)',
@@ -170,6 +176,10 @@ export const darkColors: ThemeColors = {
   glass: 'rgba(30, 33, 38, 0.6)',
   glassSolid: 'rgba(30, 33, 38, 0.94)',
   glassLine: 'rgba(255, 255, 255, 0.14)',
+  glassClear: 'rgba(255, 255, 255, 0.12)',
+  glassPressed: 'rgba(70, 70, 70, 0.62)',
+  glassSurface: 'rgba(28, 28, 31, 0.86)',
+  glassEdge: 'rgba(255, 255, 255, 0.08)',
   glow1: 'rgba(90, 200, 234, 0.16)',
   glow2: 'rgba(54, 224, 164, 0.1)',
   lensTop: 'rgba(255, 255, 255, 0.2)',

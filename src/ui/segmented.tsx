@@ -1,8 +1,10 @@
 import { ScrollView, View, type StyleProp, type ViewStyle } from 'react-native';
-import Animated from 'react-native-reanimated';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { makeStyles, useTheme } from '@/theme';
 
+import { Glass } from './glass';
+import { absoluteFill } from './internal/layout';
 import { PressableScale } from './internal/pressable-scale';
 import { useScrollIntoView } from './internal/scroll-into-view';
 import { useSlidingIndicator } from './internal/sliding-indicator';
@@ -73,7 +75,10 @@ export function Segmented<T extends string>({
   // The selected segment is always ink on white now; `plain` stays in the API for its callers.
   void plain;
   const activeIndex = options.findIndex((option) => option.value === value);
-  const { onItemLayout, indicatorStyle } = useSlidingIndicator(activeIndex);
+  const { onItemLayout, indicatorStyle, travel } = useSlidingIndicator(activeIndex);
+  // On its way to another segment the white thumb is lifted into a lens of clear glass and grows a little.
+  const thumbStyle = useAnimatedStyle(() => ({ opacity: 1 - travel.get() * 0.85 }));
+  const lensStyle = useAnimatedStyle(() => ({ opacity: travel.get(), transform: [{ scale: 1 + travel.get() * 0.12 }] }));
   // Scrollable bar: keep the selected segment in view (centred when the bar is wider than the row), from
   // the first layout on.
   const { scrollRef, onItemLayout: onSpanLayout, onViewportLayout } = useScrollIntoView(activeIndex, scrollable);
@@ -90,7 +95,12 @@ export function Segmented<T extends string>({
         scrollable ? null : style,
       ]}
     >
-      <Animated.View style={[styles.indicator, theme.shadows.segment, indicatorStyle]} />
+      <Animated.View style={[styles.indicator, indicatorStyle]}>
+        <Animated.View style={[styles.thumb, theme.shadows.segment, thumbStyle]} />
+        <Animated.View style={[absoluteFill, lensStyle]}>
+          <Glass variant="clear" flat lit={travel} radius={theme.radii.seg} style={absoluteFill} />
+        </Animated.View>
+      </Animated.View>
       {options.map((option, index) => {
         const selected = index === activeIndex;
         const inactive = disabled || Boolean(option.disabled);
@@ -162,13 +172,8 @@ const useStyles = makeStyles((t) => ({
   scroll: { flexGrow: 0 },
   scrollContent: { flexGrow: 1 },
   trackScrollable: { flexGrow: 1 },
-  indicator: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    borderRadius: t.radii.seg,
-    backgroundColor: t.colors.segActiveBg,
-  },
+  indicator: { position: 'absolute', top: 0, left: 0, pointerEvents: 'none' },
+  thumb: { ...absoluteFill, borderRadius: t.radii.seg, backgroundColor: t.colors.segActiveBg },
   segment: {
     minHeight: t.sizes.control.sm,
     alignItems: 'center',

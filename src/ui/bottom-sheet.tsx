@@ -17,6 +17,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { makeStyles, useTheme } from '@/theme';
 
 import { SurfaceScope } from './card';
+import { Glass } from './glass';
 import { IconButton } from './icon-button';
 import { MODAL_ORIENTATIONS, absoluteFill } from './internal/layout';
 import { useDismissKeyboardWhen, useKeyboardCoversHomeIndicator } from './internal/keyboard';
@@ -217,6 +218,8 @@ export function BottomSheet({
               sheetStyle,
             ]}
           >
+            {/* The sheet is the heavier «surface» glass; on a phone its bottom corners run off the screen. */}
+            <Glass variant="surface" flat radius={theme.radii.xl} style={wide ? styles.glassWide : styles.glassPhone} />
             <GestureDetector gesture={pan}>
               <View style={styles.header}>
                 <View style={styles.grabber} />
@@ -271,19 +274,11 @@ const useStyles = makeStyles((t) => ({
   rootPhone: { justifyContent: 'flex-end' },
   rootWide: { justifyContent: 'center', alignItems: 'center', padding: t.space.gutter },
   backdrop: { backgroundColor: t.colors.overlay },
-  sheet: {
-    flexShrink: 1,
-    backgroundColor: t.colors.cardBg,
-    borderColor: t.colors.cardBorder,
-    borderWidth: t.borders.hairline,
-  },
-  sheetPhone: {
-    alignSelf: 'stretch',
-    borderTopLeftRadius: t.radii.xl,
-    borderTopRightRadius: t.radii.xl,
-    borderBottomWidth: 0,
-  },
+  sheet: { flexShrink: 1 },
+  sheetPhone: { alignSelf: 'stretch', borderTopLeftRadius: t.radii.xl, borderTopRightRadius: t.radii.xl },
   sheetWide: { width: '100%', maxWidth: t.sizes.dialogMaxWidth, borderRadius: t.radii.xl },
+  glassWide: { ...absoluteFill },
+  glassPhone: { ...absoluteFill, bottom: -t.radii.xl },
   header: { paddingTop: 8, paddingBottom: 4 },
   grabber: {
     alignSelf: 'center',

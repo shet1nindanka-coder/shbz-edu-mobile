@@ -19,7 +19,7 @@ import type { NavSection, UserRole } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { useRole } from '@/providers/session-provider';
 import { makeStyles, useTheme, type Theme } from '@/theme';
-import { BottomSheet, DockInsetProvider, Glass, Icon, ListRow, PressableScale, Text, navIcons, type IconName } from '@/ui';
+import { BottomSheet, DockInsetProvider, Glass, GlassBackdropHost, Icon, ListRow, PressableScale, Text, navIcons, type IconName } from '@/ui';
 
 import { useAppNavigation } from './navigate';
 import type { AppLink } from './routes';
@@ -158,6 +158,10 @@ export function Dock({ role }: DockProps) {
     };
   });
   // The glint: a mint band that crosses the lens once and fades (`@keyframes sh`).
+  // Carried by a finger, the drop turns into clear liquid glass: the white of the resting lens fades and
+  // the glass under it lights up (iOS 26's tab bar does the same).
+  const dropStyle = useAnimatedStyle(() => ({ opacity: 1 - lift.get() * 0.85 }));
+  const liquidStyle = useAnimatedStyle(() => ({ opacity: lift.get() }));
   const glintStyle = useAnimatedStyle(() => {
     const progress = glint.get();
     const opacity = progress < 0.35 ? progress / 0.35 : Math.max(0, 1 - (progress - 0.35) / 0.65);
@@ -298,25 +302,30 @@ export function Dock({ role }: DockProps) {
           onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}
         >
           <Animated.View style={[styles.lens, theme.shadows.lens, { width: itemWidth, pointerEvents: 'none' }, lensStyle]}>
-            {/* The rim: the accent shows through a 1.5 pt ring around the white drop. */}
-            <LinearGradient
-              colors={[theme.gradients.accent.colors[0], theme.gradients.accent.colors[1], theme.colors.glassLine]}
-              start={{ x: 0, y: 1 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.lensRim}
-            />
-            <View style={styles.lensClip}>
-              <LinearGradient colors={[theme.colors.lensTop, theme.colors.lensBottom]} style={styles.lensFill} />
-              <Animated.View style={[styles.glint, glintStyle]}>
-                <LinearGradient
-                  colors={['rgba(90, 200, 234, 0)', 'rgba(90, 200, 234, 0.6)', 'rgba(54, 224, 164, 0.6)', 'rgba(54, 224, 164, 0)']}
-                  locations={[0.22, 0.42, 0.56, 0.76]}
-                  start={{ x: 0, y: 0.35 }}
-                  end={{ x: 1, y: 0.65 }}
-                  style={styles.lensFill}
-                />
-              </Animated.View>
-            </View>
+            <Animated.View style={[styles.lensFill, liquidStyle]}>
+              <Glass variant="clear" flat lit={lift} style={styles.lensFill} />
+            </Animated.View>
+            <Animated.View style={[styles.lensFill, dropStyle]}>
+              {/* The rim: the accent shows through a 1.5 pt ring around the white drop. */}
+              <LinearGradient
+                colors={[theme.gradients.accent.colors[0], theme.gradients.accent.colors[1], theme.colors.glassLine]}
+                start={{ x: 0, y: 1 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.lensRim}
+              />
+              <View style={styles.lensClip}>
+                <LinearGradient colors={[theme.colors.lensTop, theme.colors.lensBottom]} style={styles.lensFill} />
+                <Animated.View style={[styles.glint, glintStyle]}>
+                  <LinearGradient
+                    colors={['rgba(90, 200, 234, 0)', 'rgba(90, 200, 234, 0.6)', 'rgba(54, 224, 164, 0.6)', 'rgba(54, 224, 164, 0)']}
+                    locations={[0.22, 0.42, 0.56, 0.76]}
+                    start={{ x: 0, y: 0.35 }}
+                    end={{ x: 1, y: 0.65 }}
+                    style={styles.lensFill}
+                  />
+                </Animated.View>
+              </View>
+            </Animated.View>
           </Animated.View>
           {sections.map((section, index) => {
             const item = navItemOf(section.labelKey);
@@ -398,12 +407,18 @@ export function DockHost({ children }: { children: ReactNode }) {
 
   return (
     <DockInsetProvider inset={inset}>
-      {children}
-      {shown && role !== null ? (
-        <View style={[styles.host, { bottom, paddingLeft: Math.max(insets.left, theme.space.gutter), paddingRight: Math.max(insets.right, theme.space.gutter) }]}>
-          <Dock role={role} />
-        </View>
-      ) : null}
+      {/* The screens are what the dock's glass frosts (on Android through a blur target). */}
+      <GlassBackdropHost
+        overlay={
+          shown && role !== null ? (
+            <View style={[styles.host, { bottom, paddingLeft: Math.max(insets.left, theme.space.gutter), paddingRight: Math.max(insets.right, theme.space.gutter) }]}>
+              <Dock role={role} />
+            </View>
+          ) : null
+        }
+      >
+        {children}
+      </GlassBackdropHost>
     </DockInsetProvider>
   );
 }

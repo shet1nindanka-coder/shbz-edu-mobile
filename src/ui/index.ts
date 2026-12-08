@@ -9,7 +9,7 @@ export { OverlayCoverSlot, coveredAccessibilityProps, isOverlayCovered, setOverl
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from './button';
 export { Card, CardPressArea, SurfaceScope, useInsideSurface, type CardPressAreaProps, type CardProps, type CardVariant } from './card';
 export { DockInsetProvider, useDockInset } from './dock-inset';
-export { Glass, type GlassProps } from './glass';
+export { Glass, GlassBackdropHost, systemLiquidGlass, useReduceTransparency, type GlassProps, type GlassVariant } from './glass';
 export { ScreenHeader, type ScreenHeaderProps } from './screen-header';
 export { accessibilityLabelOf, withErrorHint, type AccessibilityPart } from './a11y';
 export { announceOnIOS, useAnnounce, useEventAnnouncement, useStatusAnnouncement } from './use-announce';

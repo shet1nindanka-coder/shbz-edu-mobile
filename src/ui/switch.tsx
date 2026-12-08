@@ -1,10 +1,12 @@
 import { useEffect } from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
 import { makeStyles, useTheme } from '@/theme';
 
 import { AccentGradient } from './accent-gradient';
+import { Glass } from './glass';
+import { PRESS_SPRING, RELEASE_SPRING } from './glass/optics';
 import { absoluteFill } from './internal/layout';
 import { easing } from './internal/motion';
 import { hitSlopFor, PressableScale } from './internal/pressable-scale';
@@ -26,7 +28,11 @@ export type SwitchProps = {
   style?: StyleProp<ViewStyle>;
 };
 
-/** Switch (`.shbz-switch`): 46 × 26 track, gradient when on, 200 ms knob travel. The whole row toggles. */
+/**
+ * Switch (`.shbz-switch`): 46 × 26 track, gradient when on, 200 ms knob travel. The whole row toggles.
+ * Under a finger the knob is lifted into a lens of clear liquid glass — wider, lit — and springs back
+ * when it is let go (iOS 26's switch, Glisse's `Switch`).
+ */
 export function Switch({
   value,
   onValueChange,
@@ -42,6 +48,7 @@ export function Switch({
   const styles = useStyles();
   const reducedMotion = useReducedMotion();
   const progress = useSharedValue(value ? 1 : 0);
+  const held = useSharedValue(0);
   const { switchTrack, switchKnobTravel } = theme.sizes;
 
   useEffect(() => {
@@ -50,7 +57,19 @@ export function Switch({
     );
   }, [value, progress, reducedMotion, theme]);
 
-  const knobStyle = useAnimatedStyle(() => ({ transform: [{ translateX: progress.get() * switchKnobTravel }] }));
+  const knobStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: progress.get() * switchKnobTravel },
+      { scaleX: 1 + held.get() * 0.45 },
+      { scaleY: 1 + held.get() * 0.15 },
+    ],
+  }));
+  const knobFillStyle = useAnimatedStyle(() => ({ opacity: 1 - held.get() * 0.85 }));
+  const lensStyle = useAnimatedStyle(() => ({ opacity: held.get() }));
+  const hold = (on: boolean) => {
+    if (reducedMotion) return;
+    held.set(withSpring(on ? 1 : 0, on ? PRESS_SPRING : RELEASE_SPRING));
+  };
   const onStyle = useAnimatedStyle(() => ({ opacity: progress.get() }));
 
   const track = (
@@ -59,7 +78,12 @@ export function Switch({
       <Animated.View style={[absoluteFill, onStyle]}>
         <AccentGradient style={styles.trackOn} />
       </Animated.View>
-      <Animated.View style={[styles.knob, theme.shadows.knob, knobStyle]} />
+      <Animated.View style={[styles.knob, knobStyle]}>
+        <Animated.View style={[styles.knobFill, theme.shadows.knob, knobFillStyle]} />
+        <Animated.View style={[absoluteFill, lensStyle]}>
+          <Glass variant="clear" flat lit={held} style={absoluteFill} />
+        </Animated.View>
+      </Animated.View>
     </View>
   );
   const hasText = Boolean(label || description);
@@ -72,6 +96,8 @@ export function Switch({
       accessibilityState={{ checked: value, disabled }}
       disabled={disabled}
       onPress={() => onValueChange?.(!value)}
+      onPressIn={() => hold(true)}
+      onPressOut={() => hold(false)}
       scaleTo={1}
       hitSlop={hasText ? undefined : hitSlopFor(switchTrack.width, switchTrack.height)}
       testID={testID}
@@ -107,8 +133,8 @@ const useStyles = makeStyles((t) => ({
     left: t.sizes.switchKnobOffset,
     width: t.sizes.switchKnob,
     height: t.sizes.switchKnob,
-    borderRadius: t.radii.full,
-    backgroundColor: t.colors.switchKnob,
+    pointerEvents: 'none',
   },
+  knobFill: { ...absoluteFill, borderRadius: t.radii.full, backgroundColor: t.colors.switchKnob },
   disabled: { opacity: 0.5 },
 }));

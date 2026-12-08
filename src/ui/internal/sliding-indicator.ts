@@ -4,8 +4,11 @@ import {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withDelay,
+  withSequence,
   withTiming,
   type AnimatedStyle,
+  type SharedValue,
 } from 'react-native-reanimated';
 
 import { useTheme } from '@/theme';
@@ -19,6 +22,11 @@ export type SlidingIndicator = {
   onItemLayout: (index: number) => (event: LayoutChangeEvent) => void;
   /** Animated style of the absolutely positioned (top 0, left 0) indicator element. */
   indicatorStyle: AnimatedStyle<ViewStyle>;
+  /**
+   * 0 → 1 → 0 while the indicator travels to another item: the thumb is lifted into a lens of liquid glass
+   * on its way and set down when it arrives (iOS 26's segmented control).
+   */
+  travel: SharedValue<number>;
 };
 
 /**
@@ -36,6 +44,7 @@ export function useSlidingIndicator(activeIndex: number): SlidingIndicator {
   const width = useSharedValue(0);
   const height = useSharedValue(0);
   const opacity = useSharedValue(0);
+  const travel = useSharedValue(0);
   const { tabSlide, base } = theme.motion.duration;
 
   const place = (animate: boolean) => {
@@ -49,6 +58,12 @@ export function useSlidingIndicator(activeIndex: number): SlidingIndicator {
     const slide = animate && placed.current && !reducedMotion;
     const move = (value: number) =>
       slide ? withTiming(value, { duration: tabSlide, easing: easing('spring') }) : value;
+    if (slide) {
+      const lifted = Math.round(tabSlide * 0.3);
+      travel.set(
+        withSequence(withTiming(1, { duration: lifted }), withDelay(tabSlide - lifted, withTiming(0, { duration: base }))),
+      );
+    }
     x.set(move(box.x));
     y.set(move(box.y));
     width.set(move(box.width));
@@ -82,5 +97,5 @@ export function useSlidingIndicator(activeIndex: number): SlidingIndicator {
     transform: [{ translateX: x.get() }, { translateY: y.get() }],
   }));
 
-  return { onItemLayout, indicatorStyle };
+  return { onItemLayout, indicatorStyle, travel };
 }

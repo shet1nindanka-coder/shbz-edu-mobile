@@ -139,8 +139,9 @@ Rules:
 - **Styling** — `makeStyles` + theme tokens from `useTheme()`; no hard-coded colours, radii, font sizes or
   spacing in screens, and nothing outside the scales: heights 28 · 36 · 44 · 52, radii 8 · 12 · 16 · 24,
   type 34/24 · 20/17 · 15 · 13 · 12 · 11, spacing 2 · 4 · 8 · 12 · 16 · 24 · 32. One accent (the mint
-  gradient) for the main action and progress; green / yellow / red for number statuses only; glass for
-  navigation only. Status colours come from `theme.status`, not from literals. Font: Onest, one
+  gradient) for the main action and progress; green / yellow / red for number statuses only; liquid glass
+  (`<Glass>`, `src/ui/glass/`) for navigation and controls only — dock, header buttons, sheets, switch and
+  segment thumbs — never cards or rows. Status colours come from `theme.status`, not from literals. Font: Onest, one
   `fontFamily` per weight (never `fontWeight` with a custom family). Icons: Lucide through `<Icon name>`.
 - **Layout** — one screen, one task; a list row is a title, one caption and at most one element on the
   right, pressed as a whole (no «Открыть» buttons in rows); a coloured label only where attention is
