@@ -1,14 +1,14 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Platform, RefreshControl, View } from 'react-native';
 
-import { errorText, hasErrorCode, qk, useApi } from '@/api';
-import type { ManagedStudent, ManagedTeacher, OwnerChange } from '@/api/types';
+import { errorText, qk, useApi } from '@/api';
+import type { AccountStudentRow, AccountTeacherRow } from '@/api/types';
 import { LoadFailure, loadFailureOf } from '@/components/load-failure';
 import { format, useI18n } from '@/i18n';
 import { useRefetchOnFocus } from '@/navigation';
-import { ShellAppBar, screenTitle } from '@/screens/shell';
+import { SectionTitleSwitch, ShellAppBar } from '@/screens/shell';
 import {
   CredentialsSheet,
   DeleteStudentDialog,
@@ -18,27 +18,29 @@ import {
   useNoticeScroll,
   type CreatedCredentials,
 } from '@/screens/teacher/students';
+import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Card, EmptyState, LoadingState, Notice, Panel, Panels, Screen, SectionCaption, Segmented, Text } from '@/ui';
+import { Button, Card, EmptyState, LoadingState, Notice, Panel, Panels, Screen, Text } from '@/ui';
 
 import {
-  filterAccounts,
-  isOwnerDirty,
-  ownerChanges,
-  selectedOwnerId,
-  teacherNameOf,
-  withOwnerDraft,
+  INITIAL_ACCOUNT_LIST,
+  accountChips,
+  accountGroups,
+  toAccountListQuery,
+  withChoice,
+  withMore,
+  withoutChip,
+  withoutFilters,
+  withQuery,
+  withRole,
+  type AccountListState,
   type AccountRole,
-  type DirectoryTab,
-  type OwnerDrafts,
 } from './accounts/accounts-logic';
 import { CreateAccountFields } from './accounts/create-account-fields';
 import { CreateAccountSheet } from './accounts/create-account-sheet';
 import { CreateAccountSubmit } from './accounts/create-account-submit';
 import { DeleteTeacherDialog } from './accounts/delete-teacher-dialog';
-import { DirectorySearch } from './accounts/directory-search';
-import { OwnerSaveBar } from './accounts/owner-save-bar';
 import { ResetTeacherPasswordSheet } from './accounts/reset-teacher-password-sheet';
 import { StudentDetailSheet, type StudentAction } from './accounts/student-detail-sheet';
 import { StudentRow } from './accounts/student-row';
@@ -46,6 +48,7 @@ import { TeacherActionsSheet, type TeacherAction } from './accounts/teacher-acti
 import { TeacherRow } from './accounts/teacher-row';
 import { useCreateAccountForm } from './accounts/use-create-account-form';
 import { ListSlice } from './list-slice';
+import { ListToolbar } from './list-toolbar';
 
 type PageNotice = { tone: 'success' | 'error'; text: string };
 
@@ -55,33 +58,23 @@ type Target = { id: string; name: string };
 type Overlay =
   | { kind: 'create' }
   | { kind: 'credentials'; credentials: CreatedCredentials; role: AccountRole }
-  | { kind: 'teacher'; teacher: ManagedTeacher }
-  | { kind: 'student'; studentId: string }
+  | { kind: 'teacher'; teacher: AccountTeacherRow }
+  | { kind: 'student'; student: AccountStudentRow }
   | { kind: 'resetTeacher'; teacher: Target }
   | { kind: 'resetStudent'; student: Target }
-  | { kind: 'deleteTeacher'; teacher: ManagedTeacher }
+  | { kind: 'deleteTeacher'; teacher: AccountTeacherRow }
   | { kind: 'deleteStudent'; student: Target };
 
-/** A cell of the list: the caption of a section, or one account as a piece of that section's card. */
-type Row =
-  | { kind: 'caption'; section: 'teachers' | 'students'; title: string }
-  | { kind: 'teacher'; teacher: ManagedTeacher; first: boolean; last: boolean }
-  | { kind: 'student'; student: ManagedStudent; first: boolean; last: boolean };
-
-const NO_TEACHERS: readonly ManagedTeacher[] = [];
-const NO_STUDENTS: readonly ManagedStudent[] = [];
-const NO_DRAFTS: OwnerDrafts = {};
+type Row = { kind: 'teacher'; teacher: AccountTeacherRow } | { kind: 'student'; student: AccountStudentRow };
 
 /**
- * `developer.accounts` (docs/spec/04-teacher-students.md S9; layout: docs/design/glass-over-paper.md §7,
- * mockup D-accounts; text diet §1a): every teacher and student of the school as rows of one card per
- * section — a neutral avatar and the name; a teacher has the number of students on the right, a student
- * the teacher's name as the one caption. The header switches between «Все / Учителя / Ученики»; the two
- * lists of «Все» are captioned, a single list is not (the switch names it). A row opens a sheet with its
- * actions: the login, a password reset, deletion (with transfer of a teacher's students) and, for a
- * student, the owner picker. Owner changes are drafts until the bar at the bottom saves them all at once. «Новый аккаунт» is folded behind the header button on a phone and is the panel next to the
- * directory on a tablet. Results appear as a banner above the list — the app's form of the site's
- * redirect notices.
+ * `developer.accounts` (91-sync-developer C1–C3, §3.1; the site's `/developer/accounts`): one list per tab —
+ * students or teachers — with the platform's one search pattern: the search field (inside the tab), the
+ * «что показано» sheet (the tab, the tab's filters, the order) and a removable chip for every filter in
+ * force. The server searches, filters, sorts and cuts portions of 30 («Показать ещё», up to 300). The
+ * header title switches «Аккаунты · Звонки». A row opens a sheet with its actions: the login, a password
+ * reset and deletion — a teacher's lessons stay without a leader, a student goes with all of his data.
+ * «Новый аккаунт» is behind the header button on a phone and the panel next to the list on a tablet.
  */
 export function DeveloperAccountsScreen() {
   const styles = useStyles();
@@ -90,35 +83,37 @@ export function DeveloperAccountsScreen() {
   const queryClient = useQueryClient();
   const { dict, m } = useI18n();
   const t = dict.students.accounts;
-  const tabs = dict.students.directory;
+  const d = dict.students.directory;
+  const bar = dict.students.toolbar;
   const listRef = useRef<FlashListRef<Row>>(null);
+  // «занимался вчера» of the rows; a minute is as fine as they show.
+  const now = useNowTick(60_000);
 
-  const [tab, setTab] = useState<DirectoryTab>('all');
-  const [query, setQuery] = useState('');
-  const [drafts, setDrafts] = useState<OwnerDrafts>(NO_DRAFTS);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [state, setState] = useState<AccountListState>(INITIAL_ACCOUNT_LIST);
   const [notice, setNotice] = useState<PageNotice | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   // The sheet to open once the current one has finished closing.
   const queued = useRef<Overlay | null>(null);
 
-  const directory = useQuery({
-    queryKey: qk('accounts', 'getAccounts'),
-    queryFn: () => api.accounts.getAccounts(),
+  const query = toAccountListQuery(state);
+  const accounts = useQuery({
+    queryKey: qk('accounts', 'listAccounts', query),
+    queryFn: () => api.accounts.listAccounts(query),
+    // The previous rows stay (dimmed) while the new selection loads, like the site's `.shbz-list-results`.
+    placeholderData: keepPreviousData,
   });
-  const loaded = directory.data !== undefined;
-  const directoryFailure = loadFailureOf(directory);
-  const teachers = directory.data?.teachers ?? NO_TEACHERS;
-  const students = directory.data?.students ?? NO_STUDENTS;
-  useRefetchOnFocus([directory]);
+  const page = accounts.data;
+  const failure = loadFailureOf(accounts);
+  const switching = accounts.isPlaceholderData;
+  useRefetchOnFocus([accounts]);
 
-  /** Accounts changed: this directory and every staff read that lists students or teachers' work. */
+  /** Accounts changed: this list and every staff read that lists students or teachers' work. */
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: qk('accounts') });
     invalidateStudents(queryClient);
   };
 
-  const { refreshing, refresh } = usePullRefresh([directory]);
+  const { refreshing, refresh } = usePullRefresh([accounts]);
 
   /** A banner is useless below the fold: bring the list back to its top with it. */
   const announce = (next: PageNotice) => setNotice(next);
@@ -141,58 +136,23 @@ export function DeveloperAccountsScreen() {
     if (next) setOverlay(next);
   };
 
-  // Every pending change is sent, also for rows hidden by the search or by the other tab.
-  const changes = ownerChanges(students, drafts, teachers);
-
-  const saveOwners = useMutation({
-    mutationFn: (input: OwnerChange[]) => api.accounts.changeStudentOwners(input),
-    onSuccess: () => {
-      setDrafts(NO_DRAFTS);
-      setSaveError(null);
-      invalidate();
-      announce({ tone: 'success', text: t.notices.ownerChanged });
-    },
-    onError: (error) => {
-      const text = errorText(error, t.notices.ownerSave);
-      if (hasErrorCode(error, 'ownerInvalid')) {
-        // A student or a teacher of the list is gone: nothing was applied. The fresh directory drops the
-        // drafts that can no longer be saved; the rest stay for another try.
-        setSaveError(null);
-        invalidate();
-        announce({ tone: 'error', text });
-        return;
-      }
-      // saveFailed, serviceUnavailable, no connection: the drafts stay, the bar offers the retry.
-      setSaveError(text);
-    },
-  });
-
-  const onTeacherAction = (action: TeacherAction, teacher: ManagedTeacher) => {
+  const onTeacherAction = (action: TeacherAction, teacher: AccountTeacherRow) => {
     // The banner of the previous action would read as the result of this one.
     setNotice(null);
-    switchOverlay(
-      action === 'resetPassword' ? { kind: 'resetTeacher', teacher: { id: teacher.id, name: teacher.name } } : { kind: 'deleteTeacher', teacher },
-    );
+    switchOverlay(action === 'resetPassword' ? { kind: 'resetTeacher', teacher: { id: teacher.id, name: teacher.name } } : { kind: 'deleteTeacher', teacher });
   };
 
-  const onStudentAction = (action: StudentAction, student: ManagedStudent) => {
+  const onStudentAction = (action: StudentAction, student: AccountStudentRow) => {
     const target = { id: student.id, name: student.name };
     setNotice(null);
     switchOverlay(action === 'resetPassword' ? { kind: 'resetStudent', student: target } : { kind: 'deleteStudent', student: target });
   };
-
-  const detailStudent = overlay?.kind === 'student' ? (students.find((student) => student.id === overlay.studentId) ?? null) : null;
-  // The dialog counts with the directory's current numbers; a teacher who has just left it keeps the
-  // snapshot so the dialog does not vanish — the call then answers `teacherNotFound`.
-  const deleteTeacher =
-    overlay?.kind === 'deleteTeacher' ? (teachers.find((teacher) => teacher.id === overlay.teacher.id) ?? overlay.teacher) : null;
 
   // The heading must not flip while the credentials sheet plays its exit animation.
   const createdRole = useLatched(overlay?.kind === 'credentials' ? overlay.role : null);
 
   // The form of «Новый аккаунт» lives in the screen: a sheet on a phone, the panel next to the list on a tablet.
   const createForm = useCreateAccountForm({
-    teachers,
     onCreated: (account, credentials) => {
       invalidate();
       const next: Overlay = { kind: 'credentials', credentials, role: account.role };
@@ -200,28 +160,14 @@ export function DeveloperAccountsScreen() {
       if (overlay?.kind === 'create') switchOverlay(next);
       else setOverlay(next);
     },
-    onTeacherMissing: invalidate,
   });
 
-  const visibleTeachers = tab === 'students' ? [] : filterAccounts(teachers, query);
-  const visibleStudents = tab === 'teachers' ? [] : filterAccounts(students, query);
-  const caption = (label: string, count: number) => format(tabs.tabWithCount, { label, n: count });
-  const rows: Row[] = [];
-  // A caption only where the screen shows two lists; on a single one it would repeat the header switch.
-  const captioned = tab === 'all';
-  if (visibleTeachers.length > 0) {
-    if (captioned) rows.push({ kind: 'caption', section: 'teachers', title: caption(tabs.teachers, teachers.length) });
-    visibleTeachers.forEach((teacher, index) =>
-      rows.push({ kind: 'teacher', teacher, first: index === 0, last: index === visibleTeachers.length - 1 }),
-    );
-  }
-  if (visibleStudents.length > 0) {
-    if (captioned) rows.push({ kind: 'caption', section: 'students', title: caption(tabs.students, students.length) });
-    visibleStudents.forEach((student, index) =>
-      rows.push({ kind: 'student', student, first: index === 0, last: index === visibleStudents.length - 1 }),
-    );
-  }
+  const rows: Row[] =
+    page?.role === 'teachers'
+      ? page.rows.map((teacher) => ({ kind: 'teacher', teacher }))
+      : (page?.rows ?? []).map((student) => ({ kind: 'student', student }));
 
+  const chips = accountChips(state, dict.students);
   const openCreate = () => {
     setNotice(null);
     setOverlay({ kind: 'create' });
@@ -238,80 +184,124 @@ export function DeveloperAccountsScreen() {
           testID="accounts-notice"
         />
       ) : null}
-      {/* The directory stays on screen when a refresh fails (offline): say so instead of replacing it. */}
-      {directory.isError && loaded ? (
-        <Notice tone="error" text={errorText(directory.error, m.common.errors.generic)} testID="accounts-refresh-error" />
+      {/* The list stays on screen when a refresh fails (offline): say so instead of replacing it. */}
+      {accounts.isError && page ? (
+        <Notice tone="error" text={errorText(accounts.error, m.common.errors.generic)} testID="accounts-refresh-error" />
       ) : null}
     </>
   );
 
+  const toolbar = (
+    <ListToolbar
+      search={{
+        value: state.q,
+        onChange: (q) => setState((current) => withQuery(current, q)),
+        placeholder: state.role === 'teachers' ? d.searchTeachers : d.searchStudents,
+        accessibilityLabel: d.searchAria,
+        clearLabel: dict.students.scope.reset,
+      }}
+      triggerLabel={state.role === 'teachers' ? d.teachers : d.students}
+      count={page && page.role === state.role ? page.found : null}
+      panelTitle={d.panelTitle}
+      groups={accountGroups(state, page?.counts ?? null, dict.students)}
+      onSelect={(key, value) => setState((current) => withChoice(current, key, value))}
+      chips={chips}
+      onRemoveChip={(key) => setState((current) => withoutChip(current, key))}
+      onReset={() => setState(withoutFilters)}
+      resetLabel={bar.resetAll}
+      doneLabel={bar.done}
+      removeChipLabel={bar.removeFilter}
+      foundLabel={page && state.q.trim() ? format(bar.found, { n: page.found }) : null}
+      testID="accounts-toolbar"
+    />
+  );
+
   // The head of the list: on a phone the banners scroll with it, on a tablet they stand above the panels.
   const listHeader = (
-    <View style={[styles.listHeader, captioned ? null : styles.listHeaderBare, theme.tablet ? styles.listHeaderPanel : null]}>
+    <View style={[styles.listHeader, theme.tablet ? styles.listHeaderPanel : null]}>
       {theme.tablet ? null : notices}
-      <DirectorySearch tab={tab} value={query} onChange={setQuery} />
+      {toolbar}
     </View>
   );
 
-  const manager = tab === 'students' ? dict.students.studentsManager : dict.students.teachersManager;
-  const total = tab === 'teachers' ? teachers.length : tab === 'students' ? students.length : teachers.length + students.length;
+  const manager = state.role === 'teachers' ? dict.students.teachersManager : dict.students.studentsManager;
+  const filtered = chips.length > 0;
+  const roleTotal = page ? page.counts[state.role] : 0;
 
-  // Loading and failure live inside the list, under the same header: the search never jumps. Creating an
-  // account does not wait for the list (a student still needs a teacher from it).
+  // Loading and failure live inside the list, under the same toolbar: the search never jumps.
   const body = (
     <View style={theme.tablet ? styles.bodyPanel : null}>
-      {loaded ? (
-        total === 0 ? (
+      {page ? (
+        roleTotal === 0 ? (
           <EmptyState variant={theme.tablet ? 'plain' : 'panel'} title={manager.empty} testID="accounts-empty" />
         ) : (
-          <EmptyState variant={theme.tablet ? 'plain' : 'panel'} title={manager.notFound} testID="accounts-no-matches" />
+          <EmptyState
+            variant={theme.tablet ? 'plain' : 'panel'}
+            title={filtered ? bar.emptyTitle : manager.notFound}
+            hint={filtered ? d.filteredEmptyHint : manager.notFoundHint}
+            action={
+              filtered ? (
+                <Button label={bar.resetAll} variant="outline" onPress={() => setState(withoutFilters)} testID="accounts-empty-reset" />
+              ) : undefined
+            }
+            testID="accounts-no-matches"
+          />
         )
-      ) : directoryFailure ? (
-        <LoadFailure query={directory} testID="accounts-error" />
+      ) : failure ? (
+        <LoadFailure query={accounts} testID="accounts-error" />
       ) : (
         <LoadingState variant="list" count={6} accessibilityLabel={m.common.a11y.loading} testID="accounts-loading" />
       )}
     </View>
   );
 
+  const footer =
+    page && rows.length > 0 ? (
+      <View style={[styles.footer, theme.tablet ? styles.footerPanel : null]}>
+        <Text variant="small" color="textMuted" align="center" testID="accounts-shown">
+          {format(dict.students.scope.shownOf, { shown: rows.length, total: page.found })}
+        </Text>
+        {page.nextShow !== null ? (
+          <Button
+            label={dict.students.scope.showMore}
+            variant="outline"
+            loading={switching}
+            onPress={() => setState((current) => withMore(current, page.nextShow))}
+            testID="accounts-more"
+          />
+        ) : page.found > rows.length ? (
+          <Text variant="small" color="textMuted" align="center" testID="accounts-refine">
+            {dict.students.scope.refineSearch}
+          </Text>
+        ) : null}
+      </View>
+    ) : null;
+
   const list = (
     <FlashList
       ref={listRef}
       data={rows}
-      // A row's caption depends on the drafts and on the teachers' names, not only on its own account.
-      extraData={drafts}
-      keyExtractor={(row) => (row.kind === 'caption' ? `c:${row.section}` : row.kind === 'teacher' ? `t:${row.teacher.id}` : `s:${row.student.id}`)}
+      extraData={[now, switching]}
+      keyExtractor={(row) => (row.kind === 'teacher' ? `t:${row.teacher.id}` : `s:${row.student.id}`)}
       getItemType={(row) => row.kind}
-      renderItem={({ item }) =>
-        item.kind === 'caption' ? (
-          // Inside the tablet panel a section is named by a title; on the page — by a caption above its card.
-          theme.tablet ? (
-            <Text variant="sectionTitle" accessibilityRole="header" style={styles.sectionTitle} testID={`accounts-section-${item.section}`}>
-              {item.title}
-            </Text>
-          ) : (
-            <SectionCaption style={styles.sectionCaption} testID={`accounts-section-${item.section}`}>
-              {item.title}
-            </SectionCaption>
-          )
-        ) : (
-          <ListSlice first={item.first} last={item.last} inCard={theme.tablet}>
-            {item.kind === 'teacher' ? (
-              <TeacherRow teacher={item.teacher} divider={!item.last} onPress={(teacher) => setOverlay({ kind: 'teacher', teacher })} />
-            ) : (
-              <StudentRow
-                student={item.student}
-                ownerName={teacherNameOf(selectedOwnerId(item.student, drafts, teachers), teachers)}
-                dirty={isOwnerDirty(item.student, drafts, teachers)}
-                divider={!item.last}
-                onPress={(student) => setOverlay({ kind: 'student', studentId: student.id })}
-              />
-            )}
-          </ListSlice>
-        )
-      }
+      renderItem={({ item, index }) => {
+        const first = index === 0;
+        const last = index === rows.length - 1;
+        return (
+          <View style={switching ? styles.stale : null}>
+            <ListSlice first={first} last={last} inCard={theme.tablet}>
+              {item.kind === 'teacher' ? (
+                <TeacherRow teacher={item.teacher} divider={!last} onPress={(teacher) => setOverlay({ kind: 'teacher', teacher })} />
+              ) : (
+                <StudentRow student={item.student} now={now} divider={!last} onPress={(student) => setOverlay({ kind: 'student', student })} />
+              )}
+            </ListSlice>
+          </View>
+        );
+      }}
       ListHeaderComponent={listHeader}
       ListEmptyComponent={body}
+      ListFooterComponent={footer}
       contentContainerStyle={theme.tablet ? styles.panelContent : styles.listContent}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
@@ -335,35 +325,18 @@ export function DeveloperAccountsScreen() {
       testID="developer-accounts-screen"
       header={
         <ShellAppBar
-          title={screenTitle('developer.accounts', m.shell.tabs)}
+          titleNode={<SectionTitleSwitch active="developer.accounts" />}
           aside={
-            <View style={styles.aside}>
-              <Segmented<DirectoryTab>
-                options={[
-                  { value: 'all', label: dict.planner.journal.filters.all },
-                  { value: 'teachers', label: tabs.teachers },
-                  { value: 'students', label: tabs.students },
-                ]}
-                value={tab}
-                onChange={setTab}
-                accessibilityLabel={tabs.tabsAria}
-                role="tab"
-                // Never cut: next to the button on a narrow phone the bar scrolls instead.
-                scrollable={!theme.tablet}
-                style={theme.tablet ? null : styles.segments}
-                testID="accounts-tabs"
+            // A tablet shows the form itself in the panel next to the list.
+            theme.tablet ? null : (
+              <Button
+                label={m.accounts.create.short}
+                accessibilityLabel={t.newAccount}
+                leftIcon="plus"
+                onPress={openCreate}
+                testID="accounts-add"
               />
-              {/* A tablet shows the form itself in the panel next to the list. */}
-              {theme.tablet ? null : (
-                <Button
-                  label={m.accounts.create.short}
-                  accessibilityLabel={t.newAccount}
-                  leftIcon="plus"
-                  onPress={openCreate}
-                  testID="accounts-add"
-                />
-              )}
-            </View>
+            )
           }
         />
       }
@@ -371,25 +344,6 @@ export function DeveloperAccountsScreen() {
       scroll={false}
       padded={theme.tablet}
       maxWidth="full"
-      footer={
-        changes.length > 0 ? (
-          <OwnerSaveBar
-            count={changes.length}
-            saving={saveOwners.isPending}
-            error={saveError}
-            onDiscard={() => {
-              setDrafts(NO_DRAFTS);
-              setSaveError(null);
-            }}
-            onSave={() => {
-              if (saveOwners.isPending) return;
-              setSaveError(null);
-              setNotice(null);
-              saveOwners.mutate(changes);
-            }}
-          />
-        ) : undefined
-      }
     >
       {theme.tablet ? (
         <>
@@ -421,8 +375,8 @@ export function DeveloperAccountsScreen() {
         onDone={() => {
           const role = overlay?.kind === 'credentials' ? overlay.role : 'STUDENT';
           closeOverlay();
-          // The new account must be on screen with the banner: «Все» shows it, a single list may not.
-          if (tab !== 'all') setTab(role === 'TEACHER' ? 'teachers' : 'students');
+          // The new account must be on screen with the banner: its tab opens.
+          setState((current) => withRole(current, role === 'TEACHER' ? 'teachers' : 'students'));
           announce({ tone: 'success', text: role === 'TEACHER' ? t.notices.teacherCreated : t.notices.studentCreated });
         }}
       />
@@ -447,8 +401,7 @@ export function DeveloperAccountsScreen() {
         }}
       />
       <DeleteTeacherDialog
-        teacher={deleteTeacher}
-        teachers={teachers}
+        teacher={overlay?.kind === 'deleteTeacher' ? overlay.teacher : null}
         onClose={closeOverlay}
         onDeleted={() => {
           closeOverlay();
@@ -460,19 +413,10 @@ export function DeveloperAccountsScreen() {
           invalidate();
           announce({ tone: 'error', text: message });
         }}
-        onStale={invalidate}
       />
 
       <StudentDetailSheet
-        student={detailStudent}
-        teachers={teachers}
-        ownerId={detailStudent ? selectedOwnerId(detailStudent, drafts, teachers) : null}
-        dirty={detailStudent ? isOwnerDirty(detailStudent, drafts, teachers) : false}
-        saving={saveOwners.isPending}
-        onOwnerChange={(student, teacherId) => {
-          setDrafts((current) => withOwnerDraft(current, student, teacherId));
-          setSaveError(null);
-        }}
+        student={overlay?.kind === 'student' ? overlay.student : null}
         onSelect={onStudentAction}
         onClose={closeOverlay}
         onClosed={openQueued}
@@ -482,7 +426,6 @@ export function DeveloperAccountsScreen() {
         onClose={closeOverlay}
         onDone={() => {
           closeOverlay();
-          // 90-addendum-5 B.2.1: the directory is re-read after a student's password reset.
           invalidate();
           announce({ tone: 'success', text: t.notices.passwordReset });
         }}
@@ -511,20 +454,16 @@ export function DeveloperAccountsScreen() {
 }
 
 const useStyles = makeStyles((t) => ({
-  // Phone: the segments take the room left of the button; a tablet header sizes them by their labels.
-  aside: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
-  // Longhands: on web the kit's own `flexGrow: 0` would win over a `flex` shorthand.
-  segments: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 },
   // Phone: the list is the page.
   listContent: { paddingHorizontal: t.space.gutter, paddingBottom: t.space.pageBottom },
-  listHeader: { gap: t.space.md, paddingBottom: t.space.xxs },
-  // Without a section caption under it the search needs its own distance to the first card.
-  listHeaderBare: { paddingBottom: t.space.md },
-  sectionCaption: { paddingTop: t.space.md, paddingBottom: t.space.sm },
+  listHeader: { gap: t.space.md, paddingBottom: t.space.md },
+  // Rows of the previous selection, while the new one loads.
+  stale: { opacity: 0.55 },
+  footer: { gap: t.space.md, paddingTop: t.space.md },
+  footerPanel: { paddingHorizontal: t.space.card, paddingBottom: t.space.card },
   // Tablet: the list is the content of the left panel, a card that runs down to the dock.
   listPanel: { flex: 3, minWidth: 0, minHeight: 0, overflow: 'hidden' },
   panelContent: { paddingBottom: t.space.lg },
   listHeaderPanel: { paddingHorizontal: t.space.card, paddingTop: t.space.card },
-  sectionTitle: { paddingHorizontal: t.space.card, paddingTop: t.space.lg, paddingBottom: t.space.xxs },
   bodyPanel: { paddingHorizontal: t.space.card, paddingTop: t.space.md },
 }));

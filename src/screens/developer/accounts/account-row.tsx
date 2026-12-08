@@ -1,17 +1,9 @@
-import type { ReactNode } from 'react';
-
 import { Avatar, ListRow } from '@/ui';
 
 export type AccountRowProps = {
   name: string;
-  /** The one caption of the row, if it has one: a student's teacher. Logins are in the row's sheet. */
+  /** The one caption of the row: the site's details line. Logins are in the row's sheet. */
   caption?: string;
-  /** The caption is a warning (a student nobody owns). */
-  attention?: boolean;
-  /** A plain number on the right: how many students a teacher has. */
-  meta?: string;
-  /** The one element on the right instead of `meta`: a mark that needs attention (an unsaved change). */
-  right?: ReactNode;
   /** Hairline under the row; off on the last row of a card. */
   divider: boolean;
   /** Read by a screen reader: the name, the login and everything else the row stands for. */
@@ -30,9 +22,6 @@ export type AccountRowProps = {
 export function AccountRow({
   name,
   caption,
-  attention = false,
-  meta,
-  right,
   divider,
   accessibilityLabel,
   accessibilityHint,
@@ -44,9 +33,7 @@ export function AccountRow({
       left={<Avatar name={name} tone="neutral" />}
       title={name}
       subtitle={caption}
-      subtitleTone={attention ? 'attention' : 'muted'}
-      meta={meta}
-      right={right}
+      subtitleLines={2}
       divider={divider}
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}

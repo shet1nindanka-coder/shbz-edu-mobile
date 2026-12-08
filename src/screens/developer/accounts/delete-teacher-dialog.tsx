@@ -3,66 +3,49 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { errorText, hasErrorCode, useApi } from '@/api';
-import type { ManagedTeacher } from '@/api/types';
+import type { AccountTeacherRow } from '@/api/types';
 import { format, plural, useI18n } from '@/i18n';
-import { Hint } from '@/providers';
 import { useLatched } from '@/screens/teacher/students';
 import { makeStyles } from '@/theme';
-import { BottomSheet, Button, Notice, Select, Text } from '@/ui';
-
-import { canDeleteTeacher, deleteTeacherPlan, teacherOptions } from './accounts-logic';
+import { BottomSheet, Button, Notice, Text } from '@/ui';
 
 export type DeleteTeacherDialogProps = {
   /** The teacher to delete; `null` keeps the dialog closed. */
-  teacher: ManagedTeacher | null;
-  /** Every teacher of the directory: the others may take the students over. */
-  teachers: readonly ManagedTeacher[];
+  teacher: AccountTeacherRow | null;
   onClose: () => void;
-  /** The account is gone; its students (if any) now belong to the picked teacher. */
-  onDeleted: (teacher: ManagedTeacher) => void;
+  /** The account is gone; `releasedLessons` of his lessons and drafts stay without a leader. */
+  onDeleted: (teacher: AccountTeacherRow, releasedLessons: number) => void;
   /** `404 teacherNotFound`: somebody else already deleted the teacher; `message` is localised. */
   onMissing: (message: string) => void;
-  /** `409 teacherTransfer`: the directory on screen is stale (students were added, the target is gone). */
-  onStale: () => void;
 };
 
 /**
- * "Delete teacher?" (docs/spec/04-teacher-students.md D6, §3.10a, §4.13). A teacher with students cannot
- * go without a different teacher taking them over — lessons, homework drafts and groups move with them.
- * Without students the teacher's lessons are deleted with the account, and the dialog says so in red.
+ * "Delete teacher?" (91-sync-developer C3; the site's `TeacherDeleteDialog`). Nothing is transferred:
+ * students are shared, and his lessons and homework drafts stay with `teacherId = null` — open lessons can be
+ * taken by another teacher. What disappears with the account for good (his tests) is the one red panel.
  */
-export function DeleteTeacherDialog({ teacher, teachers, onClose, onDeleted, onMissing, onStale }: DeleteTeacherDialogProps) {
+export function DeleteTeacherDialog({ teacher, onClose, onDeleted, onMissing }: DeleteTeacherDialogProps) {
   const styles = useStyles();
   const api = useApi();
-  const { dict, m, locale } = useI18n();
+  const { dict, locale } = useI18n();
   const t = dict.students.teachersManager;
   const notices = dict.students.accounts.notices;
   const shown = useLatched(teacher);
-  // The pick belongs to one teacher: opening the dialog for another one starts empty.
-  const [pick, setPick] = useState<{ forTeacherId: string; transferTo: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const plan = shown ? deleteTeacherPlan(shown, teachers) : null;
-  const transferTo = shown && pick?.forTeacherId === shown.id ? pick.transferTo : null;
-
   const remove = useMutation({
-    mutationFn: (input: { target: ManagedTeacher; transferTo: string | null }) =>
-      api.accounts.deleteTeacher(input.target.id, input.transferTo ?? undefined),
-    onSuccess: (_result, input) => {
-      setPick(null);
+    mutationFn: (target: AccountTeacherRow) => api.accounts.deleteTeacher(target.id),
+    onSuccess: ({ releasedLessons }, target) => {
       setError(null);
-      onDeleted(input.target);
+      onDeleted(target, releasedLessons);
     },
     onError: (failure) => {
       const text = errorText(failure, notices.teacherDelete);
       if (hasErrorCode(failure, 'teacherNotFound')) {
-        setPick(null);
         setError(null);
         onMissing(text);
         return;
       }
-      // teacherTransfer: the picked teacher is gone or the count changed — the dialog stays, with fresh data.
-      if (hasErrorCode(failure, 'teacherTransfer')) onStale();
       // deleteFailed, serviceUnavailable, no connection: the dialog stays for a manual retry.
       setError(text);
     },
@@ -70,18 +53,15 @@ export function DeleteTeacherDialog({ teacher, teachers, onClose, onDeleted, onM
 
   const cancel = () => {
     if (remove.isPending) return;
-    setPick(null);
     setError(null);
     onClose();
   };
 
   const confirm = () => {
-    if (!teacher || !plan || !canDeleteTeacher(plan, transferTo) || remove.isPending) return;
+    if (!teacher || remove.isPending) return;
     setError(null);
-    remove.mutate({ target: teacher, transferTo: plan.needsTransfer ? transferTo : null });
+    remove.mutate(teacher);
   };
-
-  const canConfirm = plan !== null && canDeleteTeacher(plan, transferTo);
 
   return (
     // Not the shared `Dialog`: its two equal buttons cut «Удалить учителя» off at phone width, so the
@@ -99,8 +79,8 @@ export function DeleteTeacherDialog({ teacher, teachers, onClose, onDeleted, onM
           <Button
             label={remove.isPending ? t.deleting : t.confirm}
             variant="dangerSolid"
+            leftIcon="trash"
             loading={remove.isPending}
-            disabled={!canConfirm}
             onPress={confirm}
             style={styles.confirm}
             testID="delete-teacher-confirm"
@@ -108,9 +88,10 @@ export function DeleteTeacherDialog({ teacher, teachers, onClose, onDeleted, onM
         </View>
       }
     >
-      {shown && plan ? (
+      {shown ? (
         <View style={styles.content} accessibilityRole="alert">
           <View style={styles.intro}>
+            <Text variant="kicker">{t.kicker}</Text>
             <Text variant="sectionTitle" accessibilityRole="header">
               {format(t.heading, { name: shown.name })}
             </Text>
@@ -119,53 +100,21 @@ export function DeleteTeacherDialog({ teacher, teachers, onClose, onDeleted, onM
             </Text>
           </View>
 
-          {/* Nothing is lost here, so it is an explanation, not a warning: what IS deleted stays below in red. */}
-          {plan.transferredLessons > 0 ? (
-            <Hint>
-              <Text variant="small" color="textMuted" testID="delete-teacher-lessons-transfer">
-                {format(t.lessonsTransfer, { lessons: plural(locale, plan.transferredLessons, t.lessonForms) })}
-              </Text>
-            </Hint>
+          {/* Nothing is lost here, so it is muted text, not a warning — shown always, like the site's. */}
+          {shown.lessonCount > 0 ? (
+            <Text variant="small" color="textMuted" testID="delete-teacher-lessons-stay">
+              {format(t.lessonsStay, { lessons: plural(locale, shown.lessonCount, t.lessonForms) })}
+            </Text>
           ) : null}
 
-          {plan.showCascade ? (
+          {shown.testCount > 0 ? (
             <View style={styles.cascade} testID="delete-teacher-cascade">
               <Text variant="small" color="redText">
                 {t.cascadeBefore}
-                {plan.deletedLessons > 0 ? plural(locale, plan.deletedLessons, t.lessonForms) : null}
-                {plan.deletedLessons > 0 && plan.deletedTests > 0 ? t.cascadeAnd : null}
-                {plan.deletedTests > 0 ? plural(locale, plan.deletedTests, t.testForms) : null}
+                {plural(locale, shown.testCount, t.testForms)}
                 {t.cascadeAfter}
               </Text>
             </View>
-          ) : null}
-
-          {plan.needsTransfer ? (
-            plan.blocked ? (
-              <View style={styles.transfer}>
-                <Text variant="label" color="label">
-                  {format(t.transferLabel, { n: shown.studentCount })}
-                </Text>
-                <Text variant="small" color="redText" testID="delete-teacher-only">
-                  {t.onlyTeacher}
-                </Text>
-              </View>
-            ) : (
-              <Select
-                label={format(t.transferLabel, { n: shown.studentCount })}
-                accessibilityLabel={t.transferAria}
-                options={teacherOptions(plan.candidates)}
-                value={transferTo}
-                onChange={(next) => {
-                  setPick({ forTeacherId: shown.id, transferTo: next });
-                  setError(null);
-                }}
-                placeholder={t.selectTeacher}
-                closeLabel={m.common.actions.close}
-                disabled={remove.isPending}
-                testID="delete-teacher-transfer"
-              />
-            )
           ) : null}
 
           {error ? <Notice tone="error" text={error} testID="delete-teacher-error" /> : null}
@@ -185,7 +134,6 @@ const useStyles = makeStyles((t) => ({
     paddingVertical: t.space.md,
     paddingHorizontal: t.space.lg,
   },
-  transfer: { gap: t.space.sm },
   actions: { flexDirection: 'row', gap: t.space.md },
   confirm: { flex: 1 },
 }));

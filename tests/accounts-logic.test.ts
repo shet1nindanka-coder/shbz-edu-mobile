@@ -1,214 +1,185 @@
-// Pure rules of the developer's accounts screen: directory search, unsaved owner changes, the
-// teacher-deletion plan and when the create form may be sent (docs/spec/04-teacher-students.md S9).
+// Pure rules of the developer's accounts screen (91-sync-developer C1–C3, §3.1): the list state ⇄
+// `listAccounts` query, the groups and chips of the «что показано» sheet, the teacher row caption and when
+// the create form may be sent.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import type { ManagedStudent, ManagedTeacher } from "../src/api/types";
+import { SCHOOL_ZONE, fixedOffsetZone } from "@/domain/time-zone";
+import { getDictionary } from "@/i18n/get-dictionary";
 import {
-  canDeleteTeacher,
+  INITIAL_ACCOUNT_LIST,
+  accountChips,
+  accountGroups,
   canSubmitAccountForm,
-  deleteTeacherPlan,
-  filterAccounts,
-  isOwnerDirty,
-  ownerChanges,
-  selectedOwnerId,
-  teacherNameOf,
-  teacherOptionLabel,
-  teacherOptions,
-  validOwnerId,
-  withOwnerDraft,
+  teacherRowCaption,
+  toAccountListQuery,
+  withChoice,
+  withMore,
+  withoutChip,
+  withoutFilters,
+  withQuery,
+  withRole,
+  type AccountListState,
 } from "../src/screens/developer/accounts/accounts-logic";
+import { chipsOf } from "../src/screens/developer/list-toolbar-logic";
 
-const teacher = (id: string, name: string, email: string, counts: Partial<ManagedTeacher> = {}): ManagedTeacher => ({
-  id,
-  name,
-  email,
-  studentCount: 0,
-  lessonCount: 0,
-  testCount: 0,
-  ...counts,
-});
+const ru = getDictionary("ru").students;
+const en = getDictionary("en").students;
+const MOSCOW = SCHOOL_ZONE;
+const UTC = fixedOffsetZone(0);
 
-const anna = teacher("usr_anna", "Анна Петрова", "teacher@example.com", { studentCount: 7, lessonCount: 12 });
-const igor = teacher("usr_igor", "Игорь Соколов", "teacher2@example.com", { studentCount: 2, lessonCount: 1 });
-const olga = teacher("usr_olga", "Ольга Новикова", "teacher3@example.com");
-const teachers = [anna, igor, olga];
+const state = (patch: Partial<AccountListState> = {}): AccountListState => ({ ...INITIAL_ACCOUNT_LIST, ...patch });
 
-const ilya: ManagedStudent = { id: "usr_ilya", name: "Илья Смирнов", email: "ilya@example.com", teacherId: "usr_anna" };
-const maria: ManagedStudent = { id: "usr_maria", name: "Мария Кузнецова", email: "maria@example.com", teacherId: "usr_anna" };
-const lev: ManagedStudent = { id: "usr_orphan", name: "Лев Без-Учителя", email: "lev@example.com", teacherId: null };
-const students = [ilya, lev, maria];
-
-describe("teacher pickers", () => {
-  it("label a teacher with the name and the login", () => {
-    assert.equal(teacherOptionLabel(anna), "Анна Петрова (teacher@example.com)");
-    assert.deepEqual(teacherOptions([igor]), [{ value: "usr_igor", label: "Игорь Соколов (teacher2@example.com)" }]);
+describe("account list query", () => {
+  it("asks for the students' first portion by default and leaves the defaults out", () => {
+    assert.deepEqual(toAccountListQuery(INITIAL_ACCOUNT_LIST), { role: "students" });
   });
 
-  it("resolve an owner's name, and nothing for an orphan or an unknown id", () => {
-    assert.equal(teacherNameOf("usr_igor", teachers), "Игорь Соколов");
-    assert.equal(teacherNameOf(null, teachers), null);
-    assert.equal(teacherNameOf("usr_gone", teachers), null);
-  });
-});
-
-describe("directory search", () => {
-  it("matches every word against name and login, case-insensitively", () => {
-    assert.deepEqual(filterAccounts(students, "  "), students);
-    assert.deepEqual(filterAccounts(students, "ИЛЬЯ"), [ilya]);
-    assert.deepEqual(filterAccounts(students, "maria@"), [maria]);
-    assert.deepEqual(filterAccounts(students, "смирнов ilya"), [ilya]);
-    assert.deepEqual(filterAccounts(students, "смирнов maria"), []);
-    assert.deepEqual(filterAccounts(teachers, "teacher2"), [igor]);
+  it("sends the trimmed search, the tab's filters, the order and the portion", () => {
+    assert.deepEqual(toAccountListQuery(state({ q: "  ильи  ", activity: "active", hw: "none", sort: "new", show: 60 })), {
+      role: "students",
+      q: "ильи",
+      activity: "active",
+      hw: "none",
+      sort: "new",
+      show: 60,
+    });
   });
 
-  it("keeps the directory order", () => {
-    assert.deepEqual(filterAccounts(students, "example.com"), students);
+  it("never sends the other tab's filters", () => {
+    assert.deepEqual(toAccountListQuery(state({ role: "teachers", activity: "active", hw: "has", lessons: "has" })), {
+      role: "teachers",
+      lessons: "has",
+    });
+    assert.deepEqual(toAccountListQuery(state({ lessons: "none" })), { role: "students" });
   });
 });
 
-describe("owner drafts", () => {
-  it("show the stored owner until another teacher is picked", () => {
-    assert.equal(selectedOwnerId(ilya, {}, teachers), "usr_anna");
-    assert.equal(selectedOwnerId(lev, {}, teachers), null);
-    assert.equal(isOwnerDirty(ilya, {}, teachers), false);
-    assert.equal(isOwnerDirty(lev, {}, teachers), false);
+describe("account list state", () => {
+  it("keeps the search on a tab change and drops the other tab's filters and the portion", () => {
+    const next = withRole(state({ q: "анна", activity: "inactive", hw: "has", sort: "new", show: 90 }), "teachers");
+    assert.deepEqual(next, state({ role: "teachers", q: "анна", sort: "new" }));
   });
 
-  it("mark a row changed once the pick differs from the stored owner", () => {
-    const drafts = withOwnerDraft({}, ilya, "usr_igor");
-    assert.deepEqual(drafts, { usr_ilya: "usr_igor" });
-    assert.equal(selectedOwnerId(ilya, drafts, teachers), "usr_igor");
-    assert.equal(isOwnerDirty(ilya, drafts, teachers), true);
-    assert.equal(isOwnerDirty(maria, drafts, teachers), false);
+  it("returns the same state for the tab already shown", () => {
+    const current = state({ show: 60 });
+    assert.equal(withRole(current, "students"), current);
   });
 
-  it("drop the draft when the stored owner is picked again", () => {
-    const drafts = withOwnerDraft(withOwnerDraft({}, ilya, "usr_igor"), ilya, "usr_anna");
-    assert.deepEqual(drafts, {});
+  it("starts a new search from the first portion", () => {
+    assert.deepEqual(withQuery(state({ show: 90 }), "мар"), state({ q: "мар" }));
+    const same = state({ q: "мар", show: 90 });
+    assert.equal(withQuery(same, "мар"), same);
   });
 
-  it("do not mutate the previous drafts", () => {
-    const before = { usr_maria: "usr_olga" };
-    const after = withOwnerDraft(before, ilya, "usr_igor");
-    assert.deepEqual(before, { usr_maria: "usr_olga" });
-    assert.deepEqual(after, { usr_maria: "usr_olga", usr_ilya: "usr_igor" });
+  it("applies one choice of the sheet and resets the portion", () => {
+    assert.equal(withChoice(state({ show: 60 }), "activity", "inactive").activity, "inactive");
+    assert.equal(withChoice(state({ show: 60 }), "activity", "inactive").show, 30);
+    assert.equal(withChoice(state({ activity: "active" }), "activity", "").activity, null);
+    assert.equal(withChoice(state(), "hw", "has").hw, "has");
+    assert.equal(withChoice(state({ role: "teachers" }), "lessons", "none").lessons, "none");
+    assert.equal(withChoice(state(), "sort", "new").sort, "new");
+    assert.equal(withChoice(state({ sort: "new" }), "sort", "bogus").sort, "name");
+    assert.equal(withChoice(state(), "role", "teachers").role, "teachers");
+    const current = state();
+    assert.equal(withChoice(current, "unknown", "x"), current);
   });
 
-  it("give an orphan its first owner", () => {
-    const drafts = withOwnerDraft({}, lev, "usr_olga");
-    assert.equal(isOwnerDirty(lev, drafts, teachers), true);
-    assert.deepEqual(ownerChanges(students, drafts, teachers), [{ studentId: "usr_orphan", teacherId: "usr_olga" }]);
+  it("grows the portion to the server's next one, never beyond 300", () => {
+    assert.equal(withMore(state(), 60).show, 60);
+    assert.equal(withMore(state({ show: 270 }), 330).show, 300);
+    const current = state({ show: 60 });
+    assert.equal(withMore(current, null), current);
   });
 
-  it("send every pending change in directory order, whatever the search shows", () => {
-    const drafts = { usr_maria: "usr_igor", usr_ilya: "usr_olga" };
-    assert.deepEqual(ownerChanges(students, drafts, teachers), [
-      { studentId: "usr_ilya", teacherId: "usr_olga" },
-      { studentId: "usr_maria", teacherId: "usr_igor" },
+  it("resets the filters but keeps the tab and the search", () => {
+    assert.deepEqual(
+      withoutFilters(state({ role: "teachers", q: "ив", lessons: "has", sort: "new", show: 60 })),
+      state({ role: "teachers", q: "ив" }),
+    );
+  });
+});
+
+describe("the «что показано» sheet", () => {
+  it("offers the tabs with their totals, the students' filters and the order", () => {
+    const groups = accountGroups(state(), { students: 120, teachers: 4 }, ru);
+    assert.deepEqual(
+      groups.map((group) => group.key),
+      ["role", "activity", "hw", "sort"],
+    );
+    assert.deepEqual(groups[0]?.options, [
+      { value: "students", label: "Ученики", count: 120 },
+      { value: "teachers", label: "Учителя", count: 4 },
+    ]);
+    assert.equal(groups[0]?.chip, false);
+  });
+
+  it("offers the lessons filter on the teachers' tab", () => {
+    const groups = accountGroups(state({ role: "teachers", lessons: "has" }), null, en);
+    assert.deepEqual(
+      groups.map((group) => group.key),
+      ["role", "lessons", "sort"],
+    );
+    assert.equal(groups[1]?.value, "has");
+    assert.equal(groups[0]?.options[0]?.count, undefined);
+  });
+
+  it("shows a chip for every filter that differs from its default, never for the tab", () => {
+    assert.deepEqual(accountChips(state({ role: "teachers" }), ru), []);
+    assert.deepEqual(accountChips(state({ activity: "active", hw: "none", sort: "new" }), ru), [
+      { key: "activity", label: "Занимались за неделю" },
+      { key: "hw", label: "Нет ДЗ в работе" },
+      { key: "sort", label: "Сначала новые" },
+    ]);
+    assert.deepEqual(accountChips(state({ role: "teachers", lessons: "has" }), en), [
+      { key: "lessons", label: en.directory.lessonsHas },
     ]);
   });
 
-  it("ignore a draft equal to the stored owner and an empty one", () => {
-    assert.deepEqual(ownerChanges(students, { usr_ilya: "usr_anna", usr_maria: "" }, teachers), []);
+  it("removes one filter by its chip", () => {
+    assert.deepEqual(withoutChip(state({ activity: "active", sort: "new" }), "sort"), state({ activity: "active" }));
+    assert.deepEqual(withoutChip(state({ activity: "active" }), "activity"), state());
   });
 
-  it("ignore drafts of students who left the directory", () => {
-    assert.deepEqual(ownerChanges([maria], { usr_ilya: "usr_igor" }, teachers), []);
-  });
-
-  it("ignore a draft that names a teacher who was deleted meanwhile", () => {
-    const drafts = { usr_ilya: "usr_igor" };
-    const withoutIgor = [anna, olga];
-    assert.equal(selectedOwnerId(ilya, drafts, withoutIgor), "usr_anna");
-    assert.equal(isOwnerDirty(ilya, drafts, withoutIgor), false);
-    assert.deepEqual(ownerChanges(students, drafts, withoutIgor), []);
-  });
-
-  it("show no owner when the stored one is not a teacher of the directory", () => {
-    assert.equal(selectedOwnerId(ilya, {}, [igor]), null);
+  it("builds chips of any groups by their defaults", () => {
+    assert.deepEqual(
+      chipsOf([
+        { key: "days", legend: "", value: "7", defaultValue: "7", options: [{ value: "7", label: "week" }] },
+        { key: "cat", legend: "", value: "AI", options: [{ value: "AI", label: "AI" }] },
+        { key: "gone", legend: "", value: "x", options: [] },
+      ]),
+      [{ key: "cat", label: "AI" }],
+    );
   });
 });
 
-describe("teacher deletion plan", () => {
-  it("needs a transfer for a teacher with students; lessons move with them", () => {
-    const plan = deleteTeacherPlan(anna, teachers);
-    assert.equal(plan.needsTransfer, true);
-    assert.deepEqual(plan.candidates, [igor, olga]);
-    assert.equal(plan.blocked, false);
-    assert.equal(plan.transferredLessons, 12);
-    assert.equal(plan.deletedLessons, 0);
-    assert.equal(plan.showCascade, false);
+describe("teacher row caption", () => {
+  it("counts the lessons and names the next one in the display zone", () => {
+    assert.equal(
+      teacherRowCaption({ lessonCount: 1, nextLessonAt: "2026-12-05T15:00:00.000Z" }, "en", en, UTC),
+      `1 lesson · ${en.directory.nextLesson.replace("{date}", "5 Dec, 15:00")}`,
+    );
   });
 
-  it("deletes the lessons of a teacher without students and warns about it", () => {
-    const loner = teacher("usr_x", "Пётр", "p@example.com", { lessonCount: 3 });
-    const plan = deleteTeacherPlan(loner, [...teachers, loner]);
-    assert.equal(plan.needsTransfer, false);
-    assert.equal(plan.transferredLessons, 0);
-    assert.equal(plan.deletedLessons, 3);
-    assert.equal(plan.showCascade, true);
-    assert.equal(canDeleteTeacher(plan, null), true);
-  });
-
-  it("has nothing to warn about for an empty teacher", () => {
-    const plan = deleteTeacherPlan(olga, teachers);
-    assert.equal(plan.needsTransfer, false);
-    assert.equal(plan.showCascade, false);
-    assert.equal(canDeleteTeacher(plan, null), true);
-  });
-
-  it("warns about tests even when the lessons are transferred", () => {
-    const withTests = teacher("usr_t", "Тест", "t@example.com", { studentCount: 1, lessonCount: 2, testCount: 4 });
-    const plan = deleteTeacherPlan(withTests, [...teachers, withTests]);
-    assert.equal(plan.deletedLessons, 0);
-    assert.equal(plan.deletedTests, 4);
-    assert.equal(plan.showCascade, true);
-  });
-
-  it("is blocked for the only teacher who still has students", () => {
-    const plan = deleteTeacherPlan(anna, [anna]);
-    assert.equal(plan.blocked, true);
-    assert.deepEqual(plan.candidates, []);
-    assert.equal(canDeleteTeacher(plan, null), false);
-    assert.equal(canDeleteTeacher(plan, "usr_anna"), false);
-  });
-
-  it("may be confirmed only with a different existing teacher picked", () => {
-    const plan = deleteTeacherPlan(anna, teachers);
-    assert.equal(canDeleteTeacher(plan, null), false);
-    assert.equal(canDeleteTeacher(plan, "usr_anna"), false);
-    assert.equal(canDeleteTeacher(plan, "usr_gone"), false);
-    assert.equal(canDeleteTeacher(plan, "usr_igor"), true);
+  it("says «Без занятий» for a teacher without lessons", () => {
+    assert.equal(teacherRowCaption({ lessonCount: 0, nextLessonAt: null }, "ru", ru, MOSCOW), "Без занятий");
   });
 });
 
 describe("new account form", () => {
   const filled = { name: "Мария Смирнова", login: "maria2@example.com", password: "Smirnova-beku4725" };
 
-  it("needs an existing teacher for a student", () => {
-    assert.equal(canSubmitAccountForm({ ...filled, role: "STUDENT", teacherId: null }, teachers), false);
-    assert.equal(canSubmitAccountForm({ ...filled, role: "STUDENT", teacherId: "usr_gone" }, teachers), false);
-    assert.equal(canSubmitAccountForm({ ...filled, role: "STUDENT", teacherId: "usr_anna" }, teachers), true);
-    assert.equal(canSubmitAccountForm({ ...filled, role: "STUDENT", teacherId: "usr_anna" }, []), false);
-  });
-
-  it("needs no teacher for a teacher account", () => {
-    assert.equal(canSubmitAccountForm({ ...filled, role: "TEACHER", teacherId: null }, []), true);
+  it("needs no teacher for either role: students are shared", () => {
+    assert.equal(canSubmitAccountForm({ ...filled, role: "STUDENT" }), true);
+    assert.equal(canSubmitAccountForm({ ...filled, role: "TEACHER" }), true);
   });
 
   it("applies the name, login and password rules to both roles", () => {
-    assert.equal(canSubmitAccountForm({ ...filled, role: "TEACHER", teacherId: null, name: "  " }, teachers), false);
-    assert.equal(canSubmitAccountForm({ ...filled, role: "TEACHER", teacherId: null, login: "" }, teachers), false);
-    assert.equal(canSubmitAccountForm({ ...filled, role: "STUDENT", teacherId: "usr_anna", password: "12345678" }, teachers), false);
-  });
-
-  it("forgets a picked owner who is no longer a teacher", () => {
-    assert.equal(validOwnerId("usr_igor", teachers), "usr_igor");
-    assert.equal(validOwnerId("usr_igor", [anna]), null);
-    assert.equal(validOwnerId(null, teachers), null);
+    assert.equal(canSubmitAccountForm({ ...filled, role: "TEACHER", name: "  " }), false);
+    assert.equal(canSubmitAccountForm({ ...filled, role: "TEACHER", login: "" }), false);
+    assert.equal(canSubmitAccountForm({ ...filled, role: "STUDENT", password: "12345678" }), false);
   });
 });

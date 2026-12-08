@@ -7,26 +7,24 @@ import { MAX_LOGIN_LENGTH, MAX_USER_NAME_LENGTH } from '@/domain/text';
 import { useI18n } from '@/i18n';
 import { PasswordFeedback, PasswordSuggestion } from '@/screens/teacher/students';
 import { makeStyles } from '@/theme';
-import { Notice, Segmented, Select, TextField } from '@/ui';
+import { Notice, Segmented, TextField } from '@/ui';
 
-import { teacherOptions, type AccountRole } from './accounts-logic';
+import type { AccountRole } from './accounts-logic';
 import type { CreateAccountForm } from './use-create-account-form';
 
 /**
- * The fields of "New account" (docs/spec/04-teacher-students.md S9a, §3.7): the role switch, the owner
- * teacher of a student, name, login and the password — checked against the policy as it is typed (a field
+ * The fields of "New account" (docs/spec/04-teacher-students.md S9a, §3.7; 91-sync-developer C2 — students are shared, no owner): the role switch, name, login and the password — checked against the policy as it is typed (a field
  * has one name: its label, no sample value inside). The
  * submit button is `CreateAccountSubmit`: the footer of the sheet on a phone, the end of the panel on a
  * tablet.
  */
 export function CreateAccountFields({ form }: { form: CreateAccountForm }) {
   const styles = useStyles();
-  const { dict, m } = useI18n();
+  const { dict } = useI18n();
   const t = dict.students.accountForm;
   const fields = dict.students.createForm;
   const loginRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
-  const hasTeachers = form.teachers.length > 0;
 
   return (
     <View style={styles.form}>
@@ -42,19 +40,6 @@ export function CreateAccountFields({ form }: { form: CreateAccountForm }) {
         disabled={form.pending}
         testID="create-account-role"
       />
-      {form.isStudent ? (
-        <Select
-          label={t.ownerTeacher}
-          options={teacherOptions(form.teachers)}
-          value={form.teacherId}
-          onChange={form.pickTeacher}
-          placeholder={hasTeachers ? t.selectTeacher : t.createTeacherFirst}
-          closeLabel={m.common.actions.close}
-          error={form.teacherError}
-          disabled={!hasTeachers || form.pending}
-          testID="create-account-teacher"
-        />
-      ) : null}
       <TextField
         label={form.isStudent ? t.nameStudent : t.nameTeacher}
         value={form.name}

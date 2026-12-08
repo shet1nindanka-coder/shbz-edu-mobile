@@ -1,143 +1,213 @@
-// Pure rules of the developer's accounts screen (docs/spec/04-teacher-students.md S9, S9a, S9b, D6, §4.13):
-// directory search, unsaved owner changes, the teacher-deletion plan and when the create form may be sent.
-// The API checks all of it again; these only decide what the screen shows and enables.
+// Pure rules of the developer's accounts screen (91-sync-developer.md C1–C3, §3.1; the site's
+// `AccountListToolbar` and `/developer/accounts`): the list state ⇄ `listAccounts` query, the groups of the
+// «что показано» sheet, the removable chips, the caption of a teacher row, and when the create form may be
+// sent. The server filters, sorts and slices; these only decide what the screen asks for and shows.
 // No React, no React Native — unit-tested in tests/accounts-logic.test.ts.
-import type { ManagedStudent, ManagedTeacher, OwnerChange } from '@/api/types';
-import { matchesAccountSearch } from '@/domain/text';
+import type { AccountListQuery, AccountListRole, AccountTeacherRow, Locale } from '@/api/types';
+import { formatInZone } from '@/domain/dates';
+import { STUDENT_LIST_MAX, STUDENT_LIST_STEP } from '@/domain/student-list';
+import type { DisplayZone } from '@/domain/time-zone';
+import { format, plural, type Dictionary } from '@/lib/i18n';
 import { canSubmitStudentForm } from '@/screens/teacher/students/account-form';
 
-/** What the directory shows: both lists under their captions, or one of them. */
-export type DirectoryTab = 'all' | 'teachers' | 'students';
+import { chipsOf, type ToolbarChip, type ToolbarGroup } from '../list-toolbar-logic';
 
-type Account = { name: string; email: string };
-type TeacherRef = { id: string; name: string; email: string };
+type StudentsDict = Dictionary['students'];
 
-/** A teacher in a picker: «Анна Петрова (teacher@example.com)» — two teachers may share a name. */
-export function teacherOptionLabel(teacher: Account): string {
-  return `${teacher.name} (${teacher.email})`;
-}
+export type AccountPresence = 'has' | 'none';
 
-export function teacherOptions(teachers: readonly TeacherRef[]): { value: string; label: string }[] {
-  return teachers.map((teacher) => ({ value: teacher.id, label: teacherOptionLabel(teacher) }));
-}
-
-/** One search field for every tab: every word of the query must occur in "name login". */
-export function filterAccounts<T extends Account>(accounts: readonly T[], query: string): T[] {
-  return accounts.filter((account) => matchesAccountSearch(query, account.name, account.email));
-}
-
-/**
- * Unsaved owner edits: studentId → the teacher picked for that student. An entry exists only while the
- * pick differs from the stored owner.
- */
-export type OwnerDrafts = Readonly<Record<string, string>>;
-
-/** The stored owner, when that account still is a teacher of the directory. */
-function storedOwnerId(student: ManagedStudent, teachers: readonly TeacherRef[]): string | null {
-  return student.teacherId !== null && teachers.some((teacher) => teacher.id === student.teacherId) ? student.teacherId : null;
-}
-
-/**
- * What the owner picker of a student shows: the draft, else the stored owner, else nothing. A draft that
- * names a teacher who has left the directory (deleted meanwhile) is ignored — sending it would make every
- * save fail with `ownerInvalid`.
- */
-export function selectedOwnerId(student: ManagedStudent, drafts: OwnerDrafts, teachers: readonly TeacherRef[]): string | null {
-  const draft = drafts[student.id];
-  if (draft && teachers.some((teacher) => teacher.id === draft)) return draft;
-  return storedOwnerId(student, teachers);
-}
-
-/** The row is marked «Изменено» when a teacher is picked and it is not the stored owner. */
-export function isOwnerDirty(student: ManagedStudent, drafts: OwnerDrafts, teachers: readonly TeacherRef[]): boolean {
-  const selected = selectedOwnerId(student, drafts, teachers);
-  return selected !== null && selected !== student.teacherId;
-}
-
-/** Picks a teacher for a student; picking the stored owner again drops the draft. */
-export function withOwnerDraft(drafts: OwnerDrafts, student: ManagedStudent, teacherId: string): OwnerDrafts {
-  const next: Record<string, string> = { ...drafts };
-  if (!teacherId || teacherId === student.teacherId) delete next[student.id];
-  else next[student.id] = teacherId;
-  return next;
-}
-
-/**
- * Everything the save bar («Сохранить · N») sends, in directory order — rows hidden by the search included.
- * Drafts of students that are no longer in the directory are left out.
- */
-export function ownerChanges(students: readonly ManagedStudent[], drafts: OwnerDrafts, teachers: readonly TeacherRef[]): OwnerChange[] {
-  const changes: OwnerChange[] = [];
-  for (const student of students) {
-    const selected = selectedOwnerId(student, drafts, teachers);
-    if (selected !== null && selected !== student.teacherId) changes.push({ studentId: student.id, teacherId: selected });
-  }
-  return changes;
-}
-
-/** Name of the teacher with this id; `null` for an unattributed student or an unknown id. */
-export function teacherNameOf(teacherId: string | null, teachers: readonly TeacherRef[]): string | null {
-  if (teacherId === null) return null;
-  return teachers.find((teacher) => teacher.id === teacherId)?.name ?? null;
-}
-
-export type DeleteTeacherPlan = {
-  /** The teacher has students: a different teacher must take them over. */
-  needsTransfer: boolean;
-  /** Teachers who can take the students — every other teacher, never filtered by the search. */
-  candidates: ManagedTeacher[];
-  /** Students to hand over but nobody to hand them to: the deletion cannot be confirmed. */
-  blocked: boolean;
-  /** Lessons and drafts that move to the new owner together with the students (0 = no such line). */
-  transferredLessons: number;
-  /** Lessons and drafts deleted with the account — only when nothing is transferred. */
-  deletedLessons: number;
-  deletedTests: number;
-  /** The red box that names what is deleted for good. */
-  showCascade: boolean;
+/** What the list shows: the site's `?role=&q=&activity=&hw=&lessons=&sort=&show=`, kept by the screen. */
+export type AccountListState = {
+  role: AccountListRole;
+  /** As typed; the server trims and normalises it. */
+  q: string;
+  /** Students only. */
+  activity: 'active' | 'inactive' | null;
+  /** Students only. */
+  hw: AccountPresence | null;
+  /** Teachers only: leads or co-leads a lesson now … +7 days. */
+  lessons: AccountPresence | null;
+  sort: 'name' | 'new';
+  show: number;
 };
 
-/** What deleting this teacher does, by the numbers of the directory (D6). */
-export function deleteTeacherPlan(teacher: ManagedTeacher, teachers: readonly ManagedTeacher[]): DeleteTeacherPlan {
-  const needsTransfer = teacher.studentCount > 0;
-  const candidates = teachers.filter((other) => other.id !== teacher.id);
-  const deletedLessons = needsTransfer ? 0 : teacher.lessonCount;
-  return {
-    needsTransfer,
-    candidates,
-    blocked: needsTransfer && candidates.length === 0,
-    transferredLessons: needsTransfer ? teacher.lessonCount : 0,
-    deletedLessons,
-    deletedTests: teacher.testCount,
-    showCascade: deletedLessons > 0 || teacher.testCount > 0,
-  };
+export const INITIAL_ACCOUNT_LIST: AccountListState = {
+  role: 'students',
+  q: '',
+  activity: null,
+  hw: null,
+  lessons: null,
+  sort: 'name',
+  show: STUDENT_LIST_STEP,
+};
+
+/** The request of the list; defaults are left out, the other tab's filters are never sent. */
+export function toAccountListQuery(state: AccountListState): AccountListQuery {
+  const query: AccountListQuery = { role: state.role };
+  const q = state.q.trim();
+  if (q) query.q = q;
+  if (state.role === 'students') {
+    if (state.activity) query.activity = state.activity;
+    if (state.hw) query.hw = state.hw;
+  } else if (state.lessons) {
+    query.lessons = state.lessons;
+  }
+  if (state.sort !== 'name') query.sort = state.sort;
+  if (state.show !== STUDENT_LIST_STEP) query.show = state.show;
+  return query;
 }
 
-/** «Удалить учителя» is enabled unless a transfer is needed and no (existing, different) teacher is picked. */
-export function canDeleteTeacher(plan: DeleteTeacherPlan, transferToTeacherId: string | null): boolean {
-  if (!plan.needsTransfer) return true;
-  if (plan.blocked) return false;
-  return transferToTeacherId !== null && plan.candidates.some((candidate) => candidate.id === transferToTeacherId);
+/**
+ * Another tab: the search stays (it searches inside the new tab), the other tab's filters are dropped and
+ * the list starts again from its first portion — the site's `clears` of the role group.
+ */
+export function withRole(state: AccountListState, role: AccountListRole): AccountListState {
+  if (role === state.role) return state;
+  return { ...state, role, activity: null, hw: null, lessons: null, show: STUDENT_LIST_STEP };
+}
+
+/** A new query starts from the first portion; the tab and the filters stay. */
+export function withQuery(state: AccountListState, q: string): AccountListState {
+  return q === state.q ? state : { ...state, q, show: STUDENT_LIST_STEP };
+}
+
+/** Keys of the sheet's groups (= the site's address parameters). */
+export type AccountGroupKey = 'role' | 'activity' | 'hw' | 'lessons' | 'sort';
+
+function presence(value: string): AccountPresence | null {
+  return value === 'has' || value === 'none' ? value : null;
+}
+
+/** One choice of the sheet; "" is a filter's default. Every change starts from the first portion. */
+export function withChoice(state: AccountListState, key: string, value: string): AccountListState {
+  switch (key as AccountGroupKey) {
+    case 'role':
+      return withRole(state, value === 'teachers' ? 'teachers' : 'students');
+    case 'activity':
+      return { ...state, activity: value === 'active' || value === 'inactive' ? value : null, show: STUDENT_LIST_STEP };
+    case 'hw':
+      return { ...state, hw: presence(value), show: STUDENT_LIST_STEP };
+    case 'lessons':
+      return { ...state, lessons: presence(value), show: STUDENT_LIST_STEP };
+    case 'sort':
+      return { ...state, sort: value === 'new' ? 'new' : 'name', show: STUDENT_LIST_STEP };
+    default:
+      return state;
+  }
+}
+
+/** The next portion («Показать ещё»), never above the site's cap. */
+export function withMore(state: AccountListState, nextShow: number | null): AccountListState {
+  if (nextShow === null) return state;
+  return { ...state, show: Math.min(STUDENT_LIST_MAX, Math.max(state.show, nextShow)) };
+}
+
+/** Every filter back to its default; the tab and the search stay. */
+export function withoutFilters(state: AccountListState): AccountListState {
+  return { ...state, activity: null, hw: null, lessons: null, sort: 'name', show: STUDENT_LIST_STEP };
+}
+
+/** Groups of the «Какие аккаунты показаны» sheet, in the site's order: the tab, the tab's filters, the order. */
+export function accountGroups(state: AccountListState, counts: Record<AccountListRole, number> | null, t: StudentsDict): ToolbarGroup[] {
+  const bar = t.toolbar;
+  const d = t.directory;
+  const groups: ToolbarGroup[] = [
+    {
+      key: 'role',
+      legend: bar.show,
+      value: state.role,
+      defaultValue: 'students',
+      chip: false,
+      options: [
+        { value: 'students', label: d.students, count: counts?.students },
+        { value: 'teachers', label: d.teachers, count: counts?.teachers },
+      ],
+    },
+  ];
+  if (state.role === 'students') {
+    groups.push(
+      {
+        key: 'activity',
+        legend: bar.activity,
+        value: state.activity ?? '',
+        options: [
+          { value: '', label: bar.any },
+          { value: 'active', label: bar.activityActive },
+          { value: 'inactive', label: bar.activityInactive },
+        ],
+      },
+      {
+        key: 'hw',
+        legend: bar.homework,
+        value: state.hw ?? '',
+        options: [
+          { value: '', label: bar.anyHomework },
+          { value: 'has', label: bar.homeworkHas },
+          { value: 'none', label: bar.homeworkNone },
+        ],
+      },
+    );
+  } else {
+    groups.push({
+      key: 'lessons',
+      legend: d.lessons,
+      value: state.lessons ?? '',
+      options: [
+        { value: '', label: d.lessonsAny },
+        { value: 'has', label: d.lessonsHas },
+        { value: 'none', label: d.lessonsNone },
+      ],
+    });
+  }
+  groups.push({
+    key: 'sort',
+    legend: bar.sort,
+    value: state.sort,
+    defaultValue: 'name',
+    options: [
+      { value: 'name', label: bar.sortName },
+      { value: 'new', label: bar.sortNew },
+    ],
+  });
+  return groups;
+}
+
+/** Removable chips under the toolbar: every filter of the tab that differs from its default. */
+export function accountChips(state: AccountListState, t: StudentsDict): ToolbarChip[] {
+  return chipsOf(accountGroups(state, null, t));
+}
+
+/** The chip's × resets its one filter. */
+export function withoutChip(state: AccountListState, key: string): AccountListState {
+  return withChoice(state, key, key === 'sort' ? 'name' : '');
+}
+
+/**
+ * The caption of a teacher row, as the site's `meta`: «12 занятий · занятие 5 дек., 18:00» or «Без
+ * занятий»; the next lesson in the device zone.
+ */
+export function teacherRowCaption(
+  teacher: Pick<AccountTeacherRow, 'lessonCount' | 'nextLessonAt'>,
+  locale: Locale,
+  t: StudentsDict,
+  zone: DisplayZone,
+): string {
+  const manager = t.teachersManager;
+  const day = teacher.nextLessonAt ? formatInZone(teacher.nextLessonAt, 'dayMonthShort', locale, zone) : null;
+  const time = teacher.nextLessonAt ? formatInZone(teacher.nextLessonAt, 'time', locale, zone) : null;
+  return [
+    teacher.lessonCount > 0 ? plural(locale, teacher.lessonCount, manager.lessonForms) : manager.noResources,
+    day && time ? format(t.directory.nextLesson, { date: `${day}, ${time}` }) : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 export type AccountRole = 'STUDENT' | 'TEACHER';
 
-export type AccountFormValues = {
-  role: AccountRole;
-  /** The owner picked for a student; not used for a teacher. */
-  teacherId: string | null;
-  name: string;
-  login: string;
-  password: string;
-};
+export type AccountFormValues = { role: AccountRole; name: string; login: string; password: string };
 
-/** The picked owner, when that teacher is still in the directory. */
-export function validOwnerId(teacherId: string | null, teachers: readonly TeacherRef[]): string | null {
-  return teacherId !== null && teachers.some((teacher) => teacher.id === teacherId) ? teacherId : null;
-}
-
-/** The student form's rules, plus: a student account needs an existing teacher as its owner. */
-export function canSubmitAccountForm(values: AccountFormValues, teachers: readonly TeacherRef[]): boolean {
-  if (!canSubmitStudentForm(values)) return false;
-  return values.role === 'TEACHER' || validOwnerId(values.teacherId, teachers) !== null;
+/** The student form's rules hold for both roles: students are shared, a new account needs no owner. */
+export function canSubmitAccountForm(values: AccountFormValues): boolean {
+  return canSubmitStudentForm(values);
 }

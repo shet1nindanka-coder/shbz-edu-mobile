@@ -2,37 +2,32 @@ import { useMutation } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 
 import { errorText, hasErrorCode, useApi } from '@/api';
-import type { AccountCreateInput, CreatedAccount, ManagedTeacher } from '@/api/types';
+import type { AccountCreateInput, CreatedAccount } from '@/api/types';
 import { useRetryWait } from '@/components/retry-wait';
 import { generatePasswordFromName } from '@/domain/password-generate';
 import { useI18n } from '@/i18n';
 import { secureRandomInt, shouldSuggestPassword, type CreatedCredentials } from '@/screens/teacher/students';
 
-import { canSubmitAccountForm, validOwnerId, type AccountRole } from './accounts-logic';
+import { canSubmitAccountForm, type AccountRole } from './accounts-logic';
 
 export type CreateAccountFormOptions = {
-  /** Teachers of the directory: a student account needs one of them as its owner. */
-  teachers: readonly ManagedTeacher[];
   /** The account exists; the caller shows the credentials once (the password is not stored anywhere). */
   onCreated: (account: CreatedAccount, credentials: CreatedCredentials) => void;
-  /** `404 teacherNotFound`: the picked owner was deleted meanwhile — the directory must be re-read. */
-  onTeacherMissing: () => void;
 };
 
 /**
- * State of the "new account" form (docs/spec/04-teacher-students.md S9a, §3.7): a student (with the
- * teacher who owns them) or a teacher; name, login and a password in plain text — the developer passes it
+ * State of the "new account" form (docs/spec/04-teacher-students.md S9a, §3.7; 91-sync-developer C2): a
+ * student (shared — no owner) or a teacher; name, login and a password in plain text — the developer passes it
  * on. A readable password built from the surname is offered when the empty field gets focus.
  *
  * The state lives outside the fields so the same form is a sheet on a phone and a panel on a tablet, and
  * the typed values survive closing the sheet by accident. After a success the fields are cleared while the
- * role and the picked teacher stay — accounts are usually created in a row for one teacher.
+ * role stays — accounts are usually created in a row.
  */
-export function useCreateAccountForm({ teachers, onCreated, onTeacherMissing }: CreateAccountFormOptions) {
+export function useCreateAccountForm({ onCreated }: CreateAccountFormOptions) {
   const api = useApi();
   const { dict } = useI18n();
   const [role, setRole] = useState<AccountRole>('STUDENT');
-  const [pickedTeacherId, setPickedTeacherId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
@@ -41,14 +36,10 @@ export function useCreateAccountForm({ teachers, onCreated, onTeacherMissing }: 
   const [formError, setFormError] = useState<string | null>(null);
   // `409 exists` is about one field: shown under the login until it is edited.
   const [loginError, setLoginError] = useState<string | null>(null);
-  // `404 teacherNotFound`: shown under the owner picker until another teacher is picked.
-  const [teacherError, setTeacherError] = useState<string | null>(null);
   const limit = useRetryWait();
 
   const isStudent = role === 'STUDENT';
-  // A teacher deleted since the pick is no longer offered, so the pick is no longer shown either.
-  const teacherId = validOwnerId(pickedTeacherId, teachers);
-  const values = { role, teacherId, name, login, password };
+  const values = { role, name, login, password };
 
   // The keyboard's "send" bypasses Button's press guard: one request at a time, set before mutate.
   const inFlight = useRef(false);
@@ -62,7 +53,6 @@ export function useCreateAccountForm({ teachers, onCreated, onTeacherMissing }: 
       setSuggestOpen(false);
       setFormError(null);
       setLoginError(null);
-      setTeacherError(null);
       // Name and login as the server normalised them: exactly what the person will sign in with.
       onCreated(account, { name: account.name, login: account.email, password: input.password });
     },
@@ -72,10 +62,6 @@ export function useCreateAccountForm({ teachers, onCreated, onTeacherMissing }: 
       if (hasErrorCode(error, 'exists')) {
         setLoginError(text);
         setFormError(null);
-      } else if (hasErrorCode(error, 'teacherNotFound')) {
-        setTeacherError(text);
-        setFormError(null);
-        onTeacherMissing();
       } else {
         // invalidData, rateLimited, saveFailed, serviceUnavailable, network: the input stays as typed.
         setFormError(text);
@@ -87,30 +73,25 @@ export function useCreateAccountForm({ teachers, onCreated, onTeacherMissing }: 
   });
 
   const pending = create.isPending;
-  const canSubmit = canSubmitAccountForm(values, teachers) && !pending && !limit.waiting;
+  const canSubmit = canSubmitAccountForm(values) && !pending && !limit.waiting;
 
   const submit = () => {
     if (!canSubmit || inFlight.current) return;
     inFlight.current = true;
     setFormError(null);
     setLoginError(null);
-    setTeacherError(null);
-    // `teacherId` is read for a student only; the contract types it as a string for both roles.
-    create.mutate({ role, teacherId: isStudent ? (teacherId ?? '') : '', name, login, password });
+    create.mutate({ role, name, login, password });
   };
 
   return {
-    teachers,
     role,
     isStudent,
-    teacherId,
     name,
     login,
     password,
     suggestion: suggestion && suggestOpen ? suggestion : null,
     formError,
     loginError,
-    teacherError,
     limit,
     pending,
     canSubmit,
@@ -118,10 +99,6 @@ export function useCreateAccountForm({ teachers, onCreated, onTeacherMissing }: 
     changeRole: (next: AccountRole) => {
       setRole(next);
       setFormError(null);
-    },
-    pickTeacher: (next: string) => {
-      setPickedTeacherId(next);
-      setTeacherError(null);
     },
     changeName: (value: string) => {
       setName(value);

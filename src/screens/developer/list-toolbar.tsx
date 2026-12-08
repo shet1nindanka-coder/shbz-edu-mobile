@@ -1,0 +1,308 @@
+import { useEffect, useRef, useState } from 'react';
+import { View } from 'react-native';
+
+import { format, useI18n } from '@/i18n';
+import { makeStyles, useTheme } from '@/theme';
+import { BottomSheet, Button, Icon, IconButton, PressableScale, Text, TextField, chipColors } from '@/ui';
+
+import { TOOLBAR_SEARCH_DEBOUNCE_MS, type ToolbarChip, type ToolbarGroup } from './list-toolbar-logic';
+
+export type ListToolbarSearch = {
+  value: string;
+  /** Called once typing rests (and at once from the keyboard's search key or the clear button). */
+  onChange: (value: string) => void;
+  placeholder: string;
+  accessibilityLabel: string;
+  clearLabel: string;
+};
+
+export type ListToolbarProps = {
+  /** The search field; none — the row is the filter button alone (the site's journal had none before). */
+  search?: ListToolbarSearch;
+  /** What is shown now («Ученики», «За неделю»). */
+  triggerLabel: string;
+  /** How many rows match the search and the filters now; null while unknown. */
+  count: number | null;
+  panelTitle: string;
+  groups: readonly ToolbarGroup[];
+  /** A choice in the sheet applies at once (the sheet stays open for the next one). */
+  onSelect: (key: string, value: string) => void;
+  /** Everything that differs from the defaults, plus chips that have no group (a person picked from a row). */
+  chips: readonly ToolbarChip[];
+  onRemoveChip: (key: string) => void;
+  /** «Сбросить фильтры» in the sheet, shown while there are chips. */
+  onReset?: () => void;
+  resetLabel: string;
+  doneLabel: string;
+  /** «Убрать фильтр «{label}»». */
+  removeChipLabel: string;
+  /** «Найдено: N» under the row; shown when given. */
+  foundLabel?: string | null;
+  /** Extra items to the right of the filter button (a menu of the page). */
+  aside?: React.ReactNode;
+  testID: string;
+};
+
+/**
+ * The toolbar of a long developer list (the site's `ListToolbar`; 91-sync-developer §3.1, §3.6): one row
+ * — the search field and the «что показано» button with the count — and, under it, a removable chip for
+ * every choice that differs from its default. The button opens a sheet with the groups (the tab, the
+ * filters, the order); a choice applies at once, like the site writing it into the address.
+ *
+ * SHARED-NEED: the teacher's «Ученики» and «Звонки» need the same pattern; this belongs in `src/components`.
+ */
+export function ListToolbar({
+  search,
+  triggerLabel,
+  count,
+  panelTitle,
+  groups,
+  onSelect,
+  chips,
+  onRemoveChip,
+  onReset,
+  resetLabel,
+  doneLabel,
+  removeChipLabel,
+  foundLabel,
+  aside,
+  testID,
+}: ListToolbarProps) {
+  const styles = useStyles();
+  const { m } = useI18n();
+  const [open, setOpen] = useState(false);
+
+  return (
+    <View style={styles.root} testID={testID}>
+      <View style={styles.row}>
+        {search ? <DebouncedSearch search={search} testID={`${testID}-search`} /> : null}
+        <Button
+          label={count === null ? triggerLabel : `${triggerLabel} · ${count}`}
+          variant="outline"
+          leftIcon="sliders"
+          accessibilityLabel={`${panelTitle}: ${triggerLabel}${count === null ? '' : `, ${count}`}`}
+          onPress={() => setOpen(true)}
+          style={search ? styles.triggerBeside : styles.trigger}
+          testID={`${testID}-open`}
+        />
+        {aside}
+      </View>
+
+      {chips.length > 0 || foundLabel ? (
+        <View style={styles.chips}>
+          {chips.map((chip) => (
+            <RemovableChip
+              key={chip.key}
+              label={chip.label}
+              accessibilityLabel={format(removeChipLabel, { label: chip.label })}
+              onPress={() => onRemoveChip(chip.key)}
+              testID={`${testID}-chip-${chip.key}`}
+            />
+          ))}
+          {foundLabel ? (
+            <Text variant="small" color="textMuted" style={styles.found} testID={`${testID}-found`}>
+              {foundLabel}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+
+      <BottomSheet
+        visible={open}
+        onClose={() => setOpen(false)}
+        closeLabel={m.common.actions.close}
+        title={panelTitle}
+        footer={
+          <View style={styles.footer}>
+            {onReset && chips.length > 0 ? (
+              <Button label={resetLabel} variant="outline" onPress={onReset} testID={`${testID}-reset`} />
+            ) : null}
+            <Button label={doneLabel} onPress={() => setOpen(false)} style={styles.done} testID={`${testID}-done`} />
+          </View>
+        }
+        testID={`${testID}-sheet`}
+      >
+        <View style={styles.groups}>
+          {groups.map((group) => (
+            <View key={group.key} style={styles.group} accessibilityRole="radiogroup" accessibilityLabel={group.legend}>
+              <Text variant="label" color="textMuted">
+                {group.legend}
+              </Text>
+              {group.options.map((option) => (
+                <OptionRow
+                  key={option.value || 'default'}
+                  label={option.label}
+                  count={option.count}
+                  selected={group.value === option.value}
+                  onPress={() => onSelect(group.key, option.value)}
+                  testID={`${testID}-option-${group.key}-${option.value || 'any'}`}
+                />
+              ))}
+            </View>
+          ))}
+        </View>
+      </BottomSheet>
+    </View>
+  );
+}
+
+/** The search field: sends the text once typing rests, at once from the search key or the clear button. */
+function DebouncedSearch({ search, testID }: { search: ListToolbarSearch; testID: string }) {
+  const styles = useStyles();
+  const theme = useTheme();
+  const [text, setText] = useState(search.value);
+  const [seen, setSeen] = useState(search.value);
+  // A value set from outside (a reset, a chip) replaces what is typed.
+  if (search.value !== seen) {
+    setSeen(search.value);
+    setText(search.value);
+  }
+  const onChange = useRef(search.onChange);
+  useEffect(() => {
+    onChange.current = search.onChange;
+  });
+  useEffect(() => {
+    if (text === seen) return undefined;
+    const timer = setTimeout(() => onChange.current(text), TOOLBAR_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [text, seen]);
+
+  return (
+    <View style={styles.search}>
+      <TextField
+        value={text}
+        onChangeText={setText}
+        placeholder={search.placeholder}
+        accessibilityLabel={search.accessibilityLabel}
+        autoCapitalize="none"
+        autoCorrect={false}
+        spellCheck={false}
+        autoComplete="off"
+        returnKeyType="search"
+        enterKeyHint="search"
+        onSubmitEditing={() => search.onChange(text)}
+        left={<Icon name="search" size={theme.sizes.icon.md} color="textMuted" />}
+        right={
+          text.length > 0 ? (
+            <IconButton
+              icon="close"
+              variant="ghost"
+              accessibilityLabel={search.clearLabel}
+              onPress={() => {
+                setText('');
+                search.onChange('');
+              }}
+              style={styles.clear}
+              testID={`${testID}-clear`}
+            />
+          ) : undefined
+        }
+        testID={testID}
+      />
+    </View>
+  );
+}
+
+function OptionRow({
+  label,
+  count,
+  selected,
+  onPress,
+  testID,
+}: {
+  label: string;
+  count?: number;
+  selected: boolean;
+  onPress: () => void;
+  testID: string;
+}) {
+  const styles = useStyles();
+  return (
+    <PressableScale
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected }}
+      accessibilityLabel={count === undefined ? label : `${label}, ${count}`}
+      onPress={onPress}
+      style={[styles.option, selected ? styles.optionSelected : null]}
+      testID={testID}
+    >
+      <Text variant="bodyMedium" numberOfLines={1} style={styles.optionLabel}>
+        {label}
+      </Text>
+      {count !== undefined ? (
+        <Text variant="small" color="textMuted" tabular>
+          {count}
+        </Text>
+      ) : null}
+      <View style={styles.optionMark}>{selected ? <Icon name="check" size={16} color="accentSolid" /> : null}</View>
+    </PressableScale>
+  );
+}
+
+function RemovableChip({
+  label,
+  accessibilityLabel,
+  onPress,
+  testID,
+}: {
+  label: string;
+  accessibilityLabel: string;
+  onPress: () => void;
+  testID: string;
+}) {
+  const styles = useStyles();
+  const theme = useTheme();
+  const colors = chipColors('muted', theme);
+  return (
+    <PressableScale
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      onPress={onPress}
+      style={[styles.chip, { backgroundColor: colors.bg }]}
+      testID={testID}
+    >
+      <Text variant="chip" numberOfLines={1} style={[styles.chipLabel, { color: colors.text }]}>
+        {label}
+      </Text>
+      <Icon name="close" size={14} tint={colors.text} />
+    </PressableScale>
+  );
+}
+
+const useStyles = makeStyles((t) => ({
+  root: { gap: t.space.sm },
+  row: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
+  search: { flex: 1, minWidth: 0 },
+  // Next to the search the button keeps its label; alone it sits at the start of the row.
+  triggerBeside: { flexShrink: 1, maxWidth: '50%' },
+  trigger: { flexShrink: 1 },
+  clear: { marginRight: t.space.xxs },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.space.xs },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: t.space.xxs,
+    minHeight: t.sizes.chip,
+    maxWidth: '100%',
+    paddingLeft: t.space.sm,
+    paddingRight: t.space.xs,
+    borderRadius: t.radii.sm,
+  },
+  chipLabel: { flexShrink: 1 },
+  found: { paddingHorizontal: t.space.xxs },
+  groups: { gap: t.space.lg, paddingBottom: t.space.md },
+  group: { gap: t.space.xxs },
+  option: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: t.space.sm,
+    minHeight: t.sizes.minTouch,
+    paddingHorizontal: t.space.md,
+    borderRadius: t.radii.md,
+  },
+  optionSelected: { backgroundColor: t.colors.softBg },
+  optionLabel: { flex: 1, minWidth: 0 },
+  optionMark: { width: 16, alignItems: 'center' },
+  footer: { flexDirection: 'row', gap: t.space.md },
+  done: { flex: 1 },
+}));
