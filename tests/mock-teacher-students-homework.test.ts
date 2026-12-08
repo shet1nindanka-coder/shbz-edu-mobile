@@ -109,7 +109,7 @@ describe("teacherStudents.issueHomework", () => {
     const { assignments } = await mock.api.teacherStudents.getStudentHomeworks("usr_ilya");
     const created = assignments.find((assignment) => assignment.id === result.assignmentId)!;
     assert.deepEqual([created.orderInTopic, created.title, created.totalNumbers], [4, null, 2]);
-    assert.equal((await mock.api.teacherStudents.getStudentCard("usr_ilya")).activeHomeworksCount, 9);
+    assert.equal((await mock.api.teacherStudents.getStudentCard("usr_ilya")).activeHomeworksCount, 10);
 
     // The mirror keeps the EARLIEST deadline among the assignments that contain the number.
     const overdue = mock.store.homeworks.get("hw_ilya_overdue")!.deadlineAt;
@@ -122,7 +122,7 @@ describe("teacherStudents.issueHomework", () => {
     assert.deepEqual(after, { ...before, homeworks: before.homeworks + 1, links: before.links + 2, notifications: before.notifications + 1 });
     const notification = mock.store.notifications.all().at(-1)!;
     assert.deepEqual([notification.userId, notification.type, notification.href, notification.readAt], ["usr_ilya", "homework-assigned", "/student/homeworks", null]);
-    assert.deepEqual(notification.params, { variant: "assigned", topic: "Линейные уравнения", numbers: "118, 120", count: 2, deadlineAt: result.deadlineAt });
+    assert.deepEqual(notification.params, { variant: "assigned", topic: "Линейные уравнения", topicCount: 1, numbers: "118, 120", count: 2, deadlineAt: result.deadlineAt });
 
     await settle();
     assert.deepEqual(realtime.seen(), [{ kind: "student-deadlines-changed", studentId: "usr_ilya", topicId: "top_linear" }]);
@@ -216,9 +216,8 @@ describe("teacherStudents.issueHomework", () => {
       { homeworkNumberIds: [] },
       { homeworkNumberIds: ["", "  "] },
       { homeworkNumberIds: "num_120" as unknown as string[] },
-      { homeworkNumberIds: ids("120"), topicId: " " },
       { homeworkNumberIds: ids("120"), studentId: "" },
-      // A foreign student with a broken body is still a 400.
+      // Another teacher's student with a broken body is still a 400.
       { homeworkNumberIds: [], studentId: "usr_sofia" },
     ];
     for (const input of broken) {
@@ -228,27 +227,35 @@ describe("teacherStudents.issueHomework", () => {
     assert.deepEqual(snapshot(mock), before);
   });
 
-  it("answers 404 studentOrNumberNotFound for a foreign student or a number outside the topic", async () => {
+  it("answers 404 studentOrNumberNotFound for a non-student or unknown id and an unknown number", async () => {
     const mock = createTestMock();
     await mock.signIn(ANNA);
     const before = snapshot(mock);
     const missing: Partial<IssueHomeworkRequest>[] = [
-      { studentId: "usr_sofia", homeworkNumberIds: ids("120") },
-      { studentId: "usr_orphan", homeworkNumberIds: ids("120") },
       { studentId: "usr_igor", homeworkNumberIds: ids("120") },
       { studentId: "nope", homeworkNumberIds: ids("120") },
-      // One number of another topic spoils the whole request.
-      { homeworkNumberIds: ids("120", "204") },
       { homeworkNumberIds: ["num_999999"] },
-      { topicId: "top_nope", homeworkNumberIds: ids("120") },
     ];
     for (const input of missing) {
       const error = await rejects(issue(mock, input), "studentOrNumberNotFound", 404);
       assert.equal(error.message, ru.apiCommon.studentOrNumberNotFound);
     }
-    // "Not found" wins over the conflict: 112 is solved, but 204 is not a linear number.
-    await rejects(issue(mock, { homeworkNumberIds: ids("112", "204") }), "studentOrNumberNotFound", 404);
+    // "Not found" wins over the conflict: 112 is solved, but 999999 does not exist.
+    await rejects(issue(mock, { homeworkNumberIds: ["num_112", "num_999999"] }), "studentOrNumberNotFound", 404);
     assert.deepEqual(snapshot(mock), before);
+  });
+
+  it("issues to any student and takes numbers of several topics (shared students, 27.11 / 01.12.2026)", async () => {
+    const mock = createTestMock();
+    await mock.signIn(ANNA);
+    // Students are shared: another teacher's student and a student without a teacher are reachable.
+    const sofia = await issue(mock, { studentId: "usr_sofia", homeworkNumberIds: ids("120") });
+    const orphan = await issue(mock, { studentId: "usr_orphan", homeworkNumberIds: ids("120") });
+    assert.equal(mock.store.homeworks.get(sofia.assignmentId)!.studentId, "usr_sofia");
+    assert.equal(mock.store.homeworks.get(orphan.assignmentId)!.issuedById, "usr_anna");
+    // The topic of the request is only a hint: the main topic comes from the numbers.
+    const hinted = await issue(mock, { studentId: "usr_sofia", topicId: "top_nope", homeworkNumberIds: ids("118") });
+    assert.equal(mock.store.homeworks.get(hinted.assignmentId)!.topicId, "top_linear");
   });
 
   it("lets a developer issue to any student", async () => {
@@ -309,7 +316,9 @@ describe("teacherStudents.issueHomework", () => {
 describe("teacherStudents.cancelHomework", () => {
   it("deletes the homework with its photos, takes the deadline off its numbers and keeps the statuses", async () => {
     const mock = createTestMock();
-    await mock.signIn(ANNA);
+    // hw_ilya_open was issued by Игорь: only he or a developer may cancel it. The developer also receives
+    // the realtime events of every student (a teacher only those of his focus students).
+    await mock.signIn(DEV);
     const realtime = await listen(mock);
     const { store } = mock;
     const before = snapshot(mock);
@@ -339,6 +348,7 @@ describe("teacherStudents.cancelHomework", () => {
     await settle();
     assert.deepEqual(realtime.seen(), [{ kind: "student-deadlines-changed", studentId: "usr_ilya", topicId: "top_derivative" }]);
 
+    await mock.signIn(IGOR);
     const { assignments } = await mock.api.teacherStudents.getStudentHomeworks("usr_ilya");
     assert.equal(assignments.some((assignment) => assignment.id === "hw_ilya_open"), false);
     await rejects(mock.api.teacherStudents.cancelHomework("hw_ilya_open"), "homeworkNotFound", 404);
@@ -400,7 +410,7 @@ describe("teacherStudents.cancelHomework", () => {
     assert.deepEqual([statusOf(mock, "usr_ilya", "118")!.status, statusOf(mock, "usr_ilya", "118")!.deadlineAt], ["RED", null]);
   });
 
-  it("answers 400 for an empty id and 404 homeworkNotFound for a foreign or unknown one", async () => {
+  it("answers 400 for an empty id, 404 for an unknown one and 403 cancelNotIssuer to another teacher", async () => {
     const mock = createTestMock();
     await mock.signIn(ANNA);
     const before = snapshot(mock);
@@ -408,16 +418,22 @@ describe("teacherStudents.cancelHomework", () => {
       const error = await rejects(mock.api.teacherStudents.cancelHomework(id), "invalidData", 400);
       assert.equal(error.message, ru.apiPlanner.homeworks.invalidCancelData);
     }
-    for (const id of ["hw_sofia_1", "hw_orphan_1", "nope", "usr_ilya"]) {
+    for (const id of ["nope", "usr_ilya"]) {
       const error = await rejects(mock.api.teacherStudents.cancelHomework(id), "homeworkNotFound", 404);
       assert.equal(error.message, ru.apiCommon.homeworkNotFound);
     }
+    // Viewing and checking is open to any teacher; cancelling only to the one who issued it.
+    const foreign = await rejects(mock.api.teacherStudents.cancelHomework("hw_ilya_open"), "cancelNotIssuer", 403);
+    assert.equal(foreign.message, ru.apiPlanner.homeworks.cancelNotIssuer);
     assert.deepEqual(snapshot(mock), before);
 
+    // A homework without a recorded issuer may be cancelled by any teacher.
+    await mock.api.teacherStudents.cancelHomework("hw_orphan_1");
+    assert.equal(mock.store.homeworks.has("hw_orphan_1"), false);
     await mock.signIn(IGOR);
-    await rejects(mock.api.teacherStudents.cancelHomework("hw_ilya_far"), "homeworkNotFound", 404);
-    await mock.api.teacherStudents.cancelHomework("hw_sofia_1");
-    assert.equal(mock.store.homeworks.has("hw_sofia_1"), false);
+    await rejects(mock.api.teacherStudents.cancelHomework("hw_ilya_far"), "cancelNotIssuer", 403);
+    await mock.api.teacherStudents.cancelHomework("hw_ilya_open");
+    assert.equal(mock.store.homeworks.has("hw_ilya_open"), false);
   });
 
   it("lets a developer cancel a homework of any student", async () => {
@@ -529,7 +545,7 @@ describe("teacherStudents.setNumberStatus", () => {
     await rejects(api.setNumberStatus("", "num_120", "GREEN"), "invalidData", 400);
     await rejects(api.setNumberStatus("usr_ilya", "  ", "GREEN"), "invalidData", 400);
 
-    for (const [studentId, numberId] of [["usr_sofia", "num_120"], ["usr_orphan", "num_120"], ["usr_igor", "num_120"], ["nope", "num_120"], ["usr_ilya", "num_999999"], ["usr_ilya", "top_linear"]] as const) {
+    for (const [studentId, numberId] of [["usr_igor", "num_120"], ["nope", "num_120"], ["usr_ilya", "num_999999"], ["usr_ilya", "top_linear"]] as const) {
       const error = await rejects(api.setNumberStatus(studentId, numberId, "GREEN"), "studentOrNumberNotFound", 404);
       assert.equal(error.message, ru.apiCommon.studentOrNumberNotFound);
     }
@@ -546,129 +562,9 @@ describe("teacherStudents.setNumberStatus", () => {
     mock.api.controls.exhaust("api:teacher-number-status", "usr_anna");
     const error = await rejects(mock.api.teacherStudents.setNumberStatus("usr_ilya", "num_120", "GREEN"), "rateLimited", 429);
     assert.deepEqual([error.message, error.retryAfterSeconds], [ru.apiCommon.rateLimited, 60]);
-    // The batch shares the bucket.
-    await rejects(mock.api.teacherStudents.setNumberStatuses("usr_ilya", [{ homeworkNumberId: "num_120", status: "GREEN" }]), "rateLimited", 429);
     assert.equal(statusOf(mock, "usr_ilya", "120")!.status, null);
     mock.clock.advance(MINUTE_MS);
     assert.equal((await mock.api.teacherStudents.setNumberStatus("usr_ilya", "num_120", "GREEN")).status, "GREEN");
-  });
-});
-
-describe("teacherStudents.setNumberStatuses", () => {
-  it("accepts AI verdicts in one call — one history event per item — and undoes them, null included", async () => {
-    const mock = createTestMock();
-    await mock.signIn(ANNA);
-    const realtime = await listen(mock);
-    const api = mock.api.teacherStudents;
-    const before = snapshot(mock);
-    const previous = ["118", "120", "124"].map((label) => statusOf(mock, "usr_ilya", label)!.status);
-    assert.deepEqual(previous, ["RED", null, null]);
-
-    mock.clock.advance(MINUTE_MS);
-    const accepted = await api.setNumberStatuses("usr_ilya", [
-      { homeworkNumberId: "num_118", status: "YELLOW" },
-      { homeworkNumberId: "num_120", status: "RED" },
-      { homeworkNumberId: "num_124", status: "GREEN" },
-    ]);
-    assert.deepEqual(accepted, {
-      results: [
-        { homeworkNumberId: "num_118", status: "YELLOW" },
-        { homeworkNumberId: "num_120", status: "RED" },
-        { homeworkNumberId: "num_124", status: "GREEN" },
-      ],
-    });
-    assert.deepEqual(["118", "120", "124"].map((label) => statusOf(mock, "usr_ilya", label)!.status), ["YELLOW", "RED", "GREEN"]);
-    assert.deepEqual(snapshot(mock), { ...before, events: before.events + 3, audits: before.audits + 3 });
-    for (const label of ["118", "120", "124"]) {
-      const event = eventsOf(mock, "usr_ilya", label).at(-1)!;
-      assert.deepEqual([event.source, event.actorId, event.decision, event.createdAt], ["teacher", "usr_anna", "changed", iso(T0 + MINUTE_MS)]);
-    }
-    // One hit of the shared bucket for the whole batch.
-    assert.equal(mock.api.controls.listLimiters().find((bucket) => bucket.scope === "api:teacher-number-status")!.hits, 1);
-    await settle();
-    assert.deepEqual(realtime.seen(), [{ kind: "student-progress-changed", studentId: "usr_ilya", topicId: "top_linear" }]);
-
-    // Undo: every number back to what it was.
-    const undone = await api.setNumberStatuses("usr_ilya", [
-      { homeworkNumberId: "num_118", status: "RED" },
-      { homeworkNumberId: "num_120", status: null },
-      { homeworkNumberId: "num_124", status: null },
-    ]);
-    assert.deepEqual(undone.results.map((entry) => entry.status), previous);
-    assert.deepEqual(["118", "120", "124"].map((label) => statusOf(mock, "usr_ilya", label)!.status), previous);
-    assert.equal(snapshot(mock).events, before.events + 6);
-  });
-
-  it("publishes one event per topic touched and keeps the order of duplicates", async () => {
-    const mock = createTestMock();
-    await mock.signIn(ANNA);
-    const realtime = await listen(mock);
-    const { results } = await mock.api.teacherStudents.setNumberStatuses("usr_ilya", [
-      { homeworkNumberId: "num_120", status: "RED" },
-      { homeworkNumberId: "num_211", status: "GREEN" },
-      { homeworkNumberId: "num_120", status: "GREEN" },
-    ]);
-    assert.deepEqual(results.map((entry) => entry.status), ["RED", "GREEN", "GREEN"]);
-    assert.equal(statusOf(mock, "usr_ilya", "120")!.status, "GREEN");
-    assert.deepEqual(eventsOf(mock, "usr_ilya", "120").slice(-2).map((event) => [event.previousStatus, event.status]), [[null, "RED"], ["RED", "GREEN"]]);
-    await settle();
-    assert.deepEqual(realtime.seen().map((event) => event.topicId), ["top_linear", "top_quadratic"]);
-  });
-
-  it("takes 1..100 changes and nothing else", async () => {
-    const mock = createTestMock();
-    await mock.signIn(ANNA);
-    const api = mock.api.teacherStudents;
-    const before = snapshot(mock);
-    const numbers = mock.store.numbers.all();
-    const many = (count: number) => Array.from({ length: count }, (_, index) => ({ homeworkNumberId: numbers[index % numbers.length]!.id, status: "RED" as const }));
-
-    const invalid = async (changes: unknown) => {
-      const error = await rejects(api.setNumberStatuses("usr_timur", changes as { homeworkNumberId: string; status: HomeworkNumberStatus | null }[]), "invalidData", 400);
-      assert.equal(error.message, ru.apiPlanner.numberStatus.invalidData);
-    };
-    await invalid([]);
-    await invalid(many(101));
-    await invalid(null);
-    await invalid({ homeworkNumberId: "num_112", status: "GREEN" });
-    await invalid([{ homeworkNumberId: "num_112", status: "PURPLE" }]);
-    await invalid([{ homeworkNumberId: "num_112" }]);
-    await invalid([{ homeworkNumberId: "", status: "GREEN" }]);
-    await invalid([{ homeworkNumberId: "num_112", status: "GREEN" }, null]);
-    await rejects(api.setNumberStatuses(" ", many(1)), "invalidData", 400);
-    assert.deepEqual(snapshot(mock), before);
-
-    assert.equal((await api.setNumberStatuses("usr_timur", many(1))).results.length, 1);
-    const full = await api.setNumberStatuses("usr_timur", many(100));
-    assert.equal(full.results.length, 100);
-    assert.ok(full.results.every((entry) => entry.status === "RED"));
-    assert.equal(snapshot(mock).events, before.events + 101);
-    assert.equal(mock.store.statuses.by("studentId", "usr_timur").length, numbers.length);
-  });
-
-  it("is all-or-nothing: one unknown number or a foreign student writes nothing", async () => {
-    const mock = createTestMock();
-    await mock.signIn(ANNA);
-    const realtime = await listen(mock);
-    const api = mock.api.teacherStudents;
-    const before = snapshot(mock);
-
-    const unknown = await rejects(
-      api.setNumberStatuses("usr_ilya", [{ homeworkNumberId: "num_120", status: "GREEN" }, { homeworkNumberId: "num_999999", status: "RED" }]),
-      "studentOrNumberNotFound",
-      404,
-    );
-    assert.equal(unknown.message, ru.apiCommon.studentOrNumberNotFound);
-    for (const studentId of ["usr_sofia", "usr_orphan", "nope"]) {
-      await rejects(api.setNumberStatuses(studentId, [{ homeworkNumberId: "num_120", status: "GREEN" }]), "studentOrNumberNotFound", 404);
-    }
-    assert.deepEqual(snapshot(mock), before);
-    assert.equal(statusOf(mock, "usr_ilya", "120")!.status, null);
-    await settle();
-    assert.deepEqual(realtime.seen(), []);
-
-    await mock.signIn(DEV);
-    await rejects(api.setNumberStatuses("usr_ilya", [{ homeworkNumberId: "num_120", status: "GREEN" }]), "unauthorized", 403);
   });
 });
 
@@ -761,14 +657,13 @@ describe("teacherStudents.setNumberDeadlines", () => {
     for (const input of broken) {
       for (const studentId of ["usr_timur", "usr_sofia"]) {
         const error = await rejects(deadlines(mock, studentId, input), "invalidData", 400);
-        assert.equal(error.message, ru.apiPlanner.studentDeadlines.invalidData);
+        assert.equal(error.message, ru.apiCommon.invalidData);
       }
     }
     await rejects(deadlines(mock, "", { homeworkNumberIds: ids("112") }), "invalidData", 400);
 
     for (const [studentId, input] of [
-      ["usr_sofia", { homeworkNumberIds: ids("112") }],
-      ["usr_orphan", { homeworkNumberIds: ids("112") }],
+      ["usr_igor", { homeworkNumberIds: ids("112") }],
       ["nope", { homeworkNumberIds: ids("112") }],
       ["usr_timur", { homeworkNumberIds: ids("112", "204") }],
       ["usr_timur", { homeworkNumberIds: ["num_999999"] }],
@@ -889,11 +784,7 @@ describe("teacherStudents.getProgressHistory", () => {
     await mock.signIn(ANNA);
     const api = mock.api.teacherStudents;
     // Three writes at one instant, then one a minute later.
-    await api.setNumberStatuses("usr_timur", [
-      { homeworkNumberId: "num_112", status: "RED" },
-      { homeworkNumberId: "num_112", status: "YELLOW" },
-      { homeworkNumberId: "num_112", status: "GREEN" },
-    ]);
+    for (const status of ["RED", "YELLOW", "GREEN"] as const) await api.setNumberStatus("usr_timur", "num_112", status);
     mock.clock.advance(MINUTE_MS);
     await api.setNumberStatus("usr_timur", "num_112", null);
 
@@ -941,8 +832,6 @@ describe("teacherStudents.getProgressHistory", () => {
       assert.equal(error.message, ru.apiContent.progressHistory.paramsRequired);
     }
     const missing: [string, string, string | undefined][] = [
-      ["usr_sofia", "num_118", undefined],
-      ["usr_orphan", "num_118", undefined],
       ["usr_igor", "num_118", undefined],
       ["nope", "num_118", undefined],
       ["usr_ilya", "num_999999", undefined],
@@ -955,12 +844,13 @@ describe("teacherStudents.getProgressHistory", () => {
       assert.equal(error.message, ru.apiContent.progressHistory.notFound);
     }
 
+    // Students are shared: any teacher reads any student's history.
     await mock.signIn(IGOR);
-    await rejects(api.getProgressHistory("usr_ilya", "num_118"), "historyNotFound", 404);
+    assert.equal((await api.getProgressHistory("usr_ilya", "num_118")).studentName, "Илья Смирнов");
     assert.equal((await api.getProgressHistory("usr_sofia", "num_301")).studentName, "Софья Орлова");
 
     mock.setLocale("en");
-    assert.equal((await rejects(api.getProgressHistory("usr_ilya", "num_118"), "historyNotFound", 404)).message, en.apiContent.progressHistory.notFound);
+    assert.equal((await rejects(api.getProgressHistory("nope", "num_118"), "historyNotFound", 404)).message, en.apiContent.progressHistory.notFound);
     mock.api.controls.exhaust("api:progress-history", "usr_igor");
     const limited = await rejects(api.getProgressHistory("usr_sofia", "num_301"), "rateLimited", 429);
     assert.deepEqual([limited.message, limited.retryAfterSeconds], [en.apiCommon.rateLimited, 60]);

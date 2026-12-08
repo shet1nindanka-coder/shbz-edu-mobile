@@ -102,6 +102,19 @@ const ru = {
     noNumbers: "Нет номеров",
     conditionsFailed: "Условия не загрузились"
   },
+  // Texts the MOCK writes in place of the model (the AI summary of «Об ученике», the result of an AI edit).
+  portraitScript: {
+    topics: "{name} сейчас решает темы: {topics}.",
+    topicsNone: "{name} пока решил немного номеров.",
+    clean: "Верно решает {percent}% отмеченных номеров.",
+    mistakes: "Чаще всего {kinds}.",
+    noMistakes: "Повторяющихся ошибок в ДЗ за месяц нет.",
+    activeDays: "Занимался в {n} из последних 30 дней.",
+    overdueForms: ["Одно ДЗ просрочено.", "Просрочено ДЗ: {n}.", "Просрочено ДЗ: {n}."]
+  },
+  aiEditScript: {
+    summary: "Убрано номеров: {removed}, добавлено: {added}."
+  },
   lessons: {
     bankLoading: "Загружаем номера…",
     bankFailed: "Не удалось загрузить номера. Попробуйте ещё раз.",
@@ -176,6 +189,18 @@ const en: typeof ru = {
     inHomework: "already assigned",
     noNumbers: "No problems",
     conditionsFailed: "The statements did not load"
+  },
+  portraitScript: {
+    topics: "{name} is working on: {topics}.",
+    topicsNone: "{name} has solved only a few problems so far.",
+    clean: "Solves {percent}% of the marked problems correctly.",
+    mistakes: "Most often {kinds}.",
+    noMistakes: "No recurring homework mistakes this month.",
+    activeDays: "Practised on {n} of the last 30 days.",
+    overdueForms: ["One homework is overdue.", "Overdue homework: {n}."]
+  },
+  aiEditScript: {
+    summary: "Problems removed: {removed}, added: {added}."
   },
   lessons: {
     bankLoading: "Loading problems…",

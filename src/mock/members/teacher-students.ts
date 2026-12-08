@@ -15,6 +15,8 @@ import type { TeacherStudentsApi } from "@/api/client";
 import type {
   AssignBoardTopic,
   AttachedPhoto,
+  ErrorKind,
+  HomeworkAiEditState,
   HomeworkAiEditView,
   HomeworkAssignment,
   HomeworkCheck,
@@ -25,23 +27,49 @@ import type {
   ProgressHistoryEntry,
   ProgressHistoryReference,
   ProgressStatusEvent,
+  StudentOverviewDto,
+  StudentPortraitStatus,
+  StudentPulseRow,
+  TeacherHomeSummary,
   TeacherHomeworkAssignment,
   TeacherHomeworkCheck,
   TeacherHomeworkCheckResult,
   TeacherHomeworkNumber,
   TeacherStudentLesson,
+  TeacherStudentRow,
   TopicHomeworkNumber,
 } from "@/api/types";
-import { HOMEWORK_NUMBER_STATUSES, LIMITS, PDF_EXPORTS_IN_FLIGHT_MAX, RETRY_AFTER_SECONDS } from "@/api/types";
+import { AI_QUEUES, HOMEWORK_NUMBER_STATUSES, LIMITS, PDF_EXPORTS_IN_FLIGHT_MAX, RETRY_AFTER_SECONDS } from "@/api/types";
 import { validateNewAccountInput } from "@/domain/account-validation";
-import { sortHomeworksByAttention } from "@/domain/homework-attention";
-import { toHomeworkAiEditView } from "@/domain/homework-edit";
+import { homeworkAttentionRank, sortHomeworksByAttention } from "@/domain/homework-attention";
+import { canRequestHomeworkEdit, planHomeworkEdit, toHomeworkAiEditView } from "@/domain/homework-edit";
 import { buildHomeworkPhotoGallery } from "@/domain/homework-photos";
+import { assignmentTopics, pickMainTopicId, topicsNamedInInstruction } from "@/domain/homework-topics";
+import { nextFreeLogin } from "@/domain/login-suggest";
 import { compareHomeworkNumbers } from "@/domain/numbers";
+import { resolveParentCallReminder } from "@/domain/parent-call-state";
 import { MAX_PASSWORD_LENGTH, validatePasswordStrength } from "@/domain/password-policy";
 import { REPORT_PERIOD_META, parseReportPeriod } from "@/domain/report-period";
+import { ERROR_KIND_GROUP } from "@/domain/solution-check-parse";
 import { completionPercent, getStatusCounts } from "@/domain/statuses";
+import {
+  compareStudentListRows,
+  matchesStudentListFilters,
+  matchesUserSearch,
+  nextStudentListShow,
+  parseStudentListParams,
+  resolveStudentListScope,
+} from "@/domain/student-list";
+import { buildStudentOverview, type OverviewInput, type StudentOverview } from "@/domain/student-overview";
+import { isPortraitOutdated, PORTRAIT_REFRESH_INTERVAL_MS, PORTRAIT_RULES_SINCE, portraitNeedsRefresh } from "@/domain/student-portrait";
+import { computeStudentStreak } from "@/domain/student-streak";
+import { buildAttentionQueue, isLessonDoubtAwaitingTeacher, type AttentionHomeworkInput } from "@/domain/teacher-attention";
+import { PULSE_LIMIT, calendarDaysAgo, pickLessonsToday, sortStudentsPulse } from "@/domain/teacher-pulse";
+import { SCHOOL_ZONE } from "@/domain/time-zone";
+import { getDictionary } from "@/i18n/get-dictionary";
+import { getMobileDictionary } from "@/i18n/mobile";
 import type { Dictionary } from "@/lib/i18n/dictionary";
+import { format, plural } from "@/lib/i18n/format";
 
 import type { MockContext } from "../context";
 import type { MockUser } from "../store/schema";
@@ -200,19 +228,611 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
     return null;
   };
 
+  // ───────────────────────────── students list, home ─────────────────────────────
+
+  /** Nearest homework deadline `>= now` of a student (the row's «ДЗ до …»). */
+  const homeworkDueAt = (studentId: string, now: number): IsoDateTime | null => {
+    let due: string | null = null;
+    for (const assignment of store.homeworks.by("studentId", studentId)) {
+      if (assignment.deadlineAt === null || new Date(assignment.deadlineAt).getTime() < now) continue;
+      if (due === null || assignment.deadlineAt < due) due = assignment.deadlineAt;
+    }
+    return due;
+  };
+
+  const studentRow = (viewer: MockUser, student: MockUser, now: number): TeacherStudentRow => ({
+    id: student.id,
+    name: student.name,
+    email: student.email,
+    favorite: q.isFavorite(viewer.id, student.id),
+    lastActiveAt: q.filterFacts(student.id).lastActiveAt,
+    homeworkDueAt: homeworkDueAt(student.id, now),
+  });
+
+  /** Latest mark of a student (`getStudentsLastActivity`: `statusChangedAt`, else `updatedAt` of a marked row). */
+  const lastMarkAt = (studentId: string): IsoDateTime | null => {
+    let last: string | null = null;
+    for (const row of q.statusesOfStudent(studentId)) {
+      if (row.status === null) continue;
+      const at = row.statusChangedAt ?? row.updatedAt;
+      if (last === null || at > last) last = at;
+    }
+    return last;
+  };
+
+  /** Red numbers of a student right now. */
+  const redCountOf = (studentId: string) => store.statuses.count((row) => row.studentId === studentId && row.status === "RED");
+
+  /** `isAttentionHomeworkCompleted` + the latest check of any stage (a running re-check hides old doubts). */
+  const attentionHomeworks = (studentId: string): AttentionHomeworkInput[] =>
+    q.homeworksOfStudent(studentId).map((assignment) => {
+      const latest = q.latestHomeworkCheck(assignment.id);
+      return {
+        topicTitle: q.topic(assignment.topicId)?.title ?? "",
+        createdAt: assignment.createdAt,
+        deadlineAt: assignment.deadlineAt,
+        numbers: q.homeworkNumbers(assignment.id).map((number) => {
+          const row = q.status(studentId, number.id);
+          return { homeworkNumberId: number.id, status: row?.status ?? null, statusChangedAt: row?.statusChangedAt ?? null };
+        }),
+        latestCheck: latest
+          ? {
+              status: latest.status,
+              checkedAt: latest.checkedAt,
+              results: q.checkResults(latest.id).map((result) => ({ homeworkNumberId: result.homeworkNumberId, verdict: result.verdict })),
+            }
+          : null,
+      };
+    });
+
+  /** The site's LESSON_REVIEW_WINDOW_MS: 48 h of lazy finalisation + the longest lesson. */
+  const LESSON_REVIEW_WINDOW_MS = (48 * 60 + 240) * 60_000;
+
+  /** UNCERTAIN lesson submissions without a teacher result, of lessons the viewer leads (`loadLessonReview`). */
+  const lessonReviewOf = (viewer: MockUser, studentId: string, now: number): { count: number; lessonId: string } | null => {
+    let best = null as { count: number; lessonId: string; at: number } | null;
+    for (const participant of store.participants.by("studentId", studentId)) {
+      const lesson = q.lesson(participant.lessonId);
+      if (!lesson || lesson.kind !== "LESSON" || !q.isLessonLedBy(lesson, viewer.id)) continue;
+      if (!lesson.startsAt || new Date(lesson.startsAt).getTime() < now - LESSON_REVIEW_WINDOW_MS) continue;
+      if (!isLessonDoubtAwaitingTeacher(lesson, now)) continue;
+      for (const item of q.items(participant.id)) {
+        if (item.result !== null) continue;
+        const latest = q.latestSubmission(item.id);
+        if (!latest || latest.status !== "DONE" || latest.verdict !== "UNCERTAIN") continue;
+        const at = new Date(latest.submittedAt).getTime();
+        best = { count: (best?.count ?? 0) + 1, lessonId: best && best.at > at ? best.lessonId : lesson.id, at: Math.max(best?.at ?? 0, at) };
+      }
+    }
+    return best ? { count: best.count, lessonId: best.lessonId } : null;
+  };
+
+  // ───────────────────────────── «Об ученике» ─────────────────────────────
+
+  const DAY = 86_400_000;
+
+  /** `getLessonPlanContext` + `getStudentOverviewData` over the store: the facts and the last change. */
+  const overviewInputOf = (studentId: string, now: number): { input: OverviewInput; lastChangeAt: Date | null } => {
+    const statuses = q.statusMap(studentId);
+    const topics = q.topicsOrdered().map((topic) => ({
+      id: topic.id,
+      title: topic.title,
+      numbers: q.numbersOfTopic(topic.id).map((number) => {
+        const row = q.status(studentId, number.id);
+        return { number: number.number, status: row?.status ?? null, statusChangedAt: row?.statusChangedAt ? new Date(row.statusChangedAt) : null };
+      }),
+    }));
+
+    // Diagnostics of DONE checks: the 30-day roll-up and the 12 latest mistakes (the photo group never counts).
+    const errorKindCounts = new Map<string, number>();
+    const profile = new Map<string, { topic: string; conceptual: number; technical: number; incomplete: number; checks: Set<string>; lastAt: number }>();
+    const mistakes: { at: number; topic: string | null; number: string | null; note: string | null }[] = [];
+    for (const assignment of store.homeworks.by("studentId", studentId)) {
+      for (const check of store.homeworkChecks.by("assignmentId", assignment.id)) {
+        if (check.status !== "DONE") continue;
+        const checkedAt = check.checkedAt ? new Date(check.checkedAt).getTime() : 0;
+        for (const result of q.checkResults(check.id)) {
+          if (!result.errorKind) continue;
+          const group = ERROR_KIND_GROUP[result.errorKind];
+          const number = q.number(result.homeworkNumberId);
+          const topic = number ? q.topic(number.topicId) : undefined;
+          if (group === "photo" || group === "none") continue;
+          mistakes.push({ at: checkedAt, topic: topic?.title ?? null, number: number?.number ?? null, note: result.errorNote });
+          if (!topic || now - checkedAt > 30 * DAY) continue;
+          errorKindCounts.set(result.errorKind, (errorKindCounts.get(result.errorKind) ?? 0) + 1);
+          const entry = profile.get(topic.id) ?? { topic: topic.title, conceptual: 0, technical: 0, incomplete: 0, checks: new Set<string>(), lastAt: 0 };
+          entry[group] += 1;
+          entry.checks.add(check.id);
+          entry.lastAt = Math.max(entry.lastAt, checkedAt);
+          profile.set(topic.id, entry);
+        }
+      }
+    }
+
+    // Lessons (kind LESSON) with items of this student, newest `createdAt` first, ≤ 8.
+    const lessonHistory = q
+      .lessonsOfStudent(studentId, "LESSON")
+      .map((lesson) => {
+        const participant = q.participantOf(lesson.id, studentId);
+        const items = participant ? q.items(participant.id) : [];
+        const count = (result: string | null) => items.filter((item) => item.result === result).length;
+        const topicTitles = new Set<string>();
+        for (const item of items) {
+          const number = q.number(item.homeworkNumberId);
+          const topic = number ? q.topic(number.topicId) : undefined;
+          if (topic) topicTitles.add(topic.title);
+        }
+        return {
+          title: lesson.title || null,
+          date: new Date(lesson.createdAt),
+          topics: [...topicTitles],
+          total: items.length,
+          solved: count("SOLVED"),
+          partial: count("PARTIAL"),
+          notSolved: count("NOT_SOLVED"),
+          skipped: count("SKIPPED"),
+          unmarked: count(null),
+        };
+      })
+      .filter((entry) => entry.total > 0)
+      .slice(0, 8);
+
+    const homeworkHistory = [...q.homeworksOfStudent(studentId)]
+      .reverse()
+      .slice(0, 8)
+      .map((assignment) => {
+        const counts = { green: 0, yellow: 0, red: 0, untouched: 0 };
+        const numbers = q.homeworkNumbers(assignment.id);
+        for (const number of numbers) {
+          const status = statuses.get(number.id) ?? null;
+          if (status === "GREEN") counts.green += 1;
+          else if (status === "YELLOW") counts.yellow += 1;
+          else if (status === "RED") counts.red += 1;
+          else counts.untouched += 1;
+        }
+        return {
+          topic: q.topic(assignment.topicId)?.title ?? null,
+          issuedAt: new Date(assignment.createdAt),
+          deadlineAt: assignment.deadlineAt ? new Date(assignment.deadlineAt) : null,
+          total: numbers.length,
+          ...counts,
+        };
+      });
+
+    // Attendance of LESSON lessons in the last 70 days that have started.
+    const attendance: OverviewInput["attendance"][number][] = [];
+    for (const participant of store.participants.by("studentId", studentId)) {
+      const lesson = q.lesson(participant.lessonId);
+      if (!lesson || lesson.kind !== "LESSON" || !lesson.startsAt) continue;
+      const startsAt = new Date(lesson.startsAt);
+      if (startsAt.getTime() < now - 70 * DAY || startsAt.getTime() > now) continue;
+      attendance.push({ startsAt, attendance: participant.attendance });
+    }
+
+    const input: OverviewInput = {
+      now: new Date(now),
+      zone: SCHOOL_ZONE,
+      speed: q.profile(studentId)?.speed ?? null,
+      topics,
+      errorProfile: [...profile.values()]
+        .filter((entry) => entry.conceptual + entry.technical + entry.incomplete > 0)
+        .sort((left, right) => right.lastAt - left.lastAt)
+        .slice(0, 8)
+        .map((entry) => ({ topic: entry.topic, conceptual: entry.conceptual, technical: entry.technical, incomplete: entry.incomplete, checks: entry.checks.size })),
+      errorKinds: [...errorKindCounts].map(([kind, count]) => ({ kind, count })),
+      recentMistakes: mistakes.sort((left, right) => right.at - left.at).slice(0, 12).map(({ topic, number, note }) => ({ topic, number, note })),
+      lessonHistory,
+      homeworkHistory,
+      attendance,
+    };
+
+    const changeTimes = [
+      ...topics.flatMap((topic) => topic.numbers.flatMap((number) => (number.statusChangedAt ? [number.statusChangedAt.getTime()] : []))),
+      ...lessonHistory.map((lesson) => lesson.date.getTime()),
+      ...homeworkHistory.map((homework) => homework.issuedAt.getTime()),
+    ];
+    return { input, lastChangeAt: changeTimes.length > 0 ? new Date(Math.max(...changeTimes)) : null };
+  };
+
+  const iso = (date: Date | null): IsoDateTime | null => (date ? date.toISOString() : null);
+
+  /** The wire shape of `buildStudentOverview` (instants instead of "N days ago"; `weak.notes` is never sent). */
+  const overviewDto = (overview: StudentOverview): StudentOverviewDto => ({
+    isEmpty: overview.isEmpty,
+    current: {
+      topics: overview.current.topics.map((topic) => ({
+        id: topic.id,
+        title: topic.title,
+        total: topic.total,
+        green: topic.green,
+        yellow: topic.yellow,
+        red: topic.red,
+        solvedPercent: topic.solvedPercent,
+        lastActivityAt: iso(topic.lastActivityAt),
+        workingLevel: topic.workingLevel,
+        maxSolvedLevel: topic.maxSolvedLevel,
+      })),
+      lessons: overview.current.lessons.map((lesson) => ({ ...lesson, date: lesson.date.toISOString(), topics: [...lesson.topics] })),
+      homeworks: overview.current.homeworks.map((homework) => ({
+        topic: homework.topic,
+        issuedAt: homework.issuedAt.toISOString(),
+        deadlineAt: iso(homework.deadlineAt),
+        total: homework.total,
+        green: homework.green,
+        yellow: homework.yellow,
+        red: homework.red,
+        untouched: homework.untouched,
+        state: homework.state,
+        overdue: homework.overdue,
+      })),
+    },
+    level: { ...overview.level, solvedByWeek: [...overview.level.solvedByWeek], weekStarts: overview.level.weekStarts.map((date) => date.toISOString()) },
+    weak: {
+      mistakes: overview.weak.mistakes.map((entry) => ({ kind: entry.kind as ErrorKind, count: entry.count })),
+      errorTopics: overview.weak.errorTopics.map((entry) => ({ ...entry })),
+      redTopics: overview.weak.redTopics.map((entry) => ({ ...entry })),
+      lessonNotSolved: overview.weak.lessonNotSolved,
+    },
+    discipline: {
+      attendance: { ...overview.discipline.attendance },
+      homework: { ...overview.discipline.homework },
+      activeDays30: overview.discipline.activeDays30,
+      lastActivityAt: iso(overview.discipline.lastActivityAt),
+    },
+  });
+
+  /**
+   * The «pending / failed» state of portraits lives in the process memory, as on the site: a pending
+   * portrait is a queued job, a failure is remembered here until the next request.
+   */
+  const portraitFailedAt = new Map<string, number>();
+  const PORTRAIT_JOB = "studentPortrait";
+  const portraitPending = (studentId: string) => ctx.jobs.pending(studentId, PORTRAIT_JOB).length > 0;
+
+  /**
+   * `PORTRAIT_RULES_SINCE` hides summaries written under older prompt rules. The mock clock may run before
+   * that date (the test dataset starts on 16.11.2026): a summary the mock writes itself is never "older than
+   * the rules" then, so the rule applies only once the clock has passed the date.
+   */
+  const rulesApply = () => ctx.now() >= PORTRAIT_RULES_SINCE.getTime();
+  const portraitOutdated = (updatedAt: Date | null) => rulesApply() && isPortraitOutdated(updatedAt);
+  const needsPortraitRefresh = (input: Parameters<typeof portraitNeedsRefresh>[0]): boolean => {
+    if (rulesApply()) return portraitNeedsRefresh(input);
+    if (input.isEmpty) return false;
+    if (!input.portrait || !input.portraitUpdatedAt) return true;
+    const updatedAt = input.portraitUpdatedAt.getTime();
+    return input.lastChangeAt !== null && input.lastChangeAt.getTime() > updatedAt && input.now - updatedAt >= PORTRAIT_REFRESH_INTERVAL_MS;
+  };
+
+  const portraitStatus = (studentId: string): StudentPortraitStatus => {
+    const profile = q.profile(studentId);
+    const updatedAt = profile?.portraitUpdatedAt ? new Date(profile.portraitUpdatedAt) : null;
+    const outdated = portraitOutdated(updatedAt);
+    const text = profile?.aiPortrait?.trim() || null;
+    return {
+      portrait: outdated ? null : text,
+      updatedAt: outdated || !text ? null : (profile?.portraitUpdatedAt ?? null),
+      pending: portraitPending(studentId),
+      failed: !portraitPending(studentId) && portraitFailedAt.has(studentId),
+    };
+  };
+
+  /** A short scripted summary in three paragraphs (the mocked model): no number codes, no advice on what to solve next. */
+  const scriptPortrait = (studentId: string, locale: "ru" | "en"): string => {
+    const student = q.student(studentId);
+    const t = getMobileDictionary(locale).teacher.portraitScript;
+    const kinds = getDictionary(locale).students.about.weak.kinds;
+    const overview = buildStudentOverview(overviewInputOf(studentId, ctx.now()).input);
+    const name = student?.name.split(" ")[0] ?? "";
+    const topics = overview.current.topics.map((topic) => topic.title);
+    const first = [
+      topics.length > 0 ? format(t.topics, { name, topics: topics.join(", ") }) : format(t.topicsNone, { name }),
+      overview.level.cleanPercent !== null ? format(t.clean, { percent: overview.level.cleanPercent }) : null,
+    ];
+    const mistakes = overview.weak.mistakes.slice(0, 2).map((entry) => kinds[entry.kind as keyof typeof kinds] ?? null).filter(Boolean);
+    const second = mistakes.length > 0 ? format(t.mistakes, { kinds: mistakes.join(locale === "ru" ? " и " : " and ") }) : t.noMistakes;
+    const third = [
+      format(t.activeDays, { n: overview.discipline.activeDays30 }),
+      overview.discipline.homework.overdue > 0 ? plural(locale, overview.discipline.homework.overdue, t.overdueForms) : null,
+    ];
+    return [first.filter(Boolean).join(" "), second, third.filter(Boolean).join(" ")].join("\n");
+  };
+
+  ctx.jobs.handle(PORTRAIT_JOB, (job) => {
+    const studentId = job.refId;
+    if (!q.student(studentId)) return;
+    const locale = job.payload.locale === "en" ? "en" : "ru";
+    if (job.payload.fail === true) {
+      portraitFailedAt.set(studentId, ctx.now());
+      return;
+    }
+    portraitFailedAt.delete(studentId);
+    const text = scriptPortrait(studentId, locale);
+    const now = ctx.nowIso();
+    const existing = q.profile(studentId);
+    if (existing) {
+      store.profiles.update(existing.id, { aiPortrait: text, portraitUpdatedAt: now, updatedAt: now });
+    } else {
+      store.profiles.insert({
+        id: store.nextId("prf"),
+        userId: studentId,
+        subject: null,
+        grade: null,
+        levelScore: null,
+        placedAt: null,
+        speed: null,
+        aiNote: null,
+        aiPortrait: text,
+        portraitUpdatedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+  });
+
+  // ───────────────────────────── AI edit of an issued homework ─────────────────────────────
+
+  const EDIT_JOB = "homeworkEdit";
+  const PLAN_BUDGET = "api:ai-plans:global";
+
+  const REMOVE_WORDS = /(?:убер[иаеё]|убрать|удали(?:ть)?|remove|drop|delete)\s*:?\s*((?:№?\s*\d{3,6}(?:\s*(?:,|и|and)?\s*))+)/giu;
+  const ADD_CODES = /(?:добав[ьиеё]|добавить|add)\s*:?\s*((?:№?\s*\d{3,6}(?:\s*(?:,|и|and)?\s*))+)/giu;
+  const ADD_COUNT = /(?:добав[ьиеё]|добавить|add)\s+(\d{1,2}|одн[уио]|один|два|две|три|четыре|пять|one|two|three|four|five)(?!\d)/iu;
+  const COUNT_WORDS: Record<string, number> = { один: 1, одну: 1, одно: 1, одни: 1, два: 2, две: 2, три: 3, четыре: 4, пять: 5, one: 1, two: 2, three: 3, four: 4, five: 5 };
+
+  const codesIn = (text: string, pattern: RegExp): string[] =>
+    [...text.matchAll(pattern)].flatMap((match) => (match[1] ?? "").match(/\d{3,6}/g) ?? []);
+
+  /**
+   * The mocked model of `generateHomeworkAssignmentEdit`: six-digit codes after «убери» are removed, codes after
+   * «добавь» are added, «добавь N» adds the first N unsolved numbers of a topic named in the request (else the
+   * main topic) that are not in the set.
+   */
+  const interpretEdit = (assignment: HomeworkAssignment, instruction: string): { remove: string[]; add: string[] } => {
+    const current = new Set(q.homeworkNumbers(assignment.id).map((number) => number.id));
+    const resolve = (code: string) => q.findNumberByLabel(code)?.id;
+    const remove = codesIn(instruction, REMOVE_WORDS).flatMap((code) => resolve(code) ?? []);
+    const add = codesIn(instruction, ADD_CODES).flatMap((code) => resolve(code) ?? []);
+    const countMatch = ADD_COUNT.exec(instruction);
+    if (countMatch) {
+      const raw = (countMatch[1] ?? "").toLowerCase();
+      const count = /^\d+$/.test(raw) ? Number(raw) : (COUNT_WORDS[raw] ?? 0);
+      const topic = topicsNamedInInstruction(instruction, q.topicsOrdered())[0] ?? q.topic(assignment.topicId);
+      const statuses = q.statusMap(assignment.studentId);
+      if (topic) {
+        const free = q
+          .numbersOfTopic(topic.id)
+          .filter((number) => !current.has(number.id) && !add.includes(number.id) && statuses.get(number.id) !== "GREEN" && statuses.get(number.id) !== "YELLOW");
+        add.push(...free.slice(0, count).map((number) => number.id));
+      }
+    }
+    return { remove, add };
+  };
+
+  const writeEditState = (assignmentId: string, state: HomeworkAiEditState) => {
+    store.homeworks.update(assignmentId, { aiEdit: state, updatedAt: ctx.nowIso() });
+  };
+
+  ctx.jobs.handle(EDIT_JOB, (job) => {
+    const assignment = store.homeworks.get(job.refId);
+    const state = assignment?.aiEdit;
+    // A newer request replaced this one, or the homework was cancelled.
+    if (!assignment || !state || state.status !== "pending" || state.requestedAt !== job.payload.requestedAt) return;
+    const locale = job.payload.locale === "en" ? "en" : "ru";
+    const finishedAt = ctx.nowIso();
+    const fail = (error: PlanErrorCode) => writeEditState(assignment.id, { ...state, status: "failed", finishedAt, error });
+
+    if (job.payload.fail === true) return fail("failed");
+    // A check started meanwhile: the set must not change under it.
+    if (q.activeHomeworkCheck(assignment.id)) return fail("editWhileChecking");
+
+    const current = q.homeworkNumbers(assignment.id);
+    const statuses = q.statusMap(assignment.studentId);
+    const verdictIds = new Set(q.homeworkChecks(assignment.id).flatMap((check) => q.checkResults(check.id).map((result) => result.homeworkNumberId)));
+    const wish = interpretEdit(assignment, state.instruction);
+    const plan = planHomeworkEdit({
+      current: current.map((number) => ({ homeworkNumberId: number.id, locked: (statuses.get(number.id) ?? null) !== null || verdictIds.has(number.id) })),
+      removeNumberIds: wish.remove,
+      addNumberIds: wish.add,
+      solvedNumberIds: new Set([...statuses].filter(([, status]) => status === "GREEN" || status === "YELLOW").map(([id]) => id)),
+      maxItems: ctx.settings().homeworkPlanMaxItems,
+    });
+    if (!plan) return fail("editNoChanges");
+
+    const now = finishedAt;
+    for (const link of store.homeworkNumbers.by("assignmentId", assignment.id)) {
+      if (plan.remove.includes(link.homeworkNumberId)) store.homeworkNumbers.delete(link.id);
+    }
+    for (const homeworkNumberId of plan.add) {
+      store.homeworkNumbers.insert({ id: store.nextId("hwn"), assignmentId: assignment.id, homeworkNumberId });
+      if (!q.status(assignment.studentId, homeworkNumberId)) {
+        store.statuses.insert({
+          id: store.nextId("st"),
+          studentId: assignment.studentId,
+          homeworkNumberId,
+          status: null,
+          note: null,
+          deadlineAt: assignment.deadlineAt,
+          statusChangedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    }
+    const touched = [...plan.remove, ...plan.add];
+    ctx.homework.recomputeDeadlines(assignment.studentId, touched);
+    ctx.progress.cleanupEmptyRows(assignment.studentId, plan.remove);
+
+    const numbers = q.homeworkNumbers(assignment.id);
+    const topicId = pickMainTopicId(numbers.map((number) => number.topicId), assignment.topicId) ?? assignment.topicId;
+    const summary = format(getMobileDictionary(locale).teacher.aiEditScript.summary, { removed: plan.remove.length, added: plan.add.length });
+    store.homeworks.update(assignment.id, {
+      topicId,
+      aiEdit: { ...state, status: "done", finishedAt, summary, removed: plan.remove.length, added: plan.add.length },
+      updatedAt: now,
+    });
+
+    const topicRow = (id: string) => {
+      const topic = q.topic(id);
+      return topic ? { id: topic.id, title: topic.title } : null;
+    };
+    const topics = assignmentTopics(topicRow(topicId), numbers.map((number) => topicRow(number.topicId)).filter((topic) => topic !== null));
+    ctx.notify.create({
+      userId: assignment.studentId,
+      type: "homework-assigned",
+      params: {
+        variant: "edited",
+        topic: topics.map((topic) => topic.title).join(", ") || null,
+        topicCount: topics.length,
+        added: plan.add.length,
+        removed: plan.remove.length,
+        deadlineAt: assignment.deadlineAt,
+      },
+      href: "/student/homeworks",
+    });
+    ctx.emit({ kind: "student-deadlines-changed", studentId: assignment.studentId, topicId });
+  });
+
+  /** One school-wide AI slot; the queue is shared with plan generations. `null` = reserved. */
+  const reserveAiSlot = (scope: typeof PLAN_BUDGET | "api:ai-portraits:global", queuedKinds: readonly string[]): "queueFull" | { resetAt: number } | null => {
+    const queued = store.jobs.count((job) => queuedKinds.includes(job.kind));
+    if (ctx.switches.current().planQueueFull || queued + 1 > AI_QUEUES.planQueueMax) return "queueFull";
+    const result = limits.consumeBudget(scope, 1);
+    if (result.allowed) return null;
+    limits.releaseBudget(scope, 1);
+    return { resetAt: result.resetAt };
+  };
+
+  const failReservation = (refused: "queueFull" | { resetAt: number }): never => {
+    if (refused === "queueFull") return errors.fail({ status: 503, code: "queueFull", message: (dict) => dict.planner.planErrors.queueFull });
+    return errors.fail({
+      status: 429,
+      code: "budgetExhausted",
+      message: (dict) => dict.planner.planErrors.budgetExhausted,
+      details: { resetAt: new Date(refused.resetAt).toISOString() },
+    });
+  };
+
+  const AI_JOB_KINDS = ["planGeneration", EDIT_JOB, PORTRAIT_JOB] as const;
+
   return {
     async getTeacherHome() {
-      auth.requireTeacher();
-      // SYNC-TODO(teacher): focus set (favorites ∪ lessons for 7 days), `pulse` rows and the «Требует внимания»
-      // queue (`buildAttentionQueue`), stats of the shared bank (91-sync-teacher-students §3.1).
-      throw errors.notImplemented("teacherStudents.getTeacherHome");
+      const user = auth.requireTeacher();
+      const now = ctx.now();
+      const nowDate = new Date(now);
+      // Both blocks read the focus set: favorites ∪ students of his lessons now … +7 days (`defaultStudentsWhere`).
+      const focus = q.focusStudentIds(user);
+      const students = q.allStudents().filter((student) => focus.has(student.id));
+
+      // Global counts of the shared bank («Материалы»): theory, homework and answer files referenced by the bank.
+      const files = new Set<string>();
+      for (const topic of store.topics.all()) for (const id of [topic.theoryFileId, topic.homeworkFileId]) if (id) files.add(id);
+      for (const number of store.numbers.all()) if (number.answerFileId) files.add(number.answerFileId);
+
+      // «Требует внимания»: days of an overdue homework are Moscow calendar days (the ordering rule).
+      const calls = students.map((student) => {
+        const reached = q.callsOfStudent(student.id).find((call) => call.outcome === "REACHED");
+        const reminder = resolveParentCallReminder({
+          lastReachedAt: reached ? new Date(reached.calledAt) : null,
+          studentCreatedAt: new Date(student.createdAt),
+          now: nowDate,
+        });
+        return { studentName: student.name, state: reminder.state, daysSinceAnchor: reminder.daysSinceAnchor };
+      });
+      const homeworksById = new Map(students.map((student) => [student.id, attentionHomeworks(student.id)] as const));
+      const queue = buildAttentionQueue(
+        students.map((student) => ({
+          id: student.id,
+          name: student.name,
+          homeworks: homeworksById.get(student.id) ?? [],
+          redCount: redCountOf(student.id),
+          lessonReview: lessonReviewOf(user, student.id, now),
+        })),
+        calls,
+        now,
+        SCHOOL_ZONE,
+      );
+      const attention: TeacherHomeSummary["attention"] = queue.map((item) => {
+        if (item.kind === "calls") return { ...item, level: item.level === "danger" ? "danger" : "warn" };
+        // The client counts device-zone days from the deadline of the top overdue homework.
+        const top = sortHomeworksByAttention(homeworksById.get(item.id) ?? [], now).find((homework) => homeworkAttentionRank(homework, now) === 0);
+        return {
+          ...item,
+          overdue: item.overdue && top?.deadlineAt ? { ...item.overdue, deadlineAt: new Date(top.deadlineAt).toISOString() } : null,
+        };
+      });
+
+      // «Ученики» pulse: red desc → longest idle → name; the first 8 with the timeline facts.
+      const lessonsToday = pickLessonsToday(
+        q.lessonsOfTeacher(user.id, "LESSON").map((lesson) => ({
+          startsAt: lesson.startsAt ? new Date(lesson.startsAt) : null,
+          durationMinutes: lesson.durationMinutes,
+          status: lesson.status,
+          finishedAt: lesson.finishedAt ? new Date(lesson.finishedAt) : null,
+          participants: store.participants.by("lessonId", lesson.id).map((participant) => ({ studentId: participant.studentId })),
+        })),
+        nowDate,
+        SCHOOL_ZONE,
+      );
+      const ranked = sortStudentsPulse(
+        students.map((student) => {
+          const lastActiveAt = lastMarkAt(student.id);
+          return { id: student.id, name: student.name, redCount: redCountOf(student.id), lastActiveAt, daysAgo: calendarDaysAgo(lastActiveAt ? new Date(lastActiveAt) : null, nowDate, SCHOOL_ZONE) };
+        }),
+      ).slice(0, PULSE_LIMIT);
+      const rows: StudentPulseRow[] = ranked.map((student) => {
+        const streak = computeStudentStreak(q.timelineRows(student.id), now, ctx.locale());
+        const lessonAt = lessonsToday.get(student.id);
+        return {
+          id: student.id,
+          name: student.name,
+          redCount: student.redCount,
+          lastActiveAt: student.lastActiveAt,
+          solved7: streak.solvedThisWeek,
+          streak: streak.currentStreak,
+          lessonAt: lessonAt ? lessonAt.toISOString() : null,
+        };
+      });
+
+      return {
+        stats: { totalTopics: store.topics.size, totalNumbers: store.numbers.size, totalFiles: files.size },
+        pulse: { total: students.length, rows },
+        attention,
+      };
     },
 
-    async listStudents() {
-      auth.requireTeacher();
-      // SYNC-TODO(teacher): scope favorites / all, search over all, filters, sort, `show` portions
-      // (`resolveStudentListScope`, `matchesUserSearch`, `matchesStudentListFilters`, `studentRowDetails`).
-      throw errors.notImplemented("teacherStudents.listStudents");
+    async listStudents(query) {
+      const user = auth.requireTeacher();
+      const now = ctx.now();
+      const params = parseStudentListParams({
+        scope: typeof query?.scope === "string" ? query.scope : undefined,
+        q: typeof query?.q === "string" ? query.q : undefined,
+        show: query?.show === undefined ? undefined : String(query.show),
+      });
+      const filters = {
+        activity: query?.activity === "active" || query?.activity === "inactive" ? query.activity : null,
+        homework: query?.hw === "has" || query?.hw === "none" ? query.hw : null,
+      };
+      const sort = query?.sort === "new" ? "new" : "name";
+
+      const all = q.allStudents();
+      const favorites = q.favoriteIds(user.id);
+      const favoritesCount = all.filter((student) => favorites.has(student.id)).length;
+      // A search always covers the whole platform; no explicit scope → favorites while there are any.
+      const scope = resolveStudentListScope(params, favoritesCount);
+      const matching = (scope === "favorites" ? all.filter((student) => favorites.has(student.id)) : all)
+        .filter((student) => matchesUserSearch(student, params.query))
+        .filter((student) => matchesStudentListFilters(q.filterFacts(student.id), filters, now))
+        .sort((left, right) => compareStudentListRows(sort, left, right));
+
+      return {
+        scope,
+        counts: { favorites: favoritesCount, all: all.length },
+        query: params.query,
+        total: matching.length,
+        students: matching.slice(0, params.show).map((student) => studentRow(user, student, now)),
+        nextShow: nextStudentListShow(params.show, matching.length),
+      };
     },
 
     async setStudentFavorite(studentId, favorite) {
@@ -243,12 +863,18 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
 
       limits.enforce("create-student", { message: (dict) => dict.students.actions.createStudent.rateLimited });
 
-      // The login is unique across every role.
-      if (store.users.findUnique("email", parsed.login)) {
-        return errors.fail({ status: 409, code: "exists", message: (dict) => dict.students.actions.createStudent.exists });
+      // The login is unique across every role. A suggested (`loginAuto`) login that is taken becomes the first
+      // free numbered one — «smirnova.mariya2» (`nextFreeLogin`); a typed one is refused.
+      let login = parsed.login;
+      if (store.users.findUnique("email", login)) {
+        const taken = new Set(store.users.all().map((row) => row.email.toLowerCase()));
+        const free = input?.loginAuto === true ? nextFreeLogin(login, taken) : null;
+        if (free === null || free.length > LIMITS.loginMaxLength) {
+          return errors.fail({ status: 409, code: "exists", message: (dict) => dict.students.actions.createStudent.exists });
+        }
+        login = free;
       }
 
-      // SYNC-TODO(teacher): `loginAuto` — a taken suggested login is replaced by a free numbered one (`lib/login-suggest.ts`).
       const now = ctx.nowIso();
       // No `StudentProfile` row: the site creates it lazily (speed / note are set later). The student created by a
       // teacher lands in his «★ Избранные».
@@ -256,7 +882,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         const row = store.users.insert({
           id: store.nextId("usr"),
           name: parsed.name,
-          email: parsed.login,
+          email: login,
           role: "STUDENT",
           createdAt: now,
           updatedAt: now,
@@ -352,23 +978,65 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
 
     async getStudentOverview(studentId) {
       const user = auth.requireTeacher();
-      guard.student(user, studentId);
-      // SYNC-TODO(teacher): `buildStudentOverview` facts + AI profile + portrait state (91-sync-teacher-students §3.3).
-      throw errors.notImplemented("teacherStudents.getStudentOverview");
+      const student = guard.student(user, studentId);
+      const now = ctx.now();
+      const { input, lastChangeAt } = overviewInputOf(student.id, now);
+      const overview = buildStudentOverview(input);
+      const profile = q.profile(student.id);
+      const portrait = portraitStatus(student.id);
+      const aiAvailable = ctx.settings().aiEnabled;
+      const updatedAt = profile?.portraitUpdatedAt ? new Date(profile.portraitUpdatedAt) : null;
+      return {
+        student: { id: student.id, name: student.name },
+        overview: overviewDto(overview),
+        speed: profile?.speed ?? null,
+        aiNote: profile?.aiNote ?? null,
+        portrait,
+        portraitNeedsRefresh:
+          aiAvailable &&
+          !portrait.pending &&
+          needsPortraitRefresh({ portrait: profile?.aiPortrait?.trim() || null, portraitUpdatedAt: updatedAt, lastChangeAt, isEmpty: overview.isEmpty, now }),
+        aiAvailable,
+      };
     },
 
     async getStudentPortrait(studentId) {
       const user = auth.requireStaff();
-      guard.student(user, studentId);
-      // SYNC-TODO(teacher): `StudentProfile.aiPortrait` + the in-memory «pending» state.
-      throw errors.notImplemented("teacherStudents.getStudentPortrait");
+      // SPEC-GAP: `api:student-portrait-status` (120 / 60 s) is not in RATE_LIMITS yet; the poll is not limited.
+      const student = guard.student(user, ctx.validate.id(studentId) ?? "");
+      return portraitStatus(student.id);
     },
 
-    async requestStudentPortrait(studentId) {
+    async requestStudentPortrait(studentId, force) {
       const user = auth.requireStaff();
-      guard.student(user, studentId);
-      // SYNC-TODO(teacher): `portraitNeedsRefresh`, budget "api:ai-portraits:global", job kind "studentPortrait".
-      throw errors.notImplemented("teacherStudents.requestStudentPortrait");
+      limits.enforce("api:student-portrait");
+      const student = guard.student(user, ctx.validate.id(studentId) ?? "");
+      // A request while one is being written is the same request.
+      if (portraitPending(student.id)) return { pending: true };
+      if (!ctx.settings().aiEnabled) {
+        return errors.fail({ status: 503, code: "plannerUnavailable", message: (dict) => dict.apiPlanner.lessons.plannerUnavailable });
+      }
+      const now = ctx.now();
+      const { input, lastChangeAt } = overviewInputOf(student.id, now);
+      const overview = buildStudentOverview(input);
+      const profile = q.profile(student.id);
+      const needsRefresh = needsPortraitRefresh({
+        portrait: profile?.aiPortrait?.trim() || null,
+        portraitUpdatedAt: profile?.portraitUpdatedAt ? new Date(profile.portraitUpdatedAt) : null,
+        lastChangeAt,
+        isEmpty: overview.isEmpty,
+        now,
+      });
+      // Nothing to write about, or nothing new since the last summary.
+      if (overview.isEmpty || (!needsRefresh && force !== true)) return { pending: false };
+
+      const refused = reserveAiSlot("api:ai-portraits:global", AI_JOB_KINDS);
+      if (refused) failReservation(refused);
+      portraitFailedAt.delete(student.id);
+      // The demo screen's «next generation fails» switch is shared with the planner's generations.
+      const fail = ctx.switches.takeNextPlanOutcome() !== null;
+      ctx.jobs.schedule(PORTRAIT_JOB, student.id, ctx.timings.planGenerationMs(0), { locale: ctx.locale(), actorId: user.id, fail });
+      return { pending: true };
     },
 
     async setStudentAiProfile(studentId, input) {
@@ -525,25 +1193,66 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       };
     },
 
-    async requestHomeworkAiEdit(assignmentId) {
+    async requestHomeworkAiEdit(assignmentId, instruction) {
       const user = auth.requireStaff();
-      guard.homeworkOfVisibleStudent(user, ctx.validate.id(assignmentId) ?? "");
-      // SYNC-TODO(teacher): issuer check, `canRequestHomeworkEdit`, budget "api:ai-plans:global", job "homeworkEdit",
-      // `planHomeworkEdit` + notification variant "edited" (91-sync-teacher-students §3.5).
-      throw errors.notImplemented("teacherStudents.requestHomeworkAiEdit");
+      limits.enforce("api:homework-ai-edit");
+      const text = typeof instruction === "string" ? instruction.trim().slice(0, LIMITS.maxTeacherNoteLength) : "";
+      if (!text) {
+        return errors.fail({ status: 400, code: "editInstructionRequired", message: (dict) => dict.apiPlanner.lessonItems.editInstructionRequired });
+      }
+      const { assignment } = guard.homeworkOfVisibleStudent(user, ctx.validate.id(assignmentId) ?? "");
+      // Same right as cancelling: the issuing teacher (or nobody recorded) and any DEVELOPER.
+      if (user.role === "TEACHER" && assignment.issuedById !== null && assignment.issuedById !== user.id) {
+        return errors.fail({ status: 403, code: "editNotIssuer", message: (dict) => dict.apiPlanner.homeworks.editNotIssuer });
+      }
+      if (q.activeHomeworkCheck(assignment.id)) {
+        return errors.fail({ status: 409, code: "editWhileChecking", message: (dict) => dict.apiPlanner.homeworks.editWhileChecking });
+      }
+      const now = ctx.now();
+      // A repeated press while the edit is running is the same request.
+      if (!canRequestHomeworkEdit(assignment.aiEdit, now)) {
+        const view = aiEditView(assignment);
+        if (view) return { edit: view, alreadyRunning: true };
+      }
+      const settings = ctx.settings();
+      if (!settings.aiEnabled || !settings.homeworkPlanEnabled) {
+        return errors.fail({ status: 503, code: "plannerUnavailable", message: (dict) => dict.apiPlanner.lessons.plannerUnavailable });
+      }
+      const refused = reserveAiSlot(PLAN_BUDGET, AI_JOB_KINDS);
+      if (refused) failReservation(refused);
+
+      const requestedAt = ctx.nowIso();
+      const state: HomeworkAiEditState = { status: "pending", requestedAt, instruction: text, topicIds: [] };
+      writeEditState(assignment.id, state);
+      ctx.jobs.cancel(assignment.id, EDIT_JOB);
+      const fail = ctx.switches.takeNextPlanOutcome() !== null;
+      ctx.jobs.schedule(EDIT_JOB, assignment.id, ctx.timings.planGenerationMs(0), { requestedAt, locale: ctx.locale(), actorId: user.id, fail });
+      return { edit: aiEditView(store.homeworks.get(assignment.id)!)!, alreadyRunning: false };
     },
 
     async getHomeworkAiEdit(assignmentId) {
       const user = auth.requireStaff();
+      // SPEC-GAP: `api:homework-ai-edit-status` (120 / 60 s) is not in RATE_LIMITS yet; the poll is not limited.
       const { assignment } = guard.homeworkOfVisibleStudent(user, ctx.validate.id(assignmentId) ?? "");
       return { edit: aiEditView(assignment) };
     },
 
-    async downloadHomeworkPdf(assignmentId) {
+    async downloadHomeworkPdf(assignmentId, part) {
       const user = auth.requireStaff();
-      guard.homeworkOfVisibleStudent(user, ctx.validate.id(assignmentId) ?? "");
-      // SYNC-TODO(teacher): tasks / answers PDF in the handout layout (`lib/homework-print-data.ts`).
-      throw errors.notImplemented("teacherStudents.downloadHomeworkPdf");
+      limits.enforce("homework-pdf");
+      const { assignment } = guard.homeworkOfVisibleStudent(user, ctx.validate.id(assignmentId) ?? "");
+      // A homework without numbers has nothing to print: the site answers 404 as for a missing one.
+      if (store.homeworkNumbers.by("assignmentId", assignment.id).length === 0) throw errors.notFound("homeworkNotFound");
+      const answers = part === "answers";
+      // The name the site sends in `filename*` (the document is Russian-only, like the lesson handout).
+      const date = assignment.createdAt.slice(0, 10);
+      const fileName = answers ? `ответы-ДЗ-${date}.pdf` : `ДЗ-${date}.pdf`;
+      try {
+        const uri = await ctx.documents.download("lessonHandout", fileName);
+        return { uri, fileName };
+      } catch {
+        return errors.fail({ status: 500, code: "exportFailed", message: (_dict, m) => m.common.errors.exportFailed });
+      }
     },
 
     async setNumberDeadlines(studentId, input) {
