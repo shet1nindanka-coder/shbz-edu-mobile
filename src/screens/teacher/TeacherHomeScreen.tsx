@@ -1,14 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { cloneElement } from 'react';
 import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
-import type { LessonListItem, TeacherStudentListItem } from '@/api/types';
+import type { LessonListItem, StudentAttentionItem, CallsAttentionItem } from '@/api/types';
 import { LoadFailure, loadFailureOf } from '@/components/load-failure';
-import { statusBreakdown } from '@/components/numbers';
+import { describeAttentionItem } from '@/domain/teacher-attention';
 import { lessonWhen } from '@/domain/lesson-when';
 import { correctedNow } from '@/domain/server-clock';
-import { format, plural, useI18n } from '@/i18n';
+import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { ShellAppBar } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
@@ -18,6 +17,7 @@ import {
   Avatar,
   Button,
   Card,
+  Chip,
   Enter,
   Icon,
   IconTile,
@@ -27,35 +27,34 @@ import {
   Notice,
   Panel,
   Panels,
-  PressableScale,
   Screen,
-  StatusBar,
+  SectionCaption,
   Text,
+  TextButton,
   navIcons,
 } from '@/ui';
 
-import { pickCallCounts } from './home/home-cards';
-import { lessonAudience, progressCounts, studentsNeedingHelp, upcomingLessons } from './home/overview-model';
+import { attentionTarget, lessonAudience, materialsLine, pulseRowView, upcomingLessons } from './home/overview-model';
 
 /** How many lessons «Ближайшие занятия» lists after the nearest one (tablet). */
 const UPCOMING_ROWS = 3;
 
 /**
- * `teacher.home` — «Обзор» (docs/spec/04-teacher-students.md S1; layout: docs/design/glass-over-paper.md
- * §7, texts: §1a): what is next and who needs the teacher. One card for the nearest lesson with «Открыть
- * доску», then who needs attention — a student's name with the red count of numbers marked «нужна помощь»,
- * and «Звонки» with the count of parent calls that are due. A tablet adds «Ближайшие занятия» and the
- * «Прогресс» panel with a bar by status per student.
+ * `teacher.home` — «Обзор» (the site's `/teacher`; layout: docs/design/glass-over-paper.md §7): what is next
+ * and who needs the teacher. The nearest lesson with «Открыть доску»; «Требует внимания» — the site's queue
+ * (an overdue homework, numbers to check, red numbers, and one row for the parent calls that are due), each
+ * row with its one chip and a line of details; «Ученики» — the pulse of the focus students (the favorites and
+ * the students of the lessons of the coming week) with «Все мои ученики (N)»; and «Материалы» — the bank in
+ * numbers. A tablet lays the queue and the upcoming lessons next to the students.
  *
- * The blocks are assembled from reads the app already makes: the overview summary and the call counters
- * (this screen's own), the students list (the «ученики» section) and the lessons list (the «занятия»
- * section) — the same cache entries. Topics, students, calls and lessons are opened from the dock.
+ * Every block but the lesson comes from `GET /teacher/home`; the nearest lesson comes from the lessons list
+ * (the «занятия» section's read, the same cache entry). Days are counted in the device zone.
  */
 export function TeacherHomeScreen() {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.teacherHome;
   const mt = m.teacher.home;
   const navigation = useAppNavigation();
@@ -64,107 +63,78 @@ export function TeacherHomeScreen() {
     queryKey: qk('teacherStudents', 'getTeacherHome'),
     queryFn: () => api.teacherStudents.getTeacherHome(),
   });
-  // The calls section refreshes this read after a call is recorded; the overview follows it (00 §3.2).
-  const callCounts = useQuery({
-    queryKey: qk('groups', 'getParentCallCounts'),
-    queryFn: () => api.groups.getParentCallCounts(),
-  });
-  // The read of the «ученики» section: the counters by status of every student.
-  const students = useQuery({
-    queryKey: qk('teacherStudents', 'listStudents'),
-    queryFn: () => api.teacherStudents.listStudents(),
-  });
   // The read of the «занятия» section: the nearest lesson comes from its list.
   const lessons = useQuery({
     queryKey: qk('planner', 'listLessons'),
     queryFn: () => api.planner.listLessons(),
   });
 
-  useRefetchOnFocus([home, callCounts, students, lessons]);
+  useRefetchOnFocus([home, lessons]);
   const homeFailure = loadFailureOf(home);
-  const { refreshing, refresh } = usePullRefresh([home, callCounts, students, lessons]);
+  const { refreshing, refresh } = usePullRefresh([home, lessons]);
 
   // "Today" follows the server clock, as in the lessons list.
   const deviceNow = useNowTick(60_000);
   const now = correctedNow(lessons.data?.serverNow, lessons.dataUpdatedAt, deviceNow);
 
   const summary = home.data;
-  const calls = summary
-    ? pickCallCounts(
-        { data: summary.calls, updatedAt: home.dataUpdatedAt },
-        callCounts.data ? { data: callCounts.data, updatedAt: callCounts.dataUpdatedAt } : null,
-      )
-    : null;
   const ahead = lessons.data ? upcomingLessons(lessons.data.lessons) : [];
   const nextLesson = ahead[0] ?? null;
   const later = ahead.slice(1, 1 + UPCOMING_ROWS);
-  const list = students.data?.students;
-  const needHelp = list ? studentsNeedingHelp(list) : [];
 
-  const openStudent = (student: TeacherStudentListItem) => navigation.open({ screen: 'teacher.student.review', studentId: student.id });
   const openBoard = (lesson: LessonListItem) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id });
 
   /** The one caption of a lesson: when it is («Сегодня в 17:00»). */
   const whenOf = (lesson: LessonListItem) => (lesson.startsAt ? lessonWhen(lesson.startsAt, lesson.status === 'ACTIVE', now, locale, mt) : '');
-  /** For screen readers the when-line also names the group or the only student («Сегодня в 17:00 · 11А»). */
+  /** For screen readers the when-line also names the only student («Сегодня в 17:00 · Илья Смирнов»). */
   const spokenWhenOf = (lesson: LessonListItem) => {
     const who = lessonAudience(lesson);
     return who ? format(mt.lessonWith, { when: whenOf(lesson), who }) : whenOf(lesson);
   };
 
-  // Spoken only: the row shows «Звонки» and one number.
-  const callParts = calls
-    ? [
-        calls.due > 0 ? format(mt.callsLine, { label: t.calls.due, n: calls.due }) : null,
-        calls.overdue > 0 ? format(mt.callsLine, { label: t.calls.overdue, n: calls.overdue }) : null,
-      ].filter((part): part is string => part !== null)
-    : [];
-
-  /** Rows of «Требуют внимания». `inset` 0 inside a tablet panel, which pads its content itself. */
-  const attentionRows = (inset: number | undefined) => {
-    const rows = needHelp.map((student) => (
-      <ListRow
-        key={student.id}
-        left={<Avatar name={student.name} tone="neutral" />}
-        title={student.name}
-        // The one fact: how many numbers are marked «нужна помощь» — a red number, the words are spoken.
-        right={
-          <Text variant="bodyStrong" color="redText" tabular>
-            {student.redCount}
-          </Text>
-        }
-        accessibilityLabel={`${student.name}. ${plural(locale, student.redCount, mt.needHelpForms)}`}
-        inset={inset}
-        onPress={() => openStudent(student)}
-        testID={`teacher-home-attention-${student.id}`}
-      />
-    ));
-    if (calls && callParts.length > 0) {
-      rows.push(
+  /** Rows of «Требует внимания». `inset` 0 inside a tablet panel, which pads its content itself. */
+  const attentionRows = (items: readonly (StudentAttentionItem | CallsAttentionItem)[], inset: number | undefined) =>
+    items.map((item, index) => {
+      const row = describeAttentionItem(item, locale, t);
+      const details = row.details.join(' · ');
+      return (
         <ListRow
-          key="calls"
+          key={row.key}
           left={
-            <View style={styles.rowIcon}>
-              <Icon name={navIcons.teacher.calls} size={theme.sizes.icon.md} color="label" />
-            </View>
+            item.kind === 'calls' ? (
+              <View style={styles.rowIcon}>
+                <Icon name={navIcons.teacher.calls} size={theme.sizes.icon.md} color="label" />
+              </View>
+            ) : (
+              <Avatar name={row.title} tone="neutral" />
+            )
           }
-          title={t.calls.kicker}
-          // Due and overdue calls are different students: one number, red when some call is overdue.
-          right={
-            <Text variant="bodyStrong" color={calls.overdue > 0 ? 'redText' : 'textMuted'} tabular>
-              {calls.due + calls.overdue}
-            </Text>
-          }
-          accessibilityLabel={`${t.calls.title}. ${callParts.join(' · ')}`}
+          title={row.title}
+          subtitle={details || undefined}
+          subtitleLines={2}
+          right={<Chip label={row.chip} tone={row.chipTone} size="sm" />}
+          accessibilityLabel={[row.title, row.chip, details].filter(Boolean).join('. ')}
           inset={inset}
-          onPress={() => navigation.open({ screen: 'calls.list' })}
-          testID="teacher-home-attention-calls"
-        />,
+          divider={index < items.length - 1}
+          onPress={() => navigation.open(attentionTarget(item))}
+          testID={`teacher-home-attention-${row.key}`}
+        />
       );
-    }
-    if (rows.length === 0) rows.push(<ListRow key="empty" title={mt.attentionEmpty} inset={inset} testID="teacher-home-attention-empty" />);
-    return rows;
-  };
+    });
+
+  /** «Всё проверено»: nothing waits — and the next step as a link (the site's empty queue). */
+  const attentionEmpty = (
+    <View style={styles.empty} testID="teacher-home-attention-empty">
+      <View style={styles.emptyTitle}>
+        <Icon name="check" size={theme.sizes.icon.md} color="textMuted" />
+        <Text variant="bodyStrong">{t.attention.emptyTitle}</Text>
+      </View>
+      <Text variant="small" color="textMuted">
+        {t.attention.emptyText}
+      </Text>
+      <TextButton label={t.next.compose} onPress={() => navigation.open({ screen: 'planner.lessonNew' })} testID="teacher-home-compose" />
+    </View>
+  );
 
   const lessonCard = nextLesson ? (
     <Enter index={0}>
@@ -193,6 +163,74 @@ export function TeacherHomeScreen() {
     </Enter>
   ) : null;
 
+  /** «Ученики»: the pulse rows, then «Все мои ученики (N)»; nobody in focus yet — how to get someone there. */
+  const pulseRows = (inset: number | undefined) => {
+    if (!summary) return [];
+    if (summary.pulse.total === 0) {
+      return [
+        <View key="empty" style={styles.empty} testID="teacher-home-pulse-empty">
+          <Text variant="small" color="textMuted">
+            {t.pulse.empty}
+          </Text>
+          <TextButton label={t.pulse.addStudent} onPress={() => navigation.open({ screen: 'teacher.students' })} testID="teacher-home-pulse-add" />
+        </View>,
+      ];
+    }
+    const rows = summary.pulse.rows.map((source) => {
+      const row = pulseRowView(source, now, locale, t.pulse, zone);
+      return (
+        <ListRow
+          key={row.id}
+          left={<Avatar name={row.name} tone="neutral" />}
+          title={row.name}
+          subtitle={row.meta}
+          right={
+            row.red > 0 ? (
+              <Text variant="bodyStrong" color="redText" tabular>
+                {row.red}
+              </Text>
+            ) : undefined
+          }
+          accessibilityLabel={[row.name, row.metaSpoken, row.redSpoken].filter(Boolean).join('. ')}
+          inset={inset}
+          onPress={() => navigation.open({ screen: 'teacher.student.about', studentId: row.id })}
+          testID={`teacher-home-pulse-${row.id}`}
+        />
+      );
+    });
+    rows.push(
+      <ListRow
+        key="all"
+        title={format(t.pulse.allCount, { n: summary.pulse.total })}
+        chevron
+        inset={inset}
+        divider={false}
+        onPress={() => navigation.open({ screen: 'teacher.students' })}
+        testID="teacher-home-pulse-all"
+      />,
+    );
+    return rows;
+  };
+
+  /** «Материалы»: the shared bank in numbers; the row opens the topics. */
+  const materialsRow = (inset: number | undefined) =>
+    summary ? (
+      <ListRow
+        left={
+          <View style={styles.rowIcon}>
+            <Icon name={navIcons.teacher.topics} size={theme.sizes.icon.md} color="label" />
+          </View>
+        }
+        title={t.reference.materials}
+        subtitle={materialsLine(summary.stats, locale, t.reference)}
+        chevron
+        inset={inset}
+        divider={false}
+        onPress={() => navigation.open({ screen: 'content.topics' })}
+        testID="teacher-home-materials"
+      />
+    ) : null;
+
   // The cached overview stays on screen when a refresh fails (offline): say so instead of hiding it.
   const refreshError = home.isError ? (
     <Notice tone="error" text={errorText(home.error, m.common.errors.generic)} testID="teacher-home-refresh-error" />
@@ -206,7 +244,6 @@ export function TeacherHomeScreen() {
       <LoadingState variant="list" count={4} accessibilityLabel={m.common.a11y.loading} testID="teacher-home-loading" />
     );
   } else if (theme.tablet) {
-    const total = summary.stats.totalNumbers;
     body = (
       <>
         {refreshError}
@@ -216,14 +253,13 @@ export function TeacherHomeScreen() {
             weight={3}
             header={
               <Text variant="sectionTitle" accessibilityRole="header">
-                {mt.attention}
+                {t.attention.title}
               </Text>
             }
             contentStyle={styles.panelRows}
             testID="teacher-home-attention"
           >
-            {/* The hairline under the last row separates it from «Ближайшие занятия» only. */}
-            {attentionRows(0).map((row, index, all) => (index === all.length - 1 && later.length === 0 ? cloneElement(row, { divider: false }) : row))}
+            {summary.attention.length > 0 ? attentionRows(summary.attention, 0) : attentionEmpty}
             {later.length > 0 ? (
               <>
                 <Text variant="kicker" color="textMuted" accessibilityRole="header" style={styles.subCaption}>
@@ -248,44 +284,14 @@ export function TeacherHomeScreen() {
             weight={2}
             header={
               <Text variant="sectionTitle" accessibilityRole="header">
-                {mt.progress}
+                {t.pulse.title}
               </Text>
             }
             contentStyle={styles.panelRows}
-            testID="teacher-home-progress"
+            testID="teacher-home-pulse"
           >
-            {list && list.length > 0 ? (
-              list.map((student, index) => {
-                const counts = progressCounts(student, total);
-                const breakdown = statusBreakdown(counts, m.common.statuses);
-                return (
-                  <PressableScale
-                    key={student.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      breakdown ? format(mt.progressA11y, { name: student.name, breakdown }) : format(mt.progressEmptyA11y, { name: student.name })
-                    }
-                    onPress={() => openStudent(student)}
-                    scaleTo={1}
-                    pressedStyle={styles.pressed}
-                    testID={`teacher-home-progress-${student.id}`}
-                    style={[styles.progressRow, index < list.length - 1 ? styles.rowDivider : null]}
-                  >
-                    <Text variant="bodyStrong" numberOfLines={1} style={styles.progressName}>
-                      {student.name}
-                    </Text>
-                    <StatusBar counts={counts} style={styles.progressBar} />
-                    <Text variant="small" color="textMuted" tabular align="right" style={styles.progressValue}>
-                      {student.solvedCount}
-                    </Text>
-                  </PressableScale>
-                );
-              })
-            ) : list ? (
-              <ListRow title={dict.students.list.empty} inset={0} divider={false} />
-            ) : (
-              <LoadingState variant="list" count={4} accessibilityLabel={m.common.a11y.loading} />
-            )}
+            {pulseRows(0)}
+            <View style={styles.materials}>{materialsRow(0)}</View>
           </Panel>
         </Panels>
       </>
@@ -295,9 +301,28 @@ export function TeacherHomeScreen() {
       <>
         {refreshError}
         {lessonCard}
-        {/* One list on the screen: no caption above it (§1a). */}
         <Enter index={1}>
-          <ListCard testID="teacher-home-attention">{attentionRows(undefined)}</ListCard>
+          <View style={styles.section}>
+            <SectionCaption>{t.attention.title}</SectionCaption>
+            {summary.attention.length > 0 ? (
+              <ListCard testID="teacher-home-attention">{attentionRows(summary.attention, undefined)}</ListCard>
+            ) : (
+              <Card testID="teacher-home-attention">{attentionEmpty}</Card>
+            )}
+          </View>
+        </Enter>
+        <Enter index={2}>
+          <View style={styles.section}>
+            <SectionCaption>{t.pulse.title}</SectionCaption>
+            {summary.pulse.total > 0 ? (
+              <ListCard testID="teacher-home-pulse">{pulseRows(undefined)}</ListCard>
+            ) : (
+              <Card testID="teacher-home-pulse">{pulseRows(undefined)}</Card>
+            )}
+          </View>
+        </Enter>
+        <Enter index={3}>
+          <ListCard>{materialsRow(undefined)}</ListCard>
         </Enter>
       </>
     );
@@ -331,13 +356,11 @@ const useStyles = makeStyles((t) => ({
     justifyContent: 'center',
     backgroundColor: t.colors.soft2,
   },
+  section: { gap: t.space.sm },
+  empty: { gap: t.space.xs, alignItems: 'flex-start' },
+  emptyTitle: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   // Rows bring their own height and hairlines: the panel's gap between blocks is not wanted between them.
   panelRows: { gap: 0 },
   subCaption: { paddingTop: t.space.lg, paddingBottom: t.space.xxs },
-  progressRow: { minHeight: t.sizes.row, flexDirection: 'row', alignItems: 'center', gap: t.space.md },
-  rowDivider: { borderBottomWidth: t.borders.hairline, borderBottomColor: t.colors.rowBorder },
-  pressed: { opacity: 0.6 },
-  progressName: { flex: 2, minWidth: 0 },
-  progressBar: { flex: 3, alignSelf: 'center' },
-  progressValue: { minWidth: t.space.xxl },
+  materials: { paddingTop: t.space.md },
 }));

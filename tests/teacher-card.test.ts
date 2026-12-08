@@ -1,5 +1,6 @@
-// Pure rules of the student card: homework review (derived flags, "accept AI verdicts", placement of the
-// cards), the assign board (selection, request body) and the lessons segment (set editing, plan state).
+// Pure rules of the student card: homework review (derived flags, freshest verdicts, the card head, placement
+// of the cards), the assign board (selection across topics, request body), the lessons segment (set editing,
+// plan state) and «Об ученике» (how the facts read).
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -7,6 +8,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { getMobileDictionary } from "../src/i18n/mobile";
+import { getDictionary } from "../src/i18n/get-dictionary";
+import { fixedOffsetZone } from "../src/domain/time-zone";
 
 import type {
   AssignBoardTopic,
@@ -22,6 +25,7 @@ import {
   canAssign,
   liveSelection,
   pickTopic,
+  selectedByTopic,
   toggleSelection,
   withConditions,
 } from "../src/screens/teacher/card/assign-logic";
@@ -42,28 +46,33 @@ import {
   splitLessonParts,
 } from "../src/screens/teacher/card/lessons-logic";
 import {
-  acceptVerdictChanges,
   applyStatuses,
   buildReviewRows,
-  canAcceptVerdicts,
   completedAssignmentIds,
-  chunkChanges,
   claimWrites,
   countVerdicts,
+  freshestVerdicts,
   hasDiagnostics,
   injectionResults,
   isAssignmentCompleted,
   latestDoneCheck,
+  numbersToCheck,
   patchHomeworkStatuses,
   releaseWrites,
   reviewRowIndex,
-  sendStatusChunks,
   shortenRecognizedAnswer,
-  StatusBatchError,
-  statusBatchFailure,
-  undoEntriesAfterAccept,
   unmarkedCount,
 } from "../src/screens/teacher/card/review-logic";
+import { deadlineRelativeText, reviewSummary } from "../src/screens/teacher/card/review-summary";
+import {
+  aiNoteValue,
+  daysAgoText,
+  overviewHomeworkChip,
+  overviewLessonResult,
+  overviewMistakes,
+  speedOptions,
+  weekBarHeights,
+} from "../src/screens/teacher/card/about-logic";
 
 // ───────────────────────────── builders ─────────────────────────────
 
@@ -98,18 +107,24 @@ function assignment(
     title: null,
     orderInTopic: 1,
     topicId: "top",
+    mainTopicTitle: "Topic",
     topicTitle: "Topic",
     deadlineAt: null,
     createdAt: "2026-11-01T09:00:00.000Z",
     numbers: Object.keys(statuses).map((number) => ({
       homeworkNumberId: `n${number}`,
       number,
+      topicId: "top",
+      topicTitle: "Topic",
       conditionLatex: null,
       answerLatex: null,
       status: null,
       note: "",
     })),
     photos: [],
+    photoGallery: { pending: [], checked: [], total: 0 },
+    canCancel: true,
+    aiEdit: null,
     checks: [],
     latestCheck: null,
     greenCount: 0,
@@ -152,10 +167,22 @@ describe("review: derived flags of a homework", () => {
     assert.equal(latestDoneCheck([check("c", "CHECKING")]), null);
   });
 
-  it("offers 'accept' only for a definite verdict", () => {
-    assert.equal(canAcceptVerdicts(check("c", "DONE", { "1": "UNCERTAIN" })), false);
-    assert.equal(canAcceptVerdicts(check("c", "DONE", { "1": "UNCERTAIN", "2": "INCORRECT" })), true);
-    assert.equal(canAcceptVerdicts(null), false);
+  it("takes each number's verdict from the freshest check that judged it (photos come in batches)", () => {
+    const checks = [check("c3", "DONE", { "2": "INCORRECT" }), check("c2", "CHECKING"), check("c1", "DONE", { "1": "CORRECT", "2": "CORRECT" })];
+    const verdicts = freshestVerdicts(checks);
+    assert.equal(verdicts.get("1")?.verdict, "CORRECT", "the first batch keeps its verdict");
+    assert.equal(verdicts.get("2")?.verdict, "INCORRECT", "the newer check wins");
+    assert.equal(freshestVerdicts([check("x", "FAILED", { "1": "CORRECT" })]).size, 0);
+  });
+
+  it("lists what waits for the teacher: red numbers and unmarked «на проверке»", () => {
+    const hw = assignment(
+      "a",
+      { "1": "RED", "2": null, "3": null, "4": "GREEN" },
+      { checks: [check("new", "DONE", { "2": "UNCERTAIN" }), check("old", "DONE", { "3": "CORRECT", "4": "UNCERTAIN" })] },
+    );
+    // A definite verdict sets the colour itself; a marked number does not wait.
+    assert.deepEqual(numbersToCheck(hw), ["n1", "n2"]);
   });
 
   it("finds staff-only diagnostics and injection-flagged results", () => {
@@ -187,94 +214,9 @@ describe("review: shortenRecognizedAnswer", () => {
   });
 });
 
-describe("review: accept AI verdicts", () => {
-  const hw = assignment(
-    "a",
-    { "1": null, "2": "RED", "3": "GREEN", "4": "GREEN", "5": null },
-    { checks: [check("old", "FAILED"), check("done", "DONE", { "1": "CORRECT", "2": "CORRECT", "3": "INCORRECT", "4": "CORRECT", "5": "UNCERTAIN", "9": "CORRECT" })] },
-  );
-
-  it("applies the automatic rule and skips what would not change", () => {
-    assert.deepEqual(acceptVerdictChanges(hw), [
-      { homeworkNumberId: "n1", next: "GREEN", previous: null },
-      // Correct after red is yellow, not green.
-      { homeworkNumberId: "n2", next: "YELLOW", previous: "RED" },
-      // A teacher's write has no downgrade protection.
-      { homeworkNumberId: "n3", next: "RED", previous: "GREEN" },
-    ]);
-  });
-
-  it("uses the optimistic colour of a number when there is one", () => {
-    const changes = acceptVerdictChanges(hw, (id, status) => (id === "n1" ? "GREEN" : status));
-    assert.deepEqual(changes.map((change) => change.homeworkNumberId), ["n2", "n3"]);
-  });
-
-  it("does nothing without a finished check", () => {
-    assert.deepEqual(acceptVerdictChanges(assignment("a", { "1": null }, { checks: [check("c", "PENDING")] })), []);
-  });
-
-  it("splits a batch into requests of at most 100 changes", () => {
-    const chunks = chunkChanges(Array.from({ length: 205 }, (_, index) => index));
-    assert.deepEqual(chunks.map((chunk) => chunk.length), [100, 100, 5]);
-    assert.deepEqual(chunkChanges([]), []);
-  });
-
-  it("sends a long batch chunk by chunk and returns every result", async () => {
-    const entries = Array.from({ length: 205 }, (_, index) => ({ homeworkNumberId: `n${index}`, status: "GREEN" as const }));
-    const sizes: number[] = [];
-    const results = await sendStatusChunks(entries, async (chunk) => {
-      sizes.push(chunk.length);
-      return { results: chunk };
-    });
-    assert.deepEqual(sizes, [100, 100, 5]);
-    assert.equal(results.length, 205);
-  });
-
-  it("a batch that fails on its first request reports nothing applied (#412)", async () => {
-    const boom = new Error("503");
-    const entries = [{ homeworkNumberId: "n1", status: "GREEN" as const }];
-    const failure = await sendStatusChunks(entries, async () => {
-      throw boom;
-    }).then(
-      () => assert.fail("must reject"),
-      (error: unknown) => error,
-    );
-    assert.ok(failure instanceof StatusBatchError);
-    const { reason, applied, appliedIds } = statusBatchFailure(failure);
-    assert.equal(reason, boom);
-    assert.deepEqual(applied, []);
-    assert.deepEqual(appliedIds, []);
-    // The queued undo of that accept sends nothing.
-    assert.deepEqual(undoEntriesAfterAccept([{ homeworkNumberId: "n1", status: null }], new Set(appliedIds)), []);
-  });
-
-  it("a batch that fails on its second request reports the first one as applied (#412)", async () => {
-    const entries = Array.from({ length: 150 }, (_, index) => ({ homeworkNumberId: `n${index}`, status: "RED" as const }));
-    let calls = 0;
-    const failure = await sendStatusChunks(entries, async (chunk) => {
-      calls += 1;
-      if (calls === 2) throw new Error("503");
-      return { results: chunk.map((entry) => ({ ...entry, status: "YELLOW" as const })) };
-    }).then(
-      () => assert.fail("must reject"),
-      (error: unknown) => error,
-    );
-    const { applied, appliedIds } = statusBatchFailure(failure);
-    assert.equal(appliedIds.length, 100);
-    assert.deepEqual(appliedIds.slice(0, 2), ["n0", "n1"]);
-    assert.equal(applied[0].status, "YELLOW");
-    const previous = entries.map((entry) => ({ homeworkNumberId: entry.homeworkNumberId, status: null }));
-    const undo = undoEntriesAfterAccept(previous, new Set(appliedIds));
-    assert.deepEqual(undo.map((entry) => entry.homeworkNumberId), appliedIds);
-  });
-
-  it("a plain error is a failure with nothing applied", () => {
-    const error = new Error("x");
-    assert.deepEqual(statusBatchFailure(error), { reason: error, applied: [], appliedIds: [] });
-  });
-
+describe("review: status writes", () => {
   it("patches every homework that contains the number", () => {
-    const data = { assignmentsEnabled: true, notesEnabled: true, assignments: [assignment("a", { "1": null }), assignment("b", { "1": null, "2": null }), assignment("c", { "7": null })] };
+    const data = { assignmentsEnabled: true, notesEnabled: true, aiEditAvailable: true, assignments: [assignment("a", { "1": null }), assignment("b", { "1": null, "2": null }), assignment("c", { "7": null })] };
     const next = patchHomeworkStatuses(data, [{ homeworkNumberId: "n1", status: "GREEN" }]);
     assert.equal(next.assignments[0].solvedCount, 1);
     assert.equal(next.assignments[1].solvedPercent, 50);
@@ -350,8 +292,10 @@ describe("assign board", () => {
 
   it("toggles a number and keeps the tap order", () => {
     assert.deepEqual(toggleSelection(toggleSelection(toggleSelection([], "b-2"), "b-1"), "b-2"), ["b-1"]);
-    assert.deepEqual(liveSelection(topics[1], ["b-2", "a-1", "b-1"]), ["b-2", "b-1"]);
+    // The selection spans topics; a number that left the board drops out.
+    assert.deepEqual(liveSelection(topics, ["b-2", "a-1", "gone", "b-1"]), ["b-2", "a-1", "b-1"]);
     assert.deepEqual(liveSelection(null, ["a-1"]), []);
+    assert.deepEqual([...selectedByTopic(topics, ["b-2", "a-1", "b-1"])], [["a", 1], ["b", 2]]);
   });
 
   it("merges statements fetched for a topic that came without them", () => {
@@ -369,20 +313,22 @@ describe("assign board", () => {
     assert.equal(canAssign(2, "2026-11-20T23:59"), true);
   });
 
-  it("builds the request with a Moscow deadline and an optional title", () => {
-    const draft = { studentId: "s", topicId: "a", selected: ["a-2", "a-1"], deadline: "2026-11-20T23:59", title: "  Повторение  " };
-    assert.deepEqual(buildIssueRequest(draft), {
+  it("builds the request with a device-zone deadline and an optional title, without a topic", () => {
+    const msk = fixedOffsetZone(180);
+    const draft = { studentId: "s", selected: ["a-2", "b-1"], deadline: "2026-11-20T23:59", title: "  Повторение  " };
+    assert.deepEqual(buildIssueRequest(draft, msk), {
       studentId: "s",
-      topicId: "a",
-      homeworkNumberIds: ["a-2", "a-1"],
-      // 23:59 Moscow time is 20:59 UTC.
+      homeworkNumberIds: ["a-2", "b-1"],
+      // 23:59 at UTC+3 is 20:59 UTC.
       deadlineAt: "2026-11-20T20:59:00.000Z",
       title: "Повторение",
     });
-    assert.equal("title" in (buildIssueRequest({ ...draft, title: "   " }) ?? {}), false);
-    assert.equal(buildIssueRequest({ ...draft, selected: [] }), null);
-    assert.equal(buildIssueRequest({ ...draft, deadline: "tomorrow" }), null);
-    assert.equal(buildIssueRequest({ ...draft, title: "x".repeat(300) })?.title?.length, 200);
+    // The same wall clock in Vladivostok (UTC+10) is another instant.
+    assert.equal(buildIssueRequest(draft, fixedOffsetZone(600))?.deadlineAt, "2026-11-20T13:59:00.000Z");
+    assert.equal("title" in (buildIssueRequest({ ...draft, title: "   " }, msk) ?? {}), false);
+    assert.equal(buildIssueRequest({ ...draft, selected: [] }, msk), null);
+    assert.equal(buildIssueRequest({ ...draft, deadline: "tomorrow" }, msk), null);
+    assert.equal(buildIssueRequest({ ...draft, title: "x".repeat(300) }, msk)?.title?.length, 200);
   });
 });
 
@@ -405,7 +351,6 @@ describe("lessons segment", () => {
     durationMinutes: 60,
     createdAt: "2026-11-16T09:00:00.000Z",
     startsAt: null,
-    groupName: null,
     planPending: false,
     planError: null,
     items: [item("1", false), item("2", true), item("3", false)],
@@ -448,7 +393,7 @@ describe("lessons segment", () => {
     assert.equal(marked.lessons[1], data.lessons[1]);
 
     const saved: LessonBoardItem[] = [
-      { id: "item-9", homeworkNumberId: "9", number: "9", conditionLatex: "$x$", reason: "NEW", minutes: null, comment: null, isExtra: false, result: null, topicTitle: "Topic", studentStatus: "RED", submission: null },
+      { id: "item-9", homeworkNumberId: "9", number: "9", conditionLatex: "$x$", answerLatex: null, reason: "NEW", minutes: null, comment: null, isExtra: false, result: null, topicTitle: "Topic", studentStatus: "RED", submission: null },
     ];
     assert.deepEqual(patchLessonItems(data, "les", saved).lessons[0].items, [
       { id: "item-9", homeworkNumberId: "9", number: "9", topicTitle: "Topic", isExtra: false, result: null },
@@ -596,5 +541,107 @@ describe("student card: a finished report outlives the card (#324)", () => {
   it("is never offered in another session (sign-out, another account)", () => {
     store.keepReport("usr_ilya", 3, report);
     assert.equal(store.keptReportOf("usr_ilya", 4), null);
+  });
+});
+
+// ───────────────────────────── homework card head ─────────────────────────────
+
+describe("review: the head of a homework card", () => {
+  const ru = getDictionary("ru");
+  const mru = getMobileDictionary("ru");
+  const msk = fixedOffsetZone(180);
+  // 16 Nov 2026, 12:00 at UTC+3.
+  const now = Date.parse("2026-11-16T09:00:00.000Z");
+
+  it("counts down in calendar days of the zone, and says nothing for a completed homework", () => {
+    const t = ru.students.review;
+    assert.equal(deadlineRelativeText({ tone: "soon", days: 0 }, "ru", t), "сегодня");
+    assert.equal(deadlineRelativeText({ tone: "soon", days: 1 }, "ru", t), "завтра");
+    assert.equal(deadlineRelativeText({ tone: "later", days: 5 }, "ru", t), "через 5 дней");
+    assert.equal(deadlineRelativeText({ tone: "overdue", days: 0 }, "ru", t), "просрочено");
+    assert.equal(deadlineRelativeText({ tone: "overdue", days: 2 }, "ru", t), "просрочено на 2 дня");
+    assert.equal(deadlineRelativeText({ tone: "done", days: 0 }, "ru", t), null);
+  });
+
+  it("reads the label, the topics with the issue date, the deadline and the status boxes", () => {
+    const hw = assignment(
+      "a",
+      { "1": "GREEN", "2": "RED", "3": null },
+      { orderInTopic: 2, mainTopicTitle: "Логарифмы", topicTitle: "Логарифмы, Проценты", deadlineAt: "2026-11-18T20:59:00.000Z" },
+    );
+    const summary = reviewSummary(hw, now, "ru", ru, mru, msk);
+    assert.equal(summary.title, "ДЗ 2 · Логарифмы");
+    assert.ok(summary.meta.startsWith("Логарифмы, Проценты · выдано "));
+    assert.equal(summary.deadline?.tone, "soon", "two days or fewer is close");
+    assert.equal(summary.deadline?.relative, "через 2 дня");
+    assert.ok(summary.caption.startsWith("Срок "));
+    assert.deepEqual(summary.stats, { solved: 1, total: 3, red: 1, unmarked: 1 });
+    assert.equal(summary.attention, false);
+  });
+
+  it("marks an overdue homework; a completed one has no countdown", () => {
+    const overdue = reviewSummary(assignment("a", { "1": null }, { deadlineAt: "2026-11-14T20:59:00.000Z" }), now, "ru", ru, mru, msk);
+    assert.equal(overdue.deadline?.tone, "overdue");
+    assert.equal(overdue.attention, true);
+    const done = reviewSummary(assignment("b", { "1": "GREEN" }, { deadlineAt: "2026-11-14T20:59:00.000Z" }), now, "ru", ru, mru, msk);
+    assert.equal(done.deadline?.relative, null);
+    assert.equal(done.completed, true);
+    assert.equal(reviewSummary(assignment("c", { "1": null }), now, "ru", ru, mru, msk).caption, mru.common.deadline.none);
+  });
+});
+
+// ───────────────────────────── «Об ученике» ─────────────────────────────
+
+describe("about: how the facts read", () => {
+  const t = getDictionary("ru").students.about;
+  const msk = fixedOffsetZone(180);
+  const vvo = fixedOffsetZone(600);
+  const now = Date.parse("2026-11-16T09:00:00.000Z");
+
+  it("says «сегодня / вчера / N дней назад» in calendar days of the zone", () => {
+    assert.equal(daysAgoText("2026-11-16T06:00:00.000Z", now, msk, t, "ru"), "сегодня");
+    assert.equal(daysAgoText("2026-11-15T06:00:00.000Z", now, msk, t, "ru"), "вчера");
+    assert.equal(daysAgoText("2026-11-12T06:00:00.000Z", now, msk, t, "ru"), "4 дня назад");
+    // 23:30 UTC on the 15th is still the 15th in Moscow, already the 16th in Vladivostok.
+    assert.equal(daysAgoText("2026-11-15T20:30:00.000Z", now, msk, t, "ru"), "вчера");
+    assert.equal(daysAgoText("2026-11-15T20:30:00.000Z", now, vvo, t, "ru"), "сегодня");
+  });
+
+  it("names mistakes plainly and skips a kind without a label", () => {
+    const mistakes = overviewMistakes(
+      [
+        { kind: "SIGN", count: 3 },
+        { kind: "CROPPED" as never, count: 9 },
+      ],
+      t,
+    );
+    assert.deepEqual(mistakes, [{ label: t.weak.kinds.SIGN, n: 3 }]);
+  });
+
+  it("colours a recent homework: overdue wins over its state", () => {
+    assert.deepEqual(overviewHomeworkChip({ state: "done", overdue: true }, t), { label: t.current.state.overdue, tone: "red" });
+    assert.equal(overviewHomeworkChip({ state: "done", overdue: false }, t).tone, "green");
+    assert.equal(overviewHomeworkChip({ state: "partial", overdue: false }, t).tone, "yellow");
+    assert.equal(overviewHomeworkChip({ state: "untouched", overdue: false }, t).tone, "muted");
+  });
+
+  it("shows a lesson's results once any is marked", () => {
+    const lesson = { title: null, date: "2026-11-10T12:00:00.000Z", topics: [], total: 4, solved: 2, partial: 1, notSolved: 0, skipped: 0, unmarked: 1 };
+    assert.ok(overviewLessonResult(lesson, t).startsWith("решил 2"));
+    assert.equal(overviewLessonResult({ ...lesson, unmarked: 4 }, t), "итоги ещё не отмечены · номеров: 4");
+  });
+
+  it("scales the week bars to the busiest week, never below 3 px", () => {
+    assert.deepEqual(weekBarHeights([0, 5, 10, 2], 40), [3, 20, 40, 8]);
+    assert.deepEqual(weekBarHeights([0, 0, 0, 0], 40), [3, 3, 3, 3]);
+  });
+
+  it("offers speed 1..10 and «не указана», and sends a blank note as null", () => {
+    const options = speedOptions(getDictionary("ru").students.aiProfile);
+    assert.equal(options.length, 11);
+    assert.deepEqual(options[0], { value: "", label: "Не указана" });
+    assert.deepEqual(options[10], { value: "10", label: "10 из 10" });
+    assert.equal(aiNoteValue("   "), null);
+    assert.equal(aiNoteValue("  медленно читает  "), "медленно читает");
   });
 });

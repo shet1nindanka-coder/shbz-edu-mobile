@@ -2,7 +2,7 @@
 // §3.4). No React, no RN imports — unit-tested in tests/teacher-card.test.ts.
 import type { AssignBoardTopic, IssueHomeworkRequest } from '@/api/types';
 import { LIMITS } from '@/api/types/limits';
-import { parseMskDateTimeInput } from '@/domain/moscow-time';
+import { DEVICE_ZONE, parseLocalDateTimeInput, type DisplayZone } from '@/domain/time-zone';
 
 export const ASSIGN_TITLE_MAX = LIMITS.maxTitleLength;
 
@@ -20,11 +20,26 @@ export function toggleSelection(selected: readonly string[], homeworkNumberId: s
     : [...selected, homeworkNumberId];
 }
 
-/** Numbers of the selection that still exist in the topic (a refetch may have removed some). */
-export function liveSelection(topic: Pick<AssignBoardTopic, 'numbers'> | null, selected: readonly string[]): string[] {
-  if (!topic) return [];
-  const ids = new Set(topic.numbers.map((number) => number.id));
+/**
+ * Numbers of the selection that still exist on the board (a refetch may have removed some). The selection
+ * spans topics: switching the topic keeps it (owner decision 01.12.2026 — one homework may hold numbers of
+ * several topics).
+ */
+export function liveSelection(topics: readonly Pick<AssignBoardTopic, 'numbers'>[] | null | undefined, selected: readonly string[]): string[] {
+  if (!topics) return [];
+  const ids = new Set(topics.flatMap((topic) => topic.numbers.map((number) => number.id)));
   return selected.filter((id) => ids.has(id));
+}
+
+/** How many of the selected numbers belong to each topic (the topic select's «· выбрано N»). */
+export function selectedByTopic(topics: readonly Pick<AssignBoardTopic, 'id' | 'numbers'>[], selected: readonly string[]): Map<string, number> {
+  const chosen = new Set(selected);
+  const counts = new Map<string, number>();
+  for (const topic of topics) {
+    const n = topic.numbers.filter((number) => chosen.has(number.id)).length;
+    if (n > 0) counts.set(topic.id, n);
+  }
+  return counts;
 }
 
 /**
@@ -41,20 +56,21 @@ export function canAssign(selectedCount: number, deadline: string): boolean {
   return selectedCount > 0 && deadline.trim() !== '';
 }
 
-export type AssignDraft = { studentId: string; topicId: string; selected: readonly string[]; deadline: string; title: string };
+export type AssignDraft = { studentId: string; selected: readonly string[]; deadline: string; title: string };
 
 /**
- * Body of `POST /teacher/homeworks`, or `null` when nothing is selected or the deadline (a Moscow
- * wall-clock picker value) cannot be read — the site's client-side guard. A blank title is not sent.
+ * Body of `POST /teacher/homeworks`, or `null` when nothing is selected or the deadline (a wall-clock
+ * picker value of the device zone, converted to an instant here — the server gets an ISO with the zone)
+ * cannot be read — the site's client-side guard. A blank title is not sent; the topic is not sent either:
+ * the numbers may span topics and the server picks the main one.
  */
-export function buildIssueRequest(draft: AssignDraft): IssueHomeworkRequest | null {
+export function buildIssueRequest(draft: AssignDraft, zone: DisplayZone = DEVICE_ZONE): IssueHomeworkRequest | null {
   if (draft.selected.length === 0) return null;
-  const deadline = parseMskDateTimeInput(draft.deadline);
+  const deadline = parseLocalDateTimeInput(draft.deadline, zone);
   if (!deadline) return null;
   const title = draft.title.trim().slice(0, ASSIGN_TITLE_MAX);
   return {
     studentId: draft.studentId,
-    topicId: draft.topicId,
     homeworkNumberIds: [...draft.selected],
     deadlineAt: deadline.toISOString(),
     ...(title ? { title } : {}),

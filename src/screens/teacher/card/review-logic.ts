@@ -9,18 +9,8 @@ import type {
   TeacherHomeworkCheckResult,
   TeacherStudentHomeworks,
 } from '@/api/types';
-import { getStatusForAiVerdict } from '@/domain/solution-check-status';
-
-/** How long the "AI verdicts accepted — Undo" toast stays (`ACCEPT_UNDO_MS` of the site). */
-export const ACCEPT_UNDO_MS = 10_000;
-
-/** The batch endpoint takes 1..100 changes per call (00 §1.4.4 `SetNumberStatusesRequest`). */
-export const STATUS_BATCH_MAX = 100;
 
 export type StatusChangeEntry = { homeworkNumberId: string; status: HomeworkNumberStatus | null };
-
-/** One number whose colour "Accept AI verdicts" changes, with the colour to restore on "Undo". */
-export type VerdictChange = { homeworkNumberId: string; next: HomeworkNumberStatus; previous: HomeworkNumberStatus | null };
 
 type Counted = Pick<TeacherHomeworkAssignment, 'totalNumbers' | 'solvedCount'>;
 
@@ -33,18 +23,27 @@ export function unmarkedCount(assignment: Pick<TeacherHomeworkAssignment, 'total
   return Math.max(0, assignment.totalNumbers - assignment.markedCount);
 }
 
-/** The newest finished check: its verdicts are the ones the card shows and "accept" applies. */
+/** The newest finished check (the «Последняя автопроверка» line, the "current" check of the history). */
 export function latestDoneCheck(checks: readonly TeacherHomeworkCheck[]): TeacherHomeworkCheck | null {
   return checks.find((check) => check.status === 'DONE') ?? null;
 }
 
-/** "Accept AI verdicts" is offered only when the latest finished check has a definite verdict. */
-export function canAcceptVerdicts(check: TeacherHomeworkCheck | null): boolean {
-  return check !== null && check.results.some((result) => result.verdict !== 'UNCERTAIN');
-}
-
 export function verdictsByNumber(check: TeacherHomeworkCheck | null): Map<string, TeacherHomeworkCheckResult> {
   return new Map(check?.results.map((result) => [result.number, result]) ?? []);
+}
+
+/**
+ * The verdict of every number from the FRESHEST finished check that judged it (the site's `aiByNumber`).
+ * Photos are sent in batches and one check covers only part of a homework: taking the latest check alone
+ * would drop the verdicts, comments and flags of the numbers of an earlier batch. Checks come newest first.
+ */
+export function freshestVerdicts(checks: readonly TeacherHomeworkCheck[]): Map<string, TeacherHomeworkCheckResult> {
+  const byNumber = new Map<string, TeacherHomeworkCheckResult>();
+  for (const check of checks) {
+    if (check.status !== 'DONE') continue;
+    for (const result of check.results) if (!byNumber.has(result.number)) byNumber.set(result.number, result);
+  }
+  return byNumber;
 }
 
 /** Results of a check that carry the "instruction aimed at the AI" flag (the banner above the card). */
@@ -83,123 +82,23 @@ export function shortenRecognizedAnswer(answer: string): string {
 }
 
 /**
- * What "Accept AI verdicts" would change in one homework (04 §4.3): for every definite verdict of the
- * latest finished check whose number is still in the homework, the colour the automatic rule gives
- * (correct after red / yellow is yellow, not green), when it differs from the current one.
- */
-export function acceptVerdictChanges(
-  assignment: Pick<TeacherHomeworkAssignment, 'numbers' | 'checks'>,
-  effectiveStatus: (homeworkNumberId: string, serverStatus: HomeworkNumberStatus | null) => HomeworkNumberStatus | null = (_id, status) => status,
-): VerdictChange[] {
-  const check = latestDoneCheck(assignment.checks);
-  if (!check) return [];
-  const byNumber = new Map(assignment.numbers.map((number) => [number.number, number]));
-  const changes: VerdictChange[] = [];
-  const seen = new Set<string>();
-  for (const result of check.results) {
-    const target = byNumber.get(result.number);
-    if (!target || result.verdict === 'UNCERTAIN' || seen.has(target.homeworkNumberId)) continue;
-    const previous = effectiveStatus(target.homeworkNumberId, target.status);
-    const next = getStatusForAiVerdict(result.verdict, previous);
-    if (next !== null && next !== previous) {
-      seen.add(target.homeworkNumberId);
-      changes.push({ homeworkNumberId: target.homeworkNumberId, next, previous });
-    }
-  }
-  return changes;
-}
-
-/**
- * The numbers of a homework that wait for the teacher — the rows under «Нужно проверить» (docs/design/
- * glass-over-paper.md §1 rule 5: many numbers never grow the screen, the rest is in «Все номера»):
+ * The numbers of a homework that wait for the teacher — the rows of the card (docs/design/glass-over-paper.md
+ * §1 rule 5: many numbers never grow the screen, the rest is in «Все номера»):
  * - a number marked «нужна помощь»;
- * - a number the latest finished check could not judge («на проверке») and nobody has marked yet;
- * - a number whose definite AI verdict is not applied yet — what "Accept AI verdicts" would change.
+ * - a number the AI could not judge («на проверке») and nobody has marked yet.
+ * A definite verdict sets the colour itself (CORRECT → green, INCORRECT → red), so nothing else waits.
  * In the homework's own order.
  */
 export function numbersToCheck(assignment: Pick<TeacherHomeworkAssignment, 'numbers' | 'checks'>): string[] {
-  const verdicts = verdictsByNumber(latestDoneCheck(assignment.checks));
-  const pending = new Set(acceptVerdictChanges(assignment).map((change) => change.homeworkNumberId));
+  const verdicts = freshestVerdicts(assignment.checks);
   return assignment.numbers
-    .filter(
-      (number) =>
-        number.status === 'RED' ||
-        pending.has(number.homeworkNumberId) ||
-        (number.status === null && verdicts.get(number.number)?.verdict === 'UNCERTAIN'),
-    )
+    .filter((number) => number.status === 'RED' || (number.status === null && verdicts.get(number.number)?.verdict === 'UNCERTAIN'))
     .map((number) => number.homeworkNumberId);
-}
-
-export function chunkChanges<T>(changes: readonly T[], size = STATUS_BATCH_MAX): T[][] {
-  const chunks: T[][] = [];
-  for (let start = 0; start < changes.length; start += size) chunks.push(changes.slice(start, start + size));
-  return chunks;
-}
-
-/**
- * A status batch that failed part-way. The endpoint takes at most `STATUS_BATCH_MAX` changes per call, so a
- * longer batch goes out in several requests, each one a transaction of its own: when a later request fails,
- * the earlier ones are already applied. `applied` holds the server's results of those requests and
- * `appliedIds` the numbers they wrote (empty when the first request failed and nothing was applied).
- */
-export class StatusBatchError extends Error {
-  readonly reason: unknown;
-  readonly applied: StatusChangeEntry[];
-  readonly appliedIds: string[];
-
-  constructor(reason: unknown, applied: StatusChangeEntry[], appliedIds: string[]) {
-    super(reason instanceof Error ? reason.message : 'Status batch failed');
-    // Keeps `instanceof` working when the class is transpiled to ES5-style constructors.
-    Object.setPrototypeOf(this, new.target.prototype);
-    this.name = 'StatusBatchError';
-    this.reason = reason;
-    this.applied = applied;
-    this.appliedIds = appliedIds;
-  }
-}
-
-/**
- * Sends a status batch in chunks of `STATUS_BATCH_MAX`, one after another, and returns the server's results.
- * A failed chunk stops the batch and rejects with a `StatusBatchError` that says what was applied before it.
- */
-export async function sendStatusChunks(
-  entries: readonly StatusChangeEntry[],
-  send: (chunk: StatusChangeEntry[]) => Promise<{ results: StatusChangeEntry[] }>,
-  size = STATUS_BATCH_MAX,
-): Promise<StatusChangeEntry[]> {
-  const results: StatusChangeEntry[] = [];
-  const appliedIds: string[] = [];
-  for (const chunk of chunkChanges(entries, size)) {
-    try {
-      const response = await send(chunk);
-      results.push(...response.results);
-    } catch (error) {
-      throw new StatusBatchError(error, results, appliedIds);
-    }
-    appliedIds.push(...chunk.map((entry) => entry.homeworkNumberId));
-  }
-  return results;
-}
-
-/** What a failed status batch left behind: the original error and the part that was applied before it. */
-export function statusBatchFailure(error: unknown): { reason: unknown; applied: StatusChangeEntry[]; appliedIds: string[] } {
-  if (error instanceof StatusBatchError) return { reason: error.reason, applied: error.applied, appliedIds: error.appliedIds };
-  return { reason: error, applied: [], appliedIds: [] };
-}
-
-/**
- * The part of an undo that may be sent once its accept batch has settled: only the numbers the accept
- * actually wrote. After a failed accept that is nothing — writing the "previous" colours anyway would
- * record manual teacher marks the teacher never made (and refresh their protection against a check).
- */
-export function undoEntriesAfterAccept(previous: readonly StatusChangeEntry[], appliedIds: ReadonlySet<string>): StatusChangeEntry[] {
-  return previous.filter((entry) => appliedIds.has(entry.homeworkNumberId));
 }
 
 /**
  * Which write a number's in-flight colour and lock belong to. A number can be written by several requests
- * in a row (the accept batch, then its undo; a tap after either): only the LAST one that took the number may
- * release it, so an earlier request that settles later does not unlock the number or bring back its colour
+ * in a row (two quick taps): only the LAST one that took the number may release it, so an earlier request that settles later does not unlock the number or bring back its colour
  * while the newer write is still on its way.
  */
 export type WriteOwners = Map<string, number>;

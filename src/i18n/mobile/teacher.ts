@@ -14,18 +14,7 @@ const ru = {
     lessonWith: "{when} · {who}",
     openBoard: "Открыть доску",
     openBoardOf: "Открыть доску: {title}, {when}",
-    // Heading of the tablet's panel; a phone shows the list without a caption.
-    attention: "Требуют внимания",
-    attentionEmpty: "Всё спокойно",
-    // Spoken name of the red number on a student's row: how many numbers are marked «нужна помощь».
-    needHelpForms: ["{n} номер «нужна помощь»", "{n} номера «нужна помощь»", "{n} номеров «нужна помощь»"],
-    // Spoken parts of the «Звонки» row: «Пора позвонить: 2».
-    callsLine: "{label}: {n}",
     upcoming: "Ближайшие занятия",
-    progress: "Прогресс",
-    // Screen-reader name of a progress row: «Илья Смирнов. 31 решил сам · 6 исправил».
-    progressA11y: "{name}. {breakdown}",
-    progressEmptyA11y: "{name}. Пока нет отмеченных номеров"
   },
   // Students list (`teacher.students`): wording the site does not have, and touch wording for its "click" hints.
   students: {
@@ -33,16 +22,10 @@ const ru = {
     actionsFor: "Действия: {name}",
     // «Открыть» of the tablet summary: its accessible name says whose card.
     openCardOf: "Открыть карточку: {name}",
-    // Spoken fact of a student row without red numbers: how many numbers the student has closed.
-    solved: "решено {n}",
     copyHint: "Нажмите, чтобы скопировать",
     empty: "Учеников пока нет",
-    // One word under a figure of the tablet summary (the yellow one is `m.common.statuses.YELLOW.label`).
-    figureAlone: "сам",
-    figureHelp: "помощь",
     // Short banners above the list / on the card: the site's two-sentence notices are cut.
     created: "Ученик добавлен",
-    deleted: "Ученик удалён",
     passwordChanged: "Пароль обновлён",
     // The one line of the credentials sheet: after «Готово» the password cannot be shown again.
     passwordOnce: "Пароль виден только сейчас"
@@ -63,8 +46,6 @@ const ru = {
     open: "Открыть отчёт"
   },
   review: {
-    // «Принять вердикты ИИ» next to the sparkles icon.
-    accept: "Принять",
     nothingToCheck: "Проверять нечего",
     // Spoken name of the red counter of a homework: «5 номеров ждут проверки».
     toCheckForms: ["{n} номер ждёт проверки", "{n} номера ждут проверки", "{n} номеров ждут проверки"],
@@ -78,10 +59,6 @@ const ru = {
     showConditionOf: "Условие и ответ № {n}",
     hideConditionOf: "Скрыть условие и ответ № {n}",
     historyOf: "История статуса № {n}",
-    // "Accept AI verdicts" / its undo of more than 100 changes goes out in several requests; when a later
-    // one fails, the earlier ones are applied (the site sends one request per number and has no such case).
-    partlyApplied: "Применено {done} из {total}.",
-    partlyUndone: "Отменено {done} из {total}."
   },
   // Student card (`teacher.student.*`): chrome the site does not have.
   card: {
@@ -94,8 +71,6 @@ const ru = {
     titleSheet: "Название ДЗ",
     // The pencil button is lit once a title is typed: its accessible name carries the title.
     titleSheetOf: "Название ДЗ: {title}",
-    // The accessible name of the deadline field starts with what the field shows («Дедлайн, МСК»).
-    deadlineSpoken: "{field} — московское время",
     assigned: "ДЗ выдано",
     // Footnote of a number that already sits in a homework with a deadline.
     inHomework: "уже в ДЗ",
@@ -133,25 +108,14 @@ const en: typeof ru = {
     lessonWith: "{when} · {who}",
     openBoard: "Open the board",
     openBoardOf: "Open the board: {title}, {when}",
-    attention: "Needs attention",
-    attentionEmpty: "All quiet",
-    needHelpForms: ["{n} problem marked “needs help”", "{n} problems marked “needs help”"],
-    callsLine: "{label}: {n}",
     upcoming: "Upcoming lessons",
-    progress: "Progress",
-    progressA11y: "{name}. {breakdown}",
-    progressEmptyA11y: "{name}. No marked problems yet"
   },
   students: {
     actionsFor: "Actions: {name}",
     openCardOf: "Open the card: {name}",
-    solved: "{n} solved",
     copyHint: "Tap to copy",
     empty: "No students yet",
-    figureAlone: "alone",
-    figureHelp: "help",
     created: "Student added",
-    deleted: "Student deleted",
     passwordChanged: "Password updated",
     passwordOnce: "The password is shown only now"
   },
@@ -164,7 +128,6 @@ const en: typeof ru = {
     open: "Open the report"
   },
   review: {
-    accept: "Accept",
     nothingToCheck: "Nothing to check",
     toCheckForms: ["{n} problem to check", "{n} problems to check"],
     statusAria: "Status of problem {n}",
@@ -173,8 +136,6 @@ const en: typeof ru = {
     showConditionOf: "Statement and answer of problem {n}",
     hideConditionOf: "Hide the statement and answer of problem {n}",
     historyOf: "Status history of problem {n}",
-    partlyApplied: "{done} of {total} applied.",
-    partlyUndone: "{done} of {total} undone."
   },
   card: {
     expand: "Expand: {title}",
@@ -184,7 +145,6 @@ const en: typeof ru = {
   assign: {
     titleSheet: "Homework title",
     titleSheetOf: "Homework title: {title}",
-    deadlineSpoken: "{field} — Moscow time",
     assigned: "Homework assigned",
     inHomework: "already assigned",
     noNumbers: "No problems",

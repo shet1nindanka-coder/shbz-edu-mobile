@@ -8,7 +8,6 @@ import { HIGHLIGHT_FLASH_MS } from '@/api/types/limits';
 import { LoadFailure, loadFailureOf } from '@/components/load-failure';
 import { ProgressHistorySheet } from '@/components/progress-history';
 import { useRetryWait } from '@/components/retry-wait';
-import { UndoToast } from '@/components/undo-toast';
 import { getFileExtension, getMimeTypeFromExtension } from '@/domain/files';
 import { homeworkAssignmentLabel } from '@/domain/homework-label';
 import { format, useI18n } from '@/i18n';
@@ -29,6 +28,7 @@ import { ReviewAssignmentCard } from './review-assignment-card';
 import { ReviewAssignmentPanel } from './review-assignment-panel';
 import { buildReviewRows, completedAssignmentIds, hasDiagnostics, reviewRowIndex, type ReviewRow } from './review-logic';
 import { ReviewNumbersSheet } from './review-numbers-sheet';
+import { galleryPhotos } from './review-photo-gallery';
 import { reviewSummary } from './review-summary';
 import { useReview } from './use-review';
 import { useStudentGone } from './use-student-gone';
@@ -60,7 +60,8 @@ type NumbersTarget = { assignmentId: string; numberId: string | null; viaAll: bo
  * mockups): every homework issued to the student. A phone lists them as cards — a summary with the bar by
  * status that unfolds into the review; a tablet lists them on the left and shows the selected one on the
  * right. The review of a homework is the rows of numbers that wait for the teacher, with the three status
- * marks, the photos, "accept AI verdicts" and its 10-second undo, the check history and cancelling; every
+ * marks, every solution photo, the check history; the head carries the deadline with the countdown, the
+ * status boxes and «PDF ▾» · «Изменить с ИИ» · «⋯» (cancel) — editing and cancelling are the issuer's; every
  * number, with its verdict, diagnostics and statement, opens in one sheet. Completed homework is folded
  * under one disclosure. "Hide diagnostics for the lesson" is an eye button of the header, next to "⋯".
  */
@@ -68,7 +69,7 @@ export function ReviewTab({ studentId, assignmentId, chrome }: ReviewTabProps) {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.students.review;
   const tablet = theme.tablet;
   const panelRow = usePanelRow();
@@ -150,9 +151,10 @@ export function ReviewTab({ studentId, assignmentId, chrome }: ReviewTabProps) {
 
   const toggle = (id: string) => setExpandedIds((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
 
-  const openPending = (assignment: TeacherHomeworkAssignment, index: number) =>
+  // Every photo of the homework — attached now and the checked batches — in one viewer.
+  const openPhoto = (assignment: TeacherHomeworkAssignment, index: number) =>
     navigation.openFiles(
-      assignment.photos.map((photo) => ({ id: photo.fileId, originalName: photo.originalName, mimeType: photo.mimeType })),
+      galleryPhotos(assignment.photoGallery).map((photo) => ({ id: photo.fileId, originalName: photo.originalName, mimeType: photoMimeType(photo.originalName) })),
       { initialIndex: index, title: homeworkAssignmentLabel(assignment, locale) },
     );
 
@@ -210,16 +212,13 @@ export function ReviewTab({ studentId, assignmentId, chrome }: ReviewTabProps) {
     numberErrors: review.numberErrors,
     blocked: review.wait.waiting,
     waitSeconds: review.wait.seconds,
-    error: review.assignmentErrors[assignment.id],
-    accepting: review.acceptingId === assignment.id,
     sheetNumberId: numbersFor?.assignmentId === assignment.id ? numbersFor.numberId : null,
-    onDismissError: () => review.dismissAssignmentError(assignment.id),
+    aiEditAvailable: data?.aiEditAvailable ?? false,
     onStatus: review.setStatus,
-    onAccept: () => review.acceptVerdicts(assignment),
     onCancel: () => setCancelFor(assignment),
     onOpenNumber: (homeworkNumberId: string) => setNumbersFor({ assignmentId: assignment.id, numberId: homeworkNumberId, viaAll: false }),
     onOpenAll: () => setNumbersFor({ assignmentId: assignment.id, numberId: null, viaAll: true }),
-    onOpenPending: (index: number) => openPending(assignment, index),
+    onOpenPhoto: (index: number) => openPhoto(assignment, index),
     onOpenCheckPhoto: openCheckPhoto,
   });
 
@@ -259,7 +258,7 @@ export function ReviewTab({ studentId, assignmentId, chrome }: ReviewTabProps) {
         renderItem={renderRow}
         // Everything a card shows besides its homework: expansion, lesson mode, the clock, the request states
         // and the number whose sheet is open.
-        extraData={[expandedIds, lessonMode, now, flashId, review.savingIds, review.numberErrors, review.assignmentErrors, review.wait.seconds, review.acceptingId, numbersFor]}
+        extraData={[expandedIds, lessonMode, now, flashId, review.savingIds, review.numberErrors, review.wait.seconds, numbersFor, data?.aiEditAvailable]}
         // No banner — no header: an empty one would still add its padding above the first card.
         ListHeaderComponent={hasNotices ? <View style={styles.header}>{notices}</View> : null}
         ListEmptyComponent={placeholder}
@@ -299,7 +298,7 @@ export function ReviewTab({ studentId, assignmentId, chrome }: ReviewTabProps) {
                     </View>
                   );
                 }
-                const summary = reviewSummary(row.assignment, now, locale, m);
+                const summary = reviewSummary(row.assignment, now, locale, dict, m, zone);
                 return (
                   <ListRow
                     key={row.key}
@@ -332,8 +331,6 @@ export function ReviewTab({ studentId, assignmentId, chrome }: ReviewTabProps) {
   return (
     <CardScreen chrome={chrome} headerActions={lessonModeButton} panels={tablet}>
       {content}
-
-      {review.undo ? <UndoToast text={review.undo.label} undoLabel={t.undo} onUndo={review.undoAccept} testID="review-undo-toast" /> : null}
 
       <CancelHomeworkDialog
         assignment={cancelFor}

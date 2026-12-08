@@ -1,65 +1,87 @@
 import { View } from 'react-native';
 
 import type { TeacherHomeworkAssignment } from '@/api/types';
-import { statusBreakdown } from '@/components/numbers';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { Card, CardPressArea, StatusBar, Text } from '@/ui';
+import { Card, CardPressArea, ProgressBar, Text } from '@/ui';
 
-import { HomeworkFact } from './homework-fact';
+import { HomeworkActions, HomeworkAiEditStatus, HomeworkDeadline, HomeworkStats } from './homework-head';
 import { ReviewHomework, type ReviewHomeworkProps } from './review-homework';
 import { reviewSummary } from './review-summary';
+import { useHomeworkAiEdit } from './use-homework-ai-edit';
+import { useHomeworkPdf } from './use-homework-pdf';
 
-export type ReviewAssignmentCardProps = Omit<ReviewHomeworkProps, 'cancelBelow'> & {
+export type ReviewAssignmentCardProps = ReviewHomeworkProps & {
   assignment: TeacherHomeworkAssignment;
   expanded: boolean;
   /** The card a history link led to: ringed for a moment after the list scrolled to it. */
   highlighted: boolean;
   now: number;
+  /** `aiEnabled && homeworkPlanEnabled` — «Изменить с ИИ» is offered (to the issuer). */
+  aiEditAvailable: boolean;
   onToggle: () => void;
+  onCancel: () => void;
 };
 
 /**
- * One homework in the review list of a phone (docs/spec/04-teacher-students.md S4 "assignment card";
- * layout: the `PT-student` mockup). Folded it is a summary — the title, the deadline, the red counter of
- * what waits for the teacher with «37/50», and the bar by status; a tap unfolds the review itself
- * (`ReviewHomework`).
+ * One homework in the review list of a phone (the site's card head, owner decision 02.12.2026): the label
+ * «ДЗ N · Тема» with the topics and the issue date, the deadline with the countdown, the status boxes
+ * (solved of all, red, unmarked), the actions «PDF ▾» · «Изменить с ИИ» · «⋯» and the progress bar. The
+ * state of the last AI edit is shown folded or not — its poll must not stop when the card is folded. A tap on
+ * the head unfolds the review itself (`ReviewHomework`).
  */
-export function ReviewAssignmentCard({ assignment, expanded, highlighted, now, onToggle, ...review }: ReviewAssignmentCardProps) {
+export function ReviewAssignmentCard({ assignment, expanded, highlighted, now, aiEditAvailable, onToggle, onCancel, ...review }: ReviewAssignmentCardProps) {
   const styles = useStyles();
-  const { m, locale } = useI18n();
-  const summary = reviewSummary(assignment, now, locale, m);
+  const { dict, m, locale, zone } = useI18n();
+  const summary = reviewSummary(assignment, now, locale, dict, m, zone);
+  const aiEdit = useHomeworkAiEdit(assignment.id, assignment.aiEdit);
+  const pdf = useHomeworkPdf(assignment.id, summary.title);
 
   return (
     <Card selected={highlighted} style={styles.card} testID={`review-assignment-${assignment.id}`}>
-      {/* One element for screen readers: the caption and the count are spoken with the title — they are
-          what tells several homeworks of the same topic apart. */}
+      {/* One element for screen readers: the topics, the deadline and the count are spoken with the title —
+          they are what tells several homeworks of the same topic apart. */}
       <CardPressArea
         accessibilityLabel={format(expanded ? m.teacher.card.collapse : m.teacher.card.expand, { title: summary.title })}
-        accessibilityParts={[summary.caption, summary.waitingLabel, summary.done]}
+        accessibilityParts={[summary.meta, summary.caption, summary.waitingLabel, summary.completed ? dict.students.review.completed : '']}
         expanded={expanded}
         onPress={onToggle}
         testID={`review-assignment-toggle-${assignment.id}`}
         style={styles.head}
       >
-        <View style={styles.texts}>
-          <Text variant="bodyBold" accessibilityRole="header" numberOfLines={2}>
-            {summary.title}
+        <Text variant="bodyBold" accessibilityRole="header" numberOfLines={2}>
+          {summary.title}
+        </Text>
+        {summary.meta ? (
+          <Text variant="small" color="textMuted" numberOfLines={2}>
+            {summary.meta}
           </Text>
-          <Text variant="small" color={summary.attention ? 'redText' : 'textMuted'} numberOfLines={1}>
-            {summary.caption}
-          </Text>
-        </View>
-        <HomeworkFact waiting={summary.waiting} done={summary.done} />
+        ) : null}
+        <HomeworkDeadline summary={summary} testID={`review-deadline-${assignment.id}`} />
       </CardPressArea>
-      <StatusBar counts={summary.counts} accessibilityLabel={statusBreakdown(summary.counts, m.common.statuses, true)} />
-      {expanded ? <ReviewHomework assignment={assignment} cancelBelow {...review} /> : null}
+      <HomeworkStats stats={summary.stats} testID={`review-stats-${assignment.id}`} />
+      <HomeworkActions
+        assignmentId={assignment.id}
+        label={summary.title}
+        canCancel={assignment.canCancel}
+        aiEditAvailable={aiEditAvailable}
+        aiEdit={aiEdit}
+        pdf={pdf}
+        onCancel={onCancel}
+      />
+      <ProgressBar value={assignment.solvedPercent} size="sm" accessibilityLabel={summary.done} />
+      <HomeworkAiEditStatus aiEdit={aiEdit} testID={`review-ai-edit-status-${assignment.id}`} />
+      {expanded ? (
+        <View style={styles.body}>
+          <ReviewHomework assignment={assignment} {...review} />
+        </View>
+      ) : null}
     </Card>
   );
 }
 
 const useStyles = makeStyles((t) => ({
   card: { gap: t.space.md },
-  head: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, minHeight: t.sizes.minTouch },
-  texts: { flex: 1, minWidth: 0, gap: t.space.xxxs },
+  head: { gap: t.space.xxs, minHeight: t.sizes.minTouch },
+  body: { paddingTop: t.space.xs },
 }));

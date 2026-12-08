@@ -1,0 +1,115 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+
+import { errorText, hasErrorCode, useApi } from '@/api';
+import type { HomeworkAiEditView } from '@/api/types';
+import { useI18n } from '@/i18n';
+
+import { invalidateStudentData } from './invalidate';
+
+/** The site's `POLL_INTERVAL_MS` of `HomeworkAiEdit`. */
+export const AI_EDIT_POLL_MS = 2500;
+
+export type HomeworkAiEditState = {
+  /** The last edit as the card shows it; null — none, or it finished more than an hour ago. */
+  edit: HomeworkAiEditView | null;
+  /** An edit is running and it is too early to ask for another one: «Изменить с ИИ» is off. */
+  busy: boolean;
+  submitting: boolean;
+  /** Why the last request was refused; cleared by the next one. */
+  error: string | null;
+  dismissError: () => void;
+  /** Sends the teacher's request; resolves true when it was accepted (the sheet closes then). */
+  submit: (instruction: string) => Promise<boolean>;
+};
+
+/**
+ * «Изменить с ИИ» of an issued homework (the site's `HomeworkAiEdit`, owner decision 01.12.2026): the
+ * teacher asks in words («убери это, добавь то»), the model answers in up to a couple of minutes and the
+ * change is applied at once, without a confirmation. While it runs the card says «ИИ меняет набор…» and polls
+ * the state every 2.5 s; when it is done the homework is re-read with its new numbers. The poll lives with the
+ * card, not with its unfolded part: folding the card must not stop it.
+ */
+export function useHomeworkAiEdit(assignmentId: string, initial: HomeworkAiEditView | null): HomeworkAiEditState {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const { dict } = useI18n();
+  const t = dict.students.review.aiEdit;
+
+  const [edit, setEdit] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  // The homework was re-read (pull to refresh, a realtime event): the server's state is fresher than ours.
+  const [seenInitial, setSeenInitial] = useState(initial);
+  if (initial !== seenInitial) {
+    setSeenInitial(initial);
+    setEdit(initial);
+  }
+
+  const pending = edit?.status === 'pending';
+  const busy = pending && !edit?.canRetry;
+
+  useEffect(() => {
+    if (!pending) return;
+    let cancelled = false;
+    const timer = setInterval(() => {
+      api.teacherStudents.getHomeworkAiEdit(assignmentId).then(
+        (result) => {
+          if (cancelled) return;
+          if (!result.edit) {
+            setEdit(null);
+          } else if (result.edit.status !== 'pending') {
+            setEdit(result.edit);
+            // The set changed on the server: re-read the card with its new numbers.
+            invalidateStudentData(queryClient);
+          } else if (result.edit.canRetry) {
+            // It takes longer than usual: the button comes back, a new request is accepted.
+            setEdit(result.edit);
+          }
+        },
+        (failure: unknown) => {
+          if (cancelled) return;
+          // The homework was cancelled meanwhile: there is nothing to poll.
+          if (hasErrorCode(failure, 'homeworkNotFound')) {
+            setEdit(null);
+            invalidateStudentData(queryClient);
+          }
+          // Otherwise the network blinked: the next tick tries again.
+        },
+      );
+    }, AI_EDIT_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [api, assignmentId, pending, queryClient]);
+
+  const request = useMutation({
+    mutationFn: (instruction: string) => api.teacherStudents.requestHomeworkAiEdit(assignmentId, instruction),
+    onSuccess: (result) => {
+      setEdit(result.edit);
+      setError(null);
+    },
+    onError: (failure) => {
+      setError(errorText(failure, t.requestFailed));
+      if (hasErrorCode(failure, 'homeworkNotFound')) invalidateStudentData(queryClient);
+    },
+  });
+
+  const mutateAsync = request.mutateAsync;
+  const submit = async (instruction: string) => {
+    const text = instruction.trim();
+    if (!text) {
+      setError(t.instructionRequired);
+      return false;
+    }
+    setError(null);
+    try {
+      await mutateAsync(text);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  return { edit, busy, submitting: request.isPending, error, dismissError: () => setError(null), submit };
+}

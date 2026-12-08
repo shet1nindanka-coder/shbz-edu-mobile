@@ -30,7 +30,7 @@ export function LessonCard({ lesson, when, meta, expanded, onToggle, ...detail }
   return (
     <Card style={styles.card} testID={`student-lesson-${lesson.id}`}>
       {/* One element for screen readers: the date, duration and status are spoken with the title — lessons of
-          the same group and topic share it. */}
+          the same topic share it. */}
       <CardPressArea
         accessibilityLabel={format(expanded ? m.teacher.card.collapse : m.teacher.card.expand, { title: lesson.title })}
         accessibilityParts={[meta]}

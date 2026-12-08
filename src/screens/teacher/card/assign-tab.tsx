@@ -9,7 +9,7 @@ import { useDateTimeLabels } from '@/components/date-time';
 import { LoadFailure, loadFailureOf } from '@/components/load-failure';
 import { NumberSelectCard } from '@/components/number-select-card';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
-import { mskToday } from '@/domain/moscow-time';
+import { zonedDayKey } from '@/domain/time-zone';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { usePullRefresh } from '@/services/query';
@@ -35,6 +35,7 @@ import {
   canAssign,
   liveSelection,
   pickTopic,
+  selectedByTopic,
   toggleSelection,
   withConditions,
   type AssignNumber,
@@ -63,7 +64,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   const api = useApi();
   const queryClient = useQueryClient();
   const navigation = useAppNavigation();
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.students.assign;
   const dateTimeLabels = useDateTimeLabels();
   const listRef = useRef<FlashListRef<AssignNumber>>(null);
@@ -110,7 +111,8 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   });
   const { refreshing, refresh } = usePullRefresh([board, needsConditions && conditions]);
   const numbers = topic ? withConditions(topic, conditions.data) : NO_NUMBERS;
-  const picked = liveSelection(topic, selected);
+  const picked = liveSelection(topics, selected);
+  const pickedByTopic = topics ? selectedByTopic(topics, picked) : new Map<string, number>();
 
   const announce = (next: ListNotice) => setNotice(next);
   useNoticeScroll(listRef, notice);
@@ -136,7 +138,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   });
 
   const submit = () => {
-    const request = topic ? buildIssueRequest({ studentId, topicId: topic.id, selected: picked, deadline, title }) : null;
+    const request = buildIssueRequest({ studentId, selected: picked, deadline, title }, zone);
     if (!request) {
       announce({ tone: 'error', text: t.selectNumbersAndDeadline });
       return;
@@ -147,8 +149,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   const changeTopic = (next: string) => {
     if (next === topic?.id) return;
     setTopicId(next);
-    // Changing the topic clears the selection and both banners.
-    setSelected([]);
+    // The selection is kept across topics (one homework may hold several); the banners go.
     setNotice(null);
   };
 
@@ -165,7 +166,10 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
             // The value is a topic's title: the field needs no caption; the sheet and screen readers name it.
             accessibilityLabel={t.topic}
             sheetTitle={t.topic}
-            options={topics.map((entry) => ({ value: entry.id, label: entry.title }))}
+            options={topics.map((entry) => {
+              const n = pickedByTopic.get(entry.id) ?? 0;
+              return { value: entry.id, label: n > 0 ? format(t.topicOptionSelected, { label: entry.title, n }) : entry.title };
+            })}
             value={topic.id}
             onChange={changeTopic}
             placeholder={t.topic}
@@ -227,14 +231,12 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
         <View style={[styles.barRow, theme.tablet ? styles.grow : null]}>
           <DateTimeField
             value={deadline}
-            today={mskToday()}
+            today={() => zonedDayKey(Date.now(), zone)}
             onChange={setDeadline}
-            // The zone is said where the time is entered, in three letters.
-            placeholder={`${t.deadlinePlaceholder}, ${m.common.dateTime.msk}`}
+            // The device wall clock: the time is shown and entered in the user's own zone, without a suffix.
+            placeholder={t.deadlinePlaceholder}
             labels={dateTimeLabels}
             locale={locale}
-            // The name starts with the visible words (voice control, WCAG 2.5.3), then spells the zone out.
-            accessibilityLabel={format(m.teacher.assign.deadlineSpoken, { field: `${t.deadlinePlaceholder}, ${m.common.dateTime.msk}` })}
             disabled={issue.isPending}
             testID="assign-deadline"
             style={styles.grow}

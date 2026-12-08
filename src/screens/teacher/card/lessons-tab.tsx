@@ -6,7 +6,7 @@ import { errorText } from '@/api';
 import type { LessonItemResult, TeacherStudentLesson } from '@/api/types';
 import { useHandout } from '@/components/lessons';
 import { LoadFailure, loadFailureOf } from '@/components/load-failure';
-import { formatMsk } from '@/domain/dates';
+import { formatInZone } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { usePullRefresh } from '@/services/query';
@@ -33,14 +33,14 @@ const NO_LESSONS: readonly TeacherStudentLesson[] = [];
  * under the "compose a lesson" invitation — results per problem, set editing, "Retry" of the AI selection,
  * and the ways out to the lesson board, the handout and a homework from the results. A phone lists the
  * lessons as cards that unfold; a tablet lists them on the left and shows the selected one on the right.
- * A lesson is its title and when it is («24 ноя, 16:00», «Идёт» while it runs); the group, the duration
+ * A lesson is its title and when it is («24 ноя, 16:00», «Идёт» while it runs); the duration
  * and the status are spoken, not shown (docs/design/glass-over-paper.md §1a).
  */
 export function LessonsTab({ studentId, chrome }: LessonsTabProps) {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.students.lessons;
   const panelRow = usePanelRow();
 
@@ -65,11 +65,11 @@ export function LessonsTab({ studentId, chrome }: LessonsTabProps) {
 
   /** The one caption of a lesson: when it is — or that it is running now. */
   const whenOf = (lesson: TeacherStudentLesson) =>
-    lesson.status === 'ACTIVE' ? t.status.ACTIVE : shortWhen(lesson.startsAt ?? lesson.createdAt, controller.now, locale);
+    lesson.status === 'ACTIVE' ? t.status.ACTIVE : shortWhen(lesson.startsAt ?? lesson.createdAt, controller.now, locale, zone);
 
-  /** For screen readers: when, the group, the duration and the status. */
+  /** For screen readers: when (device zone), the duration and the status. */
   const metaOf = (lesson: TeacherStudentLesson) =>
-    [formatMsk(lesson.startsAt ?? lesson.createdAt, 'dateTime', locale), lesson.groupName, format(t.minutes, { n: lesson.durationMinutes }), t.status[lesson.status]]
+    [formatInZone(lesson.startsAt ?? lesson.createdAt, 'dateTime', locale, zone), format(t.minutes, { n: lesson.durationMinutes }), t.status[lesson.status]]
       .filter(Boolean)
       .join(' · ');
 

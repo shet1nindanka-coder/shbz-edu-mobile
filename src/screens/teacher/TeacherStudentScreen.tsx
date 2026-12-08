@@ -1,7 +1,7 @@
-// The student card — `teacher.student.review`, `.assign` and `.lessons` are ONE screen with three
-// segments (docs/spec/00-unified-contract.md §3.1; docs/spec/04-teacher-students.md S3 – S6, S8). Each
-// segment has its own route (the site's three URLs), so switching uses `navigation.replace(...)`; the
-// three routes are shown without a transition.
+// The student card — `teacher.student.about`, `.review`, `.assign` and `.lessons` are ONE screen with four
+// segments (docs/spec/00-unified-contract.md §3.1; docs/spec/04-teacher-students.md S3 – S6, S8;
+// docs/spec/91-sync-teacher-students.md). Each segment has its own route (the site's four URLs), so
+// switching uses `navigation.replace(...)`; the routes are shown without a transition.
 import { useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { View } from 'react-native';
@@ -10,41 +10,41 @@ import { errorText, isNotFoundError, qk, useApi } from '@/api';
 import { LoadFailure, loadFailureOf } from '@/components/load-failure';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
-import { useAppNavigation, useRefetchOnFocus, useScreenFocused, useStillHere, type ScreenParams } from '@/navigation';
+import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type ScreenParams } from '@/navigation';
 import { DetailAppBar, NotFoundScreen, screenTitle } from '@/screens/shell';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Button, IconButton, LoadingState, Notice, Screen, Segmented, Spinner, Text } from '@/ui';
 
+import { AboutTab } from './card/about-tab';
 import { AssignTab } from './card/assign-tab';
 import type { CardChrome } from './card/card-screen';
 import { LessonsTab } from './card/lessons-tab';
 import { ReviewTab } from './card/review-tab';
 import { StudentMenuSheet, type StudentMenuAction } from './card/student-menu-sheet';
 import { useStudentReport } from './card/use-student-report';
-import { DeleteStudentDialog } from './students/delete-student-dialog';
-import { postStudentsListNotice } from './students/list-notice';
 import { ResetPasswordSheet } from './students/reset-password-sheet';
 
-export type TeacherStudentSegment = 'review' | 'assign' | 'lessons';
+export type TeacherStudentSegment = 'about' | 'review' | 'assign' | 'lessons';
 
 export type TeacherStudentScreenProps = ScreenParams['teacher.student.review'] & {
-  /** Which segment the route stands for; default segment of the card is `review`. */
+  /** Which segment the route stands for; the default segment of the card is `about` (owner decision 01.12.2026). */
   segment: TeacherStudentSegment;
 };
 
 const SCREEN = {
+  about: 'teacher.student.about',
   review: 'teacher.student.review',
   assign: 'teacher.student.assign',
   lessons: 'teacher.student.lessons',
 } as const;
 
 /** The one sheet or dialog that is open; two modals are never on screen together. */
-type Overlay = 'menu' | 'reset' | 'delete';
+type Overlay = 'menu' | 'reset';
 
 /**
  * The student card: the header with the student's name, the "⋯" menu (the login, PDF reports, reset
- * password, delete student) and the three segments — homework review (default), assigning a homework,
- * lessons. Results of the menu's actions appear as a short banner under the header: the site redirects to
+ * password) and the four segments — «Об ученике» (default), homework review, assigning a homework, lessons.
+ * Deleting a student is the developer's (`/developer/accounts`): the card has no delete. Results of the menu's actions appear as a short banner under the header: the site redirects to
  * the students list with a notice, a phone stays where the teacher is.
  */
 export function TeacherStudentScreen({ studentId, segment, assignmentId }: TeacherStudentScreenProps) {
@@ -52,7 +52,6 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   const theme = useTheme();
   const api = useApi();
   const navigation = useAppNavigation();
-  const stillHere = useStillHere();
   const focused = useScreenFocused();
   const { dict, m } = useI18n();
   const t = dict.students.detail;
@@ -68,17 +67,13 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   // What to do once the menu has finished closing.
   const queued = useRef<StudentMenuAction | null>(null);
-  const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
-  const [deleted, setDeleted] = useState(false);
+  const [notice, setNotice] = useState<{
+    tone: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   const student = card.data?.student;
   const fallbackTitle = screenTitle('teacher.students', m.shell.tabs);
-
-  // The account was deleted from this card: the list is already being opened with its notice (D3). Until
-  // this screen is popped it shows nothing of the student — and not the "not found" page its reads now give.
-  if (deleted) {
-    return <Screen testID="teacher-student-screen" header={<DetailAppBar title={fallbackTitle} />} />;
-  }
 
   // Unknown, deleted or somebody else's student: indistinguishable for a teacher (04 §0.1).
   if (isNotFoundError(card.error)) return <NotFoundScreen />;
@@ -105,7 +100,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
     // The banner of the previous action would read as the result of this one.
     setNotice(null);
     if (action.kind === 'report') report.start(action.period);
-    else setOverlay(action.kind === 'resetPassword' ? 'reset' : 'delete');
+    else setOverlay('reset');
   };
 
   const hasBanners = notice !== null || report.ready !== null || Boolean(report.error) || report.waitSeconds > 0 || card.isError;
@@ -120,7 +115,9 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
             {actions}
             <IconButton
               icon="more"
-              accessibilityLabel={format(m.teacher.students.actionsFor, { name: student.name })}
+              accessibilityLabel={format(m.teacher.students.actionsFor, {
+                name: student.name,
+              })}
               onPress={() => setOverlay('menu')}
               testID="student-card-menu"
             />
@@ -134,6 +131,10 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
             scrollable={!theme.tablet}
             options={[
               {
+                value: 'about',
+                label: theme.tablet ? t.tabAbout : t.tabAboutShort,
+              },
+              {
                 value: 'review',
                 label: theme.tablet
                   ? activeCount > 0
@@ -143,7 +144,10 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
                     ? format(t.tabReviewShortWithCount, { n: activeCount })
                     : t.tabReviewShort,
               },
-              { value: 'assign', label: theme.tablet ? t.tabAssign : t.tabAssignShort },
+              {
+                value: 'assign',
+                label: theme.tablet ? t.tabAssign : t.tabAssignShort,
+              },
               { value: 'lessons', label: t.tabLessons },
             ]}
             value={segment}
@@ -197,7 +201,9 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
 
   return (
     <>
-      {segment === 'review' ? (
+      {segment === 'about' ? (
+        <AboutTab studentId={studentId} chrome={chrome} />
+      ) : segment === 'review' ? (
         <ReviewTab studentId={studentId} assignmentId={assignmentId} chrome={chrome} />
       ) : segment === 'assign' ? (
         <AssignTab studentId={studentId} chrome={chrome} />
@@ -241,23 +247,12 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
         onClose={() => setOverlay(null)}
         onDone={() => {
           setOverlay(null);
-          setNotice({ tone: 'success', text: m.teacher.students.passwordChanged });
+          setNotice({
+            tone: 'success',
+            text: m.teacher.students.passwordChanged,
+          });
         }}
         // `404`: the sheet has re-read the card, which now answers "not found" — the shell above takes over.
-        onMissing={() => setOverlay(null)}
-      />
-      <DeleteStudentDialog
-        student={overlay === 'delete' ? target : null}
-        onClose={() => setOverlay(null)}
-        onDeleted={() => {
-          setOverlay(null);
-          setDeleted(true);
-          // D3: back to the students list, which shows «Ученик удалён…».
-          postStudentsListNotice('studentDeleted');
-          // The delete answered after the teacher went elsewhere: the card shows the gone state on return,
-          // nobody is pulled away from where they are now.
-          if (stillHere()) navigation.open({ screen: 'teacher.students' });
-        }}
         onMissing={() => setOverlay(null)}
       />
     </>
@@ -265,5 +260,10 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
 }
 
 const useStyles = makeStyles((t) => ({
-  progress: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.lg },
+  progress: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: t.space.md,
+    paddingVertical: t.space.lg,
+  },
 }));

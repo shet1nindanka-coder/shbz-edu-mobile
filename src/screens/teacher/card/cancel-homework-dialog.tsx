@@ -64,7 +64,8 @@ export function CancelHomeworkDialog({ assignment, onClose, onCancelled, onMissi
     onClose();
   };
 
-  const photos = shown?.photos.length ?? 0;
+  // Cancelling wipes every photo of the homework: the attached ones and the checked batches.
+  const photos = shown?.photoGallery.total ?? 0;
   const checks = shown?.checks.length ?? 0;
 
   return (

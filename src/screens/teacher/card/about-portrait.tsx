@@ -1,0 +1,179 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { View } from 'react-native';
+
+import { errorText, isNotFoundError, qk, useApi } from '@/api';
+import type { StudentPortraitStatus } from '@/api/types';
+import { formatInZone } from '@/domain/dates';
+import { format, useI18n } from '@/i18n';
+import { Hint } from '@/providers';
+import { makeStyles } from '@/theme';
+import { Button, Card, Text } from '@/ui';
+
+export type AboutPortraitProps = {
+  studentId: string;
+  portrait: StudentPortraitStatus;
+  /** The overview says the summary is missing or stale: ask for a new one when the segment opens. */
+  needsRefresh: boolean;
+};
+
+/** The site's `POLL_INTERVAL_MS` / `MAX_POLLS`: a summary is "being written" for three minutes at most. */
+export const PORTRAIT_POLL_MS = 3000;
+export const PORTRAIT_MAX_POLLS = 70;
+
+/**
+ * «Коротко от ИИ» (the site's `StudentPortraitCard`): three short paragraphs the model writes from the facts
+ * below. It fills itself: the overview says the summary is missing or stale, the card asks for one ONCE when
+ * the segment opens and polls while it is being written. The request goes from here, not from the overview
+ * read — opening the list must not start the model. «Обновить» writes it again at once. A failed automatic
+ * request stays silent (the facts are there without the summary); a failed «Обновить» says why.
+ */
+export function AboutPortrait({ studentId, portrait, needsRefresh }: AboutPortraitProps) {
+  const styles = useStyles();
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const { dict, locale, zone } = useI18n();
+  const t = dict.students.about.portrait;
+
+  const [text, setText] = useState(portrait.portrait);
+  const [writtenAt, setWrittenAt] = useState(portrait.updatedAt);
+  // The summary is requested right after the segment opens — say so from the first frame.
+  const [pending, setPending] = useState(needsRefresh || portrait.pending);
+  const [error, setError] = useState<string | null>(portrait.failed && !needsRefresh ? t.failed : null);
+  const requested = useRef(false);
+
+  /** Sends the request; the caller has already shown «ИИ пишет резюме…». */
+  const send = useCallback(
+    async (force: boolean) => {
+      try {
+        const result = await api.teacherStudents.requestStudentPortrait(studentId, force || undefined);
+        // The server found the summary fresh: there is nothing to wait for.
+        if (!result.pending) setPending(false);
+      } catch (cause) {
+        setPending(false);
+        if (force) setError(errorText(cause, t.failed));
+      }
+    },
+    [api, studentId, t.failed],
+  );
+
+  useEffect(() => {
+    // One automatic request per opening of the segment.
+    if (!needsRefresh || requested.current) return;
+    requested.current = true;
+    void send(false);
+  }, [needsRefresh, send]);
+
+  useEffect(() => {
+    if (!pending) return;
+    let cancelled = false;
+    let polls = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const poll = async () => {
+      polls += 1;
+      try {
+        const status = await api.teacherStudents.getStudentPortrait(studentId);
+        if (cancelled) return;
+        if (!status.pending) {
+          setText(status.portrait);
+          setWrittenAt(status.updatedAt);
+          setError(status.failed ? t.failed : null);
+          setPending(false);
+          // The overview read carries the portrait too: the next opening starts from the new one.
+          void queryClient.invalidateQueries({
+            queryKey: qk('teacherStudents', 'getStudentOverview', studentId),
+          });
+          return;
+        }
+      } catch (cause) {
+        if (cancelled) return;
+        // The student is gone (the card's own read shows that) — polling on is pointless.
+        if (isNotFoundError(cause)) {
+          setPending(false);
+          return;
+        }
+        // The network blinked: try again on the next step.
+      }
+      if (polls >= PORTRAIT_MAX_POLLS) {
+        setPending(false);
+        setError(t.failed);
+        return;
+      }
+      timer = setTimeout(() => void poll(), PORTRAIT_POLL_MS);
+    };
+    timer = setTimeout(() => void poll(), PORTRAIT_POLL_MS);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [pending, api, studentId, queryClient, t.failed]);
+
+  const refresh = () => {
+    setError(null);
+    setPending(true);
+    void send(true);
+  };
+
+  const updated = writtenAt && !pending ? formatInZone(writtenAt, 'dateTime', locale, zone) : null;
+
+  return (
+    <Card testID="about-portrait">
+      <View style={styles.body}>
+        <View style={styles.head}>
+          <View style={styles.titles}>
+            <Text variant="sectionTitle" accessibilityRole="header">
+              {t.title}
+            </Text>
+            {updated ? (
+              <Text variant="small" color="textMuted" testID="about-portrait-updated">
+                {format(t.updated, { date: updated })}
+              </Text>
+            ) : null}
+          </View>
+          <Button
+            label={pending ? t.writing : t.refresh}
+            leftIcon="refresh"
+            size="sm"
+            variant="outline"
+            loading={pending}
+            disabled={pending}
+            onPress={refresh}
+            testID="about-portrait-refresh"
+          />
+        </View>
+        {text ? (
+          <Text variant="body" style={pending ? styles.stale : undefined} testID="about-portrait-text">
+            {text}
+          </Text>
+        ) : (
+          <Text variant="body" color="textMuted" accessibilityLiveRegion="polite" testID="about-portrait-empty">
+            {pending ? t.writing : t.empty}
+          </Text>
+        )}
+        {error ? (
+          <Text variant="smallMedium" color="redText" accessibilityLiveRegion="polite" testID="about-portrait-error">
+            {error}
+          </Text>
+        ) : null}
+        <Hint>
+          <Text variant="small" color="textMuted">
+            {t.hint}
+          </Text>
+        </Hint>
+      </View>
+    </Card>
+  );
+}
+
+const useStyles = makeStyles((t) => ({
+  head: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: t.space.md,
+    flexWrap: 'wrap',
+  },
+  body: { gap: t.space.sm },
+  titles: { flex: 1, minWidth: 160, gap: t.space.xxxs },
+  stale: { opacity: 0.6 },
+}));

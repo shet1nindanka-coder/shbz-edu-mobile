@@ -1,41 +1,90 @@
-// One homework of the review as a list row / card head reads it (docs/design/glass-over-paper.md §1 rules
-// 2 – 3, §1a): a title, ONE caption — the deadline, red only when it has passed — and on the right the
-// count of numbers that wait for the teacher with the neutral fact «37/50». No React.
+// One homework of the review as its card head reads it (the site's `.shbz-hw-head`, owner decision 02.12.2026):
+// the label «ДЗ N · Тема», the topics and when it was issued, the deadline with the countdown («через 3 дня»,
+// «просрочено на 2 дня» — calendar days in the device zone) and the status boxes (solved of all, red,
+// unmarked). No React — unit-tested in tests/teacher-card.test.ts.
 import type { TeacherHomeworkAssignment } from '@/api/types';
-import { deadlineCaption } from '@/domain/deadline-caption';
+import { formatInZone } from '@/domain/dates';
 import { homeworkAssignmentLabel } from '@/domain/homework-label';
+import { homeworkDeadlineState, type HomeworkDeadlineTone } from '@/domain/homework-deadline';
 import type { NumberCounts } from '@/domain/number-focus';
-import { format, plural, type Locale, type MobileDictionary } from '@/i18n';
+import type { DisplayZone } from '@/domain/time-zone';
+import type { MobileDictionary } from '@/i18n';
+import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
 
 import { isAssignmentCompleted, numbersToCheck, unmarkedCount } from './review-logic';
 
+type ReviewDict = Dictionary['students']['review'];
+
+export type ReviewDeadline = {
+  /** «7 дек., 23:59». */
+  date: string;
+  /** «через 3 дня» / «просрочено на 2 дня»; null for a completed homework (no countdown needed). */
+  relative: string | null;
+  tone: HomeworkDeadlineTone;
+};
+
 export type ReviewSummary = {
-  /** «ДЗ 2 · Логарифмические уравнения», or the homework's own title with its topic. */
+  /** «ДЗ 2 · Логарифмические уравнения», or the teacher's own title. */
   title: string;
-  /** «до завтра, 23:59». */
+  /** All topics and when it was issued: «Логарифмы, Проценты · выдано 1 дек.». */
+  meta: string;
+  /** The deadline; null when the homework has none. */
+  deadline: ReviewDeadline | null;
+  /** The one caption of a list row: «Срок 7 дек., 23:59 · через 3 дня» or «без срока». */
   caption: string;
   /** The deadline has passed and the homework is not done. */
   attention: boolean;
-  /** How many numbers wait for the teacher: the red counter next to «37/50». */
+  completed: boolean;
+  /** How many numbers wait for the teacher: the red counter of a tablet list row. */
   waiting: number;
   /** «5 номеров ждут проверки» for screen readers; empty when nothing waits. */
   waitingLabel: string;
   /** «37/50». */
   done: string;
+  /** The status boxes: solved (green + yellow) of all, red, unmarked. */
+  stats: { solved: number; total: number; red: number; unmarked: number };
   /** Counts for the bar by status. */
   counts: NumberCounts;
 };
 
-export function reviewSummary(assignment: TeacherHomeworkAssignment, now: number, locale: Locale, m: MobileDictionary): ReviewSummary {
-  const deadline = deadlineCaption(assignment.deadlineAt, isAssignmentCompleted(assignment), now, locale, m.common.deadline);
+/** «сегодня» / «завтра» / «через 3 дня» / «просрочено» / «просрочено на 2 дня» (the site's `deadlineRelativeText`). */
+export function deadlineRelativeText(state: { tone: HomeworkDeadlineTone; days: number }, locale: Locale, t: ReviewDict): string | null {
+  if (state.tone === 'done') return null;
+  if (state.tone === 'overdue') return state.days === 0 ? t.deadlineOverdueToday : plural(locale, state.days, t.deadlineOverdueForms);
+  if (state.days === 0) return t.deadlineToday;
+  return state.days === 1 ? t.deadlineTomorrow : plural(locale, state.days, t.deadlineInForms);
+}
+
+export function reviewSummary(
+  assignment: TeacherHomeworkAssignment,
+  now: number,
+  locale: Locale,
+  dict: Dictionary,
+  m: MobileDictionary,
+  zone: DisplayZone,
+): ReviewSummary {
+  const t = dict.students.review;
+  const completed = isAssignmentCompleted(assignment);
+  let deadline: ReviewDeadline | null = null;
+  if (assignment.deadlineAt) {
+    const state = homeworkDeadlineState(new Date(assignment.deadlineAt), new Date(now), zone, completed);
+    deadline = { date: formatInZone(assignment.deadlineAt, 'dateTime', locale, zone) ?? '', relative: deadlineRelativeText(state, locale, t), tone: state.tone };
+  }
+  const issued = formatInZone(assignment.createdAt, 'shortDate', locale, zone);
   const waiting = numbersToCheck(assignment).length;
+  const unmarked = unmarkedCount(assignment);
+  const caption = deadline ? [`${t.deadlineLabel} ${deadline.date}`, deadline.relative].filter(Boolean).join(' · ') : m.common.deadline.none;
   return {
-    title: `${homeworkAssignmentLabel(assignment, locale)} · ${assignment.topicTitle}`,
-    caption: deadline.text,
-    attention: deadline.attention,
+    title: homeworkAssignmentLabel(assignment, locale),
+    meta: [assignment.topicTitle, issued ? format(t.issuedOn, { date: issued }) : null].filter(Boolean).join(' · '),
+    deadline,
+    caption,
+    attention: deadline?.tone === 'overdue',
+    completed,
     waiting,
     waitingLabel: waiting > 0 ? plural(locale, waiting, m.teacher.review.toCheckForms) : '',
     done: format(m.common.numbers.doneOf, { done: assignment.solvedCount, total: assignment.totalNumbers }),
-    counts: { green: assignment.greenCount, yellow: assignment.yellowCount, red: assignment.redCount, none: unmarkedCount(assignment) },
+    stats: { solved: assignment.solvedCount, total: assignment.totalNumbers, red: assignment.redCount, unmarked },
+    counts: { green: assignment.greenCount, yellow: assignment.yellowCount, red: assignment.redCount, none: unmarked },
   };
 }

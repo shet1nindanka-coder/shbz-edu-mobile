@@ -1,42 +1,71 @@
-// Pure model of the teacher's overview in the «Стекло над листом» layout (docs/design/glass-over-paper.md
-// §7): the nearest lesson, the students who need attention and everybody's progress. Every block is
-// assembled from reads the app already makes — the planner's lessons list, the students list and the
-// overview summary. No React, no React Native.
-import type { LessonListItem, TeacherStudentListItem } from '@/api/types';
-import { toEpochMs } from '@/domain/moscow-time';
-import type { NumberCounts } from '@/domain/number-focus';
+// Pure model of the teacher's overview (the site's `/teacher`: the nearest lesson, «Требует внимания»,
+// «Ученики» and «Материалы»; layout: docs/design/glass-over-paper.md §7). The queue and the pulse come
+// ready from `GET /teacher/home` (focus students: the favorites and the students of the lessons of the
+// coming week); the nearest lesson comes from the lessons list. Days are calendar days of the device zone.
+// No React, no React Native — unit-tested in tests/teacher-home.test.ts.
+import type { CallsAttentionItem, LessonListItem, StudentAttentionItem, StudentPulseRow, TeacherHomeSummary } from '@/api/types';
+import { calendarDaysAgo, describePulseMeta } from '@/domain/teacher-pulse';
+import type { DisplayZone } from '@/domain/time-zone';
+import type { AppLink } from '@/navigation';
+import { plural, type Dictionary, type Locale } from '@/lib/i18n';
+
+type HomeTexts = Dictionary['teacherHome'];
 
 /**
  * Lessons that are still ahead, nearest first: the running ones, then the planned ones by their start.
  * A lesson without a scheduled start has no "when" to show and is left to the «занятия» section.
  */
 export function upcomingLessons(lessons: readonly LessonListItem[]): LessonListItem[] {
-  const startOf = (lesson: LessonListItem) => (lesson.startsAt ? toEpochMs(lesson.startsAt) : Number.NaN);
+  const startOf = (lesson: LessonListItem) => (lesson.startsAt ? Date.parse(lesson.startsAt) : Number.NaN);
   const scheduled = lessons.filter((lesson) => lesson.status !== 'FINISHED' && !Number.isNaN(startOf(lesson)));
   const rank = (lesson: LessonListItem) => (lesson.status === 'ACTIVE' ? 0 : 1);
   return [...scheduled].sort((left, right) => rank(left) - rank(right) || startOf(left) - startOf(right) || left.id.localeCompare(right.id));
 }
 
-/** Who the lesson is for: the group, or the only student of an individual lesson. */
-export function lessonAudience(lesson: Pick<LessonListItem, 'groupName' | 'soloStudentName'>): string | null {
-  return lesson.groupName ?? lesson.soloStudentName ?? null;
-}
-
-/** Students with numbers marked «нужна помощь», the most of them first; the list order breaks ties. */
-export function studentsNeedingHelp(students: readonly TeacherStudentListItem[]): TeacherStudentListItem[] {
-  return students
-    .map((student, index) => ({ student, index }))
-    .filter((entry) => entry.student.redCount > 0)
-    .sort((left, right) => right.student.redCount - left.student.redCount || left.index - right.index)
-    .map((entry) => entry.student);
+/** Who the lesson is for: the only student of an individual lesson; an open lesson has no one name. */
+export function lessonAudience(lesson: Pick<LessonListItem, 'soloStudentName'>): string | null {
+  return lesson.soloStudentName ?? null;
 }
 
 /**
- * The bar of one student in «Прогресс». `totalNumbers` is the size of the shared bank (the overview
- * summary): the grey rest of the bar is what the student has not marked yet. Without it the bar shows
- * only the marked part.
+ * Where a row of «Требует внимания» leads (the site's `describeAttentionItem().href`): doubts of a lesson open
+ * that lesson board, a student opens on «Проверка ДЗ» (not on «Об ученике»), the calls row opens «Звонки».
  */
-export function progressCounts(student: TeacherStudentListItem, totalNumbers: number | null): NumberCounts {
-  const none = totalNumbers === null ? 0 : Math.max(0, totalNumbers - student.markedCount);
-  return { green: student.greenCount, yellow: student.yellowCount, red: student.redCount, none };
+export function attentionTarget(item: StudentAttentionItem | CallsAttentionItem): AppLink {
+  if (item.kind === 'calls') return { screen: 'calls.list' };
+  if (item.reason === 'review' && item.reviewLessonId) return { screen: 'planner.lessonBoard', lessonId: item.reviewLessonId };
+  return { screen: 'teacher.student.review', studentId: item.id };
+}
+
+export type PulseRowView = {
+  id: string;
+  name: string;
+  /** «4 за 7 дней · вчера» or «занятие сегодня в 17:00». */
+  meta: string;
+  /** The same in words for a screen reader. */
+  metaSpoken: string;
+  red: number;
+  /** «3 красных номера»; empty when there are none. */
+  redSpoken: string;
+};
+
+/** One student of «Ученики» (the site's `TeacherStudentsPulse` row), days in the device zone. */
+export function pulseRowView(row: StudentPulseRow, now: number, locale: Locale, t: HomeTexts['pulse'], zone: DisplayZone): PulseRowView {
+  const daysAgo = calendarDaysAgo(row.lastActiveAt ? new Date(row.lastActiveAt) : null, new Date(now), zone);
+  const meta = describePulseMeta({ solved7: row.solved7, daysAgo, lessonAt: row.lessonAt ? new Date(row.lessonAt) : null }, locale, t, zone);
+  return {
+    id: row.id,
+    name: row.name,
+    meta: meta.text,
+    metaSpoken: meta.sr,
+    red: row.redCount,
+    redSpoken: row.redCount > 0 ? plural(locale, row.redCount, t.redForms) : '',
+  };
+}
+
+/** «12 тем · 340 номеров · 20 файлов» — the materials line (the site's `TeacherHomeReference`). */
+export function materialsLine(stats: TeacherHomeSummary['stats'], locale: Locale, t: HomeTexts['reference']): string {
+  // The forms are bare words («тема», «темы», «тем»): the number goes in front.
+  const part = (n: number, forms: readonly string[]) => `${n} ${plural(locale, n, forms)}`;
+  return [part(stats.totalTopics, t.topicForms), part(stats.totalNumbers, t.numberForms), part(stats.totalFiles, t.fileForms)].join(' · ');
 }

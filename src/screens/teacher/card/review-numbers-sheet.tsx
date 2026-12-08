@@ -7,7 +7,7 @@ import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Icon, NumberTile, PressableScale, STATUS_ICONS, Text } from '@/ui';
 
-import { latestDoneCheck, verdictsByNumber } from './review-logic';
+import { freshestVerdicts } from './review-logic';
 import { ReviewNumberCard } from './review-number-card';
 
 export type ReviewNumbersSheetProps = {
@@ -86,7 +86,7 @@ export function ReviewNumbersSheet({
           // Another number must not carry this one's open disclosures.
           key={number.homeworkNumberId}
           number={number}
-          result={verdictsByNumber(latestDoneCheck(assignment.checks)).get(number.number)}
+          result={freshestVerdicts(assignment.checks).get(number.number)}
           lessonMode={lessonMode}
           saving={savingIds.includes(number.homeworkNumberId)}
           blocked={blocked}

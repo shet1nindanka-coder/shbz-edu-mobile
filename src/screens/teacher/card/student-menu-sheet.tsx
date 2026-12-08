@@ -3,9 +3,9 @@ import { View } from 'react-native';
 import type { ReportPeriod } from '@/api/types';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { BottomSheet, Button, CopyRow, Icon, ListRow } from '@/ui';
+import { BottomSheet, CopyRow, Icon, ListRow } from '@/ui';
 
-export type StudentMenuAction = { kind: 'report'; period: ReportPeriod } | { kind: 'resetPassword' } | { kind: 'delete' };
+export type StudentMenuAction = { kind: 'report'; period: ReportPeriod } | { kind: 'resetPassword' };
 
 export type StudentMenuSheetProps = {
   visible: boolean;
@@ -20,15 +20,14 @@ export type StudentMenuSheetProps = {
 
 /**
  * The "⋯" menu of the student card (docs/spec/04-teacher-students.md S3, mobile note): the login to copy,
- * the three PDF reports and "reset password" as menu rows, "delete" as the one red button — the site's row
- * of header buttons. Every report row names itself («Отчёт: 30 дней»), so the rows need no caption and no
+ * the three PDF reports and "reset password" as menu rows (the site's «Отчёт ▾» and «⋯»). Deleting a student
+ * is the developer's (27.11.2026, `/developer/accounts`): the card has no delete. Every report row names itself («Отчёт: 30 дней»), so the rows need no caption and no
  * explanation above or under them (docs/design/glass-over-paper.md §1a).
  */
 export function StudentMenuSheet({ visible, student, reportsBlocked, onClose, onSelect, onClosed }: StudentMenuSheetProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m } = useI18n();
-  const t = dict.students.detail;
   const copy = dict.topics.widgets.copy;
   const loginLabel = dict.students.list.loginLabel;
 
@@ -72,16 +71,6 @@ export function StudentMenuSheet({ visible, student, reportsBlocked, onClose, on
               testID="student-menu-reset"
             />
           </View>
-
-          {/* The sheet is titled with the student's name: the button is the verb. */}
-          <Button
-            label={dict.students.list.delete}
-            accessibilityLabel={t.deleteStudent}
-            variant="danger"
-            leftIcon="trash"
-            onPress={() => onSelect({ kind: 'delete' })}
-            testID="student-menu-delete"
-          />
         </View>
       ) : null}
     </BottomSheet>
