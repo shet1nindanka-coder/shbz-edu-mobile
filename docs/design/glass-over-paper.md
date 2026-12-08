@@ -188,12 +188,14 @@ without it (sign-in, the search panel, the notifications sheet, the file viewer)
 
 | Role | Phone | Tablet |
 |---|---|---|
-| Student | обзор · урок · дз · дедлайны · теория | the same + инфа |
-| Teacher | обзор · ученики · группы · занятия · ещё | обзор · темы · ученики · группы · занятия · звонки |
-| Developer | темы · аккаунты · звонки · статистика · дев-панель | the same |
+| Student | обзор · урок · дз · расписание · теория | the same + инфа |
+| Teacher | обзор · темы · ученики · занятия · расписание | the same |
+| Developer | темы · аккаунты · занятия · расписание · дев-панель | the same |
 
-The teacher's «ещё» opens a sheet: темы, звонки, настройки (the owner's decision: calls behind «ещё»,
-groups in the dock). A student opens «Баллы» from the profile on a phone.
+The dock follows the site's sections (docs/spec/92-sync-contract.md §4; there are no groups and no «ещё»
+for staff). Pages of one section switch through the header title, as on the site: «Ученики · Звонки»
+(developer: «Аккаунты · Звонки») and «Дев-панель · Журнал · Статистика» (`SectionTitleSwitch`). A student
+opens «Баллы» from the profile on a phone.
 
 Every primary section is a tab route of the role's tab navigator (`tabsForRole`), so it keeps its own
 stack whichever device shows it in the dock.
@@ -208,13 +210,13 @@ from `lucide-static` (a dev dependency) into `src/ui/internal/generated/lucide-i
 | Обзор | `house` | | Уведомления | `bell` |
 | Урок | `presentation` | | Поиск | `search` |
 | ДЗ | `notebook-pen` | | Серия дней | `flame` |
-| Дедлайны | `calendar-days` | | ИИ-проверка | `sparkles` |
+| Расписание | `calendar-days` | | ИИ-проверка | `sparkles` |
 | Теория | `book-open` | | Фото | `camera` |
 | Общая инфа | `info` | | Загрузить / скачать | `upload` / `download` |
 | Настройки | `settings` | | Добавить / удалить | `plus` / `trash-2` |
 | Темы | `folder-open` | | Меню «ещё» | `ellipsis` |
 | Ученики | `users` | | Скопировать | `copy` |
-| Группы | `book-user` | | Видно только учителю | `lock` |
+| | | | Видно только учителю | `lock` |
 | Занятия | `calendar-check` | | Перейти | `arrow-right` |
 | Звонки | `phone` | | Выйти | `log-out` |
 | Аккаунты | `key-round` | | Решил сам | `check` |
@@ -233,11 +235,15 @@ from `lucide-static` (a dev dependency) into `src/ui/internal/generated/lucide-i
 - **Tablet:** two panels side by side — the list card on the left (the selected row has a soft fill), the
   detail card on the right, both stretched to the dock (`flex: 1`). Use `theme.tablet`.
 
-- **A calendar is the screen** («Дедлайны»): one month card that fills the screen down to the dock — the
-  month name with ‹ ›, the weekday letters, six rows of days. A day shows its number and one small bar per
-  homework (red = overdue, ink = due, pale = done; more than three → two bars and «+N»); today has the
-  accent ring. There is no list, no week strip and no legend under it: a tap on a marked day unfolds the
-  day in a sheet (a tablet shows the day in the right panel).
+- **«Расписание»** (student, teacher, developer — the site's redesign of 02.12.2026, references
+  Calendly/Cal.com, Preply/italki, ClassPass/Mindbody): for a student «Следующее занятие» with a countdown and
+  «Ближайший дедлайн» on top; then ONE card of two parts — the month (days with events filled, the chosen
+  day dark, today ringed, no days of the neighbouring months) and under it the chosen day's lessons and
+  deadlines inline (no day sheet: on a phone it covered the grid); then the lessons grouped by day
+  («Сегодня», «Завтра», a date) — time and duration on the left, title, leaders and places, one badge on the
+  right. A lesson row opens a sheet with its actions (sign up, ask to join, lead, «Вести тоже», give up).
+  There is no «Календарь | Занятия» switch and no legend (the marks are named in the accessibility labels).
+  A tablet puts the month on the left and the lists on the right.
 - **Status next to a number** is `NumberStatusMark` (`@/components/numbers`): a coloured dot for a solved
   number, the word only for «нужна помощь», nothing for an unmarked one.
 
