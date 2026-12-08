@@ -43,8 +43,8 @@ export function CallHistory({ student, showTeacher }: CallHistoryProps) {
 
   const earlier = useInfiniteQuery({
     // The key names the anchor: a newly recorded call shifts the overview's 20 and starts a new chain.
-    queryKey: qk('groups', 'getParentCallHistory', student.studentId, { limit: HISTORY_PAGE_SIZE, before: cursor ?? undefined }),
-    queryFn: ({ pageParam }) => api.groups.getParentCallHistory(student.studentId, { limit: HISTORY_PAGE_SIZE, before: pageParam }),
+    queryKey: qk('calls', 'getParentCallHistory', student.studentId, { limit: HISTORY_PAGE_SIZE, before: cursor ?? undefined }),
+    queryFn: ({ pageParam }) => api.calls.getParentCallHistory(student.studentId, { limit: HISTORY_PAGE_SIZE, before: pageParam }),
     initialPageParam: cursor ?? '',
     getNextPageParam: (last) => {
       const oldest = last.calls[last.calls.length - 1];
@@ -118,10 +118,10 @@ export type CallHistoryEntryProps = {
 export function CallHistoryEntry({ entry, now, showTeacher, divider, studentName }: CallHistoryEntryProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const { locale, dict, m } = useI18n();
+  const { locale, dict, m, zone } = useI18n();
   const t = dict.planner.calls;
   const reached = entry.outcome === 'REACHED';
-  const day = historyEntryDay(entry, now, locale);
+  const day = historyEntryDay(entry, now, locale, zone);
   const teacher = showTeacher ? entry.teacherName : null;
   // The journal's head line is the student, so the day moves under it, next to the teacher.
   const caption = studentName ? (teacher ? format(m.calls.history.by, { day, name: teacher }) : day) : teacher;
@@ -130,7 +130,7 @@ export function CallHistoryEntry({ entry, now, showTeacher, divider, studentName
     <View style={[styles.entry, divider ? styles.entryDivider : null]} testID={`call-history-entry-${entry.id}`}>
       <View
         accessible
-        accessibilityLabel={accessibilityLabelOf([studentName, historyEntryTime(entry, locale), reached ? t.reached : t.noAnswer, teacher])}
+        accessibilityLabel={accessibilityLabelOf([studentName, historyEntryTime(entry, locale, zone), reached ? t.reached : t.noAnswer, teacher])}
         style={styles.entryHead}
       >
         <Icon name={reached ? 'phone' : 'phoneMissed'} size={theme.sizes.icon.sm} color={reached ? 'textStrong' : 'textMuted'} />

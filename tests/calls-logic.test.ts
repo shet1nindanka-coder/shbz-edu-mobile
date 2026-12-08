@@ -19,11 +19,14 @@ import {
   historyEntryDay,
   historyEntryTime,
   mergeHistory,
-  teacherLine,
 } from "@/screens/calls/logic";
+import { fixedOffsetZone } from "@/domain/time-zone";
 
 const ru = getDictionary("ru").planner.calls;
 const en = getDictionary("en").planner.calls;
+/** Moscow and Vladivostok as the device zone: dates are read in the user's zone. */
+const msk = fixedOffsetZone(180);
+const vvo = fixedOffsetZone(600);
 
 function entry(id: string, calledAt = "2026-11-05T15:30:00.000Z"): ParentCallEntry {
   return { id, outcome: "REACHED", comment: null, calledAt, teacherName: "Анна Петрова" };
@@ -33,8 +36,6 @@ function student(patch: Partial<ParentCallStudentOverview> = {}): ParentCallStud
   return {
     studentId: "usr_1",
     studentName: "Кирилл Орлов",
-    teacherId: "usr_anna",
-    teacherName: "Анна Петрова",
     reminder: { state: "ok", daysSinceAnchor: 0, daysUntilDue: 30, hasReachedCall: true },
     studentCreatedAt: "2026-08-01T09:00:00.000Z",
     lastReachedAt: null,
@@ -54,23 +55,25 @@ test("agoLabel: today for 0, days otherwise", () => {
   assert.equal(agoLabel(3, en), "3 d ago");
 });
 
-test("callMetaParts: last reached call with the server's day count, in Moscow time", () => {
+test("callMetaParts: last reached call with the server's day count, in the user's zone", () => {
   const row = student({
     // 21:30 UTC on 4 November is already 5 November in Moscow.
     lastReachedAt: "2026-11-04T21:30:00.000Z",
     reminder: { state: "due", daysSinceAnchor: 31, daysUntilDue: 0, hasReachedCall: true },
   });
-  assert.deepEqual(callMetaParts(row, ru, "ru"), ["Последний звонок: 5 ноября (31 дн. назад)"]);
-  assert.deepEqual(callMetaParts(row, en, "en"), ["Last call: 5 November (31 d ago)"]);
+  assert.deepEqual(callMetaParts(row, ru, "ru", msk), ["Последний звонок: 5 ноября (31 дн. назад)"]);
+  assert.deepEqual(callMetaParts(row, en, "en", msk), ["Last call: 5 November (31 d ago)"]);
+  // The same instant in a zone of UTC−5 is still 4 November.
+  assert.deepEqual(callMetaParts(row, ru, "ru", fixedOffsetZone(-300)), ["Последний звонок: 4 ноября (31 дн. назад)"]);
 });
 
 test("callMetaParts: a call made today", () => {
   const row = student({ lastReachedAt: "2026-11-05T10:00:00.000Z" });
-  assert.deepEqual(callMetaParts(row, ru, "ru"), ["Последний звонок: 5 ноября (сегодня)"]);
+  assert.deepEqual(callMetaParts(row, ru, "ru", msk), ["Последний звонок: 5 ноября (сегодня)"]);
 });
 
 test("callMetaParts: no successful call yet names the day the student was added", () => {
-  assert.deepEqual(callMetaParts(student(), ru, "ru"), ["Звонков ещё не было · ученик добавлен 1 августа"]);
+  assert.deepEqual(callMetaParts(student(), ru, "ru", msk), ["Звонков ещё не было · ученик добавлен 1 августа"]);
 });
 
 test("callMetaLine: an unanswered attempt after the last reached call is appended", () => {
@@ -80,17 +83,12 @@ test("callMetaLine: an unanswered attempt after the last reached call is appende
     attemptAfterLastReached: true,
     attemptDaysAgo: 3,
   });
-  assert.equal(callMetaLine(row, ru, "ru"), "Последний звонок: 16 сентября (50 дн. назад) · Пытались дозвониться 3 дн. назад");
+  assert.equal(callMetaLine(row, ru, "ru", msk), "Последний звонок: 16 сентября (50 дн. назад) · Пытались дозвониться 3 дн. назад");
 });
 
 test("callMetaParts: the attempt is not shown without its day count", () => {
   const row = student({ attemptAfterLastReached: true, attemptDaysAgo: null });
-  assert.equal(callMetaParts(row, ru, "ru").length, 1);
-});
-
-test("teacherLine: a student without a teacher gets a dash", () => {
-  assert.equal(teacherLine({ teacherName: "Игорь Смирнов" }, ru), "Учитель: Игорь Смирнов");
-  assert.equal(teacherLine({ teacherName: null }, en), "Teacher: —");
+  assert.equal(callMetaParts(row, ru, "ru", msk).length, 1);
 });
 
 const shortChips = { due: "пора", overdue: "просрочено" };
@@ -109,16 +107,10 @@ test("callRowCaption: the days since the parents were reached, only while a call
     attemptAfterLastReached: true,
     attemptDaysAgo: 3,
   });
-  assert.equal(callRowCaption(due, ru, "не звонили", false), "30 дн. назад");
+  assert.equal(callRowCaption(due, ru, "не звонили"), "30 дн. назад");
   const never = student({ reminder: { state: "overdue", daysSinceAnchor: 50, daysUntilDue: 0, hasReachedCall: false } });
-  assert.equal(callRowCaption(never, ru, "не звонили", false), "не звонили");
-  assert.equal(callRowCaption(student({ lastReachedAt: "2026-11-05T10:00:00.000Z" }), ru, "не звонили", false), undefined);
-});
-
-test("callRowCaption: a developer reads the owning teacher's name and nothing else", () => {
-  const due = student({ reminder: { state: "due", daysSinceAnchor: 30, daysUntilDue: 0, hasReachedCall: false } });
-  assert.equal(callRowCaption(due, ru, "не звонили", true), "Анна Петрова");
-  assert.equal(callRowCaption(student({ teacherName: null }), ru, "не звонили", true), undefined);
+  assert.equal(callRowCaption(never, ru, "не звонили"), "не звонили");
+  assert.equal(callRowCaption(student({ lastReachedAt: "2026-11-05T10:00:00.000Z" }), ru, "не звонили"), undefined);
 });
 
 // ───────────────────────────── history ─────────────────────────────
@@ -146,14 +138,15 @@ test("mergeHistory: nothing loaded yet", () => {
 });
 
 test("historyEntryDay: the day alone, with the year only for a call of another year", () => {
-  assert.equal(historyEntryDay(entry("c1"), "2026-11-24T09:00:00.000Z", "ru"), "5 нояб.");
-  assert.equal(historyEntryDay(entry("c1"), "2026-11-24T09:00:00.000Z", "en"), "5 Nov");
-  assert.equal(historyEntryDay(entry("c1"), "2027-01-10T09:00:00.000Z", "ru"), "5 ноября 2026");
+  assert.equal(historyEntryDay(entry("c1"), "2026-11-24T09:00:00.000Z", "ru", msk), "5 нояб.");
+  assert.equal(historyEntryDay(entry("c1"), "2026-11-24T09:00:00.000Z", "en", msk), "5 Nov");
+  assert.equal(historyEntryDay(entry("c1"), "2027-01-10T09:00:00.000Z", "ru", msk), "5 ноября 2026");
 });
 
-test("historyEntryTime: Moscow wall clock", () => {
-  // 15:30 UTC = 18:30 in Moscow.
-  assert.equal(historyEntryTime(entry("c1"), "ru"), "5 ноября в 18:30");
-  assert.equal(historyEntryTime(entry("c1"), "en"), "5 November at 18:30");
+test("historyEntryTime: the wall clock of the user's zone", () => {
+  // 15:30 UTC = 18:30 in Moscow, 01:30 next day in Vladivostok.
+  assert.equal(historyEntryTime(entry("c1"), "ru", msk), "5 ноября в 18:30");
+  assert.equal(historyEntryTime(entry("c1"), "en", msk), "5 November at 18:30");
+  assert.equal(historyEntryTime(entry("c1"), "ru", vvo), "6 ноября в 01:30");
 });
 

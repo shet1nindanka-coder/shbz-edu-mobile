@@ -72,7 +72,7 @@ export function useRecordCall({ target, onSaved, onMissing, clearOnSaved = false
   // later, so a synchronous flag keeps a submit handled twice in a row from saving the call twice.
   const inFlight = useRef(false);
   const record = useMutation({
-    mutationFn: (call: { input: RecordCallRequest; target: RecordCallTarget }) => api.groups.recordParentCall(call.input),
+    mutationFn: (call: { input: RecordCallRequest; target: RecordCallTarget }) => api.calls.recordParentCall(call.input),
     onMutate: () => setError(null),
     onSettled: () => {
       inFlight.current = false;

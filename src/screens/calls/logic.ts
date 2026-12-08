@@ -4,12 +4,14 @@
  * Native — unit-tested in `tests/calls-logic.test.ts`.
  *
  * Days ("today", "3 d ago") are never computed here: they arrive from the server, counted in Moscow
- * calendar days (06 §7 Q11).
+ * calendar days (06 §7 Q11). Dates are shown in the user's zone (owner decision 01.12.2026): every
+ * formatter takes the `DisplayZone` of `useI18n().zone`.
  */
 import type { Locale, ParentCallEntry, ParentCallReminderState, ParentCallStudentOverview } from "@/api/types";
 import { LIMITS } from "@/api/types";
-import { formatMsk } from "@/domain/dates";
-import { mskParts, type DateInput } from "@/domain/moscow-time";
+import { formatInZone } from "@/domain/dates";
+import type { DateInput } from "@/domain/moscow-time";
+import { DEVICE_ZONE, zonedYear, type DisplayZone } from "@/domain/time-zone";
 import { format, type Dictionary } from "@/lib/i18n";
 
 type CallsDict = Dictionary["planner"]["calls"];
@@ -31,18 +33,18 @@ export function agoLabel(days: number, t: CallsDict): string {
  * The parts of the meta line under the name, in the site's order: the last successful call (or «звонков
  * ещё не было · ученик добавлен …»), then the unanswered attempt made after it.
  */
-export function callMetaParts(student: ParentCallStudentOverview, t: CallsDict, locale: Locale): string[] {
+export function callMetaParts(student: ParentCallStudentOverview, t: CallsDict, locale: Locale, zone: DisplayZone = DEVICE_ZONE): string[] {
   const parts: string[] = [];
 
   if (student.lastReachedAt) {
     parts.push(
       format(t.lastCall, {
-        date: formatMsk(student.lastReachedAt, "dayMonth", locale) ?? "",
+        date: formatInZone(student.lastReachedAt, "dayMonth", locale, zone) ?? "",
         ago: agoLabel(student.reminder.daysSinceAnchor, t),
       }),
     );
   } else {
-    parts.push(format(t.noCalls, { date: formatMsk(student.studentCreatedAt, "dayMonth", locale) ?? "" }));
+    parts.push(format(t.noCalls, { date: formatInZone(student.studentCreatedAt, "dayMonth", locale, zone) ?? "" }));
   }
 
   if (student.attemptAfterLastReached && student.attemptDaysAgo !== null) {
@@ -53,13 +55,8 @@ export function callMetaParts(student: ParentCallStudentOverview, t: CallsDict, 
 }
 
 /** The meta line as the site prints it. */
-export function callMetaLine(student: ParentCallStudentOverview, t: CallsDict, locale: Locale): string {
-  return callMetaParts(student, t, locale).join(" · ");
-}
-
-/** «Учитель: Анна Петрова» (developer only); a student without a teacher gets a dash. */
-export function teacherLine(student: Pick<ParentCallStudentOverview, "teacherName">, t: CallsDict): string {
-  return format(t.teacher, { name: student.teacherName ?? "—" });
+export function callMetaLine(student: ParentCallStudentOverview, t: CallsDict, locale: Locale, zone: DisplayZone = DEVICE_ZONE): string {
+  return callMetaParts(student, t, locale, zone).join(" · ");
 }
 
 /** The chip of a list row: `label` is its one word, `full` the site's label for a screen reader. */
@@ -78,12 +75,12 @@ export function attentionChip(state: ParentCallReminderState, t: CallsDict, shor
 /**
  * The one caption of a list row, and only when it says something the chip does not: how long ago the
  * parents were last reached («30 дн. назад»; `never` — «не звонили» — before the first such call) on a
- * row whose call is due. A developer reads the owning teacher's name there instead. Everything else — the
- * dates, the unanswered attempt — is in the row's spoken name and in the history behind the row. Call
- * comments never go into it: a row can be read over a shoulder, a comment only in the opened history.
+ * row whose call is due. Students are shared (27.11.2026), so a row names no teacher — who called is
+ * in each history entry. Everything else — the dates, the unanswered attempt — is in the row's spoken name
+ * and in the history behind the row. Call comments never go into it: a row can be read over a shoulder, a
+ * comment only in the opened history.
  */
-export function callRowCaption(student: ParentCallStudentOverview, t: CallsDict, never: string, showTeacher: boolean): string | undefined {
-  if (showTeacher) return student.teacherName ?? undefined;
+export function callRowCaption(student: ParentCallStudentOverview, t: CallsDict, never: string): string | undefined {
   if (student.reminder.state === "ok") return undefined;
   return student.lastReachedAt ? agoLabel(student.reminder.daysSinceAnchor, t) : never;
 }
@@ -131,17 +128,17 @@ export function buildCallJournal(students: readonly ParentCallStudentOverview[])
   return entries.filter((row) => row.entry.calledAt >= cutoff).sort((left, right) => (left.entry.calledAt < right.entry.calledAt ? 1 : -1));
 }
 
-/** «5 ноября в 18:30» — Moscow time, whatever the device zone is. The spoken form of a history entry. */
-export function historyEntryTime(entry: Pick<ParentCallEntry, "calledAt">, locale: Locale): string {
-  return formatMsk(entry.calledAt, "dayMonthTime", locale) ?? "";
+/** «5 ноября в 18:30» in the user's zone. The spoken form of a history entry. */
+export function historyEntryTime(entry: Pick<ParentCallEntry, "calledAt">, locale: Locale, zone: DisplayZone = DEVICE_ZONE): string {
+  return formatInZone(entry.calledAt, "dayMonthTime", locale, zone) ?? "";
 }
 
 /**
- * The day of a history entry as the eye reads it: «5 нояб.» within the current Moscow year, «5 ноября
+ * The day of a history entry as the eye reads it: «5 нояб.» within the user's current year, «5 ноября
  * 2025» for an older call. The time of day is in the spoken form only.
  */
-export function historyEntryDay(entry: Pick<ParentCallEntry, "calledAt">, now: DateInput, locale: Locale): string {
-  const sameYear = mskParts(entry.calledAt).year === mskParts(now).year;
-  return formatMsk(entry.calledAt, sameYear ? "dayMonthShort" : "shortDate", locale) ?? "";
+export function historyEntryDay(entry: Pick<ParentCallEntry, "calledAt">, now: DateInput, locale: Locale, zone: DisplayZone = DEVICE_ZONE): string {
+  const sameYear = zonedYear(entry.calledAt, zone) === zonedYear(now, zone);
+  return formatInZone(entry.calledAt, sameYear ? "dayMonthShort" : "shortDate", locale, zone) ?? "";
 }
 

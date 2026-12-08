@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { View, type ScrollViewInstance } from 'react-native';
 
@@ -8,7 +8,22 @@ import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type AppLink, type ScreenParams } from '@/navigation';
 import { useCurrentUser } from '@/providers';
-import { ShellAppBar, screenTitle } from '@/screens/shell';
+import { ListToolbar } from '@/screens/developer/list-toolbar';
+import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
+import {
+  INITIAL_STUDENT_LIST,
+  studentChips,
+  studentFoundLabel,
+  studentGroups,
+  studentListEmpty,
+  studentTriggerLabel,
+  toStudentListQuery,
+  withStudentChoice,
+  withStudentQuery,
+  withoutStudentChip,
+  withoutStudentFilters,
+  type StudentListState,
+} from '@/screens/teacher/students/list-state';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen } from '@/ui';
@@ -28,10 +43,13 @@ type ListNotice = { tone: 'success' | 'error'; text: string };
 type Overlay = { kind: 'record'; target: RecordCallTarget } | { kind: 'history'; studentId: string };
 
 /**
- * `calls.list` (docs/spec/06-teacher-groups-calls-stats.md §1.4; layout: docs/design/glass-over-paper.md
- * §7): who needs a parent call. A TEACHER sees the own students and records calls; a DEVELOPER sees every
- * student with the teacher's name and only reads. The server sorts the rows (overdue → due → ok) and
- * counts the days in Moscow time.
+ * `calls.list` (docs/spec/06-teacher-groups-calls-stats.md §1.4, 91-sync-teacher-students; the site's
+ * `/teacher/calls`): who needs a parent call. Students are shared: a TEACHER opens on «★ Избранные и занятия
+ * на неделе», finds anyone else by search or on «Все ученики», and records calls; a DEVELOPER sees every
+ * student and only reads. The header title switches to the sibling page («Ученики · Звонки», «Аккаунты ·
+ * Звонки»). The toolbar is the platform's one search pattern (search as you type + «что показано»). The
+ * server sorts the rows (overdue → due → ok) and counts the days in Moscow time; dates are shown in the
+ * device zone.
  *
  * The screen is its list (docs/design/glass-over-paper.md §1a): the site's summary sentence («Просрочено:
  * 1 · Пора позвонить: 2 · …») is not shown — the rows come sorted, the due ones carry a chip, and every
@@ -41,8 +59,9 @@ type Overlay = { kind: 'record'; target: RecordCallTarget } | { kind: 'history';
  * teacher, the history alone for a developer. Tablet: the list is the left panel; the right one is the
  * form of the selected student (teacher) or the journal of the latest calls (developer).
  *
- * `studentId` comes from a `parent_call_due` notification: that row is scrolled to and flashed for
- * `HIGHLIGHT_FLASH_MS`; nothing is opened, and an id that is not in the list changes nothing.
+ * `studentId` comes from a `parent_call_due` notification: the list opens on «Все ученики» (the student may
+ * be nobody's favorite), that row is scrolled to and flashed for `HIGHLIGHT_FLASH_MS`; nothing is opened,
+ * and an id that is not in the list changes nothing.
  *
  * Call comments are personal data: they are shown in the history and in the developer's journal only —
  * never in a row — and never leave memory.
@@ -60,6 +79,7 @@ export function CallsListScreen({ studentId }: CallsListScreenProps) {
   const isDeveloper = user.role === 'DEVELOPER';
   const scrollRef = useRef<ScrollViewInstance>(null);
 
+  const [listState, setListState] = useState<StudentListState>(INITIAL_STUDENT_LIST);
   const [notice, setNotice] = useState<ListNotice | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   // Tablet: the student whose form the right panel shows; the first row until one is picked.
@@ -68,11 +88,25 @@ export function CallsListScreen({ studentId }: CallsListScreenProps) {
   const [settling, setSettling] = useState(false);
   const [flashId, setFlashId] = useState<string | null>(null);
 
+  // A reminder points at one student, who may be nobody's favorite: without a chosen tab it opens «Все».
+  const state = studentId && listState.scope === null ? { ...listState, scope: 'all' as const } : listState;
+  // …and stays there after the highlight drops the parameter: the row must not vanish under the flash.
+  const [seenStudentId, setSeenStudentId] = useState<string | undefined>(undefined);
+  if (studentId !== seenStudentId) {
+    setSeenStudentId(studentId);
+    if (studentId && listState.scope === null) setListState({ ...listState, scope: 'all' });
+  }
+  // Calls keep their own order (by urgency): the sort and the portions of the students list are not sent.
+  const { q, scope, activity, hw } = toStudentListQuery(state);
+  const query = { q, scope, activity, hw };
   const overview = useQuery({
-    queryKey: qk('groups', 'getParentCallsOverview'),
-    queryFn: () => api.groups.getParentCallsOverview(),
+    queryKey: qk('calls', 'getParentCallsOverview', query),
+    queryFn: () => api.calls.getParentCallsOverview(query),
+    // The previous rows stay (dimmed) while the new selection loads, like the site's `.shbz-list-results`.
+    placeholderData: keepPreviousData,
   });
   const data = overview.data;
+  const switching = overview.isPlaceholderData;
   useRefetchOnFocus([overview]);
 
   const students = data?.students;
@@ -147,12 +181,11 @@ export function CallsListScreen({ studentId }: CallsListScreenProps) {
     setSettling(true);
     // The overview, the teacher's home widget (counts) and the bell (a REACHED call marks the student's
     // reminders read). Parent calls have no realtime event: this is the only refresh (06 §5).
-    void queryClient.invalidateQueries({ queryKey: qk('groups', 'getParentCallCounts') });
-    void queryClient.invalidateQueries({ queryKey: qk('groups', 'getParentCallHistory') });
+    void queryClient.invalidateQueries({ queryKey: qk('calls', 'getParentCallHistory') });
     void queryClient.invalidateQueries({ queryKey: qk('teacherStudents', 'getTeacherHome') });
     void queryClient.invalidateQueries({ queryKey: qk('shell', 'listNotifications') });
     void queryClient
-      .invalidateQueries({ queryKey: qk('groups', 'getParentCallsOverview') })
+      .invalidateQueries({ queryKey: qk('calls', 'getParentCallsOverview') })
       .finally(() => setSettling(false));
   };
 
@@ -216,7 +249,6 @@ export function CallsListScreen({ studentId }: CallsListScreenProps) {
       key={student.studentId}
       student={student}
       canRecord={canRecord}
-      showTeacher={isDeveloper}
       highlighted={flashId === student.studentId}
       selected={selected?.studentId === student.studentId}
       divider={index < students.length - 1}
@@ -242,19 +274,55 @@ export function CallsListScreen({ studentId }: CallsListScreenProps) {
     </>
   );
 
-  const header = <ShellAppBar title={screenTitle('calls.list', m.shell.tabs)} />;
+  const header = <ShellAppBar titleNode={<SectionTitleSwitch active="calls.list" />} />;
+
+  // ── the toolbar: search + «что показано» (tabs for a teacher, activity, homework) ────────────────
+  const bar = dict.students.toolbar;
+  const scopeOptions = { scopes: !isDeveloper, favoritesLabel: dict.students.scope.favoritesWithLessons, sort: false };
+  const resolvedScope = data?.scope ?? null;
+  const groups = studentGroups(state, resolvedScope, data?.scopeCounts ?? null, dict.students, scopeOptions);
+  const toolbar = (
+    <ListToolbar
+      search={{
+        value: state.q,
+        onChange: (q) => setListState((current) => withStudentQuery(current, q)),
+        placeholder: dict.students.scope.searchPlaceholder,
+        accessibilityLabel: dict.students.scope.searchAria,
+        clearLabel: dict.students.scope.reset,
+      }}
+      triggerLabel={studentTriggerLabel(resolvedScope, dict.students, scopeOptions, screenTitle('calls.list', m.shell.tabs))}
+      count={data ? data.counts.total : null}
+      panelTitle={bar.panelTitle}
+      groups={groups}
+      onSelect={(key, value) => setListState(withStudentChoice(state, key, value))}
+      chips={studentChips(groups)}
+      onRemoveChip={(key) => setListState(withoutStudentChip(state, key))}
+      onReset={() => setListState(withoutStudentFilters(state))}
+      resetLabel={bar.resetAll}
+      doneLabel={bar.done}
+      removeChipLabel={bar.removeFilter}
+      foundLabel={studentFoundLabel(state, data ? data.counts.total : null, dict.students)}
+      testID="calls-toolbar"
+    />
+  );
+  // An empty answer after a search, a filter or on the favorites tab is not «no students yet».
+  const emptyText = studentListEmpty(state, resolvedScope, dict.students);
 
   if (panels) {
     return (
       <Screen testID="calls-list-screen" header={header} scroll={false} maxWidth="full">
         <Panels>
           <Panel edges weight={3} padded={false} scrollRef={scrollRef} refreshing={refreshing} onRefresh={refresh} testID="calls-list">
-            {hasNotices ? <View style={styles.panelHead}>{notices}</View> : null}
+            <View style={styles.panelHead}>
+              {hasNotices ? notices : null}
+              {toolbar}
+            </View>
             <View
               onLayout={(event) => {
                 layout.current.header = 0;
                 layout.current.list = event.nativeEvent.layout.y;
               }}
+              style={switching ? styles.stale : null}
             >
               {rows}
             </View>
@@ -288,8 +356,21 @@ export function CallsListScreen({ studentId }: CallsListScreenProps) {
       refreshing={refreshing}
     >
       {notices}
+      {toolbar}
       {students ? (
-        students.length === 0 ? (
+        students.length === 0 && emptyText ? (
+          <EmptyState
+            variant="panel"
+            title={emptyText.title}
+            hint={emptyText.hint ?? undefined}
+            action={
+              state.activity || state.hw ? (
+                <Button label={bar.resetAll} variant="outline" onPress={() => setListState(withoutStudentFilters(state))} testID="calls-empty-reset" />
+              ) : undefined
+            }
+            testID="calls-no-matches"
+          />
+        ) : students.length === 0 ? (
           <EmptyState
             title={t.emptyTitle}
             action={
@@ -311,6 +392,7 @@ export function CallsListScreen({ studentId }: CallsListScreenProps) {
             onLayout={(event) => {
               layout.current.list = event.nativeEvent.layout.y;
             }}
+            style={switching ? styles.stale : null}
           >
             <ListCard testID="calls-list">{rows}</ListCard>
           </View>
@@ -327,4 +409,6 @@ export function CallsListScreen({ studentId }: CallsListScreenProps) {
 
 const useStyles = makeStyles((t) => ({
   panelHead: { gap: t.space.md, paddingHorizontal: t.space.card, paddingTop: t.space.sm, paddingBottom: t.space.xs },
+  // The rows of the previous selection while the new one loads (the site's `.shbz-list-results`).
+  stale: { opacity: 0.55 },
 }));
