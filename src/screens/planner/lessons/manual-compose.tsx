@@ -7,7 +7,7 @@ import { errorText, qk, useApi } from '@/api';
 import type { ComposeBoardTopic } from '@/api/types';
 import { META_LIMITS } from '@/api/types/limits';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
-import { mskToday } from '@/domain/moscow-time';
+import { zonedDayKey } from '@/domain/time-zone';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, DateTimeField, EmptyState, IconButton, Notice, Screen, Select, Spinner, accessibilityLabelOf } from '@/ui';
@@ -38,7 +38,7 @@ export function ManualCompose({ studentId, topics, header, top }: ManualComposeP
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.lessonCompose;
   const dateTimeLabels = useDateTimeLabels();
 
@@ -146,12 +146,12 @@ export function ManualCompose({ studentId, topics, header, top }: ManualComposeP
                 variant="compact"
                 value={startsAt}
                 onChange={setStartsAt}
-                today={mskToday()}
+                today={() => zonedDayKey(Date.now(), zone)}
                 // The compact trigger shares its row with the stepper: «Lesson date and time» does not fit
-                // there at 390 pt, so the trigger shows one word with the zone — said where a time is
-                // entered — and is announced by the full site label.
-                placeholder={`${m.planner.lessonNew.start}, ${m.common.dateTime.msk}`}
-                accessibilityLabel={`${t.dateTimePlaceholder}, ${m.common.dateTime.msk}`}
+                // there at 390 pt, so the trigger shows one word and is announced by the full site label.
+                // The time is the device's own: no zone is said.
+                placeholder={m.planner.lessonNew.start}
+                accessibilityLabel={t.dateTimePlaceholder}
                 labels={dateTimeLabels}
                 locale={locale}
                 testID="lesson-compose-starts-at"

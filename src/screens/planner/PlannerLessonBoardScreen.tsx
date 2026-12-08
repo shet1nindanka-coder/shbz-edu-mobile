@@ -32,9 +32,21 @@ import {
   useNavigationFocused,
 } from '@/ui';
 
+import { AiPickSheet } from './lessons/ai-pick-sheet';
+import { AttendanceChip } from './lessons/attendance-chip';
 import { BoardNotices } from './lessons/board-notices';
-import { minutesLeft, participantCaption, participantLive, pickBoardItemId } from './lessons/board-logic';
+import {
+  canAiPick,
+  minutesLeft,
+  participantCaption,
+  participantLive,
+  pickBoardItemId,
+  showsAttendance,
+  showsJoinRequests,
+} from './lessons/board-logic';
 import { ItemResultBar } from './lessons/item-result-bar';
+import { JoinRequests } from './lessons/join-requests';
+import { LeadersSheet } from './lessons/leaders-sheet';
 import { ManualAddSheet } from './lessons/manual-add-sheet';
 import { ParticipantDetail } from './lessons/participant-detail';
 import { ParticipantRow } from './lessons/participant-row';
@@ -62,7 +74,7 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.lessonBoard;
   const confirm = dict.topics.widgets.confirm;
 
@@ -80,6 +92,8 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
   // The number picked in each student's grid; without a pick the board chooses (`pickBoardItemId`).
   const [pickedItems, setPickedItems] = useState<Record<string, string>>({});
   const [addFor, setAddFor] = useState<string | null>(null);
+  const [aiFor, setAiFor] = useState<string | null>(null);
+  const [leadersOpen, setLeadersOpen] = useState(false);
   const [historyFor, setHistoryFor] = useState<{ studentId: string; homeworkNumberId: string } | null>(null);
 
   // Two modals must never overlap (iOS refuses the second one): what the student's sheet asked for runs
@@ -112,6 +126,8 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
 
   // The sheet keeps its student while it slides away: its content must not collapse mid-animation.
   const sheetParticipant = useLatched(lesson?.participants.find((participant) => participant.id === openId) ?? null);
+  // The AI pick sheet keeps its student while it slides away, for the same reason.
+  const aiParticipant = useLatched(lesson?.participants.find((participant) => participant.id === aiFor) ?? null);
 
   // `404 lessonNotFound`: deleted, or it belongs to another teacher — with the server's own words.
   if (controller.notFound) return <NotFoundScreen description={errorText(board.error, dict.shells.notFoundDescription)} />;
@@ -134,23 +150,27 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
   const isLive = lesson.status === 'ACTIVE';
   const participants = lesson.participants;
   const single = participants.length === 1;
+  const nobody = participants.length === 0;
   // A phone with a class: rows, and a sheet for the tapped student.
   const sheetMode = !theme.tablet && !single;
 
-  // The one caption of the board (the site's page kicker): whose lesson it is and when — or, while it
-  // runs, how long it still lasts. The status is not spelled out: a running lesson counts down and has its
-  // «Завершить урок», an unscheduled one starts with the date field.
+  // The one caption of the board (the site's page kicker): when the lesson is — or, while it runs, how long
+  // it still lasts — and, for an open lesson, its places. The status is not spelled out: a running lesson
+  // counts down and has its «Завершить урок», an unscheduled one starts with the date field.
   const left = minutesLeft(lesson, now);
-  // On a tablet the group is the title of the class panel, right above this line.
-  const groupName = theme.tablet ? null : lesson.group?.name;
   const when = isLive
     ? left !== null
       ? format(m.planner.lessonBoard.timeLeft, { n: left })
       : dict.planner.lessonStatus.ACTIVE
     : lesson.startsAt
-      ? rowDateTime(lesson.startsAt, now, locale)
+      ? rowDateTime(lesson.startsAt, now, locale, zone)
       : null;
-  const kicker = accessibilityLabelOf([groupName, when], ' · ');
+  const seats = lesson.isOpen
+    ? lesson.capacity !== null
+      ? format(dict.schedule.card.seats, { taken: participants.length, capacity: lesson.capacity })
+      : format(dict.schedule.card.seatsUnlimited, { taken: participants.length })
+    : null;
+  const kicker = accessibilityLabelOf([when, seats, lesson.hasTeacher ? null : dict.schedule.board.leaderNone], ' · ');
 
   const views = new Map(
     participants.map((participant) => {
@@ -238,6 +258,25 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
         undoText={undo ? undo.label : null}
         top={slots.top}
         results={slots.results}
+        attendance={
+          showsAttendance(lesson) ? (
+            <AttendanceChip
+              value={participant.attendance}
+              disabled={controller.attendance.isPending}
+              onChange={(value) => controller.attendance.mutate({ participantId: participant.id, value, previous: participant.attendance })}
+              testID={`lesson-attendance-${participant.id}`}
+            />
+          ) : undefined
+        }
+        aiPick={
+          canAiPick(lesson, view.planState.pending)
+            ? {
+                label: participant.items.length > 0 ? t.aiPick.reopen : t.aiPick.open,
+                prominent: participant.items.length === 0,
+                onPress: () => leaveSheetFor(() => setAiFor(participant.id)),
+              }
+            : undefined
+        }
         onUndo={controller.undoRemoval}
         onSelect={(item) => setPickedItems((picked) => ({ ...picked, [participant.id]: item.id }))}
         onRetry={() => controller.regenerate(participant.id)}
@@ -313,7 +352,7 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
     {
       // The HTML handout (the site's «Для печати»): the system prints it or saves it as a PDF.
       key: 'print',
-      label: t.print,
+      label: m.planner.lessonBoard.print,
       icon: 'printer',
       disabled: handout.wait.waiting,
       onPress: () => handout.open({ lessonId: lesson.id, createdAt: lesson.createdAt, format: 'html' }),
@@ -331,6 +370,17 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
       icon: 'send',
       onPress: () => navigation.open({ screen: 'planner.draftNew', lessonId: lesson.id }),
     },
+    ...(lesson.leaderControl
+      ? [
+          {
+            // The developer's «Управление уроком»: who leads the lesson.
+            key: 'leaders',
+            label: dict.planner.lessonBoard.manage.title,
+            icon: 'users' as const,
+            onPress: () => setLeadersOpen(true),
+          },
+        ]
+      : []),
     {
       key: 'delete',
       label: dict.planner.lessonDelete.label,
@@ -342,6 +392,7 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
   ];
 
   const addParticipant = participants.find((participant) => participant.id === addFor) ?? null;
+  const decidingJoin = controller.decideJoin.isPending && controller.decideJoin.variables ? controller.decideJoin.variables : null;
   // The sheet covers the board: the answer to an action taken in it (a set that was not saved, a plan
   // that was not restarted) and the cool-down are repeated inside it.
   const sheetTop = (
@@ -374,6 +425,15 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
     >
       <BoardNotices lesson={lesson} controller={controller} handout={handout} />
 
+      {showsJoinRequests(lesson) ? (
+        <JoinRequests
+          requests={lesson.joinRequests}
+          deciding={decidingJoin}
+          disabled={controller.waits.lesson.waiting}
+          onDecide={(requestId, decision) => controller.decideJoin.mutate({ requestId, decision })}
+        />
+      ) : null}
+
       {/* A number removed in a student's sheet can be put back there; once the sheet is closed, here. */}
       {controller.undo && sheetMode && openId === null ? (
         <Notice
@@ -392,7 +452,7 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
             header={
               <View style={styles.panelHead}>
                 <Text variant="sectionTitle" accessibilityRole="header">
-                  {lesson.group?.name ?? dict.planner.groups.detail.participants}
+                  {dict.planner.homeworkPlans.createForm.studentsLabel}
                 </Text>
                 {kicker ? (
                   <Text variant="small" color="textMuted" tabular testID="lesson-board-kicker">
@@ -402,7 +462,13 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
               </View>
             }
           >
-            {rows}
+            {nobody ? (
+              <Text variant="small" color="textMuted" style={styles.nobodyInPanel} testID="lesson-board-nobody">
+                {dict.schedule.board.noParticipants}
+              </Text>
+            ) : (
+              rows
+            )}
           </Panel>
           {/* Equal panels: the student's numbers, statement, photos and result buttons need the width. */}
           <Panel
@@ -422,7 +488,14 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
         <>
           <View style={styles.section}>
             {kicker ? <SectionCaption testID="lesson-board-kicker">{kicker}</SectionCaption> : null}
-            {single && participants[0] ? (
+            {nobody ? (
+              // An open lesson nobody has signed up for yet.
+              <Card testID="lesson-board-nobody">
+                <Text variant="small" color="textMuted">
+                  {dict.schedule.board.noParticipants}
+                </Text>
+              </Card>
+            ) : single && participants[0] ? (
               // A lesson for one student: no list to pick from, the numbers are right on the page.
               <Card style={styles.singleCard}>
                 <Text variant="sectionTitle" accessibilityRole="header">
@@ -467,6 +540,29 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
           if (addParticipant) controller.addNumber(addParticipant, homeworkNumberId, toExtra);
         }}
       />
+
+      {aiParticipant ? (
+        <AiPickSheet
+          visible={aiFor !== null}
+          hasItems={aiParticipant.items.length > 0}
+          isOpen={lesson.isOpen}
+          studentName={aiParticipant.studentName}
+          onClose={() => setAiFor(null)}
+          onClosed={reopenSheet}
+          onSubmit={(params) => controller.regenerate(aiParticipant.id, params)}
+        />
+      ) : null}
+
+      {lesson.leaderControl ? (
+        <LeadersSheet
+          visible={leadersOpen}
+          control={lesson.leaderControl}
+          saving={controller.leaders.isPending}
+          error={controller.leaders.isError ? errorText(controller.leaders.error, dict.schedule.board.leaderFailed) : null}
+          onClose={() => setLeadersOpen(false)}
+          onSave={(teacherIds) => controller.leaders.mutate(teacherIds)}
+        />
+      ) : null}
 
       <ProgressHistorySheet
         visible={historyFor !== null}
@@ -520,4 +616,5 @@ const useStyles = makeStyles((t) => ({
   // The rows bring their own padding; the head of the class panel lines up with them.
   panelHead: { gap: t.space.xxs, paddingHorizontal: t.space.card, paddingTop: t.space.card },
   classPanel: { gap: 0, paddingTop: t.space.xs, paddingBottom: t.space.sm },
+  nobodyInPanel: { paddingHorizontal: t.space.card, paddingVertical: t.space.md },
 }));

@@ -1,17 +1,19 @@
 import { FlashList } from '@shopify/flash-list';
+import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { View, useWindowDimensions } from 'react-native';
 
+import { errorText, qk, useApi } from '@/api';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { BottomSheet, Button, PressableScale, Text } from '@/ui';
+import { BottomSheet, Button, LoadingState, Notice, PressableScale, Select, Text } from '@/ui';
 
 import { freeTopicNumbers, numberGridColumns } from './drafts-logic';
 
 export type DraftAddSheetProps = {
   visible: boolean;
-  /** Every number of the draft's topic, in the topic's order. */
-  topicNumbers: readonly { id: string; number: string }[];
+  /** The draft's main topic: the one the sheet opens on (the first topic of the bank when null or gone). */
+  defaultTopicId: string | null;
   /** Numbers already in the participant's set: they are not offered. */
   existingIds: readonly string[];
   onClose: () => void;
@@ -24,25 +26,44 @@ export type DraftAddSheetProps = {
 const TILE_MIN_WIDTH = 84;
 /** Share of the window the grid may take; the title and the footer need the rest. */
 const GRID_MAX_SHARE = 0.5;
+/** The shared number bank changes rarely: one read serves every board of the session. */
+const BANK_STALE_MS = 10 * 60 * 1000;
 
 type FreeNumber = { id: string; number: string };
 
 /**
- * "Add a problem" of a draft (docs/spec/05-teacher-lessons-plans.md §1.7 "Manual add"): only numbers of the
- * draft's single topic that are not in the set yet. The site's select + «Добавить» become a grid of number
- * tiles in one sheet: pick a tile (it turns ink, like the current number everywhere else), then add. The
- * sheet says nothing but its title — the grid is the instruction. The student's status is not checked here
+ * "Add a problem" of a draft (docs/spec/05-teacher-lessons-plans.md §1.7 "Manual add"): a number of ANY topic
+ * of the bank (a homework may hold several topics, owner 01.12.2026) that is not in the set yet. The topic
+ * select opens on the draft's main topic; the site's number select + «Добавить» become a grid of number
+ * tiles: pick a tile (it turns ink, like the current number everywhere else), then add. The sheet says
+ * nothing but its title — the grid is the instruction. The student's status is not checked here
  * — a solved number surfaces as a conflict when the homework is assigned.
  *
  * A topic may hold up to 2000 numbers (the `parseNumbersInput` limit), so the grid is virtualised
  * (FlashList in a box of bounded height): mounting every tile at once froze the sheet for seconds.
  */
-export function DraftAddSheet({ visible, topicNumbers, existingIds, onClose, onClosed, onAdd }: DraftAddSheetProps) {
+export function DraftAddSheet({ visible, defaultTopicId, existingIds, onClose, onClosed, onAdd }: DraftAddSheetProps) {
   const styles = useStyles();
   const theme = useTheme();
   const window = useWindowDimensions();
   const { dict, m } = useI18n();
   const common = dict.planner.common;
+  const api = useApi();
+
+  const bank = useQuery({
+    queryKey: qk('planner', 'getNumberBank'),
+    queryFn: () => api.planner.getNumberBank(),
+    enabled: visible,
+    staleTime: BANK_STALE_MS,
+  });
+  const topics = bank.data?.topics;
+  const [pickedTopicId, setPickedTopicId] = useState<string | null>(null);
+  // Pinned once the bank arrives (as in the lesson's add sheet): a refetch that reorders topics must not
+  // switch the grid under the teacher. Closing the sheet resets the pin.
+  const topic =
+    topics?.find((entry) => entry.topicId === pickedTopicId) ?? topics?.find((entry) => entry.topicId === defaultTopicId) ?? topics?.[0];
+  if (visible && topic && topic.topicId !== pickedTopicId) setPickedTopicId(topic.topicId);
+  const topicNumbers = useMemo(() => topic?.numbers ?? [], [topic]);
 
   const free = useMemo(() => freeTopicNumbers(topicNumbers, existingIds), [topicNumbers, existingIds]);
   const [numberId, setNumberId] = useState<string | null>(null);
@@ -95,11 +116,12 @@ export function DraftAddSheet({ visible, topicNumbers, existingIds, onClose, onC
       onClose={onClose}
       onClosed={() => {
         setNumberId(null);
+        setPickedTopicId(null);
         onClosed?.();
       }}
       closeLabel={m.common.actions.close}
       title={dict.planner.lessonManualAdd.label}
-      footer={<Button label={common.add} fullWidth disabled={!picked} onPress={add} testID="draft-add-submit" />}
+      footer={<Button label={common.add} leftIcon="plus" fullWidth disabled={!picked} onPress={add} testID="draft-add-submit" />}
       // The grid scrolls by itself (FlashList), not the sheet.
       scroll={false}
       // Without a ScrollView the body must shrink itself, or it overflows under the footer.
@@ -107,7 +129,33 @@ export function DraftAddSheet({ visible, topicNumbers, existingIds, onClose, onC
       testID="draft-add-sheet"
     >
       <View style={styles.content}>
-        {free.length > 0 ? (
+        {topics ? (
+          <Select
+            accessibilityLabel={common.topic}
+            sheetTitle={common.topic}
+            options={topics.map((entry) => ({ value: entry.topicId, label: entry.topicTitle }))}
+            value={topic?.topicId ?? null}
+            onChange={(next) => {
+              setPickedTopicId(next);
+              setNumberId(null);
+            }}
+            placeholder={common.topic}
+            closeLabel={m.common.actions.close}
+            testID="draft-add-topic"
+          />
+        ) : null}
+        {!topics ? (
+          bank.isError || bank.fetchStatus === 'paused' ? (
+            <Notice
+              tone="error"
+              text={bank.isError ? errorText(bank.error, m.planner.lessonBoard.bankFailed) : m.common.errors.network}
+              action={<Button label={common.retry} size="sm" variant="outline" leftIcon="refresh" loading={bank.isFetching} onPress={() => void bank.refetch()} testID="draft-add-retry" />}
+              testID="draft-add-error"
+            />
+          ) : (
+            <LoadingState variant="spinner" accessibilityLabel={m.planner.lessonBoard.bankLoading} testID="draft-add-loading" />
+          )
+        ) : free.length > 0 ? (
           <>
             <View
               accessibilityRole="radiogroup"

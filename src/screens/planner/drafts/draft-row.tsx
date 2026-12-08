@@ -23,10 +23,10 @@ export type DraftRowProps = {
  * row is pressed.
  */
 export function DraftRow({ plan, now, selected = false, divider, onPress }: DraftRowProps) {
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.homeworkPlans.list;
 
-  const deadline = draftDeadlineCaption(plan, now, locale, m.common.deadline);
+  const deadline = draftDeadlineCaption(plan, now, locale, m.common.deadline, zone);
   const errorsLabel = plan.failedCount > 0 ? format(dict.planner.common.errorsCount, { n: plan.failedCount }) : null;
   const issuedLabel = format(t.issuedOf, { issued: plan.issuedCount, total: plan.participantsCount });
 
@@ -46,7 +46,6 @@ export function DraftRow({ plan, now, selected = false, divider, onPress }: Draf
         format(m.planner.drafts.openDraft, { title: plan.title }),
         // An auto title already names the topic.
         plan.topicTitle && !plan.title.includes(plan.topicTitle) ? plan.topicTitle : null,
-        plan.groupName,
         deadline.text,
         errorsLabel,
         issuedLabel,

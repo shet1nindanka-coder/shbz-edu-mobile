@@ -2,7 +2,9 @@
 // belongs to and in which order. No React, no RN imports — unit-tested in tests/planner-lessons.test.ts.
 import type { DerivedLessonStatus, LessonListItem } from '@/api/types';
 import { deriveLessonStatus } from '@/domain/lesson-status';
-import { isSameMskDay, toEpochMs } from '@/domain/moscow-time';
+import { toEpochMs } from '@/domain/moscow-time';
+import { DEVICE_ZONE, zonedDayKey, type DisplayZone } from '@/domain/time-zone';
+import { format } from '@/lib/i18n';
 
 export type LessonSectionKey = 'today' | 'upcoming' | 'past';
 
@@ -14,17 +16,18 @@ export function lessonDateOf(lesson: Pick<LessonListItem, 'startsAt' | 'createdA
 }
 
 /**
- * Today (same Moscow calendar day as `now`, ascending) → Upcoming (not today, not finished, ascending) →
+ * Today (same calendar day of the device zone as `now`, ascending) → Upcoming (not today, not finished, ascending) →
  * Past (not today, finished, descending). Empty sections are dropped. An unscheduled, never-finished
  * lesson created last week therefore sits in "Upcoming" — as on the site.
  */
-export function groupLessons(lessons: readonly LessonListItem[], now: number): LessonSection[] {
+export function groupLessons(lessons: readonly LessonListItem[], now: number, zone: DisplayZone = DEVICE_ZONE): LessonSection[] {
+  const todayKey = zonedDayKey(now, zone);
   const today: LessonListItem[] = [];
   const upcoming: LessonListItem[] = [];
   const past: LessonListItem[] = [];
 
   for (const lesson of lessons) {
-    if (isSameMskDay(lessonDateOf(lesson), now)) today.push(lesson);
+    if (zonedDayKey(lessonDateOf(lesson), zone) === todayKey) today.push(lesson);
     else if (lesson.status === 'FINISHED') past.push(lesson);
     else upcoming.push(lesson);
   }
@@ -44,9 +47,13 @@ export function groupLessons(lessons: readonly LessonListItem[], now: number): L
   return sections.filter((section) => section.lessons.length > 0);
 }
 
-/** Who the lesson is for on the meta line: the group, or the only student of an individual lesson. */
-export function lessonAudience(lesson: Pick<LessonListItem, 'groupName' | 'soloStudentName'>): string | null {
-  return lesson.groupName ?? lesson.soloStudentName ?? null;
+/**
+ * Who the lesson is for on the meta line: the only student of an individual lesson; an open lesson says how
+ * many signed up (`openLabel` gets `{n}`); nobody else is named.
+ */
+export function lessonAudience(lesson: Pick<LessonListItem, 'soloStudentName' | 'isOpen' | 'participantsCount'>, openLabel?: string): string | null {
+  if (lesson.isOpen) return openLabel ? format(openLabel, { n: lesson.participantsCount }) : null;
+  return lesson.soloStudentName ?? null;
 }
 
 export type LessonChips = {

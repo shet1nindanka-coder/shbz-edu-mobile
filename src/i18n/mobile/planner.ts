@@ -13,7 +13,7 @@ const ru = {
     finishDescription: "Номерам без отметки итог проставится сам. Отменить нельзя.",
     // the one hint of an unscheduled lesson's board (`dict.planner.lessonBoard.noTime`, cut to a line)
     noTime: "Без времени урок не начнётся",
-    // the caption of a student who has not opened the running lesson (the site: «ещё не открыл урок»)
+    // the caption of a student who has not opened the running lesson (the site: «ещё не в классе»)
     notJoined: "не вошёл",
     // «2/7» on the right of a student's row, in words for a screen reader (a bare «2/7» is read as a fraction)
     solvedAria: "решено {done} из {total}",
@@ -26,26 +26,29 @@ const ru = {
     // names of a row's controls out of context (explore by touch, the rotor): every row has the same ones
     resultGroupAria: "Итог урока, {number}",
     resultOptionAria: "{result}, {number}",
-    historyAria: "История статуса, {number}"
+    historyAria: "История статуса, {number}",
+    attendanceFailed: "Не удалось сохранить посещаемость.",
+    // the «−» / «+» of «Сколько номеров добавить» in the AI pick sheet
+    addCountDecrease: "На один меньше",
+    addCountIncrease: "На один больше"
   },
   lessonsList: {
     // the header button; its full name («Составить занятие») is the site's and stays the spoken one
     compose: "Составить",
     empty: "Уроков пока нет",
     openLesson: "Открыть урок «{title}»",
+    // the audience of an open lesson in its row (the site's card says «Занято N из M»; a row has one short caption)
+    signedUp: "записано {n}",
     // names of the figures in the tablet panel of the selected lesson
     results: "Итоги",
     selecting: "Подбор",
     errors: "Ошибки"
   },
   lessonNew: {
-    searchPlaceholder: "Поиск",
-    searchAria: "Поиск группы или ученика",
-    noGroups: "Групп пока нет",
     noStudents: "Учеников пока нет",
     durationDecrease: "Уменьшить на 5 минут",
     durationIncrease: "Увеличить на 5 минут",
-    // the compact start picker of the manual composer: «Начало, МСК» fits next to the duration stepper
+    // the compact start picker of the manual composer: «Начало» fits next to the duration stepper
     start: "Начало",
     // the main button of the manual composer once numbers are ticked: «Составить · 3»
     composeCount: "Составить · {n}",
@@ -70,6 +73,14 @@ const ru = {
   draftBoard: {
     actions: "Действия с черновиком",
     numbersAria: "Номера темы, которых ещё нет в наборе"
+  },
+  schedule: {
+    // the title of the sheet a lesson row opens (its actions: lead, lead too, give up, open the board)
+    actions: "Действия с занятием",
+    capacityDecrease: "Меньше мест",
+    capacityIncrease: "Больше мест",
+    // the right element of a row: places taken of the capacity, «3/10»; said in words by the site's `card.seats`
+    seatsShort: "{taken}/{capacity}"
   }
 };
 
@@ -90,20 +101,21 @@ const en: typeof ru = {
     bankFailed: "Could not load the problem bank.",
     resultGroupAria: "Lesson result, {number}",
     resultOptionAria: "{result}, {number}",
-    historyAria: "Status history, {number}"
+    historyAria: "Status history, {number}",
+    attendanceFailed: "Could not save attendance.",
+    addCountDecrease: "One fewer",
+    addCountIncrease: "One more"
   },
   lessonsList: {
     compose: "Compose",
     empty: "No lessons yet",
     openLesson: "Open lesson “{title}”",
+    signedUp: "{n} signed up",
     results: "Results",
     selecting: "Selection",
     errors: "Errors"
   },
   lessonNew: {
-    searchPlaceholder: "Search",
-    searchAria: "Search for a group or a student",
-    noGroups: "No groups yet",
     noStudents: "No students yet",
     durationDecrease: "Decrease by 5 minutes",
     durationIncrease: "Increase by 5 minutes",
@@ -127,6 +139,12 @@ const en: typeof ru = {
   draftBoard: {
     actions: "Draft actions",
     numbersAria: "Problems of the topic that are not in the set yet"
+  },
+  schedule: {
+    actions: "Lesson actions",
+    capacityDecrease: "Fewer places",
+    capacityIncrease: "More places",
+    seatsShort: "{taken}/{capacity}"
   }
 };
 

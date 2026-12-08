@@ -1,17 +1,19 @@
-import { useQuery } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useEffect, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import { LoadFailure, isWaitingForNetwork } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
+import { format } from '@/lib/i18n';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Avatar, Icon, IconTile, ListCard, ListRow, LoadingState, Notice, Panel, Panels, Screen, SectionCaption, Text, TextField } from '@/ui';
+import { Avatar, Button, Icon, ListCard, ListRow, LoadingState, Notice, Screen, Segmented, Text, TextField } from '@/ui';
 
-import { filterByName } from './new-lesson-logic';
+import { TARGET_SEARCH_DELAY_MS, targetQuery, type TargetState } from './new-lesson-logic';
 
-export type LessonTarget = { groupId: string } | { studentId: string };
+/** Whom an individual lesson is for: the only target since groups are gone (the site: `?studentId=`). */
+export type LessonTarget = { studentId: string };
 
 export type TargetChooserProps = {
   /** Header of the screen. */
@@ -20,19 +22,31 @@ export type TargetChooserProps = {
 };
 
 /**
- * Whom the lesson is for (docs/spec/05-teacher-lessons-plans.md §1.2.a): the teacher's groups and
- * students as two lists of rows — «Группы», «Ученики» — under one search field. A phone stacks the lists;
- * a tablet puts them side by side.
+ * Whom the lesson is for (docs/spec/05-teacher-lessons-plans.md §1.2.a): the students of the platform, scaled
+ * the site's way — the teacher's «Избранные» first, «Все ученики» on the second tab, anyone found by name or
+ * login; 30 at a time with «Показать ещё». A developer has no favorites and sees everyone.
  */
 export function TargetChooser({ header, onPick }: TargetChooserProps) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
   const { dict, m } = useI18n();
-  const names = { groups: dict.planner.groups.list.kicker, students: dict.planner.homeworkPlans.createForm.studentsLabel };
-  const [query, setQuery] = useState('');
+  const s = dict.students.scope;
+  const [state, setState] = useState<TargetState>({ scope: null, q: '', show: null });
+  const [typed, setTyped] = useState('');
 
-  const targets = useQuery({ queryKey: qk('planner', 'getLessonTargets'), queryFn: () => api.planner.getLessonTargets() });
+  // The server searches: ask it once typing pauses, not on every letter.
+  useEffect(() => {
+    const timer = setTimeout(() => setState((prev) => (prev.q === typed ? prev : { ...prev, q: typed, show: null })), TARGET_SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [typed]);
+
+  const query = targetQuery(state);
+  const targets = useQuery({
+    queryKey: qk('planner', 'getLessonTargets', query),
+    queryFn: () => api.planner.getLessonTargets(query),
+    placeholderData: keepPreviousData,
+  });
   const data = targets.data;
   const { refreshing, refresh } = usePullRefresh([targets]);
 
@@ -48,112 +62,77 @@ export function TargetChooser({ header, onPick }: TargetChooserProps) {
     );
   }
 
-  const groups = filterByName(data.groups, query);
-  const students = filterByName(data.students, query);
-  const searching = query.trim() !== '';
+  const searching = state.q.trim() !== '';
+  // Tabs only for a teacher with favorites to switch between (a developer is always answered "all").
+  const showTabs = data.counts.favorites > 0 && !searching;
 
-  const note = (text: string) => (
-    <Text variant="small" color="textMuted" style={styles.note}>
-      {text}
-    </Text>
-  );
-
-  const groupRows =
-    groups.length > 0
-      ? groups.map((group, index) => (
-          <ListRow
-            key={group.id}
-            title={group.name}
-            meta={String(group.membersCount)}
-            accessibilityLabel={`${group.name} · ${group.membersCount}`}
-            left={<IconTile icon="bookUser" tone="quiet" />}
-            divider={index < groups.length - 1}
-            onPress={() => onPick({ groupId: group.id })}
-            testID={`lesson-target-group-${group.id}`}
-          />
-        ))
-      : note(searching && data.groups.length > 0 ? dict.planner.common.nothingFound : m.planner.lessonNew.noGroups);
-
-  const studentRows =
-    students.length > 0
-      ? students.map((student, index) => (
-          <ListRow
-            key={student.id}
-            title={student.name}
-            left={<Avatar name={student.name} tone="neutral" />}
-            divider={index < students.length - 1}
-            onPress={() => onPick({ studentId: student.id })}
-            testID={`lesson-target-student-${student.id}`}
-          />
-        ))
-      : note(searching && data.students.length > 0 ? dict.planner.common.nobodyFound : m.planner.lessonNew.noStudents);
-
-  const top = (
-    <>
+  return (
+    <Screen testID="planner-lesson-new-screen" header={header} onRefresh={refresh} refreshing={refreshing}>
       {targets.isError ? <Notice tone="error" text={errorText(targets.error, m.common.errors.generic)} testID="lesson-targets-refresh-error" /> : null}
       <TextField
-        value={query}
-        onChangeText={setQuery}
-        placeholder={m.planner.lessonNew.searchPlaceholder}
-        accessibilityLabel={m.planner.lessonNew.searchAria}
+        value={typed}
+        onChangeText={setTyped}
+        placeholder={s.searchPlaceholder}
+        accessibilityLabel={s.searchAria}
         autoCorrect={false}
+        autoCapitalize="none"
         returnKeyType="search"
         left={<Icon name="search" size={theme.sizes.icon.md} color="textMuted" />}
         testID="lesson-targets-search"
       />
-    </>
-  );
-
-  if (theme.tablet) {
-    return (
-      <Screen testID="planner-lesson-new-screen" header={header} scroll={false} maxWidth="full">
-        {top}
-        <Panels testID="lesson-targets-list">
-          <Panel
-            padded={false}
-            contentStyle={styles.panelRows}
-            header={
-              <Text variant="sectionTitle" accessibilityRole="header" style={styles.panelHead}>
-                {names.groups}
-              </Text>
-            }
-          >
-            {groupRows}
-          </Panel>
-          <Panel
-            padded={false}
-            contentStyle={styles.panelRows}
-            header={
-              <Text variant="sectionTitle" accessibilityRole="header" style={styles.panelHead}>
-                {names.students}
-              </Text>
-            }
-          >
-            {studentRows}
-          </Panel>
-        </Panels>
-      </Screen>
-    );
-  }
-
-  return (
-    <Screen testID="planner-lesson-new-screen" header={header} onRefresh={refresh} refreshing={refreshing}>
-      {top}
+      {showTabs ? (
+        <Segmented
+          fill
+          accessibilityLabel={s.tabsAria}
+          options={[
+            { value: 'favorites', label: format(s.tabWithCount, { label: s.favorites, n: data.counts.favorites }) },
+            { value: 'all', label: format(s.tabWithCount, { label: s.all, n: data.counts.all }) },
+          ]}
+          value={data.scope}
+          onChange={(scope) => setState((prev) => ({ ...prev, scope, show: null }))}
+          testID="lesson-targets-scope"
+        />
+      ) : null}
       <View style={styles.section} testID="lesson-targets-list">
-        <SectionCaption>{names.groups}</SectionCaption>
-        <ListCard>{groupRows}</ListCard>
-      </View>
-      <View style={styles.section}>
-        <SectionCaption>{names.students}</SectionCaption>
-        <ListCard>{studentRows}</ListCard>
+        {data.students.length > 0 ? (
+          <ListCard>
+            {data.students.map((student, index) => (
+              <ListRow
+                key={student.id}
+                title={student.name}
+                left={<Avatar name={student.name} tone="neutral" />}
+                right={student.favorite ? <Icon name="star" size={theme.sizes.icon.sm} color="textMuted" /> : undefined}
+                divider={index < data.students.length - 1}
+                onPress={() => onPick({ studentId: student.id })}
+                testID={`lesson-target-student-${student.id}`}
+              />
+            ))}
+          </ListCard>
+        ) : (
+          <Text variant="small" color="textMuted" style={styles.note} testID="lesson-targets-empty">
+            {searching ? s.notFoundTitle : m.planner.lessonNew.noStudents}
+          </Text>
+        )}
+        {data.nextShow !== null ? (
+          <>
+            <Text variant="small" color="textMuted" style={styles.note}>
+              {format(s.shownOf, { shown: data.students.length, total: data.total })}
+            </Text>
+            <Button
+              variant="outline"
+              label={s.showMore}
+              loading={targets.isFetching}
+              onPress={() => setState((prev) => ({ ...prev, show: data.nextShow }))}
+              testID="lesson-targets-more"
+            />
+          </>
+        ) : null}
       </View>
     </Screen>
   );
 }
 
 const useStyles = makeStyles((t) => ({
-  section: { gap: t.space.xs },
-  note: { paddingHorizontal: t.space.card, paddingVertical: t.space.md },
-  panelHead: { paddingHorizontal: t.space.card, paddingTop: t.space.card },
-  panelRows: { gap: 0, paddingTop: t.space.xs, paddingBottom: t.space.sm },
+  section: { gap: t.space.sm },
+  note: { paddingHorizontal: t.space.card },
 }));

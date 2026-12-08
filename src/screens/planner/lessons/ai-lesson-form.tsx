@@ -5,13 +5,12 @@ import { errorText } from '@/api';
 import type { LessonNewFormModel } from '@/api/types';
 import { META_LIMITS } from '@/api/types/limits';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
-import { mskToday } from '@/domain/moscow-time';
+import { zonedDayKey } from '@/domain/time-zone';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import {
   Button,
   Card,
-  Checkbox,
   DateTimeField,
   Notice,
   Panel,
@@ -22,14 +21,12 @@ import {
   Text,
   TextArea,
   TextField,
-  useStatusAnnouncement,
   type SelectOption,
 } from '@/ui';
 
 import { useDateTimeLabels } from '@/components/date-time';
 import { DurationStepper } from './duration-stepper';
-import { buildAiLessonInput, checkedMemberIds, currentSpeeds, toggleId } from './new-lesson-logic';
-import { TopicsField } from './topics-field';
+import { buildAiLessonInput } from './new-lesson-logic';
 import { useCreateLesson } from './use-create-lesson';
 
 export type AiLessonFormProps = {
@@ -48,7 +45,8 @@ const NO_SPEED = 0;
 
 /**
  * The AI create form (`TeacherLessonCreateForm`, docs/spec/05-teacher-lessons-plans.md §1.2.d): title,
- * duration, start, topics and a note for AI in one card, the students with their speed in another. Every
+ * duration, start and «Тема и пожелания для ИИ» in one card — the topic is written in words, there is no
+ * topic picker (owner 01.12.2026) — and the student with his speed in another. Every
  * field has one name and no helper line (docs/design/glass-over-paper.md §1a); the note's counter appears
  * when the limit is near.
  * Submitting — the one main button: under the form on a phone, in the header on a tablet, where the two
@@ -58,7 +56,7 @@ const NO_SPEED = 0;
 export function AiLessonForm({ form, header, top }: AiLessonFormProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.lessonCreateForm;
   const dateTimeLabels = useDateTimeLabels();
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -66,22 +64,16 @@ export function AiLessonForm({ form, header, top }: AiLessonFormProps) {
   const [title, setTitle] = useState('');
   const [durationMinutes, setDurationMinutes] = useState<number>(META_LIMITS.lessonDurationMinutes.default);
   const [startsAt, setStartsAt] = useState('');
-  const [topicIds, setTopicIds] = useState<string[]>([]);
   const [teacherNote, setTeacherNote] = useState('');
-  // Only the teacher's own changes are state. The defaults ("all members checked", "speed = profile speed")
-  // are derived from the member list, which is re-read after the form has opened from the cached answer.
-  const [uncheckedIds, setUncheckedIds] = useState<string[]>([]);
-  const [pickedSpeeds, setPickedSpeeds] = useState<Record<string, number | null>>({});
-  const studentIds = checkedMemberIds(form.members, uncheckedIds);
-  const speeds = currentSpeeds(form.members, pickedSpeeds);
+  // `undefined` until the teacher picks: the speed follows the profile, which is re-read after the form has
+  // opened from the cached answer.
+  const [pickedSpeed, setPickedSpeed] = useState<number | null | undefined>(undefined);
+  const member = form.member;
+  const speed = pickedSpeed === undefined ? member.speed : pickedSpeed;
   const [error, setError] = useState<string | null>(null);
 
   const create = useCreateLesson();
   const wait = useRetryWait();
-  const nobodyChecked = studentIds.length === 0;
-  // The inline error appears without moving focus: spoken on both platforms (an Android `alert` role alone
-  // is silent).
-  useStatusAnnouncement(nobodyChecked ? dict.apiPlanner.lessons.selectAtLeastOneStudent : null);
 
   const speedOptions: SelectOption<number>[] = [
     { value: NO_SPEED, label: t.speedNotSet },
@@ -90,10 +82,10 @@ export function AiLessonForm({ form, header, top }: AiLessonFormProps) {
 
   const submit = () => {
     setError(null);
-    create.mutate(buildAiLessonInput({ title, durationMinutes, startsAt, topicIds, teacherNote, studentIds, speeds }, form.groupId), {
+    create.mutate(buildAiLessonInput({ title, durationMinutes, startsAt, teacherNote, studentIds: [member.id], speeds: { [member.id]: speed } }, zone), {
       onError: (failure) => {
         wait.note(failure);
-        // `selectAtLeastOneStudent`, `tooManyStudents`, `invalidStartsAt`, `groupNotFound`, `createFailed`,
+        // `studentNotFound`, `invalidStartsAt`, `createFailed`,
         // `rateLimited`, no network — each arrives with its own localised text.
         setError(errorText(failure, t.createFailed));
         scrollRef.current?.scrollTo({ y: 0, animated: true });
@@ -106,8 +98,9 @@ export function AiLessonForm({ form, header, top }: AiLessonFormProps) {
       label={create.isPending ? t.creating : t.submit}
       size={theme.tablet ? 'md' : 'lg'}
       fullWidth={!theme.tablet}
+      leftIcon="sparkles"
       loading={create.isPending}
-      disabled={nobodyChecked || wait.waiting}
+      disabled={wait.waiting}
       onPress={submit}
       testID="lesson-new-submit"
     />
@@ -124,6 +117,7 @@ export function AiLessonForm({ form, header, top }: AiLessonFormProps) {
     <>
       <TextField
         label={t.titleLabel}
+        placeholder={t.titlePlaceholder}
         value={title}
         onChangeText={setTitle}
         maxLength={META_LIMITS.maxTitleLength}
@@ -135,18 +129,17 @@ export function AiLessonForm({ form, header, top }: AiLessonFormProps) {
       <DurationStepper value={durationMinutes} onChange={setDurationMinutes} accessibilityLabel={t.durationLabel} testID="lesson-new-duration" />
 
       <DateTimeField
-        // The zone is said where a time is entered: it is part of the field's one name.
-        label={`${t.dateTimeLabel}, ${m.common.dateTime.msk}`}
+        // The device wall clock: the time is shown and entered in the user's own zone, never with a suffix.
+        label={t.dateTimeLabel}
         value={startsAt}
         onChange={setStartsAt}
-        today={mskToday()}
+        today={() => zonedDayKey(Date.now(), zone)}
         placeholder=""
         labels={dateTimeLabels}
         locale={locale}
         testID="lesson-new-starts-at"
       />
 
-      <TopicsField topics={form.topics} value={topicIds} onChange={setTopicIds} />
 
       <TextArea
         label={t.noteLabel}
@@ -157,6 +150,7 @@ export function AiLessonForm({ form, header, top }: AiLessonFormProps) {
             </Text>
           ) : undefined
         }
+        placeholder={t.notePlaceholder}
         value={teacherNote}
         onChangeText={setTeacherNote}
         maxLength={META_LIMITS.maxTeacherNoteLength}
@@ -166,36 +160,23 @@ export function AiLessonForm({ form, header, top }: AiLessonFormProps) {
   );
 
   const students = (
-    <>
-      {form.members.map((member) => (
-        <View key={member.id} style={styles.student}>
-          <Checkbox
-            label={member.name}
-            checked={studentIds.includes(member.id)}
-            onChange={() => setUncheckedIds((current) => toggleId(current, member.id))}
-            testID={`lesson-new-student-${member.id}`}
-            style={styles.studentName}
-          />
-          <Select
-            size="xs"
-            options={speedOptions}
-            value={speeds[member.id] ?? NO_SPEED}
-            onChange={(value) => setPickedSpeeds((current) => ({ ...current, [member.id]: value === NO_SPEED ? null : value }))}
-            placeholder={t.speedNotSet}
-            closeLabel={m.common.actions.close}
-            sheetTitle={format(t.speedAria, { name: member.name })}
-            accessibilityLabel={format(t.speedAria, { name: member.name })}
-            testID={`lesson-new-speed-${member.id}`}
-            style={styles.speed}
-          />
-        </View>
-      ))}
-      {nobodyChecked ? (
-        <Text variant="small" color="redText" accessibilityRole="alert">
-          {dict.apiPlanner.lessons.selectAtLeastOneStudent}
-        </Text>
-      ) : null}
-    </>
+    <View style={styles.student}>
+      <Text variant="body" numberOfLines={2} style={styles.studentName}>
+        {member.name}
+      </Text>
+      <Select
+        size="xs"
+        options={speedOptions}
+        value={speed ?? NO_SPEED}
+        onChange={(value) => setPickedSpeed(value === NO_SPEED ? null : value)}
+        placeholder={t.speedNotSet}
+        closeLabel={m.common.actions.close}
+        sheetTitle={format(t.speedAria, { name: member.name })}
+        accessibilityLabel={format(t.speedAria, { name: member.name })}
+        testID={`lesson-new-speed-${member.id}`}
+        style={styles.speed}
+      />
+    </View>
   );
 
   if (theme.tablet) {

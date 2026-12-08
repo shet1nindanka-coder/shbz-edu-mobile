@@ -6,20 +6,30 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { LessonBoardItem, LessonBoardModel, LessonBoardSubmission } from "@/api/types";
 import {
+  aiPickModes,
+  aiPickRequest,
   applyPendingResults,
   availableNumbers,
+  canAiPick,
   hasScheduleMovedOn,
   markParticipantPending,
   minutesAgo,
   needsSchedule,
   nextScheduleRefreshDelay,
+  normalizeAddCount,
   participantLive,
   patchBoardItem,
+  patchParticipant,
   replaceParticipantItems,
   scheduledStatus,
   setIdsOf,
+  showsAttendance,
+  showsJoinRequests,
   splitParts,
+  withLeader,
   withNumber,
+  withoutJoinRequest,
+  withoutLeader,
   withoutNumber,
 } from "@/screens/planner/lessons/board-logic";
 import { handoutFileId, handoutFileName } from "@/components/lessons/handout-file";
@@ -37,6 +47,10 @@ function submission(submittedAt: number, patch: Partial<LessonBoardSubmission> =
     injectionSuspected: false,
     injectionNote: null,
     photoFileIds: [],
+    recognizedAnswer: null,
+    aiComment: null,
+    confidence: null,
+    errorNote: null,
     ...patch,
   };
 }
@@ -55,6 +69,7 @@ function item(id: string, patch: Partial<LessonBoardItem> = {}): LessonBoardItem
     topicTitle: "Тема",
     studentStatus: null,
     submission: null,
+    answerLatex: null,
     ...patch,
   };
 }
@@ -70,7 +85,11 @@ function board(patch: Partial<LessonBoardModel> = {}): LessonBoardModel {
     createdAt: iso(START - 24 * 60 * MINUTE),
     finishedAt: null,
     durationMinutes: 90,
-    group: null,
+    isOpen: false,
+    capacity: null,
+    hasTeacher: true,
+    joinRequests: [],
+    leaderControl: null,
     participants: [
       {
         id: "p1",
@@ -81,10 +100,25 @@ function board(patch: Partial<LessonBoardModel> = {}): LessonBoardModel {
         planGeneratedAt: iso(START - MINUTE),
         planError: "plan-error:failed",
         createdAt: iso(START - 2 * MINUTE),
+        planRequestedAt: iso(START - 2 * MINUTE),
         joinedAt: null,
+        attendance: "UNKNOWN",
         items: [item("1"), item("2", { isExtra: true })],
       },
-      { id: "p2", studentId: "s2", studentName: "Полина", speed: null, planSummary: null, planGeneratedAt: null, planError: null, createdAt: iso(START), joinedAt: null, items: [] },
+      {
+        id: "p2",
+        studentId: "s2",
+        studentName: "Полина",
+        speed: null,
+        planSummary: null,
+        planGeneratedAt: null,
+        planError: null,
+        createdAt: iso(START),
+        planRequestedAt: iso(START),
+        joinedAt: null,
+        attendance: "UNKNOWN",
+        items: [],
+      },
     ],
     aiAvailable: true,
     idleWarnMinutes: 8,
@@ -175,33 +209,39 @@ test("minutesAgo: whole minutes, never negative", () => {
   assert.equal(minutesAgo("nonsense", START), 0);
 });
 
-test("scheduledStatus: follows the schedule, keeps the arrived status without a start", () => {
+test("scheduledStatus: the open window (5 min before … 20 min after), the arrived status without a start", () => {
   const lesson = board({ status: "PLANNED" });
-  assert.equal(scheduledStatus(lesson, START - 1), "PLANNED");
+  assert.equal(scheduledStatus(lesson, START - 5 * MINUTE - 1), "PLANNED");
+  // The lesson opens for work 5 minutes before its start…
+  assert.equal(scheduledStatus(lesson, START - 5 * MINUTE), "ACTIVE");
   assert.equal(scheduledStatus(lesson, START), "ACTIVE");
-  assert.equal(scheduledStatus(lesson, START + 90 * MINUTE), "FINISHED");
+  // …and stays open 20 minutes after its end for late submissions.
+  assert.equal(scheduledStatus(lesson, START + 90 * MINUTE), "ACTIVE");
+  assert.equal(scheduledStatus(lesson, START + 110 * MINUTE), "FINISHED");
   assert.equal(scheduledStatus(board({ startsAt: null, status: "FINISHED" }), START), "FINISHED");
   assert.equal(scheduledStatus(board({ finishedAt: iso(START + 10 * MINUTE) }), START + 11 * MINUTE), "FINISHED");
 });
 
-test("hasScheduleMovedOn: only a forward move of the schedule asks for a re-read", () => {
-  assert.equal(hasScheduleMovedOn(board({ status: "PLANNED" }), START - 1), false);
-  assert.equal(hasScheduleMovedOn(board({ status: "PLANNED" }), START), true);
-  assert.equal(hasScheduleMovedOn(board({ status: "ACTIVE" }), START + 89 * MINUTE), false);
-  assert.equal(hasScheduleMovedOn(board({ status: "ACTIVE" }), START + 90 * MINUTE), true);
-  // The server already says ACTIVE while the local clock is still a moment before the start.
-  assert.equal(hasScheduleMovedOn(board({ status: "ACTIVE" }), START - 500), false);
+test("hasScheduleMovedOn: only a forward move of the open window asks for a re-read", () => {
+  assert.equal(hasScheduleMovedOn(board({ status: "PLANNED" }), START - 6 * MINUTE), false);
+  assert.equal(hasScheduleMovedOn(board({ status: "PLANNED" }), START - 5 * MINUTE), true);
+  assert.equal(hasScheduleMovedOn(board({ status: "ACTIVE" }), START + 109 * MINUTE), false);
+  assert.equal(hasScheduleMovedOn(board({ status: "ACTIVE" }), START + 110 * MINUTE), true);
+  // The server already says ACTIVE while the local clock is still a moment before the window.
+  assert.equal(hasScheduleMovedOn(board({ status: "ACTIVE" }), START - 5 * MINUTE - 500), false);
   assert.equal(hasScheduleMovedOn(board({ status: "FINISHED" }), START + 10 * MINUTE), false);
   assert.equal(hasScheduleMovedOn(board({ status: "PLANNED", startsAt: null }), START + 10 * MINUTE), false);
 });
 
-test("nextScheduleRefreshDelay: the next edge of the schedule plus one second", () => {
-  assert.equal(nextScheduleRefreshDelay(board({ status: "PLANNED" }), START - 10 * MINUTE), 10 * MINUTE + 1000);
-  assert.equal(nextScheduleRefreshDelay(board({ status: "ACTIVE" }), START + 30 * MINUTE), 60 * MINUTE + 1000);
+test("nextScheduleRefreshDelay: the next edge of the open window plus one second", () => {
+  // The window opens 5 minutes before the start.
+  assert.equal(nextScheduleRefreshDelay(board({ status: "PLANNED" }), START - 10 * MINUTE), 5 * MINUTE + 1000);
+  // It closes 20 minutes after the scheduled end (90 min).
+  assert.equal(nextScheduleRefreshDelay(board({ status: "ACTIVE" }), START + 30 * MINUTE), 80 * MINUTE + 1000);
   assert.equal(nextScheduleRefreshDelay(board({ status: "FINISHED" }), START + 30 * MINUTE), null);
   assert.equal(nextScheduleRefreshDelay(board({ startsAt: null, status: "PLANNED" }), START), null);
-  // The schedule has ended but the board still says ACTIVE: nothing to wait for, the tick re-reads it.
-  assert.equal(nextScheduleRefreshDelay(board({ status: "ACTIVE" }), START + 91 * MINUTE), null);
+  // The window has closed but the board still says ACTIVE: nothing to wait for, the tick re-reads it.
+  assert.equal(nextScheduleRefreshDelay(board({ status: "ACTIVE" }), START + 111 * MINUTE), null);
   // Further than a timer can wait (about 24.8 days).
   assert.equal(nextScheduleRefreshDelay(board({ status: "PLANNED", startsAt: iso(START + 40 * 24 * 60 * MINUTE) }), START), null);
 });
@@ -239,4 +279,57 @@ test("applyPendingResults: a board read that predates a mark in flight keeps the
   // Clearing a mark is a pending value too.
   const cleared = applyPendingResults(fresh, { "2": { participantId: "p1", result: null } });
   assert.equal(cleared.participants[0]?.items[1]?.result, null);
+});
+
+test("AI pick: offered while the planner is on, no plan is built and the lesson is not over", () => {
+  assert.equal(canAiPick(board(), false), true);
+  assert.equal(canAiPick(board(), true), false);
+  assert.equal(canAiPick(board({ status: "FINISHED" }), false), false);
+  assert.equal(canAiPick(board({ aiAvailable: false }), false), false);
+  assert.equal(canAiPick(board({ status: "PLANNED" }), false), true);
+});
+
+test("AI pick modes: none for an empty set; a regular lesson has no replace (no «Пересобрать»)", () => {
+  assert.deepEqual(aiPickModes(false, false), []);
+  assert.deepEqual(aiPickModes(false, true), []);
+  assert.deepEqual(aiPickModes(true, false), ["append", "edit"]);
+  assert.deepEqual(aiPickModes(true, true), ["append", "edit", "replace"]);
+});
+
+test("AI pick request: the body the site sends for each mode", () => {
+  // An empty set is picked from the comment alone, whatever the mode.
+  assert.deepEqual(aiPickRequest({ mode: "edit", note: "  логарифмы ", addCount: 3 }, false, false), { teacherNote: "логарифмы" });
+  assert.deepEqual(aiPickRequest({ mode: "append", note: "", addCount: 5 }, true, false), { teacherNote: "", addCount: 5 });
+  assert.deepEqual(aiPickRequest({ mode: "edit", note: "убери 283005", addCount: 3 }, true, false), { teacherNote: "убери 283005", edit: true });
+  // An edit needs the instruction.
+  assert.equal(aiPickRequest({ mode: "edit", note: "   ", addCount: 3 }, true, false), null);
+  assert.deepEqual(aiPickRequest({ mode: "replace", note: "заново", addCount: 3 }, true, true), { teacherNote: "заново" });
+  // A regular lesson never replaces: the mode falls back to appending.
+  assert.deepEqual(aiPickRequest({ mode: "replace", note: "заново", addCount: 3 }, true, false), { teacherNote: "заново", addCount: 3 });
+  assert.equal(normalizeAddCount(0), 1);
+  assert.equal(normalizeAddCount(99), 10);
+  assert.equal(normalizeAddCount(Number.NaN), 3);
+});
+
+test("attendance: shown from the lesson's start; a mark patches one participant", () => {
+  assert.equal(showsAttendance(board({ status: "PLANNED" })), false);
+  assert.equal(showsAttendance(board({ status: "ACTIVE" })), true);
+  assert.equal(showsAttendance(board({ status: "FINISHED" })), true);
+  const patched = patchParticipant(board(), "p2", { attendance: "LATE" });
+  assert.deepEqual(patched.participants.map((participant) => participant.attendance), ["UNKNOWN", "LATE"]);
+});
+
+test("join requests: decided while the lesson runs; a decided one leaves the list", () => {
+  const request = { id: "jr1", studentId: "s9", studentName: "Вера", createdAt: iso(START + MINUTE) };
+  assert.equal(showsJoinRequests(board({ status: "ACTIVE", joinRequests: [request] })), true);
+  assert.equal(showsJoinRequests(board({ status: "PLANNED", joinRequests: [request] })), false);
+  assert.equal(showsJoinRequests(board({ status: "ACTIVE", joinRequests: [] })), false);
+  assert.deepEqual(withoutJoinRequest(board({ joinRequests: [request] }), "jr1").joinRequests, []);
+});
+
+test("leaders: added at the end once; removing the primary makes the next one primary", () => {
+  assert.deepEqual(withLeader(["a"], "b"), ["a", "b"]);
+  assert.deepEqual(withLeader(["a", "b"], "a"), ["a", "b"]);
+  assert.deepEqual(withoutLeader(["a", "b", "c"], "a"), ["b", "c"]);
+  assert.deepEqual(withoutLeader([], "a"), []);
 });

@@ -5,18 +5,16 @@ import { refreshQueries } from '@/services/query';
 
 const AROUND_LESSON_KEYS = [
   qk('planner', 'listLessons'),
+  qk('planner', 'getSchedule'),
   qk('teacherStudents'),
-  qk('groups', 'getGroup'),
-  qk('groups', 'getGroupAttendance'),
-  qk('groups', 'getGroupStatistics'),
 ] as const;
 
 /**
  * Everything besides the lesson board that shows a lesson, its set or its results: the lessons list, the
- * student card (its "Lessons" tab, the number statuses a result mirrors onto, the homework built from
- * them), and the group page (its lessons block, the attendance table and the statistics). Lessons have
- * no realtime event for a delete or a schedule change, so every lesson mutation — on the board or in
- * the list — calls this one helper and no screen is left showing a lesson that is gone.
+ * schedule (open lessons, their places and leaders) and the student card (its "Lessons" tab, the number
+ * statuses a result mirrors onto, the homework built from them). Only open lessons have a realtime event
+ * (`schedule-changed`), so every lesson mutation — on the board, in the list or in the schedule — calls
+ * this one helper and no screen is left showing a lesson that is gone.
  */
 export function invalidateAroundLesson(queryClient: QueryClient): void {
   for (const queryKey of AROUND_LESSON_KEYS) void queryClient.invalidateQueries({ queryKey });

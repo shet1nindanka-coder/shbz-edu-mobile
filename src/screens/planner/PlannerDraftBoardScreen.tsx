@@ -57,7 +57,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.homeworkPlans.board;
   const detail = dict.planner.homeworkPlans.detail;
   const confirm = dict.topics.widgets.confirm;
@@ -122,12 +122,13 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
 
   // The one caption of the board: the topic (unless the title names it) and the deadline, worded like a
   // homework row's — «Логарифмические уравнения · до пятницы». Who has the homework is the rows' check
-  // marks; the group is the title of the list panel on a tablet and the rows themselves on a phone.
+  // marks.
   const deadline = draftDeadlineCaption(
     { deadlineAt: plan.deadlineAt, issuedCount: controller.issuedCount, participantsCount: participants.length },
     now,
     locale,
     m.common.deadline,
+    zone,
   );
   const topic = plan.topicTitle && !plan.title.includes(plan.topicTitle) ? plan.topicTitle : null;
   const kicker = accessibilityLabelOf([topic, deadline.text], ' · ');
@@ -316,7 +317,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
             header={
               <View style={styles.panelHead}>
                 <Text variant="sectionTitle" accessibilityRole="header">
-                  {plan.group?.name ?? dict.planner.groups.detail.participants}
+                  {dict.planner.homeworkPlans.createForm.studentsLabel}
                 </Text>
                 <Text variant="small" color={deadline.attention ? 'redText' : 'textMuted'} tabular testID="draft-board-kicker">
                   {kicker}
@@ -386,7 +387,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
 
       <DraftAddSheet
         visible={addParticipant !== null}
-        topicNumbers={plan.topicNumbers}
+        defaultTopicId={plan.topicId}
         existingIds={addParticipant?.items.map((item) => item.homeworkNumberId) ?? []}
         onClose={() => setAddFor(null)}
         onClosed={() => {

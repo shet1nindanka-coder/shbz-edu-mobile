@@ -3,7 +3,7 @@
 // unit-tested in tests/planner-board.test.ts.
 import type { HomeworkNumberStatus, LessonBankTopic, LessonBoardItem, LessonBoardModel, LessonBoardParticipant, LessonItemResult } from '@/api/types';
 import { computeIdleLevel, computeSpentMinutes, type IdleLevel } from '@/domain/lesson-live';
-import { deriveLessonStatus, MAX_TIMER_DELAY_MS, type DerivedLessonStatus } from '@/domain/lesson-status';
+import { deriveLessonStatus, LESSON_OPEN_AFTER_MS, LESSON_OPEN_BEFORE_MS, MAX_TIMER_DELAY_MS, type DerivedLessonStatus } from '@/domain/lesson-status';
 
 // ───────────────────────────── set ─────────────────────────────
 
@@ -300,14 +300,16 @@ export function minutesLeft(lesson: Pick<LessonBoardModel, 'status' | 'startsAt'
 const SCHEDULE_EDGE_GRACE_MS = 1000;
 
 /**
- * Milliseconds until the board should be re-read because the schedule flips its status (start, then
- * end); `null` when no flip is ahead (no time, finished) or it is further than a timer can wait.
+ * Milliseconds until the board should be re-read because the open window flips its status (it opens 5 minutes
+ * before the start and closes 20 minutes after the end, `deriveLessonStatus`); `null` when no flip is ahead
+ * (no time, finished) or it is further than a timer can wait.
  */
 export function nextScheduleRefreshDelay(lesson: ScheduledLesson, now: number): number | null {
   if (!lesson.startsAt || lesson.status === 'FINISHED') return null;
-  const start = Date.parse(lesson.startsAt);
-  if (!Number.isFinite(start)) return null;
-  const end = start + Math.max(0, lesson.durationMinutes) * 60_000;
+  const scheduledStart = Date.parse(lesson.startsAt);
+  if (!Number.isFinite(scheduledStart)) return null;
+  const start = scheduledStart - LESSON_OPEN_BEFORE_MS;
+  const end = scheduledStart + Math.max(0, lesson.durationMinutes) * 60_000 + LESSON_OPEN_AFTER_MS;
   const edge = now < start ? start : now < end ? end : null;
   if (edge === null) return null;
   const delay = edge - now + SCHEDULE_EDGE_GRACE_MS;
@@ -317,4 +319,91 @@ export function nextScheduleRefreshDelay(lesson: ScheduledLesson, now: number): 
 /** The "no time" banner: an unscheduled lesson that is not finished. */
 export function needsSchedule(lesson: Pick<LessonBoardModel, 'startsAt' | 'status'>): boolean {
   return lesson.startsAt === null && lesson.status !== 'FINISHED';
+}
+
+// ───────────────────────────── AI pick, attendance, join requests, leaders ─────────────────────────────
+
+/** What «Подобрать ИИ» / «Изменить с ИИ» does with the set (the site's `LessonBoardAiPickForm`). */
+export type AiPickMode = 'append' | 'edit' | 'replace';
+
+/** Default and cap of «Сколько номеров добавить» (the site's `DEFAULT_APPEND_PLAN_ITEMS` / `MAX_APPEND_PLAN_ITEMS`). */
+export const AI_APPEND_DEFAULT = 3;
+export const AI_APPEND_MAX = 10;
+
+/**
+ * Whether the student's card offers the AI pick: the planner is on, no plan is being built and the lesson
+ * has not finished. An empty set is picked («Подобрать ИИ»); a set with numbers is appended to or edited on
+ * request («Изменить с ИИ») — a regular lesson has no «Пересобрать» (owner's decision), only an open lesson
+ * may replace the set.
+ */
+export function canAiPick(lesson: Pick<LessonBoardModel, 'aiAvailable' | 'status'>, planPending: boolean): boolean {
+  return lesson.aiAvailable && !planPending && lesson.status !== 'FINISHED';
+}
+
+/** The modes of the switch; none (no switch) while the set is empty — then the pick builds it. */
+export function aiPickModes(hasItems: boolean, isOpen: boolean): AiPickMode[] {
+  if (!hasItems) return [];
+  return isOpen ? ['append', 'edit', 'replace'] : ['append', 'edit'];
+}
+
+/** «Сколько номеров добавить»: a whole number 1..10; anything else falls back to the default. */
+export function normalizeAddCount(value: number): number {
+  if (!Number.isFinite(value)) return AI_APPEND_DEFAULT;
+  return Math.min(AI_APPEND_MAX, Math.max(1, Math.round(value)));
+}
+
+/**
+ * Body of `regenerateParticipant` from the pick form, as the site builds it: an empty set is picked from the
+ * note alone; «Изменить по просьбе» sends `edit: true` (the instruction is required); «Добавить к набору»
+ * sends `addCount`; «Заменить набор» (open lessons only) sends the note alone. `null` — nothing to send
+ * (an edit without an instruction).
+ */
+export function aiPickRequest(
+  input: { mode: AiPickMode; note: string; addCount: number },
+  hasItems: boolean,
+  isOpen: boolean,
+): { teacherNote: string; addCount?: number } | { teacherNote: string; edit: true } | null {
+  const teacherNote = input.note.trim();
+  if (!hasItems) return { teacherNote };
+  const mode = input.mode === 'replace' && !isOpen ? 'append' : input.mode;
+  if (mode === 'edit') return teacherNote ? { teacherNote, edit: true } : null;
+  if (mode === 'append') return { teacherNote, addCount: normalizeAddCount(input.addCount) };
+  return { teacherNote };
+}
+
+/** The attendance chip appears once the lesson has begun (the site: `status !== "PLANNED"`). */
+export function showsAttendance(lesson: Pick<LessonBoardModel, 'status'>): boolean {
+  return lesson.status !== 'PLANNED';
+}
+
+/** One participant patched in the cached board (an optimistic attendance mark). */
+export function patchParticipant(
+  board: LessonBoardModel,
+  participantId: string,
+  patch: Partial<Pick<LessonBoardParticipant, 'attendance'>>,
+): LessonBoardModel {
+  return {
+    ...board,
+    participants: board.participants.map((participant) => (participant.id === participantId ? { ...participant, ...patch } : participant)),
+  };
+}
+
+/** A decided request leaves the list at once; the board re-read brings the admitted student in. */
+export function withoutJoinRequest(board: LessonBoardModel, requestId: string): LessonBoardModel {
+  return { ...board, joinRequests: board.joinRequests.filter((request) => request.id !== requestId) };
+}
+
+/** Join requests are decided only while the lesson runs (the site shows the block on ACTIVE only). */
+export function showsJoinRequests(lesson: Pick<LessonBoardModel, 'status' | 'joinRequests'>): boolean {
+  return lesson.status === 'ACTIVE' && lesson.joinRequests.length > 0;
+}
+
+/** The developer's leaders list after adding a teacher: at the end, once (the first one is the primary). */
+export function withLeader(ids: readonly string[], teacherId: string): string[] {
+  return ids.includes(teacherId) ? [...ids] : [...ids, teacherId];
+}
+
+/** …and after removing one: the next in the list becomes the primary, as on the site. */
+export function withoutLeader(ids: readonly string[], teacherId: string): string[] {
+  return ids.filter((id) => id !== teacherId);
 }

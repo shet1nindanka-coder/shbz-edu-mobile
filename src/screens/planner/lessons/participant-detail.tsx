@@ -37,6 +37,13 @@ export type ParticipantDetailProps = {
   top?: ReactNode;
   /** The result buttons, where they are not a pinned footer (a lesson for one student, right on the page). */
   results?: ReactNode;
+  /** The attendance chip (from the lesson's start). */
+  attendance?: ReactNode;
+  /**
+   * «Подобрать ИИ» (empty set, the main button of the card) / «Изменить с ИИ» (a set with numbers); absent while
+   * a plan is built, on a finished lesson or with the planner off.
+   */
+  aiPick?: { label: string; prominent: boolean; onPress: () => void };
   onUndo: () => void;
   onSelect: (item: LessonBoardItem) => void;
   onRetry: () => void;
@@ -51,7 +58,7 @@ export type ParticipantDetailProps = {
  * mockups `PT-board` — a sheet, `T-board` — the panel next to the class): a state line while the lesson
  * runs («в классе с 17:02», «не вошёл»), the AI-plan state, the AI's summary folded to a line, the grid of
  * the student's number tiles coloured by the lesson result — the main part, then the extra one — and ONE
- * card, of the picked number. "Add a problem" closes the body; the result buttons are the footer of the
+ * card, of the picked number. The AI pick and "Add a problem" close the body; the result buttons are the footer of the
  * sheet / panel (`ItemResultBar`).
  */
 export function ParticipantDetail({
@@ -70,6 +77,8 @@ export function ParticipantDetail({
   undoText,
   top,
   results,
+  attendance,
+  aiPick,
   onUndo,
   onSelect,
   onRetry,
@@ -102,6 +111,8 @@ export function ParticipantDetail({
   return (
     <View style={styles.body} testID={`lesson-participant-${participant.id}`}>
       {top}
+
+      {attendance ? <View style={styles.attendance}>{attendance}</View> : null}
 
       {caption.detail ? (
         <Text variant="small" color={caption.attention ? 'redText' : 'textMuted'} tabular>
@@ -172,16 +183,28 @@ export function ParticipantDetail({
 
       {results}
 
-      <Button
-        label={dict.planner.lessonManualAdd.label}
-        variant="outline"
-        leftIcon="plus"
-        disabled={busy !== undefined || itemsBlocked}
-        loading={busy === 'items'}
-        onPress={onAdd}
-        testID={`lesson-participant-add-${participant.id}`}
-        style={styles.add}
-      />
+      <View style={styles.actions}>
+        {aiPick ? (
+          <Button
+            label={aiPick.label}
+            variant={aiPick.prominent ? 'dark' : 'outline'}
+            leftIcon="sparkles"
+            disabled={busy !== undefined || planBlocked}
+            loading={busy === 'regenerate'}
+            onPress={aiPick.onPress}
+            testID={`lesson-participant-ai-${participant.id}`}
+          />
+        ) : null}
+        <Button
+          label={dict.planner.lessonManualAdd.label}
+          variant="outline"
+          leftIcon="plus"
+          disabled={busy !== undefined || itemsBlocked}
+          loading={busy === 'items'}
+          onPress={onAdd}
+          testID={`lesson-participant-add-${participant.id}`}
+        />
+      </View>
     </View>
   );
 }
@@ -192,5 +215,6 @@ const useStyles = makeStyles((t) => ({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.xs },
   // Three tiles in a row, as in the mockup: a six-digit number with its mark fits a third of a phone sheet.
   tile: { flexGrow: 1, flexBasis: '30%', maxWidth: '31.5%' },
-  add: { alignSelf: 'flex-start' },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm },
+  attendance: { flexDirection: 'row' },
 }));

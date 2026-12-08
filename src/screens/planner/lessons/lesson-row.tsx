@@ -22,20 +22,20 @@ export type LessonRowProps = {
 /**
  * One lesson of the list (docs/spec/05-teacher-lessons-plans.md §1.1 item 4; layout: docs/design/
  * glass-over-paper.md §1 rules 2 – 3, §1a): the title, ONE caption — when and for whom («17 нояб., 12:00 ·
- * 8А») — and one mark on the right, only when there is something to notice: the count of failed plans in
+ * Илья Смирнов», an open lesson: «записано 3») — and one mark on the right, only when there is something to notice: the count of failed plans in
  * red, «Идёт» for the lesson that is going on, a spinner while the AI still selects. The words behind the
  * marks («ошибок: 2», «подбор идёт 1 / 3») are the row's accessible name. The whole row is pressed; the
  * lesson's actions live on its board.
  */
 export function LessonRow({ lesson, today, now, selected = false, divider, onPress }: LessonRowProps) {
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const theme = useTheme();
   const common = dict.planner.common;
   const chips = lessonChips(lesson);
 
   // An unscheduled lesson is listed by its creation time: that is a date, never «сегодня в 14:32».
-  const when = today && lesson.startsAt ? formatClockTime(lesson.startsAt, locale) : rowDateTime(lessonDateOf(lesson), now, locale);
-  const caption = accessibilityLabelOf([when, lessonAudience(lesson)], ' · ');
+  const when = today && lesson.startsAt ? formatClockTime(lesson.startsAt, locale, zone) : rowDateTime(lessonDateOf(lesson), now, locale, zone);
+  const caption = accessibilityLabelOf([when, lessonAudience(lesson, m.planner.lessonsList.signedUp)], ' · ');
   const errors = chips.errors !== null ? format(common.errorsCount, { n: chips.errors }) : null;
   const selecting = chips.selecting ? format(dict.planner.lessonsList.selectionInProgress, chips.selecting) : null;
   const active = lesson.status === 'ACTIVE' ? dict.planner.lessonStatus.ACTIVE : null;
@@ -52,7 +52,7 @@ export function LessonRow({ lesson, today, now, selected = false, divider, onPre
   return (
     <ListRow
       title={lesson.title}
-      // «Занятие группы · Логарифмические уравнения»: the topic at the end tells two lessons apart.
+      // «Математика, суббота 18:00»: a long own title gets a second line.
       titleLines={2}
       subtitle={caption}
       right={right}

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { errorText, isNotFoundError, qk, useApi } from '@/api';
-import type { LessonBoardItem, LessonBoardModel, LessonBoardParticipant, LessonItemResult } from '@/api/types';
+import type { AttendanceStatus, JoinDecision, LessonBoardItem, LessonBoardModel, LessonBoardParticipant, LessonItemResult, ParticipantPlanRequest } from '@/api/types';
 import { POLLING } from '@/api/types/limits';
 import { notePlanRequested, planRequestedAtOf } from '@/components/lessons';
 import { useRetryWait } from '@/components/retry-wait';
@@ -21,10 +21,12 @@ import {
   markParticipantPending,
   nextScheduleRefreshDelay,
   patchBoardItem,
+  patchParticipant,
   replaceParticipantItems,
   setIdsOf,
   type PendingResults,
   withNumber,
+  withoutJoinRequest,
   withoutNumber,
   type SetIds,
 } from './board-logic';
@@ -49,8 +51,9 @@ export function useLessonBoard(lessonId: string) {
   const queryClient = useQueryClient();
   const navigation = useAppNavigation();
   const stillHere = useStillHere();
-  const { dict } = useI18n();
+  const { dict, m } = useI18n();
   const t = dict.planner.lessonBoard;
+  const sb = dict.schedule.board;
   const boardKey = qk('planner', 'getLessonBoard', lessonId);
 
   // Result marks in flight: every board read is shown with them on top until their requests settle.
@@ -116,7 +119,7 @@ export function useLessonBoard(lessonId: string) {
     [queryClient, lessonId],
   );
 
-  /** Everything else that shows this lesson: the list, the student card's "Lessons" tab, the group page. */
+  /** Everything else that shows this lesson: the list, the schedule, the student card's "Lessons" tab. */
   const invalidateAround = useCallback(() => invalidateAroundLesson(queryClient), [queryClient]);
 
   const fail = useCallback(
@@ -165,8 +168,8 @@ export function useLessonBoard(lessonId: string) {
   }, [polling, participants, statusData, statusUpdatedAt, boardUpdatedAt, boardFetching, refreshBoard]);
 
   // A plan that arrived or failed (seen by the poll, a realtime refresh or a refetch on focus) also changes
-  // the lessons list's «подбор идёт», the student card's lessons tab and the group pages.
-  // A plan that arrived or failed is a server-side change: re-read around it without cancelling a read in flight.
+  // the lessons list's «подбор идёт», the schedule and the student card's lessons tab. It is a server-side
+  // change: re-read around it without cancelling a read in flight.
   const refreshAround = useCallback(() => refreshAroundLesson(queryClient), [queryClient]);
   usePlanProgressObservers(participants, refreshAround);
 
@@ -294,24 +297,76 @@ export function useLessonBoard(lessonId: string) {
   );
 
   const regenerate = useMutation({
-    mutationFn: (participantId: string) => api.planner.regenerateParticipant(lessonId, participantId),
-    onMutate: (participantId) => {
+    mutationFn: (input: { participantId: string; params?: ParticipantPlanRequest }) =>
+      api.planner.regenerateParticipant(lessonId, input.participantId, input.params),
+    onMutate: (input) => {
       setNotice(null);
-      setBusyFor(participantId, 'regenerate');
+      setBusyFor(input.participantId, 'regenerate');
     },
-    onSuccess: (accepted, participantId) => {
-      // The stale timer restarts from the moment the server accepted the retry.
-      notePlanRequested(participantId, accepted.planRequestedAt);
-      patchBoard((current) => markParticipantPending(current, participantId));
+    onSuccess: (accepted, input) => {
+      // The stale timer restarts from the moment the server accepted the request. `alreadyRunning`: a pick of
+      // this student is already in flight — nothing new was queued, the board just waits for that one.
+      notePlanRequested(input.participantId, accepted.planRequestedAt);
+      patchBoard((current) => markParticipantPending(current, input.participantId));
       void queryClient.invalidateQueries({ queryKey: qk('planner', 'listLessons') });
     },
     onError: (error) => {
       planWait.note(error);
-      // `participantNotFound`, `homeworkAlreadyIssued`, `budgetExhausted`, `plannerUnavailable`, `queueFull`:
-      // the previous set and error stay as they are.
+      // `participantNotFound`, `budgetExhausted`, `plannerUnavailable`, `queueFull`, `setFull`,
+      // `editInstructionRequired`, `editNeedsItems`: the previous set and error stay as they are.
       fail(error, t.regenerateFailed);
     },
-    onSettled: (_result, _error, participantId) => setBusyFor(participantId, null),
+    onSettled: (_result, _error, input) => setBusyFor(input.participantId, null),
+  });
+
+  // The attendance chip cycles at once; a refused mark goes back and says so.
+  const attendance = useMutation({
+    mutationFn: (input: { participantId: string; value: AttendanceStatus; previous: AttendanceStatus }) =>
+      api.planner.setAttendance(lessonId, input.participantId, input.value),
+    onMutate: (input) => {
+      setNotice(null);
+      patchBoard((current) => patchParticipant(current, input.participantId, { attendance: input.value }));
+    },
+    onSuccess: (saved, input) => {
+      patchBoard((current) => patchParticipant(current, input.participantId, { attendance: saved.attendance }));
+      void queryClient.invalidateQueries({ queryKey: qk('teacherStudents') });
+    },
+    onError: (error, input) => {
+      patchBoard((current) => patchParticipant(current, input.participantId, { attendance: input.previous }));
+      setNotice({ tone: 'error', text: errorText(error, m.planner.lessonBoard.attendanceFailed) });
+    },
+  });
+
+  // «Пустить» / «Отказать» of a late student's request (open lessons, while the lesson runs).
+  const decideJoin = useMutation({
+    mutationFn: (input: { requestId: string; decision: JoinDecision }) => api.planner.decideJoinRequest(lessonId, input.requestId, input.decision),
+    onMutate: () => setNotice(null),
+    onSuccess: (_result, input) => {
+      patchBoard((current) => withoutJoinRequest(current, input.requestId));
+      // An admitted student is a new participant: the board and the schedule's seats are re-read.
+      void refetchBoard();
+      invalidateAround();
+    },
+    onError: (error) => {
+      lessonWait.note(error);
+      // `joinRequestNotFound`, `joinRequestDecided`, `lessonEnded`, `noSeatsLeft`, `joinDecisionFailed`.
+      fail(error, sb.joinDecisionFailed);
+    },
+  });
+
+  // The developer's «Ведущие» (`PUT …/teacher` with the whole list; the first is the primary).
+  const leaders = useMutation({
+    mutationFn: (teacherIds: string[]) => api.planner.setLessonLeaders(lessonId, teacherIds),
+    onMutate: () => setNotice(null),
+    onSuccess: () => {
+      void refetchBoard();
+      invalidateAround();
+    },
+    onError: (error) => {
+      lessonWait.note(error);
+      // `tooManyLeaders`, `teacherNotFound`, `lessonNotFound`, `leadFailed`.
+      fail(error, sb.leaderFailed);
+    },
   });
 
   const markResult = useMutation({
@@ -431,7 +486,11 @@ export function useLessonBoard(lessonId: string) {
     waits: { plan: planWait, items: itemsWait, result: resultWait, lesson: lessonWait },
     removeItem,
     addNumber,
-    regenerate: (participantId: string) => regenerate.mutate(participantId),
+    /** Without `params` — «Повторить» of a failed plan; with them — the AI pick form of the student's card. */
+    regenerate: (participantId: string, params?: ParticipantPlanRequest) => regenerate.mutate({ participantId, params }),
+    attendance,
+    decideJoin,
+    leaders,
     markResult: (participantId: string, itemId: string, result: LessonItemResult | null) => markResult.mutate({ participantId, itemId, result }),
     schedule,
     finish,

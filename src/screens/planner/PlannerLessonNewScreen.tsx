@@ -27,14 +27,14 @@ export type PlannerLessonNewScreenProps = ScreenParams['planner.lessonNew'] & {
 type ComposeMode = 'ai' | 'manual';
 
 /**
- * `planner.lessonNew` (docs/spec/05-teacher-lessons-plans.md §1.2). Three modes by the route params:
- * neither id — choose a group or a student; `groupId` — the AI form for the group; `studentId` — an
- * individual lesson with the "AI selection / pick manually" switch.
+ * `planner.lessonNew` (docs/spec/05-teacher-lessons-plans.md §1.2). Two modes by the route params: no id —
+ * choose a student; `studentId` — the individual lesson with the "AI selection / pick manually" switch. A
+ * lesson for several students is an open lesson of the schedule (there are no groups).
  */
-export function PlannerLessonNewScreen({ groupId, studentId, onInnerStepChange }: PlannerLessonNewScreenProps) {
+export function PlannerLessonNewScreen({ studentId, onInnerStepChange }: PlannerLessonNewScreenProps) {
   const { dict, m } = useI18n();
   const t = dict.planner.lessonNew;
-  const routeTarget: LessonTarget | null = groupId ? { groupId } : studentId ? { studentId } : null;
+  const routeTarget: LessonTarget | null = studentId ? { studentId } : null;
   // A target picked on the chooser lives in the screen: "back" returns to the chooser, not to the list.
   const [picked, setPicked] = useState<LessonTarget | null>(null);
   const target = routeTarget ?? picked;
@@ -60,7 +60,7 @@ export function PlannerLessonNewScreen({ groupId, studentId, onInnerStepChange }
   return (
     <LessonForm
       // A different target is a different form: its fields must not survive the change.
-      key={'groupId' in target ? `group-${target.groupId}` : `student-${target.studentId}`}
+      key={target.studentId}
       target={target}
       onBack={pickedHere ? () => setPicked(null) : undefined}
     />
@@ -86,12 +86,11 @@ function LessonForm({ target, onBack }: { target: LessonTarget; onBack?: () => v
   // `null` until the teacher touches the switch: the initial mode follows AI availability.
   const [chosenMode, setChosenMode] = useState<ComposeMode | null>(null);
 
-  const studentMode = data !== undefined && data.mode === 'student' && data.composeTopics !== null;
-  const mode: ComposeMode = !studentMode ? 'ai' : chosenMode === 'manual' || !data.aiAvailable ? 'manual' : (chosenMode ?? 'ai');
+  const mode: ComposeMode = !data ? 'ai' : chosenMode === 'manual' || !data.aiAvailable ? 'manual' : (chosenMode ?? 'ai');
 
   // An individual lesson is composed in one of two ways: the switch belongs to the header, as the tabs of
   // any detail screen do — next to the title on a tablet, in a row of its own under it on a phone.
-  const modeSwitch = studentMode ? (
+  const modeSwitch = data ? (
     <Segmented
       fill={!theme.tablet}
       accessibilityLabel={compose.modeAria}
@@ -127,7 +126,7 @@ function LessonForm({ target, onBack }: { target: LessonTarget; onBack?: () => v
   );
 
   if (!data) {
-    // `404 groupNotFound` / `404 studentNotFound`: the group or the student is gone, or belongs to someone else.
+    // `404 studentNotFound`: the student is gone.
     if (form.isError && isNotFoundError(form.error)) {
       const description = errorText(form.error, dict.shells.notFoundDescription);
       // Opened from the route: the shell's 404 page. Picked on the chooser: the route has turned the iOS back
@@ -167,9 +166,8 @@ function LessonForm({ target, onBack }: { target: LessonTarget; onBack?: () => v
       </>
     ) : null;
 
-  const student = data.members[0];
-  if (mode === 'manual' && studentMode && student && data.composeTopics) {
-    return <ManualCompose studentId={student.id} topics={data.composeTopics} header={header} top={top} />;
+  if (mode === 'manual') {
+    return <ManualCompose studentId={data.member.id} topics={data.composeTopics} header={header} top={top} />;
   }
   return <AiLessonForm form={data} header={header} top={top} />;
 }

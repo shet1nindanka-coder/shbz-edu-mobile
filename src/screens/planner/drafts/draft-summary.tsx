@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import type { HomeworkPlanListItem } from '@/api/types';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { MetricPill, Text, accessibilityLabelOf } from '@/ui';
+import { MetricPill, Text } from '@/ui';
 
 import { draftDeadlineCaption } from './drafts-logic';
 
@@ -14,19 +14,19 @@ export type DraftSummaryProps = {
 };
 
 /**
- * The selected draft in the panel next to the list (tablet): its title, what it is about (topic, group),
+ * The selected draft in the panel next to the list (tablet): its title, what it is about (its topic),
  * the deadline, and what the list knows of its state as figures with a one-word name — issued, the AI
  * selection, failed plans (red). Only facts of the list item: the sets themselves live on the draft's board.
  */
 export function DraftSummary({ plan, now }: DraftSummaryProps) {
   const styles = useStyles();
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const names = m.planner.lessonsList;
   const doneOf = m.common.numbers.doneOf;
 
   // An auto title («ДЗ по теме «…» до …») already names the topic.
-  const about = accessibilityLabelOf([plan.topicTitle && !plan.title.includes(plan.topicTitle) ? plan.topicTitle : null, plan.groupName], ' · ');
-  const deadline = draftDeadlineCaption(plan, now, locale, m.common.deadline);
+  const about = plan.topicTitle && !plan.title.includes(plan.topicTitle) ? plan.topicTitle : null;
+  const deadline = draftDeadlineCaption(plan, now, locale, m.common.deadline, zone);
 
   return (
     <View style={styles.block} testID={`draft-summary-${plan.id}`}>

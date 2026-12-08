@@ -6,17 +6,17 @@ import { errorText, qk, useApi } from '@/api';
 import type { CreateHomeworkPlanInput, HomeworkPlanNewModel } from '@/api/types';
 import { META_LIMITS } from '@/api/types/limits';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
-import { mskToday } from '@/domain/moscow-time';
+import { zonedDayKey } from '@/domain/time-zone';
 import { format, plural, useI18n } from '@/i18n';
 import { useAppNavigation, useStillHere } from '@/navigation';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Card, Checkbox, DateTimeField, Notice, Panel, Panels, Screen, SectionCaption, Select, Text, TextArea, useStatusAnnouncement } from '@/ui';
+import { Button, Card, Checkbox, DateTimeField, Notice, Panel, Panels, Screen, SectionCaption, Text, TextArea, useStatusAnnouncement } from '@/ui';
 
 import { DurationStepper } from '../lessons/duration-stepper';
 import { checkedMemberIds, toggleId } from '../lessons/new-lesson-logic';
 import { useDateTimeLabels } from '@/components/date-time';
 import { useNowTick } from '@/services/clock';
-import { buildDraftInput, draftBudget, initialTopicId, validateDraftForm, type DraftFormProblem } from './drafts-logic';
+import { buildDraftInput, draftBudget, validateDraftForm, type DraftFormProblem } from './drafts-logic';
 
 export type DraftFormProps = {
   form: HomeworkPlanNewModel;
@@ -28,8 +28,9 @@ export type DraftFormProps = {
 
 /**
  * The homework-draft create form (`TeacherHomeworkPlanCreateForm`, docs/spec/05-teacher-lessons-plans.md
- * §1.6): exactly one topic, the date of the next lesson (it becomes the deadline), minutes per day, a note
- * for AI in one card, the students in another. There is no title field. Every field has one name and no
+ * §1.6): the date of the next lesson (it becomes the deadline), minutes per day and «Тема и пожелания для ИИ»
+ * in one card — the topic is written in words, never picked (owner 01.12.2026) — the students in another.
+ * There is no title field: the draft is named «ДЗ · Тема» by the pick. Every field has one name and no
  * helper line (docs/design/glass-over-paper.md §1a): the volume the AI gets is a formula next to the
  * minutes, the note's counter appears when the limit is near. Submitting — the one main button:
  * under the form on a phone, in the header on a tablet, where the two cards stand side by side — creates
@@ -43,15 +44,13 @@ export function DraftForm({ form, header, top }: DraftFormProps) {
   const queryClient = useQueryClient();
   const navigation = useAppNavigation();
   const stillHere = useStillHere();
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.homeworkPlans.createForm;
   const dateTimeLabels = useDateTimeLabels();
   const scrollRef = useRef<ScrollViewInstance>(null);
 
-  // Only the teacher's own choices are state. The defaults (the lesson's dominant topic, "all members
-  // checked") are derived from the form data, which is re-read after the form has opened from the cache.
-  const [pickedTopicId, setPickedTopicId] = useState<string | null>(null);
-  const topicId = pickedTopicId && form.topics.some((topic) => topic.id === pickedTopicId) ? pickedTopicId : initialTopicId(form);
+  // Only the teacher's own choices are state. The default ("all members checked") is derived from the form
+  // data, which is re-read after the form has opened from the cache.
   const [deadlineAt, setDeadlineAt] = useState('');
   const [dailyMinutes, setDailyMinutes] = useState<number>(META_LIMITS.homeworkDailyMinutes.default);
   const [teacherNote, setTeacherNote] = useState('');
@@ -68,7 +67,7 @@ export function DraftForm({ form, header, top }: DraftFormProps) {
   // The inline error appears without moving focus: spoken on both platforms (an Android `alert` role alone
   // is silent).
   useStatusAnnouncement(nobodyChecked ? dict.apiPlanner.lessons.selectAtLeastOneStudent : null);
-  const budget = draftBudget(dailyMinutes, deadlineAt, now);
+  const budget = draftBudget(dailyMinutes, deadlineAt, now, zone);
 
   const create = useMutation({
     mutationFn: (input: CreateHomeworkPlanInput) => api.planner.createHomeworkPlan(input),
@@ -81,7 +80,7 @@ export function DraftForm({ form, header, top }: DraftFormProps) {
     onError: (failure) => {
       wait.note(failure);
       // `topicAndDeadlineRequired` (also a deadline that is not in the future), `selectAtLeastOneStudent`,
-      // `tooManyStudents`, `groupNotFound`, `topicNotFound`, `createFailed`, `rateLimited`, no network —
+      // `tooManyStudents`, `lessonNotFound`, `studentNotFound`, `createFailed`, `rateLimited`, no network —
       // each arrives with its own localised text.
       setError(errorText(failure, t.createFailed));
       scrollRef.current?.scrollTo({ y: 0, animated: true });
@@ -90,13 +89,13 @@ export function DraftForm({ form, header, top }: DraftFormProps) {
 
   const submit = () => {
     setError(null);
-    const found = validateDraftForm({ topicId, deadlineAt });
+    const found = validateDraftForm({ deadlineAt });
     setProblem(found);
     if (found) {
       scrollRef.current?.scrollTo({ y: 0, animated: true });
       return;
     }
-    create.mutate(buildDraftInput({ topicId, deadlineAt, dailyMinutes, teacherNote, studentIds: checkedIds }, form));
+    create.mutate(buildDraftInput({ deadlineAt, dailyMinutes, teacherNote, studentIds: checkedIds }, form, zone));
   };
 
   const submitButton = (
@@ -104,6 +103,7 @@ export function DraftForm({ form, header, top }: DraftFormProps) {
       label={create.isPending ? t.creating : t.submit}
       size={theme.tablet ? 'md' : 'lg'}
       fullWidth={!theme.tablet}
+      leftIcon="sparkles"
       loading={create.isPending}
       disabled={nobodyChecked || wait.waiting}
       onPress={submit}
@@ -120,29 +120,15 @@ export function DraftForm({ form, header, top }: DraftFormProps) {
 
   const fields = (
     <>
-      <Select
-        label={t.topicLabel}
-        options={form.topics.map((topic) => ({ value: topic.id, label: topic.title }))}
-        value={topicId}
-        onChange={(next) => {
-          setPickedTopicId(next);
-          if (problem === 'pickTopic') setProblem(null);
-        }}
-        placeholder=""
-        closeLabel={m.common.actions.close}
-        error={problem === 'pickTopic' ? t.pickTopic : null}
-        testID="draft-new-topic"
-      />
-
       <DateTimeField
-        // The zone is said where a time is entered: it is part of the field's one name.
-        label={`${t.nextLessonLabel}, ${m.common.dateTime.msk}`}
+        // The device wall clock: the time is shown and entered in the user's own zone, never with a suffix.
+        label={t.nextLessonLabel}
         value={deadlineAt}
         onChange={(next) => {
           setDeadlineAt(next);
           if (problem === 'pickDeadline' && next) setProblem(null);
         }}
-        today={mskToday()}
+        today={() => zonedDayKey(Date.now(), zone)}
         placeholder=""
         labels={dateTimeLabels}
         locale={locale}
@@ -174,6 +160,7 @@ export function DraftForm({ form, header, top }: DraftFormProps) {
             </Text>
           ) : undefined
         }
+        placeholder={t.notePlaceholder}
         value={teacherNote}
         onChangeText={setTeacherNote}
         maxLength={META_LIMITS.maxTeacherNoteLength}

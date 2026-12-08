@@ -19,7 +19,6 @@ import {
   freeTopicNumbers,
   idsWith,
   idsWithout,
-  initialTopicId,
   issueOutcomeOf,
   issueStampSignature,
   markDraftParticipantPending,
@@ -31,6 +30,11 @@ import {
 } from "@/screens/planner/drafts/drafts-logic";
 import { getMobileDictionary } from "@/i18n/mobile";
 import { planSignature, statusRowsOnBoard } from "@/screens/planner/shared/plan-state";
+import { fixedOffsetZone } from "@/domain/time-zone";
+
+// Days and times are the device's own (92 R16/R20); the tests pin the device to Moscow (UTC+3) or to UTC.
+const MSK = fixedOffsetZone(180);
+const UTC = fixedOffsetZone(0);
 
 const NOW = Date.parse("2026-11-16T12:00:00.000Z"); // 15:00 Moscow
 const iso = (offsetMs: number) => new Date(NOW + offsetMs).toISOString();
@@ -70,11 +74,9 @@ const boardOf = (participants: HomeworkPlanParticipant[]): HomeworkPlanBoardMode
   topicTitle: "Topic",
   deadlineAt: iso(5 * DAY),
   daysUntilDeadline: 5,
-  group: null,
   sourceLesson: null,
   aiAvailable: true,
   participants,
-  topicNumbers: [],
 });
 
 // ───────────────────────────── list ─────────────────────────────
@@ -94,42 +96,26 @@ test("sortDrafts: newest first, stable by id, input untouched", () => {
 
 // ───────────────────────────── new draft ─────────────────────────────
 
-test("draftSourceOf: lesson first (optionally narrowed to a student), then group, then student; none → null", () => {
+test("draftSourceOf: lesson first (optionally narrowed to a student), then a student; none → null", () => {
   assert.deepEqual(draftSourceOf({ lessonId: "les_1" }), { lessonId: "les_1" });
   assert.deepEqual(draftSourceOf({ lessonId: "les_1", studentId: "usr_1" }), { lessonId: "les_1", studentId: "usr_1" });
-  assert.deepEqual(draftSourceOf({ lessonId: "les_1", groupId: "grp_1" }), { lessonId: "les_1" });
-  assert.deepEqual(draftSourceOf({ groupId: "grp_1", studentId: "usr_1" }), { groupId: "grp_1" });
   assert.deepEqual(draftSourceOf({ studentId: "usr_1" }), { studentId: "usr_1" });
   assert.equal(draftSourceOf({}), null);
-  assert.equal(draftSourceOf({ lessonId: "  ", groupId: "" }), null);
+  assert.equal(draftSourceOf({ lessonId: "  ", studentId: "" }), null);
 });
 
 test("draftSourceKey: different sources have different keys", () => {
   const keys = [
     draftSourceKey({ lessonId: "x" }),
     draftSourceKey({ lessonId: "x", studentId: "s" }),
-    draftSourceKey({ groupId: "x" }),
     draftSourceKey({ studentId: "x" }),
   ];
   assert.equal(new Set(keys).size, keys.length);
 });
 
-test("initialTopicId: the lesson's dominant topic, else the first topic, else nothing", () => {
-  const topics = [
-    { id: "t1", title: "One" },
-    { id: "t2", title: "Two" },
-  ];
-  assert.equal(initialTopicId({ defaultTopicId: "t2", topics }), "t2");
-  assert.equal(initialTopicId({ defaultTopicId: null, topics }), "t1");
-  // A default that is no longer in the bank falls back to the first topic.
-  assert.equal(initialTopicId({ defaultTopicId: "gone", topics }), "t1");
-  assert.equal(initialTopicId({ defaultTopicId: null, topics: [] }), null);
-});
-
-test("validateDraftForm: topic first, then the deadline", () => {
-  assert.equal(validateDraftForm({ topicId: null, deadlineAt: "" }), "pickTopic");
-  assert.equal(validateDraftForm({ topicId: "t1", deadlineAt: "" }), "pickDeadline");
-  assert.equal(validateDraftForm({ topicId: "t1", deadlineAt: "2026-11-20T18:00" }), null);
+test("validateDraftForm: only the deadline is required (the topic is written in the comment)", () => {
+  assert.equal(validateDraftForm({ deadlineAt: "" }), "pickDeadline");
+  assert.equal(validateDraftForm({ deadlineAt: "2026-11-20T18:00" }), null);
 });
 
 test("clampDailyMinutes: 15..240, default 60 for garbage", () => {
@@ -139,34 +125,32 @@ test("clampDailyMinutes: 15..240, default 60 for garbage", () => {
   assert.equal(clampDailyMinutes(Number.NaN), 60);
 });
 
-test("buildDraftInput: Moscow wall clock → ISO instant, optional fields only when present", () => {
-  const state = { topicId: "t1", deadlineAt: "2026-11-20T18:00", dailyMinutes: 45, teacherNote: "  без параметров  ", studentIds: ["a", "b"] };
-  assert.deepEqual(buildDraftInput(state, { defaultTitle: "", groupId: null, sourceLessonId: null }), {
-    topicId: "t1",
+test("buildDraftInput: device wall clock → ISO instant, no title and no topic, the source lesson when present", () => {
+  const state = { deadlineAt: "2026-11-20T18:00", dailyMinutes: 45, teacherNote: "  логарифмы, без параметров  ", studentIds: ["a", "b"] };
+  assert.deepEqual(buildDraftInput(state, { sourceLessonId: null }, MSK), {
     deadlineAt: "2026-11-20T15:00:00.000Z",
-    teacherNote: "без параметров",
+    teacherNote: "логарифмы, без параметров",
     dailyMinutes: 45,
     studentIds: ["a", "b"],
   });
-  assert.deepEqual(buildDraftInput(state, { defaultTitle: " ДЗ по итогам «Урок» ", groupId: "grp_1", sourceLessonId: "les_1" }), {
-    topicId: "t1",
-    deadlineAt: "2026-11-20T15:00:00.000Z",
-    title: "ДЗ по итогам «Урок»",
-    teacherNote: "без параметров",
+  assert.deepEqual(buildDraftInput(state, { sourceLessonId: "les_1" }, UTC), {
+    deadlineAt: "2026-11-20T18:00:00.000Z",
+    teacherNote: "логарифмы, без параметров",
     dailyMinutes: 45,
     sourceLessonId: "les_1",
-    groupId: "grp_1",
     studentIds: ["a", "b"],
   });
 });
 
 test("draftBudget: minutes × days until the deadline, days clamped to 1..60; nothing without a future deadline", () => {
-  assert.equal(draftBudget(60, "", NOW), null);
-  assert.equal(draftBudget(60, "2026-11-16T14:00", NOW), null); // 14:00 Moscow is in the past
-  assert.deepEqual(draftBudget(60, "2026-11-16T20:00", NOW), { days: 1, minutes: 60, total: 60 });
-  assert.deepEqual(draftBudget(45, "2026-11-21T15:00", NOW), { days: 5, minutes: 45, total: 225 });
-  assert.deepEqual(draftBudget(30, "2027-06-01T10:00", NOW), { days: 60, minutes: 30, total: 1800 });
-  assert.deepEqual(draftBudget(1000, "2026-11-18T15:00", NOW), { days: 2, minutes: 240, total: 480 });
+  assert.equal(draftBudget(60, "", NOW, MSK), null);
+  assert.equal(draftBudget(60, "2026-11-16T14:00", NOW, MSK), null); // 14:00 Moscow is in the past
+  // …but still ahead on a device in UTC (it is 12:00 there).
+  assert.deepEqual(draftBudget(60, "2026-11-16T14:00", NOW, UTC), { days: 1, minutes: 60, total: 60 });
+  assert.deepEqual(draftBudget(60, "2026-11-16T20:00", NOW, MSK), { days: 1, minutes: 60, total: 60 });
+  assert.deepEqual(draftBudget(45, "2026-11-21T15:00", NOW, MSK), { days: 5, minutes: 45, total: 225 });
+  assert.deepEqual(draftBudget(30, "2027-06-01T10:00", NOW, MSK), { days: 60, minutes: 30, total: 1800 });
+  assert.deepEqual(draftBudget(1000, "2026-11-18T15:00", NOW, MSK), { days: 2, minutes: 240, total: 480 });
 });
 
 // ───────────────────────────── board ─────────────────────────────
@@ -184,8 +168,8 @@ test("countIssuable / countIssued: not issued with at least one problem", () => 
 
 test("toDraftItems: a draft shows only the main part with the draft's fields", () => {
   const rows: LessonBoardItem[] = [
-    { ...item("120"), isExtra: false, result: null, topicTitle: "T", submission: null },
-    { ...item("121"), isExtra: true, result: null, topicTitle: "T", submission: null },
+    { ...item("120"), isExtra: false, result: null, topicTitle: "T", submission: null, answerLatex: null },
+    { ...item("121"), isExtra: true, result: null, topicTitle: "T", submission: null, answerLatex: null },
   ];
   assert.deepEqual(toDraftItems(rows), [item("120")]);
 });
@@ -313,13 +297,13 @@ test("draftDeadlineCaption: the deadline in short words; red only while a passed
   const now = Date.parse("2026-11-18T09:00:00.000Z");
   const draft = (deadlineAt: string | null, issuedCount: number, participantsCount = 3) => ({ deadlineAt, issuedCount, participantsCount });
 
-  assert.deepEqual(draftDeadlineCaption(draft("2026-11-20T17:00:00.000Z", 0), now, "ru", copy), { text: "до пятницы", attention: false });
-  assert.deepEqual(draftDeadlineCaption(draft("2026-11-19T17:00:00.000Z", 3), now, "ru", copy), { text: "завтра, 20:00", attention: false });
-  assert.deepEqual(draftDeadlineCaption(draft(null, 0), now, "ru", copy), { text: "без срока", attention: false });
+  assert.deepEqual(draftDeadlineCaption(draft("2026-11-20T17:00:00.000Z", 0), now, "ru", copy, MSK), { text: "до пятницы", attention: false });
+  assert.deepEqual(draftDeadlineCaption(draft("2026-11-19T17:00:00.000Z", 3), now, "ru", copy, MSK), { text: "завтра, 20:00", attention: false });
+  assert.deepEqual(draftDeadlineCaption(draft(null, 0), now, "ru", copy, MSK), { text: "без срока", attention: false });
   // Passed, and somebody still has no homework: the sets cannot be issued any more.
-  assert.deepEqual(draftDeadlineCaption(draft("2026-11-16T17:00:00.000Z", 1), now, "ru", copy), { text: "просрочено 2 дня", attention: true });
+  assert.deepEqual(draftDeadlineCaption(draft("2026-11-16T17:00:00.000Z", 1), now, "ru", copy, MSK), { text: "просрочено 2 дня", attention: true });
   // Passed, but everybody has it: nothing to do about it — just the day.
-  assert.deepEqual(draftDeadlineCaption(draft("2026-11-16T17:00:00.000Z", 3), now, "ru", copy), { text: "до 16 ноября", attention: false });
+  assert.deepEqual(draftDeadlineCaption(draft("2026-11-16T17:00:00.000Z", 3), now, "ru", copy, MSK), { text: "до 16 ноября", attention: false });
   // A draft without participants is never "issued to everyone".
-  assert.equal(draftDeadlineCaption(draft("2026-11-16T17:00:00.000Z", 0, 0), now, "ru", copy).attention, true);
+  assert.equal(draftDeadlineCaption(draft("2026-11-16T17:00:00.000Z", 0, 0), now, "ru", copy, MSK).attention, true);
 });

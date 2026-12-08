@@ -13,10 +13,11 @@ import type {
   LessonBoardItem,
 } from '@/api/types';
 import { META_LIMITS } from '@/api/types/limits';
-import { formatMsk } from '@/domain/dates';
+import { formatInZone } from '@/domain/dates';
 import { deadlineCaption, type DeadlineCaption, type DeadlineCaptionCopy } from '@/domain/deadline-caption';
 import { daysUntil } from '@/domain/homework-plan';
-import { parseMskDateTimeInput, toEpochMs } from '@/domain/moscow-time';
+import { toEpochMs } from '@/domain/moscow-time';
+import { DEVICE_ZONE, parseLocalDateTimeInput, type DisplayZone } from '@/domain/time-zone';
 import { format, type Locale } from '@/lib/i18n';
 
 // ───────────────────────────── list ─────────────────────────────
@@ -36,28 +37,27 @@ export function draftDeadlineCaption(
   now: number,
   locale: Locale,
   copy: DeadlineCaptionCopy,
+  zone: DisplayZone = DEVICE_ZONE,
 ): DeadlineCaption {
   const caption = deadlineCaption(draft.deadlineAt, false, now, locale, copy);
   const everybodyHasIt = draft.participantsCount > 0 && draft.issuedCount >= draft.participantsCount;
   if (!caption.attention || !everybodyHasIt) return caption;
-  return { text: format(copy.date, { date: formatMsk(draft.deadlineAt, 'dayMonth', locale) ?? '' }), attention: false };
+  return { text: format(copy.date, { date: formatInZone(draft.deadlineAt, 'dayMonth', locale, zone) ?? '' }), attention: false };
 }
 
 // ───────────────────────────── new draft ─────────────────────────────
 
-export type DraftSource = { lessonId: string; studentId?: string } | { groupId: string } | { studentId: string };
+export type DraftSource = { lessonId: string; studentId?: string } | { studentId: string };
 
 /**
- * Which of the three route parameters decides the form (§1.6 "Resolution rules"): a lesson first (with
- * `studentId` it narrows the homework to that participant), then a group, then a single student. None of
- * them → `null`: the site answers 404.
+ * Which route parameter decides the form (§1.6 "Resolution rules"): a lesson first (with `studentId` it
+ * narrows the homework to that participant), then a single student. None of them → `null`: the site
+ * answers 404.
  */
-export function draftSourceOf(params: { lessonId?: string; groupId?: string; studentId?: string }): DraftSource | null {
+export function draftSourceOf(params: { lessonId?: string; studentId?: string }): DraftSource | null {
   const lessonId = params.lessonId?.trim();
-  const groupId = params.groupId?.trim();
   const studentId = params.studentId?.trim();
   if (lessonId) return studentId ? { lessonId, studentId } : { lessonId };
-  if (groupId) return { groupId };
   if (studentId) return { studentId };
   return null;
 }
@@ -65,30 +65,22 @@ export function draftSourceOf(params: { lessonId?: string; groupId?: string; stu
 /** A stable key of the source: a different source is a different form. */
 export function draftSourceKey(source: DraftSource): string {
   if ('lessonId' in source) return `lesson-${source.lessonId}-${source.studentId ?? 'all'}`;
-  if ('groupId' in source) return `group-${source.groupId}`;
   return `student-${source.studentId}`;
 }
 
-/** The topic the form starts with: the lesson's dominant topic, otherwise the first topic of the bank. */
-export function initialTopicId(form: Pick<HomeworkPlanNewModel, 'defaultTopicId' | 'topics'>): string | null {
-  if (form.defaultTopicId && form.topics.some((topic) => topic.id === form.defaultTopicId)) return form.defaultTopicId;
-  return form.topics[0]?.id ?? null;
-}
-
 export type DraftFormState = {
-  topicId: string | null;
-  /** Moscow wall clock `YYYY-MM-DDTHH:mm`, or "" when not picked. */
+  /** Device wall clock `YYYY-MM-DDTHH:mm`, or "" when not picked. */
   deadlineAt: string;
   dailyMinutes: number;
+  /** «Тема и пожелания для ИИ»: the topic is named in words (no topic picker, owner 01.12.2026). */
   teacherNote: string;
   studentIds: string[];
 };
 
-export type DraftFormProblem = 'pickTopic' | 'pickDeadline';
+export type DraftFormProblem = 'pickDeadline';
 
-/** The two client checks of the site's form, in its order; `null` = the request may be sent. */
-export function validateDraftForm(state: Pick<DraftFormState, 'topicId' | 'deadlineAt'>): DraftFormProblem | null {
-  if (!state.topicId) return 'pickTopic';
+/** The client check of the site's form; `null` = the request may be sent. */
+export function validateDraftForm(state: Pick<DraftFormState, 'deadlineAt'>): DraftFormProblem | null {
   if (!state.deadlineAt) return 'pickDeadline';
   return null;
 }
@@ -101,24 +93,21 @@ export function clampDailyMinutes(value: number): number {
 }
 
 /**
- * Body of `POST /teacher/homework-plans`. There is no title field: a draft made from a lesson carries the
- * lesson-derived title, any other one gets its title from the server.
+ * Body of `POST /teacher/homework-plans`. No title and no topic: the server names the draft «ДЗ · Тема» once
+ * the pick finds the topic in the comment (or in the source lesson).
  */
 export function buildDraftInput(
   state: DraftFormState,
-  form: Pick<HomeworkPlanNewModel, 'defaultTitle' | 'groupId' | 'sourceLessonId'>,
+  form: Pick<HomeworkPlanNewModel, 'sourceLessonId'>,
+  zone: DisplayZone = DEVICE_ZONE,
 ): CreateHomeworkPlanInput {
-  const instant = parseMskDateTimeInput(state.deadlineAt);
-  const title = form.defaultTitle.trim();
+  const instant = parseLocalDateTimeInput(state.deadlineAt, zone);
   return {
-    topicId: state.topicId ?? '',
     // A malformed picker value still goes out as typed: the server answers `400 topicAndDeadlineRequired`.
     deadlineAt: instant ? instant.toISOString() : state.deadlineAt,
-    ...(title ? { title } : {}),
     teacherNote: state.teacherNote.trim(),
     dailyMinutes: clampDailyMinutes(state.dailyMinutes),
     ...(form.sourceLessonId ? { sourceLessonId: form.sourceLessonId } : {}),
-    ...(form.groupId ? { groupId: form.groupId } : {}),
     studentIds: state.studentIds,
   };
 }
@@ -129,8 +118,8 @@ export type DraftBudget = { days: number; minutes: number; total: number };
  * The volume the AI is given: minutes per day × days until the deadline (days clamped to 1..60, §4.10).
  * `null` while no deadline is picked or it is not in the future (the server refuses such a draft).
  */
-export function draftBudget(dailyMinutes: number, deadlineAt: string, now: number): DraftBudget | null {
-  const instant = deadlineAt ? parseMskDateTimeInput(deadlineAt) : null;
+export function draftBudget(dailyMinutes: number, deadlineAt: string, now: number, zone: DisplayZone = DEVICE_ZONE): DraftBudget | null {
+  const instant = deadlineAt ? parseLocalDateTimeInput(deadlineAt, zone) : null;
   if (!instant || instant.getTime() <= now) return null;
   const minutes = clampDailyMinutes(dailyMinutes);
   const days = daysUntil(instant, new Date(now));

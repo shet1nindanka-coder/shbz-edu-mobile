@@ -35,14 +35,14 @@ export type SubmissionInfoProps = {
 export function SubmissionInfo({ submission, spentMinutes, now, live, onOpenPhoto, numberLabel, testID }: SubmissionInfoProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const { dict, locale } = useI18n();
+  const { dict, locale, zone } = useI18n();
   const t = dict.planner.lessonBoard;
   const checking = submission.status === 'PENDING' || submission.status === 'CHECKING';
   const ago = minutesAgo(submission.submittedAt, now);
   // SPEC-GAP: the site always prints "N min ago" and keeps the absolute time in a hover tooltip. A phone
   // has no hover, and «сдал 4826 мин назад» on a lesson of last week says nothing — outside a running
-  // lesson the line carries the tooltip's value (the moment of the submission, Moscow time).
-  const when = live ? (ago === 0 ? t.justNow : format(t.minutesAgo, { n: ago })) : rowDateTime(submission.submittedAt, now, locale);
+  // lesson the line carries the tooltip's value (the moment of the submission, in the device zone).
+  const when = live ? (ago === 0 ? t.justNow : format(t.minutesAgo, { n: ago })) : rowDateTime(submission.submittedAt, now, locale, zone);
   const injection =
     submission.status === 'DONE' && submission.injectionSuspected
       ? `${t.injectionSuspected}${submission.injectionNote ? `: ${submission.injectionNote}` : ''} — ${t.injectionCheckYourself}`

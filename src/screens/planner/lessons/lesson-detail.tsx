@@ -17,19 +17,19 @@ export type LessonDetailProps = {
 /**
  * The selected lesson in the panel next to the list (tablet; layout: mockup `T-lessons`): its title, when
  * it is and how long, and what the list knows about its state as figures with a one-word name — students,
- * marked results, the AI selection, failed plans (red). Only facts of the list item: the sets themselves
+ * the AI selection, failed plans (red). Only facts of the list item: the sets themselves
  * live on the board.
  */
 export function LessonDetail({ lesson, now }: LessonDetailProps) {
   const styles = useStyles();
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const common = dict.planner.common;
   const names = m.planner.lessonsList;
   const chips = lessonChips(lesson);
   const doneOf = m.common.numbers.doneOf;
 
   const meta = accessibilityLabelOf(
-    [rowDateTime(lessonDateOf(lesson), now, locale), format(common.minutesShort, { n: lesson.durationMinutes })],
+    [rowDateTime(lessonDateOf(lesson), now, locale, zone), format(common.minutesShort, { n: lesson.durationMinutes })],
     ' · ',
   );
 
@@ -44,13 +44,11 @@ export function LessonDetail({ lesson, now }: LessonDetailProps) {
             {meta}
           </Text>
           {lesson.status === 'ACTIVE' ? <Chip tone="accent" label={dict.planner.lessonStatus.ACTIVE} /> : null}
+          {!lesson.hasTeacher ? <Chip tone="muted" label={dict.schedule.board.leaderNone} /> : null}
         </View>
       </View>
       <View style={styles.figures}>
         <MetricPill label={dict.planner.homeworkPlans.createForm.studentsLabel} value={lesson.participantsCount} />
-        {lesson.resultsTotal > 0 ? (
-          <MetricPill label={names.results} value={format(doneOf, { done: lesson.resultsMarked, total: lesson.resultsTotal })} />
-        ) : null}
         {chips.selecting ? <MetricPill label={names.selecting} value={format(doneOf, { done: chips.selecting.ready, total: chips.selecting.total })} /> : null}
         {chips.errors !== null ? <MetricPill label={names.errors} value={chips.errors} tone="danger" /> : null}
       </View>

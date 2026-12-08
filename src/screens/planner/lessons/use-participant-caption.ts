@@ -23,7 +23,7 @@ export type CaptionText = {
  * site («064012 · не распознано — отметьте вручную», «в классе с 17:02»…) is the row's accessible name.
  */
 export function useParticipantCaptionText(): (caption: ParticipantCaption) => CaptionText {
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.lessonBoard;
   const reasons: Record<ItemAttention, string> = { injection: t.injectionSuspected, uncertain: t.uncertain, checkFailed: t.checkFailed };
 
@@ -52,7 +52,7 @@ export function useParticipantCaptionText(): (caption: ParticipantCaption) => Ca
       case 'checking':
         return { text: t.checking, attention: false, row: null, detail: null };
       case 'inClass': {
-        const text = format(t.inClassSince, { time: formatClockTime(caption.joinedAt, locale) });
+        const text = format(t.inClassSince, { time: formatClockTime(caption.joinedAt, locale, zone) });
         return { text, attention: false, row: null, detail: text };
       }
       case 'tasks':

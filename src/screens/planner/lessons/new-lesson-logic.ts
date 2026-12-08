@@ -1,9 +1,9 @@
 // Pure rules of the "new lesson" forms (docs/spec/05-teacher-lessons-plans.md §1.2.d, §1.2.e): topic
 // search, the duration stepper, per-student speeds and the request bodies. No React, no RN imports —
 // unit-tested in tests/planner-lessons.test.ts.
-import type { ComposeBoardTopic, CreateLessonInput, LessonFormMember, TopicOption } from '@/api/types';
+import type { ComposeBoardTopic, CreateLessonInput, LessonFormMember, LessonTargetQuery, TopicOption } from '@/api/types';
 import { META_LIMITS } from '@/api/types/limits';
-import { parseMskDateTimeInput } from '@/domain/moscow-time';
+import { DEVICE_ZONE, parseLocalDateTimeInput, type DisplayZone } from '@/domain/time-zone';
 
 export const DURATION_STEP = 5;
 
@@ -32,7 +32,23 @@ export function filterTopics<T extends TopicOption>(topics: readonly T[], query:
   return topics.filter((topic) => topic.title.toLocaleLowerCase('ru-RU').includes(needle));
 }
 
-/** Rows of the target chooser matching the search (group or student names). */
+/** A pause in typing before the chooser asks the server (it searches every student of the platform). */
+export const TARGET_SEARCH_DELAY_MS = 300;
+
+/** What the student chooser shows: `null` — the server's default (favorites if any, else everyone). */
+export type TargetState = { scope: 'favorites' | 'all' | null; q: string; show: number | null };
+
+/** `GET /teacher/lessons/new-options` query; defaults are left out. A query searches everyone. */
+export function targetQuery(state: TargetState): LessonTargetQuery {
+  const query: LessonTargetQuery = {};
+  const q = state.q.trim();
+  if (q) query.q = q;
+  else if (state.scope) query.scope = state.scope;
+  if (state.show !== null) query.show = state.show;
+  return query;
+}
+
+/** Rows matching a search by name. */
 export function filterByName<T extends { name: string }>(rows: readonly T[], query: string): T[] {
   const needle = query.trim().toLocaleLowerCase('ru-RU');
   if (!needle) return [...rows];
@@ -42,8 +58,7 @@ export function filterByName<T extends { name: string }>(rows: readonly T[], que
 /**
  * Students the form sends (§1.2.d, §1.6 "all checked"): every CURRENT member except those the teacher
  * unchecked. The member list is re-read while the form is open (it first renders from the cached answer),
- * so the default is derived from the list on every render instead of being copied once: a student who
- * joined the group since the last visit is checked, one who left is not sent.
+ * so the default is derived from the list on every render instead of being copied once.
  */
 export function checkedMemberIds(members: readonly { id: string }[], uncheckedIds: readonly string[]): string[] {
   return members.filter((member) => !uncheckedIds.includes(member.id)).map((member) => member.id);
@@ -60,51 +75,51 @@ export function currentSpeeds(members: readonly LessonFormMember[], picked: Read
 export type AiFormState = {
   title: string;
   durationMinutes: number;
-  /** Moscow wall clock `YYYY-MM-DDTHH:mm`, or "" when not set. */
+  /** Device wall clock `YYYY-MM-DDTHH:mm`, or "" when not set. */
   startsAt: string;
-  topicIds: string[];
+  /** «Тема и пожелания для ИИ»: the topic is written in words, never picked (owner 01.12.2026). */
   teacherNote: string;
   studentIds: string[];
   speeds: Record<string, number | null>;
 };
 
-/** `startsAt` on the wire: an ISO instant read from the Moscow wall clock; omitted when not set. */
-function startsAtIso(value: string): string | undefined {
+/** `startsAt` on the wire: an ISO instant read from the device wall clock; omitted when not set. */
+function startsAtIso(value: string, zone: DisplayZone): string | undefined {
   if (!value) return undefined;
-  const instant = parseMskDateTimeInput(value);
+  const instant = parseLocalDateTimeInput(value, zone);
   // A malformed picker value still goes out as typed: the server answers `400 invalidStartsAt`.
   return instant ? instant.toISOString() : value;
 }
 
-/** Body of `POST /teacher/lessons` for the AI form. Only the speeds of checked students are sent. */
-export function buildAiLessonInput(state: AiFormState, groupId: string | null): CreateLessonInput {
+/** Body of `POST /teacher/lessons` for the AI form. Only the speeds of checked students are sent; no topics. */
+export function buildAiLessonInput(state: AiFormState, zone: DisplayZone = DEVICE_ZONE): CreateLessonInput {
   const title = state.title.trim();
-  const startsAt = startsAtIso(state.startsAt);
+  const startsAt = startsAtIso(state.startsAt, zone);
   return {
-    ...(groupId ? { groupId } : {}),
     studentIds: state.studentIds,
     ...(title ? { title } : {}),
     durationMinutes: clampDuration(state.durationMinutes),
     ...(startsAt ? { startsAt } : {}),
-    topicIds: state.topicIds,
     teacherNote: state.teacherNote.trim(),
     speeds: Object.fromEntries(state.studentIds.map((studentId) => [studentId, state.speeds[studentId] ?? null])),
   };
 }
 
 /** Body of `POST /teacher/lessons` for a manually composed individual lesson (no AI). */
-export function buildManualLessonInput(input: {
-  studentId: string;
-  durationMinutes: number;
-  startsAt: string;
-  numberIds: string[];
-}): CreateLessonInput {
-  const startsAt = startsAtIso(input.startsAt);
+export function buildManualLessonInput(
+  input: {
+    studentId: string;
+    durationMinutes: number;
+    startsAt: string;
+    numberIds: string[];
+  },
+  zone: DisplayZone = DEVICE_ZONE,
+): CreateLessonInput {
+  const startsAt = startsAtIso(input.startsAt, zone);
   return {
     studentIds: [input.studentId],
     durationMinutes: clampDuration(input.durationMinutes),
     ...(startsAt ? { startsAt } : {}),
-    topicIds: [],
     teacherNote: '',
     skipPlan: true,
     numberIds: input.numberIds,
