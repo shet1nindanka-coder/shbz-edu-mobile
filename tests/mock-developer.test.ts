@@ -14,7 +14,7 @@ import { AI_BUDGET_WINDOW_MS, LIMITS, PANEL_ACTIONS, RATE_LIMITS } from "../src/
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../src/domain/moscow-time";
 import { MOCK_COVERAGE } from "../src/mock";
 import { defaultSiteSettings } from "../src/mock/fixtures/journal";
-import { AUDIT_RETENTION_DAYS, MOCK_AI_PING_MS, STALE_CHECK_UNFREEZE_MS, UNFROZEN_CHECK_ERROR, applySettingsPatch } from "../src/mock/members/developer";
+import { AUDIT_RETENTION_DAYS, MOCK_AI_PING_MS, MOCK_SHORTLIST_PING_MS, STALE_CHECK_UNFREEZE_MS, UNFROZEN_CHECK_ERROR, applySettingsPatch } from "../src/mock/members/developer";
 import { TEST_T0, createTestMock, type TestMock } from "../src/mock/testing";
 
 const T0 = Date.parse(TEST_T0);
@@ -27,8 +27,8 @@ const RU = {
   developerRightsRequired: "Нужны права разработчика.",
   sessionExpired: "Сессия истекла. Войдите заново.",
   settingsSaved: "Настройки сохранены и применены — подействуют в течение 15 секунд.",
-  aiDisabled: "Автопроверка выключена или не настроен ключ/модель.",
-  budgetReset: "Дневной бюджет автопроверки сброшен.",
+  aiDisabled: "ИИ выключен или не настроен ключ/модель.",
+  budgetReset: "Дневные бюджеты ИИ сброшены: проверки ДЗ, сдачи на уроке, подбор и резюме.",
   cachesFlushed: "Кэши платформы сброшены.",
   broadcastInvalid: "Заполните заголовок и выберите получателей.",
   retentionNever: "ещё не выполнялся",
@@ -37,8 +37,8 @@ const RU = {
 const EN = {
   developerRightsRequired: "Developer rights are required.",
   settingsSaved: "Settings saved and applied — they take effect within 15 seconds.",
-  aiDisabled: "AI check is turned off or the key/model is not configured.",
-  budgetReset: "The daily AI check budget has been reset.",
+  aiDisabled: "AI is turned off or the key/model is not configured.",
+  budgetReset: "Daily AI budgets reset: homework checks, lesson submissions, planning and summaries.",
   cachesFlushed: "Platform caches flushed.",
   broadcastInvalid: "Fill in the title and choose recipients.",
   retentionNever: "not run yet",
@@ -81,6 +81,7 @@ function everyCall(mock: TestMock): [string, () => Promise<unknown>][] {
     ["runAction", () => api.runAction("flush-caches")],
     ["broadcast", () => api.broadcast({ title: "Привет", toAll: true })],
     ["getJournal", () => api.getJournal({})],
+    ["exportJournal", () => api.exportJournal({}, "csv")],
   ];
 }
 
@@ -142,9 +143,9 @@ describe("developer: access", () => {
     assert.equal((await mock.api.developer.runAction("flush-caches")).ok, true);
   });
 
-  it("has no rate limit: none of the five methods is listed in a limiter scope", async () => {
+  it("has no rate limit except the journal export (10 per 60 s)", async () => {
     const limited = Object.values(RATE_LIMITS).flatMap((rule) => [...rule.methods]);
-    assert.deepEqual(limited.filter((method) => method.startsWith("developer.")), []);
+    assert.deepEqual(limited.filter((method) => method.startsWith("developer.")), ["developer.exportJournal"]);
     const mock = await developerMock();
     for (let index = 0; index < 130; index += 1) await mock.api.developer.getPanel();
     assert.equal(mock.store.limiterBuckets.filter((bucket) => bucket.identifier === "usr_dev" && bucket.scope.startsWith("api:")).length, 0);
@@ -159,24 +160,31 @@ describe("developer.getPanel", () => {
     const panel = await mock.api.developer.getPanel();
     const files = mock.store.files.all();
     const bytes = files.reduce((total, file) => total + file.size, 0);
+    const monthCost = mock.store.auditLogs
+      .filter((row) => row.category === "AI" && row.costRub !== null && Date.parse(row.createdAt) >= T0 - 30 * DAY_MS)
+      .reduce((sum, row) => sum + Number(row.costRub), 0);
 
     assert.deepEqual(Object.keys(panel).sort(), ["aiBudgets", "settings", "stats", "students"]);
     assert.deepEqual(panel.stats, {
       // Полина's waiting lesson submission: the check queue is shared by homework and lesson checks.
       queueLength: 1,
-      checksLastDay: 4,
+      // Seeded generations in flight: the three participants of `hp_generating` and `les_ilya_tomorrow`.
+      aiQueueLength: 4,
+      // `les_live` is inside its open window.
+      liveLessons: 1,
+      staleChecks: 0,
+      aiCostDayRub: 0,
+      aiCostMonthRub: Math.round(monthCost * 100) / 100,
       studentsCount: 10,
+      teachersCount: 3,
       topicsCount: mock.store.topics.count(),
+      numbersCount: mock.store.numbers.count(),
       filesCount: files.length,
       filesSizeBytes: bytes,
-      filesSizeLabel: `${(bytes / (1024 * 1024)).toFixed(1)} МБ`,
-      // The seeded `developer.retention_run` row, five days before the seed, 11:10 Moscow time.
+      // The seeded `developer.retention_run` row, five days before the seed.
       lastRetentionAt: "2026-11-11T08:10:00.000Z",
-      lastRetentionLabel: "11.11.2026, 11:10",
-      // Seeded generations in flight: the three participants of `hp_generating` and `les_ilya_tomorrow`.
-      lessonQueueLength: 4,
     });
-    assert.ok(files.length > 100);
+    assert.ok(files.length > 100 && monthCost > 0);
 
     assert.deepEqual(panel.settings, defaultSiteSettings());
     assert.equal(Object.keys(panel.settings).length, 25);
@@ -187,46 +195,44 @@ describe("developer.getPanel", () => {
       assert.deepEqual(Object.keys(student).sort(), ["id", "name"]);
       assert.equal(mock.store.users.get(student.id)?.role, "STUDENT");
     }
-    // The stranded student without a teacher is a recipient too; teachers and the developer are not.
     assert.ok(panel.students.some((student) => student.id === "usr_orphan"));
     assert.equal(panel.students.some((student) => student.id === "usr_anna" || student.id === "usr_dev"), false);
   });
 
-  it("renders the labels for the request language and says when retention never ran", async () => {
-    const mock = await developerMock();
-    mock.setLocale("en");
-    const english = await mock.api.developer.getPanel();
-    assert.match(english.stats.filesSizeLabel, /^\d+\.\d MB$/);
-    // en-GB date order, still Moscow time.
-    assert.equal(english.stats.lastRetentionLabel, "11/11/2026, 11:10");
-
-    mock.store.auditLogs.deleteWhere((row) => row.action === "developer.retention_run");
-    const never = await mock.api.developer.getPanel();
-    assert.equal(never.stats.lastRetentionAt, null);
-    assert.equal(never.stats.lastRetentionLabel, EN.retentionNever);
-    mock.setLocale("ru");
-    assert.equal((await mock.api.developer.getPanel()).stats.lastRetentionLabel, RU.retentionNever);
-  });
-
-  it("ignores a failed retention row when it looks for the last run", async () => {
+  it("says when retention never ran and ignores a failed retention row", async () => {
     const mock = await developerMock();
     mock.clock.advance(HOUR_MS);
     mock.ctx.audit.write({ category: "DATA", action: "developer.retention_run", outcome: "failed", text: { key: "developer.retention_failed" } });
     assert.equal((await mock.api.developer.getPanel()).stats.lastRetentionAt, "2026-11-11T08:10:00.000Z");
+    mock.store.auditLogs.deleteWhere((row) => row.action === "developer.retention_run");
+    assert.equal((await mock.api.developer.getPanel()).stats.lastRetentionAt, null);
   });
 
-  it("counts the checks of the trailing 24 hours — a row exactly 24 h old still counts", async () => {
+  it("sums the AI cost of the trailing 24 hours and 30 days, AI rows only", async () => {
     const mock = await developerMock();
-    // Seeded rows of the last day: 05:59, 06:00, 08:00 and 08:59:40 UTC (T0 is 09:00 UTC).
-    mock.clock.set(T0 + 23 * HOUR_MS);
-    assert.equal((await mock.api.developer.getPanel()).stats.checksLastDay, 2);
-    mock.clock.advance(1);
-    assert.equal((await mock.api.developer.getPanel()).stats.checksLastDay, 1);
-    mock.clock.advance(DAY_MS);
-    assert.equal((await mock.api.developer.getPanel()).stats.checksLastDay, 0);
+    const before = (await mock.api.developer.getPanel()).stats;
+    mock.ctx.audit.write({ category: "AI", action: "solution.check", text: { key: "developer.caches_flushed" }, costRub: "2.5" });
+    mock.ctx.audit.write({ category: "DATA", action: "topic.update", text: { key: "developer.caches_flushed" }, costRub: "100" });
+    const after = (await mock.api.developer.getPanel()).stats;
+    assert.equal(after.aiCostDayRub, 2.5);
+    assert.equal(after.aiCostMonthRub, Math.round((before.aiCostMonthRub + 2.5) * 100) / 100);
+    // 24 hours and a millisecond later the row leaves the day.
+    mock.clock.advance(DAY_MS + 1);
+    assert.equal((await mock.api.developer.getPanel()).stats.aiCostDayRub, 0);
   });
 
-  it("follows the store: new students, topics, files, queued checks and generations", async () => {
+  it("counts stale checks of both kinds: in flight and older than 15 minutes", async () => {
+    const mock = await developerMock();
+    const store = mock.store;
+    store.homeworkChecks.insert({ id: "chk_test_stale", assignmentId: "hw_ilya_later", status: "PENDING", activeSlot: 1, modelUsed: null, error: null, createdAt: new Date(T0 - 30 * MINUTE_MS).toISOString(), checkedAt: null });
+    const submission = store.submissions.all()[0]!;
+    store.submissions.update(submission.id, { status: "CHECKING", submittedAt: new Date(T0 - 20 * MINUTE_MS).toISOString() });
+    assert.equal((await mock.api.developer.getPanel()).stats.staleChecks, 2);
+    store.submissions.update(submission.id, { status: "DONE" });
+    assert.equal((await mock.api.developer.getPanel()).stats.staleChecks, 1);
+  });
+
+  it("follows the store: new students, queued checks and AI jobs", async () => {
     const mock = await developerMock();
     const before = (await mock.api.developer.getPanel()).stats;
 
@@ -240,44 +246,41 @@ describe("developer.getPanel", () => {
     mock.store.homeworkChecks.insert({
       id: "chk_test_lost", assignmentId: "hw_ilya_done", status: "PENDING", activeSlot: 1, modelUsed: null, error: null, createdAt: mock.ctx.nowIso(), checkedAt: null,
     });
-    // One generation finishes (its job is gone); a job whose participant no longer exists is not counted.
+    // One generation finishes (its job is gone).
     const generation = mock.store.jobs.find((job) => job.kind === "planGeneration")!;
     mock.ctx.jobs.cancel(generation.refId);
-    mock.ctx.jobs.schedule("planGeneration", "pt_test_missing", HOUR_MS);
 
     const after = (await mock.api.developer.getPanel()).stats;
     assert.equal(after.studentsCount, before.studentsCount - 1);
     assert.equal(after.queueLength, before.queueLength + 1);
-    assert.equal(after.checksLastDay, before.checksLastDay + 2);
-    assert.equal(after.lessonQueueLength, before.lessonQueueLength - 1);
-    assert.ok(mock.store.participants.has(generation.refId));
+    assert.equal(after.aiQueueLength, before.aiQueueLength - 1);
   });
 
-  it("exposes the three real budget buckets in a fixed order, separate from the 24-hour tile", async () => {
+  it("exposes the four real budget buckets in a fixed order; portraits get half the plan limit, at least 10", async () => {
     const mock = await developerMock();
     const nextMidnight = new Date(Math.floor(T0 / AI_BUDGET_WINDOW_MS) * AI_BUDGET_WINDOW_MS + AI_BUDGET_WINDOW_MS).toISOString();
     assert.deepEqual((await mock.api.developer.getPanel()).aiBudgets, [
-      { scope: "api:homework-checks:global", limit: 300, used: 0, resetAt: nextMidnight },
-      { scope: "api:lesson-checks:global", limit: 300, used: 0, resetAt: nextMidnight },
-      { scope: "api:ai-plans:global", limit: 300, used: 0, resetAt: nextMidnight },
+      { key: "homeworkChecks", scope: "api:homework-checks:global", limit: 300, used: 0, resetAt: nextMidnight },
+      { key: "lessonChecks", scope: "api:lesson-checks:global", limit: 300, used: 0, resetAt: nextMidnight },
+      { key: "plans", scope: "api:ai-plans:global", limit: 300, used: 0, resetAt: nextMidnight },
+      { key: "portraits", scope: "api:ai-portraits:global", limit: 150, used: 0, resetAt: nextMidnight },
     ]);
 
     mock.ctx.limits.consumeBudget("api:homework-checks:global");
     mock.ctx.limits.consumeBudget("api:ai-plans:global", 7);
+    mock.ctx.limits.consumeBudget("api:ai-portraits:global", 3);
     mock.api.controls.exhaust("api:lesson-checks:global", "global");
-    await mock.api.developer.saveSettings({ aiPlanDailyLimit: 40 });
+    await mock.api.developer.saveSettings({ aiPlanDailyLimit: 15 });
     const used = await mock.api.developer.getPanel();
-    assert.deepEqual(used.aiBudgets!.map((budget) => [budget.used, budget.limit]), [[1, 300], [300, 300], [7, 40]]);
-    // The tile is a row count, not a bucket.
-    assert.equal(used.stats.checksLastDay, 4);
+    assert.deepEqual(used.aiBudgets.map((budget) => [budget.used, budget.limit]), [[1, 300], [300, 300], [7, 15], [3, 10]]);
 
-    // The window is fixed: at 00:00 UTC every counter starts again, with nothing running at the boundary.
+    // The window is fixed: at 00:00 UTC every counter starts again.
     mock.clock.set(Date.parse(nextMidnight) - 1);
-    assert.deepEqual((await mock.api.developer.getPanel()).aiBudgets!.map((budget) => budget.used), [1, 300, 7]);
+    assert.deepEqual((await mock.api.developer.getPanel()).aiBudgets.map((budget) => budget.used), [1, 300, 7, 3]);
     mock.clock.advance(1);
     const next = await mock.api.developer.getPanel();
-    assert.deepEqual(next.aiBudgets!.map((budget) => budget.used), [0, 0, 0]);
-    assert.equal(next.aiBudgets![0]!.resetAt, new Date(Date.parse(nextMidnight) + AI_BUDGET_WINDOW_MS).toISOString());
+    assert.deepEqual(next.aiBudgets.map((budget) => budget.used), [0, 0, 0, 0]);
+    assert.equal(next.aiBudgets[0]!.resetAt, new Date(Date.parse(nextMidnight) + AI_BUDGET_WINDOW_MS).toISOString());
   });
 });
 
@@ -458,8 +461,9 @@ describe("developer.runAction", () => {
   });
 
   describe("test-ai", () => {
-    it("pings the main model and records an AI row", async () => {
+    it("pings the main model alone when the shortlist model is blank or the same, and records an AI row", async () => {
       const mock = await developerMock();
+      await mock.api.developer.saveSettings({ aiShortlistModel: "" });
       const result = await mock.api.developer.runAction("test-ai");
       assert.deepEqual(result, { ok: true, message: `Модель отвечает: gpt-6.1-sol · ${MOCK_AI_PING_MS} мс.` });
 
@@ -476,6 +480,33 @@ describe("developer.runAction", () => {
       await mock.api.developer.saveSettings({ aiModel: "openai/gpt-4o" });
       await mock.api.developer.runAction("test-ai");
       assert.equal(lastAudit(mock).meta?.mode, "classic");
+      // The same model twice is pinged once.
+      mock.setLocale("ru");
+      await mock.api.developer.saveSettings({ aiModel: "gpt-6.1-sol", aiShortlistModel: " gpt-6.1-sol " });
+      assert.equal((await mock.api.developer.runAction("test-ai")).message, `Модель отвечает: gpt-6.1-sol · ${MOCK_AI_PING_MS} мс.`);
+    });
+
+    it("pings the shortlist model too when it differs (91-sync-developer C6)", async () => {
+      const mock = await developerMock();
+      const both = await mock.api.developer.runAction("test-ai");
+      assert.deepEqual(both, {
+        ok: true,
+        message: `Обе модели отвечают: gpt-6.1-sol · ${MOCK_AI_PING_MS} мс, отсев gpt-6-luna · ${MOCK_SHORTLIST_PING_MS} мс.`,
+      });
+      const row = lastAudit(mock);
+      assert.deepEqual([row.category, row.action, row.outcome], ["AI", "developer.ai_ping", "ok"]);
+      assert.deepEqual(row.meta?.main, { model: "gpt-6.1-sol", elapsedMs: MOCK_AI_PING_MS, mode: "reasoning" });
+      assert.deepEqual((row.meta?.shortlist as { model: string }).model, "gpt-6-luna");
+
+      // A shortlist model the provider does not serve fails the whole test.
+      await mock.api.developer.saveSettings({ aiShortlistModel: "luna-x" });
+      const failed = await mock.api.developer.runAction("test-ai");
+      const reason = 'HTTP 404 {"error":{"message":"The model `luna-x` does not exist"}}';
+      assert.equal(failed.ok, false);
+      assert.ok(failed.message.includes("luna-x") && failed.message.includes(reason), failed.message);
+      const failedRow = lastAudit(mock);
+      assert.deepEqual([failedRow.outcome, (failedRow.meta?.i18n as { key: string }).key], ["failed", "developer.ai_ping_shortlist_failed"]);
+      assert.deepEqual(failedRow.meta?.shortlist, { model: "luna-x", status: 404 });
     });
 
     it("answers ok: false without a journal row when the AI is off or no model is set", async () => {
@@ -526,7 +557,6 @@ describe("developer.runAction", () => {
 
       const stats = (await mock.api.developer.getPanel()).stats;
       assert.equal(stats.lastRetentionAt, new Date(T0 + 90 * MINUTE_MS).toISOString());
-      assert.equal(stats.lastRetentionLabel, "16.11.2026, 13:30");
     });
 
     it("removes expired photo links of homeworks, checks and lessons and the files nothing uses", async () => {
@@ -599,13 +629,13 @@ describe("developer.runAction", () => {
   });
 
   describe("reset-ai-budget", () => {
-    it("clears the homework-check bucket only and leaves the 24-hour tile alone", async () => {
+    it("clears all four daily budgets and nothing else", async () => {
       const mock = await developerMock();
-      for (const scope of ["api:homework-checks:global", "api:lesson-checks:global", "api:ai-plans:global"]) mock.api.controls.exhaust(scope, "global");
+      for (const scope of ["api:homework-checks:global", "api:lesson-checks:global", "api:ai-plans:global", "api:ai-portraits:global"]) mock.api.controls.exhaust(scope, "global");
       // The per-student hourly bucket is a different scope.
       mock.api.controls.exhaust("api:homework-checks", "usr_ilya");
       const before = await mock.api.developer.getPanel();
-      assert.deepEqual(before.aiBudgets!.map((budget) => budget.used), [300, 300, 300]);
+      assert.deepEqual(before.aiBudgets.map((budget) => budget.used), [300, 300, 300, 150]);
 
       const result = await mock.api.developer.runAction("reset-ai-budget");
       assert.deepEqual(result, { ok: true, message: RU.budgetReset });
@@ -613,15 +643,9 @@ describe("developer.runAction", () => {
       assert.deepEqual([row.category, row.action, row.outcome, row.actorId, row.summary], ["DATA", "developer.ai_budget_reset", "ok", "usr_dev", RU.budgetReset]);
 
       const after = await mock.api.developer.getPanel();
-      assert.deepEqual(after.aiBudgets!.map((budget) => budget.used), [0, 300, 300]);
-      assert.equal(after.stats.checksLastDay, before.stats.checksLastDay);
-      assert.equal(mock.store.homeworkChecks.count(), 12);
+      assert.deepEqual(after.aiBudgets.map((budget) => budget.used), [0, 0, 0, 0]);
       assert.equal(mock.ctx.limits.check("api:homework-checks", "usr_ilya").allowed, false);
-
-      // A full daily limit is available again; the two other budgets still refuse.
-      assert.deepEqual(mock.ctx.limits.consumeBudget("api:homework-checks:global"), { allowed: true, remaining: 299, retryAfterMs: 0, resetAt: Date.parse(after.aiBudgets![0]!.resetAt) });
-      assert.equal(mock.ctx.limits.consumeBudget("api:lesson-checks:global").allowed, false);
-      assert.equal(mock.ctx.limits.consumeBudget("api:ai-plans:global").allowed, false);
+      assert.deepEqual(mock.ctx.limits.consumeBudget("api:homework-checks:global"), { allowed: true, remaining: 299, retryAfterMs: 0, resetAt: Date.parse(after.aiBudgets[0]!.resetAt) });
 
       mock.setLocale("en");
       assert.equal((await mock.api.developer.runAction("reset-ai-budget")).message, EN.budgetReset);
@@ -629,7 +653,7 @@ describe("developer.runAction", () => {
   });
 
   describe("reset-ai-budget with the student member", () => {
-    it("reopens homework checks for the students; the tile counts rows, the bucket counts attempts", async () => {
+    it("reopens homework checks for the students; the bucket counts attempts", async () => {
       const mock = createTestMock();
       mock.api.controls.exhaust("api:homework-checks:global", "global");
       await mock.signIn("polina@example.com");
@@ -640,9 +664,8 @@ describe("developer.runAction", () => {
 
       await mock.signIn(DEVELOPER);
       const exhausted = await mock.api.developer.getPanel();
-      // The refused attempt stays in the bucket; its row was rolled back, so the tile did not move.
-      assert.equal(exhausted.aiBudgets![0]!.used, 301);
-      assert.equal(exhausted.stats.checksLastDay, 4);
+      // The refused attempt stays in the bucket.
+      assert.equal(exhausted.aiBudgets[0]!.used, 301);
       assert.equal((await mock.api.developer.runAction("reset-ai-budget")).ok, true);
 
       await mock.signIn("polina@example.com");
@@ -651,23 +674,26 @@ describe("developer.runAction", () => {
 
       await mock.signIn(DEVELOPER);
       const after = await mock.api.developer.getPanel();
-      assert.equal(after.aiBudgets![0]!.used, 1);
-      assert.equal(after.stats.checksLastDay, 5);
+      assert.equal(after.aiBudgets[0]!.used, 1);
       assert.equal(after.stats.queueLength, exhausted.stats.queueLength + 1);
     });
   });
 
   describe("unfreeze-checks", () => {
-    it("fails PENDING and CHECKING homework checks older than 15 minutes, strictly", async () => {
+    it("fails PENDING and CHECKING homework checks and lesson submissions older than 15 minutes, strictly", async () => {
       const mock = await developerMock();
       const store = mock.store;
       const running = store.homeworkChecks.get("chk_artem_running_1")!;
       assert.deepEqual([running.status, running.createdAt], ["CHECKING", new Date(T0 - 20_000).toISOString()]);
       assert.ok(store.jobs.by("refId", running.id).length > 0);
+      // The seeded lesson submissions in flight are made fresh for the whole test; one is aged below.
+      const inFlight = store.submissions.filter((row) => row.status === "PENDING" || row.status === "CHECKING");
+      assert.ok(inFlight.length >= 2);
+      for (const row of inFlight) store.submissions.update(row.id, { submittedAt: new Date(T0 + 10 * MINUTE_MS).toISOString() });
 
       // Nothing is stale at the seed moment.
       assert.deepEqual(await mock.api.developer.runAction("unfreeze-checks"), { ok: true, message: "Зависших проверок снято: 0." });
-      assert.deepEqual(lastAudit(mock).meta, { count: 0, i18n: { key: "developer.checks_unfrozen", params: { count: 0 } } });
+      assert.deepEqual(lastAudit(mock).meta, { count: 0, homework: 0, lesson: 0, i18n: { key: "developer.checks_unfrozen", params: { count: 0 } } });
 
       // Exactly 15 minutes old is not "older than 15 minutes".
       mock.clock.set(Date.parse(running.createdAt) + STALE_CHECK_UNFREEZE_MS);
@@ -680,11 +706,19 @@ describe("developer.runAction", () => {
       store.homeworkChecks.insert({ id: "chk_test_fresh", assignmentId: "hw_ilya_done", status: "PENDING", activeSlot: 1, modelUsed: null, error: null, createdAt: new Date(mock.clock.now() - 5 * MINUTE_MS).toISOString(), checkedAt: null });
       mock.ctx.limits.consumeBudget("api:homework-checks:global", 5);
       const finished = store.homeworkChecks.filter((check) => check.status === "DONE" || check.status === "FAILED").map((check) => ({ ...check }));
-      const lessonSubmissions = store.submissions.filter((row) => row.status === "PENDING" || row.status === "CHECKING").map((row) => ({ ...row }));
-      assert.ok(lessonSubmissions.length >= 2);
+      // One lesson submission hangs for 20 minutes, the others are fresh.
+      const staleSubmission = inFlight[0]!;
+      store.submissions.update(staleSubmission.id, { submittedAt: new Date(mock.clock.now() - 20 * MINUTE_MS).toISOString() });
+      const freshSubmissions = store.submissions
+        .filter((row) => (row.status === "PENDING" || row.status === "CHECKING") && row.id !== staleSubmission.id)
+        .map((row) => ({ ...row }));
+      assert.ok(freshSubmissions.every((row) => Date.parse(row.submittedAt) >= mock.clock.now() - STALE_CHECK_UNFREEZE_MS));
 
       const result = await mock.api.developer.runAction("unfreeze-checks");
-      assert.deepEqual(result, { ok: true, message: "Зависших проверок снято: 2." });
+      assert.deepEqual(result, { ok: true, message: "Зависших проверок снято: 3." });
+      const cleared = store.submissions.get(staleSubmission.id)!;
+      assert.deepEqual([cleared.status, cleared.activeSlot, cleared.error, cleared.checkedAt], ["FAILED", null, UNFROZEN_CHECK_ERROR, now]);
+      assert.equal(store.jobs.by("refId", staleSubmission.id).length, 0);
       for (const id of [running.id, "chk_test_stale"]) {
         const check = store.homeworkChecks.get(id)!;
         assert.deepEqual([check.status, check.activeSlot, check.error, check.checkedAt], ["FAILED", null, UNFROZEN_CHECK_ERROR, now], id);
@@ -694,15 +728,15 @@ describe("developer.runAction", () => {
       }
       assert.equal(UNFROZEN_CHECK_ERROR, "Проверка снята разработчиком как зависшая. Запустите её заново.");
       assert.deepEqual([store.homeworkChecks.get("chk_test_fresh")!.status, store.homeworkChecks.get("chk_test_fresh")!.activeSlot], ["PENDING", 1]);
-      // Finished checks and the lesson submissions (a different table on the site too) are not touched.
+      // Finished checks and fresh lesson submissions are not touched.
       for (const check of finished) assert.deepEqual(store.homeworkChecks.get(check.id), check);
-      for (const row of lessonSubmissions) assert.deepEqual(store.submissions.get(row.id), row);
+      for (const row of freshSubmissions) assert.deepEqual(store.submissions.get(row.id), row);
       // No budget slot is given back.
-      assert.equal((await mock.api.developer.getPanel()).aiBudgets![0]!.used, 5);
+      assert.equal((await mock.api.developer.getPanel()).aiBudgets[0]!.used, 5);
 
       const row = auditRows(mock, "developer.checks_unfrozen").at(-1)!;
-      assert.deepEqual([row.category, row.outcome, row.actorId, row.summary], ["DATA", "ok", "usr_dev", "Зависших проверок снято: 2."]);
-      assert.deepEqual(row.meta, { count: 2, i18n: { key: "developer.checks_unfrozen", params: { count: 2 } } });
+      assert.deepEqual([row.category, row.outcome, row.actorId, row.summary], ["DATA", "ok", "usr_dev", "Зависших проверок снято: 3."]);
+      assert.deepEqual(row.meta, { count: 3, homework: 2, lesson: 1, i18n: { key: "developer.checks_unfrozen", params: { count: 3 } } });
 
       // The assignment is free for a new check: the active slot is released.
       assert.equal(mock.ctx.q.activeHomeworkCheck("hw_ilya_later"), undefined);
@@ -838,30 +872,29 @@ describe("developer.broadcast", () => {
 // ───────────────────────────── getJournal ─────────────────────────────
 
 const ENTRY_KEYS = [
-  "action", "actionLabel", "actorName", "actorRole", "category", "costRub", "createdAt", "error", "id", "inputTokens", "meta", "outcome",
-  "outputTokens", "progressRef", "progressTarget", "summary",
+  "action", "actionLabel", "actorId", "actorName", "actorRole", "category", "clientIp", "costRub", "createdAt", "durationMs", "error", "id",
+  "inputTokens", "meta", "model", "outcome", "outputTokens", "planner", "progressRef", "progressTarget", "summary", "targetLabel", "targetType",
 ];
 
 describe("developer.getJournal", () => {
   const within = (mock: TestMock, days: number) => mock.store.auditLogs.filter((row) => days === 0 || row.createdAt >= new Date(mock.clock.now() - days * DAY_MS).toISOString());
 
-  /** Every page of a query, in order. */
+  /** Every row of a query (the seeded journal is far below the 500 cap). */
   async function allEntries(mock: TestMock, query: Parameters<TestMock["api"]["developer"]["getJournal"]>[0]): Promise<JournalEntry[]> {
-    const first = await mock.api.developer.getJournal(query);
-    const entries = [...first.entries];
-    for (let page = 2; page <= first.pageCount; page += 1) entries.push(...(await mock.api.developer.getJournal({ ...query, page })).entries);
-    return entries;
+    const feed = await mock.api.developer.getJournal({ ...query, show: 500 });
+    assert.equal(feed.entries.length, feed.total);
+    return feed.entries;
   }
 
-  it("lists the last week by default, newest first, 50 per page", async () => {
+  it("lists the last week by default, newest first, the first 50", async () => {
     const mock = await developerMock();
     const journal = await mock.api.developer.getJournal({});
     const expected = within(mock, 7);
 
-    assert.deepEqual(Object.keys(journal).sort(), ["actors", "entries", "page", "pageCount", "pageSize", "retentionDays", "total"]);
-    assert.deepEqual([journal.total, journal.page, journal.pageSize, journal.pageCount, journal.retentionDays], [expected.length, 1, 50, 1, AUDIT_RETENTION_DAYS]);
+    assert.deepEqual(Object.keys(journal).sort(), ["actorName", "entries", "filters", "nextShow", "retentionDays", "show", "total"]);
+    assert.deepEqual([journal.total, journal.show, journal.nextShow, journal.retentionDays, journal.actorName], [expected.length, 50, null, AUDIT_RETENTION_DAYS, null]);
+    assert.deepEqual(journal.filters, { query: null, category: null, actorId: null, actionQuery: null, onlyFailed: false, days: 7 });
     assert.equal(AUDIT_RETENTION_DAYS, 90);
-    assert.equal(LIMITS.journalPageSize, 50);
     assert.ok(expected.length > 30 && expected.length < mock.store.auditLogs.count());
     assert.equal(journal.entries.length, expected.length);
     assert.deepEqual(journal.entries.map((entry) => entry.id).sort(), expected.map((row) => row.id).sort());
@@ -873,27 +906,47 @@ describe("developer.getJournal", () => {
     assert.deepEqual(Object.keys(top).sort(), ENTRY_KEYS);
     assert.deepEqual(top, {
       id: top.id, createdAt: TEST_T0, category: "AUTH", action: "auth.login", actionLabel: "Вход в систему", outcome: "ok",
-      actorName: "Разработчик ШБЗ", actorRole: "DEVELOPER", progressTarget: null, summary: "Вход в систему", progressRef: null,
-      meta: { i18n: { key: "auth.login" } }, error: null, inputTokens: null, outputTokens: null, costRub: null,
+      actorId: "usr_dev", actorName: "Разработчик ШБЗ", actorRole: "DEVELOPER", targetType: top.targetType, targetLabel: top.targetLabel,
+      progressTarget: null, summary: "Вход в систему", progressRef: null, meta: { i18n: { key: "auth.login" } }, error: null,
+      model: null, durationMs: null, clientIp: top.clientIp, inputTokens: null, outputTokens: null, costRub: null, planner: null,
     });
   });
 
-  it("offers the users that have journal rows as actors, by name", async () => {
+  it("searches people only: name or login of the actor, the target or the summary, and rows about a matching account", async () => {
     const mock = await developerMock();
-    const { actors } = await mock.api.developer.getJournal({ days: 1 });
-    const ids = new Set(mock.store.auditLogs.all().flatMap((row) => (row.actorId ? [row.actorId] : [])));
-    // The list does not depend on the filters.
-    assert.equal(actors.length, ids.size);
-    assert.deepEqual(actors.map((actor) => actor.name), [...actors.map((actor) => actor.name)].sort((a, b) => a.localeCompare(b, "ru")));
-    for (const actor of actors) {
-      assert.deepEqual(Object.keys(actor).sort(), ["id", "name", "role"]);
-      assert.equal(mock.store.users.get(actor.id)?.role, actor.role);
+    const all = mock.store.auditLogs.all();
+    const ids = async (q: string) => (await allEntries(mock, { days: 0, q })).map((entry) => entry.id).sort();
+
+    // Every row Anna wrote is found by her name, by her surname and by her login.
+    const anna = all.filter((row) => row.actorId === "usr_anna").map((row) => row.id);
+    assert.ok(anna.length > 5);
+    for (const query of ["Анна", "петрова", "teacher@example", "fyyf"]) {
+      const found = await ids(query);
+      assert.ok(anna.every((id) => found.includes(id)), query);
     }
-    assert.deepEqual(new Set(actors.map((actor) => actor.role)), new Set(["TEACHER", "STUDENT", "DEVELOPER"]));
-    // A user without rows is not offered; a deleted user disappears from the list.
-    assert.equal(actors.some((actor) => actor.id === "usr_olga"), false);
-    mock.ctx.cascade.deleteStudent("usr_ilya");
-    assert.equal((await mock.api.developer.getJournal({})).actors.some((actor) => actor.id === "usr_ilya"), false);
+    // A row about a student's progress is found by the student's name through `meta.studentId`.
+    mock.clock.advance(MINUTE_MS);
+    const written = mock.ctx.progress.write({ source: "teacher", status: "GREEN", studentId: "usr_maria", homeworkNumberId: "num_118", actor: mock.store.users.get("usr_anna")! });
+    const maria = await ids("волкова");
+    const progressRow = mock.store.auditLogs.find((row) => row.meta?.eventId === written.event.id)!;
+    assert.ok(maria.includes(progressRow.id));
+    // The action code is not searched (owner decision 08.12.2026: no search by action or error text).
+    assert.deepEqual(await ids("solution.check"), []);
+    assert.deepEqual(await ids("lesson_plan"), []);
+    const feed = await mock.api.developer.getJournal({ q: "  Анна  " });
+    assert.equal(feed.filters.query, "Анна");
+    // ≤ 100 characters.
+    assert.equal((await mock.api.developer.getJournal({ q: "а".repeat(150) })).filters.query!.length, 100);
+  });
+
+  it("names the actor of the «Кто:» chip: the account, else a row's snapshot, else «…»", async () => {
+    const mock = await developerMock();
+    assert.equal((await mock.api.developer.getJournal({ days: 0, actor: "usr_anna" })).actorName, "Анна Петрова");
+    const rowOfIgor = mock.store.auditLogs.find((row) => row.actorId === "usr_igor");
+    assert.ok(rowOfIgor);
+    mock.store.users.delete("usr_igor");
+    assert.equal((await mock.api.developer.getJournal({ days: 0, actor: "usr_igor" })).actorName, rowOfIgor.actorName);
+    assert.equal((await mock.api.developer.getJournal({ days: 0, actor: "usr_nobody" })).actorName, "…");
   });
 
   it("filters by category, actor, action substring and outcome", async () => {
@@ -963,34 +1016,23 @@ describe("developer.getJournal", () => {
     assert.deepEqual([found.entries[0]!.id, found.entries[0]!.actionLabel, found.entries[0]!.summary, found.entries[0]!.actorName], [marker.id, null, "граница", null]);
   });
 
-  it("pages by 50 and answers a page past the end as asked, empty", async () => {
+  it("shows 50 rows, then 50 more up to 500; `show` is clamped", async () => {
     const mock = await developerMock();
+    while (mock.store.auditLogs.count() < 620) mock.ctx.audit.write({ category: "DATA", action: "test.fill" });
     const everything = mock.store.auditLogs.count();
-    assert.ok(everything > 50 && everything <= 100);
 
     const first = await mock.api.developer.getJournal({ days: 0 });
-    const second = await mock.api.developer.getJournal({ days: 0, page: 2 });
-    assert.deepEqual([first.total, first.page, first.pageCount, first.entries.length], [everything, 1, 2, 50]);
-    assert.deepEqual([second.total, second.page, second.pageCount, second.entries.length], [everything, 2, 2, everything - 50]);
-    assert.equal(new Set([...first.entries, ...second.entries].map((entry) => entry.id)).size, everything);
-    assert.ok(first.entries.at(-1)!.createdAt >= second.entries[0]!.createdAt);
-
-    const beyond = await mock.api.developer.getJournal({ days: 0, page: 3 });
-    assert.deepEqual([beyond.entries.length, beyond.page, beyond.pageCount, beyond.total], [0, 3, 2, everything]);
-
+    assert.deepEqual([first.total, first.show, first.nextShow, first.entries.length], [everything, 50, 100, 50]);
+    const second = await mock.api.developer.getJournal({ days: 0, show: first.nextShow! });
+    assert.deepEqual([second.show, second.nextShow, second.entries.length], [100, 150, 100]);
+    assert.deepEqual(second.entries.slice(0, 50), first.entries);
+    const capped = await mock.api.developer.getJournal({ days: 0, show: 5000 });
+    assert.deepEqual([capped.show, capped.nextShow, capped.entries.length], [500, null, 500]);
     const loose = mock.api.developer.getJournal as (query: Record<string, unknown>) => ReturnType<typeof mock.api.developer.getJournal>;
-    for (const page of [0, -3, 1.7, "x", null, undefined, Number.NaN]) assert.equal((await loose({ days: 0, page })).page, 1, String(page));
-    assert.equal((await loose({ days: 0, page: "2" })).page, 2);
-    assert.equal((await loose({ days: 0, page: 2.9 })).page, 2);
-
-    // Exactly 100 rows are two full pages; one more opens a third.
-    while (mock.store.auditLogs.count() < 100) mock.ctx.audit.write({ category: "DATA", action: "test.fill" });
-    assert.equal((await mock.api.developer.getJournal({ days: 0 })).pageCount, 2);
-    mock.ctx.audit.write({ category: "DATA", action: "test.fill" });
-    const third = await mock.api.developer.getJournal({ days: 0, page: 3 });
-    assert.deepEqual([third.pageCount, third.entries.length], [3, 1]);
-    // An empty result still has one page.
-    assert.deepEqual([(await mock.api.developer.getJournal({ action: "no.such.action" })).pageCount, (await mock.api.developer.getJournal({ action: "no.such.action" })).total], [1, 0]);
+    for (const show of [0, -3, "x", null, undefined, Number.NaN]) assert.equal((await loose({ days: 0, show })).show, 50, String(show));
+    // Fewer rows than shown: no next portion.
+    const few = await mock.api.developer.getJournal({ action: "no.such.action" });
+    assert.deepEqual([few.total, few.nextShow], [0, null]);
   });
 
   it("orders rows written at the same instant newest first", async () => {
@@ -1121,7 +1163,7 @@ describe("developer.getJournal", () => {
     assert.deepEqual(orphaned.progressRef, { studentId: "usr_maria", homeworkNumberId: "num_118" });
   });
 
-  it("returns a copy of meta and never the stored-only columns or personal data", async () => {
+  it("returns a copy of meta and never parent-call comments or passwords", async () => {
     const mock = await developerMock();
     const stored = mock.ctx.audit.write({ category: "DATA", action: "test.meta", meta: { nested: { value: 1 } }, model: "gpt-6.1-sol", durationMs: 1200 });
     const entry = (await mock.api.developer.getJournal({ action: "test.meta" })).entries[0]!;
@@ -1132,8 +1174,6 @@ describe("developer.getJournal", () => {
     const entries = await allEntries(mock, { days: 0 });
     for (const row of entries) assert.deepEqual(Object.keys(row).sort(), ENTRY_KEYS);
     const wire = JSON.stringify(entries);
-    assert.equal(wire.includes("clientIp"), false);
-    assert.equal(wire.includes("203.0.113."), false);
     // Parent-call comments are personal data: no journal row carries one.
     const comments = mock.store.parentCalls.all().flatMap((call) => (call.comment ? [call.comment] : []));
     assert.ok(comments.length > 0);
@@ -1165,5 +1205,65 @@ describe("developer.getJournal", () => {
     assert.ok(entries.every((entry) => entry.actorName === "Разработчик ШБЗ" && entry.actorRole === "DEVELOPER" && entry.outcome === "ok"));
     assert.equal(entries[0]!.summary, "Уведомление отправлено ученикам: 10.");
     assert.deepEqual(entries[0]!.meta, { recipients: 10, toAll: true, title: "Всем привет", i18n: { key: "developer.broadcast_sent", params: { count: 10 } } });
+  });
+});
+
+// ───────────────────────────── exportJournal ─────────────────────────────
+
+/** The text inside the `data:` URI the mock hands out. */
+function exportedText(uri: string): { mimeType: string; text: string } {
+  const match = /^data:([^;,]+);charset=utf-8,(.*)$/s.exec(uri);
+  assert.ok(match, uri.slice(0, 60));
+  return { mimeType: match[1]!, text: decodeURIComponent(match[2]!) };
+}
+
+describe("developer.exportJournal", () => {
+  it("exports CSV for Excel: BOM, «;», quoted cells, the page filters and search, a ru decimal comma", async () => {
+    const mock = await developerMock();
+    const file = await mock.api.developer.exportJournal({ days: 0, category: "AI" }, "csv");
+    assert.equal(file.fileName, `journal-${TEST_T0.slice(0, 10)}.csv`);
+    const { mimeType, text } = exportedText(file.uri);
+    assert.equal(mimeType, "text/csv");
+    assert.ok(text.startsWith("﻿"));
+    const lines = text.trimEnd().split("\r\n");
+    const aiRows = mock.store.auditLogs.filter((row) => row.category === "AI");
+    // Header + one line per row (the rows have no line breaks inside the cells here).
+    assert.equal(lines.length, aiRows.length + 1);
+    assert.equal(lines[0]!.split(";").length, 19, lines[0]);
+    assert.ok(lines.slice(1).every((line) => line.startsWith('"')));
+    // A Russian cost has a decimal comma.
+    assert.ok(text.includes('"1,20"'), "decimal comma");
+
+    mock.setLocale("en");
+    const english = exportedText((await mock.api.developer.exportJournal({ days: 0, category: "AI" }, "csv")).uri).text;
+    assert.ok(english.includes('"1.20"'));
+  });
+
+  it("exports JSON with every field and the same rows as the page", async () => {
+    const mock = await developerMock();
+    const query = { days: 0, q: "Анна" };
+    const file = await mock.api.developer.exportJournal(query, "json");
+    assert.equal(file.fileName, `journal-${TEST_T0.slice(0, 10)}.json`);
+    const { mimeType, text } = exportedText(file.uri);
+    assert.equal(mimeType, "application/json");
+    const rows = JSON.parse(text) as { id: string; createdAt: string; meta: unknown; clientIp: string | null }[];
+    const page = await mock.api.developer.getJournal({ ...query, show: 500 });
+    assert.deepEqual(rows.map((row) => row.id), page.entries.map((entry) => entry.id));
+    assert.deepEqual(Object.keys(rows[0]!).sort(), [
+      "actionLabel", "action", "actorName", "actorRole", "category", "clientIp", "costRub", "createdAt", "durationMs", "error", "id",
+      "inputTokens", "meta", "model", "outcome", "outputTokens", "summary", "targetLabel",
+    ].sort());
+    // An unknown format is CSV.
+    const loose = mock.api.developer.exportJournal as (query: object, format: string) => ReturnType<typeof mock.api.developer.exportJournal>;
+    assert.ok((await loose({}, "xml")).fileName.endsWith(".csv"));
+  });
+
+  it("is limited to 10 exports a minute and is developer-only", async () => {
+    const mock = await developerMock();
+    for (let index = 0; index < 10; index += 1) await mock.api.developer.exportJournal({}, "csv");
+    const refused = await rejects(mock.api.developer.exportJournal({}, "json"), "rateLimited", 429);
+    assert.ok((refused.retryAfterSeconds ?? 0) > 0);
+    mock.clock.advance(MINUTE_MS);
+    assert.ok((await mock.api.developer.exportJournal({}, "json")).fileName.endsWith(".json"));
   });
 });

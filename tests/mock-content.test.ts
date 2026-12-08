@@ -106,23 +106,18 @@ describe("content: listTopics", () => {
     assert.equal(topics[5]!.description, "");
   });
 
-  it("counts active students among own students for a teacher and among everybody for the developer", async () => {
+  it("counts active students among every student, for a teacher and for the developer alike (students are shared)", async () => {
     const mock = await devMock();
     const activity = async () => (await mock.api.content.listTopics()).map((topic) => topic.studentsWithActivity);
-    assert.deepEqual(await activity(), [7, 5, 6, 3, 2, 0, 4]);
+    const everybody = [7, 5, 6, 3, 2, 0, 4];
+    assert.deepEqual(await activity(), everybody);
 
-    mock.signOut();
-    await mock.signIn(ANNA);
-    assert.deepEqual(await activity(), [6, 5, 5, 3, 2, 0, 4]);
-
-    mock.signOut();
-    await mock.signIn(IGOR);
-    assert.deepEqual(await activity(), [1, 0, 1, 0, 0, 0, 0]);
-
-    // A teacher without students sees the same bank with no activity.
-    mock.signOut();
-    await mock.signIn(OLGA);
-    assert.deepEqual(await activity(), [0, 0, 0, 0, 0, 0, 0]);
+    // The site's `getTeacherStatusAggregates` has no viewer filter: every teacher sees the same counters.
+    for (const teacher of [ANNA, IGOR, OLGA]) {
+      mock.signOut();
+      await mock.signIn(teacher);
+      assert.deepEqual(await activity(), everybody, teacher);
+    }
 
     // A row with a cleared colour is not activity.
     mock.signOut();
@@ -860,13 +855,13 @@ describe("content: getTopicImpact", () => {
   it("sums up what deleting the topic destroys, with localised lines", async () => {
     const mock = await devMock();
     assert.deepEqual(await mock.api.content.getTopicImpact("top_linear"), {
-      summary: { totalNumbers: 8, numbersWithWork: 8, statusCount: 31, noteCount: 2, activeAssignments: 17, checkResults: 7, lessonItems: 45, numbersWithCondition: 7, numbersWithAnswer: 6 },
+      summary: { totalNumbers: 8, numbersWithWork: 8, statusCount: 31, noteCount: 2, activeAssignments: 17, checkResults: 7, lessonItems: 49, numbersWithCondition: 7, numbersWithAnswer: 6 },
       lines: [
         "31 статус светофора у учеников",
         "2 заметки учеников",
         "17 номеров из активных ДЗ (сами ДЗ тоже удалятся вместе с фото решений)",
         "7 вердиктов ИИ-проверок",
-        "45 пунктов в наборах занятий и черновиках ДЗ",
+        "49 пунктов в наборах занятий и черновиках ДЗ",
         "LaTeX: условий — 7, ответов — 6",
       ],
     });
@@ -991,6 +986,29 @@ describe("content: deleteTopic", () => {
 
     // The second delete of the same topic is a 404.
     await rejects(mock.api.content.deleteTopic("top_linear", 8), "topicNotFound", 404);
+  });
+
+  it("keeps a homework with numbers of other topics and moves its main topic to the remaining one (91-sync-developer C12)", async () => {
+    const mock = await devMock();
+    const { store } = mock;
+    // `hw_ilya_multi`: main topic «quadratic», numbers of «quadratic» and «derivative».
+    assert.equal(store.homeworks.get("hw_ilya_multi")!.topicId, "top_quadratic");
+    const derivativeLinks = store.homeworkNumbers
+      .by("assignmentId", "hw_ilya_multi")
+      .filter((link) => store.numbers.get(link.homeworkNumberId)?.topicId === "top_derivative").length;
+    assert.ok(derivativeLinks > 0);
+
+    const impact = await mock.api.content.getTopicImpact("top_quadratic");
+    await mock.api.content.deleteTopic("top_quadratic", impact.summary.numbersWithWork);
+
+    const kept = store.homeworks.get("hw_ilya_multi");
+    assert.ok(kept, "the mixed homework survives");
+    assert.equal(kept.topicId, "top_derivative");
+    const links = store.homeworkNumbers.by("assignmentId", "hw_ilya_multi");
+    assert.equal(links.length, derivativeLinks);
+    assert.ok(links.every((link) => store.numbers.get(link.homeworkNumberId)?.topicId === "top_derivative"));
+    // Homeworks with only the deleted topic's numbers go with it.
+    assert.equal(store.homeworks.by("topicId", "top_quadratic").length, 0);
   });
 
   it("counts the answers file and per-number answer files among the cleaned files", async () => {

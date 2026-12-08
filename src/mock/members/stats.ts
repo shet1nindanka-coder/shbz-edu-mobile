@@ -10,18 +10,25 @@ import type {
   LessonActivity,
   StatsStudent,
   StatsTopic,
+  TeacherLessonEntry,
+  TeacherStatsEntry,
   TeacherTopicsOverview,
   TimelineEntry,
 } from "@/api/types";
-import { countNumbersByLevel, summarizeAiUsage, summarizeLessonActivity } from "@/domain/developer-stats";
+import { countLessonsByLeader, countNumbersByLevel, summarizeAiUsage, summarizeLessonActivity } from "@/domain/developer-stats";
+import { deriveScheduledLessonStatus } from "@/domain/lesson-status";
 import { DAY_MS } from "@/domain/moscow-time";
 import { MAX_TIMELINE_DAYS, buildProgressTimelineEntries, type TimelineStatusRow } from "@/domain/progress-timeline";
 import { completionPercent } from "@/domain/statuses";
+import { buildWeekBuckets, countByWeek } from "@/domain/week-buckets";
 
 import type { MockContext } from "../context";
 
 /** Window of «Прогресс учеников» → lesson activity and of the AI usage block (30 days). */
 const ACTIVITY_WINDOW_DAYS = 30;
+/** `lib/teacher-statistics.ts`: weeks of the «По учителям» chart and the length of «последние занятия». */
+export const TEACHER_STATS_WEEKS = 12;
+export const TEACHER_STATS_RECENT_LESSONS = 8;
 
 type StatusCounts = { GREEN: number; YELLOW: number; RED: number };
 
@@ -235,9 +242,10 @@ export function createStats(ctx: MockContext): StatisticsApi {
   const buildLessonActivity = (): LessonActivity => {
     const now = ctx.now();
     const since = now - ACTIVITY_WINDOW_DAYS * DAY_MS;
+    // `startsAt ∈ [now − 30 d, now]`: a lesson without a time is not in the window.
     const lessons = store.lessons.all().filter((lesson) => {
-      if (lesson.kind !== "LESSON") return false;
-      const at = new Date(lesson.startsAt ?? lesson.createdAt).getTime();
+      if (lesson.kind !== "LESSON" || lesson.startsAt === null) return false;
+      const at = new Date(lesson.startsAt).getTime();
       return at >= since && at <= now;
     });
     const lessonIds = new Set(lessons.map((lesson) => lesson.id));
@@ -245,13 +253,13 @@ export function createStats(ctx: MockContext): StatisticsApi {
     const attendance = new Map<string, number>();
     for (const row of participants) attendance.set(row.attendance, (attendance.get(row.attendance) ?? 0) + 1);
     const results = new Map<string | null, number>();
-    let lessonSubmissions = 0;
     for (const participant of participants) {
       for (const item of store.lessonItems.by("participantId", participant.id)) {
         results.set(item.result, (results.get(item.result) ?? 0) + 1);
-        lessonSubmissions += store.submissions.by("itemId", item.id).length;
       }
     }
+    // Every lesson submission of the 30 days, whatever lesson it belongs to (the site's count).
+    const lessonSubmissions = store.submissions.count((row) => new Date(row.submittedAt).getTime() >= since);
     const homeworkChecks = store.homeworkChecks.all().filter((check) => new Date(check.createdAt).getTime() >= since).length;
     const summary = summarizeLessonActivity({
       lessons,
@@ -260,6 +268,142 @@ export function createStats(ctx: MockContext): StatisticsApi {
       now,
     });
     return { ...summary, lessonSubmissions, homeworkChecks };
+  };
+
+  /**
+   * `getTeacherStatistics` (lib/teacher-statistics.ts). Students are shared, so the attribution is by work:
+   * students — participants of the teacher's LESSON lessons (primary or co-leader); homework — by `issuedById`;
+   * calls — by `ParentCallLog.teacherId`; lessons — for every leader, «проведено» by schedule
+   * (`deriveScheduledLessonStatus`), not by the stored status. Whatever belongs to no teacher goes to
+   * `unattributed`. Weeks stay Moscow (`buildWeekBuckets`, the process zone of the site).
+   */
+  const buildTeacherStatistics = () => {
+    const now = ctx.now();
+    const nowDate = new Date(now);
+    const buckets = buildWeekBuckets(nowDate, TEACHER_STATS_WEEKS);
+    const windowStart = buckets[0]!.start.getTime();
+    const since30d = now - ACTIVITY_WINDOW_DAYS * DAY_MS;
+
+    const teachers = store.users.by("role", "TEACHER").sort((a, b) => a.name.localeCompare(b.name, "ru") || a.id.localeCompare(b.id));
+    const entries = new Map<string, TeacherStatsEntry>(
+      teachers.map((teacher) => [
+        teacher.id,
+        {
+          teacherId: teacher.id,
+          teacherName: teacher.name,
+          teacherEmail: teacher.email,
+          studentsCount: 0,
+          favoritesCount: 0,
+          homeworkTotal: 0,
+          homework30d: 0,
+          callsReached: 0,
+          callsNoAnswer: 0,
+          lessonsTotal: 0,
+          lessonsFinished: 0,
+          lessonsOpen: 0,
+          lessonsByWeek: buckets.map(() => 0),
+          recentLessons: [],
+          topTopics: [],
+        },
+      ]),
+    );
+    const unattributed = { students: 0, homework: 0, calls: 0, lessons: 0 };
+
+    const lessons = store.lessons
+      .filter((lesson) => lesson.kind === "LESSON")
+      .map((lesson) => ({ ...lesson, coTeacherIds: q.coTeacherIds(lesson.id) }));
+    const leadersOf = (lesson: { teacherId: string | null; coTeacherIds: readonly string[] }) =>
+      Array.from(new Set([...(lesson.teacherId ? [lesson.teacherId] : []), ...lesson.coTeacherIds]));
+
+    // Distinct (teacher, student) pairs over the lessons each teacher leads or co-leads.
+    const pairs = new Set<string>();
+    const taughtStudentIds = new Set<string>();
+    for (const lesson of lessons) {
+      const studentIds = store.participants.by("lessonId", lesson.id).map((row) => row.studentId);
+      for (const leaderId of leadersOf(lesson)) {
+        const entry = entries.get(leaderId);
+        if (!entry) continue;
+        for (const studentId of studentIds) {
+          const key = `${leaderId}|${studentId}`;
+          if (pairs.has(key)) continue;
+          pairs.add(key);
+          entry.studentsCount += 1;
+          taughtStudentIds.add(studentId);
+        }
+      }
+    }
+    unattributed.students = Math.max(0, store.users.by("role", "STUDENT").length - taughtStudentIds.size);
+
+    for (const homework of store.homeworks.all()) {
+      const entry = homework.issuedById ? entries.get(homework.issuedById) : undefined;
+      if (!entry) {
+        unattributed.homework += 1;
+        continue;
+      }
+      entry.homeworkTotal += 1;
+      if (new Date(homework.createdAt).getTime() >= since30d) entry.homework30d += 1;
+    }
+
+    for (const call of store.parentCalls.all()) {
+      const entry = call.teacherId ? entries.get(call.teacherId) : undefined;
+      if (!entry) unattributed.calls += 1;
+      else if (call.outcome === "REACHED") entry.callsReached += 1;
+      else entry.callsNoAnswer += 1;
+    }
+
+    const lessonCounts = countLessonsByLeader(lessons, new Set(entries.keys()), now);
+    unattributed.lessons = lessonCounts.withoutLeader;
+    for (const [teacherId, counts] of lessonCounts.byLeader) {
+      const entry = entries.get(teacherId);
+      if (!entry) continue;
+      entry.lessonsTotal = counts.total;
+      entry.lessonsFinished = counts.finished;
+      entry.lessonsOpen = counts.open;
+    }
+
+    for (const favorite of store.favorites.all()) {
+      const entry = entries.get(favorite.teacherId);
+      if (entry) entry.favoritesCount += 1;
+    }
+
+    // The chart window: a lesson with several leaders counts for each of them.
+    const happenedAt = (lesson: { startsAt: string | null; createdAt: string }) => new Date(lesson.startsAt ?? lesson.createdAt).getTime();
+    const windowLessons = lessons.filter((lesson) => happenedAt(lesson) >= windowStart);
+    for (const entry of entries.values()) {
+      const own = windowLessons.filter((lesson) => leadersOf(lesson).includes(entry.teacherId));
+      entry.lessonsByWeek = countByWeek(own.map((lesson) => new Date(happenedAt(lesson))), buckets);
+      const topicCounts = new Map<string, number>();
+      for (const lesson of own) {
+        const title = lesson.topicId ? q.topic(lesson.topicId)?.title : undefined;
+        if (title) topicCounts.set(title, (topicCounts.get(title) ?? 0) + 1);
+      }
+      entry.topTopics = [...topicCounts]
+        .map(([title, count]) => ({ title, count }))
+        .sort((a, b) => b.count - a.count || a.title.localeCompare(b.title, "ru"))
+        .slice(0, 5);
+      // Lessons that already happened, by the shown date (not by createdAt), newest first.
+      entry.recentLessons = own
+        .filter((lesson) => happenedAt(lesson) <= now)
+        .sort((a, b) => happenedAt(b) - happenedAt(a) || b.id.localeCompare(a.id))
+        .slice(0, TEACHER_STATS_RECENT_LESSONS)
+        .map(
+          (lesson): TeacherLessonEntry => ({
+            id: lesson.id,
+            title: lesson.title,
+            topicTitle: lesson.topicId ? (q.topic(lesson.topicId)?.title ?? null) : null,
+            participantsCount: store.participants.by("lessonId", lesson.id).length,
+            startsAt: lesson.startsAt,
+            createdAt: lesson.createdAt,
+            status: deriveScheduledLessonStatus(lesson, now),
+          }),
+        );
+    }
+
+    return {
+      teachers: [...entries.values()],
+      weekStarts: buckets.map((bucket) => bucket.start.toISOString()),
+      unattributed,
+    };
   };
 
   return {
@@ -300,9 +444,7 @@ export function createStats(ctx: MockContext): StatisticsApi {
 
     async getStatisticsTeachers() {
       auth.requireDeveloper();
-      // SYNC-TODO(developer): port lib/teacher-statistics.ts (91-sync-developer C9): attribution by leaders and
-      // co-leaders (`countLessonsByLeader`), «проведено» by schedule, `favoritesCount`, `lessonsOpen`.
-      throw errors.notImplemented("stats.getStatisticsTeachers");
+      return buildTeacherStatistics();
     },
 
     async getStatisticsPlatform() {

@@ -17,6 +17,7 @@ import type {
   DeveloperPanelStats,
   IsoDateTime,
   JournalEntry,
+  JournalQuery,
   Locale,
   PanelAction,
   PanelActionResult,
@@ -27,10 +28,12 @@ import type {
 import { AI_BUDGETS, AI_BUDGET_KEY_BY_SCOPE, AI_BUDGET_WINDOW_MS, LIMITS, PANEL_ACTIONS, REASONING_EFFORTS, aiBudgetLimit } from "@/api/types";
 import { normalizeModelName } from "@/domain/ai-pricing";
 import { auditActorNameFor, auditSummaryFor, renderAuditText, type AuditText } from "@/domain/audit-text";
-import { plannerMetaOf } from "@/domain/journal-export";
-import { journalWhere, nextJournalShow, parseJournalFilters, parseJournalShow } from "@/domain/journal-query";
+import { JOURNAL_EXPORT_MAX_ROWS, buildJournalCsv, buildJournalJson, journalExportFileName, plannerMetaOf, type JournalExportRow } from "@/domain/journal-export";
+import { journalWhere, nextJournalShow, parseJournalFilters, parseJournalShow, type JournalFilters } from "@/domain/journal-query";
 import { deriveLessonStatus } from "@/domain/lesson-status";
+import { formatInZone } from "@/domain/dates";
 import { DAY_MS, MINUTE_MS } from "@/domain/moscow-time";
+import { DEVICE_ZONE } from "@/domain/time-zone";
 import { matchesUserSearch } from "@/domain/student-list";
 
 import type { MockContext } from "../context";
@@ -51,6 +54,8 @@ const AI_BUDGET_SCOPES = Object.keys(AI_BUDGETS) as AiBudgetScope[];
 const MONTH_MS = 30 * DAY_MS;
 /** Latency the mocked model reports for the connection test. Deterministic: no randomness in the mock. */
 export const MOCK_AI_PING_MS = 640;
+/** Latency of the shortlist model in the same test (a cheaper, faster model). */
+export const MOCK_SHORTLIST_PING_MS = 410;
 
 type Developer = { id: string; name: string; role: UserRole };
 
@@ -141,6 +146,17 @@ export function applySettingsPatch(current: SiteSettings, defaults: SiteSettings
     next[key] = parseSetting(SETTING_RULES[key], raw, defaults[key]);
   }
   return next as unknown as SiteSettings;
+}
+
+const asText = (value: unknown): string | undefined => (value === undefined || value === null ? undefined : String(value));
+
+/** `costRub.toFixed(2)`, with a decimal comma for a Russian CSV; null without a cost. */
+function costCell(costRub: string | null, decimalComma: boolean): string | null {
+  if (costRub === null) return null;
+  const value = Number(costRub);
+  if (!Number.isFinite(value)) return null;
+  const fixed = value.toFixed(2);
+  return decimalComma ? fixed.replace(".", ",") : fixed;
 }
 
 const cloneMeta = (meta: Record<string, unknown> | null): Record<string, unknown> | null =>
@@ -253,6 +269,18 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
 
   // ── service actions (07 §3.13) ──
 
+  /** `pingModel`: the mocked provider answers every model it knows after a fixed delay, 404 for the rest. */
+  type Ping =
+    | { ok: true; elapsedMs: number; meta: Record<string, unknown> }
+    | { ok: false; reason: string; failure: AuditText; meta: Record<string, unknown> };
+  const pingModel = (model: string, elapsedMs: number): Ping => {
+    if (providerKnowsModel(model)) return { ok: true, elapsedMs, meta: { model, elapsedMs, mode: chatParamMode(model) } };
+    const status = 404;
+    const rawBody = `{"error":{"message":"The model \`${model}\` does not exist"}}`;
+    const reason = `HTTP ${status} ${rawBody.slice(0, 140)}`.trim();
+    return { ok: false, reason, failure: { key: "developer.ai_ping_failed", params: { reason } }, meta: { model, status } };
+  };
+
   const testAi = (developer: Developer): PanelActionResult => {
     const settings = ctx.settings();
     const model = settings.aiModel.trim();
@@ -260,18 +288,32 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
     // No journal row for this refusal.
     if (!settings.aiEnabled || !model) return panelResult(false, { key: "developer.ai_disabled" });
 
-    if (!providerKnowsModel(model)) {
-      const status = 404;
-      const rawBody = `{"error":{"message":"The model \`${model}\` does not exist"}}`;
-      const reason = `HTTP ${status} ${rawBody.slice(0, 140)}`.trim();
-      return auditReturn(developer, "developer.ai_ping", false, { key: "developer.ai_ping_failed", params: { reason } }, { category: "AI", meta: { model, status } });
+    const main = pingModel(model, MOCK_AI_PING_MS);
+    if (!main.ok) return auditReturn(developer, "developer.ai_ping", false, main.failure, { category: "AI", meta: main.meta });
+
+    // The shortlist runs on its own cheaper model: tested too when it is set and differs from the main one.
+    const shortlistModel = settings.aiShortlistModel.trim();
+    if (!shortlistModel || shortlistModel === model) {
+      return auditReturn(developer, "developer.ai_ping", true, { key: "developer.ai_ping", params: { model, elapsedMs: main.elapsedMs } }, { category: "AI", meta: main.meta });
+    }
+
+    const shortlist = pingModel(shortlistModel, MOCK_SHORTLIST_PING_MS);
+    const meta = { main: main.meta, shortlist: shortlist.meta };
+    if (!shortlist.ok) {
+      return auditReturn(
+        developer,
+        "developer.ai_ping",
+        false,
+        { key: "developer.ai_ping_shortlist_failed", params: { model, elapsedMs: main.elapsedMs, shortlistModel, reason: shortlist.reason } },
+        { category: "AI", meta },
+      );
     }
     return auditReturn(
       developer,
       "developer.ai_ping",
       true,
-      { key: "developer.ai_ping", params: { model, elapsedMs: MOCK_AI_PING_MS } },
-      { category: "AI", meta: { model, elapsedMs: MOCK_AI_PING_MS, mode: chatParamMode(model) } },
+      { key: "developer.ai_ping_both", params: { model, elapsedMs: main.elapsedMs, shortlistModel, shortlistMs: shortlist.elapsedMs } },
+      { category: "AI", meta },
     );
   };
 
@@ -319,24 +361,33 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
   const resetAiBudget = (developer: Developer): PanelActionResult => {
     // All four daily budgets (`resetAiBudgets`); the per-student hourly buckets stay as they were.
     for (const scope of AI_BUDGET_SCOPES) ctx.limits.reset(scope, AI_BUDGET_IDENTIFIER);
-    return auditReturn(developer, "developer.ai_budget_reset", true, { key: "developer.ai_budget_reset" });
+    return auditReturn(developer, "developer.ai_budget_reset", true, { key: "developer.ai_budgets_reset" });
   };
 
   const unfreezeChecks = (developer: Developer): PanelActionResult => {
+    // `failStaleChecks`: homework checks and lesson submissions share one queue and freeze the same way.
     const threshold = new Date(ctx.now() - STALE_CHECK_UNFREEZE_MS).toISOString();
     const checkedAt = ctx.nowIso();
-    const count = store.transaction(() => {
-      const stale = store.homeworkChecks.filter((check) => (check.status === "PENDING" || check.status === "CHECKING") && check.createdAt < threshold);
-      for (const check of stale) {
+    const inFlight = (status: string) => status === "PENDING" || status === "CHECKING";
+    const { homework, lesson } = store.transaction(() => {
+      const staleChecks = store.homeworkChecks.filter((check) => inFlight(check.status) && check.createdAt < threshold);
+      for (const check of staleChecks) {
         store.homeworkChecks.update(check.id, { status: "FAILED", activeSlot: null, error: UNFROZEN_CHECK_ERROR, checkedAt });
         // The check is terminal now: its deferred transitions must not run later. No budget slot is given
         // back — only the per-student stale sweep of the student routes refunds (90-addendum-3 §3).
         ctx.jobs.cancel(check.id);
         store.rowScripts.delete(check.id);
       }
-      return stale.length;
+      const staleSubmissions = store.submissions.filter((submission) => inFlight(submission.status) && submission.submittedAt < threshold);
+      for (const submission of staleSubmissions) {
+        store.submissions.update(submission.id, { status: "FAILED", activeSlot: null, error: UNFROZEN_CHECK_ERROR, checkedAt });
+        ctx.jobs.cancel(submission.id);
+        store.rowScripts.delete(submission.id);
+      }
+      return { homework: staleChecks.length, lesson: staleSubmissions.length };
     });
-    return auditReturn(developer, "developer.checks_unfrozen", true, { key: "developer.checks_unfrozen", params: { count } }, { meta: { count } });
+    const count = homework + lesson;
+    return auditReturn(developer, "developer.checks_unfrozen", true, { key: "developer.checks_unfrozen", params: { count } }, { meta: { count, homework, lesson } });
   };
 
   const flushCaches = (developer: Developer): PanelActionResult =>
@@ -401,6 +452,28 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
       costRub: row.costRub,
       planner: plannerMetaOf(row.meta),
     };
+  };
+
+  /** The same parsing as the page: the query arrives as strings in the address on the site. */
+  const journalParams = (query: JournalQuery | undefined) => ({
+    q: asText(query?.q),
+    category: asText(query?.category),
+    actor: asText(query?.actor),
+    action: asText(query?.action),
+    outcome: asText(query?.outcome),
+    days: asText(query?.days),
+  });
+
+  /** `journalWhere` over the store, newest first (rows of the same instant in reverse order of writing). */
+  const matchingRows = (filters: JournalFilters) => {
+    // `resolveUserSearchIds`: accounts whose name or login fits the search.
+    const matchedUserIds = filters.query ? store.users.filter((user) => matchesUserSearch(user, filters.query ?? "")).map((user) => user.id) : [];
+    const where = journalWhere(filters, ctx.now(), matchedUserIds);
+    return store.auditLogs
+      .all()
+      .map((row, index) => ({ row, index }))
+      .filter(({ row }) => where({ ...row, summary: row.summary ?? null }))
+      .sort((left, right) => right.row.createdAt.localeCompare(left.row.createdAt) || right.index - left.index);
   };
 
   return {
@@ -468,32 +541,17 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
     async getJournal(query) {
       auth.requireDeveloper();
       const locale = ctx.locale();
-      // The same parsing as the page: the query arrives as strings in the address on the site.
-      const asText = (value: unknown) => (value === undefined || value === null ? undefined : String(value));
-      const filters = parseJournalFilters({
-        q: asText(query?.q),
-        category: asText(query?.category),
-        actor: asText(query?.actor),
-        action: asText(query?.action),
-        outcome: asText(query?.outcome),
-        days: asText(query?.days),
-      });
+      const filters = parseJournalFilters(journalParams(query));
       const show = parseJournalShow(asText(query?.show));
-      // `resolveUserSearchIds`: accounts whose name or login fits the search.
-      const matchedUserIds = filters.query ? store.users.filter((user) => matchesUserSearch(user, filters.query ?? "")).map((user) => user.id) : [];
-      const where = journalWhere(filters, ctx.now(), matchedUserIds);
-
-      const rows = store.auditLogs
-        .all()
-        .map((row, index) => ({ row, index }))
-        .filter(({ row }) => where({ ...row, summary: row.summary ?? null }))
-        // Newest first; rows of the same instant in reverse order of writing.
-        .sort((left, right) => right.row.createdAt.localeCompare(left.row.createdAt) || right.index - left.index);
+      const rows = matchingRows(filters);
 
       const total = rows.length;
       const actionLabels = ctx.dict().planner.journal.actions;
       const entries = rows.slice(0, show).map(({ row }) => toJournalEntry(row, locale, actionLabels));
-      const actor = filters.actorId ? q.user(filters.actorId) : undefined;
+      // The «Кто: {name}» chip: the account's name, else the snapshot of a shown row, else «…».
+      const actorName = filters.actorId
+        ? (q.user(filters.actorId)?.name ?? entries.find((entry) => entry.actorId === filters.actorId)?.actorName ?? "…")
+        : null;
 
       return {
         entries,
@@ -501,16 +559,49 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
         show,
         nextShow: nextJournalShow(show, total),
         filters,
-        actorName: actor?.name ?? null,
+        actorName,
         retentionDays: AUDIT_RETENTION_DAYS,
       };
     },
 
-    async exportJournal() {
+    async exportJournal(query, format) {
       auth.requireDeveloper();
-      // SYNC-TODO(developer): CSV/JSON export with the page filters (`buildJournalCsv` / `buildJournalJson`,
-      // `journalExportFileName`, ≤ JOURNAL_EXPORT_MAX_ROWS rows, audit row `developer.journal_exported`).
-      throw ctx.errors.notImplemented("developer.exportJournal");
+      ctx.limits.enforce("journal-export");
+      const locale = ctx.locale();
+      const kind = format === "json" ? "json" : "csv";
+      const filters = parseJournalFilters(journalParams(query));
+      const rows = matchingRows(filters).slice(0, JOURNAL_EXPORT_MAX_ROWS);
+      const t = ctx.dict().planner.journal;
+      const categoryLabels: Record<string, string> = t.categories;
+      const roleLabels: Record<string, string> = t.roles;
+      const exportRows: JournalExportRow[] = rows.map(({ row }) => ({
+        id: row.id,
+        createdAt: new Date(row.createdAt),
+        // SPEC-GAP: the site formats in the reader's cookie zone; the mock uses the device zone (R20).
+        when: formatInZone(row.createdAt, "dateTime", locale, DEVICE_ZONE) ?? row.createdAt,
+        actorName: auditActorNameFor(row.actorName, locale),
+        actorRole: row.actorRole ? (roleLabels[row.actorRole] ?? row.actorRole) : null,
+        category: categoryLabels[row.category] ?? row.category,
+        actionLabel: t.actions[row.action] ?? row.action,
+        action: row.action,
+        outcome: row.outcome === "failed" ? t.export.outcomeFailed : t.export.outcomeOk,
+        targetLabel: row.targetLabel,
+        summary: auditSummaryFor(row, locale),
+        model: row.model,
+        inputTokens: row.inputTokens,
+        outputTokens: row.outputTokens,
+        // Russian Excel reads «1.05» as the 1st of May: a decimal comma in a Russian CSV.
+        costRub: costCell(row.costRub, kind === "csv" && locale === "ru"),
+        durationMs: row.durationMs,
+        error: row.error,
+        clientIp: row.clientIp,
+        meta: cloneMeta(row.meta),
+      }));
+      const body = kind === "json" ? buildJournalJson(exportRows) : buildJournalCsv(exportRows, t.export.headers);
+      const mimeType = kind === "json" ? "application/json" : "text/csv";
+      // SPEC-GAP: the mock cannot write bytes (the device layer owns them), so the generated text travels as a
+      // `data:` URI; an HttpApiClient would download the server's file into the cache instead.
+      return { uri: `data:${mimeType};charset=utf-8,${encodeURIComponent(body)}`, fileName: journalExportFileName(kind, new Date(ctx.now())) };
     },
   };
 }

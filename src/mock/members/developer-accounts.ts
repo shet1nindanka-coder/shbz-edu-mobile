@@ -7,20 +7,118 @@
  * a student's password on that screen are `teacherStudents.deleteStudent` / `.resetStudentPassword`.
  */
 import type { DeveloperAccountsApi } from "@/api/client";
+import type { AccountListPage, AccountListQuery, AccountStudentRow, AccountTeacherRow } from "@/api/types";
 import { validateDeveloperAccountInput } from "@/domain/account-validation";
+import { DAY_MS } from "@/domain/moscow-time";
 import { MAX_PASSWORD_LENGTH, validatePasswordStrength } from "@/domain/password-policy";
+import {
+  compareStudentListRows,
+  matchesStudentListFilters,
+  matchesUserSearch,
+  nextStudentListShow,
+  parseAccountListFilters,
+  parseAccountListRole,
+  parseStudentListParams,
+} from "@/domain/student-list";
+import { lessonLedByTeacher, matchesTeacherLessonsFilter } from "@/domain/teacher-focus";
 
 import type { MockContext } from "../context";
+import type { MockUser } from "../store/schema";
+
+/** «занятие {date}»: the nearest led / co-led lesson within the next 60 days (`directory.nextLesson`). */
+export const NEXT_LESSON_DAYS = 60;
+
+/** The query as the address would carry it: every value a string, an absent one undefined. */
+function rawParams(query: AccountListQuery | undefined): Record<string, string | undefined> {
+  const text = (value: unknown) => (value === undefined || value === null ? undefined : String(value));
+  return {
+    role: text(query?.role),
+    q: text(query?.q),
+    activity: text(query?.activity),
+    hw: text(query?.hw),
+    lessons: text(query?.lessons),
+    sort: text(query?.sort),
+    show: text(query?.show),
+  };
+}
 
 export function createDeveloperAccounts(ctx: MockContext): DeveloperAccountsApi {
   const { store, errors, auth, q, limits } = ctx;
 
   return {
-    async listAccounts() {
+    async listAccounts(query) {
       auth.requireDeveloper();
-      // SYNC-TODO(developer): tabs by role, search inside the tab, filters (activity / hw / lessons), sort,
-      // `show` portions, counts (91-sync-developer C1; `parseAccountList*`, `matchesTeacherLessonsFilter`).
-      throw errors.notImplemented("accounts.listAccounts");
+      const now = ctx.now();
+      const params = rawParams(query);
+      // The site's page: `parseAccountListRole` → `parseStudentListParams` (q ≤ 80, show 30..300) →
+      // `parseAccountListFilters` (the other tab's parameters are ignored).
+      const role = parseAccountListRole(params);
+      const { query: text, show } = parseStudentListParams(params);
+      const filters = parseAccountListFilters(params, role);
+      const students = store.users.by("role", "STUDENT");
+      const teachers = store.users.by("role", "TEACHER");
+      const counts = { students: students.length, teachers: teachers.length };
+      const searched = (users: MockUser[]) => users.filter((user) => matchesUserSearch(user, text));
+      const page = <Row,>(users: MockUser[], toRow: (user: MockUser) => Row) => {
+        const ordered = users.sort((a, b) => compareStudentListRows(filters.sort, a, b));
+        return { found: ordered.length, nextShow: nextStudentListShow(show, ordered.length), rows: ordered.slice(0, show).map(toRow) };
+      };
+      const base = { query: text, filters, counts, show };
+
+      if (role === "students") {
+        // `loadStudentRowFacts`: the latest progress event and the nearest deadline ≥ now.
+        const factsOf = (studentId: string) => {
+          let lastActiveAt: string | null = null;
+          for (const event of store.progressEvents.by("studentId", studentId)) {
+            if (lastActiveAt === null || event.createdAt > lastActiveAt) lastActiveAt = event.createdAt;
+          }
+          const deadlines = store.homeworks.by("studentId", studentId).map((homework) => homework.deadlineAt);
+          let homeworkDueAt: string | null = null;
+          for (const deadline of deadlines) {
+            if (deadline === null || new Date(deadline).getTime() < now) continue;
+            if (homeworkDueAt === null || deadline < homeworkDueAt) homeworkDueAt = deadline;
+          }
+          return { lastActiveAt, homeworkDueAt, deadlines };
+        };
+        const facts = new Map(students.map((student) => [student.id, factsOf(student.id)]));
+        const matching = searched(students).filter((student) => {
+          const fact = facts.get(student.id)!;
+          return matchesStudentListFilters({ lastActiveAt: fact.lastActiveAt, homeworkDeadlines: fact.deadlines }, filters, now);
+        });
+        const result = page(matching, (student): AccountStudentRow => {
+          const fact = facts.get(student.id)!;
+          return { id: student.id, name: student.name, email: student.email, homeworkDueAt: fact.homeworkDueAt, lastActiveAt: fact.lastActiveAt };
+        });
+        const response: AccountListPage = { ...base, role, ...result };
+        return response;
+      }
+
+      // Teachers: lessons (kind LESSON, any leader) with their co-leaders, read once.
+      const lessons = store.lessons.all().map((lesson) => ({ ...lesson, coTeacherIds: q.coTeacherIds(lesson.id) }));
+      const horizon = now + NEXT_LESSON_DAYS * DAY_MS;
+      const nextLessonAt = (teacherId: string): string | null => {
+        let next: string | null = null;
+        for (const lesson of lessons) {
+          if (lesson.kind !== "LESSON" || lesson.finishedAt !== null || lesson.startsAt === null) continue;
+          const start = new Date(lesson.startsAt).getTime();
+          if (start < now || start > horizon || !lessonLedByTeacher(lesson, lesson.coTeacherIds, teacherId)) continue;
+          if (next === null || lesson.startsAt < next) next = lesson.startsAt;
+        }
+        return next;
+      };
+      const matching = searched(teachers).filter((teacher) => matchesTeacherLessonsFilter(filters.lessons, teacher.id, lessons, now));
+      const result = page(matching, (teacher): AccountTeacherRow => ({
+        id: teacher.id,
+        name: teacher.name,
+        email: teacher.email,
+        // `_count.lessonsTaught`: every Lesson row with this primary teacher — lessons and homework drafts.
+        lessonCount: store.lessons.by("teacherId", teacher.id).length,
+        // `Test*` tables exist only in the schema on the site.
+        testCount: 0,
+        nextLessonAt: nextLessonAt(teacher.id),
+      }));
+      const response: AccountListPage = { ...base, role, ...result };
+      return response;
     },
 
     async createAccount(input) {
