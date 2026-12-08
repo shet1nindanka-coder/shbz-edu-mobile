@@ -1190,7 +1190,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         actor: user,
         targetType: "Lesson",
         targetId: lesson.id,
-        targetLabel: lesson.title,
+        targetLabel: title,
         text: { key: "lesson.scheduled", params: { startsAt } },
       });
 
@@ -1493,6 +1493,9 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         return errors.fail({ status: 400, code: "topicAndDeadlineRequired", message: (dict) => dict.apiPlanner.homeworkPlans.topicAndDeadlineRequired });
       }
       const topicIds = params.topicIds.filter((id) => q.topic(id) !== undefined);
+      // Explicit topics come from old clients only; a missing one is refused, not dropped — the pick would
+      // otherwise run on the remaining topics while the teacher waits for all of them.
+      if (topicIds.length !== params.topicIds.length) throw errors.notFound("topicNotFound");
       const mainTopic = q.topic(topicIds[0] ?? null);
       const studentIds = resolveStudents(body.studentIds);
       if (studentIds.length === 0) {

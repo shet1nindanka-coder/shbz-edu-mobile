@@ -14,6 +14,7 @@ import { AI_BUDGET_WINDOW_MS } from "../src/api/types";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../src/domain/moscow-time";
 import { planErrorText } from "../src/domain/plan-error";
 import { getDictionary } from "../src/i18n/get-dictionary";
+import { format } from "../src/lib/i18n/format";
 import type { RealtimeEventInput } from "../src/mock/rules/realtime";
 import { TEST_T0, createTestMock, type TestMock } from "../src/mock/testing";
 
@@ -68,6 +69,9 @@ const planJobs = (mock: TestMock, refId?: string) => mock.store.jobs.filter((job
 const budgetHits = (mock: TestMock) => mock.store.limiterBuckets.get("api:ai-plans:global|global")?.hits;
 const labelsOf = (mock: TestMock, participantId: string) => mock.ctx.q.items(participantId).map((item) => mock.store.numbers.get(item.homeworkNumberId)!.number);
 const lastAudit = (mock: TestMock) => mock.store.auditLogs.all().at(-1)!;
+/** The last row of the AI category (a lesson deleted after the generation adds a DATA row on top). */
+const lastAiAudit = (mock: TestMock) => mock.store.auditLogs.filter((row) => row.category === "AI").at(-1)!;
+const aiAuditCount = (mock: TestMock) => mock.store.auditLogs.filter((row) => row.category === "AI").length;
 
 /** Creates an AI lesson for one student and returns the ids. */
 async function newLesson(mock: TestMock, studentId: string, input: { topicIds?: string[]; durationMinutes?: number; speed?: number | null } = {}) {
@@ -86,6 +90,8 @@ describe("planner.saveLessonItems", () => {
     const mock = await signedIn(ANNA);
     const participantId = pid("les_manual", "ilya");
     const events = captureEvents(mock);
+    const stored = mock.store.participants.get(participantId)!;
+    const planState = [stored.planGeneratedAt, stored.planError, stored.planSummary];
 
     const items = await mock.api.planner.saveLessonItems("les_manual", participantId, [num("508"), num("505"), num("509")], [num("510"), num("506")]);
     assert.deepEqual(items.map((item) => [item.id.startsWith("li_les_manual_") ? item.id : "new", item.number, item.isExtra, item.reason]), [
@@ -102,7 +108,7 @@ describe("planner.saveLessonItems", () => {
     assert.equal(added.conditionLatex, mock.store.numbers.get(num("509"))!.conditionLatex);
     // The plan state stays as it was; nobody is notified.
     const participant = mock.store.participants.get(participantId)!;
-    assert.deepEqual([participant.planGeneratedAt !== null, participant.planError, participant.planSummary], [true, null, null]);
+    assert.deepEqual([participant.planGeneratedAt, participant.planError, participant.planSummary], planState);
     assert.deepEqual(events, []);
 
     // The board reads the same set.
@@ -151,7 +157,7 @@ describe("planner.saveLessonItems", () => {
     assert.deepEqual(before, ["010203", "010204", "010205", "010206", "010207", "010208", "010209", "010210", "010211"]);
 
     const blocked = await rejects(p.saveLessonItems("les_live", participantId, before.slice(2).map(num)), "blockedNumbers", 409);
-    assert.equal(blocked.message, "Нельзя убрать номер, по которому ученик уже сдавал решение: 010203, 010204.");
+    assert.equal(blocked.message, format(ru.apiPlanner.lessonItems.blockedNumbers, { numbers: "010203, 010204" }));
     assert.deepEqual(blocked.params, { numbers: "010203, 010204" });
     assert.deepEqual(blocked.details, { numbers: ["010203", "010204"] });
     // Nothing was written, not even the removal of the unrelated numbers in the same request.
@@ -171,7 +177,8 @@ describe("planner.saveLessonItems", () => {
 
     const english = await signedIn(ANNA, { locale: "en" });
     const text = (await rejects(english.api.planner.saveLessonItems("les_live", participantId, []), "blockedNumbers", 409)).message;
-    assert.ok(text.startsWith("A problem the student has already submitted a solution for can't be removed: 010203, 010204"));
+    // An empty list removes every handed-in number at once: all of them are named.
+    assert.equal(text, format(getDictionary("en").apiPlanner.lessonItems.blockedNumbers, { numbers: "010203, 010204, 010205, 010206, 010207, 010208" }));
   });
 
   it("leaves the mirrored status and a plan error untouched", async () => {
@@ -206,7 +213,7 @@ describe("planner.saveLessonItems", () => {
     await rejects(p.saveLessonItems("hp_issued", pid("hp_issued", "artem"), null as unknown as string[]), "homeworkAlreadyIssued", 409);
   });
 
-  it("answers 404 for a foreign, mismatched or transferred participant; is limited to 60 per minute", async () => {
+  it("answers 404 for a foreign or mismatched participant; is limited to 60 per minute", async () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;
     const missing = await rejects(p.saveLessonItems("les_manual", pid("les_live", "polina"), []), "participantNotFound", 404);
@@ -214,11 +221,6 @@ describe("planner.saveLessonItems", () => {
     await rejects(p.saveLessonItems("les_igor_1", pid("les_igor_1", "sofia"), []), "participantNotFound", 404);
     await rejects(p.saveLessonItems("les_manual", "lp_nope", []), "participantNotFound", 404);
     await rejects(p.saveLessonItems("nope", pid("les_manual", "ilya"), []), "participantNotFound", 404);
-
-    mock.store.users.update("usr_ilya", { teacherId: "usr_igor" });
-    await rejects(p.saveLessonItems("les_manual", pid("les_manual", "ilya"), []), "participantNotFound", 404);
-    assert.equal(mock.ctx.q.items(pid("les_manual", "ilya")).length, 4);
-    mock.store.users.update("usr_ilya", { teacherId: "usr_anna" });
 
     mock.ctx.limits.exhaust("api:lesson-items", "usr_anna");
     await rejects(p.saveLessonItems("les_manual", pid("les_manual", "ilya"), []), "rateLimited", 429);
@@ -329,10 +331,7 @@ describe("planner.setItemResult", () => {
     await rejects(p.setItemResult("hp_ready", pid("hp_ready", "ilya"), iid("hp_ready", "ilya", "010211"), "SOLVED"), "itemNotFound", 404);
     await rejects(p.setItemResult("les_igor_1", pid("les_igor_1", "sofia"), iid("les_igor_1", "sofia", "308"), "SOLVED"), "itemNotFound", 404);
 
-    mock.store.users.update("usr_artem", { teacherId: "usr_igor" });
-    await rejects(p.setItemResult("les_tomorrow_group", participantId, item, "SOLVED"), "itemNotFound", 404);
     assert.equal(statusOf(mock, "usr_artem", "401"), undefined);
-    mock.store.users.update("usr_artem", { teacherId: "usr_anna" });
 
     mock.ctx.limits.exhaust("api:lesson-item-result", "usr_anna");
     await rejects(p.setItemResult("les_tomorrow_group", participantId, item, "SOLVED"), "rateLimited", 429);
@@ -481,9 +480,6 @@ describe("planner.regenerateParticipant", () => {
 
     await rejects(p.regenerateParticipant("les_unscheduled", pid("les_live", "artem")), "participantNotFound", 404);
     await rejects(p.regenerateParticipant("les_igor_1", pid("les_igor_1", "sofia")), "participantNotFound", 404);
-    mock.store.users.update("usr_artem", { teacherId: "usr_igor" });
-    await rejects(p.regenerateParticipant("les_unscheduled", participantId), "participantNotFound", 404);
-    mock.store.users.update("usr_artem", { teacherId: "usr_anna" });
     untouched();
 
     // After all refusals a plain retry is accepted.
@@ -703,16 +699,16 @@ describe("planner: plan generation on the mock clock", () => {
     assert.deepEqual([failed.planError, failed.planGeneratedAt, failed.items.length], ["plan-error:failed", null, 0]);
     assert.equal(mock.api.controls.get().nextPlanOutcome, null);
     // The model was called and did not answer: a failed AI row.
-    assert.deepEqual([lastAudit(mock).action, lastAudit(mock).outcome, lastAudit(mock).error, lastAudit(mock).outputTokens], ["lesson_plan.generate", "failed", "Request timed out", null]);
+    assert.deepEqual([lastAiAudit(mock).action, lastAiAudit(mock).outcome, lastAiAudit(mock).error, lastAiAudit(mock).outputTokens], ["lesson_plan.generate", "failed", "Request timed out", null]);
 
     // One-shot: the next generation is a normal one.
     assert.equal((await run()).planError, null);
 
     mock.api.controls.set("nextPlanOutcome", "emptyPlan");
     assert.equal((await run()).planError, "plan-error:emptyPlan");
-    assert.deepEqual([lastAudit(mock).action, lastAudit(mock).outcome], ["lesson_plan.generate", "ok"]);
+    assert.deepEqual([lastAiAudit(mock).action, lastAiAudit(mock).outcome], ["lesson_plan.generate", "ok"]);
 
-    const audits = mock.store.auditLogs.size;
+    const audits = aiAuditCount(mock);
     mock.api.controls.set("nextPlanOutcome", "studentMissing");
     assert.equal((await run()).planError, "plan-error:studentMissing");
     // A code only the homework generator writes is translated for a lesson…
@@ -720,7 +716,7 @@ describe("planner: plan generation on the mock clock", () => {
     assert.equal((await run()).planError, "plan-error:noCandidates");
     mock.api.controls.set("nextPlanOutcome", "unavailable");
     assert.equal((await run()).planError, "plan-error:unavailable");
-    assert.equal(mock.store.auditLogs.size, audits);
+    assert.equal(aiAuditCount(mock), audits);
     // …and `homeworkParams` stays armed for the next draft generation.
     mock.api.controls.set("nextPlanOutcome", "homeworkParams");
     assert.equal((await run()).planError, null);
@@ -739,10 +735,10 @@ describe("planner: plan generation on the mock clock", () => {
     assert.equal(mock.api.controls.get().nextPlanOutcome, "failed");
   });
 
-  it("resolves a group one participant after another and survives an app restart", async () => {
+  it("resolves the participants one after another and survives an app restart", async () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;
-    const { lessonId } = await p.createLesson({ groupId: "grp_8a", studentIds: ["usr_artem", "usr_kirill", "usr_polina"], topicIds: ["top_word"] });
+    const { lessonId } = await p.createLesson({ studentIds: ["usr_artem", "usr_kirill", "usr_polina"], topicIds: ["top_word"] });
     const ready = async (api = p) => (await api.getLessonStatus(lessonId)).ready;
     mock.clock.advance(5000);
     assert.equal(await ready(), 1);
@@ -772,5 +768,120 @@ describe("planner: plan generation on the mock clock", () => {
     mock.clock.advance(DAY_MS);
     await mock.api.planner.listLessons();
     assert.equal(mock.ctx.jobs.lastError(), null);
+  });
+});
+
+describe("planner.regenerateParticipant: personal params, append and edit", () => {
+  const APPEND_SUMMARY_RU = "Дописали номера к набору: сначала пробелы, затем новые по порядку задачника.";
+
+  it("stores the leader's comment for one student; the topic named in it overrides the lesson's, a retry keeps it", async () => {
+    const mock = await signedIn(ANNA);
+    const p = mock.api.planner;
+    const participantId = pid("les_unscheduled", "kirill");
+    await p.regenerateParticipant("les_unscheduled", participantId, { teacherNote: "  логарифмические уравнения  " });
+    assert.deepEqual(mock.store.participants.get(participantId)?.planParams, { topicIds: [], teacherNote: "логарифмические уравнения" });
+    mock.clock.advance(10_000);
+    const kirill = (await p.getLessonBoard("les_unscheduled")).participants.find((participant) => participant.id === participantId)!;
+    assert.ok(kirill.items.length > 0 && kirill.items.every((item) => item.topicTitle === "Логарифмические уравнения"));
+
+    // «Повторить» without a body keeps the stored personal params.
+    await p.regenerateParticipant("les_unscheduled", participantId);
+    assert.deepEqual(mock.store.participants.get(participantId)?.planParams, { topicIds: [], teacherNote: "логарифмические уравнения" });
+    mock.clock.advance(10_000);
+    const again = (await p.getLessonBoard("les_unscheduled")).participants.find((participant) => participant.id === participantId)!;
+    assert.ok(again.items.every((item) => item.topicTitle === "Логарифмические уравнения"));
+  });
+
+  it("answers a repeat within 3 minutes of a pending pick with the same request, queueing nothing", async () => {
+    const mock = await signedIn(ANNA);
+    const p = mock.api.planner;
+    const participantId = pid("les_unscheduled", "kirill");
+    const first = await p.regenerateParticipant("les_unscheduled", participantId);
+    mock.clock.advance(1000);
+    assert.deepEqual(await p.regenerateParticipant("les_unscheduled", participantId, { teacherNote: "другое" }), { planRequestedAt: first.planRequestedAt, alreadyRunning: true });
+    assert.equal(budgetHits(mock), 1);
+    assert.equal(planJobs(mock, participantId).length, 1);
+    // The personal params of the repeat are not taken.
+    assert.equal(mock.store.participants.get(participantId)?.planParams, null);
+  });
+
+  it("refuses an edit that cannot run and an append to a full set, changing nothing", async () => {
+    const mock = await signedIn(ANNA);
+    const p = mock.api.planner;
+    const draft = await rejects(p.regenerateParticipant("hp_ready", pid("hp_ready", "ilya"), { edit: true, teacherNote: "убери 010211" }), "editNotForDraft", 400);
+    assert.equal(draft.message, ru.apiPlanner.lessonItems.editNotForDraft);
+    const live = pid("les_live", "kirill");
+    const instruction = await rejects(p.regenerateParticipant("les_live", live, { edit: true, teacherNote: "   " }), "editInstructionRequired", 400);
+    assert.equal(instruction.message, ru.apiPlanner.lessonItems.editInstructionRequired);
+    const empty = await rejects(p.regenerateParticipant("les_unscheduled", pid("les_unscheduled", "kirill"), { edit: true, teacherNote: "убери 010203" }), "editNeedsItems", 400);
+    assert.equal(empty.message, ru.apiPlanner.lessonItems.editNeedsItems);
+
+    // The set holds 7 numbers: with a cap of 7 an append is refused before the budget is touched.
+    mock.store.patchSettings({ lessonPlanMaxItems: 7 });
+    const full = await rejects(p.regenerateParticipant("les_tomorrow_group", pid("les_tomorrow_group", "kirill"), { teacherNote: "", addCount: 2 }), "setFull", 409);
+    assert.equal(full.message, ru.planner.planErrors.setFull);
+    assert.equal(budgetHits(mock), undefined);
+    assert.equal(planJobs(mock).filter((job) => job.refId === live || job.refId === pid("les_tomorrow_group", "kirill")).length, 0);
+    assert.notEqual(mock.store.participants.get(pid("les_tomorrow_group", "kirill"))?.planGeneratedAt, null);
+  });
+
+  it("appends the asked number of problems after the set without removing anything", async () => {
+    const mock = await signedIn(ANNA);
+    const p = mock.api.planner;
+    const participantId = pid("les_tomorrow_group", "kirill");
+    const before = mock.ctx.q.items(participantId).map((item) => item.id);
+    await p.regenerateParticipant("les_tomorrow_group", participantId, { teacherNote: "", addCount: 2 });
+    assert.deepEqual(mock.store.participants.get(participantId)?.planParams, { topicIds: [], teacherNote: "", addCount: 2 });
+    mock.clock.advance(10_000);
+    await p.getLessonStatus("les_tomorrow_group");
+
+    const rows = mock.ctx.q.items(participantId);
+    assert.equal(rows.length, 9);
+    assert.deepEqual(rows.slice(0, 7).map((item) => item.id), before);
+    const added = rows.slice(7);
+    assert.ok(added.every((item) => !item.isExtra && !before.includes(item.id)));
+    assert.ok(Math.min(...added.map((item) => item.order)) > Math.max(...rows.slice(0, 7).map((item) => item.order)));
+    const row = mock.store.participants.get(participantId)!;
+    assert.deepEqual([row.planError, row.planSummary, row.planGeneratedAt !== null], [null, APPEND_SUMMARY_RU, true]);
+  });
+
+  it("an edit removes a named untouched number and puts a replacement in; nothing to change → editNoChanges", async () => {
+    const mock = await signedIn(ANNA);
+    const p = mock.api.planner;
+    const participantId = pid("les_live", "kirill");
+    await p.regenerateParticipant("les_live", participantId, { edit: true, teacherNote: "убери 010205, он слишком длинный" });
+    assert.deepEqual(mock.store.participants.get(participantId)?.planParams, { topicIds: [], teacherNote: "убери 010205, он слишком длинный", edit: true });
+    mock.clock.advance(10_000);
+    await p.getLessonStatus("les_live");
+
+    const labels = labelsOf(mock, participantId);
+    assert.equal(labels.includes("010205"), false);
+    assert.equal(labels.length, 7);
+    // The other rows keep their ids.
+    for (const label of ["010203", "010204", "010206", "010207", "010208", "010209"]) assert.ok(mock.store.lessonItems.has(iid("les_live", "kirill", label)), label);
+    const row = mock.store.participants.get(participantId)!;
+    assert.deepEqual([row.planError, row.planSummary], [null, format("Набор поправлен по просьбе: убрано {removed}, добавлено {added}.", { removed: 1, added: 1 })]);
+
+    // A number that is in no set and does not exist: nothing to change, the set stays.
+    const kept = mock.ctx.q.items(participantId).map((item) => item.id);
+    await p.regenerateParticipant("les_live", participantId, { edit: true, teacherNote: "убери 999999" });
+    mock.clock.advance(10_000);
+    await p.getLessonStatus("les_live");
+    assert.equal(mock.store.participants.get(participantId)?.planError, "plan-error:editNoChanges");
+    assert.deepEqual(mock.ctx.q.items(participantId).map((item) => item.id), kept);
+    assert.equal(planErrorText("plan-error:editNoChanges", ru.planner.planErrors), ru.planner.planErrors.editNoChanges);
+  });
+
+  it("an edit keeps a named number the student has already handed in", async () => {
+    const mock = await signedIn(ANNA);
+    const p = mock.api.planner;
+    const participantId = pid("les_live", "polina");
+    const before = mock.ctx.q.items(participantId).map((item) => item.id);
+    await p.regenerateParticipant("les_live", participantId, { edit: true, teacherNote: "убери 010203" });
+    mock.clock.advance(10_000);
+    await p.getLessonStatus("les_live");
+    assert.ok(mock.store.lessonItems.has(iid("les_live", "polina", "010203")));
+    assert.deepEqual(mock.ctx.q.items(participantId).map((item) => item.id), before);
+    assert.equal(mock.store.participants.get(participantId)?.planError, "plan-error:editNoChanges");
   });
 });
