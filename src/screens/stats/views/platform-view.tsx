@@ -7,7 +7,8 @@ import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
 import { ListRow, Text } from '@/ui';
 
-import { MAX_GAPS_SHOWN, bankInsight, bankUsageRows, contentRows, gapLine, moreGapsLine, platformMetricCards } from '../logic';
+import { MAX_GAPS_SHOWN, bankInsight, bankLevelRows, bankUsageRows, contentRows, gapLine, moreGapsLine, platformMetricCards } from '../logic';
+import { AiUsageCard } from '../parts/ai-usage-card';
 import { Columns } from '../parts/columns';
 import { MetricGrid } from '../parts/metric-card';
 import { ProgressRow } from '../parts/progress-row';
@@ -15,8 +16,8 @@ import { StatsCard } from '../parts/stats-card';
 
 /**
  * View «Метрики платформы» (06 §1.6.c; layout: mockup D-stats; text diet §1a): the summary figures, then
- * two cards of «name · ratio · bar» rows — how much of the problem bank is in use, and how complete the
- * content is. The site's «Ключевой вывод» is read out with the bank rows; what «банк» means is the one
+ * «ИИ за 30 дней» (runs, failures and cost per kind of task), two cards of «name · ratio · bar» rows — how
+ * much of the problem bank is in use, and how complete the content is, with the numbers by level. The site's «Ключевой вывод» is read out with the bank rows; what «банк» means is the one
  * hint of the view. A content gap is a row — the topic and what it lacks — that opens the topic's edit
  * screen.
  */
@@ -29,10 +30,13 @@ export function PlatformView({ data }: { data: StatisticsPlatformResponse }) {
   const moreGaps = moreGapsLine(content.gaps.length, t, locale);
   const gaps = content.gaps.slice(0, MAX_GAPS_SHOWN);
   const bankRows = bankUsageRows(overview, t);
+  const levelRows = bankLevelRows(data.bankLevels, content.totalNumbers, t);
 
   return (
     <View style={styles.view} testID="stats-view-developer">
       <MetricGrid cards={platformMetricCards(overview, homework, t)} />
+
+      <AiUsageCard usage={data.aiUsage} />
 
       <Columns>
         <StatsCard title={t.bankUsage}>
@@ -60,6 +64,22 @@ export function PlatformView({ data }: { data: StatisticsPlatformResponse }) {
               <ProgressRow key={row.key} row={row} />
             ))}
           </View>
+
+          {levelRows.length > 0 ? (
+            <View style={styles.rows} testID="stats-bank-levels">
+              <Text variant="smallStrong" color="textMuted" accessibilityRole="header">
+                {t.bankLevels}
+              </Text>
+              {levelRows.map((row) => (
+                <ProgressRow key={row.key} row={row} />
+              ))}
+              {data.bankLevels.other > 0 ? (
+                <Text variant="small" color="textMuted" testID="stats-bank-level-other-hint">
+                  {t.bankLevelOtherHint}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
 
           <View>
             <Text variant="smallStrong" color="textMuted" accessibilityRole="header">

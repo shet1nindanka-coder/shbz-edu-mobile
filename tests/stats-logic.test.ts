@@ -8,12 +8,15 @@ import assert from "node:assert/strict";
 
 import type { DeveloperStatistics, StatsStudent, StatsTopic, TeacherLessonEntry, TeacherTopicsOverview } from "@/api/types";
 import { getDictionary } from "@/i18n/get-dictionary";
+import { SCHOOL_ZONE, fixedOffsetZone } from "@/domain/time-zone";
 import {
   EMPTY_DRILLDOWN_METRICS,
   MAX_GAPS_SHOWN,
   PICKER_SEARCH_FROM,
   WHOLE_TOPIC,
+  aiUsageRows,
   bankInsight,
+  bankLevelRows,
   bankUsageRows,
   contentRows,
   donutArcs,
@@ -25,6 +28,7 @@ import {
   issuedInsight,
   issuedSegments,
   issuedSolvedPercent,
+  lessonActivityCards,
   moreGapsLine,
   nearestPointIndex,
   platformMetricCards,
@@ -439,7 +443,6 @@ function lesson(patch: Partial<TeacherLessonEntry> = {}): TeacherLessonEntry {
     id: "les_1",
     title: "Занятие от 5 ноября",
     topicTitle: "Логарифмы",
-    groupName: "8А",
     participantsCount: 5,
     startsAt: "2026-11-05T15:30:00.000Z",
     createdAt: "2026-11-01T09:00:00.000Z",
@@ -448,32 +451,33 @@ function lesson(patch: Partial<TeacherLessonEntry> = {}): TeacherLessonEntry {
   };
 }
 
-test("recentLessonLine: scheduled group lesson", () => {
-  assert.deepEqual(recentLessonLine(lesson(), ru.teacherStats, ru.common, "ru"), {
+test("recentLessonLine: scheduled lesson in the viewer's zone; the head count, not a group", () => {
+  assert.deepEqual(recentLessonLine(lesson(), ru.teacherStats, ru.common, "ru", SCHOOL_ZONE), {
     title: "Логарифмы",
     when: "5 нояб., 18:30",
-    who: "группа «8А»",
+    who: "5 учеников",
     status: "проведено",
   });
+  assert.equal(recentLessonLine(lesson(), ru.teacherStats, ru.common, "ru", fixedOffsetZone(0)).when, "5 нояб., 15:30");
 });
 
-test("recentLessonLine: no schedule → creation time with the suffix; no topic → the title; no group → the head count", () => {
+test("recentLessonLine: no schedule → creation time with the suffix; no topic → the title", () => {
   assert.deepEqual(
-    recentLessonLine(lesson({ startsAt: null, topicTitle: null, groupName: null, participantsCount: 1, status: "PLANNED" }), ru.teacherStats, ru.common, "ru"),
+    recentLessonLine(lesson({ startsAt: null, topicTitle: null, participantsCount: 1, status: "PLANNED" }), ru.teacherStats, ru.common, "ru", SCHOOL_ZONE),
     { title: "Занятие от 5 ноября", when: "1 нояб., 12:00 (создано)", who: "1 ученик", status: "запланировано" },
   );
-  assert.equal(recentLessonLine(lesson({ groupName: null, participantsCount: 3, status: "ACTIVE" }), en.teacherStats, en.common, "en").status, "in progress");
+  assert.equal(recentLessonLine(lesson({ participantsCount: 3, status: "ACTIVE" }), en.teacherStats, en.common, "en", SCHOOL_ZONE).status, "in progress");
 });
 
 test("unattributedLine: only the non-zero parts; null when every row has a teacher", () => {
   assert.equal(unattributedLine({ students: 0, homework: 0, calls: 0, lessons: 0 }, ru.teacherStats), null);
   assert.equal(
     unattributedLine({ students: 1, homework: 0, calls: 2, lessons: 0 }, ru.teacherStats),
-    "Вне карточек учителей: учеников без учителя — 1, созвонов — 2.",
+    "Вне карточек учителей: учеников, не бывших на занятиях, — 1, созвонов — 2.",
   );
   assert.equal(
     unattributedLine({ students: 1, homework: 1, calls: 1, lessons: 1 }, ru.teacherStats),
-    "Вне карточек учителей: учеников без учителя — 1, ДЗ — 1, созвонов — 1, занятий — 1.",
+    "Вне карточек учителей: учеников, не бывших на занятиях, — 1, ДЗ — 1, созвонов — 1, занятий — 1.",
   );
 });
 
@@ -540,3 +544,75 @@ test("nearestPointIndex: points spread from the side inset across the plot", () 
   assert.equal(nearestPointIndex(150, 24, 240, 1), 0);
 });
 
+
+test("lessonActivityCards: held by the schedule, attendance, results and submissions; nothing drawn red", () => {
+  const cards = lessonActivityCards(
+    {
+      held: 7,
+      heldOpen: 2,
+      attendance: { attended: 9, late: 1, absent: 3, excused: 1, percent: 75 },
+      items: { total: 20, solved: 10, partial: 4, notSolved: 3, skipped: 3, solvedPercent: 70 },
+      lessonSubmissions: 12,
+      homeworkChecks: 5,
+    },
+    ru.statistics,
+  );
+  assert.deepEqual(
+    cards.map((card) => [card.key, card.value, card.note]),
+    [
+      ["lessonsHeld", "7", "из них открытых: 2"],
+      ["attendance", "75%", "пришли 9 · не пришли 3 · уважительно 1"],
+      ["lessonSolved", "14/20", "не решено: 3 · не дошли: 3"],
+      ["submissions", "12", "проверок ДЗ за то же время: 5"],
+    ],
+  );
+  assert.ok(cards.every((card) => card.tone !== "red"));
+  const none = lessonActivityCards(
+    {
+      held: 0,
+      heldOpen: 0,
+      attendance: { attended: 0, late: 0, absent: 0, excused: 0, percent: null },
+      items: { total: 0, solved: 0, partial: 0, notSolved: 0, skipped: 0, solvedPercent: null },
+      lessonSubmissions: 0,
+      homeworkChecks: 0,
+    },
+    ru.statistics,
+  );
+  assert.equal(none[1]!.value, "—");
+  assert.equal(none[1]!.note, "отметок пока нет");
+});
+
+test("bankLevelRows: a bar per level of the bank, then the codes that are not six digits", () => {
+  assert.deepEqual(bankLevelRows({ levels: [{ level: 1, count: 30 }, { level: 3, count: 10 }], other: 0 }, 40, ru.statistics), [
+    { key: "level-1", label: "Уровень 1", value: "30", percent: 75 },
+    { key: "level-3", label: "Уровень 3", value: "10", percent: 25 },
+  ]);
+  const withOther = bankLevelRows({ levels: [], other: 4 }, 40, ru.statistics);
+  assert.deepEqual(withOther, [{ key: "other", label: "Код не по формату", value: "4", percent: 10 }]);
+  assert.deepEqual(bankLevelRows({ levels: [], other: 0 }, 0, ru.statistics), []);
+});
+
+test("aiUsageRows: a row per kind, then the total without failures; empty → no rows", () => {
+  const rows = aiUsageRows(
+    {
+      entries: [
+        { kind: "homeworkChecks", runs: 12, failed: 1, costRub: 34.5 },
+        { kind: "portraits", runs: 3, failed: 0, costRub: 1234 },
+      ],
+      totalRuns: 15,
+      totalCostRub: 1268.5,
+    },
+    ru.statistics,
+    "ru",
+  );
+  assert.deepEqual(
+    rows.map((row) => [row.key, row.label, row.runs, row.failed, row.cost.replace(/\s/g, " ")]),
+    [
+      ["homeworkChecks", "Проверки ДЗ", "12", 1, "34,50 ₽"],
+      ["portraits", "Резюме об учениках", "3", 0, "1 234 ₽"],
+      ["total", "Всего", "15", null, "1 269 ₽"],
+    ],
+  );
+  assert.deepEqual(aiUsageRows({ entries: [], totalRuns: 0, totalCostRub: 0 }, ru.statistics, "ru"), []);
+  assert.equal(aiUsageRows({ entries: [{ kind: "other", runs: 1, failed: 0, costRub: 0 }], totalRuns: 1, totalCostRub: 0 }, en.statistics, "en")[0]!.label, "Other");
+});

@@ -11,7 +11,7 @@ import { StatsCard } from './stats-card';
 
 export type TeacherCardProps = { entry: TeacherStatsEntry; weekStarts: readonly string[] };
 
-/** The STORED status of a recent lesson as a glyph; the word is read out. */
+/** The status of a recent lesson (derived from the schedule) as a glyph; the word is read out. */
 const LESSON_STATUS_ICON: Record<TeacherStatsEntry['recentLessons'][number]['status'], IconName> = {
   PLANNED: 'clock',
   ACTIVE: 'playCircle',
@@ -20,15 +20,16 @@ const LESSON_STATUS_ICON: Record<TeacherStatsEntry['recentLessons'][number]['sta
 
 /**
  * One teacher of the view «По учителям» (06 §1.6.b, §4.8; layout: mockup D-stats; text diet §1a): a card
- * titled with the name — four figures with a caption each (students, issued homework, parent calls —
- * counts only: comments are personal data and never appear here — and lessons as «проведено/всего»),
- * lessons by week, lesson topics and the recent lessons as rows: the topic, when, and the STORED status as
- * a glyph. The login and the site's notes under the figures are read out, not drawn.
+ * titled with the name — four figures with a caption each (students of the lessons he leads or co-leads,
+ * issued homework, parent calls — counts only: comments are personal data and never appear here — and
+ * lessons as «проведено/всего», «проведено» counted by the schedule), lessons by week, lesson topics and
+ * the recent lessons as rows: the topic, when (the viewer's zone), and the status as a glyph. The site's
+ * notes under the figures («в избранном», «открытых») are read out, not drawn. So is the login.
  */
 export function TeacherCard({ entry, weekStarts }: TeacherCardProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const { locale, dict, m } = useI18n();
+  const { locale, dict, m, zone } = useI18n();
   const t = dict.planner.teacherStats;
   const ratios = topicBarRatios(entry.topTopics);
 
@@ -40,7 +41,7 @@ export function TeacherCard({ entry, weekStarts }: TeacherCardProps) {
     >
       <View style={styles.tiles}>
         <View style={styles.tileRow}>
-          <StatTile label={t.students} value={String(entry.studentsCount)} />
+          <StatTile label={t.students} value={String(entry.studentsCount)} spoken={format(t.favorites, { n: entry.favoritesCount })} />
           <StatTile label={t.issuedHomework} value={String(entry.homeworkTotal)} spoken={format(t.for30Days, { n: entry.homework30d })} />
         </View>
         <View style={styles.tileRow}>
@@ -53,7 +54,11 @@ export function TeacherCard({ entry, weekStarts }: TeacherCardProps) {
           <StatTile
             label={t.lessons}
             value={format(m.common.numbers.doneOf, { done: entry.lessonsFinished, total: entry.lessonsTotal })}
-            spoken={format(t.finished, { n: entry.lessonsFinished })}
+            spoken={
+              entry.lessonsOpen > 0
+                ? format(t.finishedOpen, { n: entry.lessonsFinished, open: entry.lessonsOpen })
+                : format(t.finished, { n: entry.lessonsFinished })
+            }
           />
         </View>
       </View>
@@ -102,7 +107,7 @@ export function TeacherCard({ entry, weekStarts }: TeacherCardProps) {
             {t.recentLessons}
           </Text>
           {entry.recentLessons.map((lesson, index) => {
-            const line = recentLessonLine(lesson, t, dict.planner.common, locale);
+            const line = recentLessonLine(lesson, t, dict.planner.common, locale, zone);
             return (
               <View
                 key={lesson.id}

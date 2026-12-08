@@ -5,16 +5,22 @@
  * `teacher-stats-section.tsx`. No React, no React Native — unit-tested in `tests/stats-logic.test.ts`.
  */
 import type {
+  AiUsageKind,
+  AiUsageSummary,
+  BankLevels,
   DeveloperStatistics,
   DrilldownResponse,
+  LessonActivity,
   Locale,
   StatisticsTeachersResponse,
   TeacherLessonEntry,
   TeacherTopicsOverview,
 } from "@/api/types";
-import { formatDate, formatMsk } from "@/domain/dates";
+import { formatDate, formatInZone, formatMsk } from "@/domain/dates";
+import type { DisplayZone } from "@/domain/time-zone";
+import { formatRubAmount } from "@/domain/developer-stats";
 import { completionPercent } from "@/domain/statuses";
-import { format, plural, type Dictionary } from "@/lib/i18n";
+import { format, intlLocaleOf, plural, type Dictionary } from "@/lib/i18n";
 
 type StatsDict = Dictionary["planner"]["statistics"];
 type DrilldownDict = Dictionary["planner"]["drilldown"];
@@ -89,6 +95,48 @@ export function progressMetricCards(homework: Homework, t: StatsDict): MetricCar
       value: String(homework.issuedNumbersRed),
       note: format(t.percentIssuedNumbers, { n: completionPercent(homework.issuedNumbersRed, issuedTotal) }),
       tone: "red",
+    },
+  ];
+}
+
+/**
+ * «Занятия за 30 дней» (site: the card under the progress figures; `summarizeLessonActivity`). «Проведено»
+ * is counted by the schedule, not by the stored `Lesson.status`. The site's red note («не решено: N») is
+ * spoken only, like every note, so no card is drawn red.
+ */
+export function lessonActivityCards(lessons: LessonActivity, t: StatsDict): MetricCardModel[] {
+  const { attendance, items } = lessons;
+  return [
+    {
+      key: "lessonsHeld",
+      label: t.lessonsHeld,
+      value: String(lessons.held),
+      note: format(t.lessonsHeldNote, { n: lessons.heldOpen }),
+      tone: "muted",
+    },
+    {
+      key: "attendance",
+      label: t.attendance,
+      value: attendance.percent !== null ? `${attendance.percent}%` : "—",
+      note:
+        attendance.percent !== null
+          ? format(t.attendanceNote, { attended: attendance.attended, absent: attendance.absent, excused: attendance.excused })
+          : t.attendanceNone,
+      tone: "muted",
+    },
+    {
+      key: "lessonSolved",
+      label: t.lessonSolved,
+      value: `${items.solved + items.partial}/${items.total}`,
+      note: format(t.lessonSolvedNote, { notSolved: items.notSolved, skipped: items.skipped }),
+      tone: "muted",
+    },
+    {
+      key: "submissions",
+      label: t.submissions,
+      value: String(lessons.lessonSubmissions),
+      note: format(t.submissionsNote, { n: lessons.homeworkChecks }),
+      tone: "muted",
     },
   ];
 }
@@ -372,6 +420,42 @@ export function contentRows(content: Content, t: StatsDict): ProgressRowModel[] 
   ];
 }
 
+/** «Номера по уровням» (site: under «Полнота контента»): a bar per level, then the codes that are not ТТУННН. */
+export function bankLevelRows(bank: BankLevels, totalNumbers: number, t: StatsDict): ProgressRowModel[] {
+  const rows = bank.levels.map((entry) => ({
+    key: `level-${entry.level}`,
+    label: format(t.bankLevel, { level: entry.level }),
+    value: String(entry.count),
+    percent: completionPercent(entry.count, totalNumbers),
+  }));
+  if (bank.other > 0) {
+    rows.push({ key: "other", label: t.bankLevelOther, value: String(bank.other), percent: completionPercent(bank.other, totalNumbers) });
+  }
+  return rows;
+}
+
+export type AiUsageRow = { key: AiUsageKind | "total"; label: string; runs: string; failed: number | null; cost: string };
+
+/**
+ * «ИИ за 30 дней» (site: the table of the platform view, `summarizeAiUsage`): a row per kind of task with
+ * runs, failures and cost, then the total («Всего» — no failures column, as on the site). Empty → no rows:
+ * the card says «За 30 дней ИИ не вызывался».
+ */
+export function aiUsageRows(usage: AiUsageSummary, t: StatsDict, locale: Locale): AiUsageRow[] {
+  if (usage.entries.length === 0) return [];
+  const intlLocale = intlLocaleOf(locale);
+  return [
+    ...usage.entries.map((entry) => ({
+      key: entry.kind,
+      label: t.aiKinds[entry.kind],
+      runs: String(entry.runs),
+      failed: entry.failed,
+      cost: formatRubAmount(entry.costRub, intlLocale),
+    })),
+    { key: "total" as const, label: t.aiTotal, runs: String(usage.totalRuns), failed: null, cost: formatRubAmount(usage.totalCostRub, intlLocale) },
+  ];
+}
+
 /** «нет файла теории, без условия: 3» — the one fact of a gap row: what the topic lacks. */
 export function gapLine(gap: Content["gaps"][number], t: StatsDict): string {
   return [
@@ -552,23 +636,29 @@ export function weekChartSummary(bars: readonly WeekBar[], t: TeacherStatsDict):
 export type RecentLessonLine = {
   /** The row's title: the topic, or the lesson's own title when it has no topic. */
   title: string;
-  /** The row's one caption: «5 нояб., 18:30» (Moscow time). */
+  /** The row's one caption: «5 нояб., 18:30» in the viewer's time zone. */
   when: string;
-  /** Group or head count — only read out. */
+  /** Head count — only read out. */
   who: string;
   /** The status in words — drawn as a glyph, read out as text. */
   status: string;
 };
 
 /**
- * A row of «Последние занятия». `status` is the STORED lesson status — the only place in the app where
- * it is not derived from the schedule (06 §4.8, §7 Q15): a lesson that ended but was never finalised
- * still reads «запланировано». A lesson without a schedule shows when it was created, and says so.
+ * A row of «Последние занятия». `status` comes derived from the schedule (`deriveScheduledLessonStatus`,
+ * the site counts «проведено» the same way), not from the stored `Lesson.status`. A lesson without a
+ * schedule shows when it was created, and says so. Groups are gone: the row names the head count.
  */
-export function recentLessonLine(lesson: TeacherLessonEntry, t: TeacherStatsDict, common: PlannerCommon, locale: Locale): RecentLessonLine {
+export function recentLessonLine(
+  lesson: TeacherLessonEntry,
+  t: TeacherStatsDict,
+  common: PlannerCommon,
+  locale: Locale,
+  zone: DisplayZone,
+): RecentLessonLine {
   const at = lesson.startsAt ?? lesson.createdAt;
-  const when = `${formatMsk(at, "dayMonthShort", locale) ?? ""}, ${formatMsk(at, "time", locale) ?? ""}${lesson.startsAt ? "" : t.created}`;
-  const who = lesson.groupName ? format(t.group, { name: lesson.groupName }) : plural(locale, lesson.participantsCount, common.studentForms);
+  const when = `${formatInZone(at, "dayMonthShort", locale, zone) ?? ""}, ${formatInZone(at, "time", locale, zone) ?? ""}${lesson.startsAt ? "" : t.created}`;
+  const who = plural(locale, lesson.participantsCount, common.studentForms);
   return { title: lesson.topicTitle ?? lesson.title, when, who, status: t.lessonStatus[lesson.status] };
 }
 

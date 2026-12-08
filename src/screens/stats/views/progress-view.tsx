@@ -12,6 +12,7 @@ import {
   issuedInsight,
   issuedSegments,
   issuedSolvedPercent,
+  lessonActivityCards,
   progressMetricCards,
   studentRankings,
   topicRankings,
@@ -36,7 +37,8 @@ export type ProgressViewProps = {
 
 /**
  * View «Прогресс учеников» (06 §1.6.a; layout: mockup D-stats; text diet §1a): the summary figures, then
- * cards — the progress timeline, how the issued homework is solved, the rankings by student and by topic,
+ * cards — the progress timeline, how the issued homework is solved, «Занятия за 30 дней» (held by the
+ * schedule, attendance, results, submissions), the rankings by student and by topic,
  * and the per-student slice of one topic. A card is a short title and its chart or rows: the site's notes,
  * legend descriptions and «Ключевой вывод» are read out by a screen reader, not drawn. A tablet puts the
  * cards two in a row.
@@ -91,6 +93,10 @@ export function ProgressView({ data, filterPending, onTimelineStudentChange }: P
           </View>
         </StatsCard>
       </Columns>
+
+      <StatsCard title={t.lessonsTitle} testID="stats-lessons-30d">
+        <MetricGrid cards={lessonActivityCards(data.lessons, t)} />
+      </StatsCard>
 
       <Columns>
         <RankingCard title={t.mostEngaged} emptyMessage={t.mostEngagedEmpty} items={students.engaged} testID="stats-ranking-engaged" />

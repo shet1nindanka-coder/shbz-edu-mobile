@@ -60,8 +60,8 @@ export function Drilldown({ topics, students }: DrilldownProps) {
   if (student && student.id !== studentId) setStudentId(student.id);
 
   const slice = useQuery({
-    queryKey: qk('groups', 'getStatisticsDrilldown', topic?.id ?? '', student?.id ?? ''),
-    queryFn: () => api.groups.getStatisticsDrilldown(topic?.id ?? '', student?.id ?? ''),
+    queryKey: qk('stats', 'getStatisticsDrilldown', topic?.id ?? '', student?.id ?? ''),
+    queryFn: () => api.stats.getStatisticsDrilldown(topic?.id ?? '', student?.id ?? ''),
     enabled: topic !== null && student !== null,
     // The site asks with `no-store`: the slice is always fetched for the pair on screen.
     staleTime: 0,

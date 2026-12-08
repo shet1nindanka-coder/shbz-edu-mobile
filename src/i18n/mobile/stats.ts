@@ -5,8 +5,6 @@ const ru = {
   short: {
     // The first summary figure («Решено из выданного»).
     solved: "Решено",
-    // The third view of the header («Метрики платформы»).
-    platform: "Платформа",
     // The donut card («Как решаются выданные ДЗ»).
     issued: "Выданные ДЗ",
     // A figure of a teacher card («Созвоны с родителями»).
@@ -22,7 +20,7 @@ const ru = {
     searchPlaceholder: "Поиск"
   },
   ranking: {
-    // Also read by the group's own ranking (statistics tab of a group): one wording for «Место {n}».
+    // One wording for «Место {n}» in every ranking.
     placeAria: "Место {n}"
   },
   bank: {
@@ -38,7 +36,6 @@ const ru = {
 const en: typeof ru = {
   short: {
     solved: "Problems solved",
-    platform: "Platform",
     issued: "Assigned homework",
     calls: "Calls made"
   },

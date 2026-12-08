@@ -1,26 +1,23 @@
 import { FlashList } from '@shopify/flash-list';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { RefreshControl, View, useWindowDimensions } from 'react-native';
+import { RefreshControl, View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { TeacherStatsEntry } from '@/api/types';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import { useRefetchOnFocus, type ScreenParams } from '@/navigation';
-import { ShellAppBar, screenTitle } from '@/screens/shell';
+import { SectionSegments, ShellAppBar, screenTitle } from '@/screens/shell';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { LoadingState, Notice, Screen, Segmented } from '@/ui';
+import { LoadingState, Notice, Screen, Select } from '@/ui';
 
 import { STATS_VIEWS, initialStatsState, type StatsView } from './logic';
 import { TeacherCard } from './parts/teacher-card';
 import { PlatformView } from './views/platform-view';
 import { ProgressView } from './views/progress-view';
 import { TeachersView } from './views/teachers-view';
-
-/** From this window width the three view names fit the header row at full size. */
-const ROOMY_HEADER_FROM = 1024;
 
 /** A row of the screen's list: one teacher card, or the whole body of a view that is not a list. */
 type StatsRow = { kind: 'teacher'; entry: TeacherStatsEntry } | { kind: 'body' };
@@ -31,9 +28,11 @@ export type StatsMainScreenProps = ScreenParams['stats.main'];
 
 /**
  * `stats.main` (docs/spec/06-teacher-groups-calls-stats.md §1.6; layout: docs/design/glass-over-paper.md
- * §7, mockup D-stats): the developer's statistics tab. Three views behind the segmented control of the
- * header — «Ученики», «Учителя», «Платформа» (the site's «Прогресс учеников», «По учителям», «Метрики
- * платформы») — each a scroll of cards: plain summary
+ * §7, mockup D-stats): the developer's statistics tab, a page of the panel section — the header carries the
+ * section's segments («Панель · Журнал · Статистика», `SectionSegments`), as the site's panel tabs. The
+ * three views («Прогресс учеников», «По учителям», «Метрики платформы») are the site's second level: a
+ * menu on the right of the page's first row (`Select`), never a second row of tabs. Each view is a scroll
+ * of cards: plain summary
  * figures first, then charts and rankings; a tablet puts the cards side by side. A view's data is
  * requested when the view is first opened and then kept, so switching back is instant. The screen is one
  * list: the cards of «По учителям» (one per teacher, no upper bound) are its rows — two columns of them on
@@ -41,12 +40,12 @@ export type StatsMainScreenProps = ScreenParams['stats.main'];
  *
  * Only a DEVELOPER has this screen (the registry and the server agree: `403 developerRightsRequired`
  * for anyone else). Statistics has no realtime event of its own: it refreshes on focus, on
- * pull-to-refresh and with the staff-wide invalidation of the `groups` member.
+ * pull-to-refresh and with the staff-wide invalidation of the `stats` member. «Проведено» comes counted by
+ * the schedule (`deriveScheduledLessonStatus`) and lessons are attributed to every leader, as on the site.
  */
 export function StatsMainScreen({ view: routeView, studentId: routeStudentId }: StatsMainScreenProps = {}) {
   const styles = useStyles();
   const theme = useTheme();
-  const window = useWindowDimensions();
   const api = useApi();
   const queryClient = useQueryClient();
   const { locale, dict, m } = useI18n();
@@ -72,8 +71,8 @@ export function StatsMainScreen({ view: routeView, studentId: routeStudentId }: 
   }
 
   const progress = useQuery({
-    queryKey: qk('groups', 'getStatisticsProgress', timelineStudentId),
-    queryFn: () => api.groups.getStatisticsProgress(timelineStudentId),
+    queryKey: qk('stats', 'getStatisticsProgress', timelineStudentId),
+    queryFn: () => api.stats.getStatisticsProgress(timelineStudentId),
     enabled: visited.has('teacher'),
     // Changing the timeline filter keeps the page on screen while the new timeline loads.
     placeholderData: keepPreviousData,
@@ -96,13 +95,13 @@ export function StatsMainScreen({ view: routeView, studentId: routeStudentId }: 
   };
 
   const teachers = useQuery({
-    queryKey: qk('groups', 'getStatisticsTeachers'),
-    queryFn: () => api.groups.getStatisticsTeachers(),
+    queryKey: qk('stats', 'getStatisticsTeachers'),
+    queryFn: () => api.stats.getStatisticsTeachers(),
     enabled: visited.has('teachers'),
   });
   const platform = useQuery({
-    queryKey: qk('groups', 'getStatisticsPlatform'),
-    queryFn: () => api.groups.getStatisticsPlatform(),
+    queryKey: qk('stats', 'getStatisticsPlatform'),
+    queryFn: () => api.stats.getStatisticsPlatform(),
     enabled: visited.has('developer'),
   });
   const current = view === 'teacher' ? progress : view === 'teachers' ? teachers : platform;
@@ -111,7 +110,7 @@ export function StatsMainScreen({ view: routeView, studentId: routeStudentId }: 
   const selectView = (next: StatsView) => {
     // A view visited before keeps its query mounted, so neither mounting nor focus asks for it again. On
     // the site every view is its own server render (`?view=`), fresh on each switch, and most of what these
-    // numbers count (parent calls, lessons, groups, plans) publishes no realtime event: the view is re-read
+    // numbers count (parent calls, lessons, plans) publishes no realtime event: the view is re-read
     // whenever it is opened again; its cached numbers stay on screen meanwhile.
     const target = next === 'teacher' ? progress : next === 'teachers' ? teachers : platform;
     if (next !== view && visited.has(next)) void target.refetch();
@@ -123,7 +122,7 @@ export function StatsMainScreen({ view: routeView, studentId: routeStudentId }: 
   const refreshing = pull.refreshing;
   const refresh = () => {
     // The slice of the drilldown is part of the progress view: it reloads with it.
-    if (view === 'teacher') void queryClient.invalidateQueries({ queryKey: qk('groups', 'getStatisticsDrilldown') });
+    if (view === 'teacher') void queryClient.invalidateQueries({ queryKey: qk('stats', 'getStatisticsDrilldown') });
     pull.refresh();
   };
 
@@ -179,11 +178,6 @@ export function StatsMainScreen({ view: routeView, studentId: routeStudentId }: 
     (view === 'teacher' && filterError !== null) ||
     (current.isPlaceholderData && current.fetchStatus === 'paused');
 
-  const viewLabels: Record<StatsView, string> = {
-    teacher: t.students,
-    teachers: dict.students.directory.teachers,
-    developer: m.stats.short.platform,
-  };
 
   // A tablet lays the teacher cards out in two columns; a view that is one row keeps the whole width.
   const columns = theme.tablet && teacherCards ? 2 : 1;
@@ -194,20 +188,7 @@ export function StatsMainScreen({ view: routeView, studentId: routeStudentId }: 
       header={
         <ShellAppBar
           title={screenTitle('stats.main', m.shell.tabs)}
-          aside={
-            <Segmented
-              // One word per view; the site's names («Прогресс учеников», …) are the accessible ones.
-              options={STATS_VIEWS.map((value) => ({ value, label: viewLabels[value], accessibilityLabel: t.views[value] }))}
-              value={view}
-              onChange={selectView}
-              accessibilityLabel={t.viewsAria}
-              // A phone gives the three words the whole row; a narrow tablet header scrolls them.
-              fill={!theme.tablet}
-              scrollable={theme.tablet && window.width < ROOMY_HEADER_FROM}
-              role="tab"
-              testID="stats-views"
-            />
-          }
+          aside={<SectionSegments active="stats.main" />}
         />
       }
       bottomInset={false}
@@ -233,7 +214,26 @@ export function StatsMainScreen({ view: routeView, studentId: routeStudentId }: 
         }
         // The single "body" row shows whatever the current view and its query hold.
         extraData={[view, current.data, current.status, current.fetchStatus, current.isPlaceholderData, locale]}
-        ListHeaderComponent={hasFailure ? <View style={styles.header}>{failures}</View> : null}
+        ListHeaderComponent={
+          <View style={styles.header}>
+            <View style={styles.toolbar}>
+              {/* The site's modes of statistics: a menu on the right, not a second row of tabs. */}
+              <Select
+                options={STATS_VIEWS.map((value) => ({ value, label: t.views[value] }))}
+                value={view}
+                onChange={selectView}
+                placeholder={t.views[view]}
+                closeLabel={m.common.actions.close}
+                sheetTitle={t.viewsAria}
+                accessibilityLabel={t.viewsAria}
+                size="sm"
+                style={theme.tablet ? styles.viewsTablet : styles.viewsPhone}
+                testID="stats-views"
+              />
+            </View>
+            {hasFailure ? failures : null}
+          </View>
+        }
         ListFooterComponent={teacherCards ? <TeachersView data={teacherCards} /> : null}
         contentContainerStyle={styles.listContent}
         keyboardShouldPersistTaps="handled"
@@ -256,6 +256,9 @@ export function StatsMainScreen({ view: routeView, studentId: routeStudentId }: 
 const useStyles = makeStyles((t) => ({
   listContent: { paddingHorizontal: t.space.gutter, paddingBottom: t.space.pageBottom },
   header: { gap: t.space.block, paddingBottom: t.space.block },
+  toolbar: { flexDirection: 'row', justifyContent: 'flex-end' },
+  viewsPhone: { flex: 1 },
+  viewsTablet: { minWidth: 260 },
   // The gap between cards lives inside the cells: FlashList measures each one.
   item: { flex: 1, paddingBottom: t.space.block },
   // Two columns: each cell gives half of the gap between them.
