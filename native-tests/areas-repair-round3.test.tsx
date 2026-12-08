@@ -100,7 +100,8 @@ describe('credentials sheet: a repeated copy', () => {
   it('is spoken again, on Android too: every copy is announced, the first and the repeated one', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students' });
     await tap(app, '#students-add');
-    await fill(app, '#create-student-name', 'Новый Ученик');
+    await fill(app, '#create-student-first-name', 'Ученик');
+    await fill(app, '#create-student-last-name', 'Новый');
     await fill(app, '#create-student-login', 'repeat.copy@example.com');
     await fill(app, '#create-student-password', 'secret-pass-9');
     await tap(app, '#create-student-submit');

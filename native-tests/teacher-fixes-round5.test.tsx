@@ -1,11 +1,10 @@
-// Regressions of the teacher, content and developer areas, round 5: the review's undo sends nothing after a
-// failed accept and only what was applied after a part-way one (#412), the assign board and the lesson
+// Regressions of the teacher, content and developer areas, round 5: a refused review mark leaves no colour
+// and no event behind (#412), the assign board and the lesson
 // «add a problem» sheet pin their fallback topic (#413), English accessible names that start with the
 // visible label (#415), and the developer journal saying so when its next page is parked offline (#403).
 import { describe, expect, it, jest } from '@jest/globals';
 
 import { ApiError } from '@/api/errors';
-import type { StatusChangeEntry } from '@/screens/teacher/card/review-logic';
 
 import { byTestId, hasTestId, press, pressTestId, visibleText, visit } from './support/drive';
 import type { AppHandle } from './support/launch';
@@ -18,7 +17,9 @@ const rootOf = (app: AppHandle) => app.screen.container as unknown as HostNode;
 
 // ───────────────────────────── #412 ─────────────────────────────
 
-describe('review: the undo of an accept writes only what the accept applied (#412)', () => {
+// The site has no «accept the AI verdicts» batch and so no undo of it (the mobile one was removed with the
+// sync): what is left of #412 is that a refused write leaves no colour and no event the teacher never made.
+describe('review: a refused status mark takes its colour back and writes nothing (#412)', () => {
   const HW = 'hw_ilya_overdue';
   const GROUP = 'review-number-status-num_118';
 
@@ -31,197 +32,32 @@ describe('review: the undo of an accept writes only what the accept applied (#41
     return { checked: checked ? String(checked.props.accessibilityLabel) : null, disabled: options.some((node) => state(node).disabled === true) };
   }
 
-  /**
-   * Opens Ilya's overdue homework with № 118 green, so that the AI verdict (wrong → red) is a change. The
-   * three status marks are named by what they mean: «Решил сам / Исправил / Нужна помощь».
-   */
-  async function openReview(): Promise<AppHandle> {
+  it('the optimistic colour goes back to the saved one and the reason stays by the number', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
-    if (!hasTestId(app, `review-accept-${HW}`)) {
+    if (!hasTestId(app, GROUP)) {
       expect(await pressTestId(app, `review-assignment-toggle-${HW}`)).toBe(true);
       await app.settle();
     }
-    const group = byTestId(app, GROUP)!;
-    const green = all(group, (node) => node.props.accessibilityRole === 'radio' && node.props.accessibilityLabel === 'Решил сам')[0];
-    if (radios(app).checked !== 'Решил сам') {
-      await press(app, green, 'green 118');
-      await app.settle();
-    }
-    expect(radios(app).checked).toBe('Решил сам');
-    return app;
-  }
+    const before = radios(app).checked;
+    const target = before === 'Решил сам' ? 'Нужна помощь' : 'Решил сам';
 
-  /** Every batch takes 2.5 s; `fail(call)` decides which calls are refused. Returns the batches sent. */
-  function slowBatches(app: AppHandle, fail: (call: number) => boolean): StatusChangeEntry[][] {
     const api = app.runtime.api.teacherStudents;
-    const original = api.setNumberStatuses.bind(api);
-    const sent: StatusChangeEntry[][] = [];
-    jest.spyOn(api, 'setNumberStatuses').mockImplementation(async (studentId, changes) => {
-      sent.push(changes.map((change) => ({ ...change })));
-      const call = sent.length;
+    jest.spyOn(api, 'setNumberStatus').mockImplementation(async () => {
       await new Promise((resolve) => setTimeout(resolve, 2500));
-      if (fail(call)) throw new ApiError({ code: 'serviceUnavailable', status: 503, message: 'Сервис временно недоступен (тест)' });
-      return original(studentId, changes);
+      throw new ApiError({ code: 'serviceUnavailable', status: 503, message: 'Сервис временно недоступен (тест)' });
     });
-    return sent;
-  }
-
-  it('accept succeeds → the queued undo restores the previous colour', async () => {
-    const app = await openReview();
-    const sent = slowBatches(app, () => false);
-
-    await app.rntl.fireEvent.press(app.screen.getByTestId(`review-accept-${HW}`));
-    await app.advance(300);
-    await app.rntl.fireEvent.press(app.screen.getByTestId('review-undo-toast-undo'));
-    await app.advance(6000);
-    await app.settle();
-
-    expect(sent.length).toBe(2);
-    expect(sent[1].find((entry) => entry.homeworkNumberId === 'num_118')?.status).toBe('GREEN');
-    expect(radios(app)).toEqual({ checked: 'Решил сам', disabled: false });
-  });
-
-  it('accept fails → the undo pressed meanwhile sends nothing', async () => {
-    const app = await openReview();
-    const sent = slowBatches(app, (call) => call === 1);
     const eventsBefore = app.mock.backend.store.progressEvents.count();
 
-    await app.rntl.fireEvent.press(app.screen.getByTestId(`review-accept-${HW}`));
+    // Pressed without settling: the request must stay in flight.
+    await app.rntl.fireEvent.press(app.screen.getByTestId(`${GROUP}-${target === 'Решил сам' ? 'GREEN' : 'RED'}`));
     await app.advance(300);
-    await app.rntl.fireEvent.press(app.screen.getByTestId('review-undo-toast-undo'));
-    await app.advance(6000);
-    await app.settle();
-
-    // Only the refused accept went out: no "reaffirmed" teacher mark the teacher never made.
-    expect(sent.length).toBe(1);
-    expect(app.mock.backend.store.progressEvents.count()).toBe(eventsBefore);
-    expect(radios(app)).toEqual({ checked: 'Решил сам', disabled: false });
-    expect(visibleText(app)).toContain('Сервис временно недоступен (тест)');
-    expect(hasTestId(app, 'review-undo-toast')).toBe(false);
-  });
-});
-
-describe('review: an accept of more than 100 changes that fails on its second request (#412)', () => {
-  const HW = 'hw_big';
-  const TOTAL = 150;
-
-  /** One homework of 150 unmarked numbers whose last check says every one is wrong (→ red). */
-  function bigHomeworks() {
-    const at = '2026-11-15T09:00:00.000Z';
-    const numbers = Array.from({ length: TOTAL }, (_, index) => ({
-      homeworkNumberId: `num_big_${index}`,
-      number: String(1000 + index),
-      conditionLatex: null,
-      answerLatex: null,
-      status: null,
-      note: '',
-    }));
-    const check = {
-      id: 'chk_big',
-      status: 'DONE' as const,
-      error: null,
-      createdAt: at,
-      checkedAt: at,
-      photos: [],
-      results: numbers.map((number) => ({
-        number: number.number,
-        verdict: 'INCORRECT' as const,
-        recognizedAnswer: null,
-        comment: null,
-        copySuspected: false,
-        copyReason: null,
-        injectionSuspected: false,
-        injectionNote: null,
-      })),
-    };
-    return {
-      assignmentsEnabled: true,
-      notesEnabled: true,
-      assignments: [
-        {
-          id: HW,
-          title: 'Большое ДЗ',
-          orderInTopic: 1,
-          topicId: 'top_linear',
-          topicTitle: 'Линейные уравнения',
-          deadlineAt: null,
-          createdAt: at,
-          numbers,
-          photos: [],
-          checks: [check],
-          latestCheck: check,
-          greenCount: 0,
-          yellowCount: 0,
-          redCount: 0,
-          markedCount: 0,
-          totalNumbers: TOTAL,
-          progressPercent: 0,
-          solvedCount: 0,
-          solvedPercent: 0,
-        },
-      ],
-    };
-  }
-
-  /** The card with the big homework; every batch takes 2.5 s and the second one is refused. */
-  async function openBig(): Promise<{ app: AppHandle; sent: StatusChangeEntry[][] }> {
-    const sent: StatusChangeEntry[][] = [];
-    const app = await visit({
-      as: ANNA,
-      url: '/teacher/students/usr_ilya/review',
-      arrange: ({ runtime }) => {
-        const api = runtime.api.teacherStudents;
-        jest.spyOn(api, 'getStudentHomeworks').mockImplementation(async () => bigHomeworks());
-        jest.spyOn(api, 'setNumberStatuses').mockImplementation(async (_studentId, changes) => {
-          sent.push(changes.map((change) => ({ ...change })));
-          const call = sent.length;
-          await new Promise((resolve) => setTimeout(resolve, 2500));
-          if (call === 2) throw new ApiError({ code: 'serviceUnavailable', status: 503, message: 'Сервис временно недоступен (тест)' });
-          return { results: changes.map((change) => ({ ...change })) };
-        });
-      },
-    });
-    if (!hasTestId(app, `review-accept-${HW}`)) {
-      expect(await pressTestId(app, `review-assignment-toggle-${HW}`)).toBe(true);
-      await app.settle();
-    }
-    expect(hasTestId(app, `review-accept-${HW}`)).toBe(true);
-    return { app, sent };
-  }
-
-  it('the undo pressed meanwhile restores exactly the first 100 numbers; the error says what went through', async () => {
-    const { app, sent } = await openBig();
-    await app.rntl.fireEvent.press(app.screen.getByTestId(`review-accept-${HW}`));
-    await app.advance(300);
-    await app.rntl.fireEvent.press(app.screen.getByTestId('review-undo-toast-undo'));
-    // The accept has failed on its second batch; the undo of the applied part is on its way.
-    await app.advance(5500);
-    expect(sent.map((batch) => batch.length)).toEqual([100, 50, 100]);
-    expect(visibleText(app)).toContain('Сервис временно недоступен (тест) Применено 100 из 150.');
-    await app.advance(3500);
-    await app.settle();
-
-    expect(sent[2].map((entry) => entry.homeworkNumberId)).toEqual(sent[0].map((entry) => entry.homeworkNumberId));
-    expect(sent[2].every((entry) => entry.status === null)).toBe(true);
-    // Review #412: once the undo has taken those 100 back, the card no longer claims they are applied.
-    expect(visibleText(app)).not.toContain('Применено 100 из 150');
-  });
-
-  it('without an undo yet: the toast stays for the applied part and undoes exactly it', async () => {
-    const { app, sent } = await openBig();
-    await app.rntl.fireEvent.press(app.screen.getByTestId(`review-accept-${HW}`));
-    await app.advance(5500);
-    await app.settle(3000);
-
-    expect(sent.map((batch) => batch.length)).toEqual([100, 50]);
-    expect(textOf(byTestId(app, 'review-undo-toast')!)).toContain('Вердикты ИИ приняты: 100');
-    await app.rntl.fireEvent.press(app.screen.getByTestId('review-undo-toast-undo'));
-    expect(visibleText(app)).toContain('Применено 100 из 150');
+    expect(radios(app)).toEqual({ checked: target, disabled: true });
     await app.advance(3000);
     await app.settle();
-    expect(sent.length).toBe(3);
-    expect(sent[2].map((entry) => entry.homeworkNumberId)).toEqual(sent[0].map((entry) => entry.homeworkNumberId));
-    expect(visibleText(app)).not.toContain('Применено 100 из 150');
+
+    expect(radios(app)).toEqual({ checked: before, disabled: false });
+    expect(app.mock.backend.store.progressEvents.count()).toBe(eventsBefore);
+    expect(visibleText(app)).toContain('Сервис временно недоступен (тест)');
   });
 });
 

@@ -1,5 +1,5 @@
 // Regressions of the teacher, content and developer areas, round 4: a one-time password that survives a
-// reminder tap, a student report that outlives the card, the review's undo that keeps its colour and lock,
+// reminder tap, a student report that outlives the card, the review mark that keeps its colour and lock,
 // the assign board that keeps its topic over a reordering refetch, and per-object accessible names.
 import { describe, expect, it, jest } from '@jest/globals';
 
@@ -37,8 +37,8 @@ describe('the new account password survives leaving the screen (#316)', () => {
     const app = await visit({ as: ANNA, url: '/teacher/students' });
     expect(await pressTestId(app, 'students-add')).toBe(true);
     await app.settle();
-    await typeTestId(app, 'create-student-name', 'Пётр Новиков');
-    await typeTestId(app, 'create-student-login', 'petr.round4');
+    await typeTestId(app, 'create-student-first-name', 'Пётр');
+    await typeTestId(app, 'create-student-last-name', 'Новиков');
     await typeTestId(app, 'create-student-password', PASSWORD);
     expect(await pressTestId(app, 'create-student-submit')).toBe(true);
     await app.settle();
@@ -154,7 +154,8 @@ describe('the student card report while the teacher is taken elsewhere (#324, #3
   });
 });
 
-describe('review: «Отменить» keeps the restored colour and the lock until the undo is saved (#317)', () => {
+describe('review: a status mark keeps its colour and the lock until it is saved (#317)', () => {
+  // The site has no «accept the AI verdicts» batch (and so no undo of it): the teacher marks each number.
   const HW = 'hw_ilya_overdue';
   const GROUP = 'review-number-status-num_118';
 
@@ -168,44 +169,30 @@ describe('review: «Отменить» keeps the restored colour and the lock un
   }
 
   // The three status marks are named by what they mean: «Решил сам / Исправил / Нужна помощь».
-  it('the accept batch settling first does not unlock the numbers or bring back its colours', async () => {
+  it('a slow save shows the new colour, locks the number, and unlocks it with the colour kept', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
-    if (!hasTestId(app, `review-accept-${HW}`)) {
+    if (!hasTestId(app, GROUP)) {
       expect(await pressTestId(app, `review-assignment-toggle-${HW}`)).toBe(true);
       await app.settle();
     }
-    // № 118 green, so that the AI verdict (wrong → red) is a change to accept.
-    const group = byTestId(app, GROUP)!;
-    const green = all(group, (node) => node.props.accessibilityRole === 'radio' && node.props.accessibilityLabel === 'Решил сам')[0];
-    if (radios(app).checked !== 'Решил сам') {
-      await press(app, green, 'green 118');
-      await app.settle();
-    }
-    expect(radios(app).checked).toBe('Решил сам');
+    const target = radios(app).checked === 'Решил сам' ? 'Нужна помощь' : 'Решил сам';
 
-    // Every batch takes 2.5 s.
+    // The save takes 2.5 s.
     const api = app.runtime.api.teacherStudents;
-    const original = api.setNumberStatuses.bind(api);
-    jest.spyOn(api, 'setNumberStatuses').mockImplementation(async (...args) => {
+    const original = api.setNumberStatus.bind(api);
+    jest.spyOn(api, 'setNumberStatus').mockImplementation(async (...args) => {
       await new Promise((resolve) => setTimeout(resolve, 2500));
       return original(...args);
     });
 
-    // Pressed without settling: the requests must stay in flight.
-    await app.rntl.fireEvent.press(app.screen.getByTestId(`review-accept-${HW}`));
+    // Pressed without settling: the request must stay in flight.
+    await app.rntl.fireEvent.press(app.screen.getByTestId(`${GROUP}-${target === 'Решил сам' ? 'GREEN' : 'RED'}`));
     await app.advance(300);
-    expect(radios(app)).toEqual({ checked: 'Нужна помощь', disabled: true });
-    await app.rntl.fireEvent.press(app.screen.getByTestId('review-undo-toast-undo'));
-    await app.advance(50);
-    expect(radios(app)).toEqual({ checked: 'Решил сам', disabled: true });
-
-    // The accept settles (≈ 2.5 s); the undo is sent only now and takes another 2.5 s.
-    await app.advance(2700);
-    expect(radios(app)).toEqual({ checked: 'Решил сам', disabled: true });
+    expect(radios(app)).toEqual({ checked: target, disabled: true });
 
     await app.advance(3000);
     await app.settle();
-    expect(radios(app)).toEqual({ checked: 'Решил сам', disabled: false });
+    expect(radios(app)).toEqual({ checked: target, disabled: false });
   });
 });
 

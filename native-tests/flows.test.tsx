@@ -19,21 +19,24 @@ describe('teacher forms', () => {
     const app = await visit({ as: ANNA, url: '/teacher/students' });
     await tap(app, '#students-add');
     await tap(app, '#create-student-submit'); // empty form: validation
-    await fill(app, '#create-student-name', 'Новый Ученик');
-    await fill(app, '#create-student-login', 'new.student@example.com');
+    // Only the first and last name are typed; the login «фамилия.имя» and the password fill themselves.
+    await fill(app, '#create-student-first-name', 'Ученик');
+    await fill(app, '#create-student-last-name', 'Новый');
     await fill(app, '#create-student-password', 'secret-pass-9');
     await tap(app, '#create-student-submit');
     expect(hasTestId(app, 'credentials-sheet')).toBe(true);
     await tap(app, '#credentials-copy');
     await tap(app, '#credentials-share');
     await tap(app, '#credentials-done');
-    expect(visibleText(app)).toContain('Новый Ученик');
+    expect(visibleText(app)).toContain('Ученик Новый');
   });
 
   it('refuses a login that is taken', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students' });
     await tap(app, '#students-add');
-    await fill(app, '#create-student-name', 'Дубль');
+    await fill(app, '#create-student-first-name', 'Дубль');
+    await fill(app, '#create-student-last-name', 'Дублев');
+    // A login typed by hand is not replaced by a free one: a taken one is refused.
     await fill(app, '#create-student-login', 'ilya@example.com');
     await fill(app, '#create-student-password', 'secret-pass-9');
     await tap(app, '#create-student-submit');
@@ -41,9 +44,9 @@ describe('teacher forms', () => {
     expect(visibleText(app)).toContain('Ученик с таким логином уже существует');
   });
 
-  it('opens the actions of a student: login, password reset, deletion', async () => {
+  it('opens the actions of a student: login and password reset, no deletion', async () => {
     // A row of the list is one pressable element: it opens the student card, whose «⋯» menu holds the
-    // login to copy, the password reset and the deletion.
+    // login to copy and the password reset. Deleting a student is the developer's (`/developer/accounts`).
     const app = await visit({ as: ANNA, url: '/teacher/students' });
     await tap(app, '#student-open-usr_timur');
     expect(app.path()).toBe('/teacher/students/usr_timur');
@@ -53,8 +56,7 @@ describe('teacher forms', () => {
     expect(hasTestId(app, 'reset-password-sheet')).toBe(true);
     const again = await visit({ as: ANNA, url: '/teacher/students/usr_timur' });
     await tap(again, '#student-card-menu');
-    await tap(again, '#student-menu-delete');
-    expect(hasTestId(again, 'delete-student-dialog')).toBe(true);
+    expect(hasTestId(again, 'student-menu-delete')).toBe(false);
   });
 
   it('records a parent call (reached, then not reached) and opens the history', async () => {
@@ -96,7 +98,7 @@ describe('teacher forms', () => {
   });
 
   it('reviews a homework: sets a number status, opens the history, cancels the homework', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya' });
+    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
     await tap(app, '#review-assignment-toggle-hw_ilya_uncertain');
     // The unfolded card lists the numbers that wait for the teacher, each with the three marks.
     await tap(app, '#review-number-status-num_211-RED');
@@ -108,9 +110,11 @@ describe('teacher forms', () => {
     await tap(app, '#review-numbers-sheet-204');
     await tap(app, '#review-number-history-num_204');
     expect(hasTestId(app, 'progress-history-sheet')).toBe(true);
-    const again = await visit({ as: ANNA, url: '/teacher/students/usr_ilya' });
-    await tap(again, '#review-assignment-toggle-hw_ilya_uncertain');
-    await tap(again, '#review-cancel-hw_ilya_uncertain');
+    const again = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
+    // «Отменить ДЗ» is in the «⋯» of the card head (the issuer's right).
+    await tap(again, '#review-more-actions-hw_ilya_uncertain');
+    await tap(again, '#review-more-sheet-hw_ilya_uncertain-cancel');
+    await wait(again, 1000, 'cancel: the menu has left');
     expect(hasTestId(again, 'cancel-homework-dialog')).toBe(true);
     await tap(again, 'button:Отмена');
     await tap(again, '#review-completed-toggle');

@@ -26,12 +26,12 @@ const withFontScale = (fontScale: number) => () => {
 };
 
 describe('student card headers name what tells them apart (#235)', () => {
-  // The folded card reads «title — ONE caption — N из M»: the overdue chip became the caption «просрочено
-  // 2 дня», the dates became the short deadline of the caption («27 нояб., 16:00», «сегодня, 23:59»).
+  // The folded card reads like the site's head: «ДЗ N · Тема», the topics and the issue date, then the deadline
+  // with how much is left in its tone («Срок 06.12.2026, 20:00 · просрочено на 2 дня», «… · сегодня»).
   it('a homework header carries its overdue caption, topic and deadline', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
     const overdue = labelOf(app, 'review-assignment-toggle-hw_ilya_overdue');
-    expect(overdue).toMatch(/просрочено \d+ (день|дня|дней)/);
+    expect(overdue).toMatch(/просрочено на \d+ (день|дня|дней)/);
     expect(overdue).toContain('Линейные уравнения');
     // Everything the eye reads on the folded head is in the name.
     const head = byTestId(app, 'review-assignment-toggle-hw_ilya_overdue')!;
@@ -41,7 +41,7 @@ describe('student card headers name what tells them apart (#235)', () => {
     const today = labelOf(app, 'review-assignment-toggle-hw_ilya_today');
     expect(today).not.toBe(overdue);
     expect(today).not.toContain('просрочено');
-    expect(today).toMatch(/сегодня, \d\d:\d\d/);
+    expect(today).toContain('сегодня');
     expect(byTestId(app, 'review-assignment-toggle-hw_ilya_overdue')?.props.accessibilityState).toMatchObject({ expanded: false });
   });
 

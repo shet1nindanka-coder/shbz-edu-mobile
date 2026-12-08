@@ -25,8 +25,8 @@ describe('teacher forms submitted from the keyboard', () => {
   it('creates one student when the keyboard "send" is pressed twice', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students' });
     await tap(app, '#students-add');
-    await fill(app, '#create-student-name', 'Двойное Нажатие');
-    await fill(app, '#create-student-login', 'double.submit@example.com');
+    await fill(app, '#create-student-first-name', 'Нажатие');
+    await fill(app, '#create-student-last-name', 'Двойное');
     const password = await fill(app, '#create-student-password', 'secret-pass-9');
     expect(password).toBe(true);
     const create = jest.spyOn(app.runtime.api.teacherStudents, 'createStudent');
@@ -75,9 +75,13 @@ describe('a cool-down keeps its reason on screen for as long as the control is l
   });
 
   it('cancel homework: a 429 locks «Да, отменить» and counts down, also after the dialog is reopened', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya' });
-    await tap(app, '#review-assignment-toggle-hw_ilya_uncertain');
-    await tap(app, '#review-cancel-hw_ilya_uncertain');
+    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
+    const openCancel = async () => {
+      await tap(app, '#review-more-actions-hw_ilya_uncertain');
+      await tap(app, '#review-more-sheet-hw_ilya_uncertain-cancel');
+      await wait(app, 1000, 'cancel: the menu has left');
+    };
+    await openCancel();
     const cancel = jest.spyOn(app.runtime.api.teacherStudents, 'cancelHomework');
     // `locate` finds enabled controls only: null while the confirm button is shown but locked.
     const confirmEnabled = () => locate(app, 'button:Да, отменить') !== null;
@@ -88,7 +92,7 @@ describe('a cool-down keeps its reason on screen for as long as the control is l
     expect(visibleText(app)).toContain('Да, отменить');
     expect(confirmEnabled()).toBe(false);
     await tap(app, 'button:Отмена');
-    await tap(app, '#review-cancel-hw_ilya_uncertain');
+    await openCancel();
     expect(hasTestId(app, 'cancel-homework-wait')).toBe(true);
     expect(visibleText(app)).toContain('Да, отменить');
     expect(confirmEnabled()).toBe(false);
