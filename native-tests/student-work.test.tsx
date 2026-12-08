@@ -308,19 +308,19 @@ describe('cool-down stays explained after the error notice is dismissed', () => 
 // Finding #119: on web a Text keeps `min-width: auto` (its longest word), so a flex-item title needs
 // `minWidth: 0` to shrink and wrap a long unbroken word inside the card instead of leaving it.
 describe('deadline card title wraps inside the card', () => {
-  // The deadline card is gone: the day sheet of the calendar lists the day's homeworks as rows. A row's
-  // title is not a flex item of the row any more — it lies in the column of texts, and it is that column
-  // that must be able to shrink (the title takes the column's width and wraps inside it).
-  it('the title of a homework row in the day sheet of the calendar wraps inside a column that can shrink', async () => {
+  // The deadline card is gone: the day panel under the schedule's month lists the day's homeworks as rows.
+  // A row's title is not a flex item of the row any more — it lies in the column of texts, and it is that
+  // column that must be able to shrink (the title takes the column's width and wraps inside it).
+  it('the title of a homework row in the day panel of the schedule wraps inside a column that can shrink', async () => {
     const app = await visit({ as: ILYA, url: '/student/deadlines' });
-    // Every day of the month is pressable; only a day with homeworks opens the sheet. Its name says so.
+    // Every day of the month is pressable; a day with homeworks says so in its name.
     const day = pressables(root(app)).find(
-      (node) => /^calendar-day-/.test(String(node.props.testID)) && /\d+ дедлайн/.test(String(node.props.accessibilityLabel ?? '')),
+      (node) => /^calendar-day-/.test(String(node.props.testID)) && /дедлайнов: \d+/.test(String(node.props.accessibilityLabel ?? '')),
     );
     expect(day).toBeDefined();
     await tap(app, `#${String(day?.props.testID)}`);
-    expect(byTestId(app, 'deadlines-day-sheet')).not.toBeNull();
-    const card = all(root(app), (node) => /^day-sheet-card-/.test(String(node.props.testID)) && !isHidden(node))[0];
+    expect(byTestId(app, 'schedule-day-panel')).not.toBeNull();
+    const card = all(root(app), (node) => /^schedule-deadline-/.test(String(node.props.testID)) && !isHidden(node))[0];
     expect(card).toBeDefined();
     // The first text of the row is its title.
     const title = all(card, (node) => node.type === 'Text')[0];

@@ -1,0 +1,235 @@
+// Pure rules of the student «Расписание» (91-sync-student §3.7; site app/(dashboard)/student/deadlines/page.tsx,
+// components/deadlines-calendar.tsx, components/schedule-lesson-list.tsx): the two lists, a lesson row's
+// label / caption / action, device-zone days and the month grid with lesson and deadline marks.
+/// <reference path="../node_modules/@types/node/assert.d.ts" />
+/// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
+/// <reference path="../node_modules/@types/node/test.d.ts" />
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import type { ScheduleLessonDto } from "../src/api/types";
+import { fixedOffsetZone } from "../src/domain/time-zone";
+import { getDictionary } from "../src/i18n/get-dictionary";
+import { GALLERY_COLLAPSED_LIMIT, collapseGallery } from "../src/screens/student/work/logic";
+import {
+  bucketByDay,
+  buildScheduleWeeks,
+  fewSeatsLeft,
+  isGreenBadge,
+  lessonActions,
+  lessonBadge,
+  lessonEnd,
+  lessonMeta,
+  monthOf,
+  monthOfDayKey,
+  nearestEventDay,
+  relativeDay,
+  shiftScheduleMonth,
+  splitStudentSchedule,
+  teachersLine,
+} from "../src/screens/student/study/schedule-model";
+
+const ru = getDictionary("ru");
+const card = ru.schedule.card;
+const MSK = fixedOffsetZone(180);
+const NEW_YORK = fixedOffsetZone(-300);
+
+function lesson(patch: Partial<ScheduleLessonDto> & { id: string }): ScheduleLessonDto {
+  return {
+    title: "Математика, суббота 18:00",
+    startsAt: "2026-12-12T15:00:00.000Z",
+    durationMinutes: 90,
+    status: "PLANNED",
+    openForWork: false,
+    isOpen: true,
+    hasTeacher: true,
+    teacherNames: ["Анна Смирнова"],
+    capacity: 10,
+    taken: 4,
+    signup: "available",
+    enrolled: false,
+    lead: null,
+    canOpenBoard: false,
+    ...patch,
+  };
+}
+
+describe("the two lists under the calendar", () => {
+  const lessons = [
+    lesson({ id: "mine", enrolled: true, signup: "enrolled" }),
+    lesson({ id: "assigned", enrolled: true, isOpen: false, signup: null }),
+    lesson({ id: "mine-past", enrolled: true, signup: "locked", status: "FINISHED" }),
+    lesson({ id: "mine-live", enrolled: true, signup: "locked", status: "ACTIVE" }),
+    lesson({ id: "open", signup: "available" }),
+    lesson({ id: "full", signup: "full" }),
+    lesson({ id: "live-request", status: "ACTIVE", signup: "request" }),
+    lesson({ id: "live-requested", status: "ACTIVE", signup: "requested" }),
+    lesson({ id: "live-declined", status: "ACTIVE", signup: "declined" }),
+    lesson({ id: "live-full", status: "ACTIVE", signup: "full" }),
+    lesson({ id: "closed", status: "FINISHED", signup: "closed" }),
+  ];
+  const sections = splitStudentSchedule(lessons);
+
+  it("feeds the next-up card with every own lesson, past ones included", () => {
+    assert.deepEqual(sections.own.map((entry) => entry.id), ["mine", "assigned", "mine-past", "mine-live"]);
+  });
+
+  it("lists own lessons that are not over as «Мои занятия»", () => {
+    assert.deepEqual(sections.mine.map((entry) => entry.id), ["mine", "assigned", "mine-live"]);
+  });
+
+  it("keeps a started open lesson in «Открытые» only while the student can ask, waits, or was declined", () => {
+    assert.deepEqual(sections.open.map((entry) => entry.id), ["open", "full", "live-request", "live-requested", "live-declined"]);
+  });
+});
+
+describe("a lesson row", () => {
+  it("offers the site's actions by the signup state, and «Перейти к уроку» while an own lesson is on", () => {
+    assert.deepEqual(lessonActions(lesson({ id: "a", signup: "available" })), { mutation: "signUp", goToLesson: false });
+    assert.deepEqual(lessonActions(lesson({ id: "b", signup: "enrolled", enrolled: true })), { mutation: "cancel", goToLesson: false });
+    assert.deepEqual(lessonActions(lesson({ id: "c", signup: "request", status: "ACTIVE" })), { mutation: "requestJoin", goToLesson: false });
+    assert.deepEqual(lessonActions(lesson({ id: "d", signup: "requested", status: "ACTIVE" })), { mutation: "withdrawRequest", goToLesson: false });
+    assert.deepEqual(lessonActions(lesson({ id: "e", signup: "locked", enrolled: true, status: "ACTIVE" })), { mutation: null, goToLesson: true });
+    assert.deepEqual(lessonActions(lesson({ id: "f", signup: null, isOpen: false, enrolled: true, status: "ACTIVE" })), { mutation: null, goToLesson: true });
+    for (const signup of ["full", "declined", "locked", "closed"] as const) {
+      assert.deepEqual(lessonActions(lesson({ id: signup, signup })), { mutation: null, goToLesson: false });
+    }
+  });
+
+  it("carries one label: the status first, then the student's state", () => {
+    assert.equal(lessonBadge(lesson({ id: "a", status: "ACTIVE", enrolled: true, signup: "locked" })), "statusActive");
+    assert.equal(lessonBadge(lesson({ id: "b", status: "FINISHED", signup: "closed" })), "statusFinished");
+    assert.equal(lessonBadge(lesson({ id: "c", enrolled: true, signup: "enrolled" })), "enrolledBadge");
+    assert.equal(lessonBadge(lesson({ id: "d", enrolled: true, isOpen: false, signup: null })), "assignedBadge");
+    assert.equal(lessonBadge(lesson({ id: "e", signup: "full" })), "fullBadge");
+    assert.equal(lessonBadge(lesson({ id: "f", signup: "available" })), null);
+    // A started lesson says «Идёт сейчас» — the request state is in the sheet.
+    assert.equal(lessonBadge(lesson({ id: "g", status: "ACTIVE", signup: "requested" })), "statusActive");
+    assert.equal(lessonBadge({ status: "PLANNED", enrolled: false, isOpen: true, signup: "requested" }), "requestedBadge");
+    assert.equal(lessonBadge({ status: "PLANNED", enrolled: false, isOpen: true, signup: "declined" }), "declinedBadge");
+    assert.equal(lessonBadge({ status: "PLANNED", enrolled: false, isOpen: true, signup: "request" }), "requestBadge");
+  });
+
+  it("paints only the site's green labels green", () => {
+    assert.equal(isGreenBadge("statusActive", { isOpen: true }), true);
+    assert.equal(isGreenBadge("enrolledBadge", { isOpen: true }), true);
+    assert.equal(isGreenBadge("requestedBadge", { isOpen: true }), true);
+    assert.equal(isGreenBadge("assignedBadge", { isOpen: false }), false);
+    assert.equal(isGreenBadge("fullBadge", { isOpen: true }), false);
+  });
+
+  it("names the leaders, or says nobody leads it yet", () => {
+    assert.equal(teachersLine(lesson({ id: "a" }), card), "Ведёт Анна Смирнова");
+    assert.equal(teachersLine(lesson({ id: "b", teacherNames: ["Анна", "Игорь"] }), card), "Ведут: Анна, Игорь");
+    assert.equal(teachersLine(lesson({ id: "c", teacherNames: [], hasTeacher: false }), card), "Ведущий пока не назначен");
+    // The leader is a developer: nobody is named, and the lesson is not «without a leader» either.
+    assert.equal(teachersLine(lesson({ id: "d", teacherNames: [], hasTeacher: true }), card), null);
+  });
+
+  it("shows the seats of an open lesson, and «Осталось мест» when three or fewer are left for a student not in yet", () => {
+    assert.equal(lessonMeta(lesson({ id: "a" }), card), "Ведёт Анна Смирнова · Занято 4 из 10");
+    assert.equal(lessonMeta(lesson({ id: "b", capacity: null, taken: 7 }), card), "Ведёт Анна Смирнова · Записано: 7");
+    assert.equal(lessonMeta(lesson({ id: "c", taken: 8 }), card), "Ведёт Анна Смирнова · Осталось мест: 2");
+    assert.equal(lessonMeta(lesson({ id: "d", taken: 8, enrolled: true }), card), "Ведёт Анна Смирнова · Занято 8 из 10");
+    assert.equal(lessonMeta(lesson({ id: "e", isOpen: false }), card), "Ведёт Анна Смирнова");
+    assert.equal(fewSeatsLeft(lesson({ id: "f", taken: 10 })), null);
+    assert.equal(fewSeatsLeft(lesson({ id: "g", taken: 7 })), 3);
+    assert.equal(fewSeatsLeft(lesson({ id: "h", taken: 6 })), null);
+  });
+
+  it("ends by the schedule", () => {
+    assert.equal(lessonEnd(lesson({ id: "a" })).toISOString(), "2026-12-12T16:30:00.000Z");
+  });
+});
+
+describe("days of the device zone", () => {
+  // 8 December 2026, 23:30 in Moscow = 20:30 UTC = 15:30 in New York.
+  const now = Date.parse("2026-12-08T20:30:00.000Z");
+
+  it("says «Сегодня» and «Завтра» by the device's calendar, else nothing", () => {
+    const labels = ru.schedule.calendar;
+    assert.equal(relativeDay("2026-12-08", now, MSK, labels), "Сегодня");
+    assert.equal(relativeDay("2026-12-09", now, MSK, labels), "Завтра");
+    assert.equal(relativeDay("2026-12-10", now, MSK, labels), null);
+    assert.equal(relativeDay("2026-12-07", now, MSK, labels), null);
+    // Half an hour later Moscow is in the 9th already, New York still in the 8th.
+    const later = now + 60 * 60_000;
+    assert.equal(relativeDay("2026-12-09", later, MSK, labels), "Сегодня");
+    assert.equal(relativeDay("2026-12-08", later, NEW_YORK, labels), "Сегодня");
+  });
+
+  it("buckets events by the day they fall on in the zone", () => {
+    const lessons = [lesson({ id: "late", startsAt: "2026-12-12T22:30:00.000Z" }), lesson({ id: "day", startsAt: "2026-12-12T15:00:00.000Z" })];
+    assert.deepEqual([...bucketByDay(lessons, (entry) => entry.startsAt, MSK).keys()].sort(), ["2026-12-12", "2026-12-13"]);
+    assert.deepEqual([...bucketByDay(lessons, (entry) => entry.startsAt, NEW_YORK).keys()], ["2026-12-12"]);
+  });
+
+  it("takes the current month from the zone", () => {
+    // 30 Nov 22:00 UTC is 1 December in Moscow and still 30 November in New York.
+    const edge = Date.parse("2026-11-30T22:00:00.000Z");
+    assert.deepEqual(monthOf(edge, MSK), { year: 2026, monthIndex: 11 });
+    assert.deepEqual(monthOf(edge, NEW_YORK), { year: 2026, monthIndex: 10 });
+    assert.deepEqual(monthOfDayKey("2027-01-05"), { year: 2027, monthIndex: 0 });
+  });
+
+  it("turns months without bounds", () => {
+    assert.deepEqual(shiftScheduleMonth({ year: 2026, monthIndex: 11 }, 1), { year: 2027, monthIndex: 0 });
+    assert.deepEqual(shiftScheduleMonth({ year: 2026, monthIndex: 0 }, -1), { year: 2025, monthIndex: 11 });
+    assert.deepEqual(shiftScheduleMonth({ year: 2026, monthIndex: 10 }, -23), { year: 2024, monthIndex: 11 });
+  });
+});
+
+describe("the month grid", () => {
+  const lessonsByDay = new Map([
+    ["2026-12-04", [{ enrolled: false }]],
+    ["2026-12-12", [{ enrolled: false }, { enrolled: true }]],
+  ]);
+  const deadlinesByDay = new Map([
+    ["2026-12-04", [{ status: "DONE" }]],
+    ["2026-12-20", [{ status: "DONE" }, { status: "IN_PROGRESS" }]],
+  ]);
+  const weeks = buildScheduleWeeks({ year: 2026, monthIndex: 11 }, lessonsByDay, deadlinesByDay, "2026-12-08");
+  const cell = (key: string) => weeks.flat().find((entry) => entry?.key === key) ?? null;
+
+  it("starts on Monday and leaves the neighbouring months' days empty", () => {
+    // 1 December 2026 is a Tuesday.
+    assert.equal(weeks[0]?.[0], null);
+    assert.equal(weeks[0]?.[1]?.key, "2026-12-01");
+    assert.equal(weeks.length, 5);
+    assert.equal(weeks.flat().filter((entry) => entry !== null).length, 31);
+  });
+
+  it("marks lessons (solid for an own one) and deadlines (red while something is not done)", () => {
+    assert.deepEqual(cell("2026-12-04"), { key: "2026-12-04", day: 4, isToday: false, lessons: 1, ownLesson: false, deadlines: 1, incomplete: false });
+    assert.equal(cell("2026-12-12")?.ownLesson, true);
+    assert.equal(cell("2026-12-12")?.lessons, 2);
+    assert.equal(cell("2026-12-20")?.incomplete, true);
+    assert.equal(cell("2026-12-08")?.isToday, true);
+    assert.equal(cell("2026-12-09")?.lessons, 0);
+  });
+
+  it("offers the nearest day with something on it, not before today", () => {
+    assert.equal(nearestEventDay(lessonsByDay, deadlinesByDay, "2026-12-08"), "2026-12-12");
+    assert.equal(nearestEventDay(lessonsByDay, deadlinesByDay, "2026-12-04"), "2026-12-04");
+    assert.equal(nearestEventDay(lessonsByDay, deadlinesByDay, "2026-12-21"), null);
+  });
+});
+
+describe("photos already sent for a check", () => {
+  const batch = (checkId: string, n: number) => ({ checkId, photos: Array.from({ length: n }, (_, index) => `${checkId}-${index}`) });
+
+  it("shows the first twelve photos, cutting the batch that crosses the limit", () => {
+    const batches = [batch("c3", 5), batch("c2", 5), batch("c1", 5)];
+    const shown = collapseGallery(batches, GALLERY_COLLAPSED_LIMIT);
+    assert.deepEqual(
+      shown.map((entry) => [entry.checkId, entry.photos.length]),
+      [
+        ["c3", 5],
+        ["c2", 5],
+        ["c1", 2],
+      ],
+    );
+    assert.deepEqual(collapseGallery([batch("only", 3)], GALLERY_COLLAPSED_LIMIT).map((entry) => entry.photos.length), [3]);
+    assert.deepEqual(collapseGallery([batch("a", 12), batch("b", 1)], GALLERY_COLLAPSED_LIMIT).map((entry) => entry.checkId), ["a"]);
+  });
+});

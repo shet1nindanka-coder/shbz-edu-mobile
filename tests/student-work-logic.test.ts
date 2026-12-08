@@ -14,7 +14,6 @@ import type {
   StudentCheckDto
 } from "@/api/types";
 import { POLLING } from "@/api/types";
-import { getDictionary } from "@/i18n/get-dictionary";
 import {
   applyDeletedPhoto,
   applyLatestCheck,
@@ -26,7 +25,6 @@ import {
   delayUntilLessonEdge,
   freePhotoSlots,
   hasRunningSubmission,
-  homeworkLabel,
   isCheckRunning,
   isHomeworkCompleted,
   isOlderSubmission,
@@ -42,14 +40,12 @@ import {
 } from "@/screens/student/work/logic";
 import { serverClockOffset } from "@/domain/server-clock";
 
-const ru = getDictionary("ru");
-const en = getDictionary("en");
-
 function hw(id: string, solvedCount: number, totalNumbers: number, extra: Partial<HomeworkSummaryDto> = {}): HomeworkSummaryDto {
   return {
     id,
     title: null,
     orderInTopic: 1,
+    mainTopicTitle: "Линейные уравнения",
     topicTitle: "Линейные уравнения",
     topicId: "topic",
     deadlineAt: null,
@@ -79,11 +75,6 @@ describe("homework list", () => {
     assert.deepEqual(archived.map((item) => item.id), ["b", "d"]);
   });
 
-  it("label: own title, else «ДЗ N»", () => {
-    assert.equal(homeworkLabel({ title: null, orderInTopic: 2 }, ru.common.homeworkN), "ДЗ 2");
-    assert.equal(homeworkLabel({ title: "", orderInTopic: 3 }, en.common.homeworkN), "Homework 3");
-    assert.equal(homeworkLabel({ title: "Парабола", orderInTopic: 2 }, ru.common.homeworkN), "Парабола");
-  });
 });
 
 describe("check results", () => {
@@ -148,10 +139,11 @@ function detail(): GetHomeworkResponse {
       ...hw("hw", 1, 3, { photosCount: 1, latestCheckStatus: null }),
       photos: [{ id: "p1", fileId: "f1", originalName: "IMG_1.jpg", mimeType: "image/jpeg", createdAt: "2026-11-16T09:00:00.000Z" }],
       latestCheck: null,
+      photoGallery: { checked: [], total: 0 },
       numbers: [
-        { homeworkNumberId: "n1", number: "118", conditionLatex: null, status: "RED", note: "" },
-        { homeworkNumberId: "n2", number: "120", conditionLatex: null, status: null, note: "спросить" },
-        { homeworkNumberId: "n3", number: "124", conditionLatex: null, status: "GREEN", note: "" }
+        { homeworkNumberId: "n1", number: "118", topicId: "topic", topicTitle: "Линейные уравнения", conditionLatex: null, status: "RED", note: "" },
+        { homeworkNumberId: "n2", number: "120", topicId: "topic", topicTitle: "Линейные уравнения", conditionLatex: null, status: null, note: "спросить" },
+        { homeworkNumberId: "n3", number: "124", topicId: "topic", topicTitle: "Линейные уравнения", conditionLatex: null, status: "GREEN", note: "" }
       ]
     }
   };
@@ -291,14 +283,15 @@ function lesson(items: LessonItemDto[]): GetLessonResponse {
     active: {
       lessonId: "les",
       title: "Индивидуальное · Системы уравнений",
-      groupName: null,
       startsAt: "2026-11-16T10:00:00.000Z",
       durationMinutes: 30,
       endsAt: "2026-11-16T10:30:00.000Z",
+      closesAt: "2026-11-16T10:50:00.000Z",
       joinedAt: null,
       items
     },
-    upcoming: null
+    upcoming: null,
+    pendingJoinRequest: null
   };
 }
 
