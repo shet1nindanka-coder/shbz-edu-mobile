@@ -1,0 +1,93 @@
+// Ported 1:1 from the site (lib/homework-photos.ts) — only the imports differ. Re-port instead of hand-editing;
+// anything the app changes on purpose is marked [MOBILE].
+/*
+ * Фото решений одного ДЗ — все, что ученик когда-либо прикладывал. Фото сдаются партиями: после
+ * проверки партия отвязывается от ДЗ и живёт только в истории проверки (HomeworkCheckPhoto).
+ * Поэтому «фото ДЗ» — это прикреплённые сейчас плюс фото всех проверок; показывать только
+ * прикреплённые нельзя — учитель видел «ученик не прикрепил фото», хотя фото были проверены.
+ * Чистая функция, тесты — tests/homework-photos.test.ts.
+ */
+
+export type HomeworkPhotoRef = { fileId: string; originalName: string };
+
+export type HomeworkCheckPhotoRow = HomeworkPhotoRef & {
+  checkId: string;
+  /** Когда партию отправили на проверку. */
+  checkCreatedAt: Date | string;
+  checkStatus: string;
+};
+
+export type HomeworkPhotoBatch = {
+  checkId: string;
+  /** ISO-время отправки на проверку. */
+  sentAt: string;
+  status: string;
+  photos: HomeworkPhotoRef[];
+};
+
+export type HomeworkPhotoGallery = {
+  /** Прикреплены к ДЗ сейчас: ещё не проверены или проверка идёт. */
+  pending: HomeworkPhotoRef[];
+  /** Уже отправленные на проверку партии, свежие первыми. */
+  checked: HomeworkPhotoBatch[];
+  total: number;
+};
+
+/**
+ * Собирает фото ДЗ без повторов. Одно фото может числиться и прикреплённым, и в проверке (она
+ * идёт или не удалась — фото остаются при ДЗ), и в нескольких проверках подряд: оно показывается
+ * один раз — среди прикреплённых, а иначе в самой свежей своей проверке.
+ */
+export function buildHomeworkPhotoGallery(
+  attached: readonly HomeworkPhotoRef[],
+  checkPhotos: readonly HomeworkCheckPhotoRow[]
+): HomeworkPhotoGallery {
+  const seen = new Set<string>();
+  const pending: HomeworkPhotoRef[] = [];
+
+  for (const photo of attached) {
+    if (!seen.has(photo.fileId)) {
+      seen.add(photo.fileId);
+      pending.push({ fileId: photo.fileId, originalName: photo.originalName });
+    }
+  }
+
+  const batches = new Map<string, HomeworkPhotoBatch>();
+  // Свежие проверки первыми; порядок фото внутри проверки сохраняется (сортировка устойчивая).
+  const rows = [...checkPhotos].sort(
+    (left, right) => new Date(right.checkCreatedAt).getTime() - new Date(left.checkCreatedAt).getTime()
+  );
+
+  for (const row of rows) {
+    if (seen.has(row.fileId)) {
+      continue;
+    }
+
+    seen.add(row.fileId);
+
+    const batch = batches.get(row.checkId) ?? {
+      checkId: row.checkId,
+      sentAt: new Date(row.checkCreatedAt).toISOString(),
+      status: row.checkStatus,
+      photos: []
+    };
+
+    batch.photos.push({ fileId: row.fileId, originalName: row.originalName });
+    batches.set(row.checkId, batch);
+  }
+
+  const checked = [...batches.values()];
+
+  return { pending, checked, total: pending.length + checked.reduce((sum, batch) => sum + batch.photos.length, 0) };
+}
+
+/**
+ * История проверок по счёту не трогает проверки, у которых ещё есть фото: это единственная копия
+ * решений ученика. Фото живут свой срок (photoRetentionDays), и только после него проверка
+ * становится обычной записью истории, которую можно удалить по счёту.
+ */
+export function withoutPhotoHolders<T extends { id: string }>(checkIdsToPrune: readonly string[], checks: readonly (T & { photoCount: number })[]) {
+  const holders = new Set(checks.filter((check) => check.photoCount > 0).map((check) => check.id));
+
+  return checkIdsToPrune.filter((id) => !holders.has(id));
+}

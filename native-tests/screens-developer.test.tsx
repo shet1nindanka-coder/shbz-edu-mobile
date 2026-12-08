@@ -13,10 +13,15 @@ describe('developer screens as dev@example.com', () => {
     ['developer.accounts', '/developer/accounts'],
     ['calls.list', '/developer/calls'],
     ['calls.list with a student to flash', '/developer/calls?studentId=usr_kirill'],
-    ['stats.main', '/developer/statistics'],
+    ['stats.main', '/developer/panel/statistics'],
     ['developer.panel', '/developer/panel'],
     ['developer.journal', '/developer/panel/journal'],
     ['developer.journal filtered', '/developer/panel/journal?outcome=failed&days=7'],
+    ['planner.lessons', '/developer/lessons'],
+    ['planner.drafts', '/developer/homework-plans'],
+    ['planner.schedule', '/developer/schedule'],
+    ['planner.lessonBoard', '/developer/lessons/les_live'],
+    ['planner.lessonBoard of an open lesson nobody leads', '/developer/lessons/les_open_free'],
   ])('%s  %s', async (_screen, url) => {
     await visit({ as: DEV, url });
   });

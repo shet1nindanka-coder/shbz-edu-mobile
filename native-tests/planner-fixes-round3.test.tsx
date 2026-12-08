@@ -1,4 +1,4 @@
-// Regressions of the planner, groups, calls and statistics areas (bug-hunt round 3), driven through the UI
+// Regressions of the planner, calls and statistics areas (bug-hunt round 3), driven through the UI
 // on the real mock server.
 import { describe, expect, it, jest } from '@jest/globals';
 
@@ -60,118 +60,14 @@ const withFontScale = (fontScale: number) => () => {
   Dimensions.set({ window, screen: window });
 };
 
-describe('group delete answered 404 (#202)', () => {
-  it('leaves the deleted group for the list, which says the group is gone', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/groups' });
-    await tap(app, '#group-open-grp_empty');
-    expect(app.path()).toContain('/teacher/groups/grp_empty');
-    await tap(app, '#group-menu');
-    await tap(app, '#group-menu-delete');
-    await app.settle();
-    arm(app, 'groups.deleteGroup', 'notFound');
-    await tap(app, 'button:Да, удалить');
-    await app.settle();
-    expect(app.path()).toBe('/teacher/groups');
-    expect(hasTestId(app, 'not-found')).toBe(false);
-    expect(visibleText(app)).toContain('Группа не найдена — возможно, её уже удалили.');
-  });
-});
-
-describe('new lesson: a picked target that answers 404 (#203)', () => {
-  it('keeps the app bar whose back returns to the chooser', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/lessons/new' });
-    expect(hasTestId(app, 'lesson-target-group-grp_8a')).toBe(true);
-    arm(app, 'planner.getLessonNewForm', 'notFound', 3);
-    await tap(app, '#lesson-target-group-grp_8a');
-    await app.settle();
-    expect(hasTestId(app, 'lesson-new-not-found')).toBe(true);
-    const bar = app.screen.getByTestId('lesson-new-app-bar');
-    const back = app.rntl.within(bar).getAllByRole('button')[0];
-    await app.rntl.fireEvent.press(back);
-    await app.settle();
-    expect(hasTestId(app, 'lesson-new-not-found')).toBe(false);
-    expect(hasTestId(app, 'lesson-target-group-grp_8a')).toBe(true);
-  });
-
-});
-
-/** The PDF itself is built by the mock's file layer, which the harness does not run: the report arrives after `ms`. */
-function fakeReport(app: AppHandle, ms: number) {
-  return jest.spyOn(app.runtime.api.groups, 'downloadGroupAttendancePdf').mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        setTimeout(() => resolve({ uri: 'file:///cache/report.pdf', fileName: 'Посещаемость — 8А — алгебра — Неделя — 2026-11-17.pdf' }), ms);
-      }),
-  );
-}
-
-describe('group reports (#215, #225, #244)', () => {
-  it('a report that finishes while the teacher is elsewhere is kept, not opened over the other tab', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/groups/grp_8a' });
-    await tap(app, 'tab:Посещаемость');
-    await app.settle();
-    fakeReport(app, 2500);
-    // The three periods are folded behind the «PDF» button: a sheet of rows.
-    await tap(app, '#group-attendance-pdf');
-    await app.rntl.fireEvent.press(app.screen.getByTestId('group-attendance-pdf-7d'));
-    await app.advance(200);
-    await app.rntl.act(async () => {
-      app.router.navigate('/teacher/calls' as never);
-    });
-    await app.settle();
-    await app.advance(3000);
-    expect(app.path()).toContain('/teacher/calls');
-
-    await app.open('/teacher/groups/grp_8a');
-    expect(app.path()).toContain('/teacher/groups/grp_8a');
-    expect(hasTestId(app, 'group-attendance-report-error-ready')).toBe(true);
-    expect(visibleText(app)).toContain('Отчёт готов: Посещаемость: 7 дней');
-    await tap(app, '#group-attendance-report-error-ready-open');
-    await app.settle();
-    expect(app.path()).toContain('file-viewer');
-    expect(visibleText(app)).toContain('Посещаемость: 7 дней');
-  });
-
-  it('opens at once while the teacher stays, titled in the interface language', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/groups/grp_8a', locale: 'en' });
-    await tap(app, 'tab:Attendance');
-    await app.settle();
-    fakeReport(app, 500);
-    await tap(app, '#group-attendance-pdf');
-    await app.rntl.fireEvent.press(app.screen.getByTestId('group-attendance-pdf-30d'));
-    await app.advance(600);
-    await app.settle();
-    expect(app.path()).toContain('file-viewer');
-    expect(visibleText(app)).toContain('Attendance: 30 days');
-  });
-});
-
-describe('plan completion refreshes the lessons list (#220)', () => {
-  it('the board tells the list when the plans of a new lesson are ready', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/lessons/new?groupId=grp_8a' });
-    await fill(app, '#lesson-new-title', 'STALETEST');
-    const invalidate = jest.spyOn(app.queryClient, 'invalidateQueries');
-    await app.rntl.fireEvent.press(app.screen.getByTestId('lesson-new-submit'));
-    await app.advance(3000);
-    expect(app.path()).toMatch(/\/teacher\/lessons\/les_/);
-    invalidate.mockClear();
-    for (let second = 0; second < 40; second += 1) await app.advance(1000);
-    await app.settle();
-    expect(hasTestId(app, 'lesson-ready-of')).toBe(false);
-    const keys = invalidate.mock.calls.map(([filters]) => JSON.stringify((filters as { queryKey?: unknown } | undefined)?.queryKey));
-    expect(keys).toContain(JSON.stringify(['planner', 'listLessons']));
-    expect(keys).toContain(JSON.stringify(['teacherStudents']));
-  });
-});
-
 describe('statistics views (#221)', () => {
   it('switching back to a visited view re-reads its numbers, as the site renders each view anew', async () => {
-    const app = await visit({ as: DEV, url: '/developer/statistics' });
+    const app = await visit({ as: DEV, url: '/developer/panel/statistics' });
     await tap(app, 'tab:По учителям');
     await app.settle();
     await tap(app, 'tab:Прогресс учеников');
     await app.settle();
-    const teachers = jest.spyOn(app.runtime.api.groups, 'getStatisticsTeachers');
+    const teachers = jest.spyOn(app.runtime.api.stats, 'getStatisticsTeachers');
     await tap(app, 'tab:По учителям');
     await app.settle();
     expect(teachers).toHaveBeenCalledTimes(1);
@@ -209,51 +105,6 @@ describe('lesson board: an optimistic result mark is not switched off by an olde
     }
     await app.settle();
     expect(selected(second.id)).toBe(true);
-  });
-});
-
-describe('group AI profile: a refused speed save followed by a saved one (#223)', () => {
-  it('shows and keeps the speed the server holds', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/groups/grp_8a' });
-    await tap(app, '#member-ai-toggle-usr_artem');
-    const speedOf = () => String((byTestId(app, 'member-speed-usr_artem')?.props.accessibilityValue as { text?: string } | undefined)?.text ?? '');
-    expect(speedOf()).toBe('8 из 10');
-    app.mock.controls.set('latency', { minMs: 2500, maxMs: 2500 });
-    arm(app, 'groups.setStudentAiProfile', 'serviceUnavailable');
-    await app.rntl.fireEvent.press(app.screen.getByTestId('member-speed-usr_artem'));
-    await app.advance(300);
-    const option = locate(app, 'menuitem:7 из 10');
-    expect(option).toBeTruthy();
-    await app.rntl.fireEvent.press(option as never);
-    await app.advance(300);
-    const note = app.screen.getByTestId('member-note-usr_artem');
-    await app.rntl.fireEvent(note, 'focus', { nativeEvent: {} });
-    await app.rntl.fireEvent.changeText(note, 'Новая заметка');
-    await app.rntl.fireEvent(note, 'blur', { nativeEvent: {} });
-    await app.settle(20_000);
-
-    const stored = async () => (await call(app, () => app.mock.groups.getGroup('grp_8a'))).group.members.find((row) => row.id === 'usr_artem');
-    expect((await stored())?.speed).toBe(7);
-    expect(speedOf()).toBe('7 из 10');
-    expect(hasTestId(app, 'member-ai-error-usr_artem')).toBe(false);
-
-    app.mock.controls.set('latency', { minMs: 0, maxMs: 0 });
-    await fill(app, '#member-note-usr_artem', 'Вторая заметка');
-    await app.settle();
-    expect((await stored())?.speed).toBe(7);
-    expect((await stored())?.aiNote).toBe('Вторая заметка');
-  });
-
-  it('a refusal of the latest save goes back to the speed the server confirmed', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/groups/grp_8a' });
-    await tap(app, '#member-ai-toggle-usr_artem');
-    arm(app, 'groups.setStudentAiProfile', 'serviceUnavailable');
-    await tap(app, '#member-speed-usr_artem');
-    await tap(app, 'menuitem:5 из 10');
-    await app.settle();
-    const speed = String((byTestId(app, 'member-speed-usr_artem')?.props.accessibilityValue as { text?: string } | undefined)?.text ?? '');
-    expect(speed).toBe('8 из 10');
-    expect(hasTestId(app, 'member-ai-error-usr_artem')).toBe(true);
   });
 });
 

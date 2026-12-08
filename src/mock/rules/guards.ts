@@ -1,7 +1,8 @@
 /**
- * Ownership guards. The site's rule (docs/spec/00-unified-contract.md §0): a TEACHER sees only own
- * students / groups / lessons, a DEVELOPER sees everything, and a missing OR foreign resource is a 404 with
- * the entity code — never a 403, so the caller cannot tell "not yours" from "does not exist".
+ * Access guards. The site's rule since 27.11.2026: students are shared — any TEACHER acts on any student; a
+ * teacher's own resources are the lessons he leads or co-leads (`lessonLedBy`) and his homework drafts; a
+ * DEVELOPER sees everything. A missing OR foreign resource is a 404 with the entity code — never a 403, so the
+ * caller cannot tell "not yours" from "does not exist".
  *
  * Every guard throws an `ApiError` and otherwise returns the row(s), so a method reads top-down:
  * `const user = ctx.auth.requireStaff(); const student = ctx.guard.student(user, studentId);`
@@ -13,7 +14,6 @@ import type {
   LessonKind,
   LessonParticipant,
   NotFoundErrorCode,
-  StudentGroup,
   Topic,
   TopicHomeworkNumber,
 } from "@/api/types";
@@ -24,19 +24,19 @@ import type { MessageSelector } from "./errors";
 import type { MockQueries } from "./queries";
 
 export interface MockGuards {
-  /** True when `viewer` may act on the student: the owning TEACHER, any DEVELOPER, or the student themself. */
+  /** True when `viewer` may act on the student: any TEACHER, any DEVELOPER, or the student themself. */
   canSeeStudent(viewer: MockUser, student: MockUser): boolean;
+  /** True when `viewer` may work on the lesson / draft: a DEVELOPER, or a TEACHER who leads or co-leads it. */
+  ledBy(viewer: MockUser, lesson: Lesson): boolean;
   /**
-   * The student `studentId` if `viewer` (TEACHER own · DEVELOPER any) may act on them, else `404 studentNotFound`
+   * The student `studentId` if `viewer` is staff (TEACHER any · DEVELOPER any), else `404 studentNotFound`
    * (or the given code, e.g. `"studentOrNumberNotFound"`).
    */
   student(viewer: MockUser, studentId: string, code?: NotFoundErrorCode, message?: MessageSelector): MockUser;
-  /** The group if `viewer` owns it (TEACHER) or is a DEVELOPER, else `404 groupNotFound`. */
-  group(viewer: MockUser, groupId: string): StudentGroup;
   /**
-   * The lesson (`kind: "LESSON"`) or homework draft (`kind: "HOMEWORK"`) if `viewer` created it (TEACHER) or is
-   * a DEVELOPER, else `404 lessonNotFound` / `404 draftNotFound`. A draft id passed as a lesson id (and the
-   * reverse) is a 404 too.
+   * The lesson (`kind: "LESSON"`) or homework draft (`kind: "HOMEWORK"`) if `viewer` leads or co-leads it
+   * (TEACHER) or is a DEVELOPER, else `404 lessonNotFound` / `404 draftNotFound`. A draft id passed as a lesson
+   * id (and the reverse) is a 404 too.
    */
   lesson(viewer: MockUser, lessonId: string, kind: LessonKind): Lesson;
   /** A lesson OR a draft owned by `viewer` (the shared `…/participants/{participantId}/…` handlers) — else `404 participantNotFound`. */
@@ -65,12 +65,12 @@ export function createGuards(core: MockCore, q: MockQueries): MockGuards {
   const canSeeStudent = (viewer: MockUser, student: MockUser): boolean => {
     if (student.role !== "STUDENT") return false;
     if (viewer.role === "DEVELOPER") return true;
-    if (viewer.role === "TEACHER") return student.teacherId === viewer.id;
+    if (viewer.role === "TEACHER") return true;
     return viewer.id === student.id;
   };
 
   const ownsLesson = (viewer: MockUser, lesson: Lesson): boolean =>
-    viewer.role === "DEVELOPER" || (viewer.role === "TEACHER" && lesson.teacherId === viewer.id);
+    viewer.role === "DEVELOPER" || (viewer.role === "TEACHER" && q.isLessonLedBy(lesson, viewer.id));
 
   const lessonOrDraft = (viewer: MockUser, lessonOrPlanId: string): Lesson => {
     const lesson = q.lesson(lessonOrPlanId);
@@ -95,15 +95,10 @@ export function createGuards(core: MockCore, q: MockQueries): MockGuards {
 
   return {
     canSeeStudent,
+    ledBy: ownsLesson,
     student(viewer, studentId, code = "studentNotFound", message) {
       const row = q.student(studentId);
       if (!row || viewer.role === "STUDENT" || !canSeeStudent(viewer, row)) throw errors.notFound(code, message);
-      return row;
-    },
-    group(viewer, groupId) {
-      const row = q.group(groupId);
-      const owns = row !== undefined && (viewer.role === "DEVELOPER" || (viewer.role === "TEACHER" && row.teacherId === viewer.id));
-      if (!row || !owns) throw errors.notFound("groupNotFound");
       return row;
     },
     lesson(viewer, lessonId, kind) {

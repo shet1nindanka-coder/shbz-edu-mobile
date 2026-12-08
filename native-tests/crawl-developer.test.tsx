@@ -14,7 +14,7 @@ const CASES: [PersonaLogin, string][] = [
   ['dev@example.com', '/developer/topics/top_log/numbers/010207'],
   ['dev@example.com', '/developer/accounts'],
   ['dev@example.com', '/developer/calls'],
-  ['dev@example.com', '/developer/statistics'],
+  ['dev@example.com', '/developer/panel/statistics'],
   ['dev@example.com', '/developer/panel'],
   ['dev@example.com', '/developer/panel?tab=actions'],
   ['dev@example.com', '/developer/panel?tab=broadcast'],

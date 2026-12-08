@@ -7,14 +7,36 @@ export const apiPlannerRu = {
     selectAtLeastOneStudent: "Выберите хотя бы одного ученика.",
     // {max} — предел участников одного урока.
     tooManyStudents: "Не больше {max} учеников за один урок.",
-    // Название урока по умолчанию; {date} — дата создания. Сохраняется в БД.
-    defaultTitle: "Занятие от {date}",
+    // Автоназвание урока, если учитель не написал своё (lib/auto-title.ts): «Математика, суббота 18:00».
+    // Сохраняется в БД и пересчитывается при переносе. Без времени — только предмет.
+    autoTitle: "{subject}, {weekday} {time}",
+    subjects: { MATH: "Математика", INFORMATICS: "Информатика" },
     invalidStartsAt: "Некорректные дата и время урока.",
-    createFailed: "Не удалось создать урок. Применена ли миграция уроков и групп?",
+    createFailed: "Не удалось создать урок. Попробуйте ещё раз.",
     // ИИ выключен или модель не настроена; урок/черновик уже создан.
     plannerUnavailable: "ИИ-подбор недоступен: модель не настроена. Урок можно собрать вручную.",
     noHomeworkHandout: "У домашнего задания нет печатной раздатки — только лист ответов.",
     pdfRendererFallback: "PDF-рендерер недоступен на сервере. Нажмите Ctrl+P (⌘P) и выберите «Сохранить как PDF»."
+  },
+  // Открытые занятия: общий календарь, запись учеников, ведущий.
+  openLessons: {
+    startsAtRequired: "Укажите дату и время занятия.",
+    startsAtInPast: "Это время уже прошло. Выберите дату и время в будущем.",
+    teacherNotFound: "Выбранный учитель не найден. Обновите страницу.",
+    createFailed: "Не удалось создать занятие. Попробуйте ещё раз.",
+    leadersFull: "На этом занятии уже максимум ведущих.",
+    tooManyLeaders: "Слишком много ведущих на одном занятии.",
+    leadClosed: "Занятие уже прошло — взять его нельзя.",
+    releaseClosed: "Занятие уже началось — отказаться от него нельзя.",
+    leadFailed: "Не удалось изменить ведущего. Попробуйте ещё раз."
+  },
+  // POST /api/teacher/lessons/[lessonId]/join-requests/[requestId] — пустить опоздавшего или отказать.
+  joinRequest: {
+    notFound: "Просьба не найдена. Обновите страницу.",
+    decided: "Эту просьбу уже рассмотрели.",
+    finished: "Занятие уже закончилось — пустить ученика нельзя.",
+    full: "Свободных мест не осталось.",
+    failed: "Не удалось сохранить решение. Попробуйте ещё раз."
   },
   // PATCH/DELETE /api/teacher/lessons/[lessonId]
   lesson: {
@@ -33,8 +55,12 @@ export const apiPlannerRu = {
     participantNotFound: "Участник урока не найден.",
     homeworkAlreadyIssued: "ДЗ уже выдано. Сначала отмените его.",
     numbersRequired: "Передайте список номеров.",
+    topicNotFound: "Одна из выбранных тем не найдена. Обновите страницу и выберите темы заново.",
+    editInstructionRequired: "Напишите, что изменить в наборе.",
+    editNeedsItems: "В наборе пока нет номеров — менять нечего. Подберите набор заново.",
+    editNotForDraft: "Черновик ДЗ по просьбе не правится: поправьте набор вручную или выдайте ДЗ и измените его с ИИ.",
     // {numbers} — номера через запятую.
-    blockedNumbers: "Нельзя убрать номер, по которому ученик уже сдавал решение: {numbers}.",
+    blockedNumbers: "Нельзя убрать номер, который ученик уже сдавал или по которому стоит итог: {numbers}.",
     saveFailed: "Не удалось сохранить набор."
   },
   // PATCH .../items/[itemId]/result
@@ -51,17 +77,19 @@ export const apiPlannerRu = {
   },
   // POST /api/teacher/homework-plans и DELETE /api/teacher/homework-plans/[planId]
   homeworkPlans: {
-    topicAndDeadlineRequired: "Укажите тему и дедлайн в будущем (дату следующего занятия).",
+    topicAndDeadlineRequired: "Укажите дедлайн в будущем (дату следующего занятия).",
     // {max} — предел участников одного черновика.
     tooManyStudents: "Не больше {max} учеников за раз.",
-    // Название черновика по умолчанию; {topic} — тема, {date} — дедлайн. Сохраняется в БД.
-    defaultTitle: "ДЗ по теме «{topic}» до {date}",
+    // Автоназвание черновика ДЗ (lib/auto-title.ts): тему проставляет подбор. Выданное ДЗ из
+    // такого черновика названия не получает — подпись «ДЗ N · Тема» собирается при показе.
+    draftAutoTitle: "ДЗ · {topic}",
+    draftAutoTitleNoTopic: "ДЗ",
     createFailed: "Не удалось создать черновик ДЗ. Применена ли миграция homework plans?",
     deleteFailed: "Не удалось удалить черновик."
   },
   // POST /api/teacher/homework-plans/[planId]/issue
   homeworkPlanIssue: {
-    missingTopicOrDeadline: "У черновика нет темы или дедлайна.",
+    missingTopicOrDeadline: "У черновика нет дедлайна.",
     deadlinePassed: "Дедлайн уже прошёл — создайте новый черновик с актуальной датой.",
     // message в списке failed — показывается учителю рядом с именем ученика.
     emptySet: "Набор пуст — добавьте номера.",
@@ -69,7 +97,10 @@ export const apiPlannerRu = {
   },
   // POST/DELETE /api/teacher/homeworks
   homeworks: {
-    invalidCancelData: "Некорректные данные для отмены ДЗ."
+    invalidCancelData: "Некорректные данные для отмены ДЗ.",
+    cancelNotIssuer: "Отменить ДЗ может только учитель, который его выдал, или разработчик.",
+    editNotIssuer: "Изменить ДЗ может только учитель, который его выдал, или разработчик.",
+    editWhileChecking: "Сейчас идёт автопроверка этого ДЗ. Дождитесь результата и повторите."
   },
   // lib/homework-issue.ts — message в результатах issueHomework, видны учителю в UI.
   homeworkIssue: {
@@ -85,15 +116,11 @@ export const apiPlannerRu = {
       "Номера {numbers} ученик уже решил — повторно их не выдаём. Уберите их из набора или сбросьте статус на карточке ученика.",
     alreadyIssued: "Это ДЗ ученику уже выдано."
   },
-  // POST /api/teacher/student-deadlines
-  studentDeadlines: {
-    invalidData: "Некорректные данные для дедлайна."
-  },
   // POST /api/teacher/number-status
   numberStatus: {
     invalidData: "Некорректные данные для статуса."
   },
-  // GET/POST /api/teacher/parent-calls
+  // POST /api/teacher/parent-calls
   parentCalls: {
     studentRequired: "Укажите ученика.",
     outcomeRequired: "Укажите исход звонка.",
@@ -105,12 +132,31 @@ export const apiPlannerEn: typeof apiPlannerRu = {
   lessons: {
     selectAtLeastOneStudent: "Select at least one student.",
     tooManyStudents: "No more than {max} students per lesson.",
-    defaultTitle: "Lesson on {date}",
+    autoTitle: "{subject}, {weekday} {time}",
+    subjects: { MATH: "Maths", INFORMATICS: "Computer science" },
     invalidStartsAt: "Invalid lesson date and time.",
-    createFailed: "Could not create the lesson. Has the lessons and groups migration been applied?",
+    createFailed: "Could not create the lesson. Please try again.",
     plannerUnavailable: "AI selection is unavailable: the model isn't configured. You can build the lesson manually.",
     noHomeworkHandout: "Homework has no printable handout — only the answer sheet.",
     pdfRendererFallback: "The PDF renderer is unavailable on the server. Press Ctrl+P (⌘P) and choose “Save as PDF”."
+  },
+  openLessons: {
+    startsAtRequired: "Enter the lesson date and time.",
+    startsAtInPast: "This time has already passed. Pick a date and time in the future.",
+    teacherNotFound: "The selected teacher was not found. Refresh the page.",
+    createFailed: "Could not create the lesson. Please try again.",
+    leadersFull: "This lesson already has the maximum number of teachers.",
+    tooManyLeaders: "Too many teachers for one lesson.",
+    leadClosed: "The lesson is already over — it can no longer be taken.",
+    releaseClosed: "The lesson has already started — you can no longer step down.",
+    leadFailed: "Could not change the teacher. Please try again."
+  },
+  joinRequest: {
+    notFound: "Request not found. Refresh the page.",
+    decided: "This request has already been answered.",
+    finished: "The lesson is over — the student can no longer be let in.",
+    full: "No places left.",
+    failed: "Could not save the decision. Please try again."
   },
   lesson: {
     alreadyFinished: "The lesson has already finished — its time can't be rescheduled.",
@@ -126,7 +172,11 @@ export const apiPlannerEn: typeof apiPlannerRu = {
     participantNotFound: "Lesson participant not found.",
     homeworkAlreadyIssued: "Homework has already been assigned. Cancel it first.",
     numbersRequired: "Provide a list of problems.",
-    blockedNumbers: "A problem the student has already submitted a solution for can't be removed: {numbers}.",
+    topicNotFound: "One of the selected topics was not found. Refresh the page and pick the topics again.",
+    editInstructionRequired: "Write what to change in the set.",
+    editNeedsItems: "The set has no problems yet, so there is nothing to change. Pick the set again.",
+    editNotForDraft: "A homework draft can't be changed on request: edit the set by hand, or assign the homework and change it with AI.",
+    blockedNumbers: "A problem the student has already submitted or that has a result can't be removed: {numbers}.",
     saveFailed: "Could not save the set."
   },
   lessonResult: {
@@ -140,20 +190,24 @@ export const apiPlannerEn: typeof apiPlannerRu = {
     saveFailed: "Could not save the attendance mark."
   },
   homeworkPlans: {
-    topicAndDeadlineRequired: "Specify a topic and a deadline in the future (the date of the next lesson).",
+    topicAndDeadlineRequired: "Specify a deadline in the future (the date of the next lesson).",
     tooManyStudents: "No more than {max} students at a time.",
-    defaultTitle: "Homework on “{topic}” due {date}",
+    draftAutoTitle: "Homework · {topic}",
+    draftAutoTitleNoTopic: "Homework",
     createFailed: "Could not create the homework draft. Has the homework plans migration been applied?",
     deleteFailed: "Could not delete the draft."
   },
   homeworkPlanIssue: {
-    missingTopicOrDeadline: "The draft has no topic or deadline.",
+    missingTopicOrDeadline: "The draft has no deadline.",
     deadlinePassed: "The deadline has already passed — create a new draft with a current date.",
     emptySet: "The set is empty — add problems.",
     internalError: "Internal error — see the server logs for details."
   },
   homeworks: {
-    invalidCancelData: "Invalid data for cancelling homework."
+    invalidCancelData: "Invalid data for cancelling homework.",
+    cancelNotIssuer: "Only the teacher who assigned this homework, or a developer, can cancel it.",
+    editNotIssuer: "Only the teacher who assigned this homework, or a developer, can change it.",
+    editWhileChecking: "An AI check of this homework is running. Wait for the result and try again."
   },
   homeworkIssue: {
     invalidData: "Invalid homework data.",
@@ -164,9 +218,6 @@ export const apiPlannerEn: typeof apiPlannerRu = {
     solvedConflictMany:
       "The student has already solved problems {numbers} — they won't be assigned again. Remove them from the set or reset their status on the student's card.",
     alreadyIssued: "This homework has already been assigned to the student."
-  },
-  studentDeadlines: {
-    invalidData: "Invalid deadline data."
   },
   numberStatus: {
     invalidData: "Invalid status data."

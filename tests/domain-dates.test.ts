@@ -1,6 +1,7 @@
 // Date formatters: fixed expectations from the spec (docs/spec/09-data-i18n-math.md §6.1), byte-for-byte
 // parity with what the site prints (`Intl.DateTimeFormat` in the Europe/Moscow zone), and independence
-// from the device time zone.
+// from the machine's time zone: display formatters take an explicit `DisplayZone` (91-sync-shell §2.2), so
+// the tests below pin Moscow with a fixed-offset zone and never read the process `TZ`.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -8,25 +9,43 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
-  formatClockTime,
-  formatDate,
-  formatDateTime,
+  formatClockTime as formatClockTimeIn,
+  formatDate as formatDateIn,
+  formatDateTime as formatDateTimeIn,
   formatDayKey,
-  formatMonthLabel,
+  formatInZone,
+  formatMonthLabel as formatMonthLabelIn,
   formatMsk,
-  formatNotificationTime,
-  formatRunDateTime,
-  formatShortDate,
+  formatNotificationTime as formatNotificationTimeIn,
+  formatRunDateTime as formatRunDateTimeIn,
+  formatShortDate as formatShortDateIn,
   minutesSince,
   toIsoDateTimeString,
   type MskDateStyle
 } from "@/domain/dates";
+import { fixedOffsetZone } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { intlLocaleOf, type Locale } from "@/lib/i18n/locale";
 
 declare const process: { env: Record<string, string | undefined> };
 
 const LOCALES: Locale[] = ["ru", "en"];
+
+/** Moscow as a reader's zone: every expectation below is a Moscow wall clock. */
+const MSK = fixedOffsetZone(180);
+
+const formatDate = (value?: Date | string | null, locale: Locale = "ru") => formatDateIn(value, locale, MSK);
+const formatShortDate = (value?: Date | string | null, locale: Locale = "ru") => formatShortDateIn(value, locale, MSK);
+const formatDateTime = (value?: Date | string | null, locale: Locale = "ru") => formatDateTimeIn(value, locale, MSK);
+const formatClockTime = (value: Date | string, locale: Locale = "ru") => formatClockTimeIn(value, locale, MSK);
+const formatMonthLabel = (value: Date | string, locale: Locale = "ru") => formatMonthLabelIn(value, locale, MSK);
+const formatRunDateTime = (value: string | null, locale: Locale = "ru") => formatRunDateTimeIn(value, locale, MSK);
+const formatNotificationTime = (
+  value: string,
+  t: Parameters<typeof formatNotificationTimeIn>[1],
+  locale: Locale,
+  now: string
+) => formatNotificationTimeIn(value, t, locale, now, MSK);
 const DEVICE_ZONES = ["UTC", "Asia/Vladivostok", "America/Los_Angeles", "Europe/Moscow", "Pacific/Kiritimati"];
 
 function inEveryZone(body: (zone: string) => void) {
@@ -59,7 +78,10 @@ const INTL_OPTIONS: Record<MskDateStyle, Intl.DateTimeFormatOptions> = {
   dayMonthNumeric: { day: "2-digit", month: "2-digit" },
   dayMonthTime: { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" },
   monthYear: { month: "long", year: "numeric" },
-  time: { hour: "2-digit", minute: "2-digit" }
+  time: { hour: "2-digit", minute: "2-digit" },
+  weekday: { weekday: "long" },
+  weekdayDayMonth: { weekday: "short", day: "numeric", month: "long" },
+  dayMonthClock: { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }
 };
 
 function intlReference(value: Date, style: MskDateStyle, locale: Locale) {
@@ -127,7 +149,10 @@ describe("dates: named styles", () => {
       dayMonthNumeric: ["05.11", "05/11"],
       dayMonthTime: ["5 ноября в 09:07", "5 November at 09:07"],
       monthYear: ["ноябрь 2026 г.", "November 2026"],
-      time: ["09:07", "09:07"]
+      time: ["09:07", "09:07"],
+      weekday: ["четверг", "Thursday"],
+      weekdayDayMonth: ["чт, 5 ноября", "Thu 5 November"],
+      dayMonthClock: ["05.11, 09:07", "05/11, 09:07"]
     };
 
     for (const [style, [ru, en]] of Object.entries(expected) as [MskDateStyle, [string, string]][]) {
@@ -207,6 +232,27 @@ describe("dates: independence from the device zone", () => {
   });
 });
 
+describe("dates: the reader's zone", () => {
+  it("shows the same instant in different zones", () => {
+    const value = "2026-11-16T21:30:00.000Z";
+
+    assert.equal(formatInZone(value, "dateTime", "ru", fixedOffsetZone(0)), "16.11.2026, 21:30");
+    assert.equal(formatInZone(value, "dateTime", "ru", fixedOffsetZone(300)), "17.11.2026, 02:30");
+    assert.equal(formatInZone(value, "dateTime", "en", fixedOffsetZone(-480)), "16/11/2026, 13:30");
+    assert.equal(formatDateTimeIn(value, "ru", fixedOffsetZone(600)), "17.11.2026, 07:30");
+    assert.equal(formatClockTimeIn(value, "ru", fixedOffsetZone(-60)), "20:30");
+  });
+
+  it("decides «сегодня» by the reader's day", () => {
+    const t = getDictionary("ru").student.notifications;
+    const now = "2026-11-16T15:00:00.000Z";
+
+    // 22:00 UTC on the 15th is 01:00 of the 16th at +3 but still the 15th at UTC.
+    assert.equal(formatNotificationTimeIn("2026-11-15T22:00:00.000Z", t, "ru", now, fixedOffsetZone(180)), "сегодня, 01:00");
+    assert.equal(formatNotificationTimeIn("2026-11-15T22:00:00.000Z", t, "ru", now, fixedOffsetZone(0)), "15 ноября, 22:00");
+  });
+});
+
 describe("dates: notification time", () => {
   const ru = getDictionary("ru").student.notifications;
   const en = getDictionary("en").student.notifications;
@@ -222,7 +268,7 @@ describe("dates: notification time", () => {
     assert.equal(formatNotificationTime("2026-11-16T15:05:00.000Z", ru, "ru", now), "только что");
   });
 
-  it("switches to «сегодня» and then to a date by the MOSCOW day", () => {
+  it("switches to «сегодня» and then to a date by the reader's day", () => {
     assert.equal(formatNotificationTime("2026-11-16T14:00:00.000Z", ru, "ru", now), "сегодня, 17:00");
     assert.equal(formatNotificationTime("2026-11-16T06:05:00.000Z", en, "en", now), "today, 09:05");
     // 00:10 Moscow time today is still "yesterday" in UTC — it must read as today.

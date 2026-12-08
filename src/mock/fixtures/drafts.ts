@@ -6,25 +6,26 @@ import type { HomeworkPlanParams, IsoDateTime } from "@/api/types";
 import { MINUTE_MS } from "@/domain/moscow-time";
 
 import type { FixtureBuilder, ItemSpec } from "./builder";
-import { GROUP, TOPIC, USER } from "./ids";
+import { TOPIC, USER } from "./ids";
 
 const items = (labels: string[]): ItemSpec[] => labels.map((n) => ({ n }));
 
-function params(title: string, topicId: string, deadlineAt: IsoDateTime, extra: Partial<HomeworkPlanParams> = {}): HomeworkPlanParams {
-  return { title, topicId, deadlineAt, teacherNote: "", sourceLessonId: null, dailyMinutes: 60, outputLocale: "ru", ...extra };
+/** Legacy drafts: the topic was chosen in the form (`topicIds` = [topicId]); new drafts carry `topicIds: []`. */
+function params(title: string, topicId: string | null, deadlineAt: IsoDateTime, extra: Partial<HomeworkPlanParams> = {}): HomeworkPlanParams {
+  return { title, topicId, topicIds: topicId ? [topicId] : [], deadlineAt, teacherNote: "", sourceLessonId: null, dailyMinutes: 60, outputLocale: "ru", ...extra };
 }
 
 export function addDrafts(b: FixtureBuilder): void {
   // ── hp_generating — all three participants pending (created 3 s before the seed); resolve after the first read.
   {
     const deadlineAt = b.at(7, 20);
-    const title = b.draftAutoTitle(TOPIC.systems, deadlineAt);
+    const title = b.draftAutoTitle(TOPIC.systems);
     b.lesson({
       id: "hp_generating",
       kind: "HOMEWORK",
       title,
+      autoTitle: true,
       teacherId: USER.anna,
-      groupId: GROUP.g8a,
       topicId: TOPIC.systems,
       deadlineAt,
       planParams: params("", TOPIC.systems, deadlineAt),
@@ -84,7 +85,6 @@ export function addDrafts(b: FixtureBuilder): void {
       kind: "HOMEWORK",
       title: "Закрепление занятия",
       teacherId: USER.anna,
-      groupId: GROUP.g8a,
       topicId: TOPIC.quadratic,
       deadlineAt,
       planParams: params("Закрепление занятия", TOPIC.quadratic, deadlineAt, { sourceLessonId: "les_g4" }),
@@ -136,9 +136,9 @@ export function addDrafts(b: FixtureBuilder): void {
     b.lesson({
       id: "hp_conflict",
       kind: "HOMEWORK",
-      title: b.draftAutoTitle(TOPIC.linear, deadlineAt),
+      title: b.draftAutoTitle(TOPIC.linear),
+      autoTitle: true,
       teacherId: USER.anna,
-      groupId: GROUP.g8a,
       topicId: TOPIC.linear,
       deadlineAt,
       planParams: params("", TOPIC.linear, deadlineAt, { dailyMinutes: 30 }),
@@ -158,7 +158,8 @@ export function addDrafts(b: FixtureBuilder): void {
     b.lesson({
       id: "hp_full",
       kind: "HOMEWORK",
-      title: b.draftAutoTitle(TOPIC.quadratic, deadlineAt),
+      title: b.draftAutoTitle(TOPIC.quadratic),
+      autoTitle: true,
       teacherId: USER.anna,
       topicId: TOPIC.quadratic,
       deadlineAt,
@@ -176,7 +177,8 @@ export function addDrafts(b: FixtureBuilder): void {
     b.lesson({
       id: "hp_queue",
       kind: "HOMEWORK",
-      title: b.draftAutoTitle(TOPIC.derivative, deadlineAt),
+      title: b.draftAutoTitle(TOPIC.derivative),
+      autoTitle: true,
       teacherId: USER.anna,
       topicId: TOPIC.derivative,
       deadlineAt,
@@ -192,9 +194,9 @@ export function addDrafts(b: FixtureBuilder): void {
     b.lesson({
       id: "hp_errors",
       kind: "HOMEWORK",
-      title: b.draftAutoTitle(TOPIC.quadratic, deadlineAt),
+      title: b.draftAutoTitle(TOPIC.quadratic),
+      autoTitle: true,
       teacherId: USER.anna,
-      groupId: GROUP.g8a,
       topicId: TOPIC.quadratic,
       deadlineAt,
       planParams: params("", TOPIC.quadratic, deadlineAt),

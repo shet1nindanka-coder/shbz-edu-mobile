@@ -5,8 +5,8 @@ export const studentRu = {
   // Короткие названия дней недели, Пн…Вс — для графика недели и календаря.
   weekdaysShort: ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"],
   deadlines: {
-    kicker: "Дедлайны",
-    title: "Календарь домашних заданий"
+    kicker: "Расписание",
+    title: "Занятия и дедлайны"
   },
   homeworks: {
     kicker: "Домашние задания",
@@ -19,7 +19,8 @@ export const studentRu = {
     backToAll: "← Ко всем ДЗ",
     deadlineUntil: "Дедлайн до {date}",
     solvedOf: "Выполнено {solved} из {total}",
-    numbers: "Номера"
+    numbers: "Номера",
+    downloadTasks: "Скачать задания"
   },
   info: {
     kicker: "Общая инфа",
@@ -30,8 +31,11 @@ export const studentRu = {
     title: "Урок",
     noLessonTitle: "Сейчас урока нет",
     upcoming:
-      "Ближайшее занятие «{title}» — {date}{group}. Когда урок начнётся, здесь появится классная работа.",
+      "Ближайшее занятие «{title}» — {date}. Классная работа появится здесь за {minutes} мин до начала.",
     noUpcoming: "Когда учитель назначит занятие и оно начнётся, здесь появится классная работа.",
+    // Ученик попросился на уже идущее открытое занятие, учитель ещё не ответил.
+    joinPendingTitle: "Ждём ответа учителя",
+    joinPending: "Вы попросились на занятие «{title}». Как только учитель пустит, классная работа откроется здесь.",
     autoRefresh: "Перезагружать страницу не нужно — урок откроется сам."
   },
   number: {
@@ -53,15 +57,6 @@ export const studentRu = {
     progress: "Прогресс ДЗ: {percent}%",
     meta: "ДЗ до {date} · Выполнено {solved} из {total}",
     open: "Открыть ДЗ"
-  },
-  calendar: {
-    prev: "← Назад",
-    next: "Вперёд →",
-    popoverKicker: "Дедлайн по ДЗ",
-    emptyDay: "На этот день дедлайн не назначен.",
-    legendDeadline: "Дедлайн ДЗ",
-    legendIncomplete: "Есть невыполненные номера",
-    legendToday: "Сегодня"
   },
   upcoming: {
     title: "Ближайшие ДЗ",
@@ -164,17 +159,38 @@ export const studentRu = {
     image: "Не получилось разобрать фото решения. Переснимите страницы при хорошем свете, без бликов, и загрузите заново."
   },
   uncertainComment: "Не удалось уверенно разобрать решение по фото. Покажи его учителю — он проверит вручную.",
+  // Подготовка файлов решения перед загрузкой (урок и ДЗ): lib/solution-photo-prepare.ts.
+  solutionFiles: {
+    preparing: "Готовим фото…",
+    fileRejected: "Не подходит: {names}. Прикрепите фото (JPG, PNG, HEIC, WEBP) или PDF.",
+    fileUnreadable: "Не удалось открыть: {names}. Сохраните файл как JPG и прикрепите снова.",
+    pdfPagesSkipped: "Места хватило не на все страницы PDF: взяты первые, ещё {count} не вошли.",
+    pageForms: ["{n} страница", "{n} страницы", "{n} страниц"]
+  },
   photos: {
+    // Все фото решений ДЗ: прикреплённые сейчас и уже проверенные партии (карточка учителя и страница ученика).
+    gallery: {
+      title: "Фото решений · {n}",
+      pending: "Ждут проверки",
+      // {date} — когда партию отправили на проверку.
+      checked: "Проверены · отправлены {date}",
+      failed: "Проверка не удалась · отправлены {date}",
+      running: "Проверяются · отправлены {date}",
+      showAll: "Показать все фото ({n})",
+      showLess: "Свернуть",
+      earlierTitle: "Уже отправлены на проверку · {n}",
+      earlierHint: "Эти фото сохранены — учитель видит их в вашем ДЗ."
+    },
     title: "Фото решений",
     subtitle: "Учитель увидит их при проверке",
     uploadFailed: "Не удалось загрузить фото.",
     deleteFailed: "Не удалось удалить фото.",
     uploading: "Загружаем…",
     limitReached: "Лимит партии — {max} фото. Отправьте их на проверку, после неё можно прикрепить следующие",
-    dropHint: "Перетащите фото сюда или нажмите",
+    dropHint: "Перетащите фото или PDF сюда или нажмите",
     dragTitle: "Отпустите файлы",
     successTitle: "Файлы добавлены",
-    upTo: "До {max} фото на одну проверку · PNG или JPG. После проверки фото уходят в историю, и можно прикрепить следующие",
+    upTo: "До {max} фото на одну проверку · JPG, PNG, HEIC, WEBP или PDF (по странице на фото). После проверки фото уходят в историю, и можно прикрепить следующие",
     inputAria: "Загрузить фото решения",
     deleteAria: "Удалить фото",
     deleteTitle: "Удалить фото?",
@@ -192,19 +208,51 @@ export const studentRu = {
       INCORRECT: "Перерешай",
       UNCERTAIN: "Проверит учитель"
     },
+    // Урок открыт за 5 минут до начала и ещё 20 минут после конца по расписанию.
+    opensEarly: "Урок начнётся в {time}. Начинать можно уже сейчас.",
+    overtime: "Время урока вышло. Доделать и сдать решения можно до {time}.",
     submitFailed: "Не удалось сдать решение.",
+    tooManyPhotos: "К одному номеру можно приложить не больше {n} фото. Выберите меньше.",
+    photosTooLarge: "Фото слишком большие: вместе {size} МБ, а можно не больше {max} МБ. Отправьте меньше фото за раз.",
+    networkError: "Нет связи с сервером. Проверьте интернет и отправьте решение ещё раз.",
     checking: "Проверяется…",
     submittedAt: "сдано в {time}",
     uploading: "Загружаем…",
     resubmit: "Пересдать № {number}",
-    submit: "Сдать фото № {number}",
-    submitAria: "Сдать фото решения № {number}",
-    upTo: "До {max} фото · PNG или JPG",
+    submit: "Сдать № {number}",
+    takePhoto: "Сфотографировать",
+    takePhotoAria: "Сфотографировать решение № {number}",
+    pickFromGallery: "Выбрать файл",
+    pickFromGalleryAria: "Выбрать фото или PDF решения № {number}",
+    camera: {
+      title: "Решение № {number}",
+      starting: "Включаем камеру…",
+      hint: "Положите лист ровно, чтобы решение целиком попало в кадр",
+      shutter: "Сделать снимок",
+      done: "Готово",
+      close: "Закрыть камеру",
+      shots: "{n} из {max} фото",
+      retry: "Попробовать снова",
+      systemCamera: "Открыть камеру телефона",
+      errors: {
+        denied:
+          "Браузер не дал доступ к камере. Разрешите камеру для сайта в настройках браузера или снимите камерой телефона.",
+        notFound: "Камера не найдена. Снимите камерой телефона или выберите фото из галереи.",
+        busy: "Камера занята другим приложением. Закройте его и попробуйте снова.",
+        unsupported: "Этот браузер не умеет снимать на сайте. Снимите камерой телефона или выберите фото из галереи.",
+        unknown: "Не удалось включить камеру. Попробуйте снова или снимите камерой телефона.",
+        captureFailed: "Снимок не получился. Попробуйте ещё раз."
+      }
+    },
+    stagedPhotoAlt: "Фото решения {n}",
+    removePhotoAria: "Убрать фото {n}",
+    stagedCount: "{n} из {max} фото — проверьте и сдайте",
+    upTo: "До {max} фото · снимок, фото или PDF · JPG, PNG, HEIC, WEBP",
     summary:
       "Закрыто {closed} из {total} в основной части. Сдавайте решение фото — проверка подскажет результат, спорные номера посмотрит учитель.",
     pollBroken: "Не получается узнать статус проверки — соединение с сервером прерывается. Обновите страницу через минуту.",
     mainPart: "Основная часть",
-    noItems: "Учитель ещё не собрал набор — подождите минуту и обновите страницу.",
+    noItems: "Учитель ещё не собрал набор — задания появятся здесь сами, обновлять страницу не нужно.",
     extraPart: "Дополнительная часть",
     extraLocked: "Откроется, когда будет закрыта основная часть",
     extraLockedHint: "Ещё {count} — и дополнительные задачи станут доступны.",
@@ -256,8 +304,8 @@ export const studentRu = {
 export const studentEn: typeof studentRu = {
   weekdaysShort: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
   deadlines: {
-    kicker: "Deadlines",
-    title: "Homework calendar"
+    kicker: "Schedule",
+    title: "Lessons and deadlines"
   },
   homeworks: {
     kicker: "Homework",
@@ -270,7 +318,8 @@ export const studentEn: typeof studentRu = {
     backToAll: "← All homework",
     deadlineUntil: "Due {date}",
     solvedOf: "{solved} of {total} done",
-    numbers: "Problems"
+    numbers: "Problems",
+    downloadTasks: "Download problems"
   },
   info: {
     kicker: "General info",
@@ -280,8 +329,10 @@ export const studentEn: typeof studentRu = {
     kicker: "Classwork",
     title: "Lesson",
     noLessonTitle: "No lesson right now",
-    upcoming: "Next lesson: “{title}” — {date}{group}. Classwork will appear here once the lesson starts.",
+    upcoming: "Next lesson: “{title}” — {date}. Classwork will appear here {minutes} min before it starts.",
     noUpcoming: "Once your teacher schedules a lesson and it starts, classwork will appear here.",
+    joinPendingTitle: "Waiting for the teacher",
+    joinPending: "You asked to join “{title}”. As soon as the teacher lets you in, classwork will open here.",
     autoRefresh: "No need to reload — the lesson will open on its own."
   },
   number: {
@@ -303,15 +354,6 @@ export const studentEn: typeof studentRu = {
     progress: "Progress: {percent}%",
     meta: "Due {date} · {solved} of {total} done",
     open: "Open homework"
-  },
-  calendar: {
-    prev: "← Back",
-    next: "Next →",
-    popoverKicker: "Homework deadline",
-    emptyDay: "No deadline on this day.",
-    legendDeadline: "Homework deadline",
-    legendIncomplete: "Has unfinished problems",
-    legendToday: "Today"
   },
   upcoming: {
     title: "Upcoming homework",
@@ -413,17 +455,35 @@ export const studentEn: typeof studentRu = {
     image: "Could not read the solution photos. Retake the pages in good light, without glare, and upload them again."
   },
   uncertainComment: "Could not confidently read the solution from the photo. Show it to your teacher — they'll check it by hand.",
+  solutionFiles: {
+    preparing: "Preparing photos…",
+    fileRejected: "Not supported: {names}. Attach a photo (JPG, PNG, HEIC, WEBP) or a PDF.",
+    fileUnreadable: "Could not open: {names}. Save the file as JPG and attach it again.",
+    pdfPagesSkipped: "Not all PDF pages fit: the first ones were taken, {count} more didn’t fit.",
+    pageForms: ["{n} page", "{n} pages"]
+  },
   photos: {
+    gallery: {
+      title: "Solution photos · {n}",
+      pending: "Waiting for a check",
+      checked: "Checked · sent {date}",
+      failed: "Check failed · sent {date}",
+      running: "Being checked · sent {date}",
+      showAll: "Show all photos ({n})",
+      showLess: "Collapse",
+      earlierTitle: "Already sent for a check · {n}",
+      earlierHint: "These photos are saved — your teacher sees them in your homework."
+    },
     title: "Solution photos",
     subtitle: "Your teacher will see them when reviewing",
     uploadFailed: "Could not upload the photos.",
     deleteFailed: "Could not delete the photo.",
     uploading: "Uploading…",
     limitReached: "Batch limit — {max} photos. Send them for a check; after it you can attach the next ones",
-    dropHint: "Drop photos here or click",
+    dropHint: "Drop photos or a PDF here or click",
     dragTitle: "Release to upload",
     successTitle: "Files added",
-    upTo: "Up to {max} photos per check · PNG or JPG. After the check the photos move to history and you can attach the next ones",
+    upTo: "Up to {max} photos per check · JPG, PNG, HEIC, WEBP or PDF (one page per photo). After the check the photos move to history and you can attach the next ones",
     inputAria: "Upload solution photos",
     deleteAria: "Delete photo",
     deleteTitle: "Delete photo?",
@@ -441,19 +501,50 @@ export const studentEn: typeof studentRu = {
       INCORRECT: "Redo",
       UNCERTAIN: "Teacher will check"
     },
+    opensEarly: "The lesson starts at {time}. You can begin right now.",
+    overtime: "Lesson time is up. You can finish and submit solutions until {time}.",
     submitFailed: "Could not submit the solution.",
+    tooManyPhotos: "You can attach at most {n} photos to one problem. Pick fewer.",
+    photosTooLarge: "The photos are too large: {size} MB in total, the limit is {max} MB. Send fewer photos at once.",
+    networkError: "No connection to the server. Check your internet and submit the solution again.",
     checking: "Checking…",
     submittedAt: "submitted at {time}",
     uploading: "Uploading…",
     resubmit: "Resubmit No. {number}",
-    submit: "Submit photo for No. {number}",
-    submitAria: "Submit solution photo for No. {number}",
-    upTo: "Up to {max} photos · PNG or JPG",
+    submit: "Submit No. {number}",
+    takePhoto: "Take a photo",
+    takePhotoAria: "Take a photo of the solution for No. {number}",
+    pickFromGallery: "Choose a file",
+    pickFromGalleryAria: "Choose a photo or PDF of the solution for No. {number}",
+    camera: {
+      title: "Solution No. {number}",
+      starting: "Turning the camera on…",
+      hint: "Lay the sheet flat so the whole solution fits in the frame",
+      shutter: "Take the shot",
+      done: "Done",
+      close: "Close the camera",
+      shots: "{n} of {max} photos",
+      retry: "Try again",
+      systemCamera: "Open the phone camera",
+      errors: {
+        denied:
+          "The browser blocked the camera. Allow the camera for this site in the browser settings or use the phone camera.",
+        notFound: "No camera found. Use the phone camera or pick a photo from the gallery.",
+        busy: "Another app is using the camera. Close it and try again.",
+        unsupported: "This browser can’t take photos on the site. Use the phone camera or pick a photo from the gallery.",
+        unknown: "Could not turn the camera on. Try again or use the phone camera.",
+        captureFailed: "The shot didn’t work. Try again."
+      }
+    },
+    stagedPhotoAlt: "Solution photo {n}",
+    removePhotoAria: "Remove photo {n}",
+    stagedCount: "{n} of {max} photos — check and submit",
+    upTo: "Up to {max} photos · camera, photo or PDF · JPG, PNG, HEIC, WEBP",
     summary:
       "{closed} of {total} closed in the main part. Submit solutions as photos — the check shows the result, and your teacher reviews anything unclear.",
     pollBroken: "Can't get the check status — the connection to the server keeps dropping. Reload the page in a minute.",
     mainPart: "Main part",
-    noItems: "Your teacher hasn't put the set together yet — wait a minute and reload the page.",
+    noItems: "Your teacher hasn’t put the set together yet — the problems will appear here on their own, no need to reload.",
     extraPart: "Extra part",
     extraLocked: "Unlocks once the main part is closed",
     extraLockedHint: "{count} more — and the extra problems unlock.",

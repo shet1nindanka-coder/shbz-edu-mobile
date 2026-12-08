@@ -20,13 +20,13 @@ describe("statsViewParam", () => {
 
 describe("stats.main links", () => {
   it("carry view and studentId in the query", () => {
-    assert.deepEqual(hrefFor({ screen: "stats.main" }, "DEVELOPER"), { pathname: "/developer/statistics" });
+    assert.deepEqual(hrefFor({ screen: "stats.main" }, "DEVELOPER"), { pathname: "/developer/panel/statistics" });
     assert.deepEqual(hrefFor({ screen: "stats.main", view: "teachers" }, "DEVELOPER"), {
-      pathname: "/developer/statistics",
+      pathname: "/developer/panel/statistics",
       params: { view: "teachers" },
     });
     assert.deepEqual(hrefFor({ screen: "stats.main", studentId: "usr_ilya" }, "DEVELOPER"), {
-      pathname: "/developer/statistics",
+      pathname: "/developer/panel/statistics",
       params: { studentId: "usr_ilya" },
     });
   });

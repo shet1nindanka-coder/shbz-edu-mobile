@@ -14,7 +14,6 @@ import { calls } from "@/i18n/mobile/calls";
 import { common } from "@/i18n/mobile/common";
 import { content } from "@/i18n/mobile/content";
 import { developer } from "@/i18n/mobile/developer";
-import { groups } from "@/i18n/mobile/groups";
 import { planner } from "@/i18n/mobile/planner";
 import { shell } from "@/i18n/mobile/shell";
 import { stats } from "@/i18n/mobile/stats";
@@ -292,9 +291,9 @@ describe("format and plural", () => {
 
 // ───────────────────────────── mobile overlay ─────────────────────────────
 
-const mobileAreas = { common, shell, student, studentWork, teacher, accounts, planner, groups, calls, stats, content, developer };
+const mobileAreas = { common, shell, student, studentWork, teacher, accounts, planner, calls, stats, content, developer };
 const EXPECTED_AREAS = [
-  "common", "shell", "student", "studentWork", "teacher", "accounts", "planner", "groups", "calls", "stats", "content", "developer"
+  "common", "shell", "student", "studentWork", "teacher", "accounts", "planner", "calls", "stats", "content", "developer"
 ];
 
 describe("mobile overlay `m`", () => {

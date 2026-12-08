@@ -82,20 +82,14 @@ describe("validateNewAccountInput", () => {
 describe("validateDeveloperAccountInput", () => {
   const base = { name: "Анна Орлова", login: "anna", password: "Orlova-beku4725" };
 
-  it("creates teachers without and students with a teacher", () => {
-    assert.deepEqual(validateDeveloperAccountInput({ ...base, role: "TEACHER", teacherId: "ignored" }), {
-      ok: true, role: "TEACHER", teacherId: null, ...base
-    });
-    assert.deepEqual(validateDeveloperAccountInput({ ...base, role: "STUDENT", teacherId: " t1 " }), {
-      ok: true, role: "STUDENT", teacherId: "t1", ...base
-    });
+  it("creates teachers and students (students are not attached to a teacher)", () => {
+    assert.deepEqual(validateDeveloperAccountInput({ ...base, role: "TEACHER" }), { ok: true, role: "TEACHER", ...base });
+    assert.deepEqual(validateDeveloperAccountInput({ ...base, role: "STUDENT" }), { ok: true, role: "STUDENT", ...base });
   });
 
-  it("rejects other roles and a student without a teacher", () => {
+  it("rejects other roles and a weak password", () => {
     assert.equal(validateDeveloperAccountInput({ ...base, role: "DEVELOPER" }).ok, false);
     assert.equal(validateDeveloperAccountInput({ ...base, role: "" }).ok, false);
-    assert.equal(validateDeveloperAccountInput({ ...base, role: "STUDENT" }).ok, false);
-    assert.equal(validateDeveloperAccountInput({ ...base, role: "STUDENT", teacherId: "  " }).ok, false);
     assert.deepEqual(validateDeveloperAccountInput({ ...base, role: "TEACHER", password: "weak" }), {
       ok: false, error: "invalid", passwordProblem: "tooShort"
     });

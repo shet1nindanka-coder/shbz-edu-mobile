@@ -16,7 +16,6 @@ export const apiCommonRu = {
   numberNotFound: "Номер не найден.",
   homeworkNotFound: "ДЗ не найдено.",
   lessonNotFound: "Урок не найден.",
-  groupNotFound: "Группа не найдена.",
   draftNotFound: "Черновик не найден.",
   studentOrNumberNotFound: "Ученик или номер задания не найден."
 };
@@ -35,7 +34,6 @@ export const apiCommonEn: typeof apiCommonRu = {
   numberNotFound: "Problem not found.",
   homeworkNotFound: "Homework not found.",
   lessonNotFound: "Lesson not found.",
-  groupNotFound: "Group not found.",
   draftNotFound: "Draft not found.",
   studentOrNumberNotFound: "Student or problem not found."
 };

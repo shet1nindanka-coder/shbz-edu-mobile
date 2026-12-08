@@ -2,7 +2,7 @@
 // entities that do not exist.
 import { describe, expect, it } from '@jest/globals';
 
-import { hasTestId, tap, visit } from './support/drive';
+import { hasTestId, visit } from './support/drive';
 import type { PersonaLogin } from './support/launch';
 
 const ANNA = 'teacher@example.com';
@@ -14,15 +14,15 @@ const LISTS: [string, string][] = [
   ['planner.drafts', '/teacher/homework-plans'],
   ['calls.list', '/teacher/calls'],
   ['content.topics', '/teacher/topics'],
-  ['groups.list', '/teacher/groups'],
+  ['planner.schedule', '/teacher/schedule'],
   ['planner.lessonNew (target chooser)', '/teacher/lessons/new'],
 ];
 
-/** The `/teacher/more` screen is gone: the rest of the sections are the dock's «ещё» sheet. */
-async function moreSheet(as: PersonaLogin): Promise<void> {
+/** 92 §4: five dock items for every teacher, no «ещё». */
+async function dockItems(as: PersonaLogin): Promise<void> {
   const app = await visit({ as, url: '/teacher' });
-  expect(await tap(app, '#dock-more')).toBe(true);
-  for (const id of ['dock-more-sheet', 'dock-more-topics', 'dock-more-calls', 'dock-more-settings']) expect(hasTestId(app, id)).toBe(true);
+  for (const id of ['dock-overview', 'dock-topics', 'dock-students', 'dock-lessons', 'dock-schedule']) expect(hasTestId(app, id)).toBe(true);
+  expect(hasTestId(app, 'dock-more')).toBe(false);
 }
 
 describe('teacher screens as teacher3@example.com (empty states)', () => {
@@ -30,7 +30,7 @@ describe('teacher screens as teacher3@example.com (empty states)', () => {
     await visit({ as: 'teacher3@example.com', url });
   });
 
-  it('(more sheet)  the «ещё» sheet of the dock over /teacher', () => moreSheet('teacher3@example.com'));
+  it('(dock)  the five sections of the dock over /teacher', () => dockItems('teacher3@example.com'));
 });
 
 describe('teacher screens as teacher2@example.com (second owner, realtime refused)', () => {
@@ -38,19 +38,21 @@ describe('teacher screens as teacher2@example.com (second owner, realtime refuse
     await visit({ as: 'teacher2@example.com', url });
   });
 
-  it('(more sheet)  the «ещё» sheet of the dock over /teacher', () => moreSheet('teacher2@example.com'));
+  it('(dock)  the five sections of the dock over /teacher', () => dockItems('teacher2@example.com'));
 
-  it.each(['/teacher/students/usr_sofia', '/teacher/students/usr_sofia/assign', '/teacher/students/usr_sofia/lessons', '/teacher/groups/grp_10b', '/teacher/lessons/les_igor_1'])('%s', async (url) => {
+  // Students are shared (92 R1): every student card opens for every teacher; «les_live» is co-led by Игорь.
+  it.each(['/teacher/students/usr_sofia', '/teacher/students/usr_sofia/assign', '/teacher/students/usr_sofia/lessons', '/teacher/students/usr_ilya/review', '/teacher/lessons/les_igor_1', '/teacher/lessons/les_live'])('%s', async (url) => {
     await visit({ as: 'teacher2@example.com', url });
   });
 
-  it.each(['/teacher/students/usr_ilya', '/teacher/groups/grp_8a', '/teacher/lessons/les_live', '/teacher/homework-plans/hp_ready'])("another teacher's %s is the 404 shell", async (url) => {
+  // Lessons and drafts stay their leaders' own.
+  it.each(['/teacher/lessons/les_g4', '/teacher/homework-plans/hp_ready'])("another teacher's %s is the 404 shell", async (url) => {
     await visit({ as: 'teacher2@example.com', url, expectNotFound: true });
   });
 });
 
 describe('teacher screens: entities that do not exist', () => {
-  it.each(['/teacher/students/usr_nobody', '/teacher/topics/top_nothing', '/teacher/topics/top_linear/numbers/999', '/teacher/groups/grp_nothing', '/teacher/lessons/les_nothing', '/teacher/homework-plans/hp_nothing'])(
+  it.each(['/teacher/students/usr_nobody', '/teacher/topics/top_nothing', '/teacher/topics/top_linear/numbers/999', '/teacher/lessons/les_nothing', '/teacher/homework-plans/hp_nothing'])(
     '%s is the 404 shell',
     async (url) => {
       await visit({ as: ANNA, url, expectNotFound: true });

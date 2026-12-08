@@ -39,18 +39,34 @@ const STUDENT_KEYS: Record<RealtimeEvent["kind"], readonly InvalidationPrefix[]>
   // Issuing / cancelling homework mirrors `deadlineAt` onto the number rows, which the number card shows.
   "student-deadlines-changed": [...STUDENT_HOMEWORK, key("studentStudy", "getNumberDetail")],
   "lesson-activity": [key("studentWork", "getLiveLesson"), key("studentWork", "getLiveLessonState")],
+  // The open-lesson schedule changed (91-sync-shell §2.5): only the schedule-bearing screens — the site's
+  // `SCHEDULE_PATHS` (the student's «Расписание», `/student/deadlines`). The live lesson tab follows the
+  // `lesson-activity` that accompanies every schedule change addressed to the student.
+  "schedule-changed": [key("studentStudy", "getSchedule"), key("studentStudy", "getHomeworkDeadlines")],
 };
+
+/**
+ * Staff screens a `schedule-changed` reaches (the site's `SCHEDULE_PATHS`: `/teacher/schedule`,
+ * `/teacher/lessons` with its drafts segment). Any other staff page is left alone — the event goes to every
+ * user of the platform, so re-reading everything would refetch every open staff screen on each sign-up.
+ */
+const STAFF_SCHEDULE_KEYS: readonly InvalidationPrefix[] = [
+  key("planner", "getSchedule"),
+  key("planner", "listLessons"),
+  key("planner", "listHomeworkPlans"),
+];
 
 /**
  * Staff members whose screens show live data. The site re-renders the current page on ANY delivered
  * event; here every staff query is marked stale and only the mounted ones refetch.
  */
-const STAFF_MEMBERS: readonly ApiMember[] = ["teacherStudents", "accounts", "planner", "groups", "content", "developer"];
+const STAFF_MEMBERS: readonly ApiMember[] = ["teacherStudents", "accounts", "planner", "calls", "stats", "content", "developer"];
 
 /** Prefixes to invalidate for one delivered event. The result never contains duplicates. */
 export function invalidationPrefixesFor(event: RealtimeEvent, role: UserRole): InvalidationPrefix[] {
   const prefixes: InvalidationPrefix[] = [NOTIFICATIONS];
   if (role === "STUDENT") prefixes.push(...STUDENT_KEYS[event.kind]);
+  else if (event.kind === "schedule-changed") prefixes.push(...STAFF_SCHEDULE_KEYS);
   else prefixes.push(...STAFF_MEMBERS.map((member) => key(member)));
   return dedupePrefixes(prefixes);
 }

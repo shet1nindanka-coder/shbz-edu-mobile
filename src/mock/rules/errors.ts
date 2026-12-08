@@ -35,7 +35,6 @@ const NOT_FOUND_MESSAGES: Record<NotFoundErrorCode, MessageSelector> = {
   numberNotFound: (dict) => dict.apiCommon.numberNotFound,
   homeworkNotFound: (dict) => dict.apiCommon.homeworkNotFound,
   lessonNotFound: (dict) => dict.apiCommon.lessonNotFound,
-  groupNotFound: (dict) => dict.apiCommon.groupNotFound,
   draftNotFound: (dict) => dict.apiCommon.draftNotFound,
   studentOrNumberNotFound: (dict) => dict.apiCommon.studentOrNumberNotFound,
   participantNotFound: (dict) => dict.apiPlanner.lessonItems.participantNotFound,
@@ -45,6 +44,7 @@ const NOT_FOUND_MESSAGES: Record<NotFoundErrorCode, MessageSelector> = {
   // The site answers the plain text "Not found" for a file; the mobile overlay supplies the wording.
   fileNotFound: (_dict, m) => m.common.errors.fileNotFound,
   teacherNotFound: (dict) => dict.students.accounts.notices.teacherMissing,
+  joinRequestNotFound: (dict) => dict.apiPlanner.joinRequest.notFound,
 };
 
 export interface MockErrors {
@@ -73,6 +73,11 @@ export interface MockErrors {
   internal(message?: MessageSelector | string): ApiError;
   /** Client-side `network` error (`status: 0`): offline, timeout, aborted. */
   network(): ApiError;
+  /**
+   * `501 notImplemented` — a method of the contract the mock does not implement yet (92 R19). `method` =
+   * `"member.method"`, sent as `details.method`. Every call site carries `// SYNC-TODO(<area>)`.
+   */
+  notImplemented(method: string): ApiError;
 }
 
 export function createErrors(getLocale: () => Locale): MockErrors {
@@ -120,5 +125,7 @@ export function createErrors(getLocale: () => Locale): MockErrors {
     notFound: (code, message) => make({ status: 404, code, message: message ?? NOT_FOUND_MESSAGES[code] }),
     internal: (message) => make({ status: 500, code: "internalError", message: message ?? ((_dict, m) => m.common.errors.internalError) }),
     network: () => ApiError.network(render((_dict, m) => m.common.errors.network)),
+    notImplemented: (method) =>
+      make({ status: 501, code: "notImplemented", message: (_dict, m) => m.common.errors.notImplemented, details: { method } }),
   };
 }

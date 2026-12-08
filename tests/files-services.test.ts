@@ -29,6 +29,7 @@ import {
   IOS_PICKER_EXIT_MS,
   normalisedPhotoName,
   pickerExitRemainingMs,
+  PHOTO_JPEG_QUALITY,
   PHOTO_MAX_SIDE,
   planPhotoResize
 } from "@/services/photos/photo-rules";
@@ -171,12 +172,13 @@ test("local file registry: register, replace, unregister, clear", () => {
   assert.equal(getRegisteredLocalFile("file_2"), null);
 });
 
-test("photo resize: long side at most 2400, never upscaled", () => {
-  assert.equal(PHOTO_MAX_SIDE, 2400);
-  assert.deepEqual(planPhotoResize(4032, 3024), { width: 2400 });
-  assert.deepEqual(planPhotoResize(3024, 4032), { height: 2400 });
-  assert.deepEqual(planPhotoResize(3000, 3000), { width: 2400 });
-  assert.equal(planPhotoResize(2400, 1800), null);
+test("photo resize: long side at most 2560 (the site's camera capture), never upscaled", () => {
+  assert.equal(PHOTO_MAX_SIDE, 2560);
+  assert.equal(PHOTO_JPEG_QUALITY, 0.88);
+  assert.deepEqual(planPhotoResize(4032, 3024), { width: 2560 });
+  assert.deepEqual(planPhotoResize(3024, 4032), { height: 2560 });
+  assert.deepEqual(planPhotoResize(3000, 3000), { width: 2560 });
+  assert.equal(planPhotoResize(2560, 1800), null);
   assert.equal(planPhotoResize(900, 1200), null);
   assert.equal(planPhotoResize(0, 0), null);
   assert.equal(planPhotoResize(Number.NaN, 100), null);

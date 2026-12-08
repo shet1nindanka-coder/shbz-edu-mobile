@@ -141,34 +141,26 @@ describe('«На главную» from a dead screen inside a tab stack (#411)',
     return state?.routes.find((route) => route.name === tabName)?.state?.routes.map((route) => route.name) ?? [];
   }
 
-  // The teacher's «ещё» screen is gone: the groups are a tab of their own, with the group pushed in its stack.
-  it('a group deleted elsewhere: 404 → «На главную» → the «группы» tab shows its root again', async () => {
+  // A detail of a non-home tab whose entity is gone (the teacher's «темы» tab, topic pushed in its stack).
+  it('a dead topic: 404 → «На главную» → the «темы» tab shows its root again', async () => {
     const app = await visit({ as: 'teacher@example.com', url: '/teacher' });
     await app.rntl.act(async () => {
-      app.router.navigate('/teacher/groups' as never);
+      app.router.navigate('/teacher/topics' as never);
     });
     await app.settle();
     await app.rntl.act(async () => {
-      app.router.push('/teacher/groups/grp_empty' as never);
+      app.router.push('/teacher/topics/top_missing_test' as never);
     });
     await app.settle();
-    expect(app.path()).toBe('/teacher/groups/grp_empty');
-    expect(tabStack('groups').length).toBeGreaterThan(1);
-
-    // Deleted on another device; the open detail re-reads and answers 404.
-    await serverCall(app, () => app.runtime.api.groups.deleteGroup('grp_empty'));
-    await app.rntl.act(async () => {
-      void app.queryClient.invalidateQueries();
-    });
-    await app.advance(3000);
-    await app.settle();
+    expect(app.path()).toBe('/teacher/topics/top_missing_test');
+    expect(tabStack('topics').length).toBeGreaterThan(1);
     expect(hasTestId(app, 'not-found')).toBe(true);
 
     await tap(app, 'button:На главную');
     await app.settle();
     expect(app.path()).toBe('/teacher');
-    // The dead screen is gone from the «группы» stack: the tab opens on its root.
-    expect(tabStack('groups')).toHaveLength(1);
+    // The dead screen is gone from the «темы» stack: the tab opens on its root.
+    expect(tabStack('topics')).toHaveLength(1);
     // Android back (`canGoBack() ? goBack() : leave the app`) never leads into the dead screen either.
     if (navRef().canGoBack()) {
       await app.rntl.act(async () => {
@@ -178,11 +170,11 @@ describe('«На главную» from a dead screen inside a tab stack (#411)',
     }
     expect(byTestId(app, 'not-found')).toBeNull();
     // The way a teacher gets there: the dock.
-    await tap(app, '#dock-groups');
+    await tap(app, '#dock-topics');
     await app.settle();
-    expect(app.path()).toBe('/teacher/groups');
+    expect(app.path()).toBe('/teacher/topics');
     expect(hasTestId(app, 'not-found')).toBe(false);
-    expect(hasTestId(app, 'groups-list-screen')).toBe(true);
+    expect(hasTestId(app, 'content-topics-screen')).toBe(true);
   });
 
   it('the home tab itself above its root still returns to its root', async () => {
@@ -204,7 +196,7 @@ describe('progress-history sheet offline (#404)', () => {
   const network = () => require('@/services/network') as typeof import('@/services/network');
 
   it('«Более ранние записи» parked offline says so; the earlier entries come with the connection', async () => {
-    const app = await visit({ as: 'teacher@example.com', url: '/teacher/students/usr_ilya' });
+    const app = await visit({ as: 'teacher@example.com', url: '/teacher/students/usr_ilya/review' });
     await tap(app, '#review-assignment-toggle-hw_ilya_overdue');
     await app.settle();
     // The history link is on the card of one number, which the «Все номера» sheet of the homework shows.

@@ -10,29 +10,32 @@ import type {
   AttendanceStatus,
   AuditLog,
   ErrorKind,
+  HomeworkAiEditState,
   HomeworkNumberStatus,
   HomeworkPlanParams,
   IsoDateTime,
   LessonItemResult,
   LessonKind,
   LessonPlanParams,
+  JoinRequestStatus,
   LessonStatus,
   Notification,
   NotificationParams,
   ParentCallOutcome,
   SolutionCheckStatus,
+  ParticipantPlanParams,
   SolutionVerdict,
   StudentTopicNumberStatus,
 } from "@/api/types";
 import { renderAuditText, withAuditText, type AuditText } from "@/domain/audit-text";
-import { formatDate } from "@/domain/dates";
+import { homeworkDraftAutoTitle, lessonAutoTitle } from "@/domain/auto-title";
 import { computeMirroredDeadlines } from "@/domain/homework-deadline-mirror";
 import { HOUR_MS, MINUTE_MS, mskAddDays, mskStartOfDay } from "@/domain/moscow-time";
 import { renderNotificationText } from "@/domain/notification-text";
+import { SCHOOL_ZONE } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
-import { format } from "@/lib/i18n/format";
 
-import { MOCK_TABLE_NAMES, type MockSnapshot, type MockTableRows } from "../store/schema";
+import { MOCK_TABLE_NAMES, compositeId, type MockSnapshot, type MockTableRows } from "../store/schema";
 import { numberId, userKey } from "./ids";
 
 const RESULT_STATUS: Record<LessonItemResult, HomeworkNumberStatus | null> = {
@@ -104,10 +107,14 @@ export type PhotoSpec = { asset?: number; name?: string };
 export type HomeworkSpec = {
   id: string;
   studentId: string;
+  /** Main topic (topic of most numbers); the numbers may come from several topics. */
   topicId: string;
   title: string | null;
   /** Number labels. */
   numbers: string[];
+  /** Who issued it; `undefined` = the first teacher who starred the student (null when nobody did). */
+  issuedById?: string | null;
+  aiEdit?: HomeworkAiEditState | null;
   deadlineAt: IsoDateTime | null;
   createdAt: IsoDateTime;
   /** Photos attached right now (not yet consumed by a check): a count, or explicit photos. */
@@ -159,6 +166,8 @@ export type ParticipantSpec = {
   planError?: string | null;
   issuedAssignmentId?: string | null;
   issuedAt?: IsoDateTime | null;
+  /** Personal AI params from the board (comment / add / edit). */
+  planParams?: ParticipantPlanParams | null;
   items?: ItemSpec[];
 };
 
@@ -166,8 +175,17 @@ export type LessonSpec = {
   id: string;
   kind?: LessonKind;
   title: string;
-  teacherId: string;
-  groupId?: string | null;
+  /** The title was generated (`lessonAutoTitle` / `draftAutoTitle`). */
+  autoTitle?: boolean;
+  /** Primary leader; null = no leader (open lesson nobody took, or the teacher was deleted). */
+  teacherId: string | null;
+  /** Co-leaders in joining order (`LessonCoTeacher`), joined at `createdAt` + 1 min, + 2 min, … */
+  coTeacherIds?: string[];
+  /** Open lesson with sign-up; `capacity` null = unlimited. */
+  isOpen?: boolean;
+  capacity?: number | null;
+  /** Requests to join a started open lesson. */
+  joinRequests?: { studentId: string; status: JoinRequestStatus; at: IsoDateTime; decidedAt?: IsoDateTime | null }[];
   topicId?: string | null;
   status?: LessonStatus;
   startsAt?: IsoDateTime | null;
@@ -219,18 +237,22 @@ export class FixtureBuilder {
     return new Date(Math.max(mskStartOfDay(this.t0).getTime(), this.t0 - ms)).toISOString();
   }
 
-  /** Auto title of a lesson created without one: `dict.apiPlanner.lessons.defaultTitle` (stored as data, teacher's language). */
-  lessonAutoTitle(createdAt: IsoDateTime): string {
-    return format(getDictionary("ru").apiPlanner.lessons.defaultTitle, { date: formatDate(createdAt, "ru") });
+  /** Auto title of a lesson created without one: «Математика, суббота 18:00» (stored as data, teacher's language, school zone). */
+  lessonAutoTitle(startsAt: IsoDateTime | null): string {
+    return lessonAutoTitle({ subject: "MATH", startsAt: startsAt ? new Date(startsAt) : null }, getDictionary("ru").apiPlanner.lessons, "ru", SCHOOL_ZONE);
   }
 
-  /** Auto title of a homework draft: `dict.apiPlanner.homeworkPlans.defaultTitle` «ДЗ по теме «{topic}» до {date}». */
-  draftAutoTitle(topicId: string, deadlineAt: IsoDateTime): string {
-    const topic = this.tables.topics.find((row) => row.id === topicId);
-    return format(getDictionary("ru").apiPlanner.homeworkPlans.defaultTitle, {
-      topic: topic?.title ?? "",
-      date: formatDate(deadlineAt, "ru"),
-    });
+  /** Auto title of a homework draft: «ДЗ · Тема», or «ДЗ» before the generation picked a main topic. */
+  draftAutoTitle(topicId: string | null): string {
+    const topic = topicId ? this.tables.topics.find((row) => row.id === topicId) : undefined;
+    return homeworkDraftAutoTitle(topic?.title ?? null, getDictionary("ru").apiPlanner.homeworkPlans);
+  }
+
+  // ───────────────────────────── favorites ─────────────────────────────
+
+  /** Stars a student for a teacher (`TeacherFavoriteStudent`). */
+  favorite(teacherId: string, studentId: string, createdAt: IsoDateTime): void {
+    this.add("favorites", { id: compositeId(teacherId, studentId), teacherId, studentId, createdAt });
   }
 
   /** An instant `minutes` after another one. */
@@ -318,6 +340,9 @@ export class FixtureBuilder {
       topicId: spec.topicId,
       title: spec.title,
       deadlineAt: spec.deadlineAt,
+      // Default issuer: the teacher who starred the student (the one who created him); none → null.
+      issuedById: spec.issuedById === undefined ? (this.tables.favorites.find((row) => row.studentId === spec.studentId)?.teacherId ?? null) : spec.issuedById,
+      aiEdit: spec.aiEdit ?? null,
       createdAt: spec.createdAt,
       updatedAt: spec.createdAt,
     });
@@ -390,9 +415,11 @@ export class FixtureBuilder {
     this.add("lessons", {
       id: spec.id,
       title: spec.title,
+      autoTitle: spec.autoTitle ?? false,
       subject: "MATH",
       teacherId: spec.teacherId,
-      groupId: spec.groupId ?? null,
+      isOpen: spec.isOpen ?? false,
+      capacity: spec.isOpen ? (spec.capacity === undefined ? 10 : spec.capacity) : null,
       topicId: spec.topicId ?? null,
       status: spec.status ?? "PLANNED",
       kind,
@@ -406,6 +433,20 @@ export class FixtureBuilder {
       updatedAt: spec.createdAt,
     });
 
+    (spec.coTeacherIds ?? []).forEach((teacherId, index) => {
+      this.add("coTeachers", { id: compositeId(spec.id, teacherId), lessonId: spec.id, teacherId, createdAt: this.plusMinutes(spec.createdAt, index + 1) });
+    });
+    for (const request of spec.joinRequests ?? []) {
+      this.add("joinRequests", {
+        id: `ljr_${spec.id}_${userKey(request.studentId)}`,
+        lessonId: spec.id,
+        studentId: request.studentId,
+        status: request.status,
+        createdAt: request.at,
+        decidedAt: request.status === "PENDING" ? null : (request.decidedAt ?? this.plusMinutes(request.at, 2)),
+      });
+    }
+
     for (const participant of spec.participants) {
       const student = userKey(participant.studentId);
       const participantId = `lp_${spec.id}_${student}`;
@@ -415,6 +456,7 @@ export class FixtureBuilder {
         studentId: participant.studentId,
         attendance: participant.attendance ?? "UNKNOWN",
         speed: participant.speed ?? null,
+        planParams: participant.planParams ?? null,
         issuedAssignmentId: participant.issuedAssignmentId ?? null,
         issuedAt: participant.issuedAt ?? null,
         planSummary: participant.planSummary ?? null,

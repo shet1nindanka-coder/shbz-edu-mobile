@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 
 import { qk, useApi } from '@/api';
-import { formatMsk } from '@/domain/dates';
+import { formatInZone } from '@/domain/dates';
 import { homeworkAssignmentLabel } from '@/domain/homework-label';
 import { useI18n } from '@/i18n';
 import {
@@ -42,14 +42,15 @@ function ReminderSync() {
   const api = useApi();
   const { user } = useSession();
   const { preferences } = usePreferences();
-  const { locale, dict, m } = useI18n();
+  const { locale, dict, m, zone } = useI18n();
   const role = user?.role ?? null;
   const supported = localNotifications.supported;
   const { reminders } = preferences;
 
   const wantHomework = supported && role === 'STUDENT' && reminders.homeworkDeadlines;
   const wantLesson = supported && role === 'STUDENT' && reminders.lessonStart;
-  const wantCalls = supported && role === 'TEACHER' && reminders.parentCalls;
+  // Parent-call reminders reach the developer only (the site's rule since 27.11.2026).
+  const wantCalls = supported && role === 'DEVELOPER' && reminders.parentCalls;
 
   const deadlines = useQuery({
     queryKey: qk('studentStudy', 'getHomeworkDeadlines'),
@@ -64,8 +65,8 @@ function ReminderSync() {
     refetchInterval: REMINDER_REPLAN_MS,
   });
   const calls = useQuery({
-    queryKey: qk('groups', 'getParentCallsOverview'),
-    queryFn: () => api.groups.getParentCallsOverview(),
+    queryKey: qk('calls', 'getParentCallsOverview', {}),
+    queryFn: () => api.calls.getParentCallsOverview({}),
     enabled: wantCalls,
     refetchInterval: REMINDER_REPLAN_MS,
   });
@@ -77,7 +78,6 @@ function ReminderSync() {
       lessonSoonTitle: m.shell.reminders.lessonSoonTitle,
       lessonStartTitle: m.shell.reminders.lessonStartTitle,
       lessonBody: m.shell.reminders.lessonBody,
-      lessonBodyWithGroup: m.shell.reminders.lessonBodyWithGroup,
       parentCallTitle: dict.notifications.parentCall.titleDue,
       parentCallBody: dict.notifications.parentCall.bodyReached,
       parentCallBodyNoCalls: dict.notifications.parentCall.bodyNoCalls,
@@ -105,8 +105,9 @@ function ReminderSync() {
       const now = Date.now();
       const planned = [
         ...planHomeworkReminders(deadlinesData, now, texts, {
-          homeworkLabel: (homework) => homeworkAssignmentLabel(homework, locale),
-          dateTime: (iso) => formatMsk(iso, 'dayMonthTime', locale) ?? '',
+          // «ДЗ N» without the topic: the body names the topics of the homework itself.
+          homeworkLabel: (homework) => homeworkAssignmentLabel({ title: homework.title, orderInTopic: homework.orderInTopic }, locale),
+          dateTime: (iso) => formatInZone(iso, 'dayMonthTime', locale, zone) ?? '',
         }),
         ...planLessonReminders(lessonData, now, texts),
         ...planParentCallReminders(callsData, now, texts),
@@ -123,7 +124,7 @@ function ReminderSync() {
     return () => {
       active = false;
     };
-  }, [supported, wantHomework, wantLesson, wantCalls, deadlinesData, lessonData, callsData, stamp, texts, channelName, reminders, locale]);
+  }, [supported, wantHomework, wantLesson, wantCalls, deadlinesData, lessonData, callsData, stamp, texts, channelName, reminders, locale, zone]);
 
   return null;
 }

@@ -1,6 +1,6 @@
 /**
  * Route table: `ScreenId` (+ params) → expo-router href, and the rule for getting there.
- * Sources: docs/spec/00-unified-contract.md §3.1 – §3.3; docs/spec/90-addendum-2.md B.4 – B.7.
+ * Sources: docs/spec/92-sync-contract.md §4 (supersedes 00 §3.1 – §3.3 and 90-addendum-2 B.4 – B.7).
  *
  * Pure: no React, no expo-router — `navigate.ts` applies the result. Unit-tested in
  * `tests/shell-routes.test.ts`, which also checks that every pattern below has a route file.
@@ -22,36 +22,40 @@
  * │ student.lesson            │ /student/lesson                               │ tab 2 «урок»             │
  * │ student.homeworks         │ /student/homeworks                            │ tab 3 «дз» (stack)       │
  * │ student.homework          │ /student/homeworks/[assignmentId]             │ tab 3 stack              │
- * │ student.deadlines         │ /student/deadlines                            │ tab 4 «дедлайны»         │
+ * │ student.deadlines         │ /student/deadlines                            │ tab 4 «расписание»       │
  * │ student.theory            │ /student/theory                               │ tab 5 «теория»           │
  * │ student.info              │ /student/info                                 │ tab 6 «инфа» (tablet dock; a phone opens it from the profile) │
  * │ student.number            │ /student/numbers/[number]                     │ student stack, over tabs │
  * ├───────────────────────────┼───────────────────────────────────────────────┼──────────────────────────┤
  * │ teacher.home              │ /teacher                                      │ tab 1 «обзор»            │
- * │ content.topics            │ /teacher/topics                               │ tab «темы» (stack)       │
- * │ content.topic             │ /teacher/topics/[topicId]                     │ tab «темы» stack         │
- * │ teacher.students          │ /teacher/students                             │ tab «ученики»            │
- * │ groups.list               │ /teacher/groups                               │ tab «группы» (stack)     │
- * │ groups.detail             │ /teacher/groups/[groupId]                     │ tab «группы» stack       │
- * │ planner.lessons           │ /teacher/lessons                              │ tab «занятия» (stack)    │
- * │ planner.drafts            │ /teacher/homework-plans                       │ tab «занятия» (segment 2)│
- * │ calls.list                │ /teacher/calls ?studentId                     │ tab «звонки»             │
- * │ teacher.student.review    │ /teacher/students/[studentId] ?assignmentId   │ teacher stack, over tabs │
+ * │ content.topics            │ /teacher/topics                               │ tab 2 «темы» (stack)     │
+ * │ content.topic             │ /teacher/topics/[topicId]                     │ tab 2 stack              │
+ * │ teacher.students          │ /teacher/students                             │ tab 3 «ученики» (seg. 1) │
+ * │ calls.list                │ /teacher/calls ?studentId                     │ tab 3 «ученики» (seg. 2) │
+ * │ planner.lessons           │ /teacher/lessons                              │ tab 4 «занятия» (seg. 1) │
+ * │ planner.drafts            │ /teacher/homework-plans                       │ tab 4 «занятия» (seg. 2) │
+ * │ planner.schedule          │ /teacher/schedule                             │ tab 5 «расписание»       │
+ * │ teacher.student.about     │ /teacher/students/[studentId]                 │ teacher stack, over tabs │
+ * │ teacher.student.review    │ /teacher/students/[studentId]/review ?assignmentId │ teacher stack       │
  * │ teacher.student.assign    │ /teacher/students/[studentId]/assign          │ teacher stack, over tabs │
  * │ teacher.student.lessons   │ /teacher/students/[studentId]/lessons         │ teacher stack, over tabs │
- * │ planner.lessonNew         │ /teacher/lessons/new ?groupId ?studentId      │ teacher stack, over tabs │
+ * │ planner.lessonNew         │ /teacher/lessons/new ?studentId               │ teacher stack, over tabs │
  * │ planner.lessonBoard       │ /teacher/lessons/[lessonId]                   │ teacher stack, over tabs │
- * │ planner.draftNew          │ /teacher/homework-plans/new ?lessonId ?groupId ?studentId │ teacher stack│
+ * │ planner.draftNew          │ /teacher/homework-plans/new ?lessonId ?studentId │ teacher stack         │
  * │ planner.draftBoard        │ /teacher/homework-plans/[planId]              │ teacher stack, over tabs │
  * │ content.number            │ /teacher/topics/[topicId]/numbers/[number]    │ teacher stack, over tabs │
  * ├───────────────────────────┼───────────────────────────────────────────────┼──────────────────────────┤
  * │ content.topics            │ /developer/topics                             │ tab 1 «темы» (stack)     │
  * │ content.topic             │ /developer/topics/[topicId]                   │ tab 1 stack              │
- * │ developer.accounts        │ /developer/accounts                           │ tab 2 «аккаунты»         │
- * │ calls.list                │ /developer/calls ?studentId                   │ tab 3 «звонки»           │
- * │ stats.main                │ /developer/statistics ?view ?studentId        │ tab 4 «статистика»       │
- * │ developer.panel           │ /developer/panel ?tab                         │ tab 5 «дев-панель» (stack)│
- * │ developer.journal         │ /developer/panel/journal ?outcome ?days       │ tab 5 stack              │
+ * │ developer.accounts        │ /developer/accounts                           │ tab 2 «аккаунты» (seg. 1)│
+ * │ calls.list                │ /developer/calls ?studentId                   │ tab 2 «аккаунты» (seg. 2)│
+ * │ planner.lessons           │ /developer/lessons                            │ tab 3 «занятия» (seg. 1) │
+ * │ planner.drafts            │ /developer/homework-plans                     │ tab 3 «занятия» (seg. 2) │
+ * │ planner.schedule          │ /developer/schedule                           │ tab 4 «расписание»       │
+ * │ developer.panel           │ /developer/panel ?tab                         │ tab 5 «дев-панель» (seg. 1)│
+ * │ developer.journal         │ /developer/panel/journal ?outcome ?days       │ tab 5 (seg. 2)           │
+ * │ stats.main                │ /developer/panel/statistics ?view ?studentId  │ tab 5 (seg. 3)           │
+ * │ planner.lessonNew / …     │ /developer/lessons/new, /lessons/[lessonId], /homework-plans/new, /[planId] │ developer stack │
  * │ content.topicEdit         │ /developer/topics/[topicId]/edit              │ developer stack, over tabs│
  * │ content.number            │ /developer/topics/[topicId]/numbers/[number]  │ developer stack, over tabs│
  * └───────────────────────────┴───────────────────────────────────────────────┴──────────────────────────┘
@@ -65,8 +69,8 @@
  * - `tabDetail`  — the same for the tab root it belongs to, then the detail is pushed over it together
  *                  with the lists in between, so "back" always returns to the list (00 §3.1: a homework
  *                  opened from Home, Deadlines or a notification switches to the homework tab).
- * - `tabSegment` — a second root of the same tab (the teacher's homework drafts): the tab is selected and
- *                  its root is REPLACED, never pushed over.
+ * - `tabSegment` — another root of the same tab (drafts, calls, journal, statistics): the tab is selected
+ *                  and its root is REPLACED, never pushed over.
  * - `stack`      — pushed in the role's stack above the tabs; the originating tab stays selected.
  * - `overlay`    — pushed in the root stack (settings, sheets, modals).
  * - `auth`       — never opened by a link; the session state decides.
@@ -107,6 +111,8 @@ export type ScreenParams = {
   "student.number": { number: string };
   "teacher.home": undefined;
   "teacher.students": undefined;
+  /** «Об ученике» — the default tab of the student card. */
+  "teacher.student.about": { studentId: string };
   /** `assignmentId` — scroll the review list to that homework (history reference). */
   "teacher.student.review": { studentId: string; assignmentId?: string };
   "teacher.student.assign": { studentId: string };
@@ -115,16 +121,15 @@ export type ScreenParams = {
   "content.topic": { topicId: string };
   "content.topicEdit": { topicId: string };
   "content.number": { topicId: string; number: string };
-  "groups.list": undefined;
-  "groups.detail": { groupId: string };
   "planner.lessons": undefined;
   "planner.drafts": undefined;
-  /** Neither id = the target chooser; `groupId` = group lesson; `studentId` = individual lesson (N4). */
-  "planner.lessonNew": { groupId?: string; studentId?: string };
+  /** No `studentId` = the student chooser (`planner.getLessonTargets`); with it = the individual lesson form. */
+  "planner.lessonNew": { studentId?: string };
   "planner.lessonBoard": { lessonId: string };
-  /** Never opened without one of the three (the site answers 404). */
-  "planner.draftNew": { lessonId?: string; groupId?: string; studentId?: string };
+  /** Never opened without one of the two (the site answers 404). */
+  "planner.draftNew": { lessonId?: string; studentId?: string };
   "planner.draftBoard": { planId: string };
+  "planner.schedule": undefined;
   /** `studentId` — the row is scrolled into view and flashed for 1500 ms; nothing is expanded. */
   "calls.list": { studentId?: string };
   "developer.accounts": undefined;
@@ -176,17 +181,16 @@ const STUDENT_ROUTES: Partial<Record<ScreenId, RouteDefinition>> = {
 
 const TEACHER_ROUTES: Partial<Record<ScreenId, RouteDefinition>> = {
   "teacher.home": { pattern: "/teacher", placement: "tabRoot" },
-  "teacher.students": { pattern: "/teacher/students", placement: "tabRoot" },
-  "planner.lessons": { pattern: "/teacher/lessons", placement: "tabRoot" },
-  // The second segment of the same section: it replaces the lessons list, it is not pushed over it.
-  "planner.drafts": { pattern: "/teacher/homework-plans", placement: "tabSegment", root: "/teacher/lessons" },
-  "calls.list": { pattern: "/teacher/calls", placement: "tabRoot" },
-  // Every primary section is a tab of its own; the phone dock shows five of them and «ещё».
   "content.topics": { pattern: "/teacher/topics", placement: "tabRoot" },
   "content.topic": { pattern: "/teacher/topics/[topicId]", placement: "tabDetail", root: "/teacher/topics" },
-  "groups.list": { pattern: "/teacher/groups", placement: "tabRoot" },
-  "groups.detail": { pattern: "/teacher/groups/[groupId]", placement: "tabDetail", root: "/teacher/groups" },
-  "teacher.student.review": { pattern: "/teacher/students/[studentId]", placement: "stack" },
+  "teacher.students": { pattern: "/teacher/students", placement: "tabRoot" },
+  // The second segment of «ученики» (the header switch «Звонки родителям»): it replaces the list.
+  "calls.list": { pattern: "/teacher/calls", placement: "tabSegment", root: "/teacher/students" },
+  "planner.lessons": { pattern: "/teacher/lessons", placement: "tabRoot" },
+  "planner.drafts": { pattern: "/teacher/homework-plans", placement: "tabSegment", root: "/teacher/lessons" },
+  "planner.schedule": { pattern: "/teacher/schedule", placement: "tabRoot" },
+  "teacher.student.about": { pattern: "/teacher/students/[studentId]", placement: "stack" },
+  "teacher.student.review": { pattern: "/teacher/students/[studentId]/review", placement: "stack" },
   "teacher.student.assign": { pattern: "/teacher/students/[studentId]/assign", placement: "stack" },
   "teacher.student.lessons": { pattern: "/teacher/students/[studentId]/lessons", placement: "stack" },
   "planner.lessonNew": { pattern: "/teacher/lessons/new", placement: "stack" },
@@ -200,10 +204,19 @@ const DEVELOPER_ROUTES: Partial<Record<ScreenId, RouteDefinition>> = {
   "content.topics": { pattern: "/developer/topics", placement: "tabRoot" },
   "content.topic": { pattern: "/developer/topics/[topicId]", placement: "tabDetail", root: "/developer/topics" },
   "developer.accounts": { pattern: "/developer/accounts", placement: "tabRoot" },
-  "calls.list": { pattern: "/developer/calls", placement: "tabRoot" },
-  "stats.main": { pattern: "/developer/statistics", placement: "tabRoot" },
+  // The second segment of «аккаунты» (read-only calls of every student).
+  "calls.list": { pattern: "/developer/calls", placement: "tabSegment", root: "/developer/accounts" },
+  "planner.lessons": { pattern: "/developer/lessons", placement: "tabRoot" },
+  "planner.drafts": { pattern: "/developer/homework-plans", placement: "tabSegment", root: "/developer/lessons" },
+  "planner.schedule": { pattern: "/developer/schedule", placement: "tabRoot" },
   "developer.panel": { pattern: "/developer/panel", placement: "tabRoot" },
-  "developer.journal": { pattern: "/developer/panel/journal", placement: "tabDetail", root: "/developer/panel" },
+  // Statistics and the journal live inside the developer panel (owner's decision): segments 2 and 3.
+  "developer.journal": { pattern: "/developer/panel/journal", placement: "tabSegment", root: "/developer/panel" },
+  "stats.main": { pattern: "/developer/panel/statistics", placement: "tabSegment", root: "/developer/panel" },
+  "planner.lessonNew": { pattern: "/developer/lessons/new", placement: "stack" },
+  "planner.lessonBoard": { pattern: "/developer/lessons/[lessonId]", placement: "stack" },
+  "planner.draftNew": { pattern: "/developer/homework-plans/new", placement: "stack" },
+  "planner.draftBoard": { pattern: "/developer/homework-plans/[planId]", placement: "stack" },
   // Opened from the topic and from a content-gap row of the statistics: one screen above the tabs.
   "content.topicEdit": { pattern: "/developer/topics/[topicId]/edit", placement: "stack" },
   "content.number": { pattern: "/developer/topics/[topicId]/numbers/[number]", placement: "stack" },
@@ -273,6 +286,7 @@ function paramsOf(link: AppLink): Record<string, string> {
       params.studentId = link.studentId;
       if (link.assignmentId) params.assignmentId = link.assignmentId;
       break;
+    case "teacher.student.about":
     case "teacher.student.assign":
     case "teacher.student.lessons":
       params.studentId = link.studentId;
@@ -285,19 +299,14 @@ function paramsOf(link: AppLink): Record<string, string> {
       params.topicId = link.topicId;
       params.number = link.number;
       break;
-    case "groups.detail":
-      params.groupId = link.groupId;
-      break;
     case "planner.lessonNew":
-      if (link.groupId) params.groupId = link.groupId;
-      else if (link.studentId) params.studentId = link.studentId;
+      if (link.studentId) params.studentId = link.studentId;
       break;
     case "planner.lessonBoard":
       params.lessonId = link.lessonId;
       break;
     case "planner.draftNew":
       if (link.lessonId) params.lessonId = link.lessonId;
-      if (link.groupId) params.groupId = link.groupId;
       if (link.studentId) params.studentId = link.studentId;
       break;
     case "planner.draftBoard":
@@ -376,24 +385,49 @@ export function planNavigation(link: AppLink, role: UserRole): NavigationPlan | 
 }
 
 /**
- * Tabs whose stack has several possible roots (`tabSegment`, 90-addendum-2 N1): the tab root pattern →
- * every segment that can be the bottom of its stack. A segment switch REPLACES the root, so the stack may
- * start with any of them; a link into the tab must land on the root that is there, not push another one.
+ * Tabs whose stack has several possible roots (`tabSegment`, 92 §4): the tab root pattern → every segment
+ * that can be the bottom of its stack, with its route name in the tab's stack. A segment switch REPLACES the
+ * root, so the stack may start with any of them; a link into the tab must land on the root that is there.
  */
-const TAB_SEGMENTS: Readonly<Record<string, readonly string[]>> = {
-  "/teacher/lessons": ["/teacher/lessons", "/teacher/homework-plans"],
+const TAB_SEGMENTS: Readonly<Record<string, readonly { pattern: string; routeName: string }[]>> = {
+  "/teacher/lessons": [
+    { pattern: "/teacher/lessons", routeName: "lessons" },
+    { pattern: "/teacher/homework-plans", routeName: "homework-plans" },
+  ],
+  "/teacher/students": [
+    { pattern: "/teacher/students", routeName: "students" },
+    { pattern: "/teacher/calls", routeName: "calls" },
+  ],
+  "/developer/lessons": [
+    { pattern: "/developer/lessons", routeName: "lessons" },
+    { pattern: "/developer/homework-plans", routeName: "homework-plans" },
+  ],
+  "/developer/accounts": [
+    { pattern: "/developer/accounts", routeName: "accounts" },
+    { pattern: "/developer/calls", routeName: "calls" },
+  ],
+  "/developer/panel": [
+    { pattern: "/developer/panel", routeName: "index" },
+    { pattern: "/developer/panel/journal", routeName: "journal" },
+    { pattern: "/developer/panel/statistics", routeName: "statistics" },
+  ],
 };
+
+/** The segment patterns of a tab root (the root alone when the tab has no segments). */
+export function tabSegmentPatterns(tabRoot: string): readonly string[] {
+  return TAB_SEGMENTS[tabRoot]?.map((segment) => segment.pattern) ?? [tabRoot];
+}
 
 /**
  * The href that selects the tab of `tabRoot` without pushing inside its stack: the segment that is the
- * stack's first route now (`firstRouteName` = the route name in the tab's stack, the last path segment),
- * else the tab root itself (a tab without segments, or a stack that has not been created yet).
+ * stack's first route now (`firstRouteName` = the route name in the tab's stack), else the tab root itself
+ * (a tab without segments, or a stack that has not been created yet).
  */
 export function tabLandingHref(tabRoot: AppHref, firstRouteName: string | null | undefined): AppHref {
   const segments = TAB_SEGMENTS[tabRoot.pathname];
   if (!segments || !firstRouteName) return tabRoot;
-  const current = segments.find((pattern) => pattern.slice(pattern.lastIndexOf("/") + 1) === firstRouteName);
-  return current ? { pathname: current } : tabRoot;
+  const current = segments.find((segment) => segment.routeName === firstRouteName);
+  return current ? { pathname: current.pattern } : tabRoot;
 }
 
 /**
@@ -514,9 +548,9 @@ export function parseAppLink(raw: unknown): AppLink | null {
     case "teacher.home":
     case "teacher.students":
     case "content.topics":
-    case "groups.list":
     case "planner.lessons":
     case "planner.drafts":
+    case "planner.schedule":
     case "developer.accounts":
     case "shell.settings":
     case "shell.notifications":
@@ -541,6 +575,10 @@ export function parseAppLink(raw: unknown): AppLink | null {
     case "planner.lessonBoard": {
       const lessonId = text(data.lessonId);
       return lessonId ? { screen: "planner.lessonBoard", lessonId } : null;
+    }
+    case "teacher.student.about": {
+      const studentId = text(data.studentId);
+      return studentId ? { screen: "teacher.student.about", studentId } : null;
     }
     case "teacher.student.review": {
       const studentId = text(data.studentId);

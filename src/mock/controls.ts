@@ -94,7 +94,7 @@ export interface MockControlActions {
    * pass `rule` for a scope that is in neither. The state clears by itself when the window ends.
    */
   exhaust(scope: MockLimiterScope, identifier: string, rule?: { limit: number; windowMs: number; window?: "fixed" | "sliding" }): void;
-  /** `les_dasha_soon`: `startsAt = now + 60 s`, clears `joinedAt`, submissions, results, `finishedAt`; status PLANNED. */
+  /** `les_dasha_soon`: `startsAt = now + 10 min` (entry opens 5 min before), clears `joinedAt`, submissions, results, `finishedAt`; status PLANNED. */
   rearmSoonLesson(): void;
   /** Buckets with their remaining time, for the "Limits" block. */
   listLimiters(): MockLimiterBucketInfo[];

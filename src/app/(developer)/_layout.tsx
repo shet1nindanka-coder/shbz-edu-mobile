@@ -1,4 +1,4 @@
-// DEVELOPER tree (docs/spec/00-unified-contract.md §3.1): the tabs and, above them, the screens with
+// DEVELOPER tree (docs/spec/92-sync-contract.md §4): the tabs and, above them, the screens with
 // several entry points. Mounted only for this role (guard in the root layout).
 import { Stack } from 'expo-router';
 

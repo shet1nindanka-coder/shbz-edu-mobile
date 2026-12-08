@@ -3,9 +3,10 @@
  * board, lessons tab), number statuses and deadlines, progress history, the PDF report
  * (docs/spec/04-teacher-students.md; 00 §2.8; 90-addendum-1 A.11; 90-addendum-2 A.2.8, A.2.19).
  *
- * Roles (00 §2.8): the home, the list and the three tabs of the card are TEACHER-only; delete / password
- * reset / issue / cancel / history / report also accept a DEVELOPER (any student); the two per-number write
- * endpoints refuse a DEVELOPER with `403 unauthorized`. A foreign student is a 404, never a 403.
+ * Roles (00 §2.8 as changed by 91-sync-teacher-students and 92 R6): students are shared — a TEACHER acts on any
+ * student. The home, the list, favorites and the tabs of the card are TEACHER-only; delete is DEVELOPER-only
+ * (`403 developerRightsRequired`); password reset / issue / cancel / history / report / portrait / AI profile
+ * also accept a DEVELOPER; `setNumberStatus` refuses a DEVELOPER with `403 unauthorized`.
  *
  * Order of checks follows the site's handlers: role → rate limit → shape of the input (400) → ownership
  * (404) → effect.
@@ -14,11 +15,13 @@ import type { TeacherStudentsApi } from "@/api/client";
 import type {
   AssignBoardTopic,
   AttachedPhoto,
+  HomeworkAiEditView,
   HomeworkAssignment,
   HomeworkCheck,
   HomeworkNumberStatus,
   IsoDateTime,
   PhotoRef,
+  PlanErrorCode,
   ProgressHistoryEntry,
   ProgressHistoryReference,
   ProgressStatusEvent,
@@ -27,14 +30,14 @@ import type {
   TeacherHomeworkCheckResult,
   TeacherHomeworkNumber,
   TeacherStudentLesson,
-  TeacherStudentListItem,
   TopicHomeworkNumber,
 } from "@/api/types";
 import { HOMEWORK_NUMBER_STATUSES, LIMITS, PDF_EXPORTS_IN_FLIGHT_MAX, RETRY_AFTER_SECONDS } from "@/api/types";
 import { validateNewAccountInput } from "@/domain/account-validation";
 import { sortHomeworksByAttention } from "@/domain/homework-attention";
+import { toHomeworkAiEditView } from "@/domain/homework-edit";
+import { buildHomeworkPhotoGallery } from "@/domain/homework-photos";
 import { compareHomeworkNumbers } from "@/domain/numbers";
-import { resolveParentCallReminder } from "@/domain/parent-call-state";
 import { MAX_PASSWORD_LENGTH, validatePasswordStrength } from "@/domain/password-policy";
 import { REPORT_PERIOD_META, parseReportPeriod } from "@/domain/report-period";
 import { completionPercent, getStatusCounts } from "@/domain/statuses";
@@ -56,13 +59,6 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
     const solvedCount = counts.GREEN + counts.YELLOW;
     return { greenCount: counts.GREEN, yellowCount: counts.YELLOW, redCount: counts.RED, markedCount, solvedCount };
   };
-
-  const toListItem = (student: MockUser): TeacherStudentListItem => ({
-    id: student.id,
-    name: student.name,
-    email: student.email,
-    ...progressOf(q.statusesOfStudent(student.id).map((row) => row.status)),
-  });
 
   /** `null` clears, a colour sets, anything else (including a missing key) is invalid. */
   const parseStatus = (value: unknown): HomeworkNumberStatus | null | undefined =>
@@ -108,12 +104,40 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
     return { id: check.id, status: check.status, error: check.error, createdAt: check.createdAt, checkedAt: check.checkedAt, photos, results };
   };
 
-  const assignmentDto = (assignment: HomeworkAssignment): TeacherHomeworkAssignment => {
+  /** The wire view of the last AI edit (the stored code is one of `PLAN_ERROR_CODES`). */
+  const aiEditView = (assignment: HomeworkAssignment): HomeworkAiEditView | null => {
+    const view = toHomeworkAiEditView(assignment.aiEdit, ctx.now());
+    return view ? { ...view, error: view.error as PlanErrorCode | null } : null;
+  };
+
+  /** Attached photos plus the batches of every check (`buildHomeworkPhotoGallery`). */
+  const photoGalleryOf = (assignmentId: string): TeacherHomeworkAssignment["photoGallery"] => {
+    const attached = q.homeworkPhotos(assignmentId).flatMap((photo) => {
+      const file = ctx.files.ref(photo.fileId);
+      return file ? [{ fileId: file.id, originalName: file.originalName }] : [];
+    });
+    const rows = q.homeworkChecks(assignmentId).flatMap((check) =>
+      q.checkPhotos(check.id).flatMap((photo) => {
+        const file = ctx.files.ref(photo.fileId);
+        return file ? [{ fileId: file.id, originalName: file.originalName, checkId: check.id, checkCreatedAt: check.createdAt, checkStatus: check.status }] : [];
+      }),
+    );
+    const gallery = buildHomeworkPhotoGallery(attached, rows);
+    return {
+      pending: gallery.pending,
+      checked: gallery.checked.map((batch) => ({ ...batch, status: batch.status as HomeworkCheck["status"] })),
+      total: gallery.total,
+    };
+  };
+
+  const assignmentDto = (viewer: MockUser, assignment: HomeworkAssignment): TeacherHomeworkAssignment => {
     const numbers: TeacherHomeworkNumber[] = q.homeworkNumbers(assignment.id).map((number) => {
       const row = q.status(assignment.studentId, number.id);
       return {
         homeworkNumberId: number.id,
         number: number.number,
+        topicId: number.topicId,
+        topicTitle: q.topic(number.topicId)?.title ?? "",
         conditionLatex: number.conditionLatex,
         // The reference answer: staff only.
         answerLatex: number.answerLatex,
@@ -136,17 +160,23 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
 
     const progress = progressOf(numbers.map((entry) => entry.status));
     const totalNumbers = numbers.length;
+    const topics = q.homeworkTopics(assignment);
 
     return {
       id: assignment.id,
       title: assignment.title?.trim() || null,
       orderInTopic: q.homeworkOrderInTopic(assignment),
       topicId: assignment.topicId,
-      topicTitle: q.topic(assignment.topicId)?.title ?? "",
+      mainTopicTitle: topics.mainTopicTitle,
+      topicTitle: topics.topicTitle,
       deadlineAt: assignment.deadlineAt,
       createdAt: assignment.createdAt,
       numbers,
       photos,
+      photoGallery: photoGalleryOf(assignment.id),
+      // Cancel and AI edit: the issuing teacher (or a homework without a recorded issuer) and any DEVELOPER.
+      canCancel: viewer.role === "DEVELOPER" || assignment.issuedById === null || assignment.issuedById === viewer.id,
+      aiEdit: aiEditView(assignment),
       checks,
       latestCheck: checks[0] ?? null,
       ...progress,
@@ -159,7 +189,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
   /** Where a history entry came from: the lesson if the viewer may open it, else the homework (TEACHER only), else nothing. */
   const referenceOf = (viewer: MockUser, studentId: string, event: ProgressStatusEvent): ProgressHistoryReference | null => {
     const lesson = q.lesson(event.context.lessonId);
-    if (lesson && q.participantOf(lesson.id, studentId) && (viewer.role !== "TEACHER" || lesson.teacherId === viewer.id)) {
+    if (lesson && q.participantOf(lesson.id, studentId) && (viewer.role !== "TEACHER" || q.isLessonLedBy(lesson, viewer.id))) {
       return { kind: "lesson", lessonId: lesson.id };
     }
     const assignment = q.homework(event.context.assignmentId);
@@ -172,56 +202,33 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
 
   return {
     async getTeacherHome() {
-      const user = auth.requireTeacher();
-      const students = q.studentsOfTeacher(user.id);
-
-      // Files that are a topic theory file, a topic homework file or a per-number answer file (the shared bank).
-      const referencedFiles = new Set<string>();
-      for (const topic of store.topics.all()) {
-        if (topic.theoryFileId) referencedFiles.add(topic.theoryFileId);
-        if (topic.homeworkFileId) referencedFiles.add(topic.homeworkFileId);
-      }
-      for (const number of store.numbers.all()) {
-        if (number.answerFileId) referencedFiles.add(number.answerFileId);
-      }
-      let totalFiles = 0;
-      for (const fileId of referencedFiles) {
-        if (store.files.has(fileId)) totalFiles += 1;
-      }
-
-      let totalMarked = 0;
-      let due = 0;
-      let overdue = 0;
-      const now = ctx.nowDate();
-      for (const student of students) {
-        totalMarked += q.statusesOfStudent(student.id).filter((row) => row.status !== null).length;
-        // The anchor is the last REACHED call, else the day the account was created. Counts only — no comments.
-        const lastReached = q.callsOfStudent(student.id).find((call) => call.outcome === "REACHED");
-        const reminder = resolveParentCallReminder({
-          lastReachedAt: lastReached ? new Date(lastReached.calledAt) : null,
-          studentCreatedAt: new Date(student.createdAt),
-          now,
-        });
-        if (reminder.state === "due") due += 1;
-        else if (reminder.state === "overdue") overdue += 1;
-      }
-
-      return {
-        stats: {
-          // Topics, numbers and files are the shared bank; students and marks are the teacher's own.
-          totalTopics: store.topics.size,
-          totalNumbers: store.numbers.count((number) => store.topics.has(number.topicId)),
-          totalStudents: students.length,
-          totalFiles,
-          totalMarked,
-        },
-        calls: { due, overdue },
-      };
+      auth.requireTeacher();
+      // SYNC-TODO(teacher): focus set (favorites ∪ lessons for 7 days), `pulse` rows and the «Требует внимания»
+      // queue (`buildAttentionQueue`), stats of the shared bank (91-sync-teacher-students §3.1).
+      throw errors.notImplemented("teacherStudents.getTeacherHome");
     },
 
     async listStudents() {
+      auth.requireTeacher();
+      // SYNC-TODO(teacher): scope favorites / all, search over all, filters, sort, `show` portions
+      // (`resolveStudentListScope`, `matchesUserSearch`, `matchesStudentListFilters`, `studentRowDetails`).
+      throw errors.notImplemented("teacherStudents.listStudents");
+    },
+
+    async setStudentFavorite(studentId, favorite) {
+      // The star is the teacher's own list; a DEVELOPER has none (`403 unauthorized`).
       const user = auth.requireTeacher();
-      return { students: q.studentsOfTeacher(user.id).map(toListItem) };
+      limits.enforce("api:favorite-students");
+      const student = guard.student(user, ctx.validate.id(studentId) ?? "");
+      const id = `${user.id}|${student.id}`;
+      store.transaction(() => {
+        if (favorite && !store.favorites.has(id)) {
+          store.favorites.insert({ id, teacherId: user.id, studentId: student.id, createdAt: ctx.nowIso() });
+        } else if (!favorite && store.favorites.has(id)) {
+          store.favorites.delete(id);
+        }
+      });
+      return { favorite: Boolean(favorite) };
     },
 
     async createStudent(input) {
@@ -241,17 +248,22 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         return errors.fail({ status: 409, code: "exists", message: (dict) => dict.students.actions.createStudent.exists });
       }
 
+      // SYNC-TODO(teacher): `loginAuto` — a taken suggested login is replaced by a free numbered one (`lib/login-suggest.ts`).
       const now = ctx.nowIso();
-      // No `StudentProfile` row: the site creates it lazily (speed / group are set later).
-      const student = store.users.insert({
-        id: store.nextId("usr"),
-        name: parsed.name,
-        email: parsed.login,
-        role: "STUDENT",
-        teacherId: user.id,
-        createdAt: now,
-        updatedAt: now,
-        password: parsed.password,
+      // No `StudentProfile` row: the site creates it lazily (speed / note are set later). The student created by a
+      // teacher lands in his «★ Избранные».
+      const student = store.transaction(() => {
+        const row = store.users.insert({
+          id: store.nextId("usr"),
+          name: parsed.name,
+          email: parsed.login,
+          role: "STUDENT",
+          createdAt: now,
+          updatedAt: now,
+          password: parsed.password,
+        });
+        store.favorites.insert({ id: `${user.id}|${row.id}`, teacherId: user.id, studentId: row.id, createdAt: now });
+        return row;
       });
 
       ctx.audit.write({
@@ -269,7 +281,8 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
     },
 
     async deleteStudent(studentId) {
-      const user = auth.requireStaff();
+      // DEVELOPER only since students are shared (a TEACHER → `403 developerRightsRequired`).
+      const user = auth.requireDeveloper();
       const notices = noticesFor(user);
       const student = guard.student(user, ctx.validate.id(studentId) ?? "", "studentNotFound", (dict) => notices(dict).studentDeleteMissing);
 
@@ -337,12 +350,69 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       };
     },
 
+    async getStudentOverview(studentId) {
+      const user = auth.requireTeacher();
+      guard.student(user, studentId);
+      // SYNC-TODO(teacher): `buildStudentOverview` facts + AI profile + portrait state (91-sync-teacher-students §3.3).
+      throw errors.notImplemented("teacherStudents.getStudentOverview");
+    },
+
+    async getStudentPortrait(studentId) {
+      const user = auth.requireStaff();
+      guard.student(user, studentId);
+      // SYNC-TODO(teacher): `StudentProfile.aiPortrait` + the in-memory «pending» state.
+      throw errors.notImplemented("teacherStudents.getStudentPortrait");
+    },
+
+    async requestStudentPortrait(studentId) {
+      const user = auth.requireStaff();
+      guard.student(user, studentId);
+      // SYNC-TODO(teacher): `portraitNeedsRefresh`, budget "api:ai-portraits:global", job kind "studentPortrait".
+      throw errors.notImplemented("teacherStudents.requestStudentPortrait");
+    },
+
+    async setStudentAiProfile(studentId, input) {
+      const user = auth.requireStaff();
+      const student = guard.student(user, ctx.validate.id(studentId) ?? "");
+      const rawSpeed: unknown = input?.speed;
+      const speed = rawSpeed === null || rawSpeed === undefined ? null : ctx.validate.integer(rawSpeed, LIMITS.speed.min, LIMITS.speed.max);
+      if (speed === undefined) throw errors.invalidData();
+      const aiNote = (typeof input?.aiNote === "string" ? input.aiNote.trim().slice(0, LIMITS.aiNoteMaxLength) : "") || null;
+      // Full overwrite; `StudentProfile.upsert` (a brand-new account has no profile row yet).
+      const profile = store.transaction(() => {
+        const now = ctx.nowIso();
+        const existing = q.profile(student.id);
+        if (existing) return store.profiles.update(existing.id, { speed, aiNote, updatedAt: now });
+        return store.profiles.insert({
+          id: store.nextId("prf"),
+          userId: student.id,
+          subject: null,
+          grade: null,
+          levelScore: null,
+          placedAt: null,
+          speed,
+          aiNote,
+          aiPortrait: null,
+          portraitUpdatedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        });
+      });
+      return { studentId: student.id, speed: profile.speed, aiNote: profile.aiNote };
+    },
+
     async getStudentHomeworks(studentId) {
       const user = auth.requireTeacher();
       const student = guard.student(user, studentId);
       // `createdAt` asc first: the attention sort is stable and falls back to it for equal ranks.
-      const assignments = q.homeworksOfStudent(student.id).map(assignmentDto);
-      return { assignmentsEnabled: true, notesEnabled: true, assignments: sortHomeworksByAttention(assignments, ctx.now()) };
+      const assignments = q.homeworksOfStudent(student.id).map((assignment) => assignmentDto(user, assignment));
+      const settings = ctx.settings();
+      return {
+        assignmentsEnabled: true,
+        notesEnabled: true,
+        aiEditAvailable: settings.aiEnabled && settings.homeworkPlanEnabled,
+        assignments: sortHomeworksByAttention(assignments, ctx.now()),
+      };
     },
 
     async getAssignBoard(studentId) {
@@ -382,7 +452,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       const result = ctx.homework.issue({
         studentId: String(input?.studentId ?? ""),
         issuedBy: user,
-        topicId: String(input?.topicId ?? ""),
+        topicId: typeof input?.topicId === "string" ? input.topicId : null,
         homeworkNumberIds: Array.isArray(input?.homeworkNumberIds) ? input.homeworkNumberIds : [],
         // A missing or blank deadline is the site's first `400 invalidData`; neither side requires it to be in the future.
         deadlineAt: typeof input?.deadlineAt === "string" && input.deadlineAt.trim() ? input.deadlineAt : null,
@@ -401,6 +471,10 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       if (id === null) throw errors.invalidData((dict) => dict.apiPlanner.homeworks.invalidCancelData);
 
       const { assignment, student } = guard.homeworkOfVisibleStudent(user, id);
+      // Only the issuing teacher (or a homework without a recorded issuer) and any DEVELOPER may cancel.
+      if (user.role === "TEACHER" && assignment.issuedById !== null && assignment.issuedById !== user.id) {
+        return errors.fail({ status: 403, code: "cancelNotIssuer", message: (dict) => dict.apiPlanner.homeworks.cancelNotIssuer });
+      }
 
       const numberIds = store.homeworkNumbers.by("assignmentId", assignment.id).map((link) => link.homeworkNumberId);
       const fileIds = new Set<string>(store.homeworkPhotos.by("assignmentId", assignment.id).map((photo) => photo.fileId));
@@ -451,50 +525,25 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       };
     },
 
-    async setNumberStatuses(studentId, changes) {
-      const user = auth.requireTeacher();
-      // SPEC-GAP: the batch has no site route. It follows the single-number route: one hit of the shared
-      // bucket per call, the same order of checks, and one realtime event per topic touched.
-      limits.enforce("api:teacher-number-status");
+    async requestHomeworkAiEdit(assignmentId) {
+      const user = auth.requireStaff();
+      guard.homeworkOfVisibleStudent(user, ctx.validate.id(assignmentId) ?? "");
+      // SYNC-TODO(teacher): issuer check, `canRequestHomeworkEdit`, budget "api:ai-plans:global", job "homeworkEdit",
+      // `planHomeworkEdit` + notification variant "edited" (91-sync-teacher-students §3.5).
+      throw errors.notImplemented("teacherStudents.requestHomeworkAiEdit");
+    },
 
-      const invalid = () => errors.invalidData((dict) => dict.apiPlanner.numberStatus.invalidData);
-      const student = ctx.validate.id(studentId);
-      const { min, max } = LIMITS.numberStatusesBatch;
-      if (student === null || !Array.isArray(changes) || changes.length < min || changes.length > max) throw invalid();
+    async getHomeworkAiEdit(assignmentId) {
+      const user = auth.requireStaff();
+      const { assignment } = guard.homeworkOfVisibleStudent(user, ctx.validate.id(assignmentId) ?? "");
+      return { edit: aiEditView(assignment) };
+    },
 
-      const parsed: { homeworkNumberId: string; status: HomeworkNumberStatus | null }[] = [];
-      for (const change of changes) {
-        const numberId = ctx.validate.id(change?.homeworkNumberId);
-        const next = parseStatus(change?.status);
-        if (numberId === null || next === undefined) throw invalid();
-        parsed.push({ homeworkNumberId: numberId, status: next });
-      }
-
-      const owner = guard.student(user, student, "studentOrNumberNotFound");
-      const topicIds = new Set<string>();
-      for (const change of parsed) {
-        const number = q.number(change.homeworkNumberId);
-        // One unknown number refuses the whole batch: nothing is written.
-        if (!number) throw errors.notFound("studentOrNumberNotFound");
-        topicIds.add(number.topicId);
-      }
-
-      // One transaction, one history event per item, in the order given.
-      const results = store.transaction(() =>
-        parsed.map((change) => {
-          const written = ctx.progress.write({
-            source: "teacher",
-            status: change.status,
-            studentId: owner.id,
-            homeworkNumberId: change.homeworkNumberId,
-            actor: user,
-          });
-          return { homeworkNumberId: change.homeworkNumberId, status: written.decision.status };
-        }),
-      );
-      for (const topicId of topicIds) ctx.emit({ kind: "student-progress-changed", studentId: owner.id, topicId });
-
-      return { results };
+    async downloadHomeworkPdf(assignmentId) {
+      const user = auth.requireStaff();
+      guard.homeworkOfVisibleStudent(user, ctx.validate.id(assignmentId) ?? "");
+      // SYNC-TODO(teacher): tasks / answers PDF in the handout layout (`lib/homework-print-data.ts`).
+      throw errors.notImplemented("teacherStudents.downloadHomeworkPdf");
     },
 
     async setNumberDeadlines(studentId, input) {
@@ -508,7 +557,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       const rawDeadline: unknown = input?.deadlineAt;
       const deadlineAt: IsoDateTime | null | undefined = rawDeadline === null ? null : (ctx.validate.instant(rawDeadline) ?? undefined);
       if (student === null || topicId === null || numberIds.length === 0 || deadlineAt === undefined) {
-        throw errors.invalidData((dict) => dict.apiPlanner.studentDeadlines.invalidData);
+        throw errors.invalidData();
       }
 
       const owner = guard.student(user, student, "studentOrNumberNotFound");
@@ -619,10 +668,10 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       const student = guard.student(user, studentId);
 
       const lessons: TeacherStudentLesson[] = [];
-      // Lessons of kind LESSON taught by the viewer, newest `createdAt` first. The site does not close the
-      // results of finished lessons on this page (only the lesson list, the board and the group page do).
+      // Lessons of kind LESSON the viewer leads or co-leads, newest `createdAt` first. The site does not close
+      // the results of finished lessons on this page (only the lesson list and the board do).
       for (const lesson of q.lessonsOfStudent(student.id, "LESSON")) {
-        if (lesson.teacherId !== user.id) continue;
+        if (!q.isLessonLedBy(lesson, user.id)) continue;
         const participant = q.participantOf(lesson.id, student.id);
         if (!participant) continue;
 
@@ -652,7 +701,6 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
           durationMinutes: lesson.durationMinutes,
           createdAt: lesson.createdAt,
           startsAt: lesson.startsAt,
-          groupName: q.group(lesson.groupId)?.name ?? null,
           planPending,
           planError: participant.planError,
           items,

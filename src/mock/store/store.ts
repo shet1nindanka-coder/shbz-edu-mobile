@@ -36,7 +36,7 @@ export class MockStore implements Tables {
   readonly users!: Tables["users"];
   readonly sessions!: Tables["sessions"];
   readonly profiles!: Tables["profiles"];
-  readonly groups!: Tables["groups"];
+  readonly favorites!: Tables["favorites"];
   readonly parentCalls!: Tables["parentCalls"];
   readonly files!: Tables["files"];
   readonly topics!: Tables["topics"];
@@ -50,6 +50,8 @@ export class MockStore implements Tables {
   readonly homeworkCheckPhotos!: Tables["homeworkCheckPhotos"];
   readonly homeworkCheckResults!: Tables["homeworkCheckResults"];
   readonly lessons!: Tables["lessons"];
+  readonly coTeachers!: Tables["coTeachers"];
+  readonly joinRequests!: Tables["joinRequests"];
   readonly participants!: Tables["participants"];
   readonly lessonItems!: Tables["lessonItems"];
   readonly submissions!: Tables["submissions"];

@@ -19,7 +19,7 @@ import { computeStudentStreak } from "@/domain/student-streak";
 
 import { MOCK_CLIENT_IP, PINNED_LOGIN, PINNED_PASSWORD_USER_ID, PINNED_REALTIME_USER_ID, type MockControls } from "../controls";
 import type { MockStore } from "../store/store";
-import { GROUP, TOPIC, USER, numberId } from "./ids";
+import { TOPIC, USER, numberId } from "./ids";
 import { PLAN_ERROR_LEGACY_EMPTY } from "./lessons";
 
 export type MockStateKind = "fixture" | "script" | "control";
@@ -418,14 +418,15 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
       const ilya = of(USER.ilya);
       return (
         ["homework-assigned", "homework-checked", "broadcast", "parent_call_due", "dev_errors", "dev_ai_budget_warn", "dev_ai_budget_out", "dev_stale_checks", "dev_storage"].every((type) => types.has(type)) &&
-        ilya.length === 8 &&
-        ilya.filter((row) => row.readAt === null).length === 3 &&
+        ilya.length === 11 &&
+        ilya.filter((row) => row.readAt === null).length === 5 &&
         ilya.some((row) => row.type === "broadcast" && row.params === null && row.href === null) &&
         ilya.some((row) => row.type === "homework-checked" && row.params === null) &&
         of(USER.maria).length === 22 &&
         of(USER.maria).every((row) => row.readAt !== null) &&
-        of(USER.anna).filter((row) => row.readAt === null).length === 2 &&
-        of(USER.dev).length === 5 &&
+        of(USER.anna).length === 0 &&
+        of(USER.dev).filter((row) => row.readAt === null).length === 4 &&
+        of(USER.dev).length === 8 &&
         of(USER.timur).length === 0 &&
         of(USER.olga).length === 0
       );
@@ -457,16 +458,14 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
     key: "emptyStates",
     kind: "fixture",
     requiredBy: ["09 §2.13"],
-    fixtureIds: ["usr_timur", "usr_olga", "grp_empty", "top_empty", "top_systems"],
+    fixtureIds: ["usr_timur", "usr_olga", "top_empty", "top_systems"],
     check: (store) =>
       store.homeworks.by("studentId", USER.timur).length === 0 &&
       store.statuses.by("studentId", USER.timur).length === 0 &&
       store.participants.by("studentId", USER.timur).length === 0 &&
-      store.users.by("teacherId", USER.olga).length === 0 &&
-      store.groups.by("teacherId", USER.olga).length === 0 &&
+      store.favorites.by("teacherId", USER.olga).length === 0 &&
       store.lessons.by("teacherId", USER.olga).length === 0 &&
-      store.profiles.by("groupId", GROUP.empty).length === 0 &&
-      store.lessons.by("groupId", GROUP.empty).length === 0 &&
+      store.coTeachers.by("teacherId", USER.olga).length === 0 &&
       store.numbers.by("topicId", TOPIC.empty).length === 0 &&
       store.topics.get(TOPIC.empty)?.description === "" &&
       store.topics.get(TOPIC.systems)?.theoryFileId === null &&
@@ -510,17 +509,16 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
       store.topics.filter((topic) => topic.theoryFileId !== null).length === 5,
   },
   {
-    key: "ownership.isolation.orphan.noProfile",
+    key: "favorites.sharedStudents.noProfile",
     kind: "fixture",
-    requiredBy: ["09 §2.13", "04 §6.8"],
-    fixtureIds: ["usr_igor", "usr_sofia", "usr_egor", "hw_sofia_1", "les_igor_1", "grp_10b", "usr_orphan", "usr_timur"],
+    requiredBy: ["09 §2.13", "91-sync-teacher-students §3.4"],
+    fixtureIds: ["usr_igor", "usr_sofia", "usr_egor", "hw_sofia_1", "les_igor_1", "usr_orphan", "usr_timur"],
     check: (store) =>
-      store.users.by("teacherId", USER.igor).length === 2 &&
-      store.users.by("teacherId", USER.anna).length === 7 &&
+      store.favorites.by("teacherId", USER.igor).length === 2 &&
+      store.favorites.by("teacherId", USER.anna).length === 7 &&
+      store.favorites.by("studentId", USER.orphan).length === 0 &&
       store.homeworks.get("hw_sofia_1")?.studentId === USER.sofia &&
       store.lessons.get("les_igor_1")?.teacherId === USER.igor &&
-      store.groups.get(GROUP.g10b)?.teacherId === USER.igor &&
-      store.users.get(USER.orphan)?.teacherId === null &&
       store.profiles.findUnique("userId", USER.orphan) === undefined &&
       store.profiles.findUnique("userId", USER.timur) === undefined,
   },
@@ -663,13 +661,16 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
     key: "plan.error.everyCodeStored",
     kind: "fixture",
     requiredBy: ["05 §6", "90-addendum-6 §6.4"],
-    fixtureIds: ["les_ai_off", "hp_errors", "les_unscheduled", "hp_past", "les_budget", "hp_queue"],
+    fixtureIds: ["les_ai_off", "hp_errors", "les_unscheduled", "hp_past", "les_budget", "hp_queue", "les_manual", "les_dasha_soon", "hw_artem_running"],
     check: (store) => {
       const stored = new Set(store.participants.all().map(planCode));
       const kindOf = (code: string) => new Set(store.participants.filter((row) => planCode(row) === code).map((row) => store.lessons.get(row.lessonId)?.kind));
       const aiOff = store.participants.by("lessonId", "les_ai_off");
+      const editErrors = new Set(store.homeworks.all().map((row) => row.aiEdit?.error));
+      // Append / edit refusals keep the set: their participants (and homework edits) are the exception below.
+      const keepsSet = new Set(["plan-error:setFull", "plan-error:editNoChanges"]);
       return (
-        PLAN_ERROR_CODES.every((code) => stored.has(code)) &&
+        PLAN_ERROR_CODES.every((code) => stored.has(code) || editErrors.has(code)) &&
         // Codes written by one generator only live on the kind that can carry them.
         !kindOf("noCandidates").has("HOMEWORK") &&
         !kindOf("homeworkParams").has("LESSON") &&
@@ -681,7 +682,7 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
         store.participants.by("lessonId", "les_budget").every((row) => planCode(row) === "budgetExhausted") &&
         store.participants.by("lessonId", "hp_queue").every((row) => planCode(row) === "queueFull") &&
         // A failed participant never has items.
-        store.participants.filter((row) => row.planError !== null).every((row) => store.lessonItems.by("participantId", row.id).length === 0)
+        store.participants.filter((row) => row.planError !== null && !keepsSet.has(row.planError)).every((row) => store.lessonItems.by("participantId", row.id).length === 0)
       );
     },
   },
@@ -704,12 +705,13 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
       const items = itemsOf(store, row.id);
       return (
         soon.startsAt !== null &&
-        new Date(soon.startsAt).getTime() - now === 3 * 60_000 &&
+        new Date(soon.startsAt).getTime() - now === 10 * 60_000 &&
         soon.durationMinutes === 30 &&
         soon.status === "PLANNED" &&
         deriveLessonStatus(soon, now) === "PLANNED" &&
-        deriveLessonStatus(soon, now + 4 * 60_000) === "ACTIVE" &&
-        deriveLessonStatus(soon, now + 34 * 60_000) === "FINISHED" &&
+        // Open 5 min before the start, and 20 min after the end for late hand-ins.
+        deriveLessonStatus(soon, now + 6 * 60_000) === "ACTIVE" &&
+        deriveLessonStatus(soon, now + 61 * 60_000) === "FINISHED" &&
         row.joinedAt === null &&
         row.planGeneratedAt !== null &&
         items.length === 4 &&
@@ -877,26 +879,16 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
     },
   },
   {
-    key: "group.moreThanThreeMembers.memberWithoutLessons",
-    kind: "fixture",
-    requiredBy: ["06 §6", "90-addendum-6 §6.6"],
-    fixtureIds: ["grp_8a", "usr_maria"],
-    check: (store) =>
-      store.profiles.by("groupId", GROUP.g8a).length === 4 &&
-      store.profiles.findUnique("userId", USER.maria)?.groupId === GROUP.g8a &&
-      // She takes part in no lesson and in no GROUP draft.
-      store.participants.by("studentId", USER.maria).every((row) => store.lessons.get(row.lessonId)?.kind === "HOMEWORK" && store.lessons.get(row.lessonId)?.groupId === null),
-  },
-  {
     key: "statistics.unattributed",
     kind: "fixture",
     requiredBy: ["06 §6", "90-addendum-6 §6.6"],
-    fixtureIds: ["usr_orphan", "hw_orphan_1", "usr_polina", "les_dev_demo"],
+    fixtureIds: ["usr_orphan", "hw_orphan_1", "usr_polina", "les_dev_demo", "les_orphan"],
     check: (store) =>
-      store.users.get(USER.orphan)?.teacherId === null &&
       store.homeworks.get("hw_orphan_1")?.studentId === USER.orphan &&
+      store.homeworks.get("hw_orphan_1")?.issuedById === null &&
       store.parentCalls.filter((call) => call.teacherId === null).length === 1 &&
-      store.lessons.filter((row) => row.kind === "LESSON" && store.users.get(row.teacherId)?.role !== "TEACHER").length === 1,
+      // Developer-led and leaderless individual lessons: «вне карточек» of the teacher statistics.
+      store.lessons.filter((row) => row.kind === "LESSON" && !row.isOpen && (row.teacherId === null || store.users.get(row.teacherId)?.role !== "TEACHER")).length === 2,
   },
   {
     key: "lesson.planParams.withoutOutputLocale.null",
@@ -906,6 +898,98 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
     check: (store) => {
       const early = lesson(store, "les_early").planParams;
       return early !== null && !("outputLocale" in early) && lesson(store, "les_d1").planParams === null;
+    },
+  },
+  // ───────────────────────────── site sync (91 / 92) ─────────────────────────────
+  {
+    key: "openLessons.signupAndLeadStates",
+    kind: "fixture",
+    requiredBy: ["91-sync-student §3.6", "91-sync-lessons §3.4"],
+    fixtureIds: ["les_open_avail", "les_open_full", "les_open_few", "les_open_mine", "les_open_free", "les_open_past", "les_open_closed", "les_live"],
+    check: (store) => {
+      const seats = (id: string) => store.participants.by("lessonId", id).length;
+      const open = (id: string) => lesson(store, id).isOpen && lesson(store, id).autoTitle;
+      return (
+        open("les_open_avail") && seats("les_open_avail") === 3 && lesson(store, "les_open_avail").capacity === 10 &&
+        open("les_open_full") && seats("les_open_full") === lesson(store, "les_open_full").capacity &&
+        store.coTeachers.by("lessonId", "les_open_few").some((row) => row.teacherId === USER.igor) &&
+        store.participants.by("lessonId", "les_open_mine").some((row) => row.studentId === USER.ilya) &&
+        lesson(store, "les_open_free").teacherId === null && lesson(store, "les_open_free").capacity === null &&
+        store.participants.by("lessonId", "les_open_past").some((row) => row.studentId === USER.ilya) &&
+        !store.participants.by("lessonId", "les_open_closed").some((row) => row.studentId === USER.ilya) &&
+        lesson(store, "les_live").isOpen
+      );
+    },
+  },
+  {
+    key: "openLessons.joinRequests.coTeacher",
+    kind: "fixture",
+    requiredBy: ["91-sync-student §3.6", "91-sync-lessons §3.4"],
+    fixtureIds: ["les_live", "usr_maria", "usr_egor", "usr_igor"],
+    check: (store) => {
+      const requests = store.joinRequests.by("lessonId", "les_live");
+      return (
+        requests.some((row) => row.studentId === USER.maria && row.status === "PENDING") &&
+        requests.some((row) => row.studentId === USER.egor && row.status === "DECLINED") &&
+        store.coTeachers.by("lessonId", "les_live").some((row) => row.teacherId === USER.igor)
+      );
+    },
+  },
+  {
+    key: "teacherFocus.lessonsWithOtherTeachersStudents",
+    kind: "fixture",
+    requiredBy: ["91-sync-teacher-students §3.4"],
+    fixtureIds: ["les_anna_sofia", "les_igor_ilya"],
+    check: (store) =>
+      participant(store, "les_anna_sofia", USER.sofia) !== undefined &&
+      lesson(store, "les_anna_sofia").teacherId === USER.anna &&
+      participant(store, "les_igor_ilya", USER.ilya) !== undefined &&
+      lesson(store, "les_igor_ilya").teacherId === USER.igor,
+  },
+  {
+    key: "homework.multiTopic.issuer.aiEdit",
+    kind: "fixture",
+    requiredBy: ["91-sync-student §3.6", "91-sync-teacher-students §3.4"],
+    fixtureIds: ["hw_ilya_multi", "hw_ilya_open", "hw_ilya_soon", "hw_ilya_later", "hw_orphan_1"],
+    check: (store) => {
+      const topics = new Set(
+        store.homeworkNumbers.by("assignmentId", "hw_ilya_multi").map((row) => store.numbers.get(row.homeworkNumberId)?.topicId),
+      );
+      return (
+        topics.size === 2 &&
+        homework(store, "hw_ilya_multi").topicId === TOPIC.quadratic &&
+        homework(store, "hw_ilya_multi").issuedById === USER.anna &&
+        homework(store, "hw_ilya_open").issuedById === USER.igor &&
+        homework(store, "hw_ilya_soon").aiEdit?.status === "done" &&
+        homework(store, "hw_ilya_later").aiEdit?.status === "failed"
+      );
+    },
+  },
+  {
+    key: "portraits.freshStaleOutdated",
+    kind: "fixture",
+    requiredBy: ["91-sync-teacher-students §3.4"],
+    fixtureIds: ["usr_ilya", "usr_maria", "usr_artem", "usr_timur"],
+    check: (store) =>
+      store.profiles.findUnique("userId", USER.ilya)?.aiPortrait !== null &&
+      store.profiles.findUnique("userId", USER.maria)?.aiPortrait !== null &&
+      store.profiles.findUnique("userId", USER.artem)?.aiPortrait !== null &&
+      store.profiles.findUnique("userId", USER.timur) === undefined,
+  },
+  {
+    key: "notifications.syncTypes",
+    kind: "fixture",
+    requiredBy: ["91-sync-shell §4"],
+    fixtureIds: ["usr_ilya", "usr_dev", "usr_anna"],
+    check: (store) => {
+      const ilya = store.notifications.by("userId", USER.ilya);
+      return (
+        ilya.some((row) => row.type === "lesson-cancelled") &&
+        ilya.some((row) => row.type === "homework-assigned" && row.params?.variant === "edited") &&
+        ilya.some((row) => row.type === "homework-assigned" && row.params?.topicCount === 2) &&
+        store.notifications.by("userId", USER.dev).some((row) => row.type === "parent_call_due" && row.href?.startsWith("/developer/calls") === true) &&
+        !store.notifications.by("userId", USER.anna).some((row) => row.type === "parent_call_due")
+      );
     },
   },
 ];

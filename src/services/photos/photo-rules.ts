@@ -4,10 +4,13 @@
 // the 15 MiB request cap.
 import { getSafeUploadFileName } from '@/domain/upload-file-name';
 
-/** Longest side of an uploaded photo, px. Handwriting stays legible; a 12 MP shot shrinks ~3×. */
-export const PHOTO_MAX_SIDE = 2400;
-/** JPEG quality of the re-encoded photo. */
-export const PHOTO_JPEG_QUALITY = 0.8;
+/**
+ * Longest side of an uploaded photo, px — the site's `CAMERA_CAPTURE_MAX_SIDE` (lib/solution-photo-prepare.ts,
+ * docs/spec/91-sync-shell.md §2.8). Handwriting stays legible; a 12 MP shot shrinks ~2.5×.
+ */
+export const PHOTO_MAX_SIDE = 2560;
+/** JPEG quality of the re-encoded photo — the site's `CAMERA_CAPTURE_JPEG_QUALITY`. */
+export const PHOTO_JPEG_QUALITY = 0.88;
 export const PHOTO_MIME_TYPE = 'image/jpeg' as const;
 export const PHOTO_EXTENSION = '.jpg';
 

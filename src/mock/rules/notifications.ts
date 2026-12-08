@@ -1,9 +1,10 @@
 /**
- * Notification rules — the mock `lib/notifications.ts`, the lazy parent-call reminders of the teacher's bell
- * and the lazy developer alerts (docs/spec/01-shell-auth.md §3.6 – §3.7, §4.6 – §4.8).
+ * Notification rules — the mock `lib/notifications.ts`, the lazy parent-call reminders (DEVELOPER readers only
+ * since 91-sync-developer C11) and the lazy developer alerts (docs/spec/01-shell-auth.md §3.6 – §3.7, §4.6 – §4.8).
  *
- * A stored row keeps the Russian snapshot plus `type` + `params`; a response renders the text for the
- * request language and carries the navigation `target` computed from the stored site `href`.
+ * A stored row keeps the Russian snapshot (school time zone) plus `type` + `params`; a response renders the
+ * text for the request language in the device time zone (92 R20) and carries the navigation `target` computed
+ * from the stored site `href`.
  * PRIVACY: parent-call comments never appear in a notification.
  */
 import type { Locale, Notification, NotificationItem, NotificationParams, NotificationsResponse, UserRole } from "@/api/types";
@@ -11,6 +12,7 @@ import { LIMITS } from "@/api/types";
 import { DEVELOPER_ALERTS_THROTTLE_MS, STALE_CHECK_AGE_MS, resolveDeveloperAlerts } from "@/domain/developer-alerts";
 import { DAY_MS, MINUTE_MS } from "@/domain/moscow-time";
 import { notificationTextFor, renderNotificationText } from "@/domain/notification-text";
+import { DEVICE_ZONE, SCHOOL_ZONE } from "@/domain/time-zone";
 import { PARENT_CALL_OVERDUE_DAYS, resolveParentCallReminder, shouldCreateParentCallNotification } from "@/domain/parent-call-state";
 import { resolveHrefTarget } from "@/navigation/targets";
 
@@ -18,11 +20,16 @@ import type { MockCore } from "./core";
 import type { MockQueries } from "./queries";
 
 export const PARENT_CALL_NOTIFICATION_TYPE = "parent_call_due";
-/** The teacher's bell re-evaluates the reminders at most once a minute. */
+/** The developer's bell re-evaluates the reminders at most once a minute per recipient. */
 export const PARENT_CALL_ENSURE_THROTTLE_MS = MINUTE_MS;
 
 /** Site path a parent-call reminder points at; also the key that matches a reminder to its student. */
 export function parentCallHref(studentId: string): string {
+  return `/developer/calls?studentId=${studentId}`;
+}
+
+/** The pre-sync path of a reminder (older rows still point at the teacher's calls page). */
+export function legacyParentCallHref(studentId: string): string {
   return `/teacher/calls?studentId=${studentId}`;
 }
 
@@ -51,10 +58,10 @@ export interface MockNotifications {
   list(userId: string, role: UserRole): NotificationsResponse;
   /** Marks one unread row (or all of them) read; an unknown / foreign / already read id is a no-op. Returns the unread count after. */
   markRead(userId: string, notificationId?: string): number;
-  /** Marks the unread parent-call reminders about one student read (after a REACHED call was recorded). */
-  markParentCallRemindersRead(teacherId: string, studentId: string): void;
-  /** Lazy parent-call reminders of a teacher (throttled to one evaluation a minute per teacher). */
-  ensureParentCallReminders(teacherId: string): void;
+  /** Marks the unread parent-call reminders about one student read FOR EVERY RECIPIENT (after a REACHED call). */
+  markParentCallRemindersRead(studentId: string): void;
+  /** Lazy parent-call reminders of a DEVELOPER about every student (throttled to one evaluation a minute per recipient). */
+  ensureParentCallReminders(developerId: string): void;
   /** Lazy developer alerts (throttled to one evaluation per 10 minutes per developer). */
   ensureDeveloperAlerts(developerId: string): void;
   /** Forgets the throttling marks (after a reset of the dataset). */
@@ -67,7 +74,8 @@ export function createNotifications(core: MockCore, q: MockQueries): MockNotific
   const developerAlertRuns = new Map<string, number>();
 
   const create = (input: CreateNotificationInput): Notification | null => {
-    const rendered = input.params ? renderNotificationText(input.type, input.params, "ru") : null;
+    // The stored snapshot is Russian in the school's zone, like the site's default-zone snapshot.
+    const rendered = input.params ? renderNotificationText(input.type, input.params, "ru", SCHOOL_ZONE) : null;
     const title = input.title ?? rendered?.title;
     if (!title) return null;
     return store.notifications.insert({
@@ -84,7 +92,7 @@ export function createNotifications(core: MockCore, q: MockQueries): MockNotific
   };
 
   const toItem = (row: Notification, role: UserRole, locale: Locale = core.locale()): NotificationItem => {
-    const text = notificationTextFor({ type: row.type, title: row.title, body: row.body, params: row.params }, locale);
+    const text = notificationTextFor({ type: row.type, title: row.title, body: row.body, params: row.params }, locale, DEVICE_ZONE);
     return {
       id: row.id,
       type: row.type,
@@ -116,23 +124,24 @@ export function createNotifications(core: MockCore, q: MockQueries): MockNotific
       }
       return unreadCount(userId);
     },
-    markParentCallRemindersRead(teacherId, studentId) {
-      const href = parentCallHref(studentId);
+    markParentCallRemindersRead(studentId) {
+      const hrefs = new Set([parentCallHref(studentId), legacyParentCallHref(studentId)]);
       const readAt = core.nowIso();
-      for (const row of store.notifications.by("userId", teacherId)) {
-        if (row.type === PARENT_CALL_NOTIFICATION_TYPE && row.href === href && row.readAt === null) {
+      for (const row of store.notifications.all()) {
+        if (row.type === PARENT_CALL_NOTIFICATION_TYPE && row.href !== null && hrefs.has(row.href) && row.readAt === null) {
           store.notifications.update(row.id, { readAt });
         }
       }
     },
-    ensureParentCallReminders(teacherId) {
+    ensureParentCallReminders(developerId) {
+      if (q.user(developerId)?.role !== "DEVELOPER") return;
       const now = core.now();
-      const lastRun = parentCallRuns.get(teacherId);
+      const lastRun = parentCallRuns.get(developerId);
       if (lastRun !== undefined && now - lastRun < PARENT_CALL_ENSURE_THROTTLE_MS) return;
-      parentCallRuns.set(teacherId, now);
+      parentCallRuns.set(developerId, now);
 
-      const existing = q.notificationsOfUser(teacherId).filter((row) => row.type === PARENT_CALL_NOTIFICATION_TYPE);
-      for (const student of q.studentsOfTeacher(teacherId)) {
+      const existing = q.notificationsOfUser(developerId).filter((row) => row.type === PARENT_CALL_NOTIFICATION_TYPE);
+      for (const student of q.allStudents()) {
         // Anchor = the latest REACHED call, else the student's creation; NO_ANSWER never moves it.
         const lastReached = q.callsOfStudent(student.id).find((call) => call.outcome === "REACHED");
         const lastReachedAt = lastReached ? new Date(lastReached.calledAt) : null;
@@ -151,7 +160,7 @@ export function createNotifications(core: MockCore, q: MockQueries): MockNotific
         if (!needed) continue;
 
         create({
-          userId: teacherId,
+          userId: developerId,
           type: PARENT_CALL_NOTIFICATION_TYPE,
           params: { state: reminder.state, name: student.name, days: reminder.daysSinceAnchor, hasReachedCall: reminder.hasReachedCall },
           href,

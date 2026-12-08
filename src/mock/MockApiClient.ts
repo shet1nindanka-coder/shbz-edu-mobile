@@ -26,12 +26,13 @@ import { createSystemClock, type MockClock } from "./clock";
 import { createMockContext, type MockContext } from "./context";
 import { DEFAULT_MOCK_LATENCY, type ForcedError, type MockControlActions, type MockControls } from "./controls";
 import { FIXTURES_REVISION, buildFixtures } from "./fixtures";
+import { createCalls } from "./members/calls";
 import { createContent } from "./members/content";
 import { createDeveloper } from "./members/developer";
 import { createDeveloperAccounts } from "./members/developer-accounts";
-import { createGroupsCallsStats } from "./members/groups-calls-stats";
 import { createPlanner } from "./members/planner";
 import { createShell } from "./members/shell";
+import { createStats } from "./members/stats";
 import { createStudentHomeworkLesson } from "./members/student-homework-lesson";
 import { createStudentStudy } from "./members/student-study";
 import { createTeacherStudents } from "./members/teacher-students";
@@ -154,7 +155,8 @@ const MEMBER_NOT_FOUND: Record<ApiMember, NotFoundErrorCode> = {
   teacherStudents: "studentNotFound",
   accounts: "teacherNotFound",
   planner: "lessonNotFound",
-  groups: "groupNotFound",
+  calls: "studentNotFound",
+  stats: "studentNotFound",
   content: "topicNotFound",
   developer: "topicNotFound",
 };
@@ -169,25 +171,31 @@ const METHOD_NOT_FOUND: Record<string, NotFoundErrorCode> = {
   "teacherStudents.issueHomework": "studentOrNumberNotFound",
   "teacherStudents.cancelHomework": "homeworkNotFound",
   "teacherStudents.setNumberStatus": "studentOrNumberNotFound",
-  "teacherStudents.setNumberStatuses": "studentOrNumberNotFound",
   "teacherStudents.setNumberDeadlines": "studentOrNumberNotFound",
   "teacherStudents.getProgressHistory": "historyNotFound",
-  "planner.getLessonNewForm": "groupNotFound",
-  "planner.createLesson": "groupNotFound",
+  "studentStudy.signUpForLesson": "lessonNotFound",
+  "studentStudy.cancelLessonSignup": "lessonNotFound",
+  "studentStudy.requestToJoinLesson": "lessonNotFound",
+  "studentStudy.withdrawJoinRequest": "lessonNotFound",
+  "studentWork.downloadHomeworkPdf": "homeworkNotFound",
+  "teacherStudents.requestHomeworkAiEdit": "homeworkNotFound",
+  "teacherStudents.getHomeworkAiEdit": "homeworkNotFound",
+  "teacherStudents.downloadHomeworkPdf": "homeworkNotFound",
+  "accounts.listAccounts": "studentNotFound",
+  "planner.getLessonNewForm": "studentNotFound",
+  "planner.getLessonTargets": "studentNotFound",
+  "planner.createLesson": "studentNotFound",
   "planner.saveLessonItems": "participantNotFound",
   "planner.regenerateParticipant": "participantNotFound",
   "planner.setItemResult": "itemNotFound",
-  "planner.getHomeworkPlanNewForm": "groupNotFound",
-  "planner.createHomeworkPlan": "groupNotFound",
+  "planner.getHomeworkPlanNewForm": "studentNotFound",
+  "planner.createHomeworkPlan": "studentNotFound",
   "planner.getHomeworkPlanBoard": "draftNotFound",
   "planner.getHomeworkPlanStatus": "draftNotFound",
   "planner.issueHomeworkPlan": "draftNotFound",
   "planner.deleteHomeworkPlan": "draftNotFound",
-  "groups.setStudentAiProfile": "studentNotFound",
-  "groups.setAttendance": "participantNotFound",
-  "groups.getParentCallHistory": "studentNotFound",
-  "groups.recordParentCall": "studentNotFound",
-  "groups.getStatisticsDrilldown": "studentNotFound",
+  "planner.setAttendance": "participantNotFound",
+  "planner.decideJoinRequest": "joinRequestNotFound",
   "content.getNumber": "numberNotFound",
   "content.saveCondition": "numberNotFound",
   "content.deleteCondition": "numberNotFound",
@@ -483,7 +491,8 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
     teacherStudents: wrapMember("teacherStudents", createTeacherStudents(ctx)),
     accounts: wrapMember("accounts", createDeveloperAccounts(ctx)),
     planner: wrapMember("planner", createPlanner(ctx)),
-    groups: wrapMember("groups", createGroupsCallsStats(ctx)),
+    calls: wrapMember("calls", createCalls(ctx)),
+    stats: wrapMember("stats", createStats(ctx)),
     content: wrapMember("content", createContent(ctx)),
     developer: wrapMember("developer", createDeveloper(ctx)),
   };
@@ -524,7 +533,8 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
     const now = ctx.nowIso();
     store.transaction(() => {
       store.lessons.update(lesson.id, {
-        startsAt: new Date(ctx.now() + MINUTE_MS).toISOString(),
+        // 10 minutes ahead: waiting → entry (opens 5 min before) → live, all while watching.
+        startsAt: new Date(ctx.now() + 10 * MINUTE_MS).toISOString(),
         finishedAt: null,
         startedAt: null,
         status: "PLANNED",

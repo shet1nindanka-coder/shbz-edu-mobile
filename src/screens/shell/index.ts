@@ -4,7 +4,10 @@
 //   <Screen header={<ShellAppBar title={m.shell.tabs.homeworks} />}>                section roots
 //   <Screen header={<DetailAppBar title={…} backTitle={m.shell.tabs.homeworks} />}>  pushed screens
 //   <NotFoundScreen />                       a detail whose entity is gone (404)
-//   <PlannerSegments active="lessons" />     root of the teacher's «занятия» section
+//   <PlannerSegments active="lessons" />     root of the «занятия» section
+//   <ShellAppBar titleNode={<SectionTitleSwitch active="calls.list" />} />   «Ученики · Звонки», «Аккаунты · Звонки»
+//   <SectionSegments active="stats.main" />  «Панель · Журнал · Статистика» (header aside)
+//   <SyncPlaceholderScreen screen="planner.schedule" />   a section not built yet (SYNC-TODO)
 //   <ShellActions />, useStudentStreak(), useNotifications()
 //   (the countdown helpers moved to `@/components/retry-wait`)
 //   export { RouteErrorBoundary as ErrorBoundary }   already done by every route file
@@ -20,6 +23,8 @@ export { NotificationsScreen } from './NotificationsScreen';
 export { NumberSearchScreen } from './NumberSearchScreen';
 export { PlannerSegments, type PlannerSegmentsProps } from './PlannerSegments';
 export { ReminderOpener } from './ReminderOpener';
+export { SectionSegments, SectionTitleSwitch, type SectionSegmentsProps, type SectionTitleSwitchProps } from './SectionSwitch';
+export { SyncPlaceholderScreen, type SyncPlaceholderScreenProps } from './SyncPlaceholderScreen';
 export { RouteErrorBoundary } from './RouteErrorBoundary';
 export { SettingsScreen } from './SettingsScreen';
 export { ShellAppBar, type ShellAppBarProps } from './ShellAppBar';

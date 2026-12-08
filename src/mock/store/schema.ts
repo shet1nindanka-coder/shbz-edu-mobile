@@ -15,7 +15,9 @@ import type {
   HomeworkSubmissionPhoto,
   Lesson,
   LessonAssignmentItem,
+  LessonCoTeacher,
   LessonItemSubmission,
+  LessonJoinRequest,
   LessonParticipant,
   LessonSubmissionPhoto,
   Notification,
@@ -26,9 +28,9 @@ import type {
   SiteSettings,
   SolutionVerdict,
   StoredFile,
-  StudentGroup,
   StudentProfile,
   StudentTopicNumberStatus,
+  TeacherFavoriteStudent,
   Topic,
   TopicHomeworkNumber,
   User,
@@ -59,6 +61,19 @@ export interface MockStoredFile extends StoredFile {
   localUri: string | null;
 }
 
+/** A favorite mark (`TeacherFavoriteStudent`); `id` = `"<teacherId>|<studentId>"` (the site's composite key). */
+export interface MockFavorite extends TeacherFavoriteStudent {
+  id: string;
+}
+
+/** A co-leader of a lesson (`LessonCoTeacher`); `id` = `"<lessonId>|<teacherId>"`. */
+export interface MockCoTeacher extends LessonCoTeacher {
+  id: string;
+}
+
+/** Composite id of a favorite / co-teacher row. */
+export const compositeId = (left: string, right: string): string => `${left}|${right}`;
+
 /** One limiter bucket (the site's `RateLimitBucket` row, plus the in-memory sliding limiter of the login). */
 export interface LimiterBucket {
   /** `"<scope>|<identifier>"`. */
@@ -88,7 +103,11 @@ export type MockJobKind =
   /** CHECKING → DONE / FAILED of a lesson submission. `refId` = `LessonItemSubmission.id`. */
   | "lessonSubmission.finish"
   /** AI plan generation of one participant (lesson or homework draft). `refId` = `LessonParticipant.id`. */
-  | "planGeneration";
+  | "planGeneration"
+  /** AI edit of an issued homework. `refId` = `HomeworkAssignment.id`. */
+  | "homeworkEdit"
+  /** AI portrait of a student. `refId` = student id. */
+  | "studentPortrait";
 
 /**
  * A deferred transition (docs/spec/90-addendum-6.md §5 rule 1). Never a timer callback: jobs are rows of
@@ -167,7 +186,7 @@ export type MockTableRows = {
   users: MockUser;
   sessions: Session;
   profiles: StudentProfile;
-  groups: StudentGroup;
+  favorites: MockFavorite;
   parentCalls: ParentCallLog;
   files: MockStoredFile;
   topics: Topic;
@@ -181,6 +200,8 @@ export type MockTableRows = {
   homeworkCheckPhotos: HomeworkCheckPhoto;
   homeworkCheckResults: HomeworkCheckResult;
   lessons: Lesson;
+  coTeachers: MockCoTeacher;
+  joinRequests: LessonJoinRequest;
   participants: LessonParticipant;
   lessonItems: LessonAssignmentItem;
   submissions: LessonItemSubmission;
@@ -205,18 +226,20 @@ export const TABLE_SCHEMAS: { [K in MockTableName]: TableSchema<MockTableRows[K]
   users: {
     // `User.email` (the login) is unique.
     unique: { email: (row) => row.email },
-    indexes: { teacherId: (row) => row.teacherId, role: (row) => row.role },
+    indexes: { role: (row) => row.role },
   },
   sessions: {
     unique: { token: (row) => row.token },
     indexes: { userId: (row) => row.userId },
   },
   profiles: {
-    // One profile per student; `groupId` on it ⇒ a student belongs to at most one group.
+    // One profile per student.
     unique: { userId: (row) => row.userId },
-    indexes: { groupId: (row) => row.groupId },
   },
-  groups: { indexes: { teacherId: (row) => row.teacherId } },
+  favorites: {
+    unique: { teacherStudent: (row) => pair(row.teacherId, row.studentId) },
+    indexes: { teacherId: (row) => row.teacherId, studentId: (row) => row.studentId },
+  },
   parentCalls: { indexes: { studentId: (row) => row.studentId, teacherId: (row) => row.teacherId } },
   files: { indexes: { uploadedById: (row) => row.uploadedById } },
   topics: {},
@@ -239,7 +262,9 @@ export const TABLE_SCHEMAS: { [K in MockTableName]: TableSchema<MockTableRows[K]
       studentNumber: (row) => pair(row.studentId, row.homeworkNumberId),
     },
   },
-  homeworks: { indexes: { studentId: (row) => row.studentId, topicId: (row) => row.topicId } },
+  homeworks: {
+    indexes: { studentId: (row) => row.studentId, topicId: (row) => row.topicId, issuedById: (row) => row.issuedById },
+  },
   homeworkNumbers: {
     unique: { assignmentNumber: (row) => pair(row.assignmentId, row.homeworkNumberId) },
     indexes: { assignmentId: (row) => row.assignmentId, homeworkNumberId: (row) => row.homeworkNumberId },
@@ -261,7 +286,16 @@ export const TABLE_SCHEMAS: { [K in MockTableName]: TableSchema<MockTableRows[K]
     indexes: { checkId: (row) => row.checkId, homeworkNumberId: (row) => row.homeworkNumberId },
   },
   lessons: {
-    indexes: { teacherId: (row) => row.teacherId, groupId: (row) => row.groupId, topicId: (row) => row.topicId },
+    indexes: { teacherId: (row) => row.teacherId, topicId: (row) => row.topicId },
+  },
+  coTeachers: {
+    unique: { lessonTeacher: (row) => pair(row.lessonId, row.teacherId) },
+    indexes: { lessonId: (row) => row.lessonId, teacherId: (row) => row.teacherId },
+  },
+  joinRequests: {
+    // One request per (lesson, student).
+    unique: { lessonStudent: (row) => pair(row.lessonId, row.studentId) },
+    indexes: { lessonId: (row) => row.lessonId, studentId: (row) => row.studentId },
   },
   participants: {
     unique: { lessonStudent: (row) => pair(row.lessonId, row.studentId) },
@@ -296,7 +330,7 @@ export const MOCK_TABLE_NAMES = Object.keys(TABLE_SCHEMAS) as MockTableName[];
 // ───────────────────────────── singletons and snapshot ─────────────────────────────
 
 /** Bump when a stored shape changes: an older snapshot on the device is then discarded and re-seeded. */
-export const MOCK_STORE_VERSION = 1;
+export const MOCK_STORE_VERSION = 2;
 
 export interface MockMeta {
   version: number;

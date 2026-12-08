@@ -16,12 +16,14 @@ import type {
   ErrorKind,
   HomeworkNumberStatus,
   IsoDateTime,
+  JoinRequestStatus,
   LessonItemResult,
   LessonKind,
   LessonStatus,
   Locale,
   NotificationType,
   ParentCallOutcome,
+  PlanErrorCode,
   PlanErrorRaw,
   ProgressDecisionReason,
   ProgressSource,
@@ -40,8 +42,6 @@ export interface User {
   /** The LOGIN (not necessarily a mailbox). */
   email: string;
   role: UserRole;
-  /** Owner teacher of a STUDENT; null for staff and for unattributed students. */
-  teacherId: string | null;
   createdAt: IsoDateTime;
   updatedAt: IsoDateTime;
 }
@@ -57,23 +57,22 @@ export interface StudentProfile {
   speed: number | null;
   /** Teacher's hint for the AI planner (≤ 300 chars). Never to STUDENT. */
   aiNote: string | null;
+  /** AI summary for «Об ученике» (three short paragraphs). Staff only. */
   aiPortrait: string | null;
   portraitUpdatedAt: IsoDateTime | null;
-  /** A student is in at most one group. */
-  groupId: string | null;
   createdAt: IsoDateTime;
   updatedAt: IsoDateTime;
 }
 
-export interface StudentGroup {
-  id: string;
-  name: string;
-  subject: Subject;
-  /** 1..11 */
-  grade: number | null;
+/**
+ * A teacher's star on a student (students are shared by the platform; favorites only scope the teacher's
+ * lists). Primary key (teacherId, studentId); deleted with either user. A created student lands in the
+ * creator's favorites.
+ */
+export interface TeacherFavoriteStudent {
   teacherId: string;
+  studentId: string;
   createdAt: IsoDateTime;
-  updatedAt: IsoDateTime;
 }
 
 /** Append-only journal of calls to parents. */
@@ -82,7 +81,7 @@ export interface ParentCallLog {
   studentId: string;
   teacherId: string | null;
   outcome: ParentCallOutcome;
-  /** PERSONAL DATA: owning teacher and DEVELOPER only; never logged, never in notifications. */
+  /** PERSONAL DATA: any TEACHER and DEVELOPER only; never to a student, never logged, never in notifications. */
   comment: string | null;
   calledAt: IsoDateTime;
   createdAt: IsoDateTime;
@@ -178,12 +177,30 @@ export interface ProgressStatusEvent {
 
 // ───────────────────────────── homework ─────────────────────────────
 
+/** Stored JSON `HomeworkAssignment.aiEdit` — state of the last AI edit requested by a teacher (lib/homework-edit.ts). Never sent as is. */
+export type HomeworkAiEditState = {
+  status: "pending" | "done" | "failed";
+  requestedAt: IsoDateTime;
+  finishedAt?: IsoDateTime;
+  instruction: string;
+  topicIds: string[];
+  error?: PlanErrorCode;
+  summary?: string | null;
+  removed?: number;
+  added?: number;
+};
+
 export interface HomeworkAssignment {
   id: string;
   studentId: string;
+  /** MAIN topic = the topic of most numbers (`pickMainTopicId`); numbers may come from several topics. */
   topicId: string;
+  /** Own title; null = the label «ДЗ N · Тема» is built when shown. */
   title: string | null;
   deadlineAt: IsoDateTime | null;
+  /** Who issued it (SetNull on delete). A TEACHER may cancel / AI-edit only his own (or a null-issuer) homework. */
+  issuedById: string | null;
+  aiEdit: HomeworkAiEditState | null;
   createdAt: IsoDateTime;
   updatedAt: IsoDateTime;
 }
@@ -251,10 +268,13 @@ export interface LessonPlanParams {
   outputLocale?: Locale;
 }
 
-/** Stored JSON of a kind=HOMEWORK row; never part of any response. */
+/** Stored JSON of a kind=HOMEWORK row; never part of any response. `title` = own title only ("" when auto). */
 export interface HomeworkPlanParams {
   title: string;
-  topicId: string;
+  /** Main topic; null until the first generation sets it. */
+  topicId: string | null;
+  /** Legacy explicit topics (≤ 6, the first is main); [] = the AI resolves topics from the comment. */
+  topicIds: string[];
   deadlineAt: IsoDateTime;
   teacherNote: string;
   sourceLessonId: string | null;
@@ -262,15 +282,23 @@ export interface HomeworkPlanParams {
   outputLocale?: Locale;
 }
 
+/** Personal AI params of one participant, set on the board (lib/lesson-plan.ts); override the lesson's topics and note. */
+export type ParticipantPlanParams = { topicIds: string[]; teacherNote: string; addCount?: number; edit?: true };
+
 /** A lesson plan OR a homework draft, told apart by `kind`. */
 export interface Lesson {
   id: string;
   title: string;
+  /** The title was generated («Математика, суббота 18:00» / «ДЗ · Тема»); recomputed on reschedule / topic. */
+  autoTitle: boolean;
   subject: Subject;
-  teacherId: string;
-  /** null = individual lesson / draft. */
-  groupId: string | null;
-  /** Drafts: exactly one topic. */
+  /** Primary leader; null = no leader (open lesson not taken yet, or its teacher was deleted). Co-leaders: `LessonCoTeacher`. */
+  teacherId: string | null;
+  /** Open lesson with sign-up (kind LESSON only). */
+  isOpen: boolean;
+  /** Seats of an open lesson; null = unlimited. */
+  capacity: number | null;
+  /** Drafts: the main topic (null until the first generation). */
   topicId: string | null;
   /** STORED status; the wire carries `DerivedLessonStatus`. */
   status: LessonStatus;
@@ -294,6 +322,8 @@ export interface LessonParticipant {
   studentId: string;
   attendance: AttendanceStatus;
   speed: number | null;
+  /** Personal AI params from the board; null = the lesson's params. */
+  planParams: ParticipantPlanParams | null;
   /** Drafts: id of the issued `HomeworkAssignment` (no FK — cancelling the homework keeps the draft). */
   issuedAssignmentId: string | null;
   issuedAt: IsoDateTime | null;
@@ -339,6 +369,23 @@ export interface LessonItemSubmission {
   error: string | null;
   submittedAt: IsoDateTime;
   checkedAt: IsoDateTime | null;
+}
+
+/** A second leader of a lesson; order of joining = `createdAt`. Unique (lessonId, teacherId). */
+export interface LessonCoTeacher {
+  lessonId: string;
+  teacherId: string;
+  createdAt: IsoDateTime;
+}
+
+/** A student asking to join an open lesson that has already started. Unique (lessonId, studentId). */
+export interface LessonJoinRequest {
+  id: string;
+  lessonId: string;
+  studentId: string;
+  status: JoinRequestStatus;
+  createdAt: IsoDateTime;
+  decidedAt: IsoDateTime | null;
 }
 
 /** At most 3 per submission. */

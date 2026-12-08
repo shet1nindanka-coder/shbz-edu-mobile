@@ -93,8 +93,23 @@ export const LIMITS = {
   aiPlanSummaryMaxLength: 400,
   /** `StudentProfile.aiNote` */
   aiNoteMaxLength: 300,
-  /** Changes in one `setNumberStatuses` call. */
-  numberStatusesBatch: { min: 1, max: 100 },
+  /** Open lessons: seats 1..30, default 10. */
+  openLessonCapacity: { min: 1, max: 30, default: 10 },
+  /** `MAX_LESSON_LEADERS` — leaders of one lesson set by the developer. */
+  maxLessonLeaders: 10,
+  /** Instruction of an AI edit of an issued homework. */
+  homeworkEditInstructionMaxLength: 500,
+  /** `?show=` paging (R12): students / accounts / lesson targets 30..300 step 30, journal 50..500 step 50. */
+  studentListShow: { min: 30, max: 300, step: 30 },
+  journalShow: { min: 50, max: 500, step: 50 },
+  /** People search inside lists (`q`). */
+  listSearchMaxLength: 80,
+  journalSearchMaxLength: 100,
+  journalExportMaxRows: 20000,
+  /** Solution photos: frames above this are rejected before decoding; long side and JPEG quality after re-encode. */
+  photoMaxDecodedPixels: 60_000_000,
+  photoMaxSide: 2560,
+  photoJpegQuality: 0.88,
 
   /** Calendar days (Moscow) since the anchor. */
   parentCallDueDays: 30,
@@ -107,7 +122,6 @@ export const LIMITS = {
 
   progressHistoryPageSize: 20,
   notificationsReturned: 20,
-  journalPageSize: 50,
   journalDays: { min: 0, max: 365, default: 7 },
   /** Homework checks shown in review (newest per assignment); retention keeps 50 completed per student. */
   homeworkChecksInReview: 15,
@@ -158,12 +172,30 @@ export const HIGHLIGHT_FLASH_MS = 1500;
 /** Fixed 24-hour window aligned to 00:00 UTC (03:00 Moscow) — not a rolling window. */
 export const AI_BUDGET_WINDOW_MS = 86_400_000;
 
-/** The three school-wide daily AI budgets: limiter scope → the setting that holds its limit. */
+/**
+ * The four school-wide daily AI budgets (91-sync-developer C5): limiter scope → the setting its limit derives
+ * from. Read the limit with `aiBudgetLimit` — the portraits budget is half of the plan budget (at least 10).
+ */
 export const AI_BUDGETS = {
   "api:homework-checks:global": "aiDailyLimit",
   "api:lesson-checks:global": "lessonCheckDailyLimit",
   "api:ai-plans:global": "aiPlanDailyLimit",
+  "api:ai-portraits:global": "aiPlanDailyLimit",
 } as const satisfies Record<string, keyof SiteSettings>;
+
+/** Panel key of each budget scope (`AI_BUDGET_KEYS` order). */
+export const AI_BUDGET_KEY_BY_SCOPE = {
+  "api:homework-checks:global": "homeworkChecks",
+  "api:lesson-checks:global": "lessonChecks",
+  "api:ai-plans:global": "plans",
+  "api:ai-portraits:global": "portraits",
+} as const satisfies Record<keyof typeof AI_BUDGETS, "homeworkChecks" | "lessonChecks" | "plans" | "portraits">;
+
+/** The live limit of a budget; portraits = `portraitDailyLimit(aiPlanDailyLimit)` = max(10, floor(limit / 2)). */
+export function aiBudgetLimit(scope: keyof typeof AI_BUDGETS, settings: Pick<SiteSettings, (typeof AI_BUDGETS)[keyof typeof AI_BUDGETS]>): number {
+  const base = settings[AI_BUDGETS[scope]];
+  return scope === "api:ai-portraits:global" ? Math.max(10, Math.floor(base / 2)) : base;
+}
 
 export const AI_QUEUES = {
   /** Waiting checks (homework + lesson) → `503 queueFull`, `retryAfterSeconds: 120`. */
@@ -226,6 +258,8 @@ export const RATE_LIMITS = {
   // Plus the school-wide budget "api:homework-checks:global".
   "api:homework-checks": { limit: { setting: "aiPerStudentHourlyLimit", default: 10 }, windowSeconds: 3600, window: "fixed", per: "user", methods: ["studentWork.startHomeworkCheck"] },
   "api:homework-check-status": { limit: 120, windowSeconds: 60, window: "fixed", per: "user", methods: ["studentWork.getLatestHomeworkCheck"] },
+  "api:lesson-signups": { limit: 30, windowSeconds: 60, window: "fixed", per: "user", methods: ["studentStudy.signUpForLesson", "studentStudy.cancelLessonSignup"] },
+  "api:lesson-join-requests": { limit: 30, windowSeconds: 60, window: "fixed", per: "user", methods: ["studentStudy.requestToJoinLesson", "studentStudy.withdrawJoinRequest"] },
   "api:lesson-join": { limit: 30, windowSeconds: 60, window: "fixed", per: "user", methods: ["studentWork.joinLesson"] },
   // Plus the school-wide budget "api:lesson-checks:global".
   "api:lesson-checks": { limit: { setting: "lessonCheckPerStudentHourlyLimit", default: 30 }, windowSeconds: 3600, window: "fixed", per: "user", methods: ["studentWork.submitLessonItem"] },
@@ -234,11 +268,17 @@ export const RATE_LIMITS = {
   "create-student": { limit: 20, windowSeconds: 600, window: "fixed", per: "user", methods: ["teacherStudents.createStudent"] },
   "reset-student-password": { limit: 20, windowSeconds: 600, window: "fixed", per: "user", methods: ["teacherStudents.resetStudentPassword"] },
   "api:teacher-homeworks": { limit: 120, windowSeconds: 60, window: "fixed", per: "user", methods: ["teacherStudents.issueHomework", "teacherStudents.cancelHomework"] },
-  "api:teacher-number-status": { limit: 240, windowSeconds: 60, window: "fixed", per: "user", methods: ["teacherStudents.setNumberStatus", "teacherStudents.setNumberStatuses"] },
+  "api:teacher-number-status": { limit: 240, windowSeconds: 60, window: "fixed", per: "user", methods: ["teacherStudents.setNumberStatus"] },
   "api:student-deadlines": { limit: 240, windowSeconds: 60, window: "fixed", per: "user", methods: ["teacherStudents.setNumberDeadlines"] },
   "api:progress-history": { limit: 90, windowSeconds: 60, window: "fixed", per: "user", methods: ["teacherStudents.getProgressHistory"] },
-  // 5 / 5 min, shared by the student report and the group attendance PDF; at most 2 exports in flight.
-  "api:pdf-export": { limit: 5, windowSeconds: 300, window: "fixed", per: "user", methods: ["teacherStudents.downloadStudentReport", "groups.downloadGroupAttendancePdf"] },
+  // 5 / 5 min for the weekly student report; at most 2 exports in flight.
+  "api:pdf-export": { limit: 5, windowSeconds: 300, window: "fixed", per: "user", methods: ["teacherStudents.downloadStudentReport"] },
+  "api:favorite-students": { limit: 120, windowSeconds: 60, window: "fixed", per: "user", methods: ["teacherStudents.setStudentFavorite"] },
+  // Starting a portrait additionally draws on the school-wide budget "api:ai-portraits:global".
+  "api:student-portrait": { limit: 30, windowSeconds: 60, window: "fixed", per: "user", methods: ["teacherStudents.requestStudentPortrait"] },
+  // Plus the school-wide budget "api:ai-plans:global".
+  "api:homework-ai-edit": { limit: 10, windowSeconds: 60, window: "fixed", per: "user", methods: ["teacherStudents.requestHomeworkAiEdit"] },
+  "homework-pdf": { limit: 30, windowSeconds: 60, window: "fixed", per: "user", methods: ["teacherStudents.downloadHomeworkPdf", "studentWork.downloadHomeworkPdf"] },
 
   "create-account": { limit: 20, windowSeconds: 600, window: "fixed", per: "user", methods: ["accounts.createAccount"] },
   "reset-teacher-password": { limit: 20, windowSeconds: 600, window: "fixed", per: "user", methods: ["accounts.resetTeacherPassword"] },
@@ -256,9 +296,13 @@ export const RATE_LIMITS = {
   "api:homework-plan": { limit: 10, windowSeconds: 60, window: "fixed", per: "user", methods: ["planner.createHomeworkPlan"] },
   "api:homework-plan#issue-delete": { limit: 30, windowSeconds: 60, window: "fixed", per: "user", methods: ["planner.issueHomeworkPlan", "planner.deleteHomeworkPlan"] },
 
-  "api:lesson-attendance": { limit: 240, windowSeconds: 60, window: "fixed", per: "user", methods: ["groups.setAttendance"] },
-  "api:parent-calls": { limit: 60, windowSeconds: 60, window: "fixed", per: "user", methods: ["groups.recordParentCall"] },
-  "api:statistics-drilldown": { limit: 120, windowSeconds: 60, window: "fixed", per: "user", methods: ["groups.getStatisticsDrilldown"] },
+  "api:lesson-attendance": { limit: 240, windowSeconds: 60, window: "fixed", per: "user", methods: ["planner.setAttendance"] },
+  "api:open-lessons": { limit: 30, windowSeconds: 60, window: "fixed", per: "user", methods: ["planner.createOpenLesson"] },
+  "api:lesson-lead": { limit: 60, windowSeconds: 60, window: "fixed", per: "user", methods: ["planner.takeLessonLead", "planner.releaseLessonLead", "planner.setLessonLeaders"] },
+  "api:lesson-join-decisions": { limit: 120, windowSeconds: 60, window: "fixed", per: "user", methods: ["planner.decideJoinRequest"] },
+  "api:parent-calls": { limit: 60, windowSeconds: 60, window: "fixed", per: "user", methods: ["calls.recordParentCall"] },
+  "api:statistics-drilldown": { limit: 120, windowSeconds: 60, window: "fixed", per: "user", methods: ["stats.getStatisticsDrilldown"] },
+  "journal-export": { limit: 10, windowSeconds: 60, window: "fixed", per: "user", methods: ["developer.exportJournal"] },
 
   "api:topic-conditions": { limit: 120, windowSeconds: 60, window: "fixed", per: "user", methods: ["content.getTopicConditions"] },
   "api:topics-create": { limit: 12, windowSeconds: 60, window: "fixed", per: "user", methods: ["content.createTopic"] },

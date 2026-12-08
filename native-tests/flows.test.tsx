@@ -71,39 +71,6 @@ describe('teacher forms', () => {
     expect(hasTestId(app, 'call-history-list')).toBe(true);
   });
 
-  it('creates a group, renames it and adds a member', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/groups' });
-    await tap(app, '#groups-create');
-    await fill(app, '#group-create-name', '9Б геометрия');
-    await fill(app, '#group-create-grade', '9');
-    await tap(app, '#group-create-submit');
-    expect(app.path()).toMatch(/^\/teacher\/groups\/grp_/);
-    await tap(app, '#group-member-add');
-    await fill(app, '#member-add-search', 'тим');
-    await tap(app, '#member-add-usr_timur');
-    await tap(app, '#group-menu');
-    await tap(app, '#group-menu-rename');
-    await fill(app, '#group-rename-name', '9Б геометрия (вечер)');
-    await tap(app, '#group-rename-submit');
-    for (const tab of ['tab:Статистика', 'tab:Посещаемость', 'tab:Занятия', 'tab:Участники']) await tap(app, tab);
-  });
-
-  it('marks attendance and edits the AI profile of a group member', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/groups/grp_8a' });
-    await tap(app, '#member-ai-toggle-usr_artem');
-    await fill(app, '#member-note-usr_artem', 'Любит задачи на графики, спешит в вычислениях.');
-    await tap(app, 'tab:Посещаемость');
-    await tap(app, '#attendance-cell-les_g4-usr_artem');
-    await tap(app, '#attendance-cell-les_g4-usr_artem');
-    await tap(app, 'radio:По занятиям');
-    await tap(app, '#attendance-mark-usr_artem-LATE');
-    await tap(app, '#attendance-lesson-select');
-    await tap(app, '#group-attendance-pdf'); // the periods of the report are in a sheet
-    await tap(app, '#group-attendance-pdf-30d');
-    await tap(app, 'tab:Статистика');
-    await tap(app, '#group-statistics-row-usr_artem');
-  });
-
   it('assigns a homework: topic, numbers, deadline, title', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_timur/assign' });
     await tap(app, '#assign-submit'); // nothing chosen yet

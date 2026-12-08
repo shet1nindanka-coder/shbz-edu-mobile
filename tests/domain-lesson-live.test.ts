@@ -63,6 +63,23 @@ test("computeIdleLevel: ступени простоя считаются от п
   });
 });
 
+test("computeIdleLevel: после конца урока по расписанию (время на досдачу) простой не считается", () => {
+  const base = { lessonStartedAt: NOW - 60 * MINUTE, lastActivityAt: NOW - 20 * MINUTE, warnMinutes: 8, alertMinutes: 15 };
+
+  assert.deepEqual(computeIdleLevel({ ...base, lessonEndsAt: NOW + MINUTE }, NOW), { level: "alert", idleMinutes: 20 });
+  assert.deepEqual(computeIdleLevel({ ...base, lessonEndsAt: NOW }, NOW), { level: "ok", idleMinutes: 0 });
+  assert.deepEqual(computeIdleLevel({ ...base, lessonEndsAt: null }, NOW), { level: "alert", idleMinutes: 20 });
+});
+
+test("computeIdleLevel: до начала урока (вход открыт заранее) простоя нет", () => {
+  const result = computeIdleLevel(
+    { lastActivityAt: null, lessonStartedAt: NOW + 3 * MINUTE, warnMinutes: 8, alertMinutes: 15 },
+    NOW
+  );
+
+  assert.deepEqual(result, { level: "ok", idleMinutes: 0 });
+});
+
 test("computeIdleLevel: без действий якорь — начало урока", () => {
   const result = computeIdleLevel(
     { lastActivityAt: null, lessonStartedAt: NOW - 10 * MINUTE, warnMinutes: 8, alertMinutes: 15 },
@@ -114,4 +131,12 @@ test("decideEndOfLessonResult: не сдавал — SKIPPED, сдавал бе�
   assert.equal(decideEndOfLessonResult({ currentResult: "NOT_SOLVED", hasSubmission: true }), null);
   // Сдача ещё в очереди проверки — итог поставит вердикт, не закрытие урока.
   assert.equal(decideEndOfLessonResult({ currentResult: null, hasSubmission: true, hasPendingCheck: true }), null);
+});
+
+test("лимит размера сдачи на клиенте равен серверному лимиту загрузки", async () => {
+  const { LESSON_SUBMISSION_MAX_TOTAL_BYTES } = await import("@/domain/lesson-live");
+  const { MAX_UPLOAD_SIZE_BYTES } = await import("@/domain/upload-validation");
+
+  // Клиент проверяет размер до отправки; разойдись лимиты — ученик получил бы отказ без текста.
+  assert.equal(LESSON_SUBMISSION_MAX_TOTAL_BYTES, MAX_UPLOAD_SIZE_BYTES);
 });

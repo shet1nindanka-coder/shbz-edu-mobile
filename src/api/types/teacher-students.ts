@@ -1,11 +1,14 @@
 /**
- * Teacher: home, students, homework review / assign, progress history (owner spec 04).
- * Source: docs/spec/00-unified-contract.md §1.4.4.
+ * Teacher: home, students, «Об ученике», homework review / assign / AI edit, progress history (owner spec 04).
+ * Source: docs/spec/00-unified-contract.md §1.4.4 as changed by 91-sync-teacher-students.md §3.2 and
+ * 92-sync-contract.md. Students are shared by the platform: any TEACHER sees any student.
  */
 import type {
   DerivedLessonStatus,
+  ErrorKind,
   HomeworkNumberStatus,
   IsoDateTime,
+  PlanErrorCode,
   PlanErrorRaw,
   ProgressDecisionReason,
   ProgressSource,
@@ -15,31 +18,108 @@ import type {
 import type { ComposeBoardTopic, LessonBoardItem } from "./planner";
 import type { AttachedPhoto, PhotoRef } from "./shared";
 
-// ───────────────────────────── home and students list ─────────────────────────────
+// ───────────────────────────── home ─────────────────────────────
 
-/** `GET /teacher/home`. */
-export type TeacherHomeSummary = {
-  stats: { totalTopics: number; totalNumbers: number; totalStudents: number; totalFiles: number; totalMarked: number };
-  /** Parent-call reminders of own students (also `GET /teacher/parent-calls/counts`). */
-  calls: { due: number; overdue: number };
+/** One row of the «Ученики» pulse of the teacher home (`getTeacherStudentsPulse`). */
+export type StudentPulseRow = {
+  id: string;
+  name: string;
+  redCount: number;
+  /** Last `ProgressStatusEvent`; null = never active. Relative days are computed on the client (device zone). */
+  lastActiveAt: IsoDateTime | null;
+  /** Numbers solved in the last 7 days. */
+  solved7: number;
+  streak: number;
+  /** A not-yet-started lesson of this student today (device day), else null. */
+  lessonAt: IsoDateTime | null;
 };
 
-export type TeacherStudentListItem = {
+/** «Требует внимания» — a student row (`summarizeStudentAttention`). */
+export type StudentAttentionItem = {
+  kind: "student";
+  id: string;
+  name: string;
+  level: "danger" | "warn" | "none";
+  reason: "overdue" | "review" | "red";
+  /** `days` = Moscow calendar days overdue (the ordering rule); `deadlineAt` lets the client show device-zone days. */
+  overdue: { count: number; days: number; deadlineAt: IsoDateTime; topicTitle: string; solved: number; total: number } | null;
+  review: number;
+  /** Set when the doubts come from a lesson: the row opens that lesson board. */
+  reviewLessonId: string | null;
+  red: number;
+  inProgress: number;
+};
+
+/** «Требует внимания» — the one parent-calls row over the focus students (absent when nothing is due). */
+export type CallsAttentionItem = { kind: "calls"; level: "danger" | "warn"; due: number; overdue: number; names: string[] };
+
+/** `GET /teacher/home`. Focus set = favorites ∪ students of led / co-led lessons now … +7 days. */
+export type TeacherHomeSummary = {
+  stats: { totalTopics: number; totalNumbers: number; totalFiles: number };
+  /** `rows` ≤ 8 (`PULSE_LIMIT`), sorted by `sortStudentsPulse`; `total` = focus students. */
+  pulse: { total: number; rows: StudentPulseRow[] };
+  /** Sorted by `compareAttention`. */
+  attention: (StudentAttentionItem | CallsAttentionItem)[];
+};
+
+// ───────────────────────────── students list (scope, search, filters, portions) ─────────────────────────────
+
+/** «★ Избранные» | «Все ученики». Legacy `mine` reads as `favorites`. */
+export type StudentListScope = "favorites" | "all";
+/** `active` — a progress event in the last 7 days; `inactive` — none in the last 14 days. */
+export type StudentActivityFilter = "active" | "inactive";
+/** Has / has no homework with `deadlineAt >= now`. */
+export type StudentHomeworkFilter = "has" | "none";
+export type StudentListSort = "name" | "new";
+
+/** Same keys as the site URL; omitted = default. A non-empty `q` searches the whole platform (scope "all"). */
+export type StudentListQuery = {
+  scope?: StudentListScope;
+  /** ≤ 80 chars after normalisation; every word must match the name (ё → е) or the login, keyboard layouts too. */
+  q?: string;
+  /** Portion size: 30 by default, +30 per «Показать ещё», clamped to 30..300. */
+  show?: number;
+  activity?: StudentActivityFilter;
+  hw?: StudentHomeworkFilter;
+  sort?: StudentListSort;
+};
+
+export type StudentScopeCounts = { favorites: number; all: number };
+
+export type TeacherStudentRow = {
   id: string;
   name: string;
   /** The login. */
   email: string;
-  greenCount: number;
-  yellowCount: number;
-  redCount: number;
-  /** green + yellow + red */
-  markedCount: number;
-  /** green + yellow */
-  solvedCount: number;
+  /** Starred by the viewer. */
+  favorite: boolean;
+  /** Last `ProgressStatusEvent.createdAt`. */
+  lastActiveAt: IsoDateTime | null;
+  /** Nearest homework `deadlineAt >= now`. */
+  homeworkDueAt: IsoDateTime | null;
 };
 
-/** `POST /teacher/students`. `name` ≤ 120, `login` ≤ 254, `password` per the password policy. */
-export type StudentCreateInput = { name: string; login: string; password: string };
+/** `GET /teacher/students?scope&q&show&activity&hw&sort` (TEACHER). */
+export type TeacherStudentsPage = {
+  /** The resolved scope. */
+  scope: StudentListScope;
+  counts: StudentScopeCounts;
+  /** The normalised query ("" = none). */
+  query: string;
+  /** Rows matching scope + search + filters (before slicing). */
+  total: number;
+  /** ≤ show. */
+  students: TeacherStudentRow[];
+  /** The next `show` for «Показать ещё»; null = all shown or the 300 cap. */
+  nextShow: number | null;
+};
+
+/**
+ * `POST /teacher/students`. `name` ≤ 120 («Имя Фамилия», `composeStudentName`), `login` ≤ 254, `password` per
+ * the policy. `loginAuto: true` = the login was suggested, not typed: a taken login becomes `base2`, `base3`…
+ */
+export type StudentCreateInput = { name: string; login: string; password: string; loginAuto?: boolean };
+/** `email` = the FINAL login (possibly numbered). The student lands in the creator's favorites. */
 export type CreatedStudent = { id: string; name: string; email: string };
 
 export type TeacherStudentHeader = { id: string; name: string; email: string; createdAt: IsoDateTime };
@@ -48,6 +128,104 @@ export type StudentCardResponse = { student: TeacherStudentHeader; activeHomewor
 
 /** Body of the two password-reset endpoints (student, teacher). */
 export type ResetPasswordRequest = { password: string };
+
+/** `PATCH /teacher/students/{studentId}/ai-profile`. Full overwrite: speed integer 1..10 or null; aiNote ≤ 300 or null. */
+export type AiProfileRequest = { speed: number | null; aiNote: string | null };
+export type AiProfileResponse = { studentId: string; speed: number | null; aiNote: string | null };
+
+// ───────────────────────────── «Об ученике» ─────────────────────────────
+
+export type OverviewHomeworkState = "done" | "partial" | "untouched";
+
+/** Facts of `buildStudentOverview` (instants instead of "N days ago"; `weak.notes` is never sent). */
+export type StudentOverviewDto = {
+  isEmpty: boolean;
+  current: {
+    /** ≤ 4 */
+    topics: {
+      id: string;
+      title: string;
+      total: number;
+      green: number;
+      yellow: number;
+      red: number;
+      solvedPercent: number;
+      lastActivityAt: IsoDateTime | null;
+      workingLevel: number | null;
+      maxSolvedLevel: number | null;
+    }[];
+    /** ≤ 3 */
+    lessons: {
+      title: string | null;
+      date: IsoDateTime;
+      topics: string[];
+      total: number;
+      solved: number;
+      partial: number;
+      notSolved: number;
+      skipped: number;
+      unmarked: number;
+    }[];
+    /** ≤ 3 */
+    homeworks: {
+      topic: string | null;
+      issuedAt: IsoDateTime;
+      deadlineAt: IsoDateTime | null;
+      total: number;
+      green: number;
+      yellow: number;
+      red: number;
+      untouched: number;
+      state: OverviewHomeworkState;
+      overdue: boolean;
+    }[];
+  };
+  level: {
+    speed: number | null;
+    green: number;
+    yellow: number;
+    red: number;
+    cleanPercent: number | null;
+    /** 4 weeks, old → current (Moscow week buckets). */
+    solvedByWeek: number[];
+    weekStarts: IsoDateTime[];
+    solvedLast7Days: number;
+    solvedLast30Days: number;
+    lessonAverage: { total: number; solved: number; lessons: number } | null;
+  };
+  weak: {
+    /** ≤ 4; the photo group (UNREADABLE, NOT_FOUND, CROPPED) is never a mistake. */
+    mistakes: { kind: ErrorKind; count: number }[];
+    /** ≤ 3 */
+    errorTopics: { topic: string; count: number }[];
+    /** ≤ 5 */
+    redTopics: { id: string; title: string; red: number }[];
+    lessonNotSolved: number;
+  };
+  discipline: {
+    attendance: { present: number; late: number; absent: number; excused: number; total: number };
+    homework: { total: number; done: number; partial: number; untouched: number; overdue: number };
+    /** Moscow days with activity among the last 30. */
+    activeDays30: number;
+    lastActivityAt: IsoDateTime | null;
+  };
+};
+
+/** AI summary state. An outdated portrait (written before `PORTRAIT_RULES_SINCE`) arrives as nulls. */
+export type StudentPortraitStatus = { portrait: string | null; updatedAt: IsoDateTime | null; pending: boolean; failed: boolean };
+
+/** `GET /teacher/students/{studentId}/overview` (TEACHER). */
+export type StudentOverviewResponse = {
+  student: { id: string; name: string };
+  overview: StudentOverviewDto;
+  speed: number | null;
+  aiNote: string | null;
+  portrait: StudentPortraitStatus;
+  /** `aiAvailable && portraitNeedsRefresh(...)` — the screen requests one automatic refresh. */
+  portraitNeedsRefresh: boolean;
+  /** `SiteSettings.aiEnabled`. */
+  aiAvailable: boolean;
+};
 
 // ───────────────────────────── homework review ─────────────────────────────
 
@@ -77,6 +255,9 @@ export type TeacherHomeworkCheck = {
 export type TeacherHomeworkNumber = {
   homeworkNumberId: string;
   number: string;
+  /** The number's own topic (notes and statuses are keyed by it). */
+  topicId: string;
+  topicTitle: string;
   conditionLatex: string | null;
   answerLatex: string | null;
   status: HomeworkNumberStatus | null;
@@ -84,17 +265,48 @@ export type TeacherHomeworkNumber = {
   note: string;
 };
 
+/** A photo of the homework gallery. */
+export type HomeworkPhotoRef = { fileId: string; originalName: string };
+
+/** `buildHomeworkPhotoGallery`: `pending` = attached now; `checked` = batches per check (newest first); `total` = all. */
+export type HomeworkPhotoGallery = {
+  pending: HomeworkPhotoRef[];
+  checked: { checkId: string; sentAt: IsoDateTime; status: SolutionCheckStatus; photos: HomeworkPhotoRef[] }[];
+  total: number;
+};
+
+/** `toHomeworkAiEditView` — the last AI edit as the card shows it (hidden an hour after it finished). */
+export type HomeworkAiEditView = {
+  status: "pending" | "done" | "failed";
+  requestedAt: IsoDateTime;
+  instruction: string;
+  error: PlanErrorCode | null;
+  summary: string | null;
+  removed: number;
+  added: number;
+  /** A pending edit is suspiciously old: a new request is accepted. */
+  canRetry: boolean;
+};
+
 export type TeacherHomeworkAssignment = {
   id: string;
   title: string | null;
+  /** Order among the student's homeworks of the MAIN topic. */
   orderInTopic: number;
+  /** Main topic. */
   topicId: string;
+  mainTopicTitle: string;
+  /** All topics, main first, joined with ", ". */
   topicTitle: string;
   deadlineAt: IsoDateTime | null;
   createdAt: IsoDateTime;
   numbers: TeacherHomeworkNumber[];
-  /** Attached now, not yet consumed by a DONE check. */
+  /** Attached now, not yet consumed by a DONE check. Show `photoGallery`, never `photos` alone. */
   photos: AttachedPhoto[];
+  photoGallery: HomeworkPhotoGallery;
+  /** DEVELOPER: true; TEACHER: he issued it, or nobody is recorded as the issuer. Gates cancel and AI edit. */
+  canCancel: boolean;
+  aiEdit: HomeworkAiEditView | null;
   /** Newest first, ≤ 15. */
   checks: TeacherHomeworkCheck[];
   latestCheck: TeacherHomeworkCheck | null;
@@ -112,6 +324,8 @@ export type TeacherHomeworkAssignment = {
 export type TeacherStudentHomeworks = {
   assignmentsEnabled: boolean;
   notesEnabled: boolean;
+  /** `aiEnabled && homeworkPlanEnabled` — «Изменить с ИИ» is offered. */
+  aiEditAvailable: boolean;
   assignments: TeacherHomeworkAssignment[];
 };
 
@@ -125,10 +339,11 @@ export type AssignBoardTopic = Omit<ComposeBoardTopic, "numbers"> & {
 /** `GET /teacher/students/{studentId}/assign-board`. */
 export type AssignBoardResponse = { deadlinesEnabled: boolean; topics: AssignBoardTopic[] };
 
-/** `POST /teacher/homeworks`. */
+/** `POST /teacher/homeworks`. Numbers may span topics; the server picks the main topic. */
 export type IssueHomeworkRequest = {
   studentId: string;
-  topicId: string;
+  /** Legacy; ignored (the app never sends it). */
+  topicId?: string;
   homeworkNumberIds: string[];
   deadlineAt: IsoDateTime;
   title?: string;
@@ -147,17 +362,13 @@ export type SetNumberStatusResponse = {
   decision: "changed" | "reaffirmed";
 };
 
-/** `POST /teacher/students/{studentId}/number-statuses`. 1..100 changes, one transaction, one history event per item. */
-export type SetNumberStatusesRequest = { changes: { homeworkNumberId: string; status: HomeworkNumberStatus | null }[] };
-export type SetNumberStatusesResponse = { results: { homeworkNumberId: string; status: HomeworkNumberStatus | null }[] };
-
 /** `PUT /teacher/students/{studentId}/deadlines`. `deadlineAt: null` clears. No screen calls it in v1. */
 export type SetDeadlinesRequest = { topicId: string; homeworkNumberIds: string[]; deadlineAt: IsoDateTime | null };
 export type SetDeadlinesResponse = { deadlineAt: IsoDateTime | null; homeworkNumberIds: string[] };
 
 // ───────────────────────────── progress history ─────────────────────────────
 
-/** Where a history entry came from. `kind: "homework"` is never sent to a DEVELOPER. */
+/** Where a history entry came from. `lesson` only when the viewer leads / co-leads it (DEVELOPER: any); `homework` never to a DEVELOPER. */
 export type ProgressHistoryReference =
   | { kind: "lesson"; lessonId: string }
   | { kind: "homework"; assignmentId: string };
@@ -188,7 +399,7 @@ export type ProgressHistoryPage = {
 
 // ───────────────────────────── student card: lessons tab ─────────────────────────────
 
-/** One lesson of `GET /teacher/students/{studentId}/lessons` (`createdAt` desc). */
+/** One lesson of `GET /teacher/students/{studentId}/lessons` (`createdAt` desc) — lessons the viewer leads or co-leads. */
 export type TeacherStudentLesson = {
   /** `lessonId` */
   id: string;
@@ -199,7 +410,6 @@ export type TeacherStudentLesson = {
   durationMinutes: number;
   createdAt: IsoDateTime;
   startsAt: IsoDateTime | null;
-  groupName: string | null;
   /** `!planGeneratedAt && !planError` — AI plan generation is still running for this participant. */
   planPending: boolean;
   planError: PlanErrorRaw;

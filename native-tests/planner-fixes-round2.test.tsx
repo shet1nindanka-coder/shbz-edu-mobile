@@ -29,24 +29,6 @@ async function call<T>(app: AppHandle, request: () => Promise<T>): Promise<T> {
 const waitLines = (app: AppHandle) => (visibleText(app).match(/Повторить можно через/g) ?? []).length;
 
 describe('group rename answered 404 (#104)', () => {
-  it('leaves the deleted group for the list, which says the group is gone', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/groups' });
-    await tap(app, '#group-open-grp_empty');
-    expect(app.path()).toContain('/teacher/groups/grp_empty');
-    await tap(app, '#group-menu');
-    await tap(app, '#group-menu-rename');
-    await app.settle();
-    expect(await fill(app, '#group-rename-name', 'Новое имя')).toBe(true);
-    const rename = jest.spyOn(app.runtime.api.groups, 'renameGroup');
-    arm(app, 'groups.renameGroup', 'notFound');
-    await tap(app, '#group-rename-submit');
-    await app.settle();
-    expect(rename).toHaveBeenCalledTimes(1);
-    expect(app.path()).toBe('/teacher/groups');
-    expect(hasTestId(app, 'group-rename-sheet')).toBe(false);
-    expect(byTestId(app, 'groups-notice')).not.toBeNull();
-    expect(visibleText(app)).toContain('Группа не найдена — возможно, её уже удалили.');
-  });
 });
 
 describe('a cool-down keeps its reason on screen for as long as the control is locked (#105)', () => {
@@ -113,7 +95,7 @@ describe('a cool-down keeps its reason on screen for as long as the control is l
     expect(records().length).toBeGreaterThan(1);
     await app.rntl.fireEvent.press(records()[0]);
     await app.settle();
-    arm(app, 'groups.recordParentCall', 'rateLimited');
+    arm(app, 'calls.recordParentCall', 'rateLimited');
     await tap(app, '#call-record-save');
     await app.settle();
     expect(hasTestId(app, 'call-record-error')).toBe(true);
@@ -132,10 +114,10 @@ describe('a cool-down keeps its reason on screen for as long as the control is l
 
 describe('statistics: a failed timeline filter change (#107, #108)', () => {
   it('keeps the page and the picker, goes back to the filter that loaded and says why', async () => {
-    const app = await visit({ as: DEV, url: '/developer/statistics' });
+    const app = await visit({ as: DEV, url: '/developer/panel/statistics' });
     expect(hasTestId(app, 'stats-timeline-student')).toBe(true);
     // The query retries once on its own: both reads fail.
-    arm(app, 'groups.getStatisticsProgress', 'serviceUnavailable', 3);
+    arm(app, 'stats.getStatisticsProgress', 'serviceUnavailable', 3);
     await tap(app, '#stats-timeline-student');
     await app.settle();
     const options = app.screen.queryAllByTestId(/^stats-timeline-student-option-usr_/);
@@ -149,7 +131,7 @@ describe('statistics: a failed timeline filter change (#107, #108)', () => {
     expect(visibleText(app)).toContain('Сервис временно недоступен');
 
     // The filter can be picked again and loads once the server answers.
-    const progress = jest.spyOn(app.runtime.api.groups, 'getStatisticsProgress');
+    const progress = jest.spyOn(app.runtime.api.stats, 'getStatisticsProgress');
     await tap(app, '#stats-timeline-student');
     await app.settle();
     const again = app.screen.queryAllByTestId(/^stats-timeline-student-option-usr_/);
@@ -188,23 +170,6 @@ const asTablet = () => {
 describe('deleting a lesson from the list (#117)', () => {
   // A phone list has no row actions any more (the delete lives on the board); a tablet keeps the delete
   // next to the list, in the panel of the selected lesson.
-  it('refreshes the group attendance table and statistics, like the board delete', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/lessons', arrange: asTablet });
-    const invalidate = jest.spyOn(app.queryClient, 'invalidateQueries');
-    const remove = jest.spyOn(app.runtime.api.planner, 'deleteLesson');
-    const row = app.screen.queryAllByTestId(/^lesson-open-/)[0];
-    expect(row).toBeDefined();
-    await app.rntl.fireEvent.press(row);
-    await app.settle();
-    await tap(app, '#lesson-detail-delete');
-    await app.settle();
-    await tap(app, 'button:Да, удалить');
-    await app.settle();
-    expect(remove).toHaveBeenCalledTimes(1);
-    expect(app.path()).toBe('/teacher/lessons');
-    const keys = invalidate.mock.calls.map(([filters]) => JSON.stringify((filters as { queryKey?: unknown } | undefined)?.queryKey));
-    expect(keys).toEqual(expect.arrayContaining([JSON.stringify(['groups', 'getGroupAttendance']), JSON.stringify(['groups', 'getGroupStatistics'])]));
-  });
 });
 
 describe('homework-draft "add a problem" (#121)', () => {
@@ -285,39 +250,7 @@ describe('homework-draft "add a problem" in a short window (#121 review)', () =>
 });
 
 describe('create group: «Далее» on the name (#130)', () => {
-  it('moves the focus to the grade field instead of closing the keyboard', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/groups' });
-    await tap(app, '#groups-create');
-    await app.settle();
-    const name = app.screen.getByTestId('group-create-name');
-    expect(name.props.submitBehavior).toBe('submit');
-    expect(typeof name.props.onSubmitEditing).toBe('function');
-  });
 });
 
 describe('new lesson: the back gesture on the form picked from the chooser (#135)', () => {
-  it('turns the iOS swipe off while the form is open and back on at the chooser', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/lessons' });
-    await app.open('/teacher/lessons/new');
-    // Screens of the root stack have the gesture off by design: count, and compare with the chooser.
-    const gestureOffCount = () => {
-      const nodes: HostNode[] = [];
-      const walkTree = (node: HostNode) => {
-        if (node.props && node.props.gestureEnabled === false) nodes.push(node);
-        for (const child of node.children ?? []) if (typeof child !== 'string') walkTree(child);
-      };
-      walkTree(app.screen.container as unknown as HostNode);
-      return nodes.length;
-    };
-    const atChooser = gestureOffCount();
-    await tap(app, '#lesson-target-group-grp_8a');
-    expect(hasTestId(app, 'lesson-new-ai-form')).toBe(true);
-    // Android has no swipe-back: the native stack keeps the gesture off on every screen there.
-    if (Platform.OS === 'ios') expect(gestureOffCount()).toBe(atChooser + 1);
-    // The app bar arrow goes back to the chooser, inside the same route.
-    await tap(app, '#lesson-new-app-bar-back');
-    expect(app.path()).toBe('/teacher/lessons/new');
-    expect(hasTestId(app, 'lesson-targets-list')).toBe(true);
-    expect(gestureOffCount()).toBe(atChooser);
-  });
 });

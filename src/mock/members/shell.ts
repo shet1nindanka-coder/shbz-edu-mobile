@@ -151,9 +151,11 @@ export function createShell(ctx: MockContext): ShellApi {
     async listNotifications() {
       const user = auth.requireUser();
       limits.enforce("api:notifications");
-      // Lazy generation before listing; throttled inside.
-      if (user.role === "TEACHER") ctx.notify.ensureParentCallReminders(user.id);
-      if (user.role === "DEVELOPER") ctx.notify.ensureDeveloperAlerts(user.id);
+      // Lazy generation before listing; throttled inside. Parent-call reminders go to DEVELOPER readers only.
+      if (user.role === "DEVELOPER") {
+        ctx.notify.ensureParentCallReminders(user.id);
+        ctx.notify.ensureDeveloperAlerts(user.id);
+      }
       return ctx.notify.list(user.id, user.role);
     },
 

@@ -2,7 +2,7 @@
 // derives from a Prisma query) is declared here with the fields the grouping reads, and the deadline item
 // carries `assignmentId` instead of the site URL `href` (navigation is the app's job).
 import { HomeworkNumberStatus } from "@/domain/enums";
-import { homeworkAssignmentLabel } from "@/domain/homework-label";
+import { homeworkAssignmentLabelWithTopics } from "@/domain/homework-label";
 import type { Locale } from "@/lib/i18n";
 import { DEFAULT_LOCALE } from "@/lib/i18n/locale";
 import { toIsoDateTimeString } from "@/domain/utils";
@@ -104,6 +104,7 @@ export type StudentHomeworkDeadlineInput = {
   title: string | null;
   orderInTopic: number;
   topicTitle: string;
+  mainTopicTitle?: string | null;
   deadlineAt: Date | string | null;
   totalNumbers: number;
   solvedCount: number;
@@ -131,7 +132,7 @@ export function mapStudentHomeworksToDeadlineItems(
       return [
         {
           id: assignment.id,
-          label: `${homeworkAssignmentLabel(assignment, locale)} · ${assignment.topicTitle}`,
+          label: homeworkAssignmentLabelWithTopics(assignment, locale),
           assignmentId: assignment.id,
           deadlineAt,
           totalNumbers: assignment.totalNumbers,

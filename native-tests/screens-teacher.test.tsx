@@ -2,7 +2,7 @@
 // (isolation, no realtime) and the teacher with nothing.
 import { describe, expect, it } from '@jest/globals';
 
-import { hasTestId, tap, visit } from './support/drive';
+import { hasTestId, visit } from './support/drive';
 
 const ANNA = 'teacher@example.com';
 const STUDENTS = ['usr_ilya', 'usr_maria', 'usr_artem', 'usr_polina', 'usr_kirill', 'usr_dasha', 'usr_timur'];
@@ -15,20 +15,20 @@ const LISTS: [string, string][] = [
   ['planner.drafts', '/teacher/homework-plans'],
   ['calls.list', '/teacher/calls'],
   ['content.topics', '/teacher/topics'],
-  ['groups.list', '/teacher/groups'],
+  ['planner.schedule', '/teacher/schedule'],
   ['planner.lessonNew (target chooser)', '/teacher/lessons/new'],
 ];
 
-describe('teacher screens as teacher@example.com (7 students, 2 groups)', () => {
+describe('teacher screens as teacher@example.com (7 favourite students)', () => {
   it.each(LISTS)('%s  %s', async (_screen, url) => {
     await visit({ as: ANNA, url });
   });
 
-  // The `/teacher/more` screen is gone: the rest of the sections are the dock's «ещё» sheet.
-  it('(more sheet)  the «ещё» sheet of the dock over /teacher', async () => {
+  // 92 §4: five dock items, no «ещё»; «звонки» is a page of «ученики».
+  it('(dock)  the five sections of the dock over /teacher', async () => {
     const app = await visit({ as: ANNA, url: '/teacher' });
-    expect(await tap(app, '#dock-more')).toBe(true);
-    for (const id of ['dock-more-sheet', 'dock-more-topics', 'dock-more-calls', 'dock-more-settings']) expect(hasTestId(app, id)).toBe(true);
+    for (const id of ['dock-overview', 'dock-topics', 'dock-students', 'dock-lessons', 'dock-schedule']) expect(hasTestId(app, id)).toBe(true);
+    expect(hasTestId(app, 'dock-more')).toBe(false);
   });
 
   it('calls.list with a student to flash  /teacher/calls?studentId=usr_kirill', async () => {
@@ -43,16 +43,16 @@ describe('teacher screens as teacher@example.com (7 students, 2 groups)', () => 
     await visit({ as: ANNA, url: `/teacher/topics/${topicId}/numbers/${number}` });
   });
 
-  it.each(['grp_8a', 'grp_empty'])('groups.detail  /teacher/groups/%s', async (groupId) => {
-    await visit({ as: ANNA, url: `/teacher/groups/${groupId}` });
-  });
-
-  it.each(STUDENTS)('teacher.student.review  /teacher/students/%s', async (studentId) => {
+  it.each(STUDENTS)('teacher.student.about  /teacher/students/%s', async (studentId) => {
     await visit({ as: ANNA, url: `/teacher/students/${studentId}` });
   });
 
+  it.each(STUDENTS)('teacher.student.review  /teacher/students/%s/review', async (studentId) => {
+    await visit({ as: ANNA, url: `/teacher/students/${studentId}/review` });
+  });
+
   it('teacher.student.review scrolled to a homework  ?assignmentId=hw_ilya_uncertain', async () => {
-    await visit({ as: ANNA, url: '/teacher/students/usr_ilya?assignmentId=hw_ilya_uncertain' });
+    await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review?assignmentId=hw_ilya_uncertain' });
   });
 
   it.each(['usr_ilya', 'usr_timur', 'usr_kirill'])('teacher.student.assign  /teacher/students/%s/assign', async (studentId) => {

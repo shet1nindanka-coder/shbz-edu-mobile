@@ -14,7 +14,7 @@ import type {
   SolutionCheckStatus,
   SolutionVerdict,
 } from "./primitives";
-import type { AttachedPhoto } from "./shared";
+import type { AttachedPhoto, PhotoRef } from "./shared";
 import type { HomeworkDeadlineSummary } from "./student-study";
 
 // ───────────────────────────── homeworks ─────────────────────────────
@@ -68,6 +68,9 @@ export type GetHomeworksResponse = {
 export type StudentHomeworkNumberDto = {
   homeworkNumberId: string;
   number: string;
+  /** The number's own topic (a homework may hold several topics; the note is keyed by it). */
+  topicId: string;
+  topicTitle: string;
   conditionLatex: string | null;
   status: HomeworkNumberStatus | null;
   /** "" when none. */
@@ -87,8 +90,15 @@ export type GetHomeworkResponse = {
     latestCheck: StudentCheckDto | null;
     /** Sorted by number. */
     numbers: StudentHomeworkNumberDto[];
+    /** Batches already sent for a check (`buildHomeworkPhotoGallery`, student variant). */
+    photoGallery: StudentHomeworkGalleryDto;
   };
 };
+
+/** One check's photo batch. */
+export type HomeworkPhotoBatchDto = { checkId: string; sentAt: IsoDateTime; status: SolutionCheckStatus; photos: PhotoRef[] };
+/** Student gallery: only batches already sent for a check; `total` = photos in `checked`. */
+export type StudentHomeworkGalleryDto = { checked: HomeworkPhotoBatchDto[]; total: number };
 
 /** `photos` = the created ones (all stored or none). */
 export type UploadHomeworkPhotosResult = { photos: AttachedPhoto[]; photosCount: number };
@@ -144,12 +154,12 @@ export type LessonItemDto = {
 export type ActiveLessonDto = {
   lessonId: string;
   title: string;
-  /** null = individual lesson. */
-  groupName: string | null;
   startsAt: IsoDateTime;
   durationMinutes: number;
-  /** `startsAt + durationMinutes`. */
+  /** `startsAt + durationMinutes` — the scheduled end. */
   endsAt: IsoDateTime;
+  /** `lessonClosesAt` — end + 20 min, or `finishedAt`; submissions are accepted until then. */
+  closesAt: IsoDateTime;
   joinedAt: IsoDateTime | null;
   /** `order` asc. */
   items: LessonItemDto[];
@@ -160,7 +170,6 @@ export type UpcomingLessonDto = {
   title: string;
   startsAt: IsoDateTime;
   durationMinutes: number;
-  groupName: string | null;
 };
 
 /** `GET /student/lesson`. No lesson → both `active` and `upcoming` are null. */
@@ -171,6 +180,8 @@ export type GetLessonResponse = {
   lessonCheckAvailable: boolean;
   active: ActiveLessonDto | null;
   upcoming: UpcomingLessonDto | null;
+  /** The newest PENDING join request whose lesson is open for work, shown only when `active` is null. */
+  pendingJoinRequest: { lessonId: string; title: string } | null;
 };
 
 export type JoinLessonResult = { joinedAt: IsoDateTime };

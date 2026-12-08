@@ -42,15 +42,25 @@ export interface MockRealtime {
   dispose(): void;
 }
 
+/** What the teacher branch of the filter reads (the SSE route of the site loads both at connect time). */
+export type RealtimeViewerScope = {
+  /** The teacher's focus set: favorites ∪ students of his lessons for the next 7 days (`teacherFocusStudentsWhere`). */
+  isWatchedStudent: (studentId: string) => boolean;
+  /** True when the teacher co-leads the lesson (`LessonCoTeacher`): the event names only the primary leader. */
+  isCoLedLesson: (lessonId: string) => boolean;
+};
+
 /** The site's `shouldReceiveDashboardRealtimeEvent`, evaluated against the store at delivery time. */
-export function shouldReceiveRealtimeEvent(viewer: MockUser, event: DashboardRealtimeEvent, isOwnStudent: (studentId: string) => boolean): boolean {
+export function shouldReceiveRealtimeEvent(viewer: MockUser, event: DashboardRealtimeEvent, scope: RealtimeViewerScope): boolean {
+  // The schedule is shared by the platform: no personal data, every role needs it.
+  if (event.kind === "schedule-changed") return true;
   if (viewer.role === "DEVELOPER") return true;
   if (event.kind === "connected") return true;
   if (event.kind === "topic-content-changed") return true;
   if (event.kind === "students-changed") return viewer.role === "TEACHER";
   if (viewer.role === "TEACHER") {
-    if (event.kind === "lesson-activity") return event.teacherId === viewer.id;
-    return isOwnStudent(event.studentId);
+    if (event.kind === "lesson-activity") return event.teacherId === viewer.id || scope.isCoLedLesson(event.lessonId);
+    return scope.isWatchedStudent(event.studentId);
   }
   // STUDENT: the three remaining kinds only when the event names this student (a `lesson-activity` without
   // `studentId` is not delivered).
@@ -66,6 +76,8 @@ export function createRealtime(
     isOnline: () => boolean;
     /** Takes a forced error armed for `"shell.subscribeRealtime"` (demo screen), if any. */
     takeForcedHandshakeError: () => "rateLimited" | "serviceUnavailable" | null;
+    /** The teacher's focus set at delivery time (`MockQueries.focusStudentIds`). */
+    focusStudentIds: (viewer: MockUser) => Set<string>;
   },
 ): MockRealtime {
   const { store } = core;
@@ -176,8 +188,12 @@ export function createRealtime(
         if (current.status !== "open" || !streamUserId) return;
         const viewer = store.users.get(streamUserId);
         if (!viewer) return;
-        const isOwnStudent = (studentId: string) => store.users.get(studentId)?.teacherId === viewer.id;
-        if (!shouldReceiveRealtimeEvent(viewer, event, isOwnStudent)) return;
+        let watched: Set<string> | null = null;
+        const scope: RealtimeViewerScope = {
+          isWatchedStudent: (studentId) => (watched ??= deps.focusStudentIds(viewer)).has(studentId),
+          isCoLedLesson: (lessonId) => store.coTeachers.findUnique("lessonTeacher", `${lessonId}|${viewer.id}`) !== undefined,
+        };
+        if (!shouldReceiveRealtimeEvent(viewer, event, scope)) return;
         for (const subscriber of Array.from(subscribers)) {
           try {
             subscriber.listener(event);

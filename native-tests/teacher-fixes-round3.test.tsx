@@ -29,7 +29,7 @@ describe('student card headers name what tells them apart (#235)', () => {
   // The folded card reads «title — ONE caption — N из M»: the overdue chip became the caption «просрочено
   // 2 дня», the dates became the short deadline of the caption («27 нояб., 16:00», «сегодня, 23:59»).
   it('a homework header carries its overdue caption, topic and deadline', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya' });
+    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
     const overdue = labelOf(app, 'review-assignment-toggle-hw_ilya_overdue');
     expect(overdue).toMatch(/просрочено \d+ (день|дня|дней)/);
     expect(overdue).toContain('Линейные уравнения');

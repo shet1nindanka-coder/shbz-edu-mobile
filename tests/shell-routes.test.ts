@@ -1,5 +1,5 @@
 // Route table of the shell: every registered screen has a route for the roles it is registered for, every
-// route has a file under src/app, links become the right hrefs, and the placement rules of 00 §3.1 hold.
+// route has a file under src/app, links become the right hrefs, and the placement rules of 92 §4 hold.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -89,13 +89,13 @@ describe("route table", () => {
     }
   });
 
-  it("mounts the 36 registered screens: 6 shared, 8 student, 17 teacher, 9 developer", () => {
+  it("mounts the 36 registered screens: 6 shared, 8 student, 17 teacher, 16 developer", () => {
     const count = (role: UserRole) => SCREEN_IDS.filter((screen) => !(SHARED as readonly string[]).includes(screen) && routeFor(screen, role)).length;
     assert.equal(SCREEN_IDS.length, 36);
     assert.equal(SHARED.filter((screen) => routeFor(screen, "STUDENT")).length, 6);
     assert.equal(count("STUDENT"), 8);
     assert.equal(count("TEACHER"), 17);
-    assert.equal(count("DEVELOPER"), 9);
+    assert.equal(count("DEVELOPER"), 16);
   });
 
   it("uses the site's paths", () => {
@@ -145,9 +145,21 @@ describe("links", () => {
       pathname: "/developer/panel",
       params: { tab: "actions" },
     });
-    assert.deepEqual(hrefFor({ screen: "planner.lessonNew", groupId: "g", studentId: "s" }, "TEACHER"), {
+    assert.deepEqual(hrefFor({ screen: "planner.lessonNew", studentId: "s" }, "TEACHER"), {
       pathname: "/teacher/lessons/new",
-      params: { groupId: "g" },
+      params: { studentId: "s" },
+    });
+    // The developer has the planner screens too (92 §4), under his own prefix.
+    assert.deepEqual(hrefFor({ screen: "planner.lessonBoard", lessonId: "l" }, "DEVELOPER"), {
+      pathname: "/developer/lessons/[lessonId]",
+      params: { lessonId: "l" },
+    });
+    assert.deepEqual(hrefFor({ screen: "calls.list" }, "DEVELOPER"), { pathname: "/developer/calls" });
+    assert.deepEqual(hrefFor({ screen: "stats.main" }, "DEVELOPER"), { pathname: "/developer/panel/statistics" });
+    assert.deepEqual(hrefFor({ screen: "planner.schedule" }, "TEACHER"), { pathname: "/teacher/schedule" });
+    assert.deepEqual(hrefFor({ screen: "teacher.student.about", studentId: "s" }, "TEACHER"), {
+      pathname: "/teacher/students/[studentId]",
+      params: { studentId: "s" },
     });
     assert.deepEqual(hrefFor({ screen: "planner.draftNew", lessonId: "l", studentId: "s" }, "TEACHER"), {
       pathname: "/teacher/homework-plans/new",
@@ -167,8 +179,10 @@ describe("links", () => {
     assert.equal(path({ screen: "developer.panel", tab: "actions" }, "DEVELOPER"), "/developer/panel?tab=actions");
     assert.equal(
       path({ screen: "teacher.student.review", studentId: "usr_ilya", assignmentId: "hw_1" }, "TEACHER"),
-      "/teacher/students/usr_ilya?assignmentId=hw_1",
+      "/teacher/students/usr_ilya/review?assignmentId=hw_1",
     );
+    assert.equal(path({ screen: "teacher.student.about", studentId: "usr_ilya" }, "TEACHER"), "/teacher/students/usr_ilya");
+    assert.equal(path({ screen: "planner.schedule" }, "DEVELOPER"), "/developer/schedule");
   });
 
   it("round-trips every href the site produces through its target (00 §3.3)", () => {
@@ -183,6 +197,16 @@ describe("links", () => {
       ["/teacher/topics/t1/numbers/12", "TEACHER", "/teacher/topics/t1/numbers/12"],
       ["/teacher/topics/t1/numbers/12", "DEVELOPER", "/developer/topics/t1/numbers/12"],
       ["/teacher/lessons/les_1", "TEACHER", "/teacher/lessons/les_1"],
+      // 92 §4: the sync's new hrefs.
+      ["/student/deadlines", "STUDENT", "/student/deadlines"],
+      ["/teacher/schedule", "TEACHER", "/teacher/schedule"],
+      ["/developer/schedule", "DEVELOPER", "/developer/schedule"],
+      ["/teacher/students/usr_ilya", "TEACHER", "/teacher/students/usr_ilya"],
+      ["/teacher/students/usr_ilya/review?assignmentId=hw_1", "TEACHER", "/teacher/students/usr_ilya/review?assignmentId=hw_1"],
+      ["/teacher/students/usr_ilya#homework-hw_1", "TEACHER", "/teacher/students/usr_ilya/review?assignmentId=hw_1"],
+      ["/developer/panel/statistics", "DEVELOPER", "/developer/panel/statistics"],
+      ["/developer/calls?studentId=usr_ilya", "DEVELOPER", "/developer/calls?studentId=usr_ilya"],
+      ["/developer/lessons/les_1", "DEVELOPER", "/developer/lessons/les_1"],
     ];
     for (const [siteHref, role, expected] of cases) {
       const target = resolveHrefTarget(siteHref, role);
@@ -196,13 +220,16 @@ describe("links", () => {
   it("never offers a screen of another role (plain text instead of a bounce home)", () => {
     const lesson: NavTarget = { screen: "planner.lessonBoard", lessonId: "les_1" };
     assert.equal(canOpen(lesson, "TEACHER"), true);
-    assert.equal(canOpen(lesson, "DEVELOPER"), false);
-    assert.equal(planNavigation(lesson, "DEVELOPER"), null);
+    assert.equal(canOpen(lesson, "DEVELOPER"), true);
+    assert.equal(canOpen(lesson, "STUDENT"), false);
+    assert.equal(planNavigation(lesson, "STUDENT"), null);
     assert.equal(hrefFor(lesson, "STUDENT"), null);
+    // The student card is the teacher's; the developer manages students in «Аккаунты».
+    assert.equal(canOpen({ screen: "teacher.student.about", studentId: "s" }, "DEVELOPER"), false);
+    assert.equal(canOpen({ screen: "stats.main" }, "TEACHER"), false);
     assert.equal(canOpen({ screen: "student.homeworks" }, "TEACHER"), false);
     assert.equal(canOpen({ screen: "content.topicEdit", topicId: "t" }, "TEACHER"), false);
     assert.equal(canOpen({ screen: "content.topicEdit", topicId: "t" }, "DEVELOPER"), true);
-    assert.equal(canOpen({ screen: "groups.list" }, "DEVELOPER"), false);
     assert.equal(canOpen(null, "STUDENT"), false);
     // Auth screens are never opened by a link.
     assert.equal(canOpen({ screen: "auth.login" }, "STUDENT"), false);
@@ -225,21 +252,18 @@ describe("navigation plans (00 §3.1)", () => {
 
   it("selects a tab for a primary section", () => {
     assert.deepEqual(planNavigation({ screen: "student.homeworks" }, "STUDENT"), { kind: "tab", root: { pathname: "/student/homeworks" } });
+    // «Звонки» is the second page of «ученики»: the tab is selected and its page replaced.
     assert.deepEqual(planNavigation({ screen: "calls.list", studentId: "s" }, "TEACHER"), {
       kind: "tab",
-      root: { pathname: "/teacher/calls", params: { studentId: "s" } },
+      root: { pathname: "/teacher/students" },
+      replaceRoot: { pathname: "/teacher/calls", params: { studentId: "s" } },
     });
+    assert.deepEqual(planNavigation({ screen: "planner.schedule" }, "DEVELOPER"), { kind: "tab", root: { pathname: "/developer/schedule" } });
     assert.deepEqual(planNavigation({ screen: "content.topics" }, "DEVELOPER"), { kind: "tab", root: { pathname: "/developer/topics" } });
   });
 
-  it("gives the teacher's topics and groups tabs of their own", () => {
+  it("gives the teacher's topics a tab of its own", () => {
     assert.deepEqual(planNavigation({ screen: "content.topics" }, "TEACHER"), { kind: "tab", root: { pathname: "/teacher/topics" } });
-    assert.deepEqual(planNavigation({ screen: "groups.list" }, "TEACHER"), { kind: "tab", root: { pathname: "/teacher/groups" } });
-    assert.deepEqual(planNavigation({ screen: "groups.detail", groupId: "g" }, "TEACHER"), {
-      kind: "tab",
-      root: { pathname: "/teacher/groups" },
-      detail: { pathname: "/teacher/groups/[groupId]", params: { groupId: "g" } },
-    });
     assert.deepEqual(planNavigation({ screen: "content.topic", topicId: "t" }, "TEACHER"), {
       kind: "tab",
       root: { pathname: "/teacher/topics" },
@@ -254,27 +278,40 @@ describe("navigation plans (00 §3.1)", () => {
       root: { pathname: "/teacher/lessons" },
       replaceRoot: { pathname: "/teacher/homework-plans" },
     });
+    assert.deepEqual(planNavigation({ screen: "planner.drafts" }, "DEVELOPER"), {
+      kind: "tab",
+      root: { pathname: "/developer/lessons" },
+      replaceRoot: { pathname: "/developer/homework-plans" },
+    });
   });
 
   it("pushes cross-tab screens above the tabs and shell screens in the root stack", () => {
     assert.equal(planNavigation({ screen: "student.number", number: "12" }, "STUDENT")?.kind, "stack");
     assert.equal(planNavigation({ screen: "teacher.student.review", studentId: "s" }, "TEACHER")?.kind, "stack");
+    assert.equal(planNavigation({ screen: "teacher.student.about", studentId: "s" }, "TEACHER")?.kind, "stack");
+    assert.equal(planNavigation({ screen: "planner.lessonBoard", lessonId: "l" }, "DEVELOPER")?.kind, "stack");
     assert.equal(planNavigation({ screen: "planner.lessonBoard", lessonId: "l" }, "TEACHER")?.kind, "stack");
     assert.equal(planNavigation({ screen: "planner.draftBoard", planId: "p" }, "TEACHER")?.kind, "stack");
     assert.equal(planNavigation({ screen: "content.number", topicId: "t", number: "1" }, "DEVELOPER")?.kind, "stack");
     assert.equal(planNavigation({ screen: "content.topicEdit", topicId: "t" }, "DEVELOPER")?.kind, "stack");
     assert.equal(planNavigation({ screen: "shell.settings" }, "DEVELOPER")?.kind, "overlay");
     assert.equal(planNavigation({ screen: "shell.notifications" }, "STUDENT")?.kind, "overlay");
+    // The journal and the statistics are pages of the developer panel: the page is replaced.
     assert.deepEqual(planNavigation({ screen: "developer.journal", outcome: "failed", days: 1 }, "DEVELOPER"), {
       kind: "tab",
       root: { pathname: "/developer/panel" },
-      detail: { pathname: "/developer/panel/journal", params: { outcome: "failed", days: "1" } },
+      replaceRoot: { pathname: "/developer/panel/journal", params: { outcome: "failed", days: "1" } },
+    });
+    assert.deepEqual(planNavigation({ screen: "stats.main" }, "DEVELOPER"), {
+      kind: "tab",
+      root: { pathname: "/developer/panel" },
+      replaceRoot: { pathname: "/developer/panel/statistics" },
     });
   });
 
   it("tells a tab position from a screen above the tabs", () => {
     assert.equal(positionOf(["(student)", "student", "(tabs)", "homeworks", "[assignmentId]"]), "tabs");
-    assert.equal(positionOf(["(teacher)", "teacher", "(tabs)", "(more)", "topics"]), "tabs");
+    assert.equal(positionOf(["(teacher)", "teacher", "(tabs)", "(students)", "calls"]), "tabs");
     assert.equal(positionOf(["(student)", "student", "numbers", "[number]"]), "above");
     assert.equal(positionOf(["settings"]), "above");
     assert.equal(positionOf(["notifications"]), "above");
@@ -391,8 +428,8 @@ describe("tabs and the dock (docs/design/glass-over-paper.md §5)", () => {
 
   it("makes every primary section a tab route, in site order", () => {
     assert.deepEqual(tabs("STUDENT"), ["student.home", "student.lesson", "student.homeworks", "student.deadlines", "student.theory", "student.info"]);
-    assert.deepEqual(tabs("TEACHER"), ["teacher.home", "content.topics", "teacher.students", "groups.list", "planner.lessons", "calls.list"]);
-    assert.deepEqual(tabs("DEVELOPER"), ["content.topics", "developer.accounts", "calls.list", "stats.main", "developer.panel"]);
+    assert.deepEqual(tabs("TEACHER"), ["teacher.home", "content.topics", "teacher.students", "planner.lessons", "planner.schedule"]);
+    assert.deepEqual(tabs("DEVELOPER"), ["content.topics", "developer.accounts", "planner.lessons", "planner.schedule", "developer.panel"]);
     for (const role of USER_ROLES) {
       const order = NAV_SECTIONS[role].filter((section) => section.placement !== "gear").map((section) => section.screen);
       assert.deepEqual(tabs(role), order);
@@ -402,23 +439,20 @@ describe("tabs and the dock (docs/design/glass-over-paper.md §5)", () => {
   it("shows five sections in the phone dock and every section in the tablet dock", () => {
     assert.deepEqual(dock("STUDENT", "phone"), ["student.home", "student.lesson", "student.homeworks", "student.deadlines", "student.theory"]);
     assert.deepEqual(dock("STUDENT", "tablet"), [...dock("STUDENT", "phone"), "student.info"]);
-    // The owner's decision: groups are in the phone dock, calls are behind «ещё».
-    assert.deepEqual(dock("TEACHER", "phone"), ["teacher.home", "teacher.students", "groups.list", "planner.lessons"]);
-    assert.deepEqual(dock("TEACHER", "tablet"), ["teacher.home", "content.topics", "teacher.students", "groups.list", "planner.lessons", "calls.list"]);
-    assert.deepEqual(dock("DEVELOPER", "phone"), ["content.topics", "developer.accounts", "calls.list", "stats.main", "developer.panel"]);
+    // 92 §4: five items for staff on every device, no «ещё».
+    assert.deepEqual(dock("TEACHER", "phone"), ["teacher.home", "content.topics", "teacher.students", "planner.lessons", "planner.schedule"]);
+    assert.deepEqual(dock("TEACHER", "tablet"), dock("TEACHER", "phone"));
+    assert.deepEqual(dock("DEVELOPER", "phone"), ["content.topics", "developer.accounts", "planner.lessons", "planner.schedule", "developer.panel"]);
     assert.deepEqual(dock("DEVELOPER", "tablet"), dock("DEVELOPER", "phone"));
   });
 
-  it("puts «ещё» only in the teacher's phone dock: topics and calls live behind it", () => {
-    assert.equal(dockHasMore("TEACHER", "phone"), true);
-    assert.equal(dockHasMore("TEACHER", "tablet"), false);
-    assert.equal(dockHasMore("STUDENT", "phone"), false);
-    assert.equal(dockHasMore("DEVELOPER", "phone"), false);
-    assert.deepEqual(
-      dockOverflow("TEACHER", "phone").map((section) => section.screen),
-      ["content.topics", "calls.list"],
-    );
-    assert.deepEqual(dockOverflow("TEACHER", "tablet"), []);
+  it("has no «ещё» anywhere (92 §4)", () => {
+    for (const role of USER_ROLES) {
+      for (const layout of ["phone", "tablet"] as const) {
+        assert.equal(dockHasMore(role, layout), false, `${role} ${layout}`);
+        assert.deepEqual(dockOverflow(role, layout), [], `${role} ${layout}`);
+      }
+    }
     // The student's info is not behind «ещё»: a phone opens it from the profile.
     assert.deepEqual(dockOverflow("STUDENT", "phone"), []);
     assert.deepEqual(
@@ -439,6 +473,11 @@ describe("tabs and the dock (docs/design/glass-over-paper.md §5)", () => {
     assert.equal(sectionOfPath("TEACHER", "/teacher/lessons/new"), "planner.lessons");
     assert.equal(sectionOfPath("TEACHER", "/teacher/topics/t1/numbers/051004"), "content.topics");
     assert.equal(sectionOfPath("DEVELOPER", "/developer/panel/journal"), "developer.panel");
+    assert.equal(sectionOfPath("DEVELOPER", "/developer/panel/statistics"), "developer.panel");
+    assert.equal(sectionOfPath("DEVELOPER", "/developer/calls"), "developer.accounts");
+    assert.equal(sectionOfPath("DEVELOPER", "/developer/homework-plans/p1"), "planner.lessons");
+    assert.equal(sectionOfPath("TEACHER", "/teacher/calls"), "teacher.students");
+    assert.equal(sectionOfPath("TEACHER", "/teacher/schedule"), "planner.schedule");
     assert.equal(sectionOfPath("TEACHER", "/settings"), null);
     assert.equal(sectionOfPath("STUDENT", "/teacher/students"), null);
   });
@@ -448,12 +487,13 @@ describe("tabs and the dock (docs/design/glass-over-paper.md §5)", () => {
     assert.equal(dockActiveIndex("STUDENT", "phone", "/student/info"), -1);
     assert.equal(dockActiveIndex("STUDENT", "tablet", "/student/info"), 5);
     assert.equal(dockActiveIndex("STUDENT", "phone", "/settings"), -1);
-    assert.equal(dockActiveIndex("TEACHER", "phone", "/teacher/groups/g1"), 2);
-    assert.equal(dockActiveIndex("TEACHER", "phone", "/teacher/calls"), 4);
-    assert.equal(dockActiveIndex("TEACHER", "phone", "/teacher/topics/t1"), 4);
-    assert.equal(dockActiveIndex("TEACHER", "phone", "/settings"), 4);
-    assert.equal(dockActiveIndex("TEACHER", "tablet", "/teacher/calls"), 5);
-    assert.equal(dockActiveIndex("TEACHER", "tablet", "/settings"), -1);
+    assert.equal(dockActiveIndex("TEACHER", "phone", "/teacher/calls"), 2);
+    assert.equal(dockActiveIndex("TEACHER", "phone", "/teacher/students/s1/review"), 2);
+    assert.equal(dockActiveIndex("TEACHER", "phone", "/teacher/topics/t1"), 1);
+    assert.equal(dockActiveIndex("TEACHER", "phone", "/teacher/schedule"), 4);
+    assert.equal(dockActiveIndex("TEACHER", "phone", "/settings"), -1);
+    assert.equal(dockActiveIndex("DEVELOPER", "phone", "/developer/calls"), 1);
+    assert.equal(dockActiveIndex("DEVELOPER", "phone", "/developer/panel/statistics"), 4);
     assert.equal(dockActiveIndex("DEVELOPER", "phone", "/developer/topics/t1/edit"), 0);
   });
 
@@ -476,10 +516,10 @@ describe("tabs and the dock (docs/design/glass-over-paper.md §5)", () => {
     const ru = getDictionary("ru").nav;
     const en = getDictionary("en").nav;
     const labels = (role: UserRole, nav: typeof ru) => dockSections(role, "phone").map((section) => navLabel(nav, section.labelKey));
-    assert.deepEqual(labels("STUDENT", ru), ["обзор", "урок", "дз", "дедлайны", "теория"]);
-    assert.deepEqual(labels("TEACHER", ru), ["обзор", "ученики", "группы", "занятия"]);
-    assert.deepEqual(labels("DEVELOPER", ru), ["темы", "аккаунты", "звонки", "статистика", "дев-панель"]);
-    assert.deepEqual(labels("DEVELOPER", en), ["topics", "accounts", "calls", "statistics", "dev panel"]);
+    assert.deepEqual(labels("STUDENT", ru), ["обзор", "урок", "дз", "расписание", "теория"]);
+    assert.deepEqual(labels("TEACHER", ru), ["обзор", "темы", "ученики", "занятия", "расписание"]);
+    assert.deepEqual(labels("DEVELOPER", ru), ["темы", "аккаунты", "занятия", "расписание", "дев-панель"]);
+    assert.deepEqual(labels("DEVELOPER", en), ["topics", "accounts", "lessons", "schedule", "dev panel"]);
     assert.equal(navItemOf("nav.teacher.lessons"), "lessons");
     assert.equal(navLabel(ru, "nav.nobody.nothing"), "");
   });

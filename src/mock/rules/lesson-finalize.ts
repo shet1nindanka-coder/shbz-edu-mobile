@@ -24,7 +24,7 @@ import type { RealtimeEventInput } from "./realtime";
 export type FinalizeScope = {
   /** Only this lesson. */
   lessonId?: string;
-  /** Lessons of this teacher. */
+  /** Lessons this teacher leads or co-leads (`lessonLedBy`). */
   teacherId?: string;
   /** Lessons this student takes part in. */
   studentId?: string;
@@ -127,10 +127,10 @@ export function createLessons(
     finalizeDue(scope = {}) {
       const now = core.now();
       const windowStart = now - LIMITS.lessonFinalizeWindowMs;
-      const candidates = (scope.lessonId ? [store.lessons.get(scope.lessonId)] : scope.teacherId ? store.lessons.by("teacherId", scope.teacherId) : store.lessons.all()).filter(
+      const candidates = (scope.lessonId ? [store.lessons.get(scope.lessonId)] : store.lessons.all()).filter(
         (lesson): lesson is Lesson => {
           if (!lesson || lesson.kind !== "LESSON" || lesson.status === "FINISHED") return false;
-          if (scope.teacherId && lesson.teacherId !== scope.teacherId) return false;
+          if (scope.teacherId && !q.isLessonLedBy(lesson, scope.teacherId)) return false;
           if (scope.studentId && !q.participantOf(lesson.id, scope.studentId)) return false;
           const finished = lesson.finishedAt ? new Date(lesson.finishedAt).getTime() : Number.NaN;
           const starts = lesson.startsAt ? new Date(lesson.startsAt).getTime() : Number.NaN;

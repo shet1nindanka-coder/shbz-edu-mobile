@@ -22,7 +22,6 @@ export const USER = {
 
 export type FixtureUserKey = keyof typeof USER;
 
-export const GROUP = { g8a: "grp_8a", empty: "grp_empty", g10b: "grp_10b" } as const;
 
 export const TOPIC = {
   linear: "top_linear",

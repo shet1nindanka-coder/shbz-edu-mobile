@@ -5,7 +5,8 @@ import { MAX_TEACHER_NOTE_LENGTH, MAX_TITLE_LENGTH, toFiniteInteger } from "@/do
 /*
  * Факты и валидация ИИ-подбора домашнего задания. Парсеры и сбор кандидатов
  * переиспользуются из lib/lesson-plan.ts — здесь только специфика ДЗ:
- * одна тема, объём задаётся сроком (дата следующего занятия = дедлайн).
+ * темы учитель не выбирает — пишет словами в комментарии (их определяет подбор), объём задаётся
+ * сроком (дата следующего занятия = дедлайн).
  */
 
 export const MIN_HOMEWORK_DAYS = 1;
@@ -14,10 +15,18 @@ export const MIN_DAILY_MINUTES = 15;
 export const MAX_DAILY_MINUTES = 240;
 export const DEFAULT_DAILY_MINUTES = 60;
 // Срок в неделю не означает семь дней домашки: по умолчанию считаем максимум три захода.
+/** Больше тем в одном ДЗ — уже не домашняя работа, а контрольная по курсу. */
+export const MAX_HOMEWORK_TOPICS = 6;
 
 export type HomeworkPlanParams = {
   title: string;
-  topicId: string; // ровно одна тема, обязательна
+  /**
+   * Темы, заданные явно: старые черновики и запросы, где тему выбирали в форме. Пусто — тему
+   * определяет подбор по комментарию учителя, уроку-источнику и прогрессу ученика.
+   */
+  topicIds: string[];
+  /** Основная из явно заданных тем — topicIds[0]; null — темы не заданы. */
+  topicId: string | null;
   deadlineAt: Date; // дата следующего занятия
   teacherNote: string;
   sourceLessonId: string | null;
@@ -37,11 +46,14 @@ export function normalizeHomeworkParams(raw: unknown, now: Date): HomeworkPlanPa
   }
 
   const record = raw as Record<string, unknown>;
-  const topicId = typeof record.topicId === "string" ? record.topicId.trim() : "";
-
-  if (!topicId) {
-    return null;
-  }
+  // topicIds — новые черновики; topicId — черновики и запросы, знавшие одну тему. Основная
+  // тема (topicId) всегда идёт первой, даже если в списке она стоит не первой.
+  const singleTopicId = typeof record.topicId === "string" ? record.topicId.trim() : "";
+  const listedTopicIds = Array.isArray(record.topicIds)
+    ? record.topicIds.filter((value): value is string => typeof value === "string").map((value) => value.trim())
+    : [];
+  const topicIds = Array.from(new Set([singleTopicId, ...listedTopicIds].filter(Boolean))).slice(0, MAX_HOMEWORK_TOPICS);
+  const topicId = topicIds[0] ?? null;
 
   const deadlineRaw = record.deadlineAt;
   const deadlineAt =
@@ -61,7 +73,7 @@ export function normalizeHomeworkParams(raw: unknown, now: Date): HomeworkPlanPa
   const dailyMinutes =
     dailyRaw === null ? DEFAULT_DAILY_MINUTES : Math.min(MAX_DAILY_MINUTES, Math.max(MIN_DAILY_MINUTES, dailyRaw));
 
-  return { title, topicId, deadlineAt, teacherNote, sourceLessonId, dailyMinutes };
+  return { title, topicIds, topicId, deadlineAt, teacherNote, sourceLessonId, dailyMinutes };
 }
 
 /** Доминирующая тема занятия: большинство номеров; при равенстве — первая по порядку появления. */

@@ -157,8 +157,16 @@ describe("realtime invalidation (01 §5.7, 00 §2.3)", () => {
 
   it("marks every staff member stale on any event, and never the student members", () => {
     const staff = ids({ kind: "students-changed", occurredAt: at }, "TEACHER");
-    assert.deepEqual(staff, ["shell/listNotifications", "teacherStudents", "accounts", "planner", "groups", "content", "developer"]);
+    assert.deepEqual(staff, ["shell/listNotifications", "teacherStudents", "accounts", "planner", "calls", "stats", "content", "developer"]);
     assert.ok(!staff.some((id) => id.startsWith("studentWork") || id.startsWith("studentStudy")));
+  });
+
+  it("refreshes only the schedule-bearing screens on schedule-changed (the site's SCHEDULE_PATHS)", () => {
+    const event = { kind: "schedule-changed", occurredAt: at, lessonId: "l" } as const;
+    assert.deepEqual(ids(event, "STUDENT"), ["shell/listNotifications", "studentStudy/getSchedule", "studentStudy/getHomeworkDeadlines"]);
+    for (const role of ["TEACHER", "DEVELOPER"] as const) {
+      assert.deepEqual(ids(event, role), ["shell/listNotifications", "planner/getSchedule", "planner/listLessons", "planner/listHomeworkPlans"]);
+    }
   });
 
   it("invalidates everything a role shows after a gap", () => {
@@ -187,8 +195,8 @@ describe("persisted query cache policy", () => {
   });
 
   it("never writes personal data, developer tooling or polled states to disk", () => {
-    assert.equal(isPersistableQueryKey(["groups", "getParentCallsOverview"]), false);
-    assert.equal(isPersistableQueryKey(["groups", "getParentCallHistory", "usr_ilya"]), false);
+    assert.equal(isPersistableQueryKey(["calls", "getParentCallsOverview"]), false);
+    assert.equal(isPersistableQueryKey(["calls", "getParentCallHistory", "usr_ilya"]), false);
     assert.equal(isPersistableQueryKey(["developer", "getJournal"]), false);
     assert.equal(isPersistableQueryKey(["accounts", "getAccounts"]), false);
     assert.equal(isPersistableQueryKey(["studentWork", "getLatestHomeworkCheck", "hw_1"]), false);
@@ -212,7 +220,6 @@ const TEXTS: ReminderTexts = {
   lessonSoonTitle: "Урок через 10 минут",
   lessonStartTitle: "Урок начался",
   lessonBody: "{title}",
-  lessonBodyWithGroup: "{title} · {group}",
   parentCallTitle: "Пора позвонить родителям",
   parentCallBody: "{name}: последний звонок был {days} дн. назад.",
   parentCallBodyNoCalls: "{name}: успешных звонков ещё не было.",
@@ -232,6 +239,7 @@ function deadlines(items: Partial<HomeworkDeadlinesResponse["items"][number]>[])
       id: `hw_${index}`,
       title: null,
       orderInTopic: index + 1,
+      mainTopicTitle: "Линейные уравнения",
       topicTitle: "Линейные уравнения",
       deadlineAt: null,
       totalNumbers: 4,
@@ -279,14 +287,15 @@ describe("local reminders", () => {
   });
 
   it("announces the upcoming lesson 10 minutes ahead and at its start", () => {
-    const lesson = (startsIn: number, groupName: string | null): GetLessonResponse => ({
+    const lesson = (startsIn: number): GetLessonResponse => ({
       serverNow: new Date(NOW).toISOString(),
       limits: { maxPhotosPerSubmission: 3 },
       lessonCheckAvailable: true,
       active: null,
-      upcoming: { lessonId: "les_1", title: "Занятие от 16 ноября", startsAt: new Date(NOW + startsIn).toISOString(), durationMinutes: 60, groupName },
+      pendingJoinRequest: null,
+      upcoming: { lessonId: "les_1", title: "Занятие от 16 ноября", startsAt: new Date(NOW + startsIn).toISOString(), durationMinutes: 60 },
     });
-    const both = planLessonReminders(lesson(HOUR, "8А"), NOW, TEXTS);
+    const both = planLessonReminders(lesson(HOUR), NOW, TEXTS);
     assert.deepEqual(
       both.map((reminder) => [reminder.id, reminder.title, reminder.fireAt - NOW]),
       [
@@ -294,19 +303,19 @@ describe("local reminders", () => {
         ["les_1:start", "Урок начался", HOUR],
       ],
     );
-    assert.equal(both[0]?.body, "Занятие от 16 ноября · 8А");
+    assert.equal(both[0]?.body, "Занятие от 16 ноября");
     assert.deepEqual(both[0]?.link, { screen: "student.lesson" });
     // Less than ten minutes left: only the start is announced.
-    const late = planLessonReminders(lesson(5 * 60_000, null), NOW, TEXTS);
+    const late = planLessonReminders(lesson(5 * 60_000), NOW, TEXTS);
     assert.deepEqual(
       late.map((reminder) => reminder.id),
       ["les_1:start"],
     );
     assert.equal(late[0]?.body, "Занятие от 16 ноября");
-    assert.deepEqual(planLessonReminders({ ...lesson(HOUR, null), upcoming: null }, NOW, TEXTS), []);
+    assert.deepEqual(planLessonReminders({ ...lesson(HOUR), upcoming: null }, NOW, TEXTS), []);
   });
 
-  it("reminds a teacher at 10:00 Moscow time on the day a call becomes due", () => {
+  it("reminds the developer at 10:00 Moscow time on the day a call becomes due", () => {
     const student = (id: string, state: "ok" | "due" | "overdue", daysUntilDue: number, hasReachedCall = true) => ({
       studentId: id,
       studentName: `Ученик ${id}`,
@@ -329,8 +338,9 @@ describe("local reminders", () => {
     assert.equal(reminders[0]?.body, "Ученик a: последний звонок был 30 дн. назад.");
     assert.equal(reminders[1]?.body, "Ученик d: успешных звонков ещё не было.");
     assert.deepEqual(reminders[0]?.link, { screen: "calls.list", studentId: "a" });
-    // A read-only viewer (developer) gets none.
-    assert.deepEqual(planParentCallReminders({ ...overview, canRecord: false }, NOW, TEXTS), []);
+    // The developer is read-only for calls but is the one reminded (91-sync-shell §2.4): the caller gates
+    // the category by role, not by `canRecord`.
+    assert.equal(planParentCallReminders({ ...overview, canRecord: false }, NOW, TEXTS).length, 2);
   });
 
   it("computes Moscow clock times without the device time zone", () => {

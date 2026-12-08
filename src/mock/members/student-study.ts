@@ -57,11 +57,13 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
           if (status === "GREEN" || status === "YELLOW") solvedCount += 1;
         }
 
+        const { mainTopicTitle, topicTitle } = ctx.q.homeworkTopics(assignment);
         return {
           id: assignment.id,
           title: assignment.title?.trim() || null,
           orderInTopic,
-          topicTitle: ctx.q.topic(assignment.topicId)?.title ?? "",
+          mainTopicTitle,
+          topicTitle,
           // Sent as stored: a homework without a deadline is in the list, the client leaves it out of the calendar.
           deadlineAt: assignment.deadlineAt,
           totalNumbers: links.length,
@@ -168,6 +170,38 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
       ctx.emit({ kind: "student-progress-changed", studentId: student.id, topicId: number.topicId });
 
       return { status: row?.status ?? null, note: saved, notesEnabled: true };
+    },
+
+    // ───────────────────────────── schedule and open-lesson signups (91-sync-student §3) ─────────────────────────────
+
+    async getSchedule() {
+      auth.requireStudent();
+      // SYNC-TODO(student): own lessons + open lessons with `resolveSignupState`, homework deadlines (91-sync-student §3).
+      throw errors.notImplemented("studentStudy.getSchedule");
+    },
+
+    async signUpForLesson() {
+      auth.requireStudent();
+      // SYNC-TODO(student): seat check under the lesson "lock", `LessonParticipant` with `planGeneratedAt`, announceScheduleChange.
+      throw errors.notImplemented("studentStudy.signUpForLesson");
+    },
+
+    async cancelLessonSignup() {
+      auth.requireStudent();
+      // SYNC-TODO(student): before the scheduled start only; announceScheduleChange.
+      throw errors.notImplemented("studentStudy.cancelLessonSignup");
+    },
+
+    async requestToJoinLesson() {
+      auth.requireStudent();
+      // SYNC-TODO(student): `LessonJoinRequest` PENDING while the lesson runs; lesson-activity to the leaders.
+      throw errors.notImplemented("studentStudy.requestToJoinLesson");
+    },
+
+    async withdrawJoinRequest() {
+      auth.requireStudent();
+      // SYNC-TODO(student): deletes a PENDING request, else 409 withdrawNotFound.
+      throw errors.notImplemented("studentStudy.withdrawJoinRequest");
     },
   };
 }

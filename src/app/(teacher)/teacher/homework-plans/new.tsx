@@ -7,12 +7,6 @@ import { PlannerDraftNewScreen } from '@/screens/planner/PlannerDraftNewScreen';
 export { RouteErrorBoundary as ErrorBoundary } from '@/screens/shell';
 
 export default function PlannerDraftNewRoute() {
-  const { lessonId, groupId, studentId } = useLocalSearchParams<{ lessonId?: string; groupId?: string; studentId?: string }>();
-  return (
-    <PlannerDraftNewScreen
-      lessonId={stringParam(lessonId)}
-      groupId={stringParam(groupId)}
-      studentId={stringParam(studentId)}
-    />
-  );
+  const { lessonId, studentId } = useLocalSearchParams<{ lessonId?: string; studentId?: string }>();
+  return <PlannerDraftNewScreen lessonId={stringParam(lessonId)} studentId={stringParam(studentId)} />;
 }

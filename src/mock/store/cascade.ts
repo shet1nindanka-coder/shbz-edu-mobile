@@ -5,6 +5,8 @@
  * events, audit rows and deadline-mirror recomputation belong to the calling rule or member. Call them
  * inside `store.transaction(...)` when the operation has other steps.
  */
+import { pickMainTopicId } from "@/domain/homework-topics";
+
 import type { MockStore } from "./store";
 
 /** Removes a file row when nothing references it any more (topic files, answer files, photos). Returns true when removed. */
@@ -76,17 +78,12 @@ export function deleteLessonParticipant(store: MockStore, participantId: string)
   store.participants.delete(participantId);
 }
 
-/** Deletes a lesson or a homework draft with its participants. Issued homeworks of a draft stay. */
+/** Deletes a lesson or a homework draft with its participants, co-leaders and join requests. Issued homeworks of a draft stay. */
 export function deleteLesson(store: MockStore, lessonId: string): void {
   for (const participant of store.participants.by("lessonId", lessonId)) deleteLessonParticipant(store, participant.id);
+  for (const row of store.coTeachers.by("lessonId", lessonId)) store.coTeachers.delete(row.id);
+  for (const row of store.joinRequests.by("lessonId", lessonId)) store.joinRequests.delete(row.id);
   store.lessons.delete(lessonId);
-}
-
-/** Deletes a group: members' `StudentProfile.groupId` → null, `Lesson.groupId` → null (lessons survive as "individual"). */
-export function deleteGroup(store: MockStore, groupId: string, now: string): void {
-  for (const profile of store.profiles.by("groupId", groupId)) store.profiles.update(profile.id, { groupId: null, updatedAt: now });
-  for (const lesson of store.lessons.by("groupId", groupId)) store.lessons.update(lesson.id, { groupId: null, updatedAt: now });
-  store.groups.delete(groupId);
 }
 
 /** Deletes every session of a user (password reset by staff, account deletion). */
@@ -99,9 +96,11 @@ export function deleteUserSessions(store: MockStore, userId: string): number {
 /**
  * Deletes a student with everything that belongs to them: statuses, progress events, notifications,
  * profile, homework assignments (numbers, photos, checks), lesson participations (items, submissions),
- * parent-call rows, sessions and limiter buckets keyed by the user.
+ * parent-call rows, favorite marks, join requests, sessions and limiter buckets keyed by the user.
  */
 export function deleteStudent(store: MockStore, studentId: string): void {
+  for (const row of store.favorites.by("studentId", studentId)) store.favorites.delete(row.id);
+  for (const row of store.joinRequests.by("studentId", studentId)) store.joinRequests.delete(row.id);
   for (const row of store.statuses.by("studentId", studentId)) store.statuses.delete(row.id);
   for (const row of store.progressEvents.by("studentId", studentId)) store.progressEvents.delete(row.id);
   for (const row of store.notifications.by("userId", studentId)) store.notifications.delete(row.id);
@@ -116,22 +115,38 @@ export function deleteStudent(store: MockStore, studentId: string): void {
 }
 
 /**
- * Deletes a teacher: their groups and lessons / drafts cascade, their students stay with `teacherId = null`
- * (transfer them BEFORE calling this when a target teacher was chosen), parent calls made by the teacher
- * keep the row with `teacherId = null`. Returns false — and deletes nothing — when the teacher still owns
- * uploaded files (`StoredFile.uploadedById` is Restrict).
+ * Deletes a teacher (91-sync-developer C2): (1) every lesson where they are the primary leader and that has other
+ * co-leaders passes to the earliest co-leader (`createdAt` asc, then `teacherId` asc), whose co-teacher row is
+ * removed; (2) their remaining lessons / drafts keep living with `teacherId = null`; (3) files they uploaded pass to
+ * `heirId` (the acting developer); (4) sessions, favorites and co-teacher rows go, `ParentCallLog.teacherId` and
+ * `HomeworkAssignment.issuedById` → null. Nobody inherits students (students are shared). Returns the number of
+ * lessons left without a leader (`releasedLessons`).
  */
-export function deleteTeacher(store: MockStore, teacherId: string, now: string): boolean {
-  if (store.files.by("uploadedById", teacherId).length > 0) return false;
-  for (const group of store.groups.by("teacherId", teacherId)) deleteGroup(store, group.id, now);
-  for (const lesson of store.lessons.by("teacherId", teacherId)) deleteLesson(store, lesson.id);
-  for (const student of store.users.by("teacherId", teacherId)) store.users.update(student.id, { teacherId: null, updatedAt: now });
+export function deleteTeacher(store: MockStore, teacherId: string, heirId: string, now: string): number {
+  let releasedLessons = 0;
+  for (const lesson of store.lessons.by("teacherId", teacherId)) {
+    const heir = store.coTeachers
+      .by("lessonId", lesson.id)
+      .filter((row) => row.teacherId !== teacherId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.teacherId.localeCompare(b.teacherId))[0];
+    if (heir) {
+      store.coTeachers.delete(heir.id);
+      store.lessons.update(lesson.id, { teacherId: heir.teacherId, updatedAt: now });
+    } else {
+      store.lessons.update(lesson.id, { teacherId: null, updatedAt: now });
+      releasedLessons += 1;
+    }
+  }
+  for (const row of store.coTeachers.by("teacherId", teacherId)) store.coTeachers.delete(row.id);
+  for (const row of store.favorites.by("teacherId", teacherId)) store.favorites.delete(row.id);
+  for (const file of store.files.by("uploadedById", teacherId)) store.files.update(file.id, { uploadedById: heirId });
   for (const call of store.parentCalls.by("teacherId", teacherId)) store.parentCalls.update(call.id, { teacherId: null });
+  for (const row of store.homeworks.by("issuedById", teacherId)) store.homeworks.update(row.id, { issuedById: null, updatedAt: now });
   for (const row of store.notifications.by("userId", teacherId)) store.notifications.delete(row.id);
   deleteUserSessions(store, teacherId);
   store.limiterBuckets.deleteWhere((bucket) => bucket.identifier === teacherId);
   store.users.delete(teacherId);
-  return true;
+  return releasedLessons;
 }
 
 /**
@@ -150,14 +165,23 @@ export function deleteNumber(store: MockStore, numberId: string): void {
 }
 
 /**
- * Deletes a topic: its numbers (see `deleteNumber`), the homework assignments of the topic, and
+ * Deletes a topic: its numbers (see `deleteNumber`), the homework assignments that hold only this topic's numbers
+ * (an assignment with numbers of other topics survives and gets a new main topic — 91-sync-developer C12), and
  * `Lesson.topicId` → null. Returns the number of topic files that were removed because nothing else
  * references them.
  */
 export function deleteTopic(store: MockStore, topicId: string, now: string): number {
   const topic = store.topics.get(topicId);
   if (!topic) return 0;
-  for (const assignment of store.homeworks.by("topicId", topicId)) deleteHomeworkAssignment(store, assignment.id);
+  for (const assignment of store.homeworks.by("topicId", topicId)) {
+    const otherTopicIds = store.homeworkNumbers
+      .by("assignmentId", assignment.id)
+      .map((link) => store.numbers.get(link.homeworkNumberId)?.topicId)
+      .filter((id): id is string => Boolean(id) && id !== topicId);
+    const mainTopicId = otherTopicIds.length > 0 ? pickMainTopicId(otherTopicIds) : null;
+    if (mainTopicId) store.homeworks.update(assignment.id, { topicId: mainTopicId, updatedAt: now });
+    else deleteHomeworkAssignment(store, assignment.id);
+  }
   for (const number of store.numbers.by("topicId", topicId)) deleteNumber(store, number.id);
   for (const lesson of store.lessons.by("topicId", topicId)) store.lessons.update(lesson.id, { topicId: null, updatedAt: now });
   store.topics.delete(topicId);

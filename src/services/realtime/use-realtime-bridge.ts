@@ -44,17 +44,22 @@ export function useRealtimeBridge(role: UserRole | null): void {
     let unsubscribe: (() => void) | null = null;
     // Events were missed while the stream was refused or the app was in the background.
     let gap = false;
+    // The stream of this subscription has opened before: a second `open` is a reconnect (sleep, server
+    // restart, a stream the server closed), and events were lost in between (91-sync-shell §2.5).
+    let openedBefore = false;
 
     const onState = (state: RealtimeConnectionState) => {
       publishRealtimeState(state);
       if (state.status === 'refused') gap = true;
-      if (state.status === 'open' && gap) {
+      if (state.status === 'open') {
+        if (gap || openedBefore) schedule(invalidationPrefixesAfterGap(role));
         gap = false;
-        schedule(invalidationPrefixesAfterGap(role));
+        openedBefore = true;
       }
     };
     const open = () => {
       if (unsubscribe) return;
+      openedBefore = false;
       unsubscribe = api.shell.subscribeRealtime((event) => schedule(invalidationPrefixesFor(event, role)), { onState });
     };
     const close = () => {

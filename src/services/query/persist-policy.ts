@@ -39,8 +39,8 @@ const MEMORY_ONLY_MEMBERS: ReadonlySet<ApiMember> = new Set<ApiMember>(["account
 /** `member.method` pairs that never go to disk. */
 const MEMORY_ONLY_METHODS: ReadonlySet<string> = new Set([
   // Personal data: parent-call comments.
-  "groups.getParentCallsOverview",
-  "groups.getParentCallHistory",
+  "calls.getParentCallsOverview",
+  "calls.getParentCallHistory",
   // Volatile, polled.
   "studentWork.getLatestHomeworkCheck",
   "studentWork.getLiveLessonState",

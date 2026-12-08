@@ -23,12 +23,16 @@ test("daysUntil is an integer with a minimum of 1 and a maximum clamp", () => {
   assert.equal(daysUntil(new Date("2026-07-27T10:00:00+03:00"), now), 1);
 });
 
-test("normalizeHomeworkParams requires a topic and a future deadline", () => {
+test("normalizeHomeworkParams requires a future deadline; the topic is optional", () => {
   const now = new Date("2026-07-28T10:00:00+03:00");
   const future = "2026-07-30T18:00:00+03:00";
 
   assert.equal(normalizeHomeworkParams(null, now), null);
-  assert.equal(normalizeHomeworkParams({ deadlineAt: future }, now), null);
+  // The form has no topic any more: the teacher names it in the comment and the planner finds it.
+  const noTopic = normalizeHomeworkParams({ deadlineAt: future, teacherNote: "логарифмы, 2 уровень" }, now);
+  assert.deepEqual(noTopic?.topicIds, []);
+  assert.equal(noTopic?.topicId, null);
+  assert.equal(noTopic?.teacherNote, "логарифмы, 2 уровень");
   assert.equal(normalizeHomeworkParams({ topicId: "t1", deadlineAt: "2026-07-27T10:00:00+03:00" }, now), null);
   assert.equal(normalizeHomeworkParams({ topicId: "t1", deadlineAt: "мусор" }, now), null);
 

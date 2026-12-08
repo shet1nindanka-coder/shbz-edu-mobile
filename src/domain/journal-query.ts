@@ -1,0 +1,245 @@
+// Ported 1:1 from the site (lib/journal-query.ts) — only the imports differ. Re-port instead of hand-editing;
+// anything the app changes on purpose is marked [MOBILE]:
+// - `journalPeopleWhere` / `journalWhere` return predicates over a `JournalRow` (the mock filters
+//   its AuditLog array) instead of Prisma `where` objects; the conditions are the same;
+// - the day grouping takes a `DisplayZone`;
+// - `journalQueryString` builds the query by hand (no URLSearchParams#set in React Native),
+//   with the same form encoding (space → «+»).
+import { AuditCategory } from "@/domain/enums";
+
+import { studentSearchVariants, studentSearchWords } from "./student-list";
+import { normalizeSingleLineText } from "./text";
+import { zonedDayKey, type DisplayZone } from "./time-zone";
+
+/*
+ * Фильтры журнала действий (/developer/panel/journal). Одни и те же для страницы и выгрузки:
+ * скачивается ровно то, что видно на экране с текущими фильтрами, только без порций.
+ *
+ * Журнал устроен как журналы аудита GitHub и события Stripe: поиск по имени и фамилии, фильтры
+ * в панели (период, категория, итог, человек), лента по дням, «Показать ещё». Поиск — только
+ * людей (решение владельца 08.12.2026): по тексту действий и ошибок строки не ищут.
+ */
+
+export type JournalSearchParams = {
+  q?: string;
+  category?: string;
+  actor?: string;
+  action?: string;
+  outcome?: string;
+  days?: string;
+  show?: string;
+};
+
+export type JournalFilters = {
+  /** Имя и/или фамилия: кто действовал или над кем. */
+  query: string | null;
+  category: AuditCategory | null;
+  actorId: string | null;
+  /** Старый фильтр по коду действия (?action=lesson_plan) — ссылки из уведомлений и закладки. */
+  actionQuery: string | null;
+  onlyFailed: boolean;
+  days: number;
+};
+
+/** Сколько записей лента показывает сразу и на сколько растёт по «Показать ещё». */
+export const JOURNAL_STEP = 50;
+/** Потолок ленты: дальше — сужать фильтры или выгружать CSV. */
+export const JOURNAL_MAX = 500;
+const MAX_QUERY_LENGTH = 100;
+
+/** Периоды панели фильтров; 7 — по умолчанию. */
+export const JOURNAL_PERIODS = [1, 7, 30, 90, 0] as const;
+export const JOURNAL_DEFAULT_DAYS = 7;
+
+function parseCategory(raw: string | undefined): AuditCategory | null {
+  if (raw === AuditCategory.AI || raw === AuditCategory.DATA || raw === AuditCategory.AUTH) {
+    return raw;
+  }
+
+  return null;
+}
+
+function parseDays(raw: string | undefined) {
+  const parsed = Number(raw);
+  // 0 — «за всё время»: удобно, когда ищешь редкое событие и не помнишь дату.
+  return raw !== undefined && raw !== "" && Number.isFinite(parsed) && parsed >= 0 && parsed <= 365
+    ? Math.floor(parsed)
+    : JOURNAL_DEFAULT_DAYS;
+}
+
+/** Сколько записей показать: порция кратна шагу и прижата к границам. */
+export function parseJournalShow(raw: string | undefined): number {
+  const parsed = Number(raw);
+
+  return Number.isFinite(parsed) ? Math.min(JOURNAL_MAX, Math.max(JOURNAL_STEP, Math.floor(parsed))) : JOURNAL_STEP;
+}
+
+/** Следующая порция для «Показать ещё»; null — показаны все или достигнут потолок. */
+export function nextJournalShow(show: number, total: number): number | null {
+  return show >= total || show >= JOURNAL_MAX ? null : Math.min(JOURNAL_MAX, show + JOURNAL_STEP);
+}
+
+export function parseJournalFilters(params: JournalSearchParams): JournalFilters {
+  const query = normalizeSingleLineText(params.q ?? "").slice(0, MAX_QUERY_LENGTH);
+
+  return {
+    query: query || null,
+    category: parseCategory(params.category),
+    actorId: params.actor?.trim() || null,
+    actionQuery: params.action?.trim() || null,
+    onlyFailed: params.outcome === "failed",
+    days: parseDays(params.days)
+  };
+}
+
+/** Сколько найденных аккаунтов проверять по ученику в данных записи (отметки прогресса). */
+export const JOURNAL_PEOPLE_META_MAX = 30;
+
+/** [MOBILE] The AuditLog fields the journal filters read (the mock's row shape). */
+export type JournalRow = {
+  actorId: string | null;
+  actorName: string | null;
+  targetType: string | null;
+  targetId: string | null;
+  targetLabel: string | null;
+  summary: string | null;
+  category: string;
+  action: string;
+  outcome: string;
+  createdAt: Date | string;
+  meta: unknown;
+};
+
+export type JournalRowPredicate = (row: JournalRow) => boolean;
+
+function metaStudentId(meta: unknown): string | null {
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
+    return null;
+  }
+
+  const value = (meta as Record<string, unknown>).studentId;
+
+  return typeof value === "string" ? value : null;
+}
+
+/** Case-insensitive «contains», like Prisma's `mode: "insensitive"`. */
+function containsInsensitive(value: string | null, variant: string) {
+  return value !== null && value.toLowerCase().includes(variant);
+}
+
+/**
+ * Поиск по имени: каждое слово — в имени того, кто действовал, в объекте или в описании записи
+ * (так находятся и удалённые аккаунты: имя в записи — снимок). Плюс записи об аккаунтах, имя
+ * которых подошло (matchedUserIds, resolveUserSearchIds): кто действовал, над кем, и ученик
+ * отметки прогресса — у неё имени в тексте нет, только meta.studentId.
+ */
+export function journalPeopleWhere(query: string | null, matchedUserIds: readonly string[]): JournalRowPredicate | null {
+  const words = studentSearchWords(query ?? "");
+
+  if (words.length === 0) {
+    return null;
+  }
+
+  const variantsByWord = words.map((word) => studentSearchVariants(word));
+  const ids = new Set(matchedUserIds);
+  const metaIds = new Set(matchedUserIds.slice(0, JOURNAL_PEOPLE_META_MAX));
+
+  return (row) => {
+    const byText = variantsByWord.every((variants) =>
+      variants.some(
+        (variant) =>
+          containsInsensitive(row.actorName, variant) ||
+          containsInsensitive(row.targetLabel, variant) ||
+          containsInsensitive(row.summary, variant)
+      )
+    );
+
+    if (byText) {
+      return true;
+    }
+
+    if (ids.size === 0) {
+      return false;
+    }
+
+    const studentId = metaStudentId(row.meta);
+
+    return (
+      (row.actorId !== null && ids.has(row.actorId)) ||
+      (row.targetType === "User" && row.targetId !== null && ids.has(row.targetId)) ||
+      (studentId !== null && metaIds.has(studentId))
+    );
+  };
+}
+
+/** Условие выборки — одно для страницы и выгрузки. matchedUserIds — аккаунты под поиск по имени. */
+export function journalWhere(
+  filters: JournalFilters,
+  now = Date.now(),
+  matchedUserIds: readonly string[] = []
+): JournalRowPredicate {
+  const since = filters.days > 0 ? now - filters.days * 24 * 60 * 60 * 1000 : null;
+  const people = journalPeopleWhere(filters.query, matchedUserIds);
+  const actionQuery = filters.actionQuery;
+
+  return (row) =>
+    (!filters.category || row.category === filters.category) &&
+    (!filters.actorId || row.actorId === filters.actorId) &&
+    // contains без mode: insensitive — имена действий и так в нижнем регистре.
+    (!actionQuery || row.action.includes(actionQuery)) &&
+    (!filters.onlyFailed || row.outcome === "failed") &&
+    (since === null || new Date(row.createdAt).getTime() >= since) &&
+    (!people || people(row));
+}
+
+export type JournalDay<T> = {
+  /** «2026-12-05» в поясе пользователя. */
+  key: string;
+  /** Время первой записи дня — по нему страница пишет «Сегодня», «Вчера» или дату. */
+  date: Date;
+  entries: T[];
+};
+
+/** Лента по дням пользователя; записи уже отсортированы от новых к старым. */
+export function groupJournalByDay<T extends { createdAt: Date }>(entries: T[], timeZone: DisplayZone): JournalDay<T>[] {
+  const days: JournalDay<T>[] = [];
+
+  for (const entry of entries) {
+    const key = zonedDayKey(entry.createdAt, timeZone);
+    const last = days[days.length - 1];
+
+    if (last && last.key === key) {
+      last.entries.push(entry);
+    } else {
+      days.push({ key, date: entry.createdAt, entries: [entry] });
+    }
+  }
+
+  return days;
+}
+
+/** Фильтры обратно в query-строку (без пустых значений) — для пагинации и ссылок выгрузки. */
+export function journalQueryString(filters: JournalFilters, extra: Record<string, string | undefined> = {}) {
+  const merged: Record<string, string | undefined> = {
+    q: filters.query ?? undefined,
+    category: filters.category ?? undefined,
+    actor: filters.actorId ?? undefined,
+    action: filters.actionQuery ?? undefined,
+    outcome: filters.onlyFailed ? "failed" : undefined,
+    days: filters.days === JOURNAL_DEFAULT_DAYS ? undefined : String(filters.days),
+    ...extra
+  };
+
+  // [MOBILE] Form encoding by hand; a repeated key keeps its first position, like URLSearchParams#set.
+  const pairs = new Map<string, string>();
+
+  for (const [key, value] of Object.entries(merged)) {
+    if (value) {
+      pairs.set(key, value);
+    }
+  }
+
+  return Array.from(pairs, ([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+    .join("&")
+    .replace(/%20/g, "+");
+}

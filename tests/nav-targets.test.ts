@@ -90,13 +90,17 @@ describe("resolveHrefTarget — every row of 00 §3.3", () => {
     assert.deepEqual(numberFindTarget({ number: "010203", topicId: "top_1" }, "DEVELOPER"), expected);
   });
 
-  it("history reference lesson → planner.lessonBoard { lessonId }, TEACHER only", () => {
+  it("history reference lesson → planner.lessonBoard { lessonId }, TEACHER and DEVELOPER (92: the planner is open to both)", () => {
     const expected: NavTarget = { screen: "planner.lessonBoard", lessonId: "les_1" };
-    expectTarget("/teacher/lessons/les_1", expected, ["TEACHER"]);
-    expectTarget("/developer/lessons/les_1", expected, ["TEACHER"]);
+    expectTarget("/teacher/lessons/les_1", expected, ["TEACHER", "DEVELOPER"]);
+    expectTarget("/developer/lessons/les_1", expected, ["TEACHER", "DEVELOPER"]);
     assert.deepEqual(historyReferenceTarget({ kind: "lesson", lessonId: "les_1" }, "usr_ilya", "TEACHER"), expected);
-    // Plain text for a DEVELOPER (decision N2).
-    assert.equal(historyReferenceTarget({ kind: "lesson", lessonId: "les_1" }, "usr_ilya", "DEVELOPER"), null);
+    assert.deepEqual(historyReferenceTarget({ kind: "lesson", lessonId: "les_1" }, "usr_ilya", "DEVELOPER"), expected);
+  });
+
+  it("schedule → planner.schedule for both staff roles", () => {
+    expectTarget("/teacher/schedule", { screen: "planner.schedule" }, ["TEACHER", "DEVELOPER"]);
+    expectTarget("/developer/schedule", { screen: "planner.schedule" }, ["TEACHER", "DEVELOPER"]);
   });
 
   it("history reference homework → teacher.student.review { studentId, assignmentId }, TEACHER only", () => {
@@ -118,7 +122,8 @@ describe("resolveHrefTarget — rules of A2 B.6", () => {
       { screen: "content.number", topicId: "top_1", number: "7" },
       ["TEACHER", "DEVELOPER"],
     );
-    expectTarget("/developer/students/usr_ilya", { screen: "teacher.student.review", studentId: "usr_ilya" }, ["TEACHER"]);
+    expectTarget("/developer/students/usr_ilya", { screen: "teacher.student.about", studentId: "usr_ilya" }, ["TEACHER"]);
+    expectTarget("/teacher/students/usr_ilya/review", { screen: "teacher.student.review", studentId: "usr_ilya" }, ["TEACHER"]);
   });
 
   it("rule 1: path segments, query values and the hash are URL-decoded", () => {
@@ -185,10 +190,10 @@ describe("resolveHrefTarget — rules of A2 B.6", () => {
     // Developer screens for a teacher.
     assert.equal(resolveHrefTarget("/developer/panel", "TEACHER"), null);
     assert.equal(resolveHrefTarget("/developer/panel/journal?outcome=failed&days=1", "TEACHER"), null);
-    // Teacher screens for a developer (N2: the lesson reference is inert; no student card).
-    assert.equal(resolveHrefTarget("/developer/lessons/les_1", "DEVELOPER"), null);
+    // Teacher screens for a developer: the student card is teacher-only (92 §3).
+    assert.equal(resolveHrefTarget("/developer/students/usr_ilya", "DEVELOPER"), null);
     assert.equal(resolveHrefTarget("/teacher/students/usr_ilya#homework-hw_1", "DEVELOPER"), null);
-    assert.equal(targetForRole({ screen: "planner.lessonBoard", lessonId: "les_1" }, "DEVELOPER"), null);
+    assert.equal(targetForRole({ screen: "teacher.student.about", studentId: "usr_ilya" }, "DEVELOPER"), null);
     assert.equal(targetForRole(null, "TEACHER"), null);
   });
 
@@ -254,7 +259,7 @@ describe("screen registry — A2 B.4 – B.5, 00 §3", () => {
     for (const id of SCREEN_IDS) assert.equal(SCREENS[id].id, id);
   });
 
-  it("registers 17 staff screens for a TEACHER and 9 for a DEVELOPER; student screens for a STUDENT only", () => {
+  it("registers 17 staff screens for a TEACHER and 16 for a DEVELOPER; student screens for a STUDENT only", () => {
     const staff = SCREEN_IDS.filter((id) => SCREENS[id].area === "staff");
     assert.equal(staff.filter((id) => isScreenRegisteredFor(id, "TEACHER")).length, 17);
     assert.deepEqual(
@@ -264,6 +269,13 @@ describe("screen registry — A2 B.4 – B.5, 00 §3", () => {
         "content.topic",
         "content.topicEdit",
         "content.number",
+        "planner.lessons",
+        "planner.drafts",
+        "planner.lessonNew",
+        "planner.lessonBoard",
+        "planner.draftNew",
+        "planner.draftBoard",
+        "planner.schedule",
         "calls.list",
         "developer.accounts",
         "stats.main",
@@ -274,18 +286,19 @@ describe("screen registry — A2 B.4 – B.5, 00 §3", () => {
     assert.equal(staff.some((id) => isScreenRegisteredFor(id, "STUDENT")), false);
     assert.equal(screensForRole("STUDENT").length, 6 + 8);
     assert.equal(screensForRole("TEACHER").length, 6 + 17);
-    assert.equal(screensForRole("DEVELOPER").length, 6 + 9);
+    assert.equal(screensForRole("DEVELOPER").length, 6 + 16);
     for (const id of SCREEN_IDS.filter((screenId) => SCREENS[screenId].area === "student")) {
       assert.deepEqual(SCREENS[id].roles, ["STUDENT"]);
     }
   });
 
-  it("keeps planner and groups out of the DEVELOPER navigator (N2 / N3) and the student card teacher-only", () => {
-    for (const id of SCREEN_IDS.filter((screenId) => screenId.startsWith("planner.") || screenId.startsWith("groups."))) {
-      assert.equal(isScreenRegisteredFor(id, "DEVELOPER"), false, id);
-      assert.deepEqual(SCREENS[id].deferredRoles, ["DEVELOPER"], id);
+  it("opens the planner to both staff roles, has no groups, and keeps the student card teacher-only", () => {
+    for (const id of SCREEN_IDS.filter((screenId) => screenId.startsWith("planner."))) {
+      assert.deepEqual(SCREENS[id].roles, ["TEACHER", "DEVELOPER"], id);
+      assert.deepEqual(SCREENS[id].deferredRoles, [], id);
     }
-    for (const id of ["teacher.home", "teacher.students", "teacher.student.review", "teacher.student.assign", "teacher.student.lessons"] as const) {
+    assert.equal(SCREEN_IDS.some((id) => id.startsWith("groups.")), false);
+    for (const id of ["teacher.home", "teacher.students", "teacher.student.about", "teacher.student.review", "teacher.student.assign", "teacher.student.lessons"] as const) {
       assert.deepEqual(SCREENS[id].roles, ["TEACHER"]);
       assert.deepEqual(SCREENS[id].deferredRoles, []);
     }
@@ -294,8 +307,8 @@ describe("screen registry — A2 B.4 – B.5, 00 §3", () => {
 
   it("lists the primary sections in site order with the role home first", () => {
     assert.deepEqual(SECTIONS.STUDENT, ["student.home", "student.lesson", "student.homeworks", "student.deadlines", "student.theory", "student.info"]);
-    assert.deepEqual(SECTIONS.TEACHER, ["teacher.home", "content.topics", "teacher.students", "groups.list", "planner.lessons", "calls.list"]);
-    assert.deepEqual(SECTIONS.DEVELOPER, ["content.topics", "developer.accounts", "calls.list", "stats.main", "developer.panel"]);
+    assert.deepEqual(SECTIONS.TEACHER, ["teacher.home", "content.topics", "teacher.students", "planner.lessons", "planner.schedule"]);
+    assert.deepEqual(SECTIONS.DEVELOPER, ["content.topics", "developer.accounts", "planner.lessons", "planner.schedule", "developer.panel"]);
     assert.deepEqual(HOME, { STUDENT: "student.home", TEACHER: "teacher.home", DEVELOPER: "content.topics" });
     for (const role of ROLES) assert.equal(SECTIONS[role][0], HOME[role]);
   });
@@ -320,7 +333,7 @@ describe("screen registry — A2 B.4 – B.5, 00 §3", () => {
     }
   });
 
-  it("places the sections of the phone dock and the rest (docs/design/glass-over-paper.md §5)", () => {
+  it("places the sections of the phone dock and the rest (92 §3: the dock per role)", () => {
     assert.deepEqual(
       navSections("STUDENT", "tab").map((section) => section.labelKey),
       ["nav.student.overview", "nav.student.lesson", "nav.student.homeworks", "nav.student.deadlines", "nav.student.theory"],
@@ -328,19 +341,22 @@ describe("screen registry — A2 B.4 – B.5, 00 §3", () => {
     assert.deepEqual(navSections("STUDENT", "more").map((section) => section.screen), ["student.info"]);
     assert.deepEqual(
       navSections("TEACHER", "tab").map((section) => section.labelKey),
-      ["nav.teacher.overview", "nav.teacher.students", "nav.teacher.groups", "nav.teacher.lessons"],
+      ["nav.teacher.overview", "nav.teacher.topics", "nav.teacher.students", "nav.teacher.lessons", "nav.teacher.schedule"],
     );
-    assert.deepEqual(navSections("TEACHER", "more").map((section) => section.screen), ["content.topics", "calls.list"]);
+    assert.deepEqual(navSections("TEACHER", "more"), []);
     assert.deepEqual(
       navSections("DEVELOPER", "tab").map((section) => section.labelKey),
-      ["nav.developer.topics", "nav.developer.accounts", "nav.developer.calls", "nav.developer.statistics", "nav.developer.panel"],
+      ["nav.developer.topics", "nav.developer.accounts", "nav.developer.lessons", "nav.developer.schedule", "nav.developer.panel"],
     );
     assert.deepEqual(navSections("DEVELOPER", "more"), []);
   });
 
   it("finds a section per role and recognises screen ids", () => {
-    assert.equal(findNavSection("TEACHER", "calls.list")?.labelKey, "nav.teacher.calls");
-    assert.equal(findNavSection("DEVELOPER", "calls.list")?.labelKey, "nav.developer.calls");
+    // Calls and statistics are pages of a section (the header switch, the panel), not sections of their own.
+    assert.equal(findNavSection("TEACHER", "planner.schedule")?.labelKey, "nav.teacher.schedule");
+    assert.equal(findNavSection("DEVELOPER", "planner.lessons")?.labelKey, "nav.developer.lessons");
+    assert.equal(findNavSection("TEACHER", "calls.list"), null);
+    assert.equal(findNavSection("DEVELOPER", "stats.main"), null);
     assert.equal(findNavSection("STUDENT", "calls.list"), null);
     assert.equal(findNavSection("TEACHER", "planner.drafts"), null);
     assert.equal(isScreenId("student.home"), true);

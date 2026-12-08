@@ -24,32 +24,31 @@ import type {
   SiteSettings,
   UserRole,
 } from "@/api/types";
-import { AI_BUDGETS, AI_BUDGET_WINDOW_MS, AUDIT_CATEGORIES, LIMITS, PANEL_ACTIONS, REASONING_EFFORTS } from "@/api/types";
+import { AI_BUDGETS, AI_BUDGET_KEY_BY_SCOPE, AI_BUDGET_WINDOW_MS, LIMITS, PANEL_ACTIONS, REASONING_EFFORTS, aiBudgetLimit } from "@/api/types";
 import { normalizeModelName } from "@/domain/ai-pricing";
 import { auditActorNameFor, auditSummaryFor, renderAuditText, type AuditText } from "@/domain/audit-text";
-import { formatDateTime } from "@/domain/dates";
-import { formatFileSize } from "@/domain/files";
+import { plannerMetaOf } from "@/domain/journal-export";
+import { journalWhere, nextJournalShow, parseJournalFilters, parseJournalShow } from "@/domain/journal-query";
+import { deriveLessonStatus } from "@/domain/lesson-status";
 import { DAY_MS, MINUTE_MS } from "@/domain/moscow-time";
+import { matchesUserSearch } from "@/domain/student-list";
 
 import type { MockContext } from "../context";
 import { defaultSiteSettings } from "../fixtures/journal";
-import { compareByName } from "../rules/queries";
 import { AI_BUDGET_IDENTIFIER } from "../rules/rate-limit";
 
 // ───────────────────────────── constants of the site ─────────────────────────────
 
-/** `PAGE_SIZE` of the journal page. */
-const JOURNAL_PAGE_SIZE = LIMITS.journalPageSize;
 /** `AUDIT_LOG_RETENTION_DAYS` default — the mock has no environment, so the default always applies. */
 export const AUDIT_RETENTION_DAYS = 90;
 /** `STALE_CHECK_UNFREEZE_MS` of `unfreezeChecksAction`. */
 export const STALE_CHECK_UNFREEZE_MS = 15 * MINUTE_MS;
 /** Raw error stored on a check the developer cleared (Russian on purpose: it is stored data, 07 §3.13). */
 export const UNFROZEN_CHECK_ERROR = "Проверка снята разработчиком как зависшая. Запустите её заново.";
-/** The bucket `resetAiDailyBudgetAction` deletes — the homework-check budget only (90-addendum-3 §5). */
-const HOMEWORK_CHECK_BUDGET: AiBudgetScope = "api:homework-checks:global";
-/** Order of `DeveloperPanelData.aiBudgets` (90-addendum-3 §10.2: always three items, in this order). */
-const AI_BUDGET_SCOPES: readonly AiBudgetScope[] = ["api:homework-checks:global", "api:lesson-checks:global", "api:ai-plans:global"];
+/** Order of `DeveloperPanelData.aiBudgets` (`AI_BUDGET_KEYS` order: always four items). The reset clears all four. */
+const AI_BUDGET_SCOPES = Object.keys(AI_BUDGETS) as AiBudgetScope[];
+/** The site's `aiActionPattern` for the cost tiles: every AuditLog row of category AI with a cost. */
+const MONTH_MS = 30 * DAY_MS;
 /** Latency the mocked model reports for the connection test. Deterministic: no randomness in the mock. */
 export const MOCK_AI_PING_MS = 640;
 
@@ -144,20 +143,6 @@ export function applySettingsPatch(current: SiteSettings, defaults: SiteSettings
   return next as unknown as SiteSettings;
 }
 
-// ───────────────────────────── journal query (07 §1.10, §3.14) ─────────────────────────────
-
-/** `parseDays` of the journal page: any finite number in 0..365 (floored), anything else → 7. 0 = all time. */
-function parseJournalDays(raw: unknown): number {
-  const value = toFiniteNumber(raw);
-  const { min, max, default: fallback } = LIMITS.journalDays;
-  return value !== null && value >= min && value <= max ? Math.floor(value) : fallback;
-}
-
-/** `Math.max(1, Math.floor(Number(page) || 1))`. */
-function parseJournalPage(raw: unknown): number {
-  return Math.max(1, Math.floor(toFiniteNumber(raw) || 1));
-}
-
 const cloneMeta = (meta: Record<string, unknown> | null): Record<string, unknown> | null =>
   meta ? (JSON.parse(JSON.stringify(meta)) as Record<string, unknown>) : null;
 
@@ -218,37 +203,51 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
   };
 
   const panelStats = (): DeveloperPanelStats => {
-    const locale = ctx.locale();
-    const dayAgo = new Date(ctx.now() - DAY_MS).toISOString();
+    const now = ctx.now();
+    const dayAgo = new Date(now - DAY_MS).toISOString();
+    const monthAgo = new Date(now - MONTH_MS).toISOString();
+    const staleBefore = new Date(now - STALE_CHECK_UNFREEZE_MS).toISOString();
     const files = store.files.all();
-    const filesSizeBytes = files.reduce((total, file) => total + file.size, 0);
-    const retentionAt = lastRetentionAt();
     // SPEC-GAP: both queues are in-memory on the site and have no stored counterpart. The mock counts the
     // rows whose deferred job is still queued: waiting (PENDING) checks of both kinds — the site's check
-    // queue is shared by homework checks and lesson submissions — and every plan generation not finished yet.
+    // queue is shared by homework checks and lesson submissions — and every AI job not finished yet.
     const isQueued = (row: { id: string; status: string }) => row.status === "PENDING" && ctx.jobs.pending(row.id).length > 0;
+    const inFlight = (status: string) => status === "PENDING" || status === "CHECKING";
+    let aiCostDayRub = 0;
+    let aiCostMonthRub = 0;
+    for (const row of store.auditLogs.filter((entry) => entry.category === "AI" && entry.costRub !== null && entry.createdAt >= monthAgo)) {
+      const cost = Number(row.costRub);
+      if (!Number.isFinite(cost)) continue;
+      aiCostMonthRub += cost;
+      if (row.createdAt >= dayAgo) aiCostDayRub += cost;
+    }
+    const round = (value: number) => Math.round(value * 100) / 100;
     return {
       queueLength: store.homeworkChecks.count(isQueued) + store.submissions.count(isQueued),
-      // Trailing 24 hours of rows — NOT the budget bucket (90-addendum-3 §6): the reset action never changes it.
-      checksLastDay: store.homeworkChecks.count((check) => check.createdAt >= dayAgo),
+      aiQueueLength: store.jobs.count((job) => job.kind === "planGeneration" || job.kind === "homeworkEdit" || job.kind === "studentPortrait"),
+      liveLessons: store.lessons.count((lesson) => lesson.kind === "LESSON" && deriveLessonStatus(lesson, now) === "ACTIVE"),
+      staleChecks:
+        store.homeworkChecks.count((check) => inFlight(check.status) && check.createdAt < staleBefore) +
+        store.submissions.count((submission) => inFlight(submission.status) && submission.submittedAt < staleBefore),
+      aiCostDayRub: round(aiCostDayRub),
+      aiCostMonthRub: round(aiCostMonthRub),
       studentsCount: store.users.by("role", "STUDENT").length,
+      teachersCount: store.users.by("role", "TEACHER").length,
       topicsCount: store.topics.count(),
+      numbersCount: store.numbers.count(),
       filesCount: files.length,
-      filesSizeBytes,
-      filesSizeLabel: formatFileSize(filesSizeBytes, locale),
-      lastRetentionAt: retentionAt,
-      lastRetentionLabel: retentionAt ? formatDateTime(retentionAt, locale) : ctx.dict().planner.devPanel.retentionNever,
-      lessonQueueLength: store.jobs.count((job) => job.kind === "planGeneration" && store.participants.has(job.refId)),
+      filesSizeBytes: files.reduce((total, file) => total + file.size, 0),
+      lastRetentionAt: lastRetentionAt(),
     };
   };
 
-  /** The real buckets that decide a refusal (90-addendum-3 §10.2): `used` is 0 once the window has passed. */
+  /** The real buckets that decide a refusal (`getAiBudgets`): `used` is 0 once the window has passed. */
   const aiBudgets = (): AiBudgetUsage[] => {
     const buckets = ctx.limits.list();
     const resetAt = new Date(Math.floor(ctx.now() / AI_BUDGET_WINDOW_MS) * AI_BUDGET_WINDOW_MS + AI_BUDGET_WINDOW_MS).toISOString();
     return AI_BUDGET_SCOPES.map((scope) => {
       const bucket = buckets.find((row) => row.scope === scope && row.identifier === AI_BUDGET_IDENTIFIER && row.kind === "fixed");
-      return { scope, limit: ctx.settings()[AI_BUDGETS[scope]], used: bucket?.hits ?? 0, resetAt };
+      return { key: AI_BUDGET_KEY_BY_SCOPE[scope], scope, limit: aiBudgetLimit(scope, ctx.settings()), used: bucket?.hits ?? 0, resetAt };
     });
   };
 
@@ -318,9 +317,8 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
   };
 
   const resetAiBudget = (developer: Developer): PanelActionResult => {
-    // Only this one bucket: the lesson-check and the plan budgets, the per-student hourly buckets and the
-    // "runs in 24 hours" tile stay exactly as they were (90-addendum-3 §5).
-    ctx.limits.reset(HOMEWORK_CHECK_BUDGET, AI_BUDGET_IDENTIFIER);
+    // All four daily budgets (`resetAiBudgets`); the per-student hourly buckets stay as they were.
+    for (const scope of AI_BUDGET_SCOPES) ctx.limits.reset(scope, AI_BUDGET_IDENTIFIER);
     return auditReturn(developer, "developer.ai_budget_reset", true, { key: "developer.ai_budget_reset" });
   };
 
@@ -384,18 +382,24 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
       action: row.action,
       actionLabel: Object.prototype.hasOwnProperty.call(actionLabels, row.action) ? (actionLabels[row.action] ?? null) : null,
       outcome: row.outcome,
+      actorId: row.actorId,
       // System actors («Автопроверка») are stored as a Russian snapshot and shown in the UI language.
       actorName: auditActorNameFor(row.actorName, locale),
       actorRole: row.actorRole,
+      targetType: row.targetType,
+      targetLabel: row.targetLabel,
       progressTarget,
       summary: auditSummaryFor(row, locale) ?? row.targetLabel ?? null,
       progressRef,
       meta: cloneMeta(row.meta),
       error: row.error,
+      model: row.model,
+      durationMs: row.durationMs,
+      clientIp: row.clientIp,
       inputTokens: row.inputTokens,
       outputTokens: row.outputTokens,
-      // `clientIp`, `durationMs` and `model` are stored but are not part of the journal row (07 §7 item 8).
       costRub: row.costRub,
+      planner: plannerMetaOf(row.meta),
     };
   };
 
@@ -464,58 +468,49 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
     async getJournal(query) {
       auth.requireDeveloper();
       const locale = ctx.locale();
-
-      // Server parsing of the filters: an unknown category is "no filter", blank strings are absent.
-      const rawCategory: unknown = query?.category;
-      const category = ctx.validate.oneOf(rawCategory, AUDIT_CATEGORIES) ? rawCategory : null;
-      const actorId = ctx.validate.text(query?.actor);
-      const actionQuery = ctx.validate.text(query?.action);
-      const onlyFailed = query?.outcome === "failed";
-      const days = parseJournalDays(query?.days);
-      const page = parseJournalPage(query?.page);
-      const since = days > 0 ? new Date(ctx.now() - days * DAY_MS).toISOString() : null;
+      // The same parsing as the page: the query arrives as strings in the address on the site.
+      const asText = (value: unknown) => (value === undefined || value === null ? undefined : String(value));
+      const filters = parseJournalFilters({
+        q: asText(query?.q),
+        category: asText(query?.category),
+        actor: asText(query?.actor),
+        action: asText(query?.action),
+        outcome: asText(query?.outcome),
+        days: asText(query?.days),
+      });
+      const show = parseJournalShow(asText(query?.show));
+      // `resolveUserSearchIds`: accounts whose name or login fits the search.
+      const matchedUserIds = filters.query ? store.users.filter((user) => matchesUserSearch(user, filters.query ?? "")).map((user) => user.id) : [];
+      const where = journalWhere(filters, ctx.now(), matchedUserIds);
 
       const rows = store.auditLogs
         .all()
         .map((row, index) => ({ row, index }))
-        .filter(
-          ({ row }) =>
-            (category === null || row.category === category) &&
-            (actorId === null || row.actorId === actorId) &&
-            // Case-sensitive substring of the system name (action names are lowercase).
-            (actionQuery === null || row.action.includes(actionQuery)) &&
-            (!onlyFailed || row.outcome === "failed") &&
-            (since === null || row.createdAt >= since),
-        )
+        .filter(({ row }) => where({ ...row, summary: row.summary ?? null }))
         // Newest first; rows of the same instant in reverse order of writing.
         .sort((left, right) => right.row.createdAt.localeCompare(left.row.createdAt) || right.index - left.index);
 
       const total = rows.length;
       const actionLabels = ctx.dict().planner.journal.actions;
-      const entries = rows.slice((page - 1) * JOURNAL_PAGE_SIZE, page * JOURNAL_PAGE_SIZE).map(({ row }) => toJournalEntry(row, locale, actionLabels));
-
-      // The filter offers every user that has at least one journal row (current names, by name).
-      const actorIds = new Set<string>();
-      for (const row of store.auditLogs.all()) {
-        if (row.actorId) actorIds.add(row.actorId);
-      }
-      const actors = Array.from(actorIds)
-        .flatMap((id) => {
-          const user = q.user(id);
-          return user ? [{ id: user.id, name: user.name, role: user.role }] : [];
-        })
-        .sort(compareByName);
+      const entries = rows.slice(0, show).map(({ row }) => toJournalEntry(row, locale, actionLabels));
+      const actor = filters.actorId ? q.user(filters.actorId) : undefined;
 
       return {
         entries,
         total,
-        // A page past the end is answered as asked, with no entries (the site does not redirect).
-        page,
-        pageSize: JOURNAL_PAGE_SIZE,
-        pageCount: Math.max(1, Math.ceil(total / JOURNAL_PAGE_SIZE)),
-        actors,
+        show,
+        nextShow: nextJournalShow(show, total),
+        filters,
+        actorName: actor?.name ?? null,
         retentionDays: AUDIT_RETENTION_DAYS,
       };
+    },
+
+    async exportJournal() {
+      auth.requireDeveloper();
+      // SYNC-TODO(developer): CSV/JSON export with the page filters (`buildJournalCsv` / `buildJournalJson`,
+      // `journalExportFileName`, ≤ JOURNAL_EXPORT_MAX_ROWS rows, audit row `developer.journal_exported`).
+      throw ctx.errors.notImplemented("developer.exportJournal");
     },
   };
 }

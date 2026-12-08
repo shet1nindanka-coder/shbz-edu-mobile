@@ -22,7 +22,7 @@ import { addProgress } from "./progress";
  * Bump whenever the fixture rows change: a dataset stored on a device by an older build is then replaced
  * at the next start instead of living on until the 24-hour re-seed.
  */
-export const FIXTURES_REVISION = 4;
+export const FIXTURES_REVISION = 5;
 
 export type BuildFixturesOptions = {
   /** `store.meta.generation` of the new dataset (the previous one + 1 on a reset). */
@@ -64,7 +64,7 @@ export function buildFixtures(t0: number, options: BuildFixturesOptions = {}): M
 }
 
 export { FixtureBuilder, PHOTO_ASSETS } from "./builder";
-export { DEMO_PASSWORDS, GROUP, TOPIC, USER, numberId, userKey } from "./ids";
+export { DEMO_PASSWORDS, TOPIC, USER, numberId, userKey } from "./ids";
 export { defaultSiteSettings } from "./journal";
 export { PLAN_ERROR_LEGACY_EMPTY } from "./lessons";
 export { DEMO_PERSONAS } from "./personas";

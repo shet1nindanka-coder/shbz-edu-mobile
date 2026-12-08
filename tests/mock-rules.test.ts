@@ -69,27 +69,27 @@ describe("rules: roles and ownership", () => {
     const dev = user(mock, "usr_dev");
     const { guard } = mock.ctx;
 
-    // Students.
+    // Students are shared (92 R1): every teacher acts on every student; a non-student id is "not found".
     assert.equal(guard.student(anna, "usr_ilya").id, "usr_ilya");
-    assert.equal(throwsApi(() => guard.student(anna, "usr_sofia"), "studentNotFound", 404).message, "Ученик не найден.");
-    throwsApi(() => guard.student(anna, "usr_orphan"), "studentNotFound", 404);
-    throwsApi(() => guard.student(anna, "usr_igor"), "studentNotFound", 404);
+    assert.equal(guard.student(anna, "usr_sofia").id, "usr_sofia");
+    assert.equal(guard.student(anna, "usr_orphan").id, "usr_orphan");
+    assert.equal(throwsApi(() => guard.student(anna, "usr_igor"), "studentNotFound", 404).message, "Ученик не найден.");
     throwsApi(() => guard.student(anna, "missing"), "studentNotFound", 404);
-    throwsApi(() => guard.student(anna, "usr_sofia", "studentOrNumberNotFound"), "studentOrNumberNotFound", 404);
-    assert.equal(guard.student(igor, "usr_sofia").id, "usr_sofia");
-    assert.equal(guard.student(dev, "usr_sofia").id, "usr_sofia");
+    throwsApi(() => guard.student(anna, "missing", "studentOrNumberNotFound"), "studentOrNumberNotFound", 404);
+    assert.equal(guard.student(igor, "usr_ilya").id, "usr_ilya");
     assert.equal(guard.student(dev, "usr_orphan").id, "usr_orphan");
     // A student never acts on a student through the staff guard — not even on themself.
     throwsApi(() => guard.student(user(mock, "usr_ilya"), "usr_ilya"), "studentNotFound", 404);
 
-    // Groups.
-    assert.equal(guard.group(anna, "grp_8a").name, "8А — алгебра");
-    assert.equal(throwsApi(() => guard.group(anna, "grp_10b"), "groupNotFound", 404).message, "Группа не найдена.");
-    assert.equal(guard.group(dev, "grp_10b").teacherId, "usr_igor");
-
-    // Lessons and drafts: a foreign id and an id of the other kind are both "not found".
+    // Lessons and drafts stay the teacher's own (`lessonLedBy`: the leader or a co-leader); a foreign id and
+    // an id of the other kind are both "not found".
     assert.equal(guard.lesson(anna, "les_live", "LESSON").id, "les_live");
+    // Игорь co-leads «les_live» and gets the same rights on the board.
+    assert.equal(guard.lesson(igor, "les_live", "LESSON").id, "les_live");
     assert.equal(throwsApi(() => guard.lesson(anna, "les_igor_1", "LESSON"), "lessonNotFound", 404).message, "Урок не найден.");
+    // An open lesson nobody leads is the developer's.
+    throwsApi(() => guard.lesson(anna, "les_open_free", "LESSON"), "lessonNotFound", 404);
+    assert.equal(guard.lesson(dev, "les_open_free", "LESSON").teacherId, null);
     throwsApi(() => guard.lesson(anna, "hp_ready", "LESSON"), "lessonNotFound", 404);
     assert.equal(throwsApi(() => guard.lesson(anna, "les_live", "HOMEWORK"), "draftNotFound", 404).message, "Черновик не найден.");
     throwsApi(() => guard.lesson(igor, "hp_ready", "HOMEWORK"), "draftNotFound", 404);
@@ -101,13 +101,16 @@ describe("rules: roles and ownership", () => {
     // Participants and items.
     assert.equal(guard.participant(anna, "hp_ready", "lp_hp_ready_ilya").participant.studentId, "usr_ilya");
     throwsApi(() => guard.participant(anna, "hp_ready", "lp_les_live_artem"), "participantNotFound", 404);
-    throwsApi(() => guard.participant(igor, "les_live", "lp_les_live_artem"), "participantNotFound", 404);
+    assert.equal(guard.participant(igor, "les_live", "lp_les_live_artem").participant.studentId, "usr_artem");
+    throwsApi(() => guard.participant(igor, "hp_ready", "lp_hp_ready_ilya"), "participantNotFound", 404);
     assert.equal(guard.lessonItem(anna, "les_live", "lp_les_live_artem", "li_les_live_artem_010203").item.result, "SOLVED");
     throwsApi(() => guard.lessonItem(anna, "les_live", "lp_les_live_artem", "li_les_live_polina_010203"), "itemNotFound", 404);
 
     // Homework.
     assert.equal(guard.homeworkOfVisibleStudent(anna, "hw_ilya_done").student.id, "usr_ilya");
-    assert.equal(throwsApi(() => guard.homeworkOfVisibleStudent(anna, "hw_sofia_1"), "homeworkNotFound", 404).message, "ДЗ не найдено.");
+    // Homework of any student is visible to any teacher (Софья is Игорь's favourite, not Анна's).
+    assert.equal(guard.homeworkOfVisibleStudent(anna, "hw_sofia_1").student.id, "usr_sofia");
+    assert.equal(throwsApi(() => guard.homeworkOfVisibleStudent(anna, "missing"), "homeworkNotFound", 404).message, "ДЗ не найдено.");
     assert.equal(guard.homeworkOfVisibleStudent(dev, "hw_orphan_1").assignment.id, "hw_orphan_1");
     assert.equal(guard.ownHomework(user(mock, "usr_ilya"), "hw_ilya_done").id, "hw_ilya_done");
     throwsApi(() => guard.ownHomework(user(mock, "usr_maria"), "hw_ilya_done"), "homeworkNotFound", 404);
@@ -121,16 +124,19 @@ describe("rules: roles and ownership", () => {
     throwsApi(() => guard.number("missing"), "numberNotFound", 404);
 
     mock.setLocale("en");
-    assert.equal(throwsApi(() => guard.student(anna, "usr_sofia"), "studentNotFound", 404).message, "Student not found.");
+    assert.equal(throwsApi(() => guard.student(anna, "usr_igor"), "studentNotFound", 404).message, "Student not found.");
   });
 
   it("reads with the site's ordering", async () => {
     const mock = await ready();
     const { q } = mock.ctx;
-    assert.deepEqual(q.studentsOfTeacher("usr_anna").map((row) => row.name), ["Артём Кузнецов", "Даша Белова", "Илья Смирнов", "Кирилл Зайцев", "Мария Волкова", "Полина Морозова", "Тимур Новиков"]);
+    // Every staff member sees every student; favourites are a default scope, not a right.
     assert.equal(q.visibleStudents(user(mock, "usr_dev")).length, 10);
-    assert.equal(q.visibleStudents(user(mock, "usr_olga")).length, 0);
-    assert.deepEqual(q.groupMembers("grp_8a").map((row) => row.id), ["usr_artem", "usr_kirill", "usr_maria", "usr_polina"]);
+    assert.equal(q.visibleStudents(user(mock, "usr_olga")).length, 10);
+    assert.equal(q.visibleStudents(user(mock, "usr_ilya")).length, 0);
+    assert.deepEqual([...q.favoriteIds("usr_anna")].sort(), ["usr_artem", "usr_dasha", "usr_ilya", "usr_kirill", "usr_maria", "usr_polina", "usr_timur"]);
+    assert.deepEqual([...q.favoriteIds("usr_igor")].sort(), ["usr_egor", "usr_sofia"]);
+    assert.equal(q.favoriteIds("usr_olga").size, 0);
     assert.deepEqual(q.topicsOrdered().map((topic) => topic.id), ["top_linear", "top_quadratic", "top_derivative", "top_log", "top_systems", "top_empty", "top_word"]);
     assert.deepEqual(q.numbersOfTopic("top_log").map((number) => number.number).slice(0, 3), ["010203", "010204", "010205"]);
     assert.deepEqual(q.participants("les_live").map((row) => row.studentId), ["usr_artem", "usr_kirill", "usr_polina"]);
@@ -142,8 +148,6 @@ describe("rules: roles and ownership", () => {
     assert.equal(q.isHomeworkCompleted("hw_ilya_done"), true);
     assert.equal(q.isHomeworkCompleted("hw_ilya_overdue"), false);
     assert.equal(q.callsOfStudent("usr_polina")[0]!.outcome, "REACHED");
-    assert.equal(q.groupOfStudent("usr_maria")!.id, "grp_8a");
-    assert.equal(q.groupOfStudent("usr_ilya"), undefined);
     assert.equal(q.profile("usr_timur"), undefined);
   });
 });
@@ -303,7 +307,7 @@ describe("rules: homework issue (90-addendum-6 §6.1)", () => {
     const created = mock.store.notifications.by("userId", "usr_ilya").slice(notifications);
     assert.equal(created.length, 1);
     assert.equal(created[0]!.type, "homework-assigned");
-    assert.deepEqual(created[0]!.params, { variant: "assigned", topic: "Линейные уравнения", numbers: "118, 120", count: 2, deadlineAt: deadline });
+    assert.deepEqual(created[0]!.params, { variant: "assigned", topic: "Линейные уравнения", topicCount: 1, numbers: "118, 120", count: 2, deadlineAt: deadline });
     assert.equal(created[0]!.href, "/student/homeworks");
     assert.equal(created[0]!.title, "Учитель выдал ДЗ по теме «Линейные уравнения»");
 
@@ -330,22 +334,28 @@ describe("rules: homework issue (90-addendum-6 §6.1)", () => {
     assert.ok(statusOf(mock, "usr_ilya", "124"), "the cleared row survives the cancellation");
   });
 
-  it("checks the shape first, then the student and the topic of every number", async () => {
+  it("checks the shape first, then the student and every number; the main topic comes from the numbers", async () => {
     const mock = await ready();
     const invalid = (extra: Partial<Parameters<TestMock["ctx"]["homework"]["issue"]>[0]>, labels = ["120"]) => issue(mock, "top_linear", labels, extra);
-    for (const result of [invalid({ studentId: " " }), invalid({ topicId: "" }), invalid({}, []), invalid({ deadlineAt: "not a date" }), invalid({ deadlineAt: null })]) {
+    for (const result of [invalid({ studentId: " " }), invalid({}, []), invalid({ deadlineAt: "not a date" }), invalid({ deadlineAt: null })]) {
       assert.deepEqual(result, { ok: false, code: "invalidData", status: 400, message: "Некорректные данные для ДЗ." });
     }
 
     const notFound = { ok: false, code: "studentOrNumberNotFound", status: 404, message: "Ученик или номер задания не найден." };
-    assert.deepEqual(invalid({ studentId: "usr_sofia" }), notFound); // another teacher's student
     assert.deepEqual(invalid({ studentId: "usr_anna" }), notFound); // not a student
-    assert.deepEqual(issue(mock, "top_linear", ["120", "204"]), notFound); // 204 belongs to another topic
     assert.deepEqual(issue(mock, "top_linear", ["120", "nope"]), notFound);
-    // A developer may issue to any student, an unattributed one included.
-    assert.ok(invalid({ studentId: "usr_sofia", issuedBy: user(mock, "usr_dev") }).ok);
-    assert.ok(invalid({ studentId: "usr_orphan", issuedBy: user(mock, "usr_dev") }, ["120"]).ok);
-    assert.equal(mock.ctx.homework.toError(invalid({ studentId: "usr_sofia" }) as never).code, "studentOrNumberNotFound");
+    assert.equal(mock.ctx.homework.toError(invalid({ studentId: "usr_anna" }) as never).code, "studentOrNumberNotFound");
+    // Students are shared: any teacher issues to any student (Софья is Игорь's favourite), the developer too.
+    assert.ok(invalid({ studentId: "usr_sofia" }).ok);
+    assert.ok(invalid({ studentId: "usr_orphan", issuedBy: user(mock, "usr_dev") }, ["121"]).ok);
+    // No preferred topic: the topic of most numbers is the main one.
+    const noTopic = invalid({ studentId: "usr_egor", topicId: "" }, ["124", "204", "207"]);
+    assert.ok(noTopic.ok);
+    assert.equal(mock.store.homeworks.get(noTopic.assignmentId)!.topicId, "top_quadratic");
+    // Numbers of several topics: the preferred topic stays main while one of its numbers is in the set.
+    const mixed = issue(mock, "top_linear", ["127", "211"], { studentId: "usr_timur" });
+    assert.ok(mixed.ok);
+    assert.equal(mock.store.homeworks.get(mixed.assignmentId)!.topicId, "top_linear");
   });
 
   it("stamps the participant of a draft in the same transaction and refuses a second issue", async () => {
@@ -446,7 +456,11 @@ describe("rules: lazy lesson finalisation", () => {
 
   it("finalises the live lesson after it ends and leaves a running check alone", async () => {
     const mock = await ready();
-    mock.clock.advance(66 * MINUTE_MS); // les_live ends at T0 + 65 min
+    // les_live ends at T0 + 65 min and stays open for late hand-ins 20 more minutes (LESSON_OPEN_AFTER_MS).
+    mock.clock.advance(66 * MINUTE_MS);
+    mock.ctx.lessons.finalizeDue({ studentId: "usr_artem" });
+    assert.equal(mock.store.lessons.get("les_live")!.status, "PLANNED");
+    mock.clock.advance(20 * MINUTE_MS);
     mock.ctx.lessons.finalizeDue({ studentId: "usr_artem" });
 
     const lesson = mock.store.lessons.get("les_live")!;
@@ -679,17 +693,18 @@ describe("rules: files, notifications, realtime filter", () => {
     assert.equal(can("usr_ilya", "file_log_answers"), false);
     assert.equal(can("usr_anna", "file_log_answers"), true);
 
-    // Solution photos: the student's own, the owning teacher, the developer.
+    // Solution photos: the student's own, any teacher (students are shared), the developer; never another student.
     assert.equal(can("usr_ilya", ilyaPhoto), true);
     assert.equal(can("usr_ilya", ilyaCheckPhoto), true);
     assert.equal(can("usr_maria", ilyaPhoto), false);
     assert.equal(can("usr_anna", ilyaPhoto), true);
-    assert.equal(can("usr_igor", ilyaPhoto), false);
+    assert.equal(can("usr_igor", ilyaPhoto), true);
+    assert.equal(can("usr_olga", ilyaPhoto), true);
     assert.equal(can("usr_dev", ilyaPhoto), true);
     assert.equal(can("usr_polina", lessonPhoto), true);
     assert.equal(can("usr_artem", lessonPhoto), false);
     assert.equal(can("usr_anna", lessonPhoto), true);
-    assert.equal(can("usr_anna", sofiaLessonless.id), false);
+    assert.equal(can("usr_anna", sofiaLessonless.id), true);
     assert.equal(can("usr_igor", sofiaLessonless.id), true);
     assert.equal(can("usr_anna", "missing"), false);
 
@@ -772,16 +787,16 @@ describe("rules: files, notifications, realtime filter", () => {
     assert.deepEqual([broadcast.params, broadcast.href, notify.toItem(broadcast, "STUDENT", "en").title], [null, null, "Объявление"]);
     assert.deepEqual(notify.list("usr_timur", "STUDENT").unreadCount, 2);
 
-    // A REACHED call marks the reminders about that student read — and only those.
-    notify.markParentCallRemindersRead("usr_anna", "usr_kirill");
-    const anna = mock.store.notifications.by("userId", "usr_anna");
-    assert.ok(anna.filter((row) => row.href === "/teacher/calls?studentId=usr_kirill").every((row) => row.readAt !== null));
-    assert.equal(anna.find((row) => row.href === "/teacher/calls?studentId=usr_artem")!.readAt, null);
+    // A REACHED call marks the reminders about that student read for every recipient — and only those.
+    notify.markParentCallRemindersRead("usr_kirill");
+    const dev = mock.store.notifications.by("userId", "usr_dev");
+    assert.ok(dev.filter((row) => row.href === "/developer/calls?studentId=usr_kirill").every((row) => row.readAt !== null));
+    assert.equal(dev.find((row) => row.href === "/developer/calls?studentId=usr_artem")!.readAt, null);
   });
 
   it("filters realtime events like the site's shouldReceiveDashboardRealtimeEvent", () => {
     const viewer = (role: "STUDENT" | "TEACHER" | "DEVELOPER", id: string) => ({ id, role }) as never;
-    const own = (studentId: string) => studentId === "s1";
+    const own = { isWatchedStudent: (studentId: string) => studentId === "s1", isCoLedLesson: (lessonId: string) => lessonId === "co" };
     const events: Record<string, DashboardRealtimeEvent> = {
       students: { kind: "students-changed", occurredAt: TEST_T0 },
       topic: { kind: "topic-content-changed", occurredAt: TEST_T0 },
@@ -791,13 +806,16 @@ describe("rules: files, notifications, realtime filter", () => {
       lessonMine: { kind: "lesson-activity", occurredAt: TEST_T0, lessonId: "l", teacherId: "t1", studentId: "s1" },
       lessonMineNoStudent: { kind: "lesson-activity", occurredAt: TEST_T0, lessonId: "l", teacherId: "t1" },
       lessonOther: { kind: "lesson-activity", occurredAt: TEST_T0, lessonId: "l", teacherId: "t2", studentId: "s2" },
+      lessonCoLed: { kind: "lesson-activity", occurredAt: TEST_T0, lessonId: "co", teacherId: "t2" },
+      lessonNoLeader: { kind: "lesson-activity", occurredAt: TEST_T0, lessonId: "l", teacherId: null },
+      schedule: { kind: "schedule-changed", occurredAt: TEST_T0, lessonId: "l" },
     };
     const received = (who: never) => Object.keys(events).filter((key) => shouldReceiveRealtimeEvent(who, events[key]!, own));
 
     assert.deepEqual(received(viewer("DEVELOPER", "d")), Object.keys(events));
-    assert.deepEqual(received(viewer("TEACHER", "t1")), ["students", "topic", "progressOwn", "deadlinesOwn", "lessonMine", "lessonMineNoStudent"]);
-    assert.deepEqual(received(viewer("STUDENT", "s1")), ["topic", "progressOwn", "deadlinesOwn", "lessonMine"]);
-    assert.deepEqual(received(viewer("STUDENT", "s3")), ["topic"]);
+    assert.deepEqual(received(viewer("TEACHER", "t1")), ["students", "topic", "progressOwn", "deadlinesOwn", "lessonMine", "lessonMineNoStudent", "lessonCoLed", "schedule"]);
+    assert.deepEqual(received(viewer("STUDENT", "s1")), ["topic", "progressOwn", "deadlinesOwn", "lessonMine", "schedule"]);
+    assert.deepEqual(received(viewer("STUDENT", "s3")), ["topic", "schedule"]);
   });
 });
 

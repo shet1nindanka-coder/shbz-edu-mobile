@@ -1,25 +1,36 @@
 // Ported 1:1 from the site (lib/lesson-status.ts) — only the imports differ. Re-port instead of hand-editing;
 // anything the app changes on purpose is marked [MOBILE].
-// Статус урока — производная от расписания, а не хранимое состояние:
-// до startsAt урок «Запланирован», в интервале startsAt…startsAt+duration —
-// «Идёт», после — «Завершён». У урока без даты остаётся статус из БД
-// (исторические уроки и ручные сборки без расписания).
+// Статус урока — производная от расписания, а не хранимое состояние.
+// Урок открыт дольше, чем идёт по расписанию (решение владельца 01.12.2026): ученик может
+// зайти за 5 минут до начала и досдать решения ещё 20 минут после конца — не останавливаться
+// на полуслове. Поэтому статусов два:
+// - deriveLessonStatus — «открыт ли урок для работы»: «Идёт» от startsAt − 5 мин до
+//   startsAt + duration + 20 мин. По нему живут вкладка «Урок» ученика, приём сдач, доска
+//   учителя и закрытие итогов (итоги закрываются только после этих 20 минут);
+// - deriveScheduledLessonStatus — строго по расписанию: startsAt…startsAt + duration.
+//   По нему живут правила «до начала» (запись на открытое занятие, отказ ведущего,
+//   уведомление об отмене), календарь и «следующий урок» на главной учителя.
+// У урока без даты остаётся статус из БД (исторические уроки и ручные сборки без расписания).
 // Единственное перекрытие: finishedAt — учитель завершил урок досрочно,
-// расписание после этого не имеет значения.
+// расписание и запас после конца после этого не имеют значения.
 
 export type DerivedLessonStatus = "PLANNED" | "ACTIVE" | "FINISHED";
 
+/** За сколько до начала по расписанию урок открывается ученику. */
+export const LESSON_OPEN_BEFORE_MS = 5 * 60_000;
+/** Сколько после конца по расписанию урок остаётся открытым: доделать и досдать. */
+export const LESSON_OPEN_AFTER_MS = 20 * 60_000;
+
 const KNOWN_STATUSES: DerivedLessonStatus[] = ["PLANNED", "ACTIVE", "FINISHED"];
 
-export function deriveLessonStatus(
-  lesson: {
-    startsAt: Date | string | null;
-    durationMinutes: number;
-    status: string;
-    finishedAt?: Date | string | null;
-  },
-  now: number = Date.now()
-): DerivedLessonStatus {
+type LessonTimingInput = {
+  startsAt: Date | string | null;
+  durationMinutes: number;
+  status: string;
+  finishedAt?: Date | string | null;
+};
+
+function statusWithin(lesson: LessonTimingInput, now: number, beforeMs: number, afterMs: number): DerivedLessonStatus {
   if (lesson.finishedAt) {
     const finished = new Date(lesson.finishedAt).getTime();
 
@@ -36,17 +47,70 @@ export function deriveLessonStatus(
       : "PLANNED";
   }
 
-  if (now < start) {
+  if (now < start - beforeMs) {
     return "PLANNED";
   }
 
   const durationMs = Math.max(0, lesson.durationMinutes) * 60_000;
 
-  if (now < start + durationMs) {
+  if (now < start + durationMs + afterMs) {
     return "ACTIVE";
   }
 
   return "FINISHED";
+}
+
+/** Открыт ли урок для работы: «Идёт» — с запасом до начала и после конца по расписанию. */
+export function deriveLessonStatus(lesson: LessonTimingInput, now: number = Date.now()): DerivedLessonStatus {
+  return statusWithin(lesson, now, LESSON_OPEN_BEFORE_MS, LESSON_OPEN_AFTER_MS);
+}
+
+/** Статус строго по расписанию, без запасов: для правил «до начала» и календаря. */
+export function deriveScheduledLessonStatus(lesson: LessonTimingInput, now: number = Date.now()): DerivedLessonStatus {
+  return statusWithin(lesson, now, 0, 0);
+}
+
+/** Когда урок открывается ученику: за LESSON_OPEN_BEFORE_MS до начала по расписанию. */
+export function lessonOpensAt(startsAt: Date | string): Date {
+  return new Date(new Date(startsAt).getTime() - LESSON_OPEN_BEFORE_MS);
+}
+
+/**
+ * Когда урок закрывается для сдач: конец по расписанию плюс LESSON_OPEN_AFTER_MS.
+ * Досрочное завершение (finishedAt) закрывает сразу. null — у урока нет даты.
+ */
+export function lessonClosesAt(lesson: {
+  startsAt: Date | string | null;
+  durationMinutes: number;
+  finishedAt?: Date | string | null;
+}): Date | null {
+  if (lesson.finishedAt) {
+    return new Date(lesson.finishedAt);
+  }
+
+  if (!lesson.startsAt) {
+    return null;
+  }
+
+  return new Date(
+    new Date(lesson.startsAt).getTime() + Math.max(0, lesson.durationMinutes) * 60_000 + LESSON_OPEN_AFTER_MS
+  );
+}
+
+/**
+ * Какой урок показать ученику, если открыто сразу два (занятия подряд: одно ещё «досдаётся»,
+ * другое уже началось или вот-вот начнётся). Идущий по расписанию важнее всего; затем тот, что
+ * досдаётся (доделать начатое важнее раннего входа); затем открытый заранее.
+ */
+export function pickOpenLesson<T extends LessonTimingInput>(lessons: readonly T[], now: number): T | null {
+  const open = lessons.filter((lesson) => deriveLessonStatus(lesson, now) === "ACTIVE");
+
+  return (
+    open.find((lesson) => deriveScheduledLessonStatus(lesson, now) === "ACTIVE") ??
+    open.find((lesson) => deriveScheduledLessonStatus(lesson, now) === "FINISHED") ??
+    open[0] ??
+    null
+  );
 }
 
 /** Предел setTimeout: больший delay (от 2^31 мс ≈ 24,8 суток) браузер выполняет сразу. */

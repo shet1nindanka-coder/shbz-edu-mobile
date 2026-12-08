@@ -36,7 +36,7 @@ describe('review: the undo of an accept writes only what the accept applied (#41
    * three status marks are named by what they mean: «Решил сам / Исправил / Нужна помощь».
    */
   async function openReview(): Promise<AppHandle> {
-    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya' });
+    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
     if (!hasTestId(app, `review-accept-${HW}`)) {
       expect(await pressTestId(app, `review-assignment-toggle-${HW}`)).toBe(true);
       await app.settle();
@@ -168,7 +168,7 @@ describe('review: an accept of more than 100 changes that fails on its second re
     const sent: StatusChangeEntry[][] = [];
     const app = await visit({
       as: ANNA,
-      url: '/teacher/students/usr_ilya',
+      url: '/teacher/students/usr_ilya/review',
       arrange: ({ runtime }) => {
         const api = runtime.api.teacherStudents;
         jest.spyOn(api, 'getStudentHomeworks').mockImplementation(async () => bigHomeworks());
@@ -364,7 +364,7 @@ describe('accessible names contain the visible label (#415)', () => {
       expect(String(open[0].props.accessibilityLabel)).toMatch(locale === 'en' ? /^Open lesson: / : /^Открыть занятие: /);
       expect(labelNotInName(app)).toEqual([]);
 
-      await app.open('/teacher/students/usr_ilya');
+      await app.open('/teacher/students/usr_ilya/review');
       expect(await pressTestId(app, 'review-assignment-toggle-hw_ilya_overdue')).toBe(true);
       await app.settle();
       expect(labelNotInName(app)).toEqual([]);

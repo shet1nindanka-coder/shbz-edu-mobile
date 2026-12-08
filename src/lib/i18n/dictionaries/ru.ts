@@ -4,6 +4,7 @@ import { apiPlannerRu } from "@/lib/i18n/dictionaries/api-planner";
 import { apiStudentRu } from "@/lib/i18n/dictionaries/api-student";
 import { plannerRu } from "@/lib/i18n/dictionaries/planner";
 import { auditRu, notificationsRu } from "@/lib/i18n/dictionaries/records";
+import { scheduleRu } from "@/lib/i18n/dictionaries/schedule";
 import { studentRu } from "@/lib/i18n/dictionaries/student";
 import { studentsRu } from "@/lib/i18n/dictionaries/students";
 import { topicsRu } from "@/lib/i18n/dictionaries/topics";
@@ -24,6 +25,7 @@ export const ru = {
   topics: topicsRu,
   students: studentsRu,
   planner: plannerRu,
+  schedule: scheduleRu,
   meta: {
     description: "Платформа ШБЗ Школы: общие темы и материалы, индивидуальный прогресс и домашние задания учеников.",
     ogLocale: "ru_RU"
@@ -34,7 +36,9 @@ export const ru = {
     retry: "Попробовать снова",
     home: "На главную",
     noDate: "Без даты",
-    homeworkN: "ДЗ {n}"
+    homeworkN: "ДЗ {n}",
+    // Подпись ДЗ без своего названия: номер ДЗ ученика по этой теме и тема (lib/auto-title.ts).
+    homeworkNTopic: "ДЗ {n} · {topic}"
   },
   roles: {
     STUDENT: "Ученик",
@@ -83,7 +87,7 @@ export const ru = {
       overview: "обзор",
       lesson: "урок",
       homeworks: "дз",
-      deadlines: "дедлайны",
+      deadlines: "расписание",
       theory: "теория",
       info: "общая инфа",
       settings: "настройки"
@@ -92,16 +96,15 @@ export const ru = {
       overview: "обзор",
       topics: "темы",
       students: "ученики",
-      groups: "группы",
       lessons: "занятия",
-      calls: "звонки",
+      schedule: "расписание",
       settings: "настройки"
     },
     developer: {
       topics: "темы",
       accounts: "аккаунты",
-      calls: "звонки",
-      statistics: "статистика",
+      lessons: "занятия",
+      schedule: "расписание",
       panel: "дев-панель",
       settings: "настройки"
     }
@@ -135,7 +138,10 @@ export const ru = {
     invalid: "Введите корректный номер.",
     notFound: "Не удалось найти тему по этому номеру.",
     aria: "Найти номер и открыть тему",
-    submit: "Найти"
+    submit: "Найти",
+    open: "Найти номер",
+    openTitle: "Найти номер («/»)",
+    hint: "Введите номер и нажмите Enter — откроется его тема. С любой страницы — клавиша «/»."
   },
   shells: {
     errorTitle: "Раздел временно недоступен",
@@ -212,8 +218,95 @@ export const ru = {
   teacherHome: {
     kicker: "Обзор",
     title: "Кабинет преподавателя",
-    topics: { kicker: "Темы", title: "Материалы и ответы", topics: "Темы", numbers: "Номера" },
-    students: { kicker: "Ученики", title: "Аккаунты и прогресс", students: "Ученики", files: "Файлы" },
-    calls: { kicker: "Звонки", title: "Связь с родителями", due: "Пора позвонить", overdue: "Просрочено" }
+    next: {
+      kicker: "Следующее занятие",
+      kickerLive: "Сейчас идёт",
+      today: "сегодня",
+      tomorrow: "завтра",
+      inMinutes: "через {m} мин",
+      inHours: "через {h} ч",
+      inHoursMinutes: "через {h} ч {m} мин",
+      live: "идёт {elapsed} мин из {total}",
+      atTime: "{day} в {time}",
+      then: "Дальше: {who} · {when}",
+      solo: "индивидуальное",
+      group: "групповое",
+      minutes: "{n} мин",
+      studentForms: ["{n} ученик", "{n} ученика", "{n} учеников"],
+      itemsForms: ["{n} номер в плане", "{n} номера в плане", "{n} номеров в плане"],
+      itemsEachForms: ["по {n} номеру", "по {n} номера", "по {n} номеров"],
+      selecting: "подбор: готово {ready} из {total}",
+      selectingSolo: "ИИ подбирает номера",
+      selectionFailed: "подбор не удался\u00a0— соберите вручную",
+      overdueChip: "ДЗ просрочено",
+      overdueSolo: "«{topic}»: решено {count}, срок прошёл {date}.",
+      overdueCount: "{solved} из {total}",
+      overdueHint: "Можно начать занятие с разбора.",
+      overdueGroupForms: ["у {n} ученика: {names}", "у {n} учеников: {names}", "у {n} учеников: {names}"],
+      andMore: "{names} и ещё {n}",
+      openBoard: "Открыть доску занятия",
+      backToLesson: "Вернуться к уроку",
+      handout: "Раздатка PDF",
+      emptyTitle: "Ближайших занятий нет",
+      emptyText: "Составьте занятие ученику или создайте открытое занятие в расписании\u00a0— ближайшее появится здесь.",
+      compose: "Составить занятие"
+    },
+    attention: {
+      title: "Требует внимания",
+      filterAria: "Фильтр очереди",
+      filterAll: "Всё",
+      filterUrgent: "Срочное",
+      shownForms: ["Показана {n} строка", "Показаны {n} строки", "Показано {n} строк"],
+      shownPartForms: ["Показана {n} строка из {total}", "Показаны {n} строки из {total}", "Показано {n} строк из {total}"],
+      showMore: "Показать ещё {n}",
+      overdueChip: "ДЗ просрочено",
+      overdueChipDays: "ДЗ просрочено · {days}",
+      dayForms: ["{n} дн.", "{n} дн.", "{n} дн."],
+      reviewChipForms: ["на проверку · {n} номер", "на проверку · {n} номера", "на проверку · {n} номеров"],
+      redChipForms: ["{n} красный", "{n} красных", "{n} красных"],
+      callsDueChip: "пора позвонить · {n}",
+      callsOverdueChip: "просрочено · {n}",
+      callsDueFact: "пора позвонить: {n}",
+      overdueOne: "«{topic}»: {count}",
+      overdueCount: "решено {solved} из {total}",
+      overdueManyForms: ["{n} ДЗ просрочено", "{n} ДЗ просрочены", "{n} ДЗ просрочено"],
+      reviewForms: ["{n} номер на\u00a0проверку", "{n} номера на\u00a0проверку", "{n} номеров на\u00a0проверку"],
+      reviewLessonForms: ["{n} номер с урока на\u00a0проверку", "{n} номера с урока на\u00a0проверку", "{n} номеров с урока на\u00a0проверку"],
+      redForms: ["{n} красный номер", "{n} красных номера", "{n} красных номеров"],
+      inProgressForms: ["{n} ДЗ в работе", "{n} ДЗ в работе", "{n} ДЗ в работе"],
+      noOverdueCalls: "просроченных нет",
+      andMore: "{names} и ещё {n}",
+      waiting: "Остальное может подождать: {names}.",
+      waitingCalls: "звонки родителям",
+      emptyTitle: "Всё проверено",
+      emptyText: "Просроченных ДЗ, номеров на проверку и красных номеров нет, звонки родителям\u00a0— по плану."
+    },
+    reference: {
+      materials: "Материалы",
+      topicForms: ["тема", "темы", "тем"],
+      numberForms: ["номер", "номера", "номеров"],
+      fileForms: ["файл", "файла", "файлов"],
+      calls: "Звонки родителям",
+      callsDue: "пора позвонить",
+      callsOverdue: "просрочено"
+    },
+    pulse: {
+      title: "Ученики",
+      lessonToday: "занятие сегодня в {time}",
+      meta: "{n} за 7 дней · {last}",
+      metaSr: "решено {n} за 7 дней, последняя активность — {last}",
+      today: "сегодня",
+      yesterday: "вчера",
+      daysAgoForms: ["{n} день назад", "{n} дня назад", "{n} дней назад"],
+      longAgo: "больше месяца назад",
+      noActivity: "пока без отметок",
+      redForms: ["{n} красный номер", "{n} красных номера", "{n} красных номеров"],
+      streakForms: ["Огонёк: {n} день", "Огонёк: {n} дня", "Огонёк: {n} дней"],
+      all: "Ученики и прогресс",
+      // {n} — сколько учеников на главной: избранные и ученики занятий на неделе (блок показывает первых).
+      allCount: "Все мои ученики ({n})",
+      empty: "Здесь будут ваши избранные ученики и ученики ваших занятий на ближайшую неделю. Созданные вами ученики попадают в избранное сами, любого другого отметьте звёздочкой",
+      addStudent: "Найти или добавить ученика"
+    }
   }
 };

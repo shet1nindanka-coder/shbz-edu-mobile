@@ -7,7 +7,7 @@ import { USER } from "./ids";
 const HOMEWORKS = "/student/homeworks";
 
 export function addNotifications(b: FixtureBuilder): void {
-  // ── Илья: 8 rows, 3 unread.
+  // ── Илья: 11 rows, 5 unread.
   b.notification({ userId: USER.ilya, type: "homework-assigned", createdAt: b.at(-20, 12, 1), read: true, href: HOMEWORKS, params: { variant: "assigned", topic: "Линейные уравнения", numbers: "112, 113", count: 2, deadlineAt: b.at(-14, 20) } });
   b.notification({ userId: USER.ilya, type: "homework-checked", createdAt: b.at(-19, 18, 1), read: true, href: `${HOMEWORKS}/hw_ilya_done`, params: { correct: 2, incorrect: 0, uncertain: 0, applied: 1 } });
   b.notification({ userId: USER.ilya, type: "homework-checked", createdAt: b.at(-2, 18, 1), read: true, href: `${HOMEWORKS}/hw_ilya_overdue`, params: { correct: 0, incorrect: 1, uncertain: 0, applied: 0 } });
@@ -23,6 +23,12 @@ export function addNotifications(b: FixtureBuilder): void {
     b.notification({ userId: USER.ilya, type: "homework-assigned", createdAt: morning < hourAgo ? morning : hourAgo, href: HOMEWORKS, params: { variant: "deadline", topic: "Линейные уравнения", numbers: "120", count: 1, deadlineAt: b.at(1, 20) } });
   }
   b.notification({ userId: USER.ilya, type: "homework-assigned", createdAt: b.rel(-10 * MINUTE_MS), href: HOMEWORKS, params: { variant: "assigned", topic: "Логарифмические уравнения", numbers: "010203, 010204, 010209", count: 3, deadlineAt: b.at(10, 20) } });
+  // Several topics in one homework (`topicCount: 2`) → «по темам: …».
+  b.notification({ userId: USER.ilya, type: "homework-assigned", createdAt: b.at(-1, 13, 1), read: true, href: `${HOMEWORKS}/hw_ilya_multi`, params: { variant: "assigned", topic: "Квадратные функции, Производная и исследование функций", topicCount: 2, numbers: "220, 223, 226, 308, 310", count: 5, deadlineAt: b.at(5, 20) } });
+  // The teacher changed an issued homework with AI («что добавлено и что убрано»).
+  b.notification({ userId: USER.ilya, type: "homework-assigned", createdAt: b.rel(-20 * MINUTE_MS), href: `${HOMEWORKS}/hw_ilya_multi`, params: { variant: "edited", topic: "Квадратные функции, Производная и исследование функций", topicCount: 2, added: 2, removed: 1, deadlineAt: b.at(5, 20) } });
+  // An open lesson Илья had signed up for was deleted before it started.
+  b.notification({ userId: USER.ilya, type: "lesson-cancelled", createdAt: b.rel(-40 * MINUTE_MS), href: "/student/deadlines", params: { title: b.lessonAutoTitle(b.at(2, 18)), startsAt: b.at(2, 18) } });
 
   // ── Мария: 22 rows, all read → proves the cap of 20, `unreadCount` 0.
   for (let index = 0; index < 22; index += 1) {
@@ -44,10 +50,12 @@ export function addNotifications(b: FixtureBuilder): void {
   b.notification({ userId: USER.sofia, type: "homework-assigned", createdAt: b.at(-2, 12), href: HOMEWORKS, params: { variant: "assigned", topic: "Производная и исследование функций", numbers: "308, 310", count: 2, deadlineAt: b.at(4, 20) } });
   // Тимур and Ольга: none.
 
-  // ── Анна: parent-call reminders (2 unread). Мария's reminder is created lazily by the first bell read.
-  b.notification({ userId: USER.anna, type: "parent_call_due", createdAt: b.at(-20, 9), read: true, href: `/teacher/calls?studentId=${USER.kirill}`, params: { state: "due", name: "Кирилл Зайцев", days: 30, hasReachedCall: true } });
-  b.notification({ userId: USER.anna, type: "parent_call_due", createdAt: b.at(-5, 9), href: `/teacher/calls?studentId=${USER.artem}`, params: { state: "due", name: "Артём Кузнецов", days: 30, hasReachedCall: false } });
-  b.notification({ userId: USER.anna, type: "parent_call_due", createdAt: b.at(-5, 15), href: `/teacher/calls?studentId=${USER.kirill}`, params: { state: "overdue", name: "Кирилл Зайцев", days: 45, hasReachedCall: true } });
+  // ── Teachers get no parent-call reminders (they only see the states in «Звонки»).
+
+  // ── Developer: parent-call reminders (2 unread). Мария's reminder is created lazily by the first bell read.
+  b.notification({ userId: USER.dev, type: "parent_call_due", createdAt: b.at(-20, 9), read: true, href: `/developer/calls?studentId=${USER.kirill}`, params: { state: "due", name: "Кирилл Зайцев", days: 30, hasReachedCall: true } });
+  b.notification({ userId: USER.dev, type: "parent_call_due", createdAt: b.at(-5, 9), href: `/developer/calls?studentId=${USER.artem}`, params: { state: "due", name: "Артём Кузнецов", days: 30, hasReachedCall: false } });
+  b.notification({ userId: USER.dev, type: "parent_call_due", createdAt: b.at(-5, 15), href: `/developer/calls?studentId=${USER.kirill}`, params: { state: "overdue", name: "Кирилл Зайцев", days: 45, hasReachedCall: true } });
 
   // ── Developer: one of every alert type.
   b.notification({ userId: USER.dev, type: "dev_ai_budget_out", createdAt: b.at(-6, 22), read: true, href: "/developer/panel", params: { used: 300, limit: 300 } });

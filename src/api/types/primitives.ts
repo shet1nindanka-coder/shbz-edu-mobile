@@ -17,10 +17,9 @@ export type DateKey = string;
 /**
  * Value of a date-time picker: wall clock "YYYY-MM-DDTHH:mm", "" = empty. UI state only, NEVER on the wire.
  *
- * The wall clock is MOSCOW time on every device (docs/spec/09-data-i18n-math.md §6.2 rule 5 — it settles
- * the "device-local" wording of 00 §1.1, which describes the site's browser input). Convert with
- * `parseMskDateTimeInput(value)?.toISOString()` and back with `toMskDateTimeInput(iso)` from
- * `@/domain/moscow-time`; never with `new Date(value)`, which reads the device zone.
+ * The wall clock is the DEVICE zone (docs/spec/92-sync-contract.md R16, like the site's browser input).
+ * Convert with `parseLocalDateTimeInput(value)?.toISOString()` and back with `toLocalDateTimeInput(iso)` from
+ * `@/domain/time-zone`; only ISO instants travel to the API.
  */
 export type DateTimeInputValue = string;
 
@@ -46,23 +45,18 @@ export const LESSON_KINDS = ["LESSON", "HOMEWORK"] as const;
 export type LessonKind = (typeof LESSON_KINDS)[number];
 
 export const LESSON_STATUSES = ["PLANNED", "ACTIVE", "FINISHED"] as const;
-/**
- * STORED column `Lesson.status`. Never "ACTIVE" in app-written data.
- * On the wire it appears only in `GET /developer/statistics/teachers` (`TeacherLessonEntry.status`).
- */
+/** STORED column `Lesson.status` (FINISHED = results closed). Never "ACTIVE" in app-written data; never on the wire. */
 export type LessonStatus = (typeof LESSON_STATUSES)[number];
 
 /**
- * COMPUTED by `deriveLessonStatus(lesson, now)` at response time.
- * Every lesson `status` on the wire is this type, except the one stored status noted on {@link LessonStatus}.
+ * COMPUTED at response time — by `deriveLessonStatus` (the open window: 5 min before … 20 min after) or by
+ * `deriveScheduledLessonStatus` (strictly by schedule); each field says which. No response carries the
+ * stored {@link LessonStatus}.
  */
 export type DerivedLessonStatus = "PLANNED" | "ACTIVE" | "FINISHED";
 
-/** Lessons listed in the attendance table: PLANNED ones are filtered out before the mapping. */
-export type AttendanceLessonStatus = Exclude<DerivedLessonStatus, "PLANNED">;
-
 export const ATTENDANCE_STATUSES = ["UNKNOWN", "PRESENT", "LATE", "ABSENT", "EXCUSED"] as const;
-/** Group-lesson attendance mark; "UNKNOWN" = not marked. (The site's `AttendanceValue` alias is not used on mobile.) */
+/** Lesson attendance mark; "UNKNOWN" = not marked. (The site's `AttendanceValue` alias is not used on mobile.) */
 export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
 
 export const ASSIGNMENT_REASONS = ["NEW", "REVIEW", "GAP", "DIAGNOSTIC"] as const;
@@ -84,6 +78,10 @@ export const SOLUTION_VERDICTS = ["CORRECT", "INCORRECT", "UNCERTAIN"] as const;
 /** AI verdict for one number: CORRECT → GREEN, INCORRECT → RED, UNCERTAIN → untouched (flagged for the teacher). */
 export type SolutionVerdict = (typeof SOLUTION_VERDICTS)[number];
 
+export const JOIN_REQUEST_STATUSES = ["PENDING", "APPROVED", "DECLINED"] as const;
+/** `LessonJoinRequest.status` — a student asking to join an open lesson that has already started. */
+export type JoinRequestStatus = (typeof JOIN_REQUEST_STATUSES)[number];
+
 export const AUDIT_CATEGORIES = ["AI", "DATA", "AUTH"] as const;
 export type AuditCategory = (typeof AUDIT_CATEGORIES)[number];
 
@@ -91,18 +89,19 @@ export type AuditCategory = (typeof AUDIT_CATEGORIES)[number];
 
 export const ERROR_KINDS = [
   "METHOD", "FORMULA", "DOMAIN", "LOST_ROOT", "ALGEBRA", "BRACKETS", "SIGN", "ARITHMETIC",
-  "TRANSCRIPTION", "INCOMPLETE", "UNREADABLE", "NOT_FOUND", "NONE",
+  "TRANSCRIPTION", "INCOMPLETE", "UNREADABLE", "NOT_FOUND", "CROPPED", "NONE",
 ] as const;
 /**
  * AI-check diagnostics for the planner. TEACHER / DEVELOPER only — never sent to or shown to a student.
  * conceptual: METHOD FORMULA DOMAIN LOST_ROOT · technical: ALGEBRA BRACKETS SIGN ARITHMETIC TRANSCRIPTION ·
- * incomplete: INCOMPLETE · none: UNREADABLE NOT_FOUND NONE.
+ * incomplete: INCOMPLETE · photo (a submission problem, never a mistake): UNREADABLE NOT_FOUND CROPPED · none: NONE.
  */
 export type ErrorKind = (typeof ERROR_KINDS)[number];
 
 export const PLAN_ERROR_CODES = [
   "unavailable", "studentMissing", "noCandidates", "homeworkNoCandidates",
   "homeworkParams", "emptyPlan", "failed", "budgetExhausted", "queueFull",
+  "setFull", "editNoChanges", "editWhileChecking",
 ] as const;
 /** Machine code of a failed plan generation; stored as `"plan-error:" + code` in `LessonParticipant.planError`. */
 export type PlanErrorCode = (typeof PLAN_ERROR_CODES)[number];
@@ -141,7 +140,7 @@ export const PROGRESS_DECISION_REASONS = [
 export type ProgressDecisionReason = (typeof PROGRESS_DECISION_REASONS)[number];
 
 export const NOTIFICATION_TYPES = [
-  "homework-assigned", "homework-checked", "parent_call_due",
+  "homework-assigned", "homework-checked", "lesson-cancelled", "parent_call_due",
   "dev_errors", "dev_ai_budget_warn", "dev_ai_budget_out", "dev_stale_checks", "dev_storage",
   "broadcast",
 ] as const;
@@ -153,7 +152,7 @@ export const PARENT_CALL_REMINDER_STATES = ["ok", "due", "overdue"] as const;
 export type ParentCallReminderState = (typeof PARENT_CALL_REMINDER_STATES)[number];
 
 export const REPORT_PERIODS = ["7d", "30d", "year"] as const;
-/** Period of attendance / PDF reports ("year" = school year). */
+/** Period of the student PDF report and attendance summaries ("year" = school year). */
 export type ReportPeriod = (typeof REPORT_PERIODS)[number];
 
 export const TIMELINE_PERIODS = ["7d", "4w", "8w"] as const;

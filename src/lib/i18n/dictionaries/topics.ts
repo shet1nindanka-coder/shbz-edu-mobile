@@ -86,6 +86,7 @@ export const topicsRu = {
   view: {
     back: "← Ко всем темам",
     eyebrow: "Тема",
+    moreActions: "Ещё действия с темой",
     materialsTitle: "Материалы",
     materialsDescription: "Файлы теории и заданий — так их видит ученик.",
     theory: "Теория",
@@ -301,7 +302,6 @@ export const topicsRu = {
     show: "История статуса",
     hide: "Скрыть историю статуса",
     current: "Сейчас: {status}",
-    timeZone: "МСК",
     empty: "Записей пока нет. История появится после новой отметки или проверки.",
     notRecorded: "Изменения до включения истории не записывались.",
     loading: "Загружаем историю…",
@@ -445,6 +445,7 @@ export const topicsEn: typeof topicsRu = {
   view: {
     back: "← All topics",
     eyebrow: "Topic",
+    moreActions: "More topic actions",
     materialsTitle: "Materials",
     materialsDescription: "Theory and homework files, as the student sees them.",
     theory: "Theory",
@@ -660,7 +661,6 @@ export const topicsEn: typeof topicsRu = {
     show: "Status history",
     hide: "Hide status history",
     current: "Now: {status}",
-    timeZone: "MSK",
     empty: "No entries yet. History will appear after the next mark or check.",
     notRecorded: "Changes made before history was enabled were not recorded.",
     loading: "Loading history…",

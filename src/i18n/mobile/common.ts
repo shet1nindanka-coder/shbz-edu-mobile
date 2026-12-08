@@ -25,6 +25,7 @@ const ru = {
     network: "Нет связи с сервером. Проверьте подключение и попробуйте снова.",
     internalError: "Раздел временно недоступен. Попробуйте ещё раз чуть позже.",
     fileNotFound: "Файл не найден или был удалён.",
+    notImplemented: "Этот раздел ещё переносится с сайта. Загляните чуть позже.",
     exportFailed: "Не удалось сформировать отчёт. Попробуйте ещё раз.",
     retryIn: "Повторить можно через {time}.",
     secondForms: ["{n} секунду", "{n} секунды", "{n} секунд"]
@@ -136,6 +137,7 @@ const en: typeof ru = {
     network: "Cannot reach the server. Check your connection and try again.",
     internalError: "This section is temporarily unavailable. Please try again a little later.",
     fileNotFound: "The file was not found or has been deleted.",
+    notImplemented: "This section is still being brought over from the website. Please check back later.",
     exportFailed: "Could not build the report. Please try again.",
     retryIn: "You can retry in {time}.",
     secondForms: ["{n} second", "{n} seconds"]

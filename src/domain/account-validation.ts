@@ -65,32 +65,22 @@ export function validateNewAccountInput(input: NewAccountInput): NewAccountResul
 }
 
 export type DeveloperAccountResult =
-  | { ok: true; role: "TEACHER" | "STUDENT"; teacherId: string | null; name: string; login: string; password: string }
+  | { ok: true; role: "TEACHER" | "STUDENT"; name: string; login: string; password: string }
   | { ok: false; error: "invalid"; passwordProblem: PasswordProblem | null };
 
 /**
- * Account created by the developer (`createAccountAction`): the role is TEACHER or STUDENT only, and a
- * student must be attached to a teacher.
+ * Account created by the developer (`createAccountAction`): the role is TEACHER or STUDENT only. Since
+ * 27.11.2026 students are shared by the platform — a student is no longer attached to a teacher.
  */
-export function validateDeveloperAccountInput(
-  input: NewAccountInput & { role: string; teacherId?: string | null }
-): DeveloperAccountResult {
+export function validateDeveloperAccountInput(input: NewAccountInput & { role: string }): DeveloperAccountResult {
   const role = input.role === UserRole.TEACHER ? UserRole.TEACHER : input.role === UserRole.STUDENT ? UserRole.STUDENT : null;
-  const teacherId = (input.teacherId ?? "").trim();
   const base = validateNewAccountInput(input);
 
-  if (!role || (role === UserRole.STUDENT && !teacherId) || !base.ok) {
+  if (!role || !base.ok) {
     return { ok: false, error: "invalid", passwordProblem: base.ok ? null : base.passwordProblem };
   }
 
-  return {
-    ok: true,
-    role,
-    teacherId: role === UserRole.STUDENT ? teacherId : null,
-    name: base.name,
-    login: base.login,
-    password: base.password
-  };
+  return { ok: true, role, name: base.name, login: base.login, password: base.password };
 }
 
 export type PasswordChangeResult =

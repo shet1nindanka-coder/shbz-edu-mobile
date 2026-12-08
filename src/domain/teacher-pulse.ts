@@ -1,0 +1,141 @@
+// Ported 1:1 from the site (lib/teacher-students-pulse.ts) — the pure part; only the imports differ.
+// Re-port instead of hand-editing; anything the app changes on purpose is marked [MOBILE]:
+// - the loader (`getTeacherStudentsPulse`, Prisma) is not ported: the mock builds the rows with these rules;
+// - the zone is a `DisplayZone`, the clock comes from the `dates.ts` tables instead of `Intl`.
+import type { Dictionary } from "@/lib/i18n/dictionary";
+import { format, plural } from "@/lib/i18n/format";
+import type { Locale } from "@/lib/i18n/locale";
+
+import { formatClockTime } from "./dates";
+import { deriveScheduledLessonStatus } from "./lesson-status";
+import { nextZonedMidnight, type DisplayZone } from "./time-zone";
+
+/*
+ * Главная учителя, блок «Ученики»: кому нужна помощь. Красные номера — текущие статусы
+ * (как в списке учеников), решено за 7 дней и огонёк — из таймлайна «Статистики группы»,
+ * давность активности и «сегодня» — по московскому календарю.
+ */
+
+type PulseTexts = Dictionary["teacherHome"]["pulse"];
+
+const DAY_MS = 24 * 60 * 60_000;
+// Дальше месяца точное число дней учителю ничего не добавляет.
+const LONG_AGO_DAYS = 30;
+
+/** Сколько учеников видно в блоке; остальные — по ссылке «Все ученики (N)». */
+export const PULSE_LIMIT = 8;
+
+/** Календарных суток (в поясе пользователя) от date до now: 0 — сегодня, 1 — вчера; null — даты нет. */
+export function calendarDaysAgo(date: Date | null, now: Date, timeZone: DisplayZone): number | null {
+  if (!date) {
+    return null;
+  }
+
+  const todayStart = nextZonedMidnight(now, timeZone).getTime() - DAY_MS;
+
+  return date.getTime() >= todayStart ? 0 : Math.ceil((todayStart - date.getTime()) / DAY_MS);
+}
+
+type PulseRank = { name: string; redCount: number; daysAgo: number | null };
+
+/** Без отметок вовсе — дольше всех без активности. */
+function idleRank(daysAgo: number | null) {
+  return daysAgo ?? Number.POSITIVE_INFINITY;
+}
+
+/** «Кому нужна помощь»: больше красных → дольше без активности → по имени. */
+export function sortStudentsPulse<T extends PulseRank>(students: readonly T[]): T[] {
+  return [...students].sort(
+    (left, right) =>
+      right.redCount - left.redCount ||
+      // Оба без активности: ∞ − ∞ = NaN, сравнение уходит к имени.
+      idleRank(right.daysAgo) - idleRank(left.daysAgo) ||
+      left.name.localeCompare(right.name, "ru")
+  );
+}
+
+/** «сегодня», «вчера», «3 дня назад», «больше месяца назад». */
+export function describeLastActivity(daysAgo: number, locale: Locale, t: PulseTexts) {
+  if (daysAgo <= 0) {
+    return t.today;
+  }
+
+  if (daysAgo === 1) {
+    return t.yesterday;
+  }
+
+  return daysAgo > LONG_AGO_DAYS ? t.longAgo : plural(locale, daysAgo, t.daysAgoForms);
+}
+
+/**
+ * Вторая строка ученика: занятие сегодня важнее активности; иначе «4 за 7 дней · сегодня».
+ * sr — то же словами для скринридера: «4 за 7 дней» без подписи непонятно на слух.
+ */
+export function describePulseMeta(
+  row: { solved7: number; daysAgo: number | null; lessonAt: Date | null },
+  locale: Locale,
+  t: PulseTexts,
+  timeZone: DisplayZone
+): { text: string; sr: string } {
+  if (row.lessonAt) {
+    const text = format(t.lessonToday, { time: formatClockTime(row.lessonAt, locale, timeZone) });
+
+    return { text, sr: text };
+  }
+
+  if (row.daysAgo === null) {
+    return { text: t.noActivity, sr: t.noActivity };
+  }
+
+  const last = describeLastActivity(row.daysAgo, locale, t);
+
+  return { text: format(t.meta, { n: row.solved7, last }), sr: format(t.metaSr, { n: row.solved7, last }) };
+}
+
+/** Инициал для аватара: «Кирилл Тестовый» → «К». */
+export function studentInitial(name: string) {
+  const [first] = Array.from(name.trim());
+
+  // [MOBILE] toUpperCase: the same result for Cyrillic and Latin, without locale data.
+  return first ? first.toUpperCase() : "?";
+}
+
+export type PulseLessonInput = {
+  startsAt: Date | null;
+  durationMinutes: number;
+  status: string;
+  finishedAt: Date | null;
+  participants: readonly { studentId: string }[];
+};
+
+/**
+ * Ближайшее занятие каждого ученика сегодня (по календарю пользователя), пока оно не началось: идущее и прошедшее
+ * учитель и так видит, а к предстоящему стоит подготовиться. Урок без времени — не «сегодня»,
+ * досрочно завершённый до начала — уже не предстоящий; из двух уроков ученика — более ранний.
+ */
+export function pickLessonsToday(
+  lessons: readonly PulseLessonInput[],
+  now: Date,
+  timeZone: DisplayZone
+): Map<string, Date> {
+  const dayEnd = nextZonedMidnight(now, timeZone).getTime();
+  const lessonAtByStudent = new Map<string, Date>();
+
+  for (const lesson of lessons) {
+    const { startsAt } = lesson;
+
+    if (!startsAt || startsAt.getTime() >= dayEnd || deriveScheduledLessonStatus(lesson, now.getTime()) !== "PLANNED") {
+      continue;
+    }
+
+    for (const { studentId } of lesson.participants) {
+      const current = lessonAtByStudent.get(studentId);
+
+      if (!current || startsAt.getTime() < current.getTime()) {
+        lessonAtByStudent.set(studentId, startsAt);
+      }
+    }
+  }
+
+  return lessonAtByStudent;
+}

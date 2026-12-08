@@ -335,7 +335,7 @@ export function Dock({ role }: DockProps) {
             return tab(item, label, sectionIcon(role, section), index, () => open({ screen: section.screen } as AppLink));
           })}
           {hasMore
-            ? tab('more', m.shell.nav.more, navIcons.teacher.more, sections.length, () => setMoreOpen((value) => !value), {
+            ? tab('more', m.shell.nav.more, navIcons.student.more, sections.length, () => setMoreOpen((value) => !value), {
                 expanded: moreOpen,
               })
             : null}

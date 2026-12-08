@@ -106,7 +106,7 @@ describe('the student card report while the teacher is taken elsewhere (#324, #3
   }
 
   it('a screen pushed over the card: no progress window above it, and the finished report waits on the card', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya' });
+    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
     await startReport(app, 5000);
     await app.rntl.act(async () => {
       app.router.push('/settings' as never);
@@ -122,13 +122,13 @@ describe('the student card report while the teacher is taken elsewhere (#324, #3
       app.router.back();
     });
     await app.settle();
-    expect(app.path()).toBe('/teacher/students/usr_ilya');
+    expect(app.path()).toBe('/teacher/students/usr_ilya/review');
     expect(hasTestId(app, 'student-report-ready')).toBe(true);
     expect(openModals(app)).toEqual([]);
   });
 
   it('a reminder tap pops the card: the report is offered when the card is opened again, and opens from there', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya' });
+    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
     const download = await startReport(app, 8000);
     await navigateFromOutside(app, { screen: 'calls.list', studentId: 'usr_maria' }, 'TEACHER');
     expect(app.path()).toMatch(/^\/teacher\/calls/);
@@ -138,18 +138,18 @@ describe('the student card report while the teacher is taken elsewhere (#324, #3
     expect(app.path()).toMatch(/^\/teacher\/calls/);
 
     // Another student's card does not offer it.
-    await app.open('/teacher/students/usr_maria');
+    await app.open('/teacher/students/usr_maria/review');
     expect(hasTestId(app, 'student-report-ready')).toBe(false);
 
-    await app.open('/teacher/students/usr_ilya');
+    await app.open('/teacher/students/usr_ilya/review');
     expect(hasTestId(app, 'student-report-ready')).toBe(true);
     expect(visibleText(app)).toContain('Отчёт готов');
     expect(await pressTestId(app, 'student-report-ready-open')).toBe(true);
     await app.settle();
-    expect(app.path()).not.toBe('/teacher/students/usr_ilya');
+    expect(app.path()).not.toBe('/teacher/students/usr_ilya/review');
 
     // Opened once: it is not offered again.
-    await app.open('/teacher/students/usr_ilya');
+    await app.open('/teacher/students/usr_ilya/review');
     expect(hasTestId(app, 'student-report-ready')).toBe(false);
   });
 });
@@ -169,7 +169,7 @@ describe('review: «Отменить» keeps the restored colour and the lock un
 
   // The three status marks are named by what they mean: «Решил сам / Исправил / Нужна помощь».
   it('the accept batch settling first does not unlock the numbers or bring back its colours', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya' });
+    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
     if (!hasTestId(app, `review-accept-${HW}`)) {
       expect(await pressTestId(app, `review-assignment-toggle-${HW}`)).toBe(true);
       await app.settle();
@@ -295,7 +295,7 @@ describe('repeated buttons name their object (#338)', () => {
     expect(new Set(openLabels).size).toBe(openLabels.length);
     expect(openLabels[0]).toMatch(/^Открыть занятие: /);
 
-    await app.open('/teacher/students/usr_ilya');
+    await app.open('/teacher/students/usr_ilya/review');
     expect(await pressTestId(app, 'review-assignment-toggle-hw_ilya_overdue')).toBe(true);
     await app.settle();
     // The row itself names its number, and says what a tap shows.
@@ -364,7 +364,7 @@ describe('review: a refused status save is spoken on Android too (#329)', () => 
 
   /** Ilya's overdue homework unfolded; the next status save is refused. Returns what gets spoken. */
   async function openReview() {
-    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya' });
+    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
     // Spied after the launch: the app runs in its own module registry.
     const { AccessibilityInfo } = require('react-native') as typeof import('react-native'); // eslint-disable-line @typescript-eslint/no-require-imports
     const queued = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => undefined);

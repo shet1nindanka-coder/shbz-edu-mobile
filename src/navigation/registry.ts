@@ -1,7 +1,7 @@
 /**
  * Screen registry: every `ScreenId`, the roles it is registered for, its site route, and each role's
  * primary sections (label key, site path, placement) in site order.
- * Sources: docs/spec/90-addendum-2.md B.4 – B.5; docs/spec/00-unified-contract.md §3.1 – §3.2.
+ * Sources: docs/spec/92-sync-contract.md §4 (supersedes 90-addendum-2 B.4 – B.5 and 00 §3.1 – §3.2).
  *
  * Pure data + helpers: no React, no expo-router. The shell maps `ScreenId` → routes on top of this.
  *
@@ -9,13 +9,14 @@
  * - A screen is mounted only in the navigator of a role it is registered for.
  * - A link / notification target / history reference whose screen is not registered for the current role is
  *   NOT offered (plain text or omitted) — never a tappable element that bounces to the home screen.
- * - `planner.lessons` and `planner.drafts` share one section and one highlight.
+ * - A section may have several segments (`SECTION_SEGMENTS`): lessons | drafts; students | calls (TEACHER);
+ *   accounts | calls (DEVELOPER); panel | journal | statistics (DEVELOPER). They share one dock item.
  */
 import type { NavSection, ScreenId, UserRole } from "@/api/types";
 
 export type { NavSection, ScreenId };
 
-/** Which part of the app a screen belongs to: 6 shared, 8 student, 22 staff. */
+/** Which part of the app a screen belongs to: 6 shared, 8 student, 22 staff (92 §4). */
 export type ScreenArea = "shared" | "student" | "staff";
 
 export type ScreenDefinition = {
@@ -56,7 +57,7 @@ function screen(
   return { id, area, roles, deferredRoles, siteRoutes, owner };
 }
 
-/** The 36 registered screens, in the order of A2 B.4. */
+/** The 36 registered screens (92 §4). */
 export const SCREENS: Readonly<Record<ScreenId, ScreenDefinition>> = {
   // ── shell and shared ──
   "auth.launch": screen("auth.launch", "shared", ALL_ROLES, ["/", "/dashboard"], "01 §1.1"),
@@ -88,30 +89,24 @@ export const SCREENS: Readonly<Record<ScreenId, ScreenDefinition>> = {
   "content.topic": screen("content.topic", "staff", STAFF, ["/teacher/topics/{topicId}"], "07 §1.2"),
   "content.topicEdit": screen("content.topicEdit", "staff", DEVELOPER_ONLY, ["/teacher/topics/{topicId}/edit"], "07 §1.3, §1.5"),
   "content.number": screen("content.number", "staff", STAFF, ["/teacher/topics/{topicId}/numbers/{number}"], "07 §1.4b"),
-  "teacher.students": screen("teacher.students", "staff", TEACHER_ONLY, ["/teacher/students"], "04 S2"),
-  "teacher.student.review": screen("teacher.student.review", "staff", TEACHER_ONLY, ["/teacher/students/{studentId}"], "04 S3, S4, S8"),
+  "teacher.students": screen("teacher.students", "staff", TEACHER_ONLY, ["/teacher/students"], "91-teacher S2"),
+  // The site pages are `requireUser(TEACHER)`: a developer opens a student from the accounts list (92 R10).
+  "teacher.student.about": screen("teacher.student.about", "staff", TEACHER_ONLY, ["/teacher/students/{studentId}"], "91-teacher S3"),
+  "teacher.student.review": screen("teacher.student.review", "staff", TEACHER_ONLY, ["/teacher/students/{studentId}/review"], "04 S3, S4, S8"),
   "teacher.student.assign": screen("teacher.student.assign", "staff", TEACHER_ONLY, ["/teacher/students/{studentId}/assign"], "04 S5"),
   "teacher.student.lessons": screen("teacher.student.lessons", "staff", TEACHER_ONLY, ["/teacher/students/{studentId}/lessons"], "04 S6"),
-  "groups.list": screen("groups.list", "staff", TEACHER_ONLY, ["/teacher/groups"], "06 §1.1", DEVELOPER_ONLY),
-  "groups.detail": screen("groups.detail", "staff", TEACHER_ONLY, ["/teacher/groups/{groupId}"], "06 §1.2, §1.3", DEVELOPER_ONLY),
-  "planner.lessons": screen("planner.lessons", "staff", TEACHER_ONLY, ["/teacher/lessons"], "05 §1.1", DEVELOPER_ONLY),
-  "planner.drafts": screen("planner.drafts", "staff", TEACHER_ONLY, ["/teacher/homework-plans"], "05 §1.5", DEVELOPER_ONLY),
-  "planner.lessonNew": screen(
-    "planner.lessonNew",
-    "staff",
-    TEACHER_ONLY,
-    ["/teacher/lessons/new", "/teacher/students/{studentId}/lessons/new"],
-    "05 §1.2 (= 04 S7)",
-    DEVELOPER_ONLY,
-  ),
-  "planner.lessonBoard": screen("planner.lessonBoard", "staff", TEACHER_ONLY, ["/teacher/lessons/{lessonId}"], "05 §1.3, §1.4", DEVELOPER_ONLY),
-  "planner.draftNew": screen("planner.draftNew", "staff", TEACHER_ONLY, ["/teacher/homework-plans/new"], "05 §1.6", DEVELOPER_ONLY),
-  "planner.draftBoard": screen("planner.draftBoard", "staff", TEACHER_ONLY, ["/teacher/homework-plans/{planId}"], "05 §1.7", DEVELOPER_ONLY),
-  "calls.list": screen("calls.list", "staff", STAFF, ["/teacher/calls"], "06 §1.4"),
-  "developer.accounts": screen("developer.accounts", "staff", DEVELOPER_ONLY, ["/teacher/accounts"], "04 S9"),
-  "stats.main": screen("stats.main", "staff", DEVELOPER_ONLY, ["/teacher/statistics"], "06 §1.6"),
+  "planner.lessons": screen("planner.lessons", "staff", STAFF, ["/teacher/lessons"], "05 §1.1"),
+  "planner.drafts": screen("planner.drafts", "staff", STAFF, ["/teacher/homework-plans"], "05 §1.5"),
+  "planner.lessonNew": screen("planner.lessonNew", "staff", STAFF, ["/teacher/lessons/new", "/teacher/students/{studentId}/lessons/new"], "05 §1.2 (= 04 S7)"),
+  "planner.lessonBoard": screen("planner.lessonBoard", "staff", STAFF, ["/teacher/lessons/{lessonId}"], "05 §1.3, §1.4"),
+  "planner.draftNew": screen("planner.draftNew", "staff", STAFF, ["/teacher/homework-plans/new"], "05 §1.6"),
+  "planner.draftBoard": screen("planner.draftBoard", "staff", STAFF, ["/teacher/homework-plans/{planId}"], "05 §1.7"),
+  "planner.schedule": screen("planner.schedule", "staff", STAFF, ["/teacher/schedule"], "91-lessons §2"),
+  "calls.list": screen("calls.list", "staff", STAFF, ["/teacher/calls"], "06 §1.4, 91-teacher §2.8"),
+  "developer.accounts": screen("developer.accounts", "staff", DEVELOPER_ONLY, ["/teacher/accounts"], "04 S9, 91-developer"),
+  "stats.main": screen("stats.main", "staff", DEVELOPER_ONLY, ["/teacher/panel/statistics"], "06 §1.6, 91-developer"),
   "developer.panel": screen("developer.panel", "staff", DEVELOPER_ONLY, ["/teacher/panel"], "07 §1.9"),
-  "developer.journal": screen("developer.journal", "staff", DEVELOPER_ONLY, ["/teacher/panel/journal"], "07 §1.10"),
+  "developer.journal": screen("developer.journal", "staff", DEVELOPER_ONLY, ["/teacher/panel/journal"], "07 §1.10, 91-developer"),
 };
 
 /** Every `ScreenId`, in registry order. */
@@ -137,8 +132,8 @@ export function screensForRole(role: UserRole): readonly ScreenId[] {
 /** Primary sections of each role's root navigator, in site order (without the settings gear). */
 export const SECTIONS: Readonly<Record<UserRole, readonly ScreenId[]>> = {
   STUDENT: ["student.home", "student.lesson", "student.homeworks", "student.deadlines", "student.theory", "student.info"],
-  TEACHER: ["teacher.home", "content.topics", "teacher.students", "groups.list", "planner.lessons", "calls.list"],
-  DEVELOPER: ["content.topics", "developer.accounts", "calls.list", "stats.main", "developer.panel"],
+  TEACHER: ["teacher.home", "content.topics", "teacher.students", "planner.lessons", "planner.schedule"],
+  DEVELOPER: ["content.topics", "developer.accounts", "planner.lessons", "planner.schedule", "developer.panel"],
 };
 
 /** Role home: where the app lands after sign-in and where the logo leads. */
@@ -152,9 +147,10 @@ export const HOME: Readonly<Record<UserRole, ScreenId>> = {
  * The navigation model of each role: its primary sections in site order, then the settings gear.
  * `labelKey` is a path under `dict` (the lower-case `dict.nav.<role>.<item>` strings); `placement` is where
  * the section sits on a PHONE (docs/design/glass-over-paper.md §5): "tab" — in the dock; "more" — not in
- * the phone dock (the teacher's topics and calls are behind «ещё», the student's info is in the profile);
- * a tablet shows every section in the dock. STUDENT: 5 + info; TEACHER: обзор · ученики · группы · занятия
- * + «ещё» (the owner's decision: groups in the dock, calls behind «ещё»); DEVELOPER: exactly 5.
+ * the phone dock (the student's info is in the profile); a tablet shows every section in the dock.
+ * Docks (owner's decision, 92 §4): STUDENT обзор · урок · дз · расписание · теория (+ инфа on a tablet);
+ * TEACHER обзор · темы · ученики · занятия · расписание; DEVELOPER темы · аккаунты · занятия · расписание ·
+ * дев-панель. No «ещё»: calls, the journal and the statistics are segments of a section.
  */
 export const NAV_SECTIONS: Readonly<Record<UserRole, readonly NavSection[]>> = {
   STUDENT: [
@@ -168,18 +164,17 @@ export const NAV_SECTIONS: Readonly<Record<UserRole, readonly NavSection[]>> = {
   ],
   TEACHER: [
     { screen: "teacher.home", labelKey: "nav.teacher.overview", webPath: "/teacher", placement: "tab" },
-    { screen: "content.topics", labelKey: "nav.teacher.topics", webPath: "/teacher/topics", placement: "more" },
+    { screen: "content.topics", labelKey: "nav.teacher.topics", webPath: "/teacher/topics", placement: "tab" },
     { screen: "teacher.students", labelKey: "nav.teacher.students", webPath: "/teacher/students", placement: "tab" },
-    { screen: "groups.list", labelKey: "nav.teacher.groups", webPath: "/teacher/groups", placement: "tab" },
     { screen: "planner.lessons", labelKey: "nav.teacher.lessons", webPath: "/teacher/lessons", placement: "tab" },
-    { screen: "calls.list", labelKey: "nav.teacher.calls", webPath: "/teacher/calls", placement: "more" },
+    { screen: "planner.schedule", labelKey: "nav.teacher.schedule", webPath: "/teacher/schedule", placement: "tab" },
     { screen: "shell.settings", labelKey: "nav.teacher.settings", webPath: "/teacher/settings", placement: "gear" },
   ],
   DEVELOPER: [
     { screen: "content.topics", labelKey: "nav.developer.topics", webPath: "/developer/topics", placement: "tab" },
     { screen: "developer.accounts", labelKey: "nav.developer.accounts", webPath: "/developer/accounts", placement: "tab" },
-    { screen: "calls.list", labelKey: "nav.developer.calls", webPath: "/developer/calls", placement: "tab" },
-    { screen: "stats.main", labelKey: "nav.developer.statistics", webPath: "/developer/statistics", placement: "tab" },
+    { screen: "planner.lessons", labelKey: "nav.developer.lessons", webPath: "/developer/lessons", placement: "tab" },
+    { screen: "planner.schedule", labelKey: "nav.developer.schedule", webPath: "/developer/schedule", placement: "tab" },
     { screen: "developer.panel", labelKey: "nav.developer.panel", webPath: "/developer/panel", placement: "tab" },
     { screen: "shell.settings", labelKey: "nav.developer.settings", webPath: "/developer/settings", placement: "gear" },
   ],
@@ -197,13 +192,36 @@ export function findNavSection(role: UserRole, screenId: ScreenId): NavSection |
 }
 
 /**
- * Screens that belong to one primary section although only the first is listed in `SECTIONS`:
- * the teacher's "занятия / lessons" section is a two-segment root — «Уроки» (`planner.lessons`, default)
- * and «Домашние задания» (`planner.drafts`) — like the site's `isPlannerPath`.
+ * Screens that belong to one primary section although only the first is listed in `SECTIONS` (92 §4): a
+ * section with segments is one tab whose root is REPLACED on a segment switch (`tabSegment`), like the site's
+ * header switches. `calls.list` is the second segment of «ученики» for a TEACHER and of «аккаунты» for a
+ * DEVELOPER — read it with `sectionSegments(role, section)`.
  */
-export const SECTION_SEGMENTS: Readonly<Partial<Record<ScreenId, readonly ScreenId[]>>> = {
-  "planner.lessons": ["planner.lessons", "planner.drafts"],
+export const SECTION_SEGMENTS: Readonly<Record<UserRole, Readonly<Partial<Record<ScreenId, readonly ScreenId[]>>>>> = {
+  STUDENT: {},
+  TEACHER: {
+    "planner.lessons": ["planner.lessons", "planner.drafts"],
+    "teacher.students": ["teacher.students", "calls.list"],
+  },
+  DEVELOPER: {
+    "planner.lessons": ["planner.lessons", "planner.drafts"],
+    "developer.accounts": ["developer.accounts", "calls.list"],
+    "developer.panel": ["developer.panel", "developer.journal", "stats.main"],
+  },
 };
+
+/** The segments of a section for `role` (the section alone when it has none). */
+export function sectionSegments(role: UserRole, section: ScreenId): readonly ScreenId[] {
+  return SECTION_SEGMENTS[role][section] ?? [section];
+}
+
+/** The primary section a segment screen belongs to for `role`, or null. */
+export function sectionOfSegment(role: UserRole, screen: ScreenId): ScreenId | null {
+  for (const [section, segments] of Object.entries(SECTION_SEGMENTS[role]) as [ScreenId, readonly ScreenId[]][]) {
+    if (segments.includes(screen)) return section;
+  }
+  return null;
+}
 
 /** Tabs of `developer.panel`, in site order; an unknown value falls back to the first ("status"). */
 export const DEVELOPER_PANEL_TABS = ["status", "actions", "broadcast", "settings"] as const;

@@ -1,8 +1,8 @@
 // Date formatters (the site's `lib/utils.ts` formatters plus the ad-hoc `Intl.DateTimeFormat` calls of its
 // components), with two deliberate [MOBILE] differences (docs/spec/09-data-i18n-math.md §6.2):
 //
-// 1. Every wall-clock value is MOSCOW time, whatever the device zone is. The site formats in the device
-//    zone in some client components and in Moscow time on the server; the app always uses Moscow.
+// 1. Display formatters take a `DisplayZone` (default: the device zone, like the site since 01.12.2026 —
+//    docs/spec/91-sync-shell.md §2.2); `formatMsk` stays Moscow for the rule-side strings.
 // 2. No `Intl` at all. The output strings are produced from the tables below and are byte-identical to
 //    `Intl.DateTimeFormat(intlLocaleOf(locale), { …, timeZone: "Europe/Moscow" })` for ru-RU / en-GB
 //    (pinned by tests/domain-dates.test.ts). This removes the dependency on the JS engine's ICU data and
@@ -11,7 +11,8 @@ import type { Dictionary } from "@/lib/i18n/dictionary";
 import { format } from "@/lib/i18n/format";
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/locale";
 
-import { MINUTE_MS, dayKeyToDate, isSameMskDay, mskParts, toEpochMs, type DateInput, type MskParts } from "./moscow-time";
+import { MINUTE_MS, dayKeyToDate, toEpochMs, type DateInput, type MskParts } from "./moscow-time";
+import { DEVICE_ZONE, SCHOOL_ZONE, zonedDayKey, zonedParts, type DisplayZone } from "./time-zone";
 
 type MonthNames = readonly [string, string, string, string, string, string, string, string, string, string, string, string];
 
@@ -33,6 +34,19 @@ const MONTHS_STANDALONE: Record<Locale, MonthNames> = {
   en: MONTHS_IN_DATE.en
 };
 
+type WeekdayNames = readonly [string, string, string, string, string, string, string];
+
+/** Weekday names, Monday first (`weekday: "long"` / `"short"` of ru-RU / en-GB). */
+const WEEKDAYS_LONG: Record<Locale, WeekdayNames> = {
+  ru: ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"],
+  en: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+};
+
+const WEEKDAYS_SHORT: Record<Locale, WeekdayNames> = {
+  ru: ["пн", "вт", "ср", "чт", "пт", "сб", "вс"],
+  en: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+};
+
 const noDateLabel: Record<Locale, string> = { ru: "Без даты", en: "No date" };
 
 /**
@@ -52,6 +66,9 @@ const noDateLabel: Record<Locale, string> = { ru: "Без даты", en: "No dat
  * | fullDate         | day numeric, month long, year numeric                | 5 ноября 2026 г.        | 5 November 2026          |
  * | monthYear        | month long, year numeric                             | ноябрь 2026 г.          | November 2026            |
  * | time             | hour 2-digit, minute 2-digit                         | 09:07                   | 09:07                    |
+ * | weekday          | weekday long                                         | четверг                 | Thursday                 |
+ * | weekdayDayMonth  | weekday short, day numeric, month long               | чт, 5 ноября            | Thu 5 November           |
+ * | dayMonthClock    | day 2-digit, month 2-digit, hour, minute             | 05.11, 09:07            | 05/11, 09:07             |
  */
 export type MskDateStyle =
   | "date"
@@ -65,7 +82,10 @@ export type MskDateStyle =
   | "dayMonthTime"
   | "fullDate"
   | "monthYear"
-  | "time";
+  | "time"
+  | "weekday"
+  | "weekdayDayMonth"
+  | "dayMonthClock";
 
 function two(value: number) {
   return String(value).padStart(2, "0");
@@ -105,48 +125,73 @@ function renderParts(parts: MskParts, style: MskDateStyle, locale: Locale): stri
       return `${MONTHS_STANDALONE[locale][monthIndex] ?? ""} ${parts.year}${yearSuffix}`;
     case "time":
       return time;
+    case "weekday":
+      return WEEKDAYS_LONG[locale][parts.weekday] ?? "";
+    case "weekdayDayMonth":
+      return `${WEEKDAYS_SHORT[locale][parts.weekday] ?? ""}${ru ? "," : ""} ${parts.day} ${month}`;
+    case "dayMonthClock":
+      return `${two(parts.day)}${separator}${two(parts.month)}, ${time}`;
   }
 }
 
+/** Named style of a date formatter (the same table serves every zone). */
+export type DateStyle = MskDateStyle;
+
 /**
- * Formats an instant as Moscow wall-clock text. Returns `null` for a missing or unparsable value so the
- * caller decides what an absent date looks like (the three site formatters below print «Без даты»).
+ * Formats an instant as wall-clock text of the zone (the device zone by default). Returns `null` for a
+ * missing or unparsable value so the caller decides what an absent date looks like.
+ */
+export function formatInZone(
+  value: DateInput | null | undefined,
+  style: MskDateStyle,
+  locale: Locale = DEFAULT_LOCALE,
+  zone: DisplayZone = DEVICE_ZONE
+): string | null {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+
+  const parts = zonedParts(value, zone);
+
+  return Number.isNaN(parts.year) ? null : renderParts(parts, style, locale);
+}
+
+/**
+ * Formats an instant as MOSCOW wall-clock text — rule-side strings only (printed handout date, texts the
+ * school's rules produce). Everything a user reads on a screen goes through `formatInZone`.
  */
 export function formatMsk(
   value: DateInput | null | undefined,
   style: MskDateStyle,
   locale: Locale = DEFAULT_LOCALE
 ): string | null {
-  if (value === null || value === undefined || value === "") {
-    return null;
-  }
-
-  const parts = mskParts(value);
-
-  return Number.isNaN(parts.year) ? null : renderParts(parts, style, locale);
+  return formatInZone(value, style, locale, SCHOOL_ZONE);
 }
 
-/** Formats a Moscow day key ("2026-11-05") — for timeline points, calendar cells and day headers. */
+/**
+ * Formats a day key ("2026-11-05") as that calendar date, without any zone shift — timeline points, streak
+ * days (Moscow days produced by rules) and calendar cells / day headers (device days).
+ */
 export function formatDayKey(key: string, style: MskDateStyle, locale: Locale = DEFAULT_LOCALE): string | null {
-  return formatMsk(dayKeyToDate(key), style, locale);
+  return formatInZone(dayKeyToDate(key), style, locale, SCHOOL_ZONE);
 }
 
 // The three formatters of the site's `lib/utils.ts`, same names and signatures. A missing value prints
 // «Без даты» / "No date"; so does an unparsable one (the site would throw a RangeError there).
 
 /** «16 ноября 2026» / "16 November 2026" — card captions (no trailing « г.»). */
-export function formatShortDate(value?: Date | string | null, locale: Locale = DEFAULT_LOCALE) {
-  return formatMsk(value, "shortDate", locale) ?? noDateLabel[locale];
+export function formatShortDate(value?: Date | string | null, locale: Locale = DEFAULT_LOCALE, zone: DisplayZone = DEVICE_ZONE) {
+  return formatInZone(value, "shortDate", locale, zone) ?? noDateLabel[locale];
 }
 
 /** «16 ноября 2026 г.» / "16 November 2026" (two-digit day). */
-export function formatDate(value?: Date | string | null, locale: Locale = DEFAULT_LOCALE) {
-  return formatMsk(value, "date", locale) ?? noDateLabel[locale];
+export function formatDate(value?: Date | string | null, locale: Locale = DEFAULT_LOCALE, zone: DisplayZone = DEVICE_ZONE) {
+  return formatInZone(value, "date", locale, zone) ?? noDateLabel[locale];
 }
 
 /** «16.11.2026, 18:00» / "16/11/2026, 18:00". */
-export function formatDateTime(value?: Date | string | null, locale: Locale = DEFAULT_LOCALE) {
-  return formatMsk(value, "dateTime", locale) ?? noDateLabel[locale];
+export function formatDateTime(value?: Date | string | null, locale: Locale = DEFAULT_LOCALE, zone: DisplayZone = DEVICE_ZONE) {
+  return formatInZone(value, "dateTime", locale, zone) ?? noDateLabel[locale];
 }
 
 export function toIsoDateTimeString(value?: Date | string | null) {
@@ -164,35 +209,40 @@ export function toIsoDateTimeString(value?: Date | string | null) {
 }
 
 /** «17:00» — lesson board and live-lesson times (the site's `formatClockTime`). */
-export function formatClockTime(value: DateInput, locale: Locale = DEFAULT_LOCALE) {
-  return formatMsk(value, "time", locale) ?? "";
+export function formatClockTime(value: DateInput, locale: Locale = DEFAULT_LOCALE, zone: DisplayZone = DEVICE_ZONE) {
+  return formatInZone(value, "time", locale, zone) ?? "";
 }
 
 /** «Ноябрь 2026 г.» / "November 2026" — the month header of the deadlines calendar (first letter upper-cased). */
-export function formatMonthLabel(value: DateInput, locale: Locale = DEFAULT_LOCALE) {
-  const label = formatMsk(value, "monthYear", locale) ?? "";
+export function formatMonthLabel(value: DateInput, locale: Locale = DEFAULT_LOCALE, zone: DisplayZone = DEVICE_ZONE) {
+  const label = formatInZone(value, "monthYear", locale, zone) ?? "";
 
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 /** «05 ноября, 09:07» — run time of an AI check in the teacher's review list (the site's `formatRunDateTime`). */
-export function formatRunDateTime(value: string | null | undefined, locale: Locale = DEFAULT_LOCALE): string | null {
-  const day = formatMsk(value, "dayMonthPadded", locale);
-  const time = formatMsk(value, "time", locale);
+export function formatRunDateTime(
+  value: string | null | undefined,
+  locale: Locale = DEFAULT_LOCALE,
+  zone: DisplayZone = DEVICE_ZONE
+): string | null {
+  const day = formatInZone(value, "dayMonthPadded", locale, zone);
+  const time = formatInZone(value, "time", locale, zone);
 
   return day !== null && time !== null ? `${day}, ${time}` : null;
 }
 
 /**
  * Relative time of a notification (the bell of the site): under a minute → «только что»; under an hour →
- * «{n} мин назад»; same Moscow day → «сегодня, 17:00»; otherwise «5 ноября, 17:00».
+ * «{n} мин назад»; same day of the reader's zone → «сегодня, 17:00»; otherwise «5 ноября, 17:00».
  * `t` is `dict.student.notifications`; `now` is the (server-corrected) clock.
  */
 export function formatNotificationTime(
   value: DateInput,
   t: Pick<Dictionary["student"]["notifications"], "justNow" | "minutesAgo" | "today" | "dateTime">,
   locale: Locale = DEFAULT_LOCALE,
-  now: DateInput = Date.now()
+  now: DateInput = Date.now(),
+  zone: DisplayZone = DEVICE_ZONE
 ): string {
   const diffMinutes = Math.floor((toEpochMs(now) - toEpochMs(value)) / MINUTE_MS);
 
@@ -204,13 +254,13 @@ export function formatNotificationTime(
     return format(t.minutesAgo, { n: diffMinutes });
   }
 
-  const time = formatClockTime(value, locale);
+  const time = formatClockTime(value, locale, zone);
 
-  if (isSameMskDay(value, now)) {
+  if (zonedDayKey(value, zone) === zonedDayKey(now, zone)) {
     return format(t.today, { time });
   }
 
-  return format(t.dateTime, { date: formatMsk(value, "dayMonth", locale) ?? "", time });
+  return format(t.dateTime, { date: formatInZone(value, "dayMonth", locale, zone) ?? "", time });
 }
 
 /** Whole minutes since an instant, never negative (the lesson board's «{n} мин назад»). */

@@ -6,15 +6,15 @@
  *   order, so a section keeps its own stack and its state whichever device shows it in the dock.
  * - `dockSections(role, layout)` — what the bottom dock shows. A phone has room for five items: the
  *   registry's `placement: "tab"` sections. A tablet shows all of them.
- * - `dockOverflow(role, layout)` — sections the phone dock has no room for and that have no other entrance:
- *   they live in the sheet behind the «ещё» item (the teacher's topics and calls; settings join them there).
- *   The student's «общая инфа» is not there: on a phone it is opened from the profile.
+ * - `dockOverflow(role, layout)` — sections the phone dock has no room for and that have no other entrance.
+ *   Since the site sync (92 §4) every role has exactly five phone items and no «ещё»: calls, the journal and
+ *   the statistics are segments of a section. The student's «общая инфа» is opened from the profile.
  *
  * Pure data. `NAV_SECTIONS` of the registry stays the source of the order, the label keys and the placement.
  */
 import type { NavSection, ScreenId, UserRole } from "@/api/types";
 
-import { NAV_SECTIONS, SECTION_SEGMENTS } from "./registry";
+import { NAV_SECTIONS } from "./registry";
 
 export type DockLayout = "phone" | "tablet";
 
@@ -40,16 +40,15 @@ const TAB_ROUTE_NAMES: Record<UserRole, Partial<Record<ScreenId, string>>> = {
   TEACHER: {
     "teacher.home": "(home)",
     "content.topics": "topics",
-    "teacher.students": "students",
-    "groups.list": "groups",
+    "teacher.students": "(students)",
     "planner.lessons": "(planner)",
-    "calls.list": "calls",
+    "planner.schedule": "schedule",
   },
   DEVELOPER: {
     "content.topics": "topics",
-    "developer.accounts": "accounts",
-    "calls.list": "calls",
-    "stats.main": "statistics",
+    "developer.accounts": "(accounts)",
+    "planner.lessons": "(planner)",
+    "planner.schedule": "schedule",
     "developer.panel": "panel",
   },
 };
@@ -75,9 +74,9 @@ export function dockSections(role: UserRole, layout: DockLayout): NavSection[] {
   return layout === "tablet" ? sections : sections.filter((section) => section.placement === "tab");
 }
 
-/** Whether the phone dock ends with «ещё»: only where sections would otherwise have no entrance. */
+/** Whether the phone dock ends with «ещё»: only where a section would otherwise have no entrance (none since 92). */
 export function dockHasMore(role: UserRole, layout: DockLayout): boolean {
-  return layout === "phone" && role === "TEACHER";
+  return layout === "phone" && primarySections(role).some((section) => section.placement === "more" && role !== "STUDENT");
 }
 
 /** Sections behind «ещё», in site order (settings are appended by the sheet itself). */
@@ -95,7 +94,10 @@ export function moreSections(role: UserRole) {
 const EXTRA_SECTION_PATHS: Readonly<Partial<Record<ScreenId, readonly string[]>>> = {
   // A number is opened from a homework: the «дз» item stays lit, as on the site.
   "student.homeworks": ["/student/numbers"],
-  "planner.lessons": ["/teacher/homework-plans"],
+  // Segments of one section keep its dock item lit (92 §4).
+  "planner.lessons": ["/teacher/homework-plans", "/developer/homework-plans"],
+  "teacher.students": ["/teacher/calls"],
+  "developer.accounts": ["/developer/calls"],
 };
 
 function pathMatches(pathname: string, prefix: string, exact: boolean): boolean {
@@ -138,8 +140,8 @@ export function dockActiveIndex(role: UserRole, layout: DockLayout, pathname: st
   return settings && dockHasMore(role, layout) ? sections.length : -1;
 }
 
-/** Screens of one section besides its first (`SECTION_SEGMENTS`), re-exported for the dock's callers. */
-export { SECTION_SEGMENTS };
+/** Segments of a section (`SECTION_SEGMENTS`), re-exported for the dock's callers. */
+export { SECTION_SEGMENTS, sectionSegments } from "./registry";
 
 /** Last segment of a label key: "nav.teacher.lessons" → "lessons" (the key of `navIcons.<role>` and `m.shell.tabs`). */
 export function navItemOf(labelKey: string): string {

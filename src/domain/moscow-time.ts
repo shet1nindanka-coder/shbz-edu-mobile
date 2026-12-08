@@ -1,4 +1,6 @@
-// School time = Moscow time, on every device (docs/spec/09-data-i18n-math.md §6.2).
+// School time = Moscow time, on every device — for RULES only since 91-sync-shell §2.2 (streak days, the
+// progress timeline, week buckets, parent-call day counts, the handout date). What the user reads or enters
+// is shown in the device zone: see `time-zone.ts`.
 //
 // The site gets Moscow calendar days for free: the server process runs with TZ="Europe/Moscow" and uses the
 // local `Date` getters. A phone can be in any zone, so the app never touches local getters or the Intl
@@ -201,7 +203,7 @@ export function mskMonthGrid(year: number, month: number): string[] {
 /** A day picked without a time means "by the end of that day" (the site's date-time picker). */
 export const DEFAULT_PICKER_TIME = { hour: 23, minute: 59 } as const;
 
-/** Instant of a deadline / lesson start chosen as a Moscow day and (optionally) a Moscow time. */
+/** @deprecated pickers use the device zone: `zonedDateTimeOfDay` (time-zone.ts). Instant of a deadline / lesson start chosen as a Moscow day and (optionally) a Moscow time. */
 export function mskDateTimeOfDay(
   dayKey: string,
   time: { hour: number; minute: number } = DEFAULT_PICKER_TIME
@@ -211,7 +213,7 @@ export function mskDateTimeOfDay(
   return parsed ? mskDate({ ...parsed, hour: time.hour, minute: time.minute }) : new Date(Number.NaN);
 }
 
-/** Moscow wall clock of an instant as "YYYY-MM-DDTHH:mm" (picker state); "" for an invalid instant. */
+/** @deprecated pickers use `toLocalDateTimeInput` (time-zone.ts). Moscow wall clock of an instant as "YYYY-MM-DDTHH:mm" (picker state); "" for an invalid instant. */
 export function toMskDateTimeInput(value: DateInput | null | undefined): string {
   if (value === null || value === undefined) {
     return "";
@@ -227,6 +229,7 @@ export function toMskDateTimeInput(value: DateInput | null | undefined): string 
 }
 
 /**
+ * @deprecated pickers use `parseLocalDateTimeInput` (time-zone.ts) — the device wall clock (91-sync-shell §2.2).
  * Reads "YYYY-MM-DDTHH:mm" as a MOSCOW wall clock (never the device zone) and returns the instant;
  * `null` for an empty or malformed value. Send `.toISOString()` over the wire.
  */

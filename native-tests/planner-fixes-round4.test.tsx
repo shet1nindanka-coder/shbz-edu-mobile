@@ -1,4 +1,4 @@
-// Regressions of the planner, groups, calls and statistics areas (bug-hunt round 4), driven through the UI
+// Regressions of the planner, calls and statistics areas (bug-hunt round 4), driven through the UI
 // on the real mock server.
 import { describe, expect, it, jest } from '@jest/globals';
 
@@ -7,8 +7,6 @@ import type { AppHandle } from './support/launch';
 import { all, textOf as textOfNode, type HostNode } from './support/tree';
 
 const ANNA = 'teacher@example.com';
-const OLD_NOTE = 'Быстро считает, но пропускает проверку ОДЗ.';
-const NEW_NOTE = 'НОВАЯ заметка учителя';
 const REFUSED = 'Сервис временно недоступен. Попробуйте снова позже.';
 
 function arm(app: AppHandle, method: string, error: 'rateLimited' | 'notFound' | 'serviceUnavailable', times = 1): void {
@@ -20,214 +18,6 @@ async function call<T>(app: AppHandle, request: () => Promise<T>): Promise<T> {
   await app.advance(3000);
   return pending;
 }
-
-async function storedArtem(app: AppHandle) {
-  return (await call(app, () => app.mock.groups.getGroup('grp_8a'))).group.members.find((row) => row.id === 'usr_artem');
-}
-
-const speedOf = (app: AppHandle) =>
-  String((byTestId(app, 'member-speed-usr_artem')?.props.accessibilityValue as { text?: string } | undefined)?.text ?? '');
-const noteOf = (app: AppHandle) => String(byTestId(app, 'member-note-usr_artem')?.props.value ?? '');
-const occurrences = (text: string, part: string) => text.split(part).length - 1;
-
-/** Opens grp_8a with Artem's sheet (the AI-profile editor is in it) open and a slow server. */
-async function openEditor(): Promise<AppHandle> {
-  const app = await visit({ as: ANNA, url: '/teacher/groups/grp_8a' });
-  await tap(app, '#member-ai-toggle-usr_artem');
-  expect(noteOf(app)).toBe(OLD_NOTE);
-  app.mock.controls.set('latency', { minMs: 2500, maxMs: 2500 });
-  return app;
-}
-
-/** Types a note and presses «Done» (the native commit), without waiting for the request. */
-async function typeAndCommit(app: AppHandle, text: string): Promise<void> {
-  const field = app.screen.getByTestId('member-note-usr_artem');
-  await app.rntl.fireEvent(field, 'focus', { nativeEvent: {} });
-  await app.rntl.fireEvent.changeText(field, text);
-  await app.rntl.fireEvent(field, 'submitEditing', { nativeEvent: { text } });
-  await app.advance(100);
-}
-
-/**
- * Closes the member sheet with its «Закрыть» button and lets it slide away: the editor leaves the screen
- * with the sheet (what folding the member card used to do), without waiting for a request in flight.
- */
-async function closeEditor(app: AppHandle): Promise<void> {
-  const sheet = app.screen.getByTestId('member-sheet');
-  await app.rntl.fireEvent.press(app.rntl.within(sheet).getByRole('button', { name: 'Закрыть' }));
-  for (let waited = 0; waited < 300 && hasTestId(app, 'member-sheet'); waited += 50) await app.advance(50);
-  expect(hasTestId(app, 'member-sheet')).toBe(false);
-  expect(hasTestId(app, 'member-note-usr_artem')).toBe(false);
-}
-
-/** Opens the member sheet again from the member's row: a new editor of the same student. */
-async function reopenEditor(app: AppHandle): Promise<void> {
-  await app.rntl.fireEvent.press(app.screen.getByTestId('member-ai-toggle-usr_artem'));
-  await app.advance(50);
-  expect(hasTestId(app, 'member-note-usr_artem')).toBe(true);
-}
-
-async function pickSpeed(app: AppHandle, label: string): Promise<void> {
-  await app.rntl.fireEvent.press(app.screen.getByTestId('member-speed-usr_artem'));
-  await app.advance(300);
-  await app.rntl.fireEvent.press(app.screen.getByRole('menuitem', { name: label }));
-  await app.advance(100);
-}
-
-describe('group AI profile: a save still running when the editor closes (#326)', () => {
-  it('a refused note is reported on the screen once, and the reopened editor shows what the server holds', async () => {
-    const app = await openEditor();
-    arm(app, 'groups.setStudentAiProfile', 'serviceUnavailable');
-    await typeAndCommit(app, NEW_NOTE);
-    await closeEditor(app);
-    await app.settle(20_000);
-
-    expect((await storedArtem(app))?.aiNote).toBe(OLD_NOTE);
-    // The editor is gone: the group screen itself says why the note was not saved.
-    expect(hasTestId(app, 'group-notice')).toBe(true);
-    const text = visibleText(app);
-    expect(occurrences(text, REFUSED)).toBe(1);
-    expect(text).not.toContain(NEW_NOTE);
-    await reopenEditor(app);
-    expect(noteOf(app)).toBe(OLD_NOTE);
-    expect(occurrences(visibleText(app), REFUSED)).toBe(1);
-  });
-
-  it('a refused speed pick is reported on the screen and the reopened select shows the stored speed', async () => {
-    const app = await openEditor();
-    expect(speedOf(app)).toBe('8 из 10');
-    arm(app, 'groups.setStudentAiProfile', 'serviceUnavailable');
-    await pickSpeed(app, '5 из 10');
-    await closeEditor(app);
-    await app.settle(20_000);
-
-    expect((await storedArtem(app))?.speed).toBe(8);
-    expect(hasTestId(app, 'group-notice')).toBe(true);
-    expect(occurrences(visibleText(app), REFUSED)).toBe(1);
-    await reopenEditor(app);
-    expect(speedOf(app)).toBe('8 из 10');
-  });
-
-  it('a saved note is in the reopened editor, without a message', async () => {
-    const app = await openEditor();
-    await typeAndCommit(app, NEW_NOTE);
-    await closeEditor(app);
-    await app.settle(20_000);
-    expect((await storedArtem(app))?.aiNote).toBe(NEW_NOTE);
-    expect(visibleText(app)).not.toContain(REFUSED);
-    expect(hasTestId(app, 'group-notice')).toBe(false);
-    await reopenEditor(app);
-    expect(noteOf(app)).toBe(NEW_NOTE);
-    expect(visibleText(app)).not.toContain(REFUSED);
-  });
-
-  it('a note still being typed when the sheet closes is sent without the editor', async () => {
-    const app = await openEditor();
-    const field = app.screen.getByTestId('member-note-usr_artem');
-    await app.rntl.fireEvent(field, 'focus', { nativeEvent: {} });
-    await app.rntl.fireEvent.changeText(field, NEW_NOTE);
-    // No blur and no «Done»: a removed input never reports them.
-    await closeEditor(app);
-    await app.settle(20_000);
-    expect((await storedArtem(app))?.aiNote).toBe(NEW_NOTE);
-    await reopenEditor(app);
-    expect(noteOf(app)).toBe(NEW_NOTE);
-  });
-
-  it('a refusal while the editor stays open is shown in the editor only', async () => {
-    const app = await openEditor();
-    arm(app, 'groups.setStudentAiProfile', 'serviceUnavailable');
-    await typeAndCommit(app, NEW_NOTE);
-    await app.settle(20_000);
-    expect(hasTestId(app, 'member-ai-error-usr_artem')).toBe(true);
-    expect(hasTestId(app, 'group-notice')).toBe(false);
-    expect(occurrences(visibleText(app), REFUSED)).toBe(1);
-    // The typed note stays for another try.
-    expect(noteOf(app)).toBe(NEW_NOTE);
-  });
-});
-
-describe('group AI profile: the editor reopened while a save runs (#327)', () => {
-  it('starts from the note being sent, and a later speed pick keeps it', async () => {
-    const app = await openEditor();
-    await typeAndCommit(app, NEW_NOTE);
-    await closeEditor(app);
-    await reopenEditor(app);
-    expect(noteOf(app)).toBe(NEW_NOTE);
-    await app.settle(20_000);
-    expect(noteOf(app)).toBe(NEW_NOTE);
-    expect((await storedArtem(app))?.aiNote).toBe(NEW_NOTE);
-
-    app.mock.controls.set('latency', { minMs: 0, maxMs: 0 });
-    await pickSpeed(app, '6 из 10');
-    await app.settle();
-    const stored = await storedArtem(app);
-    expect(stored?.speed).toBe(6);
-    expect(stored?.aiNote).toBe(NEW_NOTE);
-  });
-
-  it('when that save is refused: one message, and the reopened editor goes back to the stored note', async () => {
-    const app = await openEditor();
-    arm(app, 'groups.setStudentAiProfile', 'serviceUnavailable');
-    await typeAndCommit(app, NEW_NOTE);
-    await closeEditor(app);
-    await reopenEditor(app);
-    expect(noteOf(app)).toBe(NEW_NOTE);
-    await app.settle(20_000);
-
-    expect((await storedArtem(app))?.aiNote).toBe(OLD_NOTE);
-    expect(occurrences(visibleText(app), REFUSED)).toBe(1);
-    expect(noteOf(app)).toBe(OLD_NOTE);
-
-    app.mock.controls.set('latency', { minMs: 0, maxMs: 0 });
-    await pickSpeed(app, '6 из 10');
-    await app.settle();
-    const stored = await storedArtem(app);
-    expect(stored?.speed).toBe(6);
-    expect(stored?.aiNote).toBe(OLD_NOTE);
-  });
-
-  it('a note typed in the reopened editor is not replaced when the earlier save lands', async () => {
-    const app = await openEditor();
-    await typeAndCommit(app, NEW_NOTE);
-    await closeEditor(app);
-    await reopenEditor(app);
-    const field = app.screen.getByTestId('member-note-usr_artem');
-    await app.rntl.fireEvent(field, 'focus', { nativeEvent: {} });
-    await app.rntl.fireEvent.changeText(field, 'Третья заметка');
-    await app.advance(3000);
-    expect(noteOf(app)).toBe('Третья заметка');
-    await app.rntl.fireEvent(field, 'blur', { nativeEvent: {} });
-    await app.settle(20_000);
-    expect((await storedArtem(app))?.aiNote).toBe('Третья заметка');
-    expect(noteOf(app)).toBe('Третья заметка');
-  });
-});
-
-describe('group AI profile: a group read in flight when a save starts (#327, review)', () => {
-  it('an editor reopened before the save lands starts from the note being sent, not from the older read', async () => {
-    const app = await openEditor();
-    arm(app, 'groups.setStudentAiProfile', 'serviceUnavailable');
-    await typeAndCommit(app, NEW_NOTE);
-    // The refusal re-reads the group: that read is in flight when the next save starts.
-    await app.advance(2600);
-    expect(hasTestId(app, 'member-ai-error-usr_artem')).toBe(true);
-    expect(noteOf(app)).toBe(NEW_NOTE);
-    await pickSpeed(app, '5 из 10');
-    // The older read would have landed by now; the save has not.
-    await app.advance(2000);
-    await closeEditor(app);
-    await reopenEditor(app);
-    expect(noteOf(app)).toBe(NEW_NOTE);
-    expect(speedOf(app)).toBe('5 из 10');
-    await pickSpeed(app, '6 из 10');
-    await app.settle(20_000);
-    const stored = await storedArtem(app);
-    expect(stored?.speed).toBe(6);
-    expect(stored?.aiNote).toBe(NEW_NOTE);
-    expect(noteOf(app)).toBe(NEW_NOTE);
-  });
-});
 
 describe('lesson board «add a problem»: a bank refetch that reorders the topics (#318, review)', () => {
   it('keeps the shown topic and the picked number', async () => {
@@ -275,7 +65,7 @@ describe('statistics «Срез по теме и ученику»: the pair is k
   };
 
   it('a refetch that moves another topic to the top does not change the slice', async () => {
-    const app = await visit({ as: DEV, url: '/developer/statistics' });
+    const app = await visit({ as: DEV, url: '/developer/panel/statistics' });
     await app.settle();
     const topicBefore = shown(app, 'stats-drilldown-topic');
     const studentBefore = shown(app, 'stats-drilldown-student');
@@ -419,7 +209,7 @@ describe('sticky list headers are read once (#336)', () => {
     await app.settle();
     expect(all(rootOf(app), (node) => node.props.testID === 'calls-summary')).toEqual([]);
     expect(visibleText(app)).not.toMatch(/Просрочено: \d|Пора позвонить: \d|Всего учеников/);
-    const overview = await call(app, () => app.mock.groups.getParentCallsOverview());
+    const overview = await call(app, () => app.mock.calls.getParentCallsOverview());
     expect(overview.students.length).toBeGreaterThan(0);
     const spokenState = { overdue: 'Просрочено', due: 'Пора позвонить' } as const;
     let due = 0;
@@ -454,7 +244,7 @@ describe('sticky list headers are read once (#336)', () => {
 
 describe('weekly lessons chart (#337)', () => {
   it('the counts above the bars are not read as bare numbers', async () => {
-    const app = await visit({ as: 'dev@example.com', url: '/developer/statistics?view=teachers' });
+    const app = await visit({ as: 'dev@example.com', url: '/developer/panel/statistics?view=teachers' });
     await app.settle();
     const charts = all(rootOf(app), (node) => typeof node.props.testID === 'string' && /^stats-teacher-weeks-[^-]+$/.test(node.props.testID));
     expect(charts.length).toBeGreaterThan(0);
@@ -479,7 +269,7 @@ describe('calls: the row that opens the history (#339)', () => {
     // The «История (N)» button is gone: the history is in the sheet the row opens, under the form.
     const app = await visit({ as: ANNA, url: '/teacher/calls' });
     await app.settle();
-    const overview = await call(app, () => app.mock.groups.getParentCallsOverview());
+    const overview = await call(app, () => app.mock.calls.getParentCallsOverview());
     const student = overview.students.find((row) => row.totalCalls > 0);
     expect(student).toBeDefined();
     if (!student) return;
@@ -520,7 +310,7 @@ describe('calls: the row that opens the history (#339)', () => {
   it('read-only viewer: the accessible name of the row starts with «История» and its count', async () => {
     const app = await visit({ as: 'dev@example.com', url: '/developer/calls' });
     await app.settle();
-    const overview = await call(app, () => app.mock.groups.getParentCallsOverview());
+    const overview = await call(app, () => app.mock.calls.getParentCallsOverview());
     const student = overview.students.find((row) => row.totalCalls > 0);
     expect(student).toBeDefined();
     if (!student) return;
@@ -540,14 +330,14 @@ describe('sheets with a request in flight when the screen loses focus', () => {
   it('record call: a refusal and the typed comment are still there on return', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/calls' });
     await app.settle();
-    const overview = await call(app, () => app.mock.groups.getParentCallsOverview());
+    const overview = await call(app, () => app.mock.calls.getParentCallsOverview());
     const student = overview.students[0];
     await tap(app, `#call-record-${student.studentId}`);
     await app.settle();
     const comment = app.screen.getByTestId('call-record-comment');
     await app.rntl.fireEvent.changeText(comment, 'Мама просила перезвонить вечером');
     app.mock.controls.set('latency', { minMs: 2500, maxMs: 2500 });
-    arm(app, 'groups.recordParentCall', 'serviceUnavailable');
+    arm(app, 'calls.recordParentCall', 'serviceUnavailable');
     await app.rntl.fireEvent.press(app.screen.getByTestId('call-record-save'));
     await app.advance(100);
     await go(app, '/teacher/students');

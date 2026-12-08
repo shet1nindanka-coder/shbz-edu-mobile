@@ -148,7 +148,7 @@ describe('note save refused with a wait (#315, #331)', () => {
 
 describe('a pending sheet and outside navigation (#314)', () => {
   it('the blocking report sheet leaves the window while another screen is on top and comes back on return', async () => {
-    const app = await visit({ as: 'teacher@example.com', url: '/teacher/students/usr_ilya' });
+    const app = await visit({ as: 'teacher@example.com', url: '/teacher/students/usr_ilya/review' });
     jest.spyOn(app.runtime.api.teacherStudents, 'downloadStudentReport').mockImplementation(
       () =>
         new Promise((resolve) => {
@@ -172,7 +172,7 @@ describe('a pending sheet and outside navigation (#314)', () => {
       app.router.back();
     });
     await app.advance(1500);
-    expect(app.path()).toBe('/teacher/students/usr_ilya');
+    expect(app.path()).toBe('/teacher/students/usr_ilya/review');
     expect(modalOf(app, 'student-report-progress')).toEqual({ visible: true });
     await app.advance(30000);
   });

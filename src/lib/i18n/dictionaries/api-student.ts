@@ -10,6 +10,12 @@ export const apiStudentRu = {
     invalidPhotoData: "Некорректные данные для загрузки фото.",
     photosTooLarge: "Суммарный размер фотографий не должен превышать 15 МБ.",
     onlyPngOrJpg: "Можно загружать только фото в формате PNG или JPG.",
+    // Урок принимает больше форматов: не PNG/JPG сервер переводит в JPEG сам.
+    unsupportedSolutionFile:
+      "Файл «{name}» не подходит. Прикрепите фото (JPG, PNG, HEIC, WEBP) или PDF.",
+    convertFailed: "Не удалось открыть «{name}» — файл повреждён или это не фото. Сохраните его как JPG и прикрепите снова.",
+    photoTooManyPixels:
+      "Фото «{name}» слишком большое по разрешению (больше 60 мегапикселей). Уменьшите его или сделайте снимок экрана и прикрепите снова.",
     fileRejected: "Файл не прошёл проверку.",
     // Формы для plural(): «не больше {n} фото».
     photoCount: ["{n} фото", "{n} фото", "{n} фото"],
@@ -24,7 +30,8 @@ export const apiStudentRu = {
     alreadyRunning: "Проверка уже идёт — дождитесь результата.",
     photosChanged: "Набор фото изменился. Повторите запуск проверки.",
     attachPhotosFirst: "Сначала прикрепите фото решения.",
-    noNumbers: "В этом ДЗ нет номеров для проверки."
+    noNumbers: "В этом ДЗ нет номеров для проверки.",
+    editInProgress: "Учитель прямо сейчас меняет это ДЗ. Обновите страницу через минуту и запустите проверку снова."
   },
   homeworkSubmissions: {
     // {count} — результат plural() по upload.photoCount.
@@ -47,6 +54,23 @@ export const apiStudentRu = {
   },
   lesson: {
     notActive: "Урок сейчас не идёт."
+  },
+  // Запись на открытое занятие из календаря.
+  lessonSignup: {
+    full: "Свободных мест не осталось.",
+    closed: "Записаться можно только до начала занятия. На идущее — попроситесь, и учитель решит.",
+    cancelClosed: "Занятие уже началось — отменить запись нельзя.",
+    failed: "Не удалось записаться. Попробуйте ещё раз.",
+    cancelFailed: "Не удалось отменить запись. Попробуйте ещё раз."
+  },
+  // Просьба присоединиться к уже идущему открытому занятию.
+  lessonJoinRequest: {
+    full: "Свободных мест не осталось.",
+    closed: "Попроситься уже нельзя: занятие завершилось.",
+    declined: "Учитель уже отказал вам на этом занятии.",
+    failed: "Не удалось отправить просьбу. Попробуйте ещё раз.",
+    withdrawNotFound: "Просьбу уже рассмотрели или отозвали.",
+    withdrawFailed: "Не удалось отозвать просьбу. Попробуйте ещё раз."
   },
   topicStatus: {
     statusReadOnly: "Статус выставляется автоматической проверкой или учителем.",
@@ -71,6 +95,10 @@ export const apiStudentEn: typeof apiStudentRu = {
     invalidPhotoData: "Invalid photo upload data.",
     photosTooLarge: "The total size of the photos must not exceed 15 MB.",
     onlyPngOrJpg: "Only PNG or JPG photos can be uploaded.",
+    unsupportedSolutionFile: "“{name}” isn’t supported. Attach a photo (JPG, PNG, HEIC, WEBP) or a PDF.",
+    convertFailed: "Could not open “{name}” — the file is damaged or isn’t a photo. Save it as JPG and attach it again.",
+    photoTooManyPixels:
+      "The photo “{name}” has too high a resolution (over 60 megapixels). Make it smaller or take a screenshot and attach it again.",
     fileRejected: "The file failed validation.",
     photoCount: ["{n} photo", "{n} photos"],
     photoTable: "The photo table"
@@ -83,7 +111,8 @@ export const apiStudentEn: typeof apiStudentRu = {
     alreadyRunning: "A check is already running. Wait for the result.",
     photosChanged: "The set of photos has changed. Start the check again.",
     attachPhotosFirst: "Attach a solution photo first.",
-    noNumbers: "This homework has no problems to check."
+    noNumbers: "This homework has no problems to check.",
+    editInProgress: "Your teacher is changing this homework right now. Refresh the page in a minute and start the check again."
   },
   homeworkSubmissions: {
     photoLimit: "You can attach at most {count} to one homework.",
@@ -105,6 +134,21 @@ export const apiStudentEn: typeof apiStudentRu = {
   },
   lesson: {
     notActive: "The lesson isn't in progress right now."
+  },
+  lessonSignup: {
+    full: "No places left.",
+    closed: "You can only sign up before the lesson starts. Once it is on, ask to join and the teacher will decide.",
+    cancelClosed: "The lesson has already started — you can no longer cancel.",
+    failed: "Could not sign you up. Please try again.",
+    cancelFailed: "Could not cancel your place. Please try again."
+  },
+  lessonJoinRequest: {
+    full: "No places left.",
+    closed: "It is too late to ask: the lesson is over.",
+    declined: "The teacher has already declined your request for this lesson.",
+    failed: "Could not send your request. Please try again.",
+    withdrawNotFound: "The request has already been answered or withdrawn.",
+    withdrawFailed: "Could not withdraw your request. Please try again."
   },
   topicStatus: {
     statusReadOnly: "The status is set by the automatic check or by the teacher.",

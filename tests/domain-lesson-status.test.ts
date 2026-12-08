@@ -6,7 +6,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   deriveLessonStatus,
+  deriveScheduledLessonStatus,
+  LESSON_OPEN_AFTER_MS,
+  LESSON_OPEN_BEFORE_MS,
   LESSON_START_CHECK_INTERVAL_MS,
+  lessonClosesAt,
+  lessonOpensAt,
+  pickOpenLesson,
   lessonStartRefreshDelay,
   MAX_TIMER_DELAY_MS,
   shouldRefreshForLessonStart,
@@ -17,21 +23,72 @@ const START = Date.parse("2026-08-20T15:00:00+03:00");
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-test("deriveLessonStatus: до начала — PLANNED, во время — ACTIVE, после — FINISHED", () => {
+test("запас урока: открыт за 5 минут до начала и ещё 20 минут после конца", () => {
+  assert.equal(LESSON_OPEN_BEFORE_MS, 5 * MINUTE);
+  assert.equal(LESSON_OPEN_AFTER_MS, 20 * MINUTE);
+});
+
+test("deriveLessonStatus: урок открыт за 5 минут до начала и 20 минут после конца по расписанию", () => {
   const lesson = { startsAt: new Date(START), durationMinutes: 60, status: "PLANNED" };
 
-  assert.equal(deriveLessonStatus(lesson, START - MINUTE), "PLANNED");
+  assert.equal(deriveLessonStatus(lesson, START - 6 * MINUTE), "PLANNED");
+  assert.equal(deriveLessonStatus(lesson, START - 5 * MINUTE), "ACTIVE");
   assert.equal(deriveLessonStatus(lesson, START), "ACTIVE");
-  assert.equal(deriveLessonStatus(lesson, START + 59 * MINUTE), "ACTIVE");
-  assert.equal(deriveLessonStatus(lesson, START + 60 * MINUTE), "FINISHED");
+  assert.equal(deriveLessonStatus(lesson, START + 60 * MINUTE), "ACTIVE");
+  assert.equal(deriveLessonStatus(lesson, START + 79 * MINUTE), "ACTIVE");
+  assert.equal(deriveLessonStatus(lesson, START + 80 * MINUTE), "FINISHED");
   assert.equal(deriveLessonStatus(lesson, START + 24 * 60 * MINUTE), "FINISHED");
+});
+
+test("deriveScheduledLessonStatus: строго по расписанию, без запасов", () => {
+  const lesson = { startsAt: new Date(START), durationMinutes: 60, status: "PLANNED" };
+
+  assert.equal(deriveScheduledLessonStatus(lesson, START - MINUTE), "PLANNED");
+  assert.equal(deriveScheduledLessonStatus(lesson, START), "ACTIVE");
+  assert.equal(deriveScheduledLessonStatus(lesson, START + 59 * MINUTE), "ACTIVE");
+  assert.equal(deriveScheduledLessonStatus(lesson, START + 60 * MINUTE), "FINISHED");
+  // Досрочное завершение и урок без даты — как у deriveLessonStatus.
+  assert.equal(
+    deriveScheduledLessonStatus({ ...lesson, finishedAt: new Date(START + 30 * MINUTE) }, START + 31 * MINUTE),
+    "FINISHED"
+  );
+  assert.equal(deriveScheduledLessonStatus({ startsAt: null, durationMinutes: 60, status: "ACTIVE" }, START), "ACTIVE");
 });
 
 test("deriveLessonStatus: строковая дата из БД/JSON работает так же", () => {
   const lesson = { startsAt: "2026-08-20T15:00:00+03:00", durationMinutes: 90, status: "PLANNED" };
 
-  assert.equal(deriveLessonStatus(lesson, START + 89 * MINUTE), "ACTIVE");
-  assert.equal(deriveLessonStatus(lesson, START + 90 * MINUTE), "FINISHED");
+  assert.equal(deriveLessonStatus(lesson, START + 109 * MINUTE), "ACTIVE");
+  assert.equal(deriveLessonStatus(lesson, START + 110 * MINUTE), "FINISHED");
+});
+
+test("lessonOpensAt / lessonClosesAt: границы открытого урока", () => {
+  assert.equal(lessonOpensAt(new Date(START)).getTime(), START - 5 * MINUTE);
+  assert.equal(lessonOpensAt("2026-08-20T15:00:00+03:00").getTime(), START - 5 * MINUTE);
+  assert.equal(lessonClosesAt({ startsAt: new Date(START), durationMinutes: 60 })?.getTime(), START + 80 * MINUTE);
+  // Досрочное завершение закрывает сразу, без времени на досдачу.
+  assert.equal(
+    lessonClosesAt({ startsAt: new Date(START), durationMinutes: 60, finishedAt: new Date(START + 30 * MINUTE) })?.getTime(),
+    START + 30 * MINUTE
+  );
+  assert.equal(lessonClosesAt({ startsAt: null, durationMinutes: 60 }), null);
+});
+
+test("pickOpenLesson: из двух открытых уроков подряд — идущий по расписанию, потом тот, что досдаётся", () => {
+  const first = { id: "a", startsAt: new Date(START), durationMinutes: 60, status: "PLANNED" };
+  const backToBack = { id: "b", startsAt: new Date(START + 60 * MINUTE), durationMinutes: 60, status: "PLANNED" };
+  const later = { id: "c", startsAt: new Date(START + 75 * MINUTE), durationMinutes: 60, status: "PLANNED" };
+
+  // Первый ещё идёт, второй уже открыт заранее — остаёмся на первом.
+  assert.equal(pickOpenLesson([first, backToBack], START + 57 * MINUTE)?.id, "a");
+  // Второй начался — он важнее первого, который только досдаётся.
+  assert.equal(pickOpenLesson([first, backToBack], START + 61 * MINUTE)?.id, "b");
+  // Первый досдаётся, следующий открыт заранее, но ещё не начался — доделываем первый.
+  assert.equal(pickOpenLesson([first, later], START + 72 * MINUTE)?.id, "a");
+  // Открыт только один — заранее или на досдаче.
+  assert.equal(pickOpenLesson([first], START - 3 * MINUTE)?.id, "a");
+  assert.equal(pickOpenLesson([first], START + 70 * MINUTE)?.id, "a");
+  assert.equal(pickOpenLesson([first, backToBack], START - 10 * MINUTE), null);
 });
 
 test("deriveLessonStatus: без даты — статус из БД, мусорный статус → PLANNED", () => {
@@ -44,7 +101,10 @@ test("deriveLessonStatus: без даты — статус из БД, мусор
 test("deriveLessonStatus: нулевая длительность не даёт вечного ACTIVE", () => {
   const lesson = { startsAt: new Date(START), durationMinutes: 0, status: "PLANNED" };
 
-  assert.equal(deriveLessonStatus(lesson, START), "FINISHED");
+  assert.equal(deriveScheduledLessonStatus(lesson, START), "FINISHED");
+  // Время на досдачу есть и у такого урока, но не дольше.
+  assert.equal(deriveLessonStatus(lesson, START + 19 * MINUTE), "ACTIVE");
+  assert.equal(deriveLessonStatus(lesson, START + 20 * MINUTE), "FINISHED");
 });
 
 test("deriveLessonStatus: досрочное завершение (finishedAt) перекрывает расписание", () => {

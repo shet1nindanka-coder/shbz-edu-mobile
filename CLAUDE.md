@@ -16,8 +16,12 @@ DEVELOPER. UI is bilingual (ru default, en).
 
 `docs/spec/` is the specification extracted from the site's code. Precedence:
 
-1. `docs/spec/00-unified-contract.md` — canonical types, API contract (112 methods, 9 client members), screen
-   registry, navigation. Wins on every name/shape/path/error code.
+0. `docs/spec/92-sync-contract.md` — the sync to the current site (December 2026): API delta (119 methods,
+   10 client members), screens, dock, navigation, removed features. Wins over everything below.
+   `docs/spec/91-sync-*.md` describe what changed on the site per area (shell, student, teacher-students,
+   lessons, developer).
+1. `docs/spec/00-unified-contract.md` — canonical types, API contract, screen registry, navigation as of
+   before the sync. Wins on every name/shape/path/error code that 92 does not change.
 2. `docs/spec/90-addendum-*.md` — corrections (`CORRECTION to …` notes override the numbered specs).
 3. `docs/spec/01…09-*.md` — owner specs: layouts, texts, business rules, fixtures.
 
@@ -60,7 +64,7 @@ Path alias: `@/*` → `src/*`.
 ```
 src/app/            expo-router routes ONLY. Route files are thin: they read params and render a screen from
                     src/screens. Layouts (`_layout.tsx`) define navigators. Owned by the shell.
-src/api/            ApiClient contract: `types/` (canonical types), `client.ts` (interface, 9 members),
+src/api/            ApiClient contract: `types/` (canonical types), `client.ts` (interface, 10 members),
                     `errors.ts` (ApiError), `index.ts` (`useApi()`, client factory).
 src/mock/           MockApiClient: `store` (in-memory rows + persistence), `clock`, `fixtures/`, `members/`
                     (one file per ApiClient member), `rules/` (server-side business rules).
@@ -69,7 +73,7 @@ src/domain/         Pure helpers ported 1:1 from the site (numbers, statuses, Mo
 src/lib/i18n/       Dictionaries copied VERBATIM from the site (same path as on the site so the `@/lib/i18n/…`
                     imports inside them resolve). Never hand-edit; excluded from lint.
 src/i18n/           `useI18n()` → `{ locale, dict, m }`, provider, locale preference. `m` = mobile-only
-                    strings: `src/i18n/mobile/<area>.ts` (each area owns its file, ru + en, same keys; areas: common, shell, student, studentWork, teacher, accounts, planner, groups, calls, stats, content, developer).
+                    strings: `src/i18n/mobile/<area>.ts` (each area owns its file, ru + en, same keys; areas: common, shell, student, studentWork, teacher, accounts, planner, calls, stats, content, developer).
 src/theme/          Design tokens (light/dark), `useTheme()`, fonts.
 src/ui/             Reusable primitives (Text, Button, Card, Input, Segmented, Sheet, Dialog, Select, Notice,
                     Badge, StatusBadge, ProgressBar, Skeleton, EmptyState, Screen, AppBar…).
@@ -85,8 +89,8 @@ src/navigation/     Screen registry (`ScreenId`), `NavTarget` → route mapping,
                     `useAppNavigation()` / `useNavTarget()`, `useScreenFocused()`, `useRefetchOnFocus()`.
 src/providers/      Composition root (`AppProviders`): `useSession()`, `useCurrentUser()`, `usePreferences()`,
                     `<Hint>`, pending-writes queue (offline note saving), demo backend access.
-src/screens/<area>/ Screen components. Areas: shell, student, teacher, planner, groups, calls, stats,
-                    content, developer. An area owns its folder.
+src/screens/<area>/ Screen components. Areas: shell, student, teacher, planner, calls, stats,
+                    content, developer. An area owns its folder (ownership map: 92 §6).
 tests/              `*.test.ts`, pure logic only.
 ```
 
@@ -102,7 +106,18 @@ screens `<Screen header={<DetailAppBar title=… backTitle=… />}>` (both from 
 title is the header title — there is no separate page header. A tablet screen (`useTheme().tablet`, width ≥
 768) uses `<Screen scroll={!theme.tablet} maxWidth="full">` with `<Panels>` / `<Panel>`. The bottom dock is
 one overlay for the whole app (`DockHost` in the root layout), not a navigator's tab bar; `Screen` leaves
-room for it. Navigate only through `useAppNavigation()` / `useNavTarget()` — never import `expo-router` in
+room for it. The dock per role (92 §3, owner decision): student обзор · урок · дз · расписание · теория
+(+ инфа on a tablet); teacher обзор · темы · ученики · занятия · расписание; developer темы · аккаунты ·
+занятия · расписание · дев-панель. There is no «ещё» sheet for staff. Pages of one section replace each
+other (a `tabSegment`): «Ученики · Звонки» (developer: «Аккаунты · Звонки») switch through the header title
+— `<ShellAppBar titleNode={<SectionTitleSwitch active=… />} />`; the developer panel's «Панель · Журнал ·
+Статистика» switch through `<SectionSegments active=… />` (both from `@/screens/shell`); statistics and the
+journal live inside the panel (`/developer/panel/statistics`, `/developer/panel/journal`). A screen that is
+not ported yet renders `<SyncPlaceholderScreen screen=… />` with a `// SYNC-TODO(<area>)` comment.
+**There are no groups** (removed on the site 27.11.2026): a lesson is individual or an open lesson with
+sign-up; do not bring back group screens, routes, mock logic or strings. Students are shared by all
+teachers (no `teacherId` on a student); lessons and homework drafts belong to their leaders
+(`lessonLedBy`: the primary teacher or a co-teacher). Navigate only through `useAppNavigation()` / `useNavTarget()` — never import `expo-router` in
 a screen.
 
 Mock members: `src/mock/members/<member>.ts` exports `create<Member>(ctx: MockContext)`. Use `ctx.auth`,
@@ -128,10 +143,16 @@ Rules:
   ownership (foreign resource → 404), produces the same error codes, mirrors side effects (e.g. lesson result
   → number status), simulates latency and async jobs (checks, plan generation) on the mock clock. Privacy
   rules from the spec apply to mock responses too (e.g. a student never receives `errorKind`).
-- **Time** — all "today"/deadline logic is Moscow time (`Europe/Moscow`) regardless of the device zone; use
-  the helpers in `src/domain`. Instants are ISO strings; calendar days are `YYYY-MM-DD` Moscow days.
-  Date-time pickers hold a Moscow wall-clock value: pass `today={mskToday()}` to `DateTimeField` and convert
-  with `parseMskDateTimeInput` / `toMskDateTimeInput`.
+- **Time** (owner decision, as on the site since 01.12.2026) — dates are SHOWN and ENTERED in the device
+  time zone; the RULES stay in Moscow time. Show: `formatInZone(value, style, locale, zone)` with `zone`
+  from `useI18n()` (`DEVICE_ZONE`; `zoneEpoch` changes when the app returns to the foreground, so the zone is
+  re-read); "today / tomorrow / N days ago" for display — `zonedDayKey` / `zonedDayNumber` /
+  `nextZonedMidnight` from `src/domain/time-zone.ts`. Enter: `DateTimeField` holds a wall-clock value of the
+  device; pass `today={() => zonedDayKey(Date.now(), zone)}` and convert with `parseLocalDateTimeInput` /
+  `toLocalDateTimeInput` before sending an ISO instant. Rules (streak days, overdue, week buckets,
+  parent-call terms, lesson open/close windows) keep the Moscow helpers (`src/domain/moscow-time.ts`,
+  `formatMsk`); never show a «МСК» suffix. Mock fixtures that render a time into stored text (auto-titles)
+  use `SCHOOL_ZONE`. Instants are ISO strings.
 - **Hints** — explanatory lines are wrapped in `<Hint>` so the "hints" preference can hide them.
 - **i18n** — no hard-coded user-facing strings. Site texts come from `dict.*` (same keys as the site);
   mobile-only texts from `m.<area>.*`, always in both languages. Placeholders via `format()`, plural forms via

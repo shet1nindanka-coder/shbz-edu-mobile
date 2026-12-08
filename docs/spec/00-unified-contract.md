@@ -1,5 +1,9 @@
 # 00 — Unified contract: canonical types, mobile API, screens and navigation
 
+> **Superseded in part by [`92-sync-contract.md`](92-sync-contract.md)** (sync to the site of December 2026).
+> Where 92 changes a name, shape, path, screen, dock entry or error code, 92 wins; groups (`groups.*`,
+> `groups.list` / `groups.detail`) are removed entirely; the client has 10 members and 119 methods.
+
 One reference for the native mobile rewrite of "ШБЗ Школа" (Expo / React Native, TypeScript). It merges the
 type and endpoint proposals of specs `01`–`09` and applies every CORRECTION of `90-addendum-1` … `90-addendum-6`.
 

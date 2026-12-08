@@ -7,7 +7,7 @@ import { View } from 'react-native';
 
 import { qk, useApi } from '@/api';
 import type { HomeworkNumberStatus, ProgressHistoryEntry } from '@/api/types';
-import { formatMsk } from '@/domain/dates';
+import { formatInZone } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
 import { useNavTarget } from '@/navigation';
 import { historyReferenceTarget } from '@/navigation/targets';
@@ -160,8 +160,7 @@ type HistoryEntryRowProps = {
 
 function HistoryEntryRow({ entry, studentId, currentLessonId, last, statusLabel, onNavigate, onOpenHomework }: HistoryEntryRowProps) {
   const styles = useStyles();
-  const { dict, locale } = useI18n();
-  const t = dict.topics.history;
+  const { dict, locale, zone } = useI18n();
   const lib = dict.topics.lib.history;
   const user = useCurrentUser();
   const sources: Record<string, string> = dict.progress.sources;
@@ -178,7 +177,7 @@ function HistoryEntryRow({ entry, studentId, currentLessonId, last, statusLabel,
   return (
     <View style={[styles.entry, last ? null : styles.entryDivider]} testID={`progress-history-entry-${entry.id}`}>
       <Text variant="caption" color="textMuted" tabular>
-        {`${formatMsk(entry.createdAt, 'dateTimeSeconds', locale)} ${t.timeZone} · ${actor}`}
+        {`${formatInZone(entry.createdAt, 'dateTimeSeconds', locale, zone)} · ${actor}`}
       </Text>
       <Text variant="smallStrong">{`${sources[entry.source] ?? entry.source}: ${statusLabel(entry.previousStatus)} → ${statusLabel(entry.status)}`}</Text>
       <Text variant="caption" color="textMuted">

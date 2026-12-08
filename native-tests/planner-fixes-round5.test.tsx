@@ -88,30 +88,6 @@ describe('lesson board: when the lesson is and how much of it is left are in the
     expect(within(byTestId(app, 'lesson-board-app-bar')!, kicker!)).toBe(false);
   });
 
-  it('a lesson that is not running: the date and the time of its start', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/lessons' });
-    const pending = app.mock.planner.listLessons();
-    await app.advance(1500);
-    const lessons = (await pending).lessons.filter((row) => row.status !== 'ACTIVE' && row.startsAt !== null);
-    // One of a group (the line starts with the group's name) and one for a single student (the date alone).
-    const picked = [lessons.find((row) => row.groupName !== null), lessons.find((row) => row.groupName === null)];
-    expect(picked.filter(Boolean)).toHaveLength(2);
-    const { formatClockTime } = require('@/domain/dates') as typeof import('@/domain/dates'); // eslint-disable-line @typescript-eslint/no-require-imports
-    for (const lesson of picked) {
-      if (!lesson?.startsAt) continue;
-      await app.open(`/teacher/lessons/${lesson.id}`);
-      const kicker = byTestId(app, 'lesson-board-kicker');
-      expect(kicker).toBeTruthy();
-      const text = textOf(kicker!);
-      // «18 нояб., 12:00» within the current year, the full «18.11.2024, 12:00» otherwise — Moscow time.
-      const when = '(\\d{1,2} [а-яё]+\\.?|\\d{2}\\.\\d{2}\\.\\d{4}), \\d{2}:\\d{2}';
-      expect(text).toMatch(new RegExp(lesson.groupName ? `^.+ · ${when}$` : `^${when}$`));
-      if (lesson.groupName) expect(text.startsWith(`${lesson.groupName} · `)).toBe(true);
-      expect(text.endsWith(`, ${formatClockTime(lesson.startsAt, 'ru')}`)).toBe(true);
-      expect(visibleText(app)).toContain(text);
-      expect(within(byTestId(app, 'lesson-board-app-bar')!, kicker!)).toBe(false);
-    }
-  });
 });
 
 describe('homework-draft board: the topic and the deadline are in the body too (#417, sibling)', () => {

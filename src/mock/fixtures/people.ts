@@ -1,9 +1,15 @@
-/** Users (14), student profiles and groups (3) — docs/spec/09-data-i18n-math.md §2.3, 90-addendum-6 §6.6. */
+/**
+ * Users (14), student profiles, favorites and portraits — docs/spec/09-data-i18n-math.md §2.3, 90-addendum-6 §6.6,
+ * 91-sync-teacher-students §3.4. Students are shared: there is no owner teacher and there are no groups; a
+ * teacher's starting list is his favorites (the students he created).
+ */
 import type { UserRole } from "@/api/types";
 import { HOUR_MS } from "@/domain/moscow-time";
 
 import type { FixtureBuilder } from "./builder";
-import { DEMO_PASSWORDS, GROUP, USER, userKey } from "./ids";
+import { PORTRAIT_RULES_SINCE } from "@/domain/student-portrait";
+
+import { DEMO_PASSWORDS, USER, userKey } from "./ids";
 
 type UserSpec = {
   id: string;
@@ -11,59 +17,77 @@ type UserSpec = {
   login: string;
   password: string;
   role: UserRole;
-  teacherId: string | null;
   /** Days before T0 the account was created; "today" = a few hours before the seed. */
   createdDaysAgo: number | "today";
   /** `undefined` = no `StudentProfile` row at all. */
-  profile?: { speed: number | null; aiNote: string | null; groupId: string | null };
+  profile?: { speed: number | null; aiNote: string | null; portrait?: PortraitSpec };
 };
+
+/** `aiPortrait` / `portraitUpdatedAt` of the profile: written `msBeforeT0` before the seed, or at an absolute instant. */
+type PortraitSpec = { text: string; msBeforeT0: number } | { text: string; at: Date };
 
 const { developer, teacher, student } = DEMO_PASSWORDS;
 
+const PORTRAITS = {
+  ilya: [
+    "Илья уверенно решает линейные и квадратные уравнения и быстро берётся за новые темы.",
+    "Чаще всего ошибается в знаках, когда раскрывает скобки, и иногда не проверяет ответ подстановкой.",
+    "Домашние задания сдаёт вовремя, на занятия приходит без опозданий.",
+  ].join("\n\n"),
+  maria: [
+    "Мария решает задачи по квадратным уравнениям на среднем уровне.",
+    "Ошибается в знаках и иногда в счёте, когда торопится.",
+    "Домашние задания сдаёт, но не всегда до срока.",
+  ].join("\n\n"),
+  artem: "Старое резюме, написанное по прежним правилам.",
+} as const;
+
 const USERS: UserSpec[] = [
-  { id: USER.dev, name: "Разработчик ШБЗ", login: "dev@example.com", password: developer, role: "DEVELOPER", teacherId: null, createdDaysAgo: 200 },
-  { id: USER.anna, name: "Анна Петрова", login: "teacher@example.com", password: teacher, role: "TEACHER", teacherId: null, createdDaysAgo: 180 },
-  { id: USER.igor, name: "Игорь Соколов", login: "teacher2@example.com", password: teacher, role: "TEACHER", teacherId: null, createdDaysAgo: 90 },
-  // Zero students, groups and lessons → every teacher empty state.
-  { id: USER.olga, name: "Ольга Новикова", login: "teacher3@example.com", password: teacher, role: "TEACHER", teacherId: null, createdDaysAgo: 2 },
+  { id: USER.dev, name: "Разработчик ШБЗ", login: "dev@example.com", password: developer, role: "DEVELOPER", createdDaysAgo: 200 },
+  { id: USER.anna, name: "Анна Петрова", login: "teacher@example.com", password: teacher, role: "TEACHER", createdDaysAgo: 180 },
+  { id: USER.igor, name: "Игорь Соколов", login: "teacher2@example.com", password: teacher, role: "TEACHER", createdDaysAgo: 90 },
+  // No favorites and no lessons → the list opens on «Все ученики», favorites empty state.
+  { id: USER.olga, name: "Ольга Новикова", login: "teacher3@example.com", password: teacher, role: "TEACHER", createdDaysAgo: 2 },
   {
-    id: USER.ilya, name: "Илья Смирнов", login: "ilya@example.com", password: student, role: "STUDENT", teacherId: USER.anna, createdDaysAgo: 120,
-    profile: { speed: 6, aiNote: "Сильный, но торопится: ошибки в знаках.", groupId: null },
+    id: USER.ilya, name: "Илья Смирнов", login: "ilya@example.com", password: student, role: "STUDENT", createdDaysAgo: 120,
+    // Written 2 days before T0 (after the current rules) with newer progress since → refreshed on open.
+    profile: { speed: 6, aiNote: "Сильный, но торопится: ошибки в знаках.", portrait: { text: PORTRAITS.ilya, msBeforeT0: 2 * 24 * HOUR_MS } },
   },
   {
-    // Member of 8А who took part in no lesson ("and 1 more", "·" cells of the attendance table).
-    id: USER.maria, name: "Мария Волкова", login: "maria@example.com", password: student, role: "STUDENT", teacherId: USER.anna, createdDaysAgo: 120,
-    profile: { speed: 5, aiNote: null, groupId: GROUP.g8a },
+    id: USER.maria, name: "Мария Волкова", login: "maria@example.com", password: student, role: "STUDENT", createdDaysAgo: 120,
+    // Fresh portrait (2 h old) → shown as is.
+    profile: { speed: 5, aiNote: null, portrait: { text: PORTRAITS.maria, msBeforeT0: 2 * HOUR_MS } },
   },
   {
-    id: USER.artem, name: "Артём Кузнецов", login: "artem@example.com", password: student, role: "STUDENT", teacherId: USER.anna, createdDaysAgo: 35,
-    profile: { speed: 8, aiNote: "Быстро считает, но пропускает проверку ОДЗ.", groupId: GROUP.g8a },
+    id: USER.artem, name: "Артём Кузнецов", login: "artem@example.com", password: student, role: "STUDENT", createdDaysAgo: 35,
+    // Written before `PORTRAIT_RULES_SINCE` → outdated: hidden and rewritten.
+    profile: { speed: 8, aiNote: "Быстро считает, но пропускает проверку ОДЗ.", portrait: { text: PORTRAITS.artem, at: new Date(PORTRAIT_RULES_SINCE.getTime() - 24 * HOUR_MS) } },
   },
   {
-    id: USER.polina, name: "Полина Морозова", login: "polina@example.com", password: student, role: "STUDENT", teacherId: USER.anna, createdDaysAgo: 60,
-    profile: { speed: 5, aiNote: "Аккуратная, теряется в длинных выкладках.", groupId: GROUP.g8a },
+    id: USER.polina, name: "Полина Морозова", login: "polina@example.com", password: student, role: "STUDENT", createdDaysAgo: 60,
+    profile: { speed: 5, aiNote: "Аккуратная, теряется в длинных выкладках." },
   },
   {
-    id: USER.kirill, name: "Кирилл Зайцев", login: "kirill@example.com", password: student, role: "STUDENT", teacherId: USER.anna, createdDaysAgo: 95,
-    profile: { speed: 3, aiNote: "Нужны короткие шаги и повтор формул.", groupId: GROUP.g8a },
+    id: USER.kirill, name: "Кирилл Зайцев", login: "kirill@example.com", password: student, role: "STUDENT", createdDaysAgo: 95,
+    profile: { speed: 3, aiNote: "Нужны короткие шаги и повтор формул." },
   },
   {
     // Speed not set → `dict.planner.lessonCreateForm.speedNotSet`.
-    id: USER.dasha, name: "Даша Белова", login: "dasha@example.com", password: student, role: "STUDENT", teacherId: USER.anna, createdDaysAgo: 5,
-    profile: { speed: null, aiNote: "Индивидуальные занятия, готовится к контрольной.", groupId: null },
+    id: USER.dasha, name: "Даша Белова", login: "dasha@example.com", password: student, role: "STUDENT", createdDaysAgo: 5,
+    profile: { speed: null, aiNote: "Индивидуальные занятия, готовится к контрольной." },
   },
   // Brand-new account without a profile row and with nothing assigned → every student empty state.
-  { id: USER.timur, name: "Тимур Новиков", login: "timur@example.com", password: student, role: "STUDENT", teacherId: USER.anna, createdDaysAgo: "today" },
+  { id: USER.timur, name: "Тимур Новиков", login: "timur@example.com", password: student, role: "STUDENT", createdDaysAgo: "today" },
   {
-    id: USER.sofia, name: "Софья Орлова", login: "sofia@example.com", password: student, role: "STUDENT", teacherId: USER.igor, createdDaysAgo: 40,
-    profile: { speed: 7, aiNote: null, groupId: GROUP.g10b },
+    id: USER.sofia, name: "Софья Орлова", login: "sofia@example.com", password: student, role: "STUDENT", createdDaysAgo: 40,
+    profile: { speed: 7, aiNote: null },
   },
   {
-    id: USER.egor, name: "Егор Лебедев", login: "egor@example.com", password: student, role: "STUDENT", teacherId: USER.igor, createdDaysAgo: 40,
-    profile: { speed: 4, aiNote: null, groupId: GROUP.g10b },
+    id: USER.egor, name: "Егор Лебедев", login: "egor@example.com", password: student, role: "STUDENT", createdDaysAgo: 40,
+    profile: { speed: 4, aiNote: null },
   },
-  // A student without an owner teacher (developer accounts: `dict.students.studentsManager.noOwner`).
-  { id: USER.orphan, name: "Лев Без-Учителя", login: "lev@example.com", password: student, role: "STUDENT", teacherId: null, createdDaysAgo: 15 },
+  // An ordinary student nobody has starred (found only through «Все ученики» or the search).
+  { id: USER.orphan, name: "Лев Без-Учителя", login: "lev@example.com", password: student, role: "STUDENT", createdDaysAgo: 15 },
 ];
 
 export function addPeople(b: FixtureBuilder): void {
@@ -74,12 +98,12 @@ export function addPeople(b: FixtureBuilder): void {
       name: spec.name,
       email: spec.login,
       role: spec.role,
-      teacherId: spec.teacherId,
       createdAt,
       updatedAt: createdAt,
       password: spec.password,
     });
     if (spec.profile) {
+      const portrait = spec.profile.portrait;
       b.add("profiles", {
         id: `prof_${userKey(spec.id)}`,
         userId: spec.id,
@@ -89,17 +113,17 @@ export function addPeople(b: FixtureBuilder): void {
         placedAt: null,
         speed: spec.profile.speed,
         aiNote: spec.profile.aiNote,
-        aiPortrait: null,
-        portraitUpdatedAt: null,
-        groupId: spec.profile.groupId,
+        aiPortrait: portrait?.text ?? null,
+        portraitUpdatedAt: portrait ? ("at" in portrait ? portrait.at.toISOString() : b.rel(-portrait.msBeforeT0)) : null,
         createdAt,
         updatedAt: createdAt,
       });
     }
   }
 
-  b.add("groups", { id: GROUP.g8a, name: "8А — алгебра", subject: "MATH", grade: 8, teacherId: USER.anna, createdAt: b.at(-100, 11), updatedAt: b.at(-100, 11) });
-  // No members and no lessons → the group empty states.
-  b.add("groups", { id: GROUP.empty, name: "Резерв (пустая группа)", subject: "MATH", grade: null, teacherId: USER.anna, createdAt: b.at(-30, 11), updatedAt: b.at(-30, 11) });
-  b.add("groups", { id: GROUP.g10b, name: "10Б — профиль", subject: "MATH", grade: 10, teacherId: USER.igor, createdAt: b.at(-45, 11), updatedAt: b.at(-45, 11) });
+  // Favorites (`TeacherFavoriteStudent`): a teacher's own students are starred when he creates them.
+  for (const studentId of [USER.ilya, USER.maria, USER.artem, USER.polina, USER.kirill, USER.dasha, USER.timur]) {
+    b.favorite(USER.anna, studentId, b.at(-100, 11));
+  }
+  for (const studentId of [USER.sofia, USER.egor]) b.favorite(USER.igor, studentId, b.at(-40, 11));
 }

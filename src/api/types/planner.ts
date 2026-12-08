@@ -1,12 +1,15 @@
 /**
- * Planner: lessons, live board, homework drafts (owner spec 05).
- * Source: docs/spec/00-unified-contract.md §1.4.6 (+ `ComposeBoardTopic`, declared once here and used by 04).
+ * Planner: lessons, live board, homework drafts, open lessons and the schedule (owner spec 05).
+ * Source: docs/spec/00-unified-contract.md §1.4.6 as changed by 91-sync-lessons.md §3.1 and 92-sync-contract.md
+ * (+ `ComposeBoardTopic`, declared once here and used by 04). The schedule row `ScheduleLessonDto` lives in
+ * `student-study.ts` (one shape for both roles, 92 R9).
  *
  * A homework draft is addressed as `{planId}`, never `{lessonId}`. Stored `planParams` and the number bank
  * never travel inside a board payload (the bank is `GET /teacher/number-bank`).
  */
 import type {
   AssignmentReason,
+  AttendanceStatus,
   CreatePlanOutcome,
   DerivedLessonStatus,
   HomeworkNumberStatus,
@@ -19,6 +22,7 @@ import type {
 
 // ───────────────────────────── lessons: list and creation ─────────────────────────────
 
+/** `GET /teacher/lessons`: TEACHER — lessons he leads or co-leads; DEVELOPER — all, including leaderless ones. */
 export type LessonListItem = {
   id: string;
   title: string;
@@ -26,23 +30,29 @@ export type LessonListItem = {
   durationMinutes: number;
   createdAt: IsoDateTime;
   startsAt: IsoDateTime | null;
-  groupId: string | null;
-  groupName: string | null;
-  /** Only when the lesson has no group and exactly one participant; else null. */
+  /** Name when `!isOpen && participants.length === 1`; else null. */
   soloStudentName: string | null;
-  /** Items across all participants / items that already have a result. */
-  resultsTotal: number;
-  resultsMarked: number;
+  isOpen: boolean;
+  /** false → chip «Без ведущего». */
+  hasTeacher: boolean;
   participantsCount: number;
   /** Participants with `planGeneratedAt` / with a `planError`. */
   readyCount: number;
   failedCount: number;
 };
 
-/** `GET /teacher/lessons/new-options` — who a new lesson can be composed for. */
+/** Query of the student chooser of `planner.lessonNew` (no params). */
+export type LessonTargetQuery = { scope?: "favorites" | "all"; q?: string; show?: number };
+
+/** `GET /teacher/lessons/new-options` — the student a new individual lesson is composed for. */
 export type LessonTargetChooser = {
-  groups: { id: string; name: string; membersCount: number }[];
-  students: { id: string; name: string }[];
+  /** Resolved: favorites unless empty; a query → all; DEVELOPER always "all". */
+  scope: "favorites" | "all";
+  counts: { favorites: number; all: number };
+  /** Found with the query (before slicing). */
+  total: number;
+  students: { id: string; name: string; favorite: boolean }[];
+  nextShow: number | null;
 };
 
 export type LessonFormMember = { id: string; name: string; speed: number | null };
@@ -69,17 +79,15 @@ export type ComposeBoardTopic = {
   }[];
 };
 
-/** `GET /teacher/lessons/new-form?groupId=|?studentId=`. */
+/** `GET /teacher/lessons/new-form?studentId=` — the only mode (individual lesson; no topic picker for the AI). */
 export type LessonNewFormModel = {
-  mode: "group" | "student";
+  /** The student's name. */
   kicker: string;
-  groupId: string | null;
-  members: LessonFormMember[];
-  topics: TopicOption[];
+  member: LessonFormMember;
   /** Runtime switch: AI planner enabled and configured. */
   aiAvailable: boolean;
-  /** Mode "student" only (statements of the first compose topic only); null in mode "group". */
-  composeTopics: ComposeBoardTopic[] | null;
+  /** Manual compose board (statements of the first topic only). */
+  composeTopics: ComposeBoardTopic[];
 };
 
 /** One topic of `GET /teacher/number-bank` (cache on the device). */
@@ -87,14 +95,14 @@ export type LessonBankTopic = { topicId: string; topicTitle: string; numbers: { 
 
 /** `POST /teacher/lessons`. No `outputLocale` in the body — the server takes it from the request language. */
 export type CreateLessonInput = {
-  groupId?: string;
   /** 1..30 */
   studentIds: string[];
-  /** ≤ 200 chars */
+  /** ≤ 200 chars; empty → auto-title «Математика, суббота 18:00». */
   title?: string;
   /** 15..240, default 60 */
   durationMinutes?: number;
   startsAt?: IsoDateTime;
+  /** Legacy; the app never sends it (the topic is written in `teacherNote`). */
   topicIds?: string[];
   /** ≤ 500 chars */
   teacherNote?: string;
@@ -121,6 +129,10 @@ export type LessonBoardSubmission = {
   injectionNote: string | null;
   /** `StoredFile` ids of the submission photos (≤ 3). */
   photoFileIds: string[];
+  recognizedAnswer: string | null;
+  aiComment: string | null;
+  confidence: number | null;
+  errorNote: string | null;
 };
 
 export type LessonBoardItem = {
@@ -137,6 +149,8 @@ export type LessonBoardItem = {
   /** The student's current traffic light for this number. */
   studentStatus: HomeworkNumberStatus | null;
   submission: LessonBoardSubmission | null;
+  /** Reference answer for the review panel. Staff only. */
+  answerLatex: string | null;
 };
 
 export type LessonBoardParticipant = {
@@ -149,8 +163,22 @@ export type LessonBoardParticipant = {
   planGeneratedAt: IsoDateTime | null;
   planError: PlanErrorRaw;
   createdAt: IsoDateTime;
+  /** Anchor of the 15-minute stale timer (`participant.updatedAt`). */
+  planRequestedAt: IsoDateTime;
   joinedAt: IsoDateTime | null;
+  attendance: AttendanceStatus;
   items: LessonBoardItem[];
+};
+
+/** A PENDING request to join an open lesson (oldest first). */
+export type LessonJoinRequestRow = { id: string; studentId: string; studentName: string; createdAt: IsoDateTime };
+
+/** DEVELOPER-only block «Ведущие» on the board (92 R8). */
+export type LessonLeaderControl = {
+  /** Primary first, then co-leaders by join order. */
+  leaders: { id: string; name: string }[];
+  /** Every TEACHER, name asc (the picker). */
+  teachers: { id: string; name: string }[];
 };
 
 /** `GET /teacher/lessons/{lessonId}`. No `bank`, no `planParams`. */
@@ -164,7 +192,13 @@ export type LessonBoardModel = {
   createdAt: IsoDateTime;
   finishedAt: IsoDateTime | null;
   durationMinutes: number;
-  group: { id: string; name: string } | null;
+  isOpen: boolean;
+  capacity: number | null;
+  hasTeacher: boolean;
+  /** PENDING join requests, oldest first; [] unless `isOpen`. */
+  joinRequests: LessonJoinRequestRow[];
+  /** DEVELOPER only; null for a TEACHER. */
+  leaderControl: LessonLeaderControl | null;
   participants: LessonBoardParticipant[];
   aiAvailable: boolean;
   /** Runtime thresholds of the "student is idle" markers on the live board. */
@@ -203,8 +237,14 @@ export type SaveSetRequest = { homeworkNumberIds: string[]; extraHomeworkNumberI
 /** Wire body: the whole set after the change. The typed method resolves to the bare `items`. */
 export type SaveSetResponse = { ok: true; items: LessonBoardItem[] };
 
-/** Wire body; `planRequestedAt` anchors the 15-minute "stale plan" timer. */
-export type RegenerateResponse = { ok: true; planRequestedAt: IsoDateTime };
+/**
+ * Body of `regenerate` (lessons; drafts ignore `addCount` and reject `edit`). Absent = repeat with the stored
+ * params. `{ teacherNote }` = full pick / replace, `+ addCount` = append, `edit: true` = edit by request.
+ */
+export type ParticipantPlanRequest = { teacherNote: string; addCount?: number } | { teacherNote: string; edit: true };
+
+/** Wire body; `planRequestedAt` anchors the 15-minute "stale plan" timer. `alreadyRunning` = nothing queued. */
+export type RegenerateResponse = { ok: true; planRequestedAt: IsoDateTime; alreadyRunning?: true };
 
 export type SetItemResultRequest = { result: LessonItemResult | null };
 /** Wire body; `studentStatus` = the resulting traffic light of the number. */
@@ -220,6 +260,47 @@ export type HandoutOptions = {
   answers?: boolean;
 };
 
+// ───────────────────────────── attendance (moved from groups, 92 R1) ─────────────────────────────
+
+/** `PATCH /teacher/lessons/{lessonId}/participants/{participantId}/attendance` (lessons of kind LESSON only). */
+export type SetAttendanceRequest = { attendance: AttendanceStatus };
+/** Wire body; the typed method resolves to it without `ok`. */
+export type SetAttendanceResponse = { ok: true; attendance: AttendanceStatus };
+
+/** Computed on the client by the ported attendance helpers; `percent` is null when nothing is counted. */
+export type AttendanceSummary = {
+  counted: number;
+  attended: number;
+  late: number;
+  absent: number;
+  excused: number;
+  percent: number | null;
+};
+
+// ───────────────────────────── open lessons, leaders, join requests ─────────────────────────────
+
+/** `POST /teacher/open-lessons`. */
+export type CreateOpenLessonInput = {
+  /** ≤ 200; empty → auto-title. */
+  title?: string;
+  /** Required, in the future. */
+  startsAt: IsoDateTime;
+  /** 15..240, default 60. */
+  durationMinutes?: number;
+  /** 1..30 (floored, clamped), default 10. */
+  capacity?: number;
+  /** ≤ 500 (the site form does not send it). */
+  teacherNote?: string;
+  /** DEVELOPER only: assign a leader at once. */
+  teacherId?: string;
+};
+export type CreateOpenLessonResponse = { lessonId: string; title: string };
+
+/** `PUT /teacher/lessons/{lessonId}/teacher` result (DEVELOPER). */
+export type SetLeadersResponse = { ok: true; teacherIds: string[]; teacherId: string | null };
+
+export type JoinDecision = "approve" | "decline";
+
 // ───────────────────────────── homework drafts ─────────────────────────────
 
 export type HomeworkPlanListItem = {
@@ -227,39 +308,35 @@ export type HomeworkPlanListItem = {
   title: string;
   deadlineAt: IsoDateTime | null;
   createdAt: IsoDateTime;
+  /** Main topic, or null before the first generation. */
   topicTitle: string | null;
-  groupName: string | null;
   participantsCount: number;
   readyCount: number;
   failedCount: number;
   issuedCount: number;
 };
 
-/** `GET /teacher/homework-plans/new-form?lessonId=[&studentId=]|?groupId=|?studentId=`. */
+/** `GET /teacher/homework-plans/new-form?lessonId=[&studentId=]|?studentId=`. No topic, no title field. */
 export type HomeworkPlanNewModel = {
   kicker: string;
-  topics: TopicOption[];
   members: { id: string; name: string }[];
-  defaultTopicId: string | null;
-  defaultTitle: string;
-  groupId: string | null;
   sourceLessonId: string | null;
 };
 
-/** `POST /teacher/homework-plans`. */
+/** `POST /teacher/homework-plans`. Topics come from `teacherNote` (or the source lesson). */
 export type CreateHomeworkPlanInput = {
-  topicId: string;
   deadlineAt: IsoDateTime;
-  /** ≤ 200 chars */
-  title?: string;
   /** ≤ 500 chars */
   teacherNote?: string;
   /** 15..240, default 60 */
   dailyMinutes?: number;
   sourceLessonId?: string;
-  groupId?: string;
   /** 1..30 */
   studentIds: string[];
+  /** Legacy (the app never sends them): own title ≤ 200, main topic, explicit topics ≤ 6. */
+  title?: string;
+  topicId?: string;
+  topicIds?: string[];
 };
 
 export type CreateHomeworkPlanResponse = { planId: string; plan: Exclude<CreatePlanOutcome, "skipped"> };
@@ -288,16 +365,15 @@ export type HomeworkPlanBoardModel = {
   serverNow: IsoDateTime;
   id: string;
   title: string;
-  topicId: string;
+  /** Main topic; null before the first generation. */
+  topicId: string | null;
+  /** All topic titles of the set joined with ", " (may be ""). Manual additions use the whole bank (`getNumberBank`). */
   topicTitle: string;
   deadlineAt: IsoDateTime | null;
   daysUntilDeadline: number | null;
-  group: { id: string; name: string } | null;
   sourceLesson: { id: string; title: string } | null;
   aiAvailable: boolean;
   participants: HomeworkPlanParticipant[];
-  /** All numbers of the draft's topic (for manual additions). */
-  topicNumbers: { id: string; number: string }[];
 };
 
 /** `GET /teacher/homework-plans/{planId}/status` (poll 2000 ms). */

@@ -57,9 +57,8 @@ export type ReminderTexts = {
   lessonSoonTitle: string;
   /** «Урок начался» */
   lessonStartTitle: string;
-  /** «{title}» — the lesson title, with the group when there is one: «{title} · {group}» */
+  /** «{title}» — the lesson title. */
   lessonBody: string;
-  lessonBodyWithGroup: string;
   /** «Пора позвонить родителям» */
   parentCallTitle: string;
   /** «{name}: с последнего звонка прошло {days} дн.» */
@@ -69,9 +68,9 @@ export type ReminderTexts = {
 };
 
 export type ReminderFormatters = {
-  /** Label of a homework: its title or «ДЗ {n}». */
+  /** Label of a homework: its title or «ДЗ {n}» (the body adds the topics itself). */
   homeworkLabel: (homework: { title: string | null; orderInTopic: number }) => string;
-  /** Day, month and time in Moscow time, in the interface language. */
+  /** Day, month and time in the device zone (91-sync-shell §2.2), in the interface language. */
   dateTime: (iso: string) => string;
 };
 
@@ -119,9 +118,7 @@ export function planLessonReminders(response: GetLessonResponse | undefined, now
   if (!upcoming) return [];
   const startsAt = timeOf(upcoming.startsAt);
   if (startsAt === null) return [];
-  const body = upcoming.groupName
-    ? format(texts.lessonBodyWithGroup, { title: upcoming.title, group: upcoming.groupName })
-    : format(texts.lessonBody, { title: upcoming.title });
+  const body = format(texts.lessonBody, { title: upcoming.title });
   const link: ReminderLink = { screen: "student.lesson" };
   const reminders: LocalReminder[] = [];
   if (startsAt - LESSON_LEAD_TIME_MS > now) {
@@ -151,8 +148,8 @@ export function planParentCallReminders(
   now: number,
   texts: ReminderTexts,
 ): LocalReminder[] {
-  // A read-only viewer (DEVELOPER) records no calls and gets no reminders.
-  if (!response || !response.canRecord) return [];
+  // Reminders reach the developer only (the caller gates by role); the overview covers every student.
+  if (!response) return [];
   const reminders: LocalReminder[] = [];
   for (const student of response.students) {
     const { state, daysUntilDue, daysSinceAnchor, hasReachedCall } = student.reminder;

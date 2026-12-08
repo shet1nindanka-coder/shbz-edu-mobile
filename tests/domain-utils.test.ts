@@ -31,6 +31,7 @@ import {
   toIsoDateTimeString,
   isHomeworkOverdue
 } from "@/domain/utils";
+import { fixedOffsetZone } from "@/domain/time-zone";
 
 test("normalizeSingleLineText trims, collapses whitespace, and strips control chars", () => {
   assert.equal(normalizeSingleLineText(" \u0000  Мария \n\t Смирнова  "), "Мария Смирнова");
@@ -115,7 +116,8 @@ test("formatDate renders Russian date output for a stable daytime timestamp", ()
 
 test("formatDateTime renders Russian date and time output", () => {
   const date = new Date("2026-04-08T12:05:00+03:00");
-  assert.equal(formatDateTime(date), "08.04.2026, 12:05");
+  // [MOBILE] The reader's zone is explicit (Moscow here) so the result does not depend on the machine's TZ.
+  assert.equal(formatDateTime(date, "ru", fixedOffsetZone(180)), "08.04.2026, 12:05");
 });
 
 test("formatFileSize formats bytes, KB, and MB", () => {

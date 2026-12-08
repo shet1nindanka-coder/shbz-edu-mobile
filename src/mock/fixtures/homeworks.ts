@@ -3,7 +3,7 @@
  * 90-addendum-6 §6.6. `title: null` is shown as «ДЗ N» (N = position by `createdAt` among the student's
  * assignments of the topic).
  */
-import { HOUR_MS } from "@/domain/moscow-time";
+import { HOUR_MS, MINUTE_MS } from "@/domain/moscow-time";
 
 import type { FixtureBuilder } from "./builder";
 import { TOPIC, USER } from "./ids";
@@ -96,6 +96,8 @@ export function addHomeworks(b: FixtureBuilder): void {
     topicId: TOPIC.derivative,
     title: null,
     numbers: ["301", "302", "305"],
+    // Issued by another teacher: Анна sees it without «Изменить с ИИ» and «Отменить ДЗ».
+    issuedById: USER.igor,
     deadlineAt: b.at(5, 23, 59),
     createdAt: b.at(-4, 13),
     photos: [
@@ -130,6 +132,17 @@ export function addHomeworks(b: FixtureBuilder): void {
     numbers: ["121", "127", "130"],
     deadlineAt: b.at(1, 20),
     createdAt: b.at(-3, 11),
+    // The teacher's last AI edit finished 20 minutes before the seed → its result shows on the card for an hour.
+    aiEdit: {
+      status: "done",
+      requestedAt: b.rel(-22 * MINUTE_MS),
+      finishedAt: b.rel(-20 * MINUTE_MS),
+      instruction: "убери 121, добавь две задачи посложнее",
+      topicIds: [],
+      summary: "Убрал 121, добавил 127 и 130 — задачи с параметром.",
+      removed: 1,
+      added: 2,
+    },
   });
 
   // Rank 4 — DONE check with EMPTY results (the photos contained no solutions).
@@ -142,6 +155,26 @@ export function addHomeworks(b: FixtureBuilder): void {
     deadlineAt: b.at(10, 20),
     createdAt: b.at(-3, 16),
     checks: [{ status: "DONE", at: b.at(-2, 19), photos: 2, results: [] }],
+    // A failed edit two hours old → older than the visibility hour: hidden.
+    aiEdit: {
+      status: "failed",
+      requestedAt: b.rel(-2 * HOUR_MS - 2 * MINUTE_MS),
+      finishedAt: b.rel(-2 * HOUR_MS),
+      instruction: "оставь как есть",
+      topicIds: [],
+      error: "editNoChanges",
+    },
+  });
+
+  // Several topics in one homework: main topic = quadratic (3 numbers) + 2 numbers of derivative; label «ДЗ N · …».
+  b.homework({
+    id: "hw_ilya_multi",
+    studentId: USER.ilya,
+    topicId: TOPIC.quadratic,
+    title: null,
+    numbers: ["220", "223", "226", "308", "310"],
+    deadlineAt: b.at(5, 20),
+    createdAt: b.at(-1, 13),
   });
 
   // Rank 2 — deadline today (calendar "today" cell).
@@ -173,6 +206,15 @@ export function addHomeworks(b: FixtureBuilder): void {
   b.homework({
     id: "hw_artem_running",
     studentId: USER.artem,
+    // The teacher asked for an AI edit while the check was running → refused (`editWhileChecking`).
+    aiEdit: {
+      status: "failed",
+      requestedAt: b.rel(-31 * MINUTE_MS),
+      finishedAt: b.rel(-30 * MINUTE_MS),
+      instruction: "добавь ещё две задачи",
+      topicIds: [],
+      error: "editWhileChecking",
+    },
     topicId: TOPIC.log,
     title: null,
     numbers: ["010208", "010209", "010210", "010211"],
@@ -250,7 +292,7 @@ export function addHomeworks(b: FixtureBuilder): void {
       id: "hw_maria_done3",
       studentId: USER.maria,
       topicId: TOPIC.quadratic,
-      title: b.draftAutoTitle(TOPIC.quadratic, deadlineAt),
+      title: b.draftAutoTitle(TOPIC.quadratic),
       numbers: ["204", "207", "211", "215"],
       deadlineAt,
       createdAt: b.at(-8, 12),
@@ -266,8 +308,8 @@ export function addHomeworks(b: FixtureBuilder): void {
   }
 
   b.homework({ id: "hw_dasha_first", studentId: USER.dasha, topicId: TOPIC.linear, title: null, numbers: ["112", "113"], deadlineAt: b.at(2, 20), createdAt: b.at(-3, 12) });
-  // Another teacher's student → isolation.
+  // Игорь's favourite (students are shared: every teacher sees it).
   b.homework({ id: "hw_sofia_1", studentId: USER.sofia, topicId: TOPIC.derivative, title: null, numbers: ["308", "310"], deadlineAt: b.at(4, 20), createdAt: b.at(-2, 12) });
-  // A student without an owner → statistics "outside teacher cards".
-  b.homework({ id: "hw_orphan_1", studentId: USER.orphan, topicId: TOPIC.linear, title: null, numbers: ["112", "113"], deadlineAt: b.at(7, 20), createdAt: b.at(-6, 12) });
+  // A legacy homework without an issuer (`issuedById: null`): any teacher may cancel or edit it.
+  b.homework({ id: "hw_orphan_1", studentId: USER.orphan, topicId: TOPIC.linear, title: null, numbers: ["112", "113"], deadlineAt: b.at(7, 20), createdAt: b.at(-6, 12), issuedById: null });
 }

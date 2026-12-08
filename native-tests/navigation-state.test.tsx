@@ -144,10 +144,9 @@ describe('links into the teacher «занятия» tab keep one list in its sta
   it('the lessons link from another tab while the drafts segment is the root', async () => {
     const app = await visit({ as: 'teacher@example.com', url: '/teacher/homework-plans' });
     expect(tabStack('(planner)')).toEqual(['homework-plans']);
-    // Another tab: «звонки», reached through the «ещё» sheet of the dock.
-    await pressTestId(app, 'dock-more');
-    await pressTestId(app, 'dock-more-calls');
-    expect(app.path()).toBe('/teacher/calls');
+    // Another tab: «расписание», from the dock.
+    await pressTestId(app, 'dock-schedule');
+    expect(app.path()).toBe('/teacher/schedule');
     await open(app, { screen: 'planner.lessons' });
     expect(app.path()).toBe('/teacher/lessons');
     expect(tabStack('(planner)')).toEqual(['lessons']);
@@ -183,7 +182,8 @@ describe('dock on a wide screen', () => {
     const row = all(dock as HostNode, (node) => node.props.accessibilityRole === 'tablist' && !isHidden(node))[0];
     expect(row).toBeDefined();
     const items = all(row, (node) => node.props.accessibilityRole === 'tab');
-    expect(items.map((node) => node.props.testID)).toEqual(['dock-overview', 'dock-students', 'dock-groups', 'dock-lessons', 'dock-more']);
+    // «звонки» is a page of «ученики»: its dock item is lit (92 §4).
+    expect(items.map((node) => node.props.testID)).toEqual(['dock-overview', 'dock-topics', 'dock-students', 'dock-lessons', 'dock-schedule']);
     // A wide window: the capsule spans 768 pt, the row of items inside it measures 560 pt.
     const layout = (node: HostNode, width: number) =>
       (node.props.onLayout as (event: unknown) => void)({ nativeEvent: { layout: { x: 0, y: 0, width, height: 56 } } });

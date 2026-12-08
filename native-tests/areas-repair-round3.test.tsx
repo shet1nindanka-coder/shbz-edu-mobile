@@ -1,4 +1,4 @@
-// Repairs after the review of round 3 (teacher, groups, content and developer areas): a student report that
+// Repairs after the review of round 3 (teacher, content and developer areas): a student report that
 // finishes while the teacher is elsewhere, and what screen readers hear and when.
 import { describe, expect, it, jest } from '@jest/globals';
 
@@ -34,15 +34,6 @@ function fakeStudentReport(app: AppHandle, ms: number) {
     () =>
       new Promise((resolve) => {
         setTimeout(() => resolve({ uri: 'file:///cache/student-report.pdf', fileName: 'Отчёт — Илья — Неделя.pdf' }), ms);
-      }),
-  );
-}
-
-function fakeGroupReport(app: AppHandle, ms: number) {
-  return jest.spyOn(app.runtime.api.groups, 'downloadGroupAttendancePdf').mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        setTimeout(() => resolve({ uri: 'file:///cache/report.pdf', fileName: 'Посещаемость — 8А — Неделя.pdf' }), ms);
       }),
   );
 }
@@ -100,36 +91,6 @@ describe('student card report that finishes after the teacher left', () => {
     await app.settle();
     expect(app.path()).toContain('file-viewer');
     expect(visibleText(app)).toContain('Отчёт: 30 дней');
-  });
-});
-
-describe('group report ready notice (#215)', () => {
-  it('is announced when the group screen is in front again, not over the other screen', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/groups/grp_8a' });
-    await tap(app, 'tab:Посещаемость');
-    await app.settle();
-    const voice = spyAnnouncements();
-    try {
-      fakeGroupReport(app, 2500);
-      // The three periods are folded behind the «PDF» button: a sheet of rows.
-      await tap(app, '#group-attendance-pdf');
-      await app.rntl.fireEvent.press(app.screen.getByTestId('group-attendance-pdf-7d'));
-      await app.advance(200);
-      await app.rntl.act(async () => {
-        app.router.navigate('/teacher/calls' as never);
-      });
-      await app.settle();
-      voice.clear();
-      await app.advance(3000);
-      await app.settle();
-      expect(voice.spoken().filter((text) => text.includes('Отчёт готов'))).toEqual([]);
-
-      await app.open('/teacher/groups/grp_8a');
-      expect(hasTestId(app, 'group-attendance-report-error-ready')).toBe(true);
-      if (platformOs() === 'ios') expect(voice.spoken()).toContain('Отчёт готов: Посещаемость: 7 дней');
-    } finally {
-      voice.restore();
-    }
   });
 });
 

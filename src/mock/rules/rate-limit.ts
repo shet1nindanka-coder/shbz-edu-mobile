@@ -8,7 +8,7 @@
  * (`store.controls.limiterPins`) makes a bucket refuse on every evaluation.
  */
 import type { RateLimitRule, RateLimitScope, SiteSettings } from "@/api/types";
-import { AI_BUDGETS, AI_BUDGET_WINDOW_MS, RATE_LIMITS } from "@/api/types";
+import { AI_BUDGETS, AI_BUDGET_WINDOW_MS, RATE_LIMITS, aiBudgetLimit } from "@/api/types";
 
 import type { LimiterPin, MockLimiterBucketInfo } from "../controls";
 import type { LimiterBucket } from "../store/schema";
@@ -153,8 +153,7 @@ export function createLimiter(core: MockCore, auth: MockAuth): MockLimiter {
   };
 
   const budgetLimit = (scope: AiBudgetScope): number => {
-    const setting: keyof SiteSettings = AI_BUDGETS[scope];
-    const value = store.settings[setting];
+    const value = aiBudgetLimit(scope, store.settings);
     return typeof value === "number" && Number.isFinite(value) ? Math.max(1, value) : 300;
   };
 

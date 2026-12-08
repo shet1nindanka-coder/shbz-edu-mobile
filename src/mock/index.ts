@@ -29,7 +29,7 @@ export type {
 export { createMockContext } from "./context";
 export type { MockCascade, MockContext, MockDocuments, MockSwitches } from "./context";
 
-export { DEMO_PASSWORDS, DEMO_PERSONAS, FIXTURES_REVISION, GROUP, MOCK_COVERAGE, TOPIC, USER, buildFixtures, numberId } from "./fixtures";
+export { DEMO_PASSWORDS, DEMO_PERSONAS, FIXTURES_REVISION, MOCK_COVERAGE, TOPIC, USER, buildFixtures, numberId } from "./fixtures";
 export type { BuildFixturesOptions, DemoPersona, MockCoverageRow, MockStateKind } from "./fixtures";
 
 export { DEFAULT_STORAGE_PREFIX, MOCK_STORE_VERSION, MockConstraintError, MockPersistence, MockStore, createMemoryStorage } from "./store";

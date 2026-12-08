@@ -87,10 +87,9 @@ export function createFiles(core: MockCore, auth: MockAuth, hooks: MockFileHooks
     return file ? { id: file.id, originalName: file.originalName, mimeType: file.mimeType, size: file.size, uploadedAt: file.uploadedAt } : null;
   };
 
-  /** Students whose solution the photo shows, and the teachers of the lessons it was handed in at. */
-  const photoOwners = (fileId: string): { studentIds: Set<string>; lessonTeacherIds: Set<string> } => {
+  /** Students whose solution the photo shows (homework photos, check snapshots, lesson submissions). */
+  const photoOwners = (fileId: string): Set<string> => {
     const studentIds = new Set<string>();
-    const lessonTeacherIds = new Set<string>();
     for (const photo of store.homeworkPhotos.by("fileId", fileId)) {
       const assignment = store.homeworks.get(photo.assignmentId);
       if (assignment) studentIds.add(assignment.studentId);
@@ -102,29 +101,22 @@ export function createFiles(core: MockCore, auth: MockAuth, hooks: MockFileHooks
     for (const photo of store.submissionPhotos.by("fileId", fileId)) {
       const item = store.lessonItems.get(store.submissions.get(photo.submissionId)?.itemId);
       const participant = store.participants.get(item?.participantId);
-      if (!participant) continue;
-      studentIds.add(participant.studentId);
-      const lesson = store.lessons.get(participant.lessonId);
-      if (lesson) lessonTeacherIds.add(lesson.teacherId);
+      if (participant) studentIds.add(participant.studentId);
     }
-    return { studentIds, lessonTeacherIds };
+    return studentIds;
   };
 
   const canRead = (user: MockUser, fileId: string): boolean => {
     const file = get(fileId);
     if (!file) return false;
-    const { studentIds, lessonTeacherIds } = photoOwners(fileId);
+    const studentIds = photoOwners(fileId);
     const isPhoto = studentIds.size > 0;
 
     if (isPhoto) {
       if (user.role === "DEVELOPER") return true;
       if (user.role === "STUDENT") return studentIds.has(user.id);
-      // A teacher: photos of own students, or handed in at a lesson they teach.
-      if (lessonTeacherIds.has(user.id)) return true;
-      for (const studentId of studentIds) {
-        if (store.users.get(studentId)?.teacherId === user.id) return true;
-      }
-      return false;
+      // A teacher: students are shared by the platform, so any teacher sees any solution photo.
+      return user.role === "TEACHER";
     }
 
     return canAccessStoredFile(user, {

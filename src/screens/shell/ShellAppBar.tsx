@@ -11,6 +11,8 @@ export type ShellAppBarProps = {
   title?: string;
   /** One muted line under the title. */
   subtitle?: string;
+  /** Replaces the title text: the page switch of a section (`SectionTitleSwitch`). */
+  titleNode?: ReactNode;
   /**
    * Controls of the section that belong to its header — a segmented switch, the main button: in the header
    * row on a tablet, in a row of their own under it on a phone.
@@ -26,7 +28,7 @@ export type ShellAppBarProps = {
  *
  * Usage: `<Screen header={<ShellAppBar title={m.shell.tabs.homeworks} />}>`.
  */
-export function ShellAppBar({ title, subtitle, aside, testID }: ShellAppBarProps) {
+export function ShellAppBar({ title, subtitle, titleNode, aside, testID }: ShellAppBarProps) {
   const { dict } = useI18n();
   const navigation = useAppNavigation();
   return (
@@ -35,11 +37,12 @@ export function ShellAppBar({ title, subtitle, aside, testID }: ShellAppBarProps
       title={title}
       subtitle={subtitle}
       left={
-        title === undefined ? (
+        titleNode ??
+        (title === undefined ? (
           <PressableScale accessibilityRole="button" accessibilityLabel={dict.common.home} onPress={navigation.goHome} scaleTo={1} hitSlop={10}>
             <Logo size={24} />
           </PressableScale>
-        ) : undefined
+        ) : undefined)
       }
       aside={aside}
       right={<ShellActions />}

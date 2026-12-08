@@ -65,16 +65,15 @@ describe("mock fixtures: integrity", () => {
       assert.equal(user.password, password);
       assert.equal(user.name, name);
     }
-    // Logins are stored normalised (lower case) and staff / orphan accounts have no owner.
+    // Logins are stored normalised (lower case). Students are shared: no account has an owner.
     for (const user of store.users.all()) {
       assert.equal(user.email, user.email.trim().toLowerCase());
-      if (user.role !== "STUDENT") assert.equal(user.teacherId, null);
+      assert.ok(!("teacherId" in user), user.id);
     }
   });
 
   it("has the documented totals", () => {
     const { store } = seeded();
-    assert.equal(store.groups.size, 3);
     assert.equal(store.topics.size, 7);
     assert.equal(store.numbers.size, 79);
     assert.deepEqual(
@@ -84,13 +83,22 @@ describe("mock fixtures: integrity", () => {
 
     const lessons = store.lessons.filter((lesson) => lesson.kind === "LESSON");
     const drafts = store.lessons.filter((lesson) => lesson.kind === "HOMEWORK");
-    assert.equal(lessons.filter((lesson) => lesson.teacherId === "usr_anna").length, 18);
-    assert.deepEqual(lessons.filter((lesson) => lesson.teacherId !== "usr_anna").map((lesson) => lesson.id).sort(), ["les_dev_demo", "les_igor_1"]);
+    assert.equal(lessons.filter((lesson) => lesson.teacherId === "usr_anna").length, 23);
+    assert.deepEqual(lessons.filter((lesson) => lesson.teacherId !== "usr_anna").map((lesson) => lesson.id).sort(), [
+      "les_dev_demo",
+      "les_igor_1",
+      "les_igor_ilya",
+      "les_open_closed",
+      "les_open_free",
+      "les_open_full",
+      "les_orphan",
+    ]);
+    // Without a leader: the open lesson nobody took and the lesson of a deleted teacher.
+    assert.deepEqual(lessons.filter((lesson) => lesson.teacherId === null).map((lesson) => lesson.id).sort(), ["les_open_free", "les_orphan"]);
     assert.equal(drafts.length, 9);
     assert.ok(drafts.every((draft) => draft.teacherId === "usr_anna"));
     assert.equal(store.lessons.by("teacherId", "usr_olga").length, 0);
-    assert.equal(store.profiles.by("groupId", "grp_8a").length, 4);
-    assert.equal(store.homeworks.by("studentId", "usr_ilya").length, 9);
+    assert.equal(store.homeworks.by("studentId", "usr_ilya").length, 10);
     assert.equal(store.parentCalls.by("studentId", "usr_polina").length, 23);
     assert.equal(store.auditLogs.size, 70);
   });
@@ -100,14 +108,7 @@ describe("mock fixtures: integrity", () => {
     const user = (id: string | null) => id === null || store.users.has(id);
     const check = (ok: boolean, what: string) => assert.ok(ok, what);
 
-    for (const row of store.users.all()) check(row.teacherId === null || store.users.get(row.teacherId)?.role === "TEACHER", `owner of ${row.id}`);
-    for (const row of store.profiles.all()) {
-      check(store.users.get(row.userId)?.role === "STUDENT", `profile ${row.id}`);
-      check(row.groupId === null || store.groups.has(row.groupId), `group of ${row.id}`);
-      // A student is in a group of their own teacher.
-      if (row.groupId) assert.equal(store.groups.get(row.groupId)!.teacherId, store.users.get(row.userId)!.teacherId);
-    }
-    for (const row of store.groups.all()) check(store.users.get(row.teacherId)?.role === "TEACHER", `teacher of ${row.id}`);
+    for (const row of store.profiles.all()) check(store.users.get(row.userId)?.role === "STUDENT", `profile ${row.id}`);
     for (const row of store.parentCalls.all()) check(store.users.get(row.studentId)?.role === "STUDENT" && user(row.teacherId), `call ${row.id}`);
     for (const row of store.files.all()) {
       check(user(row.uploadedById), `uploader of ${row.id}`);
@@ -124,10 +125,14 @@ describe("mock fixtures: integrity", () => {
     for (const row of store.statuses.all()) check(store.users.get(row.studentId)?.role === "STUDENT" && store.numbers.has(row.homeworkNumberId), `status ${row.id}`);
     for (const row of store.progressEvents.all()) check(store.users.has(row.studentId) && store.numbers.has(row.homeworkNumberId) && user(row.actorId), `event ${row.id}`);
     for (const row of store.homeworks.all()) check(store.users.get(row.studentId)?.role === "STUDENT" && store.topics.has(row.topicId), `homework ${row.id}`);
+    // One homework may hold numbers of several topics (site 01.12.2026); its `topicId` is the main topic,
+    // which at least one of its numbers belongs to.
     for (const row of store.homeworkNumbers.all()) {
-      const assignment = store.homeworks.get(row.assignmentId);
-      const number = store.numbers.get(row.homeworkNumberId);
-      check(assignment !== undefined && number !== undefined && number.topicId === assignment.topicId, `link ${row.id}`);
+      check(store.homeworks.has(row.assignmentId) && store.numbers.has(row.homeworkNumberId), `link ${row.id}`);
+    }
+    for (const row of store.homeworks.all()) {
+      const topics = store.homeworkNumbers.by("assignmentId", row.id).map((link) => store.numbers.get(link.homeworkNumberId)?.topicId);
+      check(topics.includes(row.topicId), `main topic of ${row.id}`);
     }
     for (const row of store.homeworkPhotos.all()) check(store.homeworks.has(row.assignmentId) && store.files.has(row.fileId), `photo ${row.id}`);
     for (const row of store.homeworkChecks.all()) check(store.homeworks.has(row.assignmentId), `check ${row.id}`);
@@ -137,7 +142,7 @@ describe("mock fixtures: integrity", () => {
       check(assignmentId !== undefined && store.homeworkNumbers.findUnique("assignmentNumber", `${assignmentId}|${row.homeworkNumberId}`) !== undefined, `result ${row.id}`);
     }
     for (const row of store.lessons.all()) {
-      check(user(row.teacherId) && (row.groupId === null || store.groups.has(row.groupId)) && (row.topicId === null || store.topics.has(row.topicId)), `lesson ${row.id}`);
+      check(user(row.teacherId) && (row.topicId === null || store.topics.has(row.topicId)), `lesson ${row.id}`);
       if (row.kind === "HOMEWORK") check(row.topicId !== null && row.deadlineAt !== null && row.startsAt === null, `draft ${row.id}`);
     }
     for (const row of store.participants.all()) check(store.lessons.has(row.lessonId) && store.users.get(row.studentId)?.role === "STUDENT", `participant ${row.id}`);
@@ -266,7 +271,11 @@ describe("mock fixtures: integrity", () => {
       }
       // A set exists only for a ready plan.
       if (participant.planGeneratedAt === null) assert.equal(items.length, 0, participant.id);
-      if (participant.planError !== null) assert.equal(participant.planGeneratedAt, null, participant.id);
+      // A failed generation leaves no set — except a failed edit on request or a failed "add N", which keep
+      // the set they were changing.
+      const params = participant.planParams as { edit?: unknown; addCount?: unknown } | null;
+      const editing = params?.edit === true || typeof params?.addCount === "number";
+      if (participant.planError !== null && !editing) assert.equal(participant.planGeneratedAt, null, participant.id);
     }
     // A finalised lesson has no unmarked item and no UNKNOWN attendance.
     for (const lesson of store.lessons.filter((row) => row.kind === "LESSON" && row.status === "FINISHED")) {
@@ -279,7 +288,7 @@ describe("mock fixtures: integrity", () => {
 });
 
 describe("mock fixtures: personas", () => {
-  it("orders Илья's nine homeworks by attention and labels the untitled ones «ДЗ N»", () => {
+  it("orders Илья's ten homeworks by attention and labels the untitled ones «ДЗ N»", () => {
     const { store, q } = seeded();
     const statuses = q.statusMap("usr_ilya");
     const views = q.homeworksOfStudent("usr_ilya").map((assignment) => {
@@ -304,11 +313,13 @@ describe("mock fixtures: personas", () => {
       hw_ilya_later: 4,
       hw_ilya_today: 2,
       hw_ilya_far: 2,
+      hw_ilya_multi: 2,
     });
     assert.deepEqual(sortHomeworksByAttention(views, T0).map((view) => view.id), [
       "hw_ilya_overdue",
       "hw_ilya_uncertain",
       "hw_ilya_today",
+      "hw_ilya_multi",
       "hw_ilya_open",
       "hw_ilya_failed",
       "hw_ilya_far",
@@ -377,7 +388,9 @@ describe("mock fixtures: personas", () => {
       assert.equal(row.title, ru.title, row.id);
       assert.equal(row.body, ru.body, row.id);
       const en = renderNotificationText(row.type, row.params, "en");
-      assert.ok(en && !/[а-яё]{4,}/i.test(en.title.replace(/«[^»]*»|“[^”]*”/g, "")), row.id);
+      // Data inside the title (quoted names; the unquoted topic list of a multi-topic homework) stays as stored.
+      const topics = String((row.params as { topic?: unknown }).topic ?? "");
+      assert.ok(en && !/[а-яё]{4,}/i.test(en.title.replace(/«[^»]*»|“[^”]*”/g, "").replace(topics, "")), row.id);
     }
 
     const byCategory = { AI: 0, DATA: 0, AUTH: 0 };

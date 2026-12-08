@@ -50,7 +50,6 @@ export const NOT_FOUND_ERROR_CODES = [
   "numberNotFound",
   "homeworkNotFound",
   "lessonNotFound",
-  "groupNotFound",
   "draftNotFound",
   "studentOrNumberNotFound",
   "participantNotFound",
@@ -59,6 +58,7 @@ export const NOT_FOUND_ERROR_CODES = [
   "historyNotFound",
   "fileNotFound",
   "teacherNotFound",
+  "joinRequestNotFound",
 ] as const;
 /** 404 — missing OR not owned (a foreign resource is never a 403). Entity-specific, no single global code. */
 export type NotFoundErrorCode = (typeof NOT_FOUND_ERROR_CODES)[number];
@@ -109,6 +109,7 @@ export type EndpointErrorCode =
   | "queueFull" /* 503; student checks: retryAfterSeconds 120 */
   | "checkDisabled" /* 503, not transient */
   | "attachPhotosFirst" /* 400 */
+  | "editInProgress" /* 409 a teacher's AI edit of this homework is < 3 min old */
   | "noNumbers" /* 400 */
   | "alreadyRunning" /* 409 */
   | "photosChanged" /* 409 */
@@ -122,9 +123,18 @@ export type EndpointErrorCode =
   | "paramsRequired" /* 400 */
   | "reportsBusy" /* 503, retryAfterSeconds 30 */
   | "exportFailed" /* 500 */
-  // §2.9 developer accounts
-  | "ownerInvalid" /* 400 */
-  | "teacherTransfer" /* 409 teacher still has students and no valid transfer target */
+  // 92 §3 open lessons, schedule (student side)
+  | "lessonFull" /* 409 */
+  | "signupClosed" /* 409 */
+  | "cancelClosed" /* 409 */
+  | "joinClosed" /* 409 */
+  | "joinDeclined" /* 409 */
+  | "withdrawNotFound" /* 409 */
+  // 92 §3 teacher homework (issuer rules, AI edit)
+  | "cancelNotIssuer" /* 403 */
+  | "editNotIssuer" /* 403 */
+  | "editWhileChecking" /* 409 */
+  | "editInstructionRequired" /* 400 */
   // §2.10 planner
   | "selectAtLeastOneStudent" /* 400 */
   | "tooManyStudents" /* 400, params.max = 30 */
@@ -145,7 +155,23 @@ export type EndpointErrorCode =
   | "topicAndDeadlineRequired" /* 400 */
   | "missingTopicOrDeadline" /* 400 */
   | "deadlinePassed" /* 400 */
-  // §2.11 groups, calls, statistics
+  // 92 §3 open lessons, leaders, join requests, per-participant AI pick
+  | "startsAtRequired" /* 400 */
+  | "startsAtInPast" /* 400 */
+  | "openLessonCreateFailed" /* 500 */
+  | "leadClosed" /* 409 */
+  | "leadersFull" /* 409 */
+  | "releaseClosed" /* 409 */
+  | "leadFailed" /* 500 */
+  | "tooManyLeaders" /* 400 */
+  | "joinRequestDecided" /* 409 */
+  | "lessonEnded" /* 409 */
+  | "noSeatsLeft" /* 409 */
+  | "joinDecisionFailed" /* 500 */
+  | "editNotForDraft" /* 400 */
+  | "editNeedsItems" /* 400 */
+  | "setFull" /* 409 */
+  // §2.11 attendance, calls, statistics
   | "invalidMark" /* 400 */
   | "studentRequired" /* 400 */
   | "outcomeRequired" /* 400 */
@@ -165,7 +191,9 @@ export type EndpointErrorCode =
   | "importInvalid" /* 400 */
   | "topicDeleted" /* 404 */
   | "fileTooBig" /* 413, import text > 2 MiB */
-  | "writeFailed" /* 500 */;
+  | "writeFailed" /* 500 */
+  // 92 R19: a mock method the area implementer has not written yet
+  | "notImplemented" /* 501 */;
 
 /** Every code this app version knows by name. */
 export type KnownApiErrorCode = GlobalErrorCode | EndpointErrorCode;
@@ -296,15 +324,16 @@ export const DEFAULT_INTERFACE_PREFERENCES: InterfacePreferences = { locale: "ru
 
 // ───────────────────────────── navigation ─────────────────────────────
 
-/** The 36 registered screens (6 shared, 8 student, 22 staff). Registry: `src/navigation/registry.ts`. */
+/** The 36 registered screens (6 shared, 8 student, 22 staff). Registry: `src/navigation/registry.ts` (92 §4). */
 export type ScreenId =
   | "auth.launch" | "auth.login" | "shell.notifications" | "shell.settings" | "shell.numberSearch" | "shared.fileViewer"
   | "student.home" | "student.lesson" | "student.homeworks" | "student.homework" | "student.deadlines"
   | "student.theory" | "student.info" | "student.number"
-  | "teacher.home" | "teacher.students" | "teacher.student.review" | "teacher.student.assign" | "teacher.student.lessons"
+  | "teacher.home" | "teacher.students" | "teacher.student.about" | "teacher.student.review" | "teacher.student.assign"
+  | "teacher.student.lessons"
   | "content.topics" | "content.topic" | "content.topicEdit" | "content.number"
-  | "groups.list" | "groups.detail"
   | "planner.lessons" | "planner.drafts" | "planner.lessonNew" | "planner.lessonBoard" | "planner.draftNew" | "planner.draftBoard"
+  | "planner.schedule"
   | "calls.list" | "developer.accounts" | "stats.main" | "developer.panel" | "developer.journal";
 
 /** A primary section of a role's root navigator, in site order. */
@@ -324,12 +353,16 @@ export type DeveloperPanelTab = "status" | "actions" | "broadcast" | "settings";
 /** The only thing the app navigates by (notifications, history references, search results). */
 export type NavTarget =
   | { screen: "student.homeworks" }
+  | { screen: "student.deadlines" }
+  | { screen: "planner.schedule" }
+  | { screen: "teacher.student.about"; studentId: string }
   | { screen: "student.homework"; assignmentId: string }
   | { screen: "student.number"; number: string }
   | { screen: "content.number"; topicId: string; number: string }
   | { screen: "calls.list"; studentId: string }
   | { screen: "developer.panel"; tab: DeveloperPanelTab }
   | { screen: "developer.journal"; outcome?: "failed"; days?: number }
+  | { screen: "stats.main" }
   | { screen: "planner.lessonBoard"; lessonId: string }
   | { screen: "teacher.student.review"; studentId: string; assignmentId?: string };
 
@@ -361,8 +394,16 @@ export type NotificationsResponse = {
 
 /** Shape of `params` per known notification type. */
 export type NotificationParamsByType = {
-  "homework-assigned": { variant: "assigned" | "deadline"; topic: string | null; numbers: string; count: number; deadlineAt: IsoDateTime };
+  /** `topic` = all topics of the homework joined with ", " (main first); `topicCount` picks the "many topics" title. */
+  "homework-assigned":
+    | { variant: "assigned"; topic: string | null; topicCount: number; numbers: string; count: number; deadlineAt: IsoDateTime }
+    /** An AI edit of an issued homework was applied (opens the homework). */
+    | { variant: "edited"; topic: string | null; topicCount: number; added: number; removed: number; deadlineAt: IsoDateTime | null }
+    /** Legacy rows only; nothing creates it now. */
+    | { variant: "deadline"; topic: string | null; topicCount?: number; numbers: string; count: number; deadlineAt: IsoDateTime };
   "homework-checked": { correct: number; incorrect: number; uncertain: number; applied: number };
+  /** An open lesson the student signed up for was deleted before its start. */
+  "lesson-cancelled": { title: string; startsAt: IsoDateTime };
   "parent_call_due": { state: "due" | "overdue"; name: string; days: number; hasReachedCall: boolean };
   "dev_errors": { count: number };
   "dev_ai_budget_warn": { used: number; limit: number };
@@ -384,9 +425,12 @@ export type DashboardRealtimeEvent =
   | { kind: "topic-content-changed"; occurredAt: IsoDateTime; topicId?: string }
   | { kind: "student-progress-changed"; occurredAt: IsoDateTime; studentId: string; topicId?: string }
   | { kind: "student-deadlines-changed"; occurredAt: IsoDateTime; studentId: string; topicId?: string }
-  | { kind: "lesson-activity"; occurredAt: IsoDateTime; lessonId: string; teacherId: string; studentId?: string };
+  /** `teacherId` = primary leader; null = open lesson without a leader (only DEVELOPER receives it). Co-leaders receive it too. */
+  | { kind: "lesson-activity"; occurredAt: IsoDateTime; lessonId: string; teacherId: string | null; studentId?: string }
+  /** The open-lesson schedule changed (no personal data) — delivered to every role. */
+  | { kind: "schedule-changed"; occurredAt: IsoDateTime; lessonId?: string };
 
-/** What a `subscribeRealtime` listener receives: the five event kinds, never `connected`. */
+/** What a `subscribeRealtime` listener receives: the six event kinds, never `connected`. */
 export type RealtimeEvent = Exclude<DashboardRealtimeEvent, { kind: "connected" }>;
 
 export type RealtimeConnectionState =

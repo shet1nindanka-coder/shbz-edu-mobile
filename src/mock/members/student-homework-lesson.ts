@@ -35,6 +35,7 @@ import type {
   LessonParticipant,
   LessonSubmissionDto,
   Locale,
+  SolutionCheckStatus,
   SolutionVerdict,
   StudentCheckDto,
   StudentCheckResultDto,
@@ -45,11 +46,22 @@ import type {
 import { AI_QUEUES, LIMITS, RETRY_AFTER_SECONDS } from "@/api/types";
 import { allowedPhotoExtensions } from "@/domain/files";
 import { homeworkAttentionRank, sortHomeworksByAttention, type AttentionHomework } from "@/domain/homework-attention";
+import { buildHomeworkPhotoGallery } from "@/domain/homework-photos";
+import { lessonClosesAt } from "@/domain/lesson-status";
 import { LESSON_SUBMISSION_MAX_PHOTOS, canSubmitLessonItem, decideAutoLessonResult, isExtraPartUnlocked, isLessonItemClosed } from "@/domain/lesson-live";
 import { DAY_MS, MINUTE_MS } from "@/domain/moscow-time";
 import { compareHomeworkNumbers, normalizeHomeworkNumber } from "@/domain/numbers";
 import { classifySolutionCheckError } from "@/domain/solution-check-error-text";
 import { selectCompletedCheckIdsToPrune } from "@/domain/solution-check-history";
+import {
+  MAX_DECODED_PIXELS,
+  classifySolutionFile,
+  isServerConvertible,
+  readImageSize,
+  safeSolutionFileName,
+  solutionFileExtension,
+  toJpegFileName,
+} from "@/domain/solution-photo-format";
 import { normalizeCheckResultsByConfidence, type ParsedCheckResult } from "@/domain/solution-check-parse";
 import { toStudentFacingResult } from "@/domain/solution-check-student-view";
 import {
@@ -96,7 +108,8 @@ const RAW_ERRORS = {
 } as const;
 
 /** A picked photo after the metadata checks: trimmed name, MIME type of the extension. */
-type ValidatedPhoto = { uri: string; originalName: string; mimeType: string; size: number };
+/** `converted` — a server-convertible image (HEIC, WEBP…) the mock "converted" to JPEG: its bytes are not a JPEG. */
+type ValidatedPhoto = { uri: string; originalName: string; mimeType: string; size: number; converted: boolean };
 
 /** A number of a homework with the student's own state. */
 type HomeworkNumberView = { number: TopicHomeworkNumber; status: HomeworkNumberStatus | null; note: string };
@@ -183,7 +196,13 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
   const checkPhotoBytes = (photos: readonly ValidatedPhoto[], contents: readonly (Uint8Array | null)[]): void => {
     photos.forEach((photo, index) => {
       const bytes = contents[index];
-      if (!bytes) return;
+      if (!bytes || photo.converted) return;
+      // A ready PNG / JPEG whose header declares a frame over 60 Mpx is refused before any decoding.
+      const frame = readImageSize(bytes);
+      if (frame && frame.width * frame.height > MAX_DECODED_PIXELS) {
+        const name = photo.originalName;
+        errors.fail({ status: 400, code: "uploadRejected", message: (dict) => dict.apiStudent.upload.photoTooManyPixels, params: { name } });
+      }
       try {
         validateUploadedBytes(bytes, photo.originalName, photo.mimeType, photo.size, ctx.locale());
       } catch (error) {
@@ -222,17 +241,41 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
     }
 
     return picked.map((file) => {
+      // The site's `assertAcceptableSolutionFile` + `normalizeSolutionUpload` (lib/solution-photo-convert.ts,
+      // 91-sync-shell §2.8): PNG / JPEG pass, server-convertible images become JPEG, anything else is refused.
+      const kind = classifySolutionFile(file.name, file.mimeType);
+      const storable = kind === "jpeg" || kind === "png";
+      if (!storable && !isServerConvertible(file.name)) {
+        const name = file.name;
+        return errors.fail({
+          status: 400,
+          code: "uploadUnsupportedType",
+          message: (dict) => dict.apiStudent.upload.unsupportedSolutionFile,
+          params: { name },
+        });
+      }
+      // [MOBILE] The mock has no image decoder: a convertible file is "converted" by its name and type only.
+      let name = safeSolutionFileName(file.name);
+      let mimeType = file.mimeType;
+      if (!storable) {
+        name = toJpegFileName(file.name);
+        mimeType = "image/jpeg";
+      } else if (!allowedPhotoExtensions.includes(solutionFileExtension(file.name))) {
+        // «photo.jfif» or a file without an extension: the content is fine, only the name changes.
+        name = kind === "png" ? toJpegFileName(file.name).replace(/\.jpg$/, ".png") : toJpegFileName(file.name);
+        mimeType = kind === "png" ? "image/png" : "image/jpeg";
+      }
       let metadata: ReturnType<typeof validateUploadMetadata>;
       try {
-        metadata = validateUploadMetadata(file.name, file.mimeType, file.size, ctx.locale());
+        metadata = validateUploadMetadata(name, mimeType, file.size, ctx.locale());
       } catch (error) {
         throw uploadMetadataError(error);
       }
-      // A valid .pdf / .docx gets this far: solution photos are images only.
+      // `assertStorableSolutionPhoto`: only PNG / JPEG reach the storage.
       if (!allowedPhotoExtensions.includes(metadata.extension)) {
         return errors.fail({ status: 400, code: "uploadUnsupportedType", message: (dict) => dict.apiStudent.upload.onlyPngOrJpg });
       }
-      return { uri: file.uri, originalName: metadata.originalName, mimeType: metadata.mimeType, size: file.size };
+      return { uri: file.uri, originalName: metadata.originalName, mimeType: metadata.mimeType, size: file.size, converted: !storable };
     });
   };
 
@@ -304,6 +347,31 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
     latestCheck: view.latestCheck ? { status: view.latestCheck.status, results: q.checkResults(view.latestCheck.id).map((result) => ({ verdict: result.verdict })) } : null,
   });
 
+  const homeworkTopicTitles = (assignment: HomeworkAssignment) => {
+    const { mainTopicTitle, topicTitle } = q.homeworkTopics(assignment);
+    return { mainTopicTitle, topicTitle };
+  };
+
+  /** Batches already sent for a check, newest first (the student's «Уже отправлены на проверку»). */
+  const photoGallery = (assignmentId: string) => {
+    const rows = q.homeworkChecks(assignmentId).flatMap((check) =>
+      q.checkPhotos(check.id).flatMap((photo) => {
+        const file = store.files.get(photo.fileId);
+        return file ? [{ fileId: file.id, originalName: file.originalName, checkId: check.id, checkCreatedAt: check.createdAt, checkStatus: check.status }] : [];
+      }),
+    );
+    const gallery = buildHomeworkPhotoGallery([], rows);
+    return {
+      checked: gallery.checked.map((batch) => ({
+        checkId: batch.checkId,
+        sentAt: batch.sentAt,
+        status: batch.status as SolutionCheckStatus,
+        photos: batch.photos.map((photo) => ({ fileId: photo.fileId, originalName: photo.originalName })),
+      })),
+      total: gallery.total,
+    };
+  };
+
   const homeworkView = (assignment: HomeworkAssignment, now: number): HomeworkView => {
     const numbers = homeworkNumberViews(assignment);
     const latestCheck = q.latestHomeworkCheck(assignment.id);
@@ -317,7 +385,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
         title: assignment.title,
         orderInTopic: q.homeworkOrderInTopic(assignment),
         topicId: assignment.topicId,
-        topicTitle: q.topic(assignment.topicId)?.title ?? "",
+        ...homeworkTopicTitles(assignment),
         deadlineAt: assignment.deadlineAt,
         createdAt: assignment.createdAt,
         totalNumbers: numbers.length,
@@ -775,11 +843,12 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
     return {
       lessonId: lesson.id,
       title: lesson.title,
-      groupName: q.group(lesson.groupId)?.name ?? null,
       startsAt,
       durationMinutes: lesson.durationMinutes,
       // The schedule, never `finishedAt`: an early finish is observed through the `/state` poll (A.8 item 2).
       endsAt: new Date(Date.parse(startsAt) + Math.max(0, lesson.durationMinutes) * MINUTE_MS).toISOString(),
+      // Submissions are accepted until the end + 20 min (or the early finish).
+      closesAt: (lessonClosesAt(lesson) ?? new Date(Date.parse(startsAt) + Math.max(0, lesson.durationMinutes) * MINUTE_MS)).toISOString(),
       joinedAt: participant.joinedAt,
       items,
     };
@@ -818,6 +887,8 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       const numbers: StudentHomeworkNumberDto[] = view.numbers.map((entry) => ({
         homeworkNumberId: entry.number.id,
         number: entry.number.number,
+        topicId: entry.number.topicId,
+        topicTitle: q.topic(entry.number.topicId)?.title ?? "",
         conditionLatex: entry.number.conditionLatex,
         status: entry.status,
         note: entry.note,
@@ -834,6 +905,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
           photos: attachedPhotos(assignment.id),
           latestCheck: view.latestCheck ? checkDto(view.latestCheck) : null,
           numbers,
+          photoGallery: photoGallery(assignment.id),
         },
       };
     },
@@ -1005,9 +1077,10 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
               title: upcoming.lesson.title,
               startsAt: upcoming.startsAtIso,
               durationMinutes: upcoming.lesson.durationMinutes,
-              groupName: q.group(upcoming.lesson.groupId)?.name ?? null,
             }
           : null,
+        // SYNC-TODO(student): the newest PENDING join request of an open lesson (91-sync-student §3.3).
+        pendingJoinRequest: null,
       };
     },
 
@@ -1138,6 +1211,14 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       // Valid in any status: FINISHED (the schedule ran out or the teacher finished early) ends the live screen.
       const status = q.lessonStatus(lesson);
       return { serverNow: ctx.nowIso(), status, items: lessonItemStates(views, status) };
+    },
+
+    async downloadHomeworkPdf(assignmentId) {
+      const user = auth.requireStudent();
+      ctx.guard.ownHomework(user, assignmentId);
+      // SYNC-TODO(student): tasks-only PDF of an own homework (`/student/homeworks/{id}/pdf`, 91-sync-student §2.6);
+      // `format: "html"` fallback after `503 pdfRendererUnavailable`.
+      throw errors.notImplemented("studentWork.downloadHomeworkPdf");
     },
   };
 }

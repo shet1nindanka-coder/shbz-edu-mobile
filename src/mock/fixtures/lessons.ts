@@ -7,7 +7,7 @@ import type { AttendanceStatus, IsoDateTime, LessonItemResult, LessonPlanParams 
 import { MINUTE_MS } from "@/domain/moscow-time";
 
 import type { FixtureBuilder, ItemSpec, ParticipantSpec } from "./builder";
-import { GROUP, TOPIC, USER } from "./ids";
+import { TOPIC, USER } from "./ids";
 
 const SUMMARY_REVIEW = "Идём от закреплённых номеров к новым: два повторения, затем три задачи текущей темы.";
 const SUMMARY_WARMUP = "Разминка по прошлой теме, затем новые номера с нарастающей сложностью.";
@@ -76,7 +76,7 @@ export function addLessons(b: FixtureBuilder): void {
       id: "les_early",
       title,
       teacherId: USER.anna,
-      groupId: GROUP.g8a,
+      isOpen: true,
       status: "FINISHED",
       startsAt,
       durationMinutes: 90,
@@ -121,7 +121,7 @@ export function addLessons(b: FixtureBuilder): void {
       id: lesson.id,
       title,
       teacherId: USER.anna,
-      groupId: GROUP.g8a,
+      isOpen: true,
       status: "FINISHED",
       startsAt,
       durationMinutes: 60,
@@ -220,7 +220,7 @@ export function addLessons(b: FixtureBuilder): void {
       id: "les_g_unfinalized",
       title,
       teacherId: USER.anna,
-      groupId: GROUP.g8a,
+      isOpen: true,
       status: "PLANNED",
       startsAt,
       durationMinutes: 60,
@@ -271,7 +271,15 @@ export function addLessons(b: FixtureBuilder): void {
       id: "les_live",
       title,
       teacherId: USER.anna,
-      groupId: GROUP.g8a,
+      isOpen: true,
+      capacity: 8,
+      // Игорь co-leads: he gets the lesson's realtime and the same board rights.
+      coTeacherIds: [USER.igor],
+      // Started → students ask to join: Мария waits for the decision, Егор was declined.
+      joinRequests: [
+        { studentId: USER.maria, status: "PENDING", at: b.rel(-6 * MINUTE_MS) },
+        { studentId: USER.egor, status: "DECLINED", at: b.rel(-12 * MINUTE_MS), decidedAt: b.rel(-10 * MINUTE_MS) },
+      ],
       status: "PLANNED",
       startsAt,
       durationMinutes: 90,
@@ -374,7 +382,7 @@ export function addLessons(b: FixtureBuilder): void {
     b.add("jobs", { id: "job_les_live_polina_finish", kind: "lessonSubmission.finish", refId: polinaSubmission, state: "waiting", delayMs: 8000, dueAt: null, payload: {}, createdAt: b.t0 });
   }
 
-  // ── les_dasha_soon — starts 3 minutes after the seed, 30 minutes long (the student watches it begin).
+  // ── les_dasha_soon — starts 10 minutes after the seed, 30 minutes long (the student watches it begin).
   {
     const createdAt = b.at(-1, 12);
     const title = "Индивидуальное · Системы уравнений";
@@ -383,7 +391,8 @@ export function addLessons(b: FixtureBuilder): void {
       title,
       teacherId: USER.anna,
       status: "PLANNED",
-      startsAt: b.rel(3 * MINUTE_MS),
+      // Entry opens 5 minutes before: waiting → entry at +5 min → live at +10 min.
+      startsAt: b.rel(10 * MINUTE_MS),
       durationMinutes: 30,
       planParams: lessonParams(title, 30, [TOPIC.systems]),
       createdAt,
@@ -392,6 +401,9 @@ export function addLessons(b: FixtureBuilder): void {
           studentId: USER.dasha,
           planGeneratedAt: b.plusMinutes(createdAt, 0.1),
           planSummary: SUMMARY_REVIEW,
+          // The last «Изменить по просьбе» changed nothing: the set stays, the error shows on the card.
+          planParams: { topicIds: [], teacherNote: "убери 000000", edit: true },
+          planError: "plan-error:editNoChanges",
           items: [
             { n: "401", reason: "NEW", minutes: 8 },
             { n: "402", reason: "NEW", minutes: 8 },
@@ -412,7 +424,7 @@ export function addLessons(b: FixtureBuilder): void {
       id: "les_tomorrow_group",
       title,
       teacherId: USER.anna,
-      groupId: GROUP.g8a,
+      isOpen: true,
       startsAt: b.at(1, 17),
       durationMinutes: 60,
       planParams: lessonParams(title, 60, [TOPIC.systems, TOPIC.linear], "Повторить перенос слагаемых перед системами."),
@@ -449,12 +461,13 @@ export function addLessons(b: FixtureBuilder): void {
   // ── les_unscheduled — no time, auto title, three failed participants (two codes and the frozen legacy sentence).
   {
     const createdAt = b.at(-3, 14);
-    const title = b.lessonAutoTitle(createdAt);
+    // A legacy multi-student lesson (former group lesson without a time): auto title «Математика».
+    const title = b.lessonAutoTitle(null);
     b.lesson({
       id: "les_unscheduled",
       title,
+      autoTitle: true,
       teacherId: USER.anna,
-      groupId: GROUP.g8a,
       startsAt: null,
       durationMinutes: 60,
       planParams: lessonParams("", 60, [TOPIC.quadratic]),
@@ -475,7 +488,6 @@ export function addLessons(b: FixtureBuilder): void {
       id: "les_ai_off",
       title,
       teacherId: USER.anna,
-      groupId: GROUP.g8a,
       startsAt: null,
       durationMinutes: 60,
       planParams: lessonParams(title, 60, [TOPIC.word]),
@@ -542,6 +554,9 @@ export function addLessons(b: FixtureBuilder): void {
           speed: 6,
           planGeneratedAt: createdAt,
           planSummary: null,
+          // «Добавить 3» on a full set: refused, the set stays (append retry).
+          planParams: { topicIds: [], teacherNote: "логарифмы", addCount: 3 },
+          planError: "plan-error:setFull",
           items: ["505", "506", "507", "508"].map((n) => ({ n, reason: "NEW" as const, comment: null, minutes: null })),
         },
       ],
@@ -556,7 +571,7 @@ export function addLessons(b: FixtureBuilder): void {
       id: "les_igor_1",
       title,
       teacherId: USER.igor,
-      groupId: GROUP.g10b,
+      isOpen: true,
       startsAt: b.at(2, 15),
       durationMinutes: 60,
       planParams: lessonParams(title, 60, [TOPIC.derivative]),
@@ -585,4 +600,106 @@ export function addLessons(b: FixtureBuilder): void {
       ],
     });
   }
+
+  addOpenLessons(b);
+  addSharedStudentLessons(b);
+}
+
+/**
+ * Open lessons of the schedule (91-sync-student §3.6 and 91-sync-lessons §3.4, reconciled in 92): every sign-up
+ * state a student sees and every lead state a teacher sees. Sets are empty and "ready" (`planGeneratedAt`
+ * set): the leader composes them on the board before the lesson.
+ */
+function addOpenLessons(b: FixtureBuilder): void {
+  const ready = (studentId: string, createdAt: string) => ({ studentId, planGeneratedAt: createdAt, items: [] });
+  const open = (spec: {
+    id: string;
+    teacherId: string | null;
+    startsAt: string;
+    capacity: number | null;
+    studentIds: string[];
+    coTeacherIds?: string[];
+    durationMinutes?: number;
+    results?: boolean;
+  }) => {
+    const createdAt = b.at(-3, 10);
+    b.lesson({
+      id: spec.id,
+      title: b.lessonAutoTitle(spec.startsAt),
+      autoTitle: true,
+      teacherId: spec.teacherId,
+      isOpen: true,
+      capacity: spec.capacity,
+      coTeacherIds: spec.coTeacherIds,
+      // Past open lessons were closed by the lazy finalisation long ago.
+      status: Date.parse(spec.startsAt) < b.t0 ? "FINISHED" : "PLANNED",
+      startsAt: spec.startsAt,
+      durationMinutes: spec.durationMinutes ?? 60,
+      // Open lessons carry no topics: students come with different levels, each gets his own numbers.
+      planParams: { title: "", durationMinutes: spec.durationMinutes ?? 60, topicIds: [], teacherNote: "" },
+      createdAt,
+      participants: spec.studentIds.map((studentId) =>
+        spec.results
+          ? { studentId, attendance: "PRESENT" as const, joinedAt: b.plusMinutes(spec.startsAt, 1), planGeneratedAt: createdAt, items: resultItems(["112", "113"], [], "SP").map((item) => ({ ...item, mirror: false })) }
+          : Date.parse(spec.startsAt) < b.t0
+            ? // Closed without any activity: the lazy finalisation marked the student absent.
+              { ...ready(studentId, createdAt), attendance: "ABSENT" as const }
+            : ready(studentId, createdAt),
+      ),
+    });
+  };
+
+  // Seats free: «Занято 3 из 10»; Анна leads (lead state `release`), Илья may sign up.
+  open({ id: "les_open_avail", teacherId: USER.anna, startsAt: b.at(2, 18), capacity: 10, studentIds: [USER.maria, USER.artem, USER.egor] });
+  // Full: Игорь leads (Анна may «Вести тоже»).
+  open({ id: "les_open_full", teacherId: USER.igor, startsAt: b.at(3, 18), capacity: 2, studentIds: [USER.sofia, USER.egor] });
+  // Few seats left («Осталось мест: 2»), two leaders («Ведут: …»).
+  open({ id: "les_open_few", teacherId: USER.anna, coTeacherIds: [USER.igor], startsAt: b.at(3, 16), capacity: 6, studentIds: [USER.artem, USER.polina, USER.kirill, USER.sofia] });
+  // Илья is signed up (cancel; next-up countdown).
+  open({ id: "les_open_mine", teacherId: USER.anna, startsAt: b.at(1, 18), capacity: 10, studentIds: [USER.ilya] });
+  // Nobody leads it yet (created by the developer): «Ведущий пока не назначен», lead state `claim`; unlimited seats.
+  open({ id: "les_open_free", teacherId: null, startsAt: b.at(4, 17), capacity: null, studentIds: [USER.artem, USER.egor] });
+  // Past, Илья took part (results kept off the statuses): `locked` in the calendar.
+  open({ id: "les_open_past", teacherId: USER.anna, startsAt: b.at(-3, 18), capacity: 10, studentIds: [USER.ilya, USER.polina], results: true });
+  // Past, Илья was not there: `closed`.
+  open({ id: "les_open_closed", teacherId: USER.igor, startsAt: b.at(-2, 18), capacity: 10, studentIds: [USER.sofia] });
+}
+
+/**
+ * Students are shared (92 R1): a teacher's home and calls focus = favourites ∪ students of his lessons in the
+ * next 7 days. Анна teaches Софья (Игорь's favourite) tomorrow; Игорь teaches Илья in 3 days. A lesson whose
+ * teacher was deleted keeps `teacherId: null` (developer only).
+ */
+function addSharedStudentLessons(b: FixtureBuilder): void {
+  const createdAt = b.at(-1, 12);
+  b.lesson({
+    id: "les_anna_sofia",
+    title: "Индивидуальное · Производная",
+    teacherId: USER.anna,
+    startsAt: b.at(1, 15),
+    durationMinutes: 60,
+    planParams: lessonParams("Индивидуальное · Производная", 60, [TOPIC.derivative]),
+    createdAt,
+    participants: [{ studentId: USER.sofia, speed: 7, planGeneratedAt: b.plusMinutes(createdAt, 0.1), planSummary: SUMMARY_REVIEW, items: plannedItems(["301", "302", "305"], ["308"]) }],
+  });
+  b.lesson({
+    id: "les_igor_ilya",
+    title: "Индивидуальное · Логарифмы",
+    teacherId: USER.igor,
+    startsAt: b.at(3, 15),
+    durationMinutes: 60,
+    planParams: lessonParams("Индивидуальное · Логарифмы", 60, [TOPIC.log]),
+    createdAt,
+    participants: [{ studentId: USER.ilya, speed: 6, planGeneratedAt: b.plusMinutes(createdAt, 0.1), planSummary: SUMMARY_WARMUP, items: plannedItems(["010205", "010206"], []) }],
+  });
+  b.lesson({
+    id: "les_orphan",
+    title: "Индивидуальное · Текстовые задачи",
+    teacherId: null,
+    startsAt: b.at(5, 15),
+    durationMinutes: 60,
+    planParams: lessonParams("Индивидуальное · Текстовые задачи", 60, [TOPIC.word]),
+    createdAt: b.at(-10, 12),
+    participants: [{ studentId: USER.orphan, planGeneratedAt: b.at(-10, 12), items: plannedItems(["505", "506"], []) }],
+  });
 }

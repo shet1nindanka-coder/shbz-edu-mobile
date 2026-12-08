@@ -1,5 +1,5 @@
 /**
- * `MockContext` — everything a mock `ApiClient` member needs, built once per client and shared by all nine
+ * `MockContext` — everything a mock `ApiClient` member needs, built once per client and shared by all ten
  * members (one store, one emitter, one limiter — docs/spec/90-addendum-5.md B.6 rule 2).
  *
  * A member is a factory `create<Member>(ctx): <MemberInterface>` in `src/mock/members/`. Its methods are
@@ -52,21 +52,23 @@ export interface MockCascade {
   /** A student with statuses, progress events, notifications, profile, homeworks, lesson participations, parent calls, sessions. */
   deleteStudent(studentId: string): void;
   /**
-   * A teacher: groups and lessons / drafts cascade, students stay with `teacherId = null` (transfer them
-   * first), calls keep the row with `teacherId = null`. False (nothing deleted) while the teacher owns uploads.
+   * A teacher (91-sync-developer C2): lessons pass to the earliest co-leader or stay with `teacherId = null`,
+   * uploads pass to `heirId` (the acting developer), favorites / co-teacher rows / sessions go, calls and
+   * `issuedById` → null. Returns `releasedLessons` (lessons left without a leader).
    */
-  deleteTeacher(teacherId: string): boolean;
-  /** A topic with its numbers and homework assignments; `Lesson.topicId` → null. Returns the number of files removed. */
+  deleteTeacher(teacherId: string, heirId: string): number;
+  /**
+   * A topic with its numbers; homeworks holding only its numbers are deleted, mixed ones get a new main topic;
+   * `Lesson.topicId` → null. Returns the number of files removed.
+   */
   deleteTopic(topicId: string): number;
   /** One number: statuses, progress events, homework links, lesson items, check results. */
   deleteNumber(homeworkNumberId: string): void;
-  /** A group: members' `groupId` → null, `Lesson.groupId` → null. */
-  deleteGroup(groupId: string): void;
   /** A homework with numbers, attached photos and checks. Recompute the mirrored deadlines afterwards (`ctx.homework.recomputeDeadlines`). */
   deleteHomework(assignmentId: string): void;
   /** One homework check with its results and snapshot photos. */
   deleteHomeworkCheck(checkId: string): void;
-  /** A lesson or a homework draft with its participants, items and submissions. */
+  /** A lesson or a homework draft with its participants, items, submissions, co-leaders and join requests. */
   deleteLesson(lessonId: string): void;
   /** One participant with items and submissions. */
   deleteParticipant(participantId: string): void;
@@ -95,8 +97,8 @@ export interface MockSwitches {
 export interface MockDocuments {
   /**
    * "Downloads" a generated document: resolves to a local file URI of the bundled sample (through the
-   * `materializeDocument` option of the client) — what `downloadStudentReport` / `downloadGroupAttendancePdf`
-   * put into `DownloadedFile.uri`. `fileName` is the name the server would send (e.g. `"otchet-ilya.pdf"`).
+   * `materializeDocument` option of the client) — what `downloadStudentReport` / the homework PDFs / the journal
+   * export put into `DownloadedFile.uri`. `fileName` is the name the server would send (e.g. `"otchet-ilya.pdf"`).
    */
   download(kind: MockDocumentKind, fileName: string): Promise<string>;
   /**
@@ -109,9 +111,9 @@ export interface MockDocuments {
 export interface MockContext extends MockCore {
   /** Sessions and role checks: `requireUser(roles?)`, `requireStudent()`, `requireStaff()`, `requireDeveloper()`. */
   readonly auth: MockAuth;
-  /** Ownership guards (foreign resource → 404): `student`, `group`, `lesson`, `participant`, `ownHomework`, `topic`, … */
+  /** Access guards (foreign resource → 404): `student`, `lesson` (led or co-led), `participant`, `ownHomework`, `topic`, … */
   readonly guard: MockGuards;
-  /** Read helpers ("joins") with the site's ordering: students of a teacher, numbers of a topic, items of a participant, … */
+  /** Read helpers ("joins") with the site's ordering: favorites, focus set, leaders, numbers of a topic, items of a participant, … */
   readonly q: MockQueries;
   /** Rate limits and AI budgets: `enforce(scope)`, `consumeBudget(scope)`, `releaseBudget(scope)`. */
   readonly limits: MockLimiter;
@@ -137,6 +139,11 @@ export interface MockContext extends MockCore {
   readonly realtime: MockRealtime;
   /** Publishes the realtime event the site publishes for a mutation (01 §5.3). Shorthand for `realtime.publish`. */
   emit(event: RealtimeEventInput): void;
+  /**
+   * The site's `announceScheduleChange`: publishes `schedule-changed` (every role) after any change of the
+   * open-lesson schedule — create, delete, reschedule, signup, cancel, lead, leaders, join decisions.
+   */
+  announceScheduleChange(lessonId?: string): void;
   /** Delete cascades bound to the store. */
   readonly cascade: MockCascade;
   /** Demo-screen switches. */
@@ -192,6 +199,7 @@ export function createMockContext(input: CreateMockContextInput): MockContext {
     auth: liveAuth,
     limits,
     isOnline: input.isOnline,
+    focusStudentIds: (viewer) => q.focusStudentIds(viewer),
     takeForcedHandshakeError() {
       const forced = store.controls.forceNextError;
       if (!forced || forced.method !== "shell.subscribeRealtime") return null;
@@ -240,12 +248,12 @@ export function createMockContext(input: CreateMockContextInput): MockContext {
     lessons,
     realtime,
     emit,
+    announceScheduleChange: (lessonId) => emit(lessonId ? { kind: "schedule-changed", lessonId } : { kind: "schedule-changed" }),
     cascade: {
       deleteStudent: (studentId) => reportingRemovedFiles(() => cascade.deleteStudent(store, studentId)),
-      deleteTeacher: (teacherId) => reportingRemovedFiles(() => cascade.deleteTeacher(store, teacherId, core.nowIso())),
+      deleteTeacher: (teacherId, heirId) => reportingRemovedFiles(() => cascade.deleteTeacher(store, teacherId, heirId, core.nowIso())),
       deleteTopic: (topicId) => reportingRemovedFiles(() => cascade.deleteTopic(store, topicId, core.nowIso())),
       deleteNumber: (homeworkNumberId) => reportingRemovedFiles(() => cascade.deleteNumber(store, homeworkNumberId)),
-      deleteGroup: (groupId) => reportingRemovedFiles(() => cascade.deleteGroup(store, groupId, core.nowIso())),
       deleteHomework: (assignmentId) => reportingRemovedFiles(() => cascade.deleteHomeworkAssignment(store, assignmentId)),
       deleteHomeworkCheck: (checkId) => reportingRemovedFiles(() => cascade.deleteHomeworkCheck(store, checkId)),
       deleteLesson: (lessonId) => reportingRemovedFiles(() => cascade.deleteLesson(store, lessonId)),

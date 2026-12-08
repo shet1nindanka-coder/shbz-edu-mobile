@@ -9,13 +9,14 @@ const ru = {
     overview: "Обзор",
     lesson: "Урок",
     homeworks: "Домашние задания",
-    deadlines: "Дедлайны",
+    deadlines: "Расписание",
     theory: "Теория",
     info: "Баллы",
     topics: "Темы",
     students: "Ученики",
-    groups: "Группы",
     lessons: "Занятия",
+    schedule: "Расписание",
+    journal: "Журнал",
     calls: "Звонки",
     accounts: "Аккаунты",
     statistics: "Статистика",
@@ -23,6 +24,11 @@ const ru = {
     settings: "Настройки",
     profile: "Профиль",
     more: "Ещё"
+  },
+  // A section of the site sync that is not built in the app yet (SyncPlaceholderScreen).
+  placeholder: {
+    title: "Раздел скоро появится",
+    hint: "Он уже есть на сайте — в приложение мы его переносим."
   },
   nav: {
     // Label of the teacher's fifth tab, lower-case like the site's section names.
@@ -110,8 +116,7 @@ const ru = {
     homeworkBody: "{homework} · {topic} — сдать до {deadline}",
     lessonSoonTitle: "Урок через 10 минут",
     lessonStartTitle: "Урок начался",
-    lessonBody: "{title}",
-    lessonBodyWithGroup: "{title} · {group}"
+    lessonBody: "{title}"
   },
   demo: {
     title: "Демо-данные",
@@ -127,13 +132,14 @@ const en: typeof ru = {
     overview: "Overview",
     lesson: "Lesson",
     homeworks: "Homework",
-    deadlines: "Deadlines",
+    deadlines: "Schedule",
     theory: "Theory",
     info: "General info",
     topics: "Topics",
     students: "Students",
-    groups: "Groups",
     lessons: "Lessons",
+    schedule: "Schedule",
+    journal: "Log",
     calls: "Calls",
     accounts: "Accounts",
     statistics: "Statistics",
@@ -141,6 +147,10 @@ const en: typeof ru = {
     settings: "Settings",
     profile: "Profile",
     more: "More"
+  },
+  placeholder: {
+    title: "This section is coming soon",
+    hint: "It is already on the website; we are bringing it to the app."
   },
   nav: {
     more: "more",
@@ -222,8 +232,7 @@ const en: typeof ru = {
     homeworkBody: "{homework} · {topic} — due {deadline}",
     lessonSoonTitle: "Lesson in 10 minutes",
     lessonStartTitle: "The lesson has started",
-    lessonBody: "{title}",
-    lessonBodyWithGroup: "{title} · {group}"
+    lessonBody: "{title}"
   },
   demo: {
     title: "Demo data",

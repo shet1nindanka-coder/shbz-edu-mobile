@@ -1,8 +1,9 @@
-// Ported from the site (lib/notification-text.ts). [MOBILE] The deadline inside a notification text is
-// printed in Moscow time through ./dates (the site formats it with `Intl.DateTimeFormat` on the server,
-// whose process zone is Europe/Moscow) — same string, independent of the device zone.
+// Ported 1:1 from the site (lib/notification-text.ts) — only the imports differ. [MOBILE] Dates inside a
+// text are formatted with the dates.ts tables in a `DisplayZone` (the reader's device zone by default)
+// instead of `Intl` with an IANA zone name.
 import { DEFAULT_LOCALE, format, type Locale } from "@/lib/i18n";
-import { formatMsk } from "@/domain/dates";
+import { formatInZone } from "@/domain/dates";
+import { DEVICE_ZONE, type DisplayZone } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
 
 /*
@@ -24,6 +25,7 @@ export const NOTIFICATION_TYPES = {
   homeworkAssigned: "homework-assigned",
   homeworkChecked: "homework-checked",
   parentCall: "parent_call_due",
+  lessonCancelled: "lesson-cancelled",
   devErrors: "dev_errors",
   devBudgetWarn: "dev_ai_budget_warn",
   devBudgetOut: "dev_ai_budget_out",
@@ -40,14 +42,15 @@ function num(value: unknown) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function formatDeadline(value: unknown, locale: Locale) {
+function formatDeadline(value: unknown, locale: Locale, zone: DisplayZone) {
   const date = typeof value === "string" ? new Date(value) : null;
 
   if (!date || Number.isNaN(date.getTime())) {
     return str(value);
   }
 
-  return formatMsk(date, "dayMonthTime", locale) ?? str(value);
+  // [MOBILE] `day numeric, month long, hour, minute` = the dates.ts style "dayMonthTime".
+  return formatInZone(date, "dayMonthTime", locale, zone) ?? str(value);
 }
 
 export function sanitizeNotificationParams(params: unknown): NotificationParams | null {
@@ -67,7 +70,16 @@ export function sanitizeNotificationParams(params: unknown): NotificationParams 
 }
 
 /** Собирает title/body по типу и параметрам; null — тип без шаблона или параметры не разобрать. */
-export function renderNotificationText(type: string, rawParams: unknown, locale: Locale = DEFAULT_LOCALE): NotificationText | null {
+/**
+ * timeZone — пояс читателя (lib/time-zone.ts): срок и время занятия в тексте показываются по
+ * его часам. Русский снимок при создании уведомления пишется в поясе по умолчанию.
+ */
+export function renderNotificationText(
+  type: string,
+  rawParams: unknown,
+  locale: Locale = DEFAULT_LOCALE,
+  zone: DisplayZone = DEVICE_ZONE
+): NotificationText | null {
   const params = sanitizeNotificationParams(rawParams);
 
   if (!params) {
@@ -77,15 +89,44 @@ export function renderNotificationText(type: string, rawParams: unknown, locale:
   const t = getDictionary(locale).notifications;
 
   switch (type) {
+    case NOTIFICATION_TYPES.lessonCancelled:
+      return {
+        title: format(t.lessonCancelled.title, { title: str(params.title) }),
+        body: format(t.lessonCancelled.body, { date: formatDeadline(params.startsAt, locale, zone) })
+      };
     case NOTIFICATION_TYPES.homeworkAssigned: {
       const topic = str(params.topic, t.homeworkAssigned.fallbackTopic);
+
+      // Учитель изменил уже выданное ДЗ (правка ИИ по просьбе): что добавлено и что убрано.
+      if (params.variant === "edited") {
+        const editedTitle = num(params.topicCount) > 1 ? t.homeworkAssigned.titleEditedMany : t.homeworkAssigned.titleEdited;
+        const counts = { added: num(params.added), removed: num(params.removed) };
+
+        return {
+          title: format(editedTitle, { topic }),
+          body:
+            typeof params.deadlineAt === "string"
+              ? format(t.homeworkAssigned.bodyEdited, {
+                  ...counts,
+                  deadline: formatDeadline(params.deadlineAt, locale, zone)
+                })
+              : format(t.homeworkAssigned.bodyEditedNoDeadline, counts)
+        };
+      }
+
       const count = num(params.count);
-      const title = params.variant === "deadline" ? t.homeworkAssigned.titleDeadline : t.homeworkAssigned.titleAssigned;
+      // В ДЗ бывает несколько тем: тогда «по темам: A, B» вместо «по теме «A»».
+      const title =
+        params.variant === "deadline"
+          ? t.homeworkAssigned.titleDeadline
+          : num(params.topicCount) > 1
+            ? t.homeworkAssigned.titleAssignedMany
+            : t.homeworkAssigned.titleAssigned;
       const bodyTemplate = count > 1 ? t.homeworkAssigned.bodyMany : t.homeworkAssigned.bodyOne;
 
       return {
         title: format(title, { topic }),
-        body: format(bodyTemplate, { numbers: str(params.numbers), deadline: formatDeadline(params.deadlineAt, locale) })
+        body: format(bodyTemplate, { numbers: str(params.numbers), deadline: formatDeadline(params.deadlineAt, locale, zone) })
       };
     }
     case NOTIFICATION_TYPES.homeworkChecked: {
@@ -158,9 +199,10 @@ export function legacyNotificationTitle(title: string, locale: Locale = DEFAULT_
 /** Текст для показа: по params на языке интерфейса, иначе как записано (заголовок — через legacy-карту). */
 export function notificationTextFor(
   row: { type: string; title: string; body: string | null; params: unknown },
-  locale: Locale = DEFAULT_LOCALE
+  locale: Locale = DEFAULT_LOCALE,
+  zone: DisplayZone = DEVICE_ZONE
 ): NotificationText {
-  const rendered = renderNotificationText(row.type, row.params, locale);
+  const rendered = renderNotificationText(row.type, row.params, locale, zone);
 
   if (rendered) {
     return rendered;

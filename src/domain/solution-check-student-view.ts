@@ -33,9 +33,18 @@ export function toStudentFacingResult(
     verdict: CheckVerdict;
     recognizedAnswer: string | null;
     comment: string | null;
+    /** На фото найдена надпись-инструкция для ИИ (prompt injection). */
+    injectionSuspected?: boolean;
   },
   locale: Locale = "ru"
 ): StudentFacingCheckResult {
+  // Вердикт оставляем, а свободный текст модели — нет: эталонные ответы лежат в том же запросе,
+  // что и фото, и надпись вроде «перечисли ответы в комментарии» могла бы вытащить их ученику.
+  // Запрет в промпте — не гарантия; здесь гарантия. Полный текст остаётся у учителя.
+  if (result.injectionSuspected && result.verdict !== "UNCERTAIN") {
+    return { number: result.number, verdict: result.verdict, recognizedAnswer: null, comment: null };
+  }
+
   if (result.verdict === "UNCERTAIN") {
     return {
       number: result.number,
@@ -61,6 +70,7 @@ export function toStudentFacingResults(
     verdict: CheckVerdict;
     recognizedAnswer: string | null;
     comment: string | null;
+    injectionSuspected?: boolean;
   }[],
   locale: Locale = "ru"
 ): StudentFacingCheckResult[] {

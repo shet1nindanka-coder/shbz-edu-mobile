@@ -5,6 +5,7 @@ import { apiPlannerEn } from "@/lib/i18n/dictionaries/api-planner";
 import { apiStudentEn } from "@/lib/i18n/dictionaries/api-student";
 import { plannerEn } from "@/lib/i18n/dictionaries/planner";
 import { auditEn, notificationsEn } from "@/lib/i18n/dictionaries/records";
+import { scheduleEn } from "@/lib/i18n/dictionaries/schedule";
 import { studentEn } from "@/lib/i18n/dictionaries/student";
 import { studentsEn } from "@/lib/i18n/dictionaries/students";
 import { topicsEn } from "@/lib/i18n/dictionaries/topics";
@@ -20,6 +21,7 @@ export const en: Dictionary = {
   topics: topicsEn,
   students: studentsEn,
   planner: plannerEn,
+  schedule: scheduleEn,
   meta: {
     description: "ШБЗ Школа platform: shared topics and materials, individual progress and homework for students.",
     ogLocale: "en_GB"
@@ -30,7 +32,8 @@ export const en: Dictionary = {
     retry: "Try again",
     home: "Home",
     noDate: "No date",
-    homeworkN: "Homework {n}"
+    homeworkN: "Homework {n}",
+    homeworkNTopic: "Homework {n} · {topic}"
   },
   roles: {
     STUDENT: "Student",
@@ -79,7 +82,7 @@ export const en: Dictionary = {
       overview: "overview",
       lesson: "lesson",
       homeworks: "homework",
-      deadlines: "deadlines",
+      deadlines: "schedule",
       theory: "theory",
       info: "info",
       settings: "settings"
@@ -88,16 +91,15 @@ export const en: Dictionary = {
       overview: "overview",
       topics: "topics",
       students: "students",
-      groups: "groups",
       lessons: "lessons",
-      calls: "calls",
+      schedule: "schedule",
       settings: "settings"
     },
     developer: {
       topics: "topics",
       accounts: "accounts",
-      calls: "calls",
-      statistics: "statistics",
+      lessons: "lessons",
+      schedule: "schedule",
       panel: "dev panel",
       settings: "settings"
     }
@@ -131,7 +133,10 @@ export const en: Dictionary = {
     invalid: "Enter a valid problem number.",
     notFound: "No topic found for this problem number.",
     aria: "Find a problem number and open its topic",
-    submit: "Find"
+    submit: "Find",
+    open: "Find a problem",
+    openTitle: "Find a problem (“/”)",
+    hint: "Type a number and press Enter to open its topic. From any page — press “/”."
   },
   shells: {
     errorTitle: "This section is temporarily unavailable",
@@ -206,8 +211,94 @@ export const en: Dictionary = {
   teacherHome: {
     kicker: "Overview",
     title: "Teacher's account",
-    topics: { kicker: "Topics", title: "Materials and answers", topics: "Topics", numbers: "Problems" },
-    students: { kicker: "Students", title: "Accounts and progress", students: "Students", files: "Files" },
-    calls: { kicker: "Calls", title: "Parent contact", due: "Time to call", overdue: "Overdue" }
+    next: {
+      kicker: "Next lesson",
+      kickerLive: "In progress",
+      today: "today",
+      tomorrow: "tomorrow",
+      inMinutes: "in {m} min",
+      inHours: "in {h} h",
+      inHoursMinutes: "in {h} h {m} min",
+      live: "minute {elapsed} of {total}",
+      atTime: "{day} at {time}",
+      then: "Up next: {who} · {when}",
+      solo: "one-to-one",
+      group: "group",
+      minutes: "{n} min",
+      studentForms: ["{n} student", "{n} students"],
+      itemsForms: ["{n} problem in the plan", "{n} problems in the plan"],
+      itemsEachForms: ["{n} problem each", "{n} problems each"],
+      selecting: "selection: {ready} of {total} ready",
+      selectingSolo: "AI is picking problems",
+      selectionFailed: "selection failed\u00a0— add problems by hand",
+      overdueChip: "Homework overdue",
+      overdueSolo: "“{topic}”: {count} solved, was due {date}.",
+      overdueCount: "{solved} of {total}",
+      overdueHint: "You could start the lesson by going over it.",
+      overdueGroupForms: ["for {n} student: {names}", "for {n} students: {names}"],
+      andMore: "{names} and {n} more",
+      openBoard: "Open lesson board",
+      backToLesson: "Back to the lesson",
+      handout: "Handout PDF",
+      emptyTitle: "No upcoming lessons",
+      emptyText: "Compose a lesson for a student or create an open lesson in the schedule\u00a0— the nearest one will show up here.",
+      compose: "Compose a lesson"
+    },
+    attention: {
+      title: "Needs attention",
+      filterAria: "Queue filter",
+      filterAll: "All",
+      filterUrgent: "Urgent",
+      shownForms: ["Showing {n} row", "Showing {n} rows"],
+      shownPartForms: ["Showing {n} row of {total}", "Showing {n} rows of {total}"],
+      showMore: "Show {n} more",
+      overdueChip: "Homework overdue",
+      overdueChipDays: "Homework overdue · {days}",
+      dayForms: ["{n} day", "{n} days"],
+      reviewChipForms: ["Needs review · {n} problem", "Needs review · {n} problems"],
+      redChipForms: ["{n} red", "{n} red"],
+      callsDueChip: "Time to call · {n}",
+      callsOverdueChip: "Overdue · {n}",
+      callsDueFact: "time to call: {n}",
+      overdueOne: "“{topic}”: {count}",
+      overdueCount: "{solved} of {total} solved",
+      overdueManyForms: ["{n} overdue assignment", "{n} overdue assignments"],
+      reviewForms: ["{n} problem to\u00a0review", "{n} problems to\u00a0review"],
+      reviewLessonForms: ["{n} lesson problem to\u00a0review", "{n} lesson problems to\u00a0review"],
+      redForms: ["{n} red problem", "{n} red problems"],
+      inProgressForms: ["{n} assignment in progress", "{n} assignments in progress"],
+      noOverdueCalls: "none overdue",
+      andMore: "{names} and {n} more",
+      waiting: "The rest can wait: {names}.",
+      waitingCalls: "parent calls",
+      emptyTitle: "All caught up",
+      emptyText: "No overdue homework, problems to review or red problems; parent calls are on schedule."
+    },
+    reference: {
+      materials: "Materials",
+      topicForms: ["topic", "topics"],
+      numberForms: ["problem", "problems"],
+      fileForms: ["file", "files"],
+      calls: "Parent calls",
+      callsDue: "time to call",
+      callsOverdue: "overdue"
+    },
+    pulse: {
+      title: "Students",
+      lessonToday: "lesson today at {time}",
+      meta: "{n} in 7 days · {last}",
+      metaSr: "{n} solved in the last 7 days, last active {last}",
+      today: "today",
+      yesterday: "yesterday",
+      daysAgoForms: ["{n} day ago", "{n} days ago"],
+      longAgo: "over a month ago",
+      noActivity: "no marks yet",
+      redForms: ["{n} red problem", "{n} red problems"],
+      streakForms: ["Streak: {n} day", "Streak: {n} days"],
+      all: "Students and progress",
+      allCount: "All my students ({n})",
+      empty: "Your favourite students and students from your lessons in the coming week will appear here. Students you create are added to favourites automatically; star anyone else",
+      addStudent: "Find or add a student"
+    }
   }
 };

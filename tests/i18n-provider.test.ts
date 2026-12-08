@@ -10,6 +10,7 @@ import { createElement, type ReactElement } from "react";
 import { I18nProvider, useI18n, type I18nProviderProps, type I18nValue } from "@/i18n/i18n-provider";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { getMobileDictionary } from "@/i18n/mobile";
+import { DEVICE_ZONE, fixedOffsetZone } from "@/domain/time-zone";
 import type { Locale } from "@/lib/i18n/locale";
 
 // `react-dom` ships no type declarations in this project; only this one function is needed.
@@ -90,6 +91,20 @@ describe("I18nProvider / useI18n", () => {
     assert.equal(value.locale, "ru");
     assert.equal(markup, "<span>Войти|Повторить</span>");
     assert.doesNotThrow(() => value.setLocale("en"));
+  });
+
+  it("serves the device display zone by default and an injected zone and epoch when given", () => {
+    const byDefault = capture(withProvider("ru")).value;
+    assert.equal(byDefault.zone, DEVICE_ZONE);
+    assert.equal(byDefault.zoneEpoch, 0);
+
+    const tokyo = fixedOffsetZone(9 * 60);
+    const injected = capture((probe) =>
+      createElement(I18nProvider, { locale: "en", onChangeLocale: () => undefined, zone: tokyo, zoneEpoch: 3 } as unknown as I18nProviderProps, probe)
+    ).value;
+    assert.equal(injected.zone, tokyo);
+    assert.equal(injected.zoneEpoch, 3);
+    assert.equal(capture((probe) => probe).value.zone, DEVICE_ZONE);
   });
 
   it("exposes the same API through the public entry", async () => {

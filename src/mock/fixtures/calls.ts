@@ -50,4 +50,6 @@ export function addCalls(b: FixtureBuilder): void {
 
   // Igor's students: Софья (created −40 d, no calls) → "due"; Егор → "ok".
   b.call({ studentId: USER.egor, teacherId: USER.igor, outcome: "REACHED", calledAt: b.at(-12, 18), comment: "Всё по плану." });
+  // The journal is shared: Игорь also called Илья's parents (no answer → the reminder anchor stays).
+  b.call({ studentId: USER.ilya, teacherId: USER.igor, outcome: "NO_ANSWER", calledAt: b.at(-10, 18) });
 }

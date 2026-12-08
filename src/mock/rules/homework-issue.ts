@@ -3,15 +3,17 @@
  * Both issue operations call it: `teacherStudents.issueHomework` (manual assign) and
  * `planner.issueHomeworkPlan` (per participant of a draft) — docs/spec/90-addendum-6.md §6.1, §6.2, §12.
  *
- * Order of checks (the site's): (1) shape → `invalidData`; (2) student exists, is a STUDENT and — for a
- * TEACHER — is own, AND every id is a number of the topic → `studentOrNumberNotFound`; (3) any requested
- * number the student already solved (GREEN / YELLOW) → `solvedConflict` with the labels in numeric order;
- * (4) the transaction. A refusal creates nothing: no assignment, no status rows, no notification, no event.
+ * Order of checks (the site's): (1) shape → `invalidData`; (2) student exists and is a STUDENT (students are
+ * shared — any teacher may issue), AND every id is an existing number of ANY topic → `studentOrNumberNotFound`;
+ * the main topic is `pickMainTopicId(numbers' topics, preferred topicId)`; (3) any requested number the student
+ * already solved (GREEN / YELLOW) → `solvedConflict` with the labels in numeric order; (4) the transaction
+ * (records `issuedById`). A refusal creates nothing: no assignment, no status rows, no notification, no event.
  */
 import type { ApiError } from "@/api/errors";
 import type { IsoDateTime } from "@/api/types";
 import { LIMITS } from "@/api/types";
 import { computeMirroredDeadlines } from "@/domain/homework-deadline-mirror";
+import { assignmentTopics, pickMainTopicId } from "@/domain/homework-topics";
 import { compareHomeworkNumbers } from "@/domain/numbers";
 import { format } from "@/lib/i18n/format";
 
@@ -23,9 +25,10 @@ import type { RealtimeEventInput } from "./realtime";
 
 export type IssueHomeworkInput = {
   studentId: string;
-  /** Who issues: a TEACHER only to own students, a DEVELOPER to any. Omit only for trusted internal calls. */
+  /** Who issues (stored as `issuedById`); null / omitted for trusted internal calls. */
   issuedBy?: Pick<MockUser, "id" | "role">;
-  topicId: string;
+  /** Preferred main topic; ignored when no number belongs to it. */
+  topicId?: string | null;
   homeworkNumberIds: readonly string[];
   /** A `Date` or an ISO string; must parse to a finite instant. */
   deadlineAt: Date | IsoDateTime | null | undefined;
@@ -98,21 +101,25 @@ export function createHomework(
   const issue = (input: IssueHomeworkInput): IssueHomeworkResult => {
     const texts = core.dict().apiPlanner.homeworkIssue;
     const studentId = String(input.studentId ?? "").trim();
-    const topicId = String(input.topicId ?? "").trim();
+    const preferredTopicId = String(input.topicId ?? "").trim() || null;
     const homeworkNumberIds = Array.from(new Set((input.homeworkNumberIds ?? []).map((value) => String(value ?? "").trim()).filter(Boolean)));
     const title = input.title ? input.title.trim().slice(0, LIMITS.maxTitleLength) : "";
     const deadline = input.deadlineAt instanceof Date ? input.deadlineAt : input.deadlineAt ? new Date(input.deadlineAt) : null;
 
-    if (!studentId || !topicId || homeworkNumberIds.length === 0 || !deadline || Number.isNaN(deadline.getTime())) {
+    if (!studentId || homeworkNumberIds.length === 0 || !deadline || Number.isNaN(deadline.getTime())) {
       return { ok: false, code: "invalidData", status: 400, message: texts.invalidData };
     }
 
     const student = q.student(studentId);
-    const allowed = student !== undefined && (input.issuedBy?.role !== "TEACHER" || student.teacherId === input.issuedBy.id);
-    const numbers = homeworkNumberIds.map((id) => q.number(id)).filter((number) => number !== undefined && number.topicId === topicId);
-    if (!student || !allowed || numbers.length !== homeworkNumberIds.length) {
+    const numbers = homeworkNumberIds.map((id) => q.number(id)).filter((number) => number !== undefined);
+    if (!student || numbers.length !== homeworkNumberIds.length) {
       return { ok: false, code: "studentOrNumberNotFound", status: 404, message: core.dict().apiCommon.studentOrNumberNotFound };
     }
+    const topicId = pickMainTopicId(
+      numbers.map((number) => number!.topicId),
+      preferredTopicId,
+    );
+    if (!topicId) return { ok: false, code: "invalidData", status: 400, message: texts.invalidData };
 
     // Only SOLVED numbers are refused (GREEN — solved at once, YELLOW — solved after a self-check). A RED or
     // unmarked number can be issued again even when it already belongs to another assignment.
@@ -143,6 +150,8 @@ export function createHomework(
           topicId,
           title: title || null,
           deadlineAt,
+          issuedById: input.issuedBy?.id ?? null,
+          aiEdit: null,
           createdAt: now,
           updatedAt: now,
         });
@@ -178,13 +187,23 @@ export function createHomework(
       throw error;
     }
 
-    // The text is rendered from params in the student's language when it is shown.
+    // The text is rendered from params in the student's language when it is shown. All topics of the homework
+    // in one line; `topicCount` picks «по теме» / «по темам».
+    const topicRow = (id: string) => {
+      const topic = q.topic(id);
+      return topic ? { id: topic.id, title: topic.title } : null;
+    };
+    const topics = assignmentTopics(
+      topicRow(topicId),
+      numbers.map((number) => topicRow(number!.topicId)).filter((topic) => topic !== null),
+    );
     notify.create({
       userId: studentId,
       type: "homework-assigned",
       params: {
         variant: "assigned",
-        topic: q.topic(topicId)?.title ?? null,
+        topic: topics.map((entry) => entry.title).join(", ") || null,
+        topicCount: topics.length,
         numbers: numbers.map((number) => number!.number).sort(compareHomeworkNumbers).join(", "),
         count: homeworkNumberIds.length,
         deadlineAt,

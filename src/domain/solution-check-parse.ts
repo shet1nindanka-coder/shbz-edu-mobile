@@ -9,13 +9,18 @@ export type CheckVerdict = "CORRECT" | "INCORRECT" | "UNCERTAIN";
 export const ERROR_KINDS = [
   "METHOD", "FORMULA", "DOMAIN", "LOST_ROOT", "ALGEBRA", "BRACKETS",
   "SIGN", "ARITHMETIC", "TRANSCRIPTION", "INCOMPLETE",
-  "UNREADABLE", "NOT_FOUND", "NONE"
+  "UNREADABLE", "NOT_FOUND", "CROPPED", "NONE"
 ] as const;
 
 export type ErrorKind = (typeof ERROR_KINDS)[number];
 
-/** Концептуальные — приём не понят; технические — понят, страдает аккуратность. */
-export const ERROR_KIND_GROUP: Record<ErrorKind, "conceptual" | "technical" | "incomplete" | "none"> = {
+/**
+ * Концептуальные — приём не понят; технические — понят, страдает аккуратность; incomplete —
+ * ученик сам не довёл решение до ответа. photo — не ошибка ученика, а проблема сдачи: запись
+ * не разобрать, решения на фото нет, решение обрезано кадром. Такие результаты не считаются
+ * ошибками нигде: ни в досье ИИ-подбора, ни во вкладке «Об ученике».
+ */
+export const ERROR_KIND_GROUP: Record<ErrorKind, "conceptual" | "technical" | "incomplete" | "photo" | "none"> = {
   METHOD: "conceptual",
   FORMULA: "conceptual",
   DOMAIN: "conceptual",
@@ -26,10 +31,14 @@ export const ERROR_KIND_GROUP: Record<ErrorKind, "conceptual" | "technical" | "i
   ARITHMETIC: "technical",
   TRANSCRIPTION: "technical",
   INCOMPLETE: "incomplete",
-  UNREADABLE: "none",
-  NOT_FOUND: "none",
+  UNREADABLE: "photo",
+  NOT_FOUND: "photo",
+  CROPPED: "photo",
   NONE: "none"
 };
+
+/** Типы «проблема фото, а не ошибка ученика» — исключаются из разборов ошибок. */
+export const PHOTO_ERROR_KINDS: ErrorKind[] = ERROR_KINDS.filter((kind) => ERROR_KIND_GROUP[kind] === "photo");
 
 export type ParsedCheckResult = {
   number: string;

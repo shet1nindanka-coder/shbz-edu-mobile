@@ -2,7 +2,7 @@ import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState, Appearance, Platform, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -71,6 +71,7 @@ function Themed({ children }: { children: ReactNode }) {
   const persistOptions = useMemo(() => createPersistOptions(runtime.storage), [runtime.storage]);
   // A font that failed to load must not keep the splash forever: the app renders with system fonts.
   const ready = loaded && (fonts.loaded || fonts.error !== null);
+  const zoneEpoch = useZoneEpoch();
 
   useEffect(() => {
     if (ready) SplashScreen.hide();
@@ -81,7 +82,7 @@ function Themed({ children }: { children: ReactNode }) {
   return (
     <ThemeProvider mode={preferences.themeMode}>
       <SystemChrome mode={preferences.themeMode} />
-      <I18nProvider locale={preferences.locale} onChangeLocale={setLocale}>
+      <I18nProvider locale={preferences.locale} onChangeLocale={setLocale} zoneEpoch={zoneEpoch}>
         <PersistQueryClientProvider client={getQueryClient()} persistOptions={persistOptions} onSuccess={onCacheRestored}>
           <FileServiceProvider service={runtime.files}>
             <SessionProvider>
@@ -93,6 +94,23 @@ function Themed({ children }: { children: ReactNode }) {
       </I18nProvider>
     </ThemeProvider>
   );
+}
+
+/**
+ * Dates are shown in the device zone, whose offset the engine reads on every call; a phone that changed zone
+ * while in the background shows the new zone on the next render. The epoch makes memoised labels re-render
+ * on return to the foreground — the twin of the site re-reporting the zone on `visibilitychange`
+ * (docs/spec/91-sync-shell.md §2.2 item 7).
+ */
+function useZoneEpoch(): number {
+  const [epoch, setEpoch] = useState(0);
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'active') setEpoch((value) => value + 1);
+    });
+    return () => subscription.remove();
+  }, []);
+  return epoch;
 }
 
 /**

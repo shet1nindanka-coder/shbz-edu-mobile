@@ -1,6 +1,6 @@
 // Tests for what the app adds on top of the 1:1 ports: the timeline / streak built from status rows in
 // Moscow days, status meta as semantic keys, check-error codes, runtime-tolerant password generation and
-// the Moscow-time deadline inside notification texts.
+// the reader's-zone deadline inside notification texts.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -25,6 +25,7 @@ import {
 } from "@/domain/enums";
 import { allowedPhotoExtensions, allowedPhotoMimeTypes, allowedUploadExtensions, allowedUploadMimeTypes } from "@/domain/files";
 import { renderNotificationText } from "@/domain/notification-text";
+import { fixedOffsetZone } from "@/domain/time-zone";
 import { MAX_NUMBERS_PER_INPUT, parseNumbersInput } from "@/domain/numbers";
 import { PARENT_CALL_HISTORY_LIMIT, resolveParentCallReminder } from "@/domain/parent-call-state";
 import { generatePasswordFromName, generateReadablePassword } from "@/domain/password-generate";
@@ -410,16 +411,27 @@ describe("ai-pricing without process.env", () => {
   });
 });
 
-describe("notification text: the deadline is Moscow time", () => {
-  it("renders the same deadline in every device zone and both languages", () => {
-    const params = { topic: "Квадратные уравнения", count: 2, numbers: "101, 102", deadlineAt: "2026-11-16T20:59:00.000Z" };
+describe("notification text: the deadline is in the reader's zone", () => {
+  // The site shows the deadline in the reader's zone (owner decision 01.12.2026); the device's own `TZ`
+  // must not leak into a text rendered for an explicit zone.
+  const params = { topic: "Квадратные уравнения", count: 2, numbers: "101, 102", deadlineAt: "2026-11-16T20:59:00.000Z" };
+
+  it("renders Moscow time for a Moscow reader in every device zone and both languages", () => {
+    const msk = fixedOffsetZone(180);
 
     inEveryZone((zone) => {
-      const ru = renderNotificationText("homework-assigned", params, "ru");
-      const en = renderNotificationText("homework-assigned", params, "en");
+      const ru = renderNotificationText("homework-assigned", params, "ru", msk);
+      const en = renderNotificationText("homework-assigned", params, "en", msk);
 
       assert.ok(ru?.body?.includes("16 ноября в 23:59"), `${zone}: ${ru?.body}`);
       assert.ok(en?.body?.includes("16 November at 23:59"), `${zone}: ${en?.body}`);
     });
+  });
+
+  it("moves the deadline to the reader's own zone", () => {
+    const vladivostok = fixedOffsetZone(600);
+    const ru = renderNotificationText("homework-assigned", params, "ru", vladivostok);
+
+    assert.ok(ru?.body?.includes("17 ноября в 06:59"), String(ru?.body));
   });
 });

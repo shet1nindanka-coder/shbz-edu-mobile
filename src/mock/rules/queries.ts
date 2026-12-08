@@ -13,20 +13,22 @@ import type {
   Lesson,
   LessonAssignmentItem,
   LessonItemSubmission,
+  LessonJoinRequest,
   LessonKind,
   LessonParticipant,
   LessonSubmissionPhoto,
   Notification,
   ParentCallLog,
-  StudentGroup,
   StudentProfile,
   StudentTopicNumberStatus,
   Topic,
   TopicHomeworkNumber,
 } from "@/api/types";
 import { deriveLessonStatus } from "@/domain/lesson-status";
+import { assignmentTopics } from "@/domain/homework-topics";
 import { compareHomeworkNumbers, normalizeHomeworkNumber } from "@/domain/numbers";
 import type { TimelineStatusRow } from "@/domain/progress-timeline";
+import { isTeacherFocusLesson, teacherFocusStudentIds } from "@/domain/teacher-focus";
 
 import type { MockUser } from "../store/schema";
 import type { MockCore } from "./core";
@@ -47,25 +49,30 @@ export interface MockQueries {
   student(id: string | null | undefined): MockUser | undefined;
   /** A user by id only if the role is TEACHER. */
   teacher(id: string | null | undefined): MockUser | undefined;
-  /** Students owned by a teacher, name asc. */
-  studentsOfTeacher(teacherId: string): MockUser[];
   /** Every student, name asc. */
   allStudents(): MockUser[];
   /** Every teacher, name asc. */
   teachers(): MockUser[];
   /**
-   * The students a staff user may see: a TEACHER — own students, a DEVELOPER — all of them. Name asc.
+   * The students a staff user may see — every student (students are shared by the platform). Name asc.
+   * A STUDENT sees nobody.
    */
   visibleStudents(viewer: MockUser): MockUser[];
   /** The `StudentProfile` of a student (a brand-new account has none). */
   profile(studentId: string): StudentProfile | undefined;
-  group(id: string | null | undefined): StudentGroup | undefined;
-  /** Groups of a teacher, `createdAt` asc. */
-  groupsOfTeacher(teacherId: string): StudentGroup[];
-  /** Students whose profile points at the group, name asc. */
-  groupMembers(groupId: string): MockUser[];
-  /** The group a student belongs to (at most one). */
-  groupOfStudent(studentId: string): StudentGroup | undefined;
+  /** Ids of the teacher's favorite students («★ Избранные»). */
+  favoriteIds(teacherId: string): Set<string>;
+  isFavorite(teacherId: string, studentId: string): boolean;
+  /**
+   * The teacher's focus set (`teacherFocusStudentsWhere`): favorites ∪ students of LESSON lessons he leads or
+   * co-leads that run now or start within 7 days. A DEVELOPER's focus is every student.
+   */
+  focusStudentIds(viewer: MockUser): Set<string>;
+  /**
+   * Facts of the list filters (`matchesStudentListFilters`): the latest progress event (`lastActiveAt`) and the
+   * deadlines of the student's homework.
+   */
+  filterFacts(studentId: string): { lastActiveAt: string | null; homeworkDeadlines: (string | null)[] };
 
   // ── content
   /** Topics by `displayOrder`, then `createdAt`. */
@@ -114,13 +121,28 @@ export interface MockQueries {
    * ones count too). Pass it to `homeworkAssignmentLabel({ title, orderInTopic }, locale)`.
    */
   homeworkOrderInTopic(assignment: HomeworkAssignment): number;
+  /**
+   * Topics of an assignment: the main one (`HomeworkAssignment.topicId`) first, then the topics of its numbers
+   * (`assignmentTopics`). `topicTitle` = all titles joined with ", " (`assignmentTopicsTitle`).
+   */
+  homeworkTopics(assignment: HomeworkAssignment): { mainTopicTitle: string; topicTitle: string; topics: { id: string; title: string }[] };
   /** True when every number of the assignment is GREEN or YELLOW (and there is at least one). */
   isHomeworkCompleted(assignmentId: string): boolean;
 
   // ── lessons and drafts
   lesson(id: string | null | undefined): Lesson | undefined;
-  /** Lessons (or drafts) of a teacher, `createdAt` desc. */
+  /** Lessons (or drafts) a teacher leads or co-leads (`lessonLedBy`), `createdAt` desc. */
   lessonsOfTeacher(teacherId: string, kind: LessonKind): Lesson[];
+  /** Co-leader ids of a lesson in join order (`createdAt` asc, then id). */
+  coTeacherIds(lessonId: string): string[];
+  /** Primary first, then co-leaders in join order. */
+  leaderIds(lesson: Pick<Lesson, "id" | "teacherId">): string[];
+  /** `lessonLedBy(teacherId)`: the primary leader or a co-leader. */
+  isLessonLedBy(lesson: Pick<Lesson, "id" | "teacherId">, teacherId: string): boolean;
+  /** Join requests of a lesson, oldest first. */
+  joinRequests(lessonId: string): LessonJoinRequest[];
+  /** The request of a student for a lesson, if any. */
+  joinRequestOf(lessonId: string, studentId: string): LessonJoinRequest | undefined;
   /** Lessons (or drafts) a student takes part in, `createdAt` desc. */
   lessonsOfStudent(studentId: string, kind: LessonKind): Lesson[];
   /** Participants of a lesson / draft ordered by student name. */
@@ -173,6 +195,14 @@ export function createQueries(core: MockCore): MockQueries {
 
   const lessonsWhere = (rows: Lesson[], kind: LessonKind) => rows.filter((lesson) => lesson.kind === kind).sort(byCreatedDesc);
 
+  const favoriteIds = (teacherId: string) => new Set(store.favorites.by("teacherId", teacherId).map((row) => row.studentId));
+
+  const coTeacherIds = (lessonId: string) =>
+    store.coTeachers
+      .by("lessonId", lessonId)
+      .sort((left, right) => byCreatedAsc(left, right) || left.teacherId.localeCompare(right.teacherId))
+      .map((row) => row.teacherId);
+
   const studentById = (id: string | null | undefined) => {
     const user = store.users.get(id);
     return user && user.role === "STUDENT" ? user : undefined;
@@ -185,26 +215,33 @@ export function createQueries(core: MockCore): MockQueries {
       const user = store.users.get(id);
       return user && user.role === "TEACHER" ? user : undefined;
     },
-    studentsOfTeacher: (teacherId) => store.users.by("teacherId", teacherId).filter((user) => user.role === "STUDENT").sort(compareByName),
     allStudents: () => store.users.by("role", "STUDENT").sort(compareByName),
     teachers: () => store.users.by("role", "TEACHER").sort(compareByName),
     visibleStudents(viewer) {
-      if (viewer.role === "DEVELOPER") return store.users.by("role", "STUDENT").sort(compareByName);
-      if (viewer.role === "TEACHER") return store.users.by("teacherId", viewer.id).filter((user) => user.role === "STUDENT").sort(compareByName);
-      return [];
+      if (viewer.role === "STUDENT") return [];
+      return store.users.by("role", "STUDENT").sort(compareByName);
     },
     profile: (studentId) => store.profiles.findUnique("userId", studentId),
-    group: (id) => store.groups.get(id),
-    groupsOfTeacher: (teacherId) => store.groups.by("teacherId", teacherId).sort(byCreatedAsc),
-    groupMembers(groupId) {
-      const members: MockUser[] = [];
-      for (const profile of store.profiles.by("groupId", groupId)) {
-        const user = studentById(profile.userId);
-        if (user) members.push(user);
+    favoriteIds,
+    isFavorite: (teacherId, studentId) => store.favorites.findUnique("teacherStudent", `${teacherId}|${studentId}`) !== undefined,
+    focusStudentIds(viewer) {
+      if (viewer.role === "DEVELOPER") return new Set(store.users.by("role", "STUDENT").map((user) => user.id));
+      if (viewer.role !== "TEACHER") return new Set();
+      const now = core.now();
+      const ledLessonIds = new Set([
+        ...store.lessons.by("teacherId", viewer.id).map((lesson) => lesson.id),
+        ...store.coTeachers.by("teacherId", viewer.id).map((row) => row.lessonId),
+      ]);
+      const lessons = [];
+      for (const lessonId of ledLessonIds) {
+        const lesson = store.lessons.get(lessonId);
+        if (!lesson) continue;
+        const coIds = coTeacherIds(lesson.id);
+        if (!isTeacherFocusLesson(lesson, coIds, viewer.id, now)) continue;
+        lessons.push({ ...lesson, coTeacherIds: coIds, studentIds: store.participants.by("lessonId", lesson.id).map((row) => row.studentId) });
       }
-      return members.sort(compareByName);
+      return new Set(teacherFocusStudentIds(viewer.id, favoriteIds(viewer.id), lessons, now));
     },
-    groupOfStudent: (studentId) => store.groups.get(store.profiles.findUnique("userId", studentId)?.groupId),
 
     topicsOrdered,
     topic: (id) => store.topics.get(id),
@@ -245,6 +282,20 @@ export function createQueries(core: MockCore): MockQueries {
         .sort((left, right) => byCreatedAsc(left, right) || left.id.localeCompare(right.id));
       return Math.max(1, sameTopic.findIndex((row) => row.id === assignment.id) + 1);
     },
+    homeworkTopics(assignment) {
+      const ref = (topicId: string) => {
+        const topic = store.topics.get(topicId);
+        return topic ? { id: topic.id, title: topic.title } : null;
+      };
+      const main = ref(assignment.topicId);
+      const topics = assignmentTopics(
+        main,
+        homeworkNumbers(assignment.id)
+          .map((number) => ref(number.topicId))
+          .filter((topic) => topic !== null),
+      );
+      return { mainTopicTitle: main?.title ?? "", topicTitle: topics.map((topic) => topic.title).join(", "), topics };
+    },
     isHomeworkCompleted(assignmentId) {
       const assignment = store.homeworks.get(assignmentId);
       if (!assignment) return false;
@@ -257,7 +308,26 @@ export function createQueries(core: MockCore): MockQueries {
     },
 
     lesson: (id) => store.lessons.get(id),
-    lessonsOfTeacher: (teacherId, kind) => lessonsWhere(store.lessons.by("teacherId", teacherId), kind),
+    filterFacts(studentId) {
+      let lastActiveAt: string | null = null;
+      for (const event of store.progressEvents.by("studentId", studentId)) {
+        if (lastActiveAt === null || event.createdAt > lastActiveAt) lastActiveAt = event.createdAt;
+      }
+      return { lastActiveAt, homeworkDeadlines: store.homeworks.by("studentId", studentId).map((row) => row.deadlineAt) };
+    },
+    lessonsOfTeacher(teacherId, kind) {
+      const rows = new Map(store.lessons.by("teacherId", teacherId).map((lesson) => [lesson.id, lesson] as const));
+      for (const row of store.coTeachers.by("teacherId", teacherId)) {
+        const lesson = store.lessons.get(row.lessonId);
+        if (lesson) rows.set(lesson.id, lesson);
+      }
+      return lessonsWhere([...rows.values()], kind);
+    },
+    coTeacherIds,
+    leaderIds: (lesson) => [...(lesson.teacherId ? [lesson.teacherId] : []), ...coTeacherIds(lesson.id).filter((id) => id !== lesson.teacherId)],
+    isLessonLedBy: (lesson, teacherId) => lesson.teacherId === teacherId || coTeacherIds(lesson.id).includes(teacherId),
+    joinRequests: (lessonId) => store.joinRequests.by("lessonId", lessonId).sort((left, right) => byCreatedAsc(left, right) || left.id.localeCompare(right.id)),
+    joinRequestOf: (lessonId, studentId) => store.joinRequests.findUnique("lessonStudent", `${lessonId}|${studentId}`),
     lessonsOfStudent(studentId, kind) {
       const lessons: Lesson[] = [];
       for (const participant of store.participants.by("studentId", studentId)) {

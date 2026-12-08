@@ -22,6 +22,7 @@ const TITLE_KEY: Record<ScreenId, keyof TabTitles> = {
   "student.number": "theory",
   "teacher.home": "overview",
   "teacher.students": "students",
+  "teacher.student.about": "students",
   "teacher.student.review": "students",
   "teacher.student.assign": "students",
   "teacher.student.lessons": "students",
@@ -29,10 +30,9 @@ const TITLE_KEY: Record<ScreenId, keyof TabTitles> = {
   "content.topic": "topics",
   "content.topicEdit": "topics",
   "content.number": "topics",
-  "groups.list": "groups",
-  "groups.detail": "groups",
   "planner.lessons": "lessons",
   "planner.drafts": "lessons",
+  "planner.schedule": "schedule",
   "planner.lessonNew": "lessons",
   "planner.lessonBoard": "lessons",
   "planner.draftNew": "lessons",
@@ -41,7 +41,7 @@ const TITLE_KEY: Record<ScreenId, keyof TabTitles> = {
   "developer.accounts": "accounts",
   "stats.main": "statistics",
   "developer.panel": "panel",
-  "developer.journal": "panel",
+  "developer.journal": "journal",
 };
 
 /** Capitalised section title of a screen, e.g. "Занятия" for every planner screen. */

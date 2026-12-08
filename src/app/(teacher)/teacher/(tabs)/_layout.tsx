@@ -1,6 +1,5 @@
-// TEACHER — every primary section is a tab: обзор · темы · ученики · группы · занятия · звонки. The dock
-// (one overlay for the whole app, `DockHost`) shows обзор · ученики · группы · занятия · ещё on a phone —
-// темы and звонки are behind «ещё» — and all six on a tablet.
+// TEACHER — five tabs, every one in the dock (docs/spec/92-sync-contract.md §4): обзор · темы · ученики ·
+// занятия · расписание. «Звонки» is the second page of «ученики» (the header switch), not a tab.
 import { Tabs } from 'expo-router/js-tabs';
 
 import { useTheme } from '@/theme';
@@ -14,13 +13,13 @@ export const unstable_settings = { anchor: '(home)' };
 export default function TeacherTabsLayout() {
   const theme = useTheme();
   return (
+    // The dock is one overlay for the whole app (`DockHost`), not this navigator's tab bar.
     <Tabs screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: theme.colors.pageBg } }} tabBar={() => null}>
       <Tabs.Screen name="(home)" />
       <Tabs.Screen name="topics" />
-      <Tabs.Screen name="students" />
-      <Tabs.Screen name="groups" />
+      <Tabs.Screen name="(students)" />
       <Tabs.Screen name="(planner)" />
-      <Tabs.Screen name="calls" />
+      <Tabs.Screen name="schedule" />
     </Tabs>
   );
 }

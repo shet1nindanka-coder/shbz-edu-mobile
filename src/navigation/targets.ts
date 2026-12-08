@@ -1,6 +1,6 @@
 /**
  * Link targets: the only thing the app navigates by is a `NavTarget`.
- * Sources: docs/spec/90-addendum-2.md B.6; docs/spec/00-unified-contract.md §3.3.
+ * Sources: docs/spec/92-sync-contract.md §4 (on top of 90-addendum-2 B.6 and 00 §3.3).
  *
  * `resolveHrefTarget` is the one pure mapping from a stored site path to a target, shared by the (future)
  * server and the mock: `NotificationItem.target` is computed with it, so the app itself never parses site
@@ -81,6 +81,7 @@ export function parseJournalDays(raw: string | undefined): number {
 function studentTarget(rest: readonly string[]): NavTarget | null {
   const [section, id] = rest;
   if (section === "homeworks" && rest.length === 1) return { screen: "student.homeworks" };
+  if (section === "deadlines" && rest.length === 1) return { screen: "student.deadlines" };
   if (section === "homeworks" && rest.length === 2 && id) return { screen: "student.homework", assignmentId: id };
   if (section === "numbers" && rest.length === 2 && id) return { screen: "student.number", number: id };
   return null;
@@ -98,6 +99,10 @@ function staffTarget(rest: readonly string[], query: ReadonlyMap<string, string>
     return { screen: "developer.panel", tab: parseDeveloperPanelTab(query.get("tab")) };
   }
 
+  if (section === "schedule" && rest.length === 1) return { screen: "planner.schedule" };
+
+  if (section === "panel" && id === "statistics" && rest.length === 2) return { screen: "stats.main" };
+
   if (section === "panel" && id === "journal" && rest.length === 2) {
     const days = parseJournalDays(query.get("days"));
     return query.get("outcome") === "failed"
@@ -114,11 +119,14 @@ function staffTarget(rest: readonly string[], query: ReadonlyMap<string, string>
     return { screen: "planner.lessonBoard", lessonId: id };
   }
 
+  // The card opens on «Об ученике»; homework review moved to `/students/{id}/review` (links «к проверке»).
   if (section === "students" && rest.length === 2 && id) {
     const assignmentId = hash.startsWith(HOMEWORK_HASH_PREFIX) ? hash.slice(HOMEWORK_HASH_PREFIX.length) : "";
-    return assignmentId
-      ? { screen: "teacher.student.review", studentId: id, assignmentId }
-      : { screen: "teacher.student.review", studentId: id };
+    return assignmentId ? { screen: "teacher.student.review", studentId: id, assignmentId } : { screen: "teacher.student.about", studentId: id };
+  }
+  if (section === "students" && sub === "review" && rest.length === 3 && id) {
+    const assignmentId = query.get("assignmentId") || (hash.startsWith(HOMEWORK_HASH_PREFIX) ? hash.slice(HOMEWORK_HASH_PREFIX.length) : "");
+    return assignmentId ? { screen: "teacher.student.review", studentId: id, assignmentId } : { screen: "teacher.student.review", studentId: id };
   }
 
   return null;
@@ -167,8 +175,8 @@ export function numberFindTarget(result: Pick<NumberFindResult, "number" | "topi
 }
 
 /**
- * Target of a progress-history reference: `lesson` → `planner.lessonBoard { lessonId }` (TEACHER only —
- * plain text for a DEVELOPER); `homework` → `teacher.student.review { studentId, assignmentId }` (TEACHER only).
+ * Target of a progress-history reference: `lesson` → `planner.lessonBoard { lessonId }` (TEACHER and
+ * DEVELOPER); `homework` → `teacher.student.review { studentId, assignmentId }` (TEACHER only).
  * `studentId` is the student whose history is shown.
  */
 export function historyReferenceTarget(

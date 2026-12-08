@@ -71,12 +71,14 @@ describe("mock store: tables", () => {
 
   it("keeps the secondary indexes in step with updates and deletes", () => {
     const store = seeded();
-    assert.equal(store.users.by("teacherId", "usr_igor").length, 2);
-    store.users.update("usr_sofia", { teacherId: "usr_anna" });
-    assert.deepEqual(store.users.by("teacherId", "usr_igor").map((user) => user.id), ["usr_egor"]);
-    assert.ok(store.users.by("teacherId", "usr_anna").some((user) => user.id === "usr_sofia"));
+    const igorLessons = store.lessons.by("teacherId", "usr_igor").length;
+    assert.ok(igorLessons > 0);
+    store.lessons.update("les_igor_1", { teacherId: "usr_anna" });
+    assert.equal(store.lessons.by("teacherId", "usr_igor").length, igorLessons - 1);
+    assert.ok(store.lessons.by("teacherId", "usr_anna").some((lesson) => lesson.id === "les_igor_1"));
+    assert.equal(store.users.by("role", "STUDENT").filter((user) => user.id === "usr_egor").length, 1);
     store.users.delete("usr_egor");
-    assert.equal(store.users.by("teacherId", "usr_igor").length, 0);
+    assert.equal(store.users.by("role", "STUDENT").filter((user) => user.id === "usr_egor").length, 0);
     assert.equal(store.users.findUnique("email", "egor@example.com"), undefined);
     assert.throws(() => store.users.by("nope", "x"), /no index/);
   });
@@ -161,32 +163,35 @@ describe("mock store: delete cascades (09 §1.3)", () => {
     assert.ok(store.homeworks.has("hw_maria_done1"));
   });
 
-  it("deletes a teacher: groups and lessons cascade, students stay without an owner, calls keep the row", () => {
+  it("deletes a teacher: lessons stay (to a co-leader or without a leader), students and calls stay", () => {
     const store = seeded();
     const calls = store.parentCalls.by("teacherId", "usr_igor").length;
     assert.ok(calls > 0);
+    const led = store.lessons.by("teacherId", "usr_igor").map((lesson) => lesson.id).sort();
+    assert.ok(led.includes("les_igor_1"));
 
-    assert.equal(cascade.deleteTeacher(store, "usr_igor", TEST_T0), true);
+    // Игорь leads his lessons alone: every one of them is released, nothing is deleted.
+    assert.equal(cascade.deleteTeacher(store, "usr_igor", "usr_dev", TEST_T0), led.length);
     assert.equal(store.users.has("usr_igor"), false);
-    assert.equal(store.groups.has("grp_10b"), false);
-    assert.equal(store.lessons.has("les_igor_1"), false);
-    assert.equal(store.participants.by("lessonId", "les_igor_1").length, 0);
-    assert.equal(store.users.get("usr_sofia")!.teacherId, null);
-    assert.equal(store.profiles.findUnique("userId", "usr_sofia")!.groupId, null);
-    assert.equal(store.parentCalls.by("studentId", "usr_egor").length, calls);
-    assert.ok(store.parentCalls.by("studentId", "usr_egor").every((call) => call.teacherId === null));
+    for (const lessonId of led) assert.equal(store.lessons.get(lessonId)!.teacherId, null, lessonId);
+    assert.ok(store.participants.by("lessonId", "les_igor_1").length > 0);
+    // His co-leading and favourites go; the students are shared and stay.
+    assert.equal(store.coTeachers.by("teacherId", "usr_igor").length, 0);
+    assert.equal(store.favorites.by("teacherId", "usr_igor").length, 0);
+    assert.ok(store.users.has("usr_sofia"));
+    assert.ok(store.parentCalls.all().every((call) => call.teacherId !== "usr_igor"));
+    assert.equal(store.parentCalls.filter((call) => call.teacherId === null).length >= calls, true);
+    assert.equal(store.homeworks.get("hw_ilya_open")!.issuedById, null);
 
-    // StoredFile.uploadedById is Restrict: a user with uploads cannot be deleted.
-    assert.equal(cascade.deleteTeacher(store, "usr_dev", TEST_T0), false);
-    assert.ok(store.users.has("usr_dev"));
+    // A lesson with a co-leader passes to the earliest one (Игорь co-leads Анна's «les_live»).
+    const fresh = seeded();
+    cascade.deleteTeacher(fresh, "usr_anna", "usr_dev", TEST_T0);
+    assert.equal(fresh.lessons.get("les_live")!.teacherId, "usr_igor");
+    assert.equal(fresh.coTeachers.by("lessonId", "les_live").length, 0);
   });
 
-  it("deletes a group, a topic and a homework the way the database does", () => {
+  it("deletes a topic and a homework the way the database does", () => {
     const store = seeded();
-
-    cascade.deleteGroup(store, "grp_8a", TEST_T0);
-    assert.equal(store.profiles.by("groupId", "grp_8a").length, 0);
-    assert.equal(store.lessons.get("les_live")!.groupId, null);
 
     const removedFiles = cascade.deleteTopic(store, "top_log", TEST_T0);
     assert.equal(removedFiles, 3);

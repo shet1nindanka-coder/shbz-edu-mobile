@@ -130,7 +130,8 @@ export function AppSection() {
           { category: 'homeworkDeadlines', label: m.shell.tabs.deadlines, hint: t.reminderHomeworkHint },
           { category: 'lessonStart', label: m.shell.tabs.lesson, hint: t.reminderLessonHint },
         ]
-      : user.role === 'TEACHER'
+      : // Parent-call reminders reach the developer only, as on the site (teachers see the states in «Звонки»).
+        user.role === 'DEVELOPER'
         ? [{ category: 'parentCalls', label: dict.planner.calls.title, hint: t.reminderCallsHint }]
         : [];
 
