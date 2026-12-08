@@ -1,76 +1,112 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import type { ScrollViewInstance } from 'react-native';
+import { View, type ScrollViewInstance } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
-import type { TeacherStudentListItem } from '@/api/types';
+import type { TeacherStudentRow } from '@/api/types';
 import { LoadFailure, loadFailureOf } from '@/components/load-failure';
-import { useI18n } from '@/i18n';
+import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
-import { ShellAppBar, screenTitle } from '@/screens/shell';
+import { useCurrentUser } from '@/providers';
+import { ListToolbar } from '@/screens/developer/list-toolbar';
+import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
+import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen } from '@/ui';
+import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen, Text } from '@/ui';
 
 import { CreateStudentSheet } from './students/create-student-sheet';
 import { CredentialsSheet, type CreatedCredentials } from './students/credentials-sheet';
-import { DeleteStudentDialog } from './students/delete-student-dialog';
-import { useStudentsListNotice } from './students/list-notice';
+import { heldCredentials, holdCredentials, releaseCredentials } from './students/held-credentials';
+import { invalidateStudents } from './students/invalidate-students';
+import {
+  INITIAL_STUDENT_LIST,
+  studentChips,
+  studentFoundLabel,
+  studentGroups,
+  studentListEmpty,
+  studentTriggerLabel,
+  toStudentListQuery,
+  withMoreStudents,
+  withStudentChoice,
+  withStudentQuery,
+  withoutStudentChip,
+  withoutStudentFilters,
+  type StudentListState,
+} from './students/list-state';
 import { ResetPasswordSheet } from './students/reset-password-sheet';
-import { StudentActionsSheet, type StudentAction } from './students/student-actions-sheet';
+import { StudentActionsSheet, type StudentAction, type StudentActionsTarget } from './students/student-actions-sheet';
 import { StudentRow } from './students/student-row';
 import { StudentSummary } from './students/student-summary';
 
 type ListNotice = { tone: 'success' | 'error'; text: string };
-
-const NO_STUDENTS: readonly TeacherStudentListItem[] = [];
 
 type StudentTarget = { id: string; name: string };
 
 /** The one sheet or dialog that is open; two modals are never on screen together. */
 type Overlay =
   | { kind: 'create' }
-  | { kind: 'actions'; student: TeacherStudentListItem }
+  | { kind: 'actions'; student: StudentActionsTarget }
   | { kind: 'credentials'; credentials: CreatedCredentials }
-  | { kind: 'reset'; student: StudentTarget }
-  | { kind: 'delete'; student: StudentTarget };
+  | { kind: 'reset'; student: StudentTarget };
 
 /** Lets the banner be laid out, and the sheet that produced it start closing, before the page moves. */
 const NOTICE_SCROLL_DELAY_MS = 200;
 
 /**
- * `teacher.students` (docs/spec/04-teacher-students.md S2; layout: docs/design/glass-over-paper.md §7):
- * the teacher's own students, name ascending, as rows of one card — the avatar, the name and, in red, how
- * many numbers need help. «Добавить» is the button of the header: it opens the create form in a sheet, and
- * the new account's login and password are then shown once. Results of the mutations appear as a short
- * banner above the list — the phone form of the site's redirect notices (their long wording is cut, §1a).
+ * `teacher.students` (the site's `/teacher/students`, 27.11 – 30.11.2026): students are shared by the whole
+ * platform; the list is scaled by the teacher's favorites. The header title switches to «Звонки»; under it
+ * the platform's one search pattern — search as you type and the «что показано» sheet with the tabs
+ * («★ Избранные» / «Все ученики»), activity, homework and the order, every choice that differs from the
+ * default as a removable chip. The list opens on the favorites (everyone when there are none); a search
+ * looks at every student. Rows come in portions of 30 with «Показать ещё».
  *
- * A phone row opens the student's card; its "⋯" menu holds the login to copy, the password reset and
- * deletion. A tablet shows the list on the left and the selected student's summary on the right, with the
- * same actions behind the summary's "⋯".
+ * A row: the avatar, the name, «ДЗ до 7 дек. · занимался вчера» and the star. A phone row opens the student's
+ * card on «Об ученике»; a tablet shows the list on the left and the selected student's summary on the
+ * right, with the login and the password reset behind its "⋯". Deleting a student is the developer's.
  */
 export function TeacherStudentsScreen() {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
+  const queryClient = useQueryClient();
   const { dict, m } = useI18n();
   const t = dict.students.list;
+  const bar = dict.students.toolbar;
   const mt = m.teacher.students;
   const navigation = useAppNavigation();
   const scrollRef = useRef<ScrollViewInstance>(null);
+  // «занимался вчера» of the rows; a minute is as fine as they show.
+  const now = useNowTick(60_000);
 
+  const [state, setState] = useState<StudentListState>(INITIAL_STUDENT_LIST);
   const [notice, setNotice] = useState<ListNotice | null>(null);
-  const [overlay, setOverlay] = useState<Overlay | null>(null);
+  const userId = useCurrentUser().id;
+  // A password not yet confirmed with «Готово» comes back when the list is opened again.
+  const [overlay, setOverlay] = useState<Overlay | null>(() => {
+    const credentials = heldCredentials(userId);
+    return credentials ? { kind: 'credentials', credentials } : null;
+  });
   // The sheet to open once the current one has finished closing.
   const queued = useRef<Overlay | null>(null);
   // The student whose summary the tablet's second panel shows; null = the first of the list.
   const [pickedId, setPickedId] = useState<string | null>(null);
+  // Stars toggled but not yet confirmed: the row shows the new state at once (the site's `useOptimistic`).
+  const [starred, setStarred] = useState<ReadonlyMap<string, boolean>>(new Map());
 
+  const query = toStudentListQuery(state);
   const students = useQuery({
-    queryKey: qk('teacherStudents', 'listStudents'),
-    queryFn: () => api.teacherStudents.listStudents(),
+    queryKey: qk('teacherStudents', 'listStudents', query),
+    queryFn: () => api.teacherStudents.listStudents(query),
+    // The previous rows stay (dimmed) while the new selection loads, like the site's `.shbz-list-results`.
+    placeholderData: keepPreviousData,
   });
-  const list = students.data?.students;
+  const page = students.data;
+  const switching = students.isPlaceholderData;
+  const list = page?.students.map((student) => {
+    const favorite = starred.get(student.id);
+    return favorite === undefined ? student : { ...student, favorite };
+  });
   useRefetchOnFocus([students]);
   const studentsFailure = loadFailureOf(students);
 
@@ -84,8 +120,32 @@ export function TeacherStudentsScreen() {
     return () => clearTimeout(timer);
   }, [notice]);
 
-  // A student deleted from the card: the card returns here and leaves the notice (D3).
-  useStudentsListNotice(() => announce({ tone: 'success', text: mt.deleted }));
+  const favorite = useMutation({
+    mutationFn: (input: { id: string; favorite: boolean }) => api.teacherStudents.setStudentFavorite(input.id, input.favorite),
+    onMutate: (input) => setStarred((current) => new Map(current).set(input.id, input.favorite)),
+    onError: (error, input) => {
+      setStarred((current) => {
+        const next = new Map(current);
+        next.delete(input.id);
+        return next;
+      });
+      announce({
+        tone: 'error',
+        text: errorText(error, dict.students.favorites.failed),
+      });
+    },
+    onSuccess: (_result, input) => {
+      // The favorites tab, its count, the home and the calls follow the star.
+      invalidateStudents(queryClient);
+      void queryClient.invalidateQueries({ queryKey: qk('teacherStudents', 'listStudents') }).finally(() =>
+        setStarred((current) => {
+          const next = new Map(current);
+          next.delete(input.id);
+          return next;
+        }),
+      );
+    },
+  });
 
   const closeOverlay = () => {
     queued.current = null;
@@ -104,11 +164,9 @@ export function TeacherStudentsScreen() {
     if (next) setOverlay(next);
   };
 
-  const openStudent = (student: TeacherStudentListItem) =>
-    navigation.open({ screen: 'teacher.student.review', studentId: student.id });
+  const openStudent = (student: { id: string }) => navigation.open({ screen: 'teacher.student.about', studentId: student.id });
 
-  const onAction = (action: StudentAction, student: TeacherStudentListItem) => {
-    const target = { id: student.id, name: student.name };
+  const onAction = (action: StudentAction, student: StudentActionsTarget) => {
     if (action === 'open') {
       closeOverlay();
       openStudent(student);
@@ -116,37 +174,126 @@ export function TeacherStudentsScreen() {
     }
     // The banner of the previous action would read as the result of this one.
     setNotice(null);
-    switchOverlay(action === 'resetPassword' ? { kind: 'reset', student: target } : { kind: 'delete', student: target });
+    switchOverlay({
+      kind: 'reset',
+      student: { id: student.id, name: student.name },
+    });
   };
 
   const selected = list ? (list.find((student) => student.id === pickedId) ?? list[0] ?? null) : null;
 
-  const rows = (list ?? NO_STUDENTS).map((student, index, all) => (
+  const rows = (list ?? []).map((student, index, all) => (
     <StudentRow
       key={student.id}
       student={student}
+      now={now}
       onPress={theme.tablet ? (picked) => setPickedId(picked.id) : openStudent}
+      onToggleFavorite={(row: TeacherStudentRow) => favorite.mutate({ id: row.id, favorite: !row.favorite })}
       selected={theme.tablet && student.id === selected?.id}
       panel={theme.tablet}
       divider={index < all.length - 1}
     />
   ));
 
-  // Loading and failure never hide the header: adding a student does not depend on the list having loaded.
+  // ── the toolbar ────────────────────────────────────────────────────────────────────────────────
+  const scopeOptions = {
+    scopes: true,
+    favoritesLabel: dict.students.scope.favorites,
+    sort: true,
+  };
+  const resolvedScope = page?.scope ?? null;
+  const groups = studentGroups(state, resolvedScope, page?.counts ?? null, dict.students, scopeOptions);
+  const toolbar = (
+    <ListToolbar
+      search={{
+        value: state.q,
+        onChange: (q) => setState((current) => withStudentQuery(current, q)),
+        placeholder: dict.students.scope.searchPlaceholder,
+        accessibilityLabel: dict.students.scope.searchAria,
+        clearLabel: dict.students.scope.reset,
+      }}
+      triggerLabel={studentTriggerLabel(resolvedScope, dict.students, scopeOptions, screenTitle('teacher.students', m.shell.tabs))}
+      count={page ? page.total : null}
+      panelTitle={bar.panelTitle}
+      groups={groups}
+      onSelect={(key, value) => setState((current) => withStudentChoice(current, key, value))}
+      chips={studentChips(groups)}
+      onRemoveChip={(key) => setState((current) => withoutStudentChip(current, key))}
+      onReset={() => setState(withoutStudentFilters)}
+      resetLabel={bar.resetAll}
+      doneLabel={bar.done}
+      removeChipLabel={bar.removeFilter}
+      foundLabel={studentFoundLabel(state, page ? page.total : null, dict.students)}
+      testID="students-toolbar"
+    />
+  );
+
+  const emptyText = studentListEmpty(state, resolvedScope, dict.students);
+  const filtered = state.activity !== null || state.hw !== null;
+
+  // Loading and failure never hide the header and the toolbar: adding a student does not depend on the list.
   const placeholder = list ? (
-    <EmptyState title={mt.empty} testID="students-empty" />
+    emptyText ? (
+      <EmptyState
+        variant="panel"
+        title={emptyText.title}
+        hint={emptyText.hint ?? undefined}
+        action={
+          filtered ? (
+            <Button label={bar.resetAll} variant="outline" onPress={() => setState(withoutStudentFilters)} testID="students-empty-reset" />
+          ) : resolvedScope === 'favorites' ? (
+            <Button
+              label={dict.students.scope.all}
+              variant="outline"
+              rightIcon="forward"
+              onPress={() => setState((current) => withStudentChoice(current, 'scope', 'all'))}
+              testID="students-empty-all"
+            />
+          ) : undefined
+        }
+        testID="students-no-matches"
+      />
+    ) : (
+      <EmptyState title={mt.empty} testID="students-empty" />
+    )
   ) : studentsFailure ? (
     <LoadFailure query={students} testID="students-error" />
   ) : (
     <LoadingState variant="list" count={6} accessibilityLabel={m.common.a11y.loading} testID="students-loading" />
   );
 
+  // «Показано 30 из 120» and «Показать ещё» under the rows.
+  const footer =
+    page && list && list.length > 0 && page.total > list.length ? (
+      <View style={styles.footer}>
+        <Text variant="small" color="textMuted" align="center" testID="students-shown">
+          {format(dict.students.scope.shownOf, {
+            shown: list.length,
+            total: page.total,
+          })}
+        </Text>
+        {page.nextShow !== null ? (
+          <Button
+            label={dict.students.scope.showMore}
+            variant="outline"
+            loading={switching}
+            onPress={() => setState((current) => withMoreStudents(current, page.nextShow))}
+            testID="students-more"
+          />
+        ) : (
+          <Text variant="small" color="textMuted" align="center" testID="students-refine">
+            {dict.students.scope.refineSearch}
+          </Text>
+        )}
+      </View>
+    ) : null;
+
   return (
     <Screen
       testID="teacher-students-screen"
       header={
         <ShellAppBar
-          title={screenTitle('teacher.students', m.shell.tabs)}
+          titleNode={<SectionTitleSwitch active="teacher.students" />}
           aside={
             <Button
               // The screen is «Ученики»: the button says the verb, a screen reader hears the whole name.
@@ -171,25 +318,20 @@ export function TeacherStudentsScreen() {
       refreshing={refreshing}
     >
       {notice ? (
-        <Notice
-          tone={notice.tone}
-          text={notice.text}
-          onDismiss={() => setNotice(null)}
-          dismissLabel={m.common.actions.close}
-          testID="students-notice"
-        />
+        <Notice tone={notice.tone} text={notice.text} onDismiss={() => setNotice(null)} dismissLabel={m.common.actions.close} testID="students-notice" />
       ) : null}
       {/* Cached students stay on screen when a refresh fails (offline): say so instead of replacing them. */}
-      {students.isError && list ? (
-        <Notice tone="error" text={errorText(students.error, m.common.errors.generic)} testID="students-refresh-error" />
-      ) : null}
+      {students.isError && list ? <Notice tone="error" text={errorText(students.error, m.common.errors.generic)} testID="students-refresh-error" /> : null}
+
+      {toolbar}
 
       {!list || list.length === 0 ? (
         placeholder
       ) : theme.tablet ? (
         <Panels testID="students-panels">
           <Panel weight={2} padded={false} contentStyle={styles.listPanel} testID="students-list">
-            {rows}
+            <View style={switching ? styles.stale : null}>{rows}</View>
+            {footer}
           </Panel>
           <Panel weight={3} testID="students-summary">
             {selected ? (
@@ -203,25 +345,29 @@ export function TeacherStudentsScreen() {
           </Panel>
         </Panels>
       ) : (
-        <ListCard testID="students-list">{rows}</ListCard>
+        <>
+          <View style={switching ? styles.stale : null}>
+            <ListCard testID="students-list">{rows}</ListCard>
+          </View>
+          {footer}
+        </>
       )}
 
-      <StudentActionsSheet
-        student={overlay?.kind === 'actions' ? overlay.student : null}
-        onClose={closeOverlay}
-        onSelect={onAction}
-        onClosed={openQueued}
-      />
+      <StudentActionsSheet student={overlay?.kind === 'actions' ? overlay.student : null} onClose={closeOverlay} onSelect={onAction} onClosed={openQueued} />
       <CreateStudentSheet
         visible={overlay?.kind === 'create'}
         onClose={closeOverlay}
-        onCreated={(credentials) => switchOverlay({ kind: 'credentials', credentials })}
+        onCreated={(credentials) => {
+          holdCredentials(userId, credentials);
+          switchOverlay({ kind: 'credentials', credentials });
+        }}
         onClosed={openQueued}
       />
       <CredentialsSheet
         credentials={overlay?.kind === 'credentials' ? overlay.credentials : null}
         title={dict.students.createForm.createdTitle}
         onDone={() => {
+          releaseCredentials();
           closeOverlay();
           announce({ tone: 'success', text: mt.created });
         }}
@@ -238,18 +384,6 @@ export function TeacherStudentsScreen() {
           announce({ tone: 'error', text: message });
         }}
       />
-      <DeleteStudentDialog
-        student={overlay?.kind === 'delete' ? overlay.student : null}
-        onClose={closeOverlay}
-        onDeleted={() => {
-          closeOverlay();
-          announce({ tone: 'success', text: mt.deleted });
-        }}
-        onMissing={(message) => {
-          closeOverlay();
-          announce({ tone: 'error', text: message });
-        }}
-      />
     </Screen>
   );
 }
@@ -258,4 +392,11 @@ const useStyles = makeStyles((t) => ({
   add: { alignSelf: 'flex-start' },
   // Rows bring their own height and hairlines; the panel adds the card's top and bottom room.
   listPanel: { gap: 0, paddingVertical: t.space.sm },
+  footer: {
+    gap: t.space.sm,
+    alignItems: 'center',
+    paddingVertical: t.space.md,
+  },
+  // The rows of the previous selection while the new one loads (the site's `.shbz-list-results`).
+  stale: { opacity: 0.55 },
 }));

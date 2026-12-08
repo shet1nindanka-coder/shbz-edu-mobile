@@ -2,22 +2,22 @@ import { useQuery } from '@tanstack/react-query';
 import { View } from 'react-native';
 
 import { qk, useApi } from '@/api';
-import type { TeacherStudentListItem } from '@/api/types';
-import { statusLabel } from '@/components/numbers';
+import type { TeacherStudentRow } from '@/api/types';
 import { deadlineCaption } from '@/domain/deadline-caption';
-import { homeworkAssignmentLabel } from '@/domain/homework-label';
+import { homeworkAssignmentLabelWithTopics } from '@/domain/homework-label';
+import { studentRowDetails } from '@/domain/student-row-details';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { useNowTick } from '@/services/clock';
 import { makeStyles, useTheme } from '@/theme';
-import { Avatar, Button, Card, IconButton, ListRow, LoadingState, Text } from '@/ui';
+import { Avatar, Button, IconButton, ListRow, LoadingState, Text } from '@/ui';
 
 import { shortWhen } from './short-when';
 
 export type StudentSummaryProps = {
-  student: TeacherStudentListItem;
-  /** "⋯": the login to copy, reset password, delete. */
-  onActions: (student: TeacherStudentListItem) => void;
+  student: TeacherStudentRow;
+  /** "⋯": the login to copy, open the card, reset the password. */
+  onActions: (student: TeacherStudentRow) => void;
 };
 
 /** How many rows each block of the summary shows; the rest is on the student's card. */
@@ -25,11 +25,11 @@ const SUMMARY_ROWS = 4;
 
 /**
  * The selected student next to the list (tablet; docs/design/glass-over-paper.md §7 "Tablet", texts: §1a):
- * who it is, three figures by status with one-word labels, the homeworks that are still open (the deadline
- * and «1/3») and the lessons ahead (when). Everything here is a way into the student's card — the review, a
+ * who it is with the details line of the row («ДЗ до 7 дек. · занимался вчера»), the homeworks that are
+ * still open (the deadline and «1/3») and the lessons ahead (when). Everything here is a way into the student's card — the review, a
  * homework, a lesson board. The login is in the "⋯" menu.
  *
- * The homeworks and the lessons are the reads of the card's «Проверка» and «Занятия» segments (the same
+ * The homeworks and the lessons are the reads of the card's «Проверка ДЗ» and «Занятия» segments (the same
  * cache entries), so opening the card afterwards shows them at once.
  */
 export function StudentSummary({ student, onActions }: StudentSummaryProps) {
@@ -37,7 +37,7 @@ export function StudentSummary({ student, onActions }: StudentSummaryProps) {
   const theme = useTheme();
   const api = useApi();
   const navigation = useAppNavigation();
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const now = useNowTick(60_000);
 
   const homeworks = useQuery({
@@ -53,12 +53,7 @@ export function StudentSummary({ student, onActions }: StudentSummaryProps) {
   const open = homeworks.data?.assignments.filter((assignment) => assignment.solvedCount < assignment.totalNumbers).slice(0, SUMMARY_ROWS);
   const ahead = lessons.data?.lessons.filter((lesson) => lesson.status !== 'FINISHED').slice(0, SUMMARY_ROWS);
 
-  // One word under a figure; a screen reader hears the status' whole name.
-  const boxes = [
-    { key: 'green', value: student.greenCount, label: m.teacher.students.figureAlone, spoken: statusLabel('GREEN', m.common.statuses), attention: false },
-    { key: 'yellow', value: student.yellowCount, label: statusLabel('YELLOW', m.common.statuses), spoken: statusLabel('YELLOW', m.common.statuses), attention: false },
-    { key: 'red', value: student.redCount, label: m.teacher.students.figureHelp, spoken: statusLabel('RED', m.common.statuses), attention: student.redCount > 0 },
-  ];
+  const details = studentRowDetails(student, now, locale, dict.students.row, zone);
 
   return (
     <View style={styles.summary} testID={`student-summary-${student.id}`}>
@@ -68,6 +63,11 @@ export function StudentSummary({ student, onActions }: StudentSummaryProps) {
           <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={2}>
             {student.name}
           </Text>
+          {details ? (
+            <Text variant="small" color="textMuted" numberOfLines={2}>
+              {details}
+            </Text>
+          ) : null}
         </View>
         <IconButton
           icon="more"
@@ -80,22 +80,9 @@ export function StudentSummary({ student, onActions }: StudentSummaryProps) {
           // The name starts with the visible word (voice control, WCAG 2.5.3) and says whose card.
           accessibilityLabel={format(m.teacher.students.openCardOf, { name: student.name })}
           rightIcon="forward"
-          onPress={() => navigation.open({ screen: 'teacher.student.review', studentId: student.id })}
+          onPress={() => navigation.open({ screen: 'teacher.student.about', studentId: student.id })}
           testID={`student-summary-open-${student.id}`}
         />
-      </View>
-
-      <View style={styles.boxes}>
-        {boxes.map((box) => (
-          <Card key={box.key} accessibilityLabel={`${box.spoken}: ${box.value}`} style={styles.box}>
-            <Text variant="sectionTitle" tabular color={box.attention ? 'redText' : 'textStrong'}>
-              {box.value}
-            </Text>
-            <Text variant="small" color="textMuted" numberOfLines={1}>
-              {box.label}
-            </Text>
-          </Card>
-        ))}
       </View>
 
       <View>
@@ -109,7 +96,7 @@ export function StudentSummary({ student, onActions }: StudentSummaryProps) {
               return (
                 <ListRow
                   key={assignment.id}
-                  title={`${homeworkAssignmentLabel(assignment, locale)} · ${assignment.topicTitle}`}
+                  title={homeworkAssignmentLabelWithTopics(assignment, locale)}
                   subtitle={deadline.text}
                   subtitleTone={deadline.attention ? 'attention' : 'muted'}
                   meta={format(m.common.numbers.doneOf, { done: assignment.solvedCount, total: assignment.totalNumbers })}
@@ -137,8 +124,8 @@ export function StudentSummary({ student, onActions }: StudentSummaryProps) {
             <ListRow
               key={lesson.id}
               title={lesson.title}
-              subtitle={shortWhen(lesson.startsAt ?? lesson.createdAt, now, locale)}
-              accessibilityLabel={[lesson.title, shortWhen(lesson.startsAt ?? lesson.createdAt, now, locale), lesson.groupName].filter(Boolean).join('. ')}
+              subtitle={shortWhen(lesson.startsAt ?? lesson.createdAt, now, locale, zone)}
+              accessibilityLabel={[lesson.title, shortWhen(lesson.startsAt ?? lesson.createdAt, now, locale, zone)].join('. ')}
               inset={0}
               divider={index < ahead.length - 1}
               onPress={() => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id })}
@@ -154,8 +141,6 @@ export function StudentSummary({ student, onActions }: StudentSummaryProps) {
 const useStyles = makeStyles((t) => ({
   summary: { gap: t.space.lg },
   head: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
-  titles: { flex: 1, minWidth: 0 },
-  boxes: { flexDirection: 'row', gap: t.space.sm },
-  box: { flex: 1, minWidth: 0, alignItems: 'center', gap: t.space.xxxs },
+  titles: { flex: 1, minWidth: 0, gap: t.space.xxxs },
   caption: { paddingBottom: t.space.xxs },
 }));

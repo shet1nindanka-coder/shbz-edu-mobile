@@ -1,27 +1,29 @@
 import { View } from 'react-native';
 
-import type { TeacherStudentListItem } from '@/api/types';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { BottomSheet, Button, CopyRow, ListRow } from '@/ui';
+import { BottomSheet, CopyRow, ListRow } from '@/ui';
 
 import { useLatched } from './use-latched';
 
-export type StudentAction = 'open' | 'resetPassword' | 'delete';
+export type StudentAction = 'open' | 'resetPassword';
+
+/** What the sheet needs of a student: any row of a list (students, the summary). */
+export type StudentActionsTarget = { id: string; name: string; email: string };
 
 export type StudentActionsSheetProps = {
   /** The student whose actions are shown; `null` closes the sheet. */
-  student: TeacherStudentListItem | null;
+  student: StudentActionsTarget | null;
   onClose: () => void;
-  onSelect: (action: StudentAction, student: TeacherStudentListItem) => void;
+  onSelect: (action: StudentAction, student: StudentActionsTarget) => void;
   /** After the exit animation: the screen opens the next sheet only now (two modals never overlap). */
   onClosed?: () => void;
 };
 
 /**
- * Actions of one student of the list (docs/spec/04-teacher-students.md S2, mobile note): the login as a
- * copy-on-tap value and the site's three row buttons — view progress and reset password as menu rows,
- * delete as the one red button.
+ * Actions of one student (the "⋯" of the tablet summary): the login as a copy-on-tap value, open the card,
+ * reset the password. Deleting a student is the developer's (27.11.2026, `/developer/accounts`): a teacher
+ * has no delete anywhere.
  */
 export function StudentActionsSheet({ student, onClose, onSelect, onClosed }: StudentActionsSheetProps) {
   const styles = useStyles();
@@ -60,7 +62,6 @@ export function StudentActionsSheet({ student, onClose, onSelect, onClosed }: St
               testID="student-actions-reset"
             />
           </View>
-          <Button label={t.delete} variant="danger" leftIcon="trash" onPress={() => onSelect('delete', shown)} testID="student-actions-delete" />
         </View>
       ) : null}
     </BottomSheet>

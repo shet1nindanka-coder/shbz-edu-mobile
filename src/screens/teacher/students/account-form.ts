@@ -31,3 +31,20 @@ export function canSubmitStudentForm(values: StudentFormValues): boolean {
 export function shouldSuggestPassword(values: StudentFormValues): boolean {
   return values.password.length === 0 && values.name.trim().length > 0 && values.login.trim().length > 0;
 }
+
+/** The teacher's form (the site's `StudentCreateForm`, 01.12.2026): first and last name; login and password fill in. */
+export type TeacherStudentFormValues = { firstName: string; lastName: string; login: string; password: string };
+
+/**
+ * «Добавить ученика» is enabled when both names and the login are not blank and the password passes the
+ * policy. An empty password is fine: it is suggested from the name at the moment of sending, as on the site
+ * (the surname field never lost focus before «Готово»).
+ */
+export function canSubmitTeacherStudentForm(values: TeacherStudentFormValues): boolean {
+  return (
+    values.firstName.trim().length > 0 &&
+    values.lastName.trim().length > 0 &&
+    values.login.trim().length > 0 &&
+    (values.password.length === 0 || canSubmitPassword(values.password))
+  );
+}

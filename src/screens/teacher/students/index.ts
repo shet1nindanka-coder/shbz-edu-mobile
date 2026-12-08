@@ -7,7 +7,6 @@ export { CredentialsSheet, type CreatedCredentials, type CredentialsSheetProps }
 export { DeleteStudentDialog, type DeleteStudentDialogProps, type DeleteStudentTarget } from './delete-student-dialog';
 export { isStudentGone } from './error-text';
 export { invalidateStudents } from './invalidate-students';
-export { postStudentsListNotice, useStudentsListNotice, type StudentsListNoticeKey } from './list-notice';
 export { PasswordFeedback, type PasswordFeedbackProps } from './password-feedback';
 export { PasswordResetSheet, type PasswordResetSheetProps } from './password-reset-sheet';
 export { PasswordSuggestion, type PasswordSuggestionProps } from './password-suggestion';
