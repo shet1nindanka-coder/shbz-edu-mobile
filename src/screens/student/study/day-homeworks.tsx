@@ -26,7 +26,7 @@ export function DayHomeworks({ items, now, onOpenHomework, inset }: DayHomeworks
     <>
       {items.map((item, index) => {
         const tone = markToneOf(item, now);
-        const caption = tone === 'due' ? formatClockTime(item.deadlineAt, locale, zone) : deadlineCaption(item.deadlineAt, tone === 'done', now, locale, m.common.deadline).text;
+        const caption = tone === 'due' ? formatClockTime(item.deadlineAt, locale, zone) : deadlineCaption(item.deadlineAt, tone === 'done', now, locale, m.common.deadline, zone).text;
         const done = format(m.common.numbers.doneOf, { done: item.solvedNumbers, total: item.totalNumbers });
         return (
           <ListRow

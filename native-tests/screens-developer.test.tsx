@@ -96,18 +96,20 @@ describe('developer flows synced with the site', () => {
     expect(byTestId(app, 'account-teacher-usr_anna')).not.toBeNull();
   });
 
-  it('journal: the section segments, the people search and the «Выгрузить» menu', async () => {
+  it('journal: the section title switch, the people search and the «Выгрузить» menu', async () => {
     const app = await visit({ as: DEV, url: '/developer/panel/journal' });
-    expect(byTestId(app, 'section-segments')).not.toBeNull();
+    expect(byTestId(app, 'section-title-switch')).not.toBeNull();
+    expect(byTestId(app, 'section-segments')).toBeNull();
     expect(byTestId(app, 'journal-toolbar-search')).not.toBeNull();
     expect(await tap(app, '#journal-export-open')).toBe(true);
     await wait(app, 500, 'open the export menu');
     expect(byTestId(app, 'journal-export')).not.toBeNull();
   });
 
-  it('statistics: the section segments in the header and the views in a menu on the right', async () => {
+  it('statistics: the section title switch in the header and the views in a menu on the right', async () => {
     const app = await visit({ as: DEV, url: '/developer/panel/statistics' });
-    expect(byTestId(app, 'section-segments')).not.toBeNull();
+    expect(byTestId(app, 'section-title-switch')).not.toBeNull();
+    expect(byTestId(app, 'section-segments')).toBeNull();
     expect(byTestId(app, 'stats-views')).not.toBeNull();
     expect(byTestId(app, 'stats-lessons-30d')).not.toBeNull();
     expect(await tap(app, '#stats-views')).toBe(true);

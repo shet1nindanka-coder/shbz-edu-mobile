@@ -1,7 +1,9 @@
+import { View } from 'react-native';
+
 import type { TeacherStudentRow } from '@/api/types';
 import { studentRowDetails } from '@/domain/student-row-details';
 import { format, useI18n } from '@/i18n';
-import { useTheme } from '@/theme';
+import { makeStyles, useTheme } from '@/theme';
 import { Avatar, IconButton, ListRow } from '@/ui';
 
 import { usePanelRow } from './use-panel-row';
@@ -30,17 +32,33 @@ export type StudentRowProps = {
  */
 export function StudentRow({ student, now, onPress, onToggleFavorite, selected = false, panel = false, divider }: StudentRowProps) {
   const theme = useTheme();
+  const styles = useStyles();
   const { dict, locale, zone } = useI18n();
   const panelRow = usePanelRow();
   const t = dict.students.list;
   const details = studentRowDetails(student, now, locale, dict.students.row, zone);
 
+  const panelProps = panel ? panelRow(selected, divider ?? true) : null;
+  const inset = panelProps?.inset ?? theme.space.card;
+
+  // The star lies over the row, not inside it: a button in a button is invalid on the web, and a screen
+  // reader reaches the two as separate controls. The row keeps an empty slot of the star's size on the right.
   return (
-    <ListRow
-      left={<Avatar name={student.name} tone="neutral" />}
-      title={student.name}
-      subtitle={details || undefined}
-      right={
+    <View>
+      <ListRow
+        left={<Avatar name={student.name} tone="neutral" />}
+        title={student.name}
+        subtitle={details || undefined}
+        right={<View style={styles.starSlot} />}
+        selected={selected}
+        divider={divider}
+        {...panelProps}
+        onPress={() => onPress(student)}
+        accessibilityLabel={[student.name, `${t.loginLabel}: ${student.email}`, details].filter(Boolean).join('. ')}
+        accessibilityHint={t.viewProgress}
+        testID={`student-open-${student.id}`}
+      />
+      <View style={[styles.star, { right: inset + (panel ? theme.space.sm : 0) }]} pointerEvents="box-none">
         <IconButton
           icon="star"
           variant="ghost"
@@ -49,14 +67,12 @@ export function StudentRow({ student, now, onPress, onToggleFavorite, selected =
           onPress={() => onToggleFavorite(student)}
           testID={`student-favorite-${student.id}`}
         />
-      }
-      selected={selected}
-      divider={divider}
-      {...(panel ? panelRow(selected, divider ?? true) : null)}
-      onPress={() => onPress(student)}
-      accessibilityLabel={[student.name, `${t.loginLabel}: ${student.email}`, details].filter(Boolean).join('. ')}
-      accessibilityHint={t.viewProgress}
-      testID={`student-open-${student.id}`}
-    />
+      </View>
+    </View>
   );
 }
+
+const useStyles = makeStyles((t) => ({
+  starSlot: { width: t.sizes.iconCircle, height: t.sizes.iconCircle },
+  star: { position: 'absolute', top: 0, bottom: 0, justifyContent: 'center' },
+}));

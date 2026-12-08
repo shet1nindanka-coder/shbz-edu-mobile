@@ -109,7 +109,7 @@ describe("studentWork.getLiveLesson", () => {
     assert.equal(response.lessonCheckAvailable, true);
     assert.deepEqual(response.upcoming, {
       lessonId: "les_tomorrow_group",
-      title: "Занятие группы · Системы уравнений",
+      title: "Открытое занятие · Системы уравнений",
       startsAt: mock.store.lessons.get("les_tomorrow_group")?.startsAt,
       durationMinutes: 60,
     });
@@ -121,7 +121,7 @@ describe("studentWork.getLiveLesson", () => {
     assert.deepEqual(
       [active.lessonId, active.title, active.startsAt, active.durationMinutes, active.endsAt, active.closesAt, active.joinedAt],
       // Submissions stay open 20 minutes after the scheduled end.
-      [LIVE, "Занятие группы · Логарифмические уравнения", iso(-25 * MINUTE_MS), 90, iso(65 * MINUTE_MS), iso(85 * MINUTE_MS), iso(-22 * MINUTE_MS)],
+      [LIVE, "Открытое занятие · Логарифмические уравнения", iso(-25 * MINUTE_MS), 90, iso(65 * MINUTE_MS), iso(85 * MINUTE_MS), iso(-22 * MINUTE_MS)],
     );
 
     assert.deepEqual(

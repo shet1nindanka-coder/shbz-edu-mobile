@@ -24,12 +24,12 @@ export type HomeworkCardProps = {
  * the homework; the numbers and their statuses live inside it.
  */
 export function HomeworkCard({ homework, nowMs, onOpen, divider, selected }: HomeworkCardProps) {
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
 
   // «ДЗ 2 · Логарифмы, Дроби»: every topic of the homework, numbered by the main one (91 §2.6).
   const title = homeworkLabelWithTopics(homework, dict.common);
   const completed = isHomeworkCompleted(homework);
-  const deadline = deadlineCaption(homework.deadlineAt, completed, nowMs, locale, m.common.deadline);
+  const deadline = deadlineCaption(homework.deadlineAt, completed, nowMs, locale, m.common.deadline, zone);
   // SPEC-GAP: the site list has no "check running" mark; `latestCheckStatus` exists in the mobile DTO for
   // the list, so a homework whose check is in flight says so with the site's own wording.
   const running = isCheckRunning(homework.latestCheckStatus);

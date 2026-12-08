@@ -156,7 +156,7 @@ describe("planner.listLessons", () => {
       { ...by("les_live") },
       {
         id: "les_live",
-        title: "Занятие группы · Логарифмические уравнения",
+        title: "Открытое занятие · Логарифмические уравнения",
         status: "ACTIVE",
         durationMinutes: 90,
         createdAt: mock.store.lessons.get("les_live")!.createdAt,
@@ -1018,7 +1018,7 @@ describe("planner.deleteLesson", () => {
     assert.deepEqual(events, [{ kind: "schedule-changed", lessonId: "les_live" }]);
     assert.equal(mock.store.notifications.filter((row) => row.type === "lesson-cancelled").length, cancelledBefore);
     const audit = mock.store.auditLogs.all().at(-1)!;
-    assert.deepEqual([audit.action, audit.actorId, audit.targetId, audit.targetLabel], ["lesson.delete", "usr_anna", "les_live", "Занятие группы · Логарифмические уравнения"]);
+    assert.deepEqual([audit.action, audit.actorId, audit.targetId, audit.targetLabel], ["lesson.delete", "usr_anna", "les_live", "Открытое занятие · Логарифмические уравнения"]);
     assert.deepEqual((audit.meta as { i18n?: unknown }).i18n, { key: "lesson.deleted", params: { count: 3 } });
 
     await rejects(mock.api.planner.getLessonBoard("les_live"), "lessonNotFound", 404);

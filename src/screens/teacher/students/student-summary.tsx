@@ -92,7 +92,7 @@ export function StudentSummary({ student, onActions }: StudentSummaryProps) {
         {open ? (
           open.length > 0 ? (
             open.map((assignment, index) => {
-              const deadline = deadlineCaption(assignment.deadlineAt, false, now, locale, m.common.deadline);
+              const deadline = deadlineCaption(assignment.deadlineAt, false, now, locale, m.common.deadline, zone);
               return (
                 <ListRow
                   key={assignment.id}

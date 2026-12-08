@@ -66,7 +66,7 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
   const api = useApi();
   const queryClient = useQueryClient();
   const navigation = useAppNavigation();
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const live = useScreenLive();
 
   // The number whose card is shown; null = let the screen choose (the first that needs help).
@@ -153,7 +153,7 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
   let body;
   if (data && assignment && !gone) {
     const completed = isHomeworkCompleted(assignment);
-    const deadline = deadlineCaption(assignment.deadlineAt, completed, nowMs, locale, m.common.deadline);
+    const deadline = deadlineCaption(assignment.deadlineAt, completed, nowMs, locale, m.common.deadline, zone);
     const numbers = assignment.numbers.map((number) => ({ id: number.homeworkNumberId, number: number.number, status: number.status }));
     const selectedId = pickFocusNumberId(numbers, pickedId);
     const selected = assignment.numbers.find((number) => number.homeworkNumberId === selectedId);

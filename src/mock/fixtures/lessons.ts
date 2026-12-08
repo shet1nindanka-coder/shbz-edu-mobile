@@ -71,7 +71,7 @@ export function addLessons(b: FixtureBuilder): void {
   {
     const startsAt = b.at(-28, 17);
     const createdAt = b.at(-30, 12);
-    const title = "Занятие группы · Линейные уравнения";
+    const title = "Открытое занятие · Линейные уравнения";
     b.lesson({
       id: "les_early",
       title,
@@ -109,7 +109,7 @@ export function addLessons(b: FixtureBuilder): void {
   for (const lesson of quadratic) {
     const startsAt = b.at(lesson.day, 17);
     const createdAt = b.at(lesson.day - 2, 12);
-    const title = "Занятие группы · Квадратные функции";
+    const title = "Открытое занятие · Квадратные функции";
     const participants = finishedGroup(startsAt, createdAt, lesson.attendance, lesson.main, lesson.extra, lesson.results);
     if (lesson.id === "les_g4") {
       // Полина, main #2: a plain UNCERTAIN (no injection flag); the result PARTIAL was set by the teacher.
@@ -213,7 +213,7 @@ export function addLessons(b: FixtureBuilder): void {
   {
     const startsAt = b.at(-1, 17);
     const createdAt = b.at(-3, 12);
-    const title = "Занятие группы · Производная";
+    const title = "Открытое занятие · Производная";
     const main = ["301", "302", "305", "308"];
     const extra = ["310", "312"];
     b.lesson({
@@ -266,7 +266,7 @@ export function addLessons(b: FixtureBuilder): void {
   {
     const startsAt = b.rel(-25 * MINUTE_MS);
     const createdAt = b.at(-2, 12);
-    const title = "Занятие группы · Логарифмические уравнения";
+    const title = "Открытое занятие · Логарифмические уравнения";
     b.lesson({
       id: "les_live",
       title,
@@ -418,7 +418,7 @@ export function addLessons(b: FixtureBuilder): void {
   // ── les_tomorrow_group — planned with a time, plans ready.
   {
     const createdAt = b.at(-1, 13);
-    const title = "Занятие группы · Системы уравнений";
+    const title = "Открытое занятие · Системы уравнений";
     const main = ["401", "402", "403", "404", "405"];
     b.lesson({
       id: "les_tomorrow_group",
@@ -483,7 +483,7 @@ export function addLessons(b: FixtureBuilder): void {
   // ── les_ai_off — created while AI selection was off: two "unavailable" participants next to a ready one.
   {
     const createdAt = b.at(-6, 12);
-    const title = "Занятие группы · Текстовые задачи";
+    const title = "Открытое занятие · Текстовые задачи";
     b.lesson({
       id: "les_ai_off",
       title,
@@ -566,7 +566,7 @@ export function addLessons(b: FixtureBuilder): void {
   // ── les_igor_1 — another teacher's lesson (isolation).
   {
     const createdAt = b.at(-1, 11);
-    const title = "Занятие группы · Производная";
+    const title = "Открытое занятие · Производная";
     b.lesson({
       id: "les_igor_1",
       title,

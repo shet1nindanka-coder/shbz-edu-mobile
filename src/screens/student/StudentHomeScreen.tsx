@@ -90,14 +90,14 @@ export function StudentHomeScreen() {
         lessonToday: m.student.home.lessonToday,
         lessonTomorrow: m.student.home.lessonTomorrow,
         lessonOn: m.student.home.lessonOn,
-      }) : null;
+      }, zone) : null;
 
   const homeworkRows = () =>
     !upcoming ? null : upcoming.length === 0 ? (
       <ListRow title={dict.student.upcoming.empty} testID="home-upcoming-empty" />
     ) : (
       upcoming.map((item, index) => {
-        const caption = deadlineCaption(item.deadlineAt, item.status === 'DONE', now, locale, m.common.deadline);
+        const caption = deadlineCaption(item.deadlineAt, item.status === 'DONE', now, locale, m.common.deadline, zone);
         const done = format(m.common.numbers.doneOf, { done: item.solvedNumbers, total: item.totalNumbers });
         return (
           <ListRow

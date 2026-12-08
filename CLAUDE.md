@@ -110,9 +110,9 @@ room for it. The dock per role (92 §3, owner decision): student обзор · �
 (+ инфа on a tablet); teacher обзор · темы · ученики · занятия · расписание; developer темы · аккаунты ·
 занятия · расписание · дев-панель. There is no «ещё» sheet for staff. Pages of one section replace each
 other (a `tabSegment`): «Ученики · Звонки» (developer: «Аккаунты · Звонки») switch through the header title
-— `<ShellAppBar titleNode={<SectionTitleSwitch active=… />} />`; the developer panel's «Панель · Журнал ·
-Статистика» switch through `<SectionSegments active=… />` (both from `@/screens/shell`); statistics and the
-journal live inside the panel (`/developer/panel/statistics`, `/developer/panel/journal`). A screen that is
+— `<ShellAppBar titleNode={<SectionTitleSwitch active=… />} />` (`@/screens/shell`), and so do the developer
+panel's «Дев-панель · Журнал · Статистика»: the panel's own tabs are then the page's one segmented row (the
+site's one `.shbz-seg`; never a second row of tabs under another); statistics and the journal live inside the panel (`/developer/panel/statistics`, `/developer/panel/journal`). A screen that is
 not ported yet renders `<SyncPlaceholderScreen screen=… />` with a `// SYNC-TODO(<area>)` comment.
 **There are no groups** (removed on the site 27.11.2026): a lesson is individual or an open lesson with
 sign-up; do not bring back group screens, routes, mock logic or strings. Students are shared by all

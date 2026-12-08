@@ -204,7 +204,7 @@ describe("studentStudy.requestToJoinLesson / withdrawJoinRequest", () => {
     const request = mock.ctx.q.joinRequestOf("les_live", "usr_ilya");
     assert.deepEqual([request?.status, request?.createdAt, request?.decidedAt], ["PENDING", TEST_T0, null]);
     assert.equal((await row(mock, "les_live"))?.signup, "requested");
-    assert.deepEqual((await mock.api.studentWork.getLiveLesson()).pendingJoinRequest, { lessonId: "les_live", title: "Занятие группы · Логарифмические уравнения" });
+    assert.deepEqual((await mock.api.studentWork.getLiveLesson()).pendingJoinRequest, { lessonId: "les_live", title: "Открытое занятие · Логарифмические уравнения" });
     assert.deepEqual(events.map((event) => event.kind), ["schedule-changed", "lesson-activity"]);
 
     // Asking again while it waits changes nothing.

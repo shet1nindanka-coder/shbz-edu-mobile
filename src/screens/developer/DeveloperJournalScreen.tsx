@@ -13,7 +13,7 @@ import { format, useI18n } from '@/i18n';
 import { useRefetchOnFocus } from '@/navigation';
 import type { ScreenParams } from '@/navigation';
 import { Hint } from '@/providers';
-import { SectionSegments, ShellAppBar, screenTitle } from '@/screens/shell';
+import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { shareFile } from '@/services/files';
 import { usePullRefresh } from '@/services/query';
@@ -332,7 +332,7 @@ export function DeveloperJournalScreen({ outcome, days }: DeveloperJournalScreen
   return (
     <Screen
       testID="developer-journal-screen"
-      header={<ShellAppBar title={screenTitle('developer.journal', m.shell.tabs)} aside={<SectionSegments active="developer.journal" />} />}
+      header={<ShellAppBar title={screenTitle('developer.journal', m.shell.tabs)} titleNode={<SectionTitleSwitch active="developer.journal" />} />}
       // The journal lives in the stack of the «дев-панель» tab: the dock owns the bottom inset.
       bottomInset={false}
       scroll={false}

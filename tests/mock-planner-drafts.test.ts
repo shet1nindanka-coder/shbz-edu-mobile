@@ -106,7 +106,7 @@ describe("planner.getHomeworkPlanNewForm", () => {
   it("from a lesson: its participants; no topic and no title (the pick finds them)", async () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;
-    const title = "Занятие группы · Квадратные функции";
+    const title = "Открытое занятие · Квадратные функции";
     const form = await p.getHomeworkPlanNewForm({ lessonId: "les_g4" });
     assert.deepEqual(form, {
       kicker: `По итогам занятия «${title}»`,
@@ -256,7 +256,7 @@ describe("planner.createHomeworkPlan", () => {
       const { planId } = await p.createHomeworkPlan(draftInput({ sourceLessonId, studentIds: ["usr_artem"], title: "По итогам" }));
       return [(mock.store.lessons.get(planId)!.planParams as HomeworkPlanParams).sourceLessonId, (await p.getHomeworkPlanBoard(planId)).sourceLesson];
     };
-    assert.deepEqual(await source("les_g4"), ["les_g4", { id: "les_g4", title: "Занятие группы · Квадратные функции" }]);
+    assert.deepEqual(await source("les_g4"), ["les_g4", { id: "les_g4", title: "Открытое занятие · Квадратные функции" }]);
     assert.deepEqual(await source("les_igor_1"), [null, null]);
     assert.deepEqual(await source("hp_ready"), [null, null]);
     assert.deepEqual(await source("nope"), [null, null]);
@@ -395,7 +395,7 @@ describe("planner.getHomeworkPlanBoard", () => {
     const p = mock.api.planner;
     // Coverage "draft.issued.staleStamp.deadlinePassed".
     const issued = await p.getHomeworkPlanBoard("hp_issued");
-    assert.deepEqual(issued.sourceLesson, { id: "les_g4", title: "Занятие группы · Квадратные функции" });
+    assert.deepEqual(issued.sourceLesson, { id: "les_g4", title: "Открытое занятие · Квадратные функции" });
     const [artem, polina] = issued.participants;
     assert.deepEqual([artem!.issuedAssignmentId, artem!.issuedAt], ["hw_artem_issued", mock.store.participants.get(pid("hp_issued", "artem"))!.issuedAt]);
     // The homework was cancelled: the card looks "not issued", the stored stamp is still there.

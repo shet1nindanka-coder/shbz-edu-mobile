@@ -9,7 +9,7 @@ import { RetryWaitLine } from '@/components/retry-wait';
 import { developerPanelTabs } from '@/domain/developer-panel-tabs';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, type ScreenParams } from '@/navigation';
-import { SectionSegments, ShellAppBar, screenTitle } from '@/screens/shell';
+import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { LoadingState, Notice, Screen, Segmented } from '@/ui';
@@ -32,8 +32,9 @@ const ROOMY_HEADER_FROM = 1024;
 /**
  * `developer.panel` (docs/spec/07-developer-content.md §1.9; layout: docs/design/glass-over-paper.md §7,
  * mockup D-panel; 91-sync-developer C4–C6): the developer's service panel — status, service actions,
- * broadcast and site settings. The header switches the pages of the section «Панель · Журнал · Статистика»
- * (`SectionSegments`); the panel's own tabs are the first row of the page, the site's chips (queue, the
+ * broadcast and site settings. The header title switches the pages of the section «Дев-панель · Журнал ·
+ * Статистика» (`SectionTitleSwitch`, as «Ученики · Звонки»), so the panel's own tabs are the page's one
+ * segmented row (the site's one `.shbz-seg`; a second row of tabs is not drawn), the site's chips (queue, the
  * busiest AI budget, stale checks, storage) under it. A tablet lays every tab out as two panels down
  * to the dock and keeps «Сохранить» in the header (on a narrow tablet — in the status row under
  * it); on a phone the header scrolls away with the long form, so the save bar is pinned above the dock.
@@ -98,12 +99,8 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
       header={
         <ShellAppBar
           title={screenTitle('developer.panel', m.shell.tabs)}
-          aside={
-            <View style={styles.aside}>
-              <SectionSegments active="developer.panel" />
-              {theme.tablet && roomyHeader && settingsShown ? <SettingsSaveActions form={form} /> : null}
-            </View>
-          }
+          titleNode={<SectionTitleSwitch active="developer.panel" />}
+          aside={theme.tablet && roomyHeader && settingsShown ? <SettingsSaveActions form={form} /> : undefined}
         />
       }
       bottomInset={false}
@@ -177,7 +174,6 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
 }
 
 const useStyles = makeStyles((t) => ({
-  aside: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   tabsRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   segments: { flexShrink: 1, flexGrow: t.tablet ? 0 : 1, minWidth: 0 },
   // A tablet tab is a row of panels that runs down to the dock.

@@ -5,8 +5,8 @@ import { useI18n } from '@/i18n';
 import { useAppNavigation, type AppLink } from '@/navigation';
 import { sectionOfSegment, sectionSegments } from '@/navigation/registry';
 import { useCurrentUser } from '@/providers/session-provider';
-import { makeStyles, useTheme } from '@/theme';
-import { PressableScale, Segmented, Text } from '@/ui';
+import { makeStyles } from '@/theme';
+import { PressableScale, Text } from '@/ui';
 
 import { screenTitle } from './screen-titles';
 
@@ -26,7 +26,7 @@ export type SectionTitleSwitchProps = {
  * The header title that switches the pages of one section (the site's `components/students-section-header.tsx`,
  * owner decision 02.12.2026, references Airbnb and Spotify): the title of the open page, and next to it the
  * title of the sibling page in the same type, muted, which opens it. «Ученики · Звонки» for a teacher,
- * «Аккаунты · Звонки» for the developer. Switching REPLACES the page (a `tabSegment`), so "back" never walks
+ * «Аккаунты · Звонки» and «Дев-панель · Журнал · Статистика» for the developer. Switching REPLACES the page (a `tabSegment`), so "back" never walks
  * between them. No segmented control under the title — the owner found it alien to this page.
  *
  * Usage: `<ShellAppBar titleNode={<SectionTitleSwitch active="calls.list" />} />`.
@@ -61,36 +61,6 @@ export function SectionTitleSwitch({ active }: SectionTitleSwitchProps) {
         ),
       )}
     </View>
-  );
-}
-
-export type SectionSegmentsProps = {
-  /** The page on screen: `developer.panel`, `developer.journal` or `stats.main`. */
-  active: ScreenId;
-};
-
-/**
- * Segmented switch between the pages of one section, for the developer panel: «Панель · Журнал ·
- * Статистика» (statistics and the journal live inside the panel — owner decision). Put it into the header
- * `aside`; switching replaces the page. The planner keeps its own `PlannerSegments`.
- */
-export function SectionSegments({ active }: SectionSegmentsProps) {
-  const { m } = useI18n();
-  const theme = useTheme();
-  const navigation = useAppNavigation();
-  const pages = useSectionPages(active);
-  return (
-    <Segmented
-      fill={!theme.tablet}
-      role="tab"
-      accessibilityLabel={screenTitle(pages[0] ?? active, m.shell.tabs)}
-      options={pages.map((page) => ({ value: page, label: screenTitle(page, m.shell.tabs) }))}
-      value={active}
-      onChange={(next) => {
-        if (next !== active) navigation.replace({ screen: next } as AppLink);
-      }}
-      testID="section-segments"
-    />
   );
 }
 

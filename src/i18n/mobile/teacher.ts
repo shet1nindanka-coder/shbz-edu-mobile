@@ -85,7 +85,7 @@ const ru = {
     mistakes: "Чаще всего {kinds}.",
     noMistakes: "Повторяющихся ошибок в ДЗ за месяц нет.",
     activeDays: "Занимался в {n} из последних 30 дней.",
-    overdueForms: ["Одно ДЗ просрочено.", "Просрочено ДЗ: {n}.", "Просрочено ДЗ: {n}."]
+    overdueForms: ["Просрочено ДЗ: {n}.", "Просрочено ДЗ: {n}.", "Просрочено ДЗ: {n}."]
   },
   aiEditScript: {
     summary: "Убрано номеров: {removed}, добавлено: {added}."
@@ -157,7 +157,7 @@ const en: typeof ru = {
     mistakes: "Most often {kinds}.",
     noMistakes: "No recurring homework mistakes this month.",
     activeDays: "Practised on {n} of the last 30 days.",
-    overdueForms: ["One homework is overdue.", "Overdue homework: {n}."]
+    overdueForms: ["Overdue homework: {n}.", "Overdue homework: {n}."]
   },
   aiEditScript: {
     summary: "Problems removed: {removed}, added: {added}."

@@ -8,7 +8,7 @@ import type { TeacherStatsEntry } from '@/api/types';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import { useRefetchOnFocus, type ScreenParams } from '@/navigation';
-import { SectionSegments, ShellAppBar, screenTitle } from '@/screens/shell';
+import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { LoadingState, Notice, Screen, Select } from '@/ui';
@@ -28,8 +28,8 @@ export type StatsMainScreenProps = ScreenParams['stats.main'];
 
 /**
  * `stats.main` (docs/spec/06-teacher-groups-calls-stats.md §1.6; layout: docs/design/glass-over-paper.md
- * §7, mockup D-stats): the developer's statistics tab, a page of the panel section — the header carries the
- * section's segments («Панель · Журнал · Статистика», `SectionSegments`), as the site's panel tabs. The
+ * §7, mockup D-stats): the developer's statistics tab, a page of the panel section — the header title
+ * switches the section's pages («Дев-панель · Журнал · Статистика», `SectionTitleSwitch`). The
  * three views («Прогресс учеников», «По учителям», «Метрики платформы») are the site's second level: a
  * menu on the right of the page's first row (`Select`), never a second row of tabs. Each view is a scroll
  * of cards: plain summary
@@ -188,7 +188,7 @@ export function StatsMainScreen({ view: routeView, studentId: routeStudentId }: 
       header={
         <ShellAppBar
           title={screenTitle('stats.main', m.shell.tabs)}
-          aside={<SectionSegments active="stats.main" />}
+          titleNode={<SectionTitleSwitch active="stats.main" />}
         />
       }
       bottomInset={false}

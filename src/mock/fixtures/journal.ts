@@ -139,7 +139,7 @@ export function addJournal(b: FixtureBuilder): void {
       ...AUTO_CHECK,
       targetType: "Lesson",
       targetId: day === -8 ? "les_g3" : "les_g4",
-      targetLabel: "Занятие группы · Квадратные функции",
+      targetLabel: "Открытое занятие · Квадратные функции",
       model: "gpt-6.1-sol",
       inputTokens: 3400 + index * 410,
       outputTokens: 320 + index * 55,
@@ -184,20 +184,20 @@ export function addJournal(b: FixtureBuilder): void {
   b.audit({ createdAt: b.at(-13, 12), category: "DATA", action: "student.delete", ...ANNA, targetType: "User", targetLabel: "Тестовый Ученик", text: { key: "student.deleted", params: { name: "Тестовый Ученик" } } });
   b.audit({ createdAt: b.at(-13, 12, 30), category: "DATA", action: "topic.delete", ...DEV, targetType: "Topic", targetLabel: "Пробная тема", text: { key: "topic.deleted", params: { count: 2 } } });
   b.audit({ createdAt: b.at(-12, 10, 40), category: "DATA", action: "student.owner_change", ...DEV, text: { key: "account.owner_changed", params: { count: 1 } } });
-  b.audit({ createdAt: b.at(-10, 12, 1), category: "DATA", action: "lesson.schedule", ...ANNA, targetType: "Lesson", targetId: "les_g3", targetLabel: "Занятие группы · Квадратные функции", text: { key: "lesson.scheduled", params: { startsAt: b.at(-8, 17) } } });
-  b.audit({ createdAt: b.at(-8, 18, 1), category: "DATA", action: "lesson.auto_results", targetType: "Lesson", targetId: "les_g3", targetLabel: "Занятие группы · Квадратные функции", text: { key: "lesson.auto_results", params: { notSolved: 1, skipped: 9, attendance: 0 } }, meta: { notSolved: 1, skipped: 9, attendance: 0 } });
+  b.audit({ createdAt: b.at(-10, 12, 1), category: "DATA", action: "lesson.schedule", ...ANNA, targetType: "Lesson", targetId: "les_g3", targetLabel: "Открытое занятие · Квадратные функции", text: { key: "lesson.scheduled", params: { startsAt: b.at(-8, 17) } } });
+  b.audit({ createdAt: b.at(-8, 18, 1), category: "DATA", action: "lesson.auto_results", targetType: "Lesson", targetId: "les_g3", targetLabel: "Открытое занятие · Квадратные функции", text: { key: "lesson.auto_results", params: { notSolved: 1, skipped: 9, attendance: 0 } }, meta: { notSolved: 1, skipped: 9, attendance: 0 } });
   b.audit({ createdAt: b.at(-7, 9, 30), category: "DATA", action: "topic.create", ...DEV, targetType: "Topic", targetId: "top_word", targetLabel: "Текстовые задачи", text: { key: "topic.created", params: { title: "Текстовые задачи", count: 40 } } });
-  b.audit({ createdAt: b.at(-6, 12, 2), category: "DATA", action: "lesson.schedule", ...ANNA, targetType: "Lesson", targetId: "les_g4", targetLabel: "Занятие группы · Квадратные функции", text: { key: "lesson.scheduled", params: { startsAt: b.at(-4, 17) } } });
+  b.audit({ createdAt: b.at(-6, 12, 2), category: "DATA", action: "lesson.schedule", ...ANNA, targetType: "Lesson", targetId: "les_g4", targetLabel: "Открытое занятие · Квадратные функции", text: { key: "lesson.scheduled", params: { startsAt: b.at(-4, 17) } } });
   b.audit({ createdAt: b.at(-5, 10, 31), category: "DATA", action: "student.create", ...ANNA, targetType: "User", targetId: USER.dasha, targetLabel: "Даша Белова", text: { key: "student.created", params: { name: "Даша Белова" } } });
   b.audit({ createdAt: b.at(-5, 11, 10), category: "DATA", action: "developer.retention_run", ...DEV, text: { key: "developer.retention_run", params: { photos: 14, files: 9 } } });
-  b.audit({ createdAt: b.at(-4, 18, 1), category: "DATA", action: "lesson.auto_results", targetType: "Lesson", targetId: "les_g4", targetLabel: "Занятие группы · Квадратные функции", text: { key: "lesson.auto_results", params: { notSolved: 2, skipped: 11, attendance: 0 } }, meta: { notSolved: 2, skipped: 11, attendance: 0 } });
+  b.audit({ createdAt: b.at(-4, 18, 1), category: "DATA", action: "lesson.auto_results", targetType: "Lesson", targetId: "les_g4", targetLabel: "Открытое занятие · Квадратные функции", text: { key: "lesson.auto_results", params: { notSolved: 2, skipped: 11, attendance: 0 } }, meta: { notSolved: 2, skipped: 11, attendance: 0 } });
   b.audit({ createdAt: b.at(-4, 18, 20), category: "DATA", action: "progress.status", ...ANNA, targetType: "ProgressStatusEvent", text: { key: "progress.status", params: { source: "lesson_teacher", previousStatus: null, status: "YELLOW", decision: "changed" } } });
   b.audit({ createdAt: b.at(-3, 9, 40), category: "DATA", action: "developer.settings_saved", ...DEV, text: { key: "developer.settings_saved" } });
   b.audit({ createdAt: b.at(-2, 18, 0), category: "DATA", action: "progress.status", ...AUTO_CHECK, targetType: "ProgressStatusEvent", targetId: "pse_ilya_118_25", text: { key: "progress.status", params: { source: "homework_check", previousStatus: null, status: "RED", decision: "changed" } } });
   b.audit({ createdAt: b.at(-1, 10), category: "DATA", action: "developer.broadcast_sent", ...DEV, text: { key: "developer.broadcast_sent", params: { count: 10 } } });
   b.audit({ createdAt: b.at(-1, 12, 10), category: "DATA", action: "progress.status", ...ANNA, targetType: "ProgressStatusEvent", text: { key: "progress.status", params: { source: "teacher", previousStatus: "RED", status: "GREEN", decision: "changed" } } });
   b.audit({ createdAt: b.at(-1, 12, 15), category: "DATA", action: "progress.status", ...ANNA, targetType: "ProgressStatusEvent", text: { key: "progress.status", params: { source: "teacher", previousStatus: "YELLOW", status: "YELLOW", decision: "reaffirmed" } } });
-  b.audit({ createdAt: b.at(-28, 17, 50), category: "DATA", action: "lesson.finish", ...ANNA, targetType: "Lesson", targetId: "les_early", targetLabel: "Занятие группы · Линейные уравнения", text: { key: "lesson.finished_early" } });
+  b.audit({ createdAt: b.at(-28, 17, 50), category: "DATA", action: "lesson.finish", ...ANNA, targetType: "Lesson", targetId: "les_early", targetLabel: "Открытое занятие · Линейные уравнения", text: { key: "lesson.finished_early" } });
 
   // The journal is read newest first: keep the table in chronological order like the other tables.
   b.tables.auditLogs.sort((left, right) => left.createdAt.localeCompare(right.createdAt));

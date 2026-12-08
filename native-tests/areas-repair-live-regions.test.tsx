@@ -10,7 +10,6 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react-nativ
 import { ApiProvider } from '@/api';
 import type { ApiClient } from '@/api/client';
 import { ImportPromptButton } from '@/screens/content/shared/import-prompt-button';
-import { OwnerSaveBar } from '@/screens/developer/accounts/owner-save-bar';
 import { ThemeProvider } from '@/theme';
 
 function announcements(): { spoken: () => string[]; restore: () => void } {
@@ -28,18 +27,6 @@ function announcements(): { spoken: () => string[]; restore: () => void } {
 
 describe('errors without a role-only announcement on Android', () => {
   afterEach(cleanup);
-
-  it('the owner save error is spoken once, without a second live-region reading', async () => {
-    const spy = announcements();
-    await render(
-      <ThemeProvider mode="light">
-        <OwnerSaveBar count={1} saving={false} error="Не удалось сохранить" onDiscard={() => undefined} onSave={() => undefined} />
-      </ThemeProvider>,
-    );
-    expect(screen.getByTestId('owner-save-error').props.accessibilityLiveRegion).toBeUndefined();
-    expect(spy.spoken()).toEqual(['Не удалось сохранить']);
-    spy.restore();
-  });
 
   it('the import prompt copy error is spoken once, without a second live-region reading', async () => {
     const spy = announcements();

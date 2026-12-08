@@ -5,8 +5,8 @@
 //   <Screen header={<DetailAppBar title={…} backTitle={m.shell.tabs.homeworks} />}>  pushed screens
 //   <NotFoundScreen />                       a detail whose entity is gone (404)
 //   <PlannerSegments active="lessons" />     root of the «занятия» section
-//   <ShellAppBar titleNode={<SectionTitleSwitch active="calls.list" />} />   «Ученики · Звонки», «Аккаунты · Звонки»
-//   <SectionSegments active="stats.main" />  «Панель · Журнал · Статистика» (header aside)
+//   <ShellAppBar titleNode={<SectionTitleSwitch active="calls.list" />} />   «Ученики · Звонки», «Аккаунты · Звонки»,
+//                                            «Дев-панель · Журнал · Статистика»
 //   <SyncPlaceholderScreen screen="planner.schedule" />   a section not built yet (SYNC-TODO)
 //   <ShellActions />, useStudentStreak(), useNotifications()
 //   (the countdown helpers moved to `@/components/retry-wait`)
@@ -23,7 +23,7 @@ export { NotificationsScreen } from './NotificationsScreen';
 export { NumberSearchScreen } from './NumberSearchScreen';
 export { PlannerSegments, type PlannerSegmentsProps } from './PlannerSegments';
 export { ReminderOpener } from './ReminderOpener';
-export { SectionSegments, SectionTitleSwitch, type SectionSegmentsProps, type SectionTitleSwitchProps } from './SectionSwitch';
+export { SectionTitleSwitch, type SectionTitleSwitchProps } from './SectionSwitch';
 export { SyncPlaceholderScreen, type SyncPlaceholderScreenProps } from './SyncPlaceholderScreen';
 export { RouteErrorBoundary } from './RouteErrorBoundary';
 export { SettingsScreen } from './SettingsScreen';

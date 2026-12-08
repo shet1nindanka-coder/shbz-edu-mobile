@@ -85,7 +85,7 @@ export function TeacherHomeScreen() {
   const openBoard = (lesson: LessonListItem) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id });
 
   /** The one caption of a lesson: when it is («Сегодня в 17:00»). */
-  const whenOf = (lesson: LessonListItem) => (lesson.startsAt ? lessonWhen(lesson.startsAt, lesson.status === 'ACTIVE', now, locale, mt) : '');
+  const whenOf = (lesson: LessonListItem) => (lesson.startsAt ? lessonWhen(lesson.startsAt, lesson.status === 'ACTIVE', now, locale, mt, zone) : '');
   /** For screen readers the when-line also names the only student («Сегодня в 17:00 · Илья Смирнов»). */
   const spokenWhenOf = (lesson: LessonListItem) => {
     const who = lessonAudience(lesson);
@@ -110,6 +110,8 @@ export function TeacherHomeScreen() {
             )
           }
           title={row.title}
+          // The chip is wide («ДЗ просрочено · 9 дн.»): on a phone the name wraps instead of being cut.
+          titleLines={2}
           subtitle={details || undefined}
           subtitleLines={2}
           right={<Chip label={row.chip} tone={row.chipTone} size="sm" />}
