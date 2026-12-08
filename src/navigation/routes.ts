@@ -62,7 +62,8 @@
  *
  * The role folders are route groups with one real segment inside — `(student)/student/…`,
  * `(teacher)/teacher/…`, `(developer)/developer/…` — so the three trees never share a URL (the same
- * paths as the site) and each group's layout is guarded by the role.
+ * paths as the site) and each group's layout is guarded by the role. The bare `/developer` has no screen:
+ * `(developer)/developer/(tabs)/index.tsx` only redirects to the role home `/developer/topics`.
  *
  * HOW A LINK IS OPENED (`placement`):
  * - `tabRoot`    — everything above the tabs is dismissed, the tab is selected, its stack returns to the root.

@@ -233,49 +233,43 @@ describe('accessible names contain the visible label (#415)', () => {
 describe('developer journal: the next page parked offline says so (#403)', () => {
   const network = () => require('@/services/network') as typeof import('@/services/network'); // eslint-disable-line @typescript-eslint/no-require-imports
 
-  // The line «Страница 1 из 2» is gone from the eye: where the list is lives in the accessible name of
-  // «Показать ещё», and a loaded page is seen by its rows.
-  const pageOf = (app: AppHandle) => String(byTestId(app, 'journal-more')?.props.accessibilityLabel ?? '');
-  // The list is virtualised: a page is counted in the query's cache, not by the rows on screen.
-  const loadedPages = (app: AppHandle) =>
-    app.queryClient
-      .getQueriesData<{ pages: unknown[] }>({ queryKey: ['developer', 'getJournal'] })
-      .map(([, data]) => data?.pages.length ?? 0)
-      .reduce((max, n) => Math.max(max, n), 0);
+  // The journal pages like the site: «Показать ещё» asks for the next 50 (up to 500) as a new selection whose
+  // rows replace the old ones when they come; «Показано N из M» says where the list is.
+  const shownOf = (app: AppHandle) => textOf(byTestId(app, 'journal-shown')!);
+  const moreState = (app: AppHandle) => byTestId(app, 'journal-more')?.props.accessibilityState as { busy?: boolean } | undefined;
 
-  it('«Показать ещё» offline shows the network notice; the end-of-list load does not re-fire; the page comes online', async () => {
+  it('«Показать ещё» offline keeps the rows and says the app is offline, the read is parked; the next 50 come online', async () => {
+    // The seed holds 71 entries over 90 days: one portion of 50 and the rest.
     const app = await visit({ as: DEV, url: '/developer/panel/journal?days=90' });
-    expect(pageOf(app)).toBe('Показать ещё. Страница 1 из 2');
-    expect(loadedPages(app)).toBe(1);
-    expect(hasTestId(app, 'journal-more-error')).toBe(false);
+    expect(shownOf(app)).toBe('Показано 50 из 71');
+    expect(moreState(app)?.busy).toBeFalsy();
+    expect(hasTestId(app, 'offline-banner')).toBe(false);
 
-    const api = app.runtime.api.developer;
-    const reads = jest.spyOn(api, 'getJournal');
+    const reads = jest.spyOn(app.runtime.api.developer, 'getJournal');
     await app.rntl.act(async () => network().setSimulatedOffline(true));
     expect(await pressTestId(app, 'journal-more')).toBe(true);
     for (let i = 0; i < 4; i += 1) await app.advance(1000);
     await app.settle();
-    expect(pageOf(app)).toBe('Показать ещё. Страница 1 из 2');
-    expect(loadedPages(app)).toBe(1);
-    expect(textOf(byTestId(app, 'journal-more-error')!)).toContain('Нет связи с сервером');
-    // One notice: the filter-switch one is not shown with it.
-    expect(hasTestId(app, 'journal-offline-notice')).toBe(false);
+    // The 50 rows stay (no error state in their place), the button waits, and the app says why.
+    expect(shownOf(app)).toBe('Показано 50 из 71');
+    expect(moreState(app)?.busy).toBe(true);
+    expect(textOf(byTestId(app, 'offline-banner')!)).toContain('Нет подключения к интернету');
+    expect(hasTestId(app, 'journal-error')).toBe(false);
     expect(hasTestId(app, 'journal-refresh-error')).toBe(false);
-
-    // Scrolling to the end does not start another silent attempt while the read is parked.
-    const list = byTestId(app, 'journal-list');
-    const onEndReached = list?.props.onEndReached as (() => void) | undefined;
-    const before = reads.mock.calls.length;
-    if (onEndReached) await app.rntl.act(async () => onEndReached());
-    await app.advance(1000);
-    expect(reads.mock.calls.length).toBe(before);
+    // At most one attempt, then the read is parked: no silent retries while the device stays offline.
+    const parked = reads.mock.calls.length;
+    expect(parked).toBeLessThanOrEqual(1);
+    await app.advance(5000);
+    expect(reads.mock.calls.length).toBe(parked);
 
     await app.rntl.act(async () => network().setSimulatedOffline(false));
     for (let i = 0; i < 4; i += 1) await app.advance(1000);
     await app.settle();
-    // The second page of two is in: nothing more to show, and the notice is gone.
-    expect(loadedPages(app)).toBe(2);
+    // The rest is in: nothing more to show, and the banner is gone.
+    expect(reads.mock.calls.length).toBe(parked + 1);
+    expect(reads.mock.calls.at(-1)?.[0]).toMatchObject({ days: 90, show: 100 });
+    expect(shownOf(app)).toBe('Показано 71 из 71');
     expect(hasTestId(app, 'journal-more')).toBe(false);
-    expect(hasTestId(app, 'journal-more-error')).toBe(false);
+    expect(hasTestId(app, 'offline-banner')).toBe(false);
   });
 });

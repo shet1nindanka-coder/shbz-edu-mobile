@@ -107,8 +107,11 @@ describe('deep entries go back to the role home', () => {
     expect(app.path().split('?')[0]).toBe(home);
   });
 
+  // `/developer` has no screen of its own: it redirects to the role home, as the site does (the redirect tab
+  // stays out of the history, so back from there leaves the app).
   it('developer: /developer opens the topics tab', async () => {
-    await visit({ as: 'dev@example.com', url: '/developer', expectPath: '/developer/topics' });
+    const app = await visit({ as: 'dev@example.com', url: '/developer', expectPath: '/developer/topics' });
+    expect(await hardwareBack(app)).toBe('exit-app');
   });
 });
 

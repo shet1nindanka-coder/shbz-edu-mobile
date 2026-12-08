@@ -351,7 +351,9 @@ describe('sheets with a request in flight when the screen loses focus', () => {
     arm(app, 'calls.recordParentCall', 'serviceUnavailable');
     await app.rntl.fireEvent.press(app.screen.getByTestId('call-record-save'));
     await app.advance(100);
-    await go(app, '/teacher/students');
+    // «Звонки» is the second page of the «ученики» tab now (92 §4): «Ученики» REPLACES it, so the screen loses
+    // focus — and keeps its state — when another tab is opened.
+    await go(app, '/teacher/schedule');
     await app.settle(20_000);
     await go(app, '/teacher/calls');
     await app.settle();

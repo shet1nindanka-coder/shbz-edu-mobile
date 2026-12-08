@@ -50,6 +50,8 @@ function patternOfFile(file: string): string | null {
 
 const appFiles = (readdirSync("src/app", { recursive: true }) as string[]).map((file) => file.replace(/\\/g, "/"));
 const filePatterns = new Set(appFiles.map(patternOfFile).filter((pattern): pattern is string => pattern !== null));
+/** Route files that only redirect (no screen of their own): the bare `/developer` goes to the role home. */
+const REDIRECT_ONLY = new Set(["/developer"]);
 
 describe("route table", () => {
   it("gives every registered screen a route for exactly the roles it is registered for", () => {
@@ -85,6 +87,7 @@ describe("route table", () => {
     }
     const known = new Set(patterns);
     for (const pattern of filePatterns) {
+      if (REDIRECT_ONLY.has(pattern)) continue;
       if (/^\/(student|teacher|developer)(\/|$)/.test(pattern)) assert.ok(known.has(pattern), `route file ${pattern} is not in the route table`);
     }
   });

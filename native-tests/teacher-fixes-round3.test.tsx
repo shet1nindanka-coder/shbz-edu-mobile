@@ -56,23 +56,44 @@ describe('student card headers name what tells them apart (#235)', () => {
 });
 
 describe('the journal row names everything it shows', () => {
-  // A row is «action — who · time»; the name speaks them with the role and the full date marked «МСК» in
-  // between, so each fact of the caption is looked up on its own. The category is in the detail the row opens.
-  it('the action, who and the Moscow time are part of the row button; the category is in its detail', async () => {
-    const app = await visit({ as: DEV, url: '/developer/panel/journal' });
-    const open = all(app.screen.container as unknown as HostNode, (node) => typeof node.props.testID === 'string' && /^journal-entry-.+-open$/.test(node.props.testID)).at(0);
-    expect(open).toBeTruthy();
-    const label = String(open?.props.accessibilityLabel ?? '');
-    expect(label).toMatch(/МСК/);
-    const shown = all(open!, (node) => node.type === 'Text' && node.children.every((child) => typeof child === 'string')).map((node) => textOf(node).trim()).filter((text) => text !== '');
-    expect(shown.length).toBeGreaterThanOrEqual(2);
-    const facts = shown.flatMap((text) => text.split(' · '));
-    expect(facts.length).toBeGreaterThanOrEqual(3);
-    for (const fact of facts) expect(label).toContain(fact);
+  // A row is «action — who · time»; the name speaks them with the category in between, so each fact of the
+  // caption is looked up on its own. The time is the clock of the device zone (site 01.12.2026: shown in the
+  // user's zone, never with a «МСК» suffix); the day is the row's section. The category is in the detail the
+  // row opens.
+  it('the action, who and the device-zone time are part of the row button; the category is in its detail', async () => {
+    // A device in Yekaterinburg (UTC+5) — two hours from Moscow, so the two clocks cannot be confused. The
+    // engine's own Date prototype is patched: the fake clock's Date class inherits from it.
+    let nativeDate = Date.prototype as object;
+    while (Object.getPrototypeOf(nativeDate) !== Object.prototype) nativeDate = Object.getPrototypeOf(nativeDate) as object;
+    const offset = jest.spyOn(nativeDate as Date, 'getTimezoneOffset').mockReturnValue(-5 * 60);
+    try {
+      const app = await visit({ as: DEV, url: '/developer/panel/journal' });
+      const open = all(app.screen.container as unknown as HostNode, (node) => typeof node.props.testID === 'string' && /^journal-entry-.+-open$/.test(node.props.testID)).at(0);
+      expect(open).toBeTruthy();
+      const label = String(open?.props.accessibilityLabel ?? '');
+      expect(label).not.toMatch(/МСК/);
+      const id = /^journal-entry-(.+)-open$/.exec(String(open?.props.testID))?.[1];
+      const feeds = app.queryClient.getQueriesData<{ entries: { id: string; createdAt: string }[] }>({ queryKey: ['developer', 'getJournal'] });
+      const entry = feeds.flatMap(([, feed]) => feed?.entries ?? []).find((row) => row.id === id);
+      expect(entry).toBeDefined();
+      const clock = (offsetMinutes: number) => {
+        const shifted = new Date(Date.parse(entry!.createdAt) + offsetMinutes * 60_000);
+        return `${String(shifted.getUTCHours()).padStart(2, '0')}:${String(shifted.getUTCMinutes()).padStart(2, '0')}`;
+      };
+      expect(label).toContain(clock(5 * 60));
+      expect(label).not.toContain(clock(3 * 60));
+      const shown = all(open!, (node) => node.type === 'Text' && node.children.every((child) => typeof child === 'string')).map((node) => textOf(node).trim()).filter((text) => text !== '');
+      expect(shown.length).toBeGreaterThanOrEqual(2);
+      const facts = shown.flatMap((text) => text.split(' · '));
+      expect(facts.length).toBeGreaterThanOrEqual(3);
+      for (const fact of facts) expect(label).toContain(fact);
 
-    expect(await tap(app, `#${String(open?.props.testID)}`)).toBe(true);
-    expect(hasTestId(app, 'journal-detail-action')).toBe(true);
-    expect(visibleText(app)).toContain('Категория');
+      expect(await tap(app, `#${String(open?.props.testID)}`)).toBe(true);
+      expect(hasTestId(app, 'journal-detail-action')).toBe(true);
+      expect(visibleText(app)).toContain('Категория');
+    } finally {
+      offset.mockRestore();
+    }
   });
 });
 
