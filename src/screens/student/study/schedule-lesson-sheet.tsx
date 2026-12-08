@@ -1,0 +1,134 @@
+import { View } from 'react-native';
+
+import type { ScheduleLessonDto } from '@/api/types';
+import { formatInZone } from '@/domain/dates';
+import { dayOffset } from '@/domain/schedule-view';
+import { format, useI18n } from '@/i18n';
+import { makeStyles } from '@/theme';
+import { Badge, BottomSheet, Button, Notice, Text } from '@/ui';
+
+import { isGreenBadge, lessonActions, lessonBadge, lessonEnd, lessonMeta, type ScheduleMutation } from './schedule-model';
+import type { ScheduleActionState } from './use-schedule-action';
+
+export type ScheduleLessonSheetProps = {
+  /** The lesson shown, read from the latest schedule; null = closed. */
+  lesson: ScheduleLessonDto | null;
+  visible: boolean;
+  now: number;
+  action: ScheduleActionState;
+  onClose: () => void;
+  onClosed?: () => void;
+  onEnterLesson: () => void;
+};
+
+const BUSY: Record<ScheduleMutation, 'signingUp' | 'cancelling' | 'requestingJoin' | 'withdrawingRequest'> = {
+  signUp: 'signingUp',
+  cancel: 'cancelling',
+  requestJoin: 'requestingJoin',
+  withdrawRequest: 'withdrawingRequest',
+};
+
+/**
+ * A lesson of the schedule unfolded: when, who leads it, the seats, the student's state and the one action
+ * the site's row offers — «Записаться», «Отменить запись», «Попроситься», «Отозвать просьбу» — plus «Перейти
+ * к уроку» while an own lesson is on. A failed request keeps the sheet open with the server's text; a done
+ * one closes it (the schedule is re-read either way).
+ */
+export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onClosed, onEnterLesson }: ScheduleLessonSheetProps) {
+  const styles = useStyles();
+  const { dict, m, locale, zone } = useI18n();
+  const t = dict.schedule.card;
+  const next = dict.schedule.nextUp;
+
+  const busy = action.pending !== null;
+  const pendingHere = lesson !== null && action.pending?.lessonId === lesson.id;
+
+  const body = (() => {
+    if (!lesson) return null;
+    const start = new Date(lesson.startsAt);
+    const range = `${formatInZone(start, 'time', locale, zone) ?? ''}–${formatInZone(lessonEnd(lesson), 'time', locale, zone) ?? ''}`;
+    const offset = dayOffset(start, new Date(now), zone);
+    const when =
+      offset === 0
+        ? format(next.whenToday, { time: range })
+        : offset === 1
+          ? format(next.whenTomorrow, { time: range })
+          : format(next.whenDate, { date: formatInZone(start, 'weekdayDayMonth', locale, zone) ?? '', time: range });
+    const meta = lessonMeta(lesson, t);
+    const badge = lessonBadge(lesson);
+    const error = action.errors[lesson.id];
+    return (
+      <View style={styles.body}>
+        <Text variant="bodyStrong" testID="schedule-sheet-when">
+          {when}
+          <Text variant="body" color="textMuted">{` · ${format(t.duration, { n: lesson.durationMinutes })}`}</Text>
+        </Text>
+        {meta ? (
+          <Text variant="small" color="textMuted" testID="schedule-sheet-meta">
+            {meta}
+          </Text>
+        ) : null}
+        {badge ? (
+          <View style={styles.badge}>
+            <Badge label={t[badge]} tone={isGreenBadge(badge, lesson) ? 'GREEN' : 'none'} />
+          </View>
+        ) : null}
+        {error ? <Notice tone="error" text={error} testID="schedule-sheet-error" /> : null}
+      </View>
+    );
+  })();
+
+  const footer = (() => {
+    if (!lesson) return null;
+    const { mutation, goToLesson } = lessonActions(lesson);
+    if (!mutation && !goToLesson) return null;
+    const run = (kind: ScheduleMutation) => async () => {
+      if (await action.run(lesson.id, kind)) onClose();
+    };
+    const label = (kind: ScheduleMutation, idle: string) => (pendingHere && action.pending?.action === kind ? t[BUSY[kind]] : idle);
+    return (
+      <View style={styles.footer}>
+        {goToLesson ? <Button label={t.goToLesson} rightIcon="forward" fullWidth onPress={onEnterLesson} disabled={busy} testID="schedule-sheet-enter" /> : null}
+        {mutation === 'signUp' ? (
+          <Button label={label('signUp', t.signUp)} leftIcon="calendarPlus" fullWidth loading={pendingHere} disabled={busy} onPress={run('signUp')} testID="schedule-sheet-signup" />
+        ) : mutation === 'requestJoin' ? (
+          <Button label={label('requestJoin', t.requestJoin)} leftIcon="userPlus" fullWidth loading={pendingHere} disabled={busy} onPress={run('requestJoin')} testID="schedule-sheet-request" />
+        ) : mutation === 'cancel' ? (
+          <Button label={label('cancel', t.cancel)} leftIcon="close" variant="outline" fullWidth loading={pendingHere} disabled={busy} onPress={run('cancel')} testID="schedule-sheet-cancel" />
+        ) : mutation === 'withdrawRequest' ? (
+          <Button
+            label={label('withdrawRequest', t.withdrawRequest)}
+            leftIcon="close"
+            variant="outline"
+            fullWidth
+            loading={pendingHere}
+            disabled={busy}
+            onPress={run('withdrawRequest')}
+            testID="schedule-sheet-withdraw"
+          />
+        ) : null}
+      </View>
+    );
+  })();
+
+  return (
+    <BottomSheet
+      visible={visible && lesson !== null}
+      onClose={onClose}
+      onClosed={onClosed}
+      closeLabel={m.common.actions.close}
+      title={lesson?.title}
+      dismissible={!pendingHere}
+      footer={footer}
+      testID="schedule-lesson-sheet"
+    >
+      {body}
+    </BottomSheet>
+  );
+}
+
+const useStyles = makeStyles((t) => ({
+  body: { gap: t.space.xs },
+  badge: { flexDirection: 'row' },
+  footer: { gap: t.space.xs },
+}));

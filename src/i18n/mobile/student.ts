@@ -22,18 +22,8 @@ const ru = {
     lessonTomorrow: "Урок · завтра {time}",
     lessonOn: "Урок · {date}, {time}",
     lessonA11y: "{when}. {title}. Открыть урок",
-    // the word after the big number of the week card: «23 номера»
-    solvedWords: ["номер", "номера", "номеров"],
     weekA11y: "За неделю закрыто: {solved}",
     streakFailed: "Не удалось загрузить огонёк."
-  },
-  calendar: {
-    // the chevron buttons are named by the site's `dict.topics.widgets.datetime.prevMonth` / `nextMonth`;
-    // the marks of a day have no legend — these are what a screen reader hears with the day
-    deadlineForms: ["{n} дедлайн", "{n} дедлайна", "{n} дедлайнов"],
-    allDone: "все ДЗ выполнены",
-    // the title of an unfolded day: «среда, 26 ноября» (Monday first)
-    weekdays: ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
   },
   theory: {
     openAria: "Открыть теорию по теме «{title}»",
@@ -59,14 +49,8 @@ const en: typeof ru = {
     lessonTomorrow: "Lesson · tomorrow {time}",
     lessonOn: "Lesson · {date}, {time}",
     lessonA11y: "{when}. {title}. Open the lesson",
-    solvedWords: ["problem", "problems"],
     weekA11y: "Closed this week: {solved}",
     streakFailed: "Could not load the streak."
-  },
-  calendar: {
-    deadlineForms: ["{n} deadline", "{n} deadlines"],
-    allDone: "all homework done",
-    weekdays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
   },
   theory: {
     openAria: "Open the theory for “{title}”",

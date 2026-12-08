@@ -18,7 +18,6 @@ import type {
   StudentCheckDto,
   StudentCheckResultDto,
 } from '@/api/types';
-import { format } from '@/lib/i18n/format';
 
 // ───────────────────────────── homework list (H1) ─────────────────────────────
 
@@ -35,11 +34,6 @@ export function splitHomeworks<T extends { totalNumbers: number; solvedCount: nu
   const archived: T[] = [];
   for (const assignment of assignments) (isHomeworkCompleted(assignment) ? archived : active).push(assignment);
   return { active, archived };
-}
-
-/** Label of an assignment: its own title, else «ДЗ N» by its order inside the topic. */
-export function homeworkLabel(homework: { title: string | null; orderInTopic: number }, homeworkN: string): string {
-  return homework.title || format(homeworkN, { n: homework.orderInTopic });
 }
 
 // ───────────────────────────── AI check (H2.b) ─────────────────────────────
@@ -345,7 +339,29 @@ export function secondsUntil(moment: string, serverNowMs: number): number {
  */
 export const UNAVAILABLE_RECHECK_MS = 30_000;
 
+/**
+ * While the lesson's set is still empty, or a request to join waits for the teacher, the tab re-reads the
+ * lesson this often (site `setInterval(router.refresh, 15_000)`; 91 §2.2 item 6): realtime may not reach a
+ * phone, and the set or the approval must appear by itself.
+ */
+export const LESSON_WAIT_REFETCH_MS = 15_000;
+
 // ───────────────────────────── photos ─────────────────────────────
+
+/** Photos shown before «Показать все фото» (site `COLLAPSED_LIMIT`). */
+export const GALLERY_COLLAPSED_LIMIT = 12;
+
+/** The batches cut to the first `limit` photos, newest batch first as the server sends them. */
+export function collapseGallery<T extends { photos: readonly unknown[] }>(batches: readonly T[], limit: number): T[] {
+  const shown: T[] = [];
+  let left = limit;
+  for (const batch of batches) {
+    if (left <= 0) break;
+    shown.push(batch.photos.length <= left ? batch : { ...batch, photos: batch.photos.slice(0, left) });
+    left -= batch.photos.length;
+  }
+  return shown;
+}
 
 /** Free slots of a batch: `max − attached − being uploaded`, never negative. */
 export function freePhotoSlots(max: number, attached: number, uploading = 0): number {

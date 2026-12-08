@@ -16,17 +16,17 @@ export type DayHomeworksProps = {
 };
 
 /**
- * The homeworks of one calendar day as rows (the day sheet on a phone, the right panel on a tablet): the
- * title, one caption — the hour it is due, «выполнено», or «просрочено …» in red — and «1/3» on the right,
- * red only when the homework is overdue. The day itself is the title above the rows. A row opens its homework.
+ * The homework deadlines of one calendar day as rows (the day panel of the schedule): the title, one
+ * caption — the hour it is due, «выполнено», or «просрочено …» in red — and «1/3» on the right, red only
+ * when the homework is overdue. The day itself is the title above the rows. A row opens its homework.
  */
 export function DayHomeworks({ items, now, onOpenHomework, inset }: DayHomeworksProps) {
-  const { m, locale } = useI18n();
+  const { m, locale, zone } = useI18n();
   return (
     <>
       {items.map((item, index) => {
         const tone = markToneOf(item, now);
-        const caption = tone === 'due' ? formatClockTime(item.deadlineAt, locale) : deadlineCaption(item.deadlineAt, tone === 'done', now, locale, m.common.deadline).text;
+        const caption = tone === 'due' ? formatClockTime(item.deadlineAt, locale, zone) : deadlineCaption(item.deadlineAt, tone === 'done', now, locale, m.common.deadline).text;
         const done = format(m.common.numbers.doneOf, { done: item.solvedNumbers, total: item.totalNumbers });
         return (
           <ListRow
@@ -44,7 +44,7 @@ export function DayHomeworks({ items, now, onOpenHomework, inset }: DayHomeworks
             divider={index < items.length - 1}
             onPress={() => onOpenHomework(item)}
             accessibilityLabel={format(m.studentWork.list.rowA11y, { title: item.label, caption, done })}
-            testID={`day-sheet-card-${item.id}`}
+            testID={`schedule-deadline-${item.id}`}
           />
         );
       })}

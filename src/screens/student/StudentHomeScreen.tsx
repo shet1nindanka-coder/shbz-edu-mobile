@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { qk, useApi } from '@/api';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { deadlineCaption } from '@/domain/deadline-caption';
 import { lessonWhen } from '@/domain/lesson-when';
 import { correctedNow } from '@/domain/server-clock';
+import { zonedDayKey } from '@/domain/time-zone';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { useCurrentUser } from '@/providers';
@@ -30,8 +31,9 @@ import {
   navIcons,
 } from '@/ui';
 
-import { monthOfInstant, selectUpcoming, shiftMonth, toDeadlineItems, type CalendarMonth, type DeadlineItem } from './study/deadline-model';
-import { DeadlinesCalendar } from './study/deadlines-calendar';
+import { selectUpcoming, toDeadlineItems, type DeadlineItem } from './study/deadline-model';
+import { ScheduleCalendar } from './study/schedule-calendar';
+import { bucketByDay, monthOf, shiftScheduleMonth, type ScheduleMonth } from './study/schedule-model';
 import { RefreshError } from './study/refresh-error';
 import { useNow } from './study/use-now';
 import { WeekCard } from './study/week-card';
@@ -52,8 +54,8 @@ export function StudentHomeScreen() {
   const api = useApi();
   const user = useCurrentUser();
   // Tablet: the month shown in the calendar panel; null = the current one.
-  const [chosenMonth, setChosenMonth] = useState<CalendarMonth | null>(null);
-  const { dict, m, locale } = useI18n();
+  const [chosenMonth, setChosenMonth] = useState<ScheduleMonth | null>(null);
+  const { dict, m, locale, zone } = useI18n();
   const navigation = useAppNavigation();
 
   const deadlines = useQuery({
@@ -73,7 +75,9 @@ export function StudentHomeScreen() {
   const data = deadlines.data;
   const deviceNow = useNow();
   const now = correctedNow(data?.serverNow, deadlines.dataUpdatedAt, deviceNow);
-  const upcoming = data ? selectUpcoming(toDeadlineItems(data.items, locale)) : null;
+  const items = useMemo(() => (data ? toDeadlineItems(data.items, locale) : null), [data, locale]);
+  const upcoming = items ? selectUpcoming(items) : null;
+  const deadlinesByDay = useMemo(() => bucketByDay(items ?? [], (item) => item.deadlineAt, zone), [items, zone]);
   // The homework tab is selected and the detail pushed over its list, so "back" returns to the list.
   const openHomework = (item: DeadlineItem) => navigation.open({ screen: 'student.homework', assignmentId: item.assignmentId });
 
@@ -139,9 +143,9 @@ export function StudentHomeScreen() {
     ) : null;
 
   // Tablet (docs/design/glass-over-paper.md §1 rule 7): the lesson line across the top, then three panels
-  // down to the dock — the homeworks, the week, the month with its deadlines.
+  // down to the dock — the homeworks, the week, the month with its deadlines (device-zone days).
   if (theme.tablet && data && upcoming) {
-    const month = chosenMonth ?? monthOfInstant(now);
+    const month = chosenMonth ?? monthOf(now, zone);
     return (
       <Screen testID="student-home-screen" header={<ShellAppBar title={title} />} scroll={false} maxWidth="full">
         {deadlines.isError ? <RefreshError error={deadlines.error} testID="home-refresh-error" /> : null}
@@ -152,16 +156,17 @@ export function StudentHomeScreen() {
           </Panel>
           {streak.data ? <WeekCard streak={streak.data} today={streakToday} fill testID="home-streak" /> : <Panel>{streakFailure}</Panel>}
           <Panel testID="home-calendar">
-            <DeadlinesCalendar
+            <ScheduleCalendar
               bare
-              items={toDeadlineItems(data.items, locale)}
+              lessonsByDay={NO_LESSONS}
+              deadlinesByDay={deadlinesByDay}
               month={month}
-              now={now}
-              selectedDayKey={null}
-              onChangeMonth={(delta) => setChosenMonth(shiftMonth(month, delta))}
-              // The day's homeworks are one tap further, in the deadlines section.
-              onSelectDay={(_day, dayItems) => {
-                if (dayItems.length > 0) navigation.open({ screen: 'student.deadlines' });
+              todayKey={zonedDayKey(now, zone)}
+              selectedKey={null}
+              onChangeMonth={(delta) => setChosenMonth(shiftScheduleMonth(month, delta))}
+              // The day itself is one tap further, in the schedule.
+              onSelectDay={(dayKey) => {
+                if (deadlinesByDay.has(dayKey)) navigation.open({ screen: 'student.deadlines' });
               }}
             />
           </Panel>
@@ -207,6 +212,9 @@ export function StudentHomeScreen() {
     </Screen>
   );
 }
+
+/** The overview's month marks homework deadlines only: the lessons are in the schedule. */
+const NO_LESSONS: ReadonlyMap<string, readonly { enrolled: boolean }[]> = new Map();
 
 const useStyles = makeStyles((t) => ({
   lesson: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.card },

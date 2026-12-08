@@ -46,7 +46,7 @@ export function WeekCard({ streak: cached, today, barHeight = 44, fill = false, 
             {streak.solvedThisWeek}
           </Text>
           <Text variant="body" color="textMuted" numberOfLines={1} style={styles.word}>
-            {plural(locale, streak.solvedThisWeek, m.student.home.solvedWords)}
+            {plural(locale, streak.solvedThisWeek, dict.teacherHome.reference.numberForms)}
           </Text>
         </View>
         {streak.currentStreak > 0 ? (

@@ -4,7 +4,9 @@ import { ScrollView, View } from 'react-native';
 import type { ActiveLessonDto, GetLessonResponse, LessonItemDto, PhotoUpload } from '@/api/types';
 import { PhotoSourceSheet } from '@/components/files';
 import { RetryWaitLine } from '@/components/retry-wait';
+import { formatInZone } from '@/domain/dates';
 import { format, plural, useI18n } from '@/i18n';
+import { useServerNow } from '@/services/clock';
 import { makeStyles, useTheme } from '@/theme';
 import { Card, Icon, Notice, NumberTile, Panel, Panels, PressableScale, Text, TextButton } from '@/ui';
 
@@ -37,9 +39,19 @@ export type LessonLiveProps = {
 export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }: LessonLiveProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.student.lessonView;
   const state = useLiveLesson(lesson, live);
+  // The phase line (91 §2.2 item 3, site `setInterval(tick, 15_000)`): the lesson is open 5 minutes before
+  // its start and 20 minutes after its end; outside the schedule the tab says until when.
+  const nowMs = useServerNow(serverOffsetMs, 15_000);
+  const overtime = nowMs >= Date.parse(lesson.endsAt);
+  const phaseLine =
+    nowMs < Date.parse(lesson.startsAt)
+      ? format(t.opensEarly, { time: formatInZone(lesson.startsAt, 'time', locale, zone) ?? '' })
+      : overtime
+        ? format(t.overtime, { time: formatInZone(lesson.closesAt, 'time', locale, zone) ?? '' })
+        : null;
   const maxPhotos = data.limits.maxPhotosPerSubmission;
 
   const parts = useMemo(() => lessonParts(lesson.items), [lesson.items]);
@@ -93,6 +105,11 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
 
   const notices = (
     <>
+      {phaseLine ? (
+        <Text variant="smallStrong" color={overtime ? 'yellowText' : 'greenText'} accessibilityLiveRegion="polite" testID="lesson-phase-line">
+          {phaseLine}
+        </Text>
+      ) : null}
       {refreshError ? <Notice tone="error" text={refreshError} testID="lesson-refresh-error" /> : null}
       {!data.lessonCheckAvailable ? (
         <Notice tone="warning" text={dict.apiStudent.lessonSubmissions.disabled} testID="lesson-check-disabled" />
@@ -101,7 +118,7 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
         <Notice
           tone="error"
           text={m.studentWork.check.pollBroken}
-          action={<TextButton label={m.studentWork.check.pollRetry} onPress={state.retryPoll} testID="lesson-poll-retry" />}
+          action={<TextButton label={dict.common.retry} onPress={state.retryPoll} testID="lesson-poll-retry" />}
           testID="lesson-poll-broken"
         />
       ) : null}
@@ -126,7 +143,8 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
       onDismissPickProblem={clearProblem}
       preparing={isTarget && source.preparing && !previewOpen}
       onSubmit={begin}
-      aside={<LessonTimeLeft endsAtDeviceMs={Date.parse(lesson.endsAt) - serverOffsetMs} />}
+      // In the 20 minutes after the end the clock counts to the moment submissions close.
+      aside={<LessonTimeLeft endsAtDeviceMs={Date.parse(overtime ? lesson.closesAt : lesson.endsAt) - serverOffsetMs} />}
       style={theme.tablet ? styles.cardWide : undefined}
     />
   ) : null;

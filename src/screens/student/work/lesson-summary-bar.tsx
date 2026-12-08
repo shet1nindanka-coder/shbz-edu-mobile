@@ -6,7 +6,7 @@ import { makeStyles } from '@/theme';
 import { Icon, Text } from '@/ui';
 
 export type LessonTimeLeftProps = {
-  /** Scheduled end of the lesson on the DEVICE clock (epoch ms): `endsAt − serverClockOffset`. */
+  /** The end it counts to on the DEVICE clock (epoch ms): `endsAt` (or `closesAt` after the end) − `serverClockOffset`. */
   endsAtDeviceMs: number;
 };
 

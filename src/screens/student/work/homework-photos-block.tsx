@@ -6,6 +6,7 @@ import { errorText, hasErrorCode, qk, useApi } from '@/api';
 import type { AttachedPhoto, GetHomeworkResponse, PhotoUpload } from '@/api/types';
 import { PhotoGrid, PhotoSourceSheet, photoPlaceLabel, type PhotoGridItem } from '@/components/files';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
+import { LESSON_SUBMISSION_MAX_TOTAL_BYTES } from '@/domain/lesson-live';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { makeStyles } from '@/theme';
@@ -121,7 +122,19 @@ export function HomeworkPhotosBlock({ assignmentId, photos, maxPhotos, onGone }:
   const free = freePhotoSlots(maxPhotos, photos.length);
   const atLimit = free === 0;
   const { mutate: startUpload } = upload;
-  const onPicked = useCallback((files: PhotoUpload[]) => startUpload(files), [startUpload]);
+  const tooLarge = dict.student.lessonView.photosTooLarge;
+  const onPicked = useCallback(
+    (files: PhotoUpload[]) => {
+      // One batch may not exceed 15 MB together, checked before sending like the site (91 §2.3).
+      const total = files.reduce((sum, file) => sum + file.size, 0);
+      if (total > LESSON_SUBMISSION_MAX_TOTAL_BYTES) {
+        setError(format(tooLarge, { size: Math.ceil(total / (1024 * 1024)), max: LESSON_SUBMISSION_MAX_TOTAL_BYTES / (1024 * 1024) }));
+        return;
+      }
+      startUpload(files);
+    },
+    [startUpload, tooLarge],
+  );
   const source = usePhotoSource(free, onPicked);
 
   const items: PhotoGridItem[] = [

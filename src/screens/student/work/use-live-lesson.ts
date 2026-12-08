@@ -1,9 +1,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { errorText, hasErrorCode, qk, useApi } from '@/api';
+import { errorText, hasErrorCode, isNetworkError, qk, useApi } from '@/api';
 import type { ActiveLessonDto, GetLessonResponse, LessonItemDto, PhotoUpload } from '@/api/types';
 import { useRetryWait, type RetryWait } from '@/components/retry-wait';
+import { LESSON_SUBMISSION_MAX_TOTAL_BYTES } from '@/domain/lesson-live';
 import { checkErrorText } from '@/domain/solution-check-error-text';
 import { format, useI18n } from '@/i18n';
 import { mergeQueryData, refreshQueries } from '@/services/query';
@@ -175,7 +176,9 @@ export function useLiveLesson(lesson: ActiveLessonDto, live: boolean): LiveLesso
       setSubmitEpoch((value) => value + 1);
     },
     onError: (failure, { item }) => {
-      setSubmitErrors((current) => ({ ...current, [item.id]: errorText(failure, t.submitFailed) }));
+      // No answer at all is said in the site's words for it, not as a generic failure (91 §2.3).
+      const text = isNetworkError(failure) ? t.networkError : errorText(failure, t.submitFailed);
+      setSubmitErrors((current) => ({ ...current, [item.id]: text }));
       limit.note(failure);
       // The server sees another state than the screen: the lesson ended, the item was accepted or is
       // being checked, the extra part is locked, the check was switched off. Read the lesson again.
@@ -199,7 +202,19 @@ export function useLiveLesson(lesson: ActiveLessonDto, live: boolean): LiveLesso
   const { mutate: sendSubmission } = submission;
 
   return {
-    submit: useCallback((item, files) => sendSubmission({ item, files }), [sendSubmission]),
+    submit: useCallback(
+      (item: LessonItemDto, files: PhotoUpload[]) => {
+        // Checked before sending, like the site (91 §2.3): the shots together may not exceed 15 MB.
+        const total = files.reduce((sum, file) => sum + file.size, 0);
+        if (total > LESSON_SUBMISSION_MAX_TOTAL_BYTES) {
+          const size = Math.ceil(total / (1024 * 1024));
+          setSubmitErrors((current) => ({ ...current, [item.id]: format(t.photosTooLarge, { size, max: LESSON_SUBMISSION_MAX_TOTAL_BYTES / (1024 * 1024) }) }));
+          return;
+        }
+        sendSubmission({ item, files });
+      },
+      [sendSubmission, t.photosTooLarge],
+    ),
     uploadingItemId: uploading?.itemId ?? null,
     uploadPercent: uploading?.percent ?? 0,
     submitErrors,

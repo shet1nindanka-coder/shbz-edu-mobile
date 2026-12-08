@@ -20,10 +20,10 @@ export function StudentHomeworkScreen({ assignmentId }: StudentHomeworkScreenPro
   const scrollRef = useRef<ScrollViewInstance>(null);
   return (
     <HomeworkDetail assignmentId={assignmentId} onScrollToTop={() => scrollRef.current?.scrollTo({ y: 0, animated: true })}>
-      {({ title, subtitle, body, refreshing, refresh }) => (
+      {({ title, subtitle, action, body, refreshing, refresh }) => (
         <Screen
           testID="student-homework-screen"
-          header={<DetailAppBar title={title} subtitle={subtitle} backTitle={m.shell.tabs.homeworks} />}
+          header={<DetailAppBar title={title} subtitle={subtitle} backTitle={m.shell.tabs.homeworks} aside={action} />}
           scrollRef={scrollRef}
           refreshing={refreshing}
           onRefresh={refresh}

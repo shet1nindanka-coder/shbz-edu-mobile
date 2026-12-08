@@ -47,7 +47,7 @@ export function LessonSubmitSheet({
   onClose,
 }: LessonSubmitSheetProps) {
   const styles = useStyles();
-  const { m } = useI18n();
+  const { dict, m } = useI18n();
   const t = m.studentWork.preview;
   const canAdd = photos.length < maxPhotos;
 
@@ -56,7 +56,7 @@ export function LessonSubmitSheet({
       visible={visible}
       onClose={onClose}
       closeLabel={m.common.actions.close}
-      title={format(t.title, { number })}
+      title={format(dict.student.lessonView.camera.title, { number })}
       footer={
         // Closing the sheet (the cross, the backdrop, a swipe down) is the "cancel": nothing has been sent yet.
         <Button

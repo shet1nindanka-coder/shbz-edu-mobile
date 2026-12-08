@@ -33,7 +33,6 @@ const ru = {
   check: {
     // replaces `dict.student.check.pollBroken` / `dict.student.lessonView.pollBroken` («Обновите страницу»)
     pollBroken: "Статус проверки не обновляется: нет связи с сервером.",
-    pollRetry: "Обновить",
     // replaces `dict.student.check.redo` («Перерешать № 118»): the row is of one number already
     redo: "Перерешать",
     answerExpandA11y: "Показать ответ полностью: {answer}",
@@ -62,7 +61,7 @@ const ru = {
     refreshFailed: "Не удалось обновить урок. Показываем сохранённые данные."
   },
   preview: {
-    title: "Решение № {number}",
+    // the title is the site's `dict.student.lessonView.camera.title` («Решение № {number}»)
     send: "Отправить"
   }
 };
@@ -88,7 +87,6 @@ const en: typeof ru = {
   },
   check: {
     pollBroken: "The check status is not updating: no connection to the server.",
-    pollRetry: "Refresh",
     redo: "Solve again",
     answerExpandA11y: "Show the full answer: {answer}",
     answerCollapseA11y: "Collapse the answer: {answer}"
@@ -109,7 +107,6 @@ const en: typeof ru = {
     refreshFailed: "Could not refresh the lesson. Showing saved data."
   },
   preview: {
-    title: "Solution for No. {number}",
     send: "Send"
   }
 };

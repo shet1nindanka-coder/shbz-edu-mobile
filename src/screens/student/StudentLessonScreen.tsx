@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 
 import { errorText, qk, useApi } from '@/api';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
+import { lessonOpensAt } from '@/domain/lesson-status';
 import { serverClockOffset } from '@/domain/server-clock';
 import { useI18n } from '@/i18n';
 import { ShellAppBar, screenTitle } from '@/screens/shell';
@@ -14,7 +15,7 @@ import { LoadingState, Notice, Screen } from '@/ui';
 
 import { LessonLive } from './work/lesson-live';
 import { LessonWaiting } from './work/lesson-waiting';
-import { UNAVAILABLE_RECHECK_MS, delayUntilLessonEdge, secondsUntil } from './work/logic';
+import { LESSON_WAIT_REFETCH_MS, UNAVAILABLE_RECHECK_MS, delayUntilLessonEdge, secondsUntil } from './work/logic';
 import { useOnReturn, useScreenLive } from './work/use-screen-live';
 
 /**
@@ -24,9 +25,9 @@ import { useOnReturn, useScreenLive } from './work/use-screen-live';
 const EDGE_RETRY_GUARD_MS = 30_000;
 
 /**
- * Re-reads the lesson when its next schedule edge passes on the SERVER clock: the start of the upcoming
- * lesson (waiting → live) or the scheduled end of the active one (live → waiting), each with the site's
- * 1 s grace (03 §5.3). The timer is re-armed when the screen becomes live again, which covers a sleeping
+ * Re-reads the lesson when its next schedule edge passes on the SERVER clock: the moment the upcoming
+ * lesson opens, 5 minutes before its start (waiting → live), or the moment the active one closes, 20
+ * minutes after its end (live → waiting), each with the site's 1 s grace (03 §5.3; 91 §2.2 item 7). The timer is re-armed when the screen becomes live again, which covers a sleeping
  * device; one response triggers at most one re-read, so a wrong device clock cannot loop.
  */
 function useLessonEdgeRefresh(options: {
@@ -70,9 +71,15 @@ export function StudentLessonScreen() {
     // The lesson is derived from the clock and carries runtime switches: a cached answer, however
     // young, is only a placeholder while the tab asks again.
     refetchOnMount: 'always',
-    // The submit buttons are off while the lesson check is reported as switched off: keep asking.
-    refetchInterval: (query) =>
-      live && query.state.data?.active && !query.state.data.lessonCheckAvailable ? UNAVAILABLE_RECHECK_MS : false,
+    // The submit buttons are off while the lesson check is reported as switched off: keep asking. An empty
+    // set and a request to join that waits for the teacher are asked about every 15 s (91 §2.2 item 6).
+    refetchInterval: (query) => {
+      const current = query.state.data;
+      if (!live || !current) return false;
+      if (current.active && !current.lessonCheckAvailable) return UNAVAILABLE_RECHECK_MS;
+      if (current.active ? current.active.items.length === 0 : current.pendingJoinRequest !== null) return LESSON_WAIT_REFETCH_MS;
+      return false;
+    },
   });
   const data = lesson.data;
 
@@ -83,21 +90,24 @@ export function StudentLessonScreen() {
 
   const serverOffsetMs = data ? serverClockOffset(data.serverNow, lesson.dataUpdatedAt) : 0;
   const nowMs = useServerNow(serverOffsetMs, 15_000);
-  // A cached "active" lesson whose scheduled end has passed is not shown as live (offline, a cold start
-  // from the persisted cache): the tab waits while the re-read is on its way.
-  const active = data?.active && secondsUntil(data.active.endsAt, nowMs) > 0 ? data.active : null;
+  // A cached "active" lesson that has closed (20 minutes after its end, or finished early) is not shown as
+  // live (offline, a cold start from the persisted cache): the tab waits while the re-read is on its way.
+  const active = data?.active && secondsUntil(data.active.closesAt, nowMs) > 0 ? data.active : null;
 
   // During the classwork the phone lies next to the notebook, untouched for minutes: the screen stays on
   // (03 §6 "keep the screen awake", optional). Only while this tab is in front and the app is open.
   useKeepScreenAwake(live && active !== null);
 
   // The server computes `upcoming` even while a lesson is active (90-addendum-5 A.5.7), so the waiting
-  // state of an expired cached lesson still knows what comes next — unless that has started as well.
+  // state of an expired cached lesson still knows what comes next — unless that has opened as well.
+  const upcomingOpensAt = data?.upcoming ? lessonOpensAt(data.upcoming.startsAt).toISOString() : null;
   const upcoming =
-    data?.upcoming && (!data.active || secondsUntil(data.upcoming.startsAt, nowMs) > 0) ? data.upcoming : null;
+    data?.upcoming && upcomingOpensAt && (!data.active || secondsUntil(upcomingOpensAt, nowMs) > 0) ? data.upcoming : null;
+  // A request to join counts only while no lesson of the student's own is open (the server's rule too).
+  const pendingJoinRequest = active ? null : (data?.pendingJoinRequest ?? null);
 
   useLessonEdgeRefresh({
-    moment: active ? active.endsAt : (upcoming?.startsAt ?? null),
+    moment: active ? active.closesAt : upcoming ? upcomingOpensAt : null,
     serverOffsetMs,
     live,
     dataUpdatedAt: lesson.dataUpdatedAt,
@@ -112,13 +122,8 @@ export function StudentLessonScreen() {
     return (
       <Screen
         testID="student-lesson-screen"
-        // During a lesson the header says which one: the lesson's title and its group.
-        header={
-          <ShellAppBar
-            title={screenTitle('student.lesson', m.shell.tabs)}
-            subtitle={active.groupName ? `${active.title} · ${active.groupName}` : active.title}
-          />
-        }
+        // During a lesson the header says which one.
+        header={<ShellAppBar title={screenTitle('student.lesson', m.shell.tabs)} subtitle={active.title} />}
         // A tablet shows the lesson as two panels down to the dock: the page itself does not scroll.
         scroll={!theme.tablet}
         maxWidth={theme.tablet ? 'full' : undefined}
@@ -148,7 +153,7 @@ export function StudentLessonScreen() {
       {data ? (
         <>
           {refreshError ? <Notice tone="error" text={refreshError} testID="lesson-refresh-error" /> : null}
-          <LessonWaiting upcoming={upcoming} serverOffsetMs={serverOffsetMs} />
+          <LessonWaiting upcoming={upcoming} pendingJoinRequest={pendingJoinRequest} serverOffsetMs={serverOffsetMs} />
         </>
       ) : isLoadFailed(lesson) ? (
         <LoadFailure query={lesson} testID="lesson-error" />

@@ -4,19 +4,17 @@ import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Card, Skeleton } from '@/ui';
 
-import { calendarCellMinHeight } from './calendar-day-cell';
-
 const WEEK = [0, 1, 2, 3, 4, 5, 6] as const;
-const WEEKS = [0, 1, 2, 3, 4, 5] as const;
+const WEEKS = [0, 1, 2, 3, 4] as const;
 
-/** Loading shell of the calendar: the month name and 6 × 7 day discs in the geometry of the real month. */
+/** Loading shell of the schedule's month: the month name and five weeks of day cells in the geometry of the real grid. */
 export function CalendarSkeleton() {
   const styles = useStyles();
   const theme = useTheme();
   const { m } = useI18n();
   const disc = theme.sizes.control.sm;
   return (
-    <Card padded={false} style={styles.card} testID="deadlines-skeleton">
+    <Card padded={false} style={styles.card} testID="schedule-skeleton">
       <View accessible accessibilityRole="progressbar" accessibilityLabel={m.common.a11y.loading} accessibilityState={{ busy: true }} style={styles.fill}>
         <View style={styles.header}>
           <Skeleton width={132} height={22} />
@@ -36,9 +34,9 @@ export function CalendarSkeleton() {
 }
 
 const useStyles = makeStyles((t) => ({
-  card: { flex: 1, minHeight: 0, paddingHorizontal: t.space.sm, paddingTop: t.space.sm, paddingBottom: t.space.xxs },
-  fill: { flex: 1 },
+  card: { paddingHorizontal: t.space.sm, paddingTop: t.space.sm, paddingBottom: t.space.md },
+  fill: { gap: t.space.xxs },
   header: { minHeight: t.sizes.minTouch, justifyContent: 'center', paddingLeft: t.space.sm, marginBottom: t.space.xl },
-  row: { flex: 1, flexDirection: 'row', minHeight: calendarCellMinHeight(t), borderTopWidth: t.borders.hairline, borderTopColor: t.colors.line },
-  cell: { flex: 1, alignItems: 'center', paddingVertical: t.space.xxs },
+  row: { flexDirection: 'row', minHeight: t.sizes.control.md },
+  cell: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 }));

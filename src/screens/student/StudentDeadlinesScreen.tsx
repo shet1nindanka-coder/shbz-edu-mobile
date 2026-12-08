@@ -2,152 +2,216 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 
 import { qk, useApi } from '@/api';
+import type { ScheduleLessonDto } from '@/api/types';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
-import { mskToday } from '@/domain/moscow-time';
 import { correctedNow } from '@/domain/server-clock';
+import { zonedDayKey } from '@/domain/time-zone';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
-import { ShellAppBar } from '@/screens/shell';
+import { ShellAppBar, screenTitle } from '@/screens/shell';
+import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
-import { makeStyles, useTheme } from '@/theme';
-import { ListRow, Panel, Panels, Screen, Text, useDockInset } from '@/ui';
+import { useTheme } from '@/theme';
+import { Panel, Panels, Screen } from '@/ui';
 
 import { CalendarSkeleton } from './study/calendar-skeleton';
-import { DayHomeworks } from './study/day-homeworks';
-import { DaySheet } from './study/day-sheet';
-import {
-  dayTitle,
-  groupByMskDay,
-  monthOfInstant,
-  nearestDeadlineDay,
-  shiftMonth,
-  toDeadlineItems,
-  type CalendarMonth,
-  type DeadlineItem,
-} from './study/deadline-model';
-import { DeadlinesCalendar } from './study/deadlines-calendar';
+import { toDeadlineItems, type DeadlineItem } from './study/deadline-model';
 import { RefreshError } from './study/refresh-error';
-import { useNow } from './study/use-now';
+import { ScheduleCalendar } from './study/schedule-calendar';
+import { ScheduleDayPanel } from './study/schedule-day-panel';
+import { ScheduleLessonSheet } from './study/schedule-lesson-sheet';
+import { ScheduleLessonList } from './study/schedule-lessons';
+import {
+  bucketByDay,
+  monthOf,
+  monthOfDayKey,
+  nearestEventDay,
+  shiftScheduleMonth,
+  splitStudentSchedule,
+  type ScheduleMonth,
+} from './study/schedule-model';
+import { ScheduleNextUp } from './study/schedule-next-up';
+import { useScheduleAction } from './study/use-schedule-action';
+
+/** The clock of the next-up card (site `TICK_MS`): the «Перейти к уроку» button appears without a refetch. */
+const TICK_MS = 20_000;
 
 /**
- * `student.deadlines` — «Дедлайны» (docs/spec/02-student-study.md S4). The screen IS the month (the owner:
- * «один календарь, на котором всё отмечено, а при желании разворачивать отдельный день, как в календаре
- * на айфоне»): the grid fills the screen down to the dock and every homework with a deadline — done ones
- * included — is a mark under its day. There is no list under it and no week / month switch. Pressing a day
- * that has homeworks unfolds it: a sheet titled with the date, a row per homework, a row opens the
- * homework. A free day only takes the selection.
+ * `student.deadlines` — «Расписание» (site `/student/deadlines`, redesign of 02.12.2026; 91-sync-student
+ * §3.7). From the top: «Следующее занятие» with a countdown and «Ближайший дедлайн»; the month with the
+ * picked day under it in the same card (lessons and homework deadlines of that day); then «Мои занятия» and
+ * «Открытые занятия», grouped by day. A lesson row opens a sheet with its action (sign up, cancel, ask to
+ * join, withdraw the request, go to the lesson). Days and times are in the device zone.
  *
- * A tablet keeps the month in the left panel and the picked day's homeworks in the right one; before
- * anything is picked that is today, or the nearest day with a homework, so the panel is never empty.
+ * There is deliberately no «Календарь | Занятия» switch: the design allows one segment row per screen and
+ * the site shows everything on one page. A tablet puts the month and the day on the left and the rest on
+ * the right, both panels down to the dock.
+ *
+ * Reads `getSchedule` + `getHomeworkDeadlines`; `schedule-changed` and the deadline events invalidate them
+ * (shell realtime), a refetch on focus and pull-to-refresh are the fallbacks.
  */
 export function StudentDeadlinesScreen() {
-  const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const navigation = useAppNavigation();
-  const dockInset = useDockInset();
 
+  const schedule = useQuery({
+    queryKey: qk('studentStudy', 'getSchedule'),
+    queryFn: ({ signal }) => api.studentStudy.getSchedule({ signal }),
+  });
   const deadlines = useQuery({
     queryKey: qk('studentStudy', 'getHomeworkDeadlines'),
     queryFn: () => api.studentStudy.getHomeworkDeadlines(),
   });
-  const { refreshing, refresh } = usePullRefresh([deadlines]);
-  // 00 §2.3: realtime first, a refetch when the tab regains focus as the fallback.
-  useRefetchOnFocus([deadlines]);
+  const { refreshing, refresh } = usePullRefresh([schedule, deadlines]);
+  useRefetchOnFocus([schedule, deadlines]);
+  const action = useScheduleAction();
 
-  const data = deadlines.data;
-  const deviceNow = useNow();
-  const now = correctedNow(data?.serverNow, deadlines.dataUpdatedAt, deviceNow);
-  // Until the user turns a page the calendar follows the current month.
-  const [chosenMonth, setChosenMonth] = useState<CalendarMonth | null>(null);
-  const month = chosenMonth ?? monthOfInstant(now);
-  // The day the user pressed; it keeps its disc after the sheet is closed, like in a calendar app.
-  const [pickedDayKey, setPickedDayKey] = useState<string | null>(null);
+  // The first frame counts from the server's time (site: `serverNow`), then the device clock ticks on.
+  const deviceNow = useNowTick(TICK_MS);
+  const now = schedule.data
+    ? correctedNow(schedule.data.serverNow, schedule.dataUpdatedAt, deviceNow)
+    : correctedNow(deadlines.data?.serverNow, deadlines.dataUpdatedAt, deviceNow);
+  const todayKey = zonedDayKey(now, zone);
+  const todayMonth = monthOf(now, zone);
+
+  // Until the user turns a page or picks a day the calendar follows today.
+  const [chosenMonth, setChosenMonth] = useState<ScheduleMonth | null>(null);
+  const [pickedKey, setPickedKey] = useState<string | null>(null);
+  const month = chosenMonth ?? todayMonth;
+  const selectedKey = pickedKey ?? todayKey;
+
+  const [sheetLessonId, setSheetLessonId] = useState<string | null>(null);
   const [sheetVisible, setSheetVisible] = useState(false);
 
-  const items = useMemo(() => (data ? toDeadlineItems(data.items, locale) : []), [data, locale]);
-  const byDay = useMemo(() => groupByMskDay(items), [items]);
-  // A tablet always shows a day next to the month.
-  const dayKey = pickedDayKey ?? (theme.tablet ? nearestDeadlineDay(items, mskToday(now)) : null);
-  const dayItems = dayKey ? (byDay.get(dayKey) ?? []) : [];
+  const lessons = useMemo(() => schedule.data?.lessons ?? [], [schedule.data]);
+  const items = useMemo(() => (deadlines.data ? toDeadlineItems(deadlines.data.items, locale) : []), [deadlines.data, locale]);
+  const sections = useMemo(() => splitStudentSchedule(lessons), [lessons]);
+  const lessonsByDay = useMemo(() => bucketByDay(lessons, (lesson) => lesson.startsAt, zone), [lessons, zone]);
+  const deadlinesByDay = useMemo(() => bucketByDay(items, (item) => item.deadlineAt, zone), [items, zone]);
 
-  const openHomework = (item: DeadlineItem) => {
+  // The sheet reads the lesson from the latest schedule: after a request it shows the new state.
+  const sheetLesson = sheetLessonId ? (lessons.find((lesson) => lesson.id === sheetLessonId) ?? null) : null;
+
+  const selectDay = (dayKey: string) => {
+    setPickedKey(dayKey);
+    setChosenMonth(monthOfDayKey(dayKey));
+  };
+  const openLesson = (lesson: ScheduleLessonDto) => {
+    setSheetLessonId(lesson.id);
+    setSheetVisible(true);
+  };
+  const openHomework = (item: DeadlineItem) => navigation.open({ screen: 'student.homework', assignmentId: item.assignmentId });
+  const enterLesson = () => {
     setSheetVisible(false);
-    navigation.open({ screen: 'student.homework', assignmentId: item.assignmentId });
+    navigation.open({ screen: 'student.lesson' });
   };
 
+  const title = screenTitle('student.deadlines', m.shell.tabs);
+  const loaded = Boolean(schedule.data && deadlines.data);
+  const failed = isLoadFailed(schedule) ? schedule : isLoadFailed(deadlines) ? deadlines : null;
+  const refreshError = schedule.isError ? schedule.error : deadlines.isError ? deadlines.error : null;
+  const viewingToday = selectedKey === todayKey && month.year === todayMonth.year && month.monthIndex === todayMonth.monthIndex;
+
+  const nextUp = <ScheduleNextUp lessons={sections.own} deadlines={items} now={now} onEnterLesson={enterLesson} onOpenHomework={openHomework} />;
   const calendar = (bare: boolean) => (
-    <DeadlinesCalendar
-      items={items}
-      month={month}
-      now={now}
-      selectedDayKey={dayKey}
+    <ScheduleCalendar
       bare={bare}
-      onChangeMonth={(delta) => setChosenMonth(shiftMonth(month, delta))}
-      onSelectDay={(pressed, pressedItems) => {
-        setPickedDayKey(pressed);
-        // A phone unfolds the day in a sheet; a tablet already shows it in the panel next to the month.
-        if (!theme.tablet && pressedItems.length > 0) setSheetVisible(true);
-      }}
+      lessonsByDay={lessonsByDay}
+      deadlinesByDay={deadlinesByDay}
+      month={month}
+      todayKey={todayKey}
+      selectedKey={selectedKey}
+      onChangeMonth={(delta) => setChosenMonth(shiftScheduleMonth(month, delta))}
+      onSelectDay={setPickedKey}
+      onToday={
+        viewingToday
+          ? undefined
+          : () => {
+              setPickedKey(null);
+              setChosenMonth(null);
+            }
+      }
+      dayPanel={
+        <ScheduleDayPanel
+          dayKey={selectedKey}
+          lessons={lessonsByDay.get(selectedKey) ?? []}
+          deadlines={deadlinesByDay.get(selectedKey) ?? []}
+          nearestKey={nearestEventDay(lessonsByDay, deadlinesByDay, todayKey)}
+          now={now}
+          onJump={selectDay}
+          onOpenLesson={openLesson}
+          onOpenHomework={openHomework}
+        />
+      }
+    />
+  );
+  const lists = (
+    <>
+      <ScheduleLessonList
+        title={sections.mine.length > 0 ? `${dict.schedule.sections.mine} · ${sections.mine.length}` : dict.schedule.sections.mine}
+        lessons={sections.mine}
+        emptyText={dict.schedule.empty.studentMine}
+        onOpenLesson={openLesson}
+        now={now}
+        testID="schedule-mine"
+      />
+      <ScheduleLessonList
+        title={sections.open.length > 0 ? `${dict.schedule.sections.open} · ${sections.open.length}` : dict.schedule.sections.open}
+        lessons={sections.open}
+        emptyText={dict.schedule.empty.studentOpen}
+        onOpenLesson={openLesson}
+        now={now}
+        testID="schedule-open"
+      />
+    </>
+  );
+  const sheet = (
+    <ScheduleLessonSheet
+      lesson={sheetLesson}
+      visible={sheetVisible}
+      now={now}
+      action={action}
+      onClose={() => setSheetVisible(false)}
+      onClosed={() => setSheetLessonId(null)}
+      onEnterLesson={enterLesson}
     />
   );
 
-  if (theme.tablet && data) {
+  if (theme.tablet && loaded) {
     return (
-      <Screen testID="student-deadlines-screen" header={<ShellAppBar title={m.shell.tabs.deadlines} />} scroll={false} maxWidth="full">
-        {deadlines.isError ? <RefreshError error={deadlines.error} testID="deadlines-refresh-error" /> : null}
+      <Screen testID="student-deadlines-screen" header={<ShellAppBar title={title} />} scroll={false} maxWidth="full">
+        {refreshError ? <RefreshError error={refreshError} testID="deadlines-refresh-error" /> : null}
         <Panels>
-          <Panel weight={3}>{calendar(true)}</Panel>
-          <Panel
-            weight={2}
-            padded={false}
-            header={
-              <Text variant="sectionTitle" accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.dayTitle} testID="deadlines-day-title">
-                {dayKey ? dayTitle(dayKey, m.student.calendar.weekdays, locale) : ''}
-              </Text>
-            }
-            contentStyle={styles.dayPanel}
-            testID="deadlines-list"
-          >
-            {dayItems.length === 0 ? (
-              <ListRow title={dict.student.calendar.emptyDay} titleLines={2} divider={false} testID="deadlines-list-empty" />
-            ) : (
-              <DayHomeworks items={dayItems} now={now} onOpenHomework={openHomework} />
-            )}
+          <Panel weight={3} padded={false} refreshing={refreshing} onRefresh={refresh} testID="schedule-month-panel">
+            {calendar(true)}
+          </Panel>
+          <Panel weight={2} testID="schedule-lists-panel">
+            {nextUp}
+            {lists}
           </Panel>
         </Panels>
+        {sheet}
       </Screen>
     );
   }
 
   return (
-    <Screen
-      testID="student-deadlines-screen"
-      header={<ShellAppBar title={m.shell.tabs.deadlines} />}
-      refreshing={refreshing}
-      onRefresh={refresh}
-      // The month runs down to the dock, like a tablet panel: the page keeps its scroller only for
-      // pull-to-refresh (and for a window too short for six rows), so it needs no room after the card.
-      contentContainerStyle={dockInset > 0 ? { paddingBottom: dockInset + theme.space.xxs } : undefined}
-    >
-      {data ? (
+    <Screen testID="student-deadlines-screen" header={<ShellAppBar title={title} />} refreshing={refreshing} onRefresh={refresh}>
+      {loaded ? (
         <>
-          {deadlines.isError ? <RefreshError error={deadlines.error} testID="deadlines-refresh-error" /> : null}
+          {refreshError ? <RefreshError error={refreshError} testID="deadlines-refresh-error" /> : null}
+          {nextUp}
           {calendar(false)}
+          {lists}
         </>
-      ) : isLoadFailed(deadlines) ? (
-        <LoadFailure query={deadlines} home testID="deadlines-error" />
+      ) : failed ? (
+        <LoadFailure query={failed} home testID="deadlines-error" />
       ) : (
         <CalendarSkeleton />
       )}
-
-      <DaySheet visible={sheetVisible} dayKey={dayKey} items={dayItems} now={now} onClose={() => setSheetVisible(false)} onOpenHomework={openHomework} />
+      {sheet}
     </Screen>
   );
 }
-
-const useStyles = makeStyles((t) => ({
-  dayTitle: { paddingHorizontal: t.space.card, paddingTop: t.space.card },
-  dayPanel: { gap: 0, paddingBottom: t.space.sm },
-}));

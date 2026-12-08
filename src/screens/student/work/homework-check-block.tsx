@@ -68,7 +68,7 @@ export function HomeworkCheckBlock({ check, hasPhotos, available, state, onRedo 
         <Notice
           tone="error"
           text={m.studentWork.check.pollBroken}
-          action={<TextButton label={m.studentWork.check.pollRetry} onPress={state.retryPoll} testID="homework-check-poll-retry" />}
+          action={<TextButton label={dict.common.retry} onPress={state.retryPoll} testID="homework-check-poll-retry" />}
           testID="homework-check-poll-broken"
         />
       ) : null}

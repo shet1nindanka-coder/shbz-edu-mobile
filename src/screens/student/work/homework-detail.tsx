@@ -5,6 +5,7 @@ import { HIGHLIGHT_FLASH_MS, errorText, hasErrorCode, qk, useApi } from '@/api';
 import type { StudentCheckResultDto } from '@/api/types';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { NumbersOverview } from '@/components/numbers';
+import { homeworkLabel, homeworkLabelTopics } from '@/domain/auto-title';
 import { deadlineCaption } from '@/domain/deadline-caption';
 import { pickFocusNumberId } from '@/domain/number-focus';
 import { serverClockOffset } from '@/domain/server-clock';
@@ -14,20 +15,24 @@ import { screenTitle } from '@/screens/shell';
 import { useServerNow } from '@/services/clock';
 import { refreshQueries, usePullRefresh } from '@/services/query';
 import { makeStyles } from '@/theme';
-import { Card, LoadingState, Notice } from '@/ui';
+import { Button, Card, LoadingState, Notice } from '@/ui';
 
 import { HomeworkCheckBlock } from './homework-check-block';
 import { HomeworkNumberCard } from './homework-number-card';
 import { HomeworkPhotosBlock } from './homework-photos-block';
-import { UNAVAILABLE_RECHECK_MS, homeworkLabel, isHomeworkCompleted } from './logic';
+import { HomeworkSentPhotos } from './homework-sent-photos';
+import { UNAVAILABLE_RECHECK_MS, isHomeworkCompleted } from './logic';
 import { useHomeworkCheck } from './use-homework-check';
+import { useHomeworkTasksPdf } from './use-homework-tasks-pdf';
 import { useOnReturn, useScreenLive } from './use-screen-live';
 
 export type HomeworkDetailParts = {
-  /** The homework's own name, or its topic. */
+  /** The homework's own name, or «ДЗ 2 · Логарифмы» (91 §2.6). */
   title: string;
-  /** «ДЗ 2» of the topic, when the homework has no name of its own. */
+  /** Its topics when the title does not name them all, else «Домашнее задание». */
   subtitle?: string;
+  /** «Скачать задания» (tasks only), for the header; null until the homework is loaded. */
+  action: ReactNode;
   /** The blocks of the homework: the numbers overview, the selected number, photos and the AI check. */
   body: ReactNode;
   refreshing: boolean;
@@ -49,7 +54,8 @@ export type HomeworkDetailProps = {
  * glass-over-paper.md §7, principle 5). It does not grow with the number of problems: «Осталось 13 из
  * 50», the bar by status, one row of tiles with the numbers that still need work and ONE card — of the
  * selected number, with its statement and the student's note; every number is in the sheet «Все номера».
- * Below: the photo batch and the AI check with its verdicts.
+ * Below: the photo batch, the batches already sent for a check, and the AI check with its verdicts. The
+ * header offers the tasks as a PDF.
  * A homework that no longer exists (cancelled by the teacher) leads back to the list (00 §3.3).
  *
  * The same blocks are a pushed screen on a phone and the right panel of the homework list on a tablet,
@@ -141,7 +147,8 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
   };
 
   const assignment = data?.assignment;
-  const label = assignment ? homeworkLabel(assignment, dict.common.homeworkN) : screenTitle('student.homework', m.shell.tabs);
+  const label = assignment ? homeworkLabel(assignment, dict.common) : screenTitle('student.homework', m.shell.tabs);
+  const tasks = useHomeworkTasksPdf(assignmentId, label);
 
   let body;
   if (data && assignment && !gone) {
@@ -156,6 +163,9 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
         {/* The cached homework stays on screen when a refresh fails (offline): say so instead of replacing it. */}
         {detail.isError ? (
           <Notice tone="error" text={errorText(detail.error, m.studentWork.homework.refreshFailed)} testID="homework-refresh-error" />
+        ) : null}
+        {tasks.error ? (
+          <Notice tone="error" text={tasks.error} onDismiss={tasks.dismissError} dismissLabel={m.common.actions.close} testID="homework-pdf-error" />
         ) : null}
 
         {numbers.length > 0 ? (
@@ -190,6 +200,7 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
             maxPhotos={data.limits.maxPhotosPerAssignment}
             onGone={leave}
           />
+          <HomeworkSentPhotos gallery={assignment.photoGallery} />
           <HomeworkCheckBlock
             check={assignment.latestCheck}
             hasPhotos={assignment.photos.length > 0}
@@ -207,9 +218,20 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
   }
 
   return children({
-    // The title is the homework's own name or its topic; «ДЗ 2» of that topic goes under it.
-    title: assignment ? (assignment.title ?? assignment.topicTitle) : label,
-    subtitle: assignment && !assignment.title ? label : undefined,
+    title: label,
+    subtitle: assignment ? (homeworkLabelTopics(assignment) ?? dict.student.homeworks.kicker) : undefined,
+    action:
+      assignment && !gone ? (
+        <Button
+          label={dict.student.homework.downloadTasks}
+          leftIcon="download"
+          variant="outline"
+          size="sm"
+          loading={tasks.pending}
+          onPress={tasks.download}
+          testID="homework-download-tasks"
+        />
+      ) : null,
     body,
     refreshing,
     refresh,

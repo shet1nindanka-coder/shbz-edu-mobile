@@ -1,45 +1,74 @@
 import { View } from 'react-native';
 
-import type { UpcomingLessonDto } from '@/api/types';
+import type { GetLessonResponse, UpcomingLessonDto } from '@/api/types';
 import { useCountdown, useWaitText } from '@/components/retry-wait';
-import { formatDateTime } from '@/domain/dates';
-import { lessonWhen } from '@/domain/lesson-when';
+import { formatInZone } from '@/domain/dates';
+import { LESSON_OPEN_BEFORE_MS, lessonOpensAt } from '@/domain/lesson-status';
+import { dayOffset } from '@/domain/schedule-view';
 import { format, useI18n } from '@/i18n';
+import { Hint } from '@/providers';
 import { useServerNow } from '@/services/clock';
 import { makeStyles } from '@/theme';
 import { Card, Icon, Spinner, Text } from '@/ui';
 
 import { secondsUntil } from './logic';
 
-/** The countdown appears in the last hour before the start. */
+/** The countdown appears in the last hour before the lesson opens. */
 const COUNTDOWN_WINDOW_SECONDS = 60 * 60;
 
 export type LessonWaitingProps = {
   upcoming: UpcomingLessonDto | null;
+  /** The student asked to join an open lesson that is on; the teacher has not answered yet (91 §2.2 item 4). */
+  pendingJoinRequest: GetLessonResponse['pendingJoinRequest'];
   /** `serverClockOffset` of the response that carried `upcoming`. */
   serverOffsetMs: number;
 };
 
 /**
- * The «Урок» tab while no lesson is in progress (docs/spec/03-student-homework-lesson.md §1 L1; the text
+ * The «Урок» tab while no lesson is open (docs/spec/03-student-homework-lesson.md §1 L1; 91 §2.2; the text
  * diet of docs/design/glass-over-paper.md §1a): one line — «Сейчас урока нет» — and when the next one
- * starts: «завтра, 16:00», a countdown in the last hour. The screen switches to the lesson by itself at
- * the start moment; the site's sentences about it are kept for screen readers only.
+ * starts: «завтра, 16:00» (device zone), a countdown to the moment it opens (5 minutes before the start) in
+ * the last hour. The screen switches to the lesson by itself then; the site's sentence about it is kept
+ * for screen readers only. A request to join a lesson that is on shows «Ждём ответа учителя» instead.
  */
-export function LessonWaiting({ upcoming, serverOffsetMs }: LessonWaitingProps) {
+export function LessonWaiting({ upcoming, pendingJoinRequest, serverOffsetMs }: LessonWaitingProps) {
   const styles = useStyles();
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.student.lesson;
   const nowMs = useServerNow(serverOffsetMs, 15_000);
-  const startsInSeconds = upcoming ? secondsUntil(upcoming.startsAt, nowMs) : null;
-  const when = upcoming
-    ? lessonWhen(upcoming.startsAt, false, nowMs, locale, {
-        lessonNow: '',
-        lessonToday: m.common.deadline.today,
-        lessonTomorrow: m.common.deadline.tomorrow,
-        lessonOn: dict.student.notifications.dateTime,
-      })
-    : null;
+  const opensAt = upcoming ? lessonOpensAt(upcoming.startsAt) : null;
+  const opensInSeconds = opensAt ? secondsUntil(opensAt.toISOString(), nowMs) : null;
+  const when = (() => {
+    if (!upcoming) return null;
+    const time = formatInZone(upcoming.startsAt, 'time', locale, zone) ?? '';
+    const offset = dayOffset(new Date(upcoming.startsAt), new Date(nowMs), zone);
+    if (offset <= 0) return format(m.common.deadline.today, { time });
+    if (offset === 1) return format(m.common.deadline.tomorrow, { time });
+    return format(dict.student.notifications.dateTime, { date: formatInZone(upcoming.startsAt, 'dayMonth', locale, zone) ?? '', time });
+  })();
+
+  if (pendingJoinRequest) {
+    return (
+      <View style={styles.wrap} testID="lesson-join-pending">
+        <Card style={styles.card}>
+          <View style={styles.when}>
+            <Spinner size={14} />
+            <Text variant="sectionTitle" accessibilityRole="header" style={styles.whenText}>
+              {t.joinPendingTitle}
+            </Text>
+          </View>
+          <Text variant="small" color="textMuted" testID="lesson-join-pending-text">
+            {format(t.joinPending, { title: pendingJoinRequest.title })}
+          </Text>
+          <Hint>
+            <Text variant="small" color="textMuted">
+              {t.autoRefresh}
+            </Text>
+          </Hint>
+        </Card>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.wrap} testID="lesson-waiting">
@@ -49,15 +78,15 @@ export function LessonWaiting({ upcoming, serverOffsetMs }: LessonWaitingProps) 
         </Text>
 
         {upcoming && when ? (
-          startsInSeconds !== null && startsInSeconds <= COUNTDOWN_WINDOW_SECONDS ? (
-            <StartCountdown startsAtDeviceMs={Date.parse(upcoming.startsAt) - serverOffsetMs} />
+          opensAt && opensInSeconds !== null && opensInSeconds <= COUNTDOWN_WINDOW_SECONDS ? (
+            <StartCountdown startsAtDeviceMs={opensAt.getTime() - serverOffsetMs} />
           ) : (
             <View
               accessible
               accessibilityLabel={format(t.upcoming, {
                 title: upcoming.title,
-                date: formatDateTime(upcoming.startsAt, locale),
-                group: upcoming.groupName ? ` · ${upcoming.groupName}` : '',
+                date: formatInZone(upcoming.startsAt, 'dateTime', locale, zone) ?? '',
+                minutes: LESSON_OPEN_BEFORE_MS / 60_000,
               })}
               style={styles.when}
               testID="lesson-upcoming"

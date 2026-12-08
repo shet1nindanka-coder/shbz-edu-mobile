@@ -147,7 +147,7 @@ export function LessonItemCard({
                     : m.studentWork.lesson.submit
             }
             // The card is of one number, so the button does not repeat it; a screen reader hears it.
-            accessibilityLabel={uploading || preparing ? undefined : format(submission ? t.resubmit : t.submitAria, { number: item.number })}
+            accessibilityLabel={uploading || preparing ? undefined : format(submission ? t.resubmit : t.submit, { number: item.number })}
             size="lg"
             leftIcon="camera"
             loading={uploading || preparing}

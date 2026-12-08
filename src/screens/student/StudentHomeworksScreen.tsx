@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { HomeworkSummaryDto } from '@/api/types';
@@ -94,20 +95,23 @@ export function StudentHomeworksScreen() {
           </Panel>
           {selectedId ? (
             <HomeworkDetail key={selectedId} assignmentId={selectedId} grid>
-              {({ title, subtitle, body }) => (
+              {({ title, subtitle, action, body }) => (
                 <Panel
                   weight={3}
                   header={
-                    <>
-                      <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={2}>
-                        {title}
-                      </Text>
-                      {subtitle ? (
-                        <Text variant="small" color="textMuted">
-                          {subtitle}
+                    <View style={styles.detailHead}>
+                      <View style={styles.detailTitle}>
+                        <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={2}>
+                          {title}
                         </Text>
-                      ) : null}
-                    </>
+                        {subtitle ? (
+                          <Text variant="small" color="textMuted">
+                            {subtitle}
+                          </Text>
+                        ) : null}
+                      </View>
+                      {action}
+                    </View>
                   }
                   testID="homeworks-detail"
                 >
@@ -183,4 +187,6 @@ export function StudentHomeworksScreen() {
 const useStyles = makeStyles((t) => ({
   listPanel: { gap: 0, paddingVertical: t.space.sm },
   caption: { paddingHorizontal: t.space.card, paddingTop: t.space.md, paddingBottom: t.space.xxs },
+  detailHead: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.md },
+  detailTitle: { flex: 1, minWidth: 0 },
 }));

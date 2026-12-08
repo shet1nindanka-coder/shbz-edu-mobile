@@ -1,9 +1,10 @@
 import type { HomeworkSummaryDto } from '@/api/types';
+import { homeworkLabelWithTopics } from '@/domain/auto-title';
 import { deadlineCaption } from '@/domain/deadline-caption';
 import { format, useI18n } from '@/i18n';
 import { ListRow, Text } from '@/ui';
 
-import { homeworkLabel, isCheckRunning, isHomeworkCompleted } from './logic';
+import { isCheckRunning, isHomeworkCompleted } from './logic';
 
 export type HomeworkCardProps = {
   homework: HomeworkSummaryDto;
@@ -18,14 +19,15 @@ export type HomeworkCardProps = {
 
 /**
  * Row of the homework list (docs/spec/03-student-homework-lesson.md §1 H1; layout: docs/design/
- * glass-over-paper.md §7, principles 2 – 3): «label · topic», ONE caption — the deadline, in red only when
+ * glass-over-paper.md §7, principles 2 – 3): «ДЗ N · topics», ONE caption — the deadline, in red only when
  * it has passed, or the running check — and the neutral fact «37/50» on the right. The whole row opens
  * the homework; the numbers and their statuses live inside it.
  */
 export function HomeworkCard({ homework, nowMs, onOpen, divider, selected }: HomeworkCardProps) {
   const { dict, m, locale } = useI18n();
 
-  const title = `${homeworkLabel(homework, dict.common.homeworkN)} · ${homework.topicTitle}`;
+  // «ДЗ 2 · Логарифмы, Дроби»: every topic of the homework, numbered by the main one (91 §2.6).
+  const title = homeworkLabelWithTopics(homework, dict.common);
   const completed = isHomeworkCompleted(homework);
   const deadline = deadlineCaption(homework.deadlineAt, completed, nowMs, locale, m.common.deadline);
   // SPEC-GAP: the site list has no "check running" mark; `latestCheckStatus` exists in the mobile DTO for
