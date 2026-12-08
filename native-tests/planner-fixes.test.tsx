@@ -1,7 +1,7 @@
 // Regressions of the planner, groups, calls and statistics areas, driven through the UI on the mock server.
 import { describe, expect, it, jest } from '@jest/globals';
 
-import { fill, hasTestId, tap, visit, wait } from './support/drive';
+import { hasTestId, visit, wait } from './support/drive';
 
 const ANNA = 'teacher@example.com';
 const DEV = 'dev@example.com';

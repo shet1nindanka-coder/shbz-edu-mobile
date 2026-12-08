@@ -1,0 +1,287 @@
+// The planner after groups were removed (27.11.2026): an individual lesson is for one student picked on the
+// chooser, a lesson for several is an open lesson of the schedule. Driven through the UI on the mock server.
+import { describe, expect, it, jest } from '@jest/globals';
+import { Platform } from 'react-native';
+
+import { byTestId, hasTestId, tap, visibleText, visit } from './support/drive';
+import type { AppHandle } from './support/launch';
+import { textOf, type HostNode } from './support/tree';
+
+const ANNA = 'teacher@example.com';
+const DEV = 'dev@example.com';
+
+function arm(app: AppHandle, method: string, error: 'rateLimited' | 'notFound' | 'serviceUnavailable', times = 1): void {
+  app.mock.controls.set('forceNextError', { method, error, times });
+}
+
+async function call<T>(app: AppHandle, request: () => Promise<T>): Promise<T> {
+  const pending = request();
+  await app.advance(3000);
+  return pending;
+}
+
+/** The queries the spy saw invalidated, as JSON keys. */
+function invalidatedKeys(spy: { mock: { calls: unknown[][] } }): string[] {
+  return spy.mock.calls.map(([filters]) => JSON.stringify((filters as { queryKey?: unknown } | undefined)?.queryKey));
+}
+
+/** Lets a bottom sheet (or an action sheet, which runs the chosen action once it is closed) slide. */
+async function slide(app: AppHandle): Promise<void> {
+  await app.advance(400);
+  await app.settle();
+}
+
+describe('new lesson: the chooser of the student', () => {
+  it('turns the iOS swipe off while the form is open and back on at the chooser; the app bar arrow returns to it', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/lessons' });
+    await app.open('/teacher/lessons/new');
+    // Screens of the root stack have the gesture off by design: count, and compare with the chooser.
+    const gestureOffCount = () => {
+      const nodes: HostNode[] = [];
+      const walkTree = (node: HostNode) => {
+        if (node.props && node.props.gestureEnabled === false) nodes.push(node);
+        for (const child of node.children ?? []) if (typeof child !== 'string') walkTree(child);
+      };
+      walkTree(app.screen.container as unknown as HostNode);
+      return nodes.length;
+    };
+    const atChooser = gestureOffCount();
+    expect(hasTestId(app, 'lesson-targets-list')).toBe(true);
+    await tap(app, '#lesson-target-student-usr_ilya');
+    expect(hasTestId(app, 'lesson-new-ai-form')).toBe(true);
+    // Android has no swipe-back: the native stack keeps the gesture off on every screen there.
+    if (Platform.OS === 'ios') expect(gestureOffCount()).toBe(atChooser + 1);
+    await tap(app, '#lesson-new-app-bar-back');
+    expect(app.path()).toBe('/teacher/lessons/new');
+    expect(hasTestId(app, 'lesson-targets-list')).toBe(true);
+    expect(gestureOffCount()).toBe(atChooser);
+  });
+
+  it('a picked student that answers 404 keeps the app bar whose back returns to the chooser', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/lessons/new' });
+    expect(hasTestId(app, 'lesson-target-student-usr_ilya')).toBe(true);
+    arm(app, 'planner.getLessonNewForm', 'notFound', 3);
+    await tap(app, '#lesson-target-student-usr_ilya');
+    await app.settle();
+    expect(hasTestId(app, 'lesson-new-not-found')).toBe(true);
+    const bar = app.screen.getByTestId('lesson-new-app-bar');
+    const back = app.rntl.within(bar).getAllByRole('button')[0];
+    await app.rntl.fireEvent.press(back);
+    await app.settle();
+    expect(hasTestId(app, 'lesson-new-not-found')).toBe(false);
+    expect(hasTestId(app, 'lesson-target-student-usr_ilya')).toBe(true);
+  });
+
+  it('the teacher\'s favorites first, everyone on the second tab, anyone by name', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/lessons/new' });
+    const targets = jest.spyOn(app.runtime.api.planner, 'getLessonTargets');
+    // Анна has favorites: two tabs; «Все ученики» asks the server for everyone.
+    const scope = app.screen.getByTestId('lesson-targets-scope');
+    await app.rntl.fireEvent.press(app.rntl.within(scope).getAllByRole('radio')[1]);
+    await app.settle();
+    expect(targets.mock.calls.some(([query]) => (query as { scope?: string } | undefined)?.scope === 'all')).toBe(true);
+    await tap(app, '#lesson-targets-search');
+    const field = app.screen.getByTestId('lesson-targets-search');
+    await app.rntl.fireEvent.changeText(field, 'Илья');
+    await app.advance(400);
+    await app.settle();
+    expect(targets.mock.calls.some(([query]) => (query as { q?: string } | undefined)?.q === 'Илья')).toBe(true);
+    expect(hasTestId(app, 'lesson-target-student-usr_ilya')).toBe(true);
+    expect(hasTestId(app, 'lesson-targets-scope')).toBe(false);
+  });
+});
+
+describe('plan completion refreshes what shows the lesson (#220)', () => {
+  it('the board tells the list, the schedule and the student card when the plan of a new lesson is ready', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/lessons/new?studentId=usr_ilya' });
+    await tap(app, '#lesson-new-title');
+    await app.rntl.fireEvent.changeText(app.screen.getByTestId('lesson-new-title'), 'STALETEST');
+    const invalidate = jest.spyOn(app.queryClient, 'invalidateQueries');
+    await app.rntl.fireEvent.press(app.screen.getByTestId('lesson-new-submit'));
+    await app.advance(3000);
+    expect(app.path()).toMatch(/\/teacher\/lessons\/les_/);
+    invalidate.mockClear();
+    for (let second = 0; second < 40; second += 1) await app.advance(1000);
+    await app.settle();
+    const keys = invalidatedKeys(invalidate);
+    expect(keys).toContain(JSON.stringify(['planner', 'listLessons']));
+    expect(keys).toContain(JSON.stringify(['planner', 'getSchedule']));
+    expect(keys).toContain(JSON.stringify(['teacherStudents']));
+  });
+});
+
+describe('staff schedule: taking, joining and giving up an open lesson', () => {
+  it('a teacher takes a leaderless lesson from the row\'s sheet', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/schedule' });
+    expect(hasTestId(app, 'staff-schedule-calendar')).toBe(true);
+    expect(hasTestId(app, 'staff-schedule-upcoming')).toBe(true);
+    const take = jest.spyOn(app.runtime.api.planner, 'takeLessonLead');
+    expect(await tap(app, '#staff-schedule-lesson-les_open_free')).toBe(true);
+    expect(hasTestId(app, 'schedule-lesson-actions')).toBe(true);
+    expect(hasTestId(app, 'schedule-lesson-actions-lead')).toBe(true);
+    expect(hasTestId(app, 'schedule-lesson-actions-release')).toBe(false);
+    await tap(app, '#schedule-lesson-actions-lead');
+    await slide(app);
+    expect(take).toHaveBeenCalledWith('les_open_free');
+    const schedule = await call(app, () => app.mock.planner.getSchedule());
+    const taken = schedule.lessons.find((lesson) => lesson.id === 'les_open_free');
+    expect(taken?.hasTeacher).toBe(true);
+    expect(taken?.teacherNames).toContain('Анна Петрова');
+  });
+
+  it('joins a lesson another teacher leads as a co-leader («Вести тоже»)', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/schedule' });
+    const take = jest.spyOn(app.runtime.api.planner, 'takeLessonLead');
+    expect(await tap(app, '#staff-schedule-lesson-les_open_full')).toBe(true);
+    expect(hasTestId(app, 'schedule-lesson-actions-join')).toBe(true);
+    await tap(app, '#schedule-lesson-actions-join');
+    await slide(app);
+    expect(take).toHaveBeenCalledWith('les_open_full');
+  });
+
+  it('gives up her own lesson before the start, and a refusal is shown on the screen', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/schedule' });
+    const release = jest.spyOn(app.runtime.api.planner, 'releaseLessonLead');
+    arm(app, 'planner.releaseLessonLead', 'serviceUnavailable');
+    expect(await tap(app, '#staff-schedule-lesson-les_open_avail')).toBe(true);
+    expect(hasTestId(app, 'schedule-lesson-actions-openBoard')).toBe(true);
+    await tap(app, '#schedule-lesson-actions-release');
+    await slide(app);
+    expect(release).toHaveBeenCalledWith('les_open_avail');
+    expect(hasTestId(app, 'schedule-notice')).toBe(true);
+  });
+
+  it('«Новое занятие»: the form creates an open lesson, the screen says so', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/schedule' });
+    const create = jest.spyOn(app.runtime.api.planner, 'createOpenLesson');
+    await tap(app, '#schedule-create');
+    await slide(app);
+    expect(hasTestId(app, 'open-lesson-form')).toBe(true);
+    // No date yet: the form says what is missing and sends nothing.
+    await tap(app, '#open-lesson-submit');
+    expect(create).not.toHaveBeenCalled();
+    // A teacher leads his own lesson: there is no teacher picker.
+    expect(hasTestId(app, 'open-lesson-teacher')).toBe(false);
+    await tap(app, '#open-lesson-title');
+    await app.rntl.fireEvent.changeText(app.screen.getByTestId('open-lesson-title'), 'Разбор олимпиады');
+    await tap(app, '#open-lesson-capacity-minus');
+    await tap(app, '#open-lesson-starts-at');
+    await tap(app, 'button:Сегодня');
+    await tap(app, 'button:Готово');
+    await tap(app, '#open-lesson-submit');
+    await app.advance(3000);
+    await slide(app);
+    expect(create).toHaveBeenCalledTimes(1);
+    const body = create.mock.calls[0][0] as { title?: string; capacity: number; startsAt: string; teacherId?: string };
+    expect(body.title).toBe('Разбор олимпиады');
+    expect(body.capacity).toBe(9);
+    expect(body.teacherId).toBeUndefined();
+    expect(hasTestId(app, 'open-lesson-form')).toBe(false);
+    expect(visibleText(app)).toContain('Разбор олимпиады');
+    expect(hasTestId(app, 'schedule-notice')).toBe(true);
+  });
+
+  it('the developer\'s form names a teacher, and his schedule has no lead actions', async () => {
+    const app = await visit({ as: DEV, url: '/developer/schedule' });
+    await tap(app, '#schedule-create');
+    await slide(app);
+    expect(hasTestId(app, 'open-lesson-teacher')).toBe(true);
+    await tap(app, 'button:Закрыть');
+    await slide(app);
+    expect(await tap(app, '#staff-schedule-lesson-les_open_free')).toBe(true);
+    expect(hasTestId(app, 'schedule-lesson-actions-openBoard')).toBe(true);
+    expect(hasTestId(app, 'schedule-lesson-actions-lead')).toBe(false);
+  });
+});
+
+describe('open lesson board', () => {
+  it('a student asking to join the running lesson is let in from the board', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/lessons/les_live' });
+    const board = await call(app, () => app.mock.planner.getLessonBoard('les_live'));
+    // Мария waits for the decision; Егор, declined earlier, is not listed.
+    expect(board.joinRequests).toHaveLength(1);
+    const request = board.joinRequests[0];
+    expect(hasTestId(app, 'lesson-join-requests')).toBe(true);
+    expect(visibleText(app)).toContain(request.studentName);
+    const decide = jest.spyOn(app.runtime.api.planner, 'decideJoinRequest');
+    await tap(app, `#lesson-join-approve-${request.id}`);
+    await app.settle();
+    expect(decide).toHaveBeenCalledWith('les_live', request.id, 'approve');
+    expect(hasTestId(app, 'lesson-join-requests')).toBe(false);
+    const after = await call(app, () => app.mock.planner.getLessonBoard('les_live'));
+    expect(after.participants.some((participant) => participant.studentId === request.studentId)).toBe(true);
+  });
+
+  it('a refused decision is reported and the request stays', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/lessons/les_live' });
+    const board = await call(app, () => app.mock.planner.getLessonBoard('les_live'));
+    const request = board.joinRequests[0];
+    arm(app, 'planner.decideJoinRequest', 'serviceUnavailable');
+    await tap(app, `#lesson-join-decline-${request.id}`);
+    await app.settle();
+    expect(visibleText(app)).toContain('Сервис временно недоступен');
+    expect(hasTestId(app, `lesson-join-request-${request.id}`)).toBe(true);
+  });
+
+  it('the attendance chip of a running lesson cycles and is saved', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/lessons/les_live' });
+    const save = jest.spyOn(app.runtime.api.planner, 'setAttendance');
+    await tap(app, '#lesson-participant-toggle-lp_les_live_kirill');
+    await slide(app);
+    const chip = () => byTestId(app, 'lesson-attendance-lp_les_live_kirill');
+    expect(chip()).toBeTruthy();
+    const before = textOf(chip()!);
+    await tap(app, '#lesson-attendance-lp_les_live_kirill');
+    await app.settle();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0].slice(0, 2)).toEqual(['les_live', 'lp_les_live_kirill']);
+    expect(textOf(chip()!)).not.toBe(before);
+  });
+
+  it('«Изменить с ИИ»: an edit needs a request; adding sends how many numbers', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/lessons/les_tomorrow_group' });
+    const board = await call(app, () => app.mock.planner.getLessonBoard('les_tomorrow_group'));
+    const participant = board.participants.find((row) => row.items.length > 0);
+    expect(participant).toBeDefined();
+    if (!participant) return;
+    const regenerate = jest.spyOn(app.runtime.api.planner, 'regenerateParticipant');
+    await tap(app, `#lesson-participant-toggle-${participant.id}`);
+    await slide(app);
+    expect(await tap(app, `#lesson-participant-ai-${participant.id}`)).toBe(true);
+    await slide(app);
+    expect(hasTestId(app, 'lesson-ai-pick-sheet')).toBe(true);
+    // An open lesson offers the replace too.
+    await tap(app, 'radio:Изменить по просьбе');
+    expect((byTestId(app, 'lesson-ai-pick-submit')?.props.accessibilityState as { disabled?: boolean } | undefined)?.disabled).toBe(true);
+    await tap(app, 'radio:Добавить к набору');
+    await tap(app, '#lesson-ai-pick-count-plus');
+    await tap(app, '#lesson-ai-pick-note');
+    await app.rntl.fireEvent.changeText(app.screen.getByTestId('lesson-ai-pick-note'), 'Ещё задачи на подстановку');
+    await tap(app, '#lesson-ai-pick-submit');
+    await slide(app);
+    expect(regenerate).toHaveBeenCalledTimes(1);
+    expect(regenerate.mock.calls[0][1]).toBe(participant.id);
+    expect(regenerate.mock.calls[0][2]).toEqual({ teacherNote: 'Ещё задачи на подстановку', addCount: 4 });
+  });
+
+  it('the developer sets the leaders of a leaderless lesson from «Управление уроком»', async () => {
+    const app = await visit({ as: DEV, url: '/developer/lessons/les_open_free' });
+    expect(visibleText(app)).toContain('Без ведущего');
+    const leaders = jest.spyOn(app.runtime.api.planner, 'setLessonLeaders');
+    await tap(app, '#lesson-board-menu');
+    await slide(app);
+    expect(hasTestId(app, 'lesson-board-actions-leaders')).toBe(true);
+    await tap(app, '#lesson-board-actions-leaders');
+    await slide(app);
+    expect(hasTestId(app, 'lesson-leaders-sheet')).toBe(true);
+    expect(hasTestId(app, 'lesson-leaders-none')).toBe(true);
+    await tap(app, '#lesson-leader-add');
+    await slide(app);
+    await tap(app, 'menuitem:Анна Петрова');
+    await app.settle();
+    expect(leaders).toHaveBeenCalledTimes(1);
+    expect(leaders.mock.calls[0][0]).toBe('les_open_free');
+    expect((leaders.mock.calls[0][1] as string[]).length).toBe(1);
+    expect(hasTestId(app, 'lesson-leaders-none')).toBe(false);
+  });
+});

@@ -1,9 +1,8 @@
 // Regressions of the planner, groups, calls and statistics areas (bug-hunt round 2), driven through the UI
 // on the real mock server.
 import { describe, expect, it, jest } from '@jest/globals';
-import { Platform } from 'react-native';
 
-import { byTestId, fill, hasTestId, tap, visibleText, visit, wait } from './support/drive';
+import { byTestId, hasTestId, tap, visibleText, visit, wait } from './support/drive';
 import type { AppHandle } from './support/launch';
 import { flattenStyle, type HostNode } from './support/tree';
 
@@ -170,6 +169,23 @@ const asTablet = () => {
 describe('deleting a lesson from the list (#117)', () => {
   // A phone list has no row actions any more (the delete lives on the board); a tablet keeps the delete
   // next to the list, in the panel of the selected lesson.
+  it('refreshes the schedule and the student card, like the board delete', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/lessons', arrange: asTablet });
+    const invalidate = jest.spyOn(app.queryClient, 'invalidateQueries');
+    const remove = jest.spyOn(app.runtime.api.planner, 'deleteLesson');
+    const row = app.screen.queryAllByTestId(/^lesson-open-/)[0];
+    expect(row).toBeDefined();
+    await app.rntl.fireEvent.press(row);
+    await app.settle();
+    await tap(app, '#lesson-detail-delete');
+    await app.settle();
+    await tap(app, 'button:Да, удалить');
+    await app.settle();
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(app.path()).toBe('/teacher/lessons');
+    const keys = invalidate.mock.calls.map(([filters]) => JSON.stringify((filters as { queryKey?: unknown } | undefined)?.queryKey));
+    expect(keys).toEqual(expect.arrayContaining([JSON.stringify(['planner', 'getSchedule']), JSON.stringify(['teacherStudents'])]));
+  });
 });
 
 describe('homework-draft "add a problem" (#121)', () => {

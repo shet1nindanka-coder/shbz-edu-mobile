@@ -2,16 +2,12 @@
 // on the real mock server.
 import { describe, expect, it, jest } from '@jest/globals';
 
-import { byTestId, fill, hasTestId, locate, tap, visibleText, visit } from './support/drive';
+import { byTestId, tap, visit } from './support/drive';
 import type { AppHandle } from './support/launch';
 import { all, pressables, textOf, type HostNode } from './support/tree';
 
 const ANNA = 'teacher@example.com';
 const DEV = 'dev@example.com';
-
-function arm(app: AppHandle, method: string, error: 'rateLimited' | 'notFound' | 'serviceUnavailable', times = 1): void {
-  app.mock.controls.set('forceNextError', { method, error, times });
-}
 
 async function call<T>(app: AppHandle, request: () => Promise<T>): Promise<T> {
   const pending = request();
@@ -63,13 +59,17 @@ const withFontScale = (fontScale: number) => () => {
 describe('statistics views (#221)', () => {
   it('switching back to a visited view re-reads its numbers, as the site renders each view anew', async () => {
     const app = await visit({ as: DEV, url: '/developer/panel/statistics' });
-    await tap(app, 'tab:По учителям');
-    await app.settle();
-    await tap(app, 'tab:Прогресс учеников');
-    await app.settle();
+    // The views are in the menu on the right of the section tabs (redesign of 02.12.2026).
+    const pick = async (label: string) => {
+      expect(await tap(app, '#stats-views')).toBe(true);
+      await app.settle();
+      expect(await tap(app, `menuitem:${label}`)).toBe(true);
+      await app.settle();
+    };
+    await pick('По учителям');
+    await pick('Прогресс учеников');
     const teachers = jest.spyOn(app.runtime.api.stats, 'getStatisticsTeachers');
-    await tap(app, 'tab:По учителям');
-    await app.settle();
+    await pick('По учителям');
     expect(teachers).toHaveBeenCalledTimes(1);
   });
 });
@@ -136,7 +136,7 @@ describe('screen readers reach the planner cards and hear their signals (#236)',
     const [name, caption, count] = textsOf(row);
     expect(label).toContain(name);
     expect(caption).toBe('не вошёл');
-    expect(label).toContain('ещё не открыл урок');
+    expect(label).toContain('ещё не в классе');
     expect(count).toMatch(/^\d+\/\d+$/);
     expect(label).toContain(`решено ${count.replace('/', ' из ')}`);
 
@@ -153,10 +153,10 @@ describe('screen readers reach the planner cards and hear their signals (#236)',
       expect(number).toMatch(/^\d+\/\d+$/);
       expect(spoken).toContain(`решено ${number.replace('/', ' из ')}`);
       // The state is between the name and the count, whether or not the row draws it.
-      expect(spoken).toMatch(/ещё не открыл урок|в классе с \d|нет сдач \d|проверяется|проверка не удалась|не распознано|надпись-инструкция|задач: \d|ИИ подбирает|Ошибка/);
+      expect(spoken).toMatch(/ещё не в классе|в классе с \d|нет сдач \d|проверяется|проверка не удалась|не распознано|надпись-инструкция|задач: \d|ИИ подбирает|Ошибка/);
       if (shown.length === 2) silentRows += 1;
       // A drawn caption is spoken as it is, or in the site's fuller words («не вошёл», «№ 010206»).
-      else if (shown[1] === 'не вошёл') expect(spoken).toContain('ещё не открыл урок');
+      else if (shown[1] === 'не вошёл') expect(spoken).toContain('ещё не в классе');
       else expect(spoken).toContain(shown[1].replace(/^№ /, ''));
     }
     expect(silentRows).toBeGreaterThan(0);

@@ -176,14 +176,25 @@ describe('lesson board: what a screen reader hears (#328, #332)', () => {
   });
 });
 
-describe('new lesson: «select at least one student» (#328)', () => {
-  it('is spoken on both platforms', async () => {
+describe('new lesson: an individual lesson is for the one picked student (#328, groups removed 27.11.2026)', () => {
+  // There is no student list to tick any more, so «select at least one student» cannot happen: the form is
+  // for the student picked in the chooser, whose speed is a select of its own.
+  it('has no checkbox to untick the student, and sends him with the speed the teacher picked', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons/new?studentId=usr_ilya' });
     await app.settle();
-    const spoken = spyAnnouncements();
-    await tap(app, '#lesson-new-student-usr_ilya');
+    expect(hasTestId(app, 'lesson-new-ai-form')).toBe(true);
+    expect(hasTestId(app, 'lesson-new-student-usr_ilya')).toBe(false);
+    expect(hasTestId(app, 'lesson-new-speed-usr_ilya')).toBe(true);
+    await tap(app, '#lesson-new-speed-usr_ilya');
+    await tap(app, 'menuitem:9');
     await app.settle();
-    expect(spoken()).toContain('Выберите хотя бы одного ученика.');
+    const create = jest.spyOn(app.runtime.api.planner, 'createLesson');
+    await app.rntl.fireEvent.press(app.screen.getByTestId('lesson-new-submit'));
+    await app.advance(3000);
+    expect(create).toHaveBeenCalledTimes(1);
+    const body = create.mock.calls[0][0] as { studentIds: string[]; speeds: Record<string, number | null> };
+    expect(body.studentIds).toEqual(['usr_ilya']);
+    expect(body.speeds).toEqual({ usr_ilya: 9 });
   });
 });
 
