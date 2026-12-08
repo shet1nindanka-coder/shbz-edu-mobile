@@ -32,7 +32,9 @@ import type {
   LessonListItem,
   LessonParticipant,
   Locale,
+  ParticipantPlanParams,
   PlanErrorCode,
+  ScheduleLessonDto,
 } from "@/api/types";
 import { AI_QUEUES, ATTENDANCE_STATUSES, LESSON_ITEM_RESULTS, LIMITS } from "@/api/types";
 import { estimateModelCostRub } from "@/domain/ai-pricing";
@@ -50,16 +52,27 @@ import {
   type AvailableNumber,
   type LessonPlanContextTopics,
 } from "@/domain/lesson-plan";
-import { deriveLessonStatus } from "@/domain/lesson-status";
+import { lessonLeaderIds } from "@/domain/lesson-leaders";
+import { deriveLessonStatus, deriveScheduledLessonStatus } from "@/domain/lesson-status";
+import { normalizeCapacity, OPEN_LESSON_DEFAULT_CAPACITY, resolveLeadState, seatsLeft } from "@/domain/open-lesson";
 import { planErrorValue } from "@/domain/plan-error";
 import { matchesUserSearch, nextStudentListShow, parseStudentListParams, resolveStudentListScope } from "@/domain/student-list";
 import { format } from "@/lib/i18n/format";
 
 import type { MockContext } from "../context";
 import type { ForcedError } from "../controls";
-import type { MockJob, MockPlanScript, MockUser } from "../store/schema";
+import { compositeId, type MockJob, type MockPlanScript, type MockUser } from "../store/schema";
 
 const PLAN_JOB = "planGeneration";
+/** A repeated request inside this window while the plan is still pending is the same request (the site's `PLAN_IN_FLIGHT_MS`). */
+const PLAN_IN_FLIGHT_MS = 3 * 60_000;
+/** The site's `MAX_APPEND_PLAN_ITEMS` / `MAX_PARTICIPANT_PLAN_TOPICS` (lib/lesson-plan.ts). */
+const MAX_APPEND_PLAN_ITEMS = 10;
+const MAX_PARTICIPANT_PLAN_TOPICS = 20;
+/** The schedule window of the site (`getScheduleLessons`): 45 days back (≤ 150 newest), upcoming ≤ 300. */
+const SCHEDULE_PAST_WINDOW_MS = 45 * 24 * 60 * 60_000;
+const SCHEDULE_MAX_PAST_LESSONS = 150;
+const SCHEDULE_MAX_UPCOMING_LESSONS = 300;
 const PLAN_BUDGET = "api:ai-plans:global";
 const HANDOUT_METHOD = "planner.getHandoutUrl";
 
@@ -72,7 +85,7 @@ const MOCK_EXTRA_ITEMS = 2;
  * Texts "written by the model" (`planSummary`, item `comment`). They are stored data in the language of the
  * teacher who started the generation, not interface copy — hence constants here, not dictionary strings.
  */
-const MODEL_TEXTS: Record<Locale, { lesson: PlanTexts; homework: PlanTexts; gapComment: string }> = {
+const MODEL_TEXTS: Record<Locale, { lesson: PlanTexts; homework: PlanTexts; gapComment: string; append: string; edit: string }> = {
   ru: {
     lesson: {
       mixed: "Сначала возвращаемся к номерам, которые раньше не получились, затем идём по новым в порядке задачника.",
@@ -85,6 +98,8 @@ const MODEL_TEXTS: Record<Locale, { lesson: PlanTexts; homework: PlanTexts; gapC
       newOnly: "Новые номера темы по порядку — объём рассчитан на время до следующего занятия.",
     },
     gapComment: "Пробел: номер уже разбирали, но он не получился.",
+    append: "Дописали номера к набору: сначала пробелы, затем новые по порядку задачника.",
+    edit: "Набор поправлен по просьбе: убрано {removed}, добавлено {added}.",
   },
   en: {
     lesson: {
@@ -98,13 +113,19 @@ const MODEL_TEXTS: Record<Locale, { lesson: PlanTexts; homework: PlanTexts; gapC
       newOnly: "New problems of the topic in order — the volume fits the time until the next lesson.",
     },
     gapComment: "Gap: the problem was already covered but did not work out.",
+    append: "Added problems to the set: gaps first, then new ones in book order.",
+    edit: "The set was changed on request: removed {removed}, added {added}.",
   },
 };
 
 type PlanTexts = { mixed: string; gapsOnly: string; newOnly: string };
 
 type PlannedItem = { homeworkNumberId: string; reason: "NEW" | "GAP"; minutes: number | null; comment: string | null };
-type PlanDraft = { main: PlannedItem[]; extra: PlannedItem[]; summary: string | null };
+/**
+ * A finished generation. `replace` (default) swaps the untouched rows of the set for the new ones; `append` adds
+ * after the set («Дописать»); `edit` removes `removeItemIds` and adds the new rows («Изменить по просьбе»).
+ */
+type PlanDraft = { main: PlannedItem[]; extra: PlannedItem[]; summary: string | null; mode?: "replace" | "append" | "edit"; removeItemIds?: string[] };
 
 /** What one generation ends with: a set, or a stored plan error (`modelCalled` — the "model" answered or timed out). */
 /** Stage 1 of the site's generation (the cheap shortlist call): how many candidates went in and came out. */
@@ -120,6 +141,42 @@ const byCreatedDesc = (left: { createdAt: string; id: string }, right: { created
   right.createdAt.localeCompare(left.createdAt) || left.id.localeCompare(right.id);
 
 const byName = (left: { name: string }, right: { name: string }) => left.name.localeCompare(right.name, "ru");
+
+/** The site's `normalizeAppendCount`: an integer 1..10 (a fraction floors, more is the cap), else null. */
+function normalizeAppendCount(raw: unknown): number | null {
+  const value = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : Number.NaN;
+  if (!Number.isFinite(value) || value < 1) return null;
+  return Math.min(MAX_APPEND_PLAN_ITEMS, Math.floor(value));
+}
+
+/**
+ * The site's `normalizeParticipantPlanParams` (lib/lesson-plan.ts): the personal params of a participant from a
+ * request body or the stored row. null = no params (not an object) — the lesson's params stay. An edit without
+ * the request itself stays an ordinary pick.
+ */
+function normalizeParticipantParams(raw: unknown): ParticipantPlanParams | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const record = raw as { topicIds?: unknown; teacherNote?: unknown; addCount?: unknown; edit?: unknown };
+  const topicIds = Array.isArray(record.topicIds)
+    ? Array.from(
+        new Set(
+          record.topicIds
+            .filter((value): value is string => typeof value === "string")
+            .map((value) => value.trim())
+            .filter(Boolean),
+        ),
+      ).slice(0, MAX_PARTICIPANT_PLAN_TOPICS)
+    : [];
+  const teacherNote = typeof record.teacherNote === "string" ? record.teacherNote.trim().slice(0, LIMITS.maxTeacherNoteLength) : "";
+  if (record.edit === true && teacherNote) return { topicIds, teacherNote, edit: true };
+  const addCount = normalizeAppendCount(record.addCount);
+  return addCount === null ? { topicIds, teacherNote } : { topicIds, teacherNote, addCount };
+}
+
+/** Six-digit codes of numbers named in a request («убери 283005, добавь 283010») — the site's `extractNamedNumbers`, mocked. */
+function namedNumberLabels(text: string): string[] {
+  return Array.from(new Set(text.match(/(?<!\d)\d{6}(?!\d)/g) ?? []));
+}
 
 export function createPlanner(ctx: MockContext): TeacherPlannerApi {
   const { store, errors, auth, q, limits } = ctx;
@@ -466,21 +523,78 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
   const generateLessonPlan = (lesson: Lesson, participant: LessonParticipant, locale: Locale): GenerationOutcome => {
     // `planParams` may be null or lack fields (old rows): the readers are defensive, like the site's.
     const raw = (lesson.planParams ?? {}) as { title?: unknown; durationMinutes?: unknown; topicIds?: unknown; teacherNote?: unknown };
-    const params = normalizePlanParams({ ...raw, durationMinutes: raw.durationMinutes ?? lesson.durationMinutes });
-    const available = collectAvailableNumbers(planContext(participant.studentId), { topicIds: params.topicIds });
+    // `mergeParticipantPlanParams`: the leader's comment for this student overrides the lesson's topics and comment.
+    const personal = normalizeParticipantParams(participant.planParams);
+    const merged = personal ? { ...raw, topicIds: personal.topicIds, teacherNote: personal.teacherNote } : raw;
+    const params = normalizePlanParams({ ...merged, durationMinutes: raw.durationMinutes ?? lesson.durationMinutes });
+    const available = collectAvailableNumbers(planContext(participant.studentId), { topicIds: lessonTopicIds(params) });
     if (available.length === 0) return { kind: "error", code: "noCandidates", modelCalled: false, candidates: 0 };
     const { candidates, shortlist } = stageCandidates(available, ctx.settings().lessonPlanShortlistSize, LESSON_TOPIC_HEAD);
-
+    const speed = normalizeSpeed(participant.speed ?? q.profile(participant.studentId)?.speed);
     const maxMain = ctx.settings().lessonPlanMaxItems;
+
+    if (personal?.edit) return generateEdit(participant, personal.teacherNote, candidates, speed, locale);
+    if (personal?.addCount) {
+      // Append: as many as asked, up to the cap of the set; nothing is removed.
+      const room = Math.max(0, maxMain - q.items(participant.id).length);
+      const plan = composePlan(candidates, {
+        budgetMinutes: Number.POSITIVE_INFINITY,
+        maxMain: Math.min(personal.addCount, room),
+        maxExtra: 0,
+        speed,
+        texts: MODEL_TEXTS[locale].lesson,
+        gapComment: MODEL_TEXTS[locale].gapComment,
+      });
+      if (plan.main.length === 0) return { kind: "error", code: "setFull", modelCalled: true, candidates: candidates.length };
+      return { kind: "plan", plan: { ...plan, summary: MODEL_TEXTS[locale].append, mode: "append" }, candidates: candidates.length, shortlist };
+    }
+
     const plan = composePlan(candidates, {
       budgetMinutes: params.durationMinutes,
       maxMain,
       maxExtra: Math.min(MOCK_EXTRA_ITEMS, Math.max(2, Math.ceil(maxMain / 2))),
-      speed: normalizeSpeed(participant.speed ?? q.profile(participant.studentId)?.speed),
+      speed,
       texts: MODEL_TEXTS[locale].lesson,
       gapComment: MODEL_TEXTS[locale].gapComment,
     });
     return { kind: "plan", plan, candidates: candidates.length, shortlist };
+  };
+
+  /**
+   * Topics of a lesson pick: explicit ones (old lessons), else the topics named in the comment
+   * (`topicsNamedInNote`, mocked without the cheap model), else every topic.
+   */
+  const lessonTopicIds = (params: { topicIds: string[]; teacherNote: string }): string[] => {
+    const explicit = params.topicIds.filter((id) => q.topic(id) !== undefined);
+    if (explicit.length > 0) return explicit;
+    return params.teacherNote ? topicsNamedInInstruction(params.teacherNote, q.topicsOrdered()).map((topic) => topic.id) : [];
+  };
+
+  /**
+   * «Изменить по просьбе», mocked: numbers named by code that are in the set and untouched (no submission, no
+   * result) go; named numbers outside the set come in; every removed number without a named substitute is
+   * replaced by the next candidate. Nothing to change → `editNoChanges`.
+   */
+  const generateEdit = (participant: LessonParticipant, instruction: string, candidates: AvailableNumber[], speed: number | null, locale: Locale): GenerationOutcome => {
+    const labels = new Set(namedNumberLabels(instruction));
+    const items = q.items(participant.id);
+    const inSet = new Set(items.map((item) => item.homeworkNumberId));
+    const removeItemIds = items
+      .filter((item) => labels.has(q.number(item.homeworkNumberId)?.number ?? ""))
+      .filter((item) => item.result === null && store.submissions.by("itemId", item.id).length === 0)
+      .map((item) => item.id);
+    const named: PlannedItem[] = [...labels]
+      .map((label) => q.findNumberByLabel(label))
+      .filter((number) => number !== undefined && !inSet.has(number.id))
+      .map((number) => ({ homeworkNumberId: number!.id, reason: "NEW", minutes: minutesFor(number!.estimatedMinutes, speed), comment: null }));
+    const fill = composePlan(
+      candidates.filter((candidate) => !named.some((item) => item.homeworkNumberId === candidate.id)),
+      { budgetMinutes: Number.POSITIVE_INFINITY, maxMain: Math.max(0, removeItemIds.length - named.length), maxExtra: 0, speed, texts: MODEL_TEXTS[locale].lesson, gapComment: MODEL_TEXTS[locale].gapComment },
+    );
+    const main = [...named, ...(removeItemIds.length > named.length ? fill.main : [])];
+    if (removeItemIds.length === 0 && main.length === 0) return { kind: "error", code: "editNoChanges", modelCalled: true, candidates: candidates.length };
+    const summary = format(MODEL_TEXTS[locale].edit, { removed: removeItemIds.length, added: main.length });
+    return { kind: "plan", plan: { main, extra: [], summary, mode: "edit", removeItemIds }, candidates: candidates.length };
   };
 
   /**
@@ -553,13 +667,18 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
   const writePlan = (participant: LessonParticipant, plan: PlanDraft): void => {
     const now = ctx.nowIso();
     const taken = new Set<string>();
+    const mode = plan.mode ?? "replace";
     for (const item of store.lessonItems.by("participantId", participant.id)) {
-      if (store.submissions.by("itemId", item.id).length > 0) taken.add(item.homeworkNumberId);
-      else ctx.cascade.deleteLessonItem(item.id);
+      const handedIn = store.submissions.by("itemId", item.id).length > 0;
+      const remove = mode === "replace" ? !handedIn : mode === "edit" && (plan.removeItemIds ?? []).includes(item.id) && !handedIn;
+      if (remove) ctx.cascade.deleteLessonItem(item.id);
+      else taken.add(item.homeworkNumberId);
     }
+    // Append and edit continue after the kept rows; a replace starts the order anew.
+    const base = mode === "replace" ? 0 : store.lessonItems.by("participantId", participant.id).reduce((max, item) => Math.max(max, item.order + 1), 0);
     const rows = [
-      ...plan.main.map((item, order) => ({ item, order, isExtra: false })),
-      ...plan.extra.map((item, index) => ({ item, order: plan.main.length + index, isExtra: true })),
+      ...plan.main.map((item, order) => ({ item, order: base + order, isExtra: false })),
+      ...plan.extra.map((item, index) => ({ item, order: base + plan.main.length + index, isExtra: true })),
     ];
     for (const { item, order, isExtra } of rows) {
       if (taken.has(item.homeworkNumberId) || !store.numbers.has(item.homeworkNumberId)) continue;
@@ -725,6 +844,45 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       case "network":
         return errors.network();
     }
+  };
+
+  // ───────────────────────────── schedule, open lessons ─────────────────────────────
+
+  /** One row of the staff schedule (`getScheduleLessons` for a TEACHER / DEVELOPER viewer). */
+  const scheduleRow = (viewer: MockUser, lesson: Lesson): ScheduleLessonDto => {
+    const now = ctx.now();
+    const status = deriveScheduledLessonStatus(lesson, now);
+    const coTeacherIds = q.coTeacherIds(lesson.id);
+    const primary = q.user(lesson.teacherId);
+    // A lesson a developer set up for himself has no teacher to name.
+    const teacherNames = [
+      ...(primary && primary.role === "TEACHER" ? [primary.name] : []),
+      ...coTeacherIds.map((id) => q.user(id)?.name ?? "").filter(Boolean),
+    ];
+    return {
+      id: lesson.id,
+      title: lesson.title,
+      startsAt: lesson.startsAt!,
+      durationMinutes: lesson.durationMinutes,
+      status,
+      openForWork: deriveLessonStatus(lesson, now) === "ACTIVE",
+      isOpen: lesson.isOpen,
+      hasTeacher: lesson.teacherId !== null,
+      teacherNames,
+      capacity: lesson.capacity,
+      taken: store.participants.by("lessonId", lesson.id).length,
+      signup: null,
+      enrolled: false,
+      lead: viewer.role === "TEACHER" && lesson.isOpen ? resolveLeadState({ status, teacherId: lesson.teacherId, coTeacherIds, viewerId: viewer.id }) : null,
+      canOpenBoard: viewer.role === "DEVELOPER" || (viewer.role === "TEACHER" && (lesson.teacherId === viewer.id || coTeacherIds.includes(viewer.id))),
+    };
+  };
+
+  /** An open lesson (kind LESSON) by id, else `404 lessonNotFound` — every teacher sees every open lesson. */
+  const openLessonRow = (lessonId: string): Lesson => {
+    const lesson = q.lesson(lessonId);
+    if (!lesson || !lesson.isOpen || lesson.kind !== "LESSON") throw errors.notFound("lessonNotFound");
+    return lesson;
   };
 
   // ───────────────────────────── the member ─────────────────────────────
@@ -1003,9 +1161,13 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         }
       }
 
+      // An auto-title follows the new time («Математика, суббота 18:00»); a teacher's own title stays.
+      const title = lesson.autoTitle
+        ? lessonAutoTitle({ subject: lesson.subject, startsAt: new Date(startsAt) }, ctx.dict().apiPlanner.lessons, ctx.locale())
+        : lesson.title;
       const updated = store.transaction(() => {
         const now = ctx.nowIso();
-        if (!reopened) return store.lessons.update(lesson.id, { startsAt, updatedAt: now });
+        if (!reopened) return store.lessons.update(lesson.id, { startsAt, title, updatedAt: now });
         for (const participant of participants) {
           for (const item of store.lessonItems.by("participantId", participant.id)) {
             if (item.result === "SKIPPED") store.lessonItems.update(item.id, { result: null });
@@ -1014,8 +1176,9 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
             store.participants.update(participant.id, { attendance: "UNKNOWN", updatedAt: now });
           }
         }
-        return store.lessons.update(lesson.id, { startsAt, status: "PLANNED", updatedAt: now });
+        return store.lessons.update(lesson.id, { startsAt, title, status: "PLANNED", updatedAt: now });
       });
+      ctx.announceScheduleChange(lesson.id);
 
       ctx.emit({ kind: "lesson-activity", lessonId: lesson.id, teacherId: lesson.teacherId });
       for (const participant of participants) {
@@ -1065,10 +1228,32 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const user = auth.requireStaff();
       limits.enforce("api:lesson-delete");
       // SPEC-GAP: the site route also deletes a draft passed as a lesson id; the mobile contract answers 404
-      // for the wrong kind (05 §7 item 13).
+      // for the wrong kind (05 §7 item 13). Any leader (primary or co-leader) or the developer may delete.
       const lesson = ctx.guard.lesson(user, lessonId, "LESSON");
-      // Results already mirrored onto the number statuses stay; no realtime event is published.
+      const studentIds = store.participants.by("lessonId", lesson.id).map((participant) => participant.studentId);
+      // Read before the delete: the cascade takes the co-leader rows with it.
+      const cancelledBeforeStart = lesson.isOpen && lesson.startsAt !== null && deriveScheduledLessonStatus(lesson, ctx.now()) === "PLANNED";
+      // Results already mirrored onto the number statuses stay.
       removeLesson(lesson.id);
+
+      // Removing takes sign-ups, sets, results and attendance; any co-leader of an open lesson may do it.
+      ctx.audit.write({
+        category: "DATA",
+        action: "lesson.delete",
+        actor: user,
+        targetType: "Lesson",
+        targetId: lesson.id,
+        targetLabel: lesson.title,
+        text: { key: "lesson.deleted", params: { count: studentIds.length } },
+        meta: { isOpen: lesson.isOpen, startsAt: lesson.startsAt, participants: studentIds.length },
+      });
+      ctx.announceScheduleChange(lesson.id);
+      // A student who signed up and waits for the lesson hears about the cancellation in the bell.
+      if (cancelledBeforeStart && lesson.startsAt) {
+        for (const studentId of studentIds) {
+          ctx.notify.create({ userId: studentId, type: "lesson-cancelled", params: { title: lesson.title, startsAt: lesson.startsAt }, href: "/student/deadlines" });
+        }
+      }
     },
 
     async saveLessonItems(lessonOrPlanId, participantId, main, extra) {
@@ -1135,16 +1320,44 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       return boardItems(participant);
     },
 
-    async regenerateParticipant(lessonOrPlanId, participantId) {
+    async regenerateParticipant(lessonOrPlanId, participantId, params) {
       const user = auth.requireStaff();
       limits.enforce("api:lesson-plan");
       const { lesson, participant } = guardParticipant(user, lessonOrPlanId, participantId);
       if (participant.issuedAssignmentId !== null) {
         return errors.fail({ status: 409, code: "homeworkAlreadyIssued", message: (dict) => dict.apiPlanner.lessonItems.homeworkAlreadyIssued });
       }
+      // A pick requested just now is still running: a second one would be a double spend and a "last answer
+      // wins" set — the repeat counts as the same request and queues nothing.
+      if (q.isPlanPending(participant) && ctx.now() - new Date(participant.updatedAt).getTime() < PLAN_IN_FLIGHT_MS) {
+        return { planRequestedAt: participant.updatedAt, alreadyRunning: true };
+      }
       if (!plannerAvailable(lesson.kind)) {
         return errors.fail({ status: 503, code: "plannerUnavailable", message: (dict) => dict.apiPlanner.lessons.plannerUnavailable });
       }
+
+      // Personal params of the participant. No body (or not an object) — the stored params stay («Повторить»).
+      const isHomework = lesson.kind === "HOMEWORK";
+      const parsed = normalizeParticipantParams(params);
+      // Append and edit exist on a lesson only: a draft is always picked whole.
+      const personal: ParticipantPlanParams | null = parsed && isHomework ? { topicIds: parsed.topicIds, teacherNote: parsed.teacherNote } : parsed;
+      const itemsCount = store.lessonItems.by("participantId", participant.id).length;
+      // An edit that cannot run is refused: as an ordinary pick it would replace the untouched numbers of the set.
+      if (params && typeof params === "object" && (params as { edit?: unknown }).edit === true) {
+        if (isHomework) {
+          return errors.fail({ status: 400, code: "editNotForDraft", message: (dict) => dict.apiPlanner.lessonItems.editNotForDraft });
+        }
+        if (!parsed?.edit) {
+          return errors.fail({ status: 400, code: "editInstructionRequired", message: (dict) => dict.apiPlanner.lessonItems.editInstructionRequired });
+        }
+        if (itemsCount === 0) {
+          return errors.fail({ status: 400, code: "editNeedsItems", message: (dict) => dict.apiPlanner.lessonItems.editNeedsItems });
+        }
+      }
+      if (personal?.addCount && itemsCount >= ctx.settings().lessonPlanMaxItems) {
+        return errors.fail({ status: 409, code: "setFull", message: (dict) => dict.planner.planErrors.setFull });
+      }
+
       // The slot is reserved before the state is reset: on a refusal the previous set and error stay as they are.
       const refused = reservePlanGenerations(1);
       if (refused?.code === "queueFull") {
@@ -1160,9 +1373,9 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         });
       }
 
-      // Items and summary stay until the new plan arrives.
+      // Items and summary stay until the new plan arrives; personal params survive a retry.
       const planRequestedAt = ctx.nowIso();
-      store.participants.update(participant.id, { planGeneratedAt: null, planError: null, updatedAt: planRequestedAt });
+      store.participants.update(participant.id, { planGeneratedAt: null, planError: null, ...(personal ? { planParams: personal } : {}), updatedAt: planRequestedAt });
       enqueuePlans(lesson.id, [participant.id], user);
       return { planRequestedAt };
     },
@@ -1488,45 +1701,219 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     // ───────────────────────────── schedule, open lessons, leaders ─────────────────────────────
 
     async getSchedule() {
-      auth.requireStaff();
-      // SYNC-TODO(planner): `getScheduleLessons` for staff (open lessons of the platform + the caller's lessons;
-      // DEVELOPER sees all), rows as `ScheduleLessonDto` with leaders, seats and `openForWork`.
-      throw errors.notImplemented("planner.getSchedule");
+      const user = auth.requireStaff();
+      const now = ctx.now();
+      // Open lessons are seen by everybody; an individual lesson by its leaders; the developer sees all.
+      const visible = store.lessons.all().filter(
+        (lesson) => lesson.kind === "LESSON" && lesson.startsAt !== null && (user.role === "DEVELOPER" || lesson.isOpen || q.isLessonLedBy(lesson, user.id)),
+      );
+      const at = (lesson: Lesson) => new Date(lesson.startsAt!).getTime();
+      // Past and upcoming are taken apart: one limit over the whole list would be eaten by the past on a busy platform.
+      const past = visible
+        .filter((lesson) => at(lesson) >= now - SCHEDULE_PAST_WINDOW_MS && at(lesson) < now)
+        .sort((left, right) => at(right) - at(left) || right.id.localeCompare(left.id))
+        .slice(0, SCHEDULE_MAX_PAST_LESSONS)
+        .reverse();
+      const upcoming = visible
+        .filter((lesson) => at(lesson) >= now)
+        .sort((left, right) => at(left) - at(right) || left.id.localeCompare(right.id))
+        .slice(0, SCHEDULE_MAX_UPCOMING_LESSONS);
+      return { serverNow: ctx.nowIso(), lessons: [...past, ...upcoming].map((lesson) => scheduleRow(user, lesson)) };
     },
 
-    async createOpenLesson() {
-      auth.requireStaff();
+    async createOpenLesson(input) {
+      const user = auth.requireStaff();
       limits.enforce("api:open-lessons");
-      // SYNC-TODO(planner): `POST /api/teacher/open-lessons` — capacity 1..30, auto-title, DEVELOPER may pass
-      // `teacherId`, audit + `ctx.announceScheduleChange(lessonId)`.
-      throw errors.notImplemented("planner.createOpenLesson");
+      const body = (input ?? {}) as Partial<typeof input>;
+      const startsAt = ctx.validate.instant(typeof body.startsAt === "string" ? body.startsAt.trim() : "");
+      if (!startsAt) {
+        return errors.fail({ status: 400, code: "startsAtRequired", message: (dict) => dict.apiPlanner.openLessons.startsAtRequired });
+      }
+      // Nobody signs up for a lesson in the past: it is almost always a typo in the date.
+      if (new Date(startsAt).getTime() <= ctx.now()) {
+        return errors.fail({ status: 400, code: "startsAtInPast", message: (dict) => dict.apiPlanner.openLessons.startsAtInPast });
+      }
+      const params = normalizePlanParams({ title: body.title, durationMinutes: body.durationMinutes, teacherNote: body.teacherNote });
+      const capacity = normalizeCapacity(body.capacity) ?? OPEN_LESSON_DEFAULT_CAPACITY;
+      const autoTitle = !params.title;
+      const title = params.title || lessonAutoTitle({ subject: "MATH", startsAt: new Date(startsAt) }, ctx.dict().apiPlanner.lessons, ctx.locale());
+
+      // A teacher leads what he creates; the developer creates a leaderless lesson or names a teacher at once.
+      let teacherId: string | null = user.role === "TEACHER" ? user.id : null;
+      const requested = user.role === "DEVELOPER" ? ctx.validate.id(body.teacherId) : null;
+      if (requested) {
+        if (!q.teacher(requested)) throw errors.notFound("teacherNotFound", (dict) => dict.apiPlanner.openLessons.teacherNotFound);
+        teacherId = requested;
+      }
+
+      const now = ctx.nowIso();
+      const lesson = store.lessons.insert({
+        id: store.nextId("les"),
+        title,
+        autoTitle,
+        subject: "MATH",
+        teacherId,
+        isOpen: true,
+        capacity,
+        topicId: null,
+        status: "PLANNED",
+        kind: "LESSON",
+        deadlineAt: null,
+        durationMinutes: params.durationMinutes,
+        // No topics: students come at different levels, each gets own numbers from the leader.
+        planParams: { title, durationMinutes: params.durationMinutes, topicIds: [], teacherNote: params.teacherNote, outputLocale: ctx.locale() },
+        startsAt,
+        startedAt: null,
+        finishedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      });
+      ctx.announceScheduleChange(lesson.id);
+      ctx.audit.write({
+        category: "DATA",
+        action: "lesson.open_create",
+        actor: user,
+        targetType: "Lesson",
+        targetId: lesson.id,
+        targetLabel: title,
+        text: { key: "lesson.open_created", params: { startsAt, capacity } },
+      });
+      return { lessonId: lesson.id, title };
     },
 
-    async takeLessonLead() {
-      auth.requireStaff();
+    async takeLessonLead(lessonId) {
+      // A developer does not lead lessons: he creates them and opens any board.
+      const user = auth.requireTeacher();
       limits.enforce("api:lesson-lead");
-      // SYNC-TODO(planner): take / co-lead an open lesson before it starts (TEACHER only, `LessonCoTeacher`).
-      throw errors.notImplemented("planner.takeLessonLead");
+      const lesson = openLessonRow(lessonId);
+      const coTeacherIds = q.coTeacherIds(lesson.id);
+      const state = resolveLeadState({ status: deriveScheduledLessonStatus(lesson, ctx.now()), teacherId: lesson.teacherId, coTeacherIds, viewerId: user.id });
+      if (state === "taken" || state === "none") {
+        return errors.fail({ status: 409, code: "leadClosed", message: (dict) => dict.apiPlanner.openLessons.leadClosed });
+      }
+      // Already a leader: nothing to do (a double tap).
+      if (state === "release" || state === "own") return;
+      // The calls run one after another, like the site's row lock: the first of two takes the lesson, the second
+      // joins as a co-leader.
+      store.transaction(() => {
+        const now = ctx.nowIso();
+        if (lesson.teacherId === null) {
+          // No primary (also when he was deleted and co-leaders stayed).
+          store.lessons.update(lesson.id, { teacherId: user.id, updatedAt: now });
+          return;
+        }
+        if (lessonLeaderIds({ teacherId: lesson.teacherId, coTeacherIds }).length >= LIMITS.maxLessonLeaders) {
+          errors.fail({ status: 409, code: "leadersFull", message: (dict) => dict.apiPlanner.openLessons.leadersFull });
+        }
+        store.coTeachers.insert({ id: compositeId(lesson.id, user.id), lessonId: lesson.id, teacherId: user.id, createdAt: now });
+      });
+      ctx.announceScheduleChange(lesson.id);
+      ctx.audit.write({ category: "DATA", action: "lesson.lead_take", actor: user, targetType: "Lesson", targetId: lesson.id, targetLabel: lesson.title, text: { key: "lesson.lead_taken" } });
     },
 
-    async releaseLessonLead() {
-      auth.requireStaff();
+    async releaseLessonLead(lessonId) {
+      const user = auth.requireTeacher();
       limits.enforce("api:lesson-lead");
-      // SYNC-TODO(planner): release before the start; the earliest co-leader becomes primary.
-      throw errors.notImplemented("planner.releaseLessonLead");
+      const lesson = openLessonRow(lessonId);
+      const coTeacherIds = q.coTeacherIds(lesson.id);
+      const isPrimary = lesson.teacherId === user.id;
+      if (!isPrimary && !coTeacherIds.includes(user.id)) throw errors.notFound("lessonNotFound");
+      if (deriveScheduledLessonStatus(lesson, ctx.now()) !== "PLANNED") {
+        return errors.fail({ status: 409, code: "releaseClosed", message: (dict) => dict.apiPlanner.openLessons.releaseClosed });
+      }
+      store.transaction(() => {
+        const now = ctx.nowIso();
+        store.coTeachers.deleteWhere((row) => row.lessonId === lesson.id && row.teacherId === user.id);
+        if (!isPrimary) return;
+        // The primary left: the co-leader who joined first becomes the primary; nobody left — no leader.
+        const heir = coTeacherIds.filter((id) => id !== user.id)[0] ?? null;
+        store.lessons.update(lesson.id, { teacherId: heir, updatedAt: now });
+        if (heir) store.coTeachers.deleteWhere((row) => row.lessonId === lesson.id && row.teacherId === heir);
+      });
+      ctx.announceScheduleChange(lesson.id);
+      ctx.audit.write({ category: "DATA", action: "lesson.lead_release", actor: user, targetType: "Lesson", targetId: lesson.id, targetLabel: lesson.title, text: { key: "lesson.lead_released" } });
     },
 
-    async setLessonLeaders() {
-      auth.requireDeveloper();
-      // SYNC-TODO(planner): `setLessonLeaders` — primary = first id, the rest co-leaders, ≤ LIMITS.maxLessonLeaders.
-      throw errors.notImplemented("planner.setLessonLeaders");
+    async setLessonLeaders(lessonId, teacherIdsInput) {
+      const user = auth.requireDeveloper();
+      limits.enforce("api:lesson-lead");
+      if (!Array.isArray(teacherIdsInput) || !teacherIdsInput.every((id) => typeof id === "string")) throw errors.invalidData();
+      const leaderIds = Array.from(new Set(teacherIdsInput.map((id) => id.trim()).filter(Boolean)));
+      if (leaderIds.length > LIMITS.maxLessonLeaders) {
+        return errors.fail({ status: 400, code: "tooManyLeaders", message: (dict) => dict.apiPlanner.openLessons.tooManyLeaders });
+      }
+      // Any lesson or draft, at any time: lessons left without a leader are handed over this way.
+      const lesson = q.lesson(lessonId);
+      if (!lesson) throw errors.notFound("lessonNotFound");
+      const teachers = leaderIds.map((id) => q.teacher(id));
+      if (teachers.some((teacher) => teacher === undefined)) {
+        return errors.fail({ status: 400, code: "teacherNotFound", message: (dict) => dict.apiPlanner.openLessons.teacherNotFound });
+      }
+      const previous = q.leaderIds(lesson);
+      const [primaryId = null, ...coIds] = leaderIds;
+      store.transaction(() => {
+        const now = ctx.nowIso();
+        if (lesson.teacherId !== primaryId) store.lessons.update(lesson.id, { teacherId: primaryId, updatedAt: now });
+        store.coTeachers.deleteWhere((row) => row.lessonId === lesson.id && !coIds.includes(row.teacherId));
+        // `createdAt` orders the co-leaders: the order of the list is kept.
+        const base = ctx.now();
+        coIds.forEach((teacherId, index) => {
+          const existing = store.coTeachers.findUnique("lessonTeacher", compositeId(lesson.id, teacherId));
+          const createdAt = new Date(base + index).toISOString();
+          if (existing) store.coTeachers.update(existing.id, { createdAt });
+          else store.coTeachers.insert({ id: compositeId(lesson.id, teacherId), lessonId: lesson.id, teacherId, createdAt });
+        });
+      });
+      ctx.announceScheduleChange(lesson.id);
+      const changed = leaderIds.length !== previous.length || leaderIds.some((id, index) => id !== previous[index]);
+      if (changed) {
+        ctx.audit.write({
+          category: "DATA",
+          action: leaderIds.length ? "lesson.lead_assign" : "lesson.lead_clear",
+          actor: user,
+          targetType: "Lesson",
+          targetId: lesson.id,
+          targetLabel: lesson.title,
+          text: leaderIds.length
+            ? { key: "lesson.lead_assigned", params: { name: teachers.map((teacher) => teacher?.name ?? "").join(", ") } }
+            : { key: "lesson.lead_cleared" },
+        });
+      }
+      return { teacherIds: leaderIds, teacherId: leaderIds[0] ?? null };
     },
 
-    async decideJoinRequest() {
-      auth.requireStaff();
+    async decideJoinRequest(lessonId, requestId, decision) {
+      const user = auth.requireStaff();
       limits.enforce("api:lesson-join-decisions");
-      // SYNC-TODO(planner): approve → `LessonParticipant` under the lesson row lock; decline → DECLINED.
-      throw errors.notImplemented("planner.decideJoinRequest");
+      if (decision !== "approve" && decision !== "decline") throw errors.invalidData();
+      // A foreign lesson reads as a missing one for a teacher.
+      const lesson = q.lesson(lessonId);
+      if (!lesson || !lesson.isOpen || lesson.kind !== "LESSON" || !leads(user, lesson)) throw errors.notFound("lessonNotFound");
+      const request = store.joinRequests.get(requestId);
+      if (!request || request.lessonId !== lesson.id) throw errors.notFound("joinRequestNotFound");
+      if (request.status !== "PENDING") {
+        return errors.fail({ status: 409, code: "joinRequestDecided", message: (dict) => dict.apiPlanner.joinRequest.decided });
+      }
+      // One step under the lesson "lock": the seat count and the new participant cannot race another decision.
+      store.transaction(() => {
+        const now = ctx.nowIso();
+        if (decision === "approve") {
+          // Letting in works while the lesson is open for work (the 20 minutes after the end included).
+          if (deriveLessonStatus(lesson, ctx.now()) !== "ACTIVE") {
+            errors.fail({ status: 409, code: "lessonEnded", message: (dict) => dict.apiPlanner.joinRequest.finished });
+          }
+          if (!q.participantOf(lesson.id, request.studentId)) {
+            if (seatsLeft(lesson.capacity, store.participants.by("lessonId", lesson.id).length) === 0) {
+              errors.fail({ status: 409, code: "noSeatsLeft", message: (dict) => dict.apiPlanner.joinRequest.full });
+            }
+            // «Ready» at once, like a sign-up: the leader gives the numbers on the board.
+            insertParticipant(lesson.id, request.studentId, { planGeneratedAt: now });
+          }
+        }
+        store.joinRequests.update(request.id, { status: decision === "approve" ? "APPROVED" : "DECLINED", decidedAt: now });
+      });
+      ctx.announceScheduleChange(lesson.id);
+      ctx.emit({ kind: "lesson-activity", lessonId: lesson.id, teacherId: lesson.teacherId, studentId: request.studentId });
     },
 
     async setAttendance(lessonId, participantId, attendance) {
