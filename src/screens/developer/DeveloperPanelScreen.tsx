@@ -9,14 +9,14 @@ import { RetryWaitLine } from '@/components/retry-wait';
 import { developerPanelTabs } from '@/domain/developer-panel-tabs';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, type ScreenParams } from '@/navigation';
-import { ShellAppBar, screenTitle } from '@/screens/shell';
+import { SectionSegments, ShellAppBar, screenTitle } from '@/screens/shell';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { LoadingState, Notice, Screen, Segmented } from '@/ui';
 
 import { ActionsTab } from './panel/actions-tab';
 import { BroadcastTab } from './panel/broadcast-tab';
-import { budgetRows, panelFigures, type PanelFigure } from './panel/logic';
+import { budgetRows, panelChips } from './panel/logic';
 import { SettingsSaveActions, SettingsSaveBar, SettingsStatusLine, useSettingsStatusShown } from './panel/settings-save';
 import { SettingsTab } from './panel/settings-tab';
 import { StatusChips } from './panel/status-chips';
@@ -26,18 +26,15 @@ import { useSettingsForm } from './panel/use-settings-form';
 /** Route params of `developer.panel` (docs/spec/00-unified-contract.md §3; `ScreenParams` in src/navigation/routes.ts). */
 export type DeveloperPanelScreenProps = ScreenParams['developer.panel'];
 
-/** From this window width the five segments and the save button fit the header row next to the title. */
+/** From this window width the section segments and the save button fit the header row next to the title. */
 const ROOMY_HEADER_FROM = 1024;
-
-/** The last segment of the header is not a tab of this screen: it opens the journal. */
-const JOURNAL = 'journal';
-type PanelSegment = DeveloperPanelTab | typeof JOURNAL;
 
 /**
  * `developer.panel` (docs/spec/07-developer-content.md §1.9; layout: docs/design/glass-over-paper.md §7,
- * mockup D-panel): the developer's service panel — status, service actions, broadcast and site settings.
- * The segments of the panel are in the header; the fifth one, «Журнал», is a link as on the site: the
- * journal is a screen of its own (07 §1.9 layout item 2). A tablet lays every tab out as two panels down
+ * mockup D-panel; 91-sync-developer C4–C6): the developer's service panel — status, service actions,
+ * broadcast and site settings. The header switches the pages of the section «Панель · Журнал · Статистика»
+ * (`SectionSegments`); the panel's own tabs are the first row of the page, the site's chips (queue, the
+ * busiest AI budget, stale checks, storage) under it. A tablet lays every tab out as two panels down
  * to the dock and keeps «Сохранить» in the header (on a narrow tablet — in the status row under
  * it); on a phone the header scrolls away with the long form, so the save bar is pinned above the dock.
  *
@@ -53,7 +50,7 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
   const window = useWindowDimensions();
   const api = useApi();
   const navigation = useAppNavigation();
-  const { dict, m } = useI18n();
+  const { dict, m, locale } = useI18n();
   const t = dict.planner.devPanel;
   const scrollRef = useRef<ScrollViewInstance>(null);
 
@@ -76,11 +73,7 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
 
   const { refreshing, refresh } = usePullRefresh([panel]);
 
-  const selectTab = (next: PanelSegment) => {
-    if (next === JOURNAL) {
-      navigation.push({ screen: 'developer.journal' });
-      return;
-    }
+  const selectTab = (next: DeveloperPanelTab) => {
     setActive(next);
     // Same screen, new `tab` param: the panel is already the focused tab root, so this only updates the
     // route. Without it a second notification for the route's old tab would change nothing.
@@ -98,11 +91,6 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
   // A budget that is running out is the one warning of the panel: a soft notice above every tab.
   const strained = budgets.filter((budget) => budget.state !== 'ok');
   const tabStyle = theme.tablet ? styles.tabFill : null;
-  const stripCaptions: Record<PanelFigure['key'], string> = {
-    queue: m.developer.status.tiles.queueShort,
-    ai: m.developer.status.tiles.runs24h,
-    storage: m.developer.status.tiles.storage,
-  };
 
   return (
     <Screen
@@ -112,21 +100,7 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
           title={screenTitle('developer.panel', m.shell.tabs)}
           aside={
             <View style={styles.aside}>
-              <Segmented<PanelSegment>
-                options={[
-                  ...developerPanelTabs(t.tabs).map((item) => ({ value: item.key as PanelSegment, label: item.label })),
-                  { value: JOURNAL, label: t.journal, accessibilityLabel: m.developer.panel.openJournal },
-                ]}
-                value={active}
-                onChange={selectTab}
-                accessibilityLabel={t.tabsAria}
-                role="tab"
-                // Five dictionary labels: shown in full on a phone, on a narrow tablet and with a large OS
-                // font (the bar scrolls when they cannot fit), never ellipsized.
-                scrollable={!roomyHeader}
-                style={styles.segments}
-                testID="panel-tabs"
-              />
+              <SectionSegments active="developer.panel" />
               {theme.tablet && roomyHeader && settingsShown ? <SettingsSaveActions form={form} /> : null}
             </View>
           }
@@ -143,11 +117,25 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
     >
       {data && form ? (
         <>
+          <View style={styles.tabsRow}>
+            <Segmented<DeveloperPanelTab>
+              options={developerPanelTabs(t.tabs).map((item) => ({ value: item.key, label: item.label }))}
+              value={active}
+              onChange={selectTab}
+              accessibilityLabel={t.tabsAria}
+              role="tab"
+              // Four dictionary labels: never ellipsized — the bar scrolls when they cannot fit.
+              scrollable={!theme.tablet}
+              style={styles.segments}
+              testID="panel-tabs"
+            />
+          </View>
+          <StatusChips chips={panelChips(data.stats, budgets, t, locale)} />
           {strained.map((budget) => (
             <Notice
               key={budget.key}
               tone={budget.state === 'out' ? 'error' : 'warning'}
-              text={format(m.developer.status.budgetSpent, { name: m.developer.status.budgetScopes[budget.key], percent: budget.percent })}
+              text={format(m.developer.status.budgetSpent, { name: t.status.budgets[budget.key].label, percent: budget.percent })}
               testID={`panel-budget-notice-${budget.key}`}
             />
           ))}
@@ -155,17 +143,13 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
           {panel.isError ? (
             <Notice tone="error" text={errorText(panel.error, m.developer.panel.refreshFailed)} testID="panel-refresh-error" />
           ) : null}
-          {/* The counters live on «Статус»; the actions change them, so that tab repeats the three main ones. */}
-          {active === 'actions' ? (
-            <StatusChips figures={panelFigures(data.stats, data.settings, t).map((figure) => ({ ...figure, short: stripCaptions[figure.key] }))} />
-          ) : null}
           {theme.tablet && active === 'settings' && statusRowShown ? (
             <View style={styles.statusRow}>
               <View style={styles.statusLine}>
                 <SettingsStatusLine form={form} />
                 <RetryWaitLine seconds={form.waitSeconds} testID="settings-wait" />
               </View>
-              {/* A narrow tablet header has no room for the button next to the five segments and the title. */}
+              {/* A narrow tablet header has no room for the button next to the section segments and the title. */}
               {roomyHeader ? null : <SettingsSaveActions form={form} />}
             </View>
           ) : null}
@@ -194,7 +178,7 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
 
 const useStyles = makeStyles((t) => ({
   aside: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
-  // A phone gives the segments the whole row; in a tablet header they shrink before the save button does.
+  tabsRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   segments: { flexShrink: 1, flexGrow: t.tablet ? 0 : 1, minWidth: 0 },
   // A tablet tab is a row of panels that runs down to the dock.
   tabFill: { flex: 1, minHeight: 0 },

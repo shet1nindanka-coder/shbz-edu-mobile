@@ -38,7 +38,7 @@ export type TextFieldSpec = { kind: 'text'; key: TextSettingKey; label: Settings
 export type EffortFieldSpec = { kind: 'effort'; key: 'aiReasoningEffort'; label: SettingsText; hint: SettingsText };
 export type SettingFieldSpec = SwitchFieldSpec | NumberFieldSpec | TextFieldSpec | EffortFieldSpec;
 
-export type SettingsGroupKey = 'aiCheck' | 'lessonPlan' | 'classwork' | 'homeworkPlan' | 'files';
+export type SettingsGroupKey = 'general' | 'homeworkCheck' | 'lessonPlan' | 'classwork' | 'homeworkPlan' | 'files' | 'login';
 export type SettingsGroup = { key: SettingsGroupKey; fields: readonly SettingFieldSpec[] };
 
 const int = (key: NumberSettingKey, label: SettingsText, hint: SettingsText, min: number, max: number): NumberFieldSpec => ({
@@ -54,12 +54,17 @@ const int = (key: NumberSettingKey, label: SettingsText, hint: SettingsText, min
 /** Groups and fields exactly as on the site's form (07 §4.5 table). */
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   {
-    key: 'aiCheck',
+    key: 'general',
     fields: [
-      { kind: 'bool', key: 'aiEnabled', label: 'aiCheck', onText: 'aiOn', offText: 'aiOff' },
+      { kind: 'bool', key: 'aiEnabled', label: 'aiMaster', onText: 'aiOn', offText: 'aiOff' },
       { kind: 'text', key: 'aiModel', label: 'model', hint: 'modelHint', maxLength: 100 },
       { kind: 'text', key: 'aiShortlistModel', label: 'shortlistModel', hint: 'shortlistModelHint', maxLength: 100 },
       { kind: 'effort', key: 'aiReasoningEffort', label: 'effort', hint: 'effortHint' },
+    ],
+  },
+  {
+    key: 'homeworkCheck',
+    fields: [
       { kind: 'float', key: 'aiMinConfidence', label: 'minConfidence', hint: 'minConfidenceHint', min: 0, max: 1, step: 0.05 },
       int('aiDailyLimit', 'dailyLimit', 'dailyLimitHint', 1, 100_000),
       int('aiPerStudentHourlyLimit', 'hourlyLimit', 'hourlyLimitHint', 1, 1000),
@@ -100,8 +105,11 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
       int('photoRetentionDays', 'retention', 'retentionHint', 0, 3650),
       int('maxPhotosPerAssignment', 'maxPhotos', 'maxPhotosHint', 1, 30),
       int('completedChecksKept', 'checksKept', 'checksKeptHint', 1, 500),
-      { kind: 'text', key: 'loginHelpContact', label: 'loginHelp', hint: 'loginHelpHint', maxLength: 200 },
     ],
+  },
+  {
+    key: 'login',
+    fields: [{ kind: 'text', key: 'loginHelpContact', label: 'loginHelp', hint: 'loginHelpHint', maxLength: 200 }],
   },
 ];
 

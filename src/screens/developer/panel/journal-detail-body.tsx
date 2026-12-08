@@ -2,92 +2,167 @@ import type { ReactNode } from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
 
 import type { JournalEntry } from '@/api/types';
-import { formatDateTime } from '@/domain/dates';
+import { formatInZone } from '@/domain/dates';
 import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, Chip, Text } from '@/ui';
 
-import { costText, metaJson, tokensText, whoText } from './journal-logic';
+import { costText, durationText, metaJson, tokensText, whoText } from './journal-logic';
 
 export type JournalDetailBodyProps = {
   entry: JournalEntry;
   /** «История статуса» of a `progress.status` row. */
   onOpenHistory: (ref: NonNullable<JournalEntry['progressRef']>) => void;
+  /** «Только этот человек»: the feed of this actor; absent when the feed already shows only him. */
+  onOnlyActor?: (actorId: string) => void;
 };
 
 /**
- * Everything the journal knows about one row (07 §1.10): the columns of the site's table, the system
- * action name, the whole error, `meta` as pretty-printed JSON («Детали записи») and, for a
- * `progress.status` row that still names its student and number, the way into the status history. A field
- * that has nothing to say is left out: «Что» when it only repeats the title above, tokens and cost of an
- * entry that spent none. A phone shows it in a sheet, a tablet in the panel next to the list.
+ * Every field of one journal entry (91-sync-developer C7; the site's expanded `JournalEntry`): action, code,
+ * category, outcome, who (with «Только этот человек»), object, model, tokens, duration, cost, IP; the
+ * teacher's prompt and what the AI picked for a planner row; the way into the status history of a
+ * `progress.status` row; the whole error and «Все поля записи (JSON)». Time in the device zone. A field
+ * with nothing to say is left out. A phone shows it in a sheet, a tablet in the panel next to the feed.
  */
-export function JournalDetailBody({ entry, onOpenHistory }: JournalDetailBodyProps) {
+export function JournalDetailBody({ entry, onOpenHistory, onOnlyActor }: JournalDetailBodyProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const { dict, m, locale } = useI18n();
+  const { dict, locale, zone } = useI18n();
   const t = dict.planner.journal;
+  const f = t.fields;
   const mono = { fontFamily: theme.fonts.mono };
   const failed = entry.outcome === 'failed';
-  // The summary of most entries is the action's label again — the title of the sheet / panel.
-  const summary = entry.summary && entry.summary !== (entry.actionLabel ?? entry.action) ? entry.summary : null;
   const tokens = tokensText(entry);
-  const cost = costText(entry.costRub);
+  const cost = costText(entry.costRub, locale);
+  const duration = durationText(entry.durationMs, t, locale);
+  const target = [entry.targetType, entry.targetLabel].filter(Boolean).join(' · ');
+  const subline = [entry.progressTarget, entry.summary].filter(Boolean).join(' · ');
+  const planner = entry.planner;
 
   return (
     <View style={styles.content}>
-      {failed ? <Chip label={dict.planner.common.error} tone="red" /> : null}
+      {failed ? <Chip label={t.failed} tone="red" /> : null}
       {entry.error ? (
         <Text variant="body" color="redText" selectable accessibilityRole="alert" testID="journal-detail-error">
           {entry.error}
         </Text>
       ) : null}
+      {subline ? (
+        <Text variant="body" selectable testID="journal-detail-summary">
+          {subline}
+        </Text>
+      ) : null}
 
-      <Field label={t.filters.category}>
-        <Text variant="body">{t.categories[entry.category]}</Text>
+      <Field label={f.action}>
+        <Text variant="body">{entry.actionLabel ?? entry.action}</Text>
       </Field>
-      <Field label={m.developer.journal.systemName}>
+      <Field label={f.code}>
         <Text variant="small" selectable style={mono} testID="journal-detail-action">
           {entry.action}
         </Text>
       </Field>
-      <Field label={t.colWhen}>
-        {/* The site prints server time, which is Moscow time: say so on a device in another zone. */}
-        <Text variant="body" tabular>{`${formatDateTime(entry.createdAt, locale)} ${m.common.dateTime.msk}`}</Text>
+      <View style={styles.pair}>
+        <Field label={f.category} style={styles.half}>
+          <Text variant="body">{t.categories[entry.category]}</Text>
+        </Field>
+        <Field label={f.outcome} style={styles.half}>
+          <Text variant="body" color={failed ? 'redText' : 'textStrong'}>
+            {failed ? t.failed : t.outcomeOk}
+          </Text>
+        </Field>
+      </View>
+      <Field label={dict.planner.journal.export.headers.when}>
+        <Text variant="body" tabular testID="journal-detail-when">
+          {formatInZone(entry.createdAt, 'dateTimeSeconds', locale, zone) ?? entry.createdAt}
+        </Text>
       </Field>
-      <Field label={t.colWho}>
-        <Text variant="body">{whoText(entry, t.roles)}</Text>
+      <Field label={f.who}>
+        <Text variant="body" testID="journal-detail-who">
+          {whoText(entry, t)}
+        </Text>
+        {entry.actorId && onOnlyActor ? (
+          <Button
+            label={t.onlyActor}
+            variant="outline"
+            size="sm"
+            leftIcon="filter"
+            onPress={() => entry.actorId && onOnlyActor(entry.actorId)}
+            style={styles.inline}
+            testID="journal-detail-only-actor"
+          />
+        ) : null}
       </Field>
-      {entry.progressTarget || summary ? (
-        <Field label={t.colWhat}>
-          {entry.progressTarget ? <Text variant="bodyStrong">{entry.progressTarget}</Text> : null}
-          {summary ? (
-            <Text variant="body" selectable>
-              {summary}
-            </Text>
-          ) : null}
+      {target ? (
+        <Field label={f.target}>
+          <Text variant="body" selectable>
+            {target}
+          </Text>
+        </Field>
+      ) : null}
+      {entry.model ? (
+        <Field label={f.model}>
+          <Text variant="body" selectable style={mono}>
+            {entry.model}
+          </Text>
         </Field>
       ) : null}
       {tokens !== null || cost !== null ? (
         <View style={styles.pair}>
-          <Field label={t.colTokens} style={styles.half}>
+          <Field label={f.tokens} style={styles.half}>
             <Text variant="body" tabular>
               {tokens ?? '—'}
             </Text>
           </Field>
-          <Field label={t.colCost} style={styles.half}>
-            <Text variant="body" tabular>
+          <Field label={f.cost} style={styles.half}>
+            <Text variant="body" tabular testID="journal-detail-cost">
               {cost ?? '—'}
             </Text>
           </Field>
         </View>
+      ) : null}
+      {duration ? (
+        <Field label={f.duration}>
+          <Text variant="body" tabular>
+            {duration}
+          </Text>
+        </Field>
+      ) : null}
+      {entry.clientIp ? (
+        <Field label={f.ip}>
+          <Text variant="body" selectable style={mono}>
+            {entry.clientIp}
+          </Text>
+        </Field>
+      ) : null}
+
+      {planner ? (
+        <Field label={t.teacherPrompt}>
+          <Text variant="body" selectable color={planner.teacherNote ? 'textStrong' : 'textMuted'} testID="journal-detail-prompt">
+            {planner.teacherNote ?? t.noTeacherPrompt}
+          </Text>
+          {planner.resultItems.length > 0 || planner.resultExtraItems.length > 0 ? (
+            <Text variant="small" color="label" selectable testID="journal-detail-picked">
+              {[
+                planner.resultItems.length > 0 ? `${t.picked}: ${planner.resultItems.join(', ')}` : null,
+                planner.resultExtraItems.length > 0 ? `${t.pickedExtra}: ${planner.resultExtraItems.join(', ')}` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+          ) : null}
+          {planner.resultSummary ? (
+            <Text variant="small" color="textMuted" selectable>
+              {planner.resultSummary}
+            </Text>
+          ) : null}
+        </Field>
       ) : null}
 
       {entry.progressRef ? (
         <Button
           label={dict.topics.history.show}
           variant="outline"
-          leftIcon="clock"
+          leftIcon="history"
           onPress={() => entry.progressRef && onOpenHistory(entry.progressRef)}
           testID="journal-detail-history"
         />
@@ -123,4 +198,5 @@ const useStyles = makeStyles((t) => ({
   field: { gap: t.space.xxxs },
   pair: { flexDirection: 'row', gap: t.space.md },
   half: { flex: 1 },
+  inline: { alignSelf: 'flex-start', marginTop: t.space.xxs },
 }));

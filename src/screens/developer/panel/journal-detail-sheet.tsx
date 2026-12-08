@@ -15,10 +15,12 @@ export type JournalDetailSheetProps = {
   onClosed?: () => void;
   /** «История статуса» of a `progress.status` row. */
   onOpenHistory: (ref: NonNullable<JournalEntry['progressRef']>) => void;
+  /** «Только этот человек». */
+  onOnlyActor?: (actorId: string) => void;
 };
 
 /** Detail of a journal row on a phone (07 §1.10 phone mapping): `JournalDetailBody` in a bottom sheet. */
-export function JournalDetailSheet({ entry, visible, onClose, onClosed, onOpenHistory }: JournalDetailSheetProps) {
+export function JournalDetailSheet({ entry, visible, onClose, onClosed, onOpenHistory, onOnlyActor }: JournalDetailSheetProps) {
   const styles = useStyles();
   const { m } = useI18n();
 
@@ -28,12 +30,12 @@ export function JournalDetailSheet({ entry, visible, onClose, onClosed, onOpenHi
       onClose={onClose}
       onClosed={onClosed}
       closeLabel={m.common.actions.close}
-      title={entry ? (entry.actionLabel ?? entry.action) : undefined}
+      title={entry ? `${entry.actorName ?? ''}${entry.actorName ? ' · ' : ''}${entry.actionLabel ?? entry.action}` : undefined}
       testID="journal-detail-sheet"
     >
       {entry ? (
         <View style={styles.content}>
-          <JournalDetailBody entry={entry} onOpenHistory={onOpenHistory} />
+          <JournalDetailBody entry={entry} onOpenHistory={onOpenHistory} onOnlyActor={onOnlyActor} />
         </View>
       ) : null}
     </BottomSheet>

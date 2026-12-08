@@ -1,35 +1,48 @@
 import { FlashList } from '@shopify/flash-list';
-import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useMemo, useRef, useState } from 'react';
-import { RefreshControl, View } from 'react-native';
+import { Platform, RefreshControl, View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
-import type { JournalEntry } from '@/api/types';
+import type { JournalEntry, JournalExportFormat } from '@/api/types';
+import { ActionSheet } from '@/components/action-sheet';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { ProgressHistorySheet } from '@/components/progress-history';
-import { format, plural, useI18n } from '@/i18n';
+import { JOURNAL_EXPORT_MAX_ROWS } from '@/domain/journal-export';
+import { format, useI18n } from '@/i18n';
 import { useRefetchOnFocus } from '@/navigation';
 import type { ScreenParams } from '@/navigation';
 import { Hint } from '@/providers';
-import { DetailAppBar } from '@/screens/shell';
+import { SectionSegments, ShellAppBar, screenTitle } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
+import { shareFile } from '@/services/files';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Card, EmptyState, IconButton, LoadingState, Notice, Panel, Panels, Screen, Spinner, Text } from '@/ui';
+import { Button, Card, EmptyState, IconButton, LoadingState, Notice, Panel, Panels, Screen, SectionCaption, Text } from '@/ui';
 
 import { ListSlice } from './list-slice';
+import { ListToolbar } from './list-toolbar';
 import { JournalDetailBody } from './panel/journal-detail-body';
 import { JournalDetailSheet } from './panel/journal-detail-sheet';
 import { JournalEntryCard } from './panel/journal-entry-card';
-import { JournalFiltersSheet } from './panel/journal-filters-sheet';
+import { journalExportUri } from './panel/journal-export-file';
 import {
-  activeFilterCount,
-  initialJournalFilters,
-  mergeJournalPages,
-  nextJournalPage,
-  periodLabel,
+  exportMimeType,
+  initialJournalState,
+  journalChips,
+  journalDays,
+  journalGroups,
+  journalNarrowed,
+  journalPeriodLabel,
+  toJournalExportQuery,
   toJournalQuery,
-  type JournalFilters,
+  withJournalActor,
+  withJournalChoice,
+  withJournalMore,
+  withJournalQuery,
+  withoutJournalChip,
+  withoutJournalFilters,
+  type JournalState,
 } from './panel/journal-logic';
 
 /** Route params of `developer.journal` (docs/spec/00-unified-contract.md §3; `ScreenParams` in src/navigation/routes.ts). */
@@ -37,79 +50,92 @@ export type DeveloperJournalScreenProps = ScreenParams['developer.journal'];
 
 type ProgressRef = NonNullable<JournalEntry['progressRef']>;
 
+type Row = { kind: 'day'; key: string; label: string } | { kind: 'entry'; entry: JournalEntry; first: boolean; last: boolean };
+
+type PageNotice = { tone: 'success' | 'error'; text: string };
+
 /**
- * `developer.journal` (docs/spec/07-developer-content.md §1.10; layout: docs/design/glass-over-paper.md
- * §7, §1a): who called what on the platform — the audit log, newest first, 50 rows per page. The site's
- * 880-px table becomes rows of one card («what happened», one caption «who · when», a red mark only on a
- * failed entry); its filter row a bottom sheet behind the filter button of the header (the number on it
- * counts the filters in force); its pager "show more" (the next page is also loaded when the list reaches
- * its end). Above the list stand the period in force and the number of entries. A row opens the entry's
- * details: a sheet on a phone, the panel next to the list on a tablet.
+ * `developer.journal` (07 §1.10 as changed by 91-sync-developer C7–C8; the site's `/developer/panel/journal`,
+ * a feed after GitHub's audit log and Stripe's events): a page of the section «Панель · Журнал · Статистика».
+ * The platform's one search pattern on top — the people search (name or surname), the «что показано» sheet
+ * (period, category, outcome) and removable chips (also «Кто: …» set from an entry) — and the «Выгрузить»
+ * menu (CSV / JSON with the page's filters) next to it. The feed is grouped by the user's days, a row is
+ * «кто → что» with its time; no avatars. A row opens every field of the entry: a sheet on a phone, the panel
+ * next to the feed on a tablet. «Показать ещё» by 50 up to 500.
  *
  * `outcome` / `days` come from a `dev_errors` notification (00 §3.3): they are the initial filter and stay
- * editable. No realtime, no polling (07 §5): the query runs on entry, on every filter change, on return
- * to the screen and on pull-to-refresh.
+ * editable. No realtime, no polling (07 §5).
  */
 export function DeveloperJournalScreen({ outcome, days }: DeveloperJournalScreenProps) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.journal;
 
   const routeKey = `${outcome ?? ''}|${days ?? ''}`;
-  const [filters, setFilters] = useState<JournalFilters>(() => initialJournalFilters({ outcome, days }));
+  const [state, setState] = useState<JournalState>(() => initialJournalState({ outcome, days }));
   // A new arrival with other params (another notification) replaces the filters on screen.
   const [seenRouteKey, setSeenRouteKey] = useState(routeKey);
   if (seenRouteKey !== routeKey) {
     setSeenRouteKey(routeKey);
-    setFilters(initialJournalFilters({ outcome, days }));
+    setState(initialJournalState({ outcome, days }));
   }
 
-  // "Today" of the rows' captions; a minute is as fine as they show.
+  // "Today" of the day captions; a minute is as fine as they show.
   const now = useNowTick(60_000);
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [detail, setDetail] = useState<JournalEntry | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [history, setHistory] = useState<ProgressRef | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [notice, setNotice] = useState<PageNotice | null>(null);
   // The history chosen in the detail sheet, waiting for that sheet to finish closing.
   const queuedHistory = useRef<ProgressRef | null>(null);
+  // «Только этот человек» chosen in the detail sheet, applied when it has closed.
+  const queuedActor = useRef<string | null>(null);
 
-  const query = useMemo(() => toJournalQuery(filters), [filters]);
-  const journal = useInfiniteQuery({
-    // "pages" keeps this paged cache apart from a plain read of one page under the same method key.
-    queryKey: [...qk('developer', 'getJournal', query), 'pages'],
-    queryFn: ({ pageParam }) => api.developer.getJournal({ ...query, page: pageParam }),
-    initialPageParam: 1,
-    getNextPageParam: nextJournalPage,
-    // The previous rows stay under the filter sheet while the new selection loads.
+  const query = useMemo(() => toJournalQuery(state), [state]);
+  const journal = useQuery({
+    queryKey: qk('developer', 'getJournal', query),
+    queryFn: () => api.developer.getJournal(query),
+    // The previous rows stay (dimmed) while the new selection loads, like the site's `.shbz-list-results`.
     placeholderData: keepPreviousData,
   });
   useRefetchOnFocus(journal.refetch);
-
-  const pages = journal.data?.pages;
-  const first = pages?.[0];
-  const entries = useMemo(() => mergeJournalPages(pages ?? []), [pages]);
-  const filterCount = activeFilterCount(filters);
+  const feed = journal.data;
+  const entries = useMemo(() => feed?.entries ?? [], [feed]);
   const switching = journal.isPlaceholderData;
-  // Offline, the request for a new selection does not start (queries are `offlineFirst`): the rows on
-  // screen belong to the previous selection and will stay until the connection returns — say so instead
-  // of spinning for as long as the phone is offline.
-  const paused = journal.fetchStatus === 'paused';
-  const stalled = switching && paused;
-  // Any other read parked offline over the rows on screen — «Показать ещё», the end-of-list load, a refresh on
-  // return: its retry waits for the connection, which leaves neither a spinner nor an error (#403). Say so
-  // (once: a parked filter switch has its own notice above).
-  const readPaused = paused && !switching;
-  const hasFooter = first !== undefined && entries.length > 0;
+
+  const rows = useMemo<Row[]>(
+    () =>
+      journalDays(entries, now, t, locale, zone).flatMap((day) => [
+        { kind: 'day' as const, key: day.key, label: day.label },
+        ...day.entries.map((entry, index) => ({
+          kind: 'entry' as const,
+          entry,
+          first: index === 0,
+          last: index === day.entries.length - 1,
+        })),
+      ]),
+    [entries, now, t, locale, zone],
+  );
 
   const { refreshing, refresh } = usePullRefresh([journal]);
-  // The end-of-list load: not while a read is parked offline (the footer says so; a tap on «Показать ещё»
-  // restarts the request on purpose).
-  const loadMore = () => {
-    if (journal.hasNextPage && !journal.isFetching && !paused) void journal.fetchNextPage();
-  };
+
+  const exporter = useMutation({
+    mutationFn: async (kind: JournalExportFormat) => {
+      const file = await api.developer.exportJournal(toJournalExportQuery(state), kind);
+      const uri = await journalExportUri(file);
+      return shareFile({ uri, mimeType: exportMimeType(kind), name: file.fileName });
+    },
+    onSuccess: (result) => {
+      // A dismissed share sheet is fine; only a device that cannot share at all is worth a word.
+      if (!result.ok && result.reason !== 'covered') setNotice({ tone: 'error', text: m.developer.journal.exportFailed });
+    },
+    onError: (failure) => setNotice({ tone: 'error', text: errorText(failure, m.developer.journal.exportFailed) }),
+  });
+
   const openDetail = (entry: JournalEntry) => {
     setDetail(entry);
     // A tablet shows the entry in the panel next to the list; only a phone needs the sheet.
@@ -117,19 +143,28 @@ export function DeveloperJournalScreen({ outcome, days }: DeveloperJournalScreen
   };
   const openHistory = (ref: ProgressRef) => {
     if (!detailOpen) {
-      // From the tablet panel: no sheet is on screen, the history opens at once.
       setHistory(ref);
       setHistoryOpen(true);
       return;
     }
-    // One sheet at a time, and strictly one after the other: each sheet is a native modal, and iOS refuses
-    // to present a second one while the first is still on screen (it is never retried). The history is
-    // therefore opened by `onClosed` of the detail sheet, not in the tick that starts its exit.
+    // One sheet at a time, and strictly one after the other (iOS refuses a second modal while the first is
+    // still on screen): the history opens from `onClosed` of the detail sheet.
     queuedHistory.current = ref;
+    setDetailOpen(false);
+  };
+  const onlyActor = (actorId: string) => {
+    if (!detailOpen) {
+      setState((current) => withJournalActor(current, actorId));
+      return;
+    }
+    queuedActor.current = actorId;
     setDetailOpen(false);
   };
   const onDetailClosed = () => {
     setDetail(null);
+    const actor = queuedActor.current;
+    queuedActor.current = null;
+    if (actor) setState((current) => withJournalActor(current, actor));
     const ref = queuedHistory.current;
     queuedHistory.current = null;
     if (!ref) return;
@@ -137,119 +172,150 @@ export function DeveloperJournalScreen({ outcome, days }: DeveloperJournalScreen
     setHistoryOpen(true);
   };
 
-  // The period is the one filter that is always in force: it is named above the list. The others are
-  // counted on the filter button and listed in its sheet.
-  const period = periodLabel(filters.days, t.filters) ?? plural(locale, filters.days, m.developer.journal.periodForms);
-
-  // The entry of the tablet panel: the tapped one while it is still in the list, else the newest.
+  // The entry of the tablet panel: the tapped one while it is still in the feed, else the newest.
   const shownEntry = theme.tablet ? (entries.find((entry) => entry.id === detail?.id) ?? entries[0] ?? null) : null;
+  const chips = journalChips(state, feed?.actorName ?? null, t);
+  const narrowed = journalNarrowed(state);
+
+  const toolbar = (
+    <ListToolbar
+      search={{
+        value: state.q,
+        onChange: (q) => setState((current) => withJournalQuery(current, q)),
+        placeholder: t.searchPlaceholder,
+        accessibilityLabel: t.searchAria,
+        clearLabel: t.searchClear,
+      }}
+      triggerLabel={journalPeriodLabel(state.days, t, locale, m.developer.journal.periodForms)}
+      count={feed ? feed.total : null}
+      panelTitle={t.panelTitle}
+      groups={journalGroups(state, t)}
+      onSelect={(key, value) => setState((current) => withJournalChoice(current, key, value))}
+      chips={chips}
+      onRemoveChip={(key) => setState((current) => withoutJournalChip(current, key))}
+      onReset={() => setState(withoutJournalFilters())}
+      resetLabel={m.developer.journal.resetFilters}
+      doneLabel={dict.students.toolbar.done}
+      removeChipLabel={dict.students.toolbar.removeFilter}
+      foundLabel={feed && state.q.trim() ? format(t.found, { n: feed.total }) : null}
+      aside={
+        <IconButton
+          icon="download"
+          accessibilityLabel={t.export.title}
+          disabled={exporter.isPending}
+          onPress={() => setExportOpen(true)}
+          testID="journal-export-open"
+        />
+      }
+      testID="journal-toolbar"
+    />
+  );
 
   const header = (
-    <View style={styles.header}>
-      {first ? (
+    <View style={[styles.header, theme.tablet ? styles.headerPanel : null]}>
+      {feed ? (
         <Hint>
           <Text variant="small" color="textMuted" testID="journal-intro">
-            {format(m.developer.journal.retentionHint, { period: plural(locale, first.retentionDays, m.developer.journal.periodForms) })}
+            {format(t.intro, { days: feed.retentionDays })}
           </Text>
         </Hint>
       ) : null}
-      <View style={styles.summaryRow}>
-        <Text variant="small" color="textMuted" style={styles.summary} testID="journal-filter-summary">
-          {period}
-        </Text>
-        <View style={styles.total}>
-          {switching && !stalled ? <Spinner color="accentSolid" /> : null}
-          {first ? (
-            <Text
-              variant="small"
-              color="textMuted"
-              tabular
-              accessibilityLabel={plural(locale, first.total, m.developer.journal.entryForms)}
-              testID="journal-total"
-            >
-              {first.total}
-            </Text>
-          ) : null}
-        </View>
-      </View>
-      {stalled ? <Notice tone="warning" text={m.common.errors.network} testID="journal-offline-notice" /> : null}
+      {notice ? (
+        <Notice
+          tone={notice.tone}
+          text={notice.text}
+          onDismiss={() => setNotice(null)}
+          dismissLabel={m.common.actions.close}
+          testID="journal-notice"
+        />
+      ) : null}
+      {toolbar}
       {/* Loaded rows stay on screen when a refresh fails (offline): say so instead of replacing them. */}
-      {readPaused && !hasFooter ? <Notice tone="error" text={m.common.errors.network} testID="journal-paused-notice" /> : null}
-      {journal.isError && first && !journal.isFetchNextPageError && !paused ? (
+      {journal.isError && feed ? (
         <Notice tone="error" text={errorText(journal.error, m.developer.journal.refreshFailed)} testID="journal-refresh-error" />
       ) : null}
     </View>
   );
 
   const footer =
-    first && entries.length > 0 ? (
+    feed && entries.length > 0 ? (
       <View style={[styles.footer, theme.tablet ? styles.footerPanel : null]}>
-        {readPaused || journal.isFetchNextPageError ? (
-          <Notice
-            tone="error"
-            text={readPaused ? m.common.errors.network : errorText(journal.error, m.developer.journal.loadMoreFailed)}
-            testID="journal-more-error"
-          />
-        ) : null}
-        {journal.hasNextPage ? (
+        <Text variant="small" color="textMuted" align="center" testID="journal-shown">
+          {format(t.shownOf, { shown: entries.length, total: feed.total })}
+        </Text>
+        {feed.nextShow !== null ? (
           <Button
-            label={m.common.actions.showMore}
-            // «Показать ещё. Страница 1 из 3»: where the list is, for a screen reader.
-            accessibilityLabel={`${m.common.actions.showMore}. ${format(t.pageOf, { page: pages?.length ?? 1, total: first.pageCount })}`}
+            label={t.showMore}
             variant="outline"
-            loading={journal.isFetchingNextPage}
-            onPress={() => void journal.fetchNextPage()}
+            loading={switching}
+            onPress={() => setState((current) => withJournalMore(current, feed.nextShow))}
             testID="journal-more"
           />
+        ) : feed.total > entries.length ? (
+          <Text variant="small" color="textMuted" align="center" testID="journal-refine">
+            {t.refine}
+          </Text>
         ) : null}
       </View>
     ) : null;
 
-  const list = first ? (
-    <FlashList
-      data={entries}
-      keyExtractor={(entry) => entry.id}
-      renderItem={({ item, index }) => (
-        <View style={switching ? styles.stale : null} testID={`journal-entry-${item.id}`}>
-          <ListSlice first={index === 0} last={index === entries.length - 1} inCard={theme.tablet}>
-            <JournalEntryCard
-              entry={item}
-              now={now}
-              divider={index < entries.length - 1}
-              selected={shownEntry?.id === item.id}
-              onOpen={openDetail}
+  const empty = feed ? (
+    <View style={theme.tablet ? styles.bodyPanel : null}>
+      <EmptyState
+        variant={theme.tablet ? 'plain' : 'panel'}
+        title={narrowed ? t.emptyFiltered : t.empty}
+        hint={narrowed ? t.emptyFilteredHint : undefined}
+        action={
+          narrowed ? (
+            <Button
+              label={m.developer.journal.resetFilters}
+              variant="outline"
+              onPress={() => setState(withoutJournalFilters())}
+              testID="journal-empty-reset"
             />
-          </ListSlice>
-        </View>
+          ) : undefined
+        }
+        testID="journal-empty"
+      />
+    </View>
+  ) : (
+    <View style={theme.tablet ? styles.bodyPanel : null}>
+      {isLoadFailed(journal) ? (
+        <LoadFailure query={journal} testID="journal-error" />
+      ) : (
+        <LoadingState variant="list" count={6} accessibilityLabel={m.common.a11y.loading} testID="journal-loading" />
       )}
-      // The selected row and the dimming live outside the entries.
-      extraData={[switching, shownEntry?.id, entries.length, now]}
-      // On a phone the head of the page scrolls with the list; on a tablet it stands above the panels.
-      ListHeaderComponent={theme.tablet ? null : header}
-      ListFooterComponent={footer}
-      ListEmptyComponent={
-        <EmptyState
-          variant={theme.tablet ? 'plain' : 'panel'}
-          title={t.empty}
-          action={
-            filterCount > 0 ? (
-              <Button
-                label={m.developer.short.reset}
-                accessibilityLabel={m.developer.journal.resetFilters}
-                variant="outline"
-                onPress={() => setFilters(initialJournalFilters({}))}
-                testID="journal-empty-reset"
-              />
-            ) : undefined
-          }
-          testID="journal-empty"
-        />
+    </View>
+  );
+
+  const list = (
+    <FlashList
+      data={rows}
+      keyExtractor={(row) => (row.kind === 'day' ? `d:${row.key}` : row.entry.id)}
+      getItemType={(row) => row.kind}
+      renderItem={({ item }) =>
+        item.kind === 'day' ? (
+          <SectionCaption style={[styles.day, theme.tablet ? styles.dayPanel : null]} testID={`journal-day-${item.key}`}>
+            {item.label}
+          </SectionCaption>
+        ) : (
+          <View style={switching ? styles.stale : null} testID={`journal-entry-${item.entry.id}`}>
+            <ListSlice first={item.first} last={item.last} inCard={theme.tablet}>
+              <JournalEntryCard entry={item.entry} divider={!item.last} selected={shownEntry?.id === item.entry.id} onOpen={openDetail} />
+            </ListSlice>
+          </View>
+        )
       }
-      onEndReached={journal.isFetchNextPageError || paused ? undefined : loadMore}
-      onEndReachedThreshold={0.6}
+      // The selected row and the dimming live outside the entries.
+      extraData={[switching, shownEntry?.id, locale, zone]}
+      ListHeaderComponent={header}
+      ListEmptyComponent={empty}
+      ListFooterComponent={footer}
       contentContainerStyle={theme.tablet ? styles.panelContent : styles.listContent}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
+      // On web any scroll event counts as a drag and would blur the search field while it is typed in.
+      keyboardDismissMode={Platform.select({ ios: 'interactive', android: 'on-drag', default: 'none' })}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -261,79 +327,58 @@ export function DeveloperJournalScreen({ outcome, days }: DeveloperJournalScreen
       }
       testID="journal-list"
     />
-  ) : null;
+  );
 
   return (
     <Screen
       testID="developer-journal-screen"
-      header={
-        <DetailAppBar
-          title={t.tab}
-          backTitle={m.shell.tabs.panel}
-          right={
-            <IconButton
-              icon="filter"
-              badge={filterCount}
-              accessibilityLabel={filterCount > 0 ? format(m.developer.journal.filtersCount, { n: filterCount }) : m.developer.journal.filters}
-              onPress={() => setFiltersOpen(true)}
-              testID="journal-filters-open"
-            />
-          }
-        />
-      }
+      header={<ShellAppBar title={screenTitle('developer.journal', m.shell.tabs)} aside={<SectionSegments active="developer.journal" />} />}
       // The journal lives in the stack of the «дев-панель» tab: the dock owns the bottom inset.
       bottomInset={false}
-      scroll={!first}
-      padded={!first || theme.tablet}
+      scroll={false}
+      padded={theme.tablet}
       maxWidth="full"
-      onRefresh={!first && isLoadFailed(journal) ? refresh : undefined}
-      refreshing={refreshing}
     >
-      {!first ? (
-        // The filter button stays reachable: a selection that fails to load can still be changed.
-        <>
-          {header}
-          {isLoadFailed(journal) ? (
-            <LoadFailure query={journal} testID="journal-error" />
-          ) : (
-            <LoadingState variant="list" count={6} accessibilityLabel={m.common.a11y.loading} testID="journal-loading" />
-          )}
-        </>
-      ) : theme.tablet ? (
-        <>
-          {header}
-          <Panels>
-            {/* Not a `Panel`: that one scrolls its children, and this list scrolls (and virtualises) itself. */}
-            <Card padded={false} style={styles.listPanel}>
-              {list}
-            </Card>
-            {shownEntry ? (
-              <Panel weight={2} testID="journal-detail-panel">
-                <Text variant="sectionTitle" accessibilityRole="header">
-                  {shownEntry.actionLabel ?? shownEntry.action}
-                </Text>
-                <JournalDetailBody entry={shownEntry} onOpenHistory={openHistory} />
-              </Panel>
-            ) : null}
-          </Panels>
-        </>
+      {theme.tablet ? (
+        <Panels>
+          {/* Not a `Panel`: that one scrolls its children, and this list scrolls (and virtualises) itself. */}
+          <Card padded={false} style={styles.listPanel}>
+            {list}
+          </Card>
+          {shownEntry ? (
+            <Panel weight={2} testID="journal-detail-panel">
+              <Text variant="sectionTitle" accessibilityRole="header">
+                {`${shownEntry.actorName ?? t.system} · ${shownEntry.actionLabel ?? shownEntry.action}`}
+              </Text>
+              <JournalDetailBody
+                entry={shownEntry}
+                onOpenHistory={openHistory}
+                onOnlyActor={state.actor === shownEntry.actorId ? undefined : onlyActor}
+              />
+            </Panel>
+          ) : null}
+        </Panels>
       ) : (
         list
       )}
 
-      <JournalFiltersSheet
-        visible={filtersOpen}
-        filters={filters}
-        actors={first?.actors ?? []}
-        onChange={setFilters}
-        onClose={() => setFiltersOpen(false)}
-      />
       <JournalDetailSheet
         entry={detail}
         visible={detailOpen}
         onClose={() => setDetailOpen(false)}
         onClosed={onDetailClosed}
         onOpenHistory={openHistory}
+        onOnlyActor={detail && state.actor === detail.actorId ? undefined : onlyActor}
+      />
+      <ActionSheet
+        visible={exportOpen}
+        title={`${t.export.title} · ${format(m.developer.journal.exportLimit, { max: JOURNAL_EXPORT_MAX_ROWS })}`}
+        actions={[
+          { key: 'csv', label: t.export.csv, icon: 'download', disabled: exporter.isPending, onPress: () => exporter.mutate('csv') },
+          { key: 'json', label: t.export.json, icon: 'download', disabled: exporter.isPending, onPress: () => exporter.mutate('json') },
+        ]}
+        onClose={() => setExportOpen(false)}
+        testID="journal-export"
       />
       {history ? (
         <ProgressHistorySheet
@@ -351,16 +396,16 @@ export function DeveloperJournalScreen({ outcome, days }: DeveloperJournalScreen
 const useStyles = makeStyles((t) => ({
   // Phone: the list is the page.
   listContent: { paddingHorizontal: t.space.gutter, paddingBottom: t.space.pageBottom },
-  header: { gap: t.space.sm, paddingBottom: t.space.sm },
-  summaryRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: t.space.md, paddingHorizontal: t.space.xxs },
-  summary: { flex: 1, minWidth: 0 },
-  total: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs, flexShrink: 0 },
+  header: { gap: t.space.sm, paddingBottom: t.space.xs },
+  headerPanel: { paddingHorizontal: t.space.card, paddingTop: t.space.card },
+  day: { paddingTop: t.space.md, paddingBottom: t.space.sm },
+  dayPanel: { paddingHorizontal: t.space.card },
   // Rows of the previous selection, while the new one loads.
   stale: { opacity: 0.55 },
   footer: { gap: t.space.md, paddingTop: t.space.md },
+  footerPanel: { paddingHorizontal: t.space.card, paddingBottom: t.space.card },
+  bodyPanel: { paddingHorizontal: t.space.card, paddingTop: t.space.md },
   // Tablet: the list is the content of the left panel, a card that runs down to the dock.
   listPanel: { flex: 3, minWidth: 0, minHeight: 0, overflow: 'hidden' },
-  // The inner padding of a card of rows.
-  panelContent: { paddingVertical: t.space.sm },
-  footerPanel: { paddingHorizontal: t.space.card, paddingBottom: t.space.card },
+  panelContent: { paddingBottom: t.space.lg },
 }));

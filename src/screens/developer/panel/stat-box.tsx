@@ -10,6 +10,8 @@ export type StatBoxProps = {
   value: string;
   /** Muted continuation of the value: «/ 300», «39.2 МБ». */
   valueSuffix?: string;
+  /** The site's note under the value (12, muted). */
+  hint?: string;
   /** Read by a screen reader instead of the caption and the figure: the site's full name and note. */
   accessibilityLabel?: string;
   /** The value signals a problem: the only case in which the figure is coloured. */
@@ -23,11 +25,11 @@ export type StatBoxProps = {
 };
 
 /**
- * A plain figure of the panel (docs/design/glass-over-paper.md §1 rule 3, §1a; mockup D-stats): a caption
- * and a big number — no note line, no coloured chip unless the value needs attention. On the page it is a
+ * A plain figure of the panel (docs/design/glass-over-paper.md §1 rule 3, §1a; mockup D-stats): a caption,
+ * a big number and the site's note — no coloured chip unless the value needs attention. On the page it is a
  * card, inside a card a soft panel (`Card` decides).
  */
-export function StatBox({ caption, value, valueSuffix, accessibilityLabel, attention = false, compact = false, children, testID, style }: StatBoxProps) {
+export function StatBox({ caption, value, valueSuffix, hint, accessibilityLabel, attention = false, compact = false, children, testID, style }: StatBoxProps) {
   const styles = useStyles();
   return (
     <Card
@@ -35,7 +37,7 @@ export function StatBox({ caption, value, valueSuffix, accessibilityLabel, atten
       style={[styles.box, style]}
       testID={testID}
     >
-      <Text variant="small" color="textMuted" numberOfLines={1}>
+      <Text variant="small" color="textMuted" numberOfLines={2}>
         {caption}
       </Text>
       <Text variant={compact ? 'cardTitle' : 'metric'} color={attention ? 'redText' : 'textStrong'} tabular numberOfLines={1}>
@@ -46,6 +48,11 @@ export function StatBox({ caption, value, valueSuffix, accessibilityLabel, atten
           </Text>
         ) : null}
       </Text>
+      {hint ? (
+        <Text variant="small" color="textMuted">
+          {hint}
+        </Text>
+      ) : null}
       {children}
     </Card>
   );

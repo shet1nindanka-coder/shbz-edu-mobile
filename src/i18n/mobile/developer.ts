@@ -1,8 +1,7 @@
-// Mobile-only strings of the developer area (accounts, dev panel, journal).
-// Site texts stay in `dict.planner.devPanel`, `dict.planner.journal`, `dict.students.accounts`.
+// Mobile-only strings of the developer area (dev panel, journal).
+// Site texts stay in `dict.planner.devPanel`, `dict.planner.journal`, `dict.students.*`.
 const ru = {
   panel: {
-    openJournal: "Открыть журнал",
     refreshFailed: "Не удалось обновить данные панели. Показаны прежние значения."
   },
   // One short word for a quiet button; the full wording stays in its accessible name.
@@ -10,33 +9,17 @@ const ru = {
     reset: "Сбросить"
   },
   status: {
-    // Captions of the stat boxes: one or two words. The site's full names are read by a screen reader.
-    tiles: {
-      queue: "Очередь проверок",
-      // The strip above the actions gives a figure a third of the row.
-      queueShort: "Очередь",
-      runs24h: "ИИ за сутки",
-      lessonQueue: "Очередь подбора",
-      lastRetention: "Автоудаление фото",
-      storage: "Хранилище"
-    },
-    budgetsTitle: "Бюджеты ИИ",
-    budgetsHint: "Отказ решают эти счётчики; они обнуляются в {time} МСК.",
-    budgetScopes: {
-      homework: "Проверки ДЗ",
-      lesson: "Сдачи на уроке",
-      plans: "ИИ-подборы"
-    },
     budgetA11y: "{name}: использовано {used} из {limit}",
     // The warning above the panel tabs: a budget at 80 % or more of its daily limit.
     budgetSpent: "{name}: {percent} % бюджета"
   },
   actions: {
     run: "Выполнить",
-    resetBudgetTitle: "Сбросить дневной бюджет ИИ?",
-    resetBudgetBody: "Обнулится только счётчик проверок ДЗ за сегодня.",
+    resetBudgetTitle: "Сбросить дневные бюджеты ИИ?",
+    resetBudgetBody: "Обнулятся все четыре счётчика за сегодня: проверки ДЗ, сдачи на уроке, подбор и резюме.",
     unfreezeTitle: "Снять зависшие проверки?",
-    unfreezeBody: "Проверки, которые ждут дольше 15 минут, станут неудавшимися — ученики запустят их заново."
+    unfreezeBody:
+      "Проверки ДЗ и сдачи на уроке, которые ждут дольше 15 минут, станут неудавшимися — ученики запустят их заново."
   },
   broadcast: {
     pickStudents: "Выбрать учеников",
@@ -57,52 +40,34 @@ const ru = {
     stepped: "{label}: {value}"
   },
   journal: {
-    filters: "Фильтры",
-    filtersCount: "Фильтры: {n}",
     resetFilters: "Сбросить фильтры",
-    retentionHint: "Записи хранятся {period}.",
-    entryForms: ["{n} запись", "{n} записи", "{n} записей"],
-    openEntry: "Открыть запись: {action}",
-    systemName: "Системное имя",
-    periodForms: ["{n} день", "{n} дня", "{n} дней"],
-    loadMoreFailed: "Не удалось загрузить следующую страницу.",
-    refreshFailed: "Не удалось обновить журнал. Показаны прежние записи."
+    // A hand-made period of a link («За 14 дней» has no label on the site).
+    periodForms: ["За {n} день", "За {n} дня", "За {n} дней"],
+    refreshFailed: "Не удалось обновить журнал. Показаны прежние записи.",
+    // The title of the «Выгрузить» menu carries the site's limit; its long hint does not fit a menu.
+    exportLimit: "до {max} записей",
+    exportFailed: "Не удалось выгрузить журнал. Попробуйте ещё раз."
   }
 };
 
 const en: typeof ru = {
   panel: {
-    openJournal: "Open the log",
     refreshFailed: "Could not refresh the panel data. Showing the previous values."
   },
   short: {
     reset: "Reset"
   },
   status: {
-    tiles: {
-      queue: "Check queue",
-      queueShort: "Queue",
-      runs24h: "AI in 24 h",
-      lessonQueue: "Selection queue",
-      lastRetention: "Photo cleanup",
-      storage: "Storage"
-    },
-    budgetsTitle: "AI budgets",
-    budgetsHint: "These counters decide a refusal; they reset at {time} Moscow time.",
-    budgetScopes: {
-      homework: "Homework checks",
-      lesson: "In-lesson submissions",
-      plans: "AI selections"
-    },
     budgetA11y: "{name}: {used} of {limit} used",
     budgetSpent: "{name}: {percent}% of the budget"
   },
   actions: {
     run: "Run",
-    resetBudgetTitle: "Reset the daily AI budget?",
-    resetBudgetBody: "Only today's homework check counter is reset.",
+    resetBudgetTitle: "Reset the daily AI budgets?",
+    resetBudgetBody: "All four of today's counters are reset: homework checks, lesson submissions, selection and summaries.",
     unfreezeTitle: "Clear the stale checks?",
-    unfreezeBody: "Checks that have waited for more than 15 minutes will be marked as failed — students start them again."
+    unfreezeBody:
+      "Homework checks and lesson submissions that have waited for more than 15 minutes will be marked as failed — students start them again."
   },
   broadcast: {
     pickStudents: "Choose students",
@@ -121,16 +86,11 @@ const en: typeof ru = {
     stepped: "{label}: {value}"
   },
   journal: {
-    filters: "Filters",
-    filtersCount: "Filters: {n}",
     resetFilters: "Reset filters",
-    retentionHint: "Entries are kept for {period}.",
-    entryForms: ["{n} entry", "{n} entries"],
-    openEntry: "Open entry: {action}",
-    systemName: "System name",
-    periodForms: ["{n} day", "{n} days"],
-    loadMoreFailed: "Could not load the next page.",
-    refreshFailed: "Could not refresh the log. Showing the previous entries."
+    periodForms: ["For {n} day", "For {n} days"],
+    refreshFailed: "Could not refresh the log. Showing the previous entries.",
+    exportLimit: "up to {max} entries",
+    exportFailed: "Could not export the log. Please try again."
   }
 };
 

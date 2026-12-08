@@ -1,15 +1,16 @@
-import type { JournalEntry } from '@/api/types';
-import { formatDateTime } from '@/domain/dates';
-import { format, useI18n } from '@/i18n';
-import { Chip, ListRow } from '@/ui';
+import { View } from 'react-native';
 
-import { entryCaption, whoText } from './journal-logic';
+import type { JournalEntry } from '@/api/types';
+import { formatInZone } from '@/domain/dates';
+import { useI18n } from '@/i18n';
+import { makeStyles } from '@/theme';
+import { Chip, ListRow, Text } from '@/ui';
+
+import { costText, entryActor, entrySubline } from './journal-logic';
 
 export type JournalEntryCardProps = {
   entry: JournalEntry;
-  /** The clock of the list: an entry of today shows its time alone. */
-  now: number;
-  /** Hairline under the row; off on the last row of the list. */
+  /** Hairline under the row; off on the last row of a day. */
   divider: boolean;
   /** Tablet: this entry is shown in the panel next to the list. */
   selected?: boolean;
@@ -17,33 +18,52 @@ export type JournalEntryCardProps = {
 };
 
 /**
- * One journal row (07 §1.10; layout: docs/design/glass-over-paper.md §7, §1a): what happened — the
- * action's label, or its system name when it has none — and one caption «Анна Петрова · 17:32» (Moscow
- * time). A failed entry carries the one red mark of the list. The role, the full date marked «МСК» (07 §7
- * item 14), the category, the object, tokens, cost and the whole error are in the detail the row opens —
- * and in what a screen reader hears.
+ * One row of the journal feed (91-sync-developer C7; the site's `JournalEntry`, after GitHub's audit log):
+ * the phrase «кто → что», «над чем» and the start of the error under it, the time (device zone) and the
+ * cost on the right, a red «ошибка» mark on a failed entry. No avatar (owner decision 08.12.2026). The row
+ * opens every field of the entry — the site's expanded `<details>`.
  */
-export function JournalEntryCard({ entry, now, divider, selected, onOpen }: JournalEntryCardProps) {
-  const { dict, m, locale } = useI18n();
+export function JournalEntryCard({ entry, divider, selected, onOpen }: JournalEntryCardProps) {
+  const styles = useStyles();
+  const { dict, locale, zone } = useI18n();
   const t = dict.planner.journal;
   const failed = entry.outcome === 'failed';
   const action = entry.actionLabel ?? entry.action;
-  const spoken = `${whoText(entry, t.roles)} · ${formatDateTime(entry.createdAt, locale)} ${m.common.dateTime.msk}`;
+  const actor = entryActor(entry, t);
+  const subline = entrySubline(entry);
+  const time = formatInZone(entry.createdAt, 'time', locale, zone) ?? '';
+  const cost = costText(entry.costRub, locale);
+  const category = t.categories[entry.category];
 
   return (
     <ListRow
-      title={action}
+      title={`${actor} · ${action}`}
       titleLines={2}
-      subtitle={entryCaption(entry, now, locale)}
-      right={failed ? <Chip label={dict.planner.common.error} tone="red" /> : undefined}
+      subtitle={subline || undefined}
+      subtitleLines={2}
+      right={
+        <View style={styles.side}>
+          <Text variant="small" color="textMuted" tabular>
+            {time}
+          </Text>
+          {cost ? (
+            <Text variant="small" color="textMuted" tabular>
+              {cost}
+            </Text>
+          ) : null}
+          {failed ? <Chip label={t.failed} tone="red" /> : null}
+        </View>
+      }
       divider={divider}
       selected={selected}
       onPress={() => onOpen(entry)}
-      // One element for screen readers: everything the eye reads in it is spoken after the action.
-      accessibilityLabel={[format(m.developer.journal.openEntry, { action }), failed ? dict.planner.common.error : null, spoken]
-        .filter(Boolean)
-        .join('. ')}
+      // One element for screen readers: everything the eye reads in it.
+      accessibilityLabel={[actor, action, category, failed ? t.failed : null, subline || null, time, cost].filter(Boolean).join('. ')}
       testID={`journal-entry-${entry.id}-open`}
     />
   );
 }
+
+const useStyles = makeStyles((t) => ({
+  side: { alignItems: 'flex-end', gap: t.space.xxxs, flexShrink: 0 },
+}));

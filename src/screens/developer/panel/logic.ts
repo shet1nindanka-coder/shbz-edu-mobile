@@ -1,144 +1,41 @@
-// Pure decisions of the developer panel (docs/spec/07-developer-content.md §1.9, §4.5 "Derived UI rules";
-// 90-addendum-3 §6, §10.2): header chips, status tiles, the real AI budgets, the service actions and the
-// broadcast form. No React, no RN — covered by tests/developer-panel-logic.test.ts.
-import type { AiBudgetScope, AiBudgetUsage, BroadcastRequest, DeveloperPanelStats, Locale, PanelAction, SiteSettings } from '@/api/types';
-import { formatMsk } from '@/domain/dates';
-import { isSameMskDay, mskParts } from '@/domain/moscow-time';
-import type { Dictionary } from '@/lib/i18n/dictionary';
-import { format } from '@/lib/i18n/format';
+// Pure decisions of the developer panel (docs/spec/07-developer-content.md §1.9 as changed by
+// 91-sync-developer C4–C6; the site's `/developer/panel`): header chips, the «Сейчас» and «Платформа» stat
+// blocks, the four real AI budgets, the service actions and the broadcast form. Dates are shown in the
+// device zone. No React, no RN — covered by tests/developer-panel-logic.test.ts.
+import type { AiBudgetKey, AiBudgetUsage, BroadcastRequest, DeveloperPanelStats, Locale, PanelAction } from '@/api/types';
+import { formatInZone } from '@/domain/dates';
+import { aiBudgetPercent, formatRubAmount } from '@/domain/developer-stats';
+import { formatFileSize } from '@/domain/files';
+import { zonedDayKey, zonedYear, type DisplayZone } from '@/domain/time-zone';
+import { format, intlLocaleOf, type Dictionary } from '@/lib/i18n';
 
 type DevPanelDict = Dictionary['planner']['devPanel'];
 
-/** Above this the storage chip turns yellow (512 MiB). */
+/** Above this the storage chip turns yellow (512 MiB) — the site's `STORAGE_WARN_BYTES`. */
 export const STORAGE_WARN_BYTES = 512 * 1024 * 1024;
-/** Share of the daily limit from which the AI chip (and a budget row) warns. */
-export const BUDGET_WARN_SHARE = 0.8;
-
-/** `min(100, round(used / max(1, limit) × 100))` — the bar of the "runs in 24 hours" tile. */
-export function budgetPercent(used: number, limit: number): number {
-  return Math.min(100, Math.round((used / Math.max(1, limit)) * 100));
-}
+/** Share of the daily limit from which a budget warns (the site's bar turns red at 80 %). */
+export const BUDGET_WARN_PERCENT = 80;
 
 // ───────────────────────────── short dates ─────────────────────────────
 
 /**
- * «24 нояб., 16:00» — the short Moscow date-time of the panel and the journal rows (docs/design/
- * glass-over-paper.md §1a): no year inside the current year, no seconds, no zone mark. With `timeOnlyToday`
- * an instant of today's Moscow day is the time alone («17:32»). The full date is in the entry's detail.
+ * «24 нояб., 16:00» — the short date-time of the panel and the journal rows in the display zone (docs/design/
+ * glass-over-paper.md §1a): no year inside the current year, no seconds. With `timeOnlyToday` an instant of
+ * today is the time alone («17:32»). The full date is in the entry's detail.
  */
-export function shortDateTime(value: string, now: number, locale: Locale, timeOnlyToday = false): string {
-  const day = formatMsk(value, 'dayMonthShort', locale);
-  const time = formatMsk(value, 'time', locale);
+export function shortDateTime(value: string, now: number, locale: Locale, zone: DisplayZone, timeOnlyToday = false): string {
+  const day = formatInZone(value, 'dayMonthShort', locale, zone);
+  const time = formatInZone(value, 'time', locale, zone);
   if (day === null || time === null) return '';
-  if (timeOnlyToday && isSameMskDay(value, now)) return time;
-  const year = mskParts(value).year;
-  return year === mskParts(now).year ? `${day}, ${time}` : `${day} ${year}, ${time}`;
+  if (timeOnlyToday && zonedDayKey(value, zone) === zonedDayKey(now, zone)) return time;
+  const year = zonedYear(value, zone);
+  return year === zonedYear(now, zone) ? `${day}, ${time}` : `${day} ${year}, ${time}`;
 }
 
-// ───────────────────────────── header chips ─────────────────────────────
-
-export type PanelChip = { key: 'queue' | 'ai' | 'storage'; label: string; tone: 'green' | 'yellow' | 'muted' };
-
-/** The three chips of the panel header: queue (always green), AI runs in 24 h, storage. */
-export function panelChips(stats: DeveloperPanelStats, settings: SiteSettings, t: DevPanelDict): PanelChip[] {
-  return [
-    { key: 'queue', label: format(t.chipQueue, { n: stats.queueLength }), tone: 'green' },
-    {
-      key: 'ai',
-      label: format(t.chipAi, { used: stats.checksLastDay, limit: settings.aiDailyLimit }),
-      tone: stats.checksLastDay >= settings.aiDailyLimit * BUDGET_WARN_SHARE ? 'yellow' : 'green',
-    },
-    {
-      key: 'storage',
-      label: format(t.chipStorage, { size: stats.filesSizeLabel }),
-      tone: stats.filesSizeBytes > STORAGE_WARN_BYTES ? 'yellow' : 'muted',
-    },
-  ];
-}
-
-export type PanelFigure = {
-  key: PanelChip['key'];
-  caption: string;
-  value: string;
-  /** The value signals a problem (the yellow chip of the site): it is the only figure drawn in colour. */
-  attention: boolean;
-};
-
-/**
- * The same three counters as plain figures — a caption and a value (docs/design/glass-over-paper.md §1
- * rule 3: a neutral fact is not a coloured label). The warning rule stays the one of `panelChips`.
- */
-export function panelFigures(stats: DeveloperPanelStats, settings: SiteSettings, t: DevPanelDict): PanelFigure[] {
-  const values: Record<PanelChip['key'], { caption: string; value: string }> = {
-    queue: { caption: t.status.queue, value: String(stats.queueLength) },
-    ai: { caption: t.status.runs24h, value: `${stats.checksLastDay}/${settings.aiDailyLimit}` },
-    storage: { caption: t.status.files, value: stats.filesSizeLabel },
-  };
-  return panelChips(stats, settings, t).map((chip) => ({ key: chip.key, ...values[chip.key], attention: chip.tone === 'yellow' }));
-}
-
-// ───────────────────────────── status tiles ─────────────────────────────
-
-export type StatTileKey = 'queue' | 'runs24h' | 'lessonQueue' | 'files' | 'students' | 'topics' | 'lastRetention';
-
-export type StatTile = {
-  key: StatTileKey;
-  label: string;
-  value: string;
-  /** Muted continuation of the value («/ 300» of the runs tile, the size after the number of files). */
-  valueSuffix?: string;
-  /** The site's line under the value: read out by a screen reader, not drawn. */
-  hint?: string;
-  /** Progress bar under the value (the 24-hour runs tile only). */
-  percent?: number;
-  /** Takes the whole row and uses the smaller value size: its value is a date-time, not a counter. */
-  wide: boolean;
-  /** The value signals a problem: 80 % and more of the daily AI limit is spent. */
-  attention?: boolean;
-};
-
-/**
- * The seven stat blocks of the Status tab, in the site's order. The last retention run is a short Moscow
- * date-time («11 нояб., 11:10»); a run that never happened keeps the server's words.
- */
-export function statTiles(stats: DeveloperPanelStats, settings: SiteSettings, t: DevPanelDict['status'], locale: Locale, now: number): StatTile[] {
-  return [
-    { key: 'queue', label: t.queue, value: String(stats.queueLength), hint: t.queueHint, wide: false },
-    {
-      key: 'runs24h',
-      label: t.runs24h,
-      value: String(stats.checksLastDay),
-      valueSuffix: `/ ${settings.aiDailyLimit}`,
-      hint: t.runsHint,
-      percent: budgetPercent(stats.checksLastDay, settings.aiDailyLimit),
-      wide: false,
-      attention: stats.checksLastDay >= settings.aiDailyLimit * BUDGET_WARN_SHARE,
-    },
-    { key: 'lessonQueue', label: t.lessonQueue, value: String(stats.lessonQueueLength), hint: t.lessonQueueHint, wide: false },
-    { key: 'files', label: t.files, value: String(stats.filesCount), valueSuffix: stats.filesSizeLabel, hint: stats.filesSizeLabel, wide: false },
-    { key: 'students', label: t.students, value: String(stats.studentsCount), wide: false },
-    { key: 'topics', label: t.topics, value: String(stats.topicsCount), wide: false },
-    {
-      key: 'lastRetention',
-      label: t.lastRetention,
-      value: stats.lastRetentionAt ? shortDateTime(stats.lastRetentionAt, now, locale) : stats.lastRetentionLabel,
-      wide: true,
-    },
-  ];
-}
-
-// ───────────────────────────── real AI budgets (90-addendum-3 §10.2) ─────────────────────────────
-
-export type BudgetKey = 'homework' | 'lesson' | 'plans';
-
-const BUDGET_KEYS: Record<AiBudgetScope, BudgetKey> = {
-  'api:homework-checks:global': 'homework',
-  'api:lesson-checks:global': 'lesson',
-  'api:ai-plans:global': 'plans',
-};
+// ───────────────────────────── real AI budgets ─────────────────────────────
 
 export type BudgetRow = {
-  key: BudgetKey;
+  key: AiBudgetKey;
   used: number;
   limit: number;
   percent: number;
@@ -148,17 +45,120 @@ export type BudgetRow = {
 };
 
 /**
- * Rows of the "budgets today" block: the bucket counters that really decide a refusal. They are NOT the
- * trailing-24-hour number of the tile above and never share its label. An absent list (the field is
- * optional) gives no rows.
+ * Rows of «Дневные бюджеты ИИ»: the four bucket counters that really decide a refusal (homework checks,
+ * lesson submissions, plans with homework edits, portraits), in the server's order.
  */
 export function budgetRows(budgets: readonly AiBudgetUsage[] | undefined): BudgetRow[] {
-  return (budgets ?? []).flatMap((budget) => {
-    const key = BUDGET_KEYS[budget.scope];
-    if (!key) return [];
-    const state = budget.used >= budget.limit ? 'out' : budget.used >= budget.limit * BUDGET_WARN_SHARE ? 'warn' : 'ok';
-    return [{ key, used: budget.used, limit: budget.limit, percent: budgetPercent(budget.used, budget.limit), state, resetAt: budget.resetAt }];
+  return (budgets ?? []).map((budget) => {
+    const percent = aiBudgetPercent(budget.used, budget.limit);
+    const state = budget.limit > 0 && budget.used >= budget.limit ? 'out' : percent >= BUDGET_WARN_PERCENT ? 'warn' : 'ok';
+    return { key: budget.key, used: budget.used, limit: budget.limit, percent, state, resetAt: budget.resetAt };
   });
+}
+
+/** The busiest budget (the site's `mostLoadedAiBudget`): the first of the highest share. */
+export function busiestBudget(rows: readonly BudgetRow[]): BudgetRow | null {
+  let worst: BudgetRow | null = null;
+  for (const row of rows) if (!worst || row.percent > worst.percent) worst = row;
+  return worst;
+}
+
+// ───────────────────────────── header chips ─────────────────────────────
+
+export type PanelChip = { key: 'queue' | 'budget' | 'stale' | 'storage'; label: string; tone: 'green' | 'yellow' | 'muted' };
+
+/**
+ * The chips next to the panel tabs, as the site's: the check queue (always green), the busiest AI budget
+ * (yellow from 80 %), stale checks (only when there are any) and the storage (yellow above 512 MiB).
+ */
+export function panelChips(stats: DeveloperPanelStats, budgets: readonly BudgetRow[], t: DevPanelDict, locale: Locale): PanelChip[] {
+  const chips: PanelChip[] = [{ key: 'queue', label: format(t.chipQueue, { n: stats.queueLength }), tone: 'green' }];
+  const busiest = busiestBudget(budgets);
+  if (busiest) {
+    chips.push({
+      key: 'budget',
+      label: format(t.chipBudget, { name: t.status.budgets[busiest.key].label, used: busiest.used, limit: busiest.limit }),
+      tone: busiest.percent >= BUDGET_WARN_PERCENT ? 'yellow' : 'green',
+    });
+  }
+  if (stats.staleChecks > 0) chips.push({ key: 'stale', label: format(t.chipStale, { n: stats.staleChecks }), tone: 'yellow' });
+  chips.push({
+    key: 'storage',
+    label: format(t.chipStorage, { size: formatFileSize(stats.filesSizeBytes, locale) }),
+    tone: stats.filesSizeBytes > STORAGE_WARN_BYTES ? 'yellow' : 'muted',
+  });
+  return chips;
+}
+
+// ───────────────────────────── status blocks ─────────────────────────────
+
+export type StatTileKey =
+  | 'queue'
+  | 'aiQueue'
+  | 'liveLessons'
+  | 'staleChecks'
+  | 'aiCost'
+  | 'students'
+  | 'teachers'
+  | 'topics'
+  | 'files'
+  | 'lastRetention';
+
+export type StatTile = {
+  key: StatTileKey;
+  label: string;
+  value: string;
+  /** The site's line under the value. */
+  hint?: string;
+  /** Takes the whole row and uses the smaller value size: its value is a date-time, not a counter. */
+  wide: boolean;
+  /** The value signals a problem (stale checks). */
+  attention?: boolean;
+};
+
+/** «Сейчас» and «Платформа» of the Status tab, in the site's order. */
+export function statSections(
+  stats: DeveloperPanelStats,
+  t: DevPanelDict,
+  locale: Locale,
+  zone: DisplayZone,
+): { now: StatTile[]; platform: StatTile[] } {
+  const s = t.status;
+  const intl = intlLocaleOf(locale);
+  return {
+    now: [
+      { key: 'queue', label: s.queue, value: String(stats.queueLength), hint: s.queueHint, wide: false },
+      { key: 'aiQueue', label: s.aiQueue, value: String(stats.aiQueueLength), hint: s.aiQueueHint, wide: false },
+      { key: 'liveLessons', label: s.liveLessons, value: String(stats.liveLessons), hint: s.liveLessonsHint, wide: false },
+      {
+        key: 'staleChecks',
+        label: s.staleChecks,
+        value: String(stats.staleChecks),
+        hint: stats.staleChecks > 0 ? s.staleChecksHint : s.staleChecksNone,
+        wide: false,
+        attention: stats.staleChecks > 0,
+      },
+      {
+        key: 'aiCost',
+        label: s.aiCost,
+        value: formatRubAmount(stats.aiCostDayRub, intl),
+        hint: format(s.aiCostHint, { amount: formatRubAmount(stats.aiCostMonthRub, intl) }),
+        wide: false,
+      },
+    ],
+    platform: [
+      { key: 'students', label: s.students, value: String(stats.studentsCount), wide: false },
+      { key: 'teachers', label: s.teachers, value: String(stats.teachersCount), wide: false },
+      { key: 'topics', label: s.topics, value: String(stats.topicsCount), hint: format(s.topicsHint, { n: stats.numbersCount }), wide: false },
+      { key: 'files', label: s.files, value: String(stats.filesCount), hint: formatFileSize(stats.filesSizeBytes, locale), wide: false },
+      {
+        key: 'lastRetention',
+        label: s.lastRetention,
+        value: formatInZone(stats.lastRetentionAt, 'dateTime', locale, zone) ?? t.retentionNever,
+        wide: true,
+      },
+    ],
+  };
 }
 
 // ───────────────────────────── service actions ─────────────────────────────

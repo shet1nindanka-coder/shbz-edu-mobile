@@ -1,23 +1,23 @@
 import { View } from 'react-native';
 
-import { formatMsk } from '@/domain/dates';
+import { formatInZone } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
-import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
 import { ProgressBar, Text } from '@/ui';
 
 import type { BudgetRow } from './logic';
 
 /**
- * «Бюджеты ИИ» (90-addendum-3 §10.2; text diet §1a): the three bucket counters that really decide a
- * refusal — a name, a bar and «used/limit» each. The counter is plain text; it turns red — without a word —
- * when the budget is used up. When the counters reset is the one hint of the block. The caller puts the
- * block into a card or a panel.
+ * «Дневные бюджеты ИИ» (91-sync-developer C5; the site's first block of «Статус»): the four bucket counters
+ * that really decide a refusal — homework checks, lesson submissions, plans (with homework edits) and
+ * portraits — a name, «used / limit», a bar and the site's note each. The counter turns red when the
+ * budget is used up. When the counters reset is said once, in the device zone. The caller puts the block
+ * into a card or a panel.
  */
 export function BudgetsBlock({ budgets }: { budgets: readonly BudgetRow[] }) {
   const styles = useStyles();
-  const { m, locale } = useI18n();
-  const t = m.developer.status;
+  const { dict, m, locale, zone } = useI18n();
+  const t = dict.planner.devPanel.status;
   const first = budgets[0];
   if (!first) return null;
 
@@ -27,32 +27,32 @@ export function BudgetsBlock({ budgets }: { budgets: readonly BudgetRow[] }) {
         <Text variant="sectionTitle" accessibilityRole="header">
           {t.budgetsTitle}
         </Text>
-        <Hint>
-          <Text variant="small" color="textMuted">
-            {format(t.budgetsHint, { time: formatMsk(first.resetAt, 'time', locale) ?? '' })}
-          </Text>
-        </Hint>
+        <Text variant="small" color="textMuted" testID="panel-budgets-reset">
+          {format(t.budgetsReset, { time: formatInZone(first.resetAt, 'dateTime', locale, zone) ?? '' })}
+        </Text>
       </View>
       {budgets.map((budget) => {
-        const name = t.budgetScopes[budget.key];
-        const used = format(m.common.numbers.doneOf, { done: budget.used, total: budget.limit });
+        const meta = t.budgets[budget.key];
         return (
           <View
             key={budget.key}
             accessible
-            accessibilityLabel={format(t.budgetA11y, { name, used: budget.used, limit: budget.limit })}
+            accessibilityLabel={format(m.developer.status.budgetA11y, { name: meta.label, used: budget.used, limit: budget.limit })}
             style={styles.budget}
             testID={`panel-budget-${budget.key}`}
           >
             <View style={styles.top}>
               <Text variant="bodyStrong" style={styles.name}>
-                {name}
+                {meta.label}
               </Text>
               <Text variant="small" tabular numberOfLines={1} color={budget.state === 'out' ? 'redText' : 'textMuted'} style={styles.value}>
-                {used}
+                {`${budget.used} / ${budget.limit}`}
               </Text>
             </View>
             <ProgressBar value={budget.percent} />
+            <Text variant="small" color="textMuted">
+              {meta.hint}
+            </Text>
           </View>
         );
       })}

@@ -19,8 +19,11 @@ import {
 } from './settings-form';
 import type { SettingsFormState } from './use-settings-form';
 
-/** How the five groups of the form share the two tablet panels: the long AI group stands alone. */
-const TABLET_COLUMNS: readonly (readonly SettingsGroup['key'][])[] = [['aiCheck', 'files'], ['lessonPlan', 'classwork', 'homeworkPlan']];
+/** How the seven groups of the form (the site's order) share the two tablet panels. */
+const TABLET_COLUMNS: readonly (readonly SettingsGroup['key'][])[] = [
+  ['general', 'homeworkCheck', 'files', 'login'],
+  ['lessonPlan', 'classwork', 'homeworkPlan'],
+];
 
 /**
  * Settings tab (07 §1.9, §4.5; layout: docs/design/glass-over-paper.md §7, §1a, mockup D-panel): the

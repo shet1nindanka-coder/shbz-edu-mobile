@@ -57,10 +57,10 @@ const fieldOf = (key: string): NumberFieldSpec => {
   return field;
 };
 
-test("SETTINGS_GROUPS: the five groups of the site, every one of the 25 keys exactly once", () => {
+test("SETTINGS_GROUPS: the seven groups of the site, every one of the 25 keys exactly once", () => {
   assert.deepEqual(
     SETTINGS_GROUPS.map((group) => group.key),
-    ["aiCheck", "lessonPlan", "classwork", "homeworkPlan", "files"],
+    ["general", "homeworkCheck", "lessonPlan", "classwork", "homeworkPlan", "files", "login"],
   );
   assert.deepEqual(fields.map((field) => field.key).sort(), Object.keys(settings).sort());
   assert.equal(fields.length, 25);

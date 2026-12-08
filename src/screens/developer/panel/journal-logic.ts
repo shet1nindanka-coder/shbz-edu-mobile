@@ -1,104 +1,223 @@
-// Pure decisions of the developer journal (docs/spec/07-developer-content.md §1.10): filter state ⇄ query,
-// the texts of a row and paging. No React, no RN — covered by tests/developer-panel-journal.test.ts.
-import type { AuditCategory, JournalEntry, JournalPage, JournalQuery, Locale, UserRole } from '@/api/types';
-import type { Dictionary } from '@/lib/i18n/dictionary';
+// Pure decisions of the developer journal (07 §1.10 as changed by 91-sync-developer C7–C8; the site's
+// `/developer/panel/journal`, a feed after GitHub's audit log and Stripe's events): the list state ⇄ query,
+// the groups and chips of the «что показано» sheet, the feed by the user's days and the texts of a row and
+// its detail. No React, no RN — covered by tests/developer-panel-journal.test.ts.
+import type { AuditCategory, JournalEntry, JournalExportFormat, JournalQuery, Locale, UserRole } from '@/api/types';
+import { formatInZone } from '@/domain/dates';
+import { JOURNAL_DEFAULT_DAYS, JOURNAL_MAX, JOURNAL_PERIODS, JOURNAL_STEP, groupJournalByDay } from '@/domain/journal-query';
+import { zonedDayNumber, zonedYear, type DisplayZone } from '@/domain/time-zone';
+import { format, plural, type Dictionary } from '@/lib/i18n';
 
-import { shortDateTime } from './logic';
+import { chipsOf, type ToolbarChip, type ToolbarGroup } from '../list-toolbar-logic';
 
 type JournalDict = Dictionary['planner']['journal'];
 
-/** Default period of the journal page (a week). */
-export const JOURNAL_DEFAULT_DAYS = 7;
-/** The site debounces the "action" text filter by this much. */
-export const JOURNAL_ACTION_DEBOUNCE_MS = 450;
-export const JOURNAL_ACTION_MAX_LENGTH = 60;
+export { JOURNAL_DEFAULT_DAYS, JOURNAL_PERIODS };
 
-/** Values of the period select, in the site's order; 0 = all time. */
-export const JOURNAL_PERIODS = [1, 7, 30, 90, 0] as const;
 export const JOURNAL_CATEGORIES: readonly AuditCategory[] = ['AI', 'DATA', 'AUTH'];
+/** The site cuts a long error in the collapsed row to this many characters. */
+export const ERROR_PREVIEW_MAX = 140;
 
-export type JournalFilters = {
+/** What the feed shows: the site's `?q=&category=&actor=&action=&outcome=&days=&show=`, kept by the screen. */
+export type JournalState = {
+  /** People search, as typed. */
+  q: string;
   category: AuditCategory | null;
-  /** Actor id. */
+  /** Actor id («Только этот человек»). */
   actor: string | null;
-  /** Substring of the system action name. */
-  action: string;
-  days: number;
+  /** Legacy substring filter kept for links. */
+  action: string | null;
   onlyFailed: boolean;
+  days: number;
+  show: number;
 };
 
-/** Filters a screen opens with: the route's `outcome` / `days` (a `dev_errors` notification), else the defaults. */
-export function initialJournalFilters(params: { outcome?: 'failed'; days?: number }): JournalFilters {
+/** The state a screen opens with: the route's `outcome` / `days` (a `dev_errors` notification), else the defaults. */
+export function initialJournalState(params: { outcome?: 'failed'; days?: number } = {}): JournalState {
   return {
+    q: '',
     category: null,
     actor: null,
-    action: '',
-    days: params.days ?? JOURNAL_DEFAULT_DAYS,
+    action: null,
     onlyFailed: params.outcome === 'failed',
+    days: params.days ?? JOURNAL_DEFAULT_DAYS,
+    show: JOURNAL_STEP,
   };
 }
 
-/** Query of `GET /developer/journal` without the page; unset filters are left out. */
-export function toJournalQuery(filters: JournalFilters): JournalQuery {
-  const query: JournalQuery = { days: filters.days };
-  if (filters.category) query.category = filters.category;
-  if (filters.actor) query.actor = filters.actor;
-  const action = filters.action.trim();
-  if (action) query.action = action;
-  if (filters.onlyFailed) query.outcome = 'failed';
+/** Query of `GET /developer/journal` (and of the export, which ignores `show`); defaults are left out. */
+export function toJournalQuery(state: JournalState): JournalQuery {
+  const query: JournalQuery = {};
+  const q = state.q.trim();
+  if (q) query.q = q;
+  if (state.category) query.category = state.category;
+  if (state.actor) query.actor = state.actor;
+  if (state.action) query.action = state.action;
+  if (state.onlyFailed) query.outcome = 'failed';
+  if (state.days !== JOURNAL_DEFAULT_DAYS) query.days = state.days;
+  if (state.show !== JOURNAL_STEP) query.show = state.show;
   return query;
 }
 
-/** How many filters differ from the defaults (the number on the "Filters" button). */
-export function activeFilterCount(filters: JournalFilters): number {
-  return (
-    Number(filters.category !== null) +
-    Number(filters.actor !== null) +
-    Number(filters.action.trim() !== '') +
-    Number(filters.days !== JOURNAL_DEFAULT_DAYS) +
-    Number(filters.onlyFailed)
-  );
+/** The export takes the page's filters and search, never the portion. */
+export function toJournalExportQuery(state: JournalState): JournalQuery {
+  const { show: _show, ...query } = toJournalQuery(state);
+  void _show;
+  return query;
 }
 
-const PERIOD_KEYS: Record<number, 'day' | 'week' | 'month' | 'threeMonths' | 'allTime'> = {
-  1: 'day',
-  7: 'week',
-  30: 'month',
-  90: 'threeMonths',
-  0: 'allTime',
-};
-
-/** Label of a period value, or null for a value the select does not offer (a hand-made link). */
-export function periodLabel(days: number, t: JournalDict['filters']): string | null {
-  const key = PERIOD_KEYS[days];
-  return key ? t[key] : null;
+/** A new search starts from the first portion. */
+export function withJournalQuery(state: JournalState, q: string): JournalState {
+  return q === state.q ? state : { ...state, q, show: JOURNAL_STEP };
 }
 
-const CATEGORY_FILTER_KEYS: Record<AuditCategory, 'catAi' | 'catData' | 'catAuth'> = { AI: 'catAi', DATA: 'catData', AUTH: 'catAuth' };
-
-export function categoryFilterLabel(category: AuditCategory, t: JournalDict['filters']): string {
-  return t[CATEGORY_FILTER_KEYS[category]];
+/** One choice of the sheet (`days`, `category`, `outcome`); every change starts from the first portion. */
+export function withJournalChoice(state: JournalState, key: string, value: string): JournalState {
+  switch (key) {
+    case 'days': {
+      const days = Number(value);
+      return { ...state, days: Number.isInteger(days) && days >= 0 ? days : JOURNAL_DEFAULT_DAYS, show: JOURNAL_STEP };
+    }
+    case 'category':
+      return { ...state, category: (JOURNAL_CATEGORIES as readonly string[]).includes(value) ? (value as AuditCategory) : null, show: JOURNAL_STEP };
+    case 'outcome':
+      return { ...state, onlyFailed: value === 'failed', show: JOURNAL_STEP };
+    default:
+      return state;
+  }
 }
 
-/** Option of the "who" select: «Имя — роль». */
-export function actorOptionLabel(actor: { name: string; role: UserRole }, roles: JournalDict['roles']): string {
-  return `${actor.name} — ${roles[actor.role]}`;
+/** The chip's × resets its one filter (also the person and the legacy action, which have no group). */
+export function withoutJournalChip(state: JournalState, key: string): JournalState {
+  switch (key) {
+    case 'actor':
+      return { ...state, actor: null, show: JOURNAL_STEP };
+    case 'action':
+      return { ...state, action: null, show: JOURNAL_STEP };
+    case 'category':
+      return withJournalChoice(state, 'category', '');
+    case 'outcome':
+      return withJournalChoice(state, 'outcome', '');
+    case 'days':
+      return withJournalChoice(state, 'days', String(JOURNAL_DEFAULT_DAYS));
+    default:
+      return state;
+  }
+}
+
+/** «Только этот человек» of an entry. */
+export function withJournalActor(state: JournalState, actorId: string): JournalState {
+  return { ...state, actor: actorId, show: JOURNAL_STEP };
+}
+
+/** Everything back to the defaults, the search too («Сбросить фильтры» of an empty feed). */
+export function withoutJournalFilters(): JournalState {
+  return initialJournalState();
+}
+
+/** The next portion («Показать ещё» by 50), never above 500. */
+export function withJournalMore(state: JournalState, nextShow: number | null): JournalState {
+  if (nextShow === null) return state;
+  return { ...state, show: Math.min(JOURNAL_MAX, Math.max(state.show, nextShow)) };
+}
+
+/** The search or a filter narrows the feed (the site's `hasNarrowing`): the empty text and the reset depend on it. */
+export function journalNarrowed(state: JournalState): boolean {
+  return Boolean(state.q.trim() || state.category || state.actor || state.action || state.onlyFailed);
+}
+
+/** The label of the filter button: the period in force («За неделю»); a hand-made period is counted in days. */
+export function journalPeriodLabel(days: number, t: JournalDict, locale: Locale, dayForms: readonly string[]): string {
+  return t.periodLabels[String(days)] ?? plural(locale, days, dayForms);
+}
+
+/** Groups of «Какие записи показаны», in the site's order: the period (no chip), the category, the outcome. */
+export function journalGroups(state: JournalState, t: JournalDict): ToolbarGroup[] {
+  return [
+    {
+      key: 'days',
+      legend: t.filters.period,
+      value: String(state.days),
+      defaultValue: String(JOURNAL_DEFAULT_DAYS),
+      chip: false,
+      options: JOURNAL_PERIODS.map((days) => ({ value: String(days), label: t.periodLabels[String(days)] ?? String(days) })),
+    },
+    {
+      key: 'category',
+      legend: t.filters.category,
+      value: state.category ?? '',
+      options: [
+        { value: '', label: t.filters.all },
+        { value: 'AI', label: t.filters.catAi },
+        { value: 'DATA', label: t.filters.catData },
+        { value: 'AUTH', label: t.filters.catAuth },
+      ],
+    },
+    {
+      key: 'outcome',
+      legend: t.filters.outcome,
+      value: state.onlyFailed ? 'failed' : '',
+      options: [
+        { value: '', label: t.filters.anyOutcome },
+        { value: 'failed', label: t.filters.onlyFailed },
+      ],
+    },
+  ];
 }
 
 /**
- * The one caption of a journal row: «Анна Петрова · 17:32» — the name snapshot and a short "when" (the time
- * alone today, «23 нояб., 19:33» before). A row without an actor is the "when" alone. The role, the year
- * and the zone mark are in the entry's detail.
+ * Chips under the toolbar: the category and the outcome when chosen, then «Кто: {name}» (the name the feed
+ * resolves, «…» until it has) and the legacy «Действие: {action}».
  */
-export function entryCaption(entry: Pick<JournalEntry, 'actorName' | 'createdAt'>, now: number, locale: Locale): string {
-  const when = shortDateTime(entry.createdAt, now, locale, true);
-  return entry.actorName ? `${entry.actorName} · ${when}` : when;
+export function journalChips(state: JournalState, actorName: string | null, t: JournalDict): ToolbarChip[] {
+  const chips = chipsOf(journalGroups(state, t));
+  if (state.actor) chips.push({ key: 'actor', label: format(t.actorChip, { name: actorName ?? '…' }) });
+  if (state.action) chips.push({ key: 'action', label: format(t.actionChip, { action: state.action }) });
+  return chips;
 }
 
-/** The "who" field of the detail: the name snapshot (or a dash), then ` · role` when the role is known. */
-export function whoText(entry: Pick<JournalEntry, 'actorName' | 'actorRole'>, roles: JournalDict['roles']): string {
-  const name = entry.actorName ?? '—';
-  return entry.actorRole ? `${name} · ${roles[entry.actorRole]}` : name;
+// ───────────────────────────── the feed ─────────────────────────────
+
+export type JournalDaySection = { key: string; label: string; entries: JournalEntry[] };
+
+/** «Сегодня», «Вчера», «четверг, 5 ноября», «5 ноября 2025 г.» — by the user's calendar days. */
+export function journalDayLabel(date: Date, now: number, t: JournalDict, locale: Locale, zone: DisplayZone): string {
+  const daysAgo = zonedDayNumber(now, zone) - zonedDayNumber(date, zone);
+  if (daysAgo <= 0) return t.today;
+  if (daysAgo === 1) return t.yesterday;
+  if (zonedYear(date, zone) !== zonedYear(now, zone)) return formatInZone(date, 'fullDate', locale, zone) ?? '';
+  const weekday = formatInZone(date, 'weekday', locale, zone) ?? '';
+  const day = formatInZone(date, 'dayMonth', locale, zone) ?? '';
+  return locale === 'ru' ? `${weekday}, ${day}` : `${weekday} ${day}`;
+}
+
+/** The entries of the feed grouped by the user's days (they come newest first). */
+export function journalDays(entries: readonly JournalEntry[], now: number, t: JournalDict, locale: Locale, zone: DisplayZone): JournalDaySection[] {
+  const dated = entries.map((entry) => ({ entry, createdAt: new Date(entry.createdAt) }));
+  return groupJournalByDay(dated, zone).map((day) => ({
+    key: day.key,
+    label: journalDayLabel(day.date, now, t, locale, zone),
+    entries: day.entries.map((item) => item.entry),
+  }));
+}
+
+/** The row's phrase «кто → что»: the name snapshot (or «Система») and the action's label. */
+export function entryActor(entry: Pick<JournalEntry, 'actorName'>, t: JournalDict): string {
+  return entry.actorName ?? t.system;
+}
+
+/** The second line of a row: «над чем» (progress target · summary) and the start of the error. */
+export function entrySubline(entry: Pick<JournalEntry, 'progressTarget' | 'summary' | 'targetLabel' | 'error'>): string {
+  const subline = [entry.progressTarget, entry.summary ?? entry.targetLabel].filter(Boolean).join(' · ');
+  if (!entry.error) return subline;
+  const error = entry.error.length > ERROR_PREVIEW_MAX ? `${entry.error.slice(0, ERROR_PREVIEW_MAX)}…` : entry.error;
+  return subline ? `${subline} · ${error}` : error;
+}
+
+/** The "who" field of the detail: the name snapshot (or «Система»), then ` · role` when the role is known. */
+export function whoText(entry: Pick<JournalEntry, 'actorName' | 'actorRole'>, t: JournalDict): string {
+  const name = entry.actorName ?? t.system;
+  return entry.actorRole ? `${name} · ${t.roles[entry.actorRole as UserRole]}` : name;
 }
 
 /** `{input ?? 0} → {output ?? 0}`, or null when the row has no token counts at all. */
@@ -107,36 +226,30 @@ export function tokensText(entry: Pick<JournalEntry, 'inputTokens' | 'outputToke
   return `${entry.inputTokens ?? 0} → ${entry.outputTokens ?? 0}`;
 }
 
-/** `costRub.toFixed(2) + " ₽"`, or null when the row has no cost. */
-export function costText(costRub: string | null): string | null {
+/** «12,50 ₽» / «12.50 ₽» — two decimals in the locale's form; null when the row has no cost. */
+export function costText(costRub: string | null, locale: Locale): string | null {
   if (costRub === null) return null;
   const value = Number(costRub);
-  return Number.isFinite(value) ? `${value.toFixed(2)} ₽` : null;
+  if (!Number.isFinite(value)) return null;
+  const [whole = '0', fraction = '00'] = value.toFixed(2).split('.');
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, locale === 'ru' ? '\u00a0' : ',');
+  return `${grouped}${locale === 'ru' ? ',' : '.'}${fraction} ₽`;
 }
 
-/** `meta` pretty-printed for the detail sheet. */
+/** «1,2 с» — the duration in seconds with at most one decimal; null without one. */
+export function durationText(durationMs: number | null, t: JournalDict, locale: Locale): string | null {
+  if (durationMs === null) return null;
+  const seconds = Math.round(durationMs / 100) / 10;
+  const text = Number.isInteger(seconds) ? String(seconds) : seconds.toFixed(1);
+  return format(t.durationSeconds, { n: locale === 'ru' ? text.replace('.', ',') : text });
+}
+
+/** `meta` pretty-printed for the detail. */
 export function metaJson(meta: Record<string, unknown>): string {
   return JSON.stringify(meta, null, 2);
 }
 
-/**
- * Entries of the loaded pages, newest first, without repeats: a row written between two page requests
- * shifts the following page by one, so its first row is the previous page's last one.
- */
-export function mergeJournalPages(pages: readonly Pick<JournalPage, 'entries'>[]): JournalEntry[] {
-  const seen = new Set<string>();
-  const entries: JournalEntry[] = [];
-  for (const page of pages) {
-    for (const entry of page.entries) {
-      if (seen.has(entry.id)) continue;
-      seen.add(entry.id);
-      entries.push(entry);
-    }
-  }
-  return entries;
-}
-
-/** Number of the page to request after `last`, or undefined on the last page. */
-export function nextJournalPage(last: Pick<JournalPage, 'page' | 'pageCount'>): number | undefined {
-  return last.page < last.pageCount ? last.page + 1 : undefined;
+/** The MIME type of an export, for the share sheet. */
+export function exportMimeType(kind: JournalExportFormat): string {
+  return kind === 'json' ? 'application/json' : 'text/csv';
 }
