@@ -1,7 +1,7 @@
 // Every developer screen, opened by deep link on a cold start.
-import { describe, it } from '@jest/globals';
+import { describe, expect, it } from '@jest/globals';
 
-import { visit } from './support/drive';
+import { byTestId, fill, tap, visibleText, visit, wait } from './support/drive';
 
 const DEV = 'dev@example.com';
 const TOPICS = ['top_linear', 'top_quadratic', 'top_derivative', 'top_log', 'top_systems', 'top_empty', 'top_word'];
@@ -50,5 +50,71 @@ describe('developer screens: entities that do not exist', () => {
 
   it("a student's route does not exist for a developer: the app opens the developer's home", async () => {
     await visit({ as: DEV, url: '/student/homeworks', expectPath: '/developer/topics' });
+  });
+});
+
+// ───────────────────────────── the flows of 91-sync-developer ─────────────────────────────
+
+describe('developer flows synced with the site', () => {
+  it('accounts: the header switches to «Звонки», the list searches inside the tab and filters show removable chips', async () => {
+    const app = await visit({ as: DEV, url: '/developer/accounts' });
+    expect(byTestId(app, 'section-title-switch-calls.list')).not.toBeNull();
+    expect(byTestId(app, 'accounts-toolbar-search')).not.toBeNull();
+    expect(byTestId(app, 'account-student-usr_ilya')).not.toBeNull();
+    // No owner picker and no teacher binding anywhere in the create form.
+    expect(visibleText(app)).not.toMatch(/Учитель ученика|Без учителя/);
+
+    // The search applies after the debounce; it stays inside the students' tab.
+    expect(await fill(app, '#accounts-toolbar-search', 'Илья')).toBe(true);
+    await wait(app, 2000, 'debounced search');
+    expect(byTestId(app, 'accounts-toolbar-found')).not.toBeNull();
+    expect(byTestId(app, 'account-student-usr_ilya')).not.toBeNull();
+    expect(byTestId(app, 'account-student-usr_maria')).toBeNull();
+
+    // A filter from the sheet becomes a chip under the row; removing it gives the list back.
+    expect(await tap(app, '#accounts-toolbar-open')).toBe(true);
+    await wait(app, 500, 'open the sheet');
+    expect(await tap(app, '#accounts-toolbar-option-activity-active')).toBe(true);
+    await wait(app, 2000, 'apply the filter');
+    expect(byTestId(app, 'accounts-toolbar-chip-activity')).not.toBeNull();
+    await tap(app, '#accounts-toolbar-done');
+    await wait(app, 500, 'close the sheet');
+    expect(await tap(app, '#accounts-toolbar-chip-activity')).toBe(true);
+    await wait(app, 2000, 'remove the chip');
+    expect(byTestId(app, 'accounts-toolbar-chip-activity')).toBeNull();
+  });
+
+  it('accounts: the teachers tab lists teachers with their lessons; the search is kept', async () => {
+    const app = await visit({ as: DEV, url: '/developer/accounts' });
+    await tap(app, '#accounts-toolbar-open');
+    await wait(app, 500, 'open the sheet');
+    expect(await tap(app, '#accounts-toolbar-option-role-teachers')).toBe(true);
+    await wait(app, 2000, 'switch to teachers');
+    await tap(app, '#accounts-toolbar-done');
+    await wait(app, 500, 'close the sheet');
+    expect(byTestId(app, 'account-student-usr_ilya')).toBeNull();
+    expect(byTestId(app, 'account-teacher-usr_anna')).not.toBeNull();
+  });
+
+  it('journal: the section segments, the people search and the «Выгрузить» menu', async () => {
+    const app = await visit({ as: DEV, url: '/developer/panel/journal' });
+    expect(byTestId(app, 'section-segments')).not.toBeNull();
+    expect(byTestId(app, 'journal-toolbar-search')).not.toBeNull();
+    expect(await tap(app, '#journal-export-open')).toBe(true);
+    await wait(app, 500, 'open the export menu');
+    expect(byTestId(app, 'journal-export')).not.toBeNull();
+  });
+
+  it('statistics: the section segments in the header and the views in a menu on the right', async () => {
+    const app = await visit({ as: DEV, url: '/developer/panel/statistics' });
+    expect(byTestId(app, 'section-segments')).not.toBeNull();
+    expect(byTestId(app, 'stats-views')).not.toBeNull();
+    expect(byTestId(app, 'stats-lessons-30d')).not.toBeNull();
+    expect(await tap(app, '#stats-views')).toBe(true);
+    await wait(app, 500, 'open the views menu');
+    expect(await tap(app, 'menuitem:Метрики платформы')).toBe(true);
+    await wait(app, 3000, 'load the platform view');
+    expect(byTestId(app, 'stats-view-developer')).not.toBeNull();
+    expect(byTestId(app, 'stats-ai-usage')).not.toBeNull();
   });
 });
