@@ -133,18 +133,20 @@ describe("studentStudy.getHomeworkDeadlines", () => {
     assert.deepEqual(Object.keys(response).sort(), ["items", "serverNow", "today"]);
 
     assert.deepEqual(
-      response.items.map((item) => [item.id, item.title, item.orderInTopic, item.topicTitle, item.totalNumbers, item.solvedCount]),
+      response.items.map((item) => [item.id, item.title, item.orderInTopic, item.mainTopicTitle, item.topicTitle, item.totalNumbers, item.solvedCount]),
       [
-        ["hw_ilya_done", "Повторение перед контрольной", 1, "Линейные уравнения", 2, 2],
+        ["hw_ilya_done", "Повторение перед контрольной", 1, "Линейные уравнения", "Линейные уравнения", 2, 2],
         // Untitled: «ДЗ 2» — the titled homework before it counts too.
-        ["hw_ilya_overdue", null, 2, "Линейные уравнения", 3, 0],
-        ["hw_ilya_uncertain", "Парабола: вершина и нули", 1, "Квадратные функции", 4, 3],
-        ["hw_ilya_failed", "Логарифмы — база", 1, "Логарифмические уравнения", 3, 1],
-        ["hw_ilya_open", null, 1, "Производная и исследование функций", 3, 1],
-        ["hw_ilya_soon", null, 3, "Линейные уравнения", 3, 2],
-        ["hw_ilya_later", null, 2, "Логарифмические уравнения", 3, 2],
-        ["hw_ilya_today", null, 2, "Квадратные функции", 2, 0],
-        ["hw_ilya_far", null, 1, "Текстовые задачи", 12, 4],
+        ["hw_ilya_overdue", null, 2, "Линейные уравнения", "Линейные уравнения", 3, 0],
+        ["hw_ilya_uncertain", "Парабола: вершина и нули", 1, "Квадратные функции", "Квадратные функции", 4, 3],
+        ["hw_ilya_failed", "Логарифмы — база", 1, "Логарифмические уравнения", "Логарифмические уравнения", 3, 1],
+        ["hw_ilya_open", null, 1, "Производная и исследование функций", "Производная и исследование функций", 3, 1],
+        ["hw_ilya_soon", null, 3, "Линейные уравнения", "Линейные уравнения", 3, 2],
+        ["hw_ilya_later", null, 2, "Логарифмические уравнения", "Логарифмические уравнения", 3, 2],
+        ["hw_ilya_today", null, 2, "Квадратные функции", "Квадратные функции", 2, 0],
+        ["hw_ilya_far", null, 1, "Текстовые задачи", "Текстовые задачи", 12, 4],
+        // Numbers of two topics: N counts by the MAIN topic, the topics line names both (main first).
+        ["hw_ilya_multi", null, 3, "Квадратные функции", "Квадратные функции, Производная и исследование функций", 5, 1],
       ],
     );
 
@@ -152,9 +154,9 @@ describe("studentStudy.getHomeworkDeadlines", () => {
     const created = response.items.map((item) => mock.store.homeworks.get(item.id)?.createdAt ?? "");
     assert.deepEqual(created, [...created].sort());
 
-    // Exactly the seven wire fields; instants are ISO strings; nothing else of the row leaks.
+    // Exactly the eight wire fields; instants are ISO strings; nothing else of the row leaks.
     for (const item of response.items) {
-      assert.deepEqual(Object.keys(item).sort(), ["deadlineAt", "id", "orderInTopic", "solvedCount", "title", "topicTitle", "totalNumbers"]);
+      assert.deepEqual(Object.keys(item).sort(), ["deadlineAt", "id", "mainTopicTitle", "orderInTopic", "solvedCount", "title", "topicTitle", "totalNumbers"]);
       assert.ok(item.deadlineAt === null || new Date(item.deadlineAt).toISOString() === item.deadlineAt);
       const stored = mock.store.homeworks.get(item.id);
       assert.equal(stored?.studentId, USER.ilya);
@@ -221,10 +223,10 @@ describe("studentStudy.getHomeworkDeadlines", () => {
     // Two homeworks on one Moscow day, at different times.
     assert.notEqual(done1.deadlineAt, done2.deadlineAt);
     assert.ok(isSameMskDay(done1.deadlineAt, done2.deadlineAt));
-    // Completed although the deadline is still ahead; the stored auto-title is data.
+    // Completed although the deadline is still ahead; the stored auto-title («ДЗ · Тема», lib/auto-title.ts) is data.
     assert.ok(Date.parse(done3.deadlineAt) > Date.parse(hers.serverNow));
     assert.equal(done3.solvedCount, done3.totalNumbers);
-    assert.equal(done3.title, "ДЗ по теме «Квадратные функции» до 18 ноября 2026 г.");
+    assert.equal(done3.title, "ДЗ · Квадратные функции");
     assert.ok(hers.items.every((entry) => entry.solvedCount === entry.totalNumbers));
   });
 
@@ -277,6 +279,7 @@ describe("studentStudy.getHomeworkDeadlines", () => {
       id: issued.assignmentId,
       title: "Работа над ошибками",
       orderInTopic: 4,
+      mainTopicTitle: "Линейные уравнения",
       topicTitle: "Линейные уравнения",
       deadlineAt,
       totalNumbers: 2,
@@ -468,13 +471,13 @@ describe("studentStudy.getNumberDetail", () => {
     const mock = await signedIn(ILYA);
 
     // Never touched: no row at all.
-    assert.equal(statusRow(mock, USER.ilya, "308"), undefined);
-    const untouched = await mock.api.studentStudy.getNumberDetail("308");
+    assert.equal(statusRow(mock, USER.ilya, "312"), undefined);
+    const untouched = await mock.api.studentStudy.getNumberDetail("312");
     assert.deepEqual(
       [untouched.number.status, untouched.number.note, untouched.number.deadlineAt, untouched.number.statusUpdatedAt],
       [null, "", null, null],
     );
-    assert.equal(statusRow(mock, USER.ilya, "308"), undefined, "a read creates no row");
+    assert.equal(statusRow(mock, USER.ilya, "312"), undefined, "a read creates no row");
 
     // A note on a number without a colour.
     const noted = await mock.api.studentStudy.getNumberDetail("120");
@@ -574,14 +577,17 @@ describe("studentStudy.getNumberDetail", () => {
     assert.ok(anna);
 
     mock.clock.advance(5 * MINUTE_MS);
-    mock.ctx.progress.write({ source: "teacher", status: "GREEN", studentId: USER.ilya, homeworkNumberId: numberId("308"), actor: anna });
-    let detail = await mock.api.studentStudy.getNumberDetail("308");
+    mock.ctx.progress.write({ source: "teacher", status: "GREEN", studentId: USER.ilya, homeworkNumberId: numberId("312"), actor: anna });
+    let detail = await mock.api.studentStudy.getNumberDetail("312");
     assert.deepEqual([detail.number.status, detail.number.statusUpdatedAt, detail.number.deadlineAt], ["GREEN", new Date(T0 + 5 * MINUTE_MS).toISOString(), null]);
 
     const deadlineAt = new Date(T0 + 2 * DAY_MS).toISOString();
-    const issued = mock.ctx.homework.issue({ studentId: USER.ilya, issuedBy: anna, topicId: TOPIC.derivative, homeworkNumberIds: [numberId("310")], deadlineAt, title: null });
+    // 010212 is in no homework of Илья yet (310 already carries the deadline of `hw_ilya_multi`).
+    const topicId = mock.ctx.q.topicOfNumber(numberId("010212"))?.id;
+    assert.ok(topicId);
+    const issued = mock.ctx.homework.issue({ studentId: USER.ilya, issuedBy: anna, topicId, homeworkNumberIds: [numberId("010212")], deadlineAt, title: null });
     assert.ok(issued.ok);
-    detail = await mock.api.studentStudy.getNumberDetail("310");
+    detail = await mock.api.studentStudy.getNumberDetail("010212");
     assert.deepEqual([detail.number.status, detail.number.deadlineAt], [null, deadlineAt]);
   });
 
@@ -622,14 +628,14 @@ describe("studentStudy.saveNumberNote", () => {
   it("creates a row without a colour for a number the student never touched, and removes it when the note is cleared", async () => {
     const mock = await signedIn(ILYA);
     const rows = mock.store.statuses.size;
-    assert.equal(statusRow(mock, USER.ilya, "308"), undefined);
+    assert.equal(statusRow(mock, USER.ilya, "312"), undefined);
 
-    assert.deepEqual(await mock.api.studentStudy.saveNumberNote(numberId("308"), "Спросить про \\text{А)}"), {
+    assert.deepEqual(await mock.api.studentStudy.saveNumberNote(numberId("312"), "Спросить про \\text{А)}"), {
       status: null,
       note: "Спросить про \\text{А)}",
       notesEnabled: true,
     });
-    const created = statusRow(mock, USER.ilya, "308");
+    const created = statusRow(mock, USER.ilya, "312");
     assert.ok(created);
     assert.deepEqual(
       [created.status, created.note, created.deadlineAt, created.statusChangedAt, created.createdAt, created.updatedAt],
@@ -637,22 +643,22 @@ describe("studentStudy.saveNumberNote", () => {
     );
     assert.equal(mock.store.statuses.size, rows + 1);
     // A note is not progress: the history and the timeline do not see it.
-    assert.equal(mock.store.progressEvents.by("studentNumber", `${USER.ilya}|${numberId("308")}`).length, 0);
+    assert.equal(mock.store.progressEvents.by("studentNumber", `${USER.ilya}|${numberId("312")}`).length, 0);
 
     // Overwriting keeps the same row.
-    await mock.api.studentStudy.saveNumberNote(numberId("308"), "Вторая версия");
-    assert.equal(statusRow(mock, USER.ilya, "308")?.id, created.id);
+    await mock.api.studentStudy.saveNumberNote(numberId("312"), "Вторая версия");
+    assert.equal(statusRow(mock, USER.ilya, "312")?.id, created.id);
     assert.equal(mock.store.statuses.size, rows + 1);
 
     // Cleared and nothing else on the row → the row goes.
-    assert.deepEqual(await mock.api.studentStudy.saveNumberNote(numberId("308"), ""), { status: null, note: "", notesEnabled: true });
-    assert.equal(statusRow(mock, USER.ilya, "308"), undefined);
+    assert.deepEqual(await mock.api.studentStudy.saveNumberNote(numberId("312"), ""), { status: null, note: "", notesEnabled: true });
+    assert.equal(statusRow(mock, USER.ilya, "312"), undefined);
     assert.equal(mock.store.statuses.size, rows);
-    assert.equal((await mock.api.studentStudy.getNumberDetail("308")).number.statusUpdatedAt, null);
+    assert.equal((await mock.api.studentStudy.getNumberDetail("312")).number.statusUpdatedAt, null);
 
     // Clearing what does not exist is fine and creates nothing.
-    assert.deepEqual(await mock.api.studentStudy.saveNumberNote(numberId("310"), "   "), { status: null, note: "", notesEnabled: true });
-    assert.equal(statusRow(mock, USER.ilya, "310"), undefined);
+    assert.deepEqual(await mock.api.studentStudy.saveNumberNote(numberId("010213"), "   "), { status: null, note: "", notesEnabled: true });
+    assert.equal(statusRow(mock, USER.ilya, "010213"), undefined);
     assert.equal(mock.store.statuses.size, rows);
   });
 
@@ -959,7 +965,7 @@ describe("studentStudy: forced errors and connectivity", () => {
     await mock.api.studentStudy.getTheoryLibrary();
     const unavailable = await rejects(mock.api.studentStudy.getHomeworkDeadlines(), "serviceUnavailable", 503);
     assert.deepEqual([unavailable.retryAfterSeconds, unavailable.message], [5, RU.serviceUnavailable]);
-    assert.equal((await mock.api.studentStudy.getHomeworkDeadlines()).items.length, 9);
+    assert.equal((await mock.api.studentStudy.getHomeworkDeadlines()).items.length, 10);
 
     mock.api.controls.set("forceNextError", { method: "studentStudy.getNumberDetail", error: "notFound", times: 1 });
     await rejects(mock.api.studentStudy.getNumberDetail("113"), "numberNotFound", 404);

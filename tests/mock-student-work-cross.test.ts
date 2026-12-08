@@ -92,7 +92,8 @@ describe("studentWork and the other members share one store (A.6 rule 4)", () =>
     assert.equal((await mock.api.studentWork.getHomework("hw_ilya_open")).assignment.id, "hw_ilya_open");
 
     mock.signOut();
-    await mock.signIn("teacher@example.com");
+    // Only the issuer (Игорь) or a developer may cancel it.
+    await mock.signIn("teacher2@example.com");
     await mock.api.teacherStudents.cancelHomework("hw_ilya_open");
 
     mock.signOut();

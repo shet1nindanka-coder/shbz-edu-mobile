@@ -19,6 +19,10 @@ const MIB = 1024 * 1024;
 const iso = (offsetMs: number) => new Date(T0 + offsetMs).toISOString();
 
 const SOON = "les_dasha_soon";
+/** `les_dasha_soon` starts 10 minutes after the seed (30 minutes long); it opens 5 minutes before and closes 20 after. */
+const SOON_START = 10 * MINUTE_MS;
+const SOON_OPENS = SOON_START - 5 * MINUTE_MS;
+const SOON_CLOSES = SOON_START + 30 * MINUTE_MS + 20 * MINUTE_MS;
 const LIVE = "les_live";
 const dashaItem = (label: string) => `li_les_dasha_soon_dasha_${label}`;
 const polinaItem = (label: string) => `li_les_live_polina_${label}`;
@@ -74,10 +78,10 @@ async function signedIn(login: string, options: Parameters<typeof createTestMock
   return mock;
 }
 
-/** Dasha, with her individual lesson running (it starts 3 minutes after the seed). */
+/** Dasha, with her individual lesson running (it starts 10 minutes after the seed). */
 async function dashaInLesson(options: Parameters<typeof createTestMock>[0] = {}): Promise<TestMock> {
   const mock = await signedIn("dasha@example.com", options);
-  mock.clock.advance(3 * MINUTE_MS);
+  mock.clock.advance(SOON_START);
   return mock;
 }
 
@@ -108,15 +112,16 @@ describe("studentWork.getLiveLesson", () => {
       title: "Занятие группы · Системы уравнений",
       startsAt: mock.store.lessons.get("les_tomorrow_group")?.startsAt,
       durationMinutes: 60,
-      groupName: mock.store.groups.get("grp_8a")?.name,
     });
+    assert.equal(response.pendingJoinRequest, null);
 
     const active = response.active;
     assert.ok(active);
-    assert.deepEqual(Object.keys(active).sort(), ["durationMinutes", "endsAt", "groupName", "items", "joinedAt", "lessonId", "startsAt", "title"]);
+    assert.deepEqual(Object.keys(active).sort(), ["closesAt", "durationMinutes", "endsAt", "items", "joinedAt", "lessonId", "startsAt", "title"]);
     assert.deepEqual(
-      [active.lessonId, active.title, active.groupName, active.startsAt, active.durationMinutes, active.endsAt, active.joinedAt],
-      [LIVE, "Занятие группы · Логарифмические уравнения", mock.store.groups.get("grp_8a")?.name, iso(-25 * MINUTE_MS), 90, iso(65 * MINUTE_MS), iso(-22 * MINUTE_MS)],
+      [active.lessonId, active.title, active.startsAt, active.durationMinutes, active.endsAt, active.closesAt, active.joinedAt],
+      // Submissions stay open 20 minutes after the scheduled end.
+      [LIVE, "Занятие группы · Логарифмические уравнения", iso(-25 * MINUTE_MS), 90, iso(65 * MINUTE_MS), iso(85 * MINUTE_MS), iso(-22 * MINUTE_MS)],
     );
 
     assert.deepEqual(
@@ -195,32 +200,35 @@ describe("studentWork.getLiveLesson", () => {
   });
 
   it("returns nulls without a lesson and the upcoming lesson when nothing is running", async () => {
-    const maria = await signedIn("maria@example.com");
-    const empty = await maria.api.studentWork.getLiveLesson();
-    assert.deepEqual([empty.active, empty.upcoming, empty.serverNow], [null, null, TEST_T0]);
+    const timur = await signedIn("timur@example.com");
+    const empty = await timur.api.studentWork.getLiveLesson();
+    assert.deepEqual([empty.active, empty.upcoming, empty.pendingJoinRequest, empty.serverNow], [null, null, null, TEST_T0]);
 
     const ilya = await signedIn("ilya@example.com");
     const planned = await ilya.api.studentWork.getLiveLesson();
     assert.equal(planned.active, null);
-    assert.deepEqual([planned.upcoming?.lessonId, planned.upcoming?.groupName, planned.upcoming?.startsAt], ["les_ilya_tomorrow", null, ilya.store.lessons.get("les_ilya_tomorrow")?.startsAt]);
+    assert.deepEqual(Object.keys(planned.upcoming ?? {}).sort(), ["durationMinutes", "lessonId", "startsAt", "title"]);
+    assert.deepEqual([planned.upcoming?.lessonId, planned.upcoming?.startsAt], ["les_ilya_tomorrow", ilya.store.lessons.get("les_ilya_tomorrow")?.startsAt]);
     // An upcoming lesson always starts after `serverNow`.
     assert.ok(Date.parse(planned.upcoming!.startsAt) > Date.parse(planned.serverNow));
   });
 
-  it("follows the schedule: upcoming → active at startsAt → gone at the end (coverage: lesson.startsWhileWatching)", async () => {
+  it("follows the window: upcoming → open 5 min before startsAt → closed 20 min after the end (coverage: lesson.startsWhileWatching)", async () => {
     const mock = await signedIn("dasha@example.com");
     const before = await mock.api.studentWork.getLiveLesson();
     assert.equal(before.active, null);
-    assert.deepEqual(before.upcoming, { lessonId: SOON, title: "Индивидуальное · Системы уравнений", startsAt: iso(3 * MINUTE_MS), durationMinutes: 30, groupName: null });
+    assert.deepEqual(before.upcoming, { lessonId: SOON, title: "Индивидуальное · Системы уравнений", startsAt: iso(SOON_START), durationMinutes: 30 });
 
-    mock.clock.advance(3 * MINUTE_MS - 1);
+    mock.clock.advance(SOON_OPENS - 1);
     assert.equal((await mock.api.studentWork.getLiveLesson()).active, null);
     mock.clock.advance(1);
     const running = await mock.api.studentWork.getLiveLesson();
     assert.deepEqual(
-      [running.serverNow, running.active?.lessonId, running.active?.groupName, running.active?.startsAt, running.active?.endsAt, running.active?.joinedAt],
-      [iso(3 * MINUTE_MS), SOON, null, iso(3 * MINUTE_MS), iso(33 * MINUTE_MS), null],
+      [running.serverNow, running.active?.lessonId, running.active?.startsAt, running.active?.endsAt, running.active?.closesAt, running.active?.joinedAt],
+      [iso(SOON_OPENS), SOON, iso(SOON_START), iso(SOON_START + 30 * MINUTE_MS), iso(SOON_CLOSES), null],
     );
+    // Open early: it is no longer "upcoming".
+    assert.notEqual(running.upcoming?.lessonId, SOON);
     assert.deepEqual(running.active?.items.map((item) => [item.number, item.isExtra, item.result, item.submission, item.closed, item.canSubmit]), [
       ["401", false, null, null, false, true],
       ["402", false, null, null, false, true],
@@ -230,8 +238,11 @@ describe("studentWork.getLiveLesson", () => {
     // The next planned lesson is computed even while one is running.
     assert.equal(running.upcoming?.lessonId, "les_stale");
 
-    // The last millisecond of the lesson, then its end: the tab goes back to "waiting" and the results are closed lazily.
-    mock.clock.advance(30 * MINUTE_MS - 1);
+    // The scheduled end does not close it; the last millisecond of the after-window, then its end: the tab goes
+    // back to "waiting" and the results are closed lazily.
+    mock.clock.advance(SOON_START + 30 * MINUTE_MS - SOON_OPENS);
+    assert.equal((await mock.api.studentWork.getLiveLesson()).active?.lessonId, SOON);
+    mock.clock.advance(SOON_CLOSES - (SOON_START + 30 * MINUTE_MS) - 1);
     assert.equal((await mock.api.studentWork.getLiveLesson()).active?.lessonId, SOON);
     assert.equal(mock.store.lessons.get(SOON)?.status, "PLANNED");
     mock.clock.advance(1);
@@ -271,6 +282,7 @@ describe("studentWork.getLiveLesson", () => {
     // A lesson without an end in sight that began 25 hours ago is not a candidate any more.
     mock.store.lessons.update(LIVE, { startsAt: iso(-25 * HOUR_MS), durationMinutes: 240, finishedAt: null });
     mock.store.lessons.update("les_tomorrow_group", { startsAt: null });
+    mock.store.lessons.update("les_open_few", { startsAt: null });
     const response = await mock.api.studentWork.getLiveLesson();
     assert.deepEqual([response.active, response.upcoming], [null, null]);
     assert.ok(mock.store.participants.by("studentId", "usr_polina").some((participant) => mock.store.lessons.get(participant.lessonId)?.kind === "HOMEWORK"));
@@ -355,9 +367,11 @@ describe("studentWork.joinLesson", () => {
     await rejects(mock.api.studentWork.joinLesson("les_dasha_past"), "lessonNotActive", 409);
     assert.equal(mock.ctx.q.participantOf(SOON, "usr_dasha")?.joinedAt, null);
 
-    mock.clock.advance(3 * MINUTE_MS);
-    assert.deepEqual(await mock.api.studentWork.joinLesson(SOON), { joinedAt: iso(3 * MINUTE_MS) });
-    mock.clock.advance(30 * MINUTE_MS);
+    // Open 5 minutes before the start …
+    mock.clock.advance(SOON_OPENS);
+    assert.deepEqual(await mock.api.studentWork.joinLesson(SOON), { joinedAt: iso(SOON_OPENS) });
+    // … and closed 20 minutes after the end.
+    mock.clock.advance(SOON_CLOSES - SOON_OPENS);
     mock.setLocale("en");
     assert.equal((await rejects(mock.api.studentWork.joinLesson(SOON), "lessonNotActive", 409)).message, "The lesson isn't in progress right now.");
 
@@ -384,7 +398,7 @@ describe("studentWork.submitLessonItem", () => {
     const mock = await dashaInLesson({ onFileUploaded: (file) => uploaded.push(file.originalName) });
     const events = recordEvents(mock);
     const progress: number[] = [];
-    const now = iso(3 * MINUTE_MS);
+    const now = iso(SOON_START);
 
     const { submission } = await mock.api.studentWork.submitLessonItem(SOON, dashaItem("401"), [photo(" стр-1.jpg ", 100), photo("стр-2.PNG", 100), photo("стр-3.jpeg", 200, "")], {
       onProgress: (percent) => progress.push(percent),
@@ -402,10 +416,10 @@ describe("studentWork.submitLessonItem", () => {
       ["стр-3.jpeg", "image/jpeg", "usr_dasha"],
     ]);
     assert.deepEqual(uploaded, ["стр-1.jpg", "стр-2.PNG", "стр-3.jpeg"]);
-    // The student reads the own photo; the teacher of the lesson may read it too.
+    // The student reads the own photo; students are shared, so every teacher may read it too.
     assert.ok(mock.ctx.files.lookup(stored[0]!.fileId));
     assert.equal(mock.ctx.files.canRead(mock.ctx.q.user("usr_anna")!, stored[0]!.fileId), true);
-    assert.equal(mock.ctx.files.canRead(mock.ctx.q.user("usr_igor")!, stored[0]!.fileId), false);
+    assert.equal(mock.ctx.files.canRead(mock.ctx.q.user("usr_igor")!, stored[0]!.fileId), true);
 
     // The submission doubles as "I am in class".
     const participant = mock.ctx.q.participantOf(SOON, "usr_dasha");
@@ -413,8 +427,8 @@ describe("studentWork.submitLessonItem", () => {
     assert.deepEqual(events, [{ kind: "lesson-activity", lessonId: SOON, teacherId: "usr_anna", studentId: "usr_dasha" }]);
 
     assert.deepEqual(mock.ctx.jobs.pending(submission.id).map((job) => [job.kind, job.dueAt, job.payload.locale]).sort(), [
-      ["lessonSubmission.begin", T0 + 3 * MINUTE_MS + 1000, "ru"],
-      ["lessonSubmission.finish", T0 + 3 * MINUTE_MS + 8000, "ru"],
+      ["lessonSubmission.begin", T0 + SOON_START + 1000, "ru"],
+      ["lessonSubmission.finish", T0 + SOON_START + 8000, "ru"],
     ]);
     assert.equal(mock.store.limiterBuckets.get("api:lesson-checks|usr_dasha")?.hits, 1);
     assert.equal(budgetHits(mock, "api:lesson-checks:global"), 1);
@@ -433,7 +447,7 @@ describe("studentWork.submitLessonItem", () => {
   it("walks through every auto result and unlocks the extra part (example 4, coverage: lesson.autoResults.walkthrough)", async () => {
     const mock = await dashaInLesson();
     const events = recordEvents(mock);
-    const start = T0 + 3 * MINUTE_MS;
+    const start = T0 + SOON_START;
 
     // Step 1 — 401 (position 0): CORRECT on the first try → SOLVED → GREEN.
     const { submission } = await mock.api.studentWork.submitLessonItem(SOON, dashaItem("401"), [photo()]);
@@ -554,9 +568,10 @@ describe("studentWork.submitLessonItem", () => {
     const badName = await rejects(submit([photo(`${"n".repeat(260)}.png`)]), "uploadBadName", 400);
     assert.deepEqual(badName.params, { max: 255 });
     await rejects(submit([photo("a\nb.jpg")]), "uploadBadName", 400);
-    assert.equal((await rejects(submit([photo("scan.webp", 100, "image/webp")]), "uploadUnsupportedType", 400)).message, "Поддерживаются только PDF, DOCX, PNG и JPG.");
+    assert.equal((await rejects(submit([photo("scan.txt", 100, "text/plain")]), "uploadUnsupportedType", 400)).message, "Файл «scan.txt» не подходит. Прикрепите фото (JPG, PNG, HEIC, WEBP) или PDF.");
     assert.equal((await rejects(submit([photo("scan.jpg", 100, "image/png")]), "uploadUnsupportedType", 400)).message, "Тип файла не соответствует его расширению.");
-    assert.equal((await rejects(submit([photo("scan.pdf", 100, "application/pdf")]), "uploadUnsupportedType", 400)).message, "Можно загружать только фото в формате PNG или JPG.");
+    // A PDF is split into photos on the device; the server never takes one.
+    assert.deepEqual((await rejects(submit([photo("scan.pdf", 100, "application/pdf")]), "uploadUnsupportedType", 400)).params, { name: "scan.pdf" });
 
     // All of that is decided before the item is looked up …
     await rejects(submit([], "li_missing"), "uploadInvalid", 400);
@@ -600,7 +615,7 @@ describe("studentWork.submitLessonItem", () => {
     const mock = await signedIn("dasha@example.com");
     const planned = await rejects(mock.api.studentWork.submitLessonItem(SOON, dashaItem("401"), [photo()]), "lessonNotActive", 409);
     assert.equal(planned.message, "Урок сейчас не идёт — сдать решение нельзя.");
-    mock.clock.advance(33 * MINUTE_MS);
+    mock.clock.advance(SOON_CLOSES);
     await rejects(mock.api.studentWork.submitLessonItem(SOON, dashaItem("401"), [photo()]), "lessonNotActive", 409);
     assert.equal(mock.store.submissions.by("itemId", dashaItem("401")).length, 0);
 
@@ -661,7 +676,7 @@ describe("studentWork.submitLessonItem", () => {
     mock.store.patchSettings({ lessonCheckPerStudentHourlyLimit: 3 });
     await rejects(submit(), "uploadInvalid", 400);
     const limited = await rejects(submit(), "rateLimited", 429);
-    assert.deepEqual([limited.retryAfterSeconds, limited.message], [57 * 60, "Слишком много запросов. Подождите немного и попробуйте снова."]);
+    assert.deepEqual([limited.retryAfterSeconds, limited.message], [50 * 60, "Слишком много запросов. Подождите немного и попробуйте снова."]);
     mock.store.patchSettings({ lessonCheckEnabled: false });
     await rejects(submit(), "rateLimited", 429);
     mock.api.controls.set("checkQueueFull", true);
@@ -676,8 +691,8 @@ describe("studentWork.submitLessonItem", () => {
     const files = mock.store.files.count();
 
     const error = await rejects(mock.api.studentWork.submitLessonItem(SOON, dashaItem("401"), [photo("1.jpg"), photo("2.jpg")]), "rateLimited", 429);
-    // Fixed window aligned to 00:00 UTC: 14 h 57 min from 09:03 UTC.
-    assert.equal(error.retryAfterSeconds, 15 * 3600 - 180);
+    // Fixed window aligned to 00:00 UTC: 14 h 50 min from 09:10 UTC.
+    assert.equal(error.retryAfterSeconds, 15 * 3600 - 600);
     assert.equal(mock.store.submissions.by("itemId", dashaItem("401")).length, 0);
     assert.equal(mock.store.submissionPhotos.count((row) => row.submissionId.startsWith("sub_m")), 0);
     assert.equal(mock.store.files.count(), files);
@@ -685,7 +700,7 @@ describe("studentWork.submitLessonItem", () => {
     assert.equal(mock.store.jobs.count((job) => job.kind.startsWith("lessonSubmission") && job.state === "armed"), 0);
     assert.deepEqual(events, []);
     // The presence stamp belongs to the committed transaction and stays.
-    assert.deepEqual([mock.ctx.q.participantOf(SOON, "usr_dasha")?.joinedAt, mock.ctx.q.participantOf(SOON, "usr_dasha")?.attendance], [iso(3 * MINUTE_MS), "PRESENT"]);
+    assert.deepEqual([mock.ctx.q.participantOf(SOON, "usr_dasha")?.joinedAt, mock.ctx.q.participantOf(SOON, "usr_dasha")?.attendance], [iso(SOON_START), "PRESENT"]);
     // The item is free: once the homework-check budget is reset nothing changes here, but a reset of this bucket does.
     mock.ctx.limits.reset("api:homework-checks:global", "global");
     await rejects(mock.api.studentWork.submitLessonItem(SOON, dashaItem("401"), [photo()]), "rateLimited", 429);
@@ -706,7 +721,7 @@ describe("studentWork.submitLessonItem", () => {
       assert.deepEqual(state.items[0], {
         id: dashaItem("401"),
         result: null,
-        submission: { ...submission, status: "FAILED", errorCode: errorClass, checkedAt: iso(3 * MINUTE_MS + 8000) },
+        submission: { ...submission, status: "FAILED", errorCode: errorClass, checkedAt: iso(SOON_START + 8000) },
         closed: false,
         canSubmit: true,
       }, errorClass);
@@ -767,9 +782,9 @@ describe("studentWork.submitLessonItem", () => {
     assert.deepEqual(mock.store.progressEvents.filter((event) => event.context.itemId === dashaItem("402")).map((event) => event.decision), ["lesson_result_preserved"]);
   });
 
-  it("applies the verdict even when the lesson ended while the check was running", async () => {
+  it("applies the verdict even when the lesson closed while the check was running", async () => {
     const mock = await dashaInLesson();
-    mock.clock.advance(30 * MINUTE_MS - 2000);
+    mock.clock.advance(SOON_CLOSES - SOON_START - 2000);
     await mock.api.studentWork.submitLessonItem(SOON, dashaItem("401"), [photo()]);
     mock.clock.advance(2000);
     // The lesson is over; the pending item is left alone by the finalisation, the others are closed.

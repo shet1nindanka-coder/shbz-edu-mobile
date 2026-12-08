@@ -8,11 +8,18 @@
  * the only column this member writes is `StudentTopicNumberStatus.note`.
  */
 import type { StudentStudyApi } from "@/api/client";
-import type { HomeworkDeadlineSummary, TheoryLibraryResponse } from "@/api/types";
+import type { HomeworkDeadlineSummary, Lesson, LessonParticipant, ScheduleLessonDto, TheoryLibraryResponse } from "@/api/types";
 import { LIMITS } from "@/api/types";
-import { mskToday } from "@/domain/moscow-time";
+import { deriveLessonStatus, deriveScheduledLessonStatus } from "@/domain/lesson-status";
+import { DAY_MS, mskToday } from "@/domain/moscow-time";
+import { resolveSignupState } from "@/domain/open-lesson";
 
 import type { MockContext } from "../context";
+
+/** `findScheduleRows` (lib/open-lessons-data.ts): how far back the schedule reaches and how many rows each half keeps. */
+const SCHEDULE_PAST_WINDOW_MS = 45 * DAY_MS;
+const SCHEDULE_MAX_PAST_LESSONS = 150;
+const SCHEDULE_MAX_UPCOMING_LESSONS = 300;
 
 /** The request body of the note endpoint as the server sees it: the note, or "the `note` key is absent". */
 type NoteBody = { provided: true; note: string } | { provided: false };
@@ -30,7 +37,80 @@ function readNoteBody(value: unknown): NoteBody {
 }
 
 export function createStudentStudy(ctx: MockContext): StudentStudyApi {
-  const { store, errors, auth } = ctx;
+  const { store, errors, auth, q, limits } = ctx;
+
+  const lessonNotFound = () => errors.notFound("lessonNotFound", (dict) => dict.apiCommon.lessonNotFound);
+
+  /** The site reads `lessonId` from the body: an empty one is `400 invalidData`, before the lesson is looked up. */
+  const requireLessonId = (lessonId: unknown): string => {
+    const id = typeof lessonId === "string" ? lessonId.trim() : "";
+    if (!id) throw errors.invalidData((dict) => dict.apiCommon.invalidData);
+    return id;
+  };
+
+  /**
+   * The site's `announceScheduleChange({ lessonId, teacherId, studentIds: [student] })`: `schedule-changed` to every
+   * role, and a `lesson-activity` that reaches the primary leader's board and the student's «Урок» tab.
+   */
+  const announce = (lesson: Lesson, studentId: string): void => {
+    ctx.announceScheduleChange(lesson.id);
+    ctx.emit({ kind: "lesson-activity", lessonId: lesson.id, teacherId: lesson.teacherId, studentId });
+  };
+
+  /** A sign-up row: no items yet, the set counts as composed so the board never shows a running generation. */
+  const readyParticipant = (lessonId: string, studentId: string, now: string): LessonParticipant => ({
+    id: store.nextId("lp"),
+    lessonId,
+    studentId,
+    attendance: "UNKNOWN",
+    speed: null,
+    planParams: null,
+    issuedAssignmentId: null,
+    issuedAt: null,
+    planSummary: null,
+    planGeneratedAt: now,
+    planError: null,
+    joinedAt: null,
+    queueOrder: null,
+    helpedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  /** One row of `getScheduleLessons` for a STUDENT viewer (92 R9: `lead: null`, `canOpenBoard: false`). */
+  const scheduleRow = (lesson: Lesson, studentId: string, now: number): ScheduleLessonDto => {
+    const status = deriveScheduledLessonStatus(lesson, now);
+    const enrolled = q.participantOf(lesson.id, studentId) !== undefined;
+    const taken = store.participants.by("lessonId", lesson.id).length;
+    // A lesson a developer set up for himself has no "teacher leader": his name is not shown.
+    const primary = q.user(lesson.teacherId);
+    const teacherNames = [
+      ...(primary && primary.role === "TEACHER" ? [primary.name] : []),
+      ...q.coTeacherIds(lesson.id).flatMap((id) => {
+        const coTeacher = q.user(id);
+        return coTeacher && id !== lesson.teacherId ? [coTeacher.name] : [];
+      }),
+    ];
+    return {
+      id: lesson.id,
+      title: lesson.title,
+      startsAt: lesson.startsAt ?? "",
+      durationMinutes: lesson.durationMinutes,
+      status,
+      openForWork: deriveLessonStatus(lesson, now) === "ACTIVE",
+      isOpen: lesson.isOpen,
+      hasTeacher: lesson.teacherId !== null,
+      teacherNames,
+      capacity: lesson.capacity,
+      taken,
+      signup: lesson.isOpen
+        ? resolveSignupState({ status, capacity: lesson.capacity, taken, enrolled, joinRequest: q.joinRequestOf(lesson.id, studentId)?.status ?? null })
+        : null,
+      enrolled,
+      lead: null,
+      canOpenBoard: false,
+    };
+  };
 
   return {
     async getHomeworkDeadlines() {
@@ -174,34 +254,144 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
 
     // ───────────────────────────── schedule and open-lesson signups (91-sync-student §3) ─────────────────────────────
 
-    async getSchedule() {
-      auth.requireStudent();
-      // SYNC-TODO(student): own lessons + open lessons with `resolveSignupState`, homework deadlines (91-sync-student §3).
-      throw errors.notImplemented("studentStudy.getSchedule");
+    async getSchedule(opts) {
+      ctx.throwIfAborted(opts?.signal);
+      const student = auth.requireStudent();
+      const now = ctx.now();
+
+      // `findScheduleRows` (lib/open-lessons-data.ts), student: LESSON kind with a time, open OR own. Past and
+      // upcoming are cut separately, otherwise a busy past would push the nearest lessons out of the calendar.
+      const visible = store.lessons
+        .filter((lesson) => lesson.kind === "LESSON" && lesson.startsAt !== null)
+        .filter((lesson) => lesson.isOpen || q.participantOf(lesson.id, student.id) !== undefined)
+        .map((lesson) => ({ lesson, at: Date.parse(lesson.startsAt ?? "") }))
+        .filter((entry) => Number.isFinite(entry.at));
+      const byStart = (left: { lesson: Lesson; at: number }, right: { lesson: Lesson; at: number }) =>
+        left.at - right.at || left.lesson.id.localeCompare(right.lesson.id);
+      const past = visible
+        .filter((entry) => entry.at >= now - SCHEDULE_PAST_WINDOW_MS && entry.at < now)
+        .sort(byStart)
+        .slice(-SCHEDULE_MAX_PAST_LESSONS);
+      const upcoming = visible
+        .filter((entry) => entry.at >= now)
+        .sort(byStart)
+        .slice(0, SCHEDULE_MAX_UPCOMING_LESSONS);
+
+      const lessons = [...past, ...upcoming].map(({ lesson }) => scheduleRow(lesson, student.id, now));
+      return { serverNow: new Date(now).toISOString(), lessons };
     },
 
-    async signUpForLesson() {
-      auth.requireStudent();
-      // SYNC-TODO(student): seat check under the lesson "lock", `LessonParticipant` with `planGeneratedAt`, announceScheduleChange.
-      throw errors.notImplemented("studentStudy.signUpForLesson");
+    async signUpForLesson(lessonId) {
+      const student = auth.requireStudent();
+      limits.enforce("api:lesson-signups");
+      const id = requireLessonId(lessonId);
+      const now = ctx.now();
+
+      // `signUpForOpenLesson`: the site runs it under the lesson row lock; the in-process mock is single-threaded.
+      const lesson = q.lesson(id);
+      if (!lesson || !lesson.isOpen || lesson.kind !== "LESSON" || !lesson.startsAt) throw lessonNotFound();
+      if (q.participantOf(lesson.id, student.id)) return;
+
+      const state = resolveSignupState({
+        status: deriveScheduledLessonStatus(lesson, now),
+        capacity: lesson.capacity,
+        taken: store.participants.by("lessonId", lesson.id).length,
+        enrolled: false,
+        // After the start the sign-up itself is closed (only a request), so requests do not matter here.
+        joinRequest: null,
+      });
+      if (state !== "available") {
+        return state === "full"
+          ? errors.fail({ status: 409, code: "lessonFull", message: (dict) => dict.apiStudent.lessonSignup.full })
+          : errors.fail({ status: 409, code: "signupClosed", message: (dict) => dict.apiStudent.lessonSignup.closed });
+      }
+
+      // The participant is "ready" (`planGeneratedAt`): the leader composes the set on the board before the lesson,
+      // the board must not show «ИИ подбирает…».
+      store.transaction(() => {
+        store.participants.insert(readyParticipant(lesson.id, student.id, ctx.nowIso()));
+      });
+      announce(lesson, student.id);
     },
 
-    async cancelLessonSignup() {
-      auth.requireStudent();
-      // SYNC-TODO(student): before the scheduled start only; announceScheduleChange.
-      throw errors.notImplemented("studentStudy.cancelLessonSignup");
+    async cancelLessonSignup(lessonId) {
+      const student = auth.requireStudent();
+      limits.enforce("api:lesson-signups");
+      const id = requireLessonId(lessonId);
+
+      // `cancelOpenLessonSignup`: an open lesson the student takes part in, before its scheduled start.
+      const lesson = q.lesson(id);
+      if (!lesson || !lesson.isOpen || lesson.kind !== "LESSON") throw lessonNotFound();
+      const participant = q.participantOf(lesson.id, student.id);
+      if (!participant) throw lessonNotFound();
+      if (deriveScheduledLessonStatus(lesson, ctx.now()) !== "PLANNED") {
+        return errors.fail({ status: 409, code: "cancelClosed", message: (dict) => dict.apiStudent.lessonSignup.cancelClosed });
+      }
+
+      // The set the leader already composed for the student goes with the participation (cascade).
+      ctx.cascade.deleteParticipant(participant.id);
+      announce(lesson, student.id);
     },
 
-    async requestToJoinLesson() {
-      auth.requireStudent();
-      // SYNC-TODO(student): `LessonJoinRequest` PENDING while the lesson runs; lesson-activity to the leaders.
-      throw errors.notImplemented("studentStudy.requestToJoinLesson");
+    async requestToJoinLesson(lessonId) {
+      const student = auth.requireStudent();
+      limits.enforce("api:lesson-join-requests");
+      const id = requireLessonId(lessonId);
+      const now = ctx.now();
+
+      // `requestToJoinOpenLesson` (lib/lesson-join-requests.ts).
+      const lesson = q.lesson(id);
+      if (!lesson || !lesson.isOpen || lesson.kind !== "LESSON" || !lesson.startsAt) throw lessonNotFound();
+      // Already a participant (signed up before the start, or already let in): nothing to ask for.
+      if (q.participantOf(lesson.id, student.id)) return;
+
+      const request = q.joinRequestOf(lesson.id, student.id);
+      // An APPROVED request without a participation: the leader removed the student later — the student may ask again.
+      const joinRequest = request && request.status !== "APPROVED" ? request.status : null;
+      const state = resolveSignupState({
+        // By the schedule: before the start the student signs up himself, a request is only for a started lesson.
+        status: deriveScheduledLessonStatus(lesson, now),
+        capacity: lesson.capacity,
+        taken: store.participants.by("lessonId", lesson.id).length,
+        enrolled: false,
+        joinRequest,
+      });
+      if (state === "requested") return;
+      if (state !== "request") {
+        if (state === "full") return errors.fail({ status: 409, code: "lessonFull", message: (dict) => dict.apiStudent.lessonJoinRequest.full });
+        if (state === "declined") return errors.fail({ status: 409, code: "joinDeclined", message: (dict) => dict.apiStudent.lessonJoinRequest.declined });
+        return errors.fail({ status: 409, code: "joinClosed", message: (dict) => dict.apiStudent.lessonJoinRequest.closed });
+      }
+
+      const createdAt = ctx.nowIso();
+      store.transaction(() => {
+        if (request) {
+          store.joinRequests.update(request.id, { status: "PENDING", createdAt, decidedAt: null });
+        } else {
+          store.joinRequests.insert({ id: store.nextId("ljr"), lessonId: lesson.id, studentId: student.id, status: "PENDING", createdAt, decidedAt: null });
+        }
+      });
+      // The leader's board redraws and shows the request.
+      announce(lesson, student.id);
     },
 
-    async withdrawJoinRequest() {
-      auth.requireStudent();
-      // SYNC-TODO(student): deletes a PENDING request, else 409 withdrawNotFound.
-      throw errors.notImplemented("studentStudy.withdrawJoinRequest");
+    async withdrawJoinRequest(lessonId) {
+      const student = auth.requireStudent();
+      limits.enforce("api:lesson-join-requests");
+      const id = requireLessonId(lessonId);
+
+      // `withdrawJoinRequest`: only a request the leader has not decided yet; anything else (a missing or not open
+      // lesson included) is `409 withdrawNotFound`.
+      const lesson = q.lesson(id);
+      const request = lesson && lesson.isOpen ? q.joinRequestOf(lesson.id, student.id) : undefined;
+      if (!lesson || !request || request.status !== "PENDING") {
+        return errors.fail({ status: 409, code: "withdrawNotFound", message: (dict) => dict.apiStudent.lessonJoinRequest.withdrawNotFound });
+      }
+
+      store.transaction(() => {
+        store.joinRequests.delete(request.id);
+      });
+      announce(lesson, student.id);
     },
   };
 }

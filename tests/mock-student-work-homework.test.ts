@@ -144,6 +144,7 @@ describe("studentWork.listHomeworks", () => {
         ["hw_ilya_overdue", 0],
         ["hw_ilya_uncertain", 1],
         ["hw_ilya_today", 2],
+        ["hw_ilya_multi", 2],
         ["hw_ilya_open", 2],
         ["hw_ilya_failed", 2],
         ["hw_ilya_far", 2],
@@ -155,7 +156,7 @@ describe("studentWork.listHomeworks", () => {
 
     const overdue = response.assignments[0]!;
     assert.deepEqual(Object.keys(overdue).sort(), [
-      "attentionRank", "createdAt", "deadlineAt", "id", "latestCheckStatus", "numbers", "orderInTopic", "photosCount",
+      "attentionRank", "createdAt", "deadlineAt", "id", "latestCheckStatus", "mainTopicTitle", "numbers", "orderInTopic", "photosCount",
       "solvedCount", "solvedPercent", "title", "topicId", "topicTitle", "totalNumbers",
     ]);
     assert.deepEqual(
@@ -246,7 +247,9 @@ describe("studentWork.getHomework", () => {
       ["num_305", "305", null, ""],
     ]);
     for (const entry of assignment.numbers) {
-      assert.deepEqual(Object.keys(entry).sort(), ["conditionLatex", "homeworkNumberId", "note", "number", "status"]);
+      assert.deepEqual(Object.keys(entry).sort(), ["conditionLatex", "homeworkNumberId", "note", "number", "status", "topicId", "topicTitle"]);
+      // The number's own topic (the note is keyed by it).
+      assert.equal(entry.topicId, mock.store.numbers.get(entry.homeworkNumberId)?.topicId);
       assert.equal(entry.conditionLatex, mock.store.numbers.get(entry.homeworkNumberId)?.conditionLatex ?? null);
     }
     assert.ok(assignment.numbers.some((entry) => typeof entry.conditionLatex === "string" && entry.conditionLatex.length > 0));
@@ -336,8 +339,8 @@ describe("studentWork.uploadHomeworkPhotos", () => {
 
     assert.equal(result.photosCount, 3);
     assert.deepEqual(result.photos.map((entry) => [entry.originalName, entry.mimeType, entry.createdAt]), [
-      // The name is trimmed; the stored MIME type is the one of the extension.
-      ["стр 1.JPG", "image/jpeg", TEST_T0],
+      // The name is trimmed and the extension lower-cased (`safeSolutionFileName`); the MIME type is the extension's.
+      ["стр 1.jpg", "image/jpeg", TEST_T0],
       ["page-2.jpeg", "image/jpeg", TEST_T0],
       ["page-3.png", "image/png", TEST_T0],
     ]);
@@ -369,7 +372,7 @@ describe("studentWork.uploadHomeworkPhotos", () => {
     // A second call appends: the result carries only the created photos.
     const second = await mock.api.studentWork.uploadHomeworkPhotos("hw_ilya_overdue", [photo("page-4.jpg")]);
     assert.deepEqual([second.photos.length, second.photos[0]?.originalName, second.photosCount], [1, "page-4.jpg", 4]);
-    assert.deepEqual((await mock.api.studentWork.getHomework("hw_ilya_overdue")).assignment.photos.map((entry) => entry.originalName), ["стр 1.JPG", "page-2.jpeg", "page-3.png", "page-4.jpg"]);
+    assert.deepEqual((await mock.api.studentWork.getHomework("hw_ilya_overdue")).assignment.photos.map((entry) => entry.originalName), ["стр 1.jpg", "page-2.jpeg", "page-3.png", "page-4.jpg"]);
   });
 
   it("rejects malformed uploads with the upload classes, in the site's order", async () => {
@@ -387,22 +390,20 @@ describe("studentWork.uploadHomeworkPhotos", () => {
     assert.equal(tooLarge.message, "Суммарный размер фотографий не должен превышать 15 МБ.");
     await rejects(upload([photo("a.jpg", 15 * MIB + 1)]), "uploadTooLarge", 413);
 
-    const emptyName = await rejects(upload([photo("   ")]), "uploadBadName", 400);
-    assert.deepEqual([emptyName.message, emptyName.params], ["Имя файла должно содержать не больше 255 символов.", { max: 255 }]);
     const longName = await rejects(upload([photo(`${"a".repeat(252)}.jpg`)]), "uploadBadName", 400);
-    assert.deepEqual(longName.params, { max: 255 });
+    assert.deepEqual([longName.message, longName.params], ["Имя файла должно содержать не больше 255 символов.", { max: 255 }]);
     const badChars = await rejects(upload([photo("a\u0007b.jpg")]), "uploadBadName", 400);
     assert.deepEqual([badChars.message, badChars.params], ["Имя файла содержит недопустимые символы.", undefined]);
 
-    assert.equal((await rejects(upload([photo("scan.gif", 1000, "image/gif")]), "uploadUnsupportedType", 400)).message, "Поддерживаются только PDF, DOCX, PNG и JPG.");
-    assert.equal((await rejects(upload([photo("scan.heic", 1000, "image/heic")]), "uploadUnsupportedType", 400)).message, "Поддерживаются только PDF, DOCX, PNG и JPG.");
+    // Solution files (lib/solution-photo-format.ts): PNG / JPEG are stored, HEIC / WEBP / GIF… are converted by
+    // the server, anything else is «не подходит» with the file name; a PNG declared as JPEG is still refused.
     assert.equal((await rejects(upload([photo("scan.png", 1000, "image/jpeg")]), "uploadUnsupportedType", 400)).message, "Тип файла не соответствует его расширению.");
-    // A valid PDF / DOCX passes the generic metadata rules and is refused as "not a photo".
-    assert.equal((await rejects(upload([photo("solution.pdf", 1000, "application/pdf")]), "uploadUnsupportedType", 400)).message, "Можно загружать только фото в формате PNG или JPG.");
+    const pdf = await rejects(upload([photo("solution.pdf", 1000, "application/pdf")]), "uploadUnsupportedType", 400);
+    assert.deepEqual([pdf.message, pdf.params], ["Файл «solution.pdf» не подходит. Прикрепите фото (JPG, PNG, HEIC, WEBP) или PDF.", { name: "solution.pdf" }]);
     await rejects(upload([photo("ok.jpg"), photo("solution.docx", 1000, "")]), "uploadUnsupportedType", 400);
 
     mock.setLocale("en");
-    assert.equal((await rejects(upload([photo("solution.pdf", 1000, "application/pdf")]), "uploadUnsupportedType", 400)).message, "Only PNG or JPG photos can be uploaded.");
+    assert.equal((await rejects(upload([photo("solution.pdf", 1000, "application/pdf")]), "uploadUnsupportedType", 400)).message, "“solution.pdf” isn’t supported. Attach a photo (JPG, PNG, HEIC, WEBP) or a PDF.");
     assert.equal((await rejects(upload([photo(`${"a".repeat(300)}.jpg`)]), "uploadBadName", 400)).message, "The file name must be at most 255 characters.");
 
     // Nothing was stored by any of the refused calls.
@@ -422,7 +423,7 @@ describe("studentWork.uploadHomeworkPhotos", () => {
   it("validates the files before it looks the homework up, then answers 404 for a foreign homework", async () => {
     const mock = await ilya();
     await rejects(mock.api.studentWork.uploadHomeworkPhotos("hw_maria_done1", []), "uploadInvalid", 400);
-    await rejects(mock.api.studentWork.uploadHomeworkPhotos("hw_maria_done1", [photo("a.gif")]), "uploadUnsupportedType", 400);
+    await rejects(mock.api.studentWork.uploadHomeworkPhotos("hw_maria_done1", [photo("a.txt", 10, "text/plain")]), "uploadUnsupportedType", 400);
     for (const id of ["hw_maria_done1", "hw_missing"]) {
       const error = await rejects(mock.api.studentWork.uploadHomeworkPhotos(id, [photo()]), "homeworkNotFound", 404);
       assert.equal(error.message, "ДЗ не найдено.");

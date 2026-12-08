@@ -46,10 +46,11 @@ import type {
 import { AI_QUEUES, LIMITS, RETRY_AFTER_SECONDS } from "@/api/types";
 import { allowedPhotoExtensions } from "@/domain/files";
 import { homeworkAttentionRank, sortHomeworksByAttention, type AttentionHomework } from "@/domain/homework-attention";
+import { canRequestHomeworkEdit } from "@/domain/homework-edit";
 import { buildHomeworkPhotoGallery } from "@/domain/homework-photos";
-import { lessonClosesAt } from "@/domain/lesson-status";
+import { deriveLessonStatus, lessonClosesAt, pickOpenLesson } from "@/domain/lesson-status";
 import { LESSON_SUBMISSION_MAX_PHOTOS, canSubmitLessonItem, decideAutoLessonResult, isExtraPartUnlocked, isLessonItemClosed } from "@/domain/lesson-live";
-import { DAY_MS, MINUTE_MS } from "@/domain/moscow-time";
+import { DAY_MS, MINUTE_MS, mskDayKey } from "@/domain/moscow-time";
 import { compareHomeworkNumbers, normalizeHomeworkNumber } from "@/domain/numbers";
 import { classifySolutionCheckError } from "@/domain/solution-check-error-text";
 import { selectCompletedCheckIdsToPrune } from "@/domain/solution-check-history";
@@ -370,6 +371,20 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       })),
       total: gallery.total,
     };
+  };
+
+  /** The newest PENDING join request of the student whose lesson is open for work right now (site `getStudentPendingJoinRequest` + page rule). */
+  const pendingJoinRequest = (studentId: string, now: number): { lessonId: string; title: string } | null => {
+    const pending = store.joinRequests
+      .by("studentId", studentId)
+      .filter((request) => request.status === "PENDING")
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id))
+      .flatMap((request) => {
+        const lesson = q.lesson(request.lessonId);
+        return lesson && lesson.finishedAt === null ? [lesson] : [];
+      })[0];
+    if (!pending || deriveLessonStatus(pending, now) !== "ACTIVE") return null;
+    return { lessonId: pending.id, title: pending.title };
   };
 
   const homeworkView = (assignment: HomeworkAssignment, now: number): HomeworkView => {
@@ -970,6 +985,11 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       }
 
       const owned = q.homework(assignmentId);
+      // A teacher is editing this homework with AI right now (91-sync-student §2.7): verdicts are matched to the
+      // numbers, so a check must not start in the middle of the edit. Before the stale-check cleanup, as on the site.
+      if (owned && owned.studentId === user.id && !canRequestHomeworkEdit(owned.aiEdit, ctx.now())) {
+        return errors.fail({ status: 409, code: "editInProgress", message: (dict) => dict.apiStudent.homeworkChecks.editInProgress });
+      }
       if (owned && owned.studentId === user.id) sweepStaleHomeworkChecks(owned);
       const assignment = ctx.guard.ownHomework(user, assignmentId);
 
@@ -1062,9 +1082,15 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
         .sort((left, right) => left.startsAt - right.startsAt || left.lesson.id.localeCompare(right.lesson.id))
         .slice(0, LIVE_LESSON_CANDIDATES);
 
-      const active = candidates.find((entry) => q.lessonStatus(entry.lesson) === "ACTIVE");
-      // Computed even when a lesson is running.
-      const upcoming = candidates.find((entry) => q.lessonStatus(entry.lesson) === "PLANNED");
+      // Two lessons may be open back to back (one in its after-window, the next one already started):
+      // `pickOpenLesson` prefers the one running by the schedule (91-sync-student §2.2).
+      const openLesson = pickOpenLesson(
+        candidates.map((entry) => entry.lesson),
+        now,
+      );
+      const active = openLesson ? candidates.find((entry) => entry.lesson === openLesson) : undefined;
+      // Not yet inside its 5-minute entry window; computed even when a lesson is running.
+      const upcoming = candidates.find((entry) => deriveLessonStatus(entry.lesson, now) === "PLANNED");
 
       return {
         serverNow: new Date(now).toISOString(),
@@ -1079,8 +1105,9 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
               durationMinutes: upcoming.lesson.durationMinutes,
             }
           : null,
-        // SYNC-TODO(student): the newest PENDING join request of an open lesson (91-sync-student §3.3).
-        pendingJoinRequest: null,
+        // `getStudentPendingJoinRequest`: the newest PENDING request whose lesson was not finished early; the page
+        // shows it only while nothing is active and that lesson is open for work.
+        pendingJoinRequest: active ? null : pendingJoinRequest(user.id, now),
       };
     },
 
@@ -1213,12 +1240,22 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       return { serverNow: ctx.nowIso(), status, items: lessonItemStates(views, status) };
     },
 
-    async downloadHomeworkPdf(assignmentId) {
+    async downloadHomeworkPdf(assignmentId, opts) {
       const user = auth.requireStudent();
-      ctx.guard.ownHomework(user, assignmentId);
-      // SYNC-TODO(student): tasks-only PDF of an own homework (`/student/homeworks/{id}/pdf`, 91-sync-student §2.6);
-      // `format: "html"` fallback after `503 pdfRendererUnavailable`.
-      throw errors.notImplemented("studentWork.downloadHomeworkPdf");
+      limits.enforce("homework-pdf");
+      // `/student/homeworks/{id}/pdf`: the student's own homework, tasks only — the reference answers are never
+      // part of this document. A homework without numbers has nothing to print: 404 like a foreign one.
+      const assignment = ctx.guard.ownHomework(user, assignmentId);
+      if (q.homeworkNumbers(assignment.id).length === 0) throw errors.notFound("homeworkNotFound");
+
+      // `dz-YYYY-MM-DD` by the Moscow day of `createdAt` (the site takes the UTC date — same deliberate deviation as
+      // the lesson handout). `format: "html"` is the print version the app falls back to after `503 pdfRendererUnavailable`.
+      const html = opts?.format === "html";
+      const fileName = `dz-${mskDayKey(assignment.createdAt)}.${html ? "html" : "pdf"}`;
+      // SPEC-GAP: the mock has no own document kinds for a homework yet (`src/mock/assets.ts` is shared); the report
+      // sample (one-page PDF) and the handout print page stand in for the tasks PDF and its print version.
+      const uri = await ctx.documents.download(html ? "lessonPrint" : "studentReport", fileName);
+      return { uri, fileName };
     },
   };
 }
