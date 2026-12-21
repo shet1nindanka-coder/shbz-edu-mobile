@@ -8,7 +8,7 @@ import { useI18n } from '@/i18n';
 import { format } from '@/lib/i18n';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Avatar, Button, Icon, ListCard, ListRow, LoadingState, Notice, Screen, Segmented, Text, TextField } from '@/ui';
+import { Avatar, Button, Icon, ListCard, ListRow, LoadingState, Notice, Screen, SectionCaption, Segmented, Text, TextField } from '@/ui';
 
 import { TARGET_SEARCH_DELAY_MS, targetQuery, type TargetState } from './new-lesson-logic';
 
@@ -22,7 +22,7 @@ export type TargetChooserProps = {
 };
 
 /**
- * Whom the lesson is for (docs/spec/05-teacher-lessons-plans.md §1.2.a): the students of the platform, scaled
+ * «Выберите ученика» (docs/spec/05-teacher-lessons-plans.md §1.2.a, 93-sync-lessons §2.5.2): the students of the platform, scaled
  * the site's way — the teacher's «Избранные» first, «Все ученики» on the second tab, anyone found by name or
  * login; 30 at a time with «Показать ещё». A developer has no favorites and sees everyone.
  */
@@ -94,6 +94,7 @@ export function TargetChooser({ header, onPick }: TargetChooserProps) {
         />
       ) : null}
       <View style={styles.section} testID="lesson-targets-list">
+        <SectionCaption>{dict.planner.lessonNew.forStudent}</SectionCaption>
         {data.students.length > 0 ? (
           <ListCard>
             {data.students.map((student, index) => (

@@ -1,0 +1,272 @@
+import { Linking, View } from 'react-native';
+
+import type { ServerMetricKey, ServerMonitorView } from '@/api/types';
+import { format, useI18n } from '@/i18n';
+import { Hint } from '@/providers';
+import { makeStyles, useTheme } from '@/theme';
+import { BottomSheet, Chip, Text, TextButton } from '@/ui';
+
+import { shortDateTime } from './logic';
+import { slotColor } from './server-availability-strip';
+import {
+  availabilityNodesText,
+  availabilityStatusOf,
+  availabilityTone,
+  failedNodesText,
+  incidentRows,
+  lastPointTip,
+  metricTiles,
+  metricValueText,
+  seriesSummary,
+  stripCountsText,
+  stripSlotRows,
+  telegramStateOf,
+  telegramTone,
+  type AttentionTone,
+  type MonitorPeriod,
+} from './server-monitor-logic';
+
+/** What a tap in the «Сервер» block opened. */
+export type ServerSheet =
+  | { kind: 'availability' }
+  | { kind: 'telegram' }
+  | { kind: 'metric'; key: ServerMetricKey }
+  | { kind: 'strip' }
+  | { kind: 'incident'; key: string };
+
+export type ServerMonitorSheetProps = {
+  view: ServerMonitorView;
+  period: MonitorPeriod;
+  sheet: ServerSheet | null;
+  onClose: () => void;
+};
+
+/**
+ * The details behind one element of the «Сервер» block (93-sync-developer §3.5.2): what the site shows in its
+ * tiles and hover tips does not fit a phone row, so a tap opens it here — the check's nodes, error and failed
+ * nodes; the Telegram deliveries; a metric's hint with its minimum, maximum and last point; the list of the
+ * strip's slots; an incident's whole line. Explanations stay inside `<Hint>`.
+ */
+export function ServerMonitorSheet({ view, period, sheet, onClose }: ServerMonitorSheetProps) {
+  const { dict, m, locale, zone } = useI18n();
+  const t = dict.planner.devPanel.status.server;
+  const title =
+    sheet === null
+      ? undefined
+      : sheet.kind === 'availability'
+        ? t.availability
+        : sheet.kind === 'telegram'
+          ? t.telegram
+          : sheet.kind === 'metric'
+            ? t.metrics[sheet.key].label
+            : sheet.kind === 'strip'
+              ? m.developer.server.stripSheetTitle
+              : incidentRows(view, t, locale, zone).find((row) => row.key === sheet.key)?.title;
+
+  return (
+    <BottomSheet visible={sheet !== null} onClose={onClose} closeLabel={m.common.actions.close} title={title} testID="server-sheet">
+      {sheet ? <SheetBody view={view} period={period} sheet={sheet} /> : null}
+    </BottomSheet>
+  );
+}
+
+function SheetBody({ view, period, sheet }: { view: ServerMonitorView; period: MonitorPeriod; sheet: ServerSheet }) {
+  switch (sheet.kind) {
+    case 'availability':
+      return <AvailabilityBody view={view} />;
+    case 'telegram':
+      return <TelegramBody view={view} />;
+    case 'metric':
+      return <MetricBody view={view} period={period} metric={sheet.key} />;
+    case 'strip':
+      return <StripBody view={view} period={period} />;
+    case 'incident':
+      return <IncidentBody view={view} incidentKey={sheet.key} />;
+  }
+}
+
+/** The state in words; coloured only when it needs attention. */
+function StateLine({ label, tone }: { label: string; tone: AttentionTone | null }) {
+  return tone ? <Chip label={label} tone={tone} /> : <Text variant="bodyStrong">{label}</Text>;
+}
+
+function Line({ children, color = 'textMuted' }: { children: string; color?: 'textMuted' | 'textStrong' | 'redText' }) {
+  return (
+    <Text variant="small" color={color} tabular selectable>
+      {children}
+    </Text>
+  );
+}
+
+function AvailabilityBody({ view }: { view: ServerMonitorView }) {
+  const styles = useStyles();
+  const { dict, locale, zone } = useI18n();
+  const t = dict.planner.devPanel.status.server;
+  const status = availabilityStatusOf(view.availability);
+  const check = view.availability.latest;
+  const now = Date.parse(view.now);
+  const report = check?.reportUrl ?? null;
+  return (
+    <View style={styles.body} testID="server-sheet-availability">
+      <StateLine label={t.statuses[status]} tone={availabilityTone(status)} />
+      {status === 'off' ? (
+        <Hint>
+          <Line>{t.availabilityOffHint}</Line>
+        </Hint>
+      ) : null}
+      {status === 'none' ? (
+        <Hint>
+          <Line>{t.availabilityNoneHint}</Line>
+        </Hint>
+      ) : null}
+      {check ? (
+        <>
+          {availabilityNodesText(check, t) ? <Line color="textStrong">{availabilityNodesText(check, t) ?? ''}</Line> : null}
+          {check.error ? <Line color="redText">{format(t.availabilityError, { error: check.error })}</Line> : null}
+          {failedNodesText(check, t) ? <Line>{failedNodesText(check, t) ?? ''}</Line> : null}
+          <Line>
+            {[
+              format(t.availabilityAt, { time: shortDateTime(check.at, now, locale, zone) }),
+              check.avgMs !== null ? format(t.availabilityAvg, { ms: check.avgMs }) : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </Line>
+          {/* The mock never has a report (check-host is not called); a real server gives its link. */}
+          {report ? <TextButton label={t.availabilityReport} onPress={() => void Linking.openURL(report)} testID="server-sheet-report" /> : null}
+        </>
+      ) : null}
+    </View>
+  );
+}
+
+function TelegramBody({ view }: { view: ServerMonitorView }) {
+  const styles = useStyles();
+  const { dict, locale, zone } = useI18n();
+  const t = dict.planner.devPanel.status.server;
+  const telegram = view.telegram;
+  const state = telegramStateOf(telegram);
+  const now = Date.parse(view.now);
+  return (
+    <View style={styles.body} testID="server-sheet-telegram">
+      <StateLine label={t.telegramStates[state]} tone={telegramTone(state)} />
+      {telegram.lastSuccess ? (
+        <Line>
+          {format(t.telegramLastOk, {
+            time: shortDateTime(telegram.lastSuccess.at, now, locale, zone),
+            route: t.telegramRoutes[telegram.lastSuccess.route],
+          })}
+        </Line>
+      ) : null}
+      {telegram.lastFailure ? (
+        <Line color={state === 'failing' ? 'redText' : 'textMuted'}>
+          {format(t.telegramLastFail, { time: shortDateTime(telegram.lastFailure.at, now, locale, zone), error: telegram.lastFailure.error })}
+        </Line>
+      ) : null}
+      {telegram.configured ? (
+        <Hint>
+          <Line>{t.telegramSince}</Line>
+        </Hint>
+      ) : null}
+    </View>
+  );
+}
+
+function MetricBody({ view, period, metric }: { view: ServerMonitorView; period: MonitorPeriod; metric: ServerMetricKey }) {
+  const styles = useStyles();
+  const { dict, m, locale, zone } = useI18n();
+  const t = dict.planner.devPanel.status.server;
+  const latest = view.latest;
+  const tile = latest ? metricTiles(latest, t, locale).find((item) => item.key === metric) : undefined;
+  const window = view.periods[period];
+  const values = window.series[metric];
+  const summary = seriesSummary(values);
+  const tip = lastPointTip(metric, period, window, values, t, Date.parse(view.now), locale, zone);
+  const value = (raw: number) => metricValueText(metric, raw, t, locale);
+  return (
+    <View style={styles.body} testID={`server-sheet-metric-${metric}`}>
+      {tile ? (
+        <View style={styles.head}>
+          <Text variant="miniStat" tabular>
+            {tile.value}
+          </Text>
+          <Line>{tile.hint}</Line>
+        </View>
+      ) : null}
+      {summary ? (
+        <View style={styles.pairs}>
+          <Pair label={m.developer.server.min} value={value(summary.min)} />
+          <Pair label={m.developer.server.max} value={value(summary.max)} />
+          <Pair label={m.developer.server.last} value={tip ?? value(summary.last)} />
+        </View>
+      ) : (
+        <Line>{t.sparkEmpty}</Line>
+      )}
+    </View>
+  );
+}
+
+function Pair({ label, value }: { label: string; value: string }) {
+  const styles = useStyles();
+  return (
+    <View style={styles.pair} accessible accessibilityLabel={`${label}: ${value}`}>
+      <Text variant="small" color="textMuted">
+        {label}
+      </Text>
+      <Text variant="bodyStrong" tabular style={styles.pairValue}>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+function StripBody({ view, period }: { view: ServerMonitorView; period: MonitorPeriod }) {
+  const styles = useStyles();
+  const theme = useTheme();
+  const { dict, locale, zone } = useI18n();
+  const t = dict.planner.devPanel.status.server;
+  const slots = view.periods[period];
+  const rows = stripSlotRows(period, slots, t, Date.parse(view.now), locale, zone);
+  return (
+    <View style={styles.body} testID="server-sheet-strip">
+      <Hint>
+        <Line>{t.stripTitle}</Line>
+      </Hint>
+      <Line color="textStrong">{stripCountsText(slots.availability, t)}</Line>
+      {rows.map((row) => (
+        <View key={row.index} style={styles.slotRow}>
+          <View style={[styles.dot, { backgroundColor: slotColor(row.status, theme) }, row.status === 'UNKNOWN' ? styles.faded : null]} />
+          <Text variant="small" tabular style={styles.slotText}>
+            {row.text}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function IncidentBody({ view, incidentKey }: { view: ServerMonitorView; incidentKey: string }) {
+  const styles = useStyles();
+  const { dict, locale, zone } = useI18n();
+  const t = dict.planner.devPanel.status.server;
+  const row = incidentRows(view, t, locale, zone).find((item) => item.key === incidentKey);
+  if (!row) return null;
+  return (
+    <View style={styles.body} testID="server-sheet-incident">
+      <Line color="textStrong">{[row.caption, row.duration].filter(Boolean).join(' · ')}</Line>
+      {row.hint ? <Line>{row.hint}</Line> : null}
+    </View>
+  );
+}
+
+const useStyles = makeStyles((t) => ({
+  body: { gap: t.space.sm, alignItems: 'flex-start' },
+  head: { gap: t.space.xxs },
+  pairs: { alignSelf: 'stretch', gap: t.space.xs },
+  pair: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: t.space.md },
+  pairValue: { flexShrink: 1, textAlign: 'right' },
+  slotRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs, alignSelf: 'stretch' },
+  dot: { width: t.space.xs, height: t.space.xs, borderRadius: t.radii.full },
+  faded: { opacity: 0.45 },
+  slotText: { flex: 1 },
+}));

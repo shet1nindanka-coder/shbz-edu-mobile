@@ -136,6 +136,26 @@ test("PANEL_ACTION_ROWS: every panel action once, in the site's order; only rese
     assert.equal(typeof ru.actions[row.label], "string");
     assert.equal(row.hint, `${row.label}Hint`);
   }
+  // The site's icons; the two new actions (availability, Telegram) after «Сбросить кэши» (93-sync-developer C2).
+  assert.deepEqual(
+    PANEL_ACTION_ROWS.map((row) => [row.action, row.icon]),
+    [
+      ["test-ai", "activity"],
+      ["run-retention", "trash"],
+      ["reset-ai-budget", "refresh"],
+      ["unfreeze-checks", "play"],
+      ["flush-caches", "refresh"],
+      ["check-availability", "activity"],
+      ["test-telegram", "send"],
+    ],
+  );
+  assert.deepEqual(
+    PANEL_ACTION_ROWS.slice(-2).map((row) => [row.label, ru.actions[row.label]]),
+    [
+      ["checkAvailability", "Проверить доступность сейчас"],
+      ["testTelegram", "Тестовое сообщение в Telegram"],
+    ],
+  );
 });
 
 const students = [

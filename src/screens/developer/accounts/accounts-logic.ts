@@ -1,9 +1,10 @@
-// Pure rules of the developer's accounts screen (91-sync-developer.md C1–C3, §3.1; the site's
-// `AccountListToolbar` and `/developer/accounts`): the list state ⇄ `listAccounts` query, the groups of the
-// «что показано» sheet, the removable chips, the caption of a teacher row, and when the create form may be
-// sent. The server filters, sorts and slices; these only decide what the screen asks for and shows.
-// No React, no React Native — unit-tested in tests/accounts-logic.test.ts.
-import type { AccountListQuery, AccountListRole, AccountTeacherRow, Locale } from '@/api/types';
+// Pure rules of the developer's accounts screen (91-sync-developer.md C1–C3, §3.1; 93-sync-developer C4; the
+// site's `AccountListToolbar` and `/developer/accounts`): the list state ⇄ `listAccounts` query, the groups of
+// the «что показано» sheet (the tab, the students' scope — his favorites or everyone —, the tab's filters, the
+// order), the removable chips, the trigger's label, the empty texts, the caption of a teacher row, and when
+// the create form may be sent. The server resolves the scope, filters, sorts and slices; these only decide
+// what the screen asks for and shows. No React, no React Native — unit-tested in tests/accounts-logic.test.ts.
+import type { AccountListQuery, AccountListRole, AccountTeacherRow, Locale, StudentListScope } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
 import { STUDENT_LIST_MAX, STUDENT_LIST_STEP } from '@/domain/student-list';
 import type { DisplayZone } from '@/domain/time-zone';
@@ -16,9 +17,11 @@ type StudentsDict = Dictionary['students'];
 
 export type AccountPresence = 'has' | 'none';
 
-/** What the list shows: the site's `?role=&q=&activity=&hw=&lessons=&sort=&show=`, kept by the screen. */
+/** What the list shows: the site's `?role=&scope=&q=&activity=&hw=&lessons=&sort=&show=`, kept by the screen. */
 export type AccountListState = {
   role: AccountListRole;
+  /** Students only; null — the server's default (his favorites while he has any, else everyone). */
+  scope: StudentListScope | null;
   /** As typed; the server trims and normalises it. */
   q: string;
   /** Students only. */
@@ -33,6 +36,7 @@ export type AccountListState = {
 
 export const INITIAL_ACCOUNT_LIST: AccountListState = {
   role: 'students',
+  scope: null,
   q: '',
   activity: null,
   hw: null,
@@ -41,12 +45,21 @@ export const INITIAL_ACCOUNT_LIST: AccountListState = {
   show: STUDENT_LIST_STEP,
 };
 
+/**
+ * The state the screen opens with: `?activity=inactive` (the «ушедшие» link of the statistics) starts the
+ * students' tab with that filter. Like the site's link it names no scope: the server's default applies.
+ */
+export function initialAccountList(params: { activity?: 'inactive' } = {}): AccountListState {
+  return params.activity === 'inactive' ? { ...INITIAL_ACCOUNT_LIST, activity: 'inactive' } : INITIAL_ACCOUNT_LIST;
+}
+
 /** The request of the list; defaults are left out, the other tab's filters are never sent. */
 export function toAccountListQuery(state: AccountListState): AccountListQuery {
   const query: AccountListQuery = { role: state.role };
   const q = state.q.trim();
   if (q) query.q = q;
   if (state.role === 'students') {
+    if (state.scope) query.scope = state.scope;
     if (state.activity) query.activity = state.activity;
     if (state.hw) query.hw = state.hw;
   } else if (state.lessons) {
@@ -63,7 +76,7 @@ export function toAccountListQuery(state: AccountListState): AccountListQuery {
  */
 export function withRole(state: AccountListState, role: AccountListRole): AccountListState {
   if (role === state.role) return state;
-  return { ...state, role, activity: null, hw: null, lessons: null, show: STUDENT_LIST_STEP };
+  return { ...state, role, scope: null, activity: null, hw: null, lessons: null, show: STUDENT_LIST_STEP };
 }
 
 /** A new query starts from the first portion; the tab and the filters stay. */
@@ -71,8 +84,8 @@ export function withQuery(state: AccountListState, q: string): AccountListState 
   return q === state.q ? state : { ...state, q, show: STUDENT_LIST_STEP };
 }
 
-/** Keys of the sheet's groups (= the site's address parameters). */
-export type AccountGroupKey = 'role' | 'activity' | 'hw' | 'lessons' | 'sort';
+/** Keys of the sheet's groups (= the site's address parameters); `q` is cleared by the scope group. */
+export type AccountGroupKey = 'role' | 'scope' | 'q' | 'activity' | 'hw' | 'lessons' | 'sort';
 
 function presence(value: string): AccountPresence | null {
   return value === 'has' || value === 'none' ? value : null;
@@ -83,6 +96,10 @@ export function withChoice(state: AccountListState, key: string, value: string):
   switch (key as AccountGroupKey) {
     case 'role':
       return withRole(state, value === 'teachers' ? 'teachers' : 'students');
+    case 'scope':
+      return { ...state, scope: value === 'all' || value === 'favorites' ? value : null, show: STUDENT_LIST_STEP };
+    case 'q':
+      return withQuery(state, value);
     case 'activity':
       return { ...state, activity: value === 'active' || value === 'inactive' ? value : null, show: STUDENT_LIST_STEP };
     case 'hw':
@@ -107,8 +124,20 @@ export function withoutFilters(state: AccountListState): AccountListState {
   return { ...state, activity: null, hw: null, lessons: null, sort: 'name', show: STUDENT_LIST_STEP };
 }
 
-/** Groups of the «Какие аккаунты показаны» sheet, in the site's order: the tab, the tab's filters, the order. */
-export function accountGroups(state: AccountListState, counts: Record<AccountListRole, number> | null, t: StudentsDict): ToolbarGroup[] {
+export type AccountCounts = { students: number; teachers: number; favorites: number };
+
+/**
+ * Groups of the «Какие аккаунты показаны» sheet, in the site's order: the tab (it also drops the scope), the
+ * students' scope («★ Избранные · N» / «Все ученики»; it drops the search, and no option is lit while a search
+ * covers everyone), the tab's filters, the order. `resolvedScope` is the page's answer (the server's default
+ * when nothing was picked).
+ */
+export function accountGroups(
+  state: AccountListState,
+  counts: AccountCounts | null,
+  t: StudentsDict,
+  resolvedScope: StudentListScope | null = null,
+): ToolbarGroup[] {
   const bar = t.toolbar;
   const d = t.directory;
   const groups: ToolbarGroup[] = [
@@ -118,6 +147,7 @@ export function accountGroups(state: AccountListState, counts: Record<AccountLis
       value: state.role,
       defaultValue: 'students',
       chip: false,
+      clears: ['scope'],
       options: [
         { value: 'students', label: d.students, count: counts?.students },
         { value: 'teachers', label: d.teachers, count: counts?.teachers },
@@ -125,6 +155,18 @@ export function accountGroups(state: AccountListState, counts: Record<AccountLis
     },
   ];
   if (state.role === 'students') {
+    groups.push({
+      key: 'scope',
+      legend: d.studentsScope,
+      value: state.scope ?? resolvedScope ?? 'favorites',
+      chip: false,
+      noneActive: Boolean(state.q.trim()),
+      clears: ['q'],
+      options: [
+        { value: 'favorites', label: `★ ${t.scope.favorites}`, count: counts?.favorites },
+        { value: 'all', label: t.scope.all, count: counts?.students },
+      ],
+    });
     groups.push(
       {
         key: 'activity',
@@ -175,6 +217,28 @@ export function accountGroups(state: AccountListState, counts: Record<AccountLis
 /** Removable chips under the toolbar: every filter of the tab that differs from its default. */
 export function accountChips(state: AccountListState, t: StudentsDict): ToolbarChip[] {
   return chipsOf(accountGroups(state, null, t));
+}
+
+/** The label of the sheet's trigger: «★ Избранные» on the favorites without a search, else the tab's name. */
+export function accountTriggerLabel(state: AccountListState, resolvedScope: StudentListScope | null, t: StudentsDict): string {
+  if (state.role === 'teachers') return t.directory.teachers;
+  const scope = state.scope ?? resolvedScope;
+  return !state.q.trim() && scope === 'favorites' ? `★ ${t.scope.favorites}` : t.directory.students;
+}
+
+/**
+ * The empty favorites of the students' tab (no search, no filter): the site's «В избранном пока никого» with
+ * its hint; null in every other case (the screen's own empty texts).
+ */
+export function favoritesEmpty(
+  state: AccountListState,
+  resolvedScope: StudentListScope | null,
+  filtered: boolean,
+  t: StudentsDict,
+): { title: string; hint: string } | null {
+  if (state.role !== 'students' || state.q.trim() || filtered) return null;
+  if ((state.scope ?? resolvedScope) !== 'favorites') return null;
+  return { title: t.scope.favoritesEmptyTitle, hint: t.scope.favoritesEmptyHint };
 }
 
 /** The chip's × resets its one filter. */

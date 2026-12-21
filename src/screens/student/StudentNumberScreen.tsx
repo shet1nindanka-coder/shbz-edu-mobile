@@ -5,7 +5,7 @@ import type { ScrollViewInstance } from 'react-native';
 import { hasErrorCode, qk, useApi } from '@/api';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { format, useI18n } from '@/i18n';
-import { useRefetchOnFocus } from '@/navigation';
+import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import type { ScreenParams } from '@/navigation';
 import { DetailAppBar, NotFoundScreen } from '@/screens/shell';
 import { usePullRefresh } from '@/services/query';
@@ -23,14 +23,16 @@ export type StudentNumberScreenProps = ScreenParams['student.number'];
 const KEYBOARD_SETTLE_MS = 250;
 
 /**
- * `student.number` — «Номер {number}» (docs/spec/02-student-study.md S3): one problem with its statement,
- * the student's own status (read-only) and the personal note. Reached only from the number search; the
- * recorded and the normalised spelling open the same card (`010203` = `10203`).
+ * `student.number` — «Номер {number}» (docs/spec/02-student-study.md S3, 93-sync-student §2.6): one problem
+ * with its statement (or the way to its topic's tasks PDF), the student's own status (read-only) and the
+ * personal note. Reached from the number search and from «Мой прогресс»; the recorded and the normalised
+ * spelling open the same card (`010203` = `10203`).
  */
 export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
   const styles = useStyles();
   const api = useApi();
   const { dict, m } = useI18n();
+  const navigation = useAppNavigation();
   const scroll = useRef<ScrollViewInstance>(null);
   const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -63,8 +65,9 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
     <Screen
       testID="student-number-screen"
       header={
-        // The title carries the RECORDED spelling once it is known; the eyebrow is the topic.
-        <DetailAppBar title={format(dict.student.number.title, { number: data?.number.number ?? number })} subtitle={data?.topic.title} backTitle={m.shell.tabs.homeworks} />
+        // The title carries the RECORDED spelling once it is known; the eyebrow is the topic. The page is
+        // reached from the search, «Мой прогресс» and a homework: «Назад» names no section (93 §2.6).
+        <DetailAppBar title={format(dict.student.number.title, { number: data?.number.number ?? number })} subtitle={data?.topic.title} backTitle={m.common.back} />
       }
       scrollRef={scroll}
       refreshing={refreshing}
@@ -73,7 +76,14 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
       {data ? (
         <>
           {detail.isError ? <RefreshError error={detail.error} testID="number-refresh-error" style={styles.notice} /> : null}
-          <NumberCard detail={data} onNoteFocus={revealNote} />
+          <NumberCard
+            detail={data}
+            onNoteFocus={revealNote}
+            onOpenTasks={() => {
+              const file = data.topic.tasksFile;
+              if (file) navigation.openFiles([{ id: file.id, originalName: file.originalName, mimeType: file.mimeType, size: file.size }], { title: data.topic.title });
+            }}
+          />
         </>
       ) : isLoadFailed(detail) ? (
         <LoadFailure query={detail} home testID="number-error" />

@@ -24,8 +24,10 @@ import {
   patchParticipant,
   replaceParticipantItems,
   setIdsOf,
+  shownAttendance,
+  type PendingAttendance,
   type PendingResults,
-  withNumber,
+  withNumbers,
   withoutJoinRequest,
   withoutNumber,
   type SetIds,
@@ -288,10 +290,12 @@ export function useLessonBoard(lessonId: string) {
     mutateSet({ participantId: undo.participantId, ids: undo.previous });
   }, [undo, clearUndo, mutateSet]);
 
-  const addNumber = useCallback(
-    (participant: LessonBoardParticipant, homeworkNumberId: string, toExtra: boolean) => {
+  /** «+ Добавить номер»: the picked numbers go to the end of the chosen part; the whole set is saved. */
+  const addNumbers = useCallback(
+    (participant: LessonBoardParticipant, homeworkNumberIds: readonly string[], toExtra: boolean) => {
+      if (homeworkNumberIds.length === 0) return;
       clearUndo();
-      mutateSet({ participantId: participant.id, ids: withNumber(setIdsOf(participant.items), homeworkNumberId, toExtra) });
+      mutateSet({ participantId: participant.id, ids: withNumbers(setIdsOf(participant.items), homeworkNumberIds, toExtra) });
     },
     [clearUndo, mutateSet],
   );
@@ -319,12 +323,28 @@ export function useLessonBoard(lessonId: string) {
     onSettled: (_result, _error, input) => setBusyFor(input.participantId, null),
   });
 
+  // A fresh click wins over a board read that left before it was saved (93-sync-lessons §2.7.4): every mark
+  // emits an event and the board is re-read, and that read used to switch the chip back.
+  const [pendingAttendance, setPendingAttendance] = useState<Record<string, PendingAttendance>>({});
+  const attendanceOf = useCallback(
+    (participant: Pick<LessonBoardParticipant, 'id' | 'attendance'>) => shownAttendance(participant.attendance, pendingAttendance[participant.id], deviceNow),
+    [pendingAttendance, deviceNow],
+  );
+  const forgetPendingAttendance = (participantId: string) =>
+    setPendingAttendance((current) => {
+      if (!(participantId in current)) return current;
+      const next = { ...current };
+      delete next[participantId];
+      return next;
+    });
+
   // The attendance chip cycles at once; a refused mark goes back and says so.
   const attendance = useMutation({
     mutationFn: (input: { participantId: string; value: AttendanceStatus; previous: AttendanceStatus }) =>
       api.planner.setAttendance(lessonId, input.participantId, input.value),
     onMutate: (input) => {
       setNotice(null);
+      setPendingAttendance((current) => ({ ...current, [input.participantId]: { value: input.value, since: Date.now() } }));
       patchBoard((current) => patchParticipant(current, input.participantId, { attendance: input.value }));
     },
     onSuccess: (saved, input) => {
@@ -332,6 +352,7 @@ export function useLessonBoard(lessonId: string) {
       void queryClient.invalidateQueries({ queryKey: qk('teacherStudents') });
     },
     onError: (error, input) => {
+      forgetPendingAttendance(input.participantId);
       patchBoard((current) => patchParticipant(current, input.participantId, { attendance: input.previous }));
       setNotice({ tone: 'error', text: errorText(error, m.planner.lessonBoard.attendanceFailed) });
     },
@@ -452,6 +473,22 @@ export function useLessonBoard(lessonId: string) {
     },
   });
 
+  // «Отказаться» of a co-leader before the start (93-sync-lessons §2.7.5): the lesson stays with the other
+  // leaders, this teacher no longer sees its board — he is taken to the schedule.
+  const leave = useMutation({
+    mutationFn: () => api.planner.releaseLessonLead(lessonId),
+    onMutate: () => setNotice(null),
+    onSuccess: () => {
+      invalidateAround();
+      if (stillHere()) navigation.replace({ screen: 'planner.schedule' });
+    },
+    onError: (error) => {
+      lessonWait.note(error);
+      // `releaseClosed` (the lesson has started meanwhile), `lessonNotFound`, `leadFailed`.
+      fail(error, t.manage.leaveFailed);
+    },
+  });
+
   const remove = useMutation({
     mutationFn: () => api.planner.deleteLesson(lessonId),
     onMutate: () => setNotice(null),
@@ -464,6 +501,8 @@ export function useLessonBoard(lessonId: string) {
     },
     onError: (error) => {
       lessonWait.note(error);
+      // `403 deleteOnlyPrimary` (the «Управление» of the read was stale): its message, and the board is
+      // re-read, so the menu offers what this teacher may really do.
       fail(error, t.deleteFailed);
     },
   });
@@ -485,15 +524,18 @@ export function useLessonBoard(lessonId: string) {
     undoRemoval,
     waits: { plan: planWait, items: itemsWait, result: resultWait, lesson: lessonWait },
     removeItem,
-    addNumber,
+    addNumbers,
     /** Without `params` — «Повторить» of a failed plan; with them — the AI pick form of the student's card. */
     regenerate: (participantId: string, params?: ParticipantPlanRequest) => regenerate.mutate({ participantId, params }),
     attendance,
+    /** The mark the chip shows: the server's, or a fresh click the server has not confirmed yet. */
+    attendanceOf,
     decideJoin,
     leaders,
     markResult: (participantId: string, itemId: string, result: LessonItemResult | null) => markResult.mutate({ participantId, itemId, result }),
     schedule,
     finish,
+    leave,
     remove,
   };
 }

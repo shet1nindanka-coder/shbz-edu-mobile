@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import type { TeacherHomeworkAssignment } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { ProgressBar, Text } from '@/ui';
+import { Badge, ProgressBar, Text } from '@/ui';
 
 import { HomeworkActions, HomeworkAiEditStatus, HomeworkDeadline, HomeworkStats } from './homework-head';
 import { ReviewHomework, type ReviewHomeworkProps } from './review-homework';
@@ -34,9 +34,12 @@ export function ReviewAssignmentPanel({ assignment, now, aiEditAvailable, onCanc
     <View style={styles.panel} testID={`review-assignment-${assignment.id}`}>
       <View style={styles.row}>
         <View style={styles.texts}>
-          <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={2}>
-            {summary.title}
-          </Text>
+          <View style={styles.titleRow}>
+            <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={2} style={styles.title}>
+              {summary.title}
+            </Text>
+            {summary.completed ? <Badge label={dict.students.review.completed} tone="GREEN" /> : null}
+          </View>
           {summary.meta ? (
             <Text variant="small" color="textMuted">
               {summary.meta}
@@ -68,4 +71,6 @@ const useStyles = makeStyles((t) => ({
   panel: { gap: t.space.lg },
   row: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: t.space.md },
   texts: { flex: 1, minWidth: 200, gap: t.space.xxxs },
+  titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm },
+  title: { flexShrink: 1 },
 }));

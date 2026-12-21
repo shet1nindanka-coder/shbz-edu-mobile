@@ -20,7 +20,7 @@ import {
   patchItemResult,
   patchLessonItems,
   planSettled,
-  setWithNumber,
+  setWithNumbers,
   setWithoutNumber,
   syncPendingSince,
   type LessonItem,
@@ -252,8 +252,8 @@ export function useStudentLessons(studentId: string) {
     markResult: (lesson: TeacherStudentLesson, item: LessonItem, value: LessonItemResult | null) => result.mutate({ lesson, item, result: value }),
     removeItem: (lesson: TeacherStudentLesson, item: LessonItem) =>
       saveItems(lesson, setWithoutNumber(lessonSetIds(lesson.items), item.homeworkNumberId)),
-    addNumber: (lesson: TeacherStudentLesson, homeworkNumberId: string, toExtra: boolean) =>
-      saveItems(lesson, setWithNumber(lessonSetIds(lesson.items), homeworkNumberId, toExtra)),
+    addNumbers: (lesson: TeacherStudentLesson, homeworkNumberIds: readonly string[], toExtra: boolean) =>
+      saveItems(lesson, setWithNumbers(lessonSetIds(lesson.items), homeworkNumberIds, toExtra)),
     regenerate: (lesson: TeacherStudentLesson) => regenerate.mutate(lesson),
     dismissError: (lessonId: string) => setErrors((current) => without(current, [lessonId])),
   };

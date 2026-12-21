@@ -44,13 +44,15 @@ import type {
   UploadCallOptions,
 } from "@/api/types";
 import { AI_QUEUES, LIMITS, RETRY_AFTER_SECONDS, aiBudgetLimit } from "@/api/types";
+import { homeworkLabelWithTopics } from "@/domain/auto-title";
 import { allowedPhotoExtensions } from "@/domain/files";
 import { homeworkAttentionRank, sortHomeworksByAttention, type AttentionHomework } from "@/domain/homework-attention";
 import { canRequestHomeworkEdit } from "@/domain/homework-edit";
+import { homeworkPdfFileNames } from "@/domain/homework-pdf-name";
 import { buildHomeworkPhotoGallery } from "@/domain/homework-photos";
 import { deriveLessonStatus, lessonClosesAt, pickOpenLesson } from "@/domain/lesson-status";
 import { LESSON_SUBMISSION_MAX_PHOTOS, canSubmitLessonItem, decideAutoLessonResult, isExtraPartUnlocked, isLessonItemClosed } from "@/domain/lesson-live";
-import { DAY_MS, MINUTE_MS, mskDayKey } from "@/domain/moscow-time";
+import { DAY_MS, MINUTE_MS } from "@/domain/moscow-time";
 import { compareHomeworkNumbers, normalizeHomeworkNumber } from "@/domain/numbers";
 import { lessonTopicTitles } from "@/domain/schedule-view";
 import { classifySolutionCheckError } from "@/domain/solution-check-error-text";
@@ -73,7 +75,9 @@ import {
   validateUploadMetadata,
   validateUploadedBytes,
 } from "@/domain/upload-validation";
+import { DEVICE_ZONE } from "@/domain/time-zone";
 import { whiteboardPhase } from "@/domain/whiteboard";
+import { getDictionary } from "@/i18n/get-dictionary";
 import { format, plural } from "@/lib/i18n/format";
 
 import type { MockContext } from "../context";
@@ -1292,10 +1296,26 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       const assignment = ctx.guard.ownHomework(user, assignmentId);
       if (q.homeworkNumbers(assignment.id).length === 0) throw errors.notFound("homeworkNotFound");
 
-      // `dz-YYYY-MM-DD` by the Moscow day of `createdAt` (the site takes the UTC date — same deliberate deviation as
-      // the lesson handout). `format: "html"` is the print version the app falls back to after `503 pdfRendererUnavailable`.
+      // «ДЗ 1 · Тема — до 12 декабря.pdf» (93-sync-student §2.10, M8): the site's `filename*` (utf8) name. The
+      // label is the one of the document itself — always Russian, with every topic (`buildHomeworkPrintData`
+      // uses `homeworkLabelWithTopics` with the ru dictionary); the deadline day is that of the downloader's zone.
+      // `format: "html"` is the print version the app falls back to after `503 pdfRendererUnavailable` [MOBILE].
       const html = opts?.format === "html";
-      const fileName = `dz-${mskDayKey(assignment.createdAt)}.${html ? "html" : "pdf"}`;
+      const { mainTopicTitle, topicTitle } = q.homeworkTopics(assignment);
+      const label = homeworkLabelWithTopics(
+        { title: assignment.title, orderInTopic: q.homeworkOrderInTopic(assignment), mainTopicTitle, topicTitle },
+        getDictionary("ru").common,
+      );
+      const { utf8 } = homeworkPdfFileNames(
+        {
+          title: label,
+          deadlineAt: assignment.deadlineAt ? new Date(assignment.deadlineAt) : null,
+          createdAt: new Date(assignment.createdAt),
+          timeZone: DEVICE_ZONE,
+        },
+        false,
+      );
+      const fileName = html ? utf8.replace(/\.pdf$/, ".html") : utf8;
       // SPEC-GAP: the mock has no own document kinds for a homework yet (`src/mock/assets.ts` is shared); the report
       // sample (one-page PDF) and the handout print page stand in for the tasks PDF and its print version.
       const uri = await ctx.documents.download(html ? "lessonPrint" : "studentReport", fileName);

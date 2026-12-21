@@ -7,7 +7,7 @@ import { homeworkStatusLabel } from '@/domain/statuses';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
-import { Card, Text } from '@/ui';
+import { Card, Icon, ListRow, Text } from '@/ui';
 
 import { NoteField } from './note-field';
 
@@ -15,14 +15,17 @@ export type NumberCardProps = {
   detail: StudentNumberDetailResponse;
   /** The note field got the focus. */
   onNoteFocus?: () => void;
+  /** «Условие — в PDF заданий темы» was pressed: open the topic's tasks file. */
+  onOpenTasks?: () => void;
 };
 
 /**
  * The card of one problem (site: `StudentSingleNumberCard`, 02 S3): the number with the mark of the
  * student's own traffic-light status (read-only — it is set by the AI check or the teacher; a label only
  * for «не решено»), the statement, and the personal note. No status picker, no answer, no deadline.
+ * A number with no statement points to its topic's tasks PDF instead, when the topic has one (93 §2.6).
  */
-export function NumberCard({ detail, onNoteFocus }: NumberCardProps) {
+export function NumberCard({ detail, onNoteFocus, onOpenTasks }: NumberCardProps) {
   const styles = useStyles();
   const { dict } = useI18n();
   const t = dict.student.numberCard;
@@ -53,6 +56,16 @@ export function NumberCard({ detail, onNoteFocus }: NumberCardProps) {
 
         {hasCondition && number.conditionLatex ? (
           <MathContent value={number.conditionLatex} testID="number-condition" />
+        ) : detail.topic.tasksFile && onOpenTasks ? (
+          <ListRow
+            inset={0}
+            left={<Icon name="file" size={20} color="textMuted" />}
+            title={format(t.conditionInPdf, { link: t.conditionPdfLink })}
+            titleLines={2}
+            divider={false}
+            onPress={onOpenTasks}
+            testID="number-condition-pdf"
+          />
         ) : null}
 
         {detail.notesEnabled ? (

@@ -1,5 +1,5 @@
-// Staff «Расписание»: the month grid, «Ближайшие занятия», a lesson row's label, meta and actions, and the
-// body of the create-open-lesson form (site `/teacher/schedule`; 92 R9). Days are device-zone days.
+// Staff «Расписание»: the month grid, «Ближайшие занятия», a lesson row's label, meta and actions (site
+// `/teacher/schedule`; 92 R9, 93-sync-lessons §2.8). Days are device-zone days.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -8,7 +8,6 @@ import assert from "node:assert/strict";
 import type { ScheduleLessonDto } from "@/api/types";
 import { fixedOffsetZone } from "@/domain/time-zone";
 import {
-  buildOpenLessonInput,
   buildStaffWeeks,
   isGreenStaffBadge,
   lessonsByDay,
@@ -20,8 +19,9 @@ import {
   staffActions,
   staffBadge,
   staffLessonMeta,
+  staffSeats,
+  staffSeatsShort,
   upcomingLessons,
-  validateOpenLessonForm,
 } from "@/screens/planner/schedule/schedule-logic";
 
 const MSK = fixedOffsetZone(180);
@@ -55,6 +55,7 @@ function lesson(patch: Partial<ScheduleLessonDto> & { id: string }): ScheduleLes
 const card = {
   teacher: "Ведёт {name}",
   teachers: "Ведут: {names}",
+  coTeachers: "Вместе с вами: {names}",
   noTeacher: "Ведущий пока не назначен",
   seats: "Занято {taken} из {capacity}",
   seatsUnlimited: "Записано: {taken}",
@@ -102,9 +103,31 @@ test("nearestLessonDay / relativeDay: not before today; «Сегодня» and �
   assert.equal(relativeDay("2026-12-10", NOW, MSK, labels), null);
 });
 
-test("upcomingLessons: everything that is not over", () => {
-  const list = [lesson({ id: "a", status: "FINISHED" }), lesson({ id: "b", status: "ACTIVE" }), lesson({ id: "c" })];
-  assert.deepEqual(upcomingLessons(list).map((entry) => entry.id), ["b", "c"]);
+test("upcomingLessons: everything that is not over, without the selected day's lessons", () => {
+  const list = [
+    lesson({ id: "a", status: "FINISHED", startsAt: "2026-12-07T15:00:00.000Z" }),
+    lesson({ id: "b", status: "ACTIVE", startsAt: "2026-12-08T08:30:00.000Z" }),
+    lesson({ id: "c", startsAt: "2026-12-10T15:00:00.000Z" }),
+    lesson({ id: "d", startsAt: "2026-12-10T18:00:00.000Z" }),
+  ];
+  // A day with nothing upcoming: the whole list, nothing hidden.
+  const free = upcomingLessons(list, "2026-12-09", MSK);
+  assert.deepEqual(free.lessons.map((entry) => entry.id), ["b", "c", "d"]);
+  assert.equal(free.hidden, 0);
+  // The selected day's lessons are in the day panel already.
+  const thursday = upcomingLessons(list, "2026-12-10", MSK);
+  assert.deepEqual(thursday.lessons.map((entry) => entry.id), ["b"]);
+  assert.equal(thursday.hidden, 2);
+  // A past day hides only lessons that are not over (a finished one is not in the list at all).
+  assert.equal(upcomingLessons(list, "2026-12-07", MSK).hidden, 0);
+  // The device zone decides the day: 15:00 and 18:00 UTC on 10 Dec are 11 Dec in Tokyo.
+  const tokyo = fixedOffsetZone(540);
+  assert.deepEqual(upcomingLessons(list, "2026-12-10", tokyo), { lessons: [list[1], list[2], list[3]], hidden: 0 });
+  assert.deepEqual(upcomingLessons(list, "2026-12-11", tokyo), { lessons: [list[1]], hidden: 2 });
+  // Every lesson of the list on the selected day: an empty list with something hidden («belowAllInDay»).
+  const onlyThursday = upcomingLessons([list[2]!, list[3]!], "2026-12-10", MSK);
+  assert.deepEqual(onlyThursday, { lessons: [], hidden: 2 });
+  assert.deepEqual(upcomingLessons([list[2]!], "2026-12-10", UTC), { lessons: [], hidden: 1 });
 });
 
 test("staffBadge: the status wins, then «Вы ведёте» (teacher only), then «Не для записи»", () => {
@@ -113,17 +136,50 @@ test("staffBadge: the status wins, then «Вы ведёте» (teacher only), th
   assert.equal(staffBadge(lesson({ id: "a", canOpenBoard: true }), "TEACHER"), "ownBadge");
   assert.equal(staffBadge(lesson({ id: "a", canOpenBoard: true }), "DEVELOPER"), null);
   assert.equal(staffBadge(lesson({ id: "a", isOpen: false, canOpenBoard: true }), "DEVELOPER"), "privateBadge");
+  // A lesson with students names them instead of «Не для записи».
+  assert.equal(staffBadge(lesson({ id: "a", isOpen: false, canOpenBoard: true, studentNames: ["Софья"] }), "DEVELOPER"), null);
   assert.equal(staffBadge(lesson({ id: "a" }), "TEACHER"), null);
   assert.equal(isGreenStaffBadge("ownBadge"), true);
   assert.equal(isGreenStaffBadge("privateBadge"), false);
 });
 
-test("staffLessonMeta: the leaders, then the seats of an open lesson", () => {
-  assert.equal(staffLessonMeta(lesson({ id: "a" }), card), "Ведёт Игорь · Занято 3 из 10");
-  assert.equal(staffLessonMeta(lesson({ id: "a", teacherNames: ["Игорь", "Анна"] }), card), "Ведут: Игорь, Анна · Занято 3 из 10");
-  assert.equal(staffLessonMeta(lesson({ id: "a", teacherNames: [], hasTeacher: false, capacity: null }), card), "Ведущий пока не назначен · Записано: 3");
-  // A regular lesson has no seats.
-  assert.equal(staffLessonMeta(lesson({ id: "a", isOpen: false }), card), "Ведёт Игорь");
+test("staffLessonMeta: students first, then the leaders (the viewer's own lesson: only the others), then the seats", () => {
+  // Someone else's open lesson.
+  assert.deepEqual(staffLessonMeta(lesson({ id: "a" }), "TEACHER", card), { caption: "Ведёт Игорь", full: "Ведёт Игорь · Занято 3 из 10" });
+  assert.deepEqual(staffLessonMeta(lesson({ id: "a", otherTeacherNames: ["Игорь", "Анна"] }), "DEVELOPER", card), {
+    caption: "Ведут: Игорь, Анна",
+    full: "Ведут: Игорь, Анна · Занято 3 из 10",
+  });
+  assert.deepEqual(staffLessonMeta(lesson({ id: "a", otherTeacherNames: [], hasTeacher: false, capacity: null }), "DEVELOPER", card), {
+    caption: "Ведущий пока не назначен",
+    full: "Ведущий пока не назначен · Записано: 3",
+  });
+  // The teacher's own open lesson: «Вместе с вами» of the others; nothing when he leads alone.
+  assert.deepEqual(staffLessonMeta(lesson({ id: "a", canOpenBoard: true, otherTeacherNames: ["Игорь"] }), "TEACHER", card), {
+    caption: "Вместе с вами: Игорь",
+    full: "Вместе с вами: Игорь · Занято 3 из 10",
+  });
+  assert.deepEqual(staffLessonMeta(lesson({ id: "a", canOpenBoard: true, otherTeacherNames: [] }), "TEACHER", card), { caption: null, full: "Занято 3 из 10" });
+  // A regular lesson: its students are the caption, no seats; the leaders are only spoken.
+  assert.deepEqual(staffLessonMeta(lesson({ id: "a", isOpen: false, canOpenBoard: true, otherTeacherNames: ["Игорь"], studentNames: ["Софья", "Артём"] }), "TEACHER", card), {
+    caption: "Софья, Артём",
+    full: "Софья, Артём · Вместе с вами: Игорь",
+  });
+  assert.deepEqual(staffLessonMeta(lesson({ id: "a", isOpen: false, canOpenBoard: true, studentNames: ["Софья"] }), "DEVELOPER", card), {
+    caption: "Софья",
+    full: "Софья · Ведёт Игорь",
+  });
+  // An open lesson never names its students (the list is not the meta's business).
+  assert.equal(staffLessonMeta(lesson({ id: "a", studentNames: ["Софья"] }), "TEACHER", card).caption, "Ведёт Игорь");
+});
+
+test("staffSeats / staffSeatsShort: only an open lesson has seats", () => {
+  assert.equal(staffSeats(lesson({ id: "a" }), card), "Занято 3 из 10");
+  assert.equal(staffSeats(lesson({ id: "a", capacity: null }), card), "Записано: 3");
+  assert.equal(staffSeats(lesson({ id: "a", isOpen: false }), card), null);
+  assert.equal(staffSeatsShort(lesson({ id: "a" }), "{taken}/{capacity}"), "3/10");
+  assert.equal(staffSeatsShort(lesson({ id: "a", capacity: null }), "{taken}/{capacity}"), "3");
+  assert.equal(staffSeatsShort(lesson({ id: "a", isOpen: false }), "{taken}/{capacity}"), null);
 });
 
 test("staffActions: a teacher takes, joins or gives up; leaders and the developer open the board", () => {
@@ -134,23 +190,4 @@ test("staffActions: a teacher takes, joins or gives up; leaders and the develope
   assert.deepEqual(staffActions(lesson({ id: "a", lead: "taken" }), "TEACHER"), []);
   // The developer never leads (the server answers 403); he opens any board.
   assert.deepEqual(staffActions(lesson({ id: "a", lead: null, canOpenBoard: true }), "DEVELOPER"), ["openBoard"]);
-});
-
-test("open lesson form: the date is required; the body clamps and leaves defaults out", () => {
-  assert.equal(validateOpenLessonForm({ startsAt: " " }), "dateRequired");
-  assert.equal(validateOpenLessonForm({ startsAt: "2026-12-12T18:00" }), null);
-  const state = { title: "  ", startsAt: "2026-12-12T18:00", durationMinutes: 500, capacity: 99, teacherId: "usr_t2" };
-  assert.deepEqual(buildOpenLessonInput(state, "TEACHER", MSK), {
-    startsAt: "2026-12-12T15:00:00.000Z",
-    durationMinutes: 240,
-    capacity: 30,
-  });
-  // Only a developer names the leader; the wall clock is the device's own.
-  assert.deepEqual(buildOpenLessonInput({ ...state, title: " Разбор ЕГЭ ", capacity: 0 }, "DEVELOPER", UTC), {
-    title: "Разбор ЕГЭ",
-    startsAt: "2026-12-12T18:00:00.000Z",
-    durationMinutes: 240,
-    capacity: 1,
-    teacherId: "usr_t2",
-  });
 });

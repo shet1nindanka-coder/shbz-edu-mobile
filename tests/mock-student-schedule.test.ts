@@ -280,7 +280,8 @@ describe("studentWork.downloadHomeworkPdf", () => {
   it("downloads the tasks of an own homework as a PDF or its print version", async () => {
     const mock = await signedIn("ilya@example.com");
     const pdf = await mock.api.studentWork.downloadHomeworkPdf("hw_ilya_multi");
-    assert.match(pdf.fileName, /^dz-\d{4}-\d{2}-\d{2}\.pdf$/);
+    // «ДЗ 2 · Квадратные функции, … — до 20 ноября.pdf» (93-sync-student §2.10, M8).
+    assert.match(pdf.fileName, /^ДЗ \d+ · .+ — до .+\.pdf$/);
     assert.ok(pdf.uri.length > 0);
     const html = await mock.api.studentWork.downloadHomeworkPdf("hw_ilya_multi", { format: "html" });
     assert.match(html.fileName, /\.html$/);

@@ -30,11 +30,13 @@ export type StudentHomeworksScreenProps = NonNullable<ScreenParams['student.home
  * deadline and «37/50» — in the server's "needs attention" order. «Активные» is what is still to do,
  * «Выполненные» what is closed. Number search lives in the header (shell action).
  *
+ * `gone`: an open homework turned out to be cancelled (a notification link, a re-read answering 404) and
+ * sent the student here; a dismissible notice says so (93-sync-student §2.5 item 1).
+ *
  * A tablet shows both halves in the left panel and the selected homework in the right one, so a row
  * selects instead of pushing a screen.
  */
-// SYNC-TODO(student): show the «gone» notice for `gone` (93-sync-student §2.5); the param is read but not shown yet.
-export function StudentHomeworksScreen(_props: StudentHomeworksScreenProps = {}) {
+export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {}) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
@@ -45,6 +47,24 @@ export function StudentHomeworksScreen(_props: StudentHomeworksScreenProps = {})
   const live = useScreenLive();
 
   const [segment, setSegment] = useState<Segment>('active');
+
+  // The notice is shown again whenever a new `gone` arrives (the param went away and came back).
+  const [goneDismissed, setGoneDismissed] = useState(false);
+  const [goneParam, setGoneParam] = useState(gone);
+  if (goneParam !== gone) {
+    setGoneParam(gone);
+    setGoneDismissed(false);
+  }
+  const goneNotice =
+    gone && !goneDismissed ? (
+      <Notice
+        tone="warning"
+        text={t.gone}
+        onDismiss={() => setGoneDismissed(true)}
+        dismissLabel={m.common.actions.close}
+        testID="homeworks-gone"
+      />
+    ) : null;
 
   const homeworks = useQuery({
     queryKey: qk('studentWork', 'listHomeworks'),
@@ -87,6 +107,7 @@ export function StudentHomeworksScreen(_props: StudentHomeworksScreenProps = {})
       ));
     return (
       <Screen testID="student-homeworks-screen" header={<ShellAppBar title={screenTitle('student.homeworks', m.shell.tabs)} />} scroll={false} maxWidth="full">
+        {goneNotice}
         {homeworks.isError ? (
           <Notice tone="error" text={errorText(homeworks.error, m.studentWork.list.refreshFailed)} testID="homeworks-refresh-error" />
         ) : null}
@@ -155,6 +176,7 @@ export function StudentHomeworksScreen(_props: StudentHomeworksScreenProps = {})
       onRefresh={refresh}
       refreshing={refreshing}
     >
+      {goneNotice}
       {/* Cached homework stays on screen when a refresh fails (offline): say so instead of replacing it. */}
       {homeworks.isError && data ? (
         <Notice tone="error" text={errorText(homeworks.error, m.studentWork.list.refreshFailed)} testID="homeworks-refresh-error" />

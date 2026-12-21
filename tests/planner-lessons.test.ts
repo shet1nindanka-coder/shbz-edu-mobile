@@ -1,4 +1,4 @@
-// Lessons list and "new lesson" forms: pure rules (05 §1.1, §1.2).
+// Lessons list: pure rules (05 §1.1; 93-sync-lessons §2.4). «Новое занятие»: tests/planner-new-lesson.test.ts.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -11,23 +11,12 @@ import { rowDateTime, rowDay } from "@/screens/planner/shared/row-date";
 import {
   groupLessons,
   hasScheduleAdvanced,
+  isUntimedLesson,
   lessonAudience,
   lessonChips,
   lessonDateOf,
 } from "@/screens/planner/lessons/lessons-list-logic";
-import {
-  buildAiLessonInput,
-  buildManualLessonInput,
-  clampDuration,
-  composeStatement,
-  filterByName,
-  filterTopics,
-  checkedMemberIds,
-  currentSpeeds,
-  stepDuration,
-  targetQuery,
-  toggleId,
-} from "@/screens/planner/lessons/new-lesson-logic";
+import { checkedMemberIds } from "@/screens/planner/lessons/new-lesson-logic";
 
 const at = (day: number, hour: number, minute = 0) => mskDate({ year: 2026, month: 11, day, hour, minute }).toISOString();
 const NOW = Date.parse(at(16, 12));
@@ -54,7 +43,7 @@ function lesson(patch: Partial<LessonListItem> & { id: string }): LessonListItem
   };
 }
 
-test("groupLessons: today by the device day, upcoming ascending, past descending, empty sections dropped", () => {
+test("groupLessons: «Без времени» first (newest first), today by the device day, upcoming ascending, past descending", () => {
   const sections = groupLessons(
     [
       lesson({ id: "past_old", status: "FINISHED", startsAt: at(1, 17) }),
@@ -63,8 +52,13 @@ test("groupLessons: today by the device day, upcoming ascending, past descending
       lesson({ id: "today_finished", status: "FINISHED", startsAt: at(16, 0, 5) }),
       lesson({ id: "past_new", status: "FINISHED", startsAt: at(12, 17) }),
       lesson({ id: "upcoming_near", startsAt: at(17, 16) }),
-      // Unscheduled and never finished: its date is createdAt, so it is "upcoming" although it is in the past.
-      lesson({ id: "unscheduled", createdAt: at(9, 10) }),
+      // Without a time and never finished: «Без времени», whatever day it was created — even today.
+      lesson({ id: "untimed_old", createdAt: at(9, 10) }),
+      lesson({ id: "untimed_new", createdAt: at(16, 9) }),
+      lesson({ id: "untimed_running", status: "ACTIVE", createdAt: at(12, 9) }),
+      // Finished without a time (a legacy lesson): placed by its creation day.
+      lesson({ id: "untimed_finished_today", status: "FINISHED", createdAt: at(16, 8) }),
+      lesson({ id: "untimed_finished_old", status: "FINISHED", createdAt: at(5, 8) }),
     ],
     NOW,
     MSK,
@@ -72,9 +66,10 @@ test("groupLessons: today by the device day, upcoming ascending, past descending
   assert.deepEqual(
     sections.map((section) => [section.key, section.lessons.map((item) => item.id)]),
     [
-      ["today", ["today_finished", "today_late"]],
-      ["upcoming", ["unscheduled", "upcoming_near", "upcoming_far"]],
-      ["past", ["past_new", "past_old"]],
+      ["untimed", ["untimed_new", "untimed_running", "untimed_old"]],
+      ["today", ["today_finished", "untimed_finished_today", "today_late"]],
+      ["upcoming", ["upcoming_near", "upcoming_far"]],
+      ["past", ["past_new", "untimed_finished_old", "past_old"]],
     ],
   );
   assert.deepEqual(groupLessons([lesson({ id: "only", startsAt: at(18, 10) })], NOW, MSK).map((section) => section.key), ["upcoming"]);
@@ -96,9 +91,15 @@ test("lesson card facts: date, audience, chips", () => {
   // An open lesson says how many signed up; nobody is named.
   assert.equal(lessonAudience({ isOpen: true, participantsCount: 4, soloStudentName: null }, "записано {n}"), "записано 4");
   assert.equal(lessonAudience({ isOpen: true, participantsCount: 4, soloStudentName: null }), null);
-  assert.deepEqual(lessonChips({ failedCount: 0, readyCount: 3, participantsCount: 3 }), { errors: null, selecting: null });
-  // A failed participant is not "ready", so the selection chip stays next to the error chip.
-  assert.deepEqual(lessonChips({ failedCount: 2, readyCount: 1, participantsCount: 3 }), { errors: 2, selecting: { ready: 1, total: 3 } });
+  assert.deepEqual(lessonChips({ failedCount: 0, readyCount: 3, participantsCount: 3, pendingCount: 0 }), { errors: null, selecting: null });
+  // «подбор идёт» only while a pick still runs (93-sync-lessons §1.9): a failed one is not "in progress".
+  assert.deepEqual(lessonChips({ failedCount: 2, readyCount: 1, participantsCount: 3, pendingCount: 0 }), { errors: 2, selecting: null });
+  assert.deepEqual(lessonChips({ failedCount: 1, readyCount: 1, participantsCount: 3, pendingCount: 1 }), { errors: 1, selecting: { ready: 1, total: 3 } });
+  // A manual lesson of one student whose set is still empty is not «подбор идёт 0 / 1».
+  assert.deepEqual(lessonChips({ failedCount: 0, readyCount: 0, participantsCount: 1, pendingCount: 0 }), { errors: null, selecting: null });
+  assert.equal(isUntimedLesson({ startsAt: null, status: "PLANNED" }), true);
+  assert.equal(isUntimedLesson({ startsAt: null, status: "FINISHED" }), false);
+  assert.equal(isUntimedLesson({ startsAt: at(18, 10), status: "PLANNED" }), false);
 });
 
 test("hasScheduleAdvanced: only a forward move of the open window asks for a re-read", () => {
@@ -118,88 +119,6 @@ test("hasScheduleAdvanced: only a forward move of the open window asks for a re-
   assert.equal(hasScheduleAdvanced([{ startsAt: null, durationMinutes: 60, status: "PLANNED" as const }], NOW), false);
 });
 
-test("duration: clamp to 15..240 and step by 5 on the 5-minute grid", () => {
-  assert.equal(clampDuration(5), 15);
-  assert.equal(clampDuration(999), 240);
-  assert.equal(clampDuration(Number.NaN), 60);
-  assert.equal(stepDuration(60, 1), 65);
-  assert.equal(stepDuration(60, -1), 55);
-  assert.equal(stepDuration(15, -1), 15);
-  assert.equal(stepDuration(240, 1), 240);
-  assert.equal(stepDuration(62, 1), 65);
-  assert.equal(stepDuration(62, -1), 60);
-});
-
-test("filterTopics / filterByName: case-insensitive substring, empty query keeps everything", () => {
-  const topics = [
-    { id: "t1", title: "Линейные уравнения" },
-    { id: "t2", title: "Логарифмические уравнения" },
-    { id: "t3", title: "Производная" },
-  ];
-  assert.deepEqual(filterTopics(topics, "  УРАВН ").map((topic) => topic.id), ["t1", "t2"]);
-  assert.deepEqual(filterTopics(topics, "").length, 3);
-  assert.deepEqual(filterTopics(topics, "xyz"), []);
-  assert.deepEqual(filterByName([{ name: "Илья Петров" }, { name: "Мария Волкова" }], "вол").map((row) => row.name), ["Мария Волкова"]);
-});
-
-test("buildAiLessonInput: trimmed texts, device wall clock → ISO, no topics (the topic is in the comment)", () => {
-  const input = buildAiLessonInput(
-    {
-      title: "  Логарифмы  ",
-      durationMinutes: 90,
-      startsAt: "2026-11-18T17:00",
-      teacherNote: " логарифмы, без стереометрии ",
-      studentIds: ["s1"],
-      speeds: { s1: 7, s2: 4 },
-    },
-    MSK,
-  );
-  assert.deepEqual(input, {
-    studentIds: ["s1"],
-    title: "Логарифмы",
-    durationMinutes: 90,
-    startsAt: "2026-11-18T14:00:00.000Z",
-    teacherNote: "логарифмы, без стереометрии",
-    speeds: { s1: 7 },
-  });
-  // The same wall clock on a device in UTC is another instant.
-  assert.equal(buildAiLessonInput({ title: "", durationMinutes: 60, startsAt: "2026-11-18T17:00", teacherNote: "", studentIds: ["s1"], speeds: {} }, UTC).startsAt, "2026-11-18T17:00:00.000Z");
-});
-
-test("buildAiLessonInput: an empty title is left out; a missing time goes out empty (the server answers startsAtRequired, 94 R11)", () => {
-  const input = buildAiLessonInput({ title: " ", durationMinutes: 500, startsAt: "", teacherNote: "", studentIds: ["s1"], speeds: {} }, MSK);
-  assert.deepEqual(input, { studentIds: ["s1"], durationMinutes: 240, startsAt: "", teacherNote: "", speeds: { s1: null } });
-});
-
-test("buildManualLessonInput: skipPlan with the numbers in the order they were picked", () => {
-  assert.deepEqual(buildManualLessonInput({ studentId: "s1", durationMinutes: 45, startsAt: "", numberIds: ["n3", "n1"] }, MSK), {
-    studentIds: ["s1"],
-    durationMinutes: 45,
-    startsAt: "",
-    teacherNote: "",
-    skipPlan: true,
-    numberIds: ["n3", "n1"],
-  });
-});
-
-test("targetQuery: defaults left out; a search looks through everyone", () => {
-  assert.deepEqual(targetQuery({ scope: null, q: "", show: null }), {});
-  assert.deepEqual(targetQuery({ scope: "all", q: "", show: 60 }), { scope: "all", show: 60 });
-  assert.deepEqual(targetQuery({ scope: "favorites", q: "  иль ", show: null }), { q: "иль" });
-});
-
-test("toggleId keeps the order of selection", () => {
-  assert.deepEqual(toggleId(toggleId(toggleId([], "b"), "a"), "b"), ["a"]);
-  assert.deepEqual(toggleId(["a"], "c"), ["a", "c"]);
-});
-
-test("composeStatement: inlined statements win only for a loaded topic", () => {
-  assert.equal(composeStatement({ conditionsLoaded: true }, { id: "n1", conditionLatex: "$x$" }, { n1: "other" }), "$x$");
-  assert.equal(composeStatement({ conditionsLoaded: true }, { id: "n1", conditionLatex: null }, { n1: "other" }), null);
-  assert.equal(composeStatement({ conditionsLoaded: false }, { id: "n1", conditionLatex: null }, { n1: "$y$" }), "$y$");
-  assert.equal(composeStatement({ conditionsLoaded: false }, { id: "n1", conditionLatex: null }, undefined), null);
-});
-
 test("checkedMemberIds: every current member is checked unless the teacher unchecked them", () => {
   const cached = [{ id: "s1" }, { id: "s2" }];
   assert.deepEqual(checkedMemberIds(cached, []), ["s1", "s2"]);
@@ -210,16 +129,6 @@ test("checkedMemberIds: every current member is checked unless the teacher unche
   assert.deepEqual(checkedMemberIds(fresh, []), ["s2", "s3"]);
   assert.deepEqual(checkedMemberIds(fresh, ["s2"]), ["s3"]);
   assert.deepEqual(checkedMemberIds(fresh, ["s1"]), ["s2", "s3"]);
-});
-
-test("currentSpeeds: the current profile speed unless the teacher picked one for this lesson", () => {
-  const cached = [{ id: "s1", name: "A", speed: 4 }, { id: "s2", name: "B", speed: null }];
-  assert.deepEqual(currentSpeeds(cached, {}), { s1: 4, s2: null });
-  // The profile speed changed since the cached answer: the untouched field follows it.
-  const fresh = [{ id: "s1", name: "A", speed: 7 }, { id: "s2", name: "B", speed: 3 }, { id: "s3", name: "C", speed: 9 }];
-  assert.deepEqual(currentSpeeds(fresh, {}), { s1: 7, s2: 3, s3: 9 });
-  // A pick wins, including an explicit "not set"; picks of students no longer listed are dropped.
-  assert.deepEqual(currentSpeeds(fresh, { s1: 2, s2: null, gone: 5 }), { s1: 2, s2: null, s3: 9 });
 });
 
 // The text diet (glass-over-paper §1a "Dates are short"): «17 нояб., 12:00», no year inside the current one.

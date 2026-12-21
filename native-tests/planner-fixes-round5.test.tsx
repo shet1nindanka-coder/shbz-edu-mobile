@@ -3,7 +3,7 @@
 // (or how much of it is left) in its body, not only in the one-line app bar (#417).
 import { describe, expect, it } from '@jest/globals';
 
-import { byTestId, hasTestId, tap, visibleText, visit } from './support/drive';
+import { byTestId, hasTestId, visibleText, visit } from './support/drive';
 import { textOf, type HostNode } from './support/tree';
 
 const ANNA = 'teacher@example.com';
@@ -29,8 +29,14 @@ describe('lesson board «add a problem»: the fallback topic is pinned once the 
     const withNumbers = bank?.topics.filter((topic) => topic.numbers.length > 1) ?? [];
     expect(withNumbers.length).toBeGreaterThan(2);
     const [first, second, third] = withNumbers;
-    const topicSelect = () => String((byTestId(app, 'lesson-add-topic')?.props.accessibilityValue as { text?: string } | undefined)?.text ?? '');
-    const numberSelect = () => String((byTestId(app, 'lesson-add-number')?.props.accessibilityValue as { text?: string } | undefined)?.text ?? '');
+    // The topic select shows «Тема · N номеров» (the one number grid of the platform, 94 R18).
+    const topicSelect = () => String((byTestId(app, 'lesson-add-topic')?.props.accessibilityValue as { text?: string } | undefined)?.text ?? '').split(' · ')[0];
+    // A number is picked by its card; the picked one is the card that says so.
+    const pickedCards = () =>
+      app.screen
+        .queryAllByTestId(/^lesson-add-number-/)
+        .filter((node) => ((node.props.accessibilityState ?? {}) as { selected?: boolean }).selected === true)
+        .map((node) => String(node.props.testID));
     const addMainDisabled = () => ((byTestId(app, 'lesson-add-to-main')?.props.accessibilityState ?? {}) as { disabled?: boolean }).disabled === true;
 
     await app.rntl.act(async () => {
@@ -46,12 +52,10 @@ describe('lesson board «add a problem»: the fallback topic is pinned once the 
     await app.settle();
     expect(topicSelect()).toBe(second.topicTitle);
 
-    await tap(app, '#lesson-add-number');
+    await app.rntl.fireEvent.press(app.screen.getAllByTestId(/^lesson-add-number-/)[0]);
     await app.settle();
-    await app.rntl.fireEvent.press(app.screen.getAllByRole('menuitem')[0]);
-    await app.settle();
-    const pickedBefore = numberSelect();
-    expect(pickedBefore).not.toBe('');
+    const pickedBefore = pickedCards();
+    expect(pickedBefore).toHaveLength(1);
     expect(addMainDisabled()).toBe(false);
 
     // Then the developer moved another topic to the top: the fallback stays, and so does the number.
@@ -60,7 +64,7 @@ describe('lesson board «add a problem»: the fallback topic is pinned once the 
     });
     await app.settle();
     expect(topicSelect()).toBe(second.topicTitle);
-    expect(numberSelect()).toBe(pickedBefore);
+    expect(pickedCards()).toEqual(pickedBefore);
     expect(addMainDisabled()).toBe(false);
   });
 });
@@ -101,11 +105,13 @@ describe('lesson board: when the lesson is and how much of it is left are in the
     expect(within(byTestId(app, 'lesson-board-app-bar')!, kicker!)).toBe(false);
   });
 
-  it('an open lesson without a leader says so after the places', async () => {
+  // The missing leader is said by the leaders line (the site's «Ведущий пока не назначен»), not by the kicker.
+  it('an open lesson without a leader: the places in the kicker, the missing leader in the leaders line', async () => {
     const app = await visit({ as: DEV, url: '/developer/lessons/les_open_free' });
     const kicker = byTestId(app, 'lesson-board-kicker');
     expect(kicker).toBeTruthy();
-    expect(textOf(kicker!)).toMatch(/ · Записано: 2 · Без ведущего$/);
+    expect(textOf(kicker!)).toMatch(/ · Записано: 2$/);
+    expect(visibleText(app)).toContain('Ведущий пока не назначен');
   });
 });
 

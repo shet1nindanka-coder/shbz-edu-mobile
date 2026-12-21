@@ -17,8 +17,6 @@ const NOW_TICK_MS = 3_600_000;
 export type CallHistoryProps = {
   /** The student whose calls are shown (the live overview row). */
   student: ParentCallStudentOverview;
-  /** DEVELOPER: who made each call is named. */
-  showTeacher: boolean;
 };
 
 /**
@@ -32,7 +30,7 @@ export type CallHistoryProps = {
  * grows only by a page per «Показать ещё». It has no caption: the rows — a phone glyph and a day — say
  * what they are.
  */
-export function CallHistory({ student, showTeacher }: CallHistoryProps) {
+export function CallHistory({ student }: CallHistoryProps) {
   const styles = useStyles();
   const api = useApi();
   const { m } = useI18n();
@@ -69,7 +67,7 @@ export function CallHistory({ student, showTeacher }: CallHistoryProps) {
     <View style={styles.block}>
       <View accessibilityRole="list" testID="call-history-list">
         {entries.map((entry, index) => (
-          <CallHistoryEntry key={entry.id} entry={entry} now={now} showTeacher={showTeacher} divider={index < entries.length - 1} />
+          <CallHistoryEntry key={entry.id} entry={entry} now={now} divider={index < entries.length - 1} />
         ))}
       </View>
 
@@ -104,7 +102,6 @@ export type CallHistoryEntryProps = {
   entry: ParentCallEntry;
   /** The current instant (a coarse tick): a call of an earlier year shows its year. */
   now: number;
-  showTeacher: boolean;
   divider: boolean;
   /** The journal names the student in the head line; a student's own history does not need to. */
   studentName?: string;
@@ -112,17 +109,19 @@ export type CallHistoryEntryProps = {
 
 /**
  * One call (docs/design/glass-over-paper.md §1a): a phone glyph for how it ended — with «не дозвонились»
- * only on an unanswered one — the day, who called (developer), and the comment with the teacher's line
- * breaks. The time of day and the site's wording are in the spoken name of the head line.
+ * only on an unanswered one — the day, who called, and the comment with the teacher's line breaks. The author
+ * is named for every reader: students are shared and so is their journal (owner 09.12.2026, 93-sync-teacher-
+ * students §2.12 item 3); a deleted teacher leaves no name. The time of day and the site's wording are in the
+ * spoken name of the head line.
  */
-export function CallHistoryEntry({ entry, now, showTeacher, divider, studentName }: CallHistoryEntryProps) {
+export function CallHistoryEntry({ entry, now, divider, studentName }: CallHistoryEntryProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { locale, dict, m, zone } = useI18n();
   const t = dict.planner.calls;
   const reached = entry.outcome === 'REACHED';
   const day = historyEntryDay(entry, now, locale, zone);
-  const teacher = showTeacher ? entry.teacherName : null;
+  const teacher = entry.teacherName;
   // The journal's head line is the student, so the day moves under it, next to the teacher.
   const caption = studentName ? (teacher ? format(m.calls.history.by, { day, name: teacher }) : day) : teacher;
 

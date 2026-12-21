@@ -16,14 +16,11 @@ const ru = {
     // The overview greets by the first name: «Привет, Илья».
     greeting: "Привет, {name}",
     greetingNoName: "Привет",
-    // The lesson card is one line that says when: «Урок · завтра 16:00».
-    lessonNow: "Урок идёт",
-    lessonToday: "Урок · сегодня {time}",
-    lessonTomorrow: "Урок · завтра {time}",
-    lessonOn: "Урок · {date}, {time}",
-    lessonA11y: "{when}. {title}. Открыть урок",
-    weekA11y: "За неделю закрыто: {solved}",
-    streakFailed: "Не удалось загрузить огонёк."
+    streakFailed: "Не удалось загрузить огонёк.",
+    // «Мой прогресс» without marks: one line; the site's long `studentHome.progress.empty` goes into the Hint.
+    progressEmpty: "Отметок пока нет",
+    // What a topic row of «Мой прогресс» opens: the sheet with the topic's numbers.
+    progressSheetA11y: "{topic}: номера темы"
   },
   theory: {
     openAria: "Открыть теорию по теме «{title}»",
@@ -44,13 +41,9 @@ const en: typeof ru = {
   home: {
     greeting: "Hi, {name}",
     greetingNoName: "Hi",
-    lessonNow: "Lesson is on",
-    lessonToday: "Lesson · today {time}",
-    lessonTomorrow: "Lesson · tomorrow {time}",
-    lessonOn: "Lesson · {date}, {time}",
-    lessonA11y: "{when}. {title}. Open the lesson",
-    weekA11y: "Closed this week: {solved}",
-    streakFailed: "Could not load the streak."
+    streakFailed: "Could not load the streak.",
+    progressEmpty: "No marks yet",
+    progressSheetA11y: "{topic}: problems of the topic"
   },
   theory: {
     openAria: "Open the theory for “{title}”",

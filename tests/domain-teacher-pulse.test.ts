@@ -165,3 +165,23 @@ test("pickLessonsToday: сегодня — до московской полун�
     late: "2026-11-13T20:59:00.000Z"
   });
 });
+
+test("describePulseMeta: у ученика без отметок — ближайшее занятие или срок ДЗ (QA 09.12.2026)", () => {
+  const upcoming = { rowTexts: ru.students.row, now: NOW };
+  const tomorrow = at("2026-11-14T17:00:00+03:00");
+  const due = at("2026-11-20T23:59:00+03:00");
+
+  assert.deepEqual(
+    describePulseMeta({ solved7: 0, daysAgo: null, lessonAt: null, nextLessonAt: tomorrow, homeworkDueAt: due }, "ru", ruPulse, MSK, upcoming),
+    { text: "занятие завтра в 17:00", sr: "пока без отметок, занятие завтра в 17:00" }
+  );
+  assert.equal(
+    describePulseMeta({ solved7: 0, daysAgo: null, lessonAt: null, nextLessonAt: null, homeworkDueAt: due }, "ru", ruPulse, MSK, upcoming).text,
+    "ДЗ до 20 нояб."
+  );
+  // С отметками — по-прежнему активность, а не расписание.
+  assert.equal(
+    describePulseMeta({ solved7: 2, daysAgo: 1, lessonAt: null, nextLessonAt: tomorrow, homeworkDueAt: due }, "ru", ruPulse, MSK, upcoming).text,
+    "2 за 7 дней · вчера"
+  );
+});

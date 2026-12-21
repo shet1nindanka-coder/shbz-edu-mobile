@@ -1,0 +1,132 @@
+// Pure rules of the student's homework and «Занятие» screens added at the 21.12.2026 sync (93-sync-student
+// §2.4, §2.5, §2.9; 94 R8). No React Native import: unit-tested (tests/student-work-sync.test.ts).
+import type { ActiveLessonDto, GetLessonResponse, StudentHomeworkNumberDto } from '@/api/types';
+import { formatInZone } from '@/domain/dates';
+import { homeworkDaysLeft, type HomeworkDaysLeft } from '@/domain/homework-deadline';
+import { groupNumbersByTopic } from '@/domain/homework-topics';
+import { dayOffset } from '@/domain/schedule-view';
+import { DEVICE_ZONE, type DisplayZone } from '@/domain/time-zone';
+import { whiteboardPhase } from '@/domain/whiteboard';
+import { format, plural, type Locale } from '@/lib/i18n';
+
+/** How often the «Доска» button is re-evaluated while the tab is in front (94 R8). */
+export const BOARD_BUTTON_TICK_MS = 30_000;
+
+/**
+ * Days left of a homework (`homeworkDaysLeft`): null when there is no deadline, it is done or overdue. An
+ * `urgent` one (≤ 1 day) draws its caption in the status yellow (94 R25).
+ */
+export function homeworkUrgency(
+  deadlineAt: string | null,
+  completed: boolean,
+  nowMs: number,
+  zone: DisplayZone = DEVICE_ZONE,
+): HomeworkDaysLeft | null {
+  if (!deadlineAt) return null;
+  const deadline = new Date(deadlineAt);
+  if (Number.isNaN(deadline.getTime())) return null;
+  return homeworkDaysLeft(deadline, new Date(nowMs), zone, completed);
+}
+
+/** «срок сегодня» / «осталось 3 дня» (`dict.student.daysLeft`): kept for the row's screen-reader label. */
+export function daysLeftText(daysLeft: HomeworkDaysLeft, copy: { today: string; forms: readonly string[] }, locale: Locale): string {
+  return daysLeft.days <= 0 ? copy.today : plural(locale, daysLeft.days, copy.forms);
+}
+
+/** The tone of a homework's deadline caption: red when overdue, yellow when urgent, else muted. */
+export function deadlineTone(attention: boolean, daysLeft: HomeworkDaysLeft | null): 'attention' | 'warning' | 'muted' {
+  if (attention) return 'attention';
+  return daysLeft?.urgent ? 'warning' : 'muted';
+}
+
+/**
+ * The homework screen's one hint (93-sync-student §2.5 items 2, 4): «срок прошёл, но ДЗ ещё можно сдать»
+ * while it is overdue and not done, else how the marks are set.
+ */
+export function homeworkHint(overdueOpen: boolean): 'overdue' | 'status' {
+  return overdueOpen ? 'overdue' : 'status';
+}
+
+type TopicNumber = Pick<StudentHomeworkNumberDto, 'homeworkNumberId' | 'topicId' | 'topicTitle' | 'topicTheoryFile'>;
+
+/** The numbers in the site's topic order (`groupNumbersByTopic`): the main topic first, then by appearance. */
+export function numbersByTopic<T extends Pick<StudentHomeworkNumberDto, 'topicId' | 'topicTitle'>>(mainTopicId: string | null, numbers: readonly T[]): T[] {
+  return groupNumbersByTopic(mainTopicId, numbers).flatMap((group) => group.numbers);
+}
+
+/** How many topics the homework's numbers belong to: from two on, the selected card names its topic. */
+export function topicCount(numbers: readonly Pick<StudentHomeworkNumberDto, 'topicId'>[]): number {
+  return new Set(numbers.map((number) => number.topicId)).size;
+}
+
+/**
+ * Topics of the homework that have a theory file, main first, in the order of `assignmentTopics`: one → the
+ * «Теория» button opens it; several → a sheet with «Теория: {topic}» rows (93-sync-student §2.5 item 3).
+ */
+export function theoryTopics(mainTopicId: string | null, numbers: readonly TopicNumber[]): { topicId: string; topicTitle: string }[] {
+  return groupNumbersByTopic(mainTopicId, numbers)
+    .filter((group) => group.numbers.some((number) => number.topicTheoryFile !== null))
+    .map(({ topicId, topicTitle }) => ({ topicId, topicTitle }));
+}
+
+/** No condition text, and the topic has its tasks PDF: the card offers «Условие — в PDF заданий темы». */
+export function conditionInPdf(number: Pick<StudentHomeworkNumberDto, 'conditionLatex' | 'topicTasksFile'>): boolean {
+  return (number.conditionLatex ?? '').trim() === '' && number.topicTasksFile !== null;
+}
+
+/**
+ * The lesson whose whiteboard the «Доска» button opens (94 R8): next to an active lesson, that lesson while
+ * its board is open; otherwise the server's `openBoardLessonId`. `nowMs` is the server-corrected now.
+ */
+export function boardLessonId(data: Pick<GetLessonResponse, 'active' | 'openBoardLessonId'>, nowMs: number): string | null {
+  const active: ActiveLessonDto | null = data.active;
+  if (active) return whiteboardPhase(active, nowMs) === 'open' ? active.lessonId : null;
+  return data.openBoardLessonId;
+}
+
+type LessonTexts = {
+  nextLesson: string;
+  nextLessonToday: string;
+  nextLessonTomorrow: string;
+  leadOne: string;
+  leadMany: string;
+  liveUntil: string;
+  timeRange: string;
+};
+
+/**
+ * «Следующее занятие — сегодня, 17:00» / «— завтра, 17:00» / «— сб, 12 декабря, 11:00» (site `nextLessonLine`):
+ * today and tomorrow are the reader's calendar days.
+ */
+export function nextLessonLine(startsAt: string, nowMs: number, locale: Locale, zone: DisplayZone, t: LessonTexts): string {
+  const time = formatInZone(startsAt, 'time', locale, zone) ?? '';
+  const days = dayOffset(new Date(startsAt), new Date(nowMs), zone);
+  if (days <= 0) return format(t.nextLessonToday, { time });
+  if (days === 1) return format(t.nextLessonTomorrow, { time });
+  const date = formatInZone(startsAt, 'weekdayDayMonth', locale, zone) ?? '';
+  return format(t.nextLesson, { date: `${date}, ${time}` });
+}
+
+/** «ведёт Анна Петрова» / «ведут Анна Петрова, Олег Смирнов»; null without leaders (site `leadersLabel`). */
+export function leadersLabel(names: readonly string[], t: Pick<LessonTexts, 'leadOne' | 'leadMany'>): string | null {
+  if (names.length === 0) return null;
+  return names.length > 1 ? format(t.leadMany, { names: names.join(', ') }) : format(t.leadOne, { name: names[0] });
+}
+
+/**
+ * The time fact of an active lesson (site `activeLessonMeta` without the leaders): «Идёт до 11:18» while it
+ * runs by the schedule, else «10:30–11:18» (before the start and during the late hand-in).
+ */
+export function lessonTimeFact(
+  lesson: Pick<ActiveLessonDto, 'startsAt' | 'endsAt'>,
+  nowMs: number,
+  locale: Locale,
+  zone: DisplayZone,
+  t: Pick<LessonTexts, 'liveUntil' | 'timeRange'>,
+): string {
+  const start = Date.parse(lesson.startsAt);
+  const end = Date.parse(lesson.endsAt);
+  const endText = formatInZone(lesson.endsAt, 'time', locale, zone) ?? '';
+  if (nowMs >= start && nowMs < end) return format(t.liveUntil, { time: endText });
+  return format(t.timeRange, { start: formatInZone(lesson.startsAt, 'time', locale, zone) ?? '', end: endText });
+}

@@ -28,6 +28,29 @@ const DISCIPLINE_WINDOW_DAYS = 60;
 
 type NumberStatus = "GREEN" | "YELLOW" | "RED" | null;
 
+/**
+ * Из чего собирается название занятия при показе: автоназвание («Математика, среда 10:18») —
+ * на языке и в поясе читателя (lessonDisplayTitle), а не снимок Lesson.title на языке создателя
+ * (QA ночь 10.12.2026: в русском интерфейсе «Об ученике» стояло «Maths, Wednesday 10:18»).
+ * [MOBILE] The mock renders the display title itself (94 R1), so it never fills `titleSource`; the type and
+ * `lessonHistoryForModel` are kept for the 1:1 port.
+ */
+export type LessonHistoryTitleSource = { autoTitle: boolean; subject: string | null; startsAt: Date | null };
+
+/**
+ * История занятий для запроса к модели: без titleSource — это данные для показа, модели хватает
+ * снимка названия.
+ */
+export function lessonHistoryForModel<T extends { titleSource?: LessonHistoryTitleSource }>(
+  lessons: readonly T[]
+): Omit<T, "titleSource">[] {
+  return lessons.map((lesson) => {
+    const copy: T = { ...lesson };
+    delete copy.titleSource;
+    return copy;
+  });
+}
+
 const isSolved = (status: NumberStatus) => status === "GREEN" || status === "YELLOW";
 
 export type OverviewInput = {
@@ -59,6 +82,8 @@ export type OverviewInput = {
   /** Последние занятия, от нового к старому. */
   lessonHistory: readonly {
     title: string | null;
+    /** Для названия на языке читателя; без него показывается title. */
+    titleSource?: LessonHistoryTitleSource;
     date: Date;
     topics: string[];
     total: number;
@@ -142,6 +167,13 @@ export type OverviewHomeworkState = "done" | "partial" | "untouched";
 export type StudentOverview = {
   /** Данных об ученике ещё нет: ни отметок, ни занятий, ни ДЗ. */
   isEmpty: boolean;
+  /**
+   * Есть ли факты о работе ученика: отметки номеров, итоги или посещаемость занятий, начатое или
+   * просроченное ДЗ. Только что выданное и нетронутое ДЗ (или урок без итогов) фактом не считается:
+   * резюме ИИ по такому ученику писало «за месяц не решил ни одного номера» про аккаунт, которому
+   * несколько минут (QA 09.12.2026), и тратило бюджет ИИ впустую.
+   */
+  hasWorkFacts: boolean;
   current: {
     topics: OverviewTopic[];
     lessons: OverviewInput["lessonHistory"][number][];
@@ -340,8 +372,13 @@ export function buildStudentOverview(input: OverviewInput): StudentOverview {
     }
   }
 
+  const homeworkFacts = input.homeworkHistory.some(
+    (entry) => homeworkState(entry) !== "untouched" || (entry.deadlineAt !== null && entry.deadlineAt.getTime() < nowMs)
+  );
+
   return {
     isEmpty: marked === 0 && input.lessonHistory.length === 0 && input.homeworkHistory.length === 0,
+    hasWorkFacts: marked > 0 || markedLessons.length > 0 || attendance.total > 0 || homeworkFacts,
     current: {
       topics: currentTopics,
       lessons: input.lessonHistory.slice(0, OVERVIEW_LESSONS_LIMIT),

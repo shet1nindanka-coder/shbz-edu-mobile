@@ -71,7 +71,8 @@ describe('the student schedule', () => {
 
   it('asks to join a lesson that is on; the «урок» tab then waits for the teacher', async () => {
     const app = await visit({ as: ILYA, url: '/student/deadlines' });
-    const row = inside(app, 'schedule-open', 'schedule-lesson-les_live');
+    // A lesson of the picked day (today) is a row of the day under the month; the lists below leave it out.
+    const row = inside(app, 'schedule-day-panel', 'schedule-lesson-les_live');
     expect(row).not.toBeNull();
     await app.rntl.fireEvent.press(row as never);
     await wait(app, 500, 'open the sheet');

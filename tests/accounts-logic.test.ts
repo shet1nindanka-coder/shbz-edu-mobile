@@ -1,6 +1,7 @@
-// Pure rules of the developer's accounts screen (91-sync-developer C1–C3, §3.1): the list state ⇄
-// `listAccounts` query, the groups and chips of the «что показано» sheet, the teacher row caption and when
-// the create form may be sent.
+// Pure rules of the developer's accounts screen (91-sync-developer C1–C3, §3.1; 93-sync-developer C4 — the
+// students' scope «★ Избранные / Все ученики»): the list state ⇄ `listAccounts` query, the groups and chips
+// of the «что показано» sheet, the trigger label, the empty favorites, the teacher row caption and when the
+// create form may be sent.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -13,7 +14,10 @@ import {
   INITIAL_ACCOUNT_LIST,
   accountChips,
   accountGroups,
+  accountTriggerLabel,
   canSubmitAccountForm,
+  favoritesEmpty,
+  initialAccountList,
   teacherRowCaption,
   toAccountListQuery,
   withChoice,
@@ -24,7 +28,7 @@ import {
   withRole,
   type AccountListState,
 } from "../src/screens/developer/accounts/accounts-logic";
-import { chipsOf } from "../src/components/list-toolbar/logic";
+import { chipsOf, choiceChanges, isOptionActive } from "../src/components/list-toolbar/logic";
 
 const ru = getDictionary("ru").students;
 const en = getDictionary("en").students;
@@ -49,6 +53,18 @@ describe("account list query", () => {
     });
   });
 
+  it("sends the scope only when one was picked, and only for the students", () => {
+    assert.deepEqual(toAccountListQuery(state({ scope: "all" })), { role: "students", scope: "all" });
+    assert.deepEqual(toAccountListQuery(state({ scope: "favorites" })), { role: "students", scope: "favorites" });
+    assert.deepEqual(toAccountListQuery(state({ role: "teachers", scope: "all" })), { role: "teachers" });
+  });
+
+  it("opens from the statistics' «ушедшие» link with the activity filter and the server's scope", () => {
+    assert.deepEqual(initialAccountList({ activity: "inactive" }), state({ activity: "inactive" }));
+    assert.deepEqual(toAccountListQuery(initialAccountList({ activity: "inactive" })), { role: "students", activity: "inactive" });
+    assert.equal(initialAccountList(), INITIAL_ACCOUNT_LIST);
+  });
+
   it("never sends the other tab's filters", () => {
     assert.deepEqual(toAccountListQuery(state({ role: "teachers", activity: "active", hw: "has", lessons: "has" })), {
       role: "teachers",
@@ -59,8 +75,8 @@ describe("account list query", () => {
 });
 
 describe("account list state", () => {
-  it("keeps the search on a tab change and drops the other tab's filters and the portion", () => {
-    const next = withRole(state({ q: "анна", activity: "inactive", hw: "has", sort: "new", show: 90 }), "teachers");
+  it("keeps the search on a tab change and drops the other tab's filters, the scope and the portion", () => {
+    const next = withRole(state({ q: "анна", scope: "all", activity: "inactive", hw: "has", sort: "new", show: 90 }), "teachers");
     assert.deepEqual(next, state({ role: "teachers", q: "анна", sort: "new" }));
   });
 
@@ -84,6 +100,12 @@ describe("account list state", () => {
     assert.equal(withChoice(state(), "sort", "new").sort, "new");
     assert.equal(withChoice(state({ sort: "new" }), "sort", "bogus").sort, "name");
     assert.equal(withChoice(state(), "role", "teachers").role, "teachers");
+    assert.equal(withChoice(state({ show: 60 }), "scope", "all").scope, "all");
+    assert.equal(withChoice(state({ show: 60 }), "scope", "all").show, 30);
+    assert.equal(withChoice(state({ scope: "all" }), "scope", "favorites").scope, "favorites");
+    assert.equal(withChoice(state({ scope: "all" }), "scope", "").scope, null);
+    assert.equal(withChoice(state({ q: "ильи", show: 60 }), "q", "").q, "");
+    assert.equal(withChoice(state({ q: "ильи", show: 60 }), "q", "").show, 30);
     const current = state();
     assert.equal(withChoice(current, "unknown", "x"), current);
   });
@@ -105,16 +127,74 @@ describe("account list state", () => {
 
 describe("the «что показано» sheet", () => {
   it("offers the tabs with their totals, the students' filters and the order", () => {
-    const groups = accountGroups(state(), { students: 120, teachers: 4 }, ru);
+    const groups = accountGroups(state(), { students: 120, teachers: 4, favorites: 3 }, ru, "favorites");
     assert.deepEqual(
       groups.map((group) => group.key),
-      ["role", "activity", "hw", "sort"],
+      ["role", "scope", "activity", "hw", "sort"],
     );
     assert.deepEqual(groups[0]?.options, [
       { value: "students", label: "Ученики", count: 120 },
       { value: "teachers", label: "Учителя", count: 4 },
     ]);
     assert.equal(groups[0]?.chip, false);
+    // Another tab drops the students' scope (the site's `clears`).
+    assert.deepEqual(groups[0]?.clears, ["scope"]);
+  });
+
+  it("offers the students' scope: «★ Избранные · N» and «Все ученики · N», the page's answer lit, no chip", () => {
+    const groups = accountGroups(state(), { students: 120, teachers: 4, favorites: 3 }, ru, "favorites");
+    const scope = groups[1];
+    assert.ok(scope);
+    assert.equal(scope.key, "scope");
+    assert.equal(scope.legend, "Какие ученики");
+    assert.equal(scope.chip, false);
+    assert.deepEqual(scope.options, [
+      { value: "favorites", label: "★ Избранные", count: 3 },
+      { value: "all", label: "Все ученики", count: 120 },
+    ]);
+    assert.equal(isOptionActive(scope, "favorites"), true);
+    // Without favorites the server answers with everyone; a picked scope wins over the answer.
+    const everyone = accountGroups(state(), null, ru, "all")[1];
+    assert.ok(everyone);
+    assert.equal(isOptionActive(everyone, "all"), true);
+    const picked = accountGroups(state({ scope: "all" }), null, ru, "favorites")[1];
+    assert.ok(picked);
+    assert.equal(isOptionActive(picked, "all"), true);
+    assert.deepEqual(accountChips(state({ scope: "all" }), ru), []);
+  });
+
+  it("a search covers every student: no scope is lit, and picking one drops the search", () => {
+    const scope = accountGroups(state({ q: "ильи" }), null, ru, "favorites")[1];
+    assert.ok(scope);
+    assert.equal(scope.noneActive, true);
+    assert.equal(isOptionActive(scope, "favorites"), false);
+    assert.equal(isOptionActive(scope, "all"), false);
+    assert.deepEqual(choiceChanges(scope, "favorites"), [
+      { key: "q", value: "" },
+      { key: "scope", value: "favorites" },
+    ]);
+    const blank = accountGroups(state({ q: "   " }), null, ru, "favorites")[1];
+    assert.equal(blank?.noneActive, false);
+  });
+
+  it("names the sheet's trigger by the scope in force", () => {
+    assert.equal(accountTriggerLabel(state(), "favorites", ru), "★ Избранные");
+    assert.equal(accountTriggerLabel(state(), "all", ru), "Ученики");
+    assert.equal(accountTriggerLabel(state({ scope: "favorites" }), null, ru), "★ Избранные");
+    assert.equal(accountTriggerLabel(state({ q: "иль" }), "favorites", ru), "Ученики");
+    assert.equal(accountTriggerLabel(state({ role: "teachers" }), "favorites", ru), "Учителя");
+  });
+
+  it("says «В избранном пока никого» only for the empty favorites without a search or a filter", () => {
+    assert.deepEqual(favoritesEmpty(state(), "favorites", false, ru), {
+      title: "В избранном пока никого",
+      hint: ru.scope.favoritesEmptyHint,
+    });
+    assert.equal(favoritesEmpty(state(), "all", false, ru), null);
+    assert.equal(favoritesEmpty(state(), "favorites", true, ru), null);
+    assert.equal(favoritesEmpty(state({ q: "иль" }), "favorites", false, ru), null);
+    assert.equal(favoritesEmpty(state({ role: "teachers" }), "favorites", false, ru), null);
+    assert.equal(favoritesEmpty(state({ scope: "favorites" }), null, false, en)?.title, en.scope.favoritesEmptyTitle);
   });
 
   it("offers the lessons filter on the teachers' tab", () => {

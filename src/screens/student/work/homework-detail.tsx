@@ -1,27 +1,31 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { View } from 'react-native';
 
 import { HIGHLIGHT_FLASH_MS, errorText, hasErrorCode, qk, useApi } from '@/api';
 import type { StudentCheckResultDto } from '@/api/types';
+import { ActionSheet } from '@/components/action-sheet';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { NumbersOverview } from '@/components/numbers';
 import { homeworkLabel, homeworkLabelTopics } from '@/domain/auto-title';
 import { deadlineCaption } from '@/domain/deadline-caption';
 import { pickFocusNumberId } from '@/domain/number-focus';
 import { serverClockOffset } from '@/domain/server-clock';
-import { useI18n } from '@/i18n';
+import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
+import { Hint } from '@/providers';
 import { screenTitle } from '@/screens/shell';
 import { useServerNow } from '@/services/clock';
 import { refreshQueries, usePullRefresh } from '@/services/query';
-import { makeStyles } from '@/theme';
-import { Button, Card, LoadingState, Notice } from '@/ui';
+import { makeStyles, useTheme } from '@/theme';
+import { Card, IconButton, LoadingState, Notice, Spinner, Text } from '@/ui';
 
 import { HomeworkCheckBlock } from './homework-check-block';
 import { HomeworkNumberCard } from './homework-number-card';
 import { HomeworkPhotosBlock } from './homework-photos-block';
 import { HomeworkSentPhotos } from './homework-sent-photos';
 import { UNAVAILABLE_RECHECK_MS, isHomeworkCompleted } from './logic';
+import { deadlineTone, homeworkHint, homeworkUrgency, numbersByTopic, theoryTopics, topicCount } from './sync-model';
 import { useHomeworkCheck } from './use-homework-check';
 import { useHomeworkTasksPdf } from './use-homework-tasks-pdf';
 import { useOnReturn, useScreenLive } from './use-screen-live';
@@ -31,7 +35,10 @@ export type HomeworkDetailParts = {
   title: string;
   /** Its topics when the title does not name them all, else «Домашнее задание». */
   subtitle?: string;
-  /** «Скачать задания» (tasks only), for the header; null until the homework is loaded. */
+  /**
+   * The header's round buttons: «Скачать задания» (tasks only) and «Теория по теме» when a topic has a theory
+   * file (93-sync-student §2.5 item 3); null until the homework is loaded.
+   */
   action: ReactNode;
   /** The blocks of the homework: the numbers overview, the selected number, photos and the AI check. */
   body: ReactNode;
@@ -63,6 +70,8 @@ export type HomeworkDetailProps = {
  */
 export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, children }: HomeworkDetailProps) {
   const styles = useStyles();
+  const theme = useTheme();
+  const [theoryOpen, setTheoryOpen] = useState(false);
   const api = useApi();
   const queryClient = useQueryClient();
   const navigation = useAppNavigation();
@@ -106,8 +115,8 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
     void refreshQueries(queryClient, { queryKey: qk('studentStudy', 'getHomeworkDeadlines') });
     // `open`, not `replace`: the tab's stack always holds the list under a detail (its layout anchors
     // it), so replacing the detail with the list would leave two lists and "back" would show the same
-    // screen again. Opening a tab root returns the stack to that one list.
-    navigation.open({ screen: 'student.homeworks' });
+    // screen again. Opening a tab root returns the stack to that one list and puts `?gone=1` on it.
+    navigation.open({ screen: 'student.homeworks', gone: true });
   }, [assignmentId, gone, live, navigation, queryClient]);
 
   const check = useHomeworkCheck({
@@ -154,9 +163,16 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
   if (data && assignment && !gone) {
     const completed = isHomeworkCompleted(assignment);
     const deadline = deadlineCaption(assignment.deadlineAt, completed, nowMs, locale, m.common.deadline, zone);
-    const numbers = assignment.numbers.map((number) => ({ id: number.homeworkNumberId, number: number.number, status: number.status }));
+    const daysLeft = homeworkUrgency(assignment.deadlineAt, completed, nowMs, zone);
+    // The site's topic order (main topic first): the strip and «Все номера» keep it inside each status group.
+    const ordered = numbersByTopic(assignment.topicId, assignment.numbers);
+    const numbers = ordered.map((number) => ({ id: number.homeworkNumberId, number: number.number, status: number.status }));
     const selectedId = pickFocusNumberId(numbers, pickedId);
     const selected = assignment.numbers.find((number) => number.homeworkNumberId === selectedId);
+    const manyTopics = topicCount(assignment.numbers) > 1;
+    const mistakes = Math.min(assignment.mistakesCount, assignment.solvedCount);
+    // One hint per screen: an overdue homework that can still be handed in says so, else how marks are set.
+    const hint = homeworkHint(deadline.attention) === 'overdue' ? dict.student.homework.overdueStillOpen : dict.student.homework.statusHint;
 
     body = (
       <>
@@ -169,13 +185,22 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
         ) : null}
 
         {numbers.length > 0 ? (
+          <Hint>
+            <Text variant="hint" testID="homework-hint">
+              {hint}
+            </Text>
+          </Hint>
+        ) : null}
+
+        {numbers.length > 0 ? (
           <Card testID="homework-numbers">
             <NumbersOverview
               numbers={numbers}
               selectedId={selectedId}
               onSelect={setPickedId}
               aside={deadline.text}
-              asideTone={deadline.attention ? 'attention' : 'muted'}
+              asideTone={deadlineTone(deadline.attention, daysLeft)}
+              caption={mistakes > 0 ? format(dict.student.deadlineList.withMistakes, { n: mistakes }) : undefined}
               grid={grid}
               testID="homework-overview"
             />
@@ -190,6 +215,7 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
             notesEnabled={data.notesEnabled}
             noteMaxLength={data.limits.noteMaxLength}
             highlighted={highlighted === selected.homeworkNumberId}
+            topicTitle={manyTopics ? selected.topicTitle : null}
           />
         ) : null}
 
@@ -217,20 +243,52 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
     body = <LoadingState variant="cards" accessibilityLabel={m.common.a11y.loading} testID="homework-loading" />;
   }
 
+  // Topics with a theory file, main first: one opens the theory tab on it, several are a sheet of rows.
+  const theory = assignment && !gone ? theoryTopics(assignment.topicId, assignment.numbers) : [];
+  const openTheory = (topicId: string) => navigation.open({ screen: 'student.theory', topicId });
+  const buttonVariant = grid ? 'circle' : 'glass';
+
   return children({
     title: label,
     subtitle: assignment ? (homeworkLabelTopics(assignment) ?? dict.student.homeworks.kicker) : undefined,
     action:
       assignment && !gone ? (
-        <Button
-          label={dict.student.homework.downloadTasks}
-          leftIcon="download"
-          variant="outline"
-          size="sm"
-          loading={tasks.pending}
-          onPress={tasks.download}
-          testID="homework-download-tasks"
-        />
+        <View style={styles.actions}>
+          {theory.length > 0 ? (
+            <IconButton
+              icon="bookOpen"
+              variant={buttonVariant}
+              accessibilityLabel={dict.student.homework.theory}
+              onPress={() => (theory.length === 1 ? openTheory(theory[0].topicId) : setTheoryOpen(true))}
+              testID="homework-theory"
+            />
+          ) : null}
+          {tasks.pending ? (
+            <View style={styles.pending}>
+              <Spinner size={theme.sizes.icon.md} accessibilityLabel={dict.student.homework.downloadTasks} />
+            </View>
+          ) : (
+            <IconButton
+              icon="download"
+              variant={buttonVariant}
+              accessibilityLabel={dict.student.homework.downloadTasks}
+              onPress={tasks.download}
+              testID="homework-download-tasks"
+            />
+          )}
+          <ActionSheet
+            visible={theoryOpen}
+            title={dict.student.homework.theory}
+            actions={theory.map((topic) => ({
+              key: topic.topicId,
+              label: format(dict.student.homework.theoryForTopic, { topic: topic.topicTitle }),
+              icon: 'bookOpen',
+              onPress: () => openTheory(topic.topicId),
+            }))}
+            onClose={() => setTheoryOpen(false)}
+            testID="homework-theory-sheet"
+          />
+        </View>
       ) : null,
     body,
     refreshing,
@@ -240,4 +298,6 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
 
 const useStyles = makeStyles((t) => ({
   work: { gap: t.space.md },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
+  pending: { width: t.sizes.iconCircle, height: t.sizes.iconCircle, alignItems: 'center', justifyContent: 'center' },
 }));

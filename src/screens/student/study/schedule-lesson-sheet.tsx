@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import type { ScheduleLessonDto } from '@/api/types';
@@ -5,7 +6,7 @@ import { formatInZone } from '@/domain/dates';
 import { dayOffset } from '@/domain/schedule-view';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { Badge, BottomSheet, Button, Notice, Text } from '@/ui';
+import { Badge, BottomSheet, Button, Dialog, Notice, Text } from '@/ui';
 
 import { isGreenBadge, lessonActions, lessonBadge, lessonEnd, lessonMeta, type ScheduleMutation } from './schedule-model';
 import type { ScheduleActionState } from './use-schedule-action';
@@ -31,8 +32,12 @@ const BUSY: Record<ScheduleMutation, 'signingUp' | 'cancelling' | 'requestingJoi
 /**
  * A lesson of the schedule unfolded: when, who leads it, the seats, the student's state and the one action
  * the site's row offers — «Записаться», «Отменить запись», «Попроситься», «Отозвать просьбу» — plus «Перейти
- * к уроку» while an own lesson is on. A failed request keeps the sheet open with the server's text; a done
+ * к занятию» while an own lesson is on. A failed request keeps the sheet open with the server's text; a done
  * one closes it (the schedule is re-read either way).
+ *
+ * «Отменить запись» frees a seat someone else may take, so it asks first (site `cancelConfirm*`, 93 §2.8):
+ * the sheet slides away and the confirm dialog takes its place — one window at a time, as everywhere in the
+ * app. The request runs only after «Отменить запись» in the dialog; a failure stays in the dialog.
  */
 export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onClosed, onEnterLesson }: ScheduleLessonSheetProps) {
   const styles = useStyles();
@@ -42,6 +47,12 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
 
   const busy = action.pending !== null;
   const pendingHere = lesson !== null && action.pending?.lessonId === lesson.id;
+  // The lesson whose sign-up is being cancelled: kept by value, the sheet forgets its lesson once closed.
+  const [confirm, setConfirm] = useState<{ id: string; title: string } | null>(null);
+  const [confirmVisible, setConfirmVisible] = useState(false);
+  const confirmAfterClose = useRef(false);
+  const confirmPending = confirm !== null && action.pending?.lessonId === confirm.id;
+  const confirmError = confirm ? action.errors[confirm.id] : undefined;
 
   const body = (() => {
     if (!lesson) return null;
@@ -85,6 +96,11 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
     const run = (kind: ScheduleMutation) => async () => {
       if (await action.run(lesson.id, kind)) onClose();
     };
+    const askCancel = () => {
+      setConfirm({ id: lesson.id, title: lesson.title });
+      confirmAfterClose.current = true;
+      onClose();
+    };
     const label = (kind: ScheduleMutation, idle: string) => (pendingHere && action.pending?.action === kind ? t[BUSY[kind]] : idle);
     return (
       <View style={styles.footer}>
@@ -94,7 +110,7 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
         ) : mutation === 'requestJoin' ? (
           <Button label={label('requestJoin', t.requestJoin)} leftIcon="userPlus" fullWidth loading={pendingHere} disabled={busy} onPress={run('requestJoin')} testID="schedule-sheet-request" />
         ) : mutation === 'cancel' ? (
-          <Button label={label('cancel', t.cancel)} leftIcon="close" variant="outline" fullWidth loading={pendingHere} disabled={busy} onPress={run('cancel')} testID="schedule-sheet-cancel" />
+          <Button label={t.cancel} leftIcon="close" variant="outline" fullWidth disabled={busy} onPress={askCancel} testID="schedule-sheet-cancel" />
         ) : mutation === 'withdrawRequest' ? (
           <Button
             label={label('withdrawRequest', t.withdrawRequest)}
@@ -112,18 +128,42 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
   })();
 
   return (
-    <BottomSheet
-      visible={visible && lesson !== null}
-      onClose={onClose}
-      onClosed={onClosed}
-      closeLabel={m.common.actions.close}
-      title={lesson?.title}
-      dismissible={!pendingHere}
-      footer={footer}
-      testID="schedule-lesson-sheet"
-    >
-      {body}
-    </BottomSheet>
+    <>
+      <BottomSheet
+        visible={visible && lesson !== null}
+        onClose={onClose}
+        onClosed={() => {
+          if (confirmAfterClose.current) {
+            confirmAfterClose.current = false;
+            setConfirmVisible(true);
+          }
+          onClosed?.();
+        }}
+        closeLabel={m.common.actions.close}
+        title={lesson?.title}
+        dismissible={!pendingHere}
+        footer={footer}
+        testID="schedule-lesson-sheet"
+      >
+        {body}
+      </BottomSheet>
+      <Dialog
+        visible={confirmVisible}
+        title={t.cancelConfirmTitle}
+        description={confirm ? format(t.cancelConfirmText, { title: confirm.title }) : undefined}
+        confirmLabel={t.cancel}
+        pendingLabel={t.cancelling}
+        cancelLabel={t.cancelConfirmKeep}
+        pending={confirmPending}
+        onConfirm={async () => {
+          if (confirm && (await action.run(confirm.id, 'cancel'))) setConfirmVisible(false);
+        }}
+        onCancel={() => setConfirmVisible(false)}
+        testID="schedule-cancel-dialog"
+      >
+        {confirmError ? <Notice tone="error" text={confirmError} testID="schedule-cancel-error" /> : null}
+      </Dialog>
+    </>
   );
 }
 

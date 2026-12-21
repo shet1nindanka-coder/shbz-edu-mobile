@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 import type { LessonListItem, StudentAttentionItem } from "../src/api/types";
 import { fixedOffsetZone } from "../src/domain/time-zone";
 import { getDictionary } from "../src/i18n/get-dictionary";
-import { attentionTarget, lessonAudience, materialsLine, pulseRowView, upcomingLessons } from "../src/screens/teacher/home/overview-model";
+import { attentionTarget, lessonAudience, materialsLine, pulseFooterTitle, pulseRowView, upcomingLessons } from "../src/screens/teacher/home/overview-model";
 
 const lesson = (id: string, extra: Partial<LessonListItem> = {}): LessonListItem => ({
   id,
@@ -81,6 +81,25 @@ describe("overview: «Ученики» and «Материалы»", () => {
     const withLesson = pulseRowView({ ...row, lessonAt: "2026-11-16T14:00:00.000Z" }, now, "ru", t.pulse, fixedOffsetZone(180));
     assert.equal(withLesson.meta, "занятие сегодня в 17:00");
     assert.equal(pulseRowView({ ...row, lastActiveAt: null, redCount: 0 }, now, "ru", t.pulse, fixedOffsetZone(180)).redSpoken, "");
+  });
+
+  it("reads an idle row by the next lesson, else by the homework due (93 §2.6, `describePulseMeta` with `upcoming`)", () => {
+    const rowTexts = getDictionary("ru").students.row;
+    const zone = fixedOffsetZone(180);
+    const idle = { id: "n", name: "Никита", redCount: 0, lastActiveAt: null, solved7: 0, streak: 0, lessonAt: null, nextLessonAt: "2026-11-17T14:00:00.000Z", homeworkDueAt: "2026-11-20T20:59:00.000Z" };
+    const view = pulseRowView(idle, now, "ru", t.pulse, zone, rowTexts);
+    assert.equal(view.meta, "занятие завтра в 17:00");
+    assert.equal(view.metaSpoken, "пока без отметок, занятие завтра в 17:00");
+    assert.equal(pulseRowView({ ...idle, nextLessonAt: null }, now, "ru", t.pulse, zone, rowTexts).meta, "ДЗ до 20 нояб.");
+    assert.equal(pulseRowView({ ...idle, nextLessonAt: null, homeworkDueAt: null }, now, "ru", t.pulse, zone, rowTexts).meta, t.pulse.noActivity);
+    // Without the row texts the old reading stays: «пока без отметок».
+    assert.equal(pulseRowView(idle, now, "ru", t.pulse, zone).meta, t.pulse.noActivity);
+  });
+
+  it("names the footer button with the count only when the overview shows part of the students", () => {
+    const row = { id: "s", name: "Илья", redCount: 0, lastActiveAt: null, solved7: 0, streak: 0, lessonAt: null, nextLessonAt: null, homeworkDueAt: null };
+    assert.equal(pulseFooterTitle({ total: 9, rows: [row, row] }, t.pulse), "Все на главной (9)");
+    assert.equal(pulseFooterTitle({ total: 2, rows: [row, row] }, t.pulse), t.pulse.all);
   });
 
   it("writes the bank in numbers with the right word forms", () => {

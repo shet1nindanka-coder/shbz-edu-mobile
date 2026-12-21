@@ -71,20 +71,27 @@ const ru = {
     titleSheet: "Название ДЗ",
     // The pencil button is lit once a title is typed: its accessible name carries the title.
     titleSheetOf: "Название ДЗ: {title}",
-    assigned: "ДЗ выдано",
-    // Footnote of a number that already sits in a homework with a deadline.
-    inHomework: "уже в ДЗ",
     noNumbers: "Нет номеров",
     conditionsFailed: "Условия не загрузились"
   },
   // Texts the MOCK writes in place of the model (the AI summary of «Об ученике», the result of an AI edit).
+  // The gendered sentences follow `guessNameGender` like the site's prompt (`studentGender`): `unknown` is
+  // built without a grammatical gender.
   portraitScript: {
     topics: "{name} сейчас решает темы: {topics}.",
-    topicsNone: "{name} пока решил немного номеров.",
+    topicsNone: {
+      male: "{name} пока решил немного номеров.",
+      female: "{name} пока решила немного номеров.",
+      unknown: "Решённых номеров пока немного."
+    },
     clean: "Верно решает {percent}% отмеченных номеров.",
     mistakes: "Чаще всего {kinds}.",
     noMistakes: "Повторяющихся ошибок в ДЗ за месяц нет.",
-    activeDays: "Занимался в {n} из последних 30 дней.",
+    activeDays: {
+      male: "Занимался в {n} из последних 30 дней.",
+      female: "Занималась в {n} из последних 30 дней.",
+      unknown: "Дней с занятиями за последние 30: {n}."
+    },
     overdueForms: ["Просрочено ДЗ: {n}.", "Просрочено ДЗ: {n}.", "Просрочено ДЗ: {n}."]
   },
   aiEditScript: {
@@ -93,8 +100,6 @@ const ru = {
   lessons: {
     bankLoading: "Загружаем номера…",
     bankFailed: "Не удалось загрузить номера. Попробуйте ещё раз.",
-    noFreeNumbers: "Все уже в наборе",
-    pickTopicFirst: "Сначала выберите тему",
     emptySet: "Набор пуст"
   }
 };
@@ -145,18 +150,24 @@ const en: typeof ru = {
   assign: {
     titleSheet: "Homework title",
     titleSheetOf: "Homework title: {title}",
-    assigned: "Homework assigned",
-    inHomework: "already assigned",
     noNumbers: "No problems",
     conditionsFailed: "The statements did not load"
   },
   portraitScript: {
     topics: "{name} is working on: {topics}.",
-    topicsNone: "{name} has solved only a few problems so far.",
+    topicsNone: {
+      male: "{name} has solved only a few problems so far.",
+      female: "{name} has solved only a few problems so far.",
+      unknown: "Only a few problems solved so far."
+    },
     clean: "Solves {percent}% of the marked problems correctly.",
     mistakes: "Most often {kinds}.",
     noMistakes: "No recurring homework mistakes this month.",
-    activeDays: "Practised on {n} of the last 30 days.",
+    activeDays: {
+      male: "Practised on {n} of the last 30 days.",
+      female: "Practised on {n} of the last 30 days.",
+      unknown: "Days with practice in the last 30: {n}."
+    },
     overdueForms: ["Overdue homework: {n}.", "Overdue homework: {n}."]
   },
   aiEditScript: {
@@ -165,8 +176,6 @@ const en: typeof ru = {
   lessons: {
     bankLoading: "Loading problems…",
     bankFailed: "Could not load the problems. Please try again.",
-    noFreeNumbers: "All are in the set already",
-    pickTopicFirst: "Pick a topic first",
     emptySet: "The set is empty"
   }
 };

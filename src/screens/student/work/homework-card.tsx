@@ -5,6 +5,7 @@ import { format, useI18n } from '@/i18n';
 import { ListRow, Text } from '@/ui';
 
 import { isCheckRunning, isHomeworkCompleted } from './logic';
+import { daysLeftText, deadlineTone, homeworkUrgency } from './sync-model';
 
 export type HomeworkCardProps = {
   homework: HomeworkSummaryDto;
@@ -19,9 +20,10 @@ export type HomeworkCardProps = {
 
 /**
  * Row of the homework list (docs/spec/03-student-homework-lesson.md §1 H1; layout: docs/design/
- * glass-over-paper.md §7, principles 2 – 3): «ДЗ N · topics», ONE caption — the deadline, in red only when
- * it has passed, or the running check — and the neutral fact «37/50» on the right. The whole row opens
- * the homework; the numbers and their statuses live inside it.
+ * glass-over-paper.md §7, principles 2 – 3): «ДЗ N · topics», ONE caption — the deadline, in red when it
+ * has passed and in yellow when a day or less is left (93-sync-student §2.4, 94 R25), or the running check —
+ * and the neutral fact «37/50» on the right. Days left and the numbers with mistakes are said to a screen
+ * reader only. The whole row opens the homework; the numbers and their statuses live inside it.
  */
 export function HomeworkCard({ homework, nowMs, onOpen, divider, selected }: HomeworkCardProps) {
   const { dict, m, locale, zone } = useI18n();
@@ -35,6 +37,15 @@ export function HomeworkCard({ homework, nowMs, onOpen, divider, selected }: Hom
   const running = isCheckRunning(homework.latestCheckStatus);
   const caption = running ? dict.student.check.running : deadline.text;
   const done = format(m.common.numbers.doneOf, { done: homework.solvedCount, total: homework.totalNumbers });
+  const daysLeft = homeworkUrgency(homework.deadlineAt, completed, nowMs, zone);
+  const mistakes = Math.min(homework.mistakesCount, homework.solvedCount);
+  const a11y = [
+    format(m.studentWork.list.rowA11y, { title, caption, done }),
+    daysLeft ? daysLeftText(daysLeft, dict.student.daysLeft, locale) : null,
+    mistakes > 0 ? format(dict.student.deadlineList.withMistakes, { n: mistakes }) : null,
+  ]
+    .filter(Boolean)
+    .join('. ');
 
   return (
     <ListRow
@@ -46,11 +57,11 @@ export function HomeworkCard({ homework, nowMs, onOpen, divider, selected }: Hom
           {done}
         </Text>
       }
-      subtitleTone={!running && deadline.attention ? 'attention' : 'muted'}
+      subtitleTone={running ? 'muted' : deadlineTone(deadline.attention, daysLeft)}
       divider={divider}
       selected={selected}
       onPress={() => onOpen(homework)}
-      accessibilityLabel={format(m.studentWork.list.rowA11y, { title, caption, done })}
+      accessibilityLabel={a11y}
       accessibilityHint={dict.student.submissions.open}
       testID={`homework-card-${homework.id}`}
     />

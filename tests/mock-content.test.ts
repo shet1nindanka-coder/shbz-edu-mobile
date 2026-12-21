@@ -481,9 +481,14 @@ describe("content: createTopic", () => {
     assert.deepEqual([row.subject, row.grade, row.answersFileId, row.createdAt, row.updatedAt], ["MATH", null, null, mock.ctx.nowIso(), mock.ctx.nowIso()]);
     assert.equal((await mock.api.content.listTopics()).at(-1)!.id, topicId);
 
-    // One realtime event with the topic id; no journal row for a manual creation.
+    // One realtime event with the topic id and one journal row `topic.create` (93-sync-developer C3 «bank»).
     assert.deepEqual(await stream.content(), [topicId]);
-    assert.equal(mock.store.auditLogs.size, journalBefore);
+    assert.equal(mock.store.auditLogs.size, journalBefore + 1);
+    const created = mock.store.auditLogs.all().at(-1)!;
+    assert.deepEqual(
+      [created.action, created.targetType, created.targetId, created.targetLabel, created.actorId, created.summary],
+      ["topic.create", "Topic", topicId, row.title, "usr_dev", `Создана тема «${row.title}», номеров: 6`],
+    );
     stream.unsubscribe();
   });
 
@@ -655,6 +660,18 @@ describe("content: updateTopic", () => {
     assert.deepEqual(await mock.api.content.getTopic("top_linear"), detail);
     assert.deepEqual(await stream.content(), ["top_linear"]);
     stream.unsubscribe();
+    // The site's `topic.update` row (93-sync-developer C3 «bank»): the new title, what came and went.
+    const row = mock.store.auditLogs.all().at(-1)!;
+    assert.deepEqual(
+      [row.action, row.category, row.targetType, row.targetId, row.targetLabel, row.summary],
+      ["topic.update", "DATA", "Topic", "top_linear", "Линейные уравнения — 7 класс", "Тема «Линейные уравнения — 7 класс» изменена: номеров добавлено 1, убрано 0"],
+    );
+    assert.deepEqual(row.meta, {
+      addedNumbers: ["131"],
+      removedNumbers: [],
+      removedWithWork: 0,
+      i18n: { key: "topic.updated", params: { title: "Линейные уравнения — 7 класс", added: 1, removed: 0 } },
+    });
   });
 
   it("refuses to remove numbers with student work until the exact list is confirmed", async () => {
@@ -828,6 +845,15 @@ describe("content: deleteTopicFile", () => {
     assert.deepEqual(removed, ["file_linear_theory", "file_linear_homework"]);
     assert.deepEqual(await stream.content(), ["top_linear", "top_linear"]);
     stream.unsubscribe();
+    // One `topic.file_delete` row per removed file, none for a call that changed nothing; the kind is a code.
+    const rows = mock.store.auditLogs.all().filter((entry) => entry.action === "topic.file_delete");
+    assert.deepEqual(
+      rows.map((entry) => [entry.targetId, entry.targetLabel, entry.meta?.i18n]),
+      [
+        ["top_linear", "Линейные уравнения", { key: "topic.file_deleted", params: { title: "Линейные уравнения", kind: "theory" } }],
+        ["top_linear", "Линейные уравнения", { key: "topic.file_deleted", params: { title: "Линейные уравнения", kind: "homework" } }],
+      ],
+    );
   });
 
   it("keeps a file another topic still uses and never touches the answers file", async () => {

@@ -8,6 +8,7 @@ import type { Locale } from "@/lib/i18n/locale";
 
 import { formatClockTime } from "./dates";
 import { deriveScheduledLessonStatus } from "./lesson-status";
+import { describeHomeworkDue, describeNextLesson } from "./student-row-details";
 import { nextZonedMidnight, type DisplayZone } from "./time-zone";
 
 /*
@@ -67,15 +68,26 @@ export function describeLastActivity(daysAgo: number, locale: Locale, t: PulseTe
   return daysAgo > LONG_AGO_DAYS ? t.longAgo : plural(locale, daysAgo, t.daysAgoForms);
 }
 
+type RowTexts = Dictionary["students"]["row"];
+
 /**
  * Вторая строка ученика: занятие сегодня важнее активности; иначе «4 за 7 дней · сегодня».
+ * У ученика без отметок вместо «пока без отметок» — ближайшее занятие или срок ДЗ (QA 09.12.2026):
+ * «занятие завтра в 17:00», «ДЗ до 12 дек.».
  * sr — то же словами для скринридера: «4 за 7 дней» без подписи непонятно на слух.
  */
 export function describePulseMeta(
-  row: { solved7: number; daysAgo: number | null; lessonAt: Date | null },
+  row: {
+    solved7: number;
+    daysAgo: number | null;
+    lessonAt: Date | null;
+    nextLessonAt?: Date | null;
+    homeworkDueAt?: Date | null;
+  },
   locale: Locale,
   t: PulseTexts,
-  timeZone: DisplayZone
+  timeZone: DisplayZone,
+  upcoming?: { rowTexts: RowTexts; now: Date }
 ): { text: string; sr: string } {
   if (row.lessonAt) {
     const text = format(t.lessonToday, { time: formatClockTime(row.lessonAt, locale, timeZone) });
@@ -84,7 +96,14 @@ export function describePulseMeta(
   }
 
   if (row.daysAgo === null) {
-    return { text: t.noActivity, sr: t.noActivity };
+    const next =
+      upcoming && row.nextLessonAt
+        ? describeNextLesson(row.nextLessonAt, upcoming.now, locale, timeZone, upcoming.rowTexts)
+        : upcoming && row.homeworkDueAt
+          ? describeHomeworkDue(row.homeworkDueAt, locale, timeZone, upcoming.rowTexts)
+          : null;
+
+    return next ? { text: next, sr: `${t.noActivity}, ${next}` } : { text: t.noActivity, sr: t.noActivity };
   }
 
   const last = describeLastActivity(row.daysAgo, locale, t);

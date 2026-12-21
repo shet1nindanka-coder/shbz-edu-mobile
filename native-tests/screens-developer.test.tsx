@@ -60,7 +60,8 @@ describe('developer flows synced with the site', () => {
     const app = await visit({ as: DEV, url: '/developer/accounts' });
     expect(byTestId(app, 'section-title-switch-calls.list')).not.toBeNull();
     expect(byTestId(app, 'accounts-toolbar-search')).not.toBeNull();
-    expect(byTestId(app, 'account-student-usr_ilya')).not.toBeNull();
+    // The landing is the developer's «★ Избранные» (93-sync-developer §3.6), as on the site.
+    expect(byTestId(app, 'account-student-usr_kirill')).not.toBeNull();
     // No owner picker and no teacher binding anywhere in the create form.
     expect(visibleText(app)).not.toMatch(/Учитель ученика|Без учителя/);
 
@@ -106,17 +107,20 @@ describe('developer flows synced with the site', () => {
     expect(byTestId(app, 'journal-export')).not.toBeNull();
   });
 
-  it('statistics: the section title switch in the header and the views in a menu on the right', async () => {
+  // The statistics are the site's one-request page since the December sync (93-sync-developer C1): no views
+  // menu, the period switch sits in the header next to the section title switch.
+  it('statistics: the section title switch in the header and the period switch on the right', async () => {
     const app = await visit({ as: DEV, url: '/developer/panel/statistics' });
     expect(byTestId(app, 'section-title-switch')).not.toBeNull();
     expect(byTestId(app, 'section-segments')).toBeNull();
-    expect(byTestId(app, 'stats-views')).not.toBeNull();
-    expect(byTestId(app, 'stats-lessons-30d')).not.toBeNull();
-    expect(await tap(app, '#stats-views')).toBe(true);
-    await wait(app, 500, 'open the views menu');
-    expect(await tap(app, 'menuitem:Метрики платформы')).toBe(true);
-    await wait(app, 3000, 'load the platform view');
-    expect(byTestId(app, 'stats-view-developer')).not.toBeNull();
-    expect(byTestId(app, 'stats-ai-usage')).not.toBeNull();
+    expect(byTestId(app, 'stats-period')).not.toBeNull();
+    await wait(app, 3000, 'load the statistics');
+    expect(byTestId(app, 'stats-pulse')).not.toBeNull();
+    expect(byTestId(app, 'stats-teachers')).not.toBeNull();
+    const weekRange = visibleText(app);
+    expect(await tap(app, 'tab:30 дней')).toBe(true);
+    await wait(app, 3000, 'load the 30 days');
+    expect(byTestId(app, 'stats-pulse')).not.toBeNull();
+    expect(visibleText(app)).not.toBe(weekRange);
   });
 });

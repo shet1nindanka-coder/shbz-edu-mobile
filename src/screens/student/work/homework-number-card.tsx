@@ -1,16 +1,17 @@
-import { NumberStatusMark } from '@/components/numbers';
 import { View } from 'react-native';
 
 import type { StudentHomeworkNumberDto } from '@/api/types';
 import { MathContent } from '@/components/math';
+import { NumberStatusMark } from '@/components/numbers';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { homeworkStatusLabel } from '@/domain/statuses';
 import { format, useI18n } from '@/i18n';
-import { Hint } from '@/providers';
-import { makeStyles } from '@/theme';
-import { Card, Notice, Text, TextArea, TextButton } from '@/ui';
+import { useAppNavigation } from '@/navigation';
+import { makeStyles, useTheme } from '@/theme';
+import { Card, Icon, Notice, PressableScale, Text, TextArea, TextButton } from '@/ui';
 
 import { useNoteEditor } from '../study/use-note-editor';
+import { conditionInPdf } from './sync-model';
 
 export type HomeworkNumberCardProps = {
   number: StudentHomeworkNumberDto;
@@ -20,24 +21,33 @@ export type HomeworkNumberCardProps = {
   noteMaxLength: number;
   /** The card «Перерешать № N» has just scrolled to: accent ring for a moment. */
   highlighted: boolean;
+  /** The number's topic, named under it when the homework has two or more topics (93-sync-student §2.5 item 5). */
+  topicTitle?: string | null;
 };
 
 /**
  * One problem of a homework (docs/spec/03-student-homework-lesson.md §1 H2.c): the number with its
  * read-only status mark (a label only for «не решено»), the statement and the student's own note with
- * autosave — a field with one name, no placeholder. The reference answer is never
+ * autosave — a field with one name, no placeholder. A number without a statement whose topic has a tasks
+ * PDF offers «Условие — в PDF заданий темы», which opens it (93-sync-student §2.5 item 6). How the marks are
+ * set is the screen's one hint, not the card's (item 4). The reference answer is never
  * sent to a student. The note uses the same editor as the number screen (the site renders both with one
  * component): a refused save stays unsaved and is sent again on blur, on «Повторить» and when the card
  * goes away; saves are sent one at a time.
  */
-export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, highlighted }: HomeworkNumberCardProps) {
+export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, highlighted, topicTitle }: HomeworkNumberCardProps) {
   const styles = useStyles();
+  const theme = useTheme();
+  const navigation = useAppNavigation();
   const { dict, m } = useI18n();
   const t = dict.student.numberCard;
   const note = useNoteEditor(number.homeworkNumberId, number.note, t.noteSaveFailed);
   // The server's wait is the editor's own gate (a duration: a clock set back does not lengthen it), so
   // «Повторить» appears exactly when it can send.
   const wait = note.error ? note.waitSeconds : 0;
+  // No statement but the topic's tasks PDF holds it; with no file there is no phrase at all.
+  const tasksFile = conditionInPdf(number) ? number.topicTasksFile : null;
+  const conditionInPdfText = format(t.conditionInPdf, { link: t.conditionPdfLink });
 
   const statusLine =
     note.status === 'saving'
@@ -76,25 +86,45 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, highli
       {note.error ? <RetryWaitLine seconds={wait} testID={`number-note-wait-${number.number}`} /> : null}
 
       <View style={styles.head}>
-        <Text
-          variant="sectionTitle"
-          tabular
-          accessibilityRole="header"
-          accessibilityLabel={`${format(dict.common.numberSign, { n: number.number })}, ${homeworkStatusLabel(number.status, dict)}`}
-          style={styles.title}
-        >
-          {number.number}
-        </Text>
+        <View style={styles.title}>
+          <Text
+            variant="sectionTitle"
+            tabular
+            accessibilityRole="header"
+            accessibilityLabel={[format(dict.common.numberSign, { n: number.number }), homeworkStatusLabel(number.status, dict), topicTitle]
+              .filter(Boolean)
+              .join(', ')}
+          >
+            {number.number}
+          </Text>
+          {topicTitle ? (
+            <Text variant="small" color="textMuted" numberOfLines={1} importantForAccessibility="no" accessibilityElementsHidden testID={`number-topic-${number.number}`}>
+              {topicTitle}
+            </Text>
+          ) : null}
+        </View>
         {/* The status is read-only for a student: it is set by the check or by the teacher. */}
         <NumberStatusMark status={number.status} />
       </View>
-      <Hint>
-        <Text variant="hint">{t.statusHint}</Text>
-      </Hint>
 
-      {number.conditionLatex ? (
+      {number.conditionLatex?.trim() ? (
         // `MathContent` draws the soft panel of a statement itself.
         <MathContent value={number.conditionLatex} testID={`number-condition-${number.number}`} />
+      ) : tasksFile ? (
+        <PressableScale
+          accessibilityRole="link"
+          accessibilityLabel={conditionInPdfText}
+          onPress={() => navigation.openFiles([tasksFile], { title: t.conditionPdfLink })}
+          pressedStyle={styles.pressed}
+          scaleTo={1}
+          style={styles.pdf}
+          testID={`number-condition-pdf-${number.number}`}
+        >
+          <Icon name="file" size={theme.sizes.icon.sm} color="accentSolid" />
+          <Text variant="link" color="accentSolid" style={styles.pdfText}>
+            {conditionInPdfText}
+          </Text>
+        </PressableScale>
       ) : null}
 
       {notesEnabled && !note.disabledByServer ? (
@@ -124,4 +154,7 @@ const useStyles = makeStyles((t) => ({
   card: { gap: t.space.md },
   head: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   title: { flex: 1, minWidth: 0 },
+  pdf: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs, minHeight: t.sizes.minTouch, alignSelf: 'flex-start' },
+  pdfText: { flexShrink: 1 },
+  pressed: { opacity: 0.6 },
 }));

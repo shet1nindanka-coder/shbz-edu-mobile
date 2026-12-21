@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { qk, useApi } from '@/api';
 import type { ScheduleLessonDto } from '@/api/types';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
+import { useScheduleChangeRefresh } from '@/components/schedule-refresh';
 import { correctedNow } from '@/domain/server-clock';
 import { zonedDayKey } from '@/domain/time-zone';
 import { useI18n } from '@/i18n';
@@ -28,12 +29,14 @@ import {
   nearestEventDay,
   shiftScheduleMonth,
   splitStudentSchedule,
+  studentScheduleLayout,
+  type ScheduleListBelow,
   type ScheduleMonth,
 } from './study/schedule-model';
 import { ScheduleNextUp } from './study/schedule-next-up';
 import { useScheduleAction } from './study/use-schedule-action';
 
-/** The clock of the next-up card (site `TICK_MS`): the «Перейти к уроку» button appears without a refetch. */
+/** The clock of the next-up card (site `TICK_MS`): the «Перейти к занятию» button appears without a refetch. */
 const TICK_MS = 20_000;
 
 /**
@@ -66,6 +69,8 @@ export function StudentDeadlinesScreen() {
   });
   const { refreshing, refresh } = usePullRefresh([schedule, deadlines]);
   useRefetchOnFocus([schedule, deadlines]);
+  // At a lesson's start «Записаться» turns into «Попроситься», at its end «Идёт» into «Прошло» (R-RT1).
+  useScheduleChangeRefresh(schedule.data?.lessons, schedule.data?.serverNow, schedule.refetch);
   const action = useScheduleAction();
 
   // The first frame counts from the server's time (site: `serverNow`), then the device clock ticks on.
@@ -88,6 +93,9 @@ export function StudentDeadlinesScreen() {
   const lessons = useMemo(() => schedule.data?.lessons ?? [], [schedule.data]);
   const items = useMemo(() => (deadlines.data ? toDeadlineItems(deadlines.data.items, locale) : []), [deadlines.data, locale]);
   const sections = useMemo(() => splitStudentSchedule(lessons), [lessons]);
+  // The lists under the month leave out the chosen day (it is inline under the month); with no lessons of
+  // one's own ahead, the open ones stand above the month (owner, 09.12.2026).
+  const layout = useMemo(() => studentScheduleLayout(sections, selectedKey, zone), [sections, selectedKey, zone]);
   const lessonsByDay = useMemo(() => bucketByDay(lessons, (lesson) => lesson.startsAt, zone), [lessons, zone]);
   const deadlinesByDay = useMemo(() => bucketByDay(items, (item) => item.deadlineAt, zone), [items, zone]);
 
@@ -147,26 +155,31 @@ export function StudentDeadlinesScreen() {
       }
     />
   );
-  const lists = (
-    <>
-      <ScheduleLessonList
-        title={sections.mine.length > 0 ? `${dict.schedule.sections.mine} · ${sections.mine.length}` : dict.schedule.sections.mine}
-        lessons={sections.mine}
-        emptyText={dict.schedule.empty.studentMine}
-        onOpenLesson={openLesson}
-        now={now}
-        testID="schedule-mine"
-      />
-      <ScheduleLessonList
-        title={sections.open.length > 0 ? `${dict.schedule.sections.open} · ${sections.open.length}` : dict.schedule.sections.open}
-        lessons={sections.open}
-        emptyText={dict.schedule.empty.studentOpen}
-        onOpenLesson={openLesson}
-        now={now}
-        testID="schedule-open"
-      />
-    </>
+  const listTitle = (base: string, count: number) => (count > 0 ? `${base} · ${count}` : base);
+  // «Открытые занятия» above the month: shown whole, they are not under it.
+  const openOnTop = layout.openFirst ? (
+    <ScheduleLessonList
+      title={listTitle(dict.schedule.sections.open, sections.open.length)}
+      lessons={sections.open}
+      emptyText={dict.schedule.empty.studentOpen}
+      onOpenLesson={openLesson}
+      now={now}
+      testID="schedule-open"
+    />
+  ) : null;
+  const belowList = (list: ScheduleListBelow) => (
+    <ScheduleLessonList
+      key={list.id}
+      title={listTitle(list.id === 'mine' ? dict.schedule.sections.mine : dict.schedule.sections.open, list.lessons.length)}
+      lessons={list.lessons}
+      emptyText={list.empty === 'belowAllInDay' ? dict.schedule.calendar.belowAllInDay : dict.schedule.empty[list.empty]}
+      hint={list.hidden > 0 && list.lessons.length > 0 ? dict.schedule.calendar.belowHidden : null}
+      onOpenLesson={openLesson}
+      now={now}
+      testID={`schedule-${list.id}`}
+    />
   );
+  const lists = <>{layout.below.map(belowList)}</>;
   const sheet = (
     <ScheduleLessonSheet
       lesson={sheetLesson}
@@ -189,6 +202,7 @@ export function StudentDeadlinesScreen() {
           </Panel>
           <Panel weight={2} testID="schedule-lists-panel">
             {nextUp}
+            {openOnTop}
             {lists}
           </Panel>
         </Panels>
@@ -203,6 +217,7 @@ export function StudentDeadlinesScreen() {
         <>
           {refreshError ? <RefreshError error={refreshError} testID="deadlines-refresh-error" /> : null}
           {nextUp}
+          {openOnTop}
           {calendar(false)}
           {lists}
         </>

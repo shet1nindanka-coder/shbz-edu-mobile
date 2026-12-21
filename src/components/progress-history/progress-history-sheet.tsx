@@ -121,9 +121,12 @@ export function ProgressHistorySheet(props: ProgressHistorySheetProps) {
               />
             ) : null}
 
-            <Text variant="caption" color="textMuted">
-              {t.notRecorded}
-            </Text>
+            {/* Only when the status row predates the history (93 §2.10, `notRecordedBefore`). */}
+            {first.notRecordedBefore ? (
+              <Text variant="caption" color="textMuted" testID="progress-history-not-recorded">
+                {t.notRecorded}
+              </Text>
+            ) : null}
           </>
         ) : history.isError || paused ? (
           // A paused first read = no connection and nothing cached: the same message as a failed one.

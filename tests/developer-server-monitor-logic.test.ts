@@ -1,0 +1,321 @@
+// Pure decisions of the «Сервер» block of the developer panel's status tab
+// (src/screens/developer/panel/server-monitor-logic.ts; 93-sync-developer C2, §3.5.2; 94 R24): states and
+// their attention tones, numbers and durations, the metric tiles, the sparkline geometry, the availability
+// strip and the incident rows — in the site's words, dates in the device zone.
+/// <reference path="../node_modules/@types/node/assert.d.ts" />
+/// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
+/// <reference path="../node_modules/@types/node/test.d.ts" />
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import type { ServerMonitorView } from "@/api/types";
+import { SCHOOL_ZONE, fixedOffsetZone } from "@/domain/time-zone";
+import { getDictionary } from "@/i18n/get-dictionary";
+import { createTestMock } from "@/mock/testing";
+import {
+  availabilityCaption,
+  availabilityStatusOf,
+  availabilityTone,
+  bucketStart,
+  failedNodesText,
+  formatDecimal,
+  formatDuration,
+  incidentRows,
+  incidentStatus,
+  lastPointTip,
+  metricCeiling,
+  metricTiles,
+  metricValueText,
+  sampledAtText,
+  sparkAria,
+  sparkLastPoint,
+  sparkPath,
+  stripAria,
+  stripAxis,
+  stripCountsText,
+  stripSlotRows,
+  telegramCaption,
+  telegramStateOf,
+  telegramTone,
+  visibleMetrics,
+} from "@/screens/developer/panel/server-monitor-logic";
+
+const ru = getDictionary("ru").planner.devPanel.status.server;
+const en = getDictionary("en").planner.devPanel.status.server;
+const MOSCOW = SCHOOL_ZONE;
+const UTC = fixedOffsetZone(0);
+const NOW = "2026-12-21T11:15:00.000Z"; // 14:15 in Moscow
+const now = Date.parse(NOW);
+
+type Latest = NonNullable<ServerMonitorView["latest"]>;
+type Check = NonNullable<ServerMonitorView["availability"]["latest"]>;
+type Telegram = ServerMonitorView["telegram"];
+
+const latest = (patch: Partial<Latest> = {}): Latest => ({
+  at: "2026-12-21T11:10:00.000Z",
+  hostname: "shbz-mock",
+  cpuCount: 2,
+  load1: 0.3,
+  load5: 0.5,
+  memTotalMb: 4096,
+  memAvailableMb: 1024,
+  swapTotalMb: 0,
+  swapUsedMb: 0,
+  diskTotalGb: 39.6,
+  diskUsedPct: 41.4,
+  processRssMb: 312.4,
+  heapUsedMb: 120,
+  eventLoopP99Ms: 21.6,
+  dbLatencyMs: 3.14,
+  processUptimeSec: 3 * 3600 + 5 * 60,
+  systemUptimeSec: 86400,
+  ...patch,
+});
+
+const check = (patch: Partial<Check> = {}): Check => ({
+  at: "2026-12-21T11:05:00.000Z",
+  status: "UP",
+  okCount: 20,
+  totalCount: 20,
+  ruOk: 10,
+  ruTotal: 10,
+  abroadOk: 10,
+  abroadTotal: 10,
+  avgMs: 180,
+  error: null,
+  reportUrl: null,
+  failures: [],
+  ...patch,
+});
+
+const telegram = (patch: Partial<Telegram> = {}): Telegram => ({
+  configured: true,
+  routes: ["direct"],
+  lastSuccess: null,
+  lastFailure: null,
+  ...patch,
+});
+
+test("states: off without the monitor, none before the first check, else the verdict; only DOWN and DEGRADED colour", () => {
+  assert.equal(availabilityStatusOf({ enabled: false, latest: check() }), "off");
+  assert.equal(availabilityStatusOf({ enabled: true, latest: null }), "none");
+  assert.equal(availabilityStatusOf({ enabled: true, latest: check({ status: "DEGRADED" }) }), "DEGRADED");
+  assert.equal(availabilityTone("DOWN"), "red");
+  assert.equal(availabilityTone("DEGRADED"), "yellow");
+  for (const quiet of ["UP", "UNKNOWN", "none", "off"] as const) assert.equal(availabilityTone(quiet), null);
+});
+
+test("telegramStateOf: failing while the last failure is newer than the last success", () => {
+  assert.equal(telegramStateOf(telegram({ configured: false })), "off");
+  assert.equal(telegramStateOf(telegram()), "unknown");
+  const ok = { at: "2026-12-21T10:00:00.000Z", route: "direct" as const };
+  const fail = { at: "2026-12-21T10:30:00.000Z", error: "ETIMEDOUT" };
+  assert.equal(telegramStateOf(telegram({ lastSuccess: ok })), "ok");
+  assert.equal(telegramStateOf(telegram({ lastFailure: fail })), "failing");
+  assert.equal(telegramStateOf(telegram({ lastSuccess: ok, lastFailure: fail })), "failing");
+  assert.equal(telegramStateOf(telegram({ lastSuccess: { ...ok, at: "2026-12-21T11:00:00.000Z" }, lastFailure: fail })), "ok");
+  assert.equal(telegramTone("failing"), "red");
+  assert.equal(telegramTone("ok"), null);
+  assert.equal(telegramTone("unknown"), null);
+});
+
+test("formatDecimal: the site's ru-RU / en-GB number with a no-break space or a comma", () => {
+  assert.equal(formatDecimal(3.14, 1, "ru"), "3,1");
+  assert.equal(formatDecimal(3.14, 1, "en"), "3.1");
+  assert.equal(formatDecimal(1234.4, 0, "ru"), "1\u00a0234");
+  assert.equal(formatDecimal(1234.4, 0, "en"), "1,234");
+  assert.equal(formatDecimal(2.96, 1, "ru"), "3,0");
+  assert.equal(formatDecimal(0, 0, "ru"), "0");
+});
+
+test("formatDuration: minutes, hours with minutes, days with hours; at least a minute", () => {
+  assert.equal(formatDuration(10_000, ru.durations), "1 мин");
+  assert.equal(formatDuration(7 * 60_000, ru.durations), "7 мин");
+  assert.equal(formatDuration((3 * 60 + 5) * 60_000, ru.durations), "3 ч 5 мин");
+  assert.equal(formatDuration(47 * 3600_000, ru.durations), "47 ч 0 мин");
+  assert.equal(formatDuration((2 * 24 + 4) * 3600_000, ru.durations), "2 д 4 ч");
+});
+
+test("metrics: the site's order, swap only with a swap file, values and hints of the latest sample", () => {
+  assert.deepEqual(visibleMetrics({ swapTotalMb: 0 }), ["cpu", "memory", "disk", "db", "rss", "eventLoop"]);
+  assert.deepEqual(visibleMetrics({ swapTotalMb: 512 }), ["cpu", "memory", "disk", "db", "rss", "eventLoop", "swap"]);
+
+  const tiles = metricTiles(latest(), ru, "ru");
+  assert.deepEqual(
+    tiles.map((tile) => [tile.key, tile.label, tile.value, tile.hint]),
+    [
+      ["cpu", "Процессор", "25 %", "нагрузка за 5 минут · ядер: 2"],
+      ["memory", "Память", "75 %", "свободно 1,0 из 4,0 ГБ"],
+      ["disk", "Диск", "41 %", "из 40 ГБ"],
+      ["db", "База данных", "3,1 мс", "ответ на SELECT 1"],
+      ["rss", "Процесс сайта", "312 МБ", "работает 3 ч 5 мин"],
+      ["eventLoop", "Задержки процесса", "22 мс", "99-й перцентиль event loop"],
+    ],
+  );
+  // The database without an answer, a slow database without a tenth, the swap tile.
+  const down = metricTiles(latest({ dbLatencyMs: null, swapTotalMb: 1024, swapUsedMb: 64.4 }), ru, "ru");
+  assert.equal(down.find((tile) => tile.key === "db")?.value, "нет ответа");
+  assert.deepEqual(down.at(-1), { key: "swap", label: "Swap", value: "64 МБ", hint: "из 1024 МБ" });
+  assert.equal(metricValueText("db", 12.6, ru, "ru"), "13 мс");
+  assert.equal(metricValueText("db", 3.14, en, "en"), en.metrics.db.value.replace("{value}", "3.1"));
+});
+
+test("sparkline: percentages up to 100, the rest with a margin; a gap breaks the line", () => {
+  assert.equal(metricCeiling("cpu", [3, 41, null]), 100);
+  assert.equal(metricCeiling("disk", [120]), 120);
+  assert.equal(metricCeiling("db", [2, 3]), 20);
+  assert.equal(metricCeiling("db", [40]), 46);
+  assert.equal(metricCeiling("eventLoop", [null]), 100);
+  assert.ok(Math.abs(metricCeiling("rss", [200]) - 230) < 1e-9);
+
+  // Four buckets 100 wide: x = 0, 33.3, 66.7, 100; a value at the ceiling sits 2 px below the top.
+  assert.equal(sparkPath([0, 50, null, 100], 100, 36, 100), "M0.0,34.0L33.3,18.0M100.0,2.0");
+  assert.equal(sparkPath([null, null], 100, 36, 100), "");
+  assert.deepEqual(sparkLastPoint([10, null, 100, null], 90, 36, 100), { x: 60, y: 2 });
+  assert.equal(sparkLastPoint([null, null], 90, 36, 100), null);
+
+  assert.equal(sparkAria("cpu", [3, null, 41], ru, "ru"), "Процессор за период: от 3 % до 41 %");
+  assert.equal(sparkAria("memory", [null], ru, "ru"), "Память: нет данных за период");
+});
+
+test("the last point of a chart: its bucket's start, the clock for the day and a date for the week", () => {
+  const day = { from: "2026-12-20T11:15:00.000Z", to: NOW };
+  assert.equal(bucketStart(day, 95, 96), Date.parse("2026-12-21T11:00:00.000Z"));
+  const values = Array.from({ length: 96 }, (_, index) => (index === 94 ? 12.4 : null));
+  assert.equal(lastPointTip("cpu", "day", day, values, ru, now, "ru", MOSCOW), "13:45: 12 %");
+  assert.equal(lastPointTip("cpu", "day", day, values, ru, now, "ru", UTC), "10:45: 12 %");
+  const week = { from: "2026-12-14T11:15:00.000Z", to: NOW };
+  const weekValues = [5, ...Array.from({ length: 83 }, () => null)];
+  assert.equal(lastPointTip("disk", "week", week, weekValues, ru, now, "ru", MOSCOW), "14 дек., 14:15: 5 %");
+  assert.equal(lastPointTip("cpu", "day", day, [null], ru, now, "ru", MOSCOW), null);
+});
+
+test("the strip: counts in its spoken label, the checked slots newest first, three axis labels", () => {
+  const slots = [
+    { status: "UP" as const, okCount: 20, totalCount: 20 },
+    { status: null, okCount: 0, totalCount: 0 },
+    { status: "DEGRADED" as const, okCount: 14, totalCount: 20 },
+    { status: "UP" as const, okCount: 19, totalCount: 20 },
+    { status: "DOWN" as const, okCount: 2, totalCount: 20 },
+    { status: "UNKNOWN" as const, okCount: 0, totalCount: 0 },
+    { status: "UP" as const, okCount: 20, totalCount: 20 },
+    { status: "UP" as const, okCount: 20, totalCount: 20 },
+  ];
+  assert.equal(stripCountsText(slots, ru), "Доступен — 4, Частично — 1, Недоступен — 1, Нет данных — 1");
+  assert.equal(stripAria(slots, ru), "Доступность сайта по внешним проверкам: Доступен — 4, Частично — 1, Недоступен — 1, Нет данных — 1");
+  assert.equal(stripAria([{ status: null, okCount: 0, totalCount: 0 }], ru), "Доступность сайта по внешним проверкам: Нет проверок");
+
+  // The sheet lists only what was not «Доступен» (a day has 144 slots), newest first, in the site's tip words.
+  const view = { from: "2026-12-21T09:55:00.000Z", to: "2026-12-21T11:15:00.000Z", availability: slots };
+  assert.deepEqual(
+    stripSlotRows("day", view, ru, now, "ru", MOSCOW).map((row) => [row.index, row.status, row.text]),
+    [
+      [5, "UNKNOWN", "13:45 · Нет данных · 0 из 0"],
+      [4, "DOWN", "13:35 · Недоступен · 2 из 20"],
+      [2, "DEGRADED", "13:15 · Частично · 14 из 20"],
+    ],
+  );
+  assert.deepEqual(stripSlotRows("day", { ...view, availability: slots.slice(0, 1) }, ru, now, "ru", MOSCOW), []);
+  assert.deepEqual(stripAxis("day", view, "ru", MOSCOW), ["12:55", "13:35", "14:15"]);
+  // The middle of the week is 18 Dec, 02:45 in Moscow.
+  assert.deepEqual(stripAxis("week", { from: "2026-12-14T11:15:00.000Z", to: NOW }, "ru", MOSCOW), ["14 дек.", "18 дек.", "21 дек."]);
+});
+
+test("availability: the nodes only when the site was not reachable everywhere, else when it was checked", () => {
+  assert.equal(availabilityCaption(null, ru, now, "ru", MOSCOW), null);
+  assert.equal(availabilityCaption(check(), ru, now, "ru", MOSCOW), "проверено 21 дек., 14:05");
+  const degraded = check({
+    status: "DEGRADED",
+    okCount: 14,
+    ruOk: 4,
+    failures: [1, 2, 3, 4, 5, 6].map((n) => ({ node: `ru${n}`, country: "RU", error: "Connection timed out" })),
+  });
+  assert.equal(availabilityCaption(degraded, ru, now, "ru", MOSCOW), "14 из 20 узлов · Россия 4/10 · за границей 10/10");
+  // The first five failed nodes, as on the site.
+  assert.equal(
+    failedNodesText(degraded, ru),
+    "Не открылось: ru1 (Connection timed out), ru2 (Connection timed out), ru3 (Connection timed out), ru4 (Connection timed out), ru5 (Connection timed out)",
+  );
+  assert.equal(failedNodesText(check(), ru), null);
+  // A check that failed itself has no node verdicts: the time stays the caption.
+  assert.equal(
+    availabilityCaption(check({ status: "UNKNOWN", okCount: 0, totalCount: 0, error: "HTTP 503" }), ru, now, "ru", MOSCOW),
+    "проверено 21 дек., 14:05",
+  );
+});
+
+test("telegramCaption: the failure while failing, else the last delivery and its route", () => {
+  assert.equal(telegramCaption(telegram(), ru, now, "ru", MOSCOW), null);
+  const ok = { at: "2026-12-21T10:00:00.000Z", route: "relay" as const };
+  assert.equal(telegramCaption(telegram({ lastSuccess: ok }), ru, now, "ru", MOSCOW), "последнее — 21 дек., 13:00, через ретранслятор");
+  assert.equal(
+    telegramCaption(telegram({ lastSuccess: ok, lastFailure: { at: "2026-12-21T10:30:00.000Z", error: "ETIMEDOUT" } }), ru, now, "ru", MOSCOW),
+    "сбой 21 дек., 13:30: ETIMEDOUT",
+  );
+});
+
+test("incidents: an ongoing one, a closed range, a point event; the length on the right, the site's line in full", () => {
+  const rows = incidentRows(
+    {
+      now: NOW,
+      incidents: [
+        { kind: "unreachable", from: "2026-12-21T10:55:00.000Z", to: null, okCount: 0, totalCount: 20, ruOk: 0, ruTotal: 10, abroadOk: 0, abroadTotal: 10 },
+        { kind: "gap", from: "2026-12-21T00:10:00.000Z", to: "2026-12-21T00:50:00.000Z" },
+        { kind: "restart", from: "2026-12-20T11:05:00.000Z", to: null },
+        { kind: "degraded", from: "2026-12-19T08:00:00.000Z", to: "2026-12-19T08:30:00.000Z" },
+      ],
+    },
+    ru,
+    "ru",
+    MOSCOW,
+  );
+  assert.deepEqual(
+    rows.map((row) => [row.kind, row.title, row.caption, row.duration]),
+    [
+      ["unreachable", "Сайт не открывался снаружи", "с 21 дек., 13:55 · продолжается", "20 мин"],
+      ["gap", "Сервер не писал состояние", "21 дек., 03:10 — 21 дек., 03:50", "40 мин"],
+      ["restart", "Перезапуск процесса сайта", "20 дек., 14:05", null],
+      ["degraded", "Сайт открывался не везде", "19 дек., 11:00 — 19 дек., 11:30", "30 мин"],
+    ],
+  );
+  assert.equal(
+    rows[0]?.full,
+    "с 21 дек., 13:55 · 20 мин · продолжается · хуже всего: 0 из 20 узлов (Россия 0/10, за границей 0/10)",
+  );
+  assert.equal(rows[1]?.full, "21 дек., 03:10 — 21 дек., 03:50 · 40 мин · процесс сайта или ВМ не работали");
+  assert.equal(rows[2]?.hint, "выкатка или падение процесса");
+  // A degraded incident without node counts has nothing to add.
+  assert.equal(rows[3]?.hint, null);
+  assert.equal(rows[3]?.full, "19 дек., 11:00 — 19 дек., 11:30 · 30 мин");
+  assert.equal(new Set(rows.map((row) => row.key)).size, rows.length);
+
+  assert.equal(incidentStatus("unreachable"), "DOWN");
+  assert.equal(incidentStatus("gap"), "DOWN");
+  assert.equal(incidentStatus("degraded"), "DEGRADED");
+  assert.equal(incidentStatus("reboot"), "UNKNOWN");
+});
+
+test("sampledAtText: «снимок … · host», nothing before the first sample", () => {
+  assert.equal(sampledAtText(latest(), ru, now, "ru", MOSCOW), "снимок 21 дек., 14:10 · shbz-mock");
+  assert.equal(sampledAtText(null, ru, now, "ru", MOSCOW), null);
+});
+
+test("against the mock: every tile, aria and incident row of the fixture's monitor is built", async () => {
+  const mock = createTestMock();
+  await mock.signIn("dev@example.com");
+  const view = await mock.api.developer.getServerMonitor();
+  assert.ok(view.latest);
+  const tiles = metricTiles(view.latest, ru, "ru");
+  assert.ok(tiles.length >= 6);
+  for (const tile of tiles) {
+    assert.ok(tile.value.length > 0);
+    assert.ok(!tile.value.includes("NaN"));
+    assert.ok(!sparkAria(tile.key, view.periods.day.series[tile.key], ru, "ru").includes("NaN"));
+  }
+  for (const row of incidentRows(view, en, "en", MOSCOW)) {
+    assert.ok(row.title.length > 0);
+    assert.ok(!row.caption.includes("{"));
+    assert.ok(!row.full.includes("{"));
+  }
+  assert.ok(!stripAria(view.periods.week.availability, ru).includes("undefined"));
+});

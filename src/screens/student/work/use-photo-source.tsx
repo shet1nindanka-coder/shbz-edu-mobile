@@ -1,8 +1,9 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { Linking, Platform } from 'react-native';
 
 import type { PhotoUpload } from '@/api/types';
 import type { PhotoSource } from '@/components/files';
+import { usePhotoCropQueue } from '@/components/photo-crop';
 import { format, useI18n } from '@/i18n';
 import { pickFromCamera, pickFromLibrary, type PickResult } from '@/services/photos';
 import { Notice, TextButton } from '@/ui';
@@ -28,6 +29,12 @@ export type PhotoSourceFlow = {
   preparing: boolean;
   problem: PickProblem | null;
   clearProblem: () => void;
+  /**
+   * The crop window every picked photo passes before `onPicked` (93-sync-student §2.12). Render it where a
+   * modal may be presented: inside the sheet that is open while photos are added from it (iOS presents a
+   * modal only from the window on top).
+   */
+  cropSheet: ReactNode;
 };
 
 // iOS cannot present the system picker while the source sheet is still being dismissed (its exit takes
@@ -41,7 +48,8 @@ function wait(ms: number): Promise<void> {
 /**
  * Camera / gallery flow for solution photos (03 §1 H2.a and L2 "Mobile translation"; 90-addendum-5 A.6
  * rule 9): the picker is capped at `limit` free slots, and what comes back is already a bounded JPEG that
- * passed the site's upload rules.
+ * passed the site's upload rules. Each photo then goes through the crop window (93-sync-student §2.12):
+ * cropped, kept whole («Без обрезки») or left out (✕); `onPicked` gets what is kept, in the picked order.
  */
 export function usePhotoSource(limit: number, onPicked: (files: PhotoUpload[]) => void): PhotoSourceFlow {
   const { locale, m } = useI18n();
@@ -51,14 +59,15 @@ export function usePhotoSource(limit: number, onPicked: (files: PhotoUpload[]) =
   // The source rows are plain list rows (no press guard), and `preparing` read from a render is stale: a
   // double tap must not open the picker twice.
   const running = useRef(false);
+  const { cropPhotos, cropSheet } = usePhotoCropQueue();
 
   const handle = useCallback(
-    (result: PickResult<PhotoUpload>) => {
+    async (result: PickResult<PhotoUpload>) => {
       const t = m.common.photos;
       switch (result.status) {
         case 'picked': {
-          const kept = result.files.slice(0, Math.max(1, limit));
-          if (kept.length > 0) onPicked(kept);
+          const room = Math.max(1, limit);
+          const kept = result.files.slice(0, room);
           // Where the picker ignores the selection limit the extra photos are left out: say so rather than
           // drop them silently (the site refuses such a batch with an error).
           const dropped = (result.dropped ?? 0) + (result.files.length - kept.length);
@@ -69,6 +78,9 @@ export function usePhotoSource(limit: number, onPicked: (files: PhotoUpload[]) =
               settings: false,
             });
           }
+          // The window resolves once it has left the screen: `onPicked` may present the lesson's preview.
+          const cropped = kept.length > 0 ? await cropPhotos(kept, room) : [];
+          if (cropped.length > 0) onPicked(cropped);
           return;
         }
         case 'cancelled':
@@ -92,7 +104,7 @@ export function usePhotoSource(limit: number, onPicked: (files: PhotoUpload[]) =
           setProblem({ text: t.pickFailed, settings: false });
       }
     },
-    [limit, m, onPicked],
+    [cropPhotos, limit, m, onPicked],
   );
 
   const select = useCallback(
@@ -123,6 +135,7 @@ export function usePhotoSource(limit: number, onPicked: (files: PhotoUpload[]) =
     preparing,
     problem,
     clearProblem: useCallback(() => setProblem(null), []),
+    cropSheet,
   };
 }
 

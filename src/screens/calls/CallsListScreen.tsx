@@ -5,6 +5,7 @@ import { View, type ScrollViewInstance } from 'react-native';
 import { HIGHLIGHT_FLASH_MS, errorText, qk, useApi } from '@/api';
 import type { ParentCallStudentOverview, RecordCallResponse } from '@/api/types';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
+import { useStableOrder } from '@/components/stable-list';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type AppLink, type ScreenParams } from '@/navigation';
 import { useCurrentUser } from '@/providers';
@@ -26,7 +27,7 @@ import {
 } from '@/screens/teacher/students/list-state';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen } from '@/ui';
+import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen, useEventAnnouncement } from '@/ui';
 
 import { CallRow } from './list/call-row';
 import { CallJournalPanel } from './panels/call-journal-panel';
@@ -37,19 +38,32 @@ import { RecordCallSheet, type RecordCallTarget } from './sheets/record-call-she
 /** Route params of `calls.list` (docs/spec/00-unified-contract.md §3; `ScreenParams` in src/navigation/routes.ts). */
 export type CallsListScreenProps = ScreenParams['calls.list'];
 
-type ListNotice = { tone: 'success' | 'error'; text: string };
+type ListNotice = { tone: 'error'; text: string };
+
+/**
+ * The longest the record form waits for the reloaded list after a saved call. The reload normally takes a
+ * moment; a connection lost right after the save would leave the form spinning — the call is saved, so the
+ * form lets go and the list catches up when it can.
+ */
+const REFRESH_WAIT_CAP_MS = 10_000;
+
+const studentKey = (student: ParentCallStudentOverview) => student.studentId;
 
 /** The one sheet that is open — the site's "only one panel in the whole list". */
 type Overlay = { kind: 'record'; target: RecordCallTarget } | { kind: 'history'; studentId: string };
 
 /**
- * `calls.list` (docs/spec/06-teacher-groups-calls-stats.md §1.4, 91-sync-teacher-students; the site's
- * `/teacher/calls`): who needs a parent call. Students are shared: a TEACHER opens on «★ Избранные и занятия
- * на неделе», finds anyone else by search or on «Все ученики», and records calls; a DEVELOPER sees every
- * student and only reads. The header title switches to the sibling page («Ученики · Звонки», «Аккаунты ·
- * Звонки»). The toolbar is the platform's one search pattern (search as you type + «что показано»). The
- * server sorts the rows (overdue → due → ok) and counts the days in Moscow time; dates are shown in the
- * device zone.
+ * `calls.list` (docs/spec/06-teacher-groups-calls-stats.md §1.4, 91-sync-teacher-students, 93-sync-teacher-
+ * students §2.12; the site's `/teacher/calls`): who needs a parent call. Students are shared: both staff roles
+ * open on «★ Избранные и занятия на неделе» (their own favorites ∪ students of the lessons they lead this week,
+ * 94 R4) and find anyone else by search or on «Все ученики»; a TEACHER records calls, a DEVELOPER only reads.
+ * The header title switches to the sibling page («Ученики · Звонки», «Аккаунты · Звонки»). The toolbar is the
+ * platform's one search pattern (search as you type + «что показано»). The server sorts the rows (overdue →
+ * due → ok) and counts the days in Moscow time; dates are shown in the device zone.
+ *
+ * Rows do not move under the teacher's finger (owner 09.12.2026, the site's `keepFirstSeenOrder`): a row keeps
+ * the place it had when it first appeared — a saved call changes the row where it is — until the search, a
+ * filter or the tab changes or the teacher leaves the screen (it loses focus). Pull-to-refresh keeps the order.
  *
  * The screen is its list (docs/design/glass-over-paper.md §1a): the site's summary sentence («Просрочено:
  * 1 · Пора позвонить: 2 · …») is not shown — the rows come sorted, the due ones carry a chip, and every
@@ -57,7 +71,8 @@ type Overlay = { kind: 'record'; target: RecordCallTarget } | { kind: 'history';
  *
  * Phone: one card of rows; a row opens a sheet — the record form with the earlier calls under it for a
  * teacher, the history alone for a developer. Tablet: the list is the left panel; the right one is the
- * form of the selected student (teacher) or the journal of the latest calls (developer).
+ * form of the selected student (teacher) or the journal of the latest calls (developer). After «Сохранить»
+ * the form spins until the reloaded list arrives, then the sheet closes on the row's new state.
  *
  * `studentId` comes from a `parent_call_due` notification: the list opens on «Все ученики» (the student may
  * be nobody's favorite), that row is scrolled to and flashed for `HIGHLIGHT_FLASH_MS`; nothing is opened,
@@ -81,6 +96,8 @@ export function CallsListScreen({ studentId }: CallsListScreenProps) {
 
   const [listState, setListState] = useState<StudentListState>(INITIAL_STUDENT_LIST);
   const [notice, setNotice] = useState<ListNotice | null>(null);
+  // A saved call is seen in its row; a screen reader hears it.
+  const announceEvent = useEventAnnouncement();
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   // Tablet: the student whose form the right panel shows; the first row until one is picked.
   const [pickedId, setPickedId] = useState<string | null>(null);
@@ -109,7 +126,23 @@ export function CallsListScreen({ studentId }: CallsListScreenProps) {
   const switching = overview.isPlaceholderData;
   useRefetchOnFocus([overview]);
 
-  const students = data?.students;
+  // ── the order of first sight ───────────────────────────────────────────────────────────────────
+  // A return to the screen is the site's new page load: it starts a fresh memory.
+  const [visit, setVisit] = useState(0);
+  const [wasFocused, setWasFocused] = useState(focused);
+  if (focused !== wasFocused) {
+    setWasFocused(focused);
+    if (focused) setVisit((current) => current + 1);
+  }
+  // The site's remount key (`scope | q | activity | hw`). While a new selection loads, the rows on screen are
+  // still the previous answer: they keep the key they were remembered under, so the new answer starts afresh.
+  const requestKey = [visit, scope ?? '', q ?? '', activity ?? '', hw ?? ''].join('|');
+  const [shownKey, setShownKey] = useState(requestKey);
+  if (data !== undefined && !switching && shownKey !== requestKey) setShownKey(requestKey);
+  const orderKey = switching ? shownKey : requestKey;
+  const ordered = useStableOrder(data?.students ?? [], studentKey, orderKey);
+  const students = data ? ordered : undefined;
+
   const canRecord = data?.canRecord === true;
   // Two panels need something to show in both: an empty list keeps the one-column empty state.
   const panels = theme.tablet && students !== undefined && students.length > 0;
@@ -177,36 +210,44 @@ export function CallsListScreen({ studentId }: CallsListScreenProps) {
     scrollRef.current?.scrollTo({ y: 0, animated: true });
   };
 
-  const reloadAfterChange = () => {
+  /** Resolves when the overview has been fetched again (or after `REFRESH_WAIT_CAP_MS`). */
+  const reloadAfterChange = (): Promise<void> => {
     setSettling(true);
     // The overview, the teacher's home widget (counts) and the bell (a REACHED call marks the student's
     // reminders read). Parent calls have no realtime event: this is the only refresh (06 §5).
     void queryClient.invalidateQueries({ queryKey: qk('calls', 'getParentCallHistory') });
     void queryClient.invalidateQueries({ queryKey: qk('teacherStudents', 'getTeacherHome') });
     void queryClient.invalidateQueries({ queryKey: qk('shell', 'listNotifications') });
-    void queryClient
-      .invalidateQueries({ queryKey: qk('calls', 'getParentCallsOverview') })
-      .finally(() => setSettling(false));
+    const reloaded = queryClient.invalidateQueries({ queryKey: qk('calls', 'getParentCallsOverview') });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const capped = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, REFRESH_WAIT_CAP_MS);
+    });
+    return Promise.race([reloaded, capped]).finally(() => {
+      clearTimeout(timer);
+      setSettling(false);
+    });
   };
 
-  const onSaved = (_response: RecordCallResponse, target: RecordCallTarget) => {
-    setOverlay(null);
-    // Tablet: the reloaded list moves the student down; the panel stays with the call just recorded.
+  const onSaved = async (_response: RecordCallResponse, target: RecordCallTarget) => {
+    // Tablet: the panel stays with the student of the call just recorded.
     if (panels) setPickedId(target.studentId);
-    // SPEC-GAP: the site closes the inline form and reloads without a message; a sheet that just
-    // disappears gives no confirmation on a phone, so the list says «Звонок записан».
-    announce({ tone: 'success', text: m.calls.log.saved });
-    reloadAfterChange();
+    // The form spins until the list has the new state (the site's «форма ждёт свежих данных»): closing at
+    // once would show the row's previous state for a moment.
+    await reloadAfterChange();
+    setOverlay((current) => (current?.kind === 'record' && current.target.studentId === target.studentId ? null : current));
+    // The row changes where it stands — no banner and no scroll away from it; the ear hears it.
+    announceEvent(m.calls.log.saved);
   };
 
   const onMissing = (message: string) => {
     setOverlay(null);
     announce({ tone: 'error', text: message });
-    reloadAfterChange();
+    void reloadAfterChange();
   };
 
   const openRecord = (student: ParentCallStudentOverview) => {
-    // The banner of the previous call would read as the result of this one.
+    // The banner of the previous refusal would read as the result of this call.
     setNotice(null);
     if (panels) setPickedId(student.studentId);
     else setOverlay({ kind: 'record', target: { studentId: student.studentId, studentName: student.studentName } });
@@ -270,15 +311,16 @@ export function CallsListScreen({ studentId }: CallsListScreenProps) {
           onMissing={onMissing}
         />
       ) : null}
-      <HistorySheet student={historyStudent} showTeacher={isDeveloper} onClose={() => setOverlay(null)} />
+      <HistorySheet student={historyStudent} onClose={() => setOverlay(null)} />
     </>
   );
 
   const header = <ShellAppBar titleNode={<SectionTitleSwitch active="calls.list" />} />;
 
-  // ── the toolbar: search + «что показано» (tabs for a teacher, activity, homework) ────────────────
+  // ── the toolbar: search + «что показано» (the tabs, activity, homework) ───────────────────────────
   const bar = dict.students.toolbar;
-  const scopeOptions = { scopes: !isDeveloper, favoritesLabel: dict.students.scope.favoritesWithLessons, sort: false };
+  // Both roles have the tabs: a developer's «★» is his own favorites and lessons (94 R4).
+  const scopeOptions = { scopes: true, favoritesLabel: dict.students.scope.favoritesWithLessons, sort: false };
   const resolvedScope = data?.scope ?? null;
   const groups = studentGroups(state, resolvedScope, data?.scopeCounts ?? null, dict.students, scopeOptions);
   const toolbar = (
@@ -330,7 +372,7 @@ export function CallsListScreen({ studentId }: CallsListScreenProps) {
           {selected ? (
             <RecordCallPanel weight={2} student={selected} settling={settling} onSaved={onSaved} onMissing={onMissing} />
           ) : (
-            <CallJournalPanel weight={2} students={students} showTeacher={isDeveloper} />
+            <CallJournalPanel weight={2} students={students} />
           )}
         </Panels>
         {sheets}

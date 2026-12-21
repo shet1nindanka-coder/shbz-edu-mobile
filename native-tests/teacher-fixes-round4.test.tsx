@@ -168,14 +168,14 @@ describe('review: a status mark keeps its colour and the lock until it is saved 
     return { checked: checked ? String(checked.props.accessibilityLabel) : null, disabled: options.some((node) => state(node).disabled === true) };
   }
 
-  // The three status marks are named by what they mean: «Решил сам / Исправил / Нужна помощь».
+  // The three status marks carry the site's words for a number's status (94 R3): «Решено / С ошибками / Не решено».
   it('a slow save shows the new colour, locks the number, and unlocks it with the colour kept', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
     if (!hasTestId(app, GROUP)) {
       expect(await pressTestId(app, `review-assignment-toggle-${HW}`)).toBe(true);
       await app.settle();
     }
-    const target = radios(app).checked === 'Решил сам' ? 'Нужна помощь' : 'Решил сам';
+    const target = radios(app).checked === 'Решено' ? 'Не решено' : 'Решено';
 
     // The save takes 2.5 s.
     const api = app.runtime.api.teacherStudents;
@@ -186,7 +186,7 @@ describe('review: a status mark keeps its colour and the lock until it is saved 
     });
 
     // Pressed without settling: the request must stay in flight.
-    await app.rntl.fireEvent.press(app.screen.getByTestId(`${GROUP}-${target === 'Решил сам' ? 'GREEN' : 'RED'}`));
+    await app.rntl.fireEvent.press(app.screen.getByTestId(`${GROUP}-${target === 'Решено' ? 'GREEN' : 'RED'}`));
     await app.advance(300);
     expect(radios(app)).toEqual({ checked: target, disabled: true });
 
@@ -312,8 +312,8 @@ describe('student card lessons: the result toggles name their number (#332, revi
     expect(groups.length).toBeGreaterThan(1);
     const labels = groups.map((node) => String(node.props.accessibilityLabel));
     expect(new Set(labels).size).toBe(labels.length);
-    expect(labels[0]).toMatch(/^Итог урока, № /);
-    const sign = labels[0].slice('Итог урока, '.length);
+    expect(labels[0]).toMatch(/^Итог занятия, № /);
+    const sign = labels[0].slice('Итог занятия, '.length);
     const options = all(groups[0], (node) => node.props.accessibilityRole === 'radio' && node.props.accessibilityLabel !== undefined).map((node) => String(node.props.accessibilityLabel));
     expect(options.length).toBe(4);
     expect(options[0]).toBe(`решил, ${sign}`);
@@ -371,7 +371,7 @@ describe('review: a refused status save is spoken on Android too (#329)', () => 
   async function pressMark(app: AppHandle, groupId: string) {
     app.mock.controls.set('forceNextError', { method: 'teacherStudents.setNumberStatus', error: 'serviceUnavailable', times: 1 });
     const group = byTestId(app, groupId)!;
-    const yellow = all(group, (node) => node.props.accessibilityRole === 'radio' && node.props.accessibilityLabel === 'Исправил')[0];
+    const yellow = all(group, (node) => node.props.accessibilityRole === 'radio' && node.props.accessibilityLabel === 'С ошибками')[0];
     await press(app, yellow, 'yellow 118');
     await app.settle();
   }

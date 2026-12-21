@@ -31,3 +31,20 @@ export async function submittableLessonNumbers(app: AppHandle): Promise<string[]
     .filter((item) => item.canSubmit && byTestId(app, `lesson-tile-${item.number}`) !== null)
     .map((item) => item.number);
 }
+
+/**
+ * Every picked photo passes the crop window before it is uploaded (93-sync-student §2.12). Keeps each one
+ * whole («Без обрезки») until the window has gone; returns how many photos passed it.
+ */
+export async function keepPickedPhotosWhole(app: AppHandle, limit = 20): Promise<number> {
+  let passed = 0;
+  // On iOS the app waits about a second of app time for the source sheet and the system picker to leave.
+  for (let step = 0; step < 12 && byTestId(app, 'photo-crop-skip') === null; step += 1) await app.advance(250);
+  await app.settle();
+  while (passed < limit && byTestId(app, 'photo-crop-skip')) {
+    await tap(app, '#photo-crop-skip');
+    await app.settle();
+    passed += 1;
+  }
+  return passed;
+}

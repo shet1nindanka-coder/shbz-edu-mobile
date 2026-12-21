@@ -406,7 +406,16 @@ export function createContent(ctx: MockContext): ContentApi {
         return created;
       });
 
-      // No journal row: the site writes none for a manual creation (07 §3.1).
+      // `POST /api/teacher/topics` writes `topic.create` (93-sync-developer C3 «bank»).
+      ctx.audit.write({
+        category: "DATA",
+        action: "topic.create",
+        actor: user,
+        targetType: "Topic",
+        targetId: topic.id,
+        targetLabel: title,
+        text: { key: "topic.created", params: { title, count: numbers.length } },
+      });
       ctx.emit({ kind: "topic-content-changed", topicId: topic.id });
       return { topicId: topic.id };
     },
@@ -507,12 +516,27 @@ export function createContent(ctx: MockContext): ContentApi {
 
       // Best effort, after the save: replaced topic files and answer files of removed numbers.
       for (const fileId of orphanedFileIds) ctx.files.removeIfUnreferenced(fileId);
+      // The site's `topic.update` row: how many numbers came and went, the first 50 of each in `meta`.
+      ctx.audit.write({
+        category: "DATA",
+        action: "topic.update",
+        actor: user,
+        targetType: "Topic",
+        targetId: topic.id,
+        targetLabel: title,
+        text: { key: "topic.updated", params: { title, added: plan.added.length, removed: plan.removed.length } },
+        meta: {
+          addedNumbers: plan.added.slice(0, 50),
+          removedNumbers: plan.removed.map((entry) => entry.number).slice(0, 50),
+          removedWithWork: plan.removed.filter((entry) => entry.hasStudentWork).length,
+        },
+      });
       ctx.emit({ kind: "topic-content-changed", topicId: topic.id });
       return toTopicDetail(updated);
     },
 
     async deleteTopicFile(topicId, kind) {
-      auth.requireDeveloper();
+      const user = auth.requireDeveloper();
       // SPEC-GAP: the contract lists no endpoint error here; the site bounces an unknown topic to the list
       // with `error=save`. The entity 404 is used, as for every other topic endpoint.
       const topic = guard.topic(topicId);
@@ -525,6 +549,16 @@ export function createContent(ctx: MockContext): ContentApi {
 
       store.topics.update(topic.id, { ...(kind === "theory" ? { theoryFileId: null } : { homeworkFileId: null }), updatedAt: ctx.nowIso() });
       ctx.files.removeIfUnreferenced(fileId);
+      // `{kind}` is the code; the journal names it through `dict.audit.fileKinds`.
+      ctx.audit.write({
+        category: "DATA",
+        action: "topic.file_delete",
+        actor: user,
+        targetType: "Topic",
+        targetId: topic.id,
+        targetLabel: topic.title,
+        text: { key: "topic.file_deleted", params: { title: topic.title, kind } },
+      });
       ctx.emit({ kind: "topic-content-changed", topicId: topic.id });
     },
 
@@ -569,6 +603,8 @@ export function createContent(ctx: MockContext): ContentApi {
         actor: user,
         targetType: "Topic",
         targetId: topic.id,
+        // The title is the row's target: after the delete nothing else names the topic (QA 10.12.2026).
+        targetLabel: topic.title,
         text: { key: "topic.deleted", params: { count: fileIds.size } },
         meta: { cleanedFileCount: fileIds.size },
       });
@@ -728,6 +764,16 @@ export function createContent(ctx: MockContext): ContentApi {
           parsed.numbers.forEach((item, index) => insertNumber(row.id, item.number, index + 1, item));
           return row;
         });
+        ctx.audit.write({
+          category: "DATA",
+          action: "topic.create",
+          actor: ctx.auth.currentUser(),
+          targetType: "Topic",
+          targetId: created.id,
+          targetLabel: created.title,
+          text: { key: "topic.created", params: { title: created.title, count: parsed.numbers.length } },
+          meta: { source: "import" },
+        });
         ctx.emit({ kind: "topic-content-changed", topicId: created.id });
         const result: ImportApplyResult = { topicId: created.id, created: parsed.numbers.length, filled: 0, overwritten: 0, skipped: 0 };
         return result;
@@ -750,6 +796,16 @@ export function createContent(ctx: MockContext): ContentApi {
         }
       });
 
+      const overwritten = overwriteFilled ? plan.toOverwrite.length : 0;
+      ctx.audit.write({
+        category: "DATA",
+        action: "topic.import",
+        actor: ctx.auth.currentUser(),
+        targetType: "Topic",
+        targetId: topic.id,
+        targetLabel: topic.title,
+        text: { key: "topic.imported", params: { title: topic.title, created: plan.toCreate.length, filled: plan.toFill.length, overwritten } },
+      });
       ctx.emit({ kind: "topic-content-changed", topicId: topic.id });
       return {
         created: plan.toCreate.length,

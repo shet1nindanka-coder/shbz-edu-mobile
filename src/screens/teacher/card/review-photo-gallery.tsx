@@ -2,9 +2,12 @@ import { View } from 'react-native';
 
 import type { HomeworkPhotoGallery, HomeworkPhotoRef } from '@/api/types';
 import { PhotoThumb } from '@/components/files';
+import { formatInZone } from '@/domain/dates';
 import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Text } from '@/ui';
+
+import { photoGalleryGroups } from './review-logic';
 
 /** Every photo of a homework in the order the gallery shows them: attached now, then the checked batches (newest first). */
 export function galleryPhotos(gallery: HomeworkPhotoGallery): HomeworkPhotoRef[] {
@@ -13,6 +16,8 @@ export function galleryPhotos(gallery: HomeworkPhotoGallery): HomeworkPhotoRef[]
 
 export type ReviewPhotoGalleryProps = {
   gallery: HomeworkPhotoGallery;
+  /** The homework's deadline: a batch sent after it is marked «после срока». */
+  deadlineAt: string | null;
   /** «Последняя автопроверка — …», or null before the first finished check. */
   lastChecked: string | null;
   /** A thumb was pressed: its index in `galleryPhotos(gallery)`. */
@@ -22,17 +27,19 @@ export type ReviewPhotoGalleryProps = {
 
 /**
  * The solution photos of a homework for the teacher (the site's `HomeworkPhotoGallery`, variant teacher):
- * the photos attached now and every batch a check has already taken — all of them, at once. A homework whose
- * photos were all checked still has photos (the error of 02.12.2026 said «не прикрепил»).
+ * the photos attached now and every batch a check has already taken — all of them, at once, each batch under
+ * the line that says when it was sent (and «после срока» when after the deadline, 93 §2.8.4). A homework
+ * whose photos were all checked still has photos (the error of 02.12.2026 said «не прикрепил»).
  */
-export function ReviewPhotoGallery({ gallery, lastChecked, onOpen, testID }: ReviewPhotoGalleryProps) {
+export function ReviewPhotoGallery({ gallery, deadlineAt, lastChecked, onOpen, testID }: ReviewPhotoGalleryProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const { dict } = useI18n();
+  const { dict, locale, zone } = useI18n();
   const t = dict.students.review;
-  const photos = galleryPhotos(gallery);
+  const groups = photoGalleryGroups(gallery, deadlineAt, dict.student.photos.gallery, (iso) => formatInZone(iso, 'dateTime', locale, zone) ?? '');
+  const total = groups.reduce((sum, group) => sum + group.photos.length, 0);
 
-  if (photos.length === 0) {
+  if (total === 0) {
     return (
       <Text variant="small" color="textMuted" testID={testID}>
         {t.noPhotos}
@@ -41,19 +48,29 @@ export function ReviewPhotoGallery({ gallery, lastChecked, onOpen, testID }: Rev
   }
   return (
     <View style={styles.block} testID={testID}>
-      <View style={styles.photos}>
-        {photos.map((photo, index) => (
-          <PhotoThumb
-            key={`${photo.fileId}-${index}`}
-            fileId={photo.fileId}
-            name={photo.originalName}
-            position={{ index, total: photos.length }}
-            size={theme.sizes.control.lg}
-            onPress={() => onOpen(index)}
-            testID={`${testID ?? 'review-photos'}-${index}`}
-          />
-        ))}
-      </View>
+      {groups.map((group) => (
+        <View key={group.key} style={styles.group} testID={`${testID ?? 'review-photos'}-group-${group.key}`}>
+          <Text variant="captionStrong" color="textMuted">
+            {group.label}
+          </Text>
+          <View style={styles.photos}>
+            {group.photos.map((photo, offset) => {
+              const index = group.start + offset;
+              return (
+                <PhotoThumb
+                  key={`${photo.fileId}-${index}`}
+                  fileId={photo.fileId}
+                  name={photo.originalName}
+                  position={{ index, total }}
+                  size={theme.sizes.control.lg}
+                  onPress={() => onOpen(index)}
+                  testID={`${testID ?? 'review-photos'}-${index}`}
+                />
+              );
+            })}
+          </View>
+        </View>
+      ))}
       {lastChecked ? (
         <Text variant="small" color="textMuted">
           {lastChecked}
@@ -64,6 +81,7 @@ export function ReviewPhotoGallery({ gallery, lastChecked, onOpen, testID }: Rev
 }
 
 const useStyles = makeStyles((t) => ({
-  block: { gap: t.space.sm },
+  block: { gap: t.space.md },
+  group: { gap: t.space.sm },
   photos: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm },
 }));

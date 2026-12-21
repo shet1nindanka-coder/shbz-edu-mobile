@@ -1,0 +1,342 @@
+// The glass islands over the whiteboard sheet (93-sync-whiteboard §3.8.3, the site's `.wb-island`s): the
+// title island (back, title and connection, undo / redo), the pages island (people, follow, pages, leader
+// actions, «⋯»), the top-centre column (banner, toast, follow pill, selection bar), the zoom island and the
+// tool island. On a phone the title, the people, the zoom and the leader actions live in «⋯».
+import { useSyncExternalStore, type ReactNode } from 'react';
+import { View } from 'react-native';
+
+import { WHITEBOARD_MAX_PAGES } from '@/domain/whiteboard';
+import { presenceColor, presenceInitials, type ShapeKind } from '@/domain/whiteboard-select';
+import { format, useI18n } from '@/i18n';
+import { makeStyles, useTheme } from '@/theme';
+import { Glass, PressableScale, Text, hitSlopFor } from '@/ui';
+
+import { BoardDivider, BoardIsland, BoardToolButton } from './board-controls';
+import { avatarRow, type BoardConnection, type BoardLayout, type BoardPerson, type FollowTarget } from './board-logic';
+import type { BoardTool } from './board-pointer';
+import { SHAPE_ICONS } from './board-props';
+import type { BoardViewStore } from './board-view';
+
+const useStyles = makeStyles((t) => ({
+  titleBlock: { flexShrink: 1, minWidth: 0, paddingHorizontal: t.space.xxs, gap: t.space.xxxs },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
+  dot: { width: t.space.xs, height: t.space.xs, borderRadius: t.radii.full },
+  avatars: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: t.space.xxs },
+  avatar: {
+    width: t.sizes.control.xs,
+    height: t.sizes.control.xs,
+    borderRadius: t.radii.full,
+    borderWidth: t.borders.strong,
+    borderColor: t.colors.cardBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: -t.space.xxs,
+  },
+  avatarFirst: { marginLeft: 0 },
+  avatarWatched: { borderColor: t.colors.textStrong },
+  avatarMore: { backgroundColor: t.colors.textMuted },
+  avatarText: { color: t.colors.cardBg },
+  banner: {
+    paddingHorizontal: t.space.md,
+    paddingVertical: t.space.xxs,
+    borderRadius: t.radii.lg,
+    backgroundColor: t.colors.dangerBg,
+    borderWidth: t.borders.hairline,
+    borderColor: t.colors.dangerBorder,
+  },
+  bannerText: { color: t.colors.dangerText },
+  follow: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs, paddingLeft: t.space.md },
+  followText: { flexShrink: 1 },
+  pageText: { minWidth: t.sizes.control.md, textAlign: 'center' },
+}));
+
+/* ───────────── top-left: back, title, undo / redo ───────────── */
+
+export function BoardTitleIsland({
+  layout,
+  title,
+  connection,
+  keptUntil,
+  onBack,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+}: {
+  layout: BoardLayout;
+  title: string;
+  connection: BoardConnection;
+  keptUntil: string | null;
+  onBack: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+}) {
+  const styles = useStyles();
+  const theme = useTheme();
+  const { dict } = useI18n();
+  const t = dict.whiteboard;
+  const dotColor = connection === 'live' ? theme.status.GREEN.solid : connection === 'connecting' ? theme.status.YELLOW.solid : theme.status.RED.solid;
+  return (
+    <BoardIsland style={{ flexShrink: 1 }}>
+      <BoardToolButton icon="back" label={t.back} onPress={onBack} testID="board-back" />
+      {layout.phone ? null : (
+        <View style={styles.titleBlock}>
+          <Text variant="bodyStrong" numberOfLines={1}>
+            {title}
+          </Text>
+          <View style={styles.statusRow}>
+            <View style={[styles.dot, { backgroundColor: dotColor }]} />
+            <Text variant="caption" numberOfLines={1}>
+              {layout.keptUntil && keptUntil ? `${t.status[connection]} · ${keptUntil}` : t.status[connection]}
+            </Text>
+          </View>
+        </View>
+      )}
+      {layout.phone ? null : <BoardDivider />}
+      <BoardToolButton icon="undo" label={t.actions.undo} disabled={!canUndo} onPress={onUndo} />
+      <BoardToolButton icon="redo" label={t.actions.redo} disabled={!canRedo} onPress={onRedo} />
+    </BoardIsland>
+  );
+}
+
+/* ───────────── top-right: people, follow, pages, leader actions, «⋯» ───────────── */
+
+export function BoardAvatars({ people, following, onFollow, onMore }: { people: BoardPerson[]; following: FollowTarget; onFollow: (userId: string) => void; onMore: () => void }) {
+  const styles = useStyles();
+  const theme = useTheme();
+  const { dict, m } = useI18n();
+  const t = dict.whiteboard;
+  const { shown, extra } = avatarRow(people);
+  const size = theme.sizes.control.xs;
+  return (
+    <View style={styles.avatars} accessibilityLabel={format(t.online, { names: people.map((person) => person.name).join(', ') })}>
+      {shown.map((person, index) => (
+        <PressableScale
+          key={person.userId}
+          disabled={person.self}
+          onPress={() => onFollow(person.userId)}
+          accessibilityRole="button"
+          accessibilityLabel={person.self ? format(t.follow.self, { name: person.name }) : format(t.follow.user, { name: person.name })}
+          accessibilityState={{ selected: following === person.userId, disabled: person.self }}
+          hitSlop={hitSlopFor(size, size)}
+          style={[styles.avatar, index === 0 ? styles.avatarFirst : null, following === person.userId ? styles.avatarWatched : null, { backgroundColor: presenceColor(person.userId) }]}
+        >
+          <Text variant="counter" style={styles.avatarText}>
+            {presenceInitials(person.name)}
+          </Text>
+        </PressableScale>
+      ))}
+      {extra > 0 ? (
+        <PressableScale
+          onPress={onMore}
+          accessibilityRole="button"
+          accessibilityLabel={format(m.board.a11y.morePeople, { n: extra })}
+          hitSlop={hitSlopFor(size, size)}
+          style={[styles.avatar, styles.avatarMore]}
+        >
+          <Text variant="counter" style={styles.avatarText}>{`+${extra}`}</Text>
+        </PressableScale>
+      ) : null}
+    </View>
+  );
+}
+
+export type BoardLeaderActions = {
+  canAdd: boolean;
+  onAdd: () => void;
+  locked: boolean;
+  onLock: () => void;
+  onClear: () => void;
+  disabled: boolean;
+};
+
+export function BoardPagesIsland({
+  layout,
+  people,
+  following,
+  onFollow,
+  student,
+  onToggleLeaders,
+  page,
+  pageCount,
+  onPrev,
+  onNext,
+  leader,
+  onMenu,
+}: {
+  layout: BoardLayout;
+  people: BoardPerson[];
+  following: FollowTarget;
+  onFollow: (userId: string) => void;
+  student: boolean;
+  onToggleLeaders: () => void;
+  page: number;
+  pageCount: number;
+  onPrev: () => void;
+  onNext: () => void;
+  leader: BoardLeaderActions | null;
+  onMenu: () => void;
+}) {
+  const styles = useStyles();
+  const { dict, m } = useI18n();
+  const t = dict.whiteboard;
+  const total = Math.max(1, pageCount);
+  return (
+    <BoardIsland>
+      {layout.phone ? null : <BoardAvatars people={people} following={following} onFollow={onFollow} onMore={onMenu} />}
+      {!layout.phone && student ? (
+        <BoardToolButton icon={following === 'leaders' ? 'eye' : 'eyeOff'} label={following === 'leaders' ? t.follow.on : t.follow.off} selected={following === 'leaders'} onPress={onToggleLeaders} />
+      ) : null}
+      {layout.phone ? null : <BoardDivider />}
+      <BoardToolButton icon="chevronLeft" label={t.actions.prevPage} disabled={page === 0} onPress={onPrev} width={36} />
+      <Text variant="captionStrong" tabular style={styles.pageText} accessibilityLabel={format(m.board.a11y.page, { n: page + 1, total })}>
+        {format(t.actions.page, { n: page + 1, total })}
+      </Text>
+      <BoardToolButton icon="chevronRight" label={t.actions.nextPage} disabled={page >= total - 1} onPress={onNext} width={36} />
+      {leader && !layout.compact ? (
+        <>
+          <BoardDivider />
+          <BoardToolButton
+            icon="plus"
+            label={leader.canAdd ? t.actions.addPage : format(t.actions.pagesLimit, { n: WHITEBOARD_MAX_PAGES })}
+            disabled={!leader.canAdd || leader.disabled}
+            onPress={leader.onAdd}
+          />
+          <BoardToolButton
+            icon={leader.locked ? 'lock' : 'unlock'}
+            label={leader.locked ? t.actions.studentsWatch : t.actions.studentsDraw}
+            selected={leader.locked}
+            disabled={leader.disabled}
+            onPress={leader.onLock}
+          />
+          <BoardToolButton icon="trash" label={t.actions.clearPage} disabled={leader.disabled} onPress={leader.onClear} />
+        </>
+      ) : null}
+      <BoardToolButton icon="more" label={t.menu} onPress={onMenu} testID="board-menu" />
+    </BoardIsland>
+  );
+}
+
+/* ───────────── top centre: banner, toast, follow pill ───────────── */
+
+export function BoardBannerPill({ text }: { text: string }) {
+  const styles = useStyles();
+  return (
+    <View style={styles.banner} accessibilityRole="alert">
+      <Text variant="captionStrong" style={styles.bannerText}>
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+export function BoardFollowPill({ name, userId, onStop }: { name: string; userId: string; onStop: () => void }) {
+  const styles = useStyles();
+  const theme = useTheme();
+  const { dict } = useI18n();
+  const t = dict.whiteboard;
+  return (
+    <Glass variant="regular" interactive radius={theme.radii.lg} style={{ borderWidth: theme.borders.strong, borderColor: presenceColor(userId), borderRadius: theme.radii.lg }} contentStyle={styles.follow}>
+      <Text variant="captionStrong" numberOfLines={1} style={styles.followText}>
+        {format(t.follow.watching, { name })}
+      </Text>
+      <BoardToolButton icon="close" label={t.follow.stop} onPress={onStop} width={36} />
+    </Glass>
+  );
+}
+
+/* ───────────── bottom-left: zoom ───────────── */
+
+function ZoomPercent({ store }: { store: BoardViewStore }) {
+  const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  return (
+    <Text variant="captionStrong" tabular>
+      {`${Math.round(state.view.scale * 100)}%`}
+    </Text>
+  );
+}
+
+export function BoardZoomIsland({
+  store,
+  onZoomOut,
+  onZoomIn,
+  onFit,
+  grid,
+  onGrid,
+}: {
+  store: BoardViewStore;
+  onZoomOut: () => void;
+  onZoomIn: () => void;
+  onFit: () => void;
+  grid: boolean;
+  onGrid: () => void;
+}) {
+  const { dict } = useI18n();
+  const t = dict.whiteboard;
+  return (
+    <BoardIsland>
+      <BoardToolButton icon="minus" label={t.actions.zoomOut} onPress={onZoomOut} />
+      <BoardToolButton label={t.actions.fit} onPress={onFit}>
+        <ZoomPercent store={store} />
+      </BoardToolButton>
+      <BoardToolButton icon="plus" label={t.actions.zoomIn} onPress={onZoomIn} />
+      <BoardToolButton icon="gridBoard" label={t.actions.grid} selected={grid} onPress={onGrid} />
+    </BoardIsland>
+  );
+}
+
+/* ───────────── bottom centre: tools ───────────── */
+
+export function BoardToolIsland({
+  tool,
+  shapeKind,
+  onTool,
+  canDraw,
+  leader,
+  onImage,
+  onCondition,
+  dividers,
+  width,
+}: {
+  tool: BoardTool;
+  shapeKind: ShapeKind;
+  onTool: (tool: BoardTool) => void;
+  canDraw: boolean;
+  /** The condition tool is for leaders (and only when the lesson has a set). */
+  leader: boolean;
+  onImage: () => void;
+  onCondition: () => void;
+  dividers: boolean;
+  width: number;
+}) {
+  const { dict } = useI18n();
+  const t = dict.whiteboard.tools;
+  const button = (value: BoardTool, icon: Parameters<typeof BoardToolButton>[0]['icon'], label: string, disabled = false) => (
+    <BoardToolButton key={value} icon={icon} label={label} selected={tool === value} disabled={disabled} width={width} onPress={() => onTool(value)} testID={`board-tool-${value}`} />
+  );
+  const divider = (key: string): ReactNode => (dividers ? <BoardDivider key={key} /> : null);
+  return (
+    <BoardIsland>
+      {button('select', 'select', t.select)}
+      {button('hand', 'hand', t.hand)}
+      {divider('d1')}
+      {button('pen', 'pen', t.pen, !canDraw)}
+      {button('highlighter', 'highlighter', t.highlighter, !canDraw)}
+      {button('eraser', 'eraser', t.eraser, !canDraw)}
+      {button('laser', 'laser', t.laser)}
+      {divider('d2')}
+      {button('shape', SHAPE_ICONS[shapeKind], t.shapes, !canDraw)}
+      {button('text', 'type', t.text, !canDraw)}
+      {divider('d3')}
+      <BoardToolButton icon="image" label={t.image} disabled={!canDraw} width={width} onPress={onImage} testID="board-tool-image" />
+      {leader ? <BoardToolButton icon="file" label={t.condition} disabled={!canDraw} width={width} onPress={onCondition} testID="board-tool-condition" /> : null}
+    </BoardIsland>
+  );
+}
+
+/** The number of buttons of the tool island (for the phone's width rule). */
+export function toolCount(leader: boolean): number {
+  return leader ? 10 : 9;
+}

@@ -22,16 +22,14 @@ import { RecipientsSheet } from './recipients-sheet';
 import { ResultLine, type PanelResult } from './result-line';
 import { useRetryLock } from './use-retry-lock';
 
-/** Share of a field's limit from which its counter is shown (docs/design/glass-over-paper.md §1a). */
-const COUNTER_FROM_SHARE = 0.8;
-
 /**
- * Broadcast tab (07 §1.9; layout: docs/design/glass-over-paper.md §7, §1a): a notification for all
- * students or for the chosen ones — students only, shown to them as typed. Two cards: the message (two
- * fields with one name each; a counter appears when 80 % of a limit is used), and the recipients — the
- * «Всем ученикам / Выбранным» switch, the picked students, and the send button that carries the number of
- * recipients («Отправить · 10») — stacked on a phone, side by side on a tablet. On success the form and
- * the picked list are reset (the mode returns to "all").
+ * Broadcast tab (07 §1.9 as changed by 93-sync-developer C2; layout: docs/design/glass-over-paper.md §7, §1a):
+ * a notification for all students or for the chosen ones — students only, shown to them as typed. Two cards:
+ * the message (two fields with one name each; `TextField` / `TextArea` show their own counter near the limit,
+ * 94 R14), and the recipients — the «Всем ученикам / Выбранным» switch, the picked students, and the send
+ * button that carries the number of recipients («Отправить · 10») — stacked on a phone, side by side on a
+ * tablet. «Всем» asks first, as the site does; a hand-picked list sends at once. On success the texts and the
+ * picked list are cleared and the mode stays (the site keeps it).
  */
 export function BroadcastTab({ students }: { students: readonly BroadcastStudent[] }) {
   const styles = useStyles();
@@ -62,7 +60,6 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
       if (!answer.ok) return;
       setTitle('');
       setBody('');
-      setMode('all');
       setPickedIds([]);
       // The broadcast is a journal row; recipients see it on their next notifications poll.
       void queryClient.invalidateQueries({ queryKey: qk('developer', 'getJournal') });
@@ -93,7 +90,6 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
             returnKeyType="next"
             submitBehavior="submit"
             onSubmitEditing={() => bodyRef.current?.focus()}
-            labelAside={<Counter length={title.length} max={BROADCAST_TITLE_MAX} />}
             testID="broadcast-title"
           />
           <TextArea
@@ -103,7 +99,6 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
             onChangeText={setBody}
             maxLength={BROADCAST_BODY_MAX}
             disabled={send.isPending}
-            labelAside={<Counter length={body.length} max={BROADCAST_BODY_MAX} />}
             testID="broadcast-body"
           />
         </Panel>
@@ -164,8 +159,7 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
               size="lg"
               loading={send.isPending}
               disabled={!canSubmitBroadcast(title) || lock.seconds > 0}
-              // SPEC-GAP: the site sends without asking. A notification to every student cannot be recalled,
-              // so the "all" mode asks first (07 §7 item 12); a hand-picked list is its own confirmation.
+              // «Всем» asks first, «Выбранным» sends at once (the site, 93-sync-developer C2).
               onPress={mode === 'all' ? () => setConfirming(true) : submit}
               fullWidth
               testID="broadcast-send"
@@ -186,27 +180,15 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
       <Dialog
         visible={confirming}
         tone="default"
-        title={m.developer.broadcast.confirmTitle}
-        description={format(m.developer.broadcast.confirmBody, { n: students.length })}
-        // The site's «Отправить уведомление» does not fit half a dialog on a phone.
-        confirmLabel={m.developer.broadcast.confirmSend}
+        title={format(t.confirmAllTitle, { n: students.length })}
+        description={t.confirmAllText}
+        confirmLabel={t.confirmAll}
         cancelLabel={m.common.actions.cancel}
         onConfirm={submit}
         onCancel={() => setConfirming(false)}
         testID="broadcast-confirm"
       />
     </>
-  );
-}
-
-/** «100/120» on the label row, from 80 % of the limit on: until then the limit is not the user's concern. */
-function Counter({ length, max }: { length: number; max: number }) {
-  const { m } = useI18n();
-  if (length < max * COUNTER_FROM_SHARE) return null;
-  return (
-    <Text variant="small" tabular color={length >= max ? 'redText' : 'textMuted'}>
-      {format(m.common.numbers.doneOf, { done: length, total: max })}
-    </Text>
   );
 }
 

@@ -34,6 +34,12 @@ jest.mock('@react-native-async-storage/async-storage', () => require('@react-nat
 // The glass's light is a Skia shader (an ES-module package with a native canvas): under jest it draws
 // nothing. The glass around it — the frost, fills, press scale — renders as on a phone.
 jest.mock('@/ui/glass/glass-light', () => ({ GlassLight: () => null }));
+// The photo flattened over white is a Skia CPU surface (the same ES-module package): under jest the
+// manipulator's JPEG stands in for it, as the picker's non-flattening branch writes it.
+jest.mock('@/services/photos/encode-on-white', () => ({
+  encodeOnWhite: async (image: { saveAsync: (options: { format: string; compress: number }) => Promise<{ uri: string }> }, quality: number) =>
+    (await image.saveAsync({ format: 'jpeg', compress: quality })).uri,
+}));
 
 // Native modules. jest-expo registers every Expo native module with methods that resolve to `undefined`
 // — including `addListener`, which on a phone returns a subscription. Each module is re-registered as a

@@ -6,10 +6,11 @@ import { errorText, hasErrorCode, useApi } from '@/api';
 import type { StudentCreateInput } from '@/api/types';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { composeStudentName, suggestStudentLogin } from '@/domain/login-suggest';
-import { generatePasswordFromName } from '@/domain/password-generate';
+import { createPasswordSeed, passwordFromSeed, type PasswordSeed } from '@/domain/password-generate';
 import { MAX_PASSWORD_LENGTH } from '@/domain/password-policy';
 import { MAX_LOGIN_LENGTH, MAX_USER_NAME_LENGTH } from '@/domain/text';
 import { useI18n } from '@/i18n';
+import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
 import { BottomSheet, Button, Notice, Text, TextButton, TextField } from '@/ui';
 
@@ -32,11 +33,14 @@ export type CreateStudentSheetProps = {
 const NAME_PART_MAX = Math.floor(MAX_USER_NAME_LENGTH / 2);
 
 /**
- * "Add a student" (the site's `StudentCreateForm`, owner decision 01.12.2026): the teacher types the first
- * and the last name; the login («фамилия.имя» in Latin letters) and a readable password fill themselves in
- * and can be corrected. A suggested login that is taken is replaced by the server with a numbered one
- * (`loginAuto`), so the credentials sheet shows the FINAL login. «Другой» builds another password. The
- * password stays plain text on purpose: the teacher dictates it.
+ * "Add a student" (the site's `StudentCreateForm`, owner decisions 01.12 / 09.12.2026): the teacher types the
+ * first and the last name; the login («фамилия.имя» in Latin letters) and a readable password fill themselves
+ * in AS THE NAME IS TYPED and can be corrected. The password is built from one random `PasswordSeed` drawn when
+ * the form is first used («Bekuma-4725», with the surname «Smirnova-beku4725»), so it does not jump on every
+ * letter; «Другой пароль» draws a new seed. A password the teacher typed himself is not overwritten. A suggested
+ * login that is taken is replaced by the server with a numbered one (`loginAuto`), so the credentials sheet
+ * shows the FINAL login. The password stays plain text on purpose: the teacher dictates it. The name fields
+ * show the «287 / 300» counter by themselves (`maxLength`).
  *
  * The typed values survive closing the sheet by accident; they are cleared only after a success.
  */
@@ -53,14 +57,24 @@ export function CreateStudentSheet({ visible, onClose, onCreated, onClosed }: Cr
   // Until the teacher edits a field, it follows the name.
   const [loginEdited, setLoginEdited] = useState(false);
   const [passwordEdited, setPasswordEdited] = useState(false);
-  // The name the suggested password was built for: its random tail does not change on every letter.
-  const passwordSource = useRef('');
+  // The random part of the suggested password: drawn once, kept while the name is typed (`passwordFromSeed`).
+  const passwordSeed = useRef<PasswordSeed | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   // `409 exists` is about one field: shown under the login until it is edited.
   const [loginError, setLoginError] = useState<string | null>(null);
   const limit = useRetryWait();
   const lastNameRef = useRef<TextInputInstance>(null);
   const fullName = composeStudentName(firstName, lastName);
+
+  /**
+   * The site's `passwordFor`: empty without a name; the surname enters the password only once it is typed
+   * (else «Test-…» would turn into the surname later). The seed is drawn on first use.
+   */
+  const passwordFor = (nextFirst: string, nextLast: string): string => {
+    if (!nextFirst.trim() && !nextLast.trim()) return '';
+    passwordSeed.current ??= createPasswordSeed(secureRandomInt);
+    return passwordFromSeed(nextLast.trim() ? composeStudentName(nextFirst, nextLast) : '', passwordSeed.current);
+  };
 
   const changeName = (nextFirst: string, nextLast: string) => {
     setFirstName(nextFirst);
@@ -69,17 +83,14 @@ export function CreateStudentSheet({ visible, onClose, onCreated, onClosed }: Cr
       setLogin(composeStudentName(nextFirst, nextLast) ? suggestStudentLogin(nextFirst, nextLast, secureRandomInt) : '');
       setLoginError(null);
     }
+    if (!passwordEdited) setPassword(passwordFor(nextFirst, nextLast));
   };
 
-  /** Suggests a password for the current name; a ready one for the same name is kept. */
-  const suggestPassword = (force = false): string => {
-    if (!fullName || (passwordEdited && !force)) return password;
-    if (!force && passwordSource.current === fullName && password) return password;
-    const next = generatePasswordFromName(fullName, secureRandomInt);
-    passwordSource.current = fullName;
-    setPassword(next);
+  /** «Другой пароль»: a new random part for the same name; a typed password is replaced. */
+  const anotherPassword = () => {
+    passwordSeed.current = createPasswordSeed(secureRandomInt);
+    setPassword(passwordFor(firstName, lastName));
     setPasswordEdited(false);
-    return next;
   };
 
   const reset = () => {
@@ -89,7 +100,7 @@ export function CreateStudentSheet({ visible, onClose, onCreated, onClosed }: Cr
     setPassword('');
     setLoginEdited(false);
     setPasswordEdited(false);
-    passwordSource.current = '';
+    passwordSeed.current = null;
     setFormError(null);
     setLoginError(null);
   };
@@ -124,8 +135,8 @@ export function CreateStudentSheet({ visible, onClose, onCreated, onClosed }: Cr
 
   const submit = () => {
     if (!canSubmit || inFlight.current) return;
-    // «Готово» in the surname field: the field never lost focus, the password may not be there yet.
-    const finalPassword = password || suggestPassword();
+    // A password cleared by hand is suggested again on submit (the site's `password || passwordFor(…)`).
+    const finalPassword = password || passwordFor(firstName, lastName);
     if (!finalPassword) return;
     inFlight.current = true;
     setFormError(null);
@@ -162,14 +173,15 @@ export function CreateStudentSheet({ visible, onClose, onCreated, onClosed }: Cr
       }
     >
       <View style={styles.form}>
-        <Text variant="small" color="textMuted" testID="create-student-hint">
-          {t.autoHint}
-        </Text>
+        <Hint>
+          <Text variant="small" color="textMuted" testID="create-student-hint">
+            {t.autoHint}
+          </Text>
+        </Hint>
         <TextField
           label={t.firstName}
           value={firstName}
           onChangeText={(value) => changeName(value, lastName)}
-          onBlur={() => suggestPassword()}
           autoComplete="off"
           textContentType="givenName"
           autoCapitalize="words"
@@ -185,7 +197,6 @@ export function CreateStudentSheet({ visible, onClose, onCreated, onClosed }: Cr
           label={t.lastName}
           value={lastName}
           onChangeText={(value) => changeName(firstName, value)}
-          onBlur={() => suggestPassword()}
           autoComplete="off"
           textContentType="familyName"
           autoCapitalize="words"
@@ -225,7 +236,6 @@ export function CreateStudentSheet({ visible, onClose, onCreated, onClosed }: Cr
               setPassword(value);
               setPasswordEdited(value !== '');
             }}
-            onFocus={() => suggestPassword()}
             // Plain text on purpose (the teacher dictates it), and nothing may offer to save or fill it.
             autoCapitalize="none"
             autoCorrect={false}
@@ -246,7 +256,7 @@ export function CreateStudentSheet({ visible, onClose, onCreated, onClosed }: Cr
             <TextButton
               label={t.anotherPassword}
               disabled={!fullName || create.isPending}
-              onPress={() => suggestPassword(true)}
+              onPress={anotherPassword}
               testID="create-student-another-password"
             />
           </View>

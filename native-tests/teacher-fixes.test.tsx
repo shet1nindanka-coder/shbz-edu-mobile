@@ -136,18 +136,21 @@ describe('student card lessons: the plan poll (#116)', () => {
   });
 });
 
+// The sheet is the one number grid of the platform since the December sync (94 R18): like the site's
+// `LessonManualAdd`, a topic with nothing left to add (an empty topic, or every number already in the set) is
+// not offered at all, so the two reasons of #110 no longer reach the screen.
 describe('student card lessons: «add a problem» (#110)', () => {
-  it('says the topic has no numbers for an empty topic, not that they are all in the set', async () => {
+  it('does not offer an empty topic', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_dasha/lessons' });
     await tap(app, '#student-lesson-toggle-les_stale');
     await tap(app, '#student-lesson-add-les_stale');
     await wait(app, 2000, 'add sheet: bank loaded');
+    const { qk } = require('@/api') as typeof import('@/api'); // eslint-disable-line @typescript-eslint/no-require-imports
+    const bank = app.queryClient.getQueryData<{ topics: { topicTitle: string; numbers: unknown[] }[] }>(qk('planner', 'getNumberBank'));
+    expect(bank?.topics.some((topic) => topic.topicTitle === 'Тригонометрия (в разработке)' && topic.numbers.length === 0)).toBe(true);
     await tap(app, '#student-lesson-add-topic');
-    await tap(app, 'menuitem:Тригонометрия (в разработке)');
-    // The two cases keep their own short lines under the number select: «Нет номеров» / «Все уже в наборе».
-    const text = visibleText(app);
-    expect(text).toContain('Нет номеров');
-    expect(text).not.toContain('Все уже в наборе');
+    expect(locate(app, 'menuitem:Тригонометрия (в разработке)')).toBeNull();
+    expect(visibleText(app)).not.toContain('Тригонометрия (в разработке)');
   });
 });
 

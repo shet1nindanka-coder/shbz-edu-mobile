@@ -8,10 +8,11 @@ import { HIGHLIGHT_FLASH_MS } from '@/api/types/limits';
 import { LoadFailure, loadFailureOf } from '@/components/load-failure';
 import { ProgressHistorySheet } from '@/components/progress-history';
 import { useRetryWait } from '@/components/retry-wait';
+import { useStableGroups } from '@/components/stable-list';
 import { getFileExtension, getMimeTypeFromExtension } from '@/domain/files';
 import { homeworkAssignmentLabel } from '@/domain/homework-label';
 import { format, useI18n } from '@/i18n';
-import { useAppNavigation } from '@/navigation';
+import { useAppNavigation, useScreenFocused } from '@/navigation';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
@@ -26,7 +27,7 @@ import { DisclosureRow } from './disclosure-row';
 import { HomeworkFact } from './homework-fact';
 import { ReviewAssignmentCard } from './review-assignment-card';
 import { ReviewAssignmentPanel } from './review-assignment-panel';
-import { buildReviewRows, completedAssignmentIds, hasDiagnostics, reviewRowIndex, type ReviewRow } from './review-logic';
+import { buildReviewRows, hasDiagnostics, reviewAssignmentGroup, reviewRowIndex, stableCompletedIds, type ReviewRow } from './review-logic';
 import { ReviewNumbersSheet } from './review-numbers-sheet';
 import { galleryPhotos } from './review-photo-gallery';
 import { reviewSummary } from './review-summary';
@@ -43,6 +44,8 @@ export type ReviewTabProps = {
 type ListNotice = { tone: 'success' | 'error'; text: string };
 
 const NO_ROWS: readonly ReviewRow[] = [];
+const NO_ASSIGNMENTS: readonly TeacherHomeworkAssignment[] = [];
+const assignmentKey = (assignment: TeacherHomeworkAssignment) => assignment.id;
 /** Lets the list lay out the rows of a fresh response before it is scrolled. */
 const SCROLL_DELAY_MS = 350;
 
@@ -114,9 +117,18 @@ export function ReviewTab({ studentId, assignmentId, chrome }: ReviewTabProps) {
     if (assignmentId) focusAssignment(assignmentId);
   }
 
+  // A visit of the screen: the memory of the groups lives until the teacher leaves (93 §3.7.1 — focus lost,
+  // then regained, starts a new one); pull-to-refresh keeps it.
+  const focused = useScreenFocused();
+  const [visit, setVisit] = useState({ focused, n: 0 });
+  if (visit.focused !== focused) setVisit({ focused, n: focused ? visit.n + 1 : visit.n });
+
   // Order and grouping follow the server's answer (attention sort, completed under the disclosure); the
-  // colours of writes still in flight do not move a card.
-  const completedIds = useMemo(() => completedAssignmentIds(data?.assignments ?? []), [data]);
+  // colours of writes still in flight do not move a card, and a homework keeps the group it had when first
+  // seen (a «done» one stays among the current ones until the teacher leaves, 93 §2.8.3).
+  const groups = useStableGroups(data?.assignments ?? NO_ASSIGNMENTS, assignmentKey, reviewAssignmentGroup, `${studentId}|${visit.n}`);
+  const completedKey = [...stableCompletedIds(groups)].join(' ');
+  const completedIds = useMemo(() => new Set(completedKey ? completedKey.split(' ') : []), [completedKey]);
   const completedOpen = completedToggled ?? (focus !== null && completedIds.has(focus.id));
   const rows = useMemo(
     () => (assignments ? buildReviewRows(assignments, completedIds, completedOpen) : NO_ROWS),

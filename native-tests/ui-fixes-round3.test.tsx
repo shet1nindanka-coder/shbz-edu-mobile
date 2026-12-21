@@ -119,7 +119,8 @@ describe('selectable number card (#237)', () => {
       ),
     );
     const card = view.getByTestId('card');
-    expect(card.props.accessibilityLabel).toBe('Выбрать № 118, Нужна помощь преподавателя, Уже в ДЗ с дедлайном');
+    // The site's words for a status (`dict.status`, 94 R3).
+    expect(card.props.accessibilityLabel).toBe('Выбрать № 118, не решено, Уже в ДЗ с дедлайном');
     expect(card.props.accessibilityHint).toBe('Решите уравнение $x+1=2$.');
     await view.rerender(
       wrap(<NumberSelectCard number="120" status={null} selected conditionLatex={null} onToggle={() => undefined} testID="card" />),

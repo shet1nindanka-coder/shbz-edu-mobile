@@ -17,7 +17,6 @@ import { isOnline, useIsOnline } from '@/services/network';
 
 import {
   NOTE_DEBOUNCE_MS,
-  NOTE_SAVED_FLASH_MS,
   adoptServerNote,
   initialNoteText,
   isNoteDirty,
@@ -80,7 +79,6 @@ type SaveLoop = {
   /** The kept refusal's `retryAt` the wait was last taken from: a stored moment is read once. */
   blockSource: number | null;
   debounce: Timer | null;
-  flash: Timer | null;
 };
 
 /** A wait stored as a wall-clock moment (`retryAt` of a kept refusal), read once as a duration from `nowMs`. */
@@ -91,7 +89,8 @@ function clockUntil(retryAt: number | null | undefined, nowMs: number): WaitCloc
 
 /**
  * The personal note of one problem (02 S3 "Note editing behaviour", §4.7): debounce 650 ms, flush on blur
- * and when the screen goes away, «Сохранено» for 1600 ms, the server's text on a refusal.
+ * and when the screen goes away, the server's text on a refusal. «Сохранено» stays until the next keystroke
+ * (site `role="status"`, 93-sync-student §2.6): a state, not a flash that a slow reader misses.
  *
  * Differences from the site, all from 02 Q12 (offline) and the app's error contract:
  * - saves go through the pending-writes queue, so a draft typed without a connection is kept and sent later;
@@ -149,7 +148,6 @@ export function useNoteEditor(homeworkNumberId: string, serverNote: string, fall
     block: initialBlock,
     blockSource: refusal?.retryAt ?? null,
     debounce: null,
-    flash: null,
   });
 
   /** Seconds left of the rate-limit wait, measured now (the one gate of sending and of «Повторить»). */
@@ -183,11 +181,7 @@ export function useNoteEditor(homeworkNumberId: string, serverNote: string, fall
   }, [blocked, readBlock]);
 
   const showSaved = useCallback(() => {
-    const loop = loopRef.current;
-    if (!loop.mounted) return;
-    setSavedFlash(true);
-    if (loop.flash) clearTimeout(loop.flash);
-    loop.flash = setTimeout(() => setSavedFlash(false), NOTE_SAVED_FLASH_MS);
+    if (loopRef.current.mounted) setSavedFlash(true);
   }, []);
 
   // The cached detail of this problem gets the saved note at once: a save that ends after the screen has
@@ -352,7 +346,6 @@ export function useNoteEditor(homeworkNumberId: string, serverNote: string, fall
     return () => {
       loop.mounted = false;
       if (loop.debounce) clearTimeout(loop.debounce);
-      if (loop.flash) clearTimeout(loop.flash);
       loop.debounce = null;
       void send(loop.draft, true);
     };

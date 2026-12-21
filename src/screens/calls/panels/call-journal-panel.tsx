@@ -13,8 +13,6 @@ import { CallHistoryEntry } from '../sheets/call-history';
 export type CallJournalPanelProps = {
   students: readonly ParentCallStudentOverview[];
   weight?: number;
-  /** DEVELOPER: who made each call is named. */
-  showTeacher: boolean;
 };
 
 /**
@@ -22,7 +20,7 @@ export type CallJournalPanelProps = {
  * one journal, newest first, built from the histories the overview already carries. The lock says what
  * the comments are — personal data, read here by the developer only.
  */
-export function CallJournalPanel({ students, weight, showTeacher }: CallJournalPanelProps) {
+export function CallJournalPanel({ students, weight }: CallJournalPanelProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { m } = useI18n();
@@ -53,7 +51,6 @@ export function CallJournalPanel({ students, weight, showTeacher }: CallJournalP
             entry={entry}
             now={now}
             studentName={studentName}
-            showTeacher={showTeacher}
             divider={index < journal.length - 1}
           />
         ))

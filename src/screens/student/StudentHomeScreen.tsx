@@ -1,60 +1,50 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { View } from 'react-native';
 
-import { qk, useApi } from '@/api';
+import { errorText, qk, useApi } from '@/api';
+import { useScheduleChangeRefresh } from '@/components/schedule-refresh';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { deadlineCaption } from '@/domain/deadline-caption';
-import { lessonWhen } from '@/domain/lesson-when';
+import { homeworkDaysLeft } from '@/domain/homework-deadline';
 import { correctedNow } from '@/domain/server-clock';
-import { zonedDayKey } from '@/domain/time-zone';
-import { format, useI18n } from '@/i18n';
+import { showStudentStarter } from '@/domain/student-starter';
+import { format, plural, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { useCurrentUser } from '@/providers';
 import { ShellAppBar, useStreakToday, useStudentStreak } from '@/screens/shell';
+import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import {
-  Card,
-  CardPressArea,
-  Enter,
-  Icon,
-  IconTile,
-  ListCard,
-  ListRow,
-  LoadingState,
-  Notice,
-  Panel,
-  Panels,
-  Screen,
-  Text,
-  TextButton,
-  navIcons,
-} from '@/ui';
+import { ListCard, ListRow, LoadingState, Notice, Panel, Panels, Screen, TextButton } from '@/ui';
 
 import { selectUpcoming, toDeadlineItems, type DeadlineItem } from './study/deadline-model';
-import { ScheduleCalendar } from './study/schedule-calendar';
-import { bucketByDay, monthOf, shiftScheduleMonth, type ScheduleMonth } from './study/schedule-model';
+import { ProgressCard } from './study/progress-card';
 import { RefreshError } from './study/refresh-error';
-import { useNow } from './study/use-now';
+import { countUpcomingOpenLessons, splitStudentSchedule } from './study/schedule-model';
+import { ScheduleNextUp } from './study/schedule-next-up';
+import { StarterCard } from './study/starter-card';
 import { WeekCard } from './study/week-card';
 
+/** The clock of the next-up card (site `TICK_MS`): «Перейти к занятию» appears without a refetch. */
+const TICK_MS = 20_000;
+
 /**
- * `student.home` — «Обзор» (docs/spec/02-student-study.md S1; layout: docs/design/glass-over-paper.md §8,
- * the text diet of §1a): what is next and nothing else. One line for the nearest lesson («Урок · завтра
- * 16:00»), the nearest homeworks as rows — a title, the deadline, «1/3» — and the week: one figure, the
- * streak chip and a bar per day. No captions above the blocks; everything opens by a tap.
+ * `student.home` — «Обзор» (93-sync-student S1; layout: docs/design/glass-over-paper.md, the text diet of §1a).
+ * From the top: the next lesson (the one after it within a week under a hairline); then either «С чего
+ * начать» for a newcomer — no homework, no marks, no streak — or the nearest homeworks as rows (a title, the
+ * deadline, «1/3»), the week and «Мой прогресс» by topic.
  *
- * Reads: the light deadline list, the shell's streak query (00 §3.2) and the lesson read of the «урок» tab
- * (the same cache entry). Freshness (00 §2.3): the realtime bridge invalidates them on the student's own
- * events, they are refetched when the tab regains focus with stale data, and pull-to-refresh re-queries.
+ * Reads the light deadline list, the shell's streak query, the shared schedule cache and the progress topics.
+ * Freshness (00 §2.3): the realtime bridge invalidates them on the student's own events, they are refetched
+ * when the tab regains focus with stale data, the schedule re-reads itself when a lesson starts or ends,
+ * and pull-to-refresh re-queries everything.
  */
 export function StudentHomeScreen() {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
   const user = useCurrentUser();
-  // Tablet: the month shown in the calendar panel; null = the current one.
-  const [chosenMonth, setChosenMonth] = useState<ScheduleMonth | null>(null);
   const { dict, m, locale, zone } = useI18n();
   const navigation = useAppNavigation();
 
@@ -62,58 +52,99 @@ export function StudentHomeScreen() {
     queryKey: qk('studentStudy', 'getHomeworkDeadlines'),
     queryFn: () => api.studentStudy.getHomeworkDeadlines(),
   });
-  const lesson = useQuery({
-    queryKey: qk('studentWork', 'getLiveLesson'),
-    queryFn: ({ signal }) => api.studentWork.getLiveLesson({ signal }),
+  const schedule = useQuery({
+    queryKey: qk('studentStudy', 'getSchedule'),
+    queryFn: ({ signal }) => api.studentStudy.getSchedule({ signal }),
+  });
+  const progress = useQuery({
+    queryKey: qk('studentStudy', 'getProgressTopics'),
+    queryFn: ({ signal }) => api.studentStudy.getProgressTopics({ signal }),
   });
   const streak = useStudentStreak();
   // The same day the streak is counted on everywhere in the shell.
   const streakToday = useStreakToday();
-  const { refreshing, refresh } = usePullRefresh([deadlines, streak, lesson]);
-  useRefetchOnFocus([deadlines, streak, lesson]);
+  const { refreshing, refresh } = usePullRefresh([deadlines, streak, schedule, progress]);
+  useRefetchOnFocus([deadlines, streak, schedule, progress]);
+  useScheduleChangeRefresh(schedule.data?.lessons, schedule.data?.serverNow, schedule.refetch);
 
-  const data = deadlines.data;
-  const deviceNow = useNow();
-  const now = correctedNow(data?.serverNow, deadlines.dataUpdatedAt, deviceNow);
-  const items = useMemo(() => (data ? toDeadlineItems(data.items, locale) : null), [data, locale]);
+  const deviceNow = useNowTick(TICK_MS);
+  const now = schedule.data
+    ? correctedNow(schedule.data.serverNow, schedule.dataUpdatedAt, deviceNow)
+    : correctedNow(deadlines.data?.serverNow, deadlines.dataUpdatedAt, deviceNow);
+  const items = useMemo(() => (deadlines.data ? toDeadlineItems(deadlines.data.items, locale) : null), [deadlines.data, locale]);
   const upcoming = items ? selectUpcoming(items) : null;
-  const deadlinesByDay = useMemo(() => bucketByDay(items ?? [], (item) => item.deadlineAt, zone), [items, zone]);
-  // The homework tab is selected and the detail pushed over its list, so "back" returns to the list.
-  const openHomework = (item: DeadlineItem) => navigation.open({ screen: 'student.homework', assignmentId: item.assignmentId });
+  const lessons = useMemo(() => schedule.data?.lessons ?? [], [schedule.data]);
+  const own = useMemo(() => splitStudentSchedule(lessons).own, [lessons]);
 
   const firstName = user.name.trim().split(/\s+/)[0] ?? '';
   const title = firstName ? format(m.student.home.greeting, { name: firstName }) : m.student.home.greetingNoName;
+  const header = <ShellAppBar title={title} />;
 
-  const nextLesson = lesson.data?.active ?? lesson.data?.upcoming ?? null;
-  const when = nextLesson ? lessonWhen(nextLesson.startsAt, Boolean(lesson.data?.active), now, locale, {
-        lessonNow: m.student.home.lessonNow,
-        lessonToday: m.student.home.lessonToday,
-        lessonTomorrow: m.student.home.lessonTomorrow,
-        lessonOn: m.student.home.lessonOn,
-      }, zone) : null;
+  // A newcomer — no homework, no marks, no streak — gets the next step instead of zeros (owner, 09.12.2026).
+  // Decided once all three reads have answered, so the page does not switch under the eye.
+  const starter =
+    deadlines.data && progress.data && streak.data
+      ? showStudentStarter({
+          homeworkCount: deadlines.data.items.length,
+          progressTopicCount: progress.data.topics.length,
+          currentStreak: streak.data.currentStreak,
+          solvedThisWeek: streak.data.solvedThisWeek,
+        })
+      : false;
+  const settled = Boolean(deadlines.data) && !progress.isPending && !streak.isPending;
 
-  const homeworkRows = () =>
+  const openLesson = () => navigation.open({ screen: 'student.lesson' });
+  const openHomework = (item: DeadlineItem) => navigation.open({ screen: 'student.homework', assignmentId: item.assignmentId });
+
+  const nextUp = <ScheduleNextUp variant="lesson" lessons={own} now={now} onEnterLesson={openLesson} />;
+  const starterCard = (
+    <StarterCard
+      openLessonCount={countUpcomingOpenLessons(lessons, now)}
+      onOpenSchedule={() => navigation.open({ screen: 'student.deadlines' })}
+      onOpenTheory={() => navigation.open({ screen: 'student.theory' })}
+      testID="home-starter"
+    />
+  );
+
+  const homeworkRows = (inset?: number) =>
     !upcoming ? null : upcoming.length === 0 ? (
-      <ListRow title={dict.student.upcoming.empty} testID="home-upcoming-empty" />
+      <ListRow title={dict.student.upcoming.empty} inset={inset} testID="home-upcoming-empty" />
     ) : (
       upcoming.map((item, index) => {
-        const caption = deadlineCaption(item.deadlineAt, item.status === 'DONE', now, locale, m.common.deadline, zone);
-        const done = format(m.common.numbers.doneOf, { done: item.solvedNumbers, total: item.totalNumbers });
+        const done = item.status === 'DONE';
+        const caption = deadlineCaption(item.deadlineAt, done, now, locale, m.common.deadline, zone);
+        const left = homeworkDaysLeft(new Date(item.deadlineAt), new Date(now), zone, done);
+        const leftText = !left
+          ? null
+          : left.days === 0
+            ? dict.student.daysLeft.today
+            : format(plural(locale, left.days, dict.student.daysLeft.forms), { n: left.days });
+        const figure = format(m.common.numbers.doneOf, { done: item.solvedNumbers, total: item.totalNumbers });
+        const label = [
+          format(m.studentWork.list.rowA11y, { title: item.label, caption: caption.text, done: figure }),
+          leftText,
+          item.mistakesNumbers > 0 ? format(dict.student.deadlineList.withMistakes, { n: item.mistakesNumbers }) : null,
+        ]
+          .filter(Boolean)
+          .join('. ');
         return (
           <ListRow
             key={item.id}
             title={item.label}
             subtitle={caption.text}
-            subtitleTone={caption.attention ? 'attention' : 'muted'}
-            meta={done}
+            // Overdue is red; a day or less left is the owner's warning yellow (94 R25).
+            subtitleTone={caption.attention ? 'attention' : caption.urgent ? 'warning' : 'muted'}
+            meta={figure}
             divider={index < upcoming.length - 1}
+            inset={inset}
             onPress={() => openHomework(item)}
-            accessibilityLabel={format(m.studentWork.list.rowA11y, { title: item.label, caption: caption.text, done })}
+            accessibilityLabel={label}
             testID={`home-upcoming-card-${item.id}`}
           />
         );
       })
     );
+
   const streakFailure = isLoadFailed(streak) ? (
     <Notice
       tone="error"
@@ -122,71 +153,27 @@ export function StudentHomeScreen() {
       testID="home-streak-error"
     />
   ) : null;
+  const weekCard = streak.data ? <WeekCard streak={streak.data} today={streakToday} testID="home-streak" /> : streakFailure;
+  const progressCard = progress.data ? (
+    <ProgressCard
+      topics={progress.data.topics}
+      onOpenNumber={(number) => navigation.open({ screen: 'student.number', number })}
+      testID="home-progress"
+    />
+  ) : isLoadFailed(progress) ? (
+    <Notice
+      tone="error"
+      text={errorText(progress.error, m.common.errors.generic)}
+      action={<TextButton label={dict.common.retry} tone="danger" onPress={() => void progress.refetch()} testID="home-progress-retry" />}
+      testID="home-progress-error"
+    />
+  ) : null;
+  const refreshError = deadlines.isError && deadlines.data ? <RefreshError error={deadlines.error} testID="home-refresh-error" /> : null;
 
-  // One line says when; the lesson's own title is on the «урок» tab and in the accessible name.
-  const lessonCard =
-    nextLesson && when ? (
-      <Card padded={false} testID="home-lesson">
-        <CardPressArea
-          onPress={() => navigation.open({ screen: 'student.lesson' })}
-          accessibilityLabel={format(m.student.home.lessonA11y, { when, title: nextLesson.title })}
-          style={styles.lesson}
-          testID="home-lesson-card"
-        >
-          <IconTile icon={navIcons.student.lesson} />
-          <Text variant="bodyBold" numberOfLines={1} style={styles.lessonText}>
-            {when}
-          </Text>
-          <Icon name="chevronRight" size={20} color="textMuted" />
-        </CardPressArea>
-      </Card>
-    ) : null;
-
-  // Tablet (docs/design/glass-over-paper.md §1 rule 7): the lesson line across the top, then three panels
-  // down to the dock — the homeworks, the week, the month with its deadlines (device-zone days).
-  if (theme.tablet && data && upcoming) {
-    const month = chosenMonth ?? monthOf(now, zone);
+  if (isLoadFailed(deadlines) && !deadlines.data) {
     return (
-      <Screen testID="student-home-screen" header={<ShellAppBar title={title} />} scroll={false} maxWidth="full">
-        {deadlines.isError ? <RefreshError error={deadlines.error} testID="home-refresh-error" /> : null}
-        {lessonCard}
-        <Panels>
-          <Panel padded={false} contentStyle={styles.rowsPanel} testID="home-upcoming">
-            {homeworkRows()}
-          </Panel>
-          {streak.data ? <WeekCard streak={streak.data} today={streakToday} fill testID="home-streak" /> : <Panel>{streakFailure}</Panel>}
-          <Panel testID="home-calendar">
-            <ScheduleCalendar
-              bare
-              lessonsByDay={NO_LESSONS}
-              deadlinesByDay={deadlinesByDay}
-              month={month}
-              todayKey={zonedDayKey(now, zone)}
-              selectedKey={null}
-              onChangeMonth={(delta) => setChosenMonth(shiftScheduleMonth(month, delta))}
-              // The day itself is one tap further, in the schedule.
-              onSelectDay={(dayKey) => {
-                if (deadlinesByDay.has(dayKey)) navigation.open({ screen: 'student.deadlines' });
-              }}
-            />
-          </Panel>
-        </Panels>
-      </Screen>
-    );
-  }
-
-  return (
-    <Screen testID="student-home-screen" header={<ShellAppBar title={title} />} refreshing={refreshing} onRefresh={refresh}>
-      {deadlines.isError && data ? <RefreshError error={deadlines.error} testID="home-refresh-error" /> : null}
-
-      {lessonCard ? <Enter index={0}>{lessonCard}</Enter> : null}
-
-      {upcoming ? (
-        <Enter index={1}>
-          <ListCard testID="home-upcoming">{homeworkRows()}</ListCard>
-        </Enter>
-      ) : isLoadFailed(deadlines) ? (
-        // No «На главную» here: this is the home screen. «Попробовать снова» re-reads the streak as well.
+      <Screen testID="student-home-screen" header={header} refreshing={refreshing} onRefresh={refresh}>
+        {/* No «На главную» here: this is the home screen. «Попробовать снова» re-reads everything. */}
         <LoadFailure
           query={{
             isError: deadlines.isError,
@@ -198,26 +185,64 @@ export function StudentHomeScreen() {
           }}
           testID="home-error"
         />
-      ) : (
-        <LoadingState variant="list" count={3} accessibilityLabel={m.common.a11y.loading} testID="student-home-skeleton" />
-      )}
+      </Screen>
+    );
+  }
 
-      {streak.data ? (
-        <Enter index={2}>
-          <WeekCard streak={streak.data} today={streakToday} testID="home-streak" />
-        </Enter>
+  if (!settled) {
+    return (
+      <Screen testID="student-home-screen" header={header}>
+        <LoadingState variant="list" count={3} accessibilityLabel={m.common.a11y.loading} testID="student-home-skeleton" />
+      </Screen>
+    );
+  }
+
+  // Tablet (design §1 rule 7): the next lesson and the homeworks on the left, the week and the topics on the
+  // right, both panels down to the dock. The month of the old tablet home is gone: «Расписание» owns it.
+  if (theme.tablet) {
+    return (
+      <Screen testID="student-home-screen" header={header} scroll={false} maxWidth="full">
+        {refreshError}
+        {starter ? (
+          <Panels>
+            <Panel refreshing={refreshing} onRefresh={refresh} contentStyle={styles.panel} testID="home-starter-panel">
+              {nextUp}
+              {starterCard}
+            </Panel>
+          </Panels>
+        ) : (
+          <Panels>
+            <Panel refreshing={refreshing} onRefresh={refresh} contentStyle={styles.panel} testID="home-left-panel">
+              {nextUp}
+              <View testID="home-upcoming">{homeworkRows(0)}</View>
+            </Panel>
+            <Panel contentStyle={styles.panel} testID="home-right-panel">
+              {weekCard}
+              {progressCard}
+            </Panel>
+          </Panels>
+        )}
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen testID="student-home-screen" header={header} refreshing={refreshing} onRefresh={refresh}>
+      {refreshError}
+      {nextUp}
+      {starter ? (
+        starterCard
       ) : (
-        streakFailure
+        <>
+          <ListCard testID="home-upcoming">{homeworkRows()}</ListCard>
+          {weekCard}
+          {progressCard}
+        </>
       )}
     </Screen>
   );
 }
 
-/** The overview's month marks homework deadlines only: the lessons are in the schedule. */
-const NO_LESSONS: ReadonlyMap<string, readonly { enrolled: boolean }[]> = new Map();
-
 const useStyles = makeStyles((t) => ({
-  lesson: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.card },
-  lessonText: { flex: 1, minWidth: 0 },
-  rowsPanel: { gap: 0, paddingVertical: t.space.sm },
+  panel: { gap: t.space.block },
 }));

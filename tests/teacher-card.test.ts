@@ -31,8 +31,7 @@ import {
 } from "../src/screens/teacher/card/assign-logic";
 import * as store from "../src/screens/teacher/card/kept-reports";
 import {
-  bankNumbersGap,
-  freeBankNumbers,
+  bankPickerTopics,
   lessonPlanState,
   planRequestDeviceAnchor,
   syncPendingSince,
@@ -41,8 +40,9 @@ import {
   patchItemResult,
   patchLessonItems,
   planSettled,
-  setWithNumber,
+  setWithNumbers,
   setWithoutNumber,
+  showsItemResult,
   splitLessonParts,
 } from "../src/screens/teacher/card/lessons-logic";
 import {
@@ -58,12 +58,16 @@ import {
   latestDoneCheck,
   numbersToCheck,
   patchHomeworkStatuses,
+  photoGalleryGroups,
   releaseWrites,
+  reviewAssignmentGroup,
   reviewRowIndex,
   shortenRecognizedAnswer,
+  stableCompletedIds,
   unmarkedCount,
 } from "../src/screens/teacher/card/review-logic";
-import { deadlineRelativeText, reviewSummary } from "../src/screens/teacher/card/review-summary";
+import { deadlineRelativeText, issuedText, reviewSummary } from "../src/screens/teacher/card/review-summary";
+import { keepFirstSeenGroup, rememberGroups } from "../src/domain/stable-list";
 import {
   aiNoteValue,
   daysAgoText,
@@ -268,6 +272,30 @@ describe("review: placement of the cards", () => {
   it("shows no disclosure without completed homework", () => {
     assert.deepEqual(buildReviewRows([active], completedAssignmentIds([active]), true).map((row) => row.kind), ["assignment"]);
   });
+
+  // The wiring of `useStableGroups` in the review tab (93 §2.8.3, §3.7.1): the hook keeps `rememberGroups`
+  // across renders and groups with `keepFirstSeenGroup`; the tab reads the «done» group.
+  it("keeps a homework that became done among the current ones until the screen is left", () => {
+    const key = (entry: TeacherHomeworkAssignment) => entry.id;
+    const seen = rememberGroups(new Map<string, "done" | "active">(), [active, done], key, reviewAssignmentGroup);
+    const completedNow = assignment("active", { "1": "GREEN" });
+    const later = assignment("later", { "1": "GREEN" });
+    const remembered = rememberGroups(seen, [completedNow, done, later], key, reviewAssignmentGroup);
+    const groups = keepFirstSeenGroup([completedNow, done, later], remembered, key, reviewAssignmentGroup);
+    // The one solved while the tab is open stays active; a homework first seen done goes under the disclosure.
+    assert.deepEqual([...stableCompletedIds(groups)], ["done", "later"]);
+    const rows = buildReviewRows([completedNow, done, later], stableCompletedIds(groups), false);
+    assert.deepEqual(rows.map((row) => row.key), ["active", "completed-toggle"]);
+    assert.ok(rows[0].kind === "assignment" && isAssignmentCompleted(rows[0].assignment), "it carries the «Выполнено» badge");
+    // A new visit (focus lost, then regained) starts a fresh memory: the natural groups.
+    const fresh = keepFirstSeenGroup([completedNow, done, later], new Map(), key, reviewAssignmentGroup);
+    assert.deepEqual([...stableCompletedIds(fresh)], ["active", "done", "later"]);
+  });
+
+  it("puts a homework without numbers among the current ones", () => {
+    assert.equal(reviewAssignmentGroup({ totalNumbers: 0, solvedCount: 0 }), "active");
+    assert.equal(reviewAssignmentGroup({ totalNumbers: 2, solvedCount: 2 }), "done");
+  });
 });
 
 // ───────────────────────────── assign ─────────────────────────────
@@ -369,23 +397,35 @@ describe("lessons segment", () => {
     const ids = lessonSetIds(lesson().items);
     assert.deepEqual(ids, { mainIds: ["1", "3"], extraIds: ["2"] });
     assert.deepEqual(setWithoutNumber(ids, "2"), { mainIds: ["1", "3"], extraIds: [] });
-    assert.deepEqual(setWithNumber(ids, "9", false), { mainIds: ["1", "3", "9"], extraIds: ["2"] });
-    assert.deepEqual(setWithNumber(ids, "9", true), { mainIds: ["1", "3"], extraIds: ["2", "9"] });
+    assert.deepEqual(setWithNumbers(ids, ["9"], false), { mainIds: ["1", "3", "9"], extraIds: ["2"] });
+    assert.deepEqual(setWithNumbers(ids, ["9"], true), { mainIds: ["1", "3"], extraIds: ["2", "9"] });
   });
 
-  it("offers only numbers that are not in the set", () => {
-    const bank = { topicId: "t", topicTitle: "T", numbers: [{ id: "1", number: "1" }, { id: "4", number: "4" }] };
-    assert.deepEqual(freeBankNumbers(bank, ["1", "2"]), [{ id: "4", number: "4" }]);
-    assert.deepEqual(freeBankNumbers(undefined, []), []);
+  it("adds several picked numbers to one part in one write, in the order they were picked (93 §2.13.4)", () => {
+    const ids = lessonSetIds(lesson().items);
+    assert.deepEqual(setWithNumbers(ids, ["9", "7"], false), { mainIds: ["1", "3", "9", "7"], extraIds: ["2"] });
+    assert.deepEqual(setWithNumbers(ids, ["9", "7"], true), { mainIds: ["1", "3"], extraIds: ["2", "9", "7"] });
+    assert.deepEqual(setWithNumbers(ids, [], true), ids);
   });
 
-  it("tells a topic with no numbers apart from one whose numbers are all in the set", () => {
-    const empty = { topicId: "e", topicTitle: "E", numbers: [] };
-    const full = { topicId: "t", topicTitle: "T", numbers: [{ id: "1", number: "1" }] };
-    assert.equal(bankNumbersGap(empty, freeBankNumbers(empty, []).length), "topicEmpty");
-    assert.equal(bankNumbersGap(full, freeBankNumbers(full, ["1"]).length), "allInSet");
-    assert.equal(bankNumbersGap(full, freeBankNumbers(full, []).length), null);
-    assert.equal(bankNumbersGap(undefined, 0), null);
+  it("offers in the number grid only numbers that are not in the set; a topic left empty is dropped", () => {
+    const bank = [
+      { topicId: "t", topicTitle: "T", numbers: [{ id: "1", number: "1" }, { id: "4", number: "4" }] },
+      { topicId: "e", topicTitle: "E", numbers: [] },
+      { topicId: "f", topicTitle: "F", numbers: [{ id: "2", number: "2" }] },
+    ];
+    assert.deepEqual(bankPickerTopics(bank, ["1", "2"]), [
+      { id: "t", title: "T", totalNumbers: 1, conditionsLoaded: false, numbers: [{ id: "4", number: "4" }] },
+    ]);
+    assert.deepEqual(bankPickerTopics(bank, []).map((topic) => topic.id), ["t", "f"]);
+    assert.deepEqual(bankPickerTopics([], []), []);
+  });
+
+  it("hides the result marks of a not-started lesson until the item has a result (93 §2.13.3)", () => {
+    assert.equal(showsItemResult({ status: "PLANNED" }, { result: null }), false);
+    assert.equal(showsItemResult({ status: "PLANNED" }, { result: "SOLVED" }), true);
+    assert.equal(showsItemResult({ status: "ACTIVE" }, { result: null }), true);
+    assert.equal(showsItemResult({ status: "FINISHED" }, { result: null }), true);
   });
 
   it("patches the cached list", () => {
@@ -579,6 +619,47 @@ describe("review: the head of a homework card", () => {
     assert.ok(summary.caption.startsWith("Срок "));
     assert.deepEqual(summary.stats, { solved: 1, total: 3, red: 1, unmarked: 1 });
     assert.equal(summary.attention, false);
+  });
+
+  it("names who issued the homework, by the issuer's name (93 §2.8.1)", () => {
+    const t = ru.students.review;
+    const date = "3 дек.";
+    assert.equal(issuedText({ issuedByViewer: true, issuedByName: "Анна Петрова" }, date, t), "выдали вы 3 дек.");
+    assert.equal(issuedText({ issuedByViewer: false, issuedByName: "Анна Петрова" }, date, t), "выдала Анна Петрова 3 дек.");
+    assert.equal(issuedText({ issuedByViewer: false, issuedByName: "Игорь Соколов" }, date, t), "выдал Игорь Соколов 3 дек.");
+    assert.equal(issuedText({ issuedByViewer: false, issuedByName: "Саша" }, date, t), "выдано 3 дек., Саша");
+    assert.equal(issuedText({ issuedByViewer: false, issuedByName: null }, date, t), "выдано 3 дек.");
+    const hw = assignment("i", { "1": null }, { topicTitle: "Логарифмы", issuedByName: "Анна Петрова", createdAt: "2026-12-03T09:00:00.000Z" });
+    assert.equal(reviewSummary(hw, now, "ru", ru, mru, msk).meta, "Логарифмы · выдала Анна Петрова 3 дек.");
+  });
+
+  it("marks a checked photo batch sent after the deadline (93 §2.8.4)", () => {
+    const g = ru.student.photos.gallery;
+    const photo = (id: string) => ({ fileId: id, originalName: `${id}.jpg` });
+    const groups = photoGalleryGroups(
+      {
+        pending: [photo("p1")],
+        checked: [
+          { checkId: "late", sentAt: "2026-11-19T10:00:00.000Z", status: "DONE", photos: [photo("l1"), photo("l2")] },
+          { checkId: "ok", sentAt: "2026-11-17T10:00:00.000Z", status: "FAILED", photos: [photo("o1")] },
+        ],
+        total: 4,
+      },
+      "2026-11-18T20:59:00.000Z",
+      g,
+      () => "D",
+    );
+    assert.deepEqual(
+      groups.map((group) => [group.key, group.label, group.start]),
+      [
+        ["pending", g.pending, 0],
+        ["late", `Проверены · отправлены D · ${g.late}`, 1],
+        ["ok", "Проверка не удалась · отправлены D", 3],
+      ],
+    );
+    // No deadline — nothing is late.
+    const noDeadline = photoGalleryGroups({ pending: [], checked: [{ checkId: "x", sentAt: "2026-11-19T10:00:00.000Z", status: "CHECKING", photos: [photo("x")] }], total: 1 }, null, g, () => "D");
+    assert.deepEqual(noDeadline.map((group) => group.label), ["Проверяются · отправлены D"]);
   });
 
   it("marks an overdue homework; a completed one has no countdown", () => {

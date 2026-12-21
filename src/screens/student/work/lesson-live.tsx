@@ -12,7 +12,7 @@ import { Card, Icon, Notice, NumberTile, Panel, Panels, PressableScale, Text, Te
 
 import { LessonItemCard } from './lesson-item-card';
 import { LessonSubmitSheet } from './lesson-submit-sheet';
-import { LessonTimeLeft } from './lesson-summary-bar';
+import { LessonSummaryBar, LessonTimeLeft } from './lesson-summary-bar';
 import { lessonParts, lessonTileStatus, pickLessonItemId, visibleLessonItems } from './logic';
 import { useLiveLesson } from './use-live-lesson';
 import { usePhotoSource } from './use-photo-source';
@@ -29,7 +29,7 @@ export type LessonLiveProps = {
 };
 
 /**
- * The «Урок» tab during a lesson (docs/spec/03-student-homework-lesson.md §1 L2; layout: docs/design/
+ * The «Занятие» tab during a lesson (docs/spec/03-student-homework-lesson.md §1 L2; layout: docs/design/
  * glass-over-paper.md §8, §1a): a strip of the lesson's numbers — the main part, then the extra part once
  * every main item is closed — and ONE card, of the current number, with its statement, the check's remark
  * and the main action «Сдать фото» (camera first, then a look at the shots before they go to the check).
@@ -165,6 +165,11 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
         </Text>
       </View>
     ) : null;
+  // No summary at all when the lesson has no items (93-sync-student §2.9 item 6).
+  const summary =
+    items.length > 0 ? (
+      <LessonSummaryBar lesson={lesson} nowMs={nowMs} closedMain={parts.closedMain} mainTotal={parts.main.length} />
+    ) : null;
   const noItems = (
     <Card dashed testID="lesson-no-items">
       <Text variant="small" color="textMuted">
@@ -180,6 +185,7 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
         // the lesson — every number with its topic — on the right, both down to the dock.
         <>
           {notices}
+          {summary}
           <Panels>
             {card ?? <Panel weight={3}>{noItems}</Panel>}
             <Panel
@@ -189,9 +195,6 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
                 <View style={styles.planHead}>
                   <Text variant="sectionTitle" accessibilityRole="header" style={styles.planTitle}>
                     {m.studentWork.lesson.plan}
-                  </Text>
-                  <Text variant="small" color="textMuted" tabular accessibilityLabel={closed} testID="lesson-summary">
-                    {format(m.common.numbers.doneOf, { done: parts.closedMain, total: parts.main.length })}
                   </Text>
                 </View>
               }
@@ -223,6 +226,7 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
       ) : (
         <>
           {notices}
+          {summary}
           {items.length === 0 ? (
             noItems
           ) : (
@@ -251,7 +255,10 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
         onClose={source.closeSheet}
         onSelect={source.select}
         title={m.common.photos.add}
+        cameraAccessibilityLabel={target ? format(t.takePhotoAria, { number: target.number }) : undefined}
       />
+      {/* Photos added from the open preview are cropped in a window presented from the preview's own. */}
+      {previewOpen ? null : source.cropSheet}
       <LessonSubmitSheet
         visible={previewOpen}
         number={target?.number ?? ''}
@@ -265,6 +272,7 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
         onRemove={(index) => setDraft((current) => current.filter((_, position) => position !== index))}
         onSend={send}
         onClose={closePreview}
+        overlay={previewOpen ? source.cropSheet : null}
       />
     </View>
   );

@@ -5,7 +5,7 @@ import { useTheme } from '@/theme';
 import { Chip, ListRow, Spinner, accessibilityLabelOf } from '@/ui';
 
 import { rowDateTime } from '../shared/row-date';
-import { lessonAudience, lessonChips, lessonDateOf } from './lessons-list-logic';
+import { isUntimedLesson, lessonAudience, lessonChips, lessonDateOf } from './lessons-list-logic';
 
 export type LessonRowProps = {
   lesson: LessonListItem;
@@ -20,9 +20,10 @@ export type LessonRowProps = {
 };
 
 /**
- * One lesson of the list (docs/spec/05-teacher-lessons-plans.md §1.1 item 4; layout: docs/design/
- * glass-over-paper.md §1 rules 2 – 3, §1a): the title, ONE caption — when and for whom («17 нояб., 12:00 ·
- * Илья Смирнов», an open lesson: «записано 3») — and one mark on the right, only when there is something to notice: the count of failed plans in
+ * One lesson of the list (docs/spec/05-teacher-lessons-plans.md §1.1 item 4, 93-sync-lessons §2.4; layout:
+ * docs/design/glass-over-paper.md §1 rules 2 – 3, §1a): the title, ONE caption — when and for whom («17 нояб.,
+ * 12:00 · Илья Смирнов», an open lesson: «записано 3»; «время не назначено» in the attention colour) — and one
+ * mark on the right, only when there is something to notice: the count of failed plans in
  * red, «Идёт» for the lesson that is going on, a spinner while the AI still selects. The words behind the
  * marks («ошибок: 2», «подбор идёт 1 / 3») are the row's accessible name. The whole row is pressed; the
  * lesson's actions live on its board.
@@ -33,10 +34,17 @@ export function LessonRow({ lesson, today, now, selected = false, divider, onPre
   const common = dict.planner.common;
   const chips = lessonChips(lesson);
 
-  // An unscheduled lesson is listed by its creation time: that is a date, never «сегодня в 14:32».
-  const when = today && lesson.startsAt ? formatClockTime(lesson.startsAt, locale, zone) : rowDateTime(lessonDateOf(lesson), now, locale, zone);
+  // A lesson waiting for its time says so — the one caption that asks for an action (93-sync-lessons §2.4); a
+  // finished one without a time is listed by its creation day, never «сегодня в 14:32».
+  const untimed = isUntimedLesson(lesson);
+  const when = untimed
+    ? common.noTimeShort
+    : today && lesson.startsAt
+      ? formatClockTime(lesson.startsAt, locale, zone)
+      : rowDateTime(lessonDateOf(lesson), now, locale, zone);
   const caption = accessibilityLabelOf([when, lessonAudience(lesson, m.planner.lessonsList.signedUp)], ' · ');
-  const errors = chips.errors !== null ? format(common.errorsCount, { n: chips.errors }) : null;
+  // The site's chip tooltip stays with the count for a screen reader.
+  const errors = chips.errors !== null ? accessibilityLabelOf([format(common.errorsCount, { n: chips.errors }), common.errorsCountLessonHint]) : null;
   const selecting = chips.selecting ? format(dict.planner.lessonsList.selectionInProgress, chips.selecting) : null;
   const active = lesson.status === 'ACTIVE' ? dict.planner.lessonStatus.ACTIVE : null;
 
@@ -55,11 +63,19 @@ export function LessonRow({ lesson, today, now, selected = false, divider, onPre
       // «Математика, суббота 18:00»: a long own title gets a second line.
       titleLines={2}
       subtitle={caption}
+      subtitleTone={untimed ? 'attention' : undefined}
       right={right}
       selected={selected}
       divider={divider}
       onPress={() => onPress(lesson)}
-      accessibilityLabel={accessibilityLabelOf([format(m.planner.lessonsList.openLesson, { title: lesson.title }), caption, active, selecting, errors])}
+      accessibilityLabel={accessibilityLabelOf([
+        format(m.planner.lessonsList.openLesson, { title: lesson.title }),
+        caption,
+        untimed ? dict.planner.lessonsList.assignTime : null,
+        active,
+        selecting,
+        errors,
+      ])}
       testID={`lesson-open-${lesson.id}`}
     />
   );

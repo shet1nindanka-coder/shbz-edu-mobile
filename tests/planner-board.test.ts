@@ -1,4 +1,6 @@
-// Lesson board: set parts, live monitoring, schedule timers, handout names (05 §1.3, §4.8, §5.3).
+// Lesson board: set parts, live monitoring, schedule timers, handout names (05 §1.3, §4.8, §5.3) and the
+// December sync (93-sync-lessons §2.7): move, results before the start, leaders line, whiteboard button,
+// «+ Добавить номер» topics, attendance grace.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -6,12 +8,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { LessonBoardItem, LessonBoardModel, LessonBoardSubmission } from "@/api/types";
 import {
+  addPickerTopics,
   aiPickModes,
   aiPickRequest,
   applyPendingResults,
   availableNumbers,
+  canAddToParticipant,
   canAiPick,
+  canMove,
   hasScheduleMovedOn,
+  leadersLine,
+  moveReady,
   markParticipantPending,
   minutesAgo,
   needsSchedule,
@@ -21,18 +28,24 @@ import {
   patchBoardItem,
   patchParticipant,
   replaceParticipantItems,
+  resultsHidden,
   scheduledStatus,
   setIdsOf,
   showsAttendance,
   showsJoinRequests,
+  showsResultToggle,
+  showsWhiteboardButton,
+  shownAttendance,
   splitParts,
   withLeader,
   withNumber,
+  withNumbers,
   withoutJoinRequest,
   withoutLeader,
   withoutNumber,
 } from "@/screens/planner/lessons/board-logic";
 import { handoutFileId, handoutFileName } from "@/components/lessons/handout-file";
+import { fixedOffsetZone, parseLocalDateTimeInput } from "@/domain/time-zone";
 
 const START = Date.parse("2026-11-16T14:00:00.000Z");
 const MINUTE = 60_000;
@@ -243,6 +256,9 @@ test("hasScheduleMovedOn: only a forward move of the open window asks for a re-r
 test("nextScheduleRefreshDelay: the next edge of the open window plus one second", () => {
   // The window opens 5 minutes before the start.
   assert.equal(nextScheduleRefreshDelay(board({ status: "PLANNED" }), START - 10 * MINUTE), 5 * MINUTE + 1000);
+  // Inside the window, before the start: the start by schedule is an edge too (a co-leader can no longer
+  // step down, «Перенести» goes, results open; 93-sync-lessons §2.7.8).
+  assert.equal(nextScheduleRefreshDelay(board({ status: "ACTIVE" }), START - 3 * MINUTE), 3 * MINUTE + 1000);
   // It closes 20 minutes after the scheduled end (90 min).
   assert.equal(nextScheduleRefreshDelay(board({ status: "ACTIVE" }), START + 30 * MINUTE), 80 * MINUTE + 1000);
   assert.equal(nextScheduleRefreshDelay(board({ status: "FINISHED" }), START + 30 * MINUTE), null);
@@ -339,4 +355,110 @@ test("leaders: added at the end once; removing the primary makes the next one pr
   assert.deepEqual(withLeader(["a", "b"], "a"), ["a", "b"]);
   assert.deepEqual(withoutLeader(["a", "b", "c"], "a"), ["b", "c"]);
   assert.deepEqual(withoutLeader([], "a"), []);
+});
+
+test("canMove / moveReady: a timed lesson that has not begun; a new future time with its hour", () => {
+  assert.equal(canMove({ startsAt: iso(START), status: "PLANNED" }), true);
+  assert.equal(canMove({ startsAt: iso(START), status: "ACTIVE" }), false);
+  assert.equal(canMove({ startsAt: iso(START), status: "FINISHED" }), false);
+  // An untimed lesson gets its time from the banner, not from «Перенести».
+  assert.equal(canMove({ startsAt: null, status: "PLANNED" }), false);
+
+  const zone = fixedOffsetZone(180);
+  // Device-local «now» (the picker's own clock): 16 Nov 2026, 12:00.
+  const now = new Date(2026, 10, 16, 12, 0);
+  const current = parseLocalDateTimeInput("2026-11-20T18:00", zone)?.toISOString() ?? null;
+  assert.equal(moveReady("", current, now, zone), false);
+  assert.equal(moveReady("   ", current, now, zone), false);
+  // A day without its time cannot be sent (no 23:59 default for a lesson start).
+  assert.equal(moveReady("2026-11-21", current, now, zone), false);
+  // In the past.
+  assert.equal(moveReady("2026-11-16T11:55", current, now, zone), false);
+  assert.equal(moveReady("2026-11-15T18:00", current, now, zone), false);
+  // The current start again changes nothing.
+  assert.equal(moveReady("2026-11-20T18:00", current, now, zone), false);
+  assert.equal(moveReady("2026-11-20T18:05", current, now, zone), true);
+  assert.equal(moveReady("2026-11-16T12:05", current, now, zone), true);
+  // The untimed banner: no current start to compare with.
+  assert.equal(moveReady("2026-11-20T18:00", null, now, zone), true);
+});
+
+test("results before the start: hidden, unless one is already set (it can be cleared)", () => {
+  assert.equal(resultsHidden({ status: "PLANNED" }), true);
+  assert.equal(resultsHidden({ status: "ACTIVE" }), false);
+  assert.equal(resultsHidden({ status: "FINISHED" }), false);
+  assert.equal(showsResultToggle({ status: "PLANNED" }, { result: null }), false);
+  assert.equal(showsResultToggle({ status: "PLANNED" }, { result: "SOLVED" }), true);
+  assert.equal(showsResultToggle({ status: "ACTIVE" }, { result: null }), true);
+  assert.equal(showsResultToggle({ status: "FINISHED" }, { result: null }), true);
+});
+
+test("canAddToParticipant: a finished lesson's empty set stays empty", () => {
+  assert.equal(canAddToParticipant({ status: "FINISHED" }, { items: [] }), false);
+  assert.equal(canAddToParticipant({ status: "FINISHED" }, { items: [item("1")] }), true);
+  assert.equal(canAddToParticipant({ status: "ACTIVE" }, { items: [] }), true);
+  assert.equal(canAddToParticipant({ status: "PLANNED" }, { items: [] }), true);
+});
+
+test("leadersLine: names, primary first, the viewer as «вы» (owner 09.12.2026)", () => {
+  const texts = { you: "вы", noLeader: "Ведущего пока нет", leadersSelf: "Ведёте вы", leadersOne: "Ведёт: {names}", leadersMany: "Ведут: {names}" };
+  assert.equal(leadersLine([], "t1", texts), "Ведущего пока нет");
+  assert.equal(leadersLine([{ id: "t1", name: "Анна Петрова" }], "t1", texts), "Ведёте вы");
+  assert.equal(leadersLine([{ id: "t1", name: "Анна Петрова" }], "dev", texts), "Ведёт: Анна Петрова");
+  assert.equal(leadersLine([{ id: "t1", name: "Анна Петрова" }, { id: "t2", name: "Игорь Соколов" }], "t2", texts), "Ведут: Анна Петрова, вы");
+  assert.equal(leadersLine([{ id: "t1", name: "Анна Петрова" }, { id: "t2", name: "Игорь Соколов" }], "dev", texts), "Ведут: Анна Петрова, Игорь Соколов");
+});
+
+test("showsWhiteboardButton: a timed lesson inside its whiteboard window (30 min before … 1 h after the end)", () => {
+  const lesson = { startsAt: iso(START), durationMinutes: 90 };
+  assert.equal(showsWhiteboardButton(lesson, START - 31 * MINUTE), false);
+  assert.equal(showsWhiteboardButton(lesson, START - 30 * MINUTE), true);
+  assert.equal(showsWhiteboardButton(lesson, START + 45 * MINUTE), true);
+  // The end is START + 90 min; the board stays an hour more.
+  assert.equal(showsWhiteboardButton(lesson, START + 149 * MINUTE), true);
+  assert.equal(showsWhiteboardButton(lesson, START + 150 * MINUTE), false);
+  assert.equal(showsWhiteboardButton({ startsAt: null, durationMinutes: 60 }, START), false);
+});
+
+test("addPickerTopics: the bank minus the set, no statuses or lesson marks, the homework footnote, empty topics dropped", () => {
+  const bank = [
+    { topicId: "t1", topicTitle: "Дроби", numbers: [{ id: "n1", number: "010101" }, { id: "n2", number: "010102" }] },
+    { topicId: "t2", topicTitle: "Проценты", numbers: [{ id: "n3", number: "020101" }] },
+    { topicId: "t3", topicTitle: "Пустая", numbers: [] },
+  ];
+  const topics = addPickerTopics(bank, ["n1", "n3"], { n2: "2026-12-24T20:59:00.000Z" });
+  assert.deepEqual(topics, [
+    {
+      id: "t1",
+      title: "Дроби",
+      totalNumbers: 1,
+      conditionsLoaded: false,
+      numbers: [{ id: "n2", number: "010102", lessonMark: null, inHomeworkUntil: "2026-12-24T20:59:00.000Z" }],
+    },
+  ]);
+  // The bank knows no student statuses: the cards carry no badge (`status` absent, not null).
+  assert.equal("status" in (topics[0]?.numbers[0] ?? {}), false);
+  assert.deepEqual(addPickerTopics(bank, [], {}).map((topic) => topic.numbers.length), [2, 1]);
+});
+
+test("withNumbers: several picked numbers go to the end of one part, once each, in the order picked", () => {
+  const ids = { mainIds: ["a"], extraIds: ["b"] };
+  assert.deepEqual(withNumbers(ids, ["c", "d"], false), { mainIds: ["a", "c", "d"], extraIds: ["b"] });
+  assert.deepEqual(withNumbers(ids, ["d", "c"], true), { mainIds: ["a"], extraIds: ["b", "d", "c"] });
+  // Already in the set, or picked twice: added once at most.
+  assert.deepEqual(withNumbers(ids, ["a", "c", "c", "b"], false), { mainIds: ["a", "c"], extraIds: ["b"] });
+  assert.deepEqual(withNumbers(ids, [], true), ids);
+});
+
+test("shownAttendance: a fresh click wins over a stale board read for 10 seconds", () => {
+  const since = START;
+  const pending = { value: "PRESENT" as const, since };
+  assert.equal(shownAttendance("UNKNOWN", undefined, START), "UNKNOWN");
+  // A read that left before the click was saved.
+  assert.equal(shownAttendance("UNKNOWN", pending, since + 3000), "PRESENT");
+  assert.equal(shownAttendance("UNKNOWN", pending, since + 9999), "PRESENT");
+  // After the grace the server's value is taken (someone else changed it).
+  assert.equal(shownAttendance("LATE", pending, since + 10_000), "LATE");
+  // The same value is a confirmation at any time.
+  assert.equal(shownAttendance("PRESENT", pending, since + 1), "PRESENT");
 });

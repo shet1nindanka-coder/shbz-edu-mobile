@@ -1,5 +1,5 @@
 // Mobile-only strings of the student's homework and live-lesson screens (homework list, homework detail with
-// photos and the AI check, the «Урок» tab). Site texts stay in `dict.student.*`; the study screens (overview,
+// photos and the AI check, the «Занятие» tab). Site texts stay in `dict.student.*`; the study screens (overview,
 // theory, number, deadlines, info) keep their mobile strings in `./student.ts`.
 //
 // Three kinds of strings live here (docs/spec/09-data-i18n-math.md §3.5; the text diet of
@@ -40,11 +40,11 @@ const ru = {
   },
   lesson: {
     startsIn: "через {time}",
-    startsSoon: "Урок начинается…",
+    startsSoon: "Занятие начинается…",
     // spoken name of the strip of tiles; a tablet prints it as «1/3»
     closedOf: "Закрыто {closed} из {total}",
     // title of the tablet panel that lists every number of the lesson
-    plan: "План урока",
+    plan: "План занятия",
     // the time left beside the clock glyph is the site's «{n} мин» (`dict.planner.common.minutesShort`);
     // the whole phrase is for a screen reader
     lessThanMinuteShort: "< 1 мин",
@@ -58,7 +58,7 @@ const ru = {
     itemA11y: "{index}. № {number}",
     // Spoken when the check of a photo sent from this screen ends: «№ 010208: Перерешай. Ошибка …»
     outcomeA11y: "№ {number}: {outcome}",
-    refreshFailed: "Не удалось обновить урок. Показываем сохранённые данные."
+    refreshFailed: "Не удалось обновить занятие. Показываем сохранённые данные."
   },
   preview: {
     // the title is the site's `dict.student.lessonView.camera.title` («Решение № {number}»)

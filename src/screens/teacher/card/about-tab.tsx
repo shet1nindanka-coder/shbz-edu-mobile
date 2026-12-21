@@ -4,11 +4,12 @@ import { RefreshControl, ScrollView, View } from 'react-native';
 import { qk, useApi } from '@/api';
 import { LoadFailure, loadFailureOf } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
-import { useRefetchOnFocus } from '@/navigation';
+import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
+import { Hint, useHintsEnabled } from '@/providers';
 import { useNowTick } from '@/services/clock/use-now-tick';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { EmptyState, LoadingState } from '@/ui';
+import { Button, EmptyState, LoadingState, Text } from '@/ui';
 
 import { AboutFacts } from './about-facts';
 import { AboutPortrait } from './about-portrait';
@@ -22,12 +23,15 @@ export type AboutTabProps = { studentId: string; chrome: CardChrome };
  * `teacher.student.about` — «Об ученике», the first and default segment of the card (the site's
  * `/teacher/students/[studentId]`, owner decision 01.12.2026): a summary for a teacher who sees the student
  * for the first time. The AI's three paragraphs on top, the four blocks of facts, then the speed and the
- * teachers' note. It fills itself; nothing here names the next numbers.
+ * teachers' note. It fills itself; nothing here names the next numbers. A DEVELOPER opens the same tab
+ * (94 R4).
  */
 export function AboutTab({ studentId, chrome }: AboutTabProps) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
+  const navigation = useAppNavigation();
+  const hintsOn = useHintsEnabled();
   const { dict, m } = useI18n();
   const t = dict.students.about;
   const now = useNowTick(60_000);
@@ -52,16 +56,48 @@ export function AboutTab({ studentId, chrome }: AboutTabProps) {
   } else {
     content = (
       <View style={styles.stack}>
-        {/* No AI and no written summary — no card: the facts below speak for themselves (the site's rule).
-            The portrait keeps its own state (requested once per opening). */}
-        {!data.overview.isEmpty && (data.aiAvailable || data.portrait.portrait) ? (
+        {/* The site's rule (93 §2.7.2): a portrait only once there are facts of work to write about, and only
+            with the AI on or a summary already written; the portrait keeps its own state (requested once per
+            opening). */}
+        {data.overview.hasWorkFacts && (data.aiAvailable || data.portrait.portrait) ? (
           <AboutPortrait studentId={studentId} portrait={data.portrait} needsRefresh={data.portraitNeedsRefresh} />
         ) : null}
         {data.overview.isEmpty ? (
-          <EmptyState title={t.emptyTitle} hint={t.emptyHint} testID="about-empty" />
+          // A new student: where to start (owner 09.12.2026) — issue homework or compose a lesson.
+          <EmptyState
+            title={t.emptyTitle}
+            hint={hintsOn ? t.emptyHint : undefined}
+            action={
+              <View style={styles.emptyActions}>
+                <Button
+                  label={t.emptyAssign}
+                  leftIcon="send"
+                  onPress={() => navigation.replace({ screen: 'teacher.student.assign', studentId })}
+                  testID="about-empty-assign"
+                />
+                <Button
+                  label={t.emptyCompose}
+                  leftIcon="plus"
+                  variant="outline"
+                  onPress={() => navigation.open({ screen: 'planner.lessonNew', studentId })}
+                  testID="about-empty-compose"
+                />
+              </View>
+            }
+            testID="about-empty"
+          />
         ) : (
           <AboutFacts overview={data.overview} now={now} columns={theme.tablet} />
         )}
+        {/* Homework issued or a lesson planned but nothing solved yet: nothing to summarise. [DECISION] 93
+            §3.6.3 — not a card, a hint line (it carries no data). */}
+        {!data.overview.hasWorkFacts && !data.overview.isEmpty && data.aiAvailable ? (
+          <Hint>
+            <Text variant="small" color="textMuted" testID="about-portrait-waiting">
+              {t.portrait.waiting}
+            </Text>
+          </Hint>
+        ) : null}
         <AboutProfileEditor studentId={studentId} speed={data.speed} aiNote={data.aiNote} />
       </View>
     );
@@ -96,4 +132,5 @@ const useStyles = makeStyles((t) => ({
     paddingBottom: t.space.pageBottom,
   },
   stack: { gap: t.space.block },
+  emptyActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: t.space.md },
 }));

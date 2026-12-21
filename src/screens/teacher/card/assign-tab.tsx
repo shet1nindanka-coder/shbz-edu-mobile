@@ -9,6 +9,7 @@ import { useDateTimeLabels } from '@/components/date-time';
 import { LoadFailure, loadFailureOf } from '@/components/load-failure';
 import { NumberSelectCard } from '@/components/number-select-card';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
+import { formatInZone } from '@/domain/dates';
 import { zonedDayKey } from '@/domain/time-zone';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
@@ -46,7 +47,8 @@ import { useStudentGone } from './use-student-gone';
 
 export type AssignTabProps = { studentId: string; chrome: CardChrome };
 
-type ListNotice = { tone: 'success' | 'error'; text: string };
+/** `assignmentId`: the homework just issued — the success notice opens it («Открыть ДЗ»). */
+type ListNotice = { tone: 'success' | 'error'; text: string; assignmentId?: string };
 
 const NO_NUMBERS: readonly AssignNumber[] = [];
 
@@ -120,16 +122,18 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   const issue = useMutation({
     mutationFn: (request: IssueHomeworkRequest) => api.teacherStudents.issueHomework(request),
     onMutate: () => setNotice(null),
-    onSuccess: () => {
+    onSuccess: (result) => {
       setSelected([]);
       setDeadline('');
       setTitle('');
-      announce({ tone: 'success', text: m.teacher.assign.assigned });
+      // «ДЗ выдано.» with «Открыть ДЗ» → the review scrolled to it (93 §2.9.2).
+      announce({ tone: 'success', text: t.assignedShort, assignmentId: result.assignmentId });
       invalidateStudentData(queryClient);
     },
     onError: (error) => {
-      // invalidData, studentOrNumberNotFound, solvedConflict (the message names the solved numbers),
-      // migrationMissing, rateLimited, no connection: the selection, the deadline and the title are kept.
+      // invalidData (an unparsable deadline), deadlinePassed (the moment went by while the form was open),
+      // studentOrNumberNotFound, solvedConflict (the message names the solved numbers), migrationMissing,
+      // rateLimited, no connection: the selection, the deadline and the title are kept.
       wait.note(error);
       announce({ tone: 'error', text: errorText(error, t.assignFailed) });
       // A number that is gone, or one the student solved meanwhile: show the board as it is now.
@@ -156,7 +160,25 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   const header = (
     <View style={styles.header}>
       {notice ? (
-        <Notice tone={notice.tone} text={notice.text} onDismiss={() => setNotice(null)} dismissLabel={m.common.actions.close} testID="assign-notice" />
+        <Notice
+          tone={notice.tone}
+          text={notice.text}
+          action={
+            notice.assignmentId ? (
+              <TextButton
+                label={t.openAssigned}
+                onPress={() => {
+                  const assignmentId = notice.assignmentId;
+                  if (assignmentId) navigation.replace({ screen: 'teacher.student.review', studentId, assignmentId });
+                }}
+                testID="assign-open-assigned"
+              />
+            ) : undefined
+          }
+          onDismiss={() => setNotice(null)}
+          dismissLabel={m.common.actions.close}
+          testID="assign-notice"
+        />
       ) : null}
       {board.isError && data ? <Notice tone="error" text={errorText(board.error, m.common.errors.generic)} testID="assign-refresh-error" /> : null}
       {data && !data.deadlinesEnabled ? <Notice tone="warning" text={t.dbOutdated} testID="assign-db-outdated" /> : null}
@@ -233,6 +255,8 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
             value={deadline}
             today={() => zonedDayKey(Date.now(), zone)}
             onChange={setDeadline}
+            // A deadline in the past is refused by the server (`400 deadlinePassed`): no past day is offered.
+            disablePastDays
             // The device wall clock: the time is shown and entered in the user's own zone, without a suffix.
             placeholder={t.deadlinePlaceholder}
             labels={dateTimeLabels}
@@ -287,16 +311,20 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
               status={item.status}
               selected={picked.includes(item.id)}
               conditionLatex={item.conditionLatex}
-              // The number already sits in an active homework (`inHomeworkUntil`, 94 R13).
-              // SYNC-TODO(teacher): the footnote with the date (93-sync-teacher-students, assign `inHomeworkUntil`).
-              footnote={item.inHomeworkUntil !== null ? m.teacher.assign.inHomework : null}
+              // The number already sits in an active homework (`inHomeworkUntil`, 94 R13): «Уже в ДЗ до 9 дек.»
+              // (day numeric + month short, device zone; 93 §2.9.1).
+              footnote={
+                item.inHomeworkUntil !== null
+                  ? format(t.alreadyAssigned, { date: formatInZone(item.inHomeworkUntil, 'dayMonthShort', locale, zone) ?? '' })
+                  : null
+              }
               disabled={issue.isPending}
               onToggle={() => setSelected((current) => toggleSelection(current, item.id))}
               testID={`assign-number-${item.number}`}
             />
           </View>
         )}
-        extraData={[picked, issue.isPending, columns]}
+        extraData={[picked, issue.isPending, columns, locale, zone]}
         ListHeaderComponent={header}
         ListEmptyComponent={body}
         contentContainerStyle={styles.listContent}

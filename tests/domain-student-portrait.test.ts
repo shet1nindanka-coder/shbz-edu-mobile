@@ -20,14 +20,14 @@ const hoursAgo = (hours: number) => new Date(now - hours * 3_600_000);
 
 test("резюме: ученику без данных не пишется", () => {
   assert.equal(
-    portraitNeedsRefresh({ portrait: null, portraitUpdatedAt: null, lastChangeAt: null, isEmpty: true, now }),
+    portraitNeedsRefresh({ portrait: null, portraitUpdatedAt: null, lastChangeAt: null, hasWorkFacts: false, now }),
     false
   );
 });
 
 test("резюме: первое пишется, как только об ученике есть данные", () => {
   assert.equal(
-    portraitNeedsRefresh({ portrait: null, portraitUpdatedAt: null, lastChangeAt: hoursAgo(1), isEmpty: false, now }),
+    portraitNeedsRefresh({ portrait: null, portraitUpdatedAt: null, lastChangeAt: hoursAgo(1), hasWorkFacts: true, now }),
     true
   );
 });
@@ -38,7 +38,7 @@ test("резюме: свежее не переписывается, даже е�
       portrait: "Текст",
       portraitUpdatedAt: hoursAgo(5),
       lastChangeAt: hoursAgo(1),
-      isEmpty: false,
+      hasWorkFacts: true,
       now
     }),
     false
@@ -49,15 +49,15 @@ test("резюме: старше суток переписывается тол�
   const updatedAt = new Date(now - PORTRAIT_REFRESH_INTERVAL_MS - 60_000);
 
   assert.equal(
-    portraitNeedsRefresh({ portrait: "Текст", portraitUpdatedAt: updatedAt, lastChangeAt: hoursAgo(2), isEmpty: false, now }),
+    portraitNeedsRefresh({ portrait: "Текст", portraitUpdatedAt: updatedAt, lastChangeAt: hoursAgo(2), hasWorkFacts: true, now }),
     true
   );
   assert.equal(
-    portraitNeedsRefresh({ portrait: "Текст", portraitUpdatedAt: updatedAt, lastChangeAt: hoursAgo(72), isEmpty: false, now }),
+    portraitNeedsRefresh({ portrait: "Текст", portraitUpdatedAt: updatedAt, lastChangeAt: hoursAgo(72), hasWorkFacts: true, now }),
     false
   );
   assert.equal(
-    portraitNeedsRefresh({ portrait: "Текст", portraitUpdatedAt: updatedAt, lastChangeAt: null, isEmpty: false, now }),
+    portraitNeedsRefresh({ portrait: "Текст", portraitUpdatedAt: updatedAt, lastChangeAt: null, hasWorkFacts: true, now }),
     false
   );
 });
@@ -93,7 +93,7 @@ test("резюме по прежним правилам считается ус�
       portrait: "Текст",
       portraitUpdatedAt: before,
       lastChangeAt: null,
-      isEmpty: false,
+      hasWorkFacts: true,
       now: PORTRAIT_RULES_SINCE.getTime() + 5 * 60_000
     }),
     true
@@ -142,4 +142,30 @@ test("факты для модели: ошибки простыми словам
   for (const banned of ["053001", "053002", "051001", "technical", "conceptual", "nextNumber", "maxSolvedLevel"]) {
     assert.equal(json.includes(banned), false, banned);
   }
+});
+
+test("buildPortraitFacts: род ученика — полем studentGender, без имени (QA 10.12.2026)", () => {
+  const overview = buildStudentOverview({
+    now: new Date("2026-12-01T09:00:00Z"),
+    speed: null,
+    topics: [],
+    errorProfile: [],
+    errorKinds: [],
+    recentMistakes: [],
+    lessonHistory: [],
+    homeworkHistory: [],
+    attendance: []
+  });
+
+  assert.equal(buildPortraitFacts({ speed: null, teacherNote: null, overview, gender: "female" }).studentGender, "female");
+  assert.equal(buildPortraitFacts({ speed: null, teacherNote: null, overview, gender: null }).studentGender, undefined);
+  assert.equal(JSON.stringify(buildPortraitFacts({ speed: null, teacherNote: null, overview })).includes("studentGender"), false);
+});
+
+test("PORTRAIT_RULES_SINCE не в будущем: иначе свежие резюме прятались и ИИ писал их заново на каждом открытии", () => {
+  // [MOBILE] The site's own date (HEAD af41b25, 21.12.2026) instead of the device clock: the test must not
+  // depend on the date of the machine it runs on.
+  const siteNow = new Date("2026-12-21T12:00:00Z");
+  assert.ok(PORTRAIT_RULES_SINCE.getTime() <= siteNow.getTime());
+  assert.equal(isPortraitOutdated(siteNow), false);
 });

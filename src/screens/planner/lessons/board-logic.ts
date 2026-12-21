@@ -1,9 +1,15 @@
 // Pure rules of the lesson board (docs/spec/05-teacher-lessons-plans.md §1.3, §4.8, §5.3): parts of a set,
 // live monitoring numbers, set editing payloads and the schedule timers. No React, no RN imports —
 // unit-tested in tests/planner-board.test.ts.
-import type { HomeworkNumberStatus, LessonBankTopic, LessonBoardItem, LessonBoardModel, LessonBoardParticipant, LessonItemResult } from '@/api/types';
+import type { AttendanceStatus, HomeworkNumberStatus, LessonBankTopic, LessonBoardItem, LessonBoardModel, LessonBoardParticipant, LessonItemResult } from '@/api/types';
+import { acceptServerAttendance, type PendingAttendance } from '@/domain/attendance';
+import { pickerTimeMissing, pickerValueInPast } from '@/domain/datetime-picker-value';
 import { computeIdleLevel, computeSpentMinutes, type IdleLevel } from '@/domain/lesson-live';
 import { deriveLessonStatus, LESSON_OPEN_AFTER_MS, LESSON_OPEN_BEFORE_MS, MAX_TIMER_DELAY_MS, type DerivedLessonStatus } from '@/domain/lesson-status';
+import { DEVICE_ZONE, parseLocalDateTimeInput, type DisplayZone } from '@/domain/time-zone';
+import { whiteboardPhase } from '@/domain/whiteboard';
+import { format } from '@/lib/i18n/format';
+import type { PickerTopic } from '@/components/lesson-number-picker/logic';
 
 // ───────────────────────────── set ─────────────────────────────
 
@@ -46,6 +52,33 @@ export function availableNumbers(
   if (!topic) return [];
   const taken = new Set(existingIds);
   return topic.numbers.filter((number) => !taken.has(number.id));
+}
+
+/**
+ * The topics of «+ Добавить номер» (93-sync-lessons §2.7.7): the bank minus the participant's numbers, no
+ * status badges (the bank knows none), no «был на занятии» marks, the «уже в ДЗ до …» footnote from the
+ * participant's active homework; a topic with nothing left to add is dropped. Statements are read per topic.
+ */
+export function addPickerTopics(
+  bank: readonly LessonBankTopic[],
+  existingIds: readonly string[],
+  inHomeworkUntil: Readonly<Record<string, string>>,
+): PickerTopic[] {
+  const taken = new Set(existingIds);
+  return bank.flatMap((topic) => {
+    const numbers = topic.numbers
+      .filter((number) => !taken.has(number.id))
+      .map((number) => ({ id: number.id, number: number.number, lessonMark: null, inHomeworkUntil: inHomeworkUntil[number.id] ?? null }));
+    if (numbers.length === 0) return [];
+    return [{ id: topic.topicId, title: topic.topicTitle, totalNumbers: numbers.length, conditionsLoaded: false, numbers }];
+  });
+}
+
+/** Several manually added numbers go to the end of the chosen part, in the order they were picked, once. */
+export function withNumbers(ids: SetIds, homeworkNumberIds: readonly string[], toExtra: boolean): SetIds {
+  const taken = new Set([...ids.mainIds, ...ids.extraIds]);
+  const added = homeworkNumberIds.filter((id, index) => !taken.has(id) && homeworkNumberIds.indexOf(id) === index);
+  return toExtra ? { mainIds: ids.mainIds, extraIds: [...ids.extraIds, ...added] } : { mainIds: [...ids.mainIds, ...added], extraIds: ids.extraIds };
 }
 
 /** Replaces one participant's set in a cached board (the response of a set save). */
@@ -300,18 +333,22 @@ export function minutesLeft(lesson: Pick<LessonBoardModel, 'status' | 'startsAt'
 const SCHEDULE_EDGE_GRACE_MS = 1000;
 
 /**
- * Milliseconds until the board should be re-read because the open window flips its status (it opens 5 minutes
- * before the start and closes 20 minutes after the end, `deriveLessonStatus`); `null` when no flip is ahead
- * (no time, finished) or it is further than a timer can wait.
+ * Milliseconds until the board should be re-read because the schedule changes what it offers: the lesson
+ * opens (5 minutes before the start), **starts by schedule** (a co-leader can no longer step down, «Перенести»
+ * goes, the results open; 93-sync-lessons §2.7.8) and closes (20 minutes after the end); `null` when no edge
+ * is ahead (no time, finished) or it is further than a timer can wait.
  */
 export function nextScheduleRefreshDelay(lesson: ScheduledLesson, now: number): number | null {
   if (!lesson.startsAt || lesson.status === 'FINISHED') return null;
   const scheduledStart = Date.parse(lesson.startsAt);
   if (!Number.isFinite(scheduledStart)) return null;
-  const start = scheduledStart - LESSON_OPEN_BEFORE_MS;
-  const end = scheduledStart + Math.max(0, lesson.durationMinutes) * 60_000 + LESSON_OPEN_AFTER_MS;
-  const edge = now < start ? start : now < end ? end : null;
-  if (edge === null) return null;
+  const edges = [
+    scheduledStart - LESSON_OPEN_BEFORE_MS,
+    scheduledStart,
+    scheduledStart + Math.max(0, lesson.durationMinutes) * 60_000 + LESSON_OPEN_AFTER_MS,
+  ];
+  const edge = edges.find((at) => now < at);
+  if (edge === undefined) return null;
   const delay = edge - now + SCHEDULE_EDGE_GRACE_MS;
   return delay <= MAX_TIMER_DELAY_MS ? delay : null;
 }
@@ -319,6 +356,64 @@ export function nextScheduleRefreshDelay(lesson: ScheduledLesson, now: number): 
 /** The "no time" banner: an unscheduled lesson that is not finished. */
 export function needsSchedule(lesson: Pick<LessonBoardModel, 'startsAt' | 'status'>): boolean {
   return lesson.startsAt === null && lesson.status !== 'FINISHED';
+}
+
+/** «Перенести»: a timed lesson that has not begun (93-sync-lessons §2.1). */
+export function canMove(lesson: Pick<LessonBoardModel, 'startsAt' | 'status'>): boolean {
+  return Boolean(lesson.startsAt) && lesson.status === 'PLANNED';
+}
+
+/**
+ * The new start of «Перенести» can be sent: picked with its time, not in the past (device clock) and not the
+ * current start. `value` is the device wall clock of the picker.
+ */
+export function moveReady(value: string, currentStartsAt: string | null, now: Date = new Date(), zone: DisplayZone = DEVICE_ZONE): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || pickerTimeMissing(trimmed) || pickerValueInPast(trimmed, now)) return false;
+  const instant = parseLocalDateTimeInput(trimmed, zone);
+  if (!instant) return false;
+  return currentStartsAt === null || instant.getTime() !== Date.parse(currentStartsAt);
+}
+
+/** Results are not set before the lesson starts (owner 09.12.2026): the toggle is hidden then (93-sync-lessons §2.7.2). */
+export function resultsHidden(lesson: Pick<LessonBoardModel, 'status'>): boolean {
+  return lesson.status === 'PLANNED';
+}
+
+/** The result toggle of one number: shown once the lesson has started, or to clear a result set earlier. */
+export function showsResultToggle(lesson: Pick<LessonBoardModel, 'status'>, item: Pick<LessonBoardItem, 'result'>): boolean {
+  return !resultsHidden(lesson) || item.result !== null;
+}
+
+/** A finished lesson's empty set stays empty: no «+ Добавить номер», no AI pick (93-sync-lessons §2.7.4). */
+export function canAddToParticipant(lesson: Pick<LessonBoardModel, 'status'>, participant: Pick<LessonBoardParticipant, 'items'>): boolean {
+  return !(lesson.status === 'FINISHED' && participant.items.length === 0);
+}
+
+/** «Ведут: Анна Петрова, вы» — the leaders, primary first, the viewer as «вы» (owner 09.12.2026). */
+export type LeadersLineTexts = { you: string; noLeader: string; leadersSelf: string; leadersOne: string; leadersMany: string };
+
+export function leadersLine(leaders: readonly { id: string; name: string }[], viewerId: string, texts: LeadersLineTexts): string {
+  if (leaders.length === 0) return texts.noLeader;
+  if (leaders.length === 1 && leaders[0]?.id === viewerId) return texts.leadersSelf;
+  const names = leaders.map((leader) => (leader.id === viewerId ? texts.you : leader.name));
+  return format(names.length > 1 ? texts.leadersMany : texts.leadersOne, { names: names.join(', ') });
+}
+
+/** The «Доска» button: a timed lesson inside its whiteboard window (30 min before the start … 1 h after the end). */
+export function showsWhiteboardButton(lesson: Pick<LessonBoardModel, 'startsAt' | 'durationMinutes'>, now: number): boolean {
+  return Boolean(lesson.startsAt) && whiteboardPhase({ startsAt: lesson.startsAt, durationMinutes: lesson.durationMinutes }, now) === 'open';
+}
+
+export type { PendingAttendance };
+
+/**
+ * The attendance the chip shows: the server's, unless it differs from a fresh local click — a board read
+ * that left before the click was saved must not switch it back for `ATTENDANCE_SYNC_GRACE_MS`.
+ */
+export function shownAttendance(server: AttendanceStatus, pending: PendingAttendance | undefined, now: number): AttendanceStatus {
+  if (!pending) return server;
+  return acceptServerAttendance(server, pending, now) ? server : (pending.value as AttendanceStatus);
 }
 
 // ───────────────────────────── AI pick, attendance, join requests, leaders ─────────────────────────────

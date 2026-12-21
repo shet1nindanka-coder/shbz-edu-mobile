@@ -443,7 +443,13 @@ describe("rules: lazy lesson finalisation", () => {
 
     await Promise.resolve();
     await Promise.resolve();
-    assert.deepEqual(events.filter((event) => event.kind === "lesson-activity").map((event) => event.lessonId), ["les_g_unfinalized"]);
+    // One event for the leaders, then one per student (93-sync-lessons §3.5 rule 11): the teacher's stream gets them all.
+    const activity = events.filter((event) => event.kind === "lesson-activity");
+    assert.deepEqual([...new Set(activity.map((event) => event.lessonId))], ["les_g_unfinalized"]);
+    assert.deepEqual(
+      activity.map((event) => (event.kind === "lesson-activity" ? (event.studentId ?? null) : null)),
+      [null, ...mock.store.participants.by("lessonId", "les_g_unfinalized").map((participant) => participant.studentId)],
+    );
 
     // Idempotent; lessons that are running, planned or without a time are left alone.
     const snapshot = JSON.stringify(mock.store.snapshot());

@@ -224,7 +224,9 @@ export function HomeworkPhotosBlock({ assignmentId, photos, maxPhotos, onGone }:
         onClose={source.closeSheet}
         onSelect={source.select}
         title={m.common.photos.add}
+        cameraAccessibilityLabel={dict.student.photos.takePhotoAria}
       />
+      {source.cropSheet}
 
       <Dialog
         visible={deleting !== null}

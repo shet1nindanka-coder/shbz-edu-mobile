@@ -10,6 +10,7 @@ import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { serverClockOffset } from '@/domain/server-clock';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
+import { Hint } from '@/providers';
 import { PlannerSegments, ShellAppBar, screenTitle } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
@@ -25,8 +26,9 @@ import { invalidateAroundLesson } from './shared/invalidate';
 const PAST_PAGE = 20;
 
 /**
- * `planner.lessons` (docs/spec/05-teacher-lessons-plans.md §1.1; layout: mockup `T-lessons`): root of the
- * teacher's «занятия» section — the lesson plans as rows grouped into Today / Upcoming / Past. «Составить»
+ * `planner.lessons` (docs/spec/05-teacher-lessons-plans.md §1.1, 93-sync-lessons §2.4; layout: mockup
+ * `T-lessons`): root of the teacher's «занятия» section — the lesson plans as rows grouped into «Без времени» /
+ * Today / Upcoming / Past. «Составить»
  * is the button of the header. A phone opens the board on a tap; a tablet shows the tapped lesson in the
  * panel next to the list, with its actions (open, handout, delete).
  */
@@ -98,7 +100,7 @@ export function PlannerLessonsScreen() {
   const selected = theme.tablet ? (ordered.find((lesson) => lesson.id === selectedId) ?? ordered[0] ?? null) : null;
   const pressRow = theme.tablet ? (lesson: LessonListItem) => setSelectedId(lesson.id) : open;
 
-  const sectionTitle: Record<LessonSectionKey, string> = { today: t.today, upcoming: t.upcoming, past: t.past };
+  const sectionTitle: Record<LessonSectionKey, string> = { untimed: t.untimed, today: t.today, upcoming: t.upcoming, past: t.past };
   const isEmpty = data !== undefined && data.lessons.length === 0;
 
   const header = (
@@ -126,6 +128,14 @@ export function PlannerLessonsScreen() {
       {lessons.isError && data ? <Notice tone="error" text={errorText(lessons.error, m.common.errors.generic)} testID="lessons-refresh-error" /> : null}
       {deleteError ? (
         <Notice tone="error" text={deleteError} onDismiss={() => setDeleteError(null)} dismissLabel={m.common.actions.close} testID="lessons-delete-error" />
+      ) : null}
+      {/* The site's compose card hint: what «Составить» offers (one line, behind the hints preference). */}
+      {data ? (
+        <Hint>
+          <Text variant="small" color="textMuted" testID="lessons-hint">
+            {isEmpty ? t.hintEmpty : t.hint}
+          </Text>
+        </Hint>
       ) : null}
       {/* «Delete» stays locked after a dismissed notice: the reason stays with it. */}
       <RetryWaitLine seconds={deleteWait.seconds} testID="lessons-delete-wait" />
@@ -195,17 +205,20 @@ export function PlannerLessonsScreen() {
                 onPress={() => handout.open({ lessonId: selected.id, createdAt: selected.createdAt })}
                 testID="lesson-detail-handout"
               />
-              <Button
-                label={del.label}
-                variant="danger"
-                fullWidth
-                disabled={deleteWait.waiting}
-                onPress={() => {
-                  setDeleteError(null);
-                  setDeleting(selected);
-                }}
-                testID="lesson-detail-delete"
-              />
+              {/* Only the primary leader or the developer deletes (owner 09.12.2026). */}
+              {selected.canDelete ? (
+                <Button
+                  label={del.label}
+                  variant="danger"
+                  fullWidth
+                  disabled={deleteWait.waiting}
+                  onPress={() => {
+                    setDeleteError(null);
+                    setDeleting(selected);
+                  }}
+                  testID="lesson-detail-delete"
+                />
+              ) : null}
             </View>
           ) : undefined
         }

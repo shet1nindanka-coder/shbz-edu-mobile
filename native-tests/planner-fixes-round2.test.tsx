@@ -2,7 +2,7 @@
 // on the real mock server.
 import { describe, expect, it, jest } from '@jest/globals';
 
-import { byTestId, hasTestId, tap, visibleText, visit, wait } from './support/drive';
+import { byTestId, hasTestId, locate, tap, visibleText, visit, wait } from './support/drive';
 import type { AppHandle } from './support/launch';
 import { flattenStyle, type HostNode } from './support/tree';
 
@@ -113,21 +113,21 @@ describe('a cool-down keeps its reason on screen for as long as the control is l
 
 // The statistics timeline-filter case went with the old statistics page (94 R23).
 
+// The lesson board's sheet is the one number grid of the platform (94 R18): like the site's
+// `LessonManualAdd`, a topic with nothing left to add is not offered, so an empty picker has no two reasons.
 describe('add-a-problem sheets on an empty topic (#110)', () => {
-  it('the lesson board says the topic has no problems, not that they are all in the set', async () => {
+  it('the lesson board does not offer an empty topic', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons/les_d2' });
     const add = app.screen.queryAllByTestId(/^lesson-participant-add-/)[0];
     expect(add).toBeDefined();
     await app.rntl.fireEvent.press(add);
+    await app.advance(2000);
     await app.settle();
+    expect(hasTestId(app, 'lesson-add-topic')).toBe(true);
     await tap(app, '#lesson-add-topic');
     await app.settle();
-    await tap(app, 'menuitem:Тригонометрия (в разработке)');
-    await app.settle();
-    // Two different reasons for an empty number picker keep two different (short) lines.
-    const text = visibleText(app);
-    expect(text).toContain('В теме нет номеров');
-    expect(text).not.toContain('Все номера уже в наборе');
+    expect(locate(app, 'menuitem:Тригонометрия (в разработке)')).toBeNull();
+    expect(visibleText(app)).not.toContain('Тригонометрия (в разработке)');
   });
 });
 

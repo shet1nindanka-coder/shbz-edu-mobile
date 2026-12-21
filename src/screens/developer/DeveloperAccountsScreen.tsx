@@ -1,32 +1,26 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import { Platform, RefreshControl, View } from 'react-native';
+import { Platform, RefreshControl, View, type TextInputInstance } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { AccountStudentRow, AccountTeacherRow } from '@/api/types';
 import { LoadFailure, loadFailureOf } from '@/components/load-failure';
 import { format, useI18n } from '@/i18n';
-import { useRefetchOnFocus, type ScreenParams } from '@/navigation';
+import { useAppNavigation, useRefetchOnFocus, type ScreenParams } from '@/navigation';
 import { SectionTitleSwitch, ShellAppBar } from '@/screens/shell';
-import {
-  CredentialsSheet,
-  DeleteStudentDialog,
-  invalidateStudents,
-  ResetPasswordSheet,
-  useLatched,
-  useNoticeScroll,
-  type CreatedCredentials,
-} from '@/screens/teacher/students';
+import { CredentialsSheet, invalidateStudents, useLatched, useNoticeScroll, type CreatedCredentials } from '@/screens/teacher/students';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
-import { makeStyles, useTheme } from '@/theme';
+import { makeStyles, motion, useTheme } from '@/theme';
 import { Button, Card, EmptyState, LoadingState, Notice, Panel, Panels, Screen, Text } from '@/ui';
 
 import {
-  INITIAL_ACCOUNT_LIST,
   accountChips,
   accountGroups,
+  accountTriggerLabel,
+  favoritesEmpty,
+  initialAccountList,
   toAccountListQuery,
   withChoice,
   withMore,
@@ -42,7 +36,6 @@ import { CreateAccountSheet } from './accounts/create-account-sheet';
 import { CreateAccountSubmit } from './accounts/create-account-submit';
 import { DeleteTeacherDialog } from './accounts/delete-teacher-dialog';
 import { ResetTeacherPasswordSheet } from './accounts/reset-teacher-password-sheet';
-import { StudentDetailSheet, type StudentAction } from './accounts/student-detail-sheet';
 import { StudentRow } from './accounts/student-row';
 import { TeacherActionsSheet, type TeacherAction } from './accounts/teacher-actions-sheet';
 import { TeacherRow } from './accounts/teacher-row';
@@ -62,25 +55,24 @@ type Overlay =
   | { kind: 'create' }
   | { kind: 'credentials'; credentials: CreatedCredentials; role: AccountRole }
   | { kind: 'teacher'; teacher: AccountTeacherRow }
-  | { kind: 'student'; student: AccountStudentRow }
   | { kind: 'resetTeacher'; teacher: Target }
-  | { kind: 'resetStudent'; student: Target }
-  | { kind: 'deleteTeacher'; teacher: AccountTeacherRow }
-  | { kind: 'deleteStudent'; student: Target };
+  | { kind: 'deleteTeacher'; teacher: AccountTeacherRow };
 
 type Row = { kind: 'teacher'; teacher: AccountTeacherRow } | { kind: 'student'; student: AccountStudentRow };
 
 /**
- * `developer.accounts` (91-sync-developer C1–C3, §3.1; the site's `/developer/accounts`): one list per tab —
- * students or teachers — with the platform's one search pattern: the search field (inside the tab), the
- * «что показано» sheet (the tab, the tab's filters, the order) and a removable chip for every filter in
- * force. The server searches, filters, sorts and cuts portions of 30 («Показать ещё», up to 300). The
- * header title switches «Аккаунты · Звонки». A row opens a sheet with its actions: the login, a password
- * reset and deletion — a teacher's lessons stay without a leader, a student goes with all of his data.
- * «Новый аккаунт» is behind the header button on a phone and the panel next to the list on a tablet.
+ * `developer.accounts` (91-sync-developer C1–C3, §3.1; 93-sync-developer C4; 94 R5; the site's
+ * `/developer/accounts`): one list per tab — students or teachers — with the platform's one search pattern:
+ * the search field (inside the tab), the «что показано» sheet (the tab, the students' scope — his favorites or
+ * everyone —, the tab's filters, the order) and a removable chip for every filter in force. The server resolves
+ * the scope (the favorites while he has any; a search covers everyone), searches, filters, sorts and cuts
+ * portions of 30 («Показать ещё», up to 300). The header title switches «Аккаунты · Звонки». A student row
+ * opens the student's card (its «⋯» holds the login, a password reset and deletion for the developer); its
+ * star toggles the favorite. A teacher row opens a sheet with the password reset and deletion — his lessons
+ * stay without a leader. «Новый аккаунт» is behind the header button on a phone and the panel next to the
+ * list on a tablet. `?activity=inactive` (the statistics' link) opens the students with that filter.
  */
-// SYNC-TODO(developer): start with the «inactive» activity filter when `activity` is set (93-sync-developer §3.5).
-export function DeveloperAccountsScreen(_props: DeveloperAccountsScreenProps = {}) {
+export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenProps = {}) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
@@ -89,11 +81,22 @@ export function DeveloperAccountsScreen(_props: DeveloperAccountsScreenProps = {
   const t = dict.students.accounts;
   const d = dict.students.directory;
   const bar = dict.students.toolbar;
+  const navigation = useAppNavigation();
   const listRef = useRef<FlashListRef<Row>>(null);
+  // The first field of the tablet's «Новый аккаунт»: the focus comes back to it after the credentials.
+  const nameRef = useRef<TextInputInstance>(null);
   // «занимался вчера» of the rows; a minute is as fine as they show.
   const now = useNowTick(60_000);
 
-  const [state, setState] = useState<AccountListState>(INITIAL_ACCOUNT_LIST);
+  const [state, setState] = useState<AccountListState>(() => initialAccountList({ activity }));
+  // A new arrival with another link replaces the filters on screen.
+  const [seenActivity, setSeenActivity] = useState(activity);
+  if (seenActivity !== activity) {
+    setSeenActivity(activity);
+    setState(initialAccountList({ activity }));
+  }
+  // Stars toggled here, shown at once until the list has been read again (the site's optimistic star).
+  const [starred, setStarred] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [notice, setNotice] = useState<PageNotice | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   // The sheet to open once the current one has finished closing.
@@ -146,11 +149,27 @@ export function DeveloperAccountsScreen(_props: DeveloperAccountsScreenProps = {
     switchOverlay(action === 'resetPassword' ? { kind: 'resetTeacher', teacher: { id: teacher.id, name: teacher.name } } : { kind: 'deleteTeacher', teacher });
   };
 
-  const onStudentAction = (action: StudentAction, student: AccountStudentRow) => {
-    const target = { id: student.id, name: student.name };
-    setNotice(null);
-    switchOverlay(action === 'resetPassword' ? { kind: 'resetStudent', student: target } : { kind: 'deleteStudent', student: target });
-  };
+  const dropStar = (id: string) =>
+    setStarred((current) => {
+      const next = new Map(current);
+      next.delete(id);
+      return next;
+    });
+  const favorite = useMutation({
+    mutationFn: (input: { id: string; favorite: boolean }) => api.teacherStudents.setStudentFavorite(input.id, input.favorite),
+    onMutate: (input) => setStarred((current) => new Map(current).set(input.id, input.favorite)),
+    onError: (error, input) => {
+      dropStar(input.id);
+      announce({ tone: 'error', text: errorText(error, dict.students.favorites.failed) });
+    },
+    onSuccess: (_result, input) => {
+      // The favorites scope and its count follow the star; so do the teachers' student reads.
+      invalidateStudents(queryClient);
+      void queryClient.invalidateQueries({ queryKey: qk('accounts') }).finally(() => dropStar(input.id));
+    },
+  });
+  const toggleFavorite = (student: AccountStudentRow) => favorite.mutate({ id: student.id, favorite: !student.favorite });
+  const openStudent = (student: AccountStudentRow) => navigation.open({ screen: 'teacher.student.about', studentId: student.id });
 
   // The heading must not flip while the credentials sheet plays its exit animation.
   const createdRole = useLatched(overlay?.kind === 'credentials' ? overlay.role : null);
@@ -169,9 +188,14 @@ export function DeveloperAccountsScreen(_props: DeveloperAccountsScreenProps = {
   const rows: Row[] =
     page?.role === 'teachers'
       ? page.rows.map((teacher) => ({ kind: 'teacher', teacher }))
-      : (page?.rows ?? []).map((student) => ({ kind: 'student', student }));
+      : (page?.rows ?? []).map((student) => {
+          const star = starred.get(student.id);
+          return { kind: 'student', student: star === undefined ? student : { ...student, favorite: star } };
+        });
 
   const chips = accountChips(state, dict.students);
+  // The scope the server answered with (its default while nothing was picked); none on the teachers' tab.
+  const resolvedScope = page && page.role === 'students' ? page.scope : null;
   const openCreate = () => {
     setNotice(null);
     setOverlay({ kind: 'create' });
@@ -204,10 +228,10 @@ export function DeveloperAccountsScreen(_props: DeveloperAccountsScreenProps = {
         accessibilityLabel: d.searchAria,
         clearLabel: dict.students.scope.reset,
       }}
-      triggerLabel={state.role === 'teachers' ? d.teachers : d.students}
+      triggerLabel={accountTriggerLabel(state, resolvedScope, dict.students)}
       count={page && page.role === state.role ? page.found : null}
       panelTitle={d.panelTitle}
-      groups={accountGroups(state, page?.counts ?? null, dict.students)}
+      groups={accountGroups(state, page?.counts ?? null, dict.students, resolvedScope)}
       onSelect={(key, value) => setState((current) => withChoice(current, key, value))}
       chips={chips}
       onRemoveChip={(key) => setState((current) => withoutChip(current, key))}
@@ -231,6 +255,7 @@ export function DeveloperAccountsScreen(_props: DeveloperAccountsScreenProps = {
   const manager = state.role === 'teachers' ? dict.students.teachersManager : dict.students.studentsManager;
   const filtered = chips.length > 0;
   const roleTotal = page ? page.counts[state.role] : 0;
+  const noFavorites = page ? favoritesEmpty(state, resolvedScope, filtered, dict.students) : null;
 
   // Loading and failure live inside the list, under the same toolbar: the search never jumps.
   const body = (
@@ -238,6 +263,8 @@ export function DeveloperAccountsScreen(_props: DeveloperAccountsScreenProps = {
       {page ? (
         roleTotal === 0 ? (
           <EmptyState variant={theme.tablet ? 'plain' : 'panel'} title={manager.empty} testID="accounts-empty" />
+        ) : noFavorites ? (
+          <EmptyState variant={theme.tablet ? 'plain' : 'panel'} title={noFavorites.title} hint={noFavorites.hint} testID="accounts-favorites-empty" />
         ) : (
           <EmptyState
             variant={theme.tablet ? 'plain' : 'panel'}
@@ -285,7 +312,7 @@ export function DeveloperAccountsScreen(_props: DeveloperAccountsScreenProps = {
     <FlashList
       ref={listRef}
       data={rows}
-      extraData={[now, switching]}
+      extraData={[now, switching, starred]}
       keyExtractor={(row) => (row.kind === 'teacher' ? `t:${row.teacher.id}` : `s:${row.student.id}`)}
       getItemType={(row) => row.kind}
       renderItem={({ item, index }) => {
@@ -297,7 +324,7 @@ export function DeveloperAccountsScreen(_props: DeveloperAccountsScreenProps = {
               {item.kind === 'teacher' ? (
                 <TeacherRow teacher={item.teacher} divider={!last} onPress={(teacher) => setOverlay({ kind: 'teacher', teacher })} />
               ) : (
-                <StudentRow student={item.student} now={now} divider={!last} onPress={(student) => setOverlay({ kind: 'student', student })} />
+                <StudentRow student={item.student} now={now} divider={!last} onPress={openStudent} onToggleFavorite={toggleFavorite} />
               )}
             </ListSlice>
           </View>
@@ -361,7 +388,7 @@ export function DeveloperAccountsScreen(_props: DeveloperAccountsScreenProps = {
               <Text variant="sectionTitle" accessibilityRole="header">
                 {t.newAccount}
               </Text>
-              <CreateAccountFields form={createForm} />
+              <CreateAccountFields form={createForm} nameRef={nameRef} />
               <CreateAccountSubmit form={createForm} />
             </Panel>
           </Panels>
@@ -382,6 +409,9 @@ export function DeveloperAccountsScreen(_props: DeveloperAccountsScreenProps = {
           // The new account must be on screen with the banner: its tab opens.
           setState((current) => withRole(current, role === 'TEACHER' ? 'teachers' : 'students'));
           announce({ tone: 'success', text: role === 'TEACHER' ? t.notices.teacherCreated : t.notices.studentCreated });
+          // The site returns the focus to the form's first field (the next account is typed right away). On a
+          // phone the form's sheet is closed by now; on a tablet the panel's field takes it once the sheet is gone.
+          if (theme.tablet) setTimeout(() => nameRef.current?.focus(), motion.duration.sheetOut);
         }}
       />
 
@@ -419,40 +449,6 @@ export function DeveloperAccountsScreen(_props: DeveloperAccountsScreenProps = {
         }}
       />
 
-      <StudentDetailSheet
-        student={overlay?.kind === 'student' ? overlay.student : null}
-        onSelect={onStudentAction}
-        onClose={closeOverlay}
-        onClosed={openQueued}
-      />
-      <ResetPasswordSheet
-        student={overlay?.kind === 'resetStudent' ? overlay.student : null}
-        onClose={closeOverlay}
-        onDone={() => {
-          closeOverlay();
-          invalidate();
-          announce({ tone: 'success', text: t.notices.passwordReset });
-        }}
-        onMissing={(message) => {
-          closeOverlay();
-          invalidate();
-          announce({ tone: 'error', text: message });
-        }}
-      />
-      <DeleteStudentDialog
-        student={overlay?.kind === 'deleteStudent' ? overlay.student : null}
-        onClose={closeOverlay}
-        onDeleted={() => {
-          closeOverlay();
-          invalidate();
-          announce({ tone: 'success', text: t.notices.studentDeleted });
-        }}
-        onMissing={(message) => {
-          closeOverlay();
-          invalidate();
-          announce({ tone: 'error', text: message });
-        }}
-      />
     </Screen>
   );
 }

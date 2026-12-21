@@ -1,0 +1,97 @@
+import { useState } from 'react';
+import { View } from 'react-native';
+
+import type { StudentProgressTopicDto } from '@/api/types';
+import { AllNumbersSheet } from '@/components/numbers';
+import { format, useI18n } from '@/i18n';
+import { Hint } from '@/providers';
+import { makeStyles } from '@/theme';
+import { ListCard, ListRow, SectionCaption, StatusBar, Text, useRowInset } from '@/ui';
+
+import { progressBarParts } from './home-model';
+
+export type ProgressCardProps = {
+  topics: readonly StudentProgressTopicDto[];
+  /** A number of a topic was pressed in its sheet. */
+  onOpenNumber: (number: string) => void;
+  testID?: string;
+};
+
+/**
+ * «Мой прогресс» (site `components/student-progress-topics.tsx`): one row per topic with a marked number —
+ * its title, a thin bar of its statuses (a shape, not words) and «green/total» on the right. The row opens
+ * the topic's numbers in a sheet grouped by status (design §1 rule 5; the site unfolds the row in place).
+ * There is no legend: the status names are in the accessible names.
+ */
+export function ProgressCard({ topics, onOpenNumber, testID }: ProgressCardProps) {
+  const styles = useStyles();
+  const { dict, m } = useI18n();
+  const t = dict.studentHome.progress;
+  const copy = m.student.home;
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [visible, setVisible] = useState(false);
+  // The sheet keeps its topic while it slides away.
+  const open = openId ? (topics.find((topic) => topic.id === openId) ?? null) : null;
+  // In a tablet panel the rows lie flat on its padding; on the page they bring the card's.
+  const inset = useRowInset();
+
+  return (
+    <View style={styles.block} testID={testID}>
+      <SectionCaption>{t.title}</SectionCaption>
+      <ListCard>
+        {topics.length === 0 ? (
+          <ListRow title={copy.progressEmpty} inset={inset} testID={testID ? `${testID}-empty` : undefined} />
+        ) : (
+          topics.map((topic, index) => {
+            const { counts } = topic;
+            const bar = format(t.barAria, { green: counts.green, yellow: counts.yellow, red: counts.red, none: counts.none });
+            return (
+              <ListRow
+                key={topic.id}
+                title={topic.title}
+                titleLines={2}
+                subtitleNode={<StatusBar counts={progressBarParts(counts)} style={styles.bar} />}
+                meta={`${counts.green}/${counts.total}`}
+                divider={index < topics.length - 1}
+                inset={inset}
+                onPress={() => {
+                  setOpenId(topic.id);
+                  setVisible(true);
+                }}
+                accessibilityLabel={[
+                  format(copy.progressSheetA11y, { topic: topic.title }),
+                  format(t.solved, { green: counts.green, total: counts.total }),
+                  bar,
+                ].join('. ')}
+                testID={testID ? `${testID}-topic-${topic.id}` : undefined}
+              />
+            );
+          })
+        )}
+      </ListCard>
+      <Hint>
+        <Text variant="hint" color="textMuted" style={styles.hint}>
+          {topics.length === 0 ? t.empty : t.hint}
+        </Text>
+      </Hint>
+      <AllNumbersSheet
+        visible={visible}
+        onClose={() => setVisible(false)}
+        title={open?.title}
+        numbers={open?.numbers ?? []}
+        onSelect={(id) => {
+          const number = open?.numbers.find((entry) => entry.id === id)?.number;
+          setVisible(false);
+          if (number) onOpenNumber(number);
+        }}
+        testID={testID ? `${testID}-sheet` : undefined}
+      />
+    </View>
+  );
+}
+
+const useStyles = makeStyles((t) => ({
+  block: { gap: t.space.xs },
+  bar: { marginTop: t.space.xxs },
+  hint: { paddingHorizontal: t.space.xxs },
+}));

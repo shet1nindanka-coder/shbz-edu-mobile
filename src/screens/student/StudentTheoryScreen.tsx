@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { View, type ScrollViewInstance } from 'react-native';
 
 import { qk, useApi } from '@/api';
 import { FileCard, useFileActions, type ViewerFile } from '@/components/files';
@@ -22,6 +22,8 @@ function viewerFileOf(topic: TheoryTopic): ViewerFile {
 
 /** The filter field appears once the list no longer fits a glance. */
 const FILTER_FROM = 6;
+/** The list has laid out (and the page's entrance has run) before the target row is measured. */
+const LAYOUT_SETTLE_MS = 350;
 
 /** Route params of `student.theory` (`?topic=`, 94 §4.3). */
 export type StudentTheoryScreenProps = NonNullable<ScreenParams['student.theory']>;
@@ -34,9 +36,11 @@ export type StudentTheoryScreenProps = NonNullable<ScreenParams['student.theory'
  *
  * A tablet shows the list in the left panel and the selected topic — its title and its file — in the
  * right one.
+ *
+ * `?topic={id}` (a homework's «Теория по теме», the site's `#topic-{id}` anchor; 93-sync-student §3.8): the
+ * list scrolls to that topic and its row has the soft fill for a moment; a tablet selects it.
  */
-// SYNC-TODO(student): scroll to and light the card of `topicId` (93-sync-student §3.8 `student.theory`).
-export function StudentTheoryScreen(_props: StudentTheoryScreenProps = {}) {
+export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
@@ -60,6 +64,34 @@ export function StudentTheoryScreen(_props: StudentTheoryScreenProps = {}) {
     const needle = filter.trim().toLocaleLowerCase();
     return needle ? (topics ?? []).filter((topic) => topic.title.toLocaleLowerCase().includes(needle)) : (topics ?? []);
   }, [topics, filter]);
+
+  const scroll = useRef<ScrollViewInstance>(null);
+  const targetRow = useRef<ComponentRef<typeof View>>(null);
+  // The link is followed once per topic, as soon as the library knows the topic (a topic without a theory
+  // file is not in it: nothing to show). Following it is a state change made while rendering — the props
+  // changed — so the list renders lit and unfiltered at once.
+  const [followedId, setFollowedId] = useState<string | null>(null);
+  const [litId, setLitId] = useState<string | null>(null);
+  if (topicId && topicId !== followedId && topics?.some((topic) => topic.id === topicId)) {
+    setFollowedId(topicId);
+    setFilter('');
+    setPickedId(topicId);
+    setLitId(topicId);
+  }
+  // Once the lit row has laid out (and the page's entrance has run), it is scrolled into view; the fill goes.
+  useEffect(() => {
+    if (!litId) return;
+    const scrollTimer = setTimeout(() => {
+      const content = scroll.current?.getInnerViewRef();
+      if (!content) return;
+      targetRow.current?.measureLayout(content, (_x, y) => scroll.current?.scrollTo({ y: Math.max(0, y - theme.space.block), animated: true }));
+    }, LAYOUT_SETTLE_MS);
+    const unlitTimer = setTimeout(() => setLitId(null), LAYOUT_SETTLE_MS + theme.motion.duration.freshMark);
+    return () => {
+      clearTimeout(scrollTimer);
+      clearTimeout(unlitTimer);
+    };
+  }, [litId, theme.space.block, theme.motion.duration.freshMark]);
 
   const open = (topic: TheoryTopic) => navigation.openFiles([viewerFileOf(topic)], { title: topic.title });
   const download = (topic: TheoryTopic) => void fileActions.openExternally(viewerFileOf(topic));
@@ -125,7 +157,7 @@ export function StudentTheoryScreen(_props: StudentTheoryScreenProps = {}) {
   }
 
   return (
-    <Screen testID="student-theory-screen" header={<ShellAppBar title={m.shell.tabs.theory} />} refreshing={refreshing} onRefresh={refresh}>
+    <Screen testID="student-theory-screen" header={<ShellAppBar title={m.shell.tabs.theory} />} scrollRef={scroll} refreshing={refreshing} onRefresh={refresh}>
       {topics ? (
         <>
           {library.isError ? <RefreshError error={library.error} testID="theory-refresh-error" /> : null}
@@ -147,16 +179,27 @@ export function StudentTheoryScreen(_props: StudentTheoryScreenProps = {}) {
                 <EmptyState variant="plain" title={dict.planner.common.nothingFound} testID="theory-filter-empty" />
               ) : (
                 <ListCard testID="theory-list">
-                  {shown.map((topic, index) => (
-                    <TheoryCard
-                      key={topic.id}
-                      topic={topic}
-                      onOpen={open}
-                      onDownload={download}
-                      downloading={fileActions.pending?.fileId === topic.theoryFile.id}
-                      divider={index < shown.length - 1}
-                    />
-                  ))}
+                  {shown.map((topic, index) => {
+                    const card = (
+                      <TheoryCard
+                        key={topic.id}
+                        topic={topic}
+                        onOpen={open}
+                        onDownload={download}
+                        downloading={fileActions.pending?.fileId === topic.theoryFile.id}
+                        selected={topic.id === litId}
+                        divider={index < shown.length - 1}
+                      />
+                    );
+                    // The row of the link is measured to scroll it into view.
+                    return topic.id === followedId ? (
+                      <View key={topic.id} ref={targetRow} collapsable={false}>
+                        {card}
+                      </View>
+                    ) : (
+                      card
+                    );
+                  })}
                 </ListCard>
               )}
             </>

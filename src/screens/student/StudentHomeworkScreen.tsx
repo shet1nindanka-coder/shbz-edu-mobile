@@ -23,7 +23,7 @@ export function StudentHomeworkScreen({ assignmentId }: StudentHomeworkScreenPro
       {({ title, subtitle, action, body, refreshing, refresh }) => (
         <Screen
           testID="student-homework-screen"
-          header={<DetailAppBar title={title} subtitle={subtitle} backTitle={m.shell.tabs.homeworks} aside={action} />}
+          header={<DetailAppBar title={title} subtitle={subtitle} backTitle={m.shell.tabs.homeworks} right={action} />}
           scrollRef={scrollRef}
           refreshing={refreshing}
           onRefresh={refresh}

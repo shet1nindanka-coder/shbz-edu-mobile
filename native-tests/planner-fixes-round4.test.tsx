@@ -4,6 +4,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 import { byTestId, hasTestId, tap, visibleText, visit } from './support/drive';
 import type { AppHandle } from './support/launch';
+import { pickLessonStartToday } from './support/planner';
 import { all, textOf as textOfNode, type HostNode } from './support/tree';
 
 const ANNA = 'teacher@example.com';
@@ -32,18 +33,18 @@ describe('lesson board «add a problem»: a bank refetch that reorders the topic
     const bank = app.queryClient.getQueryData<Bank>(key);
     expect(bank && bank.topics.length > 1).toBe(true);
     const first = bank!.topics[0];
-    const topicSelect = () => String((byTestId(app, 'lesson-add-topic')?.props.accessibilityValue as { text?: string } | undefined)?.text ?? '');
-    const numberSelect = () => String((byTestId(app, 'lesson-add-number')?.props.accessibilityValue as { text?: string } | undefined)?.text ?? '');
+    // The topic select shows «Тема · N номеров»; a number is picked by its card (the one number grid, 94 R18).
+    const topicSelect = () => String((byTestId(app, 'lesson-add-topic')?.props.accessibilityValue as { text?: string } | undefined)?.text ?? '').split(' · ')[0];
+    const pickedCards = () =>
+      app.screen
+        .queryAllByTestId(/^lesson-add-number-/)
+        .filter((node) => ((node.props.accessibilityState ?? {}) as { selected?: boolean }).selected === true)
+        .map((node) => String(node.props.testID));
     expect(topicSelect()).toBe(first.topicTitle);
-    await tap(app, '#lesson-add-number');
+    await app.rntl.fireEvent.press(app.screen.getAllByTestId(/^lesson-add-number-/)[0]);
     await app.settle();
-    const option = app.screen.getAllByRole('menuitem')[0];
-    const label = String(option.props.accessibilityLabel ?? textOfNode(option));
-    await app.rntl.fireEvent.press(option);
-    await app.settle();
-    const pickedBefore = numberSelect();
-    expect(pickedBefore).not.toBe('');
-    expect(label).toContain(pickedBefore);
+    const pickedBefore = pickedCards();
+    expect(pickedBefore).toHaveLength(1);
 
     // Another topic moved to the top: the next answer has a different order.
     await app.rntl.act(async () => {
@@ -51,32 +52,7 @@ describe('lesson board «add a problem»: a bank refetch that reorders the topic
     });
     await app.settle();
     expect(topicSelect()).toBe(first.topicTitle);
-    expect(numberSelect()).toBe(pickedBefore);
-  });
-});
-
-describe('statistics «Срез по теме и ученику»: the pair is kept by id (#319)', () => {
-  const DEV = 'dev@example.com';
-  const shown = (app: AppHandle, testID: string) => {
-    const node = byTestId(app, testID);
-    expect(node).toBeTruthy();
-    const value = (node?.props.accessibilityValue as { text?: string } | undefined)?.text;
-    return String(value ?? node?.props.accessibilityLabel ?? '');
-  };
-
-  it('a refetch that moves another topic to the top does not change the slice', async () => {
-    const app = await visit({ as: DEV, url: '/developer/panel/statistics' });
-    await app.settle();
-    const topicBefore = shown(app, 'stats-drilldown-topic');
-    const studentBefore = shown(app, 'stats-drilldown-student');
-    const topics = await call(app, () => app.mock.content.listTopics());
-    expect(topicBefore).toContain(topics[0].title);
-    const order = topics.map((topic) => topic.id);
-    await call(app, () => app.mock.content.reorderTopics([order[1], order[0], ...order.slice(2)]));
-    void app.queryClient.invalidateQueries();
-    await app.settle();
-    expect(shown(app, 'stats-drilldown-topic')).toBe(topicBefore);
-    expect(shown(app, 'stats-drilldown-student')).toBe(studentBefore);
+    expect(pickedCards()).toEqual(pickedBefore);
   });
 });
 
@@ -161,7 +137,7 @@ describe('lesson board: what a screen reader hears (#328, #332)', () => {
     await tap(app, `#lesson-tile-${item.id}`);
     const sign = `№ ${item.number}`;
     const group = app.screen.getByTestId(`lesson-item-result-${item.id}`);
-    expect(group.props.accessibilityLabel).toBe(`Итог урока, ${sign}`);
+    expect(group.props.accessibilityLabel).toBe(`Итог занятия, ${sign}`);
     const options = app.rntl.within(group).getAllByRole('radio').map((radio) => String(radio.props.accessibilityLabel));
     expect(options[0]).toBe(`решил, ${sign}`);
     for (const option of options) expect(option).toContain(sign);
@@ -182,12 +158,15 @@ describe('new lesson: an individual lesson is for the one picked student (#328, 
   it('has no checkbox to untick the student, and sends him with the speed the teacher picked', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons/new?studentId=usr_ilya' });
     await app.settle();
-    expect(hasTestId(app, 'lesson-new-ai-form')).toBe(true);
+    // The solo form (93-sync-lessons §2.5.3): the student is one row that goes back to the chooser.
+    expect(hasTestId(app, 'lesson-new-solo')).toBe(true);
+    expect(hasTestId(app, 'lesson-new-student')).toBe(true);
     expect(hasTestId(app, 'lesson-new-student-usr_ilya')).toBe(false);
-    expect(hasTestId(app, 'lesson-new-speed-usr_ilya')).toBe(true);
-    await tap(app, '#lesson-new-speed-usr_ilya');
+    expect(hasTestId(app, 'lesson-new-speed')).toBe(true);
+    await tap(app, '#lesson-new-speed');
     await tap(app, 'menuitem:9');
     await app.settle();
+    await pickLessonStartToday(app, '#lesson-new-starts-at');
     const create = jest.spyOn(app.runtime.api.planner, 'createLesson');
     await app.rntl.fireEvent.press(app.screen.getByTestId('lesson-new-submit'));
     await app.advance(3000);
@@ -253,20 +232,7 @@ describe('sticky list headers are read once (#336)', () => {
   });
 });
 
-describe('weekly lessons chart (#337)', () => {
-  it('the counts above the bars are not read as bare numbers', async () => {
-    const app = await visit({ as: 'dev@example.com', url: '/developer/panel/statistics?view=teachers' });
-    await app.settle();
-    const charts = all(rootOf(app), (node) => typeof node.props.testID === 'string' && /^stats-teacher-weeks-[^-]+$/.test(node.props.testID));
-    expect(charts.length).toBeGreaterThan(0);
-    const counts = charts.flatMap((chart) => all(chart, (node) => node.children.length === 1 && typeof node.children[0] === 'string' && /^\d+$/.test(node.children[0] as string)));
-    // The counts are drawn…
-    expect(counts.length).toBeGreaterThan(0);
-    // …but not reachable: the chart's own summary names every week and count.
-    const bare = counts.filter(readable);
-    expect(bare.map((node) => node.children[0])).toEqual([]);
-  });
-});
+// The weekly lessons chart (#337) went with the old statistics page (94 R23).
 
 describe('calls: the row that opens the history (#339)', () => {
   /** The texts the eye reads on a row (the avatar's initials are decoration, hidden from readers). */

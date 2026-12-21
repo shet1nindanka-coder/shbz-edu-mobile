@@ -177,6 +177,31 @@ describe("accounts.listAccounts", () => {
     assert.equal(rows.some((row) => row.id === "usr_dev" || row.id === "usr_anna"), false);
   });
 
+  it("resolves the students' scope as the site: a search covers everyone, no favorites lands on everyone (93-sync-developer C4)", async () => {
+    const mock = await developer();
+    const api = mock.api.accounts;
+    // A search ignores the scope, even an explicit «★ Избранные».
+    const searched = await api.listAccounts({ q: "илья", scope: "favorites" });
+    assert.deepEqual([searched.scope, searched.rows.map((row) => row.id)], ["all", ["usr_ilya"]]);
+    // The teachers' tab has no scope.
+    assert.equal((await api.listAccounts({ role: "teachers", scope: "favorites" })).scope, "all");
+    // The star of the student card (teacherStudents.setStudentFavorite) is the developer's own: the page follows.
+    await mock.api.teacherStudents.setStudentFavorite("usr_kirill", false);
+    await mock.api.teacherStudents.setStudentFavorite("usr_nikita", false);
+    const none = await api.listAccounts();
+    assert.deepEqual([none.scope, none.counts.favorites, none.found], ["all", 0, 14]);
+    // An explicit scope with nobody starred is an empty page, not everyone.
+    const empty = await api.listAccounts({ scope: "favorites" });
+    assert.deepEqual([empty.scope, empty.found, empty.rows.length], ["favorites", 0, 0]);
+    await mock.api.teacherStudents.setStudentFavorite("usr_ilya", true);
+    const one = await api.listAccounts();
+    assert.deepEqual([one.scope, one.counts.favorites, studentRows(one).map((row) => [row.id, row.favorite])], ["favorites", 1, [["usr_ilya", true]]]);
+    // Filters apply inside the scope.
+    const inactive = await api.listAccounts({ activity: "inactive" });
+    assert.equal(inactive.scope, "favorites");
+    assert.ok(inactive.rows.every((row) => row.id === "usr_ilya"));
+  });
+
   it("lists the teachers tab with lesson counts (lessons and drafts) and the nearest led or co-led lesson", async () => {
     const mock = await developer();
     const page = await mock.api.accounts.listAccounts({ role: "teachers" });

@@ -7,6 +7,7 @@ import { formatInZone } from '@/domain/dates';
 import { homeworkAssignmentLabel } from '@/domain/homework-label';
 import { homeworkDeadlineState, type HomeworkDeadlineTone } from '@/domain/homework-deadline';
 import type { NumberCounts } from '@/domain/number-focus';
+import { guessNameGender } from '@/domain/person-name';
 import type { DisplayZone } from '@/domain/time-zone';
 import type { MobileDictionary } from '@/i18n';
 import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
@@ -26,7 +27,7 @@ export type ReviewDeadline = {
 export type ReviewSummary = {
   /** «ДЗ 2 · Логарифмические уравнения», or the teacher's own title. */
   title: string;
-  /** All topics and when it was issued: «Логарифмы, Проценты · выдано 1 дек.». */
+  /** All topics and who issued it when: «Логарифмы, Проценты · выдала Анна Петрова 1 дек.». */
   meta: string;
   /** The deadline; null when the homework has none. */
   deadline: ReviewDeadline | null;
@@ -55,6 +56,23 @@ export function deadlineRelativeText(state: { tone: HomeworkDeadlineTone; days: 
   return state.days === 1 ? t.deadlineTomorrow : plural(locale, state.days, t.deadlineInForms);
 }
 
+/**
+ * «выдали вы 3 дек.» / «выдала Анна Петрова 3 дек.» / «выдано 3 дек.» (the site's `issuedText`, 93 §2.8.1): the
+ * gender is guessed from the issuer's name (an account has none); not guessed → the genderless form; no recorded
+ * issuer (or a deleted teacher) → the date alone.
+ */
+export function issuedText(
+  assignment: Pick<TeacherHomeworkAssignment, 'issuedByViewer' | 'issuedByName'>,
+  date: string,
+  t: ReviewDict,
+): string {
+  if (assignment.issuedByViewer) return format(t.issuedBy.self, { date });
+  if (!assignment.issuedByName) return format(t.issuedOn, { date });
+  const gender = guessNameGender(assignment.issuedByName);
+  const template = gender === 'female' ? t.issuedBy.female : gender === 'male' ? t.issuedBy.male : t.issuedBy.unknown;
+  return format(template, { name: assignment.issuedByName, date });
+}
+
 export function reviewSummary(
   assignment: TeacherHomeworkAssignment,
   now: number,
@@ -70,13 +88,14 @@ export function reviewSummary(
     const state = homeworkDeadlineState(new Date(assignment.deadlineAt), new Date(now), zone, completed);
     deadline = { date: formatInZone(assignment.deadlineAt, 'dateTime', locale, zone) ?? '', relative: deadlineRelativeText(state, locale, t), tone: state.tone };
   }
-  const issued = formatInZone(assignment.createdAt, 'shortDate', locale, zone);
+  // «3 дек.» — day numeric + month short in the device zone (93 §2.8.1).
+  const issued = formatInZone(assignment.createdAt, 'dayMonthShort', locale, zone);
   const waiting = numbersToCheck(assignment).length;
   const unmarked = unmarkedCount(assignment);
   const caption = deadline ? [`${t.deadlineLabel} ${deadline.date}`, deadline.relative].filter(Boolean).join(' · ') : m.common.deadline.none;
   return {
     title: homeworkAssignmentLabel(assignment, locale),
-    meta: [assignment.topicTitle, issued ? format(t.issuedOn, { date: issued }) : null].filter(Boolean).join(' · '),
+    meta: [assignment.topicTitle, issued ? issuedText(assignment, issued, t) : null].filter(Boolean).join(' · '),
     deadline,
     caption,
     attention: deadline?.tone === 'overdue',

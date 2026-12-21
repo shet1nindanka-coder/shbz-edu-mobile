@@ -1,5 +1,5 @@
-// Pure rules of the «Огонёк и ритм» block (docs/spec/02-student-study.md S1, §4.3, §4.4): the texts of
-// the hero and the two panels, the seven week cells. No React.
+// Pure rules of the week card of the overview (docs/spec/02-student-study.md S1, §4.3, §4.4; 93-sync-student
+// §2.7): the figures «решено N · с ошибками M», the texts of the streak and the goal, the seven week cells. No React.
 import type { StudentStreak } from "@/api/types";
 import { getStudentStreakColorMeta } from "@/domain/student-streak-colors";
 import { getDayOfWeekIndex } from "@/domain/week-buckets";
@@ -13,9 +13,13 @@ export type WeeklyCopy = {
   goalDays: string;
   maxColor: string;
   goalHint: string;
+  keepAlive: string;
+  igniteToday: string;
+  teacherMarksCount: string;
   streakHeadline: string;
   igniteFirst: string;
   weekSolved: string;
+  weekSolvedWithMistakes: string;
   weekEmpty: string;
   dayActiveAria: string;
   dayEmptyAria: string;
@@ -33,12 +37,33 @@ export type StreakTexts = {
   goalTitle: string;
   /** «Тогда огонёк сменит цвет»; null at the top colour. */
   goalHint: string | null;
-  /** «За последние 7 дней: решено 5.» / «За последние 7 дней отметок нет.» */
+  /**
+   * While nothing is closed today: what keeps the flame alive (`keepAlive`) or lights it (`igniteToday`) — the
+   * owner's always-on line (09.12.2026); null once something is closed today (the goal shows instead).
+   */
+  todayAction: string | null;
+  /**
+   * The site's week sentence: «За последние 7 дней: решено 5, с ошибками 2.» / «… решено 5.» / «… отметок нет.» —
+   * the card's accessible name.
+   */
   weekSummary: string;
 };
 
+/** The two figures of the week (93-sync-student §2.7): «решено» = green only, «с ошибками» = the yellow part. */
+export type WeekFigures = { solved: number; mistakes: number };
+
+/**
+ * `solvedThisWeek` counts green and yellow together; the week shows them apart (owner 09.12.2026). A cached
+ * streak from before the field (`mistakesThisWeek` missing) counts every closed number as solved, as the site does.
+ */
+export function weekFigures(streak: Pick<StudentStreak, "solvedThisWeek" | "mistakesThisWeek">): WeekFigures {
+  const mistakes = Math.min(Math.max(0, streak.mistakesThisWeek ?? 0), streak.solvedThisWeek);
+  return { solved: Math.max(0, streak.solvedThisWeek - mistakes), mistakes };
+}
+
 export function streakTexts(streak: StudentStreak, copy: WeeklyCopy, locale: Locale): StreakTexts {
   const meta = getStudentStreakColorMeta(streak.currentStreak);
+  const week = weekFigures(streak);
   return {
     headline:
       streak.currentStreak > 0
@@ -50,9 +75,13 @@ export function streakTexts(streak: StudentStreak, copy: WeeklyCopy, locale: Loc
       ? format(copy.goalDays, { days: plural(locale, meta.nextThreshold, copy.dayForms) })
       : copy.maxColor,
     goalHint: meta.nextThreshold ? copy.goalHint : null,
-    // SYNC-TODO(student): «решено N, с ошибками M» (`weekSolvedWithMistakes`) once the streak carries
-    // `mistakesThisWeek` (93-sync-student §2.7); until then every closed number counts as solved.
-    weekSummary: streak.solvedThisWeek === 0 ? copy.weekEmpty : format(copy.weekSolved, { solved: streak.solvedThisWeek }),
+    todayAction: streak.solvedToday > 0 ? null : streak.currentStreak > 0 ? copy.keepAlive : copy.igniteToday,
+    weekSummary:
+      streak.solvedThisWeek === 0
+        ? copy.weekEmpty
+        : week.mistakes > 0
+          ? format(copy.weekSolvedWithMistakes, { solved: week.solved, mistakes: week.mistakes })
+          : format(copy.weekSolved, { solved: week.solved }),
   };
 }
 

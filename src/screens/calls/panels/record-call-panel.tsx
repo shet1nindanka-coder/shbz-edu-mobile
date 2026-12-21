@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { View } from 'react-native';
+import { useEffect, useMemo, useRef } from 'react';
+import { View, type ScrollViewInstance } from 'react-native';
 
 import type { ParentCallStudentOverview, RecordCallResponse } from '@/api/types';
 import { makeStyles } from '@/theme';
@@ -15,20 +15,27 @@ export type RecordCallPanelProps = {
   weight?: number;
   /** The list is reloading after a saved call: the next record waits for the new state. */
   settling: boolean;
-  onSaved: (response: RecordCallResponse, target: RecordCallTarget) => void;
+  /** The call is saved; the form spins until the returned promise settles (the list has the new state). */
+  onSaved: (response: RecordCallResponse, target: RecordCallTarget) => Promise<void> | void;
   onMissing: (message: string) => void;
 };
 
 /**
  * The right panel of the teacher's tablet screen: what the phone opens as a sheet — the record form of
- * the selected student and the earlier calls under it. Selecting another student starts an empty form.
+ * the selected student and the earlier calls under it. Selecting another student starts an empty form and
+ * brings it into view (the site scrolls its inline form into view, owner 09.12.2026): the panel may have been
+ * scrolled down through the previous student's history.
  */
 export function RecordCallPanel({ student, weight, settling, onSaved, onMissing }: RecordCallPanelProps) {
   const styles = useStyles();
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const { studentId, studentName } = student;
   // One object per student: the form starts over when the target changes, not on every reload of the list.
   const target = useMemo<RecordCallTarget>(() => ({ studentId, studentName }), [studentId, studentName]);
   const form = useRecordCall({ target, onSaved, onMissing, clearOnSaved: true });
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [studentId]);
 
   return (
     <Panel
@@ -38,13 +45,14 @@ export function RecordCallPanel({ student, weight, settling, onSaved, onMissing 
           {studentName}
         </Text>
       }
+      scrollRef={scrollRef}
       testID="call-record-panel"
     >
       <RecordCallFields form={form} />
       <RecordCallSaveButton form={form} settling={settling} />
       {student.history.length > 0 ? (
         <View style={styles.history}>
-          <CallHistory key={studentId} student={student} showTeacher={false} />
+          <CallHistory key={studentId} student={student} />
         </View>
       ) : null}
     </Panel>

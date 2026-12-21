@@ -3,7 +3,7 @@
 // §3.7): which lessons go to which list, what a lesson row says and offers, and the month grid with the
 // marks of lessons and homework deadlines. Days are DEVICE-zone days (91 §2.12). No React.
 import type { ScheduleLessonDto } from "@/api/types";
-import { buildMonthWeeks, dayKeyOf, nearestDayKey } from "@/domain/schedule-view";
+import { buildMonthWeeks, dayKeyOf, nearestDayKey, withoutSelectedDay } from "@/domain/schedule-view";
 import { nextZonedMidnight, zonedDayKey, zonedParts, type DisplayZone } from "@/domain/time-zone";
 import { format } from "@/lib/i18n";
 
@@ -34,6 +34,53 @@ export function splitStudentSchedule(lessons: readonly ScheduleLessonDto[]): Stu
         (lesson.status === "PLANNED" || lesson.signup === "request" || lesson.signup === "requested" || lesson.signup === "declined"),
     ),
   };
+}
+
+/** The empty line of a list under the month: a key of `dict.schedule.empty`, or the selected-day line. */
+export type ScheduleListEmpty = "studentMine" | "studentMineNoneAhead" | "studentOpen" | "belowAllInDay";
+
+export type ScheduleListBelow = {
+  id: "mine" | "open";
+  /** The list without the lessons of the selected day: those are inline under the month already. */
+  lessons: ScheduleLessonDto[];
+  /** How many lessons of the selected day were left out (the «показаны в панели дня» Hint). */
+  hidden: number;
+  /** What the list says when `lessons` is empty. */
+  empty: ScheduleListEmpty;
+};
+
+export type StudentScheduleLayout = {
+  /**
+   * No lessons of one's own ahead but open ones exist: «Открытые занятия» stand above the month, whole and
+   * once — on a phone a newcomer saw them only two screens down and thought there were none (owner, 09.12.2026).
+   */
+  openFirst: boolean;
+  /** The lists under the month, in order: «Мои занятия», then «Открытые» unless they stand on top. */
+  below: ScheduleListBelow[];
+};
+
+/** The site page's composition of the lists (`app/(dashboard)/student/deadlines/page.tsx`, `DeadlinesCalendar`). */
+export function studentScheduleLayout(sections: StudentScheduleSections, selectedKey: string, zone: DisplayZone): StudentScheduleLayout {
+  const openFirst = sections.mine.length === 0 && sections.open.length > 0;
+  const below = (id: ScheduleListBelow["id"], list: readonly ScheduleLessonDto[], empty: ScheduleListEmpty): ScheduleListBelow => {
+    const { rest, hidden } = withoutSelectedDay(list, selectedKey, zone);
+    return { id, lessons: rest, hidden, empty: hidden > 0 ? "belowAllInDay" : empty };
+  };
+  return {
+    openFirst,
+    below: [
+      below("mine", sections.mine, sections.own.length > 0 ? "studentMineNoneAhead" : "studentMine"),
+      ...(openFirst ? [] : [below("open", sections.open, "studentOpen")]),
+    ],
+  };
+}
+
+/**
+ * Open lessons ahead the student is not in yet (site `countUpcomingOpenLessons`): the «С чего начать» line
+ * of the home screen. Read from the schedule response, which holds every upcoming open lesson.
+ */
+export function countUpcomingOpenLessons(lessons: readonly Pick<ScheduleLessonDto, "isOpen" | "enrolled" | "startsAt">[], now: number): number {
+  return lessons.filter((lesson) => lesson.isOpen && !lesson.enrolled && new Date(lesson.startsAt).getTime() >= now).length;
 }
 
 // ───────────────────────────── a lesson row ─────────────────────────────

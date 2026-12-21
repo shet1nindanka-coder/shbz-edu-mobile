@@ -35,10 +35,17 @@ const STUDENT_KEYS: Record<RealtimeEvent["kind"], readonly InvalidationPrefix[]>
   // assignments and lesson items that cascade away with a deleted topic. Content edits are rare, so the
   // whole of both student members is re-read, as the site re-renders the whole page.
   "topic-content-changed": [key("studentStudy"), key("studentWork")],
-  "student-progress-changed": [key("shell", "getStreak"), key("studentStudy", "getNumberDetail"), ...STUDENT_HOMEWORK],
+  // The home's progress card reads the student's marks per topic (93-sync-student R-RT3).
+  "student-progress-changed": [
+    key("shell", "getStreak"),
+    key("studentStudy", "getNumberDetail"),
+    ...STUDENT_HOMEWORK,
+    key("studentStudy", "getProgressTopics"),
+  ],
   // Issuing / cancelling homework mirrors `deadlineAt` onto the number rows, which the number card shows.
   "student-deadlines-changed": [...STUDENT_HOMEWORK, key("studentStudy", "getNumberDetail")],
-  "lesson-activity": [key("studentWork", "getLiveLesson"), key("studentWork", "getLiveLessonState")],
+  // The home's next-up card reads the schedule (93-sync-student R-RT3).
+  "lesson-activity": [key("studentWork", "getLiveLesson"), key("studentWork", "getLiveLessonState"), key("studentStudy", "getSchedule")],
   // The open-lesson schedule changed (91-sync-shell §2.5): only the schedule-bearing screens — the site's
   // `SCHEDULE_PATHS` (the student's «Расписание», `/student/deadlines`). The live lesson tab follows the
   // `lesson-activity` that accompanies every schedule change addressed to the student.

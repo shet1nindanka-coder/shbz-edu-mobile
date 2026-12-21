@@ -18,6 +18,8 @@ export type LessonItemRowProps = {
   resultsBlocked: boolean;
   /** Hairline under the row. */
   divider: boolean;
+  /** The result marks are shown: not for a lesson that has not started while the item has no result (93 §2.13.3). */
+  showResult: boolean;
   onResult: (result: LessonItemResult | null) => void;
   onRemove: () => void;
 };
@@ -25,9 +27,10 @@ export type LessonItemRowProps = {
 /**
  * One problem of the student's set in a lesson (docs/spec/04-teacher-students.md S6 "row"): the number,
  * "remove from the set", and the "how did it go" marks under them — four worded options do not fit next
- * to a number on a phone. The number's topic is spoken with it, not shown: the row is its number.
+ * to a number on a phone; none before the lesson has started (the server would refuse them). The number's
+ * topic is spoken with it, not shown: the row is its number.
  */
-export function LessonItemRow({ item, busy, saving, resultsBlocked, divider, onResult, onRemove }: LessonItemRowProps) {
+export function LessonItemRow({ item, busy, saving, resultsBlocked, divider, showResult, onResult, onRemove }: LessonItemRowProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m } = useI18n();
@@ -51,23 +54,25 @@ export function LessonItemRow({ item, busy, saving, resultsBlocked, divider, onR
           testID={`lesson-item-remove-${item.id}`}
         />
       </View>
-      <StatusOptionGroup
-        // Every row has the same group and options: the number tells them apart out of context (as on the
-        // lesson board).
-        accessibilityLabel={format(m.planner.lessonBoard.resultGroupAria, { number: numberSign })}
-        options={LESSON_RESULT_ORDER.map((value) => ({
-          value,
-          label: results[value],
-          accessibilityLabel: format(m.planner.lessonBoard.resultOptionAria, { number: numberSign, result: results[value] }),
-          tone: lessonResultMeta[value].tone,
-        }))}
-        value={item.result}
-        onChange={onResult}
-        columns={theme.tablet ? 4 : 2}
-        size="md"
-        disabled={busy || saving || resultsBlocked}
-        testID={`lesson-item-result-${item.id}`}
-      />
+      {showResult ? (
+        <StatusOptionGroup
+          // Every row has the same group and options: the number tells them apart out of context (as on the
+          // lesson board).
+          accessibilityLabel={format(m.planner.lessonBoard.resultGroupAria, { number: numberSign })}
+          options={LESSON_RESULT_ORDER.map((value) => ({
+            value,
+            label: results[value],
+            accessibilityLabel: format(m.planner.lessonBoard.resultOptionAria, { number: numberSign, result: results[value] }),
+            tone: lessonResultMeta[value].tone,
+          }))}
+          value={item.result}
+          onChange={onResult}
+          columns={theme.tablet ? 4 : 2}
+          size="md"
+          disabled={busy || saving || resultsBlocked}
+          testID={`lesson-item-result-${item.id}`}
+        />
+      ) : null}
     </View>
   );
 }

@@ -1,0 +1,138 @@
+// Rules of the student's homework and «Занятие» screens added at the 21.12.2026 sync (93-sync-student §2.4,
+// §2.5, §2.9; 94 R8, R25): src/screens/student/work/sync-model.ts.
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { SCHOOL_ZONE } from "../src/domain/time-zone";
+import { getDictionary } from "../src/i18n/get-dictionary";
+import {
+  boardLessonId,
+  conditionInPdf,
+  daysLeftText,
+  deadlineTone,
+  homeworkHint,
+  homeworkUrgency,
+  leadersLabel,
+  lessonTimeFact,
+  nextLessonLine,
+  numbersByTopic,
+  theoryTopics,
+  topicCount,
+} from "../src/screens/student/work/sync-model";
+
+const ru = getDictionary("ru");
+const en = getDictionary("en");
+const zone = SCHOOL_ZONE;
+// 16 November 2026, 12:00 in Moscow (a Monday).
+const NOW = Date.parse("2026-11-16T09:00:00Z");
+const file = { id: "f", originalName: "a.pdf", mimeType: "application/pdf", size: 1, uploadedAt: "2026-11-01T00:00:00Z" };
+
+describe("homeworkUrgency / deadlineTone", () => {
+  it("today and tomorrow are urgent, later is not", () => {
+    assert.deepEqual(homeworkUrgency("2026-11-16T20:59:00Z", false, NOW, zone), { days: 0, urgent: true });
+    assert.deepEqual(homeworkUrgency("2026-11-17T20:59:00Z", false, NOW, zone), { days: 1, urgent: true });
+    assert.deepEqual(homeworkUrgency("2026-11-18T20:59:00Z", false, NOW, zone), { days: 2, urgent: false });
+  });
+
+  it("no count for a done, overdue or undated homework", () => {
+    assert.equal(homeworkUrgency("2026-11-17T20:59:00Z", true, NOW, zone), null);
+    assert.equal(homeworkUrgency("2026-11-15T20:59:00Z", false, NOW, zone), null);
+    assert.equal(homeworkUrgency(null, false, NOW, zone), null);
+    assert.equal(homeworkUrgency("not a date", false, NOW, zone), null);
+  });
+
+  it("red wins over yellow; a far deadline is muted", () => {
+    assert.equal(deadlineTone(true, null), "attention");
+    assert.equal(deadlineTone(false, { days: 1, urgent: true }), "warning");
+    assert.equal(deadlineTone(false, { days: 3, urgent: false }), "muted");
+    assert.equal(deadlineTone(false, null), "muted");
+  });
+
+  it("days left in words (for the screen reader)", () => {
+    assert.equal(daysLeftText({ days: 0, urgent: true }, ru.student.daysLeft, "ru"), "срок сегодня");
+    assert.equal(daysLeftText({ days: 1, urgent: true }, ru.student.daysLeft, "ru"), "остался 1 день");
+    assert.equal(daysLeftText({ days: 3, urgent: false }, ru.student.daysLeft, "ru"), "осталось 3 дня");
+    assert.equal(daysLeftText({ days: 5, urgent: false }, ru.student.daysLeft, "ru"), "осталось 5 дней");
+  });
+});
+
+describe("homework detail", () => {
+  const numbers = [
+    { homeworkNumberId: "a", topicId: "t2", topicTitle: "Производная", topicTheoryFile: null },
+    { homeworkNumberId: "b", topicId: "t1", topicTitle: "Квадратные функции", topicTheoryFile: file },
+    { homeworkNumberId: "c", topicId: "t2", topicTitle: "Производная", topicTheoryFile: file },
+    { homeworkNumberId: "d", topicId: "t3", topicTitle: "Логарифмы", topicTheoryFile: null },
+  ];
+
+  it("one hint per screen: overdue wins", () => {
+    assert.equal(homeworkHint(true), "overdue");
+    assert.equal(homeworkHint(false), "status");
+  });
+
+  it("orders numbers main topic first, then by appearance", () => {
+    assert.deepEqual(
+      numbersByTopic("t1", numbers).map((number) => number.homeworkNumberId),
+      ["b", "a", "c", "d"],
+    );
+    assert.deepEqual(
+      numbersByTopic(null, numbers).map((number) => number.homeworkNumberId),
+      ["a", "c", "b", "d"],
+    );
+    assert.equal(topicCount(numbers), 3);
+    assert.equal(topicCount(numbers.slice(0, 1)), 1);
+  });
+
+  it("theory topics: only those with a file, main first", () => {
+    assert.deepEqual(theoryTopics("t1", numbers), [
+      { topicId: "t1", topicTitle: "Квадратные функции" },
+      { topicId: "t2", topicTitle: "Производная" },
+    ]);
+    assert.deepEqual(theoryTopics("t3", numbers.slice(3)), []);
+  });
+
+  it("«Условие — в PDF» only without a statement and with the tasks file", () => {
+    assert.equal(conditionInPdf({ conditionLatex: null, topicTasksFile: file }), true);
+    assert.equal(conditionInPdf({ conditionLatex: "  ", topicTasksFile: file }), true);
+    assert.equal(conditionInPdf({ conditionLatex: "x^2", topicTasksFile: file }), false);
+    assert.equal(conditionInPdf({ conditionLatex: null, topicTasksFile: null }), false);
+  });
+});
+
+describe("boardLessonId (94 R8)", () => {
+  const active = { lessonId: "les_live", startsAt: "2026-11-16T09:00:00Z", durationMinutes: 60 };
+
+  it("next to an active lesson: that lesson while its board is open", () => {
+    assert.equal(boardLessonId({ active: active as never, openBoardLessonId: "other" }, NOW), "les_live");
+    // The board closes an hour after the end.
+    assert.equal(boardLessonId({ active: active as never, openBoardLessonId: "other" }, Date.parse("2026-11-16T11:00:00Z")), null);
+  });
+
+  it("without an active lesson: the server's open board", () => {
+    assert.equal(boardLessonId({ active: null, openBoardLessonId: "les_soon" }, NOW), "les_soon");
+    assert.equal(boardLessonId({ active: null, openBoardLessonId: null }, NOW), null);
+  });
+});
+
+describe("«Занятие» texts", () => {
+  const t = ru.student.lesson;
+
+  it("next lesson today, tomorrow, later", () => {
+    assert.equal(nextLessonLine("2026-11-16T14:00:00Z", NOW, "ru", zone, t), "Следующее занятие — сегодня, 17:00");
+    assert.equal(nextLessonLine("2026-11-17T13:00:00Z", NOW, "ru", zone, t), "Следующее занятие — завтра, 16:00");
+    assert.equal(nextLessonLine("2026-11-21T08:00:00Z", NOW, "ru", zone, t), "Следующее занятие — сб, 21 ноября, 11:00");
+    assert.match(nextLessonLine("2026-11-21T08:00:00Z", NOW, "en", zone, en.student.lesson), /Sat 21 November, 11:00/);
+  });
+
+  it("leaders", () => {
+    assert.equal(leadersLabel([], t), null);
+    assert.equal(leadersLabel(["Анна Петрова"], t), "ведёт Анна Петрова");
+    assert.equal(leadersLabel(["Анна Петрова", "Игорь Соколов"], t), "ведут Анна Петрова, Игорь Соколов");
+  });
+
+  it("the time of an active lesson: until its end while on, else the range", () => {
+    const lesson = { startsAt: "2026-11-16T08:30:00Z", endsAt: "2026-11-16T09:30:00Z" };
+    assert.equal(lessonTimeFact(lesson, NOW, "ru", zone, t), "Идёт до 12:30");
+    assert.equal(lessonTimeFact(lesson, Date.parse("2026-11-16T08:26:00Z"), "ru", zone, t), "11:30–12:30");
+    assert.equal(lessonTimeFact(lesson, Date.parse("2026-11-16T09:40:00Z"), "ru", zone, t), "11:30–12:30");
+  });
+});

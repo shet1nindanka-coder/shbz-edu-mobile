@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import type { TeacherHomeworkAssignment } from '@/api/types';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { Card, CardPressArea, ProgressBar, Text } from '@/ui';
+import { Badge, Card, CardPressArea, ProgressBar, Text } from '@/ui';
 
 import { HomeworkActions, HomeworkAiEditStatus, HomeworkDeadline, HomeworkStats } from './homework-head';
 import { ReviewHomework, type ReviewHomeworkProps } from './review-homework';
@@ -49,9 +49,13 @@ export function ReviewAssignmentCard({ assignment, expanded, highlighted, now, a
         testID={`review-assignment-toggle-${assignment.id}`}
         style={styles.head}
       >
-        <Text variant="bodyBold" accessibilityRole="header" numberOfLines={2}>
-          {summary.title}
-        </Text>
+        <View style={styles.titleRow}>
+          <Text variant="bodyBold" accessibilityRole="header" numberOfLines={2} style={styles.title}>
+            {summary.title}
+          </Text>
+          {/* A homework that became done while the tab is open stays here until the teacher leaves (93 §2.8.3). */}
+          {summary.completed ? <Badge label={dict.students.review.completed} tone="GREEN" /> : null}
+        </View>
         {summary.meta ? (
           <Text variant="small" color="textMuted" numberOfLines={2}>
             {summary.meta}
@@ -83,5 +87,7 @@ export function ReviewAssignmentCard({ assignment, expanded, highlighted, now, a
 const useStyles = makeStyles((t) => ({
   card: { gap: t.space.md },
   head: { gap: t.space.xxs, minHeight: t.sizes.minTouch },
+  titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm },
+  title: { flexShrink: 1 },
   body: { paddingTop: t.space.xs },
 }));

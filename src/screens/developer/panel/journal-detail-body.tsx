@@ -3,6 +3,7 @@ import { View, type StyleProp, type ViewStyle } from 'react-native';
 
 import type { JournalEntry } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
+import { journalSectionOf } from '@/domain/journal-query';
 import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, Chip, Text } from '@/ui';
@@ -18,8 +19,8 @@ export type JournalDetailBodyProps = {
 };
 
 /**
- * Every field of one journal entry (91-sync-developer C7; the site's expanded `JournalEntry`): action, code,
- * category, outcome, who (with «Только этот человек»), object, model, tokens, duration, cost, IP; the
+ * Every field of one journal entry (91-sync-developer C7, 93-sync-developer C3; the site's expanded
+ * `JournalEntry`): action, code, section, category, outcome, who (with «Только этот человек»), object, model, tokens, duration, cost, IP; the
  * teacher's prompt and what the AI picked for a planner row; the way into the status history of a
  * `progress.status` row; the whole error and «Все поля записи (JSON)». Time in the device zone. A field
  * with nothing to say is left out. A phone shows it in a sheet, a tablet in the panel next to the feed.
@@ -38,6 +39,7 @@ export function JournalDetailBody({ entry, onOpenHistory, onOnlyActor }: Journal
   const target = [entry.targetType, entry.targetLabel].filter(Boolean).join(' · ');
   const subline = [entry.progressTarget, entry.summary].filter(Boolean).join(' · ');
   const planner = entry.planner;
+  const section = journalSectionOf(entry);
 
   return (
     <View style={styles.content}>
@@ -61,6 +63,13 @@ export function JournalDetailBody({ entry, onOpenHistory, onOnlyActor }: Journal
           {entry.action}
         </Text>
       </Field>
+      {section ? (
+        <Field label={f.section}>
+          <Text variant="body" testID="journal-detail-section">
+            {t.sections[section]}
+          </Text>
+        </Field>
+      ) : null}
       <View style={styles.pair}>
         <Field label={f.category} style={styles.half}>
           <Text variant="body">{t.categories[entry.category]}</Text>

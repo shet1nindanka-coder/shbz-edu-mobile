@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import type { HomeworkNumberStatus } from '@/api/types';
 import { NumberStatusMark } from '@/components/numbers/number-status-mark';
@@ -85,5 +85,6 @@ export function NumberSelectCard({ number, status, selected, conditionLatex, foo
 const useStyles = makeStyles((t) => ({
   card: { gap: t.space.sm },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md },
-  statement: { pointerEvents: 'none', textAlign: 'left' },
+  // `textAlign` only for the web's <button> (see above); a native view ignores text styles.
+  statement: { pointerEvents: 'none', ...(Platform.OS === 'web' ? { textAlign: 'left' as const } : null) },
 }));

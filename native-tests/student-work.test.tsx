@@ -10,7 +10,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { byTestId, fill, root, tap, visibleText, visit } from './support/drive';
 import { device } from './support/fakes';
 import type { AppHandle } from './support/launch';
-import { showHomeworkNumber, submittableLessonNumbers } from './support/student';
+import { keepPickedPhotosWhole, showHomeworkNumber, submittableLessonNumbers } from './support/student';
 import { all, flattenStyle, isHidden, pressables, textOf, type HostNode } from './support/tree';
 
 // jest-expo answers the image manipulator's native calls with `undefined`, so every picked photo would fail
@@ -173,6 +173,7 @@ describe('live lesson', () => {
     await pressNode(app, `lesson-tile-${first}`);
     await pressNode(app, `lesson-submit-${first}`);
     await tap(app, '#photo-source-library');
+    await keepPickedPhotosWhole(app);
     await app.settle();
     expect(byTestId(app, 'lesson-preview')).not.toBeNull();
 
@@ -200,6 +201,7 @@ describe('homework photos', () => {
     expect(byTestId(app, ADD_PHOTO.slice(1))?.props.accessibilityLabel).toBe('Добавить фото');
     await tap(app, ADD_PHOTO);
     await tap(app, '#photo-source-library');
+    await keepPickedPhotosWhole(app);
     await app.settle();
     expect(byTestId(app, 'homework-photos-pick-problem')).not.toBeNull();
     expect(visibleText(app)).toContain(`Выбрано ${free + 2} фото, добавить удалось только ${free}`);
@@ -224,6 +226,7 @@ describe('cool-down stays explained after the error notice is dismissed', () => 
     device().picker.nextAssets = [photo(1)];
     await tap(app, ADD_PHOTO);
     await tap(app, '#photo-source-library');
+    await keepPickedPhotosWhole(app);
     await app.settle();
     expect(byTestId(app, 'homework-photos-error')).not.toBeNull();
     expect(byTestId(app, 'homework-photos-wait')).not.toBeNull();
@@ -241,6 +244,7 @@ describe('cool-down stays explained after the error notice is dismissed', () => 
     device().picker.nextAssets = [photo(1)];
     await tap(app, ADD_PHOTO);
     await tap(app, '#photo-source-library');
+    await keepPickedPhotosWhole(app);
     await app.advance(3000);
     await app.settle();
     await app.rntl.act(async () => app.mock.controls.exhaust('api:homework-checks:global', 'global'));
@@ -282,6 +286,7 @@ describe('cool-down stays explained after the error notice is dismissed', () => 
     await app.rntl.fireEvent.press(submits()[0]);
     await app.settle();
     await tap(app, '#photo-source-library');
+    await keepPickedPhotosWhole(app);
     await app.settle();
     await tap(app, '#lesson-preview-send');
     await app.advance(3000);
@@ -333,26 +338,18 @@ describe('deadline card title wraps inside the card', () => {
     expect(column.minWidth).toBe(0);
   });
 
-  // What «Обзор» shows instead of the hero card: the lesson card and the homework rows. Their titles are
-  // one line that is cut, so it is the flex item holding the text that must be able to shrink inside the
-  // card: the column of texts of a homework row, the line itself in the lesson card («Урок · завтра 16:00»
-  // is its only text, between the icon tile and the chevron).
-  it.each([
-    ['home-lesson-card', 'line'],
-    ['home-upcoming-card-hw_ilya_overdue', 'column'],
-  ] as const)('the texts of #%s on «Обзор» can shrink inside the card', async (testID, flexItem) => {
+  // What «Обзор» shows instead of the hero card: the homework rows (the lesson is a row of the same list
+  // since the December sync). Their titles are one line that is cut, so it is the flex item holding the
+  // text that must be able to shrink inside the card: the column of texts of a homework row.
+  it('the texts of a homework row on «Обзор» can shrink inside the card', async () => {
     const app = await visit({ as: ILYA, url: '/student' });
-    const card = byTestId(app, testID);
+    const card = byTestId(app, 'home-upcoming-card-hw_ilya_overdue');
     expect(card).not.toBeNull();
     const title = all(card as HostNode, (node) => node.type === 'Text')[0];
     expect(textOf(title).length).toBeGreaterThan(0);
     expect(title.props.numberOfLines).toBe(1);
-    const shrinking = flattenStyle(flexItem === 'line' ? title.props.style : title.parent?.props.style);
+    const shrinking = flattenStyle(title.parent?.props.style);
     expect(shrinking.flex).toBe(1);
     expect(shrinking.minWidth).toBe(0);
-    if (flexItem === 'line') {
-      // The line is a direct child of the row it shrinks in.
-      expect(flattenStyle(title.parent?.props.style).flexDirection).toBe('row');
-    }
   });
 });

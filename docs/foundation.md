@@ -64,7 +64,9 @@ disagrees with it (a method count, a removed group or statistics API), the sync 
   `dict.lessonTitle` in the session language and the device zone; a teacher's own title and a HOMEWORK draft
   come as stored (94 R1).
 - `ctx.board: MockBoards` (`src/mock/rules/board.ts`, owned by the board area; created in `context.ts` by
-  `createBoards(core)`) — `subscribe(user, lessonId, clientId, listener, onState?)` (per-lesson listeners,
+  `createBoards(core, { q, limits, files, isOnline, title, materializeImage })` — the stream follows the
+  device's connectivity like the shell stream, and a fixture image becomes a local file through the
+  `boardImage` document kind of `src/mock/assets.ts`) — `subscribe(user, lessonId, clientId, listener, onState?)` (per-lesson listeners,
   members and per-user connection counts; delivery in a later microtask), `publish(lessonId, event)`,
   `members(lessonId)`, `forget(lessonId)` (the lesson is gone: board rows deleted, `closed` published, streams
   ended — `ctx.cascade.deleteLesson` calls it), `prune()` (drops boards whose phase is not `open` any more; run
@@ -115,7 +117,9 @@ disagrees with it (a method count, a removed group or statistics API), the sync 
 - **Number picker** (94 R18) — `@/components/lesson-number-picker`: `<LessonNumberPicker topics selectedIds
   onToggle header? layout="list" | "inline" disabled? testID />` — a topic select (options say how many numbers
   each topic has and how many are picked) and the grid of `NumberSelectCard`s of the chosen topic; the selection
-  survives a topic change; statements are read per topic (`content.getTopicConditions`). Pure `logic.ts`:
+  survives a topic change; statements are read per topic (`content.getTopicConditions`). The shown topic is
+  pinned (#318, #413): a bank refetch that reorders the topics keeps it, and once it is gone the fallback (the
+  first remaining topic) becomes the pinned one. Pure `logic.ts`:
   `countSelectedTopics`, `countSelectedInTopic`, `numberFootnote`, `topicOptionLabel`, `pickerStatement`,
   `togglePickedId`. `NumberSelectCard` gains `status?` and `conditionLatex?`. Used by the lesson composer, the
   board's «+ Добавить номер» and the student card's «Занятия».
@@ -161,7 +165,54 @@ disagrees with it (a method count, a removed group or statistics API), the sync 
   `journalActorParam`, `lessonKindParam`, `goneParam`, `accountsActivityParam` (`statsViewParam` is gone).
   `NavTarget` gains `student.lesson` and `developer.accounts`.
 - A screen not ported yet renders `<SyncPlaceholderScreen screen=… />` (`@/screens/shell`) with a
-  `// SYNC-TODO(<area>)` comment.
+  `// SYNC-TODO(<area>)` comment. At the end of the sync no screen and no mock method uses either (no
+  `SYNC-TODO`, no `notImplemented` call): the placeholder is kept for the next sync.
+- A tab link whose root carries params (`student.homeworks { gone }`, `stats.main { period }`, …) lands with
+  them: `navigateTo` replaces the tab's root after returning the stack to it, because the root that stays
+  there keeps its own params (a list created as an anchor even carries its detail's). Only a tab selected on
+  its root with the same params is left as it is.
+
+### Added by the areas
+
+Shared pieces the areas added while porting their screens (each small and additive):
+
+- **`@/ui`** — `ListRow` `subtitleTone: "warning"` (the status yellow, only for the student's urgent deadline,
+  94 R25) and `subtitleNode` (a caption that is a shape, e.g. a status bar; say it in the row's
+  `accessibilityLabel`); `EmptyState` `icon?: IconName` (a muted 24-pt glyph above the title — the board's
+  not-open states pass `pen`).
+- **`@/components`** — `ActionSheet` `note?: ReactNode` (a line under the actions, usually a `<Hint>`);
+  `PhotoSourceSheet` `cameraAccessibilityLabel` / `libraryAccessibilityLabel`; `NumbersOverview` `asideTone:
+  "warning"` and `caption` (one muted line under the status bar); `AllNumbersSheet` `title`; the progress
+  history sheet says «не записано» only when the first entry has `notRecordedBefore`. ★ `@/components/stat-box`
+  — `StatBox({ caption, value, valueSuffix?, hint?, attention?, compact?, accessibilityLabel? })`, the plain
+  figure of the developer panel and of the statistics. ★ `@/components/photo-crop` — the crop sheet and queue
+  of solution photos (`PhotoCropSheet`, `usePhotoCropQueue`, pure `queue.ts`); owned by the student area
+  (94 R19), pure rules in `src/domain/photo-crop.ts`.
+- **Domain** — `deadlineCaption(…)` returns `urgent` (a day or less left, `homeworkDaysLeft(…).urgent`;
+  never when done or overdue; 93-sync-student §2.4): the student's screens draw it with the `warning` tone.
+  Area-only ports (94 R27): `student-progress.ts` (`buildStudentProgressTopics`, `progressBarShares`),
+  `student-starter.ts` (`showStudentStarter`), `photo-crop.ts` (student); `platform-statistics.ts` (stats:
+  ranges, trends, teacher rows, risk list and its texts); `server-health.ts` (incidents, series buckets,
+  availability slots; it declares the site's `ServerHealthValues` itself — a domain file never imports
+  `@/api/types`) and `availability-check.ts` (`summarizeOutcomes`, `classifyAvailability`) (developer).
+- **Mock rules** — `src/mock/rules/server-monitor.ts` (`buildServerMonitorView`, `mockAvailabilityCheck`,
+  `withManualCheck`: the simulated monitor of `developer.getServerMonitor` and the manual availability check)
+  and `src/mock/rules/board-script.ts` (the scripted board participant, client id `fake_<userId>`, switched by
+  the `boardScript` control). `lesson-finalize.ts`: the lazy finalisation also emits one `lesson-activity` per
+  participant (93-sync-student R-RT2). The teacher's and the student's homework PDFs are both named by
+  `homeworkPdfFileNames` («ДЗ 1 · Тема — до 12 декабря.pdf», «Ответы — …»).
+- **Services** — `@/services/photos` exports `encodeOnWhite(image, quality)` (the picker's flatten-over-white
+  step, for a picture that was not picked: the board's condition picture). The handout print page is titled
+  «Раздатка занятия». Realtime (`src/services/realtime/invalidation.ts`, 93-sync-student R-RT3):
+  `student-progress-changed` also invalidates `studentStudy.getProgressTopics`, `lesson-activity` also
+  `studentStudy.getSchedule` (the home's next-up card).
+- **Native tests** — `native-tests/support/setup-env.ts` mocks `@/services/photos/encode-on-white` (Skia is an
+  ES-module package jest does not load; the fake writes the manipulator's JPEG), as it mocks the glass light.
+  `native-tests/support/fakes.ts` answers React Native's `ImageLoader` the way RN 0.88 calls it (`getSize`
+  resolves; the photo crop measures every picked photo) and lets the Android date / time dialogs accept what
+  they show (`device().dateDialogs = 'accept'`). Steps: `keepPickedPhotosWhole(app)` (`support/student.ts`) —
+  «Без обрезки» for every photo of the crop queue, after a pick; `pickLessonStartToday(app, '#…-starts-at')`
+  (`support/planner.ts`) — every lesson start needs a time since the December sync.
 
 ## API contract and navigation registry
 
@@ -348,7 +399,7 @@ disagrees with it (a method count, a removed group or statistics API), the sync 
 - `@/components/lessons`: `useHandout()` + `<HandoutNotice handout />` (the printable handout of a lesson), `handoutFileId` / `handoutFileName` / `handoutMimeType`, `notePlanRequested` / `planRequestedAtOf` (anchors of a plan regeneration) — shared by the planner boards and the «Занятия» tab of the student card.
 - `@/components/progress-history`: `<ProgressHistorySheet studentId homeworkNumberId visible onClose />` — status history of a student's number (homework review, lesson board, developer journal).
 - `@/components/number-select-card`: `<NumberSelectCard number status? selected conditionLatex? footnote? disabled? onToggle />` — the selectable number card (08 §5.4) of the «Выдать ДЗ» tab and of `LessonNumberPicker` (`@/components/lesson-number-picker`, the one number grid: composer, board, student card).
-- `@/components/stable-list`, `@/components/schedule-refresh`, `@/components/lesson-number-picker` — see «December sync (94)».
+- `@/components/stable-list`, `@/components/schedule-refresh`, `@/components/lesson-number-picker`, `@/components/stat-box`, `@/components/photo-crop` (student-owned) — see «December sync (94)».
 - `@/components/math`, `@/components/files` — see "Math, files and photos".
 
 **Reusable area modules.** Two area barrels are public on purpose and may be imported from other areas; everything else inside an area folder is private to it.

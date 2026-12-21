@@ -10,12 +10,15 @@
 import type { StudentStudyApi } from "@/api/client";
 import type { HomeworkDeadlineSummary, Lesson, LessonParticipant, ScheduleLessonDto, TheoryLibraryResponse } from "@/api/types";
 import { LIMITS } from "@/api/types";
+import type { AuditTextKey } from "@/domain/audit-text";
 import { deriveLessonStatus, deriveScheduledLessonStatus } from "@/domain/lesson-status";
 import { DAY_MS, mskToday } from "@/domain/moscow-time";
 import { resolveSignupState } from "@/domain/open-lesson";
 import { lessonTopicTitles } from "@/domain/schedule-view";
+import { buildStudentProgressTopics } from "@/domain/student-progress";
 
 import type { MockContext } from "../context";
+import type { MockUser } from "../store/schema";
 
 /** `findScheduleRows` (lib/open-lessons-data.ts): how far back the schedule reaches and how many rows each half keeps. */
 const SCHEDULE_PAST_WINDOW_MS = 45 * DAY_MS;
@@ -56,6 +59,24 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
   const announce = (lesson: Lesson, studentId: string): void => {
     ctx.announceScheduleChange(lesson.id);
     ctx.emit({ kind: "lesson-activity", lessonId: lesson.id, teacherId: lesson.teacherId, studentId });
+  };
+
+  /**
+   * The site's `auditLessonEvent` for the four sign-up endpoints (93-sync-student §2.14): category DATA, the lesson
+   * as the target (its stored title snapshot, as the site reads `lesson.title`), the text params `{ title, startsAt,
+   * name }` and `meta { lessonId, studentId }` for the journal's search by person. Written after the store change.
+   */
+  const auditSignup = (lesson: Lesson, student: MockUser, action: string, key: AuditTextKey): void => {
+    ctx.audit.write({
+      category: "DATA",
+      action,
+      actor: student,
+      targetType: "Lesson",
+      targetId: lesson.id,
+      targetLabel: lesson.title,
+      text: { key, params: { title: lesson.title, startsAt: lesson.startsAt, name: student.name } },
+      meta: { lessonId: lesson.id, studentId: student.id },
+    });
   };
 
   /** A sign-up row: no items yet, the set counts as composed so the board never shows a running generation. */
@@ -334,6 +355,7 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
         store.participants.insert(readyParticipant(lesson.id, student.id, ctx.nowIso()));
       });
       announce(lesson, student.id);
+      auditSignup(lesson, student, "open_lesson.signup", "open_lesson.signed_up");
     },
 
     async cancelLessonSignup(lessonId) {
@@ -353,6 +375,7 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
       // The set the leader already composed for the student goes with the participation (cascade).
       ctx.cascade.deleteParticipant(participant.id);
       announce(lesson, student.id);
+      auditSignup(lesson, student, "open_lesson.signup_cancel", "open_lesson.signup_cancelled");
     },
 
     async requestToJoinLesson(lessonId) {
@@ -395,6 +418,7 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
       });
       // The leader's board redraws and shows the request.
       announce(lesson, student.id);
+      auditSignup(lesson, student, "open_lesson.join_request", "open_lesson.join_requested");
     },
 
     async withdrawJoinRequest(lessonId) {
@@ -414,14 +438,26 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
         store.joinRequests.delete(request.id);
       });
       announce(lesson, student.id);
+      auditSignup(lesson, student, "open_lesson.join_withdraw", "open_lesson.join_withdrawn");
     },
 
     async getProgressTopics(opts) {
-      auth.requireStudent();
       ctx.throwIfAborted(opts?.signal);
-      // SYNC-TODO(student): `getStudentProgressTopics` (93-sync-student §3.1) — the topics with at least one marked
-      // number, each with every number and the counts.
-      throw errors.notImplemented("studentStudy.getProgressTopics");
+      const student = auth.requireStudent();
+
+      // `getStudentProgressTopics` (site lib/platform-data.ts, 93-sync-student M7): the bank skeleton — every topic
+      // in bank order with its numbers in bank order, no subject filter (`getBankSkeleton`) — folded with the
+      // student's coloured marks. A cleared row (`status: null`) is not a mark.
+      const skeleton = q.topicsOrdered().map((topic) => ({
+        id: topic.id,
+        title: topic.title,
+        homeworkNumbers: q.numbersOfTopic(topic.id).map((number) => ({ id: number.id, number: number.number })),
+      }));
+      const marks = q
+        .statusesOfStudent(student.id)
+        .filter((row) => row.status !== null)
+        .map((row) => ({ homeworkNumberId: row.homeworkNumberId, status: row.status }));
+      return { topics: buildStudentProgressTopics(skeleton, marks) };
     },
   };
 }

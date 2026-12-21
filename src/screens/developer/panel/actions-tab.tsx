@@ -8,7 +8,7 @@ import { RetryWaitLine } from '@/components/retry-wait';
 import { useI18n } from '@/i18n';
 import { useHintsEnabled } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
-import { Chip, Dialog, Icon, ListCard, ListRow, Panel, Panels, Spinner, useStatusAnnouncement } from '@/ui';
+import { Chip, Dialog, Icon, IconTile, ListCard, ListRow, Panel, Panels, Spinner, useStatusAnnouncement } from '@/ui';
 
 import { BudgetsBlock } from './budgets-block';
 import { PANEL_ACTION_ROWS, type ActionConfirm, type BudgetRow, type PanelActionRow } from './logic';
@@ -16,12 +16,13 @@ import type { PanelResult } from './result-line';
 import { useRetryLock } from './use-retry-lock';
 
 /**
- * Actions tab (07 §1.9; layout: docs/design/glass-over-paper.md §7, §1a): the five service actions as rows
- * of one card. A row is the action's name; what it does is a hint (shown only with hints on), and the
- * outcome is a glyph on the right — a spinner while it runs, a tick when it is done, a red «Ошибка» with
- * the server's message under the name when it failed. The whole row runs the action. The panel data is
- * refreshed after every action, as the site refreshes its page. A tablet shows the AI budgets next to the
- * list: two of the actions change them.
+ * Actions tab (07 §1.9 as changed by 93-sync-developer C2, 94 R24; layout: docs/design/glass-over-paper.md §7,
+ * §1a): the seven service actions as rows of one card, each with the site's icon. A row is the action's name;
+ * what it does is a hint (shown only with hints on), and the outcome is a glyph on the right — a spinner while
+ * it runs (the availability check takes a few seconds), a tick when it is done, a red «Ошибка» with the
+ * server's message under the name when it failed. The whole row runs the action. The panel data and the
+ * server monitor are refreshed after every action, as the site refreshes its page. A tablet shows the AI
+ * budgets next to the list: two of the actions change them.
  */
 export function ActionsTab({ budgets }: { budgets: readonly BudgetRow[] }) {
   const styles = useStyles();
@@ -31,7 +32,7 @@ export function ActionsTab({ budgets }: { budgets: readonly BudgetRow[] }) {
   const afterAction = (action: PanelAction) => {
     // «Сбросить кэши платформы» forces fresh data on every page: here that is every cached query.
     if (action === 'flush-caches') void queryClient.invalidateQueries();
-    // Stats, figures and budgets; every action also writes a journal row.
+    // Stats, figures, budgets and the server monitor; every action also writes a journal row.
     else void queryClient.invalidateQueries({ queryKey: qk('developer') });
   };
 
@@ -103,6 +104,7 @@ function ActionRow({ row, divider, onSettled }: { row: PanelActionRow; divider: 
       <ListRow
         // The block brings the card's side padding, so its hairline and the wait line share it.
         inset={0}
+        left={<IconTile icon={row.icon} tone="quiet" />}
         title={title}
         // The names are sentences («Разморозить зависшие проверки»): they wrap instead of ending in «…».
         titleLines={2}
@@ -121,9 +123,9 @@ function ActionRow({ row, divider, onSettled }: { row: PanelActionRow; divider: 
         divider={false}
         disabled={run.isPending || lock.seconds > 0}
         accessibilityLabel={spoken}
-        // SPEC-GAP: the site runs all five without asking. On a phone a stray tap is likelier, so the two
+        // SPEC-GAP: the site runs all seven without asking. On a phone a stray tap is likelier, so the two
         // actions the spec names — reset budget and unfreeze — ask first (07 §1.9 phone mapping, §7 item 12).
-        // The other three start on tap, as on the site.
+        // The other five start on tap, as on the site.
         onPress={confirm ? () => setConfirming(true) : start}
         testID={`panel-action-${row.action}`}
       />

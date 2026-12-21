@@ -4,6 +4,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 import { byTestId, fill, hasTestId, tap, visibleText, visit, wait } from './support/drive';
 import { device } from './support/fakes';
+import { pickLessonStartToday } from './support/planner';
 import { showHomeworkNumber } from './support/student';
 import { textOf } from './support/tree';
 
@@ -125,11 +126,11 @@ describe('teacher forms', () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons/new?studentId=usr_ilya' });
     await fill(app, '#lesson-new-title', 'Разбор линейных уравнений');
     await tap(app, '#lesson-new-duration-plus');
-    await tap(app, '#lesson-new-starts-at');
-    await tap(app, 'button:Сегодня');
-    await tap(app, 'button:Готово');
+    // Every lesson start needs a time (93-sync-lessons §2.5.3).
+    await pickLessonStartToday(app, '#lesson-new-starts-at');
     // No topic picker (site 01.12.2026): the topic is written in words in the comment for the AI.
-    await tap(app, '#lesson-new-speed-usr_ilya');
+    await tap(app, '#lesson-new-speed');
+    await tap(app, 'menuitem:9');
     await fill(app, '#lesson-new-note', 'Линейные уравнения, упор на задачи с дробями.');
     await tap(app, '#lesson-new-submit');
     expect(app.path()).toMatch(/^\/teacher\/lessons\/les_/);
@@ -168,14 +169,16 @@ describe('teacher forms', () => {
 
   it('composes a lesson by hand (no plan)', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons/new?studentId=usr_ilya' });
+    // One form for the AI pick and the manual choice (the site's `SoloLessonComposeForm`): the switch, then
+    // the one number grid of the platform (94 R18).
     await tap(app, 'radio:Выбрать вручную');
-    await tap(app, '#lesson-compose-submit'); // nothing chosen yet
-    await tap(app, '#lesson-compose-topic');
+    await tap(app, '#lesson-new-numbers-topic');
     await tap(app, 'menuitem:Линейные уравнения');
-    await tap(app, '#lesson-compose-number-112');
-    await tap(app, '#lesson-compose-number-118');
-    await tap(app, '#lesson-compose-duration-plus');
-    await tap(app, '#lesson-compose-submit');
+    await tap(app, '#lesson-new-numbers-number-112');
+    await tap(app, '#lesson-new-numbers-number-118');
+    await tap(app, '#lesson-new-duration-plus');
+    await pickLessonStartToday(app, '#lesson-new-starts-at');
+    await tap(app, '#lesson-new-submit');
     expect(app.path()).toMatch(/^\/teacher\/lessons\/les_/);
     await wait(app, 5_000, 'manual lesson board');
   });
@@ -186,9 +189,7 @@ describe('teacher forms', () => {
     await tap(app, '#lesson-participant-add-lp_les_live_artem');
     await tap(app, '#lesson-board-menu');
     const board = await visit({ as: ANNA, url: '/teacher/lessons/les_unscheduled' });
-    await tap(board, '#lesson-schedule-value');
-    await tap(board, 'button:Сегодня');
-    await tap(board, 'button:Готово');
+    await pickLessonStartToday(board, '#lesson-schedule-value');
     await tap(board, '#lesson-schedule-submit');
   });
 

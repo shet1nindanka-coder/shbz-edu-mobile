@@ -1,0 +1,241 @@
+// The board mock: pictures (`uploadImage` / `readImage`, the site's `addWhiteboardImage` / `readWhiteboardImage`,
+// 93-sync-whiteboard §3.6.2; 94 R7): the form, the size and the sniffed bytes, the lock, the page, the image caps,
+// the idempotent retry, taken ids, and reading a picture back (removed ones included).
+/// <reference path="../node_modules/@types/node/assert.d.ts" />
+/// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
+/// <reference path="../node_modules/@types/node/test.d.ts" />
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { ApiError } from "../src/api/errors";
+import type { BoardImageUpload } from "../src/api/types";
+import { WHITEBOARD_MAX_IMAGE_BYTES, WHITEBOARD_MAX_IMAGES, WHITEBOARD_LEADER_IMAGE_RESERVE, WHITEBOARD_MAX_IMAGES_PER_STUDENT } from "../src/domain/whiteboard";
+import type { MockDocumentRequest } from "../src/mock/assets";
+import type { MockBoardItem } from "../src/mock/store/schema";
+import type { TestMock } from "../src/mock/testing";
+import { ID, LIVE, LOGIN, as, boardMock, flush, record, strokeOp } from "./mock-board-support";
+
+async function rejectsWith(promise: Promise<unknown>, code: string, status?: number): Promise<void> {
+  await assert.rejects(promise, (error: unknown) => {
+    assert.ok(error instanceof ApiError, `expected an ApiError, got ${String(error)}`);
+    assert.equal(error.code, code);
+    if (status !== undefined) assert.equal(error.status, status);
+    return true;
+  });
+}
+
+/** The bytes the "device" reads for each picked URI. */
+const BYTES: Record<string, Uint8Array> = {
+  "file:///photo.jpg": new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0]),
+  "file:///scan.png": new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  "file:///fake.jpg": new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]),
+};
+
+function imagesMock(extra: { materializeDocument?: (request: MockDocumentRequest) => Promise<string> } = {}): TestMock {
+  return boardMock({ readUploadBytes: async (uri) => BYTES[uri] ?? null, ...extra });
+}
+
+function upload(id: string, overrides: Partial<BoardImageUpload> = {}, uri = "file:///photo.jpg"): BoardImageUpload {
+  return {
+    clientId: "c_upload",
+    id,
+    page: 0,
+    x: 40,
+    y: 50,
+    w: 300,
+    h: 200,
+    file: { uri, name: "photo.jpg", mimeType: "image/jpeg", size: 120_000 },
+    ...overrides,
+  };
+}
+
+function fillImages(mock: TestMock, authorId: string, count: number): void {
+  const rows: MockBoardItem[] = [];
+  for (let index = 0; index < count; index += 1) {
+    rows.push({
+      id: `wb_img_${authorId}_${index}`,
+      lessonId: LIVE,
+      page: 0,
+      kind: "IMAGE",
+      authorId,
+      data: { x: 0, y: 0, w: 10, h: 10 },
+      createdAt: mock.ctx.nowIso(),
+      deletedAt: mock.ctx.nowIso(),
+      sample: "photo3",
+      localUri: null,
+      imageMime: "image/jpeg",
+    });
+  }
+  mock.store.boardItems.insertMany(rows);
+}
+
+describe("uploadImage: the request", () => {
+  it("a JPEG and a PNG are stored with the sniffed type, published once, progress 0 … 100", async () => {
+    const mock = imagesMock();
+    await as(mock, LOGIN.artem);
+    const artem = record(mock, LIVE, "c_artem");
+    await flush();
+    artem.clear();
+    await as(mock, LOGIN.anna);
+    const progress: number[] = [];
+    const { item } = await mock.api.board.uploadImage(LIVE, upload("wb_anna_photo1"), { onProgress: (percent) => progress.push(percent) });
+    assert.deepEqual(item, { id: "wb_anna_photo1", page: 0, kind: "IMAGE", authorId: ID.anna, data: { x: 40, y: 50, w: 300, h: 200 }, createdAt: mock.ctx.nowIso() });
+    assert.equal(progress[0], 0);
+    assert.equal(progress.at(-1), 100);
+    assert.deepEqual(progress, [...progress].sort((left, right) => left - right));
+    // The declared type is ignored: the bytes say PNG.
+    const png = await mock.api.board.uploadImage(LIVE, upload("wb_anna_scan01", { file: { uri: "file:///scan.png", name: "scan.jpg", mimeType: "image/jpeg", size: 9000 } }));
+    assert.equal(mock.store.boardItems.get(png.item.id)?.imageMime, "image/png");
+    await flush();
+    const items = artem.of("items");
+    assert.equal(items.length, 2);
+    assert.equal(items[0]?.clientId, "c_upload");
+    assert.equal(items[0]?.actorId, ID.anna);
+    assert.deepEqual(items[0]?.items, [item]);
+    artem.unsubscribe();
+  });
+
+  it("an id, a page or a file missing from the form is 400 invalidData", async () => {
+    const mock = imagesMock();
+    await as(mock, LOGIN.anna);
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("short")), "invalidData", 400);
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_anna_page_x", { page: 30 })), "invalidData");
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_anna_page_x", { page: 0.5 })), "invalidData");
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_anna_nofile", { file: { uri: "", name: "x.jpg", mimeType: "image/jpeg", size: 10 } })), "invalidData");
+  });
+
+  it("the size, the geometry and the bytes are 400 boardBadImage", async () => {
+    const mock = imagesMock();
+    await as(mock, LOGIN.anna);
+    const file = upload("wb_anna_bad001").file;
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_anna_bad001", { file: { ...file, size: WHITEBOARD_MAX_IMAGE_BYTES + 1 } })), "boardBadImage", 400);
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_anna_bad001", { file: { ...file, size: 0 } })), "boardBadImage");
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_anna_bad001", { w: 4 })), "boardBadImage");
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_anna_bad001", { h: 20_001 })), "boardBadImage");
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_anna_bad001", { x: Number.NaN })), "boardBadImage");
+    // A PDF renamed to .jpg.
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_anna_bad001", {}, "file:///fake.jpg")), "boardBadImage");
+    assert.equal(mock.store.boardItems.has("wb_anna_bad001"), false);
+    // The full size is accepted.
+    await mock.api.board.uploadImage(LIVE, upload("wb_anna_big001", { file: { ...file, size: WHITEBOARD_MAX_IMAGE_BYTES } }));
+    assert.ok(mock.store.boardItems.has("wb_anna_big001"));
+  });
+
+  it("unreadable bytes fall back to the declared PNG / JPEG type", async () => {
+    const mock = imagesMock();
+    await as(mock, LOGIN.anna);
+    const { item } = await mock.api.board.uploadImage(LIVE, upload("wb_anna_unread", { file: { uri: "file:///unknown.png", name: "a.png", mimeType: "image/png", size: 100 } }, "file:///unknown.png"));
+    assert.equal(mock.store.boardItems.get(item.id)?.imageMime, "image/png");
+  });
+
+  it("an aborted upload writes nothing (an abort surfaces as the client's network error)", async () => {
+    const mock = imagesMock();
+    await as(mock, LOGIN.anna);
+    const controller = new AbortController();
+    controller.abort();
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_anna_abort1"), { signal: controller.signal }), "network");
+    assert.equal(mock.store.boardItems.has("wb_anna_abort1"), false);
+  });
+});
+
+describe("uploadImage: the write", () => {
+  it("a locked student is 403 boardLocked; a page past pageCount is 400 boardBadPage", async () => {
+    const mock = imagesMock();
+    await as(mock, LOGIN.artem);
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_artem_page2", { page: 2 })), "boardBadPage", 400);
+    await as(mock, LOGIN.anna);
+    await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "state", studentsLocked: true }] });
+    await as(mock, LOGIN.artem);
+    // The lock is checked before the page, as on the site.
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_artem_page2", { page: 2 })), "boardLocked", 403);
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_artem_lockd")), "boardLocked", 403);
+    await as(mock, LOGIN.igor);
+    await mock.api.board.uploadImage(LIVE, upload("wb_igor_locked", { page: 1 }));
+    assert.equal(mock.store.boardItems.get("wb_igor_locked")?.page, 1);
+  });
+
+  it("a retry of the same upload resolves with the stored item and publishes nothing; a foreign id is 409 boardIdTaken", async () => {
+    const mock = imagesMock();
+    await as(mock, LOGIN.anna);
+    const anna = record(mock, LIVE, "c_anna");
+    await flush();
+    anna.clear();
+    await as(mock, LOGIN.artem);
+    const first = await mock.api.board.uploadImage(LIVE, upload("wb_artem_photo"));
+    mock.clock.advance(1000);
+    const second = await mock.api.board.uploadImage(LIVE, upload("wb_artem_photo", { x: 999 }));
+    assert.deepEqual(second.item, first.item);
+    await flush();
+    assert.equal(anna.of("items").length, 1);
+    // Someone else's id, a stroke's id: taken.
+    await as(mock, LOGIN.polina);
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_artem_photo")), "boardIdTaken", 409);
+    await as(mock, LOGIN.artem);
+    await mock.api.board.applyOps(LIVE, { clientId: "c_artem", ops: [strokeOp("wb_artem_strk1")] });
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_artem_strk1")), "boardIdTaken");
+    anna.unsubscribe();
+  });
+
+  it("image caps count removed pictures: 15 per student, 45 for students, 60 for the board", async () => {
+    const mock = imagesMock();
+    await as(mock, LOGIN.artem);
+    fillImages(mock, ID.artem, WHITEBOARD_MAX_IMAGES_PER_STUDENT - 1);
+    await mock.api.board.uploadImage(LIVE, upload("wb_artem_img15"));
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_artem_img16")), "boardTooMany", 413);
+
+    // The fixture photo + 15 of Артём: students stop at 45 pictures in all.
+    const present = mock.store.boardItems.by("lessonId", LIVE).filter((row) => row.kind === "IMAGE").length;
+    fillImages(mock, ID.anna, WHITEBOARD_MAX_IMAGES - WHITEBOARD_LEADER_IMAGE_RESERVE - present - 1);
+    await as(mock, LOGIN.polina);
+    await mock.api.board.uploadImage(LIVE, upload("wb_polina_img1"));
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_polina_img2")), "boardTooMany");
+
+    await as(mock, LOGIN.anna);
+    fillImages(mock, ID.igor, WHITEBOARD_LEADER_IMAGE_RESERVE - 1);
+    await mock.api.board.uploadImage(LIVE, upload("wb_anna_img060"));
+    assert.equal(mock.store.boardItems.by("lessonId", LIVE).filter((row) => row.kind === "IMAGE").length, WHITEBOARD_MAX_IMAGES);
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_anna_img061")), "boardTooMany", 413);
+  });
+
+  it("uploads are limited by api:whiteboard-image", async () => {
+    const mock = imagesMock();
+    await as(mock, LOGIN.anna);
+    mock.api.controls.exhaust("api:whiteboard-image", ID.anna);
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_anna_limit1")), "rateLimited", 429);
+  });
+});
+
+describe("readImage", () => {
+  it("a fixture picture is materialised from its sample; an uploaded one is its own file", async () => {
+    const requests: MockDocumentRequest[] = [];
+    const mock = imagesMock({
+      materializeDocument: async (request) => {
+        requests.push(request);
+        return `file:///cache/${request.fileName}`;
+      },
+    });
+    await as(mock, LOGIN.artem);
+    assert.deepEqual(await mock.api.board.readImage(LIVE, "wb_live_photo"), { uri: "file:///cache/wb_live_photo.jpg", mimeType: "image/jpeg" });
+    assert.deepEqual(requests, [{ kind: "boardImage", sample: "photo3", mimeType: "image/jpeg", fileName: "wb_live_photo.jpg" }]);
+    await mock.api.board.uploadImage(LIVE, upload("wb_artem_scan1", { file: { uri: "file:///scan.png", name: "scan.png", mimeType: "image/png", size: 10 } }, "file:///scan.png"));
+    assert.deepEqual(await mock.api.board.readImage(LIVE, "wb_artem_scan1"), { uri: "file:///scan.png", mimeType: "image/png" });
+  });
+
+  it("a removed picture is still served (undo); a stroke or an unknown id is 404 boardImageNotFound", async () => {
+    const mock = imagesMock();
+    await as(mock, LOGIN.anna);
+    await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "remove", ids: ["wb_live_photo"] }] });
+    assert.equal((await mock.api.board.readImage(LIVE, "wb_live_photo")).mimeType, "image/jpeg");
+    await rejectsWith(mock.api.board.readImage(LIVE, "wb_live_derivation"), "boardImageNotFound", 404);
+    await rejectsWith(mock.api.board.readImage(LIVE, "wb_never_existed"), "boardImageNotFound", 404);
+  });
+
+  it("a picture of another lesson's board is not found through this lesson", async () => {
+    const mock = imagesMock();
+    await as(mock, LOGIN.anna);
+    await mock.api.board.getBoard("les_dasha_soon");
+    await mock.api.board.uploadImage("les_dasha_soon", upload("wb_dasha_photo"));
+    await rejectsWith(mock.api.board.readImage(LIVE, "wb_dasha_photo"), "boardImageNotFound");
+    assert.equal((await mock.api.board.readImage("les_dasha_soon", "wb_dasha_photo")).uri, "file:///photo.jpg");
+  });
+});

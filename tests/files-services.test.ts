@@ -260,6 +260,10 @@ test("iOS: a picked photo is reported only after the system picker has left the 
 test("the mock print version of a handout is a real HTML document", () => {
   assert.equal(MOCK_SAMPLE_MIME.printHtml, "text/html");
   assert.match(MOCK_PRINT_HTML.trimStart(), /^<!doctype html>/i);
+  // «занятие», never «урок» (owner 09.12.2026; 93-sync-lessons §7.2).
+  assert.match(MOCK_PRINT_HTML, /<title>Раздатка занятия<\/title>/);
+  assert.match(MOCK_PRINT_HTML, /<h1>Раздатка занятия<\/h1>/);
+  assert.doesNotMatch(MOCK_PRINT_HTML, /Раздатка урока/);
   assert.equal(isMockSampleKey("printHtml"), true);
   assert.equal(isMockSampleKey("pdfLong"), true);
   assert.equal(isMockSampleKey("toString"), false);

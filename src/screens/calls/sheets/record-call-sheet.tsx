@@ -19,15 +19,17 @@ export type RecordCallSheetProps = {
   /** The list is reloading after a saved call: the next record waits for the new state. */
   settling: boolean;
   onClose: () => void;
-  onSaved: (response: RecordCallResponse, target: RecordCallTarget) => void;
-  /** The student is gone (deleted, or moved to another teacher): the list must drop the row. */
+  /** The call is saved; the form spins until the returned promise settles (the list has the new state). */
+  onSaved: (response: RecordCallResponse, target: RecordCallTarget) => Promise<void> | void;
+  /** The student is gone (deleted): the list must drop the row. */
   onMissing: (message: string) => void;
 };
 
 /**
- * What a row of the list opens for a teacher (06 §1.4 "Call form", §3.10): the record form — outcome,
- * the comment only the teacher reads, Save in the sheet's footer — and the student's earlier calls under
- * it, without a caption. The form is emptied when the sheet has closed: a cancelled comment never comes back.
+ * What a row of the list opens for a teacher (06 §1.4 "Call form", §3.10; 93-sync-teacher-students §2.12): the
+ * record form — outcome, the day, the staff-only comment, Save in the sheet's footer — and the student's earlier
+ * calls under it, without a caption. After Save the sheet stays with its spinner until the list has the new
+ * state, then closes. The form is emptied when the sheet has closed: a cancelled comment never comes back.
  */
 export function RecordCallSheet({ target, student, settling, onClose, onSaved, onMissing }: RecordCallSheetProps) {
   const styles = useStyles();
@@ -56,7 +58,7 @@ export function RecordCallSheet({ target, student, settling, onClose, onSaved, o
           <RecordCallFields form={form} />
           {history ? (
             <View style={styles.history}>
-              <CallHistory key={history.studentId} student={history} showTeacher={false} />
+              <CallHistory key={history.studentId} student={history} />
             </View>
           ) : null}
         </View>

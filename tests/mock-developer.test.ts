@@ -11,6 +11,7 @@ import { ApiError } from "../src/api/errors";
 import type { AnyApiErrorCode } from "../src/api/errors";
 import type { AuditLog, JournalEntry, PanelAction, RealtimeEvent, SiteSettings } from "../src/api/types";
 import { AI_BUDGET_WINDOW_MS, LIMITS, PANEL_ACTIONS, RATE_LIMITS } from "../src/api/types";
+import { JOURNAL_SECTIONS, journalSectionOf } from "../src/domain/journal-query";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../src/domain/moscow-time";
 import { MOCK_COVERAGE } from "../src/mock";
 import { defaultSiteSettings } from "../src/mock/fixtures/journal";
@@ -72,6 +73,7 @@ async function developerMock(options: Parameters<typeof createTestMock>[0] = {})
 /** Journal rows with this action, oldest first. */
 const auditRows = (mock: TestMock, action: string): AuditLog[] => mock.store.auditLogs.filter((row) => row.action === action);
 const lastAudit = (mock: TestMock): AuditLog => mock.store.auditLogs.all().at(-1)!;
+const AVAILABILITY_LABEL = "Панель: проверка доступности";
 
 /** Every method of the member with a harmless argument — for the role checks. */
 function everyCall(mock: TestMock): [string, () => Promise<unknown>][] {
@@ -83,6 +85,7 @@ function everyCall(mock: TestMock): [string, () => Promise<unknown>][] {
     ["broadcast", () => api.broadcast({ title: "Привет", toAll: true })],
     ["getJournal", () => api.getJournal({})],
     ["exportJournal", () => api.exportJournal({}, "csv")],
+    ["getServerMonitor", () => api.getServerMonitor()],
   ];
 }
 
@@ -320,16 +323,31 @@ describe("developer.saveSettings", () => {
     assert.deepEqual(mock.store.settings, result.settings);
     assert.deepEqual((await mock.api.developer.getPanel()).settings, result.settings);
 
+    // The row says what changed (93-sync-developer C2): the site's diff, in the order of the settings.
+    const changes = "aiReasoningEffort: high → low; aiDailyLimit: 300 → 500; lessonIdleWarnMinutes: 8 → 12";
     const row = lastAudit(mock);
     assert.deepEqual(
       [row.category, row.action, row.outcome, row.actorId, row.actorName, row.actorRole, row.summary],
-      ["DATA", "developer.settings_saved", "ok", "usr_dev", "Разработчик ШБЗ", "DEVELOPER", RU.settingsSaved],
+      ["DATA", "developer.settings_saved", "ok", "usr_dev", "Разработчик ШБЗ", "DEVELOPER", `Изменены настройки: ${changes}`],
     );
-    assert.deepEqual(row.meta, { i18n: { key: "developer.settings_saved" } });
+    assert.deepEqual(row.meta, {
+      changes: [
+        { key: "aiReasoningEffort", from: "high", to: "low" },
+        { key: "aiDailyLimit", from: "300", to: "500" },
+        { key: "lessonIdleWarnMinutes", from: "8", to: "12" },
+      ],
+      i18n: { key: "developer.settings_changed", params: { changes } },
+    });
     assert.equal(row.createdAt, TEST_T0);
 
+    // Nothing changed: the response is the same, the row says so.
     mock.setLocale("en");
     assert.equal((await mock.api.developer.saveSettings({})).message, EN.settingsSaved);
+    const unchanged = lastAudit(mock);
+    assert.deepEqual(unchanged.meta, { changes: [], i18n: { key: "developer.settings_unchanged" } });
+    // The stored text is the school's (ru); the feed renders it in the reader's language.
+    assert.equal(unchanged.summary, "Настройки сохранены без изменений");
+    assert.equal((await mock.api.developer.getJournal({ days: 1 })).entries[0]!.summary, "Settings saved without changes");
   });
 
   it("clamps every integer to its range, floors fractions and keeps the boundaries", async () => {
@@ -454,9 +472,7 @@ describe("developer.runAction", () => {
 
   it("answers only { ok, message } for every action", async () => {
     const mock = await developerMock();
-    // SYNC-TODO(developer): the manual availability check is a stub until `src/domain/availability-check.ts` lands.
-    await rejects(mock.api.developer.runAction("check-availability"), "notImplemented", 501);
-    for (const action of PANEL_ACTIONS.filter((entry) => entry !== "check-availability")) {
+    for (const action of PANEL_ACTIONS) {
       const result = await mock.api.developer.runAction(action);
       assert.deepEqual(Object.keys(result).sort(), ["message", "ok"], action);
       assert.equal(result.ok, true, action);
@@ -503,6 +519,53 @@ describe("developer.runAction", () => {
       mock.ctx.jobs.schedule("availabilityCheck", AVAILABILITY_CHECK_REF, MINUTE_MS);
       assert.equal((await mock.api.developer.runAction("check-availability")).ok, false);
       assert.equal(mock.store.auditLogs.count(), before);
+    });
+
+    it("answers with the nodes by country and writes the row: ok only when the site is UP", async () => {
+      const mock = await developerMock();
+      const cases = [
+        ["up", true, "UP", "Сайт открылся с 20 из 20 узлов: Россия 10/10, за границей 10/10.", [20, 20, 10, 10, 10, 10]],
+        ["degraded", false, "DEGRADED", "Сайт открылся с 14 из 20 узлов: Россия 4/10, за границей 10/10.", [14, 20, 4, 10, 10, 10]],
+        ["down", false, "DOWN", "Сайт открылся с 6 из 20 узлов: Россия 1/10, за границей 5/10.", [6, 20, 1, 10, 5, 10]],
+      ] as const;
+      for (const [outcome, ok, status, message, [okCount, total, ruOk, ruTotal, abroadOk, abroadTotal]] of cases) {
+        mock.api.controls.set("availabilityOutcome", outcome);
+        const before = mock.store.auditLogs.count();
+        assert.deepEqual(await mock.api.developer.runAction("check-availability"), { ok, message }, outcome);
+        assert.equal(mock.store.auditLogs.count(), before + 1);
+        const row = lastAudit(mock);
+        assert.deepEqual(
+          [row.category, row.action, row.outcome, row.actorId, row.summary],
+          ["DATA", "developer.availability_check", ok ? "ok" : "failed", "usr_dev", message],
+          outcome,
+        );
+        assert.deepEqual(row.meta, {
+          status,
+          reportUrl: null,
+          i18n: { key: "developer.availability_check", params: { ok: okCount, total, ruOk, ruTotal, abroadOk, abroadTotal } },
+        });
+        // The manual check is the monitor's latest one.
+        const latest = (await mock.api.developer.getServerMonitor()).availability.latest;
+        assert.deepEqual([latest?.status, latest?.okCount, latest?.totalCount, latest?.at], [status, okCount, total, new Date(mock.clock.now()).toISOString()]);
+      }
+    });
+
+    it("writes a failed row with the reason when check-host gives no verdict", async () => {
+      const mock = await developerMock();
+      mock.api.controls.set("availabilityOutcome", "unknown");
+      const result = await mock.api.developer.runAction("check-availability");
+      assert.deepEqual(result, { ok: false, message: "Проверка не удалась: check-host не ответил" });
+      const row = lastAudit(mock);
+      assert.deepEqual([row.action, row.outcome, row.summary], ["developer.availability_check", "failed", result.message]);
+      assert.deepEqual(row.meta, { status: "UNKNOWN", i18n: { key: "developer.availability_check_failed", params: { reason: "check-host не ответил" } } });
+      assert.equal((await mock.api.developer.getServerMonitor()).availability.latest?.status, "UNKNOWN");
+    });
+
+    it("leaves no running check behind: a second check starts at once", async () => {
+      const mock = await developerMock();
+      await mock.api.developer.runAction("check-availability");
+      assert.deepEqual(mock.ctx.jobs.pending(AVAILABILITY_CHECK_REF, "availabilityCheck"), []);
+      assert.equal((await mock.api.developer.runAction("check-availability")).ok, true);
     });
   });
 
@@ -820,7 +883,9 @@ describe("developer.broadcast", () => {
     mock.clock.advance(5 * MINUTE_MS);
 
     const result = await mock.api.developer.broadcast({ title: "  Завтра занятия не будет  ", body: " Перенос на пятницу ", toAll: true, recipientIds: ["usr_anna"] });
-    assert.deepEqual(result, { ok: true, message: "Уведомление отправлено ученикам: 14.", count: 14 });
+    // The message names the notification (93-sync-developer C2: `broadcast_sent_titled`).
+    const sent = "Уведомление «Завтра занятия не будет» отправлено ученикам: 14.";
+    assert.deepEqual(result, { ok: true, message: sent, count: 14 });
 
     const rows = broadcasts(mock, "Завтра занятия не будет");
     assert.equal(rows.length, 14);
@@ -833,8 +898,15 @@ describe("developer.broadcast", () => {
     }
 
     const audit = lastAudit(mock);
-    assert.deepEqual([audit.category, audit.action, audit.outcome, audit.actorId, audit.summary], ["DATA", "developer.broadcast_sent", "ok", "usr_dev", "Уведомление отправлено ученикам: 14."]);
-    assert.deepEqual(audit.meta, { recipients: 14, toAll: true, title: "Завтра занятия не будет", i18n: { key: "developer.broadcast_sent", params: { count: 14 } } });
+    assert.deepEqual([audit.category, audit.action, audit.outcome, audit.actorId, audit.summary], ["DATA", "developer.broadcast_sent", "ok", "usr_dev", sent]);
+    assert.deepEqual(audit.meta, {
+      recipients: 14,
+      toAll: true,
+      title: "Завтра занятия не будет",
+      i18n: { key: "developer.broadcast_sent_titled", params: { count: 14, title: "Завтра занятия не будет" } },
+    });
+    // «Всем»: no list of names — the text already has the number.
+    assert.deepEqual([audit.targetType, audit.targetLabel], [null, null]);
 
     await settle();
     assert.deepEqual(events, []);
@@ -855,18 +927,33 @@ describe("developer.broadcast", () => {
     const mock = await developerMock();
     const unreadBefore = mock.store.notifications.count((row) => row.userId === "usr_ilya" && row.readAt === null);
     const result = await mock.api.developer.broadcast({ title: "Проверьте ДЗ", toAll: false, recipientIds: ["usr_ilya", " usr_maria ", "usr_ilya", "usr_anna", "usr_dev", "nobody", ""] });
-    assert.deepEqual(result, { ok: true, message: "Уведомление отправлено ученикам: 2.", count: 2 });
+    assert.deepEqual(result, { ok: true, message: "Уведомление «Проверьте ДЗ» отправлено ученикам: 2.", count: 2 });
     const rows = broadcasts(mock, "Проверьте ДЗ");
     assert.deepEqual(rows.map((row) => row.userId).sort(), ["usr_ilya", "usr_maria"]);
     // An empty body is stored as null.
     assert.deepEqual(rows.map((row) => row.body), [null, null]);
     assert.equal(mock.store.notifications.count((row) => row.userId === "usr_ilya" && row.readAt === null), unreadBefore + 1);
-    assert.deepEqual(lastAudit(mock).meta, { recipients: 2, toAll: false, title: "Проверьте ДЗ", i18n: { key: "developer.broadcast_sent", params: { count: 2 } } });
+    const picked = lastAudit(mock);
+    assert.deepEqual(picked.meta, {
+      recipients: 2,
+      toAll: false,
+      title: "Проверьте ДЗ",
+      i18n: { key: "developer.broadcast_sent_titled", params: { count: 2, title: "Проверьте ДЗ" } },
+    });
+    // Who got it is the row's object, so the journal's people search finds the send by a recipient's name.
+    assert.deepEqual([picked.targetType, picked.targetId, picked.targetLabel], ["User", null, "Илья Смирнов, Мария Волкова"]);
+    const found = await mock.api.developer.getJournal({ q: "Волкова" });
+    assert.ok(found.entries.some((entry) => entry.id === picked.id));
+
+    // More than five names are cut: «… +N» (`auditNamesLabel`).
+    const students = mock.store.users.by("role", "STUDENT").map((user) => user.id);
+    await mock.api.developer.broadcast({ title: "Семерым", toAll: false, recipientIds: students.slice(0, 7) });
+    assert.match(lastAudit(mock).targetLabel ?? "", /^([^,]+, ){4}[^,]+ \+2$/);
 
     // Only non-students selected: still a successful send to nobody, like the site.
     mock.setLocale("en");
     const nobody = await mock.api.developer.broadcast({ title: "Staff only", body: "   ", toAll: false, recipientIds: ["usr_anna", "usr_dev"] });
-    assert.deepEqual(nobody, { ok: true, message: "Notification sent to students: 0.", count: 0 });
+    assert.deepEqual(nobody, { ok: true, message: "Notification “Staff only” sent to students: 0.", count: 0 });
     assert.equal(broadcasts(mock, "Staff only").length, 0);
     assert.equal(lastAudit(mock).action, "developer.broadcast_sent");
   });
@@ -1034,6 +1121,51 @@ describe("developer.getJournal", () => {
     assert.ok(combined.entries.every((entry) => entry.summary === "Автопроверка не удалась" && entry.actorName === "Автопроверка" && entry.actorRole === null));
   });
 
+  it("filters by sections: OR of the picked ones, AND with the people search and the legacy filters (93-sync-developer C3)", async () => {
+    const mock = await developerMock();
+    const all = mock.store.auditLogs.all();
+    const ofSection = (row: AuditLog) => journalSectionOf(row);
+
+    // Every section of the seeded journal has rows, and the feed of one section is exactly its rows.
+    for (const section of JOURNAL_SECTIONS) {
+      const entries = await allEntries(mock, { days: 0, section: [section] });
+      assert.equal(entries.length, all.filter((row) => ofSection(row) === section).length, section);
+      assert.ok(entries.every((entry) => journalSectionOf(entry) === section), section);
+    }
+    for (const section of ["homework", "lessons", "accounts", "bank", "ai", "panel"] as const) {
+      assert.ok(all.some((row) => ofSection(row) === section), `seeded ${section}`);
+    }
+
+    // Two sections: their union, echoed in the site's order.
+    const both = await mock.api.developer.getJournal({ days: 0, section: ["ai", "homework"], show: 500 });
+    assert.deepEqual(both.filters.sections, ["homework", "ai"]);
+    assert.equal(both.total, all.filter((row) => ofSection(row) === "homework" || ofSection(row) === "ai").length);
+    // Unknown and repeated sections are dropped; nothing left is «all».
+    const loose = mock.api.developer.getJournal as (query: Record<string, unknown>) => ReturnType<typeof mock.api.developer.getJournal>;
+    assert.deepEqual((await loose({ days: 0, section: ["bank", "nope", "bank"] })).filters.sections, ["bank"]);
+    assert.equal((await loose({ days: 0, section: ["nope"] })).total, all.length);
+
+    // AND with the people search: Anna's rows of the lessons section only.
+    const annaLessons = await allEntries(mock, { days: 0, section: ["lessons"], q: "Петрова" });
+    assert.ok(annaLessons.length > 0);
+    assert.ok(annaLessons.every((entry) => journalSectionOf(entry) === "lessons"));
+    assert.ok(annaLessons.length < (await allEntries(mock, { days: 0, q: "Петрова" })).length);
+    // AND with the legacy category of an old link: the AI section holds no DATA row.
+    assert.equal((await mock.api.developer.getJournal({ days: 0, section: ["ai"], category: "DATA" })).total, 0);
+    assert.equal(
+      (await mock.api.developer.getJournal({ days: 0, section: ["panel"], category: "DATA" })).total,
+      all.filter((row) => ofSection(row) === "panel" && row.category === "DATA").length,
+    );
+  });
+
+  it("gives the rendered text as the summary and the object apart: no object in the summary (93-sync-developer C3)", async () => {
+    const mock = await developerMock();
+    mock.clock.advance(MINUTE_MS);
+    mock.ctx.audit.write({ category: "DATA", action: "test.object", targetType: "Topic", targetLabel: "Пробная тема" });
+    const [entry] = (await mock.api.developer.getJournal({ days: 1, action: "test.object" })).entries;
+    assert.deepEqual([entry!.summary, entry!.targetType, entry!.targetLabel], [null, "Topic", "Пробная тема"]);
+  });
+
   it("parses the period: 0 is all time, 0..365 floored, anything else is a week; the boundary row is included", async () => {
     const mock = await developerMock();
     const total = async (days: unknown) => (await (mock.api.developer.getJournal as (query: Record<string, unknown>) => ReturnType<typeof mock.api.developer.getJournal>)({ days })).total;
@@ -1114,7 +1246,7 @@ describe("developer.getJournal", () => {
     const lessonEnd = idOf((row) => row.action === "progress.status" && row.actorName === "Автозавершение занятия");
     assert.equal(pick(russian, lessonEnd).actorName, "Автозавершение занятия");
     assert.equal(pick(english, lessonEnd).actorName, "Lesson auto-finish");
-    // No template text for the row: the target label is the fallback.
+    // A classwork check is rendered by its template.
     const itemCheck = idOf((row) => row.action === "lesson_item.check");
     assert.match(pick(english, itemCheck).summary!, /^Classwork: problem \d+ — (correct|incorrect|unrecognised)$/);
 
@@ -1232,8 +1364,7 @@ describe("developer.getJournal", () => {
     const mock = await developerMock();
     mock.clock.advance(MINUTE_MS);
     await mock.api.developer.saveSettings({ aiDailyLimit: 310 });
-    // SYNC-TODO(developer): `check-availability` joins the list once the manual check is implemented.
-    for (const action of PANEL_ACTIONS.filter((entry) => entry !== "check-availability")) await mock.api.developer.runAction(action);
+    for (const action of PANEL_ACTIONS) await mock.api.developer.runAction(action);
     await mock.api.developer.broadcast({ title: "Всем привет", toAll: true });
 
     const { entries } = await mock.api.developer.getJournal({ days: 1, actor: "usr_dev", action: "developer." });
@@ -1246,13 +1377,66 @@ describe("developer.getJournal", () => {
         ["developer.ai_budget_reset", "Панель: сброс бюджета ИИ", "DATA"],
         ["developer.checks_unfrozen", "Панель: снятие зависших проверок", "DATA"],
         ["developer.caches_flushed", "Панель: сброс кэшей", "DATA"],
+        ["developer.availability_check", AVAILABILITY_LABEL, "DATA"],
         ["developer.telegram_test", "Панель: тестовое сообщение в Telegram", "DATA"],
         ["developer.broadcast_sent", "Панель: рассылка уведомлений", "DATA"],
       ],
     );
     assert.ok(entries.every((entry) => entry.actorName === "Разработчик ШБЗ" && entry.actorRole === "DEVELOPER" && entry.outcome === "ok"));
-    assert.equal(entries[0]!.summary, "Уведомление отправлено ученикам: 14.");
-    assert.deepEqual(entries[0]!.meta, { recipients: 14, toAll: true, title: "Всем привет", i18n: { key: "developer.broadcast_sent", params: { count: 14 } } });
+    assert.equal(entries[0]!.summary, "Уведомление «Всем привет» отправлено ученикам: 14.");
+    assert.deepEqual(entries[0]!.meta, {
+      recipients: 14,
+      toAll: true,
+      title: "Всем привет",
+      i18n: { key: "developer.broadcast_sent_titled", params: { count: 14, title: "Всем привет" } },
+    });
+  });
+});
+
+// ───────────────────────────── getServerMonitor ─────────────────────────────
+
+describe("developer.getServerMonitor (94 R24)", () => {
+  it("gives the day and the week as fixed buckets, the latest sample and the telegram state", async () => {
+    const mock = await developerMock();
+    const view = await mock.api.developer.getServerMonitor();
+    assert.deepEqual(Object.keys(view).sort(), ["availability", "incidents", "latest", "now", "periods", "telegram"]);
+    assert.equal(view.now, TEST_T0);
+    const { day, week } = view.periods;
+    for (const [period, series, slots] of [[day, 96, 144], [week, 84, 84]] as const) {
+      for (const key of ["cpu", "memory", "swap", "disk", "rss", "db", "eventLoop"] as const) assert.equal(period.series[key].length, series, key);
+      assert.equal(period.availability.length, slots);
+      assert.equal(period.to, TEST_T0);
+    }
+    assert.equal(Date.parse(day.to) - Date.parse(day.from), DAY_MS);
+    assert.equal(Date.parse(week.to) - Date.parse(week.from), 7 * DAY_MS);
+    // A sample every 5 minutes: the last day bucket has one, and the CPU stays a percentage.
+    assert.notEqual(day.series.cpu.at(-1), null);
+    assert.ok(day.series.cpu.every((value) => value === null || (value >= 0 && value <= 100)));
+    assert.ok(view.latest && view.latest.hostname.length > 0 && view.latest.at <= view.now);
+    assert.equal(view.latest.swapTotalMb, 0);
+    assert.deepEqual([view.telegram.configured, view.availability.enabled], [true, true]);
+    assert.ok(view.availability.latest !== null);
+  });
+
+  it("lists the week's incidents newest first, at most 30, with the scripted gap and restart", async () => {
+    const mock = await developerMock();
+    const { incidents, now } = await mock.api.developer.getServerMonitor();
+    assert.ok(incidents.length > 0 && incidents.length <= 30);
+    for (let index = 1; index < incidents.length; index += 1) assert.ok(incidents[index - 1]!.from >= incidents[index]!.from);
+    assert.ok(incidents.every((incident) => Date.parse(now) - Date.parse(incident.from) <= 7 * DAY_MS));
+    const kinds = new Set(incidents.map((incident) => incident.kind));
+    for (const kind of ["gap", "restart", "unreachable", "degraded"] as const) assert.ok(kinds.has(kind), kind);
+    const gap = incidents.find((incident) => incident.kind === "gap")!;
+    assert.ok(gap.to !== null && gap.to > gap.from);
+  });
+
+  it("follows the controls: the monitor off, Telegram not configured", async () => {
+    const mock = await developerMock();
+    mock.api.controls.set("availabilityEnabled", false);
+    mock.api.controls.set("telegramConfigured", false);
+    const view = await mock.api.developer.getServerMonitor();
+    assert.equal(view.availability.enabled, false);
+    assert.deepEqual([view.telegram.configured, view.telegram.routes], [false, []]);
   });
 });
 

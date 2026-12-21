@@ -1,21 +1,24 @@
+import type { UseQueryResult } from '@tanstack/react-query';
 import { View } from 'react-native';
 
-import type { DeveloperPanelData } from '@/api/types';
+import type { DeveloperPanelData, ServerMonitorView } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Card, Panel, Panels, Text } from '@/ui';
 
 import { BudgetsBlock } from './budgets-block';
 import { budgetRows, statSections, type StatTile } from './logic';
-import { StatBox } from './stat-box';
+import { ServerMonitorBlock } from './server-monitor-block';
+import { StatBox } from '@/components/stat-box';
 
 /**
- * Status tab (07 §1.9 as changed by 91-sync-developer C4–C5; the site's «Статус»): the four daily AI budgets,
- * then «Сейчас» (queues, live lessons, stale checks, AI cost) and «Платформа» (accounts, topics, files, the
- * last photo retention) as plain figures with the site's notes. Phone: cards one under another; tablet: the
- * figures in the left panel, the budgets in the right one.
+ * Status tab (07 §1.9 as changed by 91-sync-developer C4–C5 and 93-sync-developer C2; the site's «Статус»):
+ * first «Сервер» (the server monitor), then the four daily AI budgets, then «Сейчас» (queues, live lessons,
+ * stale checks, AI cost) and «Платформа» (accounts, topics, files, the last photo retention) as plain figures
+ * with the site's notes. Phone: blocks one under another; tablet: the server in the left panel, the budgets
+ * and the figures in the right one.
  */
-export function StatusTab({ data }: { data: DeveloperPanelData }) {
+export function StatusTab({ data, monitor }: { data: DeveloperPanelData; monitor: UseQueryResult<ServerMonitorView> }) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, locale, zone } = useI18n();
@@ -56,9 +59,12 @@ export function StatusTab({ data }: { data: DeveloperPanelData }) {
   if (theme.tablet) {
     return (
       <Panels testID="panel-status">
-        <Panel weight={3}>{figures}</Panel>
+        <Panel weight={3}>
+          <ServerMonitorBlock query={monitor} />
+        </Panel>
         <Panel weight={2}>
-          <BudgetsBlock budgets={budgets} />
+          {budgets.length > 0 ? <BudgetsBlock budgets={budgets} /> : null}
+          {figures}
         </Panel>
       </Panels>
     );
@@ -66,6 +72,7 @@ export function StatusTab({ data }: { data: DeveloperPanelData }) {
 
   return (
     <View style={styles.root} testID="panel-status">
+      <ServerMonitorBlock query={monitor} />
       {budgets.length > 0 ? (
         <Card>
           <BudgetsBlock budgets={budgets} />
@@ -80,7 +87,8 @@ const useStyles = makeStyles((t) => ({
   root: { gap: t.space.block },
   section: { gap: t.space.sm },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.md },
-  // Two columns on a phone, three in the tablet panel: the basis is below the column's share, the boxes grow.
-  tile: { flexBasis: t.tablet ? '30%' : '46%', flexGrow: 1, minWidth: 0 },
+  // Two columns, on a phone and in the tablet's narrower right panel (the server takes the wider one): the
+  // basis is below the column's share, the boxes grow.
+  tile: { flexBasis: '46%', flexGrow: 1, minWidth: 0 },
   tileWide: { flexBasis: '100%' },
 }));

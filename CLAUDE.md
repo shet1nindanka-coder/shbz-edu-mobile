@@ -100,7 +100,8 @@ src/components/     Shared composites and hooks used by several areas: math (Mat
                     `list-toolbar/logic`), month-calendar (MonthCalendar — the month of every «Расписание»; each
                     area builds its own weeks), lesson-number-picker (the one number grid of the platform),
                     number-select-card, stable-list (useStableOrder / useStableGroups — rows do not jump),
-                    schedule-refresh (useScheduleChangeRefresh). A helper that two areas need goes here (or to
+                    schedule-refresh (useScheduleChangeRefresh), stat-box (StatBox — the plain figure of the
+                    dev panel and the statistics). A helper that two areas need goes here (or to
                     src/domain / src/services), never into one area's folder. Exception: photo-crop belongs to
                     the student area (94 R19).
 src/services/       Device services: session (secure storage), preferences, biometrics, notifications,

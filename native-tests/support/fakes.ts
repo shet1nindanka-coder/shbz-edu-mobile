@@ -39,6 +39,8 @@ type DeviceState = {
   };
   /** What the next camera / gallery / document picker call answers; null = the user cancelled. */
   picker: { nextAssets: PickedAsset[] | null; cameraPermission: boolean; libraryPermission: boolean };
+  /** The Android system date / time dialogs: the user backs out (`dismiss`) or presses OK on what is shown. */
+  dateDialogs: 'dismiss' | 'accept';
   clipboard: string;
   appState: 'active' | 'background' | 'inactive';
   appStateListeners: Set<(state: string) => void>;
@@ -59,6 +61,7 @@ function freshState(): DeviceState {
     network: { type: 'WIFI', isConnected: true, isInternetReachable: true },
     notifications: { status: 'undetermined', scheduled: [], channels: [], presented: [], exactAlarm: 'granted', exactAlarmAfterRequest: 'granted' },
     picker: { nextAssets: null, cameraPermission: true, libraryPermission: true },
+    dateDialogs: 'dismiss',
     clipboard: '',
     appState: 'active',
     appStateListeners: new Set(),
@@ -269,10 +272,14 @@ function pickedImages(): unknown {
 /** React Native TurboModules of community packages that have no jest support of their own. */
 export function turboModuleFakes(): Record<string, Record<string, unknown>> {
   const dismissed = { action: 'dismissedAction' };
+  // OK on the value the dialog opened with (`device().dateDialogs = 'accept'`).
+  const answer = (action: string) => (options: unknown) =>
+    device().dateDialogs === 'accept' ? { action, timestamp: (options as { value: number }).value, utcOffset: 0 } : dismissed;
   return {
-    // @react-native-community/datetimepicker (Android dialogs): the dialog opens and the user dismisses it.
-    RNCDatePicker: { open: record('RNCDatePicker.open', () => dismissed), dismiss: record('RNCDatePicker.dismiss', () => true) },
-    RNCTimePicker: { open: record('RNCTimePicker.open', () => dismissed), dismiss: record('RNCTimePicker.dismiss', () => true) },
+    // @react-native-community/datetimepicker (Android dialogs): the dialog opens and the user dismisses it, or
+    // accepts what it shows.
+    RNCDatePicker: { open: record('RNCDatePicker.open', answer('dateSetAction')), dismiss: record('RNCDatePicker.dismiss', () => true) },
+    RNCTimePicker: { open: record('RNCTimePicker.open', answer('timeSetAction')), dismiss: record('RNCTimePicker.dismiss', () => true) },
     RNCMaterialDatePicker: { open: record('RNCMaterialDatePicker.open', () => dismissed), dismiss: async () => true },
     // react-native-webview: the JS component is real and renders the `RNCWebView` host view.
     RNCWebViewModule: {
@@ -282,6 +289,17 @@ export function turboModuleFakes(): Record<string, Record<string, unknown>> {
     RNCMaterialTimePicker: { open: record('RNCMaterialTimePicker.open', () => dismissed), dismiss: async () => true },
     // React Native's own `Share` on Android (a core module every phone has; RN's jest setup leaves it out).
     ShareModule: { getConstants: () => ({}), share: record('Share.share', () => ({ action: 'sharedAction' })) },
+    // The image loader as React Native calls it now: `getSize(uri)` resolves (jest-expo's mock takes a callback
+    // that RN no longer passes). iOS reads `[width, height]`, Android `{ width, height }`: one value serves both.
+    ImageLoader: {
+      getConstants: () => ({}),
+      getSize: async () => Object.assign([320, 240], { width: 320, height: 240 }),
+      getSizeWithHeaders: async () => ({ width: 320, height: 240 }),
+      prefetchImage: async () => true,
+      prefetchImageWithMetadata: async () => true,
+      queryCache: async () => ({}),
+      abortRequest: () => undefined,
+    },
   };
 }
 

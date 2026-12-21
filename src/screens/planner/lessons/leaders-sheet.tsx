@@ -23,7 +23,7 @@ export type LeadersSheetProps = {
 const MAX_LEADERS = 10;
 
 /**
- * «Управление уроком» of the developer (the site's `LessonManageSection`, 92 R8): the leaders of the lesson —
+ * «Управление занятием» of the developer (the site's `LessonManageSection`, 92 R8): the leaders of the lesson —
  * the first one is the primary («основной»), every leader has the same rights on the board. A teacher is added
  * from the list of all teachers, removed with the cross; each change is saved at once with the whole list. A
  * lesson left without a leader after a teacher was deleted is handed over here.

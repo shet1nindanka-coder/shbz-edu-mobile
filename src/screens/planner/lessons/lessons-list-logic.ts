@@ -1,4 +1,4 @@
-// Pure rules of the lessons list (docs/spec/05-teacher-lessons-plans.md §1.1): which section a lesson
+// Pure rules of the lessons list (docs/spec/05-teacher-lessons-plans.md §1.1, 93-sync-lessons §2.4): which section a lesson
 // belongs to and in which order. No React, no RN imports — unit-tested in tests/planner-lessons.test.ts.
 import type { DerivedLessonStatus, LessonListItem } from '@/api/types';
 import { deriveLessonStatus } from '@/domain/lesson-status';
@@ -6,7 +6,7 @@ import { toEpochMs } from '@/domain/moscow-time';
 import { DEVICE_ZONE, zonedDayKey, type DisplayZone } from '@/domain/time-zone';
 import { format } from '@/lib/i18n';
 
-export type LessonSectionKey = 'today' | 'upcoming' | 'past';
+export type LessonSectionKey = 'untimed' | 'today' | 'upcoming' | 'past';
 
 export type LessonSection = { key: LessonSectionKey; lessons: LessonListItem[] };
 
@@ -15,19 +15,27 @@ export function lessonDateOf(lesson: Pick<LessonListItem, 'startsAt' | 'createdA
   return lesson.startsAt ?? lesson.createdAt;
 }
 
+/** A lesson that waits for its time («Без времени»): no start and not finished (93-sync-lessons §2.4). */
+export function isUntimedLesson(lesson: Pick<LessonListItem, 'startsAt' | 'status'>): boolean {
+  return !lesson.startsAt && lesson.status !== 'FINISHED';
+}
+
 /**
- * Today (same calendar day of the device zone as `now`, ascending) → Upcoming (not today, not finished, ascending) →
- * Past (not today, finished, descending). Empty sections are dropped. An unscheduled, never-finished
- * lesson created last week therefore sits in "Upcoming" — as on the site.
+ * The site's sections, empty ones dropped (93-sync-lessons §2.4): «Без времени» (no start, not finished,
+ * newest first) → «Сегодня» (the rest whose day in the device zone — the start, else the creation — is
+ * today, ascending) → «Ближайшие» (not today, not finished, ascending) → «Прошедшие» (not today, finished,
+ * descending). A finished lesson without a time is placed by its creation day.
  */
 export function groupLessons(lessons: readonly LessonListItem[], now: number, zone: DisplayZone = DEVICE_ZONE): LessonSection[] {
   const todayKey = zonedDayKey(now, zone);
+  const untimed: LessonListItem[] = [];
   const today: LessonListItem[] = [];
   const upcoming: LessonListItem[] = [];
   const past: LessonListItem[] = [];
 
   for (const lesson of lessons) {
-    if (zonedDayKey(lessonDateOf(lesson), zone) === todayKey) today.push(lesson);
+    if (isUntimedLesson(lesson)) untimed.push(lesson);
+    else if (zonedDayKey(lessonDateOf(lesson), zone) === todayKey) today.push(lesson);
     else if (lesson.status === 'FINISHED') past.push(lesson);
     else upcoming.push(lesson);
   }
@@ -35,11 +43,13 @@ export function groupLessons(lessons: readonly LessonListItem[], now: number, zo
   const ascending = (left: LessonListItem, right: LessonListItem) =>
     toEpochMs(lessonDateOf(left)) - toEpochMs(lessonDateOf(right)) || left.id.localeCompare(right.id);
 
+  untimed.sort((left, right) => toEpochMs(right.createdAt) - toEpochMs(left.createdAt) || left.id.localeCompare(right.id));
   today.sort(ascending);
   upcoming.sort(ascending);
   past.sort((left, right) => ascending(right, left));
 
   const sections: LessonSection[] = [
+    { key: 'untimed', lessons: untimed },
     { key: 'today', lessons: today },
     { key: 'upcoming', lessons: upcoming },
     { key: 'past', lessons: past },
@@ -59,15 +69,14 @@ export function lessonAudience(lesson: Pick<LessonListItem, 'soloStudentName' | 
 export type LessonChips = {
   /** Participants whose plan failed; `null` = no chip. */
   errors: number | null;
-  /** «подбор идёт {ready} / {total}»: shown while not every participant is ready (failed ones included). */
+  /** «подбор идёт {ready} / {total}»: only while a pick is still running (`pendingCount > 0`, 93-sync-lessons §1.9). */
   selecting: { ready: number; total: number } | null;
 };
 
-export function lessonChips(lesson: Pick<LessonListItem, 'failedCount' | 'readyCount' | 'participantsCount'>): LessonChips {
+export function lessonChips(lesson: Pick<LessonListItem, 'failedCount' | 'readyCount' | 'participantsCount' | 'pendingCount'>): LessonChips {
   return {
     errors: lesson.failedCount > 0 ? lesson.failedCount : null,
-    selecting:
-      lesson.readyCount < lesson.participantsCount ? { ready: lesson.readyCount, total: lesson.participantsCount } : null,
+    selecting: lesson.pendingCount > 0 ? { ready: lesson.readyCount, total: lesson.participantsCount } : null,
   };
 }
 

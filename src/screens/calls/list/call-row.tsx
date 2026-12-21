@@ -7,7 +7,7 @@ import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Avatar, Chip, ListRow, accessibilityLabelOf, useTextScale } from '@/ui';
 
-import { attentionChip, callMetaLine, callRowCaption } from '../logic';
+import { attentionChip, callMetaLine, callRowCaption, reminderStateLabel } from '../logic';
 
 export type CallRowProps = {
   student: ParentCallStudentOverview;
@@ -71,9 +71,9 @@ export function CallRow({ student, canRecord, highlighted, selected, divider, on
         selected={selected}
         divider={divider}
         onPress={onPress ? () => onPress(student) : undefined}
-        // The ear gets the site's label of the state and its whole meta line; the eye has the chip, the
-        // days and the history behind the row.
-        accessibilityLabel={accessibilityLabelOf([action, chip?.full, callMetaLine(student, t, locale, zone)])}
+        // The ear gets the site's label of the state («Звонка ещё не было» included) and its whole meta line;
+        // the eye has the chip, the days and the history behind the row.
+        accessibilityLabel={accessibilityLabelOf([action, reminderStateLabel(student.reminder, t), callMetaLine(student, t, locale, zone)])}
         testID={canRecord ? `call-record-${id}` : `call-history-${id}`}
       />
     </View>

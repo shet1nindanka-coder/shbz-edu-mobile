@@ -1,8 +1,10 @@
-import type { AccountStudentRow } from '@/api/types';
-import { studentRowDetails } from '@/domain/student-row-details';
-import { useI18n } from '@/i18n';
+import { View } from 'react-native';
 
-import { AccountRow } from './account-row';
+import type { AccountStudentRow } from '@/api/types';
+import { studentRowDetailParts } from '@/domain/student-row-details';
+import { format, useI18n } from '@/i18n';
+import { makeStyles, useTheme } from '@/theme';
+import { Avatar, IconButton, ListRow } from '@/ui';
 
 export type StudentRowProps = {
   student: AccountStudentRow;
@@ -10,28 +12,57 @@ export type StudentRowProps = {
   now: number;
   /** Hairline under the row; off on the last row of the card. */
   divider: boolean;
-  /** Tap: login, reset password, delete. */
+  /** Tap on the row: the student's card. */
   onPress: (student: AccountStudentRow) => void;
+  /** The star: add to / remove from the developer's favorites. */
+  onToggleFavorite: (student: AccountStudentRow) => void;
 };
 
 /**
- * A student of the accounts list (91-sync-developer C1): the name and the site's details line — «ДЗ до 7
- * дек. · занимался вчера» in the device zone. Students are shared: there is no owner teacher to show.
+ * A student of the accounts list (93-sync-developer C4, 94 R5; the teacher's students row pattern): the
+ * avatar, the name, ONE muted caption — the first part of the shared details line («занятие сегодня в 17:00»,
+ * else the homework, the unsolved count, the activity; device zone) — and on the right the star of the
+ * developer's favorites. The whole row opens the student's card (login, password reset and deletion live in
+ * its «⋯»); the star toggles at once. A screen reader hears the login and the whole line.
  */
-export function StudentRow({ student, now, divider, onPress }: StudentRowProps) {
-  const { dict, m, locale, zone } = useI18n();
-  const details = studentRowDetails(student, student.name, now, locale, dict.students.row, zone);
-  const spoken = [student.name, `${dict.students.studentsManager.loginLabel}: ${student.email}`, details || null];
+export function StudentRow({ student, now, divider, onPress, onToggleFavorite }: StudentRowProps) {
+  const styles = useStyles();
+  const theme = useTheme();
+  const { dict, locale, zone } = useI18n();
+  const parts = studentRowDetailParts(student, student.name, now, locale, dict.students.row, zone);
+  const spoken = [student.name, `${dict.students.studentsManager.loginLabel}: ${student.email}`, parts.join(' · ') || null];
 
+  // The star lies over the row, not inside it: a button in a button is invalid on the web, and a screen
+  // reader reaches the two as separate controls. The row keeps an empty slot of the star's size on the right.
   return (
-    <AccountRow
-      name={student.name}
-      caption={details || undefined}
-      divider={divider}
-      accessibilityLabel={spoken.filter(Boolean).join('. ')}
-      accessibilityHint={m.accounts.row.studentActions}
-      onPress={() => onPress(student)}
-      testID={`account-student-${student.id}`}
-    />
+    <View>
+      <ListRow
+        left={<Avatar name={student.name} tone="neutral" />}
+        title={student.name}
+        subtitle={parts[0]}
+        right={<View style={styles.starSlot} />}
+        divider={divider}
+        accessibilityLabel={spoken.filter(Boolean).join('. ')}
+        accessibilityHint={dict.students.list.viewProgress}
+        onPress={() => onPress(student)}
+        testID={`account-student-${student.id}`}
+      />
+      {/* The row's own side padding (`ListRow` default inset) is where the slot ends. */}
+      <View style={[styles.star, { right: theme.space.card }]} pointerEvents="box-none">
+        <IconButton
+          icon="star"
+          variant="ghost"
+          tint={student.favorite ? theme.colors.yellowSolid : theme.colors.textMuted}
+          accessibilityLabel={format(student.favorite ? dict.students.favorites.remove : dict.students.favorites.add, { name: student.name })}
+          onPress={() => onToggleFavorite(student)}
+          testID={`account-favorite-${student.id}`}
+        />
+      </View>
+    </View>
   );
 }
+
+const useStyles = makeStyles((t) => ({
+  starSlot: { width: t.sizes.iconCircle, height: t.sizes.iconCircle },
+  star: { position: 'absolute', top: 0, bottom: 0, justifyContent: 'center' },
+}));

@@ -5,7 +5,7 @@ import { View } from 'react-native';
 import { qk, useApi } from '@/api';
 import type { AiProfileRequest } from '@/api/types';
 import { useI18n } from '@/i18n';
-import { Hint } from '@/providers';
+import { Hint, useHintsEnabled } from '@/providers';
 import { makeStyles } from '@/theme';
 import { Card, Select, Text, TextField } from '@/ui';
 
@@ -32,6 +32,7 @@ export function AboutProfileEditor({ studentId, speed, aiNote }: AboutProfileEdi
   const api = useApi();
   const queryClient = useQueryClient();
   const { dict, m } = useI18n();
+  const hintsOn = useHintsEnabled();
   const t = dict.students.aiProfile;
   const common = dict.planner.common;
   const about = dict.students.about.notes;
@@ -90,6 +91,8 @@ export function AboutProfileEditor({ studentId, speed, aiNote }: AboutProfileEdi
           placeholder={t.speedNotSet}
           closeLabel={m.common.actions.close}
           size="sm"
+          // The site's tooltip of the speed label (17.12, a ui-hint): hidden with hints off.
+          helper={hintsOn ? dict.planner.lessonCreateForm.speedHint : undefined}
           onChange={(next) => {
             setCurrentSpeed(next);
             send(next, note);

@@ -3,9 +3,12 @@
  * the audit journal (docs/spec/07-developer-content.md §1.9 – §1.10, §3.13 – §3.14, §4.5 – §4.6;
  * 00 §1.4.9, §2.12; 90-addendum-3 §5 – §6, §10.2).
  *
- * The five methods are developer-only (`403 developerRightsRequired` for a teacher or a student) and have
+ * The seven methods are developer-only (`403 developerRightsRequired` for a teacher or a student) and have
  * no rate limit on the site. A panel action that "fails" is a normal answer with `ok: false`: `ok` is data
- * here, and `message` is the audit template rendered for the request language.
+ * here, and `message` is the audit template rendered for the request language. The December sync
+ * (93-sync-developer C2, C3, §3.3.2): the server monitor (`getServerMonitor`, simulated by
+ * `rules/server-monitor.ts`), the availability check and the Telegram test, the settings diff in the journal,
+ * the titled broadcast row with its recipients, and the journal's sections.
  */
 import type { DeveloperApi } from "@/api/client";
 import type {
@@ -27,19 +30,23 @@ import type {
 } from "@/api/types";
 import { AI_BUDGETS, AI_BUDGET_KEY_BY_SCOPE, AI_BUDGET_WINDOW_MS, LIMITS, PANEL_ACTIONS, REASONING_EFFORTS, aiBudgetLimit } from "@/api/types";
 import { normalizeModelName } from "@/domain/ai-pricing";
+import { auditNamesLabel } from "@/domain/audit-target";
 import { auditActorNameFor, auditSummaryFor, renderAuditText, type AuditText } from "@/domain/audit-text";
 import { JOURNAL_EXPORT_MAX_ROWS, buildJournalCsv, buildJournalJson, journalExportFileName, plannerMetaOf, type JournalExportRow } from "@/domain/journal-export";
 import { journalWhere, nextJournalShow, parseJournalFilters, parseJournalShow, type JournalFilters } from "@/domain/journal-query";
 import { deriveLessonStatus } from "@/domain/lesson-status";
 import { formatInZone } from "@/domain/dates";
+import { format } from "@/lib/i18n";
 import { DAY_MS, MINUTE_MS } from "@/domain/moscow-time";
 import { DEVICE_ZONE } from "@/domain/time-zone";
+import { diffSiteSettings, formatSettingChanges } from "@/domain/site-settings-diff";
 import { matchesUserSearch } from "@/domain/student-list";
 
 import type { MockContext } from "../context";
 import { defaultSiteSettings } from "../fixtures/journal";
 import { AVAILABILITY_CHECK_REF } from "../rules/jobs";
 import { AI_BUDGET_IDENTIFIER } from "../rules/rate-limit";
+import { AVAILABILITY_NO_ANSWER, buildServerMonitorView, mockAvailabilityCheck, withManualCheck } from "../rules/server-monitor";
 
 // ───────────────────────────── constants of the site ─────────────────────────────
 
@@ -59,6 +66,9 @@ export const MOCK_AI_PING_MS = 640;
 export const MOCK_SHORTLIST_PING_MS = 410;
 
 type Developer = { id: string; name: string; role: UserRole };
+
+/** Job kind of the panel's manual availability check (`rules/jobs.ts`; one at a time for the whole site). */
+const AVAILABILITY_JOB = "availabilityCheck";
 
 // ───────────────────────────── settings (07 §4.5) ─────────────────────────────
 
@@ -188,17 +198,19 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
 
   /** Writes the journal row and answers with the same template (`auditReturn`). */
   const auditReturn = (
-    developer: Developer,
+    developer: Developer | null,
     action: string,
     ok: boolean,
     text: AuditText,
-    options: { category?: AuditCategory; meta?: Record<string, unknown> } = {},
+    options: { category?: AuditCategory; meta?: Record<string, unknown>; target?: { type: string; label: string | null } } = {},
   ): PanelActionResult => {
     ctx.audit.write({
       category: options.category ?? "DATA",
       action,
       outcome: ok ? "ok" : "failed",
       actor: developer,
+      targetType: options.target?.type ?? null,
+      targetLabel: options.target?.label ?? null,
       text,
       meta: options.meta ?? null,
     });
@@ -416,17 +428,74 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
     return auditReturn(developer, "developer.telegram_test", true, { key: `developer.telegram_test_${route}` }, { meta: { route } });
   };
 
-  /** `checkAvailabilityAction`: the two refusals without a journal row; the check itself is the developer area's. */
-  const checkAvailability = async (_developer: Developer): Promise<PanelActionResult> => {
+  /**
+   * The end of a manual availability check (`checkAvailabilityNowAction` after `runAvailabilityCheck`): the node
+   * outcomes of the control `availabilityOutcome`, classified like the site's, stored as a manual check of the
+   * monitor and written to the journal. A verdict UNKNOWN is a failed row with the site's reason.
+   */
+  const finishAvailabilityCheck = (developer: Developer | null): PanelActionResult => {
+    const now = ctx.now();
+    const check = mockAvailabilityCheck(store.controls.availabilityOutcome, now, true);
+    store.patchMonitor({ checks: withManualCheck(store.monitor, check, now) });
+    if (check.status === "UNKNOWN") {
+      return auditReturn(
+        developer,
+        "developer.availability_check",
+        false,
+        { key: "developer.availability_check_failed", params: { reason: check.error ?? AVAILABILITY_NO_ANSWER } },
+        { meta: { status: check.status } },
+      );
+    }
+    return auditReturn(
+      developer,
+      "developer.availability_check",
+      check.status === "UP",
+      {
+        key: "developer.availability_check",
+        params: {
+          ok: check.okCount,
+          total: check.totalCount,
+          ruOk: check.ruOk,
+          ruTotal: check.ruTotal,
+          abroadOk: check.abroadOk,
+          abroadTotal: check.abroadTotal,
+        },
+      },
+      // [MOBILE] `reportUrl` is always null: the app never talks to check-host.
+      { meta: { status: check.status, reportUrl: check.reportUrl } },
+    );
+  };
+
+  /** Results of checks a later call's job run finished while their own call was still waiting (see below). */
+  const finishedChecks = new Map<string, PanelActionResult>();
+  // A check whose call is gone (the app was closed while it ran) still ends at its due time, with its row.
+  ctx.jobs.handle(AVAILABILITY_JOB, (job) => {
+    const actorId = typeof job.payload.actorId === "string" ? job.payload.actorId : null;
+    const actor = actorId ? (q.user(actorId) ?? null) : null;
+    finishedChecks.set(job.id, finishAvailabilityCheck(actor));
+  });
+
+  /**
+   * `checkAvailabilityNowAction` (93-sync-developer §3.3.2): switched off and «already running» answer without a
+   * journal row; otherwise the check takes `availabilityCheckMs` on the mock clock (the site's ~30 s, shortened).
+   * The running check is an `availabilityCheck` job — the «busy» marker of every other call. With the simulated
+   * latency off (tests) it ends at once, like the Telegram test.
+   */
+  const checkAvailability = async (developer: Developer): Promise<PanelActionResult> => {
     if (!store.controls.availabilityEnabled) return panelResult(false, { key: "developer.availability_disabled" });
-    if (ctx.jobs.pending(AVAILABILITY_CHECK_REF, "availabilityCheck").length > 0) {
+    if (ctx.jobs.pending(AVAILABILITY_CHECK_REF, AVAILABILITY_JOB).length > 0) {
       return panelResult(false, { key: "developer.availability_busy" });
     }
-    // SYNC-TODO(developer): the manual check of 93-sync-developer §3.3.2 — schedule the `availabilityCheck` job
-    // (refId AVAILABILITY_CHECK_REF) for `ctx.timings.availabilityCheckMs`, build the node outcomes from the
-    // control `availabilityOutcome`, classify with `src/domain/availability-check.ts`, append to
-    // `store.monitor.checks` (`manual: true`) and write the `developer.availability_check` row.
-    throw ctx.errors.notImplemented("developer.runAction(check-availability)");
+    const job = ctx.jobs.schedule(AVAILABILITY_JOB, AVAILABILITY_CHECK_REF, ctx.timings.availabilityCheckMs, { actorId: developer.id });
+    if (store.controls.latency.maxMs > 0) await ctx.clock.sleep(ctx.timings.availabilityCheckMs);
+    // Another call may have run the due job meanwhile (every call runs due jobs first): its result is this one.
+    const finished = finishedChecks.get(job.id);
+    if (finished) {
+      finishedChecks.delete(job.id);
+      return finished;
+    }
+    ctx.jobs.cancel(AVAILABILITY_CHECK_REF, AVAILABILITY_JOB);
+    return finishAvailabilityCheck(developer);
   };
 
   const ACTIONS: Record<PanelAction, (developer: Developer) => PanelActionResult | Promise<PanelActionResult>> = {
@@ -448,7 +517,8 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
     const student = event ? q.user(event.studentId) : undefined;
     const number = event ? q.number(event.homeworkNumberId) : undefined;
     const topic = number ? q.topic(number.topicId) : undefined;
-    const progressTarget = student && number && topic ? `${student.name} · № ${number.number} · ${topic.title}` : null;
+    const progressTarget =
+      student && number && topic ? `${student.name} · ${format(ctx.dict().common.numberSign, { n: number.number })} · ${topic.title}` : null;
 
     let progressRef: JournalEntry["progressRef"] = null;
     if (isProgress) {
@@ -477,7 +547,8 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
       targetType: row.targetType,
       targetLabel: row.targetLabel,
       progressTarget,
-      summary: auditSummaryFor(row, locale) ?? row.targetLabel ?? null,
+      // The rendered text only: the client joins the target in (`journalSubline`, 93-sync-developer R6).
+      summary: auditSummaryFor(row, locale),
       progressRef,
       meta: cloneMeta(row.meta),
       error: row.error,
@@ -518,9 +589,12 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
   return {
     async getServerMonitor() {
       auth.requireDeveloper();
-      // SYNC-TODO(developer): built by `src/mock/rules/server-monitor.ts` (93-sync-developer §3.3.3) from
-      // `store.monitor` and the controls `availabilityEnabled` / `telegramConfigured`.
-      throw ctx.errors.notImplemented("developer.getServerMonitor");
+      return buildServerMonitorView({
+        now: ctx.now(),
+        monitor: store.monitor,
+        availabilityEnabled: store.controls.availabilityEnabled,
+        telegramConfigured: store.controls.telegramConfigured,
+      });
     },
 
     async getPanel() {
@@ -537,10 +611,21 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
     async saveSettings(values) {
       const developer = auth.requireDeveloper();
       // "The default of the key" is the env default on the site; the mock's environment is the seeded defaults.
-      const next = applySettingsPatch(ctx.settings(), defaultSiteSettings(), values);
+      const before = { ...ctx.settings() };
+      const next = applySettingsPatch(before, defaultSiteSettings(), values);
       // Saving always writes all 25 keys. `500 saveFailed` (a missing `SiteSetting` table) cannot happen here.
       store.patchSettings(next);
-      const result = auditReturn(developer, "developer.settings_saved", true, { key: "developer.settings_saved" });
+      // The journal row says what changed («aiModel: a → b»); the developer gets the panel's usual answer.
+      const changes = diffSiteSettings<Record<string, unknown>>({ ...before }, { ...next });
+      ctx.audit.write({
+        category: "DATA",
+        action: "developer.settings_saved",
+        outcome: "ok",
+        actor: developer,
+        text: changes.length > 0 ? { key: "developer.settings_changed", params: { changes: formatSettingChanges(changes) } } : { key: "developer.settings_unchanged" },
+        meta: { changes },
+      });
+      const result = panelResult(true, { key: "developer.settings_saved" });
       // The clamped values, so the form can show what was really stored.
       return { ...result, settings: { ...ctx.settings() } };
     },
@@ -577,8 +662,13 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
         developer,
         "developer.broadcast_sent",
         true,
-        { key: "developer.broadcast_sent", params: { count } },
-        { meta: { recipients: count, toAll, title } },
+        { key: "developer.broadcast_sent_titled", params: { count, title } },
+        {
+          meta: { recipients: count, toAll, title },
+          // Who got it is the row's target, so the journal's people search finds it (QA 10.12.2026); a send to
+          // everyone carries no list of names — the text already has the number.
+          target: toAll ? undefined : { type: "User", label: auditNamesLabel(recipients.map((student) => student.name)) },
+        },
       );
       const result: BroadcastResult = { ...sent, count };
       return result;

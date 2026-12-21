@@ -30,16 +30,16 @@ const ROOMY_HEADER_FROM = 1024;
 
 /**
  * `developer.panel` (docs/spec/07-developer-content.md §1.9; layout: docs/design/glass-over-paper.md §7,
- * mockup D-panel; 91-sync-developer C4–C6): the developer's service panel — status, service actions,
- * broadcast and site settings. The header title switches the pages of the section «Дев-панель · Журнал ·
- * Статистика» (`SectionTitleSwitch`, as «Ученики · Звонки»), so the panel's own tabs are the page's one
- * segmented row (the site's one `.shbz-seg`; a second row of tabs is not drawn), the site's chips (queue, the
- * busiest AI budget, stale checks, storage) under it. A tablet lays every tab out as two panels down
+ * mockup D-panel; 91-sync-developer C4–C6, 93-sync-developer C2): the developer's service panel — status (with
+ * the server monitor first), service actions, broadcast and site settings. The header title switches the pages
+ * of the section «Дев-панель · Журнал · Статистика» (`SectionTitleSwitch`, as «Ученики · Звонки»), so the
+ * panel's own tabs are the page's one segmented row (the site's one `.shbz-seg`; a second row of tabs is not
+ * drawn); there are no status chips under it (the site dropped them). A tablet lays every tab out as two panels down
  * to the dock and keeps «Сохранить» in the header (on a narrow tablet — in the status row under
  * it); on a phone the header scrolls away with the long form, so the save bar is pinned above the dock.
  *
- * The panel has neither a realtime event nor polling (07 §5): it is read on entry, on every return to the
- * screen, on pull-to-refresh and after each action. `tab` (a notification target, a web address) picks the
+ * The panel and the server monitor have neither a realtime event nor polling (07 §5): they are read on entry,
+ * on every return to the screen, on pull-to-refresh and after each action. `tab` (a notification target, a web address) picks the
  * inner tab on arrival. A tab chosen by hand is written back to the route, so the route always names the
  * tab on screen and a later arrival at any tab — also the one of the previous arrival — shows that tab
  * (00 §3.3). Writing the param does not remount the screen: the forms keep what was typed.
@@ -67,11 +67,16 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
     queryKey: qk('developer', 'getPanel'),
     queryFn: () => api.developer.getPanel(),
   });
+  // «Сервер» of the status tab: its own read, refreshed with the panel (no polling — the site has none).
+  const monitor = useQuery({
+    queryKey: qk('developer', 'getServerMonitor'),
+    queryFn: () => api.developer.getServerMonitor(),
+  });
   const data = panel.data;
-  useRefetchOnFocus(panel.refetch);
+  useRefetchOnFocus([panel, monitor], { always: true });
   const form = useSettingsForm(data?.settings);
 
-  const { refreshing, refresh } = usePullRefresh([panel]);
+  const { refreshing, refresh } = usePullRefresh([panel, monitor]);
 
   const selectTab = (next: DeveloperPanelTab) => {
     setActive(next);
@@ -150,7 +155,7 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
           ) : null}
           {/* Every tab stays mounted: a half-written broadcast or an action result survives a tab switch. */}
           <View style={active === 'status' ? tabStyle : styles.hidden}>
-            <StatusTab data={data} />
+            <StatusTab data={data} monitor={monitor} />
           </View>
           <View style={active === 'actions' ? tabStyle : styles.hidden}>
             <ActionsTab budgets={budgets} />

@@ -3,12 +3,16 @@
 // tests/teacher-card.test.ts.
 import type {
   HomeworkNumberStatus,
+  HomeworkPhotoGallery,
+  HomeworkPhotoRef,
   SolutionVerdict,
   TeacherHomeworkAssignment,
   TeacherHomeworkCheck,
   TeacherHomeworkCheckResult,
   TeacherStudentHomeworks,
 } from '@/api/types';
+import { isSentLate } from '@/domain/homework-photos';
+import { format, type Dictionary } from '@/lib/i18n';
 
 export type StatusChangeEntry = { homeworkNumberId: string; status: HomeworkNumberStatus | null };
 
@@ -177,6 +181,22 @@ export function completedAssignmentIds(
   return new Set(serverAssignments.filter(isAssignmentCompleted).map((assignment) => assignment.id));
 }
 
+export type ReviewGroup = 'done' | 'active';
+
+/** The natural group of a homework in the server's answer (the site's `assignmentGroup`). */
+export function reviewAssignmentGroup(assignment: Counted): ReviewGroup {
+  return isAssignmentCompleted(assignment) ? 'done' : 'active';
+}
+
+/**
+ * Ids under «Выполненные» from the groups kept since the homework was first seen (`keepFirstSeenGroup`, 93
+ * §2.8.3): a homework that became done while the tab is open stays among the current ones — with the
+ * «Выполнено» badge — until the teacher leaves the screen.
+ */
+export function stableCompletedIds(groups: ReadonlyMap<ReviewGroup, readonly Pick<TeacherHomeworkAssignment, 'id'>[]>): ReadonlySet<string> {
+  return new Set((groups.get('done') ?? []).map((assignment) => assignment.id));
+}
+
 export type ReviewRow =
   | { kind: 'assignment'; key: string; assignment: TeacherHomeworkAssignment }
   | { kind: 'completedToggle'; key: string; count: number; open: boolean };
@@ -210,4 +230,47 @@ export function reviewRowIndex(rows: readonly ReviewRow[], assignmentId: string)
 /** Time of a check in the history: when it finished, else when it was started. */
 export function checkMoment(check: Pick<TeacherHomeworkCheck, 'checkedAt' | 'createdAt'>): string {
   return check.checkedAt ?? check.createdAt;
+}
+
+// ───────────────────────────── the photo gallery ─────────────────────────────
+
+type GalleryDict = Dictionary['student']['photos']['gallery'];
+
+export type PhotoGalleryGroup = {
+  key: string;
+  /** «Ждут проверки» / «Проверены · отправлены 3 дек., 18:40 · после срока». */
+  label: string;
+  photos: HomeworkPhotoRef[];
+  /** Index of the group's first photo in `galleryPhotos(gallery)` (the viewer's order). */
+  start: number;
+};
+
+/**
+ * The batches of the teacher's gallery (the site's `HomeworkPhotoGallery`, variant teacher): the photos
+ * attached now, then every checked batch with when it was sent; a batch sent after the deadline says so
+ * (93 §2.8.4, `isSentLate`). `formatDate` renders the moment in the device zone.
+ */
+export function photoGalleryGroups(
+  gallery: HomeworkPhotoGallery,
+  deadlineAt: string | null,
+  t: GalleryDict,
+  formatDate: (iso: string) => string,
+): PhotoGalleryGroup[] {
+  const groups: Omit<PhotoGalleryGroup, 'start'>[] = [
+    ...(gallery.pending.length > 0 ? [{ key: 'pending', label: t.pending, photos: gallery.pending }] : []),
+    ...gallery.checked.map((batch) => {
+      const date = formatDate(batch.sentAt);
+      const label =
+        batch.status === 'DONE' ? format(t.checked, { date }) : batch.status === 'FAILED' ? format(t.failed, { date }) : format(t.running, { date });
+      return { key: batch.checkId, label: isSentLate(batch.sentAt, deadlineAt) ? `${label} · ${t.late}` : label, photos: batch.photos };
+    }),
+  ];
+  let start = 0;
+  return groups
+    .filter((group) => group.photos.length > 0)
+    .map((group) => {
+      const placed = { ...group, start };
+      start += group.photos.length;
+      return placed;
+    });
 }

@@ -18,7 +18,6 @@ import {
   Button,
   Card,
   Chip,
-  Enter,
   Icon,
   IconTile,
   ListCard,
@@ -34,7 +33,7 @@ import {
   navIcons,
 } from '@/ui';
 
-import { attentionTarget, lessonAudience, materialsLine, pulseRowView, upcomingLessons } from './home/overview-model';
+import { attentionTarget, lessonAudience, materialsLine, pulseFooterTitle, pulseRowView, upcomingLessons } from './home/overview-model';
 
 /** How many lessons «Ближайшие занятия» lists after the nearest one (tablet). */
 const UPCOMING_ROWS = 3;
@@ -44,8 +43,10 @@ const UPCOMING_ROWS = 3;
  * and who needs the teacher. The nearest lesson with «Открыть доску»; «Требует внимания» — the site's queue
  * (an overdue homework, numbers to check, red numbers, and one row for the parent calls that are due), each
  * row with its one chip and a line of details; «Ученики» — the pulse of the focus students (the favorites and
- * the students of the lessons of the coming week) with «Все мои ученики (N)»; and «Материалы» — the bank in
- * numbers. A tablet lays the queue and the upcoming lessons next to the students.
+ * the students of the lessons of the coming week; an idle one shows his nearest lesson or homework due date)
+ * with «Все на главной (N)» when some are hidden, else «Ученики и прогресс»; and «Материалы» — the bank in
+ * numbers. A tablet lays the queue and the upcoming lessons next to the students. The blocks enter with the
+ * `Screen` cascade.
  *
  * Every block but the lesson comes from `GET /teacher/home`; the nearest lesson comes from the lessons list
  * (the «занятия» section's read, the same cache entry). Days are counted in the device zone.
@@ -139,30 +140,28 @@ export function TeacherHomeScreen() {
   );
 
   const lessonCard = nextLesson ? (
-    <Enter index={0}>
-      <Card style={theme.tablet ? styles.lessonWide : styles.lesson} testID="teacher-home-lesson">
-        <View style={styles.lessonHead}>
-          <IconTile icon={navIcons.teacher.lessons} />
-          <View style={styles.lessonTexts}>
-            {/* A phone leads with the time, a tablet with the title (it has the room for the larger line). */}
-            <Text variant={theme.tablet ? 'sectionTitle' : 'bodyBold'} numberOfLines={1}>
-              {theme.tablet ? nextLesson.title : whenOf(nextLesson)}
-            </Text>
-            <Text variant="small" color="textMuted" numberOfLines={1}>
-              {theme.tablet ? whenOf(nextLesson) : nextLesson.title}
-            </Text>
-          </View>
+    <Card style={theme.tablet ? styles.lessonWide : styles.lesson} testID="teacher-home-lesson">
+      <View style={styles.lessonHead}>
+        <IconTile icon={navIcons.teacher.lessons} />
+        <View style={styles.lessonTexts}>
+          {/* A phone leads with the time, a tablet with the title (it has the room for the larger line). */}
+          <Text variant={theme.tablet ? 'sectionTitle' : 'bodyBold'} numberOfLines={1}>
+            {theme.tablet ? nextLesson.title : whenOf(nextLesson)}
+          </Text>
+          <Text variant="small" color="textMuted" numberOfLines={1}>
+            {theme.tablet ? whenOf(nextLesson) : nextLesson.title}
+          </Text>
         </View>
-        <Button
-          label={mt.openBoard}
-          accessibilityLabel={format(mt.openBoardOf, { title: nextLesson.title, when: spokenWhenOf(nextLesson) })}
-          size={theme.tablet ? 'md' : 'lg'}
-          rightIcon={theme.tablet ? 'forward' : undefined}
-          onPress={() => openBoard(nextLesson)}
-          testID="teacher-home-open-board"
-        />
-      </Card>
-    </Enter>
+      </View>
+      <Button
+        label={mt.openBoard}
+        accessibilityLabel={format(mt.openBoardOf, { title: nextLesson.title, when: spokenWhenOf(nextLesson) })}
+        size={theme.tablet ? 'md' : 'lg'}
+        rightIcon={theme.tablet ? 'forward' : undefined}
+        onPress={() => openBoard(nextLesson)}
+        testID="teacher-home-open-board"
+      />
+    </Card>
   ) : null;
 
   /** «Ученики»: the pulse rows, then «Все мои ученики (N)»; nobody in focus yet — how to get someone there. */
@@ -179,7 +178,7 @@ export function TeacherHomeScreen() {
       ];
     }
     const rows = summary.pulse.rows.map((source) => {
-      const row = pulseRowView(source, now, locale, t.pulse, zone);
+      const row = pulseRowView(source, now, locale, t.pulse, zone, dict.students.row);
       return (
         <ListRow
           key={row.id}
@@ -203,7 +202,7 @@ export function TeacherHomeScreen() {
     rows.push(
       <ListRow
         key="all"
-        title={format(t.pulse.allCount, { n: summary.pulse.total })}
+        title={pulseFooterTitle(summary.pulse, t.pulse)}
         chevron
         inset={inset}
         divider={false}
@@ -303,29 +302,23 @@ export function TeacherHomeScreen() {
       <>
         {refreshError}
         {lessonCard}
-        <Enter index={1}>
-          <View style={styles.section}>
-            <SectionCaption>{t.attention.title}</SectionCaption>
-            {summary.attention.length > 0 ? (
-              <ListCard testID="teacher-home-attention">{attentionRows(summary.attention, undefined)}</ListCard>
-            ) : (
-              <Card testID="teacher-home-attention">{attentionEmpty}</Card>
-            )}
-          </View>
-        </Enter>
-        <Enter index={2}>
-          <View style={styles.section}>
-            <SectionCaption>{t.pulse.title}</SectionCaption>
-            {summary.pulse.total > 0 ? (
-              <ListCard testID="teacher-home-pulse">{pulseRows(undefined)}</ListCard>
-            ) : (
-              <Card testID="teacher-home-pulse">{pulseRows(undefined)}</Card>
-            )}
-          </View>
-        </Enter>
-        <Enter index={3}>
-          <ListCard>{materialsRow(undefined)}</ListCard>
-        </Enter>
+        <View style={styles.section}>
+          <SectionCaption>{t.attention.title}</SectionCaption>
+          {summary.attention.length > 0 ? (
+            <ListCard testID="teacher-home-attention">{attentionRows(summary.attention, undefined)}</ListCard>
+          ) : (
+            <Card testID="teacher-home-attention">{attentionEmpty}</Card>
+          )}
+        </View>
+        <View style={styles.section}>
+          <SectionCaption>{t.pulse.title}</SectionCaption>
+          {summary.pulse.total > 0 ? (
+            <ListCard testID="teacher-home-pulse">{pulseRows(undefined)}</ListCard>
+          ) : (
+            <Card testID="teacher-home-pulse">{pulseRows(undefined)}</Card>
+          )}
+        </View>
+        <ListCard>{materialsRow(undefined)}</ListCard>
       </>
     );
   }

@@ -3,35 +3,42 @@ import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
+import type { IsoDateTime } from '@/api/types';
+import { LessonNumberPicker, countSelectedTopics, togglePickedId } from '@/components/lesson-number-picker';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { BottomSheet, Button, LoadingState, Notice, Select } from '@/ui';
+import { BottomSheet, Button, IconButton, LoadingState, Notice, Text } from '@/ui';
 
-import { availableNumbers } from './board-logic';
+import { addPickerTopics } from './board-logic';
 
 export type ManualAddSheetProps = {
   visible: boolean;
   /** Numbers already in the participant's set: they are not offered. */
   existingIds: readonly string[];
+  /** The student's active homework per number — the «уже в ДЗ до …» footnote. */
+  inHomeworkUntil: Readonly<Record<string, IsoDateTime>>;
   onClose: () => void;
   /** The sheet has left the screen: the place to bring back the sheet it was opened from. */
   onClosed?: () => void;
-  onAdd: (homeworkNumberId: string, toExtra: boolean) => void;
+  /** The picked numbers, in the order they were picked, to the end of the main or the extra part. */
+  onAdd: (homeworkNumberIds: string[], toExtra: boolean) => void;
 };
 
 /** The shared number bank changes rarely: one read serves every board of the session. */
 const BANK_STALE_MS = 10 * 60 * 1000;
 
 /**
- * "Add a problem" (`LessonManualAdd`, docs/spec/05-teacher-lessons-plans.md §1.3 item 8): topic → number
- * (only numbers that are not in the set yet) → to the main or to the extra part. The two selects carry
- * their names inside («Тема» is replaced by the chosen topic, «Номер» by the chosen number).
+ * «+ Добавить номер» (93-sync-lessons §2.7.7; 94 R18): the one number picker of the platform over the bank
+ * minus the student's numbers — a topic select and the grid of cards with statements, no status badges (the
+ * bank knows none), the «уже в ДЗ до …» footnote — with several numbers picked at once, then «В основную» /
+ * «В доп.». The whole set is saved (`saveLessonItems`).
  */
-export function ManualAddSheet({ visible, existingIds, onClose, onClosed, onAdd }: ManualAddSheetProps) {
+export function ManualAddSheet({ visible, existingIds, inHomeworkUntil, onClose, onClosed, onAdd }: ManualAddSheetProps) {
   const styles = useStyles();
   const api = useApi();
   const { dict, m } = useI18n();
   const t = dict.planner.lessonManualAdd;
+  const tc = dict.planner.lessonCompose;
   const common = dict.planner.common;
 
   const bank = useQuery({
@@ -40,27 +47,17 @@ export function ManualAddSheet({ visible, existingIds, onClose, onClosed, onAdd 
     enabled: visible,
     staleTime: BANK_STALE_MS,
   });
-  const topics = bank.data?.topics;
+  const bankTopics = bank.data?.topics;
+  const topics = useMemo(() => (bankTopics ? addPickerTopics(bankTopics, existingIds, inHomeworkUntil) : null), [bankTopics, existingIds, inHomeworkUntil]);
 
-  const [pickedTopicId, setPickedTopicId] = useState<string | null>(null);
-  const [numberId, setNumberId] = useState<string | null>(null);
-  // The first topic is the default, as on the site. It is pinned as soon as the bank arrives, so a refetch
-  // that reorders the topics does not switch the topic (and drop the picked number) under the teacher; the
-  // first topic takes over only when the pinned one is gone, and is pinned in its turn (#414), so a later
-  // reordering refetch cannot switch the fallback topic either. Only while the sheet is open: closing resets
-  // the pin to null.
-  const topic = topics?.find((entry) => entry.topicId === pickedTopicId) ?? topics?.[0];
-  if (visible && topic && topic.topicId !== pickedTopicId) setPickedTopicId(topic.topicId);
-  const topicId = topic?.topicId ?? null;
-  const free = useMemo(() => availableNumbers(topic, existingIds), [topic, existingIds]);
-  const picked = numberId !== null && free.some((number) => number.id === numberId) ? numberId : null;
+  const [pickedIds, setPickedIds] = useState<string[]>([]);
+  // A number that has meanwhile reached the set (another device, an AI pick) is no longer offered.
+  const offered = useMemo(() => new Set(topics?.flatMap((topic) => topic.numbers.map((number) => number.id)) ?? []), [topics]);
+  const picked = useMemo(() => pickedIds.filter((id) => offered.has(id)), [pickedIds, offered]);
+  const pickedTopics = topics ? countSelectedTopics(topics, picked) : 0;
 
-  const reset = () => {
-    setPickedTopicId(null);
-    setNumberId(null);
-  };
   const add = (toExtra: boolean) => {
-    if (!picked) return;
+    if (picked.length === 0) return;
     onAdd(picked, toExtra);
     onClose();
   };
@@ -70,73 +67,56 @@ export function ManualAddSheet({ visible, existingIds, onClose, onClosed, onAdd 
       visible={visible}
       onClose={onClose}
       onClosed={() => {
-        reset();
+        setPickedIds([]);
         onClosed?.();
       }}
       closeLabel={m.common.actions.close}
       title={t.label}
       footer={
         <View style={styles.footer}>
-          <Button label={t.toMain} disabled={!picked} onPress={() => add(false)} testID="lesson-add-to-main" style={styles.footerButton} />
-          <Button label={t.toExtra} variant="outline" disabled={!picked} onPress={() => add(true)} testID="lesson-add-to-extra" style={styles.footerButton} />
+          {picked.length > 0 ? (
+            <View style={styles.summary}>
+              <Text variant="small" color="textMuted" tabular style={styles.summaryText} testID="lesson-add-selected">
+                {pickedTopics > 1 ? format(tc.selectedAcrossTopics, { n: picked.length, topics: pickedTopics }) : format(tc.selected, { n: picked.length })}
+              </Text>
+              <IconButton icon="close" accessibilityLabel={tc.clearSelection} onPress={() => setPickedIds([])} testID="lesson-add-clear" />
+            </View>
+          ) : null}
+          <View style={styles.buttons}>
+            <Button label={t.toMain} disabled={picked.length === 0} onPress={() => add(false)} testID="lesson-add-to-main" style={styles.button} />
+            <Button label={t.toExtra} variant="outline" disabled={picked.length === 0} onPress={() => add(true)} testID="lesson-add-to-extra" style={styles.button} />
+          </View>
         </View>
       }
       testID="lesson-add-sheet"
     >
-      <View style={styles.content}>
-        {topics ? (
-          <>
-            <Select
-              accessibilityLabel={common.topic}
-              sheetTitle={common.topic}
-              options={topics.map((entry) => ({ value: entry.topicId, label: entry.topicTitle }))}
-              value={topicId}
-              onChange={(next) => {
-                setPickedTopicId(next);
-                setNumberId(null);
-              }}
-              placeholder={common.topic}
-              closeLabel={m.common.actions.close}
-              testID="lesson-add-topic"
-            />
-            <Select
-              accessibilityLabel={common.number}
-              sheetTitle={common.number}
-              options={free.map((number) => ({ value: number.id, label: format(common.numberSign, { n: number.number }) }))}
-              value={picked}
-              onChange={setNumberId}
-              placeholder={common.number}
-              closeLabel={m.common.actions.close}
-              disabled={free.length === 0}
-              helper={
-                !topic || free.length > 0
-                  ? undefined
-                  : // An empty topic is not "all of it already in the set" (the set may well be empty).
-                    topic.numbers.length === 0
-                    ? m.planner.lessonBoard.noNumbers
-                    : m.planner.lessonBoard.noFreeNumbers
-              }
-              testID="lesson-add-number"
-            />
-          </>
-        ) : bank.isError || bank.fetchStatus === 'paused' ? (
-          // A paused read = no connection and no cached bank.
-          <Notice
-            tone="error"
-            text={bank.isError ? errorText(bank.error, m.planner.lessonBoard.bankFailed) : m.common.errors.network}
-            action={<Button label={common.retry} size="sm" variant="outline" loading={bank.isFetching} onPress={() => void bank.refetch()} testID="lesson-add-retry" />}
-            testID="lesson-add-error"
-          />
-        ) : (
-          <LoadingState variant="spinner" accessibilityLabel={m.planner.lessonBoard.bankLoading} testID="lesson-add-loading" />
-        )}
-      </View>
+      {topics ? (
+        <LessonNumberPicker
+          topics={topics}
+          selectedIds={picked}
+          onToggle={(id) => setPickedIds((current) => togglePickedId(current, id))}
+          layout="inline"
+          testID="lesson-add"
+        />
+      ) : bank.isError || bank.fetchStatus === 'paused' ? (
+        // A paused read = no connection and no cached bank.
+        <Notice
+          tone="error"
+          text={bank.isError ? errorText(bank.error, m.planner.lessonBoard.bankFailed) : m.common.errors.network}
+          action={<Button label={common.retry} size="sm" variant="outline" loading={bank.isFetching} onPress={() => void bank.refetch()} testID="lesson-add-retry" />}
+          testID="lesson-add-error"
+        />
+      ) : (
+        <LoadingState variant="spinner" accessibilityLabel={m.planner.lessonBoard.bankLoading} testID="lesson-add-loading" />
+      )}
     </BottomSheet>
   );
 }
 
 const useStyles = makeStyles((t) => ({
-  content: { gap: t.space.field },
-  footer: { flexDirection: 'row', gap: t.space.md },
-  footerButton: { flex: 1 },
+  footer: { gap: t.space.xs },
+  summary: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
+  summaryText: { flex: 1 },
+  buttons: { flexDirection: 'row', gap: t.space.md },
+  button: { flex: 1 },
 }));

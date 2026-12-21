@@ -270,7 +270,7 @@ Whiteboard tools (app names of `src/ui/icon.tsx`, 94 R16): `select` (`mouse-poin
   A tablet puts the month on the left and the lists on the right.
 - **Status next to a number** is `NumberStatusMark` (`@/components/numbers`): a coloured dot for a solved
   number, the word only for «не решено», nothing for an unmarked one.
-- **Statistics** (`stats.main`, the site's page of 10.12.2026): the period is a two-option `Segmented`
+- **Statistics** (`stats.main`, the site's one-request page, 93-sync-developer C1): the period is a two-option `Segmented`
   «Эта неделя / 30 дней» in the header `aside` (the page's one segmented row). «Пульс» is a 2×2 grid of four
   cards — figure, a two-word label, a trend row (arrow + `±n`, colours of §2) — each pressed as a whole into a
   sheet with the site's note; «Учителя», «Ученики в риске» (a 4-pt left bar in red / yellow by level, one
@@ -302,9 +302,7 @@ Whiteboard tools (app names of `src/ui/icon.tsx`, 94 R16): `select` (`mouse-poin
   real states are shown: checking, not opened yet, no submissions for N min…), the «Условия» panel and a
   whole-draft «Подобрать заново» of a homework draft, the period switch and the «За 30 дней» footer of
   groups.
-- Developer mockups, no data: the class in a student's caption, the teacher filter of calls. (Statistics
-  follows the site's page of 10.12.2026 — period switch, «Пульс», teachers, students at risk, newcomers, AI
-  and bank — see §7; the old mockup cards are gone with the old views.)
+- Developer mockups, no data: the class in a student's caption, the teacher filter of calls.
 - Kept from the site, not from the mockups: the four lesson results (решил / с ошибками / не решил / не
   успел) instead of three; the texts of buttons and captions.
 

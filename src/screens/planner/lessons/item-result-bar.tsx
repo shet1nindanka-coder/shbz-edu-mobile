@@ -23,7 +23,7 @@ export type ItemResultBarProps = {
 const ONE_ROW_MIN_WINDOW = 1024;
 
 /**
- * «Итог урока» of the picked number (docs/spec/05-teacher-lessons-plans.md §1.3 "Result toggle"; layout:
+ * «Итог занятия» of the picked number (docs/spec/05-teacher-lessons-plans.md §1.3 "Result toggle"; layout:
  * mockup `T-board`): the lesson-result options with the site's wording, pinned under the student's numbers
  * — the sheet's footer on a phone, the panel's footer on a tablet — so tapping a tile and then a result
  * never needs a scroll. Tapping the active option clears it. The four options name themselves: the group's

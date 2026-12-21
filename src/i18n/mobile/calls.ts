@@ -13,11 +13,13 @@ const ru = {
     never: "не звонили"
   },
   form: {
-    // The privacy promise next to the lock of the comment field (the site's label is just «Комментарий»).
-    onlyYou: "виден только вам",
+    // The privacy promise next to the lock of the comment field (the site's label is just «Комментарий»). The
+    // journal is shared by every teacher (and read by the developer); students and parents never see it.
+    staffOnly: "только для учителей",
     attemptHint: "Неудачная попытка не сбрасывает напоминание."
   },
   log: {
+    // Spoken when the record form closes on the saved call (the row changes where it stands; no banner).
     saved: "Звонок записан"
   },
   history: {
@@ -50,7 +52,7 @@ const en: typeof ru = {
     never: "never called"
   },
   form: {
-    onlyYou: "only you see it",
+    staffOnly: "teachers only",
     attemptHint: "A failed attempt does not reset the reminder."
   },
   log: {

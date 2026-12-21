@@ -95,19 +95,9 @@ function everyMethod(mock: TestMock): Record<string, () => Promise<unknown>> {
   };
 }
 
-const TEACHER_ONLY = [
-  "getTeacherHome",
-  "listStudents",
-  "setStudentFavorite",
-  "createStudent",
-  "getStudentCard",
-  "getStudentOverview",
-  "getStudentHomeworks",
-  "getAssignBoard",
-  "setNumberStatus",
-  "setNumberDeadlines",
-  "listStudentLessons",
-];
+// The student card, favorites and number statuses are T · D since 94 R4; the home, the list, create and the
+// per-number deadlines stay the teacher's.
+const TEACHER_ONLY = ["getTeacherHome", "listStudents", "createStudent", "setNumberDeadlines"];
 
 describe("teacherStudents: sessions and roles", () => {
   it("answers 401 sessionExpired on every method without a session", async () => {

@@ -1,0 +1,190 @@
+// Presence and following on the whiteboard (docs/spec/93-sync-whiteboard.md §3.8.5, §3.8.6, §6): nothing is
+// sent before the own client is in the presence list, a stream drop stops sending until the next join, the
+// pointer goes out at most every 50 ms and the view every 200 ms, laser trails fade after 700 ms; following
+// applies the followed member's view (switching the page first), stops when the viewer moves the board and
+// falls back to the leaders when the followed member leaves.
+/// <reference path="../node_modules/@types/node/assert.d.ts" />
+/// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
+/// <reference path="../node_modules/@types/node/test.d.ts" />
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import type { WhiteboardMember, WhiteboardPresenceUpdate } from "../src/api/types";
+import { BoardFollow } from "../src/screens/board/board-follow";
+import { BoardPresence, LASER_TRAIL_MS } from "../src/screens/board/board-presence";
+import { BoardViewStore } from "../src/screens/board/board-view";
+import { ManualClock } from "./board-support";
+
+const SELF = "cSELF1";
+const me: WhiteboardMember = { clientId: SELF, userId: "me", name: "Илья", role: "student" };
+const teacher: WhiteboardMember = { clientId: "cT", userId: "teacher", name: "Анна Петрова", role: "leader" };
+const pupil: WhiteboardMember = { clientId: "cP", userId: "pupil", name: "Артём", role: "student" };
+
+function setup() {
+  const clock = new ManualClock();
+  const sent: WhiteboardPresenceUpdate[] = [];
+  const views: [string, number][] = [];
+  const presence = new BoardPresence({
+    clientId: SELF,
+    send: async (update) => {
+      sent.push(update);
+    },
+    onView: (member, _view, page) => views.push([member.userId, page]),
+    timers: clock,
+  });
+  presence.start();
+  return { clock, presence, sent, views };
+}
+
+const cursorEvent = (member: WhiteboardMember, extra: Partial<WhiteboardPresenceUpdate> = {}) => ({
+  type: "cursor" as const,
+  clientId: member.clientId,
+  userId: member.userId,
+  page: 0,
+  x: 10,
+  y: 20,
+  laser: false,
+  trail: [],
+  view: null,
+  ...extra,
+});
+
+describe("board presence", () => {
+  it("sends nothing until the own client is in the presence list", async () => {
+    const { clock, presence, sent } = setup();
+    presence.sendPointer(0, { x: 1, y: 1 });
+    await clock.advance(200);
+    assert.equal(sent.length, 0);
+    presence.handle({ type: "presence", members: [me, teacher] });
+    await clock.advance(60);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].x, 1);
+  });
+
+  it("stops sending after a stream drop until the next join", async () => {
+    const { clock, presence, sent } = setup();
+    presence.handle({ type: "presence", members: [me] });
+    presence.disconnected();
+    presence.sendPointer(0, { x: 5, y: 5 });
+    await clock.advance(200);
+    assert.equal(sent.length, 0);
+    presence.handle({ type: "presence", members: [me] });
+    await clock.advance(60);
+    assert.equal(sent.length, 1);
+  });
+
+  it("sends only the latest pointer, at most every 50 ms", async () => {
+    const { clock, presence, sent } = setup();
+    presence.handle({ type: "presence", members: [me] });
+    for (let index = 0; index < 10; index += 1) {
+      presence.sendPointer(0, { x: index, y: index });
+      await clock.advance(5);
+    }
+    await clock.advance(100);
+    assert.ok(sent.length <= 3, `sent ${sent.length}`);
+    assert.equal(sent[sent.length - 1].x, 9);
+  });
+
+  it("keeps the laser touches apart in the trail it sends", async () => {
+    const { clock, presence, sent } = setup();
+    presence.handle({ type: "presence", members: [me] });
+    presence.sendPointer(0, { x: 1, y: 1 }, 1);
+    presence.sendPointer(0, { x: 2, y: 2 }, 1);
+    presence.sendPointer(0, { x: 3, y: 3 }, 2);
+    await clock.advance(60);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].laser, true);
+    assert.deepEqual(sent[0].trail, [
+      { s: 1, p: [1, 1, 2, 2] },
+      { s: 2, p: [3, 3] },
+    ]);
+  });
+
+  it("places the others' cursors, draws their laser and lets the trail fade", async () => {
+    const { clock, presence } = setup();
+    presence.handle({ type: "presence", members: [me, teacher] });
+    presence.handle(cursorEvent(teacher, { laser: true, trail: [{ s: 1, p: [0, 0, 5, 5] }] }));
+    assert.equal(presence.cursors.get("cT")?.name, "Анна Петрова");
+    assert.equal(presence.trails.get("cT")?.points.length, 2);
+    await clock.advance(LASER_TRAIL_MS + 100);
+    assert.equal(presence.trails.has("cT"), false);
+  });
+
+  it("never draws the own echo as a cursor and reports the others' views", () => {
+    const { presence, views } = setup();
+    presence.handle({ type: "presence", members: [me, teacher] });
+    presence.handle(cursorEvent(me));
+    assert.equal(presence.cursors.has(SELF), false);
+    presence.handle(cursorEvent(teacher, { page: 1, view: { minX: 0, minY: 0, maxX: 100, maxY: 100 } }));
+    assert.deepEqual(views, [["teacher", 1]]);
+  });
+});
+
+describe("board following", () => {
+  function followSetup(role: "student" | "leader" = "student") {
+    const clock = new ManualClock();
+    const store = new BoardViewStore(clock);
+    store.setSize(400, 400);
+    const follow = new BoardFollow(store, role, clock);
+    let page = 0;
+    const pages: number[] = [];
+    let told = 0;
+    follow.setHost({
+      page: () => page,
+      pageCount: () => 3,
+      setPage: (next) => {
+        page = next;
+        pages.push(next);
+      },
+      viewChanged: () => {
+        told += 1;
+      },
+    });
+    return { follow, store, pages, told: () => told, setPage: (next: number) => (page = next) };
+  }
+
+  const box = { minX: 0, minY: 0, maxX: 200, maxY: 200 };
+
+  it("shows what the leader sees, on the leader's page first", () => {
+    const { follow, store, pages, told } = followSetup();
+    assert.equal(follow.getSnapshot(), "leaders");
+    follow.onView(teacher, box, 1);
+    assert.deepEqual(pages, [1], "another page: go there first");
+    follow.onView(pupil, { minX: 500, minY: 500, maxX: 600, maxY: 600 }, 1);
+    follow.onView(teacher, box, 1);
+    assert.equal(store.view.scale, 2, "the leader's 200 units fill the 400-pt sheet");
+    assert.equal(told(), 1);
+  });
+
+  it("stops when the viewer moves the board and shows the latest view when following again", () => {
+    const { follow, store } = followSetup();
+    follow.onView(teacher, box, 0);
+    follow.stop();
+    assert.equal(follow.getSnapshot(), null);
+    store.setView({ x: 0, y: 0, scale: 1 });
+    follow.onView(teacher, { minX: 0, minY: 0, maxX: 100, maxY: 100 }, 0);
+    assert.equal(store.view.scale, 1, "not followed any more");
+    follow.toggleLeaders();
+    assert.equal(follow.getSnapshot(), "leaders");
+    assert.equal(store.view.scale, 4, "the latest leader view at once");
+  });
+
+  it("follows a tapped member, untaps to stop, and falls back when they leave", () => {
+    const { follow } = followSetup();
+    follow.toggleMember("pupil");
+    assert.equal(follow.getSnapshot(), "pupil");
+    follow.onMembers([me, teacher]);
+    assert.equal(follow.getSnapshot(), "leaders");
+    follow.toggleMember("teacher");
+    follow.toggleMember("teacher");
+    assert.equal(follow.getSnapshot(), null);
+  });
+
+  it("starts a leader on nobody", () => {
+    const { follow, store } = followSetup("leader");
+    assert.equal(follow.getSnapshot(), null);
+    const before = store.view;
+    follow.onView(teacher, box, 0);
+    assert.equal(store.view, before);
+  });
+});

@@ -8,7 +8,7 @@ export const MOCK_PRINT_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Раздатка урока</title>
+<title>Раздатка занятия</title>
 <style>
   body { font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #1b1b1f; margin: 16mm; line-height: 1.45; }
   h1 { font-size: 18pt; margin: 0 0 4mm; }
@@ -21,7 +21,7 @@ export const MOCK_PRINT_HTML = `<!doctype html>
 </style>
 </head>
 <body>
-<h1>Раздатка урока</h1>
+<h1>Раздатка занятия</h1>
 <div class="meta">Демонстрационная версия для печати: в демо-режиме условия заданий не подставляются.</div>
 <ol>
   <li><span class="number">№ 101.</span> Решите уравнение x² − 5x + 6 = 0.<div class="space"></div></li>

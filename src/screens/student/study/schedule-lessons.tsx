@@ -5,8 +5,9 @@ import type { ScheduleLessonDto } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
 import { groupByDay } from '@/domain/schedule-view';
 import { format, useI18n } from '@/i18n';
+import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
-import { Badge, ListCard, ListRow, SectionCaption, Text } from '@/ui';
+import { Badge, ListCard, ListRow, SectionCaption, Text, useRowInset } from '@/ui';
 
 import { isGreenBadge, lessonBadge, lessonMeta, relativeDay } from './schedule-model';
 
@@ -74,6 +75,8 @@ export type ScheduleLessonListProps = {
   title: string;
   lessons: readonly ScheduleLessonDto[];
   emptyText: string;
+  /** An explaining line under the title, shown only with hints on («Занятия выбранного дня — в панели дня»). */
+  hint?: string | null;
   onOpenLesson: (lesson: ScheduleLessonDto) => void;
   /** The server-corrected clock: «Сегодня» / «Завтра» of the day captions. */
   now: number;
@@ -81,19 +84,28 @@ export type ScheduleLessonListProps = {
 };
 
 /** A list under the calendar: lessons grouped by device-zone day, a caption per day (as Google Calendar's schedule view). */
-export function ScheduleLessonList({ title, lessons, emptyText, onOpenLesson, now, testID }: ScheduleLessonListProps) {
+export function ScheduleLessonList({ title, lessons, emptyText, hint, onOpenLesson, now, testID }: ScheduleLessonListProps) {
   const styles = useStyles();
   const { zone } = useI18n();
   const heading = useDayHeading(now);
+  // In a tablet panel the rows lie flat on its padding (no second indent); on the page they bring the card's.
+  const inset = useRowInset();
   const groups = groupByDay(lessons, (lesson) => new Date(lesson.startsAt), zone);
   return (
     <View style={styles.section} testID={testID}>
       <Text variant="sectionTitle" accessibilityRole="header" style={styles.title}>
         {title}
       </Text>
+      {hint ? (
+        <Hint>
+          <Text variant="hint" color="textMuted" style={styles.hint} testID={`${testID}-hint`}>
+            {hint}
+          </Text>
+        </Hint>
+      ) : null}
       {groups.length === 0 ? (
         <ListCard>
-          <ListRow title={emptyText} titleLines={3} testID={`${testID}-empty`} />
+          <ListRow title={emptyText} titleLines={3} inset={inset} testID={`${testID}-empty`} />
         </ListCard>
       ) : (
         groups.map((group) => (
@@ -101,7 +113,7 @@ export function ScheduleLessonList({ title, lessons, emptyText, onOpenLesson, no
             <SectionCaption testID={`${testID}-day-${group.dayKey}`}>{heading(group.dayKey, group.items[0]?.startsAt ?? '')}</SectionCaption>
             <ListCard>
               {group.items.map((lesson, index) => (
-                <ScheduleLessonRow key={lesson.id} lesson={lesson} onPress={onOpenLesson} divider={index < group.items.length - 1} />
+                <ScheduleLessonRow key={lesson.id} lesson={lesson} onPress={onOpenLesson} divider={index < group.items.length - 1} inset={inset} />
               ))}
             </ListCard>
           </Fragment>
@@ -116,4 +128,5 @@ const useStyles = makeStyles((t) => ({
   time: { minWidth: t.sizes.control.lg + t.space.md },
   section: { gap: t.space.xs },
   title: { paddingHorizontal: t.space.xxs, paddingTop: t.space.xs },
+  hint: { paddingHorizontal: t.space.xxs },
 }));

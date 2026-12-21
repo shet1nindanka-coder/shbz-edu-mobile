@@ -2,6 +2,7 @@
 // §3.13, §5.2). No React, no RN imports — unit-tested in tests/teacher-card.test.ts.
 import type { LessonBankTopic, LessonBoardItem, LessonItemResult, LessonPlanStatus, TeacherStudentLesson } from '@/api/types';
 import { LIMITS } from '@/api/types/limits';
+import type { PickerTopic } from '@/components/lesson-number-picker/logic';
 
 export type LessonItem = TeacherStudentLesson['items'][number];
 
@@ -29,28 +30,34 @@ export function setWithoutNumber(ids: LessonSetIds, homeworkNumberId: string): L
   };
 }
 
-/** A manually added number goes to the end of the chosen part. */
-export function setWithNumber(ids: LessonSetIds, homeworkNumberId: string, toExtra: boolean): LessonSetIds {
+/** Manually added numbers go to the end of the chosen part, in the order they were picked (one write). */
+export function setWithNumbers(ids: LessonSetIds, homeworkNumberIds: readonly string[], toExtra: boolean): LessonSetIds {
   return toExtra
-    ? { mainIds: ids.mainIds, extraIds: [...ids.extraIds, homeworkNumberId] }
-    : { mainIds: [...ids.mainIds, homeworkNumberId], extraIds: ids.extraIds };
-}
-
-/** Numbers of a bank topic that are not in the set yet — manual add offers only these. */
-export function freeBankNumbers(topic: LessonBankTopic | undefined, existingIds: readonly string[]): { id: string; number: string }[] {
-  if (!topic) return [];
-  const taken = new Set(existingIds);
-  return topic.numbers.filter((number) => !taken.has(number.id));
+    ? { mainIds: ids.mainIds, extraIds: [...ids.extraIds, ...homeworkNumberIds] }
+    : { mainIds: [...ids.mainIds, ...homeworkNumberIds], extraIds: ids.extraIds };
 }
 
 /**
- * Why the number select of the "add a problem" sheet offers nothing: the topic has no numbers at all, or
- * every one of them is already in the set; `null` while there is something to pick (or no topic yet).
- * The two must not share a line: for an empty topic "all already in the set" contradicts an empty set.
+ * The bank as the topics of the number grid (the site's `LessonManualAdd`, 93 §2.13.4): numbers already in
+ * the set are not shown, a topic left without numbers is dropped. The bank has no student statuses (no badge
+ * on a card) and no statements (read when a topic is chosen).
  */
-export function bankNumbersGap(topic: LessonBankTopic | undefined, freeCount: number): 'topicEmpty' | 'allInSet' | null {
-  if (!topic || freeCount > 0) return null;
-  return topic.numbers.length === 0 ? 'topicEmpty' : 'allInSet';
+export function bankPickerTopics(bank: readonly LessonBankTopic[], existingIds: readonly string[]): PickerTopic[] {
+  const taken = new Set(existingIds);
+  return bank
+    .map((topic) => {
+      const numbers = topic.numbers.filter((number) => !taken.has(number.id)).map((number) => ({ id: number.id, number: number.number }));
+      return { id: topic.topicId, title: topic.topicTitle, totalNumbers: numbers.length, conditionsLoaded: false, numbers };
+    })
+    .filter((topic) => topic.numbers.length > 0);
+}
+
+/**
+ * The result toggle of an item is hidden while the lesson has not started and the item has no result (93
+ * §2.13.3; the server answers a result on a not-started lesson with `notStarted`).
+ */
+export function showsItemResult(lesson: Pick<TeacherStudentLesson, 'status'>, item: Pick<LessonItem, 'result'>): boolean {
+  return !(lesson.status === 'PLANNED' && item.result === null);
 }
 
 // ───────────────────────────── cache patches ─────────────────────────────

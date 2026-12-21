@@ -5,13 +5,15 @@ import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, CopyRow, Icon, ListRow } from '@/ui';
 
-export type StudentMenuAction = { kind: 'report'; period: ReportPeriod } | { kind: 'resetPassword' };
+export type StudentMenuAction = { kind: 'report'; period: ReportPeriod } | { kind: 'resetPassword' } | { kind: 'deleteStudent' };
 
 export type StudentMenuSheetProps = {
   visible: boolean;
   student: { name: string; email: string } | null;
   /** The report actions are disabled: one is being built, or the report limit is cooling down. */
   reportsBlocked: boolean;
+  /** «Удалить ученика»: the developer's action only (94 R5; a TEACHER gets `403 developerRightsRequired`). */
+  canDelete?: boolean;
   onClose: () => void;
   onSelect: (action: StudentMenuAction) => void;
   /** After the exit animation: the screen opens the next sheet only now (two modals never overlap). */
@@ -21,10 +23,11 @@ export type StudentMenuSheetProps = {
 /**
  * The "⋯" menu of the student card (docs/spec/04-teacher-students.md S3, mobile note): the login to copy,
  * the three PDF reports and "reset password" as menu rows (the site's «Отчёт ▾» and «⋯»). Deleting a student
- * is the developer's (27.11.2026, `/developer/accounts`): the card has no delete. Every report row names itself («Отчёт: 30 дней»), so the rows need no caption and no
+ * is the developer's: since he opens the card from «Аккаунты» (94 R5) the row is there for him only, last, with
+ * the danger tint on its icon (the action sheets' destructive tint); the dialog confirms it. Every report row names itself («Отчёт: 30 дней»), so the rows need no caption and no
  * explanation above or under them (docs/design/glass-over-paper.md §1a).
  */
-export function StudentMenuSheet({ visible, student, reportsBlocked, onClose, onSelect, onClosed }: StudentMenuSheetProps) {
+export function StudentMenuSheet({ visible, student, reportsBlocked, canDelete = false, onClose, onSelect, onClosed }: StudentMenuSheetProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m } = useI18n();
@@ -66,10 +69,20 @@ export function StudentMenuSheet({ visible, student, reportsBlocked, onClose, on
               left={<Icon name="key" size={theme.sizes.icon.md} color="textMuted" />}
               title={dict.students.passwordReset.button}
               inset={0}
-              divider={false}
+              divider={canDelete}
               onPress={() => onSelect({ kind: 'resetPassword' })}
               testID="student-menu-reset"
             />
+            {canDelete ? (
+              <ListRow
+                left={<Icon name="trash" size={theme.sizes.icon.md} tint={theme.colors.dangerText} />}
+                title={dict.students.detail.deleteStudent}
+                inset={0}
+                divider={false}
+                onPress={() => onSelect({ kind: 'deleteStudent' })}
+                testID="student-menu-delete"
+              />
+            ) : null}
           </View>
         </View>
       ) : null}

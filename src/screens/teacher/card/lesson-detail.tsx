@@ -10,7 +10,7 @@ import { makeStyles } from '@/theme';
 import { Button, IconButton, Notice, Spinner, Text } from '@/ui';
 
 import { LessonItemRow } from './lesson-item-row';
-import { splitLessonParts, type LessonItem, type LessonPlanState } from './lessons-logic';
+import { showsItemResult, splitLessonParts, type LessonItem, type LessonPlanState } from './lessons-logic';
 import type { LessonBusy } from './use-student-lessons';
 
 export type LessonDetailProps = {
@@ -96,6 +96,7 @@ export function LessonDetail({
         saving={savingItemIds.includes(item.id)}
         resultsBlocked={resultsBlocked}
         divider={index < items.length - 1}
+        showResult={showsItemResult(lesson, item)}
         onResult={(result) => onResult(item, result)}
         onRemove={() => onRemove(item)}
       />

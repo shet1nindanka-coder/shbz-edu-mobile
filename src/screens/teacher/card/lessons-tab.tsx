@@ -63,13 +63,16 @@ export function LessonsTab({ studentId, chrome }: LessonsTabProps) {
 
   const toggle = (id: string) => setExpandedIds((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
 
-  /** The one caption of a lesson: when it is — or that it is running now. */
+  // A lesson with no time says so instead of a date (93 §2.13.2, the site's `planner.common.noTimeShort`).
+  const noTime = dict.planner.common.noTimeShort;
+
+  /** The one caption of a lesson: when it is — or that it is running now, or that it has no time yet. */
   const whenOf = (lesson: TeacherStudentLesson) =>
-    lesson.status === 'ACTIVE' ? t.status.ACTIVE : shortWhen(lesson.startsAt ?? lesson.createdAt, controller.now, locale, zone);
+    lesson.status === 'ACTIVE' ? t.status.ACTIVE : lesson.startsAt ? shortWhen(lesson.startsAt, controller.now, locale, zone) : noTime;
 
   /** For screen readers: when (device zone), the duration and the status. */
   const metaOf = (lesson: TeacherStudentLesson) =>
-    [formatInZone(lesson.startsAt ?? lesson.createdAt, 'dateTime', locale, zone), format(t.minutes, { n: lesson.durationMinutes }), t.status[lesson.status]]
+    [lesson.startsAt ? formatInZone(lesson.startsAt, 'dateTime', locale, zone) : noTime, format(t.minutes, { n: lesson.durationMinutes }), t.status[lesson.status]]
       .filter(Boolean)
       .join(' · ');
 
@@ -205,8 +208,8 @@ export function LessonsTab({ studentId, chrome }: LessonsTabProps) {
         visible={addLesson !== null}
         existingIds={addLesson?.items.map((item) => item.homeworkNumberId) ?? []}
         onClose={() => setAddFor(null)}
-        onAdd={(homeworkNumberId, toExtra) => {
-          if (addLesson) controller.addNumber(addLesson, homeworkNumberId, toExtra);
+        onAdd={(homeworkNumberIds, toExtra) => {
+          if (addLesson) controller.addNumbers(addLesson, homeworkNumberIds, toExtra);
         }}
       />
     </CardScreen>

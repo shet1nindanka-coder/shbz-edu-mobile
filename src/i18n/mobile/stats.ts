@@ -1,62 +1,61 @@
-// Mobile-only strings of the statistics area. Site texts stay in `dict.planner.statistics`,
-// `dict.planner.teacherStats`, `dict.planner.drilldown` and `dict.students.timeline*`.
+// Mobile-only strings of the statistics area (93-sync-developer §5). The site's texts stay in
+// `dict.planner.statistics`; here only what the phone layout adds: the two-word names of the pulse figures
+// (design doc §1a — the site's full label stays the spoken one), the sheet and sort controls.
 const ru = {
-  // Short names where the site's wording is a phrase; the full one stays in the accessible name.
-  short: {
-    // The first summary figure («Решено из выданного»).
-    solved: "Решено",
-    // The donut card («Как решаются выданные ДЗ»).
-    issued: "Выданные ДЗ",
-    // A figure of a teacher card («Созвоны с родителями»).
-    calls: "Созвоны"
+  pulse: {
+    // Two words of the site's label (`pulse.*.label` without «{span}»).
+    short: {
+      active: "Занимались",
+      sent: "ДЗ с фото",
+      checked: "Проверено ДЗ",
+      lessons: "Проведено занятий"
+    },
+    // The card opens a sheet with the site's note («Что считается» on the site).
+    openAria: "{label}: подробнее"
   },
-  chart: {
-    previousAria: "Предыдущее значение",
-    nextAria: "Следующее значение",
-    periodAria: "Период графика",
-    segmentValue: "{label}: {value} ({percent}%)"
+  teachers: {
+    sortAria: "Сортировать учителей",
+    // The figure of the current sort, spoken after the name: «Занятий: 3».
+    figure: "{label}: {value}"
   },
-  picker: {
-    searchPlaceholder: "Поиск"
+  risk: {
+    // The reasons a row does not show (one caption per row; all of them are on the card it opens).
+    moreReasons: "+{n}"
   },
-  ranking: {
-    // One wording for «Место {n}» in every ranking.
-    placeAria: "Место {n}"
+  // Names of the two figures of «ИИ и банк номеров»; the site's sentences stay the spoken ones.
+  footer: {
+    aiRuns: "Запуски ИИ",
+    bank: "Номеров в банке"
   },
-  bank: {
-    hint: "Банк — все номера всех тем по каждому ученику."
-  },
-  gaps: {
-    openTopicAria: "Открыть редактирование темы «{title}»",
-    // The topics with gaps that are not listed; a screen reader hears the site's sentence.
-    more: "+{n}"
+  strip: {
+    // Title of the sheet with the slots of the monitor's availability strip (developer, §3.5.2).
+    slotsTitle: "Проверки доступности"
   }
 };
 
 const en: typeof ru = {
-  short: {
-    solved: "Problems solved",
-    issued: "Assigned homework",
-    calls: "Calls made"
+  pulse: {
+    short: {
+      active: "Studied",
+      sent: "Solution photos",
+      checked: "Homework checked",
+      lessons: "Lessons held"
+    },
+    openAria: "{label}: details"
   },
-  chart: {
-    previousAria: "Previous value",
-    nextAria: "Next value",
-    periodAria: "Chart period",
-    segmentValue: "{label}: {value} ({percent}%)"
+  teachers: {
+    sortAria: "Sort teachers",
+    figure: "{label}: {value}"
   },
-  picker: {
-    searchPlaceholder: "Search"
+  risk: {
+    moreReasons: "+{n}"
   },
-  ranking: {
-    placeAria: "Place {n}"
+  footer: {
+    aiRuns: "AI runs",
+    bank: "Problems in the bank"
   },
-  bank: {
-    hint: "The bank is every problem of every topic for each student."
-  },
-  gaps: {
-    openTopicAria: "Edit the topic “{title}”",
-    more: "+{n}"
+  strip: {
+    slotsTitle: "Availability checks"
   }
 };
 

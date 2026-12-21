@@ -1,10 +1,10 @@
 // The planner after groups were removed (27.11.2026): an individual lesson is for one student picked on the
 // chooser, a lesson for several is an open lesson of the schedule. Driven through the UI on the mock server.
 import { describe, expect, it, jest } from '@jest/globals';
-import { Platform } from 'react-native';
 
 import { byTestId, hasTestId, tap, visibleText, visit } from './support/drive';
 import type { AppHandle } from './support/launch';
+import { pickLessonStartToday } from './support/planner';
 import { textOf, type HostNode } from './support/tree';
 
 const ANNA = 'teacher@example.com';
@@ -32,7 +32,9 @@ async function slide(app: AppHandle): Promise<void> {
 }
 
 describe('new lesson: the chooser of the student', () => {
-  it('turns the iOS swipe off while the form is open and back on at the chooser; the app bar arrow returns to it', async () => {
+  // There is no inner step since the December sync (93-sync-lessons §2.5.2): picking a student and «Сменить»
+  // replace the route, so the iOS swipe stays on and "back" always leaves «Новое занятие».
+  it('picking a student replaces the chooser, «Сменить» brings it back, the app bar arrow leaves the screen', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons' });
     await app.open('/teacher/lessons/new');
     // Screens of the root stack have the gesture off by design: count, and compare with the chooser.
@@ -48,28 +50,33 @@ describe('new lesson: the chooser of the student', () => {
     const atChooser = gestureOffCount();
     expect(hasTestId(app, 'lesson-targets-list')).toBe(true);
     await tap(app, '#lesson-target-student-usr_ilya');
-    expect(hasTestId(app, 'lesson-new-ai-form')).toBe(true);
-    // Android has no swipe-back: the native stack keeps the gesture off on every screen there.
-    if (Platform.OS === 'ios') expect(gestureOffCount()).toBe(atChooser + 1);
-    await tap(app, '#lesson-new-app-bar-back');
+    await app.settle();
+    expect(app.path()).toBe('/teacher/lessons/new?studentId=usr_ilya');
+    expect(hasTestId(app, 'lesson-new-solo')).toBe(true);
+    expect(gestureOffCount()).toBe(atChooser);
+    await tap(app, '#lesson-new-student');
+    await app.settle();
     expect(app.path()).toBe('/teacher/lessons/new');
     expect(hasTestId(app, 'lesson-targets-list')).toBe(true);
-    expect(gestureOffCount()).toBe(atChooser);
+    await tap(app, '#lesson-new-app-bar-back');
+    await app.settle();
+    expect(app.path()).toBe('/teacher/lessons');
   });
 
-  it('a picked student that answers 404 keeps the app bar whose back returns to the chooser', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/lessons/new' });
+  it('a picked student that answers 404 shows the 404 page; back leaves «Новое занятие»', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/lessons' });
+    await app.open('/teacher/lessons/new');
     expect(hasTestId(app, 'lesson-target-student-usr_ilya')).toBe(true);
     arm(app, 'planner.getLessonNewForm', 'notFound', 3);
     await tap(app, '#lesson-target-student-usr_ilya');
+    await app.advance(3000);
     await app.settle();
-    expect(hasTestId(app, 'lesson-new-not-found')).toBe(true);
-    const bar = app.screen.getByTestId('lesson-new-app-bar');
-    const back = app.rntl.within(bar).getAllByRole('button')[0];
-    await app.rntl.fireEvent.press(back);
+    expect(hasTestId(app, 'not-found')).toBe(true);
+    await app.rntl.act(async () => {
+      app.router.back();
+    });
     await app.settle();
-    expect(hasTestId(app, 'lesson-new-not-found')).toBe(false);
-    expect(hasTestId(app, 'lesson-target-student-usr_ilya')).toBe(true);
+    expect(app.path()).toBe('/teacher/lessons');
   });
 
   it('the teacher\'s favorites first, everyone on the second tab, anyone by name', async () => {
@@ -96,6 +103,8 @@ describe('plan completion refreshes what shows the lesson (#220)', () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons/new?studentId=usr_ilya' });
     await tap(app, '#lesson-new-title');
     await app.rntl.fireEvent.changeText(app.screen.getByTestId('lesson-new-title'), 'STALETEST');
+    // Every lesson start needs a time (93-sync-lessons §2.5.3).
+    await pickLessonStartToday(app, '#lesson-new-starts-at');
     const invalidate = jest.spyOn(app.queryClient, 'invalidateQueries');
     await app.rntl.fireEvent.press(app.screen.getByTestId('lesson-new-submit'));
     await app.advance(3000);
@@ -151,12 +160,18 @@ describe('staff schedule: taking, joining and giving up an open lesson', () => {
     expect(hasTestId(app, 'schedule-notice')).toBe(true);
   });
 
-  it('«Новое занятие»: the form creates an open lesson, the screen says so', async () => {
+  // The schedule's «Новое занятие» opens the one «Новое занятие» screen (93-sync-lessons §2.5): the open lesson
+  // is its second kind, switched in the header; a created lesson opens its board in place of the form.
+  it('«Новое занятие»: the open kind creates an open lesson and opens its board', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/schedule' });
     const create = jest.spyOn(app.runtime.api.planner, 'createOpenLesson');
     await tap(app, '#schedule-create');
-    await slide(app);
-    expect(hasTestId(app, 'open-lesson-form')).toBe(true);
+    await app.settle();
+    expect(app.path()).toBe('/teacher/lessons/new');
+    expect(await tap(app, 'tab:Открытое, с записью')).toBe(true);
+    await app.settle();
+    expect(app.path()).toBe('/teacher/lessons/new?kind=open');
+    expect(hasTestId(app, 'lesson-new-open')).toBe(true);
     // No date yet: the form says what is missing and sends nothing.
     await tap(app, '#open-lesson-submit');
     expect(create).not.toHaveBeenCalled();
@@ -165,9 +180,7 @@ describe('staff schedule: taking, joining and giving up an open lesson', () => {
     await tap(app, '#open-lesson-title');
     await app.rntl.fireEvent.changeText(app.screen.getByTestId('open-lesson-title'), 'Разбор олимпиады');
     await tap(app, '#open-lesson-capacity-minus');
-    await tap(app, '#open-lesson-starts-at');
-    await tap(app, 'button:Сегодня');
-    await tap(app, 'button:Готово');
+    await pickLessonStartToday(app, '#open-lesson-starts-at');
     await tap(app, '#open-lesson-submit');
     await app.advance(3000);
     await slide(app);
@@ -176,18 +189,23 @@ describe('staff schedule: taking, joining and giving up an open lesson', () => {
     expect(body.title).toBe('Разбор олимпиады');
     expect(body.capacity).toBe(9);
     expect(body.teacherId).toBeUndefined();
-    expect(hasTestId(app, 'open-lesson-form')).toBe(false);
+    expect(hasTestId(app, 'lesson-new-open')).toBe(false);
+    expect(app.path()).toMatch(/^\/teacher\/lessons\/les_/);
     expect(visibleText(app)).toContain('Разбор олимпиады');
-    expect(hasTestId(app, 'schedule-notice')).toBe(true);
   });
 
   it('the developer\'s form names a teacher, and his schedule has no lead actions', async () => {
     const app = await visit({ as: DEV, url: '/developer/schedule' });
     await tap(app, '#schedule-create');
-    await slide(app);
+    await app.settle();
+    expect(await tap(app, 'tab:Открытое, с записью')).toBe(true);
+    await app.settle();
     expect(hasTestId(app, 'open-lesson-teacher')).toBe(true);
-    await tap(app, 'button:Закрыть');
-    await slide(app);
+    await app.rntl.act(async () => {
+      app.router.back();
+    });
+    await app.settle();
+    expect(app.path()).toBe('/developer/schedule');
     expect(await tap(app, '#staff-schedule-lesson-les_open_free')).toBe(true);
     expect(hasTestId(app, 'schedule-lesson-actions-openBoard')).toBe(true);
     expect(hasTestId(app, 'schedule-lesson-actions-lead')).toBe(false);
@@ -266,7 +284,7 @@ describe('open lesson board', () => {
 
   it('the developer sets the leaders of a leaderless lesson from «Управление уроком»', async () => {
     const app = await visit({ as: DEV, url: '/developer/lessons/les_open_free' });
-    expect(visibleText(app)).toContain('Без ведущего');
+    expect(visibleText(app)).toContain('Ведущий пока не назначен');
     const leaders = jest.spyOn(app.runtime.api.planner, 'setLessonLeaders');
     await tap(app, '#lesson-board-menu');
     await slide(app);

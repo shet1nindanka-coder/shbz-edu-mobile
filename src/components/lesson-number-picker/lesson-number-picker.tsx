@@ -47,6 +47,11 @@ export function LessonNumberPicker({ topics, selectedIds, onToggle, header, layo
   const t = dict.planner.lessonCompose;
   const [topicId, setTopicId] = useState<string | null>(topics[0]?.id ?? null);
   const topic = topics.find((entry) => entry.id === topicId) ?? topics[0] ?? null;
+  // The shown topic is pinned (#318, #413): a bank refetch that reorders the topics keeps it, and once it is
+  // gone the fallback becomes the pinned one, so a later reorder does not move the sheet to yet another topic.
+  // Adjusted while rendering (React's «state from the previous render» pattern), not in an effect: the sheet
+  // never paints the unpinned topic.
+  if (topic !== null && topic.id !== topicId) setTopicId(topic.id);
 
   const needsStatements = topic !== null && !topic.conditionsLoaded;
   const statements = useQuery({

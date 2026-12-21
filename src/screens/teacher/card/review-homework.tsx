@@ -134,6 +134,7 @@ export function ReviewHomework({
 
       <ReviewPhotoGallery
         gallery={assignment.photoGallery}
+        deadlineAt={assignment.deadlineAt}
         lastChecked={lastChecked ? format(t.lastAutoCheck, { date: lastChecked }) : null}
         onOpen={onOpenPhoto}
         testID={`review-photos-${assignment.id}`}

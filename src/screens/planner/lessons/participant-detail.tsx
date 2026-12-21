@@ -44,6 +44,8 @@ export type ParticipantDetailProps = {
    * a plan is built, on a finished lesson or with the planner off.
    */
   aiPick?: { label: string; prominent: boolean; onPress: () => void };
+  /** «+ Добавить номер»: not on a finished lesson's empty set (`canAddToParticipant`). */
+  canAdd: boolean;
   onUndo: () => void;
   onSelect: (item: LessonBoardItem) => void;
   onRetry: () => void;
@@ -79,6 +81,7 @@ export function ParticipantDetail({
   results,
   attendance,
   aiPick,
+  canAdd,
   onUndo,
   onSelect,
   onRetry,
@@ -132,6 +135,12 @@ export function ParticipantDetail({
       />
 
       {participant.planSummary ? <CollapsedText text={participant.planSummary} testID={`lesson-plan-summary-${participant.id}`} /> : null}
+      {participant.planSummary && participant.editedAfterPlan ? (
+        // The summary describes the set the AI built; the teacher has changed it since.
+        <Text variant="small" color="textMuted" testID={`lesson-plan-edited-${participant.id}`}>
+          {t.editedManually}
+        </Text>
+      ) : null}
 
       {undoText ? (
         // The board's "undo" toast would sit under a sheet: the removed number is undone right here.
@@ -162,7 +171,7 @@ export function ParticipantDetail({
           ) : null}
         </View>
       ) : !planState.pending ? (
-        <EmptyState variant="plain" title={m.planner.lessonBoard.noTasks} />
+        <EmptyState variant="plain" title={lessonStatus === 'FINISHED' ? common.noTasksFinished : common.noTasksYet} testID={`lesson-participant-empty-${participant.id}`} />
       ) : null}
 
       {current ? (
@@ -183,6 +192,7 @@ export function ParticipantDetail({
 
       {results}
 
+      {aiPick || canAdd ? (
       <View style={styles.actions}>
         {aiPick ? (
           <Button
@@ -195,16 +205,19 @@ export function ParticipantDetail({
             testID={`lesson-participant-ai-${participant.id}`}
           />
         ) : null}
-        <Button
-          label={dict.planner.lessonManualAdd.label}
-          variant="outline"
-          leftIcon="plus"
-          disabled={busy !== undefined || itemsBlocked}
-          loading={busy === 'items'}
-          onPress={onAdd}
-          testID={`lesson-participant-add-${participant.id}`}
-        />
+        {canAdd ? (
+          <Button
+            label={dict.planner.lessonManualAdd.label}
+            variant="outline"
+            leftIcon="plus"
+            disabled={busy !== undefined || itemsBlocked}
+            loading={busy === 'items'}
+            onPress={onAdd}
+            testID={`lesson-participant-add-${participant.id}`}
+          />
+        ) : null}
       </View>
+      ) : null}
     </View>
   );
 }

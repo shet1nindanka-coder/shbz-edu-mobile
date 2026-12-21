@@ -15,6 +15,8 @@ export type AllNumbersSheetProps = {
   selectedId?: string | null;
   /** A tile was pressed: the owner selects that number and closes the sheet. */
   onSelect: (id: string) => void;
+  /** The sheet's title; default «Все номера». The numbers of one topic are titled with the topic. */
+  title?: string;
   testID?: string;
 };
 
@@ -23,7 +25,7 @@ export type AllNumbersSheetProps = {
  * grouped by status — «не решено», the unmarked, «с ошибками», «решено». When all numbers share a
  * prefix the tiles show the last three digits; the range under the title gives the whole numbers.
  */
-export function AllNumbersSheet({ visible, onClose, numbers, selectedId, onSelect, testID }: AllNumbersSheetProps) {
+export function AllNumbersSheet({ visible, onClose, numbers, selectedId, onSelect, title, testID }: AllNumbersSheetProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { m } = useI18n();
@@ -35,7 +37,7 @@ export function AllNumbersSheet({ visible, onClose, numbers, selectedId, onSelec
   const toneColor = (status: StatusKey) => (status === 'none' ? theme.colors.label : theme.status[status].text);
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} closeLabel={m.common.actions.close} title={m.common.numbers.all} testID={testID}>
+    <BottomSheet visible={visible} onClose={onClose} closeLabel={m.common.actions.close} title={title ?? m.common.numbers.all} testID={testID}>
       <View style={styles.body}>
         {first && last && numbers.length > 1 ? (
           <Text variant="small" color="textMuted" tabular>

@@ -6,7 +6,7 @@ import { useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { Chip, ListRow, Text } from '@/ui';
 
-import { costText, entryActor, entrySubline } from './journal-logic';
+import { costText, entryActor, entrySectionLabel, entrySubline } from './journal-logic';
 
 export type JournalEntryCardProps = {
   entry: JournalEntry;
@@ -18,9 +18,11 @@ export type JournalEntryCardProps = {
 };
 
 /**
- * One row of the journal feed (91-sync-developer C7; the site's `JournalEntry`, after GitHub's audit log):
- * the phrase «кто → что», «над чем» and the start of the error under it, the time (device zone) and the
- * cost on the right, a red «ошибка» mark on a failed entry. No avatar (owner decision 08.12.2026). The row
+ * One row of the journal feed (91-sync-developer C7, 93-sync-developer C3; the site's `JournalEntry`, after
+ * GitHub's audit log): the phrase «кто → что», «над чем» (`journalSubline`) and the start of the error under
+ * it, the time (device zone) and the cost on the right, a red «ошибка» mark on a failed entry. No avatar
+ * (owner decision 08.12.2026). The site's section tag is not drawn — a row carries one caption and one element
+ * on the right (docs/design/glass-over-paper.md §1a) — it is spoken and stands in the entry's detail. The row
  * opens every field of the entry — the site's expanded `<details>`.
  */
 export function JournalEntryCard({ entry, divider, selected, onOpen }: JournalEntryCardProps) {
@@ -33,7 +35,7 @@ export function JournalEntryCard({ entry, divider, selected, onOpen }: JournalEn
   const subline = entrySubline(entry);
   const time = formatInZone(entry.createdAt, 'time', locale, zone) ?? '';
   const cost = costText(entry.costRub, locale);
-  const category = t.categories[entry.category];
+  const section = entrySectionLabel(entry, t);
 
   return (
     <ListRow
@@ -58,7 +60,7 @@ export function JournalEntryCard({ entry, divider, selected, onOpen }: JournalEn
       selected={selected}
       onPress={() => onOpen(entry)}
       // One element for screen readers: everything the eye reads in it.
-      accessibilityLabel={[actor, action, category, failed ? t.failed : null, subline || null, time, cost].filter(Boolean).join('. ')}
+      accessibilityLabel={[actor, action, section, failed ? t.failed : null, subline || null, time, cost].filter(Boolean).join('. ')}
       testID={`journal-entry-${entry.id}-open`}
     />
   );

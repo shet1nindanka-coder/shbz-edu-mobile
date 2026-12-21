@@ -4,8 +4,6 @@
 export const NOTE_MAX_LENGTH = 240;
 /** Typing pause after which the draft is saved. */
 export const NOTE_DEBOUNCE_MS = 650;
-/** How long «Сохранено» stays after a successful save. */
-export const NOTE_SAVED_FLASH_MS = 1600;
 
 /** A save is sent only when the trimmed draft differs from what the server has. Clearing is a valid save. */
 export function isNoteDirty(draft: string, saved: string): boolean {

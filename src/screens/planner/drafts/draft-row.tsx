@@ -48,6 +48,8 @@ export function DraftRow({ plan, now, selected = false, divider, onPress }: Draf
         plan.topicTitle && !plan.title.includes(plan.topicTitle) ? plan.topicTitle : null,
         deadline.text,
         errorsLabel,
+        // The site's tooltip of the errors chip: where to see and retry them.
+        errorsLabel !== null ? dict.planner.common.errorsCountDraftHint : null,
         issuedLabel,
       ])}
       testID={`draft-card-${plan.id}`}

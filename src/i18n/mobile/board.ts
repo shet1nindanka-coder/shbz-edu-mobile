@@ -6,7 +6,11 @@ const ru = {
   a11y: {
     canvas: "Лист доски",
     page: "Страница {n} из {total}",
-    member: "{name} на доске"
+    member: "{name} на доске",
+    // A size button of the text sheet shows only «A» in that size.
+    textSize: "Размер {n}",
+    // The «+N» circle after the avatars.
+    morePeople: "Ещё {n} на доске"
   },
   photo: {
     camera: "Снять",
@@ -25,7 +29,9 @@ const en: typeof ru = {
   a11y: {
     canvas: "Board sheet",
     page: "Page {n} of {total}",
-    member: "{name} is on the board"
+    member: "{name} is on the board",
+    textSize: "Size {n}",
+    morePeople: "{n} more on the board"
   },
   photo: {
     camera: "Take photo",

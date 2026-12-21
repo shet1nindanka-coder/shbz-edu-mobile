@@ -16,8 +16,13 @@ export type NumbersOverviewProps = {
   onSelect: (id: string) => void;
   /** Short fact on the right of the summary line: the deadline («до завтра, 23:59»). */
   aside?: string;
-  /** `attention` paints the aside red: the deadline has passed. */
-  asideTone?: 'muted' | 'attention';
+  /**
+   * `attention` paints the aside red: the deadline has passed. `warning` paints it yellow: a day or less is
+   * left (the student's urgent deadline, 94 R25).
+   */
+  asideTone?: 'muted' | 'attention' | 'warning';
+  /** One muted line under the status bar: the fact the screen is opened for («с ошибками: 2»). */
+  caption?: string;
   /**
    * Show EVERY number as a wrapping grid of tiles instead of one row and the «Все номера» link: a tablet
    * panel has the room (the map of a homework in the mockups). Tiles show the last three digits when all
@@ -33,7 +38,7 @@ export type NumbersOverviewProps = {
  * that need help first, then the unmarked) and the way to «Все номера». The owner shows one card — of the
  * selected number — under it. Fifty numbers take as much room as five.
  */
-export function NumbersOverview({ numbers, selectedId, onSelect, aside, asideTone = 'muted', grid = false, testID }: NumbersOverviewProps) {
+export function NumbersOverview({ numbers, selectedId, onSelect, aside, asideTone = 'muted', caption, grid = false, testID }: NumbersOverviewProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { m } = useI18n();
@@ -51,13 +56,23 @@ export function NumbersOverview({ numbers, selectedId, onSelect, aside, asideTon
           {left > 0 ? format(m.common.numbers.leftOf, { left, total: numbers.length }) : m.common.numbers.allSolved}
         </Text>
         {aside ? (
-          <Text variant="small" color={asideTone === 'attention' ? 'redText' : 'textMuted'} numberOfLines={1} style={styles.aside}>
+          <Text
+            variant="small"
+            color={asideTone === 'attention' ? 'redText' : asideTone === 'warning' ? 'yellowText' : 'textMuted'}
+            numberOfLines={1}
+            style={styles.aside}
+          >
             {aside}
           </Text>
         ) : null}
       </View>
 
       <StatusBar counts={counts} accessibilityLabel={statusBreakdown(counts, statuses, true)} />
+      {caption ? (
+        <Text variant="small" color="textMuted" testID={testID ? `${testID}-caption` : undefined}>
+          {caption}
+        </Text>
+      ) : null}
 
       {grid ? (
         <View style={styles.grid}>

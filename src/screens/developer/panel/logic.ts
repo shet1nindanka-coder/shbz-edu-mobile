@@ -8,6 +8,7 @@ import { aiBudgetPercent, formatRubAmount } from '@/domain/developer-stats';
 import { formatFileSize } from '@/domain/files';
 import { zonedDayKey, zonedYear, type DisplayZone } from '@/domain/time-zone';
 import { format, intlLocaleOf, type Dictionary } from '@/lib/i18n';
+import type { IconName } from '@/ui';
 
 type DevPanelDict = Dictionary['planner']['devPanel'];
 
@@ -137,6 +138,8 @@ export type ActionConfirm = 'resetBudget' | 'unfreeze';
 
 export type PanelActionRow = {
   action: PanelAction;
+  /** The site's icon of the action's button (components/developer-panel.tsx). */
+  icon: IconName;
   label: keyof ActionsDict;
   hint: keyof ActionsDict;
   confirm: ActionConfirm | null;
@@ -144,14 +147,15 @@ export type PanelActionRow = {
 
 /** The seven service buttons in the site's order (the availability check and the Telegram test after the caches, 94 R24). */
 export const PANEL_ACTION_ROWS: readonly PanelActionRow[] = [
-  { action: 'test-ai', label: 'testAi', hint: 'testAiHint', confirm: null },
-  { action: 'run-retention', label: 'retention', hint: 'retentionHint', confirm: null },
-  { action: 'reset-ai-budget', label: 'resetBudget', hint: 'resetBudgetHint', confirm: 'resetBudget' },
-  { action: 'unfreeze-checks', label: 'unfreeze', hint: 'unfreezeHint', confirm: 'unfreeze' },
-  { action: 'flush-caches', label: 'flush', hint: 'flushHint', confirm: null },
-  // SYNC-TODO(developer): the row icons (`activity`, `send`) and the result texts (93-sync-developer §3.3).
-  { action: 'check-availability', label: 'checkAvailability', hint: 'checkAvailabilityHint', confirm: null },
-  { action: 'test-telegram', label: 'testTelegram', hint: 'testTelegramHint', confirm: null },
+  { action: 'test-ai', icon: 'activity', label: 'testAi', hint: 'testAiHint', confirm: null },
+  { action: 'run-retention', icon: 'trash', label: 'retention', hint: 'retentionHint', confirm: null },
+  { action: 'reset-ai-budget', icon: 'refresh', label: 'resetBudget', hint: 'resetBudgetHint', confirm: 'resetBudget' },
+  { action: 'unfreeze-checks', icon: 'play', label: 'unfreeze', hint: 'unfreezeHint', confirm: 'unfreeze' },
+  { action: 'flush-caches', icon: 'refresh', label: 'flush', hint: 'flushHint', confirm: null },
+  // The result texts of the two are the server's rendered audit templates (93-sync-developer C2); no confirm
+  // dialog for them, as on the site.
+  { action: 'check-availability', icon: 'activity', label: 'checkAvailability', hint: 'checkAvailabilityHint', confirm: null },
+  { action: 'test-telegram', icon: 'send', label: 'testTelegram', hint: 'testTelegramHint', confirm: null },
 ];
 
 // ───────────────────────────── broadcast ─────────────────────────────

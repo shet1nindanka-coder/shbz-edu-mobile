@@ -8,6 +8,7 @@ import { errorText, qk, useApi } from '@/api';
 import type { ScheduleLessonDto } from '@/api/types';
 import { ActionSheet, type SheetAction } from '@/components/action-sheet';
 import { LoadFailure, isWaitingForNetwork } from '@/components/load-failure';
+import { useScheduleChangeRefresh } from '@/components/schedule-refresh';
 import { correctedNow } from '@/domain/server-clock';
 import { zonedDayKey } from '@/domain/time-zone';
 import { useI18n } from '@/i18n';
@@ -86,7 +87,10 @@ export function PlannerScheduleScreen() {
 
   const lessons = useMemo(() => data?.lessons ?? [], [data]);
   const byDay = useMemo(() => lessonsByDay(lessons, zone), [lessons, zone]);
-  const upcoming = useMemo(() => upcomingLessons(lessons), [lessons]);
+  const upcoming = useMemo(() => upcomingLessons(lessons, selectedKey, zone), [lessons, selectedKey, zone]);
+  // A lesson that starts or ends by the clock changes its row (and what its sheet offers): nobody pushes
+  // an event at that moment, so the schedule re-reads itself then (93-sync-lessons §2.8).
+  useScheduleChangeRefresh(data?.lessons, data?.serverNow, schedule.refetch);
   // The sheet reads the lesson from the latest schedule: after a request it shows the new state.
   const sheetLesson = sheetLessonId ? (lessons.find((lesson) => lesson.id === sheetLessonId) ?? null) : null;
 
@@ -137,7 +141,8 @@ export function PlannerScheduleScreen() {
       aside={
         <Button
           label={t.sections.create}
-          leftIcon="calendarPlus"
+          leftIcon="plus"
+          accessibilityHint={t.sections.createHint}
           onPress={() => navigation.open({ screen: 'planner.lessonNew' })}
           testID="schedule-create"
         />
@@ -185,7 +190,7 @@ export function PlannerScheduleScreen() {
       }
     />
   );
-  const list = <StaffLessonList lessons={upcoming} role={role} onOpenLesson={openLesson} now={now} />;
+  const list = <StaffLessonList lessons={upcoming.lessons} hidden={upcoming.hidden} role={role} onOpenLesson={openLesson} now={now} />;
 
   const overlays = (
     <>
@@ -217,10 +222,10 @@ export function PlannerScheduleScreen() {
       <Screen testID="planner-schedule-screen" header={header} scroll={false} maxWidth="full">
         {notices}
         <Panels>
-          <Panel weight={3} padded={false} refreshing={refreshing} onRefresh={refresh} testID="schedule-month-panel">
+          <Panel padded={false} refreshing={refreshing} onRefresh={refresh} testID="schedule-month-panel">
             {calendar(true)}
           </Panel>
-          <Panel weight={2} testID="schedule-list-panel">
+          <Panel testID="schedule-list-panel">
             {list}
           </Panel>
         </Panels>

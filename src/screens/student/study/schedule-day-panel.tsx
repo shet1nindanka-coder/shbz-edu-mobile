@@ -1,10 +1,11 @@
+import { Fragment, useEffect, useRef } from 'react';
 import { View } from 'react-native';
 
 import type { ScheduleLessonDto } from '@/api/types';
 import { formatDayKey } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { Button, SectionCaption, Text } from '@/ui';
+import { Button, SectionCaption, Text, useEventAnnouncement } from '@/ui';
 
 import { DayHomeworks } from './day-homeworks';
 import type { DeadlineItem } from './deadline-model';
@@ -25,25 +26,50 @@ export type ScheduleDayPanelProps = {
 
 /**
  * The picked day under the month (site: the second part of the calendar card): «Сегодня» or the weekday
- * over the date, then the day's lessons and its homework deadlines as rows. An empty day says so and
- * offers the nearest day that has something.
+ * over the date («21 декабря, понедельник» under «Сегодня» / «Завтра», the order from the dictionary), then
+ * the day's lessons and its homework deadlines as rows. An empty day says so and offers the nearest day that
+ * has something. A screen reader hears one line when another day is chosen («Выбрано: …»), not the panel.
  */
 export function ScheduleDayPanel({ dayKey, lessons, deadlines, nearestKey, now, onJump, onOpenLesson, onOpenHomework }: ScheduleDayPanelProps) {
   const styles = useStyles();
   const { dict, locale, zone } = useI18n();
   const t = dict.schedule.calendar;
   const weekday = formatDayKey(dayKey, 'weekday', locale) ?? '';
-  const kicker = relativeDay(dayKey, now, zone, t) ?? weekday.charAt(0).toUpperCase() + weekday.slice(1);
+  const date = formatDayKey(dayKey, 'dayMonth', locale) ?? dayKey;
+  const relative = relativeDay(dayKey, now, zone, t);
+  const kicker = relative ?? weekday.charAt(0).toUpperCase() + weekday.slice(1);
   const empty = lessons.length === 0 && deadlines.length === 0;
+  // Under «Сегодня» / «Завтра» the weekday joins the date; the dictionary orders the two («Monday 21 December»).
+  const titleParts = relative ? t.dayWithWeekday.split(/(\{date\}|\{weekday\})/).filter(Boolean) : null;
+  const title = relative ? format(t.dayWithWeekday, { date, weekday }) : date;
+
+  const announce = useEventAnnouncement();
+  const shownKey = useRef(dayKey);
+  const spoken = format(t.selectedAnnounce, { day: `${kicker}, ${title}` });
+  useEffect(() => {
+    if (shownKey.current === dayKey) return;
+    shownKey.current = dayKey;
+    announce(spoken);
+  }, [dayKey, spoken, announce]);
 
   return (
-    <View accessibilityLiveRegion="polite" testID="schedule-day-panel">
+    <View testID="schedule-day-panel">
       <View style={styles.head}>
         <Text variant="caption" color="textMuted" testID="schedule-day-kicker">
           {kicker}
         </Text>
-        <Text variant="sectionTitle" accessibilityRole="header" testID="schedule-day-title">
-          {formatDayKey(dayKey, 'dayMonth', locale) ?? dayKey}
+        <Text variant="sectionTitle" accessibilityRole="header" accessibilityLabel={title} testID="schedule-day-title">
+          {titleParts
+            ? titleParts.map((part, index) =>
+                part === '{date}' ? (
+                  <Fragment key={index}>{date}</Fragment>
+                ) : (
+                  <Text key={index} variant="sectionTitle" color="textMuted">
+                    {part === '{weekday}' ? weekday : part}
+                  </Text>
+                ),
+              )
+            : date}
         </Text>
       </View>
 

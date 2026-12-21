@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, type Ref } from 'react';
 import { View, type TextInputInstance } from 'react-native';
 
 import { RetryWaitLine } from '@/components/retry-wait';
@@ -13,12 +13,14 @@ import type { AccountRole } from './accounts-logic';
 import type { CreateAccountForm } from './use-create-account-form';
 
 /**
- * The fields of "New account" (docs/spec/04-teacher-students.md S9a, §3.7; 91-sync-developer C2 — students are shared, no owner): the role switch, name, login and the password — checked against the policy as it is typed (a field
- * has one name: its label, no sample value inside). The
- * submit button is `CreateAccountSubmit`: the footer of the sheet on a phone, the end of the panel on a
- * tablet.
+ * The fields of "New account" (docs/spec/04-teacher-students.md S9a, §3.7; 91-sync-developer C2 — students are
+ * shared, no owner; 93-sync-developer C4): the role switch, name (with its character counter near the limit,
+ * 94 R14), login and the password — checked against the policy as it is typed (a field has one name: its
+ * label, no sample value inside). The submit button is `CreateAccountSubmit`: the footer of the sheet on a
+ * phone, the end of the panel on a tablet. `nameRef` lets the tablet screen bring the focus back to the first
+ * field once the credentials of the new account are dismissed.
  */
-export function CreateAccountFields({ form }: { form: CreateAccountForm }) {
+export function CreateAccountFields({ form, nameRef }: { form: CreateAccountForm; nameRef?: Ref<TextInputInstance> }) {
   const styles = useStyles();
   const { dict } = useI18n();
   const t = dict.students.accountForm;
@@ -41,6 +43,7 @@ export function CreateAccountFields({ form }: { form: CreateAccountForm }) {
         testID="create-account-role"
       />
       <TextField
+        ref={nameRef}
         label={form.isStudent ? t.nameStudent : t.nameTeacher}
         value={form.name}
         onChangeText={form.changeName}

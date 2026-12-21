@@ -1,12 +1,14 @@
 /**
- * Mock member `calls` — parent calls (owner spec 06 §3, changed by docs/spec/91-sync-teacher-students.md and
- * 91-sync-developer C11). TEACHER: any student, scope «★ Избранные и занятия на неделе» or all, records calls.
- * DEVELOPER: every student, read-only. Split out of the former `groups-calls-stats` member (92 R1).
+ * Mock member `calls` — parent calls (owner spec 06 §3, changed by docs/spec/91-sync-teacher-students.md,
+ * 91-sync-developer C11 and 93-sync-teacher-students §2.12 / §3.4 rules 9–11; 94 R4, R12). Both staff roles read
+ * every student with the scope «★ Избранные и занятия на неделе» (the viewer's own favorites ∪ students of the
+ * lessons he leads this week) or all; only a TEACHER records calls, a DEVELOPER reads. Split out of the former
+ * `groups-calls-stats` member (92 R1).
  */
 import type { ParentCallsApi } from "@/api/client";
 import type { IsoDateTime, ParentCallEntry, ParentCallLog, ParentCallReminder, ParentCallStudentOverview, StudentListScope } from "@/api/types";
 import { LIMITS, PARENT_CALL_OUTCOMES } from "@/api/types";
-import { calendarDaysBetween, resolveParentCallReminder } from "@/domain/parent-call-state";
+import { calendarDaysBetween, resolveParentCallDate, resolveParentCallReminder } from "@/domain/parent-call-state";
 import { matchesStudentListFilters, matchesUserSearch } from "@/domain/student-list";
 import { normalizeMultilineText, normalizeSingleLineText } from "@/domain/text";
 
@@ -19,14 +21,19 @@ export function createCalls(ctx: MockContext): ParentCallsApi {
   const { store, errors, auth, q, limits } = ctx;
 
   /**
-   * Journal of a student, newest first: `calledAt` desc, then the later insert first (the site's `id desc`
-   * on monotonic ids) — two calls saved in the same instant keep a stable order.
+   * Journal of a student, newest first: `calledAt` desc, ties by `createdAt` desc, then the later insert first
+   * (the site's `id desc` on monotonic ids). A call recorded for an earlier day lands below a newer one.
    */
   const callsNewestFirst = (studentId: string): ParentCallLog[] =>
     store.parentCalls
       .by("studentId", studentId)
       .map((row, index) => ({ row, index }))
-      .sort((left, right) => right.row.calledAt.localeCompare(left.row.calledAt) || right.index - left.index)
+      .sort(
+        (left, right) =>
+          right.row.calledAt.localeCompare(left.row.calledAt) ||
+          right.row.createdAt.localeCompare(left.row.createdAt) ||
+          right.index - left.index,
+      )
       .map((entry) => entry.row);
 
   /** The only projection that carries the comment. */
@@ -39,7 +46,7 @@ export function createCalls(ctx: MockContext): ParentCallsApi {
     teacherName: q.user(call.teacherId)?.name ?? null,
   });
 
-  /** Reminder of a student: the anchor is the newest REACHED call, else the creation of the account. */
+  /** Reminder of a student: the anchor is the newest REACHED call by `calledAt`, else the creation of the account. */
   const reminderOf = (student: MockUser, calls: ParentCallLog[], now: Date): { reminder: ParentCallReminder; lastReachedAt: IsoDateTime | null } => {
     const lastReached = calls.find((call) => call.outcome === "REACHED");
     const reminder = resolveParentCallReminder({
@@ -87,11 +94,13 @@ export function createCalls(ctx: MockContext): ParentCallsApi {
         homework: query?.hw === "has" || query?.hw === "none" ? query.hw : null,
       };
       const all = q.allStudents();
-      // TEACHER: «★ Избранные и занятия на неделе» = favorites ∪ students of his lessons for the next 7 days.
-      const focus = user.role === "TEACHER" ? q.focusStudentIds(user) : new Set<string>();
+      // «★ Избранные и занятия на неделе» for BOTH staff roles (93-sync-teacher-students §3.4 rule 9, 94 R4): the
+      // viewer's own favorites ∪ students of the lessons he leads or co-leads now … +7 days. Not
+      // `q.focusStudentIds`, which stays «every student» for a developer (home, realtime).
+      const focus = q.callsFocusIds(user);
       const requested: StudentListScope | null = query?.scope === "favorites" || query?.scope === "all" ? query.scope : null;
-      const scope: StudentListScope =
-        user.role !== "TEACHER" || search ? "all" : (requested ?? (focus.size > 0 ? "favorites" : "all"));
+      // A search always looks through everybody; without a choice the list opens on the focus while it has anyone.
+      const scope: StudentListScope = search ? "all" : (requested ?? (focus.size > 0 ? "favorites" : "all"));
       const pool = scope === "favorites" ? all.filter((student) => focus.has(student.id)) : all;
 
       // Name order first; the sort below is stable, so equal rows keep it.
@@ -107,7 +116,7 @@ export function createCalls(ctx: MockContext): ParentCallsApi {
       return {
         canRecord: user.role === "TEACHER",
         scope,
-        scopeCounts: { favorites: user.role === "TEACHER" ? focus.size : 0, all: all.length },
+        scopeCounts: { favorites: focus.size, all: all.length },
         students,
         counts: {
           overdue: students.filter((row) => row.reminder.state === "overdue").length,
@@ -141,7 +150,7 @@ export function createCalls(ctx: MockContext): ParentCallsApi {
     },
 
     async recordParentCall(input) {
-      // A developer is read-only for calls (`403 unauthorized`).
+      // A developer is read-only for calls (`403 unauthorized`, 94 R4).
       const user = auth.requireTeacher();
       limits.enforce("api:parent-calls");
 
@@ -156,20 +165,45 @@ export function createCalls(ctx: MockContext): ParentCallsApi {
       if (!ctx.validate.oneOf(outcome, PARENT_CALL_OUTCOMES)) {
         return errors.fail({ status: 400, code: "outcomeRequired", message: (dict) => dict.apiPlanner.parentCalls.outcomeRequired });
       }
+      // The day of the call (owner 09.12.2026; 94 R12): omitted = now, never in the future (a few minutes of
+      // clock skew are clamped to now), at most 60 days back (+1 day of slack for the device's zone). The site
+      // checks it before it looks the student up.
+      const callDate = resolveParentCallDate(input?.calledAt, ctx.nowDate());
+      if (!callDate.ok) {
+        if (callDate.code === "future") {
+          return errors.fail({ status: 400, code: "callDateFuture", message: (dict) => dict.apiPlanner.parentCalls.dateFuture });
+        }
+        if (callDate.code === "too_old") {
+          return errors.fail({ status: 400, code: "callDateTooOld", message: (dict) => dict.apiPlanner.parentCalls.dateTooOld });
+        }
+        return errors.fail({ status: 400, code: "callDateInvalid", message: (dict) => dict.apiPlanner.parentCalls.dateInvalid });
+      }
       const student = ctx.guard.student(user, studentId);
 
-      // Append-only: `calledAt` is always "now", there is no edit and no delete.
+      // Append-only: there is no edit and no delete. `createdAt` is the moment of the write, `calledAt` the
+      // moment the teacher chose.
       const now = ctx.nowIso();
+      const calledAt = callDate.calledAt.toISOString();
       const call = store.transaction(() => {
-        const row = store.parentCalls.insert({ id: store.nextId("call"), studentId: student.id, teacherId: user.id, outcome, comment, calledAt: now, createdAt: now });
+        const row = store.parentCalls.insert({ id: store.nextId("call"), studentId: student.id, teacherId: user.id, outcome, comment, calledAt, createdAt: now });
         // Only a successful call closes the reminders about this student; NO_ANSWER keeps the countdown.
         // …for every recipient (91-sync-developer C11).
         if (outcome === "REACHED") ctx.notify.markParentCallRemindersRead(student.id);
+        // The journal names the student and the outcome; the comment is personal data and never goes there.
+        ctx.audit.write({
+          category: "DATA",
+          action: "parent_call.record",
+          actor: user,
+          targetType: "User",
+          targetId: student.id,
+          targetLabel: student.name,
+          text: { key: outcome === "REACHED" ? "parent_call.reached" : "parent_call.no_answer", params: { name: student.name } },
+          meta: { studentId: student.id, callId: row.id, outcome, calledAt },
+        });
         return row;
       });
 
       return { call: toCallEntry(call), reminder: reminderOf(student, callsNewestFirst(student.id), ctx.nowDate()).reminder };
     },
-
   };
 }

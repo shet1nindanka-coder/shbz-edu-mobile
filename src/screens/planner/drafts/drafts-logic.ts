@@ -42,7 +42,7 @@ export function draftDeadlineCaption(
   const caption = deadlineCaption(draft.deadlineAt, false, now, locale, copy, zone);
   const everybodyHasIt = draft.participantsCount > 0 && draft.issuedCount >= draft.participantsCount;
   if (!caption.attention || !everybodyHasIt) return caption;
-  return { text: format(copy.date, { date: formatInZone(draft.deadlineAt, 'dayMonth', locale, zone) ?? '' }), attention: false };
+  return { text: format(copy.date, { date: formatInZone(draft.deadlineAt, 'dayMonth', locale, zone) ?? '' }), attention: false, urgent: false };
 }
 
 // ───────────────────────────── new draft ─────────────────────────────

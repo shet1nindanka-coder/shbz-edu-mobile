@@ -4,7 +4,7 @@
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildStudentOverview, resolveWorkingLevel, type OverviewInput } from "@/domain/student-overview";
+import { buildStudentOverview, lessonHistoryForModel, resolveWorkingLevel, type OverviewInput } from "@/domain/student-overview";
 
 // Вторник, 1 декабря 2026, 12:00 по Москве.
 const NOW = new Date("2026-12-01T12:00:00+03:00");
@@ -248,4 +248,71 @@ test("buildStudentOverview: одно начатое ДЗ со сроком вп�
 
   // Просроченных нет: у начатых ДЗ срок впереди или не задан.
   assert.deepEqual(overview.discipline.homework, { total: 3, done: 1, partial: 2, untouched: 0, overdue: 0 });
+});
+
+test("hasWorkFacts: новому ученику выдали ДЗ и назначили урок — фактов о работе ещё нет", () => {
+  const fresh = input({
+    speed: null,
+    topics: [{ id: "t", title: "Линейные уравнения", numbers: [num("112"), num("113"), num("118")] }],
+    homeworkHistory: [
+      { topic: "Линейные уравнения", issuedAt: daysAgo(0), deadlineAt: daysAgo(-3), total: 3, green: 0, yellow: 0, red: 0, untouched: 3 }
+    ],
+    // Урок начался, итогов ещё нет.
+    lessonHistory: [
+      { title: "Урок", date: daysAgo(0), topics: ["Линейные уравнения"], total: 2, solved: 0, partial: 0, notSolved: 0, skipped: 0, unmarked: 2 }
+    ]
+  });
+  const overview = buildStudentOverview(fresh);
+
+  // Сводка показывает ДЗ и урок, а резюме ИИ писать не о чем.
+  assert.equal(overview.isEmpty, false);
+  assert.equal(overview.hasWorkFacts, false);
+
+  // Любой настоящий факт включает резюме.
+  const withMark = buildStudentOverview({
+    ...fresh,
+    topics: [{ id: "t", title: "Линейные уравнения", numbers: [num("112", "RED", 0), num("113"), num("118")] }]
+  });
+  assert.equal(withMark.hasWorkFacts, true);
+
+  const overdue = buildStudentOverview({
+    ...fresh,
+    homeworkHistory: [
+      { topic: "Линейные уравнения", issuedAt: daysAgo(5), deadlineAt: daysAgo(1), total: 3, green: 0, yellow: 0, red: 0, untouched: 3 }
+    ]
+  });
+  assert.equal(overdue.hasWorkFacts, true);
+
+  const lessonWithResults = buildStudentOverview({
+    ...fresh,
+    lessonHistory: [
+      { title: "Урок", date: daysAgo(1), topics: ["Линейные уравнения"], total: 2, solved: 0, partial: 0, notSolved: 0, skipped: 2, unmarked: 0 }
+    ]
+  });
+  assert.equal(lessonWithResults.hasWorkFacts, true);
+
+  const attended = buildStudentOverview({ ...fresh, attendance: [{ startsAt: daysAgo(1), attendance: "ABSENT" }] });
+  assert.equal(attended.hasWorkFacts, true);
+});
+
+test("lessonHistoryForModel: модели уходит история без titleSource — он только для показа", () => {
+  const startsAt = new Date("2026-12-09T10:18:00+03:00");
+  const [entry] = lessonHistoryForModel([
+    {
+      title: "Maths, Wednesday 10:18",
+      titleSource: { autoTitle: true, subject: "MATH", startsAt },
+      date: startsAt,
+      topics: ["Линейные уравнения"],
+      total: 2,
+      solved: 1,
+      partial: 1,
+      notSolved: 0,
+      skipped: 0,
+      unmarked: 0
+    }
+  ]);
+
+  assert.equal("titleSource" in entry, false);
+  assert.equal(entry.title, "Maths, Wednesday 10:18");
+  assert.equal(entry.total, 2);
 });

@@ -12,9 +12,20 @@ export type PhotoSourceSheetProps = {
   onSelect: (source: PhotoSource) => void;
   /** Sheet title. Default `m.common.photos.add`. */
   title?: string;
+  /** What a screen reader says for the camera row (the site's `photos.takePhotoAria`). Default: the row's title. */
+  cameraAccessibilityLabel?: string;
+  /** What a screen reader says for the gallery row. Default: the row's title. */
+  libraryAccessibilityLabel?: string;
 };
 
-export function PhotoSourceSheet({ visible, onClose, onSelect, title }: PhotoSourceSheetProps) {
+export function PhotoSourceSheet({
+  visible,
+  onClose,
+  onSelect,
+  title,
+  cameraAccessibilityLabel,
+  libraryAccessibilityLabel,
+}: PhotoSourceSheetProps) {
   const { m } = useI18n();
   const choose = (source: PhotoSource) => {
     onClose();
@@ -26,6 +37,7 @@ export function PhotoSourceSheet({ visible, onClose, onSelect, title }: PhotoSou
         title={m.common.photos.takePhoto}
         left={<Icon name="camera" size={20} color="kicker" />}
         onPress={() => choose('camera')}
+        accessibilityLabel={cameraAccessibilityLabel}
         testID="photo-source-camera"
       />
       <ListRow
@@ -33,6 +45,7 @@ export function PhotoSourceSheet({ visible, onClose, onSelect, title }: PhotoSou
         left={<Icon name="image" size={20} color="kicker" />}
         divider={false}
         onPress={() => choose('library')}
+        accessibilityLabel={libraryAccessibilityLabel}
         testID="photo-source-library"
       />
     </BottomSheet>

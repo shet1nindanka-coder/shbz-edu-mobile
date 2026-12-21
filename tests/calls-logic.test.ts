@@ -9,16 +9,20 @@ import assert from "node:assert/strict";
 import type { ParentCallEntry, ParentCallStudentOverview } from "@/api/types";
 import { getDictionary } from "@/i18n/get-dictionary";
 import {
+  CALL_DAY_CHOICES,
   HISTORY_PAGE_SIZE,
   agoLabel,
   attentionChip,
   callMetaLine,
   callMetaParts,
+  callMomentToSend,
   callRowCaption,
   earlierHistoryCursor,
   historyEntryDay,
   historyEntryTime,
+  isCallDateError,
   mergeHistory,
+  reminderStateLabel,
 } from "@/screens/calls/logic";
 import { fixedOffsetZone } from "@/domain/time-zone";
 
@@ -52,8 +56,23 @@ function student(patch: Partial<ParentCallStudentOverview> = {}): ParentCallStud
 test("agoLabel: today for 0, yesterday for 1, a plural form otherwise", () => {
   assert.equal(agoLabel(0, ru, "ru"), "сегодня");
   assert.equal(agoLabel(1, ru, "ru"), "вчера");
+  assert.equal(agoLabel(2, ru, "ru"), "2 дня назад");
   assert.equal(agoLabel(3, ru, "ru"), "3 дня назад");
+  assert.equal(agoLabel(5, ru, "ru"), "5 дней назад");
+  assert.equal(agoLabel(21, ru, "ru"), "21 день назад");
+  assert.equal(agoLabel(0, en, "en"), "today");
+  assert.equal(agoLabel(1, en, "en"), "yesterday");
   assert.equal(agoLabel(3, en, "en"), "3 days ago");
+  // A negative count (a clock a little ahead) is still «today».
+  assert.equal(agoLabel(-1, ru, "ru"), "сегодня");
+});
+
+test("reminderStateLabel: the site's chip words; «Звонка ещё не было» while the parents were never reached", () => {
+  assert.equal(reminderStateLabel({ state: "overdue", hasReachedCall: true }, ru), "Просрочено");
+  assert.equal(reminderStateLabel({ state: "due", hasReachedCall: false }, ru), "Пора позвонить");
+  assert.equal(reminderStateLabel({ state: "ok", hasReachedCall: true }, ru), "Созвонились недавно");
+  assert.equal(reminderStateLabel({ state: "ok", hasReachedCall: false }, ru), "Звонка ещё не было");
+  assert.equal(reminderStateLabel({ state: "ok", hasReachedCall: false }, en), "No call yet");
 });
 
 test("callMetaParts: last reached call with the server's day count, in the user's zone", () => {
@@ -151,3 +170,50 @@ test("historyEntryTime: the wall clock of the user's zone", () => {
   assert.equal(historyEntryTime(entry("c1"), "ru", vvo), "6 ноября в 01:30");
 });
 
+
+// ───────────────────────────── the day of a call ─────────────────────────────
+
+test("CALL_DAY_CHOICES: today, yesterday, another date — the site's order", () => {
+  assert.deepEqual([...CALL_DAY_CHOICES], ["today", "yesterday", "custom"]);
+});
+
+// The device's wall clock (the tests run with TZ=Europe/Moscow): 21 December 2026, 15:30.
+const deviceNow = new Date(2026, 11, 21, 15, 30, 12);
+
+test("callMomentToSend: «Сегодня» sends no moment — the server's now", () => {
+  assert.deepEqual(callMomentToSend("today", "", deviceNow), { ok: true, calledAt: undefined });
+  // A day left in the date field from an earlier choice does not matter.
+  assert.deepEqual(callMomentToSend("today", "2026-12-01", deviceNow), { ok: true, calledAt: undefined });
+});
+
+test("callMomentToSend: «Вчера» is yesterday at the current time of day", () => {
+  assert.deepEqual(callMomentToSend("yesterday", "", deviceNow), { ok: true, calledAt: new Date(2026, 11, 20, 15, 30).toISOString() });
+  // Across a month boundary.
+  assert.deepEqual(callMomentToSend("yesterday", "", new Date(2026, 11, 1, 9, 5)), {
+    ok: true,
+    calledAt: new Date(2026, 10, 30, 9, 5).toISOString(),
+  });
+});
+
+test("callMomentToSend: another day is its noon; today's day is now", () => {
+  assert.deepEqual(callMomentToSend("custom", "2026-12-01", deviceNow), { ok: true, calledAt: new Date(2026, 11, 1, 12, 0, 0, 0).toISOString() });
+  assert.deepEqual(callMomentToSend("custom", "2026-12-21", deviceNow), { ok: true, calledAt: deviceNow.toISOString() });
+  // The lower bound: exactly 60 days back is allowed.
+  assert.deepEqual(callMomentToSend("custom", "2026-10-22", deviceNow), { ok: true, calledAt: new Date(2026, 9, 22, 12, 0, 0, 0).toISOString() });
+});
+
+test("callMomentToSend: no day, a day outside the last 60 days or in the future is refused before the server", () => {
+  assert.deepEqual(callMomentToSend("custom", "", deviceNow), { ok: false });
+  assert.deepEqual(callMomentToSend("custom", "2026-10-21", deviceNow), { ok: false });
+  assert.deepEqual(callMomentToSend("custom", "2026-12-22", deviceNow), { ok: false });
+  assert.deepEqual(callMomentToSend("custom", "21.12.2026", deviceNow), { ok: false });
+});
+
+test("isCallDateError: the three day refusals go under the day choice, nothing else does", () => {
+  assert.equal(isCallDateError("callDateInvalid"), true);
+  assert.equal(isCallDateError("callDateFuture"), true);
+  assert.equal(isCallDateError("callDateTooOld"), true);
+  assert.equal(isCallDateError("outcomeRequired"), false);
+  assert.equal(isCallDateError("rateLimited"), false);
+  assert.equal(isCallDateError("network"), false);
+});

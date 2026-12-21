@@ -1,0 +1,171 @@
+// «Новое занятие»: pure rules (93-sync-lessons §2.5, the site's `lesson-form-fields.tsx`,
+// `solo-lesson-compose-form.tsx`, `open-lesson-create-form.tsx`). Run with TZ=Europe/Moscow: the picker value
+// is the device wall clock.
+/// <reference path="../node_modules/@types/node/assert.d.ts" />
+/// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
+/// <reference path="../node_modules/@types/node/test.d.ts" />
+import test from "node:test";
+import assert from "node:assert/strict";
+import { fixedOffsetZone } from "@/domain/time-zone";
+import {
+  CAPACITY_DEFAULT,
+  EMPTY_LESSON_WHEN,
+  buildAiLessonInput,
+  buildManualLessonInput,
+  buildOpenLessonInput,
+  clampDuration,
+  composeModeOf,
+  currentSpeed,
+  defaultComposeMode,
+  lessonKindOf,
+  lessonWhenPayload,
+  lessonWhenProblem,
+  lessonWhenReady,
+  stepDuration,
+  targetQuery,
+  toggleId,
+  type LessonWhen,
+} from "@/screens/planner/lessons/new-lesson-logic";
+
+const MSK = fixedOffsetZone(180);
+const UTC = fixedOffsetZone(0);
+// The device clock of the picker (TZ=Europe/Moscow): 16 Nov 2026, 12:00.
+const NOW = new Date(2026, 10, 16, 12, 0);
+const when = (patch: Partial<LessonWhen>): LessonWhen => ({ ...EMPTY_LESSON_WHEN, ...patch });
+
+test("lessonKindOf: only «open» is the open kind; any other route value is solo", () => {
+  assert.equal(lessonKindOf("open"), "open");
+  for (const value of [undefined, null, "", "solo", "OPEN", "group", ["open"], 1]) assert.equal(lessonKindOf(value), "solo");
+});
+
+test("EMPTY_LESSON_WHEN: no start, 60 minutes, no title", () => {
+  assert.deepEqual(EMPTY_LESSON_WHEN, { startsAt: "", durationMinutes: 60, title: "" });
+});
+
+test("lessonWhenReady: empty, a day without a time and a passed time are not ready", () => {
+  assert.equal(lessonWhenProblem(when({}), NOW), "empty");
+  assert.equal(lessonWhenProblem(when({ startsAt: "   " }), NOW), "empty");
+  assert.equal(lessonWhenProblem(when({ startsAt: "2026-11-17" }), NOW), "timeMissing");
+  assert.equal(lessonWhenProblem(when({ startsAt: "2026-11-16T11:55" }), NOW), "past");
+  // The very minute of now is over as well (the site: `<=`).
+  assert.equal(lessonWhenProblem(when({ startsAt: "2026-11-16T12:00" }), NOW), "past");
+  assert.equal(lessonWhenProblem(when({ startsAt: "2026-11-16T12:05" }), NOW), null);
+  assert.equal(lessonWhenReady(when({ startsAt: "2026-11-18T18:00" }), NOW), true);
+  assert.equal(lessonWhenReady(when({ startsAt: "2026-11-18" }), NOW), false);
+  assert.equal(lessonWhenReady(when({}), NOW), false);
+});
+
+test("lessonWhenPayload: device wall clock → ISO, the title trimmed or left out, the duration clamped with 60 by default", () => {
+  assert.deepEqual(lessonWhenPayload(when({ startsAt: "2026-11-18T17:00", durationMinutes: 90, title: "  Логарифмы  " }), MSK), {
+    title: "Логарифмы",
+    startsAt: "2026-11-18T14:00:00.000Z",
+    durationMinutes: 90,
+  });
+  // The same wall clock on a device in UTC is another instant.
+  assert.equal(lessonWhenPayload(when({ startsAt: "2026-11-18T17:00" }), UTC).startsAt, "2026-11-18T17:00:00.000Z");
+  assert.deepEqual(lessonWhenPayload(when({ startsAt: "2026-11-18T17:00", title: "   ", durationMinutes: Number.NaN }), MSK), {
+    startsAt: "2026-11-18T14:00:00.000Z",
+    durationMinutes: 60,
+  });
+  assert.equal(lessonWhenPayload(when({ startsAt: "2026-11-18T17:00", durationMinutes: 500 }), MSK).durationMinutes, 240);
+  assert.equal(lessonWhenPayload(when({ startsAt: "2026-11-18T17:00", durationMinutes: 5 }), MSK).durationMinutes, 15);
+  // What the form never lets out goes as typed: the server answers 400 (94 R11).
+  assert.equal(lessonWhenPayload(when({}), MSK).startsAt, "");
+});
+
+test("duration: clamp to 15..240 and step by 5 on the 5-minute grid", () => {
+  assert.equal(clampDuration(5), 15);
+  assert.equal(clampDuration(999), 240);
+  assert.equal(clampDuration(Number.NaN), 60);
+  assert.equal(stepDuration(60, 1), 65);
+  assert.equal(stepDuration(60, -1), 55);
+  assert.equal(stepDuration(15, -1), 15);
+  assert.equal(stepDuration(240, 1), 240);
+  assert.equal(stepDuration(62, 1), 65);
+  assert.equal(stepDuration(62, -1), 60);
+});
+
+test("compose mode: AI by default unless it is off and there are topics; a choice that became impossible falls back", () => {
+  assert.equal(defaultComposeMode(true, 5), "ai");
+  assert.equal(defaultComposeMode(false, 5), "manual");
+  assert.equal(defaultComposeMode(false, 0), "ai");
+  assert.equal(defaultComposeMode(true, 0), "ai");
+  assert.equal(composeModeOf(null, true, 5), "ai");
+  assert.equal(composeModeOf("manual", true, 5), "manual");
+  // AI switched off while the form was open: the teacher's AI choice turns into the manual grid.
+  assert.equal(composeModeOf("ai", false, 5), "manual");
+  // The bank emptied: nothing to pick by hand.
+  assert.equal(composeModeOf("manual", true, 0), "ai");
+  assert.equal(composeModeOf(null, false, 0), "ai");
+});
+
+test("buildAiLessonInput: one student, his speed, the note in words, the shared «Когда»", () => {
+  const shared = when({ startsAt: "2026-11-18T17:00", durationMinutes: 90, title: " Логарифмы " });
+  assert.deepEqual(buildAiLessonInput({ studentId: "s1", teacherNote: " логарифмы, без стереометрии ", speed: 7 }, shared, MSK), {
+    studentIds: ["s1"],
+    title: "Логарифмы",
+    startsAt: "2026-11-18T14:00:00.000Z",
+    durationMinutes: 90,
+    teacherNote: "логарифмы, без стереометрии",
+    speeds: { s1: 7 },
+  });
+  // «Не указана» goes out as null; an empty title is left out.
+  assert.deepEqual(buildAiLessonInput({ studentId: "s1", teacherNote: "", speed: null }, when({ startsAt: "2026-11-18T17:00" }), MSK), {
+    studentIds: ["s1"],
+    startsAt: "2026-11-18T14:00:00.000Z",
+    durationMinutes: 60,
+    teacherNote: "",
+    speeds: { s1: null },
+  });
+});
+
+test("buildManualLessonInput: skipPlan with the numbers in the order they were picked, and the title too", () => {
+  const shared = when({ startsAt: "2026-11-18T17:00", durationMinutes: 45, title: "Разбор" });
+  assert.deepEqual(buildManualLessonInput({ studentId: "s1", numberIds: ["n3", "n1"] }, shared, MSK), {
+    studentIds: ["s1"],
+    title: "Разбор",
+    startsAt: "2026-11-18T14:00:00.000Z",
+    durationMinutes: 45,
+    topicIds: [],
+    teacherNote: "",
+    skipPlan: true,
+    numberIds: ["n3", "n1"],
+  });
+});
+
+test("buildOpenLessonInput: the places in 1..30 (10 by default), the leader only from a developer", () => {
+  const shared = when({ startsAt: "2026-12-12T18:00", durationMinutes: 500, title: "  " });
+  assert.deepEqual(buildOpenLessonInput({ capacity: 99, teacherId: "usr_t2" }, shared, "TEACHER", MSK), {
+    startsAt: "2026-12-12T15:00:00.000Z",
+    durationMinutes: 240,
+    capacity: 30,
+  });
+  assert.deepEqual(buildOpenLessonInput({ capacity: 0, teacherId: "usr_t2" }, { ...shared, title: " Разбор ЕГЭ " }, "DEVELOPER", UTC), {
+    title: "Разбор ЕГЭ",
+    startsAt: "2026-12-12T18:00:00.000Z",
+    durationMinutes: 240,
+    capacity: 1,
+    teacherId: "usr_t2",
+  });
+  // «Без ведущего»: no teacherId on the wire.
+  assert.equal("teacherId" in buildOpenLessonInput({ capacity: CAPACITY_DEFAULT, teacherId: null }, shared, "DEVELOPER", UTC), false);
+  assert.equal(buildOpenLessonInput({ capacity: Number.NaN, teacherId: null }, shared, "TEACHER", UTC).capacity, 10);
+});
+
+test("currentSpeed: the profile speed until the teacher picks one, an explicit «Не указана» included", () => {
+  assert.equal(currentSpeed({ speed: 4 }, undefined), 4);
+  assert.equal(currentSpeed({ speed: null }, undefined), null);
+  assert.equal(currentSpeed({ speed: 4 }, 7), 7);
+  assert.equal(currentSpeed({ speed: 4 }, null), null);
+});
+
+test("targetQuery: defaults left out; a search looks through everyone", () => {
+  assert.deepEqual(targetQuery({ scope: null, q: "", show: null }), {});
+  assert.deepEqual(targetQuery({ scope: "all", q: "", show: 60 }), { scope: "all", show: 60 });
+  assert.deepEqual(targetQuery({ scope: "favorites", q: "  иль ", show: null }), { q: "иль" });
+});
+
+test("toggleId keeps the order of selection", () => {
+  assert.deepEqual(toggleId(toggleId(toggleId([], "b"), "a"), "b"), ["a"]);
+  assert.deepEqual(toggleId(["a"], "c"), ["a", "c"]);
+});

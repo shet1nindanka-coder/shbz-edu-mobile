@@ -39,7 +39,7 @@ describe('review: a refused status mark takes its colour back and writes nothing
       await app.settle();
     }
     const before = radios(app).checked;
-    const target = before === 'Решил сам' ? 'Нужна помощь' : 'Решил сам';
+    const target = before === 'Решено' ? 'Не решено' : 'Решено';
 
     const api = app.runtime.api.teacherStudents;
     jest.spyOn(api, 'setNumberStatus').mockImplementation(async () => {
@@ -49,7 +49,7 @@ describe('review: a refused status mark takes its colour back and writes nothing
     const eventsBefore = app.mock.backend.store.progressEvents.count();
 
     // Pressed without settling: the request must stay in flight.
-    await app.rntl.fireEvent.press(app.screen.getByTestId(`${GROUP}-${target === 'Решил сам' ? 'GREEN' : 'RED'}`));
+    await app.rntl.fireEvent.press(app.screen.getByTestId(`${GROUP}-${target === 'Решено' ? 'GREEN' : 'RED'}`));
     await app.advance(300);
     expect(radios(app)).toEqual({ checked: target, disabled: true });
     await app.advance(3000);
@@ -125,11 +125,10 @@ describe('the fallback topic is pinned once the pinned one is deleted (#413)', (
     await app.settle();
     expect(topicText()).toContain(second.topicTitle);
 
-    expect(await pressTestId(app, 'student-lesson-add-number')).toBe(true);
-    await app.settle();
-    const option = all(rootOf(app), (node) => node.props.accessibilityRole === 'menuitem' && typeof node.props.accessibilityLabel === 'string')[0];
-    expect(option).toBeTruthy();
-    await press(app, option, 'first number');
+    // The sheet is the one number grid of the platform (94 R18): a number is picked by its card.
+    const card = all(rootOf(app), (node) => typeof node.props.testID === 'string' && node.props.testID.startsWith('student-lesson-add-number-') && node.props.accessibilityLabel !== undefined)[0];
+    expect(card).toBeTruthy();
+    await press(app, card, 'first number');
     await app.settle();
     const addMain = () => (byTestId(app, 'student-lesson-add-main')!.props.accessibilityState ?? {}) as { disabled?: boolean };
     expect(addMain().disabled).not.toBe(true);
@@ -239,9 +238,9 @@ describe('developer journal: the next page parked offline says so (#403)', () =>
   const moreState = (app: AppHandle) => byTestId(app, 'journal-more')?.props.accessibilityState as { busy?: boolean } | undefined;
 
   it('«Показать ещё» offline keeps the rows and says the app is offline, the read is parked; the next 50 come online', async () => {
-    // The seed holds 71 entries over 90 days: one portion of 50 and the rest.
+    // The seed holds 83 entries over 90 days (fixtures revision 7): one portion of 50 and the rest.
     const app = await visit({ as: DEV, url: '/developer/panel/journal?days=90' });
-    expect(shownOf(app)).toBe('Показано 50 из 71');
+    expect(shownOf(app)).toBe('Показано 50 из 83');
     expect(moreState(app)?.busy).toBeFalsy();
     expect(hasTestId(app, 'offline-banner')).toBe(false);
 
@@ -251,7 +250,7 @@ describe('developer journal: the next page parked offline says so (#403)', () =>
     for (let i = 0; i < 4; i += 1) await app.advance(1000);
     await app.settle();
     // The 50 rows stay (no error state in their place), the button waits, and the app says why.
-    expect(shownOf(app)).toBe('Показано 50 из 71');
+    expect(shownOf(app)).toBe('Показано 50 из 83');
     expect(moreState(app)?.busy).toBe(true);
     expect(textOf(byTestId(app, 'offline-banner')!)).toContain('Нет подключения к интернету');
     expect(hasTestId(app, 'journal-error')).toBe(false);
@@ -268,7 +267,7 @@ describe('developer journal: the next page parked offline says so (#403)', () =>
     // The rest is in: nothing more to show, and the banner is gone.
     expect(reads.mock.calls.length).toBe(parked + 1);
     expect(reads.mock.calls.at(-1)?.[0]).toMatchObject({ days: 90, show: 100 });
-    expect(shownOf(app)).toBe('Показано 71 из 71');
+    expect(shownOf(app)).toBe('Показано 83 из 83');
     expect(hasTestId(app, 'journal-more')).toBe(false);
     expect(hasTestId(app, 'offline-banner')).toBe(false);
   });

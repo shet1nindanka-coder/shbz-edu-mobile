@@ -8,6 +8,8 @@ export type ScoreScaleGridProps = {
   rows: readonly ScoreRow[];
   /** Raw score whose chip gets the accent border (the pass threshold). */
   highlightPrimary: number;
+  /** Said after the framed chip's figures: what the frame means (the threshold line). */
+  highlightLabel?: string;
 };
 
 /** Three columns (02 S5 "Phone translation"); two on the narrowest phones, where «30 → 100» does not fit a third of the row. */
@@ -22,7 +24,7 @@ function chunk<T>(list: readonly T[], size: number): T[][] {
 }
 
 /** «Первичные → тестовые»: a three-column grid of `{raw} → {scaled}` chips (02 S5). */
-export function ScoreScaleGrid({ rows, highlightPrimary }: ScoreScaleGridProps) {
+export function ScoreScaleGrid({ rows, highlightPrimary, highlightLabel }: ScoreScaleGridProps) {
   const styles = useStyles();
   const window = useWindowDimensions();
   // The chips hold numbers drawn with the OS font size: three of them need more room at a larger one.
@@ -35,7 +37,9 @@ export function ScoreScaleGrid({ rows, highlightPrimary }: ScoreScaleGridProps) 
             <View
               key={row.primary}
               accessible
-              accessibilityLabel={`${row.primary} → ${row.secondary}`}
+              accessibilityLabel={
+                row.primary === highlightPrimary && highlightLabel ? `${row.primary} → ${row.secondary}. ${highlightLabel}` : `${row.primary} → ${row.secondary}`
+              }
               style={[styles.chip, row.primary === highlightPrimary ? styles.highlight : null]}
               testID={`exam-scale-${row.primary}`}
             >

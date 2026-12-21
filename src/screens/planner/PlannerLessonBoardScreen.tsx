@@ -10,6 +10,7 @@ import { ProgressHistorySheet } from '@/components/progress-history';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, type ScreenParams } from '@/navigation';
+import { Hint, useCurrentUser } from '@/providers';
 import { DetailAppBar, NotFoundScreen } from '@/screens/shell';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
@@ -36,18 +37,24 @@ import { AiPickSheet } from './lessons/ai-pick-sheet';
 import { AttendanceChip } from './lessons/attendance-chip';
 import { BoardNotices } from './lessons/board-notices';
 import {
+  canAddToParticipant,
   canAiPick,
+  canMove,
+  leadersLine,
   minutesLeft,
   participantCaption,
   participantLive,
   pickBoardItemId,
   showsAttendance,
   showsJoinRequests,
+  showsResultToggle,
+  showsWhiteboardButton,
 } from './lessons/board-logic';
 import { ItemResultBar } from './lessons/item-result-bar';
 import { JoinRequests } from './lessons/join-requests';
 import { LeadersSheet } from './lessons/leaders-sheet';
 import { ManualAddSheet } from './lessons/manual-add-sheet';
+import { MoveSheet } from './lessons/move-sheet';
 import { ParticipantDetail } from './lessons/participant-detail';
 import { ParticipantRow } from './lessons/participant-row';
 import { useLessonBoard } from './lessons/use-lesson-board';
@@ -62,19 +69,26 @@ export type PlannerLessonBoardScreenProps = ScreenParams['planner.lessonBoard'];
 /** After a sheet this screen does not own has been told to close: its exit animation plus a margin. */
 const REOPEN_MARGIN_MS = 140;
 
+// Stable empties: the add sheet memoises its topics on these.
+const NO_IDS: readonly string[] = [];
+const NO_HOMEWORK: Readonly<Record<string, string>> = {};
+
 /**
  * `planner.lessonBoard` (docs/spec/05-teacher-lessons-plans.md §1.3, §1.4; layout: mockups `PT-board`,
  * `T-board`): the class as rows — a name, «2/7», and a caption only for who needs the teacher — and one
  * student's numbers with the result buttons: a sheet on a phone, the panel next to the class on a tablet (a
- * lesson for one student shows them right on the page). «Завершить урок» is the dark button; the secondary
- * actions (handout, print version, answers, homework from results, delete) sit behind "⋯" in the header.
- * The board explains nothing in sentences (docs/design/glass-over-paper.md §1a).
+ * lesson for one student, and the one student of a running lesson, shows them right on the page).
+ * «Завершить занятие» is the dark button; «Доска» (the lesson's whiteboard, inside its window) is in the
+ * header; the secondary actions (handout, print version, answers, homework from results, move, leave,
+ * delete) sit behind "⋯" in the header. Under the title, the one caption: who leads the lesson
+ * (93-sync-lessons §2.7). The board explains nothing in sentences (docs/design/glass-over-paper.md §1a).
  */
 export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenProps) {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
   const { dict, m, locale, zone } = useI18n();
+  const viewer = useCurrentUser();
   const t = dict.planner.lessonBoard;
   const confirm = dict.topics.widgets.confirm;
 
@@ -84,7 +98,8 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
   const captionText = useParticipantCaptionText();
 
   const [menuOpen, setMenuOpen] = useState(false);
-  const [confirming, setConfirming] = useState<'finish' | 'delete' | null>(null);
+  const [confirming, setConfirming] = useState<'finish' | 'delete' | 'leave' | null>(null);
+  const [moveOpen, setMoveOpen] = useState(false);
   // The student whose numbers are shown: in the sheet of a phone (`openId`), in the panel of a tablet
   // (`panelId`). Two states, so a window that becomes narrow does not pop a sheet up by itself.
   const [openId, setOpenId] = useState<string | null>(null);
@@ -149,6 +164,7 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
 
   const isLive = lesson.status === 'ACTIVE';
   const participants = lesson.participants;
+  // One student is shown right on the page: no list to pick from, nothing to fold (93-sync-lessons §2.7.4).
   const single = participants.length === 1;
   const nobody = participants.length === 0;
   // A phone with a class: rows, and a sheet for the tapped student.
@@ -156,7 +172,7 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
 
   // The one caption of the board (the site's page kicker): when the lesson is — or, while it runs, how long
   // it still lasts — and, for an open lesson, its places. The status is not spelled out: a running lesson
-  // counts down and has its «Завершить урок», an unscheduled one starts with the date field.
+  // counts down and has its «Завершить занятие», an unscheduled one starts with the date field.
   const left = minutesLeft(lesson, now);
   const when = isLive
     ? left !== null
@@ -170,7 +186,9 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
       ? format(dict.schedule.card.seats, { taken: participants.length, capacity: lesson.capacity })
       : format(dict.schedule.card.seatsUnlimited, { taken: participants.length })
     : null;
-  const kicker = accessibilityLabelOf([when, seats, lesson.hasTeacher ? null : dict.schedule.board.leaderNone], ' · ');
+  const kicker = accessibilityLabelOf([when, seats], ' · ');
+  // «Ведут: Анна Петрова, вы» — the header's caption on a phone, the class panel's meta on a tablet.
+  const leaders = leadersLine(lesson.leaders, viewer.id, dict.planner.lessonDetail);
 
   const views = new Map(
     participants.map((participant) => {
@@ -261,15 +279,16 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
         attendance={
           showsAttendance(lesson) ? (
             <AttendanceChip
-              value={participant.attendance}
+              value={controller.attendanceOf(participant)}
+              studentName={participant.studentName}
               disabled={controller.attendance.isPending}
-              onChange={(value) => controller.attendance.mutate({ participantId: participant.id, value, previous: participant.attendance })}
+              onChange={(value) => controller.attendance.mutate({ participantId: participant.id, value, previous: controller.attendanceOf(participant) })}
               testID={`lesson-attendance-${participant.id}`}
             />
           ) : undefined
         }
         aiPick={
-          canAiPick(lesson, view.planState.pending)
+          canAiPick(lesson, view.planState.pending) && canAddToParticipant(lesson, participant)
             ? {
                 label: participant.items.length > 0 ? t.aiPick.reopen : t.aiPick.open,
                 prominent: participant.items.length === 0,
@@ -277,6 +296,7 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
               }
             : undefined
         }
+        canAdd={canAddToParticipant(lesson, participant)}
         onUndo={controller.undoRemoval}
         onSelect={(item) => setPickedItems((picked) => ({ ...picked, [participant.id]: item.id }))}
         onRetry={() => controller.regenerate(participant.id)}
@@ -290,7 +310,8 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
 
   const resultBarOf = (participant: LessonBoardParticipant) => {
     const current = currentOf(participant);
-    if (!current) return undefined;
+    // Before the start a result cannot be set; one set earlier can still be cleared (93-sync-lessons §2.7.2).
+    if (!current || !showsResultToggle(lesson, current)) return undefined;
     const resultWait = controller.waits.result.seconds;
     return (
       <ItemResultBar
@@ -328,6 +349,19 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
       />
     );
   });
+
+  // The lesson's whiteboard, inside its window (30 min before the start … 1 h after the end), re-checked with
+  // the board's 30-second clock: the main action while the lesson has not ended (94 R9).
+  const whiteboardButton = showsWhiteboardButton(lesson, now) ? (
+    <Button
+      label={dict.whiteboard.open}
+      leftIcon="pen"
+      variant={lesson.status === 'FINISHED' ? 'outline' : 'primary'}
+      fullWidth={!theme.tablet}
+      onPress={() => navigation.open({ screen: 'board.main', lessonId: lesson.id })}
+      testID="lesson-whiteboard"
+    />
+  ) : null;
 
   const finishButton = isLive ? (
     <Button
@@ -370,10 +404,21 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
       icon: 'send',
       onPress: () => navigation.open({ screen: 'planner.draftNew', lessonId: lesson.id }),
     },
+    ...(canMove(lesson)
+      ? [
+          {
+            key: 'move',
+            label: t.move,
+            icon: 'calendar' as const,
+            disabled: controller.waits.lesson.waiting,
+            onPress: () => setMoveOpen(true),
+          },
+        ]
+      : []),
     ...(lesson.leaderControl
       ? [
           {
-            // The developer's «Управление уроком»: who leads the lesson.
+            // The developer's «Управление занятием»: who leads the lesson.
             key: 'leaders',
             label: dict.planner.lessonBoard.manage.title,
             icon: 'users' as const,
@@ -381,17 +426,45 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
           },
         ]
       : []),
-    {
-      key: 'delete',
-      label: dict.planner.lessonDelete.label,
-      icon: 'trash',
-      tone: 'danger',
-      disabled: controller.waits.lesson.waiting,
-      onPress: () => setConfirming('delete'),
-    },
+    ...(lesson.manage.canLeave
+      ? [
+          {
+            // A co-leader steps down before the start: the lesson stays with the other leaders.
+            key: 'leave',
+            label: t.manage.leave,
+            icon: 'logout' as const,
+            disabled: controller.waits.lesson.waiting,
+            onPress: () => setConfirming('leave'),
+          },
+        ]
+      : []),
+    ...(lesson.manage.canDelete
+      ? [
+          {
+            key: 'delete',
+            label: dict.planner.lessonDelete.label,
+            icon: 'trash' as const,
+            tone: 'danger' as const,
+            disabled: controller.waits.lesson.waiting,
+            onPress: () => setConfirming('delete'),
+          },
+        ]
+      : []),
   ];
+  // Why there is no «Удалить» for a co-leader (93-sync-lessons §2.7.5): one line under the actions.
+  const primaryName = lesson.manage.primaryName;
+  const manageNote = lesson.manage.canDelete
+    ? null
+    : lesson.manage.canLeave
+      ? primaryName
+        ? format(t.manage.coLeaderLeave, { name: primaryName })
+        : t.manage.coLeaderLeaveNoPrimary
+      : primaryName
+        ? format(t.manage.coLeaderOnly, { name: primaryName })
+        : t.manage.coLeaderOnlyNoPrimary;
 
   const addParticipant = participants.find((participant) => participant.id === addFor) ?? null;
+  const addExistingIds = addParticipant ? addParticipant.items.map((item) => item.homeworkNumberId) : NO_IDS;
   const decidingJoin = controller.decideJoin.isPending && controller.decideJoin.variables ? controller.decideJoin.variables : null;
   // The sheet covers the board: the answer to an action taken in it (a set that was not saved, a plan
   // that was not restarted) and the cool-down are repeated inside it.
@@ -410,10 +483,23 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
       header={
         <DetailAppBar
           title={lesson.title}
+          subtitle={theme.tablet ? undefined : leaders}
           backTitle={m.shell.tabs.lessons}
           right={<IconButton icon="more" accessibilityLabel={m.planner.lessonBoard.actions} onPress={() => setMenuOpen(true)} testID="lesson-board-menu" />}
-          // A tablet has the room for the lesson's main action in its header; a phone puts it under the class.
-          aside={theme.tablet ? (finishButton ?? undefined) : undefined}
+          // A tablet has the room for the lesson's main action in its header; a phone puts «Завершить» under
+          // the class and keeps only the whiteboard here.
+          aside={
+            theme.tablet ? (
+              whiteboardButton || finishButton ? (
+                <>
+                  {whiteboardButton}
+                  {finishButton}
+                </>
+              ) : undefined
+            ) : (
+              (whiteboardButton ?? undefined)
+            )
+          }
           testID="lesson-board-app-bar"
         />
       }
@@ -459,6 +545,9 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
                     {kicker}
                   </Text>
                 ) : null}
+                <Text variant="small" color="textMuted" testID="lesson-board-leaders">
+                  {leaders}
+                </Text>
               </View>
             }
           >
@@ -529,15 +618,43 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
         </BottomSheet>
       ) : null}
 
-      <ActionSheet visible={menuOpen} title={m.planner.lessonBoard.actions} actions={menuActions} onClose={() => setMenuOpen(false)} testID="lesson-board-actions" />
+      <ActionSheet
+        visible={menuOpen}
+        title={m.planner.lessonBoard.actions}
+        actions={menuActions}
+        onClose={() => setMenuOpen(false)}
+        note={
+          manageNote ? (
+            // The line is a hint (hint pref); a screen reader always hears it.
+            <View accessible accessibilityLabel={manageNote} testID="lesson-board-manage-note">
+              <Hint>
+                <Text variant="small" color="textMuted">
+                  {manageNote}
+                </Text>
+              </Hint>
+            </View>
+          ) : null
+        }
+        testID="lesson-board-actions"
+      />
+
+      <MoveSheet
+        visible={moveOpen}
+        currentStartsAt={lesson.startsAt}
+        pending={controller.schedule.isPending}
+        disabled={controller.waits.lesson.waiting}
+        onClose={() => setMoveOpen(false)}
+        onSubmit={(iso) => controller.schedule.mutate(iso, { onSuccess: () => setMoveOpen(false) })}
+      />
 
       <ManualAddSheet
         visible={addParticipant !== null}
-        existingIds={addParticipant?.items.map((item) => item.homeworkNumberId) ?? []}
+        existingIds={addExistingIds}
+        inHomeworkUntil={addParticipant?.inHomeworkUntil ?? NO_HOMEWORK}
         onClose={() => setAddFor(null)}
         onClosed={reopenSheet}
-        onAdd={(homeworkNumberId, toExtra) => {
-          if (addParticipant) controller.addNumber(addParticipant, homeworkNumberId, toExtra);
+        onAdd={(homeworkNumberIds, toExtra) => {
+          if (addParticipant) controller.addNumbers(addParticipant, homeworkNumberIds, toExtra);
         }}
       />
 
@@ -592,6 +709,19 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
         onConfirm={() => controller.finish.mutate(undefined, { onSettled: () => setConfirming(null) })}
         onCancel={() => setConfirming(null)}
         testID="lesson-finish-dialog"
+      />
+
+      <Dialog
+        visible={confirming === 'leave'}
+        title={t.manage.leaveTitle}
+        description={t.manage.leaveDescription}
+        confirmLabel={t.manage.leave}
+        pendingLabel={confirm.pending}
+        cancelLabel={confirm.cancel}
+        pending={controller.leave.isPending}
+        onConfirm={() => controller.leave.mutate(undefined, { onSettled: () => setConfirming(null) })}
+        onCancel={() => setConfirming(null)}
+        testID="lesson-leave-dialog"
       />
 
       <Dialog

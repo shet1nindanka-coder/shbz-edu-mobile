@@ -132,36 +132,52 @@ describe("teacherStudents.issueHomework", () => {
     assert.deepEqual(realtime.seen(), [{ kind: "student-deadlines-changed", studentId: "usr_ilya", topicId: "top_linear" }]);
   });
 
-  it("normalises ids and the title, creates missing status rows and accepts a deadline in the past", async () => {
+  it("normalises ids and the title, creates missing status rows and mirrors the deadline", async () => {
     const mock = createTestMock();
     await mock.signIn(ANNA);
-    const past = iso(T0 - 5 * DAY_MS);
+    const later = iso(T0 + 9 * DAY_MS);
     assert.equal(mock.store.statuses.by("studentId", "usr_timur").length, 0);
 
     const first = await mock.api.teacherStudents.issueHomework({
       studentId: " usr_timur ",
       topicId: " top_linear ",
       homeworkNumberIds: [" num_112 ", "num_112", "", "num_118"],
-      deadlineAt: past,
+      deadlineAt: later,
       title: `  ${"Т".repeat(210)}  `,
     });
     assert.deepEqual(first.homeworkNumberIds, ids("112", "118"));
-    assert.equal(first.deadlineAt, past);
+    assert.equal(first.deadlineAt, later);
     assert.equal(mock.store.homeworks.get(first.assignmentId)!.title, "Т".repeat(200));
     // Rows are created empty, with the mirrored deadline.
     for (const label of ["112", "118"]) {
       const row = statusOf(mock, "usr_timur", label)!;
-      assert.deepEqual([row.status, row.note, row.deadlineAt, row.statusChangedAt], [null, null, past, null]);
+      assert.deepEqual([row.status, row.note, row.deadlineAt, row.statusChangedAt], [null, null, later, null]);
     }
 
     // A blank title is «ДЗ N»; an earlier deadline of a second assignment moves the mirror.
-    const earlier = iso(T0 - 9 * DAY_MS);
+    const earlier = iso(T0 + 5 * DAY_MS);
     const second = await mock.api.teacherStudents.issueHomework({ studentId: "usr_timur", topicId: "top_linear", homeworkNumberIds: ids("118"), deadlineAt: earlier, title: "   " });
     assert.equal(mock.store.homeworks.get(second.assignmentId)!.title, null);
     assert.equal(statusOf(mock, "usr_timur", "118")!.deadlineAt, earlier);
-    assert.equal(statusOf(mock, "usr_timur", "112")!.deadlineAt, past);
+    assert.equal(statusOf(mock, "usr_timur", "112")!.deadlineAt, later);
     const { assignments } = await mock.api.teacherStudents.getStudentHomeworks("usr_timur");
     assert.deepEqual(assignments.map((assignment) => assignment.orderInTopic).sort(), [1, 2]);
+  });
+
+  it("refuses a deadline that has passed with 400 deadlinePassed and an unparsable one with 400 invalidData (R12)", async () => {
+    const mock = createTestMock();
+    await mock.signIn(ANNA);
+    const before = snapshot(mock);
+    const request = { studentId: "usr_timur", topicId: "top_linear", homeworkNumberIds: ids("112") };
+
+    const passed = await rejects(mock.api.teacherStudents.issueHomework({ ...request, deadlineAt: iso(T0 - 5 * DAY_MS) }), "deadlinePassed", 400);
+    assert.equal(passed.message, ru.apiPlanner.homeworkIssue.deadlinePassed);
+    // «Now» itself is not in the future either.
+    await rejects(mock.api.teacherStudents.issueHomework({ ...request, deadlineAt: iso(mock.clock.now()) }), "deadlinePassed", 400);
+    const garbage = await rejects(mock.api.teacherStudents.issueHomework({ ...request, deadlineAt: "завтра" }), "invalidData", 400);
+    assert.equal(garbage.message, ru.apiPlanner.homeworkIssue.invalidData);
+    await rejects(mock.api.teacherStudents.issueHomework({ ...request, deadlineAt: "  " }), "invalidData", 400);
+    assert.deepEqual(snapshot(mock), before);
   });
 
   it("refuses solved numbers with 409 solvedConflict and creates nothing (one number)", async () => {
@@ -347,8 +363,12 @@ describe("teacherStudents.cancelHomework", () => {
     assert.equal(statusOf(mock, "usr_ilya", "302"), undefined);
     assert.equal(statusOf(mock, "usr_ilya", "305"), undefined);
 
-    // No notification for the student and no journal row.
-    assert.deepEqual(snapshot(mock), { ...before, homeworks: before.homeworks - 1, links: before.links - 3, statuses: before.statuses - 2 });
+    // No notification for the student; the journal row `homework.cancel` (93-sync-teacher-students §3.4 rule 11).
+    assert.deepEqual(snapshot(mock), { ...before, homeworks: before.homeworks - 1, links: before.links - 3, statuses: before.statuses - 2, audits: before.audits + 1 });
+    const audit = store.auditLogs.all().at(-1)!;
+    assert.deepEqual([audit.action, audit.actorId, audit.targetType, audit.targetId, audit.targetLabel], ["homework.cancel", "usr_dev", "HomeworkAssignment", "hw_ilya_open", "Илья Смирнов"]);
+    assert.deepEqual(audit.meta?.i18n, { key: "homework.cancelled", params: { name: "Илья Смирнов", photos: 3, checks: 0 } });
+    assert.deepEqual([audit.meta?.studentId, audit.meta?.topicId, audit.meta?.issuedById], ["usr_ilya", "top_derivative", "usr_igor"]);
     await settle();
     assert.deepEqual(realtime.seen(), [{ kind: "student-deadlines-changed", studentId: "usr_ilya", topicId: "top_derivative" }]);
 
@@ -556,10 +576,12 @@ describe("teacherStudents.setNumberStatus", () => {
     assert.deepEqual(snapshot(mock), before);
   });
 
-  it("refuses a developer with 403 and allows 240 writes per minute", async () => {
+  it("lets a developer mark too (94 R4) and allows 240 writes per minute", async () => {
     const mock = createTestMock();
     await mock.signIn(DEV);
-    await rejects(mock.api.teacherStudents.setNumberStatus("usr_ilya", "num_120", "GREEN"), "unauthorized", 403);
+    assert.equal((await mock.api.teacherStudents.setNumberStatus("usr_ilya", "num_120", "GREEN")).status, "GREEN");
+    assert.equal(statusOf(mock, "usr_ilya", "120")!.status, "GREEN");
+    await mock.api.teacherStudents.setNumberStatus("usr_ilya", "num_120", null);
     assert.equal(statusOf(mock, "usr_ilya", "120")!.status, null);
 
     await mock.signIn(ANNA);

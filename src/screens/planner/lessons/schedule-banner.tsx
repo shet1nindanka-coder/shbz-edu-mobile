@@ -8,6 +8,8 @@ import { Button, Card, DateTimeField, Text } from '@/ui';
 
 import { useDateTimeLabels } from '@/components/date-time';
 
+import { moveReady } from './board-logic';
+
 export type ScheduleBannerProps = {
   pending: boolean;
   /** The schedule limit is cooling down. */
@@ -17,9 +19,10 @@ export type ScheduleBannerProps = {
 };
 
 /**
- * "The lesson has no time" (docs/spec/05-teacher-lessons-plans.md §1.3 banners): an unscheduled lesson
- * never starts and never reaches the students' "Lesson" tab, so the board offers to set its time — a date
- * field named «Дата и время урока» (the device's own zone) and its button. Why it matters is a hint (off by default).
+ * "The lesson has no time" (docs/spec/05-teacher-lessons-plans.md §1.3 banners; 93-sync-lessons §2.7.3): an
+ * unscheduled lesson never starts and never reaches the students' "Lesson" tab, so the board offers to set
+ * its time — a date field named «Дата и время занятия» (the device's own zone; the time must be picked, a
+ * past one is refused) and its button. Why it matters is a hint (off by default).
  */
 export function ScheduleBanner({ pending, disabled, onSchedule }: ScheduleBannerProps) {
   const styles = useStyles();
@@ -27,7 +30,7 @@ export function ScheduleBanner({ pending, disabled, onSchedule }: ScheduleBanner
   const t = dict.planner.lessonBoard;
   const labels = useDateTimeLabels();
   const [value, setValue] = useState('');
-  const instant = value ? parseLocalDateTimeInput(value, zone) : null;
+  const instant = moveReady(value, null, undefined, zone) ? parseLocalDateTimeInput(value, zone) : null;
   // The one name of the field: the time is the device's own, so no zone is said.
   const name = t.dateTimeAria;
 
@@ -41,6 +44,7 @@ export function ScheduleBanner({ pending, disabled, onSchedule }: ScheduleBanner
         accessibilityLabel={name}
         labels={labels}
         locale={locale}
+        requireTime
         disabled={pending}
         testID="lesson-schedule-value"
       />

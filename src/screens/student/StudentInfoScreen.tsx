@@ -1,11 +1,12 @@
 import { useState } from 'react';
 
 import { EGE_PROFILE_MIN_PRIMARY, EGE_PROFILE_SCALE, getEgeProfileTasks, getOgeGrades, getOgeTasks } from '@/domain/exam-scores';
-import { useI18n } from '@/i18n';
+import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
+import { Hint } from '@/providers';
 import { DetailAppBar, ShellAppBar } from '@/screens/shell';
 import { makeStyles, useTheme } from '@/theme';
-import { Enter, Panels, Screen, Segmented } from '@/ui';
+import { Enter, Panels, Screen, Segmented, Text } from '@/ui';
 
 import { ExamSection } from './study/exam-section';
 import { GradeList } from './study/grade-list';
@@ -21,6 +22,10 @@ type ExamKind = 'ege' | 'oge';
  * are bundled, nothing is requested. The chosen exam is not remembered.
  *
  * A tablet has it in the dock («инфа»); a phone opens it from the profile, so its "back" leads there.
+ *
+ * The pass threshold is the framed chip of the scale; the sentence that says so is the scale's Hint and part
+ * of that chip's accessible name. The site's page note on the two exams (`info.examsExplained`, empty in
+ * Russian) is said with the exam switch (93-sync-student §2.11).
  */
 export function StudentInfoScreen() {
   const styles = useStyles();
@@ -28,6 +33,9 @@ export function StudentInfoScreen() {
   const { dict, m } = useI18n();
   const t = dict.student.examInfo;
   const [exam, setExam] = useState<ExamKind>('ege');
+  const threshold = EGE_PROFILE_SCALE.find((row) => row.primary === EGE_PROFILE_MIN_PRIMARY);
+  const thresholdLine = threshold ? format(t.threshold, { primary: threshold.primary, secondary: threshold.secondary }) : null;
+  const explained = dict.student.info.examsExplained.trim();
 
   const navigation = useAppNavigation();
   const exams = (
@@ -38,7 +46,7 @@ export function StudentInfoScreen() {
       ]}
       value={exam}
       onChange={setExam}
-      accessibilityLabel={t.tablistAria}
+      accessibilityLabel={explained ? `${t.tablistAria}. ${explained}` : t.tablistAria}
       role="tab"
       fill={!theme.tablet}
       testID="exam-segments"
@@ -66,7 +74,14 @@ export function StudentInfoScreen() {
               <TaskScoringList items={getEgeProfileTasks(t)} />
             </ExamSection>
             <ExamSection title={t.scaleTitle} testID="exam-section-scale">
-              <ScoreScaleGrid rows={EGE_PROFILE_SCALE} highlightPrimary={EGE_PROFILE_MIN_PRIMARY} />
+              <ScoreScaleGrid rows={EGE_PROFILE_SCALE} highlightPrimary={EGE_PROFILE_MIN_PRIMARY} highlightLabel={thresholdLine ?? undefined} />
+              {thresholdLine ? (
+                <Hint>
+                  <Text variant="hint" color="textMuted" style={styles.hint} testID="exam-scale-threshold">
+                    {thresholdLine}
+                  </Text>
+                </Hint>
+              ) : null}
             </ExamSection>
           </Panels>
         ) : (
@@ -84,6 +99,7 @@ export function StudentInfoScreen() {
   );
 }
 
-const useStyles = makeStyles(() => ({
+const useStyles = makeStyles((t) => ({
   fill: { flex: 1, minHeight: 0 },
+  hint: { marginTop: t.space.md },
 }));

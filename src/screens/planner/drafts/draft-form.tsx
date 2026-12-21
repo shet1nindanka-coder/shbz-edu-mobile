@@ -129,6 +129,8 @@ export function DraftForm({ form, header, top }: DraftFormProps) {
           if (problem === 'pickDeadline' && next) setProblem(null);
         }}
         today={() => zonedDayKey(Date.now(), zone)}
+        // A deadline cannot be a day that has passed (93-sync-lessons §2.9); it keeps the 23:59 default.
+        disablePastDays
         placeholder=""
         labels={dateTimeLabels}
         locale={locale}
@@ -153,13 +155,7 @@ export function DraftForm({ form, header, top }: DraftFormProps) {
 
       <TextArea
         label={t.noteLabel}
-        labelAside={
-          teacherNote.length >= META_LIMITS.maxTeacherNoteLength * COUNTER_FROM ? (
-            <Text variant="small" color="textMuted" tabular>
-              {`${teacherNote.length} / ${META_LIMITS.maxTeacherNoteLength}`}
-            </Text>
-          ) : undefined
-        }
+        // The «287 / 500» counter near the limit is the field's own (94 R14).
         placeholder={t.notePlaceholder}
         value={teacherNote}
         onChangeText={setTeacherNote}
@@ -236,9 +232,6 @@ export function DraftForm({ form, header, top }: DraftFormProps) {
     </Screen>
   );
 }
-
-/** Share of a text limit from which its counter is shown. */
-const COUNTER_FROM = 0.8;
 
 const useStyles = makeStyles((t) => ({
   fields: { gap: t.space.lg },

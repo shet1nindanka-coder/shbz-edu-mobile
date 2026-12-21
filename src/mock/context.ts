@@ -247,10 +247,19 @@ export function createMockContext(input: CreateMockContextInput): MockContext {
   };
 
   const homework = createHomework(core, { q, notify, audit, emit });
-  const board = createBoards(core);
   const titles: MockTitles = {
     lesson: (row) => lessonDisplayTitle(row, core.dict().lessonTitle, core.locale(), DEVICE_ZONE),
   };
+  // The lesson whiteboards (board area, 93-sync-whiteboard §3.6): the stream follows the device's connectivity
+  // like the shell stream; a fixture image becomes a local file through the same hook as a generated document.
+  const board = createBoards(core, {
+    q,
+    limits,
+    files,
+    isOnline: input.isOnline,
+    title: (lesson) => titles.lesson(lesson),
+    materializeImage: (sample, mimeType, fileName) => input.materializeDocument({ kind: "boardImage", sample, mimeType, fileName }),
+  });
   const lessons = createLessons(core, { q, progress, audit, emit });
 
   return {

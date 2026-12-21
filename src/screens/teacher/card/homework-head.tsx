@@ -92,8 +92,9 @@ type Sheet = 'pdf' | 'more' | 'aiEdit';
 /**
  * The actions of a homework card (the site's `.shbz-hw-actions`): «PDF ▾» with the tasks and the answers,
  * «Изменить с ИИ», and «⋯» with «Отменить ДЗ». Editing and cancelling are the issuer's right: another
- * teacher sees and checks the homework but has neither. The menus are bottom sheets; a chosen row runs after
- * the sheet has left (two modals never overlap).
+ * teacher sees and checks the homework, has no «Изменить с ИИ», and finds the cancel item disabled with
+ * «Отменить может только выдавший». The menus are bottom sheets; a chosen row runs after the sheet has left
+ * (two modals never overlap).
  */
 export function HomeworkActions({ assignmentId, label, canCancel, aiEditAvailable, aiEdit, pdf, onCancel }: HomeworkActionsProps) {
   const styles = useStyles();
@@ -128,7 +129,8 @@ export function HomeworkActions({ assignmentId, label, canCancel, aiEditAvailabl
             testID={`review-ai-edit-${assignmentId}`}
           />
         ) : null}
-        {canCancel ? <IconButton icon="more" accessibilityLabel={t.moreActions} onPress={() => setSheet('more')} testID={`review-more-actions-${assignmentId}`} /> : null}
+        {/* The «⋯» is always there (owner 09.12.2026, 93 §2.8.2): a vanished button read as a breakage. */}
+        <IconButton icon="more" accessibilityLabel={t.moreActions} onPress={() => setSheet('more')} testID={`review-more-actions-${assignmentId}`} />
       </View>
       {pdf.error ? <Notice tone="error" text={pdf.error} onDismiss={pdf.dismissError} dismissLabel={m.common.actions.close} testID={`review-pdf-error-${assignmentId}`} /> : null}
 
@@ -145,7 +147,12 @@ export function HomeworkActions({ assignmentId, label, canCancel, aiEditAvailabl
       <ActionSheet
         visible={sheet === 'more'}
         title={t.moreActions}
-        actions={[{ key: 'cancel', label: t.cancelLabel, icon: 'trash', tone: 'danger', onPress: onCancel }]}
+        actions={[
+          // Only the issuer may cancel: for anyone else the item stays, disabled, with the reason as its text.
+          canCancel
+            ? { key: 'cancel', label: t.cancelLabel, icon: 'trash', tone: 'danger', onPress: onCancel }
+            : { key: 'cancel', label: t.cancelOnlyIssuer, icon: 'trash', disabled: true, onPress: () => undefined },
+        ]}
         onClose={close}
         testID={`review-more-sheet-${assignmentId}`}
       />

@@ -65,13 +65,14 @@ describe("teacherStudents.getStudentOverview", () => {
     assert.equal(mock.store.jobs.count((job) => job.kind === "studentPortrait"), 0);
   });
 
-  it("opens any student and 404 for an unknown one; a developer is refused (the tab is the teacher's)", async () => {
+  it("opens any student and 404 for an unknown one; a developer opens the card too (94 R4)", async () => {
     const mock = createTestMock();
     await mock.signIn(IGOR);
     assert.equal((await mock.api.teacherStudents.getStudentOverview("usr_ilya")).student.id, "usr_ilya");
     await rejects(mock.api.teacherStudents.getStudentOverview("nope"), "studentNotFound", 404);
     await mock.signIn(DEV);
-    await rejects(mock.api.teacherStudents.getStudentOverview("usr_ilya"), "unauthorized", 403);
+    assert.equal((await mock.api.teacherStudents.getStudentOverview("usr_ilya")).student.id, "usr_ilya");
+    await rejects(mock.api.teacherStudents.getStudentOverview("nope"), "studentNotFound", 404);
   });
 });
 
@@ -224,13 +225,15 @@ describe("teacherStudents: AI edit of an issued homework", () => {
 });
 
 describe("teacherStudents.downloadHomeworkPdf", () => {
-  it("downloads the tasks and the answers as two files named by the issue date", async () => {
+  // The site's teacher route names the file as the student's one does (`lib/homework-pdf-name.ts`): the label
+  // with its topics and the deadline day; the answers add «Ответы — » in front.
+  it("downloads the tasks and the answers as two files named by the label and the deadline", async () => {
     const mock = createTestMock();
     await mock.signIn(ANNA);
     const api = mock.api.teacherStudents;
-    const date = mock.store.homeworks.get("hw_ilya_far")!.createdAt.slice(0, 10);
-    assert.equal((await api.downloadHomeworkPdf("hw_ilya_far", "tasks")).fileName, `ДЗ-${date}.pdf`);
-    assert.equal((await api.downloadHomeworkPdf("hw_ilya_far", "answers")).fileName, `ответы-ДЗ-${date}.pdf`);
+    const tasks = (await api.downloadHomeworkPdf("hw_ilya_far", "tasks")).fileName;
+    assert.match(tasks, /^ДЗ \d+ · .+ — до \d{1,2} [а-я]+\.pdf$/);
+    assert.equal((await api.downloadHomeworkPdf("hw_ilya_far", "answers")).fileName, `Ответы — ${tasks}`);
     // Any teacher may download any homework; an unknown id is a 404.
     await mock.signIn(IGOR);
     await api.downloadHomeworkPdf("hw_ilya_far", "answers");

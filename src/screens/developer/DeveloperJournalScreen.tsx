@@ -55,32 +55,32 @@ type Row = { kind: 'day'; key: string; label: string } | { kind: 'entry'; entry:
 type PageNotice = { tone: 'success' | 'error'; text: string };
 
 /**
- * `developer.journal` (07 §1.10 as changed by 91-sync-developer C7–C8; the site's `/developer/panel/journal`,
- * a feed after GitHub's audit log and Stripe's events): a page of the section «Панель · Журнал · Статистика».
- * The platform's one search pattern on top — the people search (name or surname), the «что показано» sheet
- * (period, category, outcome) and removable chips (also «Кто: …» set from an entry) — and the «Выгрузить»
- * menu (CSV / JSON with the page's filters) next to it. The feed is grouped by the user's days, a row is
- * «кто → что» with its time; no avatars. A row opens every field of the entry: a sheet on a phone, the panel
- * next to the feed on a tablet. «Показать ещё» by 50 up to 500.
+ * `developer.journal` (07 §1.10 as changed by 91-sync-developer C7–C8 and 93-sync-developer C3; the site's
+ * `/developer/panel/journal`, a feed after GitHub's audit log and Stripe's events): a page of the section
+ * «Панель · Журнал · Статистика». The platform's one search pattern on top — the people search (name or
+ * surname), the «что показано» sheet (period, sections — several at once —, outcome) and removable chips (also
+ * «Кто: …» set from an entry, and the legacy category of an old link) — and the «Выгрузить» menu (CSV / JSON
+ * with the page's filters) next to it. The feed is grouped by the user's days, a row is «кто → что» with its
+ * time and section; no avatars. A row opens every field of the entry: a sheet on a phone, the panel next to
+ * the feed on a tablet. «Показать ещё» by 50 up to 500.
  *
- * `outcome` / `days` come from a `dev_errors` notification (00 §3.3): they are the initial filter and stay
- * editable. No realtime, no polling (07 §5).
+ * `outcome` / `days` (a `dev_errors` notification, 00 §3.3), `section` and `actor` (the statistics' links,
+ * 94 §4.3) are the initial filter and stay editable. No realtime, no polling (07 §5).
  */
-// SYNC-TODO(developer): honour the `section` / `actor` route params (94 §4.3, 93-sync-developer §3.2).
-export function DeveloperJournalScreen({ outcome, days }: DeveloperJournalScreenProps) {
+export function DeveloperJournalScreen({ outcome, days, section, actor }: DeveloperJournalScreenProps) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.journal;
 
-  const routeKey = `${outcome ?? ''}|${days ?? ''}`;
-  const [state, setState] = useState<JournalState>(() => initialJournalState({ outcome, days }));
-  // A new arrival with other params (another notification) replaces the filters on screen.
+  const routeKey = `${outcome ?? ''}|${days ?? ''}|${section ?? ''}|${actor ?? ''}`;
+  const [state, setState] = useState<JournalState>(() => initialJournalState({ outcome, days, section, actor }));
+  // A new arrival with other params (another notification or link) replaces the filters on screen.
   const [seenRouteKey, setSeenRouteKey] = useState(routeKey);
   if (seenRouteKey !== routeKey) {
     setSeenRouteKey(routeKey);
-    setState(initialJournalState({ outcome, days }));
+    setState(initialJournalState({ outcome, days, section, actor }));
   }
 
   // "Today" of the day captions; a minute is as fine as they show.

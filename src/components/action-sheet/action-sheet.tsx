@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { View } from 'react-native';
 
 import { useI18n } from '@/i18n';
@@ -20,6 +20,8 @@ export type ActionSheetProps = {
   title: string;
   actions: readonly SheetAction[];
   onClose: () => void;
+  /** A line under the actions (e.g. why an expected action is missing); usually a `<Hint>`. */
+  note?: ReactNode;
   testID?: string;
 };
 
@@ -31,7 +33,7 @@ export type ActionSheetProps = {
  * overlap: on iOS a `Modal` that is asked to appear while another one is still presented (this sheet
  * during its exit animation) is refused by UIKit and never shown, so "Delete" would do nothing.
  */
-export function ActionSheet({ visible, title, actions, onClose, testID }: ActionSheetProps) {
+export function ActionSheet({ visible, title, actions, onClose, note, testID }: ActionSheetProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { m } = useI18n();
@@ -88,6 +90,7 @@ export function ActionSheet({ visible, title, actions, onClose, testID }: Action
           );
         })}
       </View>
+      {note}
     </BottomSheet>
   );
 }

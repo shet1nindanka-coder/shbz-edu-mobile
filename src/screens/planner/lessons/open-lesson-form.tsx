@@ -1,0 +1,176 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState, type ReactNode } from 'react';
+import { View } from 'react-native';
+
+import { errorText, qk, useApi } from '@/api';
+import type { CreateOpenLessonInput } from '@/api/types';
+import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
+import { useI18n } from '@/i18n';
+import { useAppNavigation, useStillHere } from '@/navigation';
+import { Hint, useCurrentUser } from '@/providers';
+import { makeStyles, useTheme } from '@/theme';
+import { Button, Card, Notice, Panel, Panels, Screen, Select, Text } from '@/ui';
+
+import { invalidateAroundLesson } from '../shared/invalidate';
+import { CountStepper } from './count-stepper';
+import { LessonWhenFields } from './lesson-when-fields';
+import { CAPACITY_DEFAULT, CAPACITY_MAX, CAPACITY_MIN, EMPTY_LESSON_WHEN, buildOpenLessonInput, lessonWhenProblem, type LessonWhen } from './new-lesson-logic';
+
+export type OpenLessonFormProps = {
+  header: ReactNode;
+};
+
+/** «Без ведущего» in the developer's leader picker (the wire has no `teacherId` then). */
+const NO_TEACHER = '';
+/** Every teacher fits one read: the site's picker lists them all. */
+const TEACHERS_SHOWN = 300;
+
+/**
+ * The open lesson with sign-up (the site's `OpenLessonCreateForm`, 93-sync-lessons §2.5.4): the same card as
+ * the individual lesson — **who** (the places, 1…30, and for a developer the leader, or none for a teacher to
+ * take), **when** (start, duration, title) — and the pinned main button. A teacher leads it himself. Success
+ * opens the board of the new lesson in place of the form (owner 09.12.2026).
+ */
+export function OpenLessonForm({ header }: OpenLessonFormProps) {
+  const styles = useStyles();
+  const theme = useTheme();
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const navigation = useAppNavigation();
+  const stillHere = useStillHere();
+  const user = useCurrentUser();
+  const { dict, m, zone } = useI18n();
+  const t = dict.schedule.form;
+  const wait = useRetryWait();
+
+  const role = user.role === 'DEVELOPER' ? 'DEVELOPER' : 'TEACHER';
+  const isDeveloper = role === 'DEVELOPER';
+  const [when, setWhen] = useState<LessonWhen>(EMPTY_LESSON_WHEN);
+  const [capacity, setCapacity] = useState(CAPACITY_DEFAULT);
+  const [teacherId, setTeacherId] = useState<string>(NO_TEACHER);
+  const [error, setError] = useState<string | null>(null);
+
+  const teachers = useQuery({
+    queryKey: qk('accounts', 'listAccounts', { role: 'teachers', show: TEACHERS_SHOWN }),
+    queryFn: () => api.accounts.listAccounts({ role: 'teachers', show: TEACHERS_SHOWN }),
+    enabled: isDeveloper,
+  });
+  const teacherRows = teachers.data?.role === 'teachers' ? teachers.data.rows : [];
+
+  const create = useMutation({
+    mutationFn: (input: CreateOpenLessonInput) => api.planner.createOpenLesson(input),
+    onMutate: () => setError(null),
+    onSuccess: (created) => {
+      // The lesson is in every calendar and in the lessons list at once.
+      invalidateAroundLesson(queryClient);
+      void queryClient.invalidateQueries({ queryKey: qk('planner', 'getSchedule') });
+      void queryClient.invalidateQueries({ queryKey: qk('planner', 'listLessons') });
+      if (stillHere()) navigation.replace({ screen: 'planner.lessonBoard', lessonId: created.lessonId });
+    },
+    onError: (failure) => {
+      wait.note(failure);
+      // `startsAtRequired`, `startsAtInPast`, `teacherNotFound`, `openLessonCreateFailed`, `rateLimited`, no network.
+      setError(errorText(failure, t.createFailed));
+    },
+  });
+  const busy = create.isPending;
+  const problem = lessonWhenProblem(when);
+
+  const submit = () => {
+    if (problem === 'empty') {
+      setError(t.dateRequired);
+      return;
+    }
+    if (problem) return;
+    create.mutate(buildOpenLessonInput({ capacity, teacherId: teacherId || null }, when, role, zone));
+  };
+
+  const who = (
+    <View style={styles.group}>
+      <Hint>
+        <Text variant="small" color="textMuted">
+          {dict.planner.lessonNew.kinds.openHint}
+        </Text>
+      </Hint>
+      <View style={styles.group}>
+        <Text variant="label" color="textMuted">
+          {t.capacityLabel}
+        </Text>
+        <CountStepper
+          value={capacity}
+          min={CAPACITY_MIN}
+          max={CAPACITY_MAX}
+          onChange={setCapacity}
+          accessibilityLabel={t.capacityLabel}
+          decreaseLabel={m.planner.schedule.capacityDecrease}
+          increaseLabel={m.planner.schedule.capacityIncrease}
+          disabled={busy}
+          testID="open-lesson-capacity"
+        />
+      </View>
+      {isDeveloper ? (
+        <Select
+          label={t.teacherLabel}
+          accessibilityLabel={t.teacherAria}
+          sheetTitle={t.teacherAria}
+          options={[{ value: NO_TEACHER, label: t.teacherNone }, ...teacherRows.map((teacher) => ({ value: teacher.id, label: teacher.name }))]}
+          value={teacherId}
+          onChange={setTeacherId}
+          placeholder={t.teacherNone}
+          closeLabel={m.common.actions.close}
+          disabled={busy}
+          testID="open-lesson-teacher"
+        />
+      ) : null}
+    </View>
+  );
+
+  const whenFields = <LessonWhenFields value={when} onChange={(patch) => setWhen((current) => ({ ...current, ...patch }))} disabled={busy} testID="open-lesson" />;
+
+  const actions = (
+    <View style={styles.actions}>
+      {error ? <Notice tone="error" text={error} onDismiss={() => setError(null)} dismissLabel={m.common.actions.close} testID="open-lesson-error" /> : null}
+      <Button
+        label={busy ? t.creating : t.submit}
+        leftIcon="calendarPlus"
+        fullWidth
+        size={theme.tablet ? 'md' : 'lg'}
+        loading={busy}
+        disabled={problem !== null || wait.waiting}
+        onPress={submit}
+        testID="open-lesson-submit"
+      />
+      <RetryWaitLine seconds={wait.seconds} testID="open-lesson-wait" />
+    </View>
+  );
+
+  if (theme.tablet) {
+    return (
+      <Screen testID="lesson-new-open" header={header} scroll={false} maxWidth="full">
+        <Panels>
+          <Panel weight={2} contentStyle={styles.fields}>
+            {who}
+          </Panel>
+          <Panel weight={3} contentStyle={styles.fields} footer={actions}>
+            {whenFields}
+          </Panel>
+        </Panels>
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen testID="lesson-new-open" header={header} footer={actions}>
+      <Card style={styles.fields}>
+        {who}
+        {whenFields}
+      </Card>
+    </Screen>
+  );
+}
+
+const useStyles = makeStyles((t) => ({
+  fields: { gap: t.space.lg },
+  group: { gap: t.space.sm },
+  actions: { gap: t.space.xs },
+}));

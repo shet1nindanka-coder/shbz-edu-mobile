@@ -47,6 +47,11 @@ export const MOCK_DOCUMENT_SAMPLES = {
    * served as `text/html`), so the name, type and bytes of the handed-over file agree.
    */
   lessonPrint: { sample: "printHtml", mimeType: "text/html" },
+  /**
+   * `board.readImage` — a fixture image of a lesson whiteboard (93-sync-whiteboard §3.6.3). The board item names
+   * its own photo sample, which replaces this default in the request.
+   */
+  boardImage: { sample: "photo3", mimeType: "image/jpeg" },
 } as const satisfies Record<string, { sample: MockFileSample; mimeType: string }>;
 
 export type MockDocumentKind = keyof typeof MOCK_DOCUMENT_SAMPLES;

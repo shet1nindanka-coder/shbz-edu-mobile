@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import type { LessonBoardItem } from '@/api/types';
 import { MathContent } from '@/components/math';
 import { statusLabel } from '@/components/numbers';
+import { formatInZone } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Card, IconButton, Text, accessibilityLabelOf, useStatusAnnouncement } from '@/ui';
@@ -35,10 +36,15 @@ export type BoardItemCardProps = {
 export function BoardItemCard({ item, busy, error, spentMinutes, now, live, onRemove, onHistory, onOpenPhoto }: BoardItemCardProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const { dict, m } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const common = dict.planner.common;
   const numberSign = format(common.numberSign, { n: item.number });
   const reasons: Record<string, string> = dict.planner.reasons;
+  // «уже в ДЗ до 24 дек.» is the one caption when the number sits in an active homework of the student
+  // (93-sync-lessons §2.7.4): a fact, grey; the reason is still read out.
+  const inHomework = item.inHomeworkUntil
+    ? format(dict.planner.lessonBoard.row.inHomeworkUntil, { date: formatInZone(item.inHomeworkUntil, 'dayMonthShort', locale, zone) ?? '' })
+    : null;
   const reason = reasons[item.reason] ?? dict.planner.reasons.NEW;
   // The row's error appears without moving focus: spoken on both platforms (an Android `alert` role alone
   // is silent), the web reads the alert.
@@ -52,12 +58,12 @@ export function BoardItemCard({ item, busy, error, spentMinutes, now, live, onRe
   return (
     <View style={styles.block} testID={`lesson-item-${item.id}`}>
       <View style={styles.head}>
-        <View accessible accessibilityLabel={accessibilityLabelOf([numberSign, reason, statusText])} style={styles.titles}>
+        <View accessible accessibilityLabel={accessibilityLabelOf([numberSign, reason, inHomework, statusText])} style={styles.titles}>
           <Text variant="bodyBold" tabular numberOfLines={1}>
             {numberSign}
           </Text>
-          <Text variant="small" color="textMuted" numberOfLines={1}>
-            {reason}
+          <Text variant="small" color="textMuted" numberOfLines={1} testID={inHomework ? `lesson-item-in-homework-${item.id}` : undefined}>
+            {inHomework ?? reason}
             {studentStatus === 'RED' ? (
               <Text variant="small" color="redText">
                 {` · ${statusText}`}

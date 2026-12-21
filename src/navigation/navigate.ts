@@ -52,6 +52,17 @@ let currentSegments: readonly string[] = [];
 /** The part of a navigation state that `tabIsAboveItsRoot` reads. */
 type NavState = { key?: string; type?: string; index?: number; routes?: readonly { key?: string; name: string; state?: NavState }[] };
 
+function hasParams(params: AppHref['params']): boolean {
+  return Object.keys(params ?? {}).length > 0;
+}
+
+function sameParams(a: AppHref['params'], b: AppHref['params']): boolean {
+  const left = a ?? {};
+  const right = b ?? {};
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every((name) => left[name] === right[name]);
+}
+
 /** Reads the whole navigation tree at call time; installed by `useTrackPosition()`. */
 let readRootState: () => NavState | null = () => null;
 
@@ -215,18 +226,26 @@ export function navigateTo(link: AppLink, role: UserRole): boolean {
     case 'tab': {
       // The root the tab's stack has now (a segmented tab may start with either segment).
       const landing = tabLanding(plan.root, role);
+      // Whether the root that stays at the bottom of the tab is known to carry `landing`'s params: only when
+      // the tab is selected on its root (navigate then updates the focused root). Returning a deep stack to
+      // its root, or popping down to the tabs, keeps the root that was there, with its own params (a list
+      // created as an anchor even carries its detail's).
+      let landingParamsKept = false;
       if (position === 'tabs') {
         // Select the tab, then return its stack to the root.
         const deep = tabIsAboveItsRoot(plan.root, role);
         router.navigate(toHref(landing));
         if (deep) router.dismissAll();
+        landingParamsKept = !deep;
       } else {
         // Pops everything above the tabs (settings, a sheet, a role-stack screen) and lands on the tab root.
         router.dismissTo(toHref(landing));
       }
-      // Then the root the link asks for replaces the one that is there (a segment switch), never pushed.
+      // Then the root the link asks for replaces the one that is there (a segment switch, or a root whose
+      // params the link sets: `?gone=1`, a statistics period), never pushed.
       const wanted = plan.replaceRoot ?? plan.root;
-      if (wanted.pathname !== landing.pathname) router.replace(toHref(wanted));
+      const paramsReach = landingParamsKept ? sameParams(landing.params, wanted.params) : !hasParams(wanted.params);
+      if (wanted.pathname !== landing.pathname || !paramsReach) router.replace(toHref(wanted));
       // `withAnchor`: a stack that is not mounted yet is created as [its list, the detail], never the
       // detail alone. A mounted stack already has its list and simply gets the detail on top.
       if (plan.detail) router.push(toHref(plan.detail), { withAnchor: true });

@@ -31,6 +31,7 @@ import type {
   LessonKind,
   LessonListItem,
   LessonParticipant,
+  LessonPlanParams,
   Locale,
   ParticipantPlanParams,
   PlanErrorCode,
@@ -52,7 +53,8 @@ import {
   type AvailableNumber,
   type LessonPlanContextTopics,
 } from "@/domain/lesson-plan";
-import { editedAfterPlan, lessonNumberMarks } from "@/domain/lesson-board-notes";
+import { editedAfterPlan, lessonNumberMarks, withManualEdit } from "@/domain/lesson-board-notes";
+import { lessonScheduleNotice } from "@/domain/lesson-schedule-notice";
 import { lessonLeaderIds } from "@/domain/lesson-leaders";
 import { deriveLessonStatus, deriveScheduledLessonStatus } from "@/domain/lesson-status";
 import { leaderNamesExceptViewer, normalizeCapacity, OPEN_LESSON_DEFAULT_CAPACITY, resolveLeadState, seatsLeft } from "@/domain/open-lesson";
@@ -75,6 +77,8 @@ const SCHEDULE_PAST_WINDOW_MS = 45 * 24 * 60 * 60_000;
 const SCHEDULE_MAX_PAST_LESSONS = 150;
 const SCHEDULE_MAX_UPCOMING_LESSONS = 300;
 const PLAN_BUDGET = "api:ai-plans:global";
+/** Attendance marks of one participant by one leader within this window are one journal row (the site's route constant). */
+const ATTENDANCE_MERGE_WINDOW_MS = 2 * 60_000;
 const HANDOUT_METHOD = "planner.getHandoutUrl";
 
 /** Minutes the mocked model gives a number that has no estimate in the bank. */
@@ -172,6 +176,21 @@ function normalizeParticipantParams(raw: unknown): ParticipantPlanParams | null 
   if (record.edit === true && teacherNote) return { topicIds, teacherNote, edit: true };
   const addCount = normalizeAppendCount(record.addCount);
   return addCount === null ? { topicIds, teacherNote } : { topicIds, teacherNote, addCount };
+}
+
+/**
+ * The stored params of a LESSON with this participant's set marked as edited by hand now (the site's
+ * `withManualEdit`); a lesson stored without params gets the minimal ones of its row.
+ */
+function lessonParamsWithManualEdit(lesson: Lesson, participantId: string, at: string): LessonPlanParams {
+  const stored = lesson.planParams && "durationMinutes" in lesson.planParams ? lesson.planParams : null;
+  const base: LessonPlanParams = stored ?? { title: lesson.title, durationMinutes: lesson.durationMinutes, topicIds: [], teacherNote: "" };
+  const edits = withManualEdit(base, participantId, new Date(at)).manualEdits;
+  const manualEdits: Record<string, string> = {};
+  if (edits && typeof edits === "object") {
+    for (const [id, value] of Object.entries(edits)) if (typeof value === "string") manualEdits[id] = value;
+  }
+  return { ...base, manualEdits };
 }
 
 /** Six-digit codes of numbers named in a request («убери 283005, добавь 283010») — the site's `extractNamedNumbers`, mocked. */
@@ -1011,23 +1030,33 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         });
       }
 
+      // A lesson always has a start (owner 09.12.2026, 94 R11); a past instant is accepted — the form blocks it.
       const startsAtRaw = typeof body.startsAt === "string" ? body.startsAt.trim() : "";
-      const startsAt = startsAtRaw ? ctx.validate.instant(startsAtRaw) : null;
-      if (startsAtRaw && !startsAt) {
+      if (!startsAtRaw) {
+        return errors.fail({ status: 400, code: "startsAtRequired", message: (dict) => dict.apiPlanner.lessons.startsAtRequired });
+      }
+      const startsAt = ctx.validate.instant(startsAtRaw);
+      if (!startsAt) {
         return errors.fail({ status: 400, code: "invalidStartsAt", message: (dict) => dict.apiPlanner.lessons.invalidStartsAt });
       }
 
       const params = normalizePlanParams({ title: body.title, durationMinutes: body.durationMinutes, topicIds: body.topicIds, teacherNote: body.teacherNote });
       // The auto-title «Математика, суббота 18:00» is plain stored data in the creator's language and zone.
       const autoTitle = !params.title;
-      const title = params.title || lessonAutoTitle({ subject: "MATH", startsAt: startsAt ? new Date(startsAt) : null }, ctx.dict().lessonTitle, ctx.locale());
+      const title = params.title || lessonAutoTitle({ subject: "MATH", startsAt: new Date(startsAt) }, ctx.dict().lessonTitle, ctx.locale());
       const speeds = new Map<string, number | null>();
       if (body.speeds && typeof body.speeds === "object") {
         for (const [studentId, speed] of Object.entries(body.speeds)) speeds.set(studentId, normalizeSpeed(speed));
       }
       const skipPlan = body.skipPlan === true;
-      // Manual composition: the chosen numbers go to every participant in the chosen order.
-      const manualNumberIds = skipPlan ? ctx.validate.ids(body.numberIds).filter((id) => store.numbers.has(id)) : [];
+      // Manual composition: the chosen numbers go to every participant in the chosen order. Repeats are dropped
+      // and the first 40 kept (the cap of a set edit on the board) before the unknown ids are filtered out.
+      const manualNumberIds = skipPlan
+        ? ctx.validate
+            .ids(body.numberIds)
+            .slice(0, LIMITS.maxItemsPerPart)
+            .filter((id) => store.numbers.has(id))
+        : [];
 
       const { lesson, participantIds } = store.transaction(() => {
         const now = ctx.nowIso();
@@ -1076,10 +1105,29 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         return { lesson: row, participantIds: ids };
       });
 
-      // A lesson with a time: a student already waiting on the Lesson tab sees it without a reload.
-      if (startsAt) {
-        for (const studentId of studentIds) ctx.emit({ kind: "lesson-activity", lessonId: lesson.id, teacherId: user.id, studentId });
-      }
+      const names = studentIds.map((studentId) => studentName(studentId)).filter(Boolean);
+      // The site's `auditLessonEvent`: the snapshot title and start, the students' names; `manual` = composed by hand.
+      ctx.audit.write({
+        category: "DATA",
+        action: "lesson.create",
+        actor: user,
+        targetType: "Lesson",
+        targetId: lesson.id,
+        targetLabel: title,
+        text: { key: "lesson.created", params: { title, startsAt, name: "", names: names.join(", ") } },
+        meta: { lessonId: lesson.id, studentId: studentIds.length === 1 ? (studentIds[0] ?? null) : null, studentIds, manual: skipPlan },
+      });
+
+      // Every lesson is timed: a student already waiting on the Lesson tab sees it without a reload, and it
+      // appears in the calendars at once.
+      for (const studentId of studentIds) ctx.emit({ kind: "lesson-activity", lessonId: lesson.id, teacherId: user.id, studentId });
+      ctx.announceScheduleChange(lesson.id);
+      // «Назначено занятие» in the bell, as for an issued homework (a lesson whose time is already over gets none).
+      const notice = lessonScheduleNotice(
+        { kind: "LESSON", isOpen: false, durationMinutes: lesson.durationMinutes, previousStartsAt: null, startsAt: new Date(startsAt) },
+        ctx.now(),
+      );
+      if (notice) ctx.notify.lessonScheduled(studentIds, lesson, notice);
 
       return { lessonId: lesson.id, plan: skipPlan ? "skipped" : startPlans(lesson, participantIds, user) };
     },
@@ -1240,6 +1288,19 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         targetLabel: title,
         text: { key: "lesson.scheduled", params: { startsAt } },
       });
+      // «Назначено занятие» (it had no time) or «Занятие перенесено»; nothing for the same time, for a time
+      // already over, or for an open lesson getting its first time (nobody could sign up before).
+      const notice = lessonScheduleNotice(
+        {
+          kind: "LESSON",
+          isOpen: lesson.isOpen,
+          durationMinutes: lesson.durationMinutes,
+          previousStartsAt: lesson.startsAt ? new Date(lesson.startsAt) : null,
+          startsAt: new Date(startsAt),
+        },
+        ctx.now(),
+      );
+      if (notice) ctx.notify.lessonScheduled(participants.map((participant) => participant.studentId), updated, notice);
 
       return { status: q.lessonStatus(updated), reopened };
     },
@@ -1258,6 +1319,10 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const finalized = ctx.lessons.finalize(lesson.id);
 
       ctx.emit({ kind: "lesson-activity", lessonId: lesson.id, teacherId: lesson.teacherId });
+      // Each student's open «Занятие» tab drops its submit buttons at once, not after a reload.
+      for (const participant of store.participants.by("lessonId", lesson.id)) {
+        ctx.emit({ kind: "lesson-activity", lessonId: lesson.id, teacherId: lesson.teacherId, studentId: participant.studentId });
+      }
       ctx.audit.write({
         category: "DATA",
         action: "lesson.finish",
@@ -1275,15 +1340,19 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const user = auth.requireStaff();
       limits.enforce("api:lesson-delete");
       // SPEC-GAP: the site route also deletes a draft passed as a lesson id; the mobile contract answers 404
-      // for the wrong kind (05 §7 item 13). Any leader (primary or co-leader) or the developer may delete.
+      // for the wrong kind (05 §7 item 13).
       const lesson = ctx.guard.lesson(user, lessonId, "LESSON");
+      // Only the primary leader or a developer deletes; a co-leader may only step down (owner 09.12.2026).
+      if (user.role !== "DEVELOPER" && lesson.teacherId !== user.id) {
+        return errors.fail({ status: 403, code: "deleteOnlyPrimary", message: (dict) => dict.apiPlanner.lesson.deleteOnlyPrimary });
+      }
       const studentIds = store.participants.by("lessonId", lesson.id).map((participant) => participant.studentId);
       // Read before the delete: the cascade takes the co-leader rows with it.
       const cancelledBeforeStart = lesson.isOpen && lesson.startsAt !== null && deriveScheduledLessonStatus(lesson, ctx.now()) === "PLANNED";
-      // Results already mirrored onto the number statuses stay.
+      // Results already mirrored onto the number statuses stay; the cascade also closes the lesson's whiteboard.
       removeLesson(lesson.id);
 
-      // Removing takes sign-ups, sets, results and attendance; any co-leader of an open lesson may do it.
+      // Removing takes sign-ups, sets, results and attendance.
       ctx.audit.write({
         category: "DATA",
         action: "lesson.delete",
@@ -1305,7 +1374,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     async saveLessonItems(lessonOrPlanId, participantId, main, extra) {
       const user = auth.requireStaff();
       limits.enforce("api:lesson-items");
-      const { participant } = guardParticipant(user, lessonOrPlanId, participantId);
+      const { lesson, participant } = guardParticipant(user, lessonOrPlanId, participantId);
       // The STORED stamp decides, even when the homework it names was cancelled since.
       if (participant.issuedAssignmentId !== null) {
         return errors.fail({ status: 409, code: "homeworkAlreadyIssued", message: (dict) => dict.apiPlanner.lessonItems.homeworkAlreadyIssued });
@@ -1340,9 +1409,21 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         });
       }
 
+      const setChanged = change.toCreate.length + change.toDelete.length > 0;
+      const savedCount = mainIds.length + extraIds.length;
       // A kept row keeps its id — and with it the reason, minutes, comment, result and submissions.
       store.transaction(() => {
         const now = ctx.nowIso();
+        // A set made by hand is a set: a plan error of this participant no longer stands (the board stops offering
+        // «Повторить»), and a participant without a plan counts as ready.
+        if (participant.planError !== null && savedCount > 0) {
+          store.participants.update(participant.id, { planError: null, planGeneratedAt: participant.planGeneratedAt ?? now, updatedAt: now });
+        }
+        // A lesson remembers when this participant's set was last edited by hand: the board then says the AI
+        // summary no longer describes it («Набор изменён вручную»).
+        if (lesson.kind === "LESSON" && setChanged) {
+          store.lessons.update(lesson.id, { planParams: lessonParamsWithManualEdit(lesson, participant.id, now) });
+        }
         for (const itemId of change.toDelete) ctx.cascade.deleteLessonItem(itemId);
         for (const entry of change.toUpdate) store.lessonItems.update(entry.id, { order: entry.order, isExtra: entry.isExtra });
         for (const entry of change.toCreate) {
@@ -1362,7 +1443,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         }
       });
 
-      // The plan state (`planGeneratedAt`, `planError`, `planSummary`) and the student's progress are not touched.
+      // The plan summary and the student's progress are not touched.
       return boardItems(participant);
     },
 
@@ -1437,7 +1518,11 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const found = ctx.guard.lessonItem(user, lessonId, participantId, itemId);
 
       const { lesson, participant, item } = found;
-      // One transaction: the result and the mirrored number status with its history entry. Allowed in any lesson status.
+      // No result before the lesson starts (owner 09.12.2026); clearing one stays allowed at any time.
+      if (result !== null && deriveLessonStatus(lesson, ctx.now()) === "PLANNED") {
+        return errors.fail({ status: 409, code: "lessonNotStarted", message: (dict) => dict.apiPlanner.lessonResult.notStarted });
+      }
+      // One transaction: the result and the mirrored number status with its history entry.
       const written = store.transaction(() => {
         store.lessonItems.update(item.id, { result });
         return ctx.progress.write({
@@ -1963,6 +2048,22 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       });
       ctx.announceScheduleChange(lesson.id);
       ctx.emit({ kind: "lesson-activity", lessonId: lesson.id, teacherId: lesson.teacherId, studentId: request.studentId });
+      // The bell: the «Занятие» tab refreshes by itself only while the student sits on it. Never fails the decision.
+      ctx.notify.lessonJoinDecided(request.studentId, lesson, decision);
+      const student = studentName(request.studentId);
+      ctx.audit.write({
+        category: "DATA",
+        action: "open_lesson.join_decide",
+        actor: user,
+        targetType: "Lesson",
+        targetId: lesson.id,
+        targetLabel: lesson.title,
+        text: {
+          key: decision === "approve" ? "open_lesson.join_approved" : "open_lesson.join_declined",
+          params: { title: lesson.title, startsAt: lesson.startsAt, name: student },
+        },
+        meta: { lessonId: lesson.id, studentId: request.studentId, requestId: request.id, decision },
+      });
     },
 
     async setAttendance(lessonId, participantId, attendance) {
@@ -1983,6 +2084,18 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       // Only the mark changes: `joinedAt`, results and progress are untouched; any lesson status is allowed.
       store.participants.update(participant.id, { attendance, updatedAt: ctx.nowIso() });
       ctx.emit({ kind: "lesson-activity", lessonId: lesson.id, teacherId: lesson.teacherId, studentId: participant.studentId });
+      // The chip cycles (был → опоздал → не был …): a series of taps is one journal row.
+      ctx.audit.write({
+        category: "DATA",
+        action: "lesson.attendance",
+        actor: user,
+        targetType: "LessonParticipant",
+        targetId: participant.id,
+        targetLabel: lesson.title,
+        text: { key: "lesson.attendance", params: { name: studentName(participant.studentId), status: attendance } },
+        meta: { lessonId: lesson.id, studentId: participant.studentId, attendance },
+        merge: { windowMs: ATTENDANCE_MERGE_WINDOW_MS },
+      });
       return { attendance };
     },
   };

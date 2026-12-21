@@ -8,7 +8,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { hrefFor, parseAppLink, statsPeriodParam, teacherSortParam } from "@/navigation/routes";
-import { initialStatsState } from "@/screens/stats/logic";
 
 describe("statistics route params", () => {
   it("keep only the 30-day period and a non-default sort, like the site", () => {
@@ -43,24 +42,5 @@ describe("stats.main links", () => {
     });
     assert.deepEqual(parseAppLink({ screen: "stats.main", view: "developer", studentId: "usr_ilya" }), { screen: "stats.main" });
     assert.deepEqual(parseAppLink({ screen: "stats.main", period: 30, sort: "nope" }), { screen: "stats.main" });
-  });
-});
-
-// SYNC-TODO(stats): `initialStatsState` belongs to the old statistics; it goes when the developer area rebuilds the page.
-describe("initialStatsState", () => {
-  it("defaults to the progress view of every student", () => {
-    assert.deepEqual(initialStatsState(undefined, undefined), { view: "teacher", timelineStudentId: undefined });
-    assert.deepEqual(initialStatsState("bogus", undefined), { view: "teacher", timelineStudentId: undefined });
-  });
-
-  it("opens the requested view", () => {
-    assert.deepEqual(initialStatsState("teachers", undefined), { view: "teachers", timelineStudentId: undefined });
-    assert.deepEqual(initialStatsState("developer", undefined), { view: "developer", timelineStudentId: undefined });
-  });
-
-  it("filters the timeline only in the progress view", () => {
-    assert.deepEqual(initialStatsState(undefined, "usr_ilya"), { view: "teacher", timelineStudentId: "usr_ilya" });
-    assert.deepEqual(initialStatsState("teachers", "usr_ilya"), { view: "teachers", timelineStudentId: undefined });
-    assert.deepEqual(initialStatsState(undefined, ""), { view: "teacher", timelineStudentId: undefined });
   });
 });

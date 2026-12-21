@@ -11,8 +11,16 @@ export type ListRowProps = {
   title: string;
   /** Second line (13, muted): one caption per row. */
   subtitle?: string;
-  /** `attention` draws the caption in the status red: something is overdue or needs help. Default `muted`. */
-  subtitleTone?: 'muted' | 'attention';
+  /**
+   * `attention` draws the caption in the status red: something is overdue or needs help. `warning` draws it in
+   * the status yellow — only the student's urgent deadline (≤ 1 day, 94 R25). Default `muted`.
+   */
+  subtitleTone?: 'muted' | 'attention' | 'warning';
+  /**
+   * A caption that is a shape, not text (a status bar), in place of `subtitle`. Say what it shows in the row's
+   * `accessibilityLabel`.
+   */
+  subtitleNode?: ReactNode;
   /** Short trailing text (13, muted, tabular): a neutral fact such as «37 из 50». */
   meta?: string;
   /** Node before the texts (avatar, icon tile, unread dot). */
@@ -47,6 +55,7 @@ export function ListRow({
   title,
   subtitle,
   subtitleTone = 'muted',
+  subtitleNode,
   meta,
   left,
   right,
@@ -74,11 +83,16 @@ export function ListRow({
         <Text variant={emphasized ? 'bodyBold' : 'bodyStrong'} numberOfLines={titleLines}>
           {title}
         </Text>
-        {subtitle ? (
-          <Text variant="small" color={subtitleTone === 'attention' ? 'redText' : 'textMuted'} numberOfLines={subtitleLines}>
-            {subtitle}
-          </Text>
-        ) : null}
+        {subtitleNode ??
+          (subtitle ? (
+            <Text
+              variant="small"
+              color={subtitleTone === 'attention' ? 'redText' : subtitleTone === 'warning' ? 'yellowText' : 'textMuted'}
+              numberOfLines={subtitleLines}
+            >
+              {subtitle}
+            </Text>
+          ) : null)}
       </View>
       {right ??
         (meta ? (

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
 import type { PhotoUpload } from '@/api/types';
@@ -24,6 +25,11 @@ export type LessonSubmitSheetProps = {
   onRemove: (index: number) => void;
   onSend: () => void;
   onClose: () => void;
+  /**
+   * A window opened while the sheet is up — the crop of the photos added from it. iOS presents a modal only
+   * from the window on top, so it is rendered inside this sheet's own.
+   */
+  overlay?: ReactNode;
 };
 
 /**
@@ -45,6 +51,7 @@ export function LessonSubmitSheet({
   onRemove,
   onSend,
   onClose,
+  overlay,
 }: LessonSubmitSheetProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
@@ -100,6 +107,7 @@ export function LessonSubmitSheet({
           </View>
         ) : null}
       </View>
+      {overlay}
     </BottomSheet>
   );
 }

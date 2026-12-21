@@ -1,0 +1,117 @@
+// The small controls of the whiteboard's islands (the site's `.wb-island`, `.wb-tool`, `.wb-swatch`,
+// `.wb-divider`): a glass island (navigation and controls — where the design doc allows glass), a tool
+// button whose pressed state is the site's dark fill, a colour swatch and a divider.
+import type { ReactNode } from 'react';
+import { View, type StyleProp, type ViewStyle } from 'react-native';
+
+import { makeStyles, useTheme } from '@/theme';
+import { Glass, Icon, PressableScale, hitSlopFor, type IconName } from '@/ui';
+
+const useStyles = makeStyles((t) => ({
+  island: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxxs, padding: t.space.xxs },
+  islandWrap: { flexWrap: 'wrap', justifyContent: 'center' },
+  tool: {
+    height: t.sizes.control.md,
+    borderRadius: t.radii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: t.space.xxs,
+  },
+  toolOn: { backgroundColor: t.colors.textStrong },
+  toolPressed: { backgroundColor: t.colors.segBg },
+  disabled: { opacity: 0.35 },
+  divider: { width: 1, height: 24, marginHorizontal: t.space.xxs, backgroundColor: t.colors.line2 },
+  swatch: {
+    width: t.sizes.control.sm,
+    height: t.sizes.control.sm,
+    borderRadius: t.radii.full,
+    borderWidth: t.borders.strong,
+    borderColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  swatchOn: { borderColor: t.colors.textStrong },
+  dot: { borderRadius: t.radii.full, borderWidth: t.borders.hairline, borderColor: t.colors.line2 },
+}));
+
+export function BoardIsland({ children, wrap = false, style }: { children: ReactNode; wrap?: boolean; style?: StyleProp<ViewStyle> }) {
+  const styles = useStyles();
+  const theme = useTheme();
+  return (
+    <Glass variant="regular" interactive radius={theme.radii.lg} style={style} contentStyle={[styles.island, wrap ? styles.islandWrap : null]}>
+      {children}
+    </Glass>
+  );
+}
+
+export function BoardDivider() {
+  const styles = useStyles();
+  return <View style={styles.divider} />;
+}
+
+export type BoardToolButtonProps = {
+  icon?: IconName;
+  label: string;
+  onPress: () => void;
+  selected?: boolean;
+  disabled?: boolean;
+  /** 44, or 36 on a phone when the tool row would not fit (93-sync-whiteboard §3.8.3). */
+  width?: number;
+  children?: ReactNode;
+  testID?: string;
+};
+
+export function BoardToolButton({ icon, label, onPress, selected, disabled, width, children, testID }: BoardToolButtonProps) {
+  const styles = useStyles();
+  const theme = useTheme();
+  const size = width ?? theme.sizes.control.md;
+  return (
+    <PressableScale
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={selected === undefined ? { disabled: !!disabled } : { selected, disabled: !!disabled }}
+      hitSlop={hitSlopFor(size, theme.sizes.control.md)}
+      style={[styles.tool, { minWidth: size, paddingHorizontal: children ? theme.space.xs : 0 }, selected ? styles.toolOn : null, disabled ? styles.disabled : null]}
+      pressedStyle={selected ? null : styles.toolPressed}
+      testID={testID}
+    >
+      {icon ? <Icon name={icon} size={20} color={selected ? 'pageBg' : 'textStrong'} /> : null}
+      {children}
+    </PressableScale>
+  );
+}
+
+export function BoardSwatch({
+  color,
+  label,
+  selected,
+  onPress,
+  dot = 20,
+  opacity = 1,
+}: {
+  color: string;
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+  /** The dot's diameter (the width buttons show the stroke's size). */
+  dot?: number;
+  opacity?: number;
+}) {
+  const styles = useStyles();
+  const theme = useTheme();
+  return (
+    <PressableScale
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected }}
+      hitSlop={hitSlopFor(theme.sizes.control.sm, theme.sizes.control.sm)}
+      style={[styles.swatch, selected ? styles.swatchOn : null]}
+    >
+      <View style={[styles.dot, { width: dot, height: dot, backgroundColor: color, opacity }]} />
+    </PressableScale>
+  );
+}

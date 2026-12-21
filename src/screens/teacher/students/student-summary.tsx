@@ -120,18 +120,22 @@ export function StudentSummary({ student, onActions }: StudentSummaryProps) {
           <Text variant="kicker" color="textMuted" accessibilityRole="header" style={styles.caption}>
             {dict.students.detail.tabLessons}
           </Text>
-          {ahead.map((lesson, index) => (
-            <ListRow
-              key={lesson.id}
-              title={lesson.title}
-              subtitle={shortWhen(lesson.startsAt ?? lesson.createdAt, now, locale, zone)}
-              accessibilityLabel={[lesson.title, shortWhen(lesson.startsAt ?? lesson.createdAt, now, locale, zone)].join('. ')}
-              inset={0}
-              divider={index < ahead.length - 1}
-              onPress={() => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id })}
-              testID={`student-summary-lesson-${lesson.id}`}
-            />
-          ))}
+          {ahead.map((lesson, index) => {
+            // A lesson with no time says so instead of the day it was created (93 §2.13.2).
+            const when = lesson.startsAt ? shortWhen(lesson.startsAt, now, locale, zone) : dict.planner.common.noTimeShort;
+            return (
+              <ListRow
+                key={lesson.id}
+                title={lesson.title}
+                subtitle={when}
+                accessibilityLabel={[lesson.title, when].join('. ')}
+                inset={0}
+                divider={index < ahead.length - 1}
+                onPress={() => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id })}
+                testID={`student-summary-lesson-${lesson.id}`}
+              />
+            );
+          })}
         </View>
       ) : null}
     </View>

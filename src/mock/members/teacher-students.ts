@@ -3,10 +3,11 @@
  * board, lessons tab), number statuses and deadlines, progress history, the PDF report
  * (docs/spec/04-teacher-students.md; 00 §2.8; 90-addendum-1 A.11; 90-addendum-2 A.2.8, A.2.19).
  *
- * Roles (00 §2.8 as changed by 91-sync-teacher-students and 92 R6): students are shared — a TEACHER acts on any
- * student. The home, the list, favorites and the tabs of the card are TEACHER-only; delete is DEVELOPER-only
- * (`403 developerRightsRequired`); password reset / issue / cancel / history / report / portrait / AI profile
- * also accept a DEVELOPER; `setNumberStatus` refuses a DEVELOPER with `403 unauthorized`.
+ * Roles (00 §2.8 as changed by 91-sync-teacher-students, 92 R6 and 94 R4): students are shared — a TEACHER acts on
+ * any student. The home, the list and create are TEACHER-only; delete is DEVELOPER-only (`403
+ * developerRightsRequired`); the student card (card, overview, homeworks, assign board, lessons), favorites,
+ * number statuses, password reset / issue / cancel / history / report / portrait / AI profile accept both staff
+ * roles (the developer opens the card «as a teacher», 09.12.2026).
  *
  * Order of checks follows the site's handlers: role → rate limit → shape of the input (400) → ownership
  * (404) → effect.
@@ -41,17 +42,23 @@ import type {
 } from "@/api/types";
 import { AI_QUEUES, HOMEWORK_NUMBER_STATUSES, LIMITS, PDF_EXPORTS_IN_FLIGHT_MAX, RETRY_AFTER_SECONDS, aiBudgetLimit } from "@/api/types";
 import { validateNewAccountInput } from "@/domain/account-validation";
+import { mergeAiProfileParams } from "@/domain/audit-text";
+import { homeworkLabelWithTopics } from "@/domain/auto-title";
 import { homeworkAttentionRank, sortHomeworksByAttention } from "@/domain/homework-attention";
 import { canRequestHomeworkEdit, planHomeworkEdit, toHomeworkAiEditView } from "@/domain/homework-edit";
 import { buildHomeworkPhotoGallery } from "@/domain/homework-photos";
 import { assignmentTopics, pickMainTopicId, topicsNamedInInstruction } from "@/domain/homework-topics";
+import { homeworkPdfFileNames } from "@/domain/homework-pdf-name";
 import { nextFreeLogin } from "@/domain/login-suggest";
+import { lessonHistoryDate } from "@/domain/lesson-status";
 import { DAY_MS } from "@/domain/moscow-time";
 import { homeworkNumbersLabel } from "@/domain/notification-text";
 import { compareHomeworkNumbers } from "@/domain/numbers";
+import { guessNameGender } from "@/domain/person-name";
 import { resolveParentCallReminder } from "@/domain/parent-call-state";
 import { MAX_PASSWORD_LENGTH, validatePasswordStrength } from "@/domain/password-policy";
 import { historyMayMissEarlier } from "@/domain/progress-history";
+import { statusMarkedAt } from "@/domain/progress-timeline";
 import { REPORT_PERIOD_META, parseReportPeriod } from "@/domain/report-period";
 import { ERROR_KIND_GROUP } from "@/domain/solution-check-parse";
 import { completionPercent, getStatusCounts } from "@/domain/statuses";
@@ -68,7 +75,7 @@ import { isPortraitOutdated, PORTRAIT_REFRESH_INTERVAL_MS, PORTRAIT_RULES_SINCE,
 import { computeStudentStreak } from "@/domain/student-streak";
 import { buildAttentionQueue, isLessonDoubtAwaitingTeacher, type AttentionHomeworkInput } from "@/domain/teacher-attention";
 import { PULSE_LIMIT, calendarDaysAgo, pickLessonsToday, sortStudentsPulse } from "@/domain/teacher-pulse";
-import { SCHOOL_ZONE } from "@/domain/time-zone";
+import { DEVICE_ZONE, SCHOOL_ZONE } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { getMobileDictionary } from "@/i18n/mobile";
 import type { Dictionary } from "@/lib/i18n/dictionary";
@@ -83,6 +90,9 @@ import type { MockUser } from "../store/schema";
  * database «switched the history on» eight weeks before the seed, because the fixtures are relative to T0.
  */
 export const HISTORY_SINCE_BEFORE_T0_MS = 56 * DAY_MS;
+
+/** The site's `AI_PROFILE_MERGE_WINDOW_MS` (`actions/student-profile.ts`): autosaves within 10 minutes merge. */
+const AI_PROFILE_MERGE_WINDOW_MS = 10 * 60_000;
 
 export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
   const { store, errors, auth, guard, q, limits } = ctx;
@@ -233,7 +243,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       return { kind: "lesson", lessonId: lesson.id };
     }
     const assignment = q.homework(event.context.assignmentId);
-    // A DEVELOPER has no student card to open, so the homework kind is never produced for that role.
+    // The site links the homework for a TEACHER only (`lib/progress-history.ts`), also after 94 R4.
     if (assignment && assignment.studentId === studentId && viewer.role === "TEACHER") {
       return { kind: "homework", assignmentId: assignment.id };
     }
@@ -327,7 +337,11 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       title: topic.title,
       numbers: q.numbersOfTopic(topic.id).map((number) => {
         const row = q.status(studentId, number.id);
-        return { number: number.number, status: row?.status ?? null, statusChangedAt: row?.statusChangedAt ? new Date(row.statusChangedAt) : null };
+        // Without `statusChangedAt` (old rows, the seed) a mark counts at `updatedAt`, like the home timeline.
+        const markedAt = row
+          ? statusMarkedAt({ status: row.status, statusChangedAt: row.statusChangedAt ? new Date(row.statusChangedAt) : null, updatedAt: new Date(row.updatedAt) })
+          : null;
+        return { number: number.number, status: row?.status ?? null, statusChangedAt: markedAt };
       }),
     }));
 
@@ -357,12 +371,22 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       }
     }
 
-    // Lessons (kind LESSON) with items of this student, newest `createdAt` first, ≤ 8.
+    // Lessons (kind LESSON) with items of this student, dated by the schedule (`lessonHistoryDate`): a lesson that
+    // has not started is left out, a lesson without a time only with activity (a result or a submission), dated
+    // by `createdAt`. Newest first, ≤ 8. The title is rendered for the viewer (94 R1), so no `titleSource`.
     const lessonHistory = q
       .lessonsOfStudent(studentId, "LESSON")
-      .map((lesson) => {
+      .flatMap((lesson) => {
         const participant = q.participantOf(lesson.id, studentId);
         const items = participant ? q.items(participant.id) : [];
+        if (items.length === 0) return [];
+        const hasActivity = items.some((item) => item.result !== null || q.submissions(item.id).length > 0);
+        const date = lessonHistoryDate(
+          { startsAt: lesson.startsAt ? new Date(lesson.startsAt) : null, createdAt: new Date(lesson.createdAt) },
+          now,
+          hasActivity,
+        );
+        if (!date) return [];
         const count = (result: string | null) => items.filter((item) => item.result === result).length;
         const topicTitles = new Set<string>();
         for (const item of items) {
@@ -370,19 +394,21 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
           const topic = number ? q.topic(number.topicId) : undefined;
           if (topic) topicTitles.add(topic.title);
         }
-        return {
-          title: ctx.titles.lesson(lesson) || null,
-          date: new Date(lesson.createdAt),
-          topics: [...topicTitles],
-          total: items.length,
-          solved: count("SOLVED"),
-          partial: count("PARTIAL"),
-          notSolved: count("NOT_SOLVED"),
-          skipped: count("SKIPPED"),
-          unmarked: count(null),
-        };
+        return [
+          {
+            title: ctx.titles.lesson(lesson) || null,
+            date,
+            topics: [...topicTitles],
+            total: items.length,
+            solved: count("SOLVED"),
+            partial: count("PARTIAL"),
+            notSolved: count("NOT_SOLVED"),
+            skipped: count("SKIPPED"),
+            unmarked: count(null),
+          },
+        ];
       })
-      .filter((entry) => entry.total > 0)
+      .sort((left, right) => right.date.getTime() - left.date.getTime())
       .slice(0, 8);
 
     const homeworkHistory = [...q.homeworksOfStudent(studentId)]
@@ -447,9 +473,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
   /** The wire shape of `buildStudentOverview` (instants instead of "N days ago"; `weak.notes` is never sent). */
   const overviewDto = (overview: StudentOverview): StudentOverviewDto => ({
     isEmpty: overview.isEmpty,
-    // SYNC-TODO(teacher): `overview.hasWorkFacts` once `src/domain/student-overview.ts` is re-ported (marks, marked
-    // lessons, attendance or a started / overdue homework); until then «not empty» stands in for it.
-    hasWorkFacts: !overview.isEmpty,
+    hasWorkFacts: overview.hasWorkFacts,
     current: {
       topics: overview.current.topics.map((topic) => ({
         id: topic.id,
@@ -509,7 +533,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
   const portraitOutdated = (updatedAt: Date | null) => rulesApply() && isPortraitOutdated(updatedAt);
   const needsPortraitRefresh = (input: Parameters<typeof portraitNeedsRefresh>[0]): boolean => {
     if (rulesApply()) return portraitNeedsRefresh(input);
-    if (input.isEmpty) return false;
+    if (!input.hasWorkFacts) return false;
     if (!input.portrait || !input.portraitUpdatedAt) return true;
     const updatedAt = input.portraitUpdatedAt.getTime();
     return input.lastChangeAt !== null && input.lastChangeAt.getTime() > updatedAt && input.now - updatedAt >= PORTRAIT_REFRESH_INTERVAL_MS;
@@ -535,15 +559,17 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
     const kinds = getDictionary(locale).students.about.weak.kinds;
     const overview = buildStudentOverview(overviewInputOf(studentId, ctx.now()).input);
     const name = student?.name.split(" ")[0] ?? "";
+    // [MOBILE] The scripted model writes in the student's grammatical gender (the site's `studentGender`).
+    const gender = guessNameGender(student?.name ?? "") ?? "unknown";
     const topics = overview.current.topics.map((topic) => topic.title);
     const first = [
-      topics.length > 0 ? format(t.topics, { name, topics: topics.join(", ") }) : format(t.topicsNone, { name }),
+      topics.length > 0 ? format(t.topics, { name, topics: topics.join(", ") }) : format(t.topicsNone[gender], { name }),
       overview.level.cleanPercent !== null ? format(t.clean, { percent: overview.level.cleanPercent }) : null,
     ];
     const mistakes = overview.weak.mistakes.slice(0, 2).map((entry) => kinds[entry.kind as keyof typeof kinds] ?? null).filter(Boolean);
     const second = mistakes.length > 0 ? format(t.mistakes, { kinds: mistakes.join(locale === "ru" ? " и " : " and ") }) : t.noMistakes;
     const third = [
-      format(t.activeDays, { n: overview.discipline.activeDays30 }),
+      format(t.activeDays[gender], { n: overview.discipline.activeDays30 }),
       overview.discipline.homework.overdue > 0 ? plural(locale, overview.discipline.homework.overdue, t.overdueForms) : null,
     ];
     return [first.filter(Boolean).join(" "), second, third.filter(Boolean).join(" ")].join("\n");
@@ -862,8 +888,9 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
     },
 
     async setStudentFavorite(studentId, favorite) {
-      // The star is the teacher's own list; a DEVELOPER has none (`403 unauthorized`).
-      const user = auth.requireTeacher();
+      // The star is the viewer's own list: a TEACHER's and, since 09.12.2026, a DEVELOPER's (`viewerHasFavorites`);
+      // the `teacherId` column holds any staff id.
+      const user = auth.requireStaff();
       limits.enforce("api:favorite-students");
       const student = guard.student(user, ctx.validate.id(studentId) ?? "");
       const id = `${user.id}|${student.id}`;
@@ -992,7 +1019,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
     },
 
     async getStudentCard(studentId) {
-      const user = auth.requireTeacher();
+      const user = auth.requireStaff();
       const student = guard.student(user, studentId);
       // The tab counter: assignments that are not completed.
       const activeHomeworksCount = q.homeworksOfStudent(student.id).filter((assignment) => !q.isHomeworkCompleted(assignment.id)).length;
@@ -1003,7 +1030,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
     },
 
     async getStudentOverview(studentId) {
-      const user = auth.requireTeacher();
+      const user = auth.requireStaff();
       const student = guard.student(user, studentId);
       const now = ctx.now();
       const { input, lastChangeAt } = overviewInputOf(student.id, now);
@@ -1021,7 +1048,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         portraitNeedsRefresh:
           aiAvailable &&
           !portrait.pending &&
-          needsPortraitRefresh({ portrait: profile?.aiPortrait?.trim() || null, portraitUpdatedAt: updatedAt, lastChangeAt, isEmpty: overview.isEmpty, now }),
+          needsPortraitRefresh({ portrait: profile?.aiPortrait?.trim() || null, portraitUpdatedAt: updatedAt, lastChangeAt, hasWorkFacts: overview.hasWorkFacts, now }),
         aiAvailable,
       };
     },
@@ -1050,11 +1077,12 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         portrait: profile?.aiPortrait?.trim() || null,
         portraitUpdatedAt: profile?.portraitUpdatedAt ? new Date(profile.portraitUpdatedAt) : null,
         lastChangeAt,
-        isEmpty: overview.isEmpty,
+        hasWorkFacts: overview.hasWorkFacts,
         now,
       });
-      // Nothing to write about, or nothing new since the last summary.
-      if (overview.isEmpty || (!needsRefresh && force !== true)) return { pending: false };
+      // Nothing to write about (no work facts: a fresh homework or a lesson without results is not one), or nothing
+      // new since the last summary.
+      if (!overview.hasWorkFacts || (!needsRefresh && force !== true)) return { pending: false };
 
       const refused = reserveAiSlot("api:ai-portraits:global", AI_JOB_KINDS);
       if (refused) failReservation(refused);
@@ -1072,6 +1100,9 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       const speed = rawSpeed === null || rawSpeed === undefined ? null : ctx.validate.integer(rawSpeed, LIMITS.speed.min, LIMITS.speed.max);
       if (speed === undefined) throw errors.invalidData();
       const aiNote = (typeof input?.aiNote === "string" ? input.aiNote.trim().slice(0, LIMITS.aiNoteMaxLength) : "") || null;
+      const before = q.profile(student.id);
+      const previousSpeed = before?.speed ?? null;
+      const noteChanged = (before?.aiNote ?? null) !== aiNote;
       // Full overwrite; `StudentProfile.upsert` (a brand-new account has no profile row yet).
       const profile = store.transaction(() => {
         const now = ctx.nowIso();
@@ -1092,11 +1123,26 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
           updatedAt: now,
         });
       });
+      // Autosave as the teacher types: a series of edits by one actor within 10 minutes is one journal row, «from» is
+      // kept from the first save of the series (`mergeAiProfileParams`). The note text is never written.
+      if (previousSpeed !== speed || noteChanged) {
+        ctx.audit.write({
+          category: "DATA",
+          action: "student_profile.update",
+          actor: user,
+          targetType: "User",
+          targetId: student.id,
+          targetLabel: student.name,
+          text: { key: "student_profile.updated", params: { name: student.name, speedFrom: previousSpeed, speedTo: speed, noteChanged } },
+          meta: { studentId: student.id },
+          merge: { windowMs: AI_PROFILE_MERGE_WINDOW_MS, mergeParams: mergeAiProfileParams },
+        });
+      }
       return { studentId: student.id, speed: profile.speed, aiNote: profile.aiNote };
     },
 
     async getStudentHomeworks(studentId) {
-      const user = auth.requireTeacher();
+      const user = auth.requireStaff();
       const student = guard.student(user, studentId);
       // `createdAt` asc first: the attention sort is stable and falls back to it for equal ranks.
       const assignments = q.homeworksOfStudent(student.id).map((assignment) => assignmentDto(user, assignment));
@@ -1110,7 +1156,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
     },
 
     async getAssignBoard(studentId) {
-      const user = auth.requireTeacher();
+      const user = auth.requireStaff();
       const student = guard.student(user, studentId);
 
       const inHomeworkUntil = q.activeHomeworkUntil(student.id);
@@ -1144,13 +1190,21 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       const user = auth.requireStaff();
       limits.enforce("api:teacher-homeworks");
 
+      // The manual issue route checks the deadline itself (the lesson finish, which also calls `ctx.homework.issue`,
+      // does not): missing, blank or unparsable → `400 invalidData`; not in the future → `400 deadlinePassed`.
+      const rawDeadline = typeof input?.deadlineAt === "string" ? input.deadlineAt.trim() : "";
+      const deadlineMs = rawDeadline ? Date.parse(rawDeadline) : Number.NaN;
+      if (Number.isNaN(deadlineMs)) throw errors.invalidData((dict) => dict.apiPlanner.homeworkIssue.invalidData);
+      if (deadlineMs <= ctx.now()) {
+        return errors.fail({ status: 400, code: "deadlinePassed", message: (dict) => dict.apiPlanner.homeworkIssue.deadlinePassed });
+      }
+
       const result = ctx.homework.issue({
         studentId: String(input?.studentId ?? ""),
         issuedBy: user,
         topicId: typeof input?.topicId === "string" ? input.topicId : null,
         homeworkNumberIds: Array.isArray(input?.homeworkNumberIds) ? input.homeworkNumberIds : [],
-        // A missing or blank deadline is the site's first `400 invalidData`; neither side requires it to be in the future.
-        deadlineAt: typeof input?.deadlineAt === "string" && input.deadlineAt.trim() ? input.deadlineAt : null,
+        deadlineAt: rawDeadline,
         title: typeof input?.title === "string" ? input.title : null,
       });
       if (!result.ok) throw ctx.homework.toError(result);
@@ -1173,6 +1227,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
 
       const numberIds = store.homeworkNumbers.by("assignmentId", assignment.id).map((link) => link.homeworkNumberId);
       const fileIds = new Set<string>(store.homeworkPhotos.by("assignmentId", assignment.id).map((photo) => photo.fileId));
+      const checkCount = store.homeworkChecks.by("assignmentId", assignment.id).length;
       for (const check of store.homeworkChecks.by("assignmentId", assignment.id)) {
         for (const photo of store.homeworkCheckPhotos.by("checkId", check.id)) fileIds.add(photo.fileId);
       }
@@ -1189,10 +1244,21 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
 
       // No notification for the student: the homework just disappears from the list.
       ctx.emit({ kind: "student-deadlines-changed", studentId: student.id, topicId: assignment.topicId });
+      ctx.audit.write({
+        category: "DATA",
+        action: "homework.cancel",
+        actor: user,
+        targetType: "HomeworkAssignment",
+        targetId: assignment.id,
+        targetLabel: student.name,
+        text: { key: "homework.cancelled", params: { name: student.name, photos: fileIds.size, checks: checkCount } },
+        meta: { studentId: student.id, topicId: assignment.topicId, issuedById: assignment.issuedById },
+      });
     },
 
     async setNumberStatus(studentId, homeworkNumberId, status) {
-      const user = auth.requireTeacher();
+      // T · D (`app/api/teacher/number-status`, 94 R4).
+      const user = auth.requireStaff();
       limits.enforce("api:teacher-number-status");
 
       const student = ctx.validate.id(studentId);
@@ -1254,6 +1320,18 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       ctx.jobs.cancel(assignment.id, EDIT_JOB);
       const fail = ctx.switches.takeNextPlanOutcome() !== null;
       ctx.jobs.schedule(EDIT_JOB, assignment.id, ctx.timings.planGenerationMs(0), { requestedAt, locale: ctx.locale(), actorId: user.id, fail });
+      const studentName = q.user(assignment.studentId)?.name ?? "";
+      // The instruction itself is not written (it is part of the model call's own row on the site).
+      ctx.audit.write({
+        category: "DATA",
+        action: "homework.ai_edit_request",
+        actor: user,
+        targetType: "HomeworkAssignment",
+        targetId: assignment.id,
+        targetLabel: studentName,
+        text: { key: "homework.ai_edit_requested", params: { name: studentName } },
+        meta: { studentId: assignment.studentId, requestedAt },
+      });
       return { edit: aiEditView(store.homeworks.get(assignment.id)!)!, alreadyRunning: false };
     },
 
@@ -1271,9 +1349,23 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       // A homework without numbers has nothing to print: the site answers 404 as for a missing one.
       if (store.homeworkNumbers.by("assignmentId", assignment.id).length === 0) throw errors.notFound("homeworkNotFound");
       const answers = part === "answers";
-      // The name the site sends in `filename*` (the document is Russian-only, like the lesson handout).
-      const date = assignment.createdAt.slice(0, 10);
-      const fileName = answers ? `ответы-ДЗ-${date}.pdf` : `ДЗ-${date}.pdf`;
+      // The name the site sends in `filename*`: «ДЗ 1 · Тема — до 12 декабря.pdf», «Ответы — …» for the answers
+      // (`buildHomeworkPrintData` → `homeworkPdfFileNames`, the same as the student's, 93-sync-student §2.10).
+      // The label is the document's own — always Russian; the deadline day is that of the downloader's zone.
+      const { mainTopicTitle, topicTitle } = q.homeworkTopics(assignment);
+      const label = homeworkLabelWithTopics(
+        { title: assignment.title, orderInTopic: q.homeworkOrderInTopic(assignment), mainTopicTitle, topicTitle },
+        getDictionary("ru").common,
+      );
+      const fileName = homeworkPdfFileNames(
+        {
+          title: label,
+          deadlineAt: assignment.deadlineAt ? new Date(assignment.deadlineAt) : null,
+          createdAt: new Date(assignment.createdAt),
+          timeZone: DEVICE_ZONE,
+        },
+        answers,
+      ).utf8;
       try {
         const uri = await ctx.documents.download("lessonHandout", fileName);
         return { uri, fileName };
@@ -1334,8 +1426,8 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
             count: numberIds.length,
             deadlineAt,
           },
-          // SYNC-TODO(teacher): the site no longer notifies on a per-number deadline (only `homework-issue` and the AI
-          // edit do, with a card link); this deadline has no assignment to link to.
+          // SPEC-GAP: the site dropped its per-number deadline route (only the homework issue and the AI edit notify,
+          // with a card link); this deadline belongs to no assignment, so the link stays the homework list.
           href: "/student/homeworks",
         });
       }
@@ -1404,14 +1496,15 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
     },
 
     async listStudentLessons(studentId) {
-      const user = auth.requireTeacher();
+      const user = auth.requireStaff();
       const student = guard.student(user, studentId);
 
       const lessons: TeacherStudentLesson[] = [];
-      // Lessons of kind LESSON the viewer leads or co-leads, newest `createdAt` first. The site does not close
-      // the results of finished lessons on this page (only the lesson list and the board do).
+      // Lessons of kind LESSON, newest `createdAt` first: a TEACHER sees those he leads or co-leads, a DEVELOPER every
+      // one of the student (`ownResourceWhere`: D = {}). The site does not close the results of finished lessons on
+      // this page (only the lesson list and the board do).
       for (const lesson of q.lessonsOfStudent(student.id, "LESSON")) {
-        if (!q.isLessonLedBy(lesson, user.id)) continue;
+        if (user.role === "TEACHER" && !q.isLessonLedBy(lesson, user.id)) continue;
         const participant = q.participantOf(lesson.id, student.id);
         if (!participant) continue;
 

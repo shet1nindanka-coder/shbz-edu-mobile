@@ -1,6 +1,6 @@
 // Pure decisions of the developer journal (src/screens/developer/panel/journal-logic.ts; 91-sync-developer
-// C7–C8): the list state ⇄ query, the «что показано» groups and chips, the feed by the user's days and the
-// texts of a row and its detail.
+// C7–C8, 93-sync-developer C3): the list state ⇄ query, the «что показано» groups (period, sections — several
+// at once —, outcome) and chips, the feed by the user's days and the texts of a row and its detail.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -12,11 +12,13 @@ import { SCHOOL_ZONE, fixedOffsetZone } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { getMobileDictionary } from "@/i18n/mobile";
 import { createTestMock } from "@/mock/testing";
+import { choiceChanges, isOptionActive } from "@/components/list-toolbar/logic";
 import {
   ERROR_PREVIEW_MAX,
   costText,
   durationText,
   entryActor,
+  entrySectionLabel,
   entrySubline,
   exportMimeType,
   initialJournalState,
@@ -48,6 +50,7 @@ const UTC = fixedOffsetZone(0);
 test("initialJournalState: a week, everything else off; a notification's outcome and period win", () => {
   assert.deepEqual(initialJournalState(), {
     q: "",
+    sections: [],
     category: null,
     actor: null,
     action: null,
@@ -60,11 +63,22 @@ test("initialJournalState: a week, everything else off; a notification's outcome
   assert.equal(fromNotification.days, 1);
 });
 
+test("initialJournalState: a link of the statistics opens sections and a person (93-sync-developer C3)", () => {
+  // Unknown and repeated sections are dropped; the order is the site's, not the link's.
+  const fromLink = initialJournalState({ section: "ai,homework,bogus,ai", actor: "  usr_anna " });
+  assert.deepEqual(fromLink.sections, ["homework", "ai"]);
+  assert.equal(fromLink.actor, "usr_anna");
+  assert.equal(fromLink.days, 7);
+  assert.equal(initialJournalState({ actor: "   " }).actor, null);
+  assert.deepEqual(initialJournalState({ section: "" }).sections, []);
+});
+
 test("toJournalQuery: defaults are left out; the export never sends the portion", () => {
   assert.deepEqual(toJournalQuery(initialJournalState()), {});
   const state = {
     ...initialJournalState(),
     q: "  Анна ",
+    sections: ["homework" as const, "ai" as const],
     category: "AI" as const,
     actor: "usr_anna",
     action: "lesson",
@@ -74,6 +88,7 @@ test("toJournalQuery: defaults are left out; the export never sends the portion"
   };
   assert.deepEqual(toJournalQuery(state), {
     q: "Анна",
+    section: ["homework", "ai"],
     category: "AI",
     actor: "usr_anna",
     action: "lesson",
@@ -97,6 +112,10 @@ test("state changes: a new search, a choice and a chip start from the first port
   assert.equal(withJournalChoice(deep, "category", "NOPE").category, null);
   assert.equal(withJournalChoice(deep, "outcome", "failed").onlyFailed, true);
   assert.equal(withJournalChoice(deep, "unknown", "x"), deep);
+  assert.deepEqual(withJournalChoice(deep, "section", "lessons,homework").sections, ["homework", "lessons"]);
+  assert.equal(withJournalChoice(deep, "section", "lessons").show, 50);
+  assert.deepEqual(withJournalChoice({ ...deep, sections: ["ai"] }, "section", "").sections, []);
+  assert.deepEqual(withoutJournalChip({ ...deep, sections: ["ai", "panel"] }, "section").sections, []);
 
   const narrowed = withJournalActor({ ...deep, category: "AI", onlyFailed: true, action: "auth" }, "usr_anna");
   assert.equal(narrowed.actor, "usr_anna");
@@ -122,30 +141,59 @@ test("journalNarrowed: the search and every filter but the period narrow the fee
   assert.equal(journalNarrowed({ ...initialJournalState(), q: "анна" }), true);
   assert.equal(journalNarrowed({ ...initialJournalState(), onlyFailed: true }), true);
   assert.equal(journalNarrowed({ ...initialJournalState(), actor: "usr" }), true);
+  assert.equal(journalNarrowed({ ...initialJournalState(), sections: ["bank"] }), true);
+  assert.equal(journalNarrowed({ ...initialJournalState(), category: "AUTH" }), true);
 });
 
-test("the sheet: period (no chip), category and outcome; chips for the person and the legacy action", () => {
+test("the sheet: period (no chip), sections (several, «Все» clears) and outcome; chips for the person, the legacy category and action", () => {
   const groups = journalGroups(initialJournalState(), ru);
   assert.deepEqual(
     groups.map((group) => group.key),
-    ["days", "category", "outcome"],
+    ["days", "section", "outcome"],
   );
   assert.deepEqual(
     groups[0]?.options.map((option) => option.label),
     ["За сутки", "За неделю", "За месяц", "За три месяца", "За всё время"],
   );
-  assert.deepEqual(journalChips(initialJournalState({ days: 90 }), null, ru), []);
-  const chips = journalChips({ ...initialJournalState(), category: "AI", onlyFailed: true, actor: "usr_anna", action: "auth" }, "Анна Петрова", ru);
+  const sections = groups[1];
+  assert.ok(sections);
+  assert.equal(sections.legend, "Раздел");
+  assert.equal(sections.multiple, true);
   assert.deepEqual(
-    chips.map((chip) => [chip.key, chip.label]),
+    sections.options.map((option) => option.label),
+    ["Все", "ДЗ", "Занятия", "Прогресс", "Ученики и звонки", "Аккаунты и входы", "Банк задач", "ИИ", "Панель и автоматика", "Ошибки сервера"],
+  );
+  // A tap adds a section to the list (in the site's order), a second tap takes it away, «Все» clears it.
+  assert.equal(isOptionActive(sections, ""), true);
+  assert.deepEqual(choiceChanges(sections, "ai"), [{ key: "section", value: "ai" }]);
+  const two = journalGroups({ ...initialJournalState(), sections: ["homework", "ai"] }, ru)[1];
+  assert.ok(two);
+  assert.equal(two.value, "homework,ai");
+  assert.equal(isOptionActive(two, "ai"), true);
+  assert.equal(isOptionActive(two, ""), false);
+  assert.deepEqual(choiceChanges(two, "lessons"), [{ key: "section", value: "homework,lessons,ai" }]);
+  assert.deepEqual(choiceChanges(two, "ai"), [{ key: "section", value: "homework" }]);
+  assert.deepEqual(choiceChanges(two, ""), [{ key: "section", value: "" }]);
+
+  assert.deepEqual(journalChips(initialJournalState({ days: 90 }), null, ru), []);
+  const chips = journalChips(
+    { ...initialJournalState(), sections: ["homework", "ai"], category: "AI", onlyFailed: true, actor: "usr_anna", action: "auth" },
+    "Анна Петрова",
+    ru,
+  );
+  assert.deepEqual(
+    chips.map((chip) => [chip.key, chip.label, chip.remove ?? null]),
     [
-      ["category", "ИИ и расходы"],
-      ["outcome", "Только ошибки"],
-      ["actor", "Кто: Анна Петрова"],
-      ["action", "Действие: auth"],
+      ["section:homework", "ДЗ", { key: "section", value: "ai" }],
+      ["section:ai", "ИИ", { key: "section", value: "homework" }],
+      ["outcome", "Только ошибки", null],
+      ["actor", "Кто: Анна Петрова", null],
+      ["category", "Категория: ИИ", null],
+      ["action", "Действие: auth", null],
     ],
   );
   assert.equal(journalChips({ ...initialJournalState(), actor: "usr_gone" }, null, en)[0]?.label, en.actorChip.replace("{name}", "…"));
+  assert.equal(journalChips({ ...initialJournalState(), category: "AUTH" }, null, en)[0]?.label, "Category: " + en.categories.AUTH);
 });
 
 test("journalPeriodLabel: the site's label, a hand-made period counted in days", () => {
@@ -217,9 +265,21 @@ test("row texts: the actor or «Система», the object and the start of th
   assert.equal(entrySubline(entry("a")), "");
   assert.equal(entrySubline(entry("a", { progressTarget: "Илья · № 010101 · Тема", summary: "Зелёный" })), "Илья · № 010101 · Тема · Зелёный");
   assert.equal(entrySubline(entry("a", { targetLabel: "Тема 1" })), "Тема 1");
+  // The object is said once (the site's journalSubline): not when the summary or the progress target name it.
+  assert.equal(entrySubline(entry("a", { targetLabel: "Тема 1", summary: "Создана тема «Тема 1»" })), "Создана тема «Тема 1»");
+  assert.equal(entrySubline(entry("a", { targetLabel: "Тема 2", summary: "Создана тема" })), "Тема 2 · Создана тема");
+  assert.equal(entrySubline(entry("a", { targetLabel: "Илья", progressTarget: "Илья · № 010101", summary: "Зелёный" })), "Илья · № 010101 · Зелёный");
   const long = "x".repeat(ERROR_PREVIEW_MAX + 10);
   assert.equal(entrySubline(entry("a", { error: long })), `${"x".repeat(ERROR_PREVIEW_MAX)}…`);
   assert.equal(entrySubline(entry("a", { summary: "s", error: "boom" })), "s · boom");
+});
+
+test("entrySectionLabel: the section by the action's prefix, the category for an unknown action", () => {
+  assert.equal(entrySectionLabel(entry("a", { action: "homework.issue", category: "DATA" }), ru), "ДЗ");
+  assert.equal(entrySectionLabel(entry("a", { action: "open_lesson.signup", category: "DATA" }), ru), "Занятия");
+  assert.equal(entrySectionLabel(entry("a", { action: "lesson_plan", category: "AI" }), ru), "ИИ");
+  assert.equal(entrySectionLabel(entry("a", { action: "topic.create", category: "DATA" }), en), "Problem bank");
+  assert.equal(entrySectionLabel(entry("a", { action: "mystery.thing", category: "DATA" }), ru), "Данные");
 });
 
 test("detail texts: who, tokens, cost, duration, meta and the export type", () => {
@@ -253,6 +313,11 @@ test("against the mock: the query built from the state selects what the state sa
 
   const ai = await mock.api.developer.getJournal(toJournalQuery({ ...initialJournalState({ days: 0 }), category: "AI" }));
   assert.ok(ai.entries.every((row) => row.category === "AI"));
+
+  const picked = await mock.api.developer.getJournal(toJournalQuery(initialJournalState({ days: 0, section: "ai,bank" })));
+  assert.ok(picked.total > 0);
+  assert.ok(picked.total < all.total);
+  assert.ok(picked.entries.every((row) => row.category === "AI" || row.action.startsWith("topic.")));
 
   const withActor = all.entries.find((row) => row.actorId !== null);
   assert.ok(withActor?.actorId);

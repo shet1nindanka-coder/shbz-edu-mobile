@@ -7,24 +7,24 @@ const ru = {
     print: "Версия для печати",
     // the one caption of a running lesson: how long it still lasts
     timeLeft: "осталось {n} мин",
-    actions: "Действия с уроком",
+    actions: "Действия с занятием",
     // the site finishes without asking; on a touch screen an accidental tap is likelier (05 §7 item 9)
-    finishTitle: "Завершить урок?",
+    finishTitle: "Завершить занятие?",
     finishDescription: "Номерам без отметки итог проставится сам. Отменить нельзя.",
     // the one hint of an unscheduled lesson's board (`dict.planner.lessonBoard.noTime`, cut to a line)
-    noTime: "Без времени урок не начнётся",
+    noTime: "Без времени занятие не начнётся",
     // the caption of a student who has not opened the running lesson (the site: «ещё не в классе»)
     notJoined: "не вошёл",
     // «2/7» on the right of a student's row, in words for a screen reader (a bare «2/7» is read as a fraction)
     solvedAria: "решено {done} из {total}",
     noTasks: "Задач пока нет",
     noFreeNumbers: "Все номера уже в наборе",
-    // the topic itself is empty (`m.teacher.assign.noNumbers` on the assign tab says the same)
+    // the topic itself is empty (`m.teacher.assign.noNumbers` on the assign tab says the same; the draft add sheet)
     noNumbers: "В теме нет номеров",
     bankLoading: "Загружаем банк номеров…",
     bankFailed: "Не удалось загрузить банк номеров.",
     // names of a row's controls out of context (explore by touch, the rotor): every row has the same ones
-    resultGroupAria: "Итог урока, {number}",
+    resultGroupAria: "Итог занятия, {number}",
     resultOptionAria: "{result}, {number}",
     historyAria: "История статуса, {number}",
     attendanceFailed: "Не удалось сохранить посещаемость.",
@@ -35,8 +35,8 @@ const ru = {
   lessonsList: {
     // the header button; its full name («Составить занятие») is the site's and stays the spoken one
     compose: "Составить",
-    empty: "Уроков пока нет",
-    openLesson: "Открыть урок «{title}»",
+    empty: "Занятий пока нет",
+    openLesson: "Открыть занятие «{title}»",
     // the audience of an open lesson in its row (the site's card says «Занято N из M»; a row has one short caption)
     signedUp: "записано {n}",
     // names of the figures in the tablet panel of the selected lesson
@@ -47,12 +47,7 @@ const ru = {
   lessonNew: {
     noStudents: "Учеников пока нет",
     durationDecrease: "Уменьшить на 5 минут",
-    durationIncrease: "Увеличить на 5 минут",
-    // the compact start picker of the manual composer: «Начало» fits next to the duration stepper
-    start: "Начало",
-    // the main button of the manual composer once numbers are ticked: «Составить · 3»
-    composeCount: "Составить · {n}",
-    statementsLoading: "Загружаем условия…"
+    durationIncrease: "Увеличить на 5 минут"
   },
   handout: {
     title: "Раздатка",
@@ -118,10 +113,7 @@ const en: typeof ru = {
   lessonNew: {
     noStudents: "No students yet",
     durationDecrease: "Decrease by 5 minutes",
-    durationIncrease: "Increase by 5 minutes",
-    start: "Start",
-    composeCount: "Compose · {n}",
-    statementsLoading: "Loading statements…"
+    durationIncrease: "Increase by 5 minutes"
   },
   handout: {
     title: "Handout",

@@ -6,16 +6,18 @@ import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { lessonOpensAt } from '@/domain/lesson-status';
 import { serverClockOffset } from '@/domain/server-clock';
 import { useI18n } from '@/i18n';
+import { useAppNavigation } from '@/navigation';
 import { ShellAppBar, screenTitle } from '@/screens/shell';
 import { useServerNow } from '@/services/clock';
 import { useKeepScreenAwake } from '@/services/keep-awake';
 import { refreshQueries, usePullRefresh } from '@/services/query';
 import { useTheme } from '@/theme';
-import { LoadingState, Notice, Screen } from '@/ui';
+import { Button, LoadingState, Notice, Screen } from '@/ui';
 
 import { LessonLive } from './work/lesson-live';
 import { LessonWaiting } from './work/lesson-waiting';
 import { LESSON_WAIT_REFETCH_MS, UNAVAILABLE_RECHECK_MS, delayUntilLessonEdge, secondsUntil } from './work/logic';
+import { BOARD_BUTTON_TICK_MS, boardLessonId } from './work/sync-model';
 import { useOnReturn, useScreenLive } from './work/use-screen-live';
 
 /**
@@ -53,15 +55,20 @@ function useLessonEdgeRefresh(options: {
 }
 
 /**
- * `student.lesson` (docs/spec/03-student-homework-lesson.md §1 L1 / L2): one tab, two states. While no
- * lesson is in progress it waits (and says when the next one is); during a lesson it is the classwork.
- * The lesson is derived from the schedule, so the tab switches by local timers on the server clock —
- * realtime `lesson-activity` and the `/state` poll only accelerate it.
+ * `student.lesson` (docs/spec/03-student-homework-lesson.md §1 L1 / L2; 93-sync-student §2.9): one tab, two
+ * states. While no lesson is in progress it waits (and says when the next one is); during a lesson it is the
+ * classwork. The lesson is derived from the schedule, so the tab switches by local timers on the server
+ * clock — realtime `lesson-activity` and the `/state` poll only accelerate it.
+ *
+ * «Доска» (94 R8) sits in the header in every state while the student's board is open (30 minutes before
+ * the start to an hour after the end): mint when it is the screen's main action, outlined next to a lesson
+ * that is on (one accent per screen).
  */
 export function StudentLessonScreen() {
   const api = useApi();
   const queryClient = useQueryClient();
-  const { m } = useI18n();
+  const navigation = useAppNavigation();
+  const { dict, m } = useI18n();
   const theme = useTheme();
   const live = useScreenLive();
 
@@ -116,6 +123,20 @@ export function StudentLessonScreen() {
     refetch: () => void refreshQueries(queryClient, { queryKey: qk('studentWork', 'getLiveLesson'), exact: true }),
   });
 
+  // The board's window is re-evaluated on the server clock while the tab is in front (94 R8).
+  const boardNowMs = useServerNow(serverOffsetMs, BOARD_BUTTON_TICK_MS);
+  const boardId = data ? boardLessonId({ active, openBoardLessonId: data.openBoardLessonId }, boardNowMs) : null;
+  const boardButton = boardId ? (
+    <Button
+      label={dict.whiteboard.open}
+      leftIcon="pen"
+      variant={active ? 'outline' : 'primary'}
+      size="sm"
+      onPress={() => navigation.open({ screen: 'board.main', lessonId: boardId })}
+      testID="lesson-board"
+    />
+  ) : undefined;
+
   const { refreshing, refresh } = usePullRefresh([lesson]);
   const refreshError = lesson.isError && data ? errorText(lesson.error, m.studentWork.lesson.refreshFailed) : null;
   if (data && active) {
@@ -123,7 +144,7 @@ export function StudentLessonScreen() {
       <Screen
         testID="student-lesson-screen"
         // During a lesson the header says which one.
-        header={<ShellAppBar title={screenTitle('student.lesson', m.shell.tabs)} subtitle={active.title} />}
+        header={<ShellAppBar title={screenTitle('student.lesson', m.shell.tabs)} subtitle={active.title} aside={boardButton} />}
         // A tablet shows the lesson as two panels down to the dock: the page itself does not scroll.
         scroll={!theme.tablet}
         maxWidth={theme.tablet ? 'full' : undefined}
@@ -146,7 +167,7 @@ export function StudentLessonScreen() {
   return (
     <Screen
       testID="student-lesson-screen"
-      header={<ShellAppBar title={screenTitle('student.lesson', m.shell.tabs)} />}
+      header={<ShellAppBar title={screenTitle('student.lesson', m.shell.tabs)} aside={boardButton} />}
       onRefresh={refresh}
       refreshing={refreshing}
     >

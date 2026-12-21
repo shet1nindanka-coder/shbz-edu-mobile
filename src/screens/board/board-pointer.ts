@@ -1,0 +1,505 @@
+// The pointer logic of the lesson whiteboard (93-sync-whiteboard §3.8.4 / §3.8.7): a port of the site's
+// `onPointerDown` / `onPointerMove` / `onPointerEnd` / `finishGesture` (`components/lesson-whiteboard.tsx`).
+// Pen, marker, eraser, laser, shapes, text, selection (marquee, move, corner scale), pan and pinch; a stylus
+// or a mouse always uses the tool, a finger only until a stylus was seen (`touchDraws`, palm rejection).
+// `use-board-gestures.ts` feeds it the touches of one RNGH manual gesture.
+import {
+  WHITEBOARD_MAX_STROKE_POINTS,
+  canEditWhiteboardItem,
+  itemBounds,
+  screenToWorld,
+  strokeHit,
+  thinStrokePoints,
+  touchDraws,
+  zoomAt,
+  type Box,
+  type StrokeData,
+  type WhiteboardItem,
+  type WhiteboardItemData,
+  type WhiteboardView,
+} from '@/domain/whiteboard';
+import {
+  itemsInMarquee,
+  normalizeBox,
+  scaleItemData,
+  shapePoints,
+  topStrokeAt,
+  translateItemData,
+  type ShapeKind,
+} from '@/domain/whiteboard-select';
+
+import type { BoardEngine, LiveDraft } from './board-engine';
+import { ERASER_RADIUS_PX, LIVE_MOVE_MAX_ITEMS, MOVE_SEND_INTERVAL_MS, boxContains, groupScaleFactor, sortByCreated, type ItemChange } from './board-logic';
+import type { BoardPresence } from './board-presence';
+import type { BoardViewStore } from './board-view';
+
+export type BoardTool = 'select' | 'hand' | 'pen' | 'highlighter' | 'eraser' | 'laser' | 'shape' | 'text';
+export type BoardPointerType = 'touch' | 'pen' | 'mouse';
+
+/** What the pointer logic reads from the screen at the moment of a touch. */
+export type BoardPointerUi = {
+  tool: BoardTool;
+  shapeKind: ShapeKind;
+  penColor: string;
+  penWidth: number;
+  highlighterColor: string;
+  highlighterWidth: number;
+  page: number;
+  selectedIds: readonly string[];
+  selectionBox: Box | null;
+};
+
+export type BoardPointerHost = {
+  setSelectedIds: (ids: string[]) => void;
+  openText: (at: { x: number; y: number }) => void;
+  /** The user moved or zoomed the board: following stops. */
+  stopFollowing: () => void;
+  /** The view changed (followers are told). */
+  viewChanged: () => void;
+  /** An item's real box (texts are measured on screen). */
+  boundsOf: (item: WhiteboardItem) => Box;
+};
+
+const NO_HOST: BoardPointerHost = {
+  setSelectedIds: () => undefined,
+  openText: () => undefined,
+  stopFollowing: () => undefined,
+  viewChanged: () => undefined,
+  boundsOf: itemBounds,
+};
+
+type Selection = Map<string, Pick<WhiteboardItem, 'kind' | 'data'>>;
+
+type Gesture =
+  | { kind: 'draw'; pointerId: number; pointerType: BoardPointerType; draft: LiveDraft }
+  | { kind: 'erase'; pointerId: number; ids: string[] }
+  | { kind: 'pan'; pointerId: number; startX: number; startY: number; view: WhiteboardView }
+  | { kind: 'pinch'; ids: [number, number]; startDistance: number; startMid: { x: number; y: number }; view: WhiteboardView }
+  | { kind: 'groupMove'; pointerId: number; startX: number; startY: number; before: Selection; moved: boolean; sentAt: number }
+  | { kind: 'groupScale'; pointerId: number; anchorX: number; anchorY: number; width: number; height: number; before: Selection; moved: boolean; sentAt: number }
+  | { kind: 'marquee'; pointerId: number; startX: number; startY: number; endX: number; endY: number; moved: boolean }
+  | { kind: 'shape'; pointerId: number; shape: ShapeKind; startX: number; startY: number; points: number[] }
+  | { kind: 'laser'; pointerId: number }
+  | { kind: 'text'; pointerId: number; x: number; y: number };
+
+/** Half of the corner handle's touch target (44 pt). */
+const HANDLE_REACH = 22;
+
+export class BoardPointer {
+  private readonly pointers = new Map<number, { x: number; y: number; type: BoardPointerType }>();
+  private gesture: Gesture | null = null;
+  private penSeen = false;
+  /** The laser touch number: every touch is its own trail. */
+  private laserStroke = 0;
+
+  /** The screen's state at the last render (tool, colours, page, selection); the screen sets it after each one. */
+  private ui: BoardPointerUi;
+  /** The screen's callbacks; set by an effect (no touch arrives before the first commit). */
+  private host: BoardPointerHost = NO_HOST;
+
+  constructor(
+    private readonly engine: BoardEngine,
+    private readonly presence: BoardPresence,
+    private readonly viewStore: BoardViewStore,
+    ui: BoardPointerUi,
+  ) {
+    this.ui = ui;
+  }
+
+  setUi(ui: BoardPointerUi): void {
+    this.ui = ui;
+  }
+
+  setHost(host: BoardPointerHost | null): void {
+    this.host = host ?? NO_HOST;
+  }
+
+  private get view(): WhiteboardView {
+    return this.viewStore.view;
+  }
+
+  private setView(view: WhiteboardView): void {
+    this.viewStore.setView(view, true);
+    this.host.viewChanged();
+  }
+
+  private selectable(item: WhiteboardItem): boolean {
+    return !this.engine.closed && canEditWhiteboardItem(this.engine.role, this.engine.userId, item, this.engine.state);
+  }
+
+  private snapshotSelection(ids: readonly string[]): Selection {
+    const before: Selection = new Map();
+    for (const id of ids) {
+      const item = this.engine.items.get(id);
+      if (item && this.selectable(item)) before.set(id, { kind: item.kind, data: item.data });
+    }
+    return before;
+  }
+
+  /** An intermediate position of the group: on screen at once, to the others every 100 ms for ≤ 20 items. */
+  private applyGroupFrame(gesture: Extract<Gesture, { kind: 'groupMove' | 'groupScale' }>, transform: (entry: Pick<WhiteboardItem, 'kind' | 'data'>) => WhiteboardItemData): void {
+    const now = Date.now();
+    const sendLive = gesture.before.size <= LIVE_MOVE_MAX_ITEMS && now - gesture.sentAt >= MOVE_SEND_INTERVAL_MS;
+    if (sendLive) gesture.sentAt = now;
+    gesture.before.forEach((entry, id) => {
+      const data = transform(entry);
+      this.engine.setItemData(id, data, false);
+      if (sendLive) this.engine.enqueue({ type: 'update', id, data });
+    });
+    this.engine.touch();
+  }
+
+  private eraseAt(gesture: Extract<Gesture, { kind: 'erase' }>, sx: number, sy: number): void {
+    const view = this.view;
+    const world = screenToWorld(view, sx, sy);
+    const radius = ERASER_RADIUS_PX / view.scale;
+    const page = this.ui.page;
+    const hits: string[] = [];
+    for (const item of this.engine.items.values()) {
+      if (
+        item.kind === 'STROKE' &&
+        item.page === page &&
+        canEditWhiteboardItem(this.engine.role, this.engine.userId, item, this.engine.state) &&
+        strokeHit(item.data as StrokeData, world.x, world.y, radius)
+      ) {
+        hits.push(item.id);
+      }
+    }
+    if (hits.length > 0) {
+      gesture.ids.push(...hits);
+      // Erased strokes disappear for everyone at once; one undo entry for the whole gesture.
+      this.engine.removeLocal(hits);
+      this.engine.enqueue({ type: 'remove', ids: hits });
+    }
+  }
+
+  private startPinch(): void {
+    const [a, b] = [...this.pointers.entries()].slice(0, 2);
+    if (!a || !b) return;
+    const startMid = { x: (a[1].x + b[1].x) / 2, y: (a[1].y + b[1].y) / 2 };
+    const startDistance = Math.max(1, Math.hypot(a[1].x - b[1].x, a[1].y - b[1].y));
+    this.gesture = { kind: 'pinch', ids: [a[0], b[0]], startDistance, startMid, view: { ...this.view } };
+  }
+
+  /** Drops the running gesture without a result (a second finger, the palm). */
+  private dropGesture(): void {
+    const current = this.gesture;
+    if (!current) return;
+    if (current.kind === 'draw') {
+      this.gesture = null;
+      this.engine.setOwnStroke(null);
+      this.engine.cancelDraft(current.draft);
+    } else if (current.kind === 'shape') {
+      this.gesture = null;
+      this.engine.setOwnStroke(null);
+    } else if (current.kind === 'marquee') {
+      this.gesture = null;
+      this.engine.setMarquee(null);
+    } else if (current.kind === 'erase' || current.kind === 'groupMove' || current.kind === 'groupScale') {
+      this.finish(false);
+    } else {
+      this.gesture = null;
+    }
+  }
+
+  /** The item under a point: a text or an image under the finger, else the top stroke. */
+  private itemAt(world: { x: number; y: number }): WhiteboardItem | null {
+    const page = this.ui.page;
+    const onPage = [...this.engine.items.values()].filter((item) => item.page === page).sort(sortByCreated);
+    for (const kind of ['TEXT', 'IMAGE'] as const) {
+      const list = onPage.filter((item) => item.kind === kind);
+      for (let index = list.length - 1; index >= 0; index -= 1) {
+        if (boxContains(this.host.boundsOf(list[index]), world.x, world.y)) return list[index];
+      }
+    }
+    const id = topStrokeAt(onPage, world.x, world.y, 8 / this.view.scale, strokeHit);
+    return id ? (this.engine.items.get(id) ?? null) : null;
+  }
+
+  private onHandle(point: { x: number; y: number }, box: Box | null): boolean {
+    if (!box) return false;
+    const view = this.view;
+    const hx = view.x + box.maxX * view.scale;
+    const hy = view.y + box.maxY * view.scale;
+    return Math.abs(point.x - hx) <= HANDLE_REACH && Math.abs(point.y - hy) <= HANDLE_REACH;
+  }
+
+  down(pointerId: number, x: number, y: number, type: BoardPointerType): void {
+    const point = { x, y };
+    this.pointers.set(pointerId, { ...point, type });
+    if (type === 'pen') this.penSeen = true;
+
+    // A second finger: pinch and pan with two fingers; a stroke started by a finger is dropped.
+    if (this.pointers.size >= 2 && type === 'touch') {
+      const current = this.gesture;
+      // Writing with a stylus while the palm touches the screen: the pen goes on.
+      if (current?.kind === 'draw' && current.pointerType === 'pen') return;
+      this.dropGesture();
+      this.host.stopFollowing();
+      this.startPinch();
+      return;
+    }
+
+    // The palm touched before the pen (the usual way of writing on a tablet): its gesture goes, the pen writes.
+    const palm = this.gesture;
+    if (type === 'pen' && palm && palm.kind !== 'pinch' && this.pointers.get(palm.pointerId)?.type === 'touch') {
+      this.dropGesture();
+    }
+    if (this.gesture) return;
+
+    const ui = this.ui;
+    const navigate = ui.tool === 'hand' || (type === 'touch' && !touchDraws(this.penSeen));
+    const world = screenToWorld(this.view, x, y);
+    if (navigate) {
+      this.host.stopFollowing();
+      this.gesture = { kind: 'pan', pointerId, startX: x, startY: y, view: { ...this.view } };
+      return;
+    }
+    // SPEC-GAP: the stylus eraser end is not reported in RNGH touch events; the eraser tool erases.
+    const tool = ui.tool;
+    // The laser is for everyone, also when drawing is locked: it leaves nothing on the board.
+    if (tool === 'laser') {
+      this.laserStroke += 1;
+      this.gesture = { kind: 'laser', pointerId };
+      this.presence.sendPointer(ui.page, world, this.laserStroke);
+      return;
+    }
+    if (tool === 'select') {
+      if (this.onHandle(point, ui.selectionBox) && ui.selectionBox) {
+        const before = this.snapshotSelection(ui.selectedIds);
+        if (before.size > 0) {
+          const box = ui.selectionBox;
+          this.gesture = {
+            kind: 'groupScale',
+            pointerId,
+            anchorX: box.minX,
+            anchorY: box.minY,
+            width: Math.max(1, box.maxX - box.minX),
+            height: Math.max(1, box.maxY - box.minY),
+            before,
+            moved: false,
+            sentAt: 0,
+          };
+          return;
+        }
+      }
+      const item = this.itemAt(world);
+      if (item && this.selectable(item)) {
+        const ids = ui.selectedIds.includes(item.id) ? [...ui.selectedIds] : [item.id];
+        this.host.setSelectedIds(ids);
+        this.gesture = { kind: 'groupMove', pointerId, startX: world.x, startY: world.y, before: this.snapshotSelection(ids), moved: false, sentAt: 0 };
+        return;
+      }
+      // Inside the selection's frame but beside its items: the whole group moves too.
+      if (ui.selectionBox && boxContains(ui.selectionBox, world.x, world.y)) {
+        this.gesture = { kind: 'groupMove', pointerId, startX: world.x, startY: world.y, before: this.snapshotSelection(ui.selectedIds), moved: false, sentAt: 0 };
+        return;
+      }
+      // Empty space: a selection rectangle.
+      this.host.setSelectedIds([]);
+      this.gesture = { kind: 'marquee', pointerId, startX: world.x, startY: world.y, endX: world.x, endY: world.y, moved: false };
+      return;
+    }
+    if (!this.engine.canDraw()) {
+      this.host.stopFollowing();
+      this.gesture = { kind: 'pan', pointerId, startX: x, startY: y, view: { ...this.view } };
+      return;
+    }
+    if (tool === 'text') {
+      this.gesture = { kind: 'text', pointerId, x: Math.round(world.x), y: Math.round(world.y) };
+      return;
+    }
+    if (tool === 'shape') {
+      this.gesture = { kind: 'shape', pointerId, shape: ui.shapeKind, startX: world.x, startY: world.y, points: [] };
+      return;
+    }
+    if (tool === 'eraser') {
+      const gesture: Gesture = { kind: 'erase', pointerId, ids: [] };
+      this.gesture = gesture;
+      this.eraseAt(gesture, x, y);
+      return;
+    }
+    if (tool === 'pen' || tool === 'highlighter') {
+      const pen = tool === 'pen';
+      const draft = this.engine.startDraft({
+        page: ui.page,
+        tool,
+        color: pen ? ui.penColor : ui.highlighterColor,
+        width: pen ? ui.penWidth : ui.highlighterWidth,
+        x: world.x,
+        y: world.y,
+      });
+      this.gesture = { kind: 'draw', pointerId, pointerType: type, draft };
+      this.engine.setOwnStroke({ tool: draft.tool, color: draft.color, width: draft.width, points: draft.points });
+    }
+  }
+
+  move(pointerId: number, x: number, y: number, type: BoardPointerType): void {
+    const world = screenToWorld(this.view, x, y);
+    if (!this.pointers.has(pointerId)) return;
+    this.pointers.set(pointerId, { x, y, type });
+    const gesture = this.gesture;
+    // The own pointer goes to the others (a cursor with the name); a finger does not hover.
+    if (type !== 'touch' && gesture?.kind !== 'laser') this.presence.sendPointer(this.ui.page, world);
+    if (!gesture) return;
+
+    if (gesture.kind === 'pinch') {
+      const a = this.pointers.get(gesture.ids[0]);
+      const b = this.pointers.get(gesture.ids[1]);
+      if (!a || !b) return;
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const distance = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+      const start = gesture.view;
+      const zoomed = zoomAt(start, gesture.startMid.x, gesture.startMid.y, (start.scale * distance) / gesture.startDistance);
+      this.setView({ ...zoomed, x: zoomed.x + (mid.x - gesture.startMid.x), y: zoomed.y + (mid.y - gesture.startMid.y) });
+      return;
+    }
+    if (gesture.pointerId !== pointerId) return;
+    if (gesture.kind === 'pan') {
+      this.setView({ ...gesture.view, x: gesture.view.x + x - gesture.startX, y: gesture.view.y + y - gesture.startY });
+      return;
+    }
+    if (gesture.kind === 'laser') {
+      this.presence.sendPointer(this.ui.page, world, this.laserStroke);
+      return;
+    }
+    if (gesture.kind === 'erase') {
+      this.eraseAt(gesture, x, y);
+      return;
+    }
+    if (gesture.kind === 'shape') {
+      // No Shift on touch: shapes are never constrained (93-sync-whiteboard §4).
+      gesture.points = shapePoints(gesture.shape, gesture.startX, gesture.startY, world.x, world.y, false);
+      const ui = this.ui;
+      this.engine.setOwnStroke({ tool: 'pen', color: ui.penColor, width: ui.penWidth, points: gesture.points, straight: true, arrow: gesture.shape === 'arrow' });
+      return;
+    }
+    if (gesture.kind === 'marquee') {
+      gesture.endX = world.x;
+      gesture.endY = world.y;
+      gesture.moved = gesture.moved || Math.hypot(world.x - gesture.startX, world.y - gesture.startY) * this.view.scale > 3;
+      if (gesture.moved) this.engine.setMarquee(normalizeBox(gesture.startX, gesture.startY, gesture.endX, gesture.endY));
+      return;
+    }
+    if (gesture.kind === 'groupMove') {
+      const dx = world.x - gesture.startX;
+      const dy = world.y - gesture.startY;
+      gesture.moved = gesture.moved || Math.abs(dx) + Math.abs(dy) > 2 / this.view.scale;
+      if (gesture.moved) this.applyGroupFrame(gesture, (entry) => translateItemData(entry, Math.round(dx), Math.round(dy)));
+      return;
+    }
+    if (gesture.kind === 'groupScale') {
+      const factor = groupScaleFactor(world, { x: gesture.anchorX, y: gesture.anchorY }, gesture);
+      gesture.moved = true;
+      this.applyGroupFrame(gesture, (entry) => scaleItemData(entry, gesture.anchorX, gesture.anchorY, factor));
+      return;
+    }
+    if (gesture.kind === 'draw') {
+      const draft = gesture.draft;
+      if (draft.points.length >= WHITEBOARD_MAX_STROKE_POINTS * 2) return;
+      const lastX = draft.points[draft.points.length - 2];
+      const lastY = draft.points[draft.points.length - 1];
+      if (Math.hypot(world.x - lastX, world.y - lastY) >= 0.75 / this.view.scale) {
+        draft.points.push(world.x, world.y);
+        this.engine.setOwnStroke({ tool: draft.tool, color: draft.color, width: draft.width, points: draft.points });
+        this.engine.scheduleLive(draft);
+      }
+    }
+  }
+
+  end(pointerId: number, cancelled: boolean): void {
+    if (!this.pointers.has(pointerId)) return;
+    this.pointers.delete(pointerId);
+    const gesture = this.gesture;
+    if (!gesture) return;
+    if (gesture.kind === 'pinch') {
+      // One finger left: the gesture is over, without a jump into a pan.
+      if (gesture.ids.includes(pointerId)) this.gesture = null;
+      return;
+    }
+    if (gesture.pointerId === pointerId) this.finish(cancelled);
+  }
+
+  /** A mouse or a hovering stylus over the sheet: the own cursor for the others. */
+  hover(x: number, y: number): void {
+    if (this.gesture) return;
+    this.presence.sendPointer(this.ui.page, screenToWorld(this.view, x, y));
+  }
+
+  hoverEnd(): void {
+    if (this.pointers.size > 0) return;
+    this.presence.sendPointer(this.ui.page, null);
+  }
+
+  /** Every pointer is gone (the sheet lost its touches): drop whatever ran. */
+  reset(): void {
+    this.dropGesture();
+    this.pointers.clear();
+  }
+
+  private finish(cancelled: boolean): void {
+    const gesture = this.gesture;
+    this.gesture = null;
+    if (!gesture) return;
+
+    if (gesture.kind === 'draw') {
+      const draft = gesture.draft;
+      this.engine.setOwnStroke(null);
+      // A finger touch cut by the system (a gesture, the other hand) leaves no trace.
+      if ((cancelled && gesture.pointerType === 'touch') || draft.points.length < 2) {
+        this.engine.cancelDraft(draft);
+        return;
+      }
+      this.engine.endDraft(draft);
+      const points = thinStrokePoints(draft.points, 0.6 / this.view.scale).map((value) => Math.round(value * 10) / 10);
+      this.engine.create('STROKE', draft.page, { tool: draft.tool, color: draft.color, width: draft.width, points }, draft.id);
+      return;
+    }
+    if (gesture.kind === 'shape') {
+      this.engine.setOwnStroke(null);
+      const ui = this.ui;
+      const box = gesture.points.length > 0 ? itemBounds({ kind: 'STROKE', data: { tool: 'pen', color: ui.penColor, width: 0, points: gesture.points } }) : null;
+      // A touch without a drag places no shape.
+      if (cancelled || !box || Math.max(box.maxX - box.minX, box.maxY - box.minY) * this.view.scale < 4) return;
+      this.engine.create('STROKE', ui.page, {
+        tool: 'pen',
+        color: ui.penColor,
+        width: ui.penWidth,
+        points: gesture.points,
+        straight: true,
+        ...(gesture.shape === 'arrow' ? { arrow: true as const } : {}),
+      });
+      return;
+    }
+    if (gesture.kind === 'text') {
+      if (!cancelled) this.host.openText({ x: gesture.x, y: gesture.y });
+      return;
+    }
+    if (gesture.kind === 'erase') {
+      // The erasing went out during the gesture; here only the one undo entry.
+      if (gesture.ids.length > 0) this.engine.pushUndo({ kind: 'remove', ids: gesture.ids });
+      return;
+    }
+    if (gesture.kind === 'marquee') {
+      this.engine.setMarquee(null);
+      if (!gesture.moved) return;
+      const box = normalizeBox(gesture.startX, gesture.startY, gesture.endX, gesture.endY);
+      const page = this.ui.page;
+      const candidates = [...this.engine.items.values()].filter((item) => item.page === page && this.selectable(item));
+      this.host.setSelectedIds(itemsInMarquee(candidates, box, this.host.boundsOf));
+      return;
+    }
+    if ((gesture.kind === 'groupMove' || gesture.kind === 'groupScale') && gesture.moved) {
+      const changes: ItemChange[] = [];
+      gesture.before.forEach((entry, id) => {
+        const item = this.engine.items.get(id);
+        if (item) {
+          changes.push({ id, before: entry.data, after: item.data });
+          this.engine.enqueue({ type: 'update', id, data: item.data });
+        }
+      });
+      if (changes.length > 0) this.engine.pushUndo({ kind: 'updates', changes });
+    }
+  }
+}
+

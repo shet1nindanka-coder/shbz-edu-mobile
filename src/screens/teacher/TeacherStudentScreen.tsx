@@ -11,6 +11,7 @@ import { LoadFailure, loadFailureOf } from '@/components/load-failure';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type ScreenParams } from '@/navigation';
+import { useCurrentUser } from '@/providers';
 import { DetailAppBar, NotFoundScreen, screenTitle } from '@/screens/shell';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Button, IconButton, LoadingState, Notice, Screen, Segmented, Spinner, Text } from '@/ui';
@@ -22,6 +23,7 @@ import { LessonsTab } from './card/lessons-tab';
 import { ReviewTab } from './card/review-tab';
 import { StudentMenuSheet, type StudentMenuAction } from './card/student-menu-sheet';
 import { useStudentReport } from './card/use-student-report';
+import { DeleteStudentDialog } from './students/delete-student-dialog';
 import { ResetPasswordSheet } from './students/reset-password-sheet';
 
 export type TeacherStudentSegment = 'about' | 'review' | 'assign' | 'lessons';
@@ -39,13 +41,15 @@ const SCREEN = {
 } as const;
 
 /** The one sheet or dialog that is open; two modals are never on screen together. */
-type Overlay = 'menu' | 'reset';
+type Overlay = 'menu' | 'reset' | 'delete';
 
 /**
  * The student card: the header with the student's name, the "⋯" menu (the login, PDF reports, reset
  * password) and the four segments — «Об ученике» (default), homework review, assigning a homework, lessons.
- * Deleting a student is the developer's (`/developer/accounts`): the card has no delete. Results of the menu's actions appear as a short banner under the header: the site redirects to
- * the students list with a notice, a phone stays where the teacher is.
+ * A DEVELOPER opens the same card from «Аккаунты» (`/developer/students/…`, 94 R4): his back button reads
+ * «Аккаунты», and his «⋯» also deletes the student (94 R5; the dialog confirms, then the card goes back).
+ * Results of the menu's actions appear as a short banner under the header: the site redirects to the students
+ * list with a notice, a phone stays where the teacher is.
  */
 export function TeacherStudentScreen({ studentId, segment, assignmentId }: TeacherStudentScreenProps) {
   const styles = useStyles();
@@ -55,6 +59,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   const focused = useScreenFocused();
   const { dict, m } = useI18n();
   const t = dict.students.detail;
+  const isDeveloper = useCurrentUser().role === 'DEVELOPER';
 
   const card = useQuery({
     queryKey: qk('teacherStudents', 'getStudentCard', studentId),
@@ -73,14 +78,15 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   } | null>(null);
 
   const student = card.data?.student;
-  const fallbackTitle = screenTitle('teacher.students', m.shell.tabs);
+  // Where the back button leads: the developer came from «Аккаунты», the teacher from «Ученики».
+  const backTitle = isDeveloper ? m.shell.tabs.accounts : screenTitle('teacher.students', m.shell.tabs);
 
   // Unknown, deleted or somebody else's student: indistinguishable for a teacher (04 §0.1).
   if (isNotFoundError(card.error)) return <NotFoundScreen />;
 
   if (!student) {
     return (
-      <Screen testID="teacher-student-screen" header={<DetailAppBar title={fallbackTitle} />}>
+      <Screen testID="teacher-student-screen" header={<DetailAppBar title={backTitle} />}>
         {cardFailure ? (
           <LoadFailure query={card} testID="student-card-error" />
         ) : (
@@ -100,6 +106,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
     // The banner of the previous action would read as the result of this one.
     setNotice(null);
     if (action.kind === 'report') report.start(action.period);
+    else if (action.kind === 'deleteStudent') setOverlay('delete');
     else setOverlay('reset');
   };
 
@@ -109,7 +116,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
     header: (actions) => (
       <DetailAppBar
         title={student.name}
-        backTitle={m.shell.tabs.students}
+        backTitle={backTitle}
         right={
           <>
             {actions}
@@ -215,6 +222,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
         visible={overlay === 'menu'}
         student={student}
         reportsBlocked={report.blocked}
+        canDelete={isDeveloper}
         onClose={() => setOverlay(null)}
         onSelect={(action) => {
           queued.current = action;
@@ -253,6 +261,18 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
           });
         }}
         // `404`: the sheet has re-read the card, which now answers "not found" — the shell above takes over.
+        onMissing={() => setOverlay(null)}
+      />
+
+      {/* The developer's delete (94 R5). Done: back to «Аккаунты», whose list the dialog has invalidated. */}
+      <DeleteStudentDialog
+        student={overlay === 'delete' ? target : null}
+        onClose={() => setOverlay(null)}
+        onDeleted={() => {
+          setOverlay(null);
+          navigation.back();
+        }}
+        // Somebody else removed the student meanwhile: the card re-reads into «not found».
         onMissing={() => setOverlay(null)}
       />
     </>

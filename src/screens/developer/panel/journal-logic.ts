@@ -1,10 +1,22 @@
-// Pure decisions of the developer journal (07 §1.10 as changed by 91-sync-developer C7–C8; the site's
-// `/developer/panel/journal`, a feed after GitHub's audit log and Stripe's events): the list state ⇄ query,
-// the groups and chips of the «что показано» sheet, the feed by the user's days and the texts of a row and
-// its detail. No React, no RN — covered by tests/developer-panel-journal.test.ts.
+// Pure decisions of the developer journal (07 §1.10 as changed by 91-sync-developer C7–C8 and 93-sync-developer
+// C3; the site's `/developer/panel/journal`, a feed after GitHub's audit log and Stripe's events): the list
+// state ⇄ query, the groups and chips of the «что показано» sheet (period, sections — several at once —,
+// outcome; the person, the legacy category and action as chips), the feed by the user's days and the texts of
+// a row and its detail. No React, no RN — covered by tests/developer-panel-journal.test.ts.
 import type { AuditCategory, JournalEntry, JournalExportFormat, JournalQuery, Locale, UserRole } from '@/api/types';
+import { journalSubline } from '@/domain/audit-target';
 import { formatInZone } from '@/domain/dates';
-import { JOURNAL_DEFAULT_DAYS, JOURNAL_MAX, JOURNAL_PERIODS, JOURNAL_STEP, groupJournalByDay } from '@/domain/journal-query';
+import {
+  JOURNAL_DEFAULT_DAYS,
+  JOURNAL_MAX,
+  JOURNAL_PERIODS,
+  JOURNAL_SECTIONS,
+  JOURNAL_STEP,
+  groupJournalByDay,
+  journalSectionOf,
+  parseJournalSections,
+  type JournalSection,
+} from '@/domain/journal-query';
 import { zonedDayNumber, zonedYear, type DisplayZone } from '@/domain/time-zone';
 import { format, plural, type Dictionary } from '@/lib/i18n';
 
@@ -18,10 +30,13 @@ export const JOURNAL_CATEGORIES: readonly AuditCategory[] = ['AI', 'DATA', 'AUTH
 /** The site cuts a long error in the collapsed row to this many characters. */
 export const ERROR_PREVIEW_MAX = 140;
 
-/** What the feed shows: the site's `?q=&category=&actor=&action=&outcome=&days=&show=`, kept by the screen. */
+/** What the feed shows: the site's `?q=&section=&category=&actor=&action=&outcome=&days=&show=`, kept by the screen. */
 export type JournalState = {
   /** People search, as typed. */
   q: string;
+  /** The picked sections in the order of `JOURNAL_SECTIONS` (OR); [] = every section. */
+  sections: JournalSection[];
+  /** Legacy (`?category=` of an old link): a removable chip, no longer a group of the sheet. */
   category: AuditCategory | null;
   /** Actor id («Только этот человек»). */
   actor: string | null;
@@ -32,12 +47,21 @@ export type JournalState = {
   show: number;
 };
 
-/** The state a screen opens with: the route's `outcome` / `days` (a `dev_errors` notification), else the defaults. */
-export function initialJournalState(params: { outcome?: 'failed'; days?: number } = {}): JournalState {
+/** The route params a journal opens with (`developer.journal`): a notification or a link of the statistics. */
+export type JournalRouteParams = { outcome?: 'failed'; days?: number; section?: string; actor?: string };
+
+/**
+ * The state a screen opens with: the route's `outcome` / `days` (a `dev_errors` notification), `section`
+ * («homework,ai» — unknown and repeated sections dropped, the site's order) and `actor` (a teacher of the
+ * statistics), else the defaults.
+ */
+export function initialJournalState(params: JournalRouteParams = {}): JournalState {
+  const actor = params.actor?.trim();
   return {
     q: '',
+    sections: parseJournalSections(params.section),
     category: null,
-    actor: null,
+    actor: actor ? actor : null,
     action: null,
     onlyFailed: params.outcome === 'failed',
     days: params.days ?? JOURNAL_DEFAULT_DAYS,
@@ -50,6 +74,7 @@ export function toJournalQuery(state: JournalState): JournalQuery {
   const query: JournalQuery = {};
   const q = state.q.trim();
   if (q) query.q = q;
+  if (state.sections.length > 0) query.section = [...state.sections];
   if (state.category) query.category = state.category;
   if (state.actor) query.actor = state.actor;
   if (state.action) query.action = state.action;
@@ -71,13 +96,18 @@ export function withJournalQuery(state: JournalState, q: string): JournalState {
   return q === state.q ? state : { ...state, q, show: JOURNAL_STEP };
 }
 
-/** One choice of the sheet (`days`, `category`, `outcome`); every change starts from the first portion. */
+/**
+ * One choice of the sheet (`days`, `section` — the comma list of the picked sections —, `outcome`; `category`
+ * only goes back to "" through its chip); every change starts from the first portion.
+ */
 export function withJournalChoice(state: JournalState, key: string, value: string): JournalState {
   switch (key) {
     case 'days': {
       const days = Number(value);
       return { ...state, days: Number.isInteger(days) && days >= 0 ? days : JOURNAL_DEFAULT_DAYS, show: JOURNAL_STEP };
     }
+    case 'section':
+      return { ...state, sections: parseJournalSections(value), show: JOURNAL_STEP };
     case 'category':
       return { ...state, category: (JOURNAL_CATEGORIES as readonly string[]).includes(value) ? (value as AuditCategory) : null, show: JOURNAL_STEP };
     case 'outcome':
@@ -87,9 +117,14 @@ export function withJournalChoice(state: JournalState, key: string, value: strin
   }
 }
 
-/** The chip's × resets its one filter (also the person and the legacy action, which have no group). */
+/**
+ * The chip's × resets its one filter (also the person, the legacy category and action, which have no group).
+ * A section chip goes through `withJournalChoice` with the list without it (the toolbar's `remove`).
+ */
 export function withoutJournalChip(state: JournalState, key: string): JournalState {
   switch (key) {
+    case 'section':
+      return withJournalChoice(state, 'section', '');
     case 'actor':
       return { ...state, actor: null, show: JOURNAL_STEP };
     case 'action':
@@ -123,7 +158,7 @@ export function withJournalMore(state: JournalState, nextShow: number | null): J
 
 /** The search or a filter narrows the feed (the site's `hasNarrowing`): the empty text and the reset depend on it. */
 export function journalNarrowed(state: JournalState): boolean {
-  return Boolean(state.q.trim() || state.category || state.actor || state.action || state.onlyFailed);
+  return Boolean(state.q.trim() || state.sections.length > 0 || state.category || state.actor || state.action || state.onlyFailed);
 }
 
 /** The label of the filter button: the period in force («За неделю»); a hand-made period is counted in days. */
@@ -131,7 +166,10 @@ export function journalPeriodLabel(days: number, t: JournalDict, locale: Locale,
   return t.periodLabels[String(days)] ?? plural(locale, days, dayForms);
 }
 
-/** Groups of «Какие записи показаны», in the site's order: the period (no chip), the category, the outcome. */
+/**
+ * Groups of «Какие записи показаны», in the site's order: the period (no chip), the sections (several at once,
+ * «Все» clears; one chip per picked section), the outcome.
+ */
 export function journalGroups(state: JournalState, t: JournalDict): ToolbarGroup[] {
   return [
     {
@@ -143,15 +181,11 @@ export function journalGroups(state: JournalState, t: JournalDict): ToolbarGroup
       options: JOURNAL_PERIODS.map((days) => ({ value: String(days), label: t.periodLabels[String(days)] ?? String(days) })),
     },
     {
-      key: 'category',
-      legend: t.filters.category,
-      value: state.category ?? '',
-      options: [
-        { value: '', label: t.filters.all },
-        { value: 'AI', label: t.filters.catAi },
-        { value: 'DATA', label: t.filters.catData },
-        { value: 'AUTH', label: t.filters.catAuth },
-      ],
+      key: 'section',
+      legend: t.filters.section,
+      multiple: true,
+      value: state.sections.join(','),
+      options: [{ value: '', label: t.filters.all }, ...JOURNAL_SECTIONS.map((section) => ({ value: section, label: t.sections[section] }))],
     },
     {
       key: 'outcome',
@@ -166,12 +200,13 @@ export function journalGroups(state: JournalState, t: JournalDict): ToolbarGroup
 }
 
 /**
- * Chips under the toolbar: the category and the outcome when chosen, then «Кто: {name}» (the name the feed
- * resolves, «…» until it has) and the legacy «Действие: {action}».
+ * Chips under the toolbar, in the site's order: each picked section and the outcome, then «Кто: {name}» (the
+ * name the feed resolves, «…» until it has), the legacy «Категория: {category}» and «Действие: {action}».
  */
 export function journalChips(state: JournalState, actorName: string | null, t: JournalDict): ToolbarChip[] {
   const chips = chipsOf(journalGroups(state, t));
   if (state.actor) chips.push({ key: 'actor', label: format(t.actorChip, { name: actorName ?? '…' }) });
+  if (state.category) chips.push({ key: 'category', label: format(t.categoryChip, { category: t.categories[state.category] }) });
   if (state.action) chips.push({ key: 'action', label: format(t.actionChip, { action: state.action }) });
   return chips;
 }
@@ -206,9 +241,18 @@ export function entryActor(entry: Pick<JournalEntry, 'actorName'>, t: JournalDic
   return entry.actorName ?? t.system;
 }
 
-/** The second line of a row: «над чем» (progress target · summary) and the start of the error. */
+/** The tag of a row and the «Раздел» of its detail: the section's label, else (an unknown action) the category's. */
+export function entrySectionLabel(entry: Pick<JournalEntry, 'action' | 'category'>, t: JournalDict): string {
+  const section = journalSectionOf(entry);
+  return section ? t.sections[section] : t.categories[entry.category];
+}
+
+/**
+ * The second line of a row: «над чем» (`journalSubline` — the progress target, the object unless the summary
+ * or the target already name it, the summary) and the start of the error.
+ */
 export function entrySubline(entry: Pick<JournalEntry, 'progressTarget' | 'summary' | 'targetLabel' | 'error'>): string {
-  const subline = [entry.progressTarget, entry.summary ?? entry.targetLabel].filter(Boolean).join(' · ');
+  const subline = journalSubline({ progressTarget: entry.progressTarget, targetLabel: entry.targetLabel, summary: entry.summary });
   if (!entry.error) return subline;
   const error = entry.error.length > ERROR_PREVIEW_MAX ? `${entry.error.slice(0, ERROR_PREVIEW_MAX)}…` : entry.error;
   return subline ? `${subline} · ${error}` : error;

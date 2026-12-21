@@ -134,6 +134,8 @@ describe("realtime invalidation (01 §5.7, 00 §2.3)", () => {
       "studentWork/listHomeworks",
       "studentWork/getHomework",
       "studentStudy/getHomeworkDeadlines",
+      // The home's progress card (93-sync-student R-RT3).
+      "studentStudy/getProgressTopics",
     ]);
     assert.deepEqual(ids({ kind: "student-deadlines-changed", occurredAt: at, studentId: "s" }, "STUDENT"), [
       "shell/listNotifications",
@@ -147,6 +149,8 @@ describe("realtime invalidation (01 §5.7, 00 §2.3)", () => {
       "shell/listNotifications",
       "studentWork/getLiveLesson",
       "studentWork/getLiveLessonState",
+      // The home's next-up card (93-sync-student R-RT3).
+      "studentStudy/getSchedule",
     ]);
     const content = ids({ kind: "topic-content-changed", occurredAt: at }, "STUDENT");
     // A content change reaches every student response — the open homework list too (topic titles, number

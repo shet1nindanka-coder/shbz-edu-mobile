@@ -11,7 +11,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { byTestId, tap, visibleText, visit } from './support/drive';
 import { device } from './support/fakes';
 import type { AppHandle } from './support/launch';
-import { submittableLessonNumbers } from './support/student';
+import { keepPickedPhotosWhole, submittableLessonNumbers } from './support/student';
 import type { HostNode } from './support/tree';
 
 jest.mock('expo-image-manipulator', () => ({
@@ -79,6 +79,7 @@ async function showLessonNumber(app: AppHandle, number: string): Promise<void> {
  */
 async function pickForLesson(app: AppHandle): Promise<void> {
   await tap(app, '#photo-source-library');
+  await keepPickedPhotosWhole(app);
   for (let step = 0; step < 8 && byTestId(app, 'lesson-preview-send') === null; step += 1) await app.advance(250);
   await app.settle();
 }
@@ -140,6 +141,7 @@ describe('homework check (#305, #341)', () => {
     });
     await app.advance(400);
     await tap(app, '#photo-source-library');
+    await keepPickedPhotosWhole(app);
     for (let step = 0; step < 12; step += 1) await app.advance(1000);
     holder.delayMs = 0;
     await app.advance(10000);

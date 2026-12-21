@@ -1,4 +1,4 @@
-// Mobile-only strings of the developer area (dev panel, journal).
+// Mobile-only strings of the developer area (dev panel, server monitor, journal).
 // Site texts stay in `dict.planner.devPanel`, `dict.planner.journal`, `dict.students.*`.
 const ru = {
   panel: {
@@ -13,19 +13,25 @@ const ru = {
     // The warning above the panel tabs: a budget at 80 % or more of its daily limit.
     budgetSpent: "{name}: {percent} % бюджета"
   },
+  // The «Сервер» block of the status tab: what the site shows on hover is a sheet on a phone (93-sync-developer §3.5.2).
+  server: {
+    min: "Минимум",
+    max: "Максимум",
+    last: "Последнее",
+    stripSheetTitle: "Внешние проверки",
+    // The incident's sheet: what the site writes after «·».
+    details: "Подробности"
+  },
   actions: {
     run: "Выполнить",
     resetBudgetTitle: "Сбросить дневные бюджеты ИИ?",
-    resetBudgetBody: "Обнулятся все четыре счётчика за сегодня: проверки ДЗ, сдачи на уроке, подбор и резюме.",
+    resetBudgetBody: "Обнулятся все четыре счётчика за сегодня: проверки ДЗ, сдачи на занятии, подбор и резюме.",
     unfreezeTitle: "Снять зависшие проверки?",
     unfreezeBody:
-      "Проверки ДЗ и сдачи на уроке, которые ждут дольше 15 минут, станут неудавшимися — ученики запустят их заново."
+      "Проверки ДЗ и сдачи на занятии, которые ждут дольше 15 минут, станут неудавшимися — ученики запустят их заново."
   },
   broadcast: {
     pickStudents: "Выбрать учеников",
-    confirmTitle: "Отправить всем ученикам?",
-    confirmBody: "Получателей: {n}. Отменить отправку нельзя.",
-    confirmSend: "Отправить",
     // The send button carries the number of recipients instead of a sentence about them.
     sendCount: "Отправить · {n}"
   },
@@ -61,6 +67,13 @@ const en: typeof ru = {
     budgetA11y: "{name}: {used} of {limit} used",
     budgetSpent: "{name}: {percent}% of the budget"
   },
+  server: {
+    min: "Minimum",
+    max: "Maximum",
+    last: "Latest",
+    stripSheetTitle: "External checks",
+    details: "Details"
+  },
   actions: {
     run: "Run",
     resetBudgetTitle: "Reset the daily AI budgets?",
@@ -71,9 +84,6 @@ const en: typeof ru = {
   },
   broadcast: {
     pickStudents: "Choose students",
-    confirmTitle: "Send to all students?",
-    confirmBody: "Recipients: {n}. It cannot be unsent.",
-    confirmSend: "Send",
     sendCount: "Send · {n}"
   },
   settings: {

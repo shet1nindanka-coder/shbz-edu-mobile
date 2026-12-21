@@ -1,0 +1,141 @@
+// Binds the whiteboard's sync engine and presence to the screen (93-sync-whiteboard §3.8.5): one engine per
+// open board, the `board.subscribe` stream while the app is in the foreground (background → unsubscribe,
+// which leaves the presence list; foreground → subscribe again → `connected` → resync), the closing timer at
+// `closesAt` by the server clock, and a fresh read after more than 30 minutes away.
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
+
+import { useApi, type BoardView, type PhotoUpload, type WhiteboardMember } from '@/api';
+import { newWhiteboardItemId, type WhiteboardItem, type WhiteboardState } from '@/domain/whiteboard';
+import { readLocalFileBytes } from '@/services/files';
+
+import { BoardEngine, type BoardEngineSnapshot } from './board-engine';
+import { closingDelay, shouldRefetchAfterAway } from './board-logic';
+import { BoardPresence } from './board-presence';
+import { BoardViewStore } from './board-view';
+
+function subscribeAppState(notify: () => void): () => void {
+  const subscription = AppState.addEventListener('change', notify);
+  return () => subscription.remove();
+}
+
+/** The app is in the foreground (`active`); the board's stream follows it. */
+export function useAppActive(): boolean {
+  return useSyncExternalStore(subscribeAppState, () => AppState.currentState !== 'background', () => true);
+}
+
+export type BoardSync = {
+  engine: BoardEngine;
+  presence: BoardPresence;
+  viewStore: BoardViewStore;
+  snapshot: BoardEngineSnapshot;
+  members: WhiteboardMember[];
+  clientId: string;
+};
+
+export function useBoardSync(input: {
+  lessonId: string;
+  userId: string;
+  view: BoardView & { snapshot: { state: WhiteboardState; items: WhiteboardItem[] } };
+  /** When the view was received (device clock), for the server offset. */
+  receivedAt: number;
+}): BoardSync {
+  const { lessonId, userId, view, receivedAt } = input;
+  const api = useApi();
+  const queryClient = useQueryClient();
+
+  const [parts] = useState(() => {
+    const clientId = `c${newWhiteboardItemId()}`;
+    const engine = new BoardEngine({
+      clientId,
+      userId,
+      role: view.role,
+      initial: view.snapshot,
+      api: {
+        getBoard: () => api.board.getBoard(lessonId),
+        applyOps: (body) => api.board.applyOps(lessonId, body),
+        sendLive: (chunk) => api.board.sendLive(lessonId, chunk),
+        uploadImage: (upload) => api.board.uploadImage(lessonId, upload),
+        readImageFile: async (itemId): Promise<PhotoUpload> => {
+          const file = await api.board.readImage(lessonId, itemId);
+          const bytes = await readLocalFileBytes(file.uri);
+          const ext = file.mimeType === 'image/png' ? 'png' : 'jpg';
+          return { uri: file.uri, mimeType: file.mimeType, name: `board.${ext}`, size: bytes?.length ?? 1 };
+        },
+      },
+    });
+    const presence = new BoardPresence({
+      clientId,
+      send: (update) => api.board.sendPresence(lessonId, { clientId, ...update }),
+      onView: () => undefined,
+    });
+    return { clientId, engine, presence, viewStore: new BoardViewStore() };
+  });
+  const { clientId, engine, presence, viewStore } = parts;
+
+  useEffect(() => {
+    engine.start();
+    presence.start();
+    return () => {
+      engine.dispose();
+      presence.dispose();
+      viewStore.dispose();
+    };
+  }, [engine, presence, viewStore]);
+
+  const snapshot = useSyncExternalStore(engine.subscribe, engine.getSnapshot, engine.getSnapshot);
+  const members = useSyncExternalStore(presence.subscribeMembers, presence.getMembers, presence.getMembers);
+  const active = useAppActive();
+  const closed = snapshot.closed;
+
+  // The stream: only in the foreground and until the board closes.
+  useEffect(() => {
+    if (!active || closed) return;
+    const unsubscribe = api.board.subscribe(lessonId, clientId, (event) => engine.handleEvent(event, presence.handle), {
+      onState: (state) => {
+        engine.onStreamState(state);
+        // The stream dropped: the server took this client out of the presence list; no pointer until it joins.
+        if (state.status !== 'open') {
+          presence.disconnected();
+          engine.streamDropped();
+        }
+      },
+    });
+    return () => {
+      unsubscribe();
+      presence.disconnected();
+      engine.streamDropped();
+    };
+  }, [active, api, clientId, closed, engine, lessonId, presence]);
+
+  // Away for more than 30 minutes: the board view (title, conditions, window) is read again.
+  const hiddenAt = useRef<number | null>(null);
+  useEffect(() => {
+    if (!active) {
+      hiddenAt.current = Date.now();
+      return;
+    }
+    const since = hiddenAt.current;
+    hiddenAt.current = null;
+    if (since !== null && shouldRefetchAfterAway(Date.now() - since)) {
+      void queryClient.invalidateQueries({ queryKey: ['board', 'getBoard', lessonId] });
+    }
+  }, [active, lessonId, queryClient]);
+
+  // Closing: a timer at `closesAt` by the server clock switches to the closed banner and stops input.
+  const { closesAt, serverNow } = view;
+  useEffect(() => {
+    if (closed) return;
+    const wait = closingDelay(closesAt, serverNow, receivedAt, Date.now());
+    if (wait === null) return;
+    if (wait <= 0) {
+      engine.setClosed();
+      return;
+    }
+    const timer = setTimeout(() => engine.setClosed(), wait);
+    return () => clearTimeout(timer);
+  }, [closed, closesAt, engine, receivedAt, serverNow]);
+
+  return { engine, presence, viewStore, snapshot, members, clientId };
+}

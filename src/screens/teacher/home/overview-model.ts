@@ -7,7 +7,7 @@ import type { CallsAttentionItem, LessonListItem, StudentAttentionItem, StudentP
 import { calendarDaysAgo, describePulseMeta } from '@/domain/teacher-pulse';
 import type { DisplayZone } from '@/domain/time-zone';
 import type { AppLink } from '@/navigation';
-import { plural, type Dictionary, type Locale } from '@/lib/i18n';
+import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
 
 type HomeTexts = Dictionary['teacherHome'];
 
@@ -49,10 +49,33 @@ export type PulseRowView = {
   redSpoken: string;
 };
 
-/** One student of «Ученики» (the site's `TeacherStudentsPulse` row), days in the device zone. */
-export function pulseRowView(row: StudentPulseRow, now: number, locale: Locale, t: HomeTexts['pulse'], zone: DisplayZone): PulseRowView {
+/**
+ * One student of «Ученики» (the site's `TeacherStudentsPulse` row), days in the device zone. A student without
+ * any marks shows the nearest lesson or homework due date instead of «пока без отметок» when `rowTexts` is
+ * given (`describePulseMeta` with `upcoming`, 93-sync-teacher-students §2.6).
+ */
+export function pulseRowView(
+  row: StudentPulseRow,
+  now: number,
+  locale: Locale,
+  t: HomeTexts['pulse'],
+  zone: DisplayZone,
+  rowTexts?: Dictionary['students']['row'],
+): PulseRowView {
   const daysAgo = calendarDaysAgo(row.lastActiveAt ? new Date(row.lastActiveAt) : null, new Date(now), zone);
-  const meta = describePulseMeta({ solved7: row.solved7, daysAgo, lessonAt: row.lessonAt ? new Date(row.lessonAt) : null }, locale, t, zone);
+  const meta = describePulseMeta(
+    {
+      solved7: row.solved7,
+      daysAgo,
+      lessonAt: row.lessonAt ? new Date(row.lessonAt) : null,
+      nextLessonAt: row.nextLessonAt ? new Date(row.nextLessonAt) : null,
+      homeworkDueAt: row.homeworkDueAt ? new Date(row.homeworkDueAt) : null,
+    },
+    locale,
+    t,
+    zone,
+    rowTexts ? { rowTexts, now: new Date(now) } : undefined,
+  );
   return {
     id: row.id,
     name: row.name,
@@ -61,6 +84,14 @@ export function pulseRowView(row: StudentPulseRow, now: number, locale: Locale, 
     red: row.redCount,
     redSpoken: row.redCount > 0 ? plural(locale, row.redCount, t.redForms) : '',
   };
+}
+
+/**
+ * The footer row of «Ученики»: «Все на главной (N)» only when the pulse hides somebody (`total > rows`), else
+ * «Ученики и прогресс» (the site's `pulse.all`, 93-sync-teacher-students §2.6).
+ */
+export function pulseFooterTitle(pulse: Pick<TeacherHomeSummary['pulse'], 'total' | 'rows'>, t: HomeTexts['pulse']): string {
+  return pulse.total > pulse.rows.length ? format(t.allCount, { n: pulse.total }) : t.all;
 }
 
 /** «12 тем · 340 номеров · 20 файлов» — the materials line (the site's `TeacherHomeReference`). */

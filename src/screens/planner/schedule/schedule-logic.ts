@@ -1,13 +1,11 @@
 // Pure rules of the staff «Расписание» (site `app/(dashboard)/teacher/schedule/page.tsx`,
-// `components/deadlines-calendar.tsx`, `components/schedule-lesson-list.tsx`, `components/open-lesson-create-form.tsx`;
-// docs/spec/92): the month grid with lesson marks, «Ближайшие занятия» grouped by day, what a lesson row says
-// and offers, and the body of the create form. Days and times are DEVICE-zone. No React — unit-tested in
-// tests/planner-schedule.test.ts.
-import type { CreateOpenLessonInput, ScheduleLessonDto } from '@/api/types';
-import { META_LIMITS } from '@/api/types/limits';
-import { isOwnScheduleLesson, OPEN_LESSON_DEFAULT_CAPACITY, OPEN_LESSON_MAX_CAPACITY } from '@/domain/open-lesson';
-import { buildMonthWeeks, dayKeyOf, nearestDayKey } from '@/domain/schedule-view';
-import { nextZonedMidnight, parseLocalDateTimeInput, zonedDayKey, zonedParts, type DisplayZone } from '@/domain/time-zone';
+// `components/deadlines-calendar.tsx`, `components/schedule-lesson-list.tsx`; docs/spec/92, 93-sync-lessons
+// §2.8): the month grid with lesson marks, «Ближайшие занятия» grouped by day, what a lesson row says and
+// offers. Days and times are DEVICE-zone. No React — unit-tested in tests/planner-schedule.test.ts.
+import type { ScheduleLessonDto } from '@/api/types';
+import { isOwnScheduleLesson } from '@/domain/open-lesson';
+import { buildMonthWeeks, dayKeyOf, nearestDayKey, withoutSelectedDay } from '@/domain/schedule-view';
+import { nextZonedMidnight, zonedDayKey, zonedParts, type DisplayZone } from '@/domain/time-zone';
 import { format } from '@/lib/i18n';
 
 export type StaffRole = 'TEACHER' | 'DEVELOPER';
@@ -90,9 +88,28 @@ export function relativeDay(dayKey: string, now: number, zone: DisplayZone, labe
 
 // ───────────────────────────── lists ─────────────────────────────
 
-/** «Ближайшие занятия»: every lesson that is not over (past ones stay in the calendar only). */
-export function upcomingLessons<T extends Pick<ScheduleLessonDto, 'status'>>(lessons: readonly T[]): T[] {
-  return lessons.filter((lesson) => lesson.status !== 'FINISHED');
+export type UpcomingLessons<T> = {
+  lessons: T[];
+  /** Lessons of the selected day left out of the list: they are in the day panel already. */
+  hidden: number;
+};
+
+/**
+ * «Ближайшие занятия»: every lesson that is not over (past ones stay in the calendar only), without the
+ * selected day's lessons (`withoutSelectedDay`; 93-sync-lessons §2.8). `hidden > 0` with an empty list means
+ * every lesson of the list is in the selected day.
+ */
+export function upcomingLessons<T extends Pick<ScheduleLessonDto, 'status' | 'startsAt'>>(
+  lessons: readonly T[],
+  selectedKey: string,
+  zone: DisplayZone,
+): UpcomingLessons<T> {
+  const { rest, hidden } = withoutSelectedDay(
+    lessons.filter((lesson) => lesson.status !== 'FINISHED'),
+    selectedKey,
+    zone,
+  );
+  return { lessons: rest, hidden };
 }
 
 // ───────────────────────────── a lesson row ─────────────────────────────
@@ -102,13 +119,17 @@ export type StaffBadgeKey = 'statusActive' | 'statusFinished' | 'ownBadge' | 'pr
 
 /**
  * The one label on the right of a row (design: at most one element there). The site shows the status and
- * the teacher's state side by side; here the status wins, then «Вы ведёте», then «Не для записи».
+ * the teacher's state side by side; here the status wins, then «Вы ведёте», then «Не для записи» — only for
+ * a lesson nobody can sign up for and nobody takes part in (a lesson with students names them instead).
  */
-export function staffBadge(lesson: Pick<ScheduleLessonDto, 'status' | 'isOpen' | 'enrolled' | 'canOpenBoard'>, role: StaffRole): StaffBadgeKey | null {
+export function staffBadge(
+  lesson: Pick<ScheduleLessonDto, 'status' | 'isOpen' | 'enrolled' | 'canOpenBoard' | 'studentNames'>,
+  role: StaffRole,
+): StaffBadgeKey | null {
   if (lesson.status === 'ACTIVE') return 'statusActive';
   if (lesson.status === 'FINISHED') return 'statusFinished';
   if (isOwnScheduleLesson(lesson, role)) return 'ownBadge';
-  return lesson.isOpen ? null : 'privateBadge';
+  return !lesson.isOpen && lesson.studentNames.length === 0 ? 'privateBadge' : null;
 }
 
 /** The site paints the running status and «Вы ведёте» green. */
@@ -116,24 +137,63 @@ export function isGreenStaffBadge(key: StaffBadgeKey): boolean {
   return key === 'statusActive' || key === 'ownBadge';
 }
 
-export type StaffMetaTexts = { teacher: string; teachers: string; noTeacher: string; seats: string; seatsUnlimited: string };
+export type StaffMetaTexts = {
+  teacher: string;
+  teachers: string;
+  coTeachers: string;
+  noTeacher: string;
+  seats: string;
+  seatsUnlimited: string;
+};
 
-/** «Ведёт …» / «Ведут: …» / «Ведущий пока не назначен», then the seats of an open lesson. */
-export function staffLessonMeta(lesson: Pick<ScheduleLessonDto, 'teacherNames' | 'hasTeacher' | 'isOpen' | 'capacity' | 'taken'>, texts: StaffMetaTexts): string {
-  const leaders =
-    lesson.teacherNames.length > 1
-      ? format(texts.teachers, { names: lesson.teacherNames.join(', ') })
-      : lesson.teacherNames.length === 1
-        ? format(texts.teacher, { name: lesson.teacherNames[0] ?? '' })
+export type StaffLessonMeta = {
+  /** The row's one caption: the students, else the leaders; null when there is nothing to say. */
+  caption: string | null;
+  /** Every part, in the site's order (students · leaders · seats) — the row's spoken label. */
+  full: string;
+};
+
+type MetaLesson = Pick<ScheduleLessonDto, 'otherTeacherNames' | 'studentNames' | 'hasTeacher' | 'isOpen' | 'capacity' | 'taken' | 'enrolled' | 'canOpenBoard'>;
+
+/**
+ * What a row says about a lesson (93-sync-lessons §2.8): its students (a lesson that is not open), then who
+ * leads it — a teacher on his own lesson hears only the others («Вместе с вами: …», nothing when he leads
+ * alone), anyone else «Ведёт …» / «Ведут: …» / «Ведущий пока не назначен» — then the seats of an open lesson.
+ * One caption per row (design §1a): the first of the students and the leaders; the rest is spoken.
+ */
+export function staffLessonMeta(lesson: MetaLesson, role: StaffRole, texts: StaffMetaTexts): StaffLessonMeta {
+  const students = !lesson.isOpen && lesson.studentNames.length > 0 ? lesson.studentNames.join(', ') : null;
+  const others = lesson.otherTeacherNames;
+  const leaders = isOwnScheduleLesson(lesson, role)
+    ? others.length > 0
+      ? format(texts.coTeachers, { names: others.join(', ') })
+      : null
+    : others.length > 1
+      ? format(texts.teachers, { names: others.join(', ') })
+      : others.length === 1
+        ? format(texts.teacher, { name: others[0] ?? '' })
         : lesson.hasTeacher
           ? null
           : texts.noTeacher;
-  const seats = !lesson.isOpen
-    ? null
-    : lesson.capacity === null
-      ? format(texts.seatsUnlimited, { taken: lesson.taken })
-      : format(texts.seats, { taken: lesson.taken, capacity: lesson.capacity });
-  return [leaders, seats].filter((part): part is string => Boolean(part)).join(' · ');
+  const seats = staffSeats(lesson, texts);
+  return {
+    caption: students ?? leaders,
+    full: [students, leaders, seats].filter((part): part is string => Boolean(part)).join(' · '),
+  };
+}
+
+/** «Занято 3 из 10» / «Записано: 3» of an open lesson; null for any other lesson. */
+export function staffSeats(lesson: Pick<ScheduleLessonDto, 'isOpen' | 'capacity' | 'taken'>, texts: Pick<StaffMetaTexts, 'seats' | 'seatsUnlimited'>): string | null {
+  if (!lesson.isOpen) return null;
+  return lesson.capacity === null
+    ? format(texts.seatsUnlimited, { taken: lesson.taken })
+    : format(texts.seats, { taken: lesson.taken, capacity: lesson.capacity });
+}
+
+/** The short seats on the right of an open lesson's row: «3/10», «3» when unlimited; null for any other lesson. */
+export function staffSeatsShort(lesson: Pick<ScheduleLessonDto, 'isOpen' | 'capacity' | 'taken'>, template: string): string | null {
+  if (!lesson.isOpen) return null;
+  return lesson.capacity === null ? String(lesson.taken) : format(template, { taken: lesson.taken, capacity: lesson.capacity });
 }
 
 /** What the row's sheet offers: lead (claim / join), give up, open the board. */
@@ -149,45 +209,4 @@ export function staffActions(lesson: Pick<ScheduleLessonDto, 'lead' | 'canOpenBo
   }
   if (lesson.canOpenBoard) actions.push('openBoard');
   return actions;
-}
-
-// ───────────────────────────── create form ─────────────────────────────
-
-// SYNC-TODO(planner): the schedule's own form is gone (93-sync-lessons §1.1, the header opens
-// `planner.lessonNew`); delete these helpers with their tests, or reuse them for the open kind of «Новое занятие».
-
-export const CAPACITY_MIN = 1;
-export const CAPACITY_MAX = OPEN_LESSON_MAX_CAPACITY;
-export const CAPACITY_DEFAULT = OPEN_LESSON_DEFAULT_CAPACITY;
-
-export type OpenLessonFormState = {
-  title: string;
-  /** Device wall clock `YYYY-MM-DDTHH:mm`, or "" when not set. */
-  startsAt: string;
-  durationMinutes: number;
-  capacity: number;
-  /** DEVELOPER only; null — no leader, a teacher takes it himself. */
-  teacherId: string | null;
-};
-
-export type OpenLessonFormProblem = 'dateRequired';
-
-/** The site's one client check: a date is required (the server refuses a past one with `startsAtInPast`). */
-export function validateOpenLessonForm(state: Pick<OpenLessonFormState, 'startsAt'>): OpenLessonFormProblem | null {
-  return state.startsAt.trim() ? null : 'dateRequired';
-}
-
-/** Body of `POST /teacher/open-lessons`: an empty title is left out (the server names it «Математика, суббота 18:00»). */
-export function buildOpenLessonInput(state: OpenLessonFormState, role: StaffRole, zone: DisplayZone): CreateOpenLessonInput {
-  const title = state.title.trim();
-  const instant = parseLocalDateTimeInput(state.startsAt, zone);
-  const duration = META_LIMITS.lessonDurationMinutes;
-  return {
-    ...(title ? { title } : {}),
-    // A malformed picker value still goes out as typed: the server answers `400 startsAtRequired`.
-    startsAt: instant ? instant.toISOString() : state.startsAt,
-    durationMinutes: Math.min(duration.max, Math.max(duration.min, Math.round(state.durationMinutes))),
-    capacity: Math.min(CAPACITY_MAX, Math.max(CAPACITY_MIN, Math.round(state.capacity))),
-    ...(role === 'DEVELOPER' && state.teacherId ? { teacherId: state.teacherId } : {}),
-  };
 }

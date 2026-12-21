@@ -101,6 +101,10 @@ export function createLessons(
 
     if (notSolved + skipped > 0 || attendanceCount > 0) {
       emit({ kind: "lesson-activity", lessonId: lesson.id, teacherId: lesson.teacherId });
+      // Each student sees his «не успел» / «не решил» without a reload (a student's event carries his id).
+      for (const participant of store.participants.by("lessonId", lesson.id)) {
+        emit({ kind: "lesson-activity", lessonId: lesson.id, teacherId: lesson.teacherId, studentId: participant.studentId });
+      }
     }
     audit.write({
       category: "DATA",

@@ -319,7 +319,11 @@ describe("content: applyImport", () => {
     // The new numbers are found by the number search like any other.
     assert.deepEqual(await mock.api.shell.findNumber("7"), { number: "007", topicId, topicTitle: "Проценты и доли" });
     assert.deepEqual(await stream.content(), [topicId]);
-    assert.equal(mock.store.auditLogs.size, journalBefore);
+    // A topic made by an import is a `topic.create` row marked with its source (93-sync-developer C3 «bank»).
+    assert.equal(mock.store.auditLogs.size, journalBefore + 1);
+    const created = mock.store.auditLogs.all().at(-1)!;
+    assert.deepEqual([created.action, created.targetId, created.targetLabel, created.meta?.source], ["topic.create", topicId, "Проценты и доли", "import"]);
+    assert.equal(created.summary, "Создана тема «Проценты и доли», номеров: 3");
     stream.unsubscribe();
 
     // Titles are not unique: the same file creates a second topic.
@@ -359,6 +363,13 @@ describe("content: applyImport", () => {
     assert.equal(mock.store.statuses.size, statusesBefore);
     assert.deepEqual(await stream.content(), ["top_linear"]);
     stream.unsubscribe();
+
+    // The site's `topic.import` row with the counts (93-sync-developer C3 «bank»).
+    const row = mock.store.auditLogs.all().at(-1)!;
+    assert.deepEqual(
+      [row.action, row.category, row.targetType, row.targetId, row.targetLabel, row.summary],
+      ["topic.import", "DATA", "Topic", "top_linear", before.topic.title, `Импорт в тему «${before.topic.title}»: добавлено 1, заполнено 2, перезаписано 0`],
+    );
 
     // Applying the same file again changes nothing more.
     assert.deepEqual(await mock.api.content.applyImport({ text: LINEAR_FILE, target: LINEAR }), { created: 0, filled: 0, overwritten: 0, skipped: 1 });

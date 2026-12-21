@@ -106,7 +106,7 @@ describe('screen readers reach the planner cards and hear their signals (#236)',
       for (const text of textsOf(row)) expect(label).toContain(text);
     }
     // The label that asks for the teacher (plans that failed) is spoken.
-    expect(labelOf(app, 'lesson-open-les_ai_off')).toMatch(/ошибок: \d/);
+    expect(labelOf(app, 'lesson-open-les_ai_off')).toMatch(/ошибка подбора: \d/);
   });
 
   it('live board: a participant row speaks its state — presence or idle time — and the solved count', async () => {
