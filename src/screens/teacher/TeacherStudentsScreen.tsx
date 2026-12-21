@@ -208,7 +208,7 @@ export function TeacherStudentsScreen() {
       search={{
         value: state.q,
         onChange: (q) => setState((current) => withStudentQuery(current, q)),
-        placeholder: dict.students.scope.searchPlaceholder,
+        placeholder: dict.students.toolbar.searchPlaceholder,
         accessibilityLabel: dict.students.scope.searchAria,
         clearLabel: dict.students.scope.reset,
       }}

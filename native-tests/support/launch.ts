@@ -169,6 +169,10 @@ export async function launch(options: LaunchOptions & { warm?: boolean } = {}): 
     jest.resetModules();
     jest.useFakeTimers({ now: new Date(T0).getTime() });
     loaded = load();
+    // Loading the testing libraries puts jest's fake clock back at the real time of the run: without this
+    // the dataset was seeded at the wall clock, and a test that compares the device zone's day with the
+    // Moscow day failed in the hours where they differ (21:00–24:00 UTC).
+    jest.setSystemTime(new Date(T0).getTime());
   } else {
     jest.setSystemTime(new Date(T0).getTime());
   }

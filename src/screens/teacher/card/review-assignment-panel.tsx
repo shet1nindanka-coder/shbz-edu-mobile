@@ -16,6 +16,8 @@ export type ReviewAssignmentPanelProps = ReviewHomeworkProps & {
   now: number;
   aiEditAvailable: boolean;
   onCancel: () => void;
+  /** Called right before a homework PDF opens in the file viewer. */
+  onOpenViewer: () => void;
 };
 
 /**
@@ -23,12 +25,12 @@ export type ReviewAssignmentPanelProps = ReviewHomeworkProps & {
  * opposite the deadline, the status boxes opposite the actions («PDF ▾», «Изменить с ИИ», «⋯») — then the
  * progress bar, the state of the last AI edit and the review itself (`ReviewHomework`).
  */
-export function ReviewAssignmentPanel({ assignment, now, aiEditAvailable, onCancel, ...review }: ReviewAssignmentPanelProps) {
+export function ReviewAssignmentPanel({ assignment, now, aiEditAvailable, onCancel, onOpenViewer, ...review }: ReviewAssignmentPanelProps) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const summary = reviewSummary(assignment, now, locale, dict, m, zone);
   const aiEdit = useHomeworkAiEdit(assignment.id, assignment.aiEdit);
-  const pdf = useHomeworkPdf(assignment.id, summary.title);
+  const pdf = useHomeworkPdf(assignment.id, summary.title, onOpenViewer);
 
   return (
     <View style={styles.panel} testID={`review-assignment-${assignment.id}`}>

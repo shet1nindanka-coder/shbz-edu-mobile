@@ -189,6 +189,10 @@ export function StudentDeadlinesScreen() {
       onClose={() => setSheetVisible(false)}
       onClosed={() => setSheetLessonId(null)}
       onEnterLesson={enterLesson}
+      onReopen={(lessonId) => {
+        setSheetLessonId(lessonId);
+        setSheetVisible(true);
+      }}
     />
   );
 

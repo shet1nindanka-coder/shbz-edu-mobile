@@ -18,8 +18,9 @@ import { Button, Card, EmptyState, LoadingState, Notice, Panel, Panels, Screen, 
 import {
   accountChips,
   accountGroups,
+  accountListEmpty,
   accountTriggerLabel,
-  favoritesEmpty,
+  hasAccountFilters,
   initialAccountList,
   toAccountListQuery,
   withChoice,
@@ -252,32 +253,25 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
     </View>
   );
 
-  const manager = state.role === 'teachers' ? dict.students.teachersManager : dict.students.studentsManager;
-  const filtered = chips.length > 0;
-  const roleTotal = page ? page.counts[state.role] : 0;
-  const noFavorites = page ? favoritesEmpty(state, resolvedScope, filtered, dict.students) : null;
+  // The order is not a filter: a search with «Новые» still says «not found», and only a filter offers the reset.
+  const filtered = hasAccountFilters(state);
+  const empty = page ? accountListEmpty(state, resolvedScope, page.counts[state.role], dict.students) : null;
 
   // Loading and failure live inside the list, under the same toolbar: the search never jumps.
   const body = (
     <View style={theme.tablet ? styles.bodyPanel : null}>
-      {page ? (
-        roleTotal === 0 ? (
-          <EmptyState variant={theme.tablet ? 'plain' : 'panel'} title={manager.empty} testID="accounts-empty" />
-        ) : noFavorites ? (
-          <EmptyState variant={theme.tablet ? 'plain' : 'panel'} title={noFavorites.title} hint={noFavorites.hint} testID="accounts-favorites-empty" />
-        ) : (
-          <EmptyState
-            variant={theme.tablet ? 'plain' : 'panel'}
-            title={filtered ? bar.emptyTitle : manager.notFound}
-            hint={filtered ? d.filteredEmptyHint : manager.notFoundHint}
-            action={
-              filtered ? (
-                <Button label={bar.resetAll} variant="outline" onPress={() => setState(withoutFilters)} testID="accounts-empty-reset" />
-              ) : undefined
-            }
-            testID="accounts-no-matches"
-          />
-        )
+      {page && empty ? (
+        <EmptyState
+          variant={theme.tablet ? 'plain' : 'panel'}
+          title={empty.title}
+          hint={empty.hint ?? undefined}
+          action={
+            filtered && empty.kind !== 'empty' ? (
+              <Button label={bar.resetAll} variant="outline" onPress={() => setState(withoutFilters)} testID="accounts-empty-reset" />
+            ) : undefined
+          }
+          testID={empty.kind === 'empty' ? 'accounts-empty' : empty.kind === 'favorites' ? 'accounts-favorites-empty' : 'accounts-no-matches'}
+        />
       ) : failure ? (
         <LoadFailure query={accounts} testID="accounts-error" />
       ) : (

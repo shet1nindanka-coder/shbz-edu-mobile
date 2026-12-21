@@ -18,9 +18,7 @@ const ru = {
     min: "Минимум",
     max: "Максимум",
     last: "Последнее",
-    stripSheetTitle: "Внешние проверки",
-    // The incident's sheet: what the site writes after «·».
-    details: "Подробности"
+    stripSheetTitle: "Внешние проверки"
   },
   actions: {
     run: "Выполнить",
@@ -71,8 +69,7 @@ const en: typeof ru = {
     min: "Minimum",
     max: "Maximum",
     last: "Latest",
-    stripSheetTitle: "External checks",
-    details: "Details"
+    stripSheetTitle: "External checks"
   },
   actions: {
     run: "Run",

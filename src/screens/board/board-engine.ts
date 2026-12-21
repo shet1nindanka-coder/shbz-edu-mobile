@@ -167,6 +167,8 @@ export class BoardEngine {
   readonly graveyard = new Map<string, WhiteboardItem>();
   /** Picked photos shown from the device while they upload. */
   readonly localImageUris = new Map<string, string>();
+  /** The files behind `localImageUris`: a copy is uploaded from the device, as the site does from its blob. */
+  private readonly localImageFiles = new Map<string, PhotoUpload>();
   readonly remoteLive = new Map<string, RemoteLive>();
   ownStroke: OwnStroke | null = null;
   /** The selection rectangle being dragged on empty space (world units). */
@@ -538,6 +540,7 @@ export class BoardEngine {
   uploadImage(file: PhotoUpload, data: ImageData, page: number): string {
     const id = this.newId();
     this.localImageUris.set(id, file.uri);
+    this.localImageFiles.set(id, file);
     this.items.set(id, { id, page, kind: 'IMAGE', authorId: this.userId, data, createdAt: new Date(this.timers.now()).toISOString() });
     this.pendingCreate.add(id);
     this.bump();
@@ -566,9 +569,10 @@ export class BoardEngine {
       const data = translateItemData(item, offset, offset);
       if (item.kind === 'IMAGE') {
         try {
-          const local = this.localImageUris.get(item.id);
-          const file = await this.api.readImageFile(item.id);
-          ids.push(this.uploadImage(local ? { ...file, uri: local } : file, data as ImageData, page));
+          // A picture put from this device is copied from the device: its upload may still be in flight (the
+          // server has no file yet) or the device may be offline. Any other picture is read from the server.
+          const file = this.localImageFiles.get(item.id) ?? (await this.api.readImageFile(item.id));
+          ids.push(this.uploadImage(file, data as ImageData, page));
         } catch {
           this.toast({ kind: 'generic' });
         }

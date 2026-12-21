@@ -6,7 +6,7 @@ import { qk, useApi } from '@/api';
 import { FileCard, useFileActions, type ViewerFile } from '@/components/files';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
-import { useAppNavigation, useRefetchOnFocus, type ScreenParams } from '@/navigation';
+import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type ScreenParams } from '@/navigation';
 import { ShellAppBar } from '@/screens/shell';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
@@ -14,6 +14,7 @@ import { EmptyState, Icon, ListCard, LoadingState, Notice, Panel, Panels, Screen
 
 import { RefreshError } from './study/refresh-error';
 import { TheoryCard, type TheoryTopic } from './study/theory-card';
+import { shouldDropTheoryLink, theoryLinkStep } from './study/theory-link';
 
 function viewerFileOf(topic: TheoryTopic): ViewerFile {
   const { id, originalName, mimeType, size } = topic.theoryFile;
@@ -38,7 +39,8 @@ export type StudentTheoryScreenProps = NonNullable<ScreenParams['student.theory'
  * right one.
  *
  * `?topic={id}` (a homework's «Теория по теме», the site's `#topic-{id}` anchor; 93-sync-student §3.8): the
- * list scrolls to that topic and its row has the soft fill for a moment; a tablet selects it.
+ * list scrolls to that topic and its row has the soft fill for a moment; a tablet selects it and scrolls
+ * its list panel. Every arrival of a link is followed, a second one to the same topic too (`theory-link.ts`).
  */
 export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) {
   const styles = useStyles();
@@ -67,17 +69,23 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
 
   const scroll = useRef<ScrollViewInstance>(null);
   const targetRow = useRef<ComponentRef<typeof View>>(null);
-  // The link is followed once per topic, as soon as the library knows the topic (a topic without a theory
-  // file is not in it: nothing to show). Following it is a state change made while rendering — the props
-  // changed — so the list renders lit and unfiltered at once.
+  const focused = useScreenFocused();
+  // The link is followed once per arrival (`theoryLinkStep`). Following it is a state change made while
+  // rendering — the props changed — so the list renders lit and unfiltered at once.
   const [followedId, setFollowedId] = useState<string | null>(null);
   const [litId, setLitId] = useState<string | null>(null);
-  if (topicId && topicId !== followedId && topics?.some((topic) => topic.id === topicId)) {
-    setFollowedId(topicId);
+  const step = theoryLinkStep({ followedId, litId }, { topicId, focused, known: (id) => topics?.some((topic) => topic.id === id) ?? false });
+  if (step?.kind === 'forget') setFollowedId(null);
+  if (step?.kind === 'follow') {
+    setFollowedId(step.topicId);
     setFilter('');
-    setPickedId(topicId);
-    setLitId(topicId);
+    setPickedId(step.topicId);
+    setLitId(step.topicId);
   }
+  const dropLink = shouldDropTheoryLink({ followedId, litId }, { topicId, focused });
+  useEffect(() => {
+    if (dropLink) navigation.replace({ screen: 'student.theory' });
+  }, [dropLink, navigation]);
   // Once the lit row has laid out (and the page's entrance has run), it is scrolled into view; the fill goes.
   useEffect(() => {
     if (!litId) return;
@@ -123,22 +131,33 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
             padded={false}
             header={topics.length >= FILTER_FROM ? <View style={styles.filter}>{filterField}</View> : undefined}
             contentStyle={styles.listPanel}
+            scrollRef={scroll}
             testID="theory-list"
           >
             {shown.length === 0 ? (
               <EmptyState variant="plain" title={dict.planner.common.nothingFound} testID="theory-filter-empty" />
             ) : (
-              shown.map((topic, index) => (
-                <TheoryCard
-                  key={topic.id}
-                  topic={topic}
-                  onOpen={(picked) => setPickedId(picked.id)}
-                  onDownload={(picked) => setPickedId(picked.id)}
-                  downloading={false}
-                  selected={topic.id === selected?.id}
-                  divider={index < shown.length - 1}
-                />
-              ))
+              shown.map((topic, index) => {
+                const card = (
+                  <TheoryCard
+                    key={topic.id}
+                    topic={topic}
+                    onOpen={(picked) => setPickedId(picked.id)}
+                    onDownload={(picked) => setPickedId(picked.id)}
+                    downloading={false}
+                    selected={topic.id === selected?.id}
+                    divider={index < shown.length - 1}
+                  />
+                );
+                // The row of the link is measured to scroll the panel to it.
+                return topic.id === followedId ? (
+                  <View key={topic.id} ref={targetRow} collapsable={false}>
+                    {card}
+                  </View>
+                ) : (
+                  card
+                );
+              })
             )}
           </Panel>
           <Panel weight={3} testID="theory-detail">

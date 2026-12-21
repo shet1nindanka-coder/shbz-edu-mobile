@@ -227,18 +227,34 @@ export function accountTriggerLabel(state: AccountListState, resolvedScope: Stud
 }
 
 /**
- * The empty favorites of the students' tab (no search, no filter): the site's «В избранном пока никого» with
- * its hint; null in every other case (the screen's own empty texts).
+ * A filter of the tab is on — the site's `hasActiveAccountListFilters`: activity and homework (students),
+ * lessons (teachers). The order is not a filter: it cannot empty a list.
  */
-export function favoritesEmpty(
+export function hasAccountFilters(state: AccountListState): boolean {
+  return state.role === 'students' ? Boolean(state.activity || state.hw) : Boolean(state.lessons);
+}
+
+export type AccountEmptyKind = 'empty' | 'notFound' | 'favorites' | 'filtered';
+
+/**
+ * What an empty list says, in the site's order (`/developer/accounts`): no accounts of the tab at all; a
+ * search that found no one (it wins over the filters); the empty favorites without a filter; else the
+ * toolbar's «nothing matches», with the filters' hint only while a filter is on.
+ */
+export function accountListEmpty(
   state: AccountListState,
   resolvedScope: StudentListScope | null,
-  filtered: boolean,
+  roleTotal: number,
   t: StudentsDict,
-): { title: string; hint: string } | null {
-  if (state.role !== 'students' || state.q.trim() || filtered) return null;
-  if ((state.scope ?? resolvedScope) !== 'favorites') return null;
-  return { title: t.scope.favoritesEmptyTitle, hint: t.scope.favoritesEmptyHint };
+): { kind: AccountEmptyKind; title: string; hint: string | null } {
+  const manager = state.role === 'teachers' ? t.teachersManager : t.studentsManager;
+  if (roleTotal === 0) return { kind: 'empty', title: manager.empty, hint: null };
+  if (state.q.trim()) return { kind: 'notFound', title: manager.notFound, hint: manager.notFoundHint };
+  const filtered = hasAccountFilters(state);
+  if (!filtered && state.role === 'students' && (state.scope ?? resolvedScope) === 'favorites') {
+    return { kind: 'favorites', title: t.scope.favoritesEmptyTitle, hint: t.scope.favoritesEmptyHint };
+  }
+  return { kind: 'filtered', title: t.toolbar.emptyTitle, hint: filtered ? t.directory.filteredEmptyHint : null };
 }
 
 /** The chip's × resets its one filter. */

@@ -1,6 +1,6 @@
 // Pure rules of the developer's accounts screen (91-sync-developer C1–C3, §3.1; 93-sync-developer C4 — the
 // students' scope «★ Избранные / Все ученики»): the list state ⇄ `listAccounts` query, the groups and chips
-// of the «что показано» sheet, the trigger label, the empty favorites, the teacher row caption and when the
+// of the «что показано» sheet, the trigger label, the empty texts, the teacher row caption and when the
 // create form may be sent.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
@@ -14,9 +14,10 @@ import {
   INITIAL_ACCOUNT_LIST,
   accountChips,
   accountGroups,
+  accountListEmpty,
   accountTriggerLabel,
   canSubmitAccountForm,
-  favoritesEmpty,
+  hasAccountFilters,
   initialAccountList,
   teacherRowCaption,
   toAccountListQuery,
@@ -186,15 +187,55 @@ describe("the «что показано» sheet", () => {
   });
 
   it("says «В избранном пока никого» only for the empty favorites without a search or a filter", () => {
-    assert.deepEqual(favoritesEmpty(state(), "favorites", false, ru), {
+    assert.deepEqual(accountListEmpty(state(), "favorites", 5, ru), {
+      kind: "favorites",
       title: "В избранном пока никого",
       hint: ru.scope.favoritesEmptyHint,
     });
-    assert.equal(favoritesEmpty(state(), "all", false, ru), null);
-    assert.equal(favoritesEmpty(state(), "favorites", true, ru), null);
-    assert.equal(favoritesEmpty(state({ q: "иль" }), "favorites", false, ru), null);
-    assert.equal(favoritesEmpty(state({ role: "teachers" }), "favorites", false, ru), null);
-    assert.equal(favoritesEmpty(state({ scope: "favorites" }), null, false, en)?.title, en.scope.favoritesEmptyTitle);
+    assert.equal(accountListEmpty(state({ activity: "active" }), "favorites", 5, ru).kind, "filtered");
+    assert.equal(accountListEmpty(state({ q: "иль" }), "favorites", 5, ru).kind, "notFound");
+    assert.equal(accountListEmpty(state({ role: "teachers" }), "favorites", 5, ru).kind, "filtered");
+    assert.equal(accountListEmpty(state({ scope: "favorites" }), null, 5, en).title, en.scope.favoritesEmptyTitle);
+    // The order is not a filter: «Новые» keeps the favorites' own texts (the site's `hasActiveAccountListFilters`).
+    assert.equal(accountListEmpty(state({ scope: "favorites", sort: "new" }), "favorites", 5, ru).kind, "favorites");
+  });
+
+  it("orders the empty texts like the site: no accounts, a search, the favorites, the filters", () => {
+    assert.deepEqual(accountListEmpty(state({ q: "zzz", activity: "active" }), "all", 0, ru), {
+      kind: "empty",
+      title: ru.studentsManager.empty,
+      hint: null,
+    });
+    // A search wins over the filters and over the order.
+    for (const patch of [{ sort: "new" as const }, { activity: "inactive" as const }, { hw: "has" as const }]) {
+      assert.deepEqual(accountListEmpty(state({ q: "zzz", ...patch }), "all", 5, ru), {
+        kind: "notFound",
+        title: ru.studentsManager.notFound,
+        hint: ru.studentsManager.notFoundHint,
+      });
+    }
+    assert.equal(accountListEmpty(state({ role: "teachers", q: "zzz" }), null, 3, en).title, en.teachersManager.notFound);
+    assert.deepEqual(accountListEmpty(state({ scope: "all", hw: "none" }), "all", 5, ru), {
+      kind: "filtered",
+      title: ru.toolbar.emptyTitle,
+      hint: ru.directory.filteredEmptyHint,
+    });
+    assert.deepEqual(accountListEmpty(state({ role: "teachers", lessons: "has" }), null, 3, en), {
+      kind: "filtered",
+      title: en.toolbar.emptyTitle,
+      hint: en.directory.filteredEmptyHint,
+    });
+  });
+
+  it("counts activity, homework and lessons as filters, never the order", () => {
+    assert.equal(hasAccountFilters(state()), false);
+    assert.equal(hasAccountFilters(state({ sort: "new" })), false);
+    assert.equal(hasAccountFilters(state({ q: "иль", scope: "all" })), false);
+    assert.equal(hasAccountFilters(state({ activity: "inactive" })), true);
+    assert.equal(hasAccountFilters(state({ hw: "has" })), true);
+    assert.equal(hasAccountFilters(state({ role: "teachers", lessons: "none" })), true);
+    // The sort still shows a removable chip, but it is not what emptied the list.
+    assert.equal(accountChips(state({ sort: "new" }), ru).length, 1);
   });
 
   it("offers the lessons filter on the teachers' tab", () => {

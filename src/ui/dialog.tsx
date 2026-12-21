@@ -31,6 +31,8 @@ export type DialogProps = {
   onCancel: () => void;
   /** Accessible name of the backdrop; defaults to `cancelLabel`. */
   closeLabel?: string;
+  /** After the exit animation, one tick after its modal is removed: open the next sheet only from here (two modals never overlap on iOS). */
+  onClosed?: () => void;
   testID?: string;
 };
 
@@ -53,6 +55,7 @@ export function Dialog({
   onConfirm,
   onCancel,
   closeLabel,
+  onClosed,
   testID,
 }: DialogProps) {
   const styles = useStyles();
@@ -63,6 +66,7 @@ export function Dialog({
       closeLabel={closeLabel ?? cancelLabel}
       dismissible={!pending}
       showClose={false}
+      onClosed={onClosed}
       testID={testID}
     >
       <View style={styles.content} accessibilityRole="alert">

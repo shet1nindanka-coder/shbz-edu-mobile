@@ -6,7 +6,7 @@ import { makeStyles } from '@/theme';
 import { Chip, MetricPill, Text, accessibilityLabelOf } from '@/ui';
 
 import { rowDateTime } from '../shared/row-date';
-import { lessonChips, lessonDateOf } from './lessons-list-logic';
+import { lessonChips, lessonTimeCaption } from './lessons-list-logic';
 
 export type LessonDetailProps = {
   lesson: LessonListItem;
@@ -28,8 +28,11 @@ export function LessonDetail({ lesson, now }: LessonDetailProps) {
   const chips = lessonChips(lesson);
   const doneOf = m.common.numbers.doneOf;
 
+  // A lesson without a start says «время не назначено» (the site's list caption, 93-sync-lessons §2.4), never
+  // its creation instant as if it were the start.
+  const time = lessonTimeCaption(lesson, false);
   const meta = accessibilityLabelOf(
-    [rowDateTime(lessonDateOf(lesson), now, locale, zone), format(common.minutesShort, { n: lesson.durationMinutes })],
+    [time.kind === 'none' ? common.noTimeShort : rowDateTime(time.at, now, locale, zone), format(common.minutesShort, { n: lesson.durationMinutes })],
     ' · ',
   );
 

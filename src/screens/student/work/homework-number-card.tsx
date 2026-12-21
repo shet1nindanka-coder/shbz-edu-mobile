@@ -4,11 +4,12 @@ import type { StudentHomeworkNumberDto } from '@/api/types';
 import { MathContent } from '@/components/math';
 import { NumberStatusMark } from '@/components/numbers';
 import { RetryWaitLine } from '@/components/retry-wait';
+import { isCharCounterVisible } from '@/domain/char-counter';
 import { homeworkStatusLabel } from '@/domain/statuses';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { makeStyles, useTheme } from '@/theme';
-import { Card, Icon, Notice, PressableScale, Text, TextArea, TextButton } from '@/ui';
+import { Card, CharCounter, Icon, Notice, PressableScale, Text, TextArea, TextButton } from '@/ui';
 
 import { useNoteEditor } from '../study/use-note-editor';
 import { conditionInPdf } from './sync-model';
@@ -131,11 +132,16 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, highli
         <TextArea
           variant="note"
           label={t.note}
+          // The save state stands beside the «230 / 240» counter, as on the site: an explicit aside replaces
+          // the field's own counter (94 R14), and «Сохранено» stays until the next keystroke.
           labelAside={
             statusLine ? (
-              <Text variant="captionMedium" accessibilityLiveRegion="polite" testID={`number-note-status-${number.number}`}>
-                {statusLine}
-              </Text>
+              <View style={styles.noteAside}>
+                {isCharCounterVisible(note.text.length, noteMaxLength) ? <CharCounter length={note.text.length} max={noteMaxLength} /> : null}
+                <Text variant="captionMedium" accessibilityLiveRegion="polite" testID={`number-note-status-${number.number}`}>
+                  {statusLine}
+                </Text>
+              </View>
             ) : undefined
           }
           value={note.text}
@@ -157,4 +163,5 @@ const useStyles = makeStyles((t) => ({
   pdf: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs, minHeight: t.sizes.minTouch, alignSelf: 'flex-start' },
   pdfText: { flexShrink: 1 },
   pressed: { opacity: 0.6 },
+  noteAside: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
 }));

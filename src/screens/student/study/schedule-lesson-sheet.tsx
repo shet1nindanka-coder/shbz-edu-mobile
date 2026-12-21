@@ -5,6 +5,7 @@ import type { ScheduleLessonDto } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
 import { dayOffset } from '@/domain/schedule-view';
 import { format, useI18n } from '@/i18n';
+import { useScreenFocused } from '@/navigation';
 import { makeStyles } from '@/theme';
 import { Badge, BottomSheet, Button, Dialog, Notice, Text } from '@/ui';
 
@@ -20,6 +21,8 @@ export type ScheduleLessonSheetProps = {
   onClose: () => void;
   onClosed?: () => void;
   onEnterLesson: () => void;
+  /** «Оставить запись»: the lesson's sheet comes back once the dialog has left. */
+  onReopen: (lessonId: string) => void;
 };
 
 const BUSY: Record<ScheduleMutation, 'signingUp' | 'cancelling' | 'requestingJoin' | 'withdrawingRequest'> = {
@@ -38,8 +41,10 @@ const BUSY: Record<ScheduleMutation, 'signingUp' | 'cancelling' | 'requestingJoi
  * «Отменить запись» frees a seat someone else may take, so it asks first (site `cancelConfirm*`, 93 §2.8):
  * the sheet slides away and the confirm dialog takes its place — one window at a time, as everywhere in the
  * app. The request runs only after «Отменить запись» in the dialog; a failure stays in the dialog.
+ * «Оставить запись» (or dismissing the dialog) brings the sheet back after the dialog has left.
  */
-export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onClosed, onEnterLesson }: ScheduleLessonSheetProps) {
+// SPEC-GAP: 93-sync-student S3 keeps the sheet open under the dialog; two modals never overlap on iOS, so the sheet leaves and comes back on keep.
+export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onClosed, onEnterLesson, onReopen }: ScheduleLessonSheetProps) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.schedule.card;
@@ -51,6 +56,10 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
   const [confirm, setConfirm] = useState<{ id: string; title: string } | null>(null);
   const [confirmVisible, setConfirmVisible] = useState(false);
   const confirmAfterClose = useRef(false);
+  // Set by «Оставить запись» / a dismiss, read once the dialog has left: the success path never sets it.
+  const reopenAfterClose = useRef(false);
+  // A blur-close must not bring the sheet back above another screen.
+  const focused = useScreenFocused();
   const confirmPending = confirm !== null && action.pending?.lessonId === confirm.id;
   const confirmError = confirm ? action.errors[confirm.id] : undefined;
 
@@ -158,7 +167,15 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
         onConfirm={async () => {
           if (confirm && (await action.run(confirm.id, 'cancel'))) setConfirmVisible(false);
         }}
-        onCancel={() => setConfirmVisible(false)}
+        onCancel={() => {
+          reopenAfterClose.current = true;
+          setConfirmVisible(false);
+        }}
+        onClosed={() => {
+          const reopen = reopenAfterClose.current;
+          reopenAfterClose.current = false;
+          if (reopen && confirm && focused) onReopen(confirm.id);
+        }}
         testID="schedule-cancel-dialog"
       >
         {confirmError ? <Notice tone="error" text={confirmError} testID="schedule-cancel-error" /> : null}

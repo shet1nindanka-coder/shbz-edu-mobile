@@ -12,7 +12,7 @@ import { useStableGroups } from '@/components/stable-list';
 import { getFileExtension, getMimeTypeFromExtension } from '@/domain/files';
 import { homeworkAssignmentLabel } from '@/domain/homework-label';
 import { format, useI18n } from '@/i18n';
-import { useAppNavigation, useScreenFocused } from '@/navigation';
+import { useAppNavigation } from '@/navigation';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
@@ -39,6 +39,10 @@ export type ReviewTabProps = {
   /** Scroll the list to this homework (a "open homework" reference of the status history). */
   assignmentId?: string;
   chrome: CardChrome;
+  /** The visit of the card (`useCardVisit`): a new one forgets the groups the homework were first seen in. */
+  visit: number;
+  /** Call right before the review opens the file viewer: a return from it continues the visit. */
+  onOpenViewer: () => void;
 };
 
 type ListNotice = { tone: 'success' | 'error'; text: string };
@@ -68,7 +72,7 @@ type NumbersTarget = { assignmentId: string; numberId: string | null; viaAll: bo
  * number, with its verdict, diagnostics and statement, opens in one sheet. Completed homework is folded
  * under one disclosure. "Hide diagnostics for the lesson" is an eye button of the header, next to "⋯".
  */
-export function ReviewTab({ studentId, assignmentId, chrome }: ReviewTabProps) {
+export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer }: ReviewTabProps) {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
@@ -117,16 +121,11 @@ export function ReviewTab({ studentId, assignmentId, chrome }: ReviewTabProps) {
     if (assignmentId) focusAssignment(assignmentId);
   }
 
-  // A visit of the screen: the memory of the groups lives until the teacher leaves (93 §3.7.1 — focus lost,
-  // then regained, starts a new one); pull-to-refresh keeps it.
-  const focused = useScreenFocused();
-  const [visit, setVisit] = useState({ focused, n: 0 });
-  if (visit.focused !== focused) setVisit({ focused, n: focused ? visit.n + 1 : visit.n });
-
   // Order and grouping follow the server's answer (attention sort, completed under the disclosure); the
   // colours of writes still in flight do not move a card, and a homework keeps the group it had when first
-  // seen (a «done» one stays among the current ones until the teacher leaves, 93 §2.8.3).
-  const groups = useStableGroups(data?.assignments ?? NO_ASSIGNMENTS, assignmentKey, reviewAssignmentGroup, `${studentId}|${visit.n}`);
+  // seen (a «done» one stays among the current ones until the teacher leaves, 93 §2.8.3). The memory lives for
+  // a visit of the card (93 §3.7.1): pull-to-refresh and the file viewer keep it.
+  const groups = useStableGroups(data?.assignments ?? NO_ASSIGNMENTS, assignmentKey, reviewAssignmentGroup, `${studentId}|${visit}`);
   const completedKey = [...stableCompletedIds(groups)].join(' ');
   const completedIds = useMemo(() => new Set(completedKey ? completedKey.split(' ') : []), [completedKey]);
   const completedOpen = completedToggled ?? (focus !== null && completedIds.has(focus.id));
@@ -164,17 +163,21 @@ export function ReviewTab({ studentId, assignmentId, chrome }: ReviewTabProps) {
   const toggle = (id: string) => setExpandedIds((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
 
   // Every photo of the homework — attached now and the checked batches — in one viewer.
-  const openPhoto = (assignment: TeacherHomeworkAssignment, index: number) =>
+  const openPhoto = (assignment: TeacherHomeworkAssignment, index: number) => {
+    onOpenViewer();
     navigation.openFiles(
       galleryPhotos(assignment.photoGallery).map((photo) => ({ id: photo.fileId, originalName: photo.originalName, mimeType: photoMimeType(photo.originalName) })),
       { initialIndex: index, title: homeworkAssignmentLabel(assignment, locale) },
     );
+  };
 
-  const openCheckPhoto = (check: TeacherHomeworkCheck, index: number) =>
+  const openCheckPhoto = (check: TeacherHomeworkCheck, index: number) => {
+    onOpenViewer();
     navigation.openFiles(
       check.photos.map((photo) => ({ id: photo.fileId, originalName: photo.originalName, mimeType: photoMimeType(photo.originalName) })),
       { initialIndex: index, title: t.attemptPhotos },
     );
+  };
 
   const showLessonMode = assignments ? hasDiagnostics(assignments) : false;
 
@@ -232,6 +235,7 @@ export function ReviewTab({ studentId, assignmentId, chrome }: ReviewTabProps) {
     onOpenAll: () => setNumbersFor({ assignmentId: assignment.id, numberId: null, viaAll: true }),
     onOpenPhoto: (index: number) => openPhoto(assignment, index),
     onOpenCheckPhoto: openCheckPhoto,
+    onOpenViewer,
   });
 
   const completedToggle = (row: Extract<ReviewRow, { kind: 'completedToggle' }>) => (

@@ -15,6 +15,19 @@ export function lessonDateOf(lesson: Pick<LessonListItem, 'startsAt' | 'createdA
   return lesson.startsAt ?? lesson.createdAt;
 }
 
+/**
+ * What a lesson's caption says about its time (93-sync-lessons §2.4, §2.7.1; the site's
+ * `startsAt ? formatDateTime(startsAt) : noTimeShort`): the start — only its clock in «Сегодня», where the
+ * day is the section's — or `none` («время не назначено») for ANY lesson without a start. A finished lesson
+ * without one is still placed by its creation day, but that instant is never shown as if it were its start.
+ */
+export type LessonTimeCaption = { kind: 'none' } | { kind: 'clock' | 'dateTime'; at: string };
+
+export function lessonTimeCaption(lesson: Pick<LessonListItem, 'startsAt'>, today: boolean): LessonTimeCaption {
+  if (!lesson.startsAt) return { kind: 'none' };
+  return { kind: today ? 'clock' : 'dateTime', at: lesson.startsAt };
+}
+
 /** A lesson that waits for its time («Без времени»): no start and not finished (93-sync-lessons §2.4). */
 export function isUntimedLesson(lesson: Pick<LessonListItem, 'startsAt' | 'status'>): boolean {
   return !lesson.startsAt && lesson.status !== 'FINISHED';

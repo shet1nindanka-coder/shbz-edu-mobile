@@ -172,7 +172,8 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
 
   // The one caption of the board (the site's page kicker): when the lesson is — or, while it runs, how long
   // it still lasts — and, for an open lesson, its places. The status is not spelled out: a running lesson
-  // counts down and has its «Завершить занятие», an unscheduled one starts with the date field.
+  // counts down and has its «Завершить занятие». A lesson without a start says «время не назначено», as the
+  // site's kicker does (93-sync-lessons §2.7.1) — a finished one too, which has no date field to show it.
   const left = minutesLeft(lesson, now);
   const when = isLive
     ? left !== null
@@ -180,7 +181,7 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
       : dict.planner.lessonStatus.ACTIVE
     : lesson.startsAt
       ? rowDateTime(lesson.startsAt, now, locale, zone)
-      : null;
+      : dict.planner.common.noTimeShort;
   const seats = lesson.isOpen
     ? lesson.capacity !== null
       ? format(dict.schedule.card.seats, { taken: participants.length, capacity: lesson.capacity })

@@ -56,6 +56,7 @@ import {
   injectionResults,
   isAssignmentCompleted,
   latestDoneCheck,
+  nextCardVisit,
   numbersToCheck,
   patchHomeworkStatuses,
   photoGalleryGroups,
@@ -290,6 +291,25 @@ describe("review: placement of the cards", () => {
     // A new visit (focus lost, then regained) starts a fresh memory: the natural groups.
     const fresh = keepFirstSeenGroup([completedNow, done, later], new Map(), key, reviewAssignmentGroup);
     assert.deepEqual([...stableCompletedIds(fresh)], ["active", "done", "later"]);
+  });
+
+  // A visit ends when the teacher leaves the card (93 §3.7.1); the file viewer is the site's new tab or download.
+  it("starts a new visit on a return from another screen, not from the file viewer", () => {
+    const start = { focused: true, n: 0, toViewer: false };
+    assert.equal(nextCardVisit(start, true, false), start, "no focus change, the same visit");
+    // Left for another screen and back: a new visit.
+    const away = nextCardVisit(start, false, false);
+    assert.deepEqual(away, { focused: false, n: 0, toViewer: false });
+    assert.equal(nextCardVisit(away, true, false).n, 1);
+    // A photo opened: the blur goes to the viewer, the return keeps the visit.
+    const inViewer = nextCardVisit(start, false, true);
+    assert.deepEqual(inViewer, { focused: false, n: 0, toViewer: true });
+    const back = nextCardVisit(inViewer, true, false);
+    assert.deepEqual(back, { focused: true, n: 0, toViewer: false });
+    // The next real leave counts again.
+    assert.equal(nextCardVisit(nextCardVisit(back, false, false), true, false).n, 1);
+    // A viewer asked for while the card is already away (a PDF built meanwhile) does not save the visit.
+    assert.equal(nextCardVisit(away, true, true).n, 1);
   });
 
   it("puts a homework without numbers among the current ones", () => {
@@ -631,6 +651,19 @@ describe("review: the head of a homework card", () => {
     assert.equal(issuedText({ issuedByViewer: false, issuedByName: null }, date, t), "выдано 3 дек.");
     const hw = assignment("i", { "1": null }, { topicTitle: "Логарифмы", issuedByName: "Анна Петрова", createdAt: "2026-12-03T09:00:00.000Z" });
     assert.equal(reviewSummary(hw, now, "ru", ru, mru, msk).meta, "Логарифмы · выдала Анна Петрова 3 дек.");
+  });
+
+  it("does not repeat in the meta line the topic the title already names (the site's `homeworkLabelTopics`)", () => {
+    const issued = { issuedByViewer: true, createdAt: "2026-12-03T09:00:00.000Z" };
+    const one = assignment("o", { "1": null }, { ...issued, orderInTopic: 2, mainTopicTitle: "Квадратные функции", topicTitle: "Квадратные функции" });
+    const oneSummary = reviewSummary(one, now, "ru", ru, mru, msk);
+    assert.equal(oneSummary.title, "ДЗ 2 · Квадратные функции");
+    assert.equal(oneSummary.meta, "выдали вы 3 дек.");
+    // Several topics, or a title of the teacher's own: the topics line adds something.
+    const several = assignment("s", { "1": null }, { ...issued, mainTopicTitle: "Логарифмы", topicTitle: "Логарифмы, Проценты" });
+    assert.equal(reviewSummary(several, now, "ru", ru, mru, msk).meta, "Логарифмы, Проценты · выдали вы 3 дек.");
+    const own = assignment("t", { "1": null }, { ...issued, title: "Повторение", mainTopicTitle: "Логарифмы", topicTitle: "Логарифмы" });
+    assert.equal(reviewSummary(own, now, "ru", ru, mru, msk).meta, "Логарифмы · выдали вы 3 дек.");
   });
 
   it("marks a checked photo batch sent after the deadline (93 §2.8.4)", () => {

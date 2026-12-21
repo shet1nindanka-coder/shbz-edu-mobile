@@ -45,7 +45,7 @@ import {
   withoutNumber,
 } from "@/screens/planner/lessons/board-logic";
 import { handoutFileId, handoutFileName } from "@/components/lessons/handout-file";
-import { fixedOffsetZone, parseLocalDateTimeInput } from "@/domain/time-zone";
+import { fixedOffsetZone, parseLocalDateTimeInput, toLocalDateTimeInput } from "@/domain/time-zone";
 
 const START = Date.parse("2026-11-16T14:00:00.000Z");
 const MINUTE = 60_000;
@@ -381,6 +381,10 @@ test("canMove / moveReady: a timed lesson that has not begun; a new future time 
   assert.equal(moveReady("2026-11-16T12:05", current, now, zone), true);
   // The untimed banner: no current start to compare with.
   assert.equal(moveReady("2026-11-20T18:00", null, now, zone), true);
+  // «Перенести» opens on the current start (the site's `formatPickerValue(startsAt)`): the field reads it in
+  // the device zone, and it cannot be sent until it is changed.
+  assert.equal(toLocalDateTimeInput(current, zone), "2026-11-20T18:00");
+  assert.equal(moveReady(toLocalDateTimeInput(current, zone), current, now, zone), false);
 });
 
 test("results before the start: hidden, unless one is already set (it can be cleared)", () => {

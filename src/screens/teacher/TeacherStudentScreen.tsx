@@ -22,6 +22,7 @@ import type { CardChrome } from './card/card-screen';
 import { LessonsTab } from './card/lessons-tab';
 import { ReviewTab } from './card/review-tab';
 import { StudentMenuSheet, type StudentMenuAction } from './card/student-menu-sheet';
+import { useCardVisit } from './card/use-card-visit';
 import { useStudentReport } from './card/use-student-report';
 import { DeleteStudentDialog } from './students/delete-student-dialog';
 import { ResetPasswordSheet } from './students/reset-password-sheet';
@@ -67,7 +68,9 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   });
   useRefetchOnFocus([card]);
   const cardFailure = loadFailureOf(card);
-  const report = useStudentReport(studentId);
+  // The review's memory of groups lives for a visit; the file viewer (a photo, a PDF, the report) keeps it.
+  const visit = useCardVisit();
+  const report = useStudentReport(studentId, visit.openingViewer);
 
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   // What to do once the menu has finished closing.
@@ -211,7 +214,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
       {segment === 'about' ? (
         <AboutTab studentId={studentId} chrome={chrome} />
       ) : segment === 'review' ? (
-        <ReviewTab studentId={studentId} assignmentId={assignmentId} chrome={chrome} />
+        <ReviewTab studentId={studentId} assignmentId={assignmentId} chrome={chrome} visit={visit.n} onOpenViewer={visit.openingViewer} />
       ) : segment === 'assign' ? (
         <AssignTab studentId={studentId} chrome={chrome} />
       ) : (

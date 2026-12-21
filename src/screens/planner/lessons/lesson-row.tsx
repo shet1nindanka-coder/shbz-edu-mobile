@@ -5,7 +5,7 @@ import { useTheme } from '@/theme';
 import { Chip, ListRow, Spinner, accessibilityLabelOf } from '@/ui';
 
 import { rowDateTime } from '../shared/row-date';
-import { isUntimedLesson, lessonAudience, lessonChips, lessonDateOf } from './lessons-list-logic';
+import { isUntimedLesson, lessonAudience, lessonChips, lessonTimeCaption } from './lessons-list-logic';
 
 export type LessonRowProps = {
   lesson: LessonListItem;
@@ -34,14 +34,17 @@ export function LessonRow({ lesson, today, now, selected = false, divider, onPre
   const common = dict.planner.common;
   const chips = lessonChips(lesson);
 
-  // A lesson waiting for its time says so — the one caption that asks for an action (93-sync-lessons §2.4); a
-  // finished one without a time is listed by its creation day, never «сегодня в 14:32».
+  // Any lesson without a start says «время не назначено» (the site's caption, 93-sync-lessons §2.4); only one
+  // that still waits for its time asks for an action, so only its caption takes the attention colour. A
+  // finished one is listed by its creation day, but that instant is never shown as its start.
   const untimed = isUntimedLesson(lesson);
-  const when = untimed
-    ? common.noTimeShort
-    : today && lesson.startsAt
-      ? formatClockTime(lesson.startsAt, locale, zone)
-      : rowDateTime(lessonDateOf(lesson), now, locale, zone);
+  const time = lessonTimeCaption(lesson, today);
+  const when =
+    time.kind === 'none'
+      ? common.noTimeShort
+      : time.kind === 'clock'
+        ? formatClockTime(time.at, locale, zone)
+        : rowDateTime(time.at, now, locale, zone);
   const caption = accessibilityLabelOf([when, lessonAudience(lesson, m.planner.lessonsList.signedUp)], ' · ');
   // The site's chip tooltip stays with the count for a screen reader.
   const errors = chips.errors !== null ? accessibilityLabelOf([format(common.errorsCount, { n: chips.errors }), common.errorsCountLessonHint]) : null;

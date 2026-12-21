@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { useDateTimeLabels } from '@/components/date-time';
-import { parseLocalDateTimeInput, zonedDayKey } from '@/domain/time-zone';
+import { parseLocalDateTimeInput, toLocalDateTimeInput, zonedDayKey } from '@/domain/time-zone';
 import { useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
@@ -23,23 +23,31 @@ export type MoveSheetProps = {
 };
 
 /**
- * «Перенести» of a timed lesson that has not begun (93-sync-lessons §2.7.3): the date-time field (the time
- * must be picked; a past one, or the current start, cannot be sent) and «Сохранить время». The sheet's close
- * is the cancel. The students are told about the move by the server; that is said only in a hint.
+ * «Перенести» of a timed lesson that has not begun (93-sync-lessons §2.7.3): the date-time field, opened on
+ * the current start (the time must be picked; a past one, or the current start, cannot be sent) and
+ * «Сохранить время». The sheet's close is the cancel. The students are told about the move by the server;
+ * that is said only in a hint.
  */
 export function MoveSheet({ visible, currentStartsAt, pending, disabled, onClose, onSubmit }: MoveSheetProps) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.lessonBoard;
   const labels = useDateTimeLabels();
-  const [value, setValue] = useState('');
+  // The field opens on the current start, as the site's «Перенести» does: a move by half an hour adjusts it
+  // instead of picking the day and the time again. Unchanged, it cannot be sent (`moveReady`).
+  const current = toLocalDateTimeInput(currentStartsAt, zone);
+  const [value, setValue] = useState(current);
+  const [shown, setShown] = useState(visible);
+  if (visible !== shown) {
+    setShown(visible);
+    if (visible) setValue(current);
+  }
   const ready = moveReady(value, currentStartsAt, undefined, zone);
 
   return (
     <BottomSheet
       visible={visible}
       onClose={onClose}
-      onClosed={() => setValue('')}
       closeLabel={m.common.actions.close}
       title={t.move}
       footer={

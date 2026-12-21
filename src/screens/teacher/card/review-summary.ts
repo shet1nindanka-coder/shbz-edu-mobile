@@ -3,6 +3,7 @@
 // «просрочено на 2 дня» — calendar days in the device zone) and the status boxes (solved of all, red,
 // unmarked). No React — unit-tested in tests/teacher-card.test.ts.
 import type { TeacherHomeworkAssignment } from '@/api/types';
+import { homeworkLabelTopics } from '@/domain/auto-title';
 import { formatInZone } from '@/domain/dates';
 import { homeworkAssignmentLabel } from '@/domain/homework-label';
 import { homeworkDeadlineState, type HomeworkDeadlineTone } from '@/domain/homework-deadline';
@@ -27,7 +28,10 @@ export type ReviewDeadline = {
 export type ReviewSummary = {
   /** «ДЗ 2 · Логарифмические уравнения», or the teacher's own title. */
   title: string;
-  /** All topics and who issued it when: «Логарифмы, Проценты · выдала Анна Петрова 1 дек.». */
+  /**
+   * The topics the title does not name yet (`homeworkLabelTopics`) and who issued it when: «Логарифмы, Проценты ·
+   * выдала Анна Петрова 1 дек.»; «выдали вы 1 дек.» under «ДЗ 2 · Логарифмы».
+   */
   meta: string;
   /** The deadline; null when the homework has none. */
   deadline: ReviewDeadline | null;
@@ -95,7 +99,8 @@ export function reviewSummary(
   const caption = deadline ? [`${t.deadlineLabel} ${deadline.date}`, deadline.relative].filter(Boolean).join(' · ') : m.common.deadline.none;
   return {
     title: homeworkAssignmentLabel(assignment, locale),
-    meta: [assignment.topicTitle, issued ? issuedText(assignment, issued, t) : null].filter(Boolean).join(' · '),
+    // The site's review page passes `homeworkLabelTopics`: the topic is already in «ДЗ N · Тема».
+    meta: [homeworkLabelTopics(assignment), issued ? issuedText(assignment, issued, t) : null].filter(Boolean).join(' · '),
     deadline,
     caption,
     attention: deadline?.tone === 'overdue',

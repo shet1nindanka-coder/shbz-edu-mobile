@@ -26,10 +26,6 @@ const ru = {
   footer: {
     aiRuns: "Запуски ИИ",
     bank: "Номеров в банке"
-  },
-  strip: {
-    // Title of the sheet with the slots of the monitor's availability strip (developer, §3.5.2).
-    slotsTitle: "Проверки доступности"
   }
 };
 
@@ -53,9 +49,6 @@ const en: typeof ru = {
   footer: {
     aiRuns: "AI runs",
     bank: "Problems in the bank"
-  },
-  strip: {
-    slotsTitle: "Availability checks"
   }
 };
 

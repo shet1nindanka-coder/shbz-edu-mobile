@@ -291,8 +291,9 @@ const useStyles = makeStyles((t) => ({
   root: { gap: t.space.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   search: { flex: 1, minWidth: 0 },
-  // Next to the search the button keeps its label; alone it sits at the start of the row.
-  triggerBeside: { flexShrink: 1, maxWidth: '50%' },
+  // Next to the search the button keeps its label and count; the search keeps at least 40 % of the row.
+  // Alone it sits at the start of the row.
+  triggerBeside: { flexShrink: 1, maxWidth: '60%' },
   trigger: { flexShrink: 1 },
   clear: { marginRight: t.space.xxs },
   chips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.space.xs },

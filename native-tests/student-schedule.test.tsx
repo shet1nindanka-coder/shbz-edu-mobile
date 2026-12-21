@@ -3,9 +3,9 @@
 // tab waiting for the teacher's answer, the homework's «Скачать задания» and its photos already sent.
 import { describe, expect, it, jest } from '@jest/globals';
 
-import { byTestId, root, tap, visibleText, visit, wait } from './support/drive';
+import { byTestId, keyOf, root, tap, visibleText, visit, wait } from './support/drive';
 import type { AppHandle } from './support/launch';
-import { all, isHidden, type HostNode } from './support/tree';
+import { all, isHidden, pressables, type HostNode } from './support/tree';
 
 const ILYA = 'ilya@example.com';
 const MARIA = 'maria@example.com';
@@ -67,6 +67,41 @@ describe('the student schedule', () => {
     await tap(app, '#schedule-sheet-signup');
     await wait(app, 3000, 'sign up');
     expect(byTestId(app, 'schedule-sheet-error')).not.toBeNull();
+  });
+
+  it('«Отменить запись» asks first; «Не отменять» brings the lesson\'s sheet back, the confirm frees the seat', async () => {
+    const app = await visit({ as: ILYA, url: '/student/deadlines' });
+    const row = inside(app, 'schedule-mine', 'schedule-lesson-les_open_mine');
+    expect(row).not.toBeNull();
+    await app.rntl.fireEvent.press(row as never);
+    await wait(app, 500, 'open the sheet');
+    expect(await tap(app, '#schedule-sheet-cancel')).toBe(true);
+    await wait(app, 1000, 'the sheet leaves, the dialog takes its place');
+    // One window at a time: the sheet has left before the dialog comes.
+    expect(byTestId(app, 'schedule-lesson-sheet')).toBeNull();
+    expect(byTestId(app, 'schedule-cancel-dialog')).not.toBeNull();
+    expect(await tap(app, 'button:Не отменять')).toBe(true);
+    await wait(app, 1000, 'keep the place');
+    expect(byTestId(app, 'schedule-cancel-dialog')).toBeNull();
+    expect(byTestId(app, 'schedule-lesson-sheet')).not.toBeNull();
+    expect(byTestId(app, 'schedule-sheet-cancel')).not.toBeNull();
+    // Nothing was sent: the student is still on the list.
+    let rows = await call(app, () => app.mock.studentStudy.getSchedule());
+    expect(rows.lessons.find((lesson) => lesson.id === 'les_open_mine')?.enrolled).toBe(true);
+    // This time the confirm: the dialog closes and the sheet does not come back.
+    expect(await tap(app, '#schedule-sheet-cancel')).toBe(true);
+    await wait(app, 1000, 'the dialog again');
+    const confirm = byTestId(app, 'schedule-cancel-dialog');
+    expect(confirm).not.toBeNull();
+    // The confirm button, not the dialog's title «Отменить запись?».
+    const confirmButton = pressables(confirm as HostNode).find((node) => keyOf(node) === 'button:Отменить запись');
+    expect(confirmButton).toBeDefined();
+    await app.rntl.fireEvent.press(confirmButton as never);
+    await wait(app, 3000, 'cancel the sign-up');
+    expect(byTestId(app, 'schedule-cancel-dialog')).toBeNull();
+    expect(byTestId(app, 'schedule-lesson-sheet')).toBeNull();
+    rows = await call(app, () => app.mock.studentStudy.getSchedule());
+    expect(rows.lessons.find((lesson) => lesson.id === 'les_open_mine')?.enrolled).toBe(false);
   });
 
   it('asks to join a lesson that is on; the «урок» tab then waits for the teacher', async () => {

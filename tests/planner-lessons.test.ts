@@ -15,6 +15,7 @@ import {
   lessonAudience,
   lessonChips,
   lessonDateOf,
+  lessonTimeCaption,
 } from "@/screens/planner/lessons/lessons-list-logic";
 import { checkedMemberIds } from "@/screens/planner/lessons/new-lesson-logic";
 
@@ -100,6 +101,19 @@ test("lesson card facts: date, audience, chips", () => {
   assert.equal(isUntimedLesson({ startsAt: null, status: "PLANNED" }), true);
   assert.equal(isUntimedLesson({ startsAt: null, status: "FINISHED" }), false);
   assert.equal(isUntimedLesson({ startsAt: at(18, 10), status: "PLANNED" }), false);
+});
+
+test("lessonTimeCaption: the start, or «время не назначено» for any lesson without one (93-sync-lessons §2.4)", () => {
+  // «Сегодня» shows only the clock; any other section the date and the time.
+  assert.deepEqual(lessonTimeCaption({ startsAt: at(16, 15) }, true), { kind: "clock", at: at(16, 15) });
+  assert.deepEqual(lessonTimeCaption({ startsAt: at(18, 10) }, false), { kind: "dateTime", at: at(18, 10) });
+  // No start — waiting for its time or finished without one: never its creation instant as a start.
+  assert.deepEqual(lessonTimeCaption({ startsAt: null }, false), { kind: "none" });
+  assert.deepEqual(lessonTimeCaption({ startsAt: null }, true), { kind: "none" });
+  // A finished legacy lesson is still grouped by its creation day, and its caption still says it had no time.
+  const finished = lesson({ id: "finished_untimed", status: "FINISHED", createdAt: at(16, 8) });
+  assert.equal(groupLessons([finished], NOW, MSK)[0]?.key, "today");
+  assert.deepEqual(lessonTimeCaption(finished, true), { kind: "none" });
 });
 
 test("hasScheduleAdvanced: only a forward move of the open window asks for a re-read", () => {

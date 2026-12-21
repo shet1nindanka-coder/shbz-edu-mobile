@@ -36,7 +36,7 @@ export type StudentReport = {
  * limit is 5 reports per 5 minutes and two in flight school-wide: a refusal that names a wait
  * (`429 rateLimited`, `503 reportsBusy`) keeps the three report actions disabled until then.
  */
-export function useStudentReport(studentId: string): StudentReport {
+export function useStudentReport(studentId: string, onOpenViewer?: () => void): StudentReport {
   const api = useApi();
   const queryClient = useQueryClient();
   const navigation = useAppNavigation();
@@ -95,12 +95,13 @@ export function useStudentReport(studentId: string): StudentReport {
 
   const open = useCallback(
     (done: { period: ReportPeriod; file: DownloadedFile }) => {
+      onOpenViewer?.();
       navigation.openFiles(
         [{ id: `student-report-${studentId}-${done.period}`, originalName: done.file.fileName, mimeType: 'application/pdf', localUri: done.file.uri }],
         { title: titleOf(done.period) },
       );
     },
-    [navigation, studentId, titleOf],
+    [navigation, onOpenViewer, studentId, titleOf],
   );
 
   const onProgressClosed = useCallback(() => {

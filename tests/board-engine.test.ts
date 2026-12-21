@@ -8,8 +8,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import type { StrokeData, WhiteboardState } from "../src/domain/whiteboard";
-import { BoardEngine, type BoardToast } from "../src/screens/board/board-engine";
+import type { PhotoUpload } from "../src/api/types";
+import type { ImageData, StrokeData, WhiteboardState } from "../src/domain/whiteboard";
+import { BoardEngine, type BoardEngineApi, type BoardToast } from "../src/screens/board/board-engine";
 import { LIVE_STALE_MS, RETRY_MS, type ClientOp } from "../src/screens/board/board-logic";
 import { BOARD_STATE, FakeBoardApi, ManualClock, apiError, openView, settle, strokeItem } from "./board-support";
 
@@ -278,5 +279,71 @@ describe("board engine live strokes", () => {
     engine.cancelDraft(draft);
     await settle();
     assert.equal(api.live[api.live.length - 1].cancel, true);
+  });
+});
+
+describe("board engine duplicate of a picture", () => {
+  const PHOTO: PhotoUpload = { uri: "file:///picked.jpg", name: "photo.jpg", mimeType: "image/jpeg", size: 2048 };
+  const BOX: ImageData = { x: 10, y: 10, w: 200, h: 100 };
+
+  function withUploads() {
+    const fake = new FakeBoardApi();
+    const uploads: { id: string; file: PhotoUpload }[] = [];
+    let reads = 0;
+    let counter = 0;
+    const api: BoardEngineApi = {
+      getBoard: fake.getBoard,
+      applyOps: fake.applyOps,
+      sendLive: fake.sendLive,
+      // The upload of the original never answers: it is still in flight while the copy is made.
+      uploadImage: (input) => {
+        uploads.push({ id: input.id, file: input.file });
+        return new Promise<unknown>(() => undefined);
+      },
+      readImageFile: async () => {
+        reads += 1;
+        throw apiError("boardImageNotFound", 404);
+      },
+    };
+    const engine = new BoardEngine({
+      api,
+      userId: "me",
+      role: "leader",
+      clientId: "cAAAA1",
+      initial: { state: BOARD_STATE, items: [] },
+      timers: new ManualClock(),
+      newId: () => `id${++counter}`,
+    });
+    engine.start();
+    const toasts: BoardToast[] = [];
+    engine.onToast((toast) => toasts.push(toast));
+    return { engine, toasts, uploads, reads: () => reads };
+  }
+
+  it("copies a picture put from this device from the device, without reading it from the server", async () => {
+    const { engine, uploads, reads, toasts } = withUploads();
+    const id = engine.uploadImage(PHOTO, BOX, 0);
+    const original = engine.items.get(id);
+    assert.ok(original);
+    const copies = await engine.cloneItems([original], 24, 0);
+    await settle();
+    assert.equal(copies.length, 1);
+    assert.equal(reads(), 0);
+    assert.deepEqual(toasts, []);
+    assert.deepEqual(
+      uploads.map((upload) => upload.file),
+      [PHOTO, PHOTO],
+    );
+    assert.deepEqual(engine.items.get(copies[0])?.data, { x: 34, y: 34, w: 200, h: 100 });
+  });
+
+  it("reads someone else's picture from the server, and shows a toast when that fails", async () => {
+    const { engine, uploads, reads, toasts } = withUploads();
+    const foreign = { id: "img1", page: 0, kind: "IMAGE" as const, authorId: "teacher", data: BOX, createdAt: "2026-12-21T09:00:00.000Z" };
+    const copies = await engine.cloneItems([foreign], 24, 0);
+    assert.equal(reads(), 1);
+    assert.deepEqual(copies, []);
+    assert.deepEqual(uploads, []);
+    assert.deepEqual(toasts, [{ kind: "generic" }]);
   });
 });

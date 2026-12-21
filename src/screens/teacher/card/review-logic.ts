@@ -197,6 +197,20 @@ export function stableCompletedIds(groups: ReadonlyMap<ReviewGroup, readonly Pic
   return new Set((groups.get('done') ?? []).map((assignment) => assignment.id));
 }
 
+/**
+ * A visit of the student card: the memory of the review groups lives until the teacher leaves (93 §3.7.1 —
+ * focus lost, then regained, starts a new one). The file viewer is not leaving: the site opens a photo in a new
+ * browser tab (`target="_blank"`) and gives a PDF as a download, so its review page stays. `toViewer` records
+ * at the blur whether the card had just asked for the viewer.
+ */
+export type CardVisit = { focused: boolean; n: number; toViewer: boolean };
+
+export function nextCardVisit(visit: CardVisit, focused: boolean, viewerRequested: boolean): CardVisit {
+  if (visit.focused === focused) return visit;
+  if (!focused) return { focused, n: visit.n, toViewer: viewerRequested };
+  return { focused, n: visit.toViewer ? visit.n : visit.n + 1, toViewer: false };
+}
+
 export type ReviewRow =
   | { kind: 'assignment'; key: string; assignment: TeacherHomeworkAssignment }
   | { kind: 'completedToggle'; key: string; count: number; open: boolean };

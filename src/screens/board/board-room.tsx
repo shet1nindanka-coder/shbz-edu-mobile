@@ -272,11 +272,19 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
     if (sized) fitToContent(1);
   }, [fitToContent, page, sized]);
 
+  // The viewer's own zoom stops following (93 §3.8.6; the site calls `stopFollowing()` before every zoom
+  // button and «Показать всё»), or the next view of the followed member would snap it back.
   const zoomBy = (factor: number) => {
+    follow.stop();
     const { width, height } = viewStore.size;
     const current = viewStore.view;
     viewStore.setView(zoomAt(current, width / 2, height / 2, current.scale * factor));
     viewChanged();
+  };
+
+  const fitByViewer = () => {
+    follow.stop();
+    fitToContent();
   };
 
   // The app is in front again: tell the own view (it was not followed while away).
@@ -687,7 +695,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
 
       <View pointerEvents="box-none" style={[styles.topCentre, { top: insets.top + gap + topIslandHeight + gap, ...edges }]}>
         {banner ? <BoardBannerPill text={t.banners[banner]} /> : null}
-        {!banner && followed ? <BoardFollowPill name={followed.name} userId={followed.userId} onStop={() => follow.follow(null)} /> : null}
+        {followed ? <BoardFollowPill name={followed.name} userId={followed.userId} onStop={() => follow.follow(null)} /> : null}
         {showSelection ? (
           <BoardSelectionBar
             count={selected.length}
@@ -711,7 +719,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
             store={viewStore}
             onZoomOut={() => zoomBy(0.8)}
             onZoomIn={() => zoomBy(1.25)}
-            onFit={() => fitToContent()}
+            onFit={fitByViewer}
             grid={grid}
             onGrid={() => setGrid((value) => !value)}
           />
@@ -758,7 +766,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
         store={viewStore}
         onZoomOut={() => zoomBy(0.8)}
         onZoomIn={() => zoomBy(1.25)}
-        onFit={() => fitToContent()}
+        onFit={fitByViewer}
         grid={grid}
         onGrid={() => setGrid((value) => !value)}
       />

@@ -27,7 +27,7 @@ export type PlannerLessonNewScreenProps = ScreenParams['planner.lessonNew'];
  */
 export function PlannerLessonNewScreen({ studentId, kind: kindParam }: PlannerLessonNewScreenProps) {
   const navigation = useAppNavigation();
-  const { dict, m } = useI18n();
+  const { dict } = useI18n();
   const kind = lessonKindOf(kindParam);
 
   const switchKind = (next: LessonKind) =>
@@ -35,10 +35,12 @@ export function PlannerLessonNewScreen({ studentId, kind: kindParam }: PlannerLe
       next === 'open' ? { screen: 'planner.lessonNew', kind: 'open' } : studentId ? { screen: 'planner.lessonNew', studentId } : { screen: 'planner.lessonNew' },
     );
 
+  // The back link names no section: «Новое занятие» is opened from «Занятия», «Расписание», «Обзор» and the
+  // student's card, and back returns to whichever it was (93-sync-lessons §3.7: the opening section). A fixed
+  // «Занятия» would name the wrong one; the generic «Назад» is right from every opener.
   const header = (
     <DetailAppBar
       title={dict.planner.lessonNew.title}
-      backTitle={m.shell.tabs.lessons}
       aside={<LessonKindSwitch kind={kind} onChange={switchKind} />}
       testID="lesson-new-app-bar"
     />

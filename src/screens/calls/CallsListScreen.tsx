@@ -328,7 +328,7 @@ export function CallsListScreen({ studentId }: CallsListScreenProps) {
       search={{
         value: state.q,
         onChange: (q) => setListState((current) => withStudentQuery(current, q)),
-        placeholder: dict.students.scope.searchPlaceholder,
+        placeholder: dict.students.toolbar.searchPlaceholder,
         accessibilityLabel: dict.students.scope.searchAria,
         clearLabel: dict.students.scope.reset,
       }}

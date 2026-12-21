@@ -21,6 +21,8 @@ export type ReviewAssignmentCardProps = ReviewHomeworkProps & {
   aiEditAvailable: boolean;
   onToggle: () => void;
   onCancel: () => void;
+  /** Called right before a homework PDF opens in the file viewer. */
+  onOpenViewer: () => void;
 };
 
 /**
@@ -30,12 +32,12 @@ export type ReviewAssignmentCardProps = ReviewHomeworkProps & {
  * state of the last AI edit is shown folded or not — its poll must not stop when the card is folded. A tap on
  * the head unfolds the review itself (`ReviewHomework`).
  */
-export function ReviewAssignmentCard({ assignment, expanded, highlighted, now, aiEditAvailable, onToggle, onCancel, ...review }: ReviewAssignmentCardProps) {
+export function ReviewAssignmentCard({ assignment, expanded, highlighted, now, aiEditAvailable, onToggle, onCancel, onOpenViewer, ...review }: ReviewAssignmentCardProps) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const summary = reviewSummary(assignment, now, locale, dict, m, zone);
   const aiEdit = useHomeworkAiEdit(assignment.id, assignment.aiEdit);
-  const pdf = useHomeworkPdf(assignment.id, summary.title);
+  const pdf = useHomeworkPdf(assignment.id, summary.title, onOpenViewer);
 
   return (
     <Card selected={highlighted} style={styles.card} testID={`review-assignment-${assignment.id}`}>

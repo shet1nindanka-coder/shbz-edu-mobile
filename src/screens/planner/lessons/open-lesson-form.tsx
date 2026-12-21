@@ -144,14 +144,14 @@ export function OpenLessonForm({ header }: OpenLessonFormProps) {
     </View>
   );
 
+  // A tablet: one panel down to the dock (93-sync-lessons §3.7 — the open kind has no number grid to put
+  // beside the form), the main button pinned as its footer.
   if (theme.tablet) {
     return (
       <Screen testID="lesson-new-open" header={header} scroll={false} maxWidth="full">
         <Panels>
-          <Panel weight={2} contentStyle={styles.fields}>
+          <Panel contentStyle={styles.fields} footer={actions}>
             {who}
-          </Panel>
-          <Panel weight={3} contentStyle={styles.fields} footer={actions}>
             {whenFields}
           </Panel>
         </Panels>

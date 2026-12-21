@@ -19,7 +19,7 @@ export type HomeworkPdf = {
  * 01.12.2026): the tasks and the answers as two separate PDFs in the lesson-handout layout, opened in the
  * app's file viewer (where they can be shared).
  */
-export function useHomeworkPdf(assignmentId: string, label: string): HomeworkPdf {
+export function useHomeworkPdf(assignmentId: string, label: string, onOpenViewer?: () => void): HomeworkPdf {
   const api = useApi();
   const navigation = useAppNavigation();
   const { dict, m } = useI18n();
@@ -37,10 +37,12 @@ export function useHomeworkPdf(assignmentId: string, label: string): HomeworkPdf
       api.teacherStudents
         .downloadHomeworkPdf(assignmentId, part)
         .then(
-          (file) =>
+          (file) => {
+            onOpenViewer?.();
             navigation.openFiles([{ id: `homework-${part}-${assignmentId}`, originalName: file.fileName, mimeType: 'application/pdf', localUri: file.uri }], {
               title: `${label} · ${part === 'answers' ? t.pdfAnswers : t.pdfTasks}`,
-            }),
+            });
+          },
           (failure: unknown) => setError(errorText(failure, m.common.files.downloadFailed)),
         )
         .finally(() => {
@@ -48,7 +50,7 @@ export function useHomeworkPdf(assignmentId: string, label: string): HomeworkPdf
           setPending(null);
         });
     },
-    [api, assignmentId, label, m.common.files.downloadFailed, navigation, t.pdfAnswers, t.pdfTasks],
+    [api, assignmentId, label, m.common.files.downloadFailed, navigation, onOpenViewer, t.pdfAnswers, t.pdfTasks],
   );
 
   return { open, pending, error, dismissError: useCallback(() => setError(null), []) };
