@@ -14,11 +14,12 @@ import type { MobileDictionary } from '@/i18n';
 import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
 
 import { isAssignmentCompleted, numbersToCheck, unmarkedCount } from './review-logic';
+import { shortDateTime } from './short-date';
 
 type ReviewDict = Dictionary['students']['review'];
 
 export type ReviewDeadline = {
-  /** «7 дек., 23:59». */
+  /** «7 дек., 23:59» (the year only outside the current one). */
   date: string;
   /** «через 3 дня» / «просрочено на 2 дня»; null for a completed homework (no countdown needed). */
   relative: string | null;
@@ -90,7 +91,7 @@ export function reviewSummary(
   let deadline: ReviewDeadline | null = null;
   if (assignment.deadlineAt) {
     const state = homeworkDeadlineState(new Date(assignment.deadlineAt), new Date(now), zone, completed);
-    deadline = { date: formatInZone(assignment.deadlineAt, 'dateTime', locale, zone) ?? '', relative: deadlineRelativeText(state, locale, t), tone: state.tone };
+    deadline = { date: shortDateTime(assignment.deadlineAt, now, locale, zone), relative: deadlineRelativeText(state, locale, t), tone: state.tone };
   }
   // «3 дек.» — day numeric + month short in the device zone (93 §2.8.1).
   const issued = formatInZone(assignment.createdAt, 'dayMonthShort', locale, zone);

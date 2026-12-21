@@ -2,12 +2,12 @@ import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
 import type { StudentOverviewDto } from '@/api/types';
-import { formatInZone } from '@/domain/dates';
 import { format, plural, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Card, Chip, ProgressBar, Text } from '@/ui';
 
 import { daysAgoText, overviewHomeworkChip, overviewLessonResult, overviewMistakes, weekBarHeights } from './about-logic';
+import { shortDay } from './short-date';
 
 export type AboutFactsProps = {
   overview: StudentOverviewDto;
@@ -34,7 +34,7 @@ export function AboutFacts({ overview, now, columns }: AboutFactsProps) {
   const mistakes = overviewMistakes(weak.mistakes, t);
   const topicLevels = current.topics.filter((topic) => topic.maxSolvedLevel !== null);
   const bars = weekBarHeights(level.solvedByWeek, WEEK_BAR_MAX);
-  const date = (value: string) => formatInZone(value, 'date', locale, zone) ?? '';
+  const date = (value: string) => shortDay(value, now, locale, zone);
 
   const currentBlock = (
     <Block title={t.current.title} testID="about-current">
@@ -166,8 +166,10 @@ export function AboutFacts({ overview, now, columns }: AboutFactsProps) {
                   styles.bar,
                   {
                     height: bars[index],
-                    backgroundColor: count > 0 ? theme.colors.accentSolid : theme.colors.cardBorder,
-                    opacity: index === level.solvedByWeek.length - 1 ? 1 : 0.55,
+                    // An empty week is a grey stub on the baseline (`cardBorder` is clear in the light palette);
+                    // only the bars of past weeks are dimmed, a dimmed stub would vanish again.
+                    backgroundColor: count > 0 ? theme.colors.accentSolid : theme.colors.line2,
+                    opacity: count > 0 && index < level.solvedByWeek.length - 1 ? 0.55 : 1,
                   },
                 ]}
               />

@@ -25,7 +25,7 @@ export type LessonWhenFieldsProps = {
  */
 export function LessonWhenFields({ value, onChange, disabled = false, testID }: LessonWhenFieldsProps) {
   const styles = useStyles();
-  const { dict, locale, zone } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.lessonCreateForm;
   const dateTimeLabels = useDateTimeLabels();
   return (
@@ -52,7 +52,8 @@ export function LessonWhenFields({ value, onChange, disabled = false, testID }: 
       />
       <TextField
         label={t.titleLabel}
-        placeholder={t.titlePlaceholder}
+        // The site's «Необязательно. Иначе: …» is cut in a one-line field before its example auto-title.
+        placeholder={m.planner.lessonNew.titlePlaceholder}
         value={value.title}
         onChangeText={(title) => onChange({ title })}
         maxLength={META_LIMITS.maxTitleLength}

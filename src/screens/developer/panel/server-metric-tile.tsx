@@ -32,7 +32,8 @@ export function ServerMetricTile({ tile, values, ceiling, sparkLabel, onPress, s
       style={[styles.tile, style]}
       testID={`server-metric-${tile.key}`}
     >
-      <Text variant="small" color="textMuted" numberOfLines={1}>
+      {/* Two lines: a long name («Задержки процесса») wraps in the two-column grid instead of being cut. */}
+      <Text variant="small" color="textMuted" numberOfLines={2}>
         {tile.label}
       </Text>
       <Text variant="miniStat" tabular numberOfLines={1}>

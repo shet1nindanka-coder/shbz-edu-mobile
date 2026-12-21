@@ -1,10 +1,7 @@
-import { View } from 'react-native';
-
 import type { JournalEntry } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
 import { useI18n } from '@/i18n';
-import { makeStyles } from '@/theme';
-import { Chip, ListRow, Text } from '@/ui';
+import { ListRow } from '@/ui';
 
 import { costText, entryActor, entrySectionLabel, entrySubline } from './journal-logic';
 
@@ -19,14 +16,14 @@ export type JournalEntryCardProps = {
 
 /**
  * One row of the journal feed (91-sync-developer C7, 93-sync-developer C3; the site's `JournalEntry`, after
- * GitHub's audit log): the phrase «кто → что», «над чем» (`journalSubline`) and the start of the error under
- * it, the time (device zone) and the cost on the right, a red «ошибка» mark on a failed entry. No avatar
- * (owner decision 08.12.2026). The site's section tag is not drawn — a row carries one caption and one element
- * on the right (docs/design/glass-over-paper.md §1a) — it is spoken and stands in the entry's detail. The row
- * opens every field of the entry — the site's expanded `<details>`.
+ * GitHub's audit log): the phrase «кто → что», «над чем» (`journalSubline`, without a summary that only repeats
+ * the action) and the start of the error under it, the time (device zone) on the right. A row carries one
+ * caption and one element on the right (docs/design/glass-over-paper.md §1 rule 2): a failed entry draws its
+ * caption in red instead of the site's «ошибка» tag (the site colours the error text the same way), and the
+ * cost and the section tag are spoken and stand in the entry's detail. No avatar (owner decision 08.12.2026).
+ * The row opens every field of the entry — the site's expanded `<details>`.
  */
 export function JournalEntryCard({ entry, divider, selected, onOpen }: JournalEntryCardProps) {
-  const styles = useStyles();
   const { dict, locale, zone } = useI18n();
   const t = dict.planner.journal;
   const failed = entry.outcome === 'failed';
@@ -41,31 +38,17 @@ export function JournalEntryCard({ entry, divider, selected, onOpen }: JournalEn
     <ListRow
       title={`${actor} · ${action}`}
       titleLines={2}
-      subtitle={subline || undefined}
+      // A failure without an error text or an object still shows that it failed.
+      subtitle={subline || (failed ? t.failed : undefined)}
       subtitleLines={2}
-      right={
-        <View style={styles.side}>
-          <Text variant="small" color="textMuted" tabular>
-            {time}
-          </Text>
-          {cost ? (
-            <Text variant="small" color="textMuted" tabular>
-              {cost}
-            </Text>
-          ) : null}
-          {failed ? <Chip label={t.failed} tone="red" /> : null}
-        </View>
-      }
+      subtitleTone={failed ? 'attention' : 'muted'}
+      meta={time}
       divider={divider}
       selected={selected}
       onPress={() => onOpen(entry)}
-      // One element for screen readers: everything the eye reads in it.
+      // One element for screen readers: everything the eye reads in it, and what the row leaves to the detail.
       accessibilityLabel={[actor, action, section, failed ? t.failed : null, subline || null, time, cost].filter(Boolean).join('. ')}
       testID={`journal-entry-${entry.id}-open`}
     />
   );
 }
-
-const useStyles = makeStyles((t) => ({
-  side: { alignItems: 'flex-end', gap: t.space.xxxs, flexShrink: 0 },
-}));

@@ -5,7 +5,7 @@ import { zoneOffsetLabel } from '@/domain/time-zone';
 import { format, useI18n } from '@/i18n';
 import { Hint, usePreferences } from '@/providers';
 import { makeStyles } from '@/theme';
-import { ListCard, Segmented, Switch, Text } from '@/ui';
+import { ListCard, Segmented, Switch, Text, useRowInset } from '@/ui';
 
 /**
  * The interface settings (docs/spec/01-shell-auth.md §1.5.1; layout: docs/design/glass-over-paper.md §8):
@@ -17,6 +17,9 @@ import { ListCard, Segmented, Switch, Text } from '@/ui';
  */
 export function InterfaceSection() {
   const styles = useStyles();
+  // On the page the rows are padded like a card; inside a tablet panel, which pads its content, they are not.
+  const inset = useRowInset();
+  const edge = inset === undefined ? null : { marginHorizontal: inset };
   const { dict, zone } = useI18n();
   const t = dict.interface;
   const { preferences, localePending, setLocale, setThemeMode, setHints } = usePreferences();
@@ -24,7 +27,7 @@ export function InterfaceSection() {
   return (
     <View style={styles.block}>
       <ListCard testID="settings-interface">
-        <View style={[styles.row, styles.divider]}>
+        <View style={[styles.row, styles.divider, edge]}>
           <Text variant="bodyStrong" style={styles.label}>
             {t.theme.label}
           </Text>
@@ -42,7 +45,7 @@ export function InterfaceSection() {
             testID="settings-theme"
           />
         </View>
-        <View style={[styles.row, styles.divider]}>
+        <View style={[styles.row, styles.divider, edge]}>
           <Text variant="bodyStrong" style={styles.label}>
             {t.language.label}
           </Text>
@@ -59,7 +62,7 @@ export function InterfaceSection() {
             testID="settings-language"
           />
         </View>
-        <View style={styles.row}>
+        <View style={[styles.row, edge]}>
           <Switch
             trailing
             label={t.hints.label}
@@ -72,7 +75,7 @@ export function InterfaceSection() {
         </View>
       </ListCard>
       <Hint>
-        <Text variant="hint" style={styles.caption} testID="settings-time-zone">
+        <Text variant="hint" style={[styles.caption, inset === undefined ? null : { paddingHorizontal: inset }]} testID="settings-time-zone">
           {format(t.timeZone, { zone: zoneOffsetLabel(zone) })}
         </Text>
       </Hint>

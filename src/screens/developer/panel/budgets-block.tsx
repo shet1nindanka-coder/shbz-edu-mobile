@@ -1,22 +1,23 @@
 import { View } from 'react-native';
 
-import { formatInZone } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
+import { useNowTick } from '@/services/clock';
 import { makeStyles } from '@/theme';
 import { ProgressBar, Text } from '@/ui';
 
-import type { BudgetRow } from './logic';
+import { shortDateTime, type BudgetRow } from './logic';
 
 /**
  * «Дневные бюджеты ИИ» (91-sync-developer C5; the site's first block of «Статус»): the four bucket counters
  * that really decide a refusal — homework checks, lesson submissions, plans (with homework edits) and
  * portraits — a name, «used / limit», a bar and the site's note each. The counter turns red when the
- * budget is used up. When the counters reset is said once, in the device zone. The caller puts the block
+ * budget is used up. When the counters reset is said once, as a short date in the device zone. The caller puts the block
  * into a card or a panel.
  */
 export function BudgetsBlock({ budgets }: { budgets: readonly BudgetRow[] }) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
+  const now = useNowTick(60_000);
   const t = dict.planner.devPanel.status;
   const first = budgets[0];
   if (!first) return null;
@@ -28,7 +29,7 @@ export function BudgetsBlock({ budgets }: { budgets: readonly BudgetRow[] }) {
           {t.budgetsTitle}
         </Text>
         <Text variant="small" color="textMuted" testID="panel-budgets-reset">
-          {format(t.budgetsReset, { time: formatInZone(first.resetAt, 'dateTime', locale, zone) ?? '' })}
+          {format(t.budgetsReset, { time: shortDateTime(first.resetAt, now, locale, zone) })}
         </Text>
       </View>
       {budgets.map((budget) => {

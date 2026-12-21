@@ -3,6 +3,8 @@ import { useAppNavigation } from '@/navigation';
 import { makeStyles } from '@/theme';
 import { ErrorState, Screen } from '@/ui';
 
+import { DetailAppBar } from './DetailAppBar';
+
 export type NotFoundScreenProps = {
   /** Text under the title; default is the site's "page may have been removed" line. */
   description?: string;
@@ -10,14 +12,16 @@ export type NotFoundScreenProps = {
 
 /**
  * Not-found shell (docs/spec/01-shell-auth.md §1.6): the muted 404, a title and one button home. Shown
- * for an unknown route and by any screen whose entity no longer exists (`404` on a detail read).
+ * for an unknown route and by any screen whose entity no longer exists (`404` on a detail read). It
+ * replaces that screen's header too, so it keeps the «‹ Назад» link of a pushed screen (design §5): "back"
+ * returns to where the user came from, or to the role home after a deep link.
  */
 export function NotFoundScreen({ description }: NotFoundScreenProps) {
   const styles = useStyles();
   const { dict } = useI18n();
   const navigation = useAppNavigation();
   return (
-    <Screen scroll={false} contentContainerStyle={styles.center} testID="not-found">
+    <Screen scroll={false} header={<DetailAppBar title="" />} contentContainerStyle={styles.center} testID="not-found">
       <ErrorState
         numeral="404"
         title={dict.shells.notFoundTitle}

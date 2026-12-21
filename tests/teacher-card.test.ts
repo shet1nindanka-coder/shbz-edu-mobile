@@ -68,6 +68,7 @@ import {
   unmarkedCount,
 } from "../src/screens/teacher/card/review-logic";
 import { deadlineRelativeText, issuedText, reviewSummary } from "../src/screens/teacher/card/review-summary";
+import { shortDateTime, shortDay } from "../src/screens/teacher/card/short-date";
 import { keepFirstSeenGroup, rememberGroups } from "../src/domain/stable-list";
 import {
   aiNoteValue,
@@ -636,7 +637,9 @@ describe("review: the head of a homework card", () => {
     assert.ok(summary.meta.startsWith("Логарифмы, Проценты · выдано "));
     assert.equal(summary.deadline?.tone, "soon", "two days or fewer is close");
     assert.equal(summary.deadline?.relative, "через 2 дня");
-    assert.ok(summary.caption.startsWith("Срок "));
+    // A short date (design doc §1a): the list row keeps the countdown on its line.
+    assert.equal(summary.deadline?.date, "18 нояб., 23:59");
+    assert.equal(summary.caption, "Срок 18 нояб., 23:59 · через 2 дня");
     assert.deepEqual(summary.stats, { solved: 1, total: 3, red: 1, unmarked: 1 });
     assert.equal(summary.attention, false);
   });
@@ -703,6 +706,24 @@ describe("review: the head of a homework card", () => {
     assert.equal(done.deadline?.relative, null);
     assert.equal(done.completed, true);
     assert.equal(reviewSummary(assignment("c", { "1": null }), now, "ru", ru, mru, msk).caption, mru.common.deadline.none);
+  });
+});
+
+describe("student card: short dates", () => {
+  const msk = fixedOffsetZone(180);
+  const vvo = fixedOffsetZone(600);
+  // 21 Dec 2026, 12:00 at UTC+3.
+  const now = Date.parse("2026-12-21T09:00:00.000Z");
+
+  it("drops the year inside the current year of the zone and keeps it outside", () => {
+    assert.equal(shortDay("2026-12-13T17:00:00.000Z", now, "ru", msk), "13 дек.");
+    assert.equal(shortDateTime("2026-12-13T17:00:00.000Z", now, "ru", msk), "13 дек., 20:00");
+    assert.equal(shortDateTime("2026-12-13T17:00:00.000Z", now, "en", msk), "13 Dec, 20:00");
+    assert.equal(shortDay("2025-12-30T09:00:00.000Z", now, "ru", msk), "30 дек. 2025");
+    assert.equal(shortDateTime("2027-01-05T17:00:00.000Z", now, "ru", msk), "5 янв. 2027, 20:00");
+    // The year is the zone's: 31 Dec 20:00 in Moscow is already 1 Jan in Vladivostok.
+    assert.equal(shortDay("2026-12-31T17:00:00.000Z", now, "ru", vvo), "1 янв. 2027");
+    assert.equal(shortDay("not a date", now, "ru", msk), "");
   });
 });
 

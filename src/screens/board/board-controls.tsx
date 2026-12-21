@@ -32,7 +32,11 @@ const useStyles = makeStyles((t) => ({
     justifyContent: 'center',
   },
   swatchOn: { borderColor: t.colors.textStrong },
-  dot: { borderRadius: t.radii.full, borderWidth: t.borders.hairline, borderColor: t.colors.line2 },
+  // The ring sits outside the dot (the site's `box-shadow`); in the dark theme it is light, so the black pen
+  // and its widths show on the dark island.
+  ring: { borderRadius: t.radii.full, borderWidth: t.borders.hairline, borderColor: t.colors.line2 },
+  ringDark: { borderWidth: t.borders.interactive, borderColor: t.colors.textMuted },
+  dot: { borderRadius: t.radii.full },
 }));
 
 export function BoardIsland({ children, wrap = false, style }: { children: ReactNode; wrap?: boolean; style?: StyleProp<ViewStyle> }) {
@@ -111,7 +115,9 @@ export function BoardSwatch({
       hitSlop={hitSlopFor(theme.sizes.control.sm, theme.sizes.control.sm)}
       style={[styles.swatch, selected ? styles.swatchOn : null]}
     >
-      <View style={[styles.dot, { width: dot, height: dot, backgroundColor: color, opacity }]} />
+      <View style={[styles.ring, theme.dark ? styles.ringDark : null, { opacity }]}>
+        <View style={[styles.dot, { width: dot, height: dot, backgroundColor: color }]} />
+      </View>
     </PressableScale>
   );
 }

@@ -12,7 +12,7 @@ import { JOURNAL_EXPORT_MAX_ROWS } from '@/domain/journal-export';
 import { format, useI18n } from '@/i18n';
 import { useRefetchOnFocus } from '@/navigation';
 import type { ScreenParams } from '@/navigation';
-import { Hint } from '@/providers';
+import { Hint, useHintsEnabled } from '@/providers';
 import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { shareFile } from '@/services/files';
@@ -72,6 +72,7 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
   const theme = useTheme();
   const api = useApi();
   const { dict, m, locale, zone } = useI18n();
+  const hintsOn = useHintsEnabled();
   const t = dict.planner.journal;
 
   const routeKey = `${outcome ?? ''}|${days ?? ''}|${section ?? ''}|${actor ?? ''}`;
@@ -198,7 +199,8 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
       resetLabel={m.developer.journal.resetFilters}
       doneLabel={dict.students.toolbar.done}
       removeChipLabel={dict.students.toolbar.removeFilter}
-      foundLabel={feed && state.q.trim() ? format(t.found, { n: feed.total }) : null}
+      // «Найдено: 0» would say the empty state's line a second time.
+      foundLabel={feed && state.q.trim() && feed.total > 0 ? format(t.found, { n: feed.total }) : null}
       aside={
         <IconButton
           icon="download"
@@ -265,7 +267,8 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
       <EmptyState
         variant={theme.tablet ? 'plain' : 'panel'}
         title={narrowed ? t.emptyFiltered : t.empty}
-        hint={narrowed ? t.emptyFilteredHint : undefined}
+        // The why of an empty feed is a hint (design doc §1a): with hints off the title alone.
+        hint={narrowed && hintsOn ? t.emptyFilteredHint : undefined}
         action={
           narrowed ? (
             <Button

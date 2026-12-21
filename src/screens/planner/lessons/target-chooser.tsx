@@ -49,10 +49,13 @@ export function TargetChooser({ header, onPick }: TargetChooserProps) {
   });
   const data = targets.data;
   const { refreshing, refresh } = usePullRefresh([targets]);
+  // The width of the solo and open forms of the same screen: the header (title, kind switch, round buttons)
+  // keeps its place when the kind is switched.
+  const column = theme.tablet ? 'full' : undefined;
 
   if (!data) {
     return (
-      <Screen testID="planner-lesson-new-screen" header={header}>
+      <Screen testID="planner-lesson-new-screen" header={header} maxWidth={column}>
         {targets.isError || isWaitingForNetwork(targets) ? (
           <LoadFailure query={targets} testID="lesson-targets-error" />
         ) : (
@@ -67,7 +70,7 @@ export function TargetChooser({ header, onPick }: TargetChooserProps) {
   const showTabs = data.counts.favorites > 0 && !searching;
 
   return (
-    <Screen testID="planner-lesson-new-screen" header={header} onRefresh={refresh} refreshing={refreshing}>
+    <Screen testID="planner-lesson-new-screen" header={header} onRefresh={refresh} refreshing={refreshing} maxWidth={column}>
       {targets.isError ? <Notice tone="error" text={errorText(targets.error, m.common.errors.generic)} testID="lesson-targets-refresh-error" /> : null}
       <TextField
         value={typed}

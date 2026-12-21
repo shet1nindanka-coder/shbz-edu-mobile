@@ -145,7 +145,14 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
         ) : null}
         <View>
           <ListRow title={t.actions.fit} left={icon('maximize')} onPress={run(props.onFit)} />
-          <ListRow title={t.actions.grid} left={icon('gridBoard')} selected={props.grid} onPress={props.onGrid} />
+          {/* As on the site the menu closes, so the grid is seen to come or go; the check says it is on. */}
+          <ListRow
+            title={t.actions.grid}
+            left={icon('gridBoard')}
+            right={props.grid ? <Icon name="check" size={20} color="textStrong" /> : undefined}
+            selected={props.grid}
+            onPress={run(props.onGrid)}
+          />
         </View>
       </View>
     </BottomSheet>

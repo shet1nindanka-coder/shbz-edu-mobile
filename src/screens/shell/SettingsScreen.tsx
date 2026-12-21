@@ -5,7 +5,7 @@ import { plural, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { IS_MOCK_BUILD, useCurrentUser, usePendingWritesCount, useSession } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
-import { Avatar, BottomSheet, Button, Card, Dialog, Icon, ListCard, ListRow, Screen, Text, navIcons } from '@/ui';
+import { Avatar, BottomSheet, Button, Card, Dialog, Icon, ListCard, ListRow, Panel, Panels, Screen, Text, navIcons } from '@/ui';
 
 import { DetailAppBar } from './DetailAppBar';
 import { screenTitle } from './screen-titles';
@@ -58,62 +58,81 @@ export function SettingsScreen() {
   // "Back" leads to the role's first section; the link names it.
   const homeTitle = screenTitle(user.role === 'STUDENT' ? 'student.home' : user.role === 'TEACHER' ? 'teacher.home' : 'content.topics', m.shell.tabs);
   const rowIcon = (name: Parameters<typeof Icon>[0]['name']) => <Icon name={name} size={theme.sizes.icon.md} color="label" />;
+  // A tablet panel pads its content: its rows lie flat, level with the profile above them.
+  const rowInset = theme.tablet ? 0 : undefined;
+
+  // Who is signed in and where to go; then the switches of this device.
+  const account = (
+    <>
+      <Card testID="settings-profile-row">
+        <View style={styles.profile}>
+          <Avatar name={user.name} size={theme.sizes.avatarLg} />
+          <View style={styles.profileText}>
+            <Text variant="cardTitle" numberOfLines={1}>
+              {user.name}
+            </Text>
+            {/* The login and the sign-up date are in the account sheet: the card says who, nothing more. */}
+            <Text variant="small" color="textMuted" numberOfLines={1} testID="settings-role">
+              {dict.roles[user.role].toLocaleLowerCase()}
+            </Text>
+          </View>
+        </View>
+      </Card>
+
+      <ListCard testID="settings-links">
+        {user.role === 'STUDENT' ? (
+          <ListRow
+            title={m.shell.settings.scores}
+            left={rowIcon(navIcons.student.info)}
+            inset={rowInset}
+            chevron
+            onPress={() => navigation.open({ screen: 'student.info' })}
+            testID="settings-student-info"
+          />
+        ) : null}
+        <ListRow title={m.shell.settings.account} left={rowIcon('user')} inset={rowInset} chevron onPress={() => setAccountOpen(true)} testID="settings-account" />
+        {IS_MOCK_BUILD ? (
+          <ListRow title={m.shell.demo.title} left={rowIcon('database')} inset={rowInset} chevron onPress={navigation.openDemoData} testID="settings-demo-data" />
+        ) : null}
+      </ListCard>
+
+      <Button
+        label={signingOut ? m.shell.settings.signingOut : dict.nav.logout}
+        variant="danger"
+        leftIcon="logout"
+        fullWidth
+        loading={signingOut}
+        onPress={requestLogout}
+        testID="settings-logout"
+      />
+    </>
+  );
+  const device = (
+    <>
+      <InterfaceSection />
+      <AppSection />
+    </>
+  );
 
   return (
     <Screen
       testID="settings-screen"
+      scroll={!theme.tablet}
       maxWidth={theme.tablet ? 'full' : undefined}
       header={<DetailAppBar title={m.shell.tabs.profile} backTitle={homeTitle} />}
     >
-      {/* A tablet has two columns: who is signed in and where to go — and the switches. */}
-      <View style={theme.tablet ? styles.columns : styles.column}>
-        <View style={[styles.column, theme.tablet ? styles.half : null]}>
-          <Card testID="settings-profile-row">
-            <View style={styles.profile}>
-              <Avatar name={user.name} size={theme.sizes.avatarLg} />
-              <View style={styles.profileText}>
-                <Text variant="cardTitle" numberOfLines={1}>
-                  {user.name}
-                </Text>
-                {/* The login and the sign-up date are in the account sheet: the card says who, nothing more. */}
-                <Text variant="small" color="textMuted" numberOfLines={1} testID="settings-role">
-                  {dict.roles[user.role].toLocaleLowerCase()}
-                </Text>
-              </View>
-            </View>
-          </Card>
-
-          <ListCard testID="settings-links">
-            {user.role === 'STUDENT' ? (
-              <ListRow
-                title={m.shell.settings.scores}
-                left={rowIcon(navIcons.student.info)}
-                chevron
-                onPress={() => navigation.open({ screen: 'student.info' })}
-                testID="settings-student-info"
-              />
-            ) : null}
-            <ListRow title={m.shell.settings.account} left={rowIcon('user')} chevron onPress={() => setAccountOpen(true)} testID="settings-account" />
-            {IS_MOCK_BUILD ? (
-              <ListRow title={m.shell.demo.title} left={rowIcon('database')} chevron onPress={navigation.openDemoData} testID="settings-demo-data" />
-            ) : null}
-          </ListCard>
-
-          <Button
-            label={signingOut ? m.shell.settings.signingOut : dict.nav.logout}
-            variant="danger"
-            leftIcon="logout"
-            fullWidth
-            loading={signingOut}
-            onPress={requestLogout}
-            testID="settings-logout"
-          />
+      {theme.tablet ? (
+        // A tablet screen is never half empty (design §1.7): two panels down to the dock, each scrolling its own.
+        <Panels>
+          <Panel testID="settings-panel-account">{account}</Panel>
+          <Panel testID="settings-panel-device">{device}</Panel>
+        </Panels>
+      ) : (
+        <View style={styles.column}>
+          {account}
+          {device}
         </View>
-        <View style={[styles.column, theme.tablet ? styles.half : null]}>
-          <InterfaceSection />
-          <AppSection />
-        </View>
-      </View>
+      )}
 
       <BottomSheet
         visible={accountOpen}
@@ -145,8 +164,6 @@ export function SettingsScreen() {
 const useStyles = makeStyles((t) => ({
   profile: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   profileText: { flex: 1, minWidth: 0, gap: t.space.xxxs },
-  forms: { gap: t.space.lg, paddingBottom: t.space.sm },
+  forms: { gap: t.space.xl, paddingBottom: t.space.sm },
   column: { gap: t.space.block },
-  columns: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.lg },
-  half: { flex: 1, minWidth: 0 },
 }));

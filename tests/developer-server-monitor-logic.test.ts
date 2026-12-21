@@ -22,7 +22,7 @@ import {
   formatDuration,
   incidentRows,
   incidentStatus,
-  lastPointTip,
+  lastPoint,
   metricCeiling,
   metricTiles,
   metricValueText,
@@ -182,12 +182,12 @@ test("the last point of a chart: its bucket's start, the clock for the day and a
   const day = { from: "2026-12-20T11:15:00.000Z", to: NOW };
   assert.equal(bucketStart(day, 95, 96), Date.parse("2026-12-21T11:00:00.000Z"));
   const values = Array.from({ length: 96 }, (_, index) => (index === 94 ? 12.4 : null));
-  assert.equal(lastPointTip("cpu", "day", day, values, ru, now, "ru", MOSCOW), "13:45: 12 %");
-  assert.equal(lastPointTip("cpu", "day", day, values, ru, now, "ru", UTC), "10:45: 12 %");
+  assert.deepEqual(lastPoint("cpu", "day", day, values, ru, now, "ru", MOSCOW), { time: "13:45", value: "12 %" });
+  assert.deepEqual(lastPoint("cpu", "day", day, values, ru, now, "ru", UTC), { time: "10:45", value: "12 %" });
   const week = { from: "2026-12-14T11:15:00.000Z", to: NOW };
   const weekValues = [5, ...Array.from({ length: 83 }, () => null)];
-  assert.equal(lastPointTip("disk", "week", week, weekValues, ru, now, "ru", MOSCOW), "14 дек., 14:15: 5 %");
-  assert.equal(lastPointTip("cpu", "day", day, [null], ru, now, "ru", MOSCOW), null);
+  assert.deepEqual(lastPoint("disk", "week", week, weekValues, ru, now, "ru", MOSCOW), { time: "14 дек., 14:15", value: "5 %" });
+  assert.equal(lastPoint("cpu", "day", day, [null], ru, now, "ru", MOSCOW), null);
 });
 
 test("the strip: counts in its spoken label, the checked slots newest first, three axis labels", () => {

@@ -6,7 +6,7 @@ import { useLatched } from '@/screens/teacher/students';
 import { makeStyles } from '@/theme';
 import { BottomSheet, Button, CopyRow, Text } from '@/ui';
 
-import { teacherRowCaption } from './accounts-logic';
+import { teacherLessonsLine } from './accounts-logic';
 
 export type TeacherAction = 'resetPassword' | 'delete';
 
@@ -51,7 +51,7 @@ export function TeacherActionsSheet({ teacher, onClose, onSelect, onClosed }: Te
             testID="teacher-actions-login"
           />
           <Text variant="small" color="textMuted" testID="teacher-actions-lessons">
-            {teacherRowCaption(shown, locale, dict.students, zone)}
+            {teacherLessonsLine(shown, locale, dict.students, zone)}
           </Text>
           <View style={styles.buttons}>
             <Button

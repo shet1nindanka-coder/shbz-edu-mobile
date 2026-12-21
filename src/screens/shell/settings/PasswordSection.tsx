@@ -9,7 +9,7 @@ import { MAX_PASSWORD_LENGTH, passwordProblemText } from '@/domain/password-poli
 import { useI18n } from '@/i18n';
 import { Hint, useSession } from '@/providers';
 import { makeStyles } from '@/theme';
-import { Button, Notice, SectionCard, Text, TextField } from '@/ui';
+import { Button, Notice, SectionCaption, Text, TextField } from '@/ui';
 
 
 type Result = { tone: 'success' | 'error'; text: string } | null;
@@ -81,7 +81,10 @@ export function PasswordSection() {
   };
 
   return (
-    <SectionCard title={t.changePassword}>
+    // A plain block under its caption: the account sheet is already the card (a soft panel on its glass
+    // would not show, leaving the fields indented in nothing).
+    <View style={styles.section}>
+      <SectionCaption style={styles.caption}>{t.changePassword}</SectionCaption>
       <View style={styles.form}>
         {result ? (
           // The notice announces itself (also the success, which a VoiceOver user must hear: iOS has no live
@@ -152,11 +155,14 @@ export function PasswordSection() {
           </Hint>
         </View>
       </View>
-    </SectionCard>
+    </View>
   );
 }
 
 const useStyles = makeStyles((t) => ({
+  section: { gap: t.space.sm },
+  // Level with the field labels: there is no card edge for the caption's inset to follow.
+  caption: { paddingHorizontal: 0 },
   form: { gap: t.space.field },
   wait: { marginTop: t.space.xs },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.space.md },

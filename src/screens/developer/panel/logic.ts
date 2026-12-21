@@ -73,33 +73,43 @@ export type StatTile = {
   key: StatTileKey;
   label: string;
   value: string;
-  /** The site's line under the value. */
+  /** The site's line under the value that carries data («за 30 дней: 98,20 ₽», «42.8 МБ»): always shown. */
   hint?: string;
+  /**
+   * The site's line under the value that only explains the figure («открыты для работы прямо сейчас»): shown
+   * under it only with hints on (docs/design/glass-over-paper.md §1a — a statistic is a figure and its name);
+   * always spoken.
+   */
+  explanation?: string;
   /** Takes the whole row and uses the smaller value size: its value is a date-time, not a counter. */
   wide: boolean;
   /** The value signals a problem (stale checks). */
   attention?: boolean;
 };
 
-/** «Сейчас» and «Платформа» of the Status tab, in the site's order. */
+/**
+ * «Сейчас» and «Платформа» of the Status tab, in the site's order. The last photo retention is a short date
+ * (`shortDateTime`: no year inside the current year of `now`).
+ */
 export function statSections(
   stats: DeveloperPanelStats,
   t: DevPanelDict,
   locale: Locale,
   zone: DisplayZone,
+  now: number,
 ): { now: StatTile[]; platform: StatTile[] } {
   const s = t.status;
   const intl = intlLocaleOf(locale);
   return {
     now: [
-      { key: 'queue', label: s.queue, value: String(stats.queueLength), hint: s.queueHint, wide: false },
-      { key: 'aiQueue', label: s.aiQueue, value: String(stats.aiQueueLength), hint: s.aiQueueHint, wide: false },
-      { key: 'liveLessons', label: s.liveLessons, value: String(stats.liveLessons), hint: s.liveLessonsHint, wide: false },
+      { key: 'queue', label: s.queue, value: String(stats.queueLength), explanation: s.queueHint, wide: false },
+      { key: 'aiQueue', label: s.aiQueue, value: String(stats.aiQueueLength), explanation: s.aiQueueHint, wide: false },
+      { key: 'liveLessons', label: s.liveLessons, value: String(stats.liveLessons), explanation: s.liveLessonsHint, wide: false },
       {
         key: 'staleChecks',
         label: s.staleChecks,
         value: String(stats.staleChecks),
-        hint: stats.staleChecks > 0 ? s.staleChecksHint : s.staleChecksNone,
+        explanation: stats.staleChecks > 0 ? s.staleChecksHint : s.staleChecksNone,
         wide: false,
         attention: stats.staleChecks > 0,
       },
@@ -119,7 +129,7 @@ export function statSections(
       {
         key: 'lastRetention',
         label: s.lastRetention,
-        value: formatInZone(stats.lastRetentionAt, 'dateTime', locale, zone) ?? t.retentionNever,
+        value: (stats.lastRetentionAt ? shortDateTime(stats.lastRetentionAt, now, locale, zone) : '') || t.retentionNever,
         wide: true,
       },
     ],

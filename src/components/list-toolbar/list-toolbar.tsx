@@ -75,23 +75,39 @@ export function ListToolbar({
   testID,
 }: ListToolbarProps) {
   const styles = useStyles();
+  const theme = useTheme();
   const { m } = useI18n();
   const [open, setOpen] = useState(false);
+  // A phone has no room for the search, the button with its count and a trailing action in one row: the
+  // search shrank until its placeholder was cut mid-letter. It takes a row of its own, as the site's search
+  // pill does on a phone; the button and the action share the next one.
+  const stacked = Boolean(search && aside) && !theme.tablet;
 
   return (
     <View style={styles.root} testID={testID}>
-      <View style={styles.row}>
-        {search ? <DebouncedSearch search={search} testID={`${testID}-search`} /> : null}
-        <Button
-          label={count === null ? triggerLabel : `${triggerLabel} · ${count}`}
-          variant="outline"
-          leftIcon="sliders"
+      <View style={[styles.row, stacked ? styles.rowStacked : null]}>
+        {search ? <DebouncedSearch search={search} wide={stacked} testID={`${testID}-search`} /> : null}
+        {/* The site's `.shbz-list-trigger`: only the label gives way to an ellipsis — the icon and the count
+            stay («★ Избранные и… 10»), and beside the search it takes at most half the row. */}
+        <PressableScale
+          accessibilityRole="button"
           accessibilityLabel={`${panelTitle}: ${triggerLabel}${count === null ? '' : `, ${count}`}`}
           onPress={() => setOpen(true)}
-          style={search ? styles.triggerBeside : styles.trigger}
+          style={[styles.triggerButton, search && !stacked ? styles.triggerBeside : styles.trigger]}
+          pressedStyle={styles.triggerPressed}
           testID={`${testID}-open`}
-        />
-        {aside}
+        >
+          <Icon name="sliders" size={theme.sizes.icon.md} color="textStrong" />
+          <Text variant="button" numberOfLines={1} style={styles.triggerLabel}>
+            {triggerLabel}
+          </Text>
+          {count === null ? null : (
+            <Text variant="button" color="kicker" tabular style={styles.triggerCount}>
+              {count}
+            </Text>
+          )}
+        </PressableScale>
+        {aside ? <View style={[styles.aside, stacked ? styles.asideEnd : null]}>{aside}</View> : null}
       </View>
 
       {chips.length > 0 || foundLabel ? (
@@ -162,7 +178,7 @@ export function ListToolbar({
 }
 
 /** The search field: sends the text once typing rests, at once from the search key or the clear button. */
-function DebouncedSearch({ search, testID }: { search: ListToolbarSearch; testID: string }) {
+function DebouncedSearch({ search, wide, testID }: { search: ListToolbarSearch; wide: boolean; testID: string }) {
   const styles = useStyles();
   const theme = useTheme();
   const [text, setText] = useState(search.value);
@@ -183,7 +199,7 @@ function DebouncedSearch({ search, testID }: { search: ListToolbarSearch; testID
   }, [text, seen]);
 
   return (
-    <View style={styles.search}>
+    <View style={[styles.search, wide ? styles.searchWide : null]}>
       <TextField
         value={text}
         onChangeText={setText}
@@ -290,11 +306,31 @@ function RemovableChip({
 const useStyles = makeStyles((t) => ({
   root: { gap: t.space.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
+  rowStacked: { flexWrap: 'wrap' },
   search: { flex: 1, minWidth: 0 },
-  // Next to the search the button keeps its label and count; the search keeps at least 40 % of the row.
-  // Alone it sits at the start of the row.
-  triggerBeside: { flexShrink: 1, maxWidth: '60%' },
+  searchWide: { flexBasis: '100%' },
+  // The outline button's own look (`Button variant="outline"`), drawn here so that the label alone shrinks.
+  triggerButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: t.space.xs,
+    minHeight: t.sizes.button,
+    paddingHorizontal: t.space.md,
+    borderRadius: t.radii.md,
+    borderWidth: t.borders.interactive,
+    borderColor: t.colors.line2,
+    backgroundColor: t.colors.cardBg,
+  },
+  triggerPressed: { borderColor: t.colors.outlineHover },
+  triggerLabel: { flexShrink: 1, minWidth: 0 },
+  triggerCount: { flexShrink: 0 },
+  // Next to the search the button takes at most half the row, as on the site; alone it sits at the start
+  // of the row.
+  triggerBeside: { flexShrink: 1, maxWidth: '50%' },
   trigger: { flexShrink: 1 },
+  aside: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
+  // Stacked under the search, the action keeps to the right edge of the row.
+  asideEnd: { marginLeft: 'auto' },
   clear: { marginRight: t.space.xxs },
   chips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.space.xs },
   chip: {

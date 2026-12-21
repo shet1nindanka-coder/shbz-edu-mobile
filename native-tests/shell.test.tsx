@@ -69,9 +69,14 @@ describe('login', () => {
     await typeTestId(app, 'password-input', 'student123');
     await pressTestId(app, 'login-submit');
     checkScreen(app, 'login: lockout');
-    expect(hasTestId(app, 'login-wait')).toBe(true);
+    // The notice counts the wait down in its own text: no second «Повторить можно через…» line.
+    expect(hasTestId(app, 'login-error')).toBe(true);
+    expect(hasTestId(app, 'login-wait')).toBe(false);
+    expect(visibleText(app)).toContain('через 7 минут');
     await app.advance(61_000);
     checkScreen(app, 'login: lockout a minute later');
+    // The notice counts the minutes still left: six a minute later.
+    expect(visibleText(app)).toContain('через 6 минут');
   });
 
   it.each([

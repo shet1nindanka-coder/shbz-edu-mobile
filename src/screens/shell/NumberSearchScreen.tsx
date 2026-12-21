@@ -145,13 +145,14 @@ export function numberSearchErrorText(failure: unknown, notFound: string): strin
 }
 
 const useStyles = makeStyles((t) => ({
-  layer: { flex: 1 },
+  // The gutter sits on the layer: `width: '100%'` with a margin on the panel itself overflowed the window
+  // (the panel ran edge to edge on a phone). The backdrop is absolute, so it still covers the whole layer.
+  layer: { flex: 1, paddingHorizontal: t.space.gutter },
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: t.colors.overlay },
   panel: {
     alignSelf: 'center',
     width: '100%',
     maxWidth: t.sizes.dialogMaxWidth + t.space.gutter * 2,
-    marginHorizontal: t.space.gutter,
     padding: t.space.md,
     gap: t.space.sm,
     borderRadius: t.radii.xl,

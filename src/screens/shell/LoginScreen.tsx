@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { View, type TextInputInstance } from 'react-native';
 
 import { isApiError, isRateLimited, qk, useApi } from '@/api';
-import { useDurationLock, useWaitText } from '@/components/retry-wait';
+import { useDurationLock } from '@/components/retry-wait';
 import { MAX_PASSWORD_LENGTH } from '@/domain/password-policy';
 import { MAX_LOGIN_LENGTH } from '@/domain/text';
 import { validateLoginInput } from '@/domain/account-validation';
@@ -50,7 +50,6 @@ export function LoginScreen() {
   const styles = useStyles();
   const api = useApi();
   const { locale, dict, m } = useI18n();
-  const waitText = useWaitText();
   const { preferences, localePending, setLocale } = usePreferences();
   const { signIn, notice, tokenNotRemoved, dismissNotice, dismissTokenNotice } = useSession();
   const navigation = useAppNavigation();
@@ -123,9 +122,16 @@ export function LoginScreen() {
   };
 
   const personas = getDemoPersonas();
-  const error = failure
-    ? loginFailureText(failure, locale, { login: dict.login, network: m.common.errors.network, generic: m.common.errors.generic })
+  const texts = { login: dict.login, network: m.common.errors.network, generic: m.common.errors.generic };
+  // A timed refusal says the wait once, in its own words, and counts down in them (the site's text, minutes
+  // only); it goes away with the wait — or with the login it was about. Screen readers hear the text as it
+  // came, not every minute of the countdown.
+  const timed = failure?.code === 'rateLimited' && failure.minutes !== undefined;
+  const shownFailure = timed && !locked ? null : failure;
+  const error = shownFailure
+    ? loginFailureText(timed ? { ...shownFailure, minutes: Math.max(1, Math.ceil(waitSeconds / 60)) } : shownFailure, locale, texts)
     : null;
+  const errorAnnouncement = failure && timed ? loginFailureText(failure, locale, texts) : undefined;
 
   return (
     <Screen testID="login-screen" dock={false} contentContainerStyle={styles.page}>
@@ -201,16 +207,9 @@ export function LoginScreen() {
               testID="password-input"
             />
             {error ? (
-              // The notice announces itself (live region on Android, `useAnnounce` on iOS); the countdown
-              // under it must not be spoken at every tick.
-              <View>
-                <Notice tone="error" text={error} testID="login-error" />
-                {locked ? (
-                  <Text variant="caption" color="textMuted" style={styles.wait} testID="login-wait">
-                    {waitText.retryIn(waitSeconds)}
-                  </Text>
-                ) : null}
-              </View>
+              // The notice announces itself (live region on Android, `useAnnounce` on iOS); a counting one says
+              // its first text only.
+              <Notice tone="error" text={error} announcement={errorAnnouncement} testID="login-error" />
             ) : null}
             <Button
               label={pending ? dict.login.submitting : dict.login.submit}
@@ -291,7 +290,6 @@ const useStyles = makeStyles((t) => ({
   titles: { gap: t.space.xxs, marginTop: t.space.md },
   notice: {},
   form: { gap: t.space.lg },
-  wait: { marginTop: t.space.xs },
   help: {},
   demo: {},
   demoHeader: {

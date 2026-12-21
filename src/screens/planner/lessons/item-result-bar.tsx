@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { View, useWindowDimensions } from 'react-native';
 
 import type { LessonBoardItem, LessonItemResult } from '@/api/types';
@@ -19,8 +20,14 @@ export type ItemResultBarProps = {
   participantId: string;
 };
 
-/** Window width from which half of the screen (the student's panel) holds the four options in one row. */
-const ONE_ROW_MIN_WINDOW = 1024;
+/**
+ * Width of the bar from which the four options stand in one row with every label on one line («с ошибками»,
+ * «with mistakes»): the student's panel of a landscape tablet. The panel of a 1024-pt portrait window is
+ * narrower and wraps «с ошибками» in a quarter of it.
+ */
+const ONE_ROW_MIN_WIDTH = 520;
+/** Before the bar is measured: the window from which the student's panel is usually that wide. */
+const ONE_ROW_MIN_WINDOW = 1180;
 
 /**
  * «Итог занятия» of the picked number (docs/spec/05-teacher-lessons-plans.md §1.3 "Result toggle"; layout:
@@ -36,9 +43,16 @@ export function ItemResultBar({ item, disabled, waitSeconds, onResult, participa
   const { dict, m } = useI18n();
   const results = dict.students.lessonResult;
   const numberSign = format(dict.planner.common.numberSign, { n: item.number });
+  const [oneRow, setOneRow] = useState(() => theme.tablet && window.width >= ONE_ROW_MIN_WINDOW);
 
   return (
-    <View style={styles.bar}>
+    <View
+      style={styles.bar}
+      onLayout={(event) => {
+        const next = event.nativeEvent.layout.width >= ONE_ROW_MIN_WIDTH;
+        if (next !== oneRow) setOneRow(next);
+      }}
+    >
       <StatusOptionGroup
         // The same group serves every number: the number tells its options apart out of context.
         accessibilityLabel={format(m.planner.lessonBoard.resultGroupAria, { number: numberSign })}
@@ -51,8 +65,8 @@ export function ItemResultBar({ item, disabled, waitSeconds, onResult, participa
         value={item.result}
         onChange={onResult}
         // One row where the four labels of the site («с ошибками») fit — the panel of a landscape tablet;
-        // a 2 × 2 grid in a phone sheet and in a narrow panel.
-        columns={theme.tablet && window.width >= ONE_ROW_MIN_WINDOW ? 4 : 2}
+        // a 2 × 2 grid in a phone sheet and in a narrower panel.
+        columns={oneRow ? 4 : 2}
         disabled={disabled}
         testID={`lesson-item-result-${item.id}`}
       />

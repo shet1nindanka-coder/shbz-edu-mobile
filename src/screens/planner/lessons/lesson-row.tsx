@@ -21,12 +21,12 @@ export type LessonRowProps = {
 
 /**
  * One lesson of the list (docs/spec/05-teacher-lessons-plans.md §1.1 item 4, 93-sync-lessons §2.4; layout:
- * docs/design/glass-over-paper.md §1 rules 2 – 3, §1a): the title, ONE caption — when and for whom («17 нояб.,
- * 12:00 · Илья Смирнов», an open lesson: «записано 3»; «время не назначено» in the attention colour) — and one
- * mark on the right, only when there is something to notice: the count of failed plans in
- * red, «Идёт» for the lesson that is going on, a spinner while the AI still selects. The words behind the
- * marks («ошибок: 2», «подбор идёт 1 / 3») are the row's accessible name. The whole row is pressed; the
- * lesson's actions live on its board.
+ * docs/design/glass-over-paper.md §1 rules 2 – 3, §1a): the title, ONE caption — when («17 нояб., 12:00»;
+ * «время не назначено» in the attention colour) — and one element on the right: a mark when there is
+ * something to notice — the count of failed plans in red, «Идёт» for the lesson that is going on, a spinner
+ * while the AI still selects — else for whom, in grey («Илья Смирнов», an open lesson: «записано 3»). The words
+ * behind the marks («ошибок: 2», «подбор идёт 1 / 3») and the audience a mark hides are the row's accessible
+ * name. The whole row is pressed; the lesson's actions live on its board.
  */
 export function LessonRow({ lesson, today, now, selected = false, divider, onPress }: LessonRowProps) {
   const { dict, m, locale, zone } = useI18n();
@@ -45,7 +45,8 @@ export function LessonRow({ lesson, today, now, selected = false, divider, onPre
       : time.kind === 'clock'
         ? formatClockTime(time.at, locale, zone)
         : rowDateTime(time.at, now, locale, zone);
-  const caption = accessibilityLabelOf([when, lessonAudience(lesson, m.planner.lessonsList.signedUp)], ' · ');
+  // One fact per line (§1a): the caption is the time; for whom stands on the right when no mark takes it.
+  const audience = lessonAudience(lesson, m.planner.lessonsList.signedUp);
   // The site's chip tooltip stays with the count for a screen reader.
   const errors = chips.errors !== null ? accessibilityLabelOf([format(common.errorsCount, { n: chips.errors }), common.errorsCountLessonHint]) : null;
   const selecting = chips.selecting ? format(dict.planner.lessonsList.selectionInProgress, chips.selecting) : null;
@@ -63,17 +64,19 @@ export function LessonRow({ lesson, today, now, selected = false, divider, onPre
   return (
     <ListRow
       title={lesson.title}
-      // «Математика, суббота 18:00»: a long own title gets a second line.
-      titleLines={2}
-      subtitle={caption}
+      // «Индивидуальное · Логарифмические уравнения» next to the student's name: the topic may take a third line.
+      titleLines={3}
+      subtitle={when}
       subtitleTone={untimed ? 'attention' : undefined}
       right={right}
+      meta={audience ?? undefined}
       selected={selected}
       divider={divider}
       onPress={() => onPress(lesson)}
       accessibilityLabel={accessibilityLabelOf([
         format(m.planner.lessonsList.openLesson, { title: lesson.title }),
-        caption,
+        when,
+        audience,
         untimed ? dict.planner.lessonsList.assignTime : null,
         active,
         selecting,

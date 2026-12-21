@@ -19,6 +19,7 @@ import {
   canSubmitAccountForm,
   hasAccountFilters,
   initialAccountList,
+  teacherLessonsLine,
   teacherRowCaption,
   toAccountListQuery,
   withChoice,
@@ -278,15 +279,24 @@ describe("the «что показано» sheet", () => {
 });
 
 describe("teacher row caption", () => {
-  it("counts the lessons and names the next one in the display zone", () => {
+  it("is one fact: the next lesson in the display zone, without the lesson count", () => {
     assert.equal(
       teacherRowCaption({ lessonCount: 1, nextLessonAt: "2026-12-05T15:00:00.000Z" }, "en", en, UTC),
-      `1 lesson · ${en.directory.nextLesson.replace("{date}", "5 Dec, 15:00")}`,
+      en.directory.nextLesson.replace("{date}", "5 Dec, 15:00"),
     );
   });
 
-  it("says «Без занятий» for a teacher without lessons", () => {
+  it("says «Без занятий» for a teacher without lessons, nothing when all his lessons are behind", () => {
     assert.equal(teacherRowCaption({ lessonCount: 0, nextLessonAt: null }, "ru", ru, MOSCOW), "Без занятий");
+    assert.equal(teacherRowCaption({ lessonCount: 12, nextLessonAt: null }, "ru", ru, MOSCOW), "");
+  });
+
+  it("the sheet's line counts the lessons and names the next one", () => {
+    assert.equal(
+      teacherLessonsLine({ lessonCount: 1, nextLessonAt: "2026-12-05T15:00:00.000Z" }, "en", en, UTC),
+      `1 lesson · ${en.directory.nextLesson.replace("{date}", "5 Dec, 15:00")}`,
+    );
+    assert.equal(teacherLessonsLine({ lessonCount: 0, nextLessonAt: null }, "ru", ru, MOSCOW), "Без занятий");
   });
 });
 

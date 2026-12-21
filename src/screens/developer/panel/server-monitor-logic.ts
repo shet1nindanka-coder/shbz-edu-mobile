@@ -211,8 +211,12 @@ export function pointTime(at: number, period: MonitorPeriod, now: number, locale
   return period === 'day' ? (formatInZone(iso, 'time', locale, zone) ?? '') : shortDateTime(iso, now, locale, zone);
 }
 
-/** «14:15: 12 %» — the last bucket of a metric, shown in its sheet instead of the site's hover tip. */
-export function lastPointTip(
+/**
+ * The last bucket of a metric, shown in its sheet instead of the site's hover tip «{time}: {value}»: its time
+ * (the clock for the day, a short date-time for the week) and its value apart — «14:15: 12 %» read as a clock
+ * on the pair's value side.
+ */
+export function lastPoint(
   key: ServerMetricKey,
   period: MonitorPeriod,
   view: Pick<ServerMonitorPeriodDto, 'from' | 'to'>,
@@ -221,11 +225,11 @@ export function lastPointTip(
   now: number,
   locale: Locale,
   zone: DisplayZone,
-): string | null {
+): { time: string; value: string } | null {
   const summary = seriesSummary(values);
   if (!summary) return null;
   const at = bucketStart(view, summary.lastIndex, values.length);
-  return format(t.sparkTip, { time: pointTime(at, period, now, locale, zone), value: metricValueText(key, summary.last, t, locale) });
+  return { time: pointTime(at, period, now, locale, zone), value: metricValueText(key, summary.last, t, locale) };
 }
 
 // ───────────────────────────── availability ─────────────────────────────

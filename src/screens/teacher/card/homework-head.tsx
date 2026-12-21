@@ -24,7 +24,8 @@ export function HomeworkStats({ stats, testID }: { stats: ReviewSummary['stats']
   const boxes = [
     { key: 'solved', label: t.statusSolved, value: `${stats.solved}/${stats.total}`, color: theme.colors.greenSolid },
     { key: 'red', label: t.statusRed, value: String(stats.red), color: theme.colors.redSolid },
-    { key: 'unmarked', label: t.statusUnmarked, value: String(stats.unmarked), color: theme.colors.cardBorder },
+    // A neutral grey, as the site's muted dot: `cardBorder` is clear in the light palette, so the dot vanished.
+    { key: 'unmarked', label: t.statusUnmarked, value: String(stats.unmarked), color: theme.status.neutral.solid },
   ];
   return (
     <View
@@ -58,7 +59,9 @@ export function HomeworkDeadline({ summary, testID }: { summary: ReviewSummary; 
       </Text>
     );
   }
-  const tone = deadline.tone === 'overdue' ? 'redText' : deadline.tone === 'soon' ? 'yellowText' : 'textMuted';
+  // Red only when it is overdue (the attention case). The site's yellow «soon» is not one of the sanctioned
+  // colour exceptions (94 R25: yellow outside number statuses is the student's urgent deadline only).
+  const tone = deadline.tone === 'overdue' ? 'redText' : 'textMuted';
   return (
     <Text variant="small" color="textMuted" style={styles.deadline} testID={testID}>
       {`${t.deadlineLabel} `}

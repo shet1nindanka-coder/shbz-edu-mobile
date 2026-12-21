@@ -4,7 +4,7 @@ import type { StatsLiveLesson } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
 import { useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { BottomSheet, Chip, Icon, ListCard, ListRow, Text, TextButton } from '@/ui';
+import { BottomSheet, Icon, ListCard, ListRow, Text, TextButton } from '@/ui';
 
 import { trendView, type PulseCardView } from '../logic';
 import { TREND_COLOR } from './pulse-card';
@@ -59,7 +59,10 @@ export function PulseSheet({ card, onClose, onNewcomers, onLesson, onClosed }: P
           ) : null}
           {card.live ? (
             <View style={styles.live}>
-              <Chip label={card.live} tone="green" style={styles.chip} testID="stats-pulse-live" />
+              {/* A neutral count over the list, not a coloured label (94 R25: no green outside the «up» trend). */}
+              <Text variant="smallBold" color="label" testID="stats-pulse-live">
+                {card.live}
+              </Text>
               <ListCard>
                 {card.liveLessons.map((lesson, index) => (
                   <ListRow
@@ -89,5 +92,4 @@ const useStyles = makeStyles((t) => ({
   trendText: { flex: 1 },
   link: { alignSelf: 'flex-start' },
   live: { gap: t.space.xs },
-  chip: { alignSelf: 'flex-start' },
 }));

@@ -250,7 +250,9 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
 
   return children({
     title: label,
-    subtitle: assignment ? (homeworkLabelTopics(assignment) ?? dict.student.homeworks.kicker) : undefined,
+    // Only the topics line when it adds something: the site's fallback kicker «Домашние задания» repeated the
+    // back link (phone) and the section title (tablet) — design §1 rule 4.
+    subtitle: assignment ? (homeworkLabelTopics(assignment) ?? undefined) : undefined,
     action:
       assignment && !gone ? (
         <View style={styles.actions}>

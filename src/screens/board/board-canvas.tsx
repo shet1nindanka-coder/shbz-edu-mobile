@@ -30,7 +30,8 @@ import { boardTextHasMath } from '@/domain/whiteboard-text';
 import { Text } from '@/ui';
 
 import type { BoardEngine } from './board-engine';
-import { CONDITION_CARD_WIDTH, GRID_STEP, TEXT_MAX_WIDTH, boardTextWidth, type PageItems } from './board-logic';
+import { CONDITION_CARD_WIDTH, GRID_STEP, TEXT_MAX_WIDTH, type PageItems } from './board-logic';
+import { boardTextWidth } from './board-text-width';
 import {
   BOARD_CARD_EDGE,
   BOARD_CARD_TEXT,

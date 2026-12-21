@@ -7,7 +7,7 @@ import type { AiProfileRequest } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { Hint, useHintsEnabled } from '@/providers';
 import { makeStyles } from '@/theme';
-import { Card, Select, Text, TextField } from '@/ui';
+import { Card, Select, Text, TextArea } from '@/ui';
 
 import { aiNoteValue, speedOptions } from './about-logic';
 
@@ -99,7 +99,9 @@ export function AboutProfileEditor({ studentId, speed, aiNote }: AboutProfileEdi
           }}
           testID="about-profile-speed"
         />
-        <TextField
+        {/* Multi-line, so a note of up to 300 characters (and the placeholder) is read whole on a phone; the
+            return key still ends it and saves, as the site's one-line field. */}
+        <TextArea
           label={t.aiNote}
           value={note}
           placeholder={t.aiNotePlaceholder}
@@ -109,6 +111,7 @@ export function AboutProfileEditor({ studentId, speed, aiNote }: AboutProfileEdi
             if (note !== lastSavedNote.current) send(currentSpeed, note);
           }}
           returnKeyType="done"
+          submitBehavior="blurAndSubmit"
           testID="about-profile-note"
         />
         <Text

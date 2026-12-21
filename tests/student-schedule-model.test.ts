@@ -24,6 +24,7 @@ import {
   monthOfDayKey,
   nearestEventDay,
   relativeDay,
+  rowBadge,
   shiftScheduleMonth,
   splitStudentSchedule,
   teachersLine,
@@ -111,6 +112,16 @@ describe("a lesson row", () => {
     assert.equal(lessonBadge({ status: "PLANNED", enrolled: false, isOpen: true, signup: "requested" }), "requestedBadge");
     assert.equal(lessonBadge({ status: "PLANNED", enrolled: false, isOpen: true, signup: "declined" }), "declinedBadge");
     assert.equal(lessonBadge({ status: "PLANNED", enrolled: false, isOpen: true, signup: "request" }), "requestBadge");
+  });
+
+  it("leaves the student's own state off the row: only a state that needs attention stays", () => {
+    assert.equal(rowBadge(lesson({ id: "c", enrolled: true, signup: "enrolled" })), null);
+    assert.equal(rowBadge(lesson({ id: "d", enrolled: true, isOpen: false, signup: null })), null);
+    assert.equal(rowBadge(lesson({ id: "a", status: "ACTIVE", enrolled: true, signup: "locked" })), "statusActive");
+    assert.equal(rowBadge(lesson({ id: "b", status: "FINISHED", enrolled: true, signup: "closed" })), "statusFinished");
+    assert.equal(rowBadge(lesson({ id: "e", signup: "full" })), "fullBadge");
+    assert.equal(rowBadge({ status: "PLANNED", enrolled: false, isOpen: true, signup: "requested" }), "requestedBadge");
+    assert.equal(rowBadge(lesson({ id: "f", signup: "available" })), null);
   });
 
   it("paints only the site's green labels green", () => {

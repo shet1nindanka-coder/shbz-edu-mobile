@@ -9,6 +9,7 @@ import { describe, it } from "node:test";
 import { ApiError } from "../src/api/errors";
 import { MINUTE_MS } from "../src/domain/moscow-time";
 import { whiteboardWindow } from "../src/domain/whiteboard";
+import { WHITEBOARD_NETWORK_CHECK_MS } from "../src/mock/rules/board";
 import { ID, LIVE, LOGIN, as, boardMock, flush, lastPresence, record, strokeOp } from "./mock-board-support";
 
 async function rejectsWith(promise: Promise<unknown>, code: string, status?: number): Promise<void> {
@@ -150,6 +151,33 @@ describe("board stream: the handshake", () => {
     await flush();
     assert.equal(again.states.at(-1)?.status, "open");
     for (const recorder of [anna, artem, again]) recorder.unsubscribe();
+  });
+
+  it("an open stream drops within a second of going offline and comes back after the flat 5 s", async () => {
+    const mock = boardMock();
+    await as(mock, LOGIN.anna);
+    const anna = record(mock, LIVE, "c_anna");
+    await flush();
+    assert.equal(anna.states.at(-1)?.status, "open");
+    mock.setOnline(false);
+    mock.clock.advance(WHITEBOARD_NETWORK_CHECK_MS);
+    await flush();
+    const dropped = anna.states.at(-1);
+    assert.ok(dropped && dropped.status === "refused");
+    assert.equal(dropped.code, "serviceUnavailable");
+    // The server forgot the connection and the presence.
+    assert.deepEqual(mock.ctx.board.members(LIVE), []);
+    // Still offline at the retry: refused again.
+    mock.clock.advance(5000);
+    await flush();
+    assert.equal(anna.states.at(-1)?.status, "refused");
+    mock.setOnline(true);
+    mock.clock.advance(5000);
+    await flush();
+    assert.equal(anna.states.at(-1)?.status, "open");
+    assert.equal(anna.of("connected").length, 2);
+    assert.deepEqual(lastPresence(anna), ["c_anna"]);
+    anna.unsubscribe();
   });
 
   it("offline, a forced error and the connect limit are refused and retried after 5 s", async () => {

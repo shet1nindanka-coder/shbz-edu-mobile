@@ -122,8 +122,10 @@ test("formatDateTime renders Russian date and time output", () => {
 
 test("formatFileSize formats bytes, KB, and MB", () => {
   assert.equal(formatFileSize(512), "512 Б");
-  assert.equal(formatFileSize(1536), "1.5 КБ");
-  assert.equal(formatFileSize(3 * 1024 * 1024), "3.0 МБ");
+  assert.equal(formatFileSize(1536), "1,5 КБ");
+  assert.equal(formatFileSize(3 * 1024 * 1024), "3,0 МБ");
+  assert.equal(formatFileSize(1536, "en"), "1.5 KB");
+  assert.equal(formatFileSize(3 * 1024 * 1024, "en"), "3.0 MB");
 });
 
 test("completionPercent returns rounded percentages and handles zero totals", () => {

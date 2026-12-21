@@ -17,9 +17,10 @@ export type TeacherRowProps = {
 };
 
 /**
- * A teacher of «Учителя» (93-sync-developer §3.5.1): the name, the one label that needs attention
- * («ведёт занятие сейчас» green, «ничего за период» yellow) and, on the right, the figure the list is sorted
- * by. The row opens the sheet with all six figures.
+ * A teacher of «Учителя» (93-sync-developer §3.5.1): the name, one caption and, on the right, the figure the
+ * list is sorted by. «ничего за период» needs attention — a yellow label; «ведёт занятие сейчас» is a neutral
+ * fact — plain grey text (docs/design/glass-over-paper.md §1 rule 3; 94 R25 sanctions no green label in the
+ * statistics, only the «up» trend text). The row opens the sheet with all six figures.
  */
 export function TeacherRow({ row, sort, figure, badge, divider, inset, onPress }: TeacherRowProps) {
   const styles = useStyles();
@@ -30,9 +31,8 @@ export function TeacherRow({ row, sort, figure, badge, divider, inset, onPress }
   return (
     <ListRow
       title={row.name}
-      subtitleNode={
-        badgeText ? <Chip label={badgeText} tone={badge === 'live' ? 'green' : 'yellow'} style={styles.chip} /> : undefined
-      }
+      subtitle={badge === 'live' ? t.liveNow : undefined}
+      subtitleNode={badge === 'idle' ? <Chip label={t.idle} tone="yellow" style={styles.chip} /> : undefined}
       right={
         <Text variant="bodyStrong" tabular numberOfLines={1} style={styles.figure}>
           {figure}

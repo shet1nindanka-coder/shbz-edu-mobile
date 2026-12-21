@@ -1,7 +1,11 @@
 // Colours of the whiteboard SHEET (board data, not theme tokens): the sheet is white in both themes
 // (93-sync-whiteboard §3.8.3), so what is drawn on it keeps the site's `.wb-*` values (`app/globals.css`)
 // next to the pen palettes of `src/domain/whiteboard.ts`. The islands above the sheet use the theme.
+import { lightColors } from '@/theme';
+
 export const BOARD_SHEET = '#ffffff';
+/** The islands' skeletons while the board loads: on the white sheet, so the light theme's tone in both themes. */
+export const BOARD_SKELETON = lightColors.skeleton;
 /** `.wb-grid` lines. */
 export const BOARD_GRID_LINE = '#e3e8ef';
 /** `.wb-card`: the condition card's edge and text. */

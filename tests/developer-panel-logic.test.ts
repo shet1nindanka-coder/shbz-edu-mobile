@@ -78,8 +78,10 @@ test("budgetRows: the four counters with their own state, in the server's order;
   assert.equal(budgetRows([budget("homeworkChecks", 305)])[0]?.percent, 100);
 });
 
+const NOW = Date.parse("2026-11-24T14:00:00.000Z");
+
 test("statSections: «Сейчас» and «Платформа» in the site's order with its notes", () => {
-  const sections = statSections(stats(), ru, "ru", MOSCOW);
+  const sections = statSections(stats(), ru, "ru", MOSCOW, NOW);
   assert.deepEqual(
     sections.now.map((tile) => tile.key),
     ["queue", "aiQueue", "liveLessons", "staleChecks", "aiCost"],
@@ -89,25 +91,36 @@ test("statSections: «Сейчас» and «Платформа» in the site's or
     ["students", "teachers", "topics", "files", "lastRetention"],
   );
   const byKey = Object.fromEntries([...sections.now, ...sections.platform].map((tile) => [tile.key, tile]));
-  assert.equal(byKey.staleChecks?.hint, ru.status.staleChecksNone);
+  // Notes that only explain a figure are explanations (shown with hints on); notes with data stay hints.
+  assert.deepEqual(
+    [...sections.now, ...sections.platform].filter((tile) => tile.explanation).map((tile) => tile.key),
+    ["queue", "aiQueue", "liveLessons", "staleChecks"],
+  );
+  assert.deepEqual(
+    [...sections.now, ...sections.platform].filter((tile) => tile.hint).map((tile) => tile.key),
+    ["aiCost", "topics", "files"],
+  );
+  assert.equal(byKey.queue?.explanation, ru.status.queueHint);
+  assert.equal(byKey.staleChecks?.explanation, ru.status.staleChecksNone);
   assert.equal(byKey.staleChecks?.attention, false);
   assert.equal(byKey.aiCost?.value, "12,50 ₽");
   assert.equal(byKey.aiCost?.hint?.replace(/\s/gu, " "), "за 30 дней: 1 234 ₽");
   assert.equal(byKey.topics?.hint, "номеров в банке: 49");
-  assert.equal(byKey.files?.hint, "12.0 МБ");
+  assert.equal(byKey.files?.hint, "12,0 МБ");
   assert.equal(byKey.lastRetention?.value, "ещё не выполнялся");
   assert.deepEqual(
     [...sections.now, ...sections.platform].filter((tile) => tile.wide).map((tile) => tile.key),
     ["lastRetention"],
   );
 
-  const stale = statSections(stats({ staleChecks: 3 }), ru, "ru", MOSCOW).now[3];
-  assert.equal(stale?.hint, ru.status.staleChecksHint);
+  const stale = statSections(stats({ staleChecks: 3 }), ru, "ru", MOSCOW, NOW).now[3];
+  assert.equal(stale?.explanation, ru.status.staleChecksHint);
   assert.equal(stale?.attention, true);
-  // The last run in the display zone.
-  const ran = statSections(stats({ lastRetentionAt: "2026-11-11T08:10:00.000Z" }), ru, "ru", MOSCOW).platform[4];
-  assert.equal(ran?.value, "11.11.2026, 11:10");
-  assert.equal(statSections(stats({ lastRetentionAt: "2026-11-11T08:10:00.000Z" }), en, "en", UTC).platform[4]?.value, "11/11/2026, 08:10");
+  // The last run in the display zone, as a short date: the year only outside the current one.
+  const ran = statSections(stats({ lastRetentionAt: "2026-11-11T08:10:00.000Z" }), ru, "ru", MOSCOW, NOW).platform[4];
+  assert.equal(ran?.value, "11 нояб., 11:10");
+  assert.equal(statSections(stats({ lastRetentionAt: "2026-11-11T08:10:00.000Z" }), en, "en", UTC, NOW).platform[4]?.value, "11 Nov, 08:10");
+  assert.equal(statSections(stats({ lastRetentionAt: "2025-11-11T08:10:00.000Z" }), ru, "ru", MOSCOW, NOW).platform[4]?.value, "11 нояб. 2025, 11:10");
 });
 
 test("shortDateTime: no year inside the current year, the time alone for today when asked, in the display zone", () => {
@@ -224,6 +237,6 @@ test("against the mock: a blank title and an empty selection are refused by the 
     rows.map((row) => row.key),
     ["homeworkChecks", "lessonChecks", "plans", "portraits"],
   );
-  const sections = statSections(panel.stats, ru, "ru", MOSCOW);
+  const sections = statSections(panel.stats, ru, "ru", MOSCOW, NOW);
   assert.equal(sections.now.length + sections.platform.length, 10);
 });

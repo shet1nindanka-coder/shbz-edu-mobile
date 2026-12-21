@@ -173,15 +173,18 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
   // The one caption of the board (the site's page kicker): when the lesson is — or, while it runs, how long
   // it still lasts — and, for an open lesson, its places. The status is not spelled out: a running lesson
   // counts down and has its «Завершить занятие». A lesson without a start says «время не назначено», as the
-  // site's kicker does (93-sync-lessons §2.7.1) — a finished one too, which has no date field to show it.
+  // site's kicker does (93-sync-lessons §2.7.1) — a finished one too, which has no date field to show it. The
+  // line starts with a capital, as the site's places after it («Занято 3 из 8»); the site's lower-case
+  // «время не назначено» stands in the middle of its kicker.
   const left = minutesLeft(lesson, now);
+  const noTime = dict.planner.common.noTimeShort;
   const when = isLive
     ? left !== null
       ? format(m.planner.lessonBoard.timeLeft, { n: left })
       : dict.planner.lessonStatus.ACTIVE
     : lesson.startsAt
       ? rowDateTime(lesson.startsAt, now, locale, zone)
-      : dict.planner.common.noTimeShort;
+      : noTime.charAt(0).toLocaleUpperCase(locale) + noTime.slice(1);
   const seats = lesson.isOpen
     ? lesson.capacity !== null
       ? format(dict.schedule.card.seats, { taken: participants.length, capacity: lesson.capacity })
@@ -703,7 +706,7 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
         tone="default"
         title={m.planner.lessonBoard.finishTitle}
         description={m.planner.lessonBoard.finishDescription}
-        confirmLabel={t.finish}
+        confirmLabel={m.planner.lessonBoard.finishConfirm}
         pendingLabel={t.finishing}
         cancelLabel={confirm.cancel}
         pending={controller.finish.isPending}

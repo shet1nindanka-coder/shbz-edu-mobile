@@ -135,7 +135,7 @@ const en: typeof ru = {
     homeworks: "Homework",
     deadlines: "Schedule",
     theory: "Theory",
-    info: "General info",
+    info: "Scores",
     topics: "Topics",
     students: "Students",
     lessons: "Lessons",

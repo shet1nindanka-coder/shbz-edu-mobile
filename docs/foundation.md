@@ -131,6 +131,9 @@ disagrees with it (a method count, a removed group or statistics API), the sync 
   chip per value), `clears` (keys reset when an option of this group is chosen — applied as several
   `onSelect(key, value)` calls, so callers update their state functionally) and `noneActive`. Multi-value
   helpers in `@/components/list-toolbar/logic`: `splitMultiValue`, `toggleMultiValue`, `isMultiOptionActive`.
+  The «что показано» trigger is the site's `.shbz-list-trigger`: icon, label, count; only the label gives way
+  to an ellipsis, and beside the search it takes at most half the row. On a phone a toolbar with a search and
+  an `aside` (the journal's download) puts the search on a row of its own.
 - **Math** — `BoardMathText({ text, color, fontSize })` (`@/components/math`): a whiteboard text item — native
   text when it has no formula, otherwise one KaTeX document with line breaks kept (`$$…$$` before `$…$`); a
   broken formula shows its source in the danger colour. `MathView` takes `vars` (CSS variables over the
@@ -566,7 +569,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `dates`: `formatDate`, `formatShortDate`, `formatDateTime`, `toIsoDateTimeString` (site signatures, `(value, locale)`); `formatMsk(value, style, locale)` with styles `date | shortDate | fullDate | dateTime | dateTimeSeconds | dayMonth | dayMonthPadded | dayMonthShort | dayMonthNumeric | dayMonthTime | monthYear | time`; `formatDayKey`, `formatClockTime`, `formatMonthLabel`, `formatRunDateTime`, `formatNotificationTime(value, dict.student.notifications, locale, now)`, `minutesSince`.
 - `numbers`: `normalizeHomeworkNumber`, `compareHomeworkNumbers`, `findHomeworkNumberTwins`, `parseNumbersInput`, `MAX_NUMBERS_PER_INPUT`.
 - `text`: `normalizeSingleLineText`, `normalizeMultilineText`, `normalizeLoginInput`, `matchesAccountSearch`, `MAX_USER_NAME_LENGTH`, `MAX_LOGIN_LENGTH`.
-- `files`: `allowedUploadExtensions`, `allowedUploadMimeTypes`, `allowedPhotoExtensions`, `allowedPhotoMimeTypes`, `getFileExtension`, `getMimeTypeFromExtension`, `isPdfMime`, `isImageMime`, `isOfficeMime`, `sanitizeFileName`, `formatFileSize(size, locale)`.
+- `files`: `allowedUploadExtensions`, `allowedUploadMimeTypes`, `allowedPhotoExtensions`, `allowedPhotoMimeTypes`, `getFileExtension`, `getMimeTypeFromExtension`, `isPdfMime`, `isImageMime`, `isOfficeMime`, `sanitizeFileName`, `formatFileSize(size, locale)` (one decimal in the interface language's separator — «1,5 КБ» / «1.5 KB» — on purpose unlike the site's `toFixed(1)`, so a size reads like every other figure).
 - `statuses`: `homeworkStatusMeta[status]` → `{ tone, isSolved, rank }` (no colours), `HOMEWORK_STATUS_ORDER`, `statusTone(status)`, `isSolvedStatus`, `homeworkStatusLabel(status, dict)`, `lessonResultMeta[result]` → `{ tone, status }`, `LESSON_RESULT_ORDER`, `getStatusCounts`, `completionPercent`, `isHomeworkOverdue`; type `StatusTone`.
 - `utils`: the site's `lib/utils` surface re-exported under one path.
 - `account-validation`: `validateLoginInput`, `normalizeUserName`, `validateNewAccountInput`, `validateDeveloperAccountInput`, `validatePasswordChangeInput`, `MIN_PASSWORD_LENGTH`.

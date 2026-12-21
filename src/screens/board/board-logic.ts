@@ -335,23 +335,6 @@ export function sameBox(a: Box | null, b: Box | null): boolean {
   return a.minX === b.minX && a.minY === b.minY && a.maxX === b.maxX && a.maxY === b.maxY;
 }
 
-/* ───────────── texts ───────────── */
-
-/** The characters a line shows: dollars, braces, sub- / superscript marks gone, a command counted as two. */
-function shownLength(line: string): number {
-  return line.replace(/\$/g, '').replace(/\\[a-zA-Z]+/g, 'ab').replace(/[{}_^]/g, '').length;
-}
-
-/**
- * The width a board text with a formula is laid out at. The site's `.wb-text` is as wide as its longest line
- * (`max-content`); a formula's page needs a width before it is drawn, so the app estimates that line (about
- * 0.62 em a character), within the site's 900-unit limit.
- */
-export function boardTextWidth(text: string, size: number): number {
-  const longest = Math.max(0, ...text.split('\n').map(shownLength));
-  return Math.min(TEXT_MAX_WIDTH, Math.max(size * 2, Math.ceil(longest * size * 0.62) + 4));
-}
-
 /* ───────────── conditions ───────────── */
 
 /** The text of a condition card: «№ 5» and the statement (the site's `putText`). */

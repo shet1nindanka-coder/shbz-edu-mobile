@@ -17,7 +17,7 @@ import { DetailAppBar } from '@/screens/shell';
 import { makeStyles, useTheme } from '@/theme';
 import { EmptyState, ErrorState, Screen, Skeleton, useWindowInsets } from '@/ui';
 
-import { BOARD_SHEET } from './board-palette';
+import { BOARD_SHEET, BOARD_SKELETON } from './board-palette';
 import { BoardRoom } from './board-room';
 
 type OpenView = BoardView & { snapshot: { state: WhiteboardState; items: WhiteboardItem[] } };
@@ -42,6 +42,7 @@ const useStyles = makeStyles(() => ({
   topRow: { position: 'absolute', flexDirection: 'row', justifyContent: 'space-between' },
   bottom: { position: 'absolute', alignItems: 'center' },
   center: { flexGrow: 1, justifyContent: 'center' },
+  skeleton: { backgroundColor: BOARD_SKELETON },
 }));
 
 function LoadingSheet() {
@@ -53,11 +54,11 @@ function LoadingSheet() {
   return (
     <View style={styles.sheet} testID="board-loading">
       <View style={[styles.topRow, { top: insets.top + gap, left: insets.left + gap, right: insets.right + gap }]}>
-        <Skeleton width={height * 3} height={height} radius="lg" />
-        <Skeleton width={height * 3} height={height} radius="lg" />
+        <Skeleton width={height * 3} height={height} radius="lg" style={styles.skeleton} />
+        <Skeleton width={height * 3} height={height} radius="lg" style={styles.skeleton} />
       </View>
       <View style={[styles.bottom, { bottom: insets.bottom + gap, left: insets.left + gap, right: insets.right + gap }]}>
-        <Skeleton width={height * 6} height={height} radius="lg" />
+        <Skeleton width={height * 6} height={height} radius="lg" style={styles.skeleton} />
       </View>
     </View>
   );

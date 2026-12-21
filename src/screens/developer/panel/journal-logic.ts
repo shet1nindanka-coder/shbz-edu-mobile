@@ -5,6 +5,7 @@
 // a row and its detail. No React, no RN — covered by tests/developer-panel-journal.test.ts.
 import type { AuditCategory, JournalEntry, JournalExportFormat, JournalQuery, Locale, UserRole } from '@/api/types';
 import { journalSubline } from '@/domain/audit-target';
+import { resolveAuditText } from '@/domain/audit-text';
 import { formatInZone } from '@/domain/dates';
 import {
   JOURNAL_DEFAULT_DAYS,
@@ -247,12 +248,30 @@ export function entrySectionLabel(entry: Pick<JournalEntry, 'action' | 'category
   return section ? t.sections[section] : t.categories[entry.category];
 }
 
+type SummaryFields = Pick<JournalEntry, 'action' | 'actionLabel' | 'summary' | 'meta'>;
+
+/**
+ * The summary when it says more than the action: null when it only repeats it — the same words as the action's
+ * label («Вход в систему» under «Вход в систему»), or the action's own audit template without parameters (en
+ * «Signed in» under «Sign in»). Design doc §1 rule 4: no duplicated captions; the field «Действие» of the
+ * detail still names the action.
+ */
+export function entrySummary(entry: SummaryFields): string | null {
+  const summary = entry.summary?.trim() || null;
+  if (!summary) return null;
+  const label = (entry.actionLabel ?? entry.action).trim();
+  if (summary.toLocaleLowerCase() === label.toLocaleLowerCase()) return null;
+  const text = resolveAuditText(entry.meta);
+  if (text && text.key === entry.action && Object.keys(text.params ?? {}).length === 0) return null;
+  return entry.summary;
+}
+
 /**
  * The second line of a row: «над чем» (`journalSubline` — the progress target, the object unless the summary
- * or the target already name it, the summary) and the start of the error.
+ * or the target already name it, the summary unless it repeats the action) and the start of the error.
  */
-export function entrySubline(entry: Pick<JournalEntry, 'progressTarget' | 'summary' | 'targetLabel' | 'error'>): string {
-  const subline = journalSubline({ progressTarget: entry.progressTarget, targetLabel: entry.targetLabel, summary: entry.summary });
+export function entrySubline(entry: SummaryFields & Pick<JournalEntry, 'progressTarget' | 'targetLabel' | 'error'>): string {
+  const subline = journalSubline({ progressTarget: entry.progressTarget, targetLabel: entry.targetLabel, summary: entrySummary(entry) });
   if (!entry.error) return subline;
   const error = entry.error.length > ERROR_PREVIEW_MAX ? `${entry.error.slice(0, ERROR_PREVIEW_MAX)}…` : entry.error;
   return subline ? `${subline} · ${error}` : error;

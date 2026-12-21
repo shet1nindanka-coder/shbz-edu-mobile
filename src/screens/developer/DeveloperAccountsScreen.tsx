@@ -8,6 +8,7 @@ import type { AccountStudentRow, AccountTeacherRow } from '@/api/types';
 import { LoadFailure, loadFailureOf } from '@/components/load-failure';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, type ScreenParams } from '@/navigation';
+import { useHintsEnabled } from '@/providers';
 import { SectionTitleSwitch, ShellAppBar } from '@/screens/shell';
 import { CredentialsSheet, invalidateStudents, useLatched, useNoticeScroll, type CreatedCredentials } from '@/screens/teacher/students';
 import { useNowTick } from '@/services/clock';
@@ -79,6 +80,7 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
   const api = useApi();
   const queryClient = useQueryClient();
   const { dict, m } = useI18n();
+  const hintsOn = useHintsEnabled();
   const t = dict.students.accounts;
   const d = dict.students.directory;
   const bar = dict.students.toolbar;
@@ -240,7 +242,8 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
       resetLabel={bar.resetAll}
       doneLabel={bar.done}
       removeChipLabel={bar.removeFilter}
-      foundLabel={page && state.q.trim() ? format(bar.found, { n: page.found }) : null}
+      // «Найдено: 0» would say the empty state's line a second time.
+      foundLabel={page && state.q.trim() && page.found > 0 ? format(bar.found, { n: page.found }) : null}
       testID="accounts-toolbar"
     />
   );
@@ -264,7 +267,8 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
         <EmptyState
           variant={theme.tablet ? 'plain' : 'panel'}
           title={empty.title}
-          hint={empty.hint ?? undefined}
+          // The why of an empty list is a hint (design doc §1a): with hints off the title alone.
+          hint={hintsOn ? (empty.hint ?? undefined) : undefined}
           action={
             filtered && empty.kind !== 'empty' ? (
               <Button label={bar.resetAll} variant="outline" onPress={() => setState(withoutFilters)} testID="accounts-empty-reset" />

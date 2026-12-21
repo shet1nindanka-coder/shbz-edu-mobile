@@ -321,6 +321,8 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
                     title={summary.title}
                     titleLines={2}
                     subtitle={summary.caption}
+                    // The countdown at its end is the attention fact: it wraps instead of being cut.
+                    subtitleLines={2}
                     subtitleTone={summary.attention ? 'attention' : 'muted'}
                     right={<HomeworkFact waiting={summary.waiting} done={summary.done} />}
                     selected={row.assignment.id === selectedAssignment?.id}

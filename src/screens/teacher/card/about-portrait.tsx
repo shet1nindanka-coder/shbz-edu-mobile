@@ -8,7 +8,7 @@ import { formatInZone } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
-import { Button, Card, Text } from '@/ui';
+import { Button, Card, Skeleton, Text } from '@/ui';
 
 export type AboutPortraitProps = {
   studentId: string;
@@ -145,9 +145,22 @@ export function AboutPortrait({ studentId, portrait, needsRefresh }: AboutPortra
           <Text variant="body" style={pending ? styles.stale : undefined} testID="about-portrait-text">
             {text}
           </Text>
+        ) : pending ? (
+          // The button already says «ИИ пишет резюме…» (no second caption): the text's place shimmers, and
+          // the words stay for a screen reader.
+          <View
+            accessible
+            accessibilityLabel={t.writing}
+            accessibilityLiveRegion="polite"
+            style={styles.writing}
+            testID="about-portrait-empty"
+          >
+            <Skeleton index={0} />
+            <Skeleton index={1} width="70%" />
+          </View>
         ) : (
           <Text variant="body" color="textMuted" accessibilityLiveRegion="polite" testID="about-portrait-empty">
-            {pending ? t.writing : t.empty}
+            {t.empty}
           </Text>
         )}
         {error ? (
@@ -176,4 +189,5 @@ const useStyles = makeStyles((t) => ({
   body: { gap: t.space.sm },
   titles: { flex: 1, minWidth: 160, gap: t.space.xxxs },
   stale: { opacity: 0.6 },
+  writing: { gap: t.space.xs, paddingVertical: t.space.xxxs },
 }));

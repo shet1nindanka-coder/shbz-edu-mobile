@@ -18,6 +18,8 @@ const ru = {
     min: "Минимум",
     max: "Максимум",
     last: "Последнее",
+    // The time of the chart's last point next to the name; the value stands alone on the right.
+    lastAt: "Последнее · {time}",
     stripSheetTitle: "Внешние проверки"
   },
   actions: {
@@ -69,6 +71,7 @@ const en: typeof ru = {
     min: "Minimum",
     max: "Maximum",
     last: "Latest",
+    lastAt: "Latest · {time}",
     stripSheetTitle: "External checks"
   },
   actions: {

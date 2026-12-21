@@ -1,7 +1,7 @@
 // File helpers: extensions, MIME types, allowed-upload lists, size formatter.
 // Ported 1:1 from the site (lib/utils.ts); the photo lists are the student-photo subset the site keeps
 // inside its submission routes (docs/spec/09-data-i18n-math.md §1.7).
-import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/locale";
+import { DEFAULT_LOCALE, intlLocaleOf, type Locale } from "@/lib/i18n/locale";
 
 export const allowedUploadExtensions = [".pdf", ".docx", ".png", ".jpg", ".jpeg"];
 
@@ -23,6 +23,8 @@ const fileSizeUnits: Record<Locale, [string, string, string]> = {
   en: ["B", "KB", "MB"]
 };
 
+// Deliberately not 1:1 with the site's lib/utils.ts, which uses `toFixed(1)` («42.8 МБ»): the size takes
+// the interface language's decimal separator («42,8 МБ»), like every other figure of the app («4,9 мс»).
 export function formatFileSize(size: number, locale: Locale = DEFAULT_LOCALE) {
   const [bytes, kilobytes, megabytes] = fileSizeUnits[locale];
 
@@ -30,11 +32,13 @@ export function formatFileSize(size: number, locale: Locale = DEFAULT_LOCALE) {
     return `${size} ${bytes}`;
   }
 
+  const oneDecimal = new Intl.NumberFormat(intlLocaleOf(locale), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
   if (size < 1024 * 1024) {
-    return `${(size / 1024).toFixed(1)} ${kilobytes}`;
+    return `${oneDecimal.format(size / 1024)} ${kilobytes}`;
   }
 
-  return `${(size / (1024 * 1024)).toFixed(1)} ${megabytes}`;
+  return `${oneDecimal.format(size / (1024 * 1024))} ${megabytes}`;
 }
 
 export function getFileExtension(fileName: string) {

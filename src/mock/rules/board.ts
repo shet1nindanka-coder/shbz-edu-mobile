@@ -16,6 +16,9 @@
  *   `{ status: "refused", code, retryAt }` and is retried after a flat 5 s (offline / forced `serviceUnavailable`,
  *   `rateLimited` of `api:whiteboard-connect`, `tooManyConnections` past 4 streams of one user). A `clientId` joined
  *   by ANOTHER user is refused `serviceUnavailable` without a retry ([DECISION] 93-sync-whiteboard §3.6.5).
+ * - The device going offline drops an open stream within a second (the site's `EventSource` errors at once):
+ *   the server forgets the connection and the presence, the state is `refused` `serviceUnavailable`, and the
+ *   handshake is retried after the same flat 5 s until the device is back.
  * - No access or a phase other than `open` at the handshake, a lost access at the minute re-check, `closesAt`, the
  *   lesson deleted (`forget`), the board pruned, the dataset replaced (`dispose`): the event `{ type: "closed" }`,
  *   then the state `closed`, and the stream ends for good (no retry, nothing after it).
@@ -75,6 +78,9 @@ export const WHITEBOARD_RECONNECT_MS = 5_000;
 
 /** Access and phase are checked again this often while a stream is open (the site: every third 20 s ping). */
 export const WHITEBOARD_RECHECK_MS = 60_000;
+
+/** How soon an open stream notices that the device went offline. */
+export const WHITEBOARD_NETWORK_CHECK_MS = 1_000;
 
 /** The scope the board handshake is limited by (`board.subscribe`, 40 / 60 s per user). */
 const CONNECT_SCOPE = "api:whiteboard-connect" as const;
@@ -165,7 +171,7 @@ export type MockBoardDeps = {
   q: MockQueries;
   limits: MockLimiter;
   files: MockFiles;
-  /** False while the device is offline: the handshake is refused (`serviceUnavailable`) and retried. */
+  /** False while the device is offline: the handshake is refused (`serviceUnavailable`) and retried; an open stream drops. */
   isOnline: () => boolean;
   /** The display title of a lesson (`ctx.titles.lesson`, 94 R1). */
   title: (lesson: Lesson) => string;
@@ -431,6 +437,25 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     if (retry) after(stream, WHITEBOARD_RECONNECT_MS, () => handshake(stream));
   };
 
+  /**
+   * The network went away under an open stream: the server forgets the connection and the presence (the others
+   * see this client leave), the client sees `refused` and connects again after the flat 5 s.
+   */
+  const drop = (stream: Stream): void => {
+    if (stream.ended || stream.status !== "open") return;
+    for (const timer of stream.timers) timer.cancel();
+    stream.timers.clear();
+    stream.release?.();
+    stream.release = null;
+    const leave = stream.leave;
+    stream.leave = null;
+    // Refused first: the stream is no longer open, so the presence update below is not sent to it.
+    refuse(stream, "serviceUnavailable", true);
+    leave?.();
+    // The scripted participant leaves with the last real viewer (and comes back with the reconnect).
+    if (openStreams(stream.lessonId).length === 0) script.stop(stream.lessonId);
+  };
+
   /** A forced error armed for `"board.subscribe"` on the Demo data screen (like the shell stream's). */
   const takeForcedHandshakeError = (): "rateLimited" | "serviceUnavailable" | null => {
     const forced = store.controls.forceNextError;
@@ -475,6 +500,12 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
       after(stream, WHITEBOARD_RECHECK_MS, recheck);
     };
     after(stream, WHITEBOARD_RECHECK_MS, recheck);
+    // … and the device going offline drops it.
+    const watchNetwork = () => {
+      if (!deps.isOnline()) return drop(stream);
+      after(stream, WHITEBOARD_NETWORK_CHECK_MS, watchNetwork);
+    };
+    after(stream, WHITEBOARD_NETWORK_CHECK_MS, watchNetwork);
 
     if (store.controls.boardScript) script.start(lessonId, user);
   }

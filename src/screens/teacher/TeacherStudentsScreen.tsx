@@ -7,7 +7,7 @@ import type { TeacherStudentRow } from '@/api/types';
 import { LoadFailure, loadFailureOf } from '@/components/load-failure';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
-import { useCurrentUser } from '@/providers';
+import { useCurrentUser, useHintsEnabled } from '@/providers';
 import { ListToolbar } from '@/components/list-toolbar';
 import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
@@ -71,6 +71,7 @@ export function TeacherStudentsScreen() {
   const api = useApi();
   const queryClient = useQueryClient();
   const { dict, m } = useI18n();
+  const hintsOn = useHintsEnabled();
   const t = dict.students.list;
   const bar = dict.students.toolbar;
   const mt = m.teacher.students;
@@ -237,7 +238,8 @@ export function TeacherStudentsScreen() {
       <EmptyState
         variant="panel"
         title={emptyText.title}
-        hint={emptyText.hint ?? undefined}
+        // The why of an empty list is a hint (design doc §1a): with hints off the title alone.
+        hint={hintsOn ? (emptyText.hint ?? undefined) : undefined}
         action={
           filtered ? (
             <Button label={bar.resetAll} variant="outline" onPress={() => setState(withoutStudentFilters)} testID="students-empty-reset" />

@@ -262,9 +262,17 @@ export function withoutChip(state: AccountListState, key: string): AccountListSt
   return withChoice(state, key, key === 'sort' ? 'name' : '');
 }
 
+/** «занятие 5 дек., 18:00»: the teacher's next lesson in the device zone, or null without one. */
+function nextLessonText(teacher: Pick<AccountTeacherRow, 'nextLessonAt'>, locale: Locale, t: StudentsDict, zone: DisplayZone): string | null {
+  const day = teacher.nextLessonAt ? formatInZone(teacher.nextLessonAt, 'dayMonthShort', locale, zone) : null;
+  const time = teacher.nextLessonAt ? formatInZone(teacher.nextLessonAt, 'time', locale, zone) : null;
+  return day && time ? format(t.directory.nextLesson, { date: `${day}, ${time}` }) : null;
+}
+
 /**
- * The caption of a teacher row, as the site's `meta`: «12 занятий · занятие 5 дек., 18:00» or «Без
- * занятий»; the next lesson in the device zone.
+ * The one caption of a teacher row (docs/design/glass-over-paper.md §1a: one fact, no counters): the next
+ * lesson «занятие 5 дек., 18:00»; «Без занятий» for a teacher without any lesson; nothing for one whose
+ * lessons are all behind. The count is in `teacherLessonsLine`.
  */
 export function teacherRowCaption(
   teacher: Pick<AccountTeacherRow, 'lessonCount' | 'nextLessonAt'>,
@@ -272,12 +280,23 @@ export function teacherRowCaption(
   t: StudentsDict,
   zone: DisplayZone,
 ): string {
+  return nextLessonText(teacher, locale, t, zone) ?? (teacher.lessonCount > 0 ? '' : t.teachersManager.noResources);
+}
+
+/**
+ * The site's whole `meta` of a teacher: «12 занятий · занятие 5 дек., 18:00» or «Без занятий» — the line of the
+ * teacher's sheet and of the row's accessibility label.
+ */
+export function teacherLessonsLine(
+  teacher: Pick<AccountTeacherRow, 'lessonCount' | 'nextLessonAt'>,
+  locale: Locale,
+  t: StudentsDict,
+  zone: DisplayZone,
+): string {
   const manager = t.teachersManager;
-  const day = teacher.nextLessonAt ? formatInZone(teacher.nextLessonAt, 'dayMonthShort', locale, zone) : null;
-  const time = teacher.nextLessonAt ? formatInZone(teacher.nextLessonAt, 'time', locale, zone) : null;
   return [
     teacher.lessonCount > 0 ? plural(locale, teacher.lessonCount, manager.lessonForms) : manager.noResources,
-    day && time ? format(t.directory.nextLesson, { date: `${day}, ${time}` }) : null,
+    nextLessonText(teacher, locale, t, zone),
   ]
     .filter(Boolean)
     .join(' · ');

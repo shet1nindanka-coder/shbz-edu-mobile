@@ -8,7 +8,7 @@ import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { useStableOrder } from '@/components/stable-list';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type AppLink, type ScreenParams } from '@/navigation';
-import { useCurrentUser } from '@/providers';
+import { useCurrentUser, useHintsEnabled } from '@/providers';
 import { ListToolbar } from '@/components/list-toolbar';
 import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
 import {
@@ -90,6 +90,7 @@ export function CallsListScreen({ studentId }: CallsListScreenProps) {
   const focused = useScreenFocused();
   const user = useCurrentUser();
   const { dict, m } = useI18n();
+  const hintsOn = useHintsEnabled();
   const t = dict.planner.calls;
   const isDeveloper = user.role === 'DEVELOPER';
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -404,7 +405,8 @@ export function CallsListScreen({ studentId }: CallsListScreenProps) {
           <EmptyState
             variant="panel"
             title={emptyText.title}
-            hint={emptyText.hint ?? undefined}
+            // The why of an empty list is a hint (design doc §1a): with hints off the title alone.
+            hint={hintsOn ? (emptyText.hint ?? undefined) : undefined}
             action={
               state.activity || state.hw ? (
                 <Button label={bar.resetAll} variant="outline" onPress={() => setListState(withoutStudentFilters(state))} testID="calls-empty-reset" />

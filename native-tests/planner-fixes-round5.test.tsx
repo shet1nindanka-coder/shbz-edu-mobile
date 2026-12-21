@@ -78,7 +78,7 @@ describe('lesson board: when the lesson is and how much of it is left are in the
     const app = await visit({ as: ANNA, url: '/teacher/lessons/les_live' });
     const kicker = byTestId(app, 'lesson-board-kicker');
     expect(kicker).toBeTruthy();
-    expect(textOf(kicker!)).toMatch(/^осталось \d+ мин · Занято \d+ из \d+$/);
+    expect(textOf(kicker!)).toMatch(/^Осталось \d+ мин · Занято \d+ из \d+$/);
     expect(visibleText(app)).toContain(textOf(kicker!));
     // Not a part of the header, whose one-line title would cut it.
     expect(byTestId(app, 'lesson-board-app-bar')).toBeTruthy();
@@ -100,7 +100,7 @@ describe('lesson board: when the lesson is and how much of it is left are in the
     const text = textOf(kicker!);
     // «9 дек., 17:00 · Занято 3 из 10» — the clock of the device zone, without a «МСК» suffix.
     expect(text).toMatch(/^[^·]+, \d{2}:\d{2} · Занято \d+ из \d+$/);
-    expect(text).not.toContain('осталось');
+    expect(text).not.toMatch(/осталось/i);
     expect(text).not.toContain('МСК');
     expect(within(byTestId(app, 'lesson-board-app-bar')!, kicker!)).toBe(false);
   });

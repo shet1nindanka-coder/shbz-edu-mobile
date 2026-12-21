@@ -9,6 +9,7 @@ import { lessonWhen } from '@/domain/lesson-when';
 import { correctedNow } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
+import { Hint } from '@/providers';
 import { ShellAppBar } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
@@ -98,6 +99,7 @@ export function TeacherHomeScreen() {
     items.map((item, index) => {
       const row = describeAttentionItem(item, locale, t);
       const details = row.details.join(' · ');
+      const chip = <Chip label={row.chip} tone={row.chipTone} size="sm" />;
       return (
         <ListRow
           key={row.key}
@@ -111,11 +113,24 @@ export function TeacherHomeScreen() {
             )
           }
           title={row.title}
-          // The chip is wide («ДЗ просрочено · 9 дн.»): on a phone the name wraps instead of being cut.
           titleLines={2}
+          // The chip is a wide phrase («ДЗ просрочено · 9 дн.»): on a phone it goes under the name, so the name
+          // and the details keep the row's width; a tablet has the room for it on the right.
           subtitle={details || undefined}
+          subtitleNode={
+            theme.tablet ? undefined : (
+              <View style={styles.attentionTexts}>
+                {chip}
+                {details ? (
+                  <Text variant="small" color="textMuted" numberOfLines={2}>
+                    {details}
+                  </Text>
+                ) : null}
+              </View>
+            )
+          }
           subtitleLines={2}
-          right={<Chip label={row.chip} tone={row.chipTone} size="sm" />}
+          right={theme.tablet ? chip : undefined}
           accessibilityLabel={[row.title, row.chip, details].filter(Boolean).join('. ')}
           inset={inset}
           divider={index < items.length - 1}
@@ -132,9 +147,11 @@ export function TeacherHomeScreen() {
         <Icon name="check" size={theme.sizes.icon.md} color="textMuted" />
         <Text variant="bodyStrong">{t.attention.emptyTitle}</Text>
       </View>
-      <Text variant="small" color="textMuted">
-        {t.attention.emptyText}
-      </Text>
+      <Hint>
+        <Text variant="small" color="textMuted">
+          {t.attention.emptyText}
+        </Text>
+      </Hint>
       <TextButton label={t.next.compose} onPress={() => navigation.open({ screen: 'planner.lessonNew' })} testID="teacher-home-compose" />
     </View>
   );
@@ -148,7 +165,8 @@ export function TeacherHomeScreen() {
           <Text variant={theme.tablet ? 'sectionTitle' : 'bodyBold'} numberOfLines={1}>
             {theme.tablet ? nextLesson.title : whenOf(nextLesson)}
           </Text>
-          <Text variant="small" color="textMuted" numberOfLines={1}>
+          {/* On a phone the title is the second line: two lines, so the lesson the board opens is named. */}
+          <Text variant="small" color="textMuted" numberOfLines={theme.tablet ? 1 : 2}>
             {theme.tablet ? whenOf(nextLesson) : nextLesson.title}
           </Text>
         </View>
@@ -170,9 +188,11 @@ export function TeacherHomeScreen() {
     if (summary.pulse.total === 0) {
       return [
         <View key="empty" style={styles.empty} testID="teacher-home-pulse-empty">
-          <Text variant="small" color="textMuted">
-            {t.pulse.empty}
-          </Text>
+          <Hint>
+            <Text variant="small" color="textMuted">
+              {t.pulse.empty}
+            </Text>
+          </Hint>
           <TextButton label={t.pulse.addStudent} onPress={() => navigation.open({ screen: 'teacher.students' })} testID="teacher-home-pulse-add" />
         </View>,
       ];
@@ -352,6 +372,7 @@ const useStyles = makeStyles((t) => ({
     backgroundColor: t.colors.soft2,
   },
   section: { gap: t.space.sm },
+  attentionTexts: { gap: t.space.xxs, alignItems: 'flex-start' },
   empty: { gap: t.space.xs, alignItems: 'flex-start' },
   emptyTitle: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   // Rows bring their own height and hairlines: the panel's gap between blocks is not wanted between them.

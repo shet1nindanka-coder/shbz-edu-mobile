@@ -8,7 +8,7 @@ import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, Chip, Text } from '@/ui';
 
-import { costText, durationText, metaJson, tokensText, whoText } from './journal-logic';
+import { costText, durationText, entrySummary, metaJson, tokensText, whoText } from './journal-logic';
 
 export type JournalDetailBodyProps = {
   entry: JournalEntry;
@@ -37,7 +37,8 @@ export function JournalDetailBody({ entry, onOpenHistory, onOnlyActor }: Journal
   const cost = costText(entry.costRub, locale);
   const duration = durationText(entry.durationMs, t, locale);
   const target = [entry.targetType, entry.targetLabel].filter(Boolean).join(' · ');
-  const subline = [entry.progressTarget, entry.summary].filter(Boolean).join(' · ');
+  // A summary that only repeats the action is left to the field «Действие» (no duplicated captions).
+  const subline = [entry.progressTarget, entrySummary(entry)].filter(Boolean).join(' · ');
   const planner = entry.planner;
   const section = journalSectionOf(entry);
 

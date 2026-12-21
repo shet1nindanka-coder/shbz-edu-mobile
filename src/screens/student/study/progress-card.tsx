@@ -51,7 +51,11 @@ export function ProgressCard({ topics, onOpenNumber, testID }: ProgressCardProps
                 title={topic.title}
                 titleLines={2}
                 subtitleNode={<StatusBar counts={progressBarParts(counts)} style={styles.bar} />}
-                meta={`${counts.green}/${counts.total}`}
+                right={
+                  <Text variant="small" color="textMuted" tabular numberOfLines={1} style={styles.count}>
+                    {`${counts.green}/${counts.total}`}
+                  </Text>
+                }
                 divider={index < topics.length - 1}
                 inset={inset}
                 onPress={() => {
@@ -93,5 +97,7 @@ export function ProgressCard({ topics, onOpenNumber, testID }: ProgressCardProps
 const useStyles = makeStyles((t) => ({
   block: { gap: t.space.xs },
   bar: { marginTop: t.space.xxs },
+  // One width for «1/8» and «4/40»: every bar ends at the same x.
+  count: { minWidth: t.sizes.control.md, textAlign: 'right' },
   hint: { paddingHorizontal: t.space.xxs },
 }));

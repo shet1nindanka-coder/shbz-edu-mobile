@@ -14,7 +14,7 @@ import {
   availabilityTone,
   failedNodesText,
   incidentRows,
-  lastPointTip,
+  lastPoint,
   metricTiles,
   metricValueText,
   seriesSummary,
@@ -181,7 +181,7 @@ function MetricBody({ view, period, metric }: { view: ServerMonitorView; period:
   const window = view.periods[period];
   const values = window.series[metric];
   const summary = seriesSummary(values);
-  const tip = lastPointTip(metric, period, window, values, t, Date.parse(view.now), locale, zone);
+  const last = lastPoint(metric, period, window, values, t, Date.parse(view.now), locale, zone);
   const value = (raw: number) => metricValueText(metric, raw, t, locale);
   return (
     <View style={styles.body} testID={`server-sheet-metric-${metric}`}>
@@ -197,7 +197,8 @@ function MetricBody({ view, period, metric }: { view: ServerMonitorView; period:
         <View style={styles.pairs}>
           <Pair label={m.developer.server.min} value={value(summary.min)} />
           <Pair label={m.developer.server.max} value={value(summary.max)} />
-          <Pair label={m.developer.server.last} value={tip ?? value(summary.last)} />
+          {/* The time goes with the name, the pair's value is the figure alone («Последнее · 01:32» — «19 мс»). */}
+          <Pair label={last ? format(m.developer.server.lastAt, { time: last.time }) : m.developer.server.last} value={last?.value ?? value(summary.last)} />
         </View>
       ) : (
         <Line>{t.sparkEmpty}</Line>

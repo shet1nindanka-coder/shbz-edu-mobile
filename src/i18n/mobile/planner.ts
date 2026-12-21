@@ -6,10 +6,13 @@ const ru = {
     // handed to the system, which prints it or saves it as a PDF
     print: "Версия для печати",
     // the one caption of a running lesson: how long it still lasts
-    timeLeft: "осталось {n} мин",
+    timeLeft: "Осталось {n} мин",
     actions: "Действия с занятием",
     // the site finishes without asking; on a touch screen an accidental tap is likelier (05 §7 item 9)
     finishTitle: "Завершить занятие?",
+    // the dialog's confirm button: «Завершить занятие» does not fit half of a phone dialog, and the title
+    // above it already names the lesson
+    finishConfirm: "Завершить",
     finishDescription: "Номерам без отметки итог проставится сам. Отменить нельзя.",
     // the one hint of an unscheduled lesson's board (`dict.planner.lessonBoard.noTime`, cut to a line)
     noTime: "Без времени занятие не начнётся",
@@ -45,6 +48,9 @@ const ru = {
     errors: "Ошибки"
   },
   lessonNew: {
+    // replaces `dict.planner.lessonCreateForm.titlePlaceholder` in a one-line field: the site's
+    // «Необязательно. Иначе: Математика, суббота 18:00» is cut on a phone before its example auto-title
+    titlePlaceholder: "Иначе: Математика, суббота 18:00",
     noStudents: "Учеников пока нет",
     durationDecrease: "Уменьшить на 5 минут",
     durationIncrease: "Увеличить на 5 минут"
@@ -85,6 +91,7 @@ const en: typeof ru = {
     timeLeft: "{n} min left",
     actions: "Lesson actions",
     finishTitle: "Finish the lesson?",
+    finishConfirm: "Finish",
     finishDescription: "Problems without a mark get a result automatically. This cannot be undone.",
     noTime: "A lesson without a time never starts",
     notJoined: "not joined",
@@ -111,6 +118,7 @@ const en: typeof ru = {
     errors: "Errors"
   },
   lessonNew: {
+    titlePlaceholder: "Otherwise: Maths, Saturday 18:00",
     noStudents: "No students yet",
     durationDecrease: "Decrease by 5 minutes",
     durationIncrease: "Increase by 5 minutes"

@@ -36,7 +36,8 @@ export function StaffLessonRow({ lesson, role, onPress, divider }: StaffLessonRo
   return (
     <ListRow
       title={lesson.title}
-      titleLines={2}
+      // «Открытое занятие · Логарифмические уравнения» next to the time and the label: the topic is the last word.
+      titleLines={3}
       subtitle={meta.caption ?? undefined}
       subtitleLines={2}
       left={

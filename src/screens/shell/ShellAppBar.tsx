@@ -11,7 +11,10 @@ export type ShellAppBarProps = {
   title?: string;
   /** One muted line under the title. */
   subtitle?: string;
-  /** Replaces the title text: the page switch of a section (`SectionTitleSwitch`). */
+  /**
+   * Replaces the title text: the page switch of a section (`SectionTitleSwitch`). On a phone it takes a
+   * row of its own under the round buttons.
+   */
   titleNode?: ReactNode;
   /**
    * Controls of the section that belong to its header — a segmented switch, the main button: in the header
@@ -45,6 +48,9 @@ export function ShellAppBar({ title, subtitle, titleNode, aside, testID }: Shell
         ) : undefined)
       }
       aside={aside}
+      // The page switch of a section needs the whole width of a phone: beside the three round buttons its
+      // titles stacked into a column («Дев-панель / Журнал / Статистика»).
+      titleOwnRow={titleNode !== undefined && titleNode !== null}
       right={<ShellActions />}
     />
   );

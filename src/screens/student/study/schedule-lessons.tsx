@@ -9,7 +9,7 @@ import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
 import { Badge, ListCard, ListRow, SectionCaption, Text, useRowInset } from '@/ui';
 
-import { isGreenBadge, lessonBadge, lessonMeta, relativeDay } from './schedule-model';
+import { isGreenBadge, lessonBadge, lessonMeta, relativeDay, rowBadge } from './schedule-model';
 
 export type ScheduleLessonRowProps = {
   lesson: ScheduleLessonDto;
@@ -21,8 +21,9 @@ export type ScheduleLessonRowProps = {
 
 /**
  * One lesson (site `ScheduleLessonList`, after ClassPass / Mindbody): the start time and the duration on
- * the left, the title and «Ведёт … · Занято N из M» in the middle, one label on the right. The row opens a
- * sheet with the action (design §7: a row does not carry buttons).
+ * the left, the title and «Ведёт … · Занято N из M» in the middle, one label on the right — only a state that
+ * needs attention (`rowBadge`); the student's own state is in the sheet and the accessible name. The row
+ * opens a sheet with the action (design §7: a row does not carry buttons).
  */
 export function ScheduleLessonRow({ lesson, onPress, divider, inset }: ScheduleLessonRowProps) {
   const styles = useStyles();
@@ -32,6 +33,7 @@ export function ScheduleLessonRow({ lesson, onPress, divider, inset }: ScheduleL
   const duration = format(t.duration, { n: lesson.durationMinutes });
   const meta = lessonMeta(lesson, t);
   const badge = lessonBadge(lesson);
+  const shown = rowBadge(lesson);
   return (
     <ListRow
       title={lesson.title}
@@ -48,7 +50,7 @@ export function ScheduleLessonRow({ lesson, onPress, divider, inset }: ScheduleL
           </Text>
         </View>
       }
-      right={badge ? <Badge label={t[badge]} tone={isGreenBadge(badge, lesson) ? 'GREEN' : 'none'} /> : undefined}
+      right={shown ? <Badge label={t[shown]} tone={isGreenBadge(shown, lesson) ? 'GREEN' : 'none'} style={styles.badge} /> : undefined}
       onPress={() => onPress(lesson)}
       divider={divider}
       inset={inset}
@@ -126,6 +128,8 @@ export function ScheduleLessonList({ title, lessons, emptyText, hint, onOpenLess
 const useStyles = makeStyles((t) => ({
   // Wide enough for «18:00» and «90 мин» at the same width in every row.
   time: { minWidth: t.sizes.control.lg + t.space.md },
+  // A long label («Ждём ответа учителя») ends in «…» rather than squeezing the title into broken words.
+  badge: { maxWidth: '35%' },
   section: { gap: t.space.xs },
   title: { paddingHorizontal: t.space.xxs, paddingTop: t.space.xs },
   hint: { paddingHorizontal: t.space.xxs },

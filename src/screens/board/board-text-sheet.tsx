@@ -20,7 +20,8 @@ const SIZE_GLYPHS = ['captionBold', 'bodyBold', 'cardTitle', 'miniStat'] as cons
 export type BoardTextValue = { text: string; color: string; size: number };
 
 const useStyles = makeStyles((t) => ({
-  body: { gap: t.space.md },
+  // The fixed preview is the last thing above the footer: it keeps a gap to the footer's line.
+  body: { gap: t.space.md, paddingBottom: t.space.md },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.space.xxs },
   preview: {
     height: t.sizes.textareaMin + t.space.xxl,

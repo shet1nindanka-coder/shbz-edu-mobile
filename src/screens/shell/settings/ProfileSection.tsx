@@ -8,7 +8,7 @@ import { MAX_USER_NAME_LENGTH } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
 import { Hint, useCurrentUser, useSession } from '@/providers';
 import { makeStyles } from '@/theme';
-import { Button, CopyRow, Notice, SectionCard, Text, TextField } from '@/ui';
+import { Button, CopyRow, Notice, SectionCaption, Text, TextField } from '@/ui';
 
 type Result = { tone: 'success' | 'error'; text: string } | null;
 
@@ -60,7 +60,10 @@ export function ProfileSection() {
   const copy = dict.topics.widgets.copy;
 
   return (
-    <SectionCard title={t.personalInfo}>
+    // A plain block under its caption: the account sheet is already the card (a soft panel on its glass
+    // would not show, leaving the fields indented in nothing).
+    <View style={styles.section}>
+      <SectionCaption style={styles.caption}>{t.personalInfo}</SectionCaption>
       <View style={styles.form}>
         {result ? (
           <View accessibilityLiveRegion="polite">
@@ -87,8 +90,10 @@ export function ProfileSection() {
           testID="settings-login"
         />
         <View style={styles.actions}>
+          {/* The sheet's one primary action is the password's: the name is an ordinary save. */}
           <Button
             label={save.isPending ? m.common.states.saving : dict.common.save}
+            variant="outline"
             onPress={submit}
             loading={save.isPending}
             style={styles.button}
@@ -101,11 +106,14 @@ export function ProfileSection() {
           </Hint>
         </View>
       </View>
-    </SectionCard>
+    </View>
   );
 }
 
 const useStyles = makeStyles((t) => ({
+  section: { gap: t.space.sm },
+  // Level with the field labels: there is no card edge for the caption's inset to follow.
+  caption: { paddingHorizontal: 0 },
   form: { gap: t.space.field },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.space.md },
   button: { alignSelf: 'flex-start' },

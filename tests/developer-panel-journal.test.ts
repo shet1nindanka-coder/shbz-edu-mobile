@@ -20,6 +20,7 @@ import {
   entryActor,
   entrySectionLabel,
   entrySubline,
+  entrySummary,
   exportMimeType,
   initialJournalState,
   journalChips,
@@ -272,6 +273,24 @@ test("row texts: the actor or «Система», the object and the start of th
   const long = "x".repeat(ERROR_PREVIEW_MAX + 10);
   assert.equal(entrySubline(entry("a", { error: long })), `${"x".repeat(ERROR_PREVIEW_MAX)}…`);
   assert.equal(entrySubline(entry("a", { summary: "s", error: "boom" })), "s · boom");
+});
+
+test("entrySummary: a summary that only repeats the action is left out of the row and the detail", () => {
+  // The same words as the label (ru «Вход в систему» under «Вход в систему»).
+  const login = { action: "auth.login", actionLabel: "Вход в систему", summary: "Вход в систему", meta: { i18n: { key: "auth.login" } } };
+  assert.equal(entrySummary(entry("a", login)), null);
+  // The action's own template without parameters, in other words (en «Signed in» under «Sign in»).
+  assert.equal(entrySummary(entry("a", { ...login, actionLabel: "Sign in", summary: "Signed in" })), null);
+  assert.equal(entrySubline(entry("a", { ...login, actionLabel: "Sign in", summary: "Signed in" })), "");
+  // The object stays when the summary goes: «whose password».
+  assert.equal(
+    entrySubline(entry("a", { action: "student.password_reset", actionLabel: "Сброс пароля ученика", summary: "Сброшен пароль ученика", targetLabel: "Мария Волкова", meta: { i18n: { key: "student.password_reset" } } })),
+    "Мария Волкова",
+  );
+  // A template with parameters, or of another key, says more than the action.
+  assert.equal(entrySummary(entry("a", { action: "auth.login", actionLabel: "Вход в систему", summary: "Неудачный вход: x@y", meta: { i18n: { key: "auth.login.failed", params: { login: "x@y" } } } })), "Неудачный вход: x@y");
+  assert.equal(entrySummary(entry("a", { summary: "Создана тема «Тема 1»" })), "Создана тема «Тема 1»");
+  assert.equal(entrySummary(entry("a")), null);
 });
 
 test("entrySectionLabel: the section by the action's prefix, the category for an unknown action", () => {

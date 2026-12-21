@@ -139,6 +139,17 @@ export function lessonBadge(lesson: Pick<ScheduleLessonDto, "status" | "enrolled
   }
 }
 
+/**
+ * The label a lesson ROW carries: `lessonBadge` without the student's own state («Ты в списке», «Назначено
+ * учителем»). That state is a neutral fact (design §1 rule 3), «Мои занятия» already says it, and a 140-pt
+ * label squeezed the title into a column that broke words in two. The lesson sheet and the row's accessible
+ * name keep it.
+ */
+export function rowBadge(lesson: Pick<ScheduleLessonDto, "status" | "enrolled" | "isOpen" | "signup">): LessonBadgeKey | null {
+  const badge = lessonBadge(lesson);
+  return badge === "enrolledBadge" || badge === "assignedBadge" ? null : badge;
+}
+
 /** The site paints these labels green; the rest are neutral. */
 export function isGreenBadge(key: LessonBadgeKey, lesson: Pick<ScheduleLessonDto, "isOpen">): boolean {
   return key === "statusActive" || key === "requestedBadge" || (key === "enrolledBadge" && lesson.isOpen);
