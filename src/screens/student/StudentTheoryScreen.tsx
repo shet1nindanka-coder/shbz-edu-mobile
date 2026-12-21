@@ -6,7 +6,7 @@ import { qk, useApi } from '@/api';
 import { FileCard, useFileActions, type ViewerFile } from '@/components/files';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
-import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
+import { useAppNavigation, useRefetchOnFocus, type ScreenParams } from '@/navigation';
 import { ShellAppBar } from '@/screens/shell';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
@@ -23,6 +23,9 @@ function viewerFileOf(topic: TheoryTopic): ViewerFile {
 /** The filter field appears once the list no longer fits a glance. */
 const FILTER_FROM = 6;
 
+/** Route params of `student.theory` (`?topic=`, 94 §4.3). */
+export type StudentTheoryScreenProps = NonNullable<ScreenParams['student.theory']>;
+
 /**
  * `student.theory` — «Теория» (docs/spec/02-student-study.md S2; layout: docs/design/glass-over-paper.md
  * §8, §1a): the topics that have a theory file as rows of one card — titles only — and a field that narrows
@@ -32,7 +35,8 @@ const FILTER_FROM = 6;
  * A tablet shows the list in the left panel and the selected topic — its title and its file — in the
  * right one.
  */
-export function StudentTheoryScreen() {
+// SYNC-TODO(student): scroll to and light the card of `topicId` (93-sync-student §3.8 `student.theory`).
+export function StudentTheoryScreen(_props: StudentTheoryScreenProps = {}) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();

@@ -6,7 +6,7 @@ import { Icon, type IconName } from './icon';
 import { PressableScale } from './internal/pressable-scale';
 import { Text } from './text';
 
-/** Mark of a status: «решил сам» — check, «исправил» — turn-back arrow, «нужна помощь» — cross. */
+/** Mark of a status: «решено» — check, «с ошибками» — turn-back arrow, «не решено» — cross. */
 export const STATUS_ICONS: Record<HomeworkNumberStatus, IconName> = { GREEN: 'check', YELLOW: 'rotateCcw', RED: 'close' };
 
 export type NumberTileProps = {
@@ -19,7 +19,7 @@ export type NumberTileProps = {
   /** Show the status mark before the label. Default on; switch off in dense grids. */
   icon?: boolean;
   onPress?: (event: GestureResponderEvent) => void;
-  /** The full number and its status: «051004, нужна помощь». */
+  /** The full number and its status: «051004, не решено». */
   accessibilityLabel?: string;
   testID?: string;
   style?: StyleProp<ViewStyle>;

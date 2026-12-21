@@ -1,14 +1,19 @@
-/** Notifications — docs/spec/09-data-i18n-math.md §2.11: every type, the unread badge, the 20 cap, legacy rows. */
-import { HOUR_MS, MINUTE_MS } from "@/domain/moscow-time";
+/**
+ * Notifications — docs/spec/09-data-i18n-math.md §2.11: every type, the unread badge, the 20 cap, legacy rows;
+ * 93-sync-shell §3.7: homework rows link to their card, the lesson notices carry `autoTitle` / `subject`, and the
+ * new types `lesson-scheduled` / `lesson-join-decided`. New rows are appended (the ids of the older ones stay).
+ */
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "@/domain/moscow-time";
 
 import type { FixtureBuilder } from "./builder";
 import { USER } from "./ids";
 
 const HOMEWORKS = "/student/homeworks";
+const DEADLINES = "/student/deadlines";
 
 export function addNotifications(b: FixtureBuilder): void {
   // ── Илья: 11 rows, 5 unread.
-  b.notification({ userId: USER.ilya, type: "homework-assigned", createdAt: b.at(-20, 12, 1), read: true, href: HOMEWORKS, params: { variant: "assigned", topic: "Линейные уравнения", numbers: "112, 113", count: 2, deadlineAt: b.at(-14, 20) } });
+  b.notification({ userId: USER.ilya, type: "homework-assigned", createdAt: b.at(-20, 12, 1), read: true, href: `${HOMEWORKS}/hw_ilya_done`, params: { variant: "assigned", topic: "Линейные уравнения", numbers: "112, 113", count: 2, deadlineAt: b.at(-14, 20) } });
   b.notification({ userId: USER.ilya, type: "homework-checked", createdAt: b.at(-19, 18, 1), read: true, href: `${HOMEWORKS}/hw_ilya_done`, params: { correct: 2, incorrect: 0, uncertain: 0, applied: 1 } });
   b.notification({ userId: USER.ilya, type: "homework-checked", createdAt: b.at(-2, 18, 1), read: true, href: `${HOMEWORKS}/hw_ilya_overdue`, params: { correct: 0, incorrect: 1, uncertain: 0, applied: 0 } });
   // Legacy row without params: the title is translated by the legacy map, the body stays Russian.
@@ -17,37 +22,45 @@ export function addNotifications(b: FixtureBuilder): void {
   b.notification({ userId: USER.ilya, type: "broadcast", createdAt: b.at(-1, 10), read: true, href: null, params: null, title: "Каникулы: занятий 4 ноября не будет", body: "Домашние задания сдаём как обычно." });
   b.notification({ userId: USER.ilya, type: "homework-checked", createdAt: b.rel(-3 * HOUR_MS + 9000), href: `${HOMEWORKS}/hw_ilya_uncertain`, params: { correct: 3, incorrect: 0, uncertain: 1, applied: 2 } });
   {
-    // "today, 09:15" when the seed happens later in the day; otherwise an hour before the seed.
+    // "today, 09:15" when the seed happens later in the day; otherwise an hour before the seed. A row of the old
+    // site: its link is still the list (93-sync-shell §2.2).
     const morning = b.at(0, 9, 15);
     const hourAgo = b.rel(-61 * MINUTE_MS);
     b.notification({ userId: USER.ilya, type: "homework-assigned", createdAt: morning < hourAgo ? morning : hourAgo, href: HOMEWORKS, params: { variant: "deadline", topic: "Линейные уравнения", numbers: "120", count: 1, deadlineAt: b.at(1, 20) } });
   }
-  b.notification({ userId: USER.ilya, type: "homework-assigned", createdAt: b.rel(-10 * MINUTE_MS), href: HOMEWORKS, params: { variant: "assigned", topic: "Логарифмические уравнения", numbers: "010203, 010204, 010209", count: 3, deadlineAt: b.at(10, 20) } });
+  b.notification({ userId: USER.ilya, type: "homework-assigned", createdAt: b.rel(-10 * MINUTE_MS), href: `${HOMEWORKS}/hw_ilya_later`, params: { variant: "assigned", topic: "Логарифмические уравнения", numbers: "010203, 010204, 010209", count: 3, deadlineAt: b.at(10, 20) } });
   // Several topics in one homework (`topicCount: 2`) → «по темам: …».
   b.notification({ userId: USER.ilya, type: "homework-assigned", createdAt: b.at(-1, 13, 1), read: true, href: `${HOMEWORKS}/hw_ilya_multi`, params: { variant: "assigned", topic: "Квадратные функции, Производная и исследование функций", topicCount: 2, numbers: "220, 223, 226, 308, 310", count: 5, deadlineAt: b.at(5, 20) } });
-  // The teacher changed an issued homework with AI («что добавлено и что убрано»).
-  b.notification({ userId: USER.ilya, type: "homework-assigned", createdAt: b.rel(-20 * MINUTE_MS), href: `${HOMEWORKS}/hw_ilya_multi`, params: { variant: "edited", topic: "Квадратные функции, Производная и исследование функций", topicCount: 2, added: 2, removed: 1, deadlineAt: b.at(5, 20) } });
-  // An open lesson Илья had signed up for was deleted before it started.
-  b.notification({ userId: USER.ilya, type: "lesson-cancelled", createdAt: b.rel(-40 * MINUTE_MS), href: "/student/deadlines", params: { title: b.lessonAutoTitle(b.at(2, 18)), startsAt: b.at(2, 18) } });
+  // The teacher changed an issued homework with AI («что добавлено и что убрано», with the codes since 93).
+  b.notification({
+    userId: USER.ilya,
+    type: "homework-assigned",
+    createdAt: b.rel(-20 * MINUTE_MS),
+    href: `${HOMEWORKS}/hw_ilya_multi`,
+    params: { variant: "edited", topic: "Квадратные функции, Производная и исследование функций", topicCount: 2, added: 2, removed: 1, addedNumbers: "308, 310", removedNumbers: "211", deadlineAt: b.at(5, 20) },
+  });
+  // An open lesson Илья had signed up for was deleted before it started. The stored title is the Russian
+  // school-zone snapshot; `autoTitle` makes the reader's language and zone rebuild it («Maths, …»).
+  b.notification({ userId: USER.ilya, type: "lesson-cancelled", createdAt: b.rel(-40 * MINUTE_MS), href: DEADLINES, params: { title: b.lessonAutoTitle(b.at(2, 18)), startsAt: b.at(2, 18), autoTitle: true, subject: "MATH" } });
 
   // ── Мария: 22 rows, all read → proves the cap of 20, `unreadCount` 0.
   for (let index = 0; index < 22; index += 1) {
     const day = -(30 - index);
     if (index % 2 === 0) {
-      b.notification({ userId: USER.maria, type: "homework-assigned", createdAt: b.at(day, 12, index), read: true, href: HOMEWORKS, params: { variant: "assigned", topic: index % 4 === 0 ? "Линейные уравнения" : "Квадратные функции", numbers: index % 4 === 0 ? "112, 113, 118" : "204, 207", count: index % 4 === 0 ? 3 : 2, deadlineAt: b.at(day + 7, 20) } });
+      b.notification({ userId: USER.maria, type: "homework-assigned", createdAt: b.at(day, 12, index), read: true, href: `${HOMEWORKS}/${index % 4 === 0 ? "hw_maria_done1" : "hw_maria_done3"}`, params: { variant: "assigned", topic: index % 4 === 0 ? "Линейные уравнения" : "Квадратные функции", numbers: index % 4 === 0 ? "112, 113, 118" : "204, 207", count: index % 4 === 0 ? 3 : 2, deadlineAt: b.at(day + 7, 20) } });
     } else {
       b.notification({ userId: USER.maria, type: "homework-checked", createdAt: b.at(day, 19, index), read: true, href: `${HOMEWORKS}/hw_maria_done${1 + (index % 3)}`, params: { correct: 2 + (index % 2), incorrect: 0, uncertain: 0, applied: 1 + (index % 2) } });
     }
   }
 
   // ── The other students: their assigned homeworks.
-  b.notification({ userId: USER.artem, type: "homework-assigned", createdAt: b.at(-3, 12, 5), read: true, href: HOMEWORKS, params: { variant: "assigned", topic: "Квадратные функции", numbers: "220, 226", count: 2, deadlineAt: b.at(3, 20) } });
-  b.notification({ userId: USER.artem, type: "homework-assigned", createdAt: b.at(-1, 12), href: HOMEWORKS, params: { variant: "assigned", topic: "Логарифмические уравнения", numbers: "010208, 010209, 010210, 010211", count: 4, deadlineAt: b.at(3, 20) } });
-  b.notification({ userId: USER.polina, type: "homework-assigned", createdAt: b.at(-2, 12), href: HOMEWORKS, params: { variant: "assigned", topic: "Квадратные функции", numbers: "204, 207", count: 2, deadlineAt: b.at(4, 20) } });
-  b.notification({ userId: USER.kirill, type: "homework-assigned", createdAt: b.at(-16, 12), read: true, href: HOMEWORKS, params: { variant: "assigned", topic: "Квадратные функции", numbers: "204, 207, 211", count: 3, deadlineAt: b.at(-9, 20) } });
-  b.notification({ userId: USER.kirill, type: "homework-assigned", createdAt: b.at(-10, 12), read: true, href: HOMEWORKS, params: { variant: "assigned", topic: "Производная и исследование функций", numbers: "301, 302", count: 2, deadlineAt: b.at(-3, 20) } });
-  b.notification({ userId: USER.dasha, type: "homework-assigned", createdAt: b.at(-3, 12), href: HOMEWORKS, params: { variant: "assigned", topic: "Линейные уравнения", numbers: "112, 113", count: 2, deadlineAt: b.at(2, 20) } });
-  b.notification({ userId: USER.sofia, type: "homework-assigned", createdAt: b.at(-2, 12), href: HOMEWORKS, params: { variant: "assigned", topic: "Производная и исследование функций", numbers: "308, 310", count: 2, deadlineAt: b.at(4, 20) } });
+  b.notification({ userId: USER.artem, type: "homework-assigned", createdAt: b.at(-3, 12, 5), read: true, href: `${HOMEWORKS}/hw_artem_issued`, params: { variant: "assigned", topic: "Квадратные функции", numbers: "220, 226", count: 2, deadlineAt: b.at(3, 20) } });
+  b.notification({ userId: USER.artem, type: "homework-assigned", createdAt: b.at(-1, 12), href: `${HOMEWORKS}/hw_artem_running`, params: { variant: "assigned", topic: "Логарифмические уравнения", numbers: "010208, 010209, 010210, 010211", count: 4, deadlineAt: b.at(3, 20) } });
+  b.notification({ userId: USER.polina, type: "homework-assigned", createdAt: b.at(-2, 12), href: `${HOMEWORKS}/hw_polina_limit`, params: { variant: "assigned", topic: "Квадратные функции", numbers: "204, 207", count: 2, deadlineAt: b.at(4, 20) } });
+  b.notification({ userId: USER.kirill, type: "homework-assigned", createdAt: b.at(-16, 12), read: true, href: `${HOMEWORKS}/hw_kirill_overdue1`, params: { variant: "assigned", topic: "Квадратные функции", numbers: "204, 207, 211", count: 3, deadlineAt: b.at(-9, 20) } });
+  b.notification({ userId: USER.kirill, type: "homework-assigned", createdAt: b.at(-10, 12), read: true, href: `${HOMEWORKS}/hw_kirill_overdue2`, params: { variant: "assigned", topic: "Производная и исследование функций", numbers: "301, 302", count: 2, deadlineAt: b.at(-3, 20) } });
+  b.notification({ userId: USER.dasha, type: "homework-assigned", createdAt: b.at(-3, 12), href: `${HOMEWORKS}/hw_dasha_first`, params: { variant: "assigned", topic: "Линейные уравнения", numbers: "112, 113", count: 2, deadlineAt: b.at(2, 20) } });
+  b.notification({ userId: USER.sofia, type: "homework-assigned", createdAt: b.at(-2, 12), href: `${HOMEWORKS}/hw_sofia_1`, params: { variant: "assigned", topic: "Производная и исследование функций", numbers: "308, 310", count: 2, deadlineAt: b.at(4, 20) } });
   // Тимур and Ольга: none.
 
   // ── Teachers get no parent-call reminders (they only see the states in «Звонки»).
@@ -63,4 +76,31 @@ export function addNotifications(b: FixtureBuilder): void {
   b.notification({ userId: USER.dev, type: "dev_stale_checks", createdAt: b.at(-2, 11), read: true, href: "/developer/panel?tab=actions", params: { count: 2 } });
   b.notification({ userId: USER.dev, type: "dev_errors", createdAt: b.rel(-2 * HOUR_MS), href: "/developer/panel/journal?outcome=failed&days=1", params: { count: 4 } });
   b.notification({ userId: USER.dev, type: "dev_ai_budget_warn", createdAt: b.rel(-1 * HOUR_MS), href: "/developer/panel", params: { used: 251, limit: 300 } });
+
+  addSyncNotifications(b);
+}
+
+/** Lesson notices of 93-sync-shell §3.7 / 93-sync-student F9, F11 and the homeworks of the new students. All of Илья's are read. */
+function addSyncNotifications(b: FixtureBuilder): void {
+  /** Params of a notice about an auto-titled maths lesson: the stored title is the Russian school-zone snapshot. */
+  const autoLesson = (startsAt: string) => ({ title: b.lessonAutoTitle(startsAt), startsAt, autoTitle: true as const, subject: "MATH" as const });
+
+  // ── Илья. Анна gave him an individual lesson (les_ilya_auto) …
+  b.notification({ userId: USER.ilya, type: "lesson-scheduled", createdAt: b.at(-1, 9, 31), read: true, href: DEADLINES, params: autoLesson(b.at(5, 18)) });
+  // … moved the open lesson he signed up for (les_open_mine) …
+  b.notification({ userId: USER.ilya, type: "lesson-scheduled", createdAt: b.at(-1, 11), read: true, href: DEADLINES, params: { ...autoLesson(b.at(1, 18)), variant: "moved" } });
+  // … and let him into les_open_past after it had started.
+  b.notification({ userId: USER.ilya, type: "lesson-join-decided", createdAt: b.at(-3, 18, 7), read: true, href: "/student/lesson", params: { ...autoLesson(b.at(-3, 18)), decision: "approve" } });
+  // A homework that was cancelled later (no row): the card answers «gone» and the app falls back to the list.
+  b.notification({ userId: USER.ilya, type: "homework-assigned", createdAt: b.at(-57, 12), read: true, href: `${HOMEWORKS}/hw_ilya_cancelled`, params: { variant: "assigned", topic: "Линейные уравнения", numbers: "118", count: 1, deadlineAt: b.at(-50, 20) } });
+
+  // ── Полина was let into les_open_past too; Марию Игорь did not let into les_open_closed.
+  b.notification({ userId: USER.polina, type: "lesson-join-decided", createdAt: b.at(-3, 18, 8), read: true, href: "/student/lesson", params: { ...autoLesson(b.at(-3, 18)), decision: "approve" } });
+  b.notification({ userId: USER.maria, type: "lesson-join-decided", createdAt: b.at(-2, 18, 6), read: true, href: DEADLINES, params: { ...autoLesson(b.at(-2, 18)), decision: "decline" } });
+
+  // ── The new students: their homeworks and Вера's first lesson (a teacher's own title: no `autoTitle`).
+  b.notification({ userId: USER.sasha, type: "homework-assigned", createdAt: b.rel(-7 * DAY_MS - 109 * MINUTE_MS), read: true, href: `${HOMEWORKS}/hw_sasha_solved`, params: { variant: "assigned", topic: "Квадратные функции", numbers: "204, 207", count: 2, deadlineAt: b.at(2, 20) } });
+  b.notification({ userId: USER.sasha, type: "homework-assigned", createdAt: b.rel(-3 * HOUR_MS + MINUTE_MS), href: `${HOMEWORKS}/hw_sasha_open`, params: { variant: "assigned", topic: "Квадратные функции", numbers: "211, 215, 218", count: 3, deadlineAt: b.at(6, 20) } });
+  b.notification({ userId: USER.nikita, type: "homework-assigned", createdAt: b.at(-2, 12, 1), href: `${HOMEWORKS}/hw_nikita_1`, params: { variant: "assigned", topic: "Текстовые задачи", numbers: "514, 515, 516", count: 3, deadlineAt: b.at(5, 20) } });
+  b.notification({ userId: USER.vera, type: "lesson-scheduled", createdAt: b.at(-3, 11, 1), href: DEADLINES, params: { title: "Индивидуальное · Линейные уравнения", startsAt: b.at(3, 12) } });
 }

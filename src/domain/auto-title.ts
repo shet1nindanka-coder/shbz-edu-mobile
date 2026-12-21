@@ -9,10 +9,12 @@ import { DEVICE_ZONE, type DisplayZone } from "./time-zone";
 /*
  * Автоназвания уроков и подписи ДЗ (решение владельца 08.12.2026).
  *
- * Урок: «Математика, суббота 18:00» — предмет и время занятия. Темы у учеников одного занятия
- * разные, поэтому темы в названии урока нет. Без времени — просто «Математика»; когда время
- * назначат или перенесут, автоназвание пересчитывается (Lesson.autoTitle). Название хранится в
- * базе на языке и в поясе того, кто создал или перенёс урок, как обычные данные.
+ * Занятие: «Математика, суббота 18:00» — предмет и время занятия. Темы у учеников одного занятия
+ * разные, поэтому темы в названии нет. Без времени — просто «Математика». У занятия с
+ * Lesson.autoTitle название собирается при показе — на языке и в поясе того, кто смотрит
+ * (решение владельца 09.12.2026; раньше хранилось на языке создателя, и русский ученик видел
+ * «Maths, Wednesday 10:18»). В Lesson.title лежит снимок на языке создателя — для журнала,
+ * PDF и Telegram. Своё название учителя показывается как есть.
  *
  * ДЗ: «ДЗ 2 · Логарифмы» — номер ДЗ ученика внутри основной темы и сама тема. Такое название в
  * базе не хранится (HomeworkAssignment.title = null) и собирается при показе: номер зависит от
@@ -21,10 +23,13 @@ import { DEVICE_ZONE, type DisplayZone } from "./time-zone";
 
 export type LessonSubjectLabels = { MATH: string; INFORMATICS: string };
 
+/** Тексты автоназвания: `dict.lessonTitle` (есть и в браузере). */
+export type LessonTitleTexts = { autoTitle: string; subjects: LessonSubjectLabels };
+
 /** «Математика, суббота 18:00»; без времени — «Математика». */
 export function lessonAutoTitle(
   input: { subject: keyof LessonSubjectLabels; startsAt: Date | null },
-  texts: { autoTitle: string; subjects: LessonSubjectLabels },
+  texts: LessonTitleTexts,
   locale: Locale,
   zone: DisplayZone = DEVICE_ZONE
 ): string {
@@ -39,6 +44,38 @@ export function lessonAutoTitle(
   const time = formatInZone(input.startsAt, "time", locale, zone) ?? "";
 
   return format(texts.autoTitle, { subject, weekday, time });
+}
+
+/**
+ * Название занятия для показа. Своё название учителя — как есть; автоназвание (autoTitle) —
+ * заново на языке и в поясе зрителя по предмету и времени занятия. Черновик ДЗ (kind HOMEWORK)
+ * со своим автоназванием «ДЗ · Тема» не пересобирается: времени у него нет.
+ */
+export function lessonDisplayTitle(
+  lesson: {
+    title: string;
+    autoTitle?: boolean | null;
+    subject?: string | null;
+    startsAt: Date | string | null;
+    kind?: string | null;
+  },
+  texts: LessonTitleTexts,
+  locale: Locale,
+  zone: DisplayZone = DEVICE_ZONE
+): string {
+  if (!lesson.autoTitle || lesson.kind === "HOMEWORK") {
+    return lesson.title;
+  }
+
+  const startsAt = lesson.startsAt ? new Date(lesson.startsAt) : null;
+  const subject = lesson.subject && lesson.subject in texts.subjects ? (lesson.subject as keyof LessonSubjectLabels) : "MATH";
+
+  return lessonAutoTitle(
+    { subject, startsAt: startsAt && !Number.isNaN(startsAt.getTime()) ? startsAt : null },
+    texts,
+    locale,
+    zone
+  );
 }
 
 /**

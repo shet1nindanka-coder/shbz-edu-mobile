@@ -7,6 +7,7 @@ import { AppState, Appearance, Platform, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { DEVICE_ZONE } from '@/domain/time-zone';
 import { I18nProvider } from '@/i18n';
 import { FileServiceProvider } from '@/services/files';
 import { startNetworkMonitor } from '@/services/network';
@@ -101,12 +102,23 @@ function Themed({ children }: { children: ReactNode }) {
  * while in the background shows the new zone on the next render. The epoch makes memoised labels re-render
  * on return to the foreground — the twin of the site re-reporting the zone on `visibilitychange`
  * (docs/spec/91-sync-shell.md §2.2 item 7).
+ *
+ * Cached responses carry texts the server rendered in the old zone (lesson display titles, docs/spec/
+ * 94-sync-contract.md R1; 93-sync-shell.md §2.3): when the device offset changed, every query is refetched,
+ * as after a locale switch. Mounted screens refetch now, the rest when they open.
  */
 function useZoneEpoch(): number {
   const [epoch, setEpoch] = useState(0);
   useEffect(() => {
+    let offset = DEVICE_ZONE.offsetMinutesAt(Date.now());
     const subscription = AppState.addEventListener('change', (next) => {
-      if (next === 'active') setEpoch((value) => value + 1);
+      if (next !== 'active') return;
+      const current = DEVICE_ZONE.offsetMinutesAt(Date.now());
+      if (current !== offset) {
+        offset = current;
+        void getQueryClient().invalidateQueries();
+      }
+      setEpoch((value) => value + 1);
     });
     return () => subscription.remove();
   }, []);

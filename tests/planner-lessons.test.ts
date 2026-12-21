@@ -48,6 +48,8 @@ function lesson(patch: Partial<LessonListItem> & { id: string }): LessonListItem
     participantsCount: 1,
     readyCount: 1,
     failedCount: 0,
+    pendingCount: 0,
+    canDelete: true,
     ...patch,
   };
 }
@@ -164,15 +166,16 @@ test("buildAiLessonInput: trimmed texts, device wall clock → ISO, no topics (t
   assert.equal(buildAiLessonInput({ title: "", durationMinutes: 60, startsAt: "2026-11-18T17:00", teacherNote: "", studentIds: ["s1"], speeds: {} }, UTC).startsAt, "2026-11-18T17:00:00.000Z");
 });
 
-test("buildAiLessonInput: an empty title and no time are left out", () => {
+test("buildAiLessonInput: an empty title is left out; a missing time goes out empty (the server answers startsAtRequired, 94 R11)", () => {
   const input = buildAiLessonInput({ title: " ", durationMinutes: 500, startsAt: "", teacherNote: "", studentIds: ["s1"], speeds: {} }, MSK);
-  assert.deepEqual(input, { studentIds: ["s1"], durationMinutes: 240, teacherNote: "", speeds: { s1: null } });
+  assert.deepEqual(input, { studentIds: ["s1"], durationMinutes: 240, startsAt: "", teacherNote: "", speeds: { s1: null } });
 });
 
 test("buildManualLessonInput: skipPlan with the numbers in the order they were picked", () => {
   assert.deepEqual(buildManualLessonInput({ studentId: "s1", durationMinutes: 45, startsAt: "", numberIds: ["n3", "n1"] }, MSK), {
     studentIds: ["s1"],
     durationMinutes: 45,
+    startsAt: "",
     teacherNote: "",
     skipPlan: true,
     numberIds: ["n3", "n1"],

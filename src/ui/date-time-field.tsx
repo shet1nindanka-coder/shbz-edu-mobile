@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Platform, View, type StyleProp, type ViewStyle } from 'react-native';
 
+import { pickerTimeMissing, pickerValueInPast } from '@/domain/datetime-picker-value';
 import { makeStyles } from '@/theme';
 
 import { withErrorHint } from './a11y';
@@ -9,7 +10,16 @@ import { Button } from './button';
 import { Icon } from './icon';
 import { mskToday } from '@/domain/moscow-time';
 
-import { currentToday, formatDateTimeDisplay, todayDateTimeValue, type DateTimeLocale, type TodayAnchor, type TodayInput } from './internal/date-time';
+import {
+  currentToday,
+  formatFieldDisplay,
+  isDayInBounds,
+  laterDay,
+  withPickedToday,
+  type DateTimeLocale,
+  type TodayAnchor,
+  type TodayInput,
+} from './internal/date-time';
 import { DateTimePickerBody } from './internal/date-time-picker-body';
 import { FieldShell } from './internal/field-shell';
 import { PressableScale } from './internal/pressable-scale';
@@ -37,10 +47,18 @@ export type DateTimeFieldLabels = {
    * the placeholder, which screen readers would read as if it were the value («Дедлайн, Дедлайн»).
    */
   notSet?: string;
+  /** `…datetime.timeRequired` — under a `requireTime` field holding a day without a time. */
+  timeRequired?: string;
+  /** `…datetime.timeInPast` — under a `requireTime` field whose time has passed. */
+  timeInPast?: string;
 };
 
 export type DateTimeFieldProps = {
-  /** Wall-clock `YYYY-MM-DDTHH:mm`; empty string = no value. */
+  /**
+   * Wall-clock `YYYY-MM-DDTHH:mm` on the device's clock; empty string = no value. A date-only `YYYY-MM-DD`
+   * is the value of `mode="date"` and of a `requireTime` field whose time is not picked yet (never send it:
+   * `parseLocalDateTimeInput` returns null for it).
+   */
   value: string;
   /**
    * The calendar day (`YYYY-MM-DD`) that is "today" for «Сегодня», a time picked with no date and the
@@ -65,6 +83,21 @@ export type DateTimeFieldProps = {
   helper?: string;
   /** `field` — 46 high form control (default); `compact` — inline chip-sized trigger. */
   variant?: 'field' | 'compact';
+  /**
+   * A lesson start (owner 09.12.2026): picking a day keeps the day alone — no 23:59 — until a time is
+   * picked; past days are off; minutes go by 5; an hour picked on today moves to its nearest future step.
+   * The field shows `labels.timeRequired` while the time is missing and `labels.timeInPast` once the time
+   * has passed (always visible, not hints); the form refuses to save on `pickerTimeMissing` /
+   * `pickerValueInPast` itself.
+   */
+  requireTime?: boolean;
+  /** Days before today cannot be picked (homework deadlines; implied by `requireTime`). */
+  disablePastDays?: boolean;
+  /** `date`: the day alone, value `YYYY-MM-DD`, no time control; the sheet closes on the picked day. */
+  mode?: 'datetime' | 'date';
+  /** Bounds of the day (`YYYY-MM-DD`, inclusive). */
+  minDay?: string;
+  maxDay?: string;
   disabled?: boolean;
   /** Required when there is no `label`. */
   accessibilityLabel?: string;
@@ -75,7 +108,9 @@ export type DateTimeFieldProps = {
 /**
  * Date-time field (`ShbzDateTimePicker`). The trigger is the site's; the picker is a bottom sheet with
  * the platform's date/time controls and the site's footer: Clear · Today · Done. Rules kept from the
- * site: a day picked with no time gets 23:59, "Today" = today 23:59, "Clear" empties and closes.
+ * site: a day picked with no time gets 23:59 (a `requireTime` lesson start keeps the day alone), "Today" =
+ * today 23:59 (a lesson start: today with its time or none; `mode="date"`: today's day), "Clear" empties
+ * and closes. «Сегодня» is not offered when today is outside the bounds.
  */
 export function DateTimeField({
   value,
@@ -90,24 +125,48 @@ export function DateTimeField({
   helper,
   variant = 'field',
   disabled = false,
+  requireTime = false,
+  disablePastDays = false,
+  mode = 'datetime',
+  minDay,
+  maxDay,
   accessibilityLabel,
   testID,
   style,
 }: DateTimeFieldProps) {
   const styles = useStyles();
   const [open, setOpen] = useState(false);
-  const display = formatDateTimeDisplay(value, locale);
+  const dateOnly = mode === 'date';
+  // The site's `futureOnly`: a lesson start has no past days or hours.
+  const futureOnly = requireTime && !dateOnly;
+  const display = formatFieldDisplay(value, locale, mode);
   const compact = variant === 'compact';
   const resolveToday = useTodayResolver(today);
+  const todayKey = resolveToday();
+  const lowerDay = laterDay(disablePastDays || futureOnly ? todayKey : null, minDay ?? null);
+  const upperDay = maxDay ?? null;
+  const ownError = !futureOnly
+    ? null
+    : pickerTimeMissing(value)
+      ? (labels.timeRequired ?? null)
+      : pickerValueInPast(value, new Date())
+        ? (labels.timeInPast ?? null)
+        : null;
+  const shownError = error ?? ownError;
 
   const close = (finalValue: string) => {
     setOpen(false);
     onCommit?.(finalValue);
   };
+  const change = (next: string) => {
+    onChange(next);
+    // A day is all there is to pick in date mode (the site closes its popover too).
+    if (dateOnly && next) close(next);
+  };
   const done = () => {
     // The iOS inline picker always shows a selection; "Done" on an untouched picker takes what it shows.
-    if (!value && Platform.OS === 'ios') {
-      const shown = todayDateTimeValue(new Date(), resolveToday());
+    if (!value && Platform.OS === 'ios' && isDayInBounds(todayKey, lowerDay, upperDay)) {
+      const shown = withPickedToday('', requireTime, mode, new Date(), resolveToday());
       onChange(shown);
       close(shown);
       return;
@@ -120,7 +179,7 @@ export function DateTimeField({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label ?? placeholder}
       accessibilityValue={display ? { text: display } : labels.notSet ? { text: labels.notSet } : undefined}
-      accessibilityHint={withErrorHint(error, undefined)}
+      accessibilityHint={withErrorHint(shownError, undefined)}
       accessibilityState={{ disabled, expanded: open }}
       disabled={disabled}
       onPress={() => setOpen(true)}
@@ -164,7 +223,9 @@ export function DateTimeField({
             }}
           />
           <View style={styles.footerRight}>
-            <TextButton label={labels.today} onPress={() => onChange(todayDateTimeValue(new Date(), resolveToday()))} />
+            {isDayInBounds(todayKey, lowerDay, upperDay) ? (
+              <TextButton label={labels.today} onPress={() => onChange(withPickedToday(value, requireTime, mode, new Date(), resolveToday()))} />
+            ) : null}
             <Button label={labels.done} variant="dark" onPress={done} />
           </View>
         </View>
@@ -174,12 +235,16 @@ export function DateTimeField({
         <DateTimePickerBody
           value={value}
           today={resolveToday}
-          onChange={onChange}
+          onChange={change}
           locale={locale}
           dateLabel={labels.date}
           timeLabel={labels.time}
           okLabel={labels.ok}
           cancelLabel={labels.cancel}
+          requireTime={futureOnly}
+          mode={mode}
+          minDay={lowerDay}
+          maxDay={upperDay}
         />
       </View>
     </BottomSheet>
@@ -194,7 +259,7 @@ export function DateTimeField({
     );
   }
   return (
-    <FieldShell label={label} error={error} helper={helper} style={style}>
+    <FieldShell label={label} error={shownError} helper={helper} style={style}>
       {trigger}
       {sheet}
     </FieldShell>

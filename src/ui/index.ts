@@ -16,6 +16,7 @@ export { announceOnIOS, useAnnounce, useEventAnnouncement, useStatusAnnouncement
 export { useCloseOnBlur, useNavigationFocused } from './internal/close-on-blur';
 export { effectiveFontScale, minimumFontScaleFor, widthForText } from './font-scale';
 export { useTextScale, type TextScale } from './use-text-scale';
+export { CharCounter, type CharCounterProps } from './char-counter';
 export { CheckMark, type CheckMarkProps } from './check-mark';
 export { CheckRow, type CheckRowProps } from './check-row';
 export { Checkbox, type CheckboxProps } from './checkbox';
@@ -42,6 +43,7 @@ export {
   type TodayInput,
 } from './internal/date-time';
 export { hitSlopFor, PressableScale, type PressableScaleProps, type PressableState } from './internal/pressable-scale';
+export { markNoEnter } from './internal/no-enter';
 export { ListCard, useRowInset, type ListCardProps } from './list-card';
 export { ListRow, type ListRowProps } from './list-row';
 export { LoadingState, type LoadingStateProps } from './loading-state';

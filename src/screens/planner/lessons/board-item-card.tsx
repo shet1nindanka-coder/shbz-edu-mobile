@@ -29,7 +29,7 @@ export type BoardItemCardProps = {
  * row"; layout: mockup `T-board`): the number with the one word why it is in the set, the two things done
  * to a number besides its result — its status history and taking it out of the set — as icon buttons, its
  * statement in a soft panel and the latest submission with the check's remarks. The student's own status
- * of the number is spelled out only when it is «нужна помощь». The result buttons stay under the card,
+ * of the number is spelled out only when it is «не решено». The result buttons stay under the card,
  * always in the same place.
  */
 export function BoardItemCard({ item, busy, error, spentMinutes, now, live, onRemove, onHistory, onOpenPhoto }: BoardItemCardProps) {

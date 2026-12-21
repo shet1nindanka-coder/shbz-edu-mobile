@@ -234,8 +234,12 @@ describe("planner.createHomeworkPlan", () => {
     assert.equal(set.planSummary, "Дома добиваем номера, которые не получились, и закрепляем новые по теме.");
     assert.equal((await p.getHomeworkPlanBoard(kirill.planId)).participants[0]!.planError, "plan-error:homeworkNoCandidates");
     assert.equal((await p.getHomeworkPlanBoard(late.planId)).participants[0]!.planError, "plan-error:homeworkParams");
-    // Only the successful generation called the model.
-    assert.equal(mock.store.auditLogs.size, audits + 1);
+    // Only the successful generation called the model; each pick error the teacher sees has its `ai.plan_failed` row.
+    assert.equal(mock.store.auditLogs.size, audits + 3);
+    assert.deepEqual(
+      mock.store.auditLogs.filter((row) => row.action === "ai.plan_failed").slice(-2).map((row) => [row.outcome, (row.meta as { kind?: unknown; reason?: unknown }).kind, (row.meta as { reason?: unknown }).reason]),
+      [["failed", "homework", "homeworkNoCandidates"], ["failed", "homework", "homeworkParams"]],
+    );
 
     // The one-shot control: `homeworkParams` applies to a draft, `noCandidates` is translated.
     mock.api.controls.set("nextPlanOutcome", "homeworkParams");
@@ -324,7 +328,7 @@ describe("planner.createHomeworkPlan", () => {
     assert.deepEqual(errorOf(off.planId), ["plan-error:unavailable", "plan-error:unavailable"]);
     assert.equal((await p.getHomeworkPlanBoard(off.planId)).aiAvailable, false);
     // The lesson switch is a different one.
-    assert.equal((await p.createLesson({ studentIds: ["usr_timur"] })).plan, "queued");
+    assert.equal((await p.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_timur"] })).plan, "queued");
     mock.store.patchSettings({ homeworkPlanEnabled: true, lessonPlanEnabled: false });
     assert.equal((await p.createHomeworkPlan(draftInput())).plan, "queued");
     assert.equal(budgetHits(mock), 2);
@@ -568,7 +572,7 @@ describe("planner.issueHomeworkPlan", () => {
     const stamp = mock.store.participants.get(pid("hp_conflict", "kirill"))!;
     assert.deepEqual([stamp.issuedAssignmentId, stamp.issuedAt], [assignment.id, TEST_T0]);
     const notification = mock.store.notifications.by("userId", "usr_kirill").at(-1)!;
-    assert.deepEqual([notification.type, notification.href, notification.readAt], ["homework-assigned", "/student/homeworks", null]);
+    assert.deepEqual([notification.type, notification.href, notification.readAt], ["homework-assigned", `/student/homeworks/${assignment.id}`, null]);
     assert.deepEqual(events, [{ kind: "student-deadlines-changed", studentId: "usr_kirill", topicId: "top_linear" }]);
     // Nothing was created for the refused participants.
     assert.equal(mock.store.participants.get(pid("hp_conflict", "artem"))?.issuedAssignmentId, null);

@@ -24,7 +24,7 @@ export type HomeworkNumberCardProps = {
 
 /**
  * One problem of a homework (docs/spec/03-student-homework-lesson.md §1 H2.c): the number with its
- * read-only status mark (a label only for «нужна помощь»), the statement and the student's own note with
+ * read-only status mark (a label only for «не решено»), the statement and the student's own note with
  * autosave — a field with one name, no placeholder. The reference answer is never
  * sent to a student. The note uses the same editor as the number screen (the site renders both with one
  * component): a refused save stays unsaved and is sent again on blur, on «Повторить» and when the card
@@ -80,7 +80,7 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, highli
           variant="sectionTitle"
           tabular
           accessibilityRole="header"
-          accessibilityLabel={`${format(t.title, { number: number.number })}, ${homeworkStatusLabel(number.status, dict)}`}
+          accessibilityLabel={`${format(dict.common.numberSign, { n: number.number })}, ${homeworkStatusLabel(number.status, dict)}`}
           style={styles.title}
         >
           {number.number}

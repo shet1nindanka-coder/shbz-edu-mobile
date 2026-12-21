@@ -19,6 +19,7 @@ import {
   parseAccountListFilters,
   parseAccountListRole,
   parseStudentListParams,
+  resolveStudentListScope,
 } from "@/domain/student-list";
 import { lessonLedByTeacher, matchesTeacherLessonsFilter } from "@/domain/teacher-focus";
 
@@ -33,6 +34,7 @@ function rawParams(query: AccountListQuery | undefined): Record<string, string |
   const text = (value: unknown) => (value === undefined || value === null ? undefined : String(value));
   return {
     role: text(query?.role),
+    scope: text(query?.scope),
     q: text(query?.q),
     activity: text(query?.activity),
     hw: text(query?.hw),
@@ -47,49 +49,47 @@ export function createDeveloperAccounts(ctx: MockContext): DeveloperAccountsApi 
 
   return {
     async listAccounts(query) {
-      auth.requireDeveloper();
+      const developer = auth.requireDeveloper();
       const now = ctx.now();
       const params = rawParams(query);
       // The site's page: `parseAccountListRole` → `parseStudentListParams` (q ≤ 80, show 30..300) →
       // `parseAccountListFilters` (the other tab's parameters are ignored).
       const role = parseAccountListRole(params);
-      const { query: text, show } = parseStudentListParams(params);
+      const { query: text, show, scope: requestedScope } = parseStudentListParams(params);
       const filters = parseAccountListFilters(params, role);
       const students = store.users.by("role", "STUDENT");
       const teachers = store.users.by("role", "TEACHER");
-      const counts = { students: students.length, teachers: teachers.length };
+      // The developer's own stars (the favorites table is keyed by the viewer; a developer row is allowed).
+      const favorites = q.favoriteIds(developer.id);
+      const favoritesCount = students.filter((student) => favorites.has(student.id)).length;
+      const counts = { students: students.length, teachers: teachers.length, favorites: favoritesCount };
       const searched = (users: MockUser[]) => users.filter((user) => matchesUserSearch(user, text));
       const page = <Row,>(users: MockUser[], toRow: (user: MockUser) => Row) => {
         const ordered = users.sort((a, b) => compareStudentListRows(filters.sort, a, b));
         return { found: ordered.length, nextShow: nextStudentListShow(show, ordered.length), rows: ordered.slice(0, show).map(toRow) };
       };
-      const base = { query: text, filters, counts, show };
 
       if (role === "students") {
-        // `loadStudentRowFacts`: the latest progress event and the nearest deadline ≥ now.
-        const factsOf = (studentId: string) => {
-          let lastActiveAt: string | null = null;
-          for (const event of store.progressEvents.by("studentId", studentId)) {
-            if (lastActiveAt === null || event.createdAt > lastActiveAt) lastActiveAt = event.createdAt;
-          }
-          const deadlines = store.homeworks.by("studentId", studentId).map((homework) => homework.deadlineAt);
-          let homeworkDueAt: string | null = null;
-          for (const deadline of deadlines) {
-            if (deadline === null || new Date(deadline).getTime() < now) continue;
-            if (homeworkDueAt === null || deadline < homeworkDueAt) homeworkDueAt = deadline;
-          }
-          return { lastActiveAt, homeworkDueAt, deadlines };
-        };
-        const facts = new Map(students.map((student) => [student.id, factsOf(student.id)]));
-        const matching = searched(students).filter((student) => {
-          const fact = facts.get(student.id)!;
-          return matchesStudentListFilters({ lastActiveAt: fact.lastActiveAt, homeworkDeadlines: fact.deadlines }, filters, now);
-        });
+        // A search covers every student; no explicit scope → the favorites while there are any.
+        const scope = resolveStudentListScope({ scope: requestedScope, query: text, show }, favoritesCount);
+        const inScope = scope === "favorites" ? students.filter((student) => favorites.has(student.id)) : students;
+        // `loadStudentRowFacts`: the latest progress event and the nearest deadline ≥ now of an OPEN homework.
+        const facts = new Map(inScope.map((student) => [student.id, q.filterFacts(student.id)]));
+        const matching = searched(inScope).filter((student) => matchesStudentListFilters(facts.get(student.id)!, filters, now));
         const result = page(matching, (student): AccountStudentRow => {
           const fact = facts.get(student.id)!;
-          return { id: student.id, name: student.name, email: student.email, homeworkDueAt: fact.homeworkDueAt, lastActiveAt: fact.lastActiveAt };
+          return {
+            id: student.id,
+            name: student.name,
+            email: student.email,
+            favorite: favorites.has(student.id),
+            homeworkDueAt: fact.openHomeworkDueAt,
+            nextLessonAt: q.nextLessonAt(student.id, now),
+            redCount: q.redCount(student.id),
+            lastActiveAt: fact.lastActiveAt,
+          };
         });
-        const response: AccountListPage = { ...base, role, ...result };
+        const response: AccountListPage = { query: text, filters, scope, counts, show, role, ...result };
         return response;
       }
 
@@ -117,7 +117,7 @@ export function createDeveloperAccounts(ctx: MockContext): DeveloperAccountsApi 
         testCount: 0,
         nextLessonAt: nextLessonAt(teacher.id),
       }));
-      const response: AccountListPage = { ...base, role, ...result };
+      const response: AccountListPage = { query: text, filters, scope: "all", counts, show, role, ...result };
       return response;
     },
 
@@ -140,14 +140,21 @@ export function createDeveloperAccounts(ctx: MockContext): DeveloperAccountsApi 
       }
 
       const now = ctx.nowIso();
-      const account = store.users.insert({
-        id: store.nextId("usr"),
-        name: parsed.name,
-        email: parsed.login,
-        role: parsed.role,
-        createdAt: now,
-        updatedAt: now,
-        password: parsed.password,
+      const account = store.transaction(() => {
+        const created = store.users.insert({
+          id: store.nextId("usr"),
+          name: parsed.name,
+          email: parsed.login,
+          role: parsed.role,
+          createdAt: now,
+          updatedAt: now,
+          password: parsed.password,
+        });
+        // A student created by the developer lands in his favorites (93-sync-developer §3.3.4).
+        if (parsed.role === "STUDENT") {
+          store.favorites.insert({ id: `${developer.id}|${created.id}`, teacherId: developer.id, studentId: created.id, createdAt: now });
+        }
+        return created;
       });
 
       ctx.audit.write({
@@ -194,6 +201,7 @@ export function createDeveloperAccounts(ctx: MockContext): DeveloperAccountsApi 
         actor: developer,
         targetType: "User",
         targetId: teacher.id,
+        targetLabel: teacher.name,
         text: { key: "teacher.password_reset" },
       });
     },

@@ -10,7 +10,8 @@ import {
   homeworkLabelTopics,
   homeworkLabelWithTopics,
   homeworkOrderByTopic,
-  lessonAutoTitle
+  lessonAutoTitle,
+  lessonDisplayTitle
 } from "@/domain/auto-title";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { fixedOffsetZone } from "@/domain/time-zone";
@@ -25,22 +26,43 @@ const saturdayEvening = new Date("2026-12-12T15:00:00.000Z");
 
 test("урок: предмет, день недели и время в поясе пользователя", () => {
   assert.equal(
-    lessonAutoTitle({ subject: "MATH", startsAt: saturdayEvening }, ru.apiPlanner.lessons, "ru", MSK),
+    lessonAutoTitle({ subject: "MATH", startsAt: saturdayEvening }, ru.lessonTitle, "ru", MSK),
     "Математика, суббота 18:00"
   );
   assert.equal(
-    lessonAutoTitle({ subject: "INFORMATICS", startsAt: saturdayEvening }, en.apiPlanner.lessons, "en", fixedOffsetZone(0)),
+    lessonAutoTitle({ subject: "INFORMATICS", startsAt: saturdayEvening }, en.lessonTitle, "en", fixedOffsetZone(0)),
     "Computer science, Saturday 15:00"
   );
   // В Новосибирске уже воскресенье, полночь.
   assert.equal(
-    lessonAutoTitle({ subject: "MATH", startsAt: new Date("2026-12-12T17:00:00.000Z") }, ru.apiPlanner.lessons, "ru", fixedOffsetZone(420)),
+    lessonAutoTitle({ subject: "MATH", startsAt: new Date("2026-12-12T17:00:00.000Z") }, ru.lessonTitle, "ru", fixedOffsetZone(420)),
     "Математика, воскресенье 00:00"
   );
 });
 
 test("урок без времени — только предмет", () => {
-  assert.equal(lessonAutoTitle({ subject: "MATH", startsAt: null }, ru.apiPlanner.lessons, "ru", MSK), "Математика");
+  assert.equal(lessonAutoTitle({ subject: "MATH", startsAt: null }, ru.lessonTitle, "ru", MSK), "Математика");
+});
+
+test("автоназвание занятия собирается на языке и в поясе зрителя, своё — как есть", () => {
+  // Учитель с английским интерфейсом создал занятие: в базе снимок «Maths, Saturday 15:00».
+  const auto = { title: "Maths, Saturday 15:00", autoTitle: true, subject: "MATH", startsAt: saturdayEvening.toISOString() };
+  const novosibirsk = fixedOffsetZone(420);
+
+  assert.equal(lessonDisplayTitle(auto, ru.lessonTitle, "ru", MSK), "Математика, суббота 18:00");
+  assert.equal(lessonDisplayTitle(auto, en.lessonTitle, "en", novosibirsk), "Maths, Saturday 22:00");
+  assert.equal(lessonDisplayTitle({ ...auto, startsAt: null }, ru.lessonTitle, "ru", MSK), "Математика");
+  // Неизвестный предмет — математика, а не пустота.
+  assert.equal(lessonDisplayTitle({ ...auto, subject: "PHYSICS" }, ru.lessonTitle, "ru", MSK), "Математика, суббота 18:00");
+
+  // Своё название учителя и черновик ДЗ не пересобираются.
+  assert.equal(lessonDisplayTitle({ ...auto, title: "Повторение", autoTitle: false }, ru.lessonTitle, "ru", MSK), "Повторение");
+  assert.equal(
+    lessonDisplayTitle({ ...auto, title: "ДЗ · Логарифмы", kind: "HOMEWORK" }, ru.lessonTitle, "ru", MSK),
+    "ДЗ · Логарифмы"
+  );
+  // [MOBILE] an unparsable instant counts as no time.
+  assert.equal(lessonDisplayTitle({ ...auto, startsAt: "garbage" }, ru.lessonTitle, "ru", MSK), "Математика");
 });
 
 test("ДЗ: своё название важнее, без него — «ДЗ N · Тема»", () => {

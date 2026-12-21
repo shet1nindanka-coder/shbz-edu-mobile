@@ -2,6 +2,7 @@ import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/d
 import { useEffect } from 'react';
 import { Platform, View } from 'react-native';
 
+import { pickerHourAnchor, PICKER_MINUTE_STEP } from '@/domain/datetime-picker-value';
 import { makeStyles, useTheme } from '@/theme';
 
 import { Icon } from '../icon';
@@ -9,17 +10,21 @@ import { useOverlayCovered } from '../overlay-cover';
 import { Text } from '../text';
 import {
   currentToday,
+  dayKeyParts,
   formatDateDisplay,
   formatDateTimeValue,
+  formatDayValue,
   formatTimeDisplay,
-  parseDateTimeValue,
+  isDayInBounds,
+  parseFieldValue,
   partsToPickerDate,
   pickerDateToParts,
   PICKER_TIME_ZONE,
-  todayDateTimeValue,
-  withPickedDate,
-  withPickedTime,
+  todayParts,
+  withPickedClock,
+  withPickedDay,
   type DateTimeLocale,
+  type DateTimeParts,
   type TodayInput,
 } from './date-time';
 import { PressableScale } from './pressable-scale';
@@ -39,22 +44,64 @@ export type DateTimePickerBodyProps = {
    */
   okLabel?: string;
   cancelLabel?: string;
+  /** A lesson start: a day alone until a time is picked, minutes by 5, a past hour bumped (see `DateTimeField`). */
+  requireTime?: boolean;
+  /** `date`: the day alone (`YYYY-MM-DD`), no time control. */
+  mode?: 'datetime' | 'date';
+  /** Effective day bounds (`YYYY-MM-DD`), past days and `minDay` / `maxDay` already folded in. */
+  minDay?: string | null;
+  maxDay?: string | null;
 };
 
+/** A day of the field as a device-local `Date` (the domain picker rules read the device clock). */
+function localDay(parts: DateTimeParts): Date {
+  return new Date(parts.year, parts.month - 1, parts.day);
+}
+
 /**
- * Native picker body. iOS: the inline calendar + time wheel of the platform. Android: two rows that
- * open the system date and time dialogs. Both keep the site's rule "a day picked with no time → 23:59".
+ * Native picker body. iOS: the platform's inline calendar (with the time wheel of the inline picker for a
+ * plain date-time; a separate 5-minute wheel for a lesson start, shown once a time is chosen). Android: rows
+ * that open the system date and time dialogs. The site's rules: a day picked with no time → 23:59, except a
+ * lesson start, which keeps the day alone; `mode="date"` has no time at all.
  */
-export function DateTimePickerBody({ value, today, onChange, locale, dateLabel, timeLabel, okLabel, cancelLabel }: DateTimePickerBodyProps) {
+export function DateTimePickerBody({
+  value,
+  today,
+  onChange,
+  locale,
+  dateLabel,
+  timeLabel,
+  okLabel,
+  cancelLabel,
+  requireTime = false,
+  mode = 'datetime',
+  minDay = null,
+  maxDay = null,
+}: DateTimePickerBodyProps) {
   const theme = useTheme();
   const styles = useStyles();
-  const parts = parseDateTimeValue(value);
-  // The pickers show `PICKER_TIME_ZONE` (Moscow) and get the real instant of the Moscow wall clock; every
-  // result is read back in Moscow time. Nothing goes through the device zone, whose DST gap would move
-  // a Moscow 02:30 to 03:30 (or a date by a day far from UTC+3).
-  const shown = partsToPickerDate(
-    parts ?? parseDateTimeValue(todayDateTimeValue(new Date(), currentToday(today, new Date()))) ?? pickerDateToParts(new Date()),
-  );
+  const dateOnly = mode === 'date';
+  const parsed = parseFieldValue(value);
+  const hasTime = parsed?.hasTime ?? false;
+  const todayKey = () => currentToday(today, new Date());
+  const dayParts = parsed?.parts ?? todayParts(new Date(), todayKey());
+  // What the pickers open on when no time is chosen: a deadline 23:59; a lesson start the site's hour anchor
+  // (18:00, today the current hour).
+  const shownParts: DateTimeParts = hasTime
+    ? dayParts
+    : requireTime
+      ? { ...dayParts, hour: pickerHourAnchor(localDay(dayParts), new Date()), minute: 0 }
+      : { ...dayParts, hour: 23, minute: 59 };
+  // The pickers show `PICKER_TIME_ZONE` (Moscow) and get the real instant of that wall clock; every result is
+  // read back in the same zone. Nothing goes through the device zone, whose DST gap would move a 02:30 to
+  // 03:30 (or a date by a day far from UTC+3). The field's value is a plain wall clock either way.
+  const shown = partsToPickerDate(shownParts);
+  const minParts = minDay ? dayKeyParts(minDay, 0, 0) : null;
+  const maxParts = maxDay ? dayKeyParts(maxDay, 23, 59) : null;
+  const bounds = {
+    ...(minParts ? { minimumDate: partsToPickerDate(minParts) } : null),
+    ...(maxParts ? { maximumDate: partsToPickerDate(maxParts) } : null),
+  };
   const covered = useOverlayCovered();
 
   // Android: the system date / time dialog is a window above every window of the app, so the lock cover
@@ -65,18 +112,72 @@ export function DateTimePickerBody({ value, today, onChange, locale, dateLabel, 
     void DateTimePickerAndroid.dismiss('time').catch(() => undefined);
   }, [covered]);
 
+  const pickDay = (date: Date) => {
+    const picked = pickerDateToParts(date);
+    if (!isDayInBounds(formatDayValue(picked.year, picked.month, picked.day), minDay, maxDay)) return;
+    onChange(dateOnly ? formatDayValue(picked.year, picked.month, picked.day) : withPickedDay(value, picked.year, picked.month, picked.day, requireTime));
+  };
+  const pickTime = (date: Date) => {
+    const picked = pickerDateToParts(date);
+    onChange(withPickedClock(value, picked.hour, picked.minute, requireTime, new Date(), todayKey()));
+  };
+
   if (Platform.OS === 'ios') {
+    const common = {
+      timeZoneName: PICKER_TIME_ZONE,
+      locale: locale === 'ru' ? 'ru-RU' : 'en-GB',
+      themeVariant: theme.name,
+      accentColor: theme.colors.accentSolid,
+    } as const;
+    if (!dateOnly && !requireTime) {
+      return (
+        <DateTimePicker
+          mode="datetime"
+          display="inline"
+          value={shown}
+          {...common}
+          {...bounds}
+          onValueChange={(_event, date) => {
+            const picked = pickerDateToParts(date);
+            if (!isDayInBounds(formatDayValue(picked.year, picked.month, picked.day), minDay, maxDay)) return;
+            onChange(formatDateTimeValue(picked));
+          }}
+        />
+      );
+    }
     return (
-      <DateTimePicker
-        mode="datetime"
-        display="inline"
-        value={shown}
-        timeZoneName={PICKER_TIME_ZONE}
-        locale={locale === 'ru' ? 'ru-RU' : 'en-GB'}
-        themeVariant={theme.name}
-        accentColor={theme.colors.accentSolid}
-        onValueChange={(_event, date) => onChange(formatDateTimeValue(pickerDateToParts(date)))}
-      />
+      <View style={styles.rows}>
+        <DateTimePicker mode="date" display="inline" value={shown} {...common} {...bounds} onValueChange={(_event, date) => pickDay(date)} />
+        {dateOnly ? null : hasTime ? (
+          <DateTimePicker
+            mode="time"
+            display="spinner"
+            minuteInterval={PICKER_MINUTE_STEP}
+            value={shown}
+            {...common}
+            onValueChange={(_event, date) => pickTime(date)}
+          />
+        ) : (
+          // No time yet: the wheel is not shown with a time that is not chosen (it would read as chosen).
+          // Tapping the row picks the hour the site's list opens on, then the wheel appears.
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel={timeLabel}
+            accessibilityValue={{ text: '—' }}
+            onPress={() => pickTime(shown)}
+            testID="date-time-time-row"
+            style={styles.row}
+          >
+            <Text variant="kickerSm" style={styles.rowLabel}>
+              {timeLabel}
+            </Text>
+            <Text variant="smallMedium" color="placeholder" tabular>
+              --:--
+            </Text>
+            <Icon name="clock" size={16} color="kicker" />
+          </PressableScale>
+        )}
+      </View>
     );
   }
 
@@ -91,11 +192,9 @@ export function DateTimePickerBody({ value, today, onChange, locale, dateLabel, 
       value: shown,
       timeZoneName: PICKER_TIME_ZONE,
       firstDayOfWeek: 1,
+      ...bounds,
       ...buttons,
-      onValueChange: (_event, date) => {
-        const picked = pickerDateToParts(date);
-        onChange(withPickedDate(value, picked.year, picked.month, picked.day));
-      },
+      onValueChange: (_event, date) => pickDay(date),
     });
   const openTime = () =>
     DateTimePickerAndroid.open({
@@ -104,13 +203,10 @@ export function DateTimePickerBody({ value, today, onChange, locale, dateLabel, 
       timeZoneName: PICKER_TIME_ZONE,
       is24Hour: true,
       ...buttons,
-      onValueChange: (_event, date) => {
-        const picked = pickerDateToParts(date);
-        onChange(withPickedTime(value, picked.hour, picked.minute, new Date(), currentToday(today, new Date())));
-      },
+      onValueChange: (_event, date) => pickTime(date),
     });
-  const dateText = parts ? formatDateDisplay(parts, locale) : '—';
-  const timeText = parts ? formatTimeDisplay(parts) : '—';
+  const dateText = parsed ? formatDateDisplay(parsed.parts, locale) : '—';
+  const timeText = parsed && hasTime ? formatTimeDisplay(parsed.parts) : requireTime && parsed ? '--:--' : '—';
 
   return (
     <View style={styles.rows}>
@@ -126,27 +222,29 @@ export function DateTimePickerBody({ value, today, onChange, locale, dateLabel, 
         <Text variant="kickerSm" style={styles.rowLabel}>
           {dateLabel}
         </Text>
-        <Text variant="smallMedium" color={parts ? 'textStrong' : 'placeholder'} tabular>
+        <Text variant="smallMedium" color={parsed ? 'textStrong' : 'placeholder'} tabular>
           {dateText}
         </Text>
         <Icon name="calendar" size={16} color="kicker" />
       </PressableScale>
-      <PressableScale
-        accessibilityRole="button"
-        accessibilityLabel={timeLabel}
-        accessibilityValue={{ text: timeText }}
-        onPress={openTime}
-        testID="date-time-time-row"
-        style={styles.row}
-      >
-        <Text variant="kickerSm" style={styles.rowLabel}>
-          {timeLabel}
-        </Text>
-        <Text variant="smallMedium" color={parts ? 'textStrong' : 'placeholder'} tabular>
-          {timeText}
-        </Text>
-        <Icon name="clock" size={16} color="kicker" />
-      </PressableScale>
+      {dateOnly ? null : (
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={timeLabel}
+          accessibilityValue={{ text: timeText }}
+          onPress={openTime}
+          testID="date-time-time-row"
+          style={styles.row}
+        >
+          <Text variant="kickerSm" style={styles.rowLabel}>
+            {timeLabel}
+          </Text>
+          <Text variant="smallMedium" color={hasTime ? 'textStrong' : 'placeholder'} tabular>
+            {timeText}
+          </Text>
+          <Icon name="clock" size={16} color="kicker" />
+        </PressableScale>
+      )}
     </View>
   );
 }

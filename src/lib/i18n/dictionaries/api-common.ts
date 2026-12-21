@@ -15,9 +15,22 @@ export const apiCommonRu = {
   topicNotFound: "Тема не найдена.",
   numberNotFound: "Номер не найден.",
   homeworkNotFound: "ДЗ не найдено.",
-  lessonNotFound: "Урок не найден.",
+  lessonNotFound: "Занятие не найдено.",
   draftNotFound: "Черновик не найден.",
-  studentOrNumberNotFound: "Ученик или номер задания не найден."
+  studentOrNumberNotFound: "Ученик или номер задания не найден.",
+  // Неизвестный адрес под /api/* (app/api/[...path]/route.ts).
+  apiNotFound: "Такого адреса API нет.",
+  // Доска занятия (app/api/lesson-boards/**).
+  whiteboard: {
+    notOpenYet: "Доска откроется за 30 минут до начала занятия.",
+    closed: "Доска закрыта: она хранится час после занятия.",
+    unscheduled: "У занятия нет времени — доска появится, когда его назначат.",
+    locked: "Ведущий выключил рисование для учеников.",
+    forbidden: "Это может только ведущий занятия.",
+    tooMany: "На доске слишком много всего. Очистите страницу или удалите лишние картинки.",
+    badImage: "Нужна картинка PNG или JPEG до 4 МБ.",
+    badPage: "Такой страницы на доске нет."
+  }
 };
 
 export const apiCommonEn: typeof apiCommonRu = {
@@ -35,5 +48,16 @@ export const apiCommonEn: typeof apiCommonRu = {
   homeworkNotFound: "Homework not found.",
   lessonNotFound: "Lesson not found.",
   draftNotFound: "Draft not found.",
-  studentOrNumberNotFound: "Student or problem not found."
+  studentOrNumberNotFound: "Student or problem not found.",
+  apiNotFound: "No such API endpoint.",
+  whiteboard: {
+    notOpenYet: "The whiteboard opens 30 minutes before the lesson starts.",
+    closed: "The whiteboard is closed: it is kept for an hour after the lesson.",
+    unscheduled: "The lesson has no time yet — the whiteboard appears once it is scheduled.",
+    locked: "The teacher has turned off drawing for students.",
+    forbidden: "Only the lesson's teacher can do this.",
+    tooMany: "There is too much on the whiteboard. Clear the page or delete some images.",
+    badImage: "A PNG or JPEG image up to 4 MB is required.",
+    badPage: "There is no such page on the whiteboard."
+  }
 };

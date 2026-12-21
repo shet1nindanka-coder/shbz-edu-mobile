@@ -11,7 +11,8 @@ export const studentsRu = {
     failed: "Не получилось — проверьте связь и нажмите ещё раз."
   },
   toolbar: {
-    searchPlaceholder: "Найти ученика",
+    // На 375 px «Найти ученика» обрезалось; заодно подсказывает, что ищется и по логину (09.12.2026).
+    searchPlaceholder: "Имя или логин",
     panelTitle: "Какие ученики показаны",
     show: "Показывать",
     activity: "Активность",
@@ -34,12 +35,19 @@ export const studentsRu = {
     emptyHint: "Ослабьте фильтры или сбросьте их."
   },
   row: {
-    lastActive: "занимался {when}",
+    // Род — по имени ученика (guessNameGender); не угадали — без рода (QA ночь 10.12.2026).
+    lastActive: { male: "занимался {when}", female: "занималась {when}", unknown: "активность: {when}" },
     neverActive: "ещё не занимался",
     today: "сегодня",
     yesterday: "вчера",
     daysAgo: ["{n} день назад", "{n} дня назад", "{n} дней назад"],
-    homeworkInWork: "ДЗ до {date}"
+    homeworkInWork: "ДЗ до {date}",
+    // Ближайшее занятие ученика (до двух недель вперёд) — QA 09.12.2026.
+    lessonToday: "занятие сегодня в {time}",
+    lessonTomorrow: "занятие завтра в {time}",
+    lessonOn: "занятие {date} в {time}",
+    // Сколько номеров сейчас «не решено» (RED); статусы — словами.
+    notSolved: "не решено: {n}"
   },
   list: {
     kicker: "Ученики",
@@ -78,6 +86,8 @@ export const studentsRu = {
   about: {
     emptyTitle: "Об ученике пока нечего рассказать",
     emptyHint: "Сводка появится сама, когда у ученика будут отметки по номерам, занятия или ДЗ.",
+    emptyAssign: "Выдать ДЗ",
+    emptyCompose: "Составить занятие",
     today: "сегодня",
     yesterday: "вчера",
     daysAgoForms: ["{n} день назад", "{n} дня назад", "{n} дней назад"],
@@ -89,6 +99,7 @@ export const studentsRu = {
       writing: "ИИ пишет резюме…",
       failed: "Не удалось написать резюме. Попробуйте обновить позже.",
       empty: "Резюме пока нет — нажмите «Обновить».",
+      waiting: "Резюме появится, когда ученик начнёт решать: после первых отметок по номерам, начатого ДЗ или занятия с итогами.",
       hint: "Резюме пишется по фактам ниже и обновляется само после новых занятий и проверок, не чаще раза в день."
     },
     current: {
@@ -97,7 +108,8 @@ export const studentsRu = {
       progress: "решено {percent}% · верно {green}, с ошибками {yellow}, не решено {red} из {total}",
       lessons: "Последние занятия",
       noLessons: "Занятий пока не было.",
-      lessonResult: "решил {solved}, с ошибками {partial}, не решил {notSolved}, не успел {skipped} из {total}",
+      // Без рода: пол ученика не хранится, «решил» о девочке звучит неверно (QA 10.12.2026).
+      lessonResult: "решено {solved}, с ошибками {partial}, не решено {notSolved}, без попытки {skipped} из {total}",
       lessonUnmarked: "итоги ещё не отмечены · номеров: {total}",
       untitledLesson: "Занятие",
       homeworks: "Последние ДЗ",
@@ -121,16 +133,20 @@ export const studentsRu = {
       weeks: "По неделям",
       weeksAria: "Решено по неделям, от старой к текущей",
       lesson: "На занятии",
-      lessonValue: "в среднем {total} номеров, из них решает {solved}",
+      lessonValueForms: [
+        "в среднем {n} номер, из них решает {solved}",
+        "в среднем {n} номера, из них решает {solved}",
+        "в среднем {n} номеров, из них решает {solved}"
+      ],
       noLessons: "занятий с итогами пока не было",
       levels: "Уровни",
       // {level} — самый высокий уровень решённых номеров темы.
-      topicLevel: "{topic} — решал до уровня {level}",
+      topicLevel: "{topic} — решено до уровня {level}",
       noLevels: "уровни появятся после первых решённых номеров"
     },
     weak: {
       title: "Ошибки и слабые места",
-      errors: "В чём ошибался в ДЗ за 30 дней",
+      errors: "Ошибки в ДЗ за 30 дней",
       noErrors: "Ошибок в ДЗ за 30 дней нет.",
       // Виды ошибок автопроверки простыми словами (ключи — словарь ERROR_KINDS, без проблем фото).
       kinds: {
@@ -150,19 +166,19 @@ export const studentsRu = {
       // {topic} — тема или вид ошибки, {n} — сколько номеров не решено или сколько раз ошибся.
       topicCount: "{topic} — {n}",
       noRed: "Нерешённых номеров нет.",
-      lessonNotSolved: "На последних занятиях не решил номеров: {n}",
+      lessonNotSolved: "На последних занятиях не решено номеров: {n}",
     },
     discipline: {
       title: "Дисциплина",
       attendance: "Посещаемость за 2 месяца",
-      attendanceValue: "был {present} · опоздал {late} · пропустил {absent} · по уважительной {excused}",
+      attendanceValue: "присутствие {present} · опоздания {late} · пропуски {absent} · по уважительной {excused}",
       noAttendance: "отметок посещаемости нет",
       homework: "ДЗ за 2 месяца",
       homeworkValue: "выполнено {done} · частично {partial} · не начато {untouched}",
       homeworkOverdue: "из незавершённых просрочено: {n}",
       noHomework: "ДЗ не выдавались",
       activity: "Активность",
-      activeDays: "занимался в {n} из последних 30 дней",
+      activeDays: "дней с активностью: {n} из последних 30",
       lastActivity: "последняя отметка — {when}",
       noActivity: "отметок пока нет"
     },
@@ -257,6 +273,15 @@ export const studentsRu = {
     deadlineOverdueToday: "просрочено",
     deadlineOverdueForms: ["просрочено на {n} день", "просрочено на {n} дня", "просрочено на {n} дней"],
     issuedOn: "выдано {date}",
+    // Кто выдал ДЗ (решение владельца 09.12.2026); род — по имени, не угадали — «unknown».
+    issuedBy: {
+      female: "выдала {name} {date}",
+      male: "выдал {name} {date}",
+      unknown: "выдано {date}, {name}",
+      self: "выдали вы {date}"
+    },
+    // У чужого ДЗ пункт отмены неактивен: отмена стирает фото и историю проверок.
+    cancelOnlyIssuer: "Отменить может только выдавший",
     pdfMenu: "PDF",
     pdfAria: "Скачать ДЗ в PDF",
     pdfTasks: "Задания",
@@ -280,7 +305,7 @@ export const studentsRu = {
     showVerdicts: "Показать вердикты по номерам",
     attemptPhotos: "Фото этой попытки",
     showDiagnostics: "Показать служебную диагностику",
-    hideDiagnostics: "Скрыть диагностику на время урока",
+    hideDiagnostics: "Скрыть диагностику на время занятия",
     completedHomeworks: "Выполненные ДЗ ({n})"
   },
   // Вкладка «Выдать ДЗ»: страница и доска выбора номеров.
@@ -291,6 +316,9 @@ export const studentsRu = {
     selectNumbersAndDeadline: "Выберите номера и укажите дедлайн.",
     assignFailed: "Не удалось выдать ДЗ.",
     assigned: "ДЗ выдано. Посмотреть его можно во вкладке «Проверка ДЗ».",
+    // Со ссылкой на карточку выданного ДЗ в «Проверке ДЗ» (QA 09.12.2026).
+    assignedShort: "ДЗ выдано.",
+    openAssigned: "Открыть ДЗ",
     topic: "Тема",
     topicOption: "{title} · {count}",
     // {label} — строка темы из topicOption, {n} — сколько её номеров выбрано в это ДЗ.
@@ -305,7 +333,7 @@ export const studentsRu = {
     pickWithAi: "Подобрать ИИ",
     clearSelection: "Снять выбор",
     steps: "1. Кликните по номерам ниже, чтобы выбрать их — можно в нескольких темах, выбор сохраняется · 2. Задайте дедлайн · 3. Нажмите «Выдать ДЗ».",
-    alreadyAssigned: "Уже в ДЗ с дедлайном"
+    alreadyAssigned: "Уже в ДЗ до {date}"
   },
   // Вкладка «Занятия».
   lessons: {
@@ -313,9 +341,9 @@ export const studentsRu = {
     description:
       "Проведённые и запланированные занятия ученика. Отмечайте итоги светофором, правьте наборы и пересобирайте подбор.",
     status: {
-      PLANNED: "Запланирован",
+      PLANNED: "Запланировано",
       ACTIVE: "Идёт",
-      FINISHED: "Завершён"
+      FINISHED: "Завершено"
     },
     errors: {
       saveResult: "Не удалось сохранить итог.",
@@ -332,7 +360,7 @@ export const studentsRu = {
     stalePlan: "План не собрался: задача, похоже, потерялась при перезапуске сервера. Нажмите «Повторить» — соберём заново.",
     retry: "Повторить",
     mainPart: "Основная часть",
-    howSolved: "Как решил на уроке?",
+    howSolved: "Как решил на занятии?",
     extraPart: "Дополнительно — если успел",
     emptySet: "Набор задач пуст — добавьте номера вручную или запустите пересборку.",
     assignFromResults: "Выдать ДЗ по итогам",
@@ -349,7 +377,7 @@ export const studentsRu = {
   },
   // Кнопки итога урока «решил / с ошибками / не решил / не успел».
   lessonResult: {
-    aria: "Итог урока",
+    aria: "Итог занятия",
     SOLVED: "решил",
     PARTIAL: "с ошибками",
     NOT_SOLVED: "не решил",
@@ -358,14 +386,15 @@ export const studentsRu = {
   // Форма «Добавить ученика» (учитель).
   createForm: {
     firstName: "Имя",
-    firstNamePlaceholder: "Мария",
+    // Не настоящие имена: «Мария» / «Смирнова» путали с учениками из списка (QA 09.12.2026).
+    firstNamePlaceholder: "Имя",
     lastName: "Фамилия",
-    lastNamePlaceholder: "Смирнова",
+    lastNamePlaceholder: "Фамилия",
     login: "Логин",
     password: "Пароль",
     // Форма учителя: логин и пароль подставляются сами по имени и фамилии.
     autoPlaceholder: "подставится сам",
-    anotherPassword: "Другой",
+    anotherPassword: "Другой пароль",
     // Форма разработчика (components/account-create-form.tsx): поля заполняются вручную.
     namePlaceholder: "Мария Смирнова",
     loginPlaceholder: "maria@example.com",
@@ -504,10 +533,11 @@ export const studentsRu = {
   directory: {
     teachers: "Учителя",
     students: "Ученики",
-    searchTeachers: "Найти учителя",
-    searchStudents: "Найти ученика",
+    searchTeachers: "Имя или логин",
+    searchStudents: "Имя или логин",
     searchAria: "Поиск по имени или логину",
     panelTitle: "Какие аккаунты показаны",
+    studentsScope: "Какие ученики",
     lessons: "Занятия",
     lessonsAny: "Любые",
     lessonsHas: "Ведёт занятия на неделе",
@@ -549,49 +579,6 @@ export const studentsRu = {
     notFound: "Никого не нашли.",
     notFoundHint: "Проверьте запрос — поиск идёт по имени и логину учителя."
   },
-  // Фильтр и график динамики на странице статистики.
-  timelineFilter: {
-    label: "Ученик",
-    aria: "Фильтр статистики по ученику",
-    all: "Все ученики"
-  },
-  timelineChart: {
-    period7d: "7 дней",
-    period4w: "4 недели",
-    period8w: "8 недель",
-    closed: "Закрыто:",
-    red: "Красных:",
-    onlyStudent: "Показываем динамику только для ученика {name}.",
-    allStudents: "Показываем общий темп по всем ученикам за выбранный период.",
-    pointTitle: "{label}: закрыто {n}",
-    empty: "Пока нет данных за выбранный период."
-  },
-  // lib/progress-timeline: заголовки периодов и подписи тренда.
-  timeline: {
-    periods: {
-      "7d": {
-        title: "За последнюю неделю",
-        description: "Показывает, как менялся прогресс по дням за последние 7 дней.",
-        comparison: "к прошлой неделе"
-      },
-      "4w": {
-        title: "За последние 4 недели",
-        description: "Помогает увидеть темп прохождения по неделям за последний месяц.",
-        comparison: "к прошлым 4 неделям"
-      },
-      "8w": {
-        title: "По неделям за 8 недель",
-        description: "Показывает общий темп и просадки по неделям за последние 8 недель.",
-        comparison: "к предыдущим 8 неделям"
-      }
-    },
-    trend: {
-      noChange: "без изменений {comparison}",
-      newActivity: "новая активность {comparison}",
-      same: "на уровне {comparison}",
-      delta: "{sign}{delta} закрыто ({sign}{percent}%) {comparison}"
-    }
-  },
   // Ответы server actions, которые форма показывает напрямую.
   actions: {
     createStudent: {
@@ -619,7 +606,7 @@ export const studentsEn: typeof studentsRu = {
     failed: "That didn't work — check your connection and tap again."
   },
   toolbar: {
-    searchPlaceholder: "Find a student",
+    searchPlaceholder: "Name or login",
     panelTitle: "Which students are shown",
     show: "Show",
     activity: "Activity",
@@ -642,12 +629,16 @@ export const studentsEn: typeof studentsRu = {
     emptyHint: "Loosen the filters or clear them."
   },
   row: {
-    lastActive: "active {when}",
+    lastActive: { male: "active {when}", female: "active {when}", unknown: "active {when}" },
     neverActive: "not active yet",
     today: "today",
     yesterday: "yesterday",
     daysAgo: ["{n} day ago", "{n} days ago"],
-    homeworkInWork: "homework due {date}"
+    homeworkInWork: "homework due {date}",
+    lessonToday: "lesson today at {time}",
+    lessonTomorrow: "lesson tomorrow at {time}",
+    lessonOn: "lesson on {date} at {time}",
+    notSolved: "not solved: {n}"
   },
   list: {
     kicker: "Students",
@@ -684,6 +675,8 @@ export const studentsEn: typeof studentsRu = {
   about: {
     emptyTitle: "Nothing to tell about this student yet",
     emptyHint: "The summary will appear on its own once the student has marked problems, lessons or homework.",
+    emptyAssign: "Assign homework",
+    emptyCompose: "Compose a lesson",
     today: "today",
     yesterday: "yesterday",
     daysAgoForms: ["{n} day ago", "{n} days ago"],
@@ -694,6 +687,7 @@ export const studentsEn: typeof studentsRu = {
       writing: "The AI is writing the summary…",
       failed: "Could not write the summary. Try refreshing later.",
       empty: "No summary yet — press Refresh.",
+      waiting: "The summary will appear once the student starts working: after the first marked problems, started homework or a lesson with results.",
       hint: "The summary is written from the facts below and refreshes on its own after new lessons and checks, at most once a day."
     },
     current: {
@@ -726,7 +720,7 @@ export const studentsEn: typeof studentsRu = {
       weeks: "By week",
       weeksAria: "Solved by week, oldest to current",
       lesson: "In a lesson",
-      lessonValue: "{total} problems on average, {solved} of them solved",
+      lessonValueForms: ["{n} problem on average, {solved} of them solved", "{n} problems on average, {solved} of them solved"],
       noLessons: "no lessons with results yet",
       levels: "Levels",
       topicLevel: "{topic} — solved up to level {level}",
@@ -852,6 +846,13 @@ export const studentsEn: typeof studentsRu = {
     deadlineOverdueToday: "overdue",
     deadlineOverdueForms: ["{n} day overdue", "{n} days overdue"],
     issuedOn: "assigned {date}",
+    issuedBy: {
+      female: "assigned by {name} on {date}",
+      male: "assigned by {name} on {date}",
+      unknown: "assigned by {name} on {date}",
+      self: "assigned by you on {date}"
+    },
+    cancelOnlyIssuer: "Only the teacher who assigned it can cancel",
     pdfMenu: "PDF",
     pdfAria: "Download the homework as PDF",
     pdfTasks: "Problems",
@@ -885,6 +886,8 @@ export const studentsEn: typeof studentsRu = {
     selectNumbersAndDeadline: "Select problems and set a deadline.",
     assignFailed: "Could not assign the homework.",
     assigned: "Homework assigned. You can see it in the “Homework review” tab.",
+    assignedShort: "Homework assigned.",
+    openAssigned: "Open homework",
     topic: "Topic",
     topicOption: "{title} · {count}",
     topicOptionSelected: "{label} · {n} selected",
@@ -898,7 +901,7 @@ export const studentsEn: typeof studentsRu = {
     pickWithAi: "Pick with AI",
     clearSelection: "Clear selection",
     steps: "1. Click the problems below to select them — several topics are fine, the selection is kept · 2. Set a deadline · 3. Press “Assign homework”.",
-    alreadyAssigned: "Already assigned with a deadline"
+    alreadyAssigned: "Already in homework due {date}"
   },
   lessons: {
     title: "Lessons and results",
@@ -947,13 +950,13 @@ export const studentsEn: typeof studentsRu = {
   },
   createForm: {
     firstName: "First name",
-    firstNamePlaceholder: "Maria",
+    firstNamePlaceholder: "First name",
     lastName: "Last name",
-    lastNamePlaceholder: "Smirnova",
+    lastNamePlaceholder: "Last name",
     login: "Login",
     password: "Password",
     autoPlaceholder: "filled in automatically",
-    anotherPassword: "Another",
+    anotherPassword: "Another password",
     namePlaceholder: "Maria Smirnova",
     loginPlaceholder: "maria@example.com",
     passwordPlaceholder: "At least 8 characters",
@@ -1080,10 +1083,11 @@ export const studentsEn: typeof studentsRu = {
   directory: {
     teachers: "Teachers",
     students: "Students",
-    searchTeachers: "Find a teacher",
-    searchStudents: "Find a student",
+    searchTeachers: "Name or login",
+    searchStudents: "Name or login",
     searchAria: "Search by name or login",
     panelTitle: "Which accounts are shown",
+    studentsScope: "Which students",
     lessons: "Lessons",
     lessonsAny: "Any",
     lessonsHas: "Teaching this week",
@@ -1120,47 +1124,6 @@ export const studentsEn: typeof studentsRu = {
     empty: "No teachers created yet.",
     notFound: "No one found.",
     notFoundHint: "Check the query — the search covers the teacher's name and login."
-  },
-  timelineFilter: {
-    label: "Student",
-    aria: "Filter statistics by student",
-    all: "All students"
-  },
-  timelineChart: {
-    period7d: "7 days",
-    period4w: "4 weeks",
-    period8w: "8 weeks",
-    closed: "Closed:",
-    red: "Red:",
-    onlyStudent: "Showing progress for {name} only.",
-    allStudents: "Showing the overall pace across all students for the selected period.",
-    pointTitle: "{label}: closed {n}",
-    empty: "No data for the selected period yet."
-  },
-  timeline: {
-    periods: {
-      "7d": {
-        title: "Last week",
-        description: "Shows how progress changed day by day over the last 7 days.",
-        comparison: "last week"
-      },
-      "4w": {
-        title: "Last 4 weeks",
-        description: "Helps to see the weekly pace over the last month.",
-        comparison: "the previous 4 weeks"
-      },
-      "8w": {
-        title: "By week over 8 weeks",
-        description: "Shows the overall pace and dips by week over the last 8 weeks.",
-        comparison: "the previous 8 weeks"
-      }
-    },
-    trend: {
-      noChange: "no change vs {comparison}",
-      newActivity: "new activity vs {comparison}",
-      same: "same as {comparison}",
-      delta: "{sign}{delta} closed ({sign}{percent}%) vs {comparison}"
-    }
   },
   actions: {
     createStudent: {

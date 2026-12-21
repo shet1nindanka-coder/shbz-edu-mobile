@@ -116,7 +116,8 @@ export function ManualCompose({ studentId, topics, header, top }: ManualComposeP
         status={item.status}
         selected={selectedIds.includes(item.id)}
         conditionLatex={topic ? composeStatement(topic, item, statements.data) : null}
-        footnote={item.inLesson ? t.alreadyInLesson : undefined}
+        // SYNC-TODO(planner): the shared number picker's footnotes (`lessonMark`, `inHomeworkUntil`; 94 R18).
+        footnote={item.lessonMark !== null ? t.alreadyInLesson : undefined}
         onToggle={() => {
           setSelectedIds((current) => toggleId(current, item.id));
           setError(null);
@@ -141,7 +142,7 @@ export function ManualCompose({ studentId, topics, header, top }: ManualComposeP
           <RetryWaitLine seconds={wait.seconds} />
           <View style={styles.footerRows}>
             <View style={styles.footerRow}>
-              <DurationStepper value={durationMinutes} onChange={setDurationMinutes} accessibilityLabel={t.durationAria} testID="lesson-compose-duration" />
+              <DurationStepper value={durationMinutes} onChange={setDurationMinutes} accessibilityLabel={dict.planner.lessonCreateForm.durationLabel} testID="lesson-compose-duration" />
               <DateTimeField
                 variant="compact"
                 value={startsAt}
@@ -151,7 +152,7 @@ export function ManualCompose({ studentId, topics, header, top }: ManualComposeP
                 // there at 390 pt, so the trigger shows one word and is announced by the full site label.
                 // The time is the device's own: no zone is said.
                 placeholder={m.planner.lessonNew.start}
-                accessibilityLabel={t.dateTimePlaceholder}
+                accessibilityLabel={dict.planner.lessonCreateForm.dateTimeLabel}
                 labels={dateTimeLabels}
                 locale={locale}
                 testID="lesson-compose-starts-at"

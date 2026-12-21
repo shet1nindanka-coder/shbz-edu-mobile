@@ -75,14 +75,14 @@ const ru = {
   },
   // The link above a screen title when the parent screen has no shorter name.
   back: "Назад",
-  // Short names of the number statuses (the owner's wording): `label` — in chips and next to a number,
-  // `group` — the heading of a group in «Все номера». The long site names stay for screen readers.
+  // Names of the number statuses — the site's words (owner 09.12.2026, 94 R3; `dict.status`): `label` — in
+  // chips and next to a number, `group` — the heading of a group in «Все номера».
   statuses: {
-    GREEN: { label: "решил сам", group: "Решил сам" },
-    YELLOW: { label: "исправил", group: "Исправил" },
-    RED: { label: "нужна помощь", group: "Нужна помощь" },
-    none: { label: "не отмечено", group: "Осталось" },
-    // «Нужна помощь · 4», «31 решил сам»
+    GREEN: { label: "решено", group: "Решено" },
+    YELLOW: { label: "с ошибками", group: "С ошибками" },
+    RED: { label: "не решено", group: "Не решено" },
+    none: { label: "не отмечено", group: "Не отмечено" },
+    // «Не решено · 4», «31 решено»
     groupCount: "{label} · {n}",
     barPart: "{n} {label}"
   },
@@ -186,10 +186,10 @@ const en: typeof ru = {
   },
   back: "Back",
   statuses: {
-    GREEN: { label: "solved alone", group: "Solved alone" },
-    YELLOW: { label: "corrected", group: "Corrected" },
-    RED: { label: "needs help", group: "Needs help" },
-    none: { label: "not marked", group: "Left" },
+    GREEN: { label: "solved", group: "Solved" },
+    YELLOW: { label: "with mistakes", group: "With mistakes" },
+    RED: { label: "not solved", group: "Not solved" },
+    none: { label: "not marked", group: "Not marked" },
     groupCount: "{label} · {n}",
     barPart: "{n} {label}"
   },

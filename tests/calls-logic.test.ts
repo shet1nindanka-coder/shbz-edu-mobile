@@ -49,10 +49,11 @@ function student(patch: Partial<ParentCallStudentOverview> = {}): ParentCallStud
 
 // ───────────────────────────── a student row ─────────────────────────────
 
-test("agoLabel: today for 0, days otherwise", () => {
-  assert.equal(agoLabel(0, ru), "сегодня");
-  assert.equal(agoLabel(3, ru), "3 дн. назад");
-  assert.equal(agoLabel(3, en), "3 d ago");
+test("agoLabel: today for 0, yesterday for 1, a plural form otherwise", () => {
+  assert.equal(agoLabel(0, ru, "ru"), "сегодня");
+  assert.equal(agoLabel(1, ru, "ru"), "вчера");
+  assert.equal(agoLabel(3, ru, "ru"), "3 дня назад");
+  assert.equal(agoLabel(3, en, "en"), "3 days ago");
 });
 
 test("callMetaParts: last reached call with the server's day count, in the user's zone", () => {
@@ -61,10 +62,10 @@ test("callMetaParts: last reached call with the server's day count, in the user'
     lastReachedAt: "2026-11-04T21:30:00.000Z",
     reminder: { state: "due", daysSinceAnchor: 31, daysUntilDue: 0, hasReachedCall: true },
   });
-  assert.deepEqual(callMetaParts(row, ru, "ru", msk), ["Последний звонок: 5 ноября (31 дн. назад)"]);
-  assert.deepEqual(callMetaParts(row, en, "en", msk), ["Last call: 5 November (31 d ago)"]);
+  assert.deepEqual(callMetaParts(row, ru, "ru", msk), ["Последний звонок: 5 ноября (31 день назад)"]);
+  assert.deepEqual(callMetaParts(row, en, "en", msk), ["Last call: 5 November (31 days ago)"]);
   // The same instant in a zone of UTC−5 is still 4 November.
-  assert.deepEqual(callMetaParts(row, ru, "ru", fixedOffsetZone(-300)), ["Последний звонок: 4 ноября (31 дн. назад)"]);
+  assert.deepEqual(callMetaParts(row, ru, "ru", fixedOffsetZone(-300)), ["Последний звонок: 4 ноября (31 день назад)"]);
 });
 
 test("callMetaParts: a call made today", () => {
@@ -83,7 +84,7 @@ test("callMetaLine: an unanswered attempt after the last reached call is appende
     attemptAfterLastReached: true,
     attemptDaysAgo: 3,
   });
-  assert.equal(callMetaLine(row, ru, "ru", msk), "Последний звонок: 16 сентября (50 дн. назад) · Пытались дозвониться 3 дн. назад");
+  assert.equal(callMetaLine(row, ru, "ru", msk), "Последний звонок: 16 сентября (50 дней назад) · Пытались дозвониться 3 дня назад");
 });
 
 test("callMetaParts: the attempt is not shown without its day count", () => {
@@ -107,10 +108,10 @@ test("callRowCaption: the days since the parents were reached, only while a call
     attemptAfterLastReached: true,
     attemptDaysAgo: 3,
   });
-  assert.equal(callRowCaption(due, ru, "не звонили"), "30 дн. назад");
+  assert.equal(callRowCaption(due, ru, "не звонили", "ru"), "30 дней назад");
   const never = student({ reminder: { state: "overdue", daysSinceAnchor: 50, daysUntilDue: 0, hasReachedCall: false } });
-  assert.equal(callRowCaption(never, ru, "не звонили"), "не звонили");
-  assert.equal(callRowCaption(student({ lastReachedAt: "2026-11-05T10:00:00.000Z" }), ru, "не звонили"), undefined);
+  assert.equal(callRowCaption(never, ru, "не звонили", "ru"), "не звонили");
+  assert.equal(callRowCaption(student({ lastReachedAt: "2026-11-05T10:00:00.000Z" }), ru, "не звонили", "ru"), undefined);
 });
 
 // ───────────────────────────── history ─────────────────────────────

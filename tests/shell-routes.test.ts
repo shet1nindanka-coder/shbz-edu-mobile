@@ -5,28 +5,35 @@
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 /// <reference path="../node_modules/@types/node/fs.d.ts" />
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { USER_ROLES, type NavTarget, type UserRole } from "@/api/types";
 import { HOME, NAV_SECTIONS, SCREENS, SCREEN_IDS, isScreenRegisteredFor } from "@/navigation/registry";
 import {
+  accountsActivityParam,
   allRoutePatterns,
   canOpen,
   fileViewerFilesParam,
+  goneParam,
   homeHref,
   hrefFor,
   hrefToPath,
   indexParam,
+  journalActorParam,
   journalDaysParam,
   journalOutcomeParam,
+  journalSectionParam,
+  lessonKindParam,
   panelTabParam,
   parseAppLink,
   planNavigation,
   positionOf,
   requiredParam,
   routeFor,
+  statsPeriodParam,
   stringParam,
+  teacherSortParam,
   type AppLink,
 } from "@/navigation/routes";
 import { clearViewerHandoff, handOverViewerFiles, handedOverTitle, viewerRouteFiles, withHandedOverUris } from "@/navigation/viewer-handoff";
@@ -34,7 +41,7 @@ import { dockActiveIndex, dockHasMore, dockOverflow, dockSections, moreSections,
 import { resolveHrefTarget } from "@/navigation/targets";
 import { getDictionary } from "@/i18n/get-dictionary";
 
-const SHARED = ["auth.launch", "auth.login", "shell.notifications", "shell.settings", "shell.numberSearch", "shared.fileViewer"] as const;
+const SHARED = ["auth.launch", "auth.login", "shell.notifications", "shell.settings", "shell.numberSearch", "shared.fileViewer", "board.main"] as const;
 
 /** URL pattern of a route file: groups and `index` are dropped, `+not-found` and layouts are not routes. */
 function patternOfFile(file: string): string | null {
@@ -92,13 +99,36 @@ describe("route table", () => {
     }
   });
 
-  it("mounts the 36 registered screens: 6 shared, 8 student, 17 teacher, 16 developer", () => {
+  it("mounts the 37 registered screens: 7 shared, 8 student, 17 teacher, 20 developer (94 §4.1)", () => {
     const count = (role: UserRole) => SCREEN_IDS.filter((screen) => !(SHARED as readonly string[]).includes(screen) && routeFor(screen, role)).length;
-    assert.equal(SCREEN_IDS.length, 36);
-    assert.equal(SHARED.filter((screen) => routeFor(screen, "STUDENT")).length, 6);
+    assert.equal(SCREEN_IDS.length, 37);
+    for (const role of USER_ROLES) assert.equal(SHARED.filter((screen) => routeFor(screen, role)).length, 7, role);
     assert.equal(count("STUDENT"), 8);
     assert.equal(count("TEACHER"), 17);
-    assert.equal(count("DEVELOPER"), 16);
+    assert.equal(count("DEVELOPER"), 20);
+  });
+
+  it("puts the board in the root stack, above every role tree (93-sync-whiteboard §3.8.1)", () => {
+    for (const role of USER_ROLES) assert.deepEqual(routeFor("board.main", role), { pattern: "/board/[lessonId]", placement: "overlay" });
+    assert.ok(appFiles.includes("board/[lessonId].tsx"));
+  });
+
+  it("gives the developer the student card under his own prefix, with the same screens (94 R4)", () => {
+    const pages = [
+      ["teacher.student.about", "index"],
+      ["teacher.student.review", "review"],
+      ["teacher.student.assign", "assign"],
+      ["teacher.student.lessons", "lessons"],
+    ] as const;
+    const screenOf = (file: string) => readFileSync(`src/app/${file}`, "utf8").match(/<(\w+Screen)\b/)?.[1];
+    for (const [screen, page] of pages) {
+      assert.equal(routeFor(screen, "DEVELOPER")?.placement, "stack", screen);
+      assert.equal(routeFor(screen, "DEVELOPER")?.pattern.replace(/^\/developer/, "/teacher"), routeFor(screen, "TEACHER")?.pattern);
+      const teacherFile = `(teacher)/teacher/students/[studentId]/${page}.tsx`;
+      const developerFile = `(developer)/developer/students/[studentId]/${page}.tsx`;
+      assert.ok(screenOf(developerFile), developerFile);
+      assert.equal(screenOf(developerFile), screenOf(teacherFile), page);
+    }
   });
 
   it("uses the site's paths", () => {
@@ -170,6 +200,41 @@ describe("links", () => {
     });
   });
 
+  it("carries the params of the December sync (94 §4.3)", () => {
+    for (const role of USER_ROLES) {
+      assert.deepEqual(hrefFor({ screen: "board.main", lessonId: "les_1" }, role), { pathname: "/board/[lessonId]", params: { lessonId: "les_1" } });
+    }
+    assert.deepEqual(hrefFor({ screen: "teacher.student.about", studentId: "s" }, "DEVELOPER"), {
+      pathname: "/developer/students/[studentId]",
+      params: { studentId: "s" },
+    });
+    assert.deepEqual(hrefFor({ screen: "teacher.student.lessons", studentId: "s" }, "DEVELOPER"), {
+      pathname: "/developer/students/[studentId]/lessons",
+      params: { studentId: "s" },
+    });
+    assert.deepEqual(hrefFor({ screen: "student.homeworks", gone: true }, "STUDENT"), { pathname: "/student/homeworks", params: { gone: "1" } });
+    assert.deepEqual(hrefFor({ screen: "student.homeworks" }, "STUDENT"), { pathname: "/student/homeworks" });
+    assert.deepEqual(hrefFor({ screen: "student.theory", topicId: "top_1" }, "STUDENT"), { pathname: "/student/theory", params: { topic: "top_1" } });
+    assert.deepEqual(hrefFor({ screen: "planner.lessonNew", kind: "open" }, "DEVELOPER"), { pathname: "/developer/lessons/new", params: { kind: "open" } });
+    // An open lesson has no student: the kind switch drops `studentId` (93-sync-lessons §2.5.1).
+    assert.deepEqual(hrefFor({ screen: "planner.lessonNew", studentId: "s", kind: "open" }, "TEACHER"), { pathname: "/teacher/lessons/new", params: { kind: "open" } });
+    assert.deepEqual(hrefFor({ screen: "stats.main", period: "30d", sort: "calls" }, "DEVELOPER"), {
+      pathname: "/developer/panel/statistics",
+      params: { period: "30d", sort: "calls" },
+    });
+    // The defaults (week, lessons) have no query, like the site's `statsHref`.
+    assert.deepEqual(hrefFor({ screen: "stats.main", sort: "lessons" }, "DEVELOPER"), { pathname: "/developer/panel/statistics" });
+    assert.deepEqual(hrefFor({ screen: "developer.journal", days: 30, section: "homework,ai", actor: "usr_anna" }, "DEVELOPER"), {
+      pathname: "/developer/panel/journal",
+      params: { days: "30", section: "homework,ai", actor: "usr_anna" },
+    });
+    assert.deepEqual(hrefFor({ screen: "developer.accounts", activity: "inactive" }, "DEVELOPER"), {
+      pathname: "/developer/accounts",
+      params: { activity: "inactive" },
+    });
+    assert.deepEqual(hrefFor({ screen: "developer.accounts" }, "DEVELOPER"), { pathname: "/developer/accounts" });
+  });
+
   it("builds the site's URLs", () => {
     const path = (link: AppLink, role: UserRole) => {
       const href = hrefFor(link, role);
@@ -210,6 +275,24 @@ describe("links", () => {
       ["/developer/panel/statistics", "DEVELOPER", "/developer/panel/statistics"],
       ["/developer/calls?studentId=usr_ilya", "DEVELOPER", "/developer/calls?studentId=usr_ilya"],
       ["/developer/lessons/les_1", "DEVELOPER", "/developer/lessons/les_1"],
+      // 94 §4.5: the December sync's hrefs.
+      ["/student/lesson", "STUDENT", "/student/lesson"],
+      ["/developer/students/usr_ilya", "DEVELOPER", "/developer/students/usr_ilya"],
+      ["/teacher/students/usr_ilya", "DEVELOPER", "/developer/students/usr_ilya"],
+      ["/developer/students/usr_ilya/review?assignmentId=hw_1", "DEVELOPER", "/developer/students/usr_ilya/review?assignmentId=hw_1"],
+      ["/teacher/students/usr_ilya#homework-hw_1", "DEVELOPER", "/developer/students/usr_ilya/review?assignmentId=hw_1"],
+      ["/developer/panel/statistics?period=30d&sort=homework", "DEVELOPER", "/developer/panel/statistics?period=30d&sort=homework"],
+      ["/developer/panel/statistics?sort=lessons&period=week", "DEVELOPER", "/developer/panel/statistics"],
+      // The old statistics' params are not carried over (the page was replaced wholesale, 10.12.2026).
+      ["/developer/panel/statistics?view=teachers&studentId=usr_ilya", "DEVELOPER", "/developer/panel/statistics"],
+      ["/developer/statistics?view=developer", "DEVELOPER", "/developer/panel/statistics"],
+      [
+        "/developer/panel/journal?section=ai,homework&actor=usr_anna&days=30",
+        "DEVELOPER",
+        "/developer/panel/journal?days=30&section=homework%2Cai&actor=usr_anna",
+      ],
+      ["/developer/accounts?activity=inactive", "DEVELOPER", "/developer/accounts?activity=inactive"],
+      ["/developer/accounts", "DEVELOPER", "/developer/accounts"],
     ];
     for (const [siteHref, role, expected] of cases) {
       const target = resolveHrefTarget(siteHref, role);
@@ -227,8 +310,11 @@ describe("links", () => {
     assert.equal(canOpen(lesson, "STUDENT"), false);
     assert.equal(planNavigation(lesson, "STUDENT"), null);
     assert.equal(hrefFor(lesson, "STUDENT"), null);
-    // The student card is the teacher's; the developer manages students in «Аккаунты».
-    assert.equal(canOpen({ screen: "teacher.student.about", studentId: "s" }, "DEVELOPER"), false);
+    // The student card is the staff's (94 R4): the developer opens it from «Аккаунты».
+    assert.equal(canOpen({ screen: "teacher.student.about", studentId: "s" }, "DEVELOPER"), true);
+    assert.equal(canOpen({ screen: "teacher.student.about", studentId: "s" }, "STUDENT"), false);
+    // The board is everyone's.
+    for (const role of USER_ROLES) assert.equal(canOpen({ screen: "board.main", lessonId: "l" }, role), true, role);
     assert.equal(canOpen({ screen: "stats.main" }, "TEACHER"), false);
     assert.equal(canOpen({ screen: "student.homeworks" }, "TEACHER"), false);
     assert.equal(canOpen({ screen: "content.topicEdit", topicId: "t" }, "TEACHER"), false);
@@ -299,6 +385,14 @@ describe("navigation plans (00 §3.1)", () => {
     assert.equal(planNavigation({ screen: "content.topicEdit", topicId: "t" }, "DEVELOPER")?.kind, "stack");
     assert.equal(planNavigation({ screen: "shell.settings" }, "DEVELOPER")?.kind, "overlay");
     assert.equal(planNavigation({ screen: "shell.notifications" }, "STUDENT")?.kind, "overlay");
+    assert.deepEqual(planNavigation({ screen: "board.main", lessonId: "l" }, "STUDENT"), {
+      kind: "overlay",
+      href: { pathname: "/board/[lessonId]", params: { lessonId: "l" } },
+    });
+    assert.deepEqual(planNavigation({ screen: "teacher.student.assign", studentId: "s" }, "DEVELOPER"), {
+      kind: "stack",
+      href: { pathname: "/developer/students/[studentId]/assign", params: { studentId: "s" } },
+    });
     // The journal and the statistics are pages of the developer panel: the page is replaced.
     assert.deepEqual(planNavigation({ screen: "developer.journal", outcome: "failed", days: 1 }, "DEVELOPER"), {
       kind: "tab",
@@ -318,6 +412,8 @@ describe("navigation plans (00 §3.1)", () => {
     assert.equal(positionOf(["(student)", "student", "numbers", "[number]"]), "above");
     assert.equal(positionOf(["settings"]), "above");
     assert.equal(positionOf(["notifications"]), "above");
+    assert.equal(positionOf(["board", "[lessonId]"]), "above");
+    assert.equal(positionOf(["(developer)", "developer", "students", "[studentId]"]), "above");
     assert.equal(positionOf([]), "above");
   });
 });
@@ -347,6 +443,43 @@ describe("route params", () => {
     assert.equal(journalDaysParam(undefined), undefined);
   });
 
+  it("parses the params of the December sync like the site (94 §4.3)", () => {
+    assert.equal(statsPeriodParam("30d"), "30d");
+    for (const raw of [undefined, "", "week", "7d", "30D", ["week", "30d"]]) assert.equal(statsPeriodParam(raw), undefined);
+    assert.equal(teacherSortParam("homework"), "homework");
+    assert.equal(teacherSortParam(["active", "calls"]), "active");
+    // The lessons sort is the default: no param.
+    for (const raw of [undefined, "", "lessons", "LESSONS", "bogus"]) assert.equal(teacherSortParam(raw), undefined);
+    assert.equal(journalSectionParam("lessons,homework,bogus,lessons"), "homework,lessons");
+    assert.equal(journalSectionParam("bogus"), undefined);
+    assert.equal(journalSectionParam(""), undefined);
+    assert.equal(journalSectionParam(undefined), undefined);
+    assert.equal(journalActorParam("  usr_anna "), "usr_anna");
+    assert.equal(journalActorParam("   "), undefined);
+    assert.equal(lessonKindParam("open"), "open");
+    for (const raw of [undefined, "", "solo", "OPEN"]) assert.equal(lessonKindParam(raw), undefined);
+    assert.equal(goneParam("1"), true);
+    for (const raw of [undefined, "", "0", "true"]) assert.equal(goneParam(raw), undefined);
+    assert.equal(accountsActivityParam("inactive"), "inactive");
+    for (const raw of [undefined, "", "active", "INACTIVE"]) assert.equal(accountsActivityParam(raw), undefined);
+  });
+
+  it("reads only the new statistics params: the legacy view / studentId go nowhere", () => {
+    const route = readFileSync("src/app/(developer)/developer/(tabs)/panel/statistics.tsx", "utf8");
+    assert.ok(route.includes("statsPeriodParam(period)") && route.includes("teacherSortParam(sort)"));
+    assert.equal(/\bview\b|studentId/.test(route.replace(/^\/\/.*$/gm, "")), false);
+  });
+
+  it("reads the new params in the route files (94 WP-5)", () => {
+    const read = (file: string) => readFileSync(`src/app/${file}`, "utf8");
+    assert.ok(read("(student)/student/(tabs)/homeworks/index.tsx").includes("goneParam(gone)"));
+    assert.ok(read("(student)/student/(tabs)/theory.tsx").includes("topicId={stringParam(topic)}"));
+    for (const prefix of ["(teacher)/teacher", "(developer)/developer"]) assert.ok(read(`${prefix}/lessons/new.tsx`).includes("lessonKindParam(kind)"), prefix);
+    const journal = read("(developer)/developer/(tabs)/panel/journal.tsx");
+    assert.ok(journal.includes("journalSectionParam(section)") && journal.includes("journalActorParam(actor)"));
+    assert.ok(read("(developer)/developer/(tabs)/(accounts)/accounts.tsx").includes("accountsActivityParam(activity)"));
+  });
+
   it("round-trips the files of the viewer and drops malformed entries", () => {
     const files = [
       { id: "f1", originalName: "a.pdf", mimeType: "application/pdf", size: 10 },
@@ -370,6 +503,18 @@ describe("route params", () => {
     assert.deepEqual(fileViewerFilesParam('[{"id":"x"},{"id":"y","originalName":"y","mimeType":"image/png","size":"big"}]'), [
       { id: "y", originalName: "y", mimeType: "image/png" },
     ]);
+    // The site's `/files/[fileId]` check (`isPlausibleFileId`): control characters and absurd lengths are dropped.
+    assert.deepEqual(
+      fileViewerFilesParam(
+        JSON.stringify([
+          { id: "ok", originalName: "a.png", mimeType: "image/png" },
+          { id: "bad\u0000", originalName: "b.png", mimeType: "image/png" },
+          { id: "x".repeat(129), originalName: "c.png", mimeType: "image/png" },
+          { id: "", originalName: "d.png", mimeType: "image/png" },
+        ]),
+      ),
+      [{ id: "ok", originalName: "a.png", mimeType: "image/png" }],
+    );
     assert.equal(indexParam("-2"), 0);
     assert.equal(indexParam("1.5"), 0);
     assert.equal(indexParam(undefined), 0);
@@ -422,6 +567,25 @@ describe("route params", () => {
     assert.equal(parseAppLink("student.home"), null);
     assert.equal(parseAppLink(null), null);
     assert.deepEqual(parseAppLink({ screen: "developer.panel", tab: "weird" }), { screen: "developer.panel", tab: "status" });
+  });
+
+  it("validates the new params of a plain-data link (94 §4.3)", () => {
+    assert.deepEqual(parseAppLink({ screen: "student.homeworks", gone: true }), { screen: "student.homeworks", gone: true });
+    assert.deepEqual(parseAppLink({ screen: "student.homeworks", gone: "1" }), { screen: "student.homeworks" });
+    assert.deepEqual(parseAppLink({ screen: "student.theory", topicId: "top_1" }), { screen: "student.theory", topicId: "top_1" });
+    assert.deepEqual(parseAppLink({ screen: "student.theory", topicId: 5 }), { screen: "student.theory" });
+    assert.deepEqual(parseAppLink({ screen: "developer.accounts", activity: "inactive" }), { screen: "developer.accounts", activity: "inactive" });
+    assert.deepEqual(parseAppLink({ screen: "developer.accounts", activity: "active" }), { screen: "developer.accounts" });
+    assert.deepEqual(parseAppLink({ screen: "stats.main", period: "30d", sort: "checked" }), { screen: "stats.main", period: "30d", sort: "checked" });
+    // The old statistics' params are not read.
+    assert.deepEqual(parseAppLink({ screen: "stats.main", view: "developer", studentId: "usr_ilya", period: "week", sort: "lessons" }), { screen: "stats.main" });
+    assert.deepEqual(parseAppLink({ screen: "developer.journal", days: 3, section: "ai,homework,nope", actor: " usr_anna " }), {
+      screen: "developer.journal",
+      days: 3,
+      section: "homework,ai",
+      actor: "usr_anna",
+    });
+    assert.deepEqual(parseAppLink({ screen: "developer.journal", section: "nope", actor: 7 }), { screen: "developer.journal" });
   });
 });
 
@@ -482,6 +646,12 @@ describe("tabs and the dock (docs/design/glass-over-paper.md §5)", () => {
     assert.equal(sectionOfPath("TEACHER", "/teacher/calls"), "teacher.students");
     assert.equal(sectionOfPath("TEACHER", "/teacher/schedule"), "planner.schedule");
     assert.equal(sectionOfPath("TEACHER", "/settings"), null);
+    // 94 R4: the developer's student card sits above «аккаунты».
+    assert.equal(sectionOfPath("DEVELOPER", "/developer/students/s1"), "developer.accounts");
+    assert.equal(sectionOfPath("DEVELOPER", "/developer/students/s1/review"), "developer.accounts");
+    // The board is above every section.
+    assert.equal(sectionOfPath("STUDENT", "/board/les_1"), null);
+    assert.equal(sectionOfPath("TEACHER", "/board/les_1"), null);
     assert.equal(sectionOfPath("STUDENT", "/teacher/students"), null);
   });
 
@@ -498,6 +668,8 @@ describe("tabs and the dock (docs/design/glass-over-paper.md §5)", () => {
     assert.equal(dockActiveIndex("DEVELOPER", "phone", "/developer/calls"), 1);
     assert.equal(dockActiveIndex("DEVELOPER", "phone", "/developer/panel/statistics"), 4);
     assert.equal(dockActiveIndex("DEVELOPER", "phone", "/developer/topics/t1/edit"), 0);
+    assert.equal(dockActiveIndex("DEVELOPER", "phone", "/developer/students/s1/assign"), 1);
+    assert.equal(dockActiveIndex("STUDENT", "phone", "/board/les_1"), -1);
   });
 
   it("has a route (file or folder) for every tab", () => {
@@ -519,7 +691,7 @@ describe("tabs and the dock (docs/design/glass-over-paper.md §5)", () => {
     const ru = getDictionary("ru").nav;
     const en = getDictionary("en").nav;
     const labels = (role: UserRole, nav: typeof ru) => dockSections(role, "phone").map((section) => navLabel(nav, section.labelKey));
-    assert.deepEqual(labels("STUDENT", ru), ["обзор", "урок", "дз", "расписание", "теория"]);
+    assert.deepEqual(labels("STUDENT", ru), ["обзор", "занятие", "дз", "расписание", "теория"]);
     assert.deepEqual(labels("TEACHER", ru), ["обзор", "темы", "ученики", "занятия", "расписание"]);
     assert.deepEqual(labels("DEVELOPER", ru), ["темы", "аккаунты", "занятия", "расписание", "дев-панель"]);
     assert.deepEqual(labels("DEVELOPER", en), ["topics", "accounts", "lessons", "schedule", "dev panel"]);

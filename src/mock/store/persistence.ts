@@ -22,6 +22,7 @@ import {
   MOCK_STORE_VERSION,
   MOCK_TABLE_NAMES,
   type MockMeta,
+  type MockMonitor,
   type MockSnapshot,
   type MockTableName,
 } from "./schema";
@@ -61,6 +62,7 @@ type Manifest = {
   meta: MockMeta;
   settings: SiteSettings;
   controls: MockControls;
+  monitor: MockMonitor;
   tables: MockTableName[];
 };
 
@@ -251,11 +253,12 @@ export class MockPersistence {
     if (manifestText === null) return { kind: "empty" };
     const manifest = parseJson(manifestText);
     if (!isRecord(manifest)) return { kind: "discarded", idCounter: null };
-    const { meta, settings, controls } = manifest as Partial<Manifest>;
+    const { meta, settings, controls, monitor } = manifest as Partial<Manifest>;
     const storedCounter = isRecord(meta) && typeof meta.idCounter === "number" && Number.isSafeInteger(meta.idCounter) ? meta.idCounter : null;
     const discarded: MockLoadResult = { kind: "discarded", idCounter: storedCounter };
     if (manifest.version !== MOCK_STORE_VERSION) return discarded;
-    if (!isRecord(meta) || !isRecord(settings) || !isRecord(controls)) return discarded;
+    // A manifest without the monitor slice was written by a build before it existed: unusable like a torn save.
+    if (!isRecord(meta) || !isRecord(settings) || !isRecord(controls) || !isRecord(monitor)) return discarded;
     if (meta.version !== MOCK_STORE_VERSION || typeof meta.t0 !== "number") return discarded;
 
     const saveSeq = typeof manifest.saveSeq === "number" ? manifest.saveSeq : 0;
@@ -286,6 +289,7 @@ export class MockPersistence {
         meta: meta as unknown as MockMeta,
         settings: settings as unknown as SiteSettings,
         controls: controls as unknown as MockControls,
+        monitor: monitor as unknown as MockMonitor,
         tables: tables as MockSnapshot["tables"],
       },
     };
@@ -360,7 +364,7 @@ export class MockPersistence {
       const snapshot = store.snapshot();
       const seq = this.saveSeq + 1;
       for (const key of dirty) {
-        if (key === "meta" || key === "settings" || key === "controls") continue;
+        if (key === "meta" || key === "settings" || key === "controls" || key === "monitor") continue;
         await writeChunkedValue(this.adapter, this.tableKey(key), JSON.stringify({ seq, rows: snapshot.tables[key] }), { chunkBytes: this.chunkBytes });
       }
       const manifest: Manifest = {
@@ -369,6 +373,7 @@ export class MockPersistence {
         meta: snapshot.meta,
         settings: snapshot.settings,
         controls: snapshot.controls,
+        monitor: snapshot.monitor,
         tables: MOCK_TABLE_NAMES,
       };
       await this.adapter.setItem(this.manifestKey(), JSON.stringify(manifest));

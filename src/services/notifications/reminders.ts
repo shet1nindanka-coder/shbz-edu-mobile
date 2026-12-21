@@ -4,8 +4,10 @@
  * (docs/spec/01-shell-auth.md §7 item 7), so the app schedules on-device notifications:
  *
  * - STUDENT · homework deadlines: 24 h and 2 h before the deadline of every unfinished homework;
- * - STUDENT · lesson start: 10 minutes before the upcoming lesson and at its start;
- * - TEACHER · parent calls: 10:00 Moscow time on the day a student's call becomes due.
+ * - STUDENT · lesson start: 10 minutes before the upcoming lesson and at its start («Занятие через 10 минут»,
+ *   «Занятие началось»; the body is the lesson title as the server sent it — 94 R1: the mock already renders
+ *   an auto-title in the reader's language and zone, so the app never assembles one);
+ * - DEVELOPER · parent calls: 10:00 Moscow time on the day a student's call becomes due.
  *
  * // SPEC-GAP: the lead times above are a mobile decision — the site has no reminders to copy.
  *
@@ -49,19 +51,19 @@ const MSK_OFFSET_MS = 3 * HOUR_MS;
 
 /** Texts with `{placeholders}`, built by the caller from the dictionaries of the current language. */
 export type ReminderTexts = {
-  /** «Скоро дедлайн» */
+  /** «Скоро срок» */
   homeworkTitle: string;
   /** «{homework} · {topic} — сдать до {deadline}» */
   homeworkBody: string;
-  /** «Урок через 10 минут» */
+  /** «Занятие через 10 минут» */
   lessonSoonTitle: string;
-  /** «Урок начался» */
+  /** «Занятие началось» */
   lessonStartTitle: string;
   /** «{title}» — the lesson title. */
   lessonBody: string;
   /** «Пора позвонить родителям» */
   parentCallTitle: string;
-  /** «{name}: с последнего звонка прошло {days} дн.» */
+  /** «{name}: последний звонок был {ago}.» (`dict.notifications.parentCall.bodyReached`; `{days}` is filled too). */
   parentCallBody: string;
   /** «{name}: успешных звонков ещё не было.» */
   parentCallBodyNoCalls: string;
@@ -72,6 +74,14 @@ export type ReminderFormatters = {
   homeworkLabel: (homework: { title: string | null; orderInTopic: number }) => string;
   /** Day, month and time in the device zone (91-sync-shell §2.2), in the interface language. */
   dateTime: (iso: string) => string;
+};
+
+export type ParentCallFormatters = {
+  /**
+   * «31 день назад» — `plural(locale, days, dict.notifications.parentCall.daysAgoForms)`, the `{ago}` of the
+   * body (the site's QA 09.12.2026: a form by the number, not «дн.»). Without it `{ago}` is the bare number.
+   */
+  daysAgo: (days: number) => string;
 };
 
 function timeOf(iso: string | null | undefined): number | null {
@@ -147,6 +157,7 @@ export function planParentCallReminders(
   response: ParentCallsOverviewResponse | undefined,
   now: number,
   texts: ReminderTexts,
+  formatters?: ParentCallFormatters,
 ): LocalReminder[] {
   // Reminders reach the developer only (the caller gates by role); the overview covers every student.
   if (!response) return [];
@@ -157,13 +168,15 @@ export function planParentCallReminders(
     if (state !== "ok" || daysUntilDue < 1 || daysUntilDue > PARENT_CALL_HORIZON_DAYS) continue;
     const fireAt = moscowHourAhead(now, daysUntilDue, PARENT_CALL_HOUR_MSK);
     if (fireAt <= now) continue;
+    // The days since the last reached call on the day the reminder fires.
+    const days = daysSinceAnchor + daysUntilDue;
     reminders.push({
       id: `${student.studentId}:due`,
       category: "parentCalls",
       fireAt,
       title: texts.parentCallTitle,
       body: hasReachedCall
-        ? format(texts.parentCallBody, { name: student.studentName, days: daysSinceAnchor + daysUntilDue })
+        ? format(texts.parentCallBody, { name: student.studentName, days, ago: formatters ? formatters.daysAgo(days) : String(days) })
         : format(texts.parentCallBodyNoCalls, { name: student.studentName }),
       link: { screen: "calls.list", studentId: student.studentId },
     });

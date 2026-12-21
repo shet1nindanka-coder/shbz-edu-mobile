@@ -11,6 +11,7 @@ import {
   LESSON_OPEN_BEFORE_MS,
   LESSON_START_CHECK_INTERVAL_MS,
   lessonClosesAt,
+  lessonHistoryDate,
   lessonOpensAt,
   pickOpenLesson,
   lessonStartRefreshDelay,
@@ -274,4 +275,22 @@ test("shouldRefreshForLessonStart: урок дальше предела setTimeo
   assert.equal(lessonStartRefreshDelay(new Date(START), serverNow), null);
   assert.equal(shouldRefreshForLessonStart(watch, START - MINUTE, false), false);
   assert.equal(shouldRefreshForLessonStart(watch, START + 1000, false), true);
+});
+
+test("lessonHistoryDate: дата по расписанию, будущий урок не в истории", () => {
+  const createdAt = new Date("2026-12-09T01:00:00+03:00");
+  const startsAt = new Date("2026-12-10T18:00:00+03:00");
+
+  assert.equal(lessonHistoryDate({ startsAt, createdAt }, Date.parse("2026-12-09T12:00:00+03:00"), false), null);
+  assert.equal(lessonHistoryDate({ startsAt, createdAt }, Date.parse("2026-12-10T18:30:00+03:00"), false), startsAt);
+});
+
+test("lessonHistoryDate: урок без времени — в истории только со следами занятия", () => {
+  const createdAt = new Date("2026-12-09T01:00:00+03:00");
+  const now = Date.parse("2026-12-09T12:00:00+03:00");
+
+  // Время ещё не назначено, итогов и сдач нет — урока не было, в «Последних занятиях» его нет.
+  assert.equal(lessonHistoryDate({ startsAt: null, createdAt }, now, false), null);
+  // Старая запись с итогами — занятие было, датируется созданием.
+  assert.equal(lessonHistoryDate({ startsAt: null, createdAt }, now, true), createdAt);
 });

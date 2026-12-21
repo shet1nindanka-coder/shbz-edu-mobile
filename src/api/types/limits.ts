@@ -301,7 +301,6 @@ export const RATE_LIMITS = {
   "api:lesson-lead": { limit: 60, windowSeconds: 60, window: "fixed", per: "user", methods: ["planner.takeLessonLead", "planner.releaseLessonLead", "planner.setLessonLeaders"] },
   "api:lesson-join-decisions": { limit: 120, windowSeconds: 60, window: "fixed", per: "user", methods: ["planner.decideJoinRequest"] },
   "api:parent-calls": { limit: 60, windowSeconds: 60, window: "fixed", per: "user", methods: ["calls.recordParentCall"] },
-  "api:statistics-drilldown": { limit: 120, windowSeconds: 60, window: "fixed", per: "user", methods: ["stats.getStatisticsDrilldown"] },
   "journal-export": { limit: 10, windowSeconds: 60, window: "fixed", per: "user", methods: ["developer.exportJournal"] },
 
   "api:topic-conditions": { limit: 120, windowSeconds: 60, window: "fixed", per: "user", methods: ["content.getTopicConditions"] },
@@ -312,6 +311,17 @@ export const RATE_LIMITS = {
   "api:number-answers": { limit: 60, windowSeconds: 60, window: "fixed", per: "user", methods: ["content.saveAnswer", "content.deleteAnswer"] },
   // Preview and apply each count.
   "api:topic-import": { limit: 10, windowSeconds: 60, window: "fixed", per: "user", methods: ["content.previewImport", "content.applyImport"] },
+
+  // Lesson whiteboard (94 §2.2; site `app/api/lesson-boards/**`). Live chunks come every ~30 ms while writing and
+  // the pointer up to ~20 times a second, hence the high limits.
+  "api:whiteboard-read": { limit: 120, windowSeconds: 60, window: "fixed", per: "user", methods: ["board.getBoard"] },
+  "api:whiteboard-ops": { limit: 900, windowSeconds: 60, window: "fixed", per: "user", methods: ["board.applyOps"] },
+  "api:whiteboard-live": { limit: 4000, windowSeconds: 60, window: "fixed", per: "user", methods: ["board.sendLive"] },
+  "api:whiteboard-presence": { limit: 3000, windowSeconds: 60, window: "fixed", per: "user", methods: ["board.sendPresence"] },
+  "api:whiteboard-image": { limit: 40, windowSeconds: 600, window: "fixed", per: "user", methods: ["board.uploadImage"] },
+  "api:whiteboard-image-read": { limit: 600, windowSeconds: 60, window: "fixed", per: "user", methods: ["board.readImage"] },
+  // The board stream's handshake; a refusal goes to `onState` and is retried after 5 s.
+  "api:whiteboard-connect": { limit: 40, windowSeconds: 60, window: "fixed", per: "user", methods: ["board.subscribe"] },
 } as const satisfies Record<string, RateLimitRule>;
 
 export type RateLimitScope = keyof typeof RATE_LIMITS;

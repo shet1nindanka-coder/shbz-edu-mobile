@@ -1,0 +1,787 @@
+// Ported 1:1 from the site (lib/whiteboard.ts) — only the imports differ. Re-port instead of hand-editing;
+// anything the app changes on purpose is marked [MOBILE]. The API layer re-exports these types
+// (`src/api/types/board.ts`), so the domain and the wire cannot drift (docs/spec/93-sync-whiteboard.md §3.4).
+/* eslint-disable @typescript-eslint/array-type -- the site writes `Array<…>`; the body stays verbatim to re-port */
+/*
+ * Доска занятия — чистые правила (без БД и браузера; тесты — tests/whiteboard.test.ts).
+ *
+ * Решения владельца 15.12.2026:
+ * - одна общая доска на занятие: рисуют ведущие и все участники, ведущий может выключить
+ *   рисование ученикам («только смотрят») и очистить страницу;
+ * - доска живёт недолго: открывается за 30 минут до начала по расписанию и держится час после
+ *   конца по расписанию, потом удаляется целиком. Досрочное завершение урока (finishedAt) окно
+ *   не сокращает — доской можно пользоваться, пока она не удалена;
+ * - инструменты: перо, маркер, ластик, текст и формулы ($…$), фото и картинки, условие номера.
+ *
+ * Координаты — «мир» доски в пикселях при масштабе 1; у каждой страницы свой бесконечный лист.
+ */
+
+export const WHITEBOARD_OPEN_BEFORE_MS = 30 * 60_000;
+export const WHITEBOARD_KEEP_AFTER_MS = 60 * 60_000;
+
+export const WHITEBOARD_MAX_PAGES = 30;
+/** Всех элементов на доске, включая мягко удалённые: защита базы от бесконечного рисования. */
+export const WHITEBOARD_MAX_ITEMS = 8000;
+/** Элементов одного ученика на доске (с удалёнными): ученик не может забить доску всем. */
+export const WHITEBOARD_MAX_ITEMS_PER_STUDENT = 3000;
+/** Точек (пар x, y) во всех линиях одного запроса: тело запроса не разрастается до мегабайт. */
+export const WHITEBOARD_MAX_POINTS_PER_REQUEST = 30_000;
+export const WHITEBOARD_MAX_IMAGES = 60;
+/** Запас элементов и картинок, до которого ученики не дописывают: ведущему всегда есть место. */
+export const WHITEBOARD_LEADER_RESERVE = 1000;
+export const WHITEBOARD_LEADER_IMAGE_RESERVE = 15;
+/** Картинок одного ученика на доске. */
+export const WHITEBOARD_MAX_IMAGES_PER_STUDENT = 15;
+/** Картинка после сжатия в браузере (JPEG до 1600 px) весит сотни КБ; это потолок с запасом. */
+export const WHITEBOARD_MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+/** Длинная сторона картинки, до которой браузер сжимает фото перед отправкой. */
+export const WHITEBOARD_IMAGE_MAX_SIDE = 1600;
+/** Точек в одной линии (пар x, y). */
+export const WHITEBOARD_MAX_STROKE_POINTS = 3000;
+export const WHITEBOARD_MAX_TEXT_LENGTH = 3000;
+/** Операций в одном запросе: браузер копит линии и шлёт пачкой. */
+export const WHITEBOARD_MAX_OPS = 200;
+/** Координаты мира — в разумных пределах, чтобы битое число не уводило вид в бесконечность. */
+export const WHITEBOARD_COORD_LIMIT = 1_000_000;
+
+export const WHITEBOARD_PEN_COLORS = ["#1f2328", "#1e66f5", "#e03131", "#2f9e44", "#f08c00", "#7048e8"] as const;
+export const WHITEBOARD_HIGHLIGHTER_COLORS = ["#ffd43b", "#8ce99a", "#faa2c1", "#74c0fc"] as const;
+export const WHITEBOARD_PEN_WIDTHS = [2, 4, 8] as const;
+export const WHITEBOARD_HIGHLIGHTER_WIDTHS = [14, 24, 36] as const;
+export const WHITEBOARD_TEXT_SIZES = [16, 22, 32, 48] as const;
+/** Прозрачность маркера: под ним видно написанное. */
+export const WHITEBOARD_HIGHLIGHTER_OPACITY = 0.38;
+
+export type WhiteboardItemKindName = "STROKE" | "IMAGE" | "TEXT";
+
+export type StrokeData = {
+  tool: "pen" | "highlighter";
+  color: string;
+  width: number;
+  /** Плоский список x0, y0, x1, y1, … */
+  points: number[];
+  /** Фигура (прямоугольник, эллипс, ромб, треугольник, прямая, стрелка): ломаная без сглаживания. */
+  straight?: true;
+  /** Стрелка: наконечник на последней точке. */
+  arrow?: true;
+};
+
+export type ImageData = { x: number; y: number; w: number; h: number };
+
+export type TextData = {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  size: number;
+  /** Карточка с фоном — условие номера. */
+  card?: boolean;
+  /** Ширина блока текста; у карточки задаётся, у простого текста — по содержимому. */
+  w?: number;
+};
+
+export type WhiteboardItemData = StrokeData | ImageData | TextData;
+
+export type WhiteboardItem = {
+  id: string;
+  page: number;
+  kind: WhiteboardItemKindName;
+  authorId: string | null;
+  data: WhiteboardItemData;
+  createdAt: string;
+};
+
+export type WhiteboardState = {
+  pageCount: number;
+  studentsLocked: boolean;
+  teacherPage: number;
+};
+
+/* ───────────── окно жизни ───────────── */
+
+type LessonTiming = { startsAt: Date | string | null; durationMinutes: number };
+
+export type WhiteboardWindow = { opensAt: Date; closesAt: Date };
+
+/** Когда доска открывается и когда удаляется; null — у занятия нет времени. */
+export function whiteboardWindow(lesson: LessonTiming): WhiteboardWindow | null {
+  if (!lesson.startsAt) {
+    return null;
+  }
+
+  const start = new Date(lesson.startsAt).getTime();
+
+  if (!Number.isFinite(start)) {
+    return null;
+  }
+
+  const end = start + Math.max(0, lesson.durationMinutes) * 60_000;
+
+  return {
+    opensAt: new Date(start - WHITEBOARD_OPEN_BEFORE_MS),
+    closesAt: new Date(end + WHITEBOARD_KEEP_AFTER_MS)
+  };
+}
+
+export type WhiteboardPhase = "unscheduled" | "upcoming" | "open" | "closed";
+
+export function whiteboardPhase(lesson: LessonTiming, now: number = Date.now()): WhiteboardPhase {
+  const window = whiteboardWindow(lesson);
+
+  if (!window) {
+    return "unscheduled";
+  }
+
+  if (now < window.opensAt.getTime()) {
+    return "upcoming";
+  }
+
+  return now < window.closesAt.getTime() ? "open" : "closed";
+}
+
+/* ───────────── права ───────────── */
+
+export type WhiteboardRole = "leader" | "student";
+
+/** Может ли рисовать и добавлять элементы. */
+export function canDrawOnWhiteboard(role: WhiteboardRole, state: Pick<WhiteboardState, "studentsLocked">) {
+  return role === "leader" || !state.studentsLocked;
+}
+
+/** Может ли двигать, править и стирать элемент: ведущий — любой, ученик — только свой. */
+export function canEditWhiteboardItem(
+  role: WhiteboardRole,
+  userId: string,
+  item: { authorId: string | null },
+  state: Pick<WhiteboardState, "studentsLocked">
+) {
+  if (role === "leader") {
+    return true;
+  }
+
+  return !state.studentsLocked && item.authorId === userId;
+}
+
+/* ───────────── проверка данных ───────────── */
+
+const ID_PATTERN = /^[A-Za-z0-9_-]{8,40}$/;
+const COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
+
+export function isWhiteboardItemId(value: unknown): value is string {
+  return typeof value === "string" && ID_PATTERN.test(value);
+}
+
+function finiteIn(value: unknown, min: number, max: number): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max ? value : null;
+}
+
+function coord(value: unknown) {
+  const number = finiteIn(value, -WHITEBOARD_COORD_LIMIT, WHITEBOARD_COORD_LIMIT);
+
+  return number === null ? null : Math.round(number * 10) / 10;
+}
+
+function color(value: unknown) {
+  return typeof value === "string" && COLOR_PATTERN.test(value) ? value.toLowerCase() : null;
+}
+
+export function parseStrokeData(raw: unknown): StrokeData | null {
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+
+  const input = raw as Record<string, unknown>;
+  const tool = input.tool === "pen" || input.tool === "highlighter" ? input.tool : null;
+  const strokeColor = color(input.color);
+  const width = finiteIn(input.width, 0.5, 80);
+
+  if (!tool || !strokeColor || width === null || !Array.isArray(input.points)) {
+    return null;
+  }
+
+  const points = input.points;
+
+  if (points.length < 2 || points.length % 2 !== 0 || points.length > WHITEBOARD_MAX_STROKE_POINTS * 2) {
+    return null;
+  }
+
+  const parsed: number[] = [];
+
+  for (const value of points) {
+    const number = coord(value);
+
+    if (number === null) {
+      return null;
+    }
+
+    parsed.push(number);
+  }
+
+  const stroke: StrokeData = { tool, color: strokeColor, width: Math.round(width * 10) / 10, points: parsed };
+
+  if (input.straight === true) {
+    stroke.straight = true;
+  }
+
+  if (input.arrow === true) {
+    stroke.arrow = true;
+  }
+
+  return stroke;
+}
+
+export function parseImageData(raw: unknown): ImageData | null {
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+
+  const input = raw as Record<string, unknown>;
+  const x = coord(input.x);
+  const y = coord(input.y);
+  const w = finiteIn(input.w, 8, 20_000);
+  const h = finiteIn(input.h, 8, 20_000);
+
+  if (x === null || y === null || w === null || h === null) {
+    return null;
+  }
+
+  return { x, y, w: Math.round(w * 10) / 10, h: Math.round(h * 10) / 10 };
+}
+
+export function parseTextData(raw: unknown): TextData | null {
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+
+  const input = raw as Record<string, unknown>;
+  const x = coord(input.x);
+  const y = coord(input.y);
+  const textColor = color(input.color);
+  const size = finiteIn(input.size, 8, 160);
+  const text = typeof input.text === "string" ? input.text.replace(/\u0000/g, "").slice(0, WHITEBOARD_MAX_TEXT_LENGTH) : null;
+
+  if (x === null || y === null || !textColor || size === null || text === null || text.trim().length === 0) {
+    return null;
+  }
+
+  const data: TextData = { x, y, text, color: textColor, size: Math.round(size) };
+
+  if (input.card === true) {
+    data.card = true;
+  }
+
+  const w = finiteIn(input.w, 40, 4000);
+
+  if (w !== null) {
+    data.w = Math.round(w);
+  }
+
+  return data;
+}
+
+export function parseItemData(kind: WhiteboardItemKindName, raw: unknown): WhiteboardItemData | null {
+  if (kind === "STROKE") {
+    return parseStrokeData(raw);
+  }
+
+  if (kind === "IMAGE") {
+    return parseImageData(raw);
+  }
+
+  return parseTextData(raw);
+}
+
+export function parsePage(value: unknown, pageCount: number): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value < pageCount ? value : null;
+}
+
+/* ───────────── операции ───────────── */
+
+export type WhiteboardOp =
+  /** Новые линии и тексты (картинки — отдельным запросом с файлом). */
+  | { type: "create"; items: Array<{ id: string; page: number; kind: "STROKE" | "TEXT"; data: StrokeData | TextData }> }
+  /** Сдвиг, размер, правка текста: данные элемента целиком; проверяются по виду элемента из базы. */
+  | { type: "update"; id: string; data: unknown }
+  | { type: "remove"; ids: string[] }
+  | { type: "restore"; ids: string[] }
+  /** Только ведущий: число страниц, запрет ученикам, страница ведущего. */
+  | { type: "state"; studentsLocked?: boolean; pageCount?: number; teacherPage?: number };
+
+function parseIds(raw: unknown): string[] | null {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > WHITEBOARD_MAX_ITEMS) {
+    return null;
+  }
+
+  return raw.every(isWhiteboardItemId) ? Array.from(new Set(raw as string[])) : null;
+}
+
+/**
+ * Разбор операций из запроса. Страницы и данные проверяются сразу; права и существование
+ * элементов — при записи. null — запрос битый целиком (браузер шлёт только правильное).
+ */
+export function parseWhiteboardOps(raw: unknown, pageCount: number): WhiteboardOp[] | null {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > WHITEBOARD_MAX_OPS) {
+    return null;
+  }
+
+  const ops: WhiteboardOp[] = [];
+
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") {
+      return null;
+    }
+
+    const input = entry as Record<string, unknown>;
+
+    switch (input.type) {
+      case "create": {
+        if (!Array.isArray(input.items) || input.items.length === 0 || input.items.length > WHITEBOARD_MAX_OPS) {
+          return null;
+        }
+
+        const items: Extract<WhiteboardOp, { type: "create" }>["items"] = [];
+
+        for (const rawItem of input.items) {
+          const item = rawItem as Record<string, unknown> | null;
+          const kind = item?.kind === "STROKE" || item?.kind === "TEXT" ? item.kind : null;
+          const page = parsePage(item?.page, pageCount);
+
+          if (!item || !kind || page === null || !isWhiteboardItemId(item.id)) {
+            return null;
+          }
+
+          const data = kind === "STROKE" ? parseStrokeData(item.data) : parseTextData(item.data);
+
+          if (!data) {
+            return null;
+          }
+
+          items.push({ id: item.id, page, kind, data } as (typeof items)[number]);
+        }
+
+        ops.push({ type: "create", items });
+        break;
+      }
+      case "update": {
+        if (!isWhiteboardItemId(input.id) || !input.data || typeof input.data !== "object") {
+          return null;
+        }
+
+        ops.push({ type: "update", id: input.id, data: input.data });
+        break;
+      }
+      case "remove":
+      case "restore": {
+        const ids = parseIds(input.ids);
+
+        if (!ids) {
+          return null;
+        }
+
+        ops.push({ type: input.type, ids });
+        break;
+      }
+      case "state": {
+        const op: Extract<WhiteboardOp, { type: "state" }> = { type: "state" };
+
+        if (typeof input.studentsLocked === "boolean") {
+          op.studentsLocked = input.studentsLocked;
+        }
+
+        if (input.pageCount !== undefined) {
+          const count = finiteIn(input.pageCount, 1, WHITEBOARD_MAX_PAGES);
+
+          if (count === null || !Number.isInteger(count)) {
+            return null;
+          }
+
+          op.pageCount = count;
+        }
+
+        if (input.teacherPage !== undefined) {
+          const page = finiteIn(input.teacherPage, 0, WHITEBOARD_MAX_PAGES - 1);
+
+          if (page === null || !Number.isInteger(page)) {
+            return null;
+          }
+
+          op.teacherPage = page;
+        }
+
+        ops.push(op);
+        break;
+      }
+      default:
+        return null;
+    }
+  }
+
+  // Точки считаются и в правках (update): перенос группы линий — те же мегабайты, что и новые линии.
+  const pointsOf = (data: unknown) => {
+    const points = (data as { points?: unknown } | null)?.points;
+    return Array.isArray(points) ? points.length / 2 : 0;
+  };
+  const points = ops.reduce(
+    (sum, op) =>
+      sum +
+      (op.type === "create" ? op.items.reduce((count, item) => count + pointsOf(item.data), 0) : op.type === "update" ? pointsOf(op.data) : 0),
+    0
+  );
+
+  return points > WHITEBOARD_MAX_POINTS_PER_REQUEST ? null : ops;
+}
+
+/* ───────────── линия во время письма ───────────── */
+
+/**
+ * Кусок линии, которую ещё пишут (решение владельца 16.12.2026: написанное должно появляться у
+ * других как можно быстрее, а не после отрыва пера). Куски не хранятся: сервер только рассылает их,
+ * готовая линия приходит обычным create с тем же id (strokeId) и заменяет черновик.
+ * points — только новые точки с прошлого куска; seq — номер куска; cancel — линию бросили.
+ */
+export type WhiteboardLiveChunk = {
+  strokeId: string;
+  page: number;
+  seq: number;
+  tool: StrokeData["tool"];
+  color: string;
+  width: number;
+  points: number[];
+  cancel?: boolean;
+};
+
+/** Точек (пар) в одном куске: браузер шлёт куски раз в ~30 мс, это с огромным запасом. */
+export const WHITEBOARD_LIVE_MAX_POINTS = 1000;
+
+export function parseLiveChunk(raw: unknown): WhiteboardLiveChunk | null {
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+
+  const input = raw as Record<string, unknown>;
+  const page = typeof input.page === "number" && Number.isInteger(input.page) && input.page >= 0 && input.page < WHITEBOARD_MAX_PAGES ? input.page : null;
+  const seq = typeof input.seq === "number" && Number.isInteger(input.seq) && input.seq >= 0 && input.seq <= 1_000_000 ? input.seq : null;
+
+  if (!isWhiteboardItemId(input.strokeId) || page === null || seq === null) {
+    return null;
+  }
+
+  const cancel = input.cancel === true;
+  const points = Array.isArray(input.points) ? input.points : [];
+
+  if (points.length > WHITEBOARD_LIVE_MAX_POINTS * 2 || (!cancel && points.length === 0)) {
+    return null;
+  }
+
+  // Стиль и точки проверяются тем же разбором, что и у готовой линии (пустой кусок отмены — без точек).
+  const stroke = parseStrokeData({ tool: input.tool, color: input.color, width: input.width, points: cancel && points.length === 0 ? [0, 0] : points });
+
+  if (!stroke) {
+    return null;
+  }
+
+  return {
+    strokeId: input.strokeId,
+    page,
+    seq,
+    tool: stroke.tool,
+    color: stroke.color,
+    width: stroke.width,
+    points: cancel && points.length === 0 ? [] : stroke.points,
+    ...(cancel ? { cancel: true } : {})
+  };
+}
+
+/**
+ * Порядок кусков у получателя. Браузер шлёт куски, не дожидаясь ответа на предыдущий (иначе на
+ * медленной сети линия росла бы рывками раз в пинг), поэтому сеть может их переставить. Кусок
+ * кладётся по номеру: подряд идущие — сразу, забежавший вперёд — ждёт пропущенный (до
+ * WHITEBOARD_LIVE_GAP_MS, потом flushLiveGap отдаёт всё по порядку), опоздавший — отбрасывается.
+ * Возвращает точки, которые можно дорисовать сейчас, по порядку.
+ */
+export type LiveOrderState = { nextSeq: number; pending: Map<number, number[]> };
+
+export const WHITEBOARD_LIVE_GAP_MS = 150;
+
+export function acceptLiveChunk(state: LiveOrderState, seq: number, points: readonly number[]): number[] {
+  if (seq < state.nextSeq) {
+    return [];
+  }
+
+  if (seq > state.nextSeq) {
+    state.pending.set(seq, [...points]);
+    return [];
+  }
+
+  const ready = [...points];
+  state.nextSeq += 1;
+
+  while (state.pending.has(state.nextSeq)) {
+    ready.push(...(state.pending.get(state.nextSeq) ?? []));
+    state.pending.delete(state.nextSeq);
+    state.nextSeq += 1;
+  }
+
+  return ready;
+}
+
+/** Пропущенный кусок так и не пришёл: отдаём отложенные по порядку, пропуск — прямой отрезок. */
+export function flushLiveGap(state: LiveOrderState): number[] {
+  const seqs = [...state.pending.keys()].sort((a, b) => a - b);
+  const ready = seqs.flatMap((seq) => state.pending.get(seq) ?? []);
+  state.pending.clear();
+
+  if (seqs.length > 0) {
+    state.nextSeq = seqs[seqs.length - 1] + 1;
+  }
+
+  return ready;
+}
+
+/**
+ * Сколько точек дорисовать за кадр, если пришло больше, чем показано. Точки появляются не скачком,
+ * а за 2–3 кадра (~16 мс каждый): пачка, задержанная сетью, разворачивается плавно, а отставание
+ * не копится.
+ */
+export function liveRevealPoints(backlogPoints: number): number {
+  return backlogPoints <= 0 ? 0 : Math.max(1, Math.ceil(backlogPoints / 3));
+}
+
+/* ───────────── геометрия ───────────── */
+
+/**
+ * Прореживание точек линии: соседняя точка ближе minDistance не добавляет ничего, кроме веса.
+ * Первая и последняя точки остаются всегда.
+ */
+export function thinStrokePoints(points: readonly number[], minDistance: number): number[] {
+  if (points.length <= 4) {
+    return [...points];
+  }
+
+  const result = [points[0], points[1]];
+  const last = points.length - 2;
+
+  for (let index = 2; index < last; index += 2) {
+    const dx = points[index] - result[result.length - 2];
+    const dy = points[index + 1] - result[result.length - 1];
+
+    if (dx * dx + dy * dy >= minDistance * minDistance) {
+      result.push(points[index], points[index + 1]);
+    }
+  }
+
+  result.push(points[last], points[last + 1]);
+
+  return result;
+}
+
+function round1(value: number) {
+  return Math.round(value * 10) / 10;
+}
+
+/**
+ * SVG-путь линии: сглаживание квадратичными кривыми через середины отрезков. Одна точка —
+ * короткий отрезок нулевой длины (с круглыми концами это точка).
+ */
+export function strokePath(points: readonly number[]): string {
+  if (points.length < 2) {
+    return "";
+  }
+
+  const x0 = round1(points[0]);
+  const y0 = round1(points[1]);
+
+  if (points.length === 2) {
+    return `M${x0} ${y0}L${round1(x0 + 0.01)} ${y0}`;
+  }
+
+  if (points.length === 4) {
+    return `M${x0} ${y0}L${round1(points[2])} ${round1(points[3])}`;
+  }
+
+  let path = `M${x0} ${y0}`;
+
+  for (let index = 2; index < points.length - 2; index += 2) {
+    const cx = points[index];
+    const cy = points[index + 1];
+    const mx = (cx + points[index + 2]) / 2;
+    const my = (cy + points[index + 3]) / 2;
+    path += `Q${round1(cx)} ${round1(cy)} ${round1(mx)} ${round1(my)}`;
+  }
+
+  path += `L${round1(points[points.length - 2])} ${round1(points[points.length - 1])}`;
+
+  return path;
+}
+
+export type Box = { minX: number; minY: number; maxX: number; maxY: number };
+
+export function strokeBounds(points: readonly number[]): Box {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  for (let index = 0; index < points.length; index += 2) {
+    minX = Math.min(minX, points[index]);
+    maxX = Math.max(maxX, points[index]);
+    minY = Math.min(minY, points[index + 1]);
+    maxY = Math.max(maxY, points[index + 1]);
+  }
+
+  return { minX, minY, maxX, maxY };
+}
+
+function distanceToSegmentSquared(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lengthSquared = dx * dx + dy * dy;
+  const t = lengthSquared === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lengthSquared));
+  const cx = ax + t * dx - px;
+  const cy = ay + t * dy - py;
+
+  return cx * cx + cy * cy;
+}
+
+/** Задевает ли ластик радиуса radius в точке (x, y) линию (с учётом её толщины). */
+export function strokeHit(stroke: Pick<StrokeData, "points" | "width">, x: number, y: number, radius: number): boolean {
+  const reach = radius + stroke.width / 2;
+  const points = stroke.points;
+  const bounds = strokeBounds(points);
+
+  if (x < bounds.minX - reach || x > bounds.maxX + reach || y < bounds.minY - reach || y > bounds.maxY + reach) {
+    return false;
+  }
+
+  if (points.length === 2) {
+    return distanceToSegmentSquared(x, y, points[0], points[1], points[0], points[1]) <= reach * reach;
+  }
+
+  for (let index = 0; index < points.length - 2; index += 2) {
+    if (distanceToSegmentSquared(x, y, points[index], points[index + 1], points[index + 2], points[index + 3]) <= reach * reach) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/* ───────────── вид (сдвиг и масштаб) ───────────── */
+
+export const WHITEBOARD_MIN_SCALE = 0.2;
+export const WHITEBOARD_MAX_SCALE = 6;
+
+/** Экран = мир × scale + (x, y). */
+export type WhiteboardView = { x: number; y: number; scale: number };
+
+export function clampScale(scale: number) {
+  return Math.min(WHITEBOARD_MAX_SCALE, Math.max(WHITEBOARD_MIN_SCALE, scale));
+}
+
+export function screenToWorld(view: WhiteboardView, sx: number, sy: number) {
+  return { x: (sx - view.x) / view.scale, y: (sy - view.y) / view.scale };
+}
+
+/** Масштаб вокруг точки экрана: точка мира под пальцем (курсором) остаётся на месте. */
+export function zoomAt(view: WhiteboardView, sx: number, sy: number, nextScale: number): WhiteboardView {
+  const scale = clampScale(nextScale);
+  const world = screenToWorld(view, sx, sy);
+
+  return { scale, x: sx - world.x * scale, y: sy - world.y * scale };
+}
+
+/** Вид, при котором прямоугольник мира целиком помещается на экран (с полями). */
+export function fitView(box: Box, width: number, height: number, padding = 32, maxScale = 1.5): WhiteboardView {
+  const boxWidth = Math.max(1, box.maxX - box.minX);
+  const boxHeight = Math.max(1, box.maxY - box.minY);
+  const scale = clampScale(
+    Math.min(maxScale, Math.max(1, width - padding * 2) / boxWidth, Math.max(1, height - padding * 2) / boxHeight)
+  );
+
+  return {
+    scale,
+    x: (width - boxWidth * scale) / 2 - box.minX * scale,
+    y: (height - boxHeight * scale) / 2 - box.minY * scale
+  };
+}
+
+/** Прямоугольник элемента в мире (текст — примерно: точная высота известна только в браузере). */
+export function itemBounds(item: Pick<WhiteboardItem, "kind" | "data">): Box {
+  if (item.kind === "STROKE") {
+    const stroke = item.data as StrokeData;
+    const box = strokeBounds(stroke.points);
+    const half = stroke.width / 2;
+
+    return { minX: box.minX - half, minY: box.minY - half, maxX: box.maxX + half, maxY: box.maxY + half };
+  }
+
+  if (item.kind === "IMAGE") {
+    const image = item.data as ImageData;
+
+    return { minX: image.x, minY: image.y, maxX: image.x + image.w, maxY: image.y + image.h };
+  }
+
+  const text = item.data as TextData;
+  const lines = text.text.split("\n").length;
+
+  return {
+    minX: text.x,
+    minY: text.y,
+    maxX: text.x + (text.w ?? Math.min(800, text.text.length * text.size * 0.6)),
+    maxY: text.y + lines * text.size * 1.6
+  };
+}
+
+export function unionBounds(boxes: readonly Box[]): Box | null {
+  if (boxes.length === 0) {
+    return null;
+  }
+
+  return boxes.reduce((all, box) => ({
+    minX: Math.min(all.minX, box.minX),
+    minY: Math.min(all.minY, box.minY),
+    maxX: Math.max(all.maxX, box.maxX),
+    maxY: Math.max(all.maxY, box.maxY)
+  }));
+}
+
+/** Размер картинки на доске: в пределах maxWidth × maxHeight мира, без увеличения. */
+export function fitImageSize(width: number, height: number, maxWidth: number, maxHeight: number) {
+  const ratio = Math.min(1, maxWidth / width, maxHeight / height);
+
+  return { w: Math.max(8, Math.round(width * ratio)), h: Math.max(8, Math.round(height * ratio)) };
+}
+
+/**
+ * Ладонь и стилус: пока на устройстве не было стилуса, палец рисует. Как только появился
+ * стилус, касание пальцем только двигает и масштабирует доску — ладонь, лежащая на экране,
+ * не оставляет следов (так делают GoodNotes и Notability).
+ */
+export function touchDraws(penSeen: boolean) {
+  return !penSeen;
+}
+
+/** Опознаёт PNG и JPEG по первым байтам: тип из запроса не доверяем. */
+export function sniffWhiteboardImage(bytes: Uint8Array): "image/png" | "image/jpeg" | null {
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return "image/png";
+  }
+
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "image/jpeg";
+  }
+
+  return null;
+}
+
+/** Случайный id элемента (браузер задаёт сам: линия рисуется до ответа сервера). */
+export function newWhiteboardItemId(random: () => number = Math.random): string {
+  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+  let id = "";
+
+  for (let index = 0; index < 20; index += 1) {
+    id += alphabet[Math.floor(random() * alphabet.length)];
+  }
+
+  return id;
+}

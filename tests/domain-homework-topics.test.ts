@@ -7,6 +7,7 @@ import test from "node:test";
 import {
   assignmentTopics,
   assignmentTopicsTitle,
+  groupNumbersByTopic,
   pickMainTopicId,
   topicsNamedInInstruction
 } from "@/domain/homework-topics";
@@ -47,4 +48,27 @@ test("topicsNamedInInstruction: темы, названные в просьбе �
   // Короткое название совпало бы с куском слова («догэтого») — такие темы не угадываются.
   assert.deepEqual(topicsNamedInInstruction("добавь что-нибудь из огэ", topics), []);
   assert.deepEqual(topicsNamedInInstruction("убери 283005", topics), []);
+});
+
+test("groupNumbersByTopic: основная тема первой, номера внутри темы в прежнем порядке", () => {
+  const numbers = [
+    { number: "120", topicId: "logs", topicTitle: "Логарифмы" },
+    { number: "301", topicId: "percent", topicTitle: "Проценты" },
+    { number: "121", topicId: "logs", topicTitle: "Логарифмы" },
+    { number: "302", topicId: "percent", topicTitle: "Проценты" }
+  ];
+  const groups = groupNumbersByTopic("percent", numbers);
+
+  assert.deepEqual(
+    groups.map((group) => [group.topicTitle, group.numbers.map((entry) => entry.number)]),
+    [
+      ["Проценты", ["301", "302"]],
+      ["Логарифмы", ["120", "121"]]
+    ]
+  );
+  // Основной темы среди номеров нет — порядок появления.
+  assert.deepEqual(
+    groupNumbersByTopic("trig", numbers).map((group) => group.topicId),
+    ["logs", "percent"]
+  );
 });

@@ -43,6 +43,32 @@ export function pickMainTopicId(numberTopicIds: readonly string[], preferredTopi
   return best;
 }
 
+/**
+ * Номера ДЗ по темам — для карточки ДЗ ученика, когда тем больше одной (решение владельца
+ * 09.12.2026): основная тема первой, остальные в порядке появления номеров, как в подписи ДЗ.
+ * Порядок номеров внутри темы сохраняется.
+ */
+export function groupNumbersByTopic<T extends { topicId: string; topicTitle: string }>(
+  mainTopicId: string | null,
+  numbers: readonly T[]
+): { topicId: string; topicTitle: string; numbers: T[] }[] {
+  const groups = new Map<string, { topicId: string; topicTitle: string; numbers: T[] }>();
+  const main = mainTopicId ? numbers.find((entry) => entry.topicId === mainTopicId) : undefined;
+
+  if (main) {
+    groups.set(main.topicId, { topicId: main.topicId, topicTitle: main.topicTitle, numbers: [] });
+  }
+
+  for (const entry of numbers) {
+    const group = groups.get(entry.topicId) ?? { topicId: entry.topicId, topicTitle: entry.topicTitle, numbers: [] };
+
+    group.numbers.push(entry);
+    groups.set(entry.topicId, group);
+  }
+
+  return Array.from(groups.values());
+}
+
 /** Все темы ДЗ: основная первой, остальные — в порядке появления номеров, без повторов. */
 export function assignmentTopics(main: TopicRef | null, numberTopics: readonly TopicRef[]): TopicRef[] {
   const topics = new Map<string, TopicRef>();

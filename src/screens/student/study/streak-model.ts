@@ -10,12 +10,13 @@ export type WeeklyCopy = {
   dayForms: readonly string[];
   solvedForms: readonly string[];
   noSolvedToday: string;
-  daysToGo: string;
+  goalDays: string;
   maxColor: string;
   goalHint: string;
   streakHeadline: string;
   igniteFirst: string;
-  weekSummary: string;
+  weekSolved: string;
+  weekEmpty: string;
   dayActiveAria: string;
   dayEmptyAria: string;
 };
@@ -24,15 +25,15 @@ export type WeeklyCopy = {
 export { streakForDay } from "@/domain/student-streak";
 
 export type StreakTexts = {
-  /** «3 дня подряд» / «Зажгите первый день». */
+  /** «3 дня подряд» / «Зажги первый день». */
   headline: string;
   /** «2 номера» / «Без закрытых номеров». */
   solvedToday: string;
-  /** «Ещё 7 дней» / «Максимальный цвет». */
+  /** «до 10 дней подряд» (the next colour threshold) / «Максимальный цвет». */
   goalTitle: string;
-  /** «до нового цвета огонька (10 дней)»; null at the top colour. */
+  /** «Тогда огонёк сменит цвет»; null at the top colour. */
   goalHint: string | null;
-  /** «5 номеров закрыто за последние 7 дней.» */
+  /** «За последние 7 дней: решено 5.» / «За последние 7 дней отметок нет.» */
   weekSummary: string;
 };
 
@@ -44,11 +45,14 @@ export function streakTexts(streak: StudentStreak, copy: WeeklyCopy, locale: Loc
         ? format(copy.streakHeadline, { days: plural(locale, streak.currentStreak, copy.dayForms) })
         : copy.igniteFirst,
     solvedToday: streak.solvedToday > 0 ? plural(locale, streak.solvedToday, copy.solvedForms) : copy.noSolvedToday,
-    goalTitle: meta.daysToNextThreshold
-      ? format(copy.daysToGo, { days: plural(locale, meta.daysToNextThreshold, copy.dayForms) })
+    // The goal is the next colour threshold: «до 10 дней подряд» (site `student-weekly-activity.tsx`).
+    goalTitle: meta.nextThreshold
+      ? format(copy.goalDays, { days: plural(locale, meta.nextThreshold, copy.dayForms) })
       : copy.maxColor,
-    goalHint: meta.nextThreshold ? format(copy.goalHint, { days: plural(locale, meta.nextThreshold, copy.dayForms) }) : null,
-    weekSummary: format(copy.weekSummary, { solved: plural(locale, streak.solvedThisWeek, copy.solvedForms) }),
+    goalHint: meta.nextThreshold ? copy.goalHint : null,
+    // SYNC-TODO(student): «решено N, с ошибками M» (`weekSolvedWithMistakes`) once the streak carries
+    // `mistakesThisWeek` (93-sync-student §2.7); until then every closed number counts as solved.
+    weekSummary: streak.solvedThisWeek === 0 ? copy.weekEmpty : format(copy.weekSolved, { solved: streak.solvedThisWeek }),
   };
 }
 

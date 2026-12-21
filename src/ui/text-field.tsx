@@ -14,6 +14,7 @@ import { makeStyles, useTheme } from '@/theme';
 import { withErrorHint } from './a11y';
 import { FieldShell } from './internal/field-shell';
 import { InputFrame } from './internal/input-frame';
+import { useCharCounterAside } from './internal/use-char-counter';
 import { MAX_FONT_SCALE } from './text';
 
 export type TextFieldProps = Omit<TextInputProps, 'style' | 'editable'> & {
@@ -26,7 +27,10 @@ export type TextFieldProps = Omit<TextInputProps, 'style' | 'editable'> & {
   left?: ReactNode;
   /** Node inside the field on the right (text button, icon). */
   right?: ReactNode;
-  /** Right-aligned node on the label row. */
+  /**
+   * Right-aligned node on the label row. With `maxLength` and no `labelAside`, the row shows the character
+   * counter by itself once less than 20 % of the limit is left (94 R14).
+   */
   labelAside?: ReactNode;
   /** `md` 44 (default) · `lg` 52 — the login form. */
   size?: 'md' | 'lg';
@@ -55,14 +59,19 @@ export function TextField({
   onBlur,
   accessibilityLabel,
   accessibilityHint,
+  value,
+  defaultValue,
+  maxLength,
+  onChangeText,
   ...inputProps
 }: TextFieldProps) {
   const theme = useTheme();
   const styles = useStyles();
   const [focused, setFocused] = useState(false);
+  const counted = useCharCounterAside({ value, defaultValue, maxLength, labelAside, onChangeText });
 
   return (
-    <FieldShell label={label} error={error} helper={helper} labelAside={labelAside} style={containerStyle}>
+    <FieldShell label={label} error={error} helper={helper} labelAside={counted.labelAside} style={containerStyle}>
       <InputFrame focused={focused} disabled={disabled} height={size === 'lg' ? theme.sizes.fieldLg : theme.sizes.field}>
         {left ? <View style={styles.left}>{left}</View> : null}
         <TextInput
@@ -78,6 +87,10 @@ export function TextField({
           // Same cap as `Text`: the frame has a fixed height, and the label next to it stops at 1.3 too.
           maxFontSizeMultiplier={MAX_FONT_SCALE}
           {...inputProps}
+          value={value}
+          defaultValue={defaultValue}
+          maxLength={maxLength}
+          onChangeText={counted.onChangeText}
           editable={!disabled}
           onFocus={(event) => {
             setFocused(true);

@@ -15,7 +15,8 @@ type ExamInfoCopy = Dictionary["student"]["examInfo"];
 
 export type ScoreRow = { primary: number; secondary: number };
 export type TaskScoringRow = { badge: string; text: string };
-export type GradeRow = { grade: number; range: string; note?: string };
+/** max — верхняя граница диапазона: по ней согласуется слово («15–21 балл», «22–31 балл»). */
+export type GradeRow = { grade: number; range: string; max: number; note?: string };
 
 /** ЕГЭ профильная математика: первичный → тестовый балл. */
 export const EGE_PROFILE_SCALE: ScoreRow[] = [
@@ -46,11 +47,11 @@ export function getOgeTasks(copy: ExamInfoCopy): TaskScoringRow[] {
   }));
 }
 
-const OGE_GRADE_RANGES: { grade: number; range: string }[] = [
-  { grade: 5, range: "22–31" },
-  { grade: 4, range: "15–21" },
-  { grade: 3, range: "8–14" },
-  { grade: 2, range: "0–7" }
+const OGE_GRADE_RANGES: { grade: number; range: string; max: number }[] = [
+  { grade: 5, range: "22–31", max: 31 },
+  { grade: 4, range: "15–21", max: 21 },
+  { grade: 3, range: "8–14", max: 14 },
+  { grade: 2, range: "0–7", max: 7 }
 ];
 
 export function getOgeGrades(copy: ExamInfoCopy): GradeRow[] {

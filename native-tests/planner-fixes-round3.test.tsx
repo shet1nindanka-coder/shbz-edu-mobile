@@ -56,23 +56,7 @@ const withFontScale = (fontScale: number) => () => {
   Dimensions.set({ window, screen: window });
 };
 
-describe('statistics views (#221)', () => {
-  it('switching back to a visited view re-reads its numbers, as the site renders each view anew', async () => {
-    const app = await visit({ as: DEV, url: '/developer/panel/statistics' });
-    // The views are in the menu on the right of the section tabs (redesign of 02.12.2026).
-    const pick = async (label: string) => {
-      expect(await tap(app, '#stats-views')).toBe(true);
-      await app.settle();
-      expect(await tap(app, `menuitem:${label}`)).toBe(true);
-      await app.settle();
-    };
-    await pick('По учителям');
-    await pick('Прогресс учеников');
-    const teachers = jest.spyOn(app.runtime.api.stats, 'getStatisticsTeachers');
-    await pick('По учителям');
-    expect(teachers).toHaveBeenCalledTimes(1);
-  });
-});
+// The statistics views case went with the old statistics page (94 R23).
 
 describe('lesson board: an optimistic result mark is not switched off by an older read (#222)', () => {
   it('the second mark stays lit while its request is in flight', async () => {

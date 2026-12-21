@@ -153,6 +153,9 @@ export function staffActions(lesson: Pick<ScheduleLessonDto, 'lead' | 'canOpenBo
 
 // ───────────────────────────── create form ─────────────────────────────
 
+// SYNC-TODO(planner): the schedule's own form is gone (93-sync-lessons §1.1, the header opens
+// `planner.lessonNew`); delete these helpers with their tests, or reuse them for the open kind of «Новое занятие».
+
 export const CAPACITY_MIN = 1;
 export const CAPACITY_MAX = OPEN_LESSON_MAX_CAPACITY;
 export const CAPACITY_DEFAULT = OPEN_LESSON_DEFAULT_CAPACITY;

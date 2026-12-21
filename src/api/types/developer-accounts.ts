@@ -1,5 +1,6 @@
 /**
- * Developer accounts screen (owner spec 04 S9 as changed by 91-sync-developer.md C1–C3, §3.1; 92-sync-contract.md).
+ * Developer accounts screen (owner spec 04 S9 as changed by 91-sync-developer.md C1–C3, §3.1; 92-sync-contract.md;
+ * 93-sync-developer.md §3.1.4). The developer has his own favorites (owner 09.12.2026).
  * One list per tab (students / teachers) with search, filters and portions (`show`), like the site's
  * `/developer/accounts`. Students are shared: there is no owner teacher and nothing is transferred on delete.
  *
@@ -7,6 +8,7 @@
  * `teacherStudents.resetStudentPassword` (T · D).
  */
 import type { IsoDateTime } from "./primitives";
+import type { StudentListScope } from "./teacher-students";
 
 export type AccountListRole = "students" | "teachers";
 
@@ -14,6 +16,8 @@ export type AccountListRole = "students" | "teachers";
 export type AccountListQuery = {
   /** Default "students". */
   role?: AccountListRole;
+  /** Students only; default = favorites while the viewer has any (`resolveStudentListScope`); ignored with `q`. */
+  scope?: StudentListScope;
   /** ≤ 80 after normalisation; searches inside the tab (name with ё → е, or login; keyboard layouts too). */
   q?: string;
   /** Students only. */
@@ -41,8 +45,14 @@ export type AccountStudentRow = {
   name: string;
   /** The login. */
   email: string;
-  /** Nearest homework deadline ≥ now. */
+  /** Starred by the developer. */
+  favorite: boolean;
+  /** The nearest deadline ≥ now of an OPEN homework (`nearestOpenHomeworkDue`). */
   homeworkDueAt: IsoDateTime | null;
+  /** The nearest LESSON (not finished) in (now, now + 14 d]. */
+  nextLessonAt: IsoDateTime | null;
+  /** Current RED statuses («не решено: N»). */
+  redCount: number;
   /** Last `ProgressStatusEvent`. */
   lastActiveAt: IsoDateTime | null;
 };
@@ -68,8 +78,10 @@ type AccountListPageBase = {
   /** Normalised query ("" = none). */
   query: string;
   filters: AccountListFilters;
-  /** Totals of each role, independent of the search. */
-  counts: { students: number; teachers: number };
+  /** The resolved scope (students tab; "all" on teachers). */
+  scope: StudentListScope;
+  /** Totals of each role, independent of the search; `favorites` = the developer's starred students. */
+  counts: { students: number; teachers: number; favorites: number };
   /** Rows matching search + filters (before slicing). */
   found: number;
   show: number;
@@ -79,5 +91,5 @@ type AccountListPageBase = {
 /** `POST /developer/accounts`. A developer account is never created from the app. */
 export type AccountCreateInput = { role: "STUDENT" | "TEACHER"; name: string; login: string; password: string };
 
-/** The new account is nobody's favorite. */
+/** A STUDENT created by the developer lands in his favorites; a TEACHER is nobody's favorite. */
 export type CreatedAccount = { id: string; name: string; email: string; role: "STUDENT" | "TEACHER" };

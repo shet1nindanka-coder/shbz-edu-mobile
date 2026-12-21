@@ -1,7 +1,8 @@
 /**
  * Screen registry: every `ScreenId`, the roles it is registered for, its site route, and each role's
  * primary sections (label key, site path, placement) in site order.
- * Sources: docs/spec/92-sync-contract.md §4 (supersedes 90-addendum-2 B.4 – B.5 and 00 §3.1 – §3.2).
+ * Sources: docs/spec/94-sync-contract.md §4.1 on top of docs/spec/92-sync-contract.md §4 (supersedes
+ * 90-addendum-2 B.4 – B.5 and 00 §3.1 – §3.2).
  *
  * Pure data + helpers: no React, no expo-router. The shell maps `ScreenId` → routes on top of this.
  *
@@ -16,7 +17,7 @@ import type { NavSection, ScreenId, UserRole } from "@/api/types";
 
 export type { NavSection, ScreenId };
 
-/** Which part of the app a screen belongs to: 6 shared, 8 student, 22 staff (92 §4). */
+/** Which part of the app a screen belongs to: 7 shared, 8 student, 22 staff (94 §4.1). */
 export type ScreenArea = "shared" | "student" | "staff";
 
 export type ScreenDefinition = {
@@ -57,7 +58,7 @@ function screen(
   return { id, area, roles, deferredRoles, siteRoutes, owner };
 }
 
-/** The 36 registered screens (92 §4). */
+/** The 37 registered screens (94 §4.1). */
 export const SCREENS: Readonly<Record<ScreenId, ScreenDefinition>> = {
   // ── shell and shared ──
   "auth.launch": screen("auth.launch", "shared", ALL_ROLES, ["/", "/dashboard"], "01 §1.1"),
@@ -72,6 +73,8 @@ export const SCREENS: Readonly<Record<ScreenId, ScreenDefinition>> = {
   ),
   "shell.numberSearch": screen("shell.numberSearch", "shared", ALL_ROLES, [], "01 §3.9"),
   "shared.fileViewer": screen("shared.fileViewer", "shared", ALL_ROLES, ["/files/{fileId}"], "09 §5.2"),
+  // The lesson whiteboard: a root-stack overlay, full screen, no dock (93-sync-whiteboard §3.8.1).
+  "board.main": screen("board.main", "shared", ALL_ROLES, ["/board/{lessonId}"], "93-whiteboard §3.8"),
 
   // ── STUDENT ──
   "student.home": screen("student.home", "student", STUDENT_ONLY, ["/student"], "02 S1"),
@@ -90,11 +93,12 @@ export const SCREENS: Readonly<Record<ScreenId, ScreenDefinition>> = {
   "content.topicEdit": screen("content.topicEdit", "staff", DEVELOPER_ONLY, ["/teacher/topics/{topicId}/edit"], "07 §1.3, §1.5"),
   "content.number": screen("content.number", "staff", STAFF, ["/teacher/topics/{topicId}/numbers/{number}"], "07 §1.4b"),
   "teacher.students": screen("teacher.students", "staff", TEACHER_ONLY, ["/teacher/students"], "91-teacher S2"),
-  // The site pages are `requireUser(TEACHER)`: a developer opens a student from the accounts list (92 R10).
-  "teacher.student.about": screen("teacher.student.about", "staff", TEACHER_ONLY, ["/teacher/students/{studentId}"], "91-teacher S3"),
-  "teacher.student.review": screen("teacher.student.review", "staff", TEACHER_ONLY, ["/teacher/students/{studentId}/review"], "04 S3, S4, S8"),
-  "teacher.student.assign": screen("teacher.student.assign", "staff", TEACHER_ONLY, ["/teacher/students/{studentId}/assign"], "04 S5"),
-  "teacher.student.lessons": screen("teacher.student.lessons", "staff", TEACHER_ONLY, ["/teacher/students/{studentId}/lessons"], "04 S6"),
+  // The developer opens the student card too (owner 09.12.2026, 94 R4): `/developer/students/{id}`, a stack
+  // screen above «аккаунты».
+  "teacher.student.about": screen("teacher.student.about", "staff", STAFF, ["/teacher/students/{studentId}"], "91-teacher S3, 94 R4"),
+  "teacher.student.review": screen("teacher.student.review", "staff", STAFF, ["/teacher/students/{studentId}/review"], "04 S3, S4, S8, 94 R4"),
+  "teacher.student.assign": screen("teacher.student.assign", "staff", STAFF, ["/teacher/students/{studentId}/assign"], "04 S5, 94 R4"),
+  "teacher.student.lessons": screen("teacher.student.lessons", "staff", STAFF, ["/teacher/students/{studentId}/lessons"], "04 S6, 94 R4"),
   "planner.lessons": screen("planner.lessons", "staff", STAFF, ["/teacher/lessons"], "05 §1.1"),
   "planner.drafts": screen("planner.drafts", "staff", STAFF, ["/teacher/homework-plans"], "05 §1.5"),
   "planner.lessonNew": screen("planner.lessonNew", "staff", STAFF, ["/teacher/lessons/new", "/teacher/students/{studentId}/lessons/new"], "05 §1.2 (= 04 S7)"),

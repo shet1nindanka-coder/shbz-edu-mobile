@@ -152,8 +152,12 @@ describe("pure layers import nothing they must not", () => {
   });
 
   it("no hard-coded colours in src/domain", () => {
+    // The board's ink and presence palettes are data, not UI colours: an op's `color` must be one of them
+    // (the server validates it), they are drawn on the white board page in both themes and are ported 1:1
+    // from the site's lib/whiteboard*.ts. Only these declarations are exempt.
+    const BOARD_PALETTES = /^export const (WHITEBOARD_PEN_COLORS|WHITEBOARD_HIGHLIGHTER_COLORS|PRESENCE_COLORS) = \[.*\] as const;$/gm;
     const offenders = listSources(DOMAIN_DIR).filter((file) => {
-      const source: string = readFileSync(file, "utf8");
+      const source: string = readFileSync(file, "utf8").replace(BOARD_PALETTES, "");
 
       // The print / WebView line-break script and LaTeX helpers never contain colours either.
       return /#[0-9a-fA-F]{6}\b|\brgba?\(/.test(source);

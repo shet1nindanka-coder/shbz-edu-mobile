@@ -7,6 +7,7 @@ import type { ApiError } from "@/api/errors";
 import type { RateLimitScope } from "@/api/types";
 import { LIMITS, META_LIMITS, RATE_LIMITS, SERVER_TIME_ZONE } from "@/api/types";
 import { normalizeUserName, validateLoginInput, validatePasswordChangeInput } from "@/domain/account-validation";
+import { MINUTE_MS } from "@/domain/moscow-time";
 import { normalizeHomeworkNumber } from "@/domain/numbers";
 import { computeStudentStreak } from "@/domain/student-streak";
 import { format, plural } from "@/lib/i18n/format";
@@ -14,6 +15,15 @@ import { format, plural } from "@/lib/i18n/format";
 import type { MockContext } from "../context";
 import { MOCK_CLIENT_IP } from "../controls";
 import { retryAfterSeconds, type RateLimitResult } from "../rules/rate-limit";
+
+/**
+ * The site's `LOGIN_BLOCKED_AUDIT_COOLDOWN_MS` (`actions/auth.ts`): under a brute force every attempt is refused,
+ * the journal gets one `auth.login_blocked` row in 10 minutes per address (the address limits) or per login (the
+ * account limit); the repeats go to `meta.suppressed`.
+ */
+const LOGIN_BLOCKED_AUDIT_COOLDOWN_MS = 10 * MINUTE_MS;
+
+type LoginScope = "login:ip" | "login:ip-login" | "login:login";
 
 export function createShell(ctx: MockContext): ShellApi {
   const { store, errors, auth, limits } = ctx;
@@ -32,14 +42,36 @@ export function createShell(ctx: MockContext): ShellApi {
     });
   };
 
-  const consumeLoginLimit = (scope: "login:ip" | "login:ip-login" | "login:login", identifier: string): void => {
+  /**
+   * `auditLoginBlocked` of the site (93-sync-shell §2.10, §3.6.7): the address limits share the key of the
+   * address, the account limit (`login:login`) has the key of the login. No actor: nobody is signed in.
+   */
+  const auditLoginBlocked = (scope: LoginScope, login: string, result: RateLimitResult): void => {
+    const account = scope === "login:login";
+    const throttleKey = account ? `login:${login}` : `ip:${MOCK_CLIENT_IP}`;
+    const minutes = Math.max(1, Math.ceil(retryAfterSeconds(result) / 60));
+    ctx.audit.throttled(`auth.login_blocked:${throttleKey}`, LOGIN_BLOCKED_AUDIT_COOLDOWN_MS, (suppressed) => {
+      ctx.audit.write({
+        category: "AUTH",
+        action: "auth.login_blocked",
+        outcome: "failed",
+        text: { key: "auth.login.blocked", params: { login, minutes } },
+        meta: { login, limit: account ? "account" : "address", suppressed },
+      });
+    });
+  };
+
+  const consumeLoginLimit = (scope: LoginScope, identifier: string, login: string): void => {
     const rule = RATE_LIMITS[scope];
     const windowMs = rule.windowSeconds * 1000;
     const result =
       rule.window === "sliding"
         ? limits.consumeSliding(scope, identifier, rule.limit, windowMs)
         : limits.consumeFixed(scope, identifier, rule.limit, windowMs);
-    if (!result.allowed) throw loginRateLimited(result);
+    if (!result.allowed) {
+      auditLoginBlocked(scope, login, result);
+      throw loginRateLimited(result);
+    }
   };
 
   return {
@@ -61,9 +93,10 @@ export function createShell(ctx: MockContext): ShellApi {
 
       // 2–3. The three limiters run BEFORE the credentials are checked: a refused attempt is refused even
       // with the correct password and for a login that does not exist. The device plays the client address.
-      consumeLoginLimit("login:ip", MOCK_CLIENT_IP);
-      consumeLoginLimit("login:ip-login", `${MOCK_CLIENT_IP}:${login}`);
-      consumeLoginLimit("login:login", login);
+      // A refusal writes the throttled `auth.login_blocked` journal row.
+      consumeLoginLimit("login:ip", MOCK_CLIENT_IP, login);
+      consumeLoginLimit("login:ip-login", `${MOCK_CLIENT_IP}:${login}`, login);
+      consumeLoginLimit("login:login", login, login);
 
       // 4–5. Credentials. Demo accounts only: the mock compares plain text.
       const user = store.users.findUnique("email", login);
@@ -133,6 +166,17 @@ export function createShell(ctx: MockContext): ShellApi {
       }
 
       if (user.password !== parsed.currentPassword) {
+        // The site's journal rows of `actions/profile.ts` (93-sync-developer §3.3.5): a wrong current password
+        // and a change, both on the user himself.
+        ctx.audit.write({
+          category: "AUTH",
+          action: "profile.password_change",
+          outcome: "failed",
+          actor: user,
+          targetType: "User",
+          targetId: user.id,
+          text: { key: "profile.password_change_rejected" },
+        });
         return errors.fail({ status: 403, code: "passwordCurrent", message: (dict) => dict.settings.notices.passwordCurrent });
       }
 
@@ -141,6 +185,14 @@ export function createShell(ctx: MockContext): ShellApi {
         store.users.update(user.id, { password: parsed.newPassword, updatedAt: ctx.nowIso() });
         auth.deleteSessionsOfUser(user.id);
         return auth.createSession(user.id);
+      });
+      ctx.audit.write({
+        category: "AUTH",
+        action: "profile.password_change",
+        actor: user,
+        targetType: "User",
+        targetId: user.id,
+        text: { key: "profile.password_changed" },
       });
       // The old token is gone: the stream closes until the client installs the rotated token.
       ctx.realtime.sessionChanged();

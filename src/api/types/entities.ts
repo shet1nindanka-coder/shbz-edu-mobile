@@ -266,6 +266,8 @@ export interface LessonPlanParams {
   topicIds: string[];
   teacherNote: string;
   outputLocale?: Locale;
+  /** participantId → when its set was last edited by hand (`withManualEdit`, 93-sync-lessons §3.1). Mock-internal. */
+  manualEdits?: Record<string, IsoDateTime>;
 }
 
 /** Stored JSON of a kind=HOMEWORK row; never part of any response. `title` = own title only ("" when auto). */

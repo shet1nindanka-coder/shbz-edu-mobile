@@ -1,6 +1,7 @@
 /**
  * Link targets: the only thing the app navigates by is a `NavTarget`.
- * Sources: docs/spec/92-sync-contract.md §4 (on top of 90-addendum-2 B.6 and 00 §3.3).
+ * Sources: docs/spec/94-sync-contract.md §4.5 on top of docs/spec/92-sync-contract.md §4 (on top of
+ * 90-addendum-2 B.6 and 00 §3.3).
  *
  * `resolveHrefTarget` is the one pure mapping from a stored site path to a target, shared by the (future)
  * server and the mock: `NotificationItem.target` is computed with it, so the app itself never parses site
@@ -9,7 +10,15 @@
  *
  * Pure: no React, no expo-router, no `URL` (not reliable on every runtime).
  */
-import type { DeveloperPanelTab, NavTarget, NumberFindResult, ProgressHistoryReference, UserRole } from "@/api/types";
+import {
+  TEACHER_SORTS,
+  type DeveloperPanelTab,
+  type NavTarget,
+  type NumberFindResult,
+  type ProgressHistoryReference,
+  type UserRole,
+} from "@/api/types";
+import { parseJournalSections } from "@/domain/journal-query";
 
 import { DEVELOPER_PANEL_TABS, isScreenRegisteredFor } from "./registry";
 
@@ -80,6 +89,8 @@ export function parseJournalDays(raw: string | undefined): number {
 
 function studentTarget(rest: readonly string[]): NavTarget | null {
   const [section, id] = rest;
+  // `lesson-join-decided` (approve) leads to the lesson tab (94 §5).
+  if (section === "lesson" && rest.length === 1) return { screen: "student.lesson" };
   if (section === "homeworks" && rest.length === 1) return { screen: "student.homeworks" };
   if (section === "deadlines" && rest.length === 1) return { screen: "student.deadlines" };
   if (section === "homeworks" && rest.length === 2 && id) return { screen: "student.homework", assignmentId: id };
@@ -101,13 +112,14 @@ function staffTarget(rest: readonly string[], query: ReadonlyMap<string, string>
 
   if (section === "schedule" && rest.length === 1) return { screen: "planner.schedule" };
 
-  if (section === "panel" && id === "statistics" && rest.length === 2) return { screen: "stats.main" };
+  if (section === "panel" && id === "statistics" && rest.length === 2) return statisticsTarget(query);
+  // The old address redirects to the panel page with no params: the old `?view=` / `?studentId=` are gone.
+  if (section === "statistics" && rest.length === 1) return { screen: "stats.main" };
 
-  if (section === "panel" && id === "journal" && rest.length === 2) {
-    const days = parseJournalDays(query.get("days"));
-    return query.get("outcome") === "failed"
-      ? { screen: "developer.journal", outcome: "failed", days }
-      : { screen: "developer.journal", days };
+  if (section === "panel" && id === "journal" && rest.length === 2) return journalTarget(query);
+
+  if (section === "accounts" && rest.length === 1) {
+    return query.get("activity") === "inactive" ? { screen: "developer.accounts", activity: "inactive" } : { screen: "developer.accounts" };
   }
 
   if (section === "topics" && sub === "numbers" && rest.length === 4 && id && subId) {
@@ -132,6 +144,35 @@ function staffTarget(rest: readonly string[], query: ReadonlyMap<string, string>
   return null;
 }
 
+/**
+ * `/panel/statistics?period=&sort=`: the site's `parseStatsPeriod` / `parseTeacherSort`, with the defaults
+ * (week, lessons) left out so a target equals the link the app builds. `view` and `studentId` are ignored.
+ */
+function statisticsTarget(query: ReadonlyMap<string, string>): NavTarget {
+  const sort = TEACHER_SORTS.find((candidate) => candidate === query.get("sort"));
+  return {
+    screen: "stats.main",
+    ...(query.get("period") === "30d" ? { period: "30d" as const } : {}),
+    ...(sort && sort !== "lessons" ? { sort } : {}),
+  };
+}
+
+/**
+ * `/panel/journal?outcome=&days=&section=a,b&actor=`: `days` → `parseJournalDays`, `outcome` only "failed",
+ * `section` through `parseJournalSections` (re-joined with «,»), `actor` trimmed like the site.
+ */
+function journalTarget(query: ReadonlyMap<string, string>): NavTarget {
+  const sections = parseJournalSections(query.get("section"));
+  const actor = query.get("actor")?.trim();
+  return {
+    screen: "developer.journal",
+    ...(query.get("outcome") === "failed" ? { outcome: "failed" as const } : {}),
+    days: parseJournalDays(query.get("days")),
+    ...(sections.length > 0 ? { section: sections.join(",") } : {}),
+    ...(actor ? { actor } : {}),
+  };
+}
+
 /** Rule 3: a target whose screen is not registered for `role` may not be opened → null. */
 export function targetForRole(target: NavTarget | null, role: UserRole): NavTarget | null {
   return target !== null && isScreenRegisteredFor(target.screen, role) ? target : null;
@@ -143,7 +184,8 @@ export function targetForRole(target: NavTarget | null, role: UserRole): NavTarg
  *
  * 1. `/developer/…` and `/teacher/…` are the same path (site rewrite); path segments are URL-decoded.
  * 2. `tab` → `parseDeveloperPanelTab`; `days` → `parseJournalDays`; `outcome` is honoured only when it
- *    equals "failed".
+ *    equals "failed"; `section` → `parseJournalSections`; `period` only "30d", `sort` a known column but the
+ *    default; `activity` only "inactive".
  * 3. A resolved screen that is not registered for `role` → null (e.g. a lesson reference for a DEVELOPER).
  * 4. Any other href → null. The app does not open unknown paths in a browser.
  */
@@ -175,8 +217,8 @@ export function numberFindTarget(result: Pick<NumberFindResult, "number" | "topi
 }
 
 /**
- * Target of a progress-history reference: `lesson` → `planner.lessonBoard { lessonId }` (TEACHER and
- * DEVELOPER); `homework` → `teacher.student.review { studentId, assignmentId }` (TEACHER only).
+ * Target of a progress-history reference: `lesson` → `planner.lessonBoard { lessonId }`; `homework` →
+ * `teacher.student.review { studentId, assignmentId }` — both for TEACHER and DEVELOPER (94 R4).
  * `studentId` is the student whose history is shown.
  */
 export function historyReferenceTarget(

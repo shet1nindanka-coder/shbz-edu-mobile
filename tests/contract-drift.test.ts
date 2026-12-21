@@ -1,5 +1,6 @@
 // Definitions that exist twice on purpose must not drift apart: enum unions and shapes (compile time),
-// enum value lists, numeric limits and the keys of the bundled mock files (run time).
+// enum value lists, numeric limits and the keys of the bundled mock files (run time). The shape of the
+// `ApiClient` contract itself (members, method count, the rate-limit table's method names) is pinned here too.
 //
 // `src/domain` is ported 1:1 from the site and must not import `src/api` (and the theme must not import
 // either), so the Prisma enums and a few shapes exist in two places. The compiler checks here that every
@@ -11,6 +12,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { API_MEMBERS, API_METHOD_COUNT, API_METHODS } from "../src/api/client";
 import type * as Api from "../src/api/types";
 import {
   ASSIGNMENT_REASONS,
@@ -24,8 +26,12 @@ import {
   SOLUTION_CHECK_STATUSES,
   SOLUTION_VERDICTS,
   ERROR_KINDS,
+  JOURNAL_SECTIONS,
   LIMITS,
   META_LIMITS,
+  NOT_FOUND_ERROR_CODES,
+  NOTIFICATION_TYPES,
+  RATE_LIMITS,
   SERVER_TIME_ZONE,
   SUBJECTS,
   USER_ROLES,
@@ -55,6 +61,8 @@ import { MAX_NUMBERS_PER_INPUT } from "../src/domain/numbers";
 import { PARENT_CALL_DUE_DAYS, PARENT_CALL_HISTORY_LIMIT, PARENT_CALL_OVERDUE_DAYS } from "../src/domain/parent-call-state";
 import { MAX_PASSWORD_LENGTH } from "../src/domain/password-policy";
 import { MAX_TIMELINE_DAYS } from "../src/domain/progress-timeline";
+import { JOURNAL_SECTIONS as DOMAIN_JOURNAL_SECTIONS } from "../src/domain/journal-query";
+import { NOTIFICATION_TYPES as DOMAIN_NOTIFICATION_TYPES } from "../src/domain/notification-text";
 import { MAX_COMPLETED_CHECKS_PER_STUDENT } from "../src/domain/solution-check-history";
 import { ERROR_KINDS as DOMAIN_ERROR_KINDS } from "../src/domain/solution-check-parse";
 import { MAX_LOGIN_LENGTH, MAX_USER_NAME_LENGTH } from "../src/domain/text";
@@ -62,6 +70,8 @@ import { MAX_ORIGINAL_FILE_NAME_LENGTH, MAX_UPLOAD_SIZE_BYTES } from "../src/dom
 import type * as DomainAttendance from "../src/domain/attendance";
 import type * as DomainPanelTabs from "../src/domain/developer-panel-tabs";
 import * as DomainEnums from "../src/domain/enums";
+import type * as DomainJournalQuery from "../src/domain/journal-query";
+import type * as DomainLessonBoardNotes from "../src/domain/lesson-board-notes";
 import type * as DomainLessonStatus from "../src/domain/lesson-status";
 import type * as DomainNotificationText from "../src/domain/notification-text";
 import type * as DomainParentCalls from "../src/domain/parent-call-state";
@@ -107,6 +117,7 @@ export type EnumPairs = [
 export type UnionPairs = [
   Assert<Same<Api.DerivedLessonStatus, DomainLessonStatus.DerivedLessonStatus>>,
   Assert<Same<Api.DeveloperPanelTab, DomainPanelTabs.DeveloperPanelTab>>,
+  Assert<Same<Api.DeveloperPanelPage, DomainPanelTabs.DeveloperPanelPage>>,
   Assert<Same<Api.ErrorKind, DomainCheckParse.ErrorKind>>,
   Assert<Same<Api.ParentCallReminderState, DomainParentCalls.ParentCallReminderState>>,
   Assert<Same<Api.PasswordProblem, DomainPasswordPolicy.PasswordProblem>>,
@@ -115,7 +126,8 @@ export type UnionPairs = [
   Assert<Same<Api.ProgressSource, DomainProgressPolicy.ProgressSource>>,
   Assert<Same<Api.ReportPeriod, DomainReportPeriod.ReportPeriod>>,
   Assert<Same<Api.StudentStreakColorTier, DomainStreakColors.StudentStreakColorTier>>,
-  Assert<Same<Api.TimelinePeriod, DomainTimeline.TimelinePeriod>>,
+  Assert<Same<Api.JournalSection, DomainJournalQuery.JournalSection>>,
+  Assert<Same<Api.LessonNumberMark, DomainLessonBoardNotes.LessonNumberMark>>,
   // The theme and the mock keep structural copies so they do not depend on the API layer / each other.
   Assert<Same<Api.HomeworkNumberStatus, ThemeStatus.HomeworkNumberStatus>>,
   Assert<Same<Api.LessonItemResult, ThemeStatus.LessonResultValue>>,
@@ -234,6 +246,62 @@ describe("limits: the API table equals the constants of the ported rules", () =>
 
   it("error kinds of the AI check are listed in the same order", () => {
     assert.deepEqual([...ERROR_KINDS], [...DOMAIN_ERROR_KINDS]);
+  });
+});
+
+// Two string lists the API layer and a ported helper both iterate over.
+describe("string lists: the API values equal the ported helpers' values", () => {
+  it("journal sections are listed in the same (site) order", () => {
+    assert.deepEqual([...JOURNAL_SECTIONS], [...DOMAIN_JOURNAL_SECTIONS]);
+  });
+
+  it("every notification type the texts know is a known type; only «broadcast» has no text template", () => {
+    const domain: string[] = Object.values(DOMAIN_NOTIFICATION_TYPES);
+    for (const type of domain) assert.ok((NOTIFICATION_TYPES as readonly string[]).includes(type), type);
+    assert.deepEqual(NOTIFICATION_TYPES.filter((type) => !domain.includes(type)), ["broadcast"]);
+  });
+});
+
+// The `ApiClient` contract (94 §2): eleven members, 125 methods. The compiler checks the method table against the
+// interfaces; this pins the totals so a member cannot gain or lose a method without the spec changing.
+describe("ApiClient contract: members and methods (94 §2)", () => {
+  it("has eleven members, in composition order", () => {
+    assert.deepEqual(
+      [...API_MEMBERS],
+      ["shell", "studentStudy", "studentWork", "teacherStudents", "accounts", "planner", "calls", "stats", "content", "developer", "board"],
+    );
+  });
+
+  it("has 125 methods: 11 + 10 + 11 + 23 + 4 + 29 + 3 + 1 + 19 + 7 + 7", () => {
+    const counts = Object.fromEntries(API_MEMBERS.map((member) => [member, API_METHODS[member].length]));
+    assert.deepEqual(counts, {
+      shell: 11, studentStudy: 10, studentWork: 11, teacherStudents: 23, accounts: 4, planner: 29, calls: 3, stats: 1,
+      content: 19, developer: 7, board: 7,
+    });
+    const total = API_MEMBERS.reduce((sum, member) => sum + API_METHODS[member].length, 0);
+    assert.equal(total, 125);
+    assert.equal(API_METHOD_COUNT, total);
+  });
+
+  it("carries the methods this sync added and none it removed", () => {
+    assert.ok(API_METHODS.studentStudy.includes("getProgressTopics"));
+    assert.deepEqual([...API_METHODS.stats], ["getPlatformStatistics"]);
+    assert.ok(API_METHODS.developer.includes("getServerMonitor"));
+    assert.deepEqual(
+      [...API_METHODS.board].sort(),
+      ["applyOps", "getBoard", "readImage", "sendLive", "sendPresence", "subscribe", "uploadImage"],
+    );
+  });
+
+  it("every method a rate limit names exists (\"files\" = FileService)", () => {
+    const known = new Set<string>(API_MEMBERS.flatMap((member) => API_METHODS[member].map((method) => `${member}.${method}`)));
+    for (const [scope, rule] of Object.entries(RATE_LIMITS)) {
+      for (const method of rule.methods) assert.ok(method === "files" || known.has(method), `${scope}: ${method}`);
+    }
+  });
+
+  it("a missing board image is a 404 of its own", () => {
+    assert.ok((NOT_FOUND_ERROR_CODES as readonly string[]).includes("boardImageNotFound"));
   });
 });
 

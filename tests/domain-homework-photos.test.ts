@@ -4,7 +4,7 @@
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildHomeworkPhotoGallery, withoutPhotoHolders } from "@/domain/homework-photos";
+import { buildHomeworkPhotoGallery, isSentLate, withoutPhotoHolders } from "@/domain/homework-photos";
 import { selectCompletedCheckIdsToPrune } from "@/domain/solution-check-history";
 
 const at = (day: number, hour = 10) => new Date(Date.UTC(2026, 10, day, hour));
@@ -82,4 +82,10 @@ test("история проверок по счёту не удаляет про
     ),
     ["c4", "c2"]
   );
+});
+
+test("isSentLate: партия после срока ДЗ", () => {
+  assert.equal(isSentLate("2026-12-13T10:00:00Z", "2026-12-12T20:59:00Z"), true);
+  assert.equal(isSentLate("2026-12-12T10:00:00Z", "2026-12-12T20:59:00Z"), false);
+  assert.equal(isSentLate("2026-12-13T10:00:00Z", null), false);
 });

@@ -24,8 +24,13 @@ import type {
   ParentCallOutcome,
   SolutionCheckStatus,
   ParticipantPlanParams,
+  ProgressDecisionReason,
+  ProgressEventContext,
+  ProgressSource,
   SolutionVerdict,
   StudentTopicNumberStatus,
+  Subject,
+  UserRole,
 } from "@/api/types";
 import { renderAuditText, withAuditText, type AuditText } from "@/domain/audit-text";
 import { homeworkDraftAutoTitle, lessonAutoTitle } from "@/domain/auto-title";
@@ -177,6 +182,8 @@ export type LessonSpec = {
   title: string;
   /** The title was generated (`lessonAutoTitle` / `draftAutoTitle`). */
   autoTitle?: boolean;
+  /** Default `"MATH"`. */
+  subject?: Subject;
   /** Primary leader; null = no leader (open lesson nobody took, or the teacher was deleted). */
   teacherId: string | null;
   /** Co-leaders in joining order (`LessonCoTeacher`), joined at `createdAt` + 1 min, + 2 min, … */
@@ -238,8 +245,8 @@ export class FixtureBuilder {
   }
 
   /** Auto title of a lesson created without one: «Математика, суббота 18:00» (stored as data, teacher's language, school zone). */
-  lessonAutoTitle(startsAt: IsoDateTime | null): string {
-    return lessonAutoTitle({ subject: "MATH", startsAt: startsAt ? new Date(startsAt) : null }, getDictionary("ru").apiPlanner.lessons, "ru", SCHOOL_ZONE);
+  lessonAutoTitle(startsAt: IsoDateTime | null, subject: Subject = "MATH"): string {
+    return lessonAutoTitle({ subject, startsAt: startsAt ? new Date(startsAt) : null }, getDictionary("ru").lessonTitle, "ru", SCHOOL_ZONE);
   }
 
   /** Auto title of a homework draft: «ДЗ · Тема», or «ДЗ» before the generation picked a main topic. */
@@ -330,6 +337,51 @@ export class FixtureBuilder {
     return this.statusDrafts.get(this.statusKey(studentId, numberId(label)))?.status ?? null;
   }
 
+  /**
+   * Moves the creation of an existing status row back to `createdAt` (the row was first written earlier than
+   * any mark the fixtures replay — e.g. before the progress history was switched on).
+   */
+  backdateStatus(studentId: string, label: string, createdAt: IsoDateTime): void {
+    const draft = this.statusDrafts.get(this.statusKey(studentId, numberId(label)));
+    if (!draft) throw new Error(`Fixtures: no status row of ${studentId} / ${label} to backdate.`);
+    if (createdAt < draft.createdAt) draft.createdAt = createdAt;
+  }
+
+  /**
+   * A row of the progress history (`ProgressStatusEvent`), id `pse_<student>_<label>_<n>`. It only records what
+   * happened: the status row itself is set by `mark` (a non-writing decision keeps the status as it was).
+   */
+  progressEvent(input: {
+    studentId: string;
+    label: string;
+    at: IsoDateTime;
+    source: ProgressSource;
+    previous: HomeworkNumberStatus | null;
+    requested: HomeworkNumberStatus | null;
+    status: HomeworkNumberStatus | null;
+    decision: ProgressDecisionReason;
+    actor?: { id: string; name: string; role: UserRole } | null;
+    context?: ProgressEventContext;
+  }): void {
+    const student = userKey(input.studentId);
+    const count = this.tables.progressEvents.filter((row) => row.studentId === input.studentId && row.homeworkNumberId === numberId(input.label)).length + 1;
+    this.add("progressEvents", {
+      id: `pse_${student}_${input.label}_${count}`,
+      createdAt: input.at,
+      studentId: input.studentId,
+      homeworkNumberId: numberId(input.label),
+      source: input.source,
+      previousStatus: input.previous,
+      requestedStatus: input.requested,
+      status: input.status,
+      decision: input.decision,
+      actorId: input.actor?.id ?? null,
+      actorName: input.actor?.name ?? null,
+      actorRole: input.actor?.role ?? null,
+      context: input.context ?? {},
+    });
+  }
+
   // ───────────────────────────── homework ─────────────────────────────
 
   homework(spec: HomeworkSpec): void {
@@ -416,7 +468,7 @@ export class FixtureBuilder {
       id: spec.id,
       title: spec.title,
       autoTitle: spec.autoTitle ?? false,
-      subject: "MATH",
+      subject: spec.subject ?? "MATH",
       teacherId: spec.teacherId,
       isOpen: spec.isOpen ?? false,
       capacity: spec.isOpen ? (spec.capacity === undefined ? 10 : spec.capacity) : null,

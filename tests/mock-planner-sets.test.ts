@@ -76,6 +76,7 @@ const aiAuditCount = (mock: TestMock) => mock.store.auditLogs.filter((row) => ro
 /** Creates an AI lesson for one student and returns the ids. */
 async function newLesson(mock: TestMock, studentId: string, input: { topicIds?: string[]; durationMinutes?: number; speed?: number | null } = {}) {
   const { lessonId, plan } = await mock.api.planner.createLesson({
+    startsAt: iso(DAY_MS),
     studentIds: [studentId],
     topicIds: input.topicIds ?? ["top_linear"],
     durationMinutes: input.durationMinutes,
@@ -304,7 +305,7 @@ describe("planner.setItemResult", () => {
     const item = board.participants.find((participant) => participant.studentId === "usr_polina")!.items.find((entry) => entry.number === "010206")!;
     assert.deepEqual([item.result, item.studentStatus, item.submission?.verdict], ["PARTIAL", "YELLOW", "UNCERTAIN"]);
     // Unscheduled.
-    const manual = await p.createLesson({ studentIds: ["usr_timur"], skipPlan: true, numberIds: [num("112")] });
+    const manual = await p.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_timur"], skipPlan: true, numberIds: [num("112")] });
     const participant = mock.store.participants.by("lessonId", manual.lessonId)[0]!;
     assert.equal((await p.setItemResult(manual.lessonId, participant.id, mock.ctx.q.items(participant.id)[0]!.id, "NOT_SOLVED")).studentStatus, "RED");
   });
@@ -524,7 +525,7 @@ describe("planner: plan generation on the mock clock", () => {
       [audit.category, audit.action, audit.outcome, audit.actorId, audit.targetType, audit.targetId, audit.targetLabel, audit.model, audit.durationMs, audit.error],
       ["AI", "lesson_plan.generate", "ok", "usr_anna", "User", "usr_timur", "Тимур Новиков", "gpt-6.1-sol", 5000, null],
     );
-    assert.equal(audit.summary, "Подбор набора на урок для ученика Тимур Новиков");
+    assert.equal(audit.summary, "Подбор набора на занятие для ученика Тимур Новиков");
     assert.ok((audit.inputTokens ?? 0) > 0 && (audit.outputTokens ?? 0) > 0 && Number(audit.costRub) > 0);
     // A generation keeps its budget slot.
     assert.equal(budgetHits(mock), 1);
@@ -589,7 +590,7 @@ describe("planner: plan generation on the mock clock", () => {
     const fresh = await newLesson(mock, "usr_timur");
     mock.clock.advance(5000);
     assert.equal((await p.getLessonBoard(fresh.lessonId)).participants[0]!.planSummary, SUMMARY_NEW_EN);
-    const gaps = await p.createLesson({ studentIds: ["usr_kirill"], topicIds: ["top_word"] });
+    const gaps = await p.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_kirill"], topicIds: ["top_word"] });
     mock.clock.advance(5000);
     const kirill = (await p.getLessonBoard(gaps.lessonId)).participants[0]!;
     assert.deepEqual(kirill.items.slice(0, 2).map((item) => [item.number, item.reason, item.comment]), [
@@ -615,7 +616,7 @@ describe("planner: plan generation on the mock clock", () => {
     assert.deepEqual(second.map((item) => item.number), ["130", "204", "207", "211", "215", "218", "220"]);
   });
 
-  it("stores a plan error when nothing can be picked — no model call, no journal row", async () => {
+  it("stores a plan error when nothing can be picked — no model call, only the `ai.plan_failed` row", async () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;
     // Артём, quadratic: six numbers are solved, 220 and 226 sit in an active homework.
@@ -625,7 +626,10 @@ describe("planner: plan generation on the mock clock", () => {
     mock.clock.advance(5000);
     const status = await p.getLessonStatus("les_unscheduled");
     assert.equal(status.participants[0]!.planError, "plan-error:noCandidates");
-    assert.equal(mock.store.auditLogs.size, audits);
+    // `auditPlanError`: one row about the student, no model-call row.
+    assert.equal(mock.store.auditLogs.size, audits + 1);
+    const row = mock.store.auditLogs.all().at(-1)!;
+    assert.deepEqual([row.category, row.action, row.outcome, row.targetType, row.targetId], ["AI", "ai.plan_failed", "failed", "LessonParticipant", participantId]);
     assert.equal(planErrorText(status.participants[0]!.planError!, ru.planner.planErrors), ru.planner.planErrors.noCandidates);
     // The failed generation keeps its slot.
     assert.equal(budgetHits(mock), 1);
@@ -644,7 +648,8 @@ describe("planner: plan generation on the mock clock", () => {
 
     const participant = (await p.getLessonBoard("les_ilya_tomorrow")).participants[0]!;
     assert.deepEqual(participant.items.map((item) => [item.number, item.isExtra, item.reason]), [
-      ["211", false, "NEW"], ["218", false, "NEW"], ["220", false, "NEW"], ["226", false, "GAP"], ["215", true, "NEW"], ["223", true, "NEW"],
+      // The extra part reaches into the log topic (93-sync-student F5: the lesson spans two topics).
+      ["211", false, "NEW"], ["218", false, "NEW"], ["220", false, "NEW"], ["226", false, "GAP"], ["215", true, "NEW"], ["010211", true, "GAP"],
     ]);
     assert.equal(participant.planSummary, "Разминка по прошлой теме, затем новые номера с нарастающей сложностью.");
     assert.equal(mock.store.planScripts.has(pid("les_ilya_tomorrow", "ilya")), false);
@@ -716,7 +721,9 @@ describe("planner: plan generation on the mock clock", () => {
     assert.equal((await run()).planError, "plan-error:noCandidates");
     mock.api.controls.set("nextPlanOutcome", "unavailable");
     assert.equal((await run()).planError, "plan-error:unavailable");
-    assert.equal(aiAuditCount(mock), audits);
+    // No model call for these three; each writes only its `ai.plan_failed` row.
+    assert.equal(aiAuditCount(mock), audits + 3);
+    assert.ok(mock.store.auditLogs.filter((row) => row.category === "AI").slice(-3).every((row) => row.action === "ai.plan_failed"));
     // …and `homeworkParams` stays armed for the next draft generation.
     mock.api.controls.set("nextPlanOutcome", "homeworkParams");
     assert.equal((await run()).planError, null);
@@ -738,7 +745,7 @@ describe("planner: plan generation on the mock clock", () => {
   it("resolves the participants one after another and survives an app restart", async () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;
-    const { lessonId } = await p.createLesson({ studentIds: ["usr_artem", "usr_kirill", "usr_polina"], topicIds: ["top_word"] });
+    const { lessonId } = await p.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_artem", "usr_kirill", "usr_polina"], topicIds: ["top_word"] });
     const ready = async (api = p) => (await api.getLessonStatus(lessonId)).ready;
     mock.clock.advance(5000);
     assert.equal(await ready(), 1);

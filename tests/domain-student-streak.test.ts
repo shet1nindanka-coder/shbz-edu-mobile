@@ -87,3 +87,17 @@ function createEntries(days: [string, number, number][]): TimelineEntry[] {
     redCount
   }));
 }
+
+test("buildStudentStreak counts problems with mistakes separately for the week", () => {
+  const entries: TimelineEntry[] = [
+    { date: "2026-04-08", closedCount: 2, yellowCount: 1, redCount: 0 },
+    { date: "2026-04-09", closedCount: 3, yellowCount: 2, redCount: 1 },
+    // Старая запись кэша без поля — жёлтых нет.
+    { date: "2026-04-10", closedCount: 1, redCount: 0 }
+  ];
+
+  const result = buildStudentStreak(entries);
+
+  assert.equal(result.solvedThisWeek, 6);
+  assert.equal(result.mistakesThisWeek, 3);
+});

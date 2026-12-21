@@ -167,6 +167,9 @@ export function LoginScreen() {
             <TextField
               size="lg"
               label={dict.login.loginLabel}
+              // The site's placeholder «Логин или почта» is not shown — a field has one name (design doc §1a) —
+              // so «или почта» is kept for the screen reader (93-sync-shell §2.10).
+              accessibilityHint={dict.login.loginPlaceholder}
               value={login}
               onChangeText={changeLogin}
               keyboardType="email-address"

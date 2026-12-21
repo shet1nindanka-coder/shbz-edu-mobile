@@ -126,6 +126,31 @@ const ICONS = {
   phoneMissed: 'phone-missed',
   barChart: 'chart-column',
   sliders: 'sliders-horizontal',
+  trendingDown: 'trending-down',
+  // photo crop
+  rotateCw: 'rotate-cw',
+  crop: 'crop',
+  // lesson whiteboard (94 R16: `select` / `unlock`, never `pointer` / `lockOpen`)
+  pen: 'pen',
+  highlighter: 'highlighter',
+  eraser: 'eraser',
+  hand: 'hand',
+  select: 'mouse-pointer-2',
+  // Lucide has no laser pointer; the wand (a stick with rays) is the nearest shape.
+  laser: 'wand',
+  type: 'type',
+  undo: 'undo-2',
+  redo: 'redo-2',
+  unlock: 'lock-open',
+  maximize: 'maximize',
+  square: 'square',
+  circle: 'circle',
+  diamond: 'diamond',
+  triangle: 'triangle',
+  line: 'slash',
+  arrowUpRight: 'arrow-up-right',
+  shapes: 'shapes',
+  gridBoard: 'grid-3x3',
 };
 
 const iconsDir = join(root, 'node_modules', 'lucide-static', 'icons');

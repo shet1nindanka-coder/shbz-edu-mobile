@@ -19,6 +19,9 @@ export function useDateTimeLabels(): DateTimeFieldLabels {
       ok: m.common.actions.ok,
       cancel: m.common.actions.cancel,
       notSet: m.common.dateTime.notSet,
+      // Shown by a `requireTime` field (a lesson start) by itself; not hints — the form cannot be saved.
+      timeRequired: t.timeRequired,
+      timeInPast: t.timeInPast,
     };
   }, [dict, m]);
 }

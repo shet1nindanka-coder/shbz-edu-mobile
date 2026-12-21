@@ -6,14 +6,19 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildMonthWeeks,
+  calendarKeyTarget,
   countdownParts,
   dayKeyOf,
   dayOffset,
   groupByDay,
   lessonPhase,
+  lessonTopicTitles,
   nearestDayKey,
+  nextScheduleChangeAt,
+  pickFollowingLesson,
   pickNextDeadline,
-  pickNextLesson
+  pickNextLesson,
+  withoutSelectedDay
 } from "@/domain/schedule-view";
 import { fixedOffsetZone } from "@/domain/time-zone";
 
@@ -134,4 +139,77 @@ test("pickNextDeadline: ближайшее несданное ДЗ, иначе �
   assert.deepEqual(pickNextDeadline([later, done, missedNew, soon], START), { item: soon, overdue: false });
   assert.deepEqual(pickNextDeadline([missedOld, done, missedNew], START), { item: missedNew, overdue: true });
   assert.equal(pickNextDeadline([done], START), null);
+});
+
+test("клавиатура сетки: стрелки, начало и конец недели, соседний месяц", () => {
+  // 9 декабря 2026 — среда.
+  assert.equal(calendarKeyTarget("2026-12-09", "ArrowLeft"), "2026-12-08");
+  assert.equal(calendarKeyTarget("2026-12-09", "ArrowRight"), "2026-12-10");
+  assert.equal(calendarKeyTarget("2026-12-09", "ArrowUp"), "2026-12-02");
+  assert.equal(calendarKeyTarget("2026-12-30", "ArrowDown"), "2027-01-06");
+  assert.equal(calendarKeyTarget("2026-12-01", "ArrowLeft"), "2026-11-30");
+  assert.equal(calendarKeyTarget("2026-12-09", "Home"), "2026-12-07");
+  assert.equal(calendarKeyTarget("2026-12-09", "End"), "2026-12-13");
+  // Воскресенье — конец недели, Home ведёт к понедельнику той же недели.
+  assert.equal(calendarKeyTarget("2026-12-13", "Home"), "2026-12-07");
+  assert.equal(calendarKeyTarget("2026-12-09", "PageUp"), "2026-11-09");
+  assert.equal(calendarKeyTarget("2027-01-31", "PageDown"), "2027-02-28");
+  assert.equal(calendarKeyTarget("2026-12-09", "Enter"), null);
+});
+
+test("списки под календарём не повторяют занятия выбранного дня", () => {
+  const lessons = [
+    { id: "a", startsAt: "2026-12-09T15:00:00.000Z" },
+    { id: "b", startsAt: "2026-12-09T21:30:00.000Z" },
+    { id: "c", startsAt: "2026-12-10T10:00:00.000Z" }
+  ];
+
+  // В Москве 21:30 UTC — уже 00:30 10 декабря.
+  const moscow = withoutSelectedDay(lessons, "2026-12-09", MSK);
+  assert.deepEqual(moscow.rest.map((lesson) => lesson.id), ["b", "c"]);
+  assert.equal(moscow.hidden, 1);
+
+  const none = withoutSelectedDay(lessons, "2026-12-20", MSK);
+  assert.equal(none.hidden, 0);
+  assert.equal(none.rest.length, 3);
+});
+
+test("pickFollowingLesson: второе занятие — ближайшее после следующего и меньше чем через неделю", () => {
+  const DAY = 24 * 60 * MIN;
+  const next = lesson({ id: "next", startsAt: new Date(START + 60 * MIN).toISOString() });
+  const soon = lesson({ id: "soon", startsAt: new Date(START + 2 * DAY).toISOString() });
+  const later = lesson({ id: "later", startsAt: new Date(START + 3 * DAY).toISOString() });
+  const far = lesson({ id: "far", startsAt: new Date(START + 8 * DAY).toISOString() });
+
+  assert.equal(pickFollowingLesson([far, later, soon, next], next, START)?.id, "soon");
+  assert.equal(pickFollowingLesson([far, next], next, START), null);
+  assert.equal(pickFollowingLesson([soon], null, START), null);
+  // Следующее идёт сейчас — второе считается так же, от «сейчас».
+  const live = lesson({ id: "live", startsAt: new Date(START - 10 * MIN).toISOString(), status: "ACTIVE", openForWork: true });
+  assert.equal(pickFollowingLesson([live, soon], live, START)?.id, "soon");
+});
+
+test("lessonTopicTitles: тема урока и темы набора без повторов", () => {
+  const linear = { id: "t1", title: "Линейные уравнения" };
+  const quadratic = { id: "t2", title: "Квадратные функции" };
+
+  assert.deepEqual(lessonTopicTitles(null, [linear, linear, quadratic]), ["Линейные уравнения", "Квадратные функции"]);
+  assert.deepEqual(lessonTopicTitles(quadratic, [linear, quadratic]), ["Квадратные функции", "Линейные уравнения"]);
+  assert.deepEqual(lessonTopicTitles(null, []), []);
+});
+
+test("расписание перерисовывается к ближайшему началу или концу занятия", () => {
+  const at = (minutes: number) => new Date(START + minutes * 60_000).toISOString();
+  const planned = { startsAt: at(0), durationMinutes: 60, status: "PLANNED" };
+  const later = { startsAt: at(120), durationMinutes: 60, status: "PLANNED" };
+  const finished = { startsAt: at(-30), durationMinutes: 60, status: "FINISHED" };
+
+  // До начала — момент начала (и раньше, чем у следующего занятия).
+  assert.equal(nextScheduleChangeAt([later, planned], START - 60_000), at(0));
+  // Идёт — конец по расписанию.
+  assert.equal(nextScheduleChangeAt([{ ...planned, status: "ACTIVE" }], START + 10 * 60_000), at(60));
+  // Завершённое (в том числе досрочно) не ждём.
+  assert.equal(nextScheduleChangeAt([finished], START), null);
+  assert.equal(nextScheduleChangeAt([], START), null);
+  assert.equal(nextScheduleChangeAt([{ ...planned, startsAt: "bad" }], START), null);
 });

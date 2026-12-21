@@ -25,7 +25,7 @@ const ru = getDictionary("ru");
 const en = getDictionary("en");
 
 function homework(patch: Partial<HomeworkDeadlineSummary> & { id: string }): HomeworkDeadlineSummary {
-  return { title: null, orderInTopic: 1, mainTopicTitle: "Логарифмы", topicTitle: "Логарифмы", deadlineAt: "2026-11-20T20:59:00.000Z", totalNumbers: 8, solvedCount: 0, ...patch };
+  return { title: null, orderInTopic: 1, mainTopicTitle: "Логарифмы", topicTitle: "Логарифмы", deadlineAt: "2026-11-20T20:59:00.000Z", totalNumbers: 8, solvedCount: 0, mistakesCount: 0, ...patch };
 }
 
 describe("upcoming homeworks (S1)", () => {
@@ -95,6 +95,7 @@ describe("streak block (S1)", () => {
       bestStreak: 0,
       solvedToday: 0,
       solvedThisWeek: 0,
+      mistakesThisWeek: 0,
       activeDaysThisWeek: 0,
       dailyActivity: [
         { date: "2026-11-10", dayLabel: "x", count: 0 },
@@ -113,20 +114,21 @@ describe("streak block (S1)", () => {
     const texts = streakTexts(streak({ currentStreak: 3, solvedToday: 2, solvedThisWeek: 5 }), ru.student.weekly, "ru");
     assert.equal(texts.headline, "3 дня подряд");
     assert.equal(texts.solvedToday, "2 номера");
-    assert.equal(texts.goalTitle, "Ещё 7 дней");
-    assert.equal(texts.goalHint, "до нового цвета огонька (10 дней)");
-    assert.equal(texts.weekSummary, "5 номеров закрыто за последние 7 дней.");
+    assert.equal(texts.goalTitle, "до 10 дней подряд");
+    assert.equal(texts.goalHint, "Тогда огонёк сменит цвет");
+    assert.equal(texts.weekSummary, "За последние 7 дней: решено 5.");
   });
 
   it("writes the texts of an empty streak, in English too", () => {
     const empty = streakTexts(streak({}), ru.student.weekly, "ru");
-    assert.equal(empty.headline, "Зажгите первый день");
+    assert.equal(empty.headline, "Зажги первый день");
     assert.equal(empty.solvedToday, "Без закрытых номеров");
-    assert.equal(empty.goalTitle, "Ещё 10 дней");
+    assert.equal(empty.goalTitle, "до 10 дней подряд");
+    assert.equal(empty.weekSummary, "За последние 7 дней отметок нет.");
     const english = streakTexts(streak({ currentStreak: 1, solvedToday: 1, solvedThisWeek: 1 }), en.student.weekly, "en");
     assert.equal(english.headline, "1 day in a row");
     assert.equal(english.solvedToday, "1 problem");
-    assert.equal(english.goalTitle, "9 days to go");
+    assert.equal(english.goalTitle, "Reach 10 days in a row");
   });
 
   it("has no next goal at the top colour", () => {

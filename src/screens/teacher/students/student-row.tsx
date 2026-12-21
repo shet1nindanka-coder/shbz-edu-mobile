@@ -36,7 +36,7 @@ export function StudentRow({ student, now, onPress, onToggleFavorite, selected =
   const { dict, locale, zone } = useI18n();
   const panelRow = usePanelRow();
   const t = dict.students.list;
-  const details = studentRowDetails(student, now, locale, dict.students.row, zone);
+  const details = studentRowDetails(student, student.name, now, locale, dict.students.row, zone);
 
   const panelProps = panel ? panelRow(selected, divider ?? true) : null;
   const inset = panelProps?.inset ?? theme.space.card;

@@ -14,8 +14,18 @@ export type { MockDocumentKind, MockDocumentRequest, MockFileSample } from "./as
 export { createManualClock, createSystemClock } from "./clock";
 export type { ManualMockClock, MockClock, MockTimer } from "./clock";
 
-export { DEFAULT_MOCK_LATENCY, MOCK_CLIENT_IP, PINNED_LOGIN, PINNED_PASSWORD_USER_ID, PINNED_REALTIME_USER_ID, defaultMockControls } from "./controls";
+export {
+  AVAILABILITY_OUTCOMES,
+  DEFAULT_MOCK_LATENCY,
+  MOCK_CLIENT_IP,
+  PINNED_LOGIN,
+  PINNED_PASSWORD_USER_ID,
+  PINNED_REALTIME_USER_ID,
+  TELEGRAM_OUTCOMES,
+  defaultMockControls,
+} from "./controls";
 export type {
+  AvailabilityOutcome,
   ForcedError,
   ForcedPlanOutcome,
   LimiterPin,
@@ -24,10 +34,11 @@ export type {
   MockDatasetInfo,
   MockLimiterBucketInfo,
   MockLimiterScope,
+  TelegramOutcome,
 } from "./controls";
 
 export { createMockContext } from "./context";
-export type { MockCascade, MockContext, MockDocuments, MockSwitches } from "./context";
+export type { MockCascade, MockContext, MockDocuments, MockSwitches, MockTitles } from "./context";
 
 export { DEMO_PASSWORDS, DEMO_PERSONAS, FIXTURES_REVISION, MOCK_COVERAGE, TOPIC, USER, buildFixtures, numberId } from "./fixtures";
 export type { BuildFixturesOptions, DemoPersona, MockCoverageRow, MockStateKind } from "./fixtures";
@@ -35,8 +46,12 @@ export type { BuildFixturesOptions, DemoPersona, MockCoverageRow, MockStateKind 
 export { DEFAULT_STORAGE_PREFIX, MOCK_STORE_VERSION, MockConstraintError, MockPersistence, MockStore, createMemoryStorage } from "./store";
 export type {
   LimiterBucket,
+  MockAvailabilityCheck,
+  MockBoard,
+  MockBoardItem,
   MockJob,
   MockJobKind,
+  MockMonitor,
   MockPlanScript,
   MockPlanScriptOutcome,
   MockRowScript,
@@ -53,12 +68,14 @@ export type {
 export { MOCK_TIMINGS, retryAfterSeconds, shouldReceiveRealtimeEvent } from "./rules";
 export type {
   AuditInput,
+  AuditMerge,
   CreateNotificationInput,
   FailInit,
   IssueHomeworkInput,
   IssueHomeworkResult,
   MessageSelector,
   MockErrors,
+  MockBoards,
   MockFileInfo,
   MockUploadedFile,
   ProgressWriteInput,

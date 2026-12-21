@@ -281,13 +281,13 @@ describe("teacherStudents.listStudents", () => {
     const mock = createTestMock();
     await mock.signIn(ANNA);
     const page = await mock.api.teacherStudents.listStudents();
-    assert.deepEqual([page.scope, page.counts, page.query, page.total, page.nextShow], ["favorites", { favorites: 7, all: 10 }, "", 7, null]);
+    assert.deepEqual([page.scope, page.counts, page.query, page.total, page.nextShow], ["favorites", { favorites: 7, all: 14 }, "", 7, null]);
     assert.deepEqual(
       page.students.map((student) => student.name),
       ["Артём Кузнецов", "Даша Белова", "Илья Смирнов", "Кирилл Зайцев", "Мария Волкова", "Полина Морозова", "Тимур Новиков"],
     );
     for (const student of page.students) {
-      assert.deepEqual(Object.keys(student).sort(), ["email", "favorite", "homeworkDueAt", "id", "lastActiveAt", "name"]);
+      assert.deepEqual(Object.keys(student).sort(), ["email", "favorite", "homeworkDueAt", "id", "lastActiveAt", "name", "nextLessonAt", "redCount"]);
       assert.equal(student.favorite, true);
     }
     const ilya = page.students.find((student) => student.id === "usr_ilya")!;
@@ -302,12 +302,12 @@ describe("teacherStudents.listStudents", () => {
     const mock = createTestMock();
     await mock.signIn(ANNA);
     const all = await mock.api.teacherStudents.listStudents({ scope: "all" });
-    assert.deepEqual([all.scope, all.total], ["all", 10]);
+    assert.deepEqual([all.scope, all.total], ["all", 14]);
     assert.equal(all.students.find((student) => student.id === "usr_sofia")!.favorite, false);
 
     await mock.signIn(OLGA);
     const olga = await mock.api.teacherStudents.listStudents();
-    assert.deepEqual([olga.scope, olga.counts], ["all", { favorites: 0, all: 10 }]);
+    assert.deepEqual([olga.scope, olga.counts], ["all", { favorites: 0, all: 14 }]);
     // Asking for the empty favorites is honoured: the screen shows its empty state.
     const empty = await mock.api.teacherStudents.listStudents({ scope: "favorites" });
     assert.deepEqual([empty.scope, empty.total, empty.students], ["favorites", 0, []]);
@@ -336,7 +336,7 @@ describe("teacherStudents.listStudents", () => {
       (await mock.api.teacherStudents.listStudents(query)).students.map((student) => student.id);
     const withHomework = await ids({ scope: "all", hw: "has" });
     const withoutHomework = await ids({ scope: "all", hw: "none" });
-    assert.equal(withHomework.length + withoutHomework.length, 10);
+    assert.equal(withHomework.length + withoutHomework.length, 14);
     assert.ok(withHomework.includes("usr_ilya") && withoutHomework.includes("usr_kirill"));
     assert.ok((await ids({ scope: "all", activity: "active" })).includes("usr_ilya"));
     // The newest account first: Тимур was created today.
@@ -351,9 +351,9 @@ describe("teacherStudents.listStudents", () => {
     }
     await mock.signIn(ANNA);
     const first = await mock.api.teacherStudents.listStudents({ scope: "all" });
-    assert.deepEqual([first.total, first.students.length, first.nextShow], [45, 30, 60]);
+    assert.deepEqual([first.total, first.students.length, first.nextShow], [49, 30, 60]);
     const second = await mock.api.teacherStudents.listStudents({ scope: "all", show: first.nextShow! });
-    assert.deepEqual([second.students.length, second.nextShow], [45, null]);
+    assert.deepEqual([second.students.length, second.nextShow], [49, null]);
   });
 });
 
@@ -369,9 +369,9 @@ describe("teacherStudents.setStudentFavorite", () => {
     assert.deepEqual(await api.setStudentFavorite("usr_sofia", false), { favorite: false });
     assert.deepEqual(await api.setStudentFavorite("usr_sofia", false), { favorite: false });
     assert.equal((await api.listStudents()).counts.favorites, 7);
-    // Favorites are per teacher: Игорь still has his own two.
+    // Favorites are per teacher: Игорь still has his own three.
     await mock.signIn(IGOR);
-    assert.equal((await api.listStudents()).counts.favorites, 2);
+    assert.equal((await api.listStudents()).counts.favorites, 3);
     await rejects(api.setStudentFavorite("usr_anna", true), "studentNotFound", 404);
   });
 });
@@ -398,7 +398,7 @@ describe("teacherStudents.createStudent", () => {
     const { students } = await mock.api.teacherStudents.listStudents();
     assert.equal(students.length, 8);
     assert.deepEqual(students.find((entry) => entry.id === student.id), {
-      id: student.id, name: "Мария Смирнова", email: "maria.s@example.com", favorite: true, lastActiveAt: null, homeworkDueAt: null,
+      id: student.id, name: "Мария Смирнова", email: "maria.s@example.com", favorite: true, lastActiveAt: null, homeworkDueAt: null, nextLessonAt: null, redCount: 0,
     });
 
     assert.equal(mock.store.auditLogs.size, audits + 1);
@@ -943,10 +943,10 @@ describe("teacherStudents.getAssignBoard", () => {
       const bank = mock.store.numbers.by("topicId", topic.id).sort((left, right) => left.displayOrder - right.displayOrder);
       assert.deepEqual(topic.numbers.map((number) => number.id), bank.map((number) => number.id));
       for (const number of topic.numbers) {
-        // No `inLesson` here: that field belongs to the compose board.
-        assert.deepEqual(Object.keys(number).sort(), ["conditionLatex", "deadlineAt", "id", "number", "status"]);
+        // No `lessonMark` here: that field belongs to the compose board (94 R13).
+        assert.deepEqual(Object.keys(number).sort(), ["conditionLatex", "id", "inHomeworkUntil", "number", "status"]);
         const row = statusOf(mock, "usr_ilya", number.number);
-        assert.deepEqual([number.status, number.deadlineAt], [row?.status ?? null, row?.deadlineAt ?? null]);
+        assert.equal(number.status, row?.status ?? null);
       }
     }
 
@@ -960,14 +960,18 @@ describe("teacherStudents.getAssignBoard", () => {
     }
     assert.ok(mock.store.numbers.by("topicId", "top_quadratic").some((number) => number.conditionLatex !== null));
 
-    // "Already assigned with a deadline" ⇔ the mirror is non-null.
+    // «Уже в ДЗ до …» = the nearest deadline (≥ now) of a homework holding the number; a past deadline gives nothing.
     const byLabel = new Map(linear.numbers.map((number) => [number.number, number] as const));
-    assert.deepEqual([byLabel.get("112")!.status, byLabel.get("112")!.deadlineAt], ["GREEN", mock.store.homeworks.get("hw_ilya_done")!.deadlineAt]);
-    assert.deepEqual([byLabel.get("120")!.status, byLabel.get("120")!.deadlineAt], [null, mock.store.homeworks.get("hw_ilya_overdue")!.deadlineAt]);
+    assert.deepEqual([byLabel.get("112")!.status, byLabel.get("112")!.inHomeworkUntil], ["GREEN", null]);
+    assert.deepEqual([byLabel.get("120")!.status, byLabel.get("120")!.inHomeworkUntil], [null, null]);
+    assert.equal(byLabel.get("121")!.inHomeworkUntil, mock.store.homeworks.get("hw_ilya_soon")!.deadlineAt);
+    // In two active homeworks: the nearer deadline.
+    const quadratic = board.topics.find((topic) => topic.id === "top_quadratic")!;
+    assert.equal(quadratic.numbers.find((number) => number.number === "220")!.inHomeworkUntil, mock.store.homeworks.get("hw_ilya_today")!.deadlineAt);
     const systems = board.topics.find((topic) => topic.id === "top_systems")!;
-    assert.ok(systems.numbers.every((number) => number.deadlineAt === null));
+    assert.ok(systems.numbers.every((number) => number.inHomeworkUntil === null));
     const word = board.topics.find((topic) => topic.id === "top_word")!;
-    assert.equal(word.numbers.filter((number) => number.deadlineAt !== null).length, 12);
+    assert.equal(word.numbers.filter((number) => number.inHomeworkUntil !== null).length, 12);
   });
 
   it("shows an untouched bank for a new student and 404 for an unknown one", async () => {
@@ -975,7 +979,7 @@ describe("teacherStudents.getAssignBoard", () => {
     await mock.signIn(ANNA);
     const board = await mock.api.teacherStudents.getAssignBoard("usr_timur");
     assert.equal(board.topics.length, 7);
-    assert.ok(board.topics.every((topic) => topic.numbers.every((number) => number.status === null && number.deadlineAt === null)));
+    assert.ok(board.topics.every((topic) => topic.numbers.every((number) => number.status === null && number.inHomeworkUntil === null)));
     for (const id of ["usr_igor", "nope", ""]) await rejects(mock.api.teacherStudents.getAssignBoard(id), "studentNotFound", 404);
   });
 });
@@ -985,12 +989,12 @@ describe("teacherStudents.listStudentLessons", () => {
     const mock = createTestMock();
     await mock.signIn(ANNA);
     const { lessons } = await mock.api.teacherStudents.listStudentLessons("usr_ilya");
-    // Individual lessons and the open lessons he leads (Илья signed up for two of them).
-    assert.deepEqual(lessons.map((lesson) => lesson.id), ["les_ilya_tomorrow", "les_manual", "les_budget", "les_open_mine", "les_open_past", "les_d2", "les_d1"]);
-    assert.deepEqual(lessons.map((lesson) => lesson.status), ["PLANNED", "PLANNED", "PLANNED", "PLANNED", "FINISHED", "FINISHED", "FINISHED"]);
-    assert.deepEqual(lessons.map((lesson) => lesson.planPending), [true, false, false, false, false, false, false]);
-    assert.deepEqual(lessons.map((lesson) => lesson.planError), [null, "plan-error:setFull", "plan-error:budgetExhausted", null, null, null, null]);
-    assert.deepEqual(lessons.map((lesson) => lesson.items.length), [0, 4, 0, 0, 2, 4, 5]);
+    // Individual lessons and the open lessons he leads (Илья signed up for three of them).
+    assert.deepEqual(lessons.map((lesson) => lesson.id), ["les_ilya_tomorrow", "les_manual", "les_budget", "les_ilya_auto", "les_open_few", "les_open_mine", "les_open_past", "les_d2", "les_d1"]);
+    assert.deepEqual(lessons.map((lesson) => lesson.status), ["PLANNED", "PLANNED", "PLANNED", "PLANNED", "PLANNED", "PLANNED", "FINISHED", "FINISHED", "FINISHED"]);
+    assert.deepEqual(lessons.map((lesson) => lesson.planPending), [true, false, false, false, false, false, false, false, false]);
+    assert.deepEqual(lessons.map((lesson) => lesson.planError), [null, "plan-error:setFull", "plan-error:budgetExhausted", null, null, null, null, null, null]);
+    assert.deepEqual(lessons.map((lesson) => lesson.items.length), [0, 4, 0, 4, 0, 0, 2, 4, 5]);
 
     for (const lesson of lessons) {
       // There are no groups any more (27.11.2026): no `groupName`.
@@ -1044,9 +1048,10 @@ describe("teacherStudents.listStudentLessons", () => {
     const mock = createTestMock();
     await mock.signIn(IGOR);
     const sofia = await mock.api.teacherStudents.listStudentLessons("usr_sofia");
-    assert.deepEqual(sofia.lessons.map((lesson) => lesson.id), ["les_igor_1", "les_open_full", "les_open_few", "les_open_closed"]);
-    // Students are shared, lessons are not: Игорь sees Илья but only his own lesson with him.
-    assert.deepEqual((await mock.api.teacherStudents.listStudentLessons("usr_ilya")).lessons.map((lesson) => lesson.id), ["les_igor_ilya"]);
+    assert.deepEqual(sofia.lessons.map((lesson) => lesson.id), ["les_igor_1", "les_held_igor", "les_open_full", "les_open_few", "les_open_closed"]);
+    // Students are shared, lessons are not: Игорь sees Илья but only the lessons he leads with him (his own one
+    // and the open lesson he co-leads).
+    assert.deepEqual((await mock.api.teacherStudents.listStudentLessons("usr_ilya")).lessons.map((lesson) => lesson.id), ["les_igor_ilya", "les_open_few"]);
 
     await mock.signIn(ANNA);
     assert.deepEqual(await mock.api.teacherStudents.listStudentLessons("usr_timur"), { lessons: [] });

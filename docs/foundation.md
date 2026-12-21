@@ -2,6 +2,167 @@
 
 Public API of the shared layers, as reported by the agents that built them. Area screens and mock members build on these; read the section you need before writing code. The code is the final authority — if a signature here disagrees with the source, trust the source and fix this file.
 
+The section **«December sync (94)»** right below lists what the sync to the site of 21.12.2026
+(`docs/spec/94-sync-contract.md`) added to the shared layers: the `board` member and its stream, `ctx.titles`,
+`ctx.board`, the audit merge / throttle, and the new shared components. Where an older line further down
+disagrees with it (a method count, a removed group or statistics API), the sync section wins.
+
+## December sync (94)
+
+### API: 11 members, 125 methods
+
+- `ApiClient` = `shell` (11) · `studentStudy` (10, ★ `getProgressTopics`) · `studentWork` (11) · `teacherStudents`
+  (23; the student card methods are T · D, 94 R4) · `accounts` (4) · `planner` (29) · `calls` (3) · `stats` (1,
+  ★ `getPlatformStatistics(query?)`; the four old statistics methods are gone) · `content` (19) · `developer` (7,
+  ★ `getServerMonitor`) · ★ `board` (7). `API_METHOD_COUNT = 125`; `API_MEMBERS` / `API_METHODS` follow
+  `API_METHOD_TABLE` in `src/api/client.ts`. Interfaces: `ShellApi`, `StudentStudyApi`, `StudentHomeworkLessonApi`,
+  `TeacherStudentsApi`, `DeveloperAccountsApi`, `TeacherPlannerApi`, `ParentCallsApi`, `StatisticsApi`,
+  `ContentApi`, `DeveloperApi`, `BoardApi`.
+- New query keys: `["studentStudy","getProgressTopics"]`, `["stats","getPlatformStatistics",query]`,
+  `["developer","getServerMonitor"]`, `["board","getBoard",lessonId]`, `["board","readImage",lessonId,itemId]`.
+- Lesson titles arrive **rendered** (94 R1): an auto-title («Математика, суббота 18:00») is built by the server
+  in the session language and the device zone; no DTO carries `autoTitle` / `subject`.
+- New type files: `src/api/types/board.ts` (re-exports the domain's whiteboard types: `WhiteboardItem`,
+  `WhiteboardOp`, `WhiteboardState`, `WhiteboardLiveChunk`, `WhiteboardPresenceUpdate`, …; adds `BoardView`,
+  `ApplyBoardOpsResult`, `BoardImageUpload`, `BoardImageFile`, `WhiteboardEvent`, `BoardStreamEvent`,
+  `WhiteboardMember`, `WhiteboardConditionGroup`, `BoardSubscribeOptions`) and `src/api/types/server-monitor.ts`.
+- Board error codes are prefixed `board*` (`boardNotOpenYet`, `boardUnscheduled`, `boardClosed`, `boardLocked`,
+  `boardLeaderOnly`, `boardTooMany`, `boardBadPage`, `boardBadImage`, `boardIdTaken`, `boardImageNotFound`;
+  94 §3). `boardImageNotFound` is in `NOT_FOUND_ERROR_CODES`. `boardLocked` / `boardLeaderOnly` are endpoint
+  403s: they never sign out and never re-read `/me`.
+
+### `board: BoardApi` and its stream
+
+- `getBoard(lessonId)` → `BoardView { serverNow, lessonId, title, role: "leader" | "student", phase, opensAt,
+  closesAt, snapshot, conditions }` — resolves in every phase; `snapshot` (state + items) only while `open`,
+  `conditions` («Условие на доску») only for a leader. Also the resync read.
+- Writes: `applyOps(lessonId, { clientId, ops })` → `{ skipped, taken }` (1 … 200 ops, all-or-nothing by
+  `parseWhiteboardOps`); `sendLive(lessonId, { clientId, …chunk })` (the line being drawn, stored nowhere);
+  `sendPresence(lessonId, { clientId, …presence })` (pointer, laser, visible box); `uploadImage(lessonId,
+  BoardImageUpload)` (idempotent per id and author; the photo is prepared with `maxSide 1600`, `jpegQuality
+  0.85`, `flattenOnWhite`). These go through the **board's own outbox** — an idempotent op queue retried after
+  2 s on `rateLimited` / `serviceUnavailable` / `network`, not a TanStack mutation (94 R6; the «never auto-retry
+  a mutation» rule is about user actions).
+- `readImage(lessonId, itemId)` → `BoardImageFile { uri, mimeType }` — a local file / object URL, never a server
+  URL (`staleTime: Infinity`; a removed item is still served for undo).
+- `subscribe(lessonId, clientId, listener, { onState? })` → unsubscribe; synchronous, never throws. It is a
+  **separate per-lesson stream**, not multiplexed on `shell.subscribeRealtime`. First frame `{ type: "connected" }`
+  (resync on each), then `WhiteboardEvent`s: `items` (created / updated / restored items and removed ids),
+  `state`, `live`, `presence` (everyone on the board), `cursor`, `closed` (the window ended, the lesson was
+  deleted or access was lost — the stream ends, no retry). A refused handshake (`429 tooManyConnections` — more
+  than 4 board streams of one user, `429 rateLimited`, `503`) goes to `onState` and is retried after 5 s. An
+  event is the caller's own echo only when both `clientId` and the actor id match the viewer.
+- Screens: `board.main` (`/board/[lessonId]`, root stack, full screen, no dock). The student enters from the
+  «Занятие» tab (a `Button` in the `ShellAppBar` aside, `GetLessonResponse.openBoardLessonId`, 94 R8 / R10),
+  staff from the lesson board (`DetailAppBar` aside, 94 R9). `whiteboardPhase(lesson, now)` and the other pure
+  rules are in `src/domain/whiteboard.ts`, `whiteboard-select.ts`, `whiteboard-text.ts` (1:1 ports).
+
+### Mock context additions
+
+- `ctx.titles.lesson(row: Pick<Lesson, "title" | "autoTitle" | "subject" | "startsAt" | "kind">): string` —
+  the only way a lesson title goes into a DTO: an auto-titled LESSON is rebuilt with `lessonDisplayTitle` from
+  `dict.lessonTitle` in the session language and the device zone; a teacher's own title and a HOMEWORK draft
+  come as stored (94 R1).
+- `ctx.board: MockBoards` (`src/mock/rules/board.ts`, owned by the board area; created in `context.ts` by
+  `createBoards(core)`) — `subscribe(user, lessonId, clientId, listener, onState?)` (per-lesson listeners,
+  members and per-user connection counts; delivery in a later microtask), `publish(lessonId, event)`,
+  `members(lessonId)`, `forget(lessonId)` (the lesson is gone: board rows deleted, `closed` published, streams
+  ended — `ctx.cascade.deleteLesson` calls it), `prune()` (drops boards whose phase is not `open` any more; run
+  by every board call, by the `boardSweep` job every 10 mock minutes and once at start), `dispose()`. Store
+  tables `boards` (unique by `lessonId`) and `boardItems` (indexed by `lessonId`, `authorId`; an author's
+  deletion sets `authorId = null`). The mock member is `createBoard(ctx)` in `src/mock/members/board.ts`.
+- `ctx.audit.write(input & { merge?: AuditMerge })` — the site's `writeOrMergeAuditLog`: with `merge: {
+  windowMs, mergeParams? }` the newest row with the same actor, action and target inside the window is updated
+  (and returned) instead of a new one (attendance merges within 2 min, the AI profile within 10 min).
+  `ctx.audit.throttled(key, cooldownMs, write: (suppressed) => void): boolean` — runs `write` unless the key was
+  written less than `cooldownMs` ago (mock time); `suppressed` = the swallowed repeats, for `meta.suppressed`;
+  the state is in memory and reset with the dataset (`resetThrottle`). Built on them: `audit.aiRefused(kind,
+  reason, actor, meta?)` (`ai.refused`, one per kind + reason in 10 min) and `audit.planFailed(participantId,
+  planError, kind, actor?)` (`ai.plan_failed`). The client writes a throttled `server.error` row (5 min per
+  `member.method`) for a thrown non-`ApiError`. No member writes its own merge (94 R17).
+- `ctx.notify.lessonScheduled(studentIds, lesson, notice)` and `ctx.notify.lessonJoinDecided(studentId, lesson,
+  decision)` — the two new notification types (a failure to notify never fails the write); homework
+  notifications link to `/student/homeworks/{assignmentId}`.
+- `ctx.q.filterFacts(studentId)` (`lastActiveAt`, `openHomeworkDueAt`), `ctx.q.nextLessonAt(studentId, now?)`,
+  `ctx.q.callsFocusIds(viewer)`, `ctx.q.lessonLeaders(lesson)`.
+- `ctx.errors.notImplemented(method)` — `501` for a contract method the mock does not implement yet (92 R19).
+- Jobs `availabilityCheck` (the developer's manual availability check) and `boardSweep`; the persisted
+  `monitor` slice (script markers, checks, Telegram routes) feeds `developer.getServerMonitor`.
+- Controls (`MockControls`, Demo data screen): `boardScript` (scripted board participants, default on),
+  `availabilityEnabled` / `availabilityOutcome`, `telegramConfigured` / `telegramOutcome`.
+- Fixtures: `FIXTURES_REVISION = 7` for the whole sync (do not bump again within it); `DEMO_PERSONAS` has 17 rows.
+
+### New shared UI, components and services
+
+- **Character counter** (94 R14) — `CharCounter({ length, max })` (`@/ui`, «287 / 300», muted, the error colour
+  at the limit; pure `isCharCounterVisible` / `charCounterText` in `@/domain/char-counter`). `TextField` and
+  `TextArea` render it **by themselves** in the label row when `maxLength` is set and less than 20 % is left; an
+  explicit `labelAside` wins. Screens only pass `maxLength`.
+- **`DateTimeField`** new props: `requireTime` (a lesson start: a picked day stays a day alone until a time is
+  picked — value `YYYY-MM-DD`, never sent; past days off; minutes by 5; `labels.timeRequired` /
+  `labels.timeInPast` show while that state holds), `disablePastDays` (homework deadlines; implied by
+  `requireTime`), `mode: "datetime" | "date"` (`date`: value `YYYY-MM-DD`, no time control — «Другая дата» of a
+  parent call), `minDay` / `maxDay` (inclusive `YYYY-MM-DD` bounds). Pass `today={() => zonedDayKey(Date.now(),
+  zone)}`. Pure rules ported from the site in `src/domain/datetime-picker-value.ts` (`pickerTimeMissing`,
+  `pickerValueInPast`, `pickPickerDay`, `pickerMinuteOptions`, …; a form refuses to save on the first two);
+  the field's own parsing in `src/ui/internal/date-time.ts` (`parseFieldValue` accepts date-only values,
+  `parseDateTimeValue` stays strict).
+- **Stable lists** — `@/components/stable-list`: `useStableOrder(items, keyOf, resetKey)` and
+  `useStableGroups(items, keyOf, naturalGroup, resetKey)`: a row keeps the place / group it had when it first
+  appeared until the screen goes away or `resetKey` (scope + query + filters joined with «|») changes (owner
+  09.12.2026, the site's `lib/stable-list.ts`; pure rules in `@/domain/stable-list`). For the teacher's calls
+  list and homework review.
+- **Number picker** (94 R18) — `@/components/lesson-number-picker`: `<LessonNumberPicker topics selectedIds
+  onToggle header? layout="list" | "inline" disabled? testID />` — a topic select (options say how many numbers
+  each topic has and how many are picked) and the grid of `NumberSelectCard`s of the chosen topic; the selection
+  survives a topic change; statements are read per topic (`content.getTopicConditions`). Pure `logic.ts`:
+  `countSelectedTopics`, `countSelectedInTopic`, `numberFootnote`, `topicOptionLabel`, `pickerStatement`,
+  `togglePickedId`. `NumberSelectCard` gains `status?` and `conditionLatex?`. Used by the lesson composer, the
+  board's «+ Добавить номер» and the student card's «Занятия».
+- **Schedule refresh** — `@/components/schedule-refresh`: `useScheduleChangeRefresh(lessons, serverNow, refetch)`
+  arms one timer, while the screen is focused, at the next start or end of a lesson that is not FINISHED (server
+  time via `correctedNow`), and refetches then; returning to the app re-arms it. For student.home,
+  student.deadlines and the planner schedule, next to the `schedule-changed` invalidation.
+- **List toolbar** (94 R15) — group props `multiple` (a comma list value in the options' order, check rows, one
+  chip per value), `clears` (keys reset when an option of this group is chosen — applied as several
+  `onSelect(key, value)` calls, so callers update their state functionally) and `noneActive`. Multi-value
+  helpers in `@/components/list-toolbar/logic`: `splitMultiValue`, `toggleMultiValue`, `isMultiOptionActive`.
+- **Math** — `BoardMathText({ text, color, fontSize })` (`@/components/math`): a whiteboard text item — native
+  text when it has no formula, otherwise one KaTeX document with line breaks kept (`$$…$$` before `$…$`); a
+  broken formula shows its source in the danger colour. `MathView` takes `vars` (CSS variables over the
+  theme's).
+- **Photos** (94 R20) — `PickOptions` gain `maxSide` (default 2560), `jpegQuality` (0.88) and `flattenOnWhite`
+  (false); the board passes 1600 / 0.85 / true.
+- **Preferences owner** (shell §3.8) — `applyPrefsOwner(storage, userId)` / `resolvePrefsOwnerAction` in
+  `@/services/preferences/prefs-owner` (key `shbz-prefs-owner`): when another user signs in on the device, the
+  theme and hints go back to their defaults (the language and the device switches stay). Called by the session
+  provider before the first authenticated screen; `usePreferences().resetOwnedPreferences()` applies the
+  defaults in memory.
+- **Page entrance** — `Screen` cascades its top-level blocks in when real content first mounts (`enter`, default
+  true; `false` for a screen that must appear at once). A direct child that positions itself absolutely or
+  opens its own window without `BottomSheet` / `Dialog` / RN `Modal` is wrapped with `markNoEnter(Component)`
+  (`@/ui`). `Enter` takes `onLayout` and is itself no-enter.
+- **Brand** — `Logo` reads `dict.brand` (name, short, sub).
+- **Zone change** — when `zoneEpoch` moves and the device offset changed, the whole query cache is invalidated
+  (`useZoneEpoch` in `src/providers/app-providers.tsx`, 94 R1).
+- **Parent-call reminders** — `planParentCallReminders(response, now, texts, { daysAgo })`: `daysAgo(days)`
+  gives «31 день назад» (`dict.notifications.parentCall.daysAgoForms`) for the site's `{ago}`.
+
+### Navigation additions
+
+- `board.main` (`/board/[lessonId]`, `SHARED_ROUTES`, placement `overlay`; `OVERLAY_SEGMENTS` has `board`;
+  no dock). Back: student → `student.lesson`, staff → `planner.lessonBoard { lessonId }`.
+- The developer's student card: `/developer/students/[studentId]{,/review,/assign,/lessons}` (developer
+  stack; `teacher.student.*` are T · D). The «аккаунты» dock item stays lit there.
+- New params: `student.homeworks { gone?: true }` (`?gone=1`), `student.theory { topicId? }` (`?topic=`),
+  `planner.lessonNew { studentId?; kind?: "open" }`, `stats.main { period?: "30d"; sort? }`,
+  `developer.journal { outcome?; days?; section?; actor? }` (`section` = «a,b»), `developer.accounts { activity?:
+  "inactive" }`. Parsers in `routes.ts`: `statsPeriodParam`, `teacherSortParam`, `journalSectionParam`,
+  `journalActorParam`, `lessonKindParam`, `goneParam`, `accountsActivityParam` (`statsViewParam` is gone).
+  `NavTarget` gains `student.lesson` and `developer.accounts`.
+- A screen not ported yet renders `<SyncPlaceholderScreen screen=… />` (`@/screens/shell`) with a
+  `// SYNC-TODO(<area>)` comment.
+
 ## API contract and navigation registry
 
 **`@/api`** (loads React) — re-exports everything below, plus:
@@ -11,10 +172,10 @@ Public API of the shared layers, as reported by the agents that built them. Area
 - Types `ApiProviderProps`, `ApiMethodParams`, `ApiQueryKeyArgs`, `ApiQueryKey`.
 
 **`@/api/client`** (no React — safe for mock code and tests):
-- Interfaces `ApiClient`, `ShellApi`, `StudentStudyApi`, `StudentHomeworkLessonApi`, `TeacherStudentsApi`, `DeveloperAccountsApi`, `TeacherPlannerApi`, `GroupsCallsStatsApi`, `ContentApi`, `DeveloperApi`.
+- Interfaces `ApiClient`, `ShellApi`, `StudentStudyApi`, `StudentHomeworkLessonApi`, `TeacherStudentsApi`, `DeveloperAccountsApi`, `TeacherPlannerApi`, `ParentCallsApi`, `StatisticsApi`, `ContentApi`, `DeveloperApi`, `BoardApi`.
 - `FileService`, `PreferencesStore`, `AppServices`.
 - Helper types `Res<T>`, `Abortable`, `RealtimeSubscribeOptions`, `UploadFileOptions`, `DownloadableFile`, `ApiMember`, `ApiMethodName<M>`.
-- Values `API_MEMBERS`, `API_METHODS` (method names per member, compiler-checked against the interfaces — use it for the mock's 112-name completeness test), `API_METHOD_COUNT`.
+- Values `API_MEMBERS`, `API_METHODS` (method names per member, compiler-checked against the interfaces — use it for the mock's 125-name completeness test), `API_METHOD_COUNT` (125).
 
 **`@/api/errors`** (no React):
 - `class ApiError` — `new ApiError({ code, message, status, retryAfterSeconds?, params?, details? })`, `ApiError.fromBody(status, body)`, `ApiError.network(message)`, `.toBody()`.
@@ -67,7 +228,7 @@ Public API of the shared layers, as reported by the agents that built them. Area
   - `controls`: `get`, `set(key, value)`, `resetDemoData`, `clearLimiters`, `exhaust(scope, id, rule?)`, `rearmSoonLesson`, `listLimiters`, `datasetInfo`, `setAutoReseed`
   - `backend: MockContext`
 - Clocks: `createSystemClock`, `createManualClock(start)` with `advance` / `set`.
-- Fixtures: `buildFixtures(t0)`, `USER`, `GROUP`, `TOPIC`, `numberId(label)`, `DEMO_PASSWORDS`, `DEMO_PERSONAS` (13 rows for the demo screen), `MOCK_COVERAGE`, `FIXTURES_REVISION`.
+- Fixtures: `buildFixtures(t0)`, `USER`, `TOPIC`, `numberId(label)`, `DEMO_PASSWORDS`, `DEMO_PERSONAS` (17 rows for the demo screen), `MOCK_COVERAGE`, `FIXTURES_REVISION` (7).
 - Store: `MockStore`, `MockPersistence`, `createMemoryStorage`, `MockStorageAdapter`, row types (`MockUser`, `MockStoredFile`, `MockJob`, `MockRowScript`, `MockPlanScript`, `ScriptedResult`).
 - Controls and samples: `MockControls`, `MockControlActions`, `LimiterPin`, `ForcedError`; `MockFileSample`, `MOCK_DOCUMENT_SAMPLES`, `mockSampleUrl`, `parseMockSampleUrl`.
 - Rule V: `scriptVerdict`, `selectFoundNumbers`, `scriptHomeworkCheck`, `scriptLessonSubmission`, `scriptedResult`, `failedCheckError`, `failureRefundsBudget`, `MOCK_MODEL_NAME`.
@@ -82,7 +243,8 @@ Public API of the shared layers, as reported by the agents that built them. Area
 - `limits`: `enforce(scope)`, `check`, `consumeFixed`, `releaseFixed`, `consumeSliding`, `reset`, `consumeBudget`, `releaseBudget`
 - `progress`: `write({source, …, studentId, homeworkNumberId, actor?, references?})`, `ensureRow`, `cleanupEmptyRows`
 - `notify`: `create`, `toItem`, `list`, `markRead`, `markParentCallRemindersRead`
-- `audit.write`, `emit(event)`, `validate`, `throwIfAborted(signal)`
+- `audit.write(input & { merge? })`, `audit.throttled(key, cooldownMs, write)`, `audit.aiRefused`, `audit.planFailed`, `emit(event)`, `validate`, `throwIfAborted(signal)`
+- `titles.lesson(row)` — the rendered lesson title of a DTO (94 R1); `board` — `MockBoards` (see «December sync (94)»)
 - `cascade.*` — the delete cascades (`deleteStudent`, `deleteTeacher`, `deleteTopic`, `deleteNumber`, `deleteGroup`, `deleteHomework`, `deleteHomeworkCheck`, `deleteLesson`, `deleteParticipant`, `deleteLessonItem`, `deleteLessonSubmission`, `deleteUserSessions`). A cascade that removes file rows reports each removed id to the device layer (`onFileRemoved`), exactly like `files.removeIfUnreferenced` does for one file — a member never has to do it itself.
 - `jobs`: `schedule(kind, refId, delayMs)`, `handle(kind, fn)`, `touch(refId)`, `cancel`, `pending`; timings in `ctx.timings`
 - `files`: `ref`, `storedRef`, `createFromUpload`, `readUploadBytes`, `removeIfUnreferenced`, `canRead`, `resolveForRead`, `access` (the `lookup` of the mock `FileService`: metadata, `"sessionExpired"` without a valid session, null for a missing / foreign file), `lookup` (metadata or null)
@@ -91,7 +253,7 @@ Public API of the shared layers, as reported by the agents that built them. Area
 - `documents`: `download(kind, fileName)`, `url(kind, query)`
 - `switches`: `takeNextCheckOutcome()`, `takeNextPlanOutcome()`, `current()`
 
-**`@/mock/members/*`** — one file per `ApiClient` member, all implemented: `createShell`, `createStudentStudy`, `createStudentHomeworkLesson`, `createTeacherStudents`, `createDeveloperAccounts`, `createPlanner`, `createGroupsCallsStats`, `createContent`, `createDeveloper`. Every one of the 112 methods answers; there is no "not implemented" path.
+**`@/mock/members/*`** — one file per `ApiClient` member: `createShell`, `createStudentStudy`, `createStudentHomeworkLesson`, `createTeacherStudents`, `createDeveloperAccounts`, `createPlanner`, `createCalls`, `createStats`, `createContent`, `createDeveloper`, `createBoard`. A method the mock does not implement yet rejects `501 notImplemented` (`ctx.errors.notImplemented`, 92 R19) and carries a `// SYNC-TODO(<area>)`.
 
 **`@/mock/testing`** — `createTestMock(options?)` returns `{ api, clock, storage, ctx, store, signIn(login, password?), signOut, setLocale, setOnline }` on a manual clock with zero latency; `TEST_T0`, `demoPasswordFor`.
 
@@ -136,7 +298,7 @@ Public API of the shared layers, as reported by the agents that built them. Area
 - `navigateTo(link, role)`, `navigateHome(role)` (leaves the screen it was called from behind: the selected tab's stack is popped before switching to the home tab), `useTrackPosition()`, `useRootStackKeeper(role, mounted)` (root layout only: keeps the session's bottom route — the role tree, or `login` — at the bottom of the root stack; pure rule `normalizeRootStack` in `@/navigation/root-stack`).
 - `@/navigation/viewer-handoff` (pure): `handOverViewerFiles(files, title?)`, `withHandedOverUris(files)`, `handedOverTitle(files)`, `clearViewerHandoff()` — how a downloaded document (`localUri`) and the viewer title reach the file-viewer route. Route params are untrusted (every route is a deep link), so the URL of the viewer carries file references only; see the decisions below.
 - Types: `AppLink` (`{ screen } & params`, superset of `NavTarget`), `ScreenParams[ScreenId]` (use as screen props), `FileViewerFile`, `AppHref`, `NavigationPlan`.
-- Pure helpers: `routeFor`, `hrefFor`, `hrefToPath`, `planNavigation`, `tabLandingHref`, `canOpen`, `homeHref`, `positionOf`, `parseAppLink`, `allRoutePatterns`, `EXTRA_ROUTES`, and the param readers `stringParam`, `requiredParam`, `panelTabParam`, `journalOutcomeParam`, `journalDaysParam`, `statsViewParam` (`stats.main` takes `?view=teachers|developer` and `?studentId=` like the site), `fileViewerFilesParam`, `indexParam`.
+- Pure helpers: `routeFor`, `hrefFor`, `hrefToPath`, `planNavigation`, `tabLandingHref`, `canOpen`, `homeHref`, `positionOf`, `parseAppLink`, `allRoutePatterns`, `EXTRA_ROUTES`, and the param readers `stringParam`, `requiredParam`, `panelTabParam`, `journalOutcomeParam`, `journalDaysParam`, `journalSectionParam`, `journalActorParam`, `statsPeriodParam` / `teacherSortParam` (`stats.main` takes `?period=30d` and `?sort=` like the site), `lessonKindParam`, `goneParam`, `accountsActivityParam`, `fileViewerFilesParam`, `indexParam`.
 - Tabs: `RoleTabBar`, `tabsForRole(role)`, `moreSections(role)`, `navLabel`, `navItemOf`, `MORE_TAB_NAME`.
 - The route table is the comment block at the top of `src/navigation/routes.ts`.
 
@@ -185,7 +347,8 @@ Public API of the shared layers, as reported by the agents that built them. Area
 - `@/components/action-sheet`: `<ActionSheet visible title actions={[{ key, label, icon, tone?, disabled?, onPress }]} onClose testID />` — a "⋯" menu as a sheet of rows; choosing a row closes the sheet, and the action runs only after the sheet has left the tree (an action usually opens a dialog, and on iOS a modal asked to appear while another is still presented is never shown).
 - `@/components/lessons`: `useHandout()` + `<HandoutNotice handout />` (the printable handout of a lesson), `handoutFileId` / `handoutFileName` / `handoutMimeType`, `notePlanRequested` / `planRequestedAtOf` (anchors of a plan regeneration) — shared by the planner boards and the «Занятия» tab of the student card.
 - `@/components/progress-history`: `<ProgressHistorySheet studentId homeworkNumberId visible onClose />` — status history of a student's number (homework review, lesson board, developer journal).
-- `@/components/number-select-card`: `<NumberSelectCard number status selected conditionLatex footnote? disabled? onToggle />` — the selectable number card (08 §5.4) of the «Выдать ДЗ» tab and of the manual lesson composer.
+- `@/components/number-select-card`: `<NumberSelectCard number status? selected conditionLatex? footnote? disabled? onToggle />` — the selectable number card (08 §5.4) of the «Выдать ДЗ» tab and of `LessonNumberPicker` (`@/components/lesson-number-picker`, the one number grid: composer, board, student card).
+- `@/components/stable-list`, `@/components/schedule-refresh`, `@/components/lesson-number-picker` — see «December sync (94)».
 - `@/components/math`, `@/components/files` — see "Math, files and photos".
 
 **Reusable area modules.** Two area barrels are public on purpose and may be imported from other areas; everything else inside an area folder is private to it.
@@ -252,7 +415,7 @@ Public API of the shared layers, as reported by the agents that built them. Area
 - `Text` — `<Text variant="sectionTitle" color="textMuted" tabular>`; variants are the keys of `typography`. OS font scaling is capped at `MAX_FONT_SCALE` (1.3) — in `Text` and in every `TextInput` wrapper (`TextField`, `TextArea`, `SearchField`), so typed text and labels scale together inside fixed-height controls.
 - `Icon` — `<Icon name="bell" size={20} color="kicker" />`; `tint` takes a raw colour. `IconName`, `ICON_NAMES`.
 - `navIcons` — `navIcons.student.homeworks`, `navIcons.teacher.lessons`, `navIcons.developer.panel`, plus `settings`, `notifications`, `search`.
-- `Logo` — `<Logo size={24} variant="default" | "onDark" | "mono" />`.
+- `Logo` — `<Logo size={24} variant="default" | "onDark" | "mono" />`; the words and the accessible name come from `dict.brand`.
 
 **Buttons**
 - `Button` — `<Button label onPress variant="primary|outline|dark|danger|dangerSolid|tonal" size="sm|md|lg|field" loading disabled leftIcon rightIcon fullWidth wrapLabel />`. One line by default; `wrapLabel` lets a sentence-long label take a second line instead of «…». `Button` and `TextButton` ignore a second press until the first has been handled (the next macrotask — after TanStack's `isPending` notification, so the `loading` render has happened); when `onPress` returns a promise (`() => mutation.mutateAsync(v).catch(() => undefined)`) the lock lasts until it settles. Use the promise form when the handler awaits anything before `mutate`.
@@ -262,7 +425,7 @@ Public API of the shared layers, as reported by the agents that built them. Area
 **Form fields**
 - `TextField` — `<TextField label value onChangeText error helper disabled left right />`; accepts all TextInput props. `left` takes a bare icon: the field insets it itself.
 - `PasswordField` — TextField plus `showLabel` and `hideLabel` (visible), optional `showAccessibilityLabel` / `hideAccessibilityLabel` (spoken, e.g. `dict.login.showPasswordAria`).
-- `TextArea` — `variant="default" | "note"`, `labelAside`. Grows with its text on every platform (on web the reported content height becomes the height).
+- `TextArea` — `variant="default" | "note"`, `labelAside`. Grows with its text on every platform (on web the reported content height becomes the height). `TextField` and `TextArea` show the `CharCounter` by themselves when `maxLength` is set (94 R14).
 - `SearchField` — `<SearchField value onChangeText onSubmit submitLabel error />`. The keyboard's search key submits an empty field too, so the owner can show its "enter a value" error; the arrow button appears only with text.
 - `Checkbox` — `<Checkbox checked onChange label />`. `CheckMark` is the non-interactive glyph.
 - `CheckRow` — `<CheckRow label description checked onChange left />`.
@@ -277,7 +440,7 @@ Public API of the shared layers, as reported by the agents that built them. Area
 - `NavCard` — `<NavCard kicker title stats={[{ label, value }]} meta footer onPress />`.
 - `MetricPill` — `<MetricPill label value tone />`.
 - `PageHeader` — `<PageHeader kicker title description backLabel onBack metrics aside gap />`. The title dot is tied to the last word and never wraps to a line of its own.
-- `Screen` — `<Screen header={<AppBar />} footer scroll padded refreshing onRefresh keyboardAvoiding bottomInset glow="dashboard|login" />`.
+- `Screen` — `<Screen header={<AppBar />} footer scroll padded refreshing onRefresh keyboardAvoiding bottomInset glow="dashboard|login" enter />` (`enter`: the page entrance, default on; `markNoEnter(Component)` exempts a child).
 - `AppBar` — `<AppBar title subtitle left right onBack backLabel border safeTop />`.
 - `ListRow` — `<ListRow title subtitle meta left right chevron onPress divider inset emphasized />`.
 - `Divider`, `Avatar` (`name`, `size`), `TitleDot`, `AccentGradient`, `PageGlow`.
@@ -311,7 +474,7 @@ Public API of the shared layers, as reported by the agents that built them. Area
 - `WindowFrameProvider`, `useWindowInsets()`, `useWindowContentTop()`, `<WindowInsetsScope top?>` — the device insets and the height of what the root draws above the content (the offline strip). Content in its own native window uses `useWindowInsets()` instead of `useSafeAreaInsets()` (under the offline strip the tree gets a zero top inset); `Screen` passes `useWindowContentTop()` to its `KeyboardAvoidingView` as the vertical offset.
 
 **Motion and building blocks**
-- `Enter` — `<Enter index={i}>` cascade entry animation.
+- `Enter` — `<Enter index={i} onLayout>` cascade entry animation (itself no-enter: the page entrance leaves it alone).
 - `PressableScale` and `hitSlopFor(width, height)` — for custom pressables that need the system press feedback.
 
 ### Decisions and deviations from the spec
@@ -420,11 +583,11 @@ Public API of the shared layers, as reported by the agents that built them. Area
 - Helpers: `fileTypeLabel`, `fileIconName`, `viewerFileKind`, `toDownloadable`.
 
 **`@/services/photos`**
-- `pickFromCamera({ locale? })`, `pickFromLibrary({ multiple?, limit?, locale? })` → `PickResult<PhotoUpload>`.
+- `pickFromCamera({ locale?, maxSide?, jpegQuality?, flattenOnWhite? })`, `pickFromLibrary({ multiple?, limit?, locale?, maxSide?, jpegQuality?, flattenOnWhite? })` → `PickResult<PhotoUpload>` (the board passes 1600 / 0.85 / true; native flatten-on-white uses Skia, web uses `extent`).
 - `pickDocument({ locale? })` → `PickResult<FileUpload>` (PDF, DOCX, PNG, JPG).
 - `pickJsonFile()` → `{ status: 'picked', name, text } | { status: 'cancelled' } | { status: 'failed' }` — one JSON / text file read on the device (the AI reply of a topic import).
 - `PickResult<T>` = `picked{files, dropped?}` (`dropped`: photos chosen beyond `limit` and left out where the picker ignored the limit — tell the user) | `cancelled` | `denied{permission, canAskAgain}` | `unavailable` | `invalid{message}` | `failed`.
-- `planPhotoResize`, `normalisedPhotoName`, `clampSelectionLimit`, `PHOTO_MAX_SIDE` (2400), `PHOTO_JPEG_QUALITY` (0.8), `PHOTO_MIME_TYPE`, `PHOTO_EXTENSION`, `DOCUMENT_PICKER_MIME_TYPES`.
+- `planPhotoResize`, `normalisedPhotoName`, `clampSelectionLimit`, `PHOTO_MAX_SIDE` (2560), `PHOTO_JPEG_QUALITY` (0.88), `PHOTO_MIME_TYPE`, `PHOTO_EXTENSION`, `DOCUMENT_PICKER_MIME_TYPES`.
 
 **Strings added to `m.common`** (ru + en)
 - `files.fileOf`, `previousFile`, `nextFile`, `openFailed`, `imageFailed`, `pdfExternalOnly`, `preparing`

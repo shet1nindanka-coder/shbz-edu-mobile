@@ -28,11 +28,35 @@ export function planErrorValue(code: PlanErrorCode) {
   return `${PLAN_ERROR_PREFIX}${code}`;
 }
 
+/** Код ошибки из значения planError (новый вид или старая русская строка); null — неизвестная строка. */
+export function planErrorCodeOf(raw: string): string | null {
+  return raw.startsWith(PLAN_ERROR_PREFIX) ? raw.slice(PLAN_ERROR_PREFIX.length) : (LEGACY_PLAN_ERRORS[raw.trim()] ?? null);
+}
+
 /** Текст ошибки подбора для показа учителю; неизвестную строку отдаёт как есть. */
 export function planErrorText(raw: string, messages: Dictionary["planner"]["planErrors"]) {
-  const code = raw.startsWith(PLAN_ERROR_PREFIX)
-    ? raw.slice(PLAN_ERROR_PREFIX.length)
-    : LEGACY_PLAN_ERRORS[raw.trim()];
+  const code = planErrorCodeOf(raw);
 
   return code && Object.prototype.hasOwnProperty.call(messages, code) ? messages[code as PlanErrorCode] : raw;
+}
+
+/**
+ * Сводка подбора по участникам для списков уроков и черновиков ДЗ: готово, с ошибкой и «подбор
+ * идёт». Участник с ошибкой подбора не ждёт — иначе карточка писала одновременно «ошибок: 1» и
+ * «подбор идёт 0 / 1».
+ */
+export function planSelectionCounts(
+  participants: readonly { planGeneratedAt: Date | string | null; planError: string | null }[]
+) {
+  let readyCount = 0;
+  let failedCount = 0;
+  let pendingCount = 0;
+
+  for (const participant of participants) {
+    if (participant.planGeneratedAt) readyCount += 1;
+    if (participant.planError) failedCount += 1;
+    if (!participant.planGeneratedAt && !participant.planError) pendingCount += 1;
+  }
+
+  return { readyCount, failedCount, pendingCount };
 }

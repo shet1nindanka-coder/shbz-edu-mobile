@@ -17,7 +17,7 @@
  * installs it with `setSessionToken` (and clears it with `setSessionToken(null)` after `logout`).
  */
 import type { ApiClient, ApiMember } from "@/api/client";
-import type { ApiError } from "@/api/errors";
+import { ApiError } from "@/api/errors";
 import type { Locale, NotFoundErrorCode, RealtimeConnectionState } from "@/api/types";
 import { DAY_MS, MINUTE_MS } from "@/domain/moscow-time";
 
@@ -26,6 +26,7 @@ import { createSystemClock, type MockClock } from "./clock";
 import { createMockContext, type MockContext } from "./context";
 import { DEFAULT_MOCK_LATENCY, type ForcedError, type MockControlActions, type MockControls } from "./controls";
 import { FIXTURES_REVISION, buildFixtures } from "./fixtures";
+import { createBoard } from "./members/board";
 import { createCalls } from "./members/calls";
 import { createContent } from "./members/content";
 import { createDeveloper } from "./members/developer";
@@ -37,6 +38,7 @@ import { createStudentHomeworkLesson } from "./members/student-homework-lesson";
 import { createStudentStudy } from "./members/student-study";
 import { createTeacherStudents } from "./members/teacher-students";
 import type { MockUploadedFile } from "./rules/files";
+import { BOARD_SWEEP_REF } from "./rules/jobs";
 import { latencyFor } from "./rules/latency";
 import { MockPersistence, createMemoryStorage, type MockStorageAdapter } from "./store/persistence";
 import type { MockSnapshot } from "./store/schema";
@@ -159,6 +161,7 @@ const MEMBER_NOT_FOUND: Record<ApiMember, NotFoundErrorCode> = {
   stats: "studentNotFound",
   content: "topicNotFound",
   developer: "topicNotFound",
+  board: "lessonNotFound",
 };
 
 /** Methods whose 404 differs from their member's default. */
@@ -201,10 +204,26 @@ const METHOD_NOT_FOUND: Record<string, NotFoundErrorCode> = {
   "content.deleteCondition": "numberNotFound",
   "content.saveAnswer": "numberNotFound",
   "content.deleteAnswer": "numberNotFound",
+  "board.readImage": "boardImageNotFound",
 };
 
-/** The two members whose methods are NOT promises and therefore are not wrapped. */
-const SYNC_METHODS = new Set(["shell.subscribeRealtime", "planner.getHandoutUrl"]);
+/** The methods that are NOT promises and therefore are not wrapped. */
+const SYNC_METHODS = new Set(["shell.subscribeRealtime", "planner.getHandoutUrl", "board.subscribe"]);
+
+/** One `server.error` journal row per method at most every 5 minutes (site `lib/audit-server-errors.ts`). */
+const SERVER_ERROR_COOLDOWN_MS = 5 * MINUTE_MS;
+
+/**
+ * The error text of a `server.error` row [DECISION, 93-sync-developer §3.3.5: the site's sanitizer is not ported]:
+ * the error's name and the last line of its message, at most 200 characters — never the call's arguments.
+ */
+function serverErrorText(error: unknown): string {
+  if (!(error instanceof Error)) return "Error";
+  const lines = error.message.split("\n").map((line) => line.trim()).filter(Boolean);
+  const last = lines[lines.length - 1];
+  const text = last ? `${error.name}: ${last}` : error.name;
+  return text.length > 200 ? `${text.slice(0, 199)}…` : text;
+}
 
 function resolveLatency(option: MockApiClientOptions["latency"]): { minMs: number; maxMs: number } {
   if (option === undefined) return { ...DEFAULT_MOCK_LATENCY };
@@ -277,6 +296,9 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
     snapshot.meta.idCounter = Math.max(snapshot.meta.idCounter, store.meta.idCounter);
     store.restore(snapshot);
     ctx.notify.resetThrottles();
+    ctx.audit.resetThrottle();
+    // The streams of the previous dataset's boards end (their lessons are gone or re-seeded).
+    ctx.board.dispose();
     datasetReplaced();
   };
 
@@ -338,8 +360,28 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
         break;
       }
     }
+    startBoardSweep();
     persistence.schedule(store);
   };
+
+  /**
+   * The whiteboard lifecycle at start (93-sync-whiteboard §3.6.4): boards whose window ended while the app was
+   * closed are pruned once the dataset is loaded, and the recurring `boardSweep` job (every 10 mock minutes)
+   * is armed when the stored dataset has none.
+   */
+  function startBoardSweep(): void {
+    try {
+      ctx.board.prune();
+      if (ctx.jobs.pending(BOARD_SWEEP_REF, "boardSweep").length === 0) ctx.jobs.schedule("boardSweep", BOARD_SWEEP_REF, ctx.timings.boardSweepMs);
+    } catch {
+      // The sweep is housekeeping: it never blocks the dataset.
+    }
+  }
+  ctx.jobs.handle("boardSweep", () => {
+    ctx.board.prune();
+    ctx.jobs.schedule("boardSweep", BOARD_SWEEP_REF, ctx.timings.boardSweepMs);
+  });
+
   const ready = load();
 
   // ───────────────────────────── another writer of the same storage (web tabs) ─────────────────────────────
@@ -434,6 +476,32 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
   // ───────────────────────────── the wrapper around every async method ─────────────────────────────
 
   /**
+   * A method failed with something that is not an `ApiError` — a bug, the server's uncaught exception: the
+   * journal gets a `server.error` row (section «Ошибки сервера»), at most one per method every 5 minutes with
+   * the swallowed repeats counted in `meta.suppressed` (93-sync-developer §3.3.5). Never throws.
+   */
+  const recordServerError = (method: string, issuedWith: string | null, error: unknown): void => {
+    try {
+      ctx.audit.throttled(`server.error:${method}`, SERVER_ERROR_COOLDOWN_MS, (suppressed) => {
+        const actor = runAs(issuedWith, () => ctx.auth.currentUser());
+        ctx.audit.write({
+          category: "DATA",
+          action: "server.error",
+          outcome: "failed",
+          actor,
+          targetType: "Event",
+          targetId: method,
+          text: { key: "server.error", params: { title: method, event: method } },
+          error: serverErrorText(error),
+          meta: { event: method, suppressed },
+        });
+      });
+    } catch {
+      // The error journal must not produce new errors.
+    }
+  };
+
+  /**
    * Runs `run` as a request carrying `issuedWith`. The scope covers the synchronous part of the member —
    * every member resolves its user (`ctx.auth.require…`) before its first await, so later awaits never
    * read another call's token. Calls overlap; the previous scope is restored, never cleared.
@@ -468,6 +536,9 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
         // Lazy transitions: checks and plan generations that became due are applied inside this call.
         ctx.jobs.runDue();
         return await runAs(issuedWith, () => method(...args));
+      } catch (error) {
+        if (!(error instanceof ApiError)) recordServerError(fullName, issuedWith, error);
+        throw error;
       } finally {
         persistence.schedule(store);
       }
@@ -495,6 +566,7 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
     stats: wrapMember("stats", createStats(ctx)),
     content: wrapMember("content", createContent(ctx)),
     developer: wrapMember("developer", createDeveloper(ctx)),
+    board: wrapMember("board", createBoard(ctx)),
   };
 
   // ───────────────────────────── mock controls ─────────────────────────────
@@ -608,6 +680,7 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
     dispose() {
       unwatch?.();
       ctx.realtime.dispose();
+      ctx.board.dispose();
     },
     backend: ctx,
   };

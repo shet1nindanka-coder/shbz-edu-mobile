@@ -20,8 +20,8 @@ export const auditRu = {
     "topic.created": "Создана тема «{title}», номеров: {count}",
     "topic.deleted": "Удалена тема, файлов вычищено: {count}",
     // {startsAt} — ISO-дата, форматируется по языку.
-    "lesson.scheduled": "Время урока: {startsAt}",
-    "lesson.finished_early": "Урок завершён досрочно",
+    "lesson.scheduled": "Время занятия: {startsAt}",
+    "lesson.finished_early": "Занятие завершено досрочно",
     "lesson.deleted": "Занятие удалено вместе с наборами и итогами; участников: {count}",
     // Открытые занятия. {startsAt} — ISO-дата, форматируется по языку.
     "lesson.open_created": "Создано открытое занятие: {startsAt}, мест: {capacity}",
@@ -36,8 +36,8 @@ export const auditRu = {
     // {verdict} — код correct/incorrect/uncertain, подпись из verdicts.
     "lesson_item.check": "Классная работа: № {number} — {verdict}",
     "lesson_item.check.failed": "Проверка классной работы не удалась",
-    "lesson_plan.shortlist": "Отбор кандидатов на урок для ученика {name}",
-    "lesson_plan.generate": "Подбор набора на урок для ученика {name}",
+    "lesson_plan.shortlist": "Отбор кандидатов на занятие для ученика {name}",
+    "lesson_plan.generate": "Подбор набора на занятие для ученика {name}",
     "homework_plan.shortlist": "Отбор кандидатов в ДЗ для ученика {name}",
     "homework_plan.generate": "Подбор домашнего задания для ученика {name}",
     "homework_plan.edit": "Правка выданного ДЗ по просьбе учителя для ученика {name}",
@@ -56,15 +56,69 @@ export const auditRu = {
     "developer.retention_failed": "Автоудаление не выполнено — подробности в логах сервера.",
     // Старые записи журнала: тогда сбрасывался только бюджет проверок ДЗ.
     "developer.ai_budget_reset": "Дневной бюджет автопроверки сброшен.",
-    "developer.ai_budgets_reset": "Дневные бюджеты ИИ сброшены: проверки ДЗ, сдачи на уроке, подбор и резюме.",
+    "developer.ai_budgets_reset": "Дневные бюджеты ИИ сброшены: проверки ДЗ, сдачи на занятии, подбор и резюме.",
     "developer.ai_budget_reset_failed": "Не удалось сбросить бюджет — подробности в логах сервера.",
     "developer.checks_unfrozen": "Зависших проверок снято: {count}.",
     "developer.checks_unfrozen_failed": "Не удалось снять зависшие проверки — подробности в логах сервера.",
     "developer.caches_flushed": "Кэши платформы сброшены.",
+    "developer.telegram_not_configured": "Telegram не настроен: нет TELEGRAM_ALERT_BOT_TOKEN или TELEGRAM_ALERT_CHAT_ID.",
+    "developer.telegram_test_direct": "Тестовое сообщение ушло в Telegram напрямую.",
+    "developer.telegram_test_relay": "Тестовое сообщение ушло в Telegram через ретранслятор (напрямую не вышло).",
+    "developer.telegram_test_failed": "Тестовое сообщение не дошло: {reason}",
+    "developer.availability_disabled": "Монитор выключен: на сервере не задан AVAILABILITY_CHECK_URL.",
+    "developer.availability_busy": "Проверка уже идёт — результат появится через полминуты.",
+    "developer.availability_check":
+      "Сайт открылся с {ok} из {total} узлов: Россия {ruOk}/{ruTotal}, за границей {abroadOk}/{abroadTotal}.",
+    "developer.availability_check_failed": "Проверка не удалась: {reason}",
     "developer.broadcast_invalid": "Заполните заголовок и выберите получателей.",
     "developer.broadcast_sent": "Уведомление отправлено ученикам: {count}.",
+    // С 10.12.2026 — с заголовком (старые записи журнала остаются на шаблоне выше).
+    "developer.broadcast_sent_titled": "Уведомление «{title}» отправлено ученикам: {count}.",
     // Коды source/previousStatus/status/decision — подписи из dict.progress.
-    "progress.status": "{source}: {previousStatus} → {status}. {decision}"
+    "progress.status": "{source}: {previousStatus} → {status}. {decision}",
+    // ДЗ. {deadlineAt} — ISO-дата, форматируется по языку и поясу читателя.
+    "homework.assigned": "Выдано ДЗ ученику {name}: номеров {count}, срок {deadlineAt}",
+    "homework.assigned_from_plan": "Выдано ДЗ из черновика ИИ ученику {name}: номеров {count}, срок {deadlineAt}",
+    "homework.cancelled": "Отменено ДЗ ученика {name}: стёрто фото {photos}, проверок {checks}",
+    "homework.ai_edit_requested": "Учитель попросил ИИ изменить ДЗ ученика {name}",
+    "homework.ai_edit_applied": "ИИ изменил ДЗ ученика {name}: добавлено {added}, убрано {removed}",
+    // {reason} — код planErrors, подпись из dict.planner.planErrors.
+    "homework.ai_edit_failed": "ИИ-правка ДЗ ученика {name} не применена: {reason}",
+    // Занятия и запись. {names} — ученики через запятую.
+    "lesson.created": "Назначено занятие «{title}» на {startsAt}: {names}",
+    // {status} — код AttendanceStatus, подпись из dict.planner.attendance.
+    "lesson.attendance": "Посещаемость ученика {name}: {status}",
+    "open_lesson.signed_up": "Запись на занятие «{title}», {startsAt}",
+    "open_lesson.signup_cancelled": "Отмена записи на занятие «{title}», {startsAt}",
+    "open_lesson.join_requested": "Просьба пустить на идущее занятие «{title}»",
+    "open_lesson.join_withdrawn": "Просьба пустить на занятие «{title}» отозвана",
+    // Без рода: «Ученика Мария Волкова пустили» звучало о девочке в мужском роде (QA 10.12.2026).
+    "open_lesson.join_approved": "Пустили на занятие «{title}»: {name}",
+    "open_lesson.join_declined": "Отказали в занятии «{title}»: {name}",
+    // Входы и пароли.
+    "auth.login.blocked": "Вход заблокирован: слишком много попыток для {login}, ещё {minutes} мин",
+    "profile.password_changed": "Пароль изменён в профиле",
+    "profile.password_change_rejected": "Смена пароля отклонена: неверный текущий пароль",
+    // Ученики и звонки. {changes} собирается из speedFrom/speedTo/noteChanged (profileChanges ниже).
+    "student_profile.updated": "Подсказки ИИ об ученике {name}: {changes}",
+    // Комментарий звонка в журнал не пишется — это персональные данные.
+    "parent_call.reached": "Звонок родителям ученика {name}: дозвонились",
+    "parent_call.no_answer": "Звонок родителям ученика {name}: не ответили",
+    // Банк задач. {kind} — theory/homework/answers, подпись из fileKinds.
+    "topic.updated": "Тема «{title}» изменена: номеров добавлено {added}, убрано {removed}",
+    "topic.imported": "Импорт в тему «{title}»: добавлено {created}, заполнено {filled}, перезаписано {overwritten}",
+    "topic.file_deleted": "Из темы «{title}» удалён файл: {kind}",
+    // ИИ не запустился или ничего не дал. {kind}/{reason} — коды aiKinds/aiRefusals и planErrors.
+    "ai.refused": "ИИ не запущен ({kind}): {reason}",
+    "ai.plan_failed": "Подбор для ученика {name} без результата: {reason}",
+    // {changes} — «ключ: было → стало; …», ключи настроек как в коде (lib/site-settings.ts).
+    "developer.settings_changed": "Изменены настройки: {changes}",
+    "developer.settings_unchanged": "Настройки сохранены без изменений",
+    // Автоматика и сбои сервера.
+    "system.retention": "Автоочистка: снято фото {photos}, удалено файлов {files}, записей журнала {audit}",
+    "system.digest_failed": "Вечерняя сводка в Telegram не отправлена",
+    // {title} — человеческое имя события (eventTitle в lib/telegram-alert-enrich.ts).
+    "server.error": "Сбой: {title}"
   },
   verdicts: {
     correct: "верно",
@@ -74,7 +128,29 @@ export const auditRu = {
   // Имена системных акторов — снимок в AuditLog.actorName.
   actors: {
     autoCheck: "Автопроверка",
-    lessonAutoFinish: "Автозавершение урока"
+    lessonAutoFinish: "Автозавершение занятия"
+  },
+  // Части записей журнала: подписи кодов из params.
+  profileChanges: {
+    speed: "скорость {from} → {to}",
+    note: "заметка изменена",
+    none: "без изменений",
+    empty: "—"
+  },
+  fileKinds: {
+    theory: "теория",
+    homework: "домашнее задание",
+    answers: "ответы"
+  },
+  aiKinds: {
+    homeworkChecks: "проверка ДЗ",
+    lessonChecks: "проверка на уроке",
+    plans: "подбор урока или ДЗ",
+    portraits: "резюме об ученике"
+  },
+  aiRefusals: {
+    budgetExhausted: "дневной бюджет исчерпан",
+    queueFull: "очередь переполнена"
   }
 };
 
@@ -130,9 +206,49 @@ export const auditEn: typeof auditRu = {
     "developer.checks_unfrozen": "Stuck checks cleared: {count}.",
     "developer.checks_unfrozen_failed": "Could not clear stuck checks — see the server logs for details.",
     "developer.caches_flushed": "Platform caches flushed.",
+    "developer.telegram_not_configured": "Telegram is not configured: TELEGRAM_ALERT_BOT_TOKEN or TELEGRAM_ALERT_CHAT_ID is missing.",
+    "developer.telegram_test_direct": "The test message reached Telegram directly.",
+    "developer.telegram_test_relay": "The test message reached Telegram via the relay (the direct route failed).",
+    "developer.telegram_test_failed": "The test message did not get through: {reason}",
+    "developer.availability_disabled": "The monitor is off: AVAILABILITY_CHECK_URL is not set on the server.",
+    "developer.availability_busy": "A check is already running — the result will appear in half a minute.",
+    "developer.availability_check":
+      "The site opened from {ok} of {total} nodes: Russia {ruOk}/{ruTotal}, abroad {abroadOk}/{abroadTotal}.",
+    "developer.availability_check_failed": "The check failed: {reason}",
     "developer.broadcast_invalid": "Fill in the title and choose recipients.",
     "developer.broadcast_sent": "Notification sent to students: {count}.",
-    "progress.status": "{source}: {previousStatus} → {status}. {decision}"
+    "developer.broadcast_sent_titled": "Notification “{title}” sent to students: {count}.",
+    "progress.status": "{source}: {previousStatus} → {status}. {decision}",
+    "homework.assigned": "Homework assigned to {name}: problems {count}, due {deadlineAt}",
+    "homework.assigned_from_plan": "Homework from an AI draft assigned to {name}: problems {count}, due {deadlineAt}",
+    "homework.cancelled": "Homework of {name} cancelled: photos erased {photos}, checks {checks}",
+    "homework.ai_edit_requested": "A teacher asked AI to change the homework of {name}",
+    "homework.ai_edit_applied": "AI changed the homework of {name}: added {added}, removed {removed}",
+    "homework.ai_edit_failed": "AI edit of the homework of {name} not applied: {reason}",
+    "lesson.created": "Lesson “{title}” scheduled for {startsAt}: {names}",
+    "lesson.attendance": "Attendance of {name}: {status}",
+    "open_lesson.signed_up": "Signed up for “{title}”, {startsAt}",
+    "open_lesson.signup_cancelled": "Cancelled the sign-up for “{title}”, {startsAt}",
+    "open_lesson.join_requested": "Asked to join the lesson in progress “{title}”",
+    "open_lesson.join_withdrawn": "Withdrew the request to join “{title}”",
+    "open_lesson.join_approved": "{name} was let into “{title}”",
+    "open_lesson.join_declined": "{name} was not let into “{title}”",
+    "auth.login.blocked": "Sign-in blocked: too many attempts for {login}, {minutes} more min",
+    "profile.password_changed": "Password changed in the profile",
+    "profile.password_change_rejected": "Password change rejected: wrong current password",
+    "student_profile.updated": "AI hints about {name}: {changes}",
+    "parent_call.reached": "Call to the parents of {name}: reached",
+    "parent_call.no_answer": "Call to the parents of {name}: no answer",
+    "topic.updated": "Topic “{title}” changed: problems added {added}, removed {removed}",
+    "topic.imported": "Import into “{title}”: added {created}, filled {filled}, overwritten {overwritten}",
+    "topic.file_deleted": "File removed from “{title}”: {kind}",
+    "ai.refused": "AI not started ({kind}): {reason}",
+    "ai.plan_failed": "Selection for {name} gave no result: {reason}",
+    "developer.settings_changed": "Settings changed: {changes}",
+    "developer.settings_unchanged": "Settings saved without changes",
+    "system.retention": "Auto-cleanup: photos unlinked {photos}, files deleted {files}, log entries {audit}",
+    "system.digest_failed": "The evening Telegram digest was not sent",
+    "server.error": "Failure: {title}"
   },
   verdicts: {
     correct: "correct",
@@ -142,6 +258,27 @@ export const auditEn: typeof auditRu = {
   actors: {
     autoCheck: "AI check",
     lessonAutoFinish: "Lesson auto-finish"
+  },
+  profileChanges: {
+    speed: "speed {from} → {to}",
+    note: "note changed",
+    none: "no changes",
+    empty: "—"
+  },
+  fileKinds: {
+    theory: "theory",
+    homework: "homework",
+    answers: "answers"
+  },
+  aiKinds: {
+    homeworkChecks: "homework check",
+    lessonChecks: "lesson check",
+    plans: "lesson or homework selection",
+    portraits: "student summary"
+  },
+  aiRefusals: {
+    budgetExhausted: "daily budget exhausted",
+    queueFull: "queue is full"
   }
 };
 
@@ -151,12 +288,20 @@ export const notificationsRu = {
     titleAssignedMany: "Учитель выдал ДЗ по темам: {topic}",
     titleEdited: "Учитель изменил ДЗ по теме «{topic}»",
     titleEditedMany: "Учитель изменил ДЗ по темам: {topic}",
-    // {added} и {removed} — сколько номеров добавлено и убрано.
-    bodyEdited: "Добавлено номеров: {added} · убрано: {removed} · дедлайн {deadline}",
-    bodyEditedNoDeadline: "Добавлено номеров: {added} · убрано: {removed}",
-    titleDeadline: "Назначен дедлайн по теме «{topic}»",
-    bodyOne: "Номер {numbers} · дедлайн {deadline}",
-    bodyMany: "Номера {numbers} · дедлайн {deadline}",
+    // Текст правки называет номера («Добавлен № 204 · убран № 112 · срок …»), нулевые части не
+    // пишутся (решение владельца 09.12.2026). Части собираются через « · », первая — с заглавной.
+    editedAddedOne: "добавлен № {numbers}",
+    editedAddedMany: "добавлены № {numbers}",
+    editedRemovedOne: "убран № {numbers}",
+    editedRemovedMany: "убраны № {numbers}",
+    // Старые уведомления без кодов номеров — только числа.
+    editedAddedCount: "добавлено номеров: {n}",
+    editedRemovedCount: "убрано номеров: {n}",
+    editedDeadline: "срок {deadline}",
+    titleDeadline: "Назначен срок по теме «{topic}»",
+    // «срок», как в уведомлении о правке ДЗ, а не «дедлайн» (решение владельца 09.12.2026).
+    bodyOne: "Номер {numbers} · срок {deadline}",
+    bodyMany: "Номера {numbers} · срок {deadline}",
     fallbackTopic: "Тема"
   },
   homeworkChecked: {
@@ -169,12 +314,28 @@ export const notificationsRu = {
   // Открытое занятие, на которое ученик был записан, удалено до начала.
   lessonCancelled: {
     title: "Занятие «{title}» отменено",
-    body: "Оно было назначено на {date}. Запись снята — выберите другое занятие в расписании."
+    body: "Оно было назначено на {date}. Запись снята — выбери другое занятие в расписании."
+  },
+  // Ученик попросился на идущее открытое занятие, ведущий решил: пустил или отказал.
+  lessonJoinDecided: {
+    titleApproved: "Тебя пустили на занятие «{title}»",
+    bodyApproved: "Задания — на вкладке «Урок».",
+    titleDeclined: "На занятие «{title}» пустить не получилось",
+    bodyDeclined: "Выбери другое занятие в расписании."
+  },
+  // Учитель назначил ученику урок (или перенёс его время).
+  lessonScheduled: {
+    title: "Назначено занятие: {title}",
+    body: "Когда: {date}. Подробности — в расписании.",
+    titleMoved: "Занятие «{title}» перенесено",
+    bodyMoved: "Новое время: {date}."
   },
   parentCall: {
     titleDue: "Пора позвонить родителям",
     titleOverdue: "Звонок родителям просрочен",
-    bodyReached: "{name}: последний звонок был {days} дн. назад.",
+    // {ago} — «31 день назад»: с формой по числу, а не «дн.» (QA 09.12.2026).
+    bodyReached: "{name}: последний звонок был {ago}.",
+    daysAgoForms: ["{n} день назад", "{n} дня назад", "{n} дней назад"],
     bodyNoCalls: "{name}: успешных звонков ещё не было."
   },
   devErrors: {
@@ -205,9 +366,14 @@ export const notificationsEn: typeof notificationsRu = {
     titleAssignedMany: "Your teacher assigned homework on several topics: {topic}",
     titleEdited: "Your teacher changed the homework on “{topic}”",
     titleEditedMany: "Your teacher changed the homework on several topics: {topic}",
-    bodyEdited: "Problems added: {added} · removed: {removed} · due {deadline}",
-    bodyEditedNoDeadline: "Problems added: {added} · removed: {removed}",
-    titleDeadline: "A deadline was set for “{topic}”",
+    editedAddedOne: "added No. {numbers}",
+    editedAddedMany: "added Nos. {numbers}",
+    editedRemovedOne: "removed No. {numbers}",
+    editedRemovedMany: "removed Nos. {numbers}",
+    editedAddedCount: "problems added: {n}",
+    editedRemovedCount: "problems removed: {n}",
+    editedDeadline: "due {deadline}",
+    titleDeadline: "A due date was set for “{topic}”",
     bodyOne: "Problem {numbers} · due {deadline}",
     bodyMany: "Problems {numbers} · due {deadline}",
     fallbackTopic: "Topic"
@@ -223,10 +389,23 @@ export const notificationsEn: typeof notificationsRu = {
     title: "The lesson “{title}” was cancelled",
     body: "It was scheduled for {date}. Your place was removed — pick another lesson in the schedule."
   },
+  lessonJoinDecided: {
+    titleApproved: "You were let into the lesson “{title}”",
+    bodyApproved: "Your problems are on the Lesson tab.",
+    titleDeclined: "You couldn't be let into the lesson “{title}”",
+    bodyDeclined: "Pick another lesson in the schedule."
+  },
+  lessonScheduled: {
+    title: "Lesson scheduled: {title}",
+    body: "When: {date}. See the schedule for details.",
+    titleMoved: "The lesson “{title}” was rescheduled",
+    bodyMoved: "New time: {date}."
+  },
   parentCall: {
     titleDue: "Time to call the parents",
     titleOverdue: "Parent call is overdue",
-    bodyReached: "{name}: the last call was {days} days ago.",
+    bodyReached: "{name}: the last call was {ago}.",
+    daysAgoForms: ["{n} day ago", "{n} days ago"],
     bodyNoCalls: "{name}: no successful calls yet."
   },
   devErrors: {

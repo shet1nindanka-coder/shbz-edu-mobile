@@ -1,6 +1,6 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import type { HintsMode, Locale, ThemeMode } from '@/api/types';
+import { DEFAULT_INTERFACE_PREFERENCES, type HintsMode, type Locale, type ThemeMode } from '@/api/types';
 import { isLocale } from '@/lib/i18n/locale';
 import {
   DEFAULT_APP_PREFERENCES,
@@ -25,6 +25,11 @@ export type PreferencesValue = {
   setLocale: (locale: Locale) => void;
   setBiometricLock: (enabled: boolean) => void;
   setReminder: (category: ReminderCategory, enabled: boolean) => void;
+  /**
+   * Another user signed in on this device (docs/spec/93-sync-shell.md §3.8): `applyPrefsOwner` has removed
+   * the stored theme and hints; this puts their defaults in effect for this run. The language stays.
+   */
+  resetOwnedPreferences: () => void;
 };
 
 const noop = () => undefined;
@@ -38,6 +43,7 @@ const PreferencesContext = createContext<PreferencesValue>({
   setLocale: noop,
   setBiometricLock: noop,
   setReminder: noop,
+  resetOwnedPreferences: noop,
 });
 
 export type PreferencesProviderProps = { store: AppPreferencesStore; children: ReactNode };
@@ -131,9 +137,25 @@ export function PreferencesProvider({ store, children }: PreferencesProviderProp
     [store],
   );
 
+  const resetOwnedPreferences = useCallback(() => {
+    const { themeMode, hints } = DEFAULT_INTERFACE_PREFERENCES;
+    setPreferences((current) => ({ ...current, themeMode, hints }));
+    noteInterfaceSnapshot({ themeMode });
+  }, []);
+
   const value = useMemo<PreferencesValue>(
-    () => ({ preferences, loaded, localePending, setThemeMode, setHints, setLocale, setBiometricLock, setReminder }),
-    [preferences, loaded, localePending, setThemeMode, setHints, setLocale, setBiometricLock, setReminder],
+    () => ({
+      preferences,
+      loaded,
+      localePending,
+      setThemeMode,
+      setHints,
+      setLocale,
+      setBiometricLock,
+      setReminder,
+      resetOwnedPreferences,
+    }),
+    [preferences, loaded, localePending, setThemeMode, setHints, setLocale, setBiometricLock, setReminder, resetOwnedPreferences],
   );
 
   return <PreferencesContext value={value}>{children}</PreferencesContext>;

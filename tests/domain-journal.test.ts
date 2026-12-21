@@ -149,6 +149,7 @@ test("journal filters: same parsing for the page and the export", () => {
 
   assert.deepEqual(filters, {
     query: null,
+    sections: [],
     category: "AI",
     actorId: null,
     actionQuery: "lesson_plan",

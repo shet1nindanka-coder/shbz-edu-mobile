@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
-import { type StyleProp, type ViewStyle } from 'react-native';
+import { type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -11,6 +11,7 @@ import Animated, {
 import { useTheme } from '@/theme';
 
 import { easing } from './internal/motion';
+import { markNoEnter } from './internal/no-enter';
 
 export type EnterProps = {
   /** Position in the cascade: the delay is `index × 45 ms`, capped at index 6. */
@@ -22,6 +23,7 @@ export type EnterProps = {
   /** Vertical travel; default 10. */
   offset?: number;
   style?: StyleProp<ViewStyle>;
+  onLayout?: (event: LayoutChangeEvent) => void;
   children?: ReactNode;
 };
 
@@ -29,7 +31,7 @@ export type EnterProps = {
  * Entry animation of the site's `.ui-enter` cascade: opacity 0 → 1 and translateY 10 → 0. Under reduced
  * motion the content is simply shown.
  */
-export function Enter({ index = 0, delay = 0, duration, offset = 10, style, children }: EnterProps) {
+export function Enter({ index = 0, delay = 0, duration, offset = 10, style, onLayout, children }: EnterProps) {
   const theme = useTheme();
   const reducedMotion = useReducedMotion();
   const progress = useSharedValue(reducedMotion ? 1 : 0);
@@ -46,5 +48,12 @@ export function Enter({ index = 0, delay = 0, duration, offset = 10, style, chil
     transform: [{ translateY: (1 - progress.get()) * offset }],
   }));
 
-  return <Animated.View style={[style, animatedStyle]}>{children}</Animated.View>;
+  return (
+    <Animated.View style={[style, animatedStyle]} onLayout={onLayout}>
+      {children}
+    </Animated.View>
+  );
 }
+
+// A block that animates itself is not animated again by the page entrance of `Screen`.
+markNoEnter(Enter);

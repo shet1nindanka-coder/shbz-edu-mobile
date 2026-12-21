@@ -135,27 +135,40 @@ const teacherRows = (page: { rows: unknown[] }) => page.rows as AccountTeacherRo
 describe("accounts.listAccounts", () => {
   it("lists the students tab by default: rows by name, totals of both roles, the row facts as instants", async () => {
     const mock = await developer();
-    const page = await mock.api.accounts.listAccounts();
-    assert.equal(page.role, "students");
-    assert.deepEqual([page.query, page.filters, page.counts, page.found, page.show, page.nextShow], [
+    const landing = await mock.api.accounts.listAccounts();
+    assert.equal(landing.role, "students");
+    // The developer starred Кирилл and Никита (93-sync-developer §3.4): the page lands on «★ Избранные».
+    assert.deepEqual([landing.query, landing.filters, landing.scope, landing.counts, landing.found, landing.show, landing.nextShow], [
       "",
       { activity: null, homework: null, sort: "name", lessons: null },
-      { students: 10, teachers: 3 },
-      10,
+      "favorites",
+      { students: 14, teachers: 3, favorites: 2 },
+      2,
       30,
       null,
     ]);
+    assert.deepEqual(landing.rows.map((row) => row.id), ["usr_kirill", "usr_nikita"]);
+    const page = await mock.api.accounts.listAccounts({ scope: "all" });
+    assert.deepEqual([page.scope, page.found], ["all", 14]);
     const rows = studentRows(page);
     assert.deepEqual(rows.map((row) => row.name), [...rows.map((row) => row.name)].sort((left, right) => left.localeCompare(right, "ru")));
     for (const row of rows) {
       // Never the password, the profile or an owner teacher.
-      assert.deepEqual(Object.keys(row).sort(), ["email", "homeworkDueAt", "id", "lastActiveAt", "name"]);
-      // The nearest deadline that has not passed yet; the newest progress event.
+      assert.deepEqual(Object.keys(row).sort(), ["email", "favorite", "homeworkDueAt", "id", "lastActiveAt", "name", "nextLessonAt", "redCount"]);
+      assert.equal(row.favorite, row.id === "usr_kirill" || row.id === "usr_nikita", row.id);
+      // The nearest deadline that has not passed yet of an OPEN homework (not every number GREEN / YELLOW);
+      // the newest progress event.
+      const solved = (homeworkId: string) => {
+        const links = mock.store.homeworkNumbers.by("assignmentId", homeworkId);
+        return links.length > 0 && links.every((link) => ["GREEN", "YELLOW"].includes(mock.ctx.q.status(row.id, link.homeworkNumberId)?.status ?? ""));
+      };
       const deadlines = mock.store.homeworks
         .by("studentId", row.id)
+        .filter((homework) => !solved(homework.id))
         .map((homework) => homework.deadlineAt)
         .filter((deadline): deadline is string => deadline !== null && Date.parse(deadline) >= T0)
         .sort();
+      assert.equal(row.redCount, mock.store.statuses.by("studentId", row.id).filter((status) => status.status === "RED").length, row.id);
       assert.equal(row.homeworkDueAt, deadlines[0] ?? null, row.id);
       const events = mock.store.progressEvents.by("studentId", row.id).map((event) => event.createdAt).sort();
       assert.equal(row.lastActiveAt, events.at(-1) ?? null, row.id);
@@ -168,7 +181,7 @@ describe("accounts.listAccounts", () => {
     const mock = await developer();
     const page = await mock.api.accounts.listAccounts({ role: "teachers" });
     assert.equal(page.role, "teachers");
-    assert.deepEqual(page.counts, { students: 10, teachers: 3 });
+    assert.deepEqual([page.scope, page.counts], ["all", { students: 14, teachers: 3, favorites: 2 }]);
     const rows = teacherRows(page);
     assert.deepEqual(rows.map((row) => row.id), ["usr_anna", "usr_igor", "usr_olga"]);
     for (const row of rows) {
@@ -213,14 +226,15 @@ describe("accounts.listAccounts", () => {
     assert.equal(page.query.length, 80);
     // Counts are totals of the roles, not of the search.
     const found = await api.listAccounts({ q: "илья" });
-    assert.deepEqual([found.found, found.counts], [1, { students: 10, teachers: 3 }]);
+    assert.deepEqual([found.found, found.counts], [1, { students: 14, teachers: 3, favorites: 2 }]);
     assert.equal(found.query, "илья");
   });
 
   it("filters students by activity and homework in work, and teachers by lessons this week; the other tab's filters are ignored", async () => {
     const mock = await developer();
     const api = mock.api.accounts;
-    const ids = async (query: Parameters<typeof api.listAccounts>[0]) => (await api.listAccounts(query)).rows.map((row) => row.id);
+    // Every student, not the developer's favorites the page lands on.
+    const ids = async (query: Parameters<typeof api.listAccounts>[0]) => (await api.listAccounts({ scope: "all", ...query })).rows.map((row) => row.id);
     const all = await ids({});
     // active — a progress event within 7 days; inactive — none within 14 days.
     const active = await ids({ activity: "active" });
@@ -247,8 +261,8 @@ describe("accounts.listAccounts", () => {
     // Parameters of the other tab are dropped from the echo and do not narrow the list.
     const teachers = await api.listAccounts({ role: "teachers", activity: "active", hw: "has" });
     assert.deepEqual([teachers.found, teachers.filters], [3, { activity: null, homework: null, sort: "name", lessons: null }]);
-    const students = await api.listAccounts({ lessons: "has" });
-    assert.deepEqual([students.found, students.filters.lessons], [10, null]);
+    const students = await api.listAccounts({ scope: "all", lessons: "has" });
+    assert.deepEqual([students.found, students.filters.lessons], [14, null]);
     // Unknown values are the defaults.
     const junk = await api.listAccounts({ role: "admins" as never, activity: "x" as never, sort: "old" as never });
     assert.deepEqual([junk.role, junk.filters], ["students", { activity: null, homework: null, sort: "name", lessons: null }]);
@@ -256,7 +270,7 @@ describe("accounts.listAccounts", () => {
 
   it("orders by name (ru, then id) or by creation date, newest first", async () => {
     const mock = await developer();
-    const newest = await mock.api.accounts.listAccounts({ sort: "new" });
+    const newest = await mock.api.accounts.listAccounts({ scope: "all", sort: "new" });
     const created = studentRows(newest).map((row) => mock.store.users.get(row.id)!.createdAt);
     assert.deepEqual(created, [...created].sort().reverse());
     assert.equal(newest.rows[0]!.id, "usr_timur");
@@ -272,14 +286,14 @@ describe("accounts.listAccounts", () => {
       mock.store.users.insert({ id: `usr_bulk_${index}`, name: `Ученик ${String(index).padStart(3, "0")}`, email: `bulk-${index}@example.com`, role: "STUDENT", createdAt: now, updatedAt: now, password: PASSWORD });
     }
     const api = mock.api.accounts;
-    const first = await api.listAccounts();
-    assert.deepEqual([first.rows.length, first.found, first.show, first.nextShow, first.counts.students], [30, 350, 30, 60, 350]);
-    const second = await api.listAccounts({ show: first.nextShow! });
+    const first = await api.listAccounts({ scope: "all" });
+    assert.deepEqual([first.rows.length, first.found, first.show, first.nextShow, first.counts.students], [30, 354, 30, 60, 354]);
+    const second = await api.listAccounts({ scope: "all", show: first.nextShow! });
     assert.deepEqual([second.rows.length, second.nextShow], [60, 90]);
     assert.deepEqual(second.rows.slice(0, 30), first.rows);
-    const capped = await api.listAccounts({ show: 1000 });
+    const capped = await api.listAccounts({ scope: "all", show: 1000 });
     assert.deepEqual([capped.rows.length, capped.show, capped.nextShow], [300, 300, null]);
-    const floor = await api.listAccounts({ show: 3 });
+    const floor = await api.listAccounts({ scope: "all", show: 3 });
     assert.deepEqual([floor.rows.length, floor.show], [30, 30]);
     const search = await api.listAccounts({ q: "ученик 01", show: 60 });
     // «01» occurs in 001, 010 – 019, 101, 201 and 301.
@@ -321,16 +335,21 @@ describe("accounts.createAccount", () => {
     assert.equal(mock.store.favorites.by("teacherId", account.id).length, 0);
   });
 
-  it("creates a student who is nobody's favorite and can sign in at once", async () => {
+  it("creates a student in the developer's favorites who can sign in at once", async () => {
     const mock = await developer();
     const favorites = mock.store.favorites.size;
     const { account } = await mock.api.accounts.createAccount(student);
     assert.deepEqual([account.role, account.email], ["STUDENT", "zoya@example.com"]);
     assert.equal(mock.store.auditLogs.all().at(-1)!.summary, `Создан аккаунт Зоя Ким (${ru.roles.STUDENT})`);
-    assert.equal(mock.store.favorites.size, favorites);
+    // 93-sync-developer §3.3.4: the developer's own star; no teacher gets it.
+    assert.equal(mock.store.favorites.size, favorites + 1);
+    assert.deepEqual(mock.store.favorites.by("studentId", account.id).map((row) => row.teacherId), ["usr_dev"]);
 
+    // The page opens on the favorites: the new student next to the two starred in the fixtures.
+    const page = await mock.api.accounts.listAccounts();
+    assert.deepEqual([page.scope, page.counts.favorites, page.rows.map((row) => row.id)], ["favorites", 3, [account.id, "usr_kirill", "usr_nikita"]]);
     const students = studentRows(await mock.api.accounts.listAccounts({ q: "зоя" }));
-    assert.deepEqual(students, [{ id: account.id, name: "Зоя Ким", email: "zoya@example.com", homeworkDueAt: null, lastActiveAt: null }]);
+    assert.deepEqual(students, [{ id: account.id, name: "Зоя Ким", email: "zoya@example.com", favorite: true, homeworkDueAt: null, nextLessonAt: null, redCount: 0, lastActiveAt: null }]);
     assert.equal((await mock.signIn("zoya@example.com", PASSWORD)).role, "STUDENT");
   });
 
@@ -541,6 +560,6 @@ describe("accounts.deleteTeacher", () => {
 
     const teachers = teacherRows(await mock.api.accounts.listAccounts({ role: "teachers" }));
     assert.deepEqual(teachers.map((teacher) => [teacher.id, teacher.lessonCount]), [["usr_igor", store.lessons.by("teacherId", "usr_igor").length], ["usr_olga", 0]]);
-    assert.equal(store.lessons.by("teacherId", "usr_igor").length, 4 + coLed.length);
+    assert.equal(store.lessons.by("teacherId", "usr_igor").length, 7 + coLed.length);
   });
 });

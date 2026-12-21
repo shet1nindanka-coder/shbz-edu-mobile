@@ -26,6 +26,7 @@ import { easing } from './internal/motion';
 import { OverlayCoverSlot, coveredAccessibilityProps, useOverlayCovered } from './overlay-cover';
 import { Text } from './text';
 import { useWindowInsets } from './window-insets';
+import { markNoEnter } from './internal/no-enter';
 
 export type BottomSheetProps = {
   visible: boolean;
@@ -306,3 +307,6 @@ const useStyles = makeStyles((t) => ({
     borderTopColor: t.colors.line,
   },
 }));
+
+// A sheet lives in its own window: the page entrance leaves it alone (it keeps its own slide).
+markNoEnter(BottomSheet);

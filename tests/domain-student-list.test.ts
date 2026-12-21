@@ -141,7 +141,7 @@ test("parseStudentListFilters: значения по умолчанию, мус�
 });
 
 test("studentSearchVariants: ё как е и набор в другой раскладке", () => {
-  assert.deepEqual(studentSearchVariants("алёна"), ["алена", "fk`yf"]);
+  assert.deepEqual(studentSearchVariants("алёна"), ["алена", "fk`yf", "alena"]);
   // «fyz» — это «аня», набранная в английской раскладке.
   assert.ok(studentSearchVariants("fyz").includes("аня"));
   // «фттф» — логин «anna», набранный в русской раскладке.
@@ -150,6 +150,15 @@ test("studentSearchVariants: ё как е и набор в другой раск
   assert.ok(studentSearchVariants("ыегвуте1").includes("student1"));
   // Слово, которое не переводится целиком, остаётся как есть.
   assert.deepEqual(studentSearchVariants("!!"), ["!!"]);
+});
+
+test("studentSearchVariants: транслитерация латиница ↔ кириллица", () => {
+  assert.ok(studentSearchVariants("smirnov").includes("смирнов"));
+  assert.ok(studentSearchVariants("Smirnova").includes("смирнова"));
+  // Кириллица → латиница: найдётся логин «petrov.ivan».
+  assert.ok(studentSearchVariants("Петров").includes("petrov"));
+  // Логин с точкой и цифрами — не слово, транслитерации нет.
+  assert.deepEqual(studentSearchVariants("ilya.p2"), ["ilya.p2", "шднфюз2"]);
 });
 
 test("likeContainsPattern экранирует спецсимволы LIKE", () => {
@@ -208,25 +217,34 @@ test("matchesUserSearch: каждое слово — в имени или лог
   assert.equal(matchesUserSearch(anna, "анна петрова"), false);
 });
 
+test("matchesUserSearch: транслит — «smirnov» находит «Смирнову», «петров» — логин petrov.ivan", () => {
+  assert.equal(matchesUserSearch({ name: "Мария Смирнова", email: "maria.s" }, "smirnov"), true);
+  assert.equal(matchesUserSearch({ name: "Ivan P.", email: "petrov.ivan" }, "петров"), true);
+  assert.equal(matchesUserSearch({ name: "Ivan P.", email: "petrov.ivan" }, "сидоров"), false);
+});
+
 test("matchesStudentListFilters: активность за 7 / 14 дней и ДЗ в работе", () => {
   const now = Date.parse("2026-12-08T12:00:00Z");
   const day = 24 * 60 * 60 * 1000;
-  const recent = { lastActiveAt: now - 2 * day, homeworkDeadlines: [new Date(now + day).toISOString()] };
-  const idle = { lastActiveAt: now - 20 * day, homeworkDeadlines: [new Date(now - day).toISOString(), null] };
-  const never = { lastActiveAt: null, homeworkDeadlines: [] };
+  const recent = { lastActiveAt: now - 2 * day, openHomeworkDueAt: new Date(now + day).toISOString() };
+  const idle = { lastActiveAt: now - 20 * day, openHomeworkDueAt: null };
+  const never = { lastActiveAt: null, openHomeworkDueAt: null };
 
   assert.equal(matchesStudentListFilters(recent, { activity: "active", homework: null }, now), true);
   assert.equal(matchesStudentListFilters(idle, { activity: "active", homework: null }, now), false);
   assert.equal(matchesStudentListFilters(idle, { activity: "inactive", homework: null }, now), true);
   assert.equal(matchesStudentListFilters(never, { activity: "inactive", homework: null }, now), true);
   // 10 дней назад — ни «активен», ни «давно не занимался».
-  const middle = { lastActiveAt: now - 10 * day, homeworkDeadlines: [] };
+  const middle = { lastActiveAt: now - 10 * day, openHomeworkDueAt: null };
   assert.equal(matchesStudentListFilters(middle, { activity: "active", homework: null }, now), false);
   assert.equal(matchesStudentListFilters(middle, { activity: "inactive", homework: null }, now), false);
   assert.equal(matchesStudentListFilters(recent, { activity: null, homework: "has" }, now), true);
   assert.equal(matchesStudentListFilters(idle, { activity: null, homework: "has" }, now), false);
   assert.equal(matchesStudentListFilters(idle, { activity: null, homework: "none" }, now), true);
   assert.equal(matchesStudentListFilters(idle, null, now), true);
+  // A deadline already behind is not «в работе» (the facts are read at `now`).
+  const late = { lastActiveAt: null, openHomeworkDueAt: now - 1 };
+  assert.equal(matchesStudentListFilters(late, { activity: null, homework: "has" }, now), false);
 });
 
 test("compareStudentListRows: по имени (ru), затем id; «новые» — по дате создания", () => {

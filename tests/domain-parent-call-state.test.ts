@@ -8,6 +8,9 @@ import {
   PARENT_CALL_DUE_DAYS,
   PARENT_CALL_OVERDUE_DAYS,
   calendarDaysBetween,
+  parentCallDayBounds,
+  parentCallMomentFor,
+  resolveParentCallDate,
   resolveParentCallReminder,
   shouldCreateParentCallNotification
 } from "@/domain/parent-call-state";
@@ -184,4 +187,45 @@ test("уведомления: одно на «пора», плюс эскала�
     }),
     false
   );
+});
+
+test("parentCallDayBounds: от 60 дней назад до сегодня по часам устройства", () => {
+  assert.deepEqual(parentCallDayBounds(new Date(2026, 11, 9, 15, 30)), { min: "2026-10-10", max: "2026-12-09" });
+});
+
+test("parentCallMomentFor: сегодня, вчера и другая дата", () => {
+  const now = new Date(2026, 11, 9, 15, 30);
+
+  assert.equal(parentCallMomentFor("today", "", now), now);
+  assert.equal(parentCallMomentFor("yesterday", "", now)?.getTime(), new Date(2026, 11, 8, 15, 30).getTime());
+  assert.equal(parentCallMomentFor("custom", "2026-12-01", now)?.getTime(), new Date(2026, 11, 1, 12, 0).getTime());
+  // Сегодняшний день из поля — «сейчас», а не полдень (полдень мог бы оказаться в будущем).
+  assert.equal(parentCallMomentFor("custom", "2026-12-09", now), now);
+  assert.equal(parentCallMomentFor("custom", "", now), null);
+  assert.equal(parentCallMomentFor("custom", "2026-12-10", now), null);
+  assert.equal(parentCallMomentFor("custom", "2026-10-09", now), null);
+  assert.ok(parentCallMomentFor("custom", "2026-10-10", now));
+});
+
+test("resolveParentCallDate: без даты — сейчас, будущее и слишком старое отклоняются", () => {
+  const now = new Date(2026, 11, 9, 15, 30);
+
+  assert.deepEqual(resolveParentCallDate(undefined, now), { ok: true, calledAt: now });
+  assert.deepEqual(resolveParentCallDate("", now), { ok: true, calledAt: now });
+  assert.deepEqual(resolveParentCallDate(42, now), { ok: false, code: "invalid" });
+  assert.deepEqual(resolveParentCallDate("вчера", now), { ok: false, code: "invalid" });
+
+  const yesterday = new Date(2026, 11, 8, 15, 30);
+  assert.deepEqual(resolveParentCallDate(yesterday.toISOString(), now), { ok: true, calledAt: yesterday });
+
+  // Часы браузера на минуту впереди — это «сейчас», а не будущее.
+  const skewed = new Date(now.getTime() + 60_000);
+  assert.deepEqual(resolveParentCallDate(skewed.toISOString(), now), { ok: true, calledAt: now });
+
+  const tomorrow = new Date(2026, 11, 10, 15, 30);
+  assert.deepEqual(resolveParentCallDate(tomorrow.toISOString(), now), { ok: false, code: "future" });
+
+  const tooOld = new Date(2026, 9, 1, 12, 0);
+  assert.deepEqual(resolveParentCallDate(tooOld.toISOString(), now), { ok: false, code: "too_old" });
+  assert.equal(resolveParentCallDate(new Date(2026, 9, 10, 12, 0).toISOString(), now).ok, true);
 });

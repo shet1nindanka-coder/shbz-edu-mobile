@@ -102,7 +102,7 @@ export function DraftParticipantDetail({
             <NumberTile
               key={item.id}
               label={item.number}
-              // A solved number («решил сам», «исправил») cannot be assigned again: it will fail at issue time.
+              // A solved number («решено», «с ошибками») cannot be assigned again: it will fail at issue time.
               status={item.studentStatus}
               current={item.id === current?.id}
               onPress={() => onSelect(item)}

@@ -1,5 +1,5 @@
 // Pure decisions of the developer panel (docs/spec/07-developer-content.md §1.9 as changed by
-// 91-sync-developer C4–C6; the site's `/developer/panel`): header chips, the «Сейчас» and «Платформа» stat
+// 91-sync-developer C4–C6; the site's `/developer/panel`): the «Сейчас» and «Платформа» stat
 // blocks, the four real AI budgets, the service actions and the broadcast form. Dates are shown in the
 // device zone. No React, no RN — covered by tests/developer-panel-logic.test.ts.
 import type { AiBudgetKey, AiBudgetUsage, BroadcastRequest, DeveloperPanelStats, Locale, PanelAction } from '@/api/types';
@@ -11,8 +11,6 @@ import { format, intlLocaleOf, type Dictionary } from '@/lib/i18n';
 
 type DevPanelDict = Dictionary['planner']['devPanel'];
 
-/** Above this the storage chip turns yellow (512 MiB) — the site's `STORAGE_WARN_BYTES`. */
-export const STORAGE_WARN_BYTES = 512 * 1024 * 1024;
 /** Share of the daily limit from which a budget warns (the site's bar turns red at 80 %). */
 export const BUDGET_WARN_PERCENT = 80;
 
@@ -54,40 +52,6 @@ export function budgetRows(budgets: readonly AiBudgetUsage[] | undefined): Budge
     const state = budget.limit > 0 && budget.used >= budget.limit ? 'out' : percent >= BUDGET_WARN_PERCENT ? 'warn' : 'ok';
     return { key: budget.key, used: budget.used, limit: budget.limit, percent, state, resetAt: budget.resetAt };
   });
-}
-
-/** The busiest budget (the site's `mostLoadedAiBudget`): the first of the highest share. */
-export function busiestBudget(rows: readonly BudgetRow[]): BudgetRow | null {
-  let worst: BudgetRow | null = null;
-  for (const row of rows) if (!worst || row.percent > worst.percent) worst = row;
-  return worst;
-}
-
-// ───────────────────────────── header chips ─────────────────────────────
-
-export type PanelChip = { key: 'queue' | 'budget' | 'stale' | 'storage'; label: string; tone: 'green' | 'yellow' | 'muted' };
-
-/**
- * The chips next to the panel tabs, as the site's: the check queue (always green), the busiest AI budget
- * (yellow from 80 %), stale checks (only when there are any) and the storage (yellow above 512 MiB).
- */
-export function panelChips(stats: DeveloperPanelStats, budgets: readonly BudgetRow[], t: DevPanelDict, locale: Locale): PanelChip[] {
-  const chips: PanelChip[] = [{ key: 'queue', label: format(t.chipQueue, { n: stats.queueLength }), tone: 'green' }];
-  const busiest = busiestBudget(budgets);
-  if (busiest) {
-    chips.push({
-      key: 'budget',
-      label: format(t.chipBudget, { name: t.status.budgets[busiest.key].label, used: busiest.used, limit: busiest.limit }),
-      tone: busiest.percent >= BUDGET_WARN_PERCENT ? 'yellow' : 'green',
-    });
-  }
-  if (stats.staleChecks > 0) chips.push({ key: 'stale', label: format(t.chipStale, { n: stats.staleChecks }), tone: 'yellow' });
-  chips.push({
-    key: 'storage',
-    label: format(t.chipStorage, { size: formatFileSize(stats.filesSizeBytes, locale) }),
-    tone: stats.filesSizeBytes > STORAGE_WARN_BYTES ? 'yellow' : 'muted',
-  });
-  return chips;
 }
 
 // ───────────────────────────── status blocks ─────────────────────────────
@@ -178,13 +142,16 @@ export type PanelActionRow = {
   confirm: ActionConfirm | null;
 };
 
-/** The five service buttons in the site's order. */
+/** The seven service buttons in the site's order (the availability check and the Telegram test after the caches, 94 R24). */
 export const PANEL_ACTION_ROWS: readonly PanelActionRow[] = [
   { action: 'test-ai', label: 'testAi', hint: 'testAiHint', confirm: null },
   { action: 'run-retention', label: 'retention', hint: 'retentionHint', confirm: null },
   { action: 'reset-ai-budget', label: 'resetBudget', hint: 'resetBudgetHint', confirm: 'resetBudget' },
   { action: 'unfreeze-checks', label: 'unfreeze', hint: 'unfreezeHint', confirm: 'unfreeze' },
   { action: 'flush-caches', label: 'flush', hint: 'flushHint', confirm: null },
+  // SYNC-TODO(developer): the row icons (`activity`, `send`) and the result texts (93-sync-developer §3.3).
+  { action: 'check-availability', label: 'checkAvailability', hint: 'checkAvailabilityHint', confirm: null },
+  { action: 'test-telegram', label: 'testTelegram', hint: 'testTelegramHint', confirm: null },
 ];
 
 // ───────────────────────────── broadcast ─────────────────────────────

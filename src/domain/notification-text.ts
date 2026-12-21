@@ -1,8 +1,10 @@
 // Ported 1:1 from the site (lib/notification-text.ts) — only the imports differ. [MOBILE] Dates inside a
 // text are formatted with the dates.ts tables in a `DisplayZone` (the reader's device zone by default)
 // instead of `Intl` with an IANA zone name.
-import { DEFAULT_LOCALE, format, type Locale } from "@/lib/i18n";
+import { DEFAULT_LOCALE, format, intlLocaleOf, plural, type Locale } from "@/lib/i18n";
+import { lessonDisplayTitle } from "@/domain/auto-title";
 import { formatInZone } from "@/domain/dates";
+import { compareHomeworkNumbers } from "@/domain/numbers";
 import { DEVICE_ZONE, type DisplayZone } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
 
@@ -26,6 +28,8 @@ export const NOTIFICATION_TYPES = {
   homeworkChecked: "homework-checked",
   parentCall: "parent_call_due",
   lessonCancelled: "lesson-cancelled",
+  lessonJoinDecided: "lesson-join-decided",
+  lessonScheduled: "lesson-scheduled",
   devErrors: "dev_errors",
   devBudgetWarn: "dev_ai_budget_warn",
   devBudgetOut: "dev_ai_budget_out",
@@ -51,6 +55,104 @@ function formatDeadline(value: unknown, locale: Locale, zone: DisplayZone) {
 
   // [MOBILE] `day numeric, month long, hour, minute` = the dates.ts style "dayMonthTime".
   return formatInZone(date, "dayMonthTime", locale, zone) ?? str(value);
+}
+
+/** Время занятия: день недели, дата и время — «среда, 10 декабря, 18:00». */
+function formatLessonTime(value: unknown, locale: Locale, zone: DisplayZone) {
+  const date = typeof value === "string" ? new Date(value) : null;
+
+  if (!date || Number.isNaN(date.getTime())) {
+    return str(value);
+  }
+
+  // [MOBILE] `weekday long, day numeric, month long, hour, minute` = the dates.ts style "weekdayDayMonthTime".
+  return formatInZone(date, "weekdayDayMonthTime", locale, zone) ?? str(value);
+}
+
+/**
+ * Название занятия в уведомлении: автоназвание (params.autoTitle) собирается на языке и в поясе
+ * читателя по предмету и времени занятия, своё название учителя — как есть (решение владельца
+ * 09.12.2026). Старые уведомления без autoTitle показывают сохранённое название.
+ */
+function lessonTitleParam(params: NotificationParams, locale: Locale, zone: DisplayZone) {
+  return lessonDisplayTitle(
+    {
+      title: str(params.title),
+      autoTitle: params.autoTitle === true,
+      subject: typeof params.subject === "string" ? params.subject : null,
+      startsAt: typeof params.startsAt === "string" ? params.startsAt : null
+    },
+    getDictionary(locale).lessonTitle,
+    locale,
+    zone
+  );
+}
+
+/**
+ * Коды номеров по их id одной строкой, по возрастанию, — для params уведомления о правке ДЗ
+ * («204, 205»). Неизвестные id пропускаются; ни одного — null.
+ */
+export function homeworkNumbersLabel(
+  ids: readonly string[],
+  numbers: readonly { id: string; number: string }[]
+): string | null {
+  const byId = new Map(numbers.map((entry) => [entry.id, entry.number]));
+  const found = ids.flatMap((id) => byId.get(id) ?? []).sort(compareHomeworkNumbers);
+
+  return found.length > 0 ? found.join(", ") : null;
+}
+
+type HomeworkNotificationCopy = ReturnType<typeof getDictionary>["notifications"]["homeworkAssigned"];
+
+/** Список кодов номеров из params («204, 205»); сколько их — по запятым. */
+function numberList(value: unknown): { text: string; count: number } | null {
+  const text = str(value).trim();
+
+  if (!text) {
+    return null;
+  }
+
+  return { text, count: text.split(",").filter((part) => part.trim()).length };
+}
+
+/**
+ * Текст правки выданного ДЗ: какие номера добавлены и убраны и срок — «Добавлен № 204 · убран
+ * № 112 · срок 12 декабря, 23:59». Пустые части не пишутся: «убрано: 0» ученику ничего не говорит
+ * (решение владельца 09.12.2026). Старые уведомления без кодов номеров — числами.
+ */
+function homeworkEditedBody(
+  params: NotificationParams,
+  t: HomeworkNotificationCopy,
+  locale: Locale,
+  zone: DisplayZone
+): string | null {
+  const parts: string[] = [];
+  const added = numberList(params.addedNumbers);
+  const removed = numberList(params.removedNumbers);
+
+  if (added) {
+    parts.push(format(added.count > 1 ? t.editedAddedMany : t.editedAddedOne, { numbers: added.text }));
+  } else if (num(params.added) > 0) {
+    parts.push(format(t.editedAddedCount, { n: num(params.added) }));
+  }
+
+  if (removed) {
+    parts.push(format(removed.count > 1 ? t.editedRemovedMany : t.editedRemovedOne, { numbers: removed.text }));
+  } else if (num(params.removed) > 0) {
+    parts.push(format(t.editedRemovedCount, { n: num(params.removed) }));
+  }
+
+  if (typeof params.deadlineAt === "string") {
+    parts.push(format(t.editedDeadline, { deadline: formatDeadline(params.deadlineAt, locale, zone) }));
+  }
+
+  if (parts.length === 0) {
+    return null;
+  }
+
+  const body = parts.join(" · ");
+
+  return body.charAt(0).toLocaleUpperCase(intlLocaleOf(locale)) + body.slice(1);
 }
 
 export function sanitizeNotificationParams(params: unknown): NotificationParams | null {
@@ -91,26 +193,43 @@ export function renderNotificationText(
   switch (type) {
     case NOTIFICATION_TYPES.lessonCancelled:
       return {
-        title: format(t.lessonCancelled.title, { title: str(params.title) }),
+        title: format(t.lessonCancelled.title, { title: lessonTitleParam(params, locale, zone) }),
         body: format(t.lessonCancelled.body, { date: formatDeadline(params.startsAt, locale, zone) })
       };
+    case NOTIFICATION_TYPES.lessonJoinDecided: {
+      // Ведущий решил по просьбе пустить на идущее открытое занятие.
+      const approved = params.decision === "approve";
+
+      return {
+        title: format(approved ? t.lessonJoinDecided.titleApproved : t.lessonJoinDecided.titleDeclined, {
+          title: lessonTitleParam(params, locale, zone)
+        }),
+        body: approved ? t.lessonJoinDecided.bodyApproved : t.lessonJoinDecided.bodyDeclined
+      };
+    }
+    case NOTIFICATION_TYPES.lessonScheduled: {
+      // Учитель назначил ученику урок или перенёс его время (variant: "moved").
+      const moved = params.variant === "moved";
+
+      return {
+        title: format(moved ? t.lessonScheduled.titleMoved : t.lessonScheduled.title, {
+          title: lessonTitleParam(params, locale, zone)
+        }),
+        body: format(moved ? t.lessonScheduled.bodyMoved : t.lessonScheduled.body, {
+          date: formatLessonTime(params.startsAt, locale, zone)
+        })
+      };
+    }
     case NOTIFICATION_TYPES.homeworkAssigned: {
       const topic = str(params.topic, t.homeworkAssigned.fallbackTopic);
 
       // Учитель изменил уже выданное ДЗ (правка ИИ по просьбе): что добавлено и что убрано.
       if (params.variant === "edited") {
         const editedTitle = num(params.topicCount) > 1 ? t.homeworkAssigned.titleEditedMany : t.homeworkAssigned.titleEdited;
-        const counts = { added: num(params.added), removed: num(params.removed) };
 
         return {
           title: format(editedTitle, { topic }),
-          body:
-            typeof params.deadlineAt === "string"
-              ? format(t.homeworkAssigned.bodyEdited, {
-                  ...counts,
-                  deadline: formatDeadline(params.deadlineAt, locale, zone)
-                })
-              : format(t.homeworkAssigned.bodyEditedNoDeadline, counts)
+          body: homeworkEditedBody(params, t.homeworkAssigned, locale, zone)
         };
       }
 
@@ -149,7 +268,11 @@ export function renderNotificationText(
       return {
         title: params.state === "overdue" ? t.parentCall.titleOverdue : t.parentCall.titleDue,
         body: params.hasReachedCall
-          ? format(t.parentCall.bodyReached, { name, days: num(params.days) })
+          ? format(t.parentCall.bodyReached, {
+              name,
+              // Напоминание приходит не раньше чем через 30 дней — «вчера» здесь не бывает.
+              ago: plural(locale, num(params.days), t.parentCall.daysAgoForms)
+            })
           : format(t.parentCall.bodyNoCalls, { name })
       };
     }
@@ -185,10 +308,11 @@ export function legacyNotificationTitle(title: string, locale: Locale = DEFAULT_
   const trimmed = title.trim();
 
   for (const [group, entries] of Object.entries(ru)) {
-    for (const [name, template] of Object.entries(entries)) {
-      if (!template.includes("{") && template === trimmed) {
-        const translated = (target as Record<string, Record<string, string>>)[group]?.[name];
-        return translated ?? title;
+    for (const [name, template] of Object.entries(entries as Record<string, unknown>)) {
+      // Формы по числу (массивы) заголовками не бывают.
+      if (typeof template === "string" && !template.includes("{") && template === trimmed) {
+        const translated = (target as unknown as Record<string, Record<string, unknown>>)[group]?.[name];
+        return typeof translated === "string" ? translated : title;
       }
     }
   }

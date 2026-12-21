@@ -13,7 +13,7 @@ import { useNavTarget } from '@/navigation';
 import { historyReferenceTarget } from '@/navigation/targets';
 import { useCurrentUser } from '@/providers';
 import { makeStyles } from '@/theme';
-import { BottomSheet, Button, Notice, Spinner, Text, TextButton } from '@/ui';
+import { BottomSheet, Button, Notice, Spinner, Text, TextButton, markNoEnter } from '@/ui';
 
 export type ProgressHistorySheetProps = {
   studentId: string;
@@ -209,3 +209,6 @@ const useStyles = makeStyles((t) => ({
   earlier: { alignSelf: 'flex-start' },
   loading: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingVertical: t.space.lg },
 }));
+
+// A sheet lives in its own window: the page entrance leaves it alone.
+markNoEnter(ProgressHistorySheet);

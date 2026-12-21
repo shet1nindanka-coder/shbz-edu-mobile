@@ -12,5 +12,10 @@ export type MathViewProps = {
   fontScale: number;
   /** Read by screen readers instead of the typeset formula: the raw TeX / text. */
   accessibilityLabel: string;
+  /**
+   * CSS variables over the theme's (`--mc-text`, `--mc-font-size`, `--mc-line-height`, …): a board text
+   * brings its own colour, size and the white sheet's danger colours.
+   */
+  vars?: Readonly<Record<string, string>>;
   testID?: string;
 };

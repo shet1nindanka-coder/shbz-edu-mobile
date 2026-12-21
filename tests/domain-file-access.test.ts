@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { UserRole } from "@/domain/enums";
-import { canAccessStoredFile, summarizeStoredFileAccess } from "@/domain/file-access";
+import { canAccessStoredFile, isPlausibleFileId, summarizeStoredFileAccess } from "@/domain/file-access";
 
 test("учитель видит файлы тем/банка и свои загрузки", () => {
   const teacher = { id: "teacher-1", role: UserRole.TEACHER };
@@ -150,4 +150,16 @@ test("файл ответов темы: учителю можно, ученик�
 
   assert.equal(canAccessStoredFile({ id: "teacher-1", role: UserRole.TEACHER }, answersFile), true);
   assert.equal(canAccessStoredFile({ id: "student-1", role: UserRole.STUDENT }, answersFile), false);
+});
+
+test("id файла из адреса: управляющие символы и слишком длинные строки отсекаются до базы", () => {
+  assert.equal(isPlausibleFileId("cmxfv08wh0007ihad18tcb9el"), true);
+  assert.equal(isPlausibleFileId("seed-theory-file_1"), true);
+  assert.equal(isPlausibleFileId("\u0000"), false);
+  assert.equal(isPlausibleFileId("abc\u0000def"), false);
+  assert.equal(isPlausibleFileId("abc\ndef"), false);
+  assert.equal(isPlausibleFileId("\u007f"), false);
+  assert.equal(isPlausibleFileId(""), false);
+  assert.equal(isPlausibleFileId("a".repeat(128)), true);
+  assert.equal(isPlausibleFileId("a".repeat(129)), false);
 });

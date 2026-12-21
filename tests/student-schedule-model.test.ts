@@ -50,6 +50,9 @@ function lesson(patch: Partial<ScheduleLessonDto> & { id: string }): ScheduleLes
     enrolled: false,
     lead: null,
     canOpenBoard: false,
+    otherTeacherNames: ["Анна Смирнова"],
+    studentNames: [],
+    topicTitles: [],
     ...patch,
   };
 }

@@ -86,7 +86,7 @@ describe("rules: roles and ownership", () => {
     assert.equal(guard.lesson(anna, "les_live", "LESSON").id, "les_live");
     // Игорь co-leads «les_live» and gets the same rights on the board.
     assert.equal(guard.lesson(igor, "les_live", "LESSON").id, "les_live");
-    assert.equal(throwsApi(() => guard.lesson(anna, "les_igor_1", "LESSON"), "lessonNotFound", 404).message, "Урок не найден.");
+    assert.equal(throwsApi(() => guard.lesson(anna, "les_igor_1", "LESSON"), "lessonNotFound", 404).message, "Занятие не найдено.");
     // An open lesson nobody leads is the developer's.
     throwsApi(() => guard.lesson(anna, "les_open_free", "LESSON"), "lessonNotFound", 404);
     assert.equal(guard.lesson(dev, "les_open_free", "LESSON").teacherId, null);
@@ -131,11 +131,12 @@ describe("rules: roles and ownership", () => {
     const mock = await ready();
     const { q } = mock.ctx;
     // Every staff member sees every student; favourites are a default scope, not a right.
-    assert.equal(q.visibleStudents(user(mock, "usr_dev")).length, 10);
-    assert.equal(q.visibleStudents(user(mock, "usr_olga")).length, 10);
+    assert.equal(q.visibleStudents(user(mock, "usr_dev")).length, 14);
+    assert.equal(q.visibleStudents(user(mock, "usr_olga")).length, 14);
     assert.equal(q.visibleStudents(user(mock, "usr_ilya")).length, 0);
     assert.deepEqual([...q.favoriteIds("usr_anna")].sort(), ["usr_artem", "usr_dasha", "usr_ilya", "usr_kirill", "usr_maria", "usr_polina", "usr_timur"]);
-    assert.deepEqual([...q.favoriteIds("usr_igor")].sort(), ["usr_egor", "usr_sofia"]);
+    assert.deepEqual([...q.favoriteIds("usr_igor")].sort(), ["usr_egor", "usr_sofia", "usr_vera"]);
+    assert.deepEqual([...q.favoriteIds("usr_dev")].sort(), ["usr_kirill", "usr_nikita"]);
     assert.equal(q.favoriteIds("usr_olga").size, 0);
     assert.deepEqual(q.topicsOrdered().map((topic) => topic.id), ["top_linear", "top_quadratic", "top_derivative", "top_log", "top_systems", "top_empty", "top_word"]);
     assert.deepEqual(q.numbersOfTopic("top_log").map((number) => number.number).slice(0, 3), ["010203", "010204", "010205"]);
@@ -184,7 +185,7 @@ describe("rules: progress writing", () => {
     const rows = mock.store.auditLogs.all().slice(journal);
     assert.equal(rows.length, 3);
     assert.ok(rows.every((row) => row.action === "progress.status" && row.category === "DATA" && row.actorId === "usr_anna"));
-    assert.equal(rows[0]!.summary, "Отметка учителя: Без отметки → Решил. Статус изменён");
+    assert.equal(rows[0]!.summary, "Отметка учителя: Без отметки → Решено. Статус изменён");
   });
 
   it("appends an event also when a homework check writes nothing", async () => {
@@ -308,7 +309,8 @@ describe("rules: homework issue (90-addendum-6 §6.1)", () => {
     assert.equal(created.length, 1);
     assert.equal(created[0]!.type, "homework-assigned");
     assert.deepEqual(created[0]!.params, { variant: "assigned", topic: "Линейные уравнения", topicCount: 1, numbers: "118, 120", count: 2, deadlineAt: deadline });
-    assert.equal(created[0]!.href, "/student/homeworks");
+    // The bell opens the homework card (93-sync-shell §3.6.4).
+    assert.equal(created[0]!.href, `/student/homeworks/${result.assignmentId}`);
     assert.equal(created[0]!.title, "Учитель выдал ДЗ по теме «Линейные уравнения»");
 
     await Promise.resolve();
@@ -437,7 +439,7 @@ describe("rules: lazy lesson finalisation", () => {
     assert.deepEqual([auto[0]!.actorId, auto[0]!.actorName, auto[0]!.actorRole], [null, null, null]);
     const statusRows = mock.store.auditLogs.all().slice(journal).filter((row) => row.action === "progress.status");
     assert.ok(statusRows.length > 0);
-    assert.ok(statusRows.every((row) => row.actorName === "Автозавершение урока" && row.actorId === null));
+    assert.ok(statusRows.every((row) => row.actorName === "Автозавершение занятия" && row.actorId === null));
 
     await Promise.resolve();
     await Promise.resolve();

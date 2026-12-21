@@ -1,6 +1,7 @@
 // Camera and photo-library pickers for solution photos (docs/spec/03-student-homework-lesson.md §7 Q1,
-// 90-addendum-5 A.6 item 9). The result is ready for `uploadHomeworkPhotos` / `submitLessonItem`: JPEG,
-// long side ≤ 2400 px, a safe `.jpg` name, real size, already checked with the site's upload rules.
+// 90-addendum-5 A.6 item 9) and for the lesson board (94 R20). The result is ready for `uploadHomeworkPhotos`
+// / `submitLessonItem` / `board.uploadImage`: JPEG, long side ≤ 2560 px (the board: 1600, on white), a safe
+// `.jpg` name, real size, already checked with the site's upload rules.
 // expo-image-picker and expo-image-manipulator both have web implementations (a file input and a
 // canvas), so this module runs unchanged on web.
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
@@ -12,14 +13,16 @@ import { MAX_UPLOAD_SIZE_BYTES, UploadValidationError, validateUploadMetadata } 
 import { getDictionary } from '@/i18n/get-dictionary';
 import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n/locale';
 
+import { encodeOnWhite } from './encode-on-white';
 import { getLocalFileSize } from './file-size';
 import {
   clampSelectionLimit,
   normalisedPhotoName,
   pickerExitRemainingMs,
-  PHOTO_JPEG_QUALITY,
   PHOTO_MIME_TYPE,
   planPhotoResize,
+  resolvePhotoEncoding,
+  type PhotoEncoding,
 } from './photo-rules';
 import type { PickOptions, PickResult } from './pick-result';
 
@@ -42,18 +45,25 @@ async function afterPickerExit<T>(resolvedAt: number, result: T): Promise<T> {
 }
 
 /** Re-encodes one picked asset to a bounded JPEG and describes it as an upload. */
-async function normalisePhoto(asset: ImagePicker.ImagePickerAsset, stamp: number, index: number): Promise<PhotoUpload> {
+async function normalisePhoto(
+  asset: ImagePicker.ImagePickerAsset,
+  stamp: number,
+  index: number,
+  encoding: PhotoEncoding,
+): Promise<PhotoUpload> {
   const context = ImageManipulator.manipulate(asset.uri);
-  const resize = planPhotoResize(asset.width, asset.height);
+  const resize = planPhotoResize(asset.width, asset.height, encoding.maxSide);
   if (resize) context.resize(resize);
   const image = await context.renderAsync();
   try {
-    const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: PHOTO_JPEG_QUALITY });
+    const uri = encoding.flattenOnWhite
+      ? await encodeOnWhite(image, encoding.jpegQuality)
+      : (await image.saveAsync({ format: SaveFormat.JPEG, compress: encoding.jpegQuality })).uri;
     return {
-      uri: saved.uri,
+      uri,
       name: normalisedPhotoName(asset.fileName, stamp, index),
       mimeType: PHOTO_MIME_TYPE,
-      size: await getLocalFileSize(saved.uri),
+      size: await getLocalFileSize(uri),
     };
   } finally {
     // Shared native objects hold the decoded bitmap; free them as soon as the file is written.
@@ -65,6 +75,7 @@ async function normalisePhoto(asset: ImagePicker.ImagePickerAsset, stamp: number
 async function preparePhotos(
   assets: ImagePicker.ImagePickerAsset[],
   locale: Locale,
+  encoding: PhotoEncoding,
 ): Promise<PickResult<PhotoUpload>> {
   const stamp = Date.now();
   let photos: PhotoUpload[];
@@ -72,7 +83,7 @@ async function preparePhotos(
     photos = [];
     // One at a time: decoding several 12 MP bitmaps in parallel is how a phone runs out of memory.
     for (let index = 0; index < assets.length; index += 1) {
-      photos.push(await normalisePhoto(assets[index], stamp, index));
+      photos.push(await normalisePhoto(assets[index], stamp, index, encoding));
     }
   } catch {
     return { status: 'failed' };
@@ -115,7 +126,7 @@ export async function pickFromCamera(options: PickOptions = {}): Promise<PickRes
   }
   const resolvedAt = Date.now();
   if (result.canceled) return afterPickerExit<PickResult<PhotoUpload>>(resolvedAt, { status: 'cancelled' });
-  return afterPickerExit(resolvedAt, await preparePhotos(result.assets.slice(0, 1), locale));
+  return afterPickerExit(resolvedAt, await preparePhotos(result.assets.slice(0, 1), locale, resolvePhotoEncoding(options)));
 }
 
 /**
@@ -154,7 +165,7 @@ export async function pickFromLibrary(options: PickFromLibraryOptions = {}): Pro
   if (result.canceled) return afterPickerExit<PickResult<PhotoUpload>>(resolvedAt, { status: 'cancelled' });
   // The web file input and some Android pickers ignore the selection limit.
   const assets = limit > 0 ? result.assets.slice(0, limit) : result.assets;
-  const prepared = await preparePhotos(assets, locale);
+  const prepared = await preparePhotos(assets, locale, resolvePhotoEncoding(options));
   // The caller tells the user about the photos left out instead of dropping them silently.
   const dropped = result.assets.length - assets.length;
   return afterPickerExit(resolvedAt, prepared.status === 'picked' && dropped > 0 ? { ...prepared, dropped } : prepared);

@@ -43,3 +43,32 @@ export function homeworkDeadlineState(
 
   return { tone: offset <= HOMEWORK_DEADLINE_SOON_DAYS ? "soon" : "later", days: Math.max(0, offset) };
 }
+
+/** С какого числа дней срок у ученика подсвечивается цветом предупреждения (решение владельца 09.12.2026). */
+export const HOMEWORK_DAYS_LEFT_URGENT = 1;
+
+export type HomeworkDaysLeft = {
+  /** Сколько календарных дней до срока в поясе пользователя: 0 — срок сегодня. */
+  days: number;
+  /** Остался день или меньше — цвет предупреждения. */
+  urgent: boolean;
+};
+
+/**
+ * «· осталось N дней» рядом со сроком ДЗ у ученика. Выполненному и просроченному ДЗ отсчёт не
+ * нужен (у просроченного своя плашка) — null.
+ */
+export function homeworkDaysLeft(
+  deadlineAt: Date,
+  now: Date,
+  zone: DisplayZone,
+  isCompleted: boolean
+): HomeworkDaysLeft | null {
+  const state = homeworkDeadlineState(deadlineAt, now, zone, isCompleted);
+
+  if (state.tone === "done" || state.tone === "overdue") {
+    return null;
+  }
+
+  return { days: state.days, urgent: state.days <= HOMEWORK_DAYS_LEFT_URGENT };
+}

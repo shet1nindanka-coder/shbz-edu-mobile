@@ -6,6 +6,7 @@
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/locale";
 
 import { accounts } from "./accounts";
+import { board } from "./board";
 import { calls } from "./calls";
 import { common } from "./common";
 import { content } from "./content";
@@ -17,7 +18,7 @@ import { student } from "./student";
 import { studentWork } from "./student-work";
 import { teacher } from "./teacher";
 
-const areas = { common, shell, student, studentWork, teacher, accounts, planner, calls, stats, content, developer };
+const areas = { common, shell, student, studentWork, teacher, accounts, planner, calls, stats, content, developer, board };
 
 type Areas = typeof areas;
 

@@ -97,7 +97,8 @@ const EXTRA_SECTION_PATHS: Readonly<Partial<Record<ScreenId, readonly string[]>>
   // Segments of one section keep its dock item lit (92 §4).
   "planner.lessons": ["/teacher/homework-plans", "/developer/homework-plans"],
   "teacher.students": ["/teacher/calls"],
-  "developer.accounts": ["/developer/calls"],
+  // The developer opens the student card from «аккаунты» (94 R4): that item stays lit.
+  "developer.accounts": ["/developer/calls", "/developer/students"],
 };
 
 function pathMatches(pathname: string, prefix: string, exact: boolean): boolean {

@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { getDictionary } from "@/i18n/get-dictionary";
-import { planErrorText, planErrorValue } from "@/domain/plan-error";
+import { planErrorText, planErrorValue, planSelectionCounts } from "@/domain/plan-error";
 
 const en = getDictionary("en").planner.planErrors;
 const ru = getDictionary("ru").planner.planErrors;
@@ -26,4 +26,22 @@ test("planErrorText: старые русские строки узнаются �
 test("planErrorText: неизвестная строка и неизвестный код остаются как есть", () => {
   assert.equal(planErrorText("Что-то своё", en), "Что-то своё");
   assert.equal(planErrorText("plan-error:unknown", en), "plan-error:unknown");
+});
+
+test("planSelectionCounts: участник с ошибкой подбора не считается ждущим", () => {
+  const at = new Date("2026-12-09T10:00:00Z");
+
+  assert.deepEqual(planSelectionCounts([{ planGeneratedAt: null, planError: planErrorValue("noCandidates") }]), {
+    readyCount: 0,
+    failedCount: 1,
+    pendingCount: 0
+  });
+  assert.deepEqual(
+    planSelectionCounts([
+      { planGeneratedAt: at, planError: null },
+      { planGeneratedAt: null, planError: null },
+      { planGeneratedAt: null, planError: planErrorValue("failed") }
+    ]),
+    { readyCount: 1, failedCount: 1, pendingCount: 1 }
+  );
 });

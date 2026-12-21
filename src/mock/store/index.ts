@@ -1,14 +1,18 @@
 /** The mock store: tables, schema, persistence and delete cascades. */
 export { MockConstraintError, Table } from "./table";
 export type { RowWithId, TableSchema } from "./table";
-export { MockStore } from "./store";
+export { MOCK_SINGLETON_NAMES, MockStore } from "./store";
 export type { MockDirtyKey, MockSingletonName } from "./store";
-export { MOCK_STORE_VERSION, MOCK_TABLE_NAMES, TABLE_SCHEMAS } from "./schema";
+export { MOCK_STORE_VERSION, MOCK_TABLE_NAMES, TABLE_SCHEMAS, defaultMockMonitor } from "./schema";
 export type {
   LimiterBucket,
+  MockAvailabilityCheck,
+  MockBoard,
+  MockBoardItem,
   MockJob,
   MockJobKind,
   MockMeta,
+  MockMonitor,
   MockPlanScript,
   MockPlanScriptOutcome,
   MockRowScript,

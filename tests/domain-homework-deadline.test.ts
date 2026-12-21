@@ -4,7 +4,7 @@
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { homeworkDeadlineState } from "@/domain/homework-deadline";
+import { homeworkDaysLeft, homeworkDeadlineState } from "@/domain/homework-deadline";
 import { fixedOffsetZone } from "@/domain/time-zone";
 
 const MSK = fixedOffsetZone(180);
@@ -38,4 +38,15 @@ test("дни считаются в поясе пользователя", () => {
   const deadline = new Date("2026-12-02T22:30:00Z");
   assert.equal(homeworkDeadlineState(deadline, now, MSK, false).days, 1);
   assert.equal(homeworkDeadlineState(deadline, now, fixedOffsetZone(-480), false).days, 0);
+});
+
+test("ученику: осталось дней — у выполненного и просроченного отсчёта нет", () => {
+  assert.equal(homeworkDaysLeft(new Date("2026-12-05T09:00:00Z"), now, MSK, true), null);
+  assert.equal(homeworkDaysLeft(new Date("2026-12-01T09:00:00Z"), now, MSK, false), null);
+});
+
+test("ученику: день и меньше — предупреждение, дальше — обычный цвет", () => {
+  assert.deepEqual(homeworkDaysLeft(new Date("2026-12-02T20:00:00Z"), now, MSK, false), { days: 0, urgent: true });
+  assert.deepEqual(homeworkDaysLeft(new Date("2026-12-03T20:00:00Z"), now, MSK, false), { days: 1, urgent: true });
+  assert.deepEqual(homeworkDaysLeft(new Date("2026-12-04T20:00:00Z"), now, MSK, false), { days: 2, urgent: false });
 });

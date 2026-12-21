@@ -134,3 +134,31 @@ export function generatePasswordFromName(fullName: string, randomInt: RandomIntS
 
   return `${capitalized}-${randomSyllables(2, randomInt)}${randomDigits(TAIL_DIGITS, randomInt)}`;
 }
+
+/**
+ * Случайная часть пароля отдельно от фамилии — для формы, где пароль виден по мере набора имени
+ * (решение владельца 09.12.2026): хвост выбирается один раз, а фамилия в начале меняется с каждой
+ * буквой. Стойкость та же, что у generatePasswordFromName: 2 слога × 4 цифры.
+ */
+export type PasswordSeed = { syllables: string; digits: string; word: string };
+
+export function createPasswordSeed(randomInt: RandomIntSource = cryptoRandomInt): PasswordSeed {
+  return {
+    syllables: randomSyllables(2, randomInt),
+    digits: randomDigits(TAIL_DIGITS, randomInt),
+    word: randomSyllables(3, randomInt)
+  };
+}
+
+/** «Смирнова» + хвост → «Smirnova-beku4725»; без латинской фамилии — «Bekuma-4725» из той же случайной части. */
+export function passwordFromSeed(fullName: string, seed: PasswordSeed): string {
+  const words = fullName.trim().split(/\s+/).filter(Boolean);
+  const surname = words.length > 0 ? words[words.length - 1]! : "";
+  const latin = transliterateRuToLatin(surname).slice(0, 16);
+
+  if (latin.length < 3) {
+    return `${seed.word.charAt(0).toUpperCase()}${seed.word.slice(1)}-${seed.digits}`;
+  }
+
+  return `${latin.charAt(0).toUpperCase()}${latin.slice(1)}-${seed.syllables}${seed.digits}`;
+}

@@ -20,7 +20,10 @@ export type StudentStreak = {
   currentStreak: number;
   bestStreak: number;
   solvedToday: number;
+  /** Решено и с ошибками за 7 дней вместе. */
   solvedThisWeek: number;
+  /** Из них с ошибками (жёлтые) — «решено N, с ошибками M» на главной. */
+  mistakesThisWeek: number;
   activeDaysThisWeek: number;
   dailyActivity: {
     date: string;
@@ -69,6 +72,7 @@ export function buildStudentStreak(entries: TimelineEntry[], locale: Locale = "r
   // Last 7 days activity
   const last7 = sorted.slice(0, 7).reverse();
   const solvedThisWeek = last7.reduce((sum, e) => sum + e.closedCount, 0);
+  const mistakesThisWeek = last7.reduce((sum, e) => sum + (e.yellowCount ?? 0), 0);
   const activeDaysThisWeek = last7.filter((entry) => entry.closedCount > 0).length;
 
   const dailyActivity = last7.map((entry) => ({
@@ -82,6 +86,7 @@ export function buildStudentStreak(entries: TimelineEntry[], locale: Locale = "r
     bestStreak,
     solvedToday,
     solvedThisWeek,
+    mistakesThisWeek,
     activeDaysThisWeek,
     dailyActivity
   };
@@ -109,8 +114,9 @@ export function computeStudentStreak(
  * knows nothing about count 0 (it is all the screen can know), `solvedToday` is 0, and the weekly sums and
  * `currentStreak` follow the site's `buildStudentStreak` over the shifted days — a streak survives an empty
  * today only through yesterday, so it is kept on the next day when the cached day was active and is 0 two
- * days later. `bestStreak` stays. A response for `today` (fresh server data) or for a later day (a device
- * clock behind the server's) is returned unchanged.
+ * days later. `bestStreak` stays. The days carry no per-day mistakes count, so `mistakesThisWeek` is kept,
+ * capped by the new `solvedThisWeek` (never «с ошибками» more than «решено»). A response for `today` (fresh
+ * server data) or for a later day (a device clock behind the server's) is returned unchanged.
  */
 export function streakForDay(streak: StudentStreak, today: string): StudentStreak {
   const last = streak.dailyActivity.at(-1);
@@ -124,11 +130,13 @@ export function streakForDay(streak: StudentStreak, today: string): StudentStrea
     return { date, dayLabel: day?.dayLabel ?? "", count: day?.count ?? 0 };
   });
   const yesterday = addDaysToDayKey(today, -1);
+  const solvedThisWeek = dailyActivity.reduce((sum, day) => sum + day.count, 0);
   return {
     ...streak,
     currentStreak: last.date === yesterday && last.count > 0 ? streak.currentStreak : 0,
     solvedToday: 0,
-    solvedThisWeek: dailyActivity.reduce((sum, day) => sum + day.count, 0),
+    solvedThisWeek,
+    mistakesThisWeek: Math.min(streak.mistakesThisWeek, solvedThisWeek),
     activeDaysThisWeek: dailyActivity.filter((day) => day.count > 0).length,
     dailyActivity,
   };

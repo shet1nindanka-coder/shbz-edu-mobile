@@ -1,0 +1,142 @@
+import { FlashList } from '@shopify/flash-list';
+import { useQuery } from '@tanstack/react-query';
+import { useMemo, useState, type ReactNode } from 'react';
+import { View } from 'react-native';
+
+import { qk, useApi } from '@/api';
+import { NumberSelectCard } from '@/components/number-select-card';
+import { useI18n } from '@/i18n';
+import { makeStyles, useTheme } from '@/theme';
+import { EmptyState, Select } from '@/ui';
+
+import { countSelectedInTopic, numberFootnote, pickerStatement, topicOptionLabel, type PickerNumber, type PickerTopic } from './logic';
+
+export type LessonNumberPickerProps = {
+  topics: readonly PickerTopic[];
+  /** Selected `homeworkNumberId`s, across all topics, in the order they were picked. */
+  selectedIds: readonly string[];
+  onToggle: (numberId: string) => void;
+  /** Nodes above the topic select (the screen's banners) — part of the list, so they scroll with it. */
+  header?: ReactNode;
+  /**
+   * `list` (default): the picker owns a FlashList that fills its parent — a `Screen` with `scroll={false}`
+   * and `padded={false}`; the list keeps the screen's gutter. `inline`: a plain grid inside the parent's own
+   * scroll view (a `BottomSheet`), no inset of its own.
+   */
+  layout?: 'list' | 'inline';
+  /** Cards cannot be toggled now (a request is in flight). */
+  disabled?: boolean;
+  /** Prefix of every test id: `-topic`, `-list`, `-empty`, `-number-{N}`. */
+  testID: string;
+};
+
+/**
+ * The one number picker of the platform (the site's `LessonNumberPicker`; owner 17.12.2026: «выбор номеров —
+ * сеткой карточек с условиями везде»; 94 R18): a topic select whose options say how many numbers each topic
+ * has and how many are picked, and the grid of `NumberSelectCard`s of the chosen topic — number, the
+ * student's status (none for the bank), the statement (a skeleton while it loads), the footnote «Уже был на
+ * занятии» / «уже в ДЗ до …». The selection survives a topic change. Statements come with the first topic;
+ * the others are read once, when chosen, and a failed read leaves the cards selectable without them.
+ * Used by the lesson composer, the lesson board's «+ Добавить номер» and the student card's «Занятия».
+ */
+export function LessonNumberPicker({ topics, selectedIds, onToggle, header, layout = 'list', disabled = false, testID }: LessonNumberPickerProps) {
+  const styles = useStyles();
+  const theme = useTheme();
+  const api = useApi();
+  const { dict, m, locale, zone } = useI18n();
+  const t = dict.planner.lessonCompose;
+  const [topicId, setTopicId] = useState<string | null>(topics[0]?.id ?? null);
+  const topic = topics.find((entry) => entry.id === topicId) ?? topics[0] ?? null;
+
+  const needsStatements = topic !== null && !topic.conditionsLoaded;
+  const statements = useQuery({
+    queryKey: qk('content', 'getTopicConditions', topic?.id ?? ''),
+    queryFn: () => api.content.getTopicConditions(topic?.id ?? ''),
+    enabled: needsStatements,
+    // A failed read is not an error state (`{}` below): one try, no retry loop.
+    retry: false,
+  });
+  const fetched = statements.isError ? {} : statements.data;
+
+  const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const topicOptions = useMemo(
+    () =>
+      topics.map((entry) => ({
+        value: entry.id,
+        label: topicOptionLabel(entry, countSelectedInTopic(entry, selected), t, locale),
+      })),
+    [topics, selected, t, locale],
+  );
+
+  const select = (
+    <Select
+      accessibilityLabel={dict.planner.common.topic}
+      sheetTitle={dict.planner.common.topic}
+      options={topicOptions}
+      value={topic?.id ?? null}
+      onChange={setTopicId}
+      placeholder={dict.planner.common.topic}
+      closeLabel={m.common.actions.close}
+      testID={`${testID}-topic`}
+    />
+  );
+
+  const card = (number: PickerNumber) =>
+    topic ? (
+      <NumberSelectCard
+        number={number.number}
+        status={number.status}
+        selected={selected.has(number.id)}
+        conditionLatex={pickerStatement(topic, number, fetched)}
+        footnote={numberFootnote(number, t, locale, zone)}
+        disabled={disabled}
+        onToggle={() => onToggle(number.id)}
+        testID={`${testID}-number-${number.number}`}
+      />
+    ) : null;
+  const empty = <EmptyState title={dict.topics.viewNumbers.emptyTitle} testID={`${testID}-empty`} />;
+  const numbers = topic?.numbers ?? [];
+
+  if (layout === 'inline') {
+    return (
+      <View style={styles.inline} testID={`${testID}-list`}>
+        {header}
+        {topics.length > 0 ? select : null}
+        {numbers.length === 0 ? empty : numbers.map((number) => <View key={number.id}>{card(number)}</View>)}
+      </View>
+    );
+  }
+
+  const columns = theme.tablet ? 2 : 1;
+  return (
+    <FlashList
+      // A new column count is a new layout: remount instead of reflowing the recycled cells.
+      key={columns}
+      data={numbers}
+      numColumns={columns}
+      keyExtractor={(number) => number.id}
+      renderItem={({ item }) => <View style={styles.item}>{card(item)}</View>}
+      // The selection and the lazily read statements live outside the rows.
+      extraData={[selected, fetched, topic?.id, disabled]}
+      ListHeaderComponent={
+        <View style={styles.header}>
+          {header}
+          {topics.length > 0 ? select : null}
+        </View>
+      }
+      ListEmptyComponent={empty}
+      contentContainerStyle={styles.listContent}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+      testID={`${testID}-list`}
+    />
+  );
+}
+
+const useStyles = makeStyles((t) => ({
+  inline: { gap: t.space.block },
+  // Half of the gap between two columns sits on each side of a cell, so the list is inset by the rest.
+  listContent: { paddingHorizontal: t.space.gutter - t.space.xxs, paddingBottom: t.space.lg },
+  header: { gap: t.space.block, paddingBottom: t.space.block, paddingHorizontal: t.space.xxs },
+  item: { flex: 1, paddingBottom: t.space.block, paddingHorizontal: t.space.xxs },
+}));

@@ -181,8 +181,8 @@ describe("statuses: semantic meta and labels", () => {
     const ru = getDictionary("ru");
     const en = getDictionary("en");
 
-    assert.equal(homeworkStatusLabel("GREEN", ru), "Решен с первого раза");
-    assert.equal(homeworkStatusLabel("RED", en), "Needs the teacher's help");
+    assert.equal(homeworkStatusLabel("GREEN", ru), "решено");
+    assert.equal(homeworkStatusLabel("RED", en), "not solved");
     assert.equal(homeworkStatusLabel(null, ru), "Не отмечено");
   });
 
@@ -236,9 +236,10 @@ describe("timeline entries and streak from status rows (Moscow days)", () => {
     );
     const byDate = new Map(entries.map((entry) => [entry.date, entry]));
 
-    assert.deepEqual(byDate.get("2026-11-16"), { date: "2026-11-16", closedCount: 2, redCount: 0 });
-    assert.deepEqual(byDate.get("2026-11-15"), { date: "2026-11-15", closedCount: 0, redCount: 1 });
-    assert.deepEqual(byDate.get("2026-11-14"), { date: "2026-11-14", closedCount: 2, redCount: 0 });
+    // YELLOW counts as closed and also as «с ошибками» (`yellowCount`, site 09.12.2026).
+    assert.deepEqual(byDate.get("2026-11-16"), { date: "2026-11-16", closedCount: 2, yellowCount: 1, redCount: 0 });
+    assert.deepEqual(byDate.get("2026-11-15"), { date: "2026-11-15", closedCount: 0, yellowCount: 0, redCount: 1 });
+    assert.deepEqual(byDate.get("2026-11-14"), { date: "2026-11-14", closedCount: 2, yellowCount: 0, redCount: 0 });
     assert.equal(entries.reduce((sum, entry) => sum + entry.closedCount + entry.redCount, 0), 5);
   });
 
@@ -289,9 +290,9 @@ describe("timeline entries and streak from status rows (Moscow days)", () => {
       const entries = buildProgressTimelineEntries(rows, 3, justAfterMidnight);
 
       assert.deepEqual(entries, [
-        { date: "2026-11-15", closedCount: 0, redCount: 0 },
-        { date: "2026-11-16", closedCount: 1, redCount: 0 },
-        { date: "2026-11-17", closedCount: 1, redCount: 0 }
+        { date: "2026-11-15", closedCount: 0, yellowCount: 0, redCount: 0 },
+        { date: "2026-11-16", closedCount: 1, yellowCount: 0, redCount: 0 },
+        { date: "2026-11-17", closedCount: 1, yellowCount: 0, redCount: 0 }
       ], zone);
 
       const streak = computeStudentStreak(rows, justAfterMidnight);

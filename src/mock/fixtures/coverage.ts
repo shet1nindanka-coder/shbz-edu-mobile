@@ -15,7 +15,11 @@ import { deriveLessonStatus } from "@/domain/lesson-status";
 import { DAY_MS, calendarDaysBetweenMsk, isSameMskDay } from "@/domain/moscow-time";
 import { resolveParentCallReminder } from "@/domain/parent-call-state";
 import { classifySolutionCheckError } from "@/domain/solution-check-error-text";
+import { countLiveLessons } from "@/domain/developer-stats";
+import { guessNameGender } from "@/domain/person-name";
+import { NEXT_LESSON_WINDOW_MS } from "@/domain/student-row-details";
 import { computeStudentStreak } from "@/domain/student-streak";
+import { whiteboardPhase } from "@/domain/whiteboard";
 
 import { MOCK_CLIENT_IP, PINNED_LOGIN, PINNED_PASSWORD_USER_ID, PINNED_REALTIME_USER_ID, type MockControls } from "../controls";
 import type { MockStore } from "../store/store";
@@ -129,6 +133,52 @@ function reminderOf(store: MockStore, studentId: string, now: number) {
 
 const fileOfTopic = (store: MockStore, topicId: string, kind: "theoryFileId" | "homeworkFileId" | "answersFileId") =>
   store.files.get(store.topics.get(topicId)?.[kind]);
+
+const ms = (value: string | null | undefined) => (value ? Date.parse(value) : Number.NaN);
+
+const daysBefore = (now: number, days: number) => now - days * DAY_MS;
+
+/**
+ * A student's activity as the site statistics count it (93-sync-developer §3.3): progress events except lesson
+ * ends, homework checks and photos, lesson submissions, being present at a lesson.
+ */
+function activityTimes(store: MockStore, studentId: string, now: number): number[] {
+  const times: number[] = [];
+  for (const event of store.progressEvents.by("studentId", studentId)) if (event.source !== "lesson_end") times.push(ms(event.createdAt));
+  for (const assignment of store.homeworks.by("studentId", studentId)) {
+    for (const check of store.homeworkChecks.by("assignmentId", assignment.id)) times.push(ms(check.createdAt));
+    for (const photo of store.homeworkPhotos.by("assignmentId", assignment.id)) times.push(ms(photo.createdAt));
+  }
+  for (const row of store.participants.by("studentId", studentId)) {
+    for (const item of store.lessonItems.by("participantId", row.id)) {
+      for (const submission of store.submissions.by("itemId", item.id)) times.push(ms(submission.submittedAt));
+    }
+    const startsAt = store.lessons.get(row.lessonId)?.startsAt;
+    if ((row.attendance === "PRESENT" || row.attendance === "LATE") && startsAt) times.push(ms(startsAt));
+  }
+  return times.filter((time) => time <= now);
+}
+
+function lastActiveAt(store: MockStore, studentId: string, now: number): number | null {
+  const times = activityTimes(store, studentId, now);
+  return times.length > 0 ? Math.max(...times) : null;
+}
+
+/** A lesson the statistics count as held: it has participants and is over. */
+const isHeld = (store: MockStore, row: Lesson, now: number) =>
+  row.kind === "LESSON" && store.participants.by("lessonId", row.id).length > 0 && deriveLessonStatus(row, now) === "FINISHED";
+
+/** Numbers of a student marked within `days` (by `statusChangedAt`), and the red ones among them. */
+function recentMarks(store: MockStore, studentId: string, now: number, days: number) {
+  const marked = store.statuses
+    .by("studentId", studentId)
+    .filter((row) => row.status !== null && row.statusChangedAt !== null && ms(row.statusChangedAt) > daysBefore(now, days) && ms(row.statusChangedAt) <= now);
+  return { marked: marked.length, red: marked.filter((row) => row.status === "RED").length };
+}
+
+const numberTopics = (store: MockStore, numberIds: readonly string[]) => new Set(numberIds.map((id) => store.numbers.get(id)?.topicId));
+
+const studentNotifications = (store: MockStore, userId: string, type: string) => store.notifications.by("userId", userId).filter((row) => row.type === type);
 
 // ───────────────────────────── the table ─────────────────────────────
 
@@ -418,11 +468,13 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
       const ilya = of(USER.ilya);
       return (
         ["homework-assigned", "homework-checked", "broadcast", "parent_call_due", "dev_errors", "dev_ai_budget_warn", "dev_ai_budget_out", "dev_stale_checks", "dev_storage"].every((type) => types.has(type)) &&
-        ilya.length === 11 &&
+        // 11 of 09 §2.11 + the four read lesson / gone-homework notices of the 93 sync.
+        ilya.length === 15 &&
         ilya.filter((row) => row.readAt === null).length === 5 &&
         ilya.some((row) => row.type === "broadcast" && row.params === null && row.href === null) &&
         ilya.some((row) => row.type === "homework-checked" && row.params === null) &&
-        of(USER.maria).length === 22 &&
+        // 22 of 09 §2.11 + the declined join request of the 93 sync.
+        of(USER.maria).length === 23 &&
         of(USER.maria).every((row) => row.readAt !== null) &&
         of(USER.anna).length === 0 &&
         of(USER.dev).filter((row) => row.readAt === null).length === 4 &&
@@ -514,7 +566,8 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
     requiredBy: ["09 §2.13", "91-sync-teacher-students §3.4"],
     fixtureIds: ["usr_igor", "usr_sofia", "usr_egor", "hw_sofia_1", "les_igor_1", "usr_orphan", "usr_timur"],
     check: (store) =>
-      store.favorites.by("teacherId", USER.igor).length === 2 &&
+      // Софья, Егор and Вера (93 sync: created by Игорь three days ago).
+      store.favorites.by("teacherId", USER.igor).length === 3 &&
       store.favorites.by("teacherId", USER.anna).length === 7 &&
       store.favorites.by("studentId", USER.orphan).length === 0 &&
       store.homeworks.get("hw_sofia_1")?.studentId === USER.sofia &&
@@ -879,18 +932,6 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
     },
   },
   {
-    key: "statistics.unattributed",
-    kind: "fixture",
-    requiredBy: ["06 §6", "90-addendum-6 §6.6"],
-    fixtureIds: ["usr_orphan", "hw_orphan_1", "usr_polina", "les_dev_demo", "les_orphan"],
-    check: (store) =>
-      store.homeworks.get("hw_orphan_1")?.studentId === USER.orphan &&
-      store.homeworks.get("hw_orphan_1")?.issuedById === null &&
-      store.parentCalls.filter((call) => call.teacherId === null).length === 1 &&
-      // Developer-led and leaderless individual lessons: «вне карточек» of the teacher statistics.
-      store.lessons.filter((row) => row.kind === "LESSON" && !row.isOpen && (row.teacherId === null || store.users.get(row.teacherId)?.role !== "TEACHER")).length === 2,
-  },
-  {
     key: "lesson.planParams.withoutOutputLocale.null",
     kind: "fixture",
     requiredBy: ["90-addendum-4 PP2"],
@@ -991,5 +1032,629 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
         !store.notifications.by("userId", USER.anna).some((row) => row.type === "parent_call_due")
       );
     },
+  },
+  // ───────────────────────────── site sync (93): teacher students §3.5 ─────────────────────────────
+  {
+    key: "teacherStudents.aboutWaiting.noWorkFacts",
+    kind: "fixture",
+    requiredBy: ["93-sync-teacher-students §3.5 (1)"],
+    fixtureIds: ["usr_nikita", "hw_nikita_1"],
+    check: (store, now) => {
+      const only = store.homeworks.by("studentId", USER.nikita);
+      return (
+        only.length === 1 &&
+        only[0].id === "hw_nikita_1" &&
+        ms(only[0].deadlineAt) > now &&
+        checksOf(store, "hw_nikita_1").length === 0 &&
+        store.homeworkPhotos.by("assignmentId", "hw_nikita_1").length === 0 &&
+        store.statuses.by("studentId", USER.nikita).every((row) => row.status === null) &&
+        store.participants.by("studentId", USER.nikita).length === 0
+      );
+    },
+  },
+  {
+    key: "teacherStudents.idle.nextLessonOrHomework",
+    kind: "fixture",
+    requiredBy: ["93-sync-teacher-students §3.5 (2)"],
+    fixtureIds: ["usr_vera", "les_igor_vera", "usr_nikita", "hw_nikita_1"],
+    check: (store, now) => {
+      const veraLesson = lesson(store, "les_igor_vera");
+      const start = ms(veraLesson.startsAt);
+      return (
+        store.progressEvents.by("studentId", USER.vera).length === 0 &&
+        participant(store, "les_igor_vera", USER.vera) !== undefined &&
+        veraLesson.kind === "LESSON" &&
+        start > now &&
+        start - now <= NEXT_LESSON_WINDOW_MS &&
+        calendarDaysBetweenMsk(now, start) === 3 &&
+        store.progressEvents.by("studentId", USER.nikita).length === 0 &&
+        store.participants.by("studentId", USER.nikita).length === 0 &&
+        !isCompleted(store, homework(store, "hw_nikita_1"))
+      );
+    },
+  },
+  {
+    key: "teacherStudents.row.nearestHomeworkSolved",
+    kind: "fixture",
+    requiredBy: ["93-sync-teacher-students §3.5 (3)"],
+    fixtureIds: ["usr_sasha", "hw_sasha_solved", "hw_sasha_open"],
+    check: (store, now) => {
+      const solved = homework(store, "hw_sasha_solved");
+      const open = homework(store, "hw_sasha_open");
+      return (
+        ms(solved.deadlineAt) > now &&
+        isCompleted(store, solved) &&
+        ms(open.deadlineAt) > ms(solved.deadlineAt) &&
+        !isCompleted(store, open) &&
+        store.homeworks.by("studentId", USER.sasha).length === 2
+      );
+    },
+  },
+  {
+    key: "teacherStudents.row.lastActiveGendered",
+    kind: "fixture",
+    requiredBy: ["93-sync-teacher-students §3.5 (4)"],
+    fixtureIds: ["usr_maria", "usr_sasha"],
+    check: (store, now) => {
+      const last = (studentId: string) => Math.max(...store.progressEvents.by("studentId", studentId).map((row) => ms(row.createdAt)));
+      return (
+        guessNameGender(store.users.get(USER.maria)!.name) === "female" &&
+        calendarDaysBetweenMsk(last(USER.maria), now) === 1 &&
+        guessNameGender(store.users.get(USER.sasha)!.name) === null &&
+        last(USER.sasha) <= now &&
+        calendarDaysBetweenMsk(last(USER.sasha), now) === 0
+      );
+    },
+  },
+  {
+    key: "teacherStudents.homework.issuerVariants",
+    kind: "fixture",
+    requiredBy: ["93-sync-teacher-students §3.5 (5)"],
+    fixtureIds: ["hw_sasha_open", "hw_sasha_solved", "hw_orphan_1", "usr_anna", "usr_igor"],
+    check: (store) =>
+      homework(store, "hw_sasha_open").issuedById === USER.anna &&
+      guessNameGender(store.users.get(USER.anna)!.name) === "female" &&
+      homework(store, "hw_sasha_solved").issuedById === USER.igor &&
+      homework(store, "hw_orphan_1").issuedById === null,
+  },
+  {
+    key: "teacherStudents.gallery.sentAfterDeadline",
+    kind: "fixture",
+    requiredBy: ["93-sync-teacher-students §3.5 (6)"],
+    fixtureIds: ["hw_maria_done2"],
+    check: (store) => {
+      const row = homework(store, "hw_maria_done2");
+      const checks = checksOf(store, row.id).filter((check) => check.status === "DONE");
+      return checks.some((check) => ms(check.createdAt) > ms(row.deadlineAt)) && checks.some((check) => ms(check.createdAt) <= ms(row.deadlineAt));
+    },
+  },
+  {
+    key: "teacherStudents.assignBoard.inActiveHomework",
+    kind: "fixture",
+    requiredBy: ["93-sync-teacher-students §3.5 (7)"],
+    fixtureIds: ["usr_ilya", "hw_ilya_soon", "num_121", "hw_ilya_overdue", "num_118"],
+    check: (store, now) => {
+      const homeworksWith = (label: string) =>
+        store.homeworkNumbers
+          .by("homeworkNumberId", numberId(label))
+          .map((link) => homework(store, link.assignmentId))
+          .filter((row) => row.studentId === USER.ilya);
+      return (
+        homeworksWith("121").some((row) => row.id === "hw_ilya_soon" && ms(row.deadlineAt) > now && !isCompleted(store, row)) &&
+        homeworksWith("118").length > 0 &&
+        homeworksWith("118").every((row) => isOverdue(store, row.id, now))
+      );
+    },
+  },
+  {
+    key: "teacherStudents.history.notRecordedBefore",
+    kind: "fixture",
+    requiredBy: ["93-sync-teacher-students §3.5 (8)"],
+    fixtureIds: ["usr_ilya", "num_118"],
+    check: (store, now) => {
+      const since = daysBefore(now, 56);
+      const old = statusOf(store, USER.ilya, "118");
+      const withEvents = (homeworkNumberId: string) => store.progressEvents.by("studentNumber", `${USER.ilya}|${homeworkNumberId}`).length > 0;
+      return (
+        old !== undefined &&
+        ms(old.createdAt) < since &&
+        withEvents(numberId("118")) &&
+        store.statuses.by("studentId", USER.ilya).some((row) => ms(row.createdAt) >= since && row.status !== null)
+      );
+    },
+  },
+  {
+    key: "teacherStudents.overview.untimedFutureAutoTitle",
+    kind: "fixture",
+    requiredBy: ["93-sync-teacher-students §3.5 (9)"],
+    fixtureIds: ["les_unscheduled", "les_orphan", "les_ilya_auto"],
+    check: (store, now) => {
+      const untimed = lesson(store, "les_unscheduled");
+      const future = lesson(store, "les_orphan");
+      return (
+        untimed.startsAt === null &&
+        store.participants.by("lessonId", untimed.id).every((row) => row.attendance === "UNKNOWN" && itemsOf(store, row.id).every((entry) => entry.submissions.length === 0)) &&
+        ms(future.startsAt) > now &&
+        ms(future.createdAt) <= daysBefore(now, 7) &&
+        lesson(store, "les_ilya_auto").autoTitle
+      );
+    },
+  },
+  {
+    key: "teacherStudents.calls.authorLineAndNeverReached",
+    kind: "fixture",
+    requiredBy: ["93-sync-teacher-students §3.5 (10)"],
+    fixtureIds: ["usr_sasha", "usr_vera"],
+    check: (store, now) => {
+      const calls = store.parentCalls.by("studentId", USER.sasha);
+      const vera = reminderOf(store, USER.vera, now);
+      return (
+        calls.some((call) => call.teacherId === USER.anna && call.outcome === "REACHED" && calendarDaysBetweenMsk(call.calledAt, now) === 1) &&
+        calls.some((call) => call.teacherId === USER.igor && calendarDaysBetweenMsk(call.calledAt, now) === 20) &&
+        store.parentCalls.by("studentId", USER.vera).length === 0 &&
+        vera.state === "ok" &&
+        !vera.hasReachedCall
+      );
+    },
+  },
+  {
+    key: "favorites.developer",
+    kind: "fixture",
+    requiredBy: ["93-sync-teacher-students §3.5 (11)", "93-sync-developer §3.4"],
+    fixtureIds: ["usr_dev", "usr_kirill", "usr_nikita"],
+    check: (store, now) => {
+      const starred = store.favorites.by("teacherId", USER.dev).map((row) => row.studentId).sort();
+      return starred.join(",") === [USER.kirill, USER.nikita].sort().join(",") && isOverdue(store, "hw_kirill_overdue1", now);
+    },
+  },
+  // ───────────────────────────── site sync (93): student §3.7 ─────────────────────────────
+  {
+    key: "student.starter.openLessonsAhead",
+    kind: "fixture",
+    requiredBy: ["93-sync-student §3.7 F1"],
+    fixtureIds: ["usr_timur"],
+    check: (store, now) => {
+      const streak = streakOf(store, USER.timur, now);
+      const openAhead = store.lessons.filter(
+        (row) => row.kind === "LESSON" && row.isOpen && row.status === "PLANNED" && ms(row.startsAt) > now && !store.participants.by("lessonId", row.id).some((entry) => entry.studentId === USER.timur),
+      );
+      return (
+        store.homeworks.by("studentId", USER.timur).length === 0 &&
+        store.statuses.by("studentId", USER.timur).every((row) => row.status === null) &&
+        streak.currentStreak === 0 &&
+        openAhead.length >= 2
+      );
+    },
+  },
+  {
+    key: "student.week.mistakes",
+    kind: "fixture",
+    requiredBy: ["93-sync-student §3.7 F2"],
+    fixtureIds: ["usr_ilya", "num_121", "num_010205", "hw_ilya_soon"],
+    check: (store, now) => {
+      const recentYellow = store.statuses
+        .by("studentId", USER.ilya)
+        .filter((row) => row.status === "YELLOW" && ms(row.statusChangedAt) > daysBefore(now, 7) && ms(row.statusChangedAt) <= now);
+      const active = store.homeworks.by("studentId", USER.ilya).filter((row) => ms(row.deadlineAt) > now);
+      return (
+        recentYellow.length >= 2 &&
+        recentYellow.some((row) => active.some((assignment) => store.homeworkNumbers.findUnique("assignmentNumber", `${assignment.id}|${row.homeworkNumberId}`) !== undefined))
+      );
+    },
+  },
+  {
+    key: "student.homework.conditionInTasksPdf",
+    kind: "fixture",
+    requiredBy: ["93-sync-student §3.7 F3"],
+    fixtureIds: ["usr_ilya", "num_124", "num_310", "top_linear", "top_derivative"],
+    check: (store) => {
+      const ilyaNumbers = new Set(store.homeworks.by("studentId", USER.ilya).flatMap((row) => store.homeworkNumbers.by("assignmentId", row.id).map((link) => link.homeworkNumberId)));
+      const blank = (label: string, topicId: string) => {
+        const row = store.numbers.get(numberId(label));
+        return row !== undefined && row.topicId === topicId && row.conditionLatex === null && ilyaNumbers.has(row.id);
+      };
+      return blank("124", TOPIC.linear) && fileOfTopic(store, TOPIC.linear, "homeworkFileId") !== undefined && blank("310", TOPIC.derivative) && fileOfTopic(store, TOPIC.derivative, "homeworkFileId") === undefined;
+    },
+  },
+  {
+    key: "student.homework.theoryOfTwoTopics",
+    kind: "fixture",
+    requiredBy: ["93-sync-student §3.7 F4"],
+    fixtureIds: ["hw_ilya_multi"],
+    check: (store) => {
+      const topics = numberTopics(store, store.homeworkNumbers.by("assignmentId", "hw_ilya_multi").map((link) => link.homeworkNumberId));
+      return topics.size === 2 && [...topics].every((topicId) => topicId !== undefined && fileOfTopic(store, topicId, "theoryFileId") !== undefined);
+    },
+  },
+  {
+    key: "student.nextUp.topicsAndFollowing",
+    kind: "fixture",
+    requiredBy: ["93-sync-student §3.7 F5"],
+    fixtureIds: ["les_ilya_tomorrow", "les_ilya_auto"],
+    check: (store) => {
+      const next = lesson(store, "les_ilya_tomorrow");
+      const script = store.planScripts.get(participant(store, next.id, USER.ilya).id);
+      const scripted = script?.outcome.kind === "items" ? [...script.outcome.mainNumberIds, ...script.outcome.extraNumberIds] : [];
+      const following = lesson(store, "les_ilya_auto");
+      return (
+        next.topicId !== null &&
+        numberTopics(store, scripted).size === 2 &&
+        participant(store, following.id, USER.ilya) !== undefined &&
+        ms(following.startsAt) > ms(next.startsAt) &&
+        ms(following.startsAt) - ms(next.startsAt) <= 7 * DAY_MS
+      );
+    },
+  },
+  {
+    key: "student.lesson.informaticsAutoTitle",
+    kind: "fixture",
+    requiredBy: ["93-sync-student §3.7 F6"],
+    fixtureIds: ["les_dasha_info", "usr_dasha"],
+    check: (store, now) => {
+      const row = lesson(store, "les_dasha_info");
+      return row.subject === "INFORMATICS" && row.autoTitle && ms(row.startsAt) > now && participant(store, row.id, USER.dasha) !== undefined;
+    },
+  },
+  {
+    key: "student.schedule.noOwnLessonsAhead",
+    kind: "fixture",
+    requiredBy: ["93-sync-student §3.7 F7"],
+    fixtureIds: ["usr_sasha", "les_held_open", "les_held_coled", "les_held_noleader"],
+    check: (store, now) => {
+      const own = store.participants.by("studentId", USER.sasha).map((row) => lesson(store, row.lessonId));
+      return own.length > 0 && own.every((row) => ms(row.startsAt) < now);
+    },
+  },
+  {
+    key: "student.openLesson.coLedSignedUp",
+    kind: "fixture",
+    requiredBy: ["93-sync-student §3.7 F8"],
+    fixtureIds: ["les_open_few", "usr_ilya"],
+    check: (store, now) => {
+      const row = lesson(store, "les_open_few");
+      return (
+        row.isOpen &&
+        row.teacherId === USER.anna &&
+        store.coTeachers.by("lessonId", row.id).some((entry) => entry.teacherId === USER.igor) &&
+        participant(store, row.id, USER.ilya) !== undefined &&
+        ms(row.startsAt) > now
+      );
+    },
+  },
+  {
+    key: "student.notification.cancelledHomework",
+    kind: "fixture",
+    requiredBy: ["93-sync-student §3.7 F9"],
+    fixtureIds: ["usr_ilya"],
+    check: (store) =>
+      studentNotifications(store, USER.ilya, "homework-assigned").some((row) => row.href === "/student/homeworks/hw_ilya_cancelled") && !store.homeworks.has("hw_ilya_cancelled"),
+  },
+  {
+    key: "student.homework.dueTodayAndTomorrow",
+    kind: "fixture",
+    requiredBy: ["93-sync-student §3.7 F10"],
+    fixtureIds: ["hw_ilya_today", "hw_ilya_soon"],
+    check: (store, now) => {
+      const today = homework(store, "hw_ilya_today");
+      const tomorrow = homework(store, "hw_ilya_soon");
+      return (
+        today.deadlineAt !== null &&
+        isSameMskDay(today.deadlineAt, now) &&
+        !isCompleted(store, today) &&
+        tomorrow.deadlineAt !== null &&
+        calendarDaysBetweenMsk(now, tomorrow.deadlineAt) === 1 &&
+        !isCompleted(store, tomorrow)
+      );
+    },
+  },
+  {
+    key: "notifications.lessonScheduled.joinDecided",
+    kind: "fixture",
+    requiredBy: ["93-sync-student §3.7 F11", "93-sync-shell §3.7", "93-sync-lessons §3.6"],
+    fixtureIds: ["usr_ilya", "usr_polina", "usr_maria", "les_ilya_auto", "les_open_mine", "les_open_past", "les_open_closed"],
+    check: (store) => {
+      const scheduled = studentNotifications(store, USER.ilya, "lesson-scheduled");
+      const decided = (userId: string, decision: string) => studentNotifications(store, userId, "lesson-join-decided").some((row) => row.params?.decision === decision);
+      return (
+        scheduled.some((row) => row.params?.autoTitle === true && row.params.subject === "MATH" && row.params.variant === undefined && row.params.startsAt === lesson(store, "les_ilya_auto").startsAt) &&
+        scheduled.some((row) => row.params?.variant === "moved" && row.params.startsAt === lesson(store, "les_open_mine").startsAt) &&
+        decided(USER.ilya, "approve") &&
+        decided(USER.polina, "approve") &&
+        decided(USER.maria, "decline") &&
+        studentNotifications(store, USER.ilya, "lesson-cancelled").every((row) => row.params?.autoTitle === true && row.params.subject === "MATH")
+      );
+    },
+  },
+  {
+    key: "notifications.homework.linksToCard",
+    kind: "fixture",
+    requiredBy: ["93-sync-shell §3.7"],
+    fixtureIds: ["usr_ilya"],
+    check: (store) => {
+      const rows = studentNotifications(store, USER.ilya, "homework-assigned");
+      const edited = rows.find((row) => row.params?.variant === "edited");
+      return (
+        edited !== undefined &&
+        typeof edited.params?.addedNumbers === "string" &&
+        typeof edited.params.removedNumbers === "string" &&
+        rows.filter((row) => row.href?.startsWith("/student/homeworks/") === true).length >= rows.length - 1
+      );
+    },
+  },
+  // ───────────────────────────── site sync (93): lessons §3.6 ─────────────────────────────
+  {
+    key: "planner.set.editedByHand",
+    kind: "fixture",
+    requiredBy: ["93-sync-lessons §3.6"],
+    fixtureIds: ["les_tomorrow_group", "usr_polina"],
+    check: (store) => {
+      const row = participant(store, "les_tomorrow_group", USER.polina);
+      const params = lesson(store, "les_tomorrow_group").planParams;
+      const edited = params !== null && "manualEdits" in params ? params.manualEdits?.[row.id] : undefined;
+      return row.planSummary !== null && row.planGeneratedAt !== null && edited !== undefined && ms(edited) > ms(row.planGeneratedAt);
+    },
+  },
+  {
+    key: "planner.numberMarks.pastAndPlanned",
+    kind: "fixture",
+    requiredBy: ["93-sync-lessons §3.6", "93-sync-teacher-students §3.5 (7)"],
+    fixtureIds: ["les_ilya_auto", "les_d2", "hw_ilya_later", "num_010211", "num_010204"],
+    check: (store, now) => {
+      const planned = lesson(store, "les_ilya_auto");
+      const numbersOf = (lessonId: string) => new Set(itemsOf(store, participant(store, lessonId, USER.ilya).id).map((entry) => entry.item.homeworkNumberId));
+      const plannedNumbers = numbersOf(planned.id);
+      const later = homework(store, "hw_ilya_later");
+      return (
+        planned.status === "PLANNED" &&
+        !planned.isOpen &&
+        ms(planned.startsAt) - now >= DAY_MS &&
+        deriveLessonStatus(lesson(store, "les_d2"), now) === "FINISHED" &&
+        [...numbersOf("les_d2")].some((id) => plannedNumbers.has(id)) &&
+        ms(later.deadlineAt) > now &&
+        store.homeworkNumbers.by("assignmentId", later.id).some((link) => plannedNumbers.has(link.homeworkNumberId))
+      );
+    },
+  },
+  {
+    key: "planner.schedule.ledOnlyByOtherTeacher",
+    kind: "fixture",
+    requiredBy: ["93-sync-lessons §3.6"],
+    fixtureIds: ["les_igor_vera", "les_open_few"],
+    check: (store, now) => {
+      const row = lesson(store, "les_igor_vera");
+      return row.teacherId === USER.igor && row.status === "PLANNED" && ms(row.startsAt) > now && store.coTeachers.by("lessonId", row.id).length === 0;
+    },
+  },
+  {
+    key: "planner.schedule.untimed",
+    kind: "fixture",
+    requiredBy: ["93-sync-lessons §3.6"],
+    fixtureIds: ["les_unscheduled", "les_ai_off", "les_dev_demo"],
+    check: (store, now) => {
+      const untimed = store.lessons.filter((row) => row.kind === "LESSON" && row.startsAt === null);
+      return (
+        untimed.filter((row) => row.teacherId === USER.anna).length === 2 &&
+        untimed.filter((row) => row.teacherId === USER.dev).length === 1 &&
+        untimed.some((row) => deriveLessonStatus(row, now) !== "FINISHED")
+      );
+    },
+  },
+  // ───────────────────────────── site sync (93): developer §3.4 ─────────────────────────────
+  {
+    key: "statistics.lessons.heldLiveLeaderlessEmpty",
+    kind: "fixture",
+    requiredBy: ["93-sync-developer §3.4"],
+    fixtureIds: ["les_held_open", "les_held_coled", "les_held_igor", "les_held_anna", "les_live", "les_held_noleader", "les_open_empty"],
+    check: (store, now) => {
+      const recent = store.lessons.filter((row) => isHeld(store, row, now) && ms(row.startsAt) > daysBefore(now, 1));
+      const leaderless = lesson(store, "les_held_noleader");
+      const empty = lesson(store, "les_open_empty");
+      return (
+        recent.length >= 4 &&
+        recent.some((row) => store.coTeachers.by("lessonId", row.id).length > 0) &&
+        recent.some((row) => row.isOpen) &&
+        countLiveLessons(store.lessons.all(), now) >= 1 &&
+        deriveLessonStatus(lesson(store, "les_live"), now) === "ACTIVE" &&
+        leaderless.teacherId === null &&
+        isHeld(store, leaderless, now) &&
+        ms(leaderless.startsAt) < daysBefore(now, 7) &&
+        ms(leaderless.startsAt) > daysBefore(now, 8) &&
+        empty.isOpen &&
+        ms(empty.startsAt) > daysBefore(now, 1) &&
+        deriveLessonStatus(empty, now) === "FINISHED" &&
+        store.participants.by("lessonId", empty.id).length === 0
+      );
+    },
+  },
+  {
+    key: "statistics.homework.issuedSentChecked",
+    kind: "fixture",
+    requiredBy: ["93-sync-developer §3.4"],
+    fixtureIds: ["hw_sasha_open", "hw_sasha_solved", "hw_ilya_open"],
+    check: (store, now) => {
+      const solved = homework(store, "hw_sasha_solved");
+      const teacherChecked = store.homeworkNumbers
+        .by("assignmentId", solved.id)
+        .every((link) => store.progressEvents.by("studentNumber", `${solved.studentId}|${link.homeworkNumberId}`).some((event) => event.source === "teacher" && ms(event.createdAt) <= now));
+      return (
+        ms(homework(store, "hw_sasha_open").createdAt) > daysBefore(now, 1) &&
+        ms(solved.createdAt) < daysBefore(now, 7) &&
+        ms(solved.createdAt) > daysBefore(now, 8) &&
+        store.homeworkPhotos.by("assignmentId", "hw_ilya_open").length > 0 &&
+        store.homeworkChecks.some((check) => check.status === "DONE" && ms(check.createdAt) > daysBefore(now, 7) && ms(check.createdAt) <= now) &&
+        // Checked by the teacher without a single photo: «checked» can exceed «sent».
+        teacherChecked &&
+        store.homeworkPhotos.by("assignmentId", solved.id).length === 0 &&
+        checksOf(store, solved.id).length === 0
+      );
+    },
+  },
+  {
+    key: "statistics.teachers.idleAndCalls",
+    kind: "fixture",
+    requiredBy: ["93-sync-developer §3.4"],
+    fixtureIds: ["usr_olga", "usr_anna"],
+    check: (store, now) =>
+      store.lessons.by("teacherId", USER.olga).length === 0 &&
+      store.coTeachers.by("teacherId", USER.olga).length === 0 &&
+      store.homeworks.by("issuedById", USER.olga).length === 0 &&
+      store.parentCalls.by("teacherId", USER.olga).length === 0 &&
+      !store.progressEvents.some((event) => event.actorId === USER.olga) &&
+      store.parentCalls.by("teacherId", USER.anna).filter((call) => ms(call.calledAt) > daysBefore(now, 7) && ms(call.calledAt) <= now).length >= 2,
+  },
+  {
+    key: "statistics.risk.reasonsGoneNewcomers",
+    kind: "fixture",
+    requiredBy: ["93-sync-developer §3.4"],
+    fixtureIds: ["usr_kirill", "hw_kirill_overdue1", "hw_kirill_overdue2", "usr_sasha", "usr_egor", "usr_nikita", "usr_zakhar", "usr_vera"],
+    check: (store, now) => {
+      const created = (studentId: string) => ms(store.users.get(studentId)!.createdAt);
+      const overdue = store.homeworks
+        .by("studentId", USER.kirill)
+        .filter((row) => isOverdue(store, row.id, now) && ms(row.deadlineAt) > daysBefore(now, 30));
+      const sasha = recentMarks(store, USER.sasha, now, 14);
+      const egor = lastActiveAt(store, USER.egor, now);
+      const zakhar = lastActiveAt(store, USER.zakhar, now);
+      const vera = recentMarks(store, USER.vera, now, 60);
+      return (
+        overdue.length === 2 &&
+        // notSolved: ≥ 3 red within 14 days and red × 2 ≥ marked; still active, so «warn».
+        sasha.red >= 3 &&
+        sasha.red * 2 >= sasha.marked &&
+        (lastActiveAt(store, USER.sasha, now) ?? 0) > daysBefore(now, 14) &&
+        // inactive: last active between 14 and 60 days ago.
+        egor !== null &&
+        egor < daysBefore(now, 14) &&
+        egor > daysBefore(now, 60) &&
+        // neverStarted: 14…60 days old, no activity.
+        lastActiveAt(store, USER.nikita, now) === null &&
+        created(USER.nikita) < daysBefore(now, 14) &&
+        created(USER.nikita) > daysBefore(now, 60) &&
+        // gone: active once, nothing within 60 days.
+        zakhar !== null &&
+        zakhar < daysBefore(now, 60) &&
+        created(USER.zakhar) < daysBefore(now, 60) &&
+        // newcomer: under 14 days, nothing yet.
+        lastActiveAt(store, USER.vera, now) === null &&
+        vera.marked === 0 &&
+        created(USER.vera) > daysBefore(now, 14) &&
+        created(USER.vera) <= now &&
+        store.homeworks.by("studentId", USER.vera).length === 0
+      );
+    },
+  },
+  {
+    key: "statistics.ai.runsAndNonRuns",
+    kind: "fixture",
+    requiredBy: ["93-sync-developer §3.4"],
+    fixtureIds: [],
+    check: (store, now) => {
+      const recent = store.auditLogs.filter((row) => row.category === "AI" && ms(row.createdAt) > daysBefore(now, 30) && ms(row.createdAt) <= now);
+      const paid = (action: string) => recent.some((row) => row.action === action && row.outcome === "ok" && row.costRub !== null);
+      return (
+        paid("solution.check") &&
+        paid("lesson_plan.shortlist") &&
+        paid("lesson_plan.generate") &&
+        paid("student_portrait.generate") &&
+        recent.some((row) => row.outcome === "failed" && !row.action.startsWith("ai.")) &&
+        recent.some((row) => row.action === "ai.refused") &&
+        recent.some((row) => row.action === "ai.plan_failed")
+      );
+    },
+  },
+  {
+    key: "journal.everySection",
+    kind: "fixture",
+    requiredBy: ["93-sync-developer §3.4"],
+    fixtureIds: [],
+    check: (store) => {
+      const rows = store.auditLogs.all();
+      const has = (action: string) => rows.some((row) => row.action === action);
+      const actions = [
+        "homework.assign",
+        "lesson.attendance",
+        "progress.status",
+        "parent_call.record",
+        "auth.login_blocked",
+        "topic.update",
+        "ai.refused",
+        "developer.availability_check",
+        "system.retention",
+      ];
+      const diff = rows.find((row) => row.action === "developer.settings_saved" && Array.isArray(row.meta?.changes) && row.meta.changes.length > 1);
+      return (
+        actions.every(has) &&
+        diff !== undefined &&
+        rows.some((row) => row.action === "server.error" && row.outcome === "failed") &&
+        rows.some((row) => row.meta?.i18n === undefined)
+      );
+    },
+  },
+  {
+    key: "monitor.seeded",
+    kind: "fixture",
+    requiredBy: ["93-sync-developer §3.4"],
+    fixtureIds: [],
+    check: (store, now) => {
+      const { script, checks, telegram } = store.monitor;
+      return (
+        [script.gapAt, script.restartAt, script.unreachableAt, script.degradedAt].every((at) => ms(at) < now && ms(at) > daysBefore(now, 7)) &&
+        checks.length === 0 &&
+        telegram.lastSuccess !== null &&
+        ms(telegram.lastSuccess.at) < now &&
+        telegram.lastFailure === null
+      );
+    },
+  },
+  // ───────────────────────────── site sync (93): whiteboard §3.7 ─────────────────────────────
+  {
+    key: "board.open.twoPages",
+    kind: "fixture",
+    requiredBy: ["93-sync-whiteboard §3.7"],
+    fixtureIds: ["les_live", "wb_live_derivation", "wb_live_igor_curve"],
+    check: (store, now) => {
+      const board = store.boards.findUnique("lessonId", "les_live");
+      const items = store.boardItems.by("lessonId", "les_live");
+      return (
+        board !== undefined &&
+        board.pageCount === 2 &&
+        whiteboardPhase(lesson(store, "les_live"), now) === "open" &&
+        items.some((row) => row.page === 0) &&
+        items.some((row) => row.page === 1) &&
+        items.every((row) => row.page < board.pageCount && row.deletedAt === null && ms(row.createdAt) <= now) &&
+        items.some((row) => row.kind === "TEXT" && "card" in row.data && row.data.card === true)
+      );
+    },
+  },
+  {
+    key: "board.studentOwnItem",
+    kind: "fixture",
+    requiredBy: ["93-sync-whiteboard §3.7"],
+    fixtureIds: ["les_live", "usr_artem", "wb_live_artem_line"],
+    check: (store) =>
+      participant(store, "les_live", USER.artem) !== undefined &&
+      store.boardItems.by("authorId", USER.artem).some((row) => row.lessonId === "les_live") &&
+      store.boardItems.by("lessonId", "les_live").some((row) => row.authorId !== USER.artem),
+  },
+  {
+    key: "board.image",
+    kind: "fixture",
+    requiredBy: ["93-sync-whiteboard §3.7"],
+    fixtureIds: ["wb_live_photo"],
+    check: (store) => {
+      const row = store.boardItems.get("wb_live_photo");
+      return row !== undefined && row.kind === "IMAGE" && row.sample !== null && row.imageMime === "image/jpeg" && "h" in row.data && row.data.w === 360 && row.data.h === 480;
+    },
+  },
+  {
+    key: "board.phases.notOpen",
+    kind: "fixture",
+    requiredBy: ["93-sync-whiteboard §3.7"],
+    fixtureIds: ["les_ilya_tomorrow", "les_unscheduled", "les_g_unfinalized"],
+    check: (store, now) =>
+      whiteboardPhase(lesson(store, "les_ilya_tomorrow"), now) === "upcoming" &&
+      whiteboardPhase(lesson(store, "les_unscheduled"), now) === "unscheduled" &&
+      whiteboardPhase(lesson(store, "les_g_unfinalized"), now) === "closed" &&
+      ["les_ilya_tomorrow", "les_unscheduled", "les_g_unfinalized", "les_dasha_soon"].every((id) => store.boards.findUnique("lessonId", id) === undefined),
   },
 ];

@@ -4,6 +4,8 @@
 // Pure: no React, no React Native. The matching CSS is in `math-styles.ts`.
 import katex from 'katex';
 
+import { splitBoardText } from '@/domain/whiteboard-text';
+
 import { LruCache } from './lru-cache';
 import { MATH_BLOCK_GAP, MATH_ITEM_GAP_Y, MATH_ITEM_PADDING_Y, MATH_NODE_GAP } from './math-metrics';
 import { hasMath, parseMathContent, type MathBlock, type MathInline, type MathNode } from './parse-math-content';
@@ -129,4 +131,62 @@ export function estimateMathHeight(blocks: MathBlock[], width: number, lineHeigh
     });
   });
   return height;
+}
+
+// ── Board text mode (93-sync-whiteboard §3.4 / §3.8.8; the site's `WhiteboardRichText`) ──
+//
+// A text on the lesson board is not a statement: its line breaks stay as written (`white-space: pre-wrap`),
+// `$$…$$` is cut out first and stands as a display block, `$…$` sits inside its line, and a formula KaTeX
+// cannot parse is shown as the source that was typed (with its dollars) in the danger colour, so the typo is
+// visible — not as «ParseError». The whole text is ONE document (one WebView on a phone).
+
+/** One board formula → KaTeX HTML, or its typed source as the error chip. */
+function renderBoardTex(tex: string, displayMode: boolean, source: string): string {
+  try {
+    return katex.renderToString(tex, { displayMode, throwOnError: true, output: 'html', strict: 'ignore' });
+  } catch {
+    return `<code class="mc-error">${escapeHtml(source)}</code>`;
+  }
+}
+
+/** A board text → the inner HTML of a `.shbz-math` root (`splitBoardText` segments in reading order). */
+export function renderBoardTextHtml(text: string): string {
+  const parts = splitBoardText(text).map((segment) => {
+    switch (segment.kind) {
+      case 'text':
+        return `<span class="mc-board-text">${escapeHtml(segment.text)}</span>`;
+      case 'inline':
+        return renderBoardTex(segment.latex, false, `$${segment.latex}$`);
+      case 'block':
+        return `<div class="mc-board-block">${renderBoardTex(segment.latex, true, `$$${segment.latex}$$`)}</div>`;
+    }
+  });
+  return `<div class="mc-board">${parts.join('')}</div>`;
+}
+
+export type BoardTextDocument = {
+  /** False → no formula: render with native text (`boardTextHasMath`), `html` is empty. */
+  hasMath: boolean;
+  html: string;
+  /** Lines of the layout before measuring: written lines, a display formula counting as two. */
+  estimatedLines: number;
+};
+
+const boardDocuments = new LruCache<string, BoardTextDocument>(200);
+
+/** A board text → its HTML when it has a formula. Memoised by text. */
+export function buildBoardTextDocument(text: string): BoardTextDocument {
+  const cached = boardDocuments.get(text);
+  if (cached) return cached;
+  const segments = splitBoardText(text);
+  const hasMath = segments.some((segment) => segment.kind !== 'text');
+  const breaks = text.split('\n').length - 1;
+  const blocks = segments.filter((segment) => segment.kind === 'block').length;
+  const document: BoardTextDocument = {
+    hasMath,
+    html: hasMath ? renderBoardTextHtml(text) : '',
+    estimatedLines: Math.max(1, breaks + 1 + blocks),
+  };
+  boardDocuments.set(text, document);
+  return document;
 }

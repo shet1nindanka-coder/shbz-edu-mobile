@@ -13,6 +13,7 @@ import { LIMITS } from "@/api/types";
 import { deriveLessonStatus, deriveScheduledLessonStatus } from "@/domain/lesson-status";
 import { DAY_MS, mskToday } from "@/domain/moscow-time";
 import { resolveSignupState } from "@/domain/open-lesson";
+import { lessonTopicTitles } from "@/domain/schedule-view";
 
 import type { MockContext } from "../context";
 
@@ -91,9 +92,24 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
         return coTeacher && id !== lesson.teacherId ? [coTeacher.name] : [];
       }),
     ];
+    // An enrolled student sees the lesson's topic and the topics of his own set (never the numbers before the start).
+    const participant = enrolled ? q.participantOf(lesson.id, studentId) : undefined;
+    const topicRef = (topicId: string | null | undefined) => {
+      const topic = q.topic(topicId);
+      return topic ? { id: topic.id, title: topic.title } : null;
+    };
+    const topicTitles = participant
+      ? lessonTopicTitles(
+          topicRef(lesson.topicId),
+          q.items(participant.id).flatMap((item) => {
+            const topic = topicRef(q.number(item.homeworkNumberId)?.topicId);
+            return topic ? [topic] : [];
+          }),
+        )
+      : [];
     return {
       id: lesson.id,
-      title: lesson.title,
+      title: ctx.titles.lesson(lesson),
       startsAt: lesson.startsAt ?? "",
       durationMinutes: lesson.durationMinutes,
       status,
@@ -109,6 +125,9 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
       enrolled,
       lead: null,
       canOpenBoard: false,
+      otherTeacherNames: teacherNames,
+      studentNames: [],
+      topicTitles,
     };
   };
 
@@ -131,10 +150,12 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
 
         const links = store.homeworkNumbers.by("assignmentId", assignment.id);
         let solvedCount = 0;
+        let mistakesCount = 0;
         for (const link of links) {
           // The CURRENT colour of the number: it is shared by every homework that contains the number.
           const status = statuses.get(link.homeworkNumberId);
           if (status === "GREEN" || status === "YELLOW") solvedCount += 1;
+          if (status === "YELLOW") mistakesCount += 1;
         }
 
         const { mainTopicTitle, topicTitle } = ctx.q.homeworkTopics(assignment);
@@ -148,6 +169,7 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
           deadlineAt: assignment.deadlineAt,
           totalNumbers: links.length,
           solvedCount,
+          mistakesCount,
         };
       });
 
@@ -189,7 +211,7 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
 
       // A projection: the answer, the answer file and the planner's minutes never reach a student.
       return {
-        topic: { id: topic.id, title: topic.title, description: topic.description },
+        topic: { id: topic.id, title: topic.title, description: topic.description, tasksFile: ctx.files.storedRef(topic.homeworkFileId) },
         number: {
           id: found.id,
           number: found.number,
@@ -392,6 +414,14 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
         store.joinRequests.delete(request.id);
       });
       announce(lesson, student.id);
+    },
+
+    async getProgressTopics(opts) {
+      auth.requireStudent();
+      ctx.throwIfAborted(opts?.signal);
+      // SYNC-TODO(student): `getStudentProgressTopics` (93-sync-student §3.1) — the topics with at least one marked
+      // number, each with every number and the counts.
+      throw errors.notImplemented("studentStudy.getProgressTopics");
     },
   };
 }

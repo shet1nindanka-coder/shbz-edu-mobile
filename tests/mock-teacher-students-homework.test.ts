@@ -119,9 +119,13 @@ describe("teacherStudents.issueHomework", () => {
     assert.equal(statusOf(mock, "usr_ilya", "118")!.status, "RED");
 
     const after = snapshot(mock);
-    assert.deepEqual(after, { ...before, homeworks: before.homeworks + 1, links: before.links + 2, notifications: before.notifications + 1 });
+    assert.deepEqual(after, { ...before, homeworks: before.homeworks + 1, links: before.links + 2, notifications: before.notifications + 1, audits: before.audits + 1 });
+    // The journal row of the issue (93-sync-teacher-students §3.4 rule 11).
+    const audit = mock.store.auditLogs.all().at(-1)!;
+    assert.deepEqual([audit.action, audit.actorId, audit.targetType, audit.targetId, audit.targetLabel], ["homework.assign", "usr_anna", "HomeworkAssignment", result.assignmentId, "Илья Смирнов"]);
     const notification = mock.store.notifications.all().at(-1)!;
-    assert.deepEqual([notification.userId, notification.type, notification.href, notification.readAt], ["usr_ilya", "homework-assigned", "/student/homeworks", null]);
+    // The bell links to the homework card (93-sync-shell §3.6.4).
+    assert.deepEqual([notification.userId, notification.type, notification.href, notification.readAt], ["usr_ilya", "homework-assigned", `/student/homeworks/${result.assignmentId}`, null]);
     assert.deepEqual(notification.params, { variant: "assigned", topic: "Линейные уравнения", topicCount: 1, numbers: "118, 120", count: 2, deadlineAt: result.deadlineAt });
 
     await settle();
@@ -286,7 +290,7 @@ describe("teacherStudents.issueHomework", () => {
     assert.equal(deadline!.title, format(ru.notifications.homeworkAssigned.titleDeadline, { topic: "Квадратные функции" }));
     assert.ok(deadline!.body?.includes("218"));
     // The site path is resolved to a screen of the student's app.
-    assert.deepEqual([assigned!.href, assigned!.target?.screen, deadline!.target?.screen], ["/student/homeworks", "student.homeworks", "student.homeworks"]);
+    assert.deepEqual([assigned!.href, assigned!.target?.screen, deadline!.target?.screen], [`/student/homeworks/${issued.assignmentId}`, "student.homework", "student.homeworks"]);
 
     mock.setLocale("en");
     const enBell = await mock.api.shell.listNotifications();
@@ -590,9 +594,9 @@ describe("teacherStudents.setNumberDeadlines", () => {
     await settle();
     assert.deepEqual(realtime.seen(), [{ kind: "student-deadlines-changed", studentId: "usr_timur", topicId: "top_linear" }]);
 
-    // The assign board shows it as "already assigned with a deadline".
+    // The assign board's «уже в ДЗ до …» reads homeworks only (94 R13): a per-number deadline is not a homework.
     const board = await mock.api.teacherStudents.getAssignBoard("usr_timur");
-    assert.equal(board.topics[0]!.numbers.find((number) => number.number === "113")!.deadlineAt, IN_THREE_DAYS);
+    assert.equal(board.topics[0]!.numbers.find((number) => number.number === "113")!.inHomeworkUntil, null);
   });
 
   it("sets several numbers at once with the «assigned» notification in bank order", async () => {
@@ -803,7 +807,7 @@ describe("teacherStudents.getProgressHistory", () => {
 
     // A number without history: an empty page with the header.
     const empty = await api.getProgressHistory("usr_timur", "num_204");
-    assert.deepEqual(empty, { studentName: "Тимур Новиков", number: "204", topicTitle: "Квадратные функции", currentStatus: null, entries: [], nextCursor: null });
+    assert.deepEqual(empty, { studentName: "Тимур Новиков", number: "204", topicTitle: "Квадратные функции", currentStatus: null, entries: [], nextCursor: null, notRecordedBefore: false });
   });
 
   it("returns exactly 20 entries without a cursor when there is no 21st", async () => {

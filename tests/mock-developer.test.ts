@@ -15,6 +15,7 @@ import { DAY_MS, HOUR_MS, MINUTE_MS } from "../src/domain/moscow-time";
 import { MOCK_COVERAGE } from "../src/mock";
 import { defaultSiteSettings } from "../src/mock/fixtures/journal";
 import { AUDIT_RETENTION_DAYS, MOCK_AI_PING_MS, MOCK_SHORTLIST_PING_MS, STALE_CHECK_UNFREEZE_MS, UNFROZEN_CHECK_ERROR, applySettingsPatch } from "../src/mock/members/developer";
+import { AVAILABILITY_CHECK_REF } from "../src/mock/rules/jobs";
 import { TEST_T0, createTestMock, type TestMock } from "../src/mock/testing";
 
 const T0 = Date.parse(TEST_T0);
@@ -28,7 +29,7 @@ const RU = {
   sessionExpired: "Сессия истекла. Войдите заново.",
   settingsSaved: "Настройки сохранены и применены — подействуют в течение 15 секунд.",
   aiDisabled: "ИИ выключен или не настроен ключ/модель.",
-  budgetReset: "Дневные бюджеты ИИ сброшены: проверки ДЗ, сдачи на уроке, подбор и резюме.",
+  budgetReset: "Дневные бюджеты ИИ сброшены: проверки ДЗ, сдачи на занятии, подбор и резюме.",
   cachesFlushed: "Кэши платформы сброшены.",
   broadcastInvalid: "Заполните заголовок и выберите получателей.",
   retentionNever: "ещё не выполнялся",
@@ -173,9 +174,10 @@ describe("developer.getPanel", () => {
       // `les_live` is inside its open window.
       liveLessons: 1,
       staleChecks: 0,
-      aiCostDayRub: 0,
+      // Мария's portrait, written two hours before the seed.
+      aiCostDayRub: 1.84,
       aiCostMonthRub: Math.round(monthCost * 100) / 100,
-      studentsCount: 10,
+      studentsCount: 14,
       teachersCount: 3,
       topicsCount: mock.store.topics.count(),
       numbersCount: mock.store.numbers.count(),
@@ -189,7 +191,7 @@ describe("developer.getPanel", () => {
     assert.deepEqual(panel.settings, defaultSiteSettings());
     assert.equal(Object.keys(panel.settings).length, 25);
 
-    assert.equal(panel.students.length, 10);
+    assert.equal(panel.students.length, 14);
     assert.deepEqual(panel.students.map((student) => student.name), [...panel.students.map((student) => student.name)].sort((a, b) => a.localeCompare(b, "ru")));
     for (const student of panel.students) {
       assert.deepEqual(Object.keys(student).sort(), ["id", "name"]);
@@ -214,7 +216,7 @@ describe("developer.getPanel", () => {
     mock.ctx.audit.write({ category: "AI", action: "solution.check", text: { key: "developer.caches_flushed" }, costRub: "2.5" });
     mock.ctx.audit.write({ category: "DATA", action: "topic.update", text: { key: "developer.caches_flushed" }, costRub: "100" });
     const after = (await mock.api.developer.getPanel()).stats;
-    assert.equal(after.aiCostDayRub, 2.5);
+    assert.equal(after.aiCostDayRub, Math.round((before.aiCostDayRub + 2.5) * 100) / 100);
     assert.equal(after.aiCostMonthRub, Math.round((before.aiCostMonthRub + 2.5) * 100) / 100);
     // 24 hours and a millisecond later the row leaves the day.
     mock.clock.advance(DAY_MS + 1);
@@ -447,17 +449,61 @@ describe("developer.runAction", () => {
       await rejects(mock.api.developer.runAction(action as PanelAction), "invalidData", 400);
     }
     assert.equal(mock.store.auditLogs.count(), before);
-    assert.deepEqual([...PANEL_ACTIONS], ["test-ai", "run-retention", "reset-ai-budget", "unfreeze-checks", "flush-caches"]);
+    assert.deepEqual([...PANEL_ACTIONS], ["test-ai", "run-retention", "reset-ai-budget", "unfreeze-checks", "flush-caches", "check-availability", "test-telegram"]);
   });
 
   it("answers only { ok, message } for every action", async () => {
     const mock = await developerMock();
-    for (const action of PANEL_ACTIONS) {
+    // SYNC-TODO(developer): the manual availability check is a stub until `src/domain/availability-check.ts` lands.
+    await rejects(mock.api.developer.runAction("check-availability"), "notImplemented", 501);
+    for (const action of PANEL_ACTIONS.filter((entry) => entry !== "check-availability")) {
       const result = await mock.api.developer.runAction(action);
       assert.deepEqual(Object.keys(result).sort(), ["message", "ok"], action);
       assert.equal(result.ok, true, action);
       assert.ok(result.message.length > 0);
     }
+  });
+
+  describe("test-telegram (93-sync-developer §3.3.2)", () => {
+    it("answers «not configured» without a journal row", async () => {
+      const mock = await developerMock();
+      mock.api.controls.set("telegramConfigured", false);
+      const before = mock.store.auditLogs.count();
+      const result = await mock.api.developer.runAction("test-telegram");
+      assert.equal(result.ok, false);
+      assert.equal(mock.store.auditLogs.count(), before);
+    });
+
+    it("sends directly, through the relay, or fails — each with its row and the stored Telegram state", async () => {
+      const mock = await developerMock();
+      for (const route of ["direct", "relay"] as const) {
+        mock.api.controls.set("telegramOutcome", route);
+        const result = await mock.api.developer.runAction("test-telegram");
+        assert.equal(result.ok, true, route);
+        const row = lastAudit(mock);
+        assert.deepEqual([row.action, row.outcome, row.meta?.route, (row.meta?.i18n as { key?: unknown }).key], ["developer.telegram_test", "ok", route, `developer.telegram_test_${route}`]);
+        assert.deepEqual(mock.store.monitor.telegram.lastSuccess, { at: new Date(mock.clock.now()).toISOString(), route });
+      }
+      mock.api.controls.set("telegramOutcome", "fail");
+      const failed = await mock.api.developer.runAction("test-telegram");
+      assert.equal(failed.ok, false);
+      const row = lastAudit(mock);
+      assert.deepEqual([row.action, row.outcome, (row.meta?.i18n as { key?: unknown }).key], ["developer.telegram_test", "failed", "developer.telegram_test_failed"]);
+      assert.deepEqual(mock.store.monitor.telegram.lastFailure, { at: new Date(mock.clock.now()).toISOString(), error: "timeout" });
+    });
+  });
+
+  describe("check-availability (93-sync-developer §3.3.2)", () => {
+    it("refuses without a journal row when switched off or while a check is running", async () => {
+      const mock = await developerMock();
+      const before = mock.store.auditLogs.count();
+      mock.api.controls.set("availabilityEnabled", false);
+      assert.equal((await mock.api.developer.runAction("check-availability")).ok, false);
+      mock.api.controls.set("availabilityEnabled", true);
+      mock.ctx.jobs.schedule("availabilityCheck", AVAILABILITY_CHECK_REF, MINUTE_MS);
+      assert.equal((await mock.api.developer.runAction("check-availability")).ok, false);
+      assert.equal(mock.store.auditLogs.count(), before);
+    });
   });
 
   describe("test-ai", () => {
@@ -774,10 +820,10 @@ describe("developer.broadcast", () => {
     mock.clock.advance(5 * MINUTE_MS);
 
     const result = await mock.api.developer.broadcast({ title: "  Завтра занятия не будет  ", body: " Перенос на пятницу ", toAll: true, recipientIds: ["usr_anna"] });
-    assert.deepEqual(result, { ok: true, message: "Уведомление отправлено ученикам: 10.", count: 10 });
+    assert.deepEqual(result, { ok: true, message: "Уведомление отправлено ученикам: 14.", count: 14 });
 
     const rows = broadcasts(mock, "Завтра занятия не будет");
-    assert.equal(rows.length, 10);
+    assert.equal(rows.length, 14);
     assert.deepEqual(rows.map((row) => row.userId).sort(), mock.store.users.by("role", "STUDENT").map((user) => user.id).sort());
     for (const row of rows) {
       assert.deepEqual(
@@ -787,8 +833,8 @@ describe("developer.broadcast", () => {
     }
 
     const audit = lastAudit(mock);
-    assert.deepEqual([audit.category, audit.action, audit.outcome, audit.actorId, audit.summary], ["DATA", "developer.broadcast_sent", "ok", "usr_dev", "Уведомление отправлено ученикам: 10."]);
-    assert.deepEqual(audit.meta, { recipients: 10, toAll: true, title: "Завтра занятия не будет", i18n: { key: "developer.broadcast_sent", params: { count: 10 } } });
+    assert.deepEqual([audit.category, audit.action, audit.outcome, audit.actorId, audit.summary], ["DATA", "developer.broadcast_sent", "ok", "usr_dev", "Уведомление отправлено ученикам: 14."]);
+    assert.deepEqual(audit.meta, { recipients: 14, toAll: true, title: "Завтра занятия не будет", i18n: { key: "developer.broadcast_sent", params: { count: 14 } } });
 
     await settle();
     assert.deepEqual(events, []);
@@ -893,7 +939,7 @@ describe("developer.getJournal", () => {
 
     assert.deepEqual(Object.keys(journal).sort(), ["actorName", "entries", "filters", "nextShow", "retentionDays", "show", "total"]);
     assert.deepEqual([journal.total, journal.show, journal.nextShow, journal.retentionDays, journal.actorName], [expected.length, 50, null, AUDIT_RETENTION_DAYS, null]);
-    assert.deepEqual(journal.filters, { query: null, category: null, actorId: null, actionQuery: null, onlyFailed: false, days: 7 });
+    assert.deepEqual(journal.filters, { query: null, sections: [], category: null, actorId: null, actionQuery: null, onlyFailed: false, days: 7 });
     assert.equal(AUDIT_RETENTION_DAYS, 90);
     assert.ok(expected.length > 30 && expected.length < mock.store.auditLogs.count());
     assert.equal(journal.entries.length, expected.length);
@@ -1046,7 +1092,7 @@ describe("developer.getJournal", () => {
 
   it("renders labels, summaries and system actors for the request language", async () => {
     const mock = await developerMock();
-    // Lazy finalisation writes progress.status rows with the system actor «Автозавершение урока».
+    // Lazy finalisation writes progress.status rows with the system actor «Автозавершение занятия».
     mock.ctx.lessons.finalizeDue({ lessonId: "les_g_unfinalized" });
     const russian = await allEntries(mock, { days: 0 });
     mock.setLocale("en");
@@ -1065,8 +1111,8 @@ describe("developer.getJournal", () => {
     // As on the site, the row has no actor: the journal shows «—».
     assert.equal(pick(russian, autoFinish).actorName, null);
     assert.equal(pick(english, autoFinish).actionLabel, "Lesson results closed automatically");
-    const lessonEnd = idOf((row) => row.action === "progress.status" && row.actorName === "Автозавершение урока");
-    assert.equal(pick(russian, lessonEnd).actorName, "Автозавершение урока");
+    const lessonEnd = idOf((row) => row.action === "progress.status" && row.actorName === "Автозавершение занятия");
+    assert.equal(pick(russian, lessonEnd).actorName, "Автозавершение занятия");
     assert.equal(pick(english, lessonEnd).actorName, "Lesson auto-finish");
     // No template text for the row: the target label is the fallback.
     const itemCheck = idOf((row) => row.action === "lesson_item.check");
@@ -1098,7 +1144,7 @@ describe("developer.getJournal", () => {
 
     // A date parameter is formatted in Moscow time for the language.
     const scheduled = idOf((row) => row.action === "lesson.schedule");
-    assert.equal(pick(russian, scheduled).summary, "Время урока: 08.11.2026, 17:00");
+    assert.equal(pick(russian, scheduled).summary, "Время занятия: 08.11.2026, 17:00");
     assert.equal(pick(english, scheduled).summary, "Lesson time: 08/11/2026, 17:00");
   });
 
@@ -1130,7 +1176,7 @@ describe("developer.getJournal", () => {
     assert.equal(linked.length, 1);
     assert.deepEqual(
       [linked[0]!.progressTarget, linked[0]!.progressRef, linked[0]!.summary, linked[0]!.actorName, linked[0]!.actionLabel],
-      ["Илья Смирнов · № 118 · Линейные уравнения", { studentId: "usr_ilya", homeworkNumberId: "num_118" }, "Проверка ДЗ: Без отметки → Не решил. Статус изменён", "Автопроверка", "Решение об изменении прогресса"],
+      ["Илья Смирнов · № 118 · Линейные уравнения", { studentId: "usr_ilya", homeworkNumberId: "num_118" }, "Проверка ДЗ: Без отметки → Не решено. Статус изменён", "Автопроверка", "Решение об изменении прогресса"],
     );
     // Rows without a target event and without ids in meta open nothing.
     for (const entry of seeded.filter((row) => row.progressTarget === null)) assert.equal(entry.progressRef, null);
@@ -1147,7 +1193,7 @@ describe("developer.getJournal", () => {
     assert.deepEqual([live.category, live.action, live.actorName, live.actorRole, live.outcome], ["DATA", "progress.status", "Анна Петрова", "TEACHER", "ok"]);
     assert.equal(live.meta?.eventId, written.event.id);
     assert.equal(live.meta?.studentId, "usr_maria");
-    assert.match(live.summary!, /^Отметка учителя: .+ → Решил\. /);
+    assert.match(live.summary!, /^Отметка учителя: .+ → Решено\. /);
     mock.setLocale("en");
     const english = (await mock.api.developer.getJournal({ days: 1, action: "progress" })).entries[0]!;
     assert.match(english.summary!, /^Teacher's mark: .+ → Solved\. /);
@@ -1186,7 +1232,8 @@ describe("developer.getJournal", () => {
     const mock = await developerMock();
     mock.clock.advance(MINUTE_MS);
     await mock.api.developer.saveSettings({ aiDailyLimit: 310 });
-    for (const action of PANEL_ACTIONS) await mock.api.developer.runAction(action);
+    // SYNC-TODO(developer): `check-availability` joins the list once the manual check is implemented.
+    for (const action of PANEL_ACTIONS.filter((entry) => entry !== "check-availability")) await mock.api.developer.runAction(action);
     await mock.api.developer.broadcast({ title: "Всем привет", toAll: true });
 
     const { entries } = await mock.api.developer.getJournal({ days: 1, actor: "usr_dev", action: "developer." });
@@ -1199,12 +1246,13 @@ describe("developer.getJournal", () => {
         ["developer.ai_budget_reset", "Панель: сброс бюджета ИИ", "DATA"],
         ["developer.checks_unfrozen", "Панель: снятие зависших проверок", "DATA"],
         ["developer.caches_flushed", "Панель: сброс кэшей", "DATA"],
+        ["developer.telegram_test", "Панель: тестовое сообщение в Telegram", "DATA"],
         ["developer.broadcast_sent", "Панель: рассылка уведомлений", "DATA"],
       ],
     );
     assert.ok(entries.every((entry) => entry.actorName === "Разработчик ШБЗ" && entry.actorRole === "DEVELOPER" && entry.outcome === "ok"));
-    assert.equal(entries[0]!.summary, "Уведомление отправлено ученикам: 10.");
-    assert.deepEqual(entries[0]!.meta, { recipients: 10, toAll: true, title: "Всем привет", i18n: { key: "developer.broadcast_sent", params: { count: 10 } } });
+    assert.equal(entries[0]!.summary, "Уведомление отправлено ученикам: 14.");
+    assert.deepEqual(entries[0]!.meta, { recipients: 14, toAll: true, title: "Всем привет", i18n: { key: "developer.broadcast_sent", params: { count: 14 } } });
   });
 });
 

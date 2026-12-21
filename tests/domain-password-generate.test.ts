@@ -4,7 +4,13 @@
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import test from "node:test";
 import assert from "node:assert/strict";
-import { generatePasswordFromName, generateReadablePassword, transliterateRuToLatin } from "@/domain/password-generate";
+import {
+  createPasswordSeed,
+  generatePasswordFromName,
+  generateReadablePassword,
+  passwordFromSeed,
+  transliterateRuToLatin
+} from "@/domain/password-generate";
 import { validatePasswordStrength } from "@/domain/password-policy";
 
 const READABLE_FORMAT = /^[A-Z][a-z]{5}-\d{4}$/;
@@ -71,4 +77,29 @@ test("если из фамилии не собрать латиницу — за
   assert.match(generatePasswordFromName("Ли У", rng), READABLE_FORMAT);
   assert.match(generatePasswordFromName("", rng), READABLE_FORMAT);
   assert.match(generatePasswordFromName("№ 42 —", rng), READABLE_FORMAT);
+});
+
+test("пароль по мере набора: случайная часть одна, меняется только фамилия", () => {
+  let counter = 0;
+  const seed = createPasswordSeed((max: number) => counter++ % max);
+  const first = passwordFromSeed("Мария Смир", seed);
+  const full = passwordFromSeed("Мария Смирнова", seed);
+
+  assert.match(full, /^Smirnova-[a-z]{4}[2-9]{4}$/);
+  assert.equal(first.slice(first.indexOf("-")), full.slice(full.indexOf("-")));
+  assert.equal(validatePasswordStrength(full), null);
+  // Фамилию латиницей не собрать — запасной формат из той же случайной части.
+  assert.match(passwordFromSeed("Ли У", seed), READABLE_FORMAT);
+  assert.equal(validatePasswordStrength(passwordFromSeed("Ли У", seed)), null);
+});
+
+test("пароль, пока набрано только имя: запасной формат из той же случайной части, проходит проверку", () => {
+  let counter = 0;
+  const seed = createPasswordSeed((max: number) => counter++ % max);
+  // Форма ученика без фамилии передаёт пустое имя: пароль виден сразу, но не «Mariya-…».
+  const nameOnly = passwordFromSeed("", seed);
+
+  assert.match(nameOnly, READABLE_FORMAT);
+  assert.equal(validatePasswordStrength(nameOnly), null);
+  assert.ok(nameOnly.endsWith(seed.digits));
 });

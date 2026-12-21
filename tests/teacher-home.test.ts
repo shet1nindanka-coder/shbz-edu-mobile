@@ -24,6 +24,8 @@ const lesson = (id: string, extra: Partial<LessonListItem> = {}): LessonListItem
   participantsCount: 1,
   readyCount: 0,
   failedCount: 0,
+  pendingCount: 1,
+  canDelete: true,
   ...extra,
 });
 
@@ -72,7 +74,7 @@ describe("overview: «Ученики» and «Материалы»", () => {
   const now = Date.parse("2026-11-16T09:00:00.000Z");
 
   it("reads a pulse row in the device zone; a lesson today wins over the activity", () => {
-    const row = { id: "s", name: "Илья", redCount: 3, lastActiveAt: "2026-11-15T10:00:00.000Z", solved7: 4, streak: 2, lessonAt: null };
+    const row = { id: "s", name: "Илья", redCount: 3, lastActiveAt: "2026-11-15T10:00:00.000Z", solved7: 4, streak: 2, lessonAt: null, nextLessonAt: null, homeworkDueAt: null };
     const view = pulseRowView(row, now, "ru", t.pulse, fixedOffsetZone(180));
     assert.equal(view.meta, "4 за 7 дней · вчера");
     assert.equal(view.redSpoken, "3 красных номера");

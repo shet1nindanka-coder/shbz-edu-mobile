@@ -8,6 +8,7 @@
  */
 import type { IsoDateTime, ProgressEventContext, ProgressStatusEvent, StudentTopicNumberStatus } from "@/api/types";
 import { decideProgressChange, type ProgressDecision, type ProgressIntent } from "@/domain/progress-policy";
+import { getDictionary } from "@/i18n/get-dictionary";
 
 import type { MockUser } from "../store/schema";
 import type { MockAudit } from "./audit";
@@ -55,6 +56,12 @@ export interface MockProgress {
    * number from the answer of an older check.
    */
   cleanupEmptyRows(studentId: string, homeworkNumberIds: readonly string[]): void;
+}
+
+/** «Автозавершение занятия» for the end of a lesson, «Автопроверка» otherwise — the stored Russian snapshot. */
+function systemActorName(source: ProgressIntent["source"]): string {
+  const actors = getDictionary("ru").audit.actors;
+  return source === "lesson_end" ? actors.lessonAutoFinish : actors.autoCheck;
 }
 
 export function createProgress(core: MockCore, q: MockQueries, audit: MockAudit): MockProgress {
@@ -122,8 +129,9 @@ export function createProgress(core: MockCore, q: MockQueries, audit: MockAudit)
         category: "DATA",
         action: "progress.status",
         actor: actor ?? null,
-        // System names are a Russian snapshot; the journal translates them (`auditActorNameFor`).
-        actorName: actor ? undefined : intent.source === "lesson_end" ? "Автозавершение урока" : "Автопроверка",
+        // System names are a Russian snapshot (the ru labels of `dict.audit.actors`, as the site's
+        // lib/progress-write.ts writes them); the journal translates them (`auditActorNameFor`).
+        actorName: actor ? undefined : systemActorName(intent.source),
         targetType: "ProgressStatusEvent",
         targetId: event.id,
         text: {

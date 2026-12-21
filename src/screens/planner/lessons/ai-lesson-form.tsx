@@ -6,7 +6,7 @@ import type { LessonNewFormModel } from '@/api/types';
 import { META_LIMITS } from '@/api/types/limits';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { zonedDayKey } from '@/domain/time-zone';
-import { format, useI18n } from '@/i18n';
+import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import {
   Button,
@@ -171,8 +171,9 @@ export function AiLessonForm({ form, header, top }: AiLessonFormProps) {
         onChange={(value) => setPickedSpeed(value === NO_SPEED ? null : value)}
         placeholder={t.speedNotSet}
         closeLabel={m.common.actions.close}
-        sheetTitle={format(t.speedAria, { name: member.name })}
-        accessibilityLabel={format(t.speedAria, { name: member.name })}
+        // `speedAria` («Скорость: {name}») is gone on the site; the field's one name is `speedLabel` (93-sync-lessons §1.10).
+        sheetTitle={`${t.speedLabel}: ${member.name}`}
+        accessibilityLabel={`${t.speedLabel}: ${member.name}`}
         testID={`lesson-new-speed-${member.id}`}
         style={styles.speed}
       />
@@ -194,7 +195,7 @@ export function AiLessonForm({ form, header, top }: AiLessonFormProps) {
             contentStyle={styles.students}
             header={
               <Text variant="sectionTitle" accessibilityRole="header">
-                {t.studentsLabel}
+                {t.studentLabel}
               </Text>
             }
           >
@@ -220,7 +221,7 @@ export function AiLessonForm({ form, header, top }: AiLessonFormProps) {
       {notices}
       <Card style={styles.fields}>{fields}</Card>
       <View style={styles.section}>
-        <SectionCaption>{t.studentsLabel}</SectionCaption>
+        <SectionCaption>{t.studentLabel}</SectionCaption>
         <Card style={styles.students}>{students}</Card>
       </View>
     </Screen>

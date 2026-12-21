@@ -69,7 +69,8 @@ describe("studentStudy.getSchedule", () => {
     };
     assert.deepEqual(facts("les_open_avail"), ["PLANNED", true, "available", false, 10, 3]);
     assert.deepEqual(facts("les_open_full"), ["PLANNED", true, "full", false, 2, 2]);
-    assert.deepEqual(facts("les_open_few"), ["PLANNED", true, "available", false, 6, 4]);
+    // Илья signed up for the open lesson co-led by Анна and Игорь (93-sync-student F8).
+    assert.deepEqual(facts("les_open_few"), ["PLANNED", true, "enrolled", true, 6, 5]);
     assert.deepEqual(facts("les_open_mine"), ["PLANNED", true, "enrolled", true, 10, 1]);
     assert.deepEqual(facts("les_open_free"), ["PLANNED", true, "available", false, null, 2]);
     assert.deepEqual(facts("les_open_past"), ["FINISHED", true, "locked", true, 10, 2]);
@@ -89,9 +90,12 @@ describe("studentStudy.getSchedule", () => {
       // Staff-only fields are neutral for a student (92 R9).
       assert.deepEqual([lesson.lead, lesson.canOpenBoard], [null, false]);
       assert.deepEqual(Object.keys(lesson).sort(), [
-        "canOpenBoard", "capacity", "durationMinutes", "enrolled", "hasTeacher", "id", "isOpen", "lead", "openForWork", "signup", "startsAt",
-        "status", "taken", "teacherNames", "title",
+        "canOpenBoard", "capacity", "durationMinutes", "enrolled", "hasTeacher", "id", "isOpen", "lead", "openForWork", "otherTeacherNames", "signup", "startsAt",
+        "status", "studentNames", "taken", "teacherNames", "title", "topicTitles",
       ]);
+      // A student viewer: every leader is «other», no student names (93-sync-lessons §3.5 rule 10).
+      assert.deepEqual([lesson.otherTeacherNames, lesson.studentNames], [lesson.teacherNames, []]);
+      if (!lesson.enrolled) assert.deepEqual(lesson.topicTitles, []);
     }
   });
 
@@ -146,10 +150,10 @@ describe("studentStudy.signUpForLesson / cancelLessonSignup", () => {
     const full = await rejects(mock.api.studentStudy.signUpForLesson("les_open_full"), "lessonFull", 409);
     assert.equal(full.message, "Свободных мест не осталось.");
     const started = await rejects(mock.api.studentStudy.signUpForLesson("les_live"), "signupClosed", 409);
-    assert.equal(started.message, "Записаться можно только до начала занятия. На идущее — попроситесь, и учитель решит.");
+    assert.equal(started.message, "Записаться можно только до начала занятия. На идущее — попросись, и учитель решит.");
     await rejects(mock.api.studentStudy.signUpForLesson("les_open_closed"), "signupClosed", 409);
     for (const id of ["les_anna_sofia", "les_missing", "hp_issued"]) {
-      assert.equal((await rejects(mock.api.studentStudy.signUpForLesson(id), "lessonNotFound", 404)).message, "Урок не найден.", id);
+      assert.equal((await rejects(mock.api.studentStudy.signUpForLesson(id), "lessonNotFound", 404)).message, "Занятие не найдено.", id);
     }
     await rejects(mock.api.studentStudy.signUpForLesson("  "), "invalidData", 400);
     mock.setLocale("en");
@@ -204,7 +208,11 @@ describe("studentStudy.requestToJoinLesson / withdrawJoinRequest", () => {
     const request = mock.ctx.q.joinRequestOf("les_live", "usr_ilya");
     assert.deepEqual([request?.status, request?.createdAt, request?.decidedAt], ["PENDING", TEST_T0, null]);
     assert.equal((await row(mock, "les_live"))?.signup, "requested");
-    assert.deepEqual((await mock.api.studentWork.getLiveLesson()).pendingJoinRequest, { lessonId: "les_live", title: "Открытое занятие · Логарифмические уравнения" });
+    assert.deepEqual((await mock.api.studentWork.getLiveLesson()).pendingJoinRequest, {
+      lessonId: "les_live",
+      title: "Открытое занятие · Логарифмические уравнения",
+      startsAt: mock.store.lessons.get("les_live")!.startsAt,
+    });
     assert.deepEqual(events.map((event) => event.kind), ["schedule-changed", "lesson-activity"]);
 
     // Asking again while it waits changes nothing.
@@ -227,7 +235,7 @@ describe("studentStudy.requestToJoinLesson / withdrawJoinRequest", () => {
   it("refuses after a decline, before the start, after the end and when no seats are left", async () => {
     const egor = await signedIn("egor@example.com");
     const declined = await rejects(egor.api.studentStudy.requestToJoinLesson("les_live"), "joinDeclined", 409);
-    assert.equal(declined.message, "Учитель уже отказал вам на этом занятии.");
+    assert.equal(declined.message, "Учитель уже отказал тебе на этом занятии.");
     // A declined request cannot be withdrawn either.
     await rejects(egor.api.studentStudy.withdrawJoinRequest("les_live"), "withdrawNotFound", 409);
 
@@ -295,7 +303,7 @@ describe("studentWork.startHomeworkCheck during a teacher's AI edit", () => {
     // `hw_ilya_today` has one attached photo.
     mock.store.homeworks.update("hw_ilya_today", { aiEdit: { status: "pending", requestedAt: TEST_T0, instruction: "добавь номер", topicIds: [] } });
     const error = await rejects(mock.api.studentWork.startHomeworkCheck("hw_ilya_today"), "editInProgress", 409);
-    assert.equal(error.message, "Учитель прямо сейчас меняет это ДЗ. Обновите страницу через минуту и запустите проверку снова.");
+    assert.equal(error.message, "Учитель прямо сейчас меняет это ДЗ. Обнови страницу через минуту и запусти проверку снова.");
     assert.equal(mock.ctx.q.homeworkChecks("hw_ilya_today").filter((check) => check.createdAt === TEST_T0).length, 0);
 
     mock.clock.advance(3 * MINUTE_MS);

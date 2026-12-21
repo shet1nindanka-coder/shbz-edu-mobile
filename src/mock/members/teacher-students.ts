@@ -39,16 +39,19 @@ import type {
   TeacherStudentRow,
   TopicHomeworkNumber,
 } from "@/api/types";
-import { AI_QUEUES, HOMEWORK_NUMBER_STATUSES, LIMITS, PDF_EXPORTS_IN_FLIGHT_MAX, RETRY_AFTER_SECONDS } from "@/api/types";
+import { AI_QUEUES, HOMEWORK_NUMBER_STATUSES, LIMITS, PDF_EXPORTS_IN_FLIGHT_MAX, RETRY_AFTER_SECONDS, aiBudgetLimit } from "@/api/types";
 import { validateNewAccountInput } from "@/domain/account-validation";
 import { homeworkAttentionRank, sortHomeworksByAttention } from "@/domain/homework-attention";
 import { canRequestHomeworkEdit, planHomeworkEdit, toHomeworkAiEditView } from "@/domain/homework-edit";
 import { buildHomeworkPhotoGallery } from "@/domain/homework-photos";
 import { assignmentTopics, pickMainTopicId, topicsNamedInInstruction } from "@/domain/homework-topics";
 import { nextFreeLogin } from "@/domain/login-suggest";
+import { DAY_MS } from "@/domain/moscow-time";
+import { homeworkNumbersLabel } from "@/domain/notification-text";
 import { compareHomeworkNumbers } from "@/domain/numbers";
 import { resolveParentCallReminder } from "@/domain/parent-call-state";
 import { MAX_PASSWORD_LENGTH, validatePasswordStrength } from "@/domain/password-policy";
+import { historyMayMissEarlier } from "@/domain/progress-history";
 import { REPORT_PERIOD_META, parseReportPeriod } from "@/domain/report-period";
 import { ERROR_KIND_GROUP } from "@/domain/solution-check-parse";
 import { completionPercent, getStatusCounts } from "@/domain/statuses";
@@ -72,7 +75,14 @@ import type { Dictionary } from "@/lib/i18n/dictionary";
 import { format, plural } from "@/lib/i18n/format";
 
 import type { MockContext } from "../context";
+import { homeworkHref } from "../rules/notifications";
 import type { MockUser } from "../store/schema";
+
+/**
+ * `historySince` of the progress history [DECISION] [MOBILE] (93-sync-teacher-students §3.4 rule 8): the mock
+ * database «switched the history on» eight weeks before the seed, because the fixtures are relative to T0.
+ */
+export const HISTORY_SINCE_BEFORE_T0_MS = 56 * DAY_MS;
 
 export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
   const { store, errors, auth, guard, q, limits } = ctx;
@@ -204,6 +214,8 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       photoGallery: photoGalleryOf(assignment.id),
       // Cancel and AI edit: the issuing teacher (or a homework without a recorded issuer) and any DEVELOPER.
       canCancel: viewer.role === "DEVELOPER" || assignment.issuedById === null || assignment.issuedById === viewer.id,
+      issuedByName: assignment.issuedById === null ? null : (q.user(assignment.issuedById)?.name ?? null),
+      issuedByViewer: assignment.issuedById !== null && assignment.issuedById === viewer.id,
       aiEdit: aiEditView(assignment),
       checks,
       latestCheck: checks[0] ?? null,
@@ -230,24 +242,20 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
 
   // ───────────────────────────── students list, home ─────────────────────────────
 
-  /** Nearest homework deadline `>= now` of a student (the row's «ДЗ до …»). */
-  const homeworkDueAt = (studentId: string, now: number): IsoDateTime | null => {
-    let due: string | null = null;
-    for (const assignment of store.homeworks.by("studentId", studentId)) {
-      if (assignment.deadlineAt === null || new Date(assignment.deadlineAt).getTime() < now) continue;
-      if (due === null || assignment.deadlineAt < due) due = assignment.deadlineAt;
-    }
-    return due;
+  const studentRow = (viewer: MockUser, student: MockUser, now: number): TeacherStudentRow => {
+    const facts = q.filterFacts(student.id);
+    return {
+      id: student.id,
+      name: student.name,
+      email: student.email,
+      favorite: q.isFavorite(viewer.id, student.id),
+      lastActiveAt: facts.lastActiveAt,
+      // Open homework only (`nearestOpenHomeworkDue`): a completed homework gives no «ДЗ до …».
+      homeworkDueAt: facts.openHomeworkDueAt,
+      nextLessonAt: q.nextLessonAt(student.id, now),
+      redCount: q.redCount(student.id),
+    };
   };
-
-  const studentRow = (viewer: MockUser, student: MockUser, now: number): TeacherStudentRow => ({
-    id: student.id,
-    name: student.name,
-    email: student.email,
-    favorite: q.isFavorite(viewer.id, student.id),
-    lastActiveAt: q.filterFacts(student.id).lastActiveAt,
-    homeworkDueAt: homeworkDueAt(student.id, now),
-  });
 
   /** Latest mark of a student (`getStudentsLastActivity`: `statusChangedAt`, else `updatedAt` of a marked row). */
   const lastMarkAt = (studentId: string): IsoDateTime | null => {
@@ -363,7 +371,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
           if (topic) topicTitles.add(topic.title);
         }
         return {
-          title: lesson.title || null,
+          title: ctx.titles.lesson(lesson) || null,
           date: new Date(lesson.createdAt),
           topics: [...topicTitles],
           total: items.length,
@@ -439,6 +447,9 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
   /** The wire shape of `buildStudentOverview` (instants instead of "N days ago"; `weak.notes` is never sent). */
   const overviewDto = (overview: StudentOverview): StudentOverviewDto => ({
     isEmpty: overview.isEmpty,
+    // SYNC-TODO(teacher): `overview.hasWorkFacts` once `src/domain/student-overview.ts` is re-ported (marks, marked
+    // lessons, attendance or a started / overdue homework); until then «not empty» stands in for it.
+    hasWorkFacts: !overview.isEmpty,
     current: {
       topics: overview.current.topics.map((topic) => ({
         id: topic.id,
@@ -677,6 +688,10 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       return topic ? { id: topic.id, title: topic.title } : null;
     };
     const topics = assignmentTopics(topicRow(topicId), numbers.map((number) => topicRow(number.topicId)).filter((topic) => topic !== null));
+    const labelsOf = (ids: readonly string[]) => ids.flatMap((id) => {
+      const number = q.number(id);
+      return number ? [{ id: number.id, number: number.number }] : [];
+    });
     ctx.notify.create({
       userId: assignment.studentId,
       type: "homework-assigned",
@@ -686,9 +701,12 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         topicCount: topics.length,
         added: plan.add.length,
         removed: plan.remove.length,
+        // The codes: the text names them («Добавлен № 204»).
+        addedNumbers: homeworkNumbersLabel(plan.add, labelsOf(plan.add)),
+        removedNumbers: homeworkNumbersLabel(plan.remove, labelsOf(plan.remove)),
         deadlineAt: assignment.deadlineAt,
       },
-      href: "/student/homeworks",
+      href: homeworkHref(assignment.id),
     });
     ctx.emit({ kind: "student-deadlines-changed", studentId: assignment.studentId, topicId });
   });
@@ -696,10 +714,15 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
   /** One school-wide AI slot; the queue is shared with plan generations. `null` = reserved. */
   const reserveAiSlot = (scope: typeof PLAN_BUDGET | "api:ai-portraits:global", queuedKinds: readonly string[]): "queueFull" | { resetAt: number } | null => {
     const queued = store.jobs.count((job) => queuedKinds.includes(job.kind));
-    if (ctx.switches.current().planQueueFull || queued + 1 > AI_QUEUES.planQueueMax) return "queueFull";
+    const kind = scope === PLAN_BUDGET ? "plans" : "portraits";
+    if (ctx.switches.current().planQueueFull || queued + 1 > AI_QUEUES.planQueueMax) {
+      ctx.audit.aiRefused(kind, "queueFull", auth.currentUser(), { count: 1 });
+      return "queueFull";
+    }
     const result = limits.consumeBudget(scope, 1);
     if (result.allowed) return null;
     limits.releaseBudget(scope, 1);
+    ctx.audit.aiRefused(kind, "budgetExhausted", auth.currentUser(), { count: 1, limit: aiBudgetLimit(scope, ctx.settings()) });
     return { resetAt: result.resetAt };
   };
 
@@ -791,6 +814,9 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
           solved7: streak.solvedThisWeek,
           streak: streak.currentStreak,
           lessonAt: lessonAt ? lessonAt.toISOString() : null,
+          // The timeline facts of an idle student only (never active): the nearest lesson and open homework.
+          nextLessonAt: student.lastActiveAt === null ? q.nextLessonAt(student.id, now) : null,
+          homeworkDueAt: student.lastActiveAt === null ? q.filterFacts(student.id).openHomeworkDueAt : null,
         };
       });
 
@@ -1087,6 +1113,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       const user = auth.requireTeacher();
       const student = guard.student(user, studentId);
 
+      const inHomeworkUntil = q.activeHomeworkUntil(student.id);
       const topics: AssignBoardTopic[] = q.topicsOrdered().map((topic, index) => {
         // Statements travel with the first topic only; the others are fetched on selection (`content.getTopicConditions`).
         const conditionsLoaded = index === 0;
@@ -1102,8 +1129,8 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
               id: number.id,
               number: number.number,
               status: row?.status ?? null,
-              // The mirrored deadline: non-null ⇔ "already assigned with a deadline".
-              deadlineAt: row?.deadlineAt ?? null,
+              // The nearest deadline (≥ now) of a homework of this student containing the number.
+              inHomeworkUntil: inHomeworkUntil[number.id] ?? null,
               conditionLatex: conditionsLoaded ? number.conditionLatex : null,
             };
           }),
@@ -1307,6 +1334,8 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
             count: numberIds.length,
             deadlineAt,
           },
+          // SYNC-TODO(teacher): the site no longer notifies on a per-number deadline (only `homework-issue` and the AI
+          // edit do, with a card link); this deadline has no assignment to link to.
           href: "/student/homeworks",
         });
       }
@@ -1349,6 +1378,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
 
       const pageSize = LIMITS.progressHistoryPageSize;
       const page = events.slice(start, start + pageSize);
+      const statusCreatedAt = q.status(owner.id, number.id)?.createdAt ?? null;
       // Codes, not labels: the app renders them with `dict.progress.*`.
       const entries: ProgressHistoryEntry[] = page.map((event) => ({
         id: event.id,
@@ -1369,6 +1399,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         currentStatus: q.status(owner.id, number.id)?.status ?? null,
         entries,
         nextCursor: events.length > start + pageSize ? (page[page.length - 1]?.id ?? null) : null,
+        notRecordedBefore: historyMayMissEarlier(statusCreatedAt ? new Date(statusCreatedAt) : null, new Date(store.meta.t0 - HISTORY_SINCE_BEFORE_T0_MS)),
       };
     },
 
@@ -1405,7 +1436,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         lessons.push({
           id: lesson.id,
           participantId: participant.id,
-          title: lesson.title,
+          title: ctx.titles.lesson(lesson),
           status: q.lessonStatus(lesson),
           durationMinutes: lesson.durationMinutes,
           createdAt: lesson.createdAt,

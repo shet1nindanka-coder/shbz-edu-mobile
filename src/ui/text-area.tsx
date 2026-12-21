@@ -15,6 +15,7 @@ import { makeStyles, useTheme } from '@/theme';
 import { withErrorHint } from './a11y';
 import { FieldShell } from './internal/field-shell';
 import { InputFrame } from './internal/input-frame';
+import { useCharCounterAside } from './internal/use-char-counter';
 import { MAX_FONT_SCALE } from './text';
 
 export type TextAreaProps = Omit<TextInputProps, 'style' | 'editable' | 'multiline'> & {
@@ -28,7 +29,10 @@ export type TextAreaProps = Omit<TextInputProps, 'style' | 'editable' | 'multili
    * it has text, ink border + mint ring on focus.
    */
   variant?: 'default' | 'note';
-  /** Right-aligned node on the label row (e.g. a "saved" flash or a counter). */
+  /**
+   * Right-aligned node on the label row (e.g. a "saved" flash). With `maxLength` and no `labelAside`, the
+   * row shows the character counter by itself once less than 20 % of the limit is left (94 R14).
+   */
   labelAside?: ReactNode;
   ref?: Ref<TextInputInstance>;
   containerStyle?: StyleProp<ViewStyle>;
@@ -51,12 +55,16 @@ export function TextArea({
   accessibilityLabel,
   accessibilityHint,
   value,
+  defaultValue,
+  maxLength,
+  onChangeText,
   onContentSizeChange,
   ...inputProps
 }: TextAreaProps) {
   const theme = useTheme();
   const styles = useStyles();
   const [focused, setFocused] = useState(false);
+  const counted = useCharCounterAside({ value, defaultValue, maxLength, labelAside, onChangeText });
   // A native multi-line input grows with its text by itself; a browser <textarea> keeps its height and
   // scrolls. On web the reported content height becomes the height, so both behave the same. The browser
   // never reports less than the current height, so an emptied field goes back to its natural size (the
@@ -78,6 +86,9 @@ export function TextArea({
       maxFontSizeMultiplier={MAX_FONT_SCALE}
       {...inputProps}
       value={value}
+      defaultValue={defaultValue}
+      maxLength={maxLength}
+      onChangeText={counted.onChangeText}
       multiline
       onContentSizeChange={(event) => {
         if (Platform.OS === 'web') setWebHeight(Math.ceil(event.nativeEvent.contentSize.height));
@@ -98,7 +109,7 @@ export function TextArea({
   );
 
   return (
-    <FieldShell label={label} error={error} helper={helper} labelAside={labelAside} style={containerStyle}>
+    <FieldShell label={label} error={error} helper={helper} labelAside={counted.labelAside} style={containerStyle}>
       {variant === 'note' ? (
         <View
           style={[

@@ -3,7 +3,15 @@
 import { Modal, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
-import { OverlayCoverSlot, WindowInsetsScope, coveredAccessibilityProps, useCloseOnBlur, useNavigationFocused, useOverlayCovered } from '@/ui';
+import {
+  OverlayCoverSlot,
+  WindowInsetsScope,
+  coveredAccessibilityProps,
+  markNoEnter,
+  useCloseOnBlur,
+  useNavigationFocused,
+  useOverlayCovered,
+} from '@/ui';
 
 import { FileViewer, type FileViewerProps } from './file-viewer';
 
@@ -42,3 +50,6 @@ export function FileViewerModal({ visible, onClose, ...viewer }: FileViewerModal
 }
 
 const styles = StyleSheet.create({ root: { flex: 1 } });
+
+// A window of its own: the page entrance leaves it alone.
+markNoEnter(FileViewerModal);

@@ -2,7 +2,10 @@
 export { createAuth } from "./auth";
 export type { MockAuth, SessionInfo } from "./auth";
 export { createAudit } from "./audit";
-export type { AuditInput, MockAudit } from "./audit";
+export type { AiRefusalKind, AiRefusalReason, AuditInput, AuditMerge, MockAudit } from "./audit";
+export { AI_REFUSAL_COOLDOWN_MS } from "./audit";
+export { WHITEBOARD_MAX_CONNECTIONS_PER_USER, createBoards } from "./board";
+export type { MockBoards } from "./board";
 export { createCore } from "./core";
 export type { MockCore } from "./core";
 export { createErrors } from "./errors";
@@ -13,13 +16,21 @@ export { createGuards } from "./guards";
 export type { MockGuards } from "./guards";
 export { createHomework } from "./homework-issue";
 export type { IssueHomeworkFailureCode, IssueHomeworkInput, IssueHomeworkResult, MockHomework } from "./homework-issue";
-export { MOCK_TIMINGS, createJobs } from "./jobs";
+export { AVAILABILITY_CHECK_REF, BOARD_SWEEP_REF, MOCK_TIMINGS, createJobs } from "./jobs";
 export type { MockJobHandler, MockJobs } from "./jobs";
 export { latencyFor } from "./latency";
 export { createLessons } from "./lesson-finalize";
 export type { FinalizeResult, FinalizeScope, MockLessons } from "./lesson-finalize";
-export { PARENT_CALL_NOTIFICATION_TYPE, createNotifications, parentCallHref } from "./notifications";
-export type { CreateNotificationInput, MockNotifications } from "./notifications";
+export {
+  LESSON_NOTICE_HREF,
+  PARENT_CALL_NOTIFICATION_TYPE,
+  createNotifications,
+  homeworkHref,
+  joinDecidedHref,
+  lessonTitleParams,
+  parentCallHref,
+} from "./notifications";
+export type { CreateNotificationInput, LessonNoticeSource, MockNotifications } from "./notifications";
 export { createProgress } from "./progress";
 export type { MockProgress, ProgressReferences, ProgressWriteInput, ProgressWriteResult } from "./progress";
 export { compareByName, createQueries } from "./queries";

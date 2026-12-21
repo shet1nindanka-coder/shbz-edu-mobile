@@ -6,15 +6,13 @@ export const apiPlannerRu = {
   lessons: {
     selectAtLeastOneStudent: "Выберите хотя бы одного ученика.",
     // {max} — предел участников одного урока.
-    tooManyStudents: "Не больше {max} учеников за один урок.",
-    // Автоназвание урока, если учитель не написал своё (lib/auto-title.ts): «Математика, суббота 18:00».
-    // Сохраняется в БД и пересчитывается при переносе. Без времени — только предмет.
-    autoTitle: "{subject}, {weekday} {time}",
-    subjects: { MATH: "Математика", INFORMATICS: "Информатика" },
-    invalidStartsAt: "Некорректные дата и время урока.",
-    createFailed: "Не удалось создать урок. Попробуйте ещё раз.",
+    tooManyStudents: "Не больше {max} учеников на одном занятии.",
+    invalidStartsAt: "Некорректные дата и время занятия.",
+    // Занятие без времени не создаётся (решение владельца 09.12.2026).
+    startsAtRequired: "Укажите дату и время занятия.",
+    createFailed: "Не удалось создать занятие. Попробуйте ещё раз.",
     // ИИ выключен или модель не настроена; урок/черновик уже создан.
-    plannerUnavailable: "ИИ-подбор недоступен: модель не настроена. Урок можно собрать вручную.",
+    plannerUnavailable: "ИИ-подбор недоступен: модель не настроена. Занятие можно собрать вручную.",
     noHomeworkHandout: "У домашнего задания нет печатной раздатки — только лист ответов.",
     pdfRendererFallback: "PDF-рендерер недоступен на сервере. Нажмите Ctrl+P (⌘P) и выберите «Сохранить как PDF»."
   },
@@ -40,19 +38,21 @@ export const apiPlannerRu = {
   },
   // PATCH/DELETE /api/teacher/lessons/[lessonId]
   lesson: {
-    alreadyFinished: "Урок уже завершён — время не переносится.",
-    alreadyClosed: "Урок уже закрылся по расписанию, и в нём есть сдачи — перенести нельзя. Создайте новый урок.",
-    scheduleFailed: "Не удалось назначить время урока.",
-    deleteFailed: "Не удалось удалить урок."
+    alreadyFinished: "Занятие уже завершено — время не переносится.",
+    alreadyClosed: "Занятие уже закрылось по расписанию, и в нём есть сдачи — перенести нельзя. Создайте новое занятие.",
+    scheduleFailed: "Не удалось назначить время занятия.",
+    deleteFailed: "Не удалось удалить занятие.",
+    // Соведущий занятие не удаляет — только отказывается (решение владельца 09.12.2026).
+    deleteOnlyPrimary: "Удалить занятие может только основной ведущий. Вы можете отказаться от занятия в расписании."
   },
   // POST /api/teacher/lessons/[lessonId]/finish
   lessonFinish: {
-    notActive: "Урок сейчас не идёт — завершать нечего.",
-    finishFailed: "Не удалось завершить урок."
+    notActive: "Занятие сейчас не идёт — завершать нечего.",
+    finishFailed: "Не удалось завершить занятие."
   },
   // PATCH .../participants/[participantId]/items и POST .../regenerate
   lessonItems: {
-    participantNotFound: "Участник урока не найден.",
+    participantNotFound: "Участник занятия не найден.",
     homeworkAlreadyIssued: "ДЗ уже выдано. Сначала отмените его.",
     numbersRequired: "Передайте список номеров.",
     topicNotFound: "Одна из выбранных тем не найдена. Обновите страницу и выберите темы заново.",
@@ -66,8 +66,10 @@ export const apiPlannerRu = {
   // PATCH .../items/[itemId]/result
   lessonResult: {
     invalidResult: "Некорректный итог.",
-    itemNotFound: "Задача урока не найдена.",
-    saveFailed: "Не удалось сохранить итог."
+    itemNotFound: "Задача занятия не найдена.",
+    saveFailed: "Не удалось сохранить итог.",
+    // Итог меняет прогресс ученика — до начала занятия его не ставят (решение владельца 09.12.2026).
+    notStarted: "Занятие ещё не началось — итог можно поставить с его начала."
   },
   // PATCH .../participants/[participantId]/attendance
   attendance: {
@@ -114,7 +116,8 @@ export const apiPlannerRu = {
     // {numbers} — несколько номеров через запятую.
     solvedConflictMany:
       "Номера {numbers} ученик уже решил — повторно их не выдаём. Уберите их из набора или сбросьте статус на карточке ученика.",
-    alreadyIssued: "Это ДЗ ученику уже выдано."
+    alreadyIssued: "Это ДЗ ученику уже выдано.",
+    deadlinePassed: "Срок уже прошёл — выберите дату и время позже текущего момента."
   },
   // POST /api/teacher/number-status
   numberStatus: {
@@ -124,7 +127,10 @@ export const apiPlannerRu = {
   parentCalls: {
     studentRequired: "Укажите ученика.",
     outcomeRequired: "Укажите исход звонка.",
-    saveFailed: "Не удалось сохранить звонок."
+    saveFailed: "Не удалось сохранить звонок.",
+    dateInvalid: "Не удалось разобрать дату звонка.",
+    dateFuture: "Дата звонка не может быть в будущем.",
+    dateTooOld: "Звонок можно записать не раньше чем за 60 дней."
   }
 };
 
@@ -132,9 +138,8 @@ export const apiPlannerEn: typeof apiPlannerRu = {
   lessons: {
     selectAtLeastOneStudent: "Select at least one student.",
     tooManyStudents: "No more than {max} students per lesson.",
-    autoTitle: "{subject}, {weekday} {time}",
-    subjects: { MATH: "Maths", INFORMATICS: "Computer science" },
     invalidStartsAt: "Invalid lesson date and time.",
+    startsAtRequired: "Enter the lesson date and time.",
     createFailed: "Could not create the lesson. Please try again.",
     plannerUnavailable: "AI selection is unavailable: the model isn't configured. You can build the lesson manually.",
     noHomeworkHandout: "Homework has no printable handout — only the answer sheet.",
@@ -162,7 +167,8 @@ export const apiPlannerEn: typeof apiPlannerRu = {
     alreadyFinished: "The lesson has already finished — its time can't be rescheduled.",
     alreadyClosed: "The lesson already closed on schedule and has submissions — it can't be rescheduled. Create a new lesson.",
     scheduleFailed: "Could not schedule the lesson.",
-    deleteFailed: "Could not delete the lesson."
+    deleteFailed: "Could not delete the lesson.",
+    deleteOnlyPrimary: "Only the main teacher can delete the lesson. You can step down from it in the schedule."
   },
   lessonFinish: {
     notActive: "The lesson isn't in progress — there's nothing to finish.",
@@ -182,7 +188,8 @@ export const apiPlannerEn: typeof apiPlannerRu = {
   lessonResult: {
     invalidResult: "Invalid result.",
     itemNotFound: "Lesson problem not found.",
-    saveFailed: "Could not save the result."
+    saveFailed: "Could not save the result.",
+    notStarted: "The lesson hasn't started yet — you can set results once it begins."
   },
   attendance: {
     invalidMark: "Invalid attendance mark.",
@@ -217,7 +224,8 @@ export const apiPlannerEn: typeof apiPlannerRu = {
       "The student has already solved problem {numbers} — it won't be assigned again. Remove it from the set or reset its status on the student's card.",
     solvedConflictMany:
       "The student has already solved problems {numbers} — they won't be assigned again. Remove them from the set or reset their status on the student's card.",
-    alreadyIssued: "This homework has already been assigned to the student."
+    alreadyIssued: "This homework has already been assigned to the student.",
+    deadlinePassed: "The deadline has already passed — pick a date and time later than now."
   },
   numberStatus: {
     invalidData: "Invalid status data."
@@ -225,6 +233,9 @@ export const apiPlannerEn: typeof apiPlannerRu = {
   parentCalls: {
     studentRequired: "Specify a student.",
     outcomeRequired: "Specify the call outcome.",
-    saveFailed: "Could not save the call."
+    saveFailed: "Could not save the call.",
+    dateInvalid: "Could not read the call date.",
+    dateFuture: "The call date cannot be in the future.",
+    dateTooOld: "A call can be logged no more than 60 days back."
   }
 };

@@ -9,10 +9,12 @@ import { clearFileCache } from '@/services/files';
 import { subscribeOnline } from '@/services/network';
 import { clearOneShotNotices } from '@/services/notices';
 import { localNotifications, registerRemotePush, unregisterRemotePush } from '@/services/notifications';
+import { applyPrefsOwner } from '@/services/preferences';
 import { removePersistedQueries } from '@/services/query';
 import { tokenStorage } from '@/services/session';
 
 import { getPendingWrites, holdPendingWritesForExpiredSession, setPendingWritesUser } from './pending-writes';
+import { usePreferences } from './preferences-provider';
 import { getQueryClient } from './query';
 import { getAppRuntime, getRequestLocale, setSessionErrorHandlers } from './services';
 
@@ -165,6 +167,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const lastRoleRefresh = useRef(0);
   /** The reconnect listener is registered once; it reaches the current `retryRestore` through this. */
   const retryRestoreRef = useRef<() => void>(() => undefined);
+  const { resetOwnedPreferences } = usePreferences();
+
+  /**
+   * The device's theme and hints pass to the user who signs in (docs/spec/93-sync-shell.md §3.8): awaited
+   * before the signed-in state is set, so the first authenticated screen already renders with them.
+   */
+  const claimPreferences = useCallback(
+    async (userId: string) => {
+      if (await applyPrefsOwner(getAppRuntime().storage, userId)) resetOwnedPreferences();
+    },
+    [resetOwnedPreferences],
+  );
+
+  /** Start-up and its retry: the stored session, its user claiming the preferences first. */
+  const restoreSession = useCallback(async (): Promise<RestoreOutcome> => {
+    const outcome = await resolveStoredSession();
+    if (outcome.kind === 'confirmed' || outcome.kind === 'cached') await claimPreferences(outcome.user.id);
+    return outcome;
+  }, [claimPreferences]);
 
   const enter = useCallback((user: AuthenticatedUser, restored: boolean) => {
     setPendingWritesUser(user.id);
@@ -262,13 +283,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    void resolveStoredSession().then((outcome) => {
+    void restoreSession().then((outcome) => {
       if (active) applyRestored(outcome);
     });
     return () => {
       active = false;
     };
-  }, [applyRestored]);
+  }, [applyRestored, restoreSession]);
 
   // Back online or back in the foreground: confirm an unconfirmed user and send what was waiting. A start
   // that failed for lack of a connection is tried again by itself.
@@ -302,11 +323,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       getQueryClient().clear();
       getAppRuntime().setSessionToken(response.token);
       await tokenStorage.write(response.token);
+      await claimPreferences(response.user.id);
       unconfirmed.current = false;
       enter(response.user, false);
       return response.user;
     },
-    [enter],
+    [enter, claimPreferences],
   );
 
   const signOut = useCallback(async (options: SignOutOptions = {}) => {
@@ -357,8 +379,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (stateRef.current.status !== 'restoreFailed' || signingOut.current) return;
     stateRef.current = { ...stateRef.current, status: 'restoring' };
     setState({ status: 'restoring', user: null, restored: false, notice: null, tokenNotRemoved: false });
-    void resolveStoredSession().then(applyRestored);
-  }, [applyRestored]);
+    void restoreSession().then(applyRestored);
+  }, [applyRestored, restoreSession]);
   useEffect(() => {
     retryRestoreRef.current = retryRestore;
   }, [retryRestore]);

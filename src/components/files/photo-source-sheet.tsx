@@ -1,7 +1,7 @@
 // "Add a photo" action sheet: camera or gallery (docs/spec/03-student-homework-lesson.md — "the add tile
 // opens an action sheet Camera / Photo library"). The caller runs the picker of its choice.
 import { useI18n } from '@/i18n';
-import { BottomSheet, Icon, ListRow } from '@/ui';
+import { BottomSheet, Icon, ListRow, markNoEnter } from '@/ui';
 
 export type PhotoSource = 'camera' | 'library';
 
@@ -38,3 +38,6 @@ export function PhotoSourceSheet({ visible, onClose, onSelect, title }: PhotoSou
     </BottomSheet>
   );
 }
+
+// A sheet lives in its own window: the page entrance leaves it alone.
+markNoEnter(PhotoSourceSheet);

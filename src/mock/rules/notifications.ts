@@ -5,13 +5,31 @@
  * A stored row keeps the Russian snapshot (school time zone) plus `type` + `params`; a response renders the
  * text for the request language in the device time zone (92 R20) and carries the navigation `target` computed
  * from the stored site `href`.
+ *
+ * Links (93-sync-shell §2.2, 94 §5): homework notifications open the homework card (`homeworkHref`); lesson
+ * notices (`lesson-cancelled`, `lesson-scheduled`, a declined join request) the student's deadlines list; an
+ * approved join request the «Занятие» tab. Lesson notices carry `LessonTitleParams`: the Russian snapshot of the
+ * title plus `autoTitle` / `subject` for an auto-titled lesson, so the reader sees the title rebuilt in his
+ * language and zone. A failure to notify never fails the write that caused it.
  * PRIVACY: parent-call comments never appear in a notification.
  */
-import type { Locale, Notification, NotificationItem, NotificationParams, NotificationsResponse, UserRole } from "@/api/types";
+import type {
+  IsoDateTime,
+  JoinDecision,
+  Lesson,
+  LessonTitleParams,
+  Locale,
+  Notification,
+  NotificationItem,
+  NotificationParams,
+  NotificationsResponse,
+  UserRole,
+} from "@/api/types";
 import { LIMITS } from "@/api/types";
 import { DEVELOPER_ALERTS_THROTTLE_MS, STALE_CHECK_AGE_MS, resolveDeveloperAlerts } from "@/domain/developer-alerts";
 import { DAY_MS, MINUTE_MS } from "@/domain/moscow-time";
 import { notificationTextFor, renderNotificationText } from "@/domain/notification-text";
+import type { LessonScheduleNotice } from "@/domain/lesson-schedule-notice";
 import { DEVICE_ZONE, SCHOOL_ZONE } from "@/domain/time-zone";
 import { PARENT_CALL_OVERDUE_DAYS, resolveParentCallReminder, shouldCreateParentCallNotification } from "@/domain/parent-call-state";
 import { resolveHrefTarget } from "@/navigation/targets";
@@ -32,6 +50,31 @@ export function parentCallHref(studentId: string): string {
 export function legacyParentCallHref(studentId: string): string {
   return `/teacher/calls?studentId=${studentId}`;
 }
+
+/** Site path of every homework notification (assigned, edited, checked): the homework card (owner 09.12.2026). */
+export function homeworkHref(assignmentId: string): string {
+  return `/student/homeworks/${assignmentId}`;
+}
+
+/** Site path of `lesson-cancelled`, `lesson-scheduled` and a declined `lesson-join-decided`. */
+export const LESSON_NOTICE_HREF = "/student/deadlines";
+
+/** Site path of `lesson-join-decided`: approve → the «Занятие» tab, decline → the deadlines list. */
+export function joinDecidedHref(decision: JoinDecision): string {
+  return decision === "approve" ? "/student/lesson" : LESSON_NOTICE_HREF;
+}
+
+/**
+ * The title part of a lesson notice (`LessonTitleParams`): the stored Russian snapshot, plus `autoTitle` and
+ * `subject` when the lesson is auto-titled — the reader then sees the title rebuilt in his language and zone
+ * (`notificationTextFor`). A teacher's own title travels as is.
+ */
+export function lessonTitleParams(lesson: Pick<Lesson, "title" | "autoTitle" | "subject">): LessonTitleParams {
+  return lesson.autoTitle ? { title: lesson.title, autoTitle: true, subject: lesson.subject ?? "MATH" } : { title: lesson.title };
+}
+
+/** The fields of a lesson a lesson notice reads. */
+export type LessonNoticeSource = Pick<Lesson, "title" | "autoTitle" | "subject" | "startsAt">;
 
 export type CreateNotificationInput = {
   userId: string;
@@ -64,6 +107,16 @@ export interface MockNotifications {
   ensureParentCallReminders(developerId: string): void;
   /** Lazy developer alerts (throttled to one evaluation per 10 minutes per developer). */
   ensureDeveloperAlerts(developerId: string): void;
+  /**
+   * `lesson-scheduled` («Назначено занятие» / «Занятие перенесено») to each student — the site's
+   * `notifyLessonScheduled`. Decide WHETHER to send with `lessonScheduleNotice(...)` first; a lesson without
+   * `startsAt` sends nothing. Never throws.
+   */
+  lessonScheduled(studentIds: readonly string[], lesson: LessonNoticeSource, notice: LessonScheduleNotice): void;
+  /** `lesson-join-decided` to the student whose join request was decided. Never throws. */
+  lessonJoinDecided(studentId: string, lesson: LessonNoticeSource, decision: JoinDecision): void;
+  /** `lesson-cancelled` to each signed-up student of an open lesson deleted before its start. Never throws. */
+  lessonCancelled(studentIds: readonly string[], lesson: LessonNoticeSource & { startsAt: IsoDateTime }): void;
   /** Forgets the throttling marks (after a reset of the dataset). */
   resetThrottles(): void;
 }
@@ -108,9 +161,49 @@ export function createNotifications(core: MockCore, q: MockQueries): MockNotific
 
   const unreadCount = (userId: string) => store.notifications.by("userId", userId).filter((row) => row.readAt === null).length;
 
+  /** A notice is an addition to the write: its failure is swallowed (the site's `.catch(() => undefined)`). */
+  const quietly = (run: () => void): void => {
+    try {
+      run();
+    } catch {
+      // The student still sees the change in the schedule and on the lesson tab.
+    }
+  };
+
   return {
     create,
     toItem,
+    lessonScheduled(studentIds, lesson, notice) {
+      const startsAt = lesson.startsAt;
+      if (!startsAt) return;
+      for (const userId of studentIds) {
+        quietly(() => {
+          create({
+            userId,
+            type: "lesson-scheduled",
+            params: { ...lessonTitleParams(lesson), startsAt, ...(notice === "moved" ? { variant: "moved" as const } : {}) },
+            href: LESSON_NOTICE_HREF,
+          });
+        });
+      }
+    },
+    lessonJoinDecided(studentId, lesson, decision) {
+      quietly(() => {
+        create({
+          userId: studentId,
+          type: "lesson-join-decided",
+          params: { ...lessonTitleParams(lesson), decision, ...(lesson.startsAt ? { startsAt: lesson.startsAt } : {}) },
+          href: joinDecidedHref(decision),
+        });
+      });
+    },
+    lessonCancelled(studentIds, lesson) {
+      for (const userId of studentIds) {
+        quietly(() => {
+          create({ userId, type: "lesson-cancelled", params: { ...lessonTitleParams(lesson), startsAt: lesson.startsAt }, href: LESSON_NOTICE_HREF });
+        });
+      }
+    },
     list(userId, role) {
       const rows = q.notificationsOfUser(userId).slice(0, LIMITS.notificationsReturned);
       return { notifications: rows.map((row) => toItem(row, role)), unreadCount: unreadCount(userId) };

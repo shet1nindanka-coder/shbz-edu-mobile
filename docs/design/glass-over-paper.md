@@ -13,7 +13,7 @@ one accent, liquid glass only on navigation and controls.
 1. **One screen — one task.** Details open on a tap: a pushed screen or a bottom sheet.
 2. **A list row** is a title, one caption and at most one element on the right. The whole row is pressed.
    There are no «Открыть» buttons in rows.
-3. **A coloured label only where attention is needed** («просрочено», «нужна помощь»). A neutral fact
+3. **A coloured label only where attention is needed** («просрочено», «не решено»). A neutral fact
    («37 из 50») is plain grey text.
 4. **No upper-case over-titles** and no duplicated captions.
 5. **Many numbers never grow the screen.** A homework of 50 numbers is: «Осталось 13 из 50», the bar by
@@ -84,9 +84,9 @@ All tokens live in `src/theme/colors.ts` (values of the mockups' `a.css`). Read 
 | `softBg` / `soft2` | `#f4f5f6` / `#eceef0` | `#191b1f` / `#24272c` | panel in a card / neutral fill |
 | `accentSolid` | `#0d7a57` | `#5fe6ac` | accent as text (links) |
 | `onAccent` | `#06281c` | `#06281c` | text on the mint gradient |
-| green `Soft` / `Text` / `Solid` | `#e6f6ed` / `#0f6b41` / `#1b9e63` | `#143024` / `#5fe6ac` / `#36e0a4` | «решил сам» |
-| yellow | `#fdf1dc` / `#7d5200` / `#e8b04a` | `#33290f` / `#f3c56f` / `#e8b04a` | «исправил» |
-| red | `#fbe9ea` / `#a8262f` / `#c2313c` | `#3a1a1e` / `#ff8f97` / `#ff6b75` | «нужна помощь» |
+| green `Soft` / `Text` / `Solid` | `#e6f6ed` / `#0f6b41` / `#1b9e63` | `#143024` / `#5fe6ac` / `#36e0a4` | «решено» |
+| yellow | `#fdf1dc` / `#7d5200` / `#e8b04a` | `#33290f` / `#f3c56f` / `#e8b04a` | «с ошибками» |
+| red | `#fbe9ea` / `#a8262f` / `#c2313c` | `#3a1a1e` / `#ff8f97` / `#ff6b75` | «не решено» |
 | streak | `#fff1e0` / `#8a4a00`, flame `#f2922e` | `#33230f` / `#ffb561` | «огонёк» |
 | `glass` / `glassLine` | `rgba(255,255,255,.62)` / `.9` | `rgba(30,33,38,.6)` / `rgba(255,255,255,.14)` | dock, round header buttons |
 | `glassClear` / `glassPressed` | `rgba(255,255,255,.14)` / `rgba(236,236,240,.85)` | `rgba(255,255,255,.12)` / `rgba(70,70,70,.62)` | lenses (dock, switch, segment), pressed glass |
@@ -95,6 +95,21 @@ All tokens live in `src/theme/colors.ts` (values of the mockups' `a.css`). Read 
 **One accent:** the mint gradient `#5ac8ea → #36e0a4` (`gradients.accent`) — only for the main action
 and for progress (primary button, progress fill, switch "on", the avatar of the signed-in user, the icon
 tile of a screen's main card).
+
+**Green, yellow and red belong to number statuses.** The only sanctioned exceptions (docs/spec/94-sync-contract.md
+R25; no other colours are added):
+
+- the student's **urgent deadline** caption (a deadline ≤ 1 day away, `homeworkDaysLeft(…).urgent`) is drawn in
+  `theme.status.YELLOW.text` — the owner's «цвет предупреждения»;
+- **statistics and the server monitor** (developer D7): a trend «up» is green text (no chip), «down» red text,
+  «same» muted; risk levels of «Ученики в риске» and monitor states (availability DEGRADED / DOWN, a failing
+  Telegram) are red / yellow, only where they need attention. The site's `TrendLine` semantics.
+
+**The whiteboard sheet** is white with a faint 32-pt grid in both themes (the site's board); its ink — pen,
+highlighter, text and the presence colours of cursors and avatars — is board data, not a theme token: the
+palettes `WHITEBOARD_PEN_COLORS`, `WHITEBOARD_HIGHLIGHTER_COLORS` and `PRESENCE_COLORS` live in
+`src/domain/whiteboard*.ts` (ported 1:1; an op's colour must be one of them). The islands over the sheet follow
+the theme.
 
 **Liquid glass** (`<Glass>`, `src/ui/glass/`; owner's decision of 08.12.2026, after Glisse —
 glisse.kelvinzhang.ca, Apple's Liquid Glass for the web). One material with the props of Glisse / SwiftUI:
@@ -114,8 +129,9 @@ a drag, sprung back), `tint`, `lit` (lit from outside, e.g. a carried lens).
 
 **Where:** the dock and its lens (white drop at rest; carried by a finger it turns into clear glass),
 the round header buttons (interactive), every bottom sheet (so dialogs and menus too — `surface`), the
-switch knob while held, the segmented thumb while it travels. **Never** cards, rows, fields or the main
-action: the paper stays paper.
+switch knob while held, the segmented thumb while it travels, the islands of the lesson whiteboard
+(`regular`, interactive: tools, pages, zoom, people — §7). **Never** cards, rows, fields, the main action or
+anything drawn on the whiteboard sheet: the paper stays paper.
 
 **Shadows** (`theme.shadows`): `card` (cards), `glass`, `popover` (sheets, the search panel),
 `accentGlow` (primary button), `segment`, `lens`.
@@ -165,8 +181,9 @@ Font: **Onest** (`@expo-google-fonts/onest`), one `fontFamily` per weight (400 /
 | Tablet panels | `<Screen scroll={!theme.tablet} maxWidth="full">` + `<Panels><Panel weight header footer tabletOnly /></Panels>`; `<ListRow selected />` marks the row shown in the next panel |
 | Empty / loading / error | `<EmptyState>`, `<LoadingState variant="list">`, `<LoadFailure>`, `<Notice>` |
 
-Short status names (the owner's wording) are `m.common.statuses`: «решил сам / исправил / нужна помощь /
-не отмечено»; the long site names stay as accessibility labels. Helpers: `statusLabel`,
+Status names are the site's words (owner 09.12.2026, docs/spec/94-sync-contract.md R3), `m.common.statuses`:
+«решено / с ошибками / не решено / не отмечено» next to a number, «Решено / С ошибками / Не решено / Не
+отмечено» as the group titles of «Все номера»; the long site names stay as accessibility labels. Helpers: `statusLabel`,
 `statusGroupTitle`, `statusBreakdown` (`@/components/numbers`). The one caption of a homework row is
 `deadlineCaption()` (`@/domain/deadline-caption`): «сегодня до 23:59», «до завтра, 23:59», «до пятницы»,
 «просрочено 2 дня» (`attention: true` → red).
@@ -188,12 +205,13 @@ without it (sign-in, the search panel, the notifications sheet, the file viewer)
 
 | Role | Phone | Tablet |
 |---|---|---|
-| Student | обзор · урок · дз · расписание · теория | the same + инфа |
+| Student | обзор · занятие · дз · расписание · теория | the same + инфа |
 | Teacher | обзор · темы · ученики · занятия · расписание | the same |
 | Developer | темы · аккаунты · занятия · расписание · дев-панель | the same |
 
-The dock follows the site's sections (docs/spec/92-sync-contract.md §4; there are no groups and no «ещё»
-for staff). Pages of one section switch through the header title, as on the site: «Ученики · Звонки»
+The dock follows the site's sections (docs/spec/92-sync-contract.md §4, 94 §4.6; there are no groups and no
+«ещё» for staff). The student's second item is «занятие» (the interface word, never «урок», owner
+09.12.2026). The lesson whiteboard (`/board/[lessonId]`) is a full-screen route without the dock. Pages of one section switch through the header title, as on the site: «Ученики · Звонки»
 (developer: «Аккаунты · Звонки») and «Дев-панель · Журнал · Статистика» (`SectionTitleSwitch`). A student
 opens «Баллы» from the profile on a phone.
 
@@ -208,7 +226,7 @@ from `lucide-static` (a dev dependency) into `src/ui/internal/generated/lucide-i
 | Section / action | Lucide | | Section / action | Lucide |
 |---|---|---|---|---|
 | Обзор | `house` | | Уведомления | `bell` |
-| Урок | `presentation` | | Поиск | `search` |
+| Занятие | `presentation` | | Поиск | `search` |
 | ДЗ | `notebook-pen` | | Серия дней | `flame` |
 | Расписание | `calendar-days` | | ИИ-проверка | `sparkles` |
 | Теория | `book-open` | | Фото | `camera` |
@@ -219,9 +237,15 @@ from `lucide-static` (a dev dependency) into `src/ui/internal/generated/lucide-i
 | | | | Видно только учителю | `lock` |
 | Занятия | `calendar-check` | | Перейти | `arrow-right` |
 | Звонки | `phone` | | Выйти | `log-out` |
-| Аккаунты | `key-round` | | Решил сам | `check` |
-| Статистика | `chart-column` | | Исправил | `rotate-ccw` |
-| Дев-панель | `terminal` | | Нужна помощь / не отмечено | `x` / `circle-dashed` |
+| Аккаунты | `key-round` | | Решено | `check` |
+| Статистика | `chart-column` | | С ошибками | `rotate-ccw` |
+| Дев-панель | `terminal` | | Не решено / не отмечено | `x` / `circle-dashed` |
+| Доска (open the board) | `pen` | | Тренд вверх / вниз / ровно | `arrow-up` / `arrow-down` / `arrow-right` |
+
+Whiteboard tools (app names of `src/ui/icon.tsx`, 94 R16): `select` (`mouse-pointer-2`), `hand`, `pen`,
+`highlighter`, `eraser`, `laser` (`wand`), `shapes` with `square` / `circle` / `diamond` / `triangle` /
+`line` (`slash`) / `arrowUpRight`, `type`, `camera`; `undo` / `redo` (`undo-2` / `redo-2`), `lock` / `unlock`
+(`lock-open`), `gridBoard` (`grid-3x3`), `maximize`, `eye` / `eyeOff` (follow the leader).
 
 ## 7. Screen recipes
 
@@ -245,7 +269,22 @@ from `lucide-static` (a dev dependency) into `src/ui/internal/generated/lucide-i
   There is no «Календарь | Занятия» switch and no legend (the marks are named in the accessibility labels).
   A tablet puts the month on the left and the lists on the right.
 - **Status next to a number** is `NumberStatusMark` (`@/components/numbers`): a coloured dot for a solved
-  number, the word only for «нужна помощь», nothing for an unmarked one.
+  number, the word only for «не решено», nothing for an unmarked one.
+- **Statistics** (`stats.main`, the site's page of 10.12.2026): the period is a two-option `Segmented`
+  «Эта неделя / 30 дней» in the header `aside` (the page's one segmented row). «Пульс» is a 2×2 grid of four
+  cards — figure, a two-word label, a trend row (arrow + `±n`, colours of §2) — each pressed as a whole into a
+  sheet with the site's note; «Учителя», «Ученики в риске» (a 4-pt left bar in red / yellow by level, one
+  caption = the first reason), «Новички» and «ИИ и банк» follow as `ListCard`s and one card. A tablet puts
+  Пульс + Учителя on the left and the rest on the right.
+- **Lesson whiteboard** (`board.main`, 93-sync-whiteboard §3.8): a white sheet filling the window, glass
+  islands over it (`<Glass variant="regular" interactive>`, `IconButton`s of the kit): top-left back / undo /
+  redo (a tablet adds the title and the connection state), top-right pages and «⋯» (a tablet adds the people,
+  the leader's page / lock / clear actions), bottom-left zoom (tablet), bottom-centre the tool island with the
+  props island (colours, widths, shape kinds) above it, wrapping into rows on a phone. Nothing on the sheet is
+  glass. The phone stays upright; a tablet turns both ways. **Tool width on a phone (94 R26, provisional,
+  asked in 94 §9):** the tool island keeps the 44-pt height; its buttons shrink to **36 pt width** only when
+  the row would not fit the window (ten 44-pt tools do not fit 375 pt). This deviates from the 44 × 44 touch
+  rule, as the site does (32 px); the alternative, a sideways-scrolling island, would hide tools.
 
 ## 8. What is deliberately not built
 
@@ -263,9 +302,9 @@ from `lucide-static` (a dev dependency) into `src/ui/internal/generated/lucide-i
   real states are shown: checking, not opened yet, no submissions for N min…), the «Условия» panel and a
   whole-draft «Подобрать заново» of a homework draft, the period switch and the «За 30 дней» footer of
   groups.
-- Developer mockups, no data: the class in a student's caption, the cards «ИИ-проверок», «Активных
-  учеников», «Где чаще всего красное» and the header period switch of statistics (the app's real views
-  and rankings are shown), the teacher filter of calls.
+- Developer mockups, no data: the class in a student's caption, the teacher filter of calls. (Statistics
+  follows the site's page of 10.12.2026 — period switch, «Пульс», teachers, students at risk, newcomers, AI
+  and bank — see §7; the old mockup cards are gone with the old views.)
 - Kept from the site, not from the mockups: the four lesson results (решил / с ошибками / не решил / не
   успел) instead of three; the texts of buttons and captions.
 
@@ -281,6 +320,8 @@ function:
   card's «⋯» menu (phone) or the summary panel (tablet); a lesson's delete and handout are in the
   board's «⋯» menu (phone) or the lesson panel (tablet); a call's history is in the row's sheet.
 - The floating undo toast of the lesson board is an inline notice in the student's sheet / panel.
+- Whiteboard tool buttons on a phone may be 36 pt wide (44 high) when the tool row would not fit (94 R26,
+  §7). Everything else on the board keeps 44 pt.
 - Lists of students, lessons, drafts and calls are plain `ListCard`s inside the screen's scroll (past
   lessons are paged by «Показать ещё»), not virtualised lists.
 - Tablet screens built of panels refetch on focus and through realtime; pull-to-refresh is a phone gesture

@@ -53,7 +53,7 @@ export function StudentSummary({ student, onActions }: StudentSummaryProps) {
   const open = homeworks.data?.assignments.filter((assignment) => assignment.solvedCount < assignment.totalNumbers).slice(0, SUMMARY_ROWS);
   const ahead = lessons.data?.lessons.filter((lesson) => lesson.status !== 'FINISHED').slice(0, SUMMARY_ROWS);
 
-  const details = studentRowDetails(student, now, locale, dict.students.row, zone);
+  const details = studentRowDetails(student, student.name, now, locale, dict.students.row, zone);
 
   return (
     <View style={styles.summary} testID={`student-summary-${student.id}`}>

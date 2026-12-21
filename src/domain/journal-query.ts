@@ -2,6 +2,7 @@
 // anything the app changes on purpose is marked [MOBILE]:
 // - `journalPeopleWhere` / `journalWhere` return predicates over a `JournalRow` (the mock filters
 //   its AuditLog array) instead of Prisma `where` objects; the conditions are the same;
+// - `journalSectionWhere` returns a predicate too (sections are ANDed with the people search, as on the site);
 // - the day grouping takes a `DisplayZone`;
 // - `journalQueryString` builds the query by hand (no URLSearchParams#set in React Native),
 //   with the same form encoding (space → «+»).
@@ -16,12 +17,13 @@ import { zonedDayKey, type DisplayZone } from "./time-zone";
  * скачивается ровно то, что видно на экране с текущими фильтрами, только без порций.
  *
  * Журнал устроен как журналы аудита GitHub и события Stripe: поиск по имени и фамилии, фильтры
- * в панели (период, категория, итог, человек), лента по дням, «Показать ещё». Поиск — только
+ * в панели (период, раздел, итог, человек), лента по дням, «Показать ещё». Поиск — только
  * людей (решение владельца 08.12.2026): по тексту действий и ошибок строки не ищут.
  */
 
 export type JournalSearchParams = {
   q?: string;
+  section?: string;
   category?: string;
   actor?: string;
   action?: string;
@@ -33,6 +35,12 @@ export type JournalSearchParams = {
 export type JournalFilters = {
   /** Имя и/или фамилия: кто действовал или над кем. */
   query: string | null;
+  /**
+   * Разделы журнала (ДЗ, занятия, входы, …) — основной фильтр панели. Можно выбрать несколько
+   * (?section=homework,lessons); пусто — все разделы.
+   */
+  sections: JournalSection[];
+  /** Старый фильтр по категории (?category=AI) — ссылки и закладки до разделов. */
   category: AuditCategory | null;
   actorId: string | null;
   /** Старый фильтр по коду действия (?action=lesson_plan) — ссылки из уведомлений и закладки. */
@@ -50,6 +58,50 @@ const MAX_QUERY_LENGTH = 100;
 /** Периоды панели фильтров; 7 — по умолчанию. */
 export const JOURNAL_PERIODS = [1, 7, 30, 90, 0] as const;
 export const JOURNAL_DEFAULT_DAYS = 7;
+
+/*
+ * Разделы журнала (решение владельца 09.12.2026: «Раздел» вместо «Категории»). Раздел ИИ — вся
+ * категория AI; остальные — по префиксу кода действия среди записей не-ИИ. Новое действие
+ * получает раздел по своему префиксу; префикс, которого нет ниже, — только в «Все».
+ */
+export const JOURNAL_SECTIONS = ["homework", "lessons", "progress", "students", "accounts", "bank", "ai", "panel", "errors"] as const;
+
+export type JournalSection = (typeof JOURNAL_SECTIONS)[number];
+
+const SECTION_ACTION_PREFIXES: Record<Exclude<JournalSection, "ai">, readonly string[]> = {
+  homework: ["homework."],
+  lessons: ["lesson.", "open_lesson."],
+  progress: ["progress."],
+  students: ["student_profile.", "parent_call."],
+  accounts: ["auth.", "account.", "student.", "teacher.", "profile."],
+  bank: ["topic."],
+  panel: ["developer.", "system."],
+  errors: ["server."]
+};
+
+/** «homework,lessons» → разделы в порядке JOURNAL_SECTIONS; неизвестные и повторы отбрасываются. */
+export function parseJournalSections(raw: string | undefined): JournalSection[] {
+  const requested = new Set((raw ?? "").split(",").map((part) => part.trim()));
+  return JOURNAL_SECTIONS.filter((section) => requested.has(section));
+}
+
+/**
+ * Раздел записи — для метки в строке ленты; null — действие без раздела. [MOBILE] `category` is the
+ * row's string (the mock's AuditLog), compared with the same enum values.
+ */
+export function journalSectionOf(entry: { action: string; category: AuditCategory | string }): JournalSection | null {
+  if (entry.category === AuditCategory.AI) {
+    return "ai";
+  }
+
+  for (const [section, prefixes] of Object.entries(SECTION_ACTION_PREFIXES)) {
+    if (prefixes.some((prefix) => entry.action.startsWith(prefix))) {
+      return section as JournalSection;
+    }
+  }
+
+  return null;
+}
 
 function parseCategory(raw: string | undefined): AuditCategory | null {
   if (raw === AuditCategory.AI || raw === AuditCategory.DATA || raw === AuditCategory.AUTH) {
@@ -84,6 +136,7 @@ export function parseJournalFilters(params: JournalSearchParams): JournalFilters
 
   return {
     query: query || null,
+    sections: parseJournalSections(params.section),
     category: parseCategory(params.category),
     actorId: params.actor?.trim() || null,
     actionQuery: params.action?.trim() || null,
@@ -111,6 +164,17 @@ export type JournalRow = {
 };
 
 export type JournalRowPredicate = (row: JournalRow) => boolean;
+
+/** Условие выборки раздела. [MOBILE] A predicate over the row instead of a Prisma `where`. */
+export function journalSectionWhere(section: JournalSection): JournalRowPredicate {
+  if (section === "ai") {
+    return (row) => row.category === AuditCategory.AI;
+  }
+
+  const prefixes = SECTION_ACTION_PREFIXES[section];
+
+  return (row) => row.category !== AuditCategory.AI && prefixes.some((prefix) => row.action.startsWith(prefix));
+}
 
 function metaStudentId(meta: unknown): string | null {
   if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
@@ -181,6 +245,10 @@ export function journalWhere(
   const since = filters.days > 0 ? now - filters.days * 24 * 60 * 60 * 1000 : null;
   const people = journalPeopleWhere(filters.query, matchedUserIds);
   const actionQuery = filters.actionQuery;
+  // Раздел и поиск по людям — каждый со своим OR, поэтому через AND, а не в один объект.
+  const sectionPredicates = filters.sections.map(journalSectionWhere);
+  const sections: JournalRowPredicate | null =
+    sectionPredicates.length === 0 ? null : (row) => sectionPredicates.some((matches) => matches(row));
 
   return (row) =>
     (!filters.category || row.category === filters.category) &&
@@ -189,6 +257,7 @@ export function journalWhere(
     (!actionQuery || row.action.includes(actionQuery)) &&
     (!filters.onlyFailed || row.outcome === "failed") &&
     (since === null || new Date(row.createdAt).getTime() >= since) &&
+    (!sections || sections(row)) &&
     (!people || people(row));
 }
 
@@ -222,6 +291,7 @@ export function groupJournalByDay<T extends { createdAt: Date }>(entries: T[], t
 export function journalQueryString(filters: JournalFilters, extra: Record<string, string | undefined> = {}) {
   const merged: Record<string, string | undefined> = {
     q: filters.query ?? undefined,
+    section: filters.sections.join(",") || undefined,
     category: filters.category ?? undefined,
     actor: filters.actorId ?? undefined,
     action: filters.actionQuery ?? undefined,

@@ -138,3 +138,15 @@ test("mapStudentHomeworksToDeadlineItems: подпись на языке инт�
   assert.equal(items[0]?.label, "Homework 2 · Topic");
   assert.equal(items[1]?.label, "Revision · Topic");
 });
+
+test("mapStudentHomeworksToDeadlineItems: выполненное ДЗ называет номера «с ошибками» (QA 10.12.2026)", () => {
+  const items = mapStudentHomeworksToDeadlineItems([
+    { id: "a1", title: null, orderInTopic: 1, topicTitle: "Тема", deadlineAt: "2026-04-10T15:00:00.000Z", totalNumbers: 2, solvedCount: 2, mistakesCount: 1 },
+    // Старый кэш без поля — ноль, а не undefined.
+    { id: "a2", title: null, orderInTopic: 2, topicTitle: "Тема", deadlineAt: "2026-04-11T15:00:00.000Z", totalNumbers: 2, solvedCount: 2 }
+  ]);
+
+  assert.equal(items[0]?.status, "DONE");
+  assert.equal(items[0]?.mistakesNumbers, 1);
+  assert.equal(items[1]?.mistakesNumbers, 0);
+});

@@ -4,7 +4,8 @@
 //   ├─ AuthStack ……… `index` (auth.launch) → `login` (auth.login)      no session
 //   └─ RoleRoot ………… `(student)` | `(teacher)` | `(developer)`          chosen by user.role, never mixed
 //      + root-level screens above the role's tree: `settings`, `notifications` (sheet),
-//        `number-search` (modal), `file-viewer` (full screen), `demo` (mock builds)
+//        `number-search` (modal), `file-viewer` (full screen), `board/[lessonId]` (the lesson whiteboard,
+//        full screen), `demo` (mock builds)
 //
 // The guards make a role's tree unreachable for everyone else: a guarded route does not exist for the
 // navigator, so there is no "access denied" screen and no bounce — the site's `requireUser` redirect has
@@ -121,6 +122,9 @@ function RootNavigator() {
                 options={{ presentation: 'transparentModal', animation: 'fade', contentStyle: { backgroundColor: 'transparent' } }}
               />
               <Stack.Screen name="file-viewer" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
+              {/* The lesson whiteboard covers everything (no dock). No edge swipe: it would fight a stroke drawn
+                  from the left edge (93-sync-whiteboard §3.8.1); the board's own back button leaves it. */}
+              <Stack.Screen name="board/[lessonId]" options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }} />
             </Stack.Protected>
 
             <Stack.Protected guard={IS_MOCK_BUILD}>

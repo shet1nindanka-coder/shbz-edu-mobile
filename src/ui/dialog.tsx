@@ -6,6 +6,7 @@ import { makeStyles } from '@/theme';
 import { BottomSheet } from './bottom-sheet';
 import { Button } from './button';
 import { Text } from './text';
+import { markNoEnter } from './internal/no-enter';
 
 export type DialogProps = {
   visible: boolean;
@@ -101,3 +102,6 @@ const useStyles = makeStyles((t) => ({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.md, marginTop: t.space.lg },
   action: { flexGrow: 1, flexBasis: 120 },
 }));
+
+// A dialog lives in its own window: the page entrance leaves it alone.
+markNoEnter(Dialog);

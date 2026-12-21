@@ -18,6 +18,11 @@ export const USER = {
   sofia: "usr_sofia",
   egor: "usr_egor",
   orphan: "usr_orphan",
+  // 93 sync: students of the statistics risk list and of the new student-row facts.
+  sasha: "usr_sasha",
+  nikita: "usr_nikita",
+  zakhar: "usr_zakhar",
+  vera: "usr_vera",
 } as const;
 
 export type FixtureUserKey = keyof typeof USER;

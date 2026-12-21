@@ -3,7 +3,7 @@
  * 90-addendum-6 §6.6. `title: null` is shown as «ДЗ N» (N = position by `createdAt` among the student's
  * assignments of the topic).
  */
-import { HOUR_MS, MINUTE_MS } from "@/domain/moscow-time";
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "@/domain/moscow-time";
 
 import type { FixtureBuilder } from "./builder";
 import { TOPIC, USER } from "./ids";
@@ -283,7 +283,11 @@ export function addHomeworks(b: FixtureBuilder): void {
     numbers: ["301", "302"],
     deadlineAt: b.at(-6, 20),
     createdAt: b.at(-10, 13),
-    checks: [{ status: "DONE", at: b.at(-7, 19), photos: 1, results: [{ n: "301", verdict: "CORRECT" }, { n: "302", verdict: "CORRECT" }] }],
+    checks: [
+      { status: "DONE", at: b.at(-7, 19), photos: 1, results: [{ n: "301", verdict: "CORRECT" }, { n: "302", verdict: "CORRECT" }] },
+      // Sent again a day after the deadline: the teacher's gallery marks this batch « · после срока» (93-sync-teacher-students §3.5 item 6).
+      { status: "DONE", at: b.at(-5, 18), photos: 1, results: [{ n: "301", verdict: "CORRECT" }, { n: "302", verdict: "CORRECT" }] },
+    ],
   });
   {
     // Created by issuing the draft `hp_full`: carries the draft's title and deadline.
@@ -303,6 +307,13 @@ export function addHomeworks(b: FixtureBuilder): void {
           photos: 3,
           results: [{ n: "204", verdict: "CORRECT" }, { n: "207", verdict: "CORRECT" }, { n: "211", verdict: "CORRECT" }, { n: "215", verdict: "CORRECT" }],
         },
+        // Re-sent yesterday: nothing moves (a CORRECT verdict never lowers a GREEN), but she «занималась вчера».
+        {
+          status: "DONE",
+          at: b.at(-1, 18),
+          photos: 2,
+          results: [{ n: "204", verdict: "CORRECT" }, { n: "207", verdict: "CORRECT" }, { n: "211", verdict: "CORRECT" }, { n: "215", verdict: "CORRECT" }],
+        },
       ],
     });
   }
@@ -312,4 +323,49 @@ export function addHomeworks(b: FixtureBuilder): void {
   b.homework({ id: "hw_sofia_1", studentId: USER.sofia, topicId: TOPIC.derivative, title: null, numbers: ["308", "310"], deadlineAt: b.at(4, 20), createdAt: b.at(-2, 12) });
   // A legacy homework without an issuer (`issuedById: null`): any teacher may cancel or edit it.
   b.homework({ id: "hw_orphan_1", studentId: USER.orphan, topicId: TOPIC.linear, title: null, numbers: ["112", "113"], deadlineAt: b.at(7, 20), createdAt: b.at(-6, 12), issuedById: null });
+
+  // ───────────────────────────── 93 sync ─────────────────────────────
+
+  // Саша: the nearest homework is solved (Игорь marked it this morning, no photos: checked > sent in the statistics),
+  // the later one is open → his row shows the later date. Issued last Monday right after les_held_noleader.
+  b.homework({
+    id: "hw_sasha_solved",
+    studentId: USER.sasha,
+    topicId: TOPIC.quadratic,
+    title: null,
+    numbers: ["204", "207"],
+    issuedById: USER.igor,
+    deadlineAt: b.at(2, 20),
+    createdAt: b.rel(-7 * DAY_MS - 110 * MINUTE_MS),
+  });
+  // Issued by Анна today after les_held_coled: the three numbers he failed. Photos sent and checked this morning.
+  b.homework({
+    id: "hw_sasha_open",
+    studentId: USER.sasha,
+    topicId: TOPIC.quadratic,
+    title: null,
+    numbers: ["211", "215", "218"],
+    issuedById: USER.anna,
+    deadlineAt: b.at(6, 20),
+    createdAt: b.rel(-3 * HOUR_MS),
+    checks: [
+      {
+        status: "DONE",
+        at: b.rel(-90 * MINUTE_MS),
+        photos: 2,
+        results: [{ n: "211", verdict: "INCORRECT" }, { n: "215", verdict: "INCORRECT" }, { n: "218", verdict: "UNCERTAIN" }],
+      },
+    ],
+  });
+  // Никита: one homework, not started, deadline ahead; no marks, lessons or attendance (no work facts).
+  b.homework({
+    id: "hw_nikita_1",
+    studentId: USER.nikita,
+    topicId: TOPIC.word,
+    title: null,
+    numbers: ["514", "515", "516"],
+    issuedById: USER.anna,
+    deadlineAt: b.at(5, 20),
+    createdAt: b.at(-2, 12),
+  });
 }

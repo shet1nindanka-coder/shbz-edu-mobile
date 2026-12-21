@@ -2,7 +2,7 @@ import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { makeStyles, useTheme } from '@/theme';
-import { Enter, Text, TextButton, accessibilityLabelOf, useAnnounce } from '@/ui';
+import { Enter, Text, TextButton, accessibilityLabelOf, markNoEnter, useAnnounce } from '@/ui';
 
 export type UndoToastProps = {
   /** What happened: «№ 12 убран из набора», «Вердикты ИИ приняты: 3». */
@@ -58,3 +58,6 @@ const useStyles = makeStyles((t) => ({
   // A full-height touch target for the one action of the card.
   undo: { minHeight: t.sizes.minTouch, justifyContent: 'center' },
 }));
+
+// A floating layer animates itself and is positioned on the screen: the page entrance leaves it alone.
+markNoEnter(UndoToast);

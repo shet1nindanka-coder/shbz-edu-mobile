@@ -12,6 +12,7 @@ import type { AnyApiErrorCode } from "../src/api/errors";
 import type { RealtimeConnectionState, RealtimeEvent } from "../src/api/types";
 import { META_LIMITS } from "../src/api/types";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../src/domain/moscow-time";
+import { DEVICE_ZONE, parseLocalDateTimeInput } from "../src/domain/time-zone";
 import { DEMO_PERSONAS, createMockApiClient } from "../src/mock";
 import { createManualClock } from "../src/mock/clock";
 import { createMemoryStorage } from "../src/mock/store/persistence";
@@ -39,7 +40,7 @@ async function settle(): Promise<void> {
 }
 
 describe("MockApiClient: composition", () => {
-  it("implements exactly the 119 methods of the ten members (92 §2)", () => {
+  it("implements exactly the 125 methods of the eleven members (94 §2)", () => {
     const { api } = createTestMock();
     const seen = new Map<string, string[]>();
     let total = 0;
@@ -52,9 +53,9 @@ describe("MockApiClient: composition", () => {
         total += 1;
       }
     }
-    assert.equal(API_MEMBERS.length, 10);
+    assert.equal(API_MEMBERS.length, 11);
     assert.equal(total, API_METHOD_COUNT);
-    assert.equal(total, 119);
+    assert.equal(total, 125);
     // Two names are deliberately shared by a student and a staff member (the same page of the site, two roles).
     const shared = [...seen].filter(([, members]) => members.length > 1).map(([name, members]) => `${name}: ${members.join(", ")}`);
     assert.deepEqual(shared.sort(), ["downloadHomeworkPdf: studentWork, teacherStudents", "getSchedule: studentStudy, planner"]);
@@ -123,7 +124,7 @@ describe("shell: meta, sign-in, session", () => {
 
   it("lets every demo persona sign in with the listed password", async () => {
     const mock = createTestMock();
-    assert.equal(DEMO_PERSONAS.length, 13);
+    assert.equal(DEMO_PERSONAS.length, 17);
     for (const persona of DEMO_PERSONAS) {
       if (persona.role === null) {
         await rejects(mock.api.shell.login({ login: persona.login, password: persona.password }), "rateLimited", 429);
@@ -258,6 +259,52 @@ describe("shell: login rate limits (90-addendum-6 §7)", () => {
     assert.equal((await mock.api.shell.login({ login: "maria@example.com", password: "student123" })).user.id, "usr_maria");
   });
 
+  it("journals a blocked sign-in once per 10 minutes per address or login, the repeats as a count (93-sync-shell §2.10)", async () => {
+    const mock = createTestMock();
+    // The fixtures seed a journal row of this kind before the test clock starts: count only this test's rows.
+    const blocked = () =>
+      mock.store.auditLogs.filter((row) => row.action === "auth.login_blocked" && Date.parse(row.createdAt) >= Date.parse(TEST_T0));
+
+    // The per-login address limit (8 in 10 minutes): the 9th, 10th and 11th attempts are refused.
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      await rejects(mock.api.shell.login({ login: "ilya@example.com", password: "wrong" }), "invalidCredentials", 401);
+    }
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await rejects(mock.api.shell.login({ login: "ilya@example.com", password: "wrong" }), "rateLimited", 429);
+    }
+    assert.equal(blocked().length, 1);
+    const [first] = blocked();
+    assert.equal(first!.category, "AUTH");
+    assert.equal(first!.outcome, "failed");
+    assert.deepEqual([first!.actorId, first!.actorName, first!.actorRole], [null, null, null]);
+    assert.equal(first!.summary, "Вход заблокирован: слишком много попыток для ilya@example.com, ещё 10 мин");
+    assert.deepEqual(first!.meta, {
+      login: "ilya@example.com",
+      limit: "address",
+      suppressed: 0,
+      i18n: { key: "auth.login.blocked", params: { login: "ilya@example.com", minutes: 10 } },
+    });
+
+    // The account limit has its own key; the address key stays throttled for another login of the device.
+    mock.api.controls.exhaust("login:login", "maria@example.com");
+    await rejects(mock.api.shell.login({ login: "maria@example.com", password: "student123" }), "rateLimited", 429);
+    assert.equal(blocked().length, 2);
+    assert.deepEqual(blocked()[1]!.meta, {
+      login: "maria@example.com",
+      limit: "account",
+      suppressed: 0,
+      i18n: { key: "auth.login.blocked", params: { login: "maria@example.com", minutes: 15 } },
+    });
+
+    // Ten minutes later the address key writes again and carries the two swallowed repeats.
+    mock.clock.advance(10 * MINUTE_MS);
+    mock.api.controls.exhaust("login:ip", "mock-device");
+    await rejects(mock.api.shell.login({ login: "ilya@example.com", password: "student123" }), "rateLimited", 429);
+    assert.equal(blocked().length, 3);
+    assert.equal(blocked()[2]!.meta?.suppressed, 2);
+    assert.equal(blocked()[2]!.meta?.limit, "address");
+  });
+
   it("maps a limiter-store failure to 503 database", async () => {
     const mock = createTestMock();
     mock.api.controls.set("forceNextError", { method: "shell.login", error: "serviceUnavailable", times: 1 });
@@ -328,6 +375,25 @@ describe("shell: profile and password", () => {
     assert.equal((await mock.api.shell.login({ login: "ilya@example.com", password: "newpass123" })).user.id, "usr_ilya");
   });
 
+  it("journals a rejected current password and a change on the user himself (93-sync-developer §3.3.5)", async () => {
+    const mock = createTestMock();
+    await mock.signIn("ilya@example.com");
+    const rows = () => mock.store.auditLogs.filter((row) => row.action === "profile.password_change");
+    // Validation refusals are not journalled.
+    await rejects(mock.api.shell.changePassword({ currentPassword: "student123", newPassword: "newpass123", confirmPassword: "newpass124" }), "passwordMismatch", 400);
+    assert.equal(rows().length, 0);
+
+    await rejects(mock.api.shell.changePassword({ currentPassword: "wrong", newPassword: "newpass123", confirmPassword: "newpass123" }), "passwordCurrent", 403);
+    await mock.api.shell.changePassword({ currentPassword: "student123", newPassword: "newpass123", confirmPassword: "newpass123" });
+    assert.deepEqual(
+      rows().map((row) => [row.category, row.outcome, row.actorId, row.actorRole, row.targetType, row.targetId, row.summary]),
+      [
+        ["AUTH", "failed", "usr_ilya", "STUDENT", "User", "usr_ilya", "Смена пароля отклонена: неверный текущий пароль"],
+        ["AUTH", "ok", "usr_ilya", "STUDENT", "User", "usr_ilya", "Пароль изменён в профиле"],
+      ],
+    );
+  });
+
   it("refuses the 6th validated attempt of a 15-minute window, successful changes included", async () => {
     const mock = createTestMock({ start: T0 + 4 * MINUTE_MS });
     await mock.signIn("maria@example.com");
@@ -363,16 +429,23 @@ describe("shell: notifications", () => {
     const mock = createTestMock();
     await mock.signIn("ilya@example.com");
     const ru = await mock.api.shell.listNotifications();
-    assert.equal(ru.notifications.length, 11);
-    assert.equal(ru.unreadCount, 5);
+    // Counted from the store, so a fixture row added for another rule does not break the list rule.
+    const stored = mock.store.notifications.by("userId", "usr_ilya");
+    assert.ok(stored.length > 0 && stored.length <= 20);
+    assert.equal(ru.notifications.length, stored.length);
+    assert.equal(ru.unreadCount, stored.filter((row) => row.readAt === null).length);
+    assert.ok(ru.unreadCount > 0);
     assert.deepEqual(ru.notifications.map((item) => item.createdAt), [...ru.notifications.map((item) => item.createdAt)].sort().reverse());
 
-    const newest = ru.notifications[0]!;
-    assert.equal(newest.type, "homework-assigned");
-    assert.equal(newest.title, "Учитель выдал ДЗ по теме «Логарифмические уравнения»");
-    assert.equal(newest.body, "Номера 010203, 010204, 010209 · дедлайн 26 ноября в 20:00");
-    assert.deepEqual(newest.target, { screen: "student.homeworks" });
-    assert.equal(newest.readAt, null);
+    const isLogHomework = (item: { type: string; params: Record<string, unknown> | null }) =>
+      item.type === "homework-assigned" && item.params?.topic === "Логарифмические уравнения";
+    const assigned = ru.notifications.find(isLogHomework)!;
+    assert.equal(assigned.title, "Учитель выдал ДЗ по теме «Логарифмические уравнения»");
+    assert.equal(assigned.body, "Номера 010203, 010204, 010209 · срок 26 ноября в 20:00");
+    // A homework notice opens its card (93-sync-shell §2.2); a row from older fixtures still opens the list.
+    const card = /^\/student\/homeworks\/([^/?#]+)$/.exec(assigned.href ?? "");
+    assert.deepEqual(assigned.target, card ? { screen: "student.homework", assignmentId: card[1] } : { screen: "student.homeworks" });
+    assert.equal(assigned.readAt, null);
     const checked = ru.notifications.find((item) => item.href === "/student/homeworks/hw_ilya_uncertain")!;
     assert.deepEqual(checked.target, { screen: "student.homework", assignmentId: "hw_ilya_uncertain" });
     assert.equal(checked.body, "Автопроверка: верно — 3, перерешать — 0, нужна ручная проверка — 1. Обновлено статусов: 2.");
@@ -380,9 +453,10 @@ describe("shell: notifications", () => {
     assert.deepEqual([broadcast.target, broadcast.params, broadcast.href], [null, null, null]);
     // The sync types (91-sync-shell §2.3): an AI edit of an assigned homework opens that homework; a cancelled
     // open lesson opens the schedule.
-    const edited = ru.notifications.find((item) => item.id === "ntf_ilya_10")!;
+    const edited = ru.notifications.find((item) => item.type === "homework-assigned" && item.params?.variant === "edited")!;
     assert.equal(edited.title, "Учитель изменил ДЗ по темам: Квадратные функции, Производная и исследование функций");
-    assert.equal(edited.body, "Добавлено номеров: 2 · убрано: 1 · дедлайн 21 ноября в 20:00");
+    // With the codes of the numbers when the row carries them, else the counts (the exact texts: the test below).
+    assert.match(edited.body ?? "", /^(Добавлен|Добавлено).* · срок 21 ноября в 20:00$/);
     assert.deepEqual(edited.target, { screen: "student.homework", assignmentId: "hw_ilya_multi" });
     const cancelled = ru.notifications.find((item) => item.type === "lesson-cancelled")!;
     assert.match(cancelled.title, /^Занятие «Математика, [а-я]+ 18:00» отменено$/);
@@ -391,7 +465,7 @@ describe("shell: notifications", () => {
 
     mock.setLocale("en");
     const en = await mock.api.shell.listNotifications();
-    assert.equal(en.notifications[0]!.title, "Your teacher assigned homework on “Логарифмические уравнения”");
+    assert.equal(en.notifications.find(isLogHomework)!.title, "Your teacher assigned homework on “Логарифмические уравнения”");
     // A legacy row without params: the title is translated, the body stays as stored.
     const legacy = en.notifications.find((item) => item.params === null && item.type === "homework-checked")!;
     assert.equal(legacy.title, "Your AI check result is ready");
@@ -408,17 +482,81 @@ describe("shell: notifications", () => {
     assert.deepEqual(await mock.api.shell.listNotifications(), { notifications: [], unreadCount: 0 });
   });
 
+  it("renders the lesson notices and an edit with codes for the reader, and links them (93-sync-shell §2.1, §2.2)", async () => {
+    const mock = createTestMock();
+    await mock.signIn("ilya@example.com");
+    // Thursday 19 November, 18:00 on the device clock, whatever the machine's zone.
+    const startsAt = parseLocalDateTimeInput("2026-11-19T18:00", DEVICE_ZONE)!.toISOString();
+    const create = (type: string, href: string, params: Record<string, string | number | boolean | null>) =>
+      mock.ctx.notify.create({ userId: "usr_ilya", type, href, params })!.id;
+    // The stored snapshot of an auto-titled lesson is stale on purpose: the reader's title is rebuilt.
+    const auto = { title: "Математика, суббота 22:00", autoTitle: true, subject: "MATH", startsAt };
+    const ids = {
+      scheduled: create("lesson-scheduled", "/student/deadlines", auto),
+      moved: create("lesson-scheduled", "/student/deadlines", { ...auto, variant: "moved" }),
+      own: create("lesson-scheduled", "/student/deadlines", { title: "Пробник ЕГЭ", startsAt }),
+      approved: create("lesson-join-decided", "/student/lesson", { ...auto, decision: "approve" }),
+      declined: create("lesson-join-decided", "/student/deadlines", { ...auto, decision: "decline" }),
+      codes: create("homework-assigned", "/student/homeworks/hw_ilya_multi", {
+        variant: "edited", topic: "Квадратные функции", topicCount: 1, added: 2, removed: 1,
+        addedNumbers: "204, 205", removedNumbers: "207", deadlineAt: null,
+      }),
+      counts: create("homework-assigned", "/student/homeworks/hw_ilya_multi", {
+        variant: "edited", topic: "Квадратные функции", topicCount: 1, added: 0, removed: 2, deadlineAt: startsAt,
+      }),
+    };
+    const read = async () => {
+      const list = await mock.api.shell.listNotifications();
+      const byId = new Map(list.notifications.map((item) => [item.id, item] as const));
+      return (id: string) => {
+        const item = byId.get(id);
+        assert.ok(item, id);
+        return [item.title, item.body];
+      };
+    };
+
+    const ru = await read();
+    assert.deepEqual(ru(ids.scheduled), ["Назначено занятие: Математика, четверг 18:00", "Когда: четверг, 19 ноября в 18:00. Подробности — в расписании."]);
+    assert.deepEqual(ru(ids.moved), ["Занятие «Математика, четверг 18:00» перенесено", "Новое время: четверг, 19 ноября в 18:00."]);
+    // A teacher's own title is shown as stored.
+    assert.deepEqual(ru(ids.own), ["Назначено занятие: Пробник ЕГЭ", "Когда: четверг, 19 ноября в 18:00. Подробности — в расписании."]);
+    assert.deepEqual(ru(ids.declined), ["На занятие «Математика, четверг 18:00» пустить не получилось", "Выбери другое занятие в расписании."]);
+    // An edit names the numbers; an old row without codes keeps the counts, and a zero part is never written.
+    assert.deepEqual(ru(ids.codes), ["Учитель изменил ДЗ по теме «Квадратные функции»", "Добавлены № 204, 205 · убран № 207"]);
+    assert.deepEqual(ru(ids.counts), ["Учитель изменил ДЗ по теме «Квадратные функции»", "Убрано номеров: 2 · срок 19 ноября в 18:00"]);
+
+    mock.setLocale("en");
+    const en = await read();
+    assert.deepEqual(en(ids.scheduled), ["Lesson scheduled: Maths, Thursday 18:00", "When: Thursday 19 November at 18:00. See the schedule for details."]);
+    assert.deepEqual(en(ids.moved), ["The lesson “Maths, Thursday 18:00” was rescheduled", "New time: Thursday 19 November at 18:00."]);
+    assert.deepEqual(en(ids.own)[0], "Lesson scheduled: Пробник ЕГЭ");
+    assert.deepEqual(en(ids.approved), ["You were let into the lesson “Maths, Thursday 18:00”", "Your problems are on the Lesson tab."]);
+    assert.deepEqual(en(ids.codes)[1], "Added Nos. 204, 205 · removed No. 207");
+
+    // Links: an approval opens the lesson tab, the other lesson notices the schedule, an edit its homework.
+    const items = new Map((await mock.api.shell.listNotifications()).notifications.map((item) => [item.id, item] as const));
+    assert.deepEqual(items.get(ids.approved)!.target, { screen: "student.lesson" });
+    assert.deepEqual(items.get(ids.declined)!.target, { screen: "student.deadlines" });
+    assert.deepEqual(items.get(ids.scheduled)!.target, { screen: "student.deadlines" });
+    assert.deepEqual(items.get(ids.codes)!.target, { screen: "student.homework", assignmentId: "hw_ilya_multi" });
+    // The stored row is the Russian snapshot of the school's zone; the params travel unchanged.
+    assert.equal(mock.store.notifications.get(ids.approved)!.body, "Задания — на вкладке «Урок».");
+    assert.equal(items.get(ids.approved)!.params?.decision, "approve");
+  });
+
   it("marks one or all read; an unknown or foreign id is a no-op", async () => {
     const mock = createTestMock();
     await mock.signIn("ilya@example.com");
     const before = await mock.api.shell.listNotifications();
     const unread = before.notifications.filter((item) => item.readAt === null);
+    const left = before.unreadCount - 1;
+    assert.ok(left >= 0);
 
-    assert.deepEqual(await mock.api.shell.markNotificationsRead({ notificationId: unread[0]!.id }), { unreadCount: 4 });
-    assert.deepEqual(await mock.api.shell.markNotificationsRead({ notificationId: unread[0]!.id }), { unreadCount: 4 });
-    assert.deepEqual(await mock.api.shell.markNotificationsRead({ notificationId: "ntf_dev_2" }), { unreadCount: 4 });
+    assert.deepEqual(await mock.api.shell.markNotificationsRead({ notificationId: unread[0]!.id }), { unreadCount: left });
+    assert.deepEqual(await mock.api.shell.markNotificationsRead({ notificationId: unread[0]!.id }), { unreadCount: left });
+    assert.deepEqual(await mock.api.shell.markNotificationsRead({ notificationId: "ntf_dev_2" }), { unreadCount: left });
     assert.equal(mock.store.notifications.get("ntf_dev_2")!.readAt, null);
-    assert.deepEqual(await mock.api.shell.markNotificationsRead({ notificationId: "does-not-exist" }), { unreadCount: 4 });
+    assert.deepEqual(await mock.api.shell.markNotificationsRead({ notificationId: "does-not-exist" }), { unreadCount: left });
     assert.deepEqual(await mock.api.shell.markNotificationsRead({}), { unreadCount: 0 });
 
     const after = await mock.api.shell.listNotifications();
@@ -441,7 +579,7 @@ describe("shell: notifications", () => {
     ]);
     const created = reminders.find((item) => item.params?.name === "Мария Волкова")!;
     assert.equal(created.title, "Пора позвонить родителям");
-    assert.equal(created.body, "Мария Волкова: последний звонок был 30 дн. назад.");
+    assert.equal(created.body, "Мария Волкова: последний звонок был 30 дней назад.");
     assert.deepEqual(created.params, { state: "due", name: "Мария Волкова", days: 30, hasReachedCall: true });
     assert.equal(created.href, "/developer/calls?studentId=usr_maria");
     assert.deepEqual(created.target, { screen: "calls.list", studentId: "usr_maria" });
@@ -512,7 +650,9 @@ describe("shell: notifications", () => {
     assert.equal(refused.message, "Слишком много запросов. Подождите немного и попробуйте снова.");
     assert.equal(refused.retryAfterSeconds, 60);
     mock.clock.advance(MINUTE_MS);
-    assert.equal((await mock.api.shell.listNotifications()).notifications.length, 11);
+    // Counted from the store, like the list test above: a fixture row added for another rule does not break this one.
+    const stored = mock.store.notifications.by("userId", "usr_ilya").length;
+    assert.equal((await mock.api.shell.listNotifications()).notifications.length, Math.min(stored, 20));
   });
 });
 
@@ -560,7 +700,7 @@ describe("shell: streak and number search", () => {
 
     for (const bad of ["", "12a", "0", "000", "1".repeat(21), "-5", "1 2"]) {
       const error = await rejects(mock.api.shell.findNumber(bad), "invalidNumber", 400);
-      assert.equal(error.message, "Введите корректный номер.");
+      assert.equal(error.message, "Введи корректный номер.");
     }
     assert.equal((await rejects(mock.api.shell.findNumber("999"), "numberNotFound", 404)).message, "Такой номер не найден.");
 
@@ -647,13 +787,14 @@ describe("MockApiClient: offline, forced errors, persistence", () => {
     const snapshot = JSON.stringify(first.store.snapshot());
     first.api.dispose();
 
-    // "Restart" three hours later on the same storage.
-    first.clock.advance(3 * HOUR_MS);
+    // "Restart" an hour later on the same storage (before the live lesson's board window closes: the restart
+    // sweep would then drop that board, a change of its own).
+    first.clock.advance(HOUR_MS);
     const second = createTestMock({ storage: first.storage, clock: first.clock });
     await second.api.ready();
     assert.equal(JSON.stringify(second.store.snapshot()), snapshot);
     assert.equal(second.api.controls.datasetInfo().t0, TEST_T0);
-    assert.equal(second.api.controls.datasetInfo().ageMs, 3 * HOUR_MS);
+    assert.equal(second.api.controls.datasetInfo().ageMs, HOUR_MS);
     assert.equal(second.api.controls.get().checkQueueFull, true);
 
     second.api.setSessionToken(token);

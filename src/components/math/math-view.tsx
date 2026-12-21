@@ -39,6 +39,7 @@ export function MathView({
   maxHeight,
   fontScale,
   accessibilityLabel,
+  vars: overrides,
   testID,
 }: MathViewProps) {
   const theme = useTheme();
@@ -70,18 +71,21 @@ export function MathView({
 
   const source = useMemo(() => ({ html: getMathShellHtml(), baseUrl: MATH_SHELL_BASE_URL }), []);
   const { label, redSoft, redText } = theme.colors;
+  // The overrides travel as JSON too: a new object of the same content does not re-render the page.
+  const overridesJson = overrides ? JSON.stringify(overrides) : '';
   const varsJson = useMemo(
     () =>
-      JSON.stringify(
-        buildMathCssVars({
+      JSON.stringify({
+        ...buildMathCssVars({
           text: label,
           dangerSoft: redSoft,
           dangerText: redText,
           fontFamily: MATH_SHELL_FONT_FAMILY,
           fontScale,
         }),
-      ),
-    [label, redSoft, redText, fontScale],
+        ...(overridesJson ? (JSON.parse(overridesJson) as Record<string, string>) : null),
+      }),
+    [label, redSoft, redText, fontScale, overridesJson],
   );
 
   // Dark theme and font scale travel as CSS variables in the same call as the content, never by

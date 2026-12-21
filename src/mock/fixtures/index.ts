@@ -2,11 +2,12 @@
  * The ONE mock dataset (docs/spec/09-data-i18n-math.md §2 as extended by 90-addendum-6 §6 – §8):
  * `buildFixtures(t0)` returns a complete store snapshot whose every timestamp is an offset from `t0`.
  *
- * Order matters: lessons first (their results are mirrored onto the statuses chronologically), then the
- * pinned progress rows, then the homeworks (whose deadlines are mirrored onto the status rows at the end).
+ * Order matters: lessons first (their results are mirrored onto the statuses chronologically) and their boards,
+ * then the pinned progress rows, then the homeworks (whose deadlines are mirrored onto the status rows at the end).
  */
 import { defaultMockControls } from "../controls";
 import { MOCK_STORE_VERSION, type MockSnapshot } from "../store/schema";
+import { addBoards } from "./boards";
 import { FixtureBuilder } from "./builder";
 import { addCalls } from "./calls";
 import { addContent } from "./content";
@@ -14,6 +15,7 @@ import { addDrafts } from "./drafts";
 import { addHomeworks } from "./homeworks";
 import { addJournal, defaultSiteSettings } from "./journal";
 import { addLessons } from "./lessons";
+import { buildMockMonitor } from "./monitor";
 import { addNotifications } from "./notifications";
 import { addPeople } from "./people";
 import { addProgress } from "./progress";
@@ -22,7 +24,7 @@ import { addProgress } from "./progress";
  * Bump whenever the fixture rows change: a dataset stored on a device by an older build is then replaced
  * at the next start instead of living on until the 24-hour re-seed.
  */
-export const FIXTURES_REVISION = 6;
+export const FIXTURES_REVISION = 7;
 
 export type BuildFixturesOptions = {
   /** `store.meta.generation` of the new dataset (the previous one + 1 on a reset). */
@@ -40,6 +42,7 @@ export function buildFixtures(t0: number, options: BuildFixturesOptions = {}): M
   addPeople(b);
   addContent(b);
   addLessons(b);
+  addBoards(b);
   addProgress(b);
   addHomeworks(b);
   addDrafts(b);
@@ -59,6 +62,7 @@ export function buildFixtures(t0: number, options: BuildFixturesOptions = {}): M
     },
     settings: defaultSiteSettings(),
     controls: defaultMockControls(options.latency),
+    monitor: buildMockMonitor(b),
     tables: b.tables,
   };
 }

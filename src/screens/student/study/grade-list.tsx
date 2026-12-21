@@ -1,7 +1,7 @@
 import { View } from 'react-native';
 
 import type { GradeRow } from '@/domain/exam-scores';
-import { format, useI18n } from '@/i18n';
+import { format, plural, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { Text } from '@/ui';
 
@@ -16,7 +16,7 @@ export type GradeListProps = {
  */
 export function GradeList({ items }: GradeListProps) {
   const styles = useStyles();
-  const { dict } = useI18n();
+  const { locale, dict } = useI18n();
   const t = dict.student.examInfo;
   return (
     <View>
@@ -24,7 +24,7 @@ export function GradeList({ items }: GradeListProps) {
         <View
           key={item.grade}
           accessible
-          accessibilityLabel={[`${format(t.grade, { grade: item.grade })}, ${item.range} ${t.points}`, item.note].filter(Boolean).join(', ')}
+          accessibilityLabel={[`${format(t.grade, { grade: item.grade })}, ${item.range} ${plural(locale, item.max, t.pointsForms)}`, item.note].filter(Boolean).join(', ')}
           style={[styles.row, index < items.length - 1 ? styles.divider : null]}
           testID={`exam-grade-${item.grade}`}
         >

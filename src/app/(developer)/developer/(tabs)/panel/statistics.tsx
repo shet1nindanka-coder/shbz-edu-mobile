@@ -1,12 +1,13 @@
-// `stats.main` — thin route: reads the params and renders the screen.
+// `stats.main` — thin route: reads the params and renders the screen. `?period=30d` and `?sort=` like the
+// site; the old `?view=` / `?studentId=` are not read (the statistics were replaced, 94 §4.3).
 import { useLocalSearchParams } from 'expo-router';
 
-import { statsViewParam, stringParam } from '@/navigation/routes';
+import { statsPeriodParam, teacherSortParam } from '@/navigation/routes';
 import { StatsMainScreen } from '@/screens/stats/StatsMainScreen';
 
 export { RouteErrorBoundary as ErrorBoundary } from '@/screens/shell';
 
 export default function DeveloperStatisticsRoute() {
-  const { view, studentId } = useLocalSearchParams<{ view?: string; studentId?: string }>();
-  return <StatsMainScreen view={statsViewParam(view)} studentId={stringParam(studentId)} />;
+  const { period, sort } = useLocalSearchParams<{ period?: string; sort?: string }>();
+  return <StatsMainScreen period={statsPeriodParam(period)} sort={teacherSortParam(sort)} />;
 }

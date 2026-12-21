@@ -1,21 +1,25 @@
 /**
  * Shared wire and client types.
  * Source: docs/spec/00-unified-contract.md §1.3 (error envelope: 90-addendum-1 A.2; files: 90-addendum-4 §3.8;
- * navigation: 90-addendum-2 B.5 – B.6; realtime: 90-addendum-6 §8.3).
+ * navigation: 90-addendum-2 B.5 – B.6; realtime: 90-addendum-6 §8.3); changed by 92-sync-contract.md and
+ * 94-sync-contract.md §2.2, §3, §4.4.
  *
  * The `ApiError` class lives in `src/api/errors.ts`; `FileService` and `PreferencesStore` live in
  * `src/api/client.ts` (next to `ApiClient`, not members of it).
  */
 import type { NotificationParams, StoredFile } from "./entities";
+import type { JoinDecision } from "./planner";
 import type {
   DateKey,
   HintsMode,
   IsoDateTime,
   Locale,
   StudentStreakColorTier,
+  Subject,
   ThemeMode,
   UserRole,
 } from "./primitives";
+import type { TeacherSort } from "./stats";
 
 // ───────────────────────────── errors ─────────────────────────────
 
@@ -59,6 +63,7 @@ export const NOT_FOUND_ERROR_CODES = [
   "fileNotFound",
   "teacherNotFound",
   "joinRequestNotFound",
+  "boardImageNotFound",
 ] as const;
 /** 404 — missing OR not owned (a foreign resource is never a 403). Entity-specific, no single global code. */
 export type NotFoundErrorCode = (typeof NOT_FOUND_ERROR_CODES)[number];
@@ -171,11 +176,17 @@ export type EndpointErrorCode =
   | "editNotForDraft" /* 400 */
   | "editNeedsItems" /* 400 */
   | "setFull" /* 409 */
+  // 94 R11 planner rules
+  | "deleteOnlyPrimary" /* 403 planner.deleteLesson by a co-leader — an endpoint 403: no sign-out, no /me refetch */
+  | "lessonNotStarted" /* 409 planner.setItemResult with a result before the start by schedule */
   // §2.11 attendance, calls, statistics
   | "invalidMark" /* 400 */
   | "studentRequired" /* 400 */
   | "outcomeRequired" /* 400 */
-  | "loadFailed" /* 500 */
+  | "callDateInvalid" /* 400 recordParentCall: unparsable calledAt (94 R12) */
+  | "callDateFuture" /* 400 recordParentCall: calledAt in the future */
+  | "callDateTooOld" /* 400 recordParentCall: calledAt more than 60 days back */
+  | "loadFailed" /* 500; no method produces it since the statistics drill-down is gone (94 §3) */
   // §2.12 content, import
   | "formInvalid" /* 400 */
   | "filesUnavailable" /* 400 */
@@ -192,6 +203,16 @@ export type EndpointErrorCode =
   | "topicDeleted" /* 404 */
   | "fileTooBig" /* 413, import text > 2 MiB */
   | "writeFailed" /* 500 */
+  // 94 R7 lesson whiteboard (`board.*`; boardImageNotFound is in NOT_FOUND_ERROR_CODES)
+  | "boardNotOpenYet" /* 409 the board opens 30 min before the start */
+  | "boardUnscheduled" /* 409 the lesson has no start time */
+  | "boardClosed" /* 410 60 min after the end the board is gone — the screen shows the closed state */
+  | "boardLocked" /* 403 a student writes while «только смотрят» — an endpoint 403: no sign-out, no /me refetch */
+  | "boardLeaderOnly" /* 403 a `state` op from a student — an endpoint 403 */
+  | "boardTooMany" /* 413 item / image caps */
+  | "boardBadImage" /* 400 size / bytes / geometry of an uploaded image */
+  | "boardBadPage" /* 400 page ≥ pageCount */
+  | "boardIdTaken" /* 409 the image id belongs to another author's item */
   // 92 R19: a mock method the area implementer has not written yet
   | "notImplemented" /* 501 */;
 
@@ -324,9 +345,10 @@ export const DEFAULT_INTERFACE_PREFERENCES: InterfacePreferences = { locale: "ru
 
 // ───────────────────────────── navigation ─────────────────────────────
 
-/** The 36 registered screens (6 shared, 8 student, 22 staff). Registry: `src/navigation/registry.ts` (92 §4). */
+/** The 37 registered screens (7 shared, 8 student, 22 staff). Registry: `src/navigation/registry.ts` (92 §4, 94 §4.1). */
 export type ScreenId =
   | "auth.launch" | "auth.login" | "shell.notifications" | "shell.settings" | "shell.numberSearch" | "shared.fileViewer"
+  | "board.main"
   | "student.home" | "student.lesson" | "student.homeworks" | "student.homework" | "student.deadlines"
   | "student.theory" | "student.info" | "student.number"
   | "teacher.home" | "teacher.students" | "teacher.student.about" | "teacher.student.review" | "teacher.student.assign"
@@ -350,19 +372,29 @@ export type NavSection = {
 /** Tabs of the developer panel. */
 export type DeveloperPanelTab = "status" | "actions" | "broadcast" | "settings";
 
-/** The only thing the app navigates by (notifications, history references, search results). */
+/**
+ * The only thing the app navigates by (notifications, history references, search results). `/board/{id}` has no
+ * target: nothing links to it from stored text (94 §4.5).
+ */
 export type NavTarget =
   | { screen: "student.homeworks" }
   | { screen: "student.deadlines" }
+  /** `lesson-join-decided` approve (`/student/lesson`). */
+  | { screen: "student.lesson" }
   | { screen: "planner.schedule" }
+  /** TEACHER and DEVELOPER (94 R4). */
   | { screen: "teacher.student.about"; studentId: string }
   | { screen: "student.homework"; assignmentId: string }
   | { screen: "student.number"; number: string }
   | { screen: "content.number"; topicId: string; number: string }
   | { screen: "calls.list"; studentId: string }
   | { screen: "developer.panel"; tab: DeveloperPanelTab }
-  | { screen: "developer.journal"; outcome?: "failed"; days?: number }
-  | { screen: "stats.main" }
+  /** `section` = journal sections joined with «,» (`parseJournalSections`); `actor` = actor id. */
+  | { screen: "developer.journal"; outcome?: "failed"; days?: number; section?: string; actor?: string }
+  /** The risk list's «gone» link (`?activity=inactive`). */
+  | { screen: "developer.accounts"; activity?: "inactive" }
+  /** The week default has no param; only "30d" is kept. */
+  | { screen: "stats.main"; period?: "30d"; sort?: TeacherSort }
   | { screen: "planner.lessonBoard"; lessonId: string }
   | { screen: "teacher.student.review"; studentId: string; assignmentId?: string };
 
@@ -392,18 +424,39 @@ export type NotificationsResponse = {
   unreadCount: number;
 };
 
+/**
+ * Lesson title params of a notification: the Russian snapshot `title`, plus `autoTitle` + `subject` for an
+ * auto-titled lesson so the app rebuilds the title in the reader's locale and zone (`lessonDisplayTitle`, 94 R1).
+ * Old rows without `autoTitle` show the stored title.
+ */
+export type LessonTitleParams = { title: string; autoTitle?: true; subject?: Subject };
+
 /** Shape of `params` per known notification type. */
 export type NotificationParamsByType = {
   /** `topic` = all topics of the homework joined with ", " (main first); `topicCount` picks the "many topics" title. */
   "homework-assigned":
     | { variant: "assigned"; topic: string | null; topicCount: number; numbers: string; count: number; deadlineAt: IsoDateTime }
     /** An AI edit of an issued homework was applied (opens the homework). */
-    | { variant: "edited"; topic: string | null; topicCount: number; added: number; removed: number; deadlineAt: IsoDateTime | null }
+    | {
+        variant: "edited";
+        topic: string | null;
+        topicCount: number;
+        added: number;
+        removed: number;
+        /** Codes of the added / removed numbers («204, 205», `homeworkNumbersLabel`); absent on old rows. */
+        addedNumbers?: string | null;
+        removedNumbers?: string | null;
+        deadlineAt: IsoDateTime | null;
+      }
     /** Legacy rows only; nothing creates it now. */
     | { variant: "deadline"; topic: string | null; topicCount?: number; numbers: string; count: number; deadlineAt: IsoDateTime };
   "homework-checked": { correct: number; incorrect: number; uncertain: number; applied: number };
   /** An open lesson the student signed up for was deleted before its start. */
-  "lesson-cancelled": { title: string; startsAt: IsoDateTime };
+  "lesson-cancelled": LessonTitleParams & { startsAt: IsoDateTime };
+  /** A lesson was set for the student (`lessonScheduleNotice`), or moved (`variant: "moved"`). */
+  "lesson-scheduled": LessonTitleParams & { startsAt: IsoDateTime; variant?: "moved" };
+  /** The leader let the student into a running open lesson (`approve`), or declined. */
+  "lesson-join-decided": LessonTitleParams & { decision: JoinDecision; startsAt?: IsoDateTime };
   "parent_call_due": { state: "due" | "overdue"; name: string; days: number; hasReachedCall: boolean };
   "dev_errors": { count: number };
   "dev_ai_budget_warn": { used: number; limit: number };
@@ -437,7 +490,10 @@ export type RealtimeConnectionState =
   | { status: "connecting" }
   /** After the swallowed `connected` frame. */
   | { status: "open"; connectedAt: IsoDateTime }
-  /** Refused handshake; retried with backoff 5, 10, 20, 40, 60 s and never shown to the user. */
+  /**
+   * Refused handshake, never shown to the user. The shell stream retries with backoff 5, 10, 20, 40, 60 s; the
+   * board stream (`board.subscribe`) retries after a flat 5 s.
+   */
   | { status: "refused"; code: "tooManyConnections" | "rateLimited" | "serviceUnavailable"; retryAt: IsoDateTime }
   /** No listeners, app in background, or signed out. */
   | { status: "closed" };
@@ -447,13 +503,26 @@ export type SyncChangesResponse = { serverTime: IsoDateTime; changed: RealtimeEv
 
 // ───────────────────────────── streak / timeline ─────────────────────────────
 
-export type TimelineEntry = { date: DateKey; closedCount: number; redCount: number };
+/**
+ * One Moscow day of progress marks (site `lib/progress-timeline.ts`). Since the 94 sync no response carries it
+ * (the statistics drilldown is gone); kept identical to the domain type, which feeds the streak.
+ */
+export type TimelineEntry = {
+  date: DateKey;
+  /** GREEN and YELLOW marks of the day together. */
+  closedCount: number;
+  /** Of them YELLOW (93-sync-student M6); absent in an old cached timeline row. */
+  yellowCount?: number;
+  redCount: number;
+};
 
 export type StudentStreak = {
   currentStreak: number;
   bestStreak: number;
   solvedToday: number;
   solvedThisWeek: number;
+  /** YELLOW marks of the last 7 days (part of `solvedThisWeek`; site `lib/student-streak.ts`). */
+  mistakesThisWeek: number;
   activeDaysThisWeek: number;
   /** 7 entries, last = today. `dayLabel` is ignored by the client (it formats the day itself). */
   dailyActivity: { date: DateKey; dayLabel: string; count: number }[];

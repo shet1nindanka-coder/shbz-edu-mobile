@@ -98,7 +98,7 @@ describe("planner: roles", () => {
       p.getLessonTargets(),
       p.getLessonNewForm({ studentId: "usr_ilya" }),
       p.getNumberBank(),
-      p.createLesson({ studentIds: ["usr_ilya"] }),
+      p.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_ilya"] }),
       p.getLessonBoard("les_live"),
       p.getLessonStatus("les_live"),
       p.getLessonLive("les_live"),
@@ -136,7 +136,7 @@ describe("planner.listLessons", () => {
     const mock = await signedIn(ANNA);
     const { lessons, serverNow } = await mock.api.planner.listLessons();
     assert.equal(serverNow, TEST_T0);
-    assert.equal(lessons.length, 23);
+    assert.equal(lessons.length, 28);
     assert.ok(lessons.every((lesson) => !["les_igor_1", "les_igor_ilya", "les_dev_demo", "les_orphan", "les_open_free", "les_open_full"].includes(lesson.id) && !lesson.id.startsWith("hp_")));
     // Co-led lessons count as own: Анна is the primary of `les_open_few` where Игорь co-leads, and leads `les_live`.
     assert.ok(lessons.some((lesson) => lesson.id === "les_open_few"));
@@ -167,6 +167,9 @@ describe("planner.listLessons", () => {
         participantsCount: 3,
         readyCount: 3,
         failedCount: 0,
+        pendingCount: 0,
+        // Анна is the primary leader of `les_live`.
+        canDelete: true,
       },
     );
     // Individual lesson: the student's name; an open lesson has none.
@@ -207,10 +210,10 @@ describe("planner.listLessons", () => {
 
   it("scopes the list by owner: another teacher, a teacher without lessons, the developer", async () => {
     const igor = await signedIn(IGOR);
-    // Игорь leads his own lessons and co-leads `les_live` and `les_open_few`.
+    // Игорь leads his own lessons and co-leads `les_live`, `les_held_coled` and `les_open_few`.
     assert.deepEqual(
       (await igor.api.planner.listLessons()).lessons.map((lesson) => lesson.id),
-      ["les_igor_ilya", "les_igor_1", "les_live", "les_open_full", "les_open_closed", "les_open_few"],
+      ["les_igor_ilya", "les_igor_1", "les_held_igor", "les_live", "les_held_coled", "les_igor_vera", "les_open_full", "les_open_closed", "les_open_few", "les_open_empty"],
     );
     // A foreign teacher's read finalises nothing of Анна's.
     assert.equal(igor.store.lessons.get("les_g_unfinalized")?.status, "PLANNED");
@@ -220,7 +223,7 @@ describe("planner.listLessons", () => {
 
     const dev = await signedIn(DEV);
     const all = (await dev.api.planner.listLessons()).lessons;
-    assert.equal(all.length, 30);
+    assert.equal(all.length, 39);
     assert.ok(all.some((lesson) => lesson.id === "les_igor_1") && all.some((lesson) => lesson.id === "les_dev_demo"));
     assert.equal(all.find((lesson) => lesson.id === "les_dev_demo")?.soloStudentName, "Лев Без-Учителя");
     // Leaderless lessons (a deleted teacher, an untaken open lesson) are the developer's to see.
@@ -244,7 +247,7 @@ describe("planner.getLessonTargets", () => {
   it("opens on the teacher's favorites, searches over all students; the developer always sees all", async () => {
     const mock = await signedIn(ANNA);
     const targets = await mock.api.planner.getLessonTargets();
-    assert.deepEqual([targets.scope, targets.counts, targets.total, targets.nextShow], ["favorites", { favorites: 7, all: 10 }, 7, null]);
+    assert.deepEqual([targets.scope, targets.counts, targets.total, targets.nextShow], ["favorites", { favorites: 7, all: 14 }, 7, null]);
     assert.deepEqual(
       targets.students.map((student) => student.name),
       ["Артём Кузнецов", "Даша Белова", "Илья Смирнов", "Кирилл Зайцев", "Мария Волкова", "Полина Морозова", "Тимур Новиков"],
@@ -255,16 +258,16 @@ describe("planner.getLessonTargets", () => {
     // Students are shared: any student is found by name, a query searches all.
     const found = await mock.api.planner.getLessonTargets({ q: "Софья" });
     assert.deepEqual([found.scope, found.students], ["all", [{ id: "usr_sofia", name: "Софья Орлова", favorite: false }]]);
-    assert.equal((await mock.api.planner.getLessonTargets({ scope: "all" })).students.length, 10);
+    assert.equal((await mock.api.planner.getLessonTargets({ scope: "all" })).students.length, 14);
 
     // No favorites → all students at once.
     const olga = await signedIn(OLGA);
     const olgaTargets = await olga.api.planner.getLessonTargets();
-    assert.deepEqual([olgaTargets.scope, olgaTargets.counts, olgaTargets.students.length], ["all", { favorites: 0, all: 10 }, 10]);
+    assert.deepEqual([olgaTargets.scope, olgaTargets.counts, olgaTargets.students.length], ["all", { favorites: 0, all: 14 }, 14]);
 
     const dev = await signedIn(DEV);
     const everything = await dev.api.planner.getLessonTargets({ scope: "favorites" });
-    assert.deepEqual([everything.scope, everything.students.length], ["all", 10]);
+    assert.deepEqual([everything.scope, everything.students.length], ["all", 14]);
     assert.ok(everything.students.every((student) => !student.favorite));
   });
 });
@@ -296,18 +299,22 @@ describe("planner.getLessonNewForm", () => {
     assert.notEqual(mock.store.numbers.get("num_204")!.conditionLatex, null);
 
     assert.deepEqual([number("top_linear", "112").status, number("top_linear", "113").status, number("top_linear", "118").status, number("top_linear", "120").status], ["GREEN", "YELLOW", "RED", null]);
-    // "Already used in a lesson": any set of the student — lessons and drafts.
-    assert.equal(number("top_linear", "118").inLesson, true);
-    assert.equal(number("top_linear", "120").inLesson, false);
-    assert.equal(number("top_word", "505").inLesson, true);
-    assert.equal(number("top_log", "010213").inLesson, true);
+    // `lessonNumberMarks`: LESSON sets only (drafts never mark); a started lesson wins over a planned one.
+    assert.equal(number("top_linear", "118").lessonMark, "past");
+    assert.equal(number("top_linear", "112").lessonMark, "past");
+    assert.equal(number("top_linear", "120").lessonMark, null);
+    assert.equal(number("top_word", "505").lessonMark, "planned");
+    assert.equal(number("top_log", "010210").lessonMark, null);
+    // `activeHomeworkUntil`: the deadline of a homework still ahead; an overdue homework gives nothing.
+    assert.equal(number("top_word", "505").inHomeworkUntil, mock.store.homeworks.get("hw_ilya_far")!.deadlineAt);
+    assert.equal(number("top_linear", "118").inHomeworkUntil, null);
     assert.equal(number("top_log", "010203").number, "010203");
-    assert.deepEqual(Object.keys(number("top_linear", "112")).sort(), ["conditionLatex", "id", "inLesson", "number", "status"]);
+    assert.deepEqual(Object.keys(number("top_linear", "112")).sort(), ["conditionLatex", "id", "inHomeworkUntil", "lessonMark", "number", "status"]);
 
     // A brand-new account without a profile row.
     const timur = await mock.api.planner.getLessonNewForm({ studentId: "usr_timur" });
     assert.deepEqual(timur.member, { id: "usr_timur", name: "Тимур Новиков", speed: null });
-    assert.ok(timur.composeTopics.every((topic) => topic.numbers.every((entry) => entry.status === null && !entry.inLesson)));
+    assert.ok(timur.composeTopics.every((topic) => topic.numbers.every((entry) => entry.status === null && entry.lessonMark === null && entry.inHomeworkUntil === null)));
   });
 
   it("reports aiAvailable from the two switches", async () => {
@@ -364,7 +371,7 @@ describe("planner.createLesson", () => {
 
     const lesson = mock.store.lessons.get(lessonId)!;
     // Auto-title «Математика, вторник 17:00» — subject, weekday and time in the creator's zone.
-    const title = lessonAutoTitle({ subject: "MATH", startsAt: new Date(startsAt) }, ru.apiPlanner.lessons, "ru");
+    const title = lessonAutoTitle({ subject: "MATH", startsAt: new Date(startsAt) }, ru.lessonTitle, "ru");
     assert.ok(title.startsWith("Математика, "));
     assert.deepEqual(
       { ...lesson },
@@ -408,14 +415,13 @@ describe("planner.createLesson", () => {
 
   it("stores the auto-title and outputLocale in the language of the request", async () => {
     const mock = await signedIn(ANNA, { locale: "en" });
-    const { lessonId } = await mock.api.planner.createLesson({ studentIds: ["usr_timur"] });
+    const { lessonId } = await mock.api.planner.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_timur"] });
     const lesson = mock.store.lessons.get(lessonId)!;
-    // Without a time: just the subject.
-    assert.equal(lesson.title, en.apiPlanner.lessons.subjects.MATH);
+    // The start is required now (94): the auto-title names the subject and the time, in the request language.
+    assert.equal(lesson.title, lessonAutoTitle({ subject: "MATH", startsAt: new Date(iso(DAY_MS)) }, en.lessonTitle, "en"));
     assert.equal(lesson.autoTitle, true);
     assert.equal(lesson.planParams?.outputLocale, "en");
-    // No time → no realtime event, and the lesson is unscheduled.
-    assert.equal(lesson.startsAt, null);
+    assert.equal(lesson.startsAt, iso(DAY_MS));
   });
 
   it("an own title is kept; speeds are per lesson and clamped; unknown ids are dropped", async () => {
@@ -442,7 +448,7 @@ describe("planner.createLesson", () => {
 
   it("normalises duration, title and note with the site's limits", async () => {
     const mock = await signedIn(ANNA);
-    const make = async (input: Partial<CreateLessonInput>) => mock.store.lessons.get((await mock.api.planner.createLesson({ studentIds: ["usr_timur"], skipPlan: true, ...input })).lessonId)!;
+    const make = async (input: Partial<CreateLessonInput>) => mock.store.lessons.get((await mock.api.planner.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_timur"], skipPlan: true, ...input })).lessonId)!;
 
     assert.equal((await make({ durationMinutes: 14 })).durationMinutes, 15);
     assert.equal((await make({ durationMinutes: 15 })).durationMinutes, 15);
@@ -461,6 +467,7 @@ describe("planner.createLesson", () => {
   it("skipPlan: a manual lesson is ready at once, with the chosen numbers in the chosen order", async () => {
     const mock = await signedIn(ANNA);
     const { lessonId, plan } = await mock.api.planner.createLesson({
+      startsAt: iso(DAY_MS),
       studentIds: ["usr_dasha"],
       skipPlan: true,
       numberIds: ["num_130", " num_112 ", "num_missing", "num_130", "num_204"],
@@ -482,12 +489,12 @@ describe("planner.createLesson", () => {
     assert.equal(mock.store.limiterBuckets.get("api:ai-plans:global|global"), undefined);
 
     // A manual lesson of several students gives the same set to every participant.
-    const shared = await mock.api.planner.createLesson({ studentIds: ["usr_artem", "usr_kirill"], skipPlan: true, numberIds: ["num_401"] });
+    const shared = await mock.api.planner.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_artem", "usr_kirill"], skipPlan: true, numberIds: ["num_401"] });
     for (const row of mock.store.participants.by("lessonId", shared.lessonId)) {
       assert.deepEqual(mock.ctx.q.items(row.id).map((item) => item.homeworkNumberId), ["num_401"]);
     }
     // An empty manual lesson is fine too.
-    assert.equal((await mock.api.planner.createLesson({ studentIds: ["usr_dasha"], skipPlan: true })).plan, "skipped");
+    assert.equal((await mock.api.planner.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_dasha"], skipPlan: true })).plan, "skipped");
   });
 
   it("creates the lesson even when AI selection is off, the budget is used up or the queue is full", async () => {
@@ -496,7 +503,7 @@ describe("planner.createLesson", () => {
 
     // Settings are not controls: the planner switched off in the developer panel.
     mock.store.patchSettings({ lessonPlanEnabled: false });
-    const off = await mock.api.planner.createLesson({ studentIds: ["usr_artem", "usr_polina"] });
+    const off = await mock.api.planner.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_artem", "usr_polina"] });
     assert.equal(off.plan, "unavailable");
     assert.deepEqual(errorsOf(off.lessonId), ["plan-error:unavailable", "plan-error:unavailable"]);
     assert.equal(mock.store.limiterBuckets.get("api:ai-plans:global|global"), undefined);
@@ -505,26 +512,26 @@ describe("planner.createLesson", () => {
 
     // The daily budget: all or nothing, the refused amount is given back.
     mock.store.patchSettings({ aiPlanDailyLimit: 3 });
-    const tooBig = await mock.api.planner.createLesson({ studentIds: ["usr_artem", "usr_kirill", "usr_maria", "usr_polina"] });
+    const tooBig = await mock.api.planner.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_artem", "usr_kirill", "usr_maria", "usr_polina"] });
     assert.equal(tooBig.plan, "budgetExhausted");
     assert.deepEqual(errorsOf(tooBig.lessonId), Array.from({ length: 4 }, () => "plan-error:budgetExhausted"));
     assert.equal(mock.store.limiterBuckets.get("api:ai-plans:global|global")?.hits, 0);
-    const fits = await mock.api.planner.createLesson({ studentIds: ["usr_artem", "usr_kirill", "usr_maria"] });
+    const fits = await mock.api.planner.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_artem", "usr_kirill", "usr_maria"] });
     assert.equal(fits.plan, "queued");
     assert.equal(mock.store.limiterBuckets.get("api:ai-plans:global|global")?.hits, 3);
-    assert.equal((await mock.api.planner.createLesson({ studentIds: ["usr_timur"] })).plan, "budgetExhausted");
+    assert.equal((await mock.api.planner.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_timur"] })).plan, "budgetExhausted");
     assert.equal(mock.store.limiterBuckets.get("api:ai-plans:global|global")?.hits, 3);
 
     // The window is fixed and aligned to 00:00 UTC: the next request after the boundary succeeds.
     mock.clock.set(Math.floor(T0 / AI_BUDGET_WINDOW_MS) * AI_BUDGET_WINDOW_MS + AI_BUDGET_WINDOW_MS - 1000);
-    assert.equal((await mock.api.planner.createLesson({ studentIds: ["usr_timur"] })).plan, "budgetExhausted");
+    assert.equal((await mock.api.planner.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_timur"] })).plan, "budgetExhausted");
     mock.clock.advance(1000);
-    assert.equal((await mock.api.planner.createLesson({ studentIds: ["usr_timur"] })).plan, "queued");
+    assert.equal((await mock.api.planner.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_timur"] })).plan, "queued");
     assert.equal(mock.store.limiterBuckets.get("api:ai-plans:global|global")?.hits, 1);
 
     // The queue switch of the demo screen; the queue is checked before the budget.
     mock.api.controls.set("planQueueFull", true);
-    const full = await mock.api.planner.createLesson({ studentIds: ["usr_timur"] });
+    const full = await mock.api.planner.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_timur"] });
     assert.equal(full.plan, "queueFull");
     assert.deepEqual(errorsOf(full.lessonId), ["plan-error:queueFull"]);
     assert.equal(mock.store.limiterBuckets.get("api:ai-plans:global|global")?.hits, 1);
@@ -535,9 +542,9 @@ describe("planner.createLesson", () => {
     // Four seeded generations are waiting; fill the queue up to 149.
     for (let index = 0; index < 145; index += 1) mock.ctx.jobs.schedule("planGeneration", `filler_${index}`, DAY_MS);
     assert.equal(planJobs(mock).length, 149);
-    assert.equal((await mock.api.planner.createLesson({ studentIds: ["usr_timur"] })).plan, "queued");
+    assert.equal((await mock.api.planner.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_timur"] })).plan, "queued");
     assert.equal(planJobs(mock).length, 150);
-    assert.equal((await mock.api.planner.createLesson({ studentIds: ["usr_dasha"] })).plan, "queueFull");
+    assert.equal((await mock.api.planner.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_dasha"] })).plan, "queueFull");
     assert.equal(mock.store.limiterBuckets.get("api:ai-plans:global|global")?.hits, 1);
   });
 
@@ -546,43 +553,43 @@ describe("planner.createLesson", () => {
     const p = mock.api.planner;
     const lessonsBefore = mock.store.lessons.size;
 
-    const nobody = await rejects(p.createLesson({ studentIds: [] }), "selectAtLeastOneStudent", 400);
+    const nobody = await rejects(p.createLesson({ startsAt: iso(DAY_MS), studentIds: [] }), "selectAtLeastOneStudent", 400);
     assert.equal(nobody.message, ru.apiPlanner.lessons.selectAtLeastOneStudent);
     // Ids that are not students are dropped silently — nobody is left.
-    await rejects(p.createLesson({ studentIds: ["usr_igor", "usr_anna", "nobody"] }), "selectAtLeastOneStudent", 400);
+    await rejects(p.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_igor", "usr_anna", "nobody"] }), "selectAtLeastOneStudent", 400);
 
     const badTime = await rejects(p.createLesson({ studentIds: ["usr_ilya"], startsAt: "завтра в пять" }), "invalidStartsAt", 400);
     assert.equal(badTime.message, ru.apiPlanner.lessons.invalidStartsAt);
 
     const extra = addStudents(mock, 21);
     const own = ["usr_ilya", "usr_maria", "usr_artem", "usr_polina", "usr_kirill", "usr_dasha", "usr_timur", "usr_sofia", "usr_egor", "usr_orphan"];
-    const tooMany = await rejects(p.createLesson({ studentIds: [...own, ...extra], skipPlan: true }), "tooManyStudents", 400);
-    assert.equal(tooMany.message, "Не больше 30 учеников за один урок.");
+    const tooMany = await rejects(p.createLesson({ startsAt: iso(DAY_MS), studentIds: [...own, ...extra], skipPlan: true }), "tooManyStudents", 400);
+    assert.equal(tooMany.message, "Не больше 30 учеников на одном занятии.");
     assert.deepEqual(tooMany.params, { max: 30 });
     assert.equal(mock.store.lessons.size, lessonsBefore);
 
     // Exactly 30 is allowed.
-    const thirty = await p.createLesson({ studentIds: [...own, ...extra.slice(0, 20)], skipPlan: true });
+    const thirty = await p.createLesson({ startsAt: iso(DAY_MS), studentIds: [...own, ...extra.slice(0, 20)], skipPlan: true });
     assert.equal(mock.store.participants.by("lessonId", thirty.lessonId).length, 30);
   });
 
   it("shares the 10-per-minute limit with regenerate", async () => {
     const mock = await signedIn(ANNA);
-    for (let index = 0; index < 9; index += 1) await mock.api.planner.createLesson({ studentIds: ["usr_timur"], skipPlan: true });
+    for (let index = 0; index < 9; index += 1) await mock.api.planner.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_timur"], skipPlan: true });
     await mock.api.planner.regenerateParticipant("les_unscheduled", participantId("les_unscheduled", "artem"));
-    const refused = await rejects(mock.api.planner.createLesson({ studentIds: ["usr_timur"], skipPlan: true }), "rateLimited", 429);
+    const refused = await rejects(mock.api.planner.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_timur"], skipPlan: true }), "rateLimited", 429);
     assert.equal(refused.message, ru.apiCommon.rateLimited);
     assert.equal(refused.retryAfterSeconds, 60);
     await rejects(mock.api.planner.regenerateParticipant("les_unscheduled", participantId("les_unscheduled", "polina")), "rateLimited", 429);
 
     // The window is fixed: a new minute, a new counter.
     mock.clock.advance(MINUTE_MS);
-    assert.equal((await mock.api.planner.createLesson({ studentIds: ["usr_timur"], skipPlan: true })).plan, "skipped");
+    assert.equal((await mock.api.planner.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_timur"], skipPlan: true })).plan, "skipped");
   });
 
   it("lets a developer compose a lesson for any student; the lesson belongs to the developer", async () => {
     const mock = await signedIn(DEV);
-    const { lessonId } = await mock.api.planner.createLesson({ studentIds: ["usr_orphan", "usr_sofia"], skipPlan: true });
+    const { lessonId } = await mock.api.planner.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_orphan", "usr_sofia"], skipPlan: true });
     assert.equal(mock.store.lessons.get(lessonId)?.teacherId, "usr_dev");
     assert.equal(mock.store.participants.by("lessonId", lessonId).length, 2);
   });
@@ -593,7 +600,7 @@ describe("planner.getLessonBoard", () => {
     const mock = await signedIn(ANNA);
     const board = await mock.api.planner.getLessonBoard("les_live");
     assert.deepEqual(Object.keys(board).sort(), [
-      "aiAvailable", "capacity", "createdAt", "durationMinutes", "finishedAt", "hasTeacher", "id", "idleAlertMinutes", "idleWarnMinutes", "isOpen", "joinRequests", "kind", "leaderControl", "participants", "serverNow", "startsAt", "status", "title",
+      "aiAvailable", "capacity", "createdAt", "durationMinutes", "finishedAt", "hasTeacher", "id", "idleAlertMinutes", "idleWarnMinutes", "isOpen", "joinRequests", "kind", "leaderControl", "leaders", "manage", "participants", "serverNow", "startsAt", "status", "title",
     ]);
     assert.deepEqual(
       [board.serverNow, board.kind, board.status, board.startsAt, board.finishedAt, board.durationMinutes, board.aiAvailable, board.idleWarnMinutes, board.idleAlertMinutes],
@@ -614,7 +621,7 @@ describe("planner.getLessonBoard", () => {
 
     const item = (label: string) => polina!.items.find((entry) => entry.number === label)!;
     assert.deepEqual(Object.keys(item("010203")).sort(), [
-      "answerLatex", "comment", "conditionLatex", "homeworkNumberId", "id", "isExtra", "minutes", "number", "reason", "result", "studentStatus", "submission", "topicTitle",
+      "answerLatex", "comment", "conditionLatex", "homeworkNumberId", "id", "inHomeworkUntil", "isExtra", "minutes", "number", "reason", "result", "studentStatus", "submission", "topicTitle",
     ]);
     assert.deepEqual([item("010203").result, item("010203").studentStatus, item("010203").topicTitle], ["SOLVED", "GREEN", "Логарифмические уравнения"]);
     assert.deepEqual([item("010204").result, item("010204").studentStatus], ["PARTIAL", "YELLOW"]);
@@ -853,20 +860,20 @@ describe("planner.scheduleLesson", () => {
   it("recomputes an auto-title for the new time and keeps a teacher's own title", async () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;
-    const { lessonId } = await p.createLesson({ studentIds: ["usr_timur"], skipPlan: true });
-    assert.equal(mock.store.lessons.get(lessonId)?.title, ru.apiPlanner.lessons.subjects.MATH);
+    const { lessonId } = await p.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_timur"], skipPlan: true });
+    assert.equal(mock.store.lessons.get(lessonId)?.title, lessonAutoTitle({ subject: "MATH", startsAt: new Date(iso(DAY_MS)) }, ru.lessonTitle, "ru"));
     const startsAt = iso(2 * DAY_MS + 6 * HOUR_MS);
     await p.scheduleLesson(lessonId, startsAt);
-    const expected = lessonAutoTitle({ subject: "MATH", startsAt: new Date(startsAt) }, ru.apiPlanner.lessons, "ru");
+    const expected = lessonAutoTitle({ subject: "MATH", startsAt: new Date(startsAt) }, ru.lessonTitle, "ru");
     assert.deepEqual([mock.store.lessons.get(lessonId)?.title, mock.store.lessons.get(lessonId)?.autoTitle], [expected, true]);
     // Moved again: the title follows.
     const later = iso(3 * DAY_MS + 7 * HOUR_MS);
     await p.scheduleLesson(lessonId, later);
-    assert.equal(mock.store.lessons.get(lessonId)?.title, lessonAutoTitle({ subject: "MATH", startsAt: new Date(later) }, ru.apiPlanner.lessons, "ru"));
+    assert.equal(mock.store.lessons.get(lessonId)?.title, lessonAutoTitle({ subject: "MATH", startsAt: new Date(later) }, ru.lessonTitle, "ru"));
     assert.equal((await p.getLessonBoard(lessonId)).title, mock.store.lessons.get(lessonId)?.title);
 
     // An own title is never touched.
-    const own = await p.createLesson({ studentIds: ["usr_timur"], skipPlan: true, title: "Повторение" });
+    const own = await p.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_timur"], skipPlan: true, title: "Повторение" });
     await p.scheduleLesson(own.lessonId, startsAt);
     assert.deepEqual([mock.store.lessons.get(own.lessonId)?.title, mock.store.lessons.get(own.lessonId)?.autoTitle], ["Повторение", false]);
   });
@@ -960,7 +967,7 @@ describe("planner.finishLesson", () => {
     assert.ok(events.some((event) => event.kind === "lesson-activity" && event.lessonId === "les_live" && event.teacherId === "usr_anna"));
     const journal = mock.store.auditLogs.all();
     const finish = journal.at(-1)!;
-    assert.deepEqual([finish.action, finish.actorId, finish.targetId, finish.summary], ["lesson.finish", "usr_anna", "les_live", "Урок завершён досрочно"]);
+    assert.deepEqual([finish.action, finish.actorId, finish.targetId, finish.summary], ["lesson.finish", "usr_anna", "les_live", "Занятие завершено досрочно"]);
     const auto = journal.find((row) => row.action === "lesson.auto_results" && row.targetId === "les_live")!;
     assert.deepEqual(auto.meta, { notSolved: 2, skipped: 11, attendance: 1, i18n: { key: "lesson.auto_results", params: { notSolved: 2, skipped: 11, attendance: 1 } } });
 
@@ -1144,7 +1151,7 @@ describe("planner.getSchedule (staff)", () => {
     assert.deepEqual(pick("les_anna_sofia").slice(0, 3), ["PLANNED", null, true]);
     assert.ok(lessons.every((lesson) => lesson.signup === null && lesson.enrolled === false));
     assert.deepEqual(Object.keys(byId.get("les_live")!).sort(), [
-      "canOpenBoard", "capacity", "durationMinutes", "enrolled", "hasTeacher", "id", "isOpen", "lead", "openForWork", "signup", "startsAt", "status", "taken", "teacherNames", "title",
+      "canOpenBoard", "capacity", "durationMinutes", "enrolled", "hasTeacher", "id", "isOpen", "lead", "openForWork", "otherTeacherNames", "signup", "startsAt", "status", "studentNames", "taken", "teacherNames", "title", "topicTitles",
     ]);
 
     // A co-leader has the board and may release before the start.
@@ -1183,7 +1190,7 @@ describe("planner.createOpenLesson", () => {
     // Tuesday 17.11 18:00 Moscow.
     const startsAt = iso(DAY_MS + 6 * HOUR_MS);
     const { lessonId, title } = await mock.api.planner.createOpenLesson({ startsAt });
-    assert.equal(title, lessonAutoTitle({ subject: "MATH", startsAt: new Date(startsAt) }, ru.apiPlanner.lessons, "ru"));
+    assert.equal(title, lessonAutoTitle({ subject: "MATH", startsAt: new Date(startsAt) }, ru.lessonTitle, "ru"));
     assert.equal(title, "Математика, вторник 18:00");
     const row = mock.store.lessons.get(lessonId)!;
     assert.deepEqual(
@@ -1215,7 +1222,7 @@ describe("planner.createOpenLesson", () => {
     assert.equal(mock.store.lessons.get((await p.createOpenLesson({ startsAt, capacity: 7.9 })).lessonId)?.capacity, 7);
     // English auto-title in the language of the request.
     const english = await p.createOpenLesson({ startsAt });
-    assert.equal(english.title, lessonAutoTitle({ subject: "MATH", startsAt: new Date(startsAt) }, en.apiPlanner.lessons, "en"));
+    assert.equal(english.title, lessonAutoTitle({ subject: "MATH", startsAt: new Date(startsAt) }, en.lessonTitle, "en"));
   });
 
   it("refuses a missing or past start; the developer creates a leaderless lesson or names a teacher", async () => {
@@ -1331,7 +1338,7 @@ describe("planner.takeLessonLead / releaseLessonLead", () => {
     await mock.signIn(IGOR);
     await p.releaseLessonLead("les_open_few");
     assert.deepEqual(leadersOf(mock, "les_open_few"), [null]);
-    assert.equal(mock.store.participants.by("lessonId", "les_open_few").length, 4);
+    assert.equal(mock.store.participants.by("lessonId", "les_open_few").length, 5);
     assert.equal((await p.getSchedule()).lessons.find((lesson) => lesson.id === "les_open_few")?.lead, "claim");
   });
 
@@ -1512,9 +1519,10 @@ describe("planner.deleteLesson (open lessons)", () => {
     assert.equal(mock.store.coTeachers.by("lessonId", "les_open_few").length, 0);
     assert.deepEqual(events.filter((event) => event.kind === "schedule-changed"), [{ kind: "schedule-changed", lessonId: "les_open_few" }]);
     const cancelled = mock.store.notifications.filter((row) => row.type === "lesson-cancelled" && row.createdAt === TEST_T0);
-    assert.deepEqual(cancelled.map((row) => row.userId).sort(), ["usr_artem", "usr_kirill", "usr_polina", "usr_sofia"]);
+    assert.deepEqual(cancelled.map((row) => row.userId).sort(), ["usr_artem", "usr_ilya", "usr_kirill", "usr_polina", "usr_sofia"]);
     assert.ok(cancelled.every((row) => row.href === "/student/deadlines"));
-    assert.deepEqual(cancelled[0]!.params, { title: lesson.title, startsAt: lesson.startsAt });
+    // An auto-titled lesson carries `autoTitle` + `subject`: the reader's language renders the title (93-sync-shell §3.6.3).
+    assert.deepEqual(cancelled[0]!.params, { title: lesson.title, autoTitle: true, subject: "MATH", startsAt: lesson.startsAt });
     const audit = mock.store.auditLogs.all().at(-1)!;
     assert.deepEqual([audit.action, audit.actorId, audit.targetId], ["lesson.delete", "usr_igor", "les_open_few"]);
     assert.deepEqual(audit.meta && (audit.meta as { isOpen?: unknown; participants?: unknown }).isOpen, true);

@@ -1,6 +1,6 @@
 /**
- * Student study: deadlines, theory, number detail, note (owner spec 02).
- * Source: docs/spec/00-unified-contract.md §1.4.2.
+ * Student study: deadlines, theory, number detail, note, schedule, «Мой прогресс» (owner spec 02).
+ * Source: docs/spec/00-unified-contract.md §1.4.2; changed by 93-sync-student §3.1 and 94 §2.2.
  *
  * Exam info (`student.info`) has no endpoint: the scale tables and texts are bundled.
  */
@@ -26,6 +26,8 @@ export type HomeworkDeadlineSummary = {
   totalNumbers: number;
   /** GREEN + YELLOW. */
   solvedCount: number;
+  /** YELLOW numbers of the homework (part of `solvedCount`; 93-sync-student §3.1). */
+  mistakesCount: number;
 };
 
 /** `GET /student/homework-deadlines`. `items` sorted by `createdAt` asc. */
@@ -43,7 +45,13 @@ export type TheoryLibraryResponse = {
 
 /** `GET /student/numbers/{number}`. Never contains answers. */
 export type StudentNumberDetailResponse = {
-  topic: { id: string; title: string; description: string };
+  topic: {
+    id: string;
+    title: string;
+    description: string;
+    /** The topic's tasks file (`Topic.homeworkFileId`); null → no «Условие — в PDF заданий темы» line. */
+    tasksFile: StoredFileRef | null;
+  };
   number: {
     /** `homeworkNumberId` — what `saveNumberNote` takes. */
     id: string;
@@ -75,10 +83,11 @@ export type LessonPhase = "upcoming" | "entry" | "live" | "overtime";
 
 /**
  * One row of the schedule — the same shape for both `studentStudy.getSchedule` and `planner.getSchedule`
- * (92 R9). Student: `lead: null`, `canOpenBoard: false`. Staff: `signup: null`.
+ * (92 R9, 94 R2). Student: `lead: null`, `canOpenBoard: false`. Staff: `signup: null`.
  */
 export type ScheduleLessonDto = {
   id: string;
+  /** The display title, rendered by the server in the session locale and the device zone (94 R1). */
   title: string;
   startsAt: IsoDateTime;
   durationMinutes: number;
@@ -104,6 +113,12 @@ export type ScheduleLessonDto = {
   lead: LeadState | null;
   /** DEVELOPER, or a TEACHER who leads / co-leads it. */
   canOpenBoard: boolean;
+  /** TEACHER viewer: leaders except himself (`leaderNamesExceptViewer`); STUDENT / DEVELOPER viewer: = `teacherNames`. */
+  otherTeacherNames: string[];
+  /** Staff viewer, not an open lesson: its students (`findLessonStudentNames`); [] for a STUDENT viewer and for open lessons. */
+  studentNames: string[];
+  /** STUDENT viewer, enrolled lesson: `lessonTopicTitles(lesson topic, own item topics)`; [] otherwise. */
+  topicTitles: string[];
 };
 
 /**
@@ -111,3 +126,18 @@ export type ScheduleLessonDto = {
  * (≤ 150 newest) + upcoming (≤ 300). Student: open lessons + own; teacher: open + led; developer: all.
  */
 export type ScheduleResponse = { serverNow: IsoDateTime; lessons: ScheduleLessonDto[] };
+
+// ───────────────────────────── «Мой прогресс» — 93-sync-student §3.1, 94 R22 ─────────────────────────────
+
+/** Counts of one topic's numbers by status (site `lib/student-progress.ts`). `total` = all numbers of the topic. */
+export type StudentProgressCountsDto = { green: number; yellow: number; red: number; none: number; total: number };
+export type StudentProgressNumberDto = { id: string; number: string; status: HomeworkNumberStatus | null };
+export type StudentProgressTopicDto = {
+  id: string;
+  title: string;
+  counts: StudentProgressCountsDto;
+  /** Every number of the topic in bank order, marked or not. */
+  numbers: StudentProgressNumberDto[];
+};
+/** `GET /student/progress-topics`: bank topics (bank order) with at least one marked number; [] when none. */
+export type StudentProgressTopicsResponse = { topics: StudentProgressTopicDto[] };

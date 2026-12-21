@@ -36,7 +36,7 @@ import type {
   PlanErrorCode,
   ScheduleLessonDto,
 } from "@/api/types";
-import { AI_QUEUES, ATTENDANCE_STATUSES, LESSON_ITEM_RESULTS, LIMITS } from "@/api/types";
+import { AI_QUEUES, ATTENDANCE_STATUSES, LESSON_ITEM_RESULTS, LIMITS, aiBudgetLimit } from "@/api/types";
 import { estimateModelCostRub } from "@/domain/ai-pricing";
 import { homeworkDraftAutoTitle, lessonAutoTitle } from "@/domain/auto-title";
 import { daysUntil, normalizeHomeworkParams } from "@/domain/homework-plan";
@@ -52,10 +52,11 @@ import {
   type AvailableNumber,
   type LessonPlanContextTopics,
 } from "@/domain/lesson-plan";
+import { editedAfterPlan, lessonNumberMarks } from "@/domain/lesson-board-notes";
 import { lessonLeaderIds } from "@/domain/lesson-leaders";
 import { deriveLessonStatus, deriveScheduledLessonStatus } from "@/domain/lesson-status";
-import { normalizeCapacity, OPEN_LESSON_DEFAULT_CAPACITY, resolveLeadState, seatsLeft } from "@/domain/open-lesson";
-import { planErrorValue } from "@/domain/plan-error";
+import { leaderNamesExceptViewer, normalizeCapacity, OPEN_LESSON_DEFAULT_CAPACITY, resolveLeadState, seatsLeft } from "@/domain/open-lesson";
+import { planErrorValue, planSelectionCounts } from "@/domain/plan-error";
 import { matchesUserSearch, nextStudentListShow, parseStudentListParams, resolveStudentListScope } from "@/domain/student-list";
 import { format } from "@/lib/i18n/format";
 
@@ -204,7 +205,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
   // ───────────────────────────── projections ─────────────────────────────
 
   /** The set of a participant as the lesson board shows it. Touches in-flight submissions: their timers start at the first read. */
-  const boardItems = (participant: LessonParticipant): LessonBoardItem[] => {
+  const boardItems = (participant: LessonParticipant, until: Record<string, string> = q.activeHomeworkUntil(participant.studentId)): LessonBoardItem[] => {
     const statuses = q.statusMap(participant.studentId);
     const items: LessonBoardItem[] = [];
     for (const item of q.items(participant.id)) {
@@ -225,6 +226,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         result: item.result,
         topicTitle: q.topic(number.topicId)?.title ?? "",
         studentStatus: statuses.get(number.id) ?? null,
+        inHomeworkUntil: until[number.id] ?? null,
         submission: latest
           ? {
               status: latest.status,
@@ -251,8 +253,9 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     if (q.isPlanPending(participant)) ctx.jobs.touch(participant.id);
   };
 
-  const boardParticipant = (participant: LessonParticipant): LessonBoardParticipant => {
+  const boardParticipant = (lesson: Lesson, participant: LessonParticipant): LessonBoardParticipant => {
     touchPending(participant);
+    const inHomeworkUntil = q.activeHomeworkUntil(participant.studentId);
     return {
       id: participant.id,
       studentId: participant.studentId,
@@ -265,15 +268,18 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       planRequestedAt: participant.updatedAt,
       joinedAt: participant.joinedAt,
       attendance: participant.attendance,
-      items: boardItems(participant),
+      items: boardItems(participant, inHomeworkUntil),
+      editedAfterPlan: editedAfterPlan(lesson.planParams, participant),
+      inHomeworkUntil,
     };
   };
 
-  const toListItem = (lesson: Lesson): LessonListItem => {
+  const toListItem = (viewer: MockUser, lesson: Lesson): LessonListItem => {
     const participants = q.participants(lesson.id);
+    const counts = planSelectionCounts(participants);
     return {
       id: lesson.id,
-      title: lesson.title,
+      title: ctx.titles.lesson(lesson),
       status: q.lessonStatus(lesson),
       durationMinutes: lesson.durationMinutes,
       createdAt: lesson.createdAt,
@@ -282,8 +288,11 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       isOpen: lesson.isOpen,
       hasTeacher: lesson.teacherId !== null,
       participantsCount: participants.length,
-      readyCount: participants.filter((participant) => participant.planGeneratedAt !== null).length,
-      failedCount: participants.filter((participant) => participant.planError !== null).length,
+      readyCount: counts.readyCount,
+      failedCount: counts.failedCount,
+      pendingCount: counts.pendingCount,
+      // Only the primary leader (or a DEVELOPER) deletes a lesson (93-sync-lessons §3.5 rule 9).
+      canDelete: viewer.role === "DEVELOPER" || lesson.teacherId === viewer.id,
     };
   };
 
@@ -299,10 +308,14 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
   const reservePlanGenerations = (count: number): { code: "queueFull" | "budgetExhausted"; resetAt: number | null } | null => {
     if (count <= 0) return null;
     const queued = store.jobs.count((job) => job.kind === PLAN_JOB);
-    if (ctx.switches.current().planQueueFull || queued + count > AI_QUEUES.planQueueMax) return { code: "queueFull", resetAt: null };
+    if (ctx.switches.current().planQueueFull || queued + count > AI_QUEUES.planQueueMax) {
+      ctx.audit.aiRefused("plans", "queueFull", auth.currentUser(), { count });
+      return { code: "queueFull", resetAt: null };
+    }
     const result = limits.consumeBudget(PLAN_BUDGET, count);
     if (result.allowed) return null;
     limits.releaseBudget(PLAN_BUDGET, count);
+    ctx.audit.aiRefused("plans", "budgetExhausted", auth.currentUser(), { count, limit: aiBudgetLimit(PLAN_BUDGET, ctx.settings()) });
     return { code: "budgetExhausted", resetAt: result.resetAt };
   };
 
@@ -754,7 +767,11 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     if (outcome.kind === "plan") {
       writePlan(participant, outcome.plan);
       if (lesson.kind === "HOMEWORK") setDraftMainTopic(lesson.id);
-    } else store.participants.update(participant.id, { planError: planErrorValue(outcome.code), updatedAt: ctx.nowIso() });
+    } else {
+      const planError = planErrorValue(outcome.code);
+      store.participants.update(participant.id, { planError, updatedAt: ctx.nowIso() });
+      ctx.audit.planFailed(participant.id, planError, lesson.kind === "HOMEWORK" ? "homework" : "lesson", requester);
+    }
 
     // The journal gets one AI row per model call: none when the generation stopped before the model.
     if (student && outcome.kind === "plan" && outcome.shortlist) {
@@ -859,9 +876,10 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       ...(primary && primary.role === "TEACHER" ? [primary.name] : []),
       ...coTeacherIds.map((id) => q.user(id)?.name ?? "").filter(Boolean),
     ];
+    const leaders = q.lessonLeaders(lesson).map((leader) => ({ id: leader.id, name: leader.name }));
     return {
       id: lesson.id,
-      title: lesson.title,
+      title: ctx.titles.lesson(lesson),
       startsAt: lesson.startsAt!,
       durationMinutes: lesson.durationMinutes,
       status,
@@ -875,6 +893,10 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       enrolled: false,
       lead: viewer.role === "TEACHER" && lesson.isOpen ? resolveLeadState({ status, teacherId: lesson.teacherId, coTeacherIds, viewerId: viewer.id }) : null,
       canOpenBoard: viewer.role === "DEVELOPER" || (viewer.role === "TEACHER" && (lesson.teacherId === viewer.id || coTeacherIds.includes(viewer.id))),
+      otherTeacherNames: viewer.role === "TEACHER" ? leaderNamesExceptViewer(leaders, viewer.id) : teacherNames,
+      // Staff see the students of a non-open lesson; an open lesson shows its seats instead.
+      studentNames: lesson.isOpen ? [] : q.participants(lesson.id).map((participant) => studentName(participant.studentId)).filter(Boolean),
+      topicTitles: [],
     };
   };
 
@@ -892,7 +914,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const user = auth.requireStaff();
       // Lazy closing of lessons that ended within the last 48 hours — before anything is read.
       ctx.lessons.finalizeDue(user.role === "DEVELOPER" ? {} : { teacherId: user.id });
-      return { lessons: ownedLessons(user, "LESSON").map(toListItem), serverNow: ctx.nowIso() };
+      return { lessons: ownedLessons(user, "LESSON").map((lesson) => toListItem(user, lesson)), serverNow: ctx.nowIso() };
     },
 
     async getLessonTargets(query) {
@@ -924,11 +946,16 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       if (!studentId) throw errors.notFound("studentNotFound");
       const student = ctx.guard.student(user, studentId);
       const statuses = q.statusMap(student.id);
-      // "Already used in a lesson": the number is in ANY set of this student (lessons and drafts).
-      const used = new Set<string>();
+      // `lessonNumberMarks`: the numbers of this student's LESSON sets (drafts never mark); a started lesson wins.
+      const lessonItems: { homeworkNumberId: string; startsAt: Date | null }[] = [];
       for (const participant of store.participants.by("studentId", student.id)) {
-        for (const item of store.lessonItems.by("participantId", participant.id)) used.add(item.homeworkNumberId);
+        const lesson = q.lesson(participant.lessonId);
+        if (!lesson || lesson.kind !== "LESSON") continue;
+        const startsAt = lesson.startsAt ? new Date(lesson.startsAt) : null;
+        for (const item of store.lessonItems.by("participantId", participant.id)) lessonItems.push({ homeworkNumberId: item.homeworkNumberId, startsAt });
       }
+      const marks = lessonNumberMarks(lessonItems, ctx.nowDate());
+      const inHomeworkUntil = q.activeHomeworkUntil(student.id);
       return {
         kicker: student.name,
         member: { id: student.id, name: student.name, speed: q.profile(student.id)?.speed ?? null },
@@ -945,7 +972,8 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
               id: number.id,
               number: number.number,
               status: statuses.get(number.id) ?? null,
-              inLesson: used.has(number.id),
+              lessonMark: marks[number.id] ?? null,
+              inHomeworkUntil: inHomeworkUntil[number.id] ?? null,
               conditionLatex: index === 0 ? number.conditionLatex : null,
             })),
           };
@@ -992,7 +1020,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const params = normalizePlanParams({ title: body.title, durationMinutes: body.durationMinutes, topicIds: body.topicIds, teacherNote: body.teacherNote });
       // The auto-title «Математика, суббота 18:00» is plain stored data in the creator's language and zone.
       const autoTitle = !params.title;
-      const title = params.title || lessonAutoTitle({ subject: "MATH", startsAt: startsAt ? new Date(startsAt) : null }, ctx.dict().apiPlanner.lessons, ctx.locale());
+      const title = params.title || lessonAutoTitle({ subject: "MATH", startsAt: startsAt ? new Date(startsAt) : null }, ctx.dict().lessonTitle, ctx.locale());
       const speeds = new Map<string, number | null>();
       if (body.speeds && typeof body.speeds === "object") {
         for (const [studentId, speed] of Object.entries(body.speeds)) speeds.set(studentId, normalizeSpeed(speed));
@@ -1064,10 +1092,16 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const lesson = ctx.guard.lesson(user, lessonId, "LESSON");
       const settings = ctx.settings();
       const teachers = store.users.by("role", "TEACHER").sort(byName);
+      // Primary first, then co-leaders by join order, deduplicated (every role).
+      const primary = q.user(lesson.teacherId);
+      const leaders = q.leaderIds(lesson).flatMap((id) => {
+        const leader = q.user(id);
+        return leader ? [{ id: leader.id, name: leader.name }] : [];
+      });
       return {
         serverNow: ctx.nowIso(),
         id: lesson.id,
-        title: lesson.title,
+        title: ctx.titles.lesson(lesson),
         kind: "LESSON",
         status: q.lessonStatus(lesson),
         startsAt: lesson.startsAt,
@@ -1084,6 +1118,19 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
               .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
               .map((request) => ({ id: request.id, studentId: request.studentId, studentName: studentName(request.studentId), createdAt: request.createdAt }))
           : [],
+        leaders,
+        manage: {
+          canDelete: user.role === "DEVELOPER" || lesson.teacherId === user.id,
+          // A co-leader may step down from an open, timed lesson that has not started by schedule.
+          canLeave:
+            user.role === "TEACHER" &&
+            lesson.teacherId !== user.id &&
+            q.isLessonLedBy(lesson, user.id) &&
+            lesson.isOpen &&
+            lesson.startsAt !== null &&
+            deriveScheduledLessonStatus(lesson, ctx.now()) === "PLANNED",
+          primaryName: primary?.name ?? null,
+        },
         leaderControl:
           user.role === "DEVELOPER"
             ? {
@@ -1091,7 +1138,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
                 teachers: teachers.map((teacher) => ({ id: teacher.id, name: teacher.name })),
               }
             : null,
-        participants: q.participants(lesson.id).map(boardParticipant),
+        participants: q.participants(lesson.id).map((participant) => boardParticipant(lesson, participant)),
         aiAvailable: plannerAvailable("LESSON"),
         idleWarnMinutes: settings.lessonIdleWarnMinutes,
         idleAlertMinutes: settings.lessonIdleAlertMinutes,
@@ -1163,7 +1210,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
 
       // An auto-title follows the new time («Математика, суббота 18:00»); a teacher's own title stays.
       const title = lesson.autoTitle
-        ? lessonAutoTitle({ subject: lesson.subject, startsAt: new Date(startsAt) }, ctx.dict().apiPlanner.lessons, ctx.locale())
+        ? lessonAutoTitle({ subject: lesson.subject, startsAt: new Date(startsAt) }, ctx.dict().lessonTitle, ctx.locale())
         : lesson.title;
       const updated = store.transaction(() => {
         const now = ctx.nowIso();
@@ -1250,9 +1297,8 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       ctx.announceScheduleChange(lesson.id);
       // A student who signed up and waits for the lesson hears about the cancellation in the bell.
       if (cancelledBeforeStart && lesson.startsAt) {
-        for (const studentId of studentIds) {
-          ctx.notify.create({ userId: studentId, type: "lesson-cancelled", params: { title: lesson.title, startsAt: lesson.startsAt }, href: "/student/deadlines" });
-        }
+        // An auto-titled lesson carries `autoTitle` + `subject`, so the reader's language renders the title.
+        ctx.notify.lessonCancelled(studentIds, { ...lesson, startsAt: lesson.startsAt });
       }
     },
 
@@ -1472,7 +1518,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
           members = members.filter((member) => member.id === studentId);
           if (members.length === 0) throw errors.notFound("studentNotFound");
         }
-        return { kicker: format(texts.afterLesson, { title: lesson.title }), members, sourceLessonId: lesson.id };
+        return { kicker: format(texts.afterLesson, { title: ctx.titles.lesson(lesson) }), members, sourceLessonId: lesson.id };
       }
       // SPEC-GAP: without either parameter the site page is a plain 404; the first entity of the
       // contract's error list stands in for it.
@@ -1611,7 +1657,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         topicTitle: topicTitles.join(", "),
         deadlineAt: plan.deadlineAt,
         daysUntilDeadline: plan.deadlineAt ? daysUntil(new Date(plan.deadlineAt), ctx.nowDate()) : null,
-        sourceLesson: source && sourceVisible ? { id: source.id, title: source.title } : null,
+        sourceLesson: source && sourceVisible ? { id: source.id, title: ctx.titles.lesson(source) } : null,
         aiAvailable: plannerAvailable("HOMEWORK"),
         participants,
       };
@@ -1739,7 +1785,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const params = normalizePlanParams({ title: body.title, durationMinutes: body.durationMinutes, teacherNote: body.teacherNote });
       const capacity = normalizeCapacity(body.capacity) ?? OPEN_LESSON_DEFAULT_CAPACITY;
       const autoTitle = !params.title;
-      const title = params.title || lessonAutoTitle({ subject: "MATH", startsAt: new Date(startsAt) }, ctx.dict().apiPlanner.lessons, ctx.locale());
+      const title = params.title || lessonAutoTitle({ subject: "MATH", startsAt: new Date(startsAt) }, ctx.dict().lessonTitle, ctx.locale());
 
       // A teacher leads what he creates; the developer creates a leaderless lesson or names a teacher at once.
       let teacherId: string | null = user.role === "TEACHER" ? user.id : null;

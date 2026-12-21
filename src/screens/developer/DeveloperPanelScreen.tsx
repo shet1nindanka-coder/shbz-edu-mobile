@@ -16,10 +16,9 @@ import { LoadingState, Notice, Screen, Segmented } from '@/ui';
 
 import { ActionsTab } from './panel/actions-tab';
 import { BroadcastTab } from './panel/broadcast-tab';
-import { budgetRows, panelChips } from './panel/logic';
+import { budgetRows } from './panel/logic';
 import { SettingsSaveActions, SettingsSaveBar, SettingsStatusLine, useSettingsStatusShown } from './panel/settings-save';
 import { SettingsTab } from './panel/settings-tab';
-import { StatusChips } from './panel/status-chips';
 import { StatusTab } from './panel/status-tab';
 import { useSettingsForm } from './panel/use-settings-form';
 
@@ -51,7 +50,7 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
   const window = useWindowDimensions();
   const api = useApi();
   const navigation = useAppNavigation();
-  const { dict, m, locale } = useI18n();
+  const { dict, m } = useI18n();
   const t = dict.planner.devPanel;
   const scrollRef = useRef<ScrollViewInstance>(null);
 
@@ -127,7 +126,6 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
               testID="panel-tabs"
             />
           </View>
-          <StatusChips chips={panelChips(data.stats, budgets, t, locale)} />
           {strained.map((budget) => (
             <Notice
               key={budget.key}

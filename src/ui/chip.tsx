@@ -10,7 +10,7 @@ export type ChipTone = 'green' | 'yellow' | 'red' | 'muted' | 'streak' | 'accent
 export type ChipProps = {
   label: string;
   /**
-   * A coloured chip only where attention is needed («просрочено», «нужна помощь»). A neutral fact
+   * A coloured chip only where attention is needed («просрочено», «не решено»). A neutral fact
    * («37 из 50») is plain grey text, not a chip. `streak` is the «огонёк» counter, `accent` a numbered step.
    */
   tone?: ChipTone;

@@ -111,7 +111,7 @@ test("formatDate and toIsoDateTimeString handle empty values safely", () => {
 
 test("formatDate renders Russian date output for a stable daytime timestamp", () => {
   const date = new Date(Date.UTC(2026, 3, 8, 12, 0, 0));
-  assert.equal(formatDate(date), "08 апреля 2026 г.");
+  assert.equal(formatDate(date), "8 апреля 2026 г.");
 });
 
 test("formatDateTime renders Russian date and time output", () => {

@@ -33,7 +33,11 @@ export const topicsRu = {
       minutes: "Минуты",
       clear: "Очистить",
       today: "Сегодня",
-      done: "Готово"
+      done: "Готово",
+      // Общая подсказка урока и открытого занятия — без слова «урок».
+      timeRequired: "Выберите время начала — без него не сохранить",
+      // Начало занятия уже прошло (например, «Сегодня» при утреннем времени).
+      timeInPast: "Это время уже прошло — выберите другое"
     }
   },
   errors: {
@@ -76,7 +80,6 @@ export const topicsRu = {
     title: "Удалить тему?",
     before: "Тема ",
     quoted: "«{title}»",
-    after: " будет удалена вместе с прикреплёнными файлами и статусами по номерам. Это действие нельзя отменить.",
     afterWithTotal:
       " будет удалена вместе с прикреплёнными файлами и всеми номерами ({total}). Это действие нельзя отменить.",
     workBefore: "Вместе с темой безвозвратно исчезнет работа по ",
@@ -360,7 +363,7 @@ export const topicsRu = {
       sizeMismatch: "Фактический размер файла не совпадает с заявленным.",
       signature: "Содержимое файла не соответствует заявленному формату."
     },
-    history: { system: "Система", ai: "ИИ", openLesson: "Открыть урок", openHomework: "Открыть ДЗ" }
+    history: { system: "Система", ai: "ИИ", openLesson: "Открыть занятие", openHomework: "Открыть ДЗ" }
   }
 };
 
@@ -394,7 +397,9 @@ export const topicsEn: typeof topicsRu = {
       minutes: "Minutes",
       clear: "Clear",
       today: "Today",
-      done: "Done"
+      done: "Done",
+      timeRequired: "Choose a start time — it cannot be saved without one",
+      timeInPast: "This time has already passed — choose another"
     }
   },
   errors: {
@@ -436,7 +441,6 @@ export const topicsEn: typeof topicsRu = {
     title: "Delete this topic?",
     before: "Topic ",
     quoted: "“{title}”",
-    after: " will be deleted together with its attached files and per-problem statuses. This cannot be undone.",
     afterWithTotal: " will be deleted together with its attached files and all its problems ({total}). This cannot be undone.",
     workBefore: "Deleting the topic will permanently erase work on ",
     workAfterForms: [" problem:", " problems:"],

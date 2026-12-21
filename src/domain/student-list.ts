@@ -7,6 +7,7 @@
 // другого находит поиском по имени или логину. Это не привязка и не право доступа.
 
 import { normalizeSingleLineText } from "./text";
+import { cyrillicToLatin, latinToCyrillicVariants } from "./translit";
 
 /** favorites — избранные учителя (звёздочка), all — все ученики платформы. */
 export type StudentListScope = "favorites" | "all";
@@ -110,8 +111,9 @@ function switchLayout(word: string, map: Map<string, string>): string | null {
 
 /**
  * Варианты одного слова поиска (в нижнем регистре, ё → е — так же нормализуется имя в базе):
- * само слово и, если оно целиком набрано в одной раскладке, оно же в другой раскладке.
- * Ученик находится, если в имени или логине встречается хотя бы один вариант.
+ * само слово; если оно целиком набрано в одной раскладке — оно же в другой раскладке; и его
+ * транслитерация (решение владельца 09.12.2026): «smirnov» найдёт «Смирнова», «петров» — логин
+ * «petrov.ivan». Ученик находится, если в имени или логине встречается хотя бы один вариант.
  */
 export function studentSearchVariants(word: string): string[] {
   const base = word.toLowerCase().replace(/ё/g, "е");
@@ -123,6 +125,16 @@ export function studentSearchVariants(word: string): string[] {
     if (switched && switched !== word.toLowerCase()) {
       variants.add(switched.replace(/ё/g, "е"));
     }
+  }
+
+  for (const variant of latinToCyrillicVariants(base)) {
+    variants.add(variant);
+  }
+
+  const latin = cyrillicToLatin(base);
+
+  if (latin) {
+    variants.add(latin);
   }
 
   return Array.from(variants);
@@ -317,10 +329,14 @@ export function matchesUserSearch(user: { name: string; email: string }, query: 
   );
 }
 
-/** Facts of one student the filters read: the latest progress event and the homework deadlines. */
+/**
+ * Facts of one student the filters read: the latest progress event and the nearest deadline of an OPEN
+ * homework that is still ahead (`nearestOpenHomeworkDue` over the deadlines ≥ now, the site's
+ * `loadOpenHomeworkDue`). A done homework gives no date (QA 10.12.2026).
+ */
 export type StudentFilterFacts = {
   lastActiveAt: Date | string | number | null;
-  homeworkDeadlines: readonly (Date | string | null)[];
+  openHomeworkDueAt: Date | string | number | null;
 };
 
 /** `studentFiltersWhere` as a predicate. */
@@ -343,11 +359,10 @@ export function matchesStudentListFilters(
     return false;
   }
 
+  // «ДЗ в работе» — невыполненное ДЗ, срок которого ещё не прошёл: то же, что «ДЗ до …» в строке ученика.
   if (filters.homework) {
-    const inWork = facts.homeworkDeadlines.some((deadline) => {
-      const time = toEpoch(deadline);
-      return time !== null && time >= now;
-    });
+    const due = toEpoch(facts.openHomeworkDueAt);
+    const inWork = due !== null && due >= now;
 
     if (filters.homework === "has" ? !inWork : inWork) {
       return false;

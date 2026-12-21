@@ -1,0 +1,117 @@
+/**
+ * The lesson whiteboard («Доска занятия», owner 15.12 / 16.12.2026): member `board` (94 R6).
+ * Source: docs/spec/93-sync-whiteboard.md §3.1 (site `lib/whiteboard.ts`, `lib/whiteboard-select.ts`,
+ * `lib/whiteboard-realtime.ts`, `lib/whiteboard-data.ts`).
+ *
+ * The item, op, live-chunk and presence shapes are declared once, by the pure domain port
+ * (`src/domain/whiteboard*.ts`), and re-exported here so the domain and the wire cannot drift; the domain imports
+ * nothing from `src/api`. `ImageData` is renamed on export because the DOM lib has a global `ImageData`.
+ * In this file «board» = the whiteboard; the teacher's lesson page (`planner.getLessonBoard`) is unrelated.
+ */
+import type { WhiteboardItem, WhiteboardLiveChunk, WhiteboardPhase, WhiteboardRole, WhiteboardState } from "@/domain/whiteboard";
+import type { PresenceUpdate as WhiteboardPresenceUpdate } from "@/domain/whiteboard-select";
+
+import type { IsoDateTime } from "./primitives";
+import type { FileRef, PhotoUpload, RealtimeConnectionState } from "./shared";
+
+export type {
+  ImageData as WhiteboardImageData,
+  StrokeData,
+  TextData,
+  WhiteboardItem,
+  WhiteboardItemData,
+  WhiteboardItemKindName,
+  WhiteboardLiveChunk,
+  WhiteboardOp,
+  WhiteboardPhase,
+  WhiteboardRole,
+  WhiteboardState,
+} from "@/domain/whiteboard";
+export type { LaserSegment, PresenceUpdate as WhiteboardPresenceUpdate, PresenceView, ShapeKind } from "@/domain/whiteboard-select";
+
+/** A person on the board right now (one per open board screen; a user may be there from several devices). */
+export type WhiteboardMember = { clientId: string; userId: string; name: string; role: WhiteboardRole };
+
+/**
+ * The events of one board's stream (site `lib/whiteboard-realtime.ts`). An `items` / `state` / `live` / `cursor`
+ * event is the caller's own echo only when BOTH `clientId` equals the screen's client id and the actor id
+ * (`actorId ?? authorId ?? userId`) is the viewer's id: a foreign client id can be forged.
+ */
+export type WhiteboardEvent =
+  /** Created / updated / restored items and removed ids, after `applyOps` or `uploadImage`. */
+  | { type: "items"; clientId: string; actorId: string; items: WhiteboardItem[]; removed: string[] }
+  | { type: "state"; clientId: string; actorId: string; state: WhiteboardState }
+  /** A chunk of a line being written; the finished line arrives as `items` with the same id (`strokeId`). */
+  | ({ type: "live"; clientId: string; authorId: string } & WhiteboardLiveChunk)
+  /** Everyone on the board now (on every join and leave). */
+  | { type: "presence"; members: WhiteboardMember[] }
+  /** Pointer, laser trail and visible box of one member. */
+  | ({ type: "cursor"; clientId: string; userId: string } & WhiteboardPresenceUpdate)
+  /** The board is gone (its window ended, the lesson was deleted, access was lost); the stream ends. */
+  | { type: "closed" };
+
+/** What `board.subscribe` delivers: the site's SSE frames, `connected` included (the screen resyncs on each). */
+export type BoardStreamEvent = { type: "connected" } | WhiteboardEvent;
+
+/** A number condition for «Условие на доску» (leaders only; never answers). Site `getWhiteboardConditions`. */
+export type WhiteboardConditionItem = {
+  /** `LessonAssignmentItem` id. */
+  id: string;
+  number: string;
+  topicTitle: string;
+  conditionLatex: string | null;
+  /** The topic's homework file when it is a PDF / PNG / JPEG (a docx cannot go on the board); else null. */
+  homeworkFile: FileRef | null;
+};
+export type WhiteboardConditionGroup = { studentName: string; items: WhiteboardConditionItem[] };
+
+/** `GET /board/{lessonId}` — the page model. Resolves in every phase, like the site's page. */
+export type BoardView = {
+  serverNow: IsoDateTime;
+  lessonId: string;
+  /** The lesson's display title, rendered by the server in the session locale and the device zone (94 R1). */
+  title: string;
+  /** DEVELOPER and the primary / co-teachers → "leader"; a participant → "student". */
+  role: WhiteboardRole;
+  phase: WhiteboardPhase;
+  /** null only when `phase === "unscheduled"`. */
+  opensAt: IsoDateTime | null;
+  closesAt: IsoDateTime | null;
+  /**
+   * Only when `phase === "open"` (the board row is created on this first read). Items without the removed ones,
+   * `createdAt` asc, then id.
+   */
+  snapshot: { state: WhiteboardState; items: WhiteboardItem[] } | null;
+  /** Only for a leader and only when open; [] when the lesson has no numbers; null for a student. Groups by student name asc. */
+  conditions: WhiteboardConditionGroup[] | null;
+};
+
+/** `POST /board/{lessonId}` result. */
+export type ApplyBoardOpsResult = {
+  /** Ops that were not applied (no right, gone, an id already used by someone else …): the screen resyncs when > 0. */
+  skipped: number;
+  /** Ids of this request's creates that another author already owns: the screen re-creates them under new ids. */
+  taken: string[];
+};
+
+/** A picked photo plus where it goes; the item id is made by the client (`newWhiteboardItemId`). */
+export type BoardImageUpload = {
+  clientId: string;
+  id: string;
+  page: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** image/jpeg after the board's own preparation (≤ 1600 px, quality 0.85, flattened on white); ≤ 4 MiB. */
+  file: PhotoUpload;
+};
+
+/** A board image readable by `<Image>`: a local file (native) or an object URL (web), never a server URL. */
+export type BoardImageFile = { uri: string; mimeType: "image/png" | "image/jpeg" };
+
+/** Options of `board.subscribe`. */
+export type BoardSubscribeOptions = {
+  /** Connection state, as for the shell stream; a refused handshake is reported here (retried after 5 s), never thrown. */
+  onState?: (state: RealtimeConnectionState) => void;
+};

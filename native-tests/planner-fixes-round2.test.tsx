@@ -111,35 +111,7 @@ describe('a cool-down keeps its reason on screen for as long as the control is l
   });
 });
 
-describe('statistics: a failed timeline filter change (#107, #108)', () => {
-  it('keeps the page and the picker, goes back to the filter that loaded and says why', async () => {
-    const app = await visit({ as: DEV, url: '/developer/panel/statistics' });
-    expect(hasTestId(app, 'stats-timeline-student')).toBe(true);
-    // The query retries once on its own: both reads fail.
-    arm(app, 'stats.getStatisticsProgress', 'serviceUnavailable', 3);
-    await tap(app, '#stats-timeline-student');
-    await app.settle();
-    const options = app.screen.queryAllByTestId(/^stats-timeline-student-option-usr_/);
-    expect(options.length).toBeGreaterThan(0);
-    await app.rntl.fireEvent.press(options[0]);
-    await app.settle(20_000);
-
-    expect(hasTestId(app, 'stats-error')).toBe(false);
-    expect(hasTestId(app, 'stats-timeline-student')).toBe(true);
-    expect(hasTestId(app, 'stats-filter-error')).toBe(true);
-    expect(visibleText(app)).toContain('Сервис временно недоступен');
-
-    // The filter can be picked again and loads once the server answers.
-    const progress = jest.spyOn(app.runtime.api.stats, 'getStatisticsProgress');
-    await tap(app, '#stats-timeline-student');
-    await app.settle();
-    const again = app.screen.queryAllByTestId(/^stats-timeline-student-option-usr_/);
-    await app.rntl.fireEvent.press(again[0]);
-    await app.settle();
-    expect(progress).toHaveBeenCalled();
-    expect(hasTestId(app, 'stats-filter-error')).toBe(false);
-  });
-});
+// The statistics timeline-filter case went with the old statistics page (94 R23).
 
 describe('add-a-problem sheets on an empty topic (#110)', () => {
   it('the lesson board says the topic has no problems, not that they are all in the set', async () => {

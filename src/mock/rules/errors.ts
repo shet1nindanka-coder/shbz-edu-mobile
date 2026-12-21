@@ -45,6 +45,8 @@ const NOT_FOUND_MESSAGES: Record<NotFoundErrorCode, MessageSelector> = {
   fileNotFound: (_dict, m) => m.common.errors.fileNotFound,
   teacherNotFound: (dict) => dict.students.accounts.notices.teacherMissing,
   joinRequestNotFound: (dict) => dict.apiPlanner.joinRequest.notFound,
+  // A board image is served by the API without a text of its own (94 §3).
+  boardImageNotFound: (dict) => dict.apiCommon.apiNotFound,
 };
 
 export interface MockErrors {

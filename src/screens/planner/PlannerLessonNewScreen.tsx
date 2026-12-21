@@ -31,6 +31,7 @@ type ComposeMode = 'ai' | 'manual';
  * choose a student; `studentId` — the individual lesson with the "AI selection / pick manually" switch. A
  * lesson for several students is an open lesson of the schedule (there are no groups).
  */
+// SYNC-TODO(planner): the kind switch and the open-lesson state for `kind: "open"` (93-sync-lessons §2.5).
 export function PlannerLessonNewScreen({ studentId, onInnerStepChange }: PlannerLessonNewScreenProps) {
   const { dict, m } = useI18n();
   const t = dict.planner.lessonNew;

@@ -3,7 +3,7 @@ import { View } from 'react-native';
 
 import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { BottomSheet, Icon, PressableScale, Text, type IconName } from '@/ui';
+import { BottomSheet, Icon, PressableScale, Text, markNoEnter, type IconName } from '@/ui';
 
 export type SheetAction = {
   key: string;
@@ -106,3 +106,6 @@ const useStyles = makeStyles((t) => ({
   disabled: { opacity: 0.5 },
   label: { flex: 1, minWidth: 0 },
 }));
+
+// A sheet lives in its own window: the page entrance leaves it alone.
+markNoEnter(ActionSheet);

@@ -196,3 +196,23 @@ export function zonedDateTimeOfDay(
 export function calendarDaysBetweenZoned(from: DateInput, to: DateInput, zone: DisplayZone = DEVICE_ZONE): number {
   return zonedDayNumber(to, zone) - zonedDayNumber(from, zone);
 }
+
+/**
+ * [MOBILE] The offset part of the site's `timeZoneLabel` (the «Часовой пояс» line of the settings):
+ * «GMT+3», «GMT+5:30», «GMT-3:30», «GMT+0» — what `Intl` prints for `timeZoneName: "shortOffset"` and what
+ * the site falls back to when a zone has no name. The zone's name (`longGeneric`) is not ported: the app
+ * avoids `Intl` and knows a zone only as an offset function.
+ */
+export function zoneOffsetLabel(zone: DisplayZone, at: number = Date.now()): string {
+  const offset = Math.round(zone.offsetMinutesAt(at));
+
+  if (!Number.isFinite(offset)) {
+    return "GMT";
+  }
+
+  const sign = offset < 0 ? "-" : "+";
+  const hours = Math.floor(Math.abs(offset) / 60);
+  const minutes = Math.abs(offset) % 60;
+
+  return `GMT${sign}${hours}${minutes > 0 ? `:${pad(minutes)}` : ""}`;
+}

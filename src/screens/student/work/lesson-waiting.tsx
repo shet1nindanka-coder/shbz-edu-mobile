@@ -83,11 +83,11 @@ export function LessonWaiting({ upcoming, pendingJoinRequest, serverOffsetMs }: 
           ) : (
             <View
               accessible
-              accessibilityLabel={format(t.upcoming, {
-                title: upcoming.title,
-                date: formatInZone(upcoming.startsAt, 'dateTime', locale, zone) ?? '',
-                minutes: LESSON_OPEN_BEFORE_MS / 60_000,
-              })}
+              // SYNC-TODO(student): «сегодня / завтра, {time}» (`nextLessonToday` / `nextLessonTomorrow`, 93-sync-student §2.9).
+              accessibilityLabel={[
+                format(t.nextLesson, { date: formatInZone(upcoming.startsAt, 'dateTime', locale, zone) ?? '' }),
+                format(t.opensBefore, { minutes: LESSON_OPEN_BEFORE_MS / 60_000 }),
+              ].join(' ')}
               style={styles.when}
               testID="lesson-upcoming"
             >

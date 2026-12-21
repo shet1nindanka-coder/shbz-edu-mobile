@@ -19,7 +19,7 @@ export type StatusMarksProps = {
 
 /**
  * The teacher's three status marks of a number (`.st` of the mockups; docs/design/glass-over-paper.md §6):
- * check — «решил сам», turn-back arrow — «исправил», cross — «нужна помощь». Each is a 44 square; the
+ * check — «решено», turn-back arrow — «с ошибками», cross — «не решено». Each is a 44 square; the
  * active one is filled with its status colour, the others are white with an outline. A radio group for
  * screen readers, named after the number.
  */

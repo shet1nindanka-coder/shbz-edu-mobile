@@ -10,6 +10,7 @@ import { describe, it } from "node:test";
 import { SERVER_ONLY_SECTIONS, getClientDictionary, getDictionary } from "@/i18n/get-dictionary";
 import { MOBILE_AREAS, getMobileDictionary, type MobileDictionary } from "@/i18n/mobile";
 import { accounts } from "@/i18n/mobile/accounts";
+import { board } from "@/i18n/mobile/board";
 import { calls } from "@/i18n/mobile/calls";
 import { common } from "@/i18n/mobile/common";
 import { content } from "@/i18n/mobile/content";
@@ -291,9 +292,10 @@ describe("format and plural", () => {
 
 // ───────────────────────────── mobile overlay ─────────────────────────────
 
-const mobileAreas = { common, shell, student, studentWork, teacher, accounts, planner, calls, stats, content, developer };
+const mobileAreas = { common, shell, student, studentWork, teacher, accounts, planner, calls, stats, content, developer, board };
 const EXPECTED_AREAS = [
-  "common", "shell", "student", "studentWork", "teacher", "accounts", "planner", "calls", "stats", "content", "developer"
+  "common", "shell", "student", "studentWork", "teacher", "accounts", "planner", "calls", "stats", "content", "developer",
+  "board"
 ];
 
 describe("mobile overlay `m`", () => {

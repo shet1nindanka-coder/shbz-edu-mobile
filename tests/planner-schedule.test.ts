@@ -45,6 +45,9 @@ function lesson(patch: Partial<ScheduleLessonDto> & { id: string }): ScheduleLes
     enrolled: false,
     lead: "join",
     canOpenBoard: false,
+    otherTeacherNames: ["Игорь"],
+    studentNames: [],
+    topicTitles: [],
     ...patch,
   };
 }

@@ -1,5 +1,5 @@
 /**
- * Topics (7), numbers (79) and topic files — docs/spec/09-data-i18n-math.md §2.4. Every number with a
+ * Topics (7), numbers (79) and topic files — docs/spec/09-data-i18n-math.md §2.4 (93-sync-student F3: 310 lost its statement). Every number with a
  * special LaTeX shape is an edge-case carrier for the math renderer; the strings are copied from the spec.
  */
 import type { MockFileSample } from "../assets";
@@ -58,7 +58,8 @@ const DERIVATIVE: NumberSpec[] = [
   ["305", "Вычислите.\n$$\\int_0^1\nx^2\\,dx$$", "$\\dfrac13$"],
   // Labelled items inside display math.
   ["308", "Найдите производную:\n$$\\text{А)}\\ f(x)=\\sin x \\quad \\text{Б)}\\ f(x)=e^{2x} \\quad \\text{В)}\\ f(x)=\\ln(x+1)$$", "А) $\\cos x$ Б) $2e^{2x}$ В) $\\dfrac{1}{x+1}$"],
-  ["310", "Найдите наибольшее значение функции $f(x) = -x^2 + 4x + 1$ на отрезке $[0;\\,3]$.", "$5$"],
+  // No statement (93-sync-student F3): the topic has no tasks PDF either, so the card shows no «условие в PDF» line.
+  ["310", null, "$5$"],
   ["312", "Найдите точку минимума функции $y = x^3 - 12x + 7$.", "$x = 2$"],
 ];
 

@@ -5,6 +5,7 @@
 // закрытие урока без активности → «не был») и правятся учителем вручную.
 
 import { format, type Dictionary } from "@/lib/i18n";
+import { guessNameGender } from "@/domain/person-name";
 
 export type AttendanceValue = "UNKNOWN" | "PRESENT" | "LATE" | "ABSENT" | "EXCUSED";
 
@@ -29,6 +30,26 @@ export function nextAttendance(current: AttendanceValue): AttendanceValue {
     default:
       return "PRESENT";
   }
+}
+
+/** Отметка, которую учитель только что поставил на доске и которую свежая страница ещё не подтвердила. */
+export type PendingAttendance = { value: AttendanceValue; since: number };
+
+/** Сколько доска верит своей отметке больше, чем странице с сервера (обновление собрано до сохранения). */
+export const ATTENDANCE_SYNC_GRACE_MS = 10_000;
+
+/**
+ * Принять ли отметку, пришедшую с сервера при обновлении доски. Каждое сохранение отметки шлёт
+ * событие, и доска обновляется; обновление, собранное до следующего нажатия, приносит прошлую
+ * отметку и затирало только что поставленную — нажатие «не срабатывало» (QA 09.12.2026, цикл 4).
+ * Пока своя отметка свежая, чужое значение со страницы не принимаем; совпавшее — подтверждение.
+ */
+export function acceptServerAttendance(incoming: AttendanceValue, pending: PendingAttendance | null, now: number): boolean {
+  if (!pending || incoming === pending.value) {
+    return true;
+  }
+
+  return now - pending.since >= ATTENDANCE_SYNC_GRACE_MS;
 }
 
 export type AttendanceSummary = {
@@ -93,4 +114,17 @@ export function formatAttendanceSummary(summary: AttendanceSummary, t: Dictionar
   if (summary.percent !== null) parts.push(`${summary.percent}%`);
 
   return parts.join(" · ");
+}
+
+type AttendanceLabel = { label: string; female: string; neutral: string };
+
+/**
+ * Подпись отметки посещаемости в роде ученика: «был / была», «опоздал / опоздала». Род угадывается
+ * по имени (guessNameGender); не угадали — без рода («присутствие», «пропуск»). name = null — тоже
+ * без рода (журнал, где ученик назван отдельно).
+ */
+export function attendanceLabelFor(entry: AttendanceLabel, name: string | null): string {
+  const gender = name ? guessNameGender(name) : null;
+
+  return gender === "female" ? entry.female : gender === "male" ? entry.label : entry.neutral;
 }

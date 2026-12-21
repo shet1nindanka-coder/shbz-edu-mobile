@@ -43,7 +43,7 @@ import type {
   TopicHomeworkNumber,
   UploadCallOptions,
 } from "@/api/types";
-import { AI_QUEUES, LIMITS, RETRY_AFTER_SECONDS } from "@/api/types";
+import { AI_QUEUES, LIMITS, RETRY_AFTER_SECONDS, aiBudgetLimit } from "@/api/types";
 import { allowedPhotoExtensions } from "@/domain/files";
 import { homeworkAttentionRank, sortHomeworksByAttention, type AttentionHomework } from "@/domain/homework-attention";
 import { canRequestHomeworkEdit } from "@/domain/homework-edit";
@@ -52,6 +52,7 @@ import { deriveLessonStatus, lessonClosesAt, pickOpenLesson } from "@/domain/les
 import { LESSON_SUBMISSION_MAX_PHOTOS, canSubmitLessonItem, decideAutoLessonResult, isExtraPartUnlocked, isLessonItemClosed } from "@/domain/lesson-live";
 import { DAY_MS, MINUTE_MS, mskDayKey } from "@/domain/moscow-time";
 import { compareHomeworkNumbers, normalizeHomeworkNumber } from "@/domain/numbers";
+import { lessonTopicTitles } from "@/domain/schedule-view";
 import { classifySolutionCheckError } from "@/domain/solution-check-error-text";
 import { selectCompletedCheckIdsToPrune } from "@/domain/solution-check-history";
 import {
@@ -72,6 +73,7 @@ import {
   validateUploadMetadata,
   validateUploadedBytes,
 } from "@/domain/upload-validation";
+import { whiteboardPhase } from "@/domain/whiteboard";
 import { format, plural } from "@/lib/i18n/format";
 
 import type { MockContext } from "../context";
@@ -374,7 +376,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
   };
 
   /** The newest PENDING join request of the student whose lesson is open for work right now (site `getStudentPendingJoinRequest` + page rule). */
-  const pendingJoinRequest = (studentId: string, now: number): { lessonId: string; title: string } | null => {
+  const pendingJoinRequest = (studentId: string, now: number): { lessonId: string; title: string; startsAt: string } | null => {
     const pending = store.joinRequests
       .by("studentId", studentId)
       .filter((request) => request.status === "PENDING")
@@ -383,8 +385,8 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
         const lesson = q.lesson(request.lessonId);
         return lesson && lesson.finishedAt === null ? [lesson] : [];
       })[0];
-    if (!pending || deriveLessonStatus(pending, now) !== "ACTIVE") return null;
-    return { lessonId: pending.id, title: pending.title };
+    if (!pending || pending.startsAt === null || deriveLessonStatus(pending, now) !== "ACTIVE") return null;
+    return { lessonId: pending.id, title: ctx.titles.lesson(pending), startsAt: pending.startsAt };
   };
 
   const homeworkView = (assignment: HomeworkAssignment, now: number): HomeworkView => {
@@ -405,6 +407,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
         createdAt: assignment.createdAt,
         totalNumbers: numbers.length,
         solvedCount,
+        mistakesCount: numbers.filter((entry) => entry.status === "YELLOW").length,
         solvedPercent: numbers.length > 0 ? Math.round((solvedCount / numbers.length) * 100) : 0,
         photosCount: q.homeworkPhotos(assignment.id).length,
         attentionRank: homeworkAttentionRank(attentionInput({ assignment, numbers, latestCheck }), now) as HomeworkSummaryDto["attentionRank"],
@@ -857,7 +860,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
     });
     return {
       lessonId: lesson.id,
-      title: lesson.title,
+      title: ctx.titles.lesson(lesson),
       startsAt,
       durationMinutes: lesson.durationMinutes,
       // The schedule, never `finishedAt`: an early finish is observed through the `/state` poll (A.8 item 2).
@@ -866,7 +869,38 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       closesAt: (lessonClosesAt(lesson) ?? new Date(Date.parse(startsAt) + Math.max(0, lesson.durationMinutes) * MINUTE_MS)).toISOString(),
       joinedAt: participant.joinedAt,
       items,
+      teacherNames: leaderNames(lesson),
     };
+  };
+
+  /** `lessonLeaderNames`: the primary leader if he is a TEACHER, then the co-leaders by join order. */
+  const leaderNames = (lesson: Lesson): string[] => q.lessonLeaders(lesson).map((leader) => leader.name);
+
+  /** `lessonTopicTitles`: the lesson's own topic, then the topics of the participant's set (no numbers before the start). */
+  const upcomingTopicTitles = (lesson: Lesson, participant: LessonParticipant): string[] => {
+    const topicRef = (topicId: string | null | undefined) => {
+      const topic = q.topic(topicId);
+      return topic ? { id: topic.id, title: topic.title } : null;
+    };
+    return lessonTopicTitles(
+      topicRef(lesson.topicId),
+      q.items(participant.id).flatMap((item) => {
+        const topic = topicRef(q.number(item.homeworkNumberId)?.topicId);
+        return topic ? [topic] : [];
+      }),
+    );
+  };
+
+  /** `getStudentOpenBoardLessonId`: the student's LESSON whose whiteboard is open now, start nearest to now. */
+  const openBoardLessonId = (studentId: string, now: number): string | null => {
+    let best: { id: string; distance: number } | null = null;
+    for (const participant of store.participants.by("studentId", studentId)) {
+      const lesson = q.lesson(participant.lessonId);
+      if (!lesson || lesson.kind !== "LESSON" || lesson.startsAt === null || whiteboardPhase(lesson, now) !== "open") continue;
+      const distance = Math.abs(Date.parse(lesson.startsAt) - now);
+      if (best === null || distance < best.distance) best = { id: lesson.id, distance };
+    }
+    return best?.id ?? null;
   };
 
   // ───────────────────────────── the ten methods ─────────────────────────────
@@ -899,15 +933,20 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       // row". The list carries only `latestCheckStatus`, so the read that counts is the one returning the
       // check itself (this method and the poll) — the running state is then visible on the detail screen.
       if (view.latestCheck?.activeSlot === 1) ctx.jobs.touch(view.latestCheck.id);
-      const numbers: StudentHomeworkNumberDto[] = view.numbers.map((entry) => ({
-        homeworkNumberId: entry.number.id,
-        number: entry.number.number,
-        topicId: entry.number.topicId,
-        topicTitle: q.topic(entry.number.topicId)?.title ?? "",
-        conditionLatex: entry.number.conditionLatex,
-        status: entry.status,
-        note: entry.note,
-      }));
+      const numbers: StudentHomeworkNumberDto[] = view.numbers.map((entry) => {
+        const topic = q.topic(entry.number.topicId);
+        return {
+          homeworkNumberId: entry.number.id,
+          number: entry.number.number,
+          topicId: entry.number.topicId,
+          topicTitle: topic?.title ?? "",
+          conditionLatex: entry.number.conditionLatex,
+          status: entry.status,
+          note: entry.note,
+          topicTasksFile: ctx.files.storedRef(topic?.homeworkFileId ?? null),
+          topicTheoryFile: ctx.files.storedRef(topic?.theoryFileId ?? null),
+        };
+      });
       return {
         serverNow: ctx.nowIso(),
         limits: { maxPhotosPerAssignment: ctx.settings().maxPhotosPerAssignment, noteMaxLength: LIMITS.noteMaxLength },
@@ -1030,6 +1069,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       // refusal the row is removed again, otherwise the student would be left with an eternal PENDING.
       const budget = limits.consumeBudget(HOMEWORK_BUDGET);
       if (!budget.allowed) {
+        ctx.audit.aiRefused("homeworkChecks", "budgetExhausted", auth.currentUser(), { limit: aiBudgetLimit(HOMEWORK_BUDGET, ctx.settings()) });
         store.transaction(() => {
           for (const photo of store.homeworkCheckPhotos.by("checkId", check.id)) store.homeworkCheckPhotos.delete(photo.id);
           ctx.cascade.deleteHomeworkCheck(check.id);
@@ -1100,14 +1140,17 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
         upcoming: upcoming
           ? {
               lessonId: upcoming.lesson.id,
-              title: upcoming.lesson.title,
+              title: ctx.titles.lesson(upcoming.lesson),
               startsAt: upcoming.startsAtIso,
               durationMinutes: upcoming.lesson.durationMinutes,
+              teacherNames: leaderNames(upcoming.lesson),
+              topicTitles: upcomingTopicTitles(upcoming.lesson, upcoming.participant),
             }
           : null,
         // `getStudentPendingJoinRequest`: the newest PENDING request whose lesson was not finished early; the page
         // shows it only while nothing is active and that lesson is open for work.
         pendingJoinRequest: active ? null : pendingJoinRequest(user.id, now),
+        openBoardLessonId: openBoardLessonId(user.id, now),
       };
     },
 
@@ -1208,6 +1251,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       // (the presence stamp stays — the student did show up).
       const budget = limits.consumeBudget(LESSON_BUDGET);
       if (!budget.allowed) {
+        ctx.audit.aiRefused("lessonChecks", "budgetExhausted", auth.currentUser(), { limit: aiBudgetLimit(LESSON_BUDGET, ctx.settings()) });
         store.transaction(() => {
           const rows = store.submissionPhotos.by("submissionId", submission.id);
           for (const row of rows) store.submissionPhotos.delete(row.id);

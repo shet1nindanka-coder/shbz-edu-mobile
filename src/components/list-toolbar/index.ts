@@ -3,4 +3,16 @@
 // from the defaults. Pure modules (screen logic, node tests) import `@/components/list-toolbar/logic` directly,
 // so they do not pull React Native in.
 export { ListToolbar, type ListToolbarProps, type ListToolbarSearch } from './list-toolbar';
-export { TOOLBAR_SEARCH_DEBOUNCE_MS, chipsOf, type ToolbarChip, type ToolbarGroup, type ToolbarOption } from './logic';
+export {
+  TOOLBAR_SEARCH_DEBOUNCE_MS,
+  chipsOf,
+  choiceChanges,
+  isMultiOptionActive,
+  isOptionActive,
+  splitMultiValue,
+  toggleMultiValue,
+  type ToolbarChange,
+  type ToolbarChip,
+  type ToolbarGroup,
+  type ToolbarOption,
+} from './logic';

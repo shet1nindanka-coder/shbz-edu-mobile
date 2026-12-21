@@ -12,7 +12,7 @@ import { LIMITS } from "@/api/types";
 import { formatInZone } from "@/domain/dates";
 import type { DateInput } from "@/domain/moscow-time";
 import { DEVICE_ZONE, zonedYear, type DisplayZone } from "@/domain/time-zone";
-import { format, type Dictionary } from "@/lib/i18n";
+import { format, plural, type Dictionary } from "@/lib/i18n";
 
 type CallsDict = Dictionary["planner"]["calls"];
 
@@ -24,9 +24,9 @@ export const HISTORY_PAGE_SIZE = LIMITS.parentCallHistoryShown;
 
 // ───────────────────────────── a student row ─────────────────────────────
 
-/** «сегодня» for 0, «3 дн. назад» otherwise. */
-export function agoLabel(days: number, t: CallsDict): string {
-  return days === 0 ? t.today : format(t.daysAgo, { n: days });
+/** «сегодня» for 0, «вчера» for 1, «4 дня назад» otherwise (site `teacher-parent-calls-list.tsx` `metaFor`). */
+export function agoLabel(days: number, t: CallsDict, locale: Locale): string {
+  return days <= 0 ? t.today : days === 1 ? t.yesterday : plural(locale, days, t.daysAgoForms);
 }
 
 /**
@@ -40,7 +40,7 @@ export function callMetaParts(student: ParentCallStudentOverview, t: CallsDict, 
     parts.push(
       format(t.lastCall, {
         date: formatInZone(student.lastReachedAt, "dayMonth", locale, zone) ?? "",
-        ago: agoLabel(student.reminder.daysSinceAnchor, t),
+        ago: agoLabel(student.reminder.daysSinceAnchor, t, locale),
       }),
     );
   } else {
@@ -48,7 +48,7 @@ export function callMetaParts(student: ParentCallStudentOverview, t: CallsDict, 
   }
 
   if (student.attemptAfterLastReached && student.attemptDaysAgo !== null) {
-    parts.push(format(t.attempted, { ago: agoLabel(student.attemptDaysAgo, t) }));
+    parts.push(format(t.attempted, { ago: agoLabel(student.attemptDaysAgo, t, locale) }));
   }
 
   return parts;
@@ -74,15 +74,15 @@ export function attentionChip(state: ParentCallReminderState, t: CallsDict, shor
 
 /**
  * The one caption of a list row, and only when it says something the chip does not: how long ago the
- * parents were last reached («30 дн. назад»; `never` — «не звонили» — before the first such call) on a
+ * parents were last reached («30 дней назад»; `never` — «не звонили» — before the first such call) on a
  * row whose call is due. Students are shared (27.11.2026), so a row names no teacher — who called is
  * in each history entry. Everything else — the dates, the unanswered attempt — is in the row's spoken name
  * and in the history behind the row. Call comments never go into it: a row can be read over a shoulder, a
  * comment only in the opened history.
  */
-export function callRowCaption(student: ParentCallStudentOverview, t: CallsDict, never: string): string | undefined {
+export function callRowCaption(student: ParentCallStudentOverview, t: CallsDict, never: string, locale: Locale): string | undefined {
   if (student.reminder.state === "ok") return undefined;
-  return student.lastReachedAt ? agoLabel(student.reminder.daysSinceAnchor, t) : never;
+  return student.lastReachedAt ? agoLabel(student.reminder.daysSinceAnchor, t, locale) : never;
 }
 
 // ───────────────────────────── history ─────────────────────────────

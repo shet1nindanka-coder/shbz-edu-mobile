@@ -14,6 +14,26 @@ export const PHOTO_JPEG_QUALITY = 0.88;
 export const PHOTO_MIME_TYPE = 'image/jpeg' as const;
 export const PHOTO_EXTENSION = '.jpg';
 
+/** What a transparent part of a photo becomes when the board flattens it (the board's sheet is white). */
+export const PHOTO_FLATTEN_BACKGROUND = '#ffffff';
+
+/** How a picked photo is re-encoded (`PickOptions` with the defaults filled in). */
+export type PhotoEncoding = { maxSide: number; jpegQuality: number; flattenOnWhite: boolean };
+
+/**
+ * The encoding of a pick: the caller's `maxSide` / `jpegQuality` / `flattenOnWhite` (94 R20), or the defaults
+ * (2560, 0.88, false) for anything absent or unusable — a size that is not a positive number, a quality
+ * outside 0 – 1.
+ */
+export function resolvePhotoEncoding(options: { maxSide?: number; jpegQuality?: number; flattenOnWhite?: boolean }): PhotoEncoding {
+  const { maxSide, jpegQuality } = options;
+  return {
+    maxSide: maxSide !== undefined && Number.isFinite(maxSide) && maxSide > 0 ? Math.round(maxSide) : PHOTO_MAX_SIDE,
+    jpegQuality: jpegQuality !== undefined && Number.isFinite(jpegQuality) && jpegQuality > 0 && jpegQuality <= 1 ? jpegQuality : PHOTO_JPEG_QUALITY,
+    flattenOnWhite: options.flattenOnWhite === true,
+  };
+}
+
 export type PhotoResize = { width: number } | { height: number } | null;
 
 /**

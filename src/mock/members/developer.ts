@@ -38,6 +38,7 @@ import { matchesUserSearch } from "@/domain/student-list";
 
 import type { MockContext } from "../context";
 import { defaultSiteSettings } from "../fixtures/journal";
+import { AVAILABILITY_CHECK_REF } from "../rules/jobs";
 import { AI_BUDGET_IDENTIFIER } from "../rules/rate-limit";
 
 // ───────────────────────────── constants of the site ─────────────────────────────
@@ -394,12 +395,48 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
     // The mock has no caches: every read is computed from the store. Only the journal row remains.
     auditReturn(developer, "developer.caches_flushed", true, { key: "developer.caches_flushed" });
 
-  const ACTIONS: Record<PanelAction, (developer: Developer) => PanelActionResult> = {
+  /**
+   * `testTelegramAction` (93-sync-developer §3.3.2): "not configured" answers without a journal row; otherwise
+   * the control `telegramOutcome` decides after `telegramTestMs` on the mock clock.
+   */
+  const testTelegram = async (developer: Developer): Promise<PanelActionResult> => {
+    if (!store.controls.telegramConfigured) return panelResult(false, { key: "developer.telegram_not_configured" });
+    // The send takes a moment, so the button's spinner can be seen; with the simulated latency off (tests) it is
+    // instant, like the upload progress of `content`.
+    if (store.controls.latency.maxMs > 0) await ctx.clock.sleep(ctx.timings.telegramTestMs);
+    const outcome = store.controls.telegramOutcome;
+    const at = ctx.nowIso();
+    if (outcome === "fail") {
+      const reason = "timeout";
+      store.patchMonitor({ telegram: { ...store.monitor.telegram, lastFailure: { at, error: reason } } });
+      return auditReturn(developer, "developer.telegram_test", false, { key: "developer.telegram_test_failed", params: { reason } }, { meta: { error: reason } });
+    }
+    const route = outcome;
+    store.patchMonitor({ telegram: { ...store.monitor.telegram, lastSuccess: { at, route } } });
+    return auditReturn(developer, "developer.telegram_test", true, { key: `developer.telegram_test_${route}` }, { meta: { route } });
+  };
+
+  /** `checkAvailabilityAction`: the two refusals without a journal row; the check itself is the developer area's. */
+  const checkAvailability = async (_developer: Developer): Promise<PanelActionResult> => {
+    if (!store.controls.availabilityEnabled) return panelResult(false, { key: "developer.availability_disabled" });
+    if (ctx.jobs.pending(AVAILABILITY_CHECK_REF, "availabilityCheck").length > 0) {
+      return panelResult(false, { key: "developer.availability_busy" });
+    }
+    // SYNC-TODO(developer): the manual check of 93-sync-developer §3.3.2 — schedule the `availabilityCheck` job
+    // (refId AVAILABILITY_CHECK_REF) for `ctx.timings.availabilityCheckMs`, build the node outcomes from the
+    // control `availabilityOutcome`, classify with `src/domain/availability-check.ts`, append to
+    // `store.monitor.checks` (`manual: true`) and write the `developer.availability_check` row.
+    throw ctx.errors.notImplemented("developer.runAction(check-availability)");
+  };
+
+  const ACTIONS: Record<PanelAction, (developer: Developer) => PanelActionResult | Promise<PanelActionResult>> = {
     "test-ai": testAi,
     "run-retention": runRetention,
     "reset-ai-budget": resetAiBudget,
     "unfreeze-checks": unfreezeChecks,
     "flush-caches": flushCaches,
+    "check-availability": checkAvailability,
+    "test-telegram": testTelegram,
   };
 
   // ── journal ──
@@ -457,6 +494,8 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
   /** The same parsing as the page: the query arrives as strings in the address on the site. */
   const journalParams = (query: JournalQuery | undefined) => ({
     q: asText(query?.q),
+    // The wire form is `section=a,b`; an array of the client arrives joined the same way.
+    section: Array.isArray(query?.section) ? query.section.join(",") : asText(query?.section),
     category: asText(query?.category),
     actor: asText(query?.actor),
     action: asText(query?.action),
@@ -477,6 +516,13 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
   };
 
   return {
+    async getServerMonitor() {
+      auth.requireDeveloper();
+      // SYNC-TODO(developer): built by `src/mock/rules/server-monitor.ts` (93-sync-developer §3.3.3) from
+      // `store.monitor` and the controls `availabilityEnabled` / `telegramConfigured`.
+      throw ctx.errors.notImplemented("developer.getServerMonitor");
+    },
+
     async getPanel() {
       auth.requireDeveloper();
       return {

@@ -12,7 +12,7 @@ export type StatusCounts = {
 
 export type StatusBarProps = {
   counts: StatusCounts;
-  /** What the bar shows, for screen readers: «31 решил сам, 6 исправил, 4 нужна помощь, 9 не отмечено». */
+  /** What the bar shows, for screen readers: «31 решено, 6 с ошибками, 4 не решено, 9 не отмечено». */
   accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;
 };

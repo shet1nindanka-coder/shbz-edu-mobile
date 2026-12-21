@@ -1,5 +1,7 @@
 // Ported 1:1 from the site (lib/open-lesson.ts) — only the imports differ. Re-port instead of hand-editing;
 // anything the app changes on purpose is marked [MOBILE].
+// [MOBILE] `ScheduleLesson` has no `autoTitle` / `subject` (the mock sends the display title, 94 R1) and its
+// `topicTitles` is required, `[]` where it does not apply (94 R2).
 // Открытые занятия — чистые правила (без БД): места, запись ученика, ведущий.
 // Открытое занятие общее для платформы: стоит в календаре, ученик записывается
 // сам (запись = LessonParticipant), ведущим становится учитель, который его
@@ -137,6 +139,21 @@ export type ScheduleLesson = {
   teacherName: string | null;
   /** Имена всех ведущих-учителей: основной первым, дальше соведущие. */
   teacherNames: string[];
+  /**
+   * Ведущие, кроме самого зрителя: себя учитель видит бейджем «Вы ведёте», и «Ведёт …» с его же
+   * именем повторяло бы его (решение владельца 09.12.2026). У ученика и разработчика — все ведущие.
+   */
+  otherTeacherNames: string[];
+  /**
+   * Ученики обычного (не открытого) урока — вместо «Не для записи». Только учителю и
+   * разработчику; ученику и у открытого занятия — пусто.
+   */
+  studentNames: string[];
+  /**
+   * Ученику — темы своего занятия: тема урока и темы номеров его набора (без самих номеров,
+   * QA 09.12.2026). У чужих занятий и у учителя — пусто.
+   */
+  topicTitles: string[];
   capacity: number | null;
   taken: number;
   /** Для ученика: что можно сделать с занятием; null — зритель не ученик или урок не открытый. */
@@ -150,6 +167,11 @@ export type ScheduleLesson = {
 };
 
 export type ScheduleViewerRole = "STUDENT" | "TEACHER" | "DEVELOPER";
+
+/** Имена ведущих без самого зрителя (порядок сохраняется: основной первым). */
+export function leaderNamesExceptViewer(leaders: { id: string; name: string }[], viewerId: string) {
+  return leaders.filter((leader) => leader.id !== viewerId).map((leader) => leader.name);
+}
 
 /** «Моё» занятие: ученик записан, учитель ведёт. Так же отмечается день в календаре. */
 export function isOwnScheduleLesson(

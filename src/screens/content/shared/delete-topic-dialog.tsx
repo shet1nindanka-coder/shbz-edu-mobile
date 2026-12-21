@@ -103,7 +103,8 @@ export function DeleteTopicDialog({ topic, onClose, onDeleted, testID }: DeleteT
         <Text variant="smallBold" color="textStrong">
           {format(t.quoted, { title: topic?.title ?? lastTitle })}
         </Text>
-        {summary ? format(t.afterWithTotal, { total: summary.totalNumbers }) : t.after}
+        {/* The sentence ends once the impact (the number count) has loaded, as on the site (93-sync-developer R8). */}
+        {summary ? format(t.afterWithTotal, { total: summary.totalNumbers }) : null}
       </Text>
 
       {impact.isPending && !impactFailure && topic !== null ? (

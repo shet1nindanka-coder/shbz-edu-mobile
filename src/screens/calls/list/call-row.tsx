@@ -38,7 +38,7 @@ export function CallRow({ student, canRecord, highlighted, selected, divider, on
   const { locale, dict, m, zone } = useI18n();
   const t = dict.planner.calls;
   const chip = attentionChip(student.reminder.state, t, m.calls.row);
-  const caption = callRowCaption(student, t, m.calls.row.never);
+  const caption = callRowCaption(student, t, m.calls.row.never, locale);
   const id = student.studentId;
 
   // The highlight appears at once and fades out, like the site's row transition.

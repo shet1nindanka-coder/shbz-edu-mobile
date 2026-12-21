@@ -5,14 +5,21 @@ import { NumberStatusMark } from '@/components/numbers/number-status-mark';
 import { MathContent } from '@/components/math';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { Card, CheckMark, Text } from '@/ui';
+import { Card, CheckMark, Skeleton, Text } from '@/ui';
 
 export type NumberSelectCardProps = {
   number: string;
-  status: HomeworkNumberStatus | null;
+  /**
+   * The student's status; `null` = «Не отмечено». Absent (`undefined`) = unknown — the board's add sheet
+   * picks from the bank, which has no student statuses: no badge at all (94 R18).
+   */
+  status?: HomeworkNumberStatus | null;
   selected: boolean;
-  /** Statement of the problem; `null` — none, or not loaded yet. */
-  conditionLatex: string | null;
+  /**
+   * Statement of the problem; `null` — none (or its read failed). Absent (`undefined`) — still loading: a
+   * skeleton of one line holds its place, so the grid does not jump when it arrives.
+   */
+  conditionLatex?: string | null;
   /** Footnote under the statement, e.g. «Уже был на занятии», «Уже выдан с дедлайном». */
   footnote?: string | null;
   /** The card cannot be toggled right now (a request is in flight). */
@@ -32,8 +39,9 @@ export function NumberSelectCard({ number, status, selected, conditionLatex, foo
   const { dict } = useI18n();
   const name = format(dict.topics.widgets.numberSelectAria, { number });
   // The card is one element for a screen reader (iOS reads none of its children): the student's status
-  // — what the card exists to show — and the footnote are in the name, the statement in the hint.
-  const statusText = status ? dict.status[status].label : dict.student.statusBadge.unmarked;
+  // — what the card exists to show — and the footnote are in the name, the statement in the hint. An
+  // unknown status (the bank) is not said at all.
+  const statusText = status === undefined ? null : status ? dict.status[status].label : dict.student.statusBadge.unmarked;
   const statement = conditionLatex?.trim() ?? '';
   return (
     <Card
@@ -50,8 +58,8 @@ export function NumberSelectCard({ number, status, selected, conditionLatex, foo
     >
       <View style={styles.top}>
         <CheckMark checked={selected} />
-        {/* Status is colour: a dot for a solved number, a word only for «нужна помощь» (design doc §1a). */}
-        <NumberStatusMark status={status} />
+        {/* Status is colour: a dot for a solved number, a word only for «не решено» (design doc §1a). */}
+        {status === undefined ? null : <NumberStatusMark status={status} />}
       </View>
       <Text variant="numberTitle" tabular>
         {number}
@@ -62,6 +70,8 @@ export function NumberSelectCard({ number, status, selected, conditionLatex, foo
         <View style={styles.statement}>
           <MathContent value={conditionLatex} />
         </View>
+      ) : conditionLatex === undefined ? (
+        <Skeleton height={52} radius="lg" />
       ) : null}
       {footnote ? (
         <Text variant="caption" color="textMuted">

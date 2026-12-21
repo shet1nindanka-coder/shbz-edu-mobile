@@ -91,3 +91,18 @@ export function withoutPhotoHolders<T extends { id: string }>(checkIdsToPrune: r
 
   return checkIdsToPrune.filter((id) => !holders.has(id));
 }
+
+/**
+ * Партия отправлена после срока ДЗ — у учителя подпись «после срока» (QA 09.12.2026): сдачу после
+ * срока принимаем, а ученику обещано, что учитель это увидит.
+ */
+export function isSentLate(sentAt: Date | string, deadlineAt: Date | string | null): boolean {
+  if (!deadlineAt) {
+    return false;
+  }
+
+  const sent = new Date(sentAt).getTime();
+  const deadline = new Date(deadlineAt).getTime();
+
+  return Number.isFinite(sent) && Number.isFinite(deadline) && sent > deadline;
+}

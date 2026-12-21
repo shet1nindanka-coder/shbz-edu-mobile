@@ -70,6 +70,7 @@ function item(id: string, patch: Partial<LessonBoardItem> = {}): LessonBoardItem
     studentStatus: null,
     submission: null,
     answerLatex: null,
+    inHomeworkUntil: null,
     ...patch,
   };
 }
@@ -89,6 +90,8 @@ function board(patch: Partial<LessonBoardModel> = {}): LessonBoardModel {
     capacity: null,
     hasTeacher: true,
     joinRequests: [],
+    leaders: [{ id: "t1", name: "Анна" }],
+    manage: { canDelete: true, canLeave: false, primaryName: "Анна" },
     leaderControl: null,
     participants: [
       {
@@ -104,6 +107,8 @@ function board(patch: Partial<LessonBoardModel> = {}): LessonBoardModel {
         joinedAt: null,
         attendance: "UNKNOWN",
         items: [item("1"), item("2", { isExtra: true })],
+        editedAfterPlan: false,
+        inHomeworkUntil: {},
       },
       {
         id: "p2",
@@ -118,6 +123,8 @@ function board(patch: Partial<LessonBoardModel> = {}): LessonBoardModel {
         joinedAt: null,
         attendance: "UNKNOWN",
         items: [],
+        editedAfterPlan: false,
+        inHomeworkUntil: {},
       },
     ],
     aiAvailable: true,

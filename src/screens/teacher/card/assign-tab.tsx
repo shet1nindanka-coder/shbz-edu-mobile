@@ -287,8 +287,9 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
               status={item.status}
               selected={picked.includes(item.id)}
               conditionLatex={item.conditionLatex}
-              // The number already sits in a homework with a deadline.
-              footnote={item.deadlineAt !== null ? m.teacher.assign.inHomework : null}
+              // The number already sits in an active homework (`inHomeworkUntil`, 94 R13).
+              // SYNC-TODO(teacher): the footnote with the date (93-sync-teacher-students, assign `inHomeworkUntil`).
+              footnote={item.inHomeworkUntil !== null ? m.teacher.assign.inHomework : null}
               disabled={issue.isPending}
               onToggle={() => setSelected((current) => toggleSelection(current, item.id))}
               testID={`assign-number-${item.number}`}

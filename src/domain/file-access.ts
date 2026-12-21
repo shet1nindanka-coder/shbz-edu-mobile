@@ -54,3 +54,15 @@ export function summarizeStoredFileAccess(file: StoredFileAccessSnapshot) {
     checkPhotoEntryCount: file.counts.checkPhotoEntries
   };
 }
+
+/** Дольше любого id записи с запасом: cuid — 25 символов. */
+const MAX_FILE_ID_LENGTH = 128;
+
+/**
+ * Может ли строка из адреса `/files/[fileId]` быть id файла. Нулевой байт Postgres в строке не
+ * принимает, и запрос `/files/%00` падал с 500 вместо 404 (QA цикл 5). Такие id отсекаем до
+ * запроса к базе; обычные id — любые печатные символы, формат cuid здесь не навязываем.
+ */
+export function isPlausibleFileId(fileId: string) {
+  return fileId.length > 0 && fileId.length <= MAX_FILE_ID_LENGTH && !/[\u0000-\u001f\u007f]/.test(fileId);
+}

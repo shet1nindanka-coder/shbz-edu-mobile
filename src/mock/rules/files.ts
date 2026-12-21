@@ -8,9 +8,11 @@
  * students / of lessons they teach; a STUDENT reads topic theory and homework files and OWN photos only —
  * never an answers file. A missing or not permitted file is the same `404 fileNotFound`; no valid session
  * is `401 sessionExpired` (the site's /files/[fileId] answers 401 without a user), which signs the user out.
+ * An implausible id (empty, over 128 characters, control characters — `isPlausibleFileId`) is a missing file,
+ * answered without a store lookup (93-sync-shell §7.1).
  */
 import type { FileRef, FileUpload, StoredFileRef } from "@/api/types";
-import { canAccessStoredFile } from "@/domain/file-access";
+import { canAccessStoredFile, isPlausibleFileId } from "@/domain/file-access";
 
 import type { MockFileSample } from "../assets";
 import { deleteFileIfUnreferenced } from "../store/cascade";
@@ -80,7 +82,8 @@ export type MockFileHooks = {
 export function createFiles(core: MockCore, auth: MockAuth, hooks: MockFileHooks = {}): MockFiles {
   const { store, errors } = core;
 
-  const get = (fileId: string | null | undefined) => store.files.get(fileId);
+  // Every file id may come from a URL (a deep link): one that cannot be an id is missing, before any lookup.
+  const get = (fileId: string | null | undefined) => (typeof fileId === "string" && isPlausibleFileId(fileId) ? store.files.get(fileId) : undefined);
 
   const storedRef = (fileId: string | null | undefined): StoredFileRef | null => {
     const file = get(fileId);

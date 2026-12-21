@@ -3,6 +3,7 @@
  * calendar days. Comments are personal data: they exist only here and in the teacher / developer projections.
  */
 import type { ParentCallOutcome } from "@/api/types";
+import { HOUR_MS } from "@/domain/moscow-time";
 
 import type { FixtureBuilder } from "./builder";
 import { USER } from "./ids";
@@ -52,4 +53,13 @@ export function addCalls(b: FixtureBuilder): void {
   b.call({ studentId: USER.egor, teacherId: USER.igor, outcome: "REACHED", calledAt: b.at(-12, 18), comment: "Всё по плану." });
   // The journal is shared: Игорь also called Илья's parents (no answer → the reminder anchor stays).
   b.call({ studentId: USER.ilya, teacherId: USER.igor, outcome: "NO_ANSWER", calledAt: b.at(-10, 18) });
+
+  // ── 93 sync. Саша: a call 20 days back by Игорь and one yesterday by Анна (the author line under each entry).
+  b.call({ studentId: USER.sasha, teacherId: USER.igor, outcome: "REACHED", calledAt: b.at(-20, 18, 40) });
+  b.call({ studentId: USER.sasha, teacherId: USER.anna, outcome: "REACHED", calledAt: b.at(-1, 17, 20), comment: "Мама просит больше задач на параболы." });
+  // Никита: Анна reached his parents this morning (statistics: calls of the active teacher this week).
+  b.call({ studentId: USER.nikita, teacherId: USER.anna, outcome: "REACHED", calledAt: b.earlierToday(2 * HOUR_MS) });
+  // Захар: the parents said he took a break; no reminder is due.
+  b.call({ studentId: USER.zakhar, teacherId: USER.igor, outcome: "REACHED", calledAt: b.at(-8, 19) });
+  // Вера (created 3 days ago): no calls → "ok", «Звонка ещё не было».
 }

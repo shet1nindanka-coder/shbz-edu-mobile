@@ -1,168 +1,93 @@
 /**
- * Developer statistics (owner spec 06 §1.6 as changed by 91-sync-developer.md C9, §3.1). Member `stats`
+ * Developer statistics — one page, one request (93-sync-developer.md §3.1.1, 94 R23). Member `stats`
  * (92-sync-contract.md R1); the screen lives inside the developer panel (`/developer/panel/statistics`).
+ *
+ * Replaced wholesale on 10.12.2026 (site `lib/platform-statistics.ts`, `lib/platform-statistics-data.ts`): pulse,
+ * teachers, students at risk, footer; period «Эта неделя / 30 дней». DTO instants are ISO strings; the domain port
+ * keeps the site's `Date` signatures and the screen converts.
  */
-import type { DerivedLessonStatus, HomeworkNumberStatus, IsoDateTime } from "./primitives";
-import type { TimelineEntry } from "./shared";
+import type { IsoDateTime } from "./primitives";
 
-/** One student of the statistics overview (progress counters). */
-export type StatsStudent = {
+/** week = the Moscow calendar week from Monday; 30d = the last 30 days. */
+export type StatsPeriod = "week" | "30d";
+export const STATS_PERIODS = ["week", "30d"] as const;
+
+/** Sort of the teachers table; the main number is the lessons held. */
+export type TeacherSort = "lessons" | "homework" | "checked" | "calls" | "students" | "active";
+export const TEACHER_SORTS = ["lessons", "homework", "checked", "calls", "students", "active"] as const;
+
+/** Query of `GET /developer/statistics`; unknown values fall back to week / lessons (`parseStatsPeriod` / `parseTeacherSort`). */
+export type PlatformStatisticsQuery = { period?: StatsPeriod; sort?: TeacherSort };
+
+/** Half-open [from, to). */
+export type StatsRange = { from: IsoDateTime; to: IsoDateTime };
+/** `trendOf(current, previous)`. */
+export type StatsTrend = { current: number; previous: number; delta: number; direction: "up" | "down" | "same" };
+/** A lesson running now; `title` = display title (94 R1). */
+export type StatsLiveLesson = { id: string; title: string; startsAt: IsoDateTime | null };
+
+export type TeacherStatsRow = {
   id: string;
   name: string;
-  /** The login. */
-  email: string;
-  greenCount: number;
-  yellowCount: number;
-  redCount: number;
-  /** green + yellow + red */
-  markedCount: number;
-  /** green + yellow */
-  solvedCount: number;
+  lessonsHeld: number;
+  homeworkIssued: number;
+  homeworkChecked: number;
+  /** Parent calls of the period (any outcome). */
+  calls: number;
+  /** Favorites plus students of his lessons (in the period and a week ahead), without repeats. */
+  students: number;
+  /** The last action on the platform (login, homework issued, call, journal row); null = none. */
+  lastActiveAt: IsoDateTime | null;
 };
 
-export type StatsTopic = {
-  id: string;
-  title: string;
-  greenCount: number;
-  yellowCount: number;
-  redCount: number;
-  markedCount: number;
-  totalStudents: number;
-  totalNumbers: number;
-  totalSlots: number;
-  studentsWithActivity: number;
-  progressPercent: number;
-};
-
-export type TeacherTopicsOverview = {
-  students: StatsStudent[];
-  topics: StatsTopic[];
-  stats: { totalTopics: number; totalStudents: number; totalFiles: number; totalNumbers: number; totalMarked: number };
-};
-
-export type DeveloperStatistics = {
-  homework: {
-    total: number;
-    completedCount: number;
-    overdueCount: number;
-    inProgressCount: number;
-    withPhotosCount: number;
-    photosTotal: number;
-    issuedNumbersTotal: number;
-    issuedNumbersSolved: number;
-    issuedNumbersGreen: number;
-    issuedNumbersYellow: number;
-    issuedNumbersRed: number;
-    issuedNumbersUnmarked: number;
-  };
-  content: {
-    totalTopics: number;
-    totalNumbers: number;
-    numbersWithCondition: number;
-    numbersWithAnswer: number;
-    topicsWithTheory: number;
-    topicsWithHomeworkFile: number;
-    gaps: {
-      topicId: string;
-      title: string;
-      noTheoryFile: boolean;
-      noHomeworkFile: boolean;
-      missingConditions: number;
-      missingAnswers: number;
-    }[];
-  };
-};
-
-/** «Занятия за 30 дней» (`summarizeLessonActivity`, LESSON kind, `startsAt` in the last 30 days). */
-export type LessonActivity = {
-  /** Lessons whose SCHEDULED status is FINISHED; `heldOpen` of them open lessons. */
-  held: number;
-  heldOpen: number;
-  /** `percent` = attended / (attended + absent), attended = PRESENT + LATE; null = nothing counted. */
-  attendance: { attended: number; late: number; absent: number; excused: number; percent: number | null };
-  items: { total: number; solved: number; partial: number; notSolved: number; skipped: number; solvedPercent: number | null };
-  lessonSubmissions: number;
-  homeworkChecks: number;
+export type RiskReason =
+  | { kind: "overdue"; count: number; oldestDeadline: IsoDateTime }
+  | { kind: "notSolved"; red: number; marked: number }
+  /** `since` = the last activity; null = none for longer than `RISK_GONE_DAYS`. */
+  | { kind: "inactive"; since: IsoDateTime | null }
+  | { kind: "neverStarted"; createdAt: IsoDateTime };
+export type RiskLevel = "danger" | "warn";
+export type RiskRow = { id: string; name: string; reasons: RiskReason[]; urgency: number; level: RiskLevel };
+/** A newcomer without activity: the account is younger than `RISK_INACTIVE_DAYS`, too early to judge. */
+export type RiskNewcomer = { id: string; name: string; createdAt: IsoDateTime };
+export type RiskList = {
+  rows: RiskRow[];
+  /** All students at risk (there may be more than the rows). */
+  total: number;
+  /** Inactive for longer than `RISK_GONE_DAYS` with no other reason — not in the list. */
+  gone: number;
+  /** Newcomers who have not started yet, oldest first, ≤ the list limit. */
+  newcomers: RiskNewcomer[];
+  newcomersTotal: number;
 };
 
 export type AiUsageKind = "homeworkChecks" | "lessonChecks" | "lessonPlans" | "homeworkPlans" | "homeworkEdits" | "portraits" | "other";
-/** «ИИ за 30 дней» (`summarizeAiUsage`); kinds without rows are omitted, order `AI_USAGE_KINDS`. */
+/** «ИИ за период» (`summarizeAiUsage`); kinds without rows are omitted, order `AI_USAGE_KINDS`. */
 export type AiUsageSummary = {
   entries: { kind: AiUsageKind; runs: number; failed: number; costRub: number }[];
   totalRuns: number;
   totalCostRub: number;
 };
 
-/** «Номера по уровням» (`countNumbersByLevel`); `other` = codes that are not six digits. */
-export type BankLevels = { levels: { level: number; count: number }[]; other: number };
-
-/** `GET /developer/statistics/progress?studentId=`. */
-export type StatisticsProgressResponse = {
-  overview: TeacherTopicsOverview;
-  homework: DeveloperStatistics["homework"];
-  lessons: LessonActivity;
-  /** 112 days. */
-  timeline: TimelineEntry[];
-  /** The student the timeline is filtered by, or null = everyone. */
-  timelineStudentId: string | null;
-};
-
-/** `GET /developer/statistics/platform`. */
-export type StatisticsPlatformResponse = {
-  overview: TeacherTopicsOverview;
-  homework: DeveloperStatistics["homework"];
-  content: DeveloperStatistics["content"];
-  aiUsage: AiUsageSummary;
-  bankLevels: BankLevels;
-};
-
-/** `GET /developer/statistics/drilldown?topicId=&studentId=` — one entry per number of the topic. */
-export type DrilldownResponse = {
-  numbers: { status: HomeworkNumberStatus | null; deadlineAt: IsoDateTime | null }[];
-};
-
-export type TeacherLessonEntry = {
-  id: string;
-  title: string;
-  topicTitle: string | null;
-  participantsCount: number;
-  startsAt: IsoDateTime | null;
-  createdAt: IsoDateTime;
-  /** `deriveScheduledLessonStatus`. */
-  status: DerivedLessonStatus;
-};
-
-export type TeacherStatsEntry = {
-  teacherId: string;
-  teacherName: string;
-  teacherEmail: string;
-  /** Distinct students of LESSON lessons he leads or co-leads («Ученики на занятиях»). */
-  studentsCount: number;
-  /** His favorites («в избранном: {n}»). */
-  favoritesCount: number;
-  /** Homework he issued (`issuedById`). */
-  homeworkTotal: number;
-  homework30d: number;
-  callsReached: number;
-  callsNoAnswer: number;
-  /** Lessons he leads or co-leads. */
-  lessonsTotal: number;
-  /** By `deriveScheduledLessonStatus`. */
-  lessonsFinished: number;
-  lessonsOpen: number;
-  /** 12 entries, aligned with `StatisticsTeachersResponse.weekStarts`. */
-  lessonsByWeek: number[];
-  /** ≤ 8 */
-  recentLessons: TeacherLessonEntry[];
-  /** ≤ 5 */
-  topTopics: { title: string; count: number }[];
-};
-
-/** `GET /developer/statistics/teachers`. */
-export type StatisticsTeachersResponse = {
-  teachers: TeacherStatsEntry[];
-  /** 12 entries. */
-  weekStarts: IsoDateTime[];
-  /** Students never in a lesson; homework without an issuer; calls without a teacher; lessons with no TEACHER leader. */
-  unattributed: { students: number; homework: number; calls: number; lessons: number };
+/** `GET /developer/statistics?period=&sort=`. Teacher rows are already sorted by `sort`. */
+export type PlatformStatisticsResponse = {
+  period: StatsPeriod;
+  sort: TeacherSort;
+  ranges: { current: StatsRange; previous: StatsRange };
+  pulse: {
+    students: number;
+    active: StatsTrend;
+    active30: number;
+    homeworkSent: StatsTrend;
+    homeworkChecked: StatsTrend;
+    homeworkIssued: StatsTrend;
+    lessonsHeld: StatsTrend;
+    lessonsHeldOpen: number;
+    lessonsLive: number;
+    liveLessons: StatsLiveLesson[];
+  };
+  /** `liveLeaderIds` is an array on the wire (the site's `Set`). */
+  teachers: { rows: TeacherStatsRow[]; lessonsWithoutTeacher: number; liveLeaderIds: string[] };
+  risk: RiskList;
+  footer: { ai: AiUsageSummary; bank: { total: number; withCondition: number; withAnswer: number } };
 };

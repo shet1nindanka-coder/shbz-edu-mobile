@@ -127,3 +127,17 @@ test("resolveSignupState: последнее место занято други�
   // Мест стало меньше, чем записанных (лимит уменьшили): записаться нельзя, счётчик не уходит в минус.
   assert.equal(resolveSignupState({ status: "PLANNED", capacity: 2, taken: 5, enrolled: false, ...NO_REQUEST }), "full");
 });
+
+test("leaderNamesExceptViewer: учитель не видит себя в «Ведёт …», остальные ведущие остаются по порядку", async () => {
+  const { leaderNamesExceptViewer } = await import("@/domain/open-lesson");
+  const leaders = [
+    { id: "t1", name: "Анна Петрова" },
+    { id: "t2", name: "Олег Иванов" },
+    { id: "t3", name: "Ирина Ким" }
+  ];
+
+  assert.deepEqual(leaderNamesExceptViewer(leaders, "t1"), ["Олег Иванов", "Ирина Ким"]);
+  assert.deepEqual(leaderNamesExceptViewer(leaders, "t2"), ["Анна Петрова", "Ирина Ким"]);
+  assert.deepEqual(leaderNamesExceptViewer(leaders, "x"), ["Анна Петрова", "Олег Иванов", "Ирина Ким"]);
+  assert.deepEqual(leaderNamesExceptViewer([{ id: "t1", name: "Анна Петрова" }], "t1"), []);
+});

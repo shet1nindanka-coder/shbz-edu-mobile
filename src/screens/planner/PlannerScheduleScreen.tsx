@@ -10,7 +10,7 @@ import { ActionSheet, type SheetAction } from '@/components/action-sheet';
 import { LoadFailure, isWaitingForNetwork } from '@/components/load-failure';
 import { correctedNow } from '@/domain/server-clock';
 import { zonedDayKey } from '@/domain/time-zone';
-import { format, useI18n } from '@/i18n';
+import { useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { useRole } from '@/providers';
 import { ShellAppBar, screenTitle } from '@/screens/shell';
@@ -33,7 +33,6 @@ import {
   type StaffAction,
   type StaffRole,
 } from './schedule/schedule-logic';
-import { OpenLessonForm } from './schedule/open-lesson-form';
 import { invalidateAroundLesson } from './shared/invalidate';
 
 /** «Сегодня», the lesson statuses and the day captions follow the clock. */
@@ -44,7 +43,8 @@ type ScheduleNotice = { tone: 'success' | 'error'; text: string };
 /**
  * `planner.schedule` (site `/teacher/schedule`, redesign of 02.12.2026). From the top: the month with the picked
  * day under it in the same card (as Calendly / Cal.com), then «Ближайшие занятия · N» grouped by day (as
- * ClassPass / Mindbody). «Новое занятие» is the header's button and opens the form in a sheet. A lesson row
+ * ClassPass / Mindbody). «Новое занятие» is the header's button and opens `planner.lessonNew` (the one entry for
+ * a new lesson, owner 17.12.2026 — no form of its own here, 93-sync-lessons §1.1). A lesson row
  * opens a sheet with its actions: a teacher takes a free open lesson («Вести занятие»), joins a led one as a
  * co-leader («Вести тоже») or gives his up before the start («Отказаться»); a leader and the developer open
  * the board. A tablet puts the month and the day on the left and the list on the right. Times are in the
@@ -82,7 +82,6 @@ export function PlannerScheduleScreen() {
   const selectedKey = pickedKey ?? todayKey;
 
   const [sheetLessonId, setSheetLessonId] = useState<string | null>(null);
-  const [formOpen, setFormOpen] = useState(false);
   const [notice, setNotice] = useState<ScheduleNotice | null>(null);
 
   const lessons = useMemo(() => data?.lessons ?? [], [data]);
@@ -135,7 +134,14 @@ export function PlannerScheduleScreen() {
   const header = (
     <ShellAppBar
       title={screenTitle('planner.schedule', m.shell.tabs)}
-      aside={<Button label={t.sections.create} leftIcon="calendarPlus" onPress={() => setFormOpen(true)} testID="schedule-create" />}
+      aside={
+        <Button
+          label={t.sections.create}
+          leftIcon="calendarPlus"
+          onPress={() => navigation.open({ screen: 'planner.lessonNew' })}
+          testID="schedule-create"
+        />
+      }
     />
   );
 
@@ -189,16 +195,6 @@ export function PlannerScheduleScreen() {
         actions={sheetActions}
         onClose={() => setSheetLessonId(null)}
         testID="schedule-lesson-actions"
-      />
-      <OpenLessonForm
-        visible={formOpen}
-        role={role}
-        onClose={() => setFormOpen(false)}
-        onCreated={(created, startsAt) => {
-          setNotice({ tone: 'success', text: format(t.form.created, { title: created.title }) });
-          // The new lesson's day is shown, so the teacher sees it in place.
-          if (startsAt) selectDay(zonedDayKey(startsAt, zone));
-        }}
       />
     </>
   );

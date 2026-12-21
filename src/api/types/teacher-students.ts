@@ -1,7 +1,8 @@
 /**
  * Teacher: home, students, «Об ученике», homework review / assign / AI edit, progress history (owner spec 04).
- * Source: docs/spec/00-unified-contract.md §1.4.4 as changed by 91-sync-teacher-students.md §3.2 and
- * 92-sync-contract.md. Students are shared by the platform: any TEACHER sees any student.
+ * Source: docs/spec/00-unified-contract.md §1.4.4 as changed by 91-sync-teacher-students.md §3.2,
+ * 92-sync-contract.md, 93-sync-teacher-students.md §3.1 and 94 §2.2. Students are shared by the platform: any
+ * TEACHER sees any student; a DEVELOPER opens the same card (94 R4). Lesson titles are display titles (94 R1).
  */
 import type {
   DerivedLessonStatus,
@@ -32,6 +33,10 @@ export type StudentPulseRow = {
   streak: number;
   /** A not-yet-started lesson of this student today (device day), else null. */
   lessonAt: IsoDateTime | null;
+  /** Only when `lastActiveAt === null`: the nearest LESSON within 14 days (`NEXT_LESSON_WINDOW_MS`), else null. */
+  nextLessonAt: IsoDateTime | null;
+  /** Only when `lastActiveAt === null`: the nearest open homework deadline ≥ now (`nearestOpenHomeworkDue`), else null. */
+  homeworkDueAt: IsoDateTime | null;
 };
 
 /** «Требует внимания» — a student row (`summarizeStudentAttention`). */
@@ -68,7 +73,7 @@ export type TeacherHomeSummary = {
 export type StudentListScope = "favorites" | "all";
 /** `active` — a progress event in the last 7 days; `inactive` — none in the last 14 days. */
 export type StudentActivityFilter = "active" | "inactive";
-/** Has / has no homework with `deadlineAt >= now`. */
+/** `has` — an open homework with a deadline still ahead (`studentFiltersWhere`); `none` — no such homework. */
 export type StudentHomeworkFilter = "has" | "none";
 export type StudentListSort = "name" | "new";
 
@@ -95,11 +100,15 @@ export type TeacherStudentRow = {
   favorite: boolean;
   /** Last `ProgressStatusEvent.createdAt`. */
   lastActiveAt: IsoDateTime | null;
-  /** Nearest homework `deadlineAt >= now`. */
+  /** The nearest deadline ≥ now of an OPEN homework (not all numbers GREEN / YELLOW). */
   homeworkDueAt: IsoDateTime | null;
+  /** The nearest LESSON within 14 days (`startsAt ∈ (now, now + 14 d]`, not finished). */
+  nextLessonAt: IsoDateTime | null;
+  /** RED numbers now. */
+  redCount: number;
 };
 
-/** `GET /teacher/students?scope&q&show&activity&hw&sort` (TEACHER). */
+/** `GET /teacher/students?scope&q&show&activity&hw&sort` (TEACHER). Search is transliterated («smirnov» finds «Смирнова»). */
 export type TeacherStudentsPage = {
   /** The resolved scope. */
   scope: StudentListScope;
@@ -140,6 +149,8 @@ export type OverviewHomeworkState = "done" | "partial" | "untouched";
 /** Facts of `buildStudentOverview` (instants instead of "N days ago"; `weak.notes` is never sent). */
 export type StudentOverviewDto = {
   isEmpty: boolean;
+  /** `marked > 0 || markedLessons > 0 || attendance.total > 0 || started-or-overdue homework`. Gates the portrait. */
+  hasWorkFacts: boolean;
   current: {
     /** ≤ 4 */
     topics: {
@@ -156,7 +167,9 @@ export type StudentOverviewDto = {
     }[];
     /** ≤ 3 */
     lessons: {
+      /** Display title (94 R1); null only for a lesson without a stored title. */
       title: string | null;
+      /** `lessonHistoryDate`: `startsAt` (started lessons only), or `createdAt` for an unscheduled lesson with activity. */
       date: IsoDateTime;
       topics: string[];
       total: number;
@@ -214,14 +227,14 @@ export type StudentOverviewDto = {
 /** AI summary state. An outdated portrait (written before `PORTRAIT_RULES_SINCE`) arrives as nulls. */
 export type StudentPortraitStatus = { portrait: string | null; updatedAt: IsoDateTime | null; pending: boolean; failed: boolean };
 
-/** `GET /teacher/students/{studentId}/overview` (TEACHER). */
+/** `GET /teacher/students/{studentId}/overview` (TEACHER · DEVELOPER). */
 export type StudentOverviewResponse = {
   student: { id: string; name: string };
   overview: StudentOverviewDto;
   speed: number | null;
   aiNote: string | null;
   portrait: StudentPortraitStatus;
-  /** `aiAvailable && portraitNeedsRefresh(...)` — the screen requests one automatic refresh. */
+  /** `aiAvailable && portraitNeedsRefresh({ …, hasWorkFacts })` — the screen requests one automatic refresh. */
   portraitNeedsRefresh: boolean;
   /** `SiteSettings.aiEnabled`. */
   aiAvailable: boolean;
@@ -304,8 +317,12 @@ export type TeacherHomeworkAssignment = {
   /** Attached now, not yet consumed by a DONE check. Show `photoGallery`, never `photos` alone. */
   photos: AttachedPhoto[];
   photoGallery: HomeworkPhotoGallery;
-  /** DEVELOPER: true; TEACHER: he issued it, or nobody is recorded as the issuer. Gates cancel and AI edit. */
+  /** DEVELOPER: true; TEACHER: he issued it, or nobody is recorded as the issuer. Gates cancel and AI edit; the «⋯» is shown anyway. */
   canCancel: boolean;
+  /** The issuer's name; null = no recorded issuer (or the teacher was deleted). */
+  issuedByName: string | null;
+  /** The viewer issued it (→ `review.issuedBy.self`). */
+  issuedByViewer: boolean;
   aiEdit: HomeworkAiEditView | null;
   /** Newest first, ≤ 15. */
   checks: TeacherHomeworkCheck[];
@@ -331,9 +348,12 @@ export type TeacherStudentHomeworks = {
 
 // ───────────────────────────── assign board ─────────────────────────────
 
-/** A compose topic without `inLesson`, with the per-number deadline. */
+/**
+ * A compose topic without the lesson mark (94 R13): `inHomeworkUntil` = the nearest deadline ≥ now of an active
+ * homework of this student containing the number (`activeHomeworkUntil`).
+ */
 export type AssignBoardTopic = Omit<ComposeBoardTopic, "numbers"> & {
-  numbers: (Omit<ComposeBoardTopic["numbers"][number], "inLesson"> & { deadlineAt: IsoDateTime | null })[];
+  numbers: Omit<ComposeBoardTopic["numbers"][number], "lessonMark">[];
 };
 
 /** `GET /teacher/students/{studentId}/assign-board`. */
@@ -395,16 +415,22 @@ export type ProgressHistoryPage = {
   entries: ProgressHistoryEntry[];
   /** Pass to the next call; null = last page. */
   nextCursor: string | null;
+  /** `historyMayMissEarlier(status.createdAt, historySince)` — show `topics.history.notRecorded` only when true. */
+  notRecordedBefore: boolean;
 };
 
 // ───────────────────────────── student card: lessons tab ─────────────────────────────
 
-/** One lesson of `GET /teacher/students/{studentId}/lessons` (`createdAt` desc) — lessons the viewer leads or co-leads. */
+/**
+ * One lesson of `GET /teacher/students/{studentId}/lessons` (`createdAt` desc) — TEACHER: lessons he leads or
+ * co-leads; DEVELOPER: every LESSON lesson of the student (94 R4).
+ */
 export type TeacherStudentLesson = {
   /** `lessonId` */
   id: string;
   /** This student's participant row in the lesson. */
   participantId: string;
+  /** Display title (94 R1). */
   title: string;
   status: DerivedLessonStatus;
   durationMinutes: number;

@@ -1,6 +1,6 @@
 /**
  * Student homework, photos, AI check and live lesson (owner spec 03, typed by 90-addendum-5 Part A).
- * Source: docs/spec/00-unified-contract.md §1.4.3.
+ * Source: docs/spec/00-unified-contract.md §1.4.3; changed by 93-sync-student §3.1, 93-sync-whiteboard C1 and 94 §2.2.
  *
  * Privacy: none of these types carries `errorKind`, `errorNote`, `injectionSuspected`, `injectionNote`,
  * `confidence`, `copySuspected` or the raw provider error — a student never receives them.
@@ -14,7 +14,7 @@ import type {
   SolutionCheckStatus,
   SolutionVerdict,
 } from "./primitives";
-import type { AttachedPhoto, PhotoRef } from "./shared";
+import type { AttachedPhoto, PhotoRef, StoredFileRef } from "./shared";
 import type { HomeworkDeadlineSummary } from "./student-study";
 
 // ───────────────────────────── homeworks ─────────────────────────────
@@ -75,6 +75,10 @@ export type StudentHomeworkNumberDto = {
   status: HomeworkNumberStatus | null;
   /** "" when none. */
   note: string;
+  /** The number's topic tasks file (`Topic.homeworkFileId`); null → no PDF line. Never used on the lesson tab. */
+  topicTasksFile: StoredFileRef | null;
+  /** The number's topic theory file; non-null → the topic gets a theory link (93-sync-student §2.5). */
+  topicTheoryFile: StoredFileRef | null;
 };
 
 /** `GET /student/homeworks/{assignmentId}`. */
@@ -153,6 +157,7 @@ export type LessonItemDto = {
 
 export type ActiveLessonDto = {
   lessonId: string;
+  /** Display title (94 R1). */
   title: string;
   startsAt: IsoDateTime;
   durationMinutes: number;
@@ -163,13 +168,20 @@ export type ActiveLessonDto = {
   joinedAt: IsoDateTime | null;
   /** `order` asc. */
   items: LessonItemDto[];
+  /** Primary leader if role TEACHER, then co-leaders by join order (site `lessonLeaderNames`). */
+  teacherNames: string[];
 };
 
 export type UpcomingLessonDto = {
   lessonId: string;
+  /** Display title (94 R1). */
   title: string;
   startsAt: IsoDateTime;
   durationMinutes: number;
+  /** Primary leader if role TEACHER, then co-leaders by join order (site `lessonLeaderNames`). */
+  teacherNames: string[];
+  /** Topic titles only; numbers are never sent before the start. */
+  topicTitles: string[];
 };
 
 /** `GET /student/lesson`. No lesson → both `active` and `upcoming` are null. */
@@ -181,7 +193,13 @@ export type GetLessonResponse = {
   active: ActiveLessonDto | null;
   upcoming: UpcomingLessonDto | null;
   /** The newest PENDING join request whose lesson is open for work, shown only when `active` is null. */
-  pendingJoinRequest: { lessonId: string; title: string } | null;
+  pendingJoinRequest: { lessonId: string; title: string; startsAt: IsoDateTime } | null;
+  /**
+   * The lesson (kind LESSON, the caller is a participant) whose whiteboard is open now
+   * (`whiteboardPhase === "open"`) and whose start is nearest to `serverNow`; null when none. Computed whether or
+   * not `active` is set (site `getStudentOpenBoardLessonId`, 94 R10).
+   */
+  openBoardLessonId: string | null;
 };
 
 export type JoinLessonResult = { joinedAt: IsoDateTime };

@@ -66,6 +66,7 @@ type PageNotice = { tone: 'success' | 'error'; text: string };
  * `outcome` / `days` come from a `dev_errors` notification (00 §3.3): they are the initial filter and stay
  * editable. No realtime, no polling (07 §5).
  */
+// SYNC-TODO(developer): honour the `section` / `actor` route params (94 §4.3, 93-sync-developer §3.2).
 export function DeveloperJournalScreen({ outcome, days }: DeveloperJournalScreenProps) {
   const styles = useStyles();
   const theme = useTheme();

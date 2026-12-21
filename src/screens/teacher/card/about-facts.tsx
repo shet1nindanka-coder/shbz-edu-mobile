@@ -3,7 +3,7 @@ import { View } from 'react-native';
 
 import type { StudentOverviewDto } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
-import { format, useI18n } from '@/i18n';
+import { format, plural, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Card, Chip, ProgressBar, Text } from '@/ui';
 
@@ -178,8 +178,7 @@ export function AboutFacts({ overview, now, columns }: AboutFactsProps) {
       <Fact label={t.level.lesson}>
         {level.lessonAverage ? (
           <Text variant="body">
-            {format(t.level.lessonValue, {
-              total: level.lessonAverage.total,
+            {format(plural(locale, level.lessonAverage.total, t.level.lessonValueForms), {
               solved: level.lessonAverage.solved,
             })}
           </Text>

@@ -9,6 +9,7 @@ import { scheduleEn } from "@/lib/i18n/dictionaries/schedule";
 import { studentEn } from "@/lib/i18n/dictionaries/student";
 import { studentsEn } from "@/lib/i18n/dictionaries/students";
 import { topicsEn } from "@/lib/i18n/dictionaries/topics";
+import { whiteboardEn } from "@/lib/i18n/dictionaries/whiteboard";
 
 export const en: Dictionary = {
   apiCommon: apiCommonEn,
@@ -22,8 +23,14 @@ export const en: Dictionary = {
   students: studentsEn,
   planner: plannerEn,
   schedule: scheduleEn,
+  whiteboard: whiteboardEn,
+  brand: {
+    name: "ShBZ School",
+    short: "ShBZ",
+    sub: "School"
+  },
   meta: {
-    description: "ШБЗ Школа platform: shared topics and materials, individual progress and homework for students.",
+    description: "ShBZ School platform: shared topics and materials, individual progress and homework for students.",
     ogLocale: "en_GB"
   },
   common: {
@@ -33,7 +40,13 @@ export const en: Dictionary = {
     home: "Home",
     noDate: "No date",
     homeworkN: "Homework {n}",
-    homeworkNTopic: "Homework {n} · {topic}"
+    homeworkNTopic: "Homework {n} · {topic}",
+    numberSign: "No. {n}",
+    skipToContent: "Skip to content"
+  },
+  lessonTitle: {
+    autoTitle: "{subject}, {weekday} {time}",
+    subjects: { MATH: "Maths", INFORMATICS: "Computer science" }
   },
   roles: {
     STUDENT: "Student",
@@ -41,9 +54,9 @@ export const en: Dictionary = {
     DEVELOPER: "Developer"
   },
   status: {
-    GREEN: { label: "Solved on the first try", shortLabel: "Green" },
-    YELLOW: { label: "Fixed after self-check", shortLabel: "Yellow" },
-    RED: { label: "Needs the teacher's help", shortLabel: "Red" }
+    GREEN: { label: "solved", shortLabel: "Solved" },
+    YELLOW: { label: "with mistakes", shortLabel: "With mistakes" },
+    RED: { label: "not solved", shortLabel: "Not solved" }
   },
   fileSize: { bytes: "B", kilobytes: "KB", megabytes: "MB" },
   passwordPolicy: {
@@ -54,7 +67,7 @@ export const en: Dictionary = {
     common: "This password is too common — choose another one."
   },
   progress: {
-    statuses: { GREEN: "Solved", YELLOW: "Solved with mistakes", RED: "Not solved", none: "No mark" },
+    statuses: { GREEN: "Solved", YELLOW: "With mistakes", RED: "Not solved", none: "No mark" },
     sources: {
       teacher: "Teacher's mark",
       homework_check: "Homework check",
@@ -108,6 +121,7 @@ export const en: Dictionary = {
     title: "Sign in",
     subtitle: "Sign in to your personal account",
     loginLabel: "Login",
+    loginPlaceholder: "Login or email",
     passwordLabel: "Password",
     passwordPlaceholder: "Enter your password",
     showPassword: "Show",
@@ -131,12 +145,15 @@ export const en: Dictionary = {
     placeholder: "Find a problem",
     searching: "Searching…",
     invalid: "Enter a valid problem number.",
+    studentInvalid: "A problem number is digits only, e.g. 283005.",
+    studentFormat: "A problem number from your homework — digits only, e.g. 283005.",
     notFound: "No topic found for this problem number.",
-    aria: "Find a problem number and open its topic",
+    aria: "Find a problem number and open its page",
     submit: "Find",
     open: "Find a problem",
     openTitle: "Find a problem (“/”)",
-    hint: "Type a number and press Enter to open its topic. From any page — press “/”."
+    hint: "Type a number and press Enter to open its page.",
+    hintKey: "From any page — press “/”."
   },
   shells: {
     errorTitle: "This section is temporarily unavailable",
@@ -193,10 +210,11 @@ export const en: Dictionary = {
     },
     hints: {
       label: "Hints",
-      hint: "Explanations under each settings block.",
+      hint: "Short explanations under forms and buttons on every page.",
       on: "Shown",
       off: "Hidden"
     },
+    timeZone: "Time zone: {zone} — from your device clock",
     language: {
       label: "Language",
       hint: "Interface language. Applies immediately on every page.",
@@ -206,7 +224,27 @@ export const en: Dictionary = {
   },
   studentHome: {
     kicker: "Overview",
-    title: "Your account"
+    title: "Your account",
+    starter: {
+      title: "Where to start",
+      homework: "Your teacher will assign homework — it will appear here and in “My homework”.",
+      openLessonsForms: [
+        "Meanwhile you can sign up for an open lesson: there is {n} in the schedule.",
+        "Meanwhile you can sign up for an open lesson: there are {n} in the schedule."
+      ],
+      noOpenLessons: "Open lessons appear in the schedule — you can sign up for them yourself.",
+      schedule: "Open the schedule",
+      theory: "Theory for each topic is in the “Theory” section."
+    },
+    progress: {
+      title: "My progress",
+      hint: "Topics where some of your problems are marked. Tap a topic to see its problems.",
+      empty: "No marked problems yet. Once you solve problems in homework or in lessons, topics with colours will appear here.",
+      solved: "{green} of {total} solved",
+      statuses: { GREEN: "solved", YELLOW: "with mistakes", RED: "not solved", none: "not marked" },
+      numberAria: "Problem {number}: {status}",
+      barAria: "Solved {green}, with mistakes {yellow}, not solved {red}, not marked {none}"
+    }
   },
   teacherHome: {
     kicker: "Overview",
@@ -241,7 +279,7 @@ export const en: Dictionary = {
       backToLesson: "Back to the lesson",
       handout: "Handout PDF",
       emptyTitle: "No upcoming lessons",
-      emptyText: "Compose a lesson for a student or create an open lesson in the schedule\u00a0— the nearest one will show up here.",
+      emptyText: "Compose a lesson\u00a0— for one student or an open one with sign-up. The nearest will show up here.",
       compose: "Compose a lesson"
     },
     attention: {
@@ -296,7 +334,7 @@ export const en: Dictionary = {
       redForms: ["{n} red problem", "{n} red problems"],
       streakForms: ["Streak: {n} day", "Streak: {n} days"],
       all: "Students and progress",
-      allCount: "All my students ({n})",
+      allCount: "All on the overview ({n})",
       empty: "Your favourite students and students from your lessons in the coming week will appear here. Students you create are added to favourites automatically; star anyone else",
       addStudent: "Find or add a student"
     }

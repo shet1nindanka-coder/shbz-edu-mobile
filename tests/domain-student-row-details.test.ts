@@ -1,32 +1,122 @@
-// Mobile test for the ported src/domain/student-row-details.ts (the site has no test for it).
+// Ported from the site (tests/student-row-details.test.ts): the same cases against the ported module.
+// [MOBILE] fixed-offset zones replace the IANA names, and the site's `studentRowDetailsFormatter` (maps by
+// student id) is `studentRowDetails` over one row's facts.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatInZone } from "@/domain/dates";
-import { studentRowDetails, studentRowRelativeDay } from "@/domain/student-row-details";
-import { SCHOOL_ZONE } from "@/domain/time-zone";
+import {
+  describeNextLesson,
+  earliestByStudent,
+  nearestOpenHomeworkDue,
+  relativeDay,
+  studentRowDetailParts,
+  studentRowDetails,
+  type StudentRowDetailFacts
+} from "@/domain/student-row-details";
+import { SCHOOL_ZONE, fixedOffsetZone } from "@/domain/time-zone";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { ru } from "@/lib/i18n/dictionaries/ru";
 
-// Вторник, 8 декабря 2026, 10:00 по Москве.
-const NOW = new Date("2026-12-08T10:00:00+03:00");
-const ruDate = formatInZone("2026-12-10T20:00:00+03:00", "dayMonthShort", "ru", SCHOOL_ZONE);
+// Среда, 9 декабря 2026, 10:00 по Москве.
+const NOW = new Date("2026-12-09T10:00:00+03:00");
+const MSK = SCHOOL_ZONE;
+const VLADIVOSTOK = fixedOffsetZone(600);
 
-test("studentRowRelativeDay: today, yesterday, N days ago by the calendar", () => {
-  const t = ru.students.row;
+const NO_FACTS: StudentRowDetailFacts = { nextLessonAt: null, homeworkDueAt: null, redCount: 0, lastActiveAt: null };
 
-  assert.equal(studentRowRelativeDay(new Date("2026-12-08T00:10:00+03:00"), NOW, "ru", t, SCHOOL_ZONE), t.today);
-  assert.equal(studentRowRelativeDay(new Date("2026-12-07T23:50:00+03:00"), NOW, "ru", t, SCHOOL_ZONE), t.yesterday);
-  assert.equal(studentRowRelativeDay(new Date("2026-12-03T12:00:00+03:00"), NOW, "ru", t, SCHOOL_ZONE), "5 дней назад");
-  assert.equal(studentRowRelativeDay(new Date("2026-12-07T12:00:00+03:00"), NOW, "en", en.students.row, SCHOOL_ZONE), "yesterday");
+test("describeNextLesson: сегодня, завтра или дата — по дням пользователя", () => {
+  assert.equal(describeNextLesson(new Date("2026-12-09T17:00:00+03:00"), NOW, "ru", MSK, ru.students.row), "занятие сегодня в 17:00");
+  assert.equal(describeNextLesson(new Date("2026-12-10T17:00:00+03:00"), NOW, "ru", MSK, ru.students.row), "занятие завтра в 17:00");
+  assert.equal(describeNextLesson(new Date("2026-12-12T11:00:00+03:00"), NOW, "ru", MSK, ru.students.row), "занятие 12 дек. в 11:00");
+  assert.equal(describeNextLesson(new Date("2026-12-10T17:00:00+03:00"), NOW, "en", MSK, en.students.row), "lesson tomorrow at 17:00");
+  // 23:30 по Москве 9-го — во Владивостоке уже 10-е: «завтра» считается в поясе пользователя.
+  assert.equal(
+    describeNextLesson(new Date("2026-12-09T23:30:00+03:00"), NOW, "ru", VLADIVOSTOK, ru.students.row),
+    "занятие завтра в 06:30"
+  );
 });
 
-test("studentRowDetails: no facts — no details; both facts in ru and en", () => {
-  const empty = studentRowDetails({ homeworkDueAt: null, lastActiveAt: null }, NOW, "ru", ru.students.row, SCHOOL_ZONE);
-  const facts = { homeworkDueAt: new Date("2026-12-10T20:00:00+03:00"), lastActiveAt: new Date("2026-12-07T18:00:00+03:00") };
-  assert.equal(empty, "");
-  assert.equal(studentRowDetails(facts, NOW, "ru", ru.students.row, SCHOOL_ZONE), `ДЗ до ${ruDate} · занимался вчера`);
-  assert.equal(studentRowDetails({ ...facts, homeworkDueAt: null }, NOW, "en", en.students.row, SCHOOL_ZONE), "active yesterday");
+test("earliestByStudent: самое раннее время каждого ученика, пустые пропускаются", () => {
+  const result = earliestByStudent([
+    { studentId: "a", at: new Date("2026-12-12T10:00:00Z") },
+    { studentId: "a", at: new Date("2026-12-10T10:00:00Z") },
+    { studentId: "b", at: null }
+  ]);
+
+  assert.deepEqual([...result.keys()], ["a"]);
+  assert.equal(result.get("a")?.toISOString(), "2026-12-10T10:00:00.000Z");
+});
+
+test("studentRowDetails: занятие, ДЗ, «не решено», активность", () => {
+  const a: StudentRowDetailFacts = {
+    nextLessonAt: new Date("2026-12-10T17:00:00+03:00"),
+    homeworkDueAt: new Date("2026-12-12T23:59:00+03:00"),
+    redCount: 2,
+    lastActiveAt: new Date("2026-12-08T12:00:00+03:00")
+  };
+  const b: StudentRowDetailFacts = { ...NO_FACTS, homeworkDueAt: new Date("2026-12-14T23:59:00+03:00") };
+
+  assert.equal(
+    studentRowDetails(a, "Илья Смирнов", NOW, "ru", ru.students.row, MSK),
+    "занятие завтра в 17:00 · ДЗ до 12 дек. · не решено: 2 · занимался вчера"
+  );
+  // Без отметок — срок ДЗ всё равно виден.
+  assert.equal(studentRowDetails(b, "Илья Смирнов", NOW, "ru", ru.students.row, MSK), "ДЗ до 14 дек.");
+  assert.equal(studentRowDetails(NO_FACTS, "Илья Смирнов", NOW, "ru", ru.students.row, MSK), "");
+});
+
+test("studentRowDetails: «занималась» у ученицы, без рода — если род не угадан", () => {
+  const facts: StudentRowDetailFacts = { ...NO_FACTS, lastActiveAt: new Date("2026-12-08T12:00:00+03:00") };
+  const details = (name: string) => studentRowDetails(facts, name, NOW, "ru", ru.students.row, MSK);
+
+  assert.equal(details("Алина Котова"), "занималась вчера");
+  assert.equal(details("Дарья Лебедева"), "занималась вчера");
+  assert.equal(details("Егор Баранов"), "занимался вчера");
+  assert.equal(details("Саша Ким"), "активность: вчера");
+  assert.equal(studentRowDetails(facts, "Алина Котова", NOW, "en", en.students.row, MSK), "active yesterday");
+});
+
+test("nearestOpenHomeworkDue: выполненное ДЗ срока не даёт, берётся ближайшее невыполненное", () => {
+  const due14 = new Date("2026-12-14T23:59:00+03:00");
+  const due17 = new Date("2026-12-17T23:59:00+03:00");
+  const result = nearestOpenHomeworkDue(
+    [
+      // Ученик a: ДЗ до 14-го решено целиком (зелёный и жёлтый), ДЗ до 17-го не начато.
+      { studentId: "a", deadlineAt: due14, numberIds: ["n1", "n2"] },
+      { studentId: "a", deadlineAt: due17, numberIds: ["n3"] },
+      // Ученик b: в ДЗ решён только один номер из двух — ДЗ ещё висит.
+      { studentId: "b", deadlineAt: due14, numberIds: ["n1", "n2"] },
+      // Ученик c: всё решено — срока нет.
+      { studentId: "c", deadlineAt: due14, numberIds: ["n1"] }
+    ],
+    new Set(["a:n1", "a:n2", "b:n1", "c:n1"])
+  );
+
+  assert.equal(result.get("a")?.getTime(), due17.getTime());
+  assert.equal(result.get("b")?.getTime(), due14.getTime());
+  assert.equal(result.has("c"), false);
+});
+
+// [MOBILE] cases: the phone caption (first part), the plural «N дней назад», ISO strings from a DTO.
+test("studentRowDetailParts: части по порядку, первая — подпись строки на телефоне", () => {
+  const facts: StudentRowDetailFacts = {
+    nextLessonAt: null,
+    homeworkDueAt: "2026-12-12T20:59:00.000Z",
+    redCount: 1,
+    lastActiveAt: "2026-12-04T12:00:00.000Z"
+  };
+  const parts = studentRowDetailParts(facts, "Илья Смирнов", NOW, "ru", ru.students.row, MSK);
+
+  assert.deepEqual(parts, ["ДЗ до 12 дек.", "не решено: 1", "занимался 5 дней назад"]);
+  assert.deepEqual(studentRowDetailParts(NO_FACTS, "Илья Смирнов", NOW, "ru", ru.students.row, MSK), []);
+});
+
+test("relativeDay: календарные дни пользователя, а не 24 часа", () => {
+  const t = ru.students.row;
+
+  assert.equal(relativeDay(new Date("2026-12-09T00:10:00+03:00"), NOW, "ru", MSK, t), t.today);
+  assert.equal(relativeDay(new Date("2026-12-08T23:50:00+03:00"), NOW, "ru", MSK, t), t.yesterday);
+  assert.equal(relativeDay(new Date("2026-12-07T12:00:00+03:00"), NOW, "en", MSK, en.students.row), "2 days ago");
 });

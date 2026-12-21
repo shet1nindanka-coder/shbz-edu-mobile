@@ -23,6 +23,7 @@ import {
   zonedParts,
   zonedWallClock,
   zonedYear,
+  zoneOffsetLabel,
   type DisplayZone
 } from "@/domain/time-zone";
 
@@ -82,8 +83,8 @@ describe("time-zone (site cases)", () => {
     assert.equal(formatDateTime(instant, "ru", YEKATERINBURG), "02.12.2026, 02:30");
     assert.equal(formatDateTime(instant, "ru", NEW_YORK), "01.12.2026, 16:30");
     assert.equal(formatDateTime(instant, "en", NEW_YORK), "01/12/2026, 16:30");
-    assert.equal(formatDate(instant, "ru", NEW_YORK), "01 декабря 2026 г.");
-    assert.equal(formatDate(instant, "ru", TOKYO), "02 декабря 2026 г.");
+    assert.equal(formatDate(instant, "ru", NEW_YORK), "1 декабря 2026 г.");
+    assert.equal(formatDate(instant, "ru", TOKYO), "2 декабря 2026 г.");
     assert.equal(formatShortDate(instant, "ru", TOKYO), "2 декабря 2026");
   });
 });
@@ -134,5 +135,20 @@ describe("time-zone (mobile helpers)", () => {
   it("calendarDaysBetweenZoned counts calendar days, not 24-hour spans", () => {
     assert.equal(calendarDaysBetweenZoned("2026-12-01T20:50:00.000Z", "2026-12-01T21:10:00.000Z", MOSCOW), 1);
     assert.equal(calendarDaysBetweenZoned("2026-12-01T20:50:00.000Z", "2026-12-01T21:10:00.000Z", UTC), 0);
+  });
+
+  it("zoneOffsetLabel: the offset part of the site's timeZoneLabel («GMT+3», «GMT+5:30», «GMT+0»)", () => {
+    const winter = Date.parse("2026-12-09T10:00:00Z");
+    const summer = Date.parse("2026-07-09T10:00:00Z");
+
+    assert.equal(zoneOffsetLabel(MOSCOW, winter), "GMT+3");
+    assert.equal(zoneOffsetLabel(UTC, winter), "GMT+0");
+    assert.equal(zoneOffsetLabel(fixedOffsetZone(330), winter), "GMT+5:30");
+    assert.equal(zoneOffsetLabel(fixedOffsetZone(-210), winter), "GMT-3:30");
+    assert.equal(zoneOffsetLabel(fixedOffsetZone(345), winter), "GMT+5:45");
+    // DST is read at the given instant.
+    assert.equal(zoneOffsetLabel(NEW_YORK, winter), "GMT-5");
+    assert.equal(zoneOffsetLabel(NEW_YORK, summer), "GMT-4");
+    assert.equal(zoneOffsetLabel(SCHOOL_ZONE), "GMT+3");
   });
 });

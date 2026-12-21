@@ -9,6 +9,7 @@ import type {
   ProgressDecisionReason,
   ProgressEventContext,
   ProgressSource,
+  UserRole,
 } from "@/api/types";
 import { HOUR_MS } from "@/domain/moscow-time";
 
@@ -26,14 +27,15 @@ export function addProgress(b: FixtureBuilder): void {
   markAll(b, USER.ilya, [
     ["112", "GREEN", -20, 19, 30],
     ["113", "YELLOW", -19, 18, 1],
-    ["121", "GREEN", -1, 17],
+    // 121 (in the active hw_ilya_soon) and 010205 closed with mistakes this week: «решено N · с ошибками 2» (93-sync-student F2).
+    ["121", "YELLOW", -1, 17],
     ["127", "YELLOW", -7, 16],
     ["130", "RED", -6, 16],
     ["204", "GREEN", -12, 17],
     ["215", "YELLOW", -10, 17],
     ["301", "YELLOW", -9, 17],
     ["010204", "GREEN", -3],
-    ["010205", "GREEN", -2, 17],
+    ["010205", "YELLOW", -2, 17],
     ["010206", "GREEN", -1],
     ["010209", "RED", -2, 19, 30],
     ["401", "GREEN", -40, 17],
@@ -56,6 +58,9 @@ export function addProgress(b: FixtureBuilder): void {
   // Status null with a note.
   b.note(USER.ilya, "120", "Спросить на занятии про проверку корня.", b.at(-3, 20));
   for (const label of ["211", "218", "220", "302", "305", "010208", "010210"]) b.unmark(USER.ilya, label);
+  // The row of 118 was written by the first mark, 60 days ago — before the mock database switched the progress history
+  // on (`t0 − 56 d`): the history sheet says earlier changes may be missing (93-sync-teacher-students §3.4 rule 8).
+  b.backdateStatus(USER.ilya, "118", b.at(-60, 17, 5));
 
   // ── Мария: every assigned number is closed; last change −2 d → streak 0, best 4 (−12 … −9).
   markAll(b, USER.maria, [
@@ -117,18 +122,63 @@ export function addProgress(b: FixtureBuilder): void {
   // ── Даша: three coloured rows (two from her past lesson).
   markAll(b, USER.dasha, [["127", "RED", -3, 17]]);
 
-  // ── Софья (Igor's student): one GREEN on each of the days −3, −2, −1, nothing today → streak 3, solvedToday 0.
-  markAll(b, USER.sofia, [
-    ["301", "GREEN", -3],
-    ["302", "GREEN", -2],
-    ["305", "GREEN", -1],
-  ]);
-  markAll(b, USER.egor, [
-    ["112", "GREEN", -20],
-    ["113", "RED", -18],
-  ]);
+  // Софья and Егор (Igor's students) are marked with their events in `addActivityHistory`.
 
   addIlya118History(b);
+  addActivityHistory(b);
+}
+
+type Actor = { id: string; name: string; role: UserRole };
+
+const ANNA: Actor = { id: USER.anna, name: "Анна Петрова", role: "TEACHER" };
+const IGOR: Actor = { id: USER.igor, name: "Игорь Соколов", role: "TEACHER" };
+
+/**
+ * Progress events behind the last activity of the 93 sync (row «занимался / занималась / активность …», statistics
+ * activity and risk): the teacher's marks of Софья, Егор, Саша and Захар, and the non-writing verdicts of Мария's
+ * check yesterday. Marks written here are mirrored onto the status rows like any other.
+ */
+function addActivityHistory(b: FixtureBuilder): void {
+  const teacherMark = (studentId: string, label: string, status: HomeworkNumberStatus, at: IsoDateTime, actor: Actor = IGOR) => {
+    const previous = b.statusOf(studentId, label);
+    b.mark(studentId, label, status, at);
+    b.progressEvent({ studentId, label, at, source: "teacher", previous, requested: status, status, decision: "changed", actor });
+  };
+  // Софья: one GREEN on each of the days −3, −2, −1, nothing today → streak 3, solvedToday 0.
+  teacherMark(USER.sofia, "301", "GREEN", b.at(-3, 18));
+  teacherMark(USER.sofia, "302", "GREEN", b.at(-2, 18));
+  teacherMark(USER.sofia, "305", "GREEN", b.at(-1, 18));
+  // Егор: last active 18 days ago → «без активности» of the risk list (warn).
+  teacherMark(USER.egor, "112", "GREEN", b.at(-20, 18));
+  teacherMark(USER.egor, "113", "RED", b.at(-18, 18));
+
+  // Саша: Игорь marked the solved homework this morning (checked without photos); the lesson's three RED follow later.
+  teacherMark(USER.sasha, "204", "GREEN", b.earlierToday(3 * HOUR_MS));
+  teacherMark(USER.sasha, "207", "YELLOW", b.earlierToday(3 * HOUR_MS - 2 * 60_000));
+
+  // Захар: his last marks are 75 days old (gone).
+  teacherMark(USER.zakhar, "517", "GREEN", b.at(-75, 18), ANNA);
+  teacherMark(USER.zakhar, "518", "YELLOW", b.at(-75, 18, 5), ANNA);
+  teacherMark(USER.zakhar, "519", "RED", b.at(-74, 18), ANNA);
+
+  // Мария: yesterday's re-check of hw_maria_done3 confirmed everything; a CORRECT verdict asks for YELLOW, which
+  // never lowers a GREEN and keeps a YELLOW — no status moves, but she «занималась вчера».
+  const checkStartedAt = b.at(-1, 18);
+  const verdictAt = b.plusMinutes(checkStartedAt, 0.15);
+  for (const label of ["204", "207", "211", "215"]) {
+    const status = b.statusOf(USER.maria, label);
+    b.progressEvent({
+      studentId: USER.maria,
+      label,
+      at: verdictAt,
+      source: "homework_check",
+      previous: status,
+      requested: "YELLOW",
+      status,
+      decision: status === "YELLOW" ? "unchanged" : "downgrade_blocked",
+      context: { assignmentId: "hw_maria_done3", checkId: "chk_maria_done3_2", verdict: "CORRECT", checkStartedAt },
+    });
+  }
 }
 
 type EventSpec = {

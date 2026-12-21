@@ -78,12 +78,30 @@ export function deleteLessonParticipant(store: MockStore, participantId: string)
   store.participants.delete(participantId);
 }
 
-/** Deletes a lesson or a homework draft with its participants, co-leaders and join requests. Issued homeworks of a draft stay. */
+/**
+ * Deletes the whiteboard of a lesson: the board row and every item, soft-deleted ones included. Only the rows —
+ * closing the board's streams is `ctx.board.forget` (which calls this).
+ */
+export function deleteBoard(store: MockStore, lessonId: string): void {
+  for (const item of store.boardItems.by("lessonId", lessonId)) store.boardItems.delete(item.id);
+  store.boards.delete(lessonId);
+}
+
+/**
+ * Deletes a lesson or a homework draft with its participants, co-leaders, join requests and whiteboard rows.
+ * Issued homeworks of a draft stay.
+ */
 export function deleteLesson(store: MockStore, lessonId: string): void {
   for (const participant of store.participants.by("lessonId", lessonId)) deleteLessonParticipant(store, participant.id);
   for (const row of store.coTeachers.by("lessonId", lessonId)) store.coTeachers.delete(row.id);
   for (const row of store.joinRequests.by("lessonId", lessonId)) store.joinRequests.delete(row.id);
+  deleteBoard(store, lessonId);
   store.lessons.delete(lessonId);
+}
+
+/** The site's `onDelete: SetNull` of `LessonBoardItem.authorId`: the items of a deleted user stay on the boards. */
+function detachBoardAuthor(store: MockStore, userId: string): void {
+  for (const item of store.boardItems.by("authorId", userId)) store.boardItems.update(item.id, { authorId: null });
 }
 
 /** Deletes every session of a user (password reset by staff, account deletion). */
@@ -96,7 +114,8 @@ export function deleteUserSessions(store: MockStore, userId: string): number {
 /**
  * Deletes a student with everything that belongs to them: statuses, progress events, notifications,
  * profile, homework assignments (numbers, photos, checks), lesson participations (items, submissions),
- * parent-call rows, favorite marks, join requests, sessions and limiter buckets keyed by the user.
+ * parent-call rows, favorite marks, join requests, sessions and limiter buckets keyed by the user. Their
+ * whiteboard items stay, without an author.
  */
 export function deleteStudent(store: MockStore, studentId: string): void {
   for (const row of store.favorites.by("studentId", studentId)) store.favorites.delete(row.id);
@@ -109,6 +128,7 @@ export function deleteStudent(store: MockStore, studentId: string): void {
   for (const assignment of store.homeworks.by("studentId", studentId)) deleteHomeworkAssignment(store, assignment.id);
   for (const participant of store.participants.by("studentId", studentId)) deleteLessonParticipant(store, participant.id);
   for (const call of store.parentCalls.by("studentId", studentId)) store.parentCalls.delete(call.id);
+  detachBoardAuthor(store, studentId);
   deleteUserSessions(store, studentId);
   store.limiterBuckets.deleteWhere((bucket) => bucket.identifier === studentId);
   store.users.delete(studentId);
@@ -119,8 +139,8 @@ export function deleteStudent(store: MockStore, studentId: string): void {
  * co-leaders passes to the earliest co-leader (`createdAt` asc, then `teacherId` asc), whose co-teacher row is
  * removed; (2) their remaining lessons / drafts keep living with `teacherId = null`; (3) files they uploaded pass to
  * `heirId` (the acting developer); (4) sessions, favorites and co-teacher rows go, `ParentCallLog.teacherId` and
- * `HomeworkAssignment.issuedById` → null. Nobody inherits students (students are shared). Returns the number of
- * lessons left without a leader (`releasedLessons`).
+ * `HomeworkAssignment.issuedById` → null, whiteboard items lose their author. Nobody inherits students (students
+ * are shared). Returns the number of lessons left without a leader (`releasedLessons`).
  */
 export function deleteTeacher(store: MockStore, teacherId: string, heirId: string, now: string): number {
   let releasedLessons = 0;
@@ -143,6 +163,7 @@ export function deleteTeacher(store: MockStore, teacherId: string, heirId: strin
   for (const call of store.parentCalls.by("teacherId", teacherId)) store.parentCalls.update(call.id, { teacherId: null });
   for (const row of store.homeworks.by("issuedById", teacherId)) store.homeworks.update(row.id, { issuedById: null, updatedAt: now });
   for (const row of store.notifications.by("userId", teacherId)) store.notifications.delete(row.id);
+  detachBoardAuthor(store, teacherId);
   deleteUserSessions(store, teacherId);
   store.limiterBuckets.deleteWhere((bucket) => bucket.identifier === teacherId);
   store.users.delete(teacherId);

@@ -1,5 +1,5 @@
 // Pure decisions of the developer panel (src/screens/developer/panel/logic.ts; 91-sync-developer C4–C6): the
-// header chips, the «Сейчас» / «Платформа» blocks, the four real AI budgets, the action list and the broadcast form.
+// «Сейчас» / «Платформа» blocks, the four real AI budgets, the action list and the broadcast form.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -13,13 +13,10 @@ import { getDictionary } from "@/i18n/get-dictionary";
 import { createTestMock } from "@/mock/testing";
 import {
   PANEL_ACTION_ROWS,
-  STORAGE_WARN_BYTES,
   broadcastRequest,
   budgetRows,
-  busiestBudget,
   canSubmitBroadcast,
   filterRecipients,
-  panelChips,
   pickedStudents,
   shortDateTime,
   statSections,
@@ -79,37 +76,6 @@ test("budgetRows: the four counters with their own state, in the server's order;
   assert.deepEqual(budgetRows(undefined), []);
   // A refused attempt is counted too: the counter may exceed the limit.
   assert.equal(budgetRows([budget("homeworkChecks", 305)])[0]?.percent, 100);
-});
-
-test("busiestBudget: the highest share, the first one on a tie", () => {
-  assert.equal(busiestBudget(budgetRows([budget("homeworkChecks", 3), budget("plans", 3, 10), budget("portraits", 3, 10)]))?.key, "plans");
-  assert.equal(busiestBudget([]), null);
-});
-
-test("panelChips: queue green, the busiest budget yellow from 80 %, stale only when present, storage above 512 MiB", () => {
-  const calm = panelChips(stats(), budgetRows([budget("homeworkChecks", 30), budget("plans", 1, 15)]), ru, "ru");
-  assert.deepEqual(
-    calm.map((chip) => [chip.key, chip.tone, chip.label]),
-    [
-      ["queue", "green", "Очередь: 2"],
-      ["budget", "green", "Проверки ДЗ: 30 / 300"],
-      ["storage", "muted", "Хранилище: 12.0 МБ"],
-    ],
-  );
-  const busy = panelChips(stats({ staleChecks: 2 }), budgetRows([budget("homeworkChecks", 30), budget("plans", 12, 15)]), en, "en");
-  assert.deepEqual(
-    busy.map((chip) => [chip.key, chip.tone]),
-    [
-      ["queue", "green"],
-      ["budget", "yellow"],
-      ["stale", "yellow"],
-      ["storage", "muted"],
-    ],
-  );
-  assert.equal(busy[1]?.label, `${en.status.budgets.plans.label}: 12 / 15`);
-  assert.equal(panelChips(stats({ filesSizeBytes: STORAGE_WARN_BYTES }), [], ru, "ru").at(-1)?.tone, "muted");
-  assert.equal(panelChips(stats({ filesSizeBytes: STORAGE_WARN_BYTES + 1 }), [], ru, "ru").at(-1)?.tone, "yellow");
-  assert.equal(panelChips(stats(), [], ru, "ru").length, 2);
 });
 
 test("statSections: «Сейчас» and «Платформа» in the site's order with its notes", () => {
@@ -238,7 +204,6 @@ test("against the mock: a blank title and an empty selection are refused by the 
     rows.map((row) => row.key),
     ["homeworkChecks", "lessonChecks", "plans", "portraits"],
   );
-  assert.ok(panelChips(panel.stats, rows, ru, "ru").length >= 3);
   const sections = statSections(panel.stats, ru, "ru", MOSCOW);
   assert.equal(sections.now.length + sections.platform.length, 10);
 });

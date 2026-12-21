@@ -4,6 +4,7 @@ import { makeStyles } from '@/theme';
 
 import { Skeleton } from './skeleton';
 import { Spinner } from './spinner';
+import { markNoEnter } from './internal/no-enter';
 
 export type LoadingStateProps = {
   /**
@@ -92,3 +93,6 @@ const useStyles = makeStyles((t) => ({
   rowTexts: { flex: 1, gap: 8 },
   spinner: { alignItems: 'center', justifyContent: 'center', paddingVertical: 32 },
 }));
+
+// A skeleton stays out of the page entrance: the entrance plays when the content arrives (`.ui-no-enter`).
+markNoEnter(LoadingState);

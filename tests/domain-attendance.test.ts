@@ -8,7 +8,9 @@ import {
   decideEndOfLessonAttendance,
   formatAttendanceSummary,
   nextAttendance,
-  summarizeAttendance
+  summarizeAttendance,
+  acceptServerAttendance,
+  ATTENDANCE_SYNC_GRACE_MS
 } from "@/domain/attendance";
 import { getDictionary } from "@/i18n/get-dictionary";
 
@@ -48,4 +50,17 @@ test("decideEndOfLessonAttendance: только для неотмеченных;
   assert.equal(decideEndOfLessonAttendance({ current: "UNKNOWN", hadActivity: false }), "ABSENT");
   assert.equal(decideEndOfLessonAttendance({ current: "EXCUSED", hadActivity: false }), null);
   assert.equal(decideEndOfLessonAttendance({ current: "LATE", hadActivity: true }), null);
+});
+
+test("acceptServerAttendance: старое обновление доски не затирает только что поставленную отметку", () => {
+  const pending = { value: "ABSENT" as const, since: 1_000 };
+
+  // Нет своей правки — страница с сервера главнее (автоотметка «был»).
+  assert.equal(acceptServerAttendance("PRESENT", null, 1_000), true);
+  // Обновление собрано до нажатия и несёт прошлую отметку — не принимаем.
+  assert.equal(acceptServerAttendance("LATE", pending, 2_500), false);
+  // Сервер догнал: та же отметка — подтверждение.
+  assert.equal(acceptServerAttendance("ABSENT", pending, 2_500), true);
+  // Своя правка давно не подтверждается — дальше верим серверу.
+  assert.equal(acceptServerAttendance("LATE", pending, 1_000 + ATTENDANCE_SYNC_GRACE_MS), true);
 });

@@ -1,14 +1,13 @@
 // Ported 1:1 from the site (lib/developer-stats.ts) — only the imports differ. Re-port instead of hand-editing;
 // anything the app changes on purpose is marked [MOBILE]:
 // - `formatRubAmount` groups digits by hand instead of `Intl.NumberFormat` (same strings for ru-RU / en-GB).
-import { deriveLessonStatus, deriveScheduledLessonStatus } from "./lesson-status";
-import { numberLevel } from "./number-level";
+import { deriveLessonStatus } from "./lesson-status";
 
 /*
- * Чистые подсчёты для панели разработчика и его статистики: бюджеты ИИ, расход по видам
- * задач, занятия по ведущим, занятия за период, номера банка по уровням. Данные читает
+ * Чистые подсчёты для панели разработчика: бюджеты ИИ, расход по видам задач (его одной строкой
+ * показывает и статистика), уроки, открытые прямо сейчас. Данные читает
  * lib/developer-stats-data.ts; здесь только правила — без базы и сети (тесты
- * tests/developer-stats.test.ts).
+ * tests/developer-stats.test.ts). Правила статистики — lib/platform-statistics.ts.
  */
 
 /* ── Дневные бюджеты ИИ ─────────────────────────────────────────────────── */
@@ -32,19 +31,6 @@ export function aiBudgetPercent(used: number, limit: number) {
   }
 
   return Math.min(100, Math.round((used / limit) * 100));
-}
-
-/** Самый загруженный кошелёк — его показывает чип в шапке панели. */
-export function mostLoadedAiBudget(budgets: readonly AiBudgetUsage[]): AiBudgetUsage | null {
-  let worst: AiBudgetUsage | null = null;
-
-  for (const budget of budgets) {
-    if (!worst || aiBudgetPercent(budget.used, budget.limit) > aiBudgetPercent(worst.used, worst.limit)) {
-      worst = budget;
-    }
-  }
-
-  return worst;
 }
 
 /** Сумма в рублях для счётчиков: до 100 ₽ — с копейками, дальше — целыми с разделителем разрядов. */
@@ -96,6 +82,13 @@ export const AI_USAGE_KINDS: AiUsageKind[] = [
  * отсев — вспомогательный вызов того же подбора: его деньги идут в тот же вид, а запуском он
  * не считается, иначе один подбор считался бы дважды.
  */
+/**
+ * Записи ИИ без вызова модели: отказ по бюджету или очереди (ai.refused), подбор без результата
+ * (ai.plan_failed). Они в категории AI, чтобы раздел «ИИ» журнала показывал всё про ИИ, но в
+ * расход и число запусков не входят — запросы к ним добавляют where без этого префикса.
+ */
+export const AI_NON_RUN_ACTION_PREFIX = "ai.";
+
 const AI_ACTIONS: Record<string, { kind: AiUsageKind; run: boolean }> = {
   "solution.check": { kind: "homeworkChecks", run: true },
   "lesson_item.check": { kind: "lessonChecks", run: true },
@@ -150,151 +143,14 @@ export function summarizeAiUsage(rows: readonly AiUsageRow[]): AiUsageSummary {
 
 /* ── Занятия ─────────────────────────────────────────────────────────────── */
 
-export type StatsLesson = {
-  teacherId: string | null;
-  coTeacherIds: readonly string[];
-  isOpen: boolean;
+type LiveLessonInput = {
   startsAt: Date | string | null;
   durationMinutes: number;
   status: string;
   finishedAt?: Date | string | null;
 };
 
-export type LeaderLessonCounts = { total: number; finished: number; open: number };
-
-/**
- * Занятия по ведущим. Занятие идёт в зачёт каждому ведущему — основному и соведущим.
- * «Проведено» считается по расписанию (время урока вышло или учитель завершил его раньше),
- * а не по метке FINISHED в базе: её ставит ленивое закрытие итогов и только в окне 48 часов,
- * поэтому по ней проведённые уроки оставались «запланированными».
- * `withoutLeader` — занятия, у которых нет ни одного ведущего из `knownLeaderIds`.
- */
-export function countLessonsByLeader(
-  lessons: readonly StatsLesson[],
-  knownLeaderIds: ReadonlySet<string>,
-  now: number
-): { byLeader: Map<string, LeaderLessonCounts>; withoutLeader: number } {
-  const byLeader = new Map<string, LeaderLessonCounts>();
-  let withoutLeader = 0;
-
-  for (const lesson of lessons) {
-    const leaders = new Set(
-      [...(lesson.teacherId ? [lesson.teacherId] : []), ...lesson.coTeacherIds].filter((id) => knownLeaderIds.has(id))
-    );
-
-    if (leaders.size === 0) {
-      withoutLeader += 1;
-      continue;
-    }
-
-    const finished = deriveScheduledLessonStatus(lesson, now) === "FINISHED";
-
-    for (const leaderId of leaders) {
-      const counts = byLeader.get(leaderId) ?? { total: 0, finished: 0, open: 0 };
-
-      counts.total += 1;
-      counts.finished += finished ? 1 : 0;
-      counts.open += lesson.isOpen ? 1 : 0;
-      byLeader.set(leaderId, counts);
-    }
-  }
-
-  return { byLeader, withoutLeader };
-}
-
 /** Сколько уроков открыто для работы прямо сейчас (с запасом до начала и после конца). */
-export function countLiveLessons(lessons: readonly Omit<StatsLesson, "teacherId" | "coTeacherIds" | "isOpen">[], now: number) {
+export function countLiveLessons(lessons: readonly LiveLessonInput[], now: number) {
   return lessons.filter((lesson) => lesson.startsAt !== null && deriveLessonStatus(lesson, now) === "ACTIVE").length;
-}
-
-export type LessonActivity = {
-  /** Занятия периода, время которых уже вышло. */
-  held: number;
-  heldOpen: number;
-  attendance: {
-    /** Был и опоздал вместе. */
-    attended: number;
-    late: number;
-    absent: number;
-    excused: number;
-    /** Доля пришедших среди тех, кто мог прийти; null — отметок нет. */
-    percent: number | null;
-  };
-  items: {
-    /** Номера с итогом урока. */
-    total: number;
-    solved: number;
-    partial: number;
-    notSolved: number;
-    skipped: number;
-    /** Доля решённых (в том числе после ошибок) среди номеров, до которых дошли; null — считать не из чего. */
-    solvedPercent: number | null;
-  };
-};
-
-/** Сводка занятий за период из счётчиков базы: проведено, посещаемость, итоги номеров. */
-export function summarizeLessonActivity(input: {
-  lessons: readonly Omit<StatsLesson, "teacherId" | "coTeacherIds">[];
-  attendance: readonly { attendance: string; count: number }[];
-  results: readonly { result: string | null; count: number }[];
-  now: number;
-}): LessonActivity {
-  const heldLessons = input.lessons.filter((lesson) => deriveScheduledLessonStatus(lesson, input.now) === "FINISHED");
-  const attendanceCount = (value: string) =>
-    input.attendance.reduce((sum, row) => sum + (row.attendance === value ? row.count : 0), 0);
-  const resultCount = (value: string) => input.results.reduce((sum, row) => sum + (row.result === value ? row.count : 0), 0);
-
-  const late = attendanceCount("LATE");
-  const attended = attendanceCount("PRESENT") + late;
-  const absent = attendanceCount("ABSENT");
-  const excused = attendanceCount("EXCUSED");
-  const solved = resultCount("SOLVED");
-  const partial = resultCount("PARTIAL");
-  const notSolved = resultCount("NOT_SOLVED");
-  const skipped = resultCount("SKIPPED");
-  const reached = solved + partial + notSolved;
-
-  return {
-    held: heldLessons.length,
-    heldOpen: heldLessons.filter((lesson) => lesson.isOpen).length,
-    attendance: {
-      attended,
-      late,
-      absent,
-      excused,
-      // Уважительная причина долю не портит — как в отчёте ученика (lib/attendance.ts).
-      percent: attended + absent > 0 ? Math.round((attended / (attended + absent)) * 100) : null
-    },
-    items: {
-      total: reached + skipped,
-      solved,
-      partial,
-      notSolved,
-      skipped,
-      solvedPercent: reached > 0 ? Math.round(((solved + partial) / reached) * 100) : null
-    }
-  };
-}
-
-/* ── Банк номеров ────────────────────────────────────────────────────────── */
-
-/** Номера банка по уровням сложности; `other` — код не шестизначный, уровень не определить. */
-export function countNumbersByLevel(numbers: readonly string[]): { levels: { level: number; count: number }[]; other: number } {
-  const counts = new Map<number, number>();
-  let other = 0;
-
-  for (const number of numbers) {
-    const level = numberLevel(number);
-
-    if (level === null) {
-      other += 1;
-    } else {
-      counts.set(level, (counts.get(level) ?? 0) + 1);
-    }
-  }
-
-  return {
-    levels: [...counts].map(([level, count]) => ({ level, count })).sort((left, right) => left.level - right.level),
-    other
-  };
 }

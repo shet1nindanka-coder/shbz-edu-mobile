@@ -108,6 +108,12 @@ export type StudentHomeworkDeadlineInput = {
   deadlineAt: Date | string | null;
   totalNumbers: number;
   solvedCount: number;
+  /**
+   * Сколько номеров «с ошибками». «Выполнено» — верно или с ошибками (решение владельца 09.12.2026),
+   * поэтому выполненное ДЗ называет и их число: иначе «ДЗ выполнено полностью» спорило с «Моим
+   * прогрессом», где эти номера — «с ошибками» (QA 10.12.2026). Нет в старом кэше — 0.
+   */
+  mistakesCount?: number;
 };
 
 export function mapStudentHomeworksToDeadlineItems(
@@ -137,6 +143,7 @@ export function mapStudentHomeworksToDeadlineItems(
           deadlineAt,
           totalNumbers: assignment.totalNumbers,
           solvedNumbers: assignment.solvedCount,
+          mistakesNumbers: Math.min(assignment.mistakesCount ?? 0, assignment.solvedCount),
           status
         }
       ];

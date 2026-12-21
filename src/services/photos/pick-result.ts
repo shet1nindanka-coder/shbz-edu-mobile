@@ -25,4 +25,16 @@ export type PickResult<T> =
 export type PickOptions = {
   /** Language of validation messages. Default Russian, like the domain validators. */
   locale?: Locale;
+  /**
+   * Longest side of the re-encoded photo, px. Default `PHOTO_MAX_SIDE` (2560, solution photos); the lesson
+   * board passes 1600 (the site's `WHITEBOARD_IMAGE_MAX_SIDE`; 94 R20).
+   */
+  maxSide?: number;
+  /** JPEG quality, 0 – 1. Default `PHOTO_JPEG_QUALITY` (0.88); the board passes 0.85. */
+  jpegQuality?: number;
+  /**
+   * Draw the photo over white before the JPEG is written (the board's canvas does): a PNG with transparency
+   * would otherwise turn black. Default false.
+   */
+  flattenOnWhite?: boolean;
 };

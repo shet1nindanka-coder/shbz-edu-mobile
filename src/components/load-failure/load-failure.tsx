@@ -4,7 +4,7 @@ import type { StyleProp, ViewStyle } from 'react-native';
 import { errorText, retryAfterOf } from '@/api/errors';
 import { useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
-import { ErrorState } from '@/ui';
+import { ErrorState, markNoEnter } from '@/ui';
 
 import { useWaitClock, useWaitText } from '../retry-wait';
 
@@ -78,3 +78,6 @@ export function LoadFailure(props: LoadFailureProps) {
     />
   );
 }
+
+// A failed load stays out of the page entrance, like a skeleton: the entrance plays when the content arrives.
+markNoEnter(LoadFailure);

@@ -42,6 +42,70 @@ export function buildMonthWeeks(year: number, monthIndex: number): (number | nul
   return weeks;
 }
 
+/**
+ * Клавиатура сетки месяца (решение владельца 09.12.2026, образец — date picker WAI-ARIA): в сетку
+ * попадают одним Tab, по дням ходят стрелками (←/→ — день, ↑/↓ — неделя), Home/End — начало и
+ * конец недели (понедельник — воскресенье), PageUp/PageDown — тот же день соседнего месяца (31-е
+ * в коротком месяце становится последним днём). Возвращает ключ нового дня или null — клавиша
+ * не наша.
+ */
+export function calendarKeyTarget(dayKey: string, key: string): string | null {
+  const [year, month, day] = dayKey.split("-").map(Number);
+
+  if (!year || !month || !day) {
+    return null;
+  }
+
+  const date = new Date(year, month - 1, day);
+  const weekday = (date.getDay() + 6) % 7;
+  const shiftDays = (delta: number) => {
+    const next = new Date(year, month - 1, day + delta);
+
+    return dayKeyOf(next.getFullYear(), next.getMonth(), next.getDate());
+  };
+  const shiftMonth = (delta: number) => {
+    const first = new Date(year, month - 1 + delta, 1);
+    const daysInMonth = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+
+    return dayKeyOf(first.getFullYear(), first.getMonth(), Math.min(day, daysInMonth));
+  };
+
+  switch (key) {
+    case "ArrowLeft":
+      return shiftDays(-1);
+    case "ArrowRight":
+      return shiftDays(1);
+    case "ArrowUp":
+      return shiftDays(-7);
+    case "ArrowDown":
+      return shiftDays(7);
+    case "Home":
+      return shiftDays(-weekday);
+    case "End":
+      return shiftDays(6 - weekday);
+    case "PageUp":
+      return shiftMonth(-1);
+    case "PageDown":
+      return shiftMonth(1);
+    default:
+      return null;
+  }
+}
+
+/**
+ * Списки под календарём без занятий выбранного дня (решение владельца 09.12.2026): они уже
+ * открыты в панели дня, второй раз их не показываем. `hidden` — сколько убрано.
+ */
+export function withoutSelectedDay<T extends { startsAt: Date | string }>(
+  lessons: readonly T[],
+  selectedKey: string,
+  zone: DisplayZone
+): { rest: T[]; hidden: number } {
+  const rest = lessons.filter((lesson) => zonedDayKey(new Date(lesson.startsAt), zone) !== selectedKey);
+
+  return { rest, hidden: lessons.length - rest.length };
+}
+
 /** Ближайший день с событиями не раньше `fromKey`; null — впереди ничего нет. */
 export function nearestDayKey(dayKeys: Iterable<string>, fromKey: string): string | null {
   let nearest: string | null = null;
@@ -136,6 +200,97 @@ export function pickNextLesson<T extends TimedLesson>(lessons: readonly T[], now
     candidates[0] ??
     null
   );
+}
+
+/**
+ * Ближайший момент, когда расписание меняется само, без события сервера: начало занятия по
+ * расписанию («Записаться» → «Попроситься», «Отказаться» пропадает) или его конец («Идёт» →
+ * «Прошло»). Страница расписания перерисовывается к этому моменту (LessonStartWatcher), иначе
+ * ученица жала «Записаться» на уже начавшееся занятие и получала отказ сервера (QA 10.12.2026).
+ * null — впереди ничего не меняется.
+ */
+export function nextScheduleChangeAt(
+  lessons: readonly Pick<TimedLesson, "startsAt" | "durationMinutes" | "status">[],
+  now: number
+): string | null {
+  let next: number | null = null;
+
+  for (const lesson of lessons) {
+    if (lesson.status === "FINISHED") {
+      continue;
+    }
+
+    const start = new Date(lesson.startsAt).getTime();
+
+    if (!Number.isFinite(start)) {
+      continue;
+    }
+
+    const end = start + Math.max(0, lesson.durationMinutes) * 60_000;
+    const moment = start > now ? start : end > now ? end : null;
+
+    if (moment !== null && (next === null || moment < next)) {
+      next = moment;
+    }
+  }
+
+  return next === null ? null : new Date(next).toISOString();
+}
+
+/** Второе занятие на главной ученика — если оно меньше чем через неделю (QA 09.12.2026). */
+export const FOLLOWING_LESSON_WINDOW_MS = 7 * 24 * 60 * 60_000;
+
+/**
+ * Занятие после «Следующего»: ближайшее ещё не открывшееся, кроме уже показанного, и не дальше
+ * недели от «сейчас». Без него — null: далёкое второе занятие главной не нужно, оно есть в расписании.
+ */
+export function pickFollowingLesson<T extends TimedLesson & { id: string }>(
+  lessons: readonly T[],
+  next: T | null,
+  now: number
+): T | null {
+  if (!next) {
+    return null;
+  }
+
+  const nextStart = new Date(next.startsAt).getTime();
+
+  return (
+    lessons
+      .filter((lesson) => {
+        const start = new Date(lesson.startsAt).getTime();
+
+        return (
+          lesson.id !== next.id &&
+          start >= nextStart &&
+          start - now < FOLLOWING_LESSON_WINDOW_MS &&
+          lessonPhase(lesson, now) === "upcoming"
+        );
+      })
+      .sort((left, right) => new Date(left.startsAt).getTime() - new Date(right.startsAt).getTime())[0] ?? null
+  );
+}
+
+/**
+ * Темы предстоящего занятия для ученика (QA 09.12.2026): тема, записанная в самом уроке, и темы
+ * номеров его набора — без повторов, в порядке набора. Номера до начала ученику не показываются,
+ * только названия тем.
+ */
+export function lessonTopicTitles(
+  lessonTopic: { id: string; title: string } | null,
+  itemTopics: readonly { id: string; title: string }[]
+): string[] {
+  const seen = new Set<string>();
+  const titles: string[] = [];
+
+  for (const topic of [...(lessonTopic ? [lessonTopic] : []), ...itemTopics]) {
+    if (!seen.has(topic.id)) {
+      seen.add(topic.id);
+      titles.push(topic.title);
+    }
+  }
+
+  return titles;
 }
 
 /** Сколько осталось до момента: дни, часы и минуты, округление минут вверх. */

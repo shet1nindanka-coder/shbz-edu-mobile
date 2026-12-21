@@ -24,6 +24,17 @@ export type ForcedError = "sessionExpired" | "unauthorized" | "notFound" | "rate
 /** Generation-time plan errors that can be forced for the next generated participant. */
 export type ForcedPlanOutcome = Exclude<PlanErrorCode, "budgetExhausted" | "queueFull">;
 
+/**
+ * Node outcomes of the next manual availability check (93-sync-developer §3.3.2): `up` 20/20 (RU 10/10, abroad
+ * 10/10); `degraded` 15/20 with RU 4/10; `down` 6/20; `unknown` only 3 nodes answered.
+ */
+export const AVAILABILITY_OUTCOMES = ["up", "degraded", "down", "unknown"] as const;
+export type AvailabilityOutcome = (typeof AVAILABILITY_OUTCOMES)[number];
+
+/** How the next Telegram test ends: delivered directly, through the relay, or a timeout. */
+export const TELEGRAM_OUTCOMES = ["direct", "relay", "fail"] as const;
+export type TelegramOutcome = (typeof TELEGRAM_OUTCOMES)[number];
+
 export type MockControls = {
   /** Simulated latency of every method: `minMs + (callCounter × 137) % (maxMs − minMs + 1)`. Default 200..600. */
   latency: { minMs: number; maxMs: number };
@@ -47,6 +58,19 @@ export type MockControls = {
   limiterPins: LimiterPin[];
   /** Realtime streams held by other clients of the same user (0..2). Seeded with `{ usr_igor: 2 }`. */
   externalRealtimeConnections: Record<string, 0 | 1 | 2>;
+  /**
+   * The scripted participant of the whiteboard (93-sync-whiteboard §3.6.6): another person of the lesson joins
+   * the board, moves the cursor, draws and writes on the mock clock. Default on; member tests turn it off.
+   */
+  boardScript: boolean;
+  /** The external availability monitor is configured (`ServerMonitorView.availability.enabled`). Default on. */
+  availabilityEnabled: boolean;
+  /** The Telegram alert channel is configured (`ServerMonitorView.telegram.configured`). Default on. */
+  telegramConfigured: boolean;
+  /** Outcome of every following manual availability check. Default `up`. */
+  availabilityOutcome: AvailabilityOutcome;
+  /** Outcome of every following Telegram test. Default `direct`. */
+  telegramOutcome: TelegramOutcome;
 };
 
 /** One row of the limiter list shown on the demo screen. */
@@ -129,5 +153,10 @@ export function defaultMockControls(latency: { minMs: number; maxMs: number } = 
       { scope: "profile:password-update", identifier: PINNED_PASSWORD_USER_ID },
     ],
     externalRealtimeConnections: { [PINNED_REALTIME_USER_ID]: 2 },
+    boardScript: true,
+    availabilityEnabled: true,
+    telegramConfigured: true,
+    availabilityOutcome: "up",
+    telegramOutcome: "direct",
   };
 }

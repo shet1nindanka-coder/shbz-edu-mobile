@@ -21,6 +21,7 @@ const cached: StudentStreak = {
   bestStreak: 5,
   solvedToday: 1,
   solvedThisWeek: 6,
+  mistakesThisWeek: 2,
   activeDaysThisWeek: 4,
   dailyActivity: [
     { date: "2026-11-12", dayLabel: "Чт", count: 0 },
@@ -78,9 +79,10 @@ describe("streakForDay", () => {
     assert.equal(later.solvedToday, 0);
     assert.deepEqual(later.dailyActivity.map((day) => day.count), [0, 0, 2, 1, 1, 0, 0]);
     assert.equal(later.solvedThisWeek, 4);
+    assert.equal(later.mistakesThisWeek, 2);
     assert.equal(later.activeDaysThisWeek, 3);
     assert.equal(todayCell(later), "Пт");
-    assert.equal(streakTexts(later, ru.student.weekly, "ru").headline, "Зажгите первый день");
+    assert.equal(streakTexts(later, ru.student.weekly, "ru").headline, "Зажги первый день");
   });
 
   it("keeps no cached day at all after a week", () => {
@@ -88,6 +90,8 @@ describe("streakForDay", () => {
     assert.deepEqual(week.dailyActivity.map((day) => day.count), [0, 0, 0, 0, 0, 0, 0]);
     assert.equal(week.dailyActivity.at(-1)?.date, "2026-11-26");
     assert.equal(week.solvedThisWeek, 0);
+    // Never «с ошибками» more than «решено».
+    assert.equal(week.mistakesThisWeek, 0);
   });
 
   it("gives a cached empty day no streak on the next day", () => {

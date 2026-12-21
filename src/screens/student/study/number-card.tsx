@@ -20,7 +20,7 @@ export type NumberCardProps = {
 /**
  * The card of one problem (site: `StudentSingleNumberCard`, 02 S3): the number with the mark of the
  * student's own traffic-light status (read-only — it is set by the AI check or the teacher; a label only
- * for «нужна помощь»), the statement, and the personal note. No status picker, no answer, no deadline.
+ * for «не решено»), the statement, and the personal note. No status picker, no answer, no deadline.
  */
 export function NumberCard({ detail, onNoteFocus }: NumberCardProps) {
   const styles = useStyles();

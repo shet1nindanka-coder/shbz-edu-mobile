@@ -1,6 +1,7 @@
 /**
  * Route table: `ScreenId` (+ params) → expo-router href, and the rule for getting there.
- * Sources: docs/spec/92-sync-contract.md §4 (supersedes 00 §3.1 – §3.3 and 90-addendum-2 B.4 – B.7).
+ * Sources: docs/spec/94-sync-contract.md §4 on top of docs/spec/92-sync-contract.md §4 (supersedes 00 §3.1 – §3.3
+ * and 90-addendum-2 B.4 – B.7).
  *
  * Pure: no React, no expo-router — `navigate.ts` applies the result. Unit-tested in
  * `tests/shell-routes.test.ts`, which also checks that every pattern below has a route file.
@@ -16,14 +17,15 @@
  * │ shell.notifications       │ /notifications                                │ root stack, sheet        │
  * │ shell.numberSearch        │ /number-search                                │ root stack, modal        │
  * │ shared.fileViewer         │ /file-viewer ?files ?index                    │ root stack, full screen  │
+ * │ board.main                │ /board/[lessonId]                             │ root stack, full screen, no dock, no edge swipe │
  * │ (mock builds) Demo data   │ /demo                                         │ root stack               │
  * ├───────────────────────────┼───────────────────────────────────────────────┼──────────────────────────┤
  * │ student.home              │ /student                                      │ tab 1 «обзор» (stack)    │
- * │ student.lesson            │ /student/lesson                               │ tab 2 «урок»             │
- * │ student.homeworks         │ /student/homeworks                            │ tab 3 «дз» (stack)       │
+ * │ student.lesson            │ /student/lesson                               │ tab 2 «занятие»          │
+ * │ student.homeworks         │ /student/homeworks ?gone=1                    │ tab 3 «дз» (stack)       │
  * │ student.homework          │ /student/homeworks/[assignmentId]             │ tab 3 stack              │
  * │ student.deadlines         │ /student/deadlines                            │ tab 4 «расписание»       │
- * │ student.theory            │ /student/theory                               │ tab 5 «теория»           │
+ * │ student.theory            │ /student/theory ?topic                        │ tab 5 «теория»           │
  * │ student.info              │ /student/info                                 │ tab 6 «инфа» (tablet dock; a phone opens it from the profile) │
  * │ student.number            │ /student/numbers/[number]                     │ student stack, over tabs │
  * ├───────────────────────────┼───────────────────────────────────────────────┼──────────────────────────┤
@@ -39,7 +41,7 @@
  * │ teacher.student.review    │ /teacher/students/[studentId]/review ?assignmentId │ teacher stack       │
  * │ teacher.student.assign    │ /teacher/students/[studentId]/assign          │ teacher stack, over tabs │
  * │ teacher.student.lessons   │ /teacher/students/[studentId]/lessons         │ teacher stack, over tabs │
- * │ planner.lessonNew         │ /teacher/lessons/new ?studentId               │ teacher stack, over tabs │
+ * │ planner.lessonNew         │ /teacher/lessons/new ?studentId ?kind=open    │ teacher stack, over tabs │
  * │ planner.lessonBoard       │ /teacher/lessons/[lessonId]                   │ teacher stack, over tabs │
  * │ planner.draftNew          │ /teacher/homework-plans/new ?lessonId ?studentId │ teacher stack         │
  * │ planner.draftBoard        │ /teacher/homework-plans/[planId]              │ teacher stack, over tabs │
@@ -47,15 +49,19 @@
  * ├───────────────────────────┼───────────────────────────────────────────────┼──────────────────────────┤
  * │ content.topics            │ /developer/topics                             │ tab 1 «темы» (stack)     │
  * │ content.topic             │ /developer/topics/[topicId]                   │ tab 1 stack              │
- * │ developer.accounts        │ /developer/accounts                           │ tab 2 «аккаунты» (seg. 1)│
+ * │ developer.accounts        │ /developer/accounts ?activity=inactive        │ tab 2 «аккаунты» (seg. 1)│
  * │ calls.list                │ /developer/calls ?studentId                   │ tab 2 «аккаунты» (seg. 2)│
  * │ planner.lessons           │ /developer/lessons                            │ tab 3 «занятия» (seg. 1) │
  * │ planner.drafts            │ /developer/homework-plans                     │ tab 3 «занятия» (seg. 2) │
  * │ planner.schedule          │ /developer/schedule                           │ tab 4 «расписание»       │
  * │ developer.panel           │ /developer/panel ?tab                         │ tab 5 «дев-панель» (seg. 1)│
- * │ developer.journal         │ /developer/panel/journal ?outcome ?days       │ tab 5 (seg. 2)           │
- * │ stats.main                │ /developer/panel/statistics ?view ?studentId  │ tab 5 (seg. 3)           │
- * │ planner.lessonNew / …     │ /developer/lessons/new, /lessons/[lessonId], /homework-plans/new, /[planId] │ developer stack │
+ * │ developer.journal         │ /developer/panel/journal ?outcome ?days ?section ?actor │ tab 5 (seg. 2) │
+ * │ stats.main                │ /developer/panel/statistics ?period=30d ?sort │ tab 5 (seg. 3)           │
+ * │ planner.lessonNew / …     │ /developer/lessons/new ?studentId ?kind, /lessons/[lessonId], /homework-plans/new, /[planId] │ developer stack │
+ * │ teacher.student.about     │ /developer/students/[studentId]               │ developer stack, over tabs│
+ * │ teacher.student.review    │ /developer/students/[studentId]/review ?assignmentId │ developer stack   │
+ * │ teacher.student.assign    │ /developer/students/[studentId]/assign        │ developer stack, over tabs│
+ * │ teacher.student.lessons   │ /developer/students/[studentId]/lessons       │ developer stack, over tabs│
  * │ content.topicEdit         │ /developer/topics/[topicId]/edit              │ developer stack, over tabs│
  * │ content.number            │ /developer/topics/[topicId]/numbers/[number]  │ developer stack, over tabs│
  * └───────────────────────────┴───────────────────────────────────────────────┴──────────────────────────┘
@@ -73,13 +79,15 @@
  * - `tabSegment` — another root of the same tab (drafts, calls, journal, statistics): the tab is selected
  *                  and its root is REPLACED, never pushed over.
  * - `stack`      — pushed in the role's stack above the tabs; the originating tab stays selected.
- * - `overlay`    — pushed in the root stack (settings, sheets, modals).
+ * - `overlay`    — pushed in the root stack (settings, sheets, modals, the lesson whiteboard).
  * - `auth`       — never opened by a link; the session state decides.
  *
  * A link whose screen is not registered for the current role resolves to `null` and must be rendered as
  * plain text (A2 B.2): never a tappable element that bounces home.
  */
-import type { DeveloperPanelTab, NavTarget, ScreenId, UserRole } from "@/api/types";
+import { TEACHER_SORTS, type DeveloperPanelTab, type NavTarget, type ScreenId, type TeacherSort, type UserRole } from "@/api/types";
+import { isPlausibleFileId } from "@/domain/file-access";
+import { parseJournalSections } from "@/domain/journal-query";
 
 import { DEVELOPER_PANEL_TABS, HOME, isScreenRegisteredFor } from "./registry";
 
@@ -92,9 +100,6 @@ import { DEVELOPER_PANEL_TABS, HOME, isScreenRegisteredFor } from "./registry";
 export type FileViewerFile = { id: string; originalName: string; mimeType: string; size?: number; localUri?: string };
 
 /** Route params of every screen (`undefined` = none). These are the props of the screen components. */
-/** A non-default view of `stats.main` (the default, the progress view, has no query param). */
-export type StatsViewParam = "teachers" | "developer";
-
 export type ScreenParams = {
   "auth.launch": undefined;
   "auth.login": undefined;
@@ -102,12 +107,16 @@ export type ScreenParams = {
   "shell.settings": undefined;
   "shell.numberSearch": undefined;
   "shared.fileViewer": { files: FileViewerFile[]; initialIndex?: number; title?: string };
+  /** Any non-empty id: the route param is untrusted, the API answers 404 for a lesson that is not there. */
+  "board.main": { lessonId: string };
   "student.home": undefined;
   "student.lesson": undefined;
-  "student.homeworks": undefined;
+  /** `gone` — the homework the student opened was cancelled or is not his (`?gone=1`, the site's redirect). */
+  "student.homeworks": { gone?: true } | undefined;
   "student.homework": { assignmentId: string };
   "student.deadlines": undefined;
-  "student.theory": undefined;
+  /** `topicId` — the topic's card is scrolled into view and lit for a moment (`?topic=`). */
+  "student.theory": { topicId?: string } | undefined;
   "student.info": undefined;
   "student.number": { number: string };
   "teacher.home": undefined;
@@ -124,8 +133,11 @@ export type ScreenParams = {
   "content.number": { topicId: string; number: string };
   "planner.lessons": undefined;
   "planner.drafts": undefined;
-  /** No `studentId` = the student chooser (`planner.getLessonTargets`); with it = the individual lesson form. */
-  "planner.lessonNew": { studentId?: string };
+  /**
+   * «Новое занятие»: `kind: "open"` = an open lesson with sign-up (`?kind=open`, no student); otherwise no
+   * `studentId` = the student chooser (`planner.getLessonTargets`), with it = the individual lesson form.
+   */
+  "planner.lessonNew": { studentId?: string; kind?: "open" };
   "planner.lessonBoard": { lessonId: string };
   /** Never opened without one of the two (the site answers 404). */
   "planner.draftNew": { lessonId?: string; studentId?: string };
@@ -133,12 +145,13 @@ export type ScreenParams = {
   "planner.schedule": undefined;
   /** `studentId` — the row is scrolled into view and flashed for 1500 ms; nothing is expanded. */
   "calls.list": { studentId?: string };
-  "developer.accounts": undefined;
-  /** Initial view and timeline student, like the site's `?view=teachers|developer` / `?studentId=` (06 §1.6). */
-  "stats.main": { view?: StatsViewParam; studentId?: string };
+  /** `activity: "inactive"` — the statistics' «gone» link (`?activity=inactive`); the filter is set. */
+  "developer.accounts": { activity?: "inactive" } | undefined;
+  /** Period and teachers sort (`?period=30d`, `?sort=`); the week and the lessons sort are the defaults. */
+  "stats.main": { period?: "30d"; sort?: TeacherSort };
   "developer.panel": { tab?: DeveloperPanelTab };
-  /** Initial, editable filters. */
-  "developer.journal": { outcome?: "failed"; days?: number };
+  /** Initial, editable filters; `section` = journal sections joined with «,» (`?section=a,b`), `actor` = a user id. */
+  "developer.journal": { outcome?: "failed"; days?: number; section?: string; actor?: string };
 };
 
 /** A link to any screen: `{ screen }` plus that screen's params. Every `NavTarget` is an `AppLink`. */
@@ -221,6 +234,11 @@ const DEVELOPER_ROUTES: Partial<Record<ScreenId, RouteDefinition>> = {
   // Opened from the topic and from a content-gap row of the statistics: one screen above the tabs.
   "content.topicEdit": { pattern: "/developer/topics/[topicId]/edit", placement: "stack" },
   "content.number": { pattern: "/developer/topics/[topicId]/numbers/[number]", placement: "stack" },
+  // The student card of the teachers, opened from «аккаунты» (owner 09.12.2026, 94 R4): the same screens.
+  "teacher.student.about": { pattern: "/developer/students/[studentId]", placement: "stack" },
+  "teacher.student.review": { pattern: "/developer/students/[studentId]/review", placement: "stack" },
+  "teacher.student.assign": { pattern: "/developer/students/[studentId]/assign", placement: "stack" },
+  "teacher.student.lessons": { pattern: "/developer/students/[studentId]/lessons", placement: "stack" },
 };
 
 const SHARED_ROUTES: Partial<Record<ScreenId, RouteDefinition>> = {
@@ -230,6 +248,8 @@ const SHARED_ROUTES: Partial<Record<ScreenId, RouteDefinition>> = {
   "shell.notifications": { pattern: "/notifications", placement: "overlay" },
   "shell.numberSearch": { pattern: "/number-search", placement: "overlay" },
   "shared.fileViewer": { pattern: "/file-viewer", placement: "overlay" },
+  // Full screen above everything, no dock (93-sync-whiteboard §3.8.1).
+  "board.main": { pattern: "/board/[lessonId]", placement: "overlay" },
 };
 
 const ROLE_ROUTES: Record<UserRole, Partial<Record<ScreenId, RouteDefinition>>> = {
@@ -247,7 +267,7 @@ export const EXTRA_ROUTES = {
 export const TABS_SEGMENT = "(tabs)";
 
 /** First path segment of the routes that sit in the root stack above a role's tree. */
-export const OVERLAY_SEGMENTS: readonly string[] = ["settings", "notifications", "number-search", "file-viewer", "demo"];
+export const OVERLAY_SEGMENTS: readonly string[] = ["settings", "notifications", "number-search", "file-viewer", "board", "demo"];
 
 /** The route of a screen for `role`; null when the screen is not mounted in that role's navigator. */
 export function routeFor(screen: ScreenId, role: UserRole): RouteDefinition | null {
@@ -277,6 +297,15 @@ function paramsOf(link: AppLink): Record<string, string> {
       if (link.initialIndex !== undefined && link.initialIndex > 0) params.index = String(Math.floor(link.initialIndex));
       // `title` is not a URL param either (it would be shown in the app's own chrome): `viewer-handoff.ts`.
       break;
+    case "board.main":
+      params.lessonId = link.lessonId;
+      break;
+    case "student.homeworks":
+      if (link.gone) params.gone = "1";
+      break;
+    case "student.theory":
+      if (link.topicId) params.topic = link.topicId;
+      break;
     case "student.homework":
       params.assignmentId = link.assignmentId;
       break;
@@ -301,7 +330,9 @@ function paramsOf(link: AppLink): Record<string, string> {
       params.number = link.number;
       break;
     case "planner.lessonNew":
-      if (link.studentId) params.studentId = link.studentId;
+      // An open lesson has no student: the site's kind switch drops `studentId` (93-sync-lessons §2.5.1).
+      if (link.kind === "open") params.kind = "open";
+      else if (link.studentId) params.studentId = link.studentId;
       break;
     case "planner.lessonBoard":
       params.lessonId = link.lessonId;
@@ -320,13 +351,19 @@ function paramsOf(link: AppLink): Record<string, string> {
       // "status" is the default tab: no query, like the site's bare `/developer/panel`.
       if (link.tab && link.tab !== "status") params.tab = link.tab;
       break;
+    case "developer.accounts":
+      if (link.activity === "inactive") params.activity = link.activity;
+      break;
     case "stats.main":
-      if (link.view) params.view = link.view;
-      if (link.studentId) params.studentId = link.studentId;
+      // The defaults (week, lessons) have no query, like the site's `statsHref`.
+      if (link.period === "30d") params.period = link.period;
+      if (link.sort && link.sort !== "lessons") params.sort = link.sort;
       break;
     case "developer.journal":
       if (link.outcome === "failed") params.outcome = link.outcome;
       if (link.days !== undefined) params.days = String(link.days);
+      if (link.section) params.section = link.section;
+      if (link.actor) params.actor = link.actor;
       break;
     default:
       break;
@@ -474,12 +511,51 @@ export function panelTabParam(value: RawParam): DeveloperPanelTab {
 }
 
 /**
- * `view` of the statistics page, parsed like the site (teacher/statistics/page.tsx): "teachers" and
- * "developer" are honoured, anything else is the default progress view (undefined).
+ * `period` of the statistics page, like the site's `parseStatsPeriod`: only "30d" is kept; the week, the
+ * default, has no param (undefined). The old `?view=` / `?studentId=` are not read at all (94 §4.3).
  */
-export function statsViewParam(value: RawParam): StatsViewParam | undefined {
+export function statsPeriodParam(value: RawParam): "30d" | undefined {
+  return stringParam(value) === "30d" ? "30d" : undefined;
+}
+
+/**
+ * `sort` of the statistics teachers table, like the site's `parseTeacherSort`: a known column is kept;
+ * anything else — and "lessons", the default — is undefined.
+ */
+export function teacherSortParam(value: RawParam): TeacherSort | undefined {
   const raw = stringParam(value);
-  return raw === "teachers" || raw === "developer" ? raw : undefined;
+  const sort = TEACHER_SORTS.find((candidate) => candidate === raw);
+  return sort === "lessons" ? undefined : sort;
+}
+
+/**
+ * `section` of the journal (`?section=a,b`): through `parseJournalSections` (unknown and repeated sections
+ * dropped, in the site's order), joined back with «,»; nothing left → undefined (all sections).
+ */
+export function journalSectionParam(value: RawParam): string | undefined {
+  const sections = parseJournalSections(stringParam(value));
+  return sections.length > 0 ? sections.join(",") : undefined;
+}
+
+/** `actor` of the journal: a user id, trimmed like the site (`params.actor?.trim() || null`); blank → undefined. */
+export function journalActorParam(value: RawParam): string | undefined {
+  const actor = stringParam(value)?.trim();
+  return actor ? actor : undefined;
+}
+
+/** `kind` of «Новое занятие»: "open" or nothing (any other value is the individual lesson). */
+export function lessonKindParam(value: RawParam): "open" | undefined {
+  return stringParam(value) === "open" ? "open" : undefined;
+}
+
+/** `gone` of the homework list: only "1" (the site's `?gone=1`) is true. */
+export function goneParam(value: RawParam): true | undefined {
+  return stringParam(value) === "1" ? true : undefined;
+}
+
+/** `activity` of the accounts list: only "inactive" is kept (the statistics' «gone» link). */
+export function accountsActivityParam(value: RawParam): "inactive" | undefined {
+  return stringParam(value) === "inactive" ? "inactive" : undefined;
 }
 
 /** `outcome` is honoured only when it equals "failed" (A2 B.6 rule 2). */
@@ -514,6 +590,8 @@ export function fileViewerFilesParam(value: RawParam): FileViewerFile[] {
     if (typeof item !== "object" || item === null) continue;
     const { id, originalName, mimeType, size } = item as Record<string, unknown>;
     if (typeof id !== "string" || typeof originalName !== "string" || typeof mimeType !== "string") continue;
+    // The site's `/files/[fileId]` check: no control characters, a sane length (the API would 404 anyway).
+    if (!isPlausibleFileId(id)) continue;
     const file: FileViewerFile = { id, originalName, mimeType };
     if (typeof size === "number" && Number.isFinite(size)) file.size = size;
     files.push(file);
@@ -542,9 +620,7 @@ export function parseAppLink(raw: unknown): AppLink | null {
   switch (data.screen) {
     case "student.home":
     case "student.lesson":
-    case "student.homeworks":
     case "student.deadlines":
-    case "student.theory":
     case "student.info":
     case "teacher.home":
     case "teacher.students":
@@ -552,10 +628,17 @@ export function parseAppLink(raw: unknown): AppLink | null {
     case "planner.lessons":
     case "planner.drafts":
     case "planner.schedule":
-    case "developer.accounts":
     case "shell.settings":
     case "shell.notifications":
       return { screen: data.screen };
+    case "student.homeworks":
+      return data.gone === true ? { screen: "student.homeworks", gone: true } : { screen: "student.homeworks" };
+    case "student.theory": {
+      const topicId = text(data.topicId);
+      return topicId ? { screen: "student.theory", topicId } : { screen: "student.theory" };
+    }
+    case "developer.accounts":
+      return data.activity === "inactive" ? { screen: "developer.accounts", activity: "inactive" } : { screen: "developer.accounts" };
     case "student.homework": {
       const assignmentId = text(data.assignmentId);
       return assignmentId ? { screen: "student.homework", assignmentId } : null;
@@ -589,10 +672,10 @@ export function parseAppLink(raw: unknown): AppLink | null {
     }
     case "stats.main": {
       const link: AppLink = { screen: "stats.main" };
-      const view = statsViewParam(text(data.view));
-      if (view) link.view = view;
-      const studentId = text(data.studentId);
-      if (studentId) link.studentId = studentId;
+      const period = statsPeriodParam(text(data.period));
+      if (period) link.period = period;
+      const sort = teacherSortParam(text(data.sort));
+      if (sort) link.sort = sort;
       return link;
     }
     case "developer.panel":
@@ -601,6 +684,10 @@ export function parseAppLink(raw: unknown): AppLink | null {
       const link: AppLink = { screen: "developer.journal" };
       if (data.outcome === "failed") link.outcome = "failed";
       if (typeof data.days === "number" && Number.isFinite(data.days)) link.days = Math.floor(data.days);
+      const section = journalSectionParam(text(data.section));
+      if (section) link.section = section;
+      const actor = journalActorParam(text(data.actor));
+      if (actor) link.actor = actor;
       return link;
     }
     default:

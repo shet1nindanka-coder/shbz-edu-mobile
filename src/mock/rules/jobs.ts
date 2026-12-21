@@ -1,5 +1,7 @@
 /**
- * Deferred work on the mock clock (docs/spec/90-addendum-6.md §5): AI checks and plan generations.
+ * Deferred work on the mock clock (docs/spec/90-addendum-6.md §5): AI checks and plan generations, the manual
+ * availability check of the developer panel (`availabilityCheck`, 93-sync-developer §3.3.2) and the whiteboard
+ * sweep (`boardSweep`, every 10 mock minutes, 93-sync-whiteboard §3.6.4 — scheduled and handled by the client).
  *
  * A transition is never a timer callback. A job is a ROW of the persisted store with a due time; the
  * client runs every due job at the start of each API call ("lazy transitions": each read computes the state
@@ -26,7 +28,19 @@ export const MOCK_TIMINGS = {
   checkFinishMs: 8000,
   /** AI plan generation of the participant with index `i` in the lesson's name order: 5 s, 6 s, 7 s, 5 s, … */
   planGenerationMs: (indexInNameOrder: number): number => 5000 + 1000 * (Math.max(0, indexInNameOrder) % 3),
+  /** A manual availability check of the panel (`MOCK_AVAILABILITY_CHECK_MS`; the site takes ~30 s). */
+  availabilityCheckMs: 2400,
+  /** A Telegram test message of the panel (`MOCK_TELEGRAM_MS`). */
+  telegramTestMs: 900,
+  /** The whiteboard sweep interval (the site's `pruneExpiredWhiteboards` timer). */
+  boardSweepMs: 10 * 60_000,
 } as const;
+
+/** `refId` of the one recurring `boardSweep` job (it belongs to no row). */
+export const BOARD_SWEEP_REF = "boards";
+
+/** `refId` of the manual `availabilityCheck` job: the server runs one check at a time for the whole site. */
+export const AVAILABILITY_CHECK_REF = "monitor";
 
 /** Handler of one job kind. Runs synchronously against the store; schedule follow-up jobs from inside it if needed. */
 export type MockJobHandler = (job: MockJob) => void;

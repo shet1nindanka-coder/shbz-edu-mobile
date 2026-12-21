@@ -96,6 +96,11 @@ function parseCheckOutcome(key: string): MockControls['nextCheckOutcome'] {
   return { kind: 'verdicts', verdicts: VERDICT_PRESETS[key] ?? ['CORRECT'] };
 }
 
+// The monitor controls (93-sync-developer §3.3.3): the values of `MockControls`, listed here because a screen never
+// imports `src/mock`.
+const AVAILABILITY_OUTCOMES: MockControls['availabilityOutcome'][] = ['up', 'degraded', 'down', 'unknown'];
+const TELEGRAM_OUTCOMES: MockControls['telegramOutcome'][] = ['direct', 'relay', 'fail'];
+
 const CHECK_OUTCOME_OPTIONS: SelectOption<string>[] = [
   { value: 'rule', label: 'Rule V (scripted by fixtures)' },
   { value: 'verdicts:correct', label: 'All correct' },
@@ -465,6 +470,57 @@ export function DemoDataScreen() {
             style={styles.button}
             testID="demo-rearm-lesson"
           />
+        </SectionCard>
+
+        <SectionCard title="Board">
+          <Switch
+            trailing
+            // The one demo label the board area names in its own strings (93-sync-whiteboard §3.6.6).
+            label={m.board.demo.script}
+            description="A scripted student joins an open whiteboard, moves the cursor and draws now and then."
+            value={controls.boardScript}
+            onValueChange={(value) => set('boardScript', value)}
+            testID="demo-board-script"
+          />
+        </SectionCard>
+
+        <SectionCard title="Server monitor">
+          <View style={styles.stack}>
+            <Switch
+              trailing
+              label="Availability checks configured"
+              value={controls.availabilityEnabled}
+              onValueChange={(value) => set('availabilityEnabled', value)}
+            />
+            <Select
+              label="Outcome of the next manual availability check"
+              options={AVAILABILITY_OUTCOMES.map((value) => ({ value, label: value }))}
+              value={controls.availabilityOutcome}
+              onChange={(value) => {
+                const outcome = AVAILABILITY_OUTCOMES.find((entry) => entry === value);
+                if (outcome) set('availabilityOutcome', outcome);
+              }}
+              placeholder="Choose"
+              closeLabel={m.common.actions.close}
+            />
+            <Switch
+              trailing
+              label="Telegram configured"
+              value={controls.telegramConfigured}
+              onValueChange={(value) => set('telegramConfigured', value)}
+            />
+            <Select
+              label="Outcome of the Telegram test"
+              options={TELEGRAM_OUTCOMES.map((value) => ({ value, label: value }))}
+              value={controls.telegramOutcome}
+              onChange={(value) => {
+                const outcome = TELEGRAM_OUTCOMES.find((entry) => entry === value);
+                if (outcome) set('telegramOutcome', outcome);
+              }}
+              placeholder="Choose"
+              closeLabel={m.common.actions.close}
+            />
+          </View>
         </SectionCard>
       </View>
 

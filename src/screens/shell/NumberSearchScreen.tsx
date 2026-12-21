@@ -23,6 +23,10 @@ const MAX_DIGITS = 20;
  * it closes the panel too. The number is sent as typed — leading zeros are significant in the recorded spelling, the server
  * matches the normalised form. A hit opens the number's card of the current role; a miss shows the
  * server's text, or the generic "not found" line when there is none.
+ *
+ * A student is told what a number looks like (93-sync-shell §2.8): the invalid-input line is
+ * `studentInvalid` («Номер — только цифры, например 283005.»), and `studentFormat` is the field's spoken hint
+ * and the one line under it (inside `<Hint>`, in place of the staff line).
  */
 export function NumberSearchScreen() {
   const styles = useStyles();
@@ -32,6 +36,7 @@ export function NumberSearchScreen() {
   const { dict, m } = useI18n();
   const t = dict.numberSearch;
   const user = useCurrentUser();
+  const isStudent = user.role === 'STUDENT';
   const navigation = useAppNavigation();
   // A search the user closed (×, back, swipe-down) is abandoned: its answer must not open a number over
   // whatever they went to, nor pop an overlay they opened since (`navigateTo` closes the overlay on top).
@@ -71,7 +76,7 @@ export function NumberSearchScreen() {
     if (inFlight.current) return;
     // Also the empty field: that is what is left after typing letters, which are stripped (01 §1.5.4).
     if (!DIGITS_ONLY.test(raw) || ALL_ZEROS.test(raw)) {
-      setError(t.invalid);
+      setError(isStudent ? t.studentInvalid : t.invalid);
       return;
     }
     setError(null);
@@ -103,6 +108,7 @@ export function NumberSearchScreen() {
               submitLabel={t.submit}
               placeholder={search.isPending ? t.searching : t.placeholder}
               accessibilityLabel={t.aria}
+              accessibilityHint={isStudent ? t.studentFormat : undefined}
               keyboardType="number-pad"
               inputMode="numeric"
               maxLength={MAX_DIGITS}
@@ -115,9 +121,14 @@ export function NumberSearchScreen() {
             />
             <IconButton icon="close" accessibilityLabel={m.common.actions.close} onPress={navigation.back} testID="number-search-close" />
           </View>
-          <Hint>
-            <Text variant="hint">{m.shell.numberSearch.hint}</Text>
-          </Hint>
+          {/* The student's invalid-input line already says the format: the hint under it would repeat it. */}
+          {isStudent && error === t.studentInvalid ? null : (
+            <Hint>
+              <Text variant="hint" testID="number-search-hint">
+                {isStudent ? t.studentFormat : m.shell.numberSearch.hint}
+              </Text>
+            </Hint>
+          )}
         </SurfaceScope>
       </View>
     </View>

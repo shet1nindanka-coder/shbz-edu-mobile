@@ -27,9 +27,9 @@ const RU = {
   sessionExpired: "Сессия истекла. Войдите заново.",
   rateLimited: "Слишком много запросов. Подождите немного и попробуйте снова.",
   serviceUnavailable: "Сервис временно недоступен. Попробуйте снова позже.",
-  invalidNumber: "Введите корректный номер.",
+  invalidNumber: "Введи корректный номер.",
   numberNotFound: "Такой номер не найден.",
-  statusReadOnly: "Статус выставляется автоматической проверкой или учителем.",
+  statusReadOnly: "Отметки ставит автопроверка по фото, учитель может их поправить.",
   noteInvalidData: "Некорректные данные для сохранения номера.",
   noteNumberNotFound: "Номер задания для этой темы не найден.",
 };
@@ -156,7 +156,7 @@ describe("studentStudy.getHomeworkDeadlines", () => {
 
     // Exactly the eight wire fields; instants are ISO strings; nothing else of the row leaks.
     for (const item of response.items) {
-      assert.deepEqual(Object.keys(item).sort(), ["deadlineAt", "id", "mainTopicTitle", "orderInTopic", "solvedCount", "title", "topicTitle", "totalNumbers"]);
+      assert.deepEqual(Object.keys(item).sort(), ["deadlineAt", "id", "mainTopicTitle", "mistakesCount", "orderInTopic", "solvedCount", "title", "topicTitle", "totalNumbers"]);
       assert.ok(item.deadlineAt === null || new Date(item.deadlineAt).toISOString() === item.deadlineAt);
       const stored = mock.store.homeworks.get(item.id);
       assert.equal(stored?.studentId, USER.ilya);
@@ -284,6 +284,7 @@ describe("studentStudy.getHomeworkDeadlines", () => {
       deadlineAt,
       totalNumbers: 2,
       solvedCount: 0,
+      mistakesCount: 0,
     });
     const list = await mock.api.studentStudy.getHomeworkDeadlines();
     assert.equal(list.items[list.items.length - 1]?.id, issued.assignmentId);
@@ -419,6 +420,8 @@ describe("studentStudy.getNumberDetail", () => {
         id: TOPIC.linear,
         title: "Линейные уравнения",
         description: "Базовые свойства линейных уравнений, перенос слагаемых и проверка решения.",
+        // The topic's tasks file: «Условие — в PDF заданий темы» (93-sync-student §3.1).
+        tasksFile: mock.ctx.files.storedRef(mock.store.topics.get(TOPIC.linear)!.homeworkFileId),
       },
       number: {
         id: numberId("113"),
@@ -442,7 +445,11 @@ describe("studentStudy.getNumberDetail", () => {
       assert.ok(stored?.answerLatex, label);
       const detail = await mock.api.studentStudy.getNumberDetail(label);
       assert.deepEqual(Object.keys(detail).sort(), ["notesEnabled", "number", "topic"]);
-      assert.deepEqual(Object.keys(detail.topic).sort(), ["description", "id", "title"]);
+      assert.deepEqual(Object.keys(detail.topic).sort(), ["description", "id", "tasksFile", "title"]);
+      // The tasks file only — never the answers file.
+      const topic = mock.store.topics.get(stored.topicId)!;
+      assert.equal(detail.topic.tasksFile?.id ?? null, topic.homeworkFileId);
+      if (topic.answersFileId) assert.equal(JSON.stringify(detail).includes(topic.answersFileId), false, label);
       assert.deepEqual(Object.keys(detail.number).sort(), ["conditionLatex", "deadlineAt", "id", "note", "number", "status", "statusUpdatedAt"]);
       assert.equal(JSON.stringify(detail).includes(JSON.stringify(stored.answerLatex).slice(1, -1)), false, label);
     }
@@ -790,7 +797,8 @@ describe("studentStudy.saveNumberNote", () => {
 
     await settle();
     assert.deepEqual(events, []);
-    assert.deepEqual(sideEffectCounts(mock), { ...counts, statuses: mock.store.statuses.size });
+    // The deleted number takes its status rows and its history (Егор's marks of 113) with it.
+    assert.deepEqual(sideEffectCounts(mock), { ...counts, statuses: mock.store.statuses.size, progressEvents: mock.store.progressEvents.size });
     unsubscribe();
   });
 

@@ -1,10 +1,11 @@
 /**
- * Audit journal (70 rows over 14 days) and site settings — docs/spec/09-data-i18n-math.md §2.12.
- * Every row carries `meta.i18n = { key, params }` so the journal renders in the UI language, except three
- * old rows that only have the Russian `summary`.
+ * Audit journal (82 rows over 20 days) and site settings — docs/spec/09-data-i18n-math.md §2.12, with a row of
+ * every journal section of 93-sync-developer §3.4 appended. Every row carries `meta.i18n = { key, params }` so the
+ * journal renders in the UI language, except three old rows that only have the Russian `summary`.
  */
 import type { AuditLog, SiteSettings, UserRole } from "@/api/types";
-import { HOUR_MS } from "@/domain/moscow-time";
+import { HOUR_MS, MINUTE_MS } from "@/domain/moscow-time";
+import { formatSettingChanges, type SettingChange } from "@/domain/site-settings-diff";
 
 import type { FixtureBuilder } from "./builder";
 import { USER } from "./ids";
@@ -22,7 +23,7 @@ const ARTEM = actor(USER.artem, "Артём Кузнецов", "STUDENT");
 const POLINA = actor(USER.polina, "Полина Морозова", "STUDENT");
 /** System actors are stored as a Russian snapshot; the journal translates them (`auditActorNameFor`). */
 const AUTO_CHECK: Actor = { actorId: null, actorName: "Автопроверка", actorRole: null };
-// «Автозавершение урока» is written only on progress.status rows of source lesson_end (site
+// «Автозавершение занятия» is written only on progress.status rows of source lesson_end (site
 // lib/progress-write.ts); lesson.auto_results rows carry no actor (site lib/lesson-finalize.ts).
 
 const CLIENT_IPS = ["203.0.113.24", "198.51.100.7", "203.0.113.88", "192.0.2.41"] as const;
@@ -199,6 +200,156 @@ export function addJournal(b: FixtureBuilder): void {
   b.audit({ createdAt: b.at(-1, 12, 15), category: "DATA", action: "progress.status", ...ANNA, targetType: "ProgressStatusEvent", text: { key: "progress.status", params: { source: "teacher", previousStatus: "YELLOW", status: "YELLOW", decision: "reaffirmed" } } });
   b.audit({ createdAt: b.at(-28, 17, 50), category: "DATA", action: "lesson.finish", ...ANNA, targetType: "Lesson", targetId: "les_early", targetLabel: "Открытое занятие · Линейные уравнения", text: { key: "lesson.finished_early" } });
 
+  addSyncJournal(b);
+
   // The journal is read newest first: keep the table in chronological order like the other tables.
   b.tables.auditLogs.sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+}
+
+/**
+ * One row of every section the 93 sync added (93-sync-developer §3.4). Failed rows stay older than two days so the
+ * «errors in the last 24 hours» alert keeps its four rows; at most seven rows fall into the default week, so the
+ * journal still fits its first page of 50.
+ */
+function addSyncJournal(b: FixtureBuilder): void {
+  // «ДЗ»: Анна issued Саша's homework after les_held_coled (hw_sasha_open).
+  b.audit({
+    createdAt: b.rel(-3 * HOUR_MS),
+    category: "DATA",
+    action: "homework.assign",
+    ...ANNA,
+    targetType: "HomeworkAssignment",
+    targetId: "hw_sasha_open",
+    targetLabel: "Саша Ким",
+    text: { key: "homework.assigned", params: { name: "Саша Ким", count: 3, deadlineAt: b.at(6, 20) } },
+    meta: { studentId: USER.sasha, topicId: "top_quadratic", planParticipantId: null },
+  });
+  // «Занятия»: attendance at the open lesson this morning.
+  b.audit({
+    createdAt: b.rel(-5 * HOUR_MS + 3 * MINUTE_MS),
+    category: "DATA",
+    action: "lesson.attendance",
+    ...ANNA,
+    targetType: "LessonParticipant",
+    targetId: "lp_les_held_open_sofia",
+    targetLabel: b.tables.lessons.find((row) => row.id === "les_held_open")?.title ?? null,
+    text: { key: "lesson.attendance", params: { name: "Софья Орлова", status: "PRESENT" } },
+    meta: { lessonId: "les_held_open", studentId: USER.sofia, attendance: "PRESENT" },
+  });
+  // «Ученики»: the call to Никита's parents this morning — never the comment.
+  {
+    const call = b.tables.parentCalls.find((row) => row.studentId === USER.nikita);
+    b.audit({
+      createdAt: call?.createdAt ?? b.earlierToday(2 * HOUR_MS),
+      category: "DATA",
+      action: "parent_call.record",
+      ...ANNA,
+      targetType: "User",
+      targetId: USER.nikita,
+      targetLabel: "Никита Орехов",
+      text: { key: "parent_call.reached", params: { name: "Никита Орехов" } },
+      meta: { studentId: USER.nikita, callId: call?.id ?? null, outcome: "REACHED", calledAt: call?.calledAt ?? null },
+    });
+  }
+  // «Аккаунты»: the pinned pseudo-login hit the sign-in limiter.
+  b.audit({
+    createdAt: b.at(-9, 21, 3),
+    category: "AUTH",
+    action: "auth.login_blocked",
+    outcome: "failed",
+    clientIp: CLIENT_IPS[3],
+    text: { key: "auth.login.blocked", params: { login: "locked@example.com", minutes: 7 } },
+    meta: { login: "locked@example.com", limit: "account", suppressed: 3 },
+  });
+  // «Банк задач».
+  b.audit({
+    createdAt: b.at(-10, 15, 20),
+    category: "DATA",
+    action: "topic.update",
+    ...DEV,
+    targetType: "Topic",
+    targetId: "top_log",
+    targetLabel: "Логарифмические уравнения",
+    text: { key: "topic.updated", params: { title: "Логарифмические уравнения", added: 2, removed: 0 } },
+  });
+  // «ИИ»: a refusal and a selection without a result (neither counts as a model run), and a portrait with its cost.
+  b.audit({
+    createdAt: b.at(-8, 19, 30),
+    category: "AI",
+    action: "ai.refused",
+    outcome: "failed",
+    ...ILYA,
+    text: { key: "ai.refused", params: { kind: "homeworkChecks", reason: "queueFull" } },
+    meta: { kind: "homeworkChecks", reason: "queueFull", suppressed: 2 },
+  });
+  b.audit({
+    createdAt: b.at(-3, 14, 1),
+    category: "AI",
+    action: "ai.plan_failed",
+    outcome: "failed",
+    ...ANNA,
+    targetType: "LessonParticipant",
+    targetId: "lp_les_unscheduled_polina",
+    targetLabel: "Полина Морозова",
+    text: { key: "ai.plan_failed", params: { name: "Полина Морозова", reason: "noCandidates" } },
+    meta: { kind: "lesson", lessonId: "les_unscheduled", studentId: USER.polina, reason: "noCandidates" },
+  });
+  b.audit({
+    // Мария's fresh portrait (written two hours before the seed).
+    createdAt: b.rel(-2 * HOUR_MS - 3000),
+    category: "AI",
+    action: "student_portrait.generate",
+    ...ANNA,
+    targetType: "User",
+    targetId: USER.maria,
+    targetLabel: "Мария Волкова",
+    model: "gpt-6.1-sol",
+    inputTokens: 2140,
+    outputTokens: 262,
+    costRub: "1.8400",
+    durationMs: 6400,
+    text: { key: "student_portrait.generate", params: { name: "Мария Волкова" } },
+  });
+  // «Панель»: a settings save with its diff, a manual availability check and the nightly clean-up.
+  {
+    const changes: SettingChange[] = [
+      { key: "aiDailyLimit", from: "200", to: "300" },
+      { key: "lessonIdleWarnMinutes", from: "10", to: "8" },
+    ];
+    b.audit({
+      createdAt: b.at(-20, 11, 15),
+      category: "DATA",
+      action: "developer.settings_saved",
+      ...DEV,
+      text: { key: "developer.settings_changed", params: { changes: formatSettingChanges(changes) } },
+      meta: { changes },
+    });
+  }
+  b.audit({
+    createdAt: b.at(-1, 10, 40),
+    category: "DATA",
+    action: "developer.availability_check",
+    ...DEV,
+    text: { key: "developer.availability_check", params: { ok: 20, total: 20, ruOk: 10, ruTotal: 10, abroadOk: 10, abroadTotal: 10 } },
+  });
+  b.audit({
+    createdAt: b.at(-11, 3, 5),
+    category: "DATA",
+    action: "system.retention",
+    text: { key: "system.retention", params: { photos: 0, files: 0, audit: 12 } },
+    meta: { photos: 0, files: 0, orphanFiles: 0, auditDeleted: 12 },
+  });
+  // «Ошибки сервера»: an uncaught exception of a method (name and the last line of the message only).
+  b.audit({
+    createdAt: b.at(-4, 16, 12),
+    category: "DATA",
+    action: "server.error",
+    outcome: "failed",
+    ...ANNA,
+    targetType: "Event",
+    targetId: "planner.getLessonBoard",
+    text: { key: "server.error", params: { title: "planner.getLessonBoard", event: "planner.getLessonBoard" } },
+    error: "TypeError: Cannot read properties of undefined (reading 'items')",
+    meta: { event: "planner.getLessonBoard", suppressed: 0 },
+  });
 }

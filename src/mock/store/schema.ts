@@ -1,10 +1,12 @@
 /**
  * Shape of the mock store: one table per stored entity of docs/spec/00-unified-contract.md §1.2, the
- * mock-only tables (limiter buckets, deferred jobs, row / plan scripts) and three singletons (meta, site
- * settings, mock controls). Uniqueness rules: docs/spec/09-data-i18n-math.md §1.3.
+ * mock-only tables (limiter buckets, deferred jobs, row / plan scripts) and four singletons (meta, site
+ * settings, mock controls, the server-monitor simulation). Uniqueness rules: docs/spec/09-data-i18n-math.md §1.3.
+ * Whiteboard tables: docs/spec/93-sync-whiteboard.md §3.6.7; the monitor slice: 93-sync-developer.md §3.3.3.
  */
 import type {
   AuditLog,
+  AvailabilityStatus,
   CheckErrorCode,
   ErrorKind,
   HomeworkAssignment,
@@ -13,6 +15,7 @@ import type {
   HomeworkCheckPhoto,
   HomeworkCheckResult,
   HomeworkSubmissionPhoto,
+  IsoDateTime,
   Lesson,
   LessonAssignmentItem,
   LessonCoTeacher,
@@ -31,10 +34,14 @@ import type {
   StudentProfile,
   StudentTopicNumberStatus,
   TeacherFavoriteStudent,
+  TelegramRoute,
   Topic,
   TopicHomeworkNumber,
   User,
+  WhiteboardItemData,
+  WhiteboardItemKindName,
 } from "@/api/types";
+import { DAY_MS, HOUR_MS } from "@/domain/moscow-time";
 import { normalizeHomeworkNumber } from "@/domain/numbers";
 
 import type { MockFileSample } from "../assets";
@@ -107,7 +114,15 @@ export type MockJobKind =
   /** AI edit of an issued homework. `refId` = `HomeworkAssignment.id`. */
   | "homeworkEdit"
   /** AI portrait of a student. `refId` = student id. */
-  | "studentPortrait";
+  | "studentPortrait"
+  /**
+   * A manual availability check of the developer panel in flight (`runAction("check-availability")`);
+   * `refId` = `AVAILABILITY_CHECK_REF` (one check for the whole site, as on the server). While it is pending a
+   * second request answers «busy» (93-sync-developer §3.3.2).
+   */
+  | "availabilityCheck"
+  /** The whiteboard sweep: prunes boards whose window ended, every 10 mock minutes (93-sync-whiteboard §3.6.4). */
+  | "boardSweep";
 
 /**
  * A deferred transition (docs/spec/90-addendum-6.md §5 rule 1). Never a timer callback: jobs are rows of
@@ -179,6 +194,41 @@ export interface MockPlanScript {
   outcome: MockPlanScriptOutcome;
 }
 
+/**
+ * The whiteboard of one lesson (site `LessonBoard`). The site's primary key is `lessonId`; the store keys
+ * every table by `id`, so `id === lessonId` (and `lessonId` is unique). Created on the first open read.
+ */
+export interface MockBoard {
+  /** = `lessonId`. */
+  id: string;
+  lessonId: string;
+  /** Only grows (`max(stored, given)`), 1 … `WHITEBOARD_MAX_PAGES`. */
+  pageCount: number;
+  studentsLocked: boolean;
+  /** The leader's page («следить»), `[0, pageCount − 1]`. */
+  teacherPage: number;
+}
+
+/**
+ * One item of a board (site `LessonBoardItem`). Removed items stay as soft-deleted rows (`deletedAt`), so undo
+ * can restore them and the caps count them. `authorId` becomes null when the author is deleted (the site's
+ * `onDelete: SetNull`).
+ */
+export interface MockBoardItem {
+  id: string;
+  lessonId: string;
+  page: number;
+  kind: WhiteboardItemKindName;
+  authorId: string | null;
+  data: WhiteboardItemData;
+  createdAt: IsoDateTime;
+  deletedAt: IsoDateTime | null;
+  /** IMAGE only, mock storage — exactly one of `sample` / `localUri` is set (like `MockStoredFile`). */
+  sample: MockFileSample | null;
+  localUri: string | null;
+  imageMime: "image/png" | "image/jpeg" | null;
+}
+
 // ───────────────────────────── tables ─────────────────────────────
 
 /** Row type of every table. */
@@ -212,6 +262,8 @@ export type MockTableRows = {
   jobs: MockJob;
   rowScripts: MockRowScript;
   planScripts: MockPlanScript;
+  boards: MockBoard;
+  boardItems: MockBoardItem;
 };
 
 export type MockTableName = keyof MockTableRows;
@@ -323,6 +375,8 @@ export const TABLE_SCHEMAS: { [K in MockTableName]: TableSchema<MockTableRows[K]
   jobs: { indexes: { refId: (row) => row.refId } },
   rowScripts: {},
   planScripts: {},
+  boards: { unique: { lessonId: (row) => row.lessonId } },
+  boardItems: { indexes: { lessonId: (row) => row.lessonId, authorId: (row) => row.authorId } },
 };
 
 export const MOCK_TABLE_NAMES = Object.keys(TABLE_SCHEMAS) as MockTableName[];
@@ -346,10 +400,78 @@ export interface MockMeta {
   autoReseed: boolean;
 }
 
+/**
+ * A finished availability check of the monitor (one external probe of the site from 20 nodes, RU and abroad).
+ * The manual checks of the panel are stored (`MockMonitor.checks`); the periodic ones are synthesised from the
+ * clock by `src/mock/rules/server-monitor.ts` and never stored.
+ */
+export type MockAvailabilityCheck = {
+  at: IsoDateTime;
+  status: AvailabilityStatus;
+  okCount: number;
+  totalCount: number;
+  ruOk: number;
+  ruTotal: number;
+  abroadOk: number;
+  abroadTotal: number;
+  avgMs: number | null;
+  error: string | null;
+  /** Always null in the mock (the app never talks to check-host). */
+  reportUrl: string | null;
+  failures: { node: string; country: string; error: string }[];
+  /** Run from the panel («Проверить доступность»). */
+  manual: boolean;
+};
+
+/**
+ * The server-monitor simulation (93-sync-developer §3.3.3): the few stored facts the monitor is computed from;
+ * everything else is a pure function of the mock clock. Persisted like a table, reset with the demo data.
+ * Whether availability checks are on and whether Telegram is configured are mock CONTROLS
+ * (`MockControls.availabilityEnabled` / `telegramConfigured`), not part of this slice.
+ */
+export interface MockMonitor {
+  /** Scripted incidents, absolute instants derived from the seed clock. */
+  script: {
+    /** Start of a 40-minute gap without health samples (≈ 2 days before the seed). */
+    gapAt: IsoDateTime;
+    /** A process restart (uptime resets, ≈ 26 h before the seed). */
+    restartAt: IsoDateTime;
+    /** Start of a 20-minute unreachable window in the checks (≈ 4 days before the seed). */
+    unreachableAt: IsoDateTime;
+    /** Start of a 30-minute degraded window in the checks (≈ 1 day before the seed). */
+    degradedAt: IsoDateTime;
+  };
+  /** Manual checks of the panel, oldest first; each overrides the synthetic check of its slot. */
+  checks: MockAvailabilityCheck[];
+  /** The Telegram alert channel: which routes exist and the last test results. */
+  telegram: {
+    routes: TelegramRoute[];
+    lastSuccess: { at: IsoDateTime; route: TelegramRoute } | null;
+    lastFailure: { at: IsoDateTime; error: string } | null;
+  };
+}
+
+/** The monitor slice of a freshly seeded store anchored at `t0` (93-sync-developer §3.3.3, §3.4). */
+export function defaultMockMonitor(t0: number): MockMonitor {
+  const at = (offsetMs: number) => new Date(t0 + offsetMs).toISOString();
+  return {
+    script: {
+      gapAt: at(-2 * DAY_MS),
+      restartAt: at(-26 * HOUR_MS),
+      unreachableAt: at(-4 * DAY_MS),
+      degradedAt: at(-DAY_MS),
+    },
+    checks: [],
+    telegram: { routes: ["direct", "relay"], lastSuccess: { at: at(-3 * HOUR_MS), route: "direct" }, lastFailure: null },
+  };
+}
+
 /** The whole store as plain JSON. */
 export interface MockSnapshot {
   meta: MockMeta;
   settings: SiteSettings;
   controls: MockControls;
+  /** The server-monitor simulation (see `MockMonitor`). */
+  monitor: MockMonitor;
   tables: { [K in MockTableName]: MockTableRows[K][] };
 }

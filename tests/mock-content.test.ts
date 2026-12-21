@@ -109,7 +109,7 @@ describe("content: listTopics", () => {
   it("counts active students among every student, for a teacher and for the developer alike (students are shared)", async () => {
     const mock = await devMock();
     const activity = async () => (await mock.api.content.listTopics()).map((topic) => topic.studentsWithActivity);
-    const everybody = [7, 5, 6, 3, 2, 0, 4];
+    const everybody = [7, 6, 6, 3, 2, 0, 5];
     assert.deepEqual(await activity(), everybody);
 
     // The site's `getTeacherStatusAggregates` has no viewer filter: every teacher sees the same counters.
@@ -855,13 +855,13 @@ describe("content: getTopicImpact", () => {
   it("sums up what deleting the topic destroys, with localised lines", async () => {
     const mock = await devMock();
     assert.deepEqual(await mock.api.content.getTopicImpact("top_linear"), {
-      summary: { totalNumbers: 8, numbersWithWork: 8, statusCount: 31, noteCount: 2, activeAssignments: 17, checkResults: 7, lessonItems: 49, numbersWithCondition: 7, numbersWithAnswer: 6 },
+      summary: { totalNumbers: 8, numbersWithWork: 8, statusCount: 31, noteCount: 2, activeAssignments: 17, checkResults: 7, lessonItems: 52, numbersWithCondition: 7, numbersWithAnswer: 6 },
       lines: [
         "31 статус светофора у учеников",
         "2 заметки учеников",
         "17 номеров из активных ДЗ (сами ДЗ тоже удалятся вместе с фото решений)",
         "7 вердиктов ИИ-проверок",
-        "49 пунктов в наборах занятий и черновиках ДЗ",
+        "52 пункта в наборах занятий и черновиках ДЗ",
         "LaTeX: условий — 7, ответов — 6",
       ],
     });

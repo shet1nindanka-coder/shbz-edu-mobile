@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { commonPrefixLength, groupByStatus, shortNumber, type FocusNumber, type StatusKey } from '@/domain/number-focus';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { BottomSheet, Icon, NumberTile, STATUS_ICONS, Text } from '@/ui';
+import { BottomSheet, Icon, NumberTile, STATUS_ICONS, Text, markNoEnter } from '@/ui';
 
 import { statusGroupTitle, statusLabel } from './status-labels';
 
@@ -20,7 +20,7 @@ export type AllNumbersSheetProps = {
 
 /**
  * «Все номера» (docs/design/glass-over-paper.md §7, principle 5): every number of a set in one sheet,
- * grouped by status — «нужна помощь», the unmarked, «исправил», «решил сам». When all numbers share a
+ * grouped by status — «не решено», the unmarked, «с ошибками», «решено». When all numbers share a
  * prefix the tiles show the last three digits; the range under the title gives the whole numbers.
  */
 export function AllNumbersSheet({ visible, onClose, numbers, selectedId, onSelect, testID }: AllNumbersSheetProps) {
@@ -81,3 +81,6 @@ const useStyles = makeStyles((t) => ({
   cellShort: { width: t.sizes.tile, paddingHorizontal: 0 },
   cellWide: { minWidth: 72 + t.space.sm },
 }));
+
+// A sheet lives in its own window: the page entrance leaves it alone.
+markNoEnter(AllNumbersSheet);

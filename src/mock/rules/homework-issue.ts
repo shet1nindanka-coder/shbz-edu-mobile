@@ -8,6 +8,8 @@
  * the main topic is `pickMainTopicId(numbers' topics, preferred topicId)`; (3) any requested number the student
  * already solved (GREEN / YELLOW) → `solvedConflict` with the labels in numeric order; (4) the transaction
  * (records `issuedById`). A refusal creates nothing: no assignment, no status rows, no notification, no event.
+ * A success notifies the student with a link to the homework card and writes the journal row `homework.assign`
+ * (`homework.assigned` / `homework.assigned_from_plan` — 93-sync-developer §3.3.5).
  */
 import type { ApiError } from "@/api/errors";
 import type { IsoDateTime } from "@/api/types";
@@ -18,8 +20,9 @@ import { compareHomeworkNumbers } from "@/domain/numbers";
 import { format } from "@/lib/i18n/format";
 
 import type { MockUser } from "../store/schema";
+import type { MockAudit } from "./audit";
 import type { MockCore } from "./core";
-import type { MockNotifications } from "./notifications";
+import { homeworkHref, type MockNotifications } from "./notifications";
 import type { MockQueries } from "./queries";
 import type { RealtimeEventInput } from "./realtime";
 
@@ -76,10 +79,10 @@ export interface MockHomework {
 
 export function createHomework(
   core: MockCore,
-  deps: { q: MockQueries; notify: MockNotifications; emit: (event: RealtimeEventInput) => void },
+  deps: { q: MockQueries; notify: MockNotifications; audit: MockAudit; emit: (event: RealtimeEventInput) => void },
 ): MockHomework {
   const { store, errors } = core;
-  const { q, notify, emit } = deps;
+  const { q, notify, audit, emit } = deps;
 
   class AlreadyIssued extends Error {}
 
@@ -208,9 +211,25 @@ export function createHomework(
         count: homeworkNumberIds.length,
         deadlineAt,
       },
-      href: "/student/homeworks",
+      // Straight into the homework card, not the «Мои ДЗ» list (owner 09.12.2026).
+      href: homeworkHref(assignmentId),
     });
     emit({ kind: "student-deadlines-changed", studentId, topicId });
+    // The site's `auditCurrentUser`: the issuing user (none for a trusted internal call).
+    const actor = input.issuedBy ? q.user(input.issuedBy.id) : undefined;
+    audit.write({
+      category: "DATA",
+      action: "homework.assign",
+      actor: actor ?? null,
+      targetType: "HomeworkAssignment",
+      targetId: assignmentId,
+      targetLabel: student.name,
+      text: {
+        key: input.planParticipantId ? "homework.assigned_from_plan" : "homework.assigned",
+        params: { name: student.name, count: homeworkNumberIds.length, deadlineAt },
+      },
+      meta: { studentId, topicId, planParticipantId: input.planParticipantId ?? null },
+    });
 
     return { ok: true, assignmentId, deadlineAt, homeworkNumberIds };
   };

@@ -8,6 +8,7 @@
 //   --mc-font-family  prose font
 //   --mc-font-size    14px × font scale
 //   --mc-scale        font scale, multiplies the gaps (the site sizes them in rem)
+//   --mc-line-height  line height (unset: the statement's 28 / 15; a board text: 1.4, the site's `.wb-text`)
 //
 // Rules are scoped under `.shbz-math`: on web they are injected into the app's own document.
 import {
@@ -25,7 +26,7 @@ const scaled = (px: number) => `calc(var(--mc-scale, 1) * ${px}px)`;
 export const MATH_ROOT_CLASS = 'shbz-math';
 
 export const MATH_CONTENT_CSS = `
-.shbz-math{box-sizing:border-box;min-width:0;max-width:100%;margin:0;color:var(--mc-text);font-family:var(--mc-font-family,sans-serif);font-size:var(--mc-font-size,${MATH_FONT_SIZE}px);font-weight:400;line-height:${MATH_LINE_HEIGHT / MATH_FONT_SIZE};overflow-wrap:break-word;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.shbz-math{box-sizing:border-box;min-width:0;max-width:100%;margin:0;color:var(--mc-text);font-family:var(--mc-font-family,sans-serif);font-size:var(--mc-font-size,${MATH_FONT_SIZE}px);font-weight:400;line-height:var(--mc-line-height,${MATH_LINE_HEIGHT / MATH_FONT_SIZE});overflow-wrap:break-word;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .shbz-math *{box-sizing:border-box}
 .shbz-math .mc-block+.mc-block{margin-top:${scaled(MATH_BLOCK_GAP)}}
 .shbz-math .mc-block>*+*{margin-top:${scaled(MATH_NODE_GAP)}}
@@ -40,6 +41,10 @@ export const MATH_CONTENT_CSS = `
 .shbz-math .katex{white-space:normal}
 .shbz-math .katex .base{white-space:nowrap}
 .shbz-math .katex-display>.katex{white-space:normal;text-align:left}
+.shbz-math .mc-board{white-space:pre-wrap}
+.shbz-math .mc-board .katex-display{margin:0.25em 0}
+.shbz-math .mc-board-block{min-width:0;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;white-space:normal}
+.shbz-math .mc-board .mc-error{border-radius:4px;padding:0 4px;font-family:inherit;white-space:pre-wrap}
 `.trim();
 
 export type MathCssVars = {

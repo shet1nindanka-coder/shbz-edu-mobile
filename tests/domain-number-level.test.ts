@@ -5,7 +5,7 @@
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyLevelRequest, numberLevel, parseLevelRequest } from "@/domain/number-level";
+import { applyLevelRequest, numberLevel, parseLevelRequest, SITE_GLOSSARY_NOTE } from "@/domain/number-level";
 
 // [MOBILE] the candidate shape of lib/lesson-plan.ts, inlined: these cases only read `number` / `topicId`.
 type AvailableNumber = {
@@ -312,4 +312,8 @@ test("applyHomeworkClassLevels: в ДЗ из нескольких тем пра�
     ["051001"]
   );
   assert.equal(both.levels.length, 2);
+});
+
+test("словарь промптов подбора: номер без условия называется «у номера нет условия в банке» (QA 09.12.2026)", () => {
+  assert.match(SITE_GLOSSARY_NOTE, /у номера нет условия в банке/);
 });

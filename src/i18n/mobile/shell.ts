@@ -7,7 +7,7 @@ const ru = {
   // links use these titles.
   tabs: {
     overview: "Обзор",
-    lesson: "Урок",
+    lesson: "Занятие",
     homeworks: "Домашние задания",
     deadlines: "Расписание",
     theory: "Теория",
@@ -65,7 +65,7 @@ const ru = {
     app: "Приложение",
     remindersKicker: "Напоминания",
     reminderHomeworkHint: "За сутки и за два часа до срока сдачи.",
-    reminderLessonHint: "За 10 минут до урока и в момент начала.",
+    reminderLessonHint: "За 10 минут до занятия и в момент начала.",
     reminderCallsHint: "В 10:00 по Москве в день, когда пора позвонить.",
     remindersDenied: "Уведомления запрещены в настройках устройства. Разрешите их, чтобы получать напоминания.",
     remindersUnavailable: "На этом устройстве напоминания недоступны.",
@@ -96,7 +96,8 @@ const ru = {
   biometrics: {
     title: "Вход по биометрии",
     hint: "Спрашивать отпечаток пальца или лицо при открытии приложения.",
-    prompt: "Подтвердите вход в ШБЗ Школу",
+    // No brand in the system prompt (93-sync-shell §2.7): the OS already names the app.
+    prompt: "Подтвердите вход",
     confirmEnable: "Подтвердите, чтобы включить блокировку",
     notEnrolled: "Сначала добавьте отпечаток пальца или лицо в настройках устройства.",
     unavailable: "На этом устройстве биометрия недоступна.",
@@ -112,10 +113,10 @@ const ru = {
   },
   reminders: {
     channelName: "Напоминания",
-    homeworkTitle: "Скоро дедлайн",
+    homeworkTitle: "Скоро срок",
     homeworkBody: "{homework} · {topic} — сдать до {deadline}",
-    lessonSoonTitle: "Урок через 10 минут",
-    lessonStartTitle: "Урок начался",
+    lessonSoonTitle: "Занятие через 10 минут",
+    lessonStartTitle: "Занятие началось",
     lessonBody: "{title}"
   },
   demo: {

@@ -20,7 +20,7 @@ export type StudentRowProps = {
  */
 export function StudentRow({ student, now, divider, onPress }: StudentRowProps) {
   const { dict, m, locale, zone } = useI18n();
-  const details = studentRowDetails(student, now, locale, dict.students.row, zone);
+  const details = studentRowDetails(student, student.name, now, locale, dict.students.row, zone);
   const spoken = [student.name, `${dict.students.studentsManager.loginLabel}: ${student.email}`, details || null];
 
   return (

@@ -52,6 +52,7 @@ function hw(id: string, solvedCount: number, totalNumbers: number, extra: Partia
     createdAt: "2026-11-01T10:00:00.000Z",
     totalNumbers,
     solvedCount,
+    mistakesCount: 0,
     solvedPercent: totalNumbers ? Math.round((solvedCount / totalNumbers) * 100) : 0,
     photosCount: 0,
     attentionRank: 2,
@@ -141,9 +142,9 @@ function detail(): GetHomeworkResponse {
       latestCheck: null,
       photoGallery: { checked: [], total: 0 },
       numbers: [
-        { homeworkNumberId: "n1", number: "118", topicId: "topic", topicTitle: "Линейные уравнения", conditionLatex: null, status: "RED", note: "" },
-        { homeworkNumberId: "n2", number: "120", topicId: "topic", topicTitle: "Линейные уравнения", conditionLatex: null, status: null, note: "спросить" },
-        { homeworkNumberId: "n3", number: "124", topicId: "topic", topicTitle: "Линейные уравнения", conditionLatex: null, status: "GREEN", note: "" }
+        { homeworkNumberId: "n1", number: "118", topicId: "topic", topicTitle: "Линейные уравнения", conditionLatex: null, status: "RED", note: "", topicTasksFile: null, topicTheoryFile: null },
+        { homeworkNumberId: "n2", number: "120", topicId: "topic", topicTitle: "Линейные уравнения", conditionLatex: null, status: null, note: "спросить", topicTasksFile: null, topicTheoryFile: null },
+        { homeworkNumberId: "n3", number: "124", topicId: "topic", topicTitle: "Линейные уравнения", conditionLatex: null, status: "GREEN", note: "", topicTasksFile: null, topicTheoryFile: null }
       ]
     }
   };
@@ -288,10 +289,12 @@ function lesson(items: LessonItemDto[]): GetLessonResponse {
       endsAt: "2026-11-16T10:30:00.000Z",
       closesAt: "2026-11-16T10:50:00.000Z",
       joinedAt: null,
-      items
+      items,
+      teacherNames: []
     },
     upcoming: null,
-    pendingJoinRequest: null
+    pendingJoinRequest: null,
+    openBoardLessonId: null
   };
 }
 

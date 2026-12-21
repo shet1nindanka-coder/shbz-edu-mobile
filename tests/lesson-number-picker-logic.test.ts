@@ -1,0 +1,122 @@
+// Node's test runner and assert are typed by referencing only their declaration files: the project does not
+// load `@types/node` globally (it would change DOM / React Native globals such as the timer return types).
+/// <reference path="../node_modules/@types/node/assert.d.ts" />
+/// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
+/// <reference path="../node_modules/@types/node/test.d.ts" />
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import {
+  countSelectedInTopic,
+  countSelectedTopics,
+  numberFootnote,
+  pickerStatement,
+  togglePickedId,
+  topicOptionLabel,
+  type PickerTopic,
+} from '../src/components/lesson-number-picker/logic';
+import { fixedOffsetZone, SCHOOL_ZONE } from '../src/domain/time-zone';
+import { getDictionary } from '../src/i18n/get-dictionary';
+
+const ru = getDictionary('ru').planner.lessonCompose;
+const en = getDictionary('en').planner.lessonCompose;
+
+const topics: PickerTopic[] = [
+  {
+    id: 't1',
+    title: 'Логарифмы',
+    totalNumbers: 3,
+    conditionsLoaded: true,
+    numbers: [
+      { id: 'n1', number: '1', status: 'GREEN', lessonMark: null, inHomeworkUntil: null, conditionLatex: '$x$' },
+      { id: 'n2', number: '2', status: null, lessonMark: 'past', inHomeworkUntil: null, conditionLatex: null },
+      { id: 'n3', number: '3', status: 'RED', lessonMark: 'planned', inHomeworkUntil: '2026-12-25T20:59:00.000Z', conditionLatex: null },
+    ],
+  },
+  {
+    id: 't2',
+    title: 'Тригонометрия',
+    totalNumbers: 2,
+    numbers: [
+      { id: 'n4', number: '1', conditionLatex: null },
+      { id: 'n5', number: '2', conditionLatex: null },
+    ],
+  },
+];
+
+describe('lesson number picker: counts (site countSelectedTopics)', () => {
+  it('counts the topics that have a selected number, from a set or a list', () => {
+    assert.equal(countSelectedTopics(topics, new Set<string>()), 0);
+    assert.equal(countSelectedTopics(topics, new Set(['n1', 'n3'])), 1);
+    assert.equal(countSelectedTopics(topics, ['n2', 'n5']), 2);
+    assert.equal(countSelectedTopics(topics, ['ghost']), 0);
+  });
+
+  it('counts the selected numbers of one topic', () => {
+    assert.equal(countSelectedInTopic(topics[0]!, ['n1', 'n3', 'n4']), 2);
+    assert.equal(countSelectedInTopic(topics[1]!, new Set(['n1'])), 0);
+  });
+});
+
+describe('lesson number picker: footnote', () => {
+  it('says nothing for a number without marks', () => {
+    assert.equal(numberFootnote({ lessonMark: null, inHomeworkUntil: null }, ru, 'ru', SCHOOL_ZONE), null);
+    assert.equal(numberFootnote({}, ru, 'ru', SCHOOL_ZONE), null);
+  });
+
+  it('past and planned lessons', () => {
+    assert.equal(numberFootnote({ lessonMark: 'past', inHomeworkUntil: null }, ru, 'ru', SCHOOL_ZONE), 'Уже был на занятии');
+    assert.equal(numberFootnote({ lessonMark: 'planned', inHomeworkUntil: null }, ru, 'ru', SCHOOL_ZONE), 'Есть в запланированном занятии');
+  });
+
+  it('the homework deadline is the day and short month in the viewer zone, joined with « · »', () => {
+    // 25.12 20:59 UTC = 25.12 23:59 in Moscow, 26.12 03:59 in Novosibirsk (UTC+7).
+    const until = '2026-12-25T20:59:00.000Z';
+    assert.equal(numberFootnote({ lessonMark: null, inHomeworkUntil: until }, ru, 'ru', SCHOOL_ZONE), 'уже в ДЗ до 25 дек.');
+    assert.equal(numberFootnote({ lessonMark: null, inHomeworkUntil: until }, ru, 'ru', fixedOffsetZone(420)), 'уже в ДЗ до 26 дек.');
+    assert.equal(
+      numberFootnote({ lessonMark: 'past', inHomeworkUntil: until }, ru, 'ru', SCHOOL_ZONE),
+      'Уже был на занятии · уже в ДЗ до 25 дек.',
+    );
+    assert.equal(
+      numberFootnote({ lessonMark: 'planned', inHomeworkUntil: until }, en, 'en', SCHOOL_ZONE),
+      'In a planned lesson · already in homework due 25 Dec',
+    );
+  });
+});
+
+describe('lesson number picker: topic option', () => {
+  it('the topic and how many numbers it has, in the right plural form', () => {
+    assert.equal(topicOptionLabel({ title: 'Логарифмы', totalNumbers: 1 }, 0, ru, 'ru'), 'Логарифмы · 1 номер');
+    assert.equal(topicOptionLabel({ title: 'Логарифмы', totalNumbers: 3 }, 0, ru, 'ru'), 'Логарифмы · 3 номера');
+    assert.equal(topicOptionLabel({ title: 'Логарифмы', totalNumbers: 12 }, 0, ru, 'ru'), 'Логарифмы · 12 номеров');
+    assert.equal(topicOptionLabel({ title: 'Logs', totalNumbers: 1 }, 0, en, 'en'), 'Logs · 1 problem');
+  });
+
+  it('adds how many of its numbers are picked', () => {
+    assert.equal(topicOptionLabel({ title: 'Логарифмы', totalNumbers: 12 }, 3, ru, 'ru'), 'Логарифмы · 12 номеров · выбрано 3');
+    assert.equal(topicOptionLabel({ title: 'Logs', totalNumbers: 5 }, 2, en, 'en'), 'Logs · 5 problems · 2 selected');
+  });
+});
+
+describe('lesson number picker: statements (site useTopicConditions)', () => {
+  it('a topic with its statements uses them; a missing one is null', () => {
+    assert.equal(pickerStatement(topics[0]!, topics[0]!.numbers[0]!, undefined), '$x$');
+    assert.equal(pickerStatement(topics[0]!, topics[0]!.numbers[1]!, undefined), null);
+  });
+
+  it('another topic: undefined while loading, then the fetched record; a failed read ({}) is null', () => {
+    const number = topics[1]!.numbers[0]!;
+    assert.equal(pickerStatement(topics[1]!, number, undefined), undefined);
+    assert.equal(pickerStatement(topics[1]!, number, { n4: '$y$' }), '$y$');
+    assert.equal(pickerStatement(topics[1]!, number, {}), null);
+  });
+});
+
+describe('lesson number picker: selection', () => {
+  it('toggles an id and keeps the order of the presses', () => {
+    assert.deepEqual(togglePickedId([], 'n3'), ['n3']);
+    assert.deepEqual(togglePickedId(['n3'], 'n1'), ['n3', 'n1']);
+    assert.deepEqual(togglePickedId(['n3', 'n1'], 'n3'), ['n1']);
+  });
+});

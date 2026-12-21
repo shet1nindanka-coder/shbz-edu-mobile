@@ -84,7 +84,7 @@ export function shortenRecognizedAnswer(answer: string): string {
 /**
  * The numbers of a homework that wait for the teacher — the rows of the card (docs/design/glass-over-paper.md
  * §1 rule 5: many numbers never grow the screen, the rest is in «Все номера»):
- * - a number marked «нужна помощь»;
+ * - a number marked «не решено»;
  * - a number the AI could not judge («на проверке») and nobody has marked yet.
  * A definite verdict sets the colour itself (CORRECT → green, INCORRECT → red), so nothing else waits.
  * In the homework's own order.

@@ -30,13 +30,13 @@ export function countByStatus(numbers: readonly { status: HomeworkNumberStatus |
   return counts;
 }
 
-/** Numbers that are not closed yet: «нужна помощь» and not marked. */
+/** Numbers that are not closed yet: «не решено» and not marked. */
 export function leftCount(counts: NumberCounts): number {
   return counts.red + counts.none;
 }
 
 /**
- * The strip under the summary: the numbers that still need work — «нужна помощь» first, then the ones
+ * The strip under the summary: the numbers that still need work — «не решено» first, then the ones
  * without a mark — each group in the given order. When everything is closed the strip shows all numbers.
  */
 export function stripNumbers<T extends FocusNumber>(numbers: readonly T[]): T[] {
@@ -47,7 +47,7 @@ export function stripNumbers<T extends FocusNumber>(numbers: readonly T[]): T[] 
 }
 
 /**
- * The number whose card is shown: the picked one while it still exists, else the first «нужна помощь»,
+ * The number whose card is shown: the picked one while it still exists, else the first «не решено»,
  * else the first without a mark, else the first.
  */
 export function pickFocusNumberId(numbers: readonly FocusNumber[], pickedId?: string | null): string | null {

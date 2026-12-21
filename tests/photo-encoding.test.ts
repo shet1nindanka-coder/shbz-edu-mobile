@@ -1,0 +1,36 @@
+// Photo re-encoding options of the pickers (94 R20): the board's 1600 / 0.85 / on white, the defaults kept.
+/// <reference path="../node_modules/@types/node/assert.d.ts" />
+/// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
+/// <reference path="../node_modules/@types/node/test.d.ts" />
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { PHOTO_JPEG_QUALITY, PHOTO_MAX_SIDE, planPhotoResize, resolvePhotoEncoding } from '../src/services/photos/photo-rules';
+
+describe('photo encoding options', () => {
+  it('defaults are unchanged: 2560, 0.88, no flattening', () => {
+    assert.deepEqual(resolvePhotoEncoding({}), { maxSide: 2560, jpegQuality: 0.88, flattenOnWhite: false });
+    assert.equal(PHOTO_MAX_SIDE, 2560);
+    assert.equal(PHOTO_JPEG_QUALITY, 0.88);
+  });
+
+  it('the board asks for 1600, 0.85 and white', () => {
+    assert.deepEqual(resolvePhotoEncoding({ maxSide: 1600, jpegQuality: 0.85, flattenOnWhite: true }), {
+      maxSide: 1600,
+      jpegQuality: 0.85,
+      flattenOnWhite: true,
+    });
+  });
+
+  it('unusable values fall back to the defaults', () => {
+    assert.deepEqual(resolvePhotoEncoding({ maxSide: 0, jpegQuality: 1.5 }), { maxSide: 2560, jpegQuality: 0.88, flattenOnWhite: false });
+    assert.deepEqual(resolvePhotoEncoding({ maxSide: Number.NaN, jpegQuality: 0 }), { maxSide: 2560, jpegQuality: 0.88, flattenOnWhite: false });
+    assert.equal(resolvePhotoEncoding({ maxSide: 1599.6 }).maxSide, 1600);
+  });
+
+  it('the resize follows the chosen side', () => {
+    assert.deepEqual(planPhotoResize(4000, 3000, 1600), { width: 1600 });
+    assert.deepEqual(planPhotoResize(3000, 4000, 1600), { height: 1600 });
+    assert.equal(planPhotoResize(1200, 900, 1600), null);
+  });
+});

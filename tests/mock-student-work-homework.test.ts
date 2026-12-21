@@ -156,7 +156,7 @@ describe("studentWork.listHomeworks", () => {
 
     const overdue = response.assignments[0]!;
     assert.deepEqual(Object.keys(overdue).sort(), [
-      "attentionRank", "createdAt", "deadlineAt", "id", "latestCheckStatus", "mainTopicTitle", "numbers", "orderInTopic", "photosCount",
+      "attentionRank", "createdAt", "deadlineAt", "id", "latestCheckStatus", "mainTopicTitle", "mistakesCount", "numbers", "orderInTopic", "photosCount",
       "solvedCount", "solvedPercent", "title", "topicId", "topicTitle", "totalNumbers",
     ]);
     assert.deepEqual(
@@ -247,7 +247,9 @@ describe("studentWork.getHomework", () => {
       ["num_305", "305", null, ""],
     ]);
     for (const entry of assignment.numbers) {
-      assert.deepEqual(Object.keys(entry).sort(), ["conditionLatex", "homeworkNumberId", "note", "number", "status", "topicId", "topicTitle"]);
+      assert.deepEqual(Object.keys(entry).sort(), ["conditionLatex", "homeworkNumberId", "note", "number", "status", "topicId", "topicTasksFile", "topicTheoryFile", "topicTitle"]);
+      const topic = mock.store.topics.get(entry.topicId)!;
+      assert.deepEqual([entry.topicTasksFile?.id ?? null, entry.topicTheoryFile?.id ?? null], [topic.homeworkFileId, topic.theoryFileId]);
       // The number's own topic (the note is keyed by it).
       assert.equal(entry.topicId, mock.store.numbers.get(entry.homeworkNumberId)?.topicId);
       assert.equal(entry.conditionLatex, mock.store.numbers.get(entry.homeworkNumberId)?.conditionLatex ?? null);
@@ -399,7 +401,7 @@ describe("studentWork.uploadHomeworkPhotos", () => {
     // the server, anything else is «не подходит» with the file name; a PNG declared as JPEG is still refused.
     assert.equal((await rejects(upload([photo("scan.png", 1000, "image/jpeg")]), "uploadUnsupportedType", 400)).message, "Тип файла не соответствует его расширению.");
     const pdf = await rejects(upload([photo("solution.pdf", 1000, "application/pdf")]), "uploadUnsupportedType", 400);
-    assert.deepEqual([pdf.message, pdf.params], ["Файл «solution.pdf» не подходит. Прикрепите фото (JPG, PNG, HEIC, WEBP) или PDF.", { name: "solution.pdf" }]);
+    assert.deepEqual([pdf.message, pdf.params], ["Файл «solution.pdf» не подходит. Прикрепи фото (JPG, PNG, HEIC, WEBP) или PDF.", { name: "solution.pdf" }]);
     await rejects(upload([photo("ok.jpg"), photo("solution.docx", 1000, "")]), "uploadUnsupportedType", 400);
 
     mock.setLocale("en");
@@ -723,27 +725,27 @@ describe("studentWork.startHomeworkCheck", () => {
     // 1. The queue is checked first and consumes nothing.
     mock.api.controls.set("checkQueueFull", true);
     const queue = await rejects(start("hw_missing"), "queueFull", 503);
-    assert.deepEqual([queue.retryAfterSeconds, queue.message], [120, "Очередь автопроверки переполнена. Попробуйте через несколько минут."]);
+    assert.deepEqual([queue.retryAfterSeconds, queue.message], [120, "Очередь автопроверки переполнена. Попробуй через несколько минут."]);
     assert.equal(hourly(), 0);
     mock.api.controls.set("checkQueueFull", false);
 
     // 3. The switch: 503 without a retry time — and the hourly slot is already gone.
     mock.store.patchSettings({ aiEnabled: false });
     const disabled = await rejects(start("hw_missing"), "checkDisabled", 503);
-    assert.deepEqual([disabled.retryAfterSeconds, disabled.message], [undefined, "Автоматическая проверка сейчас отключена. Попросите разработчика включить её."]);
+    assert.deepEqual([disabled.retryAfterSeconds, disabled.message], [undefined, "Автоматическая проверка сейчас отключена. Покажи решение учителю."]);
     assert.equal(hourly(), 1);
     mock.store.patchSettings({ aiEnabled: true });
 
     // 5. Ownership.
     for (const id of ["hw_missing", "hw_maria_done1"]) assert.equal((await rejects(start(id), "homeworkNotFound", 404)).message, "ДЗ не найдено.");
     // 6. No attached photo.
-    assert.equal((await rejects(start("hw_ilya_overdue"), "attachPhotosFirst", 400)).message, "Сначала прикрепите фото решения.");
+    assert.equal((await rejects(start("hw_ilya_overdue"), "attachPhotosFirst", 400)).message, "Сначала прикрепи фото решения.");
     // 7. No numbers (the photo check comes first, so the homework needs a photo to get here).
     for (const link of mock.store.homeworkNumbers.by("assignmentId", "hw_ilya_today")) mock.store.homeworkNumbers.delete(link.id);
     assert.equal((await rejects(start("hw_ilya_today"), "noNumbers", 400)).message, "В этом ДЗ нет номеров для проверки.");
     // 8. One active check per homework.
     await start("hw_ilya_open");
-    assert.equal((await rejects(start("hw_ilya_open"), "alreadyRunning", 409)).message, "Проверка уже идёт — дождитесь результата.");
+    assert.equal((await rejects(start("hw_ilya_open"), "alreadyRunning", 409)).message, "Проверка уже идёт — дождись результата.");
     mock.clock.advance(1000);
     await rejects(start("hw_ilya_open"), "alreadyRunning", 409);
 

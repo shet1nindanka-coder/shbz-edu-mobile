@@ -42,11 +42,11 @@ describe("mock fixtures: integrity", () => {
     assert.notEqual(later.tables.users[0]!.createdAt, buildFixtures(T0).tables.users[0]!.createdAt);
   });
 
-  it("has the 14 demo accounts with the documented logins and passwords", () => {
+  it("has the 18 demo accounts with the documented logins and passwords", () => {
     const { store } = seeded();
-    assert.equal(store.users.size, 14);
+    assert.equal(store.users.size, 18);
     assert.equal(store.users.by("role", "TEACHER").length, 3);
-    assert.equal(store.users.by("role", "STUDENT").length, 10);
+    assert.equal(store.users.by("role", "STUDENT").length, 14);
     assert.equal(store.users.by("role", "DEVELOPER").length, 1);
 
     const logins: [string, string, string][] = [
@@ -58,6 +58,11 @@ describe("mock fixtures: integrity", () => {
       ["teacher2@example.com", "teacher123", "Игорь Соколов"],
       ["teacher3@example.com", "teacher123", "Ольга Новикова"],
       ["lev@example.com", "student123", "Лев Без-Учителя"],
+      // The students of the 93 sync (statistics risk list, student-row facts).
+      ["sasha@example.com", "student123", "Саша Ким"],
+      ["nikita@example.com", "student123", "Никита Орехов"],
+      ["zakhar@example.com", "student123", "Захар Миронов"],
+      ["vera.g@example.com", "student123", "Вера Гришина"],
     ];
     for (const [login, password, name] of logins) {
       const user = store.users.findUnique("email", login);
@@ -83,24 +88,30 @@ describe("mock fixtures: integrity", () => {
 
     const lessons = store.lessons.filter((lesson) => lesson.kind === "LESSON");
     const drafts = store.lessons.filter((lesson) => lesson.kind === "HOMEWORK");
-    assert.equal(lessons.filter((lesson) => lesson.teacherId === "usr_anna").length, 23);
+    assert.equal(lessons.filter((lesson) => lesson.teacherId === "usr_anna").length, 28);
     assert.deepEqual(lessons.filter((lesson) => lesson.teacherId !== "usr_anna").map((lesson) => lesson.id).sort(), [
       "les_dev_demo",
+      "les_held_igor",
+      "les_held_noleader",
       "les_igor_1",
       "les_igor_ilya",
+      "les_igor_vera",
       "les_open_closed",
+      "les_open_empty",
       "les_open_free",
       "les_open_full",
       "les_orphan",
     ]);
-    // Without a leader: the open lesson nobody took and the lesson of a deleted teacher.
-    assert.deepEqual(lessons.filter((lesson) => lesson.teacherId === null).map((lesson) => lesson.id).sort(), ["les_open_free", "les_orphan"]);
+    // Without a leader: the open lessons nobody took (one held a week ago) and the lesson of a deleted teacher.
+    assert.deepEqual(lessons.filter((lesson) => lesson.teacherId === null).map((lesson) => lesson.id).sort(), ["les_held_noleader", "les_open_free", "les_orphan"]);
+    // One informatics lesson; every other one is maths.
+    assert.deepEqual(lessons.filter((lesson) => lesson.subject !== "MATH").map((lesson) => lesson.id), ["les_dasha_info"]);
     assert.equal(drafts.length, 9);
     assert.ok(drafts.every((draft) => draft.teacherId === "usr_anna"));
     assert.equal(store.lessons.by("teacherId", "usr_olga").length, 0);
     assert.equal(store.homeworks.by("studentId", "usr_ilya").length, 10);
     assert.equal(store.parentCalls.by("studentId", "usr_polina").length, 23);
-    assert.equal(store.auditLogs.size, 70);
+    assert.equal(store.auditLogs.size, 82);
   });
 
   it("resolves every reference (soft references are the documented exceptions)", () => {
@@ -388,9 +399,11 @@ describe("mock fixtures: personas", () => {
       assert.equal(row.title, ru.title, row.id);
       assert.equal(row.body, ru.body, row.id);
       const en = renderNotificationText(row.type, row.params, "en");
-      // Data inside the title (quoted names; the unquoted topic list of a multi-topic homework) stays as stored.
+      // Data inside the title (quoted names; the unquoted topic list of a multi-topic homework; a teacher's own
+      // lesson title after «Lesson scheduled:») stays as stored.
       const topics = String((row.params as { topic?: unknown }).topic ?? "");
-      assert.ok(en && !/[а-яё]{4,}/i.test(en.title.replace(/«[^»]*»|“[^”]*”/g, "").replace(topics, "")), row.id);
+      const title = String((row.params as { title?: unknown }).title ?? "");
+      assert.ok(en && !/[а-яё]{4,}/i.test(en.title.replace(/«[^»]*»|“[^”]*”/g, "").replace(topics, "").replace(title, "")), row.id);
     }
 
     const byCategory = { AI: 0, DATA: 0, AUTH: 0 };
@@ -407,7 +420,7 @@ describe("mock fixtures: personas", () => {
       assert.ok(auditSummaryFor(row, "en"), row.id);
       assert.ok(!String(auditSummaryFor(row, "en")).includes("{"), row.id);
     }
-    assert.deepEqual(byCategory, { AI: 25, DATA: 20, AUTH: 25 });
+    assert.deepEqual(byCategory, { AI: 28, DATA: 28, AUTH: 26 });
     assert.equal(legacy, 3);
     assert.equal(store.auditLogs.filter((row) => row.outcome === "failed" && T0 - Date.parse(row.createdAt) <= DAY_MS).length, 4);
   });

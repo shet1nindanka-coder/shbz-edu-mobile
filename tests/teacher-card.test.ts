@@ -124,6 +124,8 @@ function assignment(
     photos: [],
     photoGallery: { pending: [], checked: [], total: 0 },
     canCancel: true,
+    issuedByName: null,
+    issuedByViewer: false,
     aiEdit: null,
     checks: [],
     latestCheck: null,
@@ -277,8 +279,8 @@ describe("assign board", () => {
     totalNumbers: 2,
     conditionsLoaded,
     numbers: [
-      { id: `${id}-1`, number: "1", status: null, conditionLatex: conditionsLoaded ? "$x$" : null, deadlineAt: null },
-      { id: `${id}-2`, number: "2", status: "RED", conditionLatex: null, deadlineAt: "2026-11-20T20:59:00.000Z" },
+      { id: `${id}-1`, number: "1", status: null, conditionLatex: conditionsLoaded ? "$x$" : null, inHomeworkUntil: null },
+      { id: `${id}-2`, number: "2", status: "RED", conditionLatex: null, inHomeworkUntil: "2026-11-20T20:59:00.000Z" },
     ],
   });
   const topics = [topic("a", true), topic("b", false)];
@@ -393,7 +395,7 @@ describe("lessons segment", () => {
     assert.equal(marked.lessons[1], data.lessons[1]);
 
     const saved: LessonBoardItem[] = [
-      { id: "item-9", homeworkNumberId: "9", number: "9", conditionLatex: "$x$", answerLatex: null, reason: "NEW", minutes: null, comment: null, isExtra: false, result: null, topicTitle: "Topic", studentStatus: "RED", submission: null },
+      { id: "item-9", homeworkNumberId: "9", number: "9", conditionLatex: "$x$", answerLatex: null, reason: "NEW", minutes: null, comment: null, isExtra: false, result: null, topicTitle: "Topic", studentStatus: "RED", submission: null, inHomeworkUntil: null },
     ];
     assert.deepEqual(patchLessonItems(data, "les", saved).lessons[0].items, [
       { id: "item-9", homeworkNumberId: "9", number: "9", topicTitle: "Topic", isExtra: false, result: null },
@@ -627,7 +629,7 @@ describe("about: how the facts read", () => {
 
   it("shows a lesson's results once any is marked", () => {
     const lesson = { title: null, date: "2026-11-10T12:00:00.000Z", topics: [], total: 4, solved: 2, partial: 1, notSolved: 0, skipped: 0, unmarked: 1 };
-    assert.ok(overviewLessonResult(lesson, t).startsWith("решил 2"));
+    assert.ok(overviewLessonResult(lesson, t).startsWith("решено 2"));
     assert.equal(overviewLessonResult({ ...lesson, unmarked: 4 }, t), "итоги ещё не отмечены · номеров: 4");
   });
 

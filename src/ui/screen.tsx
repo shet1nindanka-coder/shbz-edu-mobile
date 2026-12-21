@@ -15,6 +15,7 @@ import { makeStyles, useTheme } from '@/theme';
 
 import { useDockInset } from './dock-inset';
 import { useKeyboardCoversHomeIndicator } from './internal/keyboard';
+import { WholeEntrance, cascadeBlocks, contentGapOf } from './internal/screen-entrance';
 import { PageGlow } from './page-glow';
 import { useWindowContentTop } from './window-insets';
 
@@ -44,6 +45,14 @@ export type ScreenProps = {
   glow?: 'dashboard' | 'login';
   /** Width of the centred content column: a number (default 720) or `full` — the whole window (tablet panels). */
   maxWidth?: number | 'full';
+  /**
+   * The page entrance (docs/spec/93-sync-shell.md §2.15, the site's `.ui-page`). Default on: each top-level
+   * block of the content fades and rises in a cascade when it first mounts (a scrolling screen; one that does
+   * not scroll enters as one block, its blocks share the height), never again on a re-render; skeletons,
+   * failures, sheets and dialogs stay out of it. The header never animates. `false` for a screen that must
+   * appear at once. Keep it constant for a screen: switching it remounts the content.
+   */
+  enter?: boolean;
   scrollRef?: Ref<ScrollViewInstance>;
   contentContainerStyle?: StyleProp<ViewStyle>;
   testID?: string;
@@ -69,6 +78,7 @@ export function Screen({
   bottomInset = true,
   dock = true,
   maxWidth = 720,
+  enter = true,
   scrollRef,
   contentContainerStyle,
   testID,
@@ -128,12 +138,18 @@ export function Screen({
       }
     >
       {header ? <View style={column}>{header}</View> : null}
-      <View style={[styles.grow, column, gutter, padding, contentContainerStyle]}>{children}</View>
+      <View style={[styles.grow, column, gutter, padding, contentContainerStyle]}>
+        {enter ? cascadeBlocks(children, contentGapOf([padding, contentContainerStyle])) : children}
+      </View>
     </ScrollView>
   ) : (
     <>
       {header ? <View style={column}>{header}</View> : null}
-      <View style={[styles.flex, column, gutter, padding, contentContainerStyle]}>{children}</View>
+      {enter ? (
+        <WholeEntrance style={[styles.flex, column, gutter, padding, contentContainerStyle]}>{children}</WholeEntrance>
+      ) : (
+        <View style={[styles.flex, column, gutter, padding, contentContainerStyle]}>{children}</View>
+      )}
     </>
   );
 

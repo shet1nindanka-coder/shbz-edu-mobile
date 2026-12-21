@@ -1,7 +1,9 @@
 /**
  * Planner: lessons, live board, homework drafts, open lessons and the schedule (owner spec 05).
- * Source: docs/spec/00-unified-contract.md §1.4.6 as changed by 91-sync-lessons.md §3.1 and 92-sync-contract.md
- * (+ `ComposeBoardTopic`, declared once here and used by 04). The schedule row `ScheduleLessonDto` lives in
+ * Source: docs/spec/00-unified-contract.md §1.4.6 as changed by 91-sync-lessons.md §3.1, 92-sync-contract.md,
+ * 93-sync-lessons.md §3.1 and 94 §2.2 (+ `ComposeBoardTopic`, declared once here and used by 04).
+ * Every lesson `title` below is the display title, rendered by the server in the session locale and the device
+ * zone (94 R1); no DTO carries `autoTitle` / `subject`. The schedule row `ScheduleLessonDto` lives in
  * `student-study.ts` (one shape for both roles, 92 R9).
  *
  * A homework draft is addressed as `{planId}`, never `{lessonId}`. Stored `planParams` and the number bank
@@ -22,9 +24,26 @@ import type {
 
 // ───────────────────────────── lessons: list and creation ─────────────────────────────
 
+/** «был на занятии» / «в запланированном (или без времени) занятии» — `lessonNumberMarks`. */
+export type LessonNumberMark = "past" | "planned";
+
+/** A leader of a lesson; primary first, then co-leaders by join order (deduplicated). */
+export type LessonLeader = { id: string; name: string };
+
+/** What the viewer may do in «Управление занятием» — computed by the server at response time. */
+export type LessonManageAccess = {
+  /** DEVELOPER or the primary leader (`Lesson.teacherId === viewer`). */
+  canDelete: boolean;
+  /** TEACHER co-leader (not primary) of an open, timed lesson that has not started by schedule. */
+  canLeave: boolean;
+  /** The primary leader's name, null when there is none. */
+  primaryName: string | null;
+};
+
 /** `GET /teacher/lessons`: TEACHER — lessons he leads or co-leads; DEVELOPER — all, including leaderless ones. */
 export type LessonListItem = {
   id: string;
+  /** Display title (94 R1). */
   title: string;
   status: DerivedLessonStatus;
   durationMinutes: number;
@@ -39,6 +58,10 @@ export type LessonListItem = {
   /** Participants with `planGeneratedAt` / with a `planError`. */
   readyCount: number;
   failedCount: number;
+  /** `planSelectionCounts`: participants with neither `planGeneratedAt` nor `planError`. */
+  pendingCount: number;
+  /** DEVELOPER, or the viewer is the primary leader. */
+  canDelete: boolean;
 };
 
 /** Query of the student chooser of `planner.lessonNew` (no params). */
@@ -72,9 +95,12 @@ export type ComposeBoardTopic = {
     /** `homeworkNumberId` */
     id: string;
     number: string;
+    /** The student's status; null = «Не отмечено». */
     status: HomeworkNumberStatus | null;
-    /** The number is in ANY lesson set of this student ("Already used in a lesson"). */
-    inLesson: boolean;
+    /** The number is in a LESSON (not a draft) set of this student: past (started) wins over planned. */
+    lessonMark: LessonNumberMark | null;
+    /** Nearest deadline (≥ now) of an active homework of this student containing the number. */
+    inHomeworkUntil: IsoDateTime | null;
     conditionLatex: string | null;
   }[];
 };
@@ -101,7 +127,8 @@ export type CreateLessonInput = {
   title?: string;
   /** 15..240, default 60 */
   durationMinutes?: number;
-  startsAt?: IsoDateTime;
+  /** Required (`400 startsAtRequired` when absent, owner 09.12.2026); a past instant is blocked by the form only. */
+  startsAt: IsoDateTime;
   /** Legacy; the app never sends it (the topic is written in `teacherNote`). */
   topicIds?: string[];
   /** ≤ 500 chars */
@@ -110,7 +137,7 @@ export type CreateLessonInput = {
   speeds?: Record<string, number | null>;
   /** Manual composition: no AI plan is requested (`plan: "skipped"`). */
   skipPlan?: boolean;
-  /** Manual composition: `homeworkNumberId`s of the set. */
+  /** Manual composition: `homeworkNumberId`s of the set; deduplicated, the first 40 kept. */
   numberIds?: string[];
 };
 
@@ -151,6 +178,8 @@ export type LessonBoardItem = {
   submission: LessonBoardSubmission | null;
   /** Reference answer for the review panel. Staff only. */
   answerLatex: string | null;
+  /** Deadline of the active homework that holds this number (chip «уже в ДЗ до …»); null otherwise. */
+  inHomeworkUntil: IsoDateTime | null;
 };
 
 export type LessonBoardParticipant = {
@@ -168,6 +197,10 @@ export type LessonBoardParticipant = {
   joinedAt: IsoDateTime | null;
   attendance: AttendanceStatus;
   items: LessonBoardItem[];
+  /** The set was edited by hand after the AI summarised it (`editedAfterPlan`). */
+  editedAfterPlan: boolean;
+  /** homeworkNumberId → nearest active homework deadline of this student (the add picker's footnote). */
+  inHomeworkUntil: Record<string, IsoDateTime>;
 };
 
 /** A PENDING request to join an open lesson (oldest first). */
@@ -185,6 +218,7 @@ export type LessonLeaderControl = {
 export type LessonBoardModel = {
   serverNow: IsoDateTime;
   id: string;
+  /** Display title (94 R1). */
   title: string;
   kind: "LESSON";
   status: DerivedLessonStatus;
@@ -197,6 +231,10 @@ export type LessonBoardModel = {
   hasTeacher: boolean;
   /** PENDING join requests, oldest first; [] unless `isOpen`. */
   joinRequests: LessonJoinRequestRow[];
+  /** Every role. Primary first; [] = no leader. */
+  leaders: LessonLeader[];
+  /** «Управление занятием»: delete (primary / DEVELOPER) vs leave (co-leader before the start). */
+  manage: LessonManageAccess;
   /** DEVELOPER only; null for a TEACHER. */
   leaderControl: LessonLeaderControl | null;
   participants: LessonBoardParticipant[];
@@ -318,6 +356,7 @@ export type HomeworkPlanListItem = {
 
 /** `GET /teacher/homework-plans/new-form?lessonId=[&studentId=]|?studentId=`. No topic, no title field. */
 export type HomeworkPlanNewModel = {
+  /** With a source lesson: its display title (94 R1). */
   kicker: string;
   members: { id: string; name: string }[];
   sourceLessonId: string | null;
@@ -371,6 +410,7 @@ export type HomeworkPlanBoardModel = {
   topicTitle: string;
   deadlineAt: IsoDateTime | null;
   daysUntilDeadline: number | null;
+  /** `title` = the source lesson's display title (94 R1). */
   sourceLesson: { id: string; title: string } | null;
   aiAvailable: boolean;
   participants: HomeworkPlanParticipant[];

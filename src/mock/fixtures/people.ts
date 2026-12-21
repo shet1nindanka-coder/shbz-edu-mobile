@@ -1,7 +1,8 @@
 /**
- * Users (14), student profiles, favorites and portraits — docs/spec/09-data-i18n-math.md §2.3, 90-addendum-6 §6.6,
- * 91-sync-teacher-students §3.4. Students are shared: there is no owner teacher and there are no groups; a
- * teacher's starting list is his favorites (the students he created).
+ * Users (18), student profiles, favorites and portraits — docs/spec/09-data-i18n-math.md §2.3, 90-addendum-6 §6.6,
+ * 91-sync-teacher-students §3.4, 93-sync-teacher-students §3.5 and 93-sync-developer §3.4. Students are shared:
+ * there is no owner teacher and there are no groups; a staff member's starting list is his favorites (the
+ * students he created or starred — the developer has them too since 93).
  */
 import type { UserRole } from "@/api/types";
 import { HOUR_MS } from "@/domain/moscow-time";
@@ -88,6 +89,24 @@ const USERS: UserSpec[] = [
   },
   // An ordinary student nobody has starred (found only through «Все ученики» or the search).
   { id: USER.orphan, name: "Лев Без-Учителя", login: "lev@example.com", password: student, role: "STUDENT", createdDaysAgo: 15 },
+  // ── 93 sync. A name the gender guesser cannot classify («активность: …»); ≥ 3 RED in two weeks (risk «не решено»),
+  // a solved homework before an open one, only past lessons, calls by two teachers.
+  {
+    id: USER.sasha, name: "Саша Ким", login: "sasha@example.com", password: student, role: "STUDENT", createdDaysAgo: 25,
+    profile: { speed: 5, aiNote: null },
+  },
+  // Created and starred by the developer a month ago; one homework, never started (risk «не начинал», no work facts).
+  { id: USER.nikita, name: "Никита Орехов", login: "nikita@example.com", password: student, role: "STUDENT", createdDaysAgo: 30 },
+  // Last activity 75 days ago: counted as «пропал», not listed in the risk list.
+  {
+    id: USER.zakhar, name: "Захар Миронов", login: "zakhar@example.com", password: student, role: "STUDENT", createdDaysAgo: 100,
+    profile: { speed: 4, aiNote: null },
+  },
+  // Created by Игорь three days ago, nothing done yet (statistics «новички»); his lesson in three days.
+  {
+    id: USER.vera, name: "Вера Гришина", login: "vera.g@example.com", password: student, role: "STUDENT", createdDaysAgo: 3,
+    profile: { speed: null, aiNote: null },
+  },
 ];
 
 export function addPeople(b: FixtureBuilder): void {
@@ -126,4 +145,9 @@ export function addPeople(b: FixtureBuilder): void {
     b.favorite(USER.anna, studentId, b.at(-100, 11));
   }
   for (const studentId of [USER.sofia, USER.egor]) b.favorite(USER.igor, studentId, b.at(-40, 11));
+  b.favorite(USER.igor, USER.vera, b.at(-3, 10, 31));
+  // The developer's own stars (93-sync-teacher-students §2.2): his accounts and calls open on «★ Избранные».
+  // Added after the teachers' stars, so a homework's default issuer stays the teacher.
+  b.favorite(USER.dev, USER.nikita, b.at(-30, 10, 31));
+  b.favorite(USER.dev, USER.kirill, b.at(-6, 11));
 }

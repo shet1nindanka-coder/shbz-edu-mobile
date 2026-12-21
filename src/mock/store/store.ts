@@ -1,6 +1,6 @@
 /**
- * The shared in-memory store of the mock backend: typed tables, three singletons (meta, site settings,
- * mock controls), id generation and transactions. One instance serves all nine `ApiClient` members and the
+ * The shared in-memory store of the mock backend: typed tables, four singletons (meta, site settings,
+ * mock controls, the server-monitor simulation), id generation and transactions. One instance serves all nine `ApiClient` members and the
  * mock `FileService` (docs/spec/90-addendum-5.md B.6 rule 2).
  *
  * The store knows nothing about time, fixtures or persistence: `MockPersistence` saves it, `buildFixtures`
@@ -13,6 +13,7 @@ import {
   MOCK_TABLE_NAMES,
   TABLE_SCHEMAS,
   type MockMeta,
+  type MockMonitor,
   type MockSnapshot,
   type MockTableName,
   type MockTableRows,
@@ -22,10 +23,13 @@ import { Table } from "./table";
 type Tables = { [K in MockTableName]: Table<MockTableRows[K]> };
 
 /** Name of a singleton in the dirty set (tables use their own name). */
-export type MockSingletonName = "meta" | "settings" | "controls";
+export type MockSingletonName = "meta" | "settings" | "controls" | "monitor";
+
+/** Every singleton name (a rollback or a restore marks them all dirty). */
+export const MOCK_SINGLETON_NAMES: readonly MockSingletonName[] = ["meta", "settings", "controls", "monitor"];
 export type MockDirtyKey = MockTableName | MockSingletonName;
 
-type Singletons = { meta: MockMeta; settings: SiteSettings; controls: MockControls };
+type Singletons = { meta: MockMeta; settings: SiteSettings; controls: MockControls; monitor: MockMonitor };
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -62,6 +66,8 @@ export class MockStore implements Tables {
   readonly jobs!: Tables["jobs"];
   readonly rowScripts!: Tables["rowScripts"];
   readonly planScripts!: Tables["planScripts"];
+  readonly boards!: Tables["boards"];
+  readonly boardItems!: Tables["boardItems"];
 
   private singletons: Singletons;
   private readonly dirty = new Set<MockDirtyKey>();
@@ -78,7 +84,7 @@ export class MockStore implements Tables {
     for (const name of MOCK_TABLE_NAMES) {
       tables[name] = new Table(name, TABLE_SCHEMAS[name] as never, host) as Table<{ id: string }>;
     }
-    this.singletons = { meta: snapshot.meta, settings: snapshot.settings, controls: snapshot.controls };
+    this.singletons = { meta: snapshot.meta, settings: snapshot.settings, controls: snapshot.controls, monitor: snapshot.monitor };
     this.restore(snapshot);
   }
 
@@ -99,6 +105,11 @@ export class MockStore implements Tables {
     return this.singletons.controls;
   }
 
+  /** The server-monitor simulation (scripted incidents, manual checks, Telegram tests). Change through `patchMonitor`. */
+  get monitor(): Readonly<MockMonitor> {
+    return this.singletons.monitor;
+  }
+
   patchMeta(patch: Partial<MockMeta>): void {
     this.setSingleton("meta", { ...this.singletons.meta, ...patch });
   }
@@ -109,6 +120,10 @@ export class MockStore implements Tables {
 
   patchControls(patch: Partial<MockControls>): void {
     this.setSingleton("controls", { ...this.singletons.controls, ...patch });
+  }
+
+  patchMonitor(patch: Partial<MockMonitor>): void {
+    this.setSingleton("monitor", { ...this.singletons.monitor, ...patch });
   }
 
   // ───────────────────────────── ids ─────────────────────────────
@@ -154,7 +169,7 @@ export class MockStore implements Tables {
       MOCK_TABLE_NAMES.forEach((name, index) => this.table(name).rollbackTo(marks[index]!));
       if (this.singletons !== singletons) {
         this.singletons = singletons;
-        this.dirty.add("meta").add("settings").add("controls");
+        for (const name of MOCK_SINGLETON_NAMES) this.dirty.add(name);
       }
       throw error;
     } finally {
@@ -175,6 +190,7 @@ export class MockStore implements Tables {
       meta: clone(this.singletons.meta),
       settings: clone(this.singletons.settings),
       controls: clone(this.singletons.controls),
+      monitor: clone(this.singletons.monitor),
       tables: tables as MockSnapshot["tables"],
     };
   }
@@ -189,8 +205,9 @@ export class MockStore implements Tables {
       meta: clone(snapshot.meta),
       settings: clone(snapshot.settings),
       controls: clone(snapshot.controls),
+      monitor: clone(snapshot.monitor),
     };
-    this.dirty.add("meta").add("settings").add("controls");
+    for (const name of MOCK_SINGLETON_NAMES) this.dirty.add(name);
   }
 
   /** Tables and singletons changed since the last `takeDirty()`. */

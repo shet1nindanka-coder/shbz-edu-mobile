@@ -1,6 +1,7 @@
 /**
  * Developer panel and journal (owner spec 07; AI budgets: 90-addendum-3).
- * Source: docs/spec/00-unified-contract.md §1.4.9.
+ * Source: docs/spec/00-unified-contract.md §1.4.9; changed by 93-sync-developer.md §3.1.2 and 94 R23 / R24.
+ * The server monitor of the «Статус» tab lives in `./server-monitor`.
  */
 import type { SiteSettings } from "./entities";
 import type { AuditCategory, IsoDateTime, UserRole } from "./primitives";
@@ -54,8 +55,15 @@ export type DeveloperPanelData = {
   aiBudgets: AiBudgetUsage[];
 };
 
-export const PANEL_ACTIONS = ["test-ai", "run-retention", "reset-ai-budget", "unfreeze-checks", "flush-caches"] as const;
-/** `{action}` of `POST /developer/actions/{action}` (path values). `reset-ai-budget` clears all four AI budgets. */
+export const PANEL_ACTIONS = [
+  "test-ai", "run-retention", "reset-ai-budget", "unfreeze-checks", "flush-caches",
+  "check-availability", "test-telegram",
+] as const;
+/**
+ * `{action}` of `POST /developer/actions/{action}` (path values). `reset-ai-budget` clears all four AI budgets;
+ * `check-availability` runs the external availability check now; `test-telegram` sends a test alert (the mock
+ * simulates both, 94 R24).
+ */
 export type PanelAction = (typeof PANEL_ACTIONS)[number];
 
 /** `ok` is DATA here: a failed panel action is a normal 200 with `ok: false`. `message` is localized. */
@@ -92,7 +100,7 @@ export type JournalEntry = {
   targetLabel: string | null;
   /** "{student} · № {number} · {topic}" for `progress.status` rows, else null. */
   progressTarget: string | null;
-  /** Rendered for `Accept-Language`; falls back to `targetLabel`. */
+  /** The rendered summary for `Accept-Language` only — no fallback to `targetLabel` (the client: `journalSubline`). */
   summary: string | null;
   /** Present on `progress.status` rows — opens the progress-history widget. */
   progressRef: { studentId: string; homeworkNumberId: string } | null;
@@ -109,10 +117,17 @@ export type JournalEntry = {
   planner: PlannerJournalMeta | null;
 };
 
+/** Sections of the journal filter, site order (`lib/journal-query.ts`). The section of an entry is derived on the client (`journalSectionOf`). */
+export const JOURNAL_SECTIONS = ["homework", "lessons", "progress", "students", "accounts", "bank", "ai", "panel", "errors"] as const;
+export type JournalSection = (typeof JOURNAL_SECTIONS)[number];
+
 /** Query of `GET /developer/journal` (and of the export). */
 export type JournalQuery = {
   /** People search (≤ 100): name or surname. */
   q?: string;
+  /** OR of sections; wire `section=a,b`; [] / absent = all. */
+  section?: JournalSection[];
+  /** Legacy (`?category=` of old links); still applied. */
   category?: AuditCategory;
   /** Actor id. */
   actor?: string;
@@ -133,6 +148,9 @@ export type JournalFeed = {
   nextShow: number | null;
   filters: {
     query: string | null;
+    /** The applied sections (parsed, site order); [] = all. */
+    sections: JournalSection[];
+    /** Legacy. */
     category: AuditCategory | null;
     actorId: string | null;
     actionQuery: string | null;
@@ -146,5 +164,5 @@ export type JournalFeed = {
 
 export type JournalExportFormat = "csv" | "json";
 
-/** Panel sub-pages that open their own screen (`/developer/panel/{page}`). */
-export type DeveloperPanelPage = "journal" | "statistics";
+/** Pages of the developer panel switched through the header title: the panel itself, `/developer/panel/{page}`. */
+export type DeveloperPanelPage = "panel" | "journal" | "statistics";

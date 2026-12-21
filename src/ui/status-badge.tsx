@@ -7,7 +7,7 @@ import { Badge } from './badge';
 export type StatusBadgeProps = {
   /** Traffic-light status of a problem; `null` = not marked. */
   status: HomeworkNumberStatus | null;
-  /** The short name of the status: «решил сам», «исправил», «нужна помощь», «не отмечено». */
+  /** The short name of the status: «решено», «с ошибками», «не решено», «не отмечено». */
   label: string;
   /** The long name for screen readers («Решен с первого раза»); default: `label`. */
   accessibilityLabel?: string;

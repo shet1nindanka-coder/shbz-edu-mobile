@@ -1,4 +1,4 @@
-import { format, useI18n } from '@/i18n';
+import { plural, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { useCurrentUser } from '@/providers';
 import { useTheme } from '@/theme';
@@ -13,7 +13,7 @@ import { useNotifications } from './use-shell-data';
  */
 export function ShellActions() {
   const theme = useTheme();
-  const { dict, m } = useI18n();
+  const { locale, dict, m } = useI18n();
   const navigation = useAppNavigation();
   const user = useCurrentUser();
   const notifications = useNotifications();
@@ -32,7 +32,7 @@ export function ShellActions() {
       <IconButton
         icon={navIcons.notifications}
         variant="glass"
-        accessibilityLabel={unread > 0 ? format(t.ariaUnread, { count: unread }) : t.aria}
+        accessibilityLabel={unread > 0 ? plural(locale, unread, t.ariaUnreadForms) : t.aria}
         badge={unread}
         onPress={navigation.openNotifications}
         testID="app-bar-bell"

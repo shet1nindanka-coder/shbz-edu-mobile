@@ -9,6 +9,8 @@ export const scheduleRu = {
   // Секции под календарём.
   sections: {
     create: "Новое занятие",
+    // Карточка «Составить занятие» ведёт на общую страницу «Новое занятие» (решение владельца 17.12.2026).
+    createHint: "Одному ученику или открытое — с записью из расписания.",
     upcoming: "Ближайшие занятия",
     // Ученик: занятия, на которые он записан или назначен.
     mine: "Мои занятия",
@@ -17,7 +19,9 @@ export const scheduleRu = {
   },
   empty: {
     staff: "В расписании пока нет занятий. Создайте первое — ученики увидят его у себя в расписании и смогут записаться.",
-    studentMine: "Вы пока не записаны ни на одно занятие.",
+    studentMine: "Своих занятий пока нет — запишись на открытое занятие.",
+    // Свои занятия были, но все уже прошли: «пока нет» звучало так, будто ученик ни разу не был (QA 10.12.2026).
+    studentMineNoneAhead: "Впереди своих занятий нет — запишись на открытое занятие.",
     studentOpen: "Сейчас нет занятий, на которые можно записаться. Новые появятся здесь."
   },
   // Карточка занятия в списке и в окошке дня календаря.
@@ -30,13 +34,16 @@ export const scheduleRu = {
     seatsLeft: "Осталось мест: {n}",
     teacher: "Ведёт {name}",
     teachers: "Ведут: {names}",
+    // Своё занятие учитель видит бейджем «Вы ведёте»; здесь — остальные ведущие.
+    coTeachers: "Вместе с вами: {names}",
     noTeacher: "Ведущий пока не назначен",
     // {taken} — записано, {capacity} — всего мест.
     seats: "Занято {taken} из {capacity}",
     seatsUnlimited: "Записано: {taken}",
     statusActive: "Идёт сейчас",
     statusFinished: "Прошло",
-    enrolledBadge: "Вы записаны",
+    // Ученику — на «ты» (решение владельца 09.12.2026); «записан(а)» не пишем.
+    enrolledBadge: "Ты в списке",
     assignedBadge: "Назначено учителем",
     fullBadge: "Мест нет",
     // Занятие уже идёт: опоздавший может попроситься, пускает учитель.
@@ -53,15 +60,19 @@ export const scheduleRu = {
     withdrawingRequest: "Отзываем…",
     cancel: "Отменить запись",
     cancelling: "Отменяем…",
-    goToLesson: "Перейти к уроку",
+    cancelConfirmTitle: "Отменить запись?",
+    cancelConfirmText: "Место на занятии «{title}» освободится, и его может занять другой ученик.",
+    cancelConfirmKeep: "Не отменять",
+    goToLesson: "Перейти к занятию",
     lead: "Вести занятие",
     join: "Вести тоже",
     leading: "Берём…",
     release: "Отказаться",
     releasing: "Отказываемся…",
     openBoard: "Открыть доску",
-    actionFailed: "Не получилось. Попробуйте ещё раз.",
-    networkError: "Нет связи с сервером. Проверьте интернет и попробуйте ещё раз."
+    // Строку видят и ученики, и учителя — без обращения на «вы» / «ты».
+    actionFailed: "Не получилось — нужно попробовать ещё раз.",
+    networkError: "Нет связи с сервером — нужно проверить интернет и попробовать ещё раз."
   },
   // Доска урока открытого занятия.
   board: {
@@ -99,6 +110,9 @@ export const scheduleRu = {
     tomorrow: "Завтра",
     prevMonth: "Предыдущий месяц",
     nextMonth: "Следующий месяц",
+    // Заголовок выбранного дня, когда над ним стоит «Сегодня» / «Завтра»: «9 декабря, среда».
+    // В en порядок свой (en-GB): «Wednesday 9 December» (QA 09.12.2026, цикл 7).
+    dayWithWeekday: "{date}, {weekday}",
     // {month} — «декабрь 2026».
     gridAria: "Календарь, {month}",
     // Подпись дня для экранного диктора: {date} — «2 декабря», дальше — что в этот день.
@@ -112,17 +126,24 @@ export const scheduleRu = {
     // {date} — «4 декабря»: кнопка переносит к ближайшему дню с событиями.
     jumpNearest: "Ближайшее — {date}",
     legendLesson: "Есть занятие",
-    legendMineStudent: "Вы записаны",
+    // Своё занятие ученика: и открытое, на которое он записался, и индивидуальный урок от учителя.
+    legendMineStudent: "Твоё занятие",
     legendMineTeacher: "Вы ведёте",
-    legendDeadline: "Дедлайн ДЗ",
-    legendIncomplete: "Есть невыполненные номера"
+    // Ромбик этого цвета стоит только у дедлайна, где всё сделано; несделанное — следующая строка.
+    legendDeadline: "Дедлайн ДЗ, всё сделано",
+    legendIncomplete: "Есть невыполненные номера",
+    // Экранному диктору при выборе дня (стрелками или нажатием): {day} — подпись дня.
+    selectedAnnounce: "Выбрано: {day}",
+    // Под календарём: занятия выбранного дня убраны из списков — они в панели дня.
+    belowHidden: "Без занятий выбранного дня — они в календаре выше.",
+    belowAllInDay: "Все занятия этого списка — в выбранном дне календаря выше."
   },
   // Ученик: карточки «Следующее занятие» и «Ближайший дедлайн» над календарём.
   nextUp: {
     kickerUpcoming: "Следующее занятие",
     kickerEntry: "Вход открыт",
     kickerLive: "Идёт сейчас",
-    kickerOvertime: "Время урока вышло",
+    kickerOvertime: "Время занятия вышло",
     // {time} — «18:00–19:30», {date} — «чт, 4 декабря».
     whenToday: "Сегодня, {time}",
     whenTomorrow: "Завтра, {time}",
@@ -135,9 +156,15 @@ export const scheduleRu = {
     noteEntry: "Начало в {time}. Заходить можно уже сейчас.",
     noteLive: "Идёт до {time}.",
     noteOvertime: "Доделать и сдать решения можно до {time}.",
-    enter: "Перейти к уроку",
+    // Тема занятия ученика (тема урока и темы его набора) — без номеров (QA 09.12.2026).
+    topicOne: "Тема: {topics}",
+    topicsMany: "Темы: {topics}",
+    // Второе занятие на главной, если оно меньше чем через неделю: «Потом: Математика, пятница 17:00 — завтра, 17:00–18:00».
+    followingLabel: "Потом:",
+    following: "{title} — {when}",
+    enter: "Перейти к занятию",
     noLessonTitle: "Занятий впереди нет",
-    noLessonHint: "Запишитесь на открытое занятие ниже — оно появится здесь.",
+    noLessonHint: "Запишись на открытое занятие ниже — оно появится здесь.",
     deadlineKicker: "Ближайший дедлайн",
     deadlineOverdueKicker: "Дедлайн прошёл",
     // {date} — «4 декабря».
@@ -145,29 +172,24 @@ export const scheduleRu = {
     deadlineToday: "сегодня",
     deadlineTomorrow: "завтра",
     deadlineLeftForms: ["остался {n} день", "осталось {n} дня", "осталось {n} дней"],
-    deadlineProgress: "Решено {solved} из {total}",
+    // Тот же счёт и то же слово, что у карточки ДЗ («Выполнено 2 из 3»): зелёные и жёлтые. «Решено»
+    // здесь спорило с «Моим прогрессом», где «решено» — только зелёные (QA 09.12.2026, цикл 7).
+    deadlineProgress: "Выполнено {solved} из {total}",
     noDeadlineTitle: "Несданных ДЗ нет",
+    // ДЗ не выдавали ни разу — «несданных нет» звучало бы как похвала (решение владельца 09.12.2026).
+    noHomeworkYetTitle: "ДЗ пока не выдавали",
     noDeadlineHint: "Когда учитель выдаст ДЗ, срок появится здесь."
   },
   // Форма создания открытого занятия.
   form: {
-    hint: "Занятие появится в общем расписании. Ученики записываются сами; каждому записавшемуся вы даёте свои номера на доске урока перед началом.",
-    titleLabel: "Название",
-    titlePlaceholder: "Пусто — «Математика, суббота 18:00»",
-    dateTimeLabel: "Дата и время",
-    dateTimePlaceholder: "Выбрать дату и время",
-    durationLabel: "Длительность, минут",
     capacityLabel: "Мест",
     teacherLabel: "Ведущий",
     teacherNone: "Без ведущего — учитель возьмёт сам",
     teacherAria: "Ведущий занятия",
-    submit: "Создать занятие",
-    cancel: "Отмена",
+    submit: "Создать открытое занятие",
     creating: "Создаём…",
     dateRequired: "Укажите дату и время занятия.",
-    createFailed: "Не удалось создать занятие. Попробуйте ещё раз.",
-    // {title} — название созданного занятия.
-    created: "Занятие «{title}» добавлено в расписание."
+    createFailed: "Не удалось создать занятие. Попробуйте ещё раз."
   }
 };
 
@@ -178,13 +200,15 @@ export const scheduleEn: typeof scheduleRu = {
   },
   sections: {
     create: "New lesson",
+    createHint: "For one student or an open lesson with sign-up from the schedule.",
     upcoming: "Upcoming lessons",
     mine: "My lessons",
     open: "Open lessons"
   },
   empty: {
     staff: "There are no lessons in the schedule yet. Create the first one — students will see it in their schedule and can sign up.",
-    studentMine: "You have not signed up for any lessons yet.",
+    studentMine: "No lessons of your own yet — sign up for an open lesson.",
+    studentMineNoneAhead: "No upcoming lessons of your own — sign up for an open lesson.",
     studentOpen: "There are no lessons open for sign-up right now. New ones will appear here."
   },
   card: {
@@ -193,6 +217,7 @@ export const scheduleEn: typeof scheduleRu = {
     seatsLeft: "Places left: {n}",
     teacher: "Taught by {name}",
     teachers: "Taught by {names}",
+    coTeachers: "With you: {names}",
     noTeacher: "No teacher assigned yet",
     seats: "{taken} of {capacity} places taken",
     seatsUnlimited: "Signed up: {taken}",
@@ -214,6 +239,9 @@ export const scheduleEn: typeof scheduleRu = {
     withdrawingRequest: "Withdrawing…",
     cancel: "Cancel my place",
     cancelling: "Cancelling…",
+    cancelConfirmTitle: "Cancel your place?",
+    cancelConfirmText: "Your place in “{title}” will be freed up, and another student may take it.",
+    cancelConfirmKeep: "Keep my place",
     goToLesson: "Go to the lesson",
     lead: "Teach this lesson",
     join: "Teach it too",
@@ -254,6 +282,7 @@ export const scheduleEn: typeof scheduleRu = {
     tomorrow: "Tomorrow",
     prevMonth: "Previous month",
     nextMonth: "Next month",
+    dayWithWeekday: "{weekday} {date}",
     gridAria: "Calendar, {month}",
     dayAria: "{date}",
     dayAriaLessons: "lessons: {n}",
@@ -264,10 +293,13 @@ export const scheduleEn: typeof scheduleRu = {
     dayEmptyStaff: "No lessons on this day.",
     jumpNearest: "Nearest — {date}",
     legendLesson: "Lesson scheduled",
-    legendMineStudent: "You are signed up",
+    legendMineStudent: "Your lesson",
     legendMineTeacher: "You teach this",
-    legendDeadline: "Homework deadline",
-    legendIncomplete: "Has unfinished problems"
+    legendDeadline: "Homework deadline, all done",
+    legendIncomplete: "Has unfinished problems",
+    selectedAnnounce: "Selected: {day}",
+    belowHidden: "Lessons on the selected day are not repeated here — they are in the calendar above.",
+    belowAllInDay: "All lessons in this list are on the selected day in the calendar above."
   },
   nextUp: {
     kickerUpcoming: "Next lesson",
@@ -284,35 +316,32 @@ export const scheduleEn: typeof scheduleRu = {
     noteEntry: "Starts at {time}. You can come in now.",
     noteLive: "Runs until {time}.",
     noteOvertime: "You can finish and submit solutions until {time}.",
+    topicOne: "Topic: {topics}",
+    topicsMany: "Topics: {topics}",
+    followingLabel: "Then:",
+    following: "{title} — {when}",
     enter: "Go to the lesson",
     noLessonTitle: "No lessons ahead",
     noLessonHint: "Sign up for an open lesson below — it will appear here.",
     deadlineKicker: "Nearest deadline",
     deadlineOverdueKicker: "Deadline passed",
-    deadlineDue: "due {date}",
+    deadlineDue: "Due {date}",
     deadlineToday: "today",
     deadlineTomorrow: "tomorrow",
     deadlineLeftForms: ["{n} day left", "{n} days left"],
-    deadlineProgress: "Solved {solved} of {total}",
+    deadlineProgress: "{solved} of {total} done",
     noDeadlineTitle: "No homework to hand in",
+    noHomeworkYetTitle: "No homework assigned yet",
     noDeadlineHint: "When your teacher assigns homework, its deadline appears here."
   },
   form: {
-    hint: "The lesson appears in the shared schedule. Students sign up themselves, and you give each of them their own problems on the lesson board before it starts.",
-    titleLabel: "Title",
-    titlePlaceholder: "Empty — “Maths, Saturday 18:00”",
-    dateTimeLabel: "Date and time",
-    dateTimePlaceholder: "Pick a date and time",
-    durationLabel: "Duration, minutes",
     capacityLabel: "Places",
     teacherLabel: "Teacher",
     teacherNone: "No teacher — a teacher will take it",
     teacherAria: "Lesson teacher",
-    submit: "Create lesson",
-    cancel: "Cancel",
+    submit: "Create open lesson",
     creating: "Creating…",
     dateRequired: "Enter the lesson date and time.",
-    createFailed: "Could not create the lesson. Please try again.",
-    created: "The lesson “{title}” was added to the schedule."
+    createFailed: "Could not create the lesson. Please try again."
   }
 };

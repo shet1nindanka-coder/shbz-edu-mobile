@@ -1,22 +1,35 @@
 import type { CSSProperties } from 'react';
 import { View } from 'react-native';
 
+import { PICKER_MINUTE_STEP } from '@/domain/datetime-picker-value';
 import { makeStyles, useTheme } from '@/theme';
 
 import { Text } from '../text';
-import { currentToday, parseDateTimeValue, withPickedDate, withPickedTime } from './date-time';
+import { currentToday, formatDayValue, isDayInBounds, parseFieldValue, withPickedClock, withPickedDay } from './date-time';
 import type { DateTimePickerBodyProps } from './date-time-picker-body';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /**
  * Web fallback of the picker body: the browser's own date and time inputs, themed. The native module
- * `@react-native-community/datetimepicker` has no web implementation.
+ * `@react-native-community/datetimepicker` has no web implementation. Bounds go to the date input's
+ * `min` / `max`; a lesson start's time input steps by 5 minutes (`step=300`).
  */
-export function DateTimePickerBody({ value, today, onChange, dateLabel, timeLabel }: DateTimePickerBodyProps) {
+export function DateTimePickerBody({
+  value,
+  today,
+  onChange,
+  dateLabel,
+  timeLabel,
+  requireTime = false,
+  mode = 'datetime',
+  minDay = null,
+  maxDay = null,
+}: DateTimePickerBodyProps) {
   const theme = useTheme();
   const styles = useStyles();
-  const parts = parseDateTimeValue(value);
+  const parsed = parseFieldValue(value);
+  const parts = parsed?.parts ?? null;
   const input: CSSProperties = {
     width: '100%',
     height: theme.sizes.dateTrigger,
@@ -40,26 +53,35 @@ export function DateTimePickerBody({ value, today, onChange, dateLabel, timeLabe
           type="date"
           aria-label={dateLabel}
           style={input}
-          value={parts ? `${String(parts.year).padStart(4, '0')}-${pad(parts.month)}-${pad(parts.day)}` : ''}
+          min={minDay ?? undefined}
+          max={maxDay ?? undefined}
+          value={parts ? formatDayValue(parts.year, parts.month, parts.day) : ''}
           onChange={(event) => {
             const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(event.target.value);
-            if (match) onChange(withPickedDate(value, Number(match[1]), Number(match[2]), Number(match[3])));
+            if (!match || !isDayInBounds(event.target.value, minDay, maxDay)) return;
+            const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+            onChange(mode === 'date' ? formatDayValue(year, month, day) : withPickedDay(value, year, month, day, requireTime));
           }}
         />
       </View>
-      <View style={styles.field}>
-        <Text variant="kickerSm">{timeLabel}</Text>
-        <input
-          type="time"
-          aria-label={timeLabel}
-          style={input}
-          value={parts ? `${pad(parts.hour)}:${pad(parts.minute)}` : ''}
-          onChange={(event) => {
-            const match = /^(\d{2}):(\d{2})/.exec(event.target.value);
-            if (match) onChange(withPickedTime(value, Number(match[1]), Number(match[2]), new Date(), currentToday(today, new Date())));
-          }}
-        />
-      </View>
+      {mode === 'date' ? null : (
+        <View style={styles.field}>
+          <Text variant="kickerSm">{timeLabel}</Text>
+          <input
+            type="time"
+            aria-label={timeLabel}
+            style={input}
+            step={requireTime ? PICKER_MINUTE_STEP * 60 : undefined}
+            value={parts && parsed?.hasTime ? `${pad(parts.hour)}:${pad(parts.minute)}` : ''}
+            onChange={(event) => {
+              const match = /^(\d{2}):(\d{2})/.exec(event.target.value);
+              if (match) {
+                onChange(withPickedClock(value, Number(match[1]), Number(match[2]), requireTime, new Date(), currentToday(today, new Date())));
+              }
+            }}
+          />
+        </View>
+      )}
     </View>
   );
 }

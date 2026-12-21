@@ -12,6 +12,8 @@ const TITLE_KEY: Record<ScreenId, keyof TabTitles> = {
   "shell.settings": "settings",
   "shell.numberSearch": "settings",
   "shared.fileViewer": "settings",
+  // The board belongs to a lesson: «Занятие» until the board area gives it its own header (the lesson title).
+  "board.main": "lesson",
   "student.home": "overview",
   "student.lesson": "lesson",
   "student.homeworks": "homeworks",

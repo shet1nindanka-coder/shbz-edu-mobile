@@ -66,11 +66,6 @@ export const apiContentRu = {
     paramsRequired: "Укажите ученика и номер.",
     notFound: "История не найдена."
   },
-  // app/api/teacher/statistics/drilldown
-  statistics: {
-    paramsRequired: "Укажите тему и ученика.",
-    loadFailed: "Не удалось загрузить срез."
-  },
   // lib/storage — UploadValidationError при чтении файла из хранилища.
   storage: {
     sizeExceeded: "Фактический размер файла превышает допустимый.",
@@ -133,10 +128,6 @@ export const apiContentEn: typeof apiContentRu = {
     forbidden: "You don't have access to the progress history.",
     paramsRequired: "Specify the student and the problem.",
     notFound: "History not found."
-  },
-  statistics: {
-    paramsRequired: "Specify the topic and the student.",
-    loadFailed: "Could not load the breakdown."
   },
   storage: {
     sizeExceeded: "The actual file size exceeds the allowed limit.",

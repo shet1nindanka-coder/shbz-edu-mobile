@@ -112,12 +112,15 @@ describe("studentWork.getLiveLesson", () => {
       title: "Открытое занятие · Системы уравнений",
       startsAt: mock.store.lessons.get("les_tomorrow_group")?.startsAt,
       durationMinutes: 60,
+      // `lessonLeaderNames` and `lessonTopicTitles` (the lesson's topic, then the topics of the own set).
+      teacherNames: ["Анна Петрова"],
+      topicTitles: ["Системы уравнений", "Линейные уравнения"],
     });
     assert.equal(response.pendingJoinRequest, null);
 
     const active = response.active;
     assert.ok(active);
-    assert.deepEqual(Object.keys(active).sort(), ["closesAt", "durationMinutes", "endsAt", "items", "joinedAt", "lessonId", "startsAt", "title"]);
+    assert.deepEqual(Object.keys(active).sort(), ["closesAt", "durationMinutes", "endsAt", "items", "joinedAt", "lessonId", "startsAt", "teacherNames", "title"]);
     assert.deepEqual(
       [active.lessonId, active.title, active.startsAt, active.durationMinutes, active.endsAt, active.closesAt, active.joinedAt],
       // Submissions stay open 20 minutes after the scheduled end.
@@ -207,7 +210,7 @@ describe("studentWork.getLiveLesson", () => {
     const ilya = await signedIn("ilya@example.com");
     const planned = await ilya.api.studentWork.getLiveLesson();
     assert.equal(planned.active, null);
-    assert.deepEqual(Object.keys(planned.upcoming ?? {}).sort(), ["durationMinutes", "lessonId", "startsAt", "title"]);
+    assert.deepEqual(Object.keys(planned.upcoming ?? {}).sort(), ["durationMinutes", "lessonId", "startsAt", "teacherNames", "title", "topicTitles"]);
     assert.deepEqual([planned.upcoming?.lessonId, planned.upcoming?.startsAt], ["les_ilya_tomorrow", ilya.store.lessons.get("les_ilya_tomorrow")?.startsAt]);
     // An upcoming lesson always starts after `serverNow`.
     assert.ok(Date.parse(planned.upcoming!.startsAt) > Date.parse(planned.serverNow));
@@ -217,7 +220,14 @@ describe("studentWork.getLiveLesson", () => {
     const mock = await signedIn("dasha@example.com");
     const before = await mock.api.studentWork.getLiveLesson();
     assert.equal(before.active, null);
-    assert.deepEqual(before.upcoming, { lessonId: SOON, title: "Индивидуальное · Системы уравнений", startsAt: iso(SOON_START), durationMinutes: 30 });
+    assert.deepEqual(before.upcoming, {
+      lessonId: SOON,
+      title: "Индивидуальное · Системы уравнений",
+      startsAt: iso(SOON_START),
+      durationMinutes: 30,
+      teacherNames: ["Анна Петрова"],
+      topicTitles: ["Системы уравнений"],
+    });
 
     mock.clock.advance(SOON_OPENS - 1);
     assert.equal((await mock.api.studentWork.getLiveLesson()).active, null);
@@ -356,14 +366,14 @@ describe("studentWork.joinLesson", () => {
     // `hp_issued` is a draft (kind HOMEWORK) Полина is a participant of; `les_igor_1` is another teacher's lesson.
     for (const id of ["les_missing", "les_igor_1", "les_dasha_soon", "hp_issued", ""]) {
       const error = await rejects(mock.api.studentWork.joinLesson(id), "lessonNotFound", 404);
-      assert.equal(error.message, "Урок не найден.", id);
+      assert.equal(error.message, "Занятие не найдено.", id);
     }
   });
 
   it("answers 409 lessonNotActive before the start and after the end", async () => {
     const mock = await signedIn("dasha@example.com");
     const planned = await rejects(mock.api.studentWork.joinLesson(SOON), "lessonNotActive", 409);
-    assert.equal(planned.message, "Урок сейчас не идёт.");
+    assert.equal(planned.message, "Занятие сейчас не идёт.");
     await rejects(mock.api.studentWork.joinLesson("les_dasha_past"), "lessonNotActive", 409);
     assert.equal(mock.ctx.q.participantOf(SOON, "usr_dasha")?.joinedAt, null);
 
@@ -437,7 +447,7 @@ describe("studentWork.submitLessonItem", () => {
     const state = await mock.api.studentWork.getLiveLessonState(SOON);
     assert.deepEqual(describeItems(state.items), ["null PENDING null false false", "null null null false true", "null null null false true", "null null null false false"]);
     assert.deepEqual(state.items[0]?.submission, submission);
-    assert.equal((await rejects(mock.api.studentWork.submitLessonItem(SOON, dashaItem("401"), [photo()]), "alreadyRunning", 409)).message, "Проверка этого номера уже идёт — дождитесь результата.");
+    assert.equal((await rejects(mock.api.studentWork.submitLessonItem(SOON, dashaItem("401"), [photo()]), "alreadyRunning", 409)).message, "Проверка этого номера уже идёт — дождись результата.");
     const parallel = await mock.api.studentWork.submitLessonItem(SOON, dashaItem("402"), [photo()]);
     assert.equal(parallel.submission.status, "PENDING");
     // A later submission does not move the first join stamp.
@@ -568,7 +578,7 @@ describe("studentWork.submitLessonItem", () => {
     const badName = await rejects(submit([photo(`${"n".repeat(260)}.png`)]), "uploadBadName", 400);
     assert.deepEqual(badName.params, { max: 255 });
     await rejects(submit([photo("a\nb.jpg")]), "uploadBadName", 400);
-    assert.equal((await rejects(submit([photo("scan.txt", 100, "text/plain")]), "uploadUnsupportedType", 400)).message, "Файл «scan.txt» не подходит. Прикрепите фото (JPG, PNG, HEIC, WEBP) или PDF.");
+    assert.equal((await rejects(submit([photo("scan.txt", 100, "text/plain")]), "uploadUnsupportedType", 400)).message, "Файл «scan.txt» не подходит. Прикрепи фото (JPG, PNG, HEIC, WEBP) или PDF.");
     assert.equal((await rejects(submit([photo("scan.jpg", 100, "image/png")]), "uploadUnsupportedType", 400)).message, "Тип файла не соответствует его расширению.");
     // A PDF is split into photos on the device; the server never takes one.
     assert.deepEqual((await rejects(submit([photo("scan.pdf", 100, "application/pdf")]), "uploadUnsupportedType", 400)).params, { name: "scan.pdf" });
@@ -601,7 +611,7 @@ describe("studentWork.submitLessonItem", () => {
     ];
     for (const [lessonId, itemId] of cases) {
       const error = await rejects(mock.api.studentWork.submitLessonItem(lessonId, itemId, [photo()]), "itemNotFound", 404);
-      assert.equal(error.message, "Номер урока не найден.", `${lessonId} / ${itemId}`);
+      assert.equal(error.message, "Номер занятия не найден.", `${lessonId} / ${itemId}`);
     }
     // An item of a homework draft is not a lesson item.
     const draftItem = mock.ctx.q.items(mock.ctx.q.participantOf("hp_conflict", "usr_kirill")!.id)[0]!;
@@ -614,7 +624,7 @@ describe("studentWork.submitLessonItem", () => {
   it("answers 409 lessonNotActive outside the lesson", async () => {
     const mock = await signedIn("dasha@example.com");
     const planned = await rejects(mock.api.studentWork.submitLessonItem(SOON, dashaItem("401"), [photo()]), "lessonNotActive", 409);
-    assert.equal(planned.message, "Урок сейчас не идёт — сдать решение нельзя.");
+    assert.equal(planned.message, "Занятие сейчас не идёт — сдать решение нельзя.");
     mock.clock.advance(SOON_CLOSES);
     await rejects(mock.api.studentWork.submitLessonItem(SOON, dashaItem("401"), [photo()]), "lessonNotActive", 409);
     assert.equal(mock.store.submissions.by("itemId", dashaItem("401")).length, 0);
@@ -660,13 +670,13 @@ describe("studentWork.submitLessonItem", () => {
 
     mock.api.controls.set("checkQueueFull", true);
     const queue = await rejects(submit(), "queueFull", 503);
-    assert.deepEqual([queue.retryAfterSeconds, queue.message], [120, "Очередь проверки переполнена. Попробуйте через несколько минут."]);
+    assert.deepEqual([queue.retryAfterSeconds, queue.message], [120, "Очередь проверки переполнена. Попробуй через несколько минут."]);
     assert.equal(hourly(), 0);
     mock.api.controls.set("checkQueueFull", false);
 
     mock.store.patchSettings({ lessonCheckEnabled: false });
     const disabled = await rejects(submit(), "checkDisabled", 503);
-    assert.deepEqual([disabled.retryAfterSeconds, disabled.message], [undefined, "Проверка классной работы сейчас отключена. Покажите решение учителю."]);
+    assert.deepEqual([disabled.retryAfterSeconds, disabled.message], [undefined, "Проверка классной работы сейчас отключена. Покажи решение учителю."]);
     mock.store.patchSettings({ lessonCheckEnabled: true, aiEnabled: false });
     await rejects(submit(), "checkDisabled", 503);
     mock.store.patchSettings({ aiEnabled: true });
@@ -887,7 +897,7 @@ describe("studentWork.getLiveLessonState", () => {
     const mock = await signedIn("dasha@example.com");
     for (const id of ["les_missing", LIVE, "les_igor_1", "hp_stale", ""]) {
       const error = await rejects(mock.api.studentWork.getLiveLessonState(id), "lessonNotFound", 404);
-      assert.equal(error.message, "Урок не найден.", id);
+      assert.equal(error.message, "Занятие не найдено.", id);
     }
     // A foreign poll does not start somebody else's timers.
     assert.ok(mock.ctx.jobs.pending("sub_les_live_polina_010208_1").every((job) => job.state === "waiting"));

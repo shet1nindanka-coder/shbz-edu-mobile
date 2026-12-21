@@ -4,17 +4,17 @@ import { format, type MobileDictionary } from '@/i18n';
 
 type StatusStrings = MobileDictionary['common']['statuses'];
 
-/** Short name of a status as shown next to a number: «решил сам», «исправил», «нужна помощь», «не отмечено». */
+/** Short name of a status as shown next to a number: «решено», «с ошибками», «не решено», «не отмечено». */
 export function statusLabel(status: HomeworkNumberStatus | null | undefined, statuses: StatusStrings): string {
   return statuses[status ?? 'none'].label;
 }
 
-/** Heading of a status group in «Все номера»: «Нужна помощь · 4». */
+/** Heading of a status group in «Все номера»: «Не решено · 4». */
 export function statusGroupTitle(status: StatusKey, count: number, statuses: StatusStrings): string {
   return format(statuses.groupCount, { label: statuses[status].group, n: count });
 }
 
-/** One line for the status bar: «31 решил сам · 6 исправил · 4 нужна помощь» (zero parts are left out). */
+/** One line for the status bar: «31 решено · 6 с ошибками · 4 не решено» (zero parts are left out). */
 export function statusBreakdown(counts: NumberCounts, statuses: StatusStrings, withNone = false): string {
   const parts: string[] = [];
   if (counts.green > 0) parts.push(format(statuses.barPart, { n: counts.green, label: statuses.GREEN.label }));

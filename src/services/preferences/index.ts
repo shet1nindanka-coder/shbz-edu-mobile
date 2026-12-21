@@ -17,3 +17,10 @@ export {
   type ReminderCategory,
 } from "./preferences-store";
 export { getInterfaceSnapshot, noteInterfaceSnapshot, type InterfaceSnapshot } from "./interface-snapshot";
+export {
+  PREFS_OWNER_RESET_KEYS,
+  PREFS_OWNER_STORAGE_KEY,
+  applyPrefsOwner,
+  resolvePrefsOwnerAction,
+  type PrefsOwnerAction,
+} from "./prefs-owner";

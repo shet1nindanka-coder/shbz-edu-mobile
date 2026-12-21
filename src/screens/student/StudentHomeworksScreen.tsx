@@ -7,7 +7,7 @@ import type { HomeworkSummaryDto } from '@/api/types';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { serverClockOffset } from '@/domain/server-clock';
 import { useI18n } from '@/i18n';
-import { useAppNavigation } from '@/navigation';
+import { useAppNavigation, type ScreenParams } from '@/navigation';
 import { ShellAppBar, screenTitle } from '@/screens/shell';
 import { useServerNow } from '@/services/clock';
 import { refreshQueries, usePullRefresh } from '@/services/query';
@@ -21,6 +21,9 @@ import { useOnReturn, useScreenLive } from './work/use-screen-live';
 
 type Segment = 'active' | 'done';
 
+/** Route params of `student.homeworks` (`?gone=1`, 94 §4.3). */
+export type StudentHomeworksScreenProps = NonNullable<ScreenParams['student.homeworks']>;
+
 /**
  * `student.homeworks` (docs/spec/03-student-homework-lesson.md §1 H1; layout: docs/design/
  * glass-over-paper.md §8): every homework issued to the student as rows of one card — a title, the
@@ -30,7 +33,8 @@ type Segment = 'active' | 'done';
  * A tablet shows both halves in the left panel and the selected homework in the right one, so a row
  * selects instead of pushing a screen.
  */
-export function StudentHomeworksScreen() {
+// SYNC-TODO(student): show the «gone» notice for `gone` (93-sync-student §2.5); the param is read but not shown yet.
+export function StudentHomeworksScreen(_props: StudentHomeworksScreenProps = {}) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();

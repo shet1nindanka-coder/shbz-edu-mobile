@@ -5,7 +5,7 @@ import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Button, Icon, IconButton, PressableScale, Text, TextField, chipColors } from '@/ui';
 
-import { TOOLBAR_SEARCH_DEBOUNCE_MS, type ToolbarChip, type ToolbarGroup } from './logic';
+import { TOOLBAR_SEARCH_DEBOUNCE_MS, choiceChanges, isOptionActive, type ToolbarChip, type ToolbarGroup } from './logic';
 
 export type ListToolbarSearch = {
   value: string;
@@ -25,10 +25,16 @@ export type ListToolbarProps = {
   count: number | null;
   panelTitle: string;
   groups: readonly ToolbarGroup[];
-  /** A choice in the sheet applies at once (the sheet stays open for the next one). */
+  /**
+   * A choice in the sheet applies at once (the sheet stays open for the next one). `value` is the group's
+   * new value: an option's value, or the whole comma list of a `multiple` group. A group with `clears`
+   * first sends each cleared key with "" — so update state functionally (`setState((s) => …)`).
+   * A chip with `remove` (one value of a `multiple` group) is removed through here too.
+   */
   onSelect: (key: string, value: string) => void;
   /** Everything that differs from the defaults, plus chips that have no group (a person picked from a row). */
   chips: readonly ToolbarChip[];
+  /** A chip without `remove` was removed: its key goes back to the default. */
   onRemoveChip: (key: string) => void;
   /** «Сбросить фильтры» in the sheet, shown while there are chips. */
   onReset?: () => void;
@@ -95,7 +101,7 @@ export function ListToolbar({
               key={chip.key}
               label={chip.label}
               accessibilityLabel={format(removeChipLabel, { label: chip.label })}
-              onPress={() => onRemoveChip(chip.key)}
+              onPress={() => (chip.remove ? onSelect(chip.remove.key, chip.remove.value) : onRemoveChip(chip.key))}
               testID={`${testID}-chip-${chip.key}`}
             />
           ))}
@@ -124,7 +130,13 @@ export function ListToolbar({
       >
         <View style={styles.groups}>
           {groups.map((group) => (
-            <View key={group.key} style={styles.group} accessibilityRole="radiogroup" accessibilityLabel={group.legend}>
+            <View
+              key={group.key}
+              style={styles.group}
+              // Several choices are check rows; one choice is a radio group.
+              accessibilityRole={group.multiple ? undefined : 'radiogroup'}
+              accessibilityLabel={group.legend}
+            >
               <Text variant="label" color="textMuted">
                 {group.legend}
               </Text>
@@ -133,8 +145,11 @@ export function ListToolbar({
                   key={option.value || 'default'}
                   label={option.label}
                   count={option.count}
-                  selected={group.value === option.value}
-                  onPress={() => onSelect(group.key, option.value)}
+                  selected={isOptionActive(group, option.value)}
+                  check={group.multiple === true}
+                  onPress={() => {
+                    for (const change of choiceChanges(group, option.value)) onSelect(change.key, change.value);
+                  }}
                   testID={`${testID}-option-${group.key}-${option.value || 'any'}`}
                 />
               ))}
@@ -207,19 +222,22 @@ function OptionRow({
   label,
   count,
   selected,
+  check,
   onPress,
   testID,
 }: {
   label: string;
   count?: number;
   selected: boolean;
+  /** A row of a `multiple` group: a checkbox, not a radio. */
+  check: boolean;
   onPress: () => void;
   testID: string;
 }) {
   const styles = useStyles();
   return (
     <PressableScale
-      accessibilityRole="radio"
+      accessibilityRole={check ? 'checkbox' : 'radio'}
       accessibilityState={{ checked: selected }}
       accessibilityLabel={count === undefined ? label : `${label}, ${count}`}
       onPress={onPress}

@@ -7,7 +7,7 @@ import { errorText, qk, useApi } from '@/api';
 import type { AccountStudentRow, AccountTeacherRow } from '@/api/types';
 import { LoadFailure, loadFailureOf } from '@/components/load-failure';
 import { format, useI18n } from '@/i18n';
-import { useRefetchOnFocus } from '@/navigation';
+import { useRefetchOnFocus, type ScreenParams } from '@/navigation';
 import { SectionTitleSwitch, ShellAppBar } from '@/screens/shell';
 import {
   CredentialsSheet,
@@ -54,6 +54,9 @@ type PageNotice = { tone: 'success' | 'error'; text: string };
 
 type Target = { id: string; name: string };
 
+/** Route params of `developer.accounts` (`?activity=inactive`, 94 §4.3). */
+export type DeveloperAccountsScreenProps = NonNullable<ScreenParams['developer.accounts']>;
+
 /** The one sheet or dialog that is open; two modals are never on screen together. */
 type Overlay =
   | { kind: 'create' }
@@ -76,7 +79,8 @@ type Row = { kind: 'teacher'; teacher: AccountTeacherRow } | { kind: 'student'; 
  * reset and deletion — a teacher's lessons stay without a leader, a student goes with all of his data.
  * «Новый аккаунт» is behind the header button on a phone and the panel next to the list on a tablet.
  */
-export function DeveloperAccountsScreen() {
+// SYNC-TODO(developer): start with the «inactive» activity filter when `activity` is set (93-sync-developer §3.5).
+export function DeveloperAccountsScreen(_props: DeveloperAccountsScreenProps = {}) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();

@@ -1,5 +1,5 @@
 /**
- * `MockContext` — everything a mock `ApiClient` member needs, built once per client and shared by all ten
+ * `MockContext` — everything a mock `ApiClient` member needs, built once per client and shared by all eleven
  * members (one store, one emitter, one limiter — docs/spec/90-addendum-5.md B.6 rule 2).
  *
  * A member is a factory `create<Member>(ctx): <MemberInterface>` in `src/mock/members/`. Its methods are
@@ -23,9 +23,12 @@
  * the client scopes the token a call was issued with to the synchronous part of the member only;
  * "now" is `ctx.now()` (never `Date.now()`); texts come from `ctx.dict()` /
  * `ctx.m()`; colours of numbers change only through `ctx.progress.write`; a field the caller's role may not
- * see is absent from the DTO (docs/spec/09-data-i18n-math.md §1.5).
+ * see is absent from the DTO (docs/spec/09-data-i18n-math.md §1.5); the title of a LESSON goes into a DTO only
+ * through `ctx.titles.lesson(row)` (94 R1).
  */
-import type { Locale, SiteSettings } from "@/api/types";
+import type { Lesson, Locale, SiteSettings } from "@/api/types";
+import { lessonDisplayTitle } from "@/domain/auto-title";
+import { DEVICE_ZONE } from "@/domain/time-zone";
 
 import { MOCK_DOCUMENT_SAMPLES, mockSampleUrl, type MockDocumentKind, type MockDocumentRequest } from "./assets";
 import type { MockClock } from "./clock";
@@ -34,6 +37,7 @@ import { cascade } from "./store";
 import type { MockStore } from "./store/store";
 import { createAudit, type MockAudit } from "./rules/audit";
 import { createAuth, type MockAuth } from "./rules/auth";
+import { createBoards, type MockBoards } from "./rules/board";
 import { createCore, type MockCore } from "./rules/core";
 import { createFiles, type MockFileHooks, type MockFiles } from "./rules/files";
 import { createGuards, type MockGuards } from "./rules/guards";
@@ -68,7 +72,10 @@ export interface MockCascade {
   deleteHomework(assignmentId: string): void;
   /** One homework check with its results and snapshot photos. */
   deleteHomeworkCheck(checkId: string): void;
-  /** A lesson or a homework draft with its participants, items, submissions, co-leaders and join requests. */
+  /**
+   * A lesson or a homework draft with its participants, items, submissions, co-leaders and join requests; its
+   * whiteboard is closed too (`board.forget`: rows deleted, `closed` published, streams ended).
+   */
   deleteLesson(lessonId: string): void;
   /** One participant with items and submissions. */
   deleteParticipant(participantId: string): void;
@@ -108,6 +115,16 @@ export interface MockDocuments {
   url(kind: MockDocumentKind, query?: Record<string, string | undefined>): string;
 }
 
+/** Server-rendered display texts (94 R1). */
+export interface MockTitles {
+  /**
+   * The title of a lesson as a DTO carries it: an auto-titled LESSON is rebuilt from subject + start in the
+   * session language and the device zone (`lessonDisplayTitle`, «Математика, суббота 18:00»); a teacher's own
+   * title and every HOMEWORK draft come as stored. Every mock read that returns a lesson title uses it.
+   */
+  lesson(row: Pick<Lesson, "title" | "autoTitle" | "subject" | "startsAt" | "kind">): string;
+}
+
 export interface MockContext extends MockCore {
   /** Sessions and role checks: `requireUser(roles?)`, `requireStudent()`, `requireStaff()`, `requireDeveloper()`. */
   readonly auth: MockAuth;
@@ -123,8 +140,12 @@ export interface MockContext extends MockCore {
   readonly progress: MockProgress;
   /** Notifications: `create`, `list`, `markRead`, lazy reminders and alerts. */
   readonly notify: MockNotifications;
-  /** Audit journal: `write({ category, action, actor, text })`. */
+  /** Audit journal: `write({ category, action, actor, text, merge? })`, `throttled(key, cooldownMs, write)`. */
   readonly audit: MockAudit;
+  /** Display titles rendered by the server: `titles.lesson(row)` (94 R1). */
+  readonly titles: MockTitles;
+  /** The lesson whiteboards: per-lesson streams, presence, `forget`, `prune` (93-sync-whiteboard §3.6.5). */
+  readonly board: MockBoards;
   /** Deferred work on the mock clock: `schedule`, `handle`, `touch`. Timings: `ctx.timings`. */
   readonly jobs: MockJobs;
   /** File metadata: `ref`, `storedRef`, `createFromUpload`, `removeIfUnreferenced`, `resolveForRead`, `lookup`. */
@@ -225,7 +246,11 @@ export function createMockContext(input: CreateMockContextInput): MockContext {
     return result;
   };
 
-  const homework = createHomework(core, { q, notify, emit });
+  const homework = createHomework(core, { q, notify, audit, emit });
+  const board = createBoards(core);
+  const titles: MockTitles = {
+    lesson: (row) => lessonDisplayTitle(row, core.dict().lessonTitle, core.locale(), DEVICE_ZONE),
+  };
   const lessons = createLessons(core, { q, progress, audit, emit });
 
   return {
@@ -238,6 +263,8 @@ export function createMockContext(input: CreateMockContextInput): MockContext {
     progress,
     notify,
     audit,
+    titles,
+    board,
     jobs,
     files,
     documents: {
@@ -256,7 +283,11 @@ export function createMockContext(input: CreateMockContextInput): MockContext {
       deleteNumber: (homeworkNumberId) => reportingRemovedFiles(() => cascade.deleteNumber(store, homeworkNumberId)),
       deleteHomework: (assignmentId) => reportingRemovedFiles(() => cascade.deleteHomeworkAssignment(store, assignmentId)),
       deleteHomeworkCheck: (checkId) => reportingRemovedFiles(() => cascade.deleteHomeworkCheck(store, checkId)),
-      deleteLesson: (lessonId) => reportingRemovedFiles(() => cascade.deleteLesson(store, lessonId)),
+      deleteLesson: (lessonId) =>
+        reportingRemovedFiles(() => {
+          cascade.deleteLesson(store, lessonId);
+          board.forget(lessonId);
+        }),
       deleteParticipant: (participantId) => reportingRemovedFiles(() => cascade.deleteLessonParticipant(store, participantId)),
       deleteLessonItem: (itemId) => reportingRemovedFiles(() => cascade.deleteLessonItem(store, itemId)),
       deleteLessonSubmission: (submissionId) => reportingRemovedFiles(() => cascade.deleteLessonSubmission(store, submissionId)),

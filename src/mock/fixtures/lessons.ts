@@ -4,7 +4,7 @@
  * number statuses by the builder, in chronological order; `progress.ts` pins the exact rows afterwards.
  */
 import type { AttendanceStatus, IsoDateTime, LessonItemResult, LessonPlanParams } from "@/api/types";
-import { MINUTE_MS } from "@/domain/moscow-time";
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "@/domain/moscow-time";
 
 import type { FixtureBuilder, ItemSpec, ParticipantSpec } from "./builder";
 import { TOPIC, USER } from "./ids";
@@ -427,7 +427,11 @@ export function addLessons(b: FixtureBuilder): void {
       isOpen: true,
       startsAt: b.at(1, 17),
       durationMinutes: 60,
-      planParams: lessonParams(title, 60, [TOPIC.systems, TOPIC.linear], "Повторить перенос слагаемых перед системами."),
+      planParams: {
+        ...lessonParams(title, 60, [TOPIC.systems, TOPIC.linear], "Повторить перенос слагаемых перед системами."),
+        // Анна changed Полина's set by hand two hours after the plan → «Набор изменён вручную» (93-sync-lessons §3.6).
+        manualEdits: { lp_les_tomorrow_group_polina: b.plusMinutes(createdAt, 120) },
+      },
       createdAt,
       participants: [
         { studentId: USER.artem, speed: 8, planGeneratedAt: b.plusMinutes(createdAt, 0.1), planSummary: SUMMARY_REVIEW, items: plannedItems(main, ["120", "124"]) },
@@ -438,11 +442,13 @@ export function addLessons(b: FixtureBuilder): void {
   }
 
   // ── les_ilya_tomorrow — the plan is being generated (created 5 s before the seed); resolves after the first read.
+  // `topicId` + a set in two topics (one log number to revise) → next-up «Темы: …» (93-sync-student F5).
   {
     const title = "Индивидуальное · Квадратные функции";
     b.lesson({
       id: "les_ilya_tomorrow",
       title,
+      topicId: TOPIC.quadratic,
       teacherId: USER.anna,
       startsAt: b.at(1, 16),
       durationMinutes: 60,
@@ -453,7 +459,7 @@ export function addLessons(b: FixtureBuilder): void {
     const participantId = "lp_les_ilya_tomorrow_ilya";
     b.add("planScripts", {
       id: participantId,
-      outcome: { kind: "items", mainNumberIds: ["num_211", "num_218", "num_220", "num_226"], extraNumberIds: ["num_215", "num_223"], summary: SUMMARY_WARMUP },
+      outcome: { kind: "items", mainNumberIds: ["num_211", "num_218", "num_220", "num_226"], extraNumberIds: ["num_215", "num_010211"], summary: SUMMARY_WARMUP },
     });
     b.add("jobs", { id: "job_les_ilya_tomorrow_plan", kind: "planGeneration", refId: participantId, state: "waiting", delayMs: 5000, dueAt: null, payload: {}, createdAt: b.t0 });
   }
@@ -603,6 +609,8 @@ export function addLessons(b: FixtureBuilder): void {
 
   addOpenLessons(b);
   addSharedStudentLessons(b);
+  addSyncLessons(b);
+  addStatisticsLessons(b);
 }
 
 /**
@@ -653,8 +661,9 @@ function addOpenLessons(b: FixtureBuilder): void {
   open({ id: "les_open_avail", teacherId: USER.anna, startsAt: b.at(2, 18), capacity: 10, studentIds: [USER.maria, USER.artem, USER.egor] });
   // Full: Игорь leads (Анна may «Вести тоже»).
   open({ id: "les_open_full", teacherId: USER.igor, startsAt: b.at(3, 18), capacity: 2, studentIds: [USER.sofia, USER.egor] });
-  // Few seats left («Осталось мест: 2»), two leaders («Ведут: …»).
-  open({ id: "les_open_few", teacherId: USER.anna, coTeacherIds: [USER.igor], startsAt: b.at(3, 16), capacity: 6, studentIds: [USER.artem, USER.polina, USER.kirill, USER.sofia] });
+  // One seat left («Осталось мест: 1»), two leaders («Ведут: …»); Илья is signed up — his live screen names both
+  // leaders (93-sync-student F8).
+  open({ id: "les_open_few", teacherId: USER.anna, coTeacherIds: [USER.igor], startsAt: b.at(3, 16), capacity: 6, studentIds: [USER.artem, USER.polina, USER.kirill, USER.sofia, USER.ilya] });
   // Илья is signed up (cancel; next-up countdown).
   open({ id: "les_open_mine", teacherId: USER.anna, startsAt: b.at(1, 18), capacity: 10, studentIds: [USER.ilya] });
   // Nobody leads it yet (created by the developer): «Ведущий пока не назначен», lead state `claim`; unlimited seats.
@@ -702,4 +711,198 @@ function addSharedStudentLessons(b: FixtureBuilder): void {
     createdAt: b.at(-10, 12),
     participants: [{ studentId: USER.orphan, planGeneratedAt: b.at(-10, 12), items: plannedItems(["505", "506"], []) }],
   });
+}
+
+/**
+ * Lessons of the 93 sync (93-sync-student §3.7, 93-sync-lessons §3.6, 93-sync-teacher-students §3.5): an
+ * auto-titled individual lesson (the target of Илья's «Назначено занятие» notification, numbers already seen at
+ * a past lesson and numbers only planned), an INFORMATICS lesson and the lesson of a newcomer led only by Игорь.
+ */
+function addSyncLessons(b: FixtureBuilder): void {
+  {
+    const startsAt = b.at(5, 18);
+    const createdAt = b.at(-1, 9, 30);
+    b.lesson({
+      id: "les_ilya_auto",
+      title: b.lessonAutoTitle(startsAt),
+      autoTitle: true,
+      teacherId: USER.anna,
+      startsAt,
+      durationMinutes: 60,
+      planParams: lessonParams("", 60, [TOPIC.log]),
+      createdAt,
+      participants: [
+        {
+          studentId: USER.ilya,
+          speed: 6,
+          planGeneratedAt: b.plusMinutes(createdAt, 0.1),
+          planSummary: SUMMARY_REVIEW,
+          // 010211 was at les_d2 («Уже был на занятии»), 010204 sits in hw_ilya_later («уже в ДЗ до …»), the rest are new.
+          items: plannedItems(["010211", "010204", "010213"], ["010214"]),
+        },
+      ],
+    });
+  }
+  {
+    // Informatics, auto-titled: «Информатика, пятница 17:00», rebuilt in the reader's language and zone (F6).
+    const startsAt = b.at(4, 17);
+    const createdAt = b.at(-1, 16);
+    b.lesson({
+      id: "les_dasha_info",
+      title: b.lessonAutoTitle(startsAt, "INFORMATICS"),
+      autoTitle: true,
+      subject: "INFORMATICS",
+      teacherId: USER.anna,
+      startsAt,
+      durationMinutes: 60,
+      planParams: lessonParams("", 60, []),
+      createdAt,
+      // The bank holds only maths: the set stays empty until the teacher adds something on the board.
+      participants: [{ studentId: USER.dasha, planGeneratedAt: createdAt, planSummary: null, items: [] }],
+    });
+  }
+  {
+    // Вера (created 3 days ago, idle): her row and Игорь's pulse say «занятие {date} в {time}»; Анна sees «Ведёт: Игорь».
+    const createdAt = b.at(-3, 11);
+    const title = "Индивидуальное · Линейные уравнения";
+    b.lesson({
+      id: "les_igor_vera",
+      title,
+      teacherId: USER.igor,
+      startsAt: b.at(3, 12),
+      durationMinutes: 60,
+      planParams: lessonParams(title, 60, [TOPIC.linear]),
+      createdAt,
+      participants: [{ studentId: USER.vera, planGeneratedAt: b.plusMinutes(createdAt, 0.1), planSummary: SUMMARY_WARMUP, items: plannedItems(["112", "113", "124"], []) }],
+    });
+  }
+}
+
+/**
+ * The statistics data of 93-sync-developer §3.4. Times are offsets from the seed (not wall-clock hours), so the
+ * lessons are always over by the seed: four held this morning (an open one, one co-led by Анна and Игорь, one of
+ * Игорь, one of Анна), an open lesson nobody signed up for (not held) and a leaderless one held a week ago. With
+ * a seed early on a Monday the "today" lessons fall on the previous day — the statistics stay coherent, only the
+ * week bucket changes.
+ */
+function addStatisticsLessons(b: FixtureBuilder): void {
+  /** Finished, every item closed: the set of a participant, all "not reached" unless `results` says otherwise. */
+  const held = (studentId: string, startsAt: IsoDateTime, createdAt: IsoDateTime, labels: string[], results = "", speed?: number): ParticipantSpec => ({
+    studentId,
+    attendance: "PRESENT",
+    joinedAt: b.plusMinutes(startsAt, 2),
+    speed: speed ?? null,
+    planGeneratedAt: b.plusMinutes(createdAt, 0.1),
+    planSummary: results ? SUMMARY_WARMUP : null,
+    items: resultItems(labels, [], results.padEnd(labels.length, "K")),
+  });
+  const openParams = (minutes: number): LessonPlanParams => ({ title: "", durationMinutes: minutes, topicIds: [], teacherNote: "" });
+
+  {
+    const startsAt = b.rel(-5 * HOUR_MS);
+    const createdAt = b.at(-2, 10);
+    b.lesson({
+      id: "les_held_open",
+      title: b.lessonAutoTitle(startsAt),
+      autoTitle: true,
+      teacherId: USER.anna,
+      isOpen: true,
+      capacity: 10,
+      status: "FINISHED",
+      startsAt,
+      durationMinutes: 60,
+      planParams: openParams(60),
+      createdAt,
+      participants: [held(USER.sasha, startsAt, createdAt, ["220", "223"]), held(USER.sofia, startsAt, createdAt, ["308"])],
+    });
+  }
+  {
+    // Саша failed three quadratic numbers → three RED of the last two weeks (risk «не решено», row «не решено: 3»).
+    const startsAt = b.rel(-(3 * HOUR_MS + 45 * MINUTE_MS));
+    const createdAt = b.at(-3, 12);
+    const title = "Индивидуальное · Квадратные функции";
+    b.lesson({
+      id: "les_held_coled",
+      title,
+      teacherId: USER.anna,
+      coTeacherIds: [USER.igor],
+      status: "FINISHED",
+      startsAt,
+      durationMinutes: 45,
+      planParams: lessonParams(title, 45, [TOPIC.quadratic]),
+      createdAt,
+      participants: [held(USER.sasha, startsAt, createdAt, ["211", "215", "218"], "NNN", 5)],
+    });
+  }
+  {
+    const startsAt = b.rel(-3 * HOUR_MS);
+    const createdAt = b.at(-2, 12);
+    const title = "Индивидуальное · Производная";
+    b.lesson({
+      id: "les_held_igor",
+      title,
+      teacherId: USER.igor,
+      status: "FINISHED",
+      startsAt,
+      durationMinutes: 60,
+      planParams: lessonParams(title, 60, [TOPIC.derivative]),
+      createdAt,
+      // Nothing closed today: Софья's streak stays «3 days, nothing today».
+      participants: [held(USER.sofia, startsAt, createdAt, ["312"], "", 7)],
+    });
+  }
+  {
+    const startsAt = b.rel(-2 * HOUR_MS);
+    const createdAt = b.at(-3, 12, 30);
+    const title = "Индивидуальное · Квадратные функции";
+    b.lesson({
+      id: "les_held_anna",
+      title,
+      teacherId: USER.anna,
+      status: "FINISHED",
+      startsAt,
+      durationMinutes: 30,
+      planParams: lessonParams(title, 30, [TOPIC.quadratic]),
+      createdAt,
+      participants: [held(USER.maria, startsAt, createdAt, ["226"], "", 5)],
+    });
+  }
+  {
+    // Nobody signed up: not a held lesson.
+    const startsAt = b.rel(-4 * HOUR_MS);
+    b.lesson({
+      id: "les_open_empty",
+      title: b.lessonAutoTitle(startsAt),
+      autoTitle: true,
+      teacherId: USER.igor,
+      isOpen: true,
+      capacity: 10,
+      status: "FINISHED",
+      startsAt,
+      durationMinutes: 60,
+      planParams: openParams(60),
+      createdAt: b.at(-4, 10),
+      participants: [],
+    });
+  }
+  {
+    // Last week's open lesson that nobody claimed to lead: statistics «без ведущего». Саша came; the two numbers
+    // left undone became his homework (hw_sasha_solved).
+    const startsAt = b.rel(-7 * DAY_MS - 3 * HOUR_MS);
+    const createdAt = b.rel(-10 * DAY_MS);
+    b.lesson({
+      id: "les_held_noleader",
+      title: b.lessonAutoTitle(startsAt),
+      autoTitle: true,
+      teacherId: null,
+      isOpen: true,
+      capacity: null,
+      status: "FINISHED",
+      startsAt,
+      durationMinutes: 60,
+      planParams: openParams(60),
+      createdAt,
+      participants: [held(USER.sasha, startsAt, createdAt, ["204", "207"])],
+    });
+  }
 }

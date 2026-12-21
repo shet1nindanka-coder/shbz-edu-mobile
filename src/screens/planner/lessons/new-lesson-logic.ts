@@ -83,9 +83,13 @@ export type AiFormState = {
   speeds: Record<string, number | null>;
 };
 
-/** `startsAt` on the wire: an ISO instant read from the device wall clock; omitted when not set. */
-function startsAtIso(value: string, zone: DisplayZone): string | undefined {
-  if (!value) return undefined;
+/**
+ * `startsAt` on the wire: an ISO instant read from the device wall clock. A lesson always has a start now
+ * (owner 09.12.2026, 94 R11): a missing time goes out as "" and the server answers `400 startsAtRequired`.
+ */
+// SYNC-TODO(planner): the form requires the time (`DateTimeField requireTime`, 93-sync-lessons §2.5), so "" never leaves it.
+function startsAtIso(value: string, zone: DisplayZone): string {
+  if (!value) return '';
   const instant = parseLocalDateTimeInput(value, zone);
   // A malformed picker value still goes out as typed: the server answers `400 invalidStartsAt`.
   return instant ? instant.toISOString() : value;
@@ -99,7 +103,7 @@ export function buildAiLessonInput(state: AiFormState, zone: DisplayZone = DEVIC
     studentIds: state.studentIds,
     ...(title ? { title } : {}),
     durationMinutes: clampDuration(state.durationMinutes),
-    ...(startsAt ? { startsAt } : {}),
+    startsAt,
     teacherNote: state.teacherNote.trim(),
     speeds: Object.fromEntries(state.studentIds.map((studentId) => [studentId, state.speeds[studentId] ?? null])),
   };
@@ -119,7 +123,7 @@ export function buildManualLessonInput(
   return {
     studentIds: [input.studentId],
     durationMinutes: clampDuration(input.durationMinutes),
-    ...(startsAt ? { startsAt } : {}),
+    startsAt,
     teacherNote: '',
     skipPlan: true,
     numberIds: input.numberIds,

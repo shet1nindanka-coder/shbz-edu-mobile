@@ -9,6 +9,7 @@ import { describe, it } from "node:test";
 import { API_MEMBERS, type ApiClient } from "@/api/client";
 import { ApiError } from "@/api/errors";
 import type { GetLessonResponse, HomeworkDeadlinesResponse, ParentCallsOverviewResponse, RealtimeEvent } from "@/api/types";
+import { plural } from "@/lib/i18n/format";
 import { createTestMock } from "@/mock/testing";
 import { BIOMETRIC_GRACE_MS, isLockActive, shouldLockOnLaunch, shouldLockOnResume } from "@/services/biometrics/lock-policy";
 import {
@@ -215,13 +216,13 @@ describe("persisted query cache policy", () => {
 // ───────────────────────────── local reminders ─────────────────────────────
 
 const TEXTS: ReminderTexts = {
-  homeworkTitle: "Скоро дедлайн",
+  homeworkTitle: "Скоро срок",
   homeworkBody: "{homework} · {topic} — сдать до {deadline}",
-  lessonSoonTitle: "Урок через 10 минут",
-  lessonStartTitle: "Урок начался",
+  lessonSoonTitle: "Занятие через 10 минут",
+  lessonStartTitle: "Занятие началось",
   lessonBody: "{title}",
   parentCallTitle: "Пора позвонить родителям",
-  parentCallBody: "{name}: последний звонок был {days} дн. назад.",
+  parentCallBody: "{name}: последний звонок был {ago}.",
   parentCallBodyNoCalls: "{name}: успешных звонков ещё не было.",
 };
 const FORMATTERS = {
@@ -244,6 +245,7 @@ function deadlines(items: Partial<HomeworkDeadlinesResponse["items"][number]>[])
       deadlineAt: null,
       totalNumbers: 4,
       solvedCount: 0,
+      mistakesCount: 0,
       ...item,
     })),
   };
@@ -260,7 +262,7 @@ describe("local reminders", () => {
         ["hw_0:2h", 28 * HOUR],
       ],
     );
-    assert.equal(reminders[0]?.title, "Скоро дедлайн");
+    assert.equal(reminders[0]?.title, "Скоро срок");
     assert.equal(reminders[0]?.body, `Проценты · Линейные уравнения — сдать до ${deadlineAt.slice(0, 16)}`);
     assert.deepEqual(reminders[0]?.link, { screen: "student.homework", assignmentId: "hw_0" });
   });
@@ -293,14 +295,22 @@ describe("local reminders", () => {
       lessonCheckAvailable: true,
       active: null,
       pendingJoinRequest: null,
-      upcoming: { lessonId: "les_1", title: "Занятие от 16 ноября", startsAt: new Date(NOW + startsIn).toISOString(), durationMinutes: 60 },
+      openBoardLessonId: null,
+      upcoming: {
+        lessonId: "les_1",
+        title: "Занятие от 16 ноября",
+        startsAt: new Date(NOW + startsIn).toISOString(),
+        durationMinutes: 60,
+        teacherNames: [],
+        topicTitles: [],
+      },
     });
     const both = planLessonReminders(lesson(HOUR), NOW, TEXTS);
     assert.deepEqual(
       both.map((reminder) => [reminder.id, reminder.title, reminder.fireAt - NOW]),
       [
-        ["les_1:soon", "Урок через 10 минут", 50 * 60_000],
-        ["les_1:start", "Урок начался", HOUR],
+        ["les_1:soon", "Занятие через 10 минут", 50 * 60_000],
+        ["les_1:start", "Занятие началось", HOUR],
       ],
     );
     assert.equal(both[0]?.body, "Занятие от 16 ноября");
@@ -328,14 +338,18 @@ describe("local reminders", () => {
       students: [student("a", "ok", 3), student("b", "due", 0), student("c", "ok", 40), student("d", "ok", 1, false)],
       counts: { overdue: 0, due: 1, total: 4 },
     } as unknown as ParentCallsOverviewResponse;
-    const reminders = planParentCallReminders(overview, NOW, TEXTS);
+    const daysAgo = (days: number) => plural("ru", days, ["{n} день назад", "{n} дня назад", "{n} дней назад"]);
+    const reminders = planParentCallReminders(overview, NOW, TEXTS, { daysAgo });
     assert.deepEqual(
       reminders.map((reminder) => reminder.id),
       ["a:due", "d:due"],
     );
     // 16 Nov 12:00 MSK + 3 days → 19 Nov 10:00 MSK = 07:00 UTC.
     assert.equal(new Date(reminders[0]!.fireAt).toISOString(), "2026-11-19T07:00:00.000Z");
-    assert.equal(reminders[0]?.body, "Ученик a: последний звонок был 30 дн. назад.");
+    // `{ago}` with the form by the number (93-sync-shell §1.1 R3), as the in-app bell says it.
+    assert.equal(reminders[0]?.body, "Ученик a: последний звонок был 30 дней назад.");
+    // Without the formatter the number stands alone, never a raw placeholder.
+    assert.equal(planParentCallReminders(overview, NOW, TEXTS)[0]?.body, "Ученик a: последний звонок был 30.");
     assert.equal(reminders[1]?.body, "Ученик d: успешных звонков ещё не было.");
     assert.deepEqual(reminders[0]?.link, { screen: "calls.list", studentId: "a" });
     // The developer is read-only for calls but is the one reminded (91-sync-shell §2.4): the caller gates

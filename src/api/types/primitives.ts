@@ -140,7 +140,12 @@ export const PROGRESS_DECISION_REASONS = [
 export type ProgressDecisionReason = (typeof PROGRESS_DECISION_REASONS)[number];
 
 export const NOTIFICATION_TYPES = [
-  "homework-assigned", "homework-checked", "lesson-cancelled", "parent_call_due",
+  "homework-assigned", "homework-checked", "lesson-cancelled",
+  /** A lesson was set for the student or moved (93-sync-shell §2.1). */
+  "lesson-scheduled",
+  /** The leader let the student into a running open lesson, or declined. */
+  "lesson-join-decided",
+  "parent_call_due",
   "dev_errors", "dev_ai_budget_warn", "dev_ai_budget_out", "dev_stale_checks", "dev_storage",
   "broadcast",
 ] as const;
@@ -154,9 +159,6 @@ export type ParentCallReminderState = (typeof PARENT_CALL_REMINDER_STATES)[numbe
 export const REPORT_PERIODS = ["7d", "30d", "year"] as const;
 /** Period of the student PDF report and attendance summaries ("year" = school year). */
 export type ReportPeriod = (typeof REPORT_PERIODS)[number];
-
-export const TIMELINE_PERIODS = ["7d", "4w", "8w"] as const;
-export type TimelinePeriod = (typeof TIMELINE_PERIODS)[number];
 
 export const REASONING_EFFORTS = ["low", "medium", "high"] as const;
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];

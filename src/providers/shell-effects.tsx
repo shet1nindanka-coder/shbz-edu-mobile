@@ -5,6 +5,7 @@ import { qk, useApi } from '@/api';
 import { formatInZone } from '@/domain/dates';
 import { homeworkAssignmentLabel } from '@/domain/homework-label';
 import { useI18n } from '@/i18n';
+import { plural } from '@/lib/i18n/format';
 import {
   localNotifications,
   planHomeworkReminders,
@@ -110,7 +111,10 @@ function ReminderSync() {
           dateTime: (iso) => formatInZone(iso, 'dayMonthTime', locale, zone) ?? '',
         }),
         ...planLessonReminders(lessonData, now, texts),
-        ...planParentCallReminders(callsData, now, texts),
+        ...planParentCallReminders(callsData, now, texts, {
+          // «31 день назад»: the plural form of the site's template, never a bare number.
+          daysAgo: (days) => plural(locale, days, dict.notifications.parentCall.daysAgoForms),
+        }),
       ];
       // A category that is wanted but whose query has not answered yet (cold start without a connection,
       // a failed first load) keeps what is already scheduled: "no data yet" is not "nothing to remind of".
@@ -124,7 +128,7 @@ function ReminderSync() {
     return () => {
       active = false;
     };
-  }, [supported, wantHomework, wantLesson, wantCalls, deadlinesData, lessonData, callsData, stamp, texts, channelName, reminders, locale, zone]);
+  }, [supported, wantHomework, wantLesson, wantCalls, deadlinesData, lessonData, callsData, stamp, texts, channelName, reminders, locale, zone, dict]);
 
   return null;
 }

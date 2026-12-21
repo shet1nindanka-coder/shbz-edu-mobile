@@ -15,6 +15,7 @@ import Animated, {
 import { useTheme, type RadiusToken } from '@/theme';
 
 import { absoluteFill } from './internal/layout';
+import { markNoEnter } from './internal/no-enter';
 
 export type SkeletonProps = {
   /** Same height as the content it replaces. Default 16. */
@@ -80,3 +81,6 @@ export function Skeleton({ height = 16, width, radius = 'full', index = 0, style
     </View>
   );
 }
+
+// A skeleton stays out of the page entrance: the entrance plays when the content arrives (`.ui-no-enter`).
+markNoEnter(Skeleton);

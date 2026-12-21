@@ -108,7 +108,7 @@ function ensureObservers(): void {
   }
 }
 
-export function MathView({ html, value, maxHeight, fontScale, accessibilityLabel, testID }: MathViewProps) {
+export function MathView({ html, value, maxHeight, fontScale, accessibilityLabel, vars: overrides, testID }: MathViewProps) {
   const theme = useTheme();
   const ref = useRef<HTMLDivElement | null>(null);
 
@@ -143,6 +143,7 @@ export function MathView({ html, value, maxHeight, fontScale, accessibilityLabel
   });
   const style: CSSProperties = {
     ...(vars as CSSProperties),
+    ...(overrides as CSSProperties | undefined),
     ...(maxHeight === null ? null : { maxHeight, overflow: 'hidden' }),
   };
 
