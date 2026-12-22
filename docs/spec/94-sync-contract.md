@@ -51,6 +51,7 @@ New in this sync:
 | 17.12.2026 | Numbers are picked everywhere with one grid of cards that show conditions | R18 |
 | 17.12.2026 | The speed hint is a hint (`<Hint>`); the field is called «Скорость решения» | lessons §2.5.3 |
 | 21.12.2026 | Telegram bot commands (server state from a phone) | not ported (server) |
+| 22.12.2026 | Board tool buttons on a phone may be 36 pt wide when the tool row does not fit (accepted as applied). «Страница из PDF» stays out of the app; a photo, «Условие на доску», image files and «Открыть PDF» replace it | R26, R29, §9 |
 
 ---
 
@@ -83,10 +84,10 @@ New in this sync:
 | R23 | Statistics and journal | `stats` goes from 4 methods to 1: ★ `getPlatformStatistics(query?)`. The four old methods and their types are deleted. `StatsLiveLesson` = `{ id; title; startsAt }` (R1). Journal: `JournalQuery.section?: JournalSection[]` (wire `section=a,b`), `JournalFeed.filters.sections`. The section is derived on the client (`journalSectionOf`), not sent per entry | Adopts developer §3.1 / §3.2; R1 correction |
 | R24 | Server monitor | ★ `developer.getServerMonitor()`, read-only, fed by a mock simulation (`src/mock/rules/server-monitor.ts`). `PANEL_ACTIONS` += `check-availability`, `test-telegram`. The app never talks to check-host or Telegram | Adopts developer D5 |
 | R25 | Colour exceptions | Sanctioned, and recorded in the design doc §2 (WP-8): (a) the student's urgent deadline caption (≤ 1 day) in `theme.status.YELLOW.text` (owner: «цвет предупреждения»); (b) statistics trend «up» as green text, «down» red, «same» muted, risk levels and monitor states in red / yellow (developer D7). No other colours | Settles student §2.4, developer D7 |
-| R26 | Board tool buttons on a phone | The tool island keeps 44-pt height. Buttons shrink to **36 pt width** only when the row would not fit. This is provisional: it deviates from the 44 × 44 rule, as the site does (32 px), and is asked in §9 | Whiteboard §3.8.3 |
+| R26 | Board tool buttons on a phone | The tool island keeps 44-pt height. Buttons shrink to **36 pt width** only when the row would not fit. It deviates from the 44 × 44 rule, as the site does (32 px); accepted by the owner on 22.12.2026 (§9) | Whiteboard §3.8.3 |
 | R27 | Domain ports | A helper used by two or more areas, or by the mock, is ported **once** in the shared layer (WP-3), with the site's signature (`Date` where the site takes `Date`; screens convert ISO strings). `statusMarkedAt(row: { status; statusChangedAt: Date \| null; updatedAt: Date }): Date \| null` follows the site. An area-only helper is a **new** file the area creates; it does not edit shared ones | Corrects student §3.5 (`statusMarkedAt` with strings) |
 | R28 | Fixtures | One bump: `FIXTURES_REVISION` **6 → 7** for the whole sync. The fixture sets of all six files are built in WP-4. New ids never reuse an existing id | All six files |
-| R29 | Not ported | Board «Страница из PDF» (no PDF renderer in the app; replaced by «Открыть PDF» in the file viewer and image files inserted directly, whiteboard §4). Telegram alerts and bot commands; the health sampler; the check-host client; the evening digest and retention timers; the `server.error` sanitizer (the mock writes a simplified row); web-only markup and hover tooltips | Lists of the `93-*` §4 |
+| R29 | Not ported | Board «Страница из PDF» (no PDF renderer in the app; replaced by «Открыть PDF» in the file viewer and image files inserted directly, whiteboard §4; confirmed by the owner on 22.12.2026, §9). Telegram alerts and bot commands; the health sampler; the check-host client; the evening digest and retention timers; the `server.error` sanitizer (the mock writes a simplified row); web-only markup and hover tooltips | Lists of the `93-*` §4 |
 | R30 | Number search | `shell.findNumber` keeps `404 numberNotFound` for a number not in the bank (the site's 200 `{found:false}` exists only to keep the browser console clean) | Confirms shell §7.2 |
 | R31 | File names | The member that owns `getLiveLesson` is `src/mock/members/student-homework-lesson.ts`; there is no `student-work.ts`. Board files: `src/mock/members/board.ts`, `src/mock/rules/board.ts`, `src/mock/rules/board-script.ts` | Corrects whiteboard §5 |
 
@@ -806,13 +807,11 @@ developer — `platform-statistics.ts`, `server-health.ts`, `availability-check.
 
 ## 9. Owner questions
 
-Only two things cannot be decided from the site. Both are applied provisionally as stated, so nothing waits on them.
+Both questions were answered by the owner on 22.12.2026: **keep both as applied.**
 
-1. **Board tool buttons on a phone (R26).** Ten 44-pt tools do not fit a 375-pt phone. The site makes them denser
-   (32 px). The app keeps 44-pt height and narrows a tool to 36 pt only when the row would not fit. That breaks
-   the 44 × 44 touch rule for those buttons. Is that acceptable, or should the island scroll sideways (some tools
-   then hidden off-screen)?
-2. **«Страница из PDF» on the board (R29).** The site can put a page of a topic's PDF on the board. The app has no
-   PDF renderer (no pdfjs, no new dependency, and the Android WebView cannot render PDF). So it offers instead: a
-   photo, «Условие на доску» (the condition as text), a topic's PNG / JPEG file inserted directly, and «Открыть PDF»
-   in the file viewer. Is it acceptable to leave the PDF page out of the app for now?
+1. **Board tool buttons on a phone (R26) — accepted.** Ten 44-pt tools do not fit a 375-pt phone. The tool
+   island keeps the 44-pt height and narrows a tool to 36 pt only when the row would not fit (the site makes them
+   32 px). This is the one sanctioned exception to the 44 × 44 touch rule; the island does not scroll sideways.
+2. **«Страница из PDF» on the board (R29) — stays out of the app.** The app has no PDF renderer (no pdfjs, no new
+   dependency, and the Android WebView cannot render PDF). It offers instead: a photo, «Условие на доску» (the
+   condition as text), a topic's PNG / JPEG file inserted directly, and «Открыть PDF» in the file viewer.

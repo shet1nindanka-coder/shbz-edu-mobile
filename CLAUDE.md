@@ -229,7 +229,8 @@ Rules:
 - **Overlays** — a `Modal` is a separate native window: it renders `<OverlayCoverSlot />` (the biometric lock
   cover) and reads `useWindowInsets()`. `BottomSheet` and `FileViewerModal` already do; prefer them.
 - **Lists** — long lists use FlashList; screens respect safe areas via the `Screen` primitive.
-- **Accessibility** — touch targets ≥ 44 pt, `accessibilityRole` / `accessibilityLabel` on controls.
+- **Accessibility** — touch targets ≥ 44 pt (the one exception: whiteboard tool buttons on a phone may be 36 pt
+  wide, 94 R26, owner 22.12.2026), `accessibilityRole` / `accessibilityLabel` on controls.
 
 ## Privacy and safety
 

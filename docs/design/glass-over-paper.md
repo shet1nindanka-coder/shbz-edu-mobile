@@ -281,8 +281,8 @@ Whiteboard tools (app names of `src/ui/icon.tsx`, 94 R16): `select` (`mouse-poin
   redo (a tablet adds the title and the connection state), top-right pages and «⋯» (a tablet adds the people,
   the leader's page / lock / clear actions), bottom-left zoom (tablet), bottom-centre the tool island with the
   props island (colours, widths, shape kinds) above it, wrapping into rows on a phone. Nothing on the sheet is
-  glass. The phone stays upright; a tablet turns both ways. **Tool width on a phone (94 R26, provisional,
-  asked in 94 §9):** the tool island keeps the 44-pt height; its buttons shrink to **36 pt width** only when
+  glass. The phone stays upright; a tablet turns both ways. **Tool width on a phone (94 R26, accepted by
+  the owner 22.12.2026):** the tool island keeps the 44-pt height; its buttons shrink to **36 pt width** only when
   the row would not fit the window (ten 44-pt tools do not fit 375 pt). This deviates from the 44 × 44 touch
   rule, as the site does (32 px); the alternative, a sideways-scrolling island, would hide tools.
 

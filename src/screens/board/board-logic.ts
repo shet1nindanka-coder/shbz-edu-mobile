@@ -369,9 +369,9 @@ export function boardLayout(width: number, tablet: boolean): BoardLayout {
 }
 
 /**
- * Width of a tool button (93-sync-whiteboard §3.8.3, the decision for the owner): 44 pt; on a phone 36 pt when
- * the row of `count` buttons (plus `chrome`: the island's padding) would not fit `available`; below that, as
- * narrow as the row needs, never under the site's own `min-width: 32px`.
+ * Width of a tool button (93-sync-whiteboard §3.8.3, 94 R26, accepted by the owner 22.12.2026): 44 pt; on a
+ * phone 36 pt when the row of `count` buttons (plus `chrome`: the island's padding) would not fit `available`;
+ * below that, as narrow as the row needs, never under the site's own `min-width: 32px`.
  */
 export function toolButtonWidth(available: number, count: number, chrome: number): number {
   if (count <= 0 || count * 44 + chrome <= available) return 44;
