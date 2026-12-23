@@ -16,7 +16,7 @@ import { makeStyles, useTheme } from '@/theme';
 import { useDockInset, useFloatingInset } from './dock-inset';
 import { useKeyboardCoversHomeIndicator } from './internal/keyboard';
 import { WholeEntrance, cascadeBlocks, contentGapOf } from './internal/screen-entrance';
-import { PageGlow } from './page-glow';
+import { PageGlow, StatusStrip } from './page-glow';
 import { useWindowContentTop } from './window-insets';
 
 export type ScreenProps = {
@@ -183,13 +183,9 @@ export function Screen({
         body
       )}
       {/* The header scrolls away with the content; this strip keeps scrolled text out from under the clock. It is the
-          page itself once more — its colour and its glow at the same place — so it has no edge, and it is always there:
+          page itself once more — its colour and its glow at the same place — with a soft lower edge, and it is always there:
           at rest nothing lies under it, and a fast flick does not outrun it. */}
-      {header && scroll && insets.top > 0 ? (
-        <View style={[styles.statusStrip, { height: insets.top }]} testID="status-strip">
-          <PageGlow height={insets.top} />
-        </View>
-      ) : null}
+      {header && scroll && insets.top > 0 ? <StatusStrip height={insets.top} testID="status-strip" /> : null}
     </View>
   );
 }
@@ -206,5 +202,4 @@ const useStyles = makeStyles((t) => ({
     borderTopColor: t.colors.line,
   },
   footerColumn: { paddingHorizontal: t.space.gutter },
-  statusStrip: { position: 'absolute', top: 0, left: 0, right: 0, overflow: 'hidden', backgroundColor: t.colors.pageBg, pointerEvents: 'none' },
 }));

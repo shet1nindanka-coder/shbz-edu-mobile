@@ -188,7 +188,7 @@ Font: **Onest** (`@expo-google-fonts/onest`), one `fontFamily` per weight (400 /
 
 | Need | Component |
 |---|---|
-| A screen | `<Screen header={…}>` — grey page with the glow, scrolls, pads the dock. The header scrolls with the content; the strip under the clock is the page itself once more (its colour and its glow), so scrolled text ends there without a seam. Blocks are spaced by `space.block` automatically. |
+| A screen | `<Screen header={…}>` — grey page with the glow, scrolls, pads the dock. The header scrolls with the content; the strip under the clock is the page itself once more (its colour and its glow) with a soft lower edge (`StatusStrip`): scrolled content dissolves there, at rest it cannot be seen. Blocks are spaced by `space.block` automatically. |
 | Header of a section root | `<ShellAppBar title aside />` (`@/screens/shell`) — the title and the three round buttons |
 | Header of a pushed screen | `<DetailAppBar title backTitle right aside asideMinWindow />` — «‹ back» link above the title. A wide `aside` (the four tabs of a student's card) names the least window of a tablet that has room for it beside the title (`asideMinWindow`, at the default text size); in a narrower one it stands in a row under the title, as on a phone |
 | A card | `<Card>` — on the page it is THE card (white, radius 24, shadow); inside a card it becomes a soft panel (radius 16), on a sheet a panel of the card's colour (the soft fill is the glass's own and has no edge there). Two floors only: page → card → panel. `dashed` = an invitation / empty slot. |

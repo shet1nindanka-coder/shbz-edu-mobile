@@ -2,6 +2,7 @@
 // the own camera is ONE view from the check before the call to its end — a second one would be a black picture and a
 // blinking light on every minimise. What the screens look like is checked by eye on the web export.
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { Platform } from 'react-native';
 
 import { byTestId, hasTestId, root, visibleText } from './support/drive';
 import { device } from './support/fakes';
@@ -93,9 +94,9 @@ describe('the video call', () => {
   it('a phone without the permission is told where to allow the camera, and may enter without it', async () => {
     const app = await check(({ mock }) => mock.controls.set('callDevices', { camera: 'denied', mic: null }));
     expect(hasTestId(app, 'call-problem')).toBe(true);
-    // An iPhone asks once in its life: the settings, not «Повторить», and never the words about Safari.
+    // Never the words about Safari. An iPhone asks once in its life: the settings; Android may be asked again after the first refusal.
     expect(visibleText(app)).toContain('Разрешить камеру — в настройках телефона.');
-    expect(visibleText(app)).toContain('Открыть настройки');
+    expect(visibleText(app)).toContain(Platform.OS === 'ios' ? 'Открыть настройки' : 'Повторить');
     expect(visibleText(app)).toContain('Войти без камеры');
     expect(cameras(app)).toHaveLength(0);
     await press(app, 'call-join');

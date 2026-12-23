@@ -3,12 +3,18 @@
     "cuts": []
   },
   "dev-calls": {
-    "cuts": ["★ Favourites and this week’s lessons"]
+    "cuts": []
+  },
+  "dev-calls-all": {
+    "cuts": []
   },
   "dev-journal": {
     "cuts": ["Кирилл Зайцев · No. 301 · Производная и исследование функций","Кирилл Зайцев · No. 302 · Производная и исследование функций","Кирилл Зайцев · No. 305 · Производная и исследование функций","Кирилл Зайцев · No. 308 · Производная и исследование функций","Кирилл Зайцев · No. 310 · Производная и исследование функций","Кирилл Зайцев · No. 312 · Производная и исследование функций","Открытое занятие · Производная · Results closed automaticall","Полина Морозова · No. 302 · Производная и исследование функц","Полина Морозова · No. 305 · Производная и исследование функц","Полина Морозова · No. 310 · Производная и исследование функц","Полина Морозова · No. 312 · Производная и исследование функц"]
   },
   "dev-lessons": {
+    "cuts": []
+  },
+  "dev-number": {
     "cuts": []
   },
   "dev-panel": {
@@ -29,11 +35,23 @@
   "dev-statistics": {
     "cuts": []
   },
+  "dev-statistics-custom": {
+    "cuts": []
+  },
+  "dev-statistics-search": {
+    "cuts": []
+  },
+  "dev-statistics-students": {
+    "cuts": []
+  },
+  "dev-statistics-topic": {
+    "cuts": []
+  },
   "dev-student": {
     "cuts": []
   },
   "dev-topic": {
-    "cuts": ["Парабола, вершина, ветви, ось симметрии и чтение графика."]
+    "cuts": []
   },
   "dev-topic-edit": {
     "cuts": []
@@ -68,6 +86,12 @@
   "live-board": {
     "cuts": []
   },
+  "live-board-pdf": {
+    "cuts": []
+  },
+  "live-call": {
+    "cuts": []
+  },
   "live-lesson": {
     "cuts": []
   },
@@ -90,10 +114,10 @@
     "cuts": []
   },
   "newcomer-schedule": {
-    "cuts": ["Taught by Анна Петрова, Игорь Соколов · 3 of 8 places taken","Taught by Игорь Соколов · 2 of 2 places taken","Открытое занятие · Логарифмические уравнения"]
+    "cuts": []
   },
   "student-home": {
-    "cuts": ["Парабола: вершина и нули · Квадратные функции"]
+    "cuts": []
   },
   "student-homework": {
     "cuts": []
@@ -120,7 +144,7 @@
     "cuts": []
   },
   "student-schedule": {
-    "cuts": ["Taught by Анна Петрова, Игорь Соколов · 3 of 8 places taken","Taught by Игорь Соколов · 2 of 2 places taken","Открытое занятие · Логарифмические уравнения"]
+    "cuts": []
   },
   "student-settings": {
     "cuts": []
@@ -128,11 +152,29 @@
   "student-theory": {
     "cuts": []
   },
+  "student-weak-password": {
+    "cuts": []
+  },
   "teacher-board": {
     "cuts": []
   },
+  "teacher-call": {
+    "cuts": []
+  },
+  "teacher-call-closed": {
+    "cuts": []
+  },
+  "teacher-call-denied": {
+    "cuts": []
+  },
+  "teacher-call-unscheduled": {
+    "cuts": []
+  },
+  "teacher-call-upcoming": {
+    "cuts": []
+  },
   "teacher-calls": {
-    "cuts": ["★ Favourites and this week’s lessons"]
+    "cuts": []
   },
   "teacher-home": {
     "cuts": []
@@ -161,6 +203,12 @@
   "teacher-student-lessons": {
     "cuts": []
   },
+  "teacher-student-lessons-none": {
+    "cuts": []
+  },
+  "teacher-student-new": {
+    "cuts": []
+  },
   "teacher-student-review": {
     "cuts": []
   },
@@ -168,7 +216,7 @@
     "cuts": []
   },
   "teacher-topic": {
-    "cuts": ["Базовые свойства линейных уравнений, перенос слагаемых и про"]
+    "cuts": []
   },
   "teacher-topics": {
     "cuts": []

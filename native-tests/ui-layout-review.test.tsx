@@ -138,19 +138,22 @@ describe('a tablet panel with fixed parts', () => {
 });
 
 describe('the strip under the clock', () => {
-  it('is the page itself — its colour and its glow — and stands there before the first scroll', async () => {
+  it('is the page itself — its colour and its glow — with a soft lower edge, and stands there before the first scroll', async () => {
     const view = await show(
       <Screen header={<ScreenHeader title="Расписание" />}>
         <Plain>Занятия</Plain>
       </Screen>,
     );
+    // It ends 8 pt under the clock's own area: the header at rest starts lower.
     const strip = view.getByTestId('status-strip');
-    expect(styleOf(strip)).toMatchObject({ height: 59, overflow: 'hidden', backgroundColor: lightTheme.colors.pageBg });
-    let gradients = 0;
+    expect(styleOf(strip)).toMatchObject({ position: 'absolute', top: 0, height: 59 + 8, pointerEvents: 'none' });
+    const drawn = { glow: 0, fade: 0, mask: 0 };
     walk(strip as unknown as HostNode, (node) => {
-      if (/RadialGradient/.test(node.type)) gradients += 1;
+      if (/RadialGradient/.test(node.type)) drawn.glow += 1;
+      if (/LinearGradient/.test(node.type)) drawn.fade += 1;
+      if (/Mask/.test(node.type)) drawn.mask += 1;
     });
-    expect(gradients).toBe(1);
+    expect(drawn).toEqual({ glow: 1, fade: 1, mask: 1 });
     await view.unmount();
   });
 });

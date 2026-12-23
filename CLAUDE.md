@@ -54,7 +54,7 @@ npm run typecheck   # tsc --noEmit — must be clean
 npm run lint        # expo lint --max-warnings=0 — must be clean
 TZ=Europe/Moscow npm run test   # tsx --test tests/**/*.test.ts (pure logic, no RN imports)
 npm run export:web  # static web build; used here to verify screens with Playwright (no device in CI)
-npm run test:visual # every screen on 4 sizes: torn words, overlaps, text off screen / under the dock, moved texts
+npm run test:visual # every screen in 5 windows: torn words, overlaps, text off screen / under the dock, moved texts
 npx expo start      # dev server (Expo Go on a phone)
 ```
 
