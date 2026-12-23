@@ -3,6 +3,7 @@ import { View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { makeStyles } from '@/theme';
 
+import { useOnSheet } from './card';
 import { CheckMark } from './check-mark';
 import { PressableScale } from './internal/pressable-scale';
 import { Text } from './text';
@@ -22,7 +23,7 @@ export type CheckRowProps = {
 };
 
 /**
- * Selectable row (`.shbz-check-row`): soft fill, the label truncates, the check mark is pinned right.
+ * Selectable row (`.shbz-check-row`): soft fill (the card's colour on a sheet, as every panel there), the label truncates, the check mark is pinned right.
  * Selected rows get the accent border and green fill; unselected ones are slightly dimmed.
  */
 export function CheckRow({
@@ -37,6 +38,7 @@ export function CheckRow({
   style,
 }: CheckRowProps) {
   const styles = useStyles();
+  const onSheet = useOnSheet();
   return (
     <PressableScale
       accessibilityRole="checkbox"
@@ -45,7 +47,7 @@ export function CheckRow({
       disabled={disabled}
       onPress={() => onChange?.(!checked)}
       testID={testID}
-      style={[styles.row, checked ? styles.selected : styles.unselected, disabled ? styles.disabled : null, style]}
+      style={[styles.row, onSheet ? styles.onSheet : null, checked ? styles.selected : styles.unselected, disabled ? styles.disabled : null, style]}
     >
       {left}
       <View style={styles.texts}>
@@ -77,6 +79,7 @@ const useStyles = makeStyles((t) => ({
     borderColor: 'transparent',
     backgroundColor: t.colors.softBg,
   },
+  onSheet: { backgroundColor: t.colors.cardBg, borderColor: t.colors.cardBorder },
   selected: { borderColor: t.colors.accentSolid, backgroundColor: t.colors.greenSoft },
   unselected: { opacity: 0.72 },
   disabled: { opacity: 0.45 },

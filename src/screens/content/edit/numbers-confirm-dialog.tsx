@@ -112,7 +112,7 @@ export function NumbersConfirmDialog({ plan, error, allowAssigned, onAllowAssign
 }
 
 const useStyles = makeStyles((t) => ({
-  content: { gap: t.space.sm, paddingTop: t.space.xxs, paddingBottom: t.space.md },
+  content: { gap: t.space.sm, paddingTop: t.space.xxs },
   actions: { gap: t.space.md },
   body: { gap: t.space.md },
   list: { gap: t.space.xs },

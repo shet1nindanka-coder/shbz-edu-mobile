@@ -22,7 +22,7 @@ import { findNumberEntry, pageOfNumber } from './edit/topic-edit';
 import { TopicFormSection } from './edit/topic-form-section';
 import { useTopicEditForm, type EditNotice } from './edit/use-topic-edit-form';
 import { DeleteTopicDialog } from './shared/delete-topic-dialog';
-import { clearEditorFocus, markOpenedFromEditor, peekEditorFocus } from './shared/editor-links';
+import { clearEditorFocus, markNumberOpened, peekEditorFocus } from './shared/editor-links';
 import { ImportPanelView } from './shared/import-panel';
 import { postTopicDeleted } from './shared/topics-flash';
 import { useImportPanel } from './shared/use-import-panel';
@@ -154,7 +154,8 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
   // Unsaved changes are shown by the save button coming alive; next to it — the way back to the saved topic.
   const resetButton =
     form.dirty && !formBusy ? (
-      <IconButton icon="rotateCcw" accessibilityLabel={m.content.edit.reset} onPress={form.reset} testID="edit-reset" />
+      // In the header of a tablet, in the bar at the bottom of a phone.
+      <IconButton icon="rotateCcw" variant={theme.tablet ? 'glass' : 'circle'} accessibilityLabel={m.content.edit.reset} onPress={form.reset} testID="edit-reset" />
     ) : null;
 
   const sections = (
@@ -201,8 +202,8 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
         scrollToTop();
       }}
       onOpenNumber={(entry) => {
-        // The number screen's «← К теме» then steps back here instead of opening a second editor.
-        markOpenedFromEditor(topicId, entry.number);
+        // The number screen then offers no second way here: its "back" is this editor.
+        markNumberOpened(topicId, entry.number, 'editor');
         navigation.push({ screen: 'content.number', topicId, number: entry.number });
       }}
     />
@@ -231,10 +232,11 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
           <DetailAppBar
             // The topic is the title; the section switch and the fields say this is its editor.
             title={topic?.title ?? t.sectionTitle}
-            backTitle={m.shell.tabs.topics}
+            // Not «Темы»: the screen below is the topic, one of its numbers or the list.
+            backTitle={m.common.back}
             right={
               topic ? (
-                <MoreButton name={topic.title} onPress={() => setActionsOpen(true)} testID="topic-actions" />
+                <MoreButton variant="glass" name={topic.title} onPress={() => setActionsOpen(true)} testID="topic-actions" />
               ) : undefined
             }
             aside={

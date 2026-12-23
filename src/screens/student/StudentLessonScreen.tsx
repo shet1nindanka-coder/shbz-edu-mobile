@@ -177,6 +177,8 @@ export function StudentLessonScreen() {
     <Screen
       testID="student-lesson-screen"
       header={<ShellAppBar title={screenTitle('student.lesson', m.shell.tabs)} aside={headerActions ?? undefined} />}
+      // As wide as the lesson itself: its buttons do not jump when it starts, nor on the way along the dock.
+      maxWidth={theme.tablet ? 'full' : undefined}
       onRefresh={refresh}
       refreshing={refreshing}
     >

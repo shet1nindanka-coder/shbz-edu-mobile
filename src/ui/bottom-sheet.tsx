@@ -50,7 +50,10 @@ export type BottomSheetProps = {
   scroll?: boolean;
   /** Horizontal + bottom padding around the content. Default on. */
   padded?: boolean;
-  /** Node pinned under the scrolling content (buttons row). */
+  /**
+   * Node pinned under the scrolling content (buttons row), over a hairline. The content keeps its distance from the line
+   * by itself; with `scroll={false}` it is the owner of the list who leaves it.
+   */
   footer?: ReactNode;
   /** Share of the window height the sheet may take; default 0.88. */
   maxHeightRatio?: number;
@@ -190,8 +193,9 @@ export function BottomSheet({
     <View
       style={[
         padded ? styles.padded : null,
-        // Without a footer the content itself clears the home indicator.
-        footer ? null : { paddingBottom: padded ? bottomPad : homeInset },
+        // Without a footer the content itself clears the home indicator; over a footer it stays as far above the line as
+        // the buttons are below it.
+        footer ? (padded && scroll ? styles.overFooter : null) : { paddingBottom: padded ? bottomPad : homeInset },
         contentStyle,
       ]}
     >
@@ -268,7 +272,7 @@ export function BottomSheet({
             </GestureDetector>
             {scroll ? (
               <ScrollView
-                style={styles.scroll}
+                style={[styles.scroll, wide && !footer ? styles.scrollWide : null]}
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
                 bounces={false}
@@ -276,7 +280,7 @@ export function BottomSheet({
                 <SurfaceScope>{body}</SurfaceScope>
               </ScrollView>
             ) : (
-              <View style={styles.scroll}>
+              <View style={[styles.scroll, wide && !footer ? styles.scrollWide : null]}>
                 <SurfaceScope>{body}</SurfaceScope>
               </View>
             )}
@@ -323,7 +327,11 @@ const useStyles = makeStyles((t) => ({
   title: { flex: 1, minWidth: 0 },
   close: {},
   scroll: { flexShrink: 1 },
+  // A centred window has round corners at the bottom too: rows that run to its edges, their hairlines and the fill of a
+  // selected one, end with them.
+  scrollWide: { borderBottomLeftRadius: t.radii.xl, borderBottomRightRadius: t.radii.xl, overflow: 'hidden' },
   padded: { paddingHorizontal: t.space.card, paddingTop: t.space.md },
+  overFooter: { paddingBottom: t.space.md },
   footer: {
     paddingHorizontal: t.space.card,
     paddingTop: t.space.md,

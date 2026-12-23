@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -59,9 +59,6 @@ export type ScreenProps = {
   style?: StyleProp<ViewStyle>;
 };
 
-/** Content scrolled further than this hides the status bar behind a strip of the page colour. */
-const SCRIM_AFTER = 8;
-
 /**
  * Screen scaffold: grey page with the glow at the top, safe areas, scrolling, pull-to-refresh, keyboard
  * avoidance and the room for the floating dock. Every screen renders inside one.
@@ -93,7 +90,6 @@ export function Screen({
   // Tablet panels run down to the dock and scroll inside: the window lies over them and is dragged aside. Its height
   // taken from them would leave half of the screen empty (glass-over-paper §1.7).
   const floatingInset = theme.tablet && !scroll ? 0 : windowInset;
-  const [scrolled, setScrolled] = useState(false);
   // While the keyboard is up (iOS) it covers the home indicator and the dock: the footer sits on the keys,
   // not on an empty strip above them.
   const keyboardShown = useKeyboardCoversHomeIndicator(Boolean(footer) && keyboardAvoiding);
@@ -125,11 +121,6 @@ export function Screen({
       // view, which would blur it again.
       keyboardDismissMode={Platform.select({ ios: 'interactive', android: 'on-drag', default: 'none' })}
       showsVerticalScrollIndicator={false}
-      scrollEventThrottle={32}
-      onScroll={(event) => {
-        const next = event.nativeEvent.contentOffset.y > SCRIM_AFTER;
-        if (next !== scrolled) setScrolled(next);
-      }}
       refreshControl={
         onRefresh ? (
           <RefreshControl
@@ -191,9 +182,13 @@ export function Screen({
       ) : (
         body
       )}
-      {/* The header scrolls away with the content; this strip keeps scrolled text out from under the clock. */}
-      {header && scroll && scrolled && insets.top > 0 ? (
-        <View style={[styles.statusScrim, { height: insets.top }]} />
+      {/* The header scrolls away with the content; this strip keeps scrolled text out from under the clock. It is the
+          page itself once more — its colour and its glow at the same place — so it has no edge, and it is always there:
+          at rest nothing lies under it, and a fast flick does not outrun it. */}
+      {header && scroll && insets.top > 0 ? (
+        <View style={[styles.statusStrip, { height: insets.top }]} testID="status-strip">
+          <PageGlow height={insets.top} />
+        </View>
       ) : null}
     </View>
   );
@@ -211,5 +206,5 @@ const useStyles = makeStyles((t) => ({
     borderTopColor: t.colors.line,
   },
   footerColumn: { paddingHorizontal: t.space.gutter },
-  statusScrim: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: t.colors.pageBg, pointerEvents: 'none' },
+  statusStrip: { position: 'absolute', top: 0, left: 0, right: 0, overflow: 'hidden', backgroundColor: t.colors.pageBg, pointerEvents: 'none' },
 }));

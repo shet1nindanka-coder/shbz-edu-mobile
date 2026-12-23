@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { PlatformStatisticsQuery, StatsPeriodQuery, StatsSelection, TeacherSort } from '@/api/types';
@@ -15,7 +15,7 @@ import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
 import { downloadedFileUri, shareFile } from '@/services/files';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Chip, EmptyState, IconButton, ListCard, ListRow, LoadingState, Notice, Panel, Panels, Screen, Text, TextButton } from '@/ui';
+import { Button, Chip, EmptyState, IconButton, ListCard, ListRow, LoadingState, Notice, Panel, Panels, Screen, Text, TextButton, widthForText } from '@/ui';
 
 import {
   TOPICS_PREVIEW,
@@ -59,6 +59,13 @@ import { TopicRow } from './parts/topic-row';
 export type StatsMainScreenProps = ScreenParams['stats.main'];
 
 /**
+ * The least window of a tablet with room for the period beside «Дев-панель · Журнал · Статистика» and the round buttons. An
+ * upright iPad has less: the period stands in the line of its dates, or the title would wrap and the header of this page
+ * be a row higher than on the two next to it.
+ */
+const PERIOD_IN_HEADER_MIN_WINDOW = 1000;
+
+/**
  * `stats.main` — the developer's statistics, third version (docs/spec/95-sync-developer.md C1–C4, §3.6.1; owner
  * 21.12.2026). One request, top to bottom by importance: «Часы занятий» with the Excel file, «Прогресс учеников» by topic
  * with «Требуют внимания», «Работа учителей», and one quiet card about AI and the bank. The period is one button for the
@@ -68,6 +75,8 @@ export type StatsMainScreenProps = ScreenParams['stats.main'];
 export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMainScreenProps = {}) {
   const theme = useTheme();
   const styles = useStyles();
+  const window = useWindowDimensions();
+  const periodInHeader = !theme.tablet || window.width >= widthForText(PERIOD_IN_HEADER_MIN_WINDOW, window.fontScale);
   const api = useApi();
   const navigation = useAppNavigation();
   const { locale, dict, m, zone } = useI18n();
@@ -168,20 +177,21 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
     navigation.push(topic ? { screen: 'stats.students', topic } : { screen: 'stats.students' });
   };
 
+  const periodButton = (
+    <Button
+      label={texts.periods[asked.preset].label}
+      leftIcon="calendar"
+      variant="outline"
+      accessibilityLabel={`${texts.periodAria}: ${texts.periods[asked.preset].label}`}
+      onPress={() => setPeriodOpen(true)}
+      testID="stats-period"
+    />
+  );
   const header = (
     <ShellAppBar
       title={screenTitle('stats.main', m.shell.tabs)}
       titleNode={<SectionTitleSwitch active="stats.main" />}
-      aside={
-        <Button
-          label={texts.periods[asked.preset].label}
-          leftIcon="calendar"
-          variant="outline"
-          accessibilityLabel={`${texts.periodAria}: ${texts.periods[asked.preset].label}`}
-          onPress={() => setPeriodOpen(true)}
-          testID="stats-period"
-        />
-      }
+      aside={periodInHeader ? periodButton : undefined}
     />
   );
   const periodSheet = (
@@ -198,6 +208,12 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
   if (!view || !data) {
     return (
       <Screen testID="stats-main-screen" header={header} maxWidth="full">
+        {periodInHeader ? null : (
+          <View style={styles.rangeRow}>
+            <View style={styles.rangeText} />
+            {periodButton}
+          </View>
+        )}
         {stats.isError || isWaitingForNetwork(stats) ? (
           <LoadFailure query={stats} testID="stats-error" />
         ) : (
@@ -217,17 +233,27 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
   const topics = allTopics ? view.topics : view.topics.slice(0, TOPICS_PREVIEW);
   const attentionTotal = data.progress.attention.total;
 
+  const range = (
+    <View accessible accessibilityLabel={view.range} style={[styles.range, styles.line, periodInHeader ? null : styles.rangeText]} testID="stats-range">
+      {splitRangeCaption(view.range).map((part) => (
+        <Text key={part} variant="small" color="textMuted">
+          {part}
+        </Text>
+      ))}
+    </View>
+  );
   const intro = (
     <>
       {/* The figures stay on screen when a refresh fails: say so instead of replacing them. */}
       {failure ? <Notice tone="error" text={errorText(failure.error, m.common.errors.generic)} testID="stats-refresh-error" /> : null}
-      <View accessible accessibilityLabel={view.range} style={[styles.range, styles.line]} testID="stats-range">
-        {splitRangeCaption(view.range).map((part) => (
-          <Text key={part} variant="small" color="textMuted">
-            {part}
-          </Text>
-        ))}
-      </View>
+      {periodInHeader ? (
+        range
+      ) : (
+        <View style={styles.rangeRow}>
+          {range}
+          {periodButton}
+        </View>
+      )}
     </>
   );
 
@@ -464,6 +490,8 @@ const useStyles = makeStyles((t) => ({
   // In a tablet panel the lines stand on the edge of the rows, like the captions.
   line: { paddingHorizontal: t.tablet ? 0 : t.space.xxs },
   range: { flexDirection: 'row', flexWrap: 'wrap', columnGap: t.space.xxs },
+  rangeRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.lg },
+  rangeText: { flex: 1, minWidth: 0 },
   figureName: { paddingRight: t.tablet ? 0 : t.space.card, paddingTop: t.space.xxs },
   link: { alignSelf: 'flex-start', marginHorizontal: t.tablet ? 0 : t.space.xxs },
 }));

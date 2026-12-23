@@ -24,7 +24,8 @@ function ConnectionDot({ snapshot }: { snapshot: CallSnapshot }) {
   const live = snapshot.status === 'connected';
   return (
     <View
-      accessible
+      // Not in the call and not on the way into it: the card with the reason says so.
+      accessible={snapshot.status !== 'preview'}
       accessibilityLabel={live ? t.inCall : snapshot.status === 'reconnecting' ? t.status.reconnecting : t.status.connecting}
       style={[styles.dot, { backgroundColor: live ? theme.colors.accentSolid : theme.status.YELLOW.solid }]}
     />
@@ -59,6 +60,8 @@ export type CallWindowChromeProps = {
   onCollapse: () => void;
   onExpand: () => void;
   onLeave: () => void;
+  /** The entry has failed: once more. */
+  onRetry: () => void;
   /** The grip: how far it was dragged since `start`; null — let go. */
   onResize: (translationX: number | null) => void;
   /** One step of the grip for a screen reader. */
@@ -67,7 +70,7 @@ export type CallWindowChromeProps = {
 
 /** Everything of the floating window that is not a picture (95 §3.9.3). */
 export function CallWindowChrome(props: CallWindowChromeProps) {
-  const { engine, snapshot, layout, name, main, side, drag, message, onCollapse, onExpand, onLeave, onResize, onResizeBy } = props;
+  const { engine, snapshot, layout, name, main, side, drag, message, onCollapse, onExpand, onLeave, onRetry, onResize, onResizeBy } = props;
   const theme = useTheme();
   const styles = useStyles();
   const { dict } = useI18n();
@@ -106,11 +109,11 @@ export function CallWindowChrome(props: CallWindowChromeProps) {
       />
 
       <View style={[styles.over, styles.message, { left: video.x, top: video.y, width: video.width }]} pointerEvents="box-none">
-        {problem ? <CallProblemCard problem={problem} engine={engine} compact onHide={() => engine.dismissDeviceProblems()} /> : <CallMessageLine message={message} room={video.width - 2 * theme.space.xs} compact />}
+        {problem ? <CallProblemCard problem={problem} engine={engine} compact onRetry={onRetry} onHide={problem.source === 'join' ? onLeave : () => engine.dismissDeviceProblems()} /> : <CallMessageLine message={message} room={video.width - 2 * theme.space.xs} compact />}
       </View>
 
       {theme.tablet && main?.video ? (
-        <View style={[styles.over, styles.chips, side === 'right' ? { left: GRIP } : { right: GRIP }, { top: video.y + video.height - CHIP - theme.space.sm }]} pointerEvents="box-none">
+        <View style={[styles.over, styles.chips, side === 'right' ? { left: GRIP } : { right: GRIP }, { top: video.y + video.height - (GRIP + CHIP) / 2 }]} pointerEvents="box-none">
           <Chip icon="rotateCw" label={t.tile.rotate} onPress={() => engine.rotate(main.key)} testID="call-window-rotate" />
           {pinned ? <Chip icon="pin" label={t.tile.unpin} selected onPress={() => engine.setPinned(null)} testID="call-window-unpin" /> : null}
         </View>
@@ -151,7 +154,7 @@ function Grip({ side, bottom, onResize, onResizeBy }: { side: WindowSide; bottom
         style={[styles.grip, { top: bottom - GRIP }, side === 'right' ? { left: 0 } : { right: 0 }]}
         testID="call-window-grip"
       >
-        <View style={[styles.gripPlate, side === 'right' ? { left: 0 } : { right: 0 }]}>
+        <View style={styles.gripPlate}>
           <View style={[styles.gripMark, side === 'right' ? styles.gripLeft : styles.gripRight]} />
         </View>
       </View>
@@ -186,6 +189,7 @@ export function CallCapsule({
   engine,
   snapshot,
   name,
+  side,
   drag,
   onOpen,
   onWidth,
@@ -193,6 +197,8 @@ export function CallCapsule({
   engine: CallEngine;
   snapshot: CallSnapshot;
   name: string;
+  /** The edge of the screen it holds on to: another name makes it longer or shorter at the other end. */
+  side: WindowSide;
   drag: WindowDrag;
   onOpen: () => void;
   onWidth: (width: number) => void;
@@ -202,7 +208,7 @@ export function CallCapsule({
   const { dict } = useI18n();
   const [mic] = useDeviceItems(engine, snapshot);
   return (
-    <Glass variant="regular" style={styles.capsule}>
+    <Glass variant="regular" style={[styles.capsule, side === 'right' ? { right: 0 } : { left: 0 }]}>
       <View style={styles.capsuleRow} onLayout={(event) => onWidth(Math.ceil(event.nativeEvent.layout.width))}>
         <DragHandle drag={drag} onTap={onOpen} style={styles.capsuleHandle}>
           <ConnectionDot snapshot={snapshot} />
@@ -229,14 +235,12 @@ const useStyles = makeStyles((t) => ({
   chips: { flexDirection: 'row', gap: t.space.xs },
   chip: { width: CHIP, height: CHIP, borderRadius: t.radii.full, alignItems: 'center', justifyContent: 'center' },
   chipOn: { backgroundColor: t.colors.tabActiveBg },
-  grip: { position: 'absolute', width: GRIP, height: GRIP },
+  // On one line with the round button beside it.
+  grip: { position: 'absolute', width: GRIP, height: GRIP, alignItems: 'center', justifyContent: 'center' },
   // A plate of its own: a light mark would be lost on a white notebook.
   gripPlate: {
-    position: 'absolute',
-    bottom: t.space.xxs,
     width: t.sizes.control.xs,
     height: t.sizes.control.xs,
-    marginHorizontal: t.space.xxs,
     borderRadius: t.radii.full,
     backgroundColor: t.colors.overlay,
     alignItems: 'center',
@@ -246,8 +250,9 @@ const useStyles = makeStyles((t) => ({
   gripLeft: { borderLeftWidth: t.borders.strong, borderBottomLeftRadius: t.space.xxs },
   gripRight: { borderRightWidth: t.borders.strong, borderBottomRightRadius: t.space.xxs },
   bar: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
-  capsule: { position: 'absolute', left: 0, top: 0 },
+  capsule: { position: 'absolute', top: 0 },
   capsuleRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start' },
-  capsuleHandle: { height: t.sizes.control.md, flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingLeft: t.space.lg },
+  // The microphone that is off is a white disc as wide as its button: without the gap it stood on the last letter of the name.
+  capsuleHandle: { height: t.sizes.control.md, flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingLeft: t.space.lg, paddingRight: t.space.sm },
   capsuleName: { maxWidth: 96 },
 }));

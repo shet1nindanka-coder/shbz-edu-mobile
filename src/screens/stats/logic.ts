@@ -501,11 +501,12 @@ export function teacherRows(rows: readonly TeacherStatsRowDto[], sort: TeacherSo
 export type FooterView = {
   /** Null — the spend of the period is not kept any more: no figure is drawn. */
   runs: number | null;
-  /** «3,68 ₽»; null without runs. */
-  cost: string | null;
   /** The site's sentence — the spoken name of the AI figure. */
   aiSentence: string;
-  /** The line under the figures: failures, or why there is no figure; null — nothing to add. */
+  /**
+   * The line under the figures: the cost and the failures, or why there is no figure; null — nothing to add. The cost
+   * never stands beside the number of runs: «25 100 ₽» reads as one amount.
+   */
   aiLine: string | null;
   bankTotal: number;
   /** The site's sentence about the bank — the spoken name of its figure. */
@@ -537,9 +538,10 @@ export function footerView(
   };
   if (aiExpiredDays !== null) {
     const expired = format(t.aiExpired, { days: aiExpiredDays });
-    return { runs: null, cost: null, aiSentence: expired, aiLine: expired, ...bankView };
+    return { runs: null, aiSentence: expired, aiLine: expired, ...bankView };
   }
-  if (ai.totalRuns === 0) return { runs: 0, cost: null, aiSentence: format(t.aiNone, { span }), aiLine: null, ...bankView };
+  if (ai.totalRuns === 0) return { runs: 0, aiSentence: format(t.aiNone, { span }), aiLine: null, ...bankView };
   const sentence = format(t.ai, { span, runs: plural(locale, ai.totalRuns, t.aiRunsForms), cost });
-  return { runs: ai.totalRuns, cost, aiSentence: failures ? `${sentence}, ${failures}` : sentence, aiLine: failures, ...bankView };
+  const aiLine = [cost, failures].filter(Boolean).join(' · ');
+  return { runs: ai.totalRuns, aiSentence: failures ? `${sentence}, ${failures}` : sentence, aiLine, ...bankView };
 }

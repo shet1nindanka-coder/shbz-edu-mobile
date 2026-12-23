@@ -20,6 +20,7 @@ import { BlockHead } from './parts/block-head';
 import { JourneyBody, JourneyCardLink } from './parts/journey-body';
 import { StudentJourneyRow } from './parts/journey-row';
 import { JourneySheet } from './parts/journey-sheet';
+import { useHeld } from './parts/use-held';
 
 export type StatsStudentsScreenProps = ScreenParams['stats.students'] & {
   /** Back to the statistics this page lies over, or to a fresh one when a link opened it (the route decides). */
@@ -88,7 +89,11 @@ export function StatsStudentsScreen({ topic: topicParam, q: qParam, onBack }: St
   );
   const picked = page?.rows.find((row) => row.id === studentId) ?? null;
   // The panel of a tablet always shows somebody: the tapped student while he is in the list, else the first one.
-  const beside = theme.tablet ? (picked ?? page?.rows[0] ?? null) : null;
+  const first = theme.tablet ? (picked ?? page?.rows[0] ?? null) : null;
+  // A search that finds nobody leaves the student who was there: the panel would vanish and the search field stretch over
+  // the whole window while it is typed in.
+  const lastBeside = useHeld(first);
+  const beside = first ?? (page && shown.q ? lastBeside : null);
 
   const openCard = (id: string) => {
     setStudentId(null);
@@ -203,7 +208,12 @@ export function StatsStudentsScreen({ topic: topicParam, q: qParam, onBack }: St
               </Text>
               <JourneyBody student={beside} context={context} />
             </Panel>
-          ) : null}
+          ) : page || isLoadFailed(students) ? null : (
+            // The place of the journey while the list loads: the first panel does not shrink when it arrives.
+            <Panel>
+              <LoadingState variant="list" count={3} accessibilityLabel={m.common.a11y.loading} />
+            </Panel>
+          )}
         </Panels>
       </Screen>
     );

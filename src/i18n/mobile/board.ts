@@ -10,6 +10,11 @@ const ru = {
     // The «+N» circle after the avatars.
     morePeople: "Ещё {n} на доске"
   },
+  // Under «Доска ещё не открыта». The site's line names a time without its day and says twice as much; it is a hint.
+  opens: {
+    today: "Откроется в {time}",
+    later: "Откроется {time}"
+  },
   photo: {
     camera: "Снять",
     library: "Из галереи"
@@ -29,6 +34,10 @@ const en: typeof ru = {
     page: "Page {n} of {total}",
     member: "{name} is on the board",
     morePeople: "{n} more on the board"
+  },
+  opens: {
+    today: "Opens at {time}",
+    later: "Opens on {time}"
   },
   photo: {
     camera: "Take photo",

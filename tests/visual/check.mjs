@@ -64,6 +64,8 @@ async function visit(account, device) {
     hasTouch: true,
   });
   const page = await context.newPage();
+  // `env(safe-area-inset-*)` of the page: the header stands under the island and the dock above the home indicator.
+  if (device.insets) await (await context.newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride', { insets: device.insets });
   await page.clock.setFixedTime(NOW);
   let errors = [];
   page.on('pageerror', (error) => errors.push(error.message));

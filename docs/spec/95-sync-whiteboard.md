@@ -199,7 +199,9 @@ Differences from the mock today (`src/mock/rules/board.ts`):
 Today `BoardEngine.resync()` drops a failure and waits for the next `connected`. Now `createSnapshotLoader` repeats with
 a growing pause (1.5 s × 2ⁿ, at most 15 s, spread ×0.7 … ×1.3) until it succeeds; requests made during a read merge
 into one more read after it. While it fails and the connection is not offline, the banner is
-`banners.snapshotFailed`. Banner order: closed › snapshotFailed › locked (student) › offline.
+`banners.snapshotFailed`. Banner order: closed › snapshotFailed › locked (student) › offline. **[MOBILE]** «locked» is in the
+colours of the page (nothing is wrong), the others are red. While the board may not be drawn on, a chosen drawing tool moves
+the sheet, so the lit tool is the hand (`toolInForce`); the chosen one comes back with the drawing.
 
 ### C8. Pauses and time limits — [CODE] d436654, ac310e8, 4731bb8
 

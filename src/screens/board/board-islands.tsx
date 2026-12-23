@@ -42,7 +42,7 @@ const useStyles = makeStyles((t) => ({
     borderWidth: t.borders.hairline,
     borderColor: t.colors.dangerBorder,
   },
-  bannerText: { color: t.colors.dangerText, textAlign: 'center' },
+  bannerCalm: { backgroundColor: t.colors.cardBg, borderColor: t.colors.line2 },
   follow: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs, paddingLeft: t.space.md },
   followText: { flexShrink: 1 },
   pageText: { minWidth: t.sizes.control.md, textAlign: 'center' },
@@ -216,11 +216,12 @@ export function BoardPagesIsland({
 
 /* ───────────── top centre: banner, toast, follow pill ───────────── */
 
-export function BoardBannerPill({ text }: { text: string }) {
+/** `calm` — nothing is wrong (the leader has switched drawing off): in the colours of the page, red is for a failure. */
+export function BoardBannerPill({ text, calm = false }: { text: string; calm?: boolean }) {
   const styles = useStyles();
   return (
-    <View style={styles.banner} accessibilityRole="alert">
-      <Text variant="captionStrong" style={styles.bannerText}>
+    <View style={[styles.banner, calm ? styles.bannerCalm : null]} accessibilityRole="alert">
+      <Text variant="captionStrong" color={calm ? 'label' : 'dangerText'} align="center">
         {text}
       </Text>
     </View>

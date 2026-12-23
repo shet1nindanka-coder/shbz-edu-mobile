@@ -87,7 +87,7 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
           />
         </>
       ) : isLoadFailed(detail) ? (
-        <LoadFailure query={detail} home testID="number-error" />
+        <LoadFailure query={detail} testID="number-error" />
       ) : (
         <NumberSkeleton />
       )}

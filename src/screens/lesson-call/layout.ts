@@ -27,7 +27,8 @@ export const WINDOW_HEADER = 44;
 export const WINDOW_BAR = 56;
 /** From this width the window has room for a strip of the others. */
 export const WINDOW_STRIP_FROM = 280;
-const WINDOW_TILE: Size = { width: 84, height: 47 };
+/** Three of them and the gaps fill the window of a tablet from edge to edge. */
+const WINDOW_TILE: Size = { width: 82, height: 46 };
 export const WINDOW_STRIP = WINDOW_TILE.height + CALL_GAP;
 
 /** The check before the call on a tablet: the preview and the column with the title and the button next to it. */

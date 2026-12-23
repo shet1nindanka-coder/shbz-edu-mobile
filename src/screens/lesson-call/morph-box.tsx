@@ -55,13 +55,15 @@ export type MorphBoxProps = {
   style?: StyleProp<ViewStyle>;
   pointerEvents?: ViewStyle['pointerEvents'];
   children?: ReactNode;
+  /** Over the content, at its own size whatever the width of the moment is; it places itself in the box. */
+  over?: ReactNode;
 };
 
 /**
  * On the way the content keeps the layout of the place it goes to and is scaled to the width of the moment; its height is
  * the real one, so what stands at the bottom edge stays there while the box grows or shrinks.
  */
-export function MorphBox({ morph, width: target, radius = 0, style, pointerEvents, children }: MorphBoxProps) {
+export function MorphBox({ morph, width: target, radius = 0, style, pointerEvents, children, over }: MorphBoxProps) {
   const { x, y, width, height } = morph;
   const outer = useAnimatedStyle(() => ({
     width: width.get(),
@@ -78,6 +80,7 @@ export function MorphBox({ morph, width: target, radius = 0, style, pointerEvent
       <Animated.View style={[TOP_LEFT, ORIGIN, { width: target }, inner]} pointerEvents="box-none">
         {children}
       </Animated.View>
+      {over}
     </Animated.View>
   );
 }

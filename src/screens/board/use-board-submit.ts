@@ -4,9 +4,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 
-import { errorText, useApi, type SubmitBoardRegionResult } from '@/api';
+import { errorText, qk, useApi, type GetLessonResponse, type SubmitBoardRegionResult } from '@/api';
 import type { Box } from '@/domain/whiteboard';
 import { format, useI18n } from '@/i18n';
+import { mergeQueryData } from '@/services/query';
 
 import { DEFAULT_TIMERS, withTimeout, type BoardEngine } from './board-engine';
 import { LONG_TIMEOUT_MS } from './board-logic';
@@ -65,6 +66,20 @@ export function useBoardSubmit(input: { lessonId: string; engine: BoardEngine; o
       }
       clear();
       onToast(format(result.submission.checkSkipped ? t.doneUnchecked : t.done, { number: format(dict.common.numberSign, { n: result.number }) }));
+      // The tab «Занятие» under the board learns of the hand-in at once, not from the read that follows: it turns to this
+      // number while the student is still here, and he comes back to its check (`latestHandIn` in the student's work).
+      const { submission } = result;
+      mergeQueryData<GetLessonResponse>(queryClient, qk('studentWork', 'getLiveLesson'), (lesson) =>
+        lesson.active?.lessonId === lessonId
+          ? {
+              ...lesson,
+              active: {
+                ...lesson.active,
+                items: lesson.active.items.map((item) => (item.id === submission.itemId ? { ...item, submission, canSubmit: false } : item)),
+              },
+            }
+          : lesson,
+      );
       void queryClient.invalidateQueries({ queryKey: ['studentWork', 'getLiveLesson'] });
       void queryClient.invalidateQueries({ queryKey: ['studentWork', 'getLiveLessonState', lessonId] });
     },

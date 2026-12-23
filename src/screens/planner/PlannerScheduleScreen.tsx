@@ -8,7 +8,7 @@ import { errorText, useApi } from '@/api';
 import type { ScheduleLessonDto } from '@/api/types';
 import { ActionSheet, type SheetAction } from '@/components/action-sheet';
 import { useDayPanelReveal } from '@/components/day-panel-reveal';
-import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
+import { LoadFailure, isWaitingForNetwork } from '@/components/load-failure';
 import { useScheduleChangeRefresh } from '@/components/schedule-refresh';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
@@ -100,7 +100,7 @@ export function PlannerScheduleScreen() {
       case 'openBoard':
         return { key: action, label: t.card.openBoard, icon: 'presentation', onPress: () => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id }) };
       case 'boardPdf':
-        return { key: action, label: dict.whiteboard.pdf, icon: 'pen', onPress: () => navigation.open({ screen: 'board.pdf', lessonId: lesson.id }) };
+        return { key: action, label: dict.whiteboard.pdf, icon: 'fileDown', onPress: () => navigation.open({ screen: 'board.pdf', lessonId: lesson.id }) };
     }
   };
   const sheetActions = sheetLesson ? staffActions(sheetLesson, role).map((action) => actionOf(sheetLesson, action)) : [];
@@ -120,7 +120,8 @@ export function PlannerScheduleScreen() {
     />
   );
 
-  const stale = calendar.ready ? refreshFailureOf(query) : null;
+  const stale = calendar.ready ? calendar.refreshFailure : null;
+  const retry = () => void query.refetch();
   const notices = (
     <>
       {stale ? <Notice tone="error" text={errorText(stale.error, m.common.errors.generic)} testID="schedule-refresh-error" /> : null}
@@ -147,6 +148,8 @@ export function PlannerScheduleScreen() {
           dayKey={calendar.selectedKey}
           lessons={calendar.dayLessons}
           loading={calendar.dayLoading}
+          failure={calendar.dayFailure}
+          onRetry={retry}
           counted={role === 'DEVELOPER'}
           role={role}
           nearestKey={calendar.nearestKey}
@@ -165,6 +168,8 @@ export function PlannerScheduleScreen() {
       role={role}
       onMore={calendar.showMore}
       loadingMore={calendar.loadingMore}
+      moreFailure={calendar.moreFailure}
+      onRetry={retry}
       onOpenLesson={openLesson}
       now={now}
     />
@@ -184,7 +189,8 @@ export function PlannerScheduleScreen() {
 
   if (!calendar.ready) {
     return (
-      <Screen testID="planner-schedule-screen" header={header}>
+      // As wide as the loaded page: its header must not move when the lessons arrive.
+      <Screen testID="planner-schedule-screen" header={header} maxWidth={theme.tablet ? 'full' : undefined}>
         {query.isError || isWaitingForNetwork(query) ? (
           <LoadFailure query={query} testID="schedule-error" />
         ) : (
@@ -200,7 +206,8 @@ export function PlannerScheduleScreen() {
       <Screen testID="planner-schedule-screen" header={header} scroll={false} maxWidth="full">
         {notices}
         <Panels>
-          <Panel padded={false} refreshing={refreshing} onRefresh={refresh} testID="schedule-month-panel">
+          {/* The soft floor of the day runs down to the panel's edge: no strip of the card's own colour under it. */}
+          <Panel padded={false} contentStyle={styles.month} refreshing={refreshing} onRefresh={refresh} testID="schedule-month-panel">
             {month(true)}
           </Panel>
           <Panel testID="schedule-list-panel">
@@ -226,4 +233,5 @@ export function PlannerScheduleScreen() {
 
 const useStyles = makeStyles((t) => ({
   stack: { gap: t.space.lg },
+  month: { paddingBottom: 0 },
 }));

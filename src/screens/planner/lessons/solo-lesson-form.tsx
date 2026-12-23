@@ -1,11 +1,12 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { View, useWindowDimensions } from 'react-native';
 
 import { errorText } from '@/api';
 import type { LessonNewFormModel } from '@/api/types';
 import { LIMITS, META_LIMITS } from '@/api/types/limits';
 import { LessonNumberPicker, countSelectedTopics } from '@/components/lesson-number-picker';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
+import { keepDashes } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { Hint } from '@/providers';
@@ -33,6 +34,9 @@ export type SoloLessonFormProps = {
   top?: ReactNode;
 };
 
+/** Narrower, two fifths of the window do not hold a field with its example title («Иначе: Математика, суббота 18:00»). */
+const ROOMY_MIN_WINDOW = 1000;
+
 const SPEED = META_LIMITS.speed;
 /** "Not set" in the speed picker (the wire value is `null`). */
 const NO_SPEED = 0;
@@ -48,6 +52,7 @@ const NO_SPEED = 0;
 export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   const styles = useStyles();
   const theme = useTheme();
+  const roomy = useWindowDimensions().width >= ROOMY_MIN_WINDOW;
   const navigation = useAppNavigation();
   const { dict, m, zone } = useI18n();
   const t = dict.planner.lessonCreateForm;
@@ -129,7 +134,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
           />
           <Hint>
             <Text variant="small" color="textMuted">
-              {t.speedHint}
+              {keepDashes(t.speedHint)}
             </Text>
           </Hint>
         </View>
@@ -141,24 +146,24 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
 
   const tasks = (
     <View style={styles.group}>
-      <Text variant="label" color="textMuted">
-        {t.tasksLabel}
-      </Text>
-      <Segmented
-        fill
-        accessibilityLabel={tc.modeAria}
-        options={[
-          { value: 'ai', label: tc.modeAi, disabled: !form.aiAvailable, accessibilityLabel: form.aiAvailable ? tc.modeAi : tc.aiUnavailable },
-          { value: 'manual', label: tc.modeManual, disabled: topics.length === 0 },
-        ]}
-        value={mode}
-        onChange={(next) => {
-          setChosenMode(next);
-          setError(null);
-        }}
-        disabled={busy}
-        testID="lesson-new-mode"
-      />
+      <View style={styles.field}>
+        <Text variant="label">{t.tasksLabel}</Text>
+        <Segmented
+          fill
+          accessibilityLabel={tc.modeAria}
+          options={[
+            { value: 'ai', label: tc.modeAi, disabled: !form.aiAvailable, accessibilityLabel: form.aiAvailable ? tc.modeAi : tc.aiUnavailable },
+            { value: 'manual', label: tc.modeManual, disabled: topics.length === 0 },
+          ]}
+          value={mode}
+          onChange={(next) => {
+            setChosenMode(next);
+            setError(null);
+          }}
+          disabled={busy}
+          testID="lesson-new-mode"
+        />
+      </View>
       {mode === 'ai' ? (
         <TextArea
           label={t.noteLabel}
@@ -231,11 +236,11 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
       <Screen testID="lesson-new-solo" header={header} scroll={false} maxWidth="full">
         {top}
         <Panels>
-          <Panel weight={2} contentStyle={styles.fields}>
+          <Panel weight={roomy ? 2 : 1} contentStyle={styles.fields}>
             {who}
             {whenFields}
           </Panel>
-          <Panel weight={3} contentStyle={styles.fields} footer={actions}>
+          <Panel weight={roomy ? 3 : 1} contentStyle={styles.fields} footer={actions}>
             {tasks}
             {mode === 'manual' ? picker('inline') : null}
           </Panel>
@@ -278,6 +283,8 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
 const useStyles = makeStyles((t) => ({
   fields: { gap: t.space.lg },
   group: { gap: t.space.sm },
+  // A named control stands under its label as in the fields next to it (`FieldShell`).
+  field: { gap: t.space.xxs },
   // The first line of the card, on the left edge of its fields: 44 to press, without the air of a list row.
   member: { minHeight: t.sizes.minTouch, paddingVertical: 0, marginTop: -t.space.sm },
   listHeader: { gap: t.space.block, paddingTop: t.space.sm },

@@ -3,13 +3,16 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
-import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
+import type { LessonTargetChooser } from '@/api/types';
+import { useListPage } from '@/components/list-portions';
+import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import { format } from '@/lib/i18n';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { Avatar, Button, Icon, ListCard, ListRow, LoadingState, Notice, Screen, SectionCaption, Segmented, Text, TextField, accessibilityLabelOf } from '@/ui';
 
+import { PartFailure } from '../shared/part-failure';
 import { TARGET_SEARCH_DELAY_MS, targetQuery, type TargetState } from './new-lesson-logic';
 
 /** Whom an individual lesson is for: the only target since groups are gone (the site: `?studentId=`). */
@@ -24,7 +27,8 @@ export type TargetChooserProps = {
 /**
  * «Выберите ученика» (docs/spec/05-teacher-lessons-plans.md §1.2.a, 93-sync-lessons §2.5.2): the students of the platform, scaled
  * the site's way — the teacher's «Избранные» first, «Все ученики» on the second tab, anyone found by name or
- * login; 30 at a time with «Показать ещё». A developer has no favorites and sees everyone.
+ * login; 30 at a time with «Показать ещё». A developer has no favorites and sees everyone. The search and the tabs stay
+ * when a list does not come: the reason stands in the place of the list.
  */
 export function TargetChooser({ header, onPick }: TargetChooserProps) {
   const styles = useStyles();
@@ -47,28 +51,35 @@ export function TargetChooser({ header, onPick }: TargetChooserProps) {
     queryFn: () => api.planner.getLessonTargets(query),
     placeholderData: keepPreviousData,
   });
-  const data = targets.data;
+  const portion = useListPage(targets, `${query.scope ?? ''}|${query.q ?? ''}`);
+  // What was asked for did not come — nor will it while the device is offline: the previous rows are not its answer.
+  const failure = loadFailureOf(targets);
+  const data = portion.switching && failure ? undefined : portion.page;
+  // The tabs carry the numbers of the last answer.
+  const [last, setLast] = useState<Pick<LessonTargetChooser, 'counts' | 'scope'> | null>(null);
+  if (data && (data.counts !== last?.counts || data.scope !== last.scope)) setLast({ counts: data.counts, scope: data.scope });
   const { refreshing, refresh } = usePullRefresh([targets]);
   // The width of the solo and open forms of the same screen: the header (title, kind switch, round buttons)
   // keeps its place when the kind is switched.
   const column = theme.tablet ? 'full' : undefined;
 
-  if (!data) {
+  const noList = failure ? (
+    <LoadFailure query={targets} testID="lesson-targets-error" />
+  ) : (
+    <LoadingState variant="list" count={6} accessibilityLabel={m.common.a11y.loading} testID="lesson-targets-loading" />
+  );
+  if (!last) {
     return (
       <Screen testID="planner-lesson-new-screen" header={header} maxWidth={column}>
-        {targets.isError || isWaitingForNetwork(targets) ? (
-          <LoadFailure query={targets} testID="lesson-targets-error" />
-        ) : (
-          <LoadingState variant="list" count={6} accessibilityLabel={m.common.a11y.loading} testID="lesson-targets-loading" />
-        )}
+        {noList}
       </Screen>
     );
   }
 
-  const stale = refreshFailureOf(targets);
+  const stale = data && !portion.growFailure ? refreshFailureOf(targets) : null;
   const searching = state.q.trim() !== '';
   // Tabs only for a teacher with favorites to switch between (a developer is always answered "all").
-  const showTabs = data.counts.favorites > 0 && !searching;
+  const showTabs = last.counts.favorites > 0 && !searching;
 
   return (
     <Screen testID="planner-lesson-new-screen" header={header} onRefresh={refresh} refreshing={refreshing} maxWidth={column}>
@@ -89,53 +100,60 @@ export function TargetChooser({ header, onPick }: TargetChooserProps) {
           fill
           accessibilityLabel={s.tabsAria}
           options={[
-            { value: 'favorites', label: format(s.tabWithCount, { label: s.favorites, n: data.counts.favorites }) },
-            { value: 'all', label: format(s.tabWithCount, { label: s.all, n: data.counts.all }) },
+            { value: 'favorites', label: format(s.tabWithCount, { label: s.favorites, n: last.counts.favorites }) },
+            { value: 'all', label: format(s.tabWithCount, { label: s.all, n: last.counts.all }) },
           ]}
-          value={data.scope}
+          value={state.scope ?? last.scope}
           onChange={(scope) => setState((prev) => ({ ...prev, scope, show: null }))}
           testID="lesson-targets-scope"
         />
       ) : null}
-      <View style={styles.section} testID="lesson-targets-list">
-        <SectionCaption>{dict.planner.lessonNew.forStudent}</SectionCaption>
-        {data.students.length > 0 ? (
-          <ListCard>
-            {data.students.map((student, index) => (
-              <ListRow
-                key={student.id}
-                title={student.name}
-                // The one caption a student may have here: two of one full name are told apart by the login.
-                subtitle={student.login ?? undefined}
-                accessibilityLabel={accessibilityLabelOf([student.name, student.login, student.favorite ? s.favorites : null])}
-                left={<Avatar name={student.name} tone="neutral" />}
-                right={student.favorite ? <Icon name="star" size={theme.sizes.icon.sm} color="textMuted" /> : undefined}
-                divider={index < data.students.length - 1}
-                onPress={() => onPick({ studentId: student.id })}
-                testID={`lesson-target-student-${student.id}`}
-              />
-            ))}
-          </ListCard>
-        ) : (
-          <Text variant="small" color="textMuted" style={styles.note} testID="lesson-targets-empty">
-            {searching ? s.notFoundTitle : m.planner.lessonNew.noStudents}
-          </Text>
-        )}
-        {data.nextShow !== null ? (
-          <>
-            <Text variant="small" color="textMuted" style={styles.note}>
-              {format(s.shownOf, { shown: data.students.length, total: data.total })}
+      {!data ? (
+        noList
+      ) : (
+        <View style={styles.section} testID="lesson-targets-list">
+          <SectionCaption>{dict.planner.lessonNew.forStudent}</SectionCaption>
+          {data.students.length > 0 ? (
+            <ListCard>
+              {data.students.map((student, index) => (
+                <ListRow
+                  key={student.id}
+                  title={student.name}
+                  // The one caption a student may have here: two of one full name are told apart by the login.
+                  subtitle={student.login ?? undefined}
+                  accessibilityLabel={accessibilityLabelOf([student.name, student.login, student.favorite ? s.favorites : null])}
+                  left={<Avatar name={student.name} tone="neutral" />}
+                  // The star of «Ученики»: the same shape, colour and size, so a favourite reads the same on both screens.
+                  right={student.favorite ? <Icon name="star" filled size={theme.sizes.icon.md} tint={theme.colors.yellowSolid} /> : undefined}
+                  divider={index < data.students.length - 1}
+                  onPress={() => onPick({ studentId: student.id })}
+                  testID={`lesson-target-student-${student.id}`}
+                />
+              ))}
+            </ListCard>
+          ) : (
+            <Text variant="small" color="textMuted" style={styles.note} testID="lesson-targets-empty">
+              {searching ? s.notFoundTitle : m.planner.lessonNew.noStudents}
             </Text>
-            <Button
-              variant="outline"
-              label={s.showMore}
-              loading={targets.isFetching}
-              onPress={() => setState((prev) => ({ ...prev, show: data.nextShow }))}
-              testID="lesson-targets-more"
-            />
-          </>
-        ) : null}
-      </View>
+          )}
+          {portion.growFailure ? (
+            <PartFailure error={portion.growFailure.error} onRetry={() => void targets.refetch()} testID="lesson-targets-more-error" />
+          ) : data.nextShow !== null || portion.growing ? (
+            <>
+              <Text variant="small" color="textMuted" style={styles.note}>
+                {format(s.shownOf, { shown: data.students.length, total: data.total })}
+              </Text>
+              <Button
+                variant="outline"
+                label={s.showMore}
+                loading={portion.growing}
+                onPress={() => setState((prev) => ({ ...prev, show: data.nextShow }))}
+                testID="lesson-targets-more"
+              />
+            </>
+          ) : null}
+        </View>
+      )}
     </Screen>
   );
 }

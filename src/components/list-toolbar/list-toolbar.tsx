@@ -3,12 +3,14 @@ import { View, useWindowDimensions } from 'react-native';
 
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { BottomSheet, Button, Icon, IconButton, PressableScale, Text, TextField, chipColors, useStatusAnnouncement } from '@/ui';
+import { BottomSheet, Button, Icon, IconButton, PressableScale, Text, TextField, chipColors, useStatusAnnouncement, widthForText } from '@/ui';
 
 import { TOOLBAR_SEARCH_DEBOUNCE_MS, choiceChanges, isOptionActive, type ToolbarChip, type ToolbarGroup } from './logic';
 
 /** Narrower than this, «Имя или логин» and «★ Избранные 10» are both cut in one row. */
 const SIDE_BY_SIDE_MIN_WIDTH = 375;
+/** A tablet's list is three fifths of the window: in a narrower one it has no room for a trailing action beside the two. */
+const ASIDE_IN_ROW_MIN_WINDOW = 1000;
 
 export type ListToolbarSearch = {
   value: string;
@@ -86,8 +88,12 @@ export function ListToolbar({
   useStatusAnnouncement(foundLabel);
   // A phone has no room for the search, the button with its count and a trailing action in one row, a narrow one not
   // even for the first two: the search shrank until its placeholder was cut mid-letter. It takes a row of its own, as
-  // the site's search pill does on a phone; the button and the action share the next one.
-  const stacked = Boolean(search) && !theme.tablet && (Boolean(aside) || window.width < SIDE_BY_SIDE_MIN_WIDTH);
+  // the site's search pill does on a phone; the button and the action share the next one. The list panel of an upright
+  // iPad is as narrow as a phone.
+  const crowded = theme.tablet
+    ? Boolean(aside) && window.width < widthForText(ASIDE_IN_ROW_MIN_WINDOW, window.fontScale)
+    : Boolean(aside) || window.width < SIDE_BY_SIDE_MIN_WIDTH;
+  const stacked = Boolean(search) && crowded;
 
   return (
     <View style={styles.root} testID={testID}>
@@ -348,14 +354,16 @@ const useStyles = makeStyles((t) => ({
     borderRadius: t.radii.sm,
   },
   chipLabel: { flexShrink: 1 },
-  groups: { gap: t.space.lg, paddingBottom: t.space.md },
+  groups: { gap: t.space.lg },
   group: { gap: t.space.xxs },
   option: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: t.space.sm,
     minHeight: t.sizes.minTouch,
+    // The label stands under its legend and the check under the «×»: only the fill goes past them.
     paddingHorizontal: t.space.md,
+    marginHorizontal: -t.space.md,
     borderRadius: t.radii.md,
   },
   optionSelected: { backgroundColor: t.colors.softBg },

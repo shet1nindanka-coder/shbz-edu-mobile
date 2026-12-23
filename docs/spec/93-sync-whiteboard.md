@@ -749,7 +749,9 @@ tab hidden for more than 30 min).
   `EmptyState` (icon `pen`): `upcomingTitle` + `upcoming {time}` (`time` = `formatInZone(opensAt, "time",
   locale, zone)`) — plus a timer that refetches at `opensAt` (corrected by the server offset; the site's
   `LessonStartWatcher`); `closedTitle` + `closed`; `unscheduledTitle` + `unscheduled`. The description lines are
-  `<Hint>`-wrapped (text diet), the titles are not.
+  `<Hint>`-wrapped (text diet), the titles are not. CORRECTION (23.12.2026, 96 R22): *when* it opens is never a hint — with
+  the hints off `m.board.opens`: «Откроется в 17:35» today, «Откроется 17 декабря в 15:30» on another day (the site's line
+  names a time without its day).
 - **Open** — the board (below).
 
 #### 3.8.3 Layout — glass islands over a white sheet
@@ -929,8 +931,9 @@ item), smaller ×0.8, bigger ×1.25, duplicate (+24, new ids), delete. No Shift-
 `BottomSheet` (glass `surface`), sections without headings, a row = icon + label:
 title + status + `keptUntil {time}` (phone; header text, not a row); online people (`online {names}` as the
 a11y summary; rows: initials + `presenceLabel`, tap = follow); leader actions on phone and tablet portrait (add
-page, `lockStudents` / `allowStudents`, `clearPage`); zoom −/+ with the percent (phone); `actions.fit`
-(«Показать всё»); `actions.grid`. The help row is not shown on touch (§4).
+page, `lockStudents` / `allowStudents`); zoom −/+ with the percent (phone); `actions.fit`
+(«Показать всё»); `actions.grid`; last, under a line, the leader's `clearPage` (the «⋯» rule of the design doc §7). The help
+row is not shown on touch (§4).
 
 #### 3.8.11 Entry points
 

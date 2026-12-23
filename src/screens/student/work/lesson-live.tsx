@@ -3,7 +3,6 @@ import { View } from 'react-native';
 
 import type { ActiveLessonDto, GetLessonResponse, LessonItemDto, PhotoUpload } from '@/api/types';
 import { PhotoSourceSheet } from '@/components/files';
-import { RetryWaitLine } from '@/components/retry-wait';
 import { formatInZone } from '@/domain/dates';
 import { format, plural, useI18n } from '@/i18n';
 import { useServerNow } from '@/services/clock';
@@ -14,7 +13,7 @@ import { LessonItemCard } from './lesson-item-card';
 import { LessonNumberStrip, LessonPlan } from './lesson-numbers';
 import { LessonSubmitSheet } from './lesson-submit-sheet';
 import { LessonSummaryBar, LessonTimeLeft } from './lesson-summary-bar';
-import { lessonParts, pickLessonItemId, visibleLessonItems } from './logic';
+import { latestHandIn, lessonParts, pickLessonItemId, visibleLessonItems } from './logic';
 import { useLiveLesson } from './use-live-lesson';
 import { usePhotoSource } from './use-photo-source';
 
@@ -57,9 +56,18 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
 
   const parts = useMemo(() => lessonParts(lesson.items), [lesson.items]);
   const items = useMemo(() => visibleLessonItems(parts), [parts]);
-  // The number whose card is shown; null = let the screen choose (the first that can be submitted).
+  // The number whose card is shown; null = let the screen choose (the first that waits for the student).
   const [pickedId, setPickedId] = useState<string | null>(null);
-  const currentId = pickLessonItemId(items, pickedId);
+  // «Сдать» on the whiteboard, over this tab: the student comes back for the outcome of that number. While the tab is in
+  // front nothing but his own tap brings another card.
+  const handIn = latestHandIn(items);
+  const [seenHandInAt, setSeenHandInAt] = useState(handIn?.atMs ?? 0);
+  const fresh = handIn !== null && handIn.atMs > seenHandInAt;
+  if (fresh) setSeenHandInAt(handIn.atMs);
+  const currentId = pickLessonItemId(items, fresh && !live ? handIn.itemId : pickedId);
+  // The number the screen chose itself is kept too: once it is handed in (or marked by the teacher) another one waits for
+  // the student, and the card would leave before it has shown the check and its outcome.
+  if (currentId !== null && pickedId !== currentId) setPickedId(currentId);
   const current = items.find((item) => item.id === currentId) ?? null;
   const currentIndex = current ? (current.isExtra ? parts.extra : parts.main).indexOf(current) + 1 : 0;
 
@@ -101,6 +109,8 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
   const submitDisabled = state.uploadingItemId !== null || !data.lessonCheckAvailable || state.limit.waiting || source.preparing;
 
   const isTarget = current !== null && target?.id === current.id;
+  // A repeat cannot help a number that is closed meanwhile, or whose shots have arrived after all and are being checked.
+  const resendable = current !== null && current.canSubmit && state.canResend(current.id);
 
   const notices = (
     <>
@@ -121,9 +131,6 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
           testID="lesson-poll-broken"
         />
       ) : null}
-      {/* A cool-down locks the submit button of every number, also the ones never tried: say why once, for
-          as long as it lasts — not under a card's error notice, which can be dismissed (90-addendum-1 A.3). */}
-      <RetryWaitLine wait={state.limit} testID="lesson-submit-wait" />
     </>
   );
   const card = current ? (
@@ -136,9 +143,12 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
       uploading={state.uploadingItemId === current.id}
       uploadPercent={state.uploadPercent}
       submitDisabled={submitDisabled}
+      // A cool-down locks the button of every number, also the ones never tried (90-addendum-1 A.3).
+      wait={state.limit}
       submitError={state.submitErrors[current.id] ?? null}
-      onDismissSubmitError={() => state.forgetFailed(current.id)}
-      onResend={state.canResend(current.id) ? () => state.resend(current) : undefined}
+      // The kept shots are nowhere else, and the ✕ would throw them away with the notice (95-sync-student §2.2 item 6).
+      onDismissSubmitError={resendable ? undefined : () => state.forgetFailed(current.id)}
+      onResend={resendable ? () => state.resend(current) : undefined}
       pickProblem={isTarget && !previewOpen ? source.problem : null}
       onDismissPickProblem={clearProblem}
       preparing={isTarget && source.preparing && !previewOpen}
@@ -210,7 +220,7 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
             noItems
           ) : (
             // The tiles are the progress: «Закрыто 1 из 3» is said to a screen reader, not printed above them.
-            <LessonNumberStrip items={items} currentId={currentId} onSelect={setPickedId} accessibilityLabel={closed} trailing={locked} />
+            <LessonNumberStrip items={items} currentId={currentId} onSelect={setPickedId} accessibilityLabel={closed} trailing={locked} visible={live} />
           )}
           {card}
         </>

@@ -4,14 +4,24 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
 import { byTestId, hasTestId, root, visibleText } from './support/drive';
-import { currentApp, launch, type AppHandle } from './support/launch';
-import { all, type HostNode } from './support/tree';
+import { device } from './support/fakes';
+import { T0, currentApp, launch, type AppHandle } from './support/launch';
+import { all, flattenStyle, type HostNode } from './support/tree';
 
 // A phone, not a simulator: that one has no camera at all.
 jest.mock('expo-device', () => ({ ...(jest.requireActual('expo-device') as object), isDevice: true }));
 
 /** The host view of `expo-camera`: only it has `facing`. */
 const cameras = (app: AppHandle): HostNode[] => all(root(app), (node) => typeof node.type === 'string' && 'facing' in node.props);
+/** The boxes around a control that scale it: the content of the call is scaled on its way from place to place. */
+const scaledBy = (app: AppHandle, testID: string): HostNode[] => {
+  const found: HostNode[] = [];
+  for (let node = byTestId(app, testID)?.parent ?? null; node; node = node.parent) {
+    const { transform } = flattenStyle(node.props.style);
+    if (Array.isArray(transform) && transform.some((step: object) => 'scale' in step)) found.push(node);
+  }
+  return found;
+};
 const press = async (app: AppHandle, testID: string) => {
   const node = byTestId(app, testID);
   if (!node) throw new Error(`no «${testID}» on ${app.path()}`);
@@ -41,6 +51,8 @@ describe('the video call', () => {
     const app = await check();
     expect(app.path()).toBe('/call/les_live');
     expect(hasTestId(app, 'call-full')).toBe(true);
+    const role = byTestId(app, 'call-full')?.props.role;
+    expect(role).toBe('region');
     const camera = cameras(app)[0];
     expect(cameras(app)).toHaveLength(1);
     await ready(app);
@@ -57,9 +69,14 @@ describe('the video call', () => {
     await press(app, 'call-minimize');
     expect(app.path()).toBe('/student/lesson');
     expect(hasTestId(app, 'call-window')).toBe(true);
+    // One element in both shapes: react-native-web would build a region anew, and the camera with it.
+    expect(byTestId(app, 'call-window')?.props.role).toBe(role);
     same();
+    expect(scaledBy(app, 'call-window-collapse')).toHaveLength(1);
     await press(app, 'call-window-collapse');
     expect(hasTestId(app, 'call-window-open')).toBe(true);
+    // Every speaker has a name of another length: the capsule changes its width and never its scale.
+    expect(scaledBy(app, 'call-window-open')).toHaveLength(0);
     same();
     await press(app, 'call-window-open');
     await press(app, 'lesson-call');
@@ -86,6 +103,86 @@ describe('the video call', () => {
     expect(hasTestId(app, 'call-minimize')).toBe(true);
     await press(app, 'call-problem-hide');
     expect(hasTestId(app, 'call-problem')).toBe(false);
+  });
+
+  it('behind the biometric lock nothing opens: the camera, the question for it and the way back wait for the unlock', async () => {
+    const app = await launch({
+      as: 'artem@example.com',
+      url: '/call/les_live',
+      storage: { 'shbz-app-device': JSON.stringify({ biometricLock: true }) },
+      device: (state) => {
+        state.picker.cameraPermission = true;
+        state.biometrics.nextResult = { success: false, error: 'user_cancel' };
+      },
+    });
+    await app.advance(3_000);
+    expect(app.path()).toBe('/call/les_live');
+    expect(hasTestId(app, 'lock-screen')).toBe(true);
+    expect(cameras(app)).toHaveLength(0);
+    expect(all(root(app), (node) => node.props.testID === 'call-full')).toHaveLength(0);
+
+    device().biometrics.nextResult = { success: true };
+    await press(app, 'lock-unlock');
+    await app.advance(1_500);
+    expect(hasTestId(app, 'lock-screen')).toBe(false);
+    expect(hasTestId(app, 'call-join')).toBe(true);
+    expect(cameras(app)).toHaveLength(1);
+  });
+
+  it('a return that fails in the window opens the page with the reason and «Повторить», and does not lose the call', async () => {
+    const app = await check();
+    await ready(app);
+    await press(app, 'call-join');
+    await app.advance(2_000);
+    await press(app, 'call-minimize');
+    await app.rntl.act(async () => void app.mock.controls.callEvent('lose'));
+    await app.advance(500);
+    expect(hasTestId(app, 'call-window-end')).toBe(true);
+    app.mock.controls.set('callNextJoin', 'network');
+    await press(app, 'call-return');
+    await app.advance(3_000);
+    expect(app.path()).toBe('/call/les_live');
+    expect(visibleText(app)).toContain('Сеть не пускает в звонок');
+    expect(visibleText(app)).toContain('Повторить');
+    await press(app, 'call-join');
+    await app.advance(3_000);
+    expect(hasTestId(app, 'call-minimize')).toBe(true);
+    expect(visibleText(app)).not.toContain('Сеть не пускает в звонок');
+  });
+
+  it('the same when the page was minimised on the way in: the window tells why and offers one more try', async () => {
+    const stored = { lessonId: 'les_live', title: 'Занятие', role: 'student', userId: 'usr_artem', at: Date.parse(T0) - 60_000 };
+    const app = await launch({ as: 'artem@example.com', url: '/student/lesson', storage: { 'shbz-call': JSON.stringify(stored) }, device: (state) => void (state.picker.cameraPermission = true) });
+    await app.advance(1_000);
+    app.mock.controls.set('latency', { minMs: 4_000, maxMs: 4_000 });
+    app.mock.controls.set('callNextJoin', 'network');
+    await press(app, 'lesson-call');
+    await press(app, 'call-minimize');
+    await app.advance(6_000);
+    expect(app.path()).toBe('/student/lesson');
+    expect(hasTestId(app, 'call-window')).toBe(true);
+    expect(visibleText(app)).toContain('Сеть не пускает в звонок');
+    await press(app, 'call-problem-action');
+    await app.advance(6_000);
+    expect(hasTestId(app, 'call-window')).toBe(true);
+    expect(visibleText(app)).not.toContain('Сеть не пускает в звонок');
+  });
+
+  it('a call that has ended here does not hide the one that is open: the button of the lesson opens the check', async () => {
+    const app = await check();
+    await ready(app);
+    await press(app, 'call-join');
+    await app.advance(2_000);
+    await press(app, 'call-minimize');
+    await app.rntl.act(async () => void app.mock.controls.callEvent('finished'));
+    // The end stays in its window until the server has said that the call is open after all.
+    await app.advance(3_000);
+    expect(hasTestId(app, 'call-window-end')).toBe(true);
+    await press(app, 'lesson-call');
+    await app.advance(2_000);
+    expect(app.path()).toBe('/call/les_live');
+    expect(hasTestId(app, 'call-end')).toBe(false);
+    expect(hasTestId(app, 'call-join')).toBe(true);
   });
 
   it('leaving the check turns the camera off at once', async () => {

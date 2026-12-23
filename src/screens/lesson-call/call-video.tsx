@@ -5,7 +5,8 @@ import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGesture
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { clampView, rotatedBox, zoomView, type CallQuality } from '@/domain/lesson-call-view';
+import { rotatedBox, zoomView, type CallQuality, type VideoView } from '@/domain/lesson-call-view';
+import { FREE_HAND, VIDEO_ZOOM, dragMoved, pinchMoved, type Hand } from '@/domain/pinch-zoom';
 import type { CallVideo } from '@/services/call';
 import { makeStyles } from '@/theme';
 
@@ -117,53 +118,51 @@ export function ZoomableVideo({ video, box, zoom, drag = null, onTap, rotation =
   const scale = zoom?.scale ?? still;
   const x = zoom?.x ?? none;
   const y = zoom?.y ?? none;
-  const startScale = useSharedValue(1);
-  const startX = useSharedValue(0);
-  const startY = useSharedValue(0);
-  const focalX = useSharedValue(0);
-  const focalY = useSharedValue(0);
+  const hand = useSharedValue<Hand>(FREE_HAND);
   const canZoom = zoom !== null && video !== null;
   const zoomedShared = zoom?.zoomedShared;
   const settle = (nextScale: number, nextX: number, nextY: number) => zoom?.settled({ scale: nextScale, x: nextX, y: nextY });
   const tap = () => onTap?.();
 
+  const viewNow = (): VideoView => {
+    'worklet';
+    return { scale: scale.get(), x: x.get(), y: y.get() };
+  };
+  const show = (moved: { hand: Hand; view: VideoView }) => {
+    'worklet';
+    hand.set(moved.hand);
+    scale.set(moved.view.scale);
+    x.set(moved.view.x);
+    y.set(moved.view.y);
+  };
+
+  const pinched = (event: { scale: number; focalX: number; focalY: number; numberOfPointers: number }) => {
+    'worklet';
+    const middle = { x: event.focalX - width / 2, y: event.focalY - height / 2 };
+    const moved = pinchMoved(hand.get(), viewNow(), { factor: event.scale, middle, fingers: event.numberOfPointers }, { width, height }, VIDEO_ZOOM);
+    show(moved);
+    zoomedShared?.set(moved.view.scale > 1.01);
+  };
+
   const pinch = usePinchGesture({
     enabled: canZoom,
-    onActivate: (event) => {
-      startScale.set(scale.get());
-      startX.set(x.get());
-      startY.set(y.get());
-      focalX.set(event.focalX - width / 2);
-      focalY.set(event.focalY - height / 2);
-    },
-    onUpdate: (event) => {
-      const next = zoomView(
-        { scale: startScale.get(), x: startX.get(), y: startY.get() },
-        event.scale,
-        { x: focalX.get(), y: focalY.get() },
-        { width, height },
-      );
-      scale.set(next.scale);
-      x.set(next.x);
-      y.set(next.y);
-      zoomedShared?.set(next.scale > 1.01);
-    },
-    onFinalize: () => {
-      if (canZoom) scheduleOnRN(settle, scale.get(), x.get(), y.get());
+    onActivate: pinched,
+    onUpdate: pinched,
+    // Not `onFinalize`: that one is told of every tap, too, and would remember a picture that is still on its way.
+    onDeactivate: () => {
+      hand.set(FREE_HAND);
+      scheduleOnRN(settle, scale.get(), x.get(), y.get());
     },
   });
   const pan = usePanGesture({
     enabled: canZoom,
     maxPointers: 2,
     onActivate: () => {
-      startX.set(x.get());
-      startY.set(y.get());
+      hand.set({ pinch: hand.get().pinch, drag: null });
     },
     onUpdate: (event) => {
       if (!zoomedShared?.get()) return;
-      const next = clampView({ scale: scale.get(), x: startX.get() + event.translationX, y: startY.get() + event.translationY }, { width, height });
-      x.set(next.x);
-      y.set(next.y);
+      show(dragMoved(hand.get(), viewNow(), { way: { x: event.translationX, y: event.translationY }, fingers: event.numberOfPointers }, { width, height }));
     },
     onDeactivate: () => {
       if (zoomedShared?.get()) scheduleOnRN(settle, scale.get(), x.get(), y.get());

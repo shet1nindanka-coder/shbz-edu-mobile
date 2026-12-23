@@ -26,7 +26,7 @@ import { useSettingsForm } from './panel/use-settings-form';
 /** Route params of `developer.panel` (docs/spec/00-unified-contract.md §3; `ScreenParams` in src/navigation/routes.ts). */
 export type DeveloperPanelScreenProps = ScreenParams['developer.panel'];
 
-/** From this window width the section segments and the save button fit the header row next to the title. */
+/** From this window width the save button fits the header row next to the three page titles. */
 const ROOMY_HEADER_FROM = 1024;
 
 /**
@@ -36,8 +36,8 @@ const ROOMY_HEADER_FROM = 1024;
  * of the section «Дев-панель · Журнал · Статистика» (`SectionTitleSwitch`, as «Ученики · Звонки»), so the
  * panel's own tabs are the page's one segmented row (the site's one `.shbz-seg`; a second row of tabs is not
  * drawn); there are no status chips under it (the site dropped them). A tablet lays every tab out as two panels down
- * to the dock and keeps «Сохранить» in the header (on a narrow tablet — in the status row under
- * it); on a phone the header scrolls away with the long form, so the save bar is pinned above the dock.
+ * to the dock and keeps «Сохранить» in the header (on a narrow tablet — at the right end of the row of tabs, so the
+ * panels stand at one place on every tab); on a phone the header scrolls away with the long form, so the save bar is pinned above the dock.
  *
  * The panel and the server monitor have neither a realtime event nor polling (07 §5): they are read on entry,
  * on every return to the screen, on pull-to-refresh and after each action. `tab` (a notification target, a web address) picks the
@@ -90,10 +90,9 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
 
   const settingsShown = data !== undefined && form !== null && active === 'settings';
   const roomyHeader = window.width >= ROOMY_HEADER_FROM;
-  // The tablet row under the header holds the status line and, on a narrow tablet, the save button; with
-  // neither it would only add an empty gap above the panels.
+  // Without words the tablet's status row would only add an empty gap above the panels.
   const statusShown = useSettingsStatusShown(form);
-  const statusRowShown = !roomyHeader || statusShown || (form?.waitSeconds ?? 0) > 0;
+  const statusRowShown = statusShown || (form?.waitSeconds ?? 0) > 0;
   const budgets = budgetRows(data?.aiBudgets);
   // A budget that is running out is the one warning of the panel: a soft notice above every tab.
   const strained = budgets.filter((budget) => budget.state !== 'ok');
@@ -132,6 +131,7 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
               style={styles.segments}
               testID="panel-tabs"
             />
+            {theme.tablet && !roomyHeader && active === 'settings' ? <SettingsSaveActions form={form} /> : null}
           </View>
           {strained.map((budget) => (
             <Notice
@@ -146,13 +146,9 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
             <Notice tone="error" text={errorText(refreshFailure.error, m.developer.panel.refreshFailed)} testID="panel-refresh-error" />
           ) : null}
           {theme.tablet && active === 'settings' && statusRowShown ? (
-            <View style={styles.statusRow}>
-              <View style={styles.statusLine}>
-                <SettingsStatusLine form={form} />
-                <RetryWaitLine seconds={form.waitSeconds} testID="settings-wait" />
-              </View>
-              {/* A narrow tablet header has no room for the button next to the section segments and the title. */}
-              {roomyHeader ? null : <SettingsSaveActions form={form} />}
+            <View style={styles.statusLine}>
+              <SettingsStatusLine form={form} />
+              <RetryWaitLine seconds={form.waitSeconds} testID="settings-wait" />
             </View>
           ) : null}
           {/* Every tab stays mounted: a half-written broadcast or an action result survives a tab switch. */}
@@ -188,11 +184,10 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
 }
 
 const useStyles = makeStyles((t) => ({
-  tabsRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
+  tabsRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md },
   segments: { flexShrink: 1, flexGrow: t.tablet ? 0 : 1, minWidth: 0 },
   // A tablet tab is a row of panels that runs down to the dock.
   tabFill: { flex: 1, minHeight: 0 },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingHorizontal: t.space.xxs },
-  statusLine: { flex: 1, minWidth: 0, gap: t.space.xxs },
+  statusLine: { gap: t.space.xxs, paddingHorizontal: t.space.xxs },
   hidden: { display: 'none' },
 }));

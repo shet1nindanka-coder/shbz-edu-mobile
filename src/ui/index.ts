@@ -7,7 +7,7 @@ export { Badge, type BadgeProps, type BadgeTone } from './badge';
 export { BottomSheet, type BottomSheetProps } from './bottom-sheet';
 export { OverlayCoverSlot, coveredAccessibilityProps, isOverlayCovered, setOverlayCover, useOverlayCovered } from './overlay-cover';
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from './button';
-export { Card, CardPressArea, SurfaceScope, useInsideSurface, type CardPressAreaProps, type CardProps, type CardVariant } from './card';
+export { Card, CardPressArea, SurfaceScope, useInsideSurface, useOnSheet, type CardPressAreaProps, type CardProps, type CardVariant } from './card';
 export { DockInsetProvider, setFloatingInset, useDockInset, useFloatingInset } from './dock-inset';
 export {
   Glass,

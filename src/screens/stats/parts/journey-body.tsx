@@ -53,8 +53,8 @@ export function JourneyBody({ student, context }: JourneyBodyProps) {
 function JourneyStep({ step, divider }: { step: StepView; divider: boolean }) {
   const styles = useStyles();
   return (
-    <View accessible accessibilityLabel={step.accessibilityLabel} style={[styles.step, divider ? styles.divider : null]} testID={`stats-step-${step.id}`}>
-      {step.trouble ? <View style={styles.trouble} /> : null}
+    <View accessible accessibilityLabel={step.accessibilityLabel} style={[styles.step, divider ? styles.divider : styles.last]} testID={`stats-step-${step.id}`}>
+      {step.trouble ? <View style={[styles.trouble, divider ? null : styles.troubleLast]} /> : null}
       <View style={styles.line}>
         <Text variant="bodyStrong" style={styles.title}>
           {step.title}
@@ -91,6 +91,8 @@ const useStyles = makeStyles((t) => ({
   caption: { paddingHorizontal: 0, paddingBottom: t.space.xxs },
   step: { gap: t.space.xxxs, paddingVertical: t.space.md },
   divider: { borderBottomWidth: t.borders.hairline, borderBottomColor: t.colors.rowBorder },
+  // The end of the list: the sheet or the panel brings the gap to its footer.
+  last: { paddingBottom: 0 },
   // In the side padding of the sheet or the panel: every title stands on one line with the student's name.
   trouble: {
     position: 'absolute',
@@ -101,6 +103,7 @@ const useStyles = makeStyles((t) => ({
     borderRadius: t.radii.full,
     backgroundColor: t.status.RED.solid,
   },
+  troubleLast: { bottom: 0 },
   line: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   title: { flex: 1, minWidth: 0 },
   bar: { marginTop: t.space.xs },

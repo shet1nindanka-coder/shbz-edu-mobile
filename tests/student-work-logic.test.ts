@@ -29,6 +29,7 @@ import {
   isHomeworkCompleted,
   isOlderSubmission,
   isPollBroken,
+  latestHandIn,
   lessonItemChip,
   lessonParts,
   lessonRemark,
@@ -352,6 +353,14 @@ describe("live lesson", () => {
     assert.equal(pickLessonItemId([unchecked, fresh], "a"), "a");
     assert.equal(pickLessonItemId([unchecked, fresh], "gone"), "d");
     assert.equal(pickLessonItemId([], null), null);
+  });
+
+  it("the hand-in made last is told by its time, whatever its place and its state", () => {
+    assert.equal(latestHandIn([item("a", 0), item("b", 1)]), null);
+    const first = item("a", 0, { submission: submission("a", { status: "DONE", verdict: "CORRECT", submittedAt: "2026-11-16T10:05:00.000Z" }) });
+    const last = item("b", 1, { submission: submission("b", { submittedAt: "2026-11-16T10:07:00.000Z" }) });
+    assert.deepEqual(latestHandIn([first, last, item("c", 2)]), { itemId: "b", atMs: Date.parse("2026-11-16T10:07:00.000Z") });
+    assert.equal(latestHandIn([last, first])?.itemId, "b");
   });
 
   it("the plan names a topic once; the extra part starts a group of its own", () => {

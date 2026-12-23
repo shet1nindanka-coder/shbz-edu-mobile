@@ -146,4 +146,4 @@ export function CallTileMenu({ tile, pinned, role, engine, actions, onClose }: {
   );
 }
 
-const useStyles = makeStyles((t) => ({ caption: { paddingHorizontal: 0, marginHorizontal: 0 }, note: { gap: t.space.md, paddingHorizontal: t.space.md, paddingBottom: t.space.sm } }));
+const useStyles = makeStyles((t) => ({ caption: { paddingHorizontal: 0, marginHorizontal: 0 }, note: { gap: t.space.md, paddingBottom: t.space.sm } }));

@@ -100,7 +100,7 @@ export function ReorderSheet({ visible, topics, onClose, onSaved }: ReorderSheet
         {order.map((id, index) => {
           const title = titles.get(id) ?? '';
           return (
-            <View key={id} style={styles.row} testID={`reorder-row-${id}`}>
+            <View key={id} style={[styles.row, index < order.length - 1 ? styles.divider : null]} testID={`reorder-row-${id}`}>
               <Text variant="small" color="textMuted" tabular style={styles.position}>
                 {String(index + 1)}
               </Text>
@@ -137,9 +137,9 @@ const useStyles = makeStyles((t) => ({
     gap: t.space.sm,
     minHeight: t.sizes.row,
     paddingVertical: t.space.xs,
-    borderBottomWidth: t.borders.hairline,
-    borderBottomColor: t.colors.rowBorder,
   },
+  // None under the last one: the footer's own line follows.
+  divider: { borderBottomWidth: t.borders.hairline, borderBottomColor: t.colors.rowBorder },
   position: { width: t.sizes.icon.lg, textAlign: 'center' },
   title: { flex: 1, minWidth: 0 },
   footer: { gap: t.space.sm },

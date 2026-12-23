@@ -88,6 +88,8 @@ export function ProfileSection() {
           testID="settings-name"
         />
         <CopyRow
+          // Not a field: its soft fill is the sheet's own glass and would only indent the text in nothing.
+          variant="plain"
           label={t.loginLabel}
           value={user.email}
           copiedLabel={copy.copied}

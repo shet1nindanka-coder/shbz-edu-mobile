@@ -101,6 +101,8 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
       <Screen
         testID="planner-draft-board-screen"
         header={<DetailAppBar title={dict.planner.homeworkPlans.new.kicker} backTitle={m.shell.tabs.lessons} />}
+        // As wide as the loaded board: its header must not move when the draft arrives.
+        maxWidth="full"
       >
         {board.isError || isWaitingForNetwork(board) ? (
           <LoadFailure query={board} testID="draft-board-error" />
@@ -246,7 +248,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
     {
       key: 'answers',
       label: dict.planner.lessonBoard.answersPdf,
-      icon: 'check',
+      icon: 'fileDown',
       disabled: noNumbers || handout.wait.waiting,
       reason: noNumbers ? dict.planner.lessonBoard.pdfNoNumbers : undefined,
       // A draft has no printable handout — only the answer sheet.
@@ -296,7 +298,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
         <DetailAppBar
           title={plan.title}
           backTitle={m.shell.tabs.lessons}
-          right={<MoreButton label={m.planner.draftBoard.actions} onPress={() => setMenuOpen(true)} testID="draft-board-menu" />}
+          right={<MoreButton variant="glass" label={m.planner.draftBoard.actions} onPress={() => setMenuOpen(true)} testID="draft-board-menu" />}
           aside={
             <Button
               label={format(t.issueAll, { n: controller.issuableCount })}

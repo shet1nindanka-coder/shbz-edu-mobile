@@ -107,7 +107,7 @@ test("statSections: «Сейчас» and «Платформа» in the site's or
   assert.equal(byKey.staleChecks?.attention, false);
   assert.equal(byKey.aiCost?.value, "12,50 ₽");
   assert.equal(byKey.aiCost?.hint?.replace(/\s/gu, " "), "за 30 дней: 1 234 ₽");
-  assert.equal(byKey.topics?.hint, "номеров в банке: 49");
+  assert.equal(byKey.topics?.hint, "номеров в банке:\u00a049");
   assert.equal(byKey.files?.hint, "12,0 МБ");
   assert.equal(byKey.lastRetention?.value, "ещё не выполнялся");
   assert.deepEqual(

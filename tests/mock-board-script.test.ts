@@ -173,6 +173,32 @@ describe("the scripted participant: what it does", () => {
     artem.unsubscribe();
   });
 
+  it("puts the card once per board: neither the next visits nor its removal bring another one", async () => {
+    const mock = boardMock({ script: true });
+    await as(mock, LOGIN.artem);
+    const cards = () => scriptedRows(mock, ID.anna).filter((row) => row.kind === "TEXT");
+    const visit = async (index: number, ms: number) => {
+      const artem = record(mock, LIVE, `c_artem_${index}`);
+      await run(mock, ms);
+      artem.unsubscribe();
+      await flush();
+    };
+    // A visit that ends before the card has been put does not use it up.
+    await visit(1, 3_000);
+    assert.equal(cards().length, 0);
+    await visit(2, 60_000);
+    assert.equal(cards().length, 1);
+    for (let index = 3; index < 7; index += 1) await visit(index, 60_000);
+    assert.equal(cards().length, 1);
+
+    await as(mock, LOGIN.anna);
+    await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "remove", ids: cards().map((row) => row.id) }] });
+    await as(mock, LOGIN.artem);
+    await visit(7, 60_000);
+    assert.equal(cards().length, 1);
+    assert.notEqual(cards()[0]?.deletedAt, null);
+  });
+
   it("a student fake never puts a card", async () => {
     const mock = boardMock({ script: true });
     await as(mock, LOGIN.anna);

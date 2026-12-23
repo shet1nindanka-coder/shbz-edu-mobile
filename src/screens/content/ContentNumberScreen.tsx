@@ -16,7 +16,7 @@ import { LoadingState, Notice, Panel, Panels, Screen, Segmented, Text, TextButto
 
 import { LatexEditorBlock } from './browse/latex-editor-block';
 import { NumberActionsSheet, type NumberPart } from './browse/number-actions-sheet';
-import { clearOpenedFromEditor, peekOpenedFromEditor, requestEditorFocus } from './shared/editor-links';
+import { clearNumberOrigin, peekNumberOrigin, requestEditorFocus } from './shared/editor-links';
 import { hasLatex } from './shared/number-fill-status';
 import { isTopicLeaving } from './shared/topics-flash';
 
@@ -28,7 +28,10 @@ export type ContentNumberScreenProps = ScreenParams['content.number'];
  * one number of a topic — opened from the topic's tiles and from the staff number search. The number is
  * the title; a TEACHER reads the statement and the answer (shown at once); a DEVELOPER edits both as
  * LaTeX with a live preview — one editor at a time on a phone — and deletes a saved value from the «⋯» of the
- * header. A tablet puts the two side by side.
+ * header, which also leads to the editor of the topic. A tablet puts the two side by side.
+ *
+ * One way back, «‹ Назад»: the screen below is the topic, its editor or whatever the number search was opened over. Only
+ * a teacher who came from the search or by a link also has «← К теме».
  */
 export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProps) {
   const styles = useStyles();
@@ -41,9 +44,9 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
   const user = useCurrentUser();
   const navigation = useAppNavigation();
   const isDeveloper = user.role === 'DEVELOPER';
-  // Pushed from the editor's statements-and-answers list: that editor is the screen right below this one.
-  const [fromEditor] = useState(() => peekOpenedFromEditor(topicId, number));
-  useEffect(() => clearOpenedFromEditor(), []);
+  // The page of the topic right below this screen, when it is one that opened it.
+  const [origin] = useState(() => peekNumberOrigin(topicId, number));
+  useEffect(() => clearNumberOrigin(), []);
   const [part, setPart] = useState<NumberPart>('condition');
   const [actionsOpen, setActionsOpen] = useState(false);
   // The value whose deletion is being confirmed; its editor owns the dialog, the request and what came of it.
@@ -71,18 +74,11 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
 
   // The recorded spelling («010203») comes from the server; the route may carry another spelling of it.
   const recorded = data?.number.number ?? number;
-  // The site's back link (07 §1.4b): a teacher returns to the topic, a developer to the statements-and-answers
-  // section of its editor, on the page of this number. Opened from that very list, the editor is one step
-  // back with its section and page intact — pushing another editor on top would lose both.
-  const openTopic = () => {
-    if (!isDeveloper) {
-      navigation.open({ screen: 'content.topic', topicId });
-    } else if (fromEditor) {
-      navigation.back();
-    } else {
-      requestEditorFocus(topicId, recorded);
-      navigation.open({ screen: 'content.topicEdit', topicId });
-    }
+  // The site's back link (07 §1.4b) leads a teacher to the topic and a developer to the statements-and-answers section
+  // of its editor, on the page of this number. Here it is offered only where the header's "back" does not lead there.
+  const openEditor = () => {
+    requestEditorFocus(topicId, recorded);
+    navigation.open({ screen: 'content.topicEdit', topicId });
   };
 
   const title = format(t.title, { number: recorded });
@@ -96,7 +92,11 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
 
   // Under the title: the topic the number belongs to. How much of it is filled shows in the editors.
   const subtitle = data?.topic.title;
-  const toTopic = <TextButton label={t.back} onPress={openTopic} style={styles.toTopic} testID="number-open-topic" />;
+  const toTopic =
+    data && !isDeveloper && origin === null ? (
+      <TextButton label={t.back} onPress={() => navigation.open({ screen: 'content.topic', topicId })} style={styles.toTopic} testID="number-open-topic" />
+    ) : null;
+  const hasActions = isDeveloper && data !== undefined && (origin !== 'editor' || hasCondition || hasAnswer);
   // A phone has room for one editor: the switch sits in the header; a tablet shows both panels.
   const parts =
     isDeveloper && data && !theme.tablet ? (
@@ -121,9 +121,9 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
         <DetailAppBar
           title={title}
           subtitle={subtitle}
-          backTitle={m.shell.tabs.topics}
-          right={isDeveloper && (hasCondition || hasAnswer) ? <MoreButton name={title} onPress={() => setActionsOpen(true)} testID="number-actions" /> : undefined}
-          aside={theme.tablet ? (data ? toTopic : undefined) : parts}
+          backTitle={m.common.back}
+          right={hasActions ? <MoreButton variant="glass" name={title} onPress={() => setActionsOpen(true)} testID="number-actions" /> : undefined}
+          aside={theme.tablet ? toTopic : parts}
         />
       }
       // A tablet page does not scroll: each panel scrolls its own content down to the dock.
@@ -217,6 +217,7 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
           hasCondition={hasCondition}
           hasAnswer={hasAnswer}
           onClose={() => setActionsOpen(false)}
+          onEditTopic={origin === 'editor' ? undefined : openEditor}
           onDelete={askDelete}
         />
       ) : null}

@@ -123,7 +123,8 @@ const useStyles = makeStyles((t) => ({
   },
   field: {
     minHeight: t.sizes.field,
-    paddingHorizontal: 16,
+    // The text starts where it does in the fields above and below it.
+    paddingHorizontal: t.space.md,
     borderRadius: t.radii.md,
     borderWidth: t.borders.interactive,
     borderColor: t.colors.softBorder,

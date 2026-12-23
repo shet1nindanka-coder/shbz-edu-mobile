@@ -1,9 +1,10 @@
 import type { ReactNode, Ref } from 'react';
-import { RefreshControl, ScrollView, View, type ScrollViewInstance, type StyleProp, type ViewStyle } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View, type ScrollViewInstance, type StyleProp, type ViewStyle } from 'react-native';
 
 import { makeStyles, useTheme } from '@/theme';
 
 import { Card } from './card';
+import { useHiddenEdges } from './internal/use-hidden-edges';
 
 export type PanelsProps = {
   children?: ReactNode;
@@ -59,6 +60,9 @@ export type PanelProps = {
 /**
  * One panel of `Panels`: a card. On a tablet it takes its share of the row, stretches to the dock and
  * scrolls its own content (with an optional fixed header and footer); on a phone it is a plain card.
+ *
+ * A hairline divides the content from a fixed part only while some of it is hidden there: a panel that fits stays clean,
+ * and one that does not says that it scrolls.
  */
 export function Panel({
   children,
@@ -77,6 +81,7 @@ export function Panel({
 }: PanelProps) {
   const theme = useTheme();
   const styles = useStyles();
+  const { above, below, handlers } = useHiddenEdges();
   if (!theme.tablet) {
     if (tabletOnly) return null;
     return (
@@ -89,10 +94,21 @@ export function Panel({
   }
   const padding = padded ? theme.space.card : 0;
   const edge = edges ? theme.space.card : padding;
+  // A part of the content's own top padding stands with the fixed header: nothing moves, and scrolled content is cut at a
+  // distance from the title and not right under its letters.
+  const ownTop = StyleSheet.flatten(contentStyle)?.paddingTop;
+  const contentTop = typeof ownTop === 'number' ? ownTop : theme.space.md;
+  const underHeader = Math.min(theme.space.sm, contentTop);
   return (
     <Card padded={false} testID={testID} style={[styles.tablet, { flex: weight }, style]}>
-      {header ? <View style={{ paddingHorizontal: edge, paddingTop: edge }}>{header}</View> : null}
+      {header ? (
+        <View style={{ paddingHorizontal: edge, paddingTop: edge, paddingBottom: underHeader }}>
+          {header}
+          {above ? <View style={[styles.line, styles.lineUnder]} testID="panel-line-header" /> : null}
+        </View>
+      ) : null}
       <ScrollView
+        {...handlers}
         ref={scrollRef}
         style={styles.scroll}
         refreshControl={
@@ -112,17 +128,23 @@ export function Panel({
           padded ? styles.spaced : null,
           {
             paddingHorizontal: padding,
-            paddingTop: header ? theme.space.md : padded ? padding : theme.space.sm,
+            paddingTop: padded ? padding : theme.space.sm,
             paddingBottom: footer ? theme.space.md : padded ? padding : theme.space.sm,
           },
           contentStyle,
+          header ? { paddingTop: contentTop - underHeader } : null,
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         {children}
       </ScrollView>
-      {footer ? <View style={{ paddingHorizontal: edge, paddingBottom: edge }}>{footer}</View> : null}
+      {footer ? (
+        <View style={{ paddingHorizontal: edge, paddingTop: theme.space.md, paddingBottom: edge }}>
+          {below ? <View style={[styles.line, styles.lineOver]} testID="panel-line-footer" /> : null}
+          {footer}
+        </View>
+      ) : null}
     </Card>
   );
 }
@@ -135,4 +157,8 @@ const useStyles = makeStyles((t) => ({
   scroll: { flex: 1 },
   scrollContent: { flexGrow: 1 },
   spaced: { gap: t.space.md },
+  // Over the edge, not a border: the line comes and goes without moving anything.
+  line: { position: 'absolute', left: 0, right: 0, height: t.borders.hairline, backgroundColor: t.colors.line, pointerEvents: 'none' },
+  lineUnder: { bottom: 0 },
+  lineOver: { top: 0 },
 }));

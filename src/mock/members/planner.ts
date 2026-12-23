@@ -1052,17 +1052,19 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         past: typeof query?.past === "number" ? String(query.past) : undefined,
       });
       // Days are the viewer's (the device zone, 94 R1). Untimed and today's lessons in full; the rest in portions, past
-      // ones only when they were asked for (owner 23.12.2026). The totals count before the cut.
+      // ones only when they were asked for (owner 23.12.2026). The totals count before the cut. A lesson that runs over
+      // midnight is still a current one: the home and the top of the list are where its leader looks for it.
       const dayStart = zonedDayStart(zonedDayKey(ctx.now(), DEVICE_ZONE), DEVICE_ZONE).getTime();
       const nextDayStart = nextZonedMidnight(ctx.now(), DEVICE_ZONE).getTime();
       const rows = ownedLessons(user, "LESSON");
       const timed = rows.filter((lesson) => lesson.startsAt !== null).sort(byStart);
       const untimed = rows.filter((lesson) => lesson.startsAt === null);
       const isOver = (lesson: Lesson): boolean => q.lessonStatus(lesson) === "FINISHED";
-      const current = [...timed.filter((lesson) => startOf(lesson) >= dayStart && startOf(lesson) < nextDayStart), ...untimed.filter((lesson) => !isOver(lesson))];
+      const isPast = (lesson: Lesson): boolean => startOf(lesson) < dayStart && isOver(lesson);
+      const current = [...timed.filter((lesson) => startOf(lesson) < nextDayStart && !isPast(lesson)), ...untimed.filter((lesson) => !isOver(lesson))];
       const upcoming = timed.filter((lesson) => startOf(lesson) >= nextDayStart);
       // Newest first; an untimed finished one (old records) stands last, by its creation (`ownedLessons` is newest first).
-      const past = [...timed.filter((lesson) => startOf(lesson) < dayStart).reverse(), ...untimed.filter(isOver)];
+      const past = [...timed.filter(isPast).reverse(), ...untimed.filter(isOver)];
       return {
         serverNow: ctx.nowIso(),
         lessons: [...current, ...upcoming.slice(0, show.upcoming), ...past.slice(0, show.past)].map((lesson) => toListItem(user, lesson)),

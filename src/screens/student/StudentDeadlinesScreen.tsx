@@ -13,7 +13,7 @@ import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { ShellAppBar, screenTitle } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
-import { useTheme } from '@/theme';
+import { makeStyles, useTheme } from '@/theme';
 import { Panel, Panels, Screen } from '@/ui';
 
 import { CalendarSkeleton } from './study/calendar-skeleton';
@@ -56,6 +56,7 @@ const TICK_MS = 20_000;
  * (shell realtime), a refetch on focus and pull-to-refresh are the fallbacks.
  */
 export function StudentDeadlinesScreen() {
+  const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
   const { dict, m, locale, zone } = useI18n();
@@ -218,10 +219,12 @@ export function StudentDeadlinesScreen() {
       <Screen testID="student-deadlines-screen" header={<ShellAppBar title={title} />} scroll={false} maxWidth="full">
         {refreshNotice}
         <Panels>
-          <Panel weight={3} padded={false} refreshing={refreshing} onRefresh={refresh} testID="schedule-month-panel">
+          {/* Two equal panels, as on the staff's «Расписание»: on an upright iPad each is as wide as a phone, and the title
+              of an open lesson keeps its topic. No strip of the card's colour under the soft floor of the day. */}
+          <Panel padded={false} contentStyle={styles.month} refreshing={refreshing} onRefresh={refresh} testID="schedule-month-panel">
             {calendar(true)}
           </Panel>
-          <Panel weight={2} testID="schedule-lists-panel">
+          <Panel testID="schedule-lists-panel">
             {nextUp}
             {openOnTop}
             {lists}
@@ -233,7 +236,17 @@ export function StudentDeadlinesScreen() {
   }
 
   return (
-    <Screen testID="student-deadlines-screen" header={<ShellAppBar title={title} />} scrollRef={scrollRef} refreshing={refreshing} onRefresh={refresh}>
+    <Screen
+      testID="student-deadlines-screen"
+      header={<ShellAppBar title={title} />}
+      // A tablet gets here while loading and after a failure: the header stands as over the panels.
+      maxWidth={theme.tablet ? 'full' : undefined}
+      // The skeleton of a tablet is the two panels down to the dock.
+      scroll={!theme.tablet || failed !== null}
+      scrollRef={scrollRef}
+      refreshing={refreshing}
+      onRefresh={refresh}
+    >
       {loaded ? (
         <>
           {refreshNotice}
@@ -243,7 +256,7 @@ export function StudentDeadlinesScreen() {
           {lists}
         </>
       ) : failed ? (
-        <LoadFailure query={failed} home testID="deadlines-error" />
+        <LoadFailure query={failed} testID="deadlines-error" />
       ) : (
         <CalendarSkeleton />
       )}
@@ -251,3 +264,7 @@ export function StudentDeadlinesScreen() {
     </Screen>
   );
 }
+
+const useStyles = makeStyles(() => ({
+  month: { paddingBottom: 0 },
+}));

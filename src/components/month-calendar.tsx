@@ -127,7 +127,7 @@ export function MonthCalendar({
         </Enter>
       </View>
       {dayPanel ? (
-        <View ref={dayPanelRef} onLayout={onDayPanelLayout} style={styles.dayPanel}>
+        <View ref={dayPanelRef} onLayout={onDayPanelLayout} style={[styles.dayPanel, bare ? styles.fill : null]}>
           {dayPanel}
         </View>
       ) : null}
@@ -135,7 +135,9 @@ export function MonthCalendar({
   );
 
   return bare ? (
-    <View testID={testID}>{content}</View>
+    <View testID={testID} style={styles.fill}>
+      {content}
+    </View>
   ) : (
     <Card padded={false} testID={testID} style={styles.card}>
       {content}
@@ -190,6 +192,8 @@ function DayCell({ cell, selected, label, onPress }: { cell: CalendarDayCell; se
 
 const useStyles = makeStyles((t) => ({
   card: { overflow: 'hidden' },
+  // In a tablet panel the soft floor of the day runs down to the panel's edge, whatever stands on it.
+  fill: { flexGrow: 1 },
   grid: { gap: t.space.xxs },
   // The month's name (inset by `sm` more) stands on the same edge as the day panel under the grid.
   gridInset: { paddingHorizontal: t.space.card - t.space.sm, paddingTop: t.space.sm, paddingBottom: t.space.md },

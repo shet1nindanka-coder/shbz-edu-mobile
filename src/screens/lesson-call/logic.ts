@@ -40,10 +40,14 @@ export function callPageState(input: {
 /** What the picture of the call is now. `setup` — before joining, and while the button of the check is joining. */
 export type CallShape = "setup" | "stage" | "end";
 
-/** `straight` — «Вернуться в звонок» joins at once: there is no check, and none flashes by. */
-export function callShape(previous: CallShape | null, status: CallStatus, straight = false): CallShape {
+/**
+ * `straight` — «Вернуться в звонок» joins at once: there is no check, and none flashes by. `failedAway` — the way back has
+ * failed while the call stands in its window: it stays there with the reason until its page is in front, and only a check
+ * that was left goes away.
+ */
+export function callShape(previous: CallShape | null, status: CallStatus, straight = false, failedAway = false): CallShape {
   if (status === "ended") return "end";
-  if (status === "preview") return straight && previous === null ? "stage" : "setup";
+  if (status === "preview") return (previous === null ? straight : failedAway && previous !== "setup") ? "stage" : "setup";
   return status === "connecting" && previous === "setup" ? "setup" : "stage";
 }
 

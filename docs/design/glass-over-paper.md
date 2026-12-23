@@ -188,18 +188,18 @@ Font: **Onest** (`@expo-google-fonts/onest`), one `fontFamily` per weight (400 /
 
 | Need | Component |
 |---|---|
-| A screen | `<Screen header={…}>` — grey page with the glow, scrolls, pads the dock. The header scrolls with the content. Blocks are spaced by `space.block` automatically. |
+| A screen | `<Screen header={…}>` — grey page with the glow, scrolls, pads the dock. The header scrolls with the content; the strip under the clock is the page itself once more (its colour and its glow), so scrolled text ends there without a seam. Blocks are spaced by `space.block` automatically. |
 | Header of a section root | `<ShellAppBar title aside />` (`@/screens/shell`) — the title and the three round buttons |
-| Header of a pushed screen | `<DetailAppBar title backTitle right aside />` — «‹ back» link above the title |
+| Header of a pushed screen | `<DetailAppBar title backTitle right aside asideMinWindow />` — «‹ back» link above the title. A wide `aside` (the four tabs of a student's card) names the least window of a tablet that has room for it beside the title (`asideMinWindow`, at the default text size); in a narrower one it stands in a row under the title, as on a phone |
 | A card | `<Card>` — on the page it is THE card (white, radius 24, shadow); inside a card it becomes a soft panel (radius 16), on a sheet a panel of the card's colour (the soft fill is the glass's own and has no edge there). Two floors only: page → card → panel. `dashed` = an invitation / empty slot. |
 | A card of rows | `<ListCard>` with `<ListRow title subtitle meta right left chevron subtitleTone onPress />` |
 | A caption above a card | `<SectionCaption>` (13 / 600, muted). `SectionCard` = caption + card. |
 | A title inside a card | `<Text variant="sectionTitle">` (17 / 20) |
 | The main card's leading mark | `<IconTile icon />` (44, mint) |
 | Buttons | `<Button variant size>`: `primary` — the main action, ONE per screen (`size="lg"` = 52); `outline` — an ordinary action; `dark` — an action with consequences («Завершить занятие»); `danger` — the confirm button of a dialog, sign out: **no screen or sheet has a red delete button of its own**, delete lives under «⋯» (§7); `tonal` — neutral. A transition is a `<TextButton>`. `size="sm"` (36) inside rows. |
-| Icon buttons | `<IconButton>`: default = the 44 outlined mark for content (close, arrows); `variant="glass"` — header only; `loading` — the action behind it runs: a spinner in the glyph's place, no press |
-| Rare actions | `<MoreButton name busy onPress />` + `<ActionSheet actions>` (`@/components/action-sheet`) — §7, the «⋯» rule; a sheet of details ends with the same rows (`<SheetActionRow>`) |
-| A long list | `<ListToolbar>` (search · «что показано» with the number of rows; two rows under 375 pt) over `<ListCard>` portions, or over a FlashList that is the whole page (`LIST_PAGE`, `useListPageStyle`): the rows always run **under** the dock, never end in a straight cut above it |
+| Icon buttons | `<IconButton>`: default = the 44 outlined mark for content (close, arrows, the «⋯» of a card or a panel); `variant="glass"` — **every** icon button in a header's row of round buttons (and the round ones over a call or a photo), nowhere else; `active` — a switch that is on: on glass a fill of ink (the eye of «Проверка ДЗ», as an «on» tool of the whiteboard), otherwise an outline of ink; `loading` — the action behind it runs: a spinner in the glyph's place, no press; `filled` — a filled glyph: the star of a favourite, yellow in every list of students (an empty one is a grey outline) |
+| Rare actions | `<MoreButton name variant busy onPress />` + `<ActionSheet actions>` (`@/components/action-sheet`) — §7, the «⋯» rule; a sheet of details ends with the same rows (`<SheetActionRow>`) |
+| A long list | `<ListToolbar>` (search · «что показано» with the number of rows; two rows under 375 pt, and where a third button has no room beside them: a phone, an iPad under 1000 pt) over `<ListCard>` portions, or over a FlashList that is the whole page (`LIST_PAGE`, `useListPageStyle`): the rows always run **under** the dock, never end in a straight cut above it |
 | A fold | `<DisclosureRow label expanded onToggle busy />` (`@/components/disclosure-row`): «Прошедшие занятия (14)», «История проверок» |
 | Status label | `<Chip tone="red|yellow|green|muted|streak|accent">` (28 high) / `<StatusBadge>`; only where attention is needed |
 | Number tile | `<NumberTile label status current onPress />` (44) |
@@ -208,9 +208,9 @@ Font: **Onest** (`@expo-google-fonts/onest`), one `fontFamily` per weight (400 /
 | Progress | `<ProgressBar value />` (8 high, mint) |
 | People | `<Avatar name tone="neutral" />` (36, lists) · `<Avatar name />` (44 / 52, mint: the signed-in user or the person the screen is about) |
 | Switch between views | `<Segmented options value onChange fill />` (44 track, 36 segments) |
-| Fields | `<TextField>` (44; `size="lg"` 52 on the login form), `<TextArea>`, `<Select>`, `<DateTimeField>`, `<Switch label trailing />` |
-| Details of a row | `<BottomSheet visible title onClose>` — radius 24, a centred 520 card on a tablet |
-| Tablet panels | `<Screen scroll={!theme.tablet} maxWidth="full">` + `<Panels><Panel weight header footer tabletOnly /></Panels>`; `<ListRow selected />` marks the row shown in the next panel |
+| Fields | `<TextField>` (44; `size="lg"` 52 on the login form), `<TextArea>`, `<Select>`, `<DateTimeField>`, `<Switch label trailing />`. Fields of a form stand under one another: one left edge (12), one text size (15), one colour of the labels (`Text variant="label"` as it is — a group's own label too). A date shrinks rather than lose its year |
+| Details of a row | `<BottomSheet visible title footer onClose>` — radius 24, a centred 520 card on a tablet. Over a `footer` the body ends 12 above the line by itself: a sheet adds no bottom padding of its own (one with `scroll={false}` keeps the distance of its list). Everything in it starts under its title: rows take `inset={0}`, and only the fill of a pressed or a chosen one goes past that line. The soft fill is the colour of the glass, so what needs an edge there has the card's (`useOnSheet()`) |
+| Tablet panels | `<Screen scroll={!theme.tablet} maxWidth="full">` + `<Panels><Panel weight header footer tabletOnly /></Panels>`; `<ListRow selected />` marks the row shown in the next panel. A hairline divides the content from the fixed `header` / `footer` only while some of it is hidden there: a panel that fits stays clean, one that does not says that it scrolls. A calendar with the picked day fills its panel: `contentStyle={{ paddingBottom: 0 }}` |
 | Empty / loading / error | `<EmptyState>`, `<LoadingState variant="list">`, `<LoadFailure>`, `<Notice>`; a notice of a failed refresh over shown data only when `refreshFailureOf(query)` says so — no connection and a `503` are silent |
 
 Status names are the site's words (owner 09.12.2026, docs/spec/94-sync-contract.md R3), `m.common.statuses`:
@@ -223,11 +223,12 @@ Status names are the site's words (owner 09.12.2026, docs/spec/94-sync-contract.
 ## 5. Navigation
 
 **Header of a screen:** the title on the left (with the link «‹ Back» above it on a pushed screen), on the
-right three round glass buttons 44 — number search, notifications, the avatar. The avatar opens the
+right three round glass buttons 44 — number search, notifications, the avatar. A page's own icon buttons beside them («⋯», the
+eye, a book, a download) are of the same glass: a header has one kind of icon button. The avatar opens the
 profile. Search opens a panel at the top of the screen; it closes after the jump to the found number. A
 pushed screen on a phone shows only the link, the title and its own controls; a tablet keeps the three
-buttons. On a phone the buttons (and the «⋯» of a page) stand at **one place on every screen**: a title of two lines
-or a subtitle grows down, the buttons do not follow it. The main button of a section under its title fills the row.
+buttons. The buttons (the «⋯» of a page, a tablet's controls beside the title) stand at **one place on every screen**: a title
+of two lines or a subtitle grows down, the buttons do not follow it. The main button of a section under its title fills the row.
 
 **Dock** (`DockHost` / `Dock`, `src/navigation/dock.tsx`): a glass capsule at the bottom, on a phone and
 on a tablet. It is one overlay above the whole role tree and settings, not a navigator's tab bar; the lit
@@ -249,7 +250,8 @@ The dock follows the site's sections (docs/spec/92-sync-contract.md §4, 94 §4.
 «ещё» for staff). The student's second item is «занятие» (the interface word, never «урок», owner
 09.12.2026). The lesson whiteboard (`/board/[lessonId]`), its PDF (`/board/[lessonId]/pdf`) and the video call
 (`/call/[lessonId]`) are full-screen routes without the dock. Pages of one section switch through the header title, as on the site: «Ученики · Звонки»
-(developer: «Аккаунты · Звонки») and «Дев-панель · Журнал · Статистика» (`SectionTitleSwitch`). A student
+(developer: «Аккаунты · Звонки») and «Дев-панель · Журнал · Статистика» (`SectionTitleSwitch`; the three titles are 20 on a
+phone and stand in one row, two stay 24). A student
 opens «Баллы» from the profile on a phone.
 
 Every primary section is a tab route of the role's tab navigator (`tabsForRole`), so it keeps its own
@@ -258,9 +260,10 @@ stack whichever device shows it in the dock.
 **The window of a running call** floats above every screen, the dock and the whiteboard, under the lock cover only. It
 is drawn once, by `CallHost` in the root layout; it stands above the dock by `useDockFrame()` and never hides content
 for good: while it is open and not collapsed every `Screen` gets its height + 8 of extra room at the bottom
-(`setFloatingInset`), except the board. For the same reason a full-screen page is a **card** of the root stack, never an
-iOS modal (`fullScreenModal` is a window of its own, above the call), and a card is never pushed over the two sheet
-routes — the bell and the number search close first.
+(`setFloatingInset`), except the board, a tablet page of panels (`scroll={false}`: half of the screen would stay empty,
+§1.7) and a pinned footer — there the window is dragged to the other side or folded into its capsule. For the same reason a
+full-screen page is a **card** of the root stack, never an iOS modal (`fullScreenModal` is a window of its own, above the
+call), and a card is never pushed over the two sheet routes — the bell and the number search close first.
 
 ## 6. Icons (the owner's choice, Lucide)
 
@@ -315,7 +318,8 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   actions; it does not carry buttons.
 - **«⋯» — the place of everything rare** (owner 22.12.2026; the place, at the right edge, 23.12): on a screen or a card
   stand the main action and at most one frequent one, the rest is under `<MoreButton>` — the last button of the
-  `DetailAppBar` `right`, or the right edge of a card's row of actions, never on a line of its own. **A list row has no
+  `DetailAppBar` `right` (there round glass, `variant="glass"`), or the right edge of a card's row of actions (the outlined
+  square), never on a line of its own. **A list row has no
   «⋯»**: its actions are in the «⋯» of the screen or the sheet it opens. In the sheet: delete is last, under a hairline
   (`ActionSheet` draws it before the first `danger` row); an action that is not available now stays, disabled, with its
   **reason** («Удалить может только Анна Петрова», «Пока в наборе нет номеров») — a vanished action reads as a
@@ -339,7 +343,7 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   takes the width of the title («Идёт сейчас · Ведёт Анна Петрова», «Мест нет», «Вы ведёте»); a past lesson is muted, and
   «Прошло» is only spoken. The rows of the three roles look the same. A lesson row opens a sheet with its actions (sign up, ask to join, lead, «Вести тоже», give up).
   There is no «Календарь | Занятия» switch and no legend (the marks are named in the accessibility labels).
-  A tablet puts the month on the left and the lists on the right.
+  A tablet puts the month on the left and the lists on the right, in two equal panels for every role.
 - **Status next to a number** is `NumberStatusMark` (`@/components/numbers`): a coloured dot for a solved
   number, the word only for «не решено», nothing for an unmarked one.
 - **The class on the lesson board** (`planner.lessonBoard`; owner 22.12.2026, after Formative and Socrative;
@@ -376,12 +380,14 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
     camera · «⋯» · leave. The phone stays upright: a lying picture is turned with «Повернуть».
   - *The window:* a dark card, radius 24, 200 wide on a phone, 280 on a tablet up to half of the screen; dragged by its
     header, it goes to the nearer side on release and keeps its height on the screen; a tap on the picture opens the page.
-    Buttons 44. Collapsed — one capsule 44 high: dot, name, microphone, «развернуть».
+    Buttons 44. Collapsed — one capsule 44 high: dot, name, microphone, «развернуть»; it holds on to its side of the screen,
+    so with the name of another speaker only its other end moves.
   - «Назад» of a live call **minimises** it and never hangs up. The other participants are demo until the server exists:
     the check says so in one line (`m.lessonCall`), and that line goes away with the real connection.
 - **Statistics** (`stats.main`, third version of the site's page, 95-sync-developer §3.6). The period is ONE `outline`
   button with a calendar icon in the header `aside` → a sheet with five rows (this week · last week · this month — the
-  default · last month · «Свои даты» with two date fields); under the header one muted line «1–21 дек. · сравнение с 1–21 нояб.». Three
+  default · last month · «Свои даты» with two date fields); under the header one muted line «1–21 дек. · сравнение с 1–21 нояб.»; on
+  an iPad held upright (under 1000 pt) the button stands in that line, so the three page titles keep one row. Three
   blocks with a caption row each, whose marks stand on the right (`info` — «Как считаем» in a sheet, `download` — the
   Excel file, `search`): **«Часы занятий»** — the total on the full width, group and individual hours in two halves, each
   a figure, the number of lessons and a trend row; then the teachers, a thin bar relative to the longest row and the total

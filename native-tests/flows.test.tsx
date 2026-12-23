@@ -308,8 +308,11 @@ describe('developer forms', () => {
       await wait(app, 2_000, 'number: the value was deleted');
       expect(hasTestId(app, `latex-${part}-success`)).toBe(true);
     }
-    // Nothing is saved any more: no «⋯».
-    expect(hasTestId(app, 'number-actions')).toBe(false);
+    // Nothing is saved any more: the «⋯» has no deletion left, only the way to the editor of the topic.
+    await tap(app, '#number-actions');
+    await wait(app, 500, 'number: the actions slid up again');
+    expect(hasTestId(app, 'number-actions-sheet-edit-topic')).toBe(true);
+    for (const part of ['answer', 'condition']) expect(hasTestId(app, `number-actions-sheet-${part}`)).toBe(false);
   });
 
   // Students are shared (site 27.11.2026): a student account has no owner teacher. The form is the site's

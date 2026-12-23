@@ -12,6 +12,8 @@ import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { makeStyles } from '@/theme';
 import { Divider, LoadingState, Notice, Panel, Text } from '@/ui';
 
+import { markNumberOpened } from '../shared/editor-links';
+
 import { TopicActionsSheet } from './topic-actions-sheet';
 import { TopicFiles } from './topic-files';
 import { TopicNumbers } from './topic-numbers';
@@ -48,7 +50,10 @@ export function TopicDetailPanel({ topicId, title, isDeveloper, onDelete }: Topi
   const shownTitle = topic?.title ?? title;
 
   const openFile = (file: ViewerFile, slot: string) => navigation.openFiles([file], { title: slot });
-  const openNumber = (entry: TopicNumber) => navigation.push({ screen: 'content.number', topicId, number: entry.number });
+  const openNumber = (entry: TopicNumber) => {
+    markNumberOpened(topicId, entry.number, 'topic');
+    navigation.push({ screen: 'content.number', topicId, number: entry.number });
+  };
 
   return (
     <>

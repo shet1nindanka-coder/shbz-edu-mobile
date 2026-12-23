@@ -18,6 +18,7 @@ import { TopicActionsSheet } from './browse/topic-actions-sheet';
 import { TopicFiles } from './browse/topic-files';
 import { TopicNumbers } from './browse/topic-numbers';
 import { DeleteTopicDialog } from './shared/delete-topic-dialog';
+import { markNumberOpened } from './shared/editor-links';
 import { isTopicLeaving, postTopicDeleted } from './shared/topics-flash';
 
 /** Route params of `content.topic` (docs/spec/00-unified-contract.md §3; `ScreenParams` in src/navigation/routes.ts). */
@@ -60,7 +61,10 @@ export function ContentTopicScreen({ topicId }: ContentTopicScreenProps) {
   if (!deleted && !isTopicLeaving(topicId) && isNotFoundError(detail.error)) return <NotFoundScreen />;
 
   const openFile = (file: ViewerFile, title: string) => navigation.openFiles([file], { title });
-  const openNumber = (entry: TopicNumber) => navigation.push({ screen: 'content.number', topicId, number: entry.number });
+  const openNumber = (entry: TopicNumber) => {
+    markNumberOpened(topicId, entry.number, 'topic');
+    navigation.push({ screen: 'content.number', topicId, number: entry.number });
+  };
 
   const topic = data?.topic;
 
@@ -75,7 +79,7 @@ export function ContentTopicScreen({ topicId }: ContentTopicScreenProps) {
           backTitle={m.shell.tabs.topics}
           right={
             isDeveloper && topic ? (
-              <MoreButton name={topic.title} onPress={() => setActionsOpen(true)} testID="topic-actions" />
+              <MoreButton variant="glass" name={topic.title} onPress={() => setActionsOpen(true)} testID="topic-actions" />
             ) : undefined
           }
         />

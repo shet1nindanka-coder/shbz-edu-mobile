@@ -270,7 +270,7 @@ export function CreateStudentSheet({ visible, onClose, onCreated, onClosed }: Cr
 }
 
 const useStyles = makeStyles((t) => ({
-  form: { gap: t.space.field, paddingBottom: t.space.md },
+  form: { gap: t.space.field },
   password: { gap: t.space.sm },
   passwordFoot: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.md },
   feedback: { flex: 1, minWidth: 0 },

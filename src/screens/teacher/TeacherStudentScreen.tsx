@@ -42,6 +42,12 @@ const SCREEN = {
   lessons: 'teacher.student.lessons',
 } as const;
 
+/**
+ * The least window of a tablet with room for the name beside the four full tabs, the «⋯», the eye of the review and the
+ * three round buttons. An iPad held upright has less: its tabs stand in a row under the name.
+ */
+const TABS_BESIDE_NAME_MIN_WINDOW = 1000;
+
 /** The one sheet or dialog that is open; two modals are never on screen together. */
 type Overlay = 'menu' | 'reset' | 'delete';
 
@@ -91,7 +97,8 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
 
   if (!student) {
     return (
-      <Screen testID="teacher-student-screen" header={<DetailAppBar title={backTitle} />}>
+      // The width and the link of the loaded card: of the header only the name changes when the student arrives.
+      <Screen testID="teacher-student-screen" header={<DetailAppBar title={dict.roles.STUDENT} backTitle={backTitle} />} maxWidth={theme.tablet ? 'full' : undefined}>
         {cardFailure ? (
           <LoadFailure query={card} testID="student-card-error" />
         ) : (
@@ -131,7 +138,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
         right={
           <>
             {actions}
-            <MoreButton name={student.name} onPress={() => setOverlay('menu')} testID="student-card-menu" />
+            <MoreButton variant="glass" name={student.name} onPress={() => setOverlay('menu')} testID="student-card-menu" />
           </>
         }
         aside={
@@ -169,6 +176,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
             testID="student-card-segments"
           />
         }
+        asideMinWindow={TABS_BESIDE_NAME_MIN_WINDOW}
         testID="student-card-app-bar"
       />
     ),
@@ -225,6 +233,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
         visible={overlay === 'menu'}
         student={student}
         reportsBlocked={report.blocked}
+        reportsWaitSeconds={report.waitSeconds}
         canDelete={isDeveloper}
         onClose={() => setOverlay(null)}
         onSelect={(action) => {

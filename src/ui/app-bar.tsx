@@ -20,6 +20,8 @@ export type AppBarProps = {
   backTitle?: string;
   /** Screen controls of the header (segments, the main button): in the header row on a tablet, under it on a phone. */
   aside?: ReactNode;
+  /** The least window of a tablet that has room for `aside` beside the title; in a narrower one it stands under it (`ScreenHeader`). */
+  asideMinWindow?: number;
   /** Phone: the title (`left`) takes a row of its own under the round buttons — a section's page switch. */
   titleOwnRow?: boolean;
   /** Kept for the callers of the previous design: the header has no bar and no hairline any more. */
@@ -34,7 +36,7 @@ export type AppBarProps = {
  * The screen header under its previous name: the title on the left (with the "back" link above it), the
  * round buttons on the right. See `ScreenHeader`.
  */
-export function AppBar({ title, subtitle, left, right, onBack, backLabel, backTitle, aside, titleOwnRow, safeTop = true, testID, style }: AppBarProps) {
+export function AppBar({ title, subtitle, left, right, onBack, backLabel, backTitle, aside, asideMinWindow, titleOwnRow, safeTop = true, testID, style }: AppBarProps) {
   return (
     <ScreenHeader
       testID={testID}
@@ -54,6 +56,7 @@ export function AppBar({ title, subtitle, left, right, onBack, backLabel, backTi
       }
       actions={right}
       aside={aside}
+      asideMinWindow={asideMinWindow}
       titleOwnRow={titleOwnRow}
       safeTop={safeTop}
       style={style}

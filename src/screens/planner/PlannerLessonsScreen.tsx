@@ -7,10 +7,11 @@ import type { LessonListItem } from '@/api/types';
 import { ActionSheet, MoreButton, type SheetAction } from '@/components/action-sheet';
 import { DisclosureRow } from '@/components/disclosure-row';
 import { HandoutNotice, useHandout } from '@/components/lessons';
+import { useListPage } from '@/components/list-portions';
 import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { LESSON_LIST_STEP, nextLessonShow } from '@/domain/lesson-list';
-import { serverClockOffset } from '@/domain/server-clock';
+import { correctedNow } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { Hint } from '@/providers';
@@ -22,15 +23,20 @@ import { Button, Dialog, EmptyState, ListCard, LoadingState, Notice, Panel, Pane
 
 import { LessonDetail } from './lessons/lesson-detail';
 import { LessonRow } from './lessons/lesson-row';
-import { groupLessons, hasOnlyPast, hasScheduleAdvanced, lessonListQuery, pastPortion, type LessonSectionKey } from './lessons/lessons-list-logic';
+import { aheadTotal, groupLessons, hasScheduleAdvanced, lessonListQuery, nextOnlyPast, pastPortion, type LessonSectionKey } from './lessons/lessons-list-logic';
 import { invalidateAroundLesson } from './shared/invalidate';
+import { PartFailure } from './shared/part-failure';
+
+/** One question to the server, whatever portions it is asked with: `useListPage` keeps the last answer to it. */
+const LIST = 'lessons';
 
 /**
  * `planner.lessons` (docs/spec/05-teacher-lessons-plans.md §1.1, 95-sync-lessons §2.1; layout: mockup `T-lessons`): root of
  * the teacher's «занятия» section — the lesson plans as rows grouped into «Без времени» / Today / Upcoming; the past ones
  * stand folded behind «Прошедшие занятия (14)» and are read only when it is opened (owner 23.12.2026). Upcoming and past
- * lessons come in portions of 30. «Составить» is the button of the header. A phone opens the board on a tap; a tablet
- * shows the tapped lesson in the panel next to the list, with «Открыть» and «⋯» (handout, delete).
+ * lessons come in portions of 30; a portion that did not come says so in its own place and takes nothing off the screen.
+ * «Составить» is the button of the header. A phone opens the board on a tap; a tablet shows the tapped lesson in the
+ * panel next to the list, with «Открыть» and «⋯» (handout, delete).
  */
 export function PlannerLessonsScreen() {
   const styles = useStyles();
@@ -47,6 +53,8 @@ export function PlannerLessonsScreen() {
   // `null` until the teacher presses «Прошедшие занятия»: folded, or open by itself on an otherwise empty tablet. The
   // screen of a tab stays mounted, so coming back from a board finds the section as it was left.
   const [pastChosen, setPastChosen] = useState<number | null>(null);
+  // The section that was opened or grown last: the portion on its way (or lost) is spoken of there.
+  const [grown, setGrown] = useState<'upcoming' | 'past'>('past');
   const [menuOpen, setMenuOpen] = useState(false);
   const [deleting, setDeleting] = useState<LessonListItem | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -68,17 +76,23 @@ export function PlannerLessonsScreen() {
   // A tab root stays mounted: `refetchOnMount` covers the first visit only, so a list that went stale
   // while another tab or a board was open is re-read on the way back (00 §2.3 "refetch on focus").
   useRefetchOnFocus([lessons]);
-  const data = lessons.data;
-  /** The portion just asked for is on its way; the rows on the screen are the previous answer's. */
-  const portionLoading = lessons.isPlaceholderData && lessons.isFetching;
+  // An error drops the placeholder rows of TanStack, so the list keeps the last answer itself: a portion that did not come
+  // must not take today's lessons — and the way to fold the section back — off the screen.
+  const portion = useListPage(lessons, LIST);
+  const data = portion.page;
+  /** The answer of this very request; the rows of a portion on its way, or lost, are the previous answer's. */
+  const answered = lessons.data !== undefined && !lessons.isPlaceholderData;
 
-  // "Today" follows the server clock: a wrong device clock must not move lessons between sections.
+  // "Today" follows the server clock: a wrong device clock must not move lessons between sections. The correction belongs
+  // to the answer it came with: a read on its way has no arrival time yet.
+  const [clock, setClock] = useState<{ serverNow: string | undefined; at: number }>({ serverNow: undefined, at: 0 });
+  if (answered && lessons.data.serverNow !== clock.serverNow) setClock({ serverNow: lessons.data.serverNow, at: lessons.dataUpdatedAt });
   const deviceNow = useNowTick(60_000);
-  const now = deviceNow + serverClockOffset(data?.serverNow, lessons.dataUpdatedAt);
+  const now = correctedNow(clock.serverNow, clock.at, deviceNow);
 
   const sections = useMemo(() => (data ? groupLessons(data.lessons, now) : []), [data, now]);
-  const nothingCurrent = data !== undefined && hasOnlyPast(sections, data.pastTotal);
-  if (nothingCurrent !== onlyPast) setOnlyPast(nothingCurrent);
+  const pastByItself = nextOnlyPast(onlyPast, data && answered && pastShown === 0 ? { sections, pastTotal: data.pastTotal } : null);
+  if (pastByItself !== onlyPast) setOnlyPast(pastByItself);
 
   // A lesson that has started or ended by the clock since the list was read: read it again (the
   // statuses on the wire are computed by the server at response time).
@@ -122,14 +136,15 @@ export function PlannerLessonsScreen() {
 
   const sectionTitle: Record<Exclude<LessonSectionKey, 'past'>, string> = { untimed: t.untimed, today: t.today, upcoming: t.upcoming };
   // The captions carry no numbers; how many lessons are ahead is spoken (95-sync-lessons §7 item 5).
-  const spokenTitle = (key: Exclude<LessonSectionKey, 'past'>) => (key === 'upcoming' && data ? `${t.upcoming}, ${data.upcomingTotal}` : sectionTitle[key]);
+  const spokenTitle = (key: Exclude<LessonSectionKey, 'past'>, list: readonly LessonListItem[]) =>
+    key === 'upcoming' && data ? `${t.upcoming}, ${aheadTotal(list, data.upcomingTotal, now)}` : sectionTitle[key];
   /** `SectionCaption` with the count spoken: one heading, not a heading inside a heading. */
-  const caption = (key: Exclude<LessonSectionKey, 'past'>) => (
+  const caption = (key: Exclude<LessonSectionKey, 'past'>, list: readonly LessonListItem[]) => (
     <Text
       variant="kicker"
       color="textMuted"
       accessibilityRole="header"
-      accessibilityLabel={spokenTitle(key)}
+      accessibilityLabel={spokenTitle(key, list)}
       style={[styles.caption, theme.tablet ? styles.panelCaption : null]}
     >
       {sectionTitle[key]}
@@ -156,7 +171,7 @@ export function PlannerLessonsScreen() {
     />
   );
 
-  const stale = refreshFailureOf(lessons);
+  const stale = portion.growFailure ? null : refreshFailureOf(lessons);
   const notices = (
     <>
       {/* Cached lessons stay on screen when a refresh fails: say so instead of replacing them. */}
@@ -191,21 +206,36 @@ export function PlannerLessonsScreen() {
       />
     ));
 
-  /** «Показать ещё» of a section that has more than it shows; the rows stay in place while the portion is on its way. */
-  const moreButton = (section: 'upcoming' | 'past') => {
+  const growing = (section: 'upcoming' | 'past') => grown === section && portion.growing;
+  const growFailure = (section: 'upcoming' | 'past') => (grown === section ? portion.growFailure : null);
+  /**
+   * The end of a section that has more than it shows: «Показать ещё», its spinner while the portion is on its way — the
+   * last portion too — or why it did not come. The rows above stay in place.
+   */
+  const moreOf = (section: 'upcoming' | 'past') => {
+    const failure = growFailure(section);
+    const inPanel = theme.tablet ? styles.moreInPanel : undefined;
+    if (failure) return <PartFailure error={failure.error} onRetry={() => void lessons.refetch()} style={inPanel} testID={`lessons-${section}-error`} />;
     const next = section === 'upcoming' ? nextLessonShow(upcomingShown, data?.upcomingTotal ?? 0) : nextLessonShow(pastShown, data?.pastTotal ?? 0);
-    if (next === null) return null;
+    if (next === null && !growing(section)) return null;
     return (
       <Button
         variant="outline"
         label={dict.students.scope.showMore}
-        loading={portionLoading}
-        onPress={() => (section === 'upcoming' ? setUpcomingShown(next) : setPastChosen(next))}
-        style={theme.tablet ? styles.moreInPanel : undefined}
+        loading={growing(section)}
+        onPress={() => {
+          if (next === null) return;
+          setGrown(section);
+          if (section === 'upcoming') setUpcomingShown(next);
+          else setPastChosen(next);
+        }}
+        style={inPanel}
         testID={`lessons-${section}-more`}
       />
     );
   };
+  /** Under the toggle: the spinner of the first portion is the toggle's own. */
+  const pastEnd = pastShown > 0 && (pastRows.length > 0 || growFailure('past')) ? moreOf('past') : null;
 
   // «Прошедшие занятия (14)» — the total, not what is shown: folded, it is the only thing said about them.
   const pastToggle =
@@ -213,8 +243,12 @@ export function PlannerLessonsScreen() {
       <DisclosureRow
         label={format(dict.students.lessons.pastLessons, { n: data.pastTotal })}
         expanded={pastShown > 0}
-        busy={pastShown > 0 && pastRows.length === 0 && portionLoading}
-        onToggle={() => setPastChosen(pastShown > 0 ? 0 : LESSON_LIST_STEP)}
+        busy={pastShown > 0 && pastRows.length === 0 && growing('past')}
+        onToggle={() => {
+          // Folded, there is no place of its own left: what may still be on its way are the upcoming ones.
+          setGrown(pastShown > 0 ? 'upcoming' : 'past');
+          setPastChosen(pastShown > 0 ? 0 : LESSON_LIST_STEP);
+        }}
         testID="lessons-past-toggle"
       />
     ) : null;
@@ -224,7 +258,7 @@ export function PlannerLessonsScreen() {
         {
           key: 'handout',
           label: dict.planner.lessonBoard.downloadPdf,
-          icon: 'download',
+          icon: 'fileDown',
           disabled: handout.wait.waiting,
           onPress: () =>
             handout.open({
@@ -271,9 +305,9 @@ export function PlannerLessonsScreen() {
         {listed.map((section) =>
           section.key === 'past' ? null : (
             <View key={section.key}>
-              {caption(section.key)}
+              {caption(section.key, section.lessons)}
               {sectionRows(section.key, section.lessons)}
-              {section.key === 'upcoming' ? moreButton('upcoming') : null}
+              {section.key === 'upcoming' ? moreOf('upcoming') : null}
             </View>
           ),
         )}
@@ -281,7 +315,7 @@ export function PlannerLessonsScreen() {
           <View>
             <View style={styles.panelToggle}>{pastToggle}</View>
             {sectionRows('past', pastRows)}
-            {pastRows.length > 0 ? moreButton('past') : null}
+            {pastEnd}
           </View>
         ) : null}
       </Panel>
@@ -304,21 +338,17 @@ export function PlannerLessonsScreen() {
       {listed.map((section) =>
         section.key === 'past' ? null : (
           <View key={section.key} style={styles.section}>
-            {caption(section.key)}
+            {caption(section.key, section.lessons)}
             <ListCard>{sectionRows(section.key, section.lessons)}</ListCard>
-            {section.key === 'upcoming' ? moreButton('upcoming') : null}
+            {section.key === 'upcoming' ? moreOf('upcoming') : null}
           </View>
         ),
       )}
       {pastToggle ? (
         <View style={styles.section}>
           <View style={styles.toggle}>{pastToggle}</View>
-          {pastRows.length > 0 ? (
-            <>
-              <ListCard testID="lessons-past">{sectionRows('past', pastRows)}</ListCard>
-              {moreButton('past')}
-            </>
-          ) : null}
+          {pastRows.length > 0 ? <ListCard testID="lessons-past">{sectionRows('past', pastRows)}</ListCard> : null}
+          {pastEnd}
         </View>
       ) : null}
     </View>

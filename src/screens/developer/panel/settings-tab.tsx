@@ -298,66 +298,70 @@ function NumberSetting({ field, form }: { field: NumberFieldSpec; form: Settings
   };
 
   return (
-    <View style={styles.row}>
-      <View style={styles.rowTexts}>
-        <Text variant="bodyStrong">{label}</Text>
-        {error ? (
-          // A limit is said when it is broken: «от 20 до 150» in red is the whole message.
-          <Text
-            variant="small"
-            color="redText"
-            accessibilityRole="alert"
-            accessibilityLiveRegion="polite"
-            accessibilityLabel={error}
-            testID={`setting-${field.key}-error`}
-          >
-            {rangeText}
-          </Text>
-        ) : (
-          <Hint>
-            <Text variant="small" color="textMuted">
-              {caption}
+    <View style={styles.number}>
+      <View style={styles.row}>
+        <View style={styles.rowTexts}>
+          <Text variant="bodyStrong">{label}</Text>
+          {error ? (
+            // A limit is said when it is broken: «от 20 до 150» in red is the whole message.
+            <Text
+              variant="small"
+              color="redText"
+              accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
+              accessibilityLabel={error}
+              testID={`setting-${field.key}-error`}
+            >
+              {rangeText}
             </Text>
-          </Hint>
-        )}
+          ) : null}
+        </View>
+        <TextField
+          accessibilityLabel={label}
+          // The explanation and the range belong to the field: focusing it reads them (drawn or not), or the error.
+          accessibilityHint={error ?? caption}
+          value={text}
+          onChangeText={(next) => form.set(field.key, next)}
+          keyboardType={field.kind === 'int' ? 'number-pad' : 'decimal-pad'}
+          inputMode={field.kind === 'int' ? 'numeric' : 'decimal'}
+          maxLength={8}
+          disabled={form.pending}
+          selectTextOnFocus
+          containerStyle={styles.numberField}
+          inputStyle={styles.numberInput}
+          right={
+            <View style={styles.stepper}>
+              <IconButton
+                icon="minus"
+                variant="ghost"
+                accessibilityLabel={format(m.developer.settings.decrease, { label })}
+                onPress={() => step(-1)}
+                disabled={form.pending || !canStep(text, field, -1)}
+                style={styles.step}
+                testID={`setting-${field.key}-minus`}
+              />
+              <IconButton
+                icon="plus"
+                variant="ghost"
+                accessibilityLabel={format(m.developer.settings.increase, { label })}
+                onPress={() => step(1)}
+                disabled={form.pending || !canStep(text, field, 1)}
+                style={styles.step}
+                testID={`setting-${field.key}-plus`}
+              />
+            </View>
+          }
+          testID={`setting-${field.key}`}
+        />
       </View>
-      <TextField
-        accessibilityLabel={label}
-        // The explanation and the range belong to the field: focusing it reads them (drawn or not), or the error.
-        accessibilityHint={error ?? caption}
-        value={text}
-        onChangeText={(next) => form.set(field.key, next)}
-        keyboardType={field.kind === 'int' ? 'number-pad' : 'decimal-pad'}
-        inputMode={field.kind === 'int' ? 'numeric' : 'decimal'}
-        maxLength={8}
-        disabled={form.pending}
-        selectTextOnFocus
-        containerStyle={styles.number}
-        inputStyle={styles.numberInput}
-        right={
-          <View style={styles.stepper}>
-            <IconButton
-              icon="minus"
-              variant="ghost"
-              accessibilityLabel={format(m.developer.settings.decrease, { label })}
-              onPress={() => step(-1)}
-              disabled={form.pending || !canStep(text, field, -1)}
-              style={styles.step}
-              testID={`setting-${field.key}-minus`}
-            />
-            <IconButton
-              icon="plus"
-              variant="ghost"
-              accessibilityLabel={format(m.developer.settings.increase, { label })}
-              onPress={() => step(1)}
-              disabled={form.pending || !canStep(text, field, 1)}
-              style={styles.step}
-              testID={`setting-${field.key}-plus`}
-            />
-          </View>
-        }
-        testID={`setting-${field.key}`}
-      />
+      {/* Under the row and not beside the field: half of an upright iPad left it a column of single words. */}
+      {error ? null : (
+        <Hint>
+          <Text variant="small" color="textMuted">
+            {caption}
+          </Text>
+        </Hint>
+      )}
     </View>
   );
 }
@@ -377,10 +381,11 @@ const useStyles = makeStyles((t) => ({
   divider: { borderTopWidth: t.borders.hairline, borderTopColor: t.colors.rowBorder },
   // The field's own padding spaces it from its neighbours: the row is a control among controls, not a row of a list.
   pickerRow: { minHeight: t.sizes.minTouch, paddingVertical: 0 },
+  number: { gap: t.space.xxs },
   row: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   rowTexts: { flex: 1, minWidth: 0, gap: t.space.xxxs },
   // The value and its two 36 steppers; a value is at most six digits («100000», «0.65»).
-  number: { width: t.sizes.control.sm * 2 + t.sizes.control.lg + t.space.xl },
+  numberField: { width: t.sizes.control.sm * 2 + t.sizes.control.lg + t.space.xl },
   numberInput: { textAlign: 'center', fontVariant: ['tabular-nums'], paddingHorizontal: t.space.xxs },
   // Inside the field's frame: anything wider than the frame would be scrolled into view on focus (web).
   stepper: { flexDirection: 'row', alignItems: 'center', marginRight: t.space.xxxs },

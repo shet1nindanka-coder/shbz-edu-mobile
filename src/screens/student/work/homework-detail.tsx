@@ -14,11 +14,10 @@ import { serverClockOffset } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { Hint } from '@/providers';
-import { screenTitle } from '@/screens/shell';
 import { useServerNow } from '@/services/clock';
 import { refreshQueries, usePullRefresh } from '@/services/query';
-import { makeStyles, useTheme } from '@/theme';
-import { Card, IconButton, LoadingState, Notice, Spinner, Text } from '@/ui';
+import { makeStyles } from '@/theme';
+import { Card, IconButton, LoadingState, Notice, Text } from '@/ui';
 
 import { HomeworkCheckBlock } from './homework-check-block';
 import { HomeworkNumberCard } from './homework-number-card';
@@ -70,7 +69,6 @@ export type HomeworkDetailProps = {
  */
 export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, children }: HomeworkDetailProps) {
   const styles = useStyles();
-  const theme = useTheme();
   const [theoryOpen, setTheoryOpen] = useState(false);
   const api = useApi();
   const queryClient = useQueryClient();
@@ -156,7 +154,8 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
   };
 
   const assignment = data?.assignment;
-  const label = assignment ? homeworkLabel(assignment, dict.common) : screenTitle('student.homework', m.shell.tabs);
+  // Until it is read: «Домашнее задание» — the name of its section already stands in the link above.
+  const label = assignment ? homeworkLabel(assignment, dict.common) : dict.planner.homeworkPlans.new.kicker;
   const tasks = useHomeworkTasksPdf(assignmentId, label);
 
   let body;
@@ -168,6 +167,9 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
     const ordered = numbersByTopic(assignment.topicId, assignment.numbers);
     const numbers = ordered.map((number) => ({ id: number.homeworkNumberId, number: number.number, status: number.status }));
     const selectedId = pickFocusNumberId(numbers, pickedId);
+    // The number the screen chose itself is kept as well, from the first settled read on: the check that marks it solved
+    // must not swap the card — and move the verdicts under it — while the student reads.
+    if (selectedId !== null && pickedId !== selectedId && !detail.isFetching) setPickedId(selectedId);
     const selected = assignment.numbers.find((number) => number.homeworkNumberId === selectedId);
     const manyTopics = topicCount(assignment.numbers) > 1;
     const mistakes = Math.min(assignment.mistakesCount, assignment.solvedCount);
@@ -266,19 +268,14 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
               testID="homework-theory"
             />
           ) : null}
-          {tasks.pending ? (
-            <View style={styles.pending}>
-              <Spinner size={theme.sizes.icon.md} accessibilityLabel={dict.student.homework.downloadTasks} />
-            </View>
-          ) : (
-            <IconButton
-              icon="download"
-              variant={buttonVariant}
-              accessibilityLabel={dict.student.homework.downloadTasks}
-              onPress={tasks.download}
-              testID="homework-download-tasks"
-            />
-          )}
+          <IconButton
+            icon="download"
+            variant={buttonVariant}
+            accessibilityLabel={dict.student.homework.downloadTasks}
+            loading={tasks.pending}
+            onPress={tasks.download}
+            testID="homework-download-tasks"
+          />
           <ActionSheet
             visible={theoryOpen}
             title={dict.student.homework.theory}
@@ -302,5 +299,4 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
 const useStyles = makeStyles((t) => ({
   work: { gap: t.space.md },
   actions: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
-  pending: { width: t.sizes.iconCircle, height: t.sizes.iconCircle, alignItems: 'center', justifyContent: 'center' },
 }));

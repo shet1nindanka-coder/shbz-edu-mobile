@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 import type { WhiteboardPresenceUpdate } from "../src/api/types";
 import { itemBounds, type Box, type StrokeData, type WhiteboardItem } from "../src/domain/whiteboard";
 import { BoardEngine } from "../src/screens/board/board-engine";
-import { BoardPointer, type BoardPointerUi } from "../src/screens/board/board-pointer";
+import { BoardPointer, toolInForce, type BoardPointerUi, type BoardTool } from "../src/screens/board/board-pointer";
 import { BoardPresence } from "../src/screens/board/board-presence";
 import { BoardViewStore } from "../src/screens/board/board-view";
 import { BOARD_STATE, FakeBoardApi, ManualClock } from "./board-support";
@@ -61,6 +61,31 @@ function setup(ui: Partial<BoardPointerUi> = {}, role: "leader" | "student" = "s
   });
   return { clock, engine, presence, view, pointer, sent, selected, areas };
 }
+
+describe("the tool that is lit", () => {
+  it("is the hand on a board that may not be drawn on: a finger moves the sheet there, whatever was chosen", () => {
+    const locked = { submit: true, draw: false };
+    for (const chosen of ["pen", "highlighter", "eraser", "shape"] as const) {
+      assert.equal(toolInForce(chosen, locked), "hand");
+      assert.equal(toolInForce(chosen, { submit: true, draw: true }), chosen, "and it comes back with the drawing");
+      // What the finger does there: the sheet goes with it, nothing is drawn.
+      const { engine, pointer, view } = setup({ tool: chosen }, "student", true);
+      const before = view.view.x;
+      pointer.down(1, 100, 100, "touch");
+      pointer.move(1, 140, 100, "touch");
+      assert.equal(view.view.x - before, 40);
+      pointer.end(1, false);
+      assert.equal(engine.items.size, 3);
+    }
+    for (const chosen of ["select", "hand", "laser", "submit"] as const) assert.equal(toolInForce(chosen, locked), chosen);
+  });
+
+  it("is the pen again when the lesson has stopped taking solutions", () => {
+    const over = (draw: boolean): BoardTool => toolInForce("submit", { submit: false, draw });
+    assert.equal(over(true), "pen");
+    assert.equal(over(false), "hand");
+  });
+});
 
 describe("the selection rectangle", () => {
   it("outlines what it takes at most once per frame and selects exactly that on release", async () => {

@@ -20,6 +20,7 @@ import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { EmptyState, IconButton, ListRow, LoadingState, Notice, Panel, Panels } from '@/ui';
 
+import { unbrokenFacts } from '../facts-line';
 import { useLatched } from '../students/use-latched';
 import { usePanelRow } from '../students/use-panel-row';
 import { useNoticeScroll } from '../students/use-notice-scroll';
@@ -202,6 +203,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   const lessonModeButton = showLessonMode ? (
     <IconButton
       icon={lessonMode ? 'eye' : 'eyeOff'}
+      variant="glass"
       accessibilityLabel={lessonMode ? t.showDiagnostics : t.hideDiagnostics}
       active={lessonMode}
       onPress={() => setLessonMode((value) => !value)}
@@ -320,9 +322,12 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
                   <ListRow
                     key={row.key}
                     title={summary.title}
-                    titleLines={2}
-                    subtitle={summary.caption}
-                    // The countdown at its end is the attention fact: it wraps instead of being cut.
+                    // The topic ends the title and tells one homework from another: in the narrow list of an upright iPad it
+                    // takes a third line rather than lose its last word.
+                    titleLines={3}
+                    // The countdown at its end is the attention fact: it wraps instead of being cut, and as a whole —
+                    // no lonely «дня» in the narrow list of an upright iPad.
+                    subtitle={unbrokenFacts(summary.caption)}
                     subtitleLines={2}
                     subtitleTone={summary.attention ? 'attention' : 'muted'}
                     right={<HomeworkFact waiting={summary.waiting} done={summary.done} />}

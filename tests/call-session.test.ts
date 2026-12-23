@@ -9,17 +9,17 @@ import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import type { LessonCallPage } from "../src/api/types";
 import { CALL_ABANDON_MS, createCallSession, withoutViewer } from "../src/services/call/call-session";
 import { CALL_RESUME_WINDOW_MS, RESUMABLE_CALL_KEY, resumableCall, type CallLesson } from "../src/services/call/call-storage";
-import type { CallEnd, CallEngine, CallSnapshot, CallStatus } from "../src/services/call/types";
+import type { CallEnd, CallEngine, CallProblem, CallSnapshot, CallStatus } from "../src/services/call/types";
 
 const NOW = Date.parse("2026-12-16T14:30:00.000Z");
 const MATH: CallLesson = { lessonId: "les_live", title: "Математика, среда 18:00", role: "student" };
 const OTHER: CallLesson = { lessonId: "les_other", title: "Геометрия", role: "leader" };
 
-type FakeEngine = CallEngine & { log: string[]; to(status: CallStatus, ended?: CallEnd): void };
+type FakeEngine = CallEngine & { log: string[]; to(status: CallStatus, ended?: CallEnd | null, problem?: CallProblem | null): void };
 
 function fakeEngine(lessonId: string): FakeEngine {
   const log: string[] = [];
-  let snapshot = { status: "preview", ended: null } as CallSnapshot;
+  let snapshot = { status: "preview", ended: null, problem: null } as CallSnapshot;
   let listener: () => void = () => undefined;
   const engine = {
     lessonId,
@@ -35,8 +35,8 @@ function fakeEngine(lessonId: string): FakeEngine {
     join: async (options?: { takeover?: boolean }) => void log.push(options?.takeover ? "join takeover" : "join"),
     dispose: () => void log.push("dispose"),
     setForeground: (foreground: boolean) => void log.push(foreground ? "foreground" : "background"),
-    to(status: CallStatus, ended: CallEnd | null = null) {
-      snapshot = { ...snapshot, status, ended };
+    to(status: CallStatus, ended: CallEnd | null = null, problem: CallProblem | null = null) {
+      snapshot = { ...snapshot, status, ended, problem };
       listener();
     },
   };
@@ -169,6 +169,48 @@ describe("the check whose page was left", () => {
     session.open(MATH);
     engines[1]?.to("connected");
     engines[1]?.to("ended", "left");
+    mock.timers.tick(CALL_ABANDON_MS);
+    assert.equal(session.getState().call, null);
+  });
+
+  it("the way back that has failed in the window stays there with its reason, until its page has said it", () => {
+    const network: CallProblem = { kind: "network" };
+    const { session, engines } = setUp();
+    session.setStage(MATH.lessonId);
+    session.open(MATH);
+    engines[0]?.to("connected");
+    session.setStage(null);
+    engines[0]?.to("ended", "lost");
+    engines[0]?.to("connecting");
+    engines[0]?.to("preview", null, network);
+    mock.timers.tick(CALL_ABANDON_MS * 5);
+    assert.ok(session.getState().call, "the window tells why");
+    // Its page: «Повторить». Left without an entry, it is a check like any other.
+    session.setStage(MATH.lessonId);
+    mock.timers.tick(CALL_ABANDON_MS * 5);
+    assert.ok(session.getState().call);
+    session.setStage(null);
+    mock.timers.tick(CALL_ABANDON_MS);
+    assert.equal(session.getState().call, null);
+  });
+
+  it("the same for a call that was joined at once and minimised on the way in; a failure of the check itself is closed", () => {
+    const network: CallProblem = { kind: "network" };
+    const { session, engines } = setUp();
+    session.open(MATH, { joinNow: true });
+    session.setStage(MATH.lessonId);
+    engines[0]?.to("connecting");
+    session.setStage(null);
+    engines[0]?.to("preview", null, network);
+    mock.timers.tick(CALL_ABANDON_MS * 5);
+    assert.ok(session.getState().call);
+
+    session.close();
+    session.setStage(MATH.lessonId);
+    session.open(MATH);
+    engines[1]?.to("connecting");
+    session.setStage(null);
+    engines[1]?.to("preview", null, network);
     mock.timers.tick(CALL_ABANDON_MS);
     assert.equal(session.getState().call, null);
   });

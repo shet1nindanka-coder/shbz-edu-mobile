@@ -235,7 +235,7 @@ export function DraftForm({ form, header, top }: DraftFormProps) {
 
 const useStyles = makeStyles((t) => ({
   fields: { gap: t.space.lg },
-  field: { gap: t.space.xs },
+  field: { gap: t.space.xxs },
   minutes: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   budget: { flex: 1, minWidth: 0 },
   section: { gap: t.space.xs },

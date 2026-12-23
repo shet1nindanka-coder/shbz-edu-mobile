@@ -86,16 +86,15 @@ export function OpenLessonForm({ header }: OpenLessonFormProps) {
   };
 
   const who = (
-    <View style={styles.group}>
+    // One distance between everything of the form: the seats and the leader stood closer to each other than the other fields.
+    <View style={styles.fields}>
       <Hint>
         <Text variant="small" color="textMuted">
           {dict.planner.lessonNew.kinds.openHint}
         </Text>
       </Hint>
-      <View style={styles.group}>
-        <Text variant="label" color="textMuted">
-          {t.capacityLabel}
-        </Text>
+      <View style={styles.field}>
+        <Text variant="label">{t.capacityLabel}</Text>
         <CountStepper
           value={capacity}
           min={CAPACITY_MIN}
@@ -171,6 +170,7 @@ export function OpenLessonForm({ header }: OpenLessonFormProps) {
 
 const useStyles = makeStyles((t) => ({
   fields: { gap: t.space.lg },
-  group: { gap: t.space.sm },
+  // A named control stands under its label as in the fields next to it (`FieldShell`).
+  field: { gap: t.space.xxs },
   actions: { gap: t.space.xs },
 }));

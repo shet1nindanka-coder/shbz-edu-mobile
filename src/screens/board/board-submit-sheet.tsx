@@ -46,6 +46,7 @@ export function BoardSubmitSheet({ choice, busy, onPick, onClose }: BoardSubmitS
               right={busy && picked === item.id ? <Spinner size={20} /> : undefined}
               disabled={busy}
               divider={index < shown.length - 1}
+              inset={0}
               onPress={() => {
                 setPicked(item.id);
                 onPick(item.id);

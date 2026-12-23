@@ -356,17 +356,18 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
   const openHandout = () => handout.open(handoutInfo);
   const actions = useLessonBoardActions(lesson, controller, { handout, openHandout, onFinish: () => setConfirming('finish') });
   const stateAction = lessonStateAction(lesson, now);
-  // The PDFs are inactive while nobody has a number, and say why (owner 18.12.2026).
+  // The PDFs are inactive while nobody has a number, and say why (owner 18.12.2026). Every PDF has the same mark here as
+  // on the student card and in a homework: a check would read as an option that is switched on.
   const noNumbers = participants.every((participant) => participant.items.length === 0);
   const pdf = { disabled: noNumbers || handout.wait.waiting, reason: noNumbers ? t.pdfNoNumbers : undefined };
   const primaryName = lesson.manage.primaryName;
 
   // Everything rare, delete last (owner 22.12.2026). What the lesson's own button already does is not repeated.
   const menuActions: SheetAction[] = [
-    ...(stateAction === 'handout' ? [] : [{ key: 'handout', label: t.downloadPdf, icon: 'download' as const, ...pdf, onPress: openHandout }]),
-    { key: 'answers', label: t.answersPdf, icon: 'check', ...pdf, onPress: () => handout.open({ ...handoutInfo, answers: true }) },
+    ...(stateAction === 'handout' ? [] : [{ key: 'handout', label: t.downloadPdf, icon: 'fileDown' as const, ...pdf, onPress: openHandout }]),
+    { key: 'answers', label: t.answersPdf, icon: 'fileDown', ...pdf, onPress: () => handout.open({ ...handoutInfo, answers: true }) },
     ...(lesson.boardPdfUntil
-      ? [{ key: 'board-pdf', label: dict.whiteboard.pdf, icon: 'pen' as const, onPress: () => navigation.open({ screen: 'board.pdf', lessonId: lesson.id }) }]
+      ? [{ key: 'board-pdf', label: dict.whiteboard.pdf, icon: 'fileDown' as const, onPress: () => navigation.open({ screen: 'board.pdf', lessonId: lesson.id }) }]
       : []),
     ...(stateAction === 'homework'
       ? []
@@ -432,7 +433,7 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
           title={keepTimes(lesson.title)}
           subtitle={theme.tablet ? undefined : leaders}
           backTitle={m.shell.tabs.lessons}
-          right={<MoreButton label={t.manage.more} onPress={() => setMenuOpen(true)} testID="lesson-board-menu" />}
+          right={<MoreButton variant="glass" label={t.manage.more} onPress={() => setMenuOpen(true)} testID="lesson-board-menu" />}
           aside={actions.header ?? undefined}
           testID="lesson-board-app-bar"
         />
@@ -560,6 +561,8 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
           item={review.item}
           studentName={review.participant.studentName}
           results={resultBarOf(review.participant, review.item)}
+          error={controller.itemErrors[review.item.id]}
+          announceError={sheetMode}
           onOpenPhoto={(index) => openPhotos(review.item, index)}
           onClose={() => setReviewFor(null)}
           onClosed={reopenSheet}

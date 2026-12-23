@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isApiError, useApi, type BoardView } from '@/api';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { formatInZone } from '@/domain/dates';
+import { zonedDayKey } from '@/domain/time-zone';
 import type { WhiteboardItem, WhiteboardState } from '@/domain/whiteboard';
 import { format, useI18n } from '@/i18n';
 import { useHintsEnabled } from '@/providers';
@@ -68,7 +69,7 @@ function LoadingSheet() {
 
 export function BoardScreen({ lessonId, onBack }: BoardScreenProps) {
   const api = useApi();
-  const { dict, locale, zone } = useI18n();
+  const { dict, locale, m, zone } = useI18n();
   const hints = useHintsEnabled();
   const t = dict.whiteboard;
 
@@ -120,7 +121,7 @@ export function BoardScreen({ lessonId, onBack }: BoardScreenProps) {
     }
     if (isLoadFailed(query)) {
       return (
-        <Screen header={<DetailAppBar title={t.back} backTitle={t.back} onBack={onBack} />} testID="board-error">
+        <Screen header={<DetailAppBar title={t.open} backTitle={t.back} onBack={onBack} />} testID="board-error">
           <LoadFailure query={query} />
         </Screen>
       );
@@ -128,17 +129,19 @@ export function BoardScreen({ lessonId, onBack }: BoardScreenProps) {
     return <LoadingSheet />;
   }
 
-  // Not open: when it opens, that it has closed, or that the lesson has no time yet.
-  const time = formatInZone(data.opensAt, 'time', locale, zone) ?? '';
+  // Not open: when it opens, that it has closed, or that the lesson has no time yet. The moment is what the page is about, so
+  // it is never a hint (96 R22) and names its day unless that is today.
+  const today = data.opensAt !== null && zonedDayKey(data.opensAt, zone) === zonedDayKey(data.serverNow, zone);
+  const time = formatInZone(data.opensAt, today ? 'time' : 'dayMonthTime', locale, zone) ?? '';
   const state =
     data.phase === 'upcoming'
-      ? { title: t.upcomingTitle, hint: format(t.upcoming, { time }) }
+      ? { title: t.upcomingTitle, hint: format(today ? (hints ? t.upcoming : m.board.opens.today) : m.board.opens.later, { time }) }
       : data.phase === 'closed'
-        ? { title: t.closedTitle, hint: t.closed }
-        : { title: t.unscheduledTitle, hint: t.unscheduled };
+        ? { title: t.closedTitle, hint: hints ? t.closed : undefined }
+        : { title: t.unscheduledTitle, hint: hints ? t.unscheduled : undefined };
   return (
     <Screen header={<DetailAppBar title={data.title} backTitle={t.back} onBack={onBack} />} testID={`board-${data.phase}`}>
-      <EmptyState icon="pen" title={state.title} hint={hints ? state.hint : undefined} />
+      <EmptyState icon="pen" title={state.title} hint={state.hint} />
     </Screen>
   );
 }

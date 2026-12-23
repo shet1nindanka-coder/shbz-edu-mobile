@@ -456,9 +456,14 @@ export function useLessonBoard(lessonId: string) {
         const previous = context.previous;
         patchBoard((current) => patchBoardItem(current, input.participantId, input.itemId, previous));
       }
-      // The error sits in the row of the number, not at the top of the board; the board is re-read.
-      setItemErrors((current) => ({ ...current, [input.itemId]: errorText(error, t.saveResultFailed) }));
-      void refetchBoard();
+      // The error sits with the number, not at the top of the board; the board is re-read.
+      const text = errorText(error, t.saveResultFailed);
+      setItemErrors((current) => ({ ...current, [input.itemId]: text }));
+      void refetchBoard().then((read) => {
+        // A number another leader has taken out leaves the board, and what was said next to it leaves with it.
+        const gone = read.data !== undefined && !read.data.participants.some((participant) => participant.items.some((item) => item.id === input.itemId));
+        if (gone) setNotice({ tone: 'error', text });
+      });
     },
     onSettled: (_result, _error, input) => setSavingItemIds((current) => current.filter((id) => id !== input.itemId)),
   });

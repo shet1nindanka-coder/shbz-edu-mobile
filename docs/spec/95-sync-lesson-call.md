@@ -500,6 +500,9 @@ system camera also sends the app to the background: both rules count, the camera
 - Back to `active` → `setForeground(true)` once `useOverlayCovered()` is false (the biometric lock was passed) → the
   camera returns if it was wanted, not lent, and its last problem is not `denied` / `missing` / `unsupported` ([CODE]
   `recoverDevices`; the site's 1.2 s wait for a self-reviving browser track is not needed).
+- **Nothing opens behind the lock**: a cold start by a call link draws the page under the lock cover, and it waits with
+  `open()` until `useOverlayCovered()` is false — the camera, the question for it and the entry into a call the app was
+  closed in come after the unlock.
 - `useKeepScreenAwake(live && appActive)` in the call host ([CODE] `keepAwake`). It covers the lesson tab's own lock
   while the call runs over other screens.
 - Sign-out or a change of user → the call is closed ([CODE] provider, `/login`).
@@ -854,7 +857,8 @@ export function useLessonCall(): LessonCallValue;
 ```
 
 - [CODE] kept: opening a call for another lesson disposes the previous one; leaving the page without having joined
-  closes the preview after 800 ms (a camera must not stay on); `resumable` is stored while live under `shbz-call` with
+  closes the preview after 800 ms (a camera must not stay on; a way back that has failed in the window is not a preview,
+  §3.9.4); `resumable` is stored while live under `shbz-call` with
   the user id and dropped after 20 min, on end, on sign-out. The site forgets it with the tab; the app stores it in
   AsyncStorage because the OS kills apps.
 - **Resume chip** ([CODE] `ResumeChip`): when `resumable` and no call and the call page is not in front — a glass
@@ -969,8 +973,10 @@ export function callLayout(input: {
   pinned, or more than one other tile; pinned = filled), `zoomIn`, `zoomOut` (disabled at 1×), `reset` only when
   zoomed. The visible «+» and «−» stay: [CODE] 03d26ac, not everyone finds the pinch.
 - **Zoom** (`ZoomableVideo`): pinch around the fingers, drag when zoomed, double tap 2.5× / back; up to 6×, never past
-  the edge (`zoomView`, `clampView`); rotation by 90°, fitted whole (`rotatedBox`). Kept per participant and angle in
-  `engine.views`, so the page, the board and the window show the same place of the notebook.
+  the edge (`zoomView`, `clampView`). A hand never stands still: the place of the notebook between the fingers goes with
+  them, and with one finger lifted the other one drags on without a jump (`src/domain/pinch-zoom.ts`). Rotation by 90°, fitted
+  whole (`rotatedBox`). Kept per participant and angle in `engine.views`, so the page, the board and the window show the
+  same place of the notebook.
 - **A lying picture on an upright phone [DECISION] here:** the phone stays upright (owner's rule), there is no
   landscape layout. A landscape picture is shown whole across the width; to use the whole screen the user presses
   «Повернуть» and turns the phone: the picture then lies along the long side, the controls stay in place. That is the
@@ -1016,7 +1022,7 @@ before the call (that call is closed instead).
 │                   │      ╰───────────────────────╯    │      notebook, zoomed      │
 │      video        │                                   │(rot)(pin)           ┌─────┐│
 │             ┌────┐│                                   │⌟                    │ own ││
-│⌟            │own ││                                   │ [strip: 84 × 47 each]      │
+│⌟            │own ││                                   │ [strip: 82 × 46 each]      │
 │             └────┘│                                   │   (mic)(flip)(cam)(x)      │
 │(mic)(flip)(cam)(x)│                                   └────────────────────────────┘
 └───────────────────┘
@@ -1045,12 +1051,17 @@ before the call (that call is closed instead).
   writes on the board. On a tablet two 36 chips: rotate, unpin.
 - **Buttons**: microphone, flip, camera, leave — 44 each: 4·44 + 3·2 + 2·8 = 198 ≤ 200.
 - **Collapsed** (`floating.collapse`): one glass capsule 44 high — dot, name (up to 96), microphone, `expand`. It asks
-  for no video (`quality: off`, [CODE]). Leaving is one tap further, on purpose **[DECISION] here**.
+  for no video (`quality: off`, [CODE]). Leaving is one tap further, on purpose **[DECISION] here**. Its name changes with
+  every speaker: the capsule holds on to its side of the screen and only becomes longer or shorter at the other end; what
+  is in it is never scaled.
 - **Messages** in the window: notice / alone / reconnecting / connecting over the picture; device problems — title and
   «Повторить» without the advice; an ended call — text and buttons (§3.9.4), width ≥ 280.
 - **It never hides content for good** ([CODE] 38fa509): while the window is open and not collapsed, `Screen` gets
-  `window height + 8` of extra bottom room (`setFloatingInset` next to `useDockInset`, `src/ui/dock-inset.tsx`), not
-  on the board.
+  `window height + 8` of extra bottom room (`setFloatingInset` next to `useDockInset`, `src/ui/dock-inset.tsx`).
+  **[DECISION] here**, three places get none, and there the window is dragged aside or folded into the capsule: the
+  board; a tablet page of panels (`scroll={false}` — the panels run down to the dock, and the room taken from them would
+  leave half of the screen empty, design doc §1.7); a pinned footer (lifted above the window it would leave a phone no
+  room for the page).
 - **Glass**: the window body is a dark card (video); glass are the collapsed capsule, the chips and the button bar.
   Two glasses are never nested.
 - The window eats its touches: nothing reaches the whiteboard under it ([CODE] `stopPropagation`).
@@ -1071,6 +1082,7 @@ Owner: «при сбое — понятные подсказки». These texts 
 | `refused` | same | the server's words (full, closed, removed …) | — |
 | `elsewhere` | same | `problems.elsewhere` | **primary** `ended.moveHere` = `join({ takeover: true })` |
 | own link weak, 7 s | bottom card, with ✕ | `weakOwnHint` | ✕ until it recovers |
+| the way back has failed while the call stands in its window | window, then the page | the title of the problem, or the server's words | pressed in the window → the call page opens with the advice and the main button; minimised on the way in → the window stays, with `retry` for `network` / `server`; ✕ closes the call |
 | `ended: moved` | full page / window | `ended.moved` | primary `moveHere` · ✕ |
 | `ended: lost` | same | `ended.lost` + `help.lost` | primary `rejoin` · ✕ |
 | `ended: removed` | same | `ended.removed` | ✕; the page then follows `blocked` |
@@ -1105,7 +1117,7 @@ while the screen is live and the phase is open ([CODE] `POLL_MS`; not while clos
 | `call === null`, `unscheduled`, `closed` (and no live call here), ended `finished` | none |
 | `upcoming`, opens today | disabled, `format(opensAt, { time })` «Видеозвонок с 17:25»; spoken: `upcomingToday` |
 | `upcoming`, another day | none — **[DECISION] here** (the site shows a dead «Видеозвонок» with a tooltip; a phone has no tooltip, and the button would say nothing) |
-| `open` | `title` + the number of people inside; spoken: `inside {names}` / `empty` |
+| `open` | `title` + the number of people inside; spoken: `inside {names}` / `empty`. A call that ended here as `finished`, `denied` or `left` is closed by the press: its page starts with the check, not with the card of that end |
 | `open`, resumable or ended `lost` here | `rejoin` — joins at once |
 | `open`, `blocked` | enabled; the page explains (**[DECISION] here**: the site disables it and explains below) |
 | live here | mint dot + `inCall`; press = expand |
@@ -1278,6 +1290,7 @@ Screen logic:
 - `tests/call-layout.test.ts`: `callLayout` for 390 × 844, 360 × 640, 820 × 1180, 1180 × 820 in every mode with 1, 2,
   5 and 12 people: nothing outside the safe area, nothing under the bar, no overlaps except the corner tile, the own
   rectangle always present, the five-button bar ≤ width − 32.
+- `tests/call-zoom.test.ts`: the place between the fingers goes with them, one stop at the edge, two fingers → one → two.
 - `tests/call-window.test.ts`: snap, the dock / keyboard / board areas, height caps, portrait and landscape,
   remembered place after a rotation.
 - `tests/lesson-call-button.test.ts`: the table of §3.10.1.

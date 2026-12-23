@@ -566,8 +566,12 @@ No ScreenId is added or removed.
 - `ActionSheet` (`@/components/action-sheet`): a hairline above the first `danger` row (the site's
   `ActionMenuSeparator`). `IconButton`: `loading` (a spinner in place of the glyph, disabled) for a busy «⋯».
 - «⋯» of a student, a lesson and a summary: a11y `dict.common.moreActionsFor`; `m.teacher.students.actionsFor` goes.
-- The homework head: one row `HomeworkStats` / under it «Изменить с ИИ» … «⋯» (`marginLeft: 'auto'`); without the AI
-  button «⋯» joins the row of the status boxes, at its right edge.
+- The homework head: one row `HomeworkStats` with the progress bar right under it / then «Изменить с ИИ» … «⋯»
+  (`marginLeft: 'auto'`), both 44 high; without the AI button «⋯» joins the row of the status boxes, at its right edge.
+- «Ученики» on a tablet is laid out as its twin page «Звонки»: the toolbar and the states of the list (loading, empty,
+  failed) inside the left panel, 3 : 2; the summary's «Открыть» and «⋯» (the login, a password reset) in the footer of the
+  right one. While the list loads the right panel is a skeleton, and a search that finds nobody leaves the student who was
+  there: neither the header nor the field moves.
 - «Занятия» tab: phone — compose card, current lessons, `DisclosureRow` with `pastLessons`, then the past cards; the
   list stays one FlashList (rows `lesson` / `pastToggle`). Tablet — the same inside the left panel; the right one shows
   the picked lesson, else the first current one. **[DECISION]** made here: with no current lessons a tablet opens the

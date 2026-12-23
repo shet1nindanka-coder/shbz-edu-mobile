@@ -61,8 +61,7 @@ export function SheetActionRow({ label, icon, tone = 'default', disabled = false
 /** The site's `ActionMenuSeparator`: «Удалить» never stands right next to «Скачать PDF». */
 export function SheetActionSeparator() {
   const styles = useStyles();
-  const theme = useTheme();
-  return <Divider inset={theme.space.md} style={styles.separator} />;
+  return <Divider style={styles.separator} />;
 }
 
 const useStyles = makeStyles((t) => ({
@@ -71,7 +70,9 @@ const useStyles = makeStyles((t) => ({
     flexDirection: 'row',
     alignItems: 'center',
     gap: t.space.md,
+    // The icon stands under the title of the sheet; only the fill of a pressed row goes past it.
     paddingHorizontal: t.space.md,
+    marginHorizontal: -t.space.md,
     borderRadius: t.radii.md,
   },
   rowWithReason: { paddingVertical: t.space.sm },

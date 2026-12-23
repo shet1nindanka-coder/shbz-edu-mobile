@@ -108,6 +108,14 @@ describe("the shape of the picture", () => {
     assert.equal(callShape("end", "connecting"), "stage");
     assert.equal(callShape("stage", "preview", true), "setup");
   });
+  it("coming back has failed in the window: it stays a window with the reason, and only a check that was left goes away", () => {
+    assert.equal(callShape("stage", "preview", false, true), "stage");
+    assert.equal(callShape("end", "preview", false, true), "stage");
+    assert.equal(callShape("setup", "preview", false, true), "setup");
+    assert.equal(callShape(null, "preview", false, true), "setup");
+    // Its page is in front: the check with the card and «Повторить».
+    assert.equal(callShape("stage", "preview", false, false), "setup");
+  });
 });
 
 describe("names on narrow tiles", () => {

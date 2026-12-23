@@ -125,7 +125,7 @@ export function DeleteTeacherDialog({ teacher, onClose, onDeleted, onMissing }: 
 }
 
 const useStyles = makeStyles((t) => ({
-  content: { gap: t.space.md, paddingTop: t.space.xxs, paddingBottom: t.space.md },
+  content: { gap: t.space.md, paddingTop: t.space.xxs },
   intro: { gap: t.space.sm },
   // A soft panel in the status red: what is deleted for good.
   cascade: {

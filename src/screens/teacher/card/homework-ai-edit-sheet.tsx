@@ -91,5 +91,5 @@ export function HomeworkAiEditSheet({ visible, title, state, onClose }: Homework
 }
 
 const useStyles = makeStyles((t) => ({
-  form: { gap: t.space.field, paddingBottom: t.space.md },
+  form: { gap: t.space.field },
 }));

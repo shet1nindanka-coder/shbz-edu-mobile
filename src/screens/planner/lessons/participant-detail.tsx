@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { View, useWindowDimensions } from 'react-native';
 
 import type { DerivedLessonStatus, LessonBoardItem, LessonBoardParticipant } from '@/api/types';
+import { TileGrid } from '@/components/numbers';
 import { useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { Button, EmptyState, Notice, NumberTile, Text, TextButton, accessibilityLabelOf } from '@/ui';
@@ -121,7 +122,6 @@ export function ParticipantDetail({
       // The full number and what the lesson says about it: «051004, решил».
       accessibilityLabel={accessibilityLabelOf([item.number, item.result ? resultNames[item.result] : m.common.statuses.none.label])}
       testID={`lesson-tile-${item.id}`}
-      style={styles.tile}
     />
   );
 
@@ -183,13 +183,13 @@ export function ParticipantDetail({
               {t.mainPart}
             </Text>
           ) : null}
-          {main.length > 0 ? <View style={styles.grid}>{main.map(tile)}</View> : null}
+          {main.length > 0 ? <TileGrid>{main.map(tile)}</TileGrid> : null}
           {extra.length > 0 ? (
             <>
               <Text variant="label" color="textMuted">
                 {t.extraPart}
               </Text>
-              <View style={styles.grid}>{extra.map(tile)}</View>
+              <TileGrid>{extra.map(tile)}</TileGrid>
             </>
           ) : null}
         </View>
@@ -254,9 +254,6 @@ const useStyles = makeStyles((t) => ({
   body: { gap: t.space.md },
   state: { gap: t.space.xxxs },
   parts: { gap: t.space.xs },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.xs },
-  // Three tiles in a row, as in the mockup: a six-digit number with its mark fits a third of a phone sheet.
-  tile: { flexGrow: 1, flexBasis: '30%', maxWidth: '31.5%' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm },
   shared: { flexGrow: 1 },
   attendance: { flexDirection: 'row' },

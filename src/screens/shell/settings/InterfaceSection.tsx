@@ -85,8 +85,8 @@ export function InterfaceSection() {
 
 const useStyles = makeStyles((t) => ({
   block: { gap: t.space.sm },
-  // Level with the labels of the rows above.
-  caption: { paddingHorizontal: t.space.card },
+  // On one line with the captions of the cards around it («Напоминания» right below).
+  caption: { paddingHorizontal: t.space.xxs },
   row: {
     minHeight: t.sizes.row,
     flexDirection: 'row',

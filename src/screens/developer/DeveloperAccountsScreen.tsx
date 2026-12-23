@@ -477,6 +477,7 @@ const useStyles = makeStyles((t) => ({
   // Tablet: the list is the content of the left panel, a card that runs down to the dock.
   listPanel: { flex: 3, minWidth: 0, minHeight: 0, overflow: 'hidden' },
   panelContent: { paddingBottom: t.space.lg },
-  listHeaderPanel: { paddingHorizontal: t.space.card, paddingTop: t.space.card },
+  // «Звонки» is one tap away under the same title: the toolbar and the first row stand at the same place there.
+  listHeaderPanel: { paddingHorizontal: t.space.card, paddingTop: t.space.card, paddingBottom: t.space.xs },
   bodyPanel: { paddingHorizontal: t.space.card, paddingTop: t.space.md },
 }));

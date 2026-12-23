@@ -565,7 +565,8 @@ The first segment of a path selects the resolver: `student`, `teacher` / `develo
 
 Unchanged for every role (94 §4.6). No dock on `/board/…`, `/call/…`. The floating call window stands above the dock and
 uses `useDockFrame()` (R4). While it is open and not collapsed, `Screen` gets its height + 8 of extra bottom room
-(`setFloatingInset`), except on the board.
+(`setFloatingInset`), except on the board, on a tablet page of panels (`scroll={false}`) and under a pinned footer: there
+the window is dragged aside or folded (lesson-call §3.9.3).
 
 ---
 

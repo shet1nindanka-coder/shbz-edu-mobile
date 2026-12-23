@@ -25,6 +25,7 @@ import { FieldShell } from './internal/field-shell';
 import { PressableScale } from './internal/pressable-scale';
 import { Text } from './text';
 import { TextButton } from './text-button';
+import { useTextScale } from './use-text-scale';
 
 export type DateTimeFieldLabels = {
   /** `dict.topics.widgets.datetime.clear` — «Очистить». */
@@ -135,6 +136,7 @@ export function DateTimeField({
   style,
 }: DateTimeFieldProps) {
   const styles = useStyles();
+  const { minimumFontScale } = useTextScale();
   const [open, setOpen] = useState(false);
   const dateOnly = mode === 'date';
   // The site's `futureOnly`: a lesson start has no past days or hours.
@@ -194,9 +196,12 @@ export function DateTimeField({
     >
       {compact ? <Icon name="calendar" size={12} color="kicker" /> : null}
       <Text
-        variant={compact ? 'badgeMuted' : 'smallMedium'}
+        variant={compact ? 'badgeMuted' : 'bodyMedium'}
         color={display ? 'textStrong' : 'placeholder'}
         numberOfLines={1}
+        // Two fields share a row («С» · «По»): on a small phone or in a large text a date shrinks, it never loses its year.
+        adjustsFontSizeToFit={!compact}
+        minimumFontScale={minimumFontScale}
         tabular
         style={compact ? null : styles.value}
       >
@@ -226,27 +231,25 @@ export function DateTimeField({
             {isDayInBounds(todayKey, lowerDay, upperDay) ? (
               <TextButton label={labels.today} onPress={() => onChange(withPickedToday(value, requireTime, mode, new Date(), resolveToday()))} />
             ) : null}
-            <Button label={labels.done} variant="dark" onPress={done} />
+            <Button label={labels.done} onPress={done} />
           </View>
         </View>
       }
     >
-      <View style={styles.body}>
-        <DateTimePickerBody
-          value={value}
-          today={resolveToday}
-          onChange={change}
-          locale={locale}
-          dateLabel={labels.date}
-          timeLabel={labels.time}
-          okLabel={labels.ok}
-          cancelLabel={labels.cancel}
-          requireTime={futureOnly}
-          mode={mode}
-          minDay={lowerDay}
-          maxDay={upperDay}
-        />
-      </View>
+      <DateTimePickerBody
+        value={value}
+        today={resolveToday}
+        onChange={change}
+        locale={locale}
+        dateLabel={labels.date}
+        timeLabel={labels.time}
+        okLabel={labels.ok}
+        cancelLabel={labels.cancel}
+        requireTime={futureOnly}
+        mode={mode}
+        minDay={lowerDay}
+        maxDay={upperDay}
+      />
     </BottomSheet>
   );
 
@@ -283,9 +286,10 @@ const useStyles = makeStyles((t) => ({
     height: t.sizes.dateTrigger,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: t.space.sm,
+    gap: t.space.xxs,
     alignSelf: 'stretch',
-    paddingHorizontal: 16,
+    // The left edge and the text size of `TextField` and `Select`: fields of a form stand under one another.
+    paddingHorizontal: t.space.md,
     borderRadius: t.radii.md,
     borderWidth: t.borders.interactive,
     borderColor: t.colors.inputBorder,
@@ -306,7 +310,6 @@ const useStyles = makeStyles((t) => ({
   },
   compactOpen: { borderColor: t.colors.inputBorderFocus, boxShadow: `0 0 0 3px ${t.colors.inputRing}` },
   value: { flex: 1, minWidth: 0 },
-  body: { paddingBottom: t.space.md },
   footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md },
   footerRight: { flexDirection: 'row', alignItems: 'center', gap: t.space.lg },
   disabled: { opacity: 0.55 },

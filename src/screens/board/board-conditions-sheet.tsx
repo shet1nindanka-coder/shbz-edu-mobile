@@ -67,7 +67,11 @@ export function BoardConditionsSheet({ visible, conditions, onClose, onPutText, 
           <View style={styles.groups}>
             {groups.map((group) => (
               <View key={group.studentName} style={styles.group}>
-                {groups.length > 1 ? <Text variant="kicker">{group.studentName}</Text> : null}
+                {groups.length > 1 ? (
+                  <Text variant="kicker" color="textMuted" accessibilityRole="header">
+                    {group.studentName}
+                  </Text>
+                ) : null}
                 {group.items.map((item, index) => {
                   const actions = actionsOf(item);
                   return (
@@ -78,6 +82,7 @@ export function BoardConditionsSheet({ visible, conditions, onClose, onPutText, 
                       disabled={actions.length === 0}
                       chevron={actions.length > 0}
                       divider={index < group.items.length - 1}
+                      inset={0}
                       onPress={actions.length > 0 ? () => setChoosing(item) : undefined}
                     />
                   );

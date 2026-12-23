@@ -37,7 +37,7 @@ export function StatBox({ caption, value, valueSuffix, hint, accessibilityLabel,
       style={[styles.box, style]}
       testID={testID}
     >
-      <Text variant="small" color="textMuted" numberOfLines={2}>
+      <Text variant="small" color="textMuted" numberOfLines={2} style={hint || children ? null : styles.caption}>
         {caption}
       </Text>
       <Text variant={compact ? 'cardTitle' : 'metric'} color={attention ? 'redText' : 'textStrong'} tabular numberOfLines={1}>
@@ -60,4 +60,6 @@ export function StatBox({ caption, value, valueSuffix, hint, accessibilityLabel,
 
 const useStyles = makeStyles((t) => ({
   box: { gap: t.space.xs },
+  // Two boxes side by side, one caption in two lines: the figures still stand on one line.
+  caption: { flexGrow: 1 },
 }));

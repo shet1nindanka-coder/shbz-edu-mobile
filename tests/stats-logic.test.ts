@@ -342,10 +342,11 @@ describe("statistics: AI and the bank", () => {
 
   const shares = "С условием {conditionPercent} %, с ответом {answerPercent} %";
 
-  it("runs with their cost, the failures as a line, the site's sentence spoken", () => {
+  it("the runs are the figure, their cost and the failures a line of their own, the site's sentence spoken", () => {
     const view = plain(footerView(data({}), ru, "ru", shares));
     assert.equal(view.runs, 16);
-    assert.equal(view.aiLine, "3 сбоя");
+    // Not in one line with the runs: «16 59,90 ₽» read as one amount.
+    assert.equal(view.aiLine, "59,90 ₽ · 3 сбоя");
     assert.match(view.aiSentence, /^ИИ за месяц: 16 запусков, .*₽, 3 сбоя$/);
     assert.equal(view.bankSentence, "Банк: 87 номеров, с условием 92 %, с ответом 97 %.");
     // The box already says how many: the line does not repeat it.
@@ -353,11 +354,13 @@ describe("statistics: AI and the bank", () => {
   });
 
   it("no runs is a zero; a spend that is not kept any more is said, never «не вызывался»", () => {
+    const flawless = plain(footerView(data({ ai: { entries: [], totalRuns: 25, totalCostRub: 100 } }), ru, "ru", shares));
+    assert.equal(flawless.aiLine, "100 ₽");
     const none = footerView(data({ ai: { entries: [], totalRuns: 0, totalCostRub: 0 } }), ru, "ru", shares);
-    assert.deepEqual([none.runs, none.cost, none.aiLine], [0, null, null]);
+    assert.deepEqual([none.runs, none.aiLine], [0, null]);
     assert.equal(none.aiSentence, "ИИ за месяц не вызывался.");
     const expired = footerView(data({ ai: { entries: [], totalRuns: 0, totalCostRub: 0 }, aiExpiredDays: 90 }), ru, "ru", shares);
-    assert.deepEqual([expired.runs, expired.cost], [null, null]);
+    assert.equal(expired.runs, null);
     assert.equal(expired.aiLine, "Расход ИИ старше 90 дней не хранится.");
   });
 });

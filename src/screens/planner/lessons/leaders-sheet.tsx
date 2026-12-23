@@ -56,6 +56,7 @@ export function LeadersSheet({ visible, control, saving, error, onClose, onClose
               return (
                 <ListRow
                   key={leader.id}
+                  inset={0}
                   title={leader.name}
                   subtitleNode={
                     primary || developer ? (

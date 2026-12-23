@@ -1,6 +1,6 @@
-// What a list that comes in portions («Ученики», «Звонки») shows while it is asked for more, for something else, or
-// when the answer did not arrive. No React — unit-tested in tests/teacher-list-state.test.ts; the hook is
-// `use-list-page.ts`.
+// What a list that comes in portions («Ученики», «Звонки», «Занятия», the developer's «Расписание») shows while it is
+// asked for more, for something else, or when the answer did not arrive. No React — unit-tested in
+// tests/list-portions.test.ts; the hook is `use-list-page.ts`.
 
 /** The part of a query result this file reads (TanStack Query with `placeholderData: keepPreviousData`). */
 export type ListPageQuery<T> = {

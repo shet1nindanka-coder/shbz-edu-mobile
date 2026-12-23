@@ -9,6 +9,7 @@ import { mskDate } from "@/domain/moscow-time";
 import { fixedOffsetZone } from "@/domain/time-zone";
 import { rowDateTime, rowDay } from "@/screens/planner/shared/row-date";
 import {
+  aheadTotal,
   groupLessons,
   hasOnlyPast,
   hasScheduleAdvanced,
@@ -18,6 +19,7 @@ import {
   lessonDateOf,
   lessonListQuery,
   lessonTimeCaption,
+  nextOnlyPast,
   pastPortion,
 } from "@/screens/planner/lessons/lessons-list-logic";
 import { checkedMemberIds } from "@/screens/planner/lessons/new-lesson-logic";
@@ -185,4 +187,36 @@ test("the past lessons are asked for only when their section is open (owner 23.1
   const now = groupLessons([lesson({ id: "today", startsAt: at(16, 15) })], NOW, MSK);
   assert.equal(hasOnlyPast(now, 4), false);
   assert.equal(hasOnlyPast(groupLessons([lesson({ id: "past", status: "FINISHED", startsAt: at(2, 15) })], NOW, MSK), 4), true);
+});
+
+test("a lesson that runs over midnight heads «Ближайшие» and is counted there", () => {
+  // 00:15 on the 17th: the lesson of 23:30 still runs.
+  const night = Date.parse(at(17, 0, 15));
+  const lessons = [lesson({ id: "next_week", startsAt: at(24, 16) }), lesson({ id: "running", status: "ACTIVE", startsAt: at(16, 23, 30), durationMinutes: 90 })];
+  const sections = groupLessons(lessons, night, MSK);
+  assert.deepEqual(sections.map((section) => [section.key, section.lessons.map((item) => item.id)]), [["upcoming", ["running", "next_week"]]]);
+  // The total of the answer counts from tomorrow on.
+  assert.equal(aheadTotal(sections[0]!.lessons, 1, night, MSK), 2);
+  assert.equal(aheadTotal(sections[0]!.lessons, 40, night, MSK), 41);
+  assert.equal(aheadTotal([lesson({ id: "tomorrow", startsAt: at(18, 10) })], 12, night, MSK), 12);
+});
+
+test("the past of a tablet opens by itself once: a running lesson among the past ones does not fold it again", () => {
+  const night = Date.parse(at(17, 0, 15));
+  const running = lesson({ id: "running", status: "ACTIVE", startsAt: at(16, 23, 30), durationMinutes: 90 });
+  // The site's server: a lesson that began before today is a past one, whether it is over or not.
+  const answers = (past: boolean) => ({ sections: groupLessons(past ? [running] : [], night, MSK), pastTotal: 1 });
+  // The renders of the screen, both answers cached: the section opens and nothing changes any more.
+  let onlyPast = false;
+  let changes = 0;
+  for (let render = 0; render < 10; render += 1) {
+    const shown = pastPortion(null, true, onlyPast);
+    const next = nextOnlyPast(onlyPast, shown === 0 ? answers(false) : null);
+    if (next !== onlyPast) changes += 1;
+    onlyPast = next;
+  }
+  assert.deepEqual([onlyPast, changes], [true, 1]);
+  // An answer without the past ones decides both ways: a lesson has been composed meanwhile.
+  assert.equal(nextOnlyPast(true, { sections: groupLessons([lesson({ id: "new", startsAt: at(18, 10) })], night, MSK), pastTotal: 1 }), false);
+  assert.equal(nextOnlyPast(false, { sections: [], pastTotal: 0 }), false);
 });

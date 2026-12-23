@@ -237,7 +237,7 @@ type Run = {
   strokes: string[];
   /** Rounds of `CYCLE` played. */
   scene: number;
-  /** The leader's card scene has been played. */
+  /** The leader's card scene has been played in this run (it may have had no card to put). */
   carded: boolean;
   /** Laser touch number (`LaserSegment.s`). */
   touch: number;
@@ -562,10 +562,18 @@ export function createBoardScript(core: MockCore, deps: { q: MockQueries; host: 
     });
   };
 
+  /**
+   * The card is laid once per board, not once per visit: a run ends with the last viewer, the board stays. Told by the
+   * board's own rows, a card taken off again included, so it holds over a restart of the app too. The cards of the
+   * fixtures (`wb_…`) are not the script's.
+   */
+  const hasOwnCard = (run: Run): boolean =>
+    store.boardItems.by("lessonId", run.lessonId).some((row) => row.kind === "TEXT" && row.authorId === run.user.id && !row.id.startsWith("wb_"));
+
   const pickScene = (run: Run): Scene => {
     const drawing = canDraw(run);
     if (drawing && liveStrokes(run).length > T.keepStrokes) return "erase";
-    if (drawing && run.role === "leader" && run.scene >= 2 && !run.carded) {
+    if (drawing && run.role === "leader" && run.scene >= 2 && !run.carded && !hasOwnCard(run)) {
       run.carded = true;
       return "card";
     }

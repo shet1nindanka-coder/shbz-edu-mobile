@@ -65,6 +65,8 @@ export type IconProps = {
   color?: ColorToken;
   /** Raw colour, for icons that sit on a status or gradient fill. Wins over `color`. */
   tint?: string;
+  /** The shape is filled, not outlined: the star of a favourite, so that it differs from an empty one not by the hue alone. */
+  filled?: boolean;
   /** Icons are decorative by default; give a label only when the icon alone carries the meaning. */
   accessibilityLabel?: string;
 };
@@ -92,7 +94,7 @@ function shapeProps(attrs: IconShape[1], color: string): Record<string, string> 
  * The app's icon primitive: a semantic name, a size and a colour token. Every icon occupies exactly
  * `size` × `size`, so a row of icons with labels (the dock) sits on one baseline.
  */
-export function Icon({ name, size = 20, color = 'textStrong', tint, accessibilityLabel }: IconProps) {
+export function Icon({ name, size = 20, color = 'textStrong', tint, filled = false, accessibilityLabel }: IconProps) {
   const theme = useTheme();
   const resolved = tint ?? theme.colors[color];
   const shapes: readonly IconShape[] = LUCIDE_ICONS[name];
@@ -105,7 +107,7 @@ export function Icon({ name, size = 20, color = 'textStrong', tint, accessibilit
       accessibilityElementsHidden={!accessibilityLabel}
       importantForAccessibility={accessibilityLabel ? 'yes' : 'no-hide-descendants'}
     >
-      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={resolved} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? resolved : 'none'} stroke={resolved} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
         {shapes.map(([tag, attrs], index) => {
           const Shape = SHAPES[tag];
           return <Shape key={index} {...shapeProps(attrs, resolved)} />;

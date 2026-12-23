@@ -122,7 +122,7 @@ function CallHistoryEntry({ entry, now, divider }: CallHistoryEntryProps) {
   const teacher = entry.teacherName;
 
   return (
-    <View style={[styles.entry, divider ? styles.entryDivider : null]} testID={`call-history-entry-${entry.id}`}>
+    <View style={[styles.entry, divider ? styles.entryDivider : styles.entryLast]} testID={`call-history-entry-${entry.id}`}>
       <View
         accessible
         accessibilityLabel={accessibilityLabelOf([historyEntryTime(entry, locale, zone), reached ? t.reached : t.noAnswer, teacher])}
@@ -157,6 +157,8 @@ const useStyles = makeStyles((t) => ({
   block: { gap: t.space.md },
   entry: { gap: t.space.xxxs, paddingVertical: t.space.md },
   entryDivider: { borderBottomWidth: t.borders.hairline, borderBottomColor: t.colors.rowBorder },
+  // The end of the list: the sheet or the panel brings its own bottom gap.
+  entryLast: { paddingBottom: 0 },
   entryHead: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
   entryName: { flex: 1, minWidth: 0 },
   // Under the head's text, not under its glyph.

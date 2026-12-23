@@ -13,7 +13,7 @@ export type FooterCardProps = {
   onJournal: () => void;
 };
 
-/** AI and the bank, the last and quietest card: two figures, the failures, how much of the bank has a condition and an answer. */
+/** AI and the bank, the last and quietest card: two figures, the cost of the AI with its failures, how much of the bank has a condition and an answer. */
 export function FooterCard({ view, onJournal }: FooterCardProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
@@ -27,7 +27,6 @@ export function FooterCard({ view, onJournal }: FooterCardProps) {
           <StatBox
             caption={m.stats.footer.aiRuns}
             value={String(view.runs)}
-            valueSuffix={view.cost ?? undefined}
             accessibilityLabel={view.aiSentence}
             style={styles.box}
             testID="stats-footer-ai"

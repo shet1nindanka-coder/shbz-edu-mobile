@@ -20,7 +20,7 @@ export type RetryWaitLineProps = {
  * Render it NEXT TO THE LOCKED CONTROL, unconditionally — not inside the error notice or the `error ? …`
  * branch: the notice can be dismissed (or cleared by reopening a sheet, switching a topic) while the lock
  * stays, and controls that never showed the error are locked too. Put the line once per locked group of
- * controls (one in a screen header for all cards of a live lesson), and keep the notice for the server's
+ * controls (a live lesson shows one card at a time: under its button), and keep the notice for the server's
  * text only, so the countdown is never shown twice.
  *
  *   const wait = useRetryWait();

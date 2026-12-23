@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { LessonCallPage } from "../src/api/types";
-import { MIN_LABEL_SCALE, callButtonFit, callGlance, callPhaseAt, lessonCallButtonState, type CallWindow } from "../src/components/lesson-call-button/logic";
+import { MIN_LABEL_SCALE, callButtonFit, callGlance, callPhaseAt, lessonCallButtonState, startsAnew, type CallWindow } from "../src/components/lesson-call-button/logic";
 import { withoutViewer } from "../src/services/call/call-session";
 
 const at = (time: string) => `2026-12-16T${time}:00.000Z`;
@@ -86,6 +86,12 @@ describe("which button", () => {
     assert.equal(removed.kind === "open" && removed.blocked, true);
     const back = state({ here: { live: false, ended: "removed" }, rechecked: true });
     assert.equal(back.kind === "open" && back.blocked, false);
+  });
+
+  it("a call that is over here does not stand in the way of the one that is open now", () => {
+    assert.deepEqual((["finished", "denied", "left"] as const).map(startsAnew), [true, true, true]);
+    // Their cards have a way in, or say why there is none; without an end there is nothing to put away.
+    assert.deepEqual((["moved", "lost", "removed", null] as const).map(startsAnew), [false, false, false, false]);
   });
 
   it("right after leaving the counter does not count the viewer", () => {

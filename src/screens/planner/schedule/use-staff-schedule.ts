@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { qk, useApi } from '@/api';
 import type { IsoDateTime, PlatformScheduleQuery, ScheduleLessonDto } from '@/api/types';
+import { useListPage } from '@/components/list-portions';
+import { refreshFailureOf } from '@/components/load-failure';
 import { LESSON_LIST_STEP, nextLessonShow } from '@/domain/lesson-list';
 import { correctedNow } from '@/domain/server-clock';
 import { zonedDayKey } from '@/domain/time-zone';
@@ -30,12 +32,17 @@ const TICK_MS = 60_000;
 /** Leafing through months asks the server after this much quiet; a tap on a day asks at once (the site's `LOAD_DELAY_MS`). */
 const LOAD_DELAY_MS = 200;
 
+/** One question to the server, whatever day, month or portion it is asked with: `useListPage` keeps the last answer to it. */
+const PLATFORM = 'platform';
+
 const NO_LESSONS: readonly ScheduleLessonDto[] = [];
 const NO_MARKS: ReadonlyMap<string, StaffDayMark> = new Map();
 
 export type StaffSchedule = {
   /** The read behind the page: its first load, failure and refresh. */
   query: ReturnType<typeof useQuery<unknown>>;
+  /** A refresh of what stands on the page failed; a part that did not come is `dayFailure` / `moreFailure`. */
+  refreshFailure: { error: unknown } | null;
   /** Something can be shown. */
   ready: boolean;
   serverNow: IsoDateTime | undefined;
@@ -46,13 +53,17 @@ export type StaffSchedule = {
   viewingToday: boolean;
   marks: ReadonlyMap<string, StaffDayMark>;
   dayLessons: readonly ScheduleLessonDto[];
-  /** The chosen day is still on its way: its panel spins and never shows the previous day's lessons. */
+  /** The chosen day is not here: its panel spins — or says why — and never shows the previous day's lessons. */
   dayLoading: boolean;
+  /** The chosen day or the marks of the shown month did not come (offline — `error: null`). The month itself stays. */
+  dayFailure: { error: unknown } | null;
   nearestKey: string | null;
   upcoming: { lessons: readonly ScheduleLessonDto[]; total: number; hidden: number };
-  /** The next portion of «Ближайшие»; absent when all of them are shown. */
+  /** The next portion of «Ближайшие»; absent when all of them are shown or asked for. */
   showMore?: () => void;
   loadingMore: boolean;
+  /** That portion did not come; the rows stay. */
+  moreFailure: { error: unknown } | null;
   /** Every lesson on the page: what the sheet reads, and whose starts and ends re-read the page. */
   all: readonly ScheduleLessonDto[] | undefined;
   selectDay: (dayKey: string) => void;
@@ -109,11 +120,15 @@ export function useStaffSchedule(role: StaffRole): StaffSchedule {
     placeholderData: keepPreviousData,
   });
   const ownData = own.data;
-  const wholeData = whole.data;
+  // An error drops the placeholder answer of TanStack: the calendar keeps the last one itself, or a day that did not load
+  // would take the month, the arrows and the way back to the previous day off the screen.
+  const portion = useListPage(whole, PLATFORM);
+  const wholeData = portion.page;
 
   const query = platform ? whole : own;
-  const serverNow = query.data?.serverNow;
-  if (serverNow !== undefined && serverNow !== clock.serverNow) setClock({ serverNow, at: query.dataUpdatedAt });
+  const serverNow = platform ? wholeData?.serverNow : ownData?.serverNow;
+  // An answer that only stands in for the next one has no arrival time.
+  if (serverNow !== undefined && query.dataUpdatedAt > 0 && serverNow !== clock.serverNow) setClock({ serverNow, at: query.dataUpdatedAt });
 
   const byDay = useMemo(() => lessonsByDay(ownData?.lessons ?? NO_LESSONS, zone), [ownData, zone]);
   const marks = useMemo(() => {
@@ -123,6 +138,10 @@ export function useStaffSchedule(role: StaffRole): StaffSchedule {
   }, [platform, byDay, role, wholeData, monthKey]);
 
   const dayLoading = platform && wholeData !== undefined && wholeData.day !== selectedKey;
+  /** The day or the marks of the month are not here; otherwise what is asked for is the next portion of the list. */
+  const calendarLoading = dayLoading || (platform && wholeData !== undefined && wholeData.month !== monthKey);
+  // While another month waits for its pause nothing of it has been asked for, so nothing of it has failed.
+  const failure = asked.month === monthKey ? portion.growFailure : null;
   const dayLessons = platform ? (wholeData && !dayLoading ? wholeData.lessons : NO_LESSONS) : (byDay.get(selectedKey) ?? NO_LESSONS);
 
   const upcoming = useMemo(() => {
@@ -146,7 +165,8 @@ export function useStaffSchedule(role: StaffRole): StaffSchedule {
 
   return {
     query,
-    ready: query.data !== undefined,
+    refreshFailure: portion.growFailure ? null : refreshFailureOf(query),
+    ready: platform ? wholeData !== undefined : ownData !== undefined,
     serverNow,
     now,
     month,
@@ -156,10 +176,12 @@ export function useStaffSchedule(role: StaffRole): StaffSchedule {
     marks,
     dayLessons,
     dayLoading,
+    dayFailure: calendarLoading ? failure : null,
     nearestKey: nearestLessonDay(marks.keys(), todayKey, firstUpcoming),
     upcoming,
     showMore: next === null ? undefined : () => setShow(next),
-    loadingMore: platform && whole.isPlaceholderData && whole.isFetching && !dayLoading && wholeData?.month === monthKey,
+    loadingMore: portion.growing && !calendarLoading,
+    moreFailure: calendarLoading ? null : failure,
     all,
     selectDay: setPickedKey,
     jumpTo: (dayKey) => {

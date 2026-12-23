@@ -279,6 +279,30 @@ describe("planner.listLessons", () => {
     assert.deepEqual([list.lessons[0]?.status, list.upcomingTotal, list.pastTotal], ["FINISHED", 0, 2]);
   });
 
+  it("keeps a lesson that runs over midnight among the current ones until it is over", async () => {
+    const olga = await signedIn(OLGA);
+    // 23:30 Moscow time for 90 minutes; an hour earlier one that is over long before midnight.
+    const evening = Date.parse("2026-11-16T20:30:00.000Z");
+    const add = (id: string, startsAt: number, durationMinutes: number) =>
+      olga.store.lessons.insert({ ...olga.store.lessons.get("les_manual")!, id, teacherId: "usr_olga", startsAt: new Date(startsAt).toISOString(), durationMinutes });
+    add("les_over_midnight", evening, 90);
+    add("les_before_it", evening - 3 * HOUR_MS, 60);
+    add("les_next_day", evening + 12 * HOUR_MS, 60);
+    const read = async (query?: LessonListQuery) => {
+      const { lessons, pastTotal } = await olga.api.planner.listLessons(query);
+      return [...lessons.map((lesson) => `${lesson.id} ${lesson.status}`), pastTotal];
+    };
+
+    olga.clock.advance(evening + 45 * MINUTE_MS - olga.ctx.now());
+    // 00:15: it runs, so it is on the home and in the list without the past ones being asked for.
+    assert.deepEqual(await read(), ["les_over_midnight ACTIVE", "les_next_day PLANNED", 1]);
+    assert.deepEqual(await read({ past: 30 }), ["les_over_midnight ACTIVE", "les_next_day PLANNED", "les_before_it FINISHED", 1]);
+
+    olga.clock.advance(2 * HOUR_MS);
+    assert.deepEqual(await read(), ["les_next_day PLANNED", 2]);
+    assert.deepEqual(await read({ past: 30 }), ["les_next_day PLANNED", "les_over_midnight FINISHED", "les_before_it FINISHED", 2]);
+  });
+
   it("does not start the timer of a seeded pending generation (only a read of the participant does)", async () => {
     const mock = await signedIn(ANNA);
     await mock.api.planner.listLessons();

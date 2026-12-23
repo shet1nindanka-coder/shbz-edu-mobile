@@ -193,9 +193,10 @@ export function StudentHomeScreen() {
   const refreshFailure = staleDataFailure([deadlines]);
   const refreshError = refreshFailure ? <RefreshError error={refreshFailure.error} testID="home-refresh-error" /> : null;
 
+  // A tablet keeps one width from the first frame: a header that jumps when the data comes is worse than a wide skeleton.
   if (isLoadFailed(deadlines) && !deadlines.data) {
     return (
-      <Screen testID="student-home-screen" header={header} refreshing={refreshing} onRefresh={refresh}>
+      <Screen testID="student-home-screen" header={header} maxWidth={theme.tablet ? 'full' : undefined} refreshing={refreshing} onRefresh={refresh}>
         {/* No «На главную» here: this is the home screen. «Попробовать снова» re-reads everything. */}
         <LoadFailure
           query={{
@@ -214,7 +215,7 @@ export function StudentHomeScreen() {
 
   if (!settled) {
     return (
-      <Screen testID="student-home-screen" header={header}>
+      <Screen testID="student-home-screen" header={header} maxWidth={theme.tablet ? 'full' : undefined}>
         <LoadingState variant="list" count={3} accessibilityLabel={m.common.a11y.loading} testID="student-home-skeleton" />
       </Screen>
     );

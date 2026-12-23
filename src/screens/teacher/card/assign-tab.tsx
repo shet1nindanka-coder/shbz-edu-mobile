@@ -206,7 +206,8 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
             {/* Always there: appearing with the first number it moved the grid under the finger (95 §2.8 item 4). */}
             <TextButton
               label={t.clearSelection}
-              tone="danger"
+              // Nothing is lost by it: red is for what destroys.
+              tone="muted"
               disabled={picked.length === 0 || issue.isPending}
               onPress={() => setSelected([])}
               testID="assign-clear"
@@ -342,18 +343,16 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
         footer={<Button label={m.common.actions.done} size="lg" onPress={() => setTitleOpen(false)} testID="assign-title-done" />}
         testID="assign-title-sheet"
       >
-        <View style={styles.sheet}>
-          {/* The sheet's title names the field; an empty title gets «ДЗ N» by itself, so nothing is asked. */}
-          <TextField
-            value={title}
-            onChangeText={setTitle}
-            accessibilityLabel={t.titlePlaceholder}
-            maxLength={ASSIGN_TITLE_MAX}
-            returnKeyType="done"
-            onSubmitEditing={() => setTitleOpen(false)}
-            testID="assign-title-input"
-          />
-        </View>
+        {/* The sheet's title names the field; an empty title gets «ДЗ N» by itself, so nothing is asked. */}
+        <TextField
+          value={title}
+          onChangeText={setTitle}
+          accessibilityLabel={t.titlePlaceholder}
+          maxLength={ASSIGN_TITLE_MAX}
+          returnKeyType="done"
+          onSubmitEditing={() => setTitleOpen(false)}
+          testID="assign-title-input"
+        />
       </BottomSheet>
     </CardScreen>
   );
@@ -373,5 +372,4 @@ const useStyles = makeStyles((t) => ({
   // Room for «Выдаем…» and «Выдать · 12» without the button changing its width.
   submitWide: { minWidth: t.sizes.row * 3 },
   grow: { flex: 1, minWidth: 0 },
-  sheet: { paddingBottom: t.space.sm },
 }));

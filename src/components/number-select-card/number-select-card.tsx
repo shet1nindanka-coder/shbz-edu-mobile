@@ -27,6 +27,11 @@ export type NumberSelectCardProps = {
    * one is not picked (the owner of the limit passes it for unpicked cards only).
    */
   disabled?: boolean;
+  /**
+   * The card is itself a soft panel (it stands inside a card, not on the page or a sheet): the statement goes straight on
+   * it. A second soft panel would be an invisible box that only shifts the text off the line of the mark.
+   */
+  soft?: boolean;
   onToggle: () => void;
   testID?: string;
 };
@@ -37,7 +42,7 @@ export type NumberSelectCardProps = {
  * The whole card toggles. One component for every place where a teacher picks numbers for a student —
  * assigning homework on the student card and composing a lesson by hand.
  */
-export function NumberSelectCard({ number, status, selected, conditionLatex, footnote, disabled, onToggle, testID }: NumberSelectCardProps) {
+export function NumberSelectCard({ number, status, selected, conditionLatex, footnote, disabled, soft = false, onToggle, testID }: NumberSelectCardProps) {
   const styles = useStyles();
   const { dict } = useI18n();
   const name = format(dict.topics.widgets.numberSelectAria, { number });
@@ -71,7 +76,7 @@ export function NumberSelectCard({ number, status, selected, conditionLatex, foo
         // A formula is a web view on a phone: without `pointerEvents` it would swallow the tap that toggles
         // the card. On web a pressable card is a <button>, whose centred text the formula markup would inherit.
         <View style={styles.statement}>
-          <MathContent value={conditionLatex} />
+          <MathContent value={conditionLatex} variant={soft ? 'bare' : 'card'} />
         </View>
       ) : conditionLatex === undefined ? (
         <Skeleton height={52} radius="lg" />
@@ -86,7 +91,8 @@ export function NumberSelectCard({ number, status, selected, conditionLatex, foo
 }
 
 const useStyles = makeStyles((t) => ({
-  card: { gap: t.space.sm },
+  // Two cards of one row end on one line (a list gives its cells the height of the tallest one).
+  card: { gap: t.space.sm, flexGrow: 1 },
   top: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   number: { flex: 1 },
   // `textAlign` only for the web's <button> (see above); a native view ignores text styles.

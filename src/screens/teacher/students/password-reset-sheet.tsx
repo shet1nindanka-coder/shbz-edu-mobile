@@ -173,7 +173,7 @@ export function PasswordResetSheet({
 }
 
 const useStyles = makeStyles((t) => ({
-  content: { gap: t.space.field, paddingTop: t.space.xxs, paddingBottom: t.space.md },
+  content: { gap: t.space.field, paddingTop: t.space.xxs },
   field: { gap: t.space.sm },
   actions: { flexDirection: 'row', gap: t.space.md },
   submit: { flex: 1 },

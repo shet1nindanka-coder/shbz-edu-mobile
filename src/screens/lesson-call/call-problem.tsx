@@ -31,6 +31,8 @@ export type CallProblemCardProps = {
   engine: CallEngine;
   /** The window: the reason and the button, without the advice. */
   compact?: boolean;
+  /** The window: one more try to enter. The check has its main button for that. */
+  onRetry?: () => void;
   /** «Скрыть»: over the picture of a running call. */
   onHide?: () => void;
   testID?: string;
@@ -40,7 +42,7 @@ export type CallProblemCardProps = {
  * One card over the picture (95 §3.9.4; owner: «при сбое — понятные подсказки»). Its words are the content of the state,
  * so they are never a `<Hint>`. How to enter after all is the main button of the check, not a second one here.
  */
-export function CallProblemCard({ problem, engine, compact = false, onHide, testID = 'call-problem' }: CallProblemCardProps) {
+export function CallProblemCard({ problem, engine, compact = false, onRetry, onHide, testID = 'call-problem' }: CallProblemCardProps) {
   const theme = useTheme();
   const styles = useStyles();
   const { dict, m } = useI18n();
@@ -56,6 +58,8 @@ export function CallProblemCard({ problem, engine, compact = false, onHide, test
     else void engine.retryMic().then(() => engine.retryCamera());
   };
   const label = action === 'settings' ? m.common.actions.openSettings : dict.call.retry;
+  // What the server has refused is not tried again as it is.
+  const again = problem.source === 'join' && (problem.kind === 'network' || problem.kind === 'server') ? onRetry : undefined;
 
   return (
     <View accessibilityRole="alert" style={[styles.card, compact ? styles.compact : null]} testID={testID}>
@@ -81,7 +85,7 @@ export function CallProblemCard({ problem, engine, compact = false, onHide, test
           </PressableScale>
         ) : null}
       </View>
-      {action ? <Button label={label} variant="outline" size={compact ? 'sm' : 'md'} leftIcon={action === 'settings' ? 'settings' : 'refresh'} onPress={onAction} testID="call-problem-action" /> : null}
+      {action || again ? <Button label={label} variant="outline" size={compact ? 'sm' : 'md'} leftIcon={action === 'settings' ? 'settings' : 'refresh'} onPress={again ?? onAction} testID="call-problem-action" /> : null}
     </View>
   );
 }

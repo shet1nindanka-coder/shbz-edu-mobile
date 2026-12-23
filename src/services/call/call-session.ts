@@ -79,6 +79,11 @@ export function createCallSession({ createEngine, storage, onLeft }: CallSession
   let aliveTimer: ReturnType<typeof setInterval> | undefined;
   /** Bumped by everything that makes a read of the stored call, still on its way, out of date. */
   let reading = 0;
+  /**
+   * There is only the check before the call, or its page has said why the entry has failed: without the page nothing of it
+   * is needed. A way back that has failed in the window is not that — the window tells why.
+   */
+  let checking = false;
   /** The device may hold a record of a call (one of the last run until it has been read). */
   let recorded = true;
 
@@ -144,11 +149,15 @@ export function createCallSession({ createEngine, storage, onLeft }: CallSession
   function isAbandoned(): boolean {
     const { call, stageLessonId } = state;
     if (!call || stageLessonId === call.lessonId) return false;
-    const { status, ended } = call.engine.getSnapshot();
-    return status === "preview" || (status === "ended" && ended === "left");
+    const { status, ended, problem } = call.engine.getSnapshot();
+    return status === "ended" ? ended === "left" : status === "preview" && (checking || !problem);
   }
 
   function watchAbandoned(): void {
+    if (!state.call) return;
+    const { status, problem } = state.call.engine.getSnapshot();
+    if (status === "preview") checking ||= Boolean(problem) && state.stageLessonId === state.call.lessonId;
+    else if (status !== "connecting") checking = false;
     if (!isAbandoned()) {
       clearTimeout(abandonTimer);
       abandonTimer = undefined;
@@ -194,6 +203,7 @@ export function createCallSession({ createEngine, storage, onLeft }: CallSession
     withdrawOffer();
     if (!foreground) engine.setForeground(false);
     unsubscribeEngine = engine.subscribe(followEngine);
+    checking = !joinNow;
     set({ call: { lessonId, title, role, engine, straight: joinNow } });
     void (joinNow ? engine.join({ takeover }) : engine.prepare());
     followEngine();

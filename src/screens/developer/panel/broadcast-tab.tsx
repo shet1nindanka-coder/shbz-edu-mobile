@@ -5,7 +5,7 @@ import { View, type TextInputInstance } from 'react-native';
 import { errorText, qk, useApi } from '@/api';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
-import { makeStyles } from '@/theme';
+import { makeStyles, useTheme } from '@/theme';
 import { Button, Dialog, IconButton, Panel, Panels, Segmented, Text, TextArea, TextField } from '@/ui';
 
 import {
@@ -34,6 +34,7 @@ import { useRetryLock } from './use-retry-lock';
  */
 export function BroadcastTab({ students }: { students: readonly BroadcastStudent[] }) {
   const styles = useStyles();
+  const theme = useTheme();
   const api = useApi();
   const queryClient = useQueryClient();
   const { dict, m } = useI18n();
@@ -137,7 +138,9 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
                       </Text>
                       <IconButton
                         icon="close"
-                        variant="danger"
+                        // Quiet: a name taken off the list is put back with one press.
+                        variant="ghost"
+                        tint={theme.colors.textMuted}
                         accessibilityLabel={format(t.remove, { name: `${student.name}, ${student.login}` })}
                         onPress={() => setPickedIds((ids) => toggleRecipient(ids, student.id))}
                         disabled={send.isPending}

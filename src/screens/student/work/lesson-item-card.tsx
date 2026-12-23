@@ -3,6 +3,7 @@ import { View, type StyleProp, type ViewStyle } from 'react-native';
 
 import type { LessonItemDto, LessonItemResult, SolutionVerdict } from '@/api/types';
 import { MathContent, MathInlineText } from '@/components/math';
+import { RetryWaitLine, type RetryWaitLineProps } from '@/components/retry-wait';
 import { checkErrorText } from '@/domain/solution-check-error-text';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
@@ -27,8 +28,11 @@ export type LessonItemCardProps = {
   uploadPercent: number;
   /** Any upload is in flight, the lesson check is switched off, or a limit is cooling down. */
   submitDisabled: boolean;
+  /** The cool-down that locks the button: said under it for as long as it lasts, whatever happens to the notice. */
+  wait?: RetryWaitLineProps['wait'];
   submitError: string | null;
-  onDismissSubmitError: () => void;
+  /** The ✕ of that notice; left out while «Повторить» is offered. */
+  onDismissSubmitError?: () => void;
   /** «Повторить»: sends the shots of the failed hand-in again; left out when a repeat cannot help. */
   onResend?: () => void;
   /** The camera / gallery could not give a photo for this item. */
@@ -57,6 +61,7 @@ export function LessonItemCard({
   uploading,
   uploadPercent,
   submitDisabled,
+  wait,
   submitError,
   onDismissSubmitError,
   onResend,
@@ -126,7 +131,7 @@ export function LessonItemCard({
         </Text>
       ) : null}
 
-      {/* The server's text only: the cool-down that locks every card is told once, in the lesson header. */}
+      {/* The server's text only: the cool-down is told under the button it locks. */}
       {submitError ? (
         <Notice
           tone="error"
@@ -171,6 +176,7 @@ export function LessonItemCard({
             fullWidth
             testID={`lesson-submit-${item.number}`}
           />
+          <RetryWaitLine wait={wait} style={styles.wait} testID="lesson-submit-wait" />
           {uploading ? (
             <ProgressBar
               value={uploadPercent}
@@ -198,4 +204,5 @@ const useStyles = makeStyles((t) => ({
   remark: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.sm },
   remarkText: { flex: 1, minWidth: 0 },
   submit: { gap: t.space.sm },
+  wait: { textAlign: 'center' },
 }));

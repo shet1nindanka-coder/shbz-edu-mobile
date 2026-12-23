@@ -37,6 +37,18 @@ import type { BoardViewStore } from './board-view';
 export type BoardTool = 'select' | 'hand' | 'pen' | 'highlighter' | 'eraser' | 'laser' | 'shape' | 'submit';
 export type BoardPointerType = 'touch' | 'pen' | 'mouse';
 
+const DRAWS: readonly BoardTool[] = ['pen', 'highlighter', 'eraser', 'shape'];
+
+/**
+ * The tool a finger really has now — the one that is lit. «Сдать» goes away with the lesson's window: the pen again, or a
+ * finger would draw frames with no tool lit. On a board that may not be drawn on (locked, closed) a drawing tool moves the
+ * sheet, so it is the hand; the chosen one comes back when drawing is allowed again.
+ */
+export function toolInForce(chosen: BoardTool, may: { submit: boolean; draw: boolean }): BoardTool {
+  const tool = chosen === 'submit' && !may.submit ? 'pen' : chosen;
+  return !may.draw && DRAWS.includes(tool) ? 'hand' : tool;
+}
+
 /** What the pointer logic reads from the screen at the moment of a touch. */
 export type BoardPointerUi = {
   tool: BoardTool;

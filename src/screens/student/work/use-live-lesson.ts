@@ -33,7 +33,7 @@ export type LiveLessonState = {
   canResend: (itemId: string) => boolean;
   /** Sends the kept shots of the item again. */
   resend: (item: LessonItemDto) => void;
-  /** The student starts anew or closes the notice: the error goes, and the kept shots with it. */
+  /** The student takes new shots, or closes a notice that offers no «Повторить»: the error goes, and the kept shots with it. */
   forgetFailed: (itemId: string) => void;
   pollBroken: boolean;
   retryPoll: () => void;
@@ -63,10 +63,19 @@ export function useLiveLesson(lesson: ActiveLessonDto, live: boolean): LiveLesso
 
   const [uploading, setUploading] = useState<{ itemId: string; percent: number } | null>(null);
   const [submitErrors, setSubmitErrors] = useState<Record<string, string>>({});
-  const [kept, setKept] = useState<Record<string, PhotoUpload[]>>({});
+  /** The shots of failed hand-ins by item, and the item's hand-in at the time they were sent. */
+  const [kept, setKept] = useState<Record<string, { files: PhotoUpload[]; submissionId: string | null }>>({});
   // Grows with every accepted submission: the polling loop starts over with a clean failure counter.
   const [submitEpoch, setSubmitEpoch] = useState(0);
   const limit = useRetryWait();
+
+  // Only the answer may have been lost: the shots are there, and the number says so by a hand-in newer than the one it had.
+  // The notice about the failure is not true any more.
+  const arrived = lesson.items.filter(({ id, submission: now }) => id in kept && (now?.id ?? null) !== kept[id].submissionId);
+  if (arrived.length > 0) {
+    setKept((current) => arrived.reduce((rest, { id }) => withoutKey(rest, id), current));
+    setSubmitErrors((current) => arrived.reduce((rest, { id }) => withoutKey(rest, id), current));
+  }
 
   // "I am in class": attendance and the teacher's hours hang on this call, and the student does not know about it. So
   // it is one of the two calls that are repeated by themselves (96 R38): after no answer, `429` or `5xx` in 3, 10, 30 and
@@ -208,7 +217,7 @@ export function useLiveLesson(lesson: ActiveLessonDto, live: boolean): LiveLesso
       // No answer at all is said in the site's words for it, not as a generic failure (91 §2.3).
       const text = isNetworkError(failure) ? t.networkError : errorText(failure, t.submitFailed);
       setSubmitErrors((current) => ({ ...current, [item.id]: text }));
-      if (canSendAgain(failure)) setKept((current) => ({ ...current, [item.id]: files }));
+      if (canSendAgain(failure)) setKept((current) => ({ ...current, [item.id]: { files, submissionId: item.submission?.id ?? null } }));
       limit.note(failure);
       // The server sees another state than the screen: the lesson ended, the item was accepted or is
       // being checked, the extra part is locked, the check was switched off. Read the lesson again.
@@ -251,8 +260,8 @@ export function useLiveLesson(lesson: ActiveLessonDto, live: boolean): LiveLesso
     canResend: useCallback((itemId) => itemId in kept, [kept]),
     resend: useCallback(
       (item) => {
-        const files = kept[item.id];
-        if (files) sendSubmission({ item, files });
+        const shots = kept[item.id];
+        if (shots) sendSubmission({ item, files: shots.files });
       },
       [kept, sendSubmission],
     ),

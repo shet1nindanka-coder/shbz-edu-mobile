@@ -125,7 +125,7 @@ export function statSections(
     platform: [
       { key: 'students', label: s.students, value: String(stats.studentsCount), wide: false },
       { key: 'teachers', label: s.teachers, value: String(stats.teachersCount), wide: false },
-      { key: 'topics', label: s.topics, value: String(stats.topicsCount), hint: format(s.topicsHint, { n: stats.numbersCount }), wide: false },
+      { key: 'topics', label: s.topics, value: String(stats.topicsCount), hint: format(s.topicsHint, { n: stats.numbersCount }).replace(/ (?=\d)/, '\u00a0'), wide: false },
       { key: 'files', label: s.files, value: String(stats.filesCount), hint: formatFileSize(stats.filesSizeBytes, locale), wide: false },
       {
         key: 'lastRetention',

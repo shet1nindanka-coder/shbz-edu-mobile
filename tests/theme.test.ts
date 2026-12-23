@@ -131,6 +131,9 @@ describe('scales', () => {
       }
     }
     assert.equal(typographyFor('phone').pageTitle.fontSize, 24);
+    // Three page titles in one row of a phone (358 pt at 390, 328 at 360): a step smaller, the same on a tablet.
+    assert.equal(typographyFor('phone').pageTitleRow.fontSize, 20);
+    assert.deepEqual(typographyFor('tablet').pageTitleRow, typographyFor('tablet').pageTitle);
     assert.equal(typographyFor('tablet').pageTitle.fontSize, 34);
     assert.equal(typographyFor('phone').sectionTitle.fontSize, 17);
     assert.equal(typographyFor('tablet').sectionTitle.fontSize, 20);

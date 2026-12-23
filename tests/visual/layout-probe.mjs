@@ -185,7 +185,16 @@ export function underDock() {
     if (!el || !(node.textContent ?? '').trim() || el.closest('[inert], [aria-hidden="true"], [data-testid="dock"], script, style')) continue;
     range.selectNodeContents(node);
     const r = range.getBoundingClientRect();
-    if (r.width > 1 && r.height > 1 && r.bottom > top + 2 && r.top < innerHeight) found.push({ kind: 'under-dock', text: (node.textContent ?? '').trim().slice(0, 60) });
+    // What its own scroller hides (a tablet panel ends above the dock) does not lie under the dock.
+    let shownTop = r.top;
+    let shownBottom = r.bottom;
+    for (let p = el; p && p !== document.body; p = p.parentElement) {
+      if (getComputedStyle(p).overflowY === 'visible') continue;
+      const clip = p.getBoundingClientRect();
+      shownTop = Math.max(shownTop, clip.top);
+      shownBottom = Math.min(shownBottom, clip.bottom);
+    }
+    if (r.width > 1 && shownBottom - shownTop > 1 && shownBottom > top + 2 && shownTop < innerHeight) found.push({ kind: 'under-dock', text: (node.textContent ?? '').trim().slice(0, 60) });
   }
   return found;
 }

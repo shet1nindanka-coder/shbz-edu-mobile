@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { LessonListItem, StudentAttentionItem, CallsAttentionItem } from '@/api/types';
@@ -32,13 +32,16 @@ import {
   Text,
   TextButton,
   navIcons,
+  widthForText,
 } from '@/ui';
 
-import { joinFacts } from './facts-line';
+import { joinFacts, unbrokenFacts } from './facts-line';
 import { attentionTarget, lessonAudience, materialsLine, pulseFooterTitle, pulseRowView, upcomingLessons } from './home/overview-model';
 
 /** How many lessons «Ближайшие занятия» lists after the nearest one (tablet). */
 const UPCOMING_ROWS = 3;
+/** The least window of a tablet whose queue has room for a chip beside the name and the facts. */
+const CHIP_BESIDE_MIN_WINDOW = 1000;
 
 /**
  * `teacher.home` — «Обзор» (the site's `/teacher`; layout: docs/design/glass-over-paper.md §7): what is next
@@ -57,6 +60,7 @@ export function TeacherHomeScreen() {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
+  const window = useWindowDimensions();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.teacherHome;
   const mt = m.teacher.home;
@@ -95,6 +99,7 @@ export function TeacherHomeScreen() {
     return who ? format(mt.lessonWith, { when: whenOf(lesson), who }) : whenOf(lesson);
   };
 
+  const chipBeside = theme.tablet && window.width >= widthForText(CHIP_BESIDE_MIN_WINDOW, window.fontScale);
   /** Rows of «Требует внимания». `inset` 0 inside a tablet panel, which pads its content itself. */
   const attentionRows = (items: readonly (StudentAttentionItem | CallsAttentionItem)[], inset: number | undefined) =>
     items.map((item, index) => {
@@ -116,11 +121,11 @@ export function TeacherHomeScreen() {
           }
           title={row.title}
           titleLines={2}
-          // The chip is a wide phrase («ДЗ просрочено · 9 дн.»): on a phone it goes under the name, so the name
-          // and the details keep the row's width; a tablet has the room for it on the right.
+          // The chip is a wide phrase («ДЗ просрочено · 9 дн.»): on a phone and in the panel of an upright iPad it goes
+          // under the name, so the name and the details keep the row's width; a wider tablet has the room for it on the right.
           subtitle={details || undefined}
           subtitleNode={
-            theme.tablet ? undefined : (
+            chipBeside ? undefined : (
               <View style={styles.attentionTexts}>
                 {chip}
                 {details ? (
@@ -132,7 +137,7 @@ export function TeacherHomeScreen() {
             )
           }
           subtitleLines={2}
-          right={theme.tablet ? chip : undefined}
+          right={chipBeside ? chip : undefined}
           accessibilityLabel={[row.title, row.chip, details].filter(Boolean).join('. ')}
           inset={inset}
           divider={index < items.length - 1}
@@ -163,8 +168,9 @@ export function TeacherHomeScreen() {
       <View style={styles.lessonHead}>
         <IconTile icon={navIcons.teacher.lessons} />
         <View style={styles.lessonTexts}>
-          {/* A phone leads with the time, a tablet with the title (it has the room for the larger line). */}
-          <Text variant={theme.tablet ? 'sectionTitle' : 'bodyBold'} numberOfLines={1}>
+          {/* A phone leads with the time, a tablet with the title (it has the room for the larger line; an upright iPad
+              gives a long one a second: the topic at its end is what tells the lesson). */}
+          <Text variant={theme.tablet ? 'sectionTitle' : 'bodyBold'} numberOfLines={theme.tablet ? 2 : 1}>
             {theme.tablet ? nextLesson.title : whenOf(nextLesson)}
           </Text>
           {/* On a phone the title is the second line: two lines, so the lesson the board opens is named. */}
@@ -244,7 +250,8 @@ export function TeacherHomeScreen() {
           </View>
         }
         title={t.reference.materials}
-        subtitle={materialsLine(summary.stats, locale, t.reference)}
+        subtitle={unbrokenFacts(materialsLine(summary.stats, locale, t.reference))}
+        subtitleLines={2}
         chevron
         inset={inset}
         divider={false}

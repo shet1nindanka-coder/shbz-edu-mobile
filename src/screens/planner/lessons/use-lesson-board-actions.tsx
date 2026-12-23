@@ -67,7 +67,7 @@ export function useLessonBoardActions(
         <Button
           label={t.downloadPdf}
           variant="outline"
-          leftIcon="download"
+          leftIcon="fileDown"
           fullWidth={!inHeader}
           disabled={!hasNumbers || handout.wait.waiting}
           accessibilityLabel={hasNumbers ? t.downloadPdf : `${t.downloadPdf}. ${t.pdfNoNumbers}`}

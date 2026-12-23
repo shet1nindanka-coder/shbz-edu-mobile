@@ -7,26 +7,32 @@
 
 type NumberRef = { topicId: string; number: string };
 
-/** The number screen about to be pushed FROM the editor's statements-and-answers list. */
-let openedFromEditor: NumberRef | null = null;
+/** The page of the topic a number was opened from: its view (the tiles) or its editor (the statements-and-answers list). */
+export type NumberOrigin = 'topic' | 'editor';
+
+/** The number screen about to be pushed, and the page of its topic that pushes it. */
+let opened: (NumberRef & { origin: NumberOrigin }) | null = null;
 /** The number an editor about to be opened should show in its statements-and-answers list. */
 let editorFocus: NumberRef | null = null;
 
-/** The editor calls it right before pushing `content.number` from its list. */
-export function markOpenedFromEditor(topicId: string, number: string): void {
-  openedFromEditor = { topicId, number };
+/** A page of the topic calls it right before pushing `content.number`. */
+export function markNumberOpened(topicId: string, number: string, origin: NumberOrigin): void {
+  opened = { topicId, number, origin };
 }
 
-/** Whether this number screen sits directly above the editor that opened it («← К теме» is then a plain "back"). */
-export function peekOpenedFromEditor(topicId: string, number: string): boolean {
-  return openedFromEditor !== null && openedFromEditor.topicId === topicId && openedFromEditor.number === number;
+/**
+ * The page of the topic that lies right under this number screen — "back" leads there, so a second way to it would be the
+ * same way twice; null — it was opened from the number search or by a link.
+ */
+export function peekNumberOrigin(topicId: string, number: string): NumberOrigin | null {
+  return opened !== null && opened.topicId === topicId && opened.number === number ? opened.origin : null;
 }
 
-export function clearOpenedFromEditor(): void {
-  openedFromEditor = null;
+export function clearNumberOrigin(): void {
+  opened = null;
 }
 
-/** The number screen calls it right before opening `content.topicEdit` (it was reached through number search). */
+/** The number screen calls it right before opening `content.topicEdit` («Редактирование темы» in its «⋯»). */
 export function requestEditorFocus(topicId: string, number: string): void {
   editorFocus = { topicId, number };
 }

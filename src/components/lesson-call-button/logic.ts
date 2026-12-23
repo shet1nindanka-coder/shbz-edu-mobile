@@ -78,6 +78,12 @@ export function lessonCallButtonState(input: {
   }
 }
 
+/**
+ * How the call ended here says nothing of what is open now: the press starts anew with the check instead of showing the card
+ * of the end. «Перенесён», «пропала связь» and «удалён» have a way in, or the reason why there is none, on that card.
+ */
+export const startsAnew = (ended: CallEnd | null): boolean => ended === "finished" || ended === "denied" || ended === "left";
+
 /** The label may give up this much of its size; below it is easier to read a cut word than a small one. */
 export const MIN_LABEL_SCALE = 0.85;
 /** Advances of the app's bold font, em, rounded up: «Видеозвонок с 17:25» is 10 em wide and is taken for 10.4. */

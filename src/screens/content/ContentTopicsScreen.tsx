@@ -74,7 +74,8 @@ export function ContentTopicsScreen() {
     <View style={styles.actions}>
       <Button label={m.content.list.createAction} leftIcon="plus" onPress={() => setCreateOpen(true)} style={styles.action} testID="topics-create" />
       {list && list.length > 1 ? (
-        <IconButton icon="list" accessibilityLabel={m.content.reorder.title} onPress={() => setReorderOpen(true)} testID="topics-reorder" />
+        // Among the round buttons of a tablet's header it is one of them; on a phone it shares a row with «Новая тема».
+        <IconButton icon="list" variant={theme.tablet ? 'glass' : 'circle'} accessibilityLabel={m.content.reorder.title} onPress={() => setReorderOpen(true)} testID="topics-reorder" />
       ) : null}
     </View>
   ) : undefined;

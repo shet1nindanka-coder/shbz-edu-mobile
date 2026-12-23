@@ -68,6 +68,7 @@ export function StudentRow({ student, now, onPress, onToggleFavorite, selected =
         <IconButton
           icon="star"
           variant="ghost"
+          filled={student.favorite}
           tint={student.favorite ? theme.colors.yellowSolid : theme.colors.textMuted}
           accessibilityLabel={format(student.favorite ? dict.students.favorites.remove : dict.students.favorites.add, { name: student.name })}
           onPress={() => onToggleFavorite(student)}

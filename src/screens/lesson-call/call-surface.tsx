@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ScrollView, View } from 'react-native';
 import type { EdgeInsets } from 'react-native-safe-area-context';
 
@@ -62,14 +62,16 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
   const { nameOf, spoken } = useTileNames(tiles);
 
   const [previousShape, setPreviousShape] = useState<CallShape | null>(null);
-  const shape = callShape(previousShape, snapshot.status, call.straight);
+  const failedAway = !full && snapshot.problem !== null;
+  const shape = callShape(previousShape, snapshot.status, call.straight, failedAway);
   // The very first picture of a call that joins at once is still «preview»: it is not remembered.
   if (shape !== previousShape && (previousShape !== null || snapshot.status !== 'preview' || shape === 'setup')) setPreviousShape(shape);
   // The check has no window: its page has been left, and the provider closes it in a moment.
   const hidden = !full && shape === 'setup';
   const [wantsCollapsed, setWantsCollapsed] = useState(false);
   if (wantsCollapsed && full) setWantsCollapsed(false);
-  const collapsed = wantsCollapsed && shape === 'stage';
+  // A capsule has no room for the reason why the call was not entered.
+  const collapsed = wantsCollapsed && shape === 'stage' && !failedAway;
   const window = !full && !hidden;
 
   useKeepScreenAwake(live && inFront);
@@ -166,7 +168,20 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
     close();
   };
   const expand = () => navigation.open({ screen: 'lessonCall.main', lessonId });
-  const comeBack = () => void engine.restart({ takeover: snapshot.ended === 'moved' });
+  // Pressed in the window and still not in the call: the page has room for the advice and for the way in.
+  const pressedInWindow = useRef(false);
+  useEffect(() => {
+    if (full) pressedInWindow.current = false;
+    else if (failedAway && pressedInWindow.current) navigation.open({ screen: 'lessonCall.main', lessonId });
+  }, [failedAway, full, lessonId, navigation]);
+  const comeBack = () => {
+    pressedInWindow.current = !full;
+    void engine.restart({ takeover: snapshot.ended === 'moved' });
+  };
+  const retry = () => {
+    pressedInWindow.current = true;
+    void engine.join();
+  };
   const pin = (tile: CallTile) => engine.setPinned(tile.key);
   const menuOf = (tile: CallTile) => (full && canModerate(role, tile) ? { label: dict.call.tile.menu.replace('{name}', tile.name), onPress: () => setMenuTile(tile) } : null);
 
@@ -183,9 +198,17 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
 
   return (
     <>
-      <MorphBox morph={morph} width={rect.width} radius={radius} style={window && !collapsed ? theme.shadows.popover : null}>
+      <MorphBox
+        morph={morph}
+        width={rect.width}
+        radius={radius}
+        style={window && !collapsed ? theme.shadows.popover : null}
+        // Not a part of the scaled content: the name in it changes with every speaker, and the capsule is as wide as the name.
+        over={collapsed && drag ? <CallCapsule engine={engine} snapshot={snapshot} name={main && !main.self ? nameOf(main, 0) : dict.call.title} side={side} drag={drag} onOpen={() => setWantsCollapsed(false)} onWidth={setCapsule} /> : null}
+      >
         <View
-          role={window ? 'region' : undefined}
+          // In every shape: react-native-web draws a region as another element, and a new element is a new camera.
+          role="region"
           aria-label={window ? dict.call.floating.region : dict.call.region}
           accessibilityViewIsModal={full}
           style={[styles.clip, window ? styles.window : styles.page, { borderRadius: radius }, collapsed ? styles.away : null]}
@@ -288,6 +311,7 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
               onCollapse={() => setWantsCollapsed(true)}
               onExpand={expand}
               onLeave={leave}
+              onRetry={retry}
               onResize={(translationX) => {
                 if (translationX !== null) setResizing((now) => ({ start: now?.start ?? width, width: resizedWidth(now?.start ?? width, translationX, side, field) }));
                 else {
@@ -305,7 +329,6 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
           ) : null}
           {window ? <View style={[styles.edge, { borderRadius: radius }]} pointerEvents="none" /> : null}
         </View>
-        {collapsed && drag ? <CallCapsule engine={engine} snapshot={snapshot} name={main && !main.self ? nameOf(main, 0) : dict.call.title} drag={drag} onOpen={() => setWantsCollapsed(false)} onWidth={setCapsule} /> : null}
       </MorphBox>
 
       {full && shape === 'stage' ? (

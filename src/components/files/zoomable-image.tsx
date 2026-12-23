@@ -14,6 +14,7 @@ import {
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { FREE_HAND, dragMoved, holdEdges, pinchMoved, type Hand, type ZoomLimits } from '@/domain/pinch-zoom';
 import { makeStyles } from '@/theme';
 
 const MAX_SCALE = 4;
@@ -27,11 +28,8 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
-/** Largest pan offset at `scale` that still keeps the picture covering the viewport along one axis. */
-function maxOffset(scale: number, size: number): number {
-  'worklet';
-  return Math.max(0, (size * (scale - 1)) / 2);
-}
+/** How far the picture may go while the fingers hold it. */
+const UNDER_FINGERS: ZoomLimits = { min: RUBBER, max: MAX_SCALE / RUBBER };
 
 export type ZoomableImageProps = {
   source: { uri: string; headers?: Record<string, string> };
@@ -61,13 +59,7 @@ export function ZoomableImage({
   const scale = useSharedValue(1);
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
-  // Values at the start of the running gesture.
-  const startScale = useSharedValue(1);
-  const startX = useSharedValue(0);
-  const startY = useSharedValue(0);
-  // Pinch focal point relative to the centre of the viewport.
-  const focalX = useSharedValue(0);
-  const focalY = useSharedValue(0);
+  const hand = useSharedValue<Hand>(FREE_HAND);
   const zoomed = useSharedValue(false);
 
   const reportZoom = (value: boolean) => onZoomChange?.(value);
@@ -80,34 +72,35 @@ export function ZoomableImage({
     zoomed.set(false);
   }, [active, scale, translateX, translateY, zoomed]);
 
+  const show = (moved: ReturnType<typeof dragMoved>) => {
+    'worklet';
+    hand.set(moved.hand);
+    scale.set(moved.view.scale);
+    translateX.set(moved.view.x);
+    translateY.set(moved.view.y);
+  };
+
+  const pinched = (event: { scale: number; focalX: number; focalY: number; numberOfPointers: number }) => {
+    'worklet';
+    const box = { width: width.get(), height: height.get() };
+    const middle = { x: event.focalX - box.width / 2, y: event.focalY - box.height / 2 };
+    const view = { scale: scale.get(), x: translateX.get(), y: translateY.get() };
+    show(pinchMoved(hand.get(), view, { factor: event.scale, middle, fingers: event.numberOfPointers }, box, UNDER_FINGERS));
+  };
+
   const pinch = usePinchGesture({
-    onActivate: (event) => {
-      startScale.set(scale.get());
-      startX.set(translateX.get());
-      startY.set(translateY.get());
-      focalX.set(event.focalX - width.get() / 2);
-      focalY.set(event.focalY - height.get() / 2);
-    },
-    onUpdate: (event) => {
-      const next = clamp(startScale.get() * event.scale, RUBBER, MAX_SCALE / RUBBER);
-      const ratio = next / startScale.get();
-      scale.set(next);
-      // Keep the point under the fingers where it is: t = o − ratio · (o − t₀).
-      translateX.set(focalX.get() - ratio * (focalX.get() - startX.get()));
-      translateY.set(focalY.get() - ratio * (focalY.get() - startY.get()));
-    },
+    onActivate: pinched,
+    onUpdate: pinched,
     onDeactivate: () => {
+      hand.set(FREE_HAND);
       const target = clamp(scale.get(), 1, MAX_SCALE);
       const isZoomed = target > 1.01;
+      // Back from past the limit, the middle of what is seen stays in the middle.
+      const back = target / scale.get();
+      const settled = holdEdges({ scale: target, x: translateX.get() * back, y: translateY.get() * back }, { width: width.get(), height: height.get() });
       scale.set(withTiming(target, { duration }));
-      translateX.set(
-        withTiming(clamp(translateX.get(), -maxOffset(target, width.get()), maxOffset(target, width.get())), { duration }),
-      );
-      translateY.set(
-        withTiming(clamp(translateY.get(), -maxOffset(target, height.get()), maxOffset(target, height.get())), {
-          duration,
-        }),
-      );
+      translateX.set(withTiming(settled.x, { duration }));
+      translateY.set(withTiming(settled.y, { duration }));
       if (zoomed.get() !== isZoomed) {
         zoomed.set(isZoomed);
         scheduleOnRN(reportZoom, isZoomed);
@@ -120,14 +113,12 @@ export function ZoomableImage({
     enabled: zoomed,
     maxPointers: 2,
     onActivate: () => {
-      startX.set(translateX.get());
-      startY.set(translateY.get());
+      hand.set({ pinch: hand.get().pinch, drag: null });
     },
     onUpdate: (event) => {
-      const limitX = maxOffset(scale.get(), width.get());
-      const limitY = maxOffset(scale.get(), height.get());
-      translateX.set(clamp(startX.get() + event.translationX, -limitX, limitX));
-      translateY.set(clamp(startY.get() + event.translationY, -limitY, limitY));
+      const view = { scale: scale.get(), x: translateX.get(), y: translateY.get() };
+      const way = { x: event.translationX, y: event.translationY };
+      show(dragMoved(hand.get(), view, { way, fingers: event.numberOfPointers }, { width: width.get(), height: height.get() }));
     },
   });
 
@@ -143,13 +134,12 @@ export function ZoomableImage({
         return;
       }
       // Zoom towards the tapped point.
-      const offsetX = event.x - width.get() / 2;
-      const offsetY = event.y - height.get() / 2;
-      const limitX = maxOffset(DOUBLE_TAP_SCALE, width.get());
-      const limitY = maxOffset(DOUBLE_TAP_SCALE, height.get());
-      scale.set(withTiming(DOUBLE_TAP_SCALE, { duration }));
-      translateX.set(withTiming(clamp(-offsetX * (DOUBLE_TAP_SCALE - 1), -limitX, limitX), { duration }));
-      translateY.set(withTiming(clamp(-offsetY * (DOUBLE_TAP_SCALE - 1), -limitY, limitY), { duration }));
+      const box = { width: width.get(), height: height.get() };
+      const aside = DOUBLE_TAP_SCALE - 1;
+      const next = holdEdges({ scale: DOUBLE_TAP_SCALE, x: (box.width / 2 - event.x) * aside, y: (box.height / 2 - event.y) * aside }, box);
+      scale.set(withTiming(next.scale, { duration }));
+      translateX.set(withTiming(next.x, { duration }));
+      translateY.set(withTiming(next.y, { duration }));
       zoomed.set(true);
       scheduleOnRN(reportZoom, true);
     },

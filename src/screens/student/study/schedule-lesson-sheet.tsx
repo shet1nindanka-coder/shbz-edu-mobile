@@ -131,7 +131,7 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
     const badge = lessonBadge(lesson);
     const error = action.errors[lesson.id];
     return (
-      <View style={[styles.body, footer ? styles.bodyOverFooter : null]}>
+      <View style={styles.body}>
         <Text variant="bodyStrong" testID="schedule-sheet-when">
           {capitalized(when)}
           <Text variant="body" color="textMuted">{` · ${format(t.duration, { n: lesson.durationMinutes })}`}</Text>
@@ -200,8 +200,6 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
 
 const useStyles = makeStyles((t) => ({
   body: { gap: t.space.xs },
-  // The state's label does not lie on the hairline of the buttons.
-  bodyOverFooter: { paddingBottom: t.space.md },
   badge: { flexDirection: 'row' },
   footer: { gap: t.space.xs },
 }));

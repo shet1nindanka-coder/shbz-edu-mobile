@@ -21,6 +21,11 @@ export function useInsideSurface(): boolean {
   return use(SurfaceContext) !== 'page';
 }
 
+/** True right on the glass of a sheet, where the soft fill has no edge: a row or a panel with a fill of its own takes the card's colour. */
+export function useOnSheet(): boolean {
+  return use(SurfaceContext) === 'sheet';
+}
+
 /** Marks its subtree as sitting on the glass of a bottom sheet (a dialog, a menu). */
 export function SurfaceScope({ children }: { children: ReactNode }) {
   return <SurfaceContext value="sheet">{children}</SurfaceContext>;

@@ -607,7 +607,9 @@ export interface TeacherPlannerApi {
   /**
    * `GET /teacher/lessons?upcoming=&past=` · T own · D any · runs lazy finalisation first; rows + `pendingCount`,
    * `canDelete`. Untimed (not finished) and today's lessons in full, the nearest `upcoming` (default 30), past ones only
-   * when `past` is given (owner 23.12.2026); both 30…300, clamped. Errors: —
+   * when `past` is given (owner 23.12.2026); both 30…300, clamped. NOT the site's rule in one case: a lesson that began
+   * before the viewer's midnight and is not over comes with today's, never among the past ones — the teacher's home reads
+   * its running lesson from this answer (95-sync-lessons §3.5 rule 1). Errors: —
    */
   listLessons(query?: LessonListQuery): Promise<LessonListResponse>;
 

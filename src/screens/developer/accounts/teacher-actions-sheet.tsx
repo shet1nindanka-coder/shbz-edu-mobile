@@ -44,6 +44,8 @@ export function TeacherActionsSheet({ teacher, onClose, onSelect, onClosed }: Te
       {shown ? (
         <View style={styles.content}>
           <CopyRow
+            // The soft fill of a field has no edge on the glass of a sheet: the value stands under its label, not indented.
+            variant="plain"
             label={t.loginLabel}
             value={shown.email}
             copiedLabel={copy.copied}
@@ -80,6 +82,6 @@ export function TeacherActionsSheet({ teacher, onClose, onSelect, onClosed }: Te
 
 const useStyles = makeStyles((t) => ({
   // Room above the copy row for its «Скопировано» pill.
-  content: { gap: t.space.md, paddingTop: t.space.sm, paddingBottom: t.space.md },
+  content: { gap: t.space.md, paddingTop: t.space.sm, paddingBottom: t.space.sm },
   actions: { gap: t.space.xxs },
 }));

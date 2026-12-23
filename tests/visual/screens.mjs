@@ -122,10 +122,15 @@ export const ACCOUNTS = [
   },
 ];
 
-/** Where the screens are looked at. `snapshot: false` — the layout is checked, no picture is compared. */
+/**
+ * Where the screens are looked at. `insets` — the safe area of a real device (the island, the home indicator);
+ * `snapshot: false` — the layout is checked, no picture is compared.
+ */
 export const DEVICES = [
-  { name: 'phone', width: 390, height: 844, scheme: 'light', locale: 'ru' },
+  { name: 'phone', width: 390, height: 844, insets: { top: 47, bottom: 34 }, scheme: 'light', locale: 'ru' },
   { name: 'small', width: 360, height: 640, scheme: 'dark', locale: 'ru' },
-  { name: 'tablet', width: 1024, height: 1366, scheme: 'dark', locale: 'ru' },
-  { name: 'english', width: 390, height: 844, scheme: 'light', locale: 'en', snapshot: false },
+  { name: 'tablet', width: 1024, height: 1366, insets: { top: 24, bottom: 20 }, scheme: 'dark', locale: 'ru' },
+  // An iPad held upright: the narrowest window with the tablet layout.
+  { name: 'narrow', width: 820, height: 1180, insets: { top: 24, bottom: 20 }, scheme: 'light', locale: 'ru' },
+  { name: 'english', width: 390, height: 844, insets: { top: 47, bottom: 34 }, scheme: 'light', locale: 'en', snapshot: false },
 ];

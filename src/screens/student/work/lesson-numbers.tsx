@@ -1,14 +1,18 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { ScrollView, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
+import { ScrollView, View, useWindowDimensions, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import type { LessonItemDto } from '@/api/types';
+import { TileGrid } from '@/components/numbers';
 import { homeworkStatusLabel } from '@/domain/statuses';
 import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { NumberTile, Text } from '@/ui';
 
 import { lessonTileStatus, planGroups } from './logic';
+
+/** Narrower, two fifths of the window hold two six-digit numbers with their marks in a row, not three. */
+const THREE_IN_ROW_MIN_WINDOW = 1000;
 
 export type LessonNumbersProps = {
   /** The numbers the student may look at, main part first. */
@@ -30,13 +34,15 @@ export type LessonNumberStripProps = LessonNumbersProps & {
   accessibilityLabel: string;
   /** After the last tile: the lock of the extra part. */
   trailing?: ReactNode;
+  /** The tab is in front. A strip that nobody sees does not scroll: it catches up when the student is back. */
+  visible: boolean;
 };
 
 /**
  * The numbers of a lesson on a phone: one row, scrolled sideways, its tiles running to the edges of the screen. The tile
  * of the card below stands in sight: the screen often opens on a number of the extra part, and its tile lay past the edge.
  */
-export function LessonNumberStrip({ items, currentId, onSelect, accessibilityLabel, trailing }: LessonNumberStripProps) {
+export function LessonNumberStrip({ items, currentId, onSelect, accessibilityLabel, trailing, visible }: LessonNumberStripProps) {
   const styles = useStyles();
   const theme = useTheme();
   const tileLabel = useTileLabel();
@@ -47,25 +53,38 @@ export function LessonNumberStrip({ items, currentId, onSelect, accessibilityLab
   const widths = useRef(new Map<string, number>());
   // The first reveal is where the strip starts, not a movement.
   const revealed = useRef(false);
+  const revealedId = useRef<string | null>(null);
 
-  const reveal = () => {
+  const reveal = (animated = true) => {
+    if (!visible) {
+      revealedId.current = null;
+      return;
+    }
     const index = items.findIndex((item) => item.id === currentId);
     const before = items.slice(0, index + 1).map((item) => widths.current.get(item.id));
     if (index < 0 || width.current === 0 || !before.every((tile) => tile !== undefined)) return;
     const end = theme.space.gutter + before.reduce((sum, tile) => sum + tile, 0) + index * theme.space.sm;
     // Centred: the neighbours on both sides stay in sight. The scroller stops at its ends by itself.
-    strip.current?.scrollTo({ x: Math.max(0, end - (width.current + before[index]) / 2), animated: revealed.current && !reducedMotion });
+    strip.current?.scrollTo({ x: Math.max(0, end - (width.current + before[index]) / 2), animated: animated && revealed.current && !reducedMotion });
     revealed.current = true;
+    revealedId.current = currentId;
   };
   const revealRef = useRef(reveal);
   useEffect(() => {
     revealRef.current = reveal;
   });
-  useEffect(() => revealRef.current(), [currentId]);
+  const wasVisible = useRef(visible);
+  useEffect(() => {
+    // The number handed in on the whiteboard was chosen under it: its tile is in sight at once, not after a movement.
+    const back = visible && !wasVisible.current;
+    wasVisible.current = visible;
+    if (revealedId.current !== currentId) revealRef.current(!back);
+  }, [currentId, visible]);
 
   const measure = (itemId: string, index: number) => (event: LayoutChangeEvent) => {
     const tile = event.nativeEvent.layout.width;
-    if (widths.current.get(itemId) === tile) return;
+    // The web lays a covered screen out with no size at all: that is not a new width.
+    if (tile === 0 || widths.current.get(itemId) === tile) return;
     widths.current.set(itemId, tile);
     // Also when a mark of the teacher has widened a tile before the current one and pushed it past the edge.
     if (index <= items.findIndex((item) => item.id === currentId)) reveal();
@@ -79,7 +98,7 @@ export function LessonNumberStrip({ items, currentId, onSelect, accessibilityLab
       accessibilityLabel={accessibilityLabel}
       onLayout={(event) => {
         width.current = event.nativeEvent.layout.width;
-        if (!revealed.current) reveal();
+        if (revealedId.current !== currentId) reveal(false);
       }}
       style={styles.strip}
       contentContainerStyle={{ gap: theme.space.sm, paddingHorizontal: theme.space.gutter }}
@@ -109,6 +128,7 @@ export function LessonNumberStrip({ items, currentId, onSelect, accessibilityLab
 export function LessonPlan({ items, currentId, onSelect }: LessonNumbersProps) {
   const styles = useStyles();
   const tileLabel = useTileLabel();
+  const columns = useWindowDimensions().width >= THREE_IN_ROW_MIN_WINDOW ? 3 : 2;
   return (
     <View style={styles.groups}>
       {planGroups(items).map((group) => (
@@ -118,7 +138,7 @@ export function LessonPlan({ items, currentId, onSelect }: LessonNumbersProps) {
               {group.topicTitle}
             </Text>
           ) : null}
-          <View style={styles.tiles}>
+          <TileGrid columns={columns}>
             {group.items.map((item) => (
               <NumberTile
                 key={item.id}
@@ -131,7 +151,7 @@ export function LessonPlan({ items, currentId, onSelect }: LessonNumbersProps) {
                 style={styles.planTile}
               />
             ))}
-          </View>
+          </TileGrid>
         </View>
       ))}
     </View>
@@ -143,7 +163,5 @@ const useStyles = makeStyles((t) => ({
   strip: { marginHorizontal: -t.space.gutter, flexGrow: 0 },
   groups: { gap: t.space.lg },
   group: { gap: t.space.sm },
-  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm },
-  // One width whatever the mark, so the columns stay straight; three of them fit the panel of an upright tablet.
-  planTile: { width: t.sizes.tile * 2 + t.space.sm, paddingHorizontal: t.space.xs },
+  planTile: { paddingHorizontal: t.space.xs },
 }));

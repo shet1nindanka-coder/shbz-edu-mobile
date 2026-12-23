@@ -2,7 +2,7 @@ import { View } from 'react-native';
 
 import { useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { Card, Skeleton } from '@/ui';
+import { Card, Skeleton, markNoEnter } from '@/ui';
 
 /** Placeholder of the number card: title row, statement block, note field. */
 export function NumberSkeleton() {
@@ -30,6 +30,8 @@ export function NumberSkeleton() {
     </Card>
   );
 }
+
+markNoEnter(NumberSkeleton);
 
 const useStyles = makeStyles((t) => ({
   body: { gap: t.space.md },

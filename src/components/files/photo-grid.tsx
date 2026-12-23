@@ -131,5 +131,6 @@ const useStyles = makeStyles((t) => ({
     borderColor: t.colors.line2,
   },
   addDisabled: { opacity: 0.5 },
-  addState: { flexShrink: 1, minWidth: 0, marginLeft: t.space.xxs },
+  // No indent of its own: with a full row it falls under the thumbnails and stands on their edge.
+  addState: { flexShrink: 1, minWidth: 0 },
 }));

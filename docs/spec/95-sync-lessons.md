@@ -149,8 +149,10 @@ creation and on a move (§2.6, §3.3).
 1. **Data.** `planner.listLessons({ upcoming, past })` (§3.2). Screen state `show: { upcoming: number; past: number }`
    = `{ upcoming: 30, past: 0 }`; the query key is `qk('planner', 'listLessons', show)` with
    `placeholderData: keepPreviousData` (opening the past must not blank the list). `TeacherHomeScreen` keeps
-   `listLessons()` under the bare key: 30 upcoming lessons are enough for its rows. Every existing invalidation uses the
-   key prefix and keeps working.
+   `listLessons()` under the bare key: 30 upcoming lessons are enough for its rows, and the lesson that runs over
+   midnight is among the current ones (§3.5 rule 1). Every existing invalidation uses the key prefix and keeps working.
+   A portion that did not arrive never takes the shown rows away: the list keeps the last answer (`useListPage`), and the
+   place of the portion says why with a way to ask again.
 2. **Toggle.** The section caption «Прошедшие» becomes a disclosure row: label `students.lessons.pastLessons` with
    `n = pastTotal`, chevron `chevronDown` / `chevronUp`, a spinner in the chevron's place while its first page loads,
    `accessibilityState.expanded`. It is `DisclosureRow` of `src/screens/teacher/card/` — now needed by three screens
@@ -725,7 +727,10 @@ rule 9); `lib/lesson-counts.ts`, `lesson-item-result.ts`, `lesson-item-reopen.ts
 1. **`listLessons(query)`** — `finalizeDue`; `show = parseLessonListShow(query)` (numbers are clamped, a missing `past` is
    0). Day bounds in `DEVICE_ZONE` (the same assumption as 94 R1). Current: `startsAt` today, or no start and not
    FINISHED. Upcoming: from tomorrow, asc. Past: before today, or untimed and FINISHED, newest first (untimed last, by
-   `createdAt`). Totals count the own lessons (D: all) before the cut.
+   `createdAt`). Totals count the own lessons (D: all) before the cut. [MOBILE] A deviation from the site, for the real
+   server too: a lesson that began before today and is **not over** is current, not past (`past` and `pastTotal` leave it
+   out). The site puts it among the past ones, but its home reads the running lesson with a query of its own; the app's
+   home has this answer only, and a lesson that runs over midnight would be on neither screen.
 2. **`createLesson`** — after the student checks `parseFutureStartsAt(body.startsAt, ctx.now())`: `required` →
    `startsAtRequired`, `past` → `startsAtInPast`, else `invalidStartsAt`. Then, with `skipPlan`, the deduplicated ids:
    more than 40 → `tooManyNumbers` before anything is written.

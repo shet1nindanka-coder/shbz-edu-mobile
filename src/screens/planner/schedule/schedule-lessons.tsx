@@ -11,11 +11,13 @@ import { Hint } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, ListCard, ListRow, SectionCaption, Spinner, Text, useRowInset } from '@/ui';
 
-import { relativeDay, staffBadge, staffLessonMeta, staffRowState, staffSeatsShort, type StaffRole } from './schedule-logic';
+import { PartFailure } from '../shared/part-failure';
+import { relativeDay, staffActions, staffBadge, staffLessonMeta, staffRowState, staffSeatsShort, type StaffRole } from './schedule-logic';
 
 export type StaffLessonRowProps = {
   lesson: ScheduleLessonDto;
   role: StaffRole;
+  /** Opens the sheet with the lesson's actions; a lesson that offers none (a colleague's that has begun) is no button. */
   onPress: (lesson: ScheduleLessonDto) => void;
   divider?: boolean;
   /** Horizontal padding of the row; 0 inside an already padded panel. */
@@ -28,7 +30,7 @@ export type StaffLessonRowProps = {
  * сейчас»), its students, else who leads it — and on the right only the seats of an open lesson, «3/10». A state
  * is a word at the head of the caption and not a label on the right: a label took a third of a phone's row and tore the
  * title's words. A lesson that is over is muted, the word «Прошло» is spoken. Everything the row leaves out is spoken.
- * The row opens a sheet with its actions — a row does not carry buttons.
+ * The row opens a sheet with its actions — a row does not carry buttons — and is a plain row when there are none.
  */
 export function StaffLessonRow({ lesson, role, onPress, divider, inset }: StaffLessonRowProps) {
   const styles = useStyles();
@@ -41,7 +43,9 @@ export function StaffLessonRow({ lesson, role, onPress, divider, inset }: StaffL
   const state = staffRowState(lesson, role);
   const over = lesson.status === 'FINISHED';
   const seats = staffSeatsShort(lesson, m.planner.schedule.seatsShort);
-  return (
+  const offers = staffActions(lesson, role).length > 0;
+  const label = [time, duration, lesson.title, meta.full, badge ? t[badge] : null].filter(Boolean).join(', ');
+  const row = (
     <ListRow
       title={keepTimes(lesson.title)}
       // «Открытое занятие · Логарифмические уравнения» next to the time: the topic is the last word.
@@ -76,13 +80,20 @@ export function StaffLessonRow({ lesson, role, onPress, divider, inset }: StaffL
           </Text>
         ) : undefined
       }
-      onPress={() => onPress(lesson)}
+      onPress={offers ? () => onPress(lesson) : undefined}
       divider={divider}
       inset={inset}
       style={over ? styles.over : undefined}
-      accessibilityLabel={[time, duration, lesson.title, meta.full, badge ? t[badge] : null].filter(Boolean).join(', ')}
+      accessibilityLabel={label}
       testID={`staff-schedule-lesson-${lesson.id}`}
     />
+  );
+  if (offers) return row;
+  // A plain row is not one element for a screen reader: it is made one, so that «Прошло» is still spoken.
+  return (
+    <View accessible accessibilityLabel={label}>
+      {row}
+    </View>
   );
 }
 
@@ -109,6 +120,10 @@ export type StaffLessonListProps = {
   onMore?: () => void;
   /** The portion is on its way; the rows stay in place. */
   loadingMore?: boolean;
+  /** The portion did not come (offline — `error: null`); said in place of the button. */
+  moreFailure?: { error: unknown } | null;
+  /** Asks for the lost portion again. */
+  onRetry: () => void;
   onOpenLesson: (lesson: ScheduleLessonDto) => void;
   /** The server-corrected clock: «Сегодня» / «Завтра» of the day captions. */
   now: number;
@@ -118,7 +133,7 @@ export type StaffLessonListProps = {
  * «Ближайшие занятия · N»: lessons that are not over, grouped by device-zone day (as Google Calendar's
  * schedule view), without the selected day's (they are in the day panel above; 93-sync-lessons §2.8).
  */
-export function StaffLessonList({ lessons, total, hidden, role, onMore, loadingMore = false, onOpenLesson, now }: StaffLessonListProps) {
+export function StaffLessonList({ lessons, total, hidden, role, onMore, loadingMore = false, moreFailure = null, onRetry, onOpenLesson, now }: StaffLessonListProps) {
   const styles = useStyles();
   const { dict, zone } = useI18n();
   const t = dict.schedule;
@@ -135,7 +150,7 @@ export function StaffLessonList({ lessons, total, hidden, role, onMore, loadingM
       </Text>
       {hidden > 0 && groups.length > 0 ? (
         <Hint>
-          <Text variant="small" color="textMuted" style={[styles.title, flush]} testID="staff-schedule-below-hidden">
+          <Text variant="small" color="textMuted" style={[styles.hint, flush]} testID="staff-schedule-below-hidden">
             {t.calendar.belowHidden}
           </Text>
         </Hint>
@@ -161,7 +176,9 @@ export function StaffLessonList({ lessons, total, hidden, role, onMore, loadingM
           </Fragment>
         ))
       )}
-      {onMore && groups.length > 0 ? (
+      {moreFailure ? (
+        <PartFailure error={moreFailure.error} onRetry={onRetry} testID="staff-schedule-more-error" />
+      ) : (onMore || loadingMore) && groups.length > 0 ? (
         <Button variant="outline" label={dict.students.scope.showMore} loading={loadingMore} onPress={onMore} testID="staff-schedule-more" />
       ) : null}
     </View>
@@ -174,6 +191,10 @@ export type StaffDayPanelProps = {
   role: StaffRole;
   /** The lessons of this day are on their way (the developer's calendar): never the previous day's under the new date. */
   loading?: boolean;
+  /** The day (or the marks of the month above it) did not come; offline — `error: null`. */
+  failure?: { error: unknown } | null;
+  /** Asks for the day again. */
+  onRetry: () => void;
   /** Say how many lessons the day has: the developer's day may hold dozens. */
   counted?: boolean;
   /** The nearest day with a lesson, offered on an empty day; null = nothing ahead. */
@@ -184,7 +205,7 @@ export type StaffDayPanelProps = {
 };
 
 /** The picked day under the month: «Сегодня» or the weekday over the date, then its lessons as rows. */
-export function StaffDayPanel({ dayKey, lessons, role, loading = false, counted = false, nearestKey, now, onJump, onOpenLesson }: StaffDayPanelProps) {
+export function StaffDayPanel({ dayKey, lessons, role, loading = false, failure = null, onRetry, counted = false, nearestKey, now, onJump, onOpenLesson }: StaffDayPanelProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, locale, zone } = useI18n();
@@ -199,7 +220,8 @@ export function StaffDayPanel({ dayKey, lessons, role, loading = false, counted 
           </Text>
         ) : null}
       </ScheduleDayHead>
-      {loading ? (
+      {failure ? <PartFailure error={failure.error} onRetry={onRetry} style={[styles.failure, loading ? null : styles.failureOver]} testID="staff-schedule-day-error" /> : null}
+      {loading && failure ? null : loading ? (
         <View accessible accessibilityRole="progressbar" accessibilityLabel={t.dayLoading} style={styles.loading} testID="staff-schedule-day-loading">
           <Spinner size={theme.sizes.icon.md} color="accentSolid" />
         </View>
@@ -232,9 +254,13 @@ const useStyles = makeStyles((t) => ({
   time: { minWidth: t.sizes.control.lg + t.space.md },
   section: { gap: t.space.xs },
   title: { paddingHorizontal: t.space.xxs, paddingTop: t.space.xs },
+  // Right under its title, not half-way to the first day.
+  hint: { paddingHorizontal: t.space.xxs },
   empty: { paddingHorizontal: t.space.card, gap: t.space.md },
   jump: { alignSelf: 'flex-start' },
   loading: { minHeight: t.sizes.row, alignItems: 'center', justifyContent: 'center' },
+  failure: { marginHorizontal: t.space.card },
+  failureOver: { marginBottom: t.space.sm },
   flush: { paddingHorizontal: 0 },
   // First line of a panel: level with the title of the panel next to it.
   titleFlush: { paddingHorizontal: 0, paddingTop: 0 },

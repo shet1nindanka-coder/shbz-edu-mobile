@@ -9,6 +9,8 @@ import { absoluteFill } from './internal/layout';
 export type PageGlowProps = {
   /** Kept for the callers of the previous design; every screen has the same glow now. */
   variant?: 'dashboard' | 'login';
+  /** Only so much of the top of the glow (the strip of `Screen` under the status bar). */
+  height?: number;
 };
 
 /** `rgba(r, g, b, a)` → the opaque colour and its alpha (react-native-svg stops take them separately). */
@@ -23,7 +25,7 @@ export function splitRgba(value: string): { color: string; opacity: number } {
  * (`radial-gradient(420px 240px at 50% -70px, glow1, glow2 48%, transparent 72%)`; wider on a tablet).
  * Purely decorative; put it first inside a screen so the content paints over it.
  */
-export function PageGlow(_props: PageGlowProps) {
+export function PageGlow({ height }: PageGlowProps) {
   const theme = useTheme();
   const { width } = useWindowDimensions();
   const id = useId();
@@ -31,7 +33,7 @@ export function PageGlow(_props: PageGlowProps) {
   const spec = theme.tablet ? glow.tablet : glow.phone;
   const from = splitRgba(theme.colors.glow1);
   const mid = splitRgba(theme.colors.glow2);
-  const boxHeight = Math.max(1, spec.cy + spec.ry);
+  const boxHeight = Math.max(1, Math.min(spec.cy + spec.ry, height ?? Infinity));
 
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[absoluteFill, { pointerEvents: 'none' }]}>

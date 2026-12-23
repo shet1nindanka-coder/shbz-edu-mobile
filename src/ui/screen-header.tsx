@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import { View, type StyleProp, type ViewStyle } from 'react-native';
+import { useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { makeStyles, useTheme } from '@/theme';
 
+import { widthForText } from './font-scale';
 import { Icon } from './icon';
 import { PressableScale } from './internal/pressable-scale';
 import { Text } from './text';
@@ -31,6 +32,12 @@ export type ScreenHeaderProps = {
    */
   aside?: ReactNode;
   /**
+   * For a wide `aside` (four tabs): the least width of a tablet's window, at the default text size, that has room for it
+   * beside the title. In a narrower one — an iPad held upright, or a larger text of the system — it takes a row of its
+   * own under the title, as on a phone, instead of leaving the title a word of width.
+   */
+  asideMinWindow?: number;
+  /**
    * On a phone, give the title a row of its own under the round buttons: a section's page switch
    * («Дев-панель · Журнал · Статистика») needs the whole width, as on the site, or its pages stack into a
    * column beside the buttons. A tablet keeps one row.
@@ -56,6 +63,7 @@ export function ScreenHeader({
   back,
   actions,
   aside,
+  asideMinWindow = 0,
   titleOwnRow = false,
   safeTop = true,
   padded = true,
@@ -65,10 +73,14 @@ export function ScreenHeader({
   const theme = useTheme();
   const styles = useStyles();
   const insets = useSafeAreaInsets();
+  const window = useWindowDimensions();
+  const asideInRow = theme.tablet && window.width >= widthForText(asideMinWindow, window.fontScale);
   const top = (safeTop ? insets.top : 0) + (theme.tablet ? theme.space.xl : theme.space.md);
   const below = titleOwnRow && !theme.tablet && Boolean(actions);
+  // A section root on a phone has nothing above or under its title: the title stands level with the round buttons.
+  const alone = !theme.tablet && !back && !subtitle && !below;
   const titles = (
-    <View style={styles.titles}>
+    <View style={[styles.titles, alone ? styles.titlesAlone : null]}>
       {back ? (
         <PressableScale
           accessibilityRole="button"
@@ -93,6 +105,10 @@ export function ScreenHeader({
           <Text variant="pageTitle" accessibilityRole="header" numberOfLines={3}>
             {title}
           </Text>
+        ) : back ? (
+          // A page that has no title («Страница не найдена» in the place of any other): the link and the round buttons
+          // stay where they stood.
+          <View style={styles.noTitle} />
         ) : null)}
       {subtitle ? (
         // Three lines too: on a 360-point phone the topic of a lesson takes the third.
@@ -112,11 +128,11 @@ export function ScreenHeader({
         {below ? titles : null}
         <View style={styles.row}>
           {below ? <View style={styles.titles} /> : titles}
-          {theme.tablet && aside ? <View style={styles.asideInline}>{aside}</View> : null}
-          {actions ? <View style={[styles.actions, theme.tablet ? null : styles.actionsFixed]}>{actions}</View> : null}
+          {asideInRow && aside ? <View style={[styles.asideInline, styles.fixed]}>{aside}</View> : null}
+          {actions ? <View style={[styles.actions, styles.fixed]}>{actions}</View> : null}
         </View>
       </View>
-      {!theme.tablet && aside ? <View style={styles.asideBelow}>{aside}</View> : null}
+      {!asideInRow && aside ? <View style={theme.tablet ? styles.asideBelowWide : styles.asideBelow}>{aside}</View> : null}
     </View>
   );
 }
@@ -127,12 +143,18 @@ const useStyles = makeStyles((t) => ({
   stacked: { flexDirection: 'column-reverse', gap: t.space.xs },
   row: { minHeight: t.sizes.appBar, flexDirection: 'row', alignItems: 'flex-end', gap: t.tablet ? t.space.lg : t.space.md },
   titles: { flex: 1, minWidth: 0, gap: t.tablet ? t.space.xxs : t.space.xxxs },
+  titlesAlone: { minHeight: t.sizes.minTouch, justifyContent: 'center' },
+  noTitle: { height: t.typography.pageTitle.lineHeight },
   back: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: t.space.xxs, maxWidth: '100%' },
   backLabel: { flexShrink: 1 },
   pressed: { opacity: 0.6 },
   actions: { minHeight: t.sizes.minTouch, flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
-  // Where a title of one line puts them: at the bottom of a row of the least height.
-  actionsFixed: { alignSelf: 'flex-start', marginTop: t.sizes.appBar - t.sizes.minTouch },
-  asideInline: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm, flexShrink: 1 },
+  // Where a title of one line puts them: at the bottom of a row of the least height. A longer title or a subtitle grows
+  // down and takes nobody with it — also when it comes with the data, after the header has been drawn.
+  fixed: { alignSelf: 'flex-start', marginTop: t.sizes.appBar - t.sizes.minTouch },
+  // As high as the round buttons beside it: compact controls (36) stand level with them and not at the row's floor.
+  asideInline: { minHeight: t.sizes.minTouch, flexDirection: 'row', alignItems: 'center', gap: t.space.sm, flexShrink: 1 },
   asideBelow: { alignSelf: 'stretch' },
+  // As wide as it is: stretched over an iPad, four tabs would stand far apart.
+  asideBelowWide: { alignSelf: 'flex-start', maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
 }));

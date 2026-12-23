@@ -16,12 +16,17 @@ export type IconButtonProps = {
   accessibilityLabel: string;
   onPress?: (event: GestureResponderEvent) => void;
   /**
-   * `circle` — the 44 outlined mark (`.st`: white, radius 12) for buttons inside content: close, «⋯», arrows;
-   * `glass` — the 44 round glass button of the screen header (search, bell); navigation only;
+   * `circle` — the 44 outlined mark (`.st`: white, radius 12) for buttons inside content: close, arrows, the «⋯» of
+   * a card or a panel;
+   * `glass` — the 44 round glass button: every icon button of a screen header (search, bell, the «⋯» and the marks of
+   * the page itself);
    * `ghost` — no outline; `danger` — 24px "×" remove; `dangerRaised` — the same over an image.
    */
   variant?: IconButtonVariant;
-  /** Highlights a `circle` whose screen is open (the gear on the settings screen). */
+  /**
+   * The button is a switch that is on: a `circle` gets an ink outline, a `glass` one is filled with ink, as an "on"
+   * control of the whiteboard's and the call's glass is.
+   */
   active?: boolean;
   disabled?: boolean;
   /**
@@ -35,6 +40,8 @@ export type IconButtonProps = {
   iconSize?: number;
   /** Raw glyph colour, for a button that sits on a tinted surface (a notice). */
   tint?: string;
+  /** The glyph is a filled shape (`Icon`): the star of a favourite. */
+  filled?: boolean;
   accessibilityHint?: string;
   testID?: string;
   style?: StyleProp<ViewStyle>;
@@ -52,6 +59,7 @@ export function IconButton({
   badge,
   iconSize,
   tint,
+  filled = false,
   accessibilityHint,
   testID,
   style,
@@ -112,18 +120,20 @@ export function IconButton({
               : variant === 'circle' && !active
                 ? c.textMuted
                 : variant === 'glass'
-                  ? c.label
+                  ? active
+                    ? c.tabActiveText
+                    : c.label
                   : c.textStrong);
         const glyph = (
           <View style={variant === 'danger' && !pressed ? styles.dimmed : null}>
-            {loading ? <Spinner size={glyphSize} tint={ink} /> : <Icon name={icon} size={glyphSize} tint={ink} />}
+            {loading ? <Spinner size={glyphSize} tint={ink} /> : <Icon name={icon} size={glyphSize} tint={ink} filled={filled} />}
           </View>
         );
         return (
           <>
             {variant === 'glass' ? (
               // The icon lies on the glass and grows with it when the glass answers the finger.
-              <Glass interactive style={styles.glassFill} contentStyle={styles.glassContent}>
+              <Glass interactive style={styles.glassFill} contentStyle={[styles.glassContent, active ? styles.glassActive : null]}>
                 {glyph}
               </Glass>
             ) : (
@@ -150,6 +160,8 @@ const useStyles = makeStyles((t) => ({
   glass: { borderWidth: 0 },
   glassFill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   glassContent: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  // The content box is not clipped by the glass everywhere: it brings the round corners itself.
+  glassActive: { borderRadius: t.radii.full, backgroundColor: t.colors.tabActiveBg },
   raised: { backgroundColor: t.colors.cardBg, borderColor: t.colors.line2 },
   // The remove glyph is quiet until touched (opacity 0.55 → 1 on the site).
   dimmed: { opacity: 0.55 },

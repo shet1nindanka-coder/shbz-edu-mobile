@@ -6,6 +6,7 @@ import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components
 import { useI18n } from '@/i18n';
 import type { ScreenParams } from '@/navigation';
 import { DetailAppBar, NotFoundScreen } from '@/screens/shell';
+import { useTheme } from '@/theme';
 import { EmptyState, LoadingState, Notice, Screen } from '@/ui';
 
 import { DraftForm } from './drafts/draft-form';
@@ -27,6 +28,7 @@ export function PlannerDraftNewScreen({ lessonId, studentId }: PlannerDraftNewSc
 }
 
 function DraftNew({ source }: { source: DraftSource }) {
+  const theme = useTheme();
   const api = useApi();
   const { dict, m } = useI18n();
   const t = dict.planner.homeworkPlans.new;
@@ -40,17 +42,22 @@ function DraftNew({ source }: { source: DraftSource }) {
   const data = form.data;
 
   // Whom or what the homework is for — a student, «По итогам занятия «…»» — is the line under the
-  // title; the form adds its main button to the header on a tablet.
+  // title; the form adds its main button to the header on a tablet. The line is kept empty while it is on its way, or
+  // the header would grow by it when the form arrives.
+  const loadFailed = form.isError || isWaitingForNetwork(form);
   const header = (aside?: ReactNode) => (
-    <DetailAppBar title={t.title} subtitle={data?.kicker} backTitle={m.shell.tabs.lessons} aside={aside} testID="draft-new-app-bar" />
+    <DetailAppBar title={t.title} subtitle={data ? data.kicker : loadFailed ? undefined : '\u00a0'} backTitle={m.shell.tabs.lessons} aside={aside} testID="draft-new-app-bar" />
   );
+
+  // On a tablet the form takes the whole width: the header stands there from the first frame.
+  const column = theme.tablet ? 'full' : undefined;
 
   if (!data) {
     // `404 lessonNotFound` / `studentNotFound`: the source is gone.
     if (form.isError && isNotFoundError(form.error)) return <NotFoundScreen description={errorText(form.error, dict.shells.notFoundDescription)} />;
     return (
-      <Screen testID="planner-draft-new-screen" header={header()}>
-        {form.isError || isWaitingForNetwork(form) ? (
+      <Screen testID="planner-draft-new-screen" header={header()} maxWidth={column}>
+        {loadFailed ? (
           <LoadFailure query={form} testID="draft-new-error-state" />
         ) : (
           <LoadingState variant="cards" count={2} accessibilityLabel={m.common.a11y.loading} testID="draft-new-loading" />
@@ -62,7 +69,7 @@ function DraftNew({ source }: { source: DraftSource }) {
   if (data.members.length === 0) {
     // A group without students: nobody to assign to, so no form.
     return (
-      <Screen testID="planner-draft-new-screen" header={header()}>
+      <Screen testID="planner-draft-new-screen" header={header()} maxWidth={column}>
         <EmptyState title={t.nobody} testID="draft-new-nobody" />
       </Screen>
     );

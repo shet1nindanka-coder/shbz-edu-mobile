@@ -5,6 +5,7 @@ import { makeStyles } from '@/theme';
 import { Button } from './button';
 import { Card } from './card';
 import { Enter } from './enter';
+import { Icon } from './icon';
 import { accessibilityLabelOf } from './a11y';
 import { Text } from './text';
 import { useAnnounce, useStatusAnnouncement } from './use-announce';
@@ -25,7 +26,7 @@ export type ErrorStateProps = {
    * is spoken when it appears.
    */
   note?: string;
-  /** Large muted numeral instead of the "!" tile — `"404"` for the not-found shell. */
+  /** Large muted numeral instead of the tile with the warning sign — `"404"` for the not-found shell. */
   numeral?: string;
   /** `card` — the site's centered surface card (default); `plain` — no card, for use inside a card. */
   variant?: 'card' | 'plain';
@@ -70,9 +71,7 @@ export function ErrorState({
         </Text>
       ) : (
         <View style={styles.tile}>
-          <Text variant="numberTitle" color="redText">
-            !
-          </Text>
+          <Icon name="alert" size={24} color="redText" />
         </View>
       )}
       <Text variant="errorTitle" align="center">
@@ -121,8 +120,10 @@ const useStyles = makeStyles((t) => ({
     justifyContent: 'center',
     marginBottom: t.space.xxs,
   },
+  // In a card as wide as an iPad the buttons stay as wide as in a dialog.
   actions: {
-    alignSelf: 'stretch',
+    width: '100%',
+    maxWidth: t.sizes.dialogMaxWidth,
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'center',

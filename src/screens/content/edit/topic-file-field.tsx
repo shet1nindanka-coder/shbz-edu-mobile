@@ -9,7 +9,7 @@ import { fileIconName, fileTypeLabel, viewerFileKind, type ViewerFile } from '@/
 import { formatFileSize } from '@/domain/files';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { BottomSheet, Card, Dialog, Icon, IconButton, IconTile, ListRow, Notice, Text } from '@/ui';
+import { BottomSheet, Card, Dialog, Icon, IconButton, IconTile, ListRow, Notice, Text, useTextScale } from '@/ui';
 
 import { UploadSlotField } from '../browse/upload-slot-field';
 import type { UploadSlot } from '../browse/use-upload-slot';
@@ -17,6 +17,9 @@ import type { UploadSlot } from '../browse/use-upload-slot';
 import type { EditNotice } from './use-topic-edit-form';
 
 export type TopicFileKind = 'theory' | 'homework';
+
+/** The least width of a box that shows «Задания» / “Homework” whole, at the default text size. */
+const BOX_MIN_WIDTH = 160;
 
 export type TopicFileFieldProps = {
   kind: TopicFileKind;
@@ -45,6 +48,7 @@ export function TopicFileField({ kind, topicId, file, slot, disabled, uploadsLim
   const theme = useTheme();
   const api = useApi();
   const queryClient = useQueryClient();
+  const { scale } = useTextScale();
   const { dict, m, locale } = useI18n();
   const t = dict.topics.edit;
   const texts = kind === 'theory' ? t.deleteTheory : t.deleteHomework;
@@ -119,7 +123,7 @@ export function TopicFileField({ kind, topicId, file, slot, disabled, uploadsLim
         onPress={() => setSheetOpen(true)}
         accessibilityLabel={title}
         accessibilityParts={[state.spoken]}
-        style={styles.box}
+        style={[styles.box, { minWidth: BOX_MIN_WIDTH * scale }]}
         testID={`edit-${kind}-file`}
       >
         <Icon name={kind === 'theory' ? 'bookOpen' : 'file'} size={theme.sizes.icon.md} color="textMuted" />
@@ -228,7 +232,8 @@ export function TopicFileField({ kind, topicId, file, slot, disabled, uploadsLim
 }
 
 const useStyles = makeStyles((t) => ({
-  // Side by side on a tablet (the mockup's two boxes), one under the other on a phone.
+  // Side by side on a tablet (the mockup's two boxes) while both names fit; one under the other in the narrow panel of an
+  // upright iPad and on a phone.
   box: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, flexGrow: 1, flexBasis: t.tablet ? '45%' : '100%' },
   texts: { flex: 1, minWidth: 0, gap: t.space.xxxs },
   sheet: { gap: t.space.lg },

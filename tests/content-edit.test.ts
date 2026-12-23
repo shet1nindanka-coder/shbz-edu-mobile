@@ -29,10 +29,10 @@ import {
 } from "../src/screens/content/edit/topic-edit";
 import {
   clearEditorFocus,
-  clearOpenedFromEditor,
-  markOpenedFromEditor,
+  clearNumberOrigin,
+  markNumberOpened,
   peekEditorFocus,
-  peekOpenedFromEditor,
+  peekNumberOrigin,
   requestEditorFocus,
 } from "../src/screens/content/shared/editor-links";
 
@@ -187,16 +187,20 @@ describe("statements and answers pages", () => {
 });
 
 describe("hand-overs between the topic editor and the number screen", () => {
-  it("marks a number as opened from the editor until the number screen clears the mark", () => {
-    assert.equal(peekOpenedFromEditor("top_a", "12"), false);
-    markOpenedFromEditor("top_a", "12");
+  it("remembers which page of the topic opened a number until the number screen clears it", () => {
+    // The number search and a link leave no mark: only then the screen offers a way to the topic of its own.
+    assert.equal(peekNumberOrigin("top_a", "12"), null);
+    markNumberOpened("top_a", "12", "editor");
     // A render may run twice before it commits: peeking does not consume the mark.
-    assert.equal(peekOpenedFromEditor("top_a", "12"), true);
-    assert.equal(peekOpenedFromEditor("top_a", "12"), true);
-    assert.equal(peekOpenedFromEditor("top_a", "13"), false);
-    assert.equal(peekOpenedFromEditor("top_b", "12"), false);
-    clearOpenedFromEditor();
-    assert.equal(peekOpenedFromEditor("top_a", "12"), false);
+    assert.equal(peekNumberOrigin("top_a", "12"), "editor");
+    assert.equal(peekNumberOrigin("top_a", "12"), "editor");
+    assert.equal(peekNumberOrigin("top_a", "13"), null);
+    assert.equal(peekNumberOrigin("top_b", "12"), null);
+    markNumberOpened("top_b", "7", "topic");
+    assert.equal(peekNumberOrigin("top_b", "7"), "topic");
+    assert.equal(peekNumberOrigin("top_a", "12"), null);
+    clearNumberOrigin();
+    assert.equal(peekNumberOrigin("top_b", "7"), null);
   });
 
   it("hands the number to show to the editor of the same topic only", () => {

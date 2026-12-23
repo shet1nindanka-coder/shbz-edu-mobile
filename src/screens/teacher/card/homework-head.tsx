@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 
 import { ActionSheet, MoreButton } from '@/components/action-sheet';
@@ -83,6 +83,8 @@ export type HomeworkActionsProps = {
   /** The homework's label: titles of the sheets and of the PDF viewer. */
   label: string;
   stats: ReviewSummary['stats'];
+  /** The progress bar: it draws the figures of `stats`, so it stands right under them and never under the buttons. */
+  bar: ReactNode;
   /** DEVELOPER, or the teacher who issued it: «Изменить с ИИ» and the cancel are theirs. */
   canCancel: boolean;
   /** `aiEnabled && homeworkPlanEnabled`. */
@@ -100,14 +102,14 @@ type Sheet = 'more' | 'aiEdit';
  * The status boxes and the actions of a homework (the site's `.shbz-hw-actions`; owner 22 – 23.12.2026): «Изменить с
  * ИИ» is the one button, everything rare is under «⋯» — the two PDFs (tasks, answers) and, last and under a hairline,
  * «Отменить ДЗ». «⋯» stands at the right edge of the row and never falls onto one of its own: without «Изменить с
- * ИИ» it is in the row of the boxes. It is always there (93 §2.8.2: a vanished button read as a breakage), a spinner
+ * ИИ» it is in the row of the boxes. Both are 44 high: buttons of one row have one height. It is always there (93 §2.8.2: a vanished button read as a breakage), a spinner
  * while a PDF is being built; what failed is said under the row, not in the menu.
  *
  * Editing and cancelling are the issuer's right: another teacher sees and checks the homework, has no «Изменить с ИИ»,
  * and finds the cancel item disabled with «Отменить может только выдавший». The menus are bottom sheets; a chosen row
  * runs after the sheet has left (two modals never overlap).
  */
-export function HomeworkActions({ assignmentId, label, stats, canCancel, aiEditAvailable, aiEdit, pdf, onCancel, inline = false }: HomeworkActionsProps) {
+export function HomeworkActions({ assignmentId, label, stats, bar, canCancel, aiEditAvailable, aiEdit, pdf, onCancel, inline = false }: HomeworkActionsProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.students.review;
@@ -124,7 +126,6 @@ export function HomeworkActions({ assignmentId, label, stats, canCancel, aiEditA
         label={t.aiEdit.open}
         leftIcon="sparkles"
         variant="outline"
-        size="sm"
         disabled={aiEdit.busy}
         onPress={() => setSheet('aiEdit')}
         testID={`review-ai-edit-${assignmentId}`}
@@ -137,17 +138,21 @@ export function HomeworkActions({ assignmentId, label, stats, canCancel, aiEditA
       {edit && !inline ? (
         <>
           {boxes}
-          <View style={styles.actions}>
+          {bar}
+          <View style={[styles.actions, styles.actionsUnderBar]}>
             <View style={styles.actionsStart}>{edit}</View>
             {more}
           </View>
         </>
       ) : (
-        <View style={styles.actions}>
-          <View style={styles.actionsStart}>{boxes}</View>
-          {edit}
-          {more}
-        </View>
+        <>
+          <View style={styles.actions}>
+            <View style={styles.actionsStart}>{boxes}</View>
+            {edit}
+            {more}
+          </View>
+          {bar}
+        </>
       )}
       {pdf.failure ? (
         <Notice
@@ -230,6 +235,8 @@ const useStyles = makeStyles((t) => ({
   pending: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   shrink: { flexShrink: 1 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
+  // The bar belongs to the figures above it: the buttons keep the card's own distance from it.
+  actionsUnderBar: { marginTop: t.space.xxs },
   // Takes the room the buttons leave, so «⋯» stands at the right edge.
   actionsStart: { flex: 1, minWidth: 0, alignItems: 'flex-start' },
 }));

@@ -193,12 +193,14 @@ function CredentialRow({ line, copied, showPill, copiedLabel, hint, onCopy }: Cr
 }
 
 const useStyles = makeStyles((t) => ({
-  content: { gap: t.space.lg, paddingTop: t.space.xxs, paddingBottom: t.space.lg },
+  content: { gap: t.space.lg, paddingTop: t.space.xxs },
   intro: { gap: t.space.xs },
   message: {
-    // A soft panel inside the sheet.
+    // A panel on a sheet has the card's colour: the soft fill is the glass's own, and the lines stood indented in nothing.
     borderRadius: t.radii.lg,
-    backgroundColor: t.colors.softBg,
+    borderWidth: t.borders.hairline,
+    borderColor: t.colors.cardBorder,
+    backgroundColor: t.colors.cardBg,
     paddingVertical: t.space.xs,
     paddingHorizontal: t.space.sm,
   },

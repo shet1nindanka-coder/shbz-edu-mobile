@@ -75,13 +75,17 @@ export function BoardItemCard({ item, busy, error, spentMinutes, now, live, onRe
         </View>
         <IconButton
           icon="history"
+          variant="ghost"
+          tint={theme.colors.textMuted}
           accessibilityLabel={format(m.planner.lessonBoard.historyAria, { number: numberSign })}
           onPress={onHistory}
           testID={`lesson-item-history-${item.id}`}
         />
         <IconButton
           icon="trash"
-          tint={theme.colors.dangerText}
+          variant="ghost"
+          // Quiet, as on the student card: red belongs to the results, and the removal can be undone.
+          tint={theme.colors.textMuted}
           accessibilityLabel={format(common.removeNumber, { n: item.number })}
           disabled={busy}
           onPress={onRemove}

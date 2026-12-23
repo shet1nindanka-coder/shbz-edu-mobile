@@ -16,7 +16,7 @@ import { useHintsEnabled, useLessonCall } from '@/providers';
 import { DetailAppBar } from '@/screens/shell';
 import type { CallEnd, CallEngine, CallStatus } from '@/services/call';
 import { ThemeProvider, makeStyles, useTheme } from '@/theme';
-import { EmptyState, IconButton, Screen, Spinner, useWindowContentTop } from '@/ui';
+import { EmptyState, IconButton, Screen, Spinner, useOverlayCovered, useWindowContentTop } from '@/ui';
 
 import { CallEndCard } from './call-end';
 import { registerCallPage } from './call-page';
@@ -50,7 +50,7 @@ function useEngineEnd(engine: CallEngine | null): { status: CallStatus; ended: C
 }
 
 export function LessonCallScreen({ lessonId, onBack }: LessonCallScreenProps) {
-  const { dict, locale, zone } = useI18n();
+  const { dict, locale, m, zone } = useI18n();
   const hints = useHintsEnabled();
   const t = dict.call;
   const focused = useScreenFocused();
@@ -96,10 +96,13 @@ export function LessonCallScreen({ lessonId, onBack }: LessonCallScreenProps) {
   const title = page?.title ?? '';
   const role = page?.role ?? 'student';
   const joinNow = resumable?.lessonId === lessonId;
+  // Opened by a link with the app still behind its lock: the camera, the question for it and the way back into a call
+  // wait for the unlock.
+  const covered = useOverlayCovered();
   useEffect(() => {
-    if (!focused || leaving || (state !== 'ready' && state !== 'reopen')) return;
+    if (!focused || covered || leaving || (state !== 'ready' && state !== 'reopen')) return;
     open({ lessonId, title, role }, { joinNow });
-  }, [focused, joinNow, leaving, lessonId, open, role, state, title]);
+  }, [covered, focused, joinNow, leaving, lessonId, open, role, state, title]);
 
   // The full place is here while the page is in front; without it the call lives in its window.
   useEffect(() => {
@@ -170,7 +173,7 @@ export function LessonCallScreen({ lessonId, onBack }: LessonCallScreenProps) {
             ? [t.page.upcomingTitle, t.page.unscheduled]
             : today
               ? [format(t.opensAt, { time }), hints ? format(t.page.upcoming, { time }) : undefined]
-              : [t.page.upcomingTitle, format(t.page.upcoming, { time: moment })];
+              : [t.page.upcomingTitle, format(hints ? t.page.upcoming : m.lessonCall.opens, { time: moment })];
   return (
     <Screen header={header} testID={`call-${state}`}>
       <EmptyState icon="video" title={heading} hint={text} />

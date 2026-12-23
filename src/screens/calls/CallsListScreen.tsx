@@ -4,6 +4,7 @@ import { View, type ScrollViewInstance } from 'react-native';
 
 import { HIGHLIGHT_FLASH_MS, errorText, qk, useApi } from '@/api';
 import type { ParentCallStudentOverview, ParentCallsQuery, RecordCallResponse } from '@/api/types';
+import { useListPage } from '@/components/list-portions';
 import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
 import { useSeenRows } from '@/components/stable-list';
 import { format, useI18n } from '@/i18n';
@@ -27,7 +28,7 @@ import {
   withoutStudentFilters,
   type StudentListState,
 } from '@/screens/teacher/students/list-state';
-import { useListPage } from '@/screens/teacher/students/use-list-page';
+import { useLatched } from '@/screens/teacher/students/use-latched';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen, useEventAnnouncement } from '@/ui';
@@ -153,8 +154,7 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
   const loginOf = (student: ParentCallStudentOverview | null) => (student && namesakes.has(student.studentId) ? student.studentLogin : null);
 
   const canRecord = data?.canRecord === true;
-  // Two panels need something to show in both: an empty list keeps the one-column empty state.
-  const panels = theme.tablet && students !== undefined && students.length > 0;
+  const panels = theme.tablet;
 
   // ── where the rows are, for scrolling to one of them ───────────────────────────────────────────
   // Offsets inside the scrolled content: what stands above the card (the header and the notices on a
@@ -287,7 +287,10 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
   const recordTarget = overlay?.kind === 'record' ? overlay.target : null;
   const recordStudent = liveRow(recordTarget?.studentId);
   // Tablet: a picked student that left the list gives the panel back to the first row.
-  const selected = panels ? (liveRow(pickedId) ?? students[0] ?? null) : null;
+  const selected = panels ? (liveRow(pickedId) ?? students?.[0] ?? null) : null;
+  // What the second panel shows. A search that finds nobody leaves the student who was there: the panel would vanish and
+  // the search field stretch over the whole window while it is typed in.
+  const lastSelected = useLatched(selected);
 
   // ── pieces ─────────────────────────────────────────────────────────────────────────────────────
   // The empty state leads to the students section; a developer has accounts instead.
@@ -400,7 +403,50 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
   // An empty answer after a search, a filter or on the favorites tab is not «no students yet».
   const emptyText = studentListEmpty(state, resolvedScope, dict.students);
 
+  // Loading, a failure and an empty answer stand under the toolbar, on a tablet inside the panel of the list: the header
+  // and the field stay where they are while the answer comes.
+  const placeholder = students ? (
+    emptyText ? (
+      <EmptyState
+        variant={panels ? 'plain' : 'panel'}
+        title={emptyText.title}
+        // The why of an empty list is a hint (design doc §1a): with hints off the title alone.
+        hint={hintsOn ? (emptyText.hint ?? undefined) : undefined}
+        action={
+          state.activity || state.hw ? (
+            <Button label={bar.resetAll} variant="outline" onPress={() => setState(withoutStudentFilters(state))} testID="calls-empty-reset" />
+          ) : undefined
+        }
+        testID="calls-no-matches"
+      />
+    ) : (
+      <EmptyState
+        variant={panels ? 'plain' : 'panel'}
+        title={t.emptyTitle}
+        action={
+          navigation.canOpen(studentsLink) ? (
+            <Button
+              label={screenTitle(studentsLink.screen, m.shell.tabs)}
+              accessibilityLabel={format(m.calls.empty.openSection, { section: screenTitle(studentsLink.screen, m.shell.tabs) })}
+              variant="outline"
+              rightIcon="forward"
+              onPress={() => navigation.open(studentsLink)}
+              testID="calls-empty-open"
+            />
+          ) : undefined
+        }
+        testID="calls-empty"
+      />
+    )
+  ) : isLoadFailed(overview) ? (
+    <LoadFailure query={overview} testID="calls-error" />
+  ) : (
+    <LoadingState variant="list" count={5} accessibilityLabel={m.common.a11y.loading} testID="calls-loading" />
+  );
+  const filled = students !== undefined && students.length > 0;
+
   if (panels) {
+    const beside = selected ?? (emptyText ? lastSelected : null);
     return (
       <Screen testID="calls-list-screen" header={header} scroll={false} maxWidth="full">
         <Panels>
@@ -409,22 +455,33 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
               {hasNotices ? notices : null}
               {toolbar}
             </View>
-            <View
-              onLayout={(event) => {
-                layout.current.header = 0;
-                layout.current.list = event.nativeEvent.layout.y;
-              }}
-              style={switching ? styles.stale : null}
-            >
-              {rows}
-            </View>
-            {footer}
+            {filled ? (
+              <>
+                <View
+                  onLayout={(event) => {
+                    layout.current.header = 0;
+                    layout.current.list = event.nativeEvent.layout.y;
+                  }}
+                  style={switching ? styles.stale : null}
+                >
+                  {rows}
+                </View>
+                {footer}
+              </>
+            ) : (
+              <View style={styles.panelBody}>{placeholder}</View>
+            )}
           </Panel>
-          {selected && canRecord ? (
-            <RecordCallPanel weight={2} student={selected} login={loginOf(selected)} settling={settling} onSaved={onSaved} onMissing={onMissing} />
-          ) : selected ? (
-            <CallHistoryPanel weight={2} student={selected} login={loginOf(selected)} />
-          ) : null}
+          {beside && canRecord ? (
+            <RecordCallPanel weight={2} student={beside} login={loginOf(beside)} settling={settling} onSaved={onSaved} onMissing={onMissing} />
+          ) : beside ? (
+            <CallHistoryPanel weight={2} student={beside} login={loginOf(beside)} />
+          ) : students || isLoadFailed(overview) ? null : (
+            // The place of the record form while the list loads: the first panel does not shrink when it arrives.
+            <Panel weight={2}>
+              <LoadingState variant="list" count={3} accessibilityLabel={m.common.a11y.loading} />
+            </Panel>
+          )}
         </Panels>
         {sheets}
       </Screen>
@@ -450,54 +507,20 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
     >
       {notices}
       {toolbar}
-      {students ? (
-        students.length === 0 && emptyText ? (
-          <EmptyState
-            variant="panel"
-            title={emptyText.title}
-            // The why of an empty list is a hint (design doc §1a): with hints off the title alone.
-            hint={hintsOn ? (emptyText.hint ?? undefined) : undefined}
-            action={
-              state.activity || state.hw ? (
-                <Button label={bar.resetAll} variant="outline" onPress={() => setState(withoutStudentFilters(state))} testID="calls-empty-reset" />
-              ) : undefined
-            }
-            testID="calls-no-matches"
-          />
-        ) : students.length === 0 ? (
-          <EmptyState
-            title={t.emptyTitle}
-            action={
-              navigation.canOpen(studentsLink) ? (
-                <Button
-                  label={screenTitle(studentsLink.screen, m.shell.tabs)}
-                  accessibilityLabel={format(m.calls.empty.openSection, { section: screenTitle(studentsLink.screen, m.shell.tabs) })}
-                  variant="outline"
-                  rightIcon="forward"
-                  onPress={() => navigation.open(studentsLink)}
-                  testID="calls-empty-open"
-                />
-              ) : undefined
-            }
-            testID="calls-empty"
-          />
-        ) : (
-          <>
-            <View
-              onLayout={(event) => {
-                layout.current.list = event.nativeEvent.layout.y;
-              }}
-              style={switching ? styles.stale : null}
-            >
-              <ListCard testID="calls-list">{rows}</ListCard>
-            </View>
-            {footer}
-          </>
-        )
-      ) : isLoadFailed(overview) ? (
-        <LoadFailure query={overview} testID="calls-error" />
+      {filled ? (
+        <>
+          <View
+            onLayout={(event) => {
+              layout.current.list = event.nativeEvent.layout.y;
+            }}
+            style={switching ? styles.stale : null}
+          >
+            <ListCard testID="calls-list">{rows}</ListCard>
+          </View>
+          {footer}
+        </>
       ) : (
-        <LoadingState variant="list" count={5} accessibilityLabel={m.common.a11y.loading} testID="calls-loading" />
+        placeholder
       )}
       {sheets}
     </Screen>
@@ -505,7 +528,8 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
 }
 
 const useStyles = makeStyles((t) => ({
-  panelHead: { gap: t.space.md, paddingHorizontal: t.space.card, paddingTop: t.space.sm, paddingBottom: t.space.xs },
+  panelHead: { gap: t.space.md, paddingHorizontal: t.space.card, paddingTop: t.space.lg, paddingBottom: t.space.xs },
+  panelBody: { paddingHorizontal: t.space.card, paddingTop: t.space.md },
   // The rows of the previous selection while the new one loads (the site's `.shbz-list-results`).
   stale: { opacity: 0.55 },
 }));

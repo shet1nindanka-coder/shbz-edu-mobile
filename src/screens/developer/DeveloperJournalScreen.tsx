@@ -17,6 +17,7 @@ import { useRefetchOnFocus } from '@/navigation';
 import type { ScreenParams } from '@/navigation';
 import { Hint, useHintsEnabled } from '@/providers';
 import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
+import { useLatched } from '@/screens/teacher/students';
 import { useNowTick } from '@/services/clock';
 import { downloadedFileUri, shareFile } from '@/services/files';
 import { usePullRefresh } from '@/services/query';
@@ -182,6 +183,10 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
   const shownEntry = theme.tablet ? (entries.find((entry) => entry.id === detail?.id) ?? entries[0] ?? null) : null;
   const chips = journalChips(state, feed?.actorName ?? null, t);
   const narrowed = journalNarrowed(state);
+  // A search or a filter that finds nothing leaves the entry that was there: the panel would vanish and the search field
+  // stretch over the whole window while it is typed in.
+  const lastEntry = useLatched(shownEntry);
+  const besideEntry = shownEntry ?? (feed && narrowed ? lastEntry : null);
 
   const toolbar = (
     <ListToolbar
@@ -361,18 +366,23 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
           <Card padded={false} style={styles.listPanel}>
             {list}
           </Card>
-          {shownEntry ? (
+          {besideEntry ? (
             <Panel weight={2} testID="journal-detail-panel">
               <Text variant="sectionTitle" accessibilityRole="header">
-                {`${shownEntry.actorName ?? t.system} · ${shownEntry.actionLabel ?? shownEntry.action}`}
+                {`${besideEntry.actorName ?? t.system} · ${besideEntry.actionLabel ?? besideEntry.action}`}
               </Text>
               <JournalDetailBody
-                entry={shownEntry}
+                entry={besideEntry}
                 onOpenHistory={openHistory}
-                onOnlyActor={state.actor === shownEntry.actorId ? undefined : onlyActor}
+                onOnlyActor={state.actor === besideEntry.actorId ? undefined : onlyActor}
               />
             </Panel>
-          ) : null}
+          ) : feed || isLoadFailed(journal) ? null : (
+            // The place of the entry while the feed loads: the first panel does not shrink when it arrives.
+            <Panel weight={2}>
+              <LoadingState variant="list" count={3} accessibilityLabel={m.common.a11y.loading} />
+            </Panel>
+          )}
         </Panels>
       ) : (
         list

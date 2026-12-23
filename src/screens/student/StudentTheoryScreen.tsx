@@ -177,7 +177,15 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
   }
 
   return (
-    <Screen testID="student-theory-screen" header={<ShellAppBar title={m.shell.tabs.theory} />} scrollRef={scroll} refreshing={refreshing} onRefresh={refresh}>
+    <Screen
+      testID="student-theory-screen"
+      header={<ShellAppBar title={m.shell.tabs.theory} />}
+      // A tablet gets here while loading, after a failure and without theory: the header stands as over the panels.
+      maxWidth={theme.tablet ? 'full' : undefined}
+      scrollRef={scroll}
+      refreshing={refreshing}
+      onRefresh={refresh}
+    >
       {topics ? (
         <>
           {refreshFailure ? <RefreshError error={refreshFailure.error} testID="theory-refresh-error" /> : null}
@@ -226,7 +234,7 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
           )}
         </>
       ) : isLoadFailed(library) ? (
-        <LoadFailure query={library} home testID="theory-error" />
+        <LoadFailure query={library} testID="theory-error" />
       ) : (
         <LoadingState variant="list" count={5} accessibilityLabel={m.common.a11y.loading} testID="theory-loading" />
       )}

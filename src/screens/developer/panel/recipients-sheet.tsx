@@ -4,7 +4,7 @@ import { View, useWindowDimensions } from 'react-native';
 
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { BottomSheet, Button, CheckRow, EmptyState, Text, TextField } from '@/ui';
+import { BottomSheet, Button, CheckRow, EmptyState, Icon, Text, TextField } from '@/ui';
 
 import { filterRecipients, loginShownIds, type BroadcastStudent } from './logic';
 
@@ -38,10 +38,10 @@ export function RecipientsSheet({ visible, students, pickedIds, onToggle, onClos
   const matches = filterRecipients(students, query);
   const picked = new Set(pickedIds);
   const withLogin = loginShownIds(students, query);
-  // A short result is as tall as its rows; a long one scrolls inside the cap.
+  // As tall as the whole school's rows inside the cap, whatever is typed: with a short result the sheet would fall, and the
+  // search field under the finger with it.
   const rowStride = theme.sizes.minTouch + theme.space.xs;
-  const loginRows = matches.filter((student) => withLogin.has(student.id)).length;
-  const contentHeight = matches.length * rowStride + loginRows * theme.space.lg;
+  const contentHeight = students.length * rowStride + loginShownIds(students, '').size * theme.space.lg;
   const listHeight = Math.min(contentHeight, Math.round(window.height * LIST_MAX_SHARE));
 
   return (
@@ -76,16 +76,14 @@ export function RecipientsSheet({ visible, students, pickedIds, onToggle, onClos
           // A login is typed as often as a name.
           autoCapitalize="none"
           returnKeyType="search"
+          left={<Icon name="search" size={theme.sizes.icon.md} color="textMuted" />}
           testID="recipients-search"
         />
-        {matches.length === 0 ? (
-          <EmptyState variant="plain" title={dict.planner.common.nobodyFound} testID="recipients-empty" />
-        ) : (
-          <View
-            accessibilityRole="list"
-            // The height is only preferred: in a short window the list gives way (down to one row) to the footer.
-            style={[styles.shrink, { height: listHeight, minHeight: Math.min(listHeight, rowStride) }]}
-          >
+        {/* The height is only preferred: in a short window the list gives way (down to one row) to the footer. */}
+        <View accessibilityRole={matches.length > 0 ? 'list' : undefined} style={[styles.shrink, { height: listHeight, minHeight: Math.min(listHeight, rowStride) }]}>
+          {matches.length === 0 ? (
+            <EmptyState variant="plain" title={dict.planner.common.nobodyFound} testID="recipients-empty" />
+          ) : (
             <FlashList
               data={matches}
               keyExtractor={(student) => student.id}
@@ -107,8 +105,8 @@ export function RecipientsSheet({ visible, students, pickedIds, onToggle, onClos
               showsVerticalScrollIndicator={false}
               testID="recipients-list"
             />
-          </View>
-        )}
+          )}
+        </View>
       </View>
     </BottomSheet>
   );

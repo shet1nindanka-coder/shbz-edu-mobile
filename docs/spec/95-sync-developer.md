@@ -254,7 +254,10 @@ next to a picked student: namesakes differ only by it. Texts `broadcast.{searchP
   saved text (an unfinished formula is always «broken»). The import preview lists every broken formula of the file
   with the number and the field, 30 at most, then `importPanel.brokenMore {n}`. The student sees the formula's source
   instead of the word «ParseError» (rendering — shared, §3.8).
-- «Удалить условие» / «Удалить ответ» are items of «⋯» of the number, not buttons of the row (D8). «Удалить тему» is an
+- «Удалить условие» / «Удалить ответ» are items of «⋯» of the number, not buttons of the row (D8). **[MOBILE]** The same
+  «⋯» leads to «Редактирование темы» (the site's «← К теме» of a developer), except over that very editor; the header's
+  link is «‹ Назад» there and in the editor, because the screen below may be the topic, its editor or the number search.
+  A teacher has «← К теме» only when he came from the search or by a link. «Удалить тему» is an
   item of «⋯» on every page of the topic (`components/topic-delete-button.tsx`); in the app the list and the topic page
   already do so, the **editor** still shows a red button (a trash mark on a tablet) → «⋯».
 - A topic row speaks «N учеников решали» (`topics.list.studentsForms`) instead of «N активных».
@@ -634,7 +637,8 @@ The file is not opened in the app's viewer: it has no spreadsheet view.
 
 - ★ `src/services/files/downloaded-file.ts` + `.web.ts`: `downloadedFileUri(file: DownloadedFile): Promise<string>`. Native: a
   `data:` URI is written into `Paths.cache/shbz-exports/<fileName>` — text through `decodeURIComponent`, `;base64` with
-  `write(content, { encoding: "base64" })`; any other URI is returned as is. Web: returns `file.uri`. It **replaces**
+  `write(content, { encoding: "base64" })`; any other URI is returned as is. Web: returns `file.uri`. The
+  folder goes away with the session (`clearFileCache`: the journal holds names, logins and addresses). It **replaces**
   `src/screens/developer/panel/journal-export-file{,.web}.ts` (the SHARED-NEED written there), and the journal uses it.
 - `src/services/files/file-names.ts`: `EXTENSION_BY_MIME` + `.xlsx`, `utiForMime` + `org.openxmlformats.spreadsheetml.sheet`.
 - The site's ASCII name (`lesson-hours-….xlsx`) and `attachmentDisposition` are HTTP headers — not ported.
@@ -690,7 +694,8 @@ the site's layout translated by `docs/design/glass-over-paper.md` §1, §1a.
   there are more; `attention.empty` as one muted line.
 - **Работа учителей**: as the present «Учителя» block (sort control, rows, the sheet with **five** figures and
   `work.journalLink`), texts from `statistics.work`, plus `info`.
-- **ИИ и банк**: the present `FooterCard` without a caption: two `StatBox`es, the failures line, the bank line,
+- **ИИ и банк**: the present `FooterCard` without a caption: two `StatBox`es (the runs and the size of the bank, one
+  figure each: «25 100 ₽» in one box read as one amount), the line of the cost and the failures «100 ₽ · 3 сбоя», the bank line,
   `more.aiJournal`. With `aiExpiredDays` — `more.aiExpired` instead of the AI figure.
 - «Как считаем» is one sheet for the three blocks (title `howTo`, text = the block's `rules`; for progress also
   `progress.legend` — what the dots mean), reachable with hints off:

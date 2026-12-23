@@ -236,7 +236,7 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
                   <ListRow
                     key={row.key}
                     title={lesson.title}
-                    titleLines={2}
+                    titleLines={3}
                     subtitle={whenOf(lesson)}
                     accessibilityLabel={`${lesson.title}. ${metaOf(lesson)}`}
                     selected={lesson.id === selected?.id}
@@ -296,7 +296,8 @@ const useStyles = makeStyles((t) => ({
   past: { paddingHorizontal: t.space.xxs, paddingBottom: t.space.xs },
   panelPast: { paddingHorizontal: t.space.card },
   // The invitation stays above the rows of the tablet's list panel; the rows bring their own padding.
-  panelCompose: { padding: t.space.lg, paddingBottom: 0 },
+  // As wide as the selected row under it.
+  panelCompose: { padding: t.space.sm, paddingBottom: 0 },
   listPanel: { gap: 0, paddingTop: t.space.sm, paddingBottom: t.space.sm },
   detail: { gap: t.space.lg },
   detailHead: { gap: t.space.xxxs },

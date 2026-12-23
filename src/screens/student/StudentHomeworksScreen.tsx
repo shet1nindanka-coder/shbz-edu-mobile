@@ -159,6 +159,8 @@ export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {
   return (
     <Screen
       testID="student-homeworks-screen"
+      // A tablet gets here while loading, after a failure and without homework: the header stands as over the panels.
+      maxWidth={theme.tablet ? 'full' : undefined}
       header={
         <ShellAppBar
           title={screenTitle('student.homeworks', m.shell.tabs)}

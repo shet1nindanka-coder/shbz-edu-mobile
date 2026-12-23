@@ -162,15 +162,15 @@ const useStyles = makeStyles((t) => ({
   },
   triggerOpen: { borderColor: t.colors.inputBorderFocus, boxShadow: `0 0 0 4px ${t.colors.inputRing}` },
   value: { flex: 1, minWidth: 0 },
-  // 8 + the option's own 12 lines the labels up with the sheet title (20).
-  menu: { paddingHorizontal: 8, paddingTop: 4, paddingBottom: t.space.gutter, gap: 2 },
+  // With the option's own 12 the labels stand under the sheet's title.
+  menu: { paddingHorizontal: t.space.card - t.space.md, paddingTop: 4, paddingBottom: t.space.gutter, gap: 2 },
   option: {
     minHeight: t.sizes.minTouch,
     flexDirection: 'row',
     alignItems: 'center',
     gap: t.space.md,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
+    paddingVertical: t.space.md,
+    paddingHorizontal: t.space.md,
     borderRadius: t.radii.md,
   },
   optionActive: { backgroundColor: t.colors.softBg },

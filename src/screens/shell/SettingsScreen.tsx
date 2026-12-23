@@ -8,7 +8,6 @@ import { makeStyles, useTheme } from '@/theme';
 import { Avatar, BottomSheet, Button, Card, Dialog, Icon, ListCard, ListRow, Panel, Panels, Screen, Text, navIcons } from '@/ui';
 
 import { DetailAppBar } from './DetailAppBar';
-import { screenTitle } from './screen-titles';
 import { AppSection } from './settings/AppSection';
 import { InterfaceSection } from './settings/InterfaceSection';
 import { PasswordSection } from './settings/PasswordSection';
@@ -64,8 +63,6 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
     else logout();
   };
 
-  // "Back" leads to the role's first section; the link names it.
-  const homeTitle = screenTitle(user.role === 'STUDENT' ? 'student.home' : user.role === 'TEACHER' ? 'teacher.home' : 'content.topics', m.shell.tabs);
   const rowIcon = (name: Parameters<typeof Icon>[0]['name']) => <Icon name={name} size={theme.sizes.icon.md} color="label" />;
   // A tablet panel pads its content: its rows lie flat, level with the profile above them.
   const rowInset = theme.tablet ? 0 : undefined;
@@ -128,7 +125,8 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
       testID="settings-screen"
       scroll={!theme.tablet}
       maxWidth={theme.tablet ? 'full' : undefined}
-      header={<DetailAppBar title={m.shell.tabs.profile} backTitle={homeTitle} />}
+      // The avatar opens the profile over any screen: "back" leads there, and no section is named.
+      header={<DetailAppBar title={m.shell.tabs.profile} backTitle={m.common.back} />}
     >
       {theme.tablet ? (
         // A tablet screen is never half empty (design §1.7): two panels down to the dock, each scrolling its own.

@@ -90,7 +90,8 @@ const useStyles = makeStyles((t) => ({
   section: { gap: t.space.sm },
   // In the tablet's panel the caption lines up with the boxes under it.
   captionInside: { paddingHorizontal: 0 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.md },
+  // The gap of the server's tiles in the panel beside it.
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm },
   // Two columns, on a phone and in the tablet's narrower right panel (the server takes the wider one): the
   // basis is below the column's share, the boxes grow.
   tile: { flexBasis: '46%', flexGrow: 1, minWidth: 0 },

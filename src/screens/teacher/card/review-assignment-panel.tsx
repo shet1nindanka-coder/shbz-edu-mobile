@@ -52,6 +52,7 @@ export function ReviewAssignmentPanel({ assignment, now, aiEditAvailable, onCanc
         assignmentId={assignment.id}
         label={summary.title}
         stats={summary.stats}
+        bar={<ProgressBar value={assignment.solvedPercent} size="sm" accessibilityLabel={summary.done} />}
         canCancel={assignment.canCancel}
         aiEditAvailable={aiEditAvailable}
         aiEdit={aiEdit}
@@ -59,7 +60,6 @@ export function ReviewAssignmentPanel({ assignment, now, aiEditAvailable, onCanc
         onCancel={onCancel}
         inline
       />
-      <ProgressBar value={assignment.solvedPercent} size="sm" accessibilityLabel={summary.done} />
       <HomeworkAiEditStatus aiEdit={aiEdit} testID={`review-ai-edit-status-${assignment.id}`} />
       <ReviewHomework assignment={assignment} now={now} {...review} />
     </View>

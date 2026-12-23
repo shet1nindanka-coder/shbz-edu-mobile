@@ -113,7 +113,7 @@ export function LessonSubmitSheet({
 }
 
 const useStyles = makeStyles((t) => ({
-  content: { gap: t.space.md, paddingBottom: t.space.md },
+  content: { gap: t.space.md },
   add: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.md },
   // Wide enough for «Выбрать из галереи»: on a phone the two buttons stack, on a tablet they share a row.
   action: { flexGrow: 1, flexBasis: 220 },

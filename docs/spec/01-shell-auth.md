@@ -208,7 +208,7 @@ Page-level role guards that affect what each role can actually open (from `requi
 - Tap outside / Escape → close.
 - Network failures are silent everywhere (previous data stays; mark-read failures are ignored).
 
-**States:** before the first response — skeleton of 3 rows (dot + two text lines + short time line). Empty list — centred text `dict.student.notifications.empty` («Уведомлений нет» / "No notifications"). A non-OK HTTP response is ignored (list unchanged; if it was the first load the skeleton stays).
+**States:** before the first response — skeleton of 3 rows (dot + two text lines + short time line). Empty list — centred text `dict.student.notifications.empty` («Уведомлений нет» / "No notifications"). A non-OK HTTP response is ignored (list unchanged; if it was the first load the skeleton stays). **[MOBILE]** a first load that failed, or waits for a connection, is `LoadFailure` in the sheet: a skeleton that pulses for ever reads as a hang.
 
 **Deep-link mapping (web `href` → mobile target).** These are all `href` values the code produces:
 

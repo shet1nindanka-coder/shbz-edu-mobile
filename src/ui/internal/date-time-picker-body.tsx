@@ -171,7 +171,7 @@ export function DateTimePickerBody({
             <Text variant="kickerSm" style={styles.rowLabel}>
               {timeLabel}
             </Text>
-            <Text variant="smallMedium" color="placeholder" tabular>
+            <Text variant="bodyMedium" color="placeholder" tabular>
               --:--
             </Text>
             <Icon name="clock" size={16} color="kicker" />
@@ -222,7 +222,7 @@ export function DateTimePickerBody({
         <Text variant="kickerSm" style={styles.rowLabel}>
           {dateLabel}
         </Text>
-        <Text variant="smallMedium" color={parsed ? 'textStrong' : 'placeholder'} tabular>
+        <Text variant="bodyMedium" color={parsed ? 'textStrong' : 'placeholder'} tabular>
           {dateText}
         </Text>
         <Icon name="calendar" size={16} color="kicker" />
@@ -239,7 +239,7 @@ export function DateTimePickerBody({
           <Text variant="kickerSm" style={styles.rowLabel}>
             {timeLabel}
           </Text>
-          <Text variant="smallMedium" color={hasTime ? 'textStrong' : 'placeholder'} tabular>
+          <Text variant="bodyMedium" color={hasTime ? 'textStrong' : 'placeholder'} tabular>
             {timeText}
           </Text>
           <Icon name="clock" size={16} color="kicker" />
@@ -256,7 +256,7 @@ const useStyles = makeStyles((t) => ({
     flexDirection: 'row',
     alignItems: 'center',
     gap: t.space.md,
-    paddingHorizontal: 16,
+    paddingHorizontal: t.space.md,
     borderRadius: t.radii.md,
     borderWidth: t.borders.interactive,
     borderColor: t.colors.inputBorder,

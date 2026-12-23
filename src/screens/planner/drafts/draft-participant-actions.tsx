@@ -80,7 +80,7 @@ export function DraftParticipantActions({
         disabled={working || planState.pending || !aiAvailable || planBlocked}
         onPress={onRegenerate}
         testID={`draft-participant-regenerate-${participant.id}`}
-        style={styles.regenerate}
+        style={styles.action}
       />
       <Button
         label={t.issue}
@@ -96,9 +96,8 @@ export function DraftParticipantActions({
 }
 
 const useStyles = makeStyles((t) => ({
-  actions: { flexDirection: 'row', gap: t.space.xs },
-  // «Пересобрать» with its icon is the longer label: in the card of a one-student draft on a phone an
-  // equal half cut it («Пересобра…»).
-  regenerate: { flex: 3 },
-  action: { flex: 2 },
+  // Each button is as wide as its label and shares what is left; where both do not fit whole — the 2-of-5 panel of an
+  // upright iPad — they stand one under the other. A fixed share of the row cut «Пересобрать».
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.xs },
+  action: { flexGrow: 1 },
 }));

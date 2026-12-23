@@ -4,6 +4,7 @@ import { View, type ScrollViewInstance } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { TeacherStudentRow } from '@/api/types';
+import { useListPage } from '@/components/list-portions';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { namesakeIds } from '@/domain/student-list';
 import { useI18n } from '@/i18n';
@@ -37,10 +38,10 @@ import {
   type StudentListState,
 } from './students/list-state';
 import { ResetPasswordSheet } from './students/reset-password-sheet';
-import { StudentActionsSheet, type StudentAction, type StudentActionsTarget } from './students/student-actions-sheet';
+import { StudentActionsSheet, type StudentActionsTarget } from './students/student-actions-sheet';
 import { StudentRow } from './students/student-row';
-import { StudentSummary } from './students/student-summary';
-import { useListPage } from './students/use-list-page';
+import { StudentSummary, StudentSummaryActions } from './students/student-summary';
+import { useLatched } from './students/use-latched';
 
 type ListNotice = { tone: 'success' | 'error'; text: string };
 
@@ -65,7 +66,8 @@ const NOTICE_SCROLL_DELAY_MS = 200;
  * looks at every student. Rows come in portions of 30 with «Показать ещё».
  *
  * A row: the avatar, the name, one fact under it (the login for one of two namesakes) and the star. A phone row opens the student's
- * card on «Об ученике»; a tablet shows the list on the left and the selected student's summary on the
+ * card on «Об ученике»; a tablet shows the list on the left, its toolbar on top of the same panel — as on the twin page
+ * «Звонки», so the field stands still when the title switches between them — and the selected student's summary on the
  * right, with the login and the password reset behind its "⋯". Deleting a student is the developer's.
  */
 export function TeacherStudentsScreen() {
@@ -173,12 +175,7 @@ export function TeacherStudentsScreen() {
 
   const openStudent = (student: { id: string }) => navigation.open({ screen: 'teacher.student.about', studentId: student.id });
 
-  const onAction = (action: StudentAction, student: StudentActionsTarget) => {
-    if (action === 'open') {
-      closeOverlay();
-      openStudent(student);
-      return;
-    }
+  const onResetPassword = (student: StudentActionsTarget) => {
     // The banner of the previous action would read as the result of this one.
     setNotice(null);
     switchOverlay({
@@ -188,6 +185,10 @@ export function TeacherStudentsScreen() {
   };
 
   const selected = list ? (list.find((student) => student.id === pickedId) ?? list[0] ?? null) : null;
+  // What the second panel shows. A search that finds nobody leaves the student who was there: the panel would vanish and
+  // the search field stretch over the whole window while it is typed in.
+  // (The row of the answer, not of `list`: a starred one is a new object at every render.)
+  const lastSelected = useLatched(page?.students.find((student) => student.id === selected?.id) ?? null);
 
   const rows = (list ?? []).map((student, index, all) => (
     <StudentRow
@@ -237,13 +238,14 @@ export function TeacherStudentsScreen() {
   );
 
   const emptyText = studentListEmpty(state, resolvedScope, dict.students);
+  const beside = selected ?? (emptyText ? lastSelected : null);
   const filtered = state.activity !== null || state.hw !== null;
 
   // Loading and failure never hide the header and the toolbar: adding a student does not depend on the list.
   const placeholder = list ? (
     emptyText ? (
       <EmptyState
-        variant="panel"
+        variant={theme.tablet ? 'plain' : 'panel'}
         title={emptyText.title}
         // The why of an empty list is a hint (design doc §1a): with hints off the title alone.
         hint={hintsOn ? (emptyText.hint ?? undefined) : undefined}
@@ -263,7 +265,7 @@ export function TeacherStudentsScreen() {
         testID="students-no-matches"
       />
     ) : (
-      <EmptyState title={mt.empty} testID="students-empty" />
+      <EmptyState variant={theme.tablet ? 'plain' : 'panel'} title={mt.empty} testID="students-empty" />
     )
   ) : studentsFailure ? (
     <LoadFailure query={students} testID="students-error" />
@@ -321,37 +323,51 @@ export function TeacherStudentsScreen() {
       ) : null}
       {refreshFailure ? <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="students-refresh-error" /> : null}
 
-      {toolbar}
-
-      {!list || list.length === 0 ? (
-        placeholder
-      ) : theme.tablet ? (
+      {theme.tablet ? (
         <Panels testID="students-panels">
-          <Panel weight={2} padded={false} contentStyle={styles.listPanel} testID="students-list">
-            <View style={switching ? styles.stale : null}>{rows}</View>
-            {footer}
+          <Panel edges weight={3} padded={false} refreshing={refreshing} onRefresh={refresh} testID="students-list">
+            <View style={styles.panelHead}>{toolbar}</View>
+            {list && list.length > 0 ? (
+              <>
+                <View style={switching ? styles.stale : null}>{rows}</View>
+                {footer}
+              </>
+            ) : (
+              <View style={styles.panelBody}>{placeholder}</View>
+            )}
           </Panel>
-          <Panel weight={3} testID="students-summary">
-            {selected ? (
+          {beside ? (
+            <Panel weight={2} footer={<StudentSummaryActions student={beside} onActions={(student) => setOverlay({ kind: 'actions', student })} />} testID="students-summary">
               <StudentSummary
                 // Another student must not show this one's reads while its own are on their way.
-                key={selected.id}
-                student={selected}
-                onActions={(student) => setOverlay({ kind: 'actions', student })}
+                key={beside.id}
+                student={beside}
               />
-            ) : null}
-          </Panel>
+            </Panel>
+          ) : list || studentsFailure ? null : (
+            // The place of the summary while the list loads: the first panel does not shrink when it arrives.
+            <Panel weight={2}>
+              <LoadingState variant="list" count={3} accessibilityLabel={m.common.a11y.loading} />
+            </Panel>
+          )}
         </Panels>
       ) : (
         <>
-          <View style={switching ? styles.stale : null}>
-            <ListCard testID="students-list">{rows}</ListCard>
-          </View>
-          {footer}
+          {toolbar}
+          {list && list.length > 0 ? (
+            <>
+              <View style={switching ? styles.stale : null}>
+                <ListCard testID="students-list">{rows}</ListCard>
+              </View>
+              {footer}
+            </>
+          ) : (
+            placeholder
+          )}
         </>
       )}
 
-      <StudentActionsSheet student={overlay?.kind === 'actions' ? overlay.student : null} onClose={closeOverlay} onSelect={onAction} onClosed={openQueued} />
+      <StudentActionsSheet student={overlay?.kind === 'actions' ? overlay.student : null} onClose={closeOverlay} onResetPassword={onResetPassword} onClosed={openQueued} />
       <CreateStudentSheet
         visible={overlay?.kind === 'create'}
         onClose={closeOverlay}
@@ -387,8 +403,9 @@ export function TeacherStudentsScreen() {
 }
 
 const useStyles = makeStyles((t) => ({
-  // Rows bring their own height and hairlines; the panel adds the card's top and bottom room.
-  listPanel: { gap: 0, paddingVertical: t.space.sm },
+  // The list panel of a tablet, as on «Звонки»: the toolbar over rows that bring their own padding and hairlines.
+  panelHead: { paddingHorizontal: t.space.card, paddingTop: t.space.lg, paddingBottom: t.space.xs },
+  panelBody: { paddingHorizontal: t.space.card, paddingTop: t.space.md },
   // The rows of the previous selection while the new one loads (the site's `.shbz-list-results`).
   stale: { opacity: 0.55 },
 }));

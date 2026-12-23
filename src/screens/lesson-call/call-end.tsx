@@ -77,8 +77,8 @@ const useStyles = makeStyles((t) => ({
     justifyContent: 'center',
     marginBottom: t.space.xxs,
   },
-  /** Narrow on purpose: one word is not left alone on the last line. */
-  text: { maxWidth: 300 },
+  /** On a phone narrow on purpose: one word is not left alone on the last line. A tablet holds the title in one. */
+  text: { maxWidth: t.tablet ? '100%' : 300 },
   wide: { alignSelf: 'stretch', marginTop: t.space.sm },
   grow: { flex: 1, minWidth: 0 },
   compact: { gap: t.space.sm, padding: t.space.lg },

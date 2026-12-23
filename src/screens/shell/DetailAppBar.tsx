@@ -23,6 +23,11 @@ export type DetailAppBarProps = {
    * header row on a tablet, in a row of their own under the title on a phone.
    */
   aside?: ReactNode;
+  /**
+   * For a wide `aside` (the four tabs of a student's card): the least window of a tablet, at the default text size, where
+   * it stands beside the title. In a narrower one it takes a row of its own under it.
+   */
+  asideMinWindow?: number;
   /** Custom back action; default: go back, or to the role home when there is no history. */
   onBack?: () => void;
   testID?: string;
@@ -38,18 +43,20 @@ export type DetailAppBarProps = {
  *
  * Usage: `<Screen header={<DetailAppBar title={topic.title} backTitle={m.shell.tabs.topics} />}>`.
  */
-export function DetailAppBar({ title, subtitle, backTitle, right, aside, onBack, testID }: DetailAppBarProps) {
+export function DetailAppBar({ title, subtitle, backTitle, right, aside, asideMinWindow, onBack, testID }: DetailAppBarProps) {
   const { m } = useI18n();
   const theme = useTheme();
   const navigation = useAppNavigation();
   // The round buttons belong to a signed-in user; «Демо-данные» is also opened from the sign-in screen.
   const signedIn = useRole() !== null;
+  const link = backTitle ?? m.common.back;
   return (
     <AppBar
       testID={testID ?? 'detail-app-bar'}
       title={title}
       subtitle={subtitle}
       aside={aside}
+      asideMinWindow={asideMinWindow}
       right={
         theme.tablet && signedIn ? (
           <>
@@ -61,8 +68,9 @@ export function DetailAppBar({ title, subtitle, backTitle, right, aside, onBack,
         )
       }
       onBack={onBack ?? navigation.back}
-      backLabel={m.common.a11y.goBack}
-      backTitle={backTitle ?? m.common.back}
+      // «Темы, вернуться назад»; a plain «Назад» says it already.
+      backLabel={link === m.common.back ? link : m.common.a11y.goBack}
+      backTitle={link}
     />
   );
 }

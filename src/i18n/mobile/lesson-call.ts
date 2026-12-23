@@ -5,6 +5,8 @@
 const ru = {
   // Under the check before the call while the other participants are simulated; a real connection has no such line.
   demoNote: "Демо: участники показаны, звука нет",
+  // Under «Звонок ещё не открыт»; the site's «Страница обновится сама.» after it is a hint.
+  opens: "Откроется {time}",
   // Instead of `dict.call.help.denied_*`, which explain Safari and Chrome.
   help: {
     deniedCamera: "Разрешить камеру — в настройках телефона.",
@@ -26,6 +28,7 @@ const ru = {
 
 const en: typeof ru = {
   demoNote: "Demo: participants are simulated, no sound",
+  opens: "Opens on {time}",
   help: {
     deniedCamera: "Allow the camera in the phone's settings.",
     deniedMic: "Allow the microphone in the phone's settings.",

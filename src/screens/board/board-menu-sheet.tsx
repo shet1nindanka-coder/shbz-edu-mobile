@@ -4,19 +4,24 @@
 import { useSyncExternalStore } from 'react';
 import { View } from 'react-native';
 
+import { SheetActionSeparator } from '@/components/action-sheet';
 import { presenceColor, presenceInitials, presenceLabel } from '@/domain/whiteboard-select';
 import { format, useI18n } from '@/i18n';
-import { makeStyles } from '@/theme';
-import { BottomSheet, Divider, Icon, ListRow, Text, type IconName } from '@/ui';
+import { makeStyles, useTheme } from '@/theme';
+import { BottomSheet, Icon, ListRow, Text, type IconName, type ListRowProps } from '@/ui';
 
-import { BoardIsland, BoardToolButton } from './board-controls';
+import { BoardToolButton } from './board-controls';
 import type { BoardLeaderActions } from './board-islands';
 import type { BoardConnection, BoardLayout, BoardPerson, FollowTarget } from './board-logic';
 import { BoardStatus } from './board-status';
 import type { BoardViewStore } from './board-view';
 
+/** As a row of every other «⋯» (`SheetActionRow`). */
+const ROW_HEIGHT = 48;
+
 const useStyles = makeStyles((t) => ({
-  body: { gap: t.space.md },
+  body: { gap: t.space.sm },
+  row: { minHeight: ROW_HEIGHT, marginHorizontal: -t.space.md, borderRadius: t.radii.md },
   avatar: {
     width: t.sizes.control.xs,
     height: t.sizes.control.xs,
@@ -24,8 +29,19 @@ const useStyles = makeStyles((t) => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // As wide as an avatar: the names and the actions start on one line.
+  icon: { width: t.sizes.control.xs, alignItems: 'center' },
   avatarText: { color: t.colors.cardBg },
-  zoom: { alignSelf: 'flex-start' },
+  // A panel of the card's colour, not an island: the sheet is glass itself, and two glasses are never nested.
+  zoom: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: t.radii.md,
+    borderWidth: t.borders.hairline,
+    borderColor: t.colors.cardBorder,
+    backgroundColor: t.colors.cardBg,
+  },
 }));
 
 function ZoomLabel({ store }: { store: BoardViewStore }) {
@@ -35,6 +51,13 @@ function ZoomLabel({ store }: { store: BoardViewStore }) {
       {`${Math.round(state.view.scale * 100)}%`}
     </Text>
   );
+}
+
+/** A row of the menu: it stands and is filled as the rows of an `ActionSheet`, and may carry an avatar or a check. */
+function MenuRow(props: Pick<ListRowProps, 'title' | 'accessibilityLabel' | 'left' | 'right' | 'selected' | 'disabled' | 'onPress'>) {
+  const styles = useStyles();
+  const theme = useTheme();
+  return <ListRow {...props} inset={theme.space.md} divider={false} style={styles.row} />;
 }
 
 export type BoardMenuSheetProps = {
@@ -64,7 +87,11 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
   const { dict, m } = useI18n();
   const t = dict.whiteboard;
   const { layout, leader } = props;
-  const icon = (name: IconName) => <Icon name={name} size={20} />;
+  const icon = (name: IconName) => (
+    <View style={styles.icon}>
+      <Icon name={name} size={20} />
+    </View>
+  );
   const run = (action: () => void) => () => {
     props.onClose();
     action();
@@ -78,7 +105,7 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
 
         <View accessibilityLabel={format(t.online, { names: props.people.map((person) => person.name).join(', ') })}>
           {props.people.map((person) => (
-            <ListRow
+            <MenuRow
               key={person.userId}
               title={person.self ? format(t.follow.self, { name: presenceLabel(person.name) }) : presenceLabel(person.name)}
               accessibilityLabel={person.self ? format(t.follow.self, { name: person.name }) : format(t.follow.user, { name: person.name })}
@@ -94,7 +121,7 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
             />
           ))}
           {props.student && layout.phone ? (
-            <ListRow
+            <MenuRow
               title={props.following === 'leaders' ? t.follow.on : t.follow.off}
               left={icon(props.following === 'leaders' ? 'eye' : 'eyeOff')}
               selected={props.following === 'leaders'}
@@ -105,39 +132,38 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
 
         {leader && layout.compact ? (
           <>
-            <Divider />
+            <SheetActionSeparator />
             <View>
-              <ListRow
+              <MenuRow
                 title={leader.canAdd ? t.actions.addPage : format(t.actions.pagesLimit, { n: leader.pageLimit })}
                 left={icon('plus')}
                 disabled={!leader.canAdd || leader.disabled}
                 onPress={run(leader.onAdd)}
               />
-              <ListRow
+              <MenuRow
                 title={leader.locked ? t.actions.allowStudents : t.actions.lockStudents}
                 left={icon(leader.locked ? 'unlock' : 'lock')}
                 disabled={leader.disabled}
                 onPress={run(leader.onLock)}
               />
-              <ListRow title={t.actions.clearPage} left={icon('trash')} disabled={leader.disabled} onPress={run(leader.onClear)} />
             </View>
           </>
         ) : null}
 
-        <Divider />
+        <SheetActionSeparator />
         {layout.compact ? (
-          <BoardIsland style={styles.zoom}>
+          <View style={styles.zoom}>
             <BoardToolButton icon="minus" label={t.actions.zoomOut} onPress={props.onZoomOut} />
             <BoardToolButton label={t.actions.fit} onPress={props.onFit}>
               <ZoomLabel store={props.store} />
             </BoardToolButton>
             <BoardToolButton icon="plus" label={t.actions.zoomIn} onPress={props.onZoomIn} />
-          </BoardIsland>
+          </View>
         ) : null}
         <View>
-          <ListRow title={t.actions.fit} left={icon('maximize')} onPress={run(props.onFit)} />
+          <MenuRow title={t.actions.fit} left={icon('maximize')} onPress={run(props.onFit)} />
           {/* As on the site the menu closes, so the grid is seen to come or go; the check says it is on. */}
-          <ListRow
+          <MenuRow
             title={t.actions.grid}
             left={icon('gridBoard')}
             right={props.grid ? <Icon name="check" size={20} color="textStrong" /> : undefined}
@@ -145,6 +171,14 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
             onPress={run(props.onGrid)}
           />
         </View>
+
+        {/* Last and under a line, as a delete in every other «⋯»; not red: «Отменить» brings the page back. */}
+        {leader && layout.compact ? (
+          <>
+            <SheetActionSeparator />
+            <MenuRow title={t.actions.clearPage} left={icon('trash')} disabled={leader.disabled} onPress={run(leader.onClear)} />
+          </>
+        ) : null}
       </View>
     </BottomSheet>
   );

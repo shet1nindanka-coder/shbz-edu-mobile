@@ -152,7 +152,10 @@ one due the day after tomorrow off the home; «ДЗ» shows the server's attenti
    per item. The card's error notice gets the action `dict.student.photos.retryUpload`, which sends the same files
    again. No action for refusals that a repeat cannot fix (`lessonNotActive`, `alreadyAccepted`, `itemNotFound`,
    `extraPartLocked`, `checkDisabled`, `uploadUnsupportedType`, `uploadRejected`). «Сдать фото» starts a new draft and
-   drops the kept files; so do a success and leaving the lesson.
+   drops the kept files; so do a success and leaving the lesson. While «Повторить» is offered the notice has no ✕: it
+   would throw away the only copy of the shots. When only the answer was lost, the number shows a newer hand-in at the
+   next read of the lesson, and the notice goes by itself. A refusal with a wait (`rateLimited`, `queueFull`) says
+   «Повторить можно через …» under the button it locks, on the card of every number — not above the whole tab.
 7. **Format by content.** The server recognises PNG, JPEG, WEBP, GIF, TIFF, HEIC, AVIF and PDF by the first 64 bytes
    (`extensionByContent`, `withRealFormat`): «Скриншот.jpg» that is a PNG is accepted. Bytes that are none of these
    are refused with `convertFailed` and the name. The app is **already safe** on its side (every picked photo is
@@ -192,7 +195,10 @@ App:
    announced at once («Проверит учитель. Решение отправлено…»), because the item was never seen «checking».
 5. **[DECISION — this spec]** `pickLessonItemId` prefers a number that is really waiting for the student
    (`openLessonWork`), then one that can be submitted, then one that is not closed. Otherwise a reopened tab lands on
-   the first number that was handed in without a check, although the student has nothing to do there.
+   the first number that was handed in without a check, although the student has nothing to do there. This is the choice
+   of an opening tab only: from then on the card stays — through «Проверяется…», the outcome, a mark of the teacher —
+   until the student taps another number. The one thing that turns the tab to another number by itself is a hand-in made
+   while it was not in front («Сдать» on the whiteboard): he comes back to the check of that number.
 
 ### 2.4 The homework check: a personal daily limit, a longer queue **[CODE]** `app/api/student/homework-checks/route.ts`, `lib/ai-personal-limits.ts` @ `16446ad`; `lib/solution-check-queue.ts` @ `875fb96`; `lib/check-queue-state.ts` @ `9f331cb`
 

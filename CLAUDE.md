@@ -107,7 +107,8 @@ src/components/     Shared composites and hooks used by several areas: math (Mat
                     undo-toast, date-time, action-sheet, lessons (handout), progress-history, list-toolbar
                     (ListToolbar — the one search pattern: search + «что показано» sheet + chips; pure rules in
                     `list-toolbar/logic`), list-page (a phone page that is one long list: its header scrolls away, its rows run
-                    under the dock), month-calendar (MonthCalendar — the month of every «Расписание»; each
+                    under the dock), list-portions (useListPage — the rows stay while the next portion comes or fails),
+                    numbers (tiles, `TileGrid`), month-calendar (MonthCalendar — the month of every «Расписание»; each
                     area builds its own weeks), schedule-day-head (the picked day under it), day-panel-reveal (a tap on a day scrolls its panel into view),
                     lesson-number-picker (the one number grid of the platform), number-select-card, stable-list
                     (useSeenRows / useStableGroups — rows do not jump), disclosure-row (every fold),
@@ -249,7 +250,8 @@ Rules:
   needed; forms and secondary actions are folded behind a button that opens a sheet; many numbers never
   grow a screen (`NumbersOverview` + one selected-number card + the «Все номера» sheet).
 - **«⋯»** (owner 22.12.2026, design doc §7) — everything rare is under `<MoreButton>` + `<ActionSheet>`
-  (`@/components/action-sheet`) at the right edge of the header or of a card's row of actions; delete is last, under a
+  (`@/components/action-sheet`) at the right edge of the header (there `variant="glass"`, as every icon button of a header)
+  or of a card's row of actions; delete is last, under a
   hairline, and no screen has a red delete button; an unavailable action stays, disabled, with its `reason`; a list row
   has no «⋯». What is over is folded behind a `DisclosureRow` («Прошедшие занятия (14)»).
 - **Text** — as little as possible (design doc §1a): no sentences on a screen, a row is its title (a caption

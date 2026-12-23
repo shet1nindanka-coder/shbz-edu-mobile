@@ -3,7 +3,7 @@ import { View } from 'react-native';
 
 import type { HomeworkPlanItem, HomeworkPlanParticipant } from '@/api/types';
 import { MathContent } from '@/components/math';
-import { statusLabel } from '@/components/numbers';
+import { TileGrid, statusLabel } from '@/components/numbers';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, EmptyState, IconButton, NumberTile, Text, accessibilityLabelOf } from '@/ui';
@@ -97,7 +97,7 @@ export function DraftParticipantDetail({
       {participant.planSummary ? <CollapsedText text={participant.planSummary} testID={`draft-plan-summary-${participant.id}`} /> : null}
 
       {!empty ? (
-        <View style={styles.grid}>
+        <TileGrid>
           {participant.items.map((item) => (
             <NumberTile
               key={item.id}
@@ -108,10 +108,9 @@ export function DraftParticipantDetail({
               onPress={() => onSelect(item)}
               accessibilityLabel={format(m.common.numbers.tileA11y, { number: item.number, status: statusLabel(item.studentStatus, m.common.statuses) })}
               testID={`draft-item-${item.id}`}
-              style={styles.tile}
             />
           ))}
-        </View>
+        </TileGrid>
       ) : !planState.pending ? (
         <EmptyState variant="plain" title={m.planner.lessonBoard.noTasks} testID={`draft-participant-empty-${participant.id}`} />
       ) : null}
@@ -139,7 +138,9 @@ export function DraftParticipantDetail({
             {!issued ? (
               <IconButton
                 icon="trash"
-                tint={theme.colors.dangerText}
+                variant="ghost"
+                // Quiet, as on the student card and the lesson board: red belongs to the statuses.
+                tint={theme.colors.textMuted}
                 accessibilityLabel={format(common.removeNumber, { n: current.number })}
                 disabled={working || itemsBlocked}
                 onPress={() => onRemove(current)}
@@ -174,9 +175,6 @@ export function DraftParticipantDetail({
 
 const useStyles = makeStyles((t) => ({
   body: { gap: t.space.md },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.xs },
-  // Three tiles in a row: a six-digit number with its mark fits a third of a phone sheet.
-  tile: { flexGrow: 1, flexBasis: '30%', maxWidth: '31.5%' },
   item: { gap: t.space.md },
   head: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs, minHeight: t.sizes.control.md },
   titles: { flex: 1, minWidth: 0 },

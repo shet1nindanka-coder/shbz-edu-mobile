@@ -1,9 +1,11 @@
 import { View } from 'react-native';
 
 import type { ReportPeriod } from '@/api/types';
+import { SheetActionRow, SheetActionSeparator } from '@/components/action-sheet';
+import { useWaitText } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
-import { makeStyles, useTheme } from '@/theme';
-import { BottomSheet, CopyRow, Icon, ListRow } from '@/ui';
+import { makeStyles } from '@/theme';
+import { BottomSheet, CopyRow } from '@/ui';
 
 export type StudentMenuAction = { kind: 'report'; period: ReportPeriod } | { kind: 'resetPassword' } | { kind: 'deleteStudent' };
 
@@ -12,6 +14,8 @@ export type StudentMenuSheetProps = {
   student: { name: string; email: string } | null;
   /** The report actions are disabled: one is being built, or the report limit is cooling down. */
   reportsBlocked: boolean;
+  /** Seconds until the report limit lets the next one through: the reason under the disabled rows; 0 — no wait. */
+  reportsWaitSeconds: number;
   /** «Удалить ученика»: the developer's action only (94 R5; a TEACHER gets `403 developerRightsRequired`). */
   canDelete?: boolean;
   onClose: () => void;
@@ -21,16 +25,16 @@ export type StudentMenuSheetProps = {
 };
 
 /**
- * The "⋯" menu of the student card (docs/spec/04-teacher-students.md S3, mobile note): the login to copy,
- * the three PDF reports and "reset password" as menu rows (the site's «Отчёт ▾» and «⋯»). Deleting a student
- * is the developer's: since he opens the card from «Аккаунты» (94 R5) the row is there for him only, last, with
- * the danger tint on its icon (the action sheets' destructive tint); the dialog confirms it. Every report row names itself («Отчёт: 30 дней»), so the rows need no caption and no
- * explanation above or under them (docs/design/glass-over-paper.md §1a).
+ * The "⋯" menu of the student card (docs/spec/04-teacher-students.md S3, mobile note): the login to copy, then the
+ * rows of the platform's action sheets — the three PDF reports and "reset password" (the site's «Отчёт ▾» and «⋯»).
+ * Deleting a student is the developer's: since he opens the card from «Аккаунты» (94 R5) the row is there for him only,
+ * last and red, under a line; the dialog confirms it. Every report row names itself («Отчёт: 30 дней»), so the rows need
+ * no caption and no explanation above or under them (docs/design/glass-over-paper.md §1a, §7).
  */
-export function StudentMenuSheet({ visible, student, reportsBlocked, canDelete = false, onClose, onSelect, onClosed }: StudentMenuSheetProps) {
+export function StudentMenuSheet({ visible, student, reportsBlocked, reportsWaitSeconds, canDelete = false, onClose, onSelect, onClosed }: StudentMenuSheetProps) {
   const styles = useStyles();
-  const theme = useTheme();
   const { dict, m } = useI18n();
+  const waitText = useWaitText();
   const copy = dict.topics.widgets.copy;
   const loginLabel = dict.students.list.loginLabel;
 
@@ -45,6 +49,8 @@ export function StudentMenuSheet({ visible, student, reportsBlocked, canDelete =
       {student ? (
         <View style={styles.content}>
           <CopyRow
+            // The soft fill of a field has no edge on the glass of a sheet: the value stands under its label, not indented.
+            variant="plain"
             label={loginLabel}
             value={student.email}
             copiedLabel={copy.copied}
@@ -53,35 +59,30 @@ export function StudentMenuSheet({ visible, student, reportsBlocked, canDelete =
             testID="student-menu-login"
           />
 
-          <View>
+          <View accessibilityRole="menu" style={styles.actions}>
             {reports.map((report) => (
-              <ListRow
+              <SheetActionRow
                 key={report.period}
-                left={<Icon name="download" size={theme.sizes.icon.md} color="textMuted" />}
-                title={report.label}
-                inset={0}
+                label={report.label}
+                icon="download"
                 disabled={reportsBlocked}
+                reason={reportsWaitSeconds > 0 ? waitText.retryIn(reportsWaitSeconds) : undefined}
                 onPress={() => onSelect({ kind: 'report', period: report.period })}
                 testID={`student-menu-report-${report.period}`}
               />
             ))}
-            <ListRow
-              left={<Icon name="key" size={theme.sizes.icon.md} color="textMuted" />}
-              title={dict.students.passwordReset.button}
-              inset={0}
-              divider={canDelete}
-              onPress={() => onSelect({ kind: 'resetPassword' })}
-              testID="student-menu-reset"
-            />
+            <SheetActionRow label={dict.students.passwordReset.button} icon="key" onPress={() => onSelect({ kind: 'resetPassword' })} testID="student-menu-reset" />
             {canDelete ? (
-              <ListRow
-                left={<Icon name="trash" size={theme.sizes.icon.md} tint={theme.colors.dangerText} />}
-                title={dict.students.detail.deleteStudent}
-                inset={0}
-                divider={false}
-                onPress={() => onSelect({ kind: 'deleteStudent' })}
-                testID="student-menu-delete"
-              />
+              <>
+                <SheetActionSeparator />
+                <SheetActionRow
+                  label={dict.students.detail.deleteStudent}
+                  icon="trash"
+                  tone="danger"
+                  onPress={() => onSelect({ kind: 'deleteStudent' })}
+                  testID="student-menu-delete"
+                />
+              </>
             ) : null}
           </View>
         </View>
@@ -93,4 +94,5 @@ export function StudentMenuSheet({ visible, student, reportsBlocked, canDelete =
 const useStyles = makeStyles((t) => ({
   // Room above the copy row for its «Скопировано» pill.
   content: { gap: t.space.md, paddingTop: t.space.sm, paddingBottom: t.space.sm },
+  actions: { gap: t.space.xxs },
 }));

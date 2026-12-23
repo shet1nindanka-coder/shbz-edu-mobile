@@ -7,7 +7,7 @@ import { MathContent, MathInlineText } from '@/components/math';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
-import { BottomSheet, Chip, Text, accessibilityLabelOf } from '@/ui';
+import { BottomSheet, Chip, Text, accessibilityLabelOf, useStatusAnnouncement } from '@/ui';
 
 export type SubmissionReviewSheetProps = {
   visible: boolean;
@@ -17,6 +17,10 @@ export type SubmissionReviewSheetProps = {
   studentName: string;
   /** «Итог занятия» of this number (`ItemResultBar`): the teacher marks it here, with the solution before his eyes. */
   results?: ReactNode;
+  /** Why the last mark of this number was not saved: next to the buttons, the card that says it is under this sheet. */
+  error?: string;
+  /** Speak that error here: the number's own card is not on the page behind the sheet (it would speak it a second time). */
+  announceError?: boolean;
   onOpenPhoto: (index: number) => void;
   onClose: () => void;
   onClosed?: () => void;
@@ -28,15 +32,28 @@ export type SubmissionReviewSheetProps = {
  * teacher checks the automatic result here and marks by hand what the AI did not see. Staff only: none of it reaches a
  * student. A solution accepted without a check has no verdict and no read answer: «не распознано» would not be true.
  */
-export function SubmissionReviewSheet({ visible, item, studentName, results, onOpenPhoto, onClose, onClosed }: SubmissionReviewSheetProps) {
+export function SubmissionReviewSheet({ visible, item, studentName, results, error, announceError = true, onOpenPhoto, onClose, onClosed }: SubmissionReviewSheetProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.planner.lessonBoard.review;
   const numberSign = format(dict.planner.common.numberSign, { n: item.number });
   const submission = item.submission;
+  // It appears without moving focus: spoken on both platforms, as on the card of the number.
+  useStatusAnnouncement(error, announceError);
+  const footer =
+    error && results ? (
+      <View style={styles.footer}>
+        <Text variant="smallStrong" color="redText" accessibilityRole="alert" testID="lesson-review-error">
+          {error}
+        </Text>
+        {results}
+      </View>
+    ) : (
+      results
+    );
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed} closeLabel={m.common.actions.close} title={numberSign} footer={results} testID="lesson-review-sheet">
+    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed} closeLabel={m.common.actions.close} title={numberSign} footer={footer} testID="lesson-review-sheet">
       {submission ? (
         <View style={styles.body}>
           <Text variant="small" color="textMuted">
@@ -151,7 +168,8 @@ function Answer({ value, empty, written = false, testID }: { value: string | nul
 }
 
 const useStyles = makeStyles((t) => ({
-  body: { gap: t.space.lg, paddingBottom: t.space.sm },
+  body: { gap: t.space.lg },
+  footer: { gap: t.space.xs },
   field: { gap: t.space.xxs },
   verdict: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: t.space.sm, rowGap: t.space.xxs },
 }));

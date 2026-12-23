@@ -276,10 +276,11 @@ function PhotoCropStage({ photo, position, total, onDone, onCancel }: StageProps
     <View style={[s.root, { paddingTop: insets.top + theme.space.xs, paddingBottom: Math.max(insets.bottom, theme.space.lg) }]} accessibilityViewIsModal>
       <View style={[s.topBar, { paddingLeft: insets.left + theme.space.lg, paddingRight: insets.right + theme.space.lg }]}>
         <IconButton icon="close" variant="glass" accessibilityLabel={t.cancelAria} disabled={applying} onPress={() => decide('cancel')} testID="photo-crop-cancel" />
-        <Text variant="bodyBold" align="center" numberOfLines={1} accessibilityRole="header" style={s.title} tabular>
+        {/* Beside its round button, as the title over a call: between a circle and a wide capsule «in the middle» is off the middle. */}
+        <Text variant="bodyBold" numberOfLines={1} accessibilityRole="header" style={s.title} tabular>
           {heading}
         </Text>
-        <GlassCapsule>
+        <GlassCapsule single>
           <CropTool icon="image" label={t.skip} accessibilityLabel={t.skipAria} showLabel disabled={applying} onPress={() => decide('skip')} testID="photo-crop-skip" />
         </GlassCapsule>
       </View>
@@ -381,11 +382,11 @@ function CropFrame({ frame, bounds, label }: { frame: CropRect; bounds: CropSize
   );
 }
 
-/** A floating glass capsule of the crop tools (liquid glass is for controls: design §2). */
-function GlassCapsule({ children }: { children: ReactNode }) {
+/** A floating glass capsule of the crop tools (liquid glass is for controls: design §2). `single` — one tool: as high as the round button beside it (44). */
+function GlassCapsule({ single = false, children }: { single?: boolean; children: ReactNode }) {
   const s = useStyles();
   return (
-    <Glass style={s.capsule} contentStyle={s.capsuleContent}>
+    <Glass style={s.capsule} contentStyle={[s.capsuleContent, single ? s.capsuleSingle : null]}>
       {children}
     </Glass>
   );
@@ -445,6 +446,7 @@ const useStyles = makeStyles((t) => ({
   bottomBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md, paddingTop: t.space.md },
   capsule: { borderRadius: t.radii.full },
   capsuleContent: { flexDirection: 'row', alignItems: 'center', padding: t.space.xxs, gap: t.space.xxs },
+  capsuleSingle: { padding: 0 },
   tool: {
     minWidth: t.sizes.control.md,
     height: t.sizes.control.md,

@@ -12,7 +12,7 @@ import { clockSnapshot, subscribeClock } from '@/services/clock';
 
 import { LessonCallButton } from './lesson-call-button';
 import type { LessonCallButtonProps } from './lesson-call-button.types';
-import { callGlance, callPhaseAt, lessonCallButtonState } from './logic';
+import { callGlance, callPhaseAt, lessonCallButtonState, startsAnew } from './logic';
 import { showRejoin } from './rejoin-shown';
 
 /** Who is in the call: asked for while the screen is in front and the call is open (the site's `POLL_MS`). */
@@ -34,7 +34,7 @@ export function useLessonCallButton(lesson: LessonCallButtonProps | null, { size
   const navigation = useAppNavigation();
   const screenLive = useScreenLive();
   const { zone } = useI18n();
-  const { call: active, resumable, open } = useLessonCall();
+  const { call: active, resumable, open, close } = useLessonCall();
   const lessonId = lesson?.lessonId ?? '';
   const call = lesson?.call ?? null;
   const offset = lesson?.serverOffsetMs ?? 0;
@@ -101,6 +101,7 @@ export function useLessonCallButton(lesson: LessonCallButtonProps | null, { size
   const onPress = () => {
     // A call to come back to is joined at once; otherwise its page starts with the check.
     if (state.kind === 'open' && state.rejoin && !state.blocked) open({ lessonId, title: lesson.title, role: call.role }, { joinNow: true });
+    else if (state.kind === 'open' && startsAnew(ended || null)) close();
     navigation.open({ screen: 'lessonCall.main', lessonId });
   };
   return <LessonCallButton state={state} size={size} beside={beside} onPress={onPress} />;

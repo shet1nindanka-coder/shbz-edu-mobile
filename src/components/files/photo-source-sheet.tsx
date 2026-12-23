@@ -1,7 +1,8 @@
 // "Add a photo" action sheet: camera or gallery (docs/spec/03-student-homework-lesson.md — "the add tile
 // opens an action sheet Camera / Photo library"). The caller runs the picker of its choice.
+import { SheetActionRow } from '@/components/action-sheet';
 import { useI18n } from '@/i18n';
-import { BottomSheet, Icon, ListRow, markNoEnter } from '@/ui';
+import { BottomSheet, markNoEnter } from '@/ui';
 
 export type PhotoSource = 'camera' | 'library';
 
@@ -33,17 +34,16 @@ export function PhotoSourceSheet({
   };
   return (
     <BottomSheet visible={visible} onClose={onClose} closeLabel={m.common.actions.close} title={title ?? m.common.photos.add}>
-      <ListRow
-        title={m.common.photos.takePhoto}
-        left={<Icon name="camera" size={20} color="kicker" />}
+      <SheetActionRow
+        label={m.common.photos.takePhoto}
+        icon="camera"
         onPress={() => choose('camera')}
         accessibilityLabel={cameraAccessibilityLabel}
         testID="photo-source-camera"
       />
-      <ListRow
-        title={m.common.photos.chooseFromGallery}
-        left={<Icon name="image" size={20} color="kicker" />}
-        divider={false}
+      <SheetActionRow
+        label={m.common.photos.chooseFromGallery}
+        icon="image"
         onPress={() => choose('library')}
         accessibilityLabel={libraryAccessibilityLabel}
         testID="photo-source-library"

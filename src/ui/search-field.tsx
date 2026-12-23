@@ -12,6 +12,7 @@ import { makeStyles, useTheme } from '@/theme';
 
 import { withErrorHint } from './a11y';
 import { Icon } from './icon';
+import { InputFrame } from './internal/input-frame';
 import { PressableScale } from './internal/pressable-scale';
 import { MAX_FONT_SCALE, Text } from './text';
 import { useAnnounce } from './use-announce';
@@ -35,7 +36,7 @@ export type SearchFieldProps = Omit<TextInputProps, 'style' | 'editable' | 'onSu
   style?: StyleProp<ViewStyle>;
 };
 
-/** Search pill (`.shbz-search`): 46 high, full width on phones, accent border on focus. */
+/** The number search: the frame of every other field — a search of a list looks the same — with the arrow that starts it. */
 export function SearchField({
   value,
   onChangeText,
@@ -63,8 +64,10 @@ export function SearchField({
 
   return (
     <View style={[styles.wrap, style]}>
-      <View style={[styles.pill, focused ? styles.pillFocused : null, disabled ? styles.disabled : null]}>
-        <Icon name="search" size={20} color="textMuted" />
+      <InputFrame focused={focused} disabled={disabled} height={theme.sizes.search}>
+        <View style={styles.icon}>
+          <Icon name="search" size={theme.sizes.icon.md} color="textMuted" />
+        </View>
         <TextInput
           ref={ref}
           accessibilityLabel={accessibilityLabel ?? placeholder}
@@ -109,7 +112,7 @@ export function SearchField({
             <Icon name="forward" size={20} color="accentSolid" />
           </PressableScale>
         ) : null}
-      </View>
+      </InputFrame>
       {error ? (
         <Text variant="captionMedium" color="redText" accessibilityRole="alert" accessibilityLiveRegion="polite">
           {error}
@@ -121,18 +124,7 @@ export function SearchField({
 
 const useStyles = makeStyles((t) => ({
   wrap: { gap: t.space.xs, alignSelf: 'stretch' },
-  pill: {
-    height: t.sizes.search,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: t.space.sm,
-    paddingHorizontal: t.space.md,
-    borderRadius: t.radii.md,
-    borderWidth: t.borders.strong,
-    borderColor: 'transparent',
-    backgroundColor: t.colors.softBg,
-  },
-  pillFocused: { borderColor: t.colors.accentSolid },
+  icon: { paddingLeft: t.space.md },
   input: {
     ...t.typography.input,
     // A fixed line box misaligns the caret in a single-line input.
@@ -141,12 +133,12 @@ const useStyles = makeStyles((t) => ({
     minWidth: 0,
     alignSelf: 'stretch',
     paddingVertical: 0,
-    paddingHorizontal: 0,
+    paddingHorizontal: t.space.sm,
     color: t.colors.textStrong,
     // No browser focus ring (see `text-field.tsx`): width 0 alone does not hide `outline-style: auto`.
     outlineWidth: 0,
     outlineStyle: 'solid',
   },
-  submit: { borderRadius: t.radii.full },
+  submit: { borderRadius: t.radii.full, marginRight: t.space.md },
   disabled: { opacity: 0.55 },
 }));

@@ -6,6 +6,8 @@ import { makeStyles, useTheme } from '@/theme';
 export type SegmentScaleProps = {
   main: readonly ClassOverviewSegment[];
   extra: readonly ClassOverviewSegment[];
+  /** The row under the scale has the soft fill of the selected one: the empty track would melt into it. */
+  selected?: boolean;
   testID?: string;
 };
 
@@ -18,7 +20,7 @@ const DENSE_FROM = 25;
  * outline, one that is being checked a quieter outline, an untouched one the empty track. Decorative — the row says the
  * same in words (`describeSegments`).
  */
-export function SegmentScale({ main, extra, testID }: SegmentScaleProps) {
+export function SegmentScale({ main, extra, selected = false, testID }: SegmentScaleProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { colors, status } = theme;
@@ -35,7 +37,9 @@ export function SegmentScale({ main, extra, testID }: SegmentScaleProps) {
             ? status.RED.solid
             : state === 'SKIPPED'
               ? colors.textMuted
-              : colors.progressTrack;
+              : selected
+                ? colors.line2
+                : colors.progressTrack;
     const outline = state === 'awaiting' ? colors.textStrong : state === 'checking' ? colors.textMuted : null;
     return <View key={key} style={[styles.segment, dense ? styles.dense : null, { backgroundColor: fill }, outline ? [styles.outlined, { borderColor: outline }] : null]} />;
   };

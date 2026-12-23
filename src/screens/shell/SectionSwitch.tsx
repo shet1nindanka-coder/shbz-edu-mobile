@@ -36,11 +36,13 @@ export function SectionTitleSwitch({ active }: SectionTitleSwitchProps) {
   const { m } = useI18n();
   const navigation = useAppNavigation();
   const pages = useSectionPages(active);
+  // Two titles stand in a row as they are; three are a step smaller on a phone, or they break into two uneven rows.
+  const variant = pages.length > 2 ? 'pageTitleRow' : 'pageTitle';
   return (
     <View style={styles.row} testID="section-title-switch">
       {pages.map((page) =>
         page === active ? (
-          <Text key={page} variant="pageTitle" accessibilityRole="header" numberOfLines={1} style={styles.title}>
+          <Text key={page} variant={variant} accessibilityRole="header" numberOfLines={1} style={styles.title}>
             {screenTitle(page, m.shell.tabs)}
           </Text>
         ) : (
@@ -54,7 +56,7 @@ export function SectionTitleSwitch({ active }: SectionTitleSwitchProps) {
             pressedStyle={styles.pressed}
             testID={`section-title-switch-${page}`}
           >
-            <Text variant="pageTitle" color="textMuted" numberOfLines={1} style={styles.title}>
+            <Text variant={variant} color="textMuted" numberOfLines={1} style={styles.title}>
               {screenTitle(page, m.shell.tabs)}
             </Text>
           </PressableScale>

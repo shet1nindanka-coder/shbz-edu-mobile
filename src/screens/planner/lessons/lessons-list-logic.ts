@@ -37,9 +37,10 @@ export function isUntimedLesson(lesson: Pick<LessonListItem, 'startsAt' | 'statu
 /**
  * The site's sections, empty ones dropped (93-sync-lessons §2.4): «Без времени» (no start, not finished,
  * newest first) → «Сегодня» (the rest whose day in the device zone — the start, else the creation — is
- * today, ascending) → «Ближайшие» (not today, not finished, ascending) → «Прошедшие» (not today, finished,
- * descending). A finished lesson without a time is placed by its creation day. The server reads past lessons only when
- * they are asked for (95-sync-lessons §2.1), so «Прошедшие» holds just the portion on the screen.
+ * today, ascending) → «Ближайшие» (not today, not finished, ascending: a lesson that runs over midnight heads it) →
+ * «Прошедшие» (not today, finished, descending). A finished lesson without a time is placed by its creation day. The
+ * server reads past lessons only when they are asked for (95-sync-lessons §2.1), so «Прошедшие» holds just the portion
+ * on the screen.
  */
 export function groupLessons(lessons: readonly LessonListItem[], now: number, zone: DisplayZone = DEVICE_ZONE): LessonSection[] {
   const todayKey = zonedDayKey(now, zone);
@@ -92,6 +93,25 @@ export function pastPortion(chosen: number | null, tablet: boolean, onlyPast: bo
 /** There are past lessons and not a single current one (`sections` — of the last answer). */
 export function hasOnlyPast(sections: readonly LessonSection[], pastTotal: number): boolean {
   return pastTotal > 0 && sections.every((section) => section.key === 'past');
+}
+
+/**
+ * Whether the past section of a tablet opens by itself (`onlyPast` of `pastPortion`). Only an answer that was read WITHOUT
+ * the past lessons decides — `answer` is null for any other, and the decision stands. A past portion may hold a lesson that
+ * is not over yet (the site's server counts a lesson that runs over midnight as a past one): read from it, «there is a
+ * current lesson after all» folded the section, the answer without it opened the section again, and so without end.
+ */
+export function nextOnlyPast(before: boolean, answer: { sections: readonly LessonSection[]; pastTotal: number } | null): boolean {
+  return answer === null ? before : hasOnlyPast(answer.sections, answer.pastTotal);
+}
+
+/**
+ * How many lessons «Ближайшие» has in all: the total of the answer counts from tomorrow on, and a lesson that began
+ * yesterday and still runs stands at the head of the section too.
+ */
+export function aheadTotal(lessons: readonly LessonListItem[], upcomingTotal: number, now: number, zone: DisplayZone = DEVICE_ZONE): number {
+  const todayKey = zonedDayKey(now, zone);
+  return upcomingTotal + lessons.filter((lesson) => zonedDayKey(lessonDateOf(lesson), zone) < todayKey).length;
 }
 
 /**

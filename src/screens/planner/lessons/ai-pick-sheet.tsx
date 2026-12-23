@@ -135,5 +135,5 @@ export function AiPickSheet({ visible, hasItems, isOpen, studentName, onClose, o
 
 const useStyles = makeStyles((t) => ({
   content: { gap: t.space.field },
-  field: { gap: t.space.xs },
+  field: { gap: t.space.xxs },
 }));

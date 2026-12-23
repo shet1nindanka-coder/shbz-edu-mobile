@@ -4,6 +4,7 @@ import { View } from 'react-native';
 
 import { qk, useApi } from '@/api';
 import type { NavTarget, NotificationItem, NotificationsResponse } from '@/api/types';
+import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { formatNotificationTime } from '@/domain/dates';
 import { useI18n } from '@/i18n';
 import { navigateTo, useAppNavigation } from '@/navigation';
@@ -120,8 +121,13 @@ export function NotificationsScreen() {
       ) : null}
 
       {!items ? (
-        // Before the first answer: three skeleton rows. A failed first load keeps them (site behaviour).
-        <LoadingState variant="list" count={3} accessibilityLabel={m.common.a11y.loading} style={styles.loading} />
+        // Before the first answer: three skeleton rows. The site keeps them after a failure too; a phone is offline more often,
+        // and a sheet that pulses for ever reads as a hang.
+        isLoadFailed(notifications) ? (
+          <LoadFailure query={notifications} style={[styles.loading, styles.failed]} testID="notifications-error" />
+        ) : (
+          <LoadingState variant="list" count={3} accessibilityLabel={m.common.a11y.loading} style={styles.loading} />
+        )
       ) : items.length === 0 ? (
         <EmptyState variant="plain" title={t.empty} testID="notifications-empty" />
       ) : (
@@ -169,6 +175,8 @@ export function NotificationsScreen() {
 const useStyles = makeStyles((t) => ({
   actions: { alignItems: 'flex-end', paddingHorizontal: t.space.card, paddingBottom: t.space.xs },
   loading: { paddingHorizontal: t.space.card, paddingBottom: t.space.lg },
+  // A card, not text: off the round button of the title above it.
+  failed: { paddingTop: t.space.sm },
   row: {
     flexDirection: 'row',
     alignItems: 'flex-start',

@@ -1,11 +1,14 @@
 // Disk cache for downloaded files (native). Files are immutable — a replaced file gets a new id — so the
 // cache key is the `fileId`, entries are never re-validated, and the only upkeep is trimming by size
 // (docs/spec/09-data-i18n-math.md §5.2). Layout: <cache>/shbz-files/<fileId>/<safe name>.
+// Next to it lies <cache>/shbz-exports: the generated files the API answers with (`downloadedFileUri`) — the journal,
+// the teachers' hours. They are not entries of the cache, but they leave the device together with it.
 import { Directory, File, Paths } from 'expo-file-system';
 
 import { cacheFileName, safeFileId } from './file-names';
 
 const DIRECTORY = 'shbz-files';
+const EXPORTS_DIRECTORY = 'shbz-exports';
 /** The cache may grow to this size before the stalest entries are dropped. */
 export const FILE_CACHE_MAX_BYTES = 200 * 1024 * 1024;
 
@@ -13,6 +16,11 @@ export type CacheableFile = { id: string; originalName: string; mimeType: string
 
 function cacheRoot(): Directory {
   return new Directory(Paths.cache, DIRECTORY);
+}
+
+/** Where `downloadedFileUri` writes: every downloaded file of a session is under this or the cache's own folder. */
+export function exportsDirectory(): Directory {
+  return new Directory(Paths.cache, EXPORTS_DIRECTORY);
 }
 
 function entryDirectory(fileId: string): Directory {
@@ -52,13 +60,16 @@ export function dropCachedFile(fileId: string): void {
   }
 }
 
-/** Empties the cache (sign-out: another user must not find the previous user's files on disk). */
+/** Empties the cache and the exports (sign-out: another user must not find the previous user's files on disk). */
 export function clearFileCache(): void {
-  try {
-    const root = cacheRoot();
-    if (root.exists) root.delete();
-  } catch {
-    // Nothing cached.
+  for (const directoryOf of [cacheRoot, exportsDirectory]) {
+    // Each in its own `try`: a folder that cannot be deleted does not keep the other one.
+    try {
+      const directory = directoryOf();
+      if (directory.exists) directory.delete();
+    } catch {
+      // Nothing there.
+    }
   }
 }
 

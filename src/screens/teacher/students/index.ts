@@ -12,7 +12,7 @@ export { PasswordResetSheet, type PasswordResetSheetProps } from './password-res
 export { PasswordSuggestion, type PasswordSuggestionProps } from './password-suggestion';
 export { ResetPasswordSheet, type ResetPasswordSheetProps, type ResetPasswordTarget } from './reset-password-sheet';
 export { secureRandomInt } from './secure-random';
-export { StudentActionsSheet, type StudentAction, type StudentActionsSheetProps } from './student-actions-sheet';
+export { StudentActionsSheet, type StudentActionsSheetProps } from './student-actions-sheet';
 export { StudentRow, type StudentRowProps } from './student-row';
 export { useLatched } from './use-latched';
 export { useNoticeScroll } from './use-notice-scroll';

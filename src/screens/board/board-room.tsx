@@ -69,7 +69,7 @@ import {
 import { BoardMenuSheet } from './board-menu-sheet';
 import { BOARD_SHEET } from './board-palette';
 import { useBoardPenPrefs } from './board-pen-prefs';
-import { BoardPointer, type BoardPointerUi, type BoardTool } from './board-pointer';
+import { BoardPointer, toolInForce, type BoardPointerUi, type BoardTool } from './board-pointer';
 import { BoardProps, hasBoardProps } from './board-props';
 import { BoardSelectionBar } from './board-selection-bar';
 import { BoardSubmitBar } from './board-submit-bar';
@@ -162,8 +162,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
   // «Сдать» is there while the lesson takes solutions, by the server's clock; the server checks everything itself.
   const deviceNow = useNowTick(30_000);
   const canSubmit = !closed && submitWindowOpen(view.submitWindow, correctedNow(view.serverNow, receivedAt, deviceNow));
-  // The lesson has stopped taking solutions while the tool was on: the pen again, or a finger would draw frames with no tool lit.
-  const tool: BoardTool = chosenTool === 'submit' && !canSubmit ? 'pen' : chosenTool;
+  const tool = toolInForce(chosenTool, { submit: canSubmit, draw: canDraw });
   const submit = useBoardSubmit({ lessonId, engine, onToast: setToast });
   const { setArea: setSubmitArea, clear: clearSubmit } = submit;
   const sized = useSyncExternalStore(
@@ -672,7 +671,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
       </View>
 
       <View pointerEvents="box-none" style={[styles.topCentre, { top: insets.top + gap + topIslandHeight + gap, ...edges }]}>
-        {banner ? <BoardBannerPill text={banner.kind === 'closed' ? t.banners.closed[banner.reason] : t.banners[banner.kind]} /> : null}
+        {banner ? <BoardBannerPill calm={banner.kind === 'locked'} text={banner.kind === 'closed' ? t.banners.closed[banner.reason] : t.banners[banner.kind]} /> : null}
         {followed ? <BoardFollowPill name={followed.name} userId={followed.userId} onStop={() => follow.follow(null)} /> : null}
         {showSelection ? (
           <BoardSelectionBar

@@ -81,5 +81,6 @@ const useStyles = makeStyles((t) => ({
   },
   // The pass threshold: an ink outline, not a colour of its own.
   highlight: { borderColor: t.colors.textStrong },
-  filler: { flex: 1 },
+  // The chip's own padding and border: the free width is shared after them, and an empty box without them got less of it.
+  filler: { flex: 1, paddingHorizontal: t.space.sm, borderWidth: t.borders.interactive, borderColor: 'transparent' },
 }));

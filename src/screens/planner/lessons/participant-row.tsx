@@ -72,7 +72,7 @@ export function ParticipantRow({ row, view, lessonStatus, planPending, selected 
         ) : null}
         {row.total > 0 && lessonStatus !== 'PLANNED' ? (
           <View style={styles.scale}>
-            <SegmentScale main={row.main} extra={row.extra} testID={`lesson-participant-scale-${row.id}`} />
+            <SegmentScale main={row.main} extra={row.extra} selected={selected} testID={`lesson-participant-scale-${row.id}`} />
           </View>
         ) : null}
         {signal ? (

@@ -15,9 +15,11 @@ import { Avatar, Button, ListRow, LoadingState, Text } from '@/ui';
 
 import { shortWhen } from './short-when';
 
-export type StudentSummaryProps = {
+export type StudentSummaryProps = { student: TeacherStudentRow };
+
+export type StudentSummaryActionsProps = {
   student: TeacherStudentRow;
-  /** "⋯": the login to copy, open the card, reset the password. */
+  /** «⋯»: the login to copy, reset the password. */
   onActions: (student: TeacherStudentRow) => void;
 };
 
@@ -28,12 +30,12 @@ const SUMMARY_ROWS = 4;
  * The selected student next to the list (tablet; docs/design/glass-over-paper.md §7 "Tablet", texts: §1a):
  * who it is with the details line of the row («ДЗ до 7 дек. · занимался вчера»), the homeworks that are
  * still open (the deadline and «1/3») and the lessons ahead (when). Everything here is a way into the student's card — the review, a
- * homework, a lesson board. The login is in the "⋯" menu.
+ * homework, a lesson board; the card itself opens by the button of the panel's footer (`StudentSummaryActions`).
  *
  * The homeworks and the lessons are the reads of the card's «Проверка ДЗ» and «Занятия» segments (the same
  * cache entries), so opening the card afterwards shows them at once.
  */
-export function StudentSummary({ student, onActions }: StudentSummaryProps) {
+export function StudentSummary({ student }: StudentSummaryProps) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
@@ -71,15 +73,6 @@ export function StudentSummary({ student, onActions }: StudentSummaryProps) {
             </Text>
           ) : null}
         </View>
-        <MoreButton name={student.name} onPress={() => onActions(student)} testID={`student-actions-${student.id}`} />
-        <Button
-          label={dict.planner.common.open}
-          // The name starts with the visible word (voice control, WCAG 2.5.3) and says whose card.
-          accessibilityLabel={format(m.teacher.students.openCardOf, { name: student.name })}
-          rightIcon="forward"
-          onPress={() => navigation.open({ screen: 'teacher.student.about', studentId: student.id })}
-          testID={`student-summary-open-${student.id}`}
-        />
       </View>
 
       <View>
@@ -94,6 +87,8 @@ export function StudentSummary({ student, onActions }: StudentSummaryProps) {
                 <ListRow
                   key={assignment.id}
                   title={homeworkAssignmentLabelWithTopics(assignment, locale)}
+                  // The topic at the end is what tells one homework (and one lesson) from another: not cut.
+                  titleLines={3}
                   subtitle={deadline.text}
                   subtitleTone={deadline.attention ? 'attention' : 'muted'}
                   meta={format(m.common.numbers.doneOf, { done: assignment.solvedCount, total: assignment.totalNumbers })}
@@ -124,6 +119,7 @@ export function StudentSummary({ student, onActions }: StudentSummaryProps) {
               <ListRow
                 key={lesson.id}
                 title={lesson.title}
+                titleLines={3}
                 subtitle={when}
                 accessibilityLabel={[lesson.title, when].join('. ')}
                 inset={0}
@@ -139,9 +135,35 @@ export function StudentSummary({ student, onActions }: StudentSummaryProps) {
   );
 }
 
+/**
+ * The footer of the summary's panel, the same row as in the panel of «Занятия»: «Открыть» (the student's card) and, at the
+ * right edge, «⋯». Out of the head, where the two left the name of a student a third of an upright iPad's panel.
+ */
+export function StudentSummaryActions({ student, onActions }: StudentSummaryActionsProps) {
+  const styles = useStyles();
+  const navigation = useAppNavigation();
+  const { dict, m } = useI18n();
+  return (
+    <View style={styles.actions}>
+      <Button
+        label={dict.planner.common.open}
+        // The name starts with the visible word (voice control, WCAG 2.5.3) and says whose card.
+        accessibilityLabel={format(m.teacher.students.openCardOf, { name: student.name })}
+        rightIcon="forward"
+        onPress={() => navigation.open({ screen: 'teacher.student.about', studentId: student.id })}
+        style={styles.open}
+        testID={`student-summary-open-${student.id}`}
+      />
+      <MoreButton name={student.name} onPress={() => onActions(student)} testID={`student-actions-${student.id}`} />
+    </View>
+  );
+}
+
 const useStyles = makeStyles((t) => ({
   summary: { gap: t.space.lg },
   head: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   titles: { flex: 1, minWidth: 0, gap: t.space.xxxs },
   caption: { paddingBottom: t.space.xxs },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
+  open: { flex: 1 },
 }));

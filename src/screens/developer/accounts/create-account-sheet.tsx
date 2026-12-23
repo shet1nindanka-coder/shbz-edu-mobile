@@ -47,5 +47,5 @@ export function CreateAccountSheet({ visible, form, onClose, onClosed }: CreateA
 }
 
 const useStyles = makeStyles((t) => ({
-  content: { gap: t.space.md, paddingBottom: t.space.md },
+  content: { gap: t.space.md },
 }));

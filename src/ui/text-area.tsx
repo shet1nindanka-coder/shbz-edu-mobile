@@ -137,7 +137,8 @@ const useStyles = makeStyles((t) => ({
     minWidth: 0,
     alignSelf: 'stretch',
     minHeight: t.sizes.textareaMin - 2 * t.borders.interactive,
-    paddingHorizontal: 16,
+    // The left edge of `TextField`: fields of a form stand under one another.
+    paddingHorizontal: t.space.md,
     paddingVertical: 16,
     color: t.colors.textStrong,
     // No browser focus ring (see `text-field.tsx`): width 0 alone does not hide `outline-style: auto`.
@@ -163,7 +164,7 @@ const useStyles = makeStyles((t) => ({
     ...t.typography.small,
     lineHeight: 21,
     minHeight: t.sizes.noteMin - 2 * t.borders.interactive,
-    paddingHorizontal: 16,
+    paddingHorizontal: t.space.md,
     paddingVertical: 12,
     color: t.colors.textStrong,
     // No browser focus ring (see `text-field.tsx`): width 0 alone does not hide `outline-style: auto`.

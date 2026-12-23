@@ -249,6 +249,17 @@ export function pickLessonItemId(items: readonly LessonItemDto[], pickedId: stri
   return (open ?? items.find((item) => item.canSubmit) ?? items.find((item) => !item.closed) ?? items[0])?.id ?? null;
 }
 
+/** The hand-in made last in this lesson, wherever it was made (this tab, the whiteboard); null — none yet. */
+export function latestHandIn(items: readonly Pick<LessonItemDto, 'id' | 'submission'>[]): { itemId: string; atMs: number } | null {
+  let latest: { itemId: string; atMs: number } | null = null;
+  for (const { id, submission } of items) {
+    if (!submission) continue;
+    const atMs = isoMs(submission.submittedAt);
+    if (latest === null || atMs > latest.atMs) latest = { itemId: id, atMs };
+  }
+  return latest;
+}
+
 export function hasRunningSubmission(items: readonly Pick<LessonItemDto, 'submission'>[]): boolean {
   return items.some((item) => isCheckRunning(item.submission?.status));
 }

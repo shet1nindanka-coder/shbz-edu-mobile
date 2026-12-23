@@ -12,7 +12,7 @@ import { useIsOnline } from '@/services/network';
 import { localNotifications, type ExactTimingState, type ReminderPermissionState } from '@/services/notifications';
 import type { ReminderCategory } from '@/services/preferences';
 import { makeStyles } from '@/theme';
-import { Button, Card, Dialog, Icon, Notice, SectionCaption, Switch, Text, TextButton } from '@/ui';
+import { Button, Card, Dialog, Icon, Notice, SectionCaption, Switch, Text, TextButton, useInsideSurface } from '@/ui';
 
 type ReminderRow = { category: ReminderCategory; label: string; hint: string };
 
@@ -27,6 +27,8 @@ export function AppSection() {
   const hints = useHintsEnabled();
   const user = useCurrentUser();
   const queryClient = useQueryClient();
+  // In the panel of a tablet every caption stands on the panel's own edge.
+  const inside = useInsideSurface();
   const { preferences, setBiometricLock, setReminder } = usePreferences();
   const online = useIsOnline();
   // Refused writes are not «waiting»: the queue never sends them by itself (the student retries in the editor).
@@ -126,9 +128,9 @@ export function AppSection() {
   const reminderRows: ReminderRow[] =
     user.role === 'STUDENT'
       ? [
-          // Under «Напоминания» a row needs one word: what the reminder is about.
-          { category: 'homeworkDeadlines', label: m.shell.tabs.deadlines, hint: t.reminderHomeworkHint },
-          { category: 'lessonStart', label: m.shell.tabs.lesson, hint: t.reminderLessonHint },
+          // Under «Напоминания» a row says what the reminder is about — not where it leads: «Расписание» named the tab.
+          { category: 'homeworkDeadlines', label: m.shell.tabs.homeworks, hint: t.reminderHomeworkHint },
+          { category: 'lessonStart', label: m.shell.tabs.lessons, hint: t.reminderLessonHint },
         ]
       : // Parent-call reminders reach the developer only, as on the site (teachers see the states in «Звонки»).
         user.role === 'DEVELOPER'
@@ -182,7 +184,7 @@ export function AppSection() {
 
       {reminderRows.length > 0 ? (
       <View style={styles.section}>
-        <SectionCaption>{t.remindersKicker}</SectionCaption>
+        <SectionCaption style={inside ? styles.captionFlush : null}>{t.remindersKicker}</SectionCaption>
         <Card style={styles.card}>
           {reminderRows.map((row) => (
             <Switch
@@ -279,6 +281,7 @@ export function AppSection() {
 const useStyles = makeStyles((t) => ({
   sections: { gap: t.space.block },
   section: { gap: t.space.sm },
+  captionFlush: { paddingHorizontal: 0 },
   card: { gap: t.space.md },
   row: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   rowText: { flex: 1 },

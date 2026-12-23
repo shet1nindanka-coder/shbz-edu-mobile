@@ -28,7 +28,7 @@ export type ReviewAssignmentCardProps = ReviewHomeworkProps & {
 /**
  * One homework in the review list of a phone (the site's card head, owner decision 02.12.2026): the label
  * «ДЗ N · Тема» with the topics and the issue date, the deadline with the countdown, the status boxes
- * (solved of all, red, unmarked), the actions «Изменить с ИИ» · «⋯» and the progress bar. The
+ * (solved of all, red, unmarked) with the progress bar under them, the actions «Изменить с ИИ» · «⋯». The
  * state of the last AI edit is shown folded or not — its poll must not stop when the card is folded. A tap on
  * the head unfolds the review itself (`ReviewHomework`).
  */
@@ -70,13 +70,13 @@ export function ReviewAssignmentCard({ assignment, expanded, highlighted, now, a
         assignmentId={assignment.id}
         label={summary.title}
         stats={summary.stats}
+        bar={<ProgressBar value={assignment.solvedPercent} size="sm" accessibilityLabel={summary.done} />}
         canCancel={assignment.canCancel}
         aiEditAvailable={aiEditAvailable}
         aiEdit={aiEdit}
         pdf={pdf}
         onCancel={onCancel}
       />
-      <ProgressBar value={assignment.solvedPercent} size="sm" accessibilityLabel={summary.done} />
       <HomeworkAiEditStatus aiEdit={aiEdit} testID={`review-ai-edit-status-${assignment.id}`} />
       {expanded ? (
         <View style={styles.body}>

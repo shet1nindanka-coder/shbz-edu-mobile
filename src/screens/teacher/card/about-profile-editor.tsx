@@ -4,6 +4,7 @@ import { View } from 'react-native';
 
 import { errorText, isNetworkError, qk, useApi } from '@/api';
 import type { AiProfileRequest } from '@/api/types';
+import { keepDashes } from '@/domain/keep-together';
 import { useI18n } from '@/i18n';
 import { Hint, useHintsEnabled } from '@/providers';
 import { makeStyles } from '@/theme';
@@ -111,7 +112,7 @@ export function AboutProfileEditor({ studentId, speed, aiNote }: AboutProfileEdi
           closeLabel={m.common.actions.close}
           size="sm"
           // The site's tooltip of the speed label (17.12, a ui-hint): hidden with hints off.
-          helper={hintsOn ? dict.planner.lessonCreateForm.speedHint : undefined}
+          helper={hintsOn ? keepDashes(dict.planner.lessonCreateForm.speedHint) : undefined}
           onChange={(next) => {
             setCurrentSpeed(next);
             send(next, note);

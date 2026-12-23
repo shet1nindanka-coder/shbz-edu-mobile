@@ -73,9 +73,14 @@ export type LessonListQuery = { upcoming?: number; past?: number };
 /** `GET /teacher/lessons?upcoming=&past=`. */
 export type LessonListResponse = {
   serverNow: IsoDateTime;
-  /** Untimed (not finished) and today's in full, then the nearest `upcoming`, then the newest `past`. */
+  /**
+   * Untimed (not finished) and today's in full, then the nearest `upcoming`, then the newest `past`. A lesson that began
+   * before today and is not over stands among today's ([MOBILE] deviation, 95-sync-lessons §3.5 rule 1).
+   */
   lessons: LessonListItem[];
-  /** Lessons from tomorrow on / before today (an untimed finished one counts as past). Days — the viewer's zone. */
+  /**
+   * Lessons from tomorrow on / before today and over (an untimed finished one counts as past). Days — the viewer's zone.
+   */
   upcomingTotal: number;
   pastTotal: number;
 };

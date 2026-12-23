@@ -6,6 +6,7 @@ import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components
 import { useI18n } from '@/i18n';
 import { useAppNavigation, type ScreenParams } from '@/navigation';
 import { DetailAppBar, NotFoundScreen } from '@/screens/shell';
+import { useTheme } from '@/theme';
 import { LoadingState, Notice, Screen } from '@/ui';
 
 import { LessonKindSwitch } from './lessons/lesson-kind-switch';
@@ -55,6 +56,7 @@ export function PlannerLessonNewScreen({ studentId, kind: kindParam }: PlannerLe
 }
 
 function SoloLesson({ studentId, header }: { studentId: string; header: ReactNode }) {
+  const theme = useTheme();
   const api = useApi();
   const { dict, m } = useI18n();
   const target = { studentId };
@@ -72,7 +74,8 @@ function SoloLesson({ studentId, header }: { studentId: string; header: ReactNod
       return <NotFoundScreen description={errorText(form.error, dict.shells.notFoundDescription)} />;
     }
     return (
-      <Screen testID="planner-lesson-new-screen" header={header}>
+      // On a tablet the form takes the whole width: the header stands there from the first frame.
+      <Screen testID="planner-lesson-new-screen" header={header} maxWidth={theme.tablet ? 'full' : undefined}>
         {form.isError || isWaitingForNetwork(form) ? (
           <LoadFailure query={form} testID="lesson-new-error-state" />
         ) : (
