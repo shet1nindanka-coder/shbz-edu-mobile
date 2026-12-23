@@ -9,7 +9,17 @@ export { OverlayCoverSlot, coveredAccessibilityProps, isOverlayCovered, setOverl
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from './button';
 export { Card, CardPressArea, SurfaceScope, useInsideSurface, type CardPressAreaProps, type CardProps, type CardVariant } from './card';
 export { DockInsetProvider, useDockInset } from './dock-inset';
-export { Glass, GlassBackdropHost, systemLiquidGlass, useReduceTransparency, type GlassProps, type GlassVariant } from './glass';
+export {
+  Glass,
+  GlassBackdropHost,
+  GlassLens,
+  systemLiquidGlass,
+  useReduceTransparency,
+  type GlassLensProps,
+  type GlassProps,
+  type GlassVariant,
+  type LensBox,
+} from './glass';
 export { ScreenHeader, type ScreenHeaderProps } from './screen-header';
 export { accessibilityLabelOf, withErrorHint, type AccessibilityPart } from './a11y';
 export { announceOnIOS, useAnnounce, useEventAnnouncement, useStatusAnnouncement } from './use-announce';
@@ -47,6 +57,7 @@ export { markNoEnter } from './internal/no-enter';
 export { ListCard, useRowInset, type ListCardProps } from './list-card';
 export { ListRow, type ListRowProps } from './list-row';
 export { LoadingState, type LoadingStateProps } from './loading-state';
+export { LaunchArt, type LaunchArtProps } from './launch-art';
 export { Logo, type LogoProps } from './logo';
 export { MetricPill, type MetricPillProps } from './metric-pill';
 export { NavCard, type NavCardProps, type NavCardStat } from './nav-card';

@@ -15,10 +15,10 @@
 // session's bottom route (the role tree, or `login`) is always the first route of this stack. The bottom
 // routes also turn the iOS edge swipe off: there is nothing under them to swipe back to.
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationThemeProvider, router, type ErrorBoundaryProps, type Href } from 'expo-router';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 
 import { DockHost, useRootStackKeeper } from '@/navigation';
-import { AppProviders, IS_MOCK_BUILD, useSession } from '@/providers';
+import { AppProviders, IS_MOCK_BUILD, markLaunchReady, useSession } from '@/providers';
 import { LaunchScreen, LockGate, ReminderOpener } from '@/screens/shell';
 import { RootErrorBoundary } from '@/screens/shell/RouteErrorBoundary';
 import { OfflineBannerHost } from '@/services/network';
@@ -62,6 +62,11 @@ function RootNavigator() {
   // The role tree (or the login form) is the bottom of this stack: the launch route never stays under it,
   // so back / the edge swipe on a tab root leaves the app instead of rebuilding the role tree.
   useRootStackKeeper(role, status === 'signedIn' || status === 'signedOut');
+
+  // The first screen (or «could not open») is mounted: the launch picture may leave.
+  useEffect(() => {
+    if (status !== 'restoring') markLaunchReady();
+  }, [status]);
 
   // Navigator backgrounds follow the app theme, so a transition never flashes white in dark mode.
   const navigationTheme = useMemo(() => {

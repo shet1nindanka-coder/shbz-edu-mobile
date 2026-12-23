@@ -64,6 +64,10 @@ export const lightColors = {
   glow2: 'rgba(54, 224, 164, 0.2)',
   lensTop: 'rgba(255, 255, 255, 0.97)',
   lensBottom: 'rgba(255, 255, 255, 0.6)',
+  /** Body of the lens while it is carried over icons and labels (`GlassLens`). */
+  lensFill: 'rgba(255, 255, 255, 0.55)',
+  /** Squares of the paper on the launch screen. */
+  launchGrid: 'rgba(10, 60, 48, 0.14)',
 
   // ── streak («огонёк») ──
   streakBgStart: '#fff1e0',
@@ -184,6 +188,8 @@ export const darkColors: ThemeColors = {
   glow2: 'rgba(54, 224, 164, 0.1)',
   lensTop: 'rgba(255, 255, 255, 0.2)',
   lensBottom: 'rgba(255, 255, 255, 0.06)',
+  lensFill: 'rgba(43, 46, 51, 0.55)',
+  launchGrid: 'rgba(200, 255, 232, 0.1)',
 
   streakBgStart: '#33230f',
   streakBgEnd: '#33230f',

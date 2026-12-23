@@ -34,6 +34,15 @@ jest.mock('@react-native-async-storage/async-storage', () => require('@react-nat
 // The glass's light is a Skia shader (an ES-module package with a native canvas): under jest it draws
 // nothing. The glass around it — the frost, fills, press scale — renders as on a phone.
 jest.mock('@/ui/glass/glass-light', () => ({ GlassLight: () => null }));
+// The lens redraws the icons under it with Skia; its content is always the plain views, as on a phone at rest.
+jest.mock('@/ui/glass/glass-lens', () => {
+  const { createElement } = jest.requireActual<typeof import('react')>('react');
+  const { View } = jest.requireActual<typeof import('react-native')>('react-native');
+  return {
+    GlassLens: ({ children, style }: { children: import('react').ReactNode; style?: import('react-native').StyleProp<import('react-native').ViewStyle> }) =>
+      createElement(View, { style: [{ flexDirection: 'row' }, style] }, children),
+  };
+});
 // The photo flattened over white is a Skia CPU surface (the same ES-module package): under jest the
 // manipulator's JPEG stands in for it, as the picker's non-flattening branch writes it.
 jest.mock('@/services/photos/encode-on-white', () => ({

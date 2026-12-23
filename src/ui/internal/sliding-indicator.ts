@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { LayoutChangeEvent, ViewStyle } from 'react-native';
 import {
   useAnimatedStyle,
+  useDerivedValue,
   useReducedMotion,
   useSharedValue,
   withDelay,
@@ -15,7 +16,7 @@ import { useTheme } from '@/theme';
 
 import { easing } from './motion';
 
-type Box = { x: number; y: number; width: number; height: number };
+export type Box = { x: number; y: number; width: number; height: number };
 
 export type SlidingIndicator = {
   /** `onLayout` for the item at `index`. */
@@ -27,6 +28,8 @@ export type SlidingIndicator = {
    * on its way and set down when it arrives (iOS 26's segmented control).
    */
   travel: SharedValue<number>;
+  /** Where the indicator is now, on the UI thread. */
+  box: SharedValue<Box>;
 };
 
 /**
@@ -97,5 +100,7 @@ export function useSlidingIndicator(activeIndex: number): SlidingIndicator {
     transform: [{ translateX: x.get() }, { translateY: y.get() }],
   }));
 
-  return { onItemLayout, indicatorStyle, travel };
+  const box = useDerivedValue(() => ({ x: x.get(), y: y.get(), width: width.get(), height: height.get() }));
+
+  return { onItemLayout, indicatorStyle, travel, box };
 }

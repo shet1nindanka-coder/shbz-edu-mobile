@@ -6,8 +6,10 @@ import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
   useAnimatedStyle,
+  useDerivedValue,
   useReducedMotion,
   useSharedValue,
+  withDelay,
   withSequence,
   withSpring,
   withTiming,
@@ -19,7 +21,7 @@ import type { NavSection, UserRole } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { useRole } from '@/providers/session-provider';
 import { makeStyles, useTheme, type Theme } from '@/theme';
-import { BottomSheet, DockInsetProvider, Glass, GlassBackdropHost, Icon, ListRow, PressableScale, Text, navIcons, type IconName } from '@/ui';
+import { BottomSheet, DockInsetProvider, Glass, GlassBackdropHost, GlassLens, Icon, ListRow, PressableScale, Text, navIcons, type IconName } from '@/ui';
 
 import { useAppNavigation } from './navigate';
 import type { AppLink } from './routes';
@@ -31,8 +33,10 @@ const DOCK_SEGMENTS: readonly string[] = ['(student)', '(teacher)', '(developer)
 /** A tap that arrives this soon after a slide ended is the same touch: the slide has already chosen. */
 const SLIDE_TAP_GUARD_MS = 350;
 /** How much the lens grows while a finger holds it, and how far a fast slide may stretch it. */
-const LENS_LIFT = 0.1;
+const LENS_LIFT = 0.2;
 const LENS_STRETCH_MAX = 0.24;
+/** The lens stays lifted this long after the finger has gone: it travels to its item as glass and is then set down. */
+const LENS_SET_DOWN_MS = 140;
 /** Finger speed (pt/s) at which the lens is stretched to the maximum. */
 const LENS_STRETCH_SPEED = 2400;
 
@@ -60,8 +64,9 @@ export type DockProps = { role: UserRole };
  * motion it simply jumps.
  *
  * The dock is also switched by a slide (§1 rule 11): a finger put on it picks the lens up — the drop
- * grows, flows under the finger, stretches with its speed, the glint moves across it — the item under it
- * lights up, and lifting the finger opens that section. A plain tap is still a tap of the item.
+ * grows, turns into clear glass that bends and blurs the icons and labels it passes over (`GlassLens`), flows
+ * under the finger, stretches with its speed — the item under it lights up, and lifting the finger opens that
+ * section. A plain tap is still a tap of the item.
  *
  * It is one overlay for the whole role tree, not the tab bar of a navigator: it stays in place over the
  * screens pushed above the tabs and over settings (where no item is lit), and reads the lit item from the
@@ -146,17 +151,22 @@ export function Dock({ role }: DockProps) {
     activeIndexRef.current = activeIndex;
   }, [activeIndex]);
 
-  const lensStyle = useAnimatedStyle(() => {
+  /** Scale of the lens: grown while it is held, stretched along its travel, squeezed on arrival. */
+  const lensScale = useDerivedValue(() => {
     const grow = 1 + lift.get() * LENS_LIFT;
-    return {
-      opacity: visible.get(),
-      transform: [
-        { translateX: x.get() },
-        { scaleX: scaleX.get() * (grow + stretch.get()) },
-        { scaleY: scaleY.get() * (grow - stretch.get() * 0.35) },
-      ],
-    };
+    return { x: scaleX.get() * (grow + stretch.get()), y: scaleY.get() * (grow - stretch.get() * 0.35) };
   });
+  const lensStyle = useAnimatedStyle(() => ({
+    opacity: visible.get(),
+    transform: [{ translateX: x.get() }, { scaleX: lensScale.get().x }, { scaleY: lensScale.get().y }],
+  }));
+  const tabHeight = theme.sizes.dock.tab;
+  const lensBox = useDerivedValue(() => {
+    const width = itemWidth * lensScale.get().x;
+    const height = tabHeight * lensScale.get().y;
+    return { x: x.get() + (itemWidth - width) / 2, y: (tabHeight - height) / 2, width, height };
+  });
+  const lensSpeed = useDerivedValue(() => stretch.get() / LENS_STRETCH_MAX);
   // The glint: a mint band that crosses the lens once and fades (`@keyframes sh`).
   // Carried by a finger, the drop turns into clear liquid glass: the white of the resting lens fades and
   // the glass under it lights up (iOS 26's tab bar does the same).
@@ -169,6 +179,11 @@ export function Dock({ role }: DockProps) {
   });
 
   const settingsLabel = dict.nav.settings;
+  // «общая инфа» and «дев-панель» do not fit an item: the dock says «инфа» and «панель».
+  const labels = sections.map((section) => {
+    const item = navItemOf(section.labelKey);
+    return item === 'info' ? m.shell.nav.infoShort : item === 'panel' ? m.shell.nav.panelShort : navLabel(dict.nav, section.labelKey);
+  });
   const closeMore = () => setMoreOpen(false);
   const open = (link: AppLink) => {
     closeMore();
@@ -253,7 +268,7 @@ export function Dock({ role }: DockProps) {
       const slid = sliding.get() === 1;
       held.set(-1);
       sliding.set(0);
-      lift.set(withSpring(0, spring));
+      lift.set(withDelay(LENS_SET_DOWN_MS, withSpring(0, spring)));
       stretch.set(withTiming(0, { duration: 180 }));
       glint.set(withTiming(1, { duration: 260 }));
       if (slid && index >= 0) {
@@ -292,7 +307,10 @@ export function Dock({ role }: DockProps) {
 
   return (
     <>
-      <Glass style={styles.dock} contentStyle={styles.content} testID="dock">
+      <View style={styles.dock} testID="dock">
+        {/* The glass lies under the row, not around it: a carried lens is taller than the capsule, and the
+            system's glass clips what is inside it. */}
+        <Glass style={styles.glass} />
         <GestureDetector gesture={slide}>
         <View
           accessibilityRole="tablist"
@@ -327,21 +345,21 @@ export function Dock({ role }: DockProps) {
               </View>
             </Animated.View>
           </Animated.View>
-          {sections.map((section, index) => {
-            const item = navItemOf(section.labelKey);
-            // «общая инфа» and «дев-панель» do not fit an item: the dock says «инфа» and «панель».
-            const label =
-              item === 'info' ? m.shell.nav.infoShort : item === 'panel' ? m.shell.nav.panelShort : navLabel(dict.nav, section.labelKey);
-            return tab(item, label, sectionIcon(role, section), index, () => open({ screen: section.screen } as AppLink));
-          })}
-          {hasMore
-            ? tab('more', m.shell.nav.more, navIcons.student.more, sections.length, () => setMoreOpen((value) => !value), {
-                expanded: moreOpen,
-              })
-            : null}
+          <GlassLens box={lensBox} amount={lift} speed={lensSpeed} ink={theme.colors.textStrong} idleInk={theme.colors.textMuted} contentKey={labels.join('|')}>
+            {sections.map((section, index) => {
+              return tab(navItemOf(section.labelKey), labels[index] ?? '', sectionIcon(role, section), index, () =>
+                open({ screen: section.screen } as AppLink),
+              );
+            })}
+            {hasMore
+              ? tab('more', m.shell.nav.more, navIcons.student.more, sections.length, () => setMoreOpen((value) => !value), {
+                  expanded: moreOpen,
+                })
+              : null}
+          </GlassLens>
         </View>
         </GestureDetector>
-      </Glass>
+      </View>
 
       {hasMore ? (
         <BottomSheet visible={moreOpen} onClose={closeMore} closeLabel={m.shell.nav.moreClose} title={m.shell.tabs.more} testID="dock-more-sheet">
@@ -425,8 +443,8 @@ export function DockHost({ children }: { children: ReactNode }) {
 
 const useStyles = makeStyles((t) => ({
   host: { position: 'absolute', left: 0, right: 0, alignItems: 'center', pointerEvents: 'box-none' },
-  dock: { width: '100%', maxWidth: t.tablet ? t.sizes.dockMaxWidth : undefined },
-  content: { padding: t.sizes.dock.padding },
+  dock: { width: '100%', maxWidth: t.tablet ? t.sizes.dockMaxWidth : undefined, padding: t.sizes.dock.padding },
+  glass: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   row: { flexDirection: 'row' },
   tab: {
     flex: 1,

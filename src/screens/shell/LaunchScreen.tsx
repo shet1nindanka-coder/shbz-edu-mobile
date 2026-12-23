@@ -3,11 +3,11 @@ import { View } from 'react-native';
 import { useI18n } from '@/i18n';
 import { useSession } from '@/providers';
 import { makeStyles } from '@/theme';
-import { ErrorState, Logo, Screen, Spinner } from '@/ui';
+import { ErrorState, LaunchArt, Screen } from '@/ui';
 
 /**
  * `auth.launch` (docs/spec/01-shell-auth.md §1.1): the bootstrap screen. While the stored token is being
- * checked it shows only the logo and a spinner. The route decides where to go next; this component only
+ * checked it shows the launch picture (`LaunchArt`), the same one `LaunchCurtain` plays over a cold start. The route decides where to go next; this component only
  * adds the one state the site cannot have — a token that could not be verified because the very first
  * start had no connection.
  */
@@ -33,16 +33,13 @@ export function LaunchScreen() {
   }
 
   return (
-    <Screen scroll={false} glow="login" contentContainerStyle={styles.center} testID="launch">
-      <View style={styles.brand} accessibilityLabel={m.shell.launch.loading} accessibilityRole="progressbar">
-        <Logo size={32} />
-        <Spinner size={20} color="accentSolid" />
-      </View>
-    </Screen>
+    <View style={styles.full} accessible accessibilityLabel={m.shell.launch.loading} accessibilityRole="progressbar" testID="launch">
+      <LaunchArt />
+    </View>
   );
 }
 
-const useStyles = makeStyles((t) => ({
+const useStyles = makeStyles(() => ({
   center: { justifyContent: 'center' },
-  brand: { alignItems: 'center', gap: t.space.lg },
+  full: { flex: 1 },
 }));

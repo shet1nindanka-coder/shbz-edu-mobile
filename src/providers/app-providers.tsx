@@ -14,14 +14,15 @@ import { startNetworkMonitor } from '@/services/network';
 import { createPersistOptions, markRestoredQueriesStale } from '@/services/query';
 import { ThemeProvider, useAppFonts, useTheme, type ThemeMode } from '@/theme';
 
+import { LaunchCurtain } from './launch-curtain';
 import { PreferencesProvider, usePreferences } from './preferences-provider';
 import { getQueryClient } from './query';
 import { getAppRuntime } from './services';
 import { SessionProvider } from './session-provider';
 import { ShellEffects } from './shell-effects';
 
-// The native splash stays until fonts and preferences are ready, so the first frame is already in the
-// user's theme and language.
+// The native splash stays until the preferences are read, so the launch picture (`LaunchCurtain`) that takes over
+// from it is already in the user's theme and language.
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 /** Start of this run of the app: cached data older than this was restored from disk. */
@@ -70,28 +71,27 @@ function Themed({ children }: { children: ReactNode }) {
   const { preferences, loaded, setLocale } = usePreferences();
   const fonts = useAppFonts();
   const persistOptions = useMemo(() => createPersistOptions(runtime.storage), [runtime.storage]);
-  // A font that failed to load must not keep the splash forever: the app renders with system fonts.
-  const ready = loaded && (fonts.loaded || fonts.error !== null);
+  // A font that failed to load must not keep the launch picture forever: the app renders with system fonts.
+  const fontsReady = fonts.loaded || fonts.error !== null;
   const zoneEpoch = useZoneEpoch();
 
-  useEffect(() => {
-    if (ready) SplashScreen.hide();
-  }, [ready]);
-
-  if (!ready) return null;
+  if (!loaded) return null;
 
   return (
     <ThemeProvider mode={preferences.themeMode}>
       <SystemChrome mode={preferences.themeMode} />
       <I18nProvider locale={preferences.locale} onChangeLocale={setLocale} zoneEpoch={zoneEpoch}>
-        <PersistQueryClientProvider client={getQueryClient()} persistOptions={persistOptions} onSuccess={onCacheRestored}>
-          <FileServiceProvider service={runtime.files}>
-            <SessionProvider>
-              <ShellEffects />
-              {children}
-            </SessionProvider>
-          </FileServiceProvider>
-        </PersistQueryClientProvider>
+        {fontsReady ? (
+          <PersistQueryClientProvider client={getQueryClient()} persistOptions={persistOptions} onSuccess={onCacheRestored}>
+            <FileServiceProvider service={runtime.files}>
+              <SessionProvider>
+                <ShellEffects />
+                {children}
+              </SessionProvider>
+            </FileServiceProvider>
+          </PersistQueryClientProvider>
+        ) : null}
+        <LaunchCurtain fontsReady={fontsReady} />
       </I18nProvider>
     </ThemeProvider>
   );

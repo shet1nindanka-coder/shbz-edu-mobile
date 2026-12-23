@@ -1,8 +1,8 @@
 import { Canvas, Fill, Shader, Skia } from '@shopify/react-native-skia';
-import { processColor } from 'react-native';
 import { useDerivedValue, type SharedValue } from 'react-native-reanimated';
 
 import { absoluteFill } from '../internal/layout';
+import { toVec4 } from './color-vec';
 import { GLASS_LIGHT_SKSL, PRESS_GLOW_RADIUS, bevelWidth } from './optics';
 
 /** Compiled once for the whole app; `null` only if the device's Skia rejects it (the glass then has no light). */
@@ -23,14 +23,6 @@ export type GlassLightProps = {
   pressY: SharedValue<number>;
   pressAmount: SharedValue<number>;
 };
-
-/** `processColor` gives 0xAARRGGBB on every native platform; the shader wants 0 – 1 channels. */
-function toVec4(color: string): [number, number, number, number] {
-  const value = processColor(color);
-  if (typeof value !== 'number') return [0, 0, 0, 0];
-  const n = value >>> 0;
-  return [((n >> 16) & 0xff) / 255, ((n >> 8) & 0xff) / 255, (n & 0xff) / 255, ((n >>> 24) & 0xff) / 255];
-}
 
 /**
  * The glass's own light, drawn by a Skia shader over its frost (native, where the system has no Liquid

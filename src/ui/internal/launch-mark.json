@@ -1,0 +1,6 @@
+{
+  "tile": 104,
+  "tileRadius": 24,
+  "glyph": { "width": 54, "height": 39, "stem": 13, "base": 10.5, "radius": 2.5 },
+  "splashSide": 208
+}

@@ -2,16 +2,24 @@
 // the press feel (docs/design/glass-over-paper.md §2 «Liquid glass»).
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
+/// <reference path="../node_modules/@types/node/module.d.ts" />
+/// <reference path="../node_modules/@types/node/path.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 
 import {
+  GLASS_LENS_SKSL,
   GLASS_LIGHT_SKSL,
+  LENS_BLUR,
+  LENS_BLUR_LEVELS,
   RIM_WIDTH,
   bevelBend,
   bevelWidth,
   dragStretch,
+  lensBlur,
   pressGlow,
   pressScale,
   rimFacing,
@@ -98,4 +106,46 @@ describe("the shader", () => {
     }
     assert.match(GLASS_LIGHT_SKSL, /RIM_WIDTH = 1\.22/);
   });
+});
+
+describe("the lens carried over icons and labels", () => {
+  it("leaves them sharp while it lies still", () => {
+    assert.equal(lensBlur(0, 1, 0), 0);
+    assert.equal(lensBlur(1, 0, 0), 0);
+  });
+
+  it("blurs more towards its rim and more the faster it moves", () => {
+    assert.ok(lensBlur(0, 0, 1) > lensBlur(0.5, 0, 1));
+    assert.ok(lensBlur(0.5, 0, 1) > lensBlur(1, 0, 1));
+    assert.ok(lensBlur(1, 1, 1) > lensBlur(1, 0.2, 1));
+    // The middle of a slow lens can still be read.
+    assert.ok(lensBlur(1, 0, 1) < 0.5);
+  });
+
+  it("never asks for more blur than it can mix without a visible step", () => {
+    const most = lensBlur(0, 1, 1);
+    assert.equal(most, LENS_BLUR.middle + LENS_BLUR.rim + LENS_BLUR.speed);
+    assert.ok(most < LENS_BLUR_LEVELS[1] * 1.4);
+    assert.ok(LENS_BLUR_LEVELS[0] < LENS_BLUR_LEVELS[1]);
+  });
+});
+
+// The shaders are strings: a typo in them would only show on a phone, as glass without light and a lens that does
+// nothing. CanvasKit (it comes with react-native-skia) compiles the same language here.
+describe("the glass's shaders", () => {
+  type CanvasKit = { RuntimeEffect: { Make(sksl: string, onError?: (message: string) => void): unknown } };
+  const load = async (): Promise<CanvasKit> => {
+    const require = createRequire(import.meta.url);
+    const bin = dirname(require.resolve("canvaskit-wasm/bin/canvaskit.js"));
+    const init = require("canvaskit-wasm/bin/canvaskit.js") as (options: { locateFile: (file: string) => string }) => Promise<CanvasKit>;
+    return init({ locateFile: (file) => join(bin, file) });
+  };
+  for (const [name, source] of [["the light", GLASS_LIGHT_SKSL], ["the lens", GLASS_LENS_SKSL]] as const) {
+    it(`${name} compiles`, async () => {
+      const errors: string[] = [];
+      const effect = (await load()).RuntimeEffect.Make(source, (message) => errors.push(message));
+      assert.deepEqual(errors, []);
+      assert.ok(effect);
+    });
+  }
 });

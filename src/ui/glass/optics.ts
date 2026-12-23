@@ -93,22 +93,8 @@ export function pressGlow(distance: number, radius = PRESS_GLOW_RADIUS): number 
   return 0.07 * (1 - (t - 0.55) / 0.45);
 }
 
-/**
- * The Skia shader that paints the glass's own light over its frost: the lit rim, the edge line, a soft
- * glow inside the lit sides, a faint split of colour where the bevel would bend the light, and the glow
- * under a finger. Output is premultiplied. Every length is in pt.
- */
-export const GLASS_LIGHT_SKSL = `
-uniform float2 size;
-uniform float radius;
-uniform float shine;
-uniform float4 edge;
-uniform float bevel;
-uniform float dispersion;
-uniform float2 press;
-uniform float pressAmount;
-uniform float pressRadius;
-
+/** SkSL shared by the glass's shaders: the rounded box and the light on its rim. Every length is in pt. */
+const GLASS_SKSL_LIB = `
 const float RIM_WIDTH = ${RIM_WIDTH.toFixed(2)};
 const float EDGE_WIDTH = ${EDGE_WIDTH.toFixed(2)};
 
@@ -126,6 +112,35 @@ float boxDistance(float2 p, float2 halfSize, float r, out float2 normal) {
   return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
 }
 
+// The rim: a line of light brightest at the very edge of the sides that face the key light.
+float rimLight(float depth, float2 normal, float shine) {
+  float facing = abs(normal.x + normal.y);
+  float along = max(0.0, depth) / (RIM_WIDTH * sqrt(max(1.0, facing)));
+  return along < 1.0 ? shine * pow(min(1.0, facing), 1.5) * (1.0 - pow(along, 1.5)) : 0.0;
+}
+
+// The fine edge line under the light.
+float edgeLine(float depth) {
+  return clamp(min(EDGE_WIDTH, depth + 0.5) - max(0.0, depth - 0.5), 0.0, 1.0);
+}
+`;
+
+/**
+ * The Skia shader that paints the glass's own light over its frost: the lit rim, the edge line, a soft
+ * glow inside the lit sides, a faint split of colour where the bevel would bend the light, and the glow
+ * under a finger. Output is premultiplied. Every length is in pt.
+ */
+export const GLASS_LIGHT_SKSL = `
+uniform float2 size;
+uniform float radius;
+uniform float shine;
+uniform float4 edge;
+uniform float bevel;
+uniform float dispersion;
+uniform float2 press;
+uniform float pressAmount;
+uniform float pressRadius;
+${GLASS_SKSL_LIB}
 half4 main(float2 xy) {
   float2 halfSize = size * 0.5;
   float r = min(radius, min(halfSize.x, halfSize.y));
@@ -134,18 +149,11 @@ half4 main(float2 xy) {
   float cover = clamp(depth + 0.5, 0.0, 1.0);
   if (cover <= 0.0) return half4(0.0);
 
-  float facing = abs(normal.x + normal.y);
-  float lit = pow(min(1.0, facing), 1.5);
-
-  // The rim: a line of light brightest at the very edge.
-  float along = max(0.0, depth) / (RIM_WIDTH * sqrt(max(1.0, facing)));
-  float light = along < 1.0 ? shine * lit * (1.0 - pow(along, 1.5)) * cover : 0.0;
-
-  // The edge line under the light.
-  float lined = clamp(min(EDGE_WIDTH, depth + 0.5) - max(0.0, depth - 0.5), 0.0, 1.0);
-  float line = edge.a * lined * (1.0 - light);
+  float light = rimLight(depth, normal, shine) * cover;
+  float line = edge.a * edgeLine(depth) * (1.0 - light);
 
   // A soft glow inside the lit sides, fading across the bevel.
+  float lit = pow(min(1.0, abs(normal.x + normal.y)), 1.5);
   float x = bevel > 0.0 ? clamp(depth / bevel, 0.0, 1.0) : 1.0;
   float glow = shine * 0.28 * lit * (1.0 - x) * (1.0 - x) * cover;
 
@@ -163,5 +171,118 @@ half4 main(float2 xy) {
   float3 rgb = float3(white) + edge.rgb * line + tintColour;
   float alpha = min(1.0, white + line + split * 0.5);
   return half4(half3(rgb), half(alpha));
+}
+`;
+
+// --- The lens: glass carried over icons and labels -------------------------------------------------------
+
+/** Room around the content the lens may grow into, in pt (it is wider than the row while it is carried). */
+export const LENS_MARGIN = 24;
+/** How much the lens magnifies what lies under its middle. */
+export const LENS_MAGNIFY = 0.11;
+/** How far the bevel shows what lies further in, as a share of its width, at the very rim. */
+export const LENS_BEND = 0.72;
+/** Blur of what lies under the lens, in pt: in the middle, added at the rim, added at full speed. */
+export const LENS_BLUR = { middle: 0.2, rim: 3, speed: 2.4 } as const;
+/** The lens's bevel, as a share of its shorter side: narrow, so that a label near the rim can still be read. */
+export const LENS_BEVEL = 0.24;
+/**
+ * The blurred copies of the snapshot the shader mixes (blur sigma in pt, after the sharp one at 0). Made once per
+ * snapshot, so a frame costs a few texture reads instead of a blur kernel.
+ */
+export const LENS_BLUR_LEVELS = [1.4, 4.2] as const;
+
+/**
+ * Blur radius under the lens, in pt: next to nothing in the middle of a lens at rest, growing towards the
+ * rim and with the speed of the slide. `x` is the way in from the rim across the bevel (0 – 1).
+ */
+export function lensBlur(x: number, speed: number, amount: number): number {
+  const out = 1 - Math.min(1, Math.max(0, x));
+  const fast = Math.min(1, Math.max(0, speed));
+  return amount * (LENS_BLUR.middle + LENS_BLUR.rim * out * out + LENS_BLUR.speed * fast);
+}
+
+/**
+ * The lens of the dock and of the segmented control while it is carried: the shader redraws the icons and
+ * labels from their snapshot (`content`, one ink — only its coverage is used), so that the glass over
+ * them really bends, magnifies and blurs them, on every platform alike. Outside the lens they stay as they
+ * are, in the `idle` ink; under it they take the `ink` of the selected item. At `amount` 0 the picture equals
+ * the plain row, so the views and the shader swap without a jump.
+ */
+export const GLASS_LENS_SKSL = `
+uniform shader content;
+uniform shader soft1;
+uniform shader soft2;
+uniform float2 center;
+uniform float2 halfSize;
+uniform float radius;
+uniform float amount;
+uniform float speed;
+uniform float shine;
+uniform float4 edge;
+uniform float4 fill;
+uniform float4 ink;
+uniform float4 idle;
+${GLASS_SKSL_LIB}
+const float BLUR_1 = ${LENS_BLUR_LEVELS[0].toFixed(2)};
+const float BLUR_2 = ${LENS_BLUR_LEVELS[1].toFixed(2)};
+
+// Coverage of the content at a point, blurred by r pt: between the two nearest copies.
+float soft(float2 p, float r) {
+  if (r <= BLUR_1) return mix(content.eval(p).a, soft1.eval(p).a, r / BLUR_1);
+  return mix(soft1.eval(p).a, soft2.eval(p).a, clamp((r - BLUR_1) / (BLUR_2 - BLUR_1), 0.0, 1.0));
+}
+
+half4 over(half4 top, half4 below) {
+  return top + below * (1.0 - top.a);
+}
+
+half4 main(float2 xy) {
+  float2 normal;
+  float2 v = xy - center;
+  float r = min(radius, min(halfSize.x, halfSize.y));
+  float depth = -boxDistance(v, halfSize, r, normal);
+  float cover = clamp(depth + 0.5, 0.0, 1.0);
+
+  float plainA = cover < 1.0 ? content.eval(xy).a : 0.0;
+  half4 plain = half4(half3(idle.rgb), 1.0) * half(plainA * idle.a);
+  if (cover <= 0.0) return plain;
+
+  float bevel = min(36.0, ${LENS_BEVEL.toFixed(2)} * 2.0 * min(halfSize.x, halfSize.y));
+  float x = clamp(depth / bevel, 0.0, 1.0);
+  // Glisse's bevel is a quarter circle, infinitely steep at the rim; on a lens this small it tears labels into
+  // streaks, so the way out is a parabola.
+  float curve = (1.0 - x) * (1.0 - x);
+  float bend = amount * bevel * ${LENS_BEND.toFixed(2)} * curve;
+  float2 p = center + v / (1.0 + ${LENS_MAGNIFY.toFixed(2)} * amount);
+  float blur = amount * (${LENS_BLUR.middle.toFixed(2)} + ${LENS_BLUR.rim.toFixed(2)} * curve + ${LENS_BLUR.speed.toFixed(2)} * speed);
+
+  // Red bends least, blue most: the split of colour at the rim of real glass.
+  float a = soft(p - normal * bend, blur);
+  float ar = a;
+  float ab = a;
+  if (bend > 0.4) {
+    ar = soft(p - normal * bend * 0.93, blur);
+    ab = soft(p - normal * bend * 1.07, blur);
+  }
+  float mid = (ar + a + ab) / 3.0;
+  float3 paper = fill.rgb;
+  float3 split = paper * (float3(mid) - float3(ar, a, ab));
+  half4 bent = half4(half3(clamp(ink.rgb * float3(ar, a, ab) + split, 0.0, 1.0)), half(mid)) * half(ink.a);
+
+  float light = rimLight(depth, normal, shine * 2.0) * amount;
+  float lit = pow(min(1.0, abs(normal.x + normal.y)), 1.5);
+  float glow = shine * 0.5 * (0.35 + lit) * (1.0 - x) * (1.0 - x) * amount;
+  float line = edge.a * 1.6 * edgeLine(depth) * amount;
+  // The far side of a drop of glass is a little darker than its middle: it gives the lens its volume.
+  float shade = 0.05 * curve * amount;
+
+  half4 glass = half4(half3(fill.rgb), 1.0) * half(fill.a * amount);
+  glass = over(half4(0.0, 0.0, 0.0, half(shade)), glass);
+  glass = over(bent, glass);
+  glass = over(half4(half3(edge.rgb), 1.0) * half(line), glass);
+  float white = min(1.0, light + glow);
+  glass = over(half4(half(white)), glass);
+  return glass * half(cover) + plain * half(1.0 - cover);
 }
 `;

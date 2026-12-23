@@ -126,8 +126,16 @@ a drag, sprung back), `tint`, `lit` (lit from outside, e.g. a carried lens).
   access to the views behind the glass, so this glass lights and frosts but does not bend them. The web
   build draws the same light with CSS.
 - «Reduce transparency» (iOS) — a near-opaque fill, no light.
+- **The lens carried over icons and labels** (`<GlassLens>`; owner's request of 23.12.2026: «во время
+  перетаскивания тексты и картинки под стеклом должны расплываться, как в Телеграме») — on every platform the
+  icons and labels under it are bent, magnified and blurred, more towards the rim and more the faster it moves.
+  The system's glass cannot do it (a glass inside the dock's glass does not refract it), so while the lens is
+  carried a Skia shader (`GLASS_LENS_SKSL`) redraws the row from a picture of it; at rest the views themselves
+  are on screen. The content must be of ONE ink (icons + labels): the lens gives the `ink` of the selected item to
+  what lies under it. Body: `lensFill`. The web build only blurs (CSS).
 
-**Where:** the dock and its lens (white drop at rest; carried by a finger it turns into clear glass),
+**Where:** the dock and its lens (white drop at rest; carried by a finger it turns into clear glass that blurs
+and bends the icons and labels under it),
 the round header buttons (interactive), every bottom sheet (so dialogs and menus too — `surface`), the
 switch knob while held, the segmented thumb while it travels, the islands of the lesson whiteboard
 (`regular`, interactive: tools, pages, zoom, people — §7). **Never** cards, rows, fields, the main action or
@@ -249,6 +257,14 @@ Whiteboard tools (app names of `src/ui/icon.tsx`, 94 R16): `select` (`mouse-poin
 
 ## 7. Screen recipes
 
+- **Launch** (`LaunchArt`, `LaunchCurtain`; owner 23.12.2026: «экран загрузки … вообще никак не оформлен») — the
+  design's own name drawn literally: a sheet of squared paper in the page's light, a parabola that draws itself
+  from its vertex, and in its bowl a tile of glass with «Ш» in the mint gradient; the wordmark under it. No
+  spinner and no text: the progress indicator is the point that rolls along the graph and pushes the strokes of
+  «Ш» as it passes under them. The native splash is the same tile at the same place on the same background
+  (`scripts/build-icons.mjs` and `launch-mark.json` share the numbers), so one becomes the other without a jump.
+  The curtain hangs OVER the app for at least 1.1 s, until fonts, the session and the first screen are there, and
+  fades into it. With reduced motion the picture stands still and only fades.
 - **Section root:** `<Screen header={<ShellAppBar title={m.shell.tabs.x} aside={segments or the main button} />}>`,
   then cards. A list is a `ListCard` of `ListRow`s; an «Add…» action is a button in the header `aside`
   that opens a sheet with the form.

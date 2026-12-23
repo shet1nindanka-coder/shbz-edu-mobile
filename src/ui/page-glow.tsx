@@ -12,7 +12,7 @@ export type PageGlowProps = {
 };
 
 /** `rgba(r, g, b, a)` → the opaque colour and its alpha (react-native-svg stops take them separately). */
-function splitRgba(value: string): { color: string; opacity: number } {
+export function splitRgba(value: string): { color: string; opacity: number } {
   const match = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(value);
   if (!match) return { color: value, opacity: 1 };
   return { color: `rgb(${match[1]}, ${match[2]}, ${match[3]})`, opacity: Number(match[4]) };

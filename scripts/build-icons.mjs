@@ -4,8 +4,10 @@
 // The drawing is the site's own (web repo: app/icon.tsx, app/apple-icon.tsx, components/logo.tsx,
 // lib/logo-font.ts; see docs/spec/08-design-system.md §7): the app icon is the single letter «Ш» of the
 // lockup, white, Montserrat Black (900), on a plate of the flat brand colour #16C79F with the glyph at
-// 60 % of the plate; the splash is the text lockup «ШБЗШкола» (ink + brand, letter-spacing −0.015em).
-// There is no logo image anywhere on the site, so everything is drawn here from the font.
+// 60 % of the plate. There is no logo image anywhere on the site, so the icons are drawn here from the font.
+// The splash is the mark of the app's own launch screen (src/ui/launch-art.tsx): «Ш» of three strokes and a base in
+// the mint gradient on a tile of glass, from the same numbers (src/ui/internal/launch-mark.json) and with the
+// colours of src/theme/colors.ts, so the launch screen takes over from it without a jump.
 //
 // Glyphs are centered by their ink box (measured), not by the line box, so the letter sits optically in
 // the middle. Playwright is only used as a canvas with real font shaping; `require('playwright')`
@@ -24,19 +26,22 @@ const outDir = join(root, 'assets', 'images');
 const fontPath = join(root, 'node_modules', '@expo-google-fonts', 'montserrat', '900Black', 'Montserrat_900Black.ttf');
 
 const BRAND = '#16C79F'; // LOGO_BRAND
-const INK = '#0A0A0A'; // LOGO_INK
 const WHITE = '#FFFFFF';
 const LETTER = 'Ш';
-const LOCKUP_INK = 'ШБЗ';
-const LOCKUP_BRAND = 'Школа';
-const LOCKUP_SPACING_EM = -0.015;
+/** Colours of the splash tile per scheme: `lensTop` / `lensBottom` / `glassLine` over `pageBg`, `shadows.lens`. */
+const SPLASH = {
+  light: { page: '#f4f6f6', top: 'rgba(255,255,255,0.97)', bottom: 'rgba(255,255,255,0.6)', rim: 'rgba(255,255,255,0.9)', shadow: '0 1px 2px rgba(10,10,10,0.1), 0 8px 18px rgba(22,176,126,0.22)' },
+  dark: { page: '#0b0c0e', top: 'rgba(255,255,255,0.2)', bottom: 'rgba(255,255,255,0.06)', rim: 'rgba(255,255,255,0.14)', shadow: '0 1px 2px rgba(10,10,10,0.1), 0 8px 18px rgba(22,176,126,0.22)' },
+};
+const ACCENT = ['#5ac8ea', '#36e0a4'];
 
 /**
  * Every image the app config points at.
  * - `plate`: fill of the canvas (null = transparent); `radius`: corner radius as a share of the side.
  * - `letter`: font size of «Ш» as a share of the side.
  * - `glyphFit`: instead of `letter`, the larger side of the ink box of «Ш» as a share of the side (tight crop).
- * - `lockup`: width of the wordmark as a share of the side, and the colour of its «ШБЗ» part.
+ * - `mark`: the launch mark for this colour scheme; the side of the picture is `splashSide` pt, which is also
+ *   `imageWidth` of expo-splash-screen in app.json.
  */
 const IMAGES = [
   // iOS / store icon: full bleed, no transparency, no pre-rounded corners (the OS rounds it).
@@ -54,10 +59,8 @@ const IMAGES = [
   { file: 'notification-icon.png', size: 96, plate: null, radius: 0, glyphFit: 88 / 96 },
   // Web favicon: the site's favicon composition (radius ≈ 22 %, glyph ≈ 60 %).
   { file: 'favicon.png', size: 196, plate: BRAND, radius: 7 / 32, letter: 19 / 32 },
-  // Splash: the lockup on a transparent square (the config supplies the background colour). It spans
-  // 90 % of the square so `imageWidth` in app.json maps directly to the visible wordmark width.
-  { file: 'splash-icon.png', size: 1024, plate: null, radius: 0, lockup: 0.9, lockupInk: INK },
-  { file: 'splash-icon-dark.png', size: 1024, plate: null, radius: 0, lockup: 0.9, lockupInk: WHITE },
+  { file: 'splash-icon.png', size: 1024, mark: 'light' },
+  { file: 'splash-icon-dark.png', size: 1024, mark: 'dark' },
 ];
 
 const fontBase64 = (await readFile(fontPath)).toString('base64');
@@ -76,7 +79,39 @@ const unknown = only.filter((file) => !IMAGES.some((image) => image.file === fil
 if (unknown.length > 0) throw new Error(`unknown image(s): ${unknown.join(', ')}`);
 const selected = only.length > 0 ? IMAGES.filter((image) => only.includes(image.file)) : IMAGES;
 
+/** The launch mark as `LaunchMark` draws it, on a transparent square of `splashSide` pt. */
+async function drawMark(image) {
+  const mark = JSON.parse(await readFile(join(root, 'src', 'ui', 'internal', 'launch-mark.json'), 'utf8'));
+  const { tile, tileRadius, glyph, splashSide } = mark;
+  const colour = SPLASH[image.mark];
+  const gap = (glyph.width - 3 * glyph.stem) / 2;
+  const gradient = `linear-gradient(90deg, ${ACCENT[0]}, ${ACCENT[1]})`;
+  const strokes = [0, 1, 2]
+    .map((index) => index * (glyph.stem + gap))
+    .map((left) => `<i style="left:${left}px;top:0;width:${glyph.stem}px;height:${glyph.height - glyph.base / 2}px;border-radius:${glyph.radius}px ${glyph.radius}px 0 0;background:${gradient};background-size:${glyph.width}px 100%;background-position:${-left}px 0"></i>`)
+    .join('');
+  const context = await browser.newContext({ viewport: { width: splashSide, height: splashSide }, deviceScaleFactor: image.size / splashSide });
+  const sheet = await context.newPage();
+  await sheet.setContent(`<!doctype html><style>
+    html, body { margin: 0; background: transparent; }
+    i, b, div { position: absolute; display: block; box-sizing: border-box; }
+    .tile { left: ${(splashSide - tile) / 2}px; top: ${(splashSide - tile) / 2}px; width: ${tile}px; height: ${tile}px; border-radius: ${tileRadius}px;
+      background: linear-gradient(${colour.top}, ${colour.bottom}), ${colour.page}; box-shadow: ${colour.shadow}; }
+    .rim { inset: 0; border-radius: inherit; border: 0.67px solid ${colour.rim}; }
+    .glyph { left: ${(tile - glyph.width) / 2}px; top: ${(tile - glyph.height) / 2}px; width: ${glyph.width}px; height: ${glyph.height}px; }
+    .base { left: 0; right: 0; bottom: 0; height: ${glyph.base}px; border-radius: 0 0 ${glyph.radius}px ${glyph.radius}px; background: ${gradient}; }
+  </style><div class="tile"><div class="rim"></div><div class="glyph">${strokes}<b class="base"></b></div></div>`);
+  const png = await sheet.screenshot({ type: 'png', omitBackground: true });
+  await context.close();
+  return png;
+}
+
 for (const image of selected) {
+  if (image.mark) {
+    await writeFile(join(outDir, image.file), await drawMark(image));
+    console.log(`wrote assets/images/${image.file} (${image.size}×${image.size})`);
+    continue;
+  }
   const dataUrl = await page.evaluate(
     ({ image, colors, text }) => {
       const { size } = image;
@@ -122,34 +157,6 @@ for (const image of selected) {
         ctx.fillText(text.letter, at.x, at.y);
       }
 
-      if (image.lockup) {
-        const whole = text.lockupInk + text.lockupBrand;
-        const setFont = (fontSize) => {
-          ctx.font = `900 ${fontSize}px "Logo"`;
-          ctx.letterSpacing = `${text.spacingEm * fontSize}px`;
-        };
-        // Fit the wordmark to the requested width: measure at a probe size and scale.
-        setFont(100);
-        const probe = centered(whole).inkWidth;
-        const fontSize = (100 * image.lockup * size) / probe;
-        setFont(fontSize);
-        const at = centered(whole);
-        // One shaped run keeps the kerning of the whole word; the two colours are two clipped passes
-        // split at the pen position after «ШБЗ», which lies in the gap between «З» and «Ш».
-        const split = at.x + ctx.measureText(text.lockupInk).width;
-        const pass = (from, to, color) => {
-          ctx.save();
-          ctx.beginPath();
-          ctx.rect(from, 0, to - from, size);
-          ctx.clip();
-          ctx.fillStyle = color;
-          ctx.fillText(whole, at.x, at.y);
-          ctx.restore();
-        };
-        pass(0, split, image.lockupInk);
-        pass(split, size, colors.brand);
-      }
-
       // Left in the document so an opaque image can be captured as a screenshot (see below).
       canvas.style.display = 'block';
       document.body.replaceChildren(canvas);
@@ -157,8 +164,8 @@ for (const image of selected) {
     },
     {
       image,
-      colors: { white: WHITE, brand: BRAND },
-      text: { letter: LETTER, lockupInk: LOCKUP_INK, lockupBrand: LOCKUP_BRAND, spacingEm: LOCKUP_SPACING_EM },
+      colors: { white: WHITE },
+      text: { letter: LETTER },
     },
   );
   // A canvas always encodes RGBA. Full-bleed opaque images (the store icon must have no alpha channel)

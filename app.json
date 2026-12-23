@@ -56,15 +56,12 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#ffffff",
+          "backgroundColor": "#f4f6f6",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 200,
+          "imageWidth": 208,
           "dark": {
             "backgroundColor": "#0b0c0e",
             "image": "./assets/images/splash-icon-dark.png"
-          },
-          "ios": {
-            "imageWidth": 236
           }
         }
       ],
