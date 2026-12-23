@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { usePathname, useSegments } from 'expo-router';
+import { usePathname } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Keyboard, Platform, View } from 'react-native';
+import { View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
@@ -20,15 +20,13 @@ import { scheduleOnRN } from 'react-native-worklets';
 import type { NavSection, UserRole } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { useRole } from '@/providers/session-provider';
-import { makeStyles, useTheme, type Theme } from '@/theme';
+import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, DockInsetProvider, Glass, GlassBackdropHost, GlassLens, Icon, ListRow, PressableScale, Text, navIcons, type IconName } from '@/ui';
 
 import { useAppNavigation } from './navigate';
 import type { AppLink } from './routes';
 import { dockActiveIndex, dockHasMore, dockOverflow, dockSections, navItemOf, navLabel } from './tabs';
-
-/** First route segments under which the dock is shown: the three role trees and settings. */
-const DOCK_SEGMENTS: readonly string[] = ['(student)', '(teacher)', '(developer)', 'settings'];
+import { useDockFrame } from './use-dock-frame';
 
 /** A tap that arrives this soon after a slide ended is the same touch: the slide has already chosen. */
 const SLIDE_TAP_GUARD_MS = 350;
@@ -39,14 +37,6 @@ const LENS_STRETCH_MAX = 0.24;
 const LENS_SET_DOWN_MS = 140;
 /** Finger speed (pt/s) at which the lens is stretched to the maximum. */
 const LENS_STRETCH_SPEED = 2400;
-
-/** Gap between the dock and the last block of a screen scrolled to its end. */
-const DOCK_CLEARANCE = 12;
-
-/** Distance from the bottom edge: above the home indicator, never glued to the edge. */
-function dockBottom(theme: Theme, bottomInset: number): number {
-  return Math.max(bottomInset, theme.sizes.dockBottom) + (theme.tablet ? 0 : theme.space.xs);
-}
 
 function sectionIcon(role: UserRole, section: NavSection): IconName {
   const item = navItemOf(section.labelKey);
@@ -406,22 +396,7 @@ export function DockHost({ children }: { children: ReactNode }) {
   const styles = useStyles();
   const role = useRole();
   const insets = useSafeAreaInsets();
-  const segments = useSegments() as string[];
-  const [keyboardUp, setKeyboardUp] = useState(false);
-
-  useEffect(() => {
-    if (Platform.OS === 'web') return;
-    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardUp(true));
-    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardUp(false));
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
-
-  const bottom = dockBottom(theme, insets.bottom);
-  const inset = role === null ? 0 : bottom + theme.sizes.dock.height + DOCK_CLEARANCE;
-  const shown = role !== null && !keyboardUp && DOCK_SEGMENTS.includes(segments[0] ?? '');
+  const { shown, inset, bottom } = useDockFrame();
 
   return (
     <DockInsetProvider inset={inset}>

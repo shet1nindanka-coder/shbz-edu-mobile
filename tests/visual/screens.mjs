@@ -19,6 +19,7 @@ export const ACCOUNTS = [
       ['student-info', '/student/info'],
       ['student-number', '/student/numbers/118'],
       ['student-settings', '/settings'],
+      ['student-weak-password', '/settings?passwordWeak=1'],
       ['student-notifications', '/notifications'],
     ],
   },

@@ -7,6 +7,7 @@
 npm run test:visual                        # собрать веб-версию и проверить всё, 2–3 минуты
 npm run test:visual -- --no-build          # код не менялся — взять прошлую сборку
 npm run test:visual -- --dir <папка>       # проверить готовую сборку
+npm run test:visual -- --dir <папка> --out <куда> # отчёт в своей папке; вторая проверка рядом — с другим VISUAL_PORT
 npm run test:visual -- --only schedule     # только экраны, в имени которых есть «schedule»
 npm run test:visual -- --device small      # только один размер
 npm run test:visual -- --update            # вид изменён намеренно — принять новую раскладку

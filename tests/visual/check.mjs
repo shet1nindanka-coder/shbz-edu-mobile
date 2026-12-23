@@ -24,7 +24,8 @@ const update = args.includes('--update');
 const only = option('--only');
 const onlyDevice = option('--device');
 const given = option('--dir');
-const out = join(root, '.visual');
+// Several checks may run side by side (`--out` and VISUAL_PORT of their own).
+const out = option('--out') ?? join(root, '.visual');
 const accepted = join(here, 'accepted');
 const acceptedFile = (device) => join(accepted, `${device}.json`);
 /** Everything on the screens is counted from «now»: it stands still at the moment the site's own check uses. */
@@ -117,8 +118,16 @@ async function visit(account, device) {
         shots.push(file);
       };
       await shoot('');
-      if (await page.evaluate(scrollToEnd)) {
+      // A long list learns its height while it is scrolled: down again until the end stays the end.
+      let scrolled = false;
+      for (let height = 0, look = 0; look < 6; look++) {
+        const end = await page.evaluate(scrollToEnd);
+        if (end === 0 || end === height) break;
+        scrolled = true;
+        height = end;
         await page.waitForTimeout(250);
+      }
+      if (scrolled) {
         problems.push(...(await page.evaluate(underDock)));
         await shoot('.end');
       }
@@ -207,7 +216,7 @@ const bad = results.filter((result) => result.problems.length > 0);
 for (const result of bad) {
   console.log(`\n${result.id}  ${result.path}`);
   for (const { kind, ...rest } of result.problems.slice(0, LINES)) console.log(`  ${kind}: ${Object.values(rest).join(' — ')}`);
-  if (result.problems.length > LINES) console.log(`  … and ${result.problems.length - LINES} more (.visual/report.html)`);
+  if (result.problems.length > LINES) console.log(`  … and ${result.problems.length - LINES} more (report.html)`);
 }
 console.log(`\n${results.length} screens in ${Math.round((Date.now() - started) / 1000)} s, ${bad.length} with problems. Report: ${relative(root, join(out, 'report.html'))}`);
 process.exitCode = bad.length > 0 ? 1 : 0;

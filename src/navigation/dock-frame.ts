@@ -2,9 +2,7 @@
  * Where the dock is, for a layer that has to stand next to it (the floating window of a call and its «вернуться» chip,
  * 96 R4): whether it is on screen now and how much room it takes from the bottom edge.
  *
- * The same numbers as `DockHost` (dock.tsx) works with, computed on their own: that file draws the dock and nothing
- * else depends on its insides. `tests/dock-frame.test.ts` compares the constants of the two. Pure; the hook is
- * `useDockFrame()` in `use-dock-frame.ts`.
+ * `DockHost` (dock.tsx) draws the dock by the same numbers. Pure; the hook is `useDockFrame()` in `use-dock-frame.ts`.
  */
 import type { UserRole } from "@/api/types";
 import type { ThemeSizes, ThemeSpace } from "@/theme/metrics";
@@ -38,14 +36,16 @@ export type DockFrame = {
    * comes back to); 0 signed out.
    */
   inset: number;
+  /** Bottom edge of the dock itself: above the home indicator, never glued to the edge of the screen. */
+  bottom: number;
 };
 
 export function dockFrame({ role, segment, keyboardUp, bottomInset, tablet, sizes, space }: DockFrameInput): DockFrame {
-  if (role === null) return { shown: false, inset: 0 };
-  // Above the home indicator, never glued to the edge.
+  if (role === null) return { shown: false, inset: 0, bottom: 0 };
   const bottom = Math.max(bottomInset, sizes.dockBottom) + (tablet ? 0 : space.xs);
   return {
     shown: !keyboardUp && DOCK_SEGMENTS.includes(segment ?? ""),
     inset: bottom + sizes.dock.height + DOCK_CLEARANCE,
+    bottom,
   };
 }

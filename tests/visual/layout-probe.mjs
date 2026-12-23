@@ -23,9 +23,14 @@ export function probeLayout() {
     hiddenOf.set(el, value);
     return value;
   };
-  /** The part of `rect` its scrollers and clipping boxes let through; `sideways` — it lives in a horizontal scroller. */
+  /**
+   * The part of `rect` its clipping boxes let through; `sideways` — it lives in a horizontal scroller; `shownTop` /
+   * `shownBottom` — what vertical scrollers leave of it at this moment.
+   */
   const clip = (el, rect) => {
     let { left, top, right, bottom } = rect;
+    let shownTop = top;
+    let shownBottom = bottom;
     let sideways = false;
     for (let p = el; p && p !== document.body; p = p.parentElement) {
       const s = css(p);
@@ -36,12 +41,14 @@ export function probeLayout() {
       const scrollsDown = s.overflowY === 'auto' || s.overflowY === 'scroll';
       left = Math.max(left, box.left);
       right = Math.min(right, box.right);
+      shownTop = Math.max(shownTop, box.top);
+      shownBottom = Math.min(shownBottom, box.bottom);
       if (!scrollsDown) {
         top = Math.max(top, box.top);
         bottom = Math.min(bottom, box.bottom);
       }
     }
-    return { left, top, right, bottom, sideways };
+    return { left, top, right, bottom, sideways, shownTop, shownBottom };
   };
 
   const boxes = [];
@@ -88,10 +95,12 @@ export function probeLayout() {
       const b = boxes[j];
       if (a.overlay !== b.overlay || a.el === b.el || a.el.contains(b.el) || b.el.contains(a.el)) continue;
       const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
-      const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      // By what is on screen now: a line scrolled away under the fixed «Сохранить» does not lie over it.
+      const h = Math.min(a.bottom, b.bottom, a.shownBottom, b.shownBottom) - Math.max(a.top, b.top, a.shownTop, b.shownTop);
       if (w <= 2 || h <= 2) continue;
       const smaller = Math.min((a.right - a.left) * (a.bottom - a.top), (b.right - b.left) * (b.bottom - b.top));
-      if ((w * h) / smaller > 0.22) problems.push({ kind: 'text-over-text', text: a.text, over: b.text });
+      if ((w * h) / smaller <= 0.22) continue;
+      problems.push({ kind: 'text-over-text', text: a.text, over: b.text });
     }
   }
 
@@ -140,25 +149,34 @@ export function probeLayout() {
   };
 }
 
-/** Scrolls the page's main scroller to its end; returns whether there was anything to scroll. */
+/**
+ * Scrolls the main scroller to its end — of an open sheet or dialog, else of the page; returns its full height, 0 when
+ * there was nothing to scroll.
+ */
 export function scrollToEnd() {
   let best = null;
-  for (const el of document.querySelectorAll('div')) {
+  const dialogs = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"]')].filter((el) => !el.closest('[inert]') && el.getBoundingClientRect().height > 0);
+  const front = dialogs.at(-1) ?? document;
+  for (const el of front.querySelectorAll('div')) {
     if (el.closest('[inert]')) continue;
     const s = getComputedStyle(el);
     if ((s.overflowY !== 'auto' && s.overflowY !== 'scroll') || el.scrollHeight <= el.clientHeight + 24) continue;
     if (!best || el.clientHeight * el.clientWidth > best.clientHeight * best.clientWidth) best = el;
   }
-  if (!best) return false;
+  if (!best) return 0;
   best.scrollTop = best.scrollHeight;
-  return true;
+  return best.scrollHeight;
 }
 
 /** Scrolled to the end, nothing readable may stay under the dock. */
 export function underDock() {
   const dock = document.querySelector('[data-testid="dock"]');
   if (!dock || dock.closest('[inert]')) return [];
-  const top = dock.getBoundingClientRect().top;
+  const box = dock.getBoundingClientRect();
+  const top = box.top;
+  // An open sheet lies over the dock: nothing of the page can be read or pressed anyway.
+  const front = document.elementFromPoint(box.left + box.width / 2, top + box.height / 2);
+  if (front && !dock.contains(front)) return [];
   const found = [];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
