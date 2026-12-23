@@ -1,21 +1,23 @@
 // Web variant: bundled samples are plain URLs of the static export; the DOCX (carried as base64) and the
-// HTML print version (a string) become blob: URLs created once per page.
+// HTML print version (a string) become blob: URLs, the DOCX once per page and a print version once per name.
 import { Asset } from 'expo-asset';
 
 import type { CacheableFile } from './file-cache';
 import { MOCK_DOCX_BASE64 } from './generated/mock-docx';
-import { MOCK_PRINT_HTML } from './mock-print-html';
+import { mockPrintHtml } from './mock-print-html';
 import { MOCK_SAMPLE_MODULES } from './mock-sample-assets';
 import { MOCK_SAMPLE_MIME, type MockSampleKey } from './mock-samples';
 
 let docxUrl: string | null = null;
-let printHtmlUrl: string | null = null;
+const printHtmlUrls = new Map<string, string>();
 
-function printHtmlBlobUrl(): string {
-  if (printHtmlUrl === null) {
-    printHtmlUrl = URL.createObjectURL(new Blob([MOCK_PRINT_HTML], { type: `${MOCK_SAMPLE_MIME.printHtml};charset=utf-8` }));
+function printHtmlBlobUrl(fileName: string): string {
+  let url = printHtmlUrls.get(fileName);
+  if (url === undefined) {
+    url = URL.createObjectURL(new Blob([mockPrintHtml(fileName)], { type: `${MOCK_SAMPLE_MIME.printHtml};charset=utf-8` }));
+    printHtmlUrls.set(fileName, url);
   }
-  return printHtmlUrl;
+  return url;
 }
 
 function docxBlobUrl(): string {
@@ -33,8 +35,8 @@ export function mockSampleUri(key: MockSampleKey): string {
   return Asset.fromModule(MOCK_SAMPLE_MODULES[key]).uri;
 }
 
-export async function materialiseMockSample(key: MockSampleKey, _file: CacheableFile): Promise<string> {
+export async function materialiseMockSample(key: MockSampleKey, file: CacheableFile): Promise<string> {
   if (key === 'docx') return docxBlobUrl();
-  if (key === 'printHtml') return printHtmlBlobUrl();
+  if (key === 'printHtml') return printHtmlBlobUrl(file.originalName);
   return mockSampleUri(key);
 }

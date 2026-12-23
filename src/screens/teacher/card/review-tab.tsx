@@ -5,6 +5,7 @@ import { RefreshControl, View } from 'react-native';
 import { errorText } from '@/api';
 import type { TeacherHomeworkAssignment, TeacherHomeworkCheck } from '@/api/types';
 import { HIGHLIGHT_FLASH_MS } from '@/api/types/limits';
+import { DisclosureRow } from '@/components/disclosure-row';
 import { LoadFailure, loadFailureOf } from '@/components/load-failure';
 import { ProgressHistorySheet } from '@/components/progress-history';
 import { useRetryWait } from '@/components/retry-wait';
@@ -23,7 +24,6 @@ import { usePanelRow } from '../students/use-panel-row';
 import { useNoticeScroll } from '../students/use-notice-scroll';
 import { CancelHomeworkDialog } from './cancel-homework-dialog';
 import { CardScreen, type CardChrome } from './card-screen';
-import { DisclosureRow } from './disclosure-row';
 import { HomeworkFact } from './homework-fact';
 import { ReviewAssignmentCard } from './review-assignment-card';
 import { ReviewAssignmentPanel } from './review-assignment-panel';
@@ -68,7 +68,7 @@ type NumbersTarget = { assignmentId: string; numberId: string | null; viaAll: bo
  * status that unfolds into the review; a tablet lists them on the left and shows the selected one on the
  * right. The review of a homework is the rows of numbers that wait for the teacher, with the three status
  * marks, every solution photo, the check history; the head carries the deadline with the countdown, the
- * status boxes and «PDF ▾» · «Изменить с ИИ» · «⋯» (cancel) — editing and cancelling are the issuer's; every
+ * status boxes and «Изменить с ИИ» · «⋯» (the PDFs, cancel) — editing and cancelling are the issuer's; every
  * number, with its verdict, diagnostics and statement, opens in one sheet. Completed homework is folded
  * under one disclosure. "Hide diagnostics for the lesson" is an eye button of the header, next to "⋯".
  */

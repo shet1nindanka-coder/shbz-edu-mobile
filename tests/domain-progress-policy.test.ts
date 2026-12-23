@@ -77,8 +77,13 @@ test("не успел и снятие не влияющего на прогре�
 });
 
 test("«не успел» поверх выставленного итога очищает статус, а поверх пустого — нет", () => {
-  for (const previousResult of [LessonItemResult.SOLVED, LessonItemResult.PARTIAL, LessonItemResult.NOT_SOLVED]) {
-    const decision = decideProgressChange(old("GREEN"), { source: "lesson_teacher", result: "SKIPPED", previousResult });
+  // Статус поставил именно этот итог урока: решил → зелёный, с ошибками → жёлтый, не решил → красный.
+  for (const [previousResult, status] of [
+    [LessonItemResult.SOLVED, "GREEN"],
+    [LessonItemResult.PARTIAL, "YELLOW"],
+    [LessonItemResult.NOT_SOLVED, "RED"]
+  ] as const) {
+    const decision = decideProgressChange(old(status), { source: "lesson_teacher", result: "SKIPPED", previousResult });
     assert.equal(decision.write, true);
     assert.equal(decision.status, null);
   }
@@ -87,6 +92,38 @@ test("«не успел» поверх выставленного итога о�
     assert.equal(decision.write, false);
     assert.equal(decision.status, "GREEN");
   }
+});
+
+test("снятие итога урока возвращает статус, который был до урока", () => {
+  // Номер был зелёным из ДЗ; на уроке по ошибке нажали «не решил» (стал красным) и отменили.
+  const undone = decideProgressChange(old("RED"), {
+    source: "lesson_teacher",
+    result: null,
+    previousResult: "NOT_SOLVED",
+    statusBeforeLesson: "GREEN"
+  });
+
+  assert.equal(undone.write, true);
+  assert.equal(undone.status, "GREEN");
+
+  // До урока статуса не было — снятие итога оставляет пусто, как раньше.
+  const cleared = decideProgressChange(old("RED"), { source: "lesson_teacher", result: null, previousResult: "NOT_SOLVED" });
+
+  assert.equal(cleared.write, true);
+  assert.equal(cleared.status, null);
+});
+
+test("снятие итога урока не трогает статус, который позже поставил кто-то другой", () => {
+  // Итог урока был «не решил» (красный), потом проверка ДЗ сделала номер зелёным.
+  const decision = decideProgressChange(old("GREEN"), {
+    source: "lesson_teacher",
+    result: null,
+    previousResult: "NOT_SOLVED",
+    statusBeforeLesson: null
+  });
+
+  assert.equal(decision.write, false);
+  assert.equal(decision.status, "GREEN");
 });
 
 test("вердикт урока без нового автоитога объясняет сохранение общего прогресса", () => {

@@ -25,18 +25,34 @@ export type LoginErrorTexts = {
     minuteForms: readonly string[];
     errors: { empty: string; invalid: string; rateLimited: string };
   };
-  /** `m.common.errors.network` */
+  /** `dict.connection.offlineAny` */
   network: string;
-  /** `m.common.errors.generic` */
-  generic: string;
+  /** `dict.connection.serverFailed` */
+  serverFailed: string;
 };
+
+/** The site never names a longer wait (`params.minutes` is 1..60): the limits of a day end hours later, not in «1380 минут». */
+const MAX_WAIT_MINUTES = 60;
+
+/** Whole minutes of a wait as the notice says them, 1..60. */
+export function loginWaitMinutes(seconds: number): number {
+  return Math.min(MAX_WAIT_MINUTES, Math.max(1, Math.ceil(seconds / 60)));
+}
 
 /** What to remember about a rejected sign-in. */
 export function loginFailureOf(error: { code: string; message: string; params?: Record<string, unknown> }): LoginFailure {
   const minutes = error.params?.minutes;
   return typeof minutes === 'number' && Number.isFinite(minutes) && minutes >= 1
-    ? { code: error.code, minutes: Math.floor(minutes), message: error.message }
+    ? { code: error.code, minutes: Math.min(MAX_WAIT_MINUTES, Math.floor(minutes)), message: error.message }
     : { code: error.code, message: error.message };
+}
+
+/**
+ * Whether the typed password stays in its field after a rejected sign-in. Only when the attempt got no answer — it is
+ * sent again as it is; whatever the server answered, the password is typed anew (95-sync-shell §2.6).
+ */
+export function keepsPassword(failure: LoginFailure): boolean {
+  return failure.code === 'network';
 }
 
 /** The text of the notice in the current interface language. */
@@ -53,6 +69,6 @@ export function loginFailureText(failure: LoginFailure, locale: Locale, texts: L
     case 'network':
       return texts.network;
     default:
-      return failure.message || texts.generic;
+      return failure.message || texts.serverFailed;
   }
 }

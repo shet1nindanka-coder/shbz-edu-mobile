@@ -135,13 +135,13 @@ function buttonWithText(app: AppHandle, label: string): HostNode {
 }
 
 describe('root error boundary', () => {
-  it('a render error above the routes shows the error shell, and "Try again" brings the app back', async () => {
+  it('a render error above the routes shows the error shell, and «Обновить» brings the app back', async () => {
     silenceRootError();
     (globalThis as unknown as Record<string, number>).__rootThrow = 3;
     const app = await launch({ as: 'ilya@example.com', url: '/student/numbers/118' });
     expect(hasTestId(app, 'route-error')).toBe(true);
-    expect(textOf(app.screen.container as unknown as HostNode)).toContain('Раздел временно недоступен');
-    await press(app, buttonWithText(app, 'Попробовать снова'), 'retry');
+    expect(textOf(app.screen.container as unknown as HostNode)).toContain('Не удалось открыть страницу');
+    await press(app, buttonWithText(app, 'Обновить'), 'retry');
     expect(hasTestId(app, 'route-error')).toBe(false);
     expect(app.path()).toBe('/student/numbers/118');
     expect(byTestId(app, 'number-note-input')).not.toBeNull();
@@ -164,10 +164,10 @@ describe('root error boundary', () => {
     const app = await launch({ as: 'ilya@example.com', url: '/student/numbers/118', locale: 'en', theme: 'dark' });
     expect(hasTestId(app, 'route-error')).toBe(true);
     const text = textOf(app.screen.container as unknown as HostNode);
-    expect(text).toContain('This section is temporarily unavailable');
-    expect(text).not.toContain('Раздел временно недоступен');
+    expect(text).toContain('Could not open the page');
+    expect(text).not.toContain('Не удалось открыть страницу');
     expect(byTestId(app, 'route-error')?.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ backgroundColor: darkPageBg() })]));
-    await press(app, buttonWithText(app, 'Try again'), 'retry');
+    await press(app, buttonWithText(app, 'Reload'), 'retry');
     expect(hasTestId(app, 'route-error')).toBe(false);
     expect(app.path()).toBe('/student/numbers/118');
   });
@@ -176,7 +176,7 @@ describe('root error boundary', () => {
     silenceRootError();
     (globalThis as unknown as Record<string, number>).__rootThrow = 3;
     const app = await launch({ as: 'ilya@example.com', url: '/student/numbers/118', locale: 'ru', theme: 'light' });
-    expect(textOf(app.screen.container as unknown as HostNode)).toContain('Раздел временно недоступен');
+    expect(textOf(app.screen.container as unknown as HostNode)).toContain('Не удалось открыть страницу');
     expect(byTestId(app, 'route-error')?.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ backgroundColor: lightPageBg() })]));
   });
 });

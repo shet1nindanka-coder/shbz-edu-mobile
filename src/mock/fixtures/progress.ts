@@ -1,7 +1,8 @@
 /**
  * Per-student progress — docs/spec/09-data-i18n-math.md §2.6 with the pinned rows of 90-addendum-6 §6.2 and
  * §6.6. Runs AFTER the lessons (whose results were mirrored onto the statuses) and pins the exact rows the
- * personas need; also writes the 25-event history of (Илья, 118).
+ * personas need; also writes the 25-event history of (Илья, 118), the marks behind the levels of «Показательные
+ * уравнения» (95-sync-developer §3.4) and the events of the two running lessons (96 R11, 95-sync-student F3).
  */
 import type {
   HomeworkNumberStatus,
@@ -119,13 +120,41 @@ export function addProgress(b: FixtureBuilder): void {
   b.unmark(USER.kirill, "113");
   b.unmark(USER.kirill, "118");
 
-  // ── Даша: three coloured rows (two from her past lesson).
+  // ── Даша: three coloured rows (two from her past lesson), a fourth by yesterday's check (`addActivityHistory`).
   markAll(b, USER.dasha, [["127", "RED", -3, 17]]);
 
   // Софья and Егор (Igor's students) are marked with their events in `addActivityHistory`.
 
+  addLevelMarks(b);
+
   addIlya118History(b);
   addActivityHistory(b);
+  addLiveLessonHistory(b);
+}
+
+/**
+ * «Показательные уравнения»: the only numbers with a level (the third digit of the six). A rise is a higher level solved after a lower one
+ * was solved before the period: Артём 1 → 2 and Полина 2 → 3 lately, Саша 1 → 2 in the period before («+1 · было 1»).
+ * Полина is at level 3. Nobody else gets a mark here: other personas' streaks and lists are pinned.
+ */
+function addLevelMarks(b: FixtureBuilder): void {
+  // [DECISION] 95-sync-developer has −45 and −44 d: Артём's account is 35 days old, so his start is on its first two days.
+  // It lies in the comparison month either way, and a start is not a rise.
+  markAll(b, USER.artem, [
+    ["021001", "GREEN", -34, 19],
+    ["021002", "GREEN", -33, 19],
+    ["022001", "GREEN", -6],
+  ]);
+  markAll(b, USER.polina, [
+    ["021001", "GREEN", -52],
+    ["022001", "GREEN", -50],
+    ["023001", "YELLOW", -3, 20],
+  ]);
+  // The first one lies before the comparison period starts, or the second would be a start of the topic, not a rise.
+  markAll(b, USER.sasha, [
+    ["021001", "GREEN", -50],
+    ["022001", "YELLOW", -34],
+  ]);
 }
 
 type Actor = { id: string; name: string; role: UserRole };
@@ -135,8 +164,8 @@ const IGOR: Actor = { id: USER.igor, name: "Игорь Соколов", role: "T
 
 /**
  * Progress events behind the last activity of the 93 sync (row «занимался / занималась / активность …», statistics
- * activity and risk): the teacher's marks of Софья, Егор, Саша and Захар, and the non-writing verdicts of Мария's
- * check yesterday. Marks written here are mirrored onto the status rows like any other.
+ * activity and risk): the teacher's marks of Софья, Егор, Саша and Захар, the non-writing verdicts of Мария's
+ * check yesterday and the wrong answer of Даша's. Marks written here are mirrored onto the status rows like any other.
  */
 function addActivityHistory(b: FixtureBuilder): void {
   const teacherMark = (studentId: string, label: string, status: HomeworkNumberStatus, at: IsoDateTime, actor: Actor = IGOR) => {
@@ -179,6 +208,58 @@ function addActivityHistory(b: FixtureBuilder): void {
       context: { assignmentId: "hw_maria_done3", checkId: "chk_maria_done3_2", verdict: "CORRECT", checkStartedAt },
     });
   }
+
+  // Даша: 113 was answered wrong in her homework yesterday evening (hw_dasha_first).
+  const dashaCheckAt = b.at(-1, 19, 5);
+  const dashaVerdictAt = b.plusMinutes(dashaCheckAt, 0.15);
+  b.mark(USER.dasha, "113", "RED", dashaVerdictAt);
+  b.progressEvent({
+    studentId: USER.dasha,
+    label: "113",
+    at: dashaVerdictAt,
+    source: "homework_check",
+    previous: null,
+    requested: "RED",
+    status: "RED",
+    decision: "changed",
+    context: { assignmentId: "hw_dasha_first", checkId: "chk_dasha_first_1", verdict: "INCORRECT", checkStartedAt: dashaCheckAt },
+  });
+}
+
+/**
+ * Events of the running lessons that explain a result the item alone does not:
+ * - Артём, 010206 (`les_live`): the verdict was held because of the inscription, Анна accepted the number by hand;
+ * - Софья, 204 (`les_live_igor`): «не решил» by the check, confirmed by Игорь, then a second hand-in the AI could not
+ *   read — the item is empty again (`reopenResubmittedItem` writes no event) and the colour stays red.
+ */
+function addLiveLessonHistory(b: FixtureBuilder): void {
+  const startOf = (lessonId: string): IsoDateTime => {
+    const startsAt = b.tables.lessons.find((row) => row.id === lessonId)?.startsAt;
+    if (!startsAt) throw new Error(`Fixtures: lesson ${lessonId} has no start.`);
+    return startsAt;
+  };
+
+  b.progressEvent({
+    studentId: USER.artem,
+    label: "010206",
+    at: b.plusMinutes(startOf("les_live"), 15),
+    source: "lesson_teacher",
+    previous: null,
+    requested: "GREEN",
+    status: "GREEN",
+    decision: "changed",
+    actor: ANNA,
+    context: { lessonId: "les_live", itemId: "li_les_live_artem_010206", lessonResult: "SOLVED" },
+  });
+
+  const igorLesson = startOf("les_live_igor");
+  const item = { lessonId: "les_live_igor", itemId: "li_les_live_igor_sofia_204" };
+  const sofia204 = (minute: number, event: Pick<Parameters<FixtureBuilder["progressEvent"]>[0], "source" | "previous" | "requested" | "decision" | "actor" | "context">) =>
+    b.progressEvent({ studentId: USER.sofia, label: "204", at: b.plusMinutes(igorLesson, minute), status: "RED", ...event });
+  sofia204(3.2, { source: "lesson_check", previous: null, requested: "RED", decision: "changed", context: { ...item, submissionId: "sub_les_live_igor_sofia_204_1", verdict: "INCORRECT", lessonResult: "NOT_SOLVED" } });
+  sofia204(5, { source: "lesson_teacher", previous: "RED", requested: "RED", decision: "reaffirmed", actor: IGOR, context: { ...item, lessonResult: "NOT_SOLVED" } });
+  sofia204(8.2, { source: "lesson_check", previous: "RED", requested: null, decision: "uncertain", context: { ...item, submissionId: "sub_les_live_igor_sofia_204_2", verdict: "UNCERTAIN", lessonResult: null } });
+  b.mark(USER.sofia, "204", "RED", b.plusMinutes(igorLesson, 5));
 }
 
 type EventSpec = {

@@ -74,7 +74,7 @@ export function BoardConditionsSheet({ visible, conditions, onClose, onPutText, 
                     <ListRow
                       key={item.id}
                       title={format(dict.common.numberSign, { n: item.number })}
-                      subtitle={item.conditionLatex || item.homeworkFile ? item.topicTitle : t.noSource}
+                      subtitle={item.conditionLatex || item.homeworkFile ? item.topicTitle : t.noCondition}
                       disabled={actions.length === 0}
                       chevron={actions.length > 0}
                       divider={index < group.items.length - 1}

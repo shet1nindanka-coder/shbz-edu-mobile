@@ -34,7 +34,6 @@ import {
   nextPollDelay,
   recognizedAnswerOf,
   secondsUntil,
-  shortenRecognizedAnswer,
   splitHomeworks,
   trackLessonOutcomes,
 } from "@/screens/student/work/logic";
@@ -93,20 +92,6 @@ describe("check results", () => {
     assert.equal(isCheckRunning("DONE"), false);
     assert.equal(isCheckRunning("FAILED"), false);
     assert.equal(isCheckRunning(null), false);
-  });
-
-  it("shortens a long list of answers to the first two and the last", () => {
-    const answer = "x = 1; x = 2; x = 3; x = 4; x = 5; x = 6; x = 7; x = 8; x = 9; x = 10; x = 11; x = 12; x = 13";
-    assert.ok(answer.length > 80);
-    assert.equal(shortenRecognizedAnswer(answer), "x = 1; x = 2; …; x = 13");
-  });
-
-  it("keeps a short list and cuts any other long text at 137 characters", () => {
-    assert.equal(shortenRecognizedAnswer("x = 1; x = 2; x = 3; x = 4; x = 5"), "x = 1; x = 2; x = 3; x = 4; x = 5");
-    const long = `${"a".repeat(136)} ${"b".repeat(20)}`;
-    const short = shortenRecognizedAnswer(long);
-    assert.equal(short, `${"a".repeat(136)}…`);
-    assert.equal(shortenRecognizedAnswer("x = 3"), "x = 3");
   });
 
   it("answer line: hidden for UNCERTAIN and for an empty answer", () => {
@@ -254,6 +239,7 @@ function submission(itemId: string, extra: Partial<LessonSubmissionDto> = {}): L
     errorCode: null,
     submittedAt: "2026-11-16T10:05:00.000Z",
     checkedAt: null,
+    checkSkipped: false,
     ...extra
   };
 }
@@ -272,6 +258,7 @@ function item(id: string, order: number, extra: Partial<LessonItemDto> = {}): Le
     submission: null,
     closed: false,
     canSubmit: true,
+    passed: false,
     ...extra
   };
 }
@@ -290,7 +277,8 @@ function lesson(items: LessonItemDto[]): GetLessonResponse {
       closesAt: "2026-11-16T10:50:00.000Z",
       joinedAt: null,
       items,
-      teacherNames: []
+      teacherNames: [],
+      call: null
     },
     upcoming: null,
     pendingJoinRequest: null,
@@ -351,8 +339,8 @@ describe("live lesson", () => {
       serverNow: "2026-11-16T10:05:09.000Z",
       status: "ACTIVE",
       items: [
-        { id: "a", result: "SOLVED", submission: done, closed: true, canSubmit: false },
-        { id: "b", result: null, submission: null, closed: false, canSubmit: true }
+        { id: "a", result: "SOLVED", submission: done, closed: true, canSubmit: false, passed: true },
+        { id: "b", result: null, submission: null, closed: false, canSubmit: true, passed: false }
       ]
     });
     assert.equal(merged.changed, true);
@@ -369,7 +357,7 @@ describe("live lesson", () => {
     const merged = applyLessonState(before, {
       serverNow: "2026-11-16T10:05:02.000Z",
       status: "ACTIVE",
-      items: [{ id: "a", result: null, submission: submission("a"), closed: false, canSubmit: false }]
+      items: [{ id: "a", result: null, submission: submission("a"), closed: false, canSubmit: false, passed: false }]
     });
     assert.equal(merged.changed, false);
     assert.equal(merged.next, before);
@@ -380,7 +368,7 @@ describe("live lesson", () => {
     const merged = applyLessonState(before, {
       serverNow: "2026-11-16T10:05:09.000Z",
       status: "ACTIVE",
-      items: [{ id: "a", result: null, submission: submission("a", { status: "DONE", verdict: "UNCERTAIN" }), closed: false, canSubmit: true }]
+      items: [{ id: "a", result: null, submission: submission("a", { status: "DONE", verdict: "UNCERTAIN" }), closed: false, canSubmit: true, passed: false }]
     });
     assert.equal(merged.changed, true);
     assert.equal(merged.resultChanged, false);
@@ -394,8 +382,8 @@ describe("live lesson", () => {
       serverNow: "2026-11-16T10:06:01.000Z",
       status: "ACTIVE",
       items: [
-        { id: "a", result: null, submission: old, closed: false, canSubmit: true },
-        { id: "b", result: null, submission: null, closed: false, canSubmit: true }
+        { id: "a", result: null, submission: old, closed: false, canSubmit: true, passed: false },
+        { id: "b", result: null, submission: null, closed: false, canSubmit: true, passed: false }
       ]
     });
     assert.equal(merged.changed, false);
@@ -403,7 +391,7 @@ describe("live lesson", () => {
     assert.equal(merged.next.active?.items[0].canSubmit, false);
     assert.equal(hasRunningSubmission(merged.next.active?.items ?? []), true);
     // An answer with no submission at all is older too.
-    assert.equal(applyLessonState(before, { serverNow: "", status: "ACTIVE", items: [{ id: "a", result: null, submission: null, closed: false, canSubmit: true }] }).changed, false);
+    assert.equal(applyLessonState(before, { serverNow: "", status: "ACTIVE", items: [{ id: "a", result: null, submission: null, closed: false, canSubmit: true, passed: false }] }).changed, false);
   });
 
   it("a stale answer still brings a result the teacher set, which closes the item", () => {
@@ -411,7 +399,7 @@ describe("live lesson", () => {
     const merged = applyLessonState(before, {
       serverNow: "2026-11-16T10:06:01.000Z",
       status: "ACTIVE",
-      items: [{ id: "a", result: "SOLVED", submission: null, closed: true, canSubmit: false }]
+      items: [{ id: "a", result: "SOLVED", submission: null, closed: true, canSubmit: false, passed: true }]
     });
     assert.equal(merged.resultChanged, true);
     assert.equal(merged.next.active?.items[0].result, "SOLVED");
@@ -425,7 +413,7 @@ describe("live lesson", () => {
     const merged = applyLessonState(before, {
       serverNow: "",
       status: "ACTIVE",
-      items: [{ id: "a", result: null, submission: submission("a", { status: "CHECKING" }), closed: false, canSubmit: false }]
+      items: [{ id: "a", result: null, submission: submission("a", { status: "CHECKING" }), closed: false, canSubmit: false, passed: false }]
     });
     assert.equal(merged.changed, false);
     assert.equal(isOlderSubmission(submission("a", { id: "x", submittedAt: "2026-11-16T10:07:00.000Z" }), done), false);

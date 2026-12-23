@@ -33,7 +33,7 @@ import {
   TextField,
 } from '@/ui';
 
-import { loginFailureOf, loginFailureText, type LoginFailure } from './login-error';
+import { keepsPassword, loginFailureOf, loginFailureText, loginWaitMinutes, type LoginFailure } from './login-error';
 
 const LOCALE_OPTIONS = [
   { value: 'ru', label: 'RU' },
@@ -43,8 +43,9 @@ const LOCALE_OPTIONS = [
 /**
  * `auth.login` (docs/spec/01-shell-auth.md §1.2, §3.1; 90-addendum-6 §7.2): login + password, nothing
  * else — no registration, no password recovery. The error line is rendered from its code (`login-error.ts`),
- * so it follows the language switch; the form keeps the login and clears only the password. A rate-limit refusal disables the button until the wait
- * is over or the login is changed (the client cannot tell which bucket refused).
+ * so it follows the language switch. The form keeps the login, and the password only when the server did not
+ * answer. A rate-limit refusal disables the button until the wait is over or the login is changed (the client
+ * cannot tell which bucket refused).
  */
 export function LoginScreen() {
   const styles = useStyles();
@@ -107,14 +108,11 @@ export function LoginScreen() {
     try {
       await signIn({ login: input.login, password: input.password });
       // The session change swaps the auth stack for the role's tree; nothing to do here.
-    } catch (failure) {
-      setPassword('');
-      if (isApiError(failure)) {
-        setFailure(loginFailureOf(failure));
-        if (isRateLimited(failure) && failure.retryAfterSeconds) startLock(failure.retryAfterSeconds);
-      } else {
-        setFailure({ code: 'unknown' });
-      }
+    } catch (error) {
+      const refusal: LoginFailure = isApiError(error) ? loginFailureOf(error) : { code: 'unknown' };
+      setFailure(refusal);
+      if (!keepsPassword(refusal)) setPassword('');
+      if (isRateLimited(error)) startLock(error.retryAfterSeconds);
     } finally {
       inFlight.current = false;
       setPending(false);
@@ -122,14 +120,14 @@ export function LoginScreen() {
   };
 
   const personas = getDemoPersonas();
-  const texts = { login: dict.login, network: m.common.errors.network, generic: m.common.errors.generic };
+  const texts = { login: dict.login, network: dict.connection.offlineAny, serverFailed: dict.connection.serverFailed };
   // A timed refusal says the wait once, in its own words, and counts down in them (the site's text, minutes
   // only); it goes away with the wait — or with the login it was about. Screen readers hear the text as it
   // came, not every minute of the countdown.
   const timed = failure?.code === 'rateLimited' && failure.minutes !== undefined;
   const shownFailure = timed && !locked ? null : failure;
   const error = shownFailure
-    ? loginFailureText(timed ? { ...shownFailure, minutes: Math.max(1, Math.ceil(waitSeconds / 60)) } : shownFailure, locale, texts)
+    ? loginFailureText(timed ? { ...shownFailure, minutes: loginWaitMinutes(waitSeconds) } : shownFailure, locale, texts)
     : null;
   const errorAnnouncement = failure && timed ? loginFailureText(failure, locale, texts) : undefined;
 

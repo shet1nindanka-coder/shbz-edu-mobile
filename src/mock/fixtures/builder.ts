@@ -35,6 +35,7 @@ import type {
 import { renderAuditText, withAuditText, type AuditText } from "@/domain/audit-text";
 import { homeworkDraftAutoTitle, lessonAutoTitle } from "@/domain/auto-title";
 import { computeMirroredDeadlines } from "@/domain/homework-deadline-mirror";
+import { CHECK_SKIPPED } from "@/domain/lesson-live";
 import { HOUR_MS, MINUTE_MS, mskAddDays, mskStartOfDay } from "@/domain/moscow-time";
 import { renderNotificationText } from "@/domain/notification-text";
 import { SCHOOL_ZONE } from "@/domain/time-zone";
@@ -140,9 +141,21 @@ export type SubmissionSpec = {
   errorNote?: string | null;
   injectionSuspected?: boolean;
   injectionNote?: string | null;
+  /**
+   * The stored error of a FAILED submission, or `CHECK_SKIPPED` of a DONE one: accepted without an AI check, so nothing the
+   * model writes is filled in (`uncheckedSubmission`).
+   */
   error?: string | null;
   photos?: number;
 };
+
+/**
+ * A solution accepted without an AI check (the day's limit was over): it waits for the teacher. The stored form is the
+ * site's — DONE, «не уверен», the mark in `error` (`acceptLessonItemSubmission`).
+ */
+export function uncheckedSubmission(at: SubmissionSpec["at"], photos?: number): SubmissionSpec {
+  return { status: "DONE", verdict: "UNCERTAIN", error: CHECK_SKIPPED, recognizedAnswer: null, comment: null, confidence: null, errorKind: null, errorNote: null, at, photos };
+}
 
 export type ItemSpec = {
   /** Number label. */
@@ -481,6 +494,7 @@ export class FixtureBuilder {
       startsAt,
       startedAt: null,
       finishedAt: spec.finishedAt ?? null,
+      goneAttendance: [],
       createdAt: spec.createdAt,
       updatedAt: spec.createdAt,
     });
@@ -517,6 +531,7 @@ export class FixtureBuilder {
         joinedAt: participant.joinedAt ?? null,
         queueOrder: null,
         helpedAt: null,
+        callRemovedAt: null,
         createdAt: spec.createdAt,
         updatedAt: spec.createdAt,
       });
@@ -550,6 +565,7 @@ export class FixtureBuilder {
           const submissionId = `sub_${spec.id}_${student}_${item.n}_${index + 1}`;
           const active = submission.status === "PENDING" || submission.status === "CHECKING";
           const done = submission.status === "DONE";
+          const skipped = done && submission.error === CHECK_SKIPPED;
           const verdict = done ? (submission.verdict ?? null) : null;
           this.add("submissions", {
             id: submissionId,
@@ -575,10 +591,11 @@ export class FixtureBuilder {
             errorNote: submission.errorNote === undefined ? (verdict === "INCORRECT" ? "На втором шаге потерян знак перед дробью." : null) : submission.errorNote,
             injectionSuspected: submission.injectionSuspected ?? false,
             injectionNote: submission.injectionNote ?? null,
-            modelUsed: done ? "gpt-6.1-sol" : null,
-            error: submission.status === "FAILED" ? (submission.error ?? null) : null,
+            // An unchecked solution never met a model: it was ready the moment it was handed in.
+            modelUsed: done && !skipped ? "gpt-6.1-sol" : null,
+            error: submission.status === "FAILED" || skipped ? (submission.error ?? null) : null,
             submittedAt,
-            checkedAt: active ? null : this.plusMinutes(submittedAt, 0.2),
+            checkedAt: active ? null : skipped ? submittedAt : this.plusMinutes(submittedAt, 0.2),
           });
           Array.from({ length: submission.photos ?? 1 }).forEach((_, photoIndex) => {
             const fileId = this.photoFile(`${submissionId}_${photoIndex + 1}`, participant.studentId, submittedAt);

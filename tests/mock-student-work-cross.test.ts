@@ -110,8 +110,9 @@ describe("studentWork and the other members share one store (A.6 rule 4)", () =>
     await mock.signIn("polina@example.com");
     const lesson = (await mock.api.studentWork.getLiveLesson()).active;
     assert.equal(lesson?.lessonId, LIVE);
-    const item = lesson.items.find((entry) => entry.canSubmit && entry.submission === null);
-    assert.ok(item, "the fixture has an item nobody has handed in yet");
+    // The number accepted without an AI check: nobody has judged it, so a correct solution is still «решил» at once.
+    const item = lesson.items.find((entry) => entry.canSubmit && entry.submission?.checkSkipped);
+    assert.ok(item, "the fixture has an open item without a verdict");
 
     mock.api.controls.set("nextCheckOutcome", { kind: "verdicts", verdicts: ["CORRECT"] });
     await mock.api.studentWork.submitLessonItem(LIVE, item.id, [photo()]);

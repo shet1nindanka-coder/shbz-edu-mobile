@@ -22,7 +22,7 @@ async function rejectsWith(promise: Promise<unknown>, code: string, status?: num
   });
 }
 
-const text = (id: string, page = 0) => ({ type: "create" as const, items: [{ id, page, kind: "TEXT" as const, data: { x: 10, y: 10, text: "x", color: "#1f2328", size: 22 } }] });
+const text = (id: string, page = 0) => ({ type: "create" as const, items: [{ id, page, kind: "TEXT" as const, data: { x: 10, y: 10, text: "x", color: "#1f2328", size: 22, card: true as const } }] });
 
 /** Adds `count` rows of `authorId` straight to the store (removed ones when `deleted`). */
 function fill(mock: TestMock, authorId: string, count: number, deleted = false): void {
@@ -40,6 +40,7 @@ function fill(mock: TestMock, authorId: string, count: number, deleted = false):
       sample: null,
       localUri: null,
       imageMime: null,
+      imageBytes: 0,
     });
   }
   mock.store.boardItems.insertMany(rows);
@@ -148,7 +149,7 @@ describe("applyOps: rights", () => {
     const result = await mock.api.board.applyOps(LIVE, {
       clientId: "c_anna",
       ops: [
-        { type: "update", id: "wb_live_formula", data: { tool: "pen", color: "#1f2328", width: 4, points: [1, 1, 2, 2] } },
+        { type: "update", id: "wb_live_card_010205", data: { tool: "pen", color: "#1f2328", width: 4, points: [1, 1, 2, 2] } },
         { type: "update", id: "wb_never_was1", data: { x: 1, y: 1 } },
         { type: "update", id: "wb_live_arrow", data: { tool: "pen", color: "#1f2328", width: 4, points: [1, 1, 2, 2] } },
         { type: "update", id: "wb_live_photo", data: { x: 10, y: 20, w: 100, h: 120 } },
@@ -268,7 +269,7 @@ describe("applyOps: events", () => {
     await as(mock, LOGIN.anna);
     await mock.api.board.applyOps(LIVE, {
       clientId: "c_anna",
-      ops: [strokeOp("wb_event_line"), { type: "remove", ids: ["wb_live_underline"] }, { type: "update", id: "wb_live_formula", data: { x: 1, y: 2, text: "y", color: "#1e66f5", size: 22 } }],
+      ops: [strokeOp("wb_event_line"), { type: "remove", ids: ["wb_live_underline"] }, { type: "update", id: "wb_live_card_010203", data: { x: 1, y: 2, text: "y", color: "#1e66f5", size: 22, card: true } }],
     });
     await flush();
     const items = artem.of("items");
@@ -277,7 +278,7 @@ describe("applyOps: events", () => {
     assert.ok(event);
     assert.equal(event.clientId, "c_anna");
     assert.equal(event.actorId, ID.anna);
-    assert.deepEqual(event.items.map((item) => item.id).sort(), ["wb_event_line", "wb_live_formula"]);
+    assert.deepEqual(event.items.map((item) => item.id).sort(), ["wb_event_line", "wb_live_card_010203"]);
     assert.deepEqual(event.removed, ["wb_live_underline"]);
     assert.equal(artem.of("state").length, 0);
 

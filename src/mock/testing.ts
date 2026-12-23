@@ -14,7 +14,7 @@ import type { AuthenticatedUser, Locale } from "@/api/types";
 import { createMockApiClient, type MockApiClient, type MockApiClientOptions } from "./MockApiClient";
 import { createManualClock, type ManualMockClock } from "./clock";
 import type { MockContext } from "./context";
-import { DEMO_PASSWORDS } from "./fixtures/ids";
+import { DEMO_PASSWORDS, WEAK_DEMO_PASSWORD } from "./fixtures/ids";
 import { createMemoryStorage } from "./store/persistence";
 import type { MockStore } from "./store/store";
 
@@ -38,8 +38,9 @@ export type TestMock = {
   setOnline(online: boolean): void;
 };
 
-/** Demo password of a fixture login: teachers `teacher123`, the developer `developer123`, everyone else `student123`. */
+/** Demo password of a fixture login: teachers `teacher123`, the developer `developer123`, Лев his weak one, everyone else `student123`. */
 export function demoPasswordFor(login: string): string {
+  if (login === "lev@example.com") return WEAK_DEMO_PASSWORD;
   if (login.startsWith("dev@")) return DEMO_PASSWORDS.developer;
   if (login.startsWith("teacher")) return DEMO_PASSWORDS.teacher;
   return DEMO_PASSWORDS.student;

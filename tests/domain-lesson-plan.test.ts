@@ -11,7 +11,9 @@ import {
   normalizePlanParams,
   normalizeSpeed,
   parseLessonPlanResponse,
-  parseShortlistResponse
+  parseShortlistResponse,
+  plannedItemEffect,
+  type PlannedItemFact
 } from "@/domain/lesson-plan";
 
 function buildNumber(id: string, number: string, displayOrder: number, extra: Record<string, unknown> = {}) {
@@ -247,4 +249,49 @@ test("normalizeSpeed clamps to 1..10 and passes null through", () => {
   assert.equal(normalizeSpeed(7), 7);
   assert.equal(normalizeSpeed("щук"), null);
   assert.equal(normalizeSpeed(null), null);
+});
+
+// From the site's tests/plan-teacher-request.test.ts (the prompt texts of that file are server-only).
+function fact(extra: Partial<PlannedItemFact> = {}): PlannedItemFact {
+  return { participantId: "other", result: null, submitted: false, lessonKind: "LESSON", issued: false, ...extra };
+}
+
+test("plannedItemEffect: номер чужого урока или невыданного черновика занят, итог урока решает остальное", () => {
+  assert.equal(plannedItemEffect(fact()), "excluded");
+  assert.equal(plannedItemEffect(fact({ result: "SOLVED" })), "excluded");
+  assert.equal(plannedItemEffect(fact({ result: "PARTIAL" })), "excluded");
+  assert.equal(plannedItemEffect(fact({ result: "NOT_SOLVED" })), "attempted");
+  assert.equal(plannedItemEffect(fact({ result: "SKIPPED" })), "free");
+  // Черновик ДЗ, который ещё не выдан, держит свои номера: два черновика не должны совпасть.
+  assert.equal(plannedItemEffect(fact({ lessonKind: "HOMEWORK" })), "excluded");
+});
+
+test("plannedItemEffect: сданный номер без отметки ждёт учителя две недели, потом снова свободен", () => {
+  const forgotten = { submitted: true, result: null };
+
+  assert.equal(plannedItemEffect(fact(forgotten)), "excluded");
+  assert.equal(plannedItemEffect(fact({ ...forgotten, longAgo: true })), "free");
+  // Давность сама по себе ничего не решает: отмеченное и несданное — по прежним правилам.
+  assert.equal(plannedItemEffect(fact({ longAgo: true })), "excluded");
+  assert.equal(plannedItemEffect(fact({ ...forgotten, result: "SOLVED", longAgo: true })), "excluded");
+  assert.equal(plannedItemEffect(fact({ ...forgotten, lessonKind: "HOMEWORK", longAgo: true })), "excluded");
+});
+
+test("plannedItemEffect: выданный черновик ДЗ номер не занимает — правду о нём хранит само ДЗ", () => {
+  // Раньше строки выданного черновика исключали номер навсегда: нерешённое в ИИ-ДЗ
+  // никогда не возвращалось в работу как пробел.
+  assert.equal(plannedItemEffect(fact({ lessonKind: "HOMEWORK", issued: true })), "free");
+});
+
+test("plannedItemEffect: нетронутые номера набора, который подбор заменяет, остаются кандидатами", () => {
+  const own = fact({ participantId: "me" });
+
+  assert.equal(plannedItemEffect(own, "me"), "free");
+  // Без замены (дописывание, правка) свой набор остаётся занятым.
+  assert.equal(plannedItemEffect(own, null), "excluded");
+  // Номера, с которыми ученик уже работал, заменой не удаляются — и кандидатами не становятся.
+  assert.equal(plannedItemEffect(fact({ participantId: "me", submitted: true }), "me"), "excluded");
+  assert.equal(plannedItemEffect(fact({ participantId: "me", result: "SOLVED" }), "me"), "excluded");
+  // Чужой набор заменой своего не освобождается.
+  assert.equal(plannedItemEffect(fact({ participantId: "other" }), "me"), "excluded");
 });

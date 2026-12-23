@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import type { SolutionVerdict, StudentCheckResultDto } from '@/api/types';
+import { shortenRecognizedAnswer } from '@/domain/latex-inline';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, type ColorToken } from '@/theme';
 import { Icon, PressableScale, Text, TextButton, type IconName } from '@/ui';
 
-import { recognizedAnswerOf, shortenRecognizedAnswer } from './logic';
+import { recognizedAnswerOf } from './logic';
 
 /** The verdict is a glyph on the right of the number; only a wrong solution is drawn in red. */
 const VERDICT_ICON: Record<SolutionVerdict, IconName> = { CORRECT: 'check', INCORRECT: 'close', UNCERTAIN: 'help' };

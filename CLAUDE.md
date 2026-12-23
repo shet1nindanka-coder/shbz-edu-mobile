@@ -15,21 +15,25 @@ DEVELOPER. UI is bilingual (ru default, en).
 ## Source of truth
 
 `docs/spec/` is the specification extracted from the site's code. Precedence:
-`94` > `93-*` > `92` > `91-*` > `90-*` > `00`–`09`.
+`96` > `95-*` > `94` > `93-*` > `92` > `91-*` > `90-*` > `00`–`09`.
 
-0. `docs/spec/94-sync-contract.md` — the sync to the site of 21.12.2026 (site commits `dbab757..af41b25`): the
-   lesson whiteboard, the new statistics, the server monitor, «Новое занятие», the developer on the student
-   card. **Single source of truth for names, shapes, member keys, error codes, ScreenIds, routes and the dock**
-   (11 client members, 125 methods). `docs/spec/93-sync-*.md` (shell, student, teacher-students, lessons,
-   whiteboard, developer) rule on behaviour, texts, layouts, fixtures and tests of their area; where 94 is
-   silent, the area's 93 file rules (a 93 file that was wrong on a name carries a `CORRECTION (94 Rn)` note).
-1. `docs/spec/92-sync-contract.md` — the previous sync (early December 2026): API delta, screens, dock,
+0. `docs/spec/96-sync-contract.md` — the sync to the site of 23.12.2026 (site commits `af41b25..437cbe8`): the lesson
+   video call, «Сдать» and the PDF of the whiteboard, the third version of the statistics, the live lesson board,
+   personal AI limits, «⋯». **Single source of truth for names, shapes, member keys, error codes, ScreenIds,
+   routes and the dock** (12 client members, 134 methods, 40 screens). `docs/spec/95-sync-*.md` (shell, student,
+   teacher-students, lessons, whiteboard, developer, lesson-call) rule on behaviour, texts, layouts, fixtures and
+   tests of their area; where 96 is silent, the area's 95 file rules (a 95 file that was wrong on a name carries a
+   `CORRECTION (96 Rn)` note).
+1. `docs/spec/94-sync-contract.md` with `docs/spec/93-sync-*.md` — the sync of 21.12.2026 (the whiteboard, the server
+   monitor, «Новое занятие», the developer on the student card). Binding except where 96 supersedes one of its
+   R-items (the list is at the top of 96).
+2. `docs/spec/92-sync-contract.md` — the previous sync (early December 2026): API delta, screens, dock,
    navigation, removed features (groups). Binding except where a 94 R-item supersedes one of its R-items.
    `docs/spec/91-sync-*.md` describe what changed on the site per area at that sync.
-2. `docs/spec/00-unified-contract.md` — canonical types, API contract, screen registry, navigation as of
-   before the syncs. Wins on every name/shape/path/error code that 92 / 94 do not change.
-3. `docs/spec/90-addendum-*.md` — corrections (`CORRECTION to …` notes override the numbered specs).
-4. `docs/spec/01…09-*.md` — owner specs: layouts, texts, business rules, fixtures.
+3. `docs/spec/00-unified-contract.md` — canonical types, API contract, screen registry, navigation as of
+   before the syncs. Wins on every name/shape/path/error code that 92 / 94 / 96 do not change.
+4. `docs/spec/90-addendum-*.md` — corrections (`CORRECTION to …` notes override the numbered specs).
+5. `docs/spec/01…09-*.md` — owner specs: layouts, texts, business rules, fixtures.
 
 **Everything visual** — colours, scales, components, the dock, the screen header, how a screen is laid out
 on a phone and on a tablet — is ruled by `docs/design/glass-over-paper.md` (the owner-approved «Стекло над
@@ -66,6 +70,10 @@ npx expo start      # dev server (Expo Go on a phone)
   under `node_modules/` are the authoritative API reference for this SDK version — read them before using an
   Expo / React Native API; do not rely on memory (APIs changed across SDKs).
 - Never create `ios/` or `android/` by hand (Continuous Native Generation).
+- `expo-camera` is there for one reason: the own camera in a video call. The call's real connection (LiveKit, native
+  WebRTC) does not run in Expo Go and comes later together with the server; until then the other participants are demo
+  (owner 23.12.2026). The microphone of the demo call is a state only: no permission is asked, nothing is recorded, no
+  `RECORD_AUDIO` / `NSMicrophoneUsageDescription`.
 - Everything must work in **Expo Go** (no custom native modules) and must also **render on web**
   (`react-native-web`) because web export is how screens are verified. Native-only modules are wrapped in a
   service with a `.web.ts(x)` variant or a runtime guard (`Platform.OS`).
@@ -77,10 +85,10 @@ Path alias: `@/*` → `src/*`.
 ```
 src/app/            expo-router routes ONLY. Route files are thin: they read params and render a screen from
                     src/screens. Layouts (`_layout.tsx`) define navigators. Owned by the shell.
-src/api/            ApiClient contract: `types/` (canonical types), `client.ts` (interface, 11 members,
-                    125 methods: shell, studentStudy, studentWork, teacherStudents, accounts, planner, calls,
-                    stats, content, developer, board), `errors.ts` (ApiError), `index.ts` (`useApi()`, client
-                    factory).
+src/api/            ApiClient contract: `types/` (canonical types), `client.ts` (interface, 12 members,
+                    134 methods: shell, studentStudy, studentWork, teacherStudents, accounts, planner, calls —
+                    parent calls, stats, content, developer, board, lessonCalls — the video call), `errors.ts`
+                    (ApiError), `index.ts` (`useApi()`, client factory).
 src/mock/           MockApiClient: `store` (in-memory rows + persistence), `clock`, `fixtures/`, `members/`
                     (one file per ApiClient member), `rules/` (server-side business rules).
 src/domain/         Pure helpers ported 1:1 from the site (numbers, statuses, Moscow dates, lesson status,
@@ -90,7 +98,7 @@ src/lib/i18n/       Dictionaries copied VERBATIM from the site (same path as on 
 src/i18n/           `useI18n()` → `{ locale, dict, m }`, provider, locale preference. `m` = mobile-only
                     strings: `src/i18n/mobile/<area>.ts` (each area owns its file, ru + en, same keys; areas: common,
                     shell, student, studentWork, teacher, accounts, planner, calls, stats, content, developer,
-                    board).
+                    board, lessonCall).
 src/theme/          Design tokens (light/dark), `useTheme()`, fonts.
 src/ui/             Reusable primitives (Text, Button, Card, Input, Segmented, Sheet, Dialog, Select, Notice,
                     Badge, StatusBadge, ProgressBar, Skeleton, EmptyState, Screen, AppBar…).
@@ -99,33 +107,43 @@ src/components/     Shared composites and hooks used by several areas: math (Mat
                     undo-toast, date-time, action-sheet, lessons (handout), progress-history, list-toolbar
                     (ListToolbar — the one search pattern: search + «что показано» sheet + chips; pure rules in
                     `list-toolbar/logic`), month-calendar (MonthCalendar — the month of every «Расписание»; each
-                    area builds its own weeks), lesson-number-picker (the one number grid of the platform),
-                    number-select-card, stable-list (useStableOrder / useStableGroups — rows do not jump),
+                    area builds its own weeks), day-panel-reveal (a tap on a day scrolls its panel into view),
+                    lesson-number-picker (the one number grid of the platform), number-select-card, stable-list
+                    (useSeenRows / useStableGroups — rows do not jump), disclosure-row (every fold),
+                    lesson-call-button (useLessonHeaderActions — «Доска» · «Видеозвонок» of a lesson's header),
                     schedule-refresh (useScheduleChangeRefresh), stat-box (StatBox — the plain figure of the
                     dev panel and the statistics). A helper that two areas need goes here (or to
-                    src/domain / src/services), never into one area's folder. Exception: photo-crop belongs to
-                    the student area (94 R19).
+                    src/domain / src/services), never into one area's folder. Exceptions: photo-crop belongs to
+                    the student area (94 R19), lesson-call-button to the lesson-call area.
 src/services/       Device services: session (secure storage), preferences, biometrics, notifications,
                     files, photos (camera / gallery / document pickers), network/offline, realtime, query
-                    (QueryClient offline rules, pending writes, mergeQueryData), clock, keep-awake. Each hides
-                    platform differences.
+                    (QueryClient offline rules, pending writes, mergeQueryData), clock, keep-awake, call (the
+                    seam `CallEngine` / `CallSnapshot` between a video call and its screens), camera (the loan of
+                    the phone's one camera). Each hides platform differences.
 src/navigation/     Screen registry (`ScreenId`), `NavTarget` → route mapping, per-role tab config,
                     `useAppNavigation()` / `useNavTarget()`, `useScreenFocused()`, `useRefetchOnFocus()`.
 src/providers/      Composition root (`AppProviders`): `useSession()`, `useCurrentUser()`, `usePreferences()`,
-                    `<Hint>`, pending-writes queue (offline note saving), demo backend access.
+                    `<Hint>`, pending-writes queue (offline note saving), demo backend access,
+                    `<LessonCallProvider>` / `useLessonCall()` (the one call of the app).
 src/screens/<area>/ Screen components. Areas: shell, student, teacher, planner, calls, stats,
-                    content, developer, board. An area owns its folder (ownership map: 94 §6). The board area
-                    owns `src/screens/board/**`, `src/i18n/mobile/board.ts`, `src/mock/members/board.ts`,
-                    `src/mock/rules/board.ts` and `src/mock/rules/board-script.ts` (the only area-owned files
-                    under `src/mock/rules`).
+                    content, developer, board, lesson-call. An area owns its folder (ownership map: 96 §6). Under
+                    `src/mock/rules` an area owns only: board — `board*.ts`; lesson-call — `lesson-call*.ts`; planner —
+                    `lesson-signature.ts`; teacher-students — `student-delete.ts`; developer — `server-monitor.ts`,
+                    `statistics.ts`.
 tests/              `*.test.ts`, pure logic only. native-tests/: jest render tests (`npm run test:native`).
 ```
 
 Routes: each role is a route group with one real segment — `src/app/(student)/student/…`,
 `(teacher)/teacher/…`, `(developer)/developer/…` — so URLs equal the site's paths. Settings, notifications,
-number search, file viewer, Demo data and the lesson whiteboard `/board/[lessonId]` (`board.main`, S · T · D:
-full screen, no dock, no edge swipe; back goes to `student.lesson` for a student and to `planner.lessonBoard`
-for staff) are root-stack routes above the role group. The developer opens the teacher's student card under
+number search, file viewer, Demo data, the lesson whiteboard `/board/[lessonId]` (`board.main`), its PDF
+`/board/[lessonId]/pdf` (`board.pdf`) and the video call `/call/[lessonId]` (`lessonCall.main`; all three S · T · D, full
+screen, no dock) are root-stack routes above the role group. The full-screen ones are **cards** (`presentation:
+"card"`, `fade`, no edge swipe except the PDF), never iOS modals: the floating window of a call could not be seen over a
+modal; a card is never pushed over the bell or the number search — `navigateTo` closes them first (96 R28). Their back
+is `onBack` from the route file (`nav.backTo(…)`): the way the user came, or — opened by a link — `student.lesson` for a
+student (`student.deadlines` from the PDF) and `planner.lessonBoard` for staff. In a live call back minimises, it never
+hangs up. The picture of a call is drawn by ONE `<CallHost />` in the root layout; no screen has a slot for it.
+The developer opens the teacher's student card under
 his own prefix: `/developer/students/[studentId]`, `…/review ?assignmentId`, `…/assign`, `…/lessons` (developer
 stack, the same screens as `/teacher/students/…`; `teacher.student.*` are T · D, 94 R4). `/dev-ui` (UI kit
 gallery) and `/dev-math` (formula gallery) are developer-only pages. The route table is the comment at the top
@@ -140,12 +158,13 @@ one overlay for the whole app (`DockHost` in the root layout), not a navigator's
 room for it. The dock per role (94 §4.6, owner decision): student обзор · занятие · дз · расписание · теория
 (+ инфа on a tablet; the interface word is «занятие», never «урок», owner 09.12.2026); teacher обзор · темы ·
 ученики · занятия · расписание; developer темы · аккаунты · занятия · расписание · дев-панель. There is no
-dock on the whiteboard and no «ещё» sheet for staff. Pages of one section replace each
+dock on the whiteboard and in a call, and no «ещё» sheet for staff. Pages of one section replace each
 other (a `tabSegment`): «Ученики · Звонки» (developer: «Аккаунты · Звонки») switch through the header title
 — `<ShellAppBar titleNode={<SectionTitleSwitch active=… />} />` (`@/screens/shell`), and so do the developer
 panel's «Дев-панель · Журнал · Статистика»: the panel's own tabs are then the page's one segmented row (the
-site's one `.shbz-seg`; never a second row of tabs under another); statistics and the journal live inside the panel (`/developer/panel/statistics`, `/developer/panel/journal`). A screen that is
-not ported yet renders `<SyncPlaceholderScreen screen=… />` with a `// SYNC-TODO(<area>)` comment.
+site's one `.shbz-seg`; never a second row of tabs under another); statistics and the journal live inside the panel (`/developer/panel/statistics`,
+`/developer/panel/journal`); `stats.students` (`/developer/panel/statistics/students`) is pushed over the statistics with `nav.push`, not
+`nav.open`. A screen that is not ported yet renders `<SyncPlaceholderScreen screen=… />` with a `// SYNC-TODO(<area>)` comment.
 **There are no groups** (removed on the site 27.11.2026): a lesson is individual or an open lesson with
 sign-up; do not bring back group screens, routes, mock logic or strings. Students are shared by all
 teachers (no `teacherId` on a student); lessons and homework drafts belong to their leaders
@@ -158,10 +177,12 @@ instead of re-implementing rules. A lesson title goes into a DTO only through `c
 auto-title is rendered when shown, in the viewer's language and zone; 94 R1). Journal rows go through
 `ctx.audit.write({ …, merge? })` (the site's write-or-merge: attendance within 2 min, the AI profile within
 10 min) and `ctx.audit.throttled(key, cooldownMs, write)` — no member writes its own merge (94 R17). The
-lesson whiteboards (per-lesson streams, presence, `forget`, `prune`) are `ctx.board`. A method not written yet
-throws `ctx.errors.notImplemented(…)` (501). Fixtures (`src/mock/fixtures/**`) change only together with a
-`FIXTURES_REVISION` bump (it is 7 for the whole December sync; do not bump it again within it). Member tests
-use `createTestMock()` from `@/mock/testing`.
+lesson whiteboards (per-lesson streams, presence, `forget`, `prune`) are `ctx.board`, the video calls `ctx.lessonCalls`.
+Every hand-in of a lesson solution goes through `ctx.submissions` (96 R13); the personal daily AI shares are
+`ctx.limits.takeStudentAiSlot` / `takeTeacherPlanSlots` (96 R14); a student's presence is `ctx.lessons.markPresence` /
+`notePresence` (96 R12). A method not written yet throws `ctx.errors.notImplemented(…)` (501). Fixtures
+(`src/mock/fixtures/**`) change only together with a `FIXTURES_REVISION` bump (it is 8 for the whole sync of 23.12.2026; do
+not bump it again within it). Member tests use `createTestMock()` from `@/mock/testing`.
 
 Generated files (never hand-edit, regenerate with the script): `src/lib/i18n/**` (`npm run sync:i18n --
 <site repo>`), `src/components/math/generated/**` (`scripts/build-katex-assets.mjs`),
@@ -176,10 +197,16 @@ Rules:
   screens, no direct import of `src/mock` from screens.
 - **Errors** — API methods reject with `ApiError { code, message, status, retryAfterSeconds?, params?,
   details? }`. Branch on `code`, show `message` (already localised). `sessionExpired` → sign out (handled
-  centrally). Never auto-retry a mutation. The one exception is the whiteboard's own outbox: board writes
-  (`applyOps`, `sendLive`, `sendPresence`, `uploadImage`) are an idempotent op queue retried after 2 s on
-  `rateLimited` / `serviceUnavailable` / `network` — not a TanStack mutation (94 R6). Board `403`s
-  (`boardLocked`, `boardLeaderOnly`) never sign out and never re-read `/me` (94 R7).
+  centrally). Never auto-retry a mutation. Two exceptions (96 R38): the whiteboard's own outbox — board writes
+  (`applyOps`, `sendLive`, `sendPresence`, `uploadImage`) are an idempotent op queue retried after 2, 4, 8, 15 s on
+  `rateLimited` / `serviceUnavailable` / `network`, not a TanStack mutation (94 R6) — and `studentWork.joinLesson`
+  (3, 10, 30, then every 60 s while the tab is in front). `board.submitRegion` and the methods of the call are not
+  exceptions. The `403`s of the board and of the call (`boardLocked`, `boardLeaderOnly`, `lessonCallLeaderOnly`) never
+  sign out and never re-read `/me` (94 R7, 96 R7).
+- **Words of a failed connection** — `network` is `dict.connection.offlineAny`, `internalError` is
+  `dict.connection.serverFailed`, for every role; no area has a text of its own (96 R23). A notice about a failed
+  refresh over shown data reads `refreshFailureOf(query)` (`@/components/load-failure`), not `query.isError`: no connection
+  and a `503` are silent and repeated in the background (96 R36).
 - **Mock backend** — behaves like the server: validates input with the site's limits, enforces role and
   ownership (foreign resource → 404), produces the same error codes, mirrors side effects (e.g. lesson result
   → number status), simulates latency and async jobs (checks, plan generation) on the mock clock. Privacy
@@ -194,7 +221,9 @@ Rules:
   parent-call terms, lesson open/close windows) keep the Moscow helpers (`src/domain/moscow-time.ts`,
   `formatMsk`); never show a «МСК» suffix. Mock fixtures that render a time into stored text (auto-titles)
   use `SCHOOL_ZONE`. Instants are ISO strings.
-- **Hints** — explanatory lines are wrapped in `<Hint>` so the "hints" preference can hide them.
+- **Hints** — explanatory lines are wrapped in `<Hint>` so the "hints" preference can hide them. A line that says a
+  section is **empty** (and why) is never a hint: it stays with the hints off; only a second line under it may be one
+  (96 R22).
 - **i18n** — no hard-coded user-facing strings. Site texts come from `dict.*` (same keys as the site);
   mobile-only texts from `m.<area>.*`, always in both languages. Placeholders via `format()`, plural forms via
   `plural(locale, n, forms)`. Words (owner 09.12.2026): «занятие», not «урок»; «срок», not «дедлайн»;
@@ -205,28 +234,37 @@ Rules:
   spacing in screens, and nothing outside the scales: heights 28 · 36 · 44 · 52, radii 8 · 12 · 16 · 24,
   type 34/24 · 20/17 · 15 · 13 · 12 · 11, spacing 2 · 4 · 8 · 12 · 16 · 24 · 32. One accent (the mint
   gradient) for the main action and progress; green / yellow / red for number statuses only — the sanctioned
-  exceptions are the student's urgent deadline caption (≤ 1 day, `theme.status.YELLOW.text`) and the
-  statistics / server-monitor states (trend up green text, down red, same muted; risk levels and monitor
-  states red / yellow) (94 R25, design doc §2); the whiteboard sheet is white in both themes and its ink
+  exceptions are the student's urgent deadline caption (≤ 1 day, `theme.status.YELLOW.text`), the signals of a running
+  lesson (idle yellow, alarm red, the mint dot «в классе»), the statistics / server-monitor states (trend up green
+  text, down red, same muted; reasons, «Застряли», «Не засчитано», monitor states red / yellow) and the video call,
+  which is dark in both themes (design doc §2); the whiteboard sheet is white in both themes and its ink
   colours are board data (`WHITEBOARD_PEN_COLORS` …, `src/domain/whiteboard.ts`); liquid glass
   (`<Glass>`, `src/ui/glass/`) for navigation and controls only — dock, header buttons, sheets, switch and
-  segment thumbs — never cards or rows. Status colours come from `theme.status`, not from literals. Font: Onest, one
-  `fontFamily` per weight (never `fontWeight` with a custom family). Icons: Lucide through `<Icon name>`.
+  segment thumbs, the islands of the whiteboard, the controls of a call — never cards or rows. Status colours
+  come from `theme.status`, not from literals. Font: Onest, one `fontFamily` per weight (never `fontWeight`
+  with a custom family). Icons: Lucide through `<Icon name>`.
 - **Layout** — one screen, one task; a list row is a title, one caption and at most one element on the
   right, pressed as a whole (no «Открыть» buttons in rows); a coloured label only where attention is
   needed; forms and secondary actions are folded behind a button that opens a sheet; many numbers never
   grow a screen (`NumbersOverview` + one selected-number card + the «Все номера» sheet).
+- **«⋯»** (owner 22.12.2026, design doc §7) — everything rare is under `<MoreButton>` + `<ActionSheet>`
+  (`@/components/action-sheet`) at the right edge of the header or of a card's row of actions; delete is last, under a
+  hairline, and no screen has a red delete button; an unavailable action stays, disabled, with its `reason`; a list row
+  has no «⋯». What is over is folded behind a `DisclosureRow` («Прошедшие занятия (14)»).
 - **Text** — as little as possible (design doc §1a): no sentences on a screen, a row is its title (a caption
   only for the one fact the list is opened for), a number or a glyph on the right instead of a phrase, one
   name per field and no helper lines, explanations only inside `<Hint>`; what is cut from the eye stays in
   the `accessibilityLabel`.
-- **Math** — conditions and answers are rendered only through `MathContent` (KaTeX, same output as the site);
-  a whiteboard text item through `BoardMathText` (`@/components/math`).
+- **Math** — conditions and answers are rendered only through `MathContent` (KaTeX, same output as the site); a text the
+  AI wrote (a recognised answer, a comment, an explanation) through `MathInlineText`; a condition card of the whiteboard
+  through `BoardCardMath` (`@/components/math`).
 - **Web quirk** — inactive tab scenes stay in the DOM on web (inert); Playwright selectors in screenshot
   scripts need `:not([inert] *)`.
 - **Files** — a response never contains a URL; use `FileService` with a `fileId` / `StoredFileRef`. Route
   params are untrusted (every route is a deep link): the file viewer takes file references from its URL and
   gets a downloaded document's `localUri` only in memory, through `openFiles`.
+- **Camera** — a phone has one. A video call holds it, so a photo is taken only through `@/services/photos`, which borrows
+  the camera from the call and gives it back.
 - **Overlays** — a `Modal` is a separate native window: it renders `<OverlayCoverSlot />` (the biometric lock
   cover) and reads `useWindowInsets()`. `BottomSheet` and `FileViewerModal` already do; prefer them.
 - **Lists** — long lists use FlashList; screens respect safe areas via the `Screen` primitive.
@@ -248,4 +286,5 @@ Rules:
 - Comments explain *why*, in English. UI copy is ru/en via dictionaries.
 - Before finishing a change: `npm run typecheck`, `npm run lint`, `TZ=Europe/Moscow npm run test`. After a change of a
   screen also `npm run test:visual` (`tests/visual/README.md`): look at `.visual/report.html`, fix what drifted, and
-  accept an intended change with `-- --update`. A new screen is a line in `tests/visual/screens.mjs`.
+  accept an intended change with `-- --update` (inside a sync once, after the last area; 96 R44). A new screen is a
+  line in `tests/visual/screens.mjs`.

@@ -1,7 +1,7 @@
 {
   "ios": {
     "CFBundleDisplayName": "ШБЗ Школа",
-    "NSCameraUsageDescription": "The camera is used to photograph your solution and send it for checking.",
+    "NSCameraUsageDescription": "The camera is used to photograph a solution and to show your notebook on the lesson's video call.",
     "NSPhotoLibraryUsageDescription": "Photo access is used to attach a picture of your solution from the gallery.",
     "NSFaceIDUsageDescription": "Face ID lets you open ШБЗ Школа without your password when biometric sign-in is turned on."
   }

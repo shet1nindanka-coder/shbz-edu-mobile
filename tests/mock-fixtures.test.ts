@@ -11,12 +11,14 @@ import { auditSummaryFor, resolveAuditText } from "../src/domain/audit-text";
 import { homeworkAttentionRank, sortHomeworksByAttention } from "../src/domain/homework-attention";
 import { computeMirroredDeadlines } from "../src/domain/homework-deadline-mirror";
 import { homeworkAssignmentLabel } from "../src/domain/homework-label";
+import { isCheckSkipped, needsTeacherVerdict } from "../src/domain/lesson-live";
+import { deriveLessonStatus } from "../src/domain/lesson-status";
 import { DAY_MS } from "../src/domain/moscow-time";
 import { renderNotificationText } from "../src/domain/notification-text";
 import { planErrorText } from "../src/domain/plan-error";
 import { getDictionary } from "../src/i18n/get-dictionary";
 import { MOCK_FILE_SAMPLES, MOCK_PHOTO_SAMPLES, mockSampleUrl, parseMockSampleUrl } from "../src/mock/assets";
-import { DEMO_PASSWORDS, MOCK_COVERAGE, buildFixtures } from "../src/mock/fixtures";
+import { DEMO_PASSWORDS, MOCK_COVERAGE, buildFixtures, defaultSiteSettings } from "../src/mock/fixtures";
 import { createQueries } from "../src/mock/rules";
 import { createCore } from "../src/mock/rules/core";
 import { createManualClock } from "../src/mock/clock";
@@ -42,11 +44,11 @@ describe("mock fixtures: integrity", () => {
     assert.notEqual(later.tables.users[0]!.createdAt, buildFixtures(T0).tables.users[0]!.createdAt);
   });
 
-  it("has the 18 demo accounts with the documented logins and passwords", () => {
+  it("has the 19 demo accounts with the documented logins and passwords", () => {
     const { store } = seeded();
-    assert.equal(store.users.size, 18);
+    assert.equal(store.users.size, 19);
     assert.equal(store.users.by("role", "TEACHER").length, 3);
-    assert.equal(store.users.by("role", "STUDENT").length, 14);
+    assert.equal(store.users.by("role", "STUDENT").length, 15);
     assert.equal(store.users.by("role", "DEVELOPER").length, 1);
 
     const logins: [string, string, string][] = [
@@ -57,12 +59,15 @@ describe("mock fixtures: integrity", () => {
       ["dev@example.com", DEMO_PASSWORDS.developer, "Разработчик ШБЗ"],
       ["teacher2@example.com", "teacher123", "Игорь Соколов"],
       ["teacher3@example.com", "teacher123", "Ольга Новикова"],
-      ["lev@example.com", "student123", "Лев Без-Учителя"],
+      // Made from the login: signing in with it answers `passwordWeak` (95-sync-shell §2.3).
+      ["lev@example.com", "lev-2026", "Лев Без-Учителя"],
       // The students of the 93 sync (statistics risk list, student-row facts).
       ["sasha@example.com", "student123", "Саша Ким"],
       ["nikita@example.com", "student123", "Никита Орехов"],
       ["zakhar@example.com", "student123", "Захар Миронов"],
       ["vera.g@example.com", "student123", "Вера Гришина"],
+      // The full namesake of the 95 sync.
+      ["lebedev.egor2@example.com", "student123", "Егор Лебедев"],
     ];
     for (const [login, password, name] of logins) {
       const user = store.users.findUnique("email", login);
@@ -79,29 +84,36 @@ describe("mock fixtures: integrity", () => {
 
   it("has the documented totals", () => {
     const { store } = seeded();
-    assert.equal(store.topics.size, 7);
-    assert.equal(store.numbers.size, 79);
+    assert.equal(store.topics.size, 8);
+    assert.equal(store.numbers.size, 87);
     assert.deepEqual(
       store.topics.all().sort((a, b) => a.displayOrder - b.displayOrder).map((topic) => store.numbers.by("topicId", topic.id).length),
-      [8, 8, 6, 12, 5, 0, 40],
+      [8, 8, 6, 12, 5, 0, 40, 8],
     );
 
     const lessons = store.lessons.filter((lesson) => lesson.kind === "LESSON");
     const drafts = store.lessons.filter((lesson) => lesson.kind === "HOMEWORK");
-    assert.equal(lessons.filter((lesson) => lesson.teacherId === "usr_anna").length, 28);
+    assert.equal(lessons.filter((lesson) => lesson.teacherId === "usr_anna").length, 30);
     assert.deepEqual(lessons.filter((lesson) => lesson.teacherId !== "usr_anna").map((lesson) => lesson.id).sort(), [
       "les_dev_demo",
+      "les_dev_held",
+      "les_dev_lead",
       "les_held_igor",
       "les_held_noleader",
       "les_igor_1",
       "les_igor_ilya",
       "les_igor_vera",
+      "les_live_igor",
       "les_open_closed",
       "les_open_empty",
       "les_open_free",
       "les_open_full",
       "les_orphan",
+      "les_prev_igor",
+      "les_unmarked",
     ]);
+    // Two lessons run at the seed.
+    assert.deepEqual(lessons.filter((lesson) => deriveLessonStatus(lesson, T0) === "ACTIVE").map((lesson) => lesson.id).sort(), ["les_live", "les_live_igor"]);
     // Without a leader: the open lessons nobody took (one held a week ago) and the lesson of a deleted teacher.
     assert.deepEqual(lessons.filter((lesson) => lesson.teacherId === null).map((lesson) => lesson.id).sort(), ["les_held_noleader", "les_open_free", "les_orphan"]);
     // One informatics lesson; every other one is maths.
@@ -111,7 +123,14 @@ describe("mock fixtures: integrity", () => {
     assert.equal(store.lessons.by("teacherId", "usr_olga").length, 0);
     assert.equal(store.homeworks.by("studentId", "usr_ilya").length, 10);
     assert.equal(store.parentCalls.by("studentId", "usr_polina").length, 23);
-    assert.equal(store.auditLogs.size, 82);
+    assert.equal(store.auditLogs.size, 89);
+    assert.equal(store.meta.fixtures, 8);
+  });
+
+  it("seeds the calls switched on, while the site's own defaults keep them off", () => {
+    const { store } = seeded();
+    assert.equal(defaultSiteSettings().lessonCallsMode, "off");
+    assert.deepEqual(store.settings, { ...defaultSiteSettings(), lessonCallsMode: "all" });
   });
 
   it("resolves every reference (soft references are the documented exceptions)", () => {
@@ -288,13 +307,31 @@ describe("mock fixtures: integrity", () => {
       const editing = params?.edit === true || typeof params?.addCount === "number";
       if (participant.planError !== null && !editing) assert.equal(participant.planGeneratedAt, null, participant.id);
     }
-    // A finalised lesson has no unmarked item and no UNKNOWN attendance.
+    // A finalised lesson has no unmarked item — except one whose solution waits for the teacher (`needsTeacherVerdict`) —
+    // and no UNKNOWN attendance, except the lesson that shows «не отмечено» in the hours.
+    const waiting: string[] = [];
     for (const lesson of store.lessons.filter((row) => row.kind === "LESSON" && row.status === "FINISHED")) {
       for (const participant of store.participants.by("lessonId", lesson.id)) {
-        assert.notEqual(participant.attendance, "UNKNOWN", participant.id);
-        assert.ok(store.lessonItems.by("participantId", participant.id).every((item) => item.result !== null), participant.id);
+        assert.equal(participant.attendance === "UNKNOWN", lesson.id === "les_unmarked", participant.id);
+        for (const item of store.lessonItems.by("participantId", participant.id)) {
+          if (item.result !== null) continue;
+          const latest = store.submissions.by("itemId", item.id).sort((a, b) => a.submittedAt.localeCompare(b.submittedAt)).pop();
+          assert.ok(latest && needsTeacherVerdict(latest), item.id);
+          waiting.push(item.id);
+        }
       }
     }
+    assert.deepEqual(waiting, ["li_les_held_coled_sasha_226"]);
+    // A solution accepted without an AI check never met a model; every other DONE one did.
+    for (const submission of store.submissions.filter((row) => row.status === "DONE")) {
+      const skipped = isCheckSkipped(submission);
+      assert.equal(submission.modelUsed === null, skipped, submission.id);
+      if (skipped) {
+        assert.deepEqual([submission.verdict, submission.comment, submission.recognizedAnswer, submission.confidence, submission.errorKind, submission.checkedAt], ["UNCERTAIN", null, null, null, null, submission.submittedAt], submission.id);
+      } else assert.equal(submission.error, null, submission.id);
+    }
+    // The AI never accepts a solution with an inscription for it (`holdVerdictsOnInjection`).
+    assert.ok(store.submissions.filter((row) => row.injectionSuspected).every((row) => row.verdict !== "CORRECT"));
   });
 });
 
@@ -365,9 +402,9 @@ describe("mock fixtures: personas", () => {
     const last = Math.max(...kirill.map((row) => Date.parse(row.statusChangedAt!)));
     assert.equal(Math.floor((T0 - last) / DAY_MS), 8);
     assert.ok(kirill.filter((row) => row.status === "RED" && T0 - Date.parse(row.statusChangedAt!) < 30 * DAY_MS).length >= 5);
-    // Артём changed something today; Даша has three coloured rows; Тимур has none.
+    // Артём changed something today; Даша has four coloured rows (the fourth by yesterday's check); Тимур has none.
     assert.ok(store.statuses.by("studentId", "usr_artem").some((row) => row.statusChangedAt !== null && T0 - Date.parse(row.statusChangedAt) < 60 * 60_000));
-    assert.equal(store.statuses.by("studentId", "usr_dasha").filter((row) => row.status !== null).length, 3);
+    assert.equal(store.statuses.by("studentId", "usr_dasha").filter((row) => row.status !== null).length, 4);
     assert.equal(store.statuses.by("studentId", "usr_timur").length, 0);
   });
 
@@ -420,7 +457,7 @@ describe("mock fixtures: personas", () => {
       assert.ok(auditSummaryFor(row, "en"), row.id);
       assert.ok(!String(auditSummaryFor(row, "en")).includes("{"), row.id);
     }
-    assert.deepEqual(byCategory, { AI: 28, DATA: 28, AUTH: 26 });
+    assert.deepEqual(byCategory, { AI: 29, DATA: 33, AUTH: 27 });
     assert.equal(legacy, 3);
     assert.equal(store.auditLogs.filter((row) => row.outcome === "failed" && T0 - Date.parse(row.createdAt) <= DAY_MS).length, 4);
   });

@@ -93,7 +93,7 @@ export type OverviewInput = {
     skipped: number;
     unmarked: number;
   }[];
-  /** Последние ДЗ, от нового к старому. */
+  /** Все ДЗ ученика, от нового к старому: «ДЗ за 2 месяца» считает их, а не последние несколько. */
   homeworkHistory: readonly {
     topic: string | null;
     issuedAt: Date;
@@ -336,6 +336,9 @@ export function buildStudentOverview(input: OverviewInput): StudentOverview {
 
   const buckets = buildWeekBuckets(input.now, OVERVIEW_WEEKS);
   const markedLessons = input.lessonHistory.filter((lesson) => lesson.total - lesson.unmarked > 0);
+  // Среднее — по занятиям, где отмечено всё: сданное без отметки (его приняли без проверки ИИ и ещё не смотрели)
+  // считалось бы нерешённым, а без этих номеров выходило бы, что ученик делает вдвое меньше.
+  const fullyMarkedLessons = markedLessons.filter((lesson) => lesson.unmarked === 0);
   const marked = green + yellow + red;
   const disciplineFrom = nowMs - DISCIPLINE_WINDOW_DAYS * DAY_MS;
   const attendance = { present: 0, late: 0, absent: 0, excused: 0, total: 0 };
@@ -399,12 +402,12 @@ export function buildStudentOverview(input: OverviewInput): StudentOverview {
       solvedLast7Days: solvedDates.filter((date) => nowMs - date.getTime() <= 7 * DAY_MS).length,
       solvedLast30Days: solvedDates.filter((date) => nowMs - date.getTime() <= 30 * DAY_MS).length,
       lessonAverage:
-        markedLessons.length > 0
+        fullyMarkedLessons.length > 0
           ? {
-              lessons: markedLessons.length,
-              total: Math.round(markedLessons.reduce((sum, lesson) => sum + lesson.total, 0) / markedLessons.length),
+              lessons: fullyMarkedLessons.length,
+              total: Math.round(fullyMarkedLessons.reduce((sum, lesson) => sum + lesson.total, 0) / fullyMarkedLessons.length),
               solved: Math.round(
-                markedLessons.reduce((sum, lesson) => sum + lesson.solved + lesson.partial, 0) / markedLessons.length
+                fullyMarkedLessons.reduce((sum, lesson) => sum + lesson.solved + lesson.partial, 0) / fullyMarkedLessons.length
               )
             }
           : null

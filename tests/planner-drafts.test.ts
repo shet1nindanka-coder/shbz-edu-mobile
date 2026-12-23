@@ -168,8 +168,8 @@ test("countIssuable / countIssued: not issued with at least one problem", () => 
 
 test("toDraftItems: a draft shows only the main part with the draft's fields", () => {
   const rows: LessonBoardItem[] = [
-    { ...item("120"), isExtra: false, result: null, topicTitle: "T", submission: null, answerLatex: null, inHomeworkUntil: null },
-    { ...item("121"), isExtra: true, result: null, topicTitle: "T", submission: null, answerLatex: null, inHomeworkUntil: null },
+    { ...item("120"), isExtra: false, result: null, createdAt: "2026-11-16T09:00:00.000Z", markedAt: null, topicTitle: "T", submission: null, answerLatex: null, inHomeworkUntil: null },
+    { ...item("121"), isExtra: true, result: null, createdAt: "2026-11-16T09:00:00.000Z", markedAt: null, topicTitle: "T", submission: null, answerLatex: null, inHomeworkUntil: null },
   ];
   assert.deepEqual(toDraftItems(rows), [item("120")]);
 });

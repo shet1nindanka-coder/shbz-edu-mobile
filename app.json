@@ -15,7 +15,7 @@
       "bundleIdentifier": "ru.shbz.edu",
       "supportsTablet": true,
       "infoPlist": {
-        "NSCameraUsageDescription": "Камера нужна, чтобы сфотографировать решение и отправить его на проверку.",
+        "NSCameraUsageDescription": "Камера нужна, чтобы сфотографировать решение и показать тетрадь на видеозвонке занятия.",
         "NSPhotoLibraryUsageDescription": "Доступ к фото нужен, чтобы прикрепить снимок решения из галереи.",
         "NSFaceIDUsageDescription": "Face ID нужен, чтобы открывать «ШБЗ Школу» без ввода пароля, если вы включили вход по биометрии.",
         "ITSAppUsesNonExemptEncryption": false
@@ -85,9 +85,18 @@
       [
         "expo-image-picker",
         {
-          "cameraPermission": "Камера нужна, чтобы сфотографировать решение и отправить его на проверку.",
+          "cameraPermission": "Камера нужна, чтобы сфотографировать решение и показать тетрадь на видеозвонке занятия.",
           "photosPermission": "Доступ к фото нужен, чтобы прикрепить снимок решения из галереи.",
           "microphonePermission": false
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Камера нужна, чтобы сфотографировать решение и показать тетрадь на видеозвонке занятия.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": false
         }
       ],
       [

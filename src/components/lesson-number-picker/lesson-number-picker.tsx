@@ -9,7 +9,17 @@ import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { EmptyState, Select } from '@/ui';
 
-import { countSelectedInTopic, numberFootnote, pickerStatement, topicOptionLabel, type PickerNumber, type PickerTopic } from './logic';
+import {
+  countSelectedInTopic,
+  isNumberLocked,
+  numberFootnote,
+  pickerStatement,
+  topicOptionLabel,
+  topicStatementsOf,
+  type PickerNumber,
+  type PickerTopic,
+} from './logic';
+import { TopicConditionsNotice } from './topic-conditions-notice';
 
 export type LessonNumberPickerProps = {
   topics: readonly PickerTopic[];
@@ -26,7 +36,12 @@ export type LessonNumberPickerProps = {
   layout?: 'list' | 'inline';
   /** Cards cannot be toggled now (a request is in flight). */
   disabled?: boolean;
-  /** Prefix of every test id: `-topic`, `-list`, `-empty`, `-number-{N}`. */
+  /**
+   * How many more numbers fit into the set (at most 40 in a part, owner 18.12.2026). At 0 the cards that are not
+   * picked are locked and dimmed; a picked one can always be taken out. The caller says the limit in words.
+   */
+  remaining?: number;
+  /** Prefix of every test id: `-topic`, `-list`, `-empty`, `-number-{N}`, `-conditions-error`. */
   testID: string;
 };
 
@@ -36,10 +51,11 @@ export type LessonNumberPickerProps = {
  * has and how many are picked, and the grid of `NumberSelectCard`s of the chosen topic — number, the
  * student's status (none for the bank), the statement (a skeleton while it loads), the footnote «Уже был на
  * занятии» / «уже в ДЗ до …». The selection survives a topic change. Statements come with the first topic;
- * the others are read once, when chosen, and a failed read leaves the cards selectable without them.
+ * the others are read once, when chosen; a failed read is said above the grid with «Повторить», and the cards
+ * stay selectable without them.
  * Used by the lesson composer, the lesson board's «+ Добавить номер» and the student card's «Занятия».
  */
-export function LessonNumberPicker({ topics, selectedIds, onToggle, header, layout = 'list', disabled = false, testID }: LessonNumberPickerProps) {
+export function LessonNumberPicker({ topics, selectedIds, onToggle, header, layout = 'list', disabled = false, remaining, testID }: LessonNumberPickerProps) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
@@ -58,10 +74,10 @@ export function LessonNumberPicker({ topics, selectedIds, onToggle, header, layo
     queryKey: qk('content', 'getTopicConditions', topic?.id ?? ''),
     queryFn: () => api.content.getTopicConditions(topic?.id ?? ''),
     enabled: needsStatements,
-    // A failed read is not an error state (`{}` below): one try, no retry loop.
+    // The numbers can be picked without the statements: one try, then «Повторить» above the grid.
     retry: false,
   });
-  const fetched = statements.isError ? {} : statements.data;
+  const { failed, fetched } = topicStatementsOf(statements, topic?.numbers.length ?? 0);
 
   const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
   const topicOptions = useMemo(
@@ -86,6 +102,11 @@ export function LessonNumberPicker({ topics, selectedIds, onToggle, header, layo
     />
   );
 
+  const statementsNotice =
+    needsStatements && failed ? (
+      <TopicConditionsNotice onRetry={() => void statements.refetch()} retrying={statements.isFetching} testID={`${testID}-conditions-error`} />
+    ) : null;
+
   const card = (number: PickerNumber) =>
     topic ? (
       <NumberSelectCard
@@ -94,7 +115,7 @@ export function LessonNumberPicker({ topics, selectedIds, onToggle, header, layo
         selected={selected.has(number.id)}
         conditionLatex={pickerStatement(topic, number, fetched)}
         footnote={numberFootnote(number, t, locale, zone)}
-        disabled={disabled}
+        disabled={isNumberLocked({ selected: selected.has(number.id), disabled, remaining })}
         onToggle={() => onToggle(number.id)}
         testID={`${testID}-number-${number.number}`}
       />
@@ -107,6 +128,7 @@ export function LessonNumberPicker({ topics, selectedIds, onToggle, header, layo
       <View style={styles.inline} testID={`${testID}-list`}>
         {header}
         {topics.length > 0 ? select : null}
+        {statementsNotice}
         {numbers.length === 0 ? empty : numbers.map((number) => <View key={number.id}>{card(number)}</View>)}
       </View>
     );
@@ -122,11 +144,12 @@ export function LessonNumberPicker({ topics, selectedIds, onToggle, header, layo
       keyExtractor={(number) => number.id}
       renderItem={({ item }) => <View style={styles.item}>{card(item)}</View>}
       // The selection and the lazily read statements live outside the rows.
-      extraData={[selected, fetched, topic?.id, disabled]}
+      extraData={[selected, fetched, topic?.id, disabled, remaining !== undefined && remaining <= 0]}
       ListHeaderComponent={
         <View style={styles.header}>
           {header}
           {topics.length > 0 ? select : null}
+          {statementsNotice}
         </View>
       }
       ListEmptyComponent={empty}

@@ -9,12 +9,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { memo, useMemo, useSyncExternalStore, type ReactNode } from 'react';
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { StyleSheet, Text as RNText, View, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Svg, { Defs, G, Line, Path, Pattern, Rect } from 'react-native-svg';
 
 import { useApi } from '@/api';
-import { BoardMathText } from '@/components/math';
+import { BoardCardMath } from '@/components/math';
 import {
   WHITEBOARD_HIGHLIGHTER_OPACITY,
   strokePath,
@@ -26,15 +26,13 @@ import {
   type WhiteboardView,
 } from '@/domain/whiteboard';
 import { laserTrailPath, presenceColor, presenceLabel, straightPath } from '@/domain/whiteboard-select';
-import { boardTextHasMath } from '@/domain/whiteboard-text';
+import { useTheme } from '@/theme';
 import { Text } from '@/ui';
 
 import type { BoardEngine } from './board-engine';
 import { CONDITION_CARD_WIDTH, GRID_STEP, TEXT_MAX_WIDTH, type PageItems } from './board-logic';
-import { boardTextWidth } from './board-text-width';
 import {
   BOARD_CARD_EDGE,
-  BOARD_CARD_TEXT,
   BOARD_CURSOR_IDLE_OPACITY,
   BOARD_CURSOR_PATH,
   BOARD_GRID_LINE,
@@ -98,9 +96,12 @@ function BoardImage({ lessonId, item, localUri }: { lessonId: string; item: Whit
   );
 }
 
+/** The site's `.wb-text { line-height: 1.4 }`. */
+const FREE_TEXT_LINE_HEIGHT = 1.4;
+
 const BoardText = memo(function BoardText({ item, onMeasure }: { item: WhiteboardItem; onMeasure: (id: string, w: number, h: number) => void }) {
   const text = item.data as TextData;
-  const math = useMemo(() => boardTextHasMath(text.text), [text.text]);
+  const theme = useTheme();
   const onLayout = (event: LayoutChangeEvent) => onMeasure(item.id, event.nativeEvent.layout.width, event.nativeEvent.layout.height);
   if (text.card) {
     // The site's `.wb-card` is `zoom: size / 16` of a 560-wide card: everything scales with the size.
@@ -114,15 +115,20 @@ const BoardText = memo(function BoardText({ item, onMeasure }: { item: Whiteboar
           { left: text.x, top: text.y, width: (text.w ?? CONDITION_CARD_WIDTH) * k, borderRadius: 16 * k, padding: 12 * k },
         ]}
       >
-        <BoardMathText text={text.text} color={BOARD_CARD_TEXT} fontSize={text.size} />
+        <BoardCardMath text={text.text} fontSize={text.size} />
       </View>
     );
   }
-  // A plain text sizes itself (the site's `max-content`); a formula's page needs a width first.
-  const width = text.w ?? (math ? boardTextWidth(text.text, text.size) : undefined);
+  // A free text of a board made before 18.12.2026: shown as typed, without formulas; it can only be selected and deleted.
   return (
-    <View onLayout={onLayout} style={[styles.abs, { left: text.x, top: text.y, width, maxWidth: text.w ?? TEXT_MAX_WIDTH }]}>
-      <BoardMathText text={text.text} color={text.color} fontSize={text.size} />
+    <View onLayout={onLayout} style={[styles.abs, { left: text.x, top: text.y, width: text.w, maxWidth: text.w ?? TEXT_MAX_WIDTH }]}>
+      <RNText
+        allowFontScaling={false}
+        // Board data: the size and colour are the item's, not a typography role of the app.
+        style={{ color: text.color, fontSize: text.size, lineHeight: text.size * FREE_TEXT_LINE_HEIGHT, fontFamily: theme.fonts.medium }}
+      >
+        {text.text}
+      </RNText>
     </View>
   );
 });

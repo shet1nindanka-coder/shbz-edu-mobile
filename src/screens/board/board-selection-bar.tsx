@@ -1,5 +1,5 @@
 // The selection bar (93-sync-whiteboard §3.8.7, the site's `.wb-selection-bar`): «Выбрано: n», recolour
-// swatches (pen colours; not for pictures), edit (one text), smaller ×0.8, bigger ×1.25, duplicate, delete.
+// swatches (pen colours; not for pictures), smaller ×0.8, bigger ×1.25, duplicate, delete.
 // A glass control island; on a phone it wraps into rows between its groups (the colours, the actions), so
 // «−» and «+» stay together.
 import { View } from 'react-native';
@@ -17,8 +17,6 @@ export type BoardSelectionBarProps = {
   /** Some selected item can take a colour (not only pictures). */
   recolor: boolean;
   onRecolor: (color: string) => void;
-  /** One editable text is selected. */
-  onEdit: (() => void) | null;
   /** Something selected may be changed by the viewer. */
   editable: boolean;
   canDuplicate: boolean;
@@ -60,7 +58,6 @@ export function BoardSelectionBar(props: BoardSelectionBarProps) {
       ) : null}
       {wrap ? null : <BoardDivider />}
       <View style={styles.group}>
-        {props.onEdit ? <BoardToolButton icon="type" label={t.selection.edit} onPress={props.onEdit} /> : null}
         <BoardToolButton icon="minus" label={t.selection.smaller} disabled={!props.editable} onPress={props.onSmaller} />
         <BoardToolButton icon="plus" label={t.selection.bigger} disabled={!props.editable} onPress={props.onBigger} />
         <BoardToolButton icon="copy" label={t.duplicate} disabled={!props.canDuplicate} onPress={props.onDuplicate} />

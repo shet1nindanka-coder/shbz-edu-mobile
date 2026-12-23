@@ -200,7 +200,7 @@ describe("board engine stream", () => {
 
   it("closes on a `closed` event", () => {
     const { engine } = setup();
-    engine.handleEvent({ type: "closed" });
+    engine.handleEvent({ type: "closed", reason: "expired" });
     assert.equal(engine.getSnapshot().closed, true);
   });
 });

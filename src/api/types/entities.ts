@@ -1,7 +1,7 @@
 /**
  * Stored entities — rows of the mock store / database.
  * Source: docs/spec/00-unified-contract.md §1.2 (field comments, limits, delete rules: 09 §1.2 – §1.3;
- * visibility per role: 09 §1.5).
+ * visibility per role: 09 §1.5); changed by 96-sync-contract.md §2.2.
  *
  * NEVER returned as is: responses are projections (the DTO / Response / Model / Item types of the owner
  * files). An entity name is never reused for a projection, and a field the caller's role may not see is
@@ -9,6 +9,8 @@
  *
  * Schema-only tables with no code and no screens stay out of the mobile domain layer: `Test*`, `TopicMastery`.
  */
+import type { LessonCallsMode } from "@/domain/lesson-call";
+
 import type {
   AssignmentReason,
   AttendanceStatus,
@@ -314,6 +316,8 @@ export interface Lesson {
   startedAt: IsoDateTime | null;
   /** Early finish by the teacher. */
   finishedAt: IsoDateTime | null;
+  /** Attendance marks of students deleted after the lesson: it stays held, the teachers' hours do not change. Never on the wire. */
+  goneAttendance: AttendanceStatus[];
   createdAt: IsoDateTime;
   updatedAt: IsoDateTime;
 }
@@ -335,6 +339,8 @@ export interface LessonParticipant {
   joinedAt: IsoDateTime | null;
   queueOrder: number | null;
   helpedAt: IsoDateTime | null;
+  /** A leader removed the student from the video call; no pass for 12 h or until he is let back. Never on the wire. */
+  callRemovedAt: IsoDateTime | null;
   createdAt: IsoDateTime;
   updatedAt: IsoDateTime;
 }
@@ -467,9 +473,16 @@ export interface SiteSettings {
   lessonIdleWarnMinutes: number;
   lessonIdleAlertMinutes: number;
   loginHelpContact: string;
+  /** Model of the solution checks; blank = `aiModel` (owner 22.12.2026). */
+  aiCheckModel: string;
+  aiCheckReasoningEffort: ReasoningEffort;
+  /** Who has the lesson video call: nobody, the lessons of the picked teachers, everybody. */
+  lessonCallsMode: LessonCallsMode;
+  /** Ids of the picked teachers joined with «,» (`parseIdList`), as the site stores them. */
+  lessonCallTeacherIds: string;
 }
 
-/** Mock session row (server: `Session` table, token stored hashed). TTL 30 days, absolute. */
+/** Mock session row (server: `Session` table, token stored hashed). TTL 30 days from the last visit (owner 22.12.2026). */
 export interface Session {
   id: string;
   token: string;

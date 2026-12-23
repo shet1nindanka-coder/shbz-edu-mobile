@@ -65,6 +65,33 @@ describe('theme colours', () => {
     }
   });
 
+  // The site raised three small-text colours to this on 22.12.2026 (95-sync-shell §2.14); the app's tokens pass.
+  it('text tokens have a contrast of at least 4.5 : 1 on every surface, in both themes', () => {
+    const luminance = (hex: string): number => {
+      const [r, g, b] = [1, 3, 5].map((at) => {
+        const channel = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+        return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
+    };
+    const contrast = (one: string, other: string): number => {
+      const [dark, light] = [luminance(one), luminance(other)].sort((left, right) => left - right);
+      return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
+    };
+    // `greenSolid` and `yellowSolid` are bars and dots, never text.
+    const texts = ['textStrong', 'label', 'textMuted', 'accentSolid', 'greenText', 'yellowText', 'redText'] as const;
+    const surfaces = ['pageBg', 'cardBg', 'softBg', 'soft2'] as const;
+    for (const [theme, colors] of [['light', lightColors], ['dark', darkColors]] as const) {
+      for (const text of texts) {
+        for (const surface of surfaces) {
+          const ratio = contrast(colors[text], colors[surface]);
+          assert.ok(ratio >= 4.5, `${theme}: ${text} on ${surface} = ${ratio.toFixed(2)}`);
+        }
+      }
+    }
+    for (const stop of gradients.accent.colors) assert.ok(contrast(lightColors.onAccent, stop) >= 4.5, `text on the accent ${stop}`);
+  });
+
   it('has one accent: the mint gradient', () => {
     assert.deepEqual(gradients.accent.colors, ['#5ac8ea', '#36e0a4']);
     assert.deepEqual(gradients.accentFlat.colors, gradients.accent.colors);

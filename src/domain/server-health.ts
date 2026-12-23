@@ -1,7 +1,7 @@
 // Ported 1:1 from the site (lib/server-health.ts, the pure part) — only the imports differ. Area-only file of the
 // developer area (94 R27): the mock's server-monitor simulation (`src/mock/rules/server-monitor.ts`) builds its
 // incidents, chart series and availability strip with it. Not ported (server / Telegram only, 93-sync-developer
-// §3.6): `parseMeminfo`, `HEALTH_THRESHOLDS`, `healthProblems`.
+// §3.6, 95 §4): `parseMeminfo`, `HEALTH_THRESHOLDS`, `healthProblems`.
 
 // The domain imports nothing outside the pure layers: the site's own type, the same shape as
 // `ServerHealthValues` of `@/api/types/server-monitor` (the mock passes one where the other is expected).
@@ -18,6 +18,8 @@ export type ServerHealthValues = {
   processRssMb: number;
   heapUsedMb: number;
   eventLoopP99Ms: number;
+  /** Самая долгая заморозка процесса за период; null — снимок старый, её ещё не писали. */
+  eventLoopMaxMs: number | null;
   dbLatencyMs: number | null;
   processUptimeSec: number;
   systemUptimeSec: number;

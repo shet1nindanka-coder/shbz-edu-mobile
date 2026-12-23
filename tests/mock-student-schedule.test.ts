@@ -90,7 +90,7 @@ describe("studentStudy.getSchedule", () => {
       // Staff-only fields are neutral for a student (92 R9).
       assert.deepEqual([lesson.lead, lesson.canOpenBoard], [null, false]);
       assert.deepEqual(Object.keys(lesson).sort(), [
-        "canOpenBoard", "capacity", "durationMinutes", "enrolled", "hasTeacher", "id", "isOpen", "lead", "openForWork", "otherTeacherNames", "signup", "startsAt",
+        "boardPdfUntil", "canOpenBoard", "capacity", "durationMinutes", "enrolled", "hasTeacher", "id", "isOpen", "lead", "openForWork", "otherTeacherNames", "signup", "startsAt",
         "status", "studentNames", "taken", "teacherNames", "title", "topicTitles",
       ]);
       // A student viewer: every leader is «other», no student names (93-sync-lessons §3.5 rule 10).

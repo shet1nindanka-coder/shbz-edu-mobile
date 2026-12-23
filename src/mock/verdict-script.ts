@@ -13,6 +13,7 @@
  */
 import type { CheckErrorCode, ErrorKind, HomeworkNumberStatus, Locale, SolutionVerdict } from "@/api/types";
 import { compareHomeworkNumbers } from "@/domain/numbers";
+import { holdVerdictsOnInjection, normalizeCheckResultsByConfidence, type ParsedCheckResult } from "@/domain/solution-check-parse";
 
 import type { ScriptedResult } from "./store/schema";
 
@@ -73,6 +74,16 @@ export function scriptedResult(number: string, verdict: SolutionVerdict, index: 
   // UNCERTAIN keeps the model's comment in the store; the student projection replaces it with
   // `dict.student.uncertainComment` (90-addendum-4 P3).
   return { ...base, confidence: 0.41, recognizedAnswer: null, comment: texts.correct, errorKind: "UNREADABLE", errorNote: null };
+}
+
+/**
+ * What the site does with the answer of the model before anything is stored, over ALL results of one check: a verdict
+ * below `aiMinConfidence` becomes UNCERTAIN, then one inscription for the AI on the photos turns every CORRECT of the
+ * check into UNCERTAIN (95-sync-student M11).
+ */
+export function settleScriptedResults(results: readonly ScriptedResult[], minConfidence: number): ParsedCheckResult[] {
+  const parsed = results.map((result): ParsedCheckResult => ({ ...result, copyReason: null, injectionNote: result.injectionNote ?? null }));
+  return holdVerdictsOnInjection(normalizeCheckResultsByConfidence(parsed, minConfidence));
 }
 
 export type HomeworkCheckNumber = {

@@ -7,7 +7,7 @@ import { Card } from './card';
 import { Enter } from './enter';
 import { accessibilityLabelOf } from './a11y';
 import { Text } from './text';
-import { useAnnounce } from './use-announce';
+import { useAnnounce, useStatusAnnouncement } from './use-announce';
 
 export type ErrorStateProps = {
   title: string;
@@ -20,6 +20,11 @@ export type ErrorStateProps = {
   /** Outline action, e.g. `dict.common.home`. Shown only with `onSecondary`. */
   secondaryLabel?: string;
   onSecondary?: () => void;
+  /**
+   * What came of the last «Попробовать снова» — a red line under the buttons («Нет связи с сервером…»). It
+   * is spoken when it appears.
+   */
+  note?: string;
   /** Large muted numeral instead of the "!" tile — `"404"` for the not-found shell. */
   numeral?: string;
   /** `card` — the site's centered surface card (default); `plain` — no card, for use inside a card. */
@@ -42,6 +47,7 @@ export function ErrorState({
   retrying = false,
   secondaryLabel,
   onSecondary,
+  note,
   numeral,
   variant = 'card',
   announcement,
@@ -54,6 +60,8 @@ export function ErrorState({
   // A screen that turns into its error shell after a failed load or refresh says so (iOS; `role="alert"`
   // covers the web, and Android reads the new content of the focused screen).
   useAnnounce(announcement ?? accessibilityLabelOf([title, description], '. '));
+  // An event after the state appeared, so it is announced on Android too (a region mounted late stays silent).
+  useStatusAnnouncement(note);
   const body = (
     <View style={styles.body} accessibilityRole="alert" testID={testID}>
       {numeral ? (
@@ -84,6 +92,11 @@ export function ErrorState({
             <Button label={secondaryLabel} variant="outline" onPress={onSecondary} style={styles.actionButton} />
           ) : null}
         </View>
+      ) : null}
+      {note ? (
+        <Text variant="small" color="redText" align="center">
+          {note}
+        </Text>
       ) : null}
     </View>
   );

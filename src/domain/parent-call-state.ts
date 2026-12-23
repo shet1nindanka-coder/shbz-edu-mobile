@@ -14,7 +14,10 @@
  * и дедлайнами.
  */
 
-import { calendarDaysBetweenMsk } from "./moscow-time";
+import { calendarDaysBetweenMsk, mskDate, mskParts } from "./moscow-time";
+
+/** Тип напоминания в колокольчике разработчика. */
+export const PARENT_CALL_NOTIFICATION_TYPE = "parent_call_due";
 
 export const PARENT_CALL_DUE_DAYS = 30;
 export const PARENT_CALL_OVERDUE_DAYS = 45;
@@ -59,39 +62,71 @@ export function resolveParentCallReminder(input: {
   };
 }
 
+const URGENCY_ORDER: Record<ParentCallReminderState, number> = { overdue: 0, due: 1, ok: 2 };
+
+/** Срочные сверху: просроченные, затем «пора», внутри группы — дольше всех без звонка. */
+export function compareParentCallUrgency(left: ParentCallReminder, right: ParentCallReminder): number {
+  return URGENCY_ORDER[left.state] - URGENCY_ORDER[right.state] || right.daysSinceAnchor - left.daysSinceAnchor;
+}
+
 /**
- * Нужно ли создавать уведомление «пора созвониться». За один период
- * задолженности уведомлений максимум два: одно при входе в «пора позвонить»
- * и одно эскалационное при входе в «просрочено» (иначе учитель, видевший
- * напоминание на 30-й день, никогда не узнал бы об эскалации на 45-й).
+ * Порция списка «Звонков» — самые срочные из всей выборки (при равной срочности порядок входа).
+ * Ученик, на которого ведёт напоминание, в ней есть всегда: не дошло до него по срочности — он
+ * стоит последним.
  */
-export function shouldCreateParentCallNotification(input: {
-  reminderState: ParentCallReminderState;
-  anchorAt: Date;
-  /** Момент, с которого состояние считается «просрочено» (якорь + 45 дней). */
-  overdueAt: Date;
-  lastNotificationCreatedAt: Date | null;
-}): boolean {
-  if (input.reminderState === "ok") {
-    return false;
+export function pickParentCallPage<T extends { id: string; reminder: ParentCallReminder }>(
+  students: readonly T[],
+  take: number,
+  linkedStudentId: string | null = null
+): T[] {
+  const sorted = [...students].sort((left, right) => compareParentCallUrgency(left.reminder, right.reminder));
+  const page = sorted.slice(0, take);
+  const linked = sorted.slice(take).find((student) => student.id === linkedStudentId);
+
+  return linked ? [...page, linked] : page;
+}
+
+export type ParentCallSummary = {
+  /** Скольким ученикам пора позвонить, вместе с просроченными. */
+  total: number;
+  overdue: number;
+  /** Кому-то стало «пора» или «просрочено» уже после прошлого напоминания. */
+  hasNews: boolean;
+};
+
+/**
+ * Сводка для колокольчика разработчика: одно напоминание на всех. Своё уведомление на каждого ученика
+ * забивало колокольчик — аккаунты класса заводят в один день, и через 30 дней приходили сотни
+ * одинаковых, а сбои платформы терялись между ними. Новое напоминание — только когда есть новые:
+ * каждый ученик за период напоминает о себе не больше двух раз — «пора» и «просрочено».
+ */
+export function summarizeDueParentCalls(
+  students: readonly { createdAt: Date; lastReachedAt: Date | null }[],
+  lastSummaryAt: Date | null,
+  now: Date = new Date()
+): ParentCallSummary {
+  const summary: ParentCallSummary = { total: 0, overdue: 0, hasNews: false };
+
+  for (const { createdAt, lastReachedAt } of students) {
+    const { state } = resolveParentCallReminder({ lastReachedAt, studentCreatedAt: createdAt, now });
+
+    if (state === "ok") {
+      continue;
+    }
+
+    summary.total += 1;
+    summary.overdue += state === "overdue" ? 1 : 0;
+
+    const anchor = lastReachedAt ?? createdAt;
+    const days = state === "overdue" ? PARENT_CALL_OVERDUE_DAYS : PARENT_CALL_DUE_DAYS;
+    // Дни считаются календарно: состояние наступает в полночь. [MOBILE] Moscow midnight, not the device's.
+    const day = mskParts(anchor);
+    const since = mskDate({ year: day.year, month: day.month, day: day.day + days });
+
+    summary.hasNews ||= lastSummaryAt === null || lastSummaryAt < since;
   }
 
-  if (!input.lastNotificationCreatedAt) {
-    return true;
-  }
-
-  // Уведомление из прошлого периода (создано до якоря) не считается.
-  if (input.lastNotificationCreatedAt.getTime() <= input.anchorAt.getTime()) {
-    return true;
-  }
-
-  // Эскалация: состояние уже «просрочено», а последнее уведомление было
-  // создано ещё в фазе «пора позвонить».
-  if (input.reminderState === "overdue" && input.lastNotificationCreatedAt.getTime() < input.overdueAt.getTime()) {
-    return true;
-  }
-
-  return false;
+  return summary;
 }
 
 /*

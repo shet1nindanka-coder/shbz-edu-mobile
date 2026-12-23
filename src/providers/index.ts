@@ -5,9 +5,12 @@
 //   useCurrentUser()          the signed-in user (role trees only)
 //   usePreferences()          theme mode, hints, language, app switches + setters
 //   useHintsEnabled(), <Hint> render explanatory lines only when hints are on
+//   <LessonCallProvider>      the lesson video call, around the navigator (src/app/_layout.tsx)
+//   useLessonCall()           the call of the app: open / close / setStage, `live`, `resumable`
 //   saveStudentNote(), usePendingStudentNote(), getPendingWrites(), usePendingWrite(), usePendingWriteSending()
 export { IS_MOCK_BUILD } from './app-config';
 export { AppProviders, type AppProvidersProps } from './app-providers';
+export { LessonCallProvider, useLessonCall, type CallLesson, type LessonCallValue } from './call-provider';
 export {
   STUDENT_NOTE_WRITE,
   discardStudentNote,

@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 import { createManualClock } from "../src/mock/clock";
 import { buildFixtures } from "../src/mock/fixtures";
 import { MOCK_STORE_VERSION, MOCK_TABLE_NAMES, MockConstraintError, MockPersistence, MockStore, cascade, createMemoryStorage } from "../src/mock/store";
-import { TEST_T0 } from "../src/mock/testing";
+import { TEST_T0, createTestMock } from "../src/mock/testing";
 
 const T0 = Date.parse(TEST_T0);
 
@@ -210,6 +210,21 @@ describe("mock store: delete cascades (09 §1.3)", () => {
     // A draft's stamp is a plain string: cancelling the homework does not touch the draft.
     cascade.deleteHomeworkAssignment(store, "hw_artem_issued");
     assert.equal(store.participants.get("lp_hp_issued_artem")!.issuedAssignmentId, "hw_artem_issued");
+  });
+});
+
+describe("mock store: whiteboards", () => {
+  it("the PDF of a closed board outlives the board and goes with the lesson", async () => {
+    const mock = createTestMock();
+    await mock.api.ready();
+    const { store } = mock;
+    const row = { id: "les_live", lessonId: "les_live", pageCount: 2, createdAt: TEST_T0, expiresAt: TEST_T0 };
+    store.boardPdfs.insert(row);
+    assert.throws(() => store.boardPdfs.insert({ ...row, id: "another" }), /unique/);
+    mock.ctx.board.forget("les_live", "cancelled");
+    assert.deepEqual([store.boards.has("les_live"), store.boardPdfs.has("les_live")], [false, true]);
+    mock.ctx.cascade.deleteLesson("les_live");
+    assert.equal(store.boardPdfs.has("les_live"), false);
   });
 });
 

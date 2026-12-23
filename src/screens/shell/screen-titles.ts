@@ -12,8 +12,10 @@ const TITLE_KEY: Record<ScreenId, keyof TabTitles> = {
   "shell.settings": "settings",
   "shell.numberSearch": "settings",
   "shared.fileViewer": "settings",
-  // The board belongs to a lesson: «Занятие» until the board area gives it its own header (the lesson title).
+  // The board, its PDF and the call belong to a lesson: «Занятие» until the screen shows its own header.
   "board.main": "lesson",
+  "board.pdf": "lesson",
+  "lessonCall.main": "lesson",
   "student.home": "overview",
   "student.lesson": "lesson",
   "student.homeworks": "homeworks",
@@ -42,6 +44,7 @@ const TITLE_KEY: Record<ScreenId, keyof TabTitles> = {
   "calls.list": "calls",
   "developer.accounts": "accounts",
   "stats.main": "statistics",
+  "stats.students": "statistics",
   "developer.panel": "panel",
   "developer.journal": "journal",
 };

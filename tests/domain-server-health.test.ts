@@ -32,6 +32,7 @@ const HEALTHY: ServerHealthValues = {
   processRssMb: 420,
   heapUsedMb: 180,
   eventLoopP99Ms: 20,
+  eventLoopMaxMs: 40,
   dbLatencyMs: 2,
   processUptimeSec: 1000,
   systemUptimeSec: 100_000,

@@ -1,6 +1,6 @@
 // The board mock: the scripted participant (`rules/board-script.ts`, 93-sync-whiteboard §3.6.6). One other person
 // of the lesson joins the board with the first real viewer, moves a cursor, writes lines chunk by chunk, points with
-// the laser, writes a formula once, erases its oldest lines — through the same rules as a real caller — and leaves
+// the laser, erases its oldest lines — through the same rules as a real caller — and leaves
 // with the last viewer. Everything runs on the manual clock and is deterministic.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { BoardStreamEvent } from "../src/api/types";
-import { BOARD_SCRIPT_TEXT, BOARD_SCRIPT_TIMINGS, boardScriptClientId } from "../src/mock/rules/board-script";
+import { BOARD_SCRIPT_TIMINGS, boardScriptClientId } from "../src/mock/rules/board-script";
 import type { TestMock } from "../src/mock/testing";
 import { ID, LIVE, LOGIN, as, boardMock, flush, lastPresence, record, type Recorder } from "./mock-board-support";
 
@@ -147,16 +147,13 @@ describe("the scripted participant: what it does", () => {
     artem.unsubscribe();
   });
 
-  it("a leader fake writes the formula once and erases its oldest lines", async () => {
+  // SYNC-TODO(board): the condition card a leader fake puts once per board (95-sync-whiteboard §3.6).
+  it("a leader fake writes no free text and erases its oldest lines", async () => {
     const mock = boardMock({ script: true });
     await as(mock, LOGIN.artem);
     const artem = record(mock, LIVE, "c_artem");
     await run(mock, 5 * 60_000);
-    const texts = scriptedRows(mock, ID.anna).filter((row) => row.kind === "TEXT");
-    assert.equal(texts.length, 1);
-    const formula = texts[0]?.data;
-    assert.ok(formula && "text" in formula);
-    assert.equal(formula.text, BOARD_SCRIPT_TEXT);
+    assert.equal(scriptedRows(mock, ID.anna).filter((row) => row.kind === "TEXT").length, 0);
     const strokes = scriptedRows(mock, ID.anna).filter((row) => row.kind === "STROKE");
     const alive = strokes.filter((row) => row.deletedAt === null);
     assert.ok(strokes.length > alive.length, "some lines were erased");

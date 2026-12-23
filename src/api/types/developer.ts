@@ -1,6 +1,7 @@
 /**
  * Developer panel and journal (owner spec 07; AI budgets: 90-addendum-3).
- * Source: docs/spec/00-unified-contract.md §1.4.9; changed by 93-sync-developer.md §3.1.2 and 94 R23 / R24.
+ * Source: docs/spec/00-unified-contract.md §1.4.9; changed by 93-sync-developer.md §3.1.2, 94 R23 / R24 and
+ * 95-sync-developer.md §3.1.3.
  * The server monitor of the «Статус» tab lives in `./server-monitor`.
  */
 import type { SiteSettings } from "./entities";
@@ -49,8 +50,12 @@ export type AiBudgetUsage = { key: AiBudgetKey; scope: AiBudgetScope; limit: num
 export type DeveloperPanelData = {
   stats: DeveloperPanelStats;
   settings: SiteSettings;
-  /** Recipients offered by the broadcast tab. */
-  students: { id: string; name: string }[];
+  /** Recipients offered by the broadcast tab; the login tells namesakes apart. */
+  students: { id: string; name: string; login: string }[];
+  /** By name — «У выбранных учителей» of the video-call setting. */
+  teachers: { id: string; name: string }[];
+  /** The backend has a video server. */
+  callsConfigured: boolean;
   /** Always four, in `AI_BUDGET_KEYS` order. */
   aiBudgets: AiBudgetUsage[];
 };
@@ -66,10 +71,18 @@ export const PANEL_ACTIONS = [
  */
 export type PanelAction = (typeof PANEL_ACTIONS)[number];
 
-/** `ok` is DATA here: a failed panel action is a normal 200 with `ok: false`. `message` is localized. */
-export type PanelActionResult = { ok: boolean; message: string };
+/** The question before solution photos are deleted; `previousDays` null — the clean-up is started now. */
+export type PhotoRetentionQuestion = { photos: number; days: number; previousDays: number | null };
+/** The term the person has just confirmed: the second call of the same operation. */
+export type RetentionConfirmation = { confirmedRetentionDays?: number };
 
-/** `PUT /developer/settings` result (the server clamps the values it stores). */
+/**
+ * `ok` is DATA here: a failed panel action is a normal 200 with `ok: false`. `message` is localized.
+ * With `retention` nothing has been done (`ok: false`, `message: ""`): ask, then call again with the term.
+ */
+export type PanelActionResult = { ok: boolean; message: string; retention?: PhotoRetentionQuestion };
+
+/** `PUT /developer/settings` result (the server clamps the values it stores). With `retention`, `settings` = the stored values, unchanged. */
 export type SaveSettingsResult = PanelActionResult & { settings: SiteSettings };
 
 /** `POST /developer/broadcast`. `title` 1..120, `body` ≤ 300; `recipientIds` is used when `toAll` is false. */

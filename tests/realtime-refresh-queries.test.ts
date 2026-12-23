@@ -5,11 +5,14 @@
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import assert from "node:assert/strict";
-import { afterEach, describe, it } from "node:test";
+import { afterEach, describe, it, type TestContext } from "node:test";
 
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 
-import { cancelPendingRefreshes, refreshQueries } from "@/services/query/refresh-queries";
+import { ApiError } from "@/api/errors";
+import { refreshFailureOf } from "@/components/load-failure/load-state";
+import { backgroundRetryDelay } from "@/services/query/background-retry";
+import { cancelBackgroundRetries, cancelPendingRefreshes, refreshQueries, retryBackgroundFailures } from "@/services/query/refresh-queries";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -145,5 +148,147 @@ describe("refreshQueries (realtime refreshes)", () => {
     await harness.queryClient.cancelQueries({ queryKey: ["planner"] });
     await settle(harness);
     assert.equal(harness.reads.started, 2);
+  });
+});
+
+describe("a refresh that finds no server is tried again silently (95-sync-shell §2.6)", () => {
+  const noServer = () => new ApiError({ code: "network", status: 0, message: "Нет связи" });
+  const KEY = ["planner", "getLessonBoard", "les_live"];
+  /** The timers are the test's; the answers settle in microtasks. */
+  const settle = async () => {
+    for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+  };
+
+  async function setup(t: TestContext) {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    clients.push(queryClient);
+    const server: { failure: Error | null } = { failure: null };
+    let reads = 0;
+    const observer = new QueryObserver<number>(queryClient, {
+      queryKey: KEY,
+      queryFn: async () => {
+        reads += 1;
+        if (server.failure) throw server.failure;
+        return reads;
+      },
+    });
+    const leave = observer.subscribe(() => undefined);
+    t.mock.timers.tick(0);
+    await settle();
+    let counted = 0;
+    /** Lets `ms` pass and returns how many reads there were since the last call. */
+    const pass = async (ms: number) => {
+      t.mock.timers.tick(ms);
+      await settle();
+      t.mock.timers.tick(0);
+      await settle();
+      const since = reads - counted;
+      counted = reads;
+      return since;
+    };
+    assert.equal(await pass(0), 1);
+    return { queryClient, server, pass, leave };
+  }
+
+  it("after 3, 6, 12 and then every 30 s, until the server answers", async (t) => {
+    const { queryClient, server, pass } = await setup(t);
+    server.failure = noServer();
+    void refreshQueries(queryClient, { queryKey: KEY });
+    assert.equal(await pass(0), 1);
+    for (const pause of [3_000, 6_000, 12_000, 30_000, 30_000]) {
+      assert.equal(await pass(pause - 1), 0, `before ${pause}`);
+      assert.equal(await pass(1), 1, `at ${pause}`);
+    }
+    server.failure = null;
+    assert.equal(await pass(30_000), 1);
+    assert.equal(queryClient.getQueryState(KEY)?.status, "success");
+    assert.equal(await pass(120_000), 0);
+  });
+
+  it("a refusal of another kind is not repeated: it is shown", async (t) => {
+    const { queryClient, server, pass } = await setup(t);
+    server.failure = new ApiError({ code: "internalError", status: 500, message: "Сервер ответил ошибкой" });
+    void refreshQueries(queryClient, { queryKey: KEY });
+    assert.equal(await pass(0), 1);
+    assert.equal(await pass(120_000), 0);
+  });
+
+  it("stops when the screen goes away, the app goes to the background or the user signs out", async (t) => {
+    const { queryClient, server, pass, leave } = await setup(t);
+    server.failure = noServer();
+    void refreshQueries(queryClient, { queryKey: KEY });
+    assert.equal(await pass(0), 1);
+    cancelBackgroundRetries(queryClient);
+    assert.equal(await pass(120_000), 0);
+
+    void refreshQueries(queryClient, { queryKey: KEY });
+    assert.equal(await pass(0), 1);
+    cancelPendingRefreshes(queryClient);
+    assert.equal(await pass(120_000), 0);
+
+    void refreshQueries(queryClient, { queryKey: KEY });
+    assert.equal(await pass(0), 1);
+    leave();
+    assert.equal(await pass(120_000), 0);
+  });
+});
+
+describe("a read a screen started itself (the return to it, a pull)", () => {
+  it("is tried again on the app's client, a poll is not: it repeats by itself", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    clients.push(queryClient);
+    retryBackgroundFailures(queryClient);
+    const settle = async () => {
+      for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+    };
+    const reads = { page: 0, poll: 0 };
+    let offline = false;
+    const read = (name: keyof typeof reads) => async () => {
+      reads[name] += 1;
+      if (offline) throw new ApiError({ code: "serviceUnavailable", status: 503, message: "Сервер занят" });
+      return reads[name];
+    };
+    const page = new QueryObserver<number>(queryClient, { queryKey: ["planner", "listLessons"], queryFn: read("page") });
+    const poll = new QueryObserver<number>(queryClient, { queryKey: ["developer", "getServerMonitor"], queryFn: read("poll"), refetchInterval: 60_000 });
+    const leave = [page.subscribe(() => undefined), poll.subscribe(() => undefined)];
+    await settle();
+    t.mock.timers.tick(0);
+    await settle();
+    offline = true;
+    void page.refetch();
+    void poll.refetch();
+    await settle();
+    assert.deepEqual(reads, { page: 2, poll: 2 });
+    t.mock.timers.tick(3_000);
+    await settle();
+    assert.deepEqual(reads, { page: 3, poll: 2 });
+    offline = false;
+    t.mock.timers.tick(6_000);
+    await settle();
+    assert.deepEqual(reads, { page: 4, poll: 2 });
+    assert.equal(queryClient.getQueryState(["planner", "listLessons"])?.status, "success");
+    leave.forEach((stop) => stop());
+  });
+});
+
+describe("what a background failure says", () => {
+  const error = (code: "network" | "serviceUnavailable" | "internalError") => new ApiError({ code, status: code === "network" ? 0 : 503, message: code });
+
+  it("the pauses", () => {
+    assert.deepEqual([1, 2, 3, 4, 5, 40].map(backgroundRetryDelay), [3_000, 6_000, 12_000, 30_000, 30_000, 30_000]);
+  });
+
+  it("no connection and a 503 over shown data are silent, everything else is not", () => {
+    const shown = { isError: true, data: { rows: [] } };
+    assert.equal(refreshFailureOf({ ...shown, error: error("network") }), null);
+    assert.equal(refreshFailureOf({ ...shown, error: error("serviceUnavailable") }), null);
+    const broken = error("internalError");
+    assert.deepEqual(refreshFailureOf({ ...shown, error: broken }), { error: broken });
+    // Nothing on the screen yet: the first load says why.
+    const offline = error("network");
+    assert.deepEqual(refreshFailureOf({ isError: true, data: undefined, error: offline }), { error: offline });
+    assert.equal(refreshFailureOf({ isError: false, data: undefined, error: null }), null);
   });
 });

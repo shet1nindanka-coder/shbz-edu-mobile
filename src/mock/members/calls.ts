@@ -70,6 +70,7 @@ export function createCalls(ctx: MockContext): ParentCallsApi {
     return {
       studentId: student.id,
       studentName: student.name,
+      studentLogin: student.email,
       reminder,
       studentCreatedAt: student.createdAt,
       lastReachedAt,
@@ -123,6 +124,8 @@ export function createCalls(ctx: MockContext): ParentCallsApi {
           due: students.filter((row) => row.reminder.state === "due").length,
           total: students.length,
         },
+        // SYNC-TODO(teacher-students): portions of `show`, the linked student, `counts` over the selection (95 §3.5).
+        nextShow: null,
       };
     },
 
@@ -203,7 +206,7 @@ export function createCalls(ctx: MockContext): ParentCallsApi {
         return row;
       });
 
-      return { call: toCallEntry(call), reminder: reminderOf(student, callsNewestFirst(student.id), ctx.nowDate()).reminder };
+      return { call: toCallEntry(call), student: overviewOf(student, ctx.nowDate()) };
     },
   };
 }

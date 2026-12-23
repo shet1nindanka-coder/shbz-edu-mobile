@@ -138,7 +138,6 @@ const ICONS = {
   select: 'mouse-pointer-2',
   // Lucide has no laser pointer; the wand (a stick with rays) is the nearest shape.
   laser: 'wand',
-  type: 'type',
   undo: 'undo-2',
   redo: 'redo-2',
   unlock: 'lock-open',
@@ -151,6 +150,17 @@ const ICONS = {
   arrowUpRight: 'arrow-up-right',
   shapes: 'shapes',
   gridBoard: 'grid-3x3',
+  // video call (96 R24)
+  video: 'video',
+  videoOff: 'video-off',
+  mic: 'mic',
+  micOff: 'mic-off',
+  flipCamera: 'switch-camera',
+  phoneOff: 'phone-off',
+  pin: 'pin',
+  monitor: 'monitor',
+  minimize: 'minimize',
+  userX: 'user-x',
 };
 
 const iconsDir = join(root, 'node_modules', 'lucide-static', 'icons');

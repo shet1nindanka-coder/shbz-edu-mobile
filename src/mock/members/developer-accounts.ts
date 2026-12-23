@@ -24,6 +24,7 @@ import {
 import { lessonLedByTeacher, matchesTeacherLessonsFilter } from "@/domain/teacher-focus";
 
 import type { MockContext } from "../context";
+import { forgetLoginAttempts } from "../rules/login-limits";
 import type { MockUser } from "../store/schema";
 
 /** «занятие {date}»: the nearest led / co-led lesson within the next 60 days (`directory.nextLesson`). */
@@ -194,6 +195,9 @@ export function createDeveloperAccounts(ctx: MockContext): DeveloperAccountsApi 
         // Every session of the TEACHER ends; students and their work are untouched.
         ctx.cascade.deleteUserSessions(teacher.id);
       });
+      // Signed out everywhere — and out of a running call.
+      ctx.lessonCalls.removeUser(teacher.id);
+      forgetLoginAttempts(limits, teacher.email);
 
       ctx.audit.write({
         category: "DATA",
@@ -214,6 +218,7 @@ export function createDeveloperAccounts(ctx: MockContext): DeveloperAccountsApi 
 
       // Lessons pass to the earliest co-leader or stay without a leader; uploads pass to the developer.
       const releasedLessons = store.transaction(() => ctx.cascade.deleteTeacher(teacher.id, developer.id));
+      ctx.lessonCalls.removeUser(teacher.id);
 
       ctx.audit.write({
         category: "DATA",

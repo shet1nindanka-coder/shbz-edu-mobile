@@ -22,7 +22,10 @@ export type NumberSelectCardProps = {
   conditionLatex?: string | null;
   /** Footnote under the statement, e.g. «Уже был на занятии», «Уже выдан с дедлайном». */
   footnote?: string | null;
-  /** The card cannot be toggled right now (a request is in flight). */
+  /**
+   * The card cannot be toggled right now and is dimmed: a request is in flight, or no more numbers fit and this
+   * one is not picked (the owner of the limit passes it for unpicked cards only).
+   */
   disabled?: boolean;
   onToggle: () => void;
   testID?: string;

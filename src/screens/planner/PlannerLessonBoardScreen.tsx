@@ -379,13 +379,22 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
     />
   ) : null;
 
+  /** The sheet carries the day of the lesson, not the day it was created (95-sync-lessons §2.10). */
+  const handoutInfo = {
+    lessonId: lesson.id,
+    kind: 'LESSON',
+    date: lesson.startsAt ?? lesson.createdAt,
+    title: lesson.title,
+    studentNames: lesson.participants.map((participant) => participant.studentName),
+  } as const;
+
   const menuActions: SheetAction[] = [
     {
       key: 'handout',
       label: m.planner.handout.title,
       icon: 'file',
       disabled: handout.wait.waiting,
-      onPress: () => handout.open({ lessonId: lesson.id, createdAt: lesson.createdAt }),
+      onPress: () => handout.open(handoutInfo),
     },
     {
       // The HTML handout (the site's «Для печати»): the system prints it or saves it as a PDF.
@@ -393,14 +402,14 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
       label: m.planner.lessonBoard.print,
       icon: 'printer',
       disabled: handout.wait.waiting,
-      onPress: () => handout.open({ lessonId: lesson.id, createdAt: lesson.createdAt, format: 'html' }),
+      onPress: () => handout.open({ ...handoutInfo, format: 'html' }),
     },
     {
       key: 'answers',
       label: m.planner.handout.answersTitle,
       icon: 'check',
       disabled: handout.wait.waiting,
-      onPress: () => handout.open({ lessonId: lesson.id, createdAt: lesson.createdAt, answers: true }),
+      onPress: () => handout.open({ ...handoutInfo, answers: true }),
     },
     {
       key: 'homework',
@@ -422,9 +431,9 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
     ...(lesson.leaderControl
       ? [
           {
-            // The developer's «Управление занятием»: who leads the lesson.
+            // The developer's «Ведущие»: who leads the lesson.
             key: 'leaders',
-            label: dict.planner.lessonBoard.manage.title,
+            label: dict.schedule.board.leaderLabel,
             icon: 'users' as const,
             onPress: () => setLeadersOpen(true),
           },
@@ -455,17 +464,14 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
         ]
       : []),
   ];
-  // Why there is no «Удалить» for a co-leader (93-sync-lessons §2.7.5): one line under the actions.
+  // Why there is no «Удалить» for a co-leader: one line under the actions.
+  // SYNC-TODO(planner): the reason of a disabled «Удалить» (95-sync-lessons §2.3.3).
   const primaryName = lesson.manage.primaryName;
   const manageNote = lesson.manage.canDelete
     ? null
-    : lesson.manage.canLeave
-      ? primaryName
-        ? format(t.manage.coLeaderLeave, { name: primaryName })
-        : t.manage.coLeaderLeaveNoPrimary
-      : primaryName
-        ? format(t.manage.coLeaderOnly, { name: primaryName })
-        : t.manage.coLeaderOnlyNoPrimary;
+    : primaryName
+      ? format(t.manage.deleteOnlyPrimary, { name: primaryName })
+      : t.manage.deleteOnlyPrimaryNoName;
 
   const addParticipant = participants.find((participant) => participant.id === addFor) ?? null;
   const addExistingIds = addParticipant ? addParticipant.items.map((item) => item.homeworkNumberId) : NO_IDS;

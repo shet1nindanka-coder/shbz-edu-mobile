@@ -21,9 +21,8 @@ const ru = {
     bannerHint: "Показываем сохранённые данные. Изменения станут доступны после подключения."
   },
   errors: {
+    // Only for an exception that is not an `ApiError`; a lost connection and a failed server say `dict.connection` (96 R23).
     generic: "Что-то пошло не так. Попробуйте ещё раз.",
-    network: "Нет связи с сервером. Проверьте подключение и попробуйте снова.",
-    internalError: "Раздел временно недоступен. Попробуйте ещё раз чуть позже.",
     fileNotFound: "Файл не найден или был удалён.",
     notImplemented: "Этот раздел ещё переносится с сайта. Загляните чуть позже.",
     exportFailed: "Не удалось сформировать отчёт. Попробуйте ещё раз.",
@@ -134,8 +133,6 @@ const en: typeof ru = {
   },
   errors: {
     generic: "Something went wrong. Please try again.",
-    network: "Cannot reach the server. Check your connection and try again.",
-    internalError: "This section is temporarily unavailable. Please try again a little later.",
     fileNotFound: "The file was not found or has been deleted.",
     notImplemented: "This section is still being brought over from the website. Please check back later.",
     exportFailed: "Could not build the report. Please try again.",

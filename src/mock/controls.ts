@@ -6,6 +6,7 @@
  * `createMockApiClient` returns as `controls`; they are not part of `ApiClient` and have no HTTP counterpart.
  */
 import type { CheckErrorCode, IsoDateTime, PlanErrorCode, SolutionVerdict } from "@/api/types";
+import type { MediaErrorKind } from "@/domain/lesson-call-view";
 
 /** Scope of a limiter bucket: the site's scope names (`RATE_LIMITS`, `AI_BUDGETS`) or any other string. */
 export type MockLimiterScope = string;
@@ -18,8 +19,13 @@ export type LimiterPin = {
   retryAfterMs?: number;
 };
 
-/** Errors `forceNextError` can produce (90-addendum-6 §9.2 rule 2). */
-export type ForcedError = "sessionExpired" | "unauthorized" | "notFound" | "rateLimited" | "serviceUnavailable" | "network";
+/**
+ * Errors `forceNextError` can produce (90-addendum-6 §9.2 rule 2). `"pdfBusy"` is meant for the PDF methods —
+ * `studentWork.downloadHomeworkPdf`, `teacherStudents.downloadHomeworkPdf`, `planner.getHandoutUrl`: the server is
+ * building too many files, and the in-process mock never gets there by itself (96 R47).
+ */
+export const FORCED_ERRORS = ["sessionExpired", "unauthorized", "notFound", "rateLimited", "serviceUnavailable", "pdfBusy", "network"] as const;
+export type ForcedError = (typeof FORCED_ERRORS)[number];
 
 /** Generation-time plan errors that can be forced for the next generated participant. */
 export type ForcedPlanOutcome = Exclude<PlanErrorCode, "budgetExhausted" | "queueFull">;
@@ -34,6 +40,40 @@ export type AvailabilityOutcome = (typeof AVAILABILITY_OUTCOMES)[number];
 /** How the next Telegram test ends: delivered directly, through the relay, or a timeout. */
 export const TELEGRAM_OUTCOMES = ["direct", "relay", "fail"] as const;
 export type TelegramOutcome = (typeof TELEGRAM_OUTCOMES)[number];
+
+/**
+ * The video server of the lesson calls (96 R9): `"off"` — not configured, calls are enabled nowhere; `"down"` — a pass
+ * and moderation answer `503 lessonCallServerDown`, nobody is seen inside.
+ */
+export const VIDEO_SERVER_STATES = ["ok", "down", "off"] as const;
+export type VideoServerState = (typeof VIDEO_SERVER_STATES)[number];
+
+/** How the next attempt to enter a call ends (one-shot); «Видеосервер не отвечает» is `videoServer: "down"`. */
+export const CALL_JOIN_OUTCOMES = ["full", "elsewhere", "removed", "closed", "network"] as const;
+export type CallJoinOutcome = (typeof CALL_JOIN_OUTCOMES)[number];
+
+/** What the Demo data screen can do to the running call of the signed-in user (95-sync-lesson-call §3.5.8). */
+export const MOCK_CALL_EVENTS = [
+  /** The link breaks; entering works again after 5 s. */
+  "drop",
+  /** The link breaks for good: `lost` at once. */
+  "lose",
+  "moved",
+  "removed",
+  "finished",
+  "mutedByLeader",
+  /** The next flip of the camera fails. */
+  "flipFails",
+  /** The own link is poor for 20 s … */
+  "weakOwn",
+  /** … the link of the large participant … */
+  "weakRemote",
+  /** … his picture stops. */
+  "freeze",
+  /** The first other participant starts / stops showing the screen. */
+  "screenShare",
+] as const;
+export type MockCallEvent = (typeof MOCK_CALL_EVENTS)[number];
 
 export type MockControls = {
   /** Simulated latency of every method: `minMs + (callCounter × 137) % (maxMs − minMs + 1)`. Default 200..600. */
@@ -71,6 +111,16 @@ export type MockControls = {
   availabilityOutcome: AvailabilityOutcome;
   /** Outcome of every following Telegram test. Default `direct`. */
   telegramOutcome: TelegramOutcome;
+  /** The video server of the lesson calls. Default `ok`. */
+  videoServer: VideoServerState;
+  /** The scripted people of a lesson call (95-sync-lesson-call §3.5.7); off — the room is empty. Default on. */
+  callScript: boolean;
+  /** Fills the room of a call to 12 people from the other fixture students — the grid of 12. Default off. */
+  callCrowd: boolean;
+  /** One-shot outcome of the next attempt to enter a call. */
+  callNextJoin: null | CallJoinOutcome;
+  /** Problems of the device in the check before a call; null = the real camera and microphone decide. */
+  callDevices: { camera: MediaErrorKind | null; mic: MediaErrorKind | null };
 };
 
 /** One row of the limiter list shown on the demo screen. */
@@ -118,8 +168,13 @@ export interface MockControlActions {
    * pass `rule` for a scope that is in neither. The state clears by itself when the window ends.
    */
   exhaust(scope: MockLimiterScope, identifier: string, rule?: { limit: number; windowMs: number; window?: "fixed" | "sliding" }): void;
-  /** `les_dasha_soon`: `startsAt = now + 10 min` (entry opens 5 min before), clears `joinedAt`, submissions, results, `finishedAt`; status PLANNED. */
+  /**
+   * `les_dasha_soon`: `startsAt = now + 10 min` (entry opens 5 min before), clears `joinedAt`, submissions, results,
+   * `finishedAt` and a removal from the call; status PLANNED.
+   */
   rearmSoonLesson(): void;
+  /** Does something to the running call of the signed-in user; false when he is not in a call. */
+  callEvent(event: MockCallEvent): boolean;
   /** Buckets with their remaining time, for the "Limits" block. */
   listLimiters(): MockLimiterBucketInfo[];
   /** Age of the dataset and the re-seed setting. */
@@ -158,5 +213,10 @@ export function defaultMockControls(latency: { minMs: number; maxMs: number } = 
     telegramConfigured: true,
     availabilityOutcome: "up",
     telegramOutcome: "direct",
+    videoServer: "ok",
+    callScript: true,
+    callCrowd: false,
+    callNextJoin: null,
+    callDevices: { camera: null, mic: null },
   };
 }

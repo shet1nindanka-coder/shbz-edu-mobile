@@ -1,10 +1,12 @@
 /**
  * Notifications — docs/spec/09-data-i18n-math.md §2.11: every type, the unread badge, the 20 cap, legacy rows;
  * 93-sync-shell §3.7: homework rows link to their card, the lesson notices carry `autoTitle` / `subject`, and the
- * new types `lesson-scheduled` / `lesson-join-decided`. New rows are appended (the ids of the older ones stay).
+ * new types `lesson-scheduled` / `lesson-join-decided`; the sync of 23.12.2026 (96 WP-5): `whiteboard-pdf` and the
+ * cancelled lesson that was assigned. New rows are appended (the ids of the older ones stay).
  */
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "@/domain/moscow-time";
 
+import { boardPdfTimes } from "./boards";
 import type { FixtureBuilder } from "./builder";
 import { USER } from "./ids";
 
@@ -65,7 +67,8 @@ export function addNotifications(b: FixtureBuilder): void {
 
   // ── Teachers get no parent-call reminders (they only see the states in «Звонки»).
 
-  // ── Developer: parent-call reminders (2 unread). Мария's reminder is created lazily by the first bell read.
+  // ── Developer: three reminders of the old kind, one per student (2 unread). The first bell read marks them read and
+  // creates the summary «Пора позвонить: 4 ученика» (one overdue) in their place (95-sync-shell §2.7).
   b.notification({ userId: USER.dev, type: "parent_call_due", createdAt: b.at(-20, 9), read: true, href: `/developer/calls?studentId=${USER.kirill}`, params: { state: "due", name: "Кирилл Зайцев", days: 30, hasReachedCall: true } });
   b.notification({ userId: USER.dev, type: "parent_call_due", createdAt: b.at(-5, 9), href: `/developer/calls?studentId=${USER.artem}`, params: { state: "due", name: "Артём Кузнецов", days: 30, hasReachedCall: false } });
   b.notification({ userId: USER.dev, type: "parent_call_due", createdAt: b.at(-5, 15), href: `/developer/calls?studentId=${USER.kirill}`, params: { state: "overdue", name: "Кирилл Зайцев", days: 45, hasReachedCall: true } });
@@ -78,6 +81,7 @@ export function addNotifications(b: FixtureBuilder): void {
   b.notification({ userId: USER.dev, type: "dev_ai_budget_warn", createdAt: b.rel(-1 * HOUR_MS), href: "/developer/panel", params: { used: 251, limit: 300 } });
 
   addSyncNotifications(b);
+  addDecemberSyncNotifications(b);
 }
 
 /** Lesson notices of 93-sync-shell §3.7 / 93-sync-student F9, F11 and the homeworks of the new students. All of Илья's are read. */
@@ -103,4 +107,39 @@ function addSyncNotifications(b: FixtureBuilder): void {
   b.notification({ userId: USER.sasha, type: "homework-assigned", createdAt: b.rel(-3 * HOUR_MS + MINUTE_MS), href: `${HOMEWORKS}/hw_sasha_open`, params: { variant: "assigned", topic: "Квадратные функции", numbers: "211, 215, 218", count: 3, deadlineAt: b.at(6, 20) } });
   b.notification({ userId: USER.nikita, type: "homework-assigned", createdAt: b.at(-2, 12, 1), href: `${HOMEWORKS}/hw_nikita_1`, params: { variant: "assigned", topic: "Текстовые задачи", numbers: "514, 515, 516", count: 3, deadlineAt: b.at(5, 20) } });
   b.notification({ userId: USER.vera, type: "lesson-scheduled", createdAt: b.at(-3, 11, 1), href: DEADLINES, params: { title: "Индивидуальное · Линейные уравнения", startsAt: b.at(3, 12) } });
+}
+
+/** The notices of the sync of 23.12.2026: 95-sync-student F8 and 95-sync-whiteboard §3.7. */
+function addDecemberSyncNotifications(b: FixtureBuilder): void {
+  // ── Илья: an individual lesson Анна had given him was deleted yesterday (no row). `assigned`: he did not sign up himself,
+  // so the text does not send him to pick another one. Read, like all his notices of the last syncs.
+  {
+    const startsAt = b.at(4, 19);
+    b.notification({
+      userId: USER.ilya,
+      type: "lesson-cancelled",
+      createdAt: b.at(-1, 15),
+      read: true,
+      href: DEADLINES,
+      params: { title: b.lessonAutoTitle(startsAt), startsAt, autoTitle: true, subject: "MATH", variant: "assigned" },
+    });
+  }
+
+  // ── The PDFs of the two boards that have closed (boards.ts), to every student of the lesson when it was saved.
+  const boardPdf = (lessonId: string, studentIds: readonly string[], read: boolean) => {
+    const lesson = b.tables.lessons.find((row) => row.id === lessonId)!;
+    const { savedAt, until } = boardPdfTimes(b, lessonId);
+    for (const userId of studentIds) {
+      b.notification({
+        userId,
+        type: "whiteboard-pdf",
+        createdAt: savedAt,
+        read,
+        href: `/board/${lessonId}/pdf`,
+        params: { title: lesson.title, ...(lesson.autoTitle ? { autoTitle: true as const, subject: lesson.subject } : {}), ...(lesson.startsAt ? { startsAt: lesson.startsAt } : {}), until },
+      });
+    }
+  };
+  boardPdf("les_open_past", [USER.ilya, USER.polina], true);
+  boardPdf("les_g_unfinalized", [USER.artem, USER.polina, USER.kirill], false);
 }

@@ -2,13 +2,17 @@
  * The single limiter of the mock backend (docs/spec/90-addendum-3.md §2, §9; 90-addendum-6 §7.3):
  * - fixed-window buckets — the site's Postgres limiter behind every `enforceApiRateLimit` scope and the three
  *   daily AI budgets (a refused attempt still increments the counter; nothing runs at the window boundary);
- * - sliding buckets — the site's in-memory login limiters (a refused attempt is NOT recorded).
+ * - sliding buckets — the site's in-memory login limiters (a refused attempt is NOT recorded);
+ * - the personal daily shares of the AI (96 R14, the site's `lib/ai-student-budget.ts` and the teacher's half of
+ *   `lib/plan-budget.ts`): fixed 24-hour buckets per user, limits from `@/domain/ai-personal-limits`. A refusal takes no
+ *   slot, so a limit raised in the panel works at once.
  *
  * Buckets are rows of the shared store, so the demo screen can list and clear them. A `LimiterPin`
  * (`store.controls.limiterPins`) makes a bucket refuse on every evaluation.
  */
 import type { RateLimitRule, RateLimitScope, SiteSettings } from "@/api/types";
-import { AI_BUDGETS, AI_BUDGET_WINDOW_MS, RATE_LIMITS, aiBudgetLimit } from "@/api/types";
+import { AI_BUDGETS, AI_BUDGET_WINDOW_MS, AI_PERSONAL_SCOPES, RATE_LIMITS, aiBudgetLimit } from "@/api/types";
+import { studentHomeworkDailyLimit, studentLessonDailyLimit, teacherPlanDailyLimit } from "@/domain/ai-personal-limits";
 
 import type { LimiterPin, MockLimiterBucketInfo } from "../controls";
 import type { LimiterBucket } from "../store/schema";
@@ -28,6 +32,9 @@ export type RateLimitResult = {
 };
 
 export type AiBudgetScope = keyof typeof AI_BUDGETS;
+
+/** What a student's personal share is spent on: the checks of a homework, or the AI calls of a lesson. */
+export type StudentAiKind = "homework" | "lesson";
 
 /** Identifier of the three school-wide AI budget buckets. */
 export const AI_BUDGET_IDENTIFIER = "global";
@@ -63,6 +70,8 @@ export interface MockLimiter {
   releaseFixed(scope: string, identifier: string, windowMs: number, amount?: number): void;
   /** Sliding-window consume (`consumeRateLimit`): refused when `limit` accepted attempts are inside the window. */
   consumeSliding(scope: string, identifier: string, limit: number, windowMs: number): RateLimitResult;
+  /** Gives the last accepted attempt back (`refundRateLimit`): it turned out not to count. */
+  refundSliding(scope: string, identifier: string): void;
   /** Deletes one bucket (`resetPersistentRateLimit`). A pin keeps refusing. */
   reset(scope: string, identifier: string): void;
   /**
@@ -73,6 +82,21 @@ export interface MockLimiter {
   consumeBudget(scope: AiBudgetScope, amount?: number): RateLimitResult;
   /** Refund of AI budget slots (a failure before the model stage; a refused plan reservation). */
   releaseBudget(scope: AiBudgetScope, amount?: number): void;
+  /**
+   * One AI call out of the student's own daily share. Taken after the row of the check exists and BEFORE the school's
+   * budget; `"limit"` takes nothing. Give it back with `releaseStudentAiSlot` when the school's budget refuses, when the
+   * check fails before the model, and when a waiting one is dropped as lost.
+   */
+  takeStudentAiSlot(kind: StudentAiKind, studentId: string): "ok" | "limit";
+  releaseStudentAiSlot(kind: StudentAiKind, studentId: string): void;
+  /**
+   * `count` generations out of the teacher's daily share, all or nothing: lesson plans, homework sets and the AI edit of
+   * a homework draw on it, portraits do not. Only a TEACHER has a share — for a DEVELOPER it is always `"ok"`.
+   */
+  takeTeacherPlanSlots(teacherId: string, count: number): "ok" | "limit";
+  releaseTeacherPlanSlots(teacherId: string, count: number): void;
+  /** Starts every personal share anew (the panel's «Сбросить лимиты ИИ»). */
+  resetPersonalShares(): void;
   /** Deletes every bucket (demo screen "clear", test set-up). Pins stay — they are controls. */
   clear(): void;
   /** Fills a bucket for the current window (demo screen; the state clears by itself when the window ends). */
@@ -157,6 +181,23 @@ export function createLimiter(core: MockCore, auth: MockAuth): MockLimiter {
     return typeof value === "number" && Number.isFinite(value) ? Math.max(1, value) : 300;
   };
 
+  // ───────────────────────────── personal daily shares (96 R14) ─────────────────────────────
+
+  const personalLimit = (scope: string): number | undefined => {
+    if (scope === AI_PERSONAL_SCOPES.homework) return studentHomeworkDailyLimit(store.settings);
+    if (scope === AI_PERSONAL_SCOPES.lesson) return studentLessonDailyLimit(store.settings);
+    if (scope === AI_PERSONAL_SCOPES.plans) return teacherPlanDailyLimit(store.settings.aiPlanDailyLimit);
+    return undefined;
+  };
+
+  const takeShare = (scope: string, userId: string, amount: number): "ok" | "limit" => {
+    if (consumeFixed(scope, userId, personalLimit(scope) ?? 0, AI_BUDGET_WINDOW_MS, amount).allowed) return "ok";
+    releaseFixed(scope, userId, AI_BUDGET_WINDOW_MS, amount);
+    return "limit";
+  };
+
+  const hasPlanShare = (userId: string): boolean => store.users.get(userId)?.role === "TEACHER";
+
   return {
     enforce(scope, options) {
       const result = check(scope, options?.identifier);
@@ -166,6 +207,23 @@ export function createLimiter(core: MockCore, auth: MockAuth): MockLimiter {
     consumeFixed,
     releaseFixed,
     consumeSliding,
+    refundSliding(scope, identifier) {
+      const bucket = store.limiterBuckets.get(bucketId(scope, identifier));
+      if (!bucket || bucket.kind !== "sliding" || bucket.stamps.length === 0) return;
+      const stamps = bucket.stamps.slice(0, -1);
+      if (stamps.length === 0) store.limiterBuckets.delete(bucket.id);
+      else store.limiterBuckets.update(bucket.id, { stamps, hits: stamps.length, updatedAt: core.now() });
+    },
+    takeStudentAiSlot: (kind, studentId) => takeShare(AI_PERSONAL_SCOPES[kind], studentId, 1),
+    releaseStudentAiSlot: (kind, studentId) => releaseFixed(AI_PERSONAL_SCOPES[kind], studentId, AI_BUDGET_WINDOW_MS),
+    takeTeacherPlanSlots: (teacherId, count) => (count > 0 && hasPlanShare(teacherId) ? takeShare(AI_PERSONAL_SCOPES.plans, teacherId, count) : "ok"),
+    releaseTeacherPlanSlots(teacherId, count) {
+      if (hasPlanShare(teacherId)) releaseFixed(AI_PERSONAL_SCOPES.plans, teacherId, AI_BUDGET_WINDOW_MS, count);
+    },
+    resetPersonalShares() {
+      const scopes: readonly string[] = Object.values(AI_PERSONAL_SCOPES);
+      store.limiterBuckets.deleteWhere((bucket) => scopes.includes(bucket.scope));
+    },
     reset(scope, identifier) {
       store.limiterBuckets.delete(bucketId(scope, identifier));
     },
@@ -178,13 +236,16 @@ export function createLimiter(core: MockCore, auth: MockAuth): MockLimiter {
       const now = core.now();
       const known = (RATE_LIMITS as Record<string, RateLimitRule | undefined>)[scope];
       const budget = (AI_BUDGETS as Record<string, keyof SiteSettings | undefined>)[scope];
+      const personal = personalLimit(scope);
       const resolved =
         rule ??
         (known
           ? { limit: limitOf(known), windowMs: known.windowSeconds * 1000, window: known.window }
           : budget
             ? { limit: budgetLimit(scope as AiBudgetScope), windowMs: AI_BUDGET_WINDOW_MS, window: "fixed" as const }
-            : undefined);
+            : personal !== undefined
+              ? { limit: personal, windowMs: AI_BUDGET_WINDOW_MS, window: "fixed" as const }
+              : undefined);
       if (!resolved) throw new Error(`Mock limiter: unknown scope "${scope}" — pass the limit and the window explicitly.`);
 
       const id = bucketId(bucketScope(scope), identifier);

@@ -15,6 +15,7 @@ import { calls } from "@/i18n/mobile/calls";
 import { common } from "@/i18n/mobile/common";
 import { content } from "@/i18n/mobile/content";
 import { developer } from "@/i18n/mobile/developer";
+import { lessonCall } from "@/i18n/mobile/lesson-call";
 import { planner } from "@/i18n/mobile/planner";
 import { shell } from "@/i18n/mobile/shell";
 import { stats } from "@/i18n/mobile/stats";
@@ -53,6 +54,13 @@ function cyrillicOffenders(dictionary: unknown, allowedPaths: ReadonlySet<string
   return collectLeaves(dictionary)
     .filter((leaf) => !allowedPaths.has(leaf.path))
     .filter((leaf) => /[А-Яа-яЁё]/.test(leaf.value.replace(/ШБЗ ?Школ[а-яё]*/gi, "")))
+    .map((leaf) => `${leaf.path}: ${leaf.value}`);
+}
+
+/** Russian texts that say «урок»: the word of the interface is «занятие». */
+function lessonWordOffenders(dictionary: unknown) {
+  return collectLeaves(dictionary)
+    .filter((leaf) => /урок/i.test(leaf.value))
     .map((leaf) => `${leaf.path}: ${leaf.value}`);
 }
 
@@ -170,6 +178,11 @@ describe("site dictionaries", () => {
     assert.deepEqual(cyrillicOffenders(en, CYRILLIC_ALLOWED_IN_EN), []);
   });
 
+  // Owner 09.12.2026; the texts about the old tab «Урок» sent a student to a place the header does not have.
+  it("в русском интерфейсе — «занятие», слова «урок» нет", () => {
+    assert.deepEqual(lessonWordOffenders(ru), []);
+  });
+
   it("плейсхолдеры {…} совпадают в ru и en", () => {
     assert.deepEqual(placeholderMismatches(ru, en), []);
   });
@@ -225,7 +238,8 @@ describe("getDictionary", () => {
       }
 
       assert.equal(Object.keys(client).length, Object.keys(full).length - SERVER_ONLY_SECTIONS.length);
-      assert.equal(client.student, full.student);
+      // The site keeps the client part in files of its own (96 R25): every section is the very object of the full one.
+      for (const [section, value] of Object.entries(client)) assert.equal(value, (full as Record<string, unknown>)[section], `${locale}.${section}`);
     }
   });
 });
@@ -292,14 +306,14 @@ describe("format and plural", () => {
 
 // ───────────────────────────── mobile overlay ─────────────────────────────
 
-const mobileAreas = { common, shell, student, studentWork, teacher, accounts, planner, calls, stats, content, developer, board };
+const mobileAreas = { common, shell, student, studentWork, teacher, accounts, planner, calls, stats, content, developer, board, lessonCall };
 const EXPECTED_AREAS = [
   "common", "shell", "student", "studentWork", "teacher", "accounts", "planner", "calls", "stats", "content", "developer",
-  "board"
+  "board", "lessonCall"
 ];
 
 describe("mobile overlay `m`", () => {
-  it("has exactly the twelve areas, each with ru and en", () => {
+  it("has exactly the thirteen areas, each with ru and en", () => {
     assert.deepEqual([...MOBILE_AREAS].sort(), [...EXPECTED_AREAS].sort());
     assert.deepEqual(Object.keys(mobileAreas).sort(), [...EXPECTED_AREAS].sort());
 
@@ -307,6 +321,10 @@ describe("mobile overlay `m`", () => {
       assert.deepEqual(Object.keys(pair).sort(), ["en", "ru"], area);
       assert.ok(collectLeaves(pair.ru).length > 0, `${area}: empty area`);
     }
+  });
+
+  it("says «занятие», never «урок»", () => {
+    for (const [area, pair] of Object.entries(mobileAreas)) assert.deepEqual(lessonWordOffenders(pair.ru), [], area);
   });
 
   it("ru and en have identical keys in every area", () => {

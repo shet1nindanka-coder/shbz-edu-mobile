@@ -44,3 +44,13 @@ test("humanizeSolutionCheckError: прерванная и выключенная
   assert.match(h("Модель вернула статус 500: <html>upstream</html>", en), /unavailable/);
   assert.doesNotMatch(h("Модель вернула статус 500: <html>upstream</html>", en), /upstream/);
 });
+
+test("humanizeSolutionCheckError: готовый текст сервера компонент не переводит второй раз", () => {
+  for (const messages of [ru, en]) {
+    for (const raw of ["Модель вернула статус 503: x", "Очередь проверок переполнена", "отключена", "weird unknown", null]) {
+      const once = h(raw, messages);
+
+      assert.equal(h(once, messages), once);
+    }
+  }
+});

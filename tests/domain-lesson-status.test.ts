@@ -5,6 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  canRescheduleLesson,
   deriveLessonStatus,
   deriveScheduledLessonStatus,
   LESSON_OPEN_AFTER_MS,
@@ -54,6 +55,25 @@ test("deriveScheduledLessonStatus: строго по расписанию, бе�
     "FINISHED"
   );
   assert.equal(deriveScheduledLessonStatus({ startsAt: null, durationMinutes: 60, status: "ACTIVE" }, START), "ACTIVE");
+});
+
+test("canRescheduleLesson: переносят только до начала по расписанию", () => {
+  const lesson = { startsAt: new Date(START), durationMinutes: 60, status: "PLANNED" };
+
+  // Урок уже открыт ученику (за 5 минут), но по расписанию ещё не начался.
+  assert.equal(canRescheduleLesson(lesson, START - MINUTE), true);
+  assert.equal(canRescheduleLesson(lesson, START), false);
+  assert.equal(canRescheduleLesson(lesson, START + 30 * MINUTE), false);
+  assert.equal(canRescheduleLesson(lesson, START + 24 * HOUR), false);
+  assert.equal(canRescheduleLesson({ ...lesson, status: "FINISHED" }, START + 24 * HOUR), false);
+});
+
+test("canRescheduleLesson: старому занятию без времени его назначают, пока оно не завершено", () => {
+  const untimed = { startsAt: null, durationMinutes: 60 };
+
+  assert.equal(canRescheduleLesson({ ...untimed, status: "PLANNED" }, START), true);
+  assert.equal(canRescheduleLesson({ ...untimed, status: "ACTIVE" }, START), true);
+  assert.equal(canRescheduleLesson({ ...untimed, status: "FINISHED" }, START), false);
 });
 
 test("deriveLessonStatus: строковая дата из БД/JSON работает так же", () => {

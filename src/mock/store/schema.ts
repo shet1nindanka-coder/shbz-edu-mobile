@@ -2,7 +2,8 @@
  * Shape of the mock store: one table per stored entity of docs/spec/00-unified-contract.md §1.2, the
  * mock-only tables (limiter buckets, deferred jobs, row / plan scripts) and four singletons (meta, site
  * settings, mock controls, the server-monitor simulation). Uniqueness rules: docs/spec/09-data-i18n-math.md §1.3.
- * Whiteboard tables: docs/spec/93-sync-whiteboard.md §3.6.7; the monitor slice: 93-sync-developer.md §3.3.3.
+ * Whiteboard tables: docs/spec/93-sync-whiteboard.md §3.6.7 (`boardPdfs`: 95-sync-whiteboard.md §3.5.4); the monitor
+ * slice: 93-sync-developer.md §3.3.3.
  */
 import type {
   AuditLog,
@@ -122,7 +123,12 @@ export type MockJobKind =
    */
   | "availabilityCheck"
   /** The whiteboard sweep: prunes boards whose window ended, every 10 mock minutes (93-sync-whiteboard §3.6.4). */
-  | "boardSweep";
+  | "boardSweep"
+  /**
+   * The check of the running lesson calls, every 60 s of mock time while a room has people (95-sync-lesson-call
+   * §3.5.4). `refId` = `CALL_SWEEP_REF`.
+   */
+  | "callSweep";
 
 /**
  * A deferred transition (docs/spec/90-addendum-6.md §5 rule 1). Never a timer callback: jobs are rows of
@@ -162,8 +168,10 @@ export type ScriptedResult = {
   errorNote: string | null;
   /** Homework results only; never set by rule V. */
   copySuspected: false;
-  /** Never set by rule V (fixtures only). */
-  injectionSuspected: false;
+  /** Never set by rule V: only a row script (fixtures, tests) finds an inscription for the AI on a photo. */
+  injectionSuspected: boolean;
+  /** What the inscription says; teacher only. */
+  injectionNote?: string | null;
 };
 
 /** Scripted terminal outcome of a seeded in-flight check (precedence 2 of rule V). */
@@ -227,6 +235,23 @@ export interface MockBoardItem {
   sample: MockFileSample | null;
   localUri: string | null;
   imageMime: "image/png" | "image/jpeg" | null;
+  /** Size of the picture, bytes (the volume budget of the board counts it, 95-sync-whiteboard C5); 0 for the other kinds. */
+  imageBytes: number;
+}
+
+/**
+ * The PDF of a closed whiteboard (site `LessonBoardPdf`, 95-sync-whiteboard A2): printed when the board closes, kept
+ * 7 days. `id === lessonId`; the row goes with the lesson. The bytes are the bundled sample ([MOBILE]: no PDF writer).
+ */
+export interface MockBoardPdf {
+  /** = `lessonId`. */
+  id: string;
+  lessonId: string;
+  /** Printed pages: those with something on them. */
+  pageCount: number;
+  createdAt: IsoDateTime;
+  /** `whiteboardPdfExpiresAt(closesAt)`; a read compares it with "now" itself. */
+  expiresAt: IsoDateTime;
 }
 
 // ───────────────────────────── tables ─────────────────────────────
@@ -264,6 +289,7 @@ export type MockTableRows = {
   planScripts: MockPlanScript;
   boards: MockBoard;
   boardItems: MockBoardItem;
+  boardPdfs: MockBoardPdf;
 };
 
 export type MockTableName = keyof MockTableRows;
@@ -377,6 +403,7 @@ export const TABLE_SCHEMAS: { [K in MockTableName]: TableSchema<MockTableRows[K]
   planScripts: {},
   boards: { unique: { lessonId: (row) => row.lessonId } },
   boardItems: { indexes: { lessonId: (row) => row.lessonId, authorId: (row) => row.authorId } },
+  boardPdfs: { unique: { lessonId: (row) => row.lessonId } },
 };
 
 export const MOCK_TABLE_NAMES = Object.keys(TABLE_SCHEMAS) as MockTableName[];

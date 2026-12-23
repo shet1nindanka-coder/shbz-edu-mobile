@@ -2,9 +2,9 @@
 // anything the app changes on purpose is marked [MOBILE].
 import { HomeworkNumberStatus } from "@/domain/enums";
 
-// Сортировка списков ДЗ по требуемому вниманию, а не по дате создания.
-// Одна функция обслуживает и ученика, и учителя: оба читают
-// getTeacherStudentHomeworks* в lib/platform-data.ts.
+// Порядок списков ДЗ. Учителю — по требуемому вниманию (sortHomeworksByAttention): так ДЗ отдаёт
+// getTeacherStudentHomeworks* в lib/platform-data.ts. Ученику — что сдавать дальше
+// (sortHomeworksForStudent): порядок считается при показе, от текущей минуты.
 
 type DateLike = Date | string;
 
@@ -96,4 +96,30 @@ export function sortHomeworksByAttention<T extends AttentionHomework>(homeworks:
 
     return (toTime(right.createdAt) ?? 0) - (toTime(left.createdAt) ?? 0);
   });
+}
+
+/**
+ * Порядок у ученика (главная и «Мои ДЗ»): сначала ДЗ, которые ещё можно сдать вовремя, — ближайший срок первым;
+ * затем без срока; затем просроченные — свежие раньше старых. Как у учителя, с самых старых просроченных, нельзя:
+ * ДЗ остаётся просроченным из-за одного номера «не решено», и четыре таких вытесняли с главной то, что сдавать
+ * послезавтра (проверка 22.12.2026).
+ */
+export function sortHomeworksForStudent<T extends { deadlineAt: DateLike | null }>(
+  homeworks: readonly T[],
+  now = Date.now()
+): T[] {
+  const group = (deadline: number | null) => (deadline === null ? 1 : deadline >= now ? 0 : 2);
+
+  return homeworks
+    .map((homework) => ({ homework, deadline: toTime(homework.deadlineAt) }))
+    .sort((left, right) => {
+      const groupDiff = group(left.deadline) - group(right.deadline);
+
+      if (groupDiff !== 0 || left.deadline === null || right.deadline === null) {
+        return groupDiff;
+      }
+
+      return left.deadline >= now ? left.deadline - right.deadline : right.deadline - left.deadline;
+    })
+    .map((entry) => entry.homework);
 }

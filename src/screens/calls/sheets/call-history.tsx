@@ -33,7 +33,7 @@ export type CallHistoryProps = {
 export function CallHistory({ student }: CallHistoryProps) {
   const styles = useStyles();
   const api = useApi();
-  const { m } = useI18n();
+  const { dict, m } = useI18n();
   // Earlier pages are requested only after the user asks for them.
   const [expanded, setExpanded] = useState(false);
   const cursor = earlierHistoryCursor(student);
@@ -74,7 +74,7 @@ export function CallHistory({ student }: CallHistoryProps) {
       {paused || earlier.isError ? (
         <Notice
           tone="error"
-          text={paused ? m.common.errors.network : errorText(earlier.error, m.calls.history.loadFailed)}
+          text={paused ? dict.connection.offlineAny : errorText(earlier.error, m.calls.history.loadFailed)}
           testID="call-history-error"
         />
       ) : null}

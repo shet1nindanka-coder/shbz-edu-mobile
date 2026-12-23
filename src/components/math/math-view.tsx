@@ -70,7 +70,7 @@ export function MathView({
   }
 
   const source = useMemo(() => ({ html: getMathShellHtml(), baseUrl: MATH_SHELL_BASE_URL }), []);
-  const { label, redSoft, redText } = theme.colors;
+  const { label, soft2 } = theme.colors;
   // The overrides travel as JSON too: a new object of the same content does not re-render the page.
   const overridesJson = overrides ? JSON.stringify(overrides) : '';
   const varsJson = useMemo(
@@ -78,14 +78,13 @@ export function MathView({
       JSON.stringify({
         ...buildMathCssVars({
           text: label,
-          dangerSoft: redSoft,
-          dangerText: redText,
+          soft: soft2,
           fontFamily: MATH_SHELL_FONT_FAMILY,
           fontScale,
         }),
         ...(overridesJson ? (JSON.parse(overridesJson) as Record<string, string>) : null),
       }),
-    [label, redSoft, redText, fontScale, overridesJson],
+    [label, soft2, fontScale, overridesJson],
   );
 
   // Dark theme and font scale travel as CSS variables in the same call as the content, never by

@@ -7,8 +7,12 @@ export const apiCommonRu = {
   developerRightsRequired: "Нужны права разработчика.",
   invalidData: "Некорректные данные.",
   rateLimited: "Слишком много запросов. Подождите немного и попробуйте снова.",
+  // Страница вместо файла, открытого ссылкой (lib/document-refusal.ts); под заголовком — текст отказа.
+  documentRefusal: { title: "Файл не скачался", retry: "Попробовать ещё раз", back: "Назад" },
   serviceUnavailable: "Сервис временно недоступен. Попробуйте снова позже.",
   reportsBusy: "Сервер занят формированием отчётов. Попробуйте через минуту.",
+  // PDF ДЗ и раздатки: очередь сборки переполнена. Видят и ученик, и учитель — без обращения.
+  pdfBusy: "Сервер занят: сейчас собирается слишком много PDF. Скачать файл можно через минуту.",
   // {what} — что именно не создано: «Таблица ДЗ», «Колонка deadlineAt».
   migrationMissing: "{what} ещё не создана в PostgreSQL. Сначала примените миграцию.",
   studentNotFound: "Ученик не найден.",
@@ -29,7 +33,22 @@ export const apiCommonRu = {
     forbidden: "Это может только ведущий занятия.",
     tooMany: "На доске слишком много всего. Очистите страницу или удалите лишние картинки.",
     badImage: "Нужна картинка PNG или JPEG до 4 МБ.",
+    // MAX_DECODED_PIXELS — тот же потолок, что у фото решений.
+    tooManyPixels: "У картинки слишком большое разрешение — можно до 60 мегапикселей.",
     badPage: "Такой страницы на доске нет."
+  },
+  // Видеозвонок занятия (app/api/lesson-calls/**).
+  lessonCall: {
+    disabled: "Для этого занятия видеозвонки не включены.",
+    leaderOnly: "Это может только ведущий занятия.",
+    notOpenYet: "Звонок ещё не открыт: ученики входят за 5 минут до начала, ведущий — за 30.",
+    closed: "Звонок закрыт: занятие закончилось.",
+    unscheduled: "У занятия нет времени — звонок появится, когда его назначат.",
+    full: "В звонке уже 12 человек — свободных мест нет.",
+    removed: "Ведущий удалил этот аккаунт из звонка. Вернуть может только он.",
+    elsewhere: "Этот аккаунт уже в звонке на другом устройстве.",
+    notInCall: "Этого ученика уже нет в звонке.",
+    serverDown: "Видеосервер не отвечает. Попробуйте через минуту."
   }
 };
 
@@ -39,8 +58,10 @@ export const apiCommonEn: typeof apiCommonRu = {
   developerRightsRequired: "Developer rights are required.",
   invalidData: "Invalid data.",
   rateLimited: "Too many requests. Wait a moment and try again.",
+  documentRefusal: { title: "The file wasn't downloaded", retry: "Try again", back: "Back" },
   serviceUnavailable: "The service is temporarily unavailable. Try again later.",
   reportsBusy: "The server is busy generating reports. Try again in a minute.",
+  pdfBusy: "The server is busy: too many PDFs are being prepared right now. The file can be downloaded in a minute.",
   migrationMissing: "{what} hasn't been created in PostgreSQL yet. Apply the migration first.",
   studentNotFound: "Student not found.",
   topicNotFound: "Topic not found.",
@@ -58,6 +79,19 @@ export const apiCommonEn: typeof apiCommonRu = {
     forbidden: "Only the lesson's teacher can do this.",
     tooMany: "There is too much on the whiteboard. Clear the page or delete some images.",
     badImage: "A PNG or JPEG image up to 4 MB is required.",
+    tooManyPixels: "The image resolution is too high — up to 60 megapixels is allowed.",
     badPage: "There is no such page on the whiteboard."
+  },
+  lessonCall: {
+    disabled: "Video calls aren't turned on for this lesson.",
+    leaderOnly: "Only the lesson's teacher can do this.",
+    notOpenYet: "The call isn't open yet: students can join 5 minutes before the start, the teacher 30.",
+    closed: "The call is closed: the lesson is over.",
+    unscheduled: "The lesson has no time yet — the call appears once it is scheduled.",
+    full: "There are already 12 people in the call — no seats left.",
+    removed: "The teacher removed this account from the call. Only they can let it back in.",
+    elsewhere: "This account is already in the call on another device.",
+    notInCall: "This student is no longer in the call.",
+    serverDown: "The video server isn't responding. Try again in a minute."
   }
 };

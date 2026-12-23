@@ -885,7 +885,7 @@ describe("studentStudy.saveNumberNote", () => {
     const early = new AbortController();
     early.abort();
     const first = await rejects(mock.api.studentStudy.saveNumberNote(numberId("113"), "черновик", early.signal), "network", 0);
-    assert.equal(first.message, mock.ctx.m().common.errors.network);
+    assert.equal(first.message, mock.ctx.dict().connection.offlineAny);
 
     // Superseded while the request was on its way.
     const late = new AbortController();

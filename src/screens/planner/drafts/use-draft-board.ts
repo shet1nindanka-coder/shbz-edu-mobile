@@ -79,8 +79,7 @@ export function useDraftBoard(planId: string) {
   const [busy, setBusy] = useState<Record<string, DraftParticipantBusy>>({});
   const [issuingAll, setIssuingAll] = useState(false);
 
-  // One countdown per rate-limit bucket: regenerate shares `api:lesson-plan` (10 / 60 s) with creating a
-  // lesson; set saves (60 / 60 s); issue and delete share `api:homework-plan` (30 / 60 s).
+  // One countdown per rate-limit bucket: regenerate (`api:lesson-plan-participant`, 40 / 60 s); set saves (60 / 60 s); issue and delete share `api:homework-plan` (30 / 60 s).
   const planWait = useRetryWait();
   const itemsWait = useRetryWait();
   const draftWait = useRetryWait();

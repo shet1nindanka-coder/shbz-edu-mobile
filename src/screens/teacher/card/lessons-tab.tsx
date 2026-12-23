@@ -24,7 +24,7 @@ import type { LessonItem } from './lessons-logic';
 import { useStudentGone } from './use-student-gone';
 import { useStudentLessons } from './use-student-lessons';
 
-export type LessonsTabProps = { studentId: string; chrome: CardChrome };
+export type LessonsTabProps = { studentId: string; studentName: string; chrome: CardChrome };
 
 const NO_LESSONS: readonly TeacherStudentLesson[] = [];
 
@@ -36,7 +36,7 @@ const NO_LESSONS: readonly TeacherStudentLesson[] = [];
  * A lesson is its title and when it is («24 ноя, 16:00», «Идёт» while it runs); the duration
  * and the status are spoken, not shown (docs/design/glass-over-paper.md §1a).
  */
-export function LessonsTab({ studentId, chrome }: LessonsTabProps) {
+export function LessonsTab({ studentId, studentName, chrome }: LessonsTabProps) {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
@@ -99,7 +99,15 @@ export function LessonsTab({ studentId, chrome }: LessonsTabProps) {
     onAdd: () => setAddFor(lesson.id),
     onAssignFromResults: () => navigation.open({ screen: 'planner.draftNew', lessonId: lesson.id, studentId }),
     // Opened from a student's card, the handout holds this student's set only (90-addendum-2 A.2.6).
-    onDownloadPdf: () => handout.open({ lessonId: lesson.id, createdAt: lesson.createdAt, studentId }),
+    onDownloadPdf: () =>
+      handout.open({
+        lessonId: lesson.id,
+        kind: 'LESSON',
+        date: lesson.startsAt ?? lesson.createdAt,
+        title: lesson.title,
+        studentNames: [studentName],
+        studentId,
+      }),
   });
 
   // Cached lessons stay on screen when a refresh fails (offline): say so instead of replacing them.
@@ -108,7 +116,7 @@ export function LessonsTab({ studentId, chrome }: LessonsTabProps) {
 
   const compose = lessons ? (
     <LessonComposeCard
-      hint={lessons.length === 0 ? t.composeHintEmpty : t.composeHint}
+      hint={t.composeHint}
       onPress={() => navigation.open({ screen: 'planner.lessonNew', studentId })}
       testID="student-lessons-compose"
     />

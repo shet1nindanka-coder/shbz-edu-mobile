@@ -1,6 +1,6 @@
 // The pointer logic of the lesson whiteboard (93-sync-whiteboard §3.8.4 / §3.8.7): a port of the site's
 // `onPointerDown` / `onPointerMove` / `onPointerEnd` / `finishGesture` (`components/lesson-whiteboard.tsx`).
-// Pen, marker, eraser, laser, shapes, text, selection (marquee, move, corner scale), pan and pinch; a stylus
+// Pen, marker, eraser, laser, shapes, selection (marquee, move, corner scale), pan and pinch; a stylus
 // or a mouse always uses the tool, a finger only until a stylus was seen (`touchDraws`, palm rejection).
 // `use-board-gestures.ts` feeds it the touches of one RNGH manual gesture.
 import {
@@ -33,7 +33,7 @@ import { ERASER_RADIUS_PX, LIVE_MOVE_MAX_ITEMS, MOVE_SEND_INTERVAL_MS, boxContai
 import type { BoardPresence } from './board-presence';
 import type { BoardViewStore } from './board-view';
 
-export type BoardTool = 'select' | 'hand' | 'pen' | 'highlighter' | 'eraser' | 'laser' | 'shape' | 'text';
+export type BoardTool = 'select' | 'hand' | 'pen' | 'highlighter' | 'eraser' | 'laser' | 'shape';
 export type BoardPointerType = 'touch' | 'pen' | 'mouse';
 
 /** What the pointer logic reads from the screen at the moment of a touch. */
@@ -51,7 +51,6 @@ export type BoardPointerUi = {
 
 export type BoardPointerHost = {
   setSelectedIds: (ids: string[]) => void;
-  openText: (at: { x: number; y: number }) => void;
   /** The user moved or zoomed the board: following stops. */
   stopFollowing: () => void;
   /** The view changed (followers are told). */
@@ -62,7 +61,6 @@ export type BoardPointerHost = {
 
 const NO_HOST: BoardPointerHost = {
   setSelectedIds: () => undefined,
-  openText: () => undefined,
   stopFollowing: () => undefined,
   viewChanged: () => undefined,
   boundsOf: itemBounds,
@@ -79,8 +77,7 @@ type Gesture =
   | { kind: 'groupScale'; pointerId: number; anchorX: number; anchorY: number; width: number; height: number; before: Selection; moved: boolean; sentAt: number }
   | { kind: 'marquee'; pointerId: number; startX: number; startY: number; endX: number; endY: number; moved: boolean }
   | { kind: 'shape'; pointerId: number; shape: ShapeKind; startX: number; startY: number; points: number[] }
-  | { kind: 'laser'; pointerId: number }
-  | { kind: 'text'; pointerId: number; x: number; y: number };
+  | { kind: 'laser'; pointerId: number };
 
 /** Half of the corner handle's touch target (44 pt). */
 const HANDLE_REACH = 22;
@@ -305,10 +302,6 @@ export class BoardPointer {
       this.gesture = { kind: 'pan', pointerId, startX: x, startY: y, view: { ...this.view } };
       return;
     }
-    if (tool === 'text') {
-      this.gesture = { kind: 'text', pointerId, x: Math.round(world.x), y: Math.round(world.y) };
-      return;
-    }
     if (tool === 'shape') {
       this.gesture = { kind: 'shape', pointerId, shape: ui.shapeKind, startX: world.x, startY: world.y, points: [] };
       return;
@@ -469,10 +462,6 @@ export class BoardPointer {
         straight: true,
         ...(gesture.shape === 'arrow' ? { arrow: true as const } : {}),
       });
-      return;
-    }
-    if (gesture.kind === 'text') {
-      if (!cancelled) this.host.openText({ x: gesture.x, y: gesture.y });
       return;
     }
     if (gesture.kind === 'erase') {

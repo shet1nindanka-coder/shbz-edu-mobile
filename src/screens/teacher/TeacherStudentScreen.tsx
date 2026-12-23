@@ -100,7 +100,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   }
 
   const activeCount = card.data?.activeHomeworksCount ?? 0;
-  const target = { id: student.id, name: student.name };
+  const target = { id: student.id, name: student.name, login: student.email };
 
   const runQueued = () => {
     const action = queued.current;
@@ -218,7 +218,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
       ) : segment === 'assign' ? (
         <AssignTab studentId={studentId} chrome={chrome} />
       ) : (
-        <LessonsTab studentId={studentId} chrome={chrome} />
+        <LessonsTab studentId={studentId} studentName={student.name} chrome={chrome} />
       )}
 
       <StudentMenuSheet

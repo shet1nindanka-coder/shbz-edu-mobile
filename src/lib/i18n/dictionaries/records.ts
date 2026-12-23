@@ -10,6 +10,8 @@ export const auditRu = {
     "auth.logout": "Выход из системы",
     "student.created": "Создан ученик {name}",
     "student.deleted": "Удалён ученик {name} со всеми работами",
+    // {count} — предстоящие индивидуальные занятия, удалённые вместе с учеником.
+    "student.deleted_with_lessons": "Удалён ученик {name} со всеми работами; предстоящих занятий удалено: {count}",
     "student.password_reset": "Сброшен пароль ученика",
     "teacher.password_reset": "Сброшен пароль учителя",
     "account.created": "Создан аккаунт {name} ({role})",
@@ -23,6 +25,18 @@ export const auditRu = {
     "lesson.scheduled": "Время занятия: {startsAt}",
     "lesson.finished_early": "Занятие завершено досрочно",
     "lesson.deleted": "Занятие удалено вместе с наборами и итогами; участников: {count}",
+    // Видеозвонок занятия. {browser} — браузер и система.
+    "lesson.call_failed.camera_denied": "Видеозвонок: нет разрешения на камеру ({browser})",
+    "lesson.call_failed.mic_denied": "Видеозвонок: нет разрешения на микрофон ({browser})",
+    "lesson.call_failed.device_busy": "Видеозвонок: камера или микрофон заняты ({browser})",
+    "lesson.call_failed.device_missing": "Видеозвонок: камера или микрофон не найдены ({browser})",
+    "lesson.call_failed.unsupported": "Видеозвонок: браузер не умеет звонки ({browser})",
+    "lesson.call_failed.network": "Видеозвонок: сеть не пускает ({browser})",
+    "lesson.call_failed.server": "Видеозвонок: видеосервер не ответил ({browser})",
+    "lesson.call_failed.lost": "Видеозвонок: связь пропала и не вернулась ({browser})",
+    "lesson.call_failed.other": "Видеозвонок: неизвестная ошибка ({browser})",
+    "lesson.call_removed": "Ученик удалён из видеозвонка: {name}",
+    "lesson.call_allowed": "Ученика снова пустили в видеозвонок: {name}",
     // Открытые занятия. {startsAt} — ISO-дата, форматируется по языку.
     "lesson.open_created": "Создано открытое занятие: {startsAt}, мест: {capacity}",
     "lesson.lead_taken": "Учитель взял открытое занятие",
@@ -50,6 +64,9 @@ export const auditRu = {
     "developer.ai_ping_failed": "Модель недоступна: {reason}.",
     "developer.ai_ping_timeout": "Модель недоступна: таймаут 20 секунд.",
     "developer.ai_ping_both": "Обе модели отвечают: {model} · {elapsedMs} мс, отсев {shortlistModel} · {shortlistMs} мс.",
+    "developer.ai_ping_all": "Модели отвечают, мс: {models}.",
+    "developer.ai_ping_check_failed":
+      "Основная модель отвечает ({model} · {elapsedMs} мс), модель проверок {checkModel} недоступна: {reason}. Проверки решений не работают.",
     "developer.ai_ping_shortlist_failed":
       "Основная модель отвечает ({model} · {elapsedMs} мс), модель отсева {shortlistModel} недоступна: {reason}. Отсев пойдёт на основной модели.",
     "developer.retention_run": "Автоудаление выполнено: снято ссылок на фото — {photos}, удалено файлов — {files}.",
@@ -98,6 +115,7 @@ export const auditRu = {
     // Входы и пароли.
     "auth.login.blocked": "Вход заблокирован: слишком много попыток для {login}, ещё {minutes} мин",
     "profile.password_changed": "Пароль изменён в профиле",
+    "profile.name_changed": "Имя изменено в профиле: «{from}» → «{to}»",
     "profile.password_change_rejected": "Смена пароля отклонена: неверный текущий пароль",
     // Ученики и звонки. {changes} собирается из speedFrom/speedTo/noteChanged (profileChanges ниже).
     "student_profile.updated": "Подсказки ИИ об ученике {name}: {changes}",
@@ -144,8 +162,8 @@ export const auditRu = {
   },
   aiKinds: {
     homeworkChecks: "проверка ДЗ",
-    lessonChecks: "проверка на уроке",
-    plans: "подбор урока или ДЗ",
+    lessonChecks: "проверка на занятии",
+    plans: "подбор занятия или ДЗ",
     portraits: "резюме об ученике"
   },
   aiRefusals: {
@@ -161,6 +179,7 @@ export const auditEn: typeof auditRu = {
     "auth.logout": "Signed out",
     "student.created": "Student {name} created",
     "student.deleted": "Student {name} deleted with all their work",
+    "student.deleted_with_lessons": "Student {name} deleted with all their work; upcoming lessons deleted: {count}",
     "student.password_reset": "Student's password reset",
     "teacher.password_reset": "Teacher's password reset",
     "account.created": "Account {name} created ({role})",
@@ -172,6 +191,17 @@ export const auditEn: typeof auditRu = {
     "lesson.scheduled": "Lesson time: {startsAt}",
     "lesson.finished_early": "Lesson finished early",
     "lesson.deleted": "Lesson deleted together with its sets and results; participants: {count}",
+    "lesson.call_failed.camera_denied": "Video call: no permission for the camera ({browser})",
+    "lesson.call_failed.mic_denied": "Video call: no permission for the microphone ({browser})",
+    "lesson.call_failed.device_busy": "Video call: the camera or microphone is in use ({browser})",
+    "lesson.call_failed.device_missing": "Video call: no camera or microphone found ({browser})",
+    "lesson.call_failed.unsupported": "Video call: the browser doesn't support calls ({browser})",
+    "lesson.call_failed.network": "Video call: the network blocks it ({browser})",
+    "lesson.call_failed.server": "Video call: the video server didn't respond ({browser})",
+    "lesson.call_failed.lost": "Video call: the connection was lost ({browser})",
+    "lesson.call_failed.other": "Video call: unknown error ({browser})",
+    "lesson.call_removed": "Student removed from the video call: {name}",
+    "lesson.call_allowed": "Student let back into the video call: {name}",
     "lesson.open_created": "Open lesson created: {startsAt}, places: {capacity}",
     "lesson.lead_taken": "A teacher took an open lesson",
     "lesson.lead_released": "A teacher stepped down from an open lesson",
@@ -196,6 +226,9 @@ export const auditEn: typeof auditRu = {
     "developer.ai_ping_failed": "The model is unavailable: {reason}.",
     "developer.ai_ping_timeout": "The model is unavailable: 20-second timeout.",
     "developer.ai_ping_both": "Both models respond: {model} · {elapsedMs} ms, shortlist {shortlistModel} · {shortlistMs} ms.",
+    "developer.ai_ping_all": "Models respond, ms: {models}.",
+    "developer.ai_ping_check_failed":
+      "The main model responds ({model} · {elapsedMs} ms), the check model {checkModel} is unavailable: {reason}. Solution checks don't work.",
     "developer.ai_ping_shortlist_failed":
       "The main model responds ({model} · {elapsedMs} ms), the shortlist model {shortlistModel} is unavailable: {reason}. Shortlisting will use the main model.",
     "developer.retention_run": "Auto-deletion done: photo links removed — {photos}, files deleted — {files}.",
@@ -235,6 +268,7 @@ export const auditEn: typeof auditRu = {
     "open_lesson.join_declined": "{name} was not let into “{title}”",
     "auth.login.blocked": "Sign-in blocked: too many attempts for {login}, {minutes} more min",
     "profile.password_changed": "Password changed in the profile",
+    "profile.name_changed": "Name changed in the profile: “{from}” → “{to}”",
     "profile.password_change_rejected": "Password change rejected: wrong current password",
     "student_profile.updated": "AI hints about {name}: {changes}",
     "parent_call.reached": "Call to the parents of {name}: reached",
@@ -311,15 +345,21 @@ export const notificationsRu = {
     statusesUpdated: "Обновлено статусов: {count}.",
     statusesUnchanged: "Статусы не изменены."
   },
-  // Открытое занятие, на которое ученик был записан, удалено до начала.
+  // Занятие удалено до начала: открытое, на которое ученик был записан, или назначенное ему учителем.
   lessonCancelled: {
     title: "Занятие «{title}» отменено",
-    body: "Оно было назначено на {date}. Запись снята — выбери другое занятие в расписании."
+    body: "Оно было назначено на {date}. Запись снята — выбери другое занятие в расписании.",
+    bodyAssigned: "Оно было назначено на {date}."
   },
   // Ученик попросился на идущее открытое занятие, ведущий решил: пустил или отказал.
+  // Доска занятия закрылась: её PDF можно скачать ещё 7 дней.
+  whiteboardPdf: {
+    title: "Доска занятия «{title}» сохранена",
+    body: "PDF доски можно скачать до {date}: нажми на уведомление или открой занятие в расписании."
+  },
   lessonJoinDecided: {
     titleApproved: "Тебя пустили на занятие «{title}»",
-    bodyApproved: "Задания — на вкладке «Урок».",
+    bodyApproved: "Задания — на вкладке «Занятие».",
     titleDeclined: "На занятие «{title}» пустить не получилось",
     bodyDeclined: "Выбери другое занятие в расписании."
   },
@@ -331,6 +371,10 @@ export const notificationsRu = {
     bodyMoved: "Новое время: {date}."
   },
   parentCall: {
+    // Сводка разработчику: одна на всех учеников.
+    summaryTitleForms: ["Пора позвонить: {n} ученик", "Пора позвонить: {n} ученика", "Пора позвонить: {n} учеников"],
+    summaryDue: "С их родителями не говорили 30 дней и дольше.",
+    summaryOverdue: "Просрочено, 45 дней и дольше без разговора: {n}. Они первые в списке.",
     titleDue: "Пора позвонить родителям",
     titleOverdue: "Звонок родителям просрочен",
     // {ago} — «31 день назад»: с формой по числу, а не «дн.» (QA 09.12.2026).
@@ -387,7 +431,12 @@ export const notificationsEn: typeof notificationsRu = {
   },
   lessonCancelled: {
     title: "The lesson “{title}” was cancelled",
-    body: "It was scheduled for {date}. Your place was removed — pick another lesson in the schedule."
+    body: "It was scheduled for {date}. Your place was removed — pick another lesson in the schedule.",
+    bodyAssigned: "It was scheduled for {date}."
+  },
+  whiteboardPdf: {
+    title: "The whiteboard of “{title}” has been saved",
+    body: "You can download the whiteboard PDF until {date}: tap this notification or open the lesson in the schedule."
   },
   lessonJoinDecided: {
     titleApproved: "You were let into the lesson “{title}”",
@@ -402,6 +451,9 @@ export const notificationsEn: typeof notificationsRu = {
     bodyMoved: "New time: {date}."
   },
   parentCall: {
+    summaryTitleForms: ["Time to call the parents: {n} student", "Time to call the parents: {n} students"],
+    summaryDue: "No talk with their parents for 30 days or more.",
+    summaryOverdue: "Overdue, 45 days or more without a talk: {n}. They are first in the list.",
     titleDue: "Time to call the parents",
     titleOverdue: "Parent call is overdue",
     bodyReached: "{name}: the last call was {ago}.",

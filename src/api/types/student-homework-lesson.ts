@@ -1,10 +1,12 @@
 /**
  * Student homework, photos, AI check and live lesson (owner spec 03, typed by 90-addendum-5 Part A).
- * Source: docs/spec/00-unified-contract.md §1.4.3; changed by 93-sync-student §3.1, 93-sync-whiteboard C1 and 94 §2.2.
+ * Source: docs/spec/00-unified-contract.md §1.4.3; changed by 93-sync-student §3.1, 93-sync-whiteboard C1, 94 §2.2,
+ * 95-sync-student §3.1 and 96 §2.2.
  *
  * Privacy: none of these types carries `errorKind`, `errorNote`, `injectionSuspected`, `injectionNote`,
  * `confidence`, `copySuspected` or the raw provider error — a student never receives them.
  */
+import type { LessonCallView } from "./lesson-calls";
 import type {
   CheckErrorCode,
   DerivedLessonStatus,
@@ -104,8 +106,14 @@ export type HomeworkPhotoBatchDto = { checkId: string; sentAt: IsoDateTime; stat
 /** Student gallery: only batches already sent for a check; `total` = photos in `checked`. */
 export type StudentHomeworkGalleryDto = { checked: HomeworkPhotoBatchDto[]; total: number };
 
-/** `photos` = the created ones (all stored or none). */
-export type UploadHomeworkPhotosResult = { photos: AttachedPhoto[]; photosCount: number };
+/** A bad file does not refuse the others; when every file is refused the call rejects. */
+export type UploadHomeworkPhotosResult = {
+  /** The photos this call attached (not those recognised as already attached by an earlier call). */
+  photos: AttachedPhoto[];
+  photosCount: number;
+  /** Files of the request that were not attached: ready sentences with the file names; [] when all fitted. */
+  rejected: string[];
+};
 export type DeleteHomeworkPhotoResult = { photosCount: number };
 /** `check.status === "PENDING"`, `results: []`. */
 export type StartHomeworkCheckResult = { check: StudentCheckDto };
@@ -134,6 +142,8 @@ export type LessonSubmissionDto = {
   errorCode: CheckErrorCode | null;
   submittedAt: IsoDateTime;
   checkedAt: IsoDateTime | null;
+  /** Accepted without an AI check: a daily limit was over (site `isCheckSkipped`). DONE, verdict UNCERTAIN. */
+  checkSkipped: boolean;
 };
 
 export type LessonItemDto = {
@@ -153,6 +163,11 @@ export type LessonItemDto = {
   closed: boolean;
   /** Required, server-computed: a submission may be sent right now. */
   canSubmit: boolean;
+  /**
+   * Required, server-computed (site `isLessonItemPassed`): closed, or its latest DONE submission was accepted without
+   * an AI check. The extra part opens when every main item is passed.
+   */
+  passed: boolean;
 };
 
 export type ActiveLessonDto = {
@@ -170,6 +185,8 @@ export type ActiveLessonDto = {
   items: LessonItemDto[];
   /** Primary leader if role TEACHER, then co-leaders by join order (site `lessonLeaderNames`). */
   teacherNames: string[];
+  /** The lesson's video call for this viewer; null = calls are not enabled for the lesson (96 R5). */
+  call: LessonCallView | null;
 };
 
 export type UpcomingLessonDto = {
@@ -203,10 +220,10 @@ export type GetLessonResponse = {
 };
 
 export type JoinLessonResult = { joinedAt: IsoDateTime };
-/** `submission.status === "PENDING"`. */
+/** `submission.status` is "PENDING", or "DONE" with `checkSkipped: true`. */
 export type SubmitLessonItemResult = { submission: LessonSubmissionDto };
 
-export type LessonItemStateDto = Pick<LessonItemDto, "id" | "result" | "submission" | "closed" | "canSubmit">;
+export type LessonItemStateDto = Pick<LessonItemDto, "id" | "result" | "submission" | "closed" | "canSubmit" | "passed">;
 
 /** `GET /student/lessons/{lessonId}/state` (poll). Valid in any status; FINISHED ends the live screen. */
 export type LessonStateResponse = {

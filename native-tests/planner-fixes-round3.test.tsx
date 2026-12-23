@@ -137,7 +137,7 @@ describe('screen readers reach the planner cards and hear their signals (#236)',
       expect(number).toMatch(/^\d+\/\d+$/);
       expect(spoken).toContain(`решено ${number.replace('/', ' из ')}`);
       // The state is between the name and the count, whether or not the row draws it.
-      expect(spoken).toMatch(/ещё не в классе|в классе с \d|нет сдач \d|проверяется|проверка не удалась|не распознано|надпись-инструкция|задач: \d|ИИ подбирает|Ошибка/);
+      expect(spoken).toMatch(/ещё не в классе|в классе с \d|\d+ мин без\s*сдач|проверяется|проверка не удалась|не распознано|надпись-инструкция|задач: \d|ИИ подбирает|Ошибка/);
       if (shown.length === 2) silentRows += 1;
       // A drawn caption is spoken as it is, or in the site's fuller words («не вошёл», «№ 010206»).
       else if (shown[1] === 'не вошёл') expect(spoken).toContain('ещё не в классе');

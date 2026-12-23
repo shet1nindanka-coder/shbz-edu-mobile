@@ -137,6 +137,7 @@ describe("content: previewImport", () => {
         "Номер 8 пропущен: пустое условие.",
         "Пропущена запись: это не объект задачи.",
       ],
+      brokenFormulas: [],
     });
     assert.equal(contentSnapshot(mock), before);
 
@@ -163,6 +164,7 @@ describe("content: previewImport", () => {
       sample: LINEAR_FILE_NUMBERS,
       warnings: [],
       issues: [],
+      brokenFormulas: [],
     });
     // The create-only fields are absent in add mode.
     assert.equal("willCreateTopic" in preview || "duplicateTitle" in preview || "fileDescription" in preview, false);
@@ -222,7 +224,7 @@ describe("content: previewImport", () => {
     assert.deepEqual([exact.totalInFile, exact.issues.length, exact.sample.length], [300, 0, 5]);
     const over = await mock.api.content.previewImport({ text: importFile(numbers), target: CREATE });
     assert.equal(over.totalInFile, 300);
-    assert.deepEqual(over.issues, ["За один импорт берём не больше 300 задач — остальные пропущены. Разбейте файл на части."]);
+    assert.deepEqual(over.issues, ["За один импорт берём не больше 300 задач — остальные пропущены. Добавьте их вручную на странице правки темы или импортируйте вторым файлом: он станет отдельной темой."]);
   });
 
   it("requires a target and refuses a deleted topic", async () => {
@@ -251,7 +253,7 @@ describe("content: previewImport", () => {
     await rejects(mock.api.content.previewImport({ text: "x".repeat(2 * MIB - createOverhead), target: CREATE }), "importInvalid", 400);
     await rejects(mock.api.content.previewImport({ text: "x".repeat(2 * MIB - createOverhead + 1), target: CREATE }), "fileTooBig", 413);
     const tooBig = await rejects(mock.api.content.previewImport({ text: "x".repeat(2 * MIB + 1), target: CREATE }), "fileTooBig", 413);
-    assert.equal(tooBig.message, "Файл слишком большой. Разбейте задачник на части по 200–300 задач.");
+    assert.equal(tooBig.message, "Файл слишком большой. Разбейте задачник на файлы по 200–300 задач: каждый станет отдельной темой.");
     // "apply" is two characters shorter than "preview"; a topic target carries its id and the overwrite flag.
     const applyOverhead = JSON.stringify({ mode: "apply", text: "", topicId: "top_linear", overwriteFilled: true }).length;
     await rejects(mock.api.content.applyImport({ text: "x".repeat(2 * MIB - applyOverhead), target: LINEAR, overwriteFilled: true }), "importInvalid", 400);
@@ -268,7 +270,7 @@ describe("content: previewImport", () => {
     mock.setLocale("en");
     assert.equal(
       (await rejects(mock.api.content.previewImport({ text: "x".repeat(2 * MIB + 1), target: CREATE }), "fileTooBig", 413)).message,
-      "The file is too big. Split the problem book into parts of 200–300 problems.",
+      "The file is too big. Split the problem book into files of 200–300 problems: each one will become a separate topic.",
     );
   });
 
@@ -281,7 +283,7 @@ describe("content: previewImport", () => {
     const refused = await rejects(mock.api.content.previewImport({ text: LINEAR_FILE, target: LINEAR }), "rateLimited", 429);
     assert.equal(refused.retryAfterSeconds, 60);
     await rejects(mock.api.content.applyImport({ text: LINEAR_FILE, target: CREATE }), "rateLimited", 429);
-    assert.equal(mock.store.topics.size, 7);
+    assert.equal(mock.store.topics.size, 8);
     mock.clock.advance(60_000);
     await mock.api.content.previewImport({ text: LINEAR_FILE, target: LINEAR });
 
@@ -307,7 +309,7 @@ describe("content: applyImport", () => {
     const topicId = result.topicId!;
 
     const detail = await mock.api.content.getTopic(topicId);
-    assert.deepEqual([detail.topic.title, detail.topic.description, detail.topic.displayOrder], ["Проценты и доли", "Задачи на проценты.\nДве строки.", 8]);
+    assert.deepEqual([detail.topic.title, detail.topic.description, detail.topic.displayOrder], ["Проценты и доли", "Задачи на проценты.\nДве строки.", 9]);
     assert.deepEqual([detail.topic.theoryFile, detail.topic.homeworkFile], [null, null]);
     assert.deepEqual(
       detail.topic.homeworkNumbers.map((number) => [number.number, number.displayOrder, number.conditionLatex, number.answerLatex, number.estimatedMinutes]),
@@ -329,7 +331,7 @@ describe("content: applyImport", () => {
     // Titles are not unique: the same file creates a second topic.
     const again = await mock.api.content.applyImport({ text, target: CREATE });
     assert.notEqual(again.topicId, topicId);
-    assert.equal(mock.store.topics.size, 9);
+    assert.equal(mock.store.topics.size, 10);
   });
 
   it("adds new numbers and fills empty fields, leaving filled ones alone by default", async () => {

@@ -55,20 +55,6 @@ export function countVerdicts(results: readonly { verdict: SolutionVerdict }[]):
   return counts;
 }
 
-/**
- * The site's `shortenRecognizedAnswer`: a long list of answers keeps its first two and its last part, any
- * other long text is cut at 137 characters. The full text stays available to the caller.
- */
-export function shortenRecognizedAnswer(answer: string): string {
-  const parts = answer
-    .split(';')
-    .map((part) => part.trim())
-    .filter(Boolean);
-  if (parts.length >= 5 && answer.length > 80) return `${parts[0]}; ${parts[1]}; …; ${parts[parts.length - 1]}`;
-  if (answer.length > 140) return `${answer.slice(0, 137).trimEnd()}…`;
-  return answer;
-}
-
 /** The answer line of a result row, or null when there is nothing to show (UNCERTAIN, empty answer). */
 export function recognizedAnswerOf(result: Pick<StudentCheckResultDto, 'verdict' | 'recognizedAnswer'>): string | null {
   if (result.verdict === 'UNCERTAIN') return null;

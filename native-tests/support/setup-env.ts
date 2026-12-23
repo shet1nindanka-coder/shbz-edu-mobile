@@ -11,7 +11,7 @@ import '@shopify/flash-list/jestSetup';
 process.env.RNTL_SKIP_AUTO_CLEANUP = 'true';
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-import { expoNativeModuleFakes, turboModuleFakes } from './fakes';
+import { device, expoNativeModuleFakes, turboModuleFakes } from './fakes';
 
 // The mocks the two packages ship (the same pair expo-router's testing library installs). Reanimated's
 // mock renders `Animated.View` as a plain `View` and runs `useAnimatedStyle` callbacks synchronously, so
@@ -60,6 +60,20 @@ type UnimoduleProxy = { exportedMethods: Record<string, { name: string }[]>; mod
 const expoGlobal = (globalThis as unknown as { expo: ExpoGlobal }).expo;
 const proxy = nativeModules.NativeUnimoduleProxy as UnimoduleProxy;
 const deviceAnswers = expoNativeModuleFakes();
+// expo-camera: the permission is the device's one camera permission (the photo picker asks for the same). The package's
+// own `CameraView` runs over a host view that shows nothing: a test tells it what the camera did with
+// `fireEvent(view, 'cameraReady')` / `'mountError'`. No microphone: the app never asks for it.
+const cameraPermission = async () => {
+  const granted = device().picker.cameraPermission;
+  return { status: granted ? 'granted' : 'denied', granted, canAskAgain: true, expires: 'never' };
+};
+deviceAnswers.ExpoCamera = {
+  isModernBarcodeScannerAvailable: false,
+  isDocumentScannerAvailable: false,
+  toggleRecordingAsyncAvailable: false,
+  getCameraPermissionsAsync: cameraPermission,
+  requestCameraPermissionsAsync: cameraPermission,
+};
 const expoModules = (expoGlobal.modules ??= {});
 for (const name of new Set([...Object.keys(proxy.exportedMethods), ...Object.keys(deviceAnswers)])) {
   const module: Record<string, unknown> = { ...(proxy.modulesConstants[name] ?? {}) };

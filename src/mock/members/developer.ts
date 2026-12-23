@@ -34,6 +34,7 @@ import { auditNamesLabel } from "@/domain/audit-target";
 import { auditActorNameFor, auditSummaryFor, renderAuditText, type AuditText } from "@/domain/audit-text";
 import { JOURNAL_EXPORT_MAX_ROWS, buildJournalCsv, buildJournalJson, journalExportFileName, plannerMetaOf, type JournalExportRow } from "@/domain/journal-export";
 import { journalWhere, nextJournalShow, parseJournalFilters, parseJournalShow, type JournalFilters } from "@/domain/journal-query";
+import { LESSON_CALLS_MODES, parseIdList } from "@/domain/lesson-call";
 import { deriveLessonStatus } from "@/domain/lesson-status";
 import { formatInZone } from "@/domain/dates";
 import { format } from "@/lib/i18n";
@@ -77,11 +78,13 @@ type SettingRule =
   | { kind: "int"; min: number; max: number }
   | { kind: "float"; min: number; max: number }
   | { kind: "text"; maxLength: number }
-  | { kind: "effort" };
+  | { kind: "effort" }
+  | { kind: "callsMode" }
+  | { kind: "idList" };
 
 const int = (min: number, max: number): SettingRule => ({ kind: "int", min, max });
 
-/** The 25 keys with the site's ranges (`applySettingRows`). */
+/** The 29 keys with the site's ranges (`applySettingRows`). */
 const SETTING_RULES: { [K in keyof SiteSettings]: SettingRule } = {
   aiEnabled: { kind: "bool" },
   aiModel: { kind: "text", maxLength: 100 },
@@ -108,6 +111,10 @@ const SETTING_RULES: { [K in keyof SiteSettings]: SettingRule } = {
   lessonIdleWarnMinutes: int(1, 120),
   lessonIdleAlertMinutes: int(1, 240),
   loginHelpContact: { kind: "text", maxLength: 200 },
+  aiCheckModel: { kind: "text", maxLength: 100 },
+  aiCheckReasoningEffort: { kind: "effort" },
+  lessonCallsMode: { kind: "callsMode" },
+  lessonCallTeacherIds: { kind: "idList" },
 };
 
 const SETTING_KEYS = Object.keys(SETTING_RULES) as (keyof SiteSettings)[];
@@ -138,6 +145,10 @@ function parseSetting(rule: SettingRule, raw: unknown, fallback: SiteSettings[ke
       return typeof raw === "string" ? raw.trim().slice(0, rule.maxLength) : "";
     case "effort":
       return typeof raw === "string" && (REASONING_EFFORTS as readonly string[]).includes(raw) ? (raw as ReasoningEffort) : fallback;
+    case "callsMode":
+      return LESSON_CALLS_MODES.find((mode) => mode === raw) ?? fallback;
+    case "idList":
+      return typeof raw === "string" ? parseIdList(raw).join(",") : "";
   }
 }
 
@@ -151,7 +162,7 @@ export function applySettingsPatch(current: SiteSettings, defaults: SiteSettings
   const next: Record<string, unknown> = { ...current };
   for (const key of SETTING_KEYS) {
     const raw = input[key];
-    // SPEC-GAP: the site's form always posts all 25 fields; the mobile body is `Partial<SiteSettings>`
+    // SPEC-GAP: the site's form always posts all 29 fields; the mobile body is `Partial<SiteSettings>`
     // (00 §2.12), so a key that is absent keeps its stored value instead of being reset.
     if (raw === undefined) continue;
     next[key] = parseSetting(SETTING_RULES[key], raw, defaults[key]);
@@ -372,8 +383,10 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
   };
 
   const resetAiBudget = (developer: Developer): PanelActionResult => {
-    // All four daily budgets (`resetAiBudgets`); the per-student hourly buckets stay as they were.
+    // All four daily budgets and every personal daily share (`resetAiBudgets`): whoever ran out of his own would wait
+    // till morning otherwise. The per-student hourly buckets stay as they were.
     for (const scope of AI_BUDGET_SCOPES) ctx.limits.reset(scope, AI_BUDGET_IDENTIFIER);
+    ctx.limits.resetPersonalShares();
     return auditReturn(developer, "developer.ai_budget_reset", true, { key: "developer.ai_budgets_reset" });
   };
 
@@ -392,11 +405,9 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
         store.rowScripts.delete(check.id);
       }
       const staleSubmissions = store.submissions.filter((submission) => inFlight(submission.status) && submission.submittedAt < threshold);
-      for (const submission of staleSubmissions) {
-        store.submissions.update(submission.id, { status: "FAILED", activeSlot: null, error: UNFROZEN_CHECK_ERROR, checkedAt });
-        ctx.jobs.cancel(submission.id);
-        store.rowScripts.delete(submission.id);
-      }
+      // Through the one way to FAILED (96 R13): a resubmission after «не решил» goes back to the teacher, and a
+      // solution that never reached the model gives its AI slots back.
+      for (const submission of staleSubmissions) ctx.submissions.failSubmission(submission.id, UNFROZEN_CHECK_ERROR);
       return { homework: staleChecks.length, lesson: staleSubmissions.length };
     });
     const count = homework + lesson;
@@ -603,7 +614,13 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
         stats: panelStats(),
         settings: { ...ctx.settings() },
         // Recipients of the broadcast tab: every student, by name.
-        students: q.allStudents().map((student) => ({ id: student.id, name: student.name })),
+        students: q.allStudents().map((student) => ({ id: student.id, name: student.name, login: student.email })),
+        teachers: store.users
+          .by("role", "TEACHER")
+          .sort((left, right) => left.name.localeCompare(right.name, "ru"))
+          .map((teacher) => ({ id: teacher.id, name: teacher.name })),
+        // The video server of the site's environment; in the mock a switch of the Demo data screen (96 R9).
+        callsConfigured: store.controls.videoServer !== "off",
         aiBudgets: aiBudgets(),
       };
     },
@@ -613,7 +630,7 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
       // "The default of the key" is the env default on the site; the mock's environment is the seeded defaults.
       const before = { ...ctx.settings() };
       const next = applySettingsPatch(before, defaultSiteSettings(), values);
-      // Saving always writes all 25 keys. `500 saveFailed` (a missing `SiteSetting` table) cannot happen here.
+      // Saving always writes all 29 keys. `500 saveFailed` (a missing `SiteSetting` table) cannot happen here.
       store.patchSettings(next);
       // The journal row says what changed («aiModel: a → b»); the developer gets the panel's usual answer.
       const changes = diffSiteSettings<Record<string, unknown>>({ ...before }, { ...next });

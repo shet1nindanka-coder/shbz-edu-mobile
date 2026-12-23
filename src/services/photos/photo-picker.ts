@@ -9,9 +9,9 @@ import * as ImagePicker from 'expo-image-picker';
 import { Platform } from 'react-native';
 
 import type { PhotoUpload } from '@/api/types';
-import { MAX_UPLOAD_SIZE_BYTES, UploadValidationError, validateUploadMetadata } from '@/domain/upload-validation';
-import { getDictionary } from '@/i18n/get-dictionary';
+import { UploadValidationError, validateUploadMetadata } from '@/domain/upload-validation';
 import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n/locale';
+import { withBorrowedCamera } from '@/services/camera';
 
 import { encodeOnWhite } from './encode-on-white';
 import { getLocalFileSize } from './file-size';
@@ -24,7 +24,7 @@ import {
   resolvePhotoEncoding,
   type PhotoEncoding,
 } from './photo-rules';
-import type { PickOptions, PickResult } from './pick-result';
+import { preparedPick, type PickOptions, type PickResult } from './pick-result';
 
 export type PickFromLibraryOptions = PickOptions & {
   /** Allow choosing several photos at once. Default false. */
@@ -72,21 +72,27 @@ async function normalisePhoto(
   }
 }
 
+/**
+ * Every picked photo as an upload, or the reason there is none. The size of the whole batch is not judged here:
+ * a homework sends more than 15 MB as several requests, a lesson checks its one request itself
+ * (95-sync-student §2.2 item 4).
+ */
 async function preparePhotos(
   assets: ImagePicker.ImagePickerAsset[],
   locale: Locale,
   encoding: PhotoEncoding,
 ): Promise<PickResult<PhotoUpload>> {
   const stamp = Date.now();
-  let photos: PhotoUpload[];
-  try {
-    photos = [];
-    // One at a time: decoding several 12 MP bitmaps in parallel is how a phone runs out of memory.
-    for (let index = 0; index < assets.length; index += 1) {
-      photos.push(await normalisePhoto(assets[index], stamp, index, encoding));
+  const photos: PhotoUpload[] = [];
+  const unreadable: string[] = [];
+  // One at a time: decoding several 12 MP bitmaps in parallel is how a phone runs out of memory.
+  for (let index = 0; index < assets.length; index += 1) {
+    const asset = assets[index];
+    try {
+      photos.push(await normalisePhoto(asset, stamp, index, encoding));
+    } catch {
+      unreadable.push(asset.fileName?.trim() || normalisedPhotoName(asset.fileName, stamp, index));
     }
-  } catch {
-    return { status: 'failed' };
   }
 
   try {
@@ -95,16 +101,13 @@ async function preparePhotos(
     if (error instanceof UploadValidationError) return { status: 'invalid', message: error.message };
     return { status: 'failed' };
   }
-  // The request cap counts the whole batch, not each file.
-  if (photos.reduce((sum, photo) => sum + photo.size, 0) > MAX_UPLOAD_SIZE_BYTES) {
-    return { status: 'invalid', message: getDictionary(locale).apiStudent.upload.photosTooLarge };
-  }
-  return { status: 'picked', files: photos };
+  return preparedPick(photos, unreadable, locale);
 }
 
 /**
  * Opens the camera for one photo. Asks for the camera permission first; a refusal is `denied` (show the
- * rationale `m.common.photos.cameraPermissionTitle` / `cameraPermissionBody`).
+ * rationale `m.common.photos.cameraPermissionTitle` / `cameraPermissionBody`). A running lesson call lends the
+ * camera and gets it back (`@/services/camera`).
  */
 export async function pickFromCamera(options: PickOptions = {}): Promise<PickResult<PhotoUpload>> {
   const locale = options.locale ?? DEFAULT_LOCALE;
@@ -117,16 +120,19 @@ export async function pickFromCamera(options: PickOptions = {}): Promise<PickRes
     return { status: 'unavailable' };
   }
 
-  let result: ImagePicker.ImagePickerResult;
-  try {
-    result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1, exif: false });
-  } catch {
-    // No camera hardware (simulator, some tablets) or the system refused to start it.
-    return { status: 'unavailable' };
-  }
-  const resolvedAt = Date.now();
-  if (result.canceled) return afterPickerExit<PickResult<PhotoUpload>>(resolvedAt, { status: 'cancelled' });
-  return afterPickerExit(resolvedAt, await preparePhotos(result.assets.slice(0, 1), locale, resolvePhotoEncoding(options)));
+  // A lesson call may be showing the notebook with the same camera: it steps aside until the photo is taken.
+  return withBorrowedCamera(async () => {
+    let result: ImagePicker.ImagePickerResult;
+    try {
+      result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1, exif: false });
+    } catch {
+      // No camera hardware (simulator, some tablets) or the system refused to start it.
+      return { status: 'unavailable' };
+    }
+    const resolvedAt = Date.now();
+    if (result.canceled) return afterPickerExit<PickResult<PhotoUpload>>(resolvedAt, { status: 'cancelled' });
+    return afterPickerExit(resolvedAt, await preparePhotos(result.assets.slice(0, 1), locale, resolvePhotoEncoding(options)));
+  });
 }
 
 /**

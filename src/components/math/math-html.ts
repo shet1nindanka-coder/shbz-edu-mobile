@@ -1,10 +1,12 @@
 // AST → HTML (docs/spec/09-data-i18n-math.md §4.3 step 3). KaTeX runs in the JS thread — it needs no DOM
 // — and produces exactly the markup the site gets from react-katex; this module adds the wrappers of
-// `LatexAnswerPreview` (paragraphs, item rows, scrollable display boxes) and the site's error markup.
+// `LatexAnswerPreview` (paragraphs, item rows, scrollable display boxes) and the source chip of a formula
+// KaTeX cannot read.
 // Pure: no React, no React Native. The matching CSS is in `math-styles.ts`.
 import katex from 'katex';
 
-import { splitBoardText } from '@/domain/whiteboard-text';
+import { splitInlineLatex } from '@/domain/latex-inline';
+import { withMark } from '@/domain/latex-line-items';
 
 import { LruCache } from './lru-cache';
 import { MATH_BLOCK_GAP, MATH_ITEM_GAP_Y, MATH_ITEM_PADDING_Y, MATH_NODE_GAP } from './math-metrics';
@@ -18,41 +20,58 @@ const HTML_ESCAPES: Record<string, string> = {
   "'": '&#39;',
 };
 
+// `throwOnError: true` matches react-katex with a `renderError` callback; `trust` stays off (the TeX is
+// user-authored). `output: "html"` drops the MathML half, which only serves screen readers — the raw TeX is
+// the accessibility label instead. `strict: "ignore"` renders the same markup as the default "warn" without
+// flooding the console.
+const KATEX_OPTIONS = {
+  inline: { displayMode: false, throwOnError: true, output: 'html', strict: 'ignore' },
+  display: { displayMode: true, throwOnError: true, output: 'html', strict: 'ignore' },
+} as const;
+
 /** Every text node is user-authored: escape it before it reaches `innerHTML`. */
 export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (char) => HTML_ESCAPES[char] ?? char);
 }
 
-function errorName(error: unknown): string {
-  return error instanceof Error && error.name ? error.name : 'Error';
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-/**
- * One formula → KaTeX HTML, or the site's error markup when the TeX is invalid: an inline chip with
- * only the error name, a display block with "name: message". `throwOnError: true` matches react-katex
- * with a `renderError` callback; `trust` stays off (the TeX is user-authored). `output: "html"` drops
- * the MathML half, which only serves screen readers — the raw TeX is the accessibility label instead.
- * `strict: "ignore"` renders the same markup as the default "warn" without flooding the console.
- */
-export function renderTex(tex: string, displayMode: boolean): string {
+/** One formula → KaTeX HTML, or null when KaTeX cannot read it. */
+function typeset(tex: string, displayMode: boolean): string | null {
   try {
-    return katex.renderToString(tex, { displayMode, throwOnError: true, output: 'html', strict: 'ignore' });
-  } catch (error) {
+    return katex.renderToString(tex, KATEX_OPTIONS[displayMode ? 'display' : 'inline']);
+  } catch {
     // The site lets anything but ParseError / TypeError reach its error boundary; one broken formula
-    // must not take a whole phone screen down, so every failure becomes the error markup here.
-    if (displayMode) {
-      return `<code class="mc-error mc-error-block">${escapeHtml(`${errorName(error)}: ${errorMessage(error)}`)}</code>`;
-    }
-    return `<code class="mc-error">${escapeHtml(errorName(error))}</code>`;
+    // must not take a whole phone screen down, so every failure counts as an unreadable formula here.
+    return null;
   }
 }
 
+/** Whether KaTeX can read the formula — the question `renderTex` answers with a picture or with its source. */
+export function isReadableTex(tex: string, displayMode: boolean): boolean {
+  return typeset(tex, displayMode) !== null;
+}
+
+/**
+ * One formula → KaTeX HTML, or — when the TeX is invalid — its source text in a neutral chip (a block for a
+ * display formula): «Найдите \frac{1}{ при x = 2» can still be read, «ParseError» could not (site 22.12.2026,
+ * 95-sync-shell §2.13). `source` is what was written, when `tex` carries something of ours (`\displaystyle`).
+ */
+export function renderTex(tex: string, displayMode: boolean, source: string = tex): string {
+  return (
+    typeset(tex, displayMode) ?? `<code class="mc-error${displayMode ? ' mc-error-block' : ''}">${escapeHtml(source)}</code>`
+  );
+}
+
+/**
+ * An inline formula with the punctuation mark that follows it typeset inside, so a line never starts with
+ * the comma. A formula that cannot be read with its mark is shown alone and the mark follows as text.
+ */
+function renderMarkedTex(tex: string, mark: string): string {
+  if (!mark) return renderTex(tex, false);
+  return typeset(withMark(tex, mark), false) ?? `${renderTex(tex, false)}${escapeHtml(mark)}`;
+}
+
 function renderInline(inline: MathInline[]): string {
-  return inline.map((part) => (part.type === 'math' ? renderTex(part.tex, false) : escapeHtml(part.text))).join('');
+  return inline.map((part) => (part.type === 'math' ? renderMarkedTex(part.tex, part.mark) : escapeHtml(part.text))).join('');
 }
 
 function renderNode(node: MathNode): string {
@@ -65,7 +84,7 @@ function renderNode(node: MathNode): string {
         .join('')}</div>`;
     case 'displayItems':
       return `<div class="mc-row mc-row-math">${node.items
-        .map((item) => `<span class="mc-item">${renderTex(`\\displaystyle ${item}`, false)}</span>`)
+        .map((item) => `<span class="mc-item">${renderTex(`\\displaystyle ${item}`, false, item)}</span>`)
         .join('')}</div>`;
     case 'displayMath':
       return `<div class="mc-display">${renderTex(node.tex, true)}</div>`;
@@ -106,7 +125,7 @@ export function buildMathDocument(value: string): MathDocument {
 export function estimateMathHeight(blocks: MathBlock[], width: number, lineHeight: number): number {
   const charsPerLine = Math.max(12, Math.floor(width / 8));
   const inlineLength = (inline: MathInline[]) =>
-    inline.reduce((sum, part) => sum + (part.type === 'text' ? part.text.length : Math.ceil(part.tex.length * 0.6)), 0);
+    inline.reduce((sum, part) => sum + (part.type === 'text' ? part.text.length : Math.ceil(part.tex.length * 0.6) + part.mark.length), 0);
   let height = 0;
   blocks.forEach((block, blockIndex) => {
     if (blockIndex > 0) height += MATH_BLOCK_GAP;
@@ -133,60 +152,40 @@ export function estimateMathHeight(blocks: MathBlock[], width: number, lineHeigh
   return height;
 }
 
-// ── Board text mode (93-sync-whiteboard §3.4 / §3.8.8; the site's `WhiteboardRichText`) ──
-//
-// A text on the lesson board is not a statement: its line breaks stay as written (`white-space: pre-wrap`),
-// `$$…$$` is cut out first and stands as a display block, `$…$` sits inside its line, and a formula KaTeX
-// cannot parse is shown as the source that was typed (with its dollars) in the danger colour, so the typo is
-// visible — not as «ParseError». The whole text is ONE document (one WebView on a phone).
+// ── Texts of the AI: one run of prose with formulas inside (95-sync-shell §2.13; the site's `LatexInlineText`) ──
 
-/** One board formula → KaTeX HTML, or its typed source as the error chip. */
-function renderBoardTex(tex: string, displayMode: boolean, source: string): string {
-  try {
-    return katex.renderToString(tex, { displayMode, throwOnError: true, output: 'html', strict: 'ignore' });
-  } catch {
-    return `<code class="mc-error">${escapeHtml(source)}</code>`;
-  }
-}
-
-/** A board text → the inner HTML of a `.shbz-math` root (`splitBoardText` segments in reading order). */
-export function renderBoardTextHtml(text: string): string {
-  const parts = splitBoardText(text).map((segment) => {
-    switch (segment.kind) {
-      case 'text':
-        return `<span class="mc-board-text">${escapeHtml(segment.text)}</span>`;
-      case 'inline':
-        return renderBoardTex(segment.latex, false, `$${segment.latex}$`);
-      case 'block':
-        return `<div class="mc-board-block">${renderBoardTex(segment.latex, true, `$$${segment.latex}$$`)}</div>`;
-    }
-  });
-  return `<div class="mc-board">${parts.join('')}</div>`;
-}
-
-export type BoardTextDocument = {
-  /** False → no formula: render with native text (`boardTextHasMath`), `html` is empty. */
+export type InlineLatexDocument = {
+  /** False → no formula: render with native text, `html` is empty. */
   hasMath: boolean;
   html: string;
-  /** Lines of the layout before measuring: written lines, a display formula counting as two. */
-  estimatedLines: number;
 };
 
-const boardDocuments = new LruCache<string, BoardTextDocument>(200);
+const inlineDocuments = new LruCache<string, InlineLatexDocument>(200);
 
-/** A board text → its HTML when it has a formula. Memoised by text. */
-export function buildBoardTextDocument(text: string): BoardTextDocument {
-  const cached = boardDocuments.get(text);
+/** «Распознано: $\frac{3}{4}$» → the inner HTML of a `.shbz-math` root when there is a formula. Memoised by text. */
+export function buildInlineLatexDocument(value: string): InlineLatexDocument {
+  const cached = inlineDocuments.get(value);
   if (cached) return cached;
-  const segments = splitBoardText(text);
-  const hasMath = segments.some((segment) => segment.kind !== 'text');
-  const breaks = text.split('\n').length - 1;
-  const blocks = segments.filter((segment) => segment.kind === 'block').length;
-  const document: BoardTextDocument = {
-    hasMath,
-    html: hasMath ? renderBoardTextHtml(text) : '',
-    estimatedLines: Math.max(1, breaks + 1 + blocks),
+  const segments = splitInlineLatex(value);
+  const math = segments.some((segment) => segment.type === 'math');
+  const document: InlineLatexDocument = {
+    hasMath: math,
+    html: math
+      ? `<p class="mc-p mc-inline">${segments
+          .map((segment) => (segment.type === 'math' ? renderTex(segment.value, false) : escapeHtml(segment.value)))
+          .join('')}</p>`
+      : '',
   };
-  boardDocuments.set(text, document);
+  inlineDocuments.set(value, document);
   return document;
+}
+
+/** Rough height of such a text before it has been measured, at `lineHeight` and about `charWidth` per character. */
+export function estimateInlineLatexHeight(value: string, width: number, charWidth: number, lineHeight: number): number {
+  const charsPerLine = Math.max(12, Math.floor(width / charWidth));
+  const length = splitInlineLatex(value).reduce(
+    (sum, segment) => sum + (segment.type === 'text' ? segment.value.length : Math.ceil(segment.value.length * 0.6)),
+    0,
+  );
+  return lineHeight * Math.max(1, Math.ceil(length / charsPerLine));
 }

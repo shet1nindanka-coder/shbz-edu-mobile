@@ -3,12 +3,11 @@
 // depends on the theme or the OS font scale is a CSS variable set on the `.shbz-math` root:
 //
 //   --mc-text         text colour            (site: --theme-text-default)
-//   --mc-danger-soft  error chip background  (site: --theme-danger-soft)
-//   --mc-danger-text  error chip text        (site: --theme-danger-text)
+//   --mc-soft         fill of the chip with the source of a formula KaTeX cannot read (site: --shbz-tab-hover)
 //   --mc-font-family  prose font
 //   --mc-font-size    14px × font scale
 //   --mc-scale        font scale, multiplies the gaps (the site sizes them in rem)
-//   --mc-line-height  line height (unset: the statement's 28 / 15; a board text: 1.4, the site's `.wb-text`)
+//   --mc-line-height  line height (unset: the statement's 28 / 15; a board card 1.5; an AI text its variant's)
 //
 // Rules are scoped under `.shbz-math`: on web they are injected into the app's own document.
 import {
@@ -36,21 +35,17 @@ export const MATH_CONTENT_CSS = `
 .shbz-math .mc-row-math{align-items:center}
 .shbz-math .mc-item{display:inline-block;max-width:100%;padding:${scaled(MATH_ITEM_PADDING_Y)} 0}
 .shbz-math .mc-display{min-width:0;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
-.shbz-math .mc-error{border-radius:8px;padding:2px 4px;background:var(--mc-danger-soft);color:var(--mc-danger-text);font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:1em}
-.shbz-math .mc-error-block{display:block;padding:8px 12px;white-space:pre-wrap}
+.shbz-math .mc-error{border-radius:8px;padding:2px 4px;background:var(--mc-soft);color:inherit;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:1em;white-space:pre-wrap;overflow-wrap:break-word}
+.shbz-math .mc-error-block{display:block;padding:8px 12px}
+.shbz-math .mc-inline{white-space:pre-line}
 .shbz-math .katex{white-space:normal}
 .shbz-math .katex .base{white-space:nowrap}
 .shbz-math .katex-display>.katex{white-space:normal;text-align:left}
-.shbz-math .mc-board{white-space:pre-wrap}
-.shbz-math .mc-board .katex-display{margin:0.25em 0}
-.shbz-math .mc-board-block{min-width:0;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;white-space:normal}
-.shbz-math .mc-board .mc-error{border-radius:4px;padding:0 4px;font-family:inherit;white-space:pre-wrap}
 `.trim();
 
 export type MathCssVars = {
   '--mc-text': string;
-  '--mc-danger-soft': string;
-  '--mc-danger-text': string;
+  '--mc-soft': string;
   '--mc-font-family': string;
   '--mc-font-size': string;
   '--mc-scale': string;
@@ -58,8 +53,7 @@ export type MathCssVars = {
 
 export function buildMathCssVars(input: {
   text: string;
-  dangerSoft: string;
-  dangerText: string;
+  soft: string;
   fontFamily: string;
   fontScale: number;
 }): MathCssVars {
@@ -67,8 +61,7 @@ export function buildMathCssVars(input: {
   const scale = Math.round(input.fontScale * 100) / 100;
   return {
     '--mc-text': input.text,
-    '--mc-danger-soft': input.dangerSoft,
-    '--mc-danger-text': input.dangerText,
+    '--mc-soft': input.soft,
     '--mc-font-family': input.fontFamily,
     '--mc-font-size': `${Math.round(MATH_FONT_SIZE * scale * 100) / 100}px`,
     '--mc-scale': String(scale),

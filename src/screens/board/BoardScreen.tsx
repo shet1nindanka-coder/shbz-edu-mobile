@@ -6,6 +6,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { errorText, isApiError, useApi, type BoardView } from '@/api';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
@@ -15,7 +16,7 @@ import { format, useI18n } from '@/i18n';
 import { useHintsEnabled } from '@/providers';
 import { DetailAppBar } from '@/screens/shell';
 import { makeStyles, useTheme } from '@/theme';
-import { EmptyState, ErrorState, Screen, Skeleton, useWindowInsets } from '@/ui';
+import { EmptyState, ErrorState, Screen, Skeleton } from '@/ui';
 
 import { BOARD_SHEET, BOARD_SKELETON } from './board-palette';
 import { BoardRoom } from './board-room';
@@ -48,7 +49,7 @@ const useStyles = makeStyles(() => ({
 function LoadingSheet() {
   const styles = useStyles();
   const theme = useTheme();
-  const insets = useWindowInsets();
+  const insets = useSafeAreaInsets();
   const gap = theme.tablet ? theme.space.md : theme.space.xs;
   const height = theme.sizes.control.md + theme.space.xs;
   return (

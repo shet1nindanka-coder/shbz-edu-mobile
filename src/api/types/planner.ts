@@ -1,7 +1,8 @@
 /**
  * Planner: lessons, live board, homework drafts, open lessons and the schedule (owner spec 05).
  * Source: docs/spec/00-unified-contract.md §1.4.6 as changed by 91-sync-lessons.md §3.1, 92-sync-contract.md,
- * 93-sync-lessons.md §3.1 and 94 §2.2 (+ `ComposeBoardTopic`, declared once here and used by 04).
+ * 93-sync-lessons.md §3.1, 94 §2.2, 95-sync-lessons.md §3.1 and 96 §2.2 (+ `ComposeBoardTopic`, declared once here and
+ * used by 04).
  * Every lesson `title` below is the display title, rendered by the server in the session locale and the device
  * zone (94 R1); no DTO carries `autoTitle` / `subject`. The schedule row `ScheduleLessonDto` lives in
  * `student-study.ts` (one shape for both roles, 92 R9).
@@ -9,6 +10,7 @@
  * A homework draft is addressed as `{planId}`, never `{lessonId}`. Stored `planParams` and the number bank
  * never travel inside a board payload (the bank is `GET /teacher/number-bank`).
  */
+import type { LessonCallView } from "./lesson-calls";
 import type {
   AssignmentReason,
   AttendanceStatus,
@@ -21,6 +23,7 @@ import type {
   SolutionCheckStatus,
   SolutionVerdict,
 } from "./primitives";
+import type { ScheduleLessonDto } from "./student-study";
 
 // ───────────────────────────── lessons: list and creation ─────────────────────────────
 
@@ -64,6 +67,19 @@ export type LessonListItem = {
   canDelete: boolean;
 };
 
+/** Portions of the list (`parseLessonListShow`): each 30…300. `past` absent = folded: past lessons are not read. */
+export type LessonListQuery = { upcoming?: number; past?: number };
+
+/** `GET /teacher/lessons?upcoming=&past=`. */
+export type LessonListResponse = {
+  serverNow: IsoDateTime;
+  /** Untimed (not finished) and today's in full, then the nearest `upcoming`, then the newest `past`. */
+  lessons: LessonListItem[];
+  /** Lessons from tomorrow on / before today (an untimed finished one counts as past). Days — the viewer's zone. */
+  upcomingTotal: number;
+  pastTotal: number;
+};
+
 /** Query of the student chooser of `planner.lessonNew` (no params). */
 export type LessonTargetQuery = { scope?: "favorites" | "all"; q?: string; show?: number };
 
@@ -74,11 +90,13 @@ export type LessonTargetChooser = {
   counts: { favorites: number; all: number };
   /** Found with the query (before slicing). */
   total: number;
-  students: { id: string; name: string; favorite: boolean }[];
+  /** `login`: only when another student of the shown list has the same full name; null otherwise. */
+  students: { id: string; name: string; login: string | null; favorite: boolean }[];
   nextShow: number | null;
 };
 
-export type LessonFormMember = { id: string; name: string; speed: number | null };
+/** `login`: only when another student of the platform has the same full name; null otherwise. */
+export type LessonFormMember = { id: string; name: string; login: string | null; speed: number | null };
 export type TopicOption = { id: string; title: string };
 
 /**
@@ -127,7 +145,7 @@ export type CreateLessonInput = {
   title?: string;
   /** 15..240, default 60 */
   durationMinutes?: number;
-  /** Required (`400 startsAtRequired` when absent, owner 09.12.2026); a past instant is blocked by the form only. */
+  /** Required (`400 startsAtRequired` when absent, owner 09.12.2026); a past instant → `400 startsAtInPast` (owner 18.12.2026). */
   startsAt: IsoDateTime;
   /** Legacy; the app never sends it (the topic is written in `teacherNote`). */
   topicIds?: string[];
@@ -137,7 +155,7 @@ export type CreateLessonInput = {
   speeds?: Record<string, number | null>;
   /** Manual composition: no AI plan is requested (`plan: "skipped"`). */
   skipPlan?: boolean;
-  /** Manual composition: `homeworkNumberId`s of the set; deduplicated, the first 40 kept. */
+  /** Manual composition: `homeworkNumberId`s of the set, deduplicated; more than 40 → `400 tooManyNumbers`, nothing is cut. */
   numberIds?: string[];
 };
 
@@ -160,6 +178,8 @@ export type LessonBoardSubmission = {
   aiComment: string | null;
   confidence: number | null;
   errorNote: string | null;
+  /** Accepted without an AI check: the day's limit was over (`isCheckSkipped`). It waits for the teacher. */
+  checkSkipped: boolean;
 };
 
 export type LessonBoardItem = {
@@ -172,8 +192,12 @@ export type LessonBoardItem = {
   comment: string | null;
   isExtra: boolean;
   result: LessonItemResult | null;
+  /** When the number joined the set: before it there was nothing to hand in. */
+  createdAt: IsoDateTime;
+  /** When the result was set; null — no result, «не успел», or unknown. */
+  markedAt: IsoDateTime | null;
   topicTitle: string;
-  /** The student's current traffic light for this number. */
+  /** The colour BEFORE this lesson: null when it was set after the lesson opened (`lessonOpensAt`). */
   studentStatus: HomeworkNumberStatus | null;
   submission: LessonBoardSubmission | null;
   /** Reference answer for the review panel. Staff only. */
@@ -208,8 +232,8 @@ export type LessonJoinRequestRow = { id: string; studentId: string; studentName:
 
 /** DEVELOPER-only block «Ведущие» on the board (92 R8). */
 export type LessonLeaderControl = {
-  /** Primary first, then co-leaders by join order. */
-  leaders: { id: string; name: string }[];
+  /** Primary first, then co-leaders by join order. `isTeacher: false` — the developer who leads the lesson himself. */
+  leaders: { id: string; name: string; isTeacher: boolean }[];
   /** Every TEACHER, name asc (the picker). */
   teachers: { id: string; name: string }[];
 };
@@ -242,6 +266,12 @@ export type LessonBoardModel = {
   /** Runtime thresholds of the "student is idle" markers on the live board. */
   idleWarnMinutes: number;
   idleAlertMinutes: number;
+  /** Opaque fingerprint of everything the board shows; compared with `getLessonLive().signature`. */
+  signature: string;
+  /** Until when the whiteboard's PDF is kept; null = no PDF (96 R27). */
+  boardPdfUntil: IsoDateTime | null;
+  /** The lesson's video call; null = calls are not enabled for the lesson (96 R5). */
+  call: LessonCallView | null;
 };
 
 /** `GET /teacher/lessons/{lessonId}/status` (poll 2000 ms on the board, 2500 ms on the student card). */
@@ -260,18 +290,21 @@ export type LessonPlanStatus = {
   }[];
 };
 
-/** `GET /teacher/lessons/{lessonId}/live` — refetch the board when `signature` changes. */
-export type LessonLiveSnapshot = { signature: string };
+/** `GET /teacher/lessons/{lessonId}/live` — refetch the board when `signature` changes; `serverNow` corrects its clock. */
+export type LessonLiveSnapshot = { signature: string; serverNow: IsoDateTime };
 
 /** `PATCH /teacher/lessons/{lessonId}` body. */
 export type ScheduleLessonRequest = { startsAt: IsoDateTime };
 /** Wire body; the typed method resolves to it without `ok`. */
-export type ScheduleLessonResponse = { ok: true; status: DerivedLessonStatus; reopened: boolean };
+export type ScheduleLessonResponse = { ok: true; status: DerivedLessonStatus };
 /** Wire body; `finalized` counts the items closed automatically. */
 export type FinishLessonResponse = { ok: true; finalized: { notSolved: number; skipped: number } };
 
-/** `PATCH …/participants/{participantId}/items` (lessons and drafts). Each list ≤ 40. */
-export type SaveSetRequest = { homeworkNumberIds: string[]; extraHomeworkNumberIds?: string[] };
+/**
+ * `PATCH …/participants/{participantId}/items` (lessons and drafts). A part over 40 that grew is refused.
+ * `knownHomeworkNumberIds` — every number the sender saw in the set; others found there (another leader added them) are kept.
+ */
+export type SaveSetRequest = { homeworkNumberIds: string[]; extraHomeworkNumberIds?: string[]; knownHomeworkNumberIds?: string[] };
 /** Wire body: the whole set after the change. The typed method resolves to the bare `items`. */
 export type SaveSetResponse = { ok: true; items: LessonBoardItem[] };
 
@@ -285,8 +318,13 @@ export type ParticipantPlanRequest = { teacherNote: string; addCount?: number } 
 export type RegenerateResponse = { ok: true; planRequestedAt: IsoDateTime; alreadyRunning?: true };
 
 export type SetItemResultRequest = { result: LessonItemResult | null };
-/** Wire body; `studentStatus` = the resulting traffic light of the number. */
-export type SetItemResultResponse = { ok: true; result: LessonItemResult | null; studentStatus: HomeworkNumberStatus | null };
+/** Wire body. `studentStatus` as on the board item (the colour before the lesson); `savedAt` — the server's clock right after the write. */
+export type SetItemResultResponse = {
+  ok: true;
+  result: LessonItemResult | null;
+  studentStatus: HomeworkNumberStatus | null;
+  savedAt: IsoDateTime;
+};
 
 /** Options of the lesson handout (lessons only; a draft id → `404 noHomeworkHandout`). */
 export type HandoutOptions = {
@@ -338,6 +376,29 @@ export type CreateOpenLessonResponse = { lessonId: string; title: string };
 export type SetLeadersResponse = { ok: true; teacherIds: string[]; teacherId: string | null };
 
 export type JoinDecision = "approve" | "decline";
+
+// ───────────────────────────── the developer's schedule (96 R26) ─────────────────────────────
+
+/** Query of `GET /developer/schedule` (site `lib/schedule-address.ts`). Day keys `YYYY-MM-DD`, month `YYYY-MM`, viewer's zone. */
+export type PlatformScheduleQuery = {
+  day: string;
+  /** Omitted = the month of `day`. */
+  month?: string;
+  /** «Ближайшие» shown: 30…300, default 30. */
+  show?: number;
+};
+export type PlatformScheduleResponse = {
+  serverNow: IsoDateTime;
+  /** The resolved address: rubbish in the query falls back to today. */
+  day: string;
+  month: string;
+  /** Lessons per day of `month`; a day without lessons is absent. */
+  counts: Record<string, number>;
+  /** Every lesson of `day`, `startsAt` asc (cap 1000). */
+  lessons: ScheduleLessonDto[];
+  /** Running and coming lessons except those of `day`; `total` counts all of them. */
+  upcoming: { lessons: ScheduleLessonDto[]; total: number };
+};
 
 // ───────────────────────────── homework drafts ─────────────────────────────
 

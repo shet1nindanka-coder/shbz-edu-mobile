@@ -50,8 +50,8 @@ describe("resolveHrefTarget — every row of 00 §3.3", () => {
     expectTarget("/student/homeworks/hw_ilya_1", { screen: "student.homework", assignmentId: "hw_ilya_1" }, ["STUDENT"]);
   });
 
-  it("notification parent_call_due → calls.list { studentId }", () => {
-    // Generated for a TEACHER only; the screen is also registered for a DEVELOPER, a STUDENT gets nothing.
+  it("notification parent_call_due of one student (rows before 22.12.2026) → calls.list { studentId }", () => {
+    // The screen is registered for both staff roles, a STUDENT gets nothing.
     expectTarget("/teacher/calls?studentId=usr_ilya", { screen: "calls.list", studentId: "usr_ilya" }, ["TEACHER", "DEVELOPER"]);
   });
 
@@ -133,14 +133,6 @@ describe("resolveHrefTarget — the December sync (94 §4.5)", () => {
     );
   });
 
-  it("statistics: period and sort like the site's parsers, the defaults left out, view / studentId ignored", () => {
-    expectTarget("/developer/panel/statistics?period=30d&sort=homework", { screen: "stats.main", period: "30d", sort: "homework" }, ["DEVELOPER"]);
-    expectTarget("/teacher/panel/statistics?sort=active", { screen: "stats.main", sort: "active" }, ["DEVELOPER"]);
-    assert.deepEqual(resolveHrefTarget("/developer/panel/statistics?period=week&sort=lessons", "DEVELOPER"), { screen: "stats.main" });
-    assert.deepEqual(resolveHrefTarget("/developer/panel/statistics?period=7d&sort=bogus", "DEVELOPER"), { screen: "stats.main" });
-    assert.deepEqual(resolveHrefTarget("/developer/panel/statistics?view=teachers&studentId=usr_ilya", "DEVELOPER"), { screen: "stats.main" });
-  });
-
   it("the legacy /developer/statistics → stats.main with no params", () => {
     expectTarget("/developer/statistics", { screen: "stats.main" }, ["DEVELOPER"]);
     assert.deepEqual(resolveHrefTarget("/developer/statistics?view=developer&studentId=usr_ilya", "DEVELOPER"), { screen: "stats.main" });
@@ -169,6 +161,62 @@ describe("resolveHrefTarget — the December sync (94 §4.5)", () => {
     expectTarget("/developer/accounts?activity=inactive", { screen: "developer.accounts", activity: "inactive" }, ["DEVELOPER"]);
     expectTarget("/developer/accounts", { screen: "developer.accounts" }, ["DEVELOPER"]);
     assert.deepEqual(resolveHrefTarget("/developer/accounts?activity=active", "DEVELOPER"), { screen: "developer.accounts" });
+  });
+});
+
+describe("resolveHrefTarget — the sync of 23.12.2026 (96 §4.5)", () => {
+  it("the summary reminder «Пора позвонить» → the whole list; a bare /calls stays without a target", () => {
+    for (const prefix of ["teacher", "developer"]) {
+      expectTarget(`/${prefix}/calls?scope=all`, { screen: "calls.list", scope: "all" }, ["TEACHER", "DEVELOPER"]);
+      // A student's row already opens the list on «Все ученики»: he wins over the scope.
+      expectTarget(`/${prefix}/calls?scope=all&studentId=usr_ilya`, { screen: "calls.list", studentId: "usr_ilya" }, ["TEACHER", "DEVELOPER"]);
+      expectTarget(`/${prefix}/calls?studentId=&scope=all`, { screen: "calls.list", scope: "all" }, ["TEACHER", "DEVELOPER"]);
+      for (const query of ["", "?scope=favorites", "?scope=", "?scope=ALL"]) {
+        for (const role of ROLES) assert.equal(resolveHrefTarget(`/${prefix}/calls${query}`, role), null, query);
+      }
+    }
+  });
+
+  it("whiteboard-pdf → board.pdf, a call link → lessonCall.main, for every role", () => {
+    expectTarget("/board/les_open_past/pdf", { screen: "board.pdf", lessonId: "les_open_past" }, ROLES);
+    expectTarget("/call/les_live", { screen: "lessonCall.main", lessonId: "les_live" }, ROLES);
+    expectTarget("/call/les_live/", { screen: "lessonCall.main", lessonId: "les_live" }, ROLES);
+    assert.deepEqual(resolveHrefTarget("/board/les%201/pdf", "STUDENT"), { screen: "board.pdf", lessonId: "les 1" });
+  });
+
+  it("statistics: the new periods with their dates, the default sort left out, the old pages' params ignored", () => {
+    expectTarget("/developer/panel/statistics?period=prev-month&sort=calls", { screen: "stats.main", period: "prev-month", sort: "calls" }, ["DEVELOPER"]);
+    expectTarget("/teacher/panel/statistics?sort=active", { screen: "stats.main", sort: "active" }, ["DEVELOPER"]);
+    expectTarget(
+      "/developer/panel/statistics?period=custom&from=2026-12-01&to=2026-12-20",
+      { screen: "stats.main", period: "custom", from: "2026-12-01", to: "2026-12-20" },
+      ["DEVELOPER"],
+    );
+    for (const query of [
+      "period=month&sort=homework",
+      "period=30d&sort=lessons",
+      "period=7d&sort=bogus",
+      "from=2026-12-01&to=2026-12-20",
+      "view=teachers&studentId=usr_ilya",
+      "q=%20%20&topic=&filter=risk",
+    ]) {
+      assert.deepEqual(resolveHrefTarget(`/developer/panel/statistics?${query}`, "DEVELOPER"), { screen: "stats.main" }, query);
+    }
+    assert.deepEqual(resolveHrefTarget("/developer/panel/statistics?period=custom&from=nope&to=2026-12-20", "DEVELOPER"), {
+      screen: "stats.main",
+      period: "custom",
+      to: "2026-12-20",
+    });
+  });
+
+  it("statistics with a list of students → stats.students; a search wins over a topic, a topic over the queue", () => {
+    expectTarget("/developer/panel/statistics?q=%D0%90%D0%BD%D0%BD%D0%B0", { screen: "stats.students", q: "Анна" }, ["DEVELOPER"]);
+    expectTarget("/developer/panel/statistics?topic=top_linear&period=week", { screen: "stats.students", topic: "top_linear" }, ["DEVELOPER"]);
+    expectTarget("/teacher/panel/statistics?filter=attention", { screen: "stats.students" }, ["DEVELOPER"]);
+    expectTarget("/developer/panel/statistics?filter=attention&topic=top_linear&q=+Анна+", { screen: "stats.students", q: "Анна" }, ["DEVELOPER"]);
+    expectTarget("/developer/panel/statistics?filter=attention&topic=top_linear", { screen: "stats.students", topic: "top_linear" }, ["DEVELOPER"]);
+    // The old address has no params at all.
+    expectTarget("/developer/statistics?topic=top_linear", { screen: "stats.main" }, ["DEVELOPER"]);
   });
 });
 
@@ -287,12 +335,22 @@ describe("resolveHrefTarget — rules of A2 B.6", () => {
       "/teacher/topics/top_1/numbers",
       "/teacher/calls",
       "/teacher/calls?studentId=",
+      "/student/calls?scope=all",
       "/developer/accounts/extra",
       "/developer/statistics/extra",
       "/developer/panel/journal/extra",
       "/developer/panel/statistics/extra",
       // The board has no target: nothing links to it from stored text (94 §4.5).
       "/board/les_1",
+      "/board",
+      "/board//pdf",
+      "/board/les_1/pdf/extra",
+      "/board/les_1/images",
+      "/call",
+      "/call/",
+      "/call/les_1/extra",
+      "/teacher/call/les_1",
+      "/student/board/les_1/pdf",
       "/files/file_1",
       "/admin/panel",
       "student/homeworks",
@@ -319,16 +377,16 @@ describe("resolveHrefTarget — rules of A2 B.6", () => {
 });
 
 describe("screen registry — A2 B.4 – B.5, 00 §3", () => {
-  it("has 37 screens: 7 shared, 8 student, 22 staff (94 §4.1)", () => {
-    assert.equal(SCREEN_IDS.length, 37);
+  it("has 40 screens: 9 shared, 8 student, 23 staff (96 §4.1)", () => {
+    assert.equal(SCREEN_IDS.length, 40);
     const byArea = (area: string) => SCREEN_IDS.filter((id) => SCREENS[id].area === area).length;
-    assert.equal(byArea("shared"), 7);
+    assert.equal(byArea("shared"), 9);
     assert.equal(byArea("student"), 8);
-    assert.equal(byArea("staff"), 22);
+    assert.equal(byArea("staff"), 23);
     for (const id of SCREEN_IDS) assert.equal(SCREENS[id].id, id);
   });
 
-  it("registers 17 staff screens for a TEACHER and 20 for a DEVELOPER; student screens for a STUDENT only", () => {
+  it("registers 17 staff screens for a TEACHER and 21 for a DEVELOPER; student screens for a STUDENT only", () => {
     const staff = SCREEN_IDS.filter((id) => SCREENS[id].area === "staff");
     assert.equal(staff.filter((id) => isScreenRegisteredFor(id, "TEACHER")).length, 17);
     assert.deepEqual(
@@ -352,20 +410,21 @@ describe("screen registry — A2 B.4 – B.5, 00 §3", () => {
         "calls.list",
         "developer.accounts",
         "stats.main",
+        "stats.students",
         "developer.panel",
         "developer.journal",
       ],
     );
     assert.equal(staff.some((id) => isScreenRegisteredFor(id, "STUDENT")), false);
-    assert.equal(screensForRole("STUDENT").length, 7 + 8);
-    assert.equal(screensForRole("TEACHER").length, 7 + 17);
-    assert.equal(screensForRole("DEVELOPER").length, 7 + 20);
+    assert.equal(screensForRole("STUDENT").length, 9 + 8);
+    assert.equal(screensForRole("TEACHER").length, 9 + 17);
+    assert.equal(screensForRole("DEVELOPER").length, 9 + 21);
     for (const id of SCREEN_IDS.filter((screenId) => SCREENS[screenId].area === "student")) {
       assert.deepEqual(SCREENS[id].roles, ["STUDENT"]);
     }
   });
 
-  it("opens the planner and the student card to both staff roles, has no groups, and the board to everyone", () => {
+  it("opens the planner and the student card to both staff roles, has no groups, and the board with its PDF and the call to everyone", () => {
     for (const id of SCREEN_IDS.filter((screenId) => screenId.startsWith("planner."))) {
       assert.deepEqual(SCREENS[id].roles, ["TEACHER", "DEVELOPER"], id);
       assert.deepEqual(SCREENS[id].deferredRoles, [], id);
@@ -381,8 +440,10 @@ describe("screen registry — A2 B.4 – B.5, 00 §3", () => {
       assert.deepEqual(SCREENS[id].deferredRoles, [], id);
     }
     assert.deepEqual(SCREENS["content.topicEdit"].roles, ["DEVELOPER"]);
-    assert.equal(SCREENS["board.main"].area, "shared");
-    for (const role of ROLES) assert.equal(isScreenRegisteredFor("board.main", role), true, role);
+    for (const id of ["board.main", "board.pdf", "lessonCall.main"] as const) {
+      assert.equal(SCREENS[id].area, "shared", id);
+      for (const role of ROLES) assert.equal(isScreenRegisteredFor(id, role), true, `${id} for ${role}`);
+    }
   });
 
   it("lists the primary sections in site order with the role home first", () => {

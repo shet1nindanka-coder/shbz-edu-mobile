@@ -4,12 +4,11 @@
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it, type TestContext } from "node:test";
 
 import { API_MEMBERS, type ApiClient } from "@/api/client";
 import { ApiError } from "@/api/errors";
 import type { GetLessonResponse, HomeworkDeadlinesResponse, ParentCallsOverviewResponse, RealtimeEvent } from "@/api/types";
-import { plural } from "@/lib/i18n/format";
 import { createTestMock } from "@/mock/testing";
 import { BIOMETRIC_GRACE_MS, isLockActive, shouldLockOnLaunch, shouldLockOnResume } from "@/services/biometrics/lock-policy";
 import {
@@ -26,7 +25,8 @@ import {
   type ReminderTexts,
 } from "@/services/notifications/reminders";
 import { isPersistableQueryKey } from "@/services/query/persist-policy";
-import { dedupePrefixes, invalidationPrefixesAfterGap, invalidationPrefixesFor, prefixId } from "@/services/realtime/invalidation";
+import { BELL_PREFIX, dedupePrefixes, invalidationPrefixesAfterGap, invalidationPrefixesFor, prefixId } from "@/services/realtime/invalidation";
+import { createRefreshScheduler, pageAfterNavigation } from "@/services/realtime/refresh-scheduler";
 import { guardApiClient } from "@/services/session/guard-api-client";
 import { parseCachedUser } from "@/services/session/session-cache";
 
@@ -121,14 +121,13 @@ describe("realtime invalidation (01 §5.7, 00 §2.3)", () => {
   const at = "2026-11-16T10:00:00.000Z";
   const ids = (event: RealtimeEvent, role: "STUDENT" | "TEACHER" | "DEVELOPER") => invalidationPrefixesFor(event, role).map(prefixId);
 
-  it("refreshes the bell on every event, for every role", () => {
+  it("the bell is not in the table: its own rule reads it", () => {
     const event: RealtimeEvent = { kind: "topic-content-changed", occurredAt: at };
-    for (const role of ["STUDENT", "TEACHER", "DEVELOPER"] as const) assert.ok(ids(event, role).includes("shell/listNotifications"));
+    for (const role of ["STUDENT", "TEACHER", "DEVELOPER"] as const) assert.ok(!ids(event, role).includes(prefixId(BELL_PREFIX)));
   });
 
   it("maps a student's events to the queries the site would re-render", () => {
     assert.deepEqual(ids({ kind: "student-progress-changed", occurredAt: at, studentId: "s" }, "STUDENT"), [
-      "shell/listNotifications",
       "shell/getStreak",
       "studentStudy/getNumberDetail",
       "studentWork/listHomeworks",
@@ -138,7 +137,6 @@ describe("realtime invalidation (01 §5.7, 00 §2.3)", () => {
       "studentStudy/getProgressTopics",
     ]);
     assert.deepEqual(ids({ kind: "student-deadlines-changed", occurredAt: at, studentId: "s" }, "STUDENT"), [
-      "shell/listNotifications",
       "studentWork/listHomeworks",
       "studentWork/getHomework",
       "studentStudy/getHomeworkDeadlines",
@@ -146,7 +144,6 @@ describe("realtime invalidation (01 §5.7, 00 §2.3)", () => {
       "studentStudy/getNumberDetail",
     ]);
     assert.deepEqual(ids({ kind: "lesson-activity", occurredAt: at, lessonId: "l", teacherId: "t", studentId: "s" }, "STUDENT"), [
-      "shell/listNotifications",
       "studentWork/getLiveLesson",
       "studentWork/getLiveLessonState",
       // The home's next-up card (93-sync-student R-RT3).
@@ -155,22 +152,22 @@ describe("realtime invalidation (01 §5.7, 00 §2.3)", () => {
     const content = ids({ kind: "topic-content-changed", occurredAt: at }, "STUDENT");
     // A content change reaches every student response — the open homework list too (topic titles, number
     // counts, assignments of a deleted topic), as the site re-renders whichever page is open.
-    assert.deepEqual(content, ["shell/listNotifications", "studentStudy", "studentWork"]);
+    assert.deepEqual(content, ["studentStudy", "studentWork"]);
     // The streak is refreshed only by the student's own progress.
     assert.ok(!content.includes("shell/getStreak"));
   });
 
   it("marks every staff member stale on any event, and never the student members", () => {
     const staff = ids({ kind: "students-changed", occurredAt: at }, "TEACHER");
-    assert.deepEqual(staff, ["shell/listNotifications", "teacherStudents", "accounts", "planner", "calls", "stats", "content", "developer"]);
+    assert.deepEqual(staff, ["teacherStudents", "accounts", "planner", "calls", "stats", "content", "developer"]);
     assert.ok(!staff.some((id) => id.startsWith("studentWork") || id.startsWith("studentStudy")));
   });
 
   it("refreshes only the schedule-bearing screens on schedule-changed (the site's SCHEDULE_PATHS)", () => {
     const event = { kind: "schedule-changed", occurredAt: at, lessonId: "l" } as const;
-    assert.deepEqual(ids(event, "STUDENT"), ["shell/listNotifications", "studentStudy/getSchedule", "studentStudy/getHomeworkDeadlines"]);
+    assert.deepEqual(ids(event, "STUDENT"), ["studentStudy/getSchedule", "studentStudy/getHomeworkDeadlines"]);
     for (const role of ["TEACHER", "DEVELOPER"] as const) {
-      assert.deepEqual(ids(event, role), ["shell/listNotifications", "planner/getSchedule", "planner/listLessons", "planner/listHomeworkPlans"]);
+      assert.deepEqual(ids(event, role), ["planner/getSchedule", "planner/getPlatformSchedule", "planner/listLessons", "planner/listHomeworkPlans"]);
     }
   });
 
@@ -184,6 +181,143 @@ describe("realtime invalidation (01 §5.7, 00 §2.3)", () => {
       dedupePrefixes([["shell", "getStreak"], ["studentWork"], ["studentWork", "getHomework"], ["shell", "getStreak"]]).map(prefixId),
       ["shell/getStreak", "studentWork"],
     );
+  });
+});
+
+// ───────────────────────────── realtime → when to read ─────────────────────────────
+
+describe("the refresh scheduler (95-sync-shell §2.8, 96 R35)", () => {
+  const at = "2026-12-22T10:00:00.000Z";
+  type Role = "STUDENT" | "TEACHER" | "DEVELOPER";
+
+  /** A scheduler on a page, with timers and a clock of the test. `random` 0: the spread adds nothing. */
+  function harness(t: TestContext, role: Role, path: string, random = 0) {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let clock = 1_000_000;
+    const page = { path };
+    const read: string[] = [];
+    const stale: string[] = [];
+    const scheduler = createRefreshScheduler({
+      role,
+      userId: "me",
+      pathname: () => page.path,
+      refresh: (prefix) => read.push(prefixId(prefix)),
+      markStale: (prefix) => stale.push(prefixId(prefix)),
+      now: () => clock,
+      random: () => random,
+    });
+    const pass = (ms: number) => {
+      clock += ms;
+      t.mock.timers.tick(ms);
+    };
+    const take = () => read.splice(0);
+    return { scheduler, page, stale, pass, take };
+  }
+
+  it("an event the open page does not show is only marked stale, nothing is read", (t) => {
+    const { scheduler, stale, pass, take } = harness(t, "DEVELOPER", "/developer/panel/statistics");
+    scheduler.event({ kind: "student-progress-changed", occurredAt: at, studentId: "s" });
+    assert.ok(stale.includes("stats") && stale.includes("teacherStudents"));
+    pass(60_000);
+    assert.deepEqual(take(), []);
+  });
+
+  it("the board of a lesson follows its own lesson, not another one", (t) => {
+    const { scheduler, pass, take } = harness(t, "TEACHER", "/teacher/lessons/les_1");
+    scheduler.event({ kind: "lesson-activity", occurredAt: at, lessonId: "les_2", teacherId: "me" });
+    pass(5_000);
+    assert.deepEqual(take(), []);
+    scheduler.event({ kind: "lesson-activity", occurredAt: at, lessonId: "les_1", teacherId: "me" });
+    pass(1_499);
+    assert.deepEqual(take(), []);
+    pass(1);
+    assert.ok(take().includes("planner"));
+  });
+
+  it("an overview page is read at most once in ten seconds", (t) => {
+    const { scheduler, pass, take } = harness(t, "TEACHER", "/teacher/students");
+    const event = { kind: "students-changed", occurredAt: at } as const;
+    scheduler.event(event);
+    pass(1_500);
+    assert.ok(take().includes("teacherStudents"));
+    scheduler.event(event);
+    scheduler.event(event);
+    pass(9_999);
+    assert.deepEqual(take(), []);
+    pass(1);
+    assert.equal(take().filter((id) => id === "teacherStudents").length, 1);
+  });
+
+  it("only an earlier moment moves the refresh that waits, and it takes everything along", (t) => {
+    // The bank edit is spread over up to 30 s; the student's own homework comes in 1.5 s.
+    const { scheduler, pass, take } = harness(t, "STUDENT", "/student/homeworks", 0.5);
+    scheduler.event({ kind: "topic-content-changed", occurredAt: at });
+    scheduler.event({ kind: "student-deadlines-changed", occurredAt: at, studentId: "me" });
+    pass(1_500);
+    const now = take();
+    assert.ok(now.includes("studentWork") && now.includes("studentStudy"));
+    pass(60_000);
+    assert.deepEqual(take(), []);
+  });
+
+  it("a student's bell is read 1.5 s after every delivered event, once for a burst", (t) => {
+    const { scheduler, pass, take } = harness(t, "STUDENT", "/student/info");
+    scheduler.event({ kind: "topic-content-changed", occurredAt: at });
+    scheduler.event({ kind: "schedule-changed", occurredAt: at });
+    pass(1_500);
+    assert.deepEqual(take(), ["shell/listNotifications"]);
+  });
+
+  it("the staff bell follows no event: only a gap and the return to the app", (t) => {
+    const { scheduler, page, pass, take } = harness(t, "TEACHER", "/teacher");
+    scheduler.event({ kind: "lesson-activity", occurredAt: at, lessonId: "l", teacherId: "me" });
+    pass(20_000);
+    assert.ok(!take().includes("shell/listNotifications"));
+    scheduler.gap();
+    pass(1_500);
+    assert.ok(take().includes("shell/listNotifications"));
+    page.path = "/teacher/topics";
+    scheduler.returned();
+    pass(299);
+    assert.deepEqual(take(), []);
+    pass(1);
+    assert.ok(take().includes("shell/listNotifications"));
+  });
+
+  it("after a gap a live lesson waits less than the other pages", (t) => {
+    const { scheduler, page, pass, take } = harness(t, "STUDENT", "/student/lesson", 1);
+    scheduler.gap();
+    pass(3_500);
+    assert.ok(take().includes("studentWork"));
+    page.path = "/student/theory";
+    scheduler.gap();
+    pass(3_500);
+    assert.deepEqual(take(), []);
+    pass(10_000);
+    assert.ok(take().includes("studentStudy"));
+  });
+
+  it("nothing that waits survives `cancel` (the background, a sign-out)", (t) => {
+    const { scheduler, pass, take } = harness(t, "STUDENT", "/student");
+    scheduler.event({ kind: "student-deadlines-changed", occurredAt: at, studentId: "me" });
+    scheduler.cancel();
+    pass(60_000);
+    assert.deepEqual(take(), []);
+  });
+
+  it("with a call or a board on top the plan is the one of the page below", (t) => {
+    let page = pageAfterNavigation(null, "/student/lesson");
+    for (const overlay of ["/call/les_live", "/board/les_live", "/board/les_live/pdf", "/settings", "/notifications", "/number-search", "/file-viewer", "/demo"]) {
+      page = pageAfterNavigation(page, overlay);
+      assert.equal(page, "/student/lesson", overlay);
+    }
+    const { scheduler, pass, take } = harness(t, "STUDENT", page);
+    scheduler.event({ kind: "lesson-activity", occurredAt: at, lessonId: "les_live", teacherId: "t", studentId: "me" });
+    pass(1_500);
+    assert.ok(take().includes("studentWork/getLiveLesson"));
+    assert.equal(pageAfterNavigation(page, "/student/theory"), "/student/theory");
+    // Opened by a link to a board: no page is known yet.
+    assert.equal(pageAfterNavigation(null, "/board/les_live"), "/");
   });
 });
 
@@ -210,6 +344,13 @@ describe("persisted query cache policy", () => {
     assert.equal(isPersistableQueryKey(["shell", "getMe"]), false);
   });
 
+  it("the people of a video call and the address of a generated board PDF stay in memory (96 R40)", () => {
+    assert.equal(isPersistableQueryKey(["lessonCalls", "getCall", "les_live"]), false);
+    assert.equal(isPersistableQueryKey(["board", "downloadPdf", "les_open_past"]), false);
+    // The board itself and the calendars are readable offline as before.
+    assert.equal(isPersistableQueryKey(["planner", "getPlatformSchedule", {}]), true);
+  });
+
   it("ignores keys that do not come from the API layer", () => {
     assert.equal(isPersistableQueryKey(["something"]), false);
     assert.equal(isPersistableQueryKey([1, 2]), false);
@@ -225,9 +366,8 @@ const TEXTS: ReminderTexts = {
   lessonSoonTitle: "Занятие через 10 минут",
   lessonStartTitle: "Занятие началось",
   lessonBody: "{title}",
-  parentCallTitle: "Пора позвонить родителям",
-  parentCallBody: "{name}: последний звонок был {ago}.",
-  parentCallBodyNoCalls: "{name}: успешных звонков ещё не было.",
+  parentCallTitleForms: ["Пора позвонить: {n} ученик", "Пора позвонить: {n} ученика", "Пора позвонить: {n} учеников"],
+  parentCallBody: "С их родителями не говорили 30 дней и дольше.",
 };
 const FORMATTERS = {
   homeworkLabel: (homework: { title: string | null; orderInTopic: number }) => homework.title ?? `ДЗ ${homework.orderInTopic}`,
@@ -329,36 +469,31 @@ describe("local reminders", () => {
     assert.deepEqual(planLessonReminders({ ...lesson(HOUR), upcoming: null }, NOW, TEXTS), []);
   });
 
-  it("reminds the developer at 10:00 Moscow time on the day a call becomes due", () => {
-    const student = (id: string, state: "ok" | "due" | "overdue", daysUntilDue: number, hasReachedCall = true) => ({
+  it("reminds the developer once a day at 10:00 Moscow time, whatever the number of students", () => {
+    const student = (id: string, state: "ok" | "due" | "overdue", daysUntilDue: number) => ({
       studentId: id,
       studentName: `Ученик ${id}`,
-      teacherId: "t",
-      teacherName: "Анна",
-      reminder: { state, daysSinceAnchor: 30 - daysUntilDue, daysUntilDue, hasReachedCall },
+      reminder: { state, daysSinceAnchor: 30 - daysUntilDue, daysUntilDue, hasReachedCall: true },
     });
     const overview = {
-      canRecord: true,
-      students: [student("a", "ok", 3), student("b", "due", 0), student("c", "ok", 40), student("d", "ok", 1, false)],
-      counts: { overdue: 0, due: 1, total: 4 },
+      students: [student("b", "due", 0), student("e", "overdue", -15), student("a", "ok", 3), student("d", "ok", 1), student("f", "ok", 3), student("c", "ok", 40)],
     } as unknown as ParentCallsOverviewResponse;
-    const daysAgo = (days: number) => plural("ru", days, ["{n} день назад", "{n} дня назад", "{n} дней назад"]);
-    const reminders = planParentCallReminders(overview, NOW, TEXTS, { daysAgo });
+    const reminders = planParentCallReminders(overview, NOW, TEXTS, "ru");
+    // 16 Nov 12:00 MSK: one student tomorrow, two in three days; who is due already is in the bell's summary.
     assert.deepEqual(
-      reminders.map((reminder) => reminder.id),
-      ["a:due", "d:due"],
+      reminders.map(({ id, title, body, fireAt }) => ({ id, title, body, at: new Date(fireAt).toISOString() })),
+      [
+        { id: "calls:2026-11-17:due", title: "Пора позвонить: 1 ученик", body: "С их родителями не говорили 30 дней и дольше.", at: "2026-11-17T07:00:00.000Z" },
+        { id: "calls:2026-11-19:due", title: "Пора позвонить: 2 ученика", body: "С их родителями не говорили 30 дней и дольше.", at: "2026-11-19T07:00:00.000Z" },
+      ],
     );
-    // 16 Nov 12:00 MSK + 3 days → 19 Nov 10:00 MSK = 07:00 UTC.
-    assert.equal(new Date(reminders[0]!.fireAt).toISOString(), "2026-11-19T07:00:00.000Z");
-    // `{ago}` with the form by the number (93-sync-shell §1.1 R3), as the in-app bell says it.
-    assert.equal(reminders[0]?.body, "Ученик a: последний звонок был 30 дней назад.");
-    // Without the formatter the number stands alone, never a raw placeholder.
-    assert.equal(planParentCallReminders(overview, NOW, TEXTS)[0]?.body, "Ученик a: последний звонок был 30.");
-    assert.equal(reminders[1]?.body, "Ученик d: успешных звонков ещё не было.");
-    assert.deepEqual(reminders[0]?.link, { screen: "calls.list", studentId: "a" });
-    // The developer is read-only for calls but is the one reminded (91-sync-shell §2.4): the caller gates
-    // the category by role, not by `canRecord`.
-    assert.equal(planParentCallReminders({ ...overview, canRecord: false }, NOW, TEXTS).length, 2);
+    // No name in it, and the tap opens the whole list.
+    assert.deepEqual(reminders[0]?.link, { screen: "calls.list", scope: "all" });
+    assert.deepEqual(planParentCallReminders(undefined, NOW, TEXTS, "ru"), []);
+    // A student more is another text, so the device replaces the notification.
+    const more = planParentCallReminders({ students: [...overview.students, student("g", "ok", 1)] } as unknown as ParentCallsOverviewResponse, NOW, TEXTS, "ru");
+    assert.equal(more[0]?.id, reminders[0]?.id);
+    assert.notEqual(reminderIdentifier(more[0]!), reminderIdentifier(reminders[0]!));
   });
 
   it("computes Moscow clock times without the device time zone", () => {

@@ -8,12 +8,14 @@ import type { ReasoningEffort, SiteSettings } from '@/api/types';
 import { REASONING_EFFORTS } from '@/api/types';
 import type { Dictionary } from '@/lib/i18n/dictionary';
 
-type SettingsText = keyof Dictionary['planner']['devPanel']['settings'];
+type SettingsTexts = Dictionary['planner']['devPanel']['settings'];
+/** Keys whose value is a line of text: `callsModes` holds an object. */
+type SettingsText = { [K in keyof SettingsTexts]: SettingsTexts[K] extends string ? K : never }[keyof SettingsTexts];
 
 type KeysOfType<T> = { [K in keyof SiteSettings]: SiteSettings[K] extends T ? K : never }[keyof SiteSettings];
 export type BoolSettingKey = KeysOfType<boolean>;
 export type NumberSettingKey = KeysOfType<number>;
-export type TextSettingKey = Exclude<KeysOfType<string>, 'aiReasoningEffort'>;
+export type TextSettingKey = Exclude<KeysOfType<string>, 'aiReasoningEffort' | 'aiCheckReasoningEffort' | 'lessonCallsMode'>;
 
 export type SwitchFieldSpec = {
   kind: 'bool';
@@ -51,6 +53,8 @@ const int = (key: NumberSettingKey, label: SettingsText, hint: SettingsText, min
   step: 1,
 });
 
+// SYNC-TODO(developer): the group of the solution checks (model, effort) and of the video calls (95-sync-developer §3.6.3); until
+// then the four new values travel through the draft as they are.
 /** Groups and fields exactly as on the site's form (07 §4.5 table). */
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   {
@@ -147,7 +151,7 @@ function normalizeEffort(value: string): ReasoningEffort | null {
   return (REASONING_EFFORTS as readonly string[]).includes(value) ? (value as ReasoningEffort) : null;
 }
 
-/** The full set of 25 values to send (the site's form always posts all of them), or null while a field is invalid. */
+/** The full set of 29 values to send (the site's form always posts all of them), or null while a field is invalid. */
 export function draftToSettings(draft: SettingsDraft): SiteSettings | null {
   const settings: Record<string, unknown> = { ...draft };
   for (const field of NUMBER_FIELDS) {

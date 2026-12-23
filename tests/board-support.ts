@@ -73,6 +73,8 @@ export function openView(items: WhiteboardItem[] = [], state: WhiteboardState = 
     closesAt: "2026-12-21T12:00:00.000Z",
     snapshot: { state, items },
     conditions: [],
+    pageLimit: 5,
+    submitWindow: null,
   };
 }
 

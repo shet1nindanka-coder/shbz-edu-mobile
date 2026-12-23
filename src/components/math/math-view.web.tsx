@@ -136,8 +136,7 @@ export function MathView({ html, value, maxHeight, fontScale, accessibilityLabel
 
   const vars = buildMathCssVars({
     text: theme.colors.label,
-    dangerSoft: theme.colors.redSoft,
-    dangerText: theme.colors.redText,
+    soft: theme.colors.soft2,
     fontFamily: `${theme.fonts.regular},system-ui,sans-serif`,
     fontScale,
   });

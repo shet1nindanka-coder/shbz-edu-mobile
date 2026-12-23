@@ -9,6 +9,7 @@ export type {
   MockAvailabilityCheck,
   MockBoard,
   MockBoardItem,
+  MockBoardPdf,
   MockJob,
   MockJobKind,
   MockMeta,

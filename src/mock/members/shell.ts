@@ -9,21 +9,26 @@ import { LIMITS, META_LIMITS, RATE_LIMITS, SERVER_TIME_ZONE } from "@/api/types"
 import { normalizeUserName, validateLoginInput, validatePasswordChangeInput } from "@/domain/account-validation";
 import { MINUTE_MS } from "@/domain/moscow-time";
 import { normalizeHomeworkNumber } from "@/domain/numbers";
+import { isPasswordFromName } from "@/domain/password-policy";
 import { computeStudentStreak } from "@/domain/student-streak";
+import { personNameKey } from "@/domain/text";
 import { format, plural } from "@/lib/i18n/format";
 
 import type { MockContext } from "../context";
 import { MOCK_CLIENT_IP } from "../controls";
+import { DEMO_PASSWORDS } from "../fixtures/ids";
+import { clearLoginAttempts, consumeLoginAttempt } from "../rules/login-limits";
 import { retryAfterSeconds, type RateLimitResult } from "../rules/rate-limit";
 
 /**
  * The site's `LOGIN_BLOCKED_AUDIT_COOLDOWN_MS` (`actions/auth.ts`): under a brute force every attempt is refused,
  * the journal gets one `auth.login_blocked` row in 10 minutes per address (the address limits) or per login (the
- * account limit); the repeats go to `meta.suppressed`.
+ * account limits); the repeats go to `meta.suppressed`.
  */
 const LOGIN_BLOCKED_AUDIT_COOLDOWN_MS = 10 * MINUTE_MS;
 
-type LoginScope = "login:ip" | "login:ip-login" | "login:login";
+/** [MOBILE] The shared demo passwords are never «слабый»: `teacher123` of `teacher@…` would be, at every sign-in. */
+const DEMO_PASSWORD_VALUES: readonly string[] = Object.values(DEMO_PASSWORDS);
 
 export function createShell(ctx: MockContext): ShellApi {
   const { store, errors, auth, limits } = ctx;
@@ -43,35 +48,43 @@ export function createShell(ctx: MockContext): ShellApi {
   };
 
   /**
-   * `auditLoginBlocked` of the site (93-sync-shell §2.10, §3.6.7): the address limits share the key of the
-   * address, the account limit (`login:login`) has the key of the login. No actor: nobody is signed in.
+   * The login for the journal: people type their password into the login field, and the journal lives for months — a
+   * login that does not exist on the platform is written masked (95-sync-shell §2.2).
    */
-  const auditLoginBlocked = (scope: LoginScope, login: string, result: RateLimitResult): void => {
-    const account = scope === "login:login";
-    const throttleKey = account ? `login:${login}` : `ip:${MOCK_CLIENT_IP}`;
+  const loginForJournal = (login: string): string => (store.users.findUnique("email", login) ? login : `${login.slice(0, 2)}…`);
+
+  /**
+   * A refused attempt. `auditLoginBlocked` of the site (93-sync-shell §2.10, §3.6.7): the limits of the address share
+   * the key of the address, the limits of the account have the key of the login. No actor: nobody is signed in.
+   */
+  const refuseLogin = (limit: "address" | "account", login: string, result: RateLimitResult): never => {
+    const throttleKey = limit === "account" ? `login:${login}` : `ip:${MOCK_CLIENT_IP}`;
     const minutes = Math.max(1, Math.ceil(retryAfterSeconds(result) / 60));
+    const shown = loginForJournal(login);
     ctx.audit.throttled(`auth.login_blocked:${throttleKey}`, LOGIN_BLOCKED_AUDIT_COOLDOWN_MS, (suppressed) => {
       ctx.audit.write({
         category: "AUTH",
         action: "auth.login_blocked",
         outcome: "failed",
-        text: { key: "auth.login.blocked", params: { login, minutes } },
-        meta: { login, limit: account ? "account" : "address", suppressed },
+        text: { key: "auth.login.blocked", params: { login: shown, minutes } },
+        meta: { login: shown, limit, suppressed },
       });
     });
+    throw loginRateLimited(result);
   };
 
-  const consumeLoginLimit = (scope: LoginScope, identifier: string, login: string): void => {
+  const consumeSlidingLogin = (scope: "login:ip" | "login:ip-login" | "login:success", identifier: string): RateLimitResult => {
     const rule = RATE_LIMITS[scope];
-    const windowMs = rule.windowSeconds * 1000;
-    const result =
-      rule.window === "sliding"
-        ? limits.consumeSliding(scope, identifier, rule.limit, windowMs)
-        : limits.consumeFixed(scope, identifier, rule.limit, windowMs);
-    if (!result.allowed) {
-      auditLoginBlocked(scope, login, result);
-      throw loginRateLimited(result);
-    }
+    return limits.consumeSliding(scope, identifier, rule.limit, rule.windowSeconds * 1000);
+  };
+
+  /**
+   * The name of a teacher or of the developer, whatever way it is spelled: in a call and on a whiteboard nobody's role
+   * is written, and such a student would be taken for him.
+   */
+  const isStaffName = (name: string): boolean => {
+    const key = personNameKey(name);
+    return store.users.some((person) => person.role !== "STUDENT" && personNameKey(person.name) === key);
   };
 
   return {
@@ -91,28 +104,49 @@ export function createShell(ctx: MockContext): ShellApi {
       if (!parsed.ok) return errors.fail({ status: 400, code: "empty", message: (dict) => dict.login.errors.empty });
       const { login, password } = parsed;
 
-      // 2–3. The three limiters run BEFORE the credentials are checked: a refused attempt is refused even
-      // with the correct password and for a login that does not exist. The device plays the client address.
-      // A refusal writes the throttled `auth.login_blocked` journal row.
-      consumeLoginLimit("login:ip", MOCK_CLIENT_IP, login);
-      consumeLoginLimit("login:ip-login", `${MOCK_CLIENT_IP}:${login}`, login);
-      consumeLoginLimit("login:login", login, login);
+      // 2–3. The limiters run BEFORE the credentials are checked: a refused attempt is refused even with the correct
+      // password and for a login that does not exist. The device plays the client address. Only failures count: a
+      // correct sign-in gives its hit back below. A refusal writes the throttled `auth.login_blocked` journal row.
+      const address = consumeSlidingLogin("login:ip", MOCK_CLIENT_IP);
+      if (!address.allowed) return refuseLogin("address", login, address);
+      const addressLogin = consumeSlidingLogin("login:ip-login", `${MOCK_CLIENT_IP}:${login}`);
+      if (!addressLogin.allowed) return refuseLogin("address", login, addressLogin);
+      const account = consumeLoginAttempt(limits, login);
+      if (!account.allowed) return refuseLogin("account", login, account);
 
       // 4–5. Credentials. Demo accounts only: the mock compares plain text.
       const user = store.users.findUnique("email", login);
       if (!user || user.password !== password) {
-        ctx.audit.write({ category: "AUTH", action: "auth.login", outcome: "failed", text: { key: "auth.login.failed", params: { login } } });
+        const shown = loginForJournal(login);
+        ctx.audit.write({
+          category: "AUTH",
+          action: "auth.login",
+          outcome: "failed",
+          text: { key: "auth.login.failed", params: { login: shown } },
+          meta: { login: shown, reason: "invalid_credentials" },
+        });
         return errors.fail({ status: 401, code: "invalidCredentials", message: (dict) => dict.login.errors.invalid });
       }
 
-      // 6. Success resets the per-login buckets (not the per-address one) and creates a session.
-      limits.reset("login:ip-login", `${MOCK_CLIENT_IP}:${login}`);
-      limits.reset("login:login", login);
-      auth.purgeExpiredSessions();
+      // 6. A success gives the address its hit back and clears the counters of the login — not without end: past 20
+      // sign-ins into one account in 10 minutes they stay as they are.
+      limits.refundSliding("login:ip", MOCK_CLIENT_IP);
+      if (consumeSlidingLogin("login:success", user.id).allowed) {
+        limits.reset("login:ip-login", `${MOCK_CLIENT_IP}:${login}`);
+        clearLoginAttempts(limits, login);
+      }
+      auth.purgeExpiredSessions(user.id);
       const session = auth.createSession(user.id);
       ctx.audit.write({ category: "AUTH", action: "auth.login", actor: user, text: { key: "auth.login" } });
 
-      return { token: session.token, expiresAt: session.expiresAt, user: auth.toAuthenticatedUser(user) };
+      // An old password made from the name or the login is easy to guess: the person is asked to change it (§2.3).
+      const passwordWeak = !DEMO_PASSWORD_VALUES.includes(password) && isPasswordFromName(password, { name: user.name, login: user.email });
+      return {
+        token: session.token,
+        expiresAt: session.expiresAt,
+        user: auth.toAuthenticatedUser(user),
+        ...(passwordWeak ? { passwordWeak: true as const } : {}),
+      };
     },
 
     async logout() {
@@ -132,9 +166,28 @@ export function createShell(ctx: MockContext): ShellApi {
 
     async updateProfile(input) {
       const user = auth.requireUser();
+      // The site's order (`actions/profile.ts`): shape → limiter → a name of the staff → write.
       const name = normalizeUserName(String(input?.name ?? ""));
       if (name === null) return errors.fail({ status: 400, code: "infoInvalid", message: (dict) => dict.settings.notices.infoInvalid });
+      limits.enforce("profile:name-update", { message: (dict) => dict.settings.notices.infoRateLimited });
+      // His own name in another spelling stays allowed, also when a teacher who came later has the same one.
+      if (user.role === "STUDENT" && personNameKey(name) !== personNameKey(user.name) && isStaffName(name)) {
+        return errors.fail({ status: 409, code: "infoNameTaken", message: (dict) => dict.settings.notices.infoNameTaken });
+      }
+
       const updated = store.users.update(user.id, { name, updatedAt: ctx.nowIso() });
+      if (name !== user.name) {
+        // The name is the only thing a student is known by in a call, on a board and in a request to join.
+        ctx.audit.write({
+          category: "DATA",
+          action: "profile.name_change",
+          actor: user,
+          targetType: "User",
+          targetId: user.id,
+          targetLabel: name,
+          text: { key: "profile.name_changed", params: { from: user.name, to: name } },
+        });
+      }
       return { user: auth.toAuthenticatedUser(updated) };
     },
 
@@ -144,6 +197,8 @@ export function createShell(ctx: MockContext): ShellApi {
         currentPassword: String(input?.currentPassword ?? ""),
         newPassword: String(input?.newPassword ?? ""),
         confirmPassword: String(input?.confirmPassword ?? ""),
+        // A password made from his own name or login is refused like a common one (95-sync-shell §2.3).
+        owner: { name: user.name, login: user.email },
       });
       if (!parsed.ok) {
         if (parsed.error === "mismatch") {
@@ -186,6 +241,8 @@ export function createShell(ctx: MockContext): ShellApi {
         auth.deleteSessionsOfUser(user.id);
         return auth.createSession(user.id);
       });
+      // Signed out everywhere — and out of a running call.
+      ctx.lessonCalls.removeUser(user.id);
       ctx.audit.write({
         category: "AUTH",
         action: "profile.password_change",

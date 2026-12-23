@@ -7,10 +7,9 @@ import { useDurationLock, useWaitText } from '@/components/retry-wait';
 import { validatePasswordChangeInput } from '@/domain/account-validation';
 import { MAX_PASSWORD_LENGTH, passwordProblemText } from '@/domain/password-policy';
 import { useI18n } from '@/i18n';
-import { Hint, useSession } from '@/providers';
+import { Hint, useCurrentUser, useSession } from '@/providers';
 import { makeStyles } from '@/theme';
 import { Button, Notice, SectionCaption, Text, TextField } from '@/ui';
-
 
 type Result = { tone: 'success' | 'error'; text: string } | null;
 
@@ -20,18 +19,22 @@ type Result = { tone: 'success' | 'error'; text: string } | null;
  * burn one of the five attempts per 15 minutes. On success every other device is signed out and this one
  * continues on the rotated token. A rate-limit refusal keeps the fields and disables the button for
  * `retryAfterSeconds`.
+ *
+ * `weak` — the person has just signed in with a password made from his name or login: the block starts with the request
+ * to change it (95-sync-shell §2.3).
  */
-export function PasswordSection() {
+export function PasswordSection({ weak = false }: { weak?: boolean }) {
   const styles = useStyles();
   const api = useApi();
   const { dict, m } = useI18n();
   const waitText = useWaitText();
   const t = dict.settings;
+  const user = useCurrentUser();
   const { applyRotatedToken } = useSession();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [result, setResult] = useState<Result>(null);
+  const [result, setResult] = useState<Result>(() => (weak ? { tone: 'error', text: t.notices.passwordWeak } : null));
   // A duration, not a deadline on the device clock: setting the clock back must not lengthen the lock.
   const lock = useDurationLock();
   const waitSeconds = lock.seconds;
@@ -63,7 +66,7 @@ export function PasswordSection() {
   const submit = () => {
     if (inFlight.current || change.isPending || locked) return;
     const input = { currentPassword, newPassword, confirmPassword };
-    const checked = validatePasswordChangeInput(input);
+    const checked = validatePasswordChangeInput({ ...input, owner: { name: user.name, login: user.email } });
     if (!checked.ok) {
       const text =
         checked.error === 'mismatch'

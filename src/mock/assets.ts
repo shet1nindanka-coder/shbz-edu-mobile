@@ -52,6 +52,8 @@ export const MOCK_DOCUMENT_SAMPLES = {
    * its own photo sample, which replaces this default in the request.
    */
   boardImage: { sample: "photo3", mimeType: "image/jpeg" },
+  /** `board.downloadPdf` — the PDF of a closed whiteboard (95-sync-whiteboard §3.5.5). */
+  boardPdf: { sample: "pdfShort", mimeType: "application/pdf" },
 } as const satisfies Record<string, { sample: MockFileSample; mimeType: string }>;
 
 export type MockDocumentKind = keyof typeof MOCK_DOCUMENT_SAMPLES;

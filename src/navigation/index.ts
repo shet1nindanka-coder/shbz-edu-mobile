@@ -3,12 +3,15 @@
 //
 //   useAppNavigation()   open / push / replace / back / goHome / openFiles / openSettings …
 //   useNavTarget(target) { canOpen, open } for notification, search and history targets
+//   linkAfterSignIn({ passwordWeak })   what opens over the home after a sign-in (the shell asks once)
+//   useDockFrame()       { shown, inset } of the dock, for a layer that stands above it
 //   navigateTo(link, role)   imperative form (reminder taps)
 //   useScreenFocused()       the screen is the focused one (joins, keep-awake)
 //   useScreenLive()          focused AND the app is in the foreground (interval polling)
 //   useStillHere()           () => still mounted and focused: ask it before navigating when a request ends
 //   useRefetchOnFocus(queries, { always? })   refetch on return to the screen
 export {
+  navigateBackTo,
   navigateHome,
   navigateTo,
   useAppNavigation,
@@ -35,9 +38,14 @@ export {
   type RouteDefinition,
   type RoutePlacement,
   type ScreenParams,
+  type StatsPeriodParams,
+  type TeacherSortParam,
 } from './routes';
 export { LAUNCH_ROUTE, normalizeRootStack, sessionBottomRoute } from './root-stack';
+export { linkAfterSignIn } from './pending-link';
 export { Dock, DockHost, type DockProps } from './dock';
+export { dockFrame, type DockFrame, type DockFrameInput } from './dock-frame';
+export { useDockFrame } from './use-dock-frame';
 export { useRefetchOnFocus, type FocusQuery, type RefetchOnFocusOptions } from './use-refetch-on-focus';
 export { useScreenLive } from './use-screen-live';
 export { useStillHere } from './use-still-here';

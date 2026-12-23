@@ -11,6 +11,7 @@ import { calls } from "./calls";
 import { common } from "./common";
 import { content } from "./content";
 import { developer } from "./developer";
+import { lessonCall } from "./lesson-call";
 import { planner } from "./planner";
 import { shell } from "./shell";
 import { stats } from "./stats";
@@ -18,7 +19,7 @@ import { student } from "./student";
 import { studentWork } from "./student-work";
 import { teacher } from "./teacher";
 
-const areas = { common, shell, student, studentWork, teacher, accounts, planner, calls, stats, content, developer, board };
+const areas = { common, shell, student, studentWork, teacher, accounts, planner, calls, stats, content, developer, board, lessonCall };
 
 type Areas = typeof areas;
 

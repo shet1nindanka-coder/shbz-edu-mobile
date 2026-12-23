@@ -1,8 +1,9 @@
 /**
- * The `ApiClient` contract: eleven members, 125 methods, one method per server operation.
+ * The `ApiClient` contract: twelve members, 134 methods, one method per server operation.
  * Sources: docs/spec/00-unified-contract.md §2 (tables) and §2.13 (signatures); 90-addendum-5 Part B.4; changed by
  * the site syncs — docs/spec/91-sync-*.md reconciled in docs/spec/92-sync-contract.md, then docs/spec/93-sync-*.md
- * reconciled in docs/spec/94-sync-contract.md (authoritative on conflicts).
+ * reconciled in docs/spec/94-sync-contract.md, then docs/spec/95-sync-*.md reconciled in
+ * docs/spec/96-sync-contract.md (authoritative on conflicts).
  *
  * Conventions (apply to every method unless its comment says otherwise):
  * - Paths are relative to `/api/mobile/v1`. Roles: S = STUDENT, T = TEACHER, D = DEVELOPER. Students are shared by
@@ -19,7 +20,12 @@
  *   `503 serviceUnavailable` (`retryAfterSeconds: 5`), `503 migrationMissing`,
  *   `500 saveFailed | deleteFailed | internalError`, `501 notImplemented` (mock only, 92 R19), and the client-only
  *   `network` (`status: 0`: no response, timeout, aborted `signal`). An endpoint 403 (`deleteOnlyPrimary`,
- *   `boardLocked`, `boardLeaderOnly` …) never signs out and never re-fetches `/me`.
+ *   `boardLocked`, `boardLeaderOnly`, `lessonCallLeaderOnly` …) never signs out and never re-fetches `/me`.
+ * - Time limits (`REQUEST_TIMEOUTS`): 20 s without an answer → `network`; 120 s for the slow ones (topic import, broadcast
+ *   and service actions, deletions with files, board image and submission); for uploads 120 s of silence.
+ * - Three actions are safe to repeat by hand after a lost answer: `teacherStudents.createStudent` (2 min),
+ *   `studentWork.uploadHomeworkPhotos` (10 min, the same bytes), `teacherStudents.issueHomework` and the issue of a draft
+ *   (60 s, the same student, deadline and set) — the repeat answers with the first result.
  * - A method performs exactly one operation and never resolves synchronously (except `getHandoutUrl` and the two
  *   `subscribe…` methods, which return their unsubscribe function).
  *   Polling, optimistic state and query invalidation live in screen hooks above the client.
@@ -39,6 +45,7 @@ import type {
   AttendanceStatus,
   BoardImageFile,
   BoardImageUpload,
+  BoardRegionInput,
   BoardStreamEvent,
   BoardSubscribeOptions,
   BoardView,
@@ -90,8 +97,13 @@ import type {
   LessonBankTopic,
   LessonBoardItem,
   LessonBoardModel,
+  LessonCallFailureReport,
+  LessonCallModeration,
+  LessonCallPage,
+  LessonCallPass,
   LessonItemResult,
-  LessonListItem,
+  LessonListQuery,
+  LessonListResponse,
   LessonLiveSnapshot,
   LessonNewFormModel,
   LessonPlanStatus,
@@ -116,6 +128,8 @@ import type {
   ParentCallsQuery,
   ParticipantPlanRequest,
   PhotoUpload,
+  PlatformScheduleQuery,
+  PlatformScheduleResponse,
   PlatformStatisticsQuery,
   PlatformStatisticsResponse,
   ProgressHistoryPage,
@@ -125,6 +139,7 @@ import type {
   RecordCallResponse,
   RegenerateResponse,
   ReportPeriod,
+  RetentionConfirmation,
   SaveNoteResponse,
   SaveSettingsResult,
   ScheduleLessonResponse,
@@ -138,6 +153,9 @@ import type {
   SetNumberStatusResponse,
   SiteSettings,
   StartHomeworkCheckResult,
+  StatisticsStudentsPage,
+  StatisticsStudentsQuery,
+  StatsPeriodQuery,
   StoredFileRef,
   StreakResponse,
   StudentCardResponse,
@@ -147,6 +165,7 @@ import type {
   StudentOverviewResponse,
   StudentPortraitStatus,
   StudentProgressTopicsResponse,
+  SubmitBoardRegionResult,
   SubmitLessonItemResult,
   TeacherHomeSummary,
   TeacherStudentHomeworks,
@@ -194,7 +213,9 @@ export interface ShellApi {
 
   /**
    * `POST /auth/login` · no auth · creates a server session and returns its opaque token. A `429 rateLimited`
-   * answer writes the journal row `auth.login_blocked`, at most one per 10 minutes per login.
+   * answer writes the journal row `auth.login_blocked`, at most one per 10 minutes per login; a login that does not
+   * exist on the platform is journaled masked. Only failures count against the address (60 / 10 min) and the two day
+   * limits. `passwordWeak: true` = the password is made from the name or the login: the app asks to change it.
    * Errors: `400 empty` · `401 invalidCredentials` (does NOT sign out) · `429 rateLimited` (`params.minutes` 1..60,
    * `retryAfterSeconds`) · `503 database`.
    */
@@ -203,24 +224,32 @@ export interface ShellApi {
   /** `POST /auth/logout` → 204 · S T D · deletes this one session · Errors: — */
   logout(): Promise<void>;
 
-  /** `GET /me` (alias `GET /auth/me`) · S T D · session restore; re-fetched after any 403 · Errors: — */
+  /**
+   * `GET /me` (alias `GET /auth/me`) · S T D · session restore; re-fetched after any 403. Any authenticated call extends
+   * the session to now + 30 days, at most once a day; ≤ 20 sessions a user · Errors: —
+   */
   getMe(): Promise<MeResponse>;
 
-  /** `PATCH /me` · S T D · Errors: `400 infoInvalid`. */
+  /**
+   * `PATCH /me` · S T D · Errors: `400 infoInvalid` · `409 infoNameTaken` (a student takes the name of a teacher or a
+   * developer) · `429 rateLimited`.
+   */
   updateProfile(input: UpdateProfileRequest): Promise<UpdateProfileResponse>;
 
   /**
    * `POST /me/password` · S T D · deletes every other session and returns a ROTATED token that replaces the stored one.
-   * Errors: `400 passwordInvalid` (`details.problem: PasswordProblem`) · `400 passwordMismatch` ·
+   * Errors: `400 passwordInvalid` (`details.problem: PasswordProblem`; "common" also for a password made from the name or
+   * the login) · `400 passwordMismatch` ·
    * `403 passwordCurrent` · `429 rateLimited`.
    */
   changePassword(input: ChangePasswordRequest): Promise<ChangePasswordResponse>;
 
   /**
    * `GET /notifications?limit=20` · S T D · newest 20 + count of all unread; `target` is computed by the server.
-   * A DEVELOPER read lazily creates parent-call reminders (developer readers only) and alerts. Types may be
-   * "lesson-scheduled" / "lesson-join-decided"; homework items link to the homework card; texts (lesson titles
-   * included) are rendered in the session locale and the device zone (94 R1). Errors: —
+   * A DEVELOPER read lazily creates the parent-call reminder ("parent_call_due" — one summary of every student to call)
+   * and alerts. Types may be "lesson-scheduled" / "lesson-join-decided" / "whiteboard-pdf"; "lesson-cancelled" may carry
+   * `variant: "assigned"`; homework items link to the homework card; texts (lesson titles included) are rendered in the
+   * session locale and the device zone (94 R1). Errors: —
    */
   listNotifications(): Promise<NotificationsResponse>;
 
@@ -242,8 +271,8 @@ export interface ShellApi {
    * One underlying stream per signed-in user regardless of the number of listeners (opened on the first
    * subscription, closed after the last unsubscribe, in the background and on logout). The `connected` frame is
    * swallowed. Handshake refusals (`429 tooManyConnections`, `429 rateLimited`, `503 serviceUnavailable`) are
-   * reported through `onState` and retried with backoff 5, 10, 20, 40, 60 s; `401 sessionExpired` follows the
-   * sign-out rule. Delivery filter: DEVELOPER — every event; TEACHER — `students-changed`,
+   * reported through `onState` and retried after max(`retryAfterSeconds`, `reconnectDelay(n)`) — base min(60 s,
+   * 4 s · 2^min(n, 4)) × 0.6 … 1.4; `401 sessionExpired` follows the sign-out rule. Delivery filter: DEVELOPER — every event; TEACHER — `students-changed`,
    * `topic-content-changed` and `schedule-changed` always, `lesson-activity` when the caller leads or co-leads the
    * lesson, `student-*` only for his focus set (favorites ∪ students of his lessons from 240 min ago to 7 days
    * ahead); STUDENT — never `students-changed`, always `topic-content-changed` and `schedule-changed`, the other
@@ -279,7 +308,7 @@ export interface StudentStudyApi {
 
   /**
    * `GET /student/schedule` · S · own lessons + open lessons (signup state per row); rows + `otherTeacherNames`,
-   * `studentNames` ([]), `topicTitles` (enrolled lessons, 94 R2). Also the home screen's next-up lessons and
+   * `studentNames` ([]), `topicTitles` (enrolled lessons, 94 R2), `boardPdfUntil` (own FINISHED lessons). Also the home screen's next-up lessons and
    * open-lesson count (one cached query, 94 R22). Errors: —
    */
   getSchedule(opts?: Abortable): Promise<ScheduleResponse>;
@@ -287,7 +316,10 @@ export interface StudentStudyApi {
   /** `POST /student/lesson-signups` · S · before the scheduled start · Errors: `404 lessonNotFound` · `409 lessonFull` · `409 signupClosed`. */
   signUpForLesson(lessonId: string): Promise<void>;
 
-  /** `DELETE /student/lesson-signups?lessonId=` · S · before the scheduled start · Errors: `404 lessonNotFound` · `409 cancelClosed`. */
+  /**
+   * `DELETE /student/lesson-signups?lessonId=` · S · before the scheduled start · Errors: `404 lessonNotFound` ·
+   * `409 cancelClosed` · `409 cancelHasWork` (a result or a hand-in is in it; nothing is deleted).
+   */
   cancelLessonSignup(lessonId: string): Promise<void>;
 
   /**
@@ -300,7 +332,7 @@ export interface StudentStudyApi {
   withdrawJoinRequest(lessonId: string): Promise<void>;
 
   /**
-   * ★ `GET /student/progress-topics` · S · «Мой прогресс»: the bank topics (bank order) in which the student has at
+   * `GET /student/progress-topics` · S · «Мой прогресс»: the bank topics (bank order) in which the student has at
    * least one marked number. Each topic has every one of its numbers and the counts; [] when the student has no marks.
    * Site: `getStudentProgressTopics` (read by the page). Errors: —
    */
@@ -313,7 +345,8 @@ export interface StudentStudyApi {
 export interface StudentHomeworkLessonApi {
   /**
    * `GET /student/homeworks` · S · a missing table → `available: false`, not an error; items + `mistakesCount`,
-   * numbers + `topicTasksFile`, `topicTheoryFile` · Errors: —
+   * numbers + `topicTasksFile`, `topicTheoryFile`; the student screens re-sort the active ones with
+   * `sortHomeworksForStudent` · Errors: —
    */
   listHomeworks(opts?: Abortable): Promise<GetHomeworksResponse>;
 
@@ -324,12 +357,14 @@ export interface StudentHomeworkLessonApi {
   getHomework(assignmentId: string, opts?: Abortable): Promise<GetHomeworkResponse>;
 
   /**
-   * `POST /student/homeworks/{assignmentId}/photos` · S · multipart `files` × 1…N; all stored or none. Accepts
-   * JPEG / PNG and server-convertible images (HEIC, WEBP, GIF, AVIF, TIFF → JPEG ≤ 2560 px); stored as PNG / JPEG.
+   * `POST /student/homeworks/{assignmentId}/photos` · S · multipart `files` × 1…N; a bad file does not refuse the others —
+   * it is named in `rejected`; every file refused → the 400 of the first refusal. Accepts JPEG / PNG and
+   * server-convertible images (HEIC, WEBP, GIF, AVIF, TIFF → JPEG ≤ 2560 px); stored as PNG / JPEG.
    * Errors: upload classes (`uploadInvalid`, `uploadNotMultipart`, `uploadLengthRequired`, `413 uploadTooLarge`,
    * `uploadUnsupportedType` (`params.name`), `uploadBadName`, `uploadRejected` (conversion failed or a frame over
    * 60 Mpx, `params.name`)) · `404 homeworkNotFound` ·
-   * `400 photoLimit` (`params.max`) · `409 concurrentChange`.
+   * `400 photoLimit` (`params.max`) · `409 concurrentChange` · `503 serverBusy` (`retryAfterSeconds: 60`) ·
+   * `429 uploadsInProgress` (`retryAfterSeconds: 15`).
    */
   uploadHomeworkPhotos(assignmentId: string, files: PhotoUpload[], opts?: UploadCallOptions): Promise<UploadHomeworkPhotosResult>;
 
@@ -341,7 +376,8 @@ export interface StudentHomeworkLessonApi {
    * Errors: `503 queueFull` (`retryAfterSeconds: 120`) · `503 checkDisabled` · `404 homeworkNotFound` ·
    * `400 attachPhotosFirst` · `400 noNumbers` · `409 alreadyRunning` · `409 photosChanged` ·
    * `409 editInProgress` (a fresh AI edit of the homework is pending) ·
-   * `429 rateLimited` (per-student hourly limit OR the school-wide daily budget).
+   * `429 rateLimited` (per-student hourly limit OR the school-wide daily budget) · `429 dailyLimit` (the student's
+   * personal daily share; WITHOUT `retryAfterSeconds`: the control is not locked).
    */
   startHomeworkCheck(assignmentId: string): Promise<StartHomeworkCheckResult>;
 
@@ -351,31 +387,40 @@ export interface StudentHomeworkLessonApi {
   /**
    * `GET /student/lesson` · S · no lesson → both `active` and `upcoming` are null; runs lazy finalisation first.
    * ✎ + `active.teacherNames`, `upcoming.teacherNames` / `topicTitles`, `pendingJoinRequest.startsAt`,
-   * `openBoardLessonId` (computed on every read, 94 R10). Titles are display titles (94 R1). Errors: —
+   * `openBoardLessonId` (computed on every read, 94 R10); `active.call` = the video call of the lesson; items + `passed`,
+   * submissions + `checkSkipped`. Titles are display titles (94 R1). Errors: —
    */
   getLiveLesson(opts?: Abortable): Promise<GetLessonResponse>;
 
   /**
-   * `POST /student/lessons/{lessonId}/join` · S · once per entry; a failure never blocks the screen (marks attendance PRESENT).
+   * `POST /student/lessons/{lessonId}/join` · S · once per entry; a failure never blocks the screen (marks attendance
+   * PRESENT). Repeated by the screen until it arrives: 3, 10, 30, then every 60 s, while the tab is in front (96 R38).
    * Errors: `404 lessonNotFound` · `409 lessonNotActive`.
    */
   joinLesson(lessonId: string): Promise<JoinLessonResult>;
 
   /**
-   * `POST /student/lessons/{lessonId}/items/{itemId}/submissions` · S · multipart `files` × 1…3 (status "PENDING").
+   * `POST /student/lessons/{lessonId}/items/{itemId}/submissions` · S · multipart `files` × 1…3, all or nothing (the first
+   * refusal names the file). Status "PENDING"; no daily AI left is not an error: "DONE" + `checkSkipped`, the teacher
+   * will look at it.
    * Errors: `503 queueFull` · `503 checkDisabled` · upload classes · `400 photoLimit` (`params.max = 3`) ·
    * `404 itemNotFound` · `409 lessonNotActive` · `409 alreadyAccepted` (`params.number`) · `409 extraPartLocked` ·
-   * `409 alreadyRunning` · `409 concurrentChange` · `429 rateLimited` (hourly limit OR daily budget).
+   * `409 alreadyRunning` · `409 concurrentChange` · `429 rateLimited` (the hourly limit only) · `503 serverBusy`
+   * (`retryAfterSeconds: 60`).
    */
   submitLessonItem(lessonId: string, itemId: string, files: PhotoUpload[], opts?: UploadCallOptions): Promise<SubmitLessonItemResult>;
 
-  /** `GET /student/lessons/{lessonId}/state` · S · poll; valid in any status, FINISHED ends the live screen · Errors: `404 lessonNotFound`. */
+  /**
+   * `GET /student/lessons/{lessonId}/state` · S · poll; valid in any status, FINISHED ends the live screen; items +
+   * `passed`, submissions + `checkSkipped` · Errors: `404 lessonNotFound`.
+   */
   getLiveLessonState(lessonId: string, opts?: Abortable): Promise<LessonStateResponse>;
 
   /**
    * `GET /student/homeworks/{assignmentId}/pdf?format=pdf|html` · S · own homework, tasks only (never answers) ·
    * downloads into the app cache; the file is named by `homeworkPdfFileName` («ДЗ 1 · Тема — до 12 декабря.pdf»).
-   * Errors: `404 homeworkNotFound` · `503 pdfRendererUnavailable` (then `format: "html"`).
+   * Errors: `404 homeworkNotFound` · `503 pdfRendererUnavailable` (then `format: "html"`) · `503 pdfBusy`
+   * (`retryAfterSeconds: 60`; the HTML version is NOT offered for it).
    */
   downloadHomeworkPdf(assignmentId: string, opts?: { format?: "pdf" | "html" }): Promise<DownloadedFile>;
 }
@@ -389,7 +434,8 @@ export interface StudentHomeworkLessonApi {
 export interface TeacherStudentsApi {
   /**
    * `GET /teacher/home` · T · focus set = favorites ∪ students of his lessons for the next 7 days; pulse rows +
-   * `nextLessonAt`, `homeworkDueAt` · Errors: —
+   * `nextLessonAt`, `homeworkDueAt`; attention also carries submissions that need the teacher (14 days, every student
+   * of his lessons) · Errors: —
    */
   getTeacherHome(): Promise<TeacherHomeSummary>;
 
@@ -405,22 +451,30 @@ export interface TeacherStudentsApi {
 
   /**
    * `POST /teacher/students` → 201 · T · the created student becomes his favorite; `loginAuto` = the suggested
-   * login may be replaced by a free numbered one. Errors: `409 exists` · `429 rateLimited`.
+   * login may be replaced by a free numbered one; a repeat of the same input within 2 min returns the first student.
+   * Errors: `400 invalidData` (also a password made from the name) · `409 exists` · `429 rateLimited` (60 / 10 min).
    */
   createStudent(input: StudentCreateInput): Promise<{ student: CreatedStudent }>;
 
-  /** `DELETE /teacher/students/{studentId}` · D only (T → `403 developerRightsRequired`) · Errors: `404 studentNotFound`. */
+  /**
+   * `DELETE /teacher/students/{studentId}` · D only (T → `403 developerRightsRequired`) · deletes his upcoming one-to-one
+   * lessons; marks of the held ones move to `Lesson.goneAttendance` · Errors: `404 studentNotFound`.
+   */
   deleteStudent(studentId: string): Promise<void>;
 
-  /** `POST /teacher/students/{studentId}/password` · T any · D any · body `{ password }` · Errors: `404 studentNotFound` · `429 rateLimited`. */
+  /**
+   * `POST /teacher/students/{studentId}/password` · T any · D any · body `{ password }` · Errors: `400 invalidData` (also a
+   * password made from the student's name or login) · `404 studentNotFound` · `429 rateLimited`.
+   */
   resetStudentPassword(studentId: string, password: string): Promise<void>;
 
-  /** `GET /teacher/students/{studentId}` · T · D · header of the student card · Errors: `404 studentNotFound`. */
+  /** `GET /teacher/students/{studentId}` · T · D · header of the student card + `deletion` (D; null for T) · Errors: `404 studentNotFound`. */
   getStudentCard(studentId: string): Promise<StudentCardResponse>;
 
   /**
    * `GET /teacher/students/{studentId}/overview` · T · D · facts of the «Об ученике» tab + AI profile + portrait
-   * state; + `hasWorkFacts`; lesson dates by `lessonHistoryDate` · Errors: `404 studentNotFound`.
+   * state; + `hasWorkFacts`; lesson dates by `lessonHistoryDate`; every homework, the average over fully marked
+   * lessons · Errors: `404 studentNotFound`.
    */
   getStudentOverview(studentId: string): Promise<StudentOverviewResponse>;
 
@@ -447,8 +501,10 @@ export interface TeacherStudentsApi {
 
   /**
    * `POST /teacher/homeworks` → 201 · T · D · numbers may come from several topics (`topicId` optional, the main
-   * topic is picked from the numbers); records `issuedById`.
-   * Errors: `400 invalidData` (no / unparsable deadline) · `400 deadlinePassed` (deadline ≤ now) ·
+   * topic is picked from the numbers); records `issuedById`; the same student + deadline + set within 60 s answers with
+   * the homework already issued.
+   * Errors: `400 invalidData` (no / unparsable deadline, or outside 2000–2100) · `400 deadlinePassed` (deadline ≤ now) ·
+   * `400 tooManyHomeworkNumbers` (`params.max = 100`) ·
    * `404 studentOrNumberNotFound` · `409 solvedConflict` (`params.numbers`, `details.conflictNumbers: string[]`) ·
    * `503 migrationMissing`.
    */
@@ -472,7 +528,8 @@ export interface TeacherStudentsApi {
 
   /**
    * `GET /teacher/homeworks/{assignmentId}/pdf[?answers=1]` · T · D · tasks or answers, the lesson-handout layout ·
-   * downloads into the app cache. Errors: `404 homeworkNotFound` · `503 pdfRendererUnavailable`.
+   * downloads into the app cache. Errors: `404 homeworkNotFound` · `503 pdfRendererUnavailable` · `503 pdfBusy`
+   * (`retryAfterSeconds: 60`).
    */
   downloadHomeworkPdf(assignmentId: string, part: "tasks" | "answers"): Promise<DownloadedFile>;
 
@@ -503,7 +560,8 @@ export interface TeacherStudentsApi {
 
   /**
    * `GET /teacher/students/{studentId}/report.pdf?period=7d|30d|year` · T · D · downloads into the app cache.
-   * Errors: `404 studentNotFound` · `503 reportsBusy` (`retryAfterSeconds: 30`) · `500 exportFailed` · `429 rateLimited`.
+   * Errors: `404 studentNotFound` · `503 reportsBusy` (`retryAfterSeconds: 30`) · `500 exportFailed` · `429 rateLimited`
+   * (40 / 5 min).
    */
   downloadStudentReport(studentId: string, period: ReportPeriod): Promise<DownloadedFile>;
 }
@@ -520,10 +578,16 @@ export interface DeveloperAccountsApi {
    */
   listAccounts(query?: AccountListQuery): Promise<AccountListPage>;
 
-  /** `POST /developer/accounts` → 201 · D · a created STUDENT becomes the developer's favorite · Errors: `409 exists` · `429 rateLimited`. */
+  /**
+   * `POST /developer/accounts` → 201 · D · a created STUDENT becomes the developer's favorite · Errors: `400 invalidData`
+   * (also a password made from the name) · `409 exists` · `429 rateLimited`.
+   */
   createAccount(input: AccountCreateInput): Promise<{ account: CreatedAccount }>;
 
-  /** `POST /developer/teachers/{teacherId}/password` · D · body `{ password }` · Errors: `404 teacherNotFound` · `429 rateLimited`. */
+  /**
+   * `POST /developer/teachers/{teacherId}/password` · D · body `{ password }` · Errors: `400 invalidData` (also a password
+   * made from the teacher's name or login) · `404 teacherNotFound` · `429 rateLimited`.
+   */
   resetTeacherPassword(teacherId: string, password: string): Promise<void>;
 
   /**
@@ -533,25 +597,30 @@ export interface DeveloperAccountsApi {
   deleteTeacher(teacherId: string): Promise<{ releasedLessons: number }>;
 }
 
-// ───────────────────────────── 6. planner — 00 §2.10 + 91-sync-lessons (29 methods) ─────────────────────────────
+// ───────────────────────────── 6. planner — 00 §2.10 + 91 / 95-sync-lessons (30 methods) ─────────────────────────────
 
 /**
  * Lessons, live board, homework drafts, open lessons, the schedule (owner spec 05). Roles on every method unless
  * stated: T own (a lesson he leads or co-leads, his drafts) · D any. Planner screens are registered for T and D.
  */
 export interface TeacherPlannerApi {
-  /** `GET /teacher/lessons` · T own · D any · runs lazy finalisation first; rows + `pendingCount`, `canDelete` · Errors: — */
-  listLessons(): Promise<{ lessons: LessonListItem[]; serverNow: IsoDateTime }>;
+  /**
+   * `GET /teacher/lessons?upcoming=&past=` · T own · D any · runs lazy finalisation first; rows + `pendingCount`,
+   * `canDelete`. Untimed (not finished) and today's lessons in full, the nearest `upcoming` (default 30), past ones only
+   * when `past` is given (owner 23.12.2026); both 30…300, clamped. Errors: —
+   */
+  listLessons(query?: LessonListQuery): Promise<LessonListResponse>;
 
   /**
    * `GET /teacher/lessons/new-options?scope=&q=&show=` · T · D · the student chooser (favorites by default, search
-   * over all; D always all) · Errors: —
+   * over all; D always all); `login` for namesakes only · Errors: —
    */
   getLessonTargets(query?: LessonTargetQuery): Promise<LessonTargetChooser>;
 
   /**
    * `GET /teacher/lessons/new-form?studentId=` · T · D · individual lesson only; carries the statements of the first
-   * compose topic only; numbers carry `lessonMark` + `inHomeworkUntil`. Errors: `404 studentNotFound`.
+   * compose topic only; numbers carry `lessonMark` + `inHomeworkUntil`; `login` for a namesake only. Errors:
+   * `404 studentNotFound`.
    */
   getLessonNewForm(target: { studentId: string }): Promise<LessonNewFormModel>;
 
@@ -560,44 +629,53 @@ export interface TeacherPlannerApi {
 
   /**
    * `POST /teacher/lessons` → 201 for EVERY `plan` outcome (including "unavailable") · T · D. `startsAt` is required
-   * (owner 09.12.2026); a past instant is not rejected by the server (the form blocks it). Empty title → auto-title
-   * snapshot «Математика, суббота 18:00» (`autoTitle: true`); `numberIds` deduplicated, the first 40 kept.
+   * (owner 09.12.2026), a past start is refused (owner 18.12.2026). Empty title → auto-title snapshot «Математика,
+   * суббота 18:00» (`autoTitle: true`); `numberIds` deduplicated, nothing is cut.
    * Notifies each student (`lesson-scheduled`); journal `lesson.create`.
    * Errors: `400 selectAtLeastOneStudent` · `400 tooManyStudents` (`params.max = 30`) · `400 startsAtRequired` ·
-   * `400 invalidStartsAt` · `500 createFailed` · `429 rateLimited`.
+   * `400 invalidStartsAt` (also outside 2000–2100) · `400 startsAtInPast` · `400 tooManyNumbers` (`params.max = 40`) ·
+   * `500 createFailed` · `429 rateLimited`.
    */
   createLesson(input: CreateLessonInput): Promise<CreateLessonResponse>;
 
   /**
    * `GET /teacher/lessons/{lessonId}` · T own · D any · join requests of an open lesson; + `leaders`, `manage`
-   * (every role); `leaderControl` for D only; participants + `editedAfterPlan`, `inHomeworkUntil`; items +
-   * `inHomeworkUntil`. Errors: `404 lessonNotFound` (also when the id is a draft).
+   * (every role); `leaderControl` for D only (leaders + `isTeacher`); participants + `editedAfterPlan`, `inHomeworkUntil`;
+   * items + `inHomeworkUntil`, `createdAt`, `markedAt`, `studentStatus` = the colour before the lesson; submissions +
+   * `checkSkipped`; + `signature`, `boardPdfUntil`, `call`. Errors: `404 lessonNotFound` (also when the id is a draft).
    */
   getLessonBoard(lessonId: string): Promise<LessonBoardModel>;
 
   /** `GET /teacher/lessons/{lessonId}/status` · T own · D any · poll · Errors: `404 lessonNotFound`. */
   getLessonStatus(lessonId: string): Promise<LessonPlanStatus>;
 
-  /** `GET /teacher/lessons/{lessonId}/live` · T own · D any · fallback poll (15 s) · Errors: `404 lessonNotFound`. */
+  /**
+   * `GET /teacher/lessons/{lessonId}/live` · T own · D any · fallback poll (15 s); the signature is comparable with the
+   * board's, `serverNow` corrects its clock · Errors: `404 lessonNotFound`.
+   */
   getLessonLive(lessonId: string): Promise<LessonLiveSnapshot>;
 
   /**
-   * `PATCH /teacher/lessons/{lessonId}` · T own · D any · body `{ startsAt }`; an auto-title is recomputed; notifies
-   * the students (`lesson-scheduled`, `scheduled` / `moved`).
-   * Errors: `400 invalidStartsAt` · `404 lessonNotFound` · `409 alreadyFinished` · `409 alreadyClosed` · `500 scheduleFailed`.
+   * `PATCH /teacher/lessons/{lessonId}` · T own · D any · body `{ startsAt }` · only before the start by schedule; an
+   * untimed lesson until it is finished. An auto-title is recomputed; notifies the students (`lesson-scheduled`,
+   * `scheduled` / `moved`); the whiteboard learns about it (`moved`), the call is checked against the new time.
+   * Errors: `400 invalidStartsAt` · `400 startsAtInPast` · `404 lessonNotFound` · `409 alreadyFinished` ·
+   * `409 alreadyStarted` · `500 scheduleFailed`.
    */
   scheduleLesson(lessonId: string, startsAt: IsoDateTime): Promise<Res<ScheduleLessonResponse>>;
 
   /**
-   * `POST /teacher/lessons/{lessonId}/finish` · T own · D any · emits `lesson-activity` to each student as well ·
-   * Errors: `404 lessonNotFound` · `409 lessonNotActive` · `500 finishFailed`.
+   * `POST /teacher/lessons/{lessonId}/finish` · T own · D any · emits `lesson-activity` to each student as well; submissions
+   * nobody checked stay open; ends the video call. Errors: `404 lessonNotFound` · `409 lessonNotActive` (also in the
+   * 5 minutes before the start) · `500 finishFailed`.
    */
   finishLesson(lessonId: string): Promise<Res<FinishLessonResponse>>;
 
   /**
    * `DELETE /teacher/lessons/{lessonId}` · T primary leader · D any. A co-leader → `403 deleteOnlyPrimary` (he may
-   * `releaseLessonLead`). An open lesson deleted before its start notifies the signed-up students
-   * (`lesson-cancelled`); the lesson's whiteboard is closed. Then open `planner.lessons`.
+   * `releaseLessonLead`). A lesson deleted before its start notifies its students (`lesson-cancelled`; `variant:
+   * "assigned"` for a lesson that was set for them); the whiteboard («cancelled») and the call are closed. Then open
+   * `planner.lessons`.
    * Errors: `403 deleteOnlyPrimary` · `404 lessonNotFound`.
    */
   deleteLesson(lessonId: string): Promise<void>;
@@ -605,13 +683,17 @@ export interface TeacherPlannerApi {
   /**
    * `PATCH /teacher/lessons/{lessonId}/participants/{participantId}/items` · T own · D any · lessons AND drafts
    * (alias `PATCH /teacher/homework-plans/{planId}/participants/{participantId}/items`, same handler).
-   * Body `SaveSetRequest` (`main` → `homeworkNumberIds`, `extra` → `extraHomeworkNumberIds`; each ≤ 40).
+   * Body `SaveSetRequest` (`main` → `homeworkNumberIds`, `extra` → `extraHomeworkNumberIds`, `known` →
+   * `knownHomeworkNumberIds`). `known` = every number the sender saw in the set: numbers another leader has added since
+   * are kept (without `known` the lists replace the set). A part over 40 that GREW is refused; an older, larger set can
+   * be shortened.
    * Resolves to the whole set after the change (items carry `inHomeworkUntil`); a draft reads only the fields a
    * draft has. A manual change of a LESSON set is recorded (`editedAfterPlan`).
-   * Errors: `400 numbersRequired` · `404 participantNotFound` · `409 homeworkAlreadyIssued` ·
-   * `409 blockedNumbers` (`details.numbers: string[]`).
+   * Errors: `400 numbersRequired` · `400 tooManyMain` · `400 tooManyExtra` (`params.max = 40`) ·
+   * `404 participantNotFound` · `409 homeworkAlreadyIssued` · `409 blockedNumbers` (`details.numbers: string[]`; a
+   * submission, or a result other than «не успел»).
    */
-  saveLessonItems(lessonOrPlanId: string, participantId: string, main: string[], extra?: string[]): Promise<LessonBoardItem[]>;
+  saveLessonItems(lessonOrPlanId: string, participantId: string, main: string[], extra?: string[], known?: string[]): Promise<LessonBoardItem[]>;
 
   /**
    * `POST /teacher/lessons/{lessonId}/participants/{participantId}/regenerate` · T own · D any · lessons AND drafts
@@ -627,7 +709,8 @@ export interface TeacherPlannerApi {
   /**
    * `PATCH /teacher/lessons/{lessonId}/participants/{participantId}/items/{itemId}/result` · T own · D any ·
    * `null` clears (any time); a result before the start by schedule → `409 lessonNotStarted`. The result mirrors
-   * onto the number status. Errors: `400 invalidResult` · `404 itemNotFound` · `409 lessonNotStarted`.
+   * onto the number status; clearing returns the colour from before the lesson. `savedAt` = the server's clock.
+   * Errors: `400 invalidResult` · `404 itemNotFound` · `409 lessonNotStarted`.
    */
   setItemResult(lessonId: string, participantId: string, itemId: string, result: LessonItemResult | null): Promise<Res<SetItemResultResponse>>;
 
@@ -635,7 +718,8 @@ export interface TeacherPlannerApi {
    * `GET /teacher/lessons/{lessonId}/handout?format=pdf|html&studentId=&answers=0|1` · T own · D any.
    * Synchronous URL builder — the only non-Promise member; the request itself is made by the file viewer.
    * Errors of that request: `404 lessonNotFound` · `404 noHomeworkHandout` · `503 pdfRendererUnavailable`
-   * (`format=pdf` only; the app then offers `format=html`).
+   * (`format=pdf` only; the app then offers `format=html`) · `503 pdfBusy` (`retryAfterSeconds: 60`; «Повторить», never
+   * the HTML version).
    */
   getHandoutUrl(lessonId: string, opts: HandoutOptions): string;
 
@@ -651,7 +735,8 @@ export interface TeacherPlannerApi {
   /**
    * `POST /teacher/homework-plans` → 201 · T own · D any · topics come from `teacherNote` (or the source lesson);
    * then open the draft board for every `plan` outcome.
-   * Errors: `400 selectAtLeastOneStudent` · `400 tooManyStudents` · `400 topicAndDeadlineRequired` (deadline missing) ·
+   * Errors: `400 selectAtLeastOneStudent` · `400 tooManyStudents` · `400 topicAndDeadlineRequired` (deadline missing or
+   * outside 2000–2100) ·
    * `404 topicNotFound` (legacy `topicId`) · `500 createFailed` · `429 rateLimited`.
    */
   createHomeworkPlan(input: CreateHomeworkPlanInput): Promise<CreateHomeworkPlanResponse>;
@@ -673,14 +758,21 @@ export interface TeacherPlannerApi {
   deleteHomeworkPlan(planId: string): Promise<void>;
 
   /**
-   * `GET /teacher/schedule` · T · D · every open lesson + the caller's lessons (D: all), `lead` state per row,
-   * `canOpenBoard`; rows + `otherTeacherNames`, `studentNames` (94 R2) · Errors: —
+   * `GET /teacher/schedule` · T only (D → `403 unauthorized`, he reads `getPlatformSchedule`) · every open lesson + the
+   * caller's lessons, `lead` state per row, `canOpenBoard`; rows + `otherTeacherNames`, `studentNames` (94 R2),
+   * `boardPdfUntil` · Errors: —
    */
   getSchedule(opts?: Abortable): Promise<ScheduleResponse>;
 
   /**
+   * ★ `GET /developer/schedule?day=&month=&show=` · D (T → `403 developerRightsRequired`) · counts per day of the month,
+   * every lesson of the day, the nearest lessons in portions. Rubbish in the query means today. Errors: —
+   */
+  getPlatformSchedule(query: PlatformScheduleQuery, opts?: Abortable): Promise<PlatformScheduleResponse>;
+
+  /**
    * `POST /teacher/open-lessons` → 201 · T (becomes the leader) · D (no leader unless `teacherId`).
-   * Errors: `400 startsAtRequired` · `400 startsAtInPast` · `404 teacherNotFound` · `500 openLessonCreateFailed` ·
+   * Errors: `400 startsAtRequired` (also outside 2000–2100) · `400 startsAtInPast` · `404 teacherNotFound` · `500 openLessonCreateFailed` ·
    * `429 rateLimited`.
    */
   createOpenLesson(input: CreateOpenLessonInput): Promise<CreateOpenLessonResponse>;
@@ -700,7 +792,7 @@ export interface TeacherPlannerApi {
 
   /**
    * `PUT /teacher/lessons/{lessonId}/teacher` · D only (T → `403 developerRightsRequired`) · body `{ teacherIds }`
-   * (first = primary, `[]` = no leader). Errors: `400 tooManyLeaders` (> 10) · `400 teacherNotFound` ·
+   * (first = primary, `[]` = no leader); a developer who already leads the lesson is a valid id. Errors: `400 tooManyLeaders` (> 10) · `400 teacherNotFound` ·
    * `404 lessonNotFound` · `500 leadFailed`.
    */
   setLessonLeaders(lessonId: string, teacherIds: string[]): Promise<Res<SetLeadersResponse>>;
@@ -725,8 +817,10 @@ export interface TeacherPlannerApi {
 /** Parent calls (owner spec 06): the second page of «Ученики» (T) / «Аккаунты» (D). */
 export interface ParentCallsApi {
   /**
-   * `GET /teacher/parent-calls?scope=&q=&activity=&hw=` · T · D — both resolve `scope` (favorites ∪ students of the
-   * lessons he leads this week, or all); `canRecord` = T · Errors: —
+   * `GET /teacher/parent-calls?scope=&q=&activity=&hw=&show=&studentId=` · T · D — both resolve `scope` (favorites ∪
+   * students of the lessons he leads this week, or all); `canRecord` = T. Rows by urgency over the whole selection, a
+   * portion of `show` 30…300; `counts` over the selection; `nextShow`; the linked student is always in the portion ·
+   * Errors: —
    */
   getParentCallsOverview(query?: ParentCallsQuery): Promise<ParentCallsOverviewResponse>;
 
@@ -735,23 +829,32 @@ export interface ParentCallsApi {
 
   /**
    * `POST /teacher/parent-calls` → 201 · T only (D → `403 unauthorized`) · any student · `comment` ≤ 4000, personal
-   * data · `calledAt?` (omitted = now; ≤ 60 days back).
+   * data · `calledAt?` (omitted = now; ≤ 60 days back) · answers the call and the student's fresh row.
    * Errors: `400 studentRequired` · `400 outcomeRequired` · `400 callDateInvalid` · `400 callDateFuture` ·
    * `400 callDateTooOld` · `404 studentNotFound`.
    */
   recordParentCall(input: RecordCallRequest): Promise<RecordCallResponse>;
 }
 
-// ───────────────────────────── 8. stats — 93-sync-developer C1 + 94 R23 (1 method) ─────────────────────────────
+// ───────────────────────────── 8. stats — 95-sync-developer §3.2 + 96 R32 (3 methods) ─────────────────────────────
 
-/** Statistics — a page of the developer panel. Role D (else `403 developerRightsRequired`). */
+/** Statistics — a page of the developer panel. Role D on every method (else `403 developerRightsRequired`). */
 export interface StatisticsApi {
   /**
-   * ★ `GET /developer/statistics?period=week|30d&sort=lessons|homework|checked|calls|students|active` · D ·
-   * unknown values fall back to week / lessons (`parseStatsPeriod` / `parseTeacherSort`). Rows come sorted by `sort`.
-   * Errors: `403 developerRightsRequired`.
+   * `GET /developer/statistics?period=week|prev-week|month|prev-month|custom&from=&to=&sort=homework|checked|calls|
+   * students|active` · unknown values fall back to month / homework; dates are clamped (`parseStatsSelection`). Rows come
+   * sorted by `sort`. Errors: —
    */
   getPlatformStatistics(query?: PlatformStatisticsQuery): Promise<PlatformStatisticsResponse>;
+
+  /** ★ `GET /developer/statistics/students?q=&topic=&show=` · portions of 20, ≤ 1000; `q` wins over `topic`. Errors: — */
+  listStatisticsStudents(query?: StatisticsStudentsQuery): Promise<StatisticsStudentsPage>;
+
+  /**
+   * ★ `GET /developer/statistics/hours?period=&from=&to=` → .xlsx · the page's period · downloads into the app cache.
+   * Errors: `429 rateLimited` (10 / 60 s).
+   */
+  exportTeacherHours(query?: StatsPeriodQuery): Promise<DownloadedFile>;
 }
 
 // ───────────────────────────── 9. content — 00 §2.12 + POST /uploads (19 methods) ─────────────────────────────
@@ -769,7 +872,7 @@ export interface ContentApi {
 
   /**
    * `GET /topics/{topicId}/conditions` · T · D · resolves to the bare record `homeworkNumberId → conditionLatex | null`.
-   * Errors: — (a failing query yields `{}`).
+   * An unknown or empty topic id answers `{}`. Errors: `503 serviceUnavailable` (a failed read).
    */
   getTopicConditions(topicId: string): Promise<Record<string, string | null>>;
 
@@ -826,7 +929,7 @@ export interface ContentApi {
   getImportPrompt(): Promise<string>;
 
   /**
-   * `POST /topic-import` with `mode: "preview"` · D · writes nothing.
+   * `POST /topic-import` with `mode: "preview"` · D · writes nothing; + `brokenFormulas` (a warning, never a refusal).
    * Errors: `400 topicMissing` · `400 importInvalid` · `404 topicDeleted` · `413 fileTooBig` (> 2 MiB) · `429 rateLimited`.
    */
   previewImport(input: { text: string; target: ImportTarget }): Promise<ImportPreview>;
@@ -844,26 +947,27 @@ export interface ContentApi {
 
 /** Developer panel, server monitor, settings, actions, broadcast, journal (owner spec 07). Role D on every method. */
 export interface DeveloperApi {
-  /** `GET /developer/panel` · D · Errors: — */
+  /** `GET /developer/panel` · D · students + `login`, `teachers`, `callsConfigured` · Errors: — */
   getPanel(): Promise<DeveloperPanelData>;
 
   /**
-   * ★ `GET /developer/server-monitor` · D · server state and the external availability monitor of the «Статус» tab
-   * (read-only; a mock simulation, 94 R24) · Errors: `403 developerRightsRequired`.
+   * `GET /developer/server-monitor` · D · server state and the external availability monitor of the «Статус» tab
+   * (read-only; a mock simulation, 94 R24); + `video` (the video server), `eventLoopMaxMs` · Errors: `403 developerRightsRequired`.
    */
   getServerMonitor(): Promise<ServerMonitorView>;
 
   /**
    * `PUT /developer/settings` · D · body `Partial<SiteSettings>` (the server clamps); the journal row text is the
-   * settings diff (`formatSettingChanges`) · Errors: `500 saveFailed`.
+   * settings diff (`formatSettingChanges`). `retention` in the answer = nothing was saved: ask, then call again with the
+   * term the person confirmed · Errors: `500 saveFailed`.
    */
-  saveSettings(values: Partial<SiteSettings>): Promise<SaveSettingsResult>;
+  saveSettings(values: Partial<SiteSettings>, confirmation?: RetentionConfirmation): Promise<SaveSettingsResult>;
 
   /**
    * `POST /developer/actions/{action}` · D · `PanelAction` includes "check-availability" and "test-telegram";
-   * `ok: false` is a normal 200 (`ok` is DATA here) · Errors: —
+   * `ok: false` is a normal 200 (`ok` is DATA here); "run-retention" asks the same question as `saveSettings` · Errors: —
    */
-  runAction(action: PanelAction): Promise<PanelActionResult>;
+  runAction(action: PanelAction, confirmation?: RetentionConfirmation): Promise<PanelActionResult>;
 
   /** `POST /developer/broadcast` · D · `ok: false` is a normal 200; journal text and target label (developer C2) · Errors: — */
   broadcast(input: BroadcastRequest): Promise<BroadcastResult>;
@@ -882,34 +986,37 @@ export interface DeveloperApi {
   exportJournal(query: JournalQuery, format: JournalExportFormat): Promise<DownloadedFile>;
 }
 
-// ───────────────────────────── 11. board — 93-sync-whiteboard §3.2 + 94 R6 (7 methods) ─────────────────────────────
+// ───────────────────────────── 11. board — 93 / 95-sync-whiteboard §3.2 + 94 R6 (9 methods) ─────────────────────────────
 
 /**
  * The lesson whiteboard (site `app/api/lesson-boards/**`, `app/board/[lessonId]`). Roles S T D on every method:
  * DEVELOPER and the lesson's leaders are "leader", its participants "student"; anyone else → `404 lessonNotFound`.
  * Writes (`applyOps`, `sendLive`, `sendPresence`, `uploadImage`) go through the board's own idempotent outbox, which
- * retries after 2 s on `rateLimited` / `serviceUnavailable` / `network` — not a TanStack mutation retry (94 R6).
+ * retries after 2, 4, 8, 15 s on `rateLimited` / `serviceUnavailable` / `network` — not a TanStack mutation retry (96
+ * R38). Any write may answer `429 rateLimited` with `details: { reason: "busy" }` (a real server only).
  * `clientId` matches `^[A-Za-z0-9_-]{4,40}$`; the screen makes one per mount: `"c" + newWhiteboardItemId()`.
  */
 export interface BoardApi {
   /**
-   * ★ `GET /board/{lessonId}` · S T D · the board page: phase, window, role; `snapshot` (and `conditions` for a
-   * leader) only when open. Also the resync read. Scope `api:whiteboard-read`.
+   * `GET /board/{lessonId}` · S T D · the board page: phase, window, role, `pageLimit`, `submitWindow` (a student);
+   * `snapshot` (and `conditions` for a leader) only when open. Also the resync read. Scope `api:whiteboard-read`.
    * Errors: `404 lessonNotFound` (no such lesson, kind ≠ LESSON, or the caller neither leads it, nor takes part,
    * nor is a DEVELOPER) · `429 rateLimited`.
    */
   getBoard(lessonId: string, opts?: Abortable): Promise<BoardView>;
 
   /**
-   * ★ `POST /board/{lessonId}` · S T D · a batch of 1 … 200 ops, ≤ 30 000 points, validated all-or-nothing by
-   * `parseWhiteboardOps(ops, WHITEBOARD_MAX_PAGES)`. Scope `api:whiteboard-ops`. Publishes `items` / `state`.
+   * `POST /board/{lessonId}` · S T D · a batch of 1 … 200 ops, ≤ 30 000 points, ≤ 16 000 ids, validated all-or-nothing by
+   * `parseWhiteboardOps(ops, WHITEBOARD_MAX_PAGES)`; a TEXT is a condition card (`card: true`) that only a leader puts;
+   * pages up to `BoardView.pageLimit`. Scope `api:whiteboard-ops`. Publishes `items` / `state`.
    * Errors: `404 lessonNotFound` · `409 boardNotOpenYet` · `409 boardUnscheduled` · `410 boardClosed` ·
-   * `400 invalidData` · `403 boardLocked` · `403 boardLeaderOnly` · `413 boardTooMany` · `429 rateLimited`.
+   * `400 invalidData` · `403 boardLocked` · `403 boardLeaderOnly` (a `state` op or a card of a student) ·
+   * `413 boardTooMany` (items, weight, images, bytes, cards) · `429 rateLimited`.
    */
   applyOps(lessonId: string, input: { clientId: string; ops: WhiteboardOp[] }): Promise<ApplyBoardOpsResult>;
 
   /**
-   * ★ `POST /board/{lessonId}/live` · S T D · a chunk of the line being drawn; broadcast as `live`, stored nowhere.
+   * `POST /board/{lessonId}/live` · S T D · a chunk of the line being drawn; broadcast as `live`, stored nowhere.
    * A `cancel` chunk is accepted while locked. Scope `api:whiteboard-live`.
    * Errors: `404 lessonNotFound` · `409 boardNotOpenYet` · `409 boardUnscheduled` · `410 boardClosed` ·
    * `400 invalidData` · `403 boardLocked` · `400 boardBadPage` · `429 rateLimited`.
@@ -917,7 +1024,7 @@ export interface BoardApi {
   sendLive(lessonId: string, input: { clientId: string } & WhiteboardLiveChunk): Promise<void>;
 
   /**
-   * ★ `POST /board/{lessonId}/presence` · S T D · pointer, laser trail, visible box; broadcast as `cursor`. The
+   * `POST /board/{lessonId}/presence` · S T D · pointer, laser trail, visible box; broadcast as `cursor`. The
    * `clientId` must be joined by this user's open `subscribe`. Scope `api:whiteboard-presence`.
    * Errors: `404 lessonNotFound` · `409 boardNotOpenYet` · `409 boardUnscheduled` · `410 boardClosed` ·
    * `400 invalidData` · `429 rateLimited`.
@@ -925,31 +1032,91 @@ export interface BoardApi {
   sendPresence(lessonId: string, input: { clientId: string } & WhiteboardPresenceUpdate): Promise<void>;
 
   /**
-   * ★ `POST /board/{lessonId}/images` (multipart) · S T D · idempotent for a retry of the same id by the same author.
-   * ≤ 4 MiB, sniffed; `w` / `h` 8 … 20 000; page < pageCount. Scope `api:whiteboard-image`. Publishes `items`.
+   * `POST /board/{lessonId}/images` (multipart) · S T D · idempotent for a retry of the same id by the same author (an
+   * existing id is looked at before the caps). ≤ 4 MiB, ≤ 60 Mpx, sniffed; `w` / `h` 8 … 20 000; page < pageCount. Scope `api:whiteboard-image`. Publishes `items`.
    * Errors: `404 lessonNotFound` · `409 boardNotOpenYet` · `409 boardUnscheduled` · `410 boardClosed` ·
-   * `400 boardBadImage` · `400 boardBadPage` · `403 boardLocked` · `413 boardTooMany` · `409 boardIdTaken` ·
+   * `400 boardBadImage` · `400 boardTooManyPixels` · `400 boardBadPage` · `403 boardLocked` · `413 boardTooMany` · `409 boardIdTaken` ·
    * `429 rateLimited`.
    */
   uploadImage(lessonId: string, input: BoardImageUpload, opts?: UploadCallOptions): Promise<{ item: WhiteboardItem }>;
 
   /**
-   * ★ `GET /board/{lessonId}/images/{itemId}` · S T D · the image as a local file, cached per item for the session.
-   * A removed item is still served (undo). Scope `api:whiteboard-image-read`.
+   * `GET /board/{lessonId}/images/{itemId}` · S T D · the image as a local file, cached per item for the session.
+   * A removed item is served (undo) to a leader and to its author only. Scope `api:whiteboard-image-read`.
    * Errors: `404 lessonNotFound` · `409 boardNotOpenYet` · `409 boardUnscheduled` · `410 boardClosed` ·
    * `404 boardImageNotFound` · `429 rateLimited` · `network`.
    */
   readImage(lessonId: string, itemId: string, opts?: Abortable): Promise<BoardImageFile>;
 
   /**
-   * ★ `GET /board/{lessonId}/events?clientId=` (SSE) · S T D · returns the unsubscribe function; synchronous, never
+   * ★ `POST /board/{lessonId}/submissions` · S only (T, D → `403 unauthorized`) · hands in a framed part of the board: the
+   * server draws the picture, finds the number (or answers `needsChoice`) and submits it like
+   * `studentWork.submitLessonItem`. Scope `api:lesson-checks`, shared with that method. Never retried by itself.
+   * Errors: `503 queueFull` (`retryAfterSeconds: 120`) · `429 rateLimited` · `503 checkDisabled` · `400 invalidData` ·
+   * `404 itemNotFound` · `409 lessonNotActive` · `400 boardEmptyArea` · `503 boardBusy` (`retryAfterSeconds: 60`) ·
+   * `503 boardSnapshotFailed` · `409 boardNothingToSubmit` · `409 alreadyAccepted` (`params.number`) ·
+   * `409 extraPartLocked` · `409 alreadyRunning` · `409 concurrentChange`.
+   */
+  submitRegion(lessonId: string, input: BoardRegionInput, opts?: Abortable): Promise<SubmitBoardRegionResult>;
+
+  /**
+   * ★ `GET /board/{lessonId}/pdf` · S T D (the same people as the board) in any phase · the PDF of the closed board, kept
+   * 7 days. Scope `whiteboard-pdf` (30 / 60 s). Errors: `404 lessonNotFound` (no access, no PDF, expired) ·
+   * `429 rateLimited`.
+   */
+  downloadPdf(lessonId: string): Promise<DownloadedFile>;
+
+  /**
+   * `GET /board/{lessonId}/events?clientId=` (SSE) · S T D · returns the unsubscribe function; synchronous, never
    * throws. First frame `{ type: "connected" }` (the screen resyncs on each), then `WhiteboardEvent`s. A refused
    * handshake (`429 tooManyConnections` — more than 4 board streams of one user; `429 rateLimited`, scope
-   * `api:whiteboard-connect`; `503 serviceUnavailable`) goes to `onState` and is retried after 5 s. A phase
-   * denial, lost access, or `closesAt` passing delivers `{ type: "closed" }` and ends the stream (no retry).
+   * `api:whiteboard-connect`; `503 serviceUnavailable`) goes to `onState` and is retried after 5 s. A closed phase or
+   * `closesAt` passing (`expired`), a deleted lesson (`cancelled`), lost access (`noAccess`) deliver `{ type: "closed",
+   * reason }` and end the stream (no retry). `{ type: "moved" }`: the lesson has another time — read the page again.
    * `401 sessionExpired` follows the sign-out rule. Unsubscribing leaves the presence list.
    */
   subscribe(lessonId: string, clientId: string, listener: (event: BoardStreamEvent) => void, options?: BoardSubscribeOptions): () => void;
+}
+
+// ───────────────────────────── 12. lessonCalls — 95-sync-lesson-call §3.2 + 96 R6 (4 methods) ─────────────────────────────
+
+/**
+ * The lesson video call (site `app/api/lesson-calls/**`, `app/call/[lessonId]`). Not `calls` — those are parent calls.
+ * Roles S T D on every method unless stated: DEVELOPER and the lesson's leaders are "leader", its participants "student".
+ */
+export interface LessonCallsApi {
+  /**
+   * ★ `GET /lesson-calls/{lessonId}` · S T D · the state of the call: role, window, who is inside; resolves in every
+   * phase and with `enabled: false`. Polled every 10 s while the call is open and its button or page is on screen.
+   * Scope `api:lesson-call-state` (60 / 60 s). Errors: `404 lessonNotFound` (no such lesson, kind ≠ LESSON, or the caller
+   * neither leads it, nor takes part, nor is a DEVELOPER) · `429 rateLimited`.
+   */
+  getCall(lessonId: string, opts?: Abortable): Promise<LessonCallPage>;
+
+  /**
+   * ★ `POST /lesson-calls/{lessonId}/token` · S T D · a pass into the room, valid 90 s, for entering only. `device` =
+   * `^[A-Za-z0-9_-]{4,40}$`; `takeover: true` moves the call here from the caller's other device. Marks a student present
+   * (96 R12). Called by the engine, never by a screen, never retried by TanStack. Scope `api:lesson-call-token` (30 / 60 s).
+   * Errors: `404 lessonNotFound` · `409 lessonCallDisabled` · `409 lessonCallNotOpenYet` · `409 lessonCallUnscheduled` ·
+   * `410 lessonCallClosed` · `400 invalidData` · `409 lessonCallRemoved` · `409 lessonCallElsewhere` ·
+   * `409 lessonCallFull` · `503 lessonCallServerDown` · `429 rateLimited`.
+   */
+  issueCallToken(lessonId: string, input: { device: string; takeover?: boolean }): Promise<LessonCallPass>;
+
+  /**
+   * ★ `POST /lesson-calls/{lessonId}/moderate` · T D (leader) · acts on a STUDENT of the lesson. `remove` works also when
+   * he is not in the call now; `allow` lets him back. Scope `api:lesson-call-moderate` (60 / 60 s).
+   * Errors: `404 lessonNotFound` · `409 lessonCallDisabled` · `403 lessonCallLeaderOnly` · phase codes as above ·
+   * `400 invalidData` · `409 lessonCallNotInCall` · `503 lessonCallServerDown` · `429 rateLimited`.
+   */
+  moderateCall(lessonId: string, input: { userId: string; action: LessonCallModeration }): Promise<void>;
+
+  /**
+   * ★ `POST /lesson-calls/{lessonId}/report` · S T D · «could not join», for the developer's journal: at most one row per
+   * person, lesson and reason in 5 min. Fire and forget. Scope `api:lesson-call-report` (20 / 60 s).
+   * Errors: `404 lessonNotFound` · `409 lessonCallDisabled` · `429 rateLimited`.
+   */
+  reportCallFailure(lessonId: string, input: LessonCallFailureReport): Promise<void>;
 }
 
 // ───────────────────────────── composition ─────────────────────────────
@@ -966,25 +1133,27 @@ export interface ApiClient {
   teacherStudents: TeacherStudentsApi;
   /** 04 — developer accounts (4). */
   accounts: DeveloperAccountsApi;
-  /** 05 — lessons, live board, homework drafts, open lessons, schedule, attendance (29). */
+  /** 05 — lessons, live board, homework drafts, open lessons, schedule, attendance (30). */
   planner: TeacherPlannerApi;
   /** 06 — parent calls (3). */
   calls: ParentCallsApi;
-  /** stats — platform statistics (1). */
+  /** stats — platform statistics, students, hours export (3). */
   stats: StatisticsApi;
   /** 07 — topics, numbers, statements / answers, import, upload (19). */
   content: ContentApi;
   /** developer — panel, monitor, journal (7). */
   developer: DeveloperApi;
-  /** 93 — lesson whiteboard (7). */
+  /** 93 / 95 — lesson whiteboard (9). */
   board: BoardApi;
+  /** 95 — lesson video call (4). */
+  lessonCalls: LessonCallsApi;
 }
 
 export type ApiMember = keyof ApiClient;
 export type ApiMethodName<M extends ApiMember> = keyof ApiClient[M] & string;
 
 /**
- * The complete method list (94 §2), checked by the compiler against the interfaces above: a missing or an
+ * The complete method list (96 §2), checked by the compiler against the interfaces above: a missing or an
  * extra name is a type error. Used by the completeness test of each implementation and by `qk`.
  */
 const API_METHOD_TABLE = {
@@ -1017,11 +1186,11 @@ const API_METHOD_TABLE = {
     deleteLesson: true, saveLessonItems: true, regenerateParticipant: true, setItemResult: true, getHandoutUrl: true,
     listHomeworkPlans: true, getHomeworkPlanNewForm: true, createHomeworkPlan: true, getHomeworkPlanBoard: true,
     getHomeworkPlanStatus: true, issueHomeworkPlan: true, deleteHomeworkPlan: true, getSchedule: true,
-    createOpenLesson: true, takeLessonLead: true, releaseLessonLead: true, setLessonLeaders: true,
-    decideJoinRequest: true, setAttendance: true,
+    getPlatformSchedule: true, createOpenLesson: true, takeLessonLead: true, releaseLessonLead: true,
+    setLessonLeaders: true, decideJoinRequest: true, setAttendance: true,
   },
   calls: { getParentCallsOverview: true, getParentCallHistory: true, recordParentCall: true },
-  stats: { getPlatformStatistics: true },
+  stats: { getPlatformStatistics: true, listStatisticsStudents: true, exportTeacherHours: true },
   content: {
     listTopics: true, getTopic: true, getNumber: true, getTopicConditions: true, uploadFile: true, createTopic: true,
     previewNumbersChange: true, updateTopic: true, deleteTopicFile: true, getTopicImpact: true, deleteTopic: true,
@@ -1033,18 +1202,20 @@ const API_METHOD_TABLE = {
     exportJournal: true,
   },
   board: {
-    getBoard: true, applyOps: true, sendLive: true, sendPresence: true, uploadImage: true, readImage: true, subscribe: true,
+    getBoard: true, applyOps: true, sendLive: true, sendPresence: true, uploadImage: true, readImage: true,
+    submitRegion: true, downloadPdf: true, subscribe: true,
   },
+  lessonCalls: { getCall: true, issueCallToken: true, moderateCall: true, reportCallFailure: true },
 } as const satisfies { [M in ApiMember]: Record<keyof ApiClient[M], true> };
 
 function methodNames<M extends ApiMember>(member: M): readonly ApiMethodName<M>[] {
   return Object.keys(API_METHOD_TABLE[member]) as ApiMethodName<M>[];
 }
 
-/** The eleven member names, in composition order. */
+/** The twelve member names, in composition order. */
 export const API_MEMBERS = Object.keys(API_METHOD_TABLE) as readonly ApiMember[];
 
-/** Method names per member — 11 + 10 + 11 + 23 + 4 + 29 + 3 + 1 + 19 + 7 + 7 = 125, each name unique within its member. */
+/** Method names per member — 11 + 10 + 11 + 23 + 4 + 30 + 3 + 3 + 19 + 7 + 9 + 4 = 134, each name unique within its member. */
 export const API_METHODS: { readonly [M in ApiMember]: readonly ApiMethodName<M>[] } = {
   shell: methodNames("shell"),
   studentStudy: methodNames("studentStudy"),
@@ -1057,9 +1228,10 @@ export const API_METHODS: { readonly [M in ApiMember]: readonly ApiMethodName<M>
   content: methodNames("content"),
   developer: methodNames("developer"),
   board: methodNames("board"),
+  lessonCalls: methodNames("lessonCalls"),
 };
 
-export const API_METHOD_COUNT = 125;
+export const API_METHOD_COUNT = 134;
 
 // ───────────────────────────── services that live next to ApiClient ─────────────────────────────
 

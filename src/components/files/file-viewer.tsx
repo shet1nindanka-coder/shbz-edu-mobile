@@ -176,7 +176,7 @@ export function FileViewer({ files: givenFiles, initialIndex = 0, title, describ
                     file={file}
                     describing={pendingIds.has(file.id)}
                     missing={missingIds.has(file.id)}
-                    describeFailed={failedIds.has(file.id) ? (failedIds.get(file.id) ?? m.common.errors.network) : null}
+                    describeFailed={failedIds.has(file.id) ? (failedIds.get(file.id) ?? dict.connection.offlineAny) : null}
                     onRetryDescribe={retryDescribe}
                     active={fileIndex === safeIndex}
                     actions={actions}
@@ -192,7 +192,7 @@ export function FileViewer({ files: givenFiles, initialIndex = 0, title, describ
             file={current}
             describing={pendingIds.has(current.id)}
             missing={missingIds.has(current.id)}
-            describeFailed={failedIds.has(current.id) ? (failedIds.get(current.id) ?? m.common.errors.network) : null}
+            describeFailed={failedIds.has(current.id) ? (failedIds.get(current.id) ?? dict.connection.offlineAny) : null}
             onRetryDescribe={retryDescribe}
             active
             actions={actions}

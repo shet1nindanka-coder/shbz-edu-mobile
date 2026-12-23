@@ -12,6 +12,7 @@ import type { AnyApiErrorCode } from "../src/api/errors";
 import type { CheckErrorCode, LessonItemStateDto, PhotoUpload } from "../src/api/types";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../src/domain/moscow-time";
 import type { RealtimeEventInput } from "../src/mock/rules/realtime";
+import { getDictionary } from "../src/i18n/get-dictionary";
 import { TEST_T0, createTestMock, type TestMock } from "../src/mock/testing";
 
 const T0 = Date.parse(TEST_T0);
@@ -120,7 +121,7 @@ describe("studentWork.getLiveLesson", () => {
 
     const active = response.active;
     assert.ok(active);
-    assert.deepEqual(Object.keys(active).sort(), ["closesAt", "durationMinutes", "endsAt", "items", "joinedAt", "lessonId", "startsAt", "teacherNames", "title"]);
+    assert.deepEqual(Object.keys(active).sort(), ["call", "closesAt", "durationMinutes", "endsAt", "items", "joinedAt", "lessonId", "startsAt", "teacherNames", "title"]);
     assert.deepEqual(
       [active.lessonId, active.title, active.startsAt, active.durationMinutes, active.endsAt, active.closesAt, active.joinedAt],
       // Submissions stay open 20 minutes after the scheduled end.
@@ -138,7 +139,8 @@ describe("studentWork.getLiveLesson", () => {
         ["010207", false, null, "FAILED", null, "timeout", false, true],
         // Being checked right now.
         ["010208", false, null, "PENDING", null, null, false, false],
-        ["010209", false, null, null, null, null, false, true],
+        // Accepted without an AI check: no result yet, and it may be handed in again (`checkSkipped`).
+        ["010209", false, null, "DONE", "UNCERTAIN", null, false, true],
         // The extra part is locked until every main item is closed.
         ["010210", true, null, null, null, null, false, false],
         ["010211", true, null, null, null, null, false, false],
@@ -147,14 +149,14 @@ describe("studentWork.getLiveLesson", () => {
     assert.deepEqual(active.items.map((item) => item.order), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
 
     for (const item of active.items) {
-      assert.deepEqual(Object.keys(item).sort(), ["canSubmit", "closed", "conditionLatex", "homeworkNumberId", "id", "isExtra", "number", "order", "result", "submission", "topicId", "topicTitle"]);
+      assert.deepEqual(Object.keys(item).sort(), ["canSubmit", "closed", "conditionLatex", "homeworkNumberId", "id", "isExtra", "number", "order", "passed", "result", "submission", "topicId", "topicTitle"]);
       assert.equal(item.id, polinaItem(item.number));
       assert.equal(item.homeworkNumberId, `num_${item.number}`);
       assert.equal(item.topicId, "top_log");
       assert.equal(item.topicTitle, mock.store.topics.get("top_log")?.title);
       // The statement is sent for every item, a locked extra one included.
       assert.equal(item.conditionLatex, mock.store.numbers.get(item.homeworkNumberId)?.conditionLatex ?? null);
-      if (item.submission) assert.deepEqual(Object.keys(item.submission).sort(), ["checkedAt", "comment", "errorCode", "id", "itemId", "status", "submittedAt", "verdict"]);
+      if (item.submission) assert.deepEqual(Object.keys(item.submission).sort(), ["checkSkipped", "checkedAt", "comment", "errorCode", "id", "itemId", "status", "submittedAt", "verdict"]);
     }
     assert.ok(active.items.filter((item) => item.isExtra).every((item) => typeof item.conditionLatex === "string"));
 
@@ -162,6 +164,9 @@ describe("studentWork.getLiveLesson", () => {
     const uncertain = active.items[3]!.submission!;
     assert.equal(uncertain.comment, "Не удалось уверенно разобрать решение по фото. Покажи его учителю — он проверит вручную.");
     assert.equal(mock.store.submissions.get(uncertain.id)?.injectionSuspected, true);
+    // Not checked at all: words of its own.
+    const unchecked = active.items[6]!.submission!;
+    assert.deepEqual([unchecked.checkSkipped, unchecked.comment, uncertain.checkSkipped], [true, getDictionary("ru").student.notCheckedComment, false]);
     assert.equal(active.items[2]!.submission!.comment, "Ответ не совпадает с эталоном — пересчитай.");
     // FAILED: the class only, never the raw text; no verdict, no comment.
     assert.deepEqual([active.items[4]!.submission!.comment, active.items[4]!.submission!.checkedAt !== null], [null, true]);
@@ -413,7 +418,7 @@ describe("studentWork.submitLessonItem", () => {
     const { submission } = await mock.api.studentWork.submitLessonItem(SOON, dashaItem("401"), [photo(" стр-1.jpg ", 100), photo("стр-2.PNG", 100), photo("стр-3.jpeg", 200, "")], {
       onProgress: (percent) => progress.push(percent),
     });
-    assert.deepEqual({ ...submission, id: "" }, { id: "", itemId: dashaItem("401"), status: "PENDING", verdict: null, comment: null, errorCode: null, submittedAt: now, checkedAt: null });
+    assert.deepEqual({ ...submission, id: "" }, { id: "", itemId: dashaItem("401"), status: "PENDING", verdict: null, comment: null, errorCode: null, submittedAt: now, checkedAt: null, checkSkipped: false });
     assert.deepEqual(progress, [25, 50, 100]);
 
     const row = mock.store.submissions.get(submission.id);
@@ -472,9 +477,10 @@ describe("studentWork.submitLessonItem", () => {
     assert.deepEqual(state.items[0], {
       id: dashaItem("401"),
       result: "SOLVED",
-      submission: { id: submission.id, itemId: dashaItem("401"), status: "DONE", verdict: "CORRECT", comment: "Верно.", errorCode: null, submittedAt: new Date(start).toISOString(), checkedAt: new Date(start + 8000).toISOString() },
+      submission: { id: submission.id, itemId: dashaItem("401"), status: "DONE", verdict: "CORRECT", comment: "Верно.", errorCode: null, submittedAt: new Date(start).toISOString(), checkedAt: new Date(start + 8000).toISOString(), checkSkipped: false },
       closed: true,
       canSubmit: false,
+      passed: true,
     });
     assert.equal(statusOf(mock, "usr_dasha", "401"), "GREEN");
     assert.deepEqual(events, [
@@ -501,11 +507,12 @@ describe("studentWork.submitLessonItem", () => {
     // The extra part is locked while a main item is open.
     assert.equal((await rejects(mock.api.studentWork.submitLessonItem(SOON, dashaItem("404"), [photo()]), "extraPartLocked", 409)).message, "Дополнительная часть откроется, когда будет закрыта основная.");
 
-    // Steps 2 – 4 — 402 (position 1): INCORRECT → NOT_SOLVED / RED; UNCERTAIN → unchanged; CORRECT → PARTIAL / YELLOW.
+    // Steps 2 – 4 — 402 (position 1): INCORRECT → NOT_SOLVED / RED; UNCERTAIN → no result, still RED; CORRECT → PARTIAL / YELLOW.
     let item = await submitAndFinish(mock, SOON, dashaItem("402"));
     assert.deepEqual([item.result, item.submission?.verdict, item.closed, item.canSubmit, statusOf(mock, "usr_dasha", "402")], ["NOT_SOLVED", "INCORRECT", false, true, "RED"]);
     item = await submitAndFinish(mock, SOON, dashaItem("402"));
-    assert.deepEqual([item.result, item.submission?.verdict, item.closed, item.canSubmit, statusOf(mock, "usr_dasha", "402")], ["NOT_SOLVED", "UNCERTAIN", false, true, "RED"]);
+    // The AI could not read the new attempt: «не решил» goes, the number waits for the teacher, the colour stays red.
+    assert.deepEqual([item.result, item.submission?.verdict, item.closed, item.canSubmit, statusOf(mock, "usr_dasha", "402")], [null, "UNCERTAIN", false, true, "RED"]);
     assert.equal(item.submission?.comment, "Не удалось уверенно разобрать решение по фото. Покажи его учителю — он проверит вручную.");
     item = await submitAndFinish(mock, SOON, dashaItem("402"));
     assert.deepEqual([item.result, item.submission?.verdict, item.closed, item.canSubmit, statusOf(mock, "usr_dasha", "402")], ["PARTIAL", "CORRECT", true, false, "YELLOW"]);
@@ -658,7 +665,8 @@ describe("studentWork.submitLessonItem", () => {
     await rejects(submit("010209"), "alreadyAccepted", 409);
     mock.store.lessonItems.update(polinaItem("010209"), { result: null });
     const accepted = mock.store.submissions.get("sub_les_live_polina_010203_1")!;
-    mock.store.submissions.insert({ ...accepted, id: "sub_extra_correct", itemId: polinaItem("010209") });
+    // Newer than the seeded one: the latest verdict decides.
+    mock.store.submissions.insert({ ...accepted, id: "sub_extra_correct", itemId: polinaItem("010209"), submittedAt: new Date(Date.parse(TEST_T0) - MINUTE_MS).toISOString() });
     await rejects(submit("010209"), "alreadyAccepted", 409);
     assert.equal(mock.store.submissions.count((row) => row.submittedAt === TEST_T0), 0);
   });
@@ -693,29 +701,33 @@ describe("studentWork.submitLessonItem", () => {
     await rejects(submit(), "queueFull", 503);
   });
 
-  it("takes the school-wide lesson budget last and removes the submission and its files when it is exhausted", async () => {
-    const removed: string[] = [];
-    const mock = await dashaInLesson({ onFileRemoved: (fileId) => removed.push(fileId) });
+  it("accepts the solution without a check when the school's daily budget is over (owner 22.12.2026)", async () => {
+    const mock = await dashaInLesson();
     const events = recordEvents(mock);
     mock.api.controls.exhaust("api:lesson-checks:global", "global");
     const files = mock.store.files.count();
 
-    const error = await rejects(mock.api.studentWork.submitLessonItem(SOON, dashaItem("401"), [photo("1.jpg"), photo("2.jpg")]), "rateLimited", 429);
-    // Fixed window aligned to 00:00 UTC: 14 h 50 min from 09:10 UTC.
-    assert.equal(error.retryAfterSeconds, 15 * 3600 - 600);
-    assert.equal(mock.store.submissions.by("itemId", dashaItem("401")).length, 0);
-    assert.equal(mock.store.submissionPhotos.count((row) => row.submissionId.startsWith("sub_m")), 0);
-    assert.equal(mock.store.files.count(), files);
-    assert.equal(removed.length, 2);
-    assert.equal(mock.store.jobs.count((job) => job.kind.startsWith("lessonSubmission") && job.state === "armed"), 0);
-    assert.deepEqual(events, []);
-    // The presence stamp belongs to the committed transaction and stays.
-    assert.deepEqual([mock.ctx.q.participantOf(SOON, "usr_dasha")?.joinedAt, mock.ctx.q.participantOf(SOON, "usr_dasha")?.attendance], [iso(SOON_START), "PRESENT"]);
-    // The item is free: once the homework-check budget is reset nothing changes here, but a reset of this bucket does.
-    mock.ctx.limits.reset("api:homework-checks:global", "global");
-    await rejects(mock.api.studentWork.submitLessonItem(SOON, dashaItem("401"), [photo()]), "rateLimited", 429);
-    mock.ctx.limits.reset("api:lesson-checks:global", "global");
-    assert.equal((await mock.api.studentWork.submitLessonItem(SOON, dashaItem("401"), [photo()])).submission.status, "PENDING");
+    const { submission } = await mock.api.studentWork.submitLessonItem(SOON, dashaItem("401"), [photo("1.jpg"), photo("2.jpg")]);
+    const now = iso(SOON_START);
+    assert.deepEqual({ ...submission, id: "" }, {
+      id: "",
+      itemId: dashaItem("401"),
+      status: "DONE",
+      verdict: "UNCERTAIN",
+      comment: "Решение отправлено. Автопроверки на сегодня закончились, поэтому его посмотрит учитель.",
+      errorCode: null,
+      submittedAt: now,
+      checkedAt: now,
+      checkSkipped: true,
+    });
+    assertNoPrivateFields(submission);
+    assert.equal(mock.store.files.count(), files + 2);
+    assert.equal(mock.ctx.jobs.pending(submission.id).length, 0);
+    assert.deepEqual(events, [{ kind: "lesson-activity", lessonId: SOON, teacherId: "usr_anna", studentId: "usr_dasha" }]);
+    assert.deepEqual([mock.ctx.q.participantOf(SOON, "usr_dasha")?.joinedAt, mock.ctx.q.participantOf(SOON, "usr_dasha")?.attendance], [now, "PRESENT"]);
+    // The hourly limit is still a refusal.
+    mock.api.controls.exhaust("api:lesson-checks", "usr_dasha");
+    await rejects(mock.api.studentWork.submitLessonItem(SOON, dashaItem("402"), [photo()]), "rateLimited", 429);
   });
 
   it("fails with each error class on demand; the result and the status stay, the item can be handed in again (control)", async () => {
@@ -734,6 +746,7 @@ describe("studentWork.submitLessonItem", () => {
         submission: { ...submission, status: "FAILED", errorCode: errorClass, checkedAt: iso(SOON_START + 8000) },
         closed: false,
         canSubmit: true,
+        passed: false,
       }, errorClass);
       assert.equal(statusOf(mock, "usr_dasha", "401"), null, errorClass);
       const raw = mock.store.submissions.get(submission.id)?.error ?? "";
@@ -825,11 +838,11 @@ describe("studentWork.submitLessonItem", () => {
     assert.equal(mock.ctx.jobs.lastError(), null);
   });
 
-  it("sweeps a dead submission after 15 minutes so the item can be handed in again", async () => {
+  it("drops a lost submission after 2 minutes so the item can be handed in again", async () => {
     const mock = await dashaInLesson();
     const { submission } = await mock.api.studentWork.submitLessonItem(SOON, dashaItem("401"), [photo()]);
     mock.ctx.jobs.cancel(submission.id);
-    mock.clock.advance(15 * MINUTE_MS);
+    mock.clock.advance(2 * MINUTE_MS);
     assert.equal((await mock.api.studentWork.getLiveLessonState(SOON)).items[0]?.submission?.status, "PENDING");
     await rejects(mock.api.studentWork.submitLessonItem(SOON, dashaItem("401"), [photo()]), "alreadyRunning", 409);
 
@@ -839,8 +852,9 @@ describe("studentWork.submitLessonItem", () => {
     assert.equal(retry.submission.status, "PENDING");
     const dead = mock.store.submissions.get(submission.id);
     assert.deepEqual([dead?.status, dead?.activeSlot, dead?.error], ["FAILED", null, "Проверка прервалась (перезапуск сервера). Сдайте номер заново."]);
-    // The stale PENDING returned its daily slot; the retry took a new one.
+    // The lost PENDING returned both daily slots; the retry took new ones.
     assert.equal(budgetHits(mock, "api:lesson-checks:global"), 1);
+    assert.equal(mock.store.limiterBuckets.get("api:lesson-checks:student-day|usr_dasha")?.hits, 1);
   });
 });
 
@@ -851,7 +865,7 @@ describe("studentWork.getLiveLessonState", () => {
     assert.deepEqual(Object.keys(state).sort(), ["items", "serverNow", "status"]);
     assert.deepEqual([state.serverNow, state.status], [TEST_T0, "ACTIVE"]);
     assert.deepEqual(state.items.map((item) => item.id), ["010203", "010204", "010205", "010206", "010207", "010208", "010209", "010210", "010211"].map(polinaItem));
-    for (const item of state.items) assert.deepEqual(Object.keys(item).sort(), ["canSubmit", "closed", "id", "result", "submission"]);
+    for (const item of state.items) assert.deepEqual(Object.keys(item).sort(), ["canSubmit", "closed", "id", "passed", "result", "submission"]);
     assert.deepEqual(describeItems(state.items), [
       "SOLVED DONE CORRECT true false",
       "PARTIAL DONE CORRECT true false",
@@ -859,7 +873,7 @@ describe("studentWork.getLiveLessonState", () => {
       "null DONE UNCERTAIN false true",
       "null FAILED null false true",
       "null PENDING null false false",
-      "null null null false true",
+      "null DONE UNCERTAIN false true",
       "null null null false false",
       "null null null false false",
     ]);
@@ -868,7 +882,7 @@ describe("studentWork.getLiveLessonState", () => {
 
     // The same projection as the Lesson tab.
     const tab = await mock.api.studentWork.getLiveLesson();
-    assert.deepEqual(tab.active?.items.map((item) => ({ id: item.id, result: item.result, submission: item.submission, closed: item.closed, canSubmit: item.canSubmit })), state.items);
+    assert.deepEqual(tab.active?.items.map((item) => ({ id: item.id, result: item.result, submission: item.submission, closed: item.closed, canSubmit: item.canSubmit, passed: item.passed })), state.items);
   });
 
   it("is valid in any status: PLANNED before the start, FINISHED after the end or an early finish", async () => {

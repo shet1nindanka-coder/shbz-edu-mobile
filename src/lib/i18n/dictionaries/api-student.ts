@@ -17,6 +17,8 @@ export const apiStudentRu = {
     photoTooManyPixels:
       "Фото «{name}» слишком большое по разрешению (больше 60 мегапикселей). Уменьши его или сделай снимок экрана и прикрепи снова.",
     fileRejected: "Файл не прошёл проверку.",
+    serverBusy: "Сервер занят: сейчас обрабатывается слишком много фото. Попробуй ещё раз через минуту.",
+    uploadsInProgress: "Прошлые фото ещё загружаются. Подожди немного и попробуй ещё раз.",
     // Формы для plural(): «не больше {n} фото».
     photoCount: ["{n} фото", "{n} фото", "{n} фото"],
     // {what} для apiCommon.migrationMissing.
@@ -24,6 +26,8 @@ export const apiStudentRu = {
   },
   homeworkChecks: {
     queueFull: "Очередь автопроверки переполнена. Попробуй через несколько минут.",
+    // Личный дневной лимит ученика (lib/ai-personal-limits.ts); фото остаются при ДЗ, учитель их видит.
+    dailyLimit: "На сегодня твои автопроверки закончились. Фото сохранены — учитель их видит. Запустить проверку снова можно будет завтра.",
     disabled: "Автоматическая проверка сейчас отключена. Покажи решение учителю.",
     invalidData: "Некорректные данные для проверки.",
     checkTable: "Таблица проверок",
@@ -41,6 +45,11 @@ export const apiStudentRu = {
     photoNotFound: "Фото не найдено."
   },
   lessonSubmissions: {
+    // Сдача с доски (решение владельца 19.12.2026).
+    boardNothingToSubmit: "Сейчас нечего сдавать: все номера уже приняты или проверяются.",
+    boardEmptyArea: "В рамке ничего нет — обведи своё решение.",
+    boardSnapshotFailed: "Не получилось сделать снимок доски. Попробуй ещё раз или сдай фото на вкладке «Занятие».",
+    boardBusy: "Сервер сейчас занят. Попробуй сдать ещё раз через минуту.",
     queueFull: "Очередь проверки переполнена. Попробуй через несколько минут.",
     disabled: "Проверка классной работы сейчас отключена. Покажи решение учителю.",
     photoLimit: "К одному номеру можно прикрепить не больше {count}.",
@@ -60,6 +69,7 @@ export const apiStudentRu = {
     full: "Свободных мест не осталось.",
     closed: "Записаться можно только до начала занятия. На идущее — попросись, и учитель решит.",
     cancelClosed: "Занятие уже началось — отменить запись нельзя.",
+    cancelHasWork: "На этом занятии уже есть твои решения — отменить запись нельзя.",
     failed: "Не удалось записаться. Попробуй ещё раз.",
     cancelFailed: "Не удалось отменить запись. Попробуй ещё раз."
   },
@@ -100,11 +110,14 @@ export const apiStudentEn: typeof apiStudentRu = {
     photoTooManyPixels:
       "The photo “{name}” has too high a resolution (over 60 megapixels). Make it smaller or take a screenshot and attach it again.",
     fileRejected: "The file failed validation.",
+    serverBusy: "The server is busy processing too many photos right now. Try again in a minute.",
+    uploadsInProgress: "Your previous photos are still uploading. Wait a moment and try again.",
     photoCount: ["{n} photo", "{n} photos"],
     photoTable: "The photo table"
   },
   homeworkChecks: {
     queueFull: "The AI check queue is full. Try again in a few minutes.",
+    dailyLimit: "You've used all your AI checks for today. Your photos are saved and your teacher can see them. You can start a check again tomorrow.",
     disabled: "Automatic checking is currently disabled. Show your solution to your teacher.",
     invalidData: "Invalid check data.",
     checkTable: "The check table",
@@ -121,6 +134,10 @@ export const apiStudentEn: typeof apiStudentRu = {
     photoNotFound: "Photo not found."
   },
   lessonSubmissions: {
+    boardNothingToSubmit: "Nothing to submit right now: all problems are accepted or being checked.",
+    boardEmptyArea: "There's nothing inside the frame — draw it around your solution.",
+    boardSnapshotFailed: "Couldn't capture the whiteboard. Try again or submit a photo on the Lesson tab.",
+    boardBusy: "The server is busy right now. Try submitting again in a minute.",
     queueFull: "The check queue is full. Try again in a few minutes.",
     disabled: "Classwork checking is currently disabled. Show your solution to the teacher.",
     photoLimit: "You can attach at most {count} to one problem.",
@@ -139,6 +156,7 @@ export const apiStudentEn: typeof apiStudentRu = {
     full: "No places left.",
     closed: "You can only sign up before the lesson starts. Once it is on, ask to join and the teacher will decide.",
     cancelClosed: "The lesson has already started — you can no longer cancel.",
+    cancelHasWork: "You have already handed in work for this lesson — you can no longer cancel.",
     failed: "Could not sign you up. Please try again.",
     cancelFailed: "Could not cancel your place. Please try again."
   },

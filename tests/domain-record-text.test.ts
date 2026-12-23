@@ -136,13 +136,26 @@ test("напоминание о звонке: «31 день назад» с фо
   assert.equal(renderNotificationText("parent_call_due", { ...params, days: 45 }, "en")?.body, "Иван: the last call was 45 days ago.");
 });
 
+test("сводка о звонках родителям: число учеников с формой, просроченные — отдельно", () => {
+  assert.deepEqual(renderNotificationText("parent_call_due", { count: 27, overdue: 5 }, "ru"), {
+    title: "Пора позвонить: 27 учеников",
+    body: "Просрочено, 45 дней и дольше без разговора: 5. Они первые в списке."
+  });
+  assert.equal(renderNotificationText("parent_call_due", { count: 1, overdue: 0 }, "ru")?.title, "Пора позвонить: 1 ученик");
+  assert.equal(renderNotificationText("parent_call_due", { count: 22, overdue: 0 }, "ru")?.title, "Пора позвонить: 22 ученика");
+  assert.deepEqual(renderNotificationText("parent_call_due", { count: 1, overdue: 0 }, "en"), {
+    title: "Time to call the parents: 1 student",
+    body: "No talk with their parents for 30 days or more."
+  });
+});
+
 test("renderNotificationText tells the student whether they were let into a lesson", () => {
   const base = { title: "Разбор производных", startsAt: "2026-12-10T01:35:00.000Z" };
   const approved = renderNotificationText("lesson-join-decided", { ...base, decision: "approve" }, "ru");
   const declined = renderNotificationText("lesson-join-decided", { ...base, decision: "decline" }, "en");
 
   assert.equal(approved?.title, "Тебя пустили на занятие «Разбор производных»");
-  assert.equal(approved?.body, "Задания — на вкладке «Урок».");
+  assert.equal(approved?.body, "Задания — на вкладке «Занятие».");
   assert.equal(declined?.title, "You couldn't be let into the lesson “Разбор производных”");
   assert.equal(declined?.body, "Pick another lesson in the schedule.");
 
@@ -154,4 +167,39 @@ test("renderNotificationText tells the student whether they were let into a less
     SCHOOL_ZONE
   );
   assert.match(auto?.title ?? "", /^You were let into the lesson “Maths, Thursday 04:35”$/);
+});
+
+test("отмена занятия: на другое зовём только того, кто записывался сам", () => {
+  const params = { title: "Производная", startsAt: "2026-12-22T12:00:00.000Z" };
+
+  assert.deepEqual(renderNotificationText("lesson-cancelled", params, "ru", SCHOOL_ZONE), {
+    title: "Занятие «Производная» отменено",
+    body: "Оно было назначено на 22 декабря в 15:00. Запись снята — выбери другое занятие в расписании."
+  });
+  // Занятие назначил учитель: записи у ученика не было.
+  assert.equal(
+    renderNotificationText("lesson-cancelled", { ...params, variant: "assigned" }, "ru", SCHOOL_ZONE)?.body,
+    "Оно было назначено на 22 декабря в 15:00."
+  );
+  assert.equal(
+    renderNotificationText("lesson-cancelled", { ...params, variant: "assigned" }, "en", SCHOOL_ZONE)?.body,
+    "It was scheduled for 22 December at 15:00."
+  );
+});
+
+// [MOBILE] The site has no case for the board's PDF.
+test("PDF доски: когда закончится хранение, и заголовок занятия на языке читателя", () => {
+  const params = { title: "Производная", startsAt: "2026-12-22T12:00:00.000Z", until: "2026-12-29T14:30:00.000Z" };
+
+  assert.deepEqual(renderNotificationText("whiteboard-pdf", params, "ru", SCHOOL_ZONE), {
+    title: "Доска занятия «Производная» сохранена",
+    body: "PDF доски можно скачать до 29 декабря в 17:30: нажми на уведомление или открой занятие в расписании."
+  });
+  assert.equal(
+    renderNotificationText("whiteboard-pdf", params, "en", SCHOOL_ZONE)?.body,
+    "You can download the whiteboard PDF until 29 December at 17:30: tap this notification or open the lesson in the schedule."
+  );
+
+  const auto = { ...params, title: "Математика, вторник 15:00", autoTitle: true, subject: "MATH" };
+  assert.equal(renderNotificationText("whiteboard-pdf", auto, "en", SCHOOL_ZONE)?.title, "The whiteboard of “Maths, Tuesday 15:00” has been saved");
 });

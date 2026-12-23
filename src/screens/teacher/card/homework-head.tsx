@@ -90,11 +90,11 @@ export type HomeworkActionsProps = {
   onCancel: () => void;
 };
 
-type Sheet = 'pdf' | 'more' | 'aiEdit';
+type Sheet = 'more' | 'aiEdit';
 
 /**
- * The actions of a homework card (the site's `.shbz-hw-actions`): «PDF ▾» with the tasks and the answers,
- * «Изменить с ИИ», and «⋯» with «Отменить ДЗ». Editing and cancelling are the issuer's right: another
+ * The actions of a homework card (the site's `.shbz-hw-actions`): «Изменить с ИИ», and «⋯» with the two PDFs (tasks,
+ * answers) and «Отменить ДЗ». Editing and cancelling are the issuer's right: another
  * teacher sees and checks the homework, has no «Изменить с ИИ», and finds the cancel item disabled with
  * «Отменить может только выдавший». The menus are bottom sheets; a chosen row runs after the sheet has left
  * (two modals never overlap).
@@ -109,18 +109,6 @@ export function HomeworkActions({ assignmentId, label, canCancel, aiEditAvailabl
   return (
     <View style={styles.actionsBlock}>
       <View style={styles.actions}>
-        <Button
-          label={t.pdfMenu}
-          accessibilityLabel={t.pdfAria}
-          leftIcon="fileDown"
-          rightIcon="chevronDown"
-          variant="outline"
-          size="sm"
-          loading={pdf.pending !== null}
-          disabled={pdf.pending !== null}
-          onPress={() => setSheet('pdf')}
-          testID={`review-pdf-${assignmentId}`}
-        />
         {aiEditAvailable && canCancel ? (
           <Button
             label={t.aiEdit.open}
@@ -133,24 +121,23 @@ export function HomeworkActions({ assignmentId, label, canCancel, aiEditAvailabl
           />
         ) : null}
         {/* The «⋯» is always there (owner 09.12.2026, 93 §2.8.2): a vanished button read as a breakage. */}
-        <IconButton icon="more" accessibilityLabel={t.moreActions} onPress={() => setSheet('more')} testID={`review-more-actions-${assignmentId}`} />
+        {/* SYNC-TODO(teacher-students): `<MoreButton busy>` with its spinner at the right edge (95 §2.7 item 2). */}
+        <IconButton
+          icon="more"
+          accessibilityLabel={t.moreActions}
+          disabled={pdf.pending !== null}
+          onPress={() => setSheet('more')}
+          testID={`review-more-actions-${assignmentId}`}
+        />
       </View>
       {pdf.error ? <Notice tone="error" text={pdf.error} onDismiss={pdf.dismissError} dismissLabel={m.common.actions.close} testID={`review-pdf-error-${assignmentId}`} /> : null}
 
       <ActionSheet
-        visible={sheet === 'pdf'}
-        title={t.pdfAria}
-        actions={[
-          { key: 'tasks', label: t.pdfTasks, icon: 'fileDown', onPress: () => pdf.open('tasks') },
-          { key: 'answers', label: t.pdfAnswers, icon: 'fileDown', onPress: () => pdf.open('answers') },
-        ]}
-        onClose={close}
-        testID={`review-pdf-sheet-${assignmentId}`}
-      />
-      <ActionSheet
         visible={sheet === 'more'}
         title={t.moreActions}
         actions={[
+          { key: 'tasks', label: t.pdfTasks, icon: 'fileDown', onPress: () => pdf.open('tasks') },
+          { key: 'answers', label: t.pdfAnswers, icon: 'fileDown', onPress: () => pdf.open('answers') },
           // Only the issuer may cancel: for anyone else the item stays, disabled, with the reason as its text.
           canCancel
             ? { key: 'cancel', label: t.cancelLabel, icon: 'trash', tone: 'danger', onPress: onCancel }

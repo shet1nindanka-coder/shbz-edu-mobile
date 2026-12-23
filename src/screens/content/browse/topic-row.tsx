@@ -14,12 +14,12 @@ export type TopicRowProps = {
 /**
  * Row of the topics list (docs/spec/07-developer-content.md §1.1 item 4; layout:
  * docs/design/glass-over-paper.md §1a): the title and, on the right, how many numbers the topic has — a
- * bare figure. «24 номера · 3 активных» is spoken, not shown. The whole row opens the topic; editing and
+ * bare figure. «24 номера · 3 ученика решали» is spoken, not shown. The whole row opens the topic; editing and
  * deleting live on the topic's own screens.
  */
 export function TopicRow({ topic, onOpen, selected = false, divider = true }: TopicRowProps) {
   const { dict, m, locale } = useI18n();
-  const facts = `${plural(locale, topic.totalNumbers, dict.topics.widgets.numberForms)} · ${format(dict.topics.list.activeMeta, { count: topic.studentsWithActivity })}`;
+  const facts = `${plural(locale, topic.totalNumbers, dict.topics.widgets.numberForms)} · ${plural(locale, topic.studentsWithActivity, dict.topics.list.studentsForms)}`;
 
   return (
     <ListRow

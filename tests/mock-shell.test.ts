@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 import { API_MEMBERS, API_METHODS, API_METHOD_COUNT } from "../src/api/client";
 import { ApiError, isNetworkError, isSessionExpired } from "../src/api/errors";
 import type { AnyApiErrorCode } from "../src/api/errors";
-import type { RealtimeConnectionState, RealtimeEvent } from "../src/api/types";
+import type { NotificationItem, RealtimeConnectionState, RealtimeEvent } from "../src/api/types";
 import { META_LIMITS } from "../src/api/types";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../src/domain/moscow-time";
 import { DEVICE_ZONE, parseLocalDateTimeInput } from "../src/domain/time-zone";
@@ -17,6 +17,7 @@ import { DEMO_PERSONAS, createMockApiClient } from "../src/mock";
 import { createManualClock } from "../src/mock/clock";
 import { createMemoryStorage } from "../src/mock/store/persistence";
 import { latencyFor } from "../src/mock/rules";
+import { storableArgument } from "../src/mock/storable-arguments";
 import { TEST_T0, createTestMock } from "../src/mock/testing";
 
 const T0 = Date.parse(TEST_T0);
@@ -40,7 +41,7 @@ async function settle(): Promise<void> {
 }
 
 describe("MockApiClient: composition", () => {
-  it("implements exactly the 125 methods of the eleven members (94 §2)", () => {
+  it("implements exactly the 134 methods of the twelve members (96 §2)", () => {
     const { api } = createTestMock();
     const seen = new Map<string, string[]>();
     let total = 0;
@@ -53,12 +54,32 @@ describe("MockApiClient: composition", () => {
         total += 1;
       }
     }
-    assert.equal(API_MEMBERS.length, 11);
+    assert.equal(API_MEMBERS.length, 12);
     assert.equal(total, API_METHOD_COUNT);
-    assert.equal(total, 125);
+    assert.equal(total, 134);
     // Two names are deliberately shared by a student and a staff member (the same page of the site, two roles).
     const shared = [...seen].filter(([, members]) => members.length > 1).map(([name, members]) => `${name}: ${members.join(", ")}`);
     assert.deepEqual(shared.sort(), ["downloadHomeworkPdf: studentWork, teacherStudents", "getSchedule: studentStudy, planner"]);
+  });
+
+  // SYNC-TODO(lesson-call), SYNC-TODO(developer): the case goes away with the rules of the two members (96 WP-4, 95-sync-developer).
+  it("the members without rules yet answer 501, not a wrong answer; the statistics are still the developer's only", async () => {
+    const mock = createTestMock();
+    await mock.signIn("dev@example.com");
+    const { lessonCalls, stats } = mock.api;
+    const calls: [string, () => Promise<unknown>][] = [
+      ["lessonCalls.getCall", () => lessonCalls.getCall("les_live")],
+      ["lessonCalls.issueCallToken", () => lessonCalls.issueCallToken("les_live", { device: "device_1" })],
+      ["stats.getPlatformStatistics", () => stats.getPlatformStatistics()],
+      ["stats.listStatisticsStudents", () => stats.listStatisticsStudents()],
+      ["stats.exportTeacherHours", () => stats.exportTeacherHours()],
+    ];
+    for (const [method, call] of calls) {
+      const error = await rejects(call(), "notImplemented", 501);
+      assert.deepEqual(error.details, { method });
+    }
+    await mock.signIn("teacher@example.com");
+    for (const [method, call] of calls.slice(2)) assert.equal((await rejects(call(), "developerRightsRequired", 403)).status, 403, method);
   });
 
   it("never resolves synchronously and applies the deterministic latency", async () => {
@@ -124,14 +145,16 @@ describe("shell: meta, sign-in, session", () => {
 
   it("lets every demo persona sign in with the listed password", async () => {
     const mock = createTestMock();
-    assert.equal(DEMO_PERSONAS.length, 17);
+    assert.equal(DEMO_PERSONAS.length, 18);
     for (const persona of DEMO_PERSONAS) {
       if (persona.role === null) {
         await rejects(mock.api.shell.login({ login: persona.login, password: persona.password }), "rateLimited", 429);
         continue;
       }
-      const { user } = await mock.api.shell.login({ login: persona.login, password: persona.password });
+      const { user, passwordWeak } = await mock.api.shell.login({ login: persona.login, password: persona.password });
       assert.deepEqual([user.role, user.name], [persona.role, persona.name], persona.login);
+      // One persona shows the request to change a password made from the name (95-sync-shell §2.3).
+      assert.equal(passwordWeak, persona.login === "lev@example.com" ? true : undefined, persona.login);
     }
   });
 
@@ -154,16 +177,20 @@ describe("shell: meta, sign-in, session", () => {
     const failed = mock.store.auditLogs.filter((row) => row.createdAt === TEST_T0 && row.outcome === "failed");
     assert.equal(failed.length, 2);
     assert.equal(failed[0]!.summary, "Неудачный вход: ilya@example.com");
+    // A login that is nobody's may be a password typed into the wrong field: masked in the journal.
+    assert.equal(failed[1]!.summary, "Неудачный вход: no…");
+    assert.deepEqual([failed[1]!.meta?.login, failed[1]!.meta?.reason], ["no…", "invalid_credentials"]);
+    assert.equal(JSON.stringify(failed).includes("nobody"), false);
     assert.equal(mock.store.sessions.size, 0);
 
     mock.setLocale("en");
     assert.equal((await rejects(mock.api.shell.login({ login: "ilya@example.com", password: "nope" }), "invalidCredentials", 401)).message, "Wrong login or password.");
   });
 
-  it("expires a session after 30 days and signs out only the session that logs out", async () => {
+  it("expires a session 30 days after the last visit and signs out only the session that logs out", async () => {
     const mock = createTestMock();
     const first = await mock.api.shell.login({ login: "ilya@example.com", password: "student123" });
-    mock.clock.advance(DAY_MS);
+    mock.clock.advance(DAY_MS + 1);
     const second = await mock.api.shell.login({ login: "ilya@example.com", password: "student123" });
     assert.notEqual(first.token, second.token);
     assert.equal(mock.store.sessions.by("userId", "usr_ilya").length, 2);
@@ -181,12 +208,57 @@ describe("shell: meta, sign-in, session", () => {
     assert.equal((await mock.api.shell.getMe()).user.id, "usr_ilya");
     assert.equal(mock.store.auditLogs.filter((row) => row.action === "auth.logout" && row.actorId === "usr_ilya").length, 1);
 
-    // The TTL is absolute: activity does not renew it.
-    mock.clock.set(T0 + 30 * DAY_MS - 1);
-    assert.equal((await mock.api.shell.getMe()).sessionExpiresAt, first.expiresAt);
-    mock.clock.advance(1);
+    // The visit of a day later has extended it (owner 22.12.2026) — the term runs from there, without a day more.
+    const extended = new Date(T0 + 31 * DAY_MS + 1).toISOString();
+    assert.equal(mock.store.sessions.findUnique("token", first.token)!.expiresAt, extended);
+    mock.clock.set(T0 + 31 * DAY_MS + 1);
     await rejects(mock.api.shell.getMe(), "sessionExpired", 401);
     assert.equal(mock.store.sessions.findUnique("token", first.token), undefined);
+  });
+
+  it("slides the term at most once a day, whatever call it is, and keeps the token", async () => {
+    const mock = createTestMock();
+    const { token, expiresAt } = await mock.api.shell.login({ login: "ilya@example.com", password: "student123" });
+    mock.api.setSessionToken(token);
+    const stored = () => mock.store.sessions.findUnique("token", token)!.expiresAt;
+    mock.clock.advance(DAY_MS - 1);
+    assert.equal((await mock.api.shell.getMe()).sessionExpiresAt, expiresAt);
+    // More than a day since the last extension: any authenticated call moves it to now + 30 days.
+    mock.clock.advance(2);
+    await mock.api.shell.getStreak();
+    assert.equal(stored(), new Date(T0 + 31 * DAY_MS + 1).toISOString());
+    mock.clock.advance(HOUR_MS);
+    await mock.api.shell.getStreak();
+    assert.equal(stored(), new Date(T0 + 31 * DAY_MS + 1).toISOString());
+    // A user who opens the app every two weeks never signs in again.
+    for (let visit = 0; visit < 6; visit += 1) {
+      mock.clock.advance(14 * DAY_MS);
+      assert.equal((await mock.api.shell.getMe()).user.id, "usr_ilya");
+    }
+  });
+
+  it("keeps 20 sessions of a user: a new sign-in closes the longest unused one and his own expired ones", async () => {
+    const mock = createTestMock();
+    const tokens: string[] = [];
+    for (let device = 0; device < 20; device += 1) {
+      tokens.push((await mock.api.shell.login({ login: "ilya@example.com", password: "student123" })).token);
+      mock.clock.advance(HOUR_MS);
+    }
+    // The first device is used again a day later: its term is the newest now.
+    mock.clock.advance(DAY_MS);
+    mock.api.setSessionToken(tokens[0]!);
+    await mock.api.shell.getMe();
+    const newest = (await mock.api.shell.login({ login: "ilya@example.com", password: "student123" })).token;
+    const alive = new Set(mock.store.sessions.by("userId", "usr_ilya").map((session) => session.token));
+    assert.equal(alive.size, 20);
+    assert.deepEqual([alive.has(tokens[0]!), alive.has(tokens[1]!), alive.has(tokens[2]!), alive.has(newest)], [true, false, true, true]);
+
+    // Somebody else's sign-in deletes nobody's expired sessions; the own sign-in deletes the own ones.
+    mock.clock.advance(40 * DAY_MS);
+    await mock.api.shell.login({ login: "maria@example.com", password: "student123" });
+    assert.equal(mock.store.sessions.by("userId", "usr_ilya").length, 20);
+    await mock.api.shell.login({ login: "ilya@example.com", password: "student123" });
+    assert.equal(mock.store.sessions.by("userId", "usr_ilya").length, 1);
   });
 
   it("answers 403 (not 401) for a wrong role and keeps the session", async () => {
@@ -224,8 +296,72 @@ describe("shell: login rate limits (90-addendum-6 §7)", () => {
     const ok = await mock.api.shell.login({ login: "ilya@example.com", password: "student123" });
     assert.equal(ok.user.id, "usr_ilya");
     assert.equal(mock.store.limiterBuckets.get("login:ip-login|mock-device:ilya@example.com"), undefined);
-    assert.equal(mock.store.limiterBuckets.get("login:login|ilya@example.com"), undefined);
-    assert.ok(mock.store.limiterBuckets.get("login:ip|mock-device")!.stamps.length > 0);
+    for (const scope of ["login:login", "login:login-day"]) assert.equal(mock.store.limiterBuckets.get(`${scope}|ilya@example.com`), undefined, scope);
+    assert.equal(mock.store.limiterBuckets.get("login:address-day|mock-device|ilya@example.com"), undefined);
+    // The address remembers what was not a correct sign-in: seven wrong passwords (the first is out of the window) and
+    // the refused attempt; both correct ones gave their hit back.
+    assert.equal(mock.store.limiterBuckets.get("login:ip|mock-device")!.stamps.length, 8);
+  });
+
+  it("counts failures only: a class of correct sign-ins never locks the address, 60 failures do (95-sync-shell §2.2)", async () => {
+    const mock = createTestMock();
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      await mock.api.shell.login({ login: attempt % 2 ? "maria@example.com" : "ilya@example.com", password: "student123" });
+      mock.clock.advance(20_000);
+    }
+    assert.equal(mock.store.limiterBuckets.get("login:ip|mock-device"), undefined);
+
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      await rejects(mock.api.shell.login({ login: `nobody${attempt}@example.com`, password: "wrong" }), "invalidCredentials", 401);
+    }
+    const locked = await rejects(mock.api.shell.login({ login: "polina@example.com", password: "student123" }), "rateLimited", 429);
+    assert.equal(locked.retryAfterSeconds, 600);
+    mock.clock.advance(10 * MINUTE_MS);
+    assert.equal((await mock.api.shell.login({ login: "polina@example.com", password: "student123" })).user.id, "usr_polina");
+  });
+
+  it("holds slow guessing by the day: 40 failures from the device, 400 for the login; the minutes shown stay ≤ 60", async () => {
+    const mock = createTestMock();
+    const login = (password: string) => mock.api.shell.login({ login: "maria@example.com", password });
+    for (let failure = 0; failure < 40; failure += 1) {
+      await rejects(login("wrong"), "invalidCredentials", 401);
+      mock.clock.advance(5 * MINUTE_MS);
+    }
+    const day = await rejects(login("student123"), "rateLimited", 429);
+    // 12:00 + 200 min = 15:20 Moscow; the day ends at 00:00 UTC (03:00 Moscow).
+    assert.equal(day.retryAfterSeconds, (11 * 60 + 40) * 60);
+    assert.deepEqual(day.params, { minutes: 60 });
+
+    // A new password set by the teacher forgets the failures of the login, but not the count of this address …
+    await mock.signIn("teacher@example.com");
+    await mock.api.teacherStudents.resetStudentPassword("usr_maria", "Novyi-parol-472x");
+    for (const scope of ["login:login", "login:login-day"]) assert.equal(mock.store.limiterBuckets.get(`${scope}|maria@example.com`), undefined, scope);
+    await rejects(login("Novyi-parol-472x"), "rateLimited", 429);
+    // … which ends with the day.
+    mock.clock.advance((11 * 60 + 40) * MINUTE_MS);
+    assert.equal((await login("Novyi-parol-472x")).user.id, "usr_maria");
+
+    mock.api.controls.exhaust("login:login-day", "maria@example.com");
+    await rejects(login("Novyi-parol-472x"), "rateLimited", 429);
+  });
+
+  it("past 20 sign-ins into one account in 10 minutes a success stops clearing the counters", async () => {
+    const mock = createTestMock();
+    const login = (password: string) => mock.api.shell.login({ login: "ilya@example.com", password });
+    for (let attempt = 0; attempt < 20; attempt += 1) await login("student123");
+    await rejects(login("wrong"), "invalidCredentials", 401);
+    await login("student123");
+    assert.equal(mock.store.limiterBuckets.get("login:ip-login|mock-device:ilya@example.com")!.stamps.length, 2);
+    assert.equal(mock.store.limiterBuckets.get("login:login|ilya@example.com")!.hits, 2);
+  });
+
+  it("asks to change a password made from the name or the login, never one of the shared demo passwords (§2.3)", async () => {
+    const mock = createTestMock();
+    assert.equal("passwordWeak" in (await mock.api.shell.login({ login: "teacher@example.com", password: "teacher123" })), false);
+    mock.store.users.update("usr_ilya", { password: "ilya-2026" });
+    assert.equal((await mock.api.shell.login({ login: "ilya@example.com", password: "ilya-2026" })).passwordWeak, true);
+    mock.store.users.update("usr_ilya", { password: "Gorod-zima-81" });
+    assert.equal("passwordWeak" in (await mock.api.shell.login({ login: "ilya@example.com", password: "Gorod-zima-81" })), false);
   });
 
   it("always refuses the pinned pseudo-login, in the request language", async () => {
@@ -242,7 +378,7 @@ describe("shell: login rate limits (90-addendum-6 §7)", () => {
     await rejects(mock.api.shell.login({ login: "locked@example.com", password: "anything1" }), "rateLimited", 429);
   });
 
-  it("locks the whole device after 25 attempts and one login in its fixed window through the controls", async () => {
+  it("locks the whole device and one login in its fixed window through the controls", async () => {
     const mock = createTestMock();
     mock.api.controls.exhaust("login:ip", "mock-device");
     const device = await rejects(mock.api.shell.login({ login: "maria@example.com", password: "student123" }), "rateLimited", 429);
@@ -329,6 +465,67 @@ describe("shell: profile and password", () => {
     assert.equal((await mock.api.shell.getMe()).user.name, "Илья Сергеевич Смирнов");
     mock.signOut();
     await rejects(mock.api.shell.updateProfile({ name: "Имя" }), "sessionExpired", 401);
+  });
+
+  it("lets no student take the name of a teacher or the developer, whatever the spelling (95-sync-shell §2.4)", async () => {
+    const mock = createTestMock();
+    await mock.signIn("ilya@example.com");
+    const rename = (name: string) => mock.api.shell.updateProfile({ name });
+    const anna = mock.store.users.get("usr_anna")!.name;
+    const reversed = anna.split(" ").reverse().join(" ");
+    // Another case, the surname first, Latin letters that look the same, a zero-width space inside.
+    for (const name of [anna, anna.toUpperCase(), reversed, anna.replace(/а/g, "a"), `${anna.slice(0, 2)}\u200b${anna.slice(2)}`]) {
+      const refused = await rejects(rename(name), "infoNameTaken", 409);
+      assert.equal(refused.message, "Так зовут учителя школы. Напиши своё имя.", name);
+    }
+    await rejects(rename(mock.store.users.get("usr_dev")!.name), "infoNameTaken", 409);
+    assert.equal(mock.store.users.get("usr_ilya")!.name, "Илья Смирнов");
+
+    // Another student's name is his own business, and so is his own one when a teacher with it came later.
+    await rename("Полина Волкова");
+    mock.store.users.update("usr_ilya", { name: anna });
+    assert.equal((await rename(anna.toUpperCase())).user.name, anna.toUpperCase());
+
+    // The rule is about students: a teacher may be the namesake of a colleague.
+    await mock.signIn("teacher2@example.com");
+    assert.equal((await rename(anna)).user.name, anna);
+  });
+
+  it("journals a changed name and refuses the 11th change in ten minutes (95-sync-shell §2.4)", async () => {
+    const mock = createTestMock();
+    await mock.signIn("ilya@example.com");
+    const rows = () => mock.store.auditLogs.filter((row) => row.action === "profile.name_change" && row.actorId === "usr_ilya");
+    // A refused name does not use the limit up.
+    await rejects(mock.api.shell.updateProfile({ name: " " }), "infoInvalid", 400);
+    // The same name again is no change: no row, but it counts.
+    await mock.api.shell.updateProfile({ name: "Илья  Смирнов" });
+    assert.equal(rows().length, 0);
+    await mock.api.shell.updateProfile({ name: "Илья Сергеевич Смирнов" });
+    assert.deepEqual(
+      rows().map((row) => [row.category, row.outcome, row.actorName, row.targetType, row.targetId, row.targetLabel, row.summary]),
+      [["DATA", "ok", "Илья Смирнов", "User", "usr_ilya", "Илья Сергеевич Смирнов", "Имя изменено в профиле: «Илья Смирнов» → «Илья Сергеевич Смирнов»"]],
+    );
+
+    for (let change = 2; change < 10; change += 1) await mock.api.shell.updateProfile({ name: `Илья ${"я".repeat(change)}` });
+    mock.clock.advance(4 * MINUTE_MS);
+    const refused = await rejects(mock.api.shell.updateProfile({ name: "Илья Смирнов" }), "rateLimited", 429);
+    assert.equal(refused.message, "Имя меняли слишком часто. Снова можно через 10 минут.");
+    assert.equal(refused.retryAfterSeconds, 6 * 60);
+    mock.clock.advance(6 * MINUTE_MS);
+    assert.equal((await mock.api.shell.updateProfile({ name: "Илья Смирнов" })).user.name, "Илья Смирнов");
+  });
+
+  it("refuses a new password made from the person's own name or login (95-sync-shell §2.3)", async () => {
+    const mock = createTestMock();
+    await mock.signIn("ilya@example.com");
+    const change = (password: string) => mock.api.shell.changePassword({ currentPassword: "student123", newPassword: password, confirmPassword: password });
+    for (const password of ["Smirnov-472", "смирнов2026", "ilya@example.com1"]) {
+      assert.deepEqual((await rejects(change(password), "passwordInvalid", 400)).details, { problem: "common" }, password);
+    }
+    assert.equal(mock.store.limiterBuckets.get("profile:password-update|usr_ilya"), undefined);
+    // Somebody else's surname is not his.
+    await change("Volkova-4725");
+    assert.equal(mock.store.users.get("usr_ilya")!.password, "Volkova-4725");
   });
 
   it("validates a password change in the site's order", async () => {
@@ -540,7 +737,7 @@ describe("shell: notifications", () => {
     assert.deepEqual(items.get(ids.scheduled)!.target, { screen: "student.deadlines" });
     assert.deepEqual(items.get(ids.codes)!.target, { screen: "student.homework", assignmentId: "hw_ilya_multi" });
     // The stored row is the Russian snapshot of the school's zone; the params travel unchanged.
-    assert.equal(mock.store.notifications.get(ids.approved)!.body, "Задания — на вкладке «Урок».");
+    assert.equal(mock.store.notifications.get(ids.approved)!.body, "Задания — на вкладке «Занятие».");
     assert.equal(items.get(ids.approved)!.params?.decision, "approve");
   });
 
@@ -564,62 +761,89 @@ describe("shell: notifications", () => {
     assert.equal(after.notifications.find((item) => item.id === unread[0]!.id)!.readAt, TEST_T0);
   });
 
-  it("creates parent-call reminders lazily on the developer's read, once per debt period (91-sync-shell §2.4)", async () => {
+  it("creates one parent-call summary for everybody on the developer's read (95-sync-shell §2.7)", async () => {
     const mock = createTestMock();
     await mock.signIn("dev@example.com");
+    const reminders = (list: { notifications: NotificationItem[] }) => list.notifications.filter((item) => item.type === "parent_call_due");
+    const unread = (list: { notifications: NotificationItem[] }) => reminders(list).filter((item) => item.readAt === null);
+
     const first = await mock.api.shell.listNotifications();
-    const reminders = first.notifications.filter((item) => item.type === "parent_call_due");
-    // Two seeded unread reminders (Кирилл overdue, Артём due) + Мария, who reached the 30-day boundary
-    // today, + Софья (students are shared: every student of the platform is counted).
-    assert.deepEqual(reminders.filter((item) => item.readAt === null).map((item) => item.params?.name).sort(), [
-      "Артём Кузнецов",
-      "Кирилл Зайцев",
-      "Мария Волкова",
-      "Софья Орлова",
-    ]);
-    const created = reminders.find((item) => item.params?.name === "Мария Волкова")!;
-    assert.equal(created.title, "Пора позвонить родителям");
-    assert.equal(created.body, "Мария Волкова: последний звонок был 30 дней назад.");
-    assert.deepEqual(created.params, { state: "due", name: "Мария Волкова", days: 30, hasReachedCall: true });
-    assert.equal(created.href, "/developer/calls?studentId=usr_maria");
-    assert.deepEqual(created.target, { screen: "calls.list", studentId: "usr_maria" });
-    assert.equal(reminders.find((item) => item.href === "/developer/calls?studentId=usr_artem")!.body, "Артём Кузнецов: успешных звонков ещё не было.");
-    assert.equal(reminders.find((item) => item.params?.state === "overdue")!.title, "Звонок родителям просрочен");
+    // Кирилл is overdue; Артём, Мария (the 30-day boundary is today) and Софья are due: students are shared.
+    assert.equal(unread(first).length, 1);
+    const summary = unread(first)[0]!;
+    assert.deepEqual(summary.params, { count: 4, overdue: 1 });
+    assert.equal(summary.title, "Пора позвонить: 4 ученика");
+    assert.equal(summary.body, "Просрочено, 45 дней и дольше без разговора: 1. Они первые в списке.");
+    assert.equal(summary.href, "/developer/calls?scope=all");
+    // The three old rows, one per student, stay in the list with their own texts — read now.
+    const old = reminders(first).filter((item) => item.id !== summary.id);
+    assert.equal(old.length, 3);
+    assert.ok(old.every((item) => item.readAt !== null));
+    assert.equal(old.find((item) => item.href === "/developer/calls?studentId=usr_artem")!.body, "Артём Кузнецов: успешных звонков ещё не было.");
+    assert.equal(old.find((item) => item.params?.state === "overdue")!.title, "Звонок родителям просрочен");
     // A comment of a call never leaks into a notification.
     assert.equal(JSON.stringify(first).includes("мессенджер"), false);
 
     // No duplicates on later reads, also after the one-minute throttle.
     mock.clock.advance(2 * MINUTE_MS);
-    assert.equal((await mock.api.shell.listNotifications()).notifications.length, first.notifications.length);
+    const second = await mock.api.shell.listNotifications();
+    assert.equal(second.notifications.length, first.notifications.length);
+    assert.deepEqual(unread(second).map((item) => item.id), [summary.id]);
 
-    // Escalation: 15 days later the due ones are overdue → one more reminder each; new debts are «due».
+    // 15 days later the due ones are overdue and there are new debts: a new summary replaces the unread one.
     mock.clock.advance(15 * DAY_MS);
     await mock.signIn("dev@example.com");
     const later = await mock.api.shell.listNotifications();
-    const fresh = later.notifications.filter((item) => item.createdAt === mock.ctx.nowIso() && item.type === "parent_call_due");
-    assert.deepEqual(fresh.map((item) => `${item.params?.name} ${item.params?.state}`).sort(), [
-      "Артём Кузнецов overdue",
-      "Илья Смирнов due",
-      "Лев Без-Учителя due",
-      "Мария Волкова overdue",
-      "Софья Орлова overdue",
-    ]);
+    assert.equal(unread(later).length, 1);
+    assert.notEqual(unread(later)[0]!.id, summary.id);
+    assert.equal(unread(later)[0]!.createdAt, mock.ctx.nowIso());
+    assert.deepEqual(unread(later)[0]!.params, { count: 6, overdue: 4 });
+    assert.notEqual(mock.store.notifications.get(summary.id)!.readAt, null);
 
     // Teachers see call states only in «Звонки родителям»: their bell never gets a reminder.
     for (const login of ["teacher@example.com", "teacher2@example.com", "teacher3@example.com"]) {
       await mock.signIn(login);
-      const list = await mock.api.shell.listNotifications();
-      assert.equal(list.notifications.filter((item) => item.type === "parent_call_due").length, 0, login);
+      assert.equal(reminders(await mock.api.shell.listNotifications()).length, 0, login);
     }
+  });
+
+  it("recounts the unread parent-call summary after a REACHED call; the last one goes read", async () => {
+    const mock = createTestMock();
+    await mock.signIn("dev@example.com");
+    await mock.api.shell.listNotifications();
+    const summary = () => mock.store.notifications.by("userId", "usr_dev").find((row) => row.href === "/developer/calls?scope=all")!;
+    assert.deepEqual([summary().params, summary().readAt], [{ count: 4, overdue: 1 }, null]);
+
+    await mock.signIn("teacher@example.com");
+    const call = (studentId: string, outcome: "REACHED" | "NO_ANSWER") => mock.api.calls.recordParentCall({ studentId, outcome });
+    await call("usr_kirill", "NO_ANSWER");
+    assert.deepEqual(summary().params, { count: 4, overdue: 1 });
+    await call("usr_kirill", "REACHED");
+    assert.deepEqual([summary().params, summary().readAt], [{ count: 3, overdue: 0 }, null]);
+    // The stored snapshot follows the numbers.
+    assert.equal(summary().title, "Пора позвонить: 3 ученика");
+    assert.equal(summary().body, "С их родителями не говорили 30 дней и дольше.");
+    await call("usr_artem", "REACHED");
+    await call("usr_maria", "REACHED");
+    await call("usr_sofia", "REACHED");
+    assert.notEqual(summary().readAt, null);
+
+    // Nobody to call and no news: the next read creates nothing.
+    mock.clock.advance(2 * MINUTE_MS);
+    await mock.signIn("dev@example.com");
+    const list = await mock.api.shell.listNotifications();
+    assert.equal(list.notifications.filter((item) => item.type === "parent_call_due" && item.readAt === null).length, 0);
+    assert.equal(mock.store.notifications.by("userId", "usr_dev").filter((row) => row.href === "/developer/calls?scope=all").length, 1);
   });
 
   it("gives the developer every alert type and creates no duplicate while the cooldown lasts", async () => {
     const mock = createTestMock();
     await mock.signIn("dev@example.com");
     const list = await mock.api.shell.listNotifications();
-    // 6 seeded alerts and reminders + the two parent-call reminders created by this read.
-    assert.equal(list.notifications.length, 10);
-    assert.equal(list.unreadCount, 6);
+    // 8 seeded alerts and reminders + the parent-call summary created by this read, which replaces the old
+    // reminders: two alerts and the summary stay unread.
+    assert.equal(list.notifications.length, 9);
+    assert.equal(list.unreadCount, 3);
     const errors = list.notifications.find((item) => item.type === "dev_errors")!;
     assert.equal(errors.title, "Ошибки на платформе: 4 за сутки");
     assert.deepEqual(errors.target, { screen: "developer.journal", outcome: "failed", days: 1 });
@@ -632,11 +856,16 @@ describe("shell: notifications", () => {
     await mock.signIn("dev@example.com");
     const later = await mock.api.shell.listNotifications();
     const fresh = later.notifications.filter((item) => item.createdAt === mock.ctx.nowIso());
-    // … and the check that has been "running" for seven hours by now is reported as stuck.
-    assert.deepEqual(fresh.map((item) => item.type).sort(), ["dev_errors", "dev_stale_checks"]);
-    assert.equal(fresh.find((item) => item.type === "dev_errors")!.params?.count, 5);
-    assert.equal(fresh.find((item) => item.type === "dev_stale_checks")!.params?.count, 1);
-    assert.equal(later.notifications.length, 12);
+    // … the check that has been "running" for seven hours still waits its turn: it is not stuck (95-sync-shell §2.7).
+    assert.deepEqual(fresh.map((item) => item.type), ["dev_errors"]);
+    assert.equal(fresh[0]!.params?.count, 5);
+    assert.equal(later.notifications.length, 10);
+
+    // Nobody will ever move it: now it is reported.
+    mock.ctx.jobs.cancel("chk_artem_running_1");
+    mock.clock.advance(11 * MINUTE_MS);
+    const stuck = (await mock.api.shell.listNotifications()).notifications.filter((item) => item.createdAt === mock.ctx.nowIso());
+    assert.deepEqual(stuck.map((item) => [item.type, item.params?.count]), [["dev_stale_checks", 1]]);
   });
 
   it("limits the bell to 60 requests a minute per user", async () => {
@@ -735,7 +964,7 @@ describe("MockApiClient: offline, forced errors, persistence", () => {
     ]) {
       const error = await rejects(call(), "network", 0);
       assert.ok(isNetworkError(error));
-      assert.equal(error.message, "Нет связи с сервером. Проверьте подключение и попробуйте снова.");
+      assert.equal(error.message, "Нет связи с сервером — нужно проверить интернет и повторить.");
     }
     assert.equal(JSON.stringify(mock.store.snapshot()), before);
 
@@ -846,6 +1075,73 @@ describe("MockApiClient: offline, forced errors, persistence", () => {
     assert.equal(second.api.controls.datasetInfo().generation, 2);
     assert.equal(second.api.controls.datasetInfo().ageMs, 0);
     assert.equal(second.store.users.get("usr_ilya")!.name, "Илья Смирнов");
+  });
+
+  it("forces «the server is building too many PDFs» on the PDF methods, the handout request included (96 R47)", async () => {
+    const mock = createTestMock();
+    await mock.signIn("teacher@example.com");
+    const { studentWork, planner } = mock.api;
+    mock.api.controls.set("forceNextError", { method: "planner.getHandoutUrl", error: "pdfBusy", times: 1 });
+    assert.throws(
+      () => planner.getHandoutUrl("les_live", { format: "pdf" }),
+      (error: unknown) => error instanceof ApiError && error.code === "pdfBusy" && error.status === 503 && error.retryAfterSeconds === 60,
+    );
+    assert.ok(planner.getHandoutUrl("les_live", { format: "pdf" }));
+
+    mock.signOut();
+    await mock.signIn("ilya@example.com");
+    mock.api.controls.set("forceNextError", { method: "studentWork.downloadHomeworkPdf", error: "pdfBusy", times: 1 });
+    const busy = await rejects(studentWork.downloadHomeworkPdf("hw_ilya_open"), "pdfBusy", 503);
+    assert.equal(busy.retryAfterSeconds, 60);
+    assert.match(busy.message, /PDF/);
+    assert.ok((await studentWork.downloadHomeworkPdf("hw_ilya_open")).uri);
+  });
+
+  it("cleans every text of a call once: null characters and halves of an emoji go, the rest is saved (95-sync-shell §2.18)", async () => {
+    const mock = createTestMock();
+    await mock.signIn("ilya@example.com");
+    const cut = "хорошо 👍".slice(0, -1);
+    const saved = await mock.api.studentStudy.saveNumberNote("num_118", `${cut}\u0000 ещё раз`);
+    assert.equal(saved.note, "хорошо  ещё раз");
+    await mock.api.shell.updateProfile({ name: "Илья\u0000 Смирнов" });
+    assert.equal(mock.store.users.get("usr_ilya")!.name, "Илья Смирнов");
+
+    // Clean data travels as the same object; a picked file and anything that is not plain data are left alone.
+    const signal = new AbortController().signal;
+    const clean = { ids: ["a", "b"], nested: { note: "👍" }, opts: { signal } };
+    assert.equal(storableArgument(clean), clean);
+    const file = { uri: "file:///\u0000.jpg", name: "\u0000.jpg", mimeType: "image/jpeg", size: 1 };
+    assert.equal(storableArgument(file), file);
+    assert.deepEqual(storableArgument({ files: [file], note: "a\u0000", opts: { signal } }), { files: [file], note: "a", opts: { signal } });
+    assert.equal(storableArgument({ note: "a\u0000", opts: { signal } }).opts.signal, signal);
+  });
+
+  it("carries the switches of the video call and the hook for broken formulas; without a call there is nothing to drive", async () => {
+    const mock = createTestMock({ findBrokenFormulas: (value) => (value.includes("\\frac{1}{x") ? ["\\frac{1}{x"] : []) });
+    await mock.signIn("dev@example.com");
+    const controls = mock.api.controls.get();
+    assert.deepEqual(
+      [controls.videoServer, controls.callScript, controls.callCrowd, controls.callNextJoin, controls.callDevices],
+      ["ok", true, false, null, { camera: null, mic: null }],
+    );
+    assert.equal(mock.api.controls.callEvent("drop"), false);
+    assert.equal((await mock.api.developer.getPanel()).callsConfigured, true);
+    mock.api.controls.set("videoServer", "off");
+    assert.equal((await mock.api.developer.getPanel()).callsConfigured, false);
+
+    assert.deepEqual(mock.ctx.brokenFormulas("$\\frac{1}{x$"), ["\\frac{1}{x"]);
+    assert.deepEqual(createTestMock().ctx.brokenFormulas("$\\frac{1}{x$"), []);
+  });
+
+  it("ends the boards and the calls with the dataset and with the client", async () => {
+    const mock = createTestMock();
+    await mock.api.ready();
+    const ended: string[] = [];
+    mock.ctx.lessonCalls.dispose = () => void ended.push("calls");
+    mock.ctx.board.dispose = () => void ended.push("boards");
+    await mock.api.controls.resetDemoData();
+    mock.api.dispose();
+    assert.deepEqual(ended, ["boards", "calls", "boards", "calls"]);
   });
 
   it("resets the demo data: fixtures, limiters and controls return to their defaults", async () => {
@@ -1199,7 +1495,7 @@ describe("shell: realtime", () => {
     anna.unsubscribe();
   });
 
-  it("is refused for a user whose two streams are held by other clients, with backoff 5, 10, 20, 40, 60 s", async () => {
+  it("is refused for a user whose two streams are held by other clients, with growing pauses up to 60 s", async () => {
     const mock = createTestMock();
     await mock.signIn("teacher2@example.com");
     const { events, states, unsubscribe } = listen(mock);
@@ -1213,17 +1509,18 @@ describe("shell: realtime", () => {
     assert.equal(events.length, 0);
     assert.equal((await mock.api.shell.getMe()).user.id, "usr_igor");
 
+    // max(Retry-After 5 s, `reconnectDelay(n)` = 4, 8, 16, 32, 60 s): 5, then 8, 16, 32, 60, 60.
     mock.clock.advance(5000);
-    mock.clock.advance(10_000);
-    mock.clock.advance(20_000);
-    mock.clock.advance(40_000);
+    mock.clock.advance(8000);
+    mock.clock.advance(16_000);
+    mock.clock.advance(32_000);
     mock.clock.advance(60_000);
-    assert.deepEqual(states.slice(2), [refusedAt(15), refusedAt(35), refusedAt(75), refusedAt(135), refusedAt(195)]);
+    assert.deepEqual(states.slice(2), [refusedAt(13), refusedAt(29), refusedAt(61), refusedAt(121), refusedAt(181)]);
 
     // One of the other clients goes away: the next scheduled reconnect succeeds.
     mock.api.controls.set("externalRealtimeConnections", { usr_igor: 1 });
     mock.clock.advance(60_000);
-    assert.deepEqual(mock.api.realtimeState(), { status: "open", connectedAt: new Date(T0 + 195_000).toISOString() });
+    assert.deepEqual(mock.api.realtimeState(), { status: "open", connectedAt: new Date(T0 + 181_000).toISOString() });
     mock.ctx.emit({ kind: "students-changed" });
     await settle();
     assert.equal(events.length, 1);
@@ -1246,9 +1543,10 @@ describe("shell: realtime", () => {
     mock.setOnline(false);
     const offline = listen(mock);
     await settle();
-    assert.equal(offline.states[1]!.status, "refused");
+    // Nobody answered: the pause is the client's own.
+    assert.deepEqual(offline.states[1], { status: "refused", code: "serviceUnavailable", retryAt: new Date(mock.clock.now() + 4000).toISOString() });
     mock.setOnline(true);
-    mock.clock.advance(5000);
+    mock.clock.advance(4000);
     assert.equal(mock.api.realtimeState().status, "open");
     offline.unsubscribe();
 

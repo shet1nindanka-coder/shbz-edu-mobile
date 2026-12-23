@@ -1,11 +1,15 @@
 // Navigation state of the real route tree: what is under a tab root (hardware back / the iOS edge swipe),
-// where a deep entry goes back to, how links into the teacher's segmented «занятия» tab land, and what a
-// number search opened as the first screen opens. The state is read from the navigation container, and
+// where a deep entry goes back to, how links into the teacher's segmented «занятия» tab land, what a number search
+// opened as the first screen opens, what a card opened from a sheet leaves under it, and where a call link followed
+// signed out waits. The state is read from the navigation container, and
 // "hardware back" does what the native back handler does: `canGoBack() ? goBack() : leave the app`.
 import { describe, expect, it } from '@jest/globals';
 
+import type { UserRole } from '@/api/types';
+import type { AppLink } from '@/navigation';
+
 import { byTestId, pressTestId, typeTestId, visit } from './support/drive';
-import type { AppHandle } from './support/launch';
+import { T0, type AppHandle } from './support/launch';
 import { all, flattenStyle, isHidden, type HostNode } from './support/tree';
 
 type State = { index?: number; routes: { name: string; key: string; state?: State }[] };
@@ -173,6 +177,175 @@ describe('links into the teacher «занятия» tab keep one list in its sta
     await open(app, { screen: 'planner.drafts' });
     expect(app.path()).toBe('/teacher/homework-plans');
     expect(tabStack('(planner)')).toEqual(['homework-plans']);
+  });
+});
+
+/** `navigateTo` / `navigateBackTo` / `linkAfterSignIn` of the app that is running now. */
+function navigation(): typeof import('@/navigation') {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('@/navigation') as typeof import('@/navigation');
+}
+
+async function navigate(app: AppHandle, link: AppLink, role: UserRole): Promise<void> {
+  await app.rntl.act(async () => {
+    navigation().navigateTo(link, role);
+  });
+  await app.settle();
+}
+
+// 96 R28: the board, its PDF, the call and the file viewer are cards. On iOS a card pushed over a transparent modal (the
+// bell, the number search) lands under it, and «back» ends on the empty sheet.
+describe('a full-screen card opened from a sheet replaces the sheet', () => {
+  it('the board PDF from the bell: back returns to the screen under the sheet', async () => {
+    const app = await visit({
+      as: 'ilya@example.com',
+      url: '/student/deadlines',
+      arrange: ({ mock }) => {
+        const { store } = mock.backend;
+        const sample = store.notifications.by('userId', 'usr_ilya')[0];
+        store.notifications.insert({
+          ...sample,
+          id: 'ntf_board_pdf',
+          type: 'whiteboard-pdf',
+          title: 'PDF доски готов',
+          body: null,
+          params: null,
+          href: '/board/les_open_past/pdf',
+          readAt: null,
+          createdAt: T0,
+        });
+      },
+    });
+    await app.open('/notifications');
+    expect(rootStack()).toEqual(['(student)', 'notifications']);
+    await pressTestId(app, 'notification-ntf_board_pdf');
+    expect(app.path()).toBe('/board/les_open_past/pdf');
+    expect(rootStack()).toEqual(['(student)', 'board/[lessonId]/pdf']);
+    expect(await hardwareBack(app)).toBe('went-back');
+    expect(app.path()).toBe('/student/deadlines');
+    expect(rootStack()).toEqual(['(student)']);
+  });
+
+  it('settings and the call do the same over the number search', async () => {
+    const app = await visit({ as: 'teacher@example.com', url: '/teacher/topics' });
+    for (const [link, path] of [
+      [{ screen: 'lessonCall.main', lessonId: 'les_live' }, '/call/les_live'],
+      [{ screen: 'shell.settings', passwordWeak: true }, '/settings?passwordWeak=1'],
+    ] as const) {
+      await app.open('/number-search');
+      await navigate(app, link, 'TEACHER');
+      expect(app.path()).toBe(path);
+      expect(rootStack()).not.toContain('number-search');
+      expect(await hardwareBack(app)).toBe('went-back');
+      expect(app.path()).toBe('/teacher/topics');
+    }
+  });
+});
+
+describe('a screen of the role opened from above two overlays', () => {
+  it('leaves one role tree and none of the overlays', async () => {
+    const app = await visit({ as: 'teacher@example.com', url: '/teacher/schedule' });
+    // The call page over the settings: what its floating window does over any screen.
+    await navigate(app, { screen: 'shell.settings' }, 'TEACHER');
+    await navigate(app, { screen: 'lessonCall.main', lessonId: 'les_live' }, 'TEACHER');
+    expect(rootStack()).toEqual(['(teacher)', 'settings', 'call/[lessonId]']);
+    await navigate(app, { screen: 'planner.lessonBoard', lessonId: 'les_g4' }, 'TEACHER');
+    expect(app.path()).toBe('/teacher/lessons/les_g4');
+    expect(rootStack()).toEqual(['(teacher)']);
+    expect(await hardwareBack(app)).toBe('went-back');
+    expect(app.path()).toBe('/teacher/schedule');
+  });
+});
+
+describe('«back» of a screen that a link may open by itself (96 §4.2)', () => {
+  const back = async (app: AppHandle, parent: AppLink, role: UserRole) => {
+    await app.rntl.act(async () => {
+      navigation().navigateBackTo(parent, role);
+    });
+    await app.settle();
+  };
+
+  it('the board of a closed lesson: to the lesson after a link, the way he came otherwise', async () => {
+    const app = await visit({ as: 'ilya@example.com', url: '/board/les_d2' });
+    expect(rootStack()).toEqual(['(student)', 'board/[lessonId]']);
+    await pressTestId(app, 'detail-app-bar-back');
+    expect(app.path()).toBe('/student/lesson');
+    expect(rootStack()).toEqual(['(student)']);
+    await pressTestId(app, 'dock-deadlines');
+    await navigate(app, { screen: 'board.main', lessonId: 'les_d2' }, 'STUDENT');
+    await pressTestId(app, 'detail-app-bar-back');
+    expect(app.path()).toBe('/student/deadlines');
+  });
+
+  it('the call opened by a link leads the staff to the lesson, over the role home', async () => {
+    const app = await visit({ as: 'dev@example.com', url: '/call/les_g4' });
+    await back(app, { screen: 'planner.lessonBoard', lessonId: 'les_g4' }, 'DEVELOPER');
+    expect(app.path()).toBe('/developer/lessons/les_g4');
+    expect(rootStack()).toEqual(['(developer)']);
+    expect(await hardwareBack(app)).toBe('went-back');
+    expect(app.path().split('?')[0]).toBe('/developer/topics');
+  });
+
+  it('the students of the statistics: over the page they were opened from, or to a fresh page after a link', async () => {
+    const students: AppLink = { screen: 'stats.students', topic: 'top_linear' };
+    const app = await visit({ as: 'dev@example.com', url: '/developer/topics' });
+    // From another tab, through the panel: the list lies over the statistics, not over «Дев-панель».
+    await navigate(app, students, 'DEVELOPER');
+    expect(app.path()).toBe('/developer/panel/statistics/students?topic=top_linear');
+    expect(tabStack('panel')).toEqual(['statistics', 'statistics/students']);
+    await back(app, { screen: 'stats.main' }, 'DEVELOPER');
+    expect(app.path()).toBe('/developer/panel/statistics');
+    expect(tabStack('panel')).toEqual(['statistics']);
+    // From the page itself, with `push`: the period is still there on the way back.
+    await app.open('/developer/panel/statistics?period=prev-month');
+    await app.rntl.act(async () => {
+      app.router.push('/developer/panel/statistics/students' as never);
+    });
+    await app.settle();
+    await back(app, { screen: 'stats.main' }, 'DEVELOPER');
+    expect(app.path()).toBe('/developer/panel/statistics?period=prev-month');
+  });
+
+  it('the students of the statistics opened by a link are alone in the panel', async () => {
+    const app = await visit({ as: 'dev@example.com', url: '/developer/panel/statistics/students?topic=top_linear' });
+    expect(tabStack('panel')).toEqual(['statistics/students']);
+    await back(app, { screen: 'stats.main' }, 'DEVELOPER');
+    expect(app.path()).toBe('/developer/panel/statistics');
+    expect(tabStack('panel')).toEqual(['statistics']);
+    // A link into the panel replaces the lonely page instead of lying over it.
+    await app.open('/developer/topics');
+    const again = await visit({ as: 'dev@example.com', url: '/developer/panel/statistics/students' });
+    await navigate(again, { screen: 'developer.panel', tab: 'actions' }, 'DEVELOPER');
+    expect(tabStack('panel')).toEqual(['index']);
+    expect(again.path()).toBe('/developer/panel?tab=actions');
+  });
+});
+
+// 95-sync-lesson-call §3.8.1: the shared link of a call, followed signed out, is kept until the sign-in.
+describe('a call link that opened the app signed out', () => {
+  const openedWith = (url: string | null) => () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { Linking } = require('react-native') as typeof import('react-native');
+    Linking.getInitialURL = async () => url;
+  };
+
+  it('waits for the sign-in and is given out once', async () => {
+    const app = await visit({ url: '/login', arrange: openedWith('shbz://call/les_live') });
+    expect(app.path()).toBe('/login');
+    expect(navigation().linkAfterSignIn({ passwordWeak: true })).toEqual({ screen: 'lessonCall.main', lessonId: 'les_live' });
+    expect(navigation().linkAfterSignIn()).toBeNull();
+  });
+
+  it('any other link is not kept', async () => {
+    await visit({ url: '/login', arrange: openedWith('shbz://student/homeworks/hw_ilya_1') });
+    expect(navigation().linkAfterSignIn()).toBeNull();
+  });
+
+  it('a link that opened the app signed in is not handed to the next person', async () => {
+    const app = await visit({ as: 'ilya@example.com', url: '/demo', arrange: openedWith('shbz://call/les_live') });
+    await pressTestId(app, 'demo-persona-teacher@example.com');
+    expect(app.path()).toBe('/login');
+    expect(navigation().linkAfterSignIn()).toBeNull();
   });
 });
 

@@ -1,6 +1,6 @@
 /**
- * Users (18), student profiles, favorites and portraits — docs/spec/09-data-i18n-math.md §2.3, 90-addendum-6 §6.6,
- * 91-sync-teacher-students §3.4, 93-sync-teacher-students §3.5 and 93-sync-developer §3.4. Students are shared:
+ * Users (19), student profiles, favorites and portraits — docs/spec/09-data-i18n-math.md §2.3, 90-addendum-6 §6.6,
+ * 91-sync-teacher-students §3.4, 93-sync-teacher-students §3.5, 93-sync-developer §3.4 and 96 WP-5. Students are shared:
  * there is no owner teacher and there are no groups; a staff member's starting list is his favorites (the
  * students he created or starred — the developer has them too since 93).
  */
@@ -10,7 +10,7 @@ import { HOUR_MS } from "@/domain/moscow-time";
 import type { FixtureBuilder } from "./builder";
 import { PORTRAIT_RULES_SINCE } from "@/domain/student-portrait";
 
-import { DEMO_PASSWORDS, USER, userKey } from "./ids";
+import { DEMO_PASSWORDS, USER, WEAK_DEMO_PASSWORD, userKey } from "./ids";
 
 type UserSpec = {
   id: string;
@@ -87,12 +87,14 @@ const USERS: UserSpec[] = [
     id: USER.egor, name: "Егор Лебедев", login: "egor@example.com", password: student, role: "STUDENT", createdDaysAgo: 40,
     profile: { speed: 4, aiNote: null },
   },
-  // An ordinary student nobody has starred (found only through «Все ученики» or the search).
-  { id: USER.orphan, name: "Лев Без-Учителя", login: "lev@example.com", password: student, role: "STUDENT", createdDaysAgo: 15 },
+  // An ordinary student nobody has starred (found only through «Все ученики» or the search). His password is made from
+  // the login → `passwordWeak` at sign-in (95-sync-shell §2.3).
+  { id: USER.orphan, name: "Лев Без-Учителя", login: "lev@example.com", password: WEAK_DEMO_PASSWORD, role: "STUDENT", createdDaysAgo: 15 },
   // ── 93 sync. A name the gender guesser cannot classify («активность: …»); ≥ 3 RED in two weeks (risk «не решено»),
-  // a solved homework before an open one, only past lessons, calls by two teachers.
+  // a solved homework before an open one, only past lessons, calls by two teachers. 55 days old: the first marks of
+  // «Показательные уравнения» are 50 days old (progress.ts).
   {
-    id: USER.sasha, name: "Саша Ким", login: "sasha@example.com", password: student, role: "STUDENT", createdDaysAgo: 25,
+    id: USER.sasha, name: "Саша Ким", login: "sasha@example.com", password: student, role: "STUDENT", createdDaysAgo: 55,
     profile: { speed: 5, aiNote: null },
   },
   // Created and starred by the developer a month ago; one homework, never started (risk «не начинал», no work facts).
@@ -107,6 +109,9 @@ const USERS: UserSpec[] = [
     id: USER.vera, name: "Вера Гришина", login: "vera.g@example.com", password: student, role: "STUDENT", createdDaysAgo: 3,
     profile: { speed: null, aiNote: null },
   },
+  // ── 95 sync. The full namesake of Егор: wherever a student is chosen by name, both rows show the login. Created by
+  // Анна, starred by nobody on purpose (the favorites counts do not move); no profile, homework, lessons or calls.
+  { id: USER.egor2, name: "Егор Лебедев", login: "lebedev.egor2@example.com", password: student, role: "STUDENT", createdDaysAgo: 12 },
 ];
 
 export function addPeople(b: FixtureBuilder): void {

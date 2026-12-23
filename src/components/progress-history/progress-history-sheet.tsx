@@ -84,7 +84,7 @@ export function ProgressHistorySheet(props: ProgressHistorySheetProps) {
             </View>
 
             {paused ? (
-              <Notice tone="error" text={m.common.errors.network} testID="progress-history-offline" />
+              <Notice tone="error" text={dict.connection.offlineAny} testID="progress-history-offline" />
             ) : history.isError ? (
               <Notice tone="error" text={t.loadFailedShort} testID="progress-history-refresh-error" />
             ) : null}

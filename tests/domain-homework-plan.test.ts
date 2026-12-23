@@ -8,6 +8,7 @@ import { collectAvailableNumbers } from "@/domain/lesson-plan";
 import {
   daysUntil,
   MAX_HOMEWORK_DAYS,
+  MAX_HOMEWORK_TOPICS,
   normalizeHomeworkParams,
   pickDominantTopicId
 } from "@/domain/homework-plan";
@@ -35,6 +36,7 @@ test("normalizeHomeworkParams requires a future deadline; the topic is optional"
   assert.equal(noTopic?.teacherNote, "логарифмы, 2 уровень");
   assert.equal(normalizeHomeworkParams({ topicId: "t1", deadlineAt: "2026-07-27T10:00:00+03:00" }, now), null);
   assert.equal(normalizeHomeworkParams({ topicId: "t1", deadlineAt: "мусор" }, now), null);
+  assert.equal(normalizeHomeworkParams({ topicId: "t1", deadlineAt: "+275760-09-13T00:00:00.000Z" }, now), null);
 
   const params = normalizeHomeworkParams(
     {
@@ -122,4 +124,31 @@ test("candidate pool is limited to the single homework topic", () => {
     available.map((entry) => entry.id),
     ["n1"]
   );
+});
+
+test("normalizeHomeworkParams: несколько тем — основная первой, без повторов, не больше предела", () => {
+  const now = new Date("2026-07-28T10:00:00+03:00");
+  const future = "2026-07-30T18:00:00+03:00";
+
+  // Старый вид запроса и старые черновики: одна тема.
+  const single = normalizeHomeworkParams({ topicId: "t1", deadlineAt: future }, now);
+  assert.deepEqual(single?.topicIds, ["t1"]);
+  assert.equal(single?.topicId, "t1");
+
+  // Список тем: первая — основная.
+  const many = normalizeHomeworkParams({ topicIds: ["t2", " t3 ", "t2", "", 5], deadlineAt: future }, now);
+  assert.deepEqual(many?.topicIds, ["t2", "t3"]);
+  assert.equal(many?.topicId, "t2");
+
+  // Черновик хранит и topicId, и topicIds: основная остаётся первой, даже если в списке она дальше.
+  const stored = normalizeHomeworkParams({ topicId: "t3", topicIds: ["t2", "t3", "t4"], deadlineAt: future }, now);
+  assert.deepEqual(stored?.topicIds, ["t3", "t2", "t4"]);
+
+  const tooMany = normalizeHomeworkParams(
+    { topicIds: Array.from({ length: MAX_HOMEWORK_TOPICS + 4 }, (_, index) => `t${index}`), deadlineAt: future },
+    now
+  );
+  assert.equal(tooMany?.topicIds.length, MAX_HOMEWORK_TOPICS);
+
+  assert.deepEqual(normalizeHomeworkParams({ topicIds: [], deadlineAt: future }, now)?.topicIds, []);
 });

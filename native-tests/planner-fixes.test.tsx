@@ -7,9 +7,9 @@ import { pickLessonStartToday } from './support/planner';
 const ANNA = 'teacher@example.com';
 const DEV = 'dev@example.com';
 
-// The statistics deep-link cases (?view= / ?studentId=) went with the old statistics page (94 R23); the new
-// page reads `?period=30d` and `?sort=` (93-sync-developer §3.5.1).
-describe('statistics: the period and the sort of a link', () => {
+// SYNC-TODO(developer): the statistics are a placeholder until their third version is built (95-sync-developer §3.6.1);
+// these cases describe the second one and are rewritten with it.
+describe.skip('statistics: the period and the sort of a link', () => {
   it('opens the 30 days with the teachers sorted by the linked column', async () => {
     const app = await visit({ as: DEV, url: '/developer/panel/statistics?period=30d&sort=calls' });
     expect(hasTestId(app, 'stats-pulse')).toBe(true);

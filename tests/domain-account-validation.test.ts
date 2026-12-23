@@ -43,6 +43,12 @@ describe("normalizeUserName", () => {
     assert.equal(normalizeUserName("я".repeat(MAX_USER_NAME_LENGTH)), "я".repeat(MAX_USER_NAME_LENGTH));
     assert.equal(normalizeUserName("я".repeat(MAX_USER_NAME_LENGTH + 1)), null);
   });
+
+  it("removes invisible characters before the length is checked", () => {
+    assert.equal(normalizeUserName("Ирина Лебедь\u200b\u2060"), "Ирина Лебедь");
+    assert.equal(normalizeUserName("\u200b\u3164\u2800"), null);
+    assert.equal(normalizeUserName(`${"я".repeat(MAX_USER_NAME_LENGTH)}\u200b`), "я".repeat(MAX_USER_NAME_LENGTH));
+  });
 });
 
 describe("validateNewAccountInput", () => {
@@ -76,6 +82,24 @@ describe("validateNewAccountInput", () => {
     });
     assert.equal(validateNewAccountInput({ name: "Илья", login: "ilya", password: `a1${"x".repeat(MAX_PASSWORD_LENGTH)}` }).ok, false);
     assert.equal(validateNewAccountInput({ name: "Илья", login: "l".repeat(MAX_LOGIN_LENGTH + 1), password: "Petrov-beku4725" }).ok, false);
+  });
+
+  it("normalises the name like the site's normalizePersonName; a name of invisible characters is empty", () => {
+    const named = (name: string) => validateNewAccountInput({ name, login: "ilya", password: "Petrov-beku4725" });
+    const accepted = named("Илья\u200b  Петров\ufeff");
+    assert.equal(accepted.ok && accepted.name, "Илья Петров");
+    assert.deepEqual(named("\u200b\u2060"), { ok: false, error: "invalid", passwordProblem: null });
+  });
+
+  it("refuses a password made from the name or the login", () => {
+    const problem = (password: string) => {
+      const result = validateNewAccountInput({ name: "Мария Смирнова", login: "smirnova.mariya", password });
+      return result.ok ? null : result.passwordProblem;
+    };
+    assert.equal(problem("Smirnova-472"), "common");
+    assert.equal(problem("Mariya2026"), "common");
+    // The generated one keeps its random tail and passes.
+    assert.equal(problem("Smirnova-beku4725"), null);
   });
 });
 
@@ -117,5 +141,13 @@ describe("validatePasswordChangeInput", () => {
     assert.deepEqual(change("old", "passwordonly", "passwordonly"), { ok: false, error: "invalid", passwordProblem: "noDigit" });
     assert.deepEqual(change("old", "password123", "password123"), { ok: false, error: "invalid", passwordProblem: "common" });
     assert.equal(change("o".repeat(MAX_PASSWORD_LENGTH + 1), "New-pass-2026", "New-pass-2026").ok, false);
+  });
+
+  it("with the owner refuses a password made from the name; without the owner it cannot know", () => {
+    const input = { currentPassword: "old-pass1", newPassword: "Smirnova-472", confirmPassword: "Smirnova-472" };
+    const owner = { name: "Мария Смирнова", login: "maria@example.com" };
+    assert.equal(validatePasswordChangeInput(input).ok, true);
+    assert.deepEqual(validatePasswordChangeInput({ ...input, owner }), { ok: false, error: "invalid", passwordProblem: "common" });
+    assert.equal(validatePasswordChangeInput({ ...input, newPassword: "Maria2026", confirmPassword: "Maria2026", owner }).ok, false);
   });
 });

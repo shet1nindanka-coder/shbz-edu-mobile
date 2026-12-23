@@ -1,5 +1,5 @@
 /**
- * `MockContext` — everything a mock `ApiClient` member needs, built once per client and shared by all eleven
+ * `MockContext` — everything a mock `ApiClient` member needs, built once per client and shared by all twelve
  * members (one store, one emitter, one limiter — docs/spec/90-addendum-5.md B.6 rule 2).
  *
  * A member is a factory `create<Member>(ctx): <MemberInterface>` in `src/mock/members/`. Its methods are
@@ -37,13 +37,15 @@ import { cascade } from "./store";
 import type { MockStore } from "./store/store";
 import { createAudit, type MockAudit } from "./rules/audit";
 import { createAuth, type MockAuth } from "./rules/auth";
-import { createBoards, type MockBoards } from "./rules/board";
+import { createBoards, type MockBoards, type RenderBoardRegion } from "./rules/board";
 import { createCore, type MockCore } from "./rules/core";
 import { createFiles, type MockFileHooks, type MockFiles } from "./rules/files";
 import { createGuards, type MockGuards } from "./rules/guards";
 import { createHomework, type MockHomework } from "./rules/homework-issue";
 import { MOCK_TIMINGS, createJobs, type MockJobs } from "./rules/jobs";
+import { createLessonCallRooms, type MockLessonCalls } from "./rules/lesson-call";
 import { createLessons, type MockLessons } from "./rules/lesson-finalize";
+import { createSubmissions, type MockLessonSubmissions } from "./rules/lesson-submission";
 import { createNotifications, type MockNotifications } from "./rules/notifications";
 import { createProgress, type MockProgress } from "./rules/progress";
 import { createQueries, type MockQueries } from "./rules/queries";
@@ -74,7 +76,8 @@ export interface MockCascade {
   deleteHomeworkCheck(checkId: string): void;
   /**
    * A lesson or a homework draft with its participants, items, submissions, co-leaders and join requests; its
-   * whiteboard is closed too (`board.forget`: rows deleted, `closed` published, streams ended).
+   * whiteboard is closed too (`board.forget`: rows and PDF deleted, `closed` published, streams ended), and so is its
+   * video call.
    */
   deleteLesson(lessonId: string): void;
   /** One participant with items and submissions. */
@@ -132,7 +135,10 @@ export interface MockContext extends MockCore {
   readonly guard: MockGuards;
   /** Read helpers ("joins") with the site's ordering: favorites, focus set, leaders, numbers of a topic, items of a participant, … */
   readonly q: MockQueries;
-  /** Rate limits and AI budgets: `enforce(scope)`, `consumeBudget(scope)`, `releaseBudget(scope)`. */
+  /**
+   * Rate limits and AI budgets: `enforce(scope)`, `consumeBudget(scope)`, `releaseBudget(scope)`, the personal daily
+   * shares `takeStudentAiSlot` / `takeTeacherPlanSlots` (96 R14).
+   */
   readonly limits: MockLimiter;
   /** Input helpers: `text`, `ids`, `instant`, `integer`, `oneOf`, `digits`. */
   readonly validate: MockValidation;
@@ -144,8 +150,10 @@ export interface MockContext extends MockCore {
   readonly audit: MockAudit;
   /** Display titles rendered by the server: `titles.lesson(row)` (94 R1). */
   readonly titles: MockTitles;
-  /** The lesson whiteboards: per-lesson streams, presence, `forget`, `prune` (93-sync-whiteboard §3.6.5). */
+  /** The lesson whiteboards: per-lesson streams, presence, `forget`, `recheck`, `prune` (93-sync-whiteboard §3.6.5). */
   readonly board: MockBoards;
+  /** The lesson video calls: `view` for the DTOs, the rooms, the hooks `close` / `sync` / `removeUser` (96 R6). */
+  readonly lessonCalls: MockLessonCalls;
   /** Deferred work on the mock clock: `schedule`, `handle`, `touch`. Timings: `ctx.timings`. */
   readonly jobs: MockJobs;
   /** File metadata: `ref`, `storedRef`, `createFromUpload`, `removeIfUnreferenced`, `resolveForRead`, `lookup`. */
@@ -154,8 +162,16 @@ export interface MockContext extends MockCore {
   readonly documents: MockDocuments;
   /** Homework issue (shared by the manual assign and the draft issue) and the deadline mirror. */
   readonly homework: MockHomework;
-  /** Lazy finalisation of finished lessons — call `finalizeDue(scope)` before returning lessons. */
+  /**
+   * Lazy finalisation of finished lessons — call `finalizeDue(scope)` before returning lessons — and the presence of a
+   * student: `markPresence` (the tab, a hand-in), the silent `notePresence` (the board, the call).
+   */
   readonly lessons: MockLessons;
+  /**
+   * Hand-ins of lesson items: `acceptLessonItemSubmission` (photos and board alike), `failSubmission`, the reopening of a
+   * number after «не решил», `toStudentDto` (96 R13).
+   */
+  readonly submissions: MockLessonSubmissions;
   /** The realtime emitter behind `shell.subscribeRealtime`. Members use `emit`. */
   readonly realtime: MockRealtime;
   /** Publishes the realtime event the site publishes for a mutation (01 §5.3). Shorthand for `realtime.publish`. */
@@ -171,6 +187,11 @@ export interface MockContext extends MockCore {
   readonly switches: MockSwitches;
   /** The one timing table of deferred work (check 1 s + 7 s, plan 5 / 6 / 7 s). */
   readonly timings: typeof MOCK_TIMINGS;
+  /**
+   * The formulas of a text that KaTeX cannot read, as their sources (96 R18); `[]` without the device hook
+   * `findBrokenFormulas`. A warning for the developer, never a reason to refuse.
+   */
+  brokenFormulas(value: string): string[];
   /** Runtime settings of the developer panel (`store.settings`): `aiEnabled`, `maxPhotosPerAssignment`, … */
   settings(): Readonly<SiteSettings>;
   /**
@@ -199,6 +220,10 @@ export type CreateMockContextInput = {
   materializeDocument: (request: MockDocumentRequest) => Promise<string>;
   /** Device hooks for picked files; see `MockApiClientOptions`. */
   fileHooks?: MockFileHooks;
+  /** Draws a framed area of a whiteboard; see `MockApiClientOptions.renderBoardRegion`. */
+  renderBoardRegion?: RenderBoardRegion;
+  /** Finds formulas KaTeX cannot read; see `MockApiClientOptions.findBrokenFormulas`. */
+  findBrokenFormulas?: (value: string) => string[];
 };
 
 export function createMockContext(input: CreateMockContextInput): MockContext {
@@ -250,6 +275,8 @@ export function createMockContext(input: CreateMockContextInput): MockContext {
   const titles: MockTitles = {
     lesson: (row) => lessonDisplayTitle(row, core.dict().lessonTitle, core.locale(), DEVICE_ZONE),
   };
+  // The closing of a lesson drops its lost checks, which belong to `submissions`: created last, called only later.
+  const lessons = createLessons(core, { q, progress, audit, emit, dropLostChecks: (lessonId) => submissions.dropLostChecks({ lessonId }) });
   // The lesson whiteboards (board area, 93-sync-whiteboard §3.6): the stream follows the device's connectivity
   // like the shell stream; a fixture image becomes a local file through the same hook as a generated document.
   const board = createBoards(core, {
@@ -259,8 +286,46 @@ export function createMockContext(input: CreateMockContextInput): MockContext {
     isOnline: input.isOnline,
     title: (lesson) => titles.lesson(lesson),
     materializeImage: (sample, mimeType, fileName) => input.materializeDocument({ kind: "boardImage", sample, mimeType, fileName }),
+    notify,
+    notePresence: lessons.notePresence,
+    renderRegion: input.renderBoardRegion,
   });
-  const lessons = createLessons(core, { q, progress, audit, emit });
+  // The lesson video calls (lesson-call area, 95-sync-lesson-call §3.5): the Demo data screen drives the call of the
+  // user signed in on this device now, whatever request is running.
+  const lessonCalls = createLessonCallRooms(core, {
+    q,
+    audit,
+    jobs,
+    isOnline: input.isOnline,
+    title: (lesson) => titles.lesson(lesson),
+    currentUser: () => liveAuth.currentUser(),
+    notePresence: lessons.notePresence,
+  });
+  const switches: MockSwitches = {
+    current: () => store.controls,
+    takeNextCheckOutcome() {
+      const outcome = store.controls.nextCheckOutcome;
+      if (outcome) store.patchControls({ nextCheckOutcome: null });
+      return outcome;
+    },
+    takeNextPlanOutcome() {
+      const outcome = store.controls.nextPlanOutcome;
+      if (outcome) store.patchControls({ nextPlanOutcome: null });
+      return outcome;
+    },
+  };
+  const submissions = createSubmissions(core, {
+    q,
+    limits,
+    files,
+    audit,
+    progress,
+    jobs,
+    lessons,
+    settings: () => store.settings,
+    takeNextCheckOutcome: () => switches.takeNextCheckOutcome(),
+    emit,
+  });
 
   return {
     ...core,
@@ -274,6 +339,7 @@ export function createMockContext(input: CreateMockContextInput): MockContext {
     audit,
     titles,
     board,
+    lessonCalls,
     jobs,
     files,
     documents: {
@@ -282,6 +348,7 @@ export function createMockContext(input: CreateMockContextInput): MockContext {
     },
     homework,
     lessons,
+    submissions,
     realtime,
     emit,
     announceScheduleChange: (lessonId) => emit(lessonId ? { kind: "schedule-changed", lessonId } : { kind: "schedule-changed" }),
@@ -295,27 +362,17 @@ export function createMockContext(input: CreateMockContextInput): MockContext {
       deleteLesson: (lessonId) =>
         reportingRemovedFiles(() => {
           cascade.deleteLesson(store, lessonId);
-          board.forget(lessonId);
+          board.forget(lessonId, "cancelled");
+          lessonCalls.close(lessonId);
         }),
       deleteParticipant: (participantId) => reportingRemovedFiles(() => cascade.deleteLessonParticipant(store, participantId)),
       deleteLessonItem: (itemId) => reportingRemovedFiles(() => cascade.deleteLessonItem(store, itemId)),
       deleteLessonSubmission: (submissionId) => reportingRemovedFiles(() => cascade.deleteLessonSubmission(store, submissionId)),
       deleteUserSessions: (userId) => cascade.deleteUserSessions(store, userId),
     },
-    switches: {
-      current: () => store.controls,
-      takeNextCheckOutcome() {
-        const outcome = store.controls.nextCheckOutcome;
-        if (outcome) store.patchControls({ nextCheckOutcome: null });
-        return outcome;
-      },
-      takeNextPlanOutcome() {
-        const outcome = store.controls.nextPlanOutcome;
-        if (outcome) store.patchControls({ nextPlanOutcome: null });
-        return outcome;
-      },
-    },
+    switches,
     timings: MOCK_TIMINGS,
+    brokenFormulas: input.findBrokenFormulas ?? (() => []),
     settings: () => store.settings,
     throwIfAborted(signal) {
       if (signal?.aborted) throw core.errors.network();

@@ -71,21 +71,6 @@ export function countVerdicts(results: readonly Pick<TeacherHomeworkCheckResult,
 }
 
 /**
- * Shortens a long recognised answer for the number card (`shortenRecognizedAnswer` of the site): a list of
- * five or more `;`-separated parts keeps the first two and the last, anything else is cut at 140 chars.
- */
-export function shortenRecognizedAnswer(answer: string): string {
-  const trimmed = answer.trim();
-  const parts = trimmed
-    .split(';')
-    .map((part) => part.trim())
-    .filter(Boolean);
-  if (parts.length >= 5 && trimmed.length > 80) return `${parts[0]}; ${parts[1]}; …; ${parts[parts.length - 1]}`;
-  if (trimmed.length > 140) return `${trimmed.slice(0, 137).trimEnd()}…`;
-  return trimmed;
-}
-
-/**
  * The numbers of a homework that wait for the teacher — the rows of the card (docs/design/glass-over-paper.md
  * §1 rule 5: many numbers never grow the screen, the rest is in «Все номера»):
  * - a number marked «не решено»;

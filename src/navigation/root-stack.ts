@@ -30,6 +30,19 @@ export function sessionBottomRoute(role: UserRole | null): string {
   return "login";
 }
 
+/** Route names of the three role trees. */
+const ROLE_TREES: readonly string[] = ["(student)", "(teacher)", "(developer)"];
+
+/**
+ * How many routes lie above the role tree in the root stack (settings, a sheet, the board, the call): what has to go
+ * before a screen of the role's own stack can be seen. 0 on the role tree, and without one (signed out).
+ */
+export function overlaysAboveTree(state: RootStackState): number {
+  const opened = state.routes.slice(0, state.index + 1).map((route) => route.name);
+  const tree = Math.max(...ROLE_TREES.map((name) => opened.lastIndexOf(name)));
+  return tree < 0 ? 0 : opened.length - 1 - tree;
+}
+
 /**
  * The root stack without a launch route under other screens; null when nothing has to change (no launch
  * route, or the launch route is the focused one and is about to redirect).
@@ -45,10 +58,14 @@ export function normalizeRootStack(
   // sign-out) and the launch route is about to redirect; act on the settled stack only.
   // The same while the role this was called with lags behind the guards: a signed-out stack never holds a
   // signed-in screen (settings, sheets, modals).
-  const others = ["login", "(student)", "(teacher)", "(developer)"].filter((name) => name !== bottom);
+  const others = ["login", ...ROLE_TREES].filter((name) => name !== bottom);
   if (state.routes.some((route) => others.includes(route.name))) return null;
   if (role === null && state.routes.some((route) => !SIGNED_OUT_ROUTES.includes(route.name))) return null;
-  let hasBottom = state.routes.some((route) => route.name === bottom);
+  // A focused launch route is about to become the bottom route itself. The stack then holds two of them (a link behind
+  // the sign-in opened signed out: the guards leave `[launch, launch]`), and the stale one only goes: a bottom route
+  // put in its place would stay as a second login form under the first.
+  const redirecting = state.routes[state.index]?.name === LAUNCH_ROUTE;
+  let hasBottom = redirecting || state.routes.some((route) => route.name === bottom);
   const routes: RootStackRoute[] = [];
   let focused = 0;
   state.routes.forEach((route, index) => {

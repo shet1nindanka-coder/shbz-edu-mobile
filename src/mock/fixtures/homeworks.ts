@@ -47,7 +47,9 @@ export function addHomeworks(b: FixtureBuilder): void {
           {
             n: "118",
             verdict: "INCORRECT",
-            comment: "Ошибка в знаке при переносе слагаемого — пересчитай.",
+            // Formulas in an AI text: the answer and the comment are typeset (95-sync-student F4).
+            recognizedAnswer: "$x = \\dfrac{12}{5}$",
+            comment: "Ошибка в знаке, когда раскрываешь скобки: проверь $4(2x - 1) - 3(x + 2) = 12$.",
             errorKind: "SIGN",
             errorNote: "На втором шаге потерян знак перед дробью.",
             confidence: 0.88,
@@ -318,7 +320,35 @@ export function addHomeworks(b: FixtureBuilder): void {
     });
   }
 
-  b.homework({ id: "hw_dasha_first", studentId: USER.dasha, topicId: TOPIC.linear, title: null, numbers: ["112", "113"], deadlineAt: b.at(2, 20), createdAt: b.at(-3, 12) });
+  // Checked yesterday evening. The model named the right answer of one point in its comment: Даша reads the general words
+  // instead (`hiddenComment`), the teacher the original (95-sync-student F5). 113 is red since (progress.ts).
+  b.homework({
+    id: "hw_dasha_first",
+    studentId: USER.dasha,
+    topicId: TOPIC.linear,
+    title: null,
+    numbers: ["112", "113"],
+    deadlineAt: b.at(2, 20),
+    createdAt: b.at(-3, 12),
+    checks: [
+      {
+        status: "DONE",
+        at: b.at(-1, 19, 5),
+        photos: 1,
+        modelUsed: "gpt-6.2-sol",
+        results: [
+          {
+            n: "113",
+            verdict: "INCORRECT",
+            recognizedAnswer: "а) $x = 6$; б) $x = -2$; в) $x = 4$",
+            comment: "В пункте в) ошибка: правильный ответ — 8.",
+            errorKind: "ARITHMETIC",
+            errorNote: "В пункте в) единица перенесена без смены знака.",
+          },
+        ],
+      },
+    ],
+  });
   // Игорь's favourite (students are shared: every teacher sees it).
   b.homework({ id: "hw_sofia_1", studentId: USER.sofia, topicId: TOPIC.derivative, title: null, numbers: ["308", "310"], deadlineAt: b.at(4, 20), createdAt: b.at(-2, 12) });
   // A legacy homework without an issuer (`issuedById: null`): any teacher may cancel or edit it.
@@ -353,7 +383,20 @@ export function addHomeworks(b: FixtureBuilder): void {
         status: "DONE",
         at: b.rel(-90 * MINUTE_MS),
         photos: 2,
-        results: [{ n: "211", verdict: "INCORRECT" }, { n: "215", verdict: "INCORRECT" }, { n: "218", verdict: "UNCERTAIN" }],
+        results: [
+          { n: "211", verdict: "INCORRECT" },
+          {
+            // A long answer of `;` parts with formulas: the review sheet shows its beginning and end, never half a formula
+            // (95-sync-teacher-students F4).
+            n: "215",
+            verdict: "INCORRECT",
+            recognizedAnswer: "нули $x_1 = 1$; $x_2 = 3$; ветви вверх; вершина $(2;\\,-1)$; ось $x = 2$; ответ: $x < 1$ или $x > 3$",
+            comment: "Ветви параболы направлены вниз — посмотри на знак перед $x^2$.",
+            errorKind: "SIGN",
+            errorNote: "Старший коэффициент взят со знаком плюс.",
+          },
+          { n: "218", verdict: "UNCERTAIN" },
+        ],
       },
     ],
   });

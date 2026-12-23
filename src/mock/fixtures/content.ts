@@ -1,6 +1,7 @@
 /**
- * Topics (7), numbers (79) and topic files — docs/spec/09-data-i18n-math.md §2.4 (93-sync-student F3: 310 lost its statement). Every number with a
- * special LaTeX shape is an edge-case carrier for the math renderer; the strings are copied from the spec.
+ * Topics (8), numbers (87) and topic files — docs/spec/09-data-i18n-math.md §2.4 (93-sync-student F3: 310 lost its statement;
+ * 95-sync-developer §3.4: `top_exp`). Every number with a special LaTeX shape is an edge-case carrier for the math
+ * renderer; the strings are copied from the spec.
  */
 import type { MockFileSample } from "../assets";
 import type { FixtureBuilder } from "./builder";
@@ -78,6 +79,19 @@ const LOG: NumberSpec[] = [
   ["010212", "Найдите $x$, если $\\ln x = 2\\ln 3 - \\ln 6$.", "$x=\\dfrac32$"],
   ["010213", "Решите уравнение $\\log_x 81 = 4$.", "$x=3$"],
   ["010214", "Решите систему:\n$$\\begin{cases} \\log_2 x + \\log_2 y = 5 \\\\ x - y = 4 \\end{cases}$$", "$(8;\\,4)$"],
+];
+
+// Site codes ТТУННН: the third digit is the level of the number (1 basic, 2 middle, 3 hard). The only topic that has one —
+// the statistics' dots, «До 3 уровня» and «Поднялись на уровень» are made of it.
+const EXPONENTIAL: NumberSpec[] = [
+  ["021001", "Решите уравнение $2^x = 32$.", "$x = 5$"],
+  ["021002", "Решите уравнение $3^{x-1} = 27$.", "$x = 4$"],
+  ["021003", "Решите уравнение $\\left(\\dfrac12\\right)^x = 8$.", "$x = -3$"],
+  ["022001", "Решите уравнение $4^x - 5 \\cdot 2^x + 4 = 0$.", "$x = 0;\\ x = 2$"],
+  ["022002", "Решите уравнение $2^{x+1} + 2^x = 24$.", "$x = 3$"],
+  ["022003", "Решите уравнение $5^{2x} = 25^{3 - x}$.", "$x = \\dfrac32$"],
+  ["023001", "Решите уравнение $4^x + 6^x = 2 \\cdot 9^x$.", "$x = 0$"],
+  ["023002", "Решите уравнение:\n$$2^{2x+1} - 7 \\cdot 2^x + 3 = 0$$", "$x = -1;\\ x = \\log_2 3$"],
 ];
 
 function system(first: string, second: string): string {
@@ -190,6 +204,7 @@ const TOPICS: TopicSpec[] = [
     theory: { id: "file_word_theory", name: "word-problems-photo.jpg", mimeType: "image/jpeg", size: 734_003, sample: "photo5" },
     numbers: wordProblems(),
   },
+  { id: TOPIC.exp, title: "Показательные уравнения", description: "Одинаковые основания, замена переменной и однородные уравнения.", numbers: EXPONENTIAL },
 ];
 
 export function addContent(b: FixtureBuilder): void {

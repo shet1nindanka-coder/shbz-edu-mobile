@@ -25,13 +25,40 @@ import {
   matchesAccountSearch,
   normalizeLoginInput,
   normalizeMultilineText,
+  normalizePersonName,
   normalizeSingleLineText,
   parseNumbersInput,
+  personNameKey,
   sanitizeFileName,
   toIsoDateTimeString,
   isHomeworkOverdue
 } from "@/domain/utils";
 import { fixedOffsetZone } from "@/domain/time-zone";
+
+test("normalizePersonName: невидимые знаки вырезаются, обычные имена не меняются", () => {
+  for (const name of ["Анна-Мария О’Коннор", "Д'Артаньян Пётр", "Семён Ёлкин", "John Smith", "Нгуен Тхи Ань", "Йосиф Їжак"]) {
+    assert.equal(normalizePersonName(name), name);
+  }
+
+  assert.equal(normalizePersonName(" Ирина\u200b \u202eЛебедь\u2060\ufeff\u3164\u2800 "), "Ирина Лебедь");
+  assert.equal(normalizePersonName("Ирина\u00adЛебедь"), "ИринаЛебедь");
+  assert.equal(normalizePersonName("Ａnna"), "Anna");
+  // «ё» из буквы и отдельного знака — это та же «ё».
+  assert.equal(normalizePersonName("Семе\u0308н"), "Семён");
+  assert.equal(normalizePersonName("\u200b\u2060"), "");
+});
+
+test("personNameKey: одинаковые на вид имена дают один ключ, разные — разные", () => {
+  const key = personNameKey("Анна Петрова");
+  for (const same of ["анна  петрова", "Петрова Анна", "Анна Петрова.", "Aннa Пeтpoвa", "Анна\u200b Петрова"]) {
+    assert.equal(personNameKey(same), key, same);
+  }
+  for (const other of ["Анна Петрина", "Анна", "Анна Петрова-Водкина", "Яна Петрова"]) {
+    assert.notEqual(personNameKey(other), key, other);
+  }
+  assert.equal(personNameKey("Пётр"), personNameKey("Петр"));
+  assert.notEqual(personNameKey("!!!"), personNameKey("???"));
+});
 
 test("normalizeSingleLineText trims, collapses whitespace, and strips control chars", () => {
   assert.equal(normalizeSingleLineText(" \u0000  Мария \n\t Смирнова  "), "Мария Смирнова");

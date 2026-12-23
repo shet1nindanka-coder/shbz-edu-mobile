@@ -6,6 +6,7 @@ import { CountBadge } from './count-badge';
 import { Glass } from './glass';
 import { Icon, type IconName } from './icon';
 import { hitSlopFor, PressableScale } from './internal/pressable-scale';
+import { Spinner } from './spinner';
 
 export type IconButtonVariant = 'circle' | 'glass' | 'ghost' | 'danger' | 'dangerRaised';
 
@@ -23,6 +24,11 @@ export type IconButtonProps = {
   /** Highlights a `circle` whose screen is open (the gear on the settings screen). */
   active?: boolean;
   disabled?: boolean;
+  /**
+   * The action behind the button is running: a spinner stands in place of the glyph and a press does
+   * nothing. The button keeps its full colour — it is busy, not unavailable.
+   */
+  loading?: boolean;
   /** Unread counter in the top-right corner (hidden at 0, `9+` above 9). */
   badge?: number;
   /** Glyph size override (default 20; 16 for danger). */
@@ -42,6 +48,7 @@ export function IconButton({
   variant = 'circle',
   active = false,
   disabled = false,
+  loading = false,
   badge,
   iconSize,
   tint,
@@ -53,6 +60,7 @@ export function IconButton({
   const styles = useStyles();
   const c = theme.colors;
   const small = variant === 'danger' || variant === 'dangerRaised';
+  const inactive = disabled || loading;
   const diameter = small ? theme.sizes.dangerIcon : theme.sizes.iconCircle;
   // A caller may shrink the visual through `style` (the 28pt close button of a notice): the touch target
   // must be grown from the size actually rendered, not from the default diameter.
@@ -65,8 +73,8 @@ export function IconButton({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled, selected: active }}
-      disabled={disabled}
+      accessibilityState={{ disabled: inactive, selected: active, busy: loading }}
+      disabled={inactive}
       onPress={onPress}
       hitSlop={hitSlopFor(width, height)}
       // Glass answers a press itself: it grows under the finger and springs back (Glisse's touch feel).
@@ -92,26 +100,23 @@ export function IconButton({
       }
     >
       {({ pressed }) => {
+        const glyphSize = iconSize ?? (small ? theme.sizes.icon.sm : theme.sizes.icon.md);
+        const ink =
+          tint ??
+          (variant === 'danger'
+            ? c.dangerText
+            : variant === 'dangerRaised'
+              ? pressed
+                ? c.dangerText
+                : c.textMuted
+              : variant === 'circle' && !active
+                ? c.textMuted
+                : variant === 'glass'
+                  ? c.label
+                  : c.textStrong);
         const glyph = (
           <View style={variant === 'danger' && !pressed ? styles.dimmed : null}>
-            <Icon
-              name={icon}
-              size={iconSize ?? (small ? theme.sizes.icon.sm : theme.sizes.icon.md)}
-              tint={
-                tint ??
-                (variant === 'danger'
-                  ? c.dangerText
-                  : variant === 'dangerRaised'
-                    ? pressed
-                      ? c.dangerText
-                      : c.textMuted
-                    : variant === 'circle' && !active
-                      ? c.textMuted
-                      : variant === 'glass'
-                        ? c.label
-                        : c.textStrong)
-              }
-            />
+            {loading ? <Spinner size={glyphSize} tint={ink} /> : <Icon name={icon} size={glyphSize} tint={ink} />}
           </View>
         );
         return (

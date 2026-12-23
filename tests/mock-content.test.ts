@@ -98,9 +98,9 @@ describe("content: listTopics", () => {
   it("lists the shared bank in display order with number totals", async () => {
     const mock = await devMock();
     const topics = await mock.api.content.listTopics();
-    assert.deepEqual(topics.map((topic) => topic.id), ["top_linear", "top_quadratic", "top_derivative", "top_log", "top_systems", "top_empty", "top_word"]);
-    assert.deepEqual(topics.map((topic) => topic.displayOrder), [1, 2, 3, 4, 5, 6, 7]);
-    assert.deepEqual(topics.map((topic) => topic.totalNumbers), [8, 8, 6, 12, 5, 0, 40]);
+    assert.deepEqual(topics.map((topic) => topic.id), ["top_linear", "top_quadratic", "top_derivative", "top_log", "top_systems", "top_empty", "top_word", "top_exp"]);
+    assert.deepEqual(topics.map((topic) => topic.displayOrder), [1, 2, 3, 4, 5, 6, 7, 8]);
+    assert.deepEqual(topics.map((topic) => topic.totalNumbers), [8, 8, 6, 12, 5, 0, 40, 8]);
     assert.deepEqual(Object.keys(topics[0]!).sort(), ["description", "displayOrder", "id", "studentsWithActivity", "title", "totalNumbers"]);
     assert.equal(topics[0]!.title, "Линейные уравнения");
     assert.equal(topics[5]!.description, "");
@@ -109,7 +109,7 @@ describe("content: listTopics", () => {
   it("counts active students among every student, for a teacher and for the developer alike (students are shared)", async () => {
     const mock = await devMock();
     const activity = async () => (await mock.api.content.listTopics()).map((topic) => topic.studentsWithActivity);
-    const everybody = [7, 6, 6, 3, 2, 0, 5];
+    const everybody = [7, 7, 6, 3, 2, 0, 5, 3];
     assert.deepEqual(await activity(), everybody);
 
     // The site's `getTeacherStatusAggregates` has no viewer filter: every teacher sees the same counters.
@@ -470,7 +470,7 @@ describe("content: createTopic", () => {
     const detail = await mock.api.content.getTopic(topicId);
     assert.equal(detail.topic.title, "Проценты и доли");
     assert.equal(detail.topic.description, "Первая строка\nВторая строка");
-    assert.equal(detail.topic.displayOrder, 8);
+    assert.equal(detail.topic.displayOrder, 9);
     assert.deepEqual([detail.topic.theoryFile!.id, detail.topic.homeworkFile!.id], [theory.id, homework.id]);
     // Parsed, de-duplicated by the normalised form (first spelling wins) and sorted numerically.
     assert.deepEqual(detail.topic.homeworkNumbers.map((number) => [number.number, number.displayOrder]), [["01", 1], ["3", 2], ["4", 3], ["5", 4], ["007", 5], ["10", 6]]);
@@ -536,7 +536,7 @@ describe("content: createTopic", () => {
     assert.equal(missing.message, "Файлы не найдены или уже недоступны. Загрузите их заново.");
     await rejects(mock.api.content.createTopic({ ...valid, homeworkFileId: "file_foreign" }), "filesUnavailable", 400);
     await rejects(mock.api.content.createTopic({ ...valid, homeworkFileId: theory.id }), "filesUnavailable", 400);
-    assert.equal(mock.store.topics.size, 7);
+    assert.equal(mock.store.topics.size, 8);
   });
 
   it("is limited to 12 calls per minute and is developer-only", async () => {
@@ -881,12 +881,12 @@ describe("content: getTopicImpact", () => {
   it("sums up what deleting the topic destroys, with localised lines", async () => {
     const mock = await devMock();
     assert.deepEqual(await mock.api.content.getTopicImpact("top_linear"), {
-      summary: { totalNumbers: 8, numbersWithWork: 8, statusCount: 31, noteCount: 2, activeAssignments: 17, checkResults: 7, lessonItems: 52, numbersWithCondition: 7, numbersWithAnswer: 6 },
+      summary: { totalNumbers: 8, numbersWithWork: 8, statusCount: 32, noteCount: 2, activeAssignments: 17, checkResults: 8, lessonItems: 52, numbersWithCondition: 7, numbersWithAnswer: 6 },
       lines: [
-        "31 статус светофора у учеников",
+        "32 статуса светофора у учеников",
         "2 заметки учеников",
         "17 номеров из активных ДЗ (сами ДЗ тоже удалятся вместе с фото решений)",
-        "7 вердиктов ИИ-проверок",
+        "8 вердиктов ИИ-проверок",
         "52 пункта в наборах занятий и черновиках ДЗ",
         "LaTeX: условий — 7, ответов — 6",
       ],
@@ -916,7 +916,7 @@ describe("content: deleteTopic", () => {
     const stream = await listen(mock);
     assert.equal(await mock.api.content.deleteTopic("top_empty", 0), undefined);
     assert.equal(mock.store.topics.has("top_empty"), false);
-    assert.equal((await mock.api.content.listTopics()).length, 6);
+    assert.equal((await mock.api.content.listTopics()).length, 7);
     await rejects(mock.api.content.getTopic("top_empty"), "topicNotFound", 404);
 
     // Filtered by target: the seeded journal has a `topic.delete` row of its own (an older topic).
@@ -983,8 +983,8 @@ describe("content: deleteTopic", () => {
     assert.equal(store.lessons.get("hp_conflict")!.topicId, null);
     // Everything of other topics is intact.
     assert.equal(store.statuses.size, foreignStatuses);
-    assert.equal(store.numbers.size, 79 - 8);
-    assert.deepEqual((await mock.api.content.listTopics()).map((topic) => topic.id), ["top_quadratic", "top_derivative", "top_log", "top_systems", "top_empty", "top_word"]);
+    assert.equal(store.numbers.size, 87 - 8);
+    assert.deepEqual((await mock.api.content.listTopics()).map((topic) => topic.id), ["top_quadratic", "top_derivative", "top_log", "top_systems", "top_empty", "top_word", "top_exp"]);
 
     // The device layer hears about every file row that went away: the topic's own two files and the
     // solution photos of the homework that was deleted with the topic (kept by its checks' snapshots).
@@ -1055,7 +1055,7 @@ describe("content: deleteTopic", () => {
 });
 
 describe("content: reorderTopics", () => {
-  const SEEDED = ["top_linear", "top_quadratic", "top_derivative", "top_log", "top_systems", "top_empty", "top_word"];
+  const SEEDED = ["top_linear", "top_quadratic", "top_derivative", "top_log", "top_systems", "top_empty", "top_word", "top_exp"];
 
   it("stores the full order and returns it", async () => {
     const mock = await devMock();
@@ -1064,7 +1064,7 @@ describe("content: reorderTopics", () => {
     assert.deepEqual(await mock.api.content.reorderTopics(reversed), reversed);
     const topics = await mock.api.content.listTopics();
     assert.deepEqual(topics.map((topic) => topic.id), reversed);
-    assert.deepEqual(topics.map((topic) => topic.displayOrder), [1, 2, 3, 4, 5, 6, 7]);
+    assert.deepEqual(topics.map((topic) => topic.displayOrder), [1, 2, 3, 4, 5, 6, 7, 8]);
     // The order is global: a teacher sees it too.
     mock.signOut();
     await mock.signIn(ANNA);
@@ -1079,10 +1079,10 @@ describe("content: reorderTopics", () => {
     assert.equal(stale.message, "Список тем изменился. Обновите страницу и повторите перетаскивание.");
     await rejects(mock.api.content.reorderTopics([...SEEDED, "top_missing"]), "listChanged", 409);
     await rejects(mock.api.content.reorderTopics([...SEEDED.slice(1), "top_missing"]), "listChanged", 409);
-    await rejects(mock.api.content.reorderTopics([...SEEDED.slice(1), "top_word"]), "listChanged", 409);
+    await rejects(mock.api.content.reorderTopics([...SEEDED.slice(1), "top_exp"]), "listChanged", 409);
     await rejects(mock.api.content.reorderTopics([]), "listChanged", 409);
     // Ids are trimmed, blanks dropped.
-    assert.equal((await mock.api.content.reorderTopics([" top_word ", "", ...SEEDED.slice(0, 6)]))[0], "top_word");
+    assert.equal((await mock.api.content.reorderTopics([" top_exp ", "", ...SEEDED.slice(0, 7)]))[0], "top_exp");
 
     const invalid = await rejects(mock.api.content.reorderTopics("top_linear" as unknown as string[]), "invalidRequest", 400);
     assert.equal(invalid.message, "Некорректный запрос на изменение порядка тем.");

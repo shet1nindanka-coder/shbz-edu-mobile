@@ -181,9 +181,10 @@ export function summarizeStudentAttention(
  * завершение, проверка вернулась после закрытия). Урок кончился по расписанию, а итоги ещё
  * не закрыты — ленивое закрытие само поставит «не решил» (decideEndOfLessonResult), и строка
  * обещала бы действие, до которого учителю уже не дойти.
+ * Решение без проверки ИИ или с надписью для ИИ (needsTeacherVerdict) закрытие не трогает: оно ждёт учителя всегда.
  */
-export function isLessonDoubtAwaitingTeacher(lesson: LessonReviewTiming, now: number) {
-  return !(deriveLessonStatus(lesson, now) === "FINISHED" && lesson.status !== LessonStatus.FINISHED);
+export function isLessonDoubtAwaitingTeacher(lesson: LessonReviewTiming, now: number, needsTeacher = false) {
+  return needsTeacher || !(deriveLessonStatus(lesson, now) === "FINISHED" && lesson.status !== LessonStatus.FINISHED);
 }
 
 /**

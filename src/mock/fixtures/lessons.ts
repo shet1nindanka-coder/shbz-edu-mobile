@@ -6,7 +6,7 @@
 import type { AttendanceStatus, IsoDateTime, LessonItemResult, LessonPlanParams } from "@/api/types";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "@/domain/moscow-time";
 
-import type { FixtureBuilder, ItemSpec, ParticipantSpec } from "./builder";
+import { uncheckedSubmission, type FixtureBuilder, type ItemSpec, type ParticipantSpec } from "./builder";
 import { TOPIC, USER } from "./ids";
 
 const SUMMARY_REVIEW = "Идём от закреплённых номеров к новым: два повторения, затем три задачи текущей темы.";
@@ -305,8 +305,9 @@ export function addLessons(b: FixtureBuilder): void {
                 { status: "DONE", verdict: "CORRECT", at: 11 },
               ],
             },
-            // Injection flag on a CORRECT verdict, no note: the verdict and the result are untouched.
-            { n: "010206", result: "SOLVED", submissions: [{ status: "DONE", verdict: "CORRECT", at: 14, injectionSuspected: true, injectionNote: null }] },
+            // An inscription for the AI, no note: the verdict is held at «не уверен» (`holdVerdictsOnInjection`), Анна looked
+            // and accepted the number by hand (the `lesson_teacher` event of progress.ts).
+            { n: "010206", result: "SOLVED", submissions: [{ status: "DONE", verdict: "UNCERTAIN", at: 14, injectionSuspected: true, injectionNote: null }] },
             { n: "010207", result: "SOLVED", submissions: [{ status: "DONE", verdict: "CORRECT", at: 18 }] },
             { n: "010212", extra: true, result: null, submissions: [{ status: "CHECKING", at: b.rel(-30_000) }] },
             { n: "010213", extra: true, result: null },
@@ -348,7 +349,8 @@ export function addLessons(b: FixtureBuilder): void {
             },
             { n: "010207", result: null, submissions: [{ status: "FAILED", at: 14, error: "Request timed out" }] },
             { n: "010208", result: null, submissions: [{ status: "PENDING", at: b.rel(-9 * MINUTE_MS) }] },
-            { n: "010209", result: null },
+            // Accepted without an AI check: «Проверит учитель», open for another hand-in. Older than 010208: idle stays «warn».
+            { n: "010209", result: null, submissions: [uncheckedSubmission(15)] },
             { n: "010210", extra: true, result: null },
             { n: "010211", extra: true, result: null },
           ],
@@ -611,6 +613,7 @@ export function addLessons(b: FixtureBuilder): void {
   addSharedStudentLessons(b);
   addSyncLessons(b);
   addStatisticsLessons(b);
+  addDecemberSyncLessons(b);
 }
 
 /**
@@ -829,9 +832,22 @@ function addStatisticsLessons(b: FixtureBuilder): void {
       status: "FINISHED",
       startsAt,
       durationMinutes: 45,
+      // Анна closed it herself when the time was up: a finished lesson is no part of the teachers' focus any more, although
+      // it started less than four hours ago (`upcomingLessonStartWindow`).
+      finishedAt: b.plusMinutes(startsAt, 45),
       planParams: lessonParams(title, 45, [TOPIC.quadratic]),
       createdAt,
-      participants: [held(USER.sasha, startsAt, createdAt, ["211", "215", "218"], "NNN", 5)],
+      participants: [
+        {
+          ...held(USER.sasha, startsAt, createdAt, ["211", "215", "218"], "NNN", 5),
+          items: [
+            ...resultItems(["211", "215", "218"], [], "NNN"),
+            // Accepted without an AI check and not looked at yet: the closing of the lesson leaves it to the teacher. Саша is
+            // nobody's favourite and has no lesson ahead — outside Анна's focus (95-sync-teacher-students F3).
+            { n: "226", result: null, submissions: [uncheckedSubmission(30)] },
+          ],
+        },
+      ],
     });
   }
   {
@@ -905,4 +921,145 @@ function addStatisticsLessons(b: FixtureBuilder): void {
       participants: [held(USER.sasha, startsAt, createdAt, ["204", "207"])],
     });
   }
+}
+
+/**
+ * Lessons of the sync of 23.12.2026 (96 R11, WP-5): a second running lesson that shows every new signal of «Класс сейчас»,
+ * an open lesson led by the developer, and the held lessons the teacher hours and their trend need
+ * (95-sync-developer §3.4) — the comparison period, a lesson nobody marked and one held by the developer. The statistics
+ * lessons are offsets from the seed and carry no numbers: they change nobody's marks.
+ */
+function addDecemberSyncLessons(b: FixtureBuilder): void {
+  {
+    // Игорь alone, running for 40 minutes (`warn` 8, `alert` 15). Everybody else is busy elsewhere today.
+    const startsAt = b.rel(-40 * MINUTE_MS);
+    const createdAt = b.at(-2, 11);
+    b.lesson({
+      id: "les_live_igor",
+      title: b.lessonAutoTitle(startsAt),
+      autoTitle: true,
+      teacherId: USER.igor,
+      isOpen: true,
+      capacity: 8,
+      status: "PLANNED",
+      startsAt,
+      durationMinutes: 90,
+      planParams: { title: "", durationMinutes: 90, topicIds: [], teacherNote: "" },
+      createdAt,
+      participants: [
+        {
+          // Three solutions wait for Игорь, the oldest for 32 minutes → `awaiting`, urgent. Two topics → «и ещё 1».
+          studentId: USER.sofia,
+          attendance: "PRESENT",
+          joinedAt: b.plusMinutes(startsAt, 1),
+          speed: 7,
+          planGeneratedAt: createdAt,
+          items: [
+            // «Не решил» was taken off by the second hand-in, which the AI could not read: the result is empty again, the
+            // colour stays red. Its history is in progress.ts (`addLiveLessonHistory`).
+            {
+              n: "204",
+              reason: "NEW",
+              comment: null,
+              result: null,
+              submissions: [
+                { status: "DONE", verdict: "INCORRECT", at: 3, recognizedAnswer: "$(3;\\,4)$", comment: "Знаковая ошибка — проверь ординату вершины." },
+                { status: "DONE", verdict: "UNCERTAIN", at: 8 },
+              ],
+            },
+            // The day's AI limit ran out: both are accepted without a check. 312 was not reached at les_held_igor.
+            { n: "312", reason: "NEW", comment: null, result: null, submissions: [uncheckedSubmission(14)] },
+            { n: "207", reason: "NEW", comment: null, result: null, submissions: [uncheckedSubmission(25)] },
+          ],
+        },
+        // In class, no numbers yet: the next move is the teacher's → `noNumbers`.
+        { studentId: USER.orphan, attendance: "PRESENT", joinedAt: b.plusMinutes(startsAt, 2), planGeneratedAt: createdAt, items: [] },
+        // Excused, his numbers prepared: `away`, no alarm about an empty seat.
+        {
+          studentId: USER.zakhar,
+          attendance: "EXCUSED",
+          joinedAt: null,
+          speed: 4,
+          planGeneratedAt: createdAt,
+          items: ["520", "521"].map((n) => ({ n, reason: "NEW" as const, comment: null })),
+        },
+      ],
+    });
+  }
+  {
+    // The developer among the leaders: adding a teacher does not replace him.
+    const startsAt = b.at(2, 17);
+    const createdAt = b.at(-1, 18);
+    b.lesson({
+      id: "les_dev_lead",
+      title: b.lessonAutoTitle(startsAt),
+      autoTitle: true,
+      teacherId: USER.dev,
+      isOpen: true,
+      capacity: 10,
+      startsAt,
+      durationMinutes: 60,
+      planParams: { title: "", durationMinutes: 60, topicIds: [], teacherNote: "" },
+      createdAt,
+      participants: [{ studentId: USER.sofia, planGeneratedAt: createdAt, items: [] }],
+    });
+  }
+
+  /** A held one-to-one lesson without numbers, exactly `daysAgo` days before the seed. */
+  const heldLesson = (spec: { id: string; topicId: string; title: string; teacherId: string; daysAgo: number; minutes: number; studentId: string; attendance: AttendanceStatus }) => {
+    const startsAt = b.rel(-spec.daysAgo * DAY_MS);
+    const createdAt = b.rel(-(spec.daysAgo + 1) * DAY_MS);
+    const came = spec.attendance === "PRESENT" || spec.attendance === "LATE";
+    b.lesson({
+      id: spec.id,
+      title: spec.title,
+      teacherId: spec.teacherId,
+      status: "FINISHED",
+      startsAt,
+      durationMinutes: spec.minutes,
+      planParams: lessonParams(spec.title, spec.minutes, [spec.topicId]),
+      createdAt,
+      participants: [
+        {
+          studentId: spec.studentId,
+          attendance: spec.attendance,
+          joinedAt: came ? b.plusMinutes(startsAt, spec.attendance === "LATE" ? 12 : 2) : null,
+          planGeneratedAt: createdAt,
+          items: [],
+        },
+      ],
+    });
+  };
+
+  // The comparison period of the hours: without these three every trend would read «было 0 мин».
+  {
+    const startsAt = b.rel(-31 * DAY_MS - 2 * HOUR_MS);
+    const createdAt = b.rel(-33 * DAY_MS);
+    b.lesson({
+      id: "les_prev_open",
+      title: b.lessonAutoTitle(startsAt),
+      autoTitle: true,
+      teacherId: USER.anna,
+      isOpen: true,
+      capacity: 10,
+      status: "FINISHED",
+      startsAt,
+      durationMinutes: 90,
+      planParams: { title: "", durationMinutes: 90, topicIds: [], teacherNote: "" },
+      createdAt,
+      participants: [USER.sofia, USER.egor].map((studentId, index) => ({
+        studentId,
+        attendance: "PRESENT" as const,
+        joinedAt: b.plusMinutes(startsAt, 1 + index),
+        planGeneratedAt: createdAt,
+        items: [],
+      })),
+    });
+  }
+  heldLesson({ id: "les_prev_igor", topicId: TOPIC.linear, title: "Индивидуальное · Линейные уравнения", teacherId: USER.igor, daysAgo: 34, minutes: 60, studentId: USER.egor, attendance: "LATE" });
+  heldLesson({ id: "les_prev_anna", topicId: TOPIC.derivative, title: "Индивидуальное · Производная", teacherId: USER.anna, daysAgo: 38, minutes: 60, studentId: USER.sofia, attendance: "PRESENT" });
+  // Nobody marked who came: «не отмечено», not credited. Stored as closed — the lazy closing would make it ABSENT.
+  heldLesson({ id: "les_unmarked", topicId: TOPIC.linear, title: "Индивидуальное · Линейные уравнения", teacherId: USER.igor, daysAgo: 5, minutes: 45, studentId: USER.egor, attendance: "UNKNOWN" });
+  // Held by the developer: a leader's row of his own in the hours.
+  heldLesson({ id: "les_dev_held", topicId: TOPIC.quadratic, title: "Индивидуальное · Квадратные функции", teacherId: USER.dev, daysAgo: 2, minutes: 60, studentId: USER.sasha, attendance: "PRESENT" });
 }

@@ -71,8 +71,7 @@ const ru = {
     titleSheet: "Название ДЗ",
     // The pencil button is lit once a title is typed: its accessible name carries the title.
     titleSheetOf: "Название ДЗ: {title}",
-    noNumbers: "Нет номеров",
-    conditionsFailed: "Условия не загрузились"
+    noNumbers: "Нет номеров"
   },
   // Texts the MOCK writes in place of the model (the AI summary of «Об ученике», the result of an AI edit).
   // The gendered sentences follow `guessNameGender` like the site's prompt (`studentGender`): `unknown` is
@@ -150,8 +149,7 @@ const en: typeof ru = {
   assign: {
     titleSheet: "Homework title",
     titleSheetOf: "Homework title: {title}",
-    noNumbers: "No problems",
-    conditionsFailed: "The statements did not load"
+    noNumbers: "No problems"
   },
   portraitScript: {
     topics: "{name} is working on: {topics}.",

@@ -138,6 +138,8 @@ function sampleAt(slot: number, script: Script): TimedHealthSample | null {
     processRssMb: Math.round(280 + 60 * noise(slot, 4)),
     heapUsedMb: Math.round(140 + 50 * noise(slot, 5)),
     eventLoopP99Ms: Math.round(8 + 17 * noise(slot, 6)),
+    // SYNC-TODO(developer): the longest freeze from the seeded noise and the one scripted freeze (95-sync-developer §3.3.3).
+    eventLoopMaxMs: null,
     dbLatencyMs: round(2 + 7 * noise(slot, 7), 1),
     processUptimeSec: Math.round((at - processStartAt(script, at)) / 1000),
     systemUptimeSec: Math.round((at - script.bootAt) / 1000),
@@ -354,5 +356,7 @@ export function buildServerMonitorView({ now, monitor, availabilityEnabled, tele
       lastSuccess: since(monitor.telegram.lastSuccess),
       lastFailure: since(monitor.telegram.lastFailure),
     },
+    // SYNC-TODO(developer): the video server by the demo control `videoServer` and `ctx.lessonCalls.running()` (96 R9).
+    video: null,
   };
 }

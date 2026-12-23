@@ -33,7 +33,9 @@ import {
   NOTIFICATION_TYPES,
   RATE_LIMITS,
   SERVER_TIME_ZONE,
+  STATS_PRESETS,
   SUBJECTS,
+  TEACHER_SORTS,
   USER_ROLES,
 } from "../src/api/types";
 import { MIN_PASSWORD_LENGTH } from "../src/domain/account-validation";
@@ -45,6 +47,7 @@ import {
   MIN_DAILY_MINUTES,
   MIN_HOMEWORK_DAYS,
 } from "../src/domain/homework-plan";
+import { MAX_HOMEWORK_NUMBERS } from "../src/domain/homework-repeat";
 import { LESSON_SUBMISSION_MAX_PHOTOS } from "../src/domain/lesson-live";
 import {
   MAX_DURATION_MINUTES,
@@ -62,12 +65,16 @@ import { PARENT_CALL_DUE_DAYS, PARENT_CALL_HISTORY_LIMIT, PARENT_CALL_OVERDUE_DA
 import { MAX_PASSWORD_LENGTH } from "../src/domain/password-policy";
 import { MAX_TIMELINE_DAYS } from "../src/domain/progress-timeline";
 import { JOURNAL_SECTIONS as DOMAIN_JOURNAL_SECTIONS } from "../src/domain/journal-query";
+import { TEACHER_SORTS as DOMAIN_TEACHER_SORTS } from "../src/domain/platform-statistics";
+import { STATS_PRESETS as DOMAIN_STATS_PRESETS } from "../src/domain/stats-period";
 import { NOTIFICATION_TYPES as DOMAIN_NOTIFICATION_TYPES } from "../src/domain/notification-text";
 import { MAX_COMPLETED_CHECKS_PER_STUDENT } from "../src/domain/solution-check-history";
+import { SESSION_TTL_DAYS } from "../src/domain/session-lifetime";
 import { ERROR_KINDS as DOMAIN_ERROR_KINDS } from "../src/domain/solution-check-parse";
 import { MAX_LOGIN_LENGTH, MAX_USER_NAME_LENGTH } from "../src/domain/text";
 import { MAX_ORIGINAL_FILE_NAME_LENGTH, MAX_UPLOAD_SIZE_BYTES } from "../src/domain/upload-validation";
 import type * as DomainAttendance from "../src/domain/attendance";
+import type * as DomainRefresh from "../src/domain/dashboard-refresh";
 import type * as DomainPanelTabs from "../src/domain/developer-panel-tabs";
 import * as DomainEnums from "../src/domain/enums";
 import type * as DomainJournalQuery from "../src/domain/journal-query";
@@ -77,13 +84,17 @@ import type * as DomainNotificationText from "../src/domain/notification-text";
 import type * as DomainParentCalls from "../src/domain/parent-call-state";
 import type * as DomainPasswordPolicy from "../src/domain/password-policy";
 import type * as DomainPlanError from "../src/domain/plan-error";
+import type * as DomainPlatformStatistics from "../src/domain/platform-statistics";
 import type * as DomainProgressPolicy from "../src/domain/progress-policy";
 import type * as DomainTimeline from "../src/domain/progress-timeline";
 import type * as DomainReportPeriod from "../src/domain/report-period";
+import type * as DomainServerHealth from "../src/domain/server-health";
 import type * as DomainCheckParse from "../src/domain/solution-check-parse";
+import type * as DomainStatsPeriod from "../src/domain/stats-period";
 import type * as DomainStatuses from "../src/domain/statuses";
 import type * as DomainStreak from "../src/domain/student-streak";
 import type * as DomainStreakColors from "../src/domain/student-streak-colors";
+import type * as DomainTopicConditions from "../src/domain/topic-conditions";
 import type * as DomainTopicImport from "../src/domain/topic-import";
 import type * as DomainTopicNumbers from "../src/domain/topic-numbers-change";
 import { MOCK_DOCUMENT_SAMPLES, MOCK_FILE_SAMPLES, MOCK_SAMPLE_SCHEME, mockSampleUrl, parseMockSampleUrl } from "../src/mock/assets";
@@ -128,6 +139,8 @@ export type UnionPairs = [
   Assert<Same<Api.StudentStreakColorTier, DomainStreakColors.StudentStreakColorTier>>,
   Assert<Same<Api.JournalSection, DomainJournalQuery.JournalSection>>,
   Assert<Same<Api.LessonNumberMark, DomainLessonBoardNotes.LessonNumberMark>>,
+  Assert<Same<Api.StatsPreset, DomainStatsPeriod.StatsPreset>>,
+  Assert<Same<Api.TeacherSort, DomainPlatformStatistics.TeacherSort>>,
   // The theme and the mock keep structural copies so they do not depend on the API layer / each other.
   Assert<Same<Api.HomeworkNumberStatus, ThemeStatus.HomeworkNumberStatus>>,
   Assert<Same<Api.LessonItemResult, ThemeStatus.LessonResultValue>>,
@@ -151,8 +164,13 @@ export type ShapePairs = [
   Assert<Same<Api.ImportNumber, DomainTopicImport.ImportNumber>>,
   Assert<Same<Api.NotificationParams, DomainNotificationText.NotificationParams>>,
   Assert<Same<Api.ParentCallReminder, DomainParentCalls.ParentCallReminder>>,
+  Assert<Same<Api.RealtimeEvent, DomainRefresh.RealtimeEvent>>,
+  Assert<Same<Api.ServerHealthValues, DomainServerHealth.ServerHealthValues>>,
+  Assert<Same<Api.StatsSelection, DomainStatsPeriod.StatsSelection>>,
+  Assert<Same<Api.StatsTrend, DomainStatsPeriod.Trend>>,
   Assert<Same<Api.StudentStreak, DomainStreak.StudentStreak>>,
   Assert<Same<Api.TimelineEntry, DomainTimeline.TimelineEntry>>,
+  Assert<Same<Api.TopicConditions["conditions"], DomainTopicConditions.TopicConditions>>,
   Assert<Same<Api.TopicImpactSummary, DomainTopicNumbers.TopicImpactSummary>>,
 ];
 
@@ -194,6 +212,7 @@ describe("limits: the API table equals the constants of the ported rules", () =>
     assert.equal(LIMITS.userNameMaxLength, MAX_USER_NAME_LENGTH);
     assert.equal(LIMITS.loginMaxLength, MAX_LOGIN_LENGTH);
     assert.deepEqual(LIMITS.password, { minLength: MIN_PASSWORD_LENGTH, maxLength: MAX_PASSWORD_LENGTH });
+    assert.equal(LIMITS.sessionTtlDays, SESSION_TTL_DAYS);
   });
 
   it("uploads", () => {
@@ -214,6 +233,7 @@ describe("limits: the API table equals the constants of the ported rules", () =>
     assert.deepEqual(LIMITS.speed, { min: MIN_SPEED, max: MAX_SPEED });
     assert.equal(LIMITS.maxStudentsPerLesson, MAX_GROUP_SIZE);
     assert.equal(LIMITS.maxItemsPerPart, MAX_PLAN_ITEMS);
+    assert.equal(LIMITS.homeworkMaxNumbers, MAX_HOMEWORK_NUMBERS);
     assert.equal(LIMITS.maxTitleLength, MAX_TITLE_LENGTH);
     assert.equal(LIMITS.maxTeacherNoteLength, MAX_TEACHER_NOTE_LENGTH);
     assert.equal(LIMITS.maxNumbersPerInput, MAX_NUMBERS_PER_INPUT);
@@ -255,6 +275,11 @@ describe("string lists: the API values equal the ported helpers' values", () => 
     assert.deepEqual([...JOURNAL_SECTIONS], [...DOMAIN_JOURNAL_SECTIONS]);
   });
 
+  it("the periods and the sorts of the statistics are listed in the same order", () => {
+    assert.deepEqual([...STATS_PRESETS], [...DOMAIN_STATS_PRESETS]);
+    assert.deepEqual([...TEACHER_SORTS], [...DOMAIN_TEACHER_SORTS]);
+  });
+
   it("every notification type the texts know is a known type; only «broadcast» has no text template", () => {
     const domain: string[] = Object.values(DOMAIN_NOTIFICATION_TYPES);
     for (const type of domain) assert.ok((NOTIFICATION_TYPES as readonly string[]).includes(type), type);
@@ -262,34 +287,36 @@ describe("string lists: the API values equal the ported helpers' values", () => 
   });
 });
 
-// The `ApiClient` contract (94 §2): eleven members, 125 methods. The compiler checks the method table against the
+// The `ApiClient` contract (96 §2): twelve members, 134 methods. The compiler checks the method table against the
 // interfaces; this pins the totals so a member cannot gain or lose a method without the spec changing.
-describe("ApiClient contract: members and methods (94 §2)", () => {
-  it("has eleven members, in composition order", () => {
+describe("ApiClient contract: members and methods (96 §2)", () => {
+  it("has twelve members, in composition order", () => {
     assert.deepEqual(
       [...API_MEMBERS],
-      ["shell", "studentStudy", "studentWork", "teacherStudents", "accounts", "planner", "calls", "stats", "content", "developer", "board"],
+      ["shell", "studentStudy", "studentWork", "teacherStudents", "accounts", "planner", "calls", "stats", "content", "developer", "board", "lessonCalls"],
     );
   });
 
-  it("has 125 methods: 11 + 10 + 11 + 23 + 4 + 29 + 3 + 1 + 19 + 7 + 7", () => {
+  it("has 134 methods: 11 + 10 + 11 + 23 + 4 + 30 + 3 + 3 + 19 + 7 + 9 + 4", () => {
     const counts = Object.fromEntries(API_MEMBERS.map((member) => [member, API_METHODS[member].length]));
     assert.deepEqual(counts, {
-      shell: 11, studentStudy: 10, studentWork: 11, teacherStudents: 23, accounts: 4, planner: 29, calls: 3, stats: 1,
-      content: 19, developer: 7, board: 7,
+      shell: 11, studentStudy: 10, studentWork: 11, teacherStudents: 23, accounts: 4, planner: 30, calls: 3, stats: 3,
+      content: 19, developer: 7, board: 9, lessonCalls: 4,
     });
     const total = API_MEMBERS.reduce((sum, member) => sum + API_METHODS[member].length, 0);
-    assert.equal(total, 125);
+    assert.equal(total, 134);
     assert.equal(API_METHOD_COUNT, total);
   });
 
   it("carries the methods this sync added and none it removed", () => {
     assert.ok(API_METHODS.studentStudy.includes("getProgressTopics"));
-    assert.deepEqual([...API_METHODS.stats], ["getPlatformStatistics"]);
+    assert.deepEqual([...API_METHODS.stats], ["getPlatformStatistics", "listStatisticsStudents", "exportTeacherHours"]);
+    assert.ok(API_METHODS.planner.includes("getPlatformSchedule"));
+    assert.deepEqual([...API_METHODS.lessonCalls], ["getCall", "issueCallToken", "moderateCall", "reportCallFailure"]);
     assert.ok(API_METHODS.developer.includes("getServerMonitor"));
     assert.deepEqual(
       [...API_METHODS.board].sort(),
-      ["applyOps", "getBoard", "readImage", "sendLive", "sendPresence", "subscribe", "uploadImage"],
+      ["applyOps", "downloadPdf", "getBoard", "readImage", "sendLive", "sendPresence", "submitRegion", "subscribe", "uploadImage"],
     );
   });
 
@@ -298,6 +325,28 @@ describe("ApiClient contract: members and methods (94 §2)", () => {
     for (const [scope, rule] of Object.entries(RATE_LIMITS)) {
       for (const method of rule.methods) assert.ok(method === "files" || known.has(method), `${scope}: ${method}`);
     }
+  });
+
+  it("the buckets this sync changed carry the site's numbers (96 §2.2)", () => {
+    const numbers = (scope: keyof typeof RATE_LIMITS) => {
+      const rule = RATE_LIMITS[scope];
+      return [rule.limit, rule.windowSeconds, rule.window, rule.per];
+    };
+    assert.deepEqual(numbers("login:ip"), [60, 600, "sliding", "address"]);
+    assert.deepEqual(numbers("login:address-day"), [40, 86_400, "fixed", "address+login"]);
+    assert.deepEqual(numbers("login:login-day"), [400, 86_400, "fixed", "login"]);
+    assert.deepEqual(numbers("login:success"), [20, 600, "sliding", "user"]);
+    assert.deepEqual(numbers("profile:name-update"), [10, 600, "sliding", "user"]);
+    const fixedPerUser: [keyof typeof RATE_LIMITS, number, number][] = [
+      ["create-student", 60, 600], ["api:pdf-export", 40, 300], ["api:student-portrait", 20, 60], ["api:homework-ai-edit", 20, 60],
+      ["homework-pdf", 30, 60], ["homework-pdf#student", 20, 60], ["api:lesson-plan", 10, 60], ["api:lesson-plan-participant", 40, 60],
+      ["api:open-lesson-create", 20, 60], ["api:open-lesson-lead", 30, 60], ["api:lesson-teacher", 60, 60], ["whiteboard-pdf", 30, 60],
+      ["statistics-hours-export", 10, 60], ["api:lesson-call-state", 60, 60], ["api:lesson-call-token", 30, 60],
+      ["api:lesson-call-moderate", 60, 60], ["api:lesson-call-report", 20, 60],
+    ];
+    for (const [scope, limit, seconds] of fixedPerUser) assert.deepEqual(numbers(scope), [limit, seconds, "fixed", "user"], scope);
+    // Handing a solution in from the board and by photos is one bucket.
+    assert.deepEqual([...RATE_LIMITS["api:lesson-checks"].methods], ["studentWork.submitLessonItem", "board.submitRegion"]);
   });
 
   it("a missing board image is a 404 of its own", () => {

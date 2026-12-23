@@ -23,22 +23,30 @@ export type MathTextProps = {
   /** Height limit in px that goes with `maxLines`. */
   maxHeight: number | null;
   accessibilityLabel: string;
+  /**
+   * A text that is not the app's (a card on the whiteboard): its own colour, size and line, the gaps times
+   * `scale`, and no OS font scale — the zoom of the sheet scales it.
+   */
+  fixed?: { color: string; fontSize: number; lineHeight: number; scale: number };
   testID?: string;
 };
 
-export function MathText({ blocks, maxLines, maxHeight, accessibilityLabel, testID }: MathTextProps) {
+export function MathText({ blocks, maxLines, maxHeight, accessibilityLabel, fixed, testID }: MathTextProps) {
   const styles = useStyles();
+  const scale = fixed?.scale ?? 1;
+  const text = [styles.text, fixed ? { color: fixed.color, fontSize: fixed.fontSize, lineHeight: fixed.lineHeight } : null];
+  const scaling = fixed ? { allowFontScaling: false } : { maxFontSizeMultiplier: MATH_MAX_FONT_SCALE };
   const only = blocks.length === 1 && blocks[0].nodes.length === 1 ? blocks[0].nodes[0] : null;
 
   // The common case — one paragraph of prose — clamps like any text, with an ellipsis.
   if (only && only.type === 'paragraph') {
     return (
       <RNText
-        maxFontSizeMultiplier={MATH_MAX_FONT_SCALE}
+        {...scaling}
         numberOfLines={maxLines}
         accessibilityLabel={accessibilityLabel}
         testID={testID}
-        style={styles.text}
+        style={text}
       >
         {inlineText(only.inline)}
       </RNText>
@@ -51,27 +59,23 @@ export function MathText({ blocks, maxLines, maxHeight, accessibilityLabel, test
       accessibilityRole="text"
       accessibilityLabel={accessibilityLabel}
       testID={testID}
-      style={[styles.blocks, maxHeight === null ? null : { maxHeight, overflow: 'hidden' }]}
+      style={[styles.blocks, { gap: MATH_BLOCK_GAP * scale }, maxHeight === null ? null : { maxHeight, overflow: 'hidden' }]}
     >
       {blocks.map((block, blockIndex) => (
-        <View key={blockIndex} style={styles.block}>
+        <View key={blockIndex} style={{ gap: MATH_NODE_GAP * scale }}>
           {block.nodes.map((node, nodeIndex) => {
             if (node.type === 'paragraph') {
               return (
-                <RNText key={nodeIndex} maxFontSizeMultiplier={MATH_MAX_FONT_SCALE} style={styles.text}>
+                <RNText key={nodeIndex} {...scaling} style={text}>
                   {inlineText(node.inline)}
                 </RNText>
               );
             }
             if (node.type === 'items') {
               return (
-                <View key={nodeIndex} style={styles.row}>
+                <View key={nodeIndex} style={[styles.row, { columnGap: MATH_ITEM_GAP_X * scale, rowGap: MATH_ITEM_GAP_Y * scale }]}>
                   {node.items.map((item, itemIndex) => (
-                    <RNText
-                      key={itemIndex}
-                      maxFontSizeMultiplier={MATH_MAX_FONT_SCALE}
-                      style={[styles.text, styles.item]}
-                    >
+                    <RNText key={itemIndex} {...scaling} style={[text, styles.item, { paddingVertical: MATH_ITEM_PADDING_Y * scale }]}>
                       {inlineText(item)}
                     </RNText>
                   ))}
@@ -88,20 +92,13 @@ export function MathText({ blocks, maxLines, maxHeight, accessibilityLabel, test
 }
 
 const useStyles = makeStyles((t) => ({
-  blocks: { gap: MATH_BLOCK_GAP, alignSelf: 'stretch' },
-  block: { gap: MATH_NODE_GAP },
+  blocks: { alignSelf: 'stretch' },
   text: {
     fontFamily: t.fonts.regular,
     fontSize: MATH_FONT_SIZE,
     lineHeight: MATH_LINE_HEIGHT,
     color: t.colors.label,
   },
-  row: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'baseline',
-    columnGap: MATH_ITEM_GAP_X,
-    rowGap: MATH_ITEM_GAP_Y,
-  },
-  item: { maxWidth: '100%', paddingVertical: MATH_ITEM_PADDING_Y },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline' },
+  item: { maxWidth: '100%' },
 }));

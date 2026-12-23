@@ -15,7 +15,7 @@ import type { ScreenParams } from '@/navigation';
 import { Hint, useHintsEnabled } from '@/providers';
 import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
-import { shareFile } from '@/services/files';
+import { downloadedFileUri, shareFile } from '@/services/files';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, EmptyState, IconButton, LoadingState, Notice, Panel, Panels, Screen, SectionCaption, Text } from '@/ui';
@@ -25,7 +25,6 @@ import { ListToolbar } from '@/components/list-toolbar';
 import { JournalDetailBody } from './panel/journal-detail-body';
 import { JournalDetailSheet } from './panel/journal-detail-sheet';
 import { JournalEntryCard } from './panel/journal-entry-card';
-import { journalExportUri } from './panel/journal-export-file';
 import {
   exportMimeType,
   initialJournalState,
@@ -128,7 +127,7 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
   const exporter = useMutation({
     mutationFn: async (kind: JournalExportFormat) => {
       const file = await api.developer.exportJournal(toJournalExportQuery(state), kind);
-      const uri = await journalExportUri(file);
+      const uri = await downloadedFileUri(file);
       return shareFile({ uri, mimeType: exportMimeType(kind), name: file.fileName });
     },
     onSuccess: (result) => {

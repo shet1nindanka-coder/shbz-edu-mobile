@@ -23,10 +23,14 @@ import { ProfileSection } from './settings/ProfileSection';
  * The forms — the display name and the password — are folded behind «Имя и пароль»: the screen starts
  * with what one looks at, not with what one rarely edits.
  *
+ * `passwordWeak` — opened by the shell after a sign-in with a password that is easy to guess (95-sync-shell §2.3): the
+ * sheet is open from the first frame, with the request above the password form. Closing it leads on as usual, and the
+ * request is not repeated.
+ *
  * Logout has no confirmation, as on the site — except when changes typed offline are still waiting to be
  * sent (mobile-only): signing out deletes them, so the user is told how many and may cancel.
  */
-export function SettingsScreen() {
+export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolean }) {
   const styles = useStyles();
   const theme = useTheme();
   const { locale, dict, m } = useI18n();
@@ -34,7 +38,12 @@ export function SettingsScreen() {
   const navigation = useAppNavigation();
   const { signOut } = useSession();
   const [signingOut, setSigningOut] = useState(false);
-  const [accountOpen, setAccountOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(passwordWeak);
+  const [askPassword, setAskPassword] = useState(passwordWeak);
+  const closeAccount = () => {
+    setAccountOpen(false);
+    setAskPassword(false);
+  };
 
   const pendingCount = usePendingWritesCount();
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -136,14 +145,14 @@ export function SettingsScreen() {
 
       <BottomSheet
         visible={accountOpen}
-        onClose={() => setAccountOpen(false)}
+        onClose={closeAccount}
         closeLabel={m.common.actions.close}
         title={m.shell.settings.account}
         testID="settings-account-sheet"
       >
         <View style={styles.forms}>
           <ProfileSection />
-          <PasswordSection />
+          <PasswordSection weak={askPassword} />
         </View>
       </BottomSheet>
 

@@ -1,6 +1,6 @@
 /**
  * Student study: deadlines, theory, number detail, note, schedule, «Мой прогресс» (owner spec 02).
- * Source: docs/spec/00-unified-contract.md §1.4.2; changed by 93-sync-student §3.1 and 94 §2.2.
+ * Source: docs/spec/00-unified-contract.md §1.4.2; changed by 93-sync-student §3.1, 94 §2.2 and 96 §2.2.
  *
  * Exam info (`student.info`) has no endpoint: the scale tables and texts are bundled.
  */
@@ -119,6 +119,11 @@ export type ScheduleLessonDto = {
   studentNames: string[];
   /** STUDENT viewer, enrolled lesson: `lessonTopicTitles(lesson topic, own item topics)`; [] otherwise. */
   topicTitles: string[];
+  /**
+   * Until when the PDF of a FINISHED lesson's whiteboard is kept; null = no PDF, or the viewer may not download it.
+   * STUDENT: his own lessons; TEACHER: rows with `canOpenBoard`; DEVELOPER: every row (96 R27).
+   */
+  boardPdfUntil: IsoDateTime | null;
 };
 
 /**

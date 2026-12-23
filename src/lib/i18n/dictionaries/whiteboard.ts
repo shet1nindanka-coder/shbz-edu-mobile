@@ -2,6 +2,9 @@
 // Строки видят и учитель, и ученик — без обращения на «ты»/«вы», кроме кнопок ведущего.
 export const whiteboardRu = {
   open: "Доска",
+  /** PDF доски после занятия (хранится 7 дней, решение владельца 18.12.2026). */
+  pdf: "PDF доски",
+  pdfUntil: "PDF доски хранится до {date}",
   kicker: "Доска занятия",
   back: "К занятию",
   upcomingTitle: "Доска ещё не открыта",
@@ -20,8 +23,14 @@ export const whiteboardRu = {
   },
   banners: {
     locked: "Ведущий выключил рисование для учеников — можно смотреть и листать страницы.",
-    closedNow: "Доска закрылась: она хранилась час после занятия.",
-    offline: "Нет связи с сервером — правки отправятся, когда она вернётся."
+    // Почему доска закрылась у того, кто на ней (WhiteboardCloseReason).
+    closed: {
+      expired: "Доска закрылась: она хранилась час после занятия.",
+      cancelled: "Занятие отменено — доски больше нет.",
+      noAccess: "Доска недоступна: занятие отменено или доступ к нему закрыт."
+    },
+    offline: "Нет связи с сервером — правки отправятся, когда она вернётся.",
+    snapshotFailed: "Не удалось загрузить доску — повторяем."
   },
   tools: {
     select: "Выбрать",
@@ -29,7 +38,6 @@ export const whiteboardRu = {
     highlighter: "Маркер",
     eraser: "Ластик",
     hand: "Двигать",
-    text: "Текст",
     image: "Фото",
     condition: "Условие",
     laser: "Указка",
@@ -64,7 +72,7 @@ export const whiteboardRu = {
     close: "Закрыть",
     keys: {
       tools: "V — выбрать · H — двигать · P — перо · M — маркер · E — ластик · K — указка",
-      shapes: "R — прямоугольник · O — эллипс · L — прямая · A — стрелка · T — текст · I — фото",
+      shapes: "R — прямоугольник · O — эллипс · L — прямая · A — стрелка · I — фото",
       undo: "Ctrl+Z — отменить · Ctrl+Shift+Z — вернуть",
       select: "Ctrl+A — выбрать всё · Ctrl+C / Ctrl+V — копировать и вставить · Ctrl+D — дублировать · Delete — удалить",
       shift: "Shift — квадрат, круг, ровный угол; с Shift клик добавляет к выбору",
@@ -114,43 +122,34 @@ export const whiteboardRu = {
   // {n} — толщина линии.
   width: "Толщина {n}",
   selection: {
-    edit: "Изменить",
     smaller: "Меньше",
     bigger: "Больше",
-    delete: "Удалить",
-    text: "Текст",
-    image: "Картинка",
-    hint: "Нажмите на текст или картинку, чтобы выбрать"
+    delete: "Удалить"
   },
-  textDialog: {
-    titleText: "Текст на доску",
-    titleEdit: "Изменить текст",
-    placeholder: "Текст",
-    preview: "Как будет на доске",
-    size: "Размер",
-    color: "Цвет",
+  /** Сдача решения с доски — только ученику, на «ты» (решение владельца 19.12.2026). */
+  submit: {
+    tool: "Сдать решение",
+    toolHint: "Сдать решение: обведи его рамкой",
+    confirm: "Сдать обведённое?",
+    send: "Сдать",
+    sending: "Отправляю…",
+    // {number} — «№ 112».
+    done: "Решение сдано: {number}. Идёт проверка — итог будет на вкладке «Занятие».",
+    // Дневной лимит ИИ кончился: проверки не будет, решение посмотрит учитель.
+    doneUnchecked: "Решение сдано: {number}. Его посмотрит учитель.",
+    chooseTitle: "К какому номеру это решение?",
+    chooseHint: "Номер не получилось определить сам — выбери его.",
+    extra: "доп.",
     cancel: "Отмена",
-    done: "Готово"
+    // {error} — причина от сервера.
+    failed: "Решение не отправилось: {error}"
   },
   conditions: {
     title: "Условие на доску",
     empty: "В наборе занятия пока нет номеров.",
     noCondition: "Условие не заполнено",
-    noSource: "Нет ни условия текстом, ни PDF заданий темы",
     put: "На доску",
     putText: "Условие",
-    fromPdf: "Страница из PDF",
-    pdfTitle: "Страница из PDF заданий",
-    // {number} — «№ 118».
-    pdfTitleNumber: "{number}: страница из PDF заданий",
-    pdfLoading: "Открываю PDF заданий темы…",
-    // {page} — номер страницы.
-    pdfFound: "{number} — на странице {page}. Можно пролистать, а после — обрезать до нужной задачи.",
-    pdfNotFound: "{number} в тексте PDF не нашёлся — найдите страницу сами.",
-    // {n} — страница, {total} — всего страниц.
-    pdfPage: "{n} из {total}",
-    pdfInsert: "Обрезать и вставить",
-    pdfFailed: "Не получилось открыть PDF заданий темы.",
     close: "Закрыть"
   },
   errors: {
@@ -164,6 +163,8 @@ export const whiteboardRu = {
 
 export const whiteboardEn: typeof whiteboardRu = {
   open: "Whiteboard",
+  pdf: "Whiteboard PDF",
+  pdfUntil: "The whiteboard PDF is kept until {date}",
   kicker: "Lesson whiteboard",
   back: "Back to the lesson",
   upcomingTitle: "The whiteboard isn't open yet",
@@ -180,8 +181,13 @@ export const whiteboardEn: typeof whiteboardRu = {
   },
   banners: {
     locked: "The teacher has turned off drawing for students — you can still watch and flip pages.",
-    closedNow: "The whiteboard has closed: it was kept for an hour after the lesson.",
-    offline: "No connection to the server — changes will be sent once it is back."
+    closed: {
+      expired: "The whiteboard has closed: it was kept for an hour after the lesson.",
+      cancelled: "The lesson was cancelled — the whiteboard is gone.",
+      noAccess: "The whiteboard isn't available: the lesson was cancelled or access to it was closed."
+    },
+    offline: "No connection to the server — changes will be sent once it is back.",
+    snapshotFailed: "Couldn't load the whiteboard — trying again."
   },
   tools: {
     select: "Select",
@@ -189,7 +195,6 @@ export const whiteboardEn: typeof whiteboardRu = {
     highlighter: "Highlighter",
     eraser: "Eraser",
     hand: "Move",
-    text: "Text",
     image: "Photo",
     condition: "Problem",
     laser: "Laser",
@@ -221,7 +226,7 @@ export const whiteboardEn: typeof whiteboardRu = {
     close: "Close",
     keys: {
       tools: "V — select · H — move · P — pen · M — highlighter · E — eraser · K — laser",
-      shapes: "R — rectangle · O — ellipse · L — line · A — arrow · T — text · I — photo",
+      shapes: "R — rectangle · O — ellipse · L — line · A — arrow · I — photo",
       undo: "Ctrl+Z — undo · Ctrl+Shift+Z — redo",
       select: "Ctrl+A — select all · Ctrl+C / Ctrl+V — copy and paste · Ctrl+D — duplicate · Delete — delete",
       shift: "Shift — square, circle, straight angle; Shift-click adds to the selection",
@@ -267,40 +272,30 @@ export const whiteboardEn: typeof whiteboardRu = {
   color: "Colour: {name}",
   width: "Thickness {n}",
   selection: {
-    edit: "Edit",
     smaller: "Smaller",
     bigger: "Bigger",
-    delete: "Delete",
-    text: "Text",
-    image: "Image",
-    hint: "Tap a text or an image to select it"
+    delete: "Delete"
   },
-  textDialog: {
-    titleText: "Text on the whiteboard",
-    titleEdit: "Edit text",
-    placeholder: "Text",
-    preview: "How it will look",
-    size: "Size",
-    color: "Colour",
+  submit: {
+    tool: "Submit solution",
+    toolHint: "Submit a solution: draw a frame around it",
+    confirm: "Submit the framed part?",
+    send: "Submit",
+    sending: "Sending…",
+    done: "Solution submitted: {number}. It's being checked — the result will be on the Lesson tab.",
+    doneUnchecked: "Solution submitted: {number}. Your teacher will look at it.",
+    chooseTitle: "Which problem is this solution for?",
+    chooseHint: "We couldn't tell the problem automatically — pick it yourself.",
+    extra: "extra",
     cancel: "Cancel",
-    done: "Done"
+    failed: "The solution wasn't sent: {error}"
   },
   conditions: {
     title: "Problem on the whiteboard",
     empty: "The lesson set has no problems yet.",
     noCondition: "No problem text",
-    noSource: "No problem text and no topic problem PDF",
     put: "Put on the whiteboard",
     putText: "Problem",
-    fromPdf: "Page from PDF",
-    pdfTitle: "Page from the problem PDF",
-    pdfTitleNumber: "{number}: page from the problem PDF",
-    pdfLoading: "Opening the topic's problem PDF…",
-    pdfFound: "{number} is on page {page}. Flip through if needed, then crop to the problem.",
-    pdfNotFound: "{number} wasn't found in the PDF text — find the page yourself.",
-    pdfPage: "{n} of {total}",
-    pdfInsert: "Crop and insert",
-    pdfFailed: "Couldn't open the topic's problem PDF.",
     close: "Close"
   },
   errors: {

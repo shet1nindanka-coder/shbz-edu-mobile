@@ -1,5 +1,5 @@
-// HTML produced for the WebView / DOM renderers: KaTeX output, the site's error markup, escaping, and
-// the static shell every native WebView loads.
+// HTML produced for the WebView / DOM renderers: KaTeX output, the source chip of an unreadable formula,
+// escaping, the texts of the AI, and the static shell every native WebView loads.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -12,7 +12,15 @@ import {
   mathHeightKey,
   setCachedMathHeight
 } from "@/components/math/math-height-cache";
-import { buildMathDocument, escapeHtml, estimateMathHeight, renderMathHtml, renderTex } from "@/components/math/math-html";
+import {
+  buildInlineLatexDocument,
+  buildMathDocument,
+  escapeHtml,
+  estimateInlineLatexHeight,
+  estimateMathHeight,
+  renderMathHtml,
+  renderTex
+} from "@/components/math/math-html";
 import { buildRenderCall, getMathShellHtml, parseShellMessage } from "@/components/math/math-shell";
 import { buildMathCssVars, MATH_CONTENT_CSS } from "@/components/math/math-styles";
 import { LruCache } from "@/components/math/lru-cache";
@@ -41,19 +49,34 @@ test("top-level operators stay at the end of their .base segment (the line-break
   assert.match(html, /class="mrel">=<\/span>/);
 });
 
-test("invalid inline TeX becomes a chip with only the error name", () => {
-  assert.equal(renderTex("\\frac{1}{x", false), '<code class="mc-error">ParseError</code>');
+test("a formula KaTeX cannot read shows its source, not «ParseError» (site 22.12.2026)", () => {
+  assert.equal(renderTex("\\frac{1}{x", false), '<code class="mc-error">\\frac{1}{x</code>');
+  assert.equal(renderTex("\\frac{1}{x", true), '<code class="mc-error mc-error-block">\\frac{1}{x</code>');
+  // An unknown command is an error too, not KaTeX's red text (throwOnError).
+  assert.equal(renderTex("\\notacommand", false), '<code class="mc-error">\\notacommand</code>');
+  // The source is user text like any other.
+  assert.equal(renderTex("\\frac{a<b", false), '<code class="mc-error">\\frac{a&lt;b</code>');
 });
 
-test("invalid display TeX becomes a block with the name and the message", () => {
-  const html = renderTex("\\frac{1}{x", true);
+test("a broken item of a labelled display formula shows the item, without our \\displaystyle", () => {
+  const html = renderMathHtml(parseMathContent("$$а) \\frac{1}{2} б) \\frac{3}{ в) x^2$$"));
 
-  assert.match(html, /^<code class="mc-error mc-error-block">ParseError: KaTeX parse error: /);
-  assert.match(html, /<\/code>$/);
+  assert.match(html, /<code class="mc-error">б\) \\frac\{3\}\{ в\) x\^2<\/code>/);
+  assert.doesNotMatch(html, /displaystyle/);
 });
 
-test("an unknown command is an error, not red text (throwOnError)", () => {
-  assert.equal(renderTex("\\notacommand", false), '<code class="mc-error">ParseError</code>');
+test("the punctuation right after a formula is typeset inside it, so a line never starts with a comma", () => {
+  const html = renderMathHtml(parseMathContent("Угол равен $90^\\circ$, $AC = 8$."));
+
+  // Both marks sit in KaTeX's own markup; no text node starts with one.
+  assert.match(html, /textsf[^>]*>,<\/span>/);
+  assert.match(html, /textsf[^>]*>\.<\/span>/);
+  assert.doesNotMatch(html, /<\/span>[,.]/);
+  // The mark does not repair a broken formula and follows it as text.
+  assert.equal(
+    renderMathHtml(parseMathContent("Пусть $x^$, и всё")),
+    '<div class="mc-block"><p class="mc-p">Пусть <code class="mc-error">x^</code>, и всё</p></div>'
+  );
 });
 
 test("text nodes are HTML-escaped", () => {
@@ -127,11 +150,36 @@ test("content CSS carries the site's three wrap overrides", () => {
 });
 
 test("css variables follow the font scale", () => {
-  const vars = buildMathCssVars({ text: "#111", dangerSoft: "#fee", dangerText: "#900", fontFamily: "X", fontScale: 1.3 });
+  const vars = buildMathCssVars({ text: "#111", soft: "#eee", fontFamily: "X", fontScale: 1.3 });
 
   assert.equal(vars["--mc-font-size"], "19.5px");
   assert.equal(vars["--mc-scale"], "1.3");
   assert.equal(vars["--mc-text"], "#111");
+  assert.equal(vars["--mc-soft"], "#eee");
+});
+
+test("the source chip is neutral: the soft fill, the text's own colour, wrapping monospace", () => {
+  assert.match(MATH_CONTENT_CSS, /\.shbz-math \.mc-error\{[^}]*background:var\(--mc-soft\);color:inherit;[^}]*white-space:pre-wrap/);
+  assert.doesNotMatch(MATH_CONTENT_CSS, /danger|mc-board/);
+});
+
+test("a text of the AI: plain prose is native text, one with formulas is one document", () => {
+  assert.deepEqual(buildInlineLatexDocument("Ответ верный, а решение — нет."), { hasMath: false, html: "" });
+  // A lone dollar is a dollar.
+  assert.equal(buildInlineLatexDocument("цена 5$ и 10$ за штуку").hasMath, false);
+
+  const document = buildInlineLatexDocument("Распознано: $\\frac{3}{4}$ и \\(x<1\\)");
+  assert.equal(document.hasMath, true);
+  assert.match(document.html, /^<p class="mc-p mc-inline">Распознано: <span class="katex">/);
+  assert.equal(document.html.split('<span class="katex">').length - 1, 2);
+  assert.equal(buildInlineLatexDocument("Распознано: $\\frac{3}{4}$ и \\(x<1\\)"), document);
+  // Unreadable: its own text; the prose is escaped.
+  assert.equal(buildInlineLatexDocument("<b> $\\frac{1}{$").html, '<p class="mc-p mc-inline">&lt;b&gt; <code class="mc-error">\\frac{1}{</code></p>');
+});
+
+test("the height of an AI text before it is measured: whole lines, at least one", () => {
+  assert.equal(estimateInlineLatexHeight("$x$", 300, 7, 18), 18);
+  assert.equal(estimateInlineLatexHeight("слово ".repeat(20) + "$x$", 280, 7, 18), 18 * 4);
 });
 
 test("shell: self-contained page with the bridge and the line-break function", () => {

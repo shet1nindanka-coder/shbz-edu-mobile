@@ -11,7 +11,8 @@ import { isLoadFailed, isWaitingForNetwork, loadFailureOf } from "@/components/l
 import { formatWait, secondsLeft } from "@/components/retry-wait/use-countdown";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { getMobileDictionary } from "@/i18n/mobile";
-import { loginFailureOf, loginFailureText, type LoginErrorTexts } from "@/screens/shell/login-error";
+import { keepsPassword, loginFailureOf, loginFailureText, loginWaitMinutes, type LoginErrorTexts } from "@/screens/shell/login-error";
+import { SAME_CRASH_MS, crashedAgain, planRetry, rememberRetry } from "@/screens/shell/route-retry";
 import { diffReminders, reminderCategoryOf, reminderIdentifier, type LocalReminder } from "@/services/notifications/reminders";
 
 describe("wait countdown", () => {
@@ -49,8 +50,8 @@ describe("wait countdown", () => {
 describe("login error line", () => {
   const texts = (locale: "ru" | "en"): LoginErrorTexts => ({
     login: getDictionary(locale).login,
-    network: getMobileDictionary(locale).common.errors.network,
-    generic: getMobileDictionary(locale).common.errors.generic,
+    network: getDictionary(locale).connection.offlineAny,
+    serverFailed: getDictionary(locale).connection.serverFailed,
   });
 
   it("follows the interface language instead of the language of the failed request", () => {
@@ -77,7 +78,49 @@ describe("login error line", () => {
   it("keeps the server's own text for a code the login has no line for", () => {
     const failure = loginFailureOf(new ApiError({ code: "serviceUnavailable", message: "Сервис временно недоступен.", status: 503 }));
     assert.equal(loginFailureText(failure, "en", texts("en")), "Сервис временно недоступен.");
-    assert.equal(loginFailureText({ code: "unknown" }, "ru", texts("ru")), texts("ru").generic);
+    assert.equal(loginFailureText({ code: "unknown" }, "ru", texts("ru")), texts("ru").serverFailed);
+  });
+
+  it("never names a wait longer than an hour: a limit of the day ends hours later (95-sync-shell §2.2)", () => {
+    assert.deepEqual([1, 60, 61, 420, 3600, 3601, 42_000].map(loginWaitMinutes), [1, 1, 2, 7, 60, 60, 60]);
+    assert.equal(loginWaitMinutes(0), 1);
+    const day = loginFailureOf(new ApiError({ code: "rateLimited", message: "x", status: 429, params: { minutes: 700 }, retryAfterSeconds: 42_000 }));
+    assert.equal(loginFailureText(day, "ru", texts("ru")), "Слишком много попыток входа. Попробуйте снова через 60 минут.");
+  });
+
+  it("the password stays typed only when the attempt got no answer (95-sync-shell §2.6)", () => {
+    assert.equal(keepsPassword(loginFailureOf(ApiError.network("нет сети"))), true);
+    for (const code of ["invalidCredentials", "rateLimited", "serviceUnavailable", "internalError", "unknown"]) assert.equal(keepsPassword({ code }), false, code);
+  });
+});
+
+describe("«Попробовать снова» of a crashed screen (95-sync-shell §2.6)", () => {
+  it("knows the same page crashing again within a minute after a retry", () => {
+    const now = 1_700_000_000_000;
+    assert.equal(crashedAgain("/student", now), false);
+    rememberRetry("/student", now);
+    assert.equal(crashedAgain("/student", now + 1), true);
+    assert.equal(crashedAgain("/student", now + SAME_CRASH_MS - 1), true);
+    assert.equal(crashedAgain("/student", now + SAME_CRASH_MS), false);
+    // Another page is another story, and it becomes the remembered one.
+    assert.equal(crashedAgain("/student/theory", now + 1), false);
+    rememberRetry("/student/theory", now + 2);
+    assert.equal(crashedAgain("/student", now + 3), false);
+  });
+
+  it("re-reads first, drops the cache on the second crash, and offline only says so", () => {
+    assert.equal(planRetry({ again: false, online: true }), "refresh");
+    assert.equal(planRetry({ again: false, online: false }), "refresh");
+    assert.equal(planRetry({ again: true, online: true }), "dropCache");
+    assert.equal(planRetry({ again: true, online: false }), "offline");
+  });
+});
+
+describe("words of a failure (96 R23)", () => {
+  it("the launch screen says what every other screen says without a connection", () => {
+    for (const locale of ["ru", "en"] as const) {
+      assert.equal(getMobileDictionary(locale).shell.launch.failedBody, getDictionary(locale).connection.offlineAny);
+    }
   });
 });
 

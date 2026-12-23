@@ -145,6 +145,8 @@ export const NOTIFICATION_TYPES = [
   "lesson-scheduled",
   /** The leader let the student into a running open lesson, or declined. */
   "lesson-join-decided",
+  /** The PDF of a closed lesson board is ready; kept 7 days (95-sync-whiteboard A2). */
+  "whiteboard-pdf",
   "parent_call_due",
   "dev_errors", "dev_ai_budget_warn", "dev_ai_budget_out", "dev_stale_checks", "dev_storage",
   "broadcast",

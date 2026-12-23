@@ -64,6 +64,7 @@ function fillImages(mock: TestMock, authorId: string, count: number): void {
       sample: "photo3",
       localUri: null,
       imageMime: "image/jpeg",
+      imageBytes: 1000,
     });
   }
   mock.store.boardItems.insertMany(rows);

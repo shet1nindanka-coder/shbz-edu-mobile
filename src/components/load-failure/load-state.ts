@@ -7,6 +7,8 @@
  * failure here, so a screen never sits on its skeleton while the device is offline.
  */
 
+import { isPassingFailure } from '@/services/query/background-retry';
+
 /** The part of a query result these helpers read. */
 export type LoadQueryState = {
   isError: boolean;
@@ -35,4 +37,19 @@ export function loadFailureOf(query: Pick<LoadQueryState, 'isError' | 'error' | 
   if (query.isError) return { error: query.error };
   if (query.fetchStatus === 'paused') return { error: query.failureReason ?? null };
   return null;
+}
+
+/**
+ * The failure a refresh notice (`…-refresh-error`) shows over data that is already on the screen; null when
+ * there is nothing to say. No connection or a `503` over shown data is not said: the read is repeated after
+ * 3, 6, 12 and then every 30 s (`refreshQueries`), and the offline strip says why (95-sync-shell §2.6). Every
+ * refresh notice reads this instead of `query.isError`.
+ *
+ *   const failure = refreshFailureOf(query);
+ *   {failure ? <Notice tone="error" text={errorText(failure.error, …)} testID="…-refresh-error" /> : null}
+ */
+export function refreshFailureOf(query: Pick<LoadQueryState, 'isError' | 'error' | 'data'>): { error: unknown } | null {
+  if (!query.isError) return null;
+  if (query.data !== undefined && isPassingFailure(query.error)) return null;
+  return { error: query.error };
 }

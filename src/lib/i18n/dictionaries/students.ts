@@ -62,9 +62,6 @@ export const studentsRu = {
     viewProgress: "Смотреть прогресс",
     delete: "Удалить",
     deleteTitle: "Удалить ученика?",
-    deleteBefore: "Аккаунт ",
-    deleteAfter:
-      " будет удалён вместе со всеми его ДЗ, фото решений, историей проверок, статусами по номерам и дедлайнами. Это действие нельзя отменить.",
     notices: {
       studentCreated: "Новый ученик успешно добавлен. Ему уже можно входить в систему.",
       studentInvalid: "Укажите имя, логин и пароль: минимум 8 символов, обязательно буквы и цифры.",
@@ -111,6 +108,7 @@ export const studentsRu = {
       // Без рода: пол ученика не хранится, «решил» о девочке звучит неверно (QA 10.12.2026).
       lessonResult: "решено {solved}, с ошибками {partial}, не решено {notSolved}, без попытки {skipped} из {total}",
       lessonUnmarked: "итоги ещё не отмечены · номеров: {total}",
+      lessonPartlyMarked: "без отметки {n}",
       untitledLesson: "Занятие",
       homeworks: "Последние ДЗ",
       noHomeworks: "ДЗ пока не выдавалось.",
@@ -282,10 +280,8 @@ export const studentsRu = {
     },
     // У чужого ДЗ пункт отмены неактивен: отмена стирает фото и историю проверок.
     cancelOnlyIssuer: "Отменить может только выдавший",
-    pdfMenu: "PDF",
-    pdfAria: "Скачать ДЗ в PDF",
-    pdfTasks: "Задания",
-    pdfAnswers: "Ответы",
+    pdfTasks: "Задания (PDF)",
+    pdfAnswers: "Ответы (PDF)",
     moreActions: "Ещё действия с ДЗ",
     lastAutoCheck: "Последняя автопроверка — {date}",
     noPhotos: "Ученик пока не прикладывал фото решений к этому ДЗ.",
@@ -350,7 +346,10 @@ export const studentsRu = {
       saveItems: "Не удалось сохранить набор.",
       regenerate: "Не удалось запустить пересборку."
     },
-    composeHintEmpty: "Занятий пока не было — соберите первое: набор и итоги появятся здесь.",
+    // Пустой список; учителю видны только занятия, которые ведёт он сам.
+    emptyOwn: "Ваших занятий с учеником пока нет. Занятия с другими учителями здесь не показаны.",
+    empty: "Занятий с учеником пока не было.",
+    pastLessons: "Прошедшие занятия ({n})",
     composeHint: "Пустое занятие: ИИ-подбор или ручной выбор номеров.",
     number: "№ {n}",
     removeAria: "Убрать № {n} из набора",
@@ -551,6 +550,15 @@ export const studentsRu = {
     loginLabel: "Логин",
     delete: "Удалить",
     deleteTitle: "Удалить ученика?",
+    // «Аккаунт «Кирилл Савченко», логин kirill.savchenko, будет удалён…»: логин различает тёзок.
+    deleteBefore: "Аккаунт «",
+    deleteLogin: "», логин ",
+    deleteAfter: ", будет удалён вместе со всеми ДЗ, фото решений, проверками и отметками. Это действие нельзя отменить.",
+    // Что именно произойдёт — строками, пустые не показываются.
+    deleteHomeworks: "ДЗ: {n} — сотрутся",
+    deletePhotos: "Фото решений: {n} — сотрутся",
+    deleteUpcoming: "Предстоящие индивидуальные занятия: {n} — исчезнут из расписания",
+    deleteHeld: "Прошедшие занятия: {n} — останутся, часы учителей не изменятся",
     empty: "Пока ни одного ученика не создано.",
     notFound: "Никого не нашли.",
     notFoundHint: "Проверьте запрос — поиск идёт по имени и логину ученика."
@@ -653,9 +661,6 @@ export const studentsEn: typeof studentsRu = {
     viewProgress: "View progress",
     delete: "Delete",
     deleteTitle: "Delete this student?",
-    deleteBefore: "The account ",
-    deleteAfter:
-      " will be deleted along with all of their homework, solution photos, check history, problem statuses and deadlines. This cannot be undone.",
     notices: {
       studentCreated: "New student added. They can sign in now.",
       studentInvalid: "Enter a name, a login and a password: at least 8 characters with both letters and digits.",
@@ -698,6 +703,7 @@ export const studentsEn: typeof studentsRu = {
       noLessons: "No lessons yet.",
       lessonResult: "solved {solved}, with mistakes {partial}, not solved {notSolved}, not reached {skipped} of {total}",
       lessonUnmarked: "results not marked yet · problems: {total}",
+      lessonPartlyMarked: "not marked yet {n}",
       untitledLesson: "Lesson",
       homeworks: "Recent homework",
       noHomeworks: "No homework assigned yet.",
@@ -853,10 +859,8 @@ export const studentsEn: typeof studentsRu = {
       self: "assigned by you on {date}"
     },
     cancelOnlyIssuer: "Only the teacher who assigned it can cancel",
-    pdfMenu: "PDF",
-    pdfAria: "Download the homework as PDF",
-    pdfTasks: "Problems",
-    pdfAnswers: "Answers",
+    pdfTasks: "Problems (PDF)",
+    pdfAnswers: "Answers (PDF)",
     moreActions: "More homework actions",
     lastAutoCheck: "Last AI check — {date}",
     noPhotos: "The student has not attached any solution photos to this homework yet.",
@@ -917,7 +921,9 @@ export const studentsEn: typeof studentsRu = {
       saveItems: "Could not save the problem set.",
       regenerate: "Could not start regeneration."
     },
-    composeHintEmpty: "No lessons yet — build the first one: the problem set and results will appear here.",
+    emptyOwn: "You have no lessons with this student yet. Lessons with other teachers are not shown here.",
+    empty: "No lessons with this student yet.",
+    pastLessons: "Past lessons ({n})",
     composeHint: "Empty lesson: AI selection or manual problem choice.",
     number: "No. {n}",
     removeAria: "Remove No. {n} from the set",
@@ -1099,6 +1105,13 @@ export const studentsEn: typeof studentsRu = {
     loginLabel: "Login",
     delete: "Delete",
     deleteTitle: "Delete the student?",
+    deleteBefore: "The account “",
+    deleteLogin: "”, login ",
+    deleteAfter: ", will be deleted along with all homework, solution photos, checks and marks. This cannot be undone.",
+    deleteHomeworks: "Homework: {n} — will be erased",
+    deletePhotos: "Solution photos: {n} — will be erased",
+    deleteUpcoming: "Upcoming one-to-one lessons: {n} — will leave the schedule",
+    deleteHeld: "Past lessons: {n} — will stay, teachers’ hours will not change",
     empty: "No students created yet.",
     notFound: "No one found.",
     notFoundHint: "Check the query — the search covers the student's name and login."

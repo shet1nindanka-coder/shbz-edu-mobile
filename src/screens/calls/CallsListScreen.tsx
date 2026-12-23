@@ -5,7 +5,7 @@ import { View, type ScrollViewInstance } from 'react-native';
 import { HIGHLIGHT_FLASH_MS, errorText, qk, useApi } from '@/api';
 import type { ParentCallStudentOverview, RecordCallResponse } from '@/api/types';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
-import { useStableOrder } from '@/components/stable-list';
+import { useSeenRows } from '@/components/stable-list';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type AppLink, type ScreenParams } from '@/navigation';
 import { useCurrentUser, useHintsEnabled } from '@/providers';
@@ -61,7 +61,7 @@ type Overlay = { kind: 'record'; target: RecordCallTarget } | { kind: 'history';
  * platform's one search pattern (search as you type + «что показано»). The server sorts the rows (overdue →
  * due → ok) and counts the days in Moscow time; dates are shown in the device zone.
  *
- * Rows do not move under the teacher's finger (owner 09.12.2026, the site's `keepFirstSeenOrder`): a row keeps
+ * Rows do not move under the teacher's finger (owner 09.12.2026, the site's `keepSeenRows`): a row keeps
  * the place it had when it first appeared — a saved call changes the row where it is — until the search, a
  * filter or the tab changes or the teacher leaves the screen (it loses focus). Pull-to-refresh keeps the order.
  *
@@ -141,8 +141,8 @@ export function CallsListScreen({ studentId }: CallsListScreenProps) {
   const [shownKey, setShownKey] = useState(requestKey);
   if (data !== undefined && !switching && shownKey !== requestKey) setShownKey(requestKey);
   const orderKey = switching ? shownKey : requestKey;
-  const ordered = useStableOrder(data?.students ?? [], studentKey, orderKey);
-  const students = data ? ordered : undefined;
+  const { rows: seen } = useSeenRows(data?.students ?? [], studentKey, orderKey);
+  const students = data ? seen : undefined;
 
   const canRecord = data?.canRecord === true;
   // Two panels need something to show in both: an empty list keeps the one-column empty state.

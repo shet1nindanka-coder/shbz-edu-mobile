@@ -50,6 +50,13 @@ describe("normalizeRootStack", () => {
     assert.equal(normalizeRootStack({ index: 1, routes: [r("(student)"), r("settings")] }, "STUDENT"), null);
   });
 
+  it("only drops the launch route under another one that is redirecting", () => {
+    // `/settings` opened signed out: the focused launch route turns into the login form by itself.
+    const next = normalizeRootStack({ index: 1, routes: [r("index"), { key: "index-2", name: "index" }] }, null);
+    assert.deepEqual(next, { index: 0, routes: [{ key: "index-2", name: "index" }] });
+    assert.deepEqual(names(normalizeRootStack({ index: 1, routes: [r("index"), r("index")] }, "STUDENT")), ["index"]);
+  });
+
   it("waits while the guards swap the trees or the role lags behind them", () => {
     // Signed out, but the role tree is still in the stack.
     assert.equal(normalizeRootStack({ index: 1, routes: [r("index"), r("(student)")] }, null), null);

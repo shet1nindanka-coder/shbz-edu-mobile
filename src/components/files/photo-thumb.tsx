@@ -8,7 +8,7 @@ import { useI18n } from '@/i18n';
 import { format } from '@/lib/i18n/format';
 import { useFileService } from '@/services/files/file-service-context';
 import { makeStyles } from '@/theme';
-import { IconButton, PressableScale, Spinner } from '@/ui';
+import { accessibilityLabelOf, IconButton, PressableScale, Spinner } from '@/ui';
 
 import { photoPlaceLabel } from './photo-label';
 
@@ -38,6 +38,11 @@ export type PhotoThumbProps = {
   /** The remove request is running: the button is disabled. */
   removing?: boolean;
   uploading?: boolean;
+  /**
+   * The photo was not sent: a red edge, no full-screen view (there is no stored file yet), and the remove
+   * button takes the shot off the page — it is named «Убрать неотправленное фото».
+   */
+  failed?: boolean;
   testID?: string;
   style?: StyleProp<ViewStyle>;
 };
@@ -53,6 +58,7 @@ export function PhotoThumb({
   removeLabel,
   removing = false,
   uploading = false,
+  failed = false,
   testID,
   style,
 }: PhotoThumbProps) {
@@ -64,7 +70,12 @@ export function PhotoThumb({
   const openLabel = position ? photoPlaceLabel(photos.openPhotoOf, position.index, position.total, name) : format(photos.openPhoto, { name });
   const imageLabel = position ? photoPlaceLabel(photos.photoOf, position.index, position.total, name) : name;
   const removeName =
-    removeLabel ?? (position ? photoPlaceLabel(photos.removePhotoOf, position.index, position.total, name) : dict.student.photos.deleteAria);
+    removeLabel ??
+    (failed
+      ? accessibilityLabelOf([dict.student.photos.removeFailedAria, name])
+      : position
+        ? photoPlaceLabel(photos.removePhotoOf, position.index, position.total, name)
+        : dict.student.photos.deleteAria);
 
   const picture = (
     <Image
@@ -80,8 +91,8 @@ export function PhotoThumb({
   );
 
   return (
-    <View testID={testID} style={[styles.tile, { width: size, height: size }, style]}>
-      {onPress ? (
+    <View testID={testID} style={[styles.tile, failed ? styles.failed : null, { width: size, height: size }, style]}>
+      {onPress && !failed ? (
         <PressableScale
           accessibilityRole="imagebutton"
           accessibilityLabel={openLabel}
@@ -122,6 +133,7 @@ const useStyles = makeStyles((t) => ({
     borderColor: 'transparent',
     backgroundColor: t.colors.soft2,
   },
+  failed: { borderWidth: t.borders.interactive, borderColor: t.colors.redSolid },
   // The picture is clipped by its own rounded box, so the remove button may overhang the tile corner.
   fill: { flex: 1, borderRadius: t.radii.md - t.borders.hairline, overflow: 'hidden' },
   image: { flex: 1 },

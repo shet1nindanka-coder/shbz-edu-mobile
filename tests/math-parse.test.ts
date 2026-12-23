@@ -6,7 +6,7 @@
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hasMath, parseInlineLine, parseMathContent } from "@/components/math/parse-math-content";
+import { hasMath, inlineText, parseInlineLine, parseMathContent } from "@/components/math/parse-math-content";
 
 test("empty and whitespace-only values produce no blocks", () => {
   assert.deepEqual(parseMathContent(""), []);
@@ -23,8 +23,8 @@ test("inline math inside a sentence (112)", () => {
           type: "paragraph",
           inline: [
             { type: "text", text: "Решите уравнение " },
-            { type: "math", tex: "3x - 7 = 11" },
-            { type: "text", text: "." }
+            // The full stop belongs to the formula: a line break never separates them.
+            { type: "math", tex: "3x - 7 = 11", mark: "." }
           ]
         }
       ]
@@ -43,15 +43,15 @@ test("heading line followed by a labelled items row (113)", () => {
     items: [
       [
         { type: "text", text: "а) " },
-        { type: "math", tex: "2x + 5 = 17" }
+        { type: "math", tex: "2x + 5 = 17", mark: "" }
       ],
       [
         { type: "text", text: "б) " },
-        { type: "math", tex: "4 - 3x = 10" }
+        { type: "math", tex: "4 - 3x = 10", mark: "" }
       ],
       [
         { type: "text", text: "в) " },
-        { type: "math", tex: "\\dfrac{x}{2} - 1 = 3" }
+        { type: "math", tex: "\\dfrac{x}{2} - 1 = 3", mark: "" }
       ]
     ]
   });
@@ -161,10 +161,9 @@ test("broken TeX is still a math node: the error is a render-time concern (220)"
     type: "paragraph",
     inline: [
       { type: "text", text: "Найдите значение выражения " },
-      { type: "math", tex: "\\frac{1}{x" },
+      { type: "math", tex: "\\frac{1}{x", mark: "" },
       { type: "text", text: " при " },
-      { type: "math", tex: "x = 2" },
-      { type: "text", text: "." }
+      { type: "math", tex: "x = 2", mark: "." }
     ]
   });
 });
@@ -189,9 +188,24 @@ test("parseInlineLine: an unpaired dollar and an empty pair are text", () => {
   // No escaping of `\$`: the backslash does not protect the dollar (site behaviour).
   assert.deepEqual(parseInlineLine("a \\$ b $ c"), [
     { type: "text", text: "a \\" },
-    { type: "math", tex: " b " },
+    { type: "math", tex: " b ", mark: "" },
     { type: "text", text: " c" }
   ]);
+});
+
+test("parseInlineLine: punctuation right after a formula is its mark, and stays in the plain text", () => {
+  const line = "Угол $90^\\circ$, катет $8$ (см. $a$)!";
+  const inline = parseInlineLine(line);
+
+  assert.deepEqual(inline, [
+    { type: "text", text: "Угол " },
+    { type: "math", tex: "90^\\circ", mark: "," },
+    { type: "text", text: " катет " },
+    { type: "math", tex: "8", mark: "" },
+    { type: "text", text: " (см. " },
+    { type: "math", tex: "a", mark: ")!" }
+  ]);
+  assert.equal(inlineText(inline), line);
 });
 
 test("several display formulas and text lines keep their order inside one block", () => {

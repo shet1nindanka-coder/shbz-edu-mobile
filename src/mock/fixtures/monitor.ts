@@ -3,6 +3,9 @@
  * week and the Telegram alert channel, as absolute instants derived from the seed. Everything else the panel's
  * «Сервер» card shows (samples, periodic availability checks) is computed from the mock clock by
  * `src/mock/rules/server-monitor.ts`; whether checks are on and Telegram is configured are mock controls.
+ *
+ * The longest freeze of the process (`eventLoopMaxMs`, 95-sync-developer §3.3.3) needs no fact of its own: 40–180 ms of the
+ * rule's seeded noise, and one sample of 2 600 ms inside the degraded window below — the same bad half an hour.
  */
 import { DAY_MS, HOUR_MS } from "@/domain/moscow-time";
 

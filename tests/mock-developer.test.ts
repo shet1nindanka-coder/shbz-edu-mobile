@@ -46,6 +46,9 @@ const EN = {
   retentionNever: "not run yet",
 };
 
+/** What the demo dataset starts with: the site's defaults and the calls switched on (96 R8). */
+const SEEDED_SETTINGS = { ...defaultSiteSettings(), lessonCallsMode: "all" as const };
+
 /** Awaits a rejection and returns the `ApiError`, asserting its code and status. */
 async function rejects(promise: Promise<unknown>, code: AnyApiErrorCode, status: number): Promise<ApiError> {
   try {
@@ -168,19 +171,19 @@ describe("developer.getPanel", () => {
       .filter((row) => row.category === "AI" && row.costRub !== null && Date.parse(row.createdAt) >= T0 - 30 * DAY_MS)
       .reduce((sum, row) => sum + Number(row.costRub), 0);
 
-    assert.deepEqual(Object.keys(panel).sort(), ["aiBudgets", "settings", "stats", "students"]);
+    assert.deepEqual(Object.keys(panel).sort(), ["aiBudgets", "callsConfigured", "settings", "stats", "students", "teachers"]);
     assert.deepEqual(panel.stats, {
       // Полина's waiting lesson submission: the check queue is shared by homework and lesson checks.
       queueLength: 1,
       // Seeded generations in flight: the three participants of `hp_generating` and `les_ilya_tomorrow`.
       aiQueueLength: 4,
-      // `les_live` is inside its open window.
-      liveLessons: 1,
+      // `les_live` and `les_live_igor` are inside their open windows.
+      liveLessons: 2,
       staleChecks: 0,
-      // Мария's portrait, written two hours before the seed.
-      aiCostDayRub: 1.84,
+      // Мария's portrait, written two hours before the seed (1.84), and yesterday evening's check of Даша's homework (1.96).
+      aiCostDayRub: 3.8,
       aiCostMonthRub: Math.round(monthCost * 100) / 100,
-      studentsCount: 14,
+      studentsCount: 15,
       teachersCount: 3,
       topicsCount: mock.store.topics.count(),
       numbersCount: mock.store.numbers.count(),
@@ -191,13 +194,13 @@ describe("developer.getPanel", () => {
     });
     assert.ok(files.length > 100 && monthCost > 0);
 
-    assert.deepEqual(panel.settings, defaultSiteSettings());
-    assert.equal(Object.keys(panel.settings).length, 25);
+    assert.deepEqual(panel.settings, SEEDED_SETTINGS);
+    assert.equal(Object.keys(panel.settings).length, 29);
 
-    assert.equal(panel.students.length, 14);
+    assert.equal(panel.students.length, 15);
     assert.deepEqual(panel.students.map((student) => student.name), [...panel.students.map((student) => student.name)].sort((a, b) => a.localeCompare(b, "ru")));
     for (const student of panel.students) {
-      assert.deepEqual(Object.keys(student).sort(), ["id", "name"]);
+      assert.deepEqual(Object.keys(student).sort(), ["id", "login", "name"]);
       assert.equal(mock.store.users.get(student.id)?.role, "STUDENT");
     }
     assert.ok(panel.students.some((student) => student.id === "usr_orphan"));
@@ -319,7 +322,7 @@ describe("developer.saveSettings", () => {
     assert.deepEqual(Object.keys(result).sort(), ["message", "ok", "settings"]);
     assert.equal(result.ok, true);
     assert.equal(result.message, RU.settingsSaved);
-    assert.deepEqual(result.settings, { ...defaultSiteSettings(), aiDailyLimit: 500, aiReasoningEffort: "low", lessonIdleWarnMinutes: 12 });
+    assert.deepEqual(result.settings, { ...SEEDED_SETTINGS, aiDailyLimit: 500, aiReasoningEffort: "low", lessonIdleWarnMinutes: 12 });
     assert.deepEqual(mock.store.settings, result.settings);
     assert.deepEqual((await mock.api.developer.getPanel()).settings, result.settings);
 
@@ -419,13 +422,13 @@ describe("developer.saveSettings", () => {
     for (const body of [null, undefined, "aiDailyLimit=1", [{ aiDailyLimit: 1 }], { apiKey: "secret", aiDailyLimit: undefined }]) {
       const result = await loose(body);
       assert.equal(result.ok, true);
-      assert.deepEqual(result.settings, defaultSiteSettings());
+      assert.deepEqual(result.settings, SEEDED_SETTINGS);
     }
-    assert.equal(Object.keys(mock.store.settings).length, 25);
+    assert.equal(Object.keys(mock.store.settings).length, 29);
     assert.equal(auditRows(mock, "developer.settings_saved").length, before + 5);
   });
 
-  it("applySettingsPatch is pure and validates all 25 keys", () => {
+  it("applySettingsPatch is pure and validates all 29 keys", () => {
     const defaults = defaultSiteSettings();
     const current = { ...defaults, aiDailyLimit: 77 };
     const next = applySettingsPatch(current, defaults, { aiDailyLimit: "", lessonPlanMaxItems: 999, loginHelpContact: "  @help  " });
@@ -884,11 +887,11 @@ describe("developer.broadcast", () => {
 
     const result = await mock.api.developer.broadcast({ title: "  Завтра занятия не будет  ", body: " Перенос на пятницу ", toAll: true, recipientIds: ["usr_anna"] });
     // The message names the notification (93-sync-developer C2: `broadcast_sent_titled`).
-    const sent = "Уведомление «Завтра занятия не будет» отправлено ученикам: 14.";
-    assert.deepEqual(result, { ok: true, message: sent, count: 14 });
+    const sent = "Уведомление «Завтра занятия не будет» отправлено ученикам: 15.";
+    assert.deepEqual(result, { ok: true, message: sent, count: 15 });
 
     const rows = broadcasts(mock, "Завтра занятия не будет");
-    assert.equal(rows.length, 14);
+    assert.equal(rows.length, 15);
     assert.deepEqual(rows.map((row) => row.userId).sort(), mock.store.users.by("role", "STUDENT").map((user) => user.id).sort());
     for (const row of rows) {
       assert.deepEqual(
@@ -900,10 +903,10 @@ describe("developer.broadcast", () => {
     const audit = lastAudit(mock);
     assert.deepEqual([audit.category, audit.action, audit.outcome, audit.actorId, audit.summary], ["DATA", "developer.broadcast_sent", "ok", "usr_dev", sent]);
     assert.deepEqual(audit.meta, {
-      recipients: 14,
+      recipients: 15,
       toAll: true,
       title: "Завтра занятия не будет",
-      i18n: { key: "developer.broadcast_sent_titled", params: { count: 14, title: "Завтра занятия не будет" } },
+      i18n: { key: "developer.broadcast_sent_titled", params: { count: 15, title: "Завтра занятия не будет" } },
     });
     // «Всем»: no list of names — the text already has the number.
     assert.deepEqual([audit.targetType, audit.targetLabel], [null, null]);
@@ -1025,12 +1028,15 @@ describe("developer.getJournal", () => {
     const expected = within(mock, 7);
 
     assert.deepEqual(Object.keys(journal).sort(), ["actorName", "entries", "filters", "nextShow", "retentionDays", "show", "total"]);
-    assert.deepEqual([journal.total, journal.show, journal.nextShow, journal.retentionDays, journal.actorName], [expected.length, 50, null, AUDIT_RETENTION_DAYS, null]);
+    // The seeded week is a little longer than one portion.
+    assert.deepEqual([journal.total, journal.show, journal.nextShow, journal.retentionDays, journal.actorName], [expected.length, 50, 100, AUDIT_RETENTION_DAYS, null]);
     assert.deepEqual(journal.filters, { query: null, sections: [], category: null, actorId: null, actionQuery: null, onlyFailed: false, days: 7 });
     assert.equal(AUDIT_RETENTION_DAYS, 90);
-    assert.ok(expected.length > 30 && expected.length < mock.store.auditLogs.count());
-    assert.equal(journal.entries.length, expected.length);
-    assert.deepEqual(journal.entries.map((entry) => entry.id).sort(), expected.map((row) => row.id).sort());
+    assert.ok(expected.length > 50 && expected.length < mock.store.auditLogs.count());
+    assert.equal(journal.entries.length, 50);
+    const all = await mock.api.developer.getJournal({ show: 100 });
+    assert.deepEqual([all.nextShow, all.entries.slice(0, 50)], [null, journal.entries]);
+    assert.deepEqual(all.entries.map((entry) => entry.id).sort(), expected.map((row) => row.id).sort());
     for (let index = 1; index < journal.entries.length; index += 1) {
       assert.ok(journal.entries[index - 1]!.createdAt >= journal.entries[index]!.createdAt);
     }
@@ -1383,12 +1389,12 @@ describe("developer.getJournal", () => {
       ],
     );
     assert.ok(entries.every((entry) => entry.actorName === "Разработчик ШБЗ" && entry.actorRole === "DEVELOPER" && entry.outcome === "ok"));
-    assert.equal(entries[0]!.summary, "Уведомление «Всем привет» отправлено ученикам: 14.");
+    assert.equal(entries[0]!.summary, "Уведомление «Всем привет» отправлено ученикам: 15.");
     assert.deepEqual(entries[0]!.meta, {
-      recipients: 14,
+      recipients: 15,
       toAll: true,
       title: "Всем привет",
-      i18n: { key: "developer.broadcast_sent_titled", params: { count: 14, title: "Всем привет" } },
+      i18n: { key: "developer.broadcast_sent_titled", params: { count: 15, title: "Всем привет" } },
     });
   });
 });
@@ -1399,7 +1405,7 @@ describe("developer.getServerMonitor (94 R24)", () => {
   it("gives the day and the week as fixed buckets, the latest sample and the telegram state", async () => {
     const mock = await developerMock();
     const view = await mock.api.developer.getServerMonitor();
-    assert.deepEqual(Object.keys(view).sort(), ["availability", "incidents", "latest", "now", "periods", "telegram"]);
+    assert.deepEqual(Object.keys(view).sort(), ["availability", "incidents", "latest", "now", "periods", "telegram", "video"]);
     assert.equal(view.now, TEST_T0);
     const { day, week } = view.periods;
     for (const [period, series, slots] of [[day, 96, 144], [week, 84, 84]] as const) {

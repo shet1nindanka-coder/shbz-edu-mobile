@@ -4,7 +4,7 @@ import { describe, expect, it } from '@jest/globals';
 import { byTestId, fill, tap, visibleText, visit, wait } from './support/drive';
 
 const DEV = 'dev@example.com';
-const TOPICS = ['top_linear', 'top_quadratic', 'top_derivative', 'top_log', 'top_systems', 'top_empty', 'top_word'];
+const TOPICS = ['top_linear', 'top_quadratic', 'top_derivative', 'top_log', 'top_systems', 'top_empty', 'top_word', 'top_exp'];
 const PANEL_TABS = ['status', 'actions', 'broadcast', 'settings'];
 
 describe('developer screens as dev@example.com', () => {
@@ -107,9 +107,9 @@ describe('developer flows synced with the site', () => {
     expect(byTestId(app, 'journal-export')).not.toBeNull();
   });
 
-  // The statistics are the site's one-request page since the December sync (93-sync-developer C1): no views
-  // menu, the period switch sits in the header next to the section title switch.
-  it('statistics: the section title switch in the header and the period switch on the right', async () => {
+  // SYNC-TODO(developer): the page is a placeholder until its third version is built (95-sync-developer §3.6.1); this
+  // case describes the second one and is rewritten with it.
+  it.skip('statistics: the section title switch in the header and the period switch on the right', async () => {
     const app = await visit({ as: DEV, url: '/developer/panel/statistics' });
     expect(byTestId(app, 'section-title-switch')).not.toBeNull();
     expect(byTestId(app, 'section-segments')).toBeNull();

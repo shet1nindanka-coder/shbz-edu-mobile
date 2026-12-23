@@ -2,14 +2,182 @@
 
 Public API of the shared layers, as reported by the agents that built them. Area screens and mock members build on these; read the section you need before writing code. The code is the final authority — if a signature here disagrees with the source, trust the source and fix this file.
 
-The section **«December sync (94)»** right below lists what the sync to the site of 21.12.2026
-(`docs/spec/94-sync-contract.md`) added to the shared layers: the `board` member and its stream, `ctx.titles`,
-`ctx.board`, the audit merge / throttle, and the new shared components. Where an older line further down
-disagrees with it (a method count, a removed group or statistics API), the sync section wins.
+The section **«Sync of 23.12.2026 (96)»** right below lists what the latest sync (`docs/spec/96-sync-contract.md`)
+added to the shared layers — the video call's engine, provider and host, `ctx.submissions`, `ctx.lessonCalls`, the
+personal AI shares, new shared components; **«December sync (94)»** after it, what the sync of 21.12.2026 did. Where an
+older line further down disagrees with one of them, the newer section wins.
+
+## Sync of 23.12.2026 (96)
+
+What the sync to the site of 23.12.2026 (`docs/spec/96-sync-contract.md`, behaviour in `docs/spec/95-sync-*.md`) added to the
+shared layers. The video call of a lesson is the largest part of it; the word for it everywhere in the code is `lessonCall(s)` —
+`calls` stays the parent calls.
+
+### API: 12 members, 134 methods
+
+- `ApiClient` = `shell` (11) · `studentStudy` (10) · `studentWork` (11) · `teacherStudents` (23) · `accounts` (4) · `planner`
+  (30, ★ `getPlatformSchedule` — D only; `getSchedule` becomes T only with it, R26) · `calls` (3) · `stats` (3: `getPlatformStatistics`
+  rewritten, ★ `listStatisticsStudents`, ★ `exportTeacherHours`) · `content` (19) · `developer` (7) · `board` (9, ★ `submitRegion`,
+  ★ `downloadPdf`) · ★ `lessonCalls` (4: `getCall`, `issueCallToken`, `moderateCall`, `reportCallFailure`; `LessonCallsApi`, types in
+  `src/api/types/lesson-calls.ts`). `API_METHOD_COUNT = 134`.
+- `call: LessonCallView | null` on `ActiveLessonDto` and `LessonBoardModel` (null = calls are not enabled for the lesson; there is
+  no `hasCall` field); `boardPdfUntil` on `ScheduleLessonDto` and `LessonBoardModel`; `LoginResponse.passwordWeak`;
+  `StudentCardResponse.deletion` (D only).
+- Portions: `planner.listLessons({ upcoming, past })`, `calls.getParentCallsOverview({ …, show, studentId })`,
+  `stats.listStatisticsStudents({ q, topic, show })`. The argument is in the query key; the prefix still invalidates all.
+- Error codes: 26 new, `alreadyClosed` gone (the table with status, method and text is 96 §3). `lessonCallLeaderOnly` is an
+  endpoint 403 (never a sign-out). The retention question of the developer panel is **data** (`ok: false` + `retention`), not an error.
+- `RATE_LIMITS` is one table for every deviation (96 §2.2); ★ `AI_PERSONAL_SCOPES`, `REQUEST_TIMEOUTS`.
+- «Never auto-retry a mutation» has two sanctioned exceptions (R38): the outbox of the whiteboard (pauses 2, 4, 8, 15 s) and
+  `studentWork.joinLesson` (3, 10, 30, then every 60 s while the tab is in front, `retryUntilDone`). `submitRegion` and the methods of
+  the call are not exceptions; the call's rejoin loop is the engine's own.
+
+### Domain modules
+
+Exported from `@/domain`: `storable` (`storableText`, `isStorableDate` — its only home), `repeat-guard`, `homework-repeat`
+(`MAX_HOMEWORK_NUMBERS`; `LIMITS.homeworkMaxNumbers` is a copy pinned by `tests/contract-drift.test.ts`), `latex-inline`
+(`splitInlineLatex`, `shortenRecognizedAnswer` — cuts at 140 characters, never inside a formula). **Imported by path** (R41;
+names of several clash with the barrel):
+
+| Module | What it is for |
+|---|---|
+| `lesson-call` | window and phase of a call, roles, `lessonCallsEnabled(settings…)`, `LESSON_CALL_MAX_PARTICIPANTS`, `parseIdList` |
+| `lesson-call-view` | main tile, speaker, quality plan, grid, zoom / clamp / rotate, floating box, `rejoinDelay`; four gesture functions carry the `"worklet"` directive (a test keeps it through a re-port) |
+| `lesson-call-link` | `lessonCallPath(id)`, `safeCallNextPath(value)`; the shared link is `` `https://${SITE_HOST}${lessonCallPath(id)}` `` |
+| `lesson-call-demo` [MOBILE] | `DemoCallBackend`: what the demo engine asks of the mock's room |
+| `site-host` | `SITE_HOST` |
+| `lesson-list` | portions of the lessons list: `nextLessonShow(show, total)`, `LESSON_LIST_STEP` 30, `LESSON_LIST_MAX` 300 |
+| `schedule-address`, `stats-period` | days and spans of the developer's calendar and of the statistics |
+| `lesson-starts-at`, `plan-items-limit`, `lesson-pending-marks`, `lesson-pdf-name` | start in the future, 40 numbers a part, own marks over an older page, names of handouts |
+| `topic-conditions` | `topicConditionsFrom(payload, numbersCount)`: an empty answer for a topic with numbers is a failure |
+| `dashboard-refresh` | `planRefresh`, `reconnectRefreshDelay`, `reconnectDelay` |
+| `session-lifetime` | 30 days from the last visit |
+| `ai-personal-limits`, `reference-answer-leak`, `retry-until-done` | personal daily shares, the filter of reference answers, repeats until done |
+
+Changed rules every caller meets: `progress-policy` returns a cleared lesson result to the colour from **before** the lesson
+(`statusBeforeLesson`, R16); `stable-list` keeps a seen row that the answer no longer holds (`keepSeenRows`);
+`parent-call-state` has no `shouldCreateParentCallNotification` any more — `summarizeDueParentCalls`, `pickParentCallPage`,
+`compareParentCallUrgency` instead; `password-policy` takes an `owner { name, login }` (a password made from the name is refused);
+`homework-attention` adds `sortHomeworksForStudent`; `student-list` adds `namesakeIds`; `lesson-live` adds `needsTeacherVerdict`,
+`CHECK_SKIPPED`, `lastLessonMark`, `isLessonItemPassed`.
+
+### Mock context additions
+
+- `ctx.submissions` (`src/mock/rules/lesson-submission.ts`, R13) — the ONE acceptance of a lesson solution:
+  `acceptLessonItemSubmission({ user, lessonId?, itemId, photos, beforeStore? })` → `{ submission, number, checked }`,
+  `reopenResubmittedItem`, `wasMarkedAfterSubmission`, `wasMarkedNotSolved`, `failSubmission(id, error)`, `dropLostChecks({ lessonId,
+  studentId? })`, `toStudentDto` (the only projection of a hand-in a student receives). **`checked: false` = no AI left today: the row is
+  `DONE` with `error = CHECK_SKIPPED` and waits for the teacher — an answer, not an error.** Used by `submitLessonItem`,
+  `board.submitRegion`, `setItemResult` and the panel's «Разморозить».
+- `ctx.lessons.markPresence(studentId, lessonId)` → `"ok" | "not_found" | "not_active"` (the tab, a hand-in) and the silent
+  `ctx.lessons.notePresence(userId, lessonId)` (whiteboard, a call pass; never the scripted people). R12.
+- `ctx.limits` — personal daily AI shares (R14): `takeStudentAiSlot(kind, studentId)` / `releaseStudentAiSlot`,
+  `takeTeacherPlanSlots(teacherId, count)` / `releaseTeacherPlanSlots` (a DEVELOPER always gets `"ok"`; plans, sets and the AI edit
+  draw on it, portraits do not), `resetPersonalShares()`; `refundSliding(scope, identifier)`. The personal share is taken before the
+  school's budget and given back when the budget refuses.
+- `ctx.lessonCalls` (`src/mock/rules/lesson-call.ts`, owned by the lesson-call area) — `access`, `view(user, lesson)` for the DTOs,
+  `page`, `issuePass`, `moderate`, `report`, `running()` for the panel, `emulate(event)`, and the hooks other members **already call**:
+  `close(lessonId)` (finish, delete), `sync(lessonId?)` (another time, `closesAt`, the `callSweep` job every 60 s), `removeUser(userId)`
+  (password change or reset, a deleted account).
+- `ctx.board` — `forget(lessonId, "cancelled" | "moved")`, `recheck(lessonId)` (leaders changed, a sign-up cancelled), `region`,
+  `snapshotRegion`, `pdfUntil(lessonId)`, `downloadPdf`; its deps gained `notify`, `notePresence` and `renderRegion`.
+- `ctx.notify` — `parent_call_due` is ONE summary with at most one unread; `lessonCancelled(ids, lesson)` finds the variant `assigned`
+  itself (`!lesson.isOpen`); ★ `whiteboardPdf(ids, lesson, until)`.
+- `ctx.brokenFormulas(value): string[]` (R18) and `ctx.errors.pdfBusy()`. Device hooks of `createMockApiClient`:
+  `findBrokenFormulas` (wired in `src/providers/services.ts`, because the check needs KaTeX) and `renderBoardRegion`.
+- `src/mock/rules/login-limits.ts` (only failures count, by login and by address, `consumeLoginAttempt` / `clearLoginAttempts` /
+  `forgetLoginAttempts`); `src/mock/storable-arguments.ts` cleans every plain argument of every call (`storableText`), so no member does it.
+- `src/mock/rules/homework-issue.ts` recognises a repeat (60 s, the same student, deadline and set): `repeated: true`, no second
+  notification, event or row. A member that needs `createRepeatGuard` creates it with the mock clock (`ctx.now`) and drops it with the
+  dataset.
+- Store: `boardPdfs`, `Lesson.goneAttendance`, `LessonParticipant.callRemovedAt`, job kind `callSweep`. Timings `boardSnapshotMs` 900,
+  `boardIdentifyMs` 1500, `callSweepMs` 60 000.
+- Controls: `videoServer` (`ok | down | off`), `callScript`, `callCrowd`, `callNextJoin`, `callDevices`, `controls.callEvent(event)`,
+  `ForcedError` += `"pdfBusy"`.
+- Fixtures: `FIXTURES_REVISION = 8` for the whole sync (do not bump again within it); 18 personas, 19 users, 8 topics, 87 numbers.
+  `defaultSiteSettings()` keeps the site's `lessonCallsMode: "off"`, `buildFixtures` seeds `"all"` (R8). Running lessons: `les_live`,
+  `les_live_igor`. Ids of the second start with the letters of the first (`li_les_live_…`): never filter by an id prefix.
+
+### The video call: engine, provider, host
+
+- **The seam** — `src/services/call/types.ts`: `CallEngine` (what the screens call) and `CallSnapshot` (what they draw). Which engine
+  stands behind it is one line of the composition root, `AppRuntime.createCallEngine({ lessonId, role })` in
+  `src/providers/services.ts`: the demo engine now (the own camera is real, the others are scripted by the mock), LiveKit together
+  with the server (it needs native WebRTC, so not in Expo Go). Screens never import an engine.
+- **`<LessonCallProvider>`** (`src/providers/call-provider.tsx`, mounted in `src/app/_layout.tsx` around the navigator, R4) and
+  `useLessonCall()` → `{ call, live, resumable, open(lesson, options?), close, forget, setStage(lessonId | null), stageLessonId }`. One
+  call at a time; its rules are pure (`src/services/call/call-session.ts`): `open` of the same lesson goes on with its call, a
+  sign-out ends it, the camera leaves with the background and comes back after the lock, a call the app was closed in can be resumed
+  for 20 minutes (`shbz-call`).
+- **`<CallHost />`** (`@/screens/lesson-call`) after `</DockHost>` in the root layout: the only place the picture is drawn — full
+  window while the call page has the stage (`setStage`), a floating window otherwise. No screen has a slot for the call (R1).
+- **`useLessonHeaderActions({ board, call, trailing?, size?, testID? })`** (`@/components/lesson-call-button`) → the `aside` of a lesson's
+  header, «Доска» · «Видеозвонок» (· a third action, on a tablet only), or `null`. The student's «Занятие» and the lesson board both
+  use it.
+- **The camera loan** — `@/services/camera`: the running call registers itself (`registerCameraHolder`), a solution photo borrows the
+  camera (`withBorrowedCamera(run)` around the system camera; it goes back 150 ms after). A phone has one camera.
+- **Room for the window** — `setFloatingInset(height)` (`@/ui`): `Screen` adds it under its content by itself;
+  `useFloatingInset()` for a layout that pads on its own. Where the dock is: `useDockFrame()` → `{ shown, inset }` (`@/navigation`;
+  `inset` is meaningful only while `shown`).
+- `expo-camera` is the one new dependency (in Expo Go); one camera text in `app.json` and `locales/{ru,en}.json`, no microphone
+  permission (`tests/app-config-camera.test.ts`). Strings: `dict.call` (site), `m.lessonCall` (mobile).
+
+### Navigation additions
+
+- 40 screens (S 17, T 26, D 30): ★ `lessonCall.main` `/call/[lessonId]`, ★ `board.pdf` `/board/[lessonId]/pdf` (both S · T · D, root
+  stack, no dock), ★ `stats.students` `/developer/panel/statistics/students` (open it from `stats.main` with `nav.push`, not
+  `nav.open`, or the period of the statistics is lost; R33).
+- The board, its PDF, the file viewer and the call are **cards** (`presentation: "card"`, `fade`), not iOS modals (R28): the window
+  of a call could not be seen over a modal. `ModalRouteFrame` is left on the two sheets, `notifications` and `number-search`;
+  `navigateTo`, `openSettings`, `openFiles` and `openDemoData` close such a sheet before they push a card.
+- `nav.backTo(link)` — back, or `link` when a link opened this screen by itself (the board, its PDF, the call, a page of the
+  statistics); the route file passes it to the screen as `onBack`.
+- `linkAfterSignIn({ passwordWeak })` (`src/navigation/pending-link.ts`): a `/call/<id>` link followed signed out is kept in memory and
+  opened after the sign-in; else a weak password opens the settings. Asked once by `ShellEffects`.
+- Params: `calls.list { scope?: "all" }`, `stats.main { period?, from?, to?, sort? }` (`statsPeriodParams`), `shell.settings {
+  passwordWeak? }`.
+
+### Shared UI, components and services
+
+- **«⋯»** — `<MoreButton name | label busy? onPress />` + `<ActionSheet>` (`@/components/action-sheet`): `SheetAction.reason?` (a
+  disabled row says why, does not close the sheet), a hairline before the first `danger` row. `IconButton loading`.
+- **`<DisclosureRow label expanded onToggle busy? meta? trailing? />`** (`@/components/disclosure-row`) — every fold.
+- **`useSeenRows(freshRows, keyOf, resetKey)`** → `{ rows, put(row), drop(key) }` (`@/components/stable-list`) — a portioned list whose rows
+  stay while they are looked at; `put` the row a write returned, `drop` one that is gone. `useStableGroups` stays; `useStableOrder` is gone.
+- **`useDayPanelReveal()`** → `{ scrollRef, dayPanelRef, onDayPanelLayout, reveal }` (`@/components/day-panel-reveal`) with
+  `MonthCalendar`'s `dayPanelRef` / `onDayPanelLayout`: a tap on a day scrolls its panel into view (phone only).
+- **`refreshFailureOf(query)`** → `{ error } | null` (`@/components/load-failure`, R36) — every notice «не удалось обновить» over shown data
+  reads it instead of `query.isError`: no connection and a `503` are silent and repeated in the background after 3, 6, 12, 30 s
+  (`refreshQueries` and, for reads a screen starts itself, `retryBackgroundFailures`).
+- **Math** — `<BoardCardMath text fontSize />` (a condition card of the whiteboard; `BoardMathText` and `whiteboard-text.ts` are gone),
+  `<MathInlineText value variant? color? />` for every text the AI wrote (a recognised answer, a comment, an explanation; takes no
+  touches, so the row around it stays pressable), `findBrokenFormulas(value)`. A formula KaTeX cannot read is shown as its source in a chip.
+- **Number picker** — `LessonNumberPicker remaining?` (how many may still be picked: at 0 the unpicked cards are locked),
+  `<TopicConditionsNotice onRetry retrying? />`.
+- **Handouts** — `HandoutRequest` carries `kind`, `date`, `title`, `studentNames` (the file is named after them);
+  `HandoutFailure.canRetry` (`503 pdfBusy`: «Повторить», never the HTML version).
+- **Photos** — `PickResult.unreadable?` (names of photos the device could not open; the others go on), `PhotoGridItem.failed`.
+- **Files** — `downloadedFileUri(file)` (`@/services/files`): the local URI of a `DownloadedFile` for `shareFile` (an Excel file, a journal);
+  `cacheFileName` transliterates Russian names.
+- **UI kit** — `BottomSheet scrimGuardMs?` (`Dialog` passes 400: the second tap of a double tap does not close it), `ErrorState note?`.
+- **Realtime** — `useRealtimeBridge(role, userId)`: `createRefreshScheduler` decides when (`planRefresh`), `invalidation.ts` what; no plan →
+  the keys are only marked stale and read on focus.
+- **Words of a failure** — `network` → `dict.connection.offlineAny`, `internalError` → `dict.connection.serverFailed` for every role;
+  `m.common.errors.{network, internalError}` are gone (R23).
+- **Shell** — `useSession().passwordWeak`; `RouteErrorBoundary`: «Попробовать снова» marks the cache stale, the second crash of a page
+  within 60 s drops the cached answers no screen shows, offline it only says so; `RootErrorBoundary` has texts of its own.
+- **Visual check** — `npm run test:visual` (`tests/visual/README.md`): a new screen or state is one line of `tests/visual/screens.mjs`;
+  `--update` is run once, after the last area, by the one who has looked at the report (R44).
+
+### Until the areas are done
+
+A method not written yet rejects `501 notImplemented`, a screen not built yet is a `<SyncPlaceholderScreen>`, a DTO field without its rule
+has a neutral value; each carries `// SYNC-TODO(<area>)` with the section of the spec that describes it. `grep -rn "SYNC-TODO(" src tests
+native-tests` is the list of what is left; at the end of the sync it is empty.
 
 ## December sync (94)
 
-### API: 11 members, 125 methods
+### API: 11 members, 125 methods (12 and 134 since the sync of 23.12)
 
 - `ApiClient` = `shell` (11) · `studentStudy` (10, ★ `getProgressTopics`) · `studentWork` (11) · `teacherStudents`
   (23; the student card methods are T · D, 94 R4) · `accounts` (4) · `planner` (29) · `calls` (3) · `stats` (1,
@@ -55,7 +223,7 @@ disagrees with it (a method count, a removed group or statistics API), the sync 
 - Screens: `board.main` (`/board/[lessonId]`, root stack, full screen, no dock). The student enters from the
   «Занятие» tab (a `Button` in the `ShellAppBar` aside, `GetLessonResponse.openBoardLessonId`, 94 R8 / R10),
   staff from the lesson board (`DetailAppBar` aside, 94 R9). `whiteboardPhase(lesson, now)` and the other pure
-  rules are in `src/domain/whiteboard.ts`, `whiteboard-select.ts`, `whiteboard-text.ts` (1:1 ports).
+  rules are in `src/domain/whiteboard.ts`, `whiteboard-select.ts` (1:1 ports).
 
 ### Mock context additions
 
@@ -92,7 +260,7 @@ disagrees with it (a method count, a removed group or statistics API), the sync 
   `monitor` slice (script markers, checks, Telegram routes) feeds `developer.getServerMonitor`.
 - Controls (`MockControls`, Demo data screen): `boardScript` (scripted board participants, default on),
   `availabilityEnabled` / `availabilityOutcome`, `telegramConfigured` / `telegramOutcome`.
-- Fixtures: `FIXTURES_REVISION = 7` for the whole sync (do not bump again within it); `DEMO_PERSONAS` has 17 rows.
+- Fixtures: revision 7 (8 since the sync of 23.12).
 
 ### New shared UI, components and services
 
@@ -109,7 +277,7 @@ disagrees with it (a method count, a removed group or statistics API), the sync 
   `pickerValueInPast`, `pickPickerDay`, `pickerMinuteOptions`, …; a form refuses to save on the first two);
   the field's own parsing in `src/ui/internal/date-time.ts` (`parseFieldValue` accepts date-only values,
   `parseDateTimeValue` stays strict).
-- **Stable lists** — `@/components/stable-list`: `useStableOrder(items, keyOf, resetKey)` and
+- **Stable lists** — `@/components/stable-list`: `useSeenRows` (a flat list, see 96 above) and
   `useStableGroups(items, keyOf, naturalGroup, resetKey)`: a row keeps the place / group it had when it first
   appeared until the screen goes away or `resetKey` (scope + query + filters joined with «|») changes (owner
   09.12.2026, the site's `lib/stable-list.ts`; pure rules in `@/domain/stable-list`). For the teacher's calls
@@ -134,10 +302,8 @@ disagrees with it (a method count, a removed group or statistics API), the sync 
   The «что показано» trigger is the site's `.shbz-list-trigger`: icon, label, count; only the label gives way
   to an ellipsis, and beside the search it takes at most half the row. On a phone a toolbar with a search and
   an `aside` (the journal's download) puts the search on a row of its own.
-- **Math** — `BoardMathText({ text, color, fontSize })` (`@/components/math`): a whiteboard text item — native
-  text when it has no formula, otherwise one KaTeX document with line breaks kept (`$$…$$` before `$…$`); a
-  broken formula shows its source in the danger colour. `MathView` takes `vars` (CSS variables over the
-  theme's).
+- **Math** — `MathView` takes `vars` (CSS variables over the theme's); the whiteboard's condition card is `BoardCardMath`
+  (96 above).
 - **Photos** (94 R20) — `PickOptions` gain `maxSide` (default 2560), `jpegQuality` (0.88) and `flattenOnWhite`
   (false); the board passes 1600 / 0.85 / true.
 - **Preferences owner** (shell §3.8) — `applyPrefsOwner(storage, userId)` / `resolvePrefsOwnerAction` in
@@ -152,8 +318,8 @@ disagrees with it (a method count, a removed group or statistics API), the sync 
 - **Brand** — `Logo` reads `dict.brand` (name, short, sub).
 - **Zone change** — when `zoneEpoch` moves and the device offset changed, the whole query cache is invalidated
   (`useZoneEpoch` in `src/providers/app-providers.tsx`, 94 R1).
-- **Parent-call reminders** — `planParentCallReminders(response, now, texts, { daysAgo })`: `daysAgo(days)`
-  gives «31 день назад» (`dict.notifications.parentCall.daysAgoForms`) for the site's `{ago}`.
+- **Parent-call reminders** — `planParentCallReminders(response, now, texts, locale)`: at most one reminder a Moscow day,
+  at 10:00, with the number of students whose call becomes due that day.
 
 ### Navigation additions
 
@@ -162,9 +328,9 @@ disagrees with it (a method count, a removed group or statistics API), the sync 
 - The developer's student card: `/developer/students/[studentId]{,/review,/assign,/lessons}` (developer
   stack; `teacher.student.*` are T · D). The «аккаунты» dock item stays lit there.
 - New params: `student.homeworks { gone?: true }` (`?gone=1`), `student.theory { topicId? }` (`?topic=`),
-  `planner.lessonNew { studentId?; kind?: "open" }`, `stats.main { period?: "30d"; sort? }`,
+  `planner.lessonNew { studentId?; kind?: "open" }`, `stats.main { period?; sort? }` (96),
   `developer.journal { outcome?; days?; section?; actor? }` (`section` = «a,b»), `developer.accounts { activity?:
-  "inactive" }`. Parsers in `routes.ts`: `statsPeriodParam`, `teacherSortParam`, `journalSectionParam`,
+  "inactive" }`. Parsers in `routes.ts`: `statsPeriodParams`, `teacherSortParam`, `journalSectionParam`,
   `journalActorParam`, `lessonKindParam`, `goneParam`, `accountsActivityParam` (`statsViewParam` is gone).
   `NavTarget` gains `student.lesson` and `developer.accounts`.
 - A screen not ported yet renders `<SyncPlaceholderScreen screen=… />` (`@/screens/shell`) with a
@@ -226,10 +392,10 @@ Shared pieces the areas added while porting their screens (each small and additi
 - Types `ApiProviderProps`, `ApiMethodParams`, `ApiQueryKeyArgs`, `ApiQueryKey`.
 
 **`@/api/client`** (no React — safe for mock code and tests):
-- Interfaces `ApiClient`, `ShellApi`, `StudentStudyApi`, `StudentHomeworkLessonApi`, `TeacherStudentsApi`, `DeveloperAccountsApi`, `TeacherPlannerApi`, `ParentCallsApi`, `StatisticsApi`, `ContentApi`, `DeveloperApi`, `BoardApi`.
+- Interfaces `ApiClient`, `ShellApi`, `StudentStudyApi`, `StudentHomeworkLessonApi`, `TeacherStudentsApi`, `DeveloperAccountsApi`, `TeacherPlannerApi`, `ParentCallsApi`, `StatisticsApi`, `ContentApi`, `DeveloperApi`, `BoardApi`, `LessonCallsApi`.
 - `FileService`, `PreferencesStore`, `AppServices`.
 - Helper types `Res<T>`, `Abortable`, `RealtimeSubscribeOptions`, `UploadFileOptions`, `DownloadableFile`, `ApiMember`, `ApiMethodName<M>`.
-- Values `API_MEMBERS`, `API_METHODS` (method names per member, compiler-checked against the interfaces — use it for the mock's 125-name completeness test), `API_METHOD_COUNT` (125).
+- Values `API_MEMBERS`, `API_METHODS` (method names per member, compiler-checked against the interfaces — use it for the mock's 134-name completeness test), `API_METHOD_COUNT` (134).
 
 **`@/api/errors`** (no React):
 - `class ApiError` — `new ApiError({ code, message, status, retryAfterSeconds?, params?, details? })`, `ApiError.fromBody(status, body)`, `ApiError.network(message)`, `.toBody()`.
@@ -282,7 +448,7 @@ Shared pieces the areas added while porting their screens (each small and additi
   - `controls`: `get`, `set(key, value)`, `resetDemoData`, `clearLimiters`, `exhaust(scope, id, rule?)`, `rearmSoonLesson`, `listLimiters`, `datasetInfo`, `setAutoReseed`
   - `backend: MockContext`
 - Clocks: `createSystemClock`, `createManualClock(start)` with `advance` / `set`.
-- Fixtures: `buildFixtures(t0)`, `USER`, `TOPIC`, `numberId(label)`, `DEMO_PASSWORDS`, `DEMO_PERSONAS` (17 rows for the demo screen), `MOCK_COVERAGE`, `FIXTURES_REVISION` (7).
+- Fixtures: `buildFixtures(t0)`, `USER`, `TOPIC`, `numberId(label)`, `DEMO_PASSWORDS`, `DEMO_PERSONAS` (18 rows for the demo screen), `MOCK_COVERAGE`, `FIXTURES_REVISION` (8).
 - Store: `MockStore`, `MockPersistence`, `createMemoryStorage`, `MockStorageAdapter`, row types (`MockUser`, `MockStoredFile`, `MockJob`, `MockRowScript`, `MockPlanScript`, `ScriptedResult`).
 - Controls and samples: `MockControls`, `MockControlActions`, `LimiterPin`, `ForcedError`; `MockFileSample`, `MOCK_DOCUMENT_SAMPLES`, `mockSampleUrl`, `parseMockSampleUrl`.
 - Rule V: `scriptVerdict`, `selectFoundNumbers`, `scriptHomeworkCheck`, `scriptLessonSubmission`, `scriptedResult`, `failedCheckError`, `failureRefundsBudget`, `MOCK_MODEL_NAME`.
@@ -307,7 +473,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `documents`: `download(kind, fileName)`, `url(kind, query)`
 - `switches`: `takeNextCheckOutcome()`, `takeNextPlanOutcome()`, `current()`
 
-**`@/mock/members/*`** — one file per `ApiClient` member: `createShell`, `createStudentStudy`, `createStudentHomeworkLesson`, `createTeacherStudents`, `createDeveloperAccounts`, `createPlanner`, `createCalls`, `createStats`, `createContent`, `createDeveloper`, `createBoard`. A method the mock does not implement yet rejects `501 notImplemented` (`ctx.errors.notImplemented`, 92 R19) and carries a `// SYNC-TODO(<area>)`.
+**`@/mock/members/*`** — one file per `ApiClient` member: `createShell`, `createStudentStudy`, `createStudentHomeworkLesson`, `createTeacherStudents`, `createDeveloperAccounts`, `createPlanner`, `createCalls`, `createStats`, `createContent`, `createDeveloper`, `createBoard`, `createLessonCalls`. A method the mock does not implement yet rejects `501 notImplemented` (`ctx.errors.notImplemented`, 92 R19) and carries a `// SYNC-TODO(<area>)`.
 
 **`@/mock/testing`** — `createTestMock(options?)` returns `{ api, clock, storage, ctx, store, signIn(login, password?), signOut, setLocale, setOnline }` on a manual clock with zero latency; `TEST_T0`, `demoPasswordFor`.
 
@@ -334,7 +500,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 
 **`@/providers`**
 - `AppProviders` — composition root, already mounted in `src/app/_layout.tsx`.
-- `useSession()` → `{ status, user, restored, notice, tokenNotRemoved, dismissNotice, dismissTokenNotice, signIn, signOut, applyUser, applyRotatedToken, refreshUser, retryRestore }`. `signOut()` keeps the unsent writes for the same user (as an expiry does: delivered at that user's next sign-in, dropped when another account signs in); only `signOut({ discardUnsentWrites: true })` deletes them — pass it only after the user confirmed (Settings). `tokenNotRemoved`: the last sign-out could not remove the stored token (every fallback failed); the login screen says so, `dismissTokenNotice` hides it (`dismissNotice` hides only the session-expired `notice`; the two are independent). Session-level side effects follow the session GENERATION (`getAppRuntime().sessionGeneration()`, bumped whenever the installed token changes): a `sessionExpired` / role refusal / `GET /me` answer / file 401 that belongs to an older generation is ignored by the provider (its caller still gets the rejection), so a stale request of the previous user never signs out or re-reads the next one.
+- `useSession()` → `{ status, user, restored, passwordWeak, notice, tokenNotRemoved, dismissNotice, dismissTokenNotice, signIn, signOut, applyUser, applyRotatedToken, refreshUser, retryRestore }`. `signOut()` keeps the unsent writes for the same user (as an expiry does: delivered at that user's next sign-in, dropped when another account signs in); only `signOut({ discardUnsentWrites: true })` deletes them — pass it only after the user confirmed (Settings). `tokenNotRemoved`: the last sign-out could not remove the stored token (every fallback failed); the login screen says so, `dismissTokenNotice` hides it (`dismissNotice` hides only the session-expired `notice`; the two are independent). Session-level side effects follow the session GENERATION (`getAppRuntime().sessionGeneration()`, bumped whenever the installed token changes): a `sessionExpired` / role refusal / `GET /me` answer / file 401 that belongs to an older generation is ignored by the provider (its caller still gets the rejection), so a stale request of the previous user never signs out or re-reads the next one.
 - `useCurrentUser()` — the signed-in user; use on role-tree screens. `useRole()` — role or null.
 - `usePreferences()` → `{ preferences, loaded, localePending, setThemeMode, setHints, setLocale, setBiometricLock, setReminder }`.
 - `useHintsEnabled()`, `<Hint>…</Hint>` — wrap every explanatory line; renders only when hints are on.
@@ -343,7 +509,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - Demo (mock builds): `getDemoBackend()`, `getDemoPersonas()`, `setLoginPrefill()`.
 
 **`@/navigation`** (React) and `@/navigation/routes`, `@/navigation/tabs` (pure)
-- `useAppNavigation()` → `{ canOpen, open, push, replace, back, goHome, openSettings, openNotifications, openNumberSearch, openFiles(files, {initialIndex,title}), openDemoData, openTeacherMore }`. `open(link)` follows the placement rule; `push` / `replace` act in the current stack. A screen never imports `expo-router`.
+- `useAppNavigation()` → `{ canOpen, open, push, replace, back, backTo, goHome, openSettings, openNotifications, openNumberSearch, openFiles(files, {initialIndex,title}), openDemoData, openTeacherMore }`. `open(link)` follows the placement rule; `push` / `replace` act in the current stack. A screen never imports `expo-router`.
 - `useNavTarget(target)` → `{ canOpen, open }`; when `canOpen` is false render plain text.
 - `useScreenFocused()` — the calling screen is the focused one (tab scenes and screens under a pushed one stay mounted: polling, the lesson "join" call and keep-awake follow focus, not mounting).
 - `useStillHere()` → `() => boolean`: the calling screen is still mounted and focused. Ask it before navigating (or setting screen state) in a mutation's hook-level `onSuccess` / `onError`, which TanStack runs even after the screen was left: an abandoned request must not open its result over whatever the user went to, nor make `navigateTo` pop an overlay they opened since (the number search uses it).
@@ -352,7 +518,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `navigateTo(link, role)`, `navigateHome(role)` (leaves the screen it was called from behind: the selected tab's stack is popped before switching to the home tab), `useTrackPosition()`, `useRootStackKeeper(role, mounted)` (root layout only: keeps the session's bottom route — the role tree, or `login` — at the bottom of the root stack; pure rule `normalizeRootStack` in `@/navigation/root-stack`).
 - `@/navigation/viewer-handoff` (pure): `handOverViewerFiles(files, title?)`, `withHandedOverUris(files)`, `handedOverTitle(files)`, `clearViewerHandoff()` — how a downloaded document (`localUri`) and the viewer title reach the file-viewer route. Route params are untrusted (every route is a deep link), so the URL of the viewer carries file references only; see the decisions below.
 - Types: `AppLink` (`{ screen } & params`, superset of `NavTarget`), `ScreenParams[ScreenId]` (use as screen props), `FileViewerFile`, `AppHref`, `NavigationPlan`.
-- Pure helpers: `routeFor`, `hrefFor`, `hrefToPath`, `planNavigation`, `tabLandingHref`, `canOpen`, `homeHref`, `positionOf`, `parseAppLink`, `allRoutePatterns`, `EXTRA_ROUTES`, and the param readers `stringParam`, `requiredParam`, `panelTabParam`, `journalOutcomeParam`, `journalDaysParam`, `journalSectionParam`, `journalActorParam`, `statsPeriodParam` / `teacherSortParam` (`stats.main` takes `?period=30d` and `?sort=` like the site), `lessonKindParam`, `goneParam`, `accountsActivityParam`, `fileViewerFilesParam`, `indexParam`.
+- Pure helpers: `routeFor`, `hrefFor`, `hrefToPath`, `planNavigation`, `tabLandingHref`, `canOpen`, `homeHref`, `positionOf`, `parseAppLink`, `allRoutePatterns`, `EXTRA_ROUTES`, and the param readers `stringParam`, `requiredParam`, `panelTabParam`, `journalOutcomeParam`, `journalDaysParam`, `journalSectionParam`, `journalActorParam`, `statsPeriodParams` / `teacherSortParam` (`stats.main` takes `?period=&from=&to=&sort=` like the site), `callsScopeParam`, `passwordWeakParam`, `lessonKindParam`, `goneParam`, `accountsActivityParam`, `fileViewerFilesParam`, `indexParam`.
 - Tabs: `RoleTabBar`, `tabsForRole(role)`, `moreSections(role)`, `navLabel`, `navItemOf`, `MORE_TAB_NAME`.
 - The route table is the comment block at the top of `src/navigation/routes.ts`.
 
@@ -364,20 +530,21 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `PlannerSegments({ active: 'lessons' | 'drafts' })` — root of the teacher's «занятия» section.
 - `useStudentStreak()`, `useNotifications()`, `useStreakToday()` (the server-corrected Moscow day a cached streak is shown on: pass it to `streakForDay`). The streak is shown in the «За неделю» card of the student's «Обзор»; there is no app-bar pill.
 - `screenTitle(screenId, m.shell.tabs)` — the capitalised section title of a screen for app bars.
-- `ModalRouteFrame({ presentation: 'sheet' | 'fullScreen' })` — wraps the screen of a modal route of the root stack (`number-search`, `notifications`, `file-viewer`): on iOS such a route is a window of its own, so it gets the device insets (0 at the top of a page sheet) and its own slot for the lock cover.
+- `ModalRouteFrame({ presentation: 'sheet' | 'fullScreen' })` — wraps the screen of a modal route of the root stack (`number-search`, `notifications`; the full-screen pages are cards since 96 R28 and need none): on iOS such a route is a window of its own, so it gets the device insets (0 at the top of a page sheet) and its own slot for the lock cover.
 - The countdown helpers live in `@/components/retry-wait` (below).
 
 **Page header rule.** The screen title is the header title (`ShellAppBar title={screenTitle(…)}` for a section root, `DetailAppBar title=… backTitle=…` for a pushed screen); the body never repeats it and there is no kicker. Screen-level controls (segments, the main «add» button) go into the header `aside`. `PageHeader` remains only for the two developer galleries (`/dev-ui`, `/dev-math`).
 
-**Screens** (export name and props are fixed by the route file that renders them; all implemented)
-- `src/screens/student/`: `StudentHomeScreen`, `StudentLessonScreen`, `StudentHomeworksScreen`, `StudentHomeworkScreen({assignmentId})`, `StudentDeadlinesScreen`, `StudentTheoryScreen`, `StudentInfoScreen`, `StudentNumberScreen({number})`.
-- `src/screens/teacher/`: `TeacherHomeScreen`, `TeacherStudentsScreen`, `TeacherStudentScreen({studentId, segment:'review'|'assign'|'lessons', assignmentId?})`.
-- `src/screens/planner/`: `PlannerLessonsScreen`, `PlannerDraftsScreen`, `PlannerLessonNewScreen({groupId?,studentId?})`, `PlannerLessonBoardScreen({lessonId})`, `PlannerDraftNewScreen({lessonId?,groupId?,studentId?})`, `PlannerDraftBoardScreen({planId})`.
-- `src/screens/groups/`: `GroupsListScreen`, `GroupDetailScreen({groupId})`.
-- `src/screens/calls/`: `CallsListScreen({studentId?})`.
-- `src/screens/stats/`: `StatsMainScreen`.
+**Screens** (export name and props are fixed by the route file that renders them)
+- `src/screens/student/`: `StudentHomeScreen`, `StudentLessonScreen`, `StudentHomeworksScreen({gone?})`, `StudentHomeworkScreen({assignmentId})`, `StudentDeadlinesScreen`, `StudentTheoryScreen({topicId?})`, `StudentInfoScreen`, `StudentNumberScreen({number})`.
+- `src/screens/teacher/`: `TeacherHomeScreen`, `TeacherStudentsScreen`, `TeacherStudentAboutScreen({studentId})`, `TeacherStudentScreen({studentId, segment:'review'|'assign'|'lessons', assignmentId?})`.
+- `src/screens/planner/`: `PlannerScheduleScreen`, `PlannerLessonsScreen`, `PlannerDraftsScreen`, `PlannerLessonNewScreen({studentId?,kind?})`, `PlannerLessonBoardScreen({lessonId})`, `PlannerDraftNewScreen({lessonId?,studentId?})`, `PlannerDraftBoardScreen({planId})`.
+- `src/screens/calls/`: `CallsListScreen({studentId?,scope?})`.
+- `src/screens/stats/`: `StatsMainScreen({period?,from?,to?,sort?})`, `StatsStudentsScreen({topic?,q?,onBack})`.
 - `src/screens/content/`: `ContentTopicsScreen`, `ContentTopicScreen({topicId})`, `ContentTopicEditScreen({topicId})`, `ContentNumberScreen({topicId,number})`.
-- `src/screens/developer/`: `DeveloperAccountsScreen`, `DeveloperPanelScreen({tab})`, `DeveloperJournalScreen({outcome?,days?})`.
+- `src/screens/developer/`: `DeveloperAccountsScreen({activity?})`, `DeveloperPanelScreen({tab})`, `DeveloperJournalScreen({outcome?,days?,section?,actor?})`.
+- `src/screens/board/`: `BoardScreen({lessonId,onBack})`, `BoardPdfScreen({lessonId,onBack})`.
+- `src/screens/lesson-call/`: `LessonCallScreen({lessonId,onBack})`, `CallHost` (mounted by the root layout).
 
 **Services**
 - `@/services/network`: `isOnline()`, `useIsOnline()`, `subscribeOnline()`, `startNetworkMonitor()`, `OfflineBannerHost`, `setSimulatedOffline()`.
@@ -385,7 +552,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `@/services/clock`: `useNowTick(intervalMs = 30 000)` — the device clock as render data, for "overdue" / "N min ago" that move without a refetch: the real clock rounded down to the interval (every render reads it; never a tick count — Android timers stand still while the phone sleeps), re-rendering at each interval boundary and when the app returns to the foreground (`subscribeClock`, `clockSnapshot`); `useServerNow(offsetMs, tickMs)` — the server-corrected clock, with `offsetMs = serverClockOffset(response.serverNow, query.dataUpdatedAt)` from `@/domain/server-clock`.
 - `@/services/notices`: one-shot notices between screens (the site's `?deleted=1` redirect params) — `noticeChannel<K>(name)`, `postOneShotNotice(channel, key)`, `useOneShotNotice(channel, onNotice)` (the receiving screen TAKES the key into its own state: shown once), `clearOneShotNotices()` (called on sign-out, so the next account never sees the previous one's banner). Used by the students list (`postStudentsListNotice`) and the topics list (`postTopicsFlash` / `postTopicDeleted`); pure store in `one-shot-store.ts`.
 - `@/services/keep-awake`: `useKeepScreenAwake(active)` — keeps the screen on while `active` (pass a condition that is false when the screen is not focused); never throws, also on web (Screen Wake Lock where the browser has it).
-- `@/services/realtime`: `useRealtimeBridge(role)` (flushes through `refreshQueries`), `useRealtimeState()`, `invalidationPrefixesFor(event, role)`.
+- `@/services/realtime`: `useRealtimeBridge(role, userId)` (flushes through `refreshQueries`), `useRealtimeState()`, `invalidationPrefixesFor(event, role)`.
 - `@/services/notifications`: `localNotifications` (`supported`, `getPermission` / `requestPermission` (three states: `granted`; `undetermined` = the OS prompt can still be shown — Android 13+ reports that as `denied` + `canAskAgain`, mapped by the pure `permissionStateOf`; `denied` = refused for good, only the device settings help), `ensureChannel`, `sync(reminders, keep?)`, `cancelAll`, `removeAll` (sign-out: also dismisses delivered reminders from the tray), `getExactTiming` / `requestExactTiming` (Android 12+ exact-alarm access; without it reminders arrive at an approximate time and settings say so; a change of the access — the in-app button, the system settings while the app is away (re-read on every return to the foreground), or an earlier run — re-arms what is already scheduled, see `remindersToRearm`), `listenForOpens`; `keep` names the categories whose data is not known yet — what is scheduled for them is left alone), the pure planners `planHomeworkReminders` / `planLessonReminders` / `planParentCallReminders` / `selectReminders` / `diffReminders`, and `registerRemotePush` / `unregisterRemotePush` (the single remote-push integration point, a no-op today).
 - `@/services/biometrics`: `getBiometricAvailability()`, `authenticateWithBiometrics(prompt)`, `shouldLockOnResume`, `BIOMETRIC_GRACE_MS`.
 - `@/services/preferences`: `createPreferencesStore(storage)` (implements `PreferencesStore` plus `loadAll`, `setBiometricLock`, `setReminder`), `PREFERENCE_KEYS`, defaults and parsers; `getInterfaceSnapshot()` / `noteInterfaceSnapshot(change)` — a provider-free copy of the language and theme mode the app shows (ru / system until loaded; `PreferencesProvider` updates it on load and on every change), read by the root error shell, which renders in place of the providers.
@@ -398,7 +565,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `@/components/load-failure`: `<LoadFailure query={query} home? testID />` (or `error` / `failedAt` / `onRetry` / `retrying` for a read that is not one query) — the first-load error shell of every section: site title, the server's text, «Попробовать снова», which comes back only after a named `retryAfterSeconds` has passed; `home` adds «На главную». Helpers: `isLoadFailed(query)`, `loadFailureOf(query)` → `{ error } | null`, `isWaitingForNetwork(query)`. Pattern: `data ? … : isLoadFailed(query) ? <LoadFailure query={query} /> : <LoadingState />`.
 - `@/components/undo-toast`: `<UndoToast text undoLabel onUndo testID />` — the floating "done — Undo" card.
 - `@/components/date-time`: `useDateTimeLabels()` — the `labels` of `DateTimeField`.
-- `@/components/action-sheet`: `<ActionSheet visible title actions={[{ key, label, icon, tone?, disabled?, onPress }]} onClose testID />` — a "⋯" menu as a sheet of rows; choosing a row closes the sheet, and the action runs only after the sheet has left the tree (an action usually opens a dialog, and on iOS a modal asked to appear while another is still presented is never shown).
+- `@/components/action-sheet`: `<ActionSheet visible title actions={[{ key, label, icon, tone?, disabled?, reason?, onPress }]} onClose testID />` (opened by `<MoreButton>`) — a "⋯" menu as a sheet of rows; choosing a row closes the sheet, and the action runs only after the sheet has left the tree (an action usually opens a dialog, and on iOS a modal asked to appear while another is still presented is never shown).
 - `@/components/lessons`: `useHandout()` + `<HandoutNotice handout />` (the printable handout of a lesson), `handoutFileId` / `handoutFileName` / `handoutMimeType`, `notePlanRequested` / `planRequestedAtOf` (anchors of a plan regeneration) — shared by the planner boards and the «Занятия» tab of the student card.
 - `@/components/progress-history`: `<ProgressHistorySheet studentId homeworkNumberId visible onClose />` — status history of a student's number (homework review, lesson board, developer journal).
 - `@/components/number-select-card`: `<NumberSelectCard number status? selected conditionLatex? footnote? disabled? onToggle />` — the selectable number card (08 §5.4) of the «Выдать ДЗ» tab and of `LessonNumberPicker` (`@/components/lesson-number-picker`, the one number grid: composer, board, student card).
@@ -573,7 +740,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `statuses`: `homeworkStatusMeta[status]` → `{ tone, isSolved, rank }` (no colours), `HOMEWORK_STATUS_ORDER`, `statusTone(status)`, `isSolvedStatus`, `homeworkStatusLabel(status, dict)`, `lessonResultMeta[result]` → `{ tone, status }`, `LESSON_RESULT_ORDER`, `getStatusCounts`, `completionPercent`, `isHomeworkOverdue`; type `StatusTone`.
 - `utils`: the site's `lib/utils` surface re-exported under one path.
 - `account-validation`: `validateLoginInput`, `normalizeUserName`, `validateNewAccountInput`, `validateDeveloperAccountInput`, `validatePasswordChangeInput`, `MIN_PASSWORD_LENGTH`.
-- `password-policy`: `validatePasswordStrength`, `passwordProblemText(problem, dict.passwordPolicy)`, `MAX_PASSWORD_LENGTH`. `password-generate`: `generateReadablePassword(randomInt?)`, `generatePasswordFromName(name, randomInt?)`, `transliterateRuToLatin`.
+- `password-policy`: `validatePasswordStrength(password, owner?)`, `isPasswordFromName`, `passwordProblemText(problem, dict.passwordPolicy)`, `MAX_PASSWORD_LENGTH`. `password-generate`: `generateReadablePassword(randomInt?)`, `generatePasswordFromName(name, randomInt?)`, `transliterateRuToLatin`.
 - `progress-policy`: `decideProgressChange(current, intent)`, `progressStatusLabel`, `progressSourceLabels`, `progressDecisionLabels`; types `ProgressIntent`, `ProgressDecision`.
 - `solution-check-status`: `getStatusForAiVerdict`, `isStatusDowngrade`. `solution-check-student-view`: `toStudentFacingResult(s)`. `solution-check-parse`: `ERROR_KINDS`, `ERROR_KIND_GROUP`, `parseCheckResponse`, `extractJsonObject`, `normalizeCheckResultsByConfidence`, `CheckVerdict`. `solution-check-history`: `selectCompletedCheckIdsToPrune`.
 - `solution-check-error-text`: `humanizeSolutionCheckError(raw, dict.student.checkErrors)`, `classifySolutionCheckError(raw)` → code, `checkErrorText(code, dict.student.checkErrors)`.
@@ -582,7 +749,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `lesson-plan`: limits (`MIN/MAX_DURATION_MINUTES`, `MIN/MAX_SPEED`, `MAX_GROUP_SIZE`, `MAX_PLAN_ITEMS`, `MAX_TITLE_LENGTH`, `MAX_TEACHER_NOTE_LENGTH`), `normalizePlanParams`, `normalizeSpeed`, `planLessonItemsUpdate`, `collectAvailableNumbers`, candidate builders and response parsers. `homework-plan`: `normalizeHomeworkParams`, `daysUntil`, `pickDominantTopicId` and limits. `plan-error`: `planErrorText(raw, dict.planner.planErrors)`, `planErrorValue(code)`.
 - `attendance`: `nextAttendance`, `summarizeAttendance`, `decideEndOfLessonAttendance`, `formatAttendanceSummary(summary, dict.planner.attendance)`. `report-period`: `academicYearStart`, `reportPeriodStart`, `parseReportPeriod`. `week-buckets`: `mondayOf`, `buildWeekBuckets`, `countByWeek`, `getDayOfWeekIndex`. `group-statistics`: `buildGroupStatistics`, `compareByActivity`.
 - `server-clock`: `serverClockOffset(serverNow, receivedAt)` — how far the server clock is ahead of the device, from a response's `serverNow` and the moment it arrived (`query.dataUpdatedAt`); `correctedNow(serverNow, receivedAt, deviceNow)`. The one implementation for the student, planner and teacher screens (09 §6.2 rule 6).
-- `parent-call-state`: `resolveParentCallReminder`, `shouldCreateParentCallNotification`, `calendarDaysBetween`, `PARENT_CALL_DUE_DAYS`, `PARENT_CALL_OVERDUE_DAYS`, `PARENT_CALL_HISTORY_LIMIT`.
+- `parent-call-state`: `resolveParentCallReminder`, `summarizeDueParentCalls`, `pickParentCallPage`, `compareParentCallUrgency`, `calendarDaysBetween`, `PARENT_CALL_DUE_DAYS`, `PARENT_CALL_OVERDUE_DAYS`, `PARENT_CALL_HISTORY_LIMIT`.
 - `progress-timeline`: `buildProgressTimelineEntries(rows, days, now)`, `buildProgressTimelineView`, `buildTeacherProgressTimeline`, `buildTimelineChartGeometry`, `MAX_TIMELINE_DAYS`. `student-streak`: `buildStudentStreak(entries, locale)`, `computeStudentStreak(rows, now, locale)`, `streakForDay(streak, today)` (a cached streak moved on to a later Moscow day), `STREAK_WINDOW_DAYS`. `student-streak-colors`: `getStudentStreakColorMeta`, `STREAK_COLOR_MILESTONES`.
 - `upload-validation`: `validateUploadMetadata(fileName, declaredMime, size, locale)`, `validateUploadedBytes`, `UploadValidationError`, `MAX_UPLOAD_SIZE_BYTES`, `MAX_ORIGINAL_FILE_NAME_LENGTH`. `upload-file-name`: `getSafeUploadFileName`. `file-access`: `canAccessStoredFile`.
 - `topic-import`: `parseTopicImport`, `parseTopicImportText`, `buildImportPlan`, `buildImportUpdateData` and limits. `topic-import-prompt`: `TOPIC_IMPORT_PROMPT`. `topic-numbers-change`: `buildTopicNumbersChangePlan`, `describeNumberImpact`, `summarizeTopicImpact`, `describeTopicImpact`, `isRemovalConfirmationValid`, `parseConfirmedNumbers`. `teacher-topic-selection`: `getDefaultTeacherTopicId`, `filterTeacherTopicsByQuery`, `moveTopicByDirection`, `findTopicByHomeworkNumber`.

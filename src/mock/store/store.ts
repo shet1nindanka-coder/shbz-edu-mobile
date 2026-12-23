@@ -1,6 +1,6 @@
 /**
  * The shared in-memory store of the mock backend: typed tables, four singletons (meta, site settings,
- * mock controls, the server-monitor simulation), id generation and transactions. One instance serves all nine `ApiClient` members and the
+ * mock controls, the server-monitor simulation), id generation and transactions. One instance serves every `ApiClient` member and the
  * mock `FileService` (docs/spec/90-addendum-5.md B.6 rule 2).
  *
  * The store knows nothing about time, fixtures or persistence: `MockPersistence` saves it, `buildFixtures`
@@ -68,6 +68,7 @@ export class MockStore implements Tables {
   readonly planScripts!: Tables["planScripts"];
   readonly boards!: Tables["boards"];
   readonly boardItems!: Tables["boardItems"];
+  readonly boardPdfs!: Tables["boardPdfs"];
 
   private singletons: Singletons;
   private readonly dirty = new Set<MockDirtyKey>();

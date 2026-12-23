@@ -1,6 +1,6 @@
 /**
- * Notification rules — the mock `lib/notifications.ts`, the lazy parent-call reminders (DEVELOPER readers only
- * since 91-sync-developer C11) and the lazy developer alerts (docs/spec/01-shell-auth.md §3.6 – §3.7, §4.6 – §4.8).
+ * Notification rules — the mock `lib/notifications.ts`, the lazy parent-call summary (DEVELOPER readers only
+ * since 91-sync-developer C11, one row for every student since 95-sync-shell §2.7) and the lazy developer alerts (docs/spec/01-shell-auth.md §3.6 – §3.7, §4.6 – §4.8).
  *
  * A stored row keeps the Russian snapshot (school time zone) plus `type` + `params`; a response renders the
  * text for the request language in the device time zone (92 R20) and carries the navigation `target` computed
@@ -11,6 +11,8 @@
  * approved join request the «Занятие» tab. Lesson notices carry `LessonTitleParams`: the Russian snapshot of the
  * title plus `autoTitle` / `subject` for an auto-titled lesson, so the reader sees the title rebuilt in his
  * language and zone. A failure to notify never fails the write that caused it.
+ * `lesson-cancelled` reaches the students of an ASSIGNED lesson too (`variant: "assigned"`, 96 R39), `whiteboard-pdf` the
+ * people of a closed board whose PDF was saved (95-sync-whiteboard A2).
  * PRIVACY: parent-call comments never appear in a notification.
  */
 import type {
@@ -31,17 +33,23 @@ import { DAY_MS, MINUTE_MS } from "@/domain/moscow-time";
 import { notificationTextFor, renderNotificationText } from "@/domain/notification-text";
 import type { LessonScheduleNotice } from "@/domain/lesson-schedule-notice";
 import { DEVICE_ZONE, SCHOOL_ZONE } from "@/domain/time-zone";
-import { PARENT_CALL_OVERDUE_DAYS, resolveParentCallReminder, shouldCreateParentCallNotification } from "@/domain/parent-call-state";
+import { PARENT_CALL_NOTIFICATION_TYPE, summarizeDueParentCalls, type ParentCallSummary } from "@/domain/parent-call-state";
 import { resolveHrefTarget } from "@/navigation/targets";
 
 import type { MockCore } from "./core";
 import type { MockQueries } from "./queries";
 
-export const PARENT_CALL_NOTIFICATION_TYPE = "parent_call_due";
+export { PARENT_CALL_NOTIFICATION_TYPE };
 /** The developer's bell re-evaluates the reminders at most once a minute per recipient. */
 export const PARENT_CALL_ENSURE_THROTTLE_MS = MINUTE_MS;
 
-/** Site path a parent-call reminder points at; also the key that matches a reminder to its student. */
+/**
+ * Site path of the summary «Пора позвонить: 27 учеников» — every student, not the favorites: the most urgent
+ * stand first there. Also the key that tells the summary from the old reminders, one per student.
+ */
+export const PARENT_CALLS_HREF = "/developer/calls?scope=all";
+
+/** Site path of an old per-student reminder (rows before 22.12.2026); the key that matches it to its student. */
 export function parentCallHref(studentId: string): string {
   return `/developer/calls?studentId=${studentId}`;
 }
@@ -73,6 +81,11 @@ export function lessonTitleParams(lesson: Pick<Lesson, "title" | "autoTitle" | "
   return lesson.autoTitle ? { title: lesson.title, autoTitle: true, subject: lesson.subject ?? "MATH" } : { title: lesson.title };
 }
 
+/** Site path of `whiteboard-pdf`: the PDF of the closed board (screen `board.pdf`). */
+export function boardPdfHref(lessonId: string): string {
+  return `/board/${lessonId}/pdf`;
+}
+
 /** The fields of a lesson a lesson notice reads. */
 export type LessonNoticeSource = Pick<Lesson, "title" | "autoTitle" | "subject" | "startsAt">;
 
@@ -101,9 +114,17 @@ export interface MockNotifications {
   list(userId: string, role: UserRole): NotificationsResponse;
   /** Marks one unread row (or all of them) read; an unknown / foreign / already read id is a no-op. Returns the unread count after. */
   markRead(userId: string, notificationId?: string): number;
-  /** Marks the unread parent-call reminders about one student read FOR EVERY RECIPIENT (after a REACHED call). */
+  /**
+   * After a REACHED call, FOR EVERY RECIPIENT: the old reminders about this student are marked read and the
+   * unread summaries are recounted (one student fewer; the last one goes read).
+   */
   markParentCallRemindersRead(studentId: string): void;
-  /** Lazy parent-call reminders of a DEVELOPER about every student (throttled to one evaluation a minute per recipient). */
+  /**
+   * The lazy parent-call summary of a DEVELOPER — one row about every student to call (95-sync-shell §2.7, the
+   * site's `ensureParentCallDueNotifications`). A new one appears only when somebody became «пора» or
+   * «просрочено» after the previous one, and it replaces every unread reminder; without news the numbers of the
+   * unread one are brought up to date. Throttled to one evaluation a minute per recipient.
+   */
   ensureParentCallReminders(developerId: string): void;
   /** Lazy developer alerts (throttled to one evaluation per 10 minutes per developer). */
   ensureDeveloperAlerts(developerId: string): void;
@@ -115,8 +136,17 @@ export interface MockNotifications {
   lessonScheduled(studentIds: readonly string[], lesson: LessonNoticeSource, notice: LessonScheduleNotice): void;
   /** `lesson-join-decided` to the student whose join request was decided. Never throws. */
   lessonJoinDecided(studentId: string, lesson: LessonNoticeSource, decision: JoinDecision): void;
-  /** `lesson-cancelled` to each signed-up student of an open lesson deleted before its start. Never throws. */
-  lessonCancelled(studentIds: readonly string[], lesson: LessonNoticeSource & { startsAt: IsoDateTime }): void;
+  /**
+   * `lesson-cancelled` to each student of a lesson deleted before its start. The students of an open lesson signed up
+   * themselves and are asked to pick another one; an individual lesson was assigned to them (`variant: "assigned"`), so
+   * the text only says for when. Never throws.
+   */
+  lessonCancelled(studentIds: readonly string[], lesson: LessonNoticeSource & { startsAt: IsoDateTime; isOpen: boolean }): void;
+  /**
+   * `whiteboard-pdf` to each of the lesson's students: the board has closed and its PDF is kept until `until`
+   * (`whiteboardPdfExpiresAt`). Never throws.
+   */
+  whiteboardPdf(studentIds: readonly string[], lesson: LessonNoticeSource & Pick<Lesson, "id">, until: IsoDateTime): void;
   /** Forgets the throttling marks (after a reset of the dataset). */
   resetThrottles(): void;
 }
@@ -170,6 +200,29 @@ export function createNotifications(core: MockCore, q: MockQueries): MockNotific
     }
   };
 
+  /** Who must be called now, over every student of the platform; `lastSummaryAt` decides whether there is news. */
+  const parentCallSummary = (lastSummaryAt: Date | null): ParentCallSummary => {
+    const anchors = q.allStudents().map((student) => {
+      // Calls come newest first; NO_ANSWER never moves the anchor.
+      const lastReached = q.callsOfStudent(student.id).find((call) => call.outcome === "REACHED");
+      return { createdAt: new Date(student.createdAt), lastReachedAt: lastReached ? new Date(lastReached.calledAt) : null };
+    });
+    return summarizeDueParentCalls(anchors, lastSummaryAt, core.nowDate());
+  };
+
+  const summaryParams = ({ total, overdue }: ParentCallSummary) => ({ count: total, overdue });
+
+  /** The numbers of an unread summary are those of now; nobody left to call → it goes read. */
+  const refreshUnreadSummaries = (summary: ParentCallSummary, recipientId?: string): void => {
+    const params = summaryParams(summary);
+    const text = renderNotificationText(PARENT_CALL_NOTIFICATION_TYPE, params, "ru", SCHOOL_ZONE);
+    for (const row of store.notifications.all()) {
+      if (row.type !== PARENT_CALL_NOTIFICATION_TYPE || row.href !== PARENT_CALLS_HREF || row.readAt !== null) continue;
+      if (recipientId !== undefined && row.userId !== recipientId) continue;
+      store.notifications.update(row.id, summary.total === 0 ? { readAt: core.nowIso() } : { params, ...text });
+    }
+  };
+
   return {
     create,
     toItem,
@@ -200,7 +253,24 @@ export function createNotifications(core: MockCore, q: MockQueries): MockNotific
     lessonCancelled(studentIds, lesson) {
       for (const userId of studentIds) {
         quietly(() => {
-          create({ userId, type: "lesson-cancelled", params: { ...lessonTitleParams(lesson), startsAt: lesson.startsAt }, href: LESSON_NOTICE_HREF });
+          create({
+            userId,
+            type: "lesson-cancelled",
+            params: { ...lessonTitleParams(lesson), startsAt: lesson.startsAt, ...(lesson.isOpen ? {} : { variant: "assigned" as const }) },
+            href: LESSON_NOTICE_HREF,
+          });
+        });
+      }
+    },
+    whiteboardPdf(studentIds, lesson, until) {
+      for (const userId of studentIds) {
+        quietly(() => {
+          create({
+            userId,
+            type: "whiteboard-pdf",
+            params: { ...lessonTitleParams(lesson), ...(lesson.startsAt ? { startsAt: lesson.startsAt } : {}), until },
+            href: boardPdfHref(lesson.id),
+          });
         });
       }
     },
@@ -225,6 +295,7 @@ export function createNotifications(core: MockCore, q: MockQueries): MockNotific
           store.notifications.update(row.id, { readAt });
         }
       }
+      refreshUnreadSummaries(parentCallSummary(null));
     },
     ensureParentCallReminders(developerId) {
       if (q.user(developerId)?.role !== "DEVELOPER") return;
@@ -233,32 +304,21 @@ export function createNotifications(core: MockCore, q: MockQueries): MockNotific
       if (lastRun !== undefined && now - lastRun < PARENT_CALL_ENSURE_THROTTLE_MS) return;
       parentCallRuns.set(developerId, now);
 
-      const existing = q.notificationsOfUser(developerId).filter((row) => row.type === PARENT_CALL_NOTIFICATION_TYPE);
-      for (const student of q.allStudents()) {
-        // Anchor = the latest REACHED call, else the student's creation; NO_ANSWER never moves it.
-        const lastReached = q.callsOfStudent(student.id).find((call) => call.outcome === "REACHED");
-        const lastReachedAt = lastReached ? new Date(lastReached.calledAt) : null;
-        const studentCreatedAt = new Date(student.createdAt);
-        const reminder = resolveParentCallReminder({ lastReachedAt, studentCreatedAt, now: new Date(now) });
-        const anchorAt = lastReachedAt ?? studentCreatedAt;
-        const href = parentCallHref(student.id);
-        const last = existing.find((row) => row.href === href);
-
-        const needed = shouldCreateParentCallNotification({
-          reminderState: reminder.state,
-          anchorAt,
-          overdueAt: new Date(anchorAt.getTime() + PARENT_CALL_OVERDUE_DAYS * DAY_MS),
-          lastNotificationCreatedAt: last ? new Date(last.createdAt) : null,
-        });
-        if (!needed) continue;
-
-        create({
-          userId: developerId,
-          type: PARENT_CALL_NOTIFICATION_TYPE,
-          params: { state: reminder.state, name: student.name, days: reminder.daysSinceAnchor, hasReachedCall: reminder.hasReachedCall },
-          href,
-        });
+      // Newest first: the first row is the previous summary, read or not.
+      const reminders = q.notificationsOfUser(developerId).filter((row) => row.type === PARENT_CALL_NOTIFICATION_TYPE);
+      const last = reminders.find((row) => row.href === PARENT_CALLS_HREF);
+      const summary = parentCallSummary(last ? new Date(last.createdAt) : null);
+      if (!summary.hasNews) {
+        refreshUnreadSummaries(summary, developerId);
+        return;
       }
+
+      // One stays unread: the new summary replaces the previous one and the old reminders, one per student.
+      const readAt = core.nowIso();
+      for (const row of reminders) {
+        if (row.readAt === null) store.notifications.update(row.id, { readAt });
+      }
+      create({ userId: developerId, type: PARENT_CALL_NOTIFICATION_TYPE, params: summaryParams(summary), href: PARENT_CALLS_HREF });
     },
     ensureDeveloperAlerts(developerId) {
       const now = core.now();
@@ -281,7 +341,10 @@ export function createNotifications(core: MockCore, q: MockQueries): MockNotific
         failedSinceLastAlert: lastErrorsAlert ? failed.filter((row) => row.createdAt > lastErrorsAlert).length : failed.length,
         checksLastDay: store.homeworkChecks.count((check) => check.createdAt >= dayAgo),
         aiDailyLimit: store.settings.aiDailyLimit,
-        staleCheckCount: store.homeworkChecks.count((check) => (check.status === "PENDING" || check.status === "CHECKING") && check.createdAt < staleBefore),
+        // A check that still has its deferred step waits its turn (the site's queue of this process), it is not stuck.
+        staleCheckCount: store.homeworkChecks.count(
+          (check) => (check.status === "PENDING" || check.status === "CHECKING") && check.createdAt < staleBefore && store.jobs.by("refId", check.id).length === 0,
+        ),
         storageBytes: store.files.all().reduce((total, file) => total + file.size, 0),
         lastSentAt,
         now: new Date(now),

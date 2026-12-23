@@ -111,7 +111,14 @@ export function findControl(app: AppHandle, control: Control): HostNode | null {
 /** Presses like a finger does (press in → out → press), on the app's fake clock, then waits for the result. */
 export async function press(app: AppHandle, node: HostNode, label: string): Promise<void> {
   step(label);
-  const user = app.rntl.userEvent.setup({ advanceTimers: (delay) => jest.advanceTimersByTimeAsync(delay).then(() => undefined) });
+  // The clock moves inside `act`, as everywhere else: an update made by a timer (the end of a sheet's exit) would
+  // otherwise be scheduled outside of it and stay unrendered until something else renders the app.
+  const user = app.rntl.userEvent.setup({
+    advanceTimers: (delay) =>
+      app.rntl.act(async () => {
+        await jest.advanceTimersByTimeAsync(delay);
+      }),
+  });
   try {
     await user.press(node as never);
   } catch (error) {

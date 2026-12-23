@@ -19,6 +19,7 @@ export const topicsRu = {
     dropzoneUploadAria: "Отправка файлов",
     copy: { title: "Нажмите, чтобы скопировать", copied: "Скопировано", copiedAria: "{label} скопирован" },
     numberSelectAria: "Выбрать № {number}",
+    conditionsFailed: "Условия номеров не загрузились.",
     datetime: {
       placeholder: "Выбрать дату и время",
       weekDays: ["ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"],
@@ -64,7 +65,8 @@ export const topicsRu = {
     allTopics: "Все темы",
     empty: "Пока нет ни одной темы",
     cardKicker: "Тема",
-    activeMeta: "{count} активных",
+    // Сколько учеников хоть раз отметились в теме.
+    studentsForms: ["{n} ученик решал", "{n} ученика решали", "{n} учеников решали"],
     open: "Открыть",
     notices: {
       created: "Новая тема успешно создана.",
@@ -188,6 +190,8 @@ export const topicsRu = {
     latexHintMiddle: " и отдельные блоки через ",
     latexHintAfter: ".",
     conditionPreview: "Предпросмотр условия",
+    // Под сохранённым условием или ответом: KaTeX не прочитал формулы, они перечислены ниже.
+    brokenFormulas: "Формулы с ошибками: {n}. Ученик увидит их исходным текстом:",
     conditionEmpty: "Пока условие к этому номеру не добавлено.",
     saveCondition: "Сохранить условие",
     saving: "Сохраняем…",
@@ -268,11 +272,17 @@ export const topicsRu = {
     fileSummary: "Файл «{title}», задач внутри: {count}",
     willCreate: "Будет создана тема",
     duplicateTitle:
-      "Тема с таким названием уже существует. Возможно, этот задачник уже импортирован — тогда отмените импорт и добавьте номера в существующую тему с её страницы редактирования.",
+      "Тема с таким названием уже есть, импорт создаст вторую такую же. Если этот задачник уже импортирован, отмените импорт, а недостающие номера добавьте вручную на странице правки темы.",
     tiles: { add: "Добавим", fill: "Заполним пустых", overwrite: "Перезапишем", untouched: "Без изменений" },
     overwriteLabel: "Перезаписывать уже заполненные условия и ответы",
     overwriteWarning: "Ручные правки этих номеров ({count} шт.) будут потеряны.",
     issues: "Отбраковано при проверке",
+    // Предпросмотр импорта: {n} — сколько формул KaTeX не прочитал, дальше список по номерам.
+    brokenFormulas: "Формулы с ошибками: {n}",
+    brokenFormulasHint: "Ученик увидит их исходным текстом. Исправьте файл и проверьте его снова или поправьте номера после импорта.",
+    brokenCondition: "№ {number}, условие:",
+    brokenAnswer: "№ {number}, ответ:",
+    brokenMore: "…и ещё {n}",
     warnings: "Предупреждения от модели",
     sample: "Как это увидит ученик",
     sampleNumber: "Номер {number}",
@@ -321,7 +331,8 @@ export const topicsRu = {
       noTopic: "В файле нет блока topic с названием темы.",
       emptyTitle: "В файле пустое название темы (topic.title).",
       noNumbers: "В файле нет списка задач (numbers).",
-      tooMany: "За один импорт берём не больше {max} задач — остальные пропущены. Разбейте файл на части.",
+      tooMany:
+        "За один импорт берём не больше {max} задач — остальные пропущены. Добавьте их вручную на странице правки темы или импортируйте вторым файлом: он станет отдельной темой.",
       notObjectEntry: "Пропущена запись: это не объект задачи.",
       badNumber: "Пропущена запись с неверным номером: {value}.",
       duplicate: "Номер {number} встречается несколько раз — взят первый.",
@@ -383,6 +394,7 @@ export const topicsEn: typeof topicsRu = {
     dropzoneUploadAria: "Uploading files",
     copy: { title: "Click to copy", copied: "Copied", copiedAria: "{label} copied" },
     numberSelectAria: "Select No. {number}",
+    conditionsFailed: "The problem statements didn't load.",
     datetime: {
       placeholder: "Pick date and time",
       weekDays: ["MO", "TU", "WE", "TH", "FR", "SA", "SU"],
@@ -425,7 +437,7 @@ export const topicsEn: typeof topicsRu = {
     allTopics: "All topics",
     empty: "No topics yet",
     cardKicker: "Topic",
-    activeMeta: "{count} active",
+    studentsForms: ["{n} student has worked on it", "{n} students have worked on it"],
     open: "Open",
     notices: {
       created: "New topic created.",
@@ -548,6 +560,7 @@ export const topicsEn: typeof topicsRu = {
     latexHintMiddle: " and display blocks with ",
     latexHintAfter: " are supported.",
     conditionPreview: "Statement preview",
+    brokenFormulas: "Formulas with errors: {n}. The student will see their source text:",
     conditionEmpty: "No statement for this problem yet.",
     saveCondition: "Save statement",
     saving: "Saving…",
@@ -628,11 +641,16 @@ export const topicsEn: typeof topicsRu = {
     fileSummary: "File “{title}”, problems inside: {count}",
     willCreate: "Topic to be created",
     duplicateTitle:
-      "A topic with this title already exists. This problem book may already be imported — if so, cancel and add the problems to the existing topic from its edit page.",
+      "A topic with this title already exists, and the import will create a second one. If this problem book is already imported, cancel and add the missing problems by hand on the topic’s edit page.",
     tiles: { add: "Will add", fill: "Will fill empty", overwrite: "Will overwrite", untouched: "Unchanged" },
     overwriteLabel: "Overwrite statements and answers that are already filled",
     overwriteWarning: "Manual edits to these problems ({count}) will be lost.",
     issues: "Rejected during validation",
+    brokenFormulas: "Formulas with errors: {n}",
+    brokenFormulasHint: "The student will see their source text. Fix the file and check it again, or edit the numbers after the import.",
+    brokenCondition: "No. {number}, statement:",
+    brokenAnswer: "No. {number}, answer:",
+    brokenMore: "…and {n} more",
     warnings: "Warnings from the model",
     sample: "How the student will see it",
     sampleNumber: "Problem {number}",
@@ -681,7 +699,8 @@ export const topicsEn: typeof topicsRu = {
       noTopic: "The file has no topic block with the topic title.",
       emptyTitle: "The topic title in the file is empty (topic.title).",
       noNumbers: "The file has no problem list (numbers).",
-      tooMany: "At most {max} problems are imported at once — the rest were skipped. Split the file into parts.",
+      tooMany:
+        "At most {max} problems are imported at once — the rest were skipped. Add them by hand on the topic’s edit page or import them as a second file: it will become a separate topic.",
       notObjectEntry: "Entry skipped: it is not a problem object.",
       badNumber: "Entry with an invalid number skipped: {value}.",
       duplicate: "Problem {number} appears more than once — the first one was taken.",

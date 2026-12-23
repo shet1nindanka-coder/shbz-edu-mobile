@@ -64,6 +64,7 @@ function submission(submittedAt: number, patch: Partial<LessonBoardSubmission> =
     aiComment: null,
     confidence: null,
     errorNote: null,
+    checkSkipped: false,
     ...patch,
   };
 }
@@ -79,6 +80,8 @@ function item(id: string, patch: Partial<LessonBoardItem> = {}): LessonBoardItem
     comment: null,
     isExtra: false,
     result: null,
+    createdAt: iso(START - 2 * MINUTE),
+    markedAt: null,
     topicTitle: "Тема",
     studentStatus: null,
     submission: null,
@@ -143,6 +146,9 @@ function board(patch: Partial<LessonBoardModel> = {}): LessonBoardModel {
     aiAvailable: true,
     idleWarnMinutes: 8,
     idleAlertMinutes: 15,
+    signature: "",
+    boardPdfUntil: null,
+    call: null,
     ...patch,
   };
 }
@@ -275,13 +281,15 @@ test("needsSchedule: an unscheduled lesson that is not finished", () => {
   assert.equal(needsSchedule({ startsAt: iso(START), status: "PLANNED" }), false);
 });
 
-test("handout names: the site's file names by the Moscow day of creation", () => {
-  // 22:30 UTC on the 15th is already the 16th in Moscow.
-  const createdAt = "2026-11-15T22:30:00.000Z";
-  assert.equal(handoutFileName(createdAt), "urok-2026-11-16.pdf");
-  assert.equal(handoutFileName(createdAt, { answers: true }), "otvety-2026-11-16.pdf");
-  assert.equal(handoutFileName(createdAt, { format: "html" }), "urok-2026-11-16.html");
-  assert.equal(handoutFileName("nonsense"), "urok.pdf");
+test("handout names: the day of the lesson (Moscow) and the student, as the sheet itself says", () => {
+  // 22:30 UTC on the 21st is already the 22nd in Moscow.
+  const lesson = { kind: "LESSON", date: "2026-12-21T22:30:00.000Z", title: "Занятие 22 дек., 18:00", studentNames: ["Илья Смирнов"] } as const;
+  assert.equal(handoutFileName(lesson), "Занятие 22 декабря — Илья Смирнов.pdf");
+  assert.equal(handoutFileName(lesson, { answers: true }), "Ответы — Занятие 22 декабря — Илья Смирнов.pdf");
+  assert.equal(handoutFileName(lesson, { format: "html" }), "Занятие 22 декабря — Илья Смирнов.html");
+  // Several students: the title of the lesson; a colon is not allowed in a file name.
+  assert.equal(handoutFileName({ ...lesson, studentNames: ["Илья Смирнов", "Анна Котова"] }), "Занятие 22 декабря — Занятие 22 дек., 18.00.pdf");
+  assert.equal(handoutFileName({ ...lesson, kind: "HOMEWORK" }, { answers: true }), "Ответы — ДЗ 22 декабря — Илья Смирнов.pdf");
   assert.notEqual(handoutFileId("les", {}), handoutFileId("les", { answers: true }));
   assert.notEqual(handoutFileId("les", {}), handoutFileId("les", { studentId: "s1" }));
   assert.notEqual(handoutFileId("les", {}), handoutFileId("les", { format: "html" }));

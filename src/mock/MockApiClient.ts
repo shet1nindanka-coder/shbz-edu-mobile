@@ -31,15 +31,18 @@ import { createCalls } from "./members/calls";
 import { createContent } from "./members/content";
 import { createDeveloper } from "./members/developer";
 import { createDeveloperAccounts } from "./members/developer-accounts";
+import { createLessonCalls } from "./members/lesson-calls";
 import { createPlanner } from "./members/planner";
 import { createShell } from "./members/shell";
 import { createStats } from "./members/stats";
 import { createStudentHomeworkLesson } from "./members/student-homework-lesson";
 import { createStudentStudy } from "./members/student-study";
 import { createTeacherStudents } from "./members/teacher-students";
+import type { RenderBoardRegion } from "./rules/board";
 import type { MockUploadedFile } from "./rules/files";
 import { BOARD_SWEEP_REF } from "./rules/jobs";
 import { latencyFor } from "./rules/latency";
+import { storableArgument } from "./storable-arguments";
 import { MockPersistence, createMemoryStorage, type MockStorageAdapter } from "./store/persistence";
 import type { MockSnapshot } from "./store/schema";
 import { MockStore } from "./store/store";
@@ -97,6 +100,17 @@ export type MockApiClientOptions = {
    */
   readUploadBytes?: ((uri: string) => Promise<Uint8Array | null>) | null;
   /**
+   * Device hook: draws a framed area of a whiteboard for «Сдать решение» — Skia off screen on a phone, canvas on web
+   * (95-sync-whiteboard A1.5) — and resolves to a local PNG, or to null when it could not be drawn. Default: none, the
+   * mock then hands in a bundled sample (tests).
+   */
+  renderBoardRegion?: RenderBoardRegion;
+  /**
+   * Device hook: the formulas of a text that KaTeX cannot read, as their sources (96 R18) — `src/mock` imports no
+   * component, and the check needs KaTeX. Wire it to `findBrokenFormulas` of `@/components/math`. Default: `() => []`.
+   */
+  findBrokenFormulas?: (value: string) => string[];
+  /**
    * Notifies the client that ANOTHER writer changed `key` in the same storage (web: a second browser tab of
    * the demo over one `localStorage`). The client then reloads the stored dataset before its next call
    * instead of overwriting the other writer's tables with its stale copy. Returns an unsubscribe function.
@@ -138,7 +152,7 @@ export interface MockApiClient extends ApiClient {
   realtimeState(): RealtimeConnectionState;
   /** Waits until every pending save reached the storage adapter (tests; app going to background). */
   flush(): Promise<void>;
-  /** Closes the realtime stream and cancels its timers. */
+  /** Closes the realtime stream, the whiteboards and the calls, and cancels their timers. */
   dispose(): void;
   /**
    * The shared backend context — for the mock `FileService` (`lookup: api.backend.files.lookup`) and for
@@ -162,6 +176,7 @@ const MEMBER_NOT_FOUND: Record<ApiMember, NotFoundErrorCode> = {
   content: "topicNotFound",
   developer: "topicNotFound",
   board: "lessonNotFound",
+  lessonCalls: "lessonNotFound",
 };
 
 /** Methods whose 404 differs from their member's default. */
@@ -205,6 +220,7 @@ const METHOD_NOT_FOUND: Record<string, NotFoundErrorCode> = {
   "content.saveAnswer": "numberNotFound",
   "content.deleteAnswer": "numberNotFound",
   "board.readImage": "boardImageNotFound",
+  "board.submitRegion": "itemNotFound",
 };
 
 /** The methods that are NOT promises and therefore are not wrapped. */
@@ -282,6 +298,8 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
       onFileRemoved: options.onFileRemoved,
       readBytes: options.readUploadBytes === null ? undefined : (options.readUploadBytes ?? readPickedFileBytes),
     },
+    renderBoardRegion: options.renderBoardRegion,
+    findBrokenFormulas: options.findBrokenFormulas,
   });
 
   /** New T0 and every fixture; sessions of users that still exist survive, so a tester stays signed in. */
@@ -297,8 +315,9 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
     store.restore(snapshot);
     ctx.notify.resetThrottles();
     ctx.audit.resetThrottle();
-    // The streams of the previous dataset's boards end (their lessons are gone or re-seeded).
+    // The streams of the previous dataset's boards and its calls end (their lessons are gone or re-seeded).
     ctx.board.dispose();
+    ctx.lessonCalls.dispose();
     datasetReplaced();
   };
 
@@ -468,6 +487,8 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
         // A failure of the limiter store during sign-in is the site's `database` error.
         if (method === "shell.login") return ctx.errors.make({ status: 503, code: "database", message: (dict) => dict.login.errors.database });
         return ctx.errors.serviceUnavailable();
+      case "pdfBusy":
+        return ctx.errors.pdfBusy();
       case "network":
         return ctx.errors.network();
     }
@@ -535,7 +556,8 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
         if (forced) throw forcedErrorFor(member, fullName, forced);
         // Lazy transitions: checks and plan generations that became due are applied inside this call.
         ctx.jobs.runDue();
-        return await runAs(issuedWith, () => method(...args));
+        const cleaned = args.map((argument) => storableArgument(argument)) as A;
+        return await runAs(issuedWith, () => method(...cleaned));
       } catch (error) {
         if (!(error instanceof ApiError)) recordServerError(fullName, issuedWith, error);
         throw error;
@@ -567,6 +589,7 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
     content: wrapMember("content", createContent(ctx)),
     developer: wrapMember("developer", createDeveloper(ctx)),
     board: wrapMember("board", createBoard(ctx)),
+    lessonCalls: wrapMember("lessonCalls", createLessonCalls(ctx)),
   };
 
   // ───────────────────────────── mock controls ─────────────────────────────
@@ -613,13 +636,16 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
         updatedAt: now,
       });
       for (const participant of store.participants.by("lessonId", lesson.id)) {
-        store.participants.update(participant.id, { joinedAt: null, attendance: "UNKNOWN", updatedAt: now });
+        store.participants.update(participant.id, { joinedAt: null, attendance: "UNKNOWN", callRemovedAt: null, updatedAt: now });
         for (const item of store.lessonItems.by("participantId", participant.id)) {
           for (const submission of store.submissions.by("itemId", item.id)) ctx.cascade.deleteLessonSubmission(submission.id);
           store.lessonItems.update(item.id, { result: null });
         }
       }
     });
+    // The lesson has another time: its board and its call hear about it like after «Перенести».
+    ctx.board.forget(lesson.id, "moved");
+    ctx.lessonCalls.sync(lesson.id);
     for (const participant of store.participants.by("lessonId", lesson.id)) {
       ctx.emit({ kind: "lesson-activity", lessonId: lesson.id, teacherId: lesson.teacherId, studentId: participant.studentId });
     }
@@ -649,6 +675,12 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
     rearmSoonLesson() {
       if (!store.lessons.has(FIXTURE_SOON_LESSON_ID)) return;
       applyControl(rearm);
+    },
+    callEvent(event) {
+      const done = ctx.lessonCalls.emulate(event);
+      // «Удалён» leaves a row behind (`callRemovedAt`); no control changed, so the store is only saved.
+      if (done) persistence.schedule(store);
+      return done;
     },
     listLimiters: () => ctx.limits.list(),
     datasetInfo: () => ({
@@ -681,6 +713,7 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
       unwatch?.();
       ctx.realtime.dispose();
       ctx.board.dispose();
+      ctx.lessonCalls.dispose();
     },
     backend: ctx,
   };

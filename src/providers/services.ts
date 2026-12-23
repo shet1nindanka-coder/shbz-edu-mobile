@@ -8,8 +8,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { AppServices } from '@/api/client';
+import { findBrokenFormulas } from '@/components/math/latex-formulas';
 import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n/locale';
 import { createMockApiClient, type MockApiClient } from '@/mock';
+import type { CreateCallEngine } from '@/services/call';
 import {
   clearFileCache,
   createMockFileService,
@@ -57,6 +59,8 @@ export type AppRuntime = AppServices & {
    * `sessionExpired` / role refusals, `files` for its 401s).
    */
   sessionGeneration(): number;
+  /** The engine of a lesson's video call; the only line that knows which one (demo today, LiveKit with the server). */
+  createCallEngine: CreateCallEngine;
   /** The mock backend with its controls — present only in mock builds (the "Demo data" screen). */
   mock: MockApiClient | null;
 };
@@ -91,6 +95,8 @@ export function getAppRuntime(): AppRuntime {
     // The content of a picked file (file:// / content:// on a phone, blob: on web), so the mock refuses a
     // mislabelled upload like the site's `validateUploadedBytes`.
     readUploadBytes: readLocalFileBytes,
+    // The developer is warned about a formula KaTeX cannot read (import preview); the check needs KaTeX.
+    findBrokenFormulas,
   });
 
   const tokenSlot = createSessionTokenSlot((token) => mock.setSessionToken(token));
@@ -128,6 +134,11 @@ export function getAppRuntime(): AppRuntime {
     sessionCache: createSessionCache(storage),
     setSessionToken: (token) => tokenSlot.set(token),
     sessionGeneration: tokenSlot.generation,
+    // SYNC-TODO(lesson-call): the demo engine over `mock.backend.lessonCalls` (95-sync-lesson-call §3.4.4). Until then
+    // nothing opens a call: the mock offers none, and the button and the page of the call are placeholders.
+    createCallEngine: () => {
+      throw new Error('The engine of the lesson call is not built yet.');
+    },
     mock,
   };
   return runtime;

@@ -28,5 +28,7 @@ export {
   matchesAccountSearch,
   normalizeLoginInput,
   normalizeMultilineText,
-  normalizeSingleLineText
+  normalizePersonName,
+  normalizeSingleLineText,
+  personNameKey
 } from "./text";

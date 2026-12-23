@@ -1,6 +1,6 @@
 // The lesson whiteboard's screen rules (docs/spec/93-sync-whiteboard.md §3.8, §6): the outbox batching, the
 // resync order, the connection dot and the banner, the closing timer, people and following, pen preferences,
-// the phone's tool width, where «К занятию» leads, the condition card and the width of a text with a formula.
+// the phone's tool width, where «К занятию» leads, the condition card.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -14,7 +14,6 @@ import {
   DEFAULT_PEN_PREFS,
   MAX_UNDO,
   OPS_PER_REQUEST,
-  TEXT_MAX_WIDTH,
   avatarRow,
   batchTake,
   boardBackLink,
@@ -42,7 +41,6 @@ import {
   type ClientOp,
   type LastView,
 } from "../src/screens/board/board-logic";
-import { boardTextWidth } from "../src/screens/board/board-text-width";
 
 function stroke(id: string, points = 2, page = 0, createdAt = "2026-12-21T10:00:00.000Z"): WhiteboardItem {
   const data: StrokeData = { tool: "pen", color: "#1f2328", width: 4, points: Array.from({ length: points * 2 }, (_, index) => index) };
@@ -148,7 +146,7 @@ describe("board connection, banner and closing", () => {
 
   it("shows one banner: closed, then locked (a student), then offline", () => {
     const locked = { studentsLocked: true };
-    assert.equal(boardBanner({ closed: true, role: "student", state: locked, connection: "offline" }), "closedNow");
+    assert.equal(boardBanner({ closed: true, role: "student", state: locked, connection: "offline" }), "closed");
     assert.equal(boardBanner({ closed: false, role: "student", state: locked, connection: "offline" }), "locked");
     assert.equal(boardBanner({ closed: false, role: "leader", state: locked, connection: "offline" }), "offline");
     assert.equal(boardBanner({ closed: false, role: "leader", state: locked, connection: "live" }), null);
@@ -272,41 +270,5 @@ describe("board selection, conditions and texts", () => {
     assert.equal(conditionFileKind("application/pdf"), "pdf");
     assert.equal(conditionFileKind("application/vnd.openxmlformats-officedocument.wordprocessingml.document"), null);
     assert.equal(conditionFileKind(null), null);
-  });
-
-  it("estimates a formula text's width from its widest line by KaTeX's metrics, within the board's limits", () => {
-    const short = boardTextWidth("$x$", 22);
-    assert.equal(short, 44);
-    const formula = boardTextWidth("$\\log_2 8 = 3$", 22);
-    assert.ok(formula > 44 && formula < 200, String(formula));
-    assert.ok(boardTextWidth("first\nmuch longer second line", 16) > boardTextWidth("first", 16));
-    assert.equal(boardTextWidth("x".repeat(500), 48), TEXT_MAX_WIDTH);
-
-    // Widths KaTeX lays these out at, size 22 (measured in Chromium with the app's CSS and Onest Medium): the
-    // estimate never falls short (a formula would break mid-equation) and stays within a quarter above.
-    const measured: [string, number][] = [
-      ["Корни: $x^2-5x+6=0 \\Rightarrow x_1=2,\\ x_2=3$", 469],
-      ["$\\log_2 (x+1) = 3 \\Leftrightarrow x+1 = 8$", 327],
-      ["$\\frac{1}{2} + \\frac{1}{3} = \\frac{5}{6}$", 116],
-      ["$x_{1,2} = \\frac{-b \\pm \\sqrt{D}}{2a}$", 151],
-      ["$(x-2)(x-3) \\geq 0 \\iff x \\in (-\\infty; 2] \\cup [3; +\\infty)$", 550],
-      ["$$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$", 157],
-      ["Найдите $f'(x)$, если $f(x) = 3x^3 - 2x + 1$", 457],
-      ["$\\left(\\frac{1}{2}\\right)^x > 4$", 101],
-      ["$\\vec{a} \\cdot \\vec{b} = |\\vec a| |\\vec b| \\cos\\varphi$", 198],
-      ["$1000 \\cdot 1{,}05^{3} \\approx 1157{,}63$", 254],
-      ["$MMMM WWWW$", 231],
-      ["$f(x) = \\begin{cases} x, & x \\ge 0 \\\\ -x, & x < 0 \\end{cases}$", 246],
-      ["Длина окружности $C = 2\\pi R$, площадь круга $S = \\pi R^2$", 592],
-      ["$\\overrightarrow{AB} + \\overrightarrow{BC} = \\overrightarrow{AC}$", 193],
-    ];
-    for (const [text, width] of measured) {
-      const estimate = boardTextWidth(text, 22);
-      assert.ok(estimate >= width && estimate <= width * 1.25, `${text}: ${estimate} for ${width}`);
-    }
-    // Malformed TeX still gives a width.
-    for (const broken of ["$\\frac{1$", "$x^$", "$\\left($", "$\\begin{cases}$", "$}}}{{$", "$\\$"]) {
-      assert.ok(Number.isFinite(boardTextWidth(broken, 22)), broken);
-    }
   });
 });

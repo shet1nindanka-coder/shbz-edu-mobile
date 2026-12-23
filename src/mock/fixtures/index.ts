@@ -24,7 +24,7 @@ import { addProgress } from "./progress";
  * Bump whenever the fixture rows change: a dataset stored on a device by an older build is then replaced
  * at the next start instead of living on until the 24-hour re-seed.
  */
-export const FIXTURES_REVISION = 7;
+export const FIXTURES_REVISION = 8;
 
 export type BuildFixturesOptions = {
   /** `store.meta.generation` of the new dataset (the previous one + 1 on a reset). */
@@ -60,7 +60,8 @@ export function buildFixtures(t0: number, options: BuildFixturesOptions = {}): M
       idCounter: 0,
       autoReseed: options.autoReseed ?? true,
     },
-    settings: defaultSiteSettings(),
+    // The site's default is «off» (`defaultSiteSettings`, the fallback of an unknown value); the demo shows the calls (96 R8).
+    settings: { ...defaultSiteSettings(), lessonCallsMode: "all" },
     controls: defaultMockControls(options.latency),
     monitor: buildMockMonitor(b),
     tables: b.tables,
@@ -68,7 +69,7 @@ export function buildFixtures(t0: number, options: BuildFixturesOptions = {}): M
 }
 
 export { FixtureBuilder, PHOTO_ASSETS } from "./builder";
-export { DEMO_PASSWORDS, TOPIC, USER, numberId, userKey } from "./ids";
+export { DEMO_PASSWORDS, TOPIC, USER, WEAK_DEMO_PASSWORD, numberId, userKey } from "./ids";
 export { defaultSiteSettings } from "./journal";
 export { PLAN_ERROR_LEGACY_EMPTY } from "./lessons";
 export { DEMO_PERSONAS } from "./personas";

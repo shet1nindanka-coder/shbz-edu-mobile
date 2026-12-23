@@ -5,8 +5,8 @@
  * a connection. It is NOT a place for everything:
  * - personal data (parent-call comments, 06 §1.4) and developer tooling (journal, panel, accounts) never
  *   leave memory;
- * - polled, short-lived states (check progress, live lesson state, plan status) would only restore stale
- *   spinners;
+ * - polled, short-lived states (check progress, live lesson state, plan status, who is in a video call) would
+ *   only restore stale spinners and people;
  * - failed or still-loading queries are not worth restoring.
  */
 import type { ApiMember } from "@/api/client";
@@ -21,7 +21,7 @@ export const QUERY_GC_TIME_MS = 24 * 60 * 60 * 1000;
 export const QUERY_STALE_TIME_MS = 15_000;
 
 /** Bump to discard every persisted cache written by an older build (shape changes of responses). */
-export const PERSIST_BUSTER = "shbz-query-v1";
+export const PERSIST_BUSTER = "shbz-query-v2";
 
 export const PERSIST_STORAGE_KEY = "shbz-query-cache";
 
@@ -34,7 +34,7 @@ export const PERSIST_MAX_BYTES = 1536 * 1024;
 export const PERSIST_MAX_QUERY_BYTES = 768 * 1024;
 
 /** Members whose data never goes to disk. */
-const MEMORY_ONLY_MEMBERS: ReadonlySet<ApiMember> = new Set<ApiMember>(["accounts", "developer"]);
+const MEMORY_ONLY_MEMBERS: ReadonlySet<ApiMember> = new Set<ApiMember>(["accounts", "developer", "lessonCalls"]);
 
 /** `member.method` pairs that never go to disk. */
 const MEMORY_ONLY_METHODS: ReadonlySet<string> = new Set([
@@ -47,6 +47,8 @@ const MEMORY_ONLY_METHODS: ReadonlySet<string> = new Set([
   "planner.getLessonStatus",
   "planner.getHomeworkPlanStatus",
   "planner.getLessonLive",
+  // A generated file: its local copy lives in the file cache, its address does not outlive the run.
+  "board.downloadPdf",
   // Session and public config are restored by their own paths.
   "shell.getMe",
   "shell.getMeta",

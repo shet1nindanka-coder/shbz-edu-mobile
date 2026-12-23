@@ -268,7 +268,8 @@ describe('cool-down stays explained after the error notice is dismissed', () => 
     const app = await visit({ as: 'polina@example.com', url: '/student/lesson' });
     const numbers = await submittableLessonNumbers(app);
     expect(numbers.length).toBeGreaterThan(1);
-    await app.rntl.act(async () => app.mock.controls.exhaust('api:lesson-checks:global', 'global'));
+    // The hourly limit: a daily one no longer refuses — the solution is then accepted without a check (22.12.2026).
+    await app.rntl.act(async () => app.mock.controls.exhaust('api:lesson-checks', 'usr_polina'));
     const submits = () =>
       app.screen.queryAllByRole('button').filter((node) => /^lesson-submit-(?!error|wait)/.test(String(node.props.testID)));
     // The lesson shows one card at a time: every number that can be submitted is looked at in turn.

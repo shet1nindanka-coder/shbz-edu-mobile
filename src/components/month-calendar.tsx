@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { View } from 'react-native';
+import type { ReactNode, Ref } from 'react';
+import { View, type LayoutChangeEvent, type ViewInstance } from 'react-native';
 
 import { formatDayKey } from '@/domain/dates';
 import { dayKeyOf } from '@/domain/schedule-view';
@@ -38,6 +38,12 @@ export type MonthCalendarProps = {
   onToday?: () => void;
   /** The picked day's content, under the month in the same card (site: one card of two parts). */
   dayPanel?: ReactNode;
+  /**
+   * The panel's place and its changes, for the screen that scrolls it into view after a tap on a day: both
+   * come from `useDayPanelReveal()` (`@/components/day-panel-reveal`).
+   */
+  dayPanelRef?: Ref<ViewInstance>;
+  onDayPanelLayout?: (event: LayoutChangeEvent) => void;
   /** Draw without a card of its own: inside a tablet panel. */
   bare?: boolean;
   testID: string;
@@ -60,6 +66,8 @@ export function MonthCalendar({
   onSelectDay,
   onToday,
   dayPanel,
+  dayPanelRef,
+  onDayPanelLayout,
   bare = false,
   testID,
 }: MonthCalendarProps) {
@@ -118,7 +126,11 @@ export function MonthCalendar({
           </View>
         </Enter>
       </View>
-      {dayPanel ? <View style={styles.dayPanel}>{dayPanel}</View> : null}
+      {dayPanel ? (
+        <View ref={dayPanelRef} onLayout={onDayPanelLayout} style={styles.dayPanel}>
+          {dayPanel}
+        </View>
+      ) : null}
     </>
   );
 

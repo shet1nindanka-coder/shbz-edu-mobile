@@ -36,6 +36,11 @@ export type SessionValue = {
   user: AuthenticatedUser | null;
   /** True when this session came from the stored token at start-up (the biometric lock applies to it). */
   restored: boolean;
+  /**
+   * This sign-in answered that the password is made from the person's name or login (95-sync-shell §2.3): the shell
+   * opens the settings with the request to change it, once (`ShellEffects`). False for a restored session.
+   */
+  passwordWeak: boolean;
   /** Shown on the login screen after a forced sign-out (`apiCommon.sessionExpired`, already localised). */
   notice: string | null;
   /**
@@ -68,7 +73,17 @@ export type SessionValue = {
 
 const SessionContext = createContext<SessionValue | null>(null);
 
-type State = { status: SessionStatus; user: AuthenticatedUser | null; restored: boolean; notice: string | null; tokenNotRemoved: boolean };
+type State = {
+  status: SessionStatus;
+  user: AuthenticatedUser | null;
+  restored: boolean;
+  passwordWeak: boolean;
+  notice: string | null;
+  tokenNotRemoved: boolean;
+};
+
+/** Nobody is signed in and there is nothing to say: what every state of the session starts from. */
+const NO_SESSION: Omit<State, 'status'> = { user: null, restored: false, passwordWeak: false, notice: null, tokenNotRemoved: false };
 
 const ROLE_REFRESH_MIN_INTERVAL_MS = 5000;
 
@@ -154,7 +169,7 @@ async function resolveStoredSession(): Promise<RestoreOutcome> {
  */
 export function SessionProvider({ children }: { children: ReactNode }) {
   const runtime = getAppRuntime();
-  const [state, setState] = useState<State>({ status: 'restoring', user: null, restored: false, notice: null, tokenNotRemoved: false });
+  const [state, setState] = useState<State>({ ...NO_SESSION, status: 'restoring' });
   // Callbacks that outlive a render (API guard, listeners) read the latest state from here.
   const stateRef = useRef(state);
   useEffect(() => {
@@ -187,9 +202,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return outcome;
   }, [claimPreferences]);
 
-  const enter = useCallback((user: AuthenticatedUser, restored: boolean) => {
+  const enter = useCallback((user: AuthenticatedUser, from: { restored: boolean; passwordWeak?: boolean }) => {
     setPendingWritesUser(user.id);
-    setState({ status: 'signedIn', user, restored, notice: null, tokenNotRemoved: false });
+    setState({ ...NO_SESSION, status: 'signedIn', user, restored: from.restored, passwordWeak: from.passwordWeak === true });
     void getAppRuntime().sessionCache.write(user);
     void registerRemotePush({ locale: getRequestLocale() });
     // Drafts kept from an expired session of another account are never shown or sent to this one.
@@ -205,7 +220,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     unconfirmed.current = false;
     holdPendingWritesForExpiredSession();
     const cleared = clearSessionData({ keepPendingWrites: true });
-    setState({ status: 'signedOut', user: null, restored: false, notice: error.message, tokenNotRemoved: false });
+    setState({ ...NO_SESSION, status: 'signedOut', notice: error.message });
     void cleared.then(({ tokenRemoved }) => {
       if (!tokenRemoved) setState((current) => (current.status === 'signedOut' ? { ...current, tokenNotRemoved: true } : current));
     });
@@ -254,27 +269,27 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     (outcome: RestoreOutcome) => {
       switch (outcome.kind) {
         case 'none':
-          setState({ status: 'signedOut', user: null, restored: false, notice: null, tokenNotRemoved: false });
+          setState({ ...NO_SESSION, status: 'signedOut' });
           break;
         case 'confirmed':
           unconfirmed.current = false;
-          enter(outcome.user, true);
+          enter(outcome.user, { restored: true });
           break;
         case 'cached':
           // No answer from the server: the last known user's tree opens on cached data; confirmed later.
           unconfirmed.current = true;
           setPendingWritesUser(outcome.user.id);
-          setState({ status: 'signedIn', user: outcome.user, restored: true, notice: null, tokenNotRemoved: false });
+          setState({ ...NO_SESSION, status: 'signedIn', user: outcome.user, restored: true });
           // `GET /me` got no answer, but the device may be online (a timeout, a server error): try the
           // waiting writes now; a failure without an answer re-tries them with backoff by itself.
           void getPendingWrites().dropOtherUsers(outcome.user.id);
           void getPendingWrites().flush();
           break;
         case 'expired':
-          setState({ status: 'signedOut', user: null, restored: false, notice: outcome.message, tokenNotRemoved: false });
+          setState({ ...NO_SESSION, status: 'signedOut', notice: outcome.message });
           break;
         case 'failed':
-          setState({ status: 'restoreFailed', user: null, restored: false, notice: outcome.message, tokenNotRemoved: false });
+          setState({ ...NO_SESSION, status: 'restoreFailed', notice: outcome.message });
           break;
       }
     },
@@ -325,7 +340,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       await tokenStorage.write(response.token);
       await claimPreferences(response.user.id);
       unconfirmed.current = false;
-      enter(response.user, false);
+      enter(response.user, { restored: false, passwordWeak: response.passwordWeak });
       return response.user;
     },
     [enter, claimPreferences],
@@ -349,7 +364,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (!discardUnsentWrites) holdPendingWritesForExpiredSession();
       const { tokenRemoved } = await clearSessionData({ keepPendingWrites: !discardUnsentWrites });
       signingOut.current = false;
-      setState({ status: 'signedOut', user: null, restored: false, notice: null, tokenNotRemoved: !tokenRemoved });
+      setState({ ...NO_SESSION, status: 'signedOut', tokenNotRemoved: !tokenRemoved });
     }
   }, []);
 
@@ -378,7 +393,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // One attempt at a time, and never over a sign-out that is clearing the stored token.
     if (stateRef.current.status !== 'restoreFailed' || signingOut.current) return;
     stateRef.current = { ...stateRef.current, status: 'restoring' };
-    setState({ status: 'restoring', user: null, restored: false, notice: null, tokenNotRemoved: false });
+    setState({ ...NO_SESSION, status: 'restoring' });
     void restoreSession().then(applyRestored);
   }, [applyRestored, restoreSession]);
   useEffect(() => {
@@ -390,6 +405,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       status: state.status,
       user: state.user,
       restored: state.restored,
+      passwordWeak: state.passwordWeak,
       notice: state.notice,
       tokenNotRemoved: state.tokenNotRemoved,
       dismissNotice,

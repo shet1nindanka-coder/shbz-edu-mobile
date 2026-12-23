@@ -10,6 +10,10 @@ export const apiPlannerRu = {
     invalidStartsAt: "Некорректные дата и время занятия.",
     // Занятие без времени не создаётся (решение владельца 09.12.2026).
     startsAtRequired: "Укажите дату и время занятия.",
+    // Прошедшее время не принимают ни создание, ни перенос — как у открытого занятия (решение владельца 18.12.2026).
+    startsAtInPast: "Это время уже прошло. Выберите дату и время в будущем.",
+    // {max} — потолок номеров в наборе (MAX_PLAN_ITEMS); лишнее не отрезается молча.
+    tooManyNumbers: "В наборе не больше {max} номеров. Уберите лишние.",
     createFailed: "Не удалось создать занятие. Попробуйте ещё раз.",
     // ИИ выключен или модель не настроена; урок/черновик уже создан.
     plannerUnavailable: "ИИ-подбор недоступен: модель не настроена. Занятие можно собрать вручную.",
@@ -39,7 +43,7 @@ export const apiPlannerRu = {
   // PATCH/DELETE /api/teacher/lessons/[lessonId]
   lesson: {
     alreadyFinished: "Занятие уже завершено — время не переносится.",
-    alreadyClosed: "Занятие уже закрылось по расписанию, и в нём есть сдачи — перенести нельзя. Создайте новое занятие.",
+    alreadyStarted: "Занятие уже началось — перенести его нельзя. Создайте новое занятие.",
     scheduleFailed: "Не удалось назначить время занятия.",
     deleteFailed: "Не удалось удалить занятие.",
     // Соведущий занятие не удаляет — только отказывается (решение владельца 09.12.2026).
@@ -61,6 +65,9 @@ export const apiPlannerRu = {
     editNotForDraft: "Черновик ДЗ по просьбе не правится: поправьте набор вручную или выдайте ДЗ и измените его с ИИ.",
     // {numbers} — номера через запятую.
     blockedNumbers: "Нельзя убрать номер, который ученик уже сдавал или по которому стоит итог: {numbers}.",
+    // {max} — потолок каждой части набора (MAX_PLAN_ITEMS, решение владельца 18.12.2026).
+    tooManyMain: "В наборе не больше {max} номеров в основной части. Уберите лишние.",
+    tooManyExtra: "В наборе не больше {max} номеров в дополнительной части. Уберите лишние.",
     saveFailed: "Не удалось сохранить набор."
   },
   // PATCH .../items/[itemId]/result
@@ -107,6 +114,8 @@ export const apiPlannerRu = {
   // lib/homework-issue.ts — message в результатах issueHomework, видны учителю в UI.
   homeworkIssue: {
     invalidData: "Некорректные данные для ДЗ.",
+    // {max} — MAX_HOMEWORK_NUMBERS (lib/homework-issue.ts).
+    tooManyNumbers: "В одном ДЗ не больше {max} номеров. Разделите набор на несколько ДЗ.",
     // {what} для apiCommon.migrationMissing.
     homeworkTable: "Таблица ДЗ",
     deadlineColumn: "Колонка deadlineAt",
@@ -140,6 +149,8 @@ export const apiPlannerEn: typeof apiPlannerRu = {
     tooManyStudents: "No more than {max} students per lesson.",
     invalidStartsAt: "Invalid lesson date and time.",
     startsAtRequired: "Enter the lesson date and time.",
+    startsAtInPast: "This time has already passed. Pick a date and time in the future.",
+    tooManyNumbers: "A set can have no more than {max} problems. Remove the extra ones.",
     createFailed: "Could not create the lesson. Please try again.",
     plannerUnavailable: "AI selection is unavailable: the model isn't configured. You can build the lesson manually.",
     noHomeworkHandout: "Homework has no printable handout — only the answer sheet.",
@@ -165,7 +176,7 @@ export const apiPlannerEn: typeof apiPlannerRu = {
   },
   lesson: {
     alreadyFinished: "The lesson has already finished — its time can't be rescheduled.",
-    alreadyClosed: "The lesson already closed on schedule and has submissions — it can't be rescheduled. Create a new lesson.",
+    alreadyStarted: "The lesson has already started — it can't be rescheduled. Create a new lesson.",
     scheduleFailed: "Could not schedule the lesson.",
     deleteFailed: "Could not delete the lesson.",
     deleteOnlyPrimary: "Only the main teacher can delete the lesson. You can step down from it in the schedule."
@@ -183,6 +194,8 @@ export const apiPlannerEn: typeof apiPlannerRu = {
     editNeedsItems: "The set has no problems yet, so there is nothing to change. Pick the set again.",
     editNotForDraft: "A homework draft can't be changed on request: edit the set by hand, or assign the homework and change it with AI.",
     blockedNumbers: "A problem the student has already submitted or that has a result can't be removed: {numbers}.",
+    tooManyMain: "The main part of a set can have no more than {max} problems. Remove the extra ones.",
+    tooManyExtra: "The extra part of a set can have no more than {max} problems. Remove the extra ones.",
     saveFailed: "Could not save the set."
   },
   lessonResult: {
@@ -218,6 +231,7 @@ export const apiPlannerEn: typeof apiPlannerRu = {
   },
   homeworkIssue: {
     invalidData: "Invalid homework data.",
+    tooManyNumbers: "One homework can hold at most {max} problems. Split the set into several homeworks.",
     homeworkTable: "The homework table",
     deadlineColumn: "The deadlineAt column",
     solvedConflictOne:

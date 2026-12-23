@@ -248,11 +248,19 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
       icon: 'check',
       disabled: handout.wait.waiting,
       // A draft has no printable handout — only the answer sheet.
-      onPress: () => handout.open({ lessonId: plan.id, createdAt: draftCreatedAt(plan), answers: true }),
+      onPress: () =>
+        handout.open({
+          lessonId: plan.id,
+          kind: 'HOMEWORK',
+          date: draftCreatedAt(plan),
+          title: plan.title,
+          studentNames: participants.map((participant) => participant.studentName),
+          answers: true,
+        }),
     },
     {
       key: 'delete',
-      label: dict.planner.lessonDelete.label,
+      label: dict.planner.homeworkPlans.board.delete,
       icon: 'trash',
       tone: 'danger',
       disabled: controller.waits.draft.waiting,

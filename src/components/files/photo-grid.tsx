@@ -20,6 +20,8 @@ export type PhotoGridItem = {
   /** Local picture shown while (or instead of) the stored one. */
   localUri?: string;
   uploading?: boolean;
+  /** The photo was not sent and waits for «Повторить»: a red edge and its own ✕ (`PhotoThumb.failed`). */
+  failed?: boolean;
 };
 
 export type PhotoGridProps = {
@@ -82,11 +84,12 @@ export function PhotoGrid({
               fileId={photo.fileId}
               name={photo.name}
               // Each tile names its place in the set: three photos are not three identical «Удалить фото».
-              // Photos still uploading are not counted (`photoGridPositions`).
+              // Photos still uploading or not sent are not counted (`photoGridPositions`).
               position={positions[index]}
               size={tile}
               localUri={photo.localUri}
               uploading={photo.uploading}
+              failed={photo.failed}
               removing={removingKey === photo.key}
               onPress={onOpen ? () => onOpen(index) : undefined}
               onRemove={onRemove ? () => onRemove(photo, index) : undefined}

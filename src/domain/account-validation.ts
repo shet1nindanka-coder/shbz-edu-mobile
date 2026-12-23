@@ -5,7 +5,7 @@
 // and the mock API apply one set of rules: same normalisation, same limits, same order of checks.
 import { UserRole } from "./enums";
 import { MAX_PASSWORD_LENGTH, validatePasswordStrength, type PasswordProblem } from "./password-policy";
-import { MAX_LOGIN_LENGTH, MAX_USER_NAME_LENGTH, normalizeLoginInput, normalizeSingleLineText } from "./text";
+import { MAX_LOGIN_LENGTH, MAX_USER_NAME_LENGTH, normalizeLoginInput, normalizePersonName } from "./text";
 
 /** Minimum length (after trimming) the change-password form requires before it even compares the fields. */
 export const MIN_PASSWORD_LENGTH = 8;
@@ -26,9 +26,12 @@ export function validateLoginInput(loginRaw: string, password: string): LoginInp
   return { ok: true, login, password };
 }
 
-/** Display name (`updateProfileInfoAction`): normalised to one line, 1..120 characters; `null` if invalid. */
+/**
+ * Display name (`updateProfileInfoAction`): one line without invisible characters (`normalizePersonName`),
+ * 1..120 characters; `null` if invalid.
+ */
 export function normalizeUserName(nameRaw: string): string | null {
-  const name = normalizeSingleLineText(nameRaw);
+  const name = normalizePersonName(nameRaw);
 
   return !name || name.length > MAX_USER_NAME_LENGTH ? null : name;
 }
@@ -44,11 +47,11 @@ export type NewAccountResult =
   /** `passwordProblem` tells the form which hint to show; the site answers one generic "invalid" text. */
   | { ok: false; error: "invalid"; passwordProblem: PasswordProblem | null };
 
-/** New student created by a teacher (`createStudentAction`). */
+/** New student created by a teacher (`createStudentAction`); a password made from the name or the login is refused. */
 export function validateNewAccountInput(input: NewAccountInput): NewAccountResult {
-  const name = normalizeSingleLineText(input.name);
+  const name = normalizePersonName(input.name);
   const login = normalizeLoginInput(input.login);
-  const passwordProblem = validatePasswordStrength(input.password);
+  const passwordProblem = validatePasswordStrength(input.password, { name, login });
 
   if (
     !name ||
@@ -89,14 +92,16 @@ export type PasswordChangeResult =
 
 /**
  * Change-password form (`updatePasswordAction`), in the site's order: shape of the three fields →
- * "invalid"; new ≠ confirmation → "mismatch"; strength of the new password → "invalid".
+ * "invalid"; new ≠ confirmation → "mismatch"; strength of the new password → "invalid". With `owner` (the
+ * account whose password changes) a password made from its name or login is refused too.
  */
 export function validatePasswordChangeInput(input: {
   currentPassword: string;
   newPassword: string;
   confirmPassword: string;
+  owner?: { name: string; login: string };
 }): PasswordChangeResult {
-  const { currentPassword, newPassword, confirmPassword } = input;
+  const { currentPassword, newPassword, confirmPassword, owner } = input;
 
   if (
     !currentPassword ||
@@ -106,14 +111,14 @@ export function validatePasswordChangeInput(input: {
     newPassword.trim().length < MIN_PASSWORD_LENGTH ||
     confirmPassword.trim().length < MIN_PASSWORD_LENGTH
   ) {
-    return { ok: false, error: "invalid", passwordProblem: validatePasswordStrength(newPassword) };
+    return { ok: false, error: "invalid", passwordProblem: validatePasswordStrength(newPassword, owner) };
   }
 
   if (newPassword !== confirmPassword) {
     return { ok: false, error: "mismatch", passwordProblem: null };
   }
 
-  const passwordProblem = validatePasswordStrength(newPassword);
+  const passwordProblem = validatePasswordStrength(newPassword, owner);
 
   if (passwordProblem !== null) {
     return { ok: false, error: "invalid", passwordProblem };

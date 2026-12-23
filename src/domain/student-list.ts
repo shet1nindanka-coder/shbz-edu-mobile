@@ -6,7 +6,7 @@
 // видит избранных (звёздочка; созданные им ученики попадают туда сами), а любого
 // другого находит поиском по имени или логину. Это не привязка и не право доступа.
 
-import { normalizeSingleLineText } from "./text";
+import { normalizeSingleLineText, personNameKey } from "./text";
 import { cyrillicToLatin, latinToCyrillicVariants } from "./translit";
 
 /** favorites — избранные учителя (звёздочка), all — все ученики платформы. */
@@ -140,9 +140,40 @@ export function studentSearchVariants(word: string): string[] {
   return Array.from(variants);
 }
 
+/**
+ * Тот же поиск без базы — по списку, который уже в браузере (получатели рассылки): каждое слово запроса
+ * есть в имени или логине.
+ */
+export function studentSearchMatcher(query: string): (student: { name: string; login: string }) => boolean {
+  const words = studentSearchWords(query).map(studentSearchVariants);
+
+  return ({ name, login }) => {
+    const text = `${name} ${login}`.toLowerCase().replace(/ё/g, "е");
+
+    return words.every((variants) => variants.some((variant) => text.includes(variant)));
+  };
+}
+
 /** Шаблон LIKE «содержит»: спецсимволы LIKE в слове экранируются обратной косой чертой. */
 export function likeContainsPattern(value: string): string {
   return `%${value.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+}
+
+/**
+ * Полные тёзки показанного списка — id всех, чьё имя встречается не один раз. Ученики общие для
+ * платформы, и две «Ирины Лебедь» рядом не различить: занятие или запись о звонке попали бы не той.
+ * Поэтому у таких имён стоит логин (loadNamesakeLogins). Имена, одинаковые на вид, — тоже тёзки (personNameKey).
+ */
+export function namesakeIds(students: readonly { id: string; name: string }[]): string[] {
+  const idsByName = new Map<string, string[]>();
+
+  for (const student of students) {
+    const name = personNameKey(student.name);
+
+    idsByName.set(name, [...(idsByName.get(name) ?? []), student.id]);
+  }
+
+  return Array.from(idsByName.values()).flatMap((ids) => (ids.length > 1 ? ids : []));
 }
 
 export type StudentActivityFilter = "active" | "inactive";

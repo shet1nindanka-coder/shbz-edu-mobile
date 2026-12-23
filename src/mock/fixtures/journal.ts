@@ -1,6 +1,6 @@
 /**
- * Audit journal (82 rows over 20 days) and site settings — docs/spec/09-data-i18n-math.md §2.12, with a row of
- * every journal section of 93-sync-developer §3.4 appended. Every row carries `meta.i18n = { key, params }` so the
+ * Audit journal (89 rows over 20 days) and site settings — docs/spec/09-data-i18n-math.md §2.12, with a row of
+ * every journal section of 93-sync-developer §3.4 and the new actions of 23.12.2026 (96 WP-5) appended. Every row carries `meta.i18n = { key, params }` so the
  * journal renders in the UI language, except three old rows that only have the Russian `summary`.
  */
 import type { AuditLog, SiteSettings, UserRole } from "@/api/types";
@@ -21,6 +21,8 @@ const ILYA = actor(USER.ilya, "Илья Смирнов", "STUDENT");
 const MARIA = actor(USER.maria, "Мария Волкова", "STUDENT");
 const ARTEM = actor(USER.artem, "Артём Кузнецов", "STUDENT");
 const POLINA = actor(USER.polina, "Полина Морозова", "STUDENT");
+const KIRILL = actor(USER.kirill, "Кирилл Зайцев", "STUDENT");
+const SOFIA = actor(USER.sofia, "Софья Орлова", "STUDENT");
 /** System actors are stored as a Russian snapshot; the journal translates them (`auditActorNameFor`). */
 const AUTO_CHECK: Actor = { actorId: null, actorName: "Автопроверка", actorRole: null };
 // «Автозавершение занятия» is written only on progress.status rows of source lesson_end (site
@@ -28,7 +30,7 @@ const AUTO_CHECK: Actor = { actorId: null, actorName: "Автопроверка"
 
 const CLIENT_IPS = ["203.0.113.24", "198.51.100.7", "203.0.113.88", "192.0.2.41"] as const;
 
-/** Settings of a fresh mock: the defaults of 09 §1.2, every AI switch on. */
+/** The site's defaults (09 §1.2, `getSiteSettingsDefaults`), every AI switch on. An unknown value of a save falls back to them. */
 export function defaultSiteSettings(): SiteSettings {
   return {
     aiEnabled: true,
@@ -56,6 +58,10 @@ export function defaultSiteSettings(): SiteSettings {
     lessonIdleWarnMinutes: 8,
     lessonIdleAlertMinutes: 15,
     loginHelpContact: "@shbz_teacher",
+    aiCheckModel: "gpt-6.2-sol",
+    aiCheckReasoningEffort: "medium",
+    lessonCallsMode: "off",
+    lessonCallTeacherIds: "",
   };
 }
 
@@ -201,6 +207,7 @@ export function addJournal(b: FixtureBuilder): void {
   b.audit({ createdAt: b.at(-28, 17, 50), category: "DATA", action: "lesson.finish", ...ANNA, targetType: "Lesson", targetId: "les_early", targetLabel: "Открытое занятие · Линейные уравнения", text: { key: "lesson.finished_early" } });
 
   addSyncJournal(b);
+  addDecemberSyncJournal(b);
 
   // The journal is read newest first: keep the table in chronological order like the other tables.
   b.tables.auditLogs.sort((left, right) => left.createdAt.localeCompare(right.createdAt));
@@ -208,8 +215,7 @@ export function addJournal(b: FixtureBuilder): void {
 
 /**
  * One row of every section the 93 sync added (93-sync-developer §3.4). Failed rows stay older than two days so the
- * «errors in the last 24 hours» alert keeps its four rows; at most seven rows fall into the default week, so the
- * journal still fits its first page of 50.
+ * «errors in the last 24 hours» alert keeps its four rows.
  */
 function addSyncJournal(b: FixtureBuilder): void {
   // «ДЗ»: Анна issued Саша's homework after les_held_coled (hw_sasha_open).
@@ -352,4 +358,67 @@ function addSyncJournal(b: FixtureBuilder): void {
     error: "TypeError: Cannot read properties of undefined (reading 'items')",
     meta: { event: "planner.getLessonBoard", suppressed: 0 },
   });
+}
+
+/**
+ * The actions the sync of 23.12.2026 added (95-sync-shell §3.6, 95-sync-developer §3.4, 95-sync-lesson-call §3.11). The
+ * failed rows stay older than two days, for the same reason as above. The default week now holds 53 rows: a little more
+ * than the journal's first portion of 50, so «Показать ещё» has something to show.
+ */
+function addDecemberSyncJournal(b: FixtureBuilder): void {
+  // «Аккаунты»: a changed own name, and a sign-in with a login that does not exist — written masked, because people type
+  // their password into the login field and the journal lives for months.
+  b.audit({
+    createdAt: b.at(-9, 18, 20),
+    category: "DATA",
+    action: "profile.name_change",
+    ...SOFIA,
+    targetType: "User",
+    targetId: USER.sofia,
+    targetLabel: "Софья Орлова",
+    text: { key: "profile.name_changed", params: { from: "Соня Орлова", to: "Софья Орлова" } },
+  });
+  b.audit({
+    createdAt: b.at(-8, 17, 42),
+    category: "AUTH",
+    action: "auth.login",
+    outcome: "failed",
+    clientIp: CLIENT_IPS[2],
+    text: { key: "auth.login.failed", params: { login: "ma…" } },
+    meta: { login: "ma…", reason: "invalid_credentials" },
+  });
+  // «ИИ»: yesterday's check of Даша's homework (hw_dasha_first) — solutions are checked by a model of their own now.
+  b.audit({
+    createdAt: b.plusMinutes(b.at(-1, 19, 5), 0.15),
+    category: "AI",
+    action: "solution.check",
+    ...AUTO_CHECK,
+    targetType: "HomeworkAssignment",
+    targetId: "hw_dasha_first",
+    model: "gpt-6.2-sol",
+    inputTokens: 3180,
+    outputTokens: 412,
+    costRub: "1.9600",
+    durationMs: 8700,
+    text: { key: "solution.check", params: { correct: 0, incorrect: 1, uncertain: 0 } },
+  });
+  // «Занятия»: the video call of les_g4. Two students did not get in at first; Анна removed Кирилл and let him back.
+  const lesson = b.tables.lessons.find((row) => row.id === "les_g4");
+  const startsAt = lesson?.startsAt ?? b.at(-4, 17);
+  const call = { category: "DATA" as const, targetType: "Lesson", targetId: "les_g4", targetLabel: lesson?.title ?? null };
+  const failed = (who: Actor, minute: number, reason: "camera_denied" | "network", detail: string, browser: string) =>
+    b.audit({
+      createdAt: b.plusMinutes(startsAt, minute),
+      action: "lesson.call_failed",
+      outcome: "failed",
+      ...call,
+      ...who,
+      text: { key: `lesson.call_failed.${reason}`, params: { browser } },
+      meta: { reason, detail, browser, suppressed: 0 },
+    });
+  failed(KIRILL, 1, "camera_denied", "NotAllowedError", "Safari 18.1 · iOS 18.1");
+  failed(ARTEM, 4, "network", "ConnectionError", "ШБЗ Школа 1.0.0 · iOS 26.1");
+  const student = { name: "Кирилл Зайцев" };
+  b.audit({ createdAt: b.plusMinutes(startsAt, 21), action: "lesson.call_remove", ...call, ...ANNA, text: { key: "lesson.call_removed", params: student }, meta: { studentId: USER.kirill } });
+  b.audit({ createdAt: b.plusMinutes(startsAt, 26), action: "lesson.call_allow", ...call, ...ANNA, text: { key: "lesson.call_allowed", params: student }, meta: { studentId: USER.kirill } });
 }

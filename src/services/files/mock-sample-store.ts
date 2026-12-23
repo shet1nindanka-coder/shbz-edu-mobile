@@ -5,7 +5,7 @@ import { File } from 'expo-file-system';
 
 import { prepareCacheTarget, type CacheableFile } from './file-cache';
 import { MOCK_DOCX_BASE64 } from './generated/mock-docx';
-import { MOCK_PRINT_HTML } from './mock-print-html';
+import { mockPrintHtml } from './mock-print-html';
 import { MOCK_SAMPLE_MODULES } from './mock-sample-assets';
 import type { MockSampleKey } from './mock-samples';
 
@@ -26,7 +26,7 @@ export async function materialiseMockSample(key: MockSampleKey, file: CacheableF
   if (key === 'printHtml') {
     const target = prepareCacheTarget(file);
     target.create({ overwrite: true });
-    await target.write(MOCK_PRINT_HTML);
+    await target.write(mockPrintHtml(file.originalName));
     return target.uri;
   }
   // In development the asset is served by the dev server; `downloadAsync` gives a file:// copy either way.

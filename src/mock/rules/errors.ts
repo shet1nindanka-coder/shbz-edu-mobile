@@ -69,6 +69,12 @@ export interface MockErrors {
   rateLimited(retryAfterSeconds: number, message?: MessageSelector, params?: ApiErrorParams): ApiError;
   /** `503 serviceUnavailable`, `retryAfterSeconds: 5` (limiter store failure). */
   serviceUnavailable(): ApiError;
+  /**
+   * `503 pdfBusy`, `retryAfterSeconds: 60` — the server builds too many PDFs right now: «Повторить» after the wait, never
+   * the HTML version. The in-process mock has no parallel requests and never answers it by itself; the Demo data
+   * screen forces it (96 R47).
+   */
+  pdfBusy(): ApiError;
   /** `404` with an entity code — a missing OR not owned resource (never a 403). */
   notFound(code: NotFoundErrorCode, message?: MessageSelector): ApiError;
   /** `500 internalError` — an uncaught failure. */
@@ -124,9 +130,10 @@ export function createErrors(getLocale: () => Locale): MockErrors {
         message: (dict) => dict.apiCommon.serviceUnavailable,
         retryAfterSeconds: RETRY_AFTER_SECONDS.serviceUnavailable,
       }),
+    pdfBusy: () => make({ status: 503, code: "pdfBusy", message: (dict) => dict.apiCommon.pdfBusy, retryAfterSeconds: RETRY_AFTER_SECONDS.pdfBusy }),
     notFound: (code, message) => make({ status: 404, code, message: message ?? NOT_FOUND_MESSAGES[code] }),
-    internal: (message) => make({ status: 500, code: "internalError", message: message ?? ((_dict, m) => m.common.errors.internalError) }),
-    network: () => ApiError.network(render((_dict, m) => m.common.errors.network)),
+    internal: (message) => make({ status: 500, code: "internalError", message: message ?? ((dict) => dict.connection.serverFailed) }),
+    network: () => ApiError.network(render((dict) => dict.connection.offlineAny)),
     notImplemented: (method) =>
       make({ status: 501, code: "notImplemented", message: (_dict, m) => m.common.errors.notImplemented, details: { method } }),
   };

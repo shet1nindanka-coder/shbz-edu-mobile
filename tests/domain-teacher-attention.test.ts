@@ -180,6 +180,14 @@ test("isLessonDoubtAwaitingTeacher: урок идёт или итоги закр
   assert.equal(isLessonDoubtAwaitingTeacher({ ...lesson, finishedAt: "2026-11-13T02:00:00+03:00" }, NOW), false);
 });
 
+test("isLessonDoubtAwaitingTeacher: решение без проверки ИИ ждёт учителя всегда — закрытие занятия его не трогает", () => {
+  const lesson = { status: "ACTIVE", startsAt: "2026-11-13T01:22:00+03:00", durationMinutes: 90, finishedAt: null };
+  const closedNotYet = Date.parse("2026-11-13T03:13:00+03:00");
+
+  assert.equal(isLessonDoubtAwaitingTeacher(lesson, closedNotYet), false);
+  assert.equal(isLessonDoubtAwaitingTeacher(lesson, closedNotYet, true), true);
+});
+
 test("summarizeCalls: просроченные звонки важнее «пора позвонить», имена по первому слову", () => {
   assert.equal(summarizeCalls([{ studentName: "Артём Тестовый", state: "ok", daysSinceAnchor: 3 }]), null);
   assert.deepEqual(summarizeCalls(calls), {

@@ -22,7 +22,7 @@ import {
   registerLocalFile,
   unregisterLocalFile
 } from "@/services/files/local-file-registry";
-import { MOCK_PRINT_HTML } from "@/services/files/mock-print-html";
+import { mockPrintHtml } from "@/services/files/mock-print-html";
 import { MOCK_PHOTO_COUNT, MOCK_SAMPLE_MIME, isMockSampleKey, pickMockPhoto, pickMockSample } from "@/services/files/mock-samples";
 import {
   clampSelectionLimit,
@@ -35,6 +35,7 @@ import {
 } from "@/services/photos/photo-rules";
 
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 /** `atob` exists in Node and in every app runtime; no Buffer, so the test needs no Node typings. */
 function decodeBase64(base64: string): Uint8Array {
@@ -62,8 +63,11 @@ test("safeFileId keeps cuid-like ids and neutralises path characters", () => {
 
 test("cacheFileName is ASCII-safe and carries the extension of the real type", () => {
   assert.equal(cacheFileName("linear-equations-theory.pdf", "application/pdf"), "linear-equations-theory.pdf");
-  assert.equal(cacheFileName("Теория 1.pdf", "application/pdf"), "1.pdf");
-  assert.equal(cacheFileName("Теория.pdf", "application/pdf"), "file.pdf");
+  // Russian words are transliterated, not dropped: the name stays telling in the share sheet.
+  assert.equal(cacheFileName("Теория 1.pdf", "application/pdf"), "Teoriya-1.pdf");
+  assert.equal(cacheFileName("Занятие 22 декабря — Илья Смирнов.pdf", "application/pdf"), "Zanyatie-22-dekabrya-Ilya-Smirnov.pdf");
+  assert.equal(cacheFileName("Часы занятий 2026-12-01 — 2026-12-21.xlsx", XLSX_MIME), "Chasy-zanyatiy-2026-12-01-2026-12-21.xlsx");
+  assert.equal(cacheFileName("解答.pdf", "application/pdf"), "file.pdf");
   assert.equal(cacheFileName("photo.JPEG", "image/jpeg"), "photo.jpeg");
   assert.equal(cacheFileName("IMG_0001.HEIC", "image/jpeg"), "IMG_0001.heic.jpg");
   assert.equal(cacheFileName("scan.png", "image/jpeg"), "scan.jpg");
@@ -76,6 +80,8 @@ test("MIME helpers: extension, UTI, viewer kind", () => {
   assert.equal(extensionForMime("application/pdf"), ".pdf");
   assert.equal(extensionForMime(" IMAGE/JPEG "), ".jpg");
   assert.equal(extensionForMime("text/plain"), "");
+  assert.equal(extensionForMime(XLSX_MIME), ".xlsx");
+  assert.equal(utiForMime(XLSX_MIME), "org.openxmlformats.spreadsheetml.sheet");
   assert.equal(utiForMime("application/pdf"), "com.adobe.pdf");
   assert.equal(utiForMime(DOCX_MIME), "org.openxmlformats.wordprocessingml.document");
   assert.equal(utiForMime("text/plain"), undefined);
@@ -259,11 +265,14 @@ test("iOS: a picked photo is reported only after the system picker has left the 
 
 test("the mock print version of a handout is a real HTML document", () => {
   assert.equal(MOCK_SAMPLE_MIME.printHtml, "text/html");
-  assert.match(MOCK_PRINT_HTML.trimStart(), /^<!doctype html>/i);
+  const page = mockPrintHtml("Занятие 22 декабря — Илья <Смирнов>.html");
+  assert.match(page.trimStart(), /^<!doctype html>/i);
   // «занятие», never «урок» (owner 09.12.2026; 93-sync-lessons §7.2).
-  assert.match(MOCK_PRINT_HTML, /<title>Раздатка занятия<\/title>/);
-  assert.match(MOCK_PRINT_HTML, /<h1>Раздатка занятия<\/h1>/);
-  assert.doesNotMatch(MOCK_PRINT_HTML, /Раздатка урока/);
+  assert.match(page, /<title>Раздатка занятия<\/title>/);
+  assert.match(page, /<h1>Раздатка занятия<\/h1>/);
+  assert.doesNotMatch(page, /Раздатка урока/);
+  // It says whose sheet it is and the day of the lesson: both are in the name of the file.
+  assert.match(page, /<div class="lesson">Занятие 22 декабря — Илья &lt;Смирнов&gt;<\/div>/);
   assert.equal(isMockSampleKey("printHtml"), true);
   assert.equal(isMockSampleKey("pdfLong"), true);
   assert.equal(isMockSampleKey("toString"), false);

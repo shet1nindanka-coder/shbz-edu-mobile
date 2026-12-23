@@ -57,7 +57,8 @@ const LATENCY_OPTIONS: SelectOption<string>[] = [
   { value: 'verySlow', label: '4–6 s' },
 ];
 
-const FORCED_ERRORS: ForcedError[] = ['sessionExpired', 'unauthorized', 'notFound', 'rateLimited', 'serviceUnavailable', 'network'];
+// `pdfBusy` is for the PDF methods: `studentWork` / `teacherStudents.downloadHomeworkPdf`, `planner.getHandoutUrl`.
+const FORCED_ERRORS: ForcedError[] = ['sessionExpired', 'unauthorized', 'notFound', 'rateLimited', 'serviceUnavailable', 'pdfBusy', 'network'];
 const PLAN_OUTCOMES: ForcedPlanOutcome[] = ['unavailable', 'studentMissing', 'noCandidates', 'homeworkNoCandidates', 'homeworkParams', 'emptyPlan', 'failed'];
 // `verdicts` is read by index of the numbers the check finds (90-addendum-6 §9), and a check finds at most
 // one number per photo. An "all …" preset therefore names its verdict for every possible index; a shorter
@@ -100,6 +101,11 @@ function parseCheckOutcome(key: string): MockControls['nextCheckOutcome'] {
 // imports `src/mock`.
 const AVAILABILITY_OUTCOMES: MockControls['availabilityOutcome'][] = ['up', 'degraded', 'down', 'unknown'];
 const TELEGRAM_OUTCOMES: MockControls['telegramOutcome'][] = ['direct', 'relay', 'fail'];
+const VIDEO_SERVER_OPTIONS: SelectOption<MockControls['videoServer']>[] = [
+  { value: 'ok', label: 'Working' },
+  { value: 'down', label: 'Does not answer (503 lessonCallServerDown)' },
+  { value: 'off', label: 'Not configured (no calls anywhere)' },
+];
 
 const CHECK_OUTCOME_OPTIONS: SelectOption<string>[] = [
   { value: 'rule', label: 'Rule V (scripted by fixtures)' },
@@ -460,12 +466,12 @@ export function DemoDataScreen() {
 
         <SectionCard title="Lesson">
           <Button
-            label="Restart the lesson that starts in a minute"
+            label="Restart the upcoming lesson"
             variant="outline"
             onPress={() => {
               backend.controls.rearmSoonLesson();
               void queryClient.invalidateQueries();
-              setNotice('The lesson of dasha@example.com starts in one minute.');
+              setNotice('The lesson of dasha@example.com starts in ten minutes and opens in five.');
             }}
             style={styles.button}
             testID="demo-rearm-lesson"
@@ -519,6 +525,19 @@ export function DemoDataScreen() {
               }}
               placeholder="Choose"
               closeLabel={m.common.actions.close}
+            />
+            <Select
+              label="Video server of the lesson calls"
+              options={VIDEO_SERVER_OPTIONS}
+              value={controls.videoServer}
+              onChange={(value) => {
+                set('videoServer', value);
+                // Whether a lesson offers its call rides on the lessons that are already on the screens.
+                void queryClient.invalidateQueries();
+              }}
+              placeholder="Choose"
+              closeLabel={m.common.actions.close}
+              testID="demo-video-server"
             />
           </View>
         </SectionCard>

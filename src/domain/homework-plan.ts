@@ -1,6 +1,7 @@
 // Ported 1:1 from the site (lib/homework-plan.ts) — only the imports differ. Re-port instead of hand-editing;
 // anything the app changes on purpose is marked [MOBILE].
 import { MAX_TEACHER_NOTE_LENGTH, MAX_TITLE_LENGTH, toFiniteInteger } from "@/domain/lesson-plan";
+import { isStorableDate } from "@/domain/storable";
 
 /*
  * Факты и валидация ИИ-подбора домашнего задания. Парсеры и сбор кандидатов
@@ -59,7 +60,7 @@ export function normalizeHomeworkParams(raw: unknown, now: Date): HomeworkPlanPa
   const deadlineAt =
     typeof deadlineRaw === "string" || deadlineRaw instanceof Date ? new Date(deadlineRaw as string | Date) : null;
 
-  if (!deadlineAt || Number.isNaN(deadlineAt.getTime()) || deadlineAt.getTime() <= now.getTime()) {
+  if (!deadlineAt || !isStorableDate(deadlineAt) || deadlineAt.getTime() <= now.getTime()) {
     return null;
   }
 

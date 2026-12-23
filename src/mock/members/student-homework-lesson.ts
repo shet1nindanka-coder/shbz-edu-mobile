@@ -7,10 +7,11 @@
  * wins) — e.g. the per-student hourly limit of a check is consumed before anything is validated, and an
  * upload is validated before the homework is looked up.
  *
- * A check is asynchronous: `startHomeworkCheck` / `submitLessonItem` create a PENDING row and schedule two
- * jobs on the mock clock (PENDING → CHECKING at +1 s, terminal at +8 s). The handlers below apply the
- * terminal step — verdicts, statuses, photo detach, notification, events, journal — exactly once, inside
- * the first API call made after the job became due.
+ * A homework check is asynchronous: `startHomeworkCheck` creates a PENDING row and schedules two jobs on the
+ * mock clock (PENDING → CHECKING at +1 s, terminal at +8 s). The handlers below apply the terminal step —
+ * verdicts, statuses, photo detach, notification, events, journal — exactly once, inside the first API call
+ * made after the job became due. A hand-in of the lesson works the same way, but its acceptance, check and
+ * projection are `ctx.submissions` (`rules/lesson-submission.ts`, 96 R13): the whiteboard hands in through them too.
  *
  * Privacy: every response is a projection. `errorKind`, `errorNote`, `confidence`, `copySuspected`,
  * `injectionSuspected`, `injectionNote`, `modelUsed`, the raw error text, reference answers, teacher
@@ -21,7 +22,6 @@ import type { ApiError } from "@/api/errors";
 import type {
   ActiveLessonDto,
   AttachedPhoto,
-  CheckErrorCode,
   DerivedLessonStatus,
   HomeworkAssignment,
   HomeworkCheck,
@@ -33,10 +33,8 @@ import type {
   LessonItemStateDto,
   LessonItemSubmission,
   LessonParticipant,
-  LessonSubmissionDto,
   Locale,
   SolutionCheckStatus,
-  SolutionVerdict,
   StudentCheckDto,
   StudentCheckResultDto,
   StudentHomeworkNumberDto,
@@ -45,13 +43,14 @@ import type {
 } from "@/api/types";
 import { AI_QUEUES, LIMITS, RETRY_AFTER_SECONDS, aiBudgetLimit } from "@/api/types";
 import { homeworkLabelWithTopics } from "@/domain/auto-title";
+import { LOST_CHECK_AFTER_MS } from "@/domain/check-queue-state";
 import { allowedPhotoExtensions } from "@/domain/files";
 import { homeworkAttentionRank, sortHomeworksByAttention, type AttentionHomework } from "@/domain/homework-attention";
 import { canRequestHomeworkEdit } from "@/domain/homework-edit";
 import { homeworkPdfFileNames } from "@/domain/homework-pdf-name";
 import { buildHomeworkPhotoGallery } from "@/domain/homework-photos";
 import { deriveLessonStatus, lessonClosesAt, pickOpenLesson } from "@/domain/lesson-status";
-import { LESSON_SUBMISSION_MAX_PHOTOS, canSubmitLessonItem, decideAutoLessonResult, isExtraPartUnlocked, isLessonItemClosed } from "@/domain/lesson-live";
+import { LESSON_SUBMISSION_MAX_PHOTOS, canSubmitLessonItem, isExtraPartUnlocked, isLessonItemClosed, isLessonItemPassed } from "@/domain/lesson-live";
 import { DAY_MS, MINUTE_MS } from "@/domain/moscow-time";
 import { compareHomeworkNumbers, normalizeHomeworkNumber } from "@/domain/numbers";
 import { lessonTopicTitles } from "@/domain/schedule-view";
@@ -66,7 +65,6 @@ import {
   solutionFileExtension,
   toJpegFileName,
 } from "@/domain/solution-photo-format";
-import { normalizeCheckResultsByConfidence, type ParsedCheckResult } from "@/domain/solution-check-parse";
 import { toStudentFacingResult } from "@/domain/solution-check-student-view";
 import {
   MAX_ORIGINAL_FILE_NAME_LENGTH,
@@ -82,36 +80,23 @@ import { format, plural } from "@/lib/i18n/format";
 
 import type { MockContext } from "../context";
 import type { MockControls } from "../controls";
+import { liveItemState } from "../rules/lesson-submission";
 import { retryAfterSeconds } from "../rules/rate-limit";
 import type { MockJob, MockRowScript, MockUser, ScriptedResult } from "../store/schema";
-import { MOCK_MODEL_NAME, failedCheckError, failureRefundsBudget, scriptHomeworkCheck, scriptLessonSubmission } from "../verdict-script";
-
-/** A PENDING row nobody is working on becomes FAILED after 15 minutes, a CHECKING one after 45 (03 §4.3). */
-const STALE_PENDING_MS = 15 * MINUTE_MS;
-const STALE_CHECKING_MS = 45 * MINUTE_MS;
+import { MOCK_MODEL_NAME, failedCheckError, failureRefundsBudget, scriptHomeworkCheck, settleScriptedResults } from "../verdict-script";
 
 /** `getStudentLiveLesson`: lessons that started at most 24 hours ago, the first 20 by `startsAt`. */
 const LIVE_LESSON_LOOKBACK_MS = DAY_MS;
 const LIVE_LESSON_CANDIDATES = 20;
 
 const HOMEWORK_BUDGET = "api:homework-checks:global";
-const LESSON_BUDGET = "api:lesson-checks:global";
 
-const JOBS = {
-  homeworkBegin: "homeworkCheck.begin",
-  homeworkFinish: "homeworkCheck.finish",
-  lessonBegin: "lessonSubmission.begin",
-  lessonFinish: "lessonSubmission.finish",
-} as const;
+const JOBS = { begin: "homeworkCheck.begin", finish: "homeworkCheck.finish" } as const;
 
-/** Raw texts the site's workers store for a failure before the model is called (03 §4.5). */
+/** Raw texts the site's worker stores for a failure before the model is called (03 §4.5). */
 const RAW_ERRORS = {
-  homeworkDisabled: "Автопроверка отключена разработчиком.",
-  homeworkNothingToCheck: "Нет фото решения или номеров для проверки.",
-  lessonDisabled: "Проверка классной работы отключена разработчиком.",
-  lessonNoPhotos: "Нет фото решения.",
-  /** A lesson submission always needs a verdict: an empty model answer is a failure, not an empty DONE. */
-  lessonNoVerdict: "Модель не вернула вердикт по номеру.",
+  disabled: "Автопроверка отключена разработчиком.",
+  nothingToCheck: "Нет фото решения или номеров для проверки.",
 } as const;
 
 /** A picked photo after the metadata checks: trimmed name, MIME type of the extension. */
@@ -133,7 +118,7 @@ type LessonItemView = {
   item: LessonAssignmentItem;
   /** Newest submission by `submittedAt`. */
   latest: LessonItemSubmission | undefined;
-  state: { isExtra: boolean; result: string | null; latestVerdict: string | null };
+  state: ReturnType<typeof liveItemState>;
 };
 
 type NextCheckOutcome = NonNullable<MockControls["nextCheckOutcome"]>;
@@ -141,8 +126,6 @@ type NextCheckOutcome = NonNullable<MockControls["nextCheckOutcome"]>;
 const isActiveStatus = (status: string): boolean => status === "PENDING" || status === "CHECKING";
 
 const localeOfJob = (job: MockJob): Locale => (job.payload.locale === "en" ? "en" : "ru");
-
-const auditVerdict = (verdict: SolutionVerdict): string => (verdict === "CORRECT" ? "correct" : verdict === "INCORRECT" ? "incorrect" : "uncertain");
 
 export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLessonApi {
   const { store, errors, auth, q, limits } = ctx;
@@ -301,12 +284,6 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
     }
   };
 
-  /** The site's `normalizeCheckResultsByConfidence`: a verdict below `aiMinConfidence` is stored as UNCERTAIN. */
-  const settleResult = (result: ScriptedResult): ParsedCheckResult => {
-    const parsed: ParsedCheckResult = { ...result, copyReason: null, injectionNote: null };
-    return normalizeCheckResultsByConfidence([parsed], ctx.settings().aiMinConfidence)[0] ?? parsed;
-  };
-
   const actorOf = (user: MockUser | undefined): Pick<MockUser, "id" | "name" | "role"> | null => (user ? { id: user.id, name: user.name, role: user.role } : null);
 
   // ───────────────────────────── homework: projections ─────────────────────────────
@@ -438,7 +415,8 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
 
   /**
    * FAILED: nothing is detached and no status changes. `preModel` = the failure happened before the model
-   * was called — the daily slot goes back and (like on the site) the journal gets no row.
+   * was called — both daily slots (the school's and the student's) go back and (like on the site) the journal gets no
+   * row.
    */
   const failHomeworkCheck = (check: HomeworkCheck, rawError: string, preModel: boolean): void => {
     const assignment = q.homework(check.assignmentId);
@@ -446,6 +424,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
     store.rowScripts.delete(check.id);
     if (preModel) {
       limits.releaseBudget(HOMEWORK_BUDGET);
+      if (assignment) limits.releaseStudentAiSlot("homework", assignment.studentId);
     } else if (assignment) {
       ctx.audit.write({
         category: "AI",
@@ -469,9 +448,9 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
   const beginHomeworkCheck = (checkId: string): void => {
     const check = store.homeworkChecks.get(checkId);
     if (!check || check.status !== "PENDING" || check.activeSlot !== 1) return;
-    if (!ctx.settings().aiEnabled) return failHomeworkCheck(check, RAW_ERRORS.homeworkDisabled, true);
+    if (!ctx.settings().aiEnabled) return failHomeworkCheck(check, RAW_ERRORS.disabled, true);
     if (q.checkPhotos(check.id).length === 0 || q.homeworkNumbers(check.assignmentId).length === 0) {
-      return failHomeworkCheck(check, RAW_ERRORS.homeworkNothingToCheck, true);
+      return failHomeworkCheck(check, RAW_ERRORS.nothingToCheck, true);
     }
     store.homeworkChecks.update(check.id, { status: "CHECKING", modelUsed: MOCK_MODEL_NAME });
   };
@@ -513,7 +492,15 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       const ruleInput = numbers.map((entry) => ({ homeworkNumberId: entry.number.id, number: entry.number.number, status: entry.status }));
       scripted = scriptHomeworkCheck(ruleInput, snapshot.length, locale, control?.verdicts).map(({ entry, result }) => ({ homeworkNumberId: entry.homeworkNumberId, result }));
     }
-    const results = scripted.map(({ homeworkNumberId, result }) => ({ homeworkNumberId, result: settleResult(result) }));
+    // One result per number, in the same order.
+    const settled = settleScriptedResults(
+      scripted.map((entry) => entry.result),
+      ctx.settings().aiMinConfidence,
+    );
+    const results = settled.flatMap((result, index) => {
+      const homeworkNumberId = scripted[index]?.homeworkNumberId;
+      return homeworkNumberId ? [{ homeworkNumberId, result }] : [];
+    });
 
     const checkedAt = ctx.nowIso();
     store.homeworkChecks.update(check.id, { status: "DONE", activeSlot: null, checkedAt });
@@ -585,66 +572,39 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
   };
 
   /**
-   * Stale sweep of one homework: an active check nobody is working on (no job left — e.g. its handler was
-   * lost) turns FAILED `interrupted`, so a poll sees a terminal status and a new start is not refused
-   * forever. Only a stale PENDING gives its daily slot back.
+   * Sweep of the lost checks of one homework: an active check nobody is working on for 2 minutes (no job left — e.g.
+   * its handler was lost) turns FAILED `interrupted`, so a poll sees a terminal status and a new start is not refused
+   * forever. Only a lost PENDING gives its daily slots back.
    */
-  const sweepStaleHomeworkChecks = (assignment: HomeworkAssignment): void => {
-    const now = ctx.now();
-    let stalePending = 0;
+  const dropLostHomeworkChecks = (assignment: HomeworkAssignment): void => {
+    let lostPending = 0;
     let swept = 0;
     for (const check of store.homeworkChecks.by("assignmentId", assignment.id)) {
       if (check.activeSlot !== 1 || ctx.jobs.pending(check.id).length > 0) continue;
-      const age = now - Date.parse(check.createdAt);
-      const stale = check.status === "PENDING" ? age > STALE_PENDING_MS : check.status === "CHECKING" && age > STALE_CHECKING_MS;
-      if (!stale) continue;
-      if (check.status === "PENDING") stalePending += 1;
+      if (ctx.now() - Date.parse(check.createdAt) <= LOST_CHECK_AFTER_MS) continue;
+      if (check.status === "PENDING") lostPending += 1;
       swept += 1;
       store.homeworkChecks.update(check.id, { status: "FAILED", activeSlot: null, error: failedCheckError("interrupted", "homework"), checkedAt: ctx.nowIso() });
       store.rowScripts.delete(check.id);
     }
-    if (stalePending > 0) limits.releaseBudget(HOMEWORK_BUDGET, stalePending);
+    for (let slot = 0; slot < lostPending; slot += 1) {
+      limits.releaseBudget(HOMEWORK_BUDGET);
+      limits.releaseStudentAiSlot("homework", assignment.studentId);
+    }
     if (swept > 0) pruneCompletedChecks(assignment.studentId);
   };
 
-  ctx.jobs.handle(JOBS.homeworkBegin, (job) => beginHomeworkCheck(job.refId));
-  ctx.jobs.handle(JOBS.homeworkFinish, (job) => finishHomeworkCheck(job.refId, localeOfJob(job)));
+  ctx.jobs.handle(JOBS.begin, (job) => beginHomeworkCheck(job.refId));
+  ctx.jobs.handle(JOBS.finish, (job) => finishHomeworkCheck(job.refId, localeOfJob(job)));
 
   // ───────────────────────────── live lesson: projections ─────────────────────────────
 
   const lessonCheckAvailable = (): boolean => ctx.settings().aiEnabled && ctx.settings().lessonCheckEnabled;
 
   const lessonItemViews = (participantId: string): LessonItemView[] =>
-    q.items(participantId).map((item) => {
-      const submissions = q.submissions(item.id);
-      // The submit route's derivation: the verdict of the newest submission that is DONE.
-      const latestDone = [...submissions].reverse().find((submission) => submission.status === "DONE");
-      return {
-        item,
-        latest: submissions[submissions.length - 1],
-        state: { isExtra: item.isExtra, result: item.result, latestVerdict: latestDone?.verdict ?? null },
-      };
-    });
+    q.items(participantId).map((item) => ({ item, latest: q.latestSubmission(item.id), state: liveItemState(q, item) }));
 
-  /** The student's view of a submission: verdict and comment only when DONE, the error as its class only. */
-  const submissionDto = (submission: LessonItemSubmission): LessonSubmissionDto => {
-    const facing =
-      submission.status === "DONE" && submission.verdict
-        ? toStudentFacingResult({ number: "", verdict: submission.verdict, recognizedAnswer: submission.recognizedAnswer, comment: submission.comment }, ctx.locale())
-        : null;
-    return {
-      id: submission.id,
-      itemId: submission.itemId,
-      status: submission.status,
-      verdict: facing?.verdict ?? null,
-      comment: facing?.comment ?? null,
-      errorCode: submission.status === "FAILED" ? classifySolutionCheckError(submission.error) : null,
-      submittedAt: submission.submittedAt,
-      checkedAt: submission.checkedAt,
-    };
-  };
-
-  /** `closed` / `canSubmit` of every item (A.6 rule 7), `order` asc. */
+  /** `closed` / `canSubmit` / `passed` of every item (A.6 rule 7), `order` asc. */
   const lessonItemStates = (views: readonly LessonItemView[], status: DerivedLessonStatus): LessonItemStateDto[] => {
     const extraUnlocked = isExtraPartUnlocked(views.map((view) => view.state));
     return views.map((view) => {
@@ -653,9 +613,11 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       return {
         id: view.item.id,
         result: view.item.result,
-        submission: view.latest ? submissionDto(view.latest) : null,
+        submission: view.latest ? ctx.submissions.toStudentDto(view.latest) : null,
         closed: isLessonItemClosed(view.state),
         canSubmit: status === "ACTIVE" && !locked && !checking && canSubmitLessonItem(view.state),
+        // Also a hand-in accepted without an AI check: the student did all that depended on him (95-sync-student §2.3).
+        passed: isLessonItemPassed(view.state),
       };
     });
   };
@@ -667,177 +629,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
     }
   };
 
-  // ───────────────────────────── live lesson: check lifecycle ─────────────────────────────
-
-  /** The rows a submission belongs to; undefined when one of them is gone. */
-  const submissionScope = (submission: LessonItemSubmission) => {
-    const item = q.item(submission.itemId);
-    const participant = q.participant(item?.participantId);
-    const lesson = q.lesson(participant?.lessonId);
-    const number = q.number(item?.homeworkNumberId);
-    return item && participant && lesson && number ? { item, participant, lesson, number } : undefined;
-  };
-
-  /**
-   * FAILED: neither the item result nor the status changes; the student may hand the item in again.
-   * `preModel` gives the daily slot back; only a failure of the model stage is journalled and announced.
-   */
-  const failSubmission = (submission: LessonItemSubmission, rawError: string, mode: "preModel" | "noVerdict" | "model"): void => {
-    store.submissions.update(submission.id, { status: "FAILED", activeSlot: null, error: rawError.slice(0, 500), checkedAt: ctx.nowIso() });
-    store.rowScripts.delete(submission.id);
-    if (mode === "preModel") limits.releaseBudget(LESSON_BUDGET);
-    if (mode !== "model") return;
-
-    const scope = submissionScope(submission);
-    if (!scope) return;
-    ctx.audit.write({
-      category: "AI",
-      action: "lesson_item.check",
-      outcome: "failed",
-      actor: actorOf(q.user(scope.participant.studentId)),
-      targetType: "LessonAssignmentItem",
-      targetId: scope.item.id,
-      targetLabel: `№ ${scope.number.number} · ${q.topic(scope.number.topicId)?.title ?? ""}`,
-      text: { key: "lesson_item.check.failed" },
-      model: submission.modelUsed ?? MOCK_MODEL_NAME,
-      durationMs: Math.max(0, ctx.now() - Date.parse(submission.submittedAt)),
-      error: rawError,
-      meta: { submissionId: submission.id, lessonId: scope.lesson.id, aiCalls: 1, modelCallStarted: true },
-    });
-    ctx.emit({ kind: "lesson-activity", lessonId: scope.lesson.id, teacherId: scope.lesson.teacherId, studentId: scope.participant.studentId });
-  };
-
-  const failSubmissionByClass = (submission: LessonItemSubmission, errorClass: CheckErrorCode): void =>
-    failSubmission(submission, failedCheckError(errorClass, "lesson"), failureRefundsBudget(errorClass) ? "preModel" : "model");
-
-  const beginSubmission = (submissionId: string): void => {
-    const submission = store.submissions.get(submissionId);
-    if (!submission || submission.status !== "PENDING" || submission.activeSlot !== 1) return;
-    if (!lessonCheckAvailable()) return failSubmission(submission, RAW_ERRORS.lessonDisabled, "preModel");
-    if (q.submissionPhotos(submission.id).length === 0) return failSubmission(submission, RAW_ERRORS.lessonNoPhotos, "preModel");
-    store.submissions.update(submission.id, { status: "CHECKING", modelUsed: MOCK_MODEL_NAME });
-  };
-
-  /** CHECKING → DONE / FAILED of one lesson submission, then the auto result and its mirror (03 §4.7). */
-  const finishSubmission = (submissionId: string, locale: Locale): void => {
-    beginSubmission(submissionId);
-    const submission = store.submissions.get(submissionId);
-    if (!submission || submission.status !== "CHECKING" || submission.activeSlot !== 1) return;
-    const scope = submissionScope(submission);
-    if (!scope) return;
-    const { item, participant, lesson, number } = scope;
-
-    const others = q.submissions(item.id).filter((row) => row.id !== submission.id);
-
-    // Precedence: the armed one-shot control, the script of a seeded in-flight row, rule V-L.
-    const control: NextCheckOutcome | null = ctx.switches.takeNextCheckOutcome();
-    const script = store.rowScripts.get(submission.id);
-    let scripted: ScriptedResult | undefined;
-    if (control?.kind === "failed") {
-      return failSubmissionByClass(submission, control.errorClass);
-    } else if (control?.kind === "doneEmpty") {
-      scripted = undefined;
-    } else if (!control && script?.outcome.kind === "failed") {
-      return failSubmissionByClass(submission, script.outcome.errorClass);
-    } else if (!control && script?.outcome.kind === "results") {
-      scripted = script.outcome.results[0];
-    } else {
-      const position = Math.max(0, q.items(participant.id).findIndex((row) => row.id === item.id));
-      const doneAttempts = others.filter((row) => row.status === "DONE").length;
-      scripted = scriptLessonSubmission(number.number, position, doneAttempts, locale, control?.verdicts[0]);
-    }
-    if (!scripted) return failSubmission(submission, RAW_ERRORS.lessonNoVerdict, "noVerdict");
-
-    const result = settleResult(scripted);
-    const prefill = decideAutoLessonResult({
-      verdict: result.verdict,
-      currentResult: item.result,
-      hadIncorrectBefore: others.some((row) => row.verdict === "INCORRECT"),
-    });
-
-    store.submissions.update(submission.id, {
-      status: "DONE",
-      activeSlot: null,
-      checkedAt: ctx.nowIso(),
-      verdict: result.verdict,
-      recognizedAnswer: result.recognizedAnswer,
-      comment: result.comment,
-      confidence: result.confidence,
-      errorKind: result.errorKind,
-      errorNote: result.errorNote,
-      injectionSuspected: result.injectionSuspected,
-      injectionNote: result.injectionNote,
-    });
-    store.rowScripts.delete(submission.id);
-    if (prefill) store.lessonItems.update(item.id, { result: prefill });
-
-    // Unlike a homework check, a lesson result is mirrored without downgrade protection. The verdict is
-    // applied even if the lesson has ended in the meantime.
-    const written = ctx.progress.write({
-      source: "lesson_check",
-      result: prefill,
-      verdict: result.verdict,
-      studentId: participant.studentId,
-      homeworkNumberId: number.id,
-      references: { lessonId: lesson.id, itemId: item.id, submissionId: submission.id },
-    });
-
-    ctx.emit({ kind: "lesson-activity", lessonId: lesson.id, teacherId: lesson.teacherId, studentId: participant.studentId });
-    if (written.decision.write) ctx.emit({ kind: "student-progress-changed", studentId: participant.studentId, topicId: number.topicId });
-
-    ctx.audit.write({
-      category: "AI",
-      action: "lesson_item.check",
-      actor: actorOf(q.user(participant.studentId)),
-      targetType: "LessonAssignmentItem",
-      targetId: item.id,
-      targetLabel: `№ ${number.number} · ${q.topic(number.topicId)?.title ?? ""}`,
-      text: { key: "lesson_item.check", params: { number: number.number, verdict: auditVerdict(result.verdict) } },
-      model: submission.modelUsed ?? MOCK_MODEL_NAME,
-      durationMs: Math.max(0, ctx.now() - Date.parse(submission.submittedAt)),
-      meta: { submissionId: submission.id, lessonId: lesson.id, aiCalls: 1, photos: q.submissionPhotos(submission.id).length },
-    });
-  };
-
-  /** Stale sweep of one student's submissions in one lesson (03 §4.3). */
-  const sweepStaleSubmissions = (participant: LessonParticipant): void => {
-    const now = ctx.now();
-    let stalePending = 0;
-    for (const item of q.items(participant.id)) {
-      for (const submission of store.submissions.by("itemId", item.id)) {
-        if (submission.activeSlot !== 1 || ctx.jobs.pending(submission.id).length > 0) continue;
-        const age = now - Date.parse(submission.submittedAt);
-        const stale = submission.status === "PENDING" ? age > STALE_PENDING_MS : submission.status === "CHECKING" && age > STALE_CHECKING_MS;
-        if (!stale) continue;
-        if (submission.status === "PENDING") stalePending += 1;
-        store.submissions.update(submission.id, { status: "FAILED", activeSlot: null, error: failedCheckError("interrupted", "lesson"), checkedAt: ctx.nowIso() });
-        store.rowScripts.delete(submission.id);
-      }
-    }
-    if (stalePending > 0) limits.releaseBudget(LESSON_BUDGET, stalePending);
-  };
-
-  ctx.jobs.handle(JOBS.lessonBegin, (job) => beginSubmission(job.refId));
-  ctx.jobs.handle(JOBS.lessonFinish, (job) => finishSubmission(job.refId, localeOfJob(job)));
-
-  /**
-   * `joinedAt = now` when it was null and attendance UNKNOWN → PRESENT. The join call marks attendance only
-   * together with the first stamp; a submission marks it whenever it is still UNKNOWN. A mark set by the
-   * teacher is never overwritten.
-   */
-  const stampPresence = (participant: LessonParticipant, markPresentAlways: boolean): LessonParticipant => {
-    const joining = participant.joinedAt === null;
-    const markPresent = participant.attendance === "UNKNOWN" && (joining || markPresentAlways);
-    if (!joining && !markPresent) return participant;
-    const now = ctx.nowIso();
-    return store.participants.update(participant.id, {
-      ...(joining ? { joinedAt: now } : {}),
-      ...(markPresent ? { attendance: "PRESENT" as const } : {}),
-      updatedAt: now,
-    });
-  };
-
-  const activeLessonDto = (lesson: Lesson, participant: LessonParticipant, startsAt: string): ActiveLessonDto => {
+  const activeLessonDto = (user: MockUser, lesson: Lesson, participant: LessonParticipant, startsAt: string): ActiveLessonDto => {
     const views = lessonItemViews(participant.id);
     touchSubmissions(views);
     const states = lessonItemStates(views, "ACTIVE");
@@ -860,6 +652,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
         submission: state.submission,
         closed: state.closed,
         canSubmit: state.canSubmit,
+        passed: state.passed,
       });
     });
     return {
@@ -874,6 +667,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       joinedAt: participant.joinedAt,
       items,
       teacherNames: leaderNames(lesson),
+      call: ctx.lessonCalls.view(user, lesson),
     };
   };
 
@@ -998,7 +792,8 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
 
       const createdIds = new Set(created.map((photo) => photo.id));
       const attached = attachedPhotos(assignment.id);
-      return { photos: attached.filter((photo) => createdIds.has(photo.id)), photosCount: attached.length };
+      // SYNC-TODO(student): a bad file does not refuse the others — it is named in `rejected` (95-sync-student §2.2).
+      return { photos: attached.filter((photo) => createdIds.has(photo.id)), photosCount: attached.length, rejected: [] };
     },
 
     async deleteHomeworkPhoto(assignmentId, photoId) {
@@ -1033,7 +828,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       if (owned && owned.studentId === user.id && !canRequestHomeworkEdit(owned.aiEdit, ctx.now())) {
         return errors.fail({ status: 409, code: "editInProgress", message: (dict) => dict.apiStudent.homeworkChecks.editInProgress });
       }
-      if (owned && owned.studentId === user.id) sweepStaleHomeworkChecks(owned);
+      if (owned && owned.studentId === user.id) dropLostHomeworkChecks(owned);
       const assignment = ctx.guard.ownHomework(user, assignmentId);
 
       const photos = q.homeworkPhotos(assignment.id);
@@ -1069,22 +864,31 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
         return row;
       });
 
-      // The school-wide daily budget is taken last, when it is known that there is something to check; on a
-      // refusal the row is removed again, otherwise the student would be left with an eternal PENDING.
-      const budget = limits.consumeBudget(HOMEWORK_BUDGET);
-      if (!budget.allowed) {
-        ctx.audit.aiRefused("homeworkChecks", "budgetExhausted", auth.currentUser(), { limit: aiBudgetLimit(HOMEWORK_BUDGET, ctx.settings()) });
+      // The daily slots are taken last, when it is known that there is something to check: the student's own share
+      // first, then the school's budget. On a refusal the row is removed again, otherwise the student would be left
+      // with an eternal PENDING; the photos stay attached.
+      const undo = (): void =>
         store.transaction(() => {
           for (const photo of store.homeworkCheckPhotos.by("checkId", check.id)) store.homeworkCheckPhotos.delete(photo.id);
           ctx.cascade.deleteHomeworkCheck(check.id);
         });
+      if (limits.takeStudentAiSlot("homework", user.id) === "limit") {
+        undo();
+        // No `retryAfterSeconds`: the button is not locked for the rest of the day (96 §3).
+        return errors.fail({ status: 429, code: "dailyLimit", message: (dict) => dict.apiStudent.homeworkChecks.dailyLimit });
+      }
+      const budget = limits.consumeBudget(HOMEWORK_BUDGET);
+      if (!budget.allowed) {
+        limits.releaseStudentAiSlot("homework", user.id);
+        ctx.audit.aiRefused("homeworkChecks", "budgetExhausted", user, { limit: aiBudgetLimit(HOMEWORK_BUDGET, ctx.settings()) });
+        undo();
         throw errors.rateLimited(retryAfterSeconds(budget));
       }
 
       // The queue task carries the request language: the model writes its comments in it.
       const payload = { locale: ctx.locale() };
-      ctx.jobs.schedule(JOBS.homeworkBegin, check.id, ctx.timings.checkBeginMs, payload);
-      ctx.jobs.schedule(JOBS.homeworkFinish, check.id, ctx.timings.checkFinishMs, payload);
+      ctx.jobs.schedule(JOBS.begin, check.id, ctx.timings.checkBeginMs, payload);
+      ctx.jobs.schedule(JOBS.finish, check.id, ctx.timings.checkFinishMs, payload);
 
       return { check: checkDto(check) };
     },
@@ -1095,7 +899,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       limits.enforce("api:homework-check-status");
       const assignment = ctx.guard.ownHomework(user, assignmentId);
       // A dead check is returned as FAILED instead of spinning forever.
-      sweepStaleHomeworkChecks(assignment);
+      dropLostHomeworkChecks(assignment);
 
       const check = q.latestHomeworkCheck(assignment.id);
       if (check?.activeSlot === 1) ctx.jobs.touch(check.id);
@@ -1140,7 +944,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
         serverNow: new Date(now).toISOString(),
         limits: { maxPhotosPerSubmission: LESSON_SUBMISSION_MAX_PHOTOS },
         lessonCheckAvailable: lessonCheckAvailable(),
-        active: active ? activeLessonDto(active.lesson, active.participant, active.startsAtIso) : null,
+        active: active ? activeLessonDto(user, active.lesson, active.participant, active.startsAtIso) : null,
         upcoming: upcoming
           ? {
               lessonId: upcoming.lesson.id,
@@ -1162,15 +966,11 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       const user = auth.requireStudent();
       limits.enforce("api:lesson-join");
       const { lesson, participant } = ctx.guard.ownLesson(user, lessonId);
-      if (q.lessonStatus(lesson) !== "ACTIVE") {
+      // Idempotent: only the first call stamps the participant and tells the teacher's board.
+      if (ctx.lessons.markPresence(user.id, lesson.id) === "not_active") {
         return errors.fail({ status: 409, code: "lessonNotActive", message: (dict) => dict.apiStudent.lesson.notActive });
       }
-
-      // Idempotent: only the first call stamps the participant and tells the teacher's board.
-      if (participant.joinedAt !== null) return { joinedAt: participant.joinedAt };
-      const joined = stampPresence(participant, false);
-      ctx.emit({ kind: "lesson-activity", lessonId: lesson.id, teacherId: lesson.teacherId, studentId: user.id });
-      return { joinedAt: joined.joinedAt ?? ctx.nowIso() };
+      return { joinedAt: q.participant(participant.id)?.joinedAt ?? ctx.nowIso() };
     },
 
     async submitLessonItem(lessonId, itemId, files, opts) {
@@ -1186,92 +986,19 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       const contents = await readPhotoBytes(photos);
       ctx.throwIfAborted(opts?.signal);
 
-      // The item must belong to THIS student's participation in THIS lesson (kind LESSON); a foreign set is
-      // indistinguishable from a missing one.
-      const item = q.item(itemId);
-      const participant = q.participant(item?.participantId);
-      const lesson = q.lesson(participant?.lessonId);
-      const number = q.number(item?.homeworkNumberId);
-      if (!item || !participant || !lesson || !number || participant.studentId !== user.id || lesson.kind !== "LESSON" || lesson.id !== lessonId) {
-        throw errors.notFound("itemNotFound", (dict) => dict.apiStudent.lessonSubmissions.itemNotFound);
-      }
-      if (q.lessonStatus(lesson) !== "ACTIVE") {
-        return errors.fail({ status: 409, code: "lessonNotActive", message: (dict) => dict.apiStudent.lessonSubmissions.lessonNotActive });
-      }
-
-      // Frees dead submissions, otherwise the "one active submission per item" rule answers 409 forever.
-      sweepStaleSubmissions(participant);
-
-      const views = lessonItemViews(participant.id);
-      const current = views.find((view) => view.item.id === item.id);
-      if (current && !canSubmitLessonItem(current.state)) {
-        return errors.fail({
-          status: 409,
-          code: "alreadyAccepted",
-          message: (dict) => dict.apiStudent.lessonSubmissions.alreadyAccepted,
-          params: { number: number.number },
-        });
-      }
-      if (item.isExtra && !isExtraPartUnlocked(views.map((view) => view.state))) {
-        return errors.fail({ status: 409, code: "extraPartLocked", message: (dict) => dict.apiStudent.lessonSubmissions.extraPartLocked });
-      }
-      // The site stores the files (and checks their content) before its transaction looks for a running check.
-      checkPhotoBytes(photos, contents);
-      // One active submission per item; other items may be checked in parallel.
-      if (store.submissions.findUnique("activeSlot", `${item.id}|1`)) {
-        return errors.fail({ status: 409, code: "alreadyRunning", message: (dict) => dict.apiStudent.lessonSubmissions.alreadyRunning });
-      }
-      ctx.throwIfAborted(opts?.signal);
-
-      // The submission, its photos and the presence stamp in one transaction.
-      const submission = store.transaction(() => {
-        const row = store.submissions.insert({
-          id: store.nextId("sub"),
-          itemId: item.id,
-          status: "PENDING",
-          activeSlot: 1,
-          verdict: null,
-          recognizedAnswer: null,
-          comment: null,
-          confidence: null,
-          errorKind: null,
-          errorNote: null,
-          injectionSuspected: false,
-          injectionNote: null,
-          modelUsed: null,
-          error: null,
-          submittedAt: ctx.nowIso(),
-          checkedAt: null,
-        });
-        photos.forEach((photo, order) => {
-          const file = ctx.files.createFromUpload({ uri: photo.uri, name: photo.originalName, mimeType: photo.mimeType, size: photo.size }, user.id);
-          store.submissionPhotos.insert({ id: store.nextId("subp"), submissionId: row.id, fileId: file.id, order });
-        });
-        stampPresence(participant, true);
-        return row;
+      const { submission } = ctx.submissions.acceptLessonItemSubmission({
+        user,
+        lessonId,
+        itemId,
+        photos: photos.map((photo) => ({ uri: photo.uri, name: photo.originalName, mimeType: photo.mimeType, size: photo.size })),
+        // The site stores the files (and checks their content) before its transaction looks for a running check.
+        beforeStore() {
+          checkPhotoBytes(photos, contents);
+          ctx.throwIfAborted(opts?.signal);
+        },
       });
-
-      // The school-wide daily lesson budget is taken last; on a refusal the submission and its files go again
-      // (the presence stamp stays — the student did show up).
-      const budget = limits.consumeBudget(LESSON_BUDGET);
-      if (!budget.allowed) {
-        ctx.audit.aiRefused("lessonChecks", "budgetExhausted", auth.currentUser(), { limit: aiBudgetLimit(LESSON_BUDGET, ctx.settings()) });
-        store.transaction(() => {
-          const rows = store.submissionPhotos.by("submissionId", submission.id);
-          for (const row of rows) store.submissionPhotos.delete(row.id);
-          ctx.cascade.deleteLessonSubmission(submission.id);
-          for (const row of rows) ctx.files.removeIfUnreferenced(row.fileId);
-        });
-        throw errors.rateLimited(retryAfterSeconds(budget));
-      }
       reportProgress(opts, photos);
-
-      const payload = { locale: ctx.locale() };
-      ctx.jobs.schedule(JOBS.lessonBegin, submission.id, ctx.timings.checkBeginMs, payload);
-      ctx.jobs.schedule(JOBS.lessonFinish, submission.id, ctx.timings.checkFinishMs, payload);
-      ctx.emit({ kind: "lesson-activity", lessonId: lesson.id, teacherId: lesson.teacherId, studentId: user.id });
-
-      return { submission: submissionDto(submission) };
+      return { submission: ctx.submissions.toStudentDto(submission) };
     },
 
     async getLiveLessonState(lessonId, opts) {
@@ -1279,7 +1006,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       const user = auth.requireStudent();
       limits.enforce("api:lesson-check-status");
       const { lesson, participant } = ctx.guard.ownLesson(user, lessonId);
-      sweepStaleSubmissions(participant);
+      ctx.submissions.dropLostChecks({ lessonId: lesson.id, studentId: user.id });
 
       const views = lessonItemViews(participant.id);
       touchSubmissions(views);
@@ -1290,7 +1017,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
 
     async downloadHomeworkPdf(assignmentId, opts) {
       const user = auth.requireStudent();
-      limits.enforce("homework-pdf");
+      limits.enforce("homework-pdf#student");
       // `/student/homeworks/{id}/pdf`: the student's own homework, tasks only — the reference answers are never
       // part of this document. A homework without numbers has nothing to print: 404 like a foreign one.
       const assignment = ctx.guard.ownHomework(user, assignmentId);

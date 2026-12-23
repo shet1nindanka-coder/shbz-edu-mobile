@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { makeStyles, useTheme } from '@/theme';
 
-import { useDockInset } from './dock-inset';
+import { useDockInset, useFloatingInset } from './dock-inset';
 import { useKeyboardCoversHomeIndicator } from './internal/keyboard';
 import { WholeEntrance, cascadeBlocks, contentGapOf } from './internal/screen-entrance';
 import { PageGlow } from './page-glow';
@@ -89,12 +89,14 @@ export function Screen({
   const insets = useSafeAreaInsets();
   const contentTop = useWindowContentTop();
   const dockInset = useDockInset();
+  const floatingInset = useFloatingInset();
   const [scrolled, setScrolled] = useState(false);
   // While the keyboard is up (iOS) it covers the home indicator and the dock: the footer sits on the keys,
   // not on an empty strip above them.
   const keyboardShown = useKeyboardCoversHomeIndicator(Boolean(footer) && keyboardAvoiding);
   const underDock = dock && dockInset > 0;
-  const edge = underDock ? dockInset : bottomInset ? insets.bottom : 0;
+  // The window of a call floats above the dock: its room comes on top, so nothing stays hidden behind it.
+  const edge = (underDock ? dockInset : bottomInset ? insets.bottom : 0) + floatingInset;
   const footerInset = keyboardShown ? 0 : edge;
   const bottom = footer ? 0 : edge;
   const column: ViewStyle = { width: '100%', maxWidth: maxWidth === 'full' ? undefined : maxWidth, alignSelf: 'center' };

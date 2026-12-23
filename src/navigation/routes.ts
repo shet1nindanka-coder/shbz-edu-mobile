@@ -1,7 +1,7 @@
 /**
  * Route table: `ScreenId` (+ params) → expo-router href, and the rule for getting there.
- * Sources: docs/spec/94-sync-contract.md §4 on top of docs/spec/92-sync-contract.md §4 (supersedes 00 §3.1 – §3.3
- * and 90-addendum-2 B.4 – B.7).
+ * Sources: docs/spec/96-sync-contract.md §4 on top of 94-sync-contract.md §4 and 92-sync-contract.md §4 (supersedes
+ * 00 §3.1 – §3.3 and 90-addendum-2 B.4 – B.7).
  *
  * Pure: no React, no expo-router — `navigate.ts` applies the result. Unit-tested in
  * `tests/shell-routes.test.ts`, which also checks that every pattern below has a route file.
@@ -13,11 +13,13 @@
  * ├───────────────────────────┼───────────────────────────────────────────────┼──────────────────────────┤
  * │ auth.launch               │ /                                             │ root stack               │
  * │ auth.login                │ /login                                        │ root stack (signed out)  │
- * │ shell.settings            │ /settings                                     │ root stack, push         │
+ * │ shell.settings            │ /settings ?passwordWeak=1                     │ root stack, push         │
  * │ shell.notifications       │ /notifications                                │ root stack, sheet        │
  * │ shell.numberSearch        │ /number-search                                │ root stack, modal        │
  * │ shared.fileViewer         │ /file-viewer ?files ?index                    │ root stack, full screen  │
  * │ board.main                │ /board/[lessonId]                             │ root stack, full screen, no dock, no edge swipe │
+ * │ board.pdf                 │ /board/[lessonId]/pdf                         │ root stack, full screen, no dock │
+ * │ lessonCall.main           │ /call/[lessonId]                              │ root stack, full screen, no dock, no edge swipe │
  * │ (mock builds) Demo data   │ /demo                                         │ root stack               │
  * ├───────────────────────────┼───────────────────────────────────────────────┼──────────────────────────┤
  * │ student.home              │ /student                                      │ tab 1 «обзор» (stack)    │
@@ -33,7 +35,7 @@
  * │ content.topics            │ /teacher/topics                               │ tab 2 «темы» (stack)     │
  * │ content.topic             │ /teacher/topics/[topicId]                     │ tab 2 stack              │
  * │ teacher.students          │ /teacher/students                             │ tab 3 «ученики» (seg. 1) │
- * │ calls.list                │ /teacher/calls ?studentId                     │ tab 3 «ученики» (seg. 2) │
+ * │ calls.list                │ /teacher/calls ?studentId ?scope=all          │ tab 3 «ученики» (seg. 2) │
  * │ planner.lessons           │ /teacher/lessons                              │ tab 4 «занятия» (seg. 1) │
  * │ planner.drafts            │ /teacher/homework-plans                       │ tab 4 «занятия» (seg. 2) │
  * │ planner.schedule          │ /teacher/schedule                             │ tab 5 «расписание»       │
@@ -50,13 +52,14 @@
  * │ content.topics            │ /developer/topics                             │ tab 1 «темы» (stack)     │
  * │ content.topic             │ /developer/topics/[topicId]                   │ tab 1 stack              │
  * │ developer.accounts        │ /developer/accounts ?activity=inactive        │ tab 2 «аккаунты» (seg. 1)│
- * │ calls.list                │ /developer/calls ?studentId                   │ tab 2 «аккаунты» (seg. 2)│
+ * │ calls.list                │ /developer/calls ?studentId ?scope=all        │ tab 2 «аккаунты» (seg. 2)│
  * │ planner.lessons           │ /developer/lessons                            │ tab 3 «занятия» (seg. 1) │
  * │ planner.drafts            │ /developer/homework-plans                     │ tab 3 «занятия» (seg. 2) │
  * │ planner.schedule          │ /developer/schedule                           │ tab 4 «расписание»       │
  * │ developer.panel           │ /developer/panel ?tab                         │ tab 5 «дев-панель» (seg. 1)│
  * │ developer.journal         │ /developer/panel/journal ?outcome ?days ?section ?actor │ tab 5 (seg. 2) │
- * │ stats.main                │ /developer/panel/statistics ?period=30d ?sort │ tab 5 (seg. 3)           │
+ * │ stats.main                │ /developer/panel/statistics ?period ?from ?to ?sort │ tab 5 (seg. 3)     │
+ * │ stats.students            │ /developer/panel/statistics/students ?topic ?q │ tab 5 stack, over seg. 3 │
  * │ planner.lessonNew / …     │ /developer/lessons/new ?studentId ?kind, /lessons/[lessonId], /homework-plans/new, /[planId] │ developer stack │
  * │ teacher.student.about     │ /developer/students/[studentId]               │ developer stack, over tabs│
  * │ teacher.student.review    │ /developer/students/[studentId]/review ?assignmentId │ developer stack   │
@@ -75,19 +78,31 @@
  * - `tabRoot`    — everything above the tabs is dismissed, the tab is selected, its stack returns to the root.
  * - `tabDetail`  — the same for the tab root it belongs to, then the detail is pushed over it together
  *                  with the lists in between, so "back" always returns to the list (00 §3.1: a homework
- *                  opened from Home, Deadlines or a notification switches to the homework tab).
+ *                  opened from Home, Deadlines or a notification switches to the homework tab). With a `segment`
+ *                  the detail belongs to that page of the tab: the root is replaced by it first (96 R33).
  * - `tabSegment` — another root of the same tab (drafts, calls, journal, statistics): the tab is selected
  *                  and its root is REPLACED, never pushed over.
  * - `stack`      — pushed in the role's stack above the tabs; the originating tab stays selected.
- * - `overlay`    — pushed in the root stack (settings, sheets, modals, the lesson whiteboard).
+ * - `overlay`    — pushed in the root stack (settings, sheets, the lesson whiteboard, its PDF, the call); an open
+ *                  bell or number-search sheet is closed first (96 R28).
  * - `auth`       — never opened by a link; the session state decides.
  *
  * A link whose screen is not registered for the current role resolves to `null` and must be rendered as
  * plain text (A2 B.2): never a tappable element that bounces home.
  */
-import { TEACHER_SORTS, type DeveloperPanelTab, type NavTarget, type ScreenId, type TeacherSort, type UserRole } from "@/api/types";
+import {
+  STATS_PRESETS,
+  TEACHER_SORTS,
+  type DeveloperPanelTab,
+  type NavTarget,
+  type ScreenId,
+  type StatsPreset,
+  type TeacherSort,
+  type UserRole,
+} from "@/api/types";
 import { isPlausibleFileId } from "@/domain/file-access";
 import { parseJournalSections } from "@/domain/journal-query";
+import { parseDayKey } from "@/domain/stats-period";
 
 import { DEVELOPER_PANEL_TABS, HOME, isScreenRegisteredFor } from "./registry";
 
@@ -99,16 +114,24 @@ import { DEVELOPER_PANEL_TABS, HOME, isScreenRegisteredFor } from "./registry";
  */
 export type FileViewerFile = { id: string; originalName: string; mimeType: string; size?: number; localUri?: string };
 
+/** Period of the statistics page in a link. The default — this month — has no param; `from` / `to` only with "custom". */
+export type StatsPeriodParams = { period?: Exclude<StatsPreset, "month">; from?: string; to?: string };
+/** Sort of the teachers' work in a link; the default (homework issued) has no param. */
+export type TeacherSortParam = Exclude<TeacherSort, "homework">;
+
 /** Route params of every screen (`undefined` = none). These are the props of the screen components. */
 export type ScreenParams = {
   "auth.launch": undefined;
   "auth.login": undefined;
   "shell.notifications": undefined;
-  "shell.settings": undefined;
+  /** `passwordWeak` — the «Имя и пароль» sheet opens with its notice (`?passwordWeak=1`, once after a sign-in). */
+  "shell.settings": { passwordWeak?: true } | undefined;
   "shell.numberSearch": undefined;
   "shared.fileViewer": { files: FileViewerFile[]; initialIndex?: number; title?: string };
   /** Any non-empty id: the route param is untrusted, the API answers 404 for a lesson that is not there. */
   "board.main": { lessonId: string };
+  "board.pdf": { lessonId: string };
+  "lessonCall.main": { lessonId: string };
   "student.home": undefined;
   "student.lesson": undefined;
   /** `gone` — the homework the student opened was cancelled or is not his (`?gone=1`, the site's redirect). */
@@ -143,12 +166,17 @@ export type ScreenParams = {
   "planner.draftNew": { lessonId?: string; studentId?: string };
   "planner.draftBoard": { planId: string };
   "planner.schedule": undefined;
-  /** `studentId` — the row is scrolled into view and flashed for 1500 ms; nothing is expanded. */
-  "calls.list": { studentId?: string };
+  /**
+   * `studentId` — the row is scrolled into view and flashed for 1500 ms; nothing is expanded. `scope: "all"` — the
+   * list opens on «Все ученики» (the summary reminder); the default, the favourites, has no param.
+   */
+  "calls.list": { studentId?: string; scope?: "all" };
   /** `activity: "inactive"` — the statistics' «gone» link (`?activity=inactive`); the filter is set. */
   "developer.accounts": { activity?: "inactive" } | undefined;
-  /** Period and teachers sort (`?period=30d`, `?sort=`); the week and the lessons sort are the defaults. */
-  "stats.main": { period?: "30d"; sort?: TeacherSort };
+  /** Period and teachers sort (`?period=prev-month`, `?period=custom&from=&to=`, `?sort=`); the defaults have no param. */
+  "stats.main": StatsPeriodParams & { sort?: TeacherSortParam };
+  /** The students of a topic, or a search by name; neither = «Требуют внимания». Opened from `stats.main` with `push`. */
+  "stats.students": { topic?: string; q?: string };
   "developer.panel": { tab?: DeveloperPanelTab };
   /** Initial, editable filters; `section` = journal sections joined with «,» (`?section=a,b`), `actor` = a user id. */
   "developer.journal": { outcome?: "failed"; days?: number; section?: string; actor?: string };
@@ -178,6 +206,11 @@ export type RouteDefinition = {
    * detail is pushed `withAnchor`, so expo-router puts them underneath by itself.
    */
   root?: string;
+  /**
+   * `tabDetail` only: pattern of the page of the tab (a `tabSegment`) the detail lies over. The root is replaced by it
+   * before the detail is pushed; without it a link would push the detail over the tab's first page (96 R33).
+   */
+  segment?: string;
 };
 
 // ───────────────────────────── the table ─────────────────────────────
@@ -227,6 +260,12 @@ const DEVELOPER_ROUTES: Partial<Record<ScreenId, RouteDefinition>> = {
   // Statistics and the journal live inside the developer panel (owner's decision): segments 2 and 3.
   "developer.journal": { pattern: "/developer/panel/journal", placement: "tabSegment", root: "/developer/panel" },
   "stats.main": { pattern: "/developer/panel/statistics", placement: "tabSegment", root: "/developer/panel" },
+  "stats.students": {
+    pattern: "/developer/panel/statistics/students",
+    placement: "tabDetail",
+    root: "/developer/panel",
+    segment: "/developer/panel/statistics",
+  },
   "planner.lessonNew": { pattern: "/developer/lessons/new", placement: "stack" },
   "planner.lessonBoard": { pattern: "/developer/lessons/[lessonId]", placement: "stack" },
   "planner.draftNew": { pattern: "/developer/homework-plans/new", placement: "stack" },
@@ -250,6 +289,9 @@ const SHARED_ROUTES: Partial<Record<ScreenId, RouteDefinition>> = {
   "shared.fileViewer": { pattern: "/file-viewer", placement: "overlay" },
   // Full screen above everything, no dock (93-sync-whiteboard §3.8.1).
   "board.main": { pattern: "/board/[lessonId]", placement: "overlay" },
+  "board.pdf": { pattern: "/board/[lessonId]/pdf", placement: "overlay" },
+  // The page of the call; its picture is drawn by `CallHost` in the root layout (96 R1).
+  "lessonCall.main": { pattern: "/call/[lessonId]", placement: "overlay" },
 };
 
 const ROLE_ROUTES: Record<UserRole, Partial<Record<ScreenId, RouteDefinition>>> = {
@@ -267,7 +309,13 @@ export const EXTRA_ROUTES = {
 export const TABS_SEGMENT = "(tabs)";
 
 /** First path segment of the routes that sit in the root stack above a role's tree. */
-export const OVERLAY_SEGMENTS: readonly string[] = ["settings", "notifications", "number-search", "file-viewer", "board", "demo"];
+export const OVERLAY_SEGMENTS: readonly string[] = ["settings", "notifications", "number-search", "file-viewer", "board", "call", "demo"];
+
+/**
+ * The overlays presented as a `transparentModal`. A card pushed over one of them lands under it on iOS, and «back» ends
+ * on an empty sheet: such a route is closed before anything else is opened (96 R28).
+ */
+export const SHEET_SEGMENTS: readonly string[] = ["notifications", "number-search"];
 
 /** The route of a screen for `role`; null when the screen is not mounted in that role's navigator. */
 export function routeFor(screen: ScreenId, role: UserRole): RouteDefinition | null {
@@ -297,7 +345,12 @@ function paramsOf(link: AppLink): Record<string, string> {
       if (link.initialIndex !== undefined && link.initialIndex > 0) params.index = String(Math.floor(link.initialIndex));
       // `title` is not a URL param either (it would be shown in the app's own chrome): `viewer-handoff.ts`.
       break;
+    case "shell.settings":
+      if (link.passwordWeak) params.passwordWeak = "1";
+      break;
     case "board.main":
+    case "board.pdf":
+    case "lessonCall.main":
       params.lessonId = link.lessonId;
       break;
     case "student.homeworks":
@@ -345,7 +398,9 @@ function paramsOf(link: AppLink): Record<string, string> {
       params.planId = link.planId;
       break;
     case "calls.list":
+      // A student's row already opens the list on «Все ученики»: `scope` adds nothing to it (96 §4.5).
       if (link.studentId) params.studentId = link.studentId;
+      else if (link.scope === "all") params.scope = link.scope;
       break;
     case "developer.panel":
       // "status" is the default tab: no query, like the site's bare `/developer/panel`.
@@ -355,9 +410,15 @@ function paramsOf(link: AppLink): Record<string, string> {
       if (link.activity === "inactive") params.activity = link.activity;
       break;
     case "stats.main":
-      // The defaults (week, lessons) have no query, like the site's `statsHref`.
-      if (link.period === "30d") params.period = link.period;
-      if (link.sort && link.sort !== "lessons") params.sort = link.sort;
+      // The defaults have no query, like the site's `statsSelectionQuery`; dates belong to «Свои даты» alone.
+      if (link.period) params.period = link.period;
+      if (link.period === "custom" && link.from) params.from = link.from;
+      if (link.period === "custom" && link.to) params.to = link.to;
+      if (link.sort) params.sort = link.sort;
+      break;
+    case "stats.students":
+      if (link.topic) params.topic = link.topic;
+      if (link.q) params.q = link.q;
       break;
     case "developer.journal":
       if (link.outcome === "failed") params.outcome = link.outcome;
@@ -391,10 +452,19 @@ export function homeHref(role: UserRole): AppHref {
   return { pathname: route?.pattern ?? "/" };
 }
 
+/**
+ * Where «back» of a lesson's full-screen route leads when a link opened it by itself (96 §4.2): the screen the role
+ * finds the lesson on. The PDF of a past lesson is in the student's schedule, its call on the running lesson.
+ */
+export function lessonParentLink(screen: "board.pdf" | "lessonCall.main", role: UserRole, lessonId: string): AppLink {
+  if (role !== "STUDENT") return { screen: "planner.lessonBoard", lessonId };
+  return { screen: screen === "board.pdf" ? "student.deadlines" : "student.lesson" };
+}
+
 export type NavigationPlan =
   /**
    * A screen inside a tab: go to the tab's `root`; then `replaceRoot` swaps it for a sibling root (a
-   * segment), or `detail` is pushed over it together with its anchor lists.
+   * segment), or `detail` is pushed over it together with its anchor lists. Both: the detail lies over that sibling.
    */
   | { kind: "tab"; root: AppHref; replaceRoot?: AppHref; detail?: AppHref }
   /** Push in the role's stack above the tabs (closing an open sheet / modal first). */
@@ -418,7 +488,13 @@ export function planNavigation(link: AppLink, role: UserRole): NavigationPlan | 
     case "tabSegment":
       return route.root ? { kind: "tab", root: { pathname: route.root }, replaceRoot: href } : null;
     case "tabDetail":
-      return route.root ? { kind: "tab", root: { pathname: route.root }, detail: href } : null;
+      if (!route.root) return null;
+      return {
+        kind: "tab",
+        root: { pathname: route.root },
+        ...(route.segment ? { replaceRoot: { pathname: route.segment } } : {}),
+        detail: href,
+      };
   }
 }
 
@@ -426,6 +502,7 @@ export function planNavigation(link: AppLink, role: UserRole): NavigationPlan | 
  * Tabs whose stack has several possible roots (`tabSegment`, 92 §4): the tab root pattern → every segment
  * that can be the bottom of its stack, with its route name in the tab's stack. A segment switch REPLACES the
  * root, so the stack may start with any of them; a link into the tab must land on the root that is there.
+ * A detail of a tab without an anchor list is one of them too: opened by a link it is alone in the stack.
  */
 const TAB_SEGMENTS: Readonly<Record<string, readonly { pattern: string; routeName: string }[]>> = {
   "/teacher/lessons": [
@@ -448,6 +525,7 @@ const TAB_SEGMENTS: Readonly<Record<string, readonly { pattern: string; routeNam
     { pattern: "/developer/panel", routeName: "index" },
     { pattern: "/developer/panel/journal", routeName: "journal" },
     { pattern: "/developer/panel/statistics", routeName: "statistics" },
+    { pattern: "/developer/panel/statistics/students", routeName: "statistics/students" },
   ],
 };
 
@@ -510,22 +588,49 @@ export function panelTabParam(value: RawParam): DeveloperPanelTab {
   return (DEVELOPER_PANEL_TABS as readonly string[]).includes(raw ?? "") ? (raw as DeveloperPanelTab) : "status";
 }
 
-/**
- * `period` of the statistics page, like the site's `parseStatsPeriod`: only "30d" is kept; the week, the
- * default, has no param (undefined). The old `?view=` / `?studentId=` are not read at all (94 §4.3).
- */
-export function statsPeriodParam(value: RawParam): "30d" | undefined {
-  return stringParam(value) === "30d" ? "30d" : undefined;
+/** A Moscow day «2026-12-01» out of a param; anything that is not a day → undefined. */
+function dayParam(value: RawParam): string | undefined {
+  const day = stringParam(value)?.trim();
+  return day && parseDayKey(day) ? day : undefined;
 }
 
 /**
- * `sort` of the statistics teachers table, like the site's `parseTeacherSort`: a known column is kept;
- * anything else — and "lessons", the default — is undefined.
+ * `period`, `from`, `to` of the statistics page: a known preset but the default, and the dates only with "custom" and
+ * only as valid days. Anything else — the old `30d` included — gives no params, i.e. this month (96 §4.3). The dates are
+ * put in order and clamped by the page's `parseStatsSelection`, not here.
  */
-export function teacherSortParam(value: RawParam): TeacherSort | undefined {
+export function statsPeriodParams(raw: { period?: RawParam; from?: RawParam; to?: RawParam }): StatsPeriodParams {
+  const preset = STATS_PRESETS.find((candidate) => candidate === stringParam(raw.period));
+  if (!preset || preset === "month") return {};
+  if (preset !== "custom") return { period: preset };
+  const from = dayParam(raw.from);
+  const to = dayParam(raw.to);
+  return { period: preset, ...(from ? { from } : {}), ...(to ? { to } : {}) };
+}
+
+/**
+ * `sort` of the teachers' work, like the site's `parseTeacherSort`: a known column is kept; anything else — the old
+ * `lessons` and "homework", the default — is undefined.
+ */
+export function teacherSortParam(value: RawParam): TeacherSortParam | undefined {
   const raw = stringParam(value);
   const sort = TEACHER_SORTS.find((candidate) => candidate === raw);
-  return sort === "lessons" ? undefined : sort;
+  return sort === "homework" ? undefined : sort;
+}
+
+/** `q` of the students' progress, trimmed like the site's; blank → undefined (no search). */
+export function statsSearchParam(value: RawParam): string | undefined {
+  return stringParam(value)?.trim() || undefined;
+}
+
+/** `scope` of «Звонки»: only "all" is kept; the favourites are the default (96 R34). */
+export function callsScopeParam(value: RawParam): "all" | undefined {
+  return stringParam(value) === "all" ? "all" : undefined;
+}
+
+/** `passwordWeak` of the settings: only "1" is true. */
+export function passwordWeakParam(value: RawParam): true | undefined {
+  return stringParam(value) === "1" ? true : undefined;
 }
 
 /**
@@ -654,7 +759,13 @@ export function parseAppLink(raw: unknown): AppLink | null {
     }
     case "calls.list": {
       const studentId = text(data.studentId);
-      return studentId ? { screen: "calls.list", studentId } : { screen: "calls.list" };
+      if (studentId) return { screen: "calls.list", studentId };
+      return data.scope === "all" ? { screen: "calls.list", scope: "all" } : { screen: "calls.list" };
+    }
+    case "board.pdf":
+    case "lessonCall.main": {
+      const lessonId = text(data.lessonId);
+      return lessonId ? { screen: data.screen, lessonId } : null;
     }
     case "planner.lessonBoard": {
       const lessonId = text(data.lessonId);
@@ -671,12 +782,17 @@ export function parseAppLink(raw: unknown): AppLink | null {
       return assignmentId ? { screen: "teacher.student.review", studentId, assignmentId } : { screen: "teacher.student.review", studentId };
     }
     case "stats.main": {
-      const link: AppLink = { screen: "stats.main" };
-      const period = statsPeriodParam(text(data.period));
-      if (period) link.period = period;
       const sort = teacherSortParam(text(data.sort));
-      if (sort) link.sort = sort;
-      return link;
+      return {
+        screen: "stats.main",
+        ...statsPeriodParams({ period: text(data.period), from: text(data.from), to: text(data.to) }),
+        ...(sort ? { sort } : {}),
+      };
+    }
+    case "stats.students": {
+      const topic = text(data.topic);
+      const q = statsSearchParam(text(data.q));
+      return { screen: "stats.students", ...(topic ? { topic } : {}), ...(q ? { q } : {}) };
     }
     case "developer.panel":
       return { screen: "developer.panel", tab: panelTabParam(text(data.tab)) };

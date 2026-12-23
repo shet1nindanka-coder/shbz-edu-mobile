@@ -23,6 +23,8 @@ export const USER = {
   nikita: "usr_nikita",
   zakhar: "usr_zakhar",
   vera: "usr_vera",
+  // 95 sync: a full namesake of Егор (the login tells them apart).
+  egor2: "usr_egor2",
 } as const;
 
 export type FixtureUserKey = keyof typeof USER;
@@ -36,6 +38,8 @@ export const TOPIC = {
   systems: "top_systems",
   empty: "top_empty",
   word: "top_word",
+  // 95 sync: the one topic whose numbers have a level (third digit of the six).
+  exp: "top_exp",
 } as const;
 
 export type FixtureTopicKey = keyof typeof TOPIC;
@@ -52,3 +56,9 @@ export function userKey(userId: string): string {
 
 /** The demo logins and passwords (the three site seed accounts are kept unchanged). */
 export const DEMO_PASSWORDS = { developer: "developer123", teacher: "teacher123", student: "student123" } as const;
+
+/**
+ * Лев's password, made from his login (95-sync-shell §2.3): signing in with it answers `passwordWeak`. The demo passwords
+ * above never do, so this state has a persona of its own.
+ */
+export const WEAK_DEMO_PASSWORD = "lev-2026";

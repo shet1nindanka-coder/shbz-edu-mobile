@@ -25,12 +25,8 @@ export type ScheduleLessonSheetProps = {
   onReopen: (lessonId: string) => void;
 };
 
-const BUSY: Record<ScheduleMutation, 'signingUp' | 'cancelling' | 'requestingJoin' | 'withdrawingRequest'> = {
-  signUp: 'signingUp',
-  cancel: 'cancelling',
-  requestJoin: 'requestingJoin',
-  withdrawRequest: 'withdrawingRequest',
-};
+/** Words of a running action; the quiet ones (cancel, withdraw) keep their label under the button's own spinner. */
+const BUSY = { signUp: 'signingUp', requestJoin: 'requestingJoin' } as const;
 
 /**
  * A lesson of the schedule unfolded: when, who leads it, the seats, the student's state and the one action
@@ -110,7 +106,7 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
       confirmAfterClose.current = true;
       onClose();
     };
-    const label = (kind: ScheduleMutation, idle: string) => (pendingHere && action.pending?.action === kind ? t[BUSY[kind]] : idle);
+    const label = (kind: keyof typeof BUSY, idle: string) => (pendingHere && action.pending?.action === kind ? t[BUSY[kind]] : idle);
     return (
       <View style={styles.footer}>
         {goToLesson ? <Button label={t.goToLesson} rightIcon="forward" fullWidth onPress={onEnterLesson} disabled={busy} testID="schedule-sheet-enter" /> : null}
@@ -122,7 +118,7 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
           <Button label={t.cancel} leftIcon="close" variant="outline" fullWidth disabled={busy} onPress={askCancel} testID="schedule-sheet-cancel" />
         ) : mutation === 'withdrawRequest' ? (
           <Button
-            label={label('withdrawRequest', t.withdrawRequest)}
+            label={t.withdrawRequest}
             leftIcon="close"
             variant="outline"
             fullWidth
@@ -161,7 +157,6 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
         title={t.cancelConfirmTitle}
         description={confirm ? format(t.cancelConfirmText, { title: confirm.title }) : undefined}
         confirmLabel={t.cancel}
-        pendingLabel={t.cancelling}
         cancelLabel={t.cancelConfirmKeep}
         pending={confirmPending}
         onConfirm={async () => {

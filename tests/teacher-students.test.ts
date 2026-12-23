@@ -32,12 +32,14 @@ describe("password line under the field", () => {
     assert.deepEqual(passwordFeedback("12345678901"), { kind: "problem", problem: "noLetter" });
     assert.deepEqual(passwordFeedback("abcdefghij"), { kind: "problem", problem: "noDigit" });
     assert.deepEqual(passwordFeedback("Password123"), { kind: "problem", problem: "common" });
+    // A dictionary word with up to four digits (95-sync-shell §2.3).
+    assert.deepEqual(passwordFeedback("пароль2026"), { kind: "problem", problem: "common" });
     assert.deepEqual(passwordFeedback(`a1${"x".repeat(255)}`), { kind: "problem", problem: "tooLong" });
   });
 
   it("accepts a password with letters and digits, Cyrillic included", () => {
     assert.deepEqual(passwordFeedback("Smirnova-beku4725"), { kind: "ok" });
-    assert.deepEqual(passwordFeedback("пароль2026"), { kind: "ok" });
+    assert.deepEqual(passwordFeedback("Маша2010школа"), { kind: "ok" });
     assert.equal(canSubmitPassword("Smirnova-beku4725"), true);
     assert.equal(canSubmitPassword(""), false);
     assert.equal(canSubmitPassword("short1"), false);

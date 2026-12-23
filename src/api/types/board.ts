@@ -1,6 +1,6 @@
 /**
  * The lesson whiteboard («Доска занятия», owner 15.12 / 16.12.2026): member `board` (94 R6).
- * Source: docs/spec/93-sync-whiteboard.md §3.1 (site `lib/whiteboard.ts`, `lib/whiteboard-select.ts`,
+ * Source: docs/spec/93-sync-whiteboard.md §3.1, 95-sync-whiteboard.md §3.1 and A1.2 (site `lib/whiteboard.ts`, `lib/whiteboard-select.ts`,
  * `lib/whiteboard-realtime.ts`, `lib/whiteboard-data.ts`).
  *
  * The item, op, live-chunk and presence shapes are declared once, by the pure domain port
@@ -8,16 +8,27 @@
  * nothing from `src/api`. `ImageData` is renamed on export because the DOM lib has a global `ImageData`.
  * In this file «board» = the whiteboard; the teacher's lesson page (`planner.getLessonBoard`) is unrelated.
  */
-import type { WhiteboardItem, WhiteboardLiveChunk, WhiteboardPhase, WhiteboardRole, WhiteboardState } from "@/domain/whiteboard";
+import type {
+  Box as WhiteboardBox,
+  WhiteboardCloseReason,
+  WhiteboardItem,
+  WhiteboardLiveChunk,
+  WhiteboardPhase,
+  WhiteboardRole,
+  WhiteboardState,
+} from "@/domain/whiteboard";
 import type { PresenceUpdate as WhiteboardPresenceUpdate } from "@/domain/whiteboard-select";
 
 import type { IsoDateTime } from "./primitives";
 import type { FileRef, PhotoUpload, RealtimeConnectionState } from "./shared";
+import type { LessonSubmissionDto } from "./student-homework-lesson";
 
 export type {
+  Box as WhiteboardBox,
   ImageData as WhiteboardImageData,
   StrokeData,
   TextData,
+  WhiteboardCloseReason,
   WhiteboardItem,
   WhiteboardItemData,
   WhiteboardItemKindName,
@@ -47,8 +58,10 @@ export type WhiteboardEvent =
   | { type: "presence"; members: WhiteboardMember[] }
   /** Pointer, laser trail and visible box of one member. */
   | ({ type: "cursor"; clientId: string; userId: string } & WhiteboardPresenceUpdate)
-  /** The board is gone (its window ended, the lesson was deleted, access was lost); the stream ends. */
-  | { type: "closed" };
+  /** The board is gone: its window ended, the lesson was deleted, or access was lost; the stream ends. The first reason stays. */
+  | { type: "closed"; reason: WhiteboardCloseReason }
+  /** The lesson has another time: read the board page again. */
+  | { type: "moved" };
 
 /** What `board.subscribe` delivers: the site's SSE frames, `connected` included (the screen resyncs on each). */
 export type BoardStreamEvent = { type: "connected" } | WhiteboardEvent;
@@ -60,7 +73,10 @@ export type WhiteboardConditionItem = {
   number: string;
   topicTitle: string;
   conditionLatex: string | null;
-  /** The topic's homework file when it is a PDF / PNG / JPEG (a docx cannot go on the board); else null. */
+  /**
+   * [MOBILE] The topic's homework file when it is a PDF / PNG / JPEG (a docx cannot go on the board); else null. The site
+   * no longer sends it; the app keeps «Открыть PDF» and «Картинку на доску» (owner 22.12.2026, 96 R29).
+   */
   homeworkFile: FileRef | null;
 };
 export type WhiteboardConditionGroup = { studentName: string; items: WhiteboardConditionItem[] };
@@ -84,7 +100,31 @@ export type BoardView = {
   snapshot: { state: WhiteboardState; items: WhiteboardItem[] } | null;
   /** Only for a leader and only when open; [] when the lesson has no numbers; null for a student. Groups by student name asc. */
   conditions: WhiteboardConditionGroup[] | null;
+  /** How many pages the board may have: student seats + 1 (`whiteboardPageLimit`), never less than it has. */
+  pageLimit: number;
+  /** A student: when solutions can be handed in from the board; null — not a student, or the check is off. */
+  submitWindow: { opensAt: IsoDateTime; closesAt: IsoDateTime } | null;
 };
+
+/** The frame of «Сдать»: a page of the board and an area in world units (sides 16 … 6000, `parseBoardRegion`). */
+export type BoardRegionInput = {
+  page: number;
+  box: WhiteboardBox;
+  /** `LessonAssignmentItem` id: the number picked by hand after `needsChoice`. */
+  itemId?: string;
+};
+/** `POST /board/{lessonId}/submissions` result. */
+export type SubmitBoardRegionResult =
+  | {
+      status: "submitted";
+      /** `submission.checkSkipped` is the site's `checked: false`: no AI check, the teacher will look at it. */
+      submission: LessonSubmissionDto;
+      number: string;
+      /** The number was found by the server (no `itemId` was sent). */
+      identified: boolean;
+    }
+  /** Not sure which number it is: the ones that can be handed in now, main part first. Nothing was stored. */
+  | { status: "needsChoice"; items: { id: string; number: string; isExtra: boolean }[] };
 
 /** `POST /board/{lessonId}` result. */
 export type ApplyBoardOpsResult = {

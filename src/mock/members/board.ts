@@ -106,7 +106,7 @@ export function createBoard(ctx: MockContext): BoardApi {
 
       // Access, phase, locked, page, caps and the id again at the moment of the write (the board may have
       // closed or been locked during the transfer).
-      const item = board.addImage(user, lessonId, { clientId: input.clientId, id: input.id, page, data, uri: file.uri, mime });
+      const item = board.addImage(user, lessonId, { clientId: input.clientId, id: input.id, page, data, uri: file.uri, mime, bytes: size });
       reportProgress(opts?.onProgress, 100);
       return { item };
     },
@@ -117,6 +117,19 @@ export function createBoard(ctx: MockContext): BoardApi {
       board.prune();
       limits.enforce("api:whiteboard-image-read");
       return board.readImage(user, lessonId, itemId);
+    },
+
+    async submitRegion(_lessonId, _input, opts) {
+      auth.requireStudent();
+      ctx.throwIfAborted(opts?.signal);
+      // SYNC-TODO(board): «Сдать решение» — the picture, the number, `ctx.submissions` (95-sync-whiteboard A1.5, 96 R13).
+      throw errors.notImplemented("board.submitRegion");
+    },
+
+    async downloadPdf(lessonId) {
+      const user = auth.requireUser();
+      // SYNC-TODO(board): the PDF of a closed board, kept 7 days (95-sync-whiteboard A2, 96 R27).
+      return board.downloadPdf(user, lessonId);
     },
 
     subscribe(lessonId, clientId, listener, options) {

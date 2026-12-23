@@ -7,15 +7,18 @@
  * - STUDENT · lesson start: 10 minutes before the upcoming lesson and at its start («Занятие через 10 минут»,
  *   «Занятие началось»; the body is the lesson title as the server sent it — 94 R1: the mock already renders
  *   an auto-title in the reader's language and zone, so the app never assembles one);
- * - DEVELOPER · parent calls: 10:00 Moscow time on the day a student's call becomes due.
+ * - DEVELOPER · parent calls: 10:00 Moscow time, one reminder a day for all students whose call becomes due
+ *   that day — like the one summary in the bell (site 22.12.2026; 95-sync-shell §2.7).
  *
  * // SPEC-GAP: the lead times above are a mobile decision — the site has no reminders to copy.
  *
  * Privacy: a reminder never contains a parent-call comment or AI diagnostics; it carries only what the
- * in-app bell already shows (homework label, topic, student name).
+ * in-app bell already shows (homework label, topic, how many students).
  */
 import type { GetLessonResponse, HomeworkDeadlinesResponse, ParentCallsOverviewResponse } from "@/api/types";
-import { format } from "@/lib/i18n/format";
+import { mskDayKey } from "@/domain/moscow-time";
+import { format, plural } from "@/lib/i18n/format";
+import type { Locale } from "@/lib/i18n/locale";
 
 import type { ReminderCategory } from "../preferences";
 
@@ -61,12 +64,10 @@ export type ReminderTexts = {
   lessonStartTitle: string;
   /** «{title}» — the lesson title. */
   lessonBody: string;
-  /** «Пора позвонить родителям» */
-  parentCallTitle: string;
-  /** «{name}: последний звонок был {ago}.» (`dict.notifications.parentCall.bodyReached`; `{days}` is filled too). */
+  /** «Пора позвонить: {n} ученика» (`dict.notifications.parentCall.summaryTitleForms`), the forms of a count. */
+  parentCallTitleForms: readonly string[];
+  /** «С их родителями не говорили 30 дней и дольше.» (`…summaryDue`) */
   parentCallBody: string;
-  /** «{name}: успешных звонков ещё не было.» */
-  parentCallBodyNoCalls: string;
 };
 
 export type ReminderFormatters = {
@@ -74,14 +75,6 @@ export type ReminderFormatters = {
   homeworkLabel: (homework: { title: string | null; orderInTopic: number }) => string;
   /** Day, month and time in the device zone (91-sync-shell §2.2), in the interface language. */
   dateTime: (iso: string) => string;
-};
-
-export type ParentCallFormatters = {
-  /**
-   * «31 день назад» — `plural(locale, days, dict.notifications.parentCall.daysAgoForms)`, the `{ago}` of the
-   * body (the site's QA 09.12.2026: a form by the number, not «дн.»). Without it `{ago}` is the bare number.
-   */
-  daysAgo: (days: number) => string;
 };
 
 function timeOf(iso: string | null | undefined): number | null {
@@ -153,35 +146,35 @@ export function moscowHourAhead(now: number, daysAhead: number, hour: number): n
   return mskDayStart + daysAhead * DAY_MS + hour * HOUR_MS - MSK_OFFSET_MS;
 }
 
+/** At most one reminder per Moscow day: how many students' calls become due that day. */
 export function planParentCallReminders(
-  response: ParentCallsOverviewResponse | undefined,
+  response: Pick<ParentCallsOverviewResponse, "students"> | undefined,
   now: number,
   texts: ReminderTexts,
-  formatters?: ParentCallFormatters,
+  locale: Locale,
 ): LocalReminder[] {
   // Reminders reach the developer only (the caller gates by role); the overview covers every student.
   if (!response) return [];
-  const reminders: LocalReminder[] = [];
+  const dueByDay = new Map<number, number>();
   for (const student of response.students) {
-    const { state, daysUntilDue, daysSinceAnchor, hasReachedCall } = student.reminder;
-    // Calls that are already due are in the in-app bell; only the moment a call BECOMES due is announced.
+    const { state, daysUntilDue } = student.reminder;
+    // Calls that are already due are in the in-app bell; only the day a call BECOMES due is announced.
     if (state !== "ok" || daysUntilDue < 1 || daysUntilDue > PARENT_CALL_HORIZON_DAYS) continue;
-    const fireAt = moscowHourAhead(now, daysUntilDue, PARENT_CALL_HOUR_MSK);
-    if (fireAt <= now) continue;
-    // The days since the last reached call on the day the reminder fires.
-    const days = daysSinceAnchor + daysUntilDue;
-    reminders.push({
-      id: `${student.studentId}:due`,
-      category: "parentCalls",
-      fireAt,
-      title: texts.parentCallTitle,
-      body: hasReachedCall
-        ? format(texts.parentCallBody, { name: student.studentName, days, ago: formatters ? formatters.daysAgo(days) : String(days) })
-        : format(texts.parentCallBodyNoCalls, { name: student.studentName }),
-      link: { screen: "calls.list", studentId: student.studentId },
-    });
+    dueByDay.set(daysUntilDue, (dueByDay.get(daysUntilDue) ?? 0) + 1);
   }
-  return reminders;
+  return [...dueByDay.entries()]
+    .sort(([left], [right]) => left - right)
+    .map(([daysAhead, students]) => {
+      const fireAt = moscowHourAhead(now, daysAhead, PARENT_CALL_HOUR_MSK);
+      return {
+        id: `calls:${mskDayKey(fireAt)}:due`,
+        category: "parentCalls",
+        fireAt,
+        title: plural(locale, students, texts.parentCallTitleForms),
+        body: texts.parentCallBody,
+        link: { screen: "calls.list", scope: "all" },
+      };
+    });
 }
 
 /** Keeps the enabled categories, soonest first, within the device budget. */

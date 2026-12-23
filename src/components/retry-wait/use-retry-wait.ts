@@ -16,7 +16,7 @@ export type RetryWait = {
  * Keeps a control disabled for `retryAfterSeconds` after a refusal that names a wait — `429 rateLimited`
  * as well as `503 serviceUnavailable` / `queueFull` / `reportsBusy` (90-addendum-1 A.3 rules 3 and 4): a
  * mutation is never retried on the user's behalf, the screen only says when it will work again. One
- * instance per rate-limit bucket (e.g. "create + regenerate" share `api:lesson-plan`).
+ * instance per rate-limit bucket (e.g. taking and leaving a lead share `api:open-lesson-lead`).
  *
  *   const wait = useRetryWait();
  *   const save = useMutation({ …, onError: wait.note });

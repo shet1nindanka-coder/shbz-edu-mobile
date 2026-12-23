@@ -1,7 +1,9 @@
 // Ported 1:1 from the site (lib/whiteboard.ts) — only the imports differ. Re-port instead of hand-editing;
 // anything the app changes on purpose is marked [MOBILE]. The API layer re-exports these types
-// (`src/api/types/board.ts`), so the domain and the wire cannot drift (docs/spec/93-sync-whiteboard.md §3.4).
+// (`src/api/types/board.ts`), so the domain and the wire cannot drift (docs/spec/95-sync-whiteboard.md §3.4).
 /* eslint-disable @typescript-eslint/array-type -- the site writes `Array<…>`; the body stays verbatim to re-port */
+import { MAX_DECODED_PIXELS, readImageSize } from "./solution-photo-format";
+
 /*
  * Доска занятия — чистые правила (без БД и браузера; тесты — tests/whiteboard.test.ts).
  *
@@ -19,7 +21,27 @@
 export const WHITEBOARD_OPEN_BEFORE_MS = 30 * 60_000;
 export const WHITEBOARD_KEEP_AFTER_MS = 60 * 60_000;
 
+/** PDF доски хранится 7 дней после её закрытия (решение владельца 18.12.2026; lib/whiteboard-archive.ts). */
+export const WHITEBOARD_PDF_KEEP_MS = 7 * 24 * 60 * 60_000;
+
+/** До какого момента хранится PDF доски, закрывшейся в `closesAt`. */
+export function whiteboardPdfExpiresAt(closesAt: Date) {
+  return new Date(closesAt.getTime() + WHITEBOARD_PDF_KEEP_MS);
+}
+
+/** Абсолютный потолок страниц (разбор запросов); у конкретной доски — `whiteboardPageLimit`. */
 export const WHITEBOARD_MAX_PAGES = 30;
+
+/**
+ * Сколько страниц можно завести на доске занятия (решение владельца 18.12.2026): по странице на
+ * каждое место ученика и одна учителю. Открытое занятие — по вместимости (`capacity`; без неё — по
+ * записавшимся), индивидуальное — по участникам. Уже заведённые страницы сверх лимита не пропадают.
+ */
+export function whiteboardPageLimit(lesson: { isOpen: boolean; capacity: number | null; participantCount: number }) {
+  const seats = lesson.isOpen && lesson.capacity !== null ? lesson.capacity : lesson.participantCount;
+
+  return Math.min(WHITEBOARD_MAX_PAGES, Math.max(1, seats) + 1);
+}
 /** Всех элементов на доске, включая мягко удалённые: защита базы от бесконечного рисования. */
 export const WHITEBOARD_MAX_ITEMS = 8000;
 /** Элементов одного ученика на доске (с удалёнными): ученик не может забить доску всем. */
@@ -41,6 +63,8 @@ export const WHITEBOARD_MAX_STROKE_POINTS = 3000;
 export const WHITEBOARD_MAX_TEXT_LENGTH = 3000;
 /** Операций в одном запросе: браузер копит линии и шлёт пачкой. */
 export const WHITEBOARD_MAX_OPS = 200;
+/** id во всех «стереть» и «вернуть» одного запроса: очистить целую доску и вернуть её — с запасом. */
+export const WHITEBOARD_MAX_IDS_PER_REQUEST = WHITEBOARD_MAX_ITEMS * 2;
 /** Координаты мира — в разумных пределах, чтобы битое число не уводило вид в бесконечность. */
 export const WHITEBOARD_COORD_LIMIT = 1_000_000;
 
@@ -48,7 +72,6 @@ export const WHITEBOARD_PEN_COLORS = ["#1f2328", "#1e66f5", "#e03131", "#2f9e44"
 export const WHITEBOARD_HIGHLIGHTER_COLORS = ["#ffd43b", "#8ce99a", "#faa2c1", "#74c0fc"] as const;
 export const WHITEBOARD_PEN_WIDTHS = [2, 4, 8] as const;
 export const WHITEBOARD_HIGHLIGHTER_WIDTHS = [14, 24, 36] as const;
-export const WHITEBOARD_TEXT_SIZES = [16, 22, 32, 48] as const;
 /** Прозрачность маркера: под ним видно написанное. */
 export const WHITEBOARD_HIGHLIGHTER_OPACITY = 0.38;
 
@@ -138,6 +161,12 @@ export function whiteboardPhase(lesson: LessonTiming, now: number = Date.now()):
 
   return now < window.closesAt.getTime() ? "open" : "closed";
 }
+
+/**
+ * Почему доска закрылась у того, кто на ней: вышел час после занятия, занятие отменили или доступа больше
+ * нет (снял запись, отказался вести — либо вкладка проспала отмену и причины уже не узнать).
+ */
+export type WhiteboardCloseReason = "expired" | "cancelled" | "noAccess";
 
 /* ───────────── права ───────────── */
 
@@ -264,11 +293,12 @@ export function parseTextData(raw: unknown): TextData | null {
     return null;
   }
 
-  const data: TextData = { x, y, text, color: textColor, size: Math.round(size) };
-
-  if (input.card === true) {
-    data.card = true;
+  // Инструмента «Текст» на доске нет (решение владельца 18.12.2026): текст — только карточка условия.
+  if (input.card !== true) {
+    return null;
   }
+
+  const data: TextData = { x, y, text, color: textColor, size: Math.round(size), card: true };
 
   const w = finiteIn(input.w, 40, 4000);
 
@@ -291,6 +321,37 @@ export function parseItemData(kind: WhiteboardItemKindName, raw: unknown): White
   return parseTextData(raw);
 }
 
+/** Рамка сдачи решения с доски: страница и область (координаты доски). null — не годится. */
+export const WHITEBOARD_REGION_MIN = 16;
+export const WHITEBOARD_REGION_MAX = 6000;
+
+export function parseBoardRegion(rawPage: unknown, rawBox: unknown): { page: number; box: Box } | null {
+  if (typeof rawPage !== "number" || !Number.isInteger(rawPage) || rawPage < 0 || rawPage >= WHITEBOARD_MAX_PAGES) {
+    return null;
+  }
+
+  if (!rawBox || typeof rawBox !== "object") {
+    return null;
+  }
+
+  const input = rawBox as Record<string, unknown>;
+  const values = [input.minX, input.minY, input.maxX, input.maxY];
+
+  if (!values.every((value) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 1_000_000)) {
+    return null;
+  }
+
+  const [minX, minY, maxX, maxY] = values as number[];
+  const width = maxX - minX;
+  const height = maxY - minY;
+
+  if (width < WHITEBOARD_REGION_MIN || height < WHITEBOARD_REGION_MIN || width > WHITEBOARD_REGION_MAX || height > WHITEBOARD_REGION_MAX) {
+    return null;
+  }
+
+  return { page: rawPage, box: { minX, minY, maxX, maxY } };
+}
+
 export function parsePage(value: unknown, pageCount: number): number | null {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value < pageCount ? value : null;
 }
@@ -306,6 +367,22 @@ export type WhiteboardOp =
   | { type: "restore"; ids: string[] }
   /** Только ведущий: число страниц, запрет ученикам, страница ведущего. */
   | { type: "state"; studentsLocked?: boolean; pageCount?: number; teacherPage?: number };
+
+/**
+ * Операция кладёт или правит карточку условия (`card`: текст рисуется с формулами KaTeX). Такие
+ * карточки кладёт только ведущий из окна «Условие»; обычный текст на доске формулы не рисует.
+ */
+export function whiteboardOpHasCard(op: WhiteboardOp): boolean {
+  if (op.type === "create") {
+    return op.items.some((item) => item.kind === "TEXT" && (item.data as TextData).card === true);
+  }
+
+  if (op.type === "update") {
+    return Boolean(op.data && typeof op.data === "object" && (op.data as { card?: unknown }).card === true);
+  }
+
+  return false;
+}
 
 function parseIds(raw: unknown): string[] | null {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > WHITEBOARD_MAX_ITEMS) {
@@ -428,7 +505,9 @@ export function parseWhiteboardOps(raw: unknown, pageCount: number): WhiteboardO
     0
   );
 
-  return points > WHITEBOARD_MAX_POINTS_PER_REQUEST ? null : ops;
+  const ids = ops.reduce((sum, op) => sum + (op.type === "remove" || op.type === "restore" ? op.ids.length : 0), 0);
+
+  return points > WHITEBOARD_MAX_POINTS_PER_REQUEST || ids > WHITEBOARD_MAX_IDS_PER_REQUEST ? null : ops;
 }
 
 /* ───────────── линия во время письма ───────────── */
@@ -467,14 +546,15 @@ export function parseLiveChunk(raw: unknown): WhiteboardLiveChunk | null {
   }
 
   const cancel = input.cancel === true;
-  const points = Array.isArray(input.points) ? input.points : [];
+  // Отмена проходит и при запрете рисовать, поэтому точек не несёт: иначе запрет обходился бы ею.
+  const points = !cancel && Array.isArray(input.points) ? input.points : [];
 
   if (points.length > WHITEBOARD_LIVE_MAX_POINTS * 2 || (!cancel && points.length === 0)) {
     return null;
   }
 
   // Стиль и точки проверяются тем же разбором, что и у готовой линии (пустой кусок отмены — без точек).
-  const stroke = parseStrokeData({ tool: input.tool, color: input.color, width: input.width, points: cancel && points.length === 0 ? [0, 0] : points });
+  const stroke = parseStrokeData({ tool: input.tool, color: input.color, width: input.width, points: cancel ? [0, 0] : points });
 
   if (!stroke) {
     return null;
@@ -487,7 +567,7 @@ export function parseLiveChunk(raw: unknown): WhiteboardLiveChunk | null {
     tool: stroke.tool,
     color: stroke.color,
     width: stroke.width,
-    points: cancel && points.length === 0 ? [] : stroke.points,
+    points: cancel ? [] : stroke.points,
     ...(cancel ? { cancel: true } : {})
   };
 }
@@ -772,6 +852,25 @@ export function sniffWhiteboardImage(bytes: Uint8Array): "image/png" | "image/jp
   }
 
   return null;
+}
+
+/**
+ * Годится ли картинка для доски: PNG или JPEG с кадром не больше MAX_DECODED_PIXELS, как у фото решений.
+ * Размер — из заголовка, пиксели не распаковываются: файл в 48 КБ может заявлять кадр в 400 Мп, а
+ * распаковывали бы его браузеры всех участников и Chromium снимка доски. Размер не читается — тоже
+ * отказ: такую картинку никто не покажет, а пропуск был бы обходом потолка.
+ */
+export function inspectWhiteboardImage(
+  bytes: Uint8Array
+): { ok: true; mime: "image/png" | "image/jpeg" } | { ok: false; reason: "badImage" | "tooManyPixels" } {
+  const mime = sniffWhiteboardImage(bytes);
+  const size = mime && readImageSize(bytes);
+
+  if (!size || size.width * size.height === 0) {
+    return { ok: false, reason: "badImage" };
+  }
+
+  return size.width * size.height > MAX_DECODED_PIXELS ? { ok: false, reason: "tooManyPixels" } : { ok: true, mime };
 }
 
 /** Случайный id элемента (браузер задаёт сам: линия рисуется до ответа сервера). */

@@ -93,7 +93,7 @@ describe("student photo uploads check the content", () => {
     await mock.signIn("polina@example.com");
     const lesson = (await mock.api.studentWork.getLiveLesson()).active;
     assert.ok(lesson);
-    const item = lesson.items.find((entry) => entry.canSubmit && entry.submission === null);
+    const item = lesson.items.find((entry) => entry.canSubmit);
     assert.ok(item);
     const photo = (name: string, size: number) => ({ uri: `file:///${name}`, name, mimeType: "image/png" as const, size });
     const before = mock.store.submissions.all().length;

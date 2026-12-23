@@ -1,5 +1,5 @@
 // Route table of the shell: every registered screen has a route for the roles it is registered for, every
-// route has a file under src/app, links become the right hrefs, and the placement rules of 92 §4 hold.
+// route has a file under src/app, links become the right hrefs, and the placement rules of 92 §4 and 96 §4 hold.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -13,6 +13,7 @@ import { HOME, NAV_SECTIONS, SCREENS, SCREEN_IDS, isScreenRegisteredFor } from "
 import {
   accountsActivityParam,
   allRoutePatterns,
+  callsScopeParam,
   canOpen,
   fileViewerFilesParam,
   goneParam,
@@ -27,13 +28,14 @@ import {
   lessonKindParam,
   panelTabParam,
   parseAppLink,
+  passwordWeakParam,
   planNavigation,
   positionOf,
   requiredParam,
   routeFor,
-  statsPeriodParam,
   stringParam,
-  teacherSortParam,
+  tabLandingHref,
+  tabSegmentPatterns,
   type AppLink,
 } from "@/navigation/routes";
 import { clearViewerHandoff, handOverViewerFiles, handedOverTitle, viewerRouteFiles, withHandedOverUris } from "@/navigation/viewer-handoff";
@@ -41,7 +43,7 @@ import { dockActiveIndex, dockHasMore, dockOverflow, dockSections, moreSections,
 import { resolveHrefTarget } from "@/navigation/targets";
 import { getDictionary } from "@/i18n/get-dictionary";
 
-const SHARED = ["auth.launch", "auth.login", "shell.notifications", "shell.settings", "shell.numberSearch", "shared.fileViewer", "board.main"] as const;
+const SHARED = ["auth.launch", "auth.login", "shell.notifications", "shell.settings", "shell.numberSearch", "shared.fileViewer", "board.main", "board.pdf", "lessonCall.main"] as const;
 
 /** URL pattern of a route file: groups and `index` are dropped, `+not-found` and layouts are not routes. */
 function patternOfFile(file: string): string | null {
@@ -59,6 +61,8 @@ const appFiles = (readdirSync("src/app", { recursive: true }) as string[]).map((
 const filePatterns = new Set(appFiles.map(patternOfFile).filter((pattern): pattern is string => pattern !== null));
 /** Route files that only redirect (no screen of their own): the bare `/developer` goes to the role home. */
 const REDIRECT_ONLY = new Set(["/developer"]);
+/** Pages of the app that are a part of one page on the site: their own path under the site's. */
+const OWN_PATHS: Partial<Record<(typeof SCREEN_IDS)[number], string>> = { "stats.students": "/students" };
 
 describe("route table", () => {
   it("gives every registered screen a route for exactly the roles it is registered for", () => {
@@ -99,18 +103,49 @@ describe("route table", () => {
     }
   });
 
-  it("mounts the 37 registered screens: 7 shared, 8 student, 17 teacher, 20 developer (94 §4.1)", () => {
+  it("mounts the 40 registered screens: 9 shared, 8 student, 17 teacher, 21 developer (96 §4.1)", () => {
     const count = (role: UserRole) => SCREEN_IDS.filter((screen) => !(SHARED as readonly string[]).includes(screen) && routeFor(screen, role)).length;
-    assert.equal(SCREEN_IDS.length, 37);
-    for (const role of USER_ROLES) assert.equal(SHARED.filter((screen) => routeFor(screen, role)).length, 7, role);
+    assert.equal(SCREEN_IDS.length, 40);
+    for (const role of USER_ROLES) assert.equal(SHARED.filter((screen) => routeFor(screen, role)).length, 9, role);
     assert.equal(count("STUDENT"), 8);
     assert.equal(count("TEACHER"), 17);
-    assert.equal(count("DEVELOPER"), 20);
+    assert.equal(count("DEVELOPER"), 21);
   });
 
   it("puts the board in the root stack, above every role tree (93-sync-whiteboard §3.8.1)", () => {
     for (const role of USER_ROLES) assert.deepEqual(routeFor("board.main", role), { pattern: "/board/[lessonId]", placement: "overlay" });
     assert.ok(appFiles.includes("board/[lessonId].tsx"));
+  });
+
+  it("puts the board's PDF and the call there too, under the site's addresses (96 §4.2)", () => {
+    for (const role of USER_ROLES) {
+      assert.deepEqual(routeFor("board.pdf", role), { pattern: "/board/[lessonId]/pdf", placement: "overlay" });
+      assert.deepEqual(routeFor("lessonCall.main", role), { pattern: "/call/[lessonId]", placement: "overlay" });
+    }
+    assert.ok(appFiles.includes("board/[lessonId]/pdf.tsx") && appFiles.includes("call/[lessonId].tsx"));
+  });
+
+  it("puts the students' progress into the panel's stack, over the statistics (96 R33)", () => {
+    assert.deepEqual(routeFor("stats.students", "DEVELOPER"), {
+      pattern: "/developer/panel/statistics/students",
+      placement: "tabDetail",
+      root: "/developer/panel",
+      segment: "/developer/panel/statistics",
+    });
+    const panel = "(developer)/developer/(tabs)/panel";
+    assert.ok(appFiles.includes(`${panel}/statistics/students.tsx`));
+    // The pages of the panel replace each other without an animation; this one is pushed like any other screen.
+    const layout = readFileSync(`src/app/${panel}/_layout.tsx`, "utf8");
+    assert.ok(layout.includes(`<Stack.Screen name="statistics/students" options={{ animation: 'default' }} />`));
+    // A segment is a page of the tab the detail belongs to.
+    for (const role of USER_ROLES) {
+      for (const screen of SCREEN_IDS) {
+        const route = routeFor(screen, role);
+        if (!route?.segment) continue;
+        assert.equal(route.placement, "tabDetail", screen);
+        assert.ok(tabSegmentPatterns(route.root ?? "").includes(route.segment), screen);
+      }
+    }
   });
 
   it("gives the developer the student card under his own prefix, with the same screens (94 R4)", () => {
@@ -140,7 +175,9 @@ describe("route table", () => {
       for (const role of USER_ROLES) {
         const route = routeFor(screen, role);
         if (!route || (SHARED as readonly string[]).includes(screen)) continue;
-        const asTeacherPath = route.pattern.replace(/^\/developer/, "/teacher");
+        const own = OWN_PATHS[screen] ?? "";
+        const pattern = own && route.pattern.endsWith(own) ? route.pattern.slice(0, -own.length) : route.pattern;
+        const asTeacherPath = pattern.replace(/^\/developer/, "/teacher");
         assert.ok(site.includes(asTeacherPath), `${screen} for ${role}: ${route.pattern} is not one of ${site.join(", ")}`);
       }
     }
@@ -218,12 +255,6 @@ describe("links", () => {
     assert.deepEqual(hrefFor({ screen: "planner.lessonNew", kind: "open" }, "DEVELOPER"), { pathname: "/developer/lessons/new", params: { kind: "open" } });
     // An open lesson has no student: the kind switch drops `studentId` (93-sync-lessons §2.5.1).
     assert.deepEqual(hrefFor({ screen: "planner.lessonNew", studentId: "s", kind: "open" }, "TEACHER"), { pathname: "/teacher/lessons/new", params: { kind: "open" } });
-    assert.deepEqual(hrefFor({ screen: "stats.main", period: "30d", sort: "calls" }, "DEVELOPER"), {
-      pathname: "/developer/panel/statistics",
-      params: { period: "30d", sort: "calls" },
-    });
-    // The defaults (week, lessons) have no query, like the site's `statsHref`.
-    assert.deepEqual(hrefFor({ screen: "stats.main", sort: "lessons" }, "DEVELOPER"), { pathname: "/developer/panel/statistics" });
     assert.deepEqual(hrefFor({ screen: "developer.journal", days: 30, section: "homework,ai", actor: "usr_anna" }, "DEVELOPER"), {
       pathname: "/developer/panel/journal",
       params: { days: "30", section: "homework,ai", actor: "usr_anna" },
@@ -233,6 +264,26 @@ describe("links", () => {
       params: { activity: "inactive" },
     });
     assert.deepEqual(hrefFor({ screen: "developer.accounts" }, "DEVELOPER"), { pathname: "/developer/accounts" });
+  });
+
+  it("carries the params of the sync of 23.12.2026 (96 §4.3)", () => {
+    for (const role of USER_ROLES) {
+      assert.deepEqual(hrefFor({ screen: "lessonCall.main", lessonId: "les_1" }, role), { pathname: "/call/[lessonId]", params: { lessonId: "les_1" } });
+      assert.deepEqual(hrefFor({ screen: "board.pdf", lessonId: "les_1" }, role), { pathname: "/board/[lessonId]/pdf", params: { lessonId: "les_1" } });
+      assert.deepEqual(hrefFor({ screen: "shell.settings" }, role), { pathname: "/settings" });
+      assert.deepEqual(hrefFor({ screen: "shell.settings", passwordWeak: true }, role), { pathname: "/settings", params: { passwordWeak: "1" } });
+    }
+    assert.deepEqual(hrefFor({ screen: "calls.list", scope: "all" }, "DEVELOPER"), { pathname: "/developer/calls", params: { scope: "all" } });
+    // A student's row wins: the list opens on «Все ученики» for him anyway.
+    assert.deepEqual(hrefFor({ screen: "calls.list", studentId: "s", scope: "all" }, "TEACHER"), { pathname: "/teacher/calls", params: { studentId: "s" } });
+    assert.deepEqual(hrefFor({ screen: "stats.main", period: "prev-month", sort: "calls" }, "DEVELOPER"), {
+      pathname: "/developer/panel/statistics",
+      params: { period: "prev-month", sort: "calls" },
+    });
+    assert.deepEqual(hrefFor({ screen: "stats.students", topic: "top_1" }, "DEVELOPER"), {
+      pathname: "/developer/panel/statistics/students",
+      params: { topic: "top_1" },
+    });
   });
 
   it("builds the site's URLs", () => {
@@ -251,6 +302,10 @@ describe("links", () => {
     );
     assert.equal(path({ screen: "teacher.student.about", studentId: "usr_ilya" }, "TEACHER"), "/teacher/students/usr_ilya");
     assert.equal(path({ screen: "planner.schedule" }, "DEVELOPER"), "/developer/schedule");
+    assert.equal(path({ screen: "lessonCall.main", lessonId: "les_live" }, "STUDENT"), "/call/les_live");
+    assert.equal(path({ screen: "board.pdf", lessonId: "les_open_past" }, "STUDENT"), "/board/les_open_past/pdf");
+    // One path segment whatever the id is: it comes from a link.
+    assert.equal(path({ screen: "board.pdf", lessonId: "a/b" }, "TEACHER"), "/board/a%2Fb/pdf");
   });
 
   it("round-trips every href the site produces through its target (00 §3.3)", () => {
@@ -281,8 +336,22 @@ describe("links", () => {
       ["/teacher/students/usr_ilya", "DEVELOPER", "/developer/students/usr_ilya"],
       ["/developer/students/usr_ilya/review?assignmentId=hw_1", "DEVELOPER", "/developer/students/usr_ilya/review?assignmentId=hw_1"],
       ["/teacher/students/usr_ilya#homework-hw_1", "DEVELOPER", "/developer/students/usr_ilya/review?assignmentId=hw_1"],
-      ["/developer/panel/statistics?period=30d&sort=homework", "DEVELOPER", "/developer/panel/statistics?period=30d&sort=homework"],
-      ["/developer/panel/statistics?sort=lessons&period=week", "DEVELOPER", "/developer/panel/statistics"],
+      // 96 §4.5: the summary of parent calls, the board's PDF, a call link, the statistics.
+      ["/developer/calls?scope=all", "DEVELOPER", "/developer/calls?scope=all"],
+      ["/developer/calls?scope=all", "TEACHER", "/teacher/calls?scope=all"],
+      ["/board/les_open_past/pdf", "STUDENT", "/board/les_open_past/pdf"],
+      ["/board/les_open_past/pdf", "TEACHER", "/board/les_open_past/pdf"],
+      ["/call/les_live", "STUDENT", "/call/les_live"],
+      ["/call/les_live", "DEVELOPER", "/call/les_live"],
+      ["/developer/panel/statistics?period=prev-month&sort=calls", "DEVELOPER", "/developer/panel/statistics?period=prev-month&sort=calls"],
+      [
+        "/developer/panel/statistics?period=custom&from=2026-12-01&to=2026-12-20",
+        "DEVELOPER",
+        "/developer/panel/statistics?period=custom&from=2026-12-01&to=2026-12-20",
+      ],
+      ["/developer/panel/statistics?topic=top_1", "DEVELOPER", "/developer/panel/statistics/students?topic=top_1"],
+      ["/developer/panel/statistics?filter=attention", "DEVELOPER", "/developer/panel/statistics/students"],
+      ["/developer/panel/statistics?sort=lessons&period=30d", "DEVELOPER", "/developer/panel/statistics"],
       // The old statistics' params are not carried over (the page was replaced wholesale, 10.12.2026).
       ["/developer/panel/statistics?view=teachers&studentId=usr_ilya", "DEVELOPER", "/developer/panel/statistics"],
       ["/developer/statistics?view=developer", "DEVELOPER", "/developer/panel/statistics"],
@@ -313,9 +382,13 @@ describe("links", () => {
     // The student card is the staff's (94 R4): the developer opens it from «Аккаунты».
     assert.equal(canOpen({ screen: "teacher.student.about", studentId: "s" }, "DEVELOPER"), true);
     assert.equal(canOpen({ screen: "teacher.student.about", studentId: "s" }, "STUDENT"), false);
-    // The board is everyone's.
-    for (const role of USER_ROLES) assert.equal(canOpen({ screen: "board.main", lessonId: "l" }, role), true, role);
+    // The board, its PDF and the call are everyone's.
+    for (const role of USER_ROLES) {
+      for (const screen of ["board.main", "board.pdf", "lessonCall.main"] as const) assert.equal(canOpen({ screen, lessonId: "l" }, role), true, `${screen} for ${role}`);
+    }
     assert.equal(canOpen({ screen: "stats.main" }, "TEACHER"), false);
+    assert.equal(canOpen({ screen: "stats.students" }, "TEACHER"), false);
+    assert.equal(canOpen({ screen: "stats.students" }, "STUDENT"), false);
     assert.equal(canOpen({ screen: "student.homeworks" }, "TEACHER"), false);
     assert.equal(canOpen({ screen: "content.topicEdit", topicId: "t" }, "TEACHER"), false);
     assert.equal(canOpen({ screen: "content.topicEdit", topicId: "t" }, "DEVELOPER"), true);
@@ -406,6 +479,20 @@ describe("navigation plans (00 §3.1)", () => {
     });
   });
 
+  it("lays the students' progress over the statistics, not over the panel's first page (96 R33)", () => {
+    assert.deepEqual(planNavigation({ screen: "stats.students", topic: "top_1" }, "DEVELOPER"), {
+      kind: "tab",
+      root: { pathname: "/developer/panel" },
+      replaceRoot: { pathname: "/developer/panel/statistics" },
+      detail: { pathname: "/developer/panel/statistics/students", params: { topic: "top_1" } },
+    });
+    assert.equal(planNavigation({ screen: "stats.students" }, "TEACHER"), null);
+    // Opened by a link the page is alone in the panel's stack: a link into the panel lands on it and replaces it.
+    const panel = { pathname: "/developer/panel" };
+    assert.deepEqual(tabLandingHref(panel, "statistics/students"), { pathname: "/developer/panel/statistics/students" });
+    assert.deepEqual(tabLandingHref(panel, "statistics"), { pathname: "/developer/panel/statistics" });
+  });
+
   it("tells a tab position from a screen above the tabs", () => {
     assert.equal(positionOf(["(student)", "student", "(tabs)", "homeworks", "[assignmentId]"]), "tabs");
     assert.equal(positionOf(["(teacher)", "teacher", "(tabs)", "(students)", "calls"]), "tabs");
@@ -413,6 +500,9 @@ describe("navigation plans (00 §3.1)", () => {
     assert.equal(positionOf(["settings"]), "above");
     assert.equal(positionOf(["notifications"]), "above");
     assert.equal(positionOf(["board", "[lessonId]"]), "above");
+    assert.equal(positionOf(["board", "[lessonId]", "pdf"]), "above");
+    assert.equal(positionOf(["call", "[lessonId]"]), "above");
+    assert.equal(positionOf(["(developer)", "developer", "(tabs)", "panel", "statistics", "students"]), "tabs");
     assert.equal(positionOf(["(developer)", "developer", "students", "[studentId]"]), "above");
     assert.equal(positionOf([]), "above");
   });
@@ -444,12 +534,6 @@ describe("route params", () => {
   });
 
   it("parses the params of the December sync like the site (94 §4.3)", () => {
-    assert.equal(statsPeriodParam("30d"), "30d");
-    for (const raw of [undefined, "", "week", "7d", "30D", ["week", "30d"]]) assert.equal(statsPeriodParam(raw), undefined);
-    assert.equal(teacherSortParam("homework"), "homework");
-    assert.equal(teacherSortParam(["active", "calls"]), "active");
-    // The lessons sort is the default: no param.
-    for (const raw of [undefined, "", "lessons", "LESSONS", "bogus"]) assert.equal(teacherSortParam(raw), undefined);
     assert.equal(journalSectionParam("lessons,homework,bogus,lessons"), "homework,lessons");
     assert.equal(journalSectionParam("bogus"), undefined);
     assert.equal(journalSectionParam(""), undefined);
@@ -464,10 +548,21 @@ describe("route params", () => {
     for (const raw of [undefined, "", "active", "INACTIVE"]) assert.equal(accountsActivityParam(raw), undefined);
   });
 
+  it("parses the params of the sync of 23.12.2026 (96 §4.3)", () => {
+    assert.equal(callsScopeParam("all"), "all");
+    assert.equal(callsScopeParam(["all", "favorites"]), "all");
+    for (const raw of [undefined, "", "favorites", "ALL", "teacher"]) assert.equal(callsScopeParam(raw), undefined);
+    assert.equal(passwordWeakParam("1"), true);
+    for (const raw of [undefined, "", "0", "true"]) assert.equal(passwordWeakParam(raw), undefined);
+  });
+
   it("reads only the new statistics params: the legacy view / studentId go nowhere", () => {
-    const route = readFileSync("src/app/(developer)/developer/(tabs)/panel/statistics.tsx", "utf8");
-    assert.ok(route.includes("statsPeriodParam(period)") && route.includes("teacherSortParam(sort)"));
+    const panel = "src/app/(developer)/developer/(tabs)/panel";
+    const route = readFileSync(`${panel}/statistics.tsx`, "utf8");
+    assert.ok(route.includes("statsPeriodParams({ period, from, to })") && route.includes("teacherSortParam(sort)"));
     assert.equal(/\bview\b|studentId/.test(route.replace(/^\/\/.*$/gm, "")), false);
+    const students = readFileSync(`${panel}/statistics/students.tsx`, "utf8");
+    assert.ok(students.includes("topic={stringParam(topic)}") && students.includes("q={statsSearchParam(q)}"));
   });
 
   it("reads the new params in the route files (94 WP-5)", () => {
@@ -478,6 +573,10 @@ describe("route params", () => {
     const journal = read("(developer)/developer/(tabs)/panel/journal.tsx");
     assert.ok(journal.includes("journalSectionParam(section)") && journal.includes("journalActorParam(actor)"));
     assert.ok(read("(developer)/developer/(tabs)/(accounts)/accounts.tsx").includes("accountsActivityParam(activity)"));
+    // 96 §4.2: both «Звонки» read the scope of the summary reminder.
+    for (const file of ["(teacher)/teacher/(tabs)/(students)/calls.tsx", "(developer)/developer/(tabs)/(accounts)/calls.tsx"]) {
+      assert.ok(read(file).includes("scope={callsScopeParam(scope)}"), file);
+    }
   });
 
   it("round-trips the files of the viewer and drops malformed entries", () => {
@@ -576,9 +675,6 @@ describe("route params", () => {
     assert.deepEqual(parseAppLink({ screen: "student.theory", topicId: 5 }), { screen: "student.theory" });
     assert.deepEqual(parseAppLink({ screen: "developer.accounts", activity: "inactive" }), { screen: "developer.accounts", activity: "inactive" });
     assert.deepEqual(parseAppLink({ screen: "developer.accounts", activity: "active" }), { screen: "developer.accounts" });
-    assert.deepEqual(parseAppLink({ screen: "stats.main", period: "30d", sort: "checked" }), { screen: "stats.main", period: "30d", sort: "checked" });
-    // The old statistics' params are not read.
-    assert.deepEqual(parseAppLink({ screen: "stats.main", view: "developer", studentId: "usr_ilya", period: "week", sort: "lessons" }), { screen: "stats.main" });
     assert.deepEqual(parseAppLink({ screen: "developer.journal", days: 3, section: "ai,homework,nope", actor: " usr_anna " }), {
       screen: "developer.journal",
       days: 3,
@@ -586,6 +682,21 @@ describe("route params", () => {
       actor: "usr_anna",
     });
     assert.deepEqual(parseAppLink({ screen: "developer.journal", section: "nope", actor: 7 }), { screen: "developer.journal" });
+  });
+});
+
+describe("links of the sync of 23.12.2026 as plain data (96 §4.3)", () => {
+  it("validates the call, the board's PDF and the scope of «Звонки»", () => {
+    for (const screen of ["board.pdf", "lessonCall.main"] as const) {
+      assert.deepEqual(parseAppLink({ screen, lessonId: "les_1" }), { screen, lessonId: "les_1" });
+      assert.equal(parseAppLink({ screen }), null);
+      assert.equal(parseAppLink({ screen, lessonId: 5 }), null);
+    }
+    assert.deepEqual(parseAppLink({ screen: "calls.list", scope: "all" }), { screen: "calls.list", scope: "all" });
+    assert.deepEqual(parseAppLink({ screen: "calls.list", scope: "all", studentId: "s" }), { screen: "calls.list", studentId: "s" });
+    assert.deepEqual(parseAppLink({ screen: "calls.list", scope: "favorites" }), { screen: "calls.list" });
+    // The weak-password notice belongs to a sign-in, never to a link.
+    assert.deepEqual(parseAppLink({ screen: "shell.settings", passwordWeak: true }), { screen: "shell.settings" });
   });
 });
 
@@ -641,6 +752,7 @@ describe("tabs and the dock (docs/design/glass-over-paper.md §5)", () => {
     assert.equal(sectionOfPath("TEACHER", "/teacher/topics/t1/numbers/051004"), "content.topics");
     assert.equal(sectionOfPath("DEVELOPER", "/developer/panel/journal"), "developer.panel");
     assert.equal(sectionOfPath("DEVELOPER", "/developer/panel/statistics"), "developer.panel");
+    assert.equal(sectionOfPath("DEVELOPER", "/developer/panel/statistics/students"), "developer.panel");
     assert.equal(sectionOfPath("DEVELOPER", "/developer/calls"), "developer.accounts");
     assert.equal(sectionOfPath("DEVELOPER", "/developer/homework-plans/p1"), "planner.lessons");
     assert.equal(sectionOfPath("TEACHER", "/teacher/calls"), "teacher.students");
@@ -649,7 +761,8 @@ describe("tabs and the dock (docs/design/glass-over-paper.md §5)", () => {
     // 94 R4: the developer's student card sits above «аккаунты».
     assert.equal(sectionOfPath("DEVELOPER", "/developer/students/s1"), "developer.accounts");
     assert.equal(sectionOfPath("DEVELOPER", "/developer/students/s1/review"), "developer.accounts");
-    // The board is above every section.
+    // The board, its PDF and the call are above every section.
+    for (const path of ["/board/les_1/pdf", "/call/les_1"]) for (const role of USER_ROLES) assert.equal(sectionOfPath(role, path), null, path);
     assert.equal(sectionOfPath("STUDENT", "/board/les_1"), null);
     assert.equal(sectionOfPath("TEACHER", "/board/les_1"), null);
     assert.equal(sectionOfPath("STUDENT", "/teacher/students"), null);
@@ -667,6 +780,7 @@ describe("tabs and the dock (docs/design/glass-over-paper.md §5)", () => {
     assert.equal(dockActiveIndex("TEACHER", "phone", "/settings"), -1);
     assert.equal(dockActiveIndex("DEVELOPER", "phone", "/developer/calls"), 1);
     assert.equal(dockActiveIndex("DEVELOPER", "phone", "/developer/panel/statistics"), 4);
+    assert.equal(dockActiveIndex("DEVELOPER", "phone", "/developer/panel/statistics/students"), 4);
     assert.equal(dockActiveIndex("DEVELOPER", "phone", "/developer/topics/t1/edit"), 0);
     assert.equal(dockActiveIndex("DEVELOPER", "phone", "/developer/students/s1/assign"), 1);
     assert.equal(dockActiveIndex("STUDENT", "phone", "/board/les_1"), -1);

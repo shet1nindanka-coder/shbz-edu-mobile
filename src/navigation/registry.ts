@@ -1,8 +1,8 @@
 /**
  * Screen registry: every `ScreenId`, the roles it is registered for, its site route, and each role's
  * primary sections (label key, site path, placement) in site order.
- * Sources: docs/spec/94-sync-contract.md §4.1 on top of docs/spec/92-sync-contract.md §4 (supersedes
- * 90-addendum-2 B.4 – B.5 and 00 §3.1 – §3.2).
+ * Sources: docs/spec/96-sync-contract.md §4.1 on top of 94-sync-contract.md §4.1 and 92-sync-contract.md §4
+ * (supersedes 90-addendum-2 B.4 – B.5 and 00 §3.1 – §3.2).
  *
  * Pure data + helpers: no React, no expo-router. The shell maps `ScreenId` → routes on top of this.
  *
@@ -17,7 +17,7 @@ import type { NavSection, ScreenId, UserRole } from "@/api/types";
 
 export type { NavSection, ScreenId };
 
-/** Which part of the app a screen belongs to: 7 shared, 8 student, 22 staff (94 §4.1). */
+/** Which part of the app a screen belongs to: 9 shared, 8 student, 23 staff (96 §4.1). */
 export type ScreenArea = "shared" | "student" | "staff";
 
 export type ScreenDefinition = {
@@ -58,7 +58,7 @@ function screen(
   return { id, area, roles, deferredRoles, siteRoutes, owner };
 }
 
-/** The 37 registered screens (94 §4.1). */
+/** The 40 registered screens (96 §4.1). */
 export const SCREENS: Readonly<Record<ScreenId, ScreenDefinition>> = {
   // ── shell and shared ──
   "auth.launch": screen("auth.launch", "shared", ALL_ROLES, ["/", "/dashboard"], "01 §1.1"),
@@ -75,6 +75,10 @@ export const SCREENS: Readonly<Record<ScreenId, ScreenDefinition>> = {
   "shared.fileViewer": screen("shared.fileViewer", "shared", ALL_ROLES, ["/files/{fileId}"], "09 §5.2"),
   // The lesson whiteboard: a root-stack overlay, full screen, no dock (93-sync-whiteboard §3.8.1).
   "board.main": screen("board.main", "shared", ALL_ROLES, ["/board/{lessonId}"], "93-whiteboard §3.8"),
+  // The PDF of a closed board, kept for 7 days: every entry opens this screen (96 R27).
+  "board.pdf": screen("board.pdf", "shared", ALL_ROLES, ["/board/{lessonId}/pdf"], "95-whiteboard §3.8"),
+  // The lesson's video call. `calls.*` are the parent calls (96 R6).
+  "lessonCall.main": screen("lessonCall.main", "shared", ALL_ROLES, ["/call/{lessonId}"], "95-lesson-call §3.8"),
 
   // ── STUDENT ──
   "student.home": screen("student.home", "student", STUDENT_ONLY, ["/student"], "02 S1"),
@@ -108,7 +112,9 @@ export const SCREENS: Readonly<Record<ScreenId, ScreenDefinition>> = {
   "planner.schedule": screen("planner.schedule", "staff", STAFF, ["/teacher/schedule"], "91-lessons §2"),
   "calls.list": screen("calls.list", "staff", STAFF, ["/teacher/calls"], "06 §1.4, 91-teacher §2.8"),
   "developer.accounts": screen("developer.accounts", "staff", DEVELOPER_ONLY, ["/teacher/accounts"], "04 S9, 91-developer"),
-  "stats.main": screen("stats.main", "staff", DEVELOPER_ONLY, ["/teacher/panel/statistics"], "06 §1.6, 91-developer"),
+  "stats.main": screen("stats.main", "staff", DEVELOPER_ONLY, ["/teacher/panel/statistics"], "95-developer §3.6.1"),
+  // On the site the students' list is a part of the same page (`?q=`, `?topic=`, `?filter=attention`).
+  "stats.students": screen("stats.students", "staff", DEVELOPER_ONLY, ["/teacher/panel/statistics"], "95-developer §3.6.2"),
   "developer.panel": screen("developer.panel", "staff", DEVELOPER_ONLY, ["/teacher/panel"], "07 §1.9"),
   "developer.journal": screen("developer.journal", "staff", DEVELOPER_ONLY, ["/teacher/panel/journal"], "07 §1.10, 91-developer"),
 };

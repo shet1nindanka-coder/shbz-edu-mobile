@@ -328,7 +328,6 @@ export function BoardToolIsland({
       {button('laser', 'laser', t.laser)}
       {divider('d2')}
       {button('shape', SHAPE_ICONS[shapeKind], t.shapes, !canDraw)}
-      {button('text', 'type', t.text, !canDraw)}
       {divider('d3')}
       <BoardToolButton icon="image" label={t.image} disabled={!canDraw} width={width} onPress={onImage} testID="board-tool-image" />
       {leader ? <BoardToolButton icon="file" label={t.condition} disabled={!canDraw} width={width} onPress={onCondition} testID="board-tool-condition" /> : null}
@@ -338,5 +337,5 @@ export function BoardToolIsland({
 
 /** The number of buttons of the tool island (for the phone's width rule). */
 export function toolCount(leader: boolean): number {
-  return leader ? 10 : 9;
+  return leader ? 9 : 8;
 }

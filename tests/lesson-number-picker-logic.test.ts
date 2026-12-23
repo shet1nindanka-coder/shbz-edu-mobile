@@ -9,10 +9,12 @@ import { describe, it } from 'node:test';
 import {
   countSelectedInTopic,
   countSelectedTopics,
+  isNumberLocked,
   numberFootnote,
   pickerStatement,
   togglePickedId,
   topicOptionLabel,
+  topicStatementsOf,
   type PickerTopic,
 } from '../src/components/lesson-number-picker/logic';
 import { fixedOffsetZone, SCHOOL_ZONE } from '../src/domain/time-zone';
@@ -118,5 +120,36 @@ describe('lesson number picker: selection', () => {
     assert.deepEqual(togglePickedId([], 'n3'), ['n3']);
     assert.deepEqual(togglePickedId(['n3'], 'n1'), ['n3', 'n1']);
     assert.deepEqual(togglePickedId(['n3', 'n1'], 'n3'), ['n1']);
+  });
+});
+
+describe('the limit of a set (`remaining`)', () => {
+  it('locks the numbers that are not picked once nothing more fits; a picked one can be taken out', () => {
+    assert.equal(isNumberLocked({ selected: false, disabled: false, remaining: 0 }), true);
+    assert.equal(isNumberLocked({ selected: false, disabled: false, remaining: -2 }), true);
+    assert.equal(isNumberLocked({ selected: true, disabled: false, remaining: 0 }), false);
+    assert.equal(isNumberLocked({ selected: false, disabled: false, remaining: 1 }), false);
+    assert.equal(isNumberLocked({ selected: false, disabled: false, remaining: undefined }), false);
+  });
+
+  it('a request in flight locks every card', () => {
+    assert.equal(isNumberLocked({ selected: true, disabled: true, remaining: 5 }), true);
+  });
+});
+
+describe('the statements of a topic', () => {
+  it('load, arrive, fail', () => {
+    assert.deepEqual(topicStatementsOf({ isError: false, data: undefined }, 3), { failed: false, fetched: undefined });
+    assert.deepEqual(topicStatementsOf({ isError: false, data: { n1: '$x$', n2: null } }, 2), { failed: false, fetched: { n1: '$x$', n2: null } });
+    assert.deepEqual(topicStatementsOf({ isError: true, data: undefined }, 3), { failed: true, fetched: {} });
+  });
+
+  it('an empty answer for a topic with numbers is a failure of the server, for an empty topic it is not', () => {
+    assert.deepEqual(topicStatementsOf({ isError: false, data: {} }, 3), { failed: true, fetched: {} });
+    assert.deepEqual(topicStatementsOf({ isError: false, data: {} }, 0), { failed: false, fetched: {} });
+  });
+
+  it('statements read earlier stay when a later read fails', () => {
+    assert.deepEqual(topicStatementsOf({ isError: true, data: { n1: null } }, 1), { failed: false, fetched: { n1: null } });
   });
 });

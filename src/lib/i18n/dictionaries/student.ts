@@ -91,8 +91,13 @@ export const studentRu = {
   },
   upcoming: {
     title: "Ближайшие ДЗ",
+    // Впереди сдавать нечего — в списке одни просроченные.
+    overdueTitle: "Просроченные ДЗ",
     whatsNext: "Что дальше",
-    empty: "Пока нет назначенных ДЗ."
+    empty: "Пока нет назначенных ДЗ.",
+    // Под списком, когда на главную поместились не все: сколько просрочено всего и ссылка на «Мои ДЗ».
+    overdueCount: "Просрочено: {n}",
+    all: "Все ДЗ"
   },
   statusBadge: {
     unmarked: "Не отмечено"
@@ -139,6 +144,8 @@ export const studentRu = {
   },
   numberCard: {
     noteSaveFailed: "Заметка не сохранилась.",
+    // Заметка сохраняется сама — и после обрыва связи тоже.
+    noteOffline: "Нет связи с сервером. Заметка сохранится сама, когда связь вернётся, — не закрывай страницу.",
     // Под заголовком номера, видна всегда (решение владельца 09.12.2026).
     statusHint: "Отметки ставит автопроверка по фото, учитель может их поправить.",
     condition: "Условие",
@@ -203,6 +210,10 @@ export const studentRu = {
     image: "Не получилось разобрать фото решения. Пересними страницы при хорошем свете, без бликов, и загрузи заново."
   },
   uncertainComment: "Не удалось уверенно разобрать решение по фото. Покажи его учителю — он проверит вручную.",
+  // Комментарий ИИ назвал правильный ответ: вместо него — эта фраза, целиком его видит учитель.
+  hiddenComment: "В решении есть ошибка. Проверь ход решения ещё раз или спроси учителя.",
+  // Дневной лимит ИИ кончился: решение принято без автопроверки.
+  notCheckedComment: "Решение отправлено. Автопроверки на сегодня закончились, поэтому его посмотрит учитель.",
   // Подготовка файлов решения перед загрузкой (урок и ДЗ): lib/solution-photo-prepare.ts.
   solutionFiles: {
     preparing: "Готовим фото…",
@@ -245,7 +256,11 @@ export const studentRu = {
     cameraTitle: "Решение ДЗ",
     deleteAria: "Удалить фото",
     deleteTitle: "Удалить фото?",
-    deleteDescription: "Фото решения будет удалено. Это действие нельзя отменить."
+    deleteDescription: "Фото решения будет удалено. Это действие нельзя отменить.",
+    // Отправка не удалась: фото остаётся на странице, его можно отправить ещё раз или убрать.
+    retryUpload: "Повторить",
+    removeFailedAria: "Убрать неотправленное фото",
+    notSentForms: ["{n} фото не отправлено", "{n} фото не отправлены", "{n} фото не отправлено"]
   },
   // Окно обрезки фото перед отправкой (урок и ДЗ): components/photo-crop-dialog.tsx.
   photoCrop: {
@@ -360,7 +375,7 @@ export const studentRu = {
   fileCard: {
     openInBrowser: "Открыть в браузере",
     // Та же кнопка в узкой карточке, где длинная подпись не помещается.
-    openShort: "Открыть файл",
+    openShort: "Открыть",
     download: "Скачать файл",
     notUploaded: "Файл пока не загружен.",
     previewHidden: "Предпросмотр скрыт. Файл можно открыть или скачать.",
@@ -456,8 +471,11 @@ export const studentEn: typeof studentRu = {
   },
   upcoming: {
     title: "Upcoming homework",
+    overdueTitle: "Overdue homework",
     whatsNext: "What's next",
-    empty: "No homework assigned yet."
+    empty: "No homework assigned yet.",
+    overdueCount: "Overdue: {n}",
+    all: "All homework"
   },
   statusBadge: {
     unmarked: "Not marked"
@@ -501,6 +519,7 @@ export const studentEn: typeof studentRu = {
   },
   numberCard: {
     noteSaveFailed: "Could not save the note.",
+    noteOffline: "No connection to the server. The note will save itself once it's back — keep this page open.",
     statusHint: "Marks come from the AI check of your photos; your teacher can adjust them.",
     condition: "Problem statement",
     conditionInPdf: "The statement is in the {link}",
@@ -561,6 +580,8 @@ export const studentEn: typeof studentRu = {
     image: "Could not read the solution photos. Retake the pages in good light, without glare, and upload them again."
   },
   uncertainComment: "Could not confidently read the solution from the photo. Show it to your teacher — they'll check it by hand.",
+  hiddenComment: "There is a mistake in the solution. Go through your steps again or ask your teacher.",
+  notCheckedComment: "Your solution is in. AI checks have run out for today, so your teacher will look at it.",
   solutionFiles: {
     preparing: "Preparing photos…",
     fileRejected: "Not supported: {names}. Attach a photo (JPG, PNG, HEIC, WEBP) or a PDF.",
@@ -597,7 +618,10 @@ export const studentEn: typeof studentRu = {
     cameraTitle: "Homework solution",
     deleteAria: "Delete photo",
     deleteTitle: "Delete photo?",
-    deleteDescription: "The solution photo will be deleted. This can't be undone."
+    deleteDescription: "The solution photo will be deleted. This can't be undone.",
+    retryUpload: "Try again",
+    removeFailedAria: "Remove the photo that wasn't sent",
+    notSentForms: ["{n} photo not sent", "{n} photos not sent"]
   },
   photoCrop: {
     title: "Crop photo",
@@ -703,7 +727,7 @@ export const studentEn: typeof studentRu = {
   },
   fileCard: {
     openInBrowser: "Open in browser",
-    openShort: "Open file",
+    openShort: "Open",
     download: "Download file",
     notUploaded: "No file uploaded yet.",
     previewHidden: "Preview hidden. You can open or download the file.",

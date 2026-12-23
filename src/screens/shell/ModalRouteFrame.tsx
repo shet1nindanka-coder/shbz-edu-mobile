@@ -5,8 +5,9 @@ import { OverlayCoverSlot, WindowInsetsScope, coveredAccessibilityProps, useOver
 
 export type ModalRouteFrameProps = {
   /**
-   * How the root layout presents the route: `sheet` = `presentation: 'modal'` (an iOS page sheet, which
-   * starts below the status bar), `fullScreen` = `fullScreenModal` / `transparentModal`.
+   * How the root layout presents the route: `sheet` = `presentation: 'modal'` (an iOS page sheet, which starts below
+   * the status bar), `fullScreen` = `transparentModal` (the bell, the number search). The full-screen pages — the file
+   * viewer, the whiteboard and its PDF, the call — are cards of the root window and need no frame (96 R28).
    */
   presentation: 'sheet' | 'fullScreen';
   children: ReactNode;

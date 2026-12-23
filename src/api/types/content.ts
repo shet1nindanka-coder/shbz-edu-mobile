@@ -109,6 +109,9 @@ export type ImportRequest = { mode: "preview" | "apply"; text: string; target: I
 
 export type ImportNumber = { number: string; conditionLatex: string; answerLatex: string | null };
 
+/** A formula of the file KaTeX cannot read (`findImportBrokenFormulas`); the import is not refused for it. */
+export type ImportBrokenFormula = { number: string; field: "condition" | "answer"; formula: string };
+
 export type ImportPreview = {
   fileTitle: string;
   fileDescription?: string;
@@ -122,6 +125,7 @@ export type ImportPreview = {
   sample: ImportNumber[];
   warnings: string[];
   issues: string[];
+  brokenFormulas: ImportBrokenFormula[];
 };
 
 /** `topicId` is present when the import created a topic. Import never deletes numbers. */

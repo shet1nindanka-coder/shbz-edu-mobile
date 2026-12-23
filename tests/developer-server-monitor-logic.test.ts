@@ -66,6 +66,7 @@ const latest = (patch: Partial<Latest> = {}): Latest => ({
   processRssMb: 312.4,
   heapUsedMb: 120,
   eventLoopP99Ms: 21.6,
+  eventLoopMaxMs: 40,
   dbLatencyMs: 3.14,
   processUptimeSec: 3 * 3600 + 5 * 60,
   systemUptimeSec: 86400,
@@ -149,7 +150,8 @@ test("metrics: the site's order, swap only with a swap file, values and hints of
       ["disk", "Диск", "41 %", "из 40 ГБ"],
       ["db", "База данных", "3,1 мс", "ответ на SELECT 1"],
       ["rss", "Процесс сайта", "312 МБ", "работает 3 ч 5 мин"],
-      ["eventLoop", "Задержки процесса", "22 мс", "99-й перцентиль event loop"],
+      // SYNC-TODO(developer): the figure becomes `eventLoopMaxMs`, the longest freeze (95-sync-developer C8).
+      ["eventLoop", "Заморозки сайта", "22 мс", "самая долгая за 5 минут"],
     ],
   );
   // The database without an answer, a slow database without a tenth, the swap tile.

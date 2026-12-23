@@ -4,10 +4,13 @@
  * - no valid session → `401 sessionExpired` (the only error that signs the user out);
  * - valid session, wrong role → `403 unauthorized` (`403 developerRightsRequired` on developer-only endpoints);
  * - a foreign resource is a `404`, never a 403 — see `guards.ts`.
+ *
+ * A session lives 30 days from the LAST visit (owner 22.12.2026, 95-sync-shell §2.1): every authenticated call extends
+ * it to now + 30 days, at most once a day; the token stays the same. A user keeps at most 20 sessions.
  */
 import type { AuthenticatedUser, IsoDateTime, Session, UserRole } from "@/api/types";
 import { LIMITS } from "@/api/types";
-import { DAY_MS } from "@/domain/moscow-time";
+import { isSessionExtensionDue, sessionExpiry } from "@/domain/session-lifetime";
 
 import type { MockUser } from "../store/schema";
 import type { MockCore } from "./core";
@@ -18,8 +21,8 @@ export interface MockAuth {
   /** The bearer token the client currently sends (set by `MockApiClient.setSessionToken`). */
   token(): string | null;
   /**
-   * Resolves the current token to its session and user. An unknown token → null; an expired session is
-   * deleted and → null. Never throws.
+   * Resolves the current token to its session and user, and extends a session that was last extended more than a day
+   * ago. An unknown token → null; an expired session is deleted and → null. Never throws.
    */
   session(): SessionInfo | null;
   /** The signed-in user, or null (no error). */
@@ -37,14 +40,17 @@ export interface MockAuth {
   requireStaff(): MockUser;
   /** A DEVELOPER, else `403 developerRightsRequired` (developer-only endpoints). */
   requireDeveloper(): MockUser;
-  /** Creates a session for the user: a new opaque token, `expiresAt = now + 30 days` (absolute, no sliding renewal). */
+  /**
+   * Creates a session for the user: a new opaque token, `expiresAt = now + 30 days`. Beyond
+   * `LIMITS.maxSessionsPerUser` the oldest ones (by `expiresAt`, i.e. the longest unused) are closed.
+   */
   createSession(userId: string): Session;
   /** Deletes the session of this token (logout). */
   deleteSession(token: string): void;
   /** Deletes every session of the user (password change / reset, account deletion). Returns the number removed. */
   deleteSessionsOfUser(userId: string): number;
-  /** Deletes expired sessions of all users (the site does it on every successful sign-in). */
-  purgeExpiredSessions(): void;
+  /** Deletes the user's OWN expired sessions (the site does it on every successful sign-in). */
+  purgeExpiredSessions(userId: string): void;
   /** The wire projection of a user (`AuthenticatedUser`) — never carries the password. */
   toAuthenticatedUser(user: MockUser): AuthenticatedUser;
 }
@@ -83,7 +89,10 @@ export function createAuth(core: MockCore, getToken: () => string | null): MockA
       store.sessions.delete(row.id);
       return null;
     }
-    return { session: row, user };
+    // The visit counts as the new start of the term (at most one write a day).
+    const now = core.now();
+    if (!isSessionExtensionDue(new Date(row.expiresAt), now)) return { session: row, user };
+    return { session: store.sessions.update(row.id, { expiresAt: sessionExpiry(now).toISOString() }), user };
   };
 
   const requireUser = (roles?: UserRole | readonly UserRole[]): MockUser => {
@@ -112,11 +121,16 @@ export function createAuth(core: MockCore, getToken: () => string | null): MockA
     },
     createSession(userId) {
       const createdAt: IsoDateTime = core.nowIso();
+      const surplus = store.sessions
+        .by("userId", userId)
+        .sort((left, right) => right.expiresAt.localeCompare(left.expiresAt) || right.createdAt.localeCompare(left.createdAt))
+        .slice(LIMITS.maxSessionsPerUser - 1);
+      for (const row of surplus) store.sessions.delete(row.id);
       return store.sessions.insert({
         id: store.nextId("ses"),
         token: generateToken(),
         userId,
-        expiresAt: new Date(core.now() + LIMITS.sessionTtlDays * DAY_MS).toISOString(),
+        expiresAt: sessionExpiry(core.now()).toISOString(),
         createdAt,
       });
     },
@@ -129,9 +143,9 @@ export function createAuth(core: MockCore, getToken: () => string | null): MockA
       for (const row of rows) store.sessions.delete(row.id);
       return rows.length;
     },
-    purgeExpiredSessions() {
+    purgeExpiredSessions(userId) {
       const now = core.now();
-      store.sessions.deleteWhere((row) => new Date(row.expiresAt).getTime() <= now);
+      for (const row of store.sessions.by("userId", userId)) if (new Date(row.expiresAt).getTime() <= now) store.sessions.delete(row.id);
     },
     toAuthenticatedUser: (user) => ({ id: user.id, name: user.name, email: user.email, role: user.role, createdAt: user.createdAt }),
   };

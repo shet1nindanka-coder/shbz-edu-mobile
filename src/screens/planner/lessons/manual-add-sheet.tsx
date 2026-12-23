@@ -102,7 +102,7 @@ export function ManualAddSheet({ visible, existingIds, inHomeworkUntil, onClose,
         // A paused read = no connection and no cached bank.
         <Notice
           tone="error"
-          text={bank.isError ? errorText(bank.error, m.planner.lessonBoard.bankFailed) : m.common.errors.network}
+          text={bank.isError ? errorText(bank.error, m.planner.lessonBoard.bankFailed) : dict.connection.offlineAny}
           action={<Button label={common.retry} size="sm" variant="outline" loading={bank.isFetching} onPress={() => void bank.refetch()} testID="lesson-add-retry" />}
           testID="lesson-add-error"
         />

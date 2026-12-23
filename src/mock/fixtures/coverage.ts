@@ -10,20 +10,27 @@
  */
 import type { HomeworkAssignment, Lesson, LessonParticipant } from "@/api/types";
 import { PLAN_ERROR_CODES, PLAN_ERROR_PREFIX } from "@/api/types";
-import { computeIdleLevel, isExtraPartUnlocked, isLessonItemClosed } from "@/domain/lesson-live";
+import { shortenRecognizedAnswer } from "@/domain/latex-inline";
+import { lessonCallPhase, lessonCallsEnabled } from "@/domain/lesson-call";
+import { UNMARKED_SUBMISSION_MS, computeIdleLevel, isCheckSkipped, isExtraPartUnlocked, isLessonItemClosed, lastLessonMark } from "@/domain/lesson-live";
 import { deriveLessonStatus } from "@/domain/lesson-status";
 import { DAY_MS, calendarDaysBetweenMsk, isSameMskDay } from "@/domain/moscow-time";
-import { resolveParentCallReminder } from "@/domain/parent-call-state";
+import { numberLevel } from "@/domain/number-level";
+import { resolveParentCallReminder, summarizeDueParentCalls } from "@/domain/parent-call-state";
+import { isPasswordFromName } from "@/domain/password-policy";
 import { classifySolutionCheckError } from "@/domain/solution-check-error-text";
+import { toStudentFacingResults } from "@/domain/solution-check-student-view";
 import { countLiveLessons } from "@/domain/developer-stats";
 import { guessNameGender } from "@/domain/person-name";
 import { NEXT_LESSON_WINDOW_MS } from "@/domain/student-row-details";
 import { computeStudentStreak } from "@/domain/student-streak";
-import { whiteboardPhase } from "@/domain/whiteboard";
+import { isUpcomingFocusLesson } from "@/domain/teacher-focus";
+import { itemBounds, whiteboardPdfExpiresAt, whiteboardPhase, whiteboardWindow } from "@/domain/whiteboard";
+import { getDictionary } from "@/i18n/get-dictionary";
 
 import { MOCK_CLIENT_IP, PINNED_LOGIN, PINNED_PASSWORD_USER_ID, PINNED_REALTIME_USER_ID, type MockControls } from "../controls";
 import type { MockStore } from "../store/store";
-import { TOPIC, USER, numberId } from "./ids";
+import { DEMO_PASSWORDS, TOPIC, USER, numberId } from "./ids";
 import { PLAN_ERROR_LEGACY_EMPTY } from "./lessons";
 
 export type MockStateKind = "fixture" | "script" | "control";
@@ -176,6 +183,18 @@ function recentMarks(store: MockStore, studentId: string, now: number, days: num
   return { marked: marked.length, red: marked.filter((row) => row.status === "RED").length };
 }
 
+/** The latest check of a homework as the student reads it (`toStudentFacingResults` with the reference answers). */
+function studentViewOf(store: MockStore, assignmentId: string) {
+  const check = checksOf(store, assignmentId)[0];
+  const numberOf = (id: string) => store.numbers.get(id)!;
+  const results = check ? store.homeworkCheckResults.by("checkId", check.id) : [];
+  return toStudentFacingResults(
+    results.map((row) => ({ ...row, number: numberOf(row.homeworkNumberId).number })),
+    "ru",
+    store.homeworkNumbers.by("assignmentId", assignmentId).map((link) => ({ number: numberOf(link.homeworkNumberId).number, answerLatex: numberOf(link.homeworkNumberId).answerLatex })),
+  );
+}
+
 const numberTopics = (store: MockStore, numberIds: readonly string[]) => new Set(numberIds.map((id) => store.numbers.get(id)?.topicId));
 
 const studentNotifications = (store: MockStore, userId: string, type: string) => store.notifications.by("userId", userId).filter((row) => row.type === type);
@@ -296,7 +315,7 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
   {
     key: "lesson.live.everyItemState",
     kind: "fixture",
-    requiredBy: ["09 §2.13", "03", "05 §6"],
+    requiredBy: ["09 §2.13", "03", "05 §6", "95-sync-student §3.7 F2"],
     fixtureIds: ["les_live"],
     check: (store, now) => {
       const live = lesson(store, "les_live");
@@ -329,7 +348,8 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
         polinaMain.some((entry) => entry.item.result === null && entry.latest?.status === "DONE" && entry.latest.verdict === "UNCERTAIN") &&
         polinaMain.some((entry) => entry.latest?.status === "FAILED") &&
         polinaMain.some((entry) => entry.latest?.status === "PENDING") &&
-        polinaMain.some((entry) => entry.submissions.length === 0) &&
+        // Accepted without an AI check: open for another hand-in, waits for the teacher.
+        polinaMain.some((entry) => entry.item.result === null && entry.latest !== undefined && isCheckSkipped(entry.latest)) &&
         idle(polina) === "warn" &&
         // Кирилл: has not opened the lesson; idle "alert".
         kirill.joinedAt === null &&
@@ -468,8 +488,9 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
       const ilya = of(USER.ilya);
       return (
         ["homework-assigned", "homework-checked", "broadcast", "parent_call_due", "dev_errors", "dev_ai_budget_warn", "dev_ai_budget_out", "dev_stale_checks", "dev_storage"].every((type) => types.has(type)) &&
-        // 11 of 09 §2.11 + the four read lesson / gone-homework notices of the 93 sync.
-        ilya.length === 15 &&
+        // 11 of 09 §2.11 + the four read lesson / gone-homework notices of the 93 sync + the two read ones of the 95 sync
+        // (an assigned lesson that was cancelled, the PDF of a board).
+        ilya.length === 17 &&
         ilya.filter((row) => row.readAt === null).length === 5 &&
         ilya.some((row) => row.type === "broadcast" && row.params === null && row.href === null) &&
         ilya.some((row) => row.type === "homework-checked" && row.params === null) &&
@@ -540,8 +561,8 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
         store.numbers.by("topicId", TOPIC.log).every((row) => /^0\d{5}$/.test(row.number)) &&
         store.numbers.by("topicId", TOPIC.word).length === 40 &&
         store.numbers.by("topicId", TOPIC.word).filter((row) => row.conditionLatex === null).length === 5 &&
-        store.numbers.size === 79 &&
-        store.topics.size === 7
+        store.numbers.size === 87 &&
+        store.topics.size === 8
       );
     },
   },
@@ -682,7 +703,7 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
   {
     key: "lesson.submission.injection",
     kind: "fixture",
-    requiredBy: ["05 §1.3", "90-addendum-6 §6.3"],
+    requiredBy: ["05 §1.3", "90-addendum-6 §6.3", "95-sync-student §3.7 F3"],
     fixtureIds: ["les_live", "les_g4"],
     check: (store) => {
       const latestOf = (lessonId: string, studentId: string, label: string) => {
@@ -698,11 +719,15 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
         polina.latest.injectionSuspected &&
         polina.latest.injectionNote !== null &&
         polina.result === null &&
-        // Flag on a CORRECT verdict, no note: verdict and result untouched.
-        artem?.latest?.verdict === "CORRECT" &&
+        // The same flag without a note: the site never accepts such a solution by itself, the teacher did it by hand after
+        // the hand-in (95-sync-student F3, M11).
+        artem?.latest?.verdict === "UNCERTAIN" &&
         artem.latest.injectionSuspected &&
         artem.latest.injectionNote === null &&
         artem.result === "SOLVED" &&
+        store.progressEvents
+          .by("studentNumber", `${USER.artem}|${numberId("010206")}`)
+          .some((event) => event.source === "lesson_teacher" && event.context.lessonResult === "SOLVED" && ms(event.createdAt) > ms(artem.latest?.submittedAt)) &&
         // Plain UNCERTAIN, result set by the teacher.
         plain?.latest?.verdict === "UNCERTAIN" &&
         !plain.latest.injectionSuspected &&
@@ -1503,9 +1528,9 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
       store.parentCalls.by("teacherId", USER.anna).filter((call) => ms(call.calledAt) > daysBefore(now, 7) && ms(call.calledAt) <= now).length >= 2,
   },
   {
-    key: "statistics.risk.reasonsGoneNewcomers",
+    key: "statistics.attention.reasons",
     kind: "fixture",
-    requiredBy: ["93-sync-developer §3.4"],
+    requiredBy: ["93-sync-developer §3.4", "95-sync-developer §3.4"],
     fixtureIds: ["usr_kirill", "hw_kirill_overdue1", "hw_kirill_overdue2", "usr_sasha", "usr_egor", "usr_nikita", "usr_zakhar", "usr_vera"],
     check: (store, now) => {
       const created = (studentId: string) => ms(store.users.get(studentId)!.createdAt);
@@ -1610,8 +1635,8 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
   {
     key: "board.open.twoPages",
     kind: "fixture",
-    requiredBy: ["93-sync-whiteboard §3.7"],
-    fixtureIds: ["les_live", "wb_live_derivation", "wb_live_igor_curve"],
+    requiredBy: ["93-sync-whiteboard §3.7", "95-sync-whiteboard §3.7"],
+    fixtureIds: ["les_live", "wb_live_derivation", "wb_live_card_010203", "wb_live_igor_curve"],
     check: (store, now) => {
       const board = store.boards.findUnique("lessonId", "les_live");
       const items = store.boardItems.by("lessonId", "les_live");
@@ -1622,7 +1647,9 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
         items.some((row) => row.page === 0) &&
         items.some((row) => row.page === 1) &&
         items.every((row) => row.page < board.pageCount && row.deletedAt === null && ms(row.createdAt) <= now) &&
-        items.some((row) => row.kind === "TEXT" && "card" in row.data && row.data.card === true)
+        // A text on the board is a condition card and nothing else (95-sync-whiteboard C1).
+        items.some((row) => row.kind === "TEXT") &&
+        items.filter((row) => row.kind === "TEXT").every((row) => "card" in row.data && row.data.card === true)
       );
     },
   },
@@ -1656,5 +1683,405 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
       whiteboardPhase(lesson(store, "les_unscheduled"), now) === "unscheduled" &&
       whiteboardPhase(lesson(store, "les_g_unfinalized"), now) === "closed" &&
       ["les_ilya_tomorrow", "les_unscheduled", "les_g_unfinalized", "les_dasha_soon"].every((id) => store.boards.findUnique("lessonId", id) === undefined),
+  },
+  // ───────────────────────────── site sync of 23.12.2026 (95 / 96): shell §3.6 ─────────────────────────────
+  {
+    key: "parentCalls.summary",
+    kind: "fixture",
+    requiredBy: ["95-sync-shell §3.6", "95-sync-teacher-students §3.6 F2"],
+    fixtureIds: ["usr_dev", "usr_artem", "usr_maria", "usr_sofia", "usr_kirill"],
+    steps: ["the developer opens the bell: the two unread old reminders go read, one row «Пора позвонить: 4 ученика» with 1 overdue appears"],
+    check: (store, now) => {
+      const reminders = store.notifications.by("userId", USER.dev).filter((row) => row.type === "parent_call_due");
+      const summary = summarizeDueParentCalls(
+        store.users.by("role", "STUDENT").map((student) => {
+          const reached = store.parentCalls.by("studentId", student.id).filter((call) => call.outcome === "REACHED").map((call) => call.calledAt).sort();
+          const last = reached[reached.length - 1];
+          return { createdAt: new Date(student.createdAt), lastReachedAt: last ? new Date(last) : null };
+        }),
+        null,
+        new Date(now),
+      );
+      return (
+        // The rows of the old kind, one per student: no summary is stored yet.
+        reminders.length === 3 &&
+        reminders.filter((row) => row.readAt === null).length === 2 &&
+        reminders.every((row) => row.href?.startsWith("/developer/calls?studentId=") === true) &&
+        summary.total === 4 &&
+        summary.overdue === 1 &&
+        summary.hasNews
+      );
+    },
+  },
+  {
+    key: "login.passwordWeak",
+    kind: "fixture",
+    requiredBy: ["95-sync-shell §2.3, §3.6"],
+    fixtureIds: ["usr_orphan"],
+    check: (store) => {
+      const madeFromName = (userId: string) => {
+        const user = store.users.get(userId)!;
+        return isPasswordFromName(user.password, { name: user.name, login: user.email });
+      };
+      const demo: readonly string[] = Object.values(DEMO_PASSWORDS);
+      return madeFromName(USER.orphan) && !demo.includes(store.users.get(USER.orphan)!.password) && !madeFromName(USER.ilya);
+    },
+  },
+  {
+    key: "profile.nameTaken",
+    kind: "script",
+    requiredBy: ["95-sync-shell §2.4, §3.6"],
+    fixtureIds: ["usr_egor", "usr_sofia"],
+    steps: ["sign in as sofia@example.com", "settings → «Имя и пароль» → the name «Егор Лебедев» → refused: the name belongs to another person", "the same with «егор  лебедев»: case and spaces do not make another name"],
+  },
+  {
+    key: "login.lockout.deviceWide",
+    kind: "script",
+    requiredBy: ["95-sync-shell §2.2, §3.6"],
+    fixtureIds: [],
+    steps: ["60 failed sign-ins from this device within 10 minutes, each with another login", "the next attempt, with any login and the right password → 429 rateLimited", "successful sign-ins do not count: they give their hit back"],
+  },
+  // ───────────────────────────── teacher-students §3.6 ─────────────────────────────
+  {
+    key: "students.namesakes",
+    kind: "fixture",
+    requiredBy: ["95-sync-teacher-students §3.6 F1", "95-sync-lessons §3.6"],
+    fixtureIds: ["usr_egor", "usr_egor2"],
+    check: (store) => {
+      const pair = store.users.filter((user) => user.name === "Егор Лебедев");
+      const twin = store.users.get(USER.egor2);
+      return (
+        pair.length === 2 &&
+        pair[0]!.email !== pair[1]!.email &&
+        twin?.email === "lebedev.egor2@example.com" &&
+        // Nobody's favourite and without any history, so no other persona's numbers move.
+        store.favorites.by("studentId", USER.egor2).length === 0 &&
+        store.homeworks.by("studentId", USER.egor2).length === 0 &&
+        store.participants.by("studentId", USER.egor2).length === 0 &&
+        store.parentCalls.by("studentId", USER.egor2).length === 0 &&
+        store.profiles.findUnique("userId", USER.egor2) === undefined
+      );
+    },
+  },
+  {
+    key: "lessons.submissionWithoutCheck.outsideFocus",
+    kind: "fixture",
+    requiredBy: ["95-sync-teacher-students §3.6 F3"],
+    fixtureIds: ["les_held_coled", "usr_sasha", "usr_anna"],
+    check: (store, now) => {
+      const row = lesson(store, "les_held_coled");
+      const waiting = itemsOf(store, participant(store, row.id, USER.sasha).id).filter((entry) => entry.item.result === null);
+      return (
+        // The closed lesson keeps the number open: «не решил» would not be true (`needsTeacherVerdict`).
+        row.status === "FINISHED" &&
+        row.teacherId === USER.anna &&
+        waiting.length === 1 &&
+        waiting[0]!.latest !== undefined &&
+        isCheckSkipped(waiting[0]!.latest) &&
+        now - ms(waiting[0]!.latest.submittedAt) < UNMARKED_SUBMISSION_MS &&
+        // Neither a favourite nor a student of a lesson that runs now or starts within a week.
+        !store.favorites.by("teacherId", USER.anna).some((favorite) => favorite.studentId === USER.sasha) &&
+        !store.participants.by("studentId", USER.sasha).some((entry) => isUpcomingFocusLesson(lesson(store, entry.lessonId), now))
+      );
+    },
+  },
+  {
+    key: "homeworks.aiTextFormulas",
+    kind: "fixture",
+    requiredBy: ["95-sync-student §3.7 F4", "95-sync-teacher-students §3.6 F4"],
+    fixtureIds: ["hw_ilya_overdue", "hw_sasha_open"],
+    check: (store) => {
+      const resultOf = (assignmentId: string, label: string) => {
+        const check = checksOf(store, assignmentId)[0];
+        return check ? store.homeworkCheckResults.by("checkId", check.id).find((row) => row.homeworkNumberId === numberId(label)) : undefined;
+      };
+      const short = resultOf("hw_ilya_overdue", "118");
+      const long = resultOf("hw_sasha_open", "215")?.recognizedAnswer ?? "";
+      return (
+        // A formula in the answer and in the comment, and neither gives the reference answer away.
+        short?.recognizedAnswer?.includes("\\dfrac") === true &&
+        short.comment?.includes("$") === true &&
+        studentViewOf(store, "hw_ilya_overdue").some((row) => row.number === "118" && row.comment === short.comment && row.recognizedAnswer === short.recognizedAnswer) &&
+        // Five parts and more: shown by its beginning and end, a formula never cut in half.
+        long.includes("$") &&
+        shortenRecognizedAnswer(long).includes("…") &&
+        shortenRecognizedAnswer(long).split("$").length % 2 === 1
+      );
+    },
+  },
+  // ───────────────────────────── student §3.7 ─────────────────────────────
+  {
+    key: "homework.check.hiddenComment",
+    kind: "fixture",
+    requiredBy: ["95-sync-student §3.7 F5"],
+    fixtureIds: ["hw_dasha_first", "num_113"],
+    check: (store) => {
+      const check = checksOf(store, "hw_dasha_first")[0];
+      const stored = check ? store.homeworkCheckResults.by("checkId", check.id)[0] : undefined;
+      const shown = studentViewOf(store, "hw_dasha_first")[0];
+      return (
+        stored?.verdict === "INCORRECT" &&
+        stored.comment?.includes("правильный ответ") === true &&
+        shown?.verdict === "INCORRECT" &&
+        shown.comment === getDictionary("ru").student.hiddenComment &&
+        statusOf(store, USER.dasha, "113")?.status === "RED"
+      );
+    },
+  },
+  {
+    key: "notifications.assignedLessonCancelled.boardPdf",
+    kind: "fixture",
+    requiredBy: ["95-sync-student §3.7 F8", "95-sync-whiteboard §3.7"],
+    fixtureIds: ["usr_ilya", "usr_polina", "usr_artem", "usr_kirill", "les_open_past", "les_g_unfinalized"],
+    check: (store) => {
+      const pdfNotice = (userId: string, lessonId: string) =>
+        studentNotifications(store, userId, "whiteboard-pdf").some(
+          (row) => row.href === `/board/${lessonId}/pdf` && row.params?.until === store.boardPdfs.get(lessonId)?.expiresAt,
+        );
+      const cancelled = studentNotifications(store, USER.ilya, "lesson-cancelled");
+      return (
+        cancelled.some((row) => row.params?.variant === "assigned") &&
+        cancelled.some((row) => row.params?.variant === undefined) &&
+        pdfNotice(USER.ilya, "les_open_past") &&
+        pdfNotice(USER.polina, "les_open_past") &&
+        [USER.artem, USER.polina, USER.kirill].every((userId) => pdfNotice(userId, "les_g_unfinalized")) &&
+        store.notifications.filter((row) => row.type === "whiteboard-pdf").length === 5
+      );
+    },
+  },
+  // ───────────────────────────── lessons §3.6 (96 R11) ─────────────────────────────
+  {
+    key: "planner.live.awaitingUrgent.twoTopics.reopened",
+    kind: "fixture",
+    requiredBy: ["95-sync-lessons §3.6", "96 R11"],
+    fixtureIds: ["les_live_igor", "usr_igor", "usr_sofia"],
+    check: (store, now) => {
+      const row = lesson(store, "les_live_igor");
+      const items = itemsOf(store, participant(store, row.id, USER.sofia).id);
+      const waiting = items.filter((entry) => entry.item.result === null && entry.latest?.status === "DONE");
+      const unchecked = waiting.filter((entry) => entry.latest !== undefined && isCheckSkipped(entry.latest));
+      const waitedMinutes = (entry: (typeof items)[number]) => (now - ms(entry.latest?.submittedAt)) / 60_000;
+      const reopened = waiting.find((entry) => entry.item.homeworkNumberId === numberId("204"));
+      const history = store.progressEvents
+        .by("studentNumber", `${USER.sofia}|${numberId("204")}`)
+        .filter((event) => event.context.itemId === reopened?.item.id)
+        .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+      return (
+        deriveLessonStatus(row, now) === "ACTIVE" &&
+        row.teacherId === USER.igor &&
+        store.coTeachers.by("lessonId", row.id).length === 0 &&
+        store.participants.by("lessonId", row.id).length === 3 &&
+        unchecked.length === 2 &&
+        unchecked.some((entry) => waitedMinutes(entry) >= store.settings.lessonIdleAlertMinutes) &&
+        numberTopics(store, items.map((entry) => entry.item.homeworkNumberId)).size === 2 &&
+        // «Не решил» was taken off by the second hand-in; the colour stays red until the next mark.
+        reopened !== undefined &&
+        reopened.submissions.length === 2 &&
+        lastLessonMark(history) === "NOT_SOLVED" &&
+        statusOf(store, USER.sofia, "204")?.status === "RED"
+      );
+    },
+  },
+  {
+    key: "planner.live.noNumbers.away",
+    kind: "fixture",
+    requiredBy: ["95-sync-lessons §3.6", "96 R11"],
+    fixtureIds: ["les_live_igor", "usr_orphan", "usr_zakhar"],
+    check: (store) => {
+      const waiting = participant(store, "les_live_igor", USER.orphan);
+      const excused = participant(store, "les_live_igor", USER.zakhar);
+      return (
+        waiting.joinedAt !== null &&
+        waiting.attendance === "PRESENT" &&
+        itemsOf(store, waiting.id).length === 0 &&
+        excused.attendance === "EXCUSED" &&
+        excused.joinedAt === null &&
+        itemsOf(store, excused.id).every((entry) => entry.item.result === null && entry.submissions.length === 0)
+      );
+    },
+  },
+  {
+    key: "planner.leaders.developer",
+    kind: "fixture",
+    requiredBy: ["95-sync-lessons §3.6", "96 R11"],
+    fixtureIds: ["les_dev_lead", "usr_dev", "usr_sofia"],
+    check: (store, now) => {
+      const row = lesson(store, "les_dev_lead");
+      return row.isOpen && row.teacherId === USER.dev && ms(row.startsAt) > now && calendarDaysBetweenMsk(now, ms(row.startsAt)) === 2 && participant(store, row.id, USER.sofia) !== undefined;
+    },
+  },
+  // ───────────────────────────── whiteboard §3.7 ─────────────────────────────
+  {
+    key: "board.submitRegion.severalNumbersAndCard",
+    kind: "fixture",
+    requiredBy: ["95-sync-whiteboard §3.7"],
+    fixtureIds: ["les_live", "usr_polina", "usr_artem", "wb_live_card_010205", "wb_live_polina_work1", "wb_live_polina_work2"],
+    check: (store) => {
+      /** Numbers a student may hand in now: open ones without a check in flight, the extra part only when it is unlocked. */
+      const open = (studentId: string) => {
+        const entries = itemsOf(store, participant(store, "les_live", studentId).id);
+        const states = entries.map((entry) => ({ isExtra: entry.item.isExtra, result: entry.item.result, latestVerdict: entry.latestVerdict }));
+        const unlocked = isExtraPartUnlocked(states);
+        return entries
+          .filter((entry, index) => !isLessonItemClosed(states[index]!) && entry.latest?.status !== "PENDING" && entry.latest?.status !== "CHECKING" && (!entry.item.isExtra || unlocked))
+          .map((entry) => store.numbers.get(entry.item.homeworkNumberId)!.number);
+      };
+      const card = store.boardItems.get("wb_live_card_010205");
+      const work = store.boardItems.by("authorId", USER.polina);
+      return (
+        open(USER.polina).join() === "010205,010206,010207,010209" &&
+        open(USER.artem).join() === "010213" &&
+        card !== undefined &&
+        "text" in card.data &&
+        card.data.text.startsWith("№ 010205") &&
+        work.length === 2 &&
+        // Her lines stand right under the card, on its page, and touch nothing.
+        work.every((row) => row.kind === "STROKE" && row.page === card.page && itemBounds(row).minY > itemBounds(card).maxY)
+      );
+    },
+  },
+  {
+    key: "board.pdf.withinSevenDays",
+    kind: "fixture",
+    requiredBy: ["95-sync-whiteboard §3.7", "96 R27"],
+    fixtureIds: ["les_open_past", "les_g_unfinalized", "usr_ilya", "usr_polina", "usr_anna"],
+    check: (store, now) =>
+      store.boardPdfs.size === 2 &&
+      store.boardPdfs.all().every((pdf) => {
+        const row = lesson(store, pdf.lessonId);
+        const window = whiteboardWindow(row);
+        return (
+          window !== null &&
+          pdf.createdAt === window.closesAt.toISOString() &&
+          pdf.expiresAt === whiteboardPdfExpiresAt(window.closesAt).toISOString() &&
+          ms(pdf.createdAt) <= now &&
+          ms(pdf.expiresAt) > now &&
+          pdf.pageCount >= 1 &&
+          // For the leader and for a student of the lesson; the board's own rows are gone.
+          row.teacherId === USER.anna &&
+          participant(store, row.id, USER.polina) !== undefined &&
+          store.boards.findUnique("lessonId", row.id) === undefined
+        );
+      }) &&
+      participant(store, "les_open_past", USER.ilya) !== undefined,
+  },
+  // ───────────────────────────── developer §3.4 ─────────────────────────────
+  {
+    key: "statistics.hours.creditedUnmarkedDeveloper",
+    kind: "fixture",
+    requiredBy: ["95-sync-developer §3.4"],
+    fixtureIds: ["les_prev_open", "les_prev_igor", "les_prev_anna", "les_unmarked", "les_dev_held", "les_held_anna"],
+    check: (store, now) => {
+      const over = (id: string) => deriveLessonStatus(lesson(store, id), now) === "FINISHED";
+      const attendance = (id: string) => store.participants.by("lessonId", id).map((row) => row.attendance);
+      const credited = (id: string) => over(id) && attendance(id).some((value) => value === "PRESENT" || value === "LATE");
+      const daysAgo = (id: string) => (now - ms(lesson(store, id).startsAt)) / DAY_MS;
+      return (
+        // The comparison period has lessons of both teachers, one of them open.
+        ["les_prev_open", "les_prev_igor", "les_prev_anna"].every((id) => credited(id) && daysAgo(id) > 30 && daysAgo(id) < 40) &&
+        lesson(store, "les_prev_open").isOpen &&
+        attendance("les_prev_igor").join() === "LATE" &&
+        // Nobody marked who came: over, stored as closed, not credited.
+        over("les_unmarked") &&
+        lesson(store, "les_unmarked").status === "FINISHED" &&
+        attendance("les_unmarked").join() === "UNKNOWN" &&
+        lesson(store, "les_dev_held").teacherId === USER.dev &&
+        credited("les_dev_held") &&
+        // Егор was marked present only before his last own activity.
+        (lastActiveAt(store, USER.egor, now) ?? 0) > ms(lesson(store, "les_prev_open").startsAt)
+      );
+    },
+  },
+  {
+    key: "statistics.topics.levels",
+    kind: "fixture",
+    requiredBy: ["95-sync-developer §3.4"],
+    fixtureIds: ["top_exp", "usr_artem", "usr_polina", "usr_sasha"],
+    check: (store, now) => {
+      const numbers = store.numbers.by("topicId", TOPIC.exp);
+      const solved = (studentId: string) =>
+        store.statuses
+          .by("studentId", studentId)
+          .filter((row) => (row.status === "GREEN" || row.status === "YELLOW") && numbers.some((number) => number.id === row.homeworkNumberId))
+          .map((row) => ({ level: numberLevel(store.numbers.get(row.homeworkNumberId)!.number) ?? 0, days: (now - ms(row.statusChangedAt)) / DAY_MS }));
+      const topLevel = (studentId: string, daysAgo: number) => Math.max(0, ...solved(studentId).filter((row) => row.days >= daysAgo).map((row) => row.level));
+      const levels = numbers.map((row) => numberLevel(row.number));
+      return (
+        numbers.length === 8 &&
+        [1, 2, 3].every((level) => levels.includes(level)) &&
+        // No other fixture number has a level.
+        store.numbers.filter((row) => row.topicId !== TOPIC.exp && numberLevel(row.number) !== null).length === 0 &&
+        // Two students rose lately, one a month before; Полина has reached level 3.
+        topLevel(USER.artem, 15) === 1 &&
+        topLevel(USER.artem, 0) === 2 &&
+        topLevel(USER.polina, 15) === 2 &&
+        topLevel(USER.polina, 0) === 3 &&
+        topLevel(USER.sasha, 46) === 1 &&
+        topLevel(USER.sasha, 0) === 2 &&
+        // Nobody solved anything before he had an account.
+        [USER.artem, USER.polina, USER.sasha].every((id) => solved(id).every((row) => row.days < (now - ms(store.users.get(id)!.createdAt)) / DAY_MS))
+      );
+    },
+  },
+  {
+    key: "content.brokenFormula",
+    kind: "fixture",
+    requiredBy: ["95-sync-developer §3.4", "96 R43"],
+    fixtureIds: ["num_220"],
+    check: (store) => store.numbers.get(numberId("220"))?.conditionLatex?.includes("$\\frac{1}{x$") === true,
+  },
+  {
+    key: "journal.decemberActions",
+    kind: "fixture",
+    requiredBy: ["95-sync-shell §3.6", "95-sync-developer §3.4", "95-sync-lesson-call §3.11"],
+    fixtureIds: ["les_g4", "hw_dasha_first", "usr_sofia", "usr_kirill"],
+    check: (store, now) => {
+      const rows = store.auditLogs.all();
+      const calls = rows.filter((row) => row.action.startsWith("lesson.call_"));
+      return (
+        rows.some((row) => row.action === "profile.name_change" && row.actorId === USER.sofia && row.targetLabel === store.users.get(USER.sofia)?.name) &&
+        rows.some((row) => row.action === "auth.login" && row.outcome === "failed" && row.meta?.login === "ma…") &&
+        rows.some((row) => row.action === "solution.check" && row.model === store.settings.aiCheckModel) &&
+        calls.length === 4 &&
+        calls.every((row) => row.targetId === "les_g4") &&
+        calls.filter((row) => row.outcome === "failed").length === 2 &&
+        // The «errors of the last 24 hours» alert counts none of them.
+        rows.filter((row) => row.outcome === "failed" && ms(row.createdAt) > daysBefore(now, 1)).length === 4
+      );
+    },
+  },
+  // ───────────────────────────── lesson call §3.11 ─────────────────────────────
+  {
+    key: "lessonCall.phases",
+    kind: "fixture",
+    requiredBy: ["95-sync-lesson-call §3.11"],
+    fixtureIds: ["les_live", "les_live_igor", "les_dasha_soon", "les_ilya_tomorrow", "les_unscheduled", "les_g_unfinalized"],
+    check: (store, now) => {
+      const phase = (id: string, role: "leader" | "student", at = now) => lessonCallPhase(lesson(store, id), role, at);
+      return (
+        // The demo shows the calls: the site's own default is «off».
+        lessonCallsEnabled(store.settings, [USER.anna]) &&
+        // A group: open for everybody. Nobody has been removed from a call.
+        phase("les_live", "student") === "open" &&
+        phase("les_live", "leader") === "open" &&
+        phase("les_live_igor", "leader") === "open" &&
+        store.participants.all().every((row) => row.callRemovedAt === null) &&
+        // One to one, today: the teacher may come in already, the student five minutes before the start.
+        phase("les_dasha_soon", "leader") === "open" &&
+        phase("les_dasha_soon", "student") === "upcoming" &&
+        phase("les_dasha_soon", "student", now + 6 * 60_000) === "open" &&
+        phase("les_ilya_tomorrow", "leader") === "upcoming" &&
+        phase("les_unscheduled", "leader") === "unscheduled" &&
+        phase("les_g_unfinalized", "leader") === "closed"
+      );
+    },
+  },
+  {
+    key: "lessonCall.demoRoom",
+    kind: "control",
+    requiredBy: ["95-sync-lesson-call §3.5.8", "96 R9, R10"],
+    fixtureIds: ["les_live"],
+    control: "callScript",
+    steps: ["callCrowd = true → the grid of 12", "callNextJoin → the next join is refused with that reason", "videoServer = 'down' → «Видеосервер не отвечает»; 'off' → no calls anywhere"],
   },
 ];

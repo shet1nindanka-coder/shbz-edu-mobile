@@ -19,7 +19,7 @@ export type CaptionText = {
 
 /**
  * Words of a student's state on the lesson board (`participantCaption`). The row shows them only when
- * they ask for the teacher — «Ошибка», «№ 064012», «не вошёл», «нет сдач 12 мин»; the full wording of the
+ * they ask for the teacher — «Ошибка», «№ 064012», «не вошёл», «12 мин без сдач»; the full wording of the
  * site («064012 · не распознано — отметьте вручную», «в классе с 17:02»…) is the row's accessible name.
  */
 export function useParticipantCaptionText(): (caption: ParticipantCaption) => CaptionText {
@@ -46,7 +46,8 @@ export function useParticipantCaptionText(): (caption: ParticipantCaption) => Ca
       case 'notOpened':
         return { text: t.notOpened, attention: caption.alert, row: m.planner.lessonBoard.notJoined, detail: m.planner.lessonBoard.notJoined };
       case 'idle': {
-        const text = format(t.noSubmissions, { n: caption.minutes });
+        // SYNC-TODO(planner): `formatMinutesSpan` («1 ч 5 мин») and `overview.idleAbsent` (95-sync-lessons §2.4.2).
+        const text = format(t.overview.idle, { time: format(dict.planner.common.minutesShort, { n: caption.minutes }) });
         return { text, attention: caption.alert, row: text, detail: text };
       }
       case 'checking':

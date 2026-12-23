@@ -6,7 +6,7 @@ import { hasTestId, visit } from './support/drive';
 
 const ANNA = 'teacher@example.com';
 const STUDENTS = ['usr_ilya', 'usr_maria', 'usr_artem', 'usr_polina', 'usr_kirill', 'usr_dasha', 'usr_timur'];
-const TOPICS = ['top_linear', 'top_quadratic', 'top_derivative', 'top_log', 'top_systems', 'top_empty', 'top_word'];
+const TOPICS = ['top_linear', 'top_quadratic', 'top_derivative', 'top_log', 'top_systems', 'top_empty', 'top_word', 'top_exp'];
 
 const LISTS: [string, string][] = [
   ['teacher.home', '/teacher'],

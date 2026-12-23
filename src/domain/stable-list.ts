@@ -9,36 +9,26 @@
  * Чистые функции: компонент хранит «что уже видели», а раскладку считает здесь.
  */
 
-/** Порядок по первому появлению: известные — в запомненном порядке, новые — следом, в порядке сервера. */
-export function keepFirstSeenOrder<T>(items: readonly T[], seenOrder: readonly string[], keyOf: (item: T) => string): T[] {
-  const position = new Map(seenOrder.map((key, index) => [key, index] as const));
-  const known: T[] = [];
-  const fresh: T[] = [];
+/**
+ * Строки по первому появлению: показанные — на своих местах, новые — следом, в порядке сервера. Данные
+ * строки — свежие, если сервер их прислал. Показанная строка остаётся, даже когда в порции её больше
+ * нет: ученик, которому только что позвонили, срочным быть перестал, но со страницы не пропадает.
+ */
+export function keepSeenRows<T>(seenRows: readonly T[], freshRows: readonly T[], keyOf: (item: T) => string): T[] {
+  const freshByKey = new Map(freshRows.map((item) => [keyOf(item), item] as const));
+  const seenKeys = new Set(seenRows.map(keyOf));
 
-  for (const item of items) {
-    if (position.has(keyOf(item))) {
-      known.push(item);
-    } else {
-      fresh.push(item);
-    }
-  }
-
-  known.sort((left, right) => position.get(keyOf(left))! - position.get(keyOf(right))!);
-
-  return [...known, ...fresh];
-}
-
-/** Запомненный порядок плюс ключи, которых в нём ещё нет (в порядке items); тот же массив, если нового нет. */
-export function rememberOrder<T>(seenOrder: readonly string[], items: readonly T[], keyOf: (item: T) => string): readonly string[] {
-  const known = new Set(seenOrder);
-  const added = items.map(keyOf).filter((key) => !known.has(key));
-
-  return added.length === 0 ? seenOrder : [...seenOrder, ...added];
+  return [
+    ...seenRows.map((item) => freshByKey.get(keyOf(item)) ?? item),
+    ...freshRows.filter((item) => !seenKeys.has(keyOf(item)))
+  ];
 }
 
 /**
- * Группа элемента по первому появлению: элемент остаётся в той группе, где его увидели впервые,
- * даже если по свежим данным он уже относится к другой. Новые элементы — в свою «естественную» группу.
+ * Группа и место элемента по первому появлению: элемент остаётся там, где его увидели впервые, даже
+ * если по свежим данным он уже относится к другой группе или сервер прислал его в другом порядке
+ * (выполненное ДЗ у сервера последнее). Новые элементы — в свою «естественную» группу, следом за
+ * известными. Порядок помнит сама карта групп: ключи в ней стоят в порядке первого появления.
  */
 export function keepFirstSeenGroup<T, G extends string>(
   items: readonly T[],
@@ -46,9 +36,11 @@ export function keepFirstSeenGroup<T, G extends string>(
   keyOf: (item: T) => string,
   naturalGroup: (item: T) => G
 ): Map<G, T[]> {
+  const places = new Map(Array.from(seenGroups.keys(), (key, index) => [key, index] as const));
+  const placeOf = (item: T) => places.get(keyOf(item)) ?? places.size;
   const result = new Map<G, T[]>();
 
-  for (const item of items) {
+  for (const item of [...items].sort((left, right) => placeOf(left) - placeOf(right))) {
     const group = seenGroups.get(keyOf(item)) ?? naturalGroup(item);
     const bucket = result.get(group);
 

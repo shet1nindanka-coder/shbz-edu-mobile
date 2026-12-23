@@ -2,7 +2,8 @@ import { useMutation } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import { isApiError, useApi } from '@/api';
+import { isApiError, isRateLimited, useApi } from '@/api';
+import { useDurationLock } from '@/components/retry-wait';
 import { normalizeUserName } from '@/domain/account-validation';
 import { MAX_USER_NAME_LENGTH } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
@@ -15,7 +16,9 @@ type Result = { tone: 'success' | 'error'; text: string } | null;
 /**
  * "Personal information" (docs/spec/01-shell-auth.md §1.5 item 4, §3.3): the display name can be
  * changed; the login is read-only and copies on tap. The name is validated like the server does
- * (one line, 1..120 characters) before anything is sent.
+ * (one line, 1..120 characters) before anything is sent; that a student took a teacher's name only the
+ * server can tell. After too many changes the button waits out `retryAfterSeconds` — the notice names the
+ * ten minutes, so there is no countdown next to it (95-sync-shell §2.4).
  */
 export function ProfileSection() {
   const styles = useStyles();
@@ -26,6 +29,8 @@ export function ProfileSection() {
   const { applyUser } = useSession();
   const [name, setName] = useState(user.name);
   const [result, setResult] = useState<Result>(null);
+  // A duration, not a deadline on the device clock: setting the clock back must not lengthen the lock.
+  const lock = useDurationLock();
 
   // Set before the request and cleared when it settles: `isPending` read in a handler is the last render's
   // value, so a second submit (return key + button) in the same frame would pass it.
@@ -39,6 +44,7 @@ export function ProfileSection() {
     },
     onError: (error) => {
       setResult({ tone: 'error', text: isApiError(error) ? error.message : m.common.errors.generic });
+      if (isRateLimited(error)) lock.start(error.retryAfterSeconds);
     },
     onSettled: () => {
       inFlight.current = false;
@@ -46,7 +52,7 @@ export function ProfileSection() {
   });
 
   const submit = () => {
-    if (inFlight.current) return;
+    if (inFlight.current || lock.locked) return;
     const normalized = normalizeUserName(name);
     if (normalized === null) {
       setResult({ tone: 'error', text: t.notices.infoInvalid });
@@ -96,6 +102,7 @@ export function ProfileSection() {
             variant="outline"
             onPress={submit}
             loading={save.isPending}
+            disabled={lock.locked}
             style={styles.button}
             testID="settings-save-name"
           />

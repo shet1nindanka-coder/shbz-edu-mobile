@@ -14,9 +14,11 @@ import {
   STUDENT_LIST_STEP,
   hasActiveStudentListFilters,
   likeContainsPattern,
+  namesakeIds,
   nextStudentListShow,
   parseStudentListFilters,
   studentListFilterParams,
+  studentSearchMatcher,
   studentSearchVariants,
   parseStudentListParams,
   resolveStudentListScope,
@@ -138,6 +140,20 @@ test("parseStudentListFilters: значения по умолчанию, мус�
   assert.equal(hasActiveStudentListFilters(filters), true);
   // Сортировка — не фильтр: пустой список при ней — это пустая вкладка, а не «никто не подходит».
   assert.equal(hasActiveStudentListFilters(parseStudentListFilters({ sort: "new" })), false);
+});
+
+test("studentSearchMatcher: имя или логин, в любой раскладке и транслитом — как поиск на сервере", () => {
+  const anna = { name: "Анна Волк", login: "scale.student.12" };
+  const alena = { name: "Алёна Петрова", login: "petrova.alena" };
+
+  // Тёзок различает логин: по нему и находим.
+  assert.equal(studentSearchMatcher("student.12")(anna), true);
+  assert.equal(studentSearchMatcher("анна student")(anna), true);
+  assert.equal(studentSearchMatcher("анна student")(alena), false);
+  assert.equal(studentSearchMatcher("алена")(alena), true);
+  assert.equal(studentSearchMatcher("fyyf")(anna), true);
+  assert.equal(studentSearchMatcher("volk")(anna), true);
+  assert.equal(studentSearchMatcher("волк")(alena), false);
 });
 
 test("studentSearchVariants: ё как е и набор в другой раскладке", () => {
@@ -295,4 +311,24 @@ test("teacher-focus: занятия учителя (основной или со
   assert.equal(matchesTeacherLessonsFilter("none", "anna", lessons, now), false);
   assert.equal(matchesTeacherLessonsFilter("has", "olga", lessons, now), false);
   assert.equal(matchesTeacherLessonsFilter(null, "olga", lessons, now), true);
+});
+
+test("namesakeIds: тёзки — все, чьё полное имя в списке не одно; регистр, пробелы и «ё» не различают", () => {
+  const student = (id: string, name: string) => ({ id, name });
+
+  assert.deepEqual(namesakeIds([student("a", "Ирина Лебедь"), student("b", "Илья Смирнов"), student("c", "Ирина Лебедь")]), [
+    "a",
+    "c"
+  ]);
+  assert.deepEqual(
+    namesakeIds([student("a", "Тимур Орёл"), student("b", "тимур  орел"), student("c", "Тимур Орёл "), student("d", "Тимур Орлов")]),
+    ["a", "b", "c"]
+  );
+  // Невидимый знак на конце и латинские буквы вместо русских: на экране это то же имя.
+  assert.deepEqual(
+    namesakeIds([student("a", "Ирина Лебедь"), student("b", "Ирина Лебедь\u200b"), student("c", "Иpинa Лебедь"), student("d", "Лебедь Ирина")]),
+    ["a", "b", "c", "d"]
+  );
+  assert.deepEqual(namesakeIds([student("a", "Ирина Лебедь")]), []);
+  assert.deepEqual(namesakeIds([]), []);
 });

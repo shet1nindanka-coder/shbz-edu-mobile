@@ -20,7 +20,6 @@ export {
   remindersToRearm,
   selectReminders,
   type LocalReminder,
-  type ParentCallFormatters,
   type ReminderFormatters,
   type ReminderLink,
   type ReminderTexts,

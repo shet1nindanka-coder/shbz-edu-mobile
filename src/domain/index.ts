@@ -17,14 +17,19 @@
 //   student-streak, student-streak-colors, progress-timeline, progress-history  streak and progress history
 //   account-validation, password-policy, password-generate, upload-validation, upload-file-name, file-access
 //   topic-import, topic-import-prompt, topic-numbers-change, teacher-topic-selection      content
-//   latex-line-items, math-line-breaks                                   math rendering
+//   latex-line-items, latex-inline, math-line-breaks                     math rendering, AI texts with formulas
+//   storable, repeat-guard, homework-repeat                              text and dates a database keeps, repeated actions
 //   notification-text, audit-text, audit-target, audit-throttle, site-settings-diff, developer-alerts,
 //   developer-panel-tabs, ai-pricing, ai-output-language, check-queue-state, exam-scores
 //   person-name, translit, stable-list, char-counter, datetime-picker-value   names, search, lists, fields
 //   student-list, login-suggest, student-row-details, teacher-focus, number-level, student-overview,
 //   student-portrait, teacher-attention, teacher-pulse, homework-edit, journal-query, journal-export, developer-stats,
 //   plan-budget                                                          teacher and developer screens
-//   whiteboard, whiteboard-select, whiteboard-text                       lesson whiteboard (ops, tools, text)
+//   whiteboard, whiteboard-select                                        lesson whiteboard (ops, tools)
+// Not re-exported here, import them by path (96 R41): lesson-call, lesson-call-view, lesson-call-link, lesson-call-demo,
+//   lesson-list, lesson-starts-at, lesson-pending-marks, lesson-pdf-name, schedule-address, plan-items-limit,
+//   ai-personal-limits, reference-answer-leak, topic-conditions, dashboard-refresh, retry-until-done, session-lifetime,
+//   site-host, stats-period.
 export * from "./account-validation";
 export * from "./ai-output-language";
 export * from "./ai-pricing";
@@ -51,7 +56,9 @@ export { homeworkAssignmentLabel, homeworkAssignmentLabelWithTopics } from "./ho
 export * from "./homework-pdf-name";
 export * from "./homework-photos";
 export * from "./homework-plan";
+export * from "./homework-repeat";
 export * from "./homework-topics";
+export * from "./latex-inline";
 export * from "./latex-line-items";
 export * from "./lesson-board-notes";
 export * from "./lesson-class-overview";
@@ -75,6 +82,7 @@ export * from "./plan-error";
 export * from "./progress-history";
 export * from "./progress-policy";
 export * from "./progress-timeline";
+export * from "./repeat-guard";
 export * from "./report-period";
 export * from "./schedule-view";
 export * from "./site-settings-diff";
@@ -86,6 +94,7 @@ export * from "./solution-check-student-view";
 export * from "./solution-photo-format";
 export * from "./stable-list";
 export * from "./statuses";
+export * from "./storable";
 export * from "./student-deadline-groups";
 export * from "./student-streak";
 export * from "./student-streak-colors";
@@ -101,7 +110,6 @@ export * from "./upload-validation";
 export * from "./week-buckets";
 export * from "./whiteboard";
 export * from "./whiteboard-select";
-export * from "./whiteboard-text";
 
 // Teacher-screen modules.
 export * from "./developer-stats";

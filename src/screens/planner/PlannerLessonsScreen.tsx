@@ -8,7 +8,7 @@ import { HandoutNotice, useHandout } from '@/components/lessons';
 import { LoadFailure, isWaitingForNetwork } from '@/components/load-failure';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { serverClockOffset } from '@/domain/server-clock';
-import { useI18n } from '@/i18n';
+import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { Hint } from '@/providers';
 import { PlannerSegments, ShellAppBar, screenTitle } from '@/screens/shell';
@@ -100,7 +100,14 @@ export function PlannerLessonsScreen() {
   const selected = theme.tablet ? (ordered.find((lesson) => lesson.id === selectedId) ?? ordered[0] ?? null) : null;
   const pressRow = theme.tablet ? (lesson: LessonListItem) => setSelectedId(lesson.id) : open;
 
-  const sectionTitle: Record<LessonSectionKey, string> = { untimed: t.untimed, today: t.today, upcoming: t.upcoming, past: t.past };
+  const pastCount = sections.find((section) => section.key === 'past')?.lessons.length ?? 0;
+  const sectionTitle: Record<LessonSectionKey, string> = {
+    untimed: t.untimed,
+    today: t.today,
+    upcoming: t.upcoming,
+    // SYNC-TODO(planner): the past lessons fold behind this line (95-sync-lessons §2.1).
+    past: format(dict.students.lessons.pastLessons, { n: pastCount }),
+  };
   const isEmpty = data !== undefined && data.lessons.length === 0;
 
   const header = (
@@ -130,10 +137,10 @@ export function PlannerLessonsScreen() {
         <Notice tone="error" text={deleteError} onDismiss={() => setDeleteError(null)} dismissLabel={m.common.actions.close} testID="lessons-delete-error" />
       ) : null}
       {/* The site's compose card hint: what «Составить» offers (one line, behind the hints preference). */}
-      {data ? (
+      {data && !isEmpty ? (
         <Hint>
           <Text variant="small" color="textMuted" testID="lessons-hint">
-            {isEmpty ? t.hintEmpty : t.hint}
+            {t.hint}
           </Text>
         </Hint>
       ) : null}
@@ -202,7 +209,15 @@ export function PlannerLessonsScreen() {
                 leftIcon="download"
                 fullWidth
                 disabled={handout.wait.waiting}
-                onPress={() => handout.open({ lessonId: selected.id, createdAt: selected.createdAt })}
+                onPress={() =>
+                  handout.open({
+                    lessonId: selected.id,
+                    kind: 'LESSON',
+                    date: selected.startsAt ?? selected.createdAt,
+                    title: selected.title,
+                    studentNames: selected.soloStudentName ? [selected.soloStudentName] : [],
+                  })
+                }
                 testID="lesson-detail-handout"
               />
               {/* Only the primary leader or the developer deletes (owner 09.12.2026). */}

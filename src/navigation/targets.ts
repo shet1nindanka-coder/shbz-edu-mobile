@@ -1,7 +1,7 @@
 /**
  * Link targets: the only thing the app navigates by is a `NavTarget`.
- * Sources: docs/spec/94-sync-contract.md §4.5 on top of docs/spec/92-sync-contract.md §4 (on top of
- * 90-addendum-2 B.6 and 00 §3.3).
+ * Sources: docs/spec/96-sync-contract.md §4.5 on top of 94-sync-contract.md §4.5 and 92-sync-contract.md §4 (on top
+ * of 90-addendum-2 B.6 and 00 §3.3).
  *
  * `resolveHrefTarget` is the one pure mapping from a stored site path to a target, shared by the (future)
  * server and the mock: `NotificationItem.target` is computed with it, so the app itself never parses site
@@ -10,17 +10,11 @@
  *
  * Pure: no React, no expo-router, no `URL` (not reliable on every runtime).
  */
-import {
-  TEACHER_SORTS,
-  type DeveloperPanelTab,
-  type NavTarget,
-  type NumberFindResult,
-  type ProgressHistoryReference,
-  type UserRole,
-} from "@/api/types";
+import type { DeveloperPanelTab, NavTarget, NumberFindResult, ProgressHistoryReference, UserRole } from "@/api/types";
 import { parseJournalSections } from "@/domain/journal-query";
 
 import { DEVELOPER_PANEL_TABS, isScreenRegisteredFor } from "./registry";
+import { callsScopeParam, statsPeriodParams, statsSearchParam, teacherSortParam } from "./routes";
 
 export type { NavTarget };
 
@@ -103,7 +97,10 @@ function staffTarget(rest: readonly string[], query: ReadonlyMap<string, string>
 
   if (section === "calls" && rest.length === 1) {
     const studentId = query.get("studentId");
-    return studentId ? { screen: "calls.list", studentId } : null;
+    if (studentId) return { screen: "calls.list", studentId };
+    // The one summary reminder leads to the whole list (95-sync-shell §2.7); a bare `/calls` stays without a target.
+    const scope = callsScopeParam(query.get("scope"));
+    return scope ? { screen: "calls.list", scope } : null;
   }
 
   if (section === "panel" && rest.length === 1) {
@@ -144,16 +141,35 @@ function staffTarget(rest: readonly string[], query: ReadonlyMap<string, string>
   return null;
 }
 
+/** `/board/{id}/pdf` — the PDF of a closed board. The board itself has no target (94 §4.5). */
+function boardTarget(rest: readonly string[]): NavTarget | null {
+  const [lessonId, page] = rest;
+  return rest.length === 2 && lessonId && page === "pdf" ? { screen: "board.pdf", lessonId } : null;
+}
+
+/** `/call/{id}` — the shared link of a lesson's video call. */
+function callTarget(rest: readonly string[]): NavTarget | null {
+  const [lessonId] = rest;
+  return rest.length === 1 && lessonId ? { screen: "lessonCall.main", lessonId } : null;
+}
+
 /**
- * `/panel/statistics?period=&sort=`: the site's `parseStatsPeriod` / `parseTeacherSort`, with the defaults
- * (week, lessons) left out so a target equals the link the app builds. `view` and `studentId` are ignored.
+ * `/panel/statistics`. On the site one page holds the figures and the students' list; here the list is a screen of its
+ * own, so a link that names a list opens it: `q` wins over `topic`, `topic` over `filter=attention`, as on the site.
+ * Otherwise the page itself, with the period and the sort but their defaults (this month, homework), so a target equals
+ * the link the app builds. The params of the old pages (`view`, `studentId`, `period=30d`) are ignored.
  */
 function statisticsTarget(query: ReadonlyMap<string, string>): NavTarget {
-  const sort = TEACHER_SORTS.find((candidate) => candidate === query.get("sort"));
+  const q = statsSearchParam(query.get("q"));
+  if (q) return { screen: "stats.students", q };
+  const topic = query.get("topic");
+  if (topic) return { screen: "stats.students", topic };
+  if (query.get("filter") === "attention") return { screen: "stats.students" };
+  const sort = teacherSortParam(query.get("sort"));
   return {
     screen: "stats.main",
-    ...(query.get("period") === "30d" ? { period: "30d" as const } : {}),
-    ...(sort && sort !== "lessons" ? { sort } : {}),
+    ...statsPeriodParams({ period: query.get("period"), from: query.get("from"), to: query.get("to") }),
+    ...(sort ? { sort } : {}),
   };
 }
 
@@ -182,10 +198,11 @@ export function targetForRole(target: NavTarget | null, role: UserRole): NavTarg
  * Maps a stored site path (`Notification.href`, a history-reference href) to a `NavTarget`.
  * Returns null when nothing may be opened.
  *
- * 1. `/developer/…` and `/teacher/…` are the same path (site rewrite); path segments are URL-decoded.
+ * 1. The first segment picks the rules: `student`, `teacher` / `developer` (the same path, a site rewrite), `board`,
+ *    `call`. Path segments are URL-decoded.
  * 2. `tab` → `parseDeveloperPanelTab`; `days` → `parseJournalDays`; `outcome` is honoured only when it
- *    equals "failed"; `section` → `parseJournalSections`; `period` only "30d", `sort` a known column but the
- *    default; `activity` only "inactive".
+ *    equals "failed"; `section` → `parseJournalSections`; `period` / `from` / `to` → `statsPeriodParams`, `sort` a
+ *    known column but the default; `activity` only "inactive"; `scope` only "all".
  * 3. A resolved screen that is not registered for `role` → null (e.g. a lesson reference for a DEVELOPER).
  * 4. Any other href → null. The app does not open unknown paths in a browser.
  */
@@ -200,6 +217,10 @@ export function resolveHrefTarget(href: string | null, role: UserRole): NavTarge
     target = studentTarget(rest);
   } else if (prefix === "teacher" || prefix === "developer") {
     target = staffTarget(rest, parsed.query, parsed.hash);
+  } else if (prefix === "board") {
+    target = boardTarget(rest);
+  } else if (prefix === "call") {
+    target = callTarget(rest);
   }
   return targetForRole(target, role);
 }

@@ -9,35 +9,27 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  collapseFinalDot,
-  describeNewcomer,
-  isIdleNewcomer,
-  buildRiskList,
   buildTeacherRows,
+  collapseFinalDot,
+  describeAccountAge,
   describeRiskReason,
   describeTrend,
-  inRange,
-  isHeldLesson,
+  isIdleNewcomer,
   isIdleTeacher,
-  parseStatsPeriod,
   parseTeacherSort,
-  RISK_LIST_LIMIT,
+  riskChipLabel,
   riskReasons,
+  riskUrgency,
   sortTeacherRows,
   statsJournalHref,
-  statsRanges,
-  summarizeHeldLessons,
-  trendOf,
   type RiskStudentInput,
-  type StatsLessonInput,
   type TeacherStatsRow
 } from "@/domain/platform-statistics";
+import { trendOf } from "@/domain/stats-period";
 import { SCHOOL_ZONE, fixedOffsetZone } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
 
 const DAY = 24 * 60 * 60_000;
-const HOUR = 60 * 60_000;
-
 /** A Moscow wall-clock instant (UTC+3, no DST); `month` is 0-based like `new Date(…)`. */
 function msk(year: number, month: number, day: number, hour = 0, minute = 0) {
   return new Date(Date.UTC(year, month, day, hour - 3, minute));
@@ -52,129 +44,34 @@ function daysAgo(days: number) {
   return new Date(NOW.getTime() - days * DAY);
 }
 
-test("parseStatsPeriod / parseTeacherSort: неизвестное — умолчание", () => {
-  assert.equal(parseStatsPeriod("30d"), "30d");
-  assert.equal(parseStatsPeriod("7d"), "week");
-  assert.equal(parseStatsPeriod(undefined), "week");
+test("parseTeacherSort: неизвестное — «Выдано ДЗ»", () => {
   assert.equal(parseTeacherSort("calls"), "calls");
-  assert.equal(parseTeacherSort(["homework"]), "lessons");
-  assert.equal(parseTeacherSort("bogus"), "lessons");
+  assert.equal(parseTeacherSort(["checked"]), "homework");
+  assert.equal(parseTeacherSort("lessons"), "homework");
+  assert.equal(parseTeacherSort(undefined), "homework");
 });
 
-test("statsRanges: неделя — с понедельника, прошлая — тот же отрезок, а не вся неделя", () => {
-  const { current, previous } = statsRanges("week", NOW);
-
-  assert.deepEqual(current.from, msk(2026, 11, 7));
-  assert.deepEqual(current.to, NOW);
-  assert.deepEqual(previous.from, msk(2026, 10, 30));
-  // Тот же четверг 14:20 неделей раньше: пятница–воскресенье прошлой недели не в сравнении.
-  assert.deepEqual(previous.to, msk(2026, 11, 3, 14, 20));
-  assert.equal(inRange(msk(2026, 11, 3, 14, 19), previous), true);
-  assert.equal(inRange(msk(2026, 11, 3, 14, 20), previous), false);
-  assert.equal(inRange(msk(2026, 11, 5), previous), false);
-  assert.equal(inRange(msk(2026, 11, 5), current), false);
+test("describeTrend: коротко — разница и прежнее значение; часы — своим форматом", () => {
+  assert.equal(describeTrend(trendOf(12, 9), ru), "+3 · было 9");
+  assert.equal(describeTrend(trendOf(4, 6), ru), "−2 · было 6");
+  assert.equal(describeTrend(trendOf(5, 5), ru), "без изменений");
+  assert.equal(describeTrend(trendOf(1, 0), en), "+1 · was 0");
+  assert.equal(describeTrend(trendOf(150, 90), ru, (minutes) => `${minutes} мин`), "+60 мин · было 90 мин");
 });
 
-test("statsRanges: [MOBILE] понедельник утром и неделя по московскому календарю в любом поясе устройства", () => {
-  // Monday 00:30 Moscow = Sunday 21:30 UTC: the week has just begun in Moscow.
-  const mondayMorning = msk(2026, 11, 7, 0, 30);
-  const { current, previous } = statsRanges("week", mondayMorning);
+test("riskUrgency и riskChipLabel: просрочка выше пропажи, метки короткие", () => {
+  const overdue = [{ kind: "overdue" as const, count: 1, oldestDeadline: daysAgo(2) }];
+  const inactive = [{ kind: "inactive" as const, since: daysAgo(20) }];
+  const context = { now: NOW, locale: "ru" as const, zone: SCHOOL_ZONE, texts: ru.progress.chips };
 
-  assert.deepEqual(current.from, msk(2026, 11, 7));
-  assert.deepEqual(previous.from, msk(2026, 10, 30));
-  assert.deepEqual(previous.to, msk(2026, 10, 30, 0, 30));
-  // Sunday 23:59 Moscow still belongs to the previous week.
-  assert.equal(inRange(msk(2026, 11, 6, 23, 59), current), false);
+  assert.ok(riskUrgency(overdue, NOW) > riskUrgency(inactive, NOW));
+  assert.ok(riskUrgency([...overdue, ...inactive], NOW) > riskUrgency(overdue, NOW));
+  assert.equal(riskChipLabel(overdue[0], context), "просрочено 1 ДЗ");
+  assert.equal(riskChipLabel(inactive[0], context), "не занимается 20 дней");
+  assert.equal(riskChipLabel({ kind: "inactive", since: null }, context), "давно не занимается");
+  assert.equal(riskChipLabel({ kind: "notSolved", red: 4, marked: 5 }, context), "много «не решено»");
+  assert.equal(riskChipLabel({ kind: "neverStarted", createdAt: daysAgo(20) }, context), "ещё не начинал");
 });
-
-test("statsRanges: 30 дней — к 30 дням до них, без зазора и наложения", () => {
-  const { current, previous } = statsRanges("30d", NOW);
-
-  assert.equal(current.to.getTime() - current.from.getTime(), 30 * DAY);
-  assert.equal(previous.to.getTime(), current.from.getTime());
-  assert.equal(previous.to.getTime() - previous.from.getTime(), 30 * DAY);
-});
-
-test("trendOf и describeTrend: разница числом и прежнее значение, без стрелки без числа", () => {
-  assert.deepEqual(trendOf(12, 9), { current: 12, previous: 9, delta: 3, direction: "up" });
-  assert.equal(describeTrend(trendOf(12, 9), "week", ru), "+3 к прошлой неделе (было 9)");
-  assert.equal(describeTrend(trendOf(4, 6), "30d", ru), "−2 к прошлым 30 дням (было 6)");
-  assert.equal(describeTrend(trendOf(5, 5), "week", ru), "как на прошлой неделе");
-  assert.equal(describeTrend(trendOf(1, 0), "week", en), "+1 vs last week (was 0)");
-});
-
-function lesson(overrides: Partial<StatsLessonInput> = {}): StatsLessonInput {
-  return {
-    teacherId: "t1",
-    coTeacherIds: [],
-    isOpen: false,
-    startsAt: new Date(NOW.getTime() - DAY),
-    durationMinutes: 60,
-    status: "PLANNED",
-    finishedAt: null,
-    participants: 1,
-    ...overrides
-  };
-}
-
-test("isHeldLesson: по расписанию, только с учениками, в своём отрезке", () => {
-  const { current } = statsRanges("week", NOW);
-  const now = NOW.getTime();
-
-  // Время вышло, а метки FINISHED в базе нет — всё равно проведено.
-  assert.equal(isHeldLesson(lesson(), current, now), true);
-  // Идёт сейчас — ещё не проведено.
-  assert.equal(isHeldLesson(lesson({ startsAt: new Date(now - 10 * 60_000) }), current, now), false);
-  // Завершено досрочно.
-  assert.equal(
-    isHeldLesson(lesson({ startsAt: new Date(now - 20 * 60_000), finishedAt: new Date(now - 5 * 60_000) }), current, now),
-    true
-  );
-  // Открытое занятие, на которое никто не записался.
-  assert.equal(isHeldLesson(lesson({ isOpen: true, participants: 0 }), current, now), false);
-  // Старый урок без времени — по моменту завершения.
-  assert.equal(isHeldLesson(lesson({ startsAt: null, status: "FINISHED", finishedAt: new Date(now - HOUR) }), current, now), true);
-  // Прошлая неделя — не в текущем отрезке.
-  assert.equal(isHeldLesson(lesson({ startsAt: daysAgo(8) }), current, now), false);
-});
-
-test("summarizeHeldLessons: прошлый отрезок, открытые, зачёт каждому ведущему, занятия без учителя", () => {
-  const ranges = statsRanges("week", NOW);
-  const summary = summarizeHeldLessons(
-    [
-      lesson(),
-      lesson({ isOpen: true, participants: 3, coTeacherIds: ["t2", "t1"] }),
-      lesson({ teacherId: "dev" }),
-      lesson({ teacherId: null, isOpen: true }),
-      lesson({ startsAt: daysAgo(8) }),
-      lesson({ startsAt: new Date(NOW.getTime() + DAY) })
-    ],
-    ranges,
-    new Set(["t1", "t2"]),
-    NOW.getTime()
-  );
-
-  assert.equal(summary.current, 4);
-  assert.equal(summary.previous, 1);
-  assert.equal(summary.currentOpen, 2);
-  assert.equal(summary.byLeader.get("t1"), 2);
-  assert.equal(summary.byLeader.get("t2"), 1);
-  assert.equal(summary.withoutTeacher, 2);
-});
-
-function teacherRow(overrides: Partial<TeacherStatsRow>): TeacherStatsRow {
-  return {
-    id: "t",
-    name: "Учитель",
-    lessonsHeld: 0,
-    homeworkIssued: 0,
-    homeworkChecked: 0,
-    calls: 0,
-    students: 0,
-    lastActiveAt: null,
-    ...overrides
-  };
-}
 
 test("buildTeacherRows: ученики без повторов, последнее действие — самое позднее из источников", () => {
   const rows = buildTeacherRows({
@@ -182,7 +79,6 @@ test("buildTeacherRows: ученики без повторов, последне
       { id: "t1", name: "Анна" },
       { id: "t2", name: "Борис" }
     ],
-    lessonsHeld: new Map([["t1", 3]]),
     homeworkIssued: new Map([["t2", 2]]),
     homeworkChecked: new Map([["t2", 1]]),
     calls: new Map([["t1", 4]]),
@@ -203,7 +99,6 @@ test("buildTeacherRows: ученики без повторов, последне
   assert.deepEqual(rows[0], {
     id: "t1",
     name: "Анна",
-    lessonsHeld: 3,
     homeworkIssued: 0,
     homeworkChecked: 0,
     calls: 4,
@@ -214,15 +109,28 @@ test("buildTeacherRows: ученики без повторов, последне
   assert.equal(rows[1].lastActiveAt, null);
 });
 
-test("sortTeacherRows: по выбранному числу, при равенстве — по занятиям и имени; без действий — в конце", () => {
+function teacherRow(overrides: Partial<TeacherStatsRow>): TeacherStatsRow {
+  return {
+    id: "t",
+    name: "Учитель",
+    homeworkIssued: 0,
+    homeworkChecked: 0,
+    calls: 0,
+    students: 0,
+    lastActiveAt: null,
+    ...overrides
+  };
+}
+
+test("sortTeacherRows: по выбранному числу, при равенстве — по всей работе и имени; без действий — в конце", () => {
   const rows = [
-    teacherRow({ id: "a", name: "Вера", lessonsHeld: 1, homeworkIssued: 5 }),
-    teacherRow({ id: "b", name: "Анна", lessonsHeld: 4, homeworkIssued: 5, lastActiveAt: daysAgo(2) }),
-    teacherRow({ id: "c", name: "Борис", lessonsHeld: 4, lastActiveAt: daysAgo(1) })
+    teacherRow({ id: "a", name: "Вера", homeworkIssued: 5, calls: 1 }),
+    teacherRow({ id: "b", name: "Анна", homeworkIssued: 5, calls: 3, lastActiveAt: daysAgo(2) }),
+    teacherRow({ id: "c", name: "Борис", homeworkChecked: 4, lastActiveAt: daysAgo(1) })
   ];
 
-  assert.deepEqual(sortTeacherRows(rows, "lessons").map((row) => row.id), ["b", "c", "a"]);
   assert.deepEqual(sortTeacherRows(rows, "homework").map((row) => row.id), ["b", "a", "c"]);
+  assert.deepEqual(sortTeacherRows(rows, "checked").map((row) => row.id), ["c", "b", "a"]);
   assert.deepEqual(sortTeacherRows(rows, "active").map((row) => row.id), ["c", "b", "a"]);
   assert.equal(isIdleTeacher(rows[2]), false);
   assert.equal(isIdleTeacher(teacherRow({ students: 7, lastActiveAt: daysAgo(0) })), true);
@@ -242,7 +150,7 @@ function student(overrides: Partial<RiskStudentInput>): RiskStudentInput {
 }
 
 test("riskReasons: пороги просрочки, «не решено», пропажи и «ещё не начинали»", () => {
-  // Занимается, ДЗ сдаёт — не в риске.
+  // Занимается, ДЗ сдаёт — повода нет.
   assert.deepEqual(riskReasons(student({}), NOW), []);
   // Две «не решено» — мало; три из шести — уже половина.
   assert.deepEqual(riskReasons(student({ recentRed: 2, recentMarked: 2 }), NOW), []);
@@ -263,43 +171,8 @@ test("riskReasons: пороги просрочки, «не решено», пр�
   assert.deepEqual(riskReasons(student({ overdueDeadlines: [daysAgo(2), daysAgo(9)] }), NOW), [
     { kind: "overdue", count: 2, oldestDeadline: daysAgo(9) }
   ]);
-});
-
-test("buildRiskList: сначала просрочка, потом «не решено», потом пропажа; «ушедшие» — только числом", () => {
-  const list = buildRiskList(
-    [
-      student({ id: "inactive", name: "Пропал", lastActiveAt: daysAgo(20) }),
-      student({ id: "red", name: "Не решает", recentRed: 5, recentMarked: 6 }),
-      student({ id: "overdue", name: "Просрочил", overdueDeadlines: [daysAgo(1)] }),
-      student({ id: "both", name: "Всё сразу", overdueDeadlines: [daysAgo(1)], lastActiveAt: daysAgo(16) }),
-      student({ id: "gone", name: "Ушёл", lastActiveAt: null }),
-      student({ id: "fine", name: "Занимается" })
-    ],
-    NOW
-  );
-
-  assert.deepEqual(
-    list.rows.map((row) => row.id),
-    ["both", "overdue", "red", "inactive"]
-  );
-  assert.deepEqual(
-    list.rows.map((row) => row.level),
-    ["danger", "danger", "warn", "warn"]
-  );
-  assert.equal(list.total, 4);
-  assert.equal(list.gone, 1);
-});
-
-test("buildRiskList: не больше лимита, total — все в риске", () => {
-  const many = Array.from({ length: RISK_LIST_LIMIT + 5 }, (_, index) =>
-    student({ id: `s${index}`, name: `Ученик ${index}`, lastActiveAt: daysAgo(15 + index) })
-  );
-  const list = buildRiskList(many, NOW);
-
-  assert.equal(list.rows.length, RISK_LIST_LIMIT);
-  assert.equal(list.total, RISK_LIST_LIMIT + 5);
-  // Дольше без активности — выше.
-  assert.equal(list.rows[0].id, `s${RISK_LIST_LIMIT + 4}`);
+  assert.equal(isIdleNewcomer(student({ lastActiveAt: null, createdAt: daysAgo(13) }), NOW), true);
+  assert.equal(isIdleNewcomer(student({ lastActiveAt: null, createdAt: daysAgo(15) }), NOW), false);
 });
 
 test("describeRiskReason: причины словами с датой последней активности", () => {
@@ -345,62 +218,20 @@ test("describeRiskReason: [MOBILE] дни и дата — в поясе чита
   );
 });
 
-test("buildRiskList: новички без активности — отдельной группой, не в риске (QA 10.12.2026)", () => {
-  const list = buildRiskList(
-    [
-      student({ id: "new2", name: "Борис", lastActiveAt: null, createdAt: daysAgo(2) }),
-      student({ id: "new5", name: "Анна", lastActiveAt: null, createdAt: daysAgo(5) }),
-      student({ id: "old", name: "Не начал", lastActiveAt: null, createdAt: daysAgo(20) }),
-      // Новичок с просрочкой — уже в риске, не в группе новичков.
-      student({ id: "newOverdue", name: "Просрочил", lastActiveAt: null, createdAt: daysAgo(3), overdueDeadlines: [daysAgo(1)] }),
-      student({ id: "active", name: "Занимается", createdAt: daysAgo(3) })
-    ],
-    NOW
-  );
-
-  assert.deepEqual(list.rows.map((row) => row.id), ["newOverdue", "old"]);
-  assert.deepEqual(list.newcomers.map((row) => row.id), ["new5", "new2"]);
-  assert.equal(list.newcomersTotal, 2);
-  assert.equal(isIdleNewcomer(student({ lastActiveAt: null, createdAt: daysAgo(13) }), NOW), true);
-  assert.equal(isIdleNewcomer(student({ lastActiveAt: null, createdAt: daysAgo(15) }), NOW), false);
-});
-
-test("describeNewcomer и collapseFinalDot", () => {
+test("describeAccountAge и collapseFinalDot", () => {
   const context = { now: NOW, locale: "ru" as const, zone: SCHOOL_ZONE, texts: ru.risk.reasons };
 
-  assert.equal(describeNewcomer({ id: "a", name: "А", createdAt: NOW }, context), "аккаунт создан сегодня");
-  assert.equal(describeNewcomer({ id: "a", name: "А", createdAt: daysAgo(3) }, context), "аккаунт создан 3 дня назад");
-  assert.equal(
-    describeNewcomer({ id: "a", name: "A", createdAt: daysAgo(1) }, { ...context, locale: "en" as const, texts: en.risk.reasons }),
-    "account created 1 day ago"
-  );
+  assert.equal(describeAccountAge(NOW, context), "аккаунт создан сегодня");
+  assert.equal(describeAccountAge(daysAgo(3), context), "аккаунт создан 3 дня назад");
+  assert.equal(describeAccountAge(daysAgo(1), { ...context, locale: "en" as const, texts: en.risk.reasons }), "account created 1 day ago");
   assert.equal(collapseFinalDot("с 30 днями до них: вс, 11 окт. — вт, 10 нояб.."), "с 30 днями до них: вс, 11 окт. — вт, 10 нояб.");
   assert.equal(collapseFinalDot("до 10 ноября."), "до 10 ноября.");
+  assert.equal(collapseFinalDot("1–30 нояб.. Сравниваем: 2–31 окт.."), "1–30 нояб. Сравниваем: 2–31 окт.");
+  assert.equal(collapseFinalDot("и так далее..."), "и так далее...");
 });
 
-test("summarizeHeldLessons: идущие сейчас занятия и их ведущие (QA 10.12.2026)", () => {
-  const ranges = statsRanges("week", NOW);
-  const summary = summarizeHeldLessons(
-    [
-      lesson({ id: "live-1", startsAt: new Date(NOW.getTime() - 10 * 60_000), durationMinutes: 60, coTeacherIds: ["t2"] }),
-      // Завершено досрочно — уже не идёт.
-      lesson({ startsAt: new Date(NOW.getTime() - 10 * 60_000), durationMinutes: 60, finishedAt: new Date(NOW.getTime() - 60_000) }),
-      // Без учеников «идущим» не считается.
-      lesson({ startsAt: new Date(NOW.getTime() - 10 * 60_000), durationMinutes: 60, participants: 0, teacherId: "t3" })
-    ],
-    ranges,
-    new Set(["t1", "t2", "t3"]),
-    NOW.getTime()
-  );
-
-  assert.equal(summary.live, 1);
-  assert.deepEqual([...summary.liveLeaders].sort(), ["t1", "t2"]);
-  assert.deepEqual(summary.liveLessonIds, ["live-1"]);
-});
-
-test("statsJournalHref: журнал за тот же период, что и статистика", () => {
-  assert.equal(statsJournalHref("week", { actor: "t1" }), "/developer/panel/journal?actor=t1");
-  assert.equal(statsJournalHref("30d", { actor: "t1" }), "/developer/panel/journal?actor=t1&days=30");
-  assert.equal(statsJournalHref("30d", { section: "ai" }), "/developer/panel/journal?section=ai&days=30");
-  assert.equal(statsJournalHref("week"), "/developer/panel/journal");
+test("statsJournalHref: журнал за дни периода; 7 дней — значение журнала по умолчанию", () => {
+  assert.equal(statsJournalHref(7, { actor: "t1" }), "/developer/panel/journal?actor=t1");
+  assert.equal(statsJournalHref(21, { actor: "t1" }), "/developer/panel/journal?actor=t1&days=21");
+  assert.equal(statsJournalHref(30, { section: "ai" }), "/developer/panel/journal?section=ai&days=30");
 });

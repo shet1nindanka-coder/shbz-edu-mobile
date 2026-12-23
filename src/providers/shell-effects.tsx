@@ -1,11 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo } from 'react';
+import { useSegments } from 'expo-router';
+import { useEffect, useMemo, useRef } from 'react';
 
-import { qk, useApi } from '@/api';
+import { qk, useApi, type UserRole } from '@/api';
 import { formatInZone } from '@/domain/dates';
 import { homeworkAssignmentLabel } from '@/domain/homework-label';
+import { STUDENT_LIST_MAX } from '@/domain/student-list';
 import { useI18n } from '@/i18n';
-import { plural } from '@/lib/i18n/format';
+// By path, not from the barrel: `@/navigation` reads the session of this folder.
+import { navigateTo } from '@/navigation/navigate';
+import { linkAfterSignIn } from '@/navigation/pending-link';
+import { sessionBottomRoute } from '@/navigation/root-stack';
 import {
   localNotifications,
   planHomeworkReminders,
@@ -24,14 +29,44 @@ import { useSession } from './session-provider';
 const REMINDER_REPLAN_MS = 15 * 60 * 1000;
 
 /**
+ * Everybody, in the largest portion: the list comes the most urgent first, and those whose call becomes due in
+ * the coming days stand after the ones that are due already (95-sync-shell §2.7).
+ */
+const DUE_CALLS = { scope: 'all', show: STUDENT_LIST_MAX } as const;
+
+/**
  * Background work of the shell while a user is signed in (00 §3.2 "Background calls"): the realtime
- * bridge and the local reminders. Renders nothing.
+ * bridge, the local reminders and what opens after a sign-in. Renders nothing.
  */
 export function ShellEffects() {
-  const { status, user } = useSession();
+  const { status, user, restored } = useSession();
   const role = status === 'signedIn' ? (user?.role ?? null) : null;
-  useRealtimeBridge(role);
-  return role === null ? null : <ReminderSync />;
+  useRealtimeBridge(role, role === null ? null : (user?.id ?? null));
+  if (role === null) return null;
+  return (
+    <>
+      <ReminderSync />
+      {restored ? null : <SignInLanding role={role} />}
+    </>
+  );
+}
+
+/**
+ * Opens what the person who has just signed in came for: the call whose link he followed, else the settings when his
+ * password is easy to guess, else nothing (95-sync-shell §2.3). It waits for the role's home, so «back» leads there,
+ * and runs once per sign-in: it is mounted by the sign-in and leaves with the session.
+ */
+function SignInLanding({ role }: { role: UserRole }) {
+  const { passwordWeak } = useSession();
+  const homeShown = (useSegments() as string[])[0] === sessionBottomRoute(role);
+  const done = useRef(false);
+  useEffect(() => {
+    if (!homeShown || done.current) return;
+    done.current = true;
+    const link = linkAfterSignIn({ passwordWeak });
+    if (link) navigateTo(link, role);
+  }, [homeShown, passwordWeak, role]);
+  return null;
 }
 
 /**
@@ -66,8 +101,8 @@ function ReminderSync() {
     refetchInterval: REMINDER_REPLAN_MS,
   });
   const calls = useQuery({
-    queryKey: qk('calls', 'getParentCallsOverview', {}),
-    queryFn: () => api.calls.getParentCallsOverview({}),
+    queryKey: qk('calls', 'getParentCallsOverview', DUE_CALLS),
+    queryFn: () => api.calls.getParentCallsOverview(DUE_CALLS),
     enabled: wantCalls,
     refetchInterval: REMINDER_REPLAN_MS,
   });
@@ -79,9 +114,8 @@ function ReminderSync() {
       lessonSoonTitle: m.shell.reminders.lessonSoonTitle,
       lessonStartTitle: m.shell.reminders.lessonStartTitle,
       lessonBody: m.shell.reminders.lessonBody,
-      parentCallTitle: dict.notifications.parentCall.titleDue,
-      parentCallBody: dict.notifications.parentCall.bodyReached,
-      parentCallBodyNoCalls: dict.notifications.parentCall.bodyNoCalls,
+      parentCallTitleForms: dict.notifications.parentCall.summaryTitleForms,
+      parentCallBody: dict.notifications.parentCall.summaryDue,
     }),
     [dict, m],
   );
@@ -111,10 +145,7 @@ function ReminderSync() {
           dateTime: (iso) => formatInZone(iso, 'dayMonthTime', locale, zone) ?? '',
         }),
         ...planLessonReminders(lessonData, now, texts),
-        ...planParentCallReminders(callsData, now, texts, {
-          // «31 день назад»: the plural form of the site's template, never a bare number.
-          daysAgo: (days) => plural(locale, days, dict.notifications.parentCall.daysAgoForms),
-        }),
+        ...planParentCallReminders(callsData, now, texts, locale),
       ];
       // A category that is wanted but whose query has not answered yet (cold start without a connection,
       // a failed first load) keeps what is already scheduled: "no data yet" is not "nothing to remind of".

@@ -8,7 +8,8 @@ import { HomeworkNumberStatus } from "@/domain/enums";
 import {
   homeworkAttentionRank,
   isAttentionHomeworkCompleted,
-  sortHomeworksByAttention
+  sortHomeworksByAttention,
+  sortHomeworksForStudent
 } from "@/domain/homework-attention";
 
 const NOW = Date.parse("2026-08-20T12:00:00+03:00");
@@ -108,4 +109,29 @@ test("sortHomeworksByAttention: не мутирует входной масси�
   sortHomeworksByAttention(list, NOW);
 
   assert.deepEqual(list, copy);
+});
+
+test("sortHomeworksForStudent: сначала ближайший срок впереди, потом без срока, просроченные — свежие раньше старых", () => {
+  const at = (hours: number | null) => ({ deadlineAt: hours === null ? null : new Date(NOW + hours * HOUR).toISOString() });
+  const [soon, later, none, missedNew, missedOld] = [48, 200, null, -24, -2000].map(at);
+  const input = [missedOld, none, later, missedNew, soon];
+
+  assert.deepEqual(sortHomeworksForStudent(input, NOW), [soon, later, none, missedNew, missedOld]);
+  // Исходный список общий с кэшем: его порядок не меняется.
+  assert.deepEqual(input, [missedOld, none, later, missedNew, soon]);
+});
+
+test("sortHomeworksForStudent: четыре старых просроченных не вытесняют с главной ДЗ, которое сдавать послезавтра", () => {
+  const overdue = [-90, -80, -60, -50, -2].map((days) => ({ id: `overdue${days}`, deadlineAt: new Date(NOW + days * 24 * HOUR) }));
+  const current = { id: "current", deadlineAt: new Date(NOW + 48 * HOUR) };
+  const onHome = sortHomeworksForStudent([...overdue, current], NOW).slice(0, 4);
+
+  assert.deepEqual(onHome.map((homework) => homework.id), ["current", "overdue-2", "overdue-50", "overdue-60"]);
+});
+
+test("sortHomeworksForStudent: срок ровно сейчас ещё не прошёл", () => {
+  const now = { deadlineAt: new Date(NOW) };
+  const later = { deadlineAt: new Date(NOW + HOUR) };
+
+  assert.deepEqual(sortHomeworksForStudent([later, now], NOW), [now, later]);
 });

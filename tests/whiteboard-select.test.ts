@@ -63,7 +63,7 @@ test("перенос и масштаб группы меняют данные т
   assert.equal(scaled.width, 4);
   assert.ok(parseStrokeData(scaled));
 
-  const text = { x: 10, y: 10, text: "ответ", color: "#000000", size: 22 };
+  const text = { x: 10, y: 10, text: "ответ", color: "#000000", size: 22, card: true as const };
   const bigger = scaleItemData({ kind: "TEXT", data: text }, 0, 0, 2) as typeof text;
   assert.deepEqual(bigger, { ...text, x: 20, y: 20, size: 44 });
   assert.ok(parseTextData(bigger));

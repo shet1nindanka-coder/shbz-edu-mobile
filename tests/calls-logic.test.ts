@@ -40,6 +40,7 @@ function student(patch: Partial<ParentCallStudentOverview> = {}): ParentCallStud
   return {
     studentId: "usr_1",
     studentName: "Кирилл Орлов",
+    studentLogin: "kirill@example.com",
     reminder: { state: "ok", daysSinceAnchor: 0, daysUntilDue: 30, hasReachedCall: true },
     studentCreatedAt: "2026-08-01T09:00:00.000Z",
     lastReachedAt: null,

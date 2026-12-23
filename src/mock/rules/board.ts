@@ -20,8 +20,9 @@
  *   the server forgets the connection and the presence, the state is `refused` `serviceUnavailable`, and the
  *   handshake is retried after the same flat 5 s until the device is back.
  * - No access or a phase other than `open` at the handshake, a lost access at the minute re-check, `closesAt`, the
- *   lesson deleted (`forget`), the board pruned, the dataset replaced (`dispose`): the event `{ type: "closed" }`,
- *   then the state `closed`, and the stream ends for good (no retry, nothing after it).
+ *   lesson deleted (`forget`), the board pruned, the dataset replaced (`dispose`): the event `{ type: "closed", reason }`
+ *   (`noAccess` — the access; `cancelled` — the deleted lesson; `expired` — the rest), then the state `closed`, and the
+ *   stream ends for good (no retry, nothing after it).
  * - Unsubscribing stops every callback at once (even ones already queued) and leaves the presence list (a
  *   `presence` event to the others).
  */
@@ -30,8 +31,13 @@ import type {
   BoardImageFile,
   BoardStreamEvent,
   BoardView,
+  DownloadedFile,
+  FileUpload,
+  IsoDateTime,
   Lesson,
   RealtimeConnectionState,
+  WhiteboardBox,
+  WhiteboardCloseReason,
   WhiteboardConditionGroup,
   WhiteboardEvent,
   WhiteboardImageData,
@@ -55,6 +61,7 @@ import {
   parseItemData,
   parseLiveChunk,
   parseWhiteboardOps,
+  whiteboardPageLimit,
   whiteboardPhase,
   whiteboardWindow,
 } from "@/domain/whiteboard";
@@ -67,6 +74,7 @@ import type { MockBoard, MockBoardItem, MockUser } from "../store/schema";
 import { createBoardScript, type BoardScriptHost } from "./board-script";
 import type { MockCore } from "./core";
 import type { MockFiles } from "./files";
+import type { MockNotifications } from "./notifications";
 import type { MockQueries } from "./queries";
 import type { MockLimiter } from "./rate-limit";
 
@@ -105,7 +113,30 @@ export type BoardImageInput = {
   /** The picked file on this device (`PhotoUpload.uri`); the device layer keeps the bytes. */
   uri: string;
   mime: "image/png" | "image/jpeg";
+  /** Size of the file (the volume budget of the board). */
+  bytes: number;
 };
+
+/**
+ * What the device layer needs to draw a framed area of the board («Сдать решение», 95-sync-whiteboard A1.5): the real
+ * server draws the picture itself, so the screen never makes one. Layers as on the sheet — white, the grid, pictures,
+ * texts, lines — each in the order of `createdAt`.
+ */
+export type MockBoardRegionRequest = {
+  /** Size of the picture and its scale to world units (×2 at most, the long side ≤ 1600). */
+  width: number;
+  height: number;
+  scale: number;
+  /** The frame, world units. */
+  box: WhiteboardBox;
+  images: { uri: string; x: number; y: number; w: number; h: number }[];
+  /** A card is a white rounded box; its formulas are written as their LaTeX source ([MOBILE]: no KaTeX off screen). */
+  texts: { text: string; x: number; y: number; w: number; size: number; color: string; card: boolean }[];
+  strokes: { d: string; color: string; width: number; opacity: number }[];
+};
+
+/** The device hook behind `snapshotRegion`: a local PNG of the area, null when it could not be drawn. */
+export type RenderBoardRegion = (request: MockBoardRegionRequest) => Promise<{ uri: string; size: number } | null>;
 
 export interface MockBoards {
   /**
@@ -124,10 +155,32 @@ export interface MockBoards {
   /** Everyone on the lesson's board now, in join order (the scripted participant included). */
   members(lessonId: string): WhiteboardMember[];
   /**
-   * The lesson is gone (`ctx.cascade.deleteLesson`): deletes its board rows, publishes `{ type: "closed" }` and
-   * ends its streams (the site's `forgetWhiteboardLesson`).
+   * The lesson has changed under its board (the site's `forgetWhiteboardLesson`):
+   * - `"cancelled"` — it is gone (`ctx.cascade.deleteLesson`): deletes the board's rows, publishes `{ type: "closed" }`
+   *   with that reason and ends the streams;
+   * - `"moved"` — it got another time (`planner.scheduleLesson`, after the write): the rows stay, every stream hears
+   *   `{ type: "moved" }` and is checked against the new window (95-sync-whiteboard §3.5.3).
    */
-  forget(lessonId: string): void;
+  forget(lessonId: string, change: "cancelled" | "moved"): void;
+  /**
+   * The people of the lesson have changed (leaders set, taken or released, a sign-up cancelled): access and phase of
+   * every stream are checked at once, not within a minute.
+   */
+  recheck(lessonId: string): void;
+  /**
+   * What the frame of «Сдать» holds: the visible items of the page that meet it, plus every text of the page (its real
+   * size is not known); `"empty"` when nothing meets it.
+   */
+  region(lessonId: string, page: number, box: WhiteboardBox): WhiteboardItem[] | "empty";
+  /** The picture of that area, drawn by the device hook `renderBoardRegion`; null when it could not be drawn. */
+  snapshotRegion(lessonId: string, page: number, box: WhiteboardBox): Promise<FileUpload | null>;
+  /**
+   * Until when the PDF of the lesson's closed board is kept; null when there is none or it has expired. The fact only:
+   * whether the viewer may download it is the caller's question.
+   */
+  pdfUntil(lessonId: string): IsoDateTime | null;
+  /** `GET /board/{lessonId}/pdf` — the PDF of a closed board, in any phase; `404 lessonNotFound` without access or PDF. */
+  downloadPdf(user: MockUser, lessonId: string): Promise<DownloadedFile>;
   /**
    * The site's `pruneExpiredWhiteboards` [MOBILE addition to the interface of §3.6.5]: deletes every board (with
    * its items) whose lesson is gone, has no start, or whose phase is not `open` any more, and closes their
@@ -177,6 +230,15 @@ export type MockBoardDeps = {
   title: (lesson: Lesson) => string;
   /** Turns a bundled sample into a local file URI (the client's `materializeDocument` hook). */
   materializeImage: (sample: MockFileSample, mimeType: "image/png" | "image/jpeg", fileName: string) => Promise<string>;
+  /** `whiteboardPdf` — the students of a board whose PDF was saved. */
+  notify: Pick<MockNotifications, "whiteboardPdf">;
+  /**
+   * Being on the board counts as being at the lesson (`ctx.lessons.notePresence`, 96 R12): after each successful call of
+   * a student, at his stream's handshake and every 20 s. Never for the scripted participant.
+   */
+  notePresence: (userId: string, lessonId: string) => void;
+  /** Draws a framed area for `snapshotRegion`; absent without a device layer (tests): a bundled sample stands in. */
+  renderRegion?: RenderBoardRegion;
 };
 
 type StreamStatus = "connecting" | "open" | "refused" | "closed";
@@ -408,9 +470,9 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
   };
 
   /** The server ends a stream: `closed` (event, then state), then nothing more. */
-  const finish = (stream: Stream): void => {
+  const finish = (stream: Stream, reason: WhiteboardCloseReason): void => {
     if (stream.ended) return;
-    send(stream, { type: "closed" });
+    send(stream, { type: "closed", reason });
     setState(stream, { status: "closed" });
     stream.ended = true;
     stream.status = "closed";
@@ -418,11 +480,11 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
   };
 
   /** Closes every stream of a lesson: all get `closed` first, so none sees the others leave. */
-  const closeLesson = (lessonId: string): void => {
+  const closeLesson = (lessonId: string, reason: WhiteboardCloseReason): void => {
     const list = [...(streams.get(lessonId) ?? [])];
     for (const stream of list) {
       if (stream.ended) continue;
-      send(stream, { type: "closed" });
+      send(stream, { type: "closed", reason });
       setState(stream, { status: "closed" });
       stream.ended = true;
       stream.status = "closed";
@@ -475,7 +537,8 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     // A refused connect also consumes a hit of the connect limit, as the site's route does.
     if (!deps.limits.check(CONNECT_SCOPE, user.id).allowed) return refuse(stream, "rateLimited", true);
     const found = access(user, lessonId);
-    if (!found || found.phase !== "open") return finish(stream);
+    // SYNC-TODO(board): an upcoming or unscheduled board answers `moved`, then the state `closed` (95-sync-whiteboard §3.5.3).
+    if (!found || found.phase !== "open") return finish(stream, found ? "expired" : "noAccess");
     const taken = stream.clientId ? presence.get(lessonId)?.get(stream.clientId) : undefined;
     if (taken && taken.userId !== user.id) return refuse(stream, "serviceUnavailable", false);
     const release = acquireConnection(user.id);
@@ -491,12 +554,12 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
 
     // The stream ends by itself past `closesAt` (the window at connect time, as on the site) …
     const closesAt = whiteboardWindow(found.lesson)?.closesAt.getTime() ?? core.now();
-    after(stream, Math.max(0, closesAt - core.now()), () => finish(stream));
+    after(stream, Math.max(0, closesAt - core.now()), () => finish(stream, "expired"));
     // … and when the access or the phase is lost (a student removed, a co-leader left, the lesson moved).
     const recheck = () => {
       const viewer = store.users.get(user.id);
       const now = viewer ? access(viewer, lessonId) : null;
-      if (!now || now.phase !== "open") return finish(stream);
+      if (!now || now.phase !== "open") return finish(stream, now ? "expired" : "noAccess");
       after(stream, WHITEBOARD_RECHECK_MS, recheck);
     };
     after(stream, WHITEBOARD_RECHECK_MS, recheck);
@@ -587,6 +650,7 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
                 sample: null,
                 localUri: null,
                 imageMime: null,
+                imageBytes: 0,
               });
               upserts.set(row.id, toItem(row));
             }
@@ -708,6 +772,7 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
       sample: null,
       localUri: input.uri,
       imageMime: input.mime,
+      imageBytes: input.bytes,
     });
     const item = toItem(row);
     publish(lessonId, { type: "items", clientId: parseBoardClientId(input.clientId), actorId: user.id, items: [item], removed: [] });
@@ -773,9 +838,22 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     },
     publish,
     members: membersOf,
-    forget(lessonId) {
+    forget(lessonId, change) {
+      // SYNC-TODO(board): "moved" — the event, then the check of every stream against the new window (95-sync-whiteboard
+      // §3.5.3). Until then a stream learns about the new time at its minute re-check, as before.
+      if (change === "moved") return;
       deleteBoard(store, lessonId);
-      closeLesson(lessonId);
+      closeLesson(lessonId, "cancelled");
+    },
+    // SYNC-TODO(board): the check of every stream, now (95-sync-whiteboard §3.5.3); so far within a minute.
+    recheck: () => undefined,
+    // SYNC-TODO(board): «Сдать решение» — the items of the frame and their picture (95-sync-whiteboard A1.5).
+    region: () => "empty",
+    snapshotRegion: async () => null,
+    // SYNC-TODO(board): `store.boardPdfs`, filled when a board closes (95-sync-whiteboard §3.5.4, 96 R27).
+    pdfUntil: () => null,
+    async downloadPdf() {
+      throw errors.notImplemented("board.downloadPdf");
     },
     prune() {
       const now = core.now();
@@ -787,11 +865,11 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
       store.transaction(() => {
         for (const board of expired) deleteBoard(store, board.lessonId);
       });
-      for (const board of expired) closeLesson(board.lessonId);
+      for (const board of expired) closeLesson(board.lessonId, store.lessons.has(board.lessonId) ? "expired" : "cancelled");
       return expired.length;
     },
     dispose() {
-      for (const lessonId of [...streams.keys()]) closeLesson(lessonId);
+      for (const lessonId of [...streams.keys()]) closeLesson(lessonId, "expired");
       script.stopAll();
       presence.clear();
       connectionCounts.clear();
@@ -814,6 +892,12 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
         closesAt: window ? window.closesAt.toISOString() : null,
         snapshot,
         conditions: open && role === "leader" ? conditions(lesson.id) : null,
+        // SYNC-TODO(board): `applyOps` does not hold the limit yet, and a student's `submitWindow` (95-sync-whiteboard C2, A1.3).
+        pageLimit: Math.max(
+          store.boards.get(lesson.id)?.pageCount ?? 1,
+          whiteboardPageLimit({ isOpen: lesson.isOpen, capacity: lesson.capacity, participantCount: store.participants.by("lessonId", lesson.id).length }),
+        ),
+        submitWindow: null,
       };
     },
     applyOps,

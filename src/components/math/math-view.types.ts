@@ -13,8 +13,8 @@ export type MathViewProps = {
   /** Read by screen readers instead of the typeset formula: the raw TeX / text. */
   accessibilityLabel: string;
   /**
-   * CSS variables over the theme's (`--mc-text`, `--mc-font-size`, `--mc-line-height`, …): a board text
-   * brings its own colour, size and the white sheet's danger colours.
+   * CSS variables over the theme's (`--mc-text`, `--mc-font-size`, `--mc-line-height`, …): a board card
+   * brings its own size and the white sheet's colours, an AI text the size and colour of its variant.
    */
   vars?: Readonly<Record<string, string>>;
   testID?: string;

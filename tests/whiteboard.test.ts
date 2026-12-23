@@ -9,12 +9,14 @@ import {
   canEditWhiteboardItem,
   fitImageSize,
   fitView,
+  inspectWhiteboardImage,
   isWhiteboardItemId,
   itemBounds,
   newWhiteboardItemId,
   parseStrokeData,
   parseTextData,
   parseWhiteboardOps,
+  whiteboardOpHasCard,
   sniffWhiteboardImage,
   strokeHit,
   strokePath,
@@ -31,11 +33,15 @@ import {
   liveRevealPoints,
   // [MOBILE] extra cases below.
   clampScale,
+  parseBoardRegion,
   parseImageData,
   parseItemData,
   parsePage,
   strokeBounds,
-  unionBounds
+  unionBounds,
+  whiteboardPageLimit,
+  WHITEBOARD_PDF_KEEP_MS,
+  whiteboardPdfExpiresAt
 } from "@/domain/whiteboard";
 
 const start = new Date("2026-12-15T15:00:00Z");
@@ -90,14 +96,17 @@ test("линия проверяется и округляется; битые д
   );
 });
 
-test("текст: пустой не принимается, NUL вычищается, карточка сохраняет ширину", () => {
-  assert.equal(parseTextData({ x: 0, y: 0, text: "   ", color: "#000000", size: 22 }), null);
-  assert.deepEqual(parseTextData({ x: 0, y: 0, text: "a\u0000b", color: "#000000", size: 22 }), {
+test("текст: только карточка условия; пустой не принимается, NUL вычищается, карточка сохраняет ширину", () => {
+  // Инструмента «Текст» нет (решение владельца 18.12.2026): обычный текст без card не принимается.
+  assert.equal(parseTextData({ x: 0, y: 0, text: "ответ", color: "#000000", size: 22 }), null);
+  assert.equal(parseTextData({ x: 0, y: 0, text: "   ", color: "#000000", size: 22, card: true }), null);
+  assert.deepEqual(parseTextData({ x: 0, y: 0, text: "a\u0000b", color: "#000000", size: 22, card: true }), {
     x: 0,
     y: 0,
     text: "ab",
     color: "#000000",
-    size: 22
+    size: 22,
+    card: true
   });
   assert.deepEqual(parseTextData({ x: 1, y: 2, text: "№ 1", color: "#000000", size: 16, card: true, w: 560 }), {
     x: 1,
@@ -199,6 +208,31 @@ test("картинка опознаётся по байтам, а не по ти
   assert.equal(sniffWhiteboardImage(new TextEncoder().encode("<svg>")), null);
 });
 
+test("картинка доски: огромный кадр отклоняется по заголовку, каким бы лёгким ни был файл", () => {
+  const png = (width: number, height: number) => {
+    // [MOBILE] no `Buffer` in the app's types.
+    const bytes = new Uint8Array(33);
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+    new DataView(bytes.buffer).setUint32(16, width);
+    new DataView(bytes.buffer).setUint32(20, height);
+    return bytes;
+  };
+  const jpeg = (width: number, height: number, before: number[] = []) =>
+    new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, ...before, 0xff, 0xc0, 0, 17, 8, height >> 8, height & 255, width >> 8, width & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+
+  assert.deepEqual(inspectWhiteboardImage(png(1600, 1200)), { ok: true, mime: "image/png" });
+  assert.deepEqual(inspectWhiteboardImage(jpeg(1600, 1200)), { ok: true, mime: "image/jpeg" });
+  // Ровно потолок ещё годится.
+  assert.deepEqual(inspectWhiteboardImage(png(10_000, 6_000)), { ok: true, mime: "image/png" });
+  assert.deepEqual(inspectWhiteboardImage(png(20_000, 20_000)), { ok: false, reason: "tooManyPixels" });
+  assert.deepEqual(inspectWhiteboardImage(jpeg(60_000, 60_000)), { ok: false, reason: "tooManyPixels" });
+  // Размер спрятан или не заявлен: декодер такое может и распаковать, поэтому не пропускаем.
+  assert.deepEqual(inspectWhiteboardImage(jpeg(60_000, 60_000, [0x00, 0x11])), { ok: false, reason: "badImage" });
+  assert.deepEqual(inspectWhiteboardImage(jpeg(1600, 0)), { ok: false, reason: "badImage" });
+  assert.deepEqual(inspectWhiteboardImage(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), { ok: false, reason: "badImage" });
+  assert.deepEqual(inspectWhiteboardImage(new TextEncoder().encode("<svg>")), { ok: false, reason: "badImage" });
+});
+
 test("в одном запросе точек не больше потолка: тело не разрастается до мегабайт", () => {
   const line = (id: string) => ({
     id,
@@ -225,6 +259,8 @@ test("кусок линии во время письма: проверка ка�
     points: [],
     cancel: true
   });
+  // Точки в отмене не рассылаются: она проходит и при запрете рисовать.
+  assert.deepEqual(parseLiveChunk({ ...chunk, cancel: true })?.points, []);
   assert.equal(parseLiveChunk({ ...chunk, points: [] }), null);
   assert.equal(parseLiveChunk({ ...chunk, strokeId: "bad id" }), null);
   assert.equal(parseLiveChunk({ ...chunk, page: 30 }), null);
@@ -259,6 +295,43 @@ test("пачка точек дорисовывается за несколько
     frames += 1;
   }
   assert.ok(frames >= 3 && frames <= 8);
+});
+
+test("whiteboardOpHasCard: карточку условия узнаёт в create и update, обычный текст — нет", () => {
+  const text = { x: 0, y: 0, text: "$\\Huge x$", color: "#111111", size: 24 };
+  assert.equal(whiteboardOpHasCard({ type: "create", items: [{ id: "abcdefgh", page: 0, kind: "TEXT", data: text }] }), false);
+  assert.equal(
+    whiteboardOpHasCard({ type: "create", items: [{ id: "abcdefgh", page: 0, kind: "TEXT", data: { ...text, card: true } }] }),
+    true
+  );
+  assert.equal(whiteboardOpHasCard({ type: "update", id: "abcdefgh", data: { ...text, card: true } }), true);
+  assert.equal(whiteboardOpHasCard({ type: "update", id: "abcdefgh", data: text }), false);
+  assert.equal(whiteboardOpHasCard({ type: "remove", ids: ["abcdefgh"] }), false);
+});
+
+// ── from the site's tests/whiteboard-print-html.test.ts and tests/lesson-board-submit.test.ts (rules of lib/whiteboard.ts) ──
+
+test("whiteboardPdfExpiresAt: 7 дней после закрытия доски", () => {
+  const closesAt = new Date("2026-12-18T16:00:00Z");
+  assert.equal(whiteboardPdfExpiresAt(closesAt).getTime() - closesAt.getTime(), WHITEBOARD_PDF_KEEP_MS);
+  assert.equal(whiteboardPdfExpiresAt(closesAt).toISOString(), "2026-12-25T16:00:00.000Z");
+});
+
+test("whiteboardPageLimit: места учеников + 1 учителю", () => {
+  assert.equal(whiteboardPageLimit({ isOpen: false, capacity: null, participantCount: 1 }), 2);
+  assert.equal(whiteboardPageLimit({ isOpen: true, capacity: 6, participantCount: 2 }), 7);
+  assert.equal(whiteboardPageLimit({ isOpen: true, capacity: null, participantCount: 3 }), 4);
+  assert.equal(whiteboardPageLimit({ isOpen: false, capacity: null, participantCount: 0 }), 2);
+  assert.equal(whiteboardPageLimit({ isOpen: true, capacity: 100, participantCount: 0 }), 30);
+});
+
+test("parseBoardRegion: страница и рамка в пределах, мусор — null", () => {
+  assert.deepEqual(parseBoardRegion(0, { minX: 10, minY: 20, maxX: 300, maxY: 400 }), { page: 0, box: { minX: 10, minY: 20, maxX: 300, maxY: 400 } });
+  assert.equal(parseBoardRegion(-1, { minX: 0, minY: 0, maxX: 100, maxY: 100 }), null);
+  assert.equal(parseBoardRegion(0, { minX: 0, minY: 0, maxX: 5, maxY: 100 }), null);
+  assert.equal(parseBoardRegion(0, { minX: 0, minY: 0, maxX: 9000, maxY: 100 }), null);
+  assert.equal(parseBoardRegion(0, { minX: "0", minY: 0, maxX: 100, maxY: 100 }), null);
+  assert.equal(parseBoardRegion(0, { minX: Number.NaN, minY: 0, maxX: 100, maxY: 100 }), null);
 });
 
 // ── [MOBILE] cases the site file does not spell out; they pin the port where screens and the mock rely on it. ──

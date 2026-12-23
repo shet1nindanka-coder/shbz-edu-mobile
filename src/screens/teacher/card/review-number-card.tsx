@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import type { HomeworkNumberStatus, TeacherHomeworkCheckResult, TeacherHomeworkNumber } from '@/api/types';
+import { DisclosureRow } from '@/components/disclosure-row';
 import { MathContent } from '@/components/math';
+import { shortenRecognizedAnswer } from '@/domain/latex-inline';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { Card, Chip, PressableScale, Text, TextButton, useStatusAnnouncement } from '@/ui';
 
-import { DisclosureRow } from './disclosure-row';
-import { hasResultDiagnostics, shortenRecognizedAnswer } from './review-logic';
+import { hasResultDiagnostics } from './review-logic';
 import { StatusMarks } from './status-marks';
 
 export type ReviewNumberCardProps = {

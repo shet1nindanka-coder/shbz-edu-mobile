@@ -6,6 +6,7 @@
  *   nav.push({ screen: "content.topic", topicId });           // plain push in the current stack
  *   nav.replace({ screen: "planner.drafts" });                // segment switch, "after delete" redirects
  *   nav.back();                                               // back, or the role home when there is no history
+ *   nav.backTo({ screen: "stats.main" });                     // back, or this screen when a link opened the current one
  *
  *   const target = useNavTarget(notification.target);         // { canOpen, open }
  *   canOpen ? <ListRow onPress={open} …/> : <Text>…</Text>    // not registered for the role → plain text
@@ -21,6 +22,7 @@ import { useRole } from '@/providers/session-provider';
 import {
   EXTRA_ROUTES,
   OVERLAY_SEGMENTS,
+  SHEET_SEGMENTS,
   canOpen,
   homeHref,
   hrefFor,
@@ -31,8 +33,9 @@ import {
   type AppLink,
   type FileViewerFile,
 } from './routes';
-import { normalizeRootStack, type RootStackState } from './root-stack';
+import { normalizeRootStack, overlaysAboveTree, type RootStackState } from './root-stack';
 import { tabsForRole } from './tabs';
+import { useCallLinkKeeper } from './use-pending-link';
 import { handOverViewerFiles } from './viewer-handoff';
 
 /**
@@ -48,6 +51,15 @@ function toHref(href: AppHref): Href {
  * The imperative `navigateTo` needs them to choose between "switch tab" and "dismiss down to the tabs".
  */
 let currentSegments: readonly string[] = [];
+
+/**
+ * The role tree at the bottom of the root stack was put there by `useRootStackKeeper` under an overlay a link had
+ * opened the app on, and nobody has been in it since: «back» of that overlay has no history to go through.
+ */
+let treeUnseen = false;
+
+/** A detail that lies over a page of a tab nobody has opened yet: it is pushed once the tab's stack exists (`pushDetail`). */
+let waitingDetail: { root: AppHref; role: UserRole; href: AppHref } | null = null;
 
 /** The part of a navigation state that `tabIsAboveItsRoot` reads. */
 type NavState = { key?: string; type?: string; index?: number; routes?: readonly { key?: string; name: string; state?: NavState }[] };
@@ -72,10 +84,14 @@ export function useTrackPosition(): void {
   const container = useNavigationContainerRef();
   useEffect(() => {
     currentSegments = segments;
+    if (!OVERLAY_SEGMENTS.includes(segments[0] ?? '')) treeUnseen = false;
   }, [segments]);
   useEffect(() => {
     readRootState = () => (container.isReady() ? (container.getRootState() as unknown as NavState) : null);
+    const unsubscribe = container.addListener('state', pushWaitingDetail);
     return () => {
+      unsubscribe();
+      waitingDetail = null;
       readRootState = () => null;
     };
   }, [container]);
@@ -155,11 +171,57 @@ function tabLanding(root: AppHref, role: UserRole): AppHref {
   return tabLandingHref(root, tabStackOf(root, role)?.routes?.[0]?.name);
 }
 
+/**
+ * Pushes a detail over the page of its tab that has just been selected.
+ *
+ * A stack that is not mounted yet is created from the last href alone; `withAnchor` puts the layout's anchor list under
+ * it, but a tab whose pages replace each other has no anchor (any of them may be its only screen), and the page the
+ * detail lies over would be lost. Such a detail waits for the stack.
+ */
+function pushDetail(href: AppHref, root: AppHref, role: UserRole, hasOwnPage: boolean): void {
+  if (hasOwnPage && tabStackOf(root, role) === null) waitingDetail = { root, role, href };
+  else router.push(toHref(href), { withAnchor: true });
+}
+
+function pushWaitingDetail(): void {
+  if (!waitingDetail) return;
+  const { root, role, href } = waitingDetail;
+  if (!tabStackOf(root, role)?.routes?.length) return;
+  waitingDetail = null;
+  // The user has gone elsewhere meanwhile: the detail is not wanted any more.
+  if (selectedTab()?.name === tabNameOf(root, role)) router.push(toHref(href));
+}
+
 /** The root layout's stack inside the container state (expo-router wraps it in a `__root` route). */
 function rootStackOf(state: NavState | null): NavState | null {
   if (!state) return null;
   const only = state.routes?.length === 1 ? state.routes[0] : undefined;
   return only?.name === '__root' ? (only.state ?? null) : state;
+}
+
+/** The root stack in the shape `root-stack.ts` reads; null while no navigator is mounted. */
+function currentRootStack(): RootStackState | null {
+  const stack = rootStackOf(readRootState());
+  if (!stack?.routes) return null;
+  return { index: stack.index ?? stack.routes.length - 1, routes: stack.routes as RootStackState['routes'] };
+}
+
+/**
+ * Pops every overlay that covers the role tree (the call page over the board, the bell over settings). A screen of the
+ * role's own stack is pushed INSIDE the tree: with an overlay left in between, the push would build a second tree over
+ * it.
+ */
+function closeOverlays(): void {
+  const stack = currentRootStack();
+  const above = stack ? overlaysAboveTree(stack) : 0;
+  if (above > 0) router.dismiss(above);
+  // No tree yet (the launch route has not been swapped out): one step back, to the redirect.
+  else if (OVERLAY_SEGMENTS.includes(currentSegments[0] ?? '') && router.canGoBack()) router.back();
+}
+
+/** Closes the bell or the number search before a card is pushed: the card would land under it (96 R28). */
+function closeSheet(): void {
+  if (SHEET_SEGMENTS.includes(currentSegments[0] ?? '') && router.canGoBack()) router.back();
 }
 
 /**
@@ -168,8 +230,12 @@ function rootStackOf(state: NavState | null): NavState | null {
  * that the container only holds the state built from the start URL, which no navigator could change.
  * Runs on every navigation state change and when the role changes (sign-in, sign-out). Routes that stay
  * keep their keys, so nothing that is on screen remounts.
+ *
+ * It also keeps a call link that came while nobody was signed in (`pending-link.ts`): the one other thing the
+ * bottom of the app has to know between a sign-out and a sign-in.
  */
 export function useRootStackKeeper(role: UserRole | null, mounted: boolean): void {
+  useCallLinkKeeper(role, mounted);
   const container = useNavigationContainerRef();
   // Read when the check runs, not when it was scheduled: the state event of a sign-in can arrive before
   // this effect re-subscribes with the new role.
@@ -190,6 +256,8 @@ export function useRootStackKeeper(role: UserRole | null, mounted: boolean): voi
         roleRef.current,
       );
       if (!next) return;
+      // A route without a key is the one put there now, under the overlay the app was opened on.
+      treeUnseen = roleRef.current !== null && next.routes.some((route) => route.key === undefined);
       container.dispatch({ type: 'RESET', payload: { ...stack, index: next.index, routes: next.routes }, target: stack.key });
     };
     // Not inside the state event itself: the navigator may still be rendering the state that triggered it
@@ -220,7 +288,7 @@ export function navigateTo(link: AppLink, role: UserRole): boolean {
   const plan = planNavigation(link, role);
   if (!plan) return false;
   const position = positionOf(currentSegments);
-  const overlayOpen = OVERLAY_SEGMENTS.includes(currentSegments[0] ?? '');
+  waitingDetail = null;
 
   switch (plan.kind) {
     case 'tab': {
@@ -241,22 +309,22 @@ export function navigateTo(link: AppLink, role: UserRole): boolean {
         // Pops everything above the tabs (settings, a sheet, a role-stack screen) and lands on the tab root.
         router.dismissTo(toHref(landing));
       }
-      // Then the root the link asks for replaces the one that is there (a segment switch, or a root whose
-      // params the link sets: `?gone=1`, a statistics period), never pushed.
+      // Then the root the link asks for replaces the one that is there (a segment switch, the page a detail lies
+      // over, or a root whose params the link sets: `?gone=1`, a statistics period), never pushed.
       const wanted = plan.replaceRoot ?? plan.root;
       const paramsReach = landingParamsKept ? sameParams(landing.params, wanted.params) : !hasParams(wanted.params);
       if (wanted.pathname !== landing.pathname || !paramsReach) router.replace(toHref(wanted));
       // `withAnchor`: a stack that is not mounted yet is created as [its list, the detail], never the
       // detail alone. A mounted stack already has its list and simply gets the detail on top.
-      if (plan.detail) router.push(toHref(plan.detail), { withAnchor: true });
+      if (plan.detail) pushDetail(plan.detail, plan.root, role, plan.replaceRoot !== undefined);
       break;
     }
     case 'stack':
-      // A sheet or modal must not stay under the screen it leads to.
-      if (overlayOpen && router.canGoBack()) router.back();
+      closeOverlays();
       router.push(toHref(plan.href));
       break;
     case 'overlay':
+      closeSheet();
       router.push(toHref(plan.href));
       break;
   }
@@ -273,6 +341,7 @@ export function navigateTo(link: AppLink, role: UserRole): boolean {
  * home tab's. It is sent only when the selected tab can take it (see `tabIsAboveItsRoot`).
  */
 export function navigateHome(role: UserRole): void {
+  waitingDetail = null;
   const home = toHref(homeHref(role));
   if (positionOf(currentSegments) === 'tabs') {
     const selected = selectedTab();
@@ -283,6 +352,24 @@ export function navigateHome(role: UserRole): void {
   } else {
     router.dismissTo(home);
   }
+}
+
+/**
+ * «Back» of a screen that a link may open by itself — a lesson's board, its PDF, the call, a page of the statistics:
+ * the way the user came, or `parent` when he came by that link and nothing of his is under the screen.
+ */
+export function navigateBackTo(parent: AppLink, role: UserRole): void {
+  if (positionOf(currentSegments) === 'tabs') {
+    // «Back» on the only screen of a tab's stack would leave the tab.
+    const href = stackIsAboveItsRoot(selectedTab()?.stack) ? null : hrefFor(parent, role);
+    if (href) router.replace(toHref(href));
+    else router.back();
+    return;
+  }
+  const stack = currentRootStack();
+  const openedByLink = treeUnseen && stack !== null && overlaysAboveTree(stack) === 1;
+  if (router.canGoBack() && !openedByLink) router.back();
+  else if (!navigateTo(parent, role)) navigateHome(role);
 }
 
 export type AppNavigation = {
@@ -296,6 +383,8 @@ export type AppNavigation = {
   replace: (link: AppLink) => boolean;
   /** Back; falls back to the role home when there is nothing to go back to (web reload, deep entry). */
   back: () => void;
+  /** Back, or `parent` when a link opened this screen by itself (see `navigateBackTo`). */
+  backTo: (parent: AppLink) => void;
   /** Resets to the role's first tab ("home" buttons of error and not-found states). */
   goHome: () => void;
   openSettings: () => void;
@@ -341,8 +430,15 @@ export function useAppNavigation(): AppNavigation {
         if (router.canGoBack()) router.back();
         else goHome();
       },
+      backTo: (parent) => {
+        if (role === null) goHome();
+        else navigateBackTo(parent, role);
+      },
       goHome,
-      openSettings: () => router.push(toHref({ pathname: '/settings' })),
+      openSettings: () => {
+        closeSheet();
+        router.push(toHref({ pathname: '/settings' }));
+      },
       openNotifications: () => router.push(toHref({ pathname: '/notifications' })),
       openNumberSearch: () => router.push(toHref({ pathname: '/number-search' })),
       openFiles: (files, options) => {
@@ -351,9 +447,13 @@ export function useAppNavigation(): AppNavigation {
         if (!href) return;
         // Downloaded documents and the title go to the viewer in memory; the URL carries file references only.
         handOverViewerFiles(files, options?.title);
+        closeSheet();
         router.push(toHref(href));
       },
-      openDemoData: () => router.push(toHref({ pathname: EXTRA_ROUTES.demoData })),
+      openDemoData: () => {
+        closeSheet();
+        router.push(toHref({ pathname: EXTRA_ROUTES.demoData }));
+      },
     };
   }, [role]);
 }

@@ -4,8 +4,12 @@
 //   ├─ AuthStack ……… `index` (auth.launch) → `login` (auth.login)      no session
 //   └─ RoleRoot ………… `(student)` | `(teacher)` | `(developer)`          chosen by user.role, never mixed
 //      + root-level screens above the role's tree: `settings`, `notifications` (sheet),
-//        `number-search` (modal), `file-viewer` (full screen), `board/[lessonId]` (the lesson whiteboard,
-//        full screen), `demo` (mock builds)
+//        `number-search` (modal), `file-viewer`, `board/[lessonId]` (the lesson whiteboard),
+//        `board/[lessonId]/pdf`, `call/[lessonId]` (full screen, no dock), `demo` (mock builds)
+//   <CallHost> …………… the lesson video call, above every screen and the dock, under the lock cover
+//
+// The full-screen routes are cards, not iOS modals (96 R28): a modal is a window of its own above the root one, and
+// the window of a running call could not be seen over it.
 //
 // The guards make a role's tree unreachable for everyone else: a guarded route does not exist for the
 // navigator, so there is no "access denied" screen and no bounce — the site's `requireUser` redirect has
@@ -18,7 +22,8 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationThemeProvide
 import { useEffect, useMemo } from 'react';
 
 import { DockHost, useRootStackKeeper } from '@/navigation';
-import { AppProviders, IS_MOCK_BUILD, markLaunchReady, useSession } from '@/providers';
+import { AppProviders, IS_MOCK_BUILD, LessonCallProvider, markLaunchReady, useSession } from '@/providers';
+import { CallHost } from '@/screens/lesson-call';
 import { LaunchScreen, LockGate, ReminderOpener } from '@/screens/shell';
 import { RootErrorBoundary } from '@/screens/shell/RouteErrorBoundary';
 import { OfflineBannerHost } from '@/services/network';
@@ -45,12 +50,20 @@ function goHomeAfterRootError(retry: () => Promise<void>): void {
 
 export const unstable_settings = { anchor: 'index' };
 
+/**
+ * A page over the whole window with its own way out. No edge swipe: it would fight a stroke drawn from the left edge
+ * of the whiteboard (93-sync-whiteboard §3.8.1), a zoomed photo, and the back button of a call only minimises it.
+ */
+const FULL_SCREEN = { presentation: 'card', animation: 'fade', gestureEnabled: false } as const;
+
 export default function RootLayout() {
   // A phone stays upright; a tablet turns both ways.
   useOrientationPolicy();
   return (
     <AppProviders>
-      <RootNavigator />
+      <LessonCallProvider>
+        <RootNavigator />
+      </LessonCallProvider>
     </AppProviders>
   );
 }
@@ -126,10 +139,10 @@ function RootNavigator() {
                 name="number-search"
                 options={{ presentation: 'transparentModal', animation: 'fade', contentStyle: { backgroundColor: 'transparent' } }}
               />
-              <Stack.Screen name="file-viewer" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
-              {/* The lesson whiteboard covers everything (no dock). No edge swipe: it would fight a stroke drawn
-                  from the left edge (93-sync-whiteboard §3.8.1); the board's own back button leaves it. */}
-              <Stack.Screen name="board/[lessonId]" options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }} />
+              <Stack.Screen name="file-viewer" options={FULL_SCREEN} />
+              <Stack.Screen name="board/[lessonId]" options={FULL_SCREEN} />
+              <Stack.Screen name="board/[lessonId]/pdf" options={{ presentation: 'card', animation: 'fade' }} />
+              <Stack.Screen name="call/[lessonId]" options={FULL_SCREEN} />
             </Stack.Protected>
 
             <Stack.Protected guard={IS_MOCK_BUILD}>
@@ -141,6 +154,7 @@ function RootNavigator() {
             <Stack.Screen name="dev-math" />
           </Stack>
           </DockHost>
+          <CallHost />
           <ReminderOpener />
         </LockGate>
       </OfflineBannerHost>

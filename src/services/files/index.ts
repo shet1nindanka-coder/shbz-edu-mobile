@@ -14,6 +14,7 @@ export { forgetAllLocalFiles, forgetLocalFile, importLocalFile, resolveLocalFile
 export { readLocalFileBytes } from './local-file-bytes';
 export { clearFileCache, dropCachedFile, FILE_CACHE_MAX_BYTES, findCachedFile, trimFileCache } from './file-cache';
 export { isDeferredDocumentUri, resolveDocumentUri } from './document-uri';
+export { downloadedFileUri } from './downloaded-file';
 export { materialiseMockSample, mockSampleUri } from './mock-sample-store';
 export {
   openInAnotherApp,

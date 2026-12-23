@@ -107,7 +107,7 @@ describe("domain barrel", () => {
       "deriveLessonStatus", "isLessonItemClosed", "isExtraPartUnlocked", "canSubmitLessonItem",
       "computeIdleLevel", "computeSpentMinutes", "decideAutoLessonResult", "decideEndOfLessonResult",
       "nextAttendance", "summarizeAttendance", "decideEndOfLessonAttendance", "formatAttendanceSummary",
-      "resolveParentCallReminder", "shouldCreateParentCallNotification", "calendarDaysBetween",
+      "resolveParentCallReminder", "summarizeDueParentCalls", "calendarDaysBetween",
       "decideProgressChange", "getStatusForAiVerdict", "isStatusDowngrade", "toStudentFacingResult",
       "planErrorText", "planErrorValue", "humanizeSolutionCheckError", "buildStudentStreak",
       "groupStudentDeadlinesAsAssignments", "mapStudentHomeworksToDeadlineItems",

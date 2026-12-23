@@ -48,6 +48,7 @@ function lesson(patch: Partial<ScheduleLessonDto> & { id: string }): ScheduleLes
     otherTeacherNames: ["Игорь"],
     studentNames: [],
     topicTitles: [],
+    boardPdfUntil: null,
     ...patch,
   };
 }

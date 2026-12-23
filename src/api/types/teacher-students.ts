@@ -1,7 +1,7 @@
 /**
  * Teacher: home, students, «Об ученике», homework review / assign / AI edit, progress history (owner spec 04).
  * Source: docs/spec/00-unified-contract.md §1.4.4 as changed by 91-sync-teacher-students.md §3.2,
- * 92-sync-contract.md, 93-sync-teacher-students.md §3.1 and 94 §2.2. Students are shared by the platform: any
+ * 92-sync-contract.md, 93-sync-teacher-students.md §3.1, 94 §2.2 and 95-sync-teacher-students.md §3.1. Students are shared by the platform: any
  * TEACHER sees any student; a DEVELOPER opens the same card (94 R4). Lesson titles are display titles (94 R1).
  */
 import type {
@@ -132,8 +132,21 @@ export type StudentCreateInput = { name: string; login: string; password: string
 export type CreatedStudent = { id: string; name: string; email: string };
 
 export type TeacherStudentHeader = { id: string; name: string; email: string; createdAt: IsoDateTime };
-/** `GET /teacher/students/{studentId}` — header of the student card. */
-export type StudentCardResponse = { student: TeacherStudentHeader; activeHomeworksCount: number };
+/** What a deletion erases and what it keeps — for the confirmation dialog (site `lib/student-delete.ts`, 96 R30). */
+export type StudentDeletionFacts = {
+  homeworks: number;
+  /** Files uploaded by the student. */
+  photos: number;
+  /** Upcoming one-to-one lessons: deleted with the student. */
+  upcomingLessons: number;
+  /** Started and past lessons: they stay, the teachers' hours do not change. */
+  heldLessons: number;
+};
+/**
+ * `GET /teacher/students/{studentId}` — header of the student card. `deletion` — for a DEVELOPER (the only one who
+ * deletes); null for a TEACHER.
+ */
+export type StudentCardResponse = { student: TeacherStudentHeader; activeHomeworksCount: number; deletion: StudentDeletionFacts | null };
 
 /** Body of the two password-reset endpoints (student, teacher). */
 export type ResetPasswordRequest = { password: string };

@@ -5,7 +5,6 @@
 export const plannerRu = {
   common: {
     open: "Открыть",
-    pdf: "PDF",
     cancel: "Отмена",
     undo: "Отменить",
     retry: "Повторить",
@@ -76,14 +75,13 @@ export const plannerRu = {
     kicker: "Занятия",
     title: "Занятия с ИИ-подбором",
     composeTitle: "Составить занятие",
-    hintEmpty: "Занятий пока нет — составьте первое: одному ученику (ИИ соберёт ему набор задач) или открытое, с записью.",
+    empty: "Занятий пока нет. Составьте первое: одному ученику или открытое, с записью.",
     hint: "Одному ученику — ИИ-подбор или ручной выбор номеров. Или открытое занятие: ученики запишутся сами из расписания.",
     // Старые занятия без времени — своей группой над датами (решение владельца 09.12.2026).
     untimed: "Без времени",
     assignTime: "Назначить время",
     today: "Сегодня",
     upcoming: "Ближайшие",
-    past: "Прошедшие",
     selectionInProgress: "подбор идёт {ready} / {total}"
   },
   lessonNew: {
@@ -120,6 +118,7 @@ export const plannerRu = {
       atTime: "в {time}",
       submittedAt: "Сдано {time} МСК",
       uncertainMarked: "не распознано",
+      notCheckedMarked: "без проверки ИИ",
       reasonDiagnostic: "Диагностика"
     },
     justNow: "только что",
@@ -135,6 +134,8 @@ export const plannerRu = {
     minutesOnNumber: "{n} мин на номер",
     checkFailed: "проверка не удалась",
     uncertain: "не распознано — отметьте вручную",
+    // Дневной лимит ИИ кончился: решение принято, но его никто не проверял.
+    notChecked: "без проверки ИИ — отметьте вручную",
     injectionSuspected: "надпись-инструкция на фото",
     injectionCheckYourself: "проверьте сами",
     diagnostics: {
@@ -158,6 +159,8 @@ export const plannerRu = {
       },
       confidence: "уверенность {n}%",
       failed: "Автопроверка не сработала — посмотрите решение на фото и поставьте итог сами.",
+      // Решение приняли без проверки: дневной лимит ИИ кончился.
+      skipped: "не запускалась: дневной лимит ИИ кончился",
       studentAnswer: "Ответ ученика (как прочитал ИИ)",
       referenceAnswer: "Эталонный ответ",
       notRecognized: "не распознан",
@@ -169,14 +172,22 @@ export const plannerRu = {
     },
     live: {
       region: "Ход занятия",
-      clock: "{elapsed} из {total} · до конца {left}",
-      clockTimeUp: "{elapsed} из {total} · время вышло",
+      // Одна фраза вместо трёх чисел: сколько прошло, показывает шкала (решение владельца 22.12.2026).
+      // clockLeftMinutes — обе величины в минутах («осталось 67 из 90 мин»), clockLeft — с часами.
+      clockLeftMinutes: "осталось {left} из {total}\u00a0мин",
+      clockLeft: "осталось {left} из {total}",
+      clockTimeUp: "время вышло",
       // Урок открыт ученикам за 5 минут до начала и ещё 20 минут после конца по расписанию.
-      clockOvertime: "{elapsed} из {total} · время вышло, ученики досдают ещё {left}",
+      clockOvertime: "время вышло · досдают ещё {left}",
+      // Неразрывные пробелы: в узкой строке число не отрывается от «мин».
+      spanMinutes: "{m}\u00a0мин",
+      spanHours: "{h}\u00a0ч",
+      spanHoursMinutes: "{h}\u00a0ч\u00a0{m}\u00a0мин",
       openEarlyLabel: "Вход открыт",
       openEarly: "ученики уже могут заходить",
       timeBar: "Время занятия",
-      timeBarValue: "{elapsed} мин из {total}",
+      timeBarMinutes: "прошло {elapsed} из {total}\u00a0мин",
+      timeBarSpan: "прошло {elapsed} из {total}",
       today: "сегодня",
       tomorrow: "завтра",
       atTime: "{day} в {time}",
@@ -191,6 +202,8 @@ export const plannerRu = {
       confirmEffect: "Отметки уйдут в прогресс учеников, итоги закроются.",
       confirmUnmarked: "Без отметки сейчас {count}: несданные получат «{skipped}», сданные без зачёта — «{notSolved}».",
       confirmChecking: "На проверке ещё {count} — итог поставит проверка.",
+      // Дневной лимит ИИ кончился: такие решения завершение занятия не закрывает.
+      confirmUnchecked: "Без проверки ИИ {count} — отметку поставите вы.",
       confirmAllMarked: "Все номера отмечены.",
       numberForms: ["{n} номер", "{n} номера", "{n} номеров"],
       continue: "Продолжить занятие",
@@ -202,18 +215,19 @@ export const plannerRu = {
     downloadPdf: "Скачать PDF",
     openProfile: "Профиль ученика — откроется в новой вкладке",
     answersPdf: "Ответы (PDF)",
+    // Кнопки PDF неактивны, пока ни у одного ученика нет номеров (решение владельца 18.12.2026).
+    pdfNoNumbers: "Пока в наборе нет номеров",
     issueHomework: "Выдать ДЗ по итогам",
     delete: "Удалить занятие",
     deleteTitle: "Удалить занятие?",
     deleteDescription: "Удаление уберёт занятие, наборы номеров, сдачи и отметки на занятии. Прогресс учеников сохранится. Отменить нельзя.",
     manage: {
-      title: "Управление занятием",
       aiOff: "ИИ-подбор недоступен — номера добавляются вручную",
-      // Соведущий не удаляет занятие — только отказывается (решение владельца 09.12.2026). {name} — основной ведущий.
-      coLeaderLeave: "Удалить занятие может только основной ведущий — {name}. Вы можете отказаться: занятие останется у других ведущих.",
-      coLeaderLeaveNoPrimary: "Удалить занятие может только основной ведущий. Вы можете отказаться: занятие останется у других ведущих.",
-      coLeaderOnly: "Удалить занятие может только основной ведущий — {name}. Отказаться можно только до начала открытого занятия.",
-      coLeaderOnlyNoPrimary: "Удалить занятие может только основной ведущий. Отказаться можно только до начала открытого занятия.",
+      more: "Ещё действия с занятием",
+      // Соведущий не удаляет занятие — только отказывается (решение владельца 09.12.2026): недоступный пункт
+      // «⋯» с причиной. {name} — основной ведущий.
+      deleteOnlyPrimary: "Удалить может только {name}",
+      deleteOnlyPrimaryNoName: "Удалить может только основной ведущий",
       leave: "Отказаться",
       leaveTitle: "Отказаться от занятия?",
       leaveDescription: "Вы перестанете вести это занятие и не увидите его доску. Наборы учеников и записи останутся у других ведущих.",
@@ -271,7 +285,6 @@ export const plannerRu = {
     collapseCard: "Свернуть",
     expandCardAria: "Показать номера: {name}",
     collapseCardAria: "Скрыть номера: {name}",
-    noSubmissions: "нет сдач {n} мин",
     aiSelecting: "ИИ подбирает задания…",
     mainPart: "Основные задания",
     extraPart: "Дополнительные задания",
@@ -282,19 +295,24 @@ export const plannerRu = {
       marked: "отмечено {count}",
       awaitingTotal: "ждёт отметки {n}",
       solvedTotal: "решили {count}",
-      idleAlert: "Нет сдач {n}\u00a0мин\u00a0—\u00a0подойти",
-      idleWarn: "Нет сдач {n}\u00a0мин",
+      // Простой: срочность показывает цвет (красный — подойти, жёлтый — присмотреться), слов об этом нет.
+      idle: "{time} без\u00a0сдач",
+      idleAbsent: "не\u00a0в\u00a0классе {time}",
+      // Скрытое слово для программы чтения: цвета она не видит.
+      urgent: "срочно",
+      noNumbers: "номеров пока\u00a0нет",
       awaitingForms: ["{n} сдача ждёт\u00a0отметки", "{n} сдачи ждут\u00a0отметки", "{n} сдач ждут\u00a0отметки"],
       checkingForms: ["{n} сдача на\u00a0проверке", "{n} сдачи на\u00a0проверке", "{n} сдач на\u00a0проверке"],
-      allMarked: "Всё отмечено",
-      submittedMarked: "Сданное отмечено",
-      noSubmissions: "Пока без сдач",
+      allMarked: "всё отмечено",
+      // Шкала словами — подсказка и подпись для программы чтения: «решил 2, ждёт отметки 1, не сдано 3».
+      segmentAwaiting: "ждёт отметки",
+      segmentChecking: "на проверке",
+      segmentEmpty: "не сдано",
       solved: "решено {count}",
       joinedFinished: "вход в {time}",
       notOpenedFinished: "входа не было",
       legendAwaiting: "сдано, ждёт отметки",
-      legendChecking: "сдано, на проверке",
-      legendEmpty: "не сдано"
+      legendChecking: "сдано, на проверке"
     }
   },
   lessonCompose: {
@@ -315,7 +333,9 @@ export const plannerRu = {
     modeAria: "Способ составления занятия",
     aiUnavailable: "ИИ-подбор сейчас недоступен",
     modeAi: "ИИ-подбор",
-    modeManual: "Выбрать вручную"
+    modeManual: "Выбрать вручную",
+    // Ограничение, а не подсказка (без ui-hint): сетка больше не даёт выбрать (решение владельца 18.12.2026).
+    limitReached: "Не больше {max} номеров в наборе"
   },
   lessonCreateForm: {
     speedNotSet: "Не указана",
@@ -340,7 +360,7 @@ export const plannerRu = {
     title: "Составить занятие"
   },
   lessonDelete: {
-    label: "Удалить",
+    label: "Удалить занятие",
     title: "Удалить занятие?",
     description:
       "Занятие и все подобранные наборы задач будут удалены. Проставленные итоги по номерам у учеников сохранятся. Это действие нельзя отменить.",
@@ -349,7 +369,10 @@ export const plannerRu = {
   lessonManualAdd: {
     label: "Добавить номер",
     toMain: "В основную",
-    toExtra: "В доп."
+    toExtra: "В доп.",
+    // Выбрано больше, чем помещается в часть набора: кнопка этой части неактивна. {n} — свободных мест.
+    mainRoomLeft: "В основной части осталось мест: {n}",
+    extraRoomLeft: "В доп. части осталось мест: {n}"
   },
   homeworkPlans: {
     list: {
@@ -470,65 +493,188 @@ export const plannerRu = {
     record: "Записать звонок",
     history: "История ({n})"
   },
-  // Статистика разработчика (lib/platform-statistics.ts): пульс, учителя, ученики в риске.
+  // Статистика разработчика: часы занятий учителей с выгрузкой (lib/teacher-hours.ts), прогресс
+  // учеников по темам (lib/topic-progress.ts), работа учителей и «требует внимания»
+  // (lib/platform-statistics.ts), ИИ и банк. Период — lib/stats-period.ts. Текста минимум
+  // (просьба владельца 21.12.2026): пояснения — в свёрнутом «Как считаем».
   statistics: {
     periodAria: "Период статистики",
     periods: {
-      week: {
-        label: "Эта неделя",
-        range: "Неделя с {from} по сейчас. Сравнение — с тем же отрезком прошлой недели: {prevFrom} — {prevTo}.",
-        comparison: "к прошлой неделе",
-        same: "как на прошлой неделе",
-        span: "за эту неделю"
-      },
-      "30d": {
-        label: "30 дней",
-        range: "Последние 30 дней: {from} — сейчас. Сравнение — с 30 днями до них: {prevFrom} — {prevTo}.",
-        comparison: "к прошлым 30 дням",
-        same: "как в прошлые 30 дней",
-        span: "за 30 дней"
-      }
+      week: { label: "Эта неделя", span: "за неделю" },
+      "prev-week": { label: "Прошлая неделя", span: "за прошлую неделю" },
+      month: { label: "Этот месяц", span: "за месяц" },
+      "prev-month": { label: "Прошлый месяц", span: "за прошлый месяц" },
+      custom: { label: "Свои даты", span: "за выбранные дни" }
+    },
+    range: "{range} · сравнение с {previous}",
+    custom: {
+      from: "С",
+      to: "По",
+      fromAria: "Первый день периода",
+      toAria: "Последний день периода",
+      apply: "Показать"
     },
     trend: {
-      up: "+{n} {comparison} (было {previous})",
-      down: "−{n} {comparison} (было {previous})"
+      up: "+{n} · было {previous}",
+      down: "−{n} · было {previous}",
+      same: "без изменений"
     },
-    pulse: {
-      title: "Пульс платформы",
-      active: {
-        label: "Занимались {span}",
-        of: "из {total} учеников",
-        note: "Сдавали решения, были на занятии или получили отметку.",
-        month: "За 30 дней — {n}."
-      },
-      // «Сдали ДЗ 0» рядом с «Проверено 5» читалось как поломка (QA 10.12.2026): здесь только фото,
-      // а «Проверено» включает и отметки учителя без фото — это сказано в обеих подписях.
-      sent: {
-        label: "ДЗ с фото решений {span}",
-        note: "ДЗ, по которым ученики прислали фото решений. Отметки учителя без фото сюда не входят — они в «Проверено ДЗ». Выдано за это время: {issued}."
-      },
-      checked: {
-        label: "Проверено ДЗ {span}",
-        note: "ДЗ, где закончилась автопроверка фото или учитель сам отметил номер — с фото или без."
-      },
-      lessons: {
-        label: "Проведено занятий {span}",
-        note: "По расписанию, только занятия с учениками. Из них открытых: {open}.",
-        liveForms: ["сейчас идёт {n}", "сейчас идут {n}", "сейчас идут {n}"]
-      },
-      newcomers: "Ещё не начинали: {n}",
-      // На телефоне пояснения под карточками свёрнуты: «Пульс» занимал два экрана (QA 10.12.2026).
-      noteToggle: "Что считается"
+    howTo: "Как считаем",
+    hours: {
+      title: "Часы занятий",
+      download: "Скачать Excel",
+      downloadTitle: "Сводка по учителям и все занятия периода",
+      duration: { hours: "{h} ч", minutes: "{m} мин", both: "{h} ч {m} мин" },
+      lessonsForms: ["{n} занятие", "{n} занятия", "{n} занятий"],
+      cards: { total: "Всего", group: "Групповые", individual: "Индивидуальные" },
+      columns: { teacher: "Учитель", group: "Групповые", individual: "Индивидуальные", total: "Всего" },
+      sortedBy: "Учителя по числу часов, больше — выше",
+      developer: "разработчик",
+      empty: "Засчитанных занятий нет.",
+      idle: "Без занятий: {names}.",
+      withoutLeaderForms: [
+        "Ещё {n} занятие без ведущего ({hours}) — учтено во «Всего».",
+        "Ещё {n} занятия без ведущего ({hours}) — учтены во «Всего».",
+        "Ещё {n} занятий без ведущего ({hours}) — учтены во «Всего»."
+      ],
+      notCreditedTitle: "Не засчитано",
+      absentForms: [
+        "{n} занятие ({hours}) — никто не пришёл",
+        "{n} занятия ({hours}) — никто не пришёл",
+        "{n} занятий ({hours}) — никто не пришёл"
+      ],
+      unmarkedForms: [
+        "{n} занятие ({hours}) — присутствие не отмечено",
+        "{n} занятия ({hours}) — присутствие не отмечено",
+        "{n} занятий ({hours}) — присутствие не отмечено"
+      ],
+      emptyForms: [
+        "{n} занятие ({hours}) — никто не записался",
+        "{n} занятия ({hours}) — никто не записался",
+        "{n} занятий ({hours}) — никто не записался"
+      ],
+      notCreditedHint: "Если ученик был — поправьте отметку присутствия на доске занятия.",
+      liveForms: [
+        "Идёт {n} занятие — засчитается после конца.",
+        "Идут {n} занятия — засчитаются после конца.",
+        "Идут {n} занятий — засчитаются после конца."
+      ],
+      rules:
+        "Засчитано, если время занятия по расписанию прошло и хотя бы один ученик отмечен пришедшим. Длительность — по расписанию. Групповое — открытое или с несколькими учениками. У двух ведущих часы получает каждый, во «Всего» занятие считается один раз.",
+      export: {
+        fileName: "Часы занятий {from} — {to}",
+        summarySheet: "По учителям",
+        lessonsSheet: "Занятия",
+        title: "Часы занятий: {range}",
+        rules:
+          "Занятие засчитывается, когда его время по расписанию прошло и хотя бы один ученик отмечен пришедшим. Длительность — по расписанию. Занятие с несколькими ведущими засчитано каждому полностью, в итоге по платформе — один раз. Часы показаны с двумя знаками, а в ячейках хранятся точно — суммы сходятся.",
+        summaryHeaders: {
+          teacher: "Учитель",
+          groupHours: "Групповые, ч",
+          groupLessons: "Групповых занятий",
+          individualHours: "Индивидуальные, ч",
+          individualLessons: "Индивидуальных занятий",
+          totalHours: "Всего, ч",
+          totalLessons: "Всего занятий"
+        },
+        developerName: "{name} (разработчик)",
+        withoutLeader: "Без ведущего",
+        platformTotal: "Итого по платформе",
+        notCreditedAbsent: "Не засчитано: никто не пришёл",
+        notCreditedUnmarked: "Не засчитано: присутствие не отмечено",
+        notCreditedEmpty: "Не засчитано: никто не записался",
+        lessonsTitle: "Занятия: {range}",
+        lessonsHint:
+          "Строка — занятие у одного ведущего: у занятия с двумя ведущими две строки. Отфильтруйте по учителю — сумма «Часов» совпадёт с его строкой на листе «По учителям».",
+        lessonHeaders: {
+          date: "Дата",
+          time: "Начало",
+          teacher: "Учитель",
+          format: "Формат",
+          minutes: "Минут",
+          hours: "Часов",
+          credited: "Засчитано",
+          reason: "Почему не засчитано",
+          enrolled: "Записано",
+          present: "Пришли",
+          coLeaders: "Другие ведущие",
+          title: "Занятие",
+          link: "Ссылка"
+        },
+        formats: { group: "групповое", individual: "индивидуальное" },
+        yes: "да",
+        no: "нет",
+        reasons: { absent: "никто не пришёл", unmarked: "присутствие не отмечено", empty: "никто не записался" },
+        noLeader: "— без ведущего"
+      }
     },
-    teachers: {
-      title: "Учителя",
-      hint: "Числа — {span}. Занятие с двумя ведущими считается у каждого, поэтому сумма по учителям может быть больше «Проведено занятий». «Ученики» — избранные учителя и ученики его занятий (за период и на неделю вперёд). «Проверено ДЗ» — ДЗ, где учитель сам отметил хотя бы один номер.",
+    progress: {
+      title: "Прогресс учеников",
+      cards: {
+        active: { label: "Занимались", of: "из {total}" },
+        started: { label: "Начали новую тему" },
+        leveled: { label: "Поднялись на уровень" }
+      },
+      studentsWordForms: ["ученик", "ученика", "учеников"],
+      numberForms: ["{n} номер", "{n} номера", "{n} номеров"],
+      topics: {
+        columns: { topic: "Тема", worked: "Учеников", current: "Сейчас", mastered: "До 3 уровня", stuck: "Застряли" },
+        empty: "Отметок по темам пока нет.",
+        openAria: "Ученики темы «{topic}»"
+      },
+      search: {
+        placeholder: "Найти ученика",
+        aria: "Поиск ученика по имени",
+        clear: "Очистить поиск",
+        foundForms: ["Найден {n} ученик", "Найдено {n} ученика", "Найдено {n} учеников"],
+        nothing: "Никого не нашлось."
+      },
+      attention: {
+        title: "Требуют внимания",
+        all: "Все ({n})",
+        empty: "Сейчас никто не требует внимания."
+      },
+      topicList: {
+        countForms: ["{n} ученик", "{n} ученика", "{n} учеников"],
+        reset: "Все темы"
+      },
+      chips: {
+        overdueForms: ["просрочено {n} ДЗ", "просрочено {n} ДЗ", "просрочено {n} ДЗ"],
+        notSolved: "много «не решено»",
+        inactiveForms: ["не занимается {n} день", "не занимается {n} дня", "не занимается {n} дней"],
+        inactiveLong: "давно не занимается",
+        neverStarted: "ещё не начинал"
+      },
+      legend: { level: "уровень темы", current: "сейчас", trouble: "много нерешённых" },
+      row: {
+        noTopics: "Ещё не занимался темами",
+        details: "По темам",
+        levelAria: "уровень {level} из {max}",
+        noLevel: "решённых нет",
+        trouble: "трудно",
+        currentBadge: "сейчас"
+      },
+      table: {
+        topic: "Тема",
+        when: "Когда",
+        solved: "Решено",
+        partial: "С ошибками",
+        notSolved: "Не решено",
+        level: "Уровень",
+        marks: "Отметки",
+        span: "{from} — {to}",
+        since: "с {from}"
+      },
+      rules:
+        "Уровень темы — самый сложный решённый номер (1 — базовый, 2 — средний, 3 — сложный). «Сейчас» — тема последней работы ученика (за 30 дней). «Трудно» и «Застряли» — не решено {numbers} и больше и не меньше, чем решено. «Занимались» — сдавали решения, были на занятии или получили отметку.",
+      showMore: "Показать ещё"
+    },
+    work: {
+      title: "Работа учителей",
       sortedBy: "Отсортировано по столбцу «{column}»",
       journalLink: "Действия учителя в журнале",
-      liveNow: "ведёт занятие сейчас",
       columns: {
         name: "Учитель",
-        lessons: "Занятий",
         homework: "Выдано ДЗ",
         checked: "Проверено ДЗ",
         calls: "Звонков родителям",
@@ -537,28 +683,10 @@ export const plannerRu = {
       },
       idle: "ничего за период",
       never: "не было",
-      empty: "Учителей пока нет. Их создают в «Аккаунтах», на вкладке «Учителя».",
-      withoutTeacherForms: [
-        "Ещё {n} занятие прошло без учителя-ведущего: вёл разработчик или ведущий удалён.",
-        "Ещё {n} занятия прошли без учителя-ведущего: вёл разработчик или ведущий удалён.",
-        "Ещё {n} занятий прошли без учителя-ведущего: вёл разработчик или ведущий удалён."
-      ]
+      empty: "Учителей пока нет.",
+      rules: "«Проверено ДЗ» — ДЗ, где учитель сам отметил хотя бы один номер. «Учеников» — избранные учителя и ученики его занятий."
     },
     risk: {
-      title: "Ученики в риске",
-      hint: "Кому стоит написать или позвонить: просрочено ДЗ за последние {overdueDays} дней, много «не решено» за {redDays} дней, нет активности {inactiveDays} дней и дольше или так и не начали за {inactiveDays} дней с создания аккаунта. Сначала самые срочные.",
-      shownOf: "Показаны {shown} самых срочных из {total}.",
-      goneForms: [
-        "Ещё {n} ученик не занимается больше {days} дней — в список не попал.",
-        "Ещё {n} ученика не занимаются больше {days} дней — в список не попали.",
-        "Ещё {n} учеников не занимаются больше {days} дней — в список не попали."
-      ],
-      goneLink: "Неактивные в «Аккаунтах»",
-      empty: "Сейчас в риске никого: просроченных ДЗ, серий «не решено» и пропавших учеников нет.",
-      // Новички без активности — отдельной группой под списком (QA 10.12.2026).
-      newcomersTitle: "Новички, которые ещё не начинали",
-      newcomersHint: "Аккаунту меньше {days} дней — в риск пока не попадают.",
-      newcomersMoreForms: ["и ещё {n} ученик", "и ещё {n} ученика", "и ещё {n} учеников"],
       reasons: {
         overdueForms: ["просрочено {n} ДЗ", "просрочено {n} ДЗ", "просрочено {n} ДЗ"],
         overdueSinceForms: ["срок прошёл {n} день назад", "срок прошёл {n} дня назад", "срок прошёл {n} дней назад"],
@@ -577,16 +705,13 @@ export const plannerRu = {
       }
     },
     more: {
-      title: "ИИ и банк номеров",
       ai: "ИИ {span}: {runs}, {cost}",
-      aiPerStudent: "≈ {cost} на ученика, который занимался",
       aiFailedForms: ["{n} сбой", "{n} сбоя", "{n} сбоев"],
       aiRunsForms: ["{n} запуск", "{n} запуска", "{n} запусков"],
       aiNone: "ИИ {span} не вызывался.",
-      aiJournal: "Подробно — в журнале",
-      // В журнале строк больше, чем запусков: отсев кандидатов — отдельная строка (QA 10.12.2026).
-      aiJournalRows: "Строк в журнале больше, чем запусков: отбор кандидатов перед подбором пишется отдельной строкой. Запуском он не считается, его стоимость в сумме учтена.",
-      bank: "Банк: {numbers}, с условием {withCondition} ({conditionPercent} %), с ответом {withAnswer} ({answerPercent} %).",
+      aiExpired: "Расход ИИ старше {days} дней не хранится.",
+      aiJournal: "Журнал",
+      bank: "Банк: {numbers}, с условием {conditionPercent} %, с ответом {answerPercent} %.",
       bankNumbersForms: ["{n} номер", "{n} номера", "{n} номеров"]
     }
   },
@@ -612,6 +737,25 @@ export const plannerRu = {
     },
     running: "Выполняем…",
     actionRunning: "Действие выполняется…",
+    // Вопрос перед удалением фото решений по сроку. {days} — «36 дней» из daysForms (родительный падеж).
+    retentionConfirm: {
+      daysForms: ["{n} дня", "{n} дней", "{n} дней"],
+      runTitleForms: ["Удалить {n} фото решений?", "Удалить {n} фото решений?", "Удалить {n} фото решений?"],
+      runText: "Это фото ДЗ и сдач на занятиях старше {days}. Они удалятся навсегда, вернуть их нельзя.",
+      run: "Удалить фото",
+      running: "Удаляем…",
+      shorterTitle: "Сократить срок хранения фото до {days}?",
+      currentForms: ["Сейчас срок — {n} день.", "Сейчас срок — {n} дня.", "Сейчас срок — {n} дней."],
+      currentNone: "Сейчас фото не удаляются.",
+      shorterTextForms: [
+        "Ближайшая ежедневная уборка навсегда сотрёт {n} фото решений старше нового срока.",
+        "Ближайшая ежедневная уборка навсегда сотрёт {n} фото решений старше нового срока.",
+        "Ближайшая ежедневная уборка навсегда сотрёт {n} фото решений старше нового срока."
+      ],
+      shorterTextNone: "Фото старше нового срока пока нет, но следующие будут удаляться раньше.",
+      shorten: "Сократить срок",
+      shortening: "Сохраняем…"
+    },
     broadcast: {
       titleLabel: "Заголовок",
       titlePlaceholder: "Например: завтра занятия не будет",
@@ -626,11 +770,11 @@ export const plannerRu = {
       all: "Всем ученикам",
       selected: "Выбранным",
       allHint: "Уведомление получат все ученики: {n}.",
-      searchPlaceholder: "Начните вводить имя ученика…",
+      searchPlaceholder: "Имя или логин ученика…",
       searchAria: "Поиск ученика",
       remove: "Убрать {name}",
       picked: "Выбрано: {n}",
-      nonePicked: "Пока никто не выбран — найдите ученика по имени.",
+      nonePicked: "Пока никто не выбран — найдите ученика по имени или логину.",
       // Отправка всем — только через подтверждение с числом (QA 10.12.2026).
       confirmAllTitle: "Отправить уведомление всем ученикам: {n}?",
       confirmAllText: "Уведомление придёт каждому ученику платформы. Отозвать его нельзя.",
@@ -643,12 +787,16 @@ export const plannerRu = {
       aiOff: "выключен — решения ждут ручной проверки, подбор и резюме недоступны",
       model: "Модель",
       modelHint:
-        "Проверки ДЗ и сдач на занятии, подбор занятия и ДЗ, правка ДЗ по просьбе, резюме об ученике. Например gpt-6.1-sol. Ключ API остаётся в .env",
+        "Подбор занятия и ДЗ, правка ДЗ по просьбе, резюме об ученике. Например gpt-6.1-sol. Ключ API остаётся в .env",
       shortlistModel: "Модель отсева",
       shortlistModelHint:
         "Первый, грубый этап подбора и определение тем ДЗ по комментарию — дешёвая модель, например gpt-6-luna. Пусто — основная модель. Если не ответит, подбор сам перейдёт на основную",
       effort: "Reasoning effort",
       effortHint: "Больше — точнее, но дольше и дороже",
+      checks: "Проверка решений",
+      checkModel: "Модель проверок",
+      checkModelHint: "Проверка ДЗ и сдач на занятии. Например gpt-6.2-sol. Пусто — основная модель",
+      checkEffort: "Reasoning effort проверок",
       homeworkCheck: "Проверка ДЗ",
       minConfidence: "Порог уверенности",
       minConfidenceHint: "Ниже порога — номер ждёт учителя (0–1). Действует и на сдачи на занятии",
@@ -657,7 +805,7 @@ export const plannerRu = {
       hourlyLimit: "Проверок ДЗ в час на ученика",
       hourlyLimitHint: "Лимит на одного ученика",
       checkConcurrency: "Параллельных проверок",
-      checkConcurrencyHint: "Сколько работ ИИ проверяет одновременно; сдачи на занятии идут вне очереди ДЗ",
+      checkConcurrencyHint: "Сколько работ ИИ проверяет одновременно, до 16; сдачи на занятии идут вне очереди ДЗ",
       lessonPlan: "ИИ-подбор занятий",
       lessonPlanOn: "Подбор заданий на занятие включён",
       shortlist: "Шорт-лист, номеров",
@@ -694,6 +842,14 @@ export const plannerRu = {
       checksKept: "Хранить завершённых проверок на ученика",
       checksKeptHint: "Старые записи истории удаляются; проверка с фото остаётся, пока не выйдет срок хранения её фото",
       login: "Страница входа",
+      calls: "Видеозвонки",
+      callsMode: "Звонки на занятиях",
+      callsModeHint: "Блок «Видеозвонок» на странице занятия у учителя и ученика",
+      callsModes: { off: "Выключены", selected: "У выбранных учителей", all: "У всех" },
+      callsTeachers: "Учителя",
+      callsTeachersHint: "Звонок есть на занятиях, где ведущий или соведущий — из этого списка",
+      callsNoTeachers: "Учителей пока нет.",
+      callsNotConfigured: "Видеосервер не настроен: без LIVEKIT_* в .env сервера звонков не будет.",
       loginHelp: "Контакт для «не получается войти»",
       loginHelpHint: "Показывается на странице входа; пусто — строка скрыта",
       saving: "Сохраняем…",
@@ -757,6 +913,10 @@ export const plannerRu = {
         stripAria: "Доступность сайта по внешним проверкам",
         stripTip: "{time} · {status} · {ok} из {total}",
         stripTipEmpty: "{time} · проверок не было",
+        video: "Видеозвонки",
+        videoStates: { off: "Не настроены", ok: "Работают", failing: "Видеосервер не отвечает" },
+        videoOffHint: "Нет настроек LIVEKIT_* в .env сервера.",
+        videoNow: "звонков сейчас: {calls} · участников: {people} · ответ за {ms} мс",
         telegram: "Telegram",
         telegramStates: {
           off: "Не настроен",
@@ -775,7 +935,7 @@ export const plannerRu = {
           disk: { label: "Диск", value: "{value} %", hint: "из {total} ГБ" },
           rss: { label: "Процесс сайта", value: "{value} МБ", hint: "работает {uptime}" },
           db: { label: "База данных", value: "{value} мс", hint: "ответ на SELECT 1" },
-          eventLoop: { label: "Задержки процесса", value: "{value} мс", hint: "99-й перцентиль event loop" }
+          eventLoop: { label: "Заморозки сайта", value: "{value} мс", hint: "самая долгая за 5 минут" }
         },
         dbNoAnswer: "нет ответа",
         sparkAria: "{label} за период: от {min} до {max}",
@@ -811,13 +971,13 @@ export const plannerRu = {
     },
     actions: {
       testAi: "Проверить подключение к ИИ",
-      testAiHint: "Тестовый запрос к основной модели и к модели отсева: доступность и задержка.",
+      testAiHint: "Тестовый запрос к основной модели, модели проверок и модели отсева: доступность и задержка.",
       retention: "Автоудаление фото сейчас",
       retentionHint: "Не ждать суточного таймера, удалить просроченное.",
       resetBudget: "Сбросить дневные бюджеты ИИ",
       resetBudgetHint: "Обнулить все четыре счётчика: проверки ДЗ, сдачи на занятии, подбор, резюме.",
       unfreeze: "Разморозить зависшие проверки",
-      unfreezeHint: "Пометить FAILED проверки ДЗ и сдачи на занятии, которые висят дольше 15 минут.",
+      unfreezeHint: "Пометить FAILED проверки ДЗ и сдачи на занятии, которые висят дольше 15 минут. Те, что ждут в очереди, не тронет.",
       flush: "Сбросить кэши платформы",
       flushHint: "Принудительно обновить данные на всех страницах.",
       testTelegram: "Тестовое сообщение в Telegram",
@@ -869,6 +1029,9 @@ export const plannerRu = {
       "lesson.schedule": "Время занятия",
       "lesson.finish": "Досрочное завершение занятия",
       "lesson.delete": "Удаление занятия",
+      "lesson.call_failed": "Не вышло войти в видеозвонок",
+      "lesson.call_remove": "Удаление из видеозвонка",
+      "lesson.call_allow": "Возврат в видеозвонок",
       "lesson.open_create": "Создание открытого занятия",
       "lesson.lead_take": "Учитель взял занятие",
       "lesson.lead_release": "Учитель отказался от занятия",
@@ -889,6 +1052,7 @@ export const plannerRu = {
       "homework.ai_edit": "Итог ИИ-правки ДЗ",
       "auth.login_blocked": "Вход заблокирован",
       "profile.password_change": "Смена своего пароля",
+      "profile.name_change": "Смена своего имени",
       "student_profile.update": "Подсказки ИИ об ученике",
       "parent_call.record": "Звонок родителям",
       "topic.update": "Правка темы",
@@ -1016,7 +1180,6 @@ export const plannerRu = {
 export const plannerEn: typeof plannerRu = {
   common: {
     open: "Open",
-    pdf: "PDF",
     cancel: "Cancel",
     undo: "Undo",
     retry: "Retry",
@@ -1085,13 +1248,12 @@ export const plannerEn: typeof plannerRu = {
     kicker: "Lessons",
     title: "Lessons with AI selection",
     composeTitle: "Compose a lesson",
-    hintEmpty: "No lessons yet — compose the first one: for one student (AI will build a problem set) or an open lesson with sign-up.",
+    empty: "No lessons yet. Compose the first one: for one student or an open lesson with sign-up.",
     hint: "For one student — AI selection or manual choice of problems. Or an open lesson: students sign up themselves from the schedule.",
     untimed: "No time set",
     assignTime: "Set time",
     today: "Today",
     upcoming: "Upcoming",
-    past: "Past",
     selectionInProgress: "selecting {ready} / {total}"
   },
   lessonNew: {
@@ -1124,6 +1286,7 @@ export const plannerEn: typeof plannerRu = {
       atTime: "at {time}",
       submittedAt: "Submitted {time} MSK",
       uncertainMarked: "not recognised",
+      notCheckedMarked: "not AI-checked",
       reasonDiagnostic: "Diagnostic"
     },
     justNow: "just now",
@@ -1139,6 +1302,7 @@ export const plannerEn: typeof plannerRu = {
     minutesOnNumber: "{n} min on the problem",
     checkFailed: "check failed",
     uncertain: "not recognised — mark manually",
+    notChecked: "not AI-checked — mark manually",
     injectionSuspected: "instruction text on the photo",
     injectionCheckYourself: "check it yourself",
     diagnostics: {
@@ -1161,6 +1325,7 @@ export const plannerEn: typeof plannerRu = {
       },
       confidence: "confidence {n}%",
       failed: "The auto-check did not work — look at the solution in the photo and set the result yourself.",
+      skipped: "not run: the daily AI limit was reached",
       studentAnswer: "Student’s answer (as read by the AI)",
       referenceAnswer: "Reference answer",
       notRecognized: "not recognised",
@@ -1172,13 +1337,18 @@ export const plannerEn: typeof plannerRu = {
     },
     live: {
       region: "Lesson progress",
-      clock: "{elapsed} of {total} · {left} left",
-      clockTimeUp: "{elapsed} of {total} · time is up",
-      clockOvertime: "{elapsed} of {total} · time is up, students can submit for another {left}",
+      clockLeftMinutes: "{left} of {total}\u00a0min left",
+      clockLeft: "{left} of {total} left",
+      clockTimeUp: "time is up",
+      clockOvertime: "time is up · {left} more to submit",
+      spanMinutes: "{m}\u00a0min",
+      spanHours: "{h}\u00a0h",
+      spanHoursMinutes: "{h}\u00a0h\u00a0{m}\u00a0min",
       openEarlyLabel: "Open to join",
       openEarly: "students can already come in",
       timeBar: "Lesson time",
-      timeBarValue: "{elapsed} min of {total}",
+      timeBarMinutes: "{elapsed} of {total}\u00a0min passed",
+      timeBarSpan: "{elapsed} of {total} passed",
       today: "today",
       tomorrow: "tomorrow",
       atTime: "{day} at {time}",
@@ -1193,6 +1363,7 @@ export const plannerEn: typeof plannerRu = {
       confirmEffect: "Marks will be added to students’ progress, and the results will be finalised.",
       confirmUnmarked: "Still unmarked: {count}. Unsubmitted ones will get “{skipped}”, and submitted ones without credit will get “{notSolved}”.",
       confirmChecking: "Still being checked: {count}. The check will set the result.",
+      confirmUnchecked: "Not checked by the AI: {count}. The mark is up to you.",
       confirmAllMarked: "All problems are marked.",
       numberForms: ["{n} problem", "{n} problems"],
       continue: "Continue lesson",
@@ -1204,17 +1375,16 @@ export const plannerEn: typeof plannerRu = {
     downloadPdf: "Download PDF",
     openProfile: "Student profile — opens in a new tab",
     answersPdf: "Answers (PDF)",
+    pdfNoNumbers: "There are no problems in the set yet",
     issueHomework: "Assign homework from results",
     delete: "Delete lesson",
     deleteTitle: "Delete lesson?",
     deleteDescription: "Deleting removes the lesson, its problem sets, and its submissions and marks. Students’ progress is kept. This cannot be undone.",
     manage: {
-      title: "Manage lesson",
       aiOff: "AI selection is unavailable — add problems manually",
-      coLeaderLeave: "Only the main teacher, {name}, can delete the lesson. You can step down — the lesson stays with the other teachers.",
-      coLeaderLeaveNoPrimary: "Only the main teacher can delete the lesson. You can step down — the lesson stays with the other teachers.",
-      coLeaderOnly: "Only the main teacher, {name}, can delete the lesson. You can step down only before an open lesson starts.",
-      coLeaderOnlyNoPrimary: "Only the main teacher can delete the lesson. You can step down only before an open lesson starts.",
+      more: "More lesson actions",
+      deleteOnlyPrimary: "Only {name} can delete this",
+      deleteOnlyPrimaryNoName: "Only the main teacher can delete this",
       leave: "Step down",
       leaveTitle: "Step down from the lesson?",
       leaveDescription: "You will stop teaching this lesson and lose access to its board. Students' sets and sign-ups stay with the other teachers.",
@@ -1259,13 +1429,12 @@ export const plannerEn: typeof plannerRu = {
     },
     submitted: "submitted {done} / {total}",
     inClassSince: "in class since {time}",
-    notOpened: "has not opened the lesson yet",
+    notOpened: "not in class yet",
     topicMore: "{topic} and {n} more",
     expandCard: "Expand",
     collapseCard: "Collapse",
     expandCardAria: "Show problems: {name}",
     collapseCardAria: "Hide problems: {name}",
-    noSubmissions: "no submissions for {n} min",
     aiSelecting: "AI is selecting problems…",
     mainPart: "Main part",
     extraPart: "Extra part",
@@ -1276,19 +1445,21 @@ export const plannerEn: typeof plannerRu = {
       marked: "{count} marked",
       awaitingTotal: "{n} to mark",
       solvedTotal: "{count} solved",
-      idleAlert: "No submissions for {n}\u00a0min\u00a0—\u00a0check\u00a0in",
-      idleWarn: "No submissions for {n}\u00a0min",
+      idle: "no submissions for\u00a0{time}",
+      idleAbsent: "not in class for\u00a0{time}",
+      urgent: "urgent",
+      noNumbers: "no problems yet",
       awaitingForms: ["{n} submission to\u00a0mark", "{n} submissions to\u00a0mark"],
       checkingForms: ["{n} submission being\u00a0checked", "{n} submissions being\u00a0checked"],
-      allMarked: "All marked",
-      submittedMarked: "Submissions marked",
-      noSubmissions: "No submissions yet",
+      allMarked: "all marked",
+      segmentAwaiting: "to mark",
+      segmentChecking: "being checked",
+      segmentEmpty: "not submitted",
       solved: "{count} solved",
       joinedFinished: "joined at {time}",
       notOpenedFinished: "didn't open the lesson",
       legendAwaiting: "submitted, to mark",
-      legendChecking: "submitted, being checked",
-      legendEmpty: "not submitted"
+      legendChecking: "submitted, being checked"
     }
   },
   lessonCompose: {
@@ -1307,7 +1478,8 @@ export const plannerEn: typeof plannerRu = {
     modeAria: "How to compose the lesson",
     aiUnavailable: "AI selection is unavailable right now",
     modeAi: "AI selection",
-    modeManual: "Pick manually"
+    modeManual: "Pick manually",
+    limitReached: "No more than {max} problems in a set"
   },
   lessonCreateForm: {
     speedNotSet: "Not set",
@@ -1331,7 +1503,7 @@ export const plannerEn: typeof plannerRu = {
     title: "Compose a lesson"
   },
   lessonDelete: {
-    label: "Delete",
+    label: "Delete lesson",
     title: "Delete lesson?",
     description:
       "The lesson and all selected problem sets will be deleted. Results already marked on students’ problems will be kept. This cannot be undone.",
@@ -1340,7 +1512,9 @@ export const plannerEn: typeof plannerRu = {
   lessonManualAdd: {
     label: "Add problem",
     toMain: "To main",
-    toExtra: "To extra"
+    toExtra: "To extra",
+    mainRoomLeft: "Places left in the main part: {n}",
+    extraRoomLeft: "Places left in the extra part: {n}"
   },
   homeworkPlans: {
     list: {
@@ -1453,62 +1627,171 @@ export const plannerEn: typeof plannerRu = {
     record: "Log a call",
     history: "History ({n})"
   },
-  // Developer statistics (lib/platform-statistics.ts): pulse, teachers, students at risk.
+  // Developer statistics: teachers' lesson hours with a download (lib/teacher-hours.ts), student
+  // progress by topic (lib/topic-progress.ts), teachers' work and "needs attention"
+  // (lib/platform-statistics.ts), AI and the bank. Period — lib/stats-period.ts. Minimal text
+  // (owner's request, 21.12.2026): explanations live in the collapsed "How we count".
   statistics: {
     periodAria: "Statistics period",
     periods: {
-      week: {
-        label: "This week",
-        range: "The week from {from} until now. Compared with the same part of last week: {prevFrom} – {prevTo}.",
-        comparison: "vs last week",
-        same: "same as last week",
-        span: "this week"
-      },
-      "30d": {
-        label: "30 days",
-        range: "The last 30 days: {from} until now. Compared with the 30 days before: {prevFrom} – {prevTo}.",
-        comparison: "vs the previous 30 days",
-        same: "same as the previous 30 days",
-        span: "in 30 days"
-      }
+      week: { label: "This week", span: "this week" },
+      "prev-week": { label: "Last week", span: "last week" },
+      month: { label: "This month", span: "this month" },
+      "prev-month": { label: "Last month", span: "last month" },
+      custom: { label: "Custom dates", span: "for the chosen days" }
+    },
+    range: "{range} · compared with {previous}",
+    custom: {
+      from: "From",
+      to: "To",
+      fromAria: "First day of the period",
+      toAria: "Last day of the period",
+      apply: "Show"
     },
     trend: {
-      up: "+{n} {comparison} (was {previous})",
-      down: "−{n} {comparison} (was {previous})"
+      up: "+{n} · was {previous}",
+      down: "−{n} · was {previous}",
+      same: "no change"
     },
-    pulse: {
-      title: "Platform pulse",
-      active: {
-        label: "Studied {span}",
-        of: "of {total} students",
-        note: "Sent solutions, attended a lesson or got a mark.",
-        month: "In 30 days: {n}."
-      },
-      sent: {
-        label: "Homework with solution photos {span}",
-        note: "Homework with solution photos sent by students. A teacher's marks without photos are not counted here — they are in “Homework checked”. Assigned in the same time: {issued}."
-      },
-      checked: {
-        label: "Homework checked {span}",
-        note: "Homework where an AI check of photos finished or a teacher marked a number themselves — with or without photos."
-      },
-      lessons: {
-        label: "Lessons held {span}",
-        note: "By the timetable, only lessons with students. Open lessons among them: {open}.",
-        liveForms: ["{n} in progress now", "{n} in progress now"]
-      },
-      newcomers: "Not started yet: {n}",
-      noteToggle: "What counts"
+    howTo: "How we count",
+    hours: {
+      title: "Lesson hours",
+      download: "Download Excel",
+      downloadTitle: "Summary by teacher and every lesson in the period",
+      duration: { hours: "{h}\u00a0h", minutes: "{m}\u00a0min", both: "{h}\u00a0h {m}\u00a0min" },
+      lessonsForms: ["{n} lesson", "{n} lessons"],
+      cards: { total: "Total", group: "Group", individual: "One-to-one" },
+      columns: { teacher: "Teacher", group: "Group", individual: "One-to-one", total: "Total" },
+      sortedBy: "Teachers by hours, most first",
+      developer: "developer",
+      empty: "No counted lessons.",
+      idle: "No lessons: {names}.",
+      withoutLeaderForms: [
+        "{n} more lesson with no teacher ({hours}) — included in “Total”.",
+        "{n} more lessons with no teacher ({hours}) — included in “Total”."
+      ],
+      notCreditedTitle: "Not counted",
+      absentForms: ["{n} lesson ({hours}): nobody came", "{n} lessons ({hours}): nobody came"],
+      unmarkedForms: ["{n} lesson ({hours}): attendance not marked", "{n} lessons ({hours}): attendance not marked"],
+      emptyForms: ["{n} lesson ({hours}): nobody signed up", "{n} lessons ({hours}): nobody signed up"],
+      notCreditedHint: "If a student was there, fix the attendance mark on the lesson board.",
+      liveForms: ["{n} lesson in progress will count once it ends.", "{n} lessons in progress will count once they end."],
+      rules:
+        "A lesson counts once its scheduled time has passed and at least one student is marked as present. Duration follows the schedule. A group lesson is an open lesson or one with several students. With two teachers leading, each gets the hours, while “Total” counts the lesson once.",
+      export: {
+        fileName: "Lesson hours {from} – {to}",
+        summarySheet: "By teacher",
+        lessonsSheet: "Lessons",
+        title: "Lesson hours: {range}",
+        rules:
+          "A lesson counts once its scheduled time has passed and at least one student is marked as present. Duration follows the schedule. A lesson with several teachers leading counts in full for each of them and once in the platform total. Hours are shown with two decimals but stored exactly, so the sums add up.",
+        summaryHeaders: {
+          teacher: "Teacher",
+          groupHours: "Group, h",
+          groupLessons: "Group lessons",
+          individualHours: "One-to-one, h",
+          individualLessons: "One-to-one lessons",
+          totalHours: "Total, h",
+          totalLessons: "Total lessons"
+        },
+        developerName: "{name} (developer)",
+        withoutLeader: "No teacher leading",
+        platformTotal: "Platform total",
+        notCreditedAbsent: "Not counted: nobody came",
+        notCreditedUnmarked: "Not counted: attendance not marked",
+        notCreditedEmpty: "Not counted: nobody signed up",
+        lessonsTitle: "Lessons: {range}",
+        lessonsHint:
+          "One row per lesson per teacher: a lesson with two teachers has two rows. Filter by teacher and the sum of “Hours” matches their row on the “By teacher” sheet.",
+        lessonHeaders: {
+          date: "Date",
+          time: "Start",
+          teacher: "Teacher",
+          format: "Format",
+          minutes: "Minutes",
+          hours: "Hours",
+          credited: "Counted",
+          reason: "Why not counted",
+          enrolled: "Signed up",
+          present: "Present",
+          coLeaders: "Other teachers",
+          title: "Lesson",
+          link: "Link"
+        },
+        formats: { group: "group", individual: "one-to-one" },
+        yes: "yes",
+        no: "no",
+        reasons: { absent: "nobody came", unmarked: "attendance not marked", empty: "nobody signed up" },
+        noLeader: "— no teacher"
+      }
     },
-    teachers: {
-      title: "Teachers",
-      hint: "Numbers are {span}. A lesson led by two teachers counts for each of them, so the teachers' total can exceed “Lessons held”. “Students” are the teacher's favourites plus the students of their lessons (in the period and the week ahead). “Homework checked” is homework where the teacher marked at least one number themselves.",
+    progress: {
+      title: "Student progress",
+      cards: {
+        active: { label: "Studied", of: "of {total}" },
+        started: { label: "Started a new topic" },
+        leveled: { label: "Moved up a level" }
+      },
+      studentsWordForms: ["student", "students"],
+      numberForms: ["{n} number", "{n} numbers"],
+      topics: {
+        columns: { topic: "Topic", worked: "Students", current: "Now", mastered: "Reached level 3", stuck: "Stuck" },
+        empty: "No topic marks yet.",
+        openAria: "Students of the topic “{topic}”"
+      },
+      search: {
+        placeholder: "Find a student",
+        aria: "Search students by name",
+        clear: "Clear search",
+        foundForms: ["Found {n} student", "Found {n} students"],
+        nothing: "Nobody found."
+      },
+      attention: {
+        title: "Need attention",
+        all: "All ({n})",
+        empty: "Nobody needs attention right now."
+      },
+      topicList: {
+        countForms: ["{n} student", "{n} students"],
+        reset: "All topics"
+      },
+      chips: {
+        overdueForms: ["{n} homework overdue", "{n} homework overdue"],
+        notSolved: "many “not solved”",
+        inactiveForms: ["inactive for {n} day", "inactive for {n} days"],
+        inactiveLong: "inactive for long",
+        neverStarted: "not started yet"
+      },
+      legend: { level: "topic level", current: "now", trouble: "many not solved" },
+      row: {
+        noTopics: "No topic work yet",
+        details: "By topic",
+        levelAria: "level {level} of {max}",
+        noLevel: "nothing solved",
+        trouble: "stuck",
+        currentBadge: "now"
+      },
+      table: {
+        topic: "Topic",
+        when: "When",
+        solved: "Solved",
+        partial: "With mistakes",
+        notSolved: "Not solved",
+        level: "Level",
+        marks: "Marks",
+        span: "{from} – {to}",
+        since: "since {from}"
+      },
+      rules:
+        "A topic’s level is the hardest number solved (1 basic, 2 intermediate, 3 advanced). “Now” is the topic of the student’s latest work (within 30 days). “Stuck” means {numbers} or more not solved, and no fewer than solved. “Studied” means submitted solutions, attended a lesson or got a mark.",
+      showMore: "Show more"
+    },
+    work: {
+      title: "Teachers’ work",
       sortedBy: "Sorted by “{column}”",
-      journalLink: "The teacher's actions in the journal",
-      liveNow: "teaching a lesson now",
+      journalLink: "The teacher’s actions in the journal",
       columns: {
         name: "Teacher",
-        lessons: "Lessons",
         homework: "Homework assigned",
         checked: "Homework checked",
         calls: "Parent calls",
@@ -1517,25 +1800,10 @@ export const plannerEn: typeof plannerRu = {
       },
       idle: "nothing in the period",
       never: "none",
-      empty: "No teachers yet. Create them in “Accounts”, on the “Teachers” tab.",
-      withoutTeacherForms: [
-        "{n} more lesson was held without a teacher leading it: a developer led it or the teacher was deleted.",
-        "{n} more lessons were held without a teacher leading them: a developer led them or the teacher was deleted."
-      ]
+      empty: "No teachers yet.",
+      rules: "“Homework checked” is homework where the teacher marked at least one number themselves. “Students” are the teacher’s favourites plus the students of their lessons."
     },
     risk: {
-      title: "Students at risk",
-      hint: "Whom to message or call: homework overdue in the last {overdueDays} days, many “not solved” in {redDays} days, no activity for {inactiveDays} days or longer, or still not started {inactiveDays} days after the account was created. Most urgent first.",
-      shownOf: "Showing the {shown} most urgent of {total}.",
-      goneForms: [
-        "{n} more student has not studied for over {days} days and is not listed.",
-        "{n} more students have not studied for over {days} days and are not listed."
-      ],
-      goneLink: "Inactive students in “Accounts”",
-      empty: "Nobody is at risk right now: no overdue homework, no “not solved” streaks and no missing students.",
-      newcomersTitle: "Newcomers who have not started yet",
-      newcomersHint: "Accounts younger than {days} days are not counted as at risk yet.",
-      newcomersMoreForms: ["and {n} more student", "and {n} more students"],
       reasons: {
         overdueForms: ["{n} homework overdue", "{n} homework overdue"],
         overdueSinceForms: ["due {n} day ago", "due {n} days ago"],
@@ -1550,15 +1818,13 @@ export const plannerEn: typeof plannerRu = {
       }
     },
     more: {
-      title: "AI and the problem bank",
       ai: "AI {span}: {runs}, {cost}",
-      aiPerStudent: "≈ {cost} per student who studied",
       aiFailedForms: ["{n} failure", "{n} failures"],
       aiRunsForms: ["{n} run", "{n} runs"],
       aiNone: "AI was not used {span}.",
-      aiJournal: "Details in the journal",
-      aiJournalRows: "The journal has more rows than runs: shortlisting candidates before a selection is logged as a separate row. It is not counted as a run, but its cost is included in the total.",
-      bank: "Bank: {numbers}, with a problem statement {withCondition} ({conditionPercent}%), with an answer {withAnswer} ({answerPercent}%).",
+      aiExpired: "AI usage older than {days} days is not kept.",
+      aiJournal: "Journal",
+      bank: "Bank: {numbers}, with a problem statement {conditionPercent}%, with an answer {answerPercent}%.",
       bankNumbersForms: ["{n} number", "{n} numbers"]
     }
   },
@@ -1584,6 +1850,23 @@ export const plannerEn: typeof plannerRu = {
     },
     running: "Running…",
     actionRunning: "Action in progress…",
+    retentionConfirm: {
+      daysForms: ["{n} day", "{n} days"],
+      runTitleForms: ["Delete {n} solution photo?", "Delete {n} solution photos?"],
+      runText: "These are homework and lesson solution photos older than {days}. They will be deleted for good and cannot be restored.",
+      run: "Delete photos",
+      running: "Deleting…",
+      shorterTitle: "Shorten photo storage to {days}?",
+      currentForms: ["Photos are kept for {n} day now.", "Photos are kept for {n} days now."],
+      currentNone: "Photos are not deleted now.",
+      shorterTextForms: [
+        "The next daily clean-up will delete {n} solution photo older than the new limit for good.",
+        "The next daily clean-up will delete {n} solution photos older than the new limit for good."
+      ],
+      shorterTextNone: "No photos are older than the new limit yet, but new ones will be deleted sooner.",
+      shorten: "Shorten",
+      shortening: "Saving…"
+    },
     broadcast: {
       titleLabel: "Title",
       titlePlaceholder: "For example: no lesson tomorrow",
@@ -1598,11 +1881,11 @@ export const plannerEn: typeof plannerRu = {
       all: "All students",
       selected: "Selected",
       allHint: "All students will get the notification: {n}.",
-      searchPlaceholder: "Start typing a student's name…",
+      searchPlaceholder: "Student's name or login…",
       searchAria: "Student search",
       remove: "Remove {name}",
       picked: "Selected: {n}",
-      nonePicked: "No one selected yet — find a student by name.",
+      nonePicked: "No one selected yet — find a student by name or login.",
       confirmAllTitle: "Send the notification to all students: {n}?",
       confirmAllText: "Every student on the platform will get it. It can't be recalled.",
       confirmAll: "Send to all"
@@ -1614,12 +1897,16 @@ export const plannerEn: typeof plannerRu = {
       aiOff: "off — solutions wait for manual checking, selection and summaries are unavailable",
       model: "Model",
       modelHint:
-        "Homework and lesson checks, lesson and homework selection, homework edits on request, student summaries. For example gpt-6.1-sol. The API key stays in .env",
+        "Lesson and homework selection, homework edits on request, student summaries. For example gpt-6.1-sol. The API key stays in .env",
       shortlistModel: "Shortlist model",
       shortlistModelHint:
         "The first, rough stage of selection and working out homework topics from the comment — a cheap model, e.g. gpt-6-luna. Empty — the main model. If it fails, selection falls back to the main one",
       effort: "Reasoning effort",
       effortHint: "Higher — more accurate, but slower and pricier",
+      checks: "Solution checks",
+      checkModel: "Check model",
+      checkModelHint: "Homework and lesson submission checks. For example gpt-6.2-sol. Empty — the main model",
+      checkEffort: "Check reasoning effort",
       homeworkCheck: "Homework check",
       minConfidence: "Confidence threshold",
       minConfidenceHint: "Below the threshold — the problem waits for the teacher (0–1). Applies to lesson submissions too",
@@ -1628,7 +1915,7 @@ export const plannerEn: typeof plannerRu = {
       hourlyLimit: "Homework checks per hour per student",
       hourlyLimitHint: "Limit per student",
       checkConcurrency: "Parallel checks",
-      checkConcurrencyHint: "How many submissions the AI checks at once; lesson submissions go ahead of homework",
+      checkConcurrencyHint: "How many submissions the AI checks at once, up to 16; lesson submissions go ahead of homework",
       lessonPlan: "AI lesson selection",
       lessonPlanOn: "Lesson problem selection is on",
       shortlist: "Shortlist, problems",
@@ -1665,6 +1952,14 @@ export const plannerEn: typeof plannerRu = {
       checksKept: "Completed checks kept per student",
       checksKeptHint: "Older history entries are deleted; a check with photos stays until its photos reach their retention period",
       login: "Login page",
+      calls: "Video calls",
+      callsMode: "Lesson calls",
+      callsModeHint: "The “Video call” block on the lesson page for teachers and students",
+      callsModes: { off: "Off", selected: "Selected teachers", all: "Everyone" },
+      callsTeachers: "Teachers",
+      callsTeachersHint: "Lessons led or co-led by someone on this list have a call",
+      callsNoTeachers: "No teachers yet.",
+      callsNotConfigured: "The video server isn't configured: without LIVEKIT_* in the server .env there are no calls.",
       loginHelp: "Contact for “can't sign in”",
       loginHelpHint: "Shown on the login page; empty — the line is hidden",
       saving: "Saving…",
@@ -1728,6 +2023,10 @@ export const plannerEn: typeof plannerRu = {
         stripAria: "Site reachability from external checks",
         stripTip: "{time} · {status} · {ok} of {total}",
         stripTipEmpty: "{time} · no checks",
+        video: "Video calls",
+        videoStates: { off: "Not configured", ok: "Working", failing: "The video server doesn't respond" },
+        videoOffHint: "LIVEKIT_* settings are missing from the server .env.",
+        videoNow: "calls now: {calls} · participants: {people} · response in {ms} ms",
         telegram: "Telegram",
         telegramStates: {
           off: "Not configured",
@@ -1746,7 +2045,7 @@ export const plannerEn: typeof plannerRu = {
           disk: { label: "Disk", value: "{value}%", hint: "of {total} GB" },
           rss: { label: "Site process", value: "{value} MB", hint: "up for {uptime}" },
           db: { label: "Database", value: "{value} ms", hint: "SELECT 1 response" },
-          eventLoop: { label: "Process delays", value: "{value} ms", hint: "event loop 99th percentile" }
+          eventLoop: { label: "Site freezes", value: "{value} ms", hint: "longest in 5 minutes" }
         },
         dbNoAnswer: "no answer",
         sparkAria: "{label} over the period: from {min} to {max}",
@@ -1782,13 +2081,13 @@ export const plannerEn: typeof plannerRu = {
     },
     actions: {
       testAi: "Test AI connection",
-      testAiHint: "A test request to the main model and the shortlist model: availability and latency.",
+      testAiHint: "A test request to the main, check and shortlist models: availability and latency.",
       retention: "Auto-delete photos now",
       retentionHint: "Do not wait for the daily timer, delete expired ones.",
       resetBudget: "Reset daily AI budgets",
       resetBudgetHint: "Zero all four counters: homework checks, lesson submissions, selection, summaries.",
       unfreeze: "Unfreeze stale checks",
-      unfreezeHint: "Mark homework checks and lesson submissions pending for over 15 minutes as FAILED.",
+      unfreezeHint: "Mark homework checks and lesson submissions pending for over 15 minutes as FAILED. The ones waiting in the queue stay.",
       flush: "Flush platform caches",
       flushHint: "Force-refresh data on every page.",
       testTelegram: "Test message to Telegram",
@@ -1840,6 +2139,9 @@ export const plannerEn: typeof plannerRu = {
       "lesson.schedule": "Lesson time set",
       "lesson.finish": "Lesson finished early",
       "lesson.delete": "Lesson deleted",
+      "lesson.call_failed": "Could not join the video call",
+      "lesson.call_remove": "Removed from the video call",
+      "lesson.call_allow": "Let back into the video call",
       "lesson.open_create": "Open lesson created",
       "lesson.lead_take": "Teacher took a lesson",
       "lesson.lead_release": "Teacher stepped down",
@@ -1860,6 +2162,7 @@ export const plannerEn: typeof plannerRu = {
       "homework.ai_edit": "AI homework edit result",
       "auth.login_blocked": "Sign-in blocked",
       "profile.password_change": "Own password change",
+      "profile.name_change": "Own name change",
       "student_profile.update": "AI hints about a student",
       "parent_call.record": "Call to parents",
       "topic.update": "Topic edited",

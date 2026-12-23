@@ -4,7 +4,7 @@
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import test from "node:test";
 import assert from "node:assert/strict";
-import { planLessonItemsUpdate } from "@/domain/lesson-plan";
+import { keepUnseenNumbers, planLessonItemsUpdate } from "@/domain/lesson-plan";
 
 const existing = [
   { id: "item-a", homeworkNumberId: "n-a", hasSubmission: false },
@@ -56,4 +56,25 @@ test("planLessonItemsUpdate: перенос из основной части в 
   assert.deepEqual(plan.toCreate, []);
   assert.deepEqual(plan.toDelete, []);
   assert.deepEqual(plan.blockedItemIds, []);
+});
+
+test("keepUnseenNumbers: номер, выданный вторым ведущим секунду назад, из набора не пропадает", () => {
+  const set = (main: string[], extra: string[] = []) => [
+    ...main.map((homeworkNumberId) => ({ homeworkNumberId, isExtra: false })),
+    ...extra.map((homeworkNumberId) => ({ homeworkNumberId, isExtra: true }))
+  ];
+
+  // В наборе уже a, b и чужие x, y (y — в доп. части); доска видела только a, b и добавляет c.
+  assert.deepEqual(keepUnseenNumbers({ mainIds: ["a", "b", "c"], extraIds: [] }, set(["a", "b", "x"], ["y"]), ["a", "b"]), {
+    mainIds: ["a", "b", "x", "c"],
+    extraIds: ["y"]
+  });
+  // Убирает b — чужой x остаётся, b уходит: его доска видела.
+  assert.deepEqual(keepUnseenNumbers({ mainIds: ["a"], extraIds: [] }, set(["a", "b", "x"]), ["a", "b"]), { mainIds: ["a", "x"], extraIds: [] });
+  // Набор был пуст: оба добавляют первыми.
+  assert.deepEqual(keepUnseenNumbers({ mainIds: ["c"], extraIds: [] }, set(["x"]), []), { mainIds: ["x", "c"], extraIds: [] });
+  // Чужой номер, который доска добавляет и сама, не задваивается, а переезжает, куда она просит.
+  assert.deepEqual(keepUnseenNumbers({ mainIds: ["a"], extraIds: ["x"] }, set(["a", "x"]), ["a"]), { mainIds: ["a"], extraIds: ["x"] });
+  // Доска видела всё — список как есть.
+  assert.deepEqual(keepUnseenNumbers({ mainIds: ["b"], extraIds: ["y"] }, set(["a", "b"], ["y"]), ["a", "b", "y"]), { mainIds: ["b"], extraIds: ["y"] });
 });

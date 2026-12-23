@@ -4,7 +4,7 @@
  * The owner's rule for this sync: realtime is simulated by a scripted fake participant on the mock clock, so that
  * one device shows everything the site shows between two browsers — someone else's cursor with a name, a line
  * appearing while it is being written (live chunks, now and then one out of order), the finished line replacing
- * the draft, the laser, a formula, an erase, and (for a leader) a visible box that «следить» follows.
+ * the draft, the laser, an erase, and (for a leader) a visible box that «следить» follows.
  *
  * - **Who.** When a real viewer's stream opens, ONE other person of that lesson joins (clientId `fake_<userId>`):
  *   for a student viewer the primary teacher, else the first co-teacher, else another participant; for a leader or
@@ -21,7 +21,6 @@ import type {
   ApplyBoardOpsResult,
   PresenceView,
   StrokeData,
-  TextData,
   WhiteboardItem,
   WhiteboardMember,
   WhiteboardOp,
@@ -87,7 +86,7 @@ export const BOARD_SCRIPT_TIMINGS = {
   livePointsPerChunk: 3,
   walkMinMs: 2_000,
   walkMaxMs: 3_000,
-  /** Moving to where the next line, text or erase happens. */
+  /** Moving to where the next line or erase happens. */
   approachMs: 400,
   /** The two laser touches and the pause between them (1–2 s of laser in all). */
   laserTouchMs: [900, 700] as const,
@@ -97,9 +96,6 @@ export const BOARD_SCRIPT_TIMINGS = {
   /** More scripted lines than this on the board: the oldest one is erased. */
   keepStrokes: 4,
 } as const;
-
-/** The text a leader fake writes once per board. */
-export const BOARD_SCRIPT_TEXT = "$\\log_2 8 = 3$";
 
 /** The clientId of the fake: `fake_<userId>` passes the site's `parseClientId` for every fixture id. */
 export function boardScriptClientId(userId: string): string {
@@ -208,9 +204,9 @@ const SHAPES: readonly ((origin: Point, rng: () => number) => number[])[] = [
   },
 ];
 
-type Scene = "walk" | "stroke" | "laser" | "text" | "erase";
+type Scene = "walk" | "stroke" | "laser" | "card" | "erase";
 
-/** The scenes of one round; the text (leader, once per board) and the erase (more than 4 lines) cut in. */
+/** The scenes of one round; the card (leader, once per board) and the erase (more than 4 lines) cut in. */
 const CYCLE: readonly Scene[] = ["walk", "stroke", "laser", "walk", "stroke"];
 
 type LiveDraft = { strokeId: string; page: number; nextSeq: number; color: string; width: number };
@@ -230,6 +226,8 @@ type Run = {
   strokes: string[];
   /** Rounds of `CYCLE` played. */
   scene: number;
+  /** The leader's card scene has been played. */
+  carded: boolean;
   /** Laser touch number (`LaserSegment.s`). */
   touch: number;
   /** Phase of the slow pan of the visible box. */
@@ -509,17 +507,9 @@ export function createBoardScript(core: MockCore, deps: { q: MockQueries; host: 
     });
   };
 
-  const text = (run: Run, done: () => void): void => {
-    const page = syncPage(run);
-    const at = pointIn(run, workBox(run));
-    move(run, at, T.approachMs, false, (completed) => {
-      if (completed) {
-        const data: TextData = { x: at.x, y: at.y, text: BOARD_SCRIPT_TEXT, color: "#1e66f5", size: 22 };
-        applyOps(run, [{ type: "create", items: [{ id: freshId(run), page, kind: "TEXT", data }] }]);
-      }
-      done();
-    });
-  };
+  // SYNC-TODO(board): the leader puts the condition card of the first number that has none on the board yet
+  // (95-sync-whiteboard §3.6). A free text is no longer a valid op, so until then the scene is a walk.
+  const card = walk;
 
   const erase = (run: Run, done: () => void): void => {
     const oldest = liveStrokes(run)[0];
@@ -534,19 +524,19 @@ export function createBoardScript(core: MockCore, deps: { q: MockQueries; host: 
     });
   };
 
-  const hasText = (run: Run): boolean =>
-    ownItems(run).some((item) => item.kind === "TEXT" && (item.data as TextData).text === BOARD_SCRIPT_TEXT);
-
   const pickScene = (run: Run): Scene => {
     const drawing = canDraw(run);
     if (drawing && liveStrokes(run).length > T.keepStrokes) return "erase";
-    if (drawing && run.role === "leader" && run.scene >= 2 && !hasText(run)) return "text";
+    if (drawing && run.role === "leader" && run.scene >= 2 && !run.carded) {
+      run.carded = true;
+      return "card";
+    }
     const next = CYCLE[run.scene % CYCLE.length] ?? "walk";
     run.scene += 1;
     return next === "stroke" && !drawing ? "walk" : next;
   };
 
-  const SCENES: Record<Scene, (run: Run, done: () => void) => void> = { walk, stroke, laser, text, erase };
+  const SCENES: Record<Scene, (run: Run, done: () => void) => void> = { walk, stroke, laser, card, erase };
 
   function nextScene(run: Run): void {
     if (!alive(run)) return stopRun(run);
@@ -612,6 +602,7 @@ export function createBoardScript(core: MockCore, deps: { q: MockQueries; host: 
         page: 0,
         strokes: [],
         scene: 0,
+        carded: false,
         touch: 0,
         pan: 0,
         live: null,

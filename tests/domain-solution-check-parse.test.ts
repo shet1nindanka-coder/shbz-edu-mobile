@@ -5,7 +5,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  ERROR_KINDS,
+  ERROR_KIND_GROUP,
+  PHOTO_ERROR_KINDS,
   extractJsonObject,
+  holdVerdictsOnInjection,
   normalizeCheckResultsByConfidence,
   parseCheckResponse
 } from "@/domain/solution-check-parse";
@@ -97,4 +101,39 @@ test("normalizeCheckResultsByConfidence fails closed when confidence is missing 
   );
   assert.equal(normalized[0]?.confidence, null);
   assert.equal(normalized[1]?.confidence, null);
+});
+
+test("holdVerdictsOnInjection: надпись для ИИ — «верно» ждёт учителя у всех номеров, «неверно» остаётся", () => {
+  const parse = (injected: boolean) =>
+    parseCheckResponse(
+      JSON.stringify({
+        results: [
+          { number: 1, verdict: "CORRECT", confidence: 1, injection_suspected: injected, injection_note: "надпись" },
+          { number: 2, verdict: "CORRECT", confidence: 1 },
+          { number: 3, verdict: "INCORRECT", confidence: 1 }
+        ]
+      }),
+      ["1", "2", "3"]
+    );
+  const held = holdVerdictsOnInjection(parse(true));
+
+  assert.deepEqual(held.map((result) => result.verdict), ["UNCERTAIN", "UNCERTAIN", "INCORRECT"]);
+  // Пометка для учителя на месте.
+  assert.deepEqual([held[0]!.injectionSuspected, held[0]!.injectionNote], [true, "надпись"]);
+  assert.deepEqual(holdVerdictsOnInjection(parse(false)).map((result) => result.verdict), ["CORRECT", "CORRECT", "INCORRECT"]);
+});
+
+test("типы ошибок: проблемы фото — отдельная группа, обрезанное решение не путается с недорешённым", () => {
+  // Не разобрать, нет на фото, обрезано — не ошибки ученика: их исключают досье подбора и вкладка «Об ученике».
+  assert.deepEqual(PHOTO_ERROR_KINDS, ["UNREADABLE", "NOT_FOUND", "CROPPED"]);
+  assert.equal(ERROR_KIND_GROUP.INCOMPLETE, "incomplete");
+  assert.equal(ERROR_KIND_GROUP.NONE, "none");
+  // У каждого типа словаря есть группа.
+  assert.deepEqual(Object.keys(ERROR_KIND_GROUP).sort(), [...ERROR_KINDS].sort());
+
+  const [result] = parseCheckResponse(
+    JSON.stringify({ results: [{ number: 1, verdict: "UNCERTAIN", error_kind: "cropped", error_note: "Ответ за краем кадра." }] }),
+    ["1"]
+  );
+  assert.equal(result?.errorKind, "CROPPED");
 });

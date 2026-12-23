@@ -1,7 +1,8 @@
 /**
  * Which queries a realtime event makes stale (docs/spec/01-shell-auth.md §5.4, §5.7; 00 §2.3 "Channel per
  * feature"). The site refreshes the whole page on an event; the app invalidates query-key PREFIXES instead
- * (`[member]` or `[member, method]`), debounced by 1500 ms.
+ * (`[member]` or `[member, method]`). WHETHER the open page is read again, and when, is the rule of
+ * `src/domain/dashboard-refresh.ts` (`refresh-scheduler.ts` joins the two; 96 R35).
  *
  * Pure: no React, no QueryClient — the bridge hook applies the result.
  */
@@ -15,8 +16,8 @@ function key<M extends ApiMember>(member: M, method?: ApiMethodName<M>): Invalid
   return method === undefined ? [member] : [member, method];
 }
 
-/** The bell: refreshed on every event addressed to the user (the site lacks this; 01 §5.7, 00 §2.3). */
-const NOTIFICATIONS = key("shell", "listNotifications");
+/** The bell. It follows no event of the table: `refresh-scheduler.ts` says when it is read. */
+export const BELL_PREFIX: InvalidationPrefix = key("shell", "listNotifications");
 
 const STUDENT_HOMEWORK: readonly InvalidationPrefix[] = [
   key("studentWork", "listHomeworks"),
@@ -59,29 +60,28 @@ const STUDENT_KEYS: Record<RealtimeEvent["kind"], readonly InvalidationPrefix[]>
  */
 const STAFF_SCHEDULE_KEYS: readonly InvalidationPrefix[] = [
   key("planner", "getSchedule"),
+  // The developer's calendar of the whole platform (96 R26).
+  key("planner", "getPlatformSchedule"),
   key("planner", "listLessons"),
   key("planner", "listHomeworkPlans"),
 ];
 
 /**
- * Staff members whose screens show live data. The site re-renders the current page on ANY delivered
- * event; here every staff query is marked stale and only the mounted ones refetch.
+ * Staff members whose screens show live data. Any other event may reach any staff page, so every staff
+ * query is named; the plan of the open page decides whether it is read now or only marked stale.
  */
 const STAFF_MEMBERS: readonly ApiMember[] = ["teacherStudents", "accounts", "planner", "calls", "stats", "content", "developer"];
 
-/** Prefixes to invalidate for one delivered event. The result never contains duplicates. */
+/** What one delivered event makes stale, the bell apart. The result never contains duplicates. */
 export function invalidationPrefixesFor(event: RealtimeEvent, role: UserRole): InvalidationPrefix[] {
-  const prefixes: InvalidationPrefix[] = [NOTIFICATIONS];
-  if (role === "STUDENT") prefixes.push(...STUDENT_KEYS[event.kind]);
-  else if (event.kind === "schedule-changed") prefixes.push(...STAFF_SCHEDULE_KEYS);
-  else prefixes.push(...STAFF_MEMBERS.map((member) => key(member)));
-  return dedupePrefixes(prefixes);
+  if (role === "STUDENT") return dedupePrefixes(STUDENT_KEYS[event.kind]);
+  return dedupePrefixes(event.kind === "schedule-changed" ? STAFF_SCHEDULE_KEYS : STAFF_MEMBERS.map((member) => key(member)));
 }
 
-/** Everything that depends on the server: used once after a reconnect, when events may have been missed. */
+/** Everything that depends on the server, the bell included: read once after a reconnect, when events may have been missed. */
 export function invalidationPrefixesAfterGap(role: UserRole): InvalidationPrefix[] {
   const members: readonly ApiMember[] = role === "STUDENT" ? ["studentStudy", "studentWork"] : STAFF_MEMBERS;
-  const prefixes: InvalidationPrefix[] = [NOTIFICATIONS, ...members.map((member) => key(member))];
+  const prefixes: InvalidationPrefix[] = [BELL_PREFIX, ...members.map((member) => key(member))];
   if (role === "STUDENT") prefixes.push(key("shell", "getStreak"));
   return prefixes;
 }

@@ -33,7 +33,7 @@ export const apiContentRu = {
   },
   // app/api/teacher/topic-import
   topicImport: {
-    fileTooBig: "Файл слишком большой. Разбейте задачник на части по 200–300 задач.",
+    fileTooBig: "Файл слишком большой. Разбейте задачник на файлы по 200–300 задач: каждый станет отдельной темой.",
     topicMissing: "Не указана тема для импорта.",
     createFailed: "Не удалось создать тему. Проверьте подключение к PostgreSQL.",
     topicDeleted: "Тема не найдена — возможно, её удалили.",
@@ -100,7 +100,7 @@ export const apiContentEn: typeof apiContentRu = {
     deleteFailed: "Could not delete the problem answer."
   },
   topicImport: {
-    fileTooBig: "The file is too big. Split the problem book into parts of 200–300 problems.",
+    fileTooBig: "The file is too big. Split the problem book into files of 200–300 problems: each one will become a separate topic.",
     topicMissing: "No topic was specified for the import.",
     createFailed: "Could not create the topic. Check the PostgreSQL connection.",
     topicDeleted: "Topic not found — it may have been deleted.",

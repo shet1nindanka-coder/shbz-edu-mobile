@@ -62,6 +62,7 @@ import { statusMarkedAt } from "@/domain/progress-timeline";
 import { REPORT_PERIOD_META, parseReportPeriod } from "@/domain/report-period";
 import { ERROR_KIND_GROUP } from "@/domain/solution-check-parse";
 import { completionPercent, getStatusCounts } from "@/domain/statuses";
+import { isStorableDate } from "@/domain/storable";
 import {
   compareStudentListRows,
   matchesStudentListFilters,
@@ -82,6 +83,7 @@ import type { Dictionary } from "@/lib/i18n/dictionary";
 import { format, plural } from "@/lib/i18n/format";
 
 import type { MockContext } from "../context";
+import { forgetLoginAttempts } from "../rules/login-limits";
 import { homeworkHref } from "../rules/notifications";
 import type { MockUser } from "../store/schema";
 
@@ -972,6 +974,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         // Files the student uploaded that nothing references any more.
         for (const file of store.files.by("uploadedById", student.id)) ctx.files.removeIfUnreferenced(file.id);
       });
+      ctx.lessonCalls.removeUser(student.id);
 
       ctx.audit.write({
         category: "DATA",
@@ -1007,6 +1010,9 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         // Every session of the STUDENT ends; the caller's own session is untouched.
         ctx.cascade.deleteUserSessions(student.id);
       });
+      // Signed out everywhere — and out of a running call.
+      ctx.lessonCalls.removeUser(student.id);
+      forgetLoginAttempts(limits, student.email);
 
       ctx.audit.write({
         category: "DATA",
@@ -1026,6 +1032,8 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       return {
         student: { id: student.id, name: student.name, email: student.email, createdAt: student.createdAt },
         activeHomeworksCount,
+        // SYNC-TODO(teacher-students): the facts for a DEVELOPER, `rules/student-delete.ts` (96 R30).
+        deletion: null,
       };
     },
 
@@ -1191,10 +1199,11 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       limits.enforce("api:teacher-homeworks");
 
       // The manual issue route checks the deadline itself (the lesson finish, which also calls `ctx.homework.issue`,
-      // does not): missing, blank or unparsable → `400 invalidData`; not in the future → `400 deadlinePassed`.
+      // does not): missing, blank, unparsable or outside 2000 – 2100 → `400 invalidData`; not in the future →
+      // `400 deadlinePassed`.
       const rawDeadline = typeof input?.deadlineAt === "string" ? input.deadlineAt.trim() : "";
       const deadlineMs = rawDeadline ? Date.parse(rawDeadline) : Number.NaN;
-      if (Number.isNaN(deadlineMs)) throw errors.invalidData((dict) => dict.apiPlanner.homeworkIssue.invalidData);
+      if (Number.isNaN(deadlineMs) || !isStorableDate(new Date(deadlineMs))) throw errors.invalidData((dict) => dict.apiPlanner.homeworkIssue.invalidData);
       if (deadlineMs <= ctx.now()) {
         return errors.fail({ status: 400, code: "deadlinePassed", message: (dict) => dict.apiPlanner.homeworkIssue.deadlinePassed });
       }

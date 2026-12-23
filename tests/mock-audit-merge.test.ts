@@ -237,6 +237,7 @@ describe("board rows in the cascade (whiteboard §3.6.7)", () => {
       sample: null,
       localUri: null,
       imageMime: null,
+      imageBytes: 0,
     });
 
   it("deletes the board with its lesson and keeps an item whose author is deleted, without the author", () => {

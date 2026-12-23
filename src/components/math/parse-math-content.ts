@@ -2,10 +2,14 @@
 // the site's `LatexAnswerPreview` (components/latex-answer-preview.tsx) as data: the same regexes, the
 // same order, the same edge cases — only the output is an AST instead of React elements. No React, no
 // KaTeX: safe for unit tests and for the mock.
-import { mergeSoftWrappedLines, splitLineIntoItems, splitMathIntoItems } from '@/domain/latex-line-items';
+import { mergeSoftWrappedLines, splitInlineMath, splitLineIntoItems, splitMathIntoItems } from '@/domain/latex-line-items';
 
-/** A run inside a line: literal text or an inline `$…$` formula (`tex` is the part between the dollars). */
-export type MathInline = { type: 'text'; text: string } | { type: 'math'; tex: string };
+/**
+ * A run inside a line: literal text or an inline `$…$` formula. `tex` is the part between the dollars;
+ * `mark` is the punctuation written right after it («$90^\circ$, …»), which is typeset together with the
+ * formula so that a line break never separates them (95-sync-shell §2.13); `''` when there is none.
+ */
+export type MathInline = { type: 'text'; text: string } | { type: 'math'; tex: string; mark: string };
 
 export type MathNode =
   /** One line of prose, possibly with inline formulas. */
@@ -20,20 +24,17 @@ export type MathNode =
 /** Blocks are separated by a blank line (16 px on the site); nodes inside a block sit 8 px apart. */
 export type MathBlock = { nodes: MathNode[] };
 
-const INLINE_MATH_SPLIT = /(\$[^$]+\$)/g;
 const DISPLAY_MATH_SPLIT = /(\$\$[\s\S]+?\$\$)/g;
 
-/** Step 6: `$…$` runs (no `$` inside, no escaping of `\$`, longer than two characters); the rest is text. */
+/**
+ * Step 6: `$…$` runs (no `$` inside, no escaping of `\$`, longer than two characters) with the punctuation
+ * that follows them; the rest is text. The cut itself is the site's `splitInlineMath`.
+ */
 export function parseInlineLine(line: string): MathInline[] {
-  return line
-    .split(INLINE_MATH_SPLIT)
-    .filter(Boolean)
-    .map((part): MathInline => {
-      if (part.startsWith('$') && part.endsWith('$') && part.length > 2) {
-        return { type: 'math', tex: part.slice(1, -1) };
-      }
-      return { type: 'text', text: part };
-    });
+  return splitInlineMath(line).map(
+    (segment): MathInline =>
+      segment.type === 'math' ? { type: 'math', tex: segment.value, mark: segment.mark } : { type: 'text', text: segment.value },
+  );
 }
 
 /** Step 7: labelled display formulas become a row of items, everything else stays one formula. */
@@ -114,5 +115,5 @@ export function hasMath(blocks: MathBlock[]): boolean {
 
 /** Plain text of an inline run list; only meaningful on the fast path (no math nodes). */
 export function inlineText(inline: MathInline[]): string {
-  return inline.map((part) => (part.type === 'text' ? part.text : `$${part.tex}$`)).join('');
+  return inline.map((part) => (part.type === 'text' ? part.text : `$${part.tex}$${part.mark}`)).join('');
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -40,6 +40,12 @@ export type BottomSheetProps = {
   showClose?: boolean;
   /** `false` blocks every way of closing (a request is pending). Default `true`. */
   dismissible?: boolean;
+  /**
+   * For this long after the sheet was asked to open a press on the backdrop does nothing: the second tap of a
+   * double tap on the button that opened it lands there and would close it at once. Default 0; `Dialog` passes
+   * 400 (the site's `DOUBLE_CLICK_MS`). Every other way of closing works from the first frame.
+   */
+  scrimGuardMs?: number;
   /** Wrap the content in a ScrollView (default). Pass `false` when the content owns a list. */
   scroll?: boolean;
   /** Horizontal + bottom padding around the content. Default on. */
@@ -70,6 +76,7 @@ export function BottomSheet({
   title,
   showClose,
   dismissible = true,
+  scrimGuardMs = 0,
   scroll = true,
   padded = true,
   footer,
@@ -132,6 +139,23 @@ export function BottomSheet({
   const covered = useOverlayCovered();
   const requestClose = () => {
     if (dismissible && !covered) onClose();
+  };
+
+  // Closed while the sheet is (a ref: nothing on screen depends on it); a timer, not the device clock, opens it.
+  const scrimClosed = useRef(true);
+  useEffect(() => {
+    if (!visible || scrimGuardMs <= 0) return;
+    const timer = setTimeout(() => {
+      scrimClosed.current = false;
+    }, scrimGuardMs);
+    return () => {
+      clearTimeout(timer);
+      scrimClosed.current = true;
+    };
+  }, [visible, scrimGuardMs]);
+  const pressScrim = () => {
+    if (scrimGuardMs > 0 && scrimClosed.current) return;
+    requestClose();
   };
 
   const pan = usePanGesture({
@@ -202,7 +226,7 @@ export function BottomSheet({
               accessibilityRole="button"
               accessibilityLabel={closeLabel}
               focusable={false}
-              onPress={requestClose}
+              onPress={pressScrim}
               style={styles.root}
             />
           </Animated.View>

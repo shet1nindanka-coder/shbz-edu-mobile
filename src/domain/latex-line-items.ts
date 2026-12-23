@@ -67,6 +67,56 @@ export function splitLineIntoItems(line: string): LineItemsResult {
   return { items, labeled: true };
 }
 
+/** Знак препинания вплотную за формулой: «$90^\circ$, …». */
+const PUNCTUATION_AFTER_MATH = /^[.,;:!?)]+/;
+/**
+ * Формулы, внутрь которых знак не поставить: «%» — комментарий до конца строки, «\» в конце склеился бы со знаком,
+ * а после \over и подобных он ушёл бы в знаменатель.
+ */
+const NO_MARK_INSIDE = /(^|[^\\])%|\\$|\\(?:over|atop|above|choose|brace|brack)(?![a-zA-Z])/;
+
+export type InlineMathSegment = { type: "text"; value: string } | { type: "math"; value: string; mark: string };
+
+/**
+ * Строка условия по порядку: текст и формулы $…$ (без знаков вокруг). mark — знак препинания вплотную за формулой:
+ * перенос строки между формулой и текстом браузер разрешает, и на телефоне запятая начинала новую строку
+ * («равен 90°» — «, AC = 8»). Показывать формулу вместе со знаком — withMark.
+ */
+export function splitInlineMath(line: string): InlineMathSegment[] {
+  const segments: InlineMathSegment[] = [];
+
+  for (const part of line.split(/(\$[^$]+\$)/g)) {
+    if (part.length > 2 && part.startsWith("$") && part.endsWith("$")) {
+      segments.push({ type: "math", value: part.slice(1, -1), mark: "" });
+      continue;
+    }
+
+    const formula = segments[segments.length - 1];
+    let text = part;
+
+    if (formula?.type === "math" && !NO_MARK_INSIDE.test(formula.value)) {
+      formula.mark = part.match(PUNCTUATION_AFTER_MATH)?.[0] ?? "";
+      text = part.slice(formula.mark.length);
+    }
+
+    if (text) {
+      segments.push({ type: "text", value: text });
+    }
+  }
+
+  return segments;
+}
+
+/**
+ * Формула со знаком препинания внутри — так он не отрывается от неё. Неразрывный символ движки здесь не учитывают,
+ * а с nowrap длинная формула не переносилась и вылезала за карточку (замеры в Chromium и WebKit 22.12.2026).
+ * Кегль и рубленый шрифт — чтобы знак выглядел, как в тексте вокруг. Именно \hbox: его KaTeX не принимает ни
+ * показателем степени, ни аргументом, поэтому оборванные «x^» и «\frac{1}» остаются ошибкой, а не забирают знак себе.
+ */
+export function withMark(math: string, mark: string): string {
+  return mark ? `${math}\\hbox{\\footnotesize\\textsf{${mark}}}` : math;
+}
+
 // Конец предложения (или заголовка-надписи «Решите:») — после него перенос строки
 // считается осмысленным. Допускаются закрывающие кавычки/скобки после знака.
 const SENTENCE_END_PATTERN = /[.!?…:;]["»')\]]*$/;

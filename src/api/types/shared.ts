@@ -1,8 +1,8 @@
 /**
  * Shared wire and client types.
  * Source: docs/spec/00-unified-contract.md §1.3 (error envelope: 90-addendum-1 A.2; files: 90-addendum-4 §3.8;
- * navigation: 90-addendum-2 B.5 – B.6; realtime: 90-addendum-6 §8.3); changed by 92-sync-contract.md and
- * 94-sync-contract.md §2.2, §3, §4.4.
+ * navigation: 90-addendum-2 B.5 – B.6; realtime: 90-addendum-6 §8.3); changed by 92-sync-contract.md,
+ * 94-sync-contract.md §2.2, §3, §4.4 and 96-sync-contract.md §2.2, §3.
  *
  * The `ApiError` class lives in `src/api/errors.ts`; `FileService` and `PreferencesStore` live in
  * `src/api/client.ts` (next to `ApiClient`, not members of it).
@@ -19,7 +19,7 @@ import type {
   ThemeMode,
   UserRole,
 } from "./primitives";
-import type { TeacherSort } from "./stats";
+import type { StatsPreset, TeacherSort } from "./stats";
 
 // ───────────────────────────── errors ─────────────────────────────
 
@@ -99,6 +99,7 @@ export type EndpointErrorCode =
   | "passwordInvalid" /* 400, details.problem: PasswordProblem */
   | "passwordMismatch" /* 400 */
   | "passwordCurrent" /* 403 wrong current password */
+  | "infoNameTaken" /* 409 PATCH /me: a student takes the name of a teacher or a developer */
   // §2.3 realtime handshake (reported through onState, never thrown)
   | "tooManyConnections" /* 429, retryAfterSeconds: 5 */
   // §2.4 uploads, number search
@@ -106,6 +107,8 @@ export type EndpointErrorCode =
   | "uploadFailed" /* 500 */
   | "invalidNumber" /* 400 */
   | "searchFailed" /* 500 */
+  // 96 §3 every generated PDF of tasks (homework, lesson handout); the student report keeps `reportsBusy`
+  | "pdfBusy" /* 503, retryAfterSeconds 60: too many PDFs are being built; «Повторить», never format=html */
   // §2.5 student study
   | "statusReadOnly" /* 403 note body carries a `status` key */
   // §2.6 student homework
@@ -118,6 +121,9 @@ export type EndpointErrorCode =
   | "noNumbers" /* 400 */
   | "alreadyRunning" /* 409 */
   | "photosChanged" /* 409 */
+  | "dailyLimit" /* 429 WITHOUT retryAfterSeconds: the student's personal daily share of the AI is over */
+  | "serverBusy" /* 503, retryAfterSeconds 60: photos cannot be taken in right now */
+  | "uploadsInProgress" /* 429, retryAfterSeconds 15: earlier photos of this student are still being processed */
   // §2.7 student live lesson
   | "lessonNotActive" /* 409 */
   | "alreadyAccepted" /* 409, params.number */
@@ -125,6 +131,7 @@ export type EndpointErrorCode =
   // §2.8 teacher students
   | "exists" /* 409 login already taken */
   | "solvedConflict" /* 409, params.numbers, details.conflictNumbers: string[] */
+  | "tooManyHomeworkNumbers" /* 400 issueHomework, params.max = 100 */
   | "paramsRequired" /* 400 */
   | "reportsBusy" /* 503, retryAfterSeconds 30 */
   | "exportFailed" /* 500 */
@@ -132,6 +139,7 @@ export type EndpointErrorCode =
   | "lessonFull" /* 409 */
   | "signupClosed" /* 409 */
   | "cancelClosed" /* 409 */
+  | "cancelHasWork" /* 409 the lesson already holds a result or a hand-in of the student */
   | "joinClosed" /* 409 */
   | "joinDeclined" /* 409 */
   | "withdrawNotFound" /* 409 */
@@ -146,7 +154,10 @@ export type EndpointErrorCode =
   | "invalidStartsAt" /* 400 */
   | "createFailed" /* 500 */
   | "alreadyFinished" /* 409 */
-  | "alreadyClosed" /* 409 */
+  | "alreadyStarted" /* 409 scheduleLesson: a lesson does not move after its start */
+  | "tooManyNumbers" /* 400 createLesson, params.max = 40 */
+  | "tooManyMain" /* 400 saveLessonItems, params.max = 40: the main part grew over the limit */
+  | "tooManyExtra" /* 400 saveLessonItems, params.max = 40: the extra part grew over the limit */
   | "scheduleFailed" /* 500 */
   | "finishFailed" /* 500 */
   | "numbersRequired" /* 400 */
@@ -208,11 +219,28 @@ export type EndpointErrorCode =
   | "boardUnscheduled" /* 409 the lesson has no start time */
   | "boardClosed" /* 410 60 min after the end the board is gone — the screen shows the closed state */
   | "boardLocked" /* 403 a student writes while «только смотрят» — an endpoint 403: no sign-out, no /me refetch */
-  | "boardLeaderOnly" /* 403 a `state` op from a student — an endpoint 403 */
-  | "boardTooMany" /* 413 item / image caps */
+  | "boardLeaderOnly" /* 403 a `state` op or a condition card from a student — an endpoint 403 */
+  | "boardTooMany" /* 413 caps of items, weight, images, bytes and cards */
   | "boardBadImage" /* 400 size / bytes / geometry of an uploaded image */
+  | "boardTooManyPixels" /* 400 the frame of the image is over 60 Mpx */
   | "boardBadPage" /* 400 page ≥ pageCount */
   | "boardIdTaken" /* 409 the image id belongs to another author's item */
+  // 96 §3 «Сдать решение» from the board (`board.submitRegion`)
+  | "boardEmptyArea" /* 400 nothing is drawn inside the frame */
+  | "boardNothingToSubmit" /* 409 no number of the student can be handed in now */
+  | "boardBusy" /* 503, retryAfterSeconds 60: too many pictures of boards are being made */
+  | "boardSnapshotFailed" /* 503 the picture of the frame was not made */
+  // 96 R7 the lesson video call (`lessonCalls.*`; `calls` are parent calls)
+  | "lessonCallDisabled" /* 409 calls are off, or not for the leaders of this lesson */
+  | "lessonCallLeaderOnly" /* 403 moderation by a student — an endpoint 403: no sign-out, no /me refetch */
+  | "lessonCallNotOpenYet" /* 409 a leader enters 30 min before the start, a student 5 */
+  | "lessonCallUnscheduled" /* 409 the lesson has no start time */
+  | "lessonCallClosed" /* 410 20 min after the end, or finished by the teacher */
+  | "lessonCallFull" /* 409 twelve people with the leader */
+  | "lessonCallRemoved" /* 409 a leader removed the student */
+  | "lessonCallElsewhere" /* 409 the caller is in the call from another device; `takeover: true` moves it here */
+  | "lessonCallNotInCall" /* 409 the person to act on is not in the call */
+  | "lessonCallServerDown" /* 503 WITHOUT retryAfterSeconds: the video server does not answer */
   // 92 R19: a mock method the area implementer has not written yet
   | "notImplemented" /* 501 */;
 
@@ -300,7 +328,14 @@ export type AuthenticatedUser = { id: string; name: string; email: string; role:
 
 export type LoginRequest = { login: string; password: string; deviceName?: string };
 /** `token` is the opaque bearer token; kept in secure storage only. */
-export type LoginResponse = { token: string; expiresAt: IsoDateTime; user: AuthenticatedUser };
+export type LoginResponse = {
+  token: string;
+  expiresAt: IsoDateTime;
+  user: AuthenticatedUser;
+  /** The password is made from the user's name or login (old accounts): the app asks to change it. */
+  passwordWeak?: true;
+};
+/** `sessionExpiresAt` slides: any authenticated call extends the session to now + 30 days (owner 22.12.2026). */
 export type MeResponse = { user: AuthenticatedUser; sessionExpiresAt: IsoDateTime };
 export type ChangePasswordRequest = { currentPassword: string; newPassword: string; confirmPassword: string };
 /** Rotated session: every other session of the user is deleted and the stored token must be replaced. */
@@ -345,10 +380,10 @@ export const DEFAULT_INTERFACE_PREFERENCES: InterfacePreferences = { locale: "ru
 
 // ───────────────────────────── navigation ─────────────────────────────
 
-/** The 37 registered screens (7 shared, 8 student, 22 staff). Registry: `src/navigation/registry.ts` (92 §4, 94 §4.1). */
+/** The 40 registered screens (9 shared, 8 student, 23 staff). Registry: `src/navigation/registry.ts` (96 §4.1). */
 export type ScreenId =
   | "auth.launch" | "auth.login" | "shell.notifications" | "shell.settings" | "shell.numberSearch" | "shared.fileViewer"
-  | "board.main"
+  | "board.main" | "board.pdf" | "lessonCall.main"
   | "student.home" | "student.lesson" | "student.homeworks" | "student.homework" | "student.deadlines"
   | "student.theory" | "student.info" | "student.number"
   | "teacher.home" | "teacher.students" | "teacher.student.about" | "teacher.student.review" | "teacher.student.assign"
@@ -356,7 +391,7 @@ export type ScreenId =
   | "content.topics" | "content.topic" | "content.topicEdit" | "content.number"
   | "planner.lessons" | "planner.drafts" | "planner.lessonNew" | "planner.lessonBoard" | "planner.draftNew" | "planner.draftBoard"
   | "planner.schedule"
-  | "calls.list" | "developer.accounts" | "stats.main" | "developer.panel" | "developer.journal";
+  | "calls.list" | "developer.accounts" | "stats.main" | "stats.students" | "developer.panel" | "developer.journal";
 
 /** A primary section of a role's root navigator, in site order. */
 export type NavSection = {
@@ -374,7 +409,7 @@ export type DeveloperPanelTab = "status" | "actions" | "broadcast" | "settings";
 
 /**
  * The only thing the app navigates by (notifications, history references, search results). `/board/{id}` has no
- * target: nothing links to it from stored text (94 §4.5).
+ * target: nothing links to it from stored text (94 §4.5); its PDF and the call do (96 §4.4).
  */
 export type NavTarget =
   | { screen: "student.homeworks" }
@@ -388,13 +423,27 @@ export type NavTarget =
   | { screen: "student.number"; number: string }
   | { screen: "content.number"; topicId: string; number: string }
   | { screen: "calls.list"; studentId: string }
+  /** The one summary reminder «Пора позвонить: N» (`?scope=all`). */
+  | { screen: "calls.list"; scope: "all" }
+  /** `whiteboard-pdf` (`/board/{id}/pdf`), every role. */
+  | { screen: "board.pdf"; lessonId: string }
+  /** The shared link of a lesson's video call (`/call/{id}`), every role. */
+  | { screen: "lessonCall.main"; lessonId: string }
   | { screen: "developer.panel"; tab: DeveloperPanelTab }
   /** `section` = journal sections joined with «,» (`parseJournalSections`); `actor` = actor id. */
   | { screen: "developer.journal"; outcome?: "failed"; days?: number; section?: string; actor?: string }
   /** The risk list's «gone» link (`?activity=inactive`). */
   | { screen: "developer.accounts"; activity?: "inactive" }
-  /** The week default has no param; only "30d" is kept. */
-  | { screen: "stats.main"; period?: "30d"; sort?: TeacherSort }
+  /** The defaults — this month, the homework sort — have no param; `from` / `to` (Moscow days) only with "custom". */
+  | {
+      screen: "stats.main";
+      period?: Exclude<StatsPreset, "month">;
+      from?: string;
+      to?: string;
+      sort?: Exclude<TeacherSort, "homework">;
+    }
+  /** «Прогресс учеников»: the students of a topic or a search by name; neither = «Требуют внимания». */
+  | { screen: "stats.students"; topic?: string; q?: string }
   | { screen: "planner.lessonBoard"; lessonId: string }
   | { screen: "teacher.student.review"; studentId: string; assignmentId?: string };
 
@@ -451,13 +500,19 @@ export type NotificationParamsByType = {
     /** Legacy rows only; nothing creates it now. */
     | { variant: "deadline"; topic: string | null; topicCount?: number; numbers: string; count: number; deadlineAt: IsoDateTime };
   "homework-checked": { correct: number; incorrect: number; uncertain: number; applied: number };
-  /** An open lesson the student signed up for was deleted before its start. */
-  "lesson-cancelled": LessonTitleParams & { startsAt: IsoDateTime };
+  /** A lesson was deleted before its start: an open one the student signed up for, or one set for him (`assigned`). */
+  "lesson-cancelled": LessonTitleParams & { startsAt: IsoDateTime; variant?: "assigned" };
   /** A lesson was set for the student (`lessonScheduleNotice`), or moved (`variant: "moved"`). */
   "lesson-scheduled": LessonTitleParams & { startsAt: IsoDateTime; variant?: "moved" };
   /** The leader let the student into a running open lesson (`approve`), or declined. */
   "lesson-join-decided": LessonTitleParams & { decision: JoinDecision; startsAt?: IsoDateTime };
-  "parent_call_due": { state: "due" | "overdue"; name: string; days: number; hasReachedCall: boolean };
+  /** The PDF of a closed lesson board is kept until `until`. */
+  "whiteboard-pdf": LessonTitleParams & { startsAt?: IsoDateTime; until: IsoDateTime };
+  /** One summary of every student to call. */
+  "parent_call_due":
+    | { count: number; overdue: number }
+    /** Rows before 22.12.2026, one per student; nothing creates them now. */
+    | { state: "due" | "overdue"; name: string; days: number; hasReachedCall: boolean };
   "dev_errors": { count: number };
   "dev_ai_budget_warn": { used: number; limit: number };
   "dev_ai_budget_out": { used: number; limit: number };
@@ -491,8 +546,8 @@ export type RealtimeConnectionState =
   /** After the swallowed `connected` frame. */
   | { status: "open"; connectedAt: IsoDateTime }
   /**
-   * Refused handshake, never shown to the user. The shell stream retries with backoff 5, 10, 20, 40, 60 s; the
-   * board stream (`board.subscribe`) retries after a flat 5 s.
+   * Refused handshake, never shown to the user. The shell stream retries after max(`retryAfterSeconds`,
+   * `reconnectDelay(n)`): min(60 s, 4 s · 2^min(n, 4)) × 0.6 … 1.4; the board stream (`board.subscribe`) after a flat 5 s.
    */
   | { status: "refused"; code: "tooManyConnections" | "rateLimited" | "serviceUnavailable"; retryAt: IsoDateTime }
   /** No listeners, app in background, or signed out. */

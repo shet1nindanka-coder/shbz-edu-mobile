@@ -30,6 +30,7 @@ export const NOTIFICATION_TYPES = {
   lessonCancelled: "lesson-cancelled",
   lessonJoinDecided: "lesson-join-decided",
   lessonScheduled: "lesson-scheduled",
+  whiteboardPdf: "whiteboard-pdf",
   devErrors: "dev_errors",
   devBudgetWarn: "dev_ai_budget_warn",
   devBudgetOut: "dev_ai_budget_out",
@@ -194,7 +195,15 @@ export function renderNotificationText(
     case NOTIFICATION_TYPES.lessonCancelled:
       return {
         title: format(t.lessonCancelled.title, { title: lessonTitleParam(params, locale, zone) }),
-        body: format(t.lessonCancelled.body, { date: formatDeadline(params.startsAt, locale, zone) })
+        body: format(params.variant === "assigned" ? t.lessonCancelled.bodyAssigned : t.lessonCancelled.body, {
+          date: formatDeadline(params.startsAt, locale, zone)
+        })
+      };
+    case NOTIFICATION_TYPES.whiteboardPdf:
+      // Доска занятия закрылась, её PDF хранится 7 дней (решение владельца 18.12.2026).
+      return {
+        title: format(t.whiteboardPdf.title, { title: lessonTitleParam(params, locale, zone) }),
+        body: format(t.whiteboardPdf.body, { date: formatDeadline(params.until, locale, zone) })
       };
     case NOTIFICATION_TYPES.lessonJoinDecided: {
       // Ведущий решил по просьбе пустить на идущее открытое занятие.
@@ -263,6 +272,16 @@ export function renderNotificationText(
       };
     }
     case NOTIFICATION_TYPES.parentCall: {
+      // Сводка на всех учеников (с 22.12.2026); записи с именем — старые, по одной на ученика.
+      if (typeof params.count === "number") {
+        const overdue = num(params.overdue);
+
+        return {
+          title: plural(locale, params.count, t.parentCall.summaryTitleForms),
+          body: overdue > 0 ? format(t.parentCall.summaryOverdue, { n: overdue }) : t.parentCall.summaryDue
+        };
+      }
+
       const name = str(params.name);
 
       return {

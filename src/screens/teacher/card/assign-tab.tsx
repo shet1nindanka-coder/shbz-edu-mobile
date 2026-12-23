@@ -209,7 +209,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
             <Notice
               tone="warning"
               // A retry over statements read earlier waits offline instead of failing: say why nothing happens.
-              text={conditions.fetchStatus === 'paused' ? m.common.errors.network : m.teacher.assign.conditionsFailed}
+              text={conditions.fetchStatus === 'paused' ? dict.connection.offlineAny : dict.topics.widgets.conditionsFailed}
               action={
                 <Button
                   label={m.common.actions.retry}

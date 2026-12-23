@@ -58,6 +58,8 @@ function assertNoPrivateFields(payload: unknown): void {
 const statusOf = (mock: TestMock, studentId: string, label: string) => mock.ctx.q.status(studentId, `num_${label}`)?.status ?? null;
 
 const budgetHits = (mock: TestMock, scope: string) => mock.store.limiterBuckets.get(`${scope}|global`)?.hits ?? 0;
+/** Илья's personal daily share of homework checks. */
+const shareHits = (mock: TestMock) => mock.store.limiterBuckets.get("api:homework-checks:student-day|usr_ilya")?.hits ?? 0;
 
 /** Attaches photos, starts a check and returns its id. */
 async function startCheck(mock: TestMock, assignmentId: string, attach: number): Promise<string> {
@@ -777,12 +779,12 @@ describe("studentWork.startHomeworkCheck", () => {
     assert.equal((await mock.api.studentWork.startHomeworkCheck("hw_ilya_failed")).check.status, "PENDING");
   });
 
-  it("answers 503 queueFull when 60 checks are really waiting", async () => {
+  it("answers 503 queueFull when 200 checks are really waiting", async () => {
     const mock = await ilya();
     const template = mock.store.submissions.get("sub_les_live_polina_010208_1")!;
     assert.equal(template.status, "PENDING");
-    for (let index = 0; index < 58; index += 1) mock.store.submissions.insert({ ...template, id: `sub_waiting_${index}`, activeSlot: null });
-    // 59 waiting: there is room for one more.
+    for (let index = 0; index < 198; index += 1) mock.store.submissions.insert({ ...template, id: `sub_waiting_${index}`, activeSlot: null });
+    // 199 waiting: there is room for one more.
     await mock.api.studentWork.startHomeworkCheck("hw_ilya_open");
     const error = await rejects(mock.api.studentWork.startHomeworkCheck("hw_ilya_failed"), "queueFull", 503);
     assert.equal(error.retryAfterSeconds, 120);
@@ -949,33 +951,71 @@ describe("studentWork.startHomeworkCheck", () => {
     assert.equal(JSON.stringify(done).includes("посторонний корень"), false);
   });
 
-  it("sweeps a dead check: FAILED interrupted after 15 min (PENDING) / 45 min (CHECKING), then a new start works", async () => {
+  it("drops a lost check: FAILED interrupted after 2 minutes, PENDING or CHECKING, then a new start works", async () => {
     const mock = await ilya();
     const pendingId = await startCheck(mock, "hw_ilya_open", 0);
     // The worker "died": nothing will ever move this row.
     mock.ctx.jobs.cancel(pendingId);
-    mock.clock.advance(15 * MINUTE_MS);
+    mock.clock.advance(2 * MINUTE_MS);
     assert.equal((await mock.api.studentWork.getLatestHomeworkCheck("hw_ilya_open")).check?.status, "PENDING");
     await rejects(mock.api.studentWork.startHomeworkCheck("hw_ilya_open"), "alreadyRunning", 409);
     mock.clock.advance(1);
     const swept = await mock.api.studentWork.getLatestHomeworkCheck("hw_ilya_open");
     assert.deepEqual([swept.check?.id, swept.check?.status, swept.check?.errorCode, swept.photos.length], [pendingId, "FAILED", "interrupted", 3]);
     assert.equal(mock.store.homeworkChecks.get(pendingId)?.error, "Проверка прервалась (перезапуск сервера). Запустите её заново.");
-    // A stale PENDING never reached the model: its daily slot is returned.
+    // A lost PENDING never reached the model: both daily slots are returned.
     assert.equal(budgetHits(mock, "api:homework-checks:global"), 0);
+    assert.equal(shareHits(mock), 0);
 
-    // A stale CHECKING keeps its slot; the sweep also runs inside a new start, which then succeeds.
+    // A lost CHECKING keeps its slots; the sweep also runs inside a new start, which then succeeds.
     const checkingId = await startCheck(mock, "hw_ilya_open", 0);
     mock.clock.advance(1000);
     await mock.api.studentWork.getLatestHomeworkCheck("hw_ilya_open");
     mock.ctx.jobs.cancel(checkingId);
-    mock.clock.advance(44 * MINUTE_MS);
+    mock.clock.advance(MINUTE_MS);
     assert.equal((await mock.api.studentWork.getLatestHomeworkCheck("hw_ilya_open")).check?.status, "CHECKING");
-    mock.clock.advance(MINUTE_MS + 1);
+    mock.clock.advance(MINUTE_MS);
     const restarted = await mock.api.studentWork.startHomeworkCheck("hw_ilya_open");
     assert.equal(restarted.check.status, "PENDING");
     assert.deepEqual([mock.store.homeworkChecks.get(checkingId)?.status, mock.store.homeworkChecks.get(checkingId)?.activeSlot], ["FAILED", null]);
     assert.equal(budgetHits(mock, "api:homework-checks:global"), 2);
+    assert.equal(shareHits(mock), 2);
+  });
+
+  it("refuses with 429 dailyLimit when the student's own daily share is over: no row, nothing of the school's budget (95-sync-student §2.4)", async () => {
+    const mock = await ilya();
+    const checks = mock.store.homeworkChecks.size;
+    const photos = mock.store.homeworkPhotos.by("assignmentId", "hw_ilya_open").length;
+    const journal = mock.store.auditLogs.size;
+    mock.api.controls.exhaust("api:homework-checks:student-day", "usr_ilya");
+    const error = await rejects(mock.api.studentWork.startHomeworkCheck("hw_ilya_open"), "dailyLimit", 429);
+    assert.match(error.message, /^На сегодня твои автопроверки закончились\./);
+    // The control is not locked till midnight: no wait in the answer.
+    assert.equal(error.retryAfterSeconds, undefined);
+    assert.equal(mock.store.homeworkChecks.size, checks);
+    assert.equal(mock.store.homeworkPhotos.by("assignmentId", "hw_ilya_open").length, photos);
+    assert.equal(budgetHits(mock, "api:homework-checks:global"), 0);
+    // A personal limit is no news for the developer.
+    assert.equal(mock.store.auditLogs.size, journal);
+    // The refusal took no slot: a limit raised in the panel works at once.
+    assert.equal(shareHits(mock), 30);
+    mock.store.patchSettings({ aiDailyLimit: 400 });
+    assert.equal((await mock.api.studentWork.startHomeworkCheck("hw_ilya_open")).check.status, "PENDING");
+  });
+
+  it("gives the personal slot back when the school's budget refuses, and when the check fails before the model", async () => {
+    const mock = await ilya();
+    mock.api.controls.exhaust("api:homework-checks:global", "global");
+    await rejects(mock.api.studentWork.startHomeworkCheck("hw_ilya_open"), "rateLimited", 429);
+    assert.equal(shareHits(mock), 0);
+    mock.ctx.limits.reset("api:homework-checks:global", "global");
+
+    await mock.api.studentWork.startHomeworkCheck("hw_ilya_open");
+    assert.equal(shareHits(mock), 1);
+    mock.store.patchSettings({ aiEnabled: false });
+    mock.clock.advance(1000);
+    assert.equal((await mock.api.studentWork.getLatestHomeworkCheck("hw_ilya_open")).check?.errorCode, "disabled");
+    assert.deepEqual([shareHits(mock), budgetHits(mock, "api:homework-checks:global")], [0, 0]);
   });
 });
 

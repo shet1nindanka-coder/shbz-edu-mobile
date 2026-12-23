@@ -23,7 +23,7 @@ export type LeadersSheetProps = {
 const MAX_LEADERS = 10;
 
 /**
- * «Управление занятием» of the developer (the site's `LessonManageSection`, 92 R8): the leaders of the lesson —
+ * «Ведущие» of the developer (the site's `LessonManageSection`, 92 R8): the leaders of the lesson —
  * the first one is the primary («основной»), every leader has the same rights on the board. A teacher is added
  * from the list of all teachers, removed with the cross; each change is saved at once with the whole list. A
  * lesson left without a leader after a teacher was deleted is handed over here.
@@ -41,11 +41,10 @@ export function LeadersSheet({ visible, control, saving, error, onClose, onClose
       onClose={onClose}
       onClosed={onClosed}
       closeLabel={m.common.actions.close}
-      title={dict.planner.lessonBoard.manage.title}
+      title={t.leaderLabel}
       testID="lesson-leaders-sheet"
     >
       <View style={styles.content}>
-        <Text variant="label">{t.leaderLabel}</Text>
         {control.leaders.length > 0 ? (
           <ListCard>
             {control.leaders.map((leader, index) => (

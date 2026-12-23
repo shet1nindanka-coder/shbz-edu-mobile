@@ -4,6 +4,7 @@
 import type { HomeworkNumberStatus, IsoDateTime, LessonNumberMark } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
 import { DEVICE_ZONE, type DisplayZone } from '@/domain/time-zone';
+import { topicConditionsFrom } from '@/domain/topic-conditions';
 import { format, plural } from '@/lib/i18n/format';
 import type { Locale } from '@/lib/i18n/locale';
 
@@ -92,6 +93,34 @@ export function pickerStatement(
   if (topic.conditionsLoaded) return number.conditionLatex ?? null;
   if (fetched === undefined) return undefined;
   return fetched[number.id] ?? null;
+}
+
+/** The statements of a topic as the grid needs them. */
+export type TopicStatements = {
+  /** Nothing readable came: the grid says so above the cards. */
+  failed: boolean;
+  /** `undefined` while they load (skeletons); `{}` after a failure (cards without statements). */
+  fetched: Readonly<Record<string, string | null>> | undefined;
+};
+
+/**
+ * What a read of `content.getTopicConditions` amounts to. An empty answer for a topic that has numbers is a
+ * failure of the server too (`topicConditionsFrom`). Statements read earlier stay when a later read fails.
+ */
+export function topicStatementsOf(read: { isError: boolean; data: Record<string, string | null> | undefined }, numbersCount: number): TopicStatements {
+  if (read.data !== undefined) {
+    const conditions = topicConditionsFrom({ conditions: read.data }, numbersCount);
+    return conditions === null ? { failed: true, fetched: {} } : { failed: false, fetched: conditions };
+  }
+  return read.isError ? { failed: true, fetched: {} } : { failed: false, fetched: undefined };
+}
+
+/**
+ * Whether a card cannot be toggled: everything while a request is in flight (`disabled`); once no more numbers
+ * fit into the set (`remaining` ≤ 0) only the cards that are not picked — a picked one can always be taken out.
+ */
+export function isNumberLocked(input: { selected: boolean; disabled: boolean; remaining: number | undefined }): boolean {
+  return input.disabled || (input.remaining !== undefined && input.remaining <= 0 && !input.selected);
 }
 
 /** Toggles an id; the selection keeps the order of the presses (the lesson's order of numbers). */

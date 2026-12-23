@@ -43,7 +43,8 @@ const ru = {
   launch: {
     loading: "Открываем кабинет…",
     failedTitle: "Не удалось открыть кабинет",
-    failedBody: "Нет связи с сервером. Проверьте подключение и попробуйте снова.",
+    // The text of `dict.connection.offlineAny` (96 R23; a test compares them).
+    failedBody: "Нет связи с сервером — нужно проверить интернет и повторить.",
     signInAgain: "Войти заново"
   },
   login: {
@@ -163,7 +164,7 @@ const en: typeof ru = {
   launch: {
     loading: "Opening your account…",
     failedTitle: "Could not open your account",
-    failedBody: "Cannot reach the server. Check your connection and try again.",
+    failedBody: "No connection to the server. Check your internet and try again.",
     signInAgain: "Sign in again"
   },
   login: {

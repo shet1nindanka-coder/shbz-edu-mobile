@@ -70,6 +70,16 @@ export function deriveScheduledLessonStatus(lesson: LessonTimingInput, now: numb
   return statusWithin(lesson, now, 0, 0);
 }
 
+/**
+ * Можно ли назначить или перенести время занятия: только до начала по расписанию (решение владельца
+ * 09.12.2026). Старому занятию без времени — пока оно не завершено.
+ */
+export function canRescheduleLesson(lesson: LessonTimingInput, now: number = Date.now()): boolean {
+  const status = deriveScheduledLessonStatus(lesson, now);
+
+  return lesson.startsAt ? status === "PLANNED" : status !== "FINISHED";
+}
+
 /** Когда урок открывается ученику: за LESSON_OPEN_BEFORE_MS до начала по расписанию. */
 export function lessonOpensAt(startsAt: Date | string): Date {
   return new Date(new Date(startsAt).getTime() - LESSON_OPEN_BEFORE_MS);

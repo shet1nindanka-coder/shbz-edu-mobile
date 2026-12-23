@@ -711,6 +711,8 @@ export function createContent(ctx: MockContext): ContentApi {
         sample: parsed.numbers.slice(0, IMPORT_SAMPLE_SIZE),
         warnings: parsed.warnings,
         issues: parsed.issues,
+        // SYNC-TODO(developer): `findImportBrokenFormulas` over `ctx.brokenFormulas` (95-sync-developer §3.3.5, 96 R18).
+        brokenFormulas: [],
       };
 
       if (!topic) {

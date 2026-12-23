@@ -5,6 +5,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { photoGridPositions } from '../src/components/files/photo-label';
+import { preparedPick } from '../src/services/photos/pick-result';
 import { PHOTO_JPEG_QUALITY, PHOTO_MAX_SIDE, planPhotoResize, resolvePhotoEncoding } from '../src/services/photos/photo-rules';
 
 describe('photo encoding options', () => {
@@ -32,5 +34,31 @@ describe('photo encoding options', () => {
     assert.deepEqual(planPhotoResize(4000, 3000, 1600), { width: 1600 });
     assert.deepEqual(planPhotoResize(3000, 4000, 1600), { height: 1600 });
     assert.equal(planPhotoResize(1200, 900, 1600), null);
+  });
+});
+
+describe('a pick with photos the device cannot open (95-sync-student §2.2)', () => {
+  it('goes on without them and names them', () => {
+    assert.deepEqual(preparedPick(['a', 'b'], [], 'ru'), { status: 'picked', files: ['a', 'b'] });
+    assert.deepEqual(preparedPick(['a'], ['IMG_1.HEIC'], 'ru'), { status: 'picked', files: ['a'], unreadable: ['IMG_1.HEIC'] });
+  });
+
+  it('with nothing left is refused in words', () => {
+    assert.deepEqual(preparedPick([], ['IMG_1.HEIC', 'IMG_2.HEIC'], 'ru'), {
+      status: 'invalid',
+      message: 'Не удалось открыть: IMG_1.HEIC, IMG_2.HEIC. Сохрани файл как JPG и прикрепи снова.',
+    });
+    assert.deepEqual(preparedPick([], [], 'ru'), { status: 'picked', files: [] });
+  });
+});
+
+describe('the photo grid', () => {
+  it('a photo that was not sent is not one of the set', () => {
+    assert.deepEqual(photoGridPositions([{}, { failed: true }, {}, { uploading: true }]), [
+      { index: 0, total: 2 },
+      undefined,
+      { index: 1, total: 2 },
+      undefined,
+    ]);
   });
 });

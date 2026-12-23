@@ -50,7 +50,8 @@ const KICKER: ReadonlySet<TextVariant> = new Set<TextVariant>([
 ]);
 const MUTED: ReadonlySet<TextVariant> = new Set<TextVariant>(['caption', 'captionMedium', 'meta', 'small', 'dock']);
 
-function defaultColor(variant: TextVariant): ColorToken {
+/** The colour a variant has when its text names none. */
+export function defaultTextColor(variant: TextVariant): ColorToken {
   if (STRONG.has(variant)) return 'textStrong';
   if (KICKER.has(variant)) return 'kicker';
   if (MUTED.has(variant)) return 'textMuted';
@@ -69,7 +70,7 @@ export function Text({ variant = 'body', color, align, tabular, style, ...rest }
       {...rest}
       style={[
         theme.typography[variant],
-        { color: theme.colors[color ?? defaultColor(variant)] },
+        { color: theme.colors[color ?? defaultTextColor(variant)] },
         align ? { textAlign: align } : null,
         tabular ? TABULAR : null,
         style,

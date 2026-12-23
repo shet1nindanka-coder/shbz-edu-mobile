@@ -80,7 +80,7 @@ export function deleteLessonParticipant(store: MockStore, participantId: string)
 
 /**
  * Deletes the whiteboard of a lesson: the board row and every item, soft-deleted ones included. Only the rows —
- * closing the board's streams is `ctx.board.forget` (which calls this).
+ * closing the board's streams is `ctx.board.forget` (which calls this). The saved PDF stays: it outlives the board.
  */
 export function deleteBoard(store: MockStore, lessonId: string): void {
   for (const item of store.boardItems.by("lessonId", lessonId)) store.boardItems.delete(item.id);
@@ -88,14 +88,15 @@ export function deleteBoard(store: MockStore, lessonId: string): void {
 }
 
 /**
- * Deletes a lesson or a homework draft with its participants, co-leaders, join requests and whiteboard rows.
- * Issued homeworks of a draft stay.
+ * Deletes a lesson or a homework draft with its participants, co-leaders, join requests, whiteboard rows and the
+ * whiteboard's PDF. Issued homeworks of a draft stay.
  */
 export function deleteLesson(store: MockStore, lessonId: string): void {
   for (const participant of store.participants.by("lessonId", lessonId)) deleteLessonParticipant(store, participant.id);
   for (const row of store.coTeachers.by("lessonId", lessonId)) store.coTeachers.delete(row.id);
   for (const row of store.joinRequests.by("lessonId", lessonId)) store.joinRequests.delete(row.id);
   deleteBoard(store, lessonId);
+  store.boardPdfs.delete(lessonId);
   store.lessons.delete(lessonId);
 }
 

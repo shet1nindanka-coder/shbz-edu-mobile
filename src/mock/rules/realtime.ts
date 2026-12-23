@@ -6,19 +6,24 @@
  *   subscription, closed after the last unsubscribe and on sign-out.
  * - The handshake can be refused: the connect rate limit (`api:realtime-connect`, 30 / 60 s) and the cap of
  *   two open streams per user (the app's stream + `controls.externalRealtimeConnections[userId]`). A refusal
- *   is reported through `onState`, retried with backoff 5, 10, 20, 40, 60 s and never thrown.
+ *   is reported through `onState`, retried after `max(retryAfterSeconds, reconnectDelay(n))` and never thrown.
+ *   `reconnectDelay` is the site's rule with its random spread fixed in the middle: 4, 8, 16, 32, 60 s (95-sync-shell §2.8).
  * - A refused or closed stream delivers nothing although mutations keep publishing.
  * - Delivery applies the site's per-role filter at the moment of delivery.
  */
 import type { RealtimeSubscribeOptions } from "@/api/client";
 import type { DashboardRealtimeEvent, RealtimeConnectionState, RealtimeEvent } from "@/api/types";
-import { REALTIME } from "@/api/types";
+import { REALTIME, RETRY_AFTER_SECONDS } from "@/api/types";
+import { reconnectDelay } from "@/domain/dashboard-refresh";
 
 import type { MockTimer } from "../clock";
 import type { MockUser } from "../store/schema";
 import type { MockAuth } from "./auth";
 import type { MockCore } from "./core";
 import { retryAfterSeconds, type MockLimiter } from "./rate-limit";
+
+/** The mock spreads nobody: the middle of the site's random factor (× 0.6 … 1.4) keeps the pauses exact. */
+const NO_SPREAD = () => 0.5;
 
 /** An event as a mutation publishes it: `occurredAt` is stamped by the emitter. */
 export type RealtimeEventInput = RealtimeEvent extends infer E ? (E extends { occurredAt: string } ? Omit<E, "occurredAt"> : never) : never;
@@ -119,19 +124,17 @@ export function createRealtime(
     if (current.status !== "closed") setState({ status: "closed" });
   };
 
-  const refuse = (code: "tooManyConnections" | "rateLimited" | "serviceUnavailable", waitSeconds: number) => {
-    const backoff = REALTIME.reconnectBackoffSeconds;
-    const step = backoff[Math.min(refusals, backoff.length - 1)]!;
+  /** `serverWaitSeconds` = the Retry-After of the refusal; 0 when nobody answered (offline). */
+  const refuse = (code: "tooManyConnections" | "rateLimited" | "serviceUnavailable", serverWaitSeconds: number) => {
+    const waitMs = Math.max(serverWaitSeconds * 1000, reconnectDelay(refusals, NO_SPREAD));
     refusals += 1;
-    // First refusal: the server's Retry-After; each further refusal doubles the wait up to 60 s.
-    const wait = Math.max(waitSeconds, step);
-    setState({ status: "refused", code, retryAt: new Date(core.now() + wait * 1000).toISOString() });
+    setState({ status: "refused", code, retryAt: new Date(core.now() + waitMs).toISOString() });
     clearRetry();
     const attempt = epoch;
     retryTimer = core.clock.setTimeout(() => {
       retryTimer = null;
       if (attempt === epoch && subscribers.size > 0) handshake();
-    }, wait * 1000);
+    }, waitMs);
   };
 
   function handshake(): void {
@@ -142,12 +145,12 @@ export function createRealtime(
       return;
     }
     if (!deps.isOnline()) {
-      refuse("serviceUnavailable", REALTIME.reconnectBackoffSeconds[0]);
+      refuse("serviceUnavailable", 0);
       return;
     }
     const forced = deps.takeForcedHandshakeError();
     if (forced === "serviceUnavailable") {
-      refuse("serviceUnavailable", 5);
+      refuse("serviceUnavailable", RETRY_AFTER_SECONDS.serviceUnavailable);
       return;
     }
     if (forced === "rateLimited") {
@@ -162,7 +165,7 @@ export function createRealtime(
     }
     const external = store.controls.externalRealtimeConnections[user.id] ?? 0;
     if (external >= REALTIME.maxConnectionsPerUser) {
-      refuse("tooManyConnections", 5);
+      refuse("tooManyConnections", RETRY_AFTER_SECONDS.tooManyConnections);
       return;
     }
     refusals = 0;

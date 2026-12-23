@@ -5,7 +5,7 @@ export { createAudit } from "./audit";
 export type { AiRefusalKind, AiRefusalReason, AuditInput, AuditMerge, MockAudit } from "./audit";
 export { AI_REFUSAL_COOLDOWN_MS } from "./audit";
 export { WHITEBOARD_MAX_CONNECTIONS_PER_USER, createBoards } from "./board";
-export type { MockBoards } from "./board";
+export type { MockBoardRegionRequest, MockBoards, RenderBoardRegion } from "./board";
 export { createCore } from "./core";
 export type { MockCore } from "./core";
 export { createErrors } from "./errors";
@@ -16,14 +16,19 @@ export { createGuards } from "./guards";
 export type { MockGuards } from "./guards";
 export { createHomework } from "./homework-issue";
 export type { IssueHomeworkFailureCode, IssueHomeworkInput, IssueHomeworkResult, MockHomework } from "./homework-issue";
-export { AVAILABILITY_CHECK_REF, BOARD_SWEEP_REF, MOCK_TIMINGS, createJobs } from "./jobs";
+export { AVAILABILITY_CHECK_REF, BOARD_SWEEP_REF, CALL_SWEEP_REF, MOCK_TIMINGS, createJobs } from "./jobs";
 export type { MockJobHandler, MockJobs } from "./jobs";
 export { latencyFor } from "./latency";
+export { createLessonCallRooms } from "./lesson-call";
+export type { MockCallAccess, MockLessonCalls } from "./lesson-call";
 export { createLessons } from "./lesson-finalize";
-export type { FinalizeResult, FinalizeScope, MockLessons } from "./lesson-finalize";
+export type { FinalizeResult, FinalizeScope, MockLessons, PresenceResult } from "./lesson-finalize";
+export { createSubmissions, liveItemState } from "./lesson-submission";
+export type { MockLessonSubmissions } from "./lesson-submission";
 export {
   LESSON_NOTICE_HREF,
   PARENT_CALL_NOTIFICATION_TYPE,
+  boardPdfHref,
   createNotifications,
   homeworkHref,
   joinDecidedHref,

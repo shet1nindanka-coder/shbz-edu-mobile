@@ -47,6 +47,10 @@ const settings: SiteSettings = {
   lessonIdleWarnMinutes: 8,
   lessonIdleAlertMinutes: 15,
   loginHelpContact: "",
+  aiCheckModel: "gpt-6.2-sol",
+  aiCheckReasoningEffort: "medium",
+  lessonCallsMode: "off",
+  lessonCallTeacherIds: "",
 };
 
 const fields = SETTINGS_GROUPS.flatMap((group) => group.fields);
@@ -57,12 +61,15 @@ const fieldOf = (key: string): NumberFieldSpec => {
   return field;
 };
 
-test("SETTINGS_GROUPS: the seven groups of the site, every one of the 25 keys exactly once", () => {
+// SYNC-TODO(developer): the groups «Проверка решений» and «Видеозвонки» of the site's form (95-sync-developer §3.6.3).
+const NOT_IN_FORM_YET = ["aiCheckModel", "aiCheckReasoningEffort", "lessonCallsMode", "lessonCallTeacherIds"];
+
+test("SETTINGS_GROUPS: seven groups, every key exactly once but the four the form does not show yet", () => {
   assert.deepEqual(
     SETTINGS_GROUPS.map((group) => group.key),
     ["general", "homeworkCheck", "lessonPlan", "classwork", "homeworkPlan", "files", "login"],
   );
-  assert.deepEqual(fields.map((field) => field.key).sort(), Object.keys(settings).sort());
+  assert.deepEqual(fields.map((field) => field.key).sort(), Object.keys(settings).filter((key) => !NOT_IN_FORM_YET.includes(key)).sort());
   assert.equal(fields.length, 25);
 });
 
@@ -147,15 +154,17 @@ test("isDraftDirty: numbers compare by value, texts and switches exactly", () =>
   assert.equal(isDraftDirty({ ...base, aiReasoningEffort: "low" }, settings), true);
 });
 
-test("draftToSettings sends real types for all 25 keys", () => {
+test("draftToSettings sends real types for all 29 keys", () => {
   const draft = { ...toDraft(settings), aiMinConfidence: "0,75", aiCheckConcurrency: "8", aiEnabled: false, loginHelpContact: "@help" };
   const values = draftToSettings(draft);
   assert.ok(values);
-  assert.equal(Object.keys(values).length, 25);
+  assert.equal(Object.keys(values).length, 29);
   assert.equal(values.aiMinConfidence, 0.75);
   assert.equal(values.aiCheckConcurrency, 8);
   assert.equal(values.aiEnabled, false);
   assert.equal(values.loginHelpContact, "@help");
+  // What the form does not show travels unchanged.
+  assert.deepEqual([values.aiCheckModel, values.aiCheckReasoningEffort, values.lessonCallsMode, values.lessonCallTeacherIds], ["gpt-6.2-sol", "medium", "off", ""]);
 });
 
 test("stepNumberInput: one step inside the range, no float noise, a blank field starts at the bound", () => {

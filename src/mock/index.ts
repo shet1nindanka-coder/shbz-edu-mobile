@@ -16,25 +16,32 @@ export type { ManualMockClock, MockClock, MockTimer } from "./clock";
 
 export {
   AVAILABILITY_OUTCOMES,
+  CALL_JOIN_OUTCOMES,
   DEFAULT_MOCK_LATENCY,
+  FORCED_ERRORS,
+  MOCK_CALL_EVENTS,
   MOCK_CLIENT_IP,
   PINNED_LOGIN,
   PINNED_PASSWORD_USER_ID,
   PINNED_REALTIME_USER_ID,
   TELEGRAM_OUTCOMES,
+  VIDEO_SERVER_STATES,
   defaultMockControls,
 } from "./controls";
 export type {
   AvailabilityOutcome,
+  CallJoinOutcome,
   ForcedError,
   ForcedPlanOutcome,
   LimiterPin,
+  MockCallEvent,
   MockControlActions,
   MockControls,
   MockDatasetInfo,
   MockLimiterBucketInfo,
   MockLimiterScope,
   TelegramOutcome,
+  VideoServerState,
 } from "./controls";
 
 export { createMockContext } from "./context";
@@ -49,6 +56,7 @@ export type {
   MockAvailabilityCheck,
   MockBoard,
   MockBoardItem,
+  MockBoardPdf,
   MockJob,
   MockJobKind,
   MockMonitor,
@@ -75,8 +83,11 @@ export type {
   IssueHomeworkResult,
   MessageSelector,
   MockErrors,
+  MockBoardRegionRequest,
   MockBoards,
   MockFileInfo,
+  MockLessonCalls,
+  MockLessonSubmissions,
   MockUploadedFile,
   ProgressWriteInput,
   ProgressWriteResult,

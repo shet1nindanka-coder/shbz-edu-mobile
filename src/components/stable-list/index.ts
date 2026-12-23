@@ -1,2 +1,3 @@
-// Lists that do not rebuild under the user's finger (owner 09.12.2026; 93-sync-shell §3.5.4).
-export { useStableGroups, useStableOrder } from './use-stable-order';
+// Lists that do not rebuild under the user's finger (owner 09.12.2026; 95-sync-shell §2.15).
+export { useSeenRows, type SeenRows } from './use-seen-rows';
+export { useStableGroups } from './use-stable-groups';

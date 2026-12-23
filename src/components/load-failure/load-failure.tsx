@@ -44,7 +44,7 @@ export type LoadFailureProps =
  *   {data ? … : isLoadFailed(query) ? <LoadFailure query={query} testID="…-error" /> : <LoadingState … />}
  */
 export function LoadFailure(props: LoadFailureProps) {
-  const { dict, m } = useI18n();
+  const { dict } = useI18n();
   const navigation = useAppNavigation();
   const waitText = useWaitText();
 
@@ -60,7 +60,7 @@ export function LoadFailure(props: LoadFailureProps) {
   const seconds = useWaitClock(waitStart);
   // A parked read has no error of its own: say what is wrong (no connection).
   const parked = fromQuery && !props.query.isError;
-  const message = errorText(failure, parked ? m.common.errors.network : dict.shells.errorDescription);
+  const message = errorText(failure, parked ? dict.connection.offlineAny : dict.shells.errorDescription);
 
   return (
     <ErrorState

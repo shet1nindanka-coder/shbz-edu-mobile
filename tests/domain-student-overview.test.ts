@@ -137,6 +137,14 @@ test("уровень и темп: доля решённого верно, реш
   assert.equal(overview.weak.lessonNotSolved, 2);
 });
 
+test("среднее за занятие: занятие, где решения ещё не отмечены, не считается — непроверенное не «не решено»", () => {
+  const lesson = { title: "Урок", date: daysAgo(1), topics: ["Логарифмы"], total: 7, solved: 2, partial: 0, notSolved: 0, skipped: 0, unmarked: 5 };
+  const marked = { ...lesson, date: daysAgo(8), solved: 5, partial: 1, notSolved: 1, unmarked: 0 };
+
+  assert.equal(buildStudentOverview(input({ lessonHistory: [lesson] })).level.lessonAverage, null);
+  assert.deepEqual(buildStudentOverview(input({ lessonHistory: [lesson, marked] })).level.lessonAverage, { lessons: 1, total: 7, solved: 6 });
+});
+
 test("ошибки и слабые места: свёртка ошибок, темы с красными, разборы", () => {
   const overview = buildStudentOverview(
     input({
@@ -248,6 +256,26 @@ test("buildStudentOverview: одно начатое ДЗ со сроком вп�
 
   // Просроченных нет: у начатых ДЗ срок впереди или не задан.
   assert.deepEqual(overview.discipline.homework, { total: 3, done: 1, partial: 2, untouched: 0, overdue: 0 });
+});
+
+test("buildStudentOverview: «ДЗ за 2 месяца» — все ДЗ, сколько бы их ни было; в «Решает сейчас» — последние", () => {
+  const overview = buildStudentOverview(
+    input({
+      homeworkHistory: Array.from({ length: 17 }, (_, index) => ({
+        topic: `Тема ${index + 1}`,
+        issuedAt: daysAgo(index * 3 + 5),
+        deadlineAt: daysAgo(index * 3 + 2),
+        total: 8,
+        green: 0,
+        yellow: 0,
+        red: 0,
+        untouched: 8
+      }))
+    })
+  );
+
+  assert.deepEqual(overview.discipline.homework, { total: 17, done: 0, partial: 0, untouched: 17, overdue: 17 });
+  assert.deepEqual(overview.current.homeworks.map((entry) => entry.topic), ["Тема 1", "Тема 2", "Тема 3"]);
 });
 
 test("hasWorkFacts: новому ученику выдали ДЗ и назначили урок — фактов о работе ещё нет", () => {

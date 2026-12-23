@@ -15,9 +15,8 @@
 import { CancelledError, QueryClient, defaultShouldDehydrateQuery, onlineManager, type Query } from '@tanstack/react-query';
 import type { PersistQueryClientProviderProps } from '@tanstack/react-query-persist-client';
 
-import { isApiError, isNetworkError } from '@/api/errors';
-
 import type { KeyValueStorage } from '../preferences';
+import { isPassingFailure } from './background-retry';
 import {
   PERSIST_BUSTER,
   PERSIST_MAX_AGE_MS,
@@ -26,12 +25,11 @@ import {
   isPersistableQueryKey,
 } from './persist-policy';
 import { createQueryPersister, removePersistedQueryCache } from './query-persister';
+import { retryBackgroundFailures } from './refresh-queries';
 
 /** One retry, and only for failures that a second attempt can fix (no response, 503). */
 export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
-  if (failureCount >= 1) return false;
-  if (!isApiError(error)) return false;
-  return isNetworkError(error) || error.code === 'serviceUnavailable';
+  return failureCount < 1 && isPassingFailure(error);
 }
 
 /**
@@ -133,9 +131,10 @@ export function createAppQueryClient(options: AppQueryClientOptions = {}): Query
       },
     },
   });
-  // Both live as long as the client (a module-level singleton in the app).
+  // All three live as long as the client (a module-level singleton in the app).
   failQueriesWaitingWithoutData(client);
   destroyOrphanedQueries(client);
+  retryBackgroundFailures(client);
   return client;
 }
 

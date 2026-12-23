@@ -4,7 +4,14 @@
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mergeSoftWrappedLines, splitLineIntoItems, splitMathIntoItems } from "@/domain/latex-line-items";
+import katex from "katex";
+import {
+  mergeSoftWrappedLines,
+  splitInlineMath,
+  splitLineIntoItems,
+  splitMathIntoItems,
+  withMark
+} from "@/domain/latex-line-items";
 
 test("splits uppercase and digit labels with a bracket", () => {
   const result = splitLineIntoItems("А) первый пункт Б) второй 10) десятый");
@@ -161,4 +168,63 @@ test("mergeSoftWrappedLines leaves display math and its boundaries intact", () =
   const source = "Вычислите\n$$\\int_0^1\nx^2\\,dx$$\nи запишите ответ";
 
   assert.equal(mergeSoftWrappedLines(source), source);
+});
+
+const text = (value: string) => ({ type: "text" as const, value });
+const math = (value: string, mark = "") => ({ type: "math" as const, value, mark });
+
+test("splitInlineMath: знак препинания вплотную за формулой — при ней, а не в начале следующего текста", () => {
+  assert.deepEqual(splitInlineMath("Угол $C$ равен $90^\\circ$, $AC = 8$. Найдите $AB$"), [
+    text("Угол "),
+    math("C"),
+    text(" равен "),
+    math("90^\\circ", ","),
+    text(" "),
+    math("AC = 8", "."),
+    text(" Найдите "),
+    math("AB")
+  ]);
+  assert.deepEqual(splitInlineMath("(если $x > 0$); $y$?"), [text("(если "), math("x > 0", ");"), text(" "), math("y", "?")]);
+  assert.deepEqual(splitInlineMath("$a$,$b$"), [math("a", ","), math("b")]);
+});
+
+test("splitInlineMath: остальной текст не меняется", () => {
+  // Знак через пробел, тире и слово — это уже текст; строка без формул и знак $ без пары — как есть.
+  assert.deepEqual(splitInlineMath("$x$ , $y$ — корень"), [math("x"), text(" , "), math("y"), text(" — корень")]);
+  assert.deepEqual(splitInlineMath("Цена 5$, без сдачи."), [text("Цена 5$, без сдачи.")]);
+  assert.deepEqual(splitInlineMath(""), []);
+  // Комментарий, «\\» в конце и старая запись дроби: внутри формулы знак пропал бы или встал не туда.
+  assert.deepEqual(splitInlineMath("$20%$, $30\\%$."), [math("20%"), text(", "), math("30\\%", ".")]);
+  assert.deepEqual(splitInlineMath("$x\\$, $1 \\over 2$, $1 \\overline{2}$,"), [
+    math("x\\"),
+    text(", "),
+    math("1 \\over 2"),
+    text(", "),
+    math("1 \\overline{2}", ",")
+  ]);
+});
+
+test("withMark: исправная формула переносится там же, а оборванная остаётся ошибкой", () => {
+  const bases = (tex: string) => {
+    try {
+      return katex.renderToString(tex, { throwOnError: true, strict: false }).split('class="base"').length;
+    } catch {
+      return "ошибка";
+    }
+  };
+
+  for (const tex of ["90^\\circ", "x^2 + 5x - 14 = 0", "\\frac{\\sqrt2}{8}", "30\\%", "S_{круг}", "\\sin \\alpha"]) {
+    assert.notEqual(bases(tex), "ошибка", tex);
+    // Столько же неразрывных кусков: знак — внутри последнего, новых мест переноса нет.
+    assert.equal(bases(withMark(tex, ",")), bases(tex), tex);
+  }
+
+  const cut = ["x^", "x_", "x_1^", "\\frac{1}", "\\frac{1}{", "\\sqrt", "\\sqrt[3]", "\\binom{1}", "\\overline", "\\text", "\\operatorname", "\\left( x", "\\big", "\\unknown{3}"];
+
+  for (const tex of cut) {
+    assert.equal(bases(tex), "ошибка", tex);
+    assert.equal(bases(withMark(tex, ",")), "ошибка", tex);
+  }
+
+  assert.equal(withMark("x", ""), "x");
 });

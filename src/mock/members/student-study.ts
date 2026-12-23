@@ -95,6 +95,7 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
     joinedAt: null,
     queueOrder: null,
     helpedAt: null,
+    callRemovedAt: null,
     createdAt: now,
     updatedAt: now,
   });
@@ -149,6 +150,8 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
       otherTeacherNames: teacherNames,
       studentNames: [],
       topicTitles,
+      // The PDF of the closed board: only of a lesson the student took part in (96 R27).
+      boardPdfUntil: enrolled && status === "FINISHED" ? ctx.board.pdfUntil(lesson.id) : null,
     };
   };
 
@@ -374,6 +377,8 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
 
       // The set the leader already composed for the student goes with the participation (cascade).
       ctx.cascade.deleteParticipant(participant.id);
+      // An open board of the lesson lets him go at once.
+      ctx.board.recheck(lesson.id);
       announce(lesson, student.id);
       auditSignup(lesson, student, "open_lesson.signup_cancel", "open_lesson.signup_cancelled");
     },

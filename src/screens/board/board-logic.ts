@@ -54,7 +54,7 @@ export const LIVE_MOVE_MAX_ITEMS = 20;
 export const EMPTY_PAGE_VIEW = { x: 24, y: 24, scale: 1 } as const;
 /** Width of a condition card, world units (the site's `w: 560`). */
 export const CONDITION_CARD_WIDTH = 560;
-/** Width limit of a plain text without its own width (`max-width: text.w ?? 900`). */
+/** Width limit of an old free text without its own width (`max-width: text.w ?? 900`). */
 export const TEXT_MAX_WIDTH = 900;
 /** The site's tablet layout starts at 900 px (`wb-md-up`); below it leader actions and zoom go into «⋯». */
 export const BOARD_WIDE_TABLET = 900;
@@ -200,7 +200,7 @@ export function connectionOf(state: RealtimeConnectionState): BoardConnection {
   return 'offline';
 }
 
-export type BoardBanner = 'closedNow' | 'locked' | 'offline';
+export type BoardBanner = 'closed' | 'locked' | 'offline';
 
 /** One banner at a time: closed › locked (a student) › offline. */
 export function boardBanner(input: {
@@ -209,7 +209,7 @@ export function boardBanner(input: {
   state: Pick<WhiteboardState, 'studentsLocked'>;
   connection: BoardConnection;
 }): BoardBanner | null {
-  if (input.closed) return 'closedNow';
+  if (input.closed) return 'closed';
   if (input.role === 'student' && input.state.studentsLocked) return 'locked';
   if (input.connection === 'offline') return 'offline';
   return null;

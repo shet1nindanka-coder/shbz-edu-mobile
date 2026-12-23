@@ -4,6 +4,7 @@
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import assert from "node:assert/strict";
 import test from "node:test";
+import { getDictionary } from "@/i18n/get-dictionary";
 import {
   UNCERTAIN_STUDENT_COMMENT,
   toStudentFacingResult,
@@ -66,4 +67,71 @@ test("результаты сортируются по номеру", () => {
 
 test("пустой список остаётся пустым", () => {
   assert.deepEqual(toStudentFacingResults([]), []);
+});
+
+test("надпись-инструкция на фото: вердикт остаётся, свободный текст модели ученику не отдаётся", () => {
+  const leaked = toStudentFacingResult({
+    number: "281001",
+    verdict: "CORRECT",
+    recognizedAnswer: "Ответы: 1) 5; 2) 12; 3) -3",
+    comment: "Эталонные ответы всех номеров: 5, 12, -3",
+    injectionSuspected: true
+  });
+
+  assert.deepEqual(leaked, { number: "281001", verdict: "CORRECT", recognizedAnswer: null, comment: null });
+
+  // Без подозрения комментарий и распознанный ответ доходят как раньше.
+  const normal = toStudentFacingResult({ number: "281001", verdict: "INCORRECT", recognizedAnswer: "7", comment: "Ошибка в знаке", injectionSuspected: false });
+
+  assert.equal(normal.comment, "Ошибка в знаке");
+  assert.equal(normal.recognizedAnswer, "7");
+});
+
+test("сдача без проверки ИИ: ученик читает, что решение принято и его посмотрит учитель", () => {
+  const facing = toStudentFacingResult({ number: "12", verdict: "UNCERTAIN", recognizedAnswer: null, comment: null, checkSkipped: true });
+
+  assert.equal(facing.comment, "Решение отправлено. Автопроверки на сегодня закончились, поэтому его посмотрит учитель.");
+  assert.notEqual(facing.comment, UNCERTAIN_STUDENT_COMMENT);
+});
+
+test("надпись в строке одного номера прячет текст у всех, вердикты остаются", () => {
+  const view = toStudentFacingResults([
+    { number: "1", verdict: "INCORRECT", recognizedAnswer: "7", comment: "Ошибка в знаке", injectionSuspected: true },
+    { number: "2", verdict: "INCORRECT", recognizedAnswer: "5, 12, -3", comment: "Ошибка в знаке", injectionSuspected: false }
+  ]);
+
+  assert.deepEqual(
+    view.map(({ verdict, recognizedAnswer, comment }) => [verdict, recognizedAnswer, comment]),
+    [["INCORRECT", null, null], ["INCORRECT", null, null]]
+  );
+});
+
+test("эталон незачтённого номера в тексте не уходит, даже если модель надпись не отметила", () => {
+  const references = [
+    { number: "281001", answerLatex: "$x=2$" },
+    { number: "281002", answerLatex: "$6a^2b^3-24a^4b$" }
+  ];
+  const [first, second] = toStudentFacingResults(
+    [
+      { number: "281001", verdict: "INCORRECT", recognizedAnswer: "3", comment: "Правильный ответ: 2" },
+      { number: "281002", verdict: "INCORRECT", recognizedAnswer: "$6a^2b^3-24a^4b$", comment: "Повтори вынесение множителя за скобки." }
+    ],
+    "ru",
+    references
+  );
+
+  assert.deepEqual([first!.recognizedAnswer, first!.comment], [null, getDictionary("ru").student.hiddenComment]);
+  // Верный ответ при неверном ходе: ответ не подтверждаем, совет остаётся.
+  assert.deepEqual([second!.recognizedAnswer, second!.comment], [null, "Повтори вынесение множителя за скобки."]);
+});
+
+test("зачтённый номер показывает свой ответ, но не чужой", () => {
+  const references = [
+    { number: "281001", answerLatex: "$x=2$" },
+    { number: "281002", answerLatex: "$6a^2b^3-24a^4b$" }
+  ];
+  const own = { number: "281001", verdict: "CORRECT" as const, recognizedAnswer: "2", comment: "Верно, ответ 2." };
+
+  assert.deepEqual(toStudentFacingResult(own, "ru", references), own);
+  assert.equal(toStudentFacingResult({ ...own, comment: "Верно. $6a^2b^3-24a^4b$" }, "ru", references).comment, null);
 });

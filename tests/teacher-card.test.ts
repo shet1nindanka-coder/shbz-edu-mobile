@@ -63,7 +63,6 @@ import {
   releaseWrites,
   reviewAssignmentGroup,
   reviewRowIndex,
-  shortenRecognizedAnswer,
   stableCompletedIds,
   unmarkedCount,
 } from "../src/screens/teacher/card/review-logic";
@@ -201,24 +200,6 @@ describe("review: derived flags of a homework", () => {
     assert.equal(hasDiagnostics([{ checks: [flagged] }]), true);
     assert.deepEqual(injectionResults(flagged).map((result) => result.number), ["2"]);
     assert.deepEqual(countVerdicts(flagged.results), { CORRECT: 1, INCORRECT: 0, UNCERTAIN: 1 });
-  });
-});
-
-describe("review: shortenRecognizedAnswer", () => {
-  it("keeps a short answer", () => {
-    assert.equal(shortenRecognizedAnswer("  x = 2  "), "x = 2");
-  });
-
-  it("keeps the first two and the last part of a long list", () => {
-    const parts = Array.from({ length: 6 }, (_, index) => `x${index + 1} = ${"1234567890".repeat(2)}`);
-    assert.equal(shortenRecognizedAnswer(parts.join("; ")), `${parts[0]}; ${parts[1]}; …; ${parts[5]}`);
-  });
-
-  it("cuts anything else at 140 characters", () => {
-    const long = "a".repeat(200);
-    const short = shortenRecognizedAnswer(long);
-    assert.equal(short.length, 138);
-    assert.ok(short.endsWith("…"));
   });
 });
 
@@ -456,7 +437,7 @@ describe("lessons segment", () => {
     assert.equal(marked.lessons[1], data.lessons[1]);
 
     const saved: LessonBoardItem[] = [
-      { id: "item-9", homeworkNumberId: "9", number: "9", conditionLatex: "$x$", answerLatex: null, reason: "NEW", minutes: null, comment: null, isExtra: false, result: null, topicTitle: "Topic", studentStatus: "RED", submission: null, inHomeworkUntil: null },
+      { id: "item-9", homeworkNumberId: "9", number: "9", conditionLatex: "$x$", answerLatex: null, reason: "NEW", minutes: null, comment: null, isExtra: false, result: null, createdAt: "2026-11-16T09:00:00.000Z", markedAt: null, topicTitle: "Topic", studentStatus: "RED", submission: null, inHomeworkUntil: null },
     ];
     assert.deepEqual(patchLessonItems(data, "les", saved).lessons[0].items, [
       { id: "item-9", homeworkNumberId: "9", number: "9", topicTitle: "Topic", isExtra: false, result: null },

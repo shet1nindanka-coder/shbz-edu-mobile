@@ -142,14 +142,14 @@ describe("accounts.listAccounts", () => {
       "",
       { activity: null, homework: null, sort: "name", lessons: null },
       "favorites",
-      { students: 14, teachers: 3, favorites: 2 },
+      { students: 15, teachers: 3, favorites: 2 },
       2,
       30,
       null,
     ]);
     assert.deepEqual(landing.rows.map((row) => row.id), ["usr_kirill", "usr_nikita"]);
     const page = await mock.api.accounts.listAccounts({ scope: "all" });
-    assert.deepEqual([page.scope, page.found], ["all", 14]);
+    assert.deepEqual([page.scope, page.found], ["all", 15]);
     const rows = studentRows(page);
     assert.deepEqual(rows.map((row) => row.name), [...rows.map((row) => row.name)].sort((left, right) => left.localeCompare(right, "ru")));
     for (const row of rows) {
@@ -189,7 +189,7 @@ describe("accounts.listAccounts", () => {
     await mock.api.teacherStudents.setStudentFavorite("usr_kirill", false);
     await mock.api.teacherStudents.setStudentFavorite("usr_nikita", false);
     const none = await api.listAccounts();
-    assert.deepEqual([none.scope, none.counts.favorites, none.found], ["all", 0, 14]);
+    assert.deepEqual([none.scope, none.counts.favorites, none.found], ["all", 0, 15]);
     // An explicit scope with nobody starred is an empty page, not everyone.
     const empty = await api.listAccounts({ scope: "favorites" });
     assert.deepEqual([empty.scope, empty.found, empty.rows.length], ["favorites", 0, 0]);
@@ -206,7 +206,7 @@ describe("accounts.listAccounts", () => {
     const mock = await developer();
     const page = await mock.api.accounts.listAccounts({ role: "teachers" });
     assert.equal(page.role, "teachers");
-    assert.deepEqual([page.scope, page.counts], ["all", { students: 14, teachers: 3, favorites: 2 }]);
+    assert.deepEqual([page.scope, page.counts], ["all", { students: 15, teachers: 3, favorites: 2 }]);
     const rows = teacherRows(page);
     assert.deepEqual(rows.map((row) => row.id), ["usr_anna", "usr_igor", "usr_olga"]);
     for (const row of rows) {
@@ -251,7 +251,7 @@ describe("accounts.listAccounts", () => {
     assert.equal(page.query.length, 80);
     // Counts are totals of the roles, not of the search.
     const found = await api.listAccounts({ q: "илья" });
-    assert.deepEqual([found.found, found.counts], [1, { students: 14, teachers: 3, favorites: 2 }]);
+    assert.deepEqual([found.found, found.counts], [1, { students: 15, teachers: 3, favorites: 2 }]);
     assert.equal(found.query, "илья");
   });
 
@@ -287,7 +287,7 @@ describe("accounts.listAccounts", () => {
     const teachers = await api.listAccounts({ role: "teachers", activity: "active", hw: "has" });
     assert.deepEqual([teachers.found, teachers.filters], [3, { activity: null, homework: null, sort: "name", lessons: null }]);
     const students = await api.listAccounts({ scope: "all", lessons: "has" });
-    assert.deepEqual([students.found, students.filters.lessons], [14, null]);
+    assert.deepEqual([students.found, students.filters.lessons], [15, null]);
     // Unknown values are the defaults.
     const junk = await api.listAccounts({ role: "admins" as never, activity: "x" as never, sort: "old" as never });
     assert.deepEqual([junk.role, junk.filters], ["students", { activity: null, homework: null, sort: "name", lessons: null }]);
@@ -312,7 +312,7 @@ describe("accounts.listAccounts", () => {
     }
     const api = mock.api.accounts;
     const first = await api.listAccounts({ scope: "all" });
-    assert.deepEqual([first.rows.length, first.found, first.show, first.nextShow, first.counts.students], [30, 354, 30, 60, 354]);
+    assert.deepEqual([first.rows.length, first.found, first.show, first.nextShow, first.counts.students], [30, 355, 30, 60, 355]);
     const second = await api.listAccounts({ scope: "all", show: first.nextShow! });
     assert.deepEqual([second.rows.length, second.nextShow], [60, 90]);
     assert.deepEqual(second.rows.slice(0, 30), first.rows);
@@ -585,6 +585,6 @@ describe("accounts.deleteTeacher", () => {
 
     const teachers = teacherRows(await mock.api.accounts.listAccounts({ role: "teachers" }));
     assert.deepEqual(teachers.map((teacher) => [teacher.id, teacher.lessonCount]), [["usr_igor", store.lessons.by("teacherId", "usr_igor").length], ["usr_olga", 0]]);
-    assert.equal(store.lessons.by("teacherId", "usr_igor").length, 7 + coLed.length);
+    assert.equal(store.lessons.by("teacherId", "usr_igor").length, 10 + coLed.length);
   });
 });

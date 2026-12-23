@@ -8,7 +8,7 @@ export { BottomSheet, type BottomSheetProps } from './bottom-sheet';
 export { OverlayCoverSlot, coveredAccessibilityProps, isOverlayCovered, setOverlayCover, useOverlayCovered } from './overlay-cover';
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from './button';
 export { Card, CardPressArea, SurfaceScope, useInsideSurface, type CardPressAreaProps, type CardProps, type CardVariant } from './card';
-export { DockInsetProvider, useDockInset } from './dock-inset';
+export { DockInsetProvider, setFloatingInset, useDockInset, useFloatingInset } from './dock-inset';
 export {
   Glass,
   GlassBackdropHost,
@@ -81,7 +81,7 @@ export { StatusBar, type StatusBarProps, type StatusCounts } from './status-bar'
 export { StatusOptionGroup, type StatusOption, type StatusOptionGroupProps } from './status-option-group';
 export { Switch, type SwitchProps } from './switch';
 export { Tabs, type TabOption, type TabsProps } from './tabs';
-export { MAX_FONT_SCALE, Text, type TextProps } from './text';
+export { MAX_FONT_SCALE, Text, defaultTextColor, type TextProps } from './text';
 export { TextArea, type TextAreaProps } from './text-area';
 export { TextButton, type TextButtonProps, type TextButtonTone } from './text-button';
 export { TextField, type TextFieldProps } from './text-field';

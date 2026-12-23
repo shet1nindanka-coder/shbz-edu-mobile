@@ -1,5 +1,4 @@
 // Text normalisers and account limits. Ported 1:1 from the site (lib/utils.ts).
- 
 
 const singleLineControlChars = /[\u0000-\u001F\u007F]+/g;
 const multilineControlChars = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]+/g;
@@ -9,6 +8,38 @@ export const MAX_LOGIN_LENGTH = 254;
 
 export function normalizeSingleLineText(value: string) {
   return value.replace(singleLineControlChars, " ").replace(repeatedWhitespace, " ").trim();
+}
+
+// Знаки без изображения: пробел нулевой ширины, смена направления текста, пустая буква хангыль, пустой Брайль.
+const invisibleChars = /[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+
+/**
+ * Имя человека. Невидимые знаки вырезаются, а начертания приводятся к обычным (NFKC): иначе «Ирина Лебедь» с
+ * невидимым знаком на конце — это другое имя, хотя выглядит так же. Дефис, апостроф и «ё» остаются.
+ */
+export function normalizePersonName(value: string) {
+  return normalizeSingleLineText(value.normalize("NFKC").replace(invisibleChars, ""));
+}
+
+// Латинские буквы, которые на экране не отличить от русских.
+const LATIN_LOOKALIKES = "ABCEHKMOPTXYaceopxyk";
+const CYRILLIC_LOOKALIKES = "АВСЕНКМОРТХУасеорхук";
+const lookalikes = new Map(Array.from(LATIN_LOOKALIKES).map((char, index) => [char, CYRILLIC_LOOKALIKES[index]]));
+
+/**
+ * Ключ, одинаковый у имён, которые человек примет за одно: регистр, «ё/е», пробелы и знаки, порядок слов,
+ * латинские буквы вместо русских. Только для сравнения, не для показа.
+ */
+export function personNameKey(value: string) {
+  const name = normalizePersonName(value);
+  const words = Array.from(name, (char) => lookalikes.get(char) ?? char)
+    .join("")
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+  return words.length ? words.sort().join(" ") : name;
 }
 
 export function normalizeMultilineText(value: string) {

@@ -5,7 +5,7 @@ import { makeStyles, useTheme } from '@/theme';
 import { Card, Icon, Text } from '@/ui';
 
 export type LessonComposeCardProps = {
-  /** Spoken only: `lessons.composeHintEmpty` while the student has no lessons, else `lessons.composeHint`. */
+  /** Spoken only: `lessons.composeHint`. */
   hint: string;
   onPress: () => void;
   testID?: string;

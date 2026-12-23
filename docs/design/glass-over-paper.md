@@ -42,7 +42,9 @@ number → one or two words. Each visible string must pass «would the screen be
 - **A row is its title.** A caption is allowed only when it carries the ONE fact the list is opened for
   (the deadline of a homework, the time of a lesson, the state that needs attention) — a few words, never
   two facts joined by «·». Everything else of the item is on the screen the row opens. Logins, e-mails,
-  counters «N номеров · M активных», «добавлен 18 ноября» are not row captions.
+  counters «N номеров · M активных», «добавлен 18 ноября» are not row captions. One exception: two people of
+  the list whose names look the same (`namesakeIds`, `@/domain/student-list`) have the **login** as their caption, or
+  they cannot be told apart.
 - **The fact on the right is a number or a glyph**, not a phrase: «1/3», «5», a status dot / chip only for
   attention. Never «решено 11», «выдано 0 из 3».
 - **Numbers speak with a label of one or two words.** A statistic is a figure and its name; no note line
@@ -54,7 +56,9 @@ number → one or two words. Each visible string must pass «would the screen be
 - **A field has one name** — a label OR a placeholder, not both, and no helper line. Limits and formats
   are said when they are broken (the error), counters appear when 80 % of the limit is used.
 - **A section caption** only where a screen has two or more lists; never one that repeats the header.
-- **An empty state is one short line** (and its action button, if there is an action).
+- **An empty state is one short line** (and its action button, if there is an action). It is **never a hint**: «здесь
+  пусто, потому что…» stays on the screen with the hints off (docs/spec/96-sync-contract.md R22). A second line under
+  it is a `<Hint>`.
 - **Dates are short**: «24 нояб., 16:00» (`formatMsk(…, 'dayMonthShort')`), no year inside the current year, no seconds, «МСК» only where a
   time is entered.
 - **Nothing is lost for a screen reader**: what was cut from the eye stays in the `accessibilityLabel` of
@@ -97,19 +101,33 @@ and for progress (primary button, progress fill, switch "on", the avatar of the 
 tile of a screen's main card).
 
 **Green, yellow and red belong to number statuses.** The only sanctioned exceptions (docs/spec/94-sync-contract.md
-R25; no other colours are added):
+R25, 96 WP-10; no other colours are added):
 
 - the student's **urgent deadline** caption (a deadline ≤ 1 day away, `homeworkDaysLeft(…).urgent`) is drawn in
   `theme.status.YELLOW.text` — the owner's «цвет предупреждения»;
-- **statistics and the server monitor** (developer D7): a trend «up» is green text (no chip), «down» red text,
-  «same» muted; risk levels of «Ученики в риске» and monitor states (availability DEGRADED / DOWN, a failing
-  Telegram) are red / yellow, only where they need attention. The site's `TrendLine` semantics.
+- **the lesson board while a lesson runs** (owner 22.12.2026, 95-sync-lessons §2.4.2): the one signal line of a class
+  row — «12 мин без сдач» yellow (`theme.status.YELLOW.text`), then red from the alert threshold on, a hand-in that has
+  waited too long red — and the mint dot «в классе» (`accentSolid`) at the avatar;
+- **statistics and the server monitor** (95-sync-developer §3.6): a trend «up» is green text (no chip), «down» red
+  text, «same» muted (the site's `TrendLine`); the reason under a student who needs attention (overdue, not solved —
+  red, the rest muted), «Застряли: N» red, «Не засчитано» a yellow chip; monitor states (availability DEGRADED / DOWN, a
+  failing Telegram or video server) red / yellow. Only where attention is needed. The level of a topic (●●○) is **not**
+  a status: its dots are `textStrong`;
+- **the video call** (95-sync-lesson-call §3.9): the dark field, the ring of the speaker, the white «off» button, the
+  leave button and the connection dot — below.
+
+**The video call is dark in both themes**: it is a picture, not paper. Its subtree is a `ThemeProvider mode="dark"` — the
+field is `pageBg`, a tile `softBg`, the one who speaks has a 2-pt ring `accentSolid`. A switched-off microphone or camera
+is a **white** button with a dark crossed glyph, «Выйти» has the colours of the `danger` button, and the dot of the
+floating window is mint while connected and `theme.status.YELLOW.solid` while the connection is coming back (the dot of
+the whiteboard is the precedent). There is no blinking «live» mark.
 
 **The whiteboard sheet** is white with a faint 32-pt grid in both themes (the site's board); its ink — pen,
 highlighter, text and the presence colours of cursors and avatars — is board data, not a theme token: the
 palettes `WHITEBOARD_PEN_COLORS`, `WHITEBOARD_HIGHLIGHTER_COLORS` and `PRESENCE_COLORS` live in
-`src/domain/whiteboard*.ts` (ported 1:1; an op's colour must be one of them). The islands over the sheet follow
-the theme.
+`src/domain/whiteboard*.ts` (ported 1:1; an op's colour must be one of them). What the app itself draws on the sheet —
+the selection, the frame of «Сдать» — has the site's colours in `src/screens/board/board-palette.ts`. The islands over
+the sheet follow the theme.
 
 **Liquid glass** (`<Glass>`, `src/ui/glass/`; owner's decision of 08.12.2026, after Glisse —
 glisse.kelvinzhang.ca, Apple's Liquid Glass for the web). One material with the props of Glisse / SwiftUI:
@@ -138,8 +156,11 @@ a drag, sprung back), `tint`, `lit` (lit from outside, e.g. a carried lens).
 and bends the icons and labels under it),
 the round header buttons (interactive), every bottom sheet (so dialogs and menus too — `surface`), the
 switch knob while held, the segmented thumb while it travels, the islands of the lesson whiteboard
-(`regular`, interactive: tools, pages, zoom, people — §7). **Never** cards, rows, fields, the main action or
-anything drawn on the whiteboard sheet: the paper stays paper.
+(`regular`, interactive: tools, pages, zoom, people — §7), the controls of a video call (`regular`: the bar of buttons,
+the round «свернуть», the rail, the message line, the collapsed window — §7). **Never** cards, rows, fields, the main
+action, a video, or anything drawn on the whiteboard sheet: the paper stays paper. Two glasses are never nested, and
+glass never appears by an animated opacity (iOS does not draw it under a nearly transparent parent): it moves in or
+switches.
 
 **Shadows** (`theme.shadows`): `card` (cards), `glass`, `popover` (sheets, the search panel),
 `accentGlow` (primary button), `segment`, `lens`.
@@ -175,8 +196,10 @@ Font: **Onest** (`@expo-google-fonts/onest`), one `fontFamily` per weight (400 /
 | A caption above a card | `<SectionCaption>` (13 / 600, muted). `SectionCard` = caption + card. |
 | A title inside a card | `<Text variant="sectionTitle">` (17 / 20) |
 | The main card's leading mark | `<IconTile icon />` (44, mint) |
-| Buttons | `<Button variant size>`: `primary` — the main action, ONE per screen (`size="lg"` = 52); `outline` — an ordinary action; `dark` — an action with consequences («Завершить урок»); `danger` — delete, sign out; `tonal` — neutral. A transition is a `<TextButton>`. `size="sm"` (36) inside rows. |
-| Icon buttons | `<IconButton>`: default = the 44 outlined mark for content (close, «⋯», arrows); `variant="glass"` — header only |
+| Buttons | `<Button variant size>`: `primary` — the main action, ONE per screen (`size="lg"` = 52); `outline` — an ordinary action; `dark` — an action with consequences («Завершить занятие»); `danger` — the confirm button of a dialog, sign out: **no screen or sheet has a red delete button of its own**, delete lives under «⋯» (§7); `tonal` — neutral. A transition is a `<TextButton>`. `size="sm"` (36) inside rows. |
+| Icon buttons | `<IconButton>`: default = the 44 outlined mark for content (close, arrows); `variant="glass"` — header only; `loading` — the action behind it runs: a spinner in the glyph's place, no press |
+| Rare actions | `<MoreButton name busy onPress />` + `<ActionSheet actions>` (`@/components/action-sheet`) — §7, the «⋯» rule |
+| A fold | `<DisclosureRow label expanded onToggle busy />` (`@/components/disclosure-row`): «Прошедшие занятия (14)», «История проверок» |
 | Status label | `<Chip tone="red|yellow|green|muted|streak|accent">` (28 high) / `<StatusBadge>`; only where attention is needed |
 | Number tile | `<NumberTile label status current onPress />` (44) |
 | Bar by status | `<StatusBar counts={{ green, yellow, red, none }} />` |
@@ -187,7 +210,7 @@ Font: **Onest** (`@expo-google-fonts/onest`), one `fontFamily` per weight (400 /
 | Fields | `<TextField>` (44; `size="lg"` 52 on the login form), `<TextArea>`, `<Select>`, `<DateTimeField>`, `<Switch label trailing />` |
 | Details of a row | `<BottomSheet visible title onClose>` — radius 24, a centred 520 card on a tablet |
 | Tablet panels | `<Screen scroll={!theme.tablet} maxWidth="full">` + `<Panels><Panel weight header footer tabletOnly /></Panels>`; `<ListRow selected />` marks the row shown in the next panel |
-| Empty / loading / error | `<EmptyState>`, `<LoadingState variant="list">`, `<LoadFailure>`, `<Notice>` |
+| Empty / loading / error | `<EmptyState>`, `<LoadingState variant="list">`, `<LoadFailure>`, `<Notice>`; a notice of a failed refresh over shown data only when `refreshFailureOf(query)` says so — no connection and a `503` are silent |
 
 Status names are the site's words (owner 09.12.2026, docs/spec/94-sync-contract.md R3), `m.common.statuses`:
 «решено / с ошибками / не решено / не отмечено» next to a number, «Решено / С ошибками / Не решено / Не
@@ -209,7 +232,8 @@ on a tablet. It is one overlay above the whole role tree and settings, not a nav
 item comes from the current path (`dockActiveIndex`). Under the lit item lies the «lens» — a white drop
 with a mint rim; on a change it travels on a spring (~0.5 s), squeezes a little and a glint runs across
 it. With reduced motion it jumps. The dock hides while the keyboard is up and on the screens shown
-without it (sign-in, the search panel, the notifications sheet, the file viewer).
+without it (sign-in, the search panel, the notifications sheet, the file viewer, the whiteboard and its PDF, the
+video call).
 
 | Role | Phone | Tablet |
 |---|---|---|
@@ -219,12 +243,20 @@ without it (sign-in, the search panel, the notifications sheet, the file viewer)
 
 The dock follows the site's sections (docs/spec/92-sync-contract.md §4, 94 §4.6; there are no groups and no
 «ещё» for staff). The student's second item is «занятие» (the interface word, never «урок», owner
-09.12.2026). The lesson whiteboard (`/board/[lessonId]`) is a full-screen route without the dock. Pages of one section switch through the header title, as on the site: «Ученики · Звонки»
+09.12.2026). The lesson whiteboard (`/board/[lessonId]`), its PDF (`/board/[lessonId]/pdf`) and the video call
+(`/call/[lessonId]`) are full-screen routes without the dock. Pages of one section switch through the header title, as on the site: «Ученики · Звонки»
 (developer: «Аккаунты · Звонки») and «Дев-панель · Журнал · Статистика» (`SectionTitleSwitch`). A student
 opens «Баллы» from the profile on a phone.
 
 Every primary section is a tab route of the role's tab navigator (`tabsForRole`), so it keeps its own
 stack whichever device shows it in the dock.
+
+**The window of a running call** floats above every screen, the dock and the whiteboard, under the lock cover only. It
+is drawn once, by `CallHost` in the root layout; it stands above the dock by `useDockFrame()` and never hides content
+for good: while it is open and not collapsed every `Screen` gets its height + 8 of extra room at the bottom
+(`setFloatingInset`), except the board. For the same reason a full-screen page is a **card** of the root stack, never an
+iOS modal (`fullScreenModal` is a window of its own, above the call), and a card is never pushed over the two sheet
+routes — the bell and the number search close first.
 
 ## 6. Icons (the owner's choice, Lucide)
 
@@ -249,11 +281,16 @@ from `lucide-static` (a dev dependency) into `src/ui/internal/generated/lucide-i
 | Статистика | `chart-column` | | С ошибками | `rotate-ccw` |
 | Дев-панель | `terminal` | | Не решено / не отмечено | `x` / `circle-dashed` |
 | Доска (open the board) | `pen` | | Тренд вверх / вниз / ровно | `arrow-up` / `arrow-down` / `arrow-right` |
+| Видеозвонок | `video` | | Сдать (решение, доска) | `send` |
 
 Whiteboard tools (app names of `src/ui/icon.tsx`, 94 R16): `select` (`mouse-pointer-2`), `hand`, `pen`,
 `highlighter`, `eraser`, `laser` (`wand`), `shapes` with `square` / `circle` / `diamond` / `triangle` /
-`line` (`slash`) / `arrowUpRight`, `type`, `camera`; `undo` / `redo` (`undo-2` / `redo-2`), `lock` / `unlock`
-(`lock-open`), `gridBoard` (`grid-3x3`), `maximize`, `eye` / `eyeOff` (follow the leader).
+`line` (`slash`) / `arrowUpRight`, `camera`, `send` («Сдать»); `undo` / `redo` (`undo-2` / `redo-2`), `lock` / `unlock`
+(`lock-open`), `gridBoard` (`grid-3x3`), `maximize`, `eye` / `eyeOff` (follow the leader). There is no text tool (owner
+18.12.2026), so there is no `type`.
+
+Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-off`), `flipCamera` (`switch-camera`),
+`phoneOff` (`phone-off`), `pin`, `monitor` (a shown screen), `minimize`, `userX` (`user-x`, remove from the call).
 
 ## 7. Screen recipes
 
@@ -272,6 +309,19 @@ Whiteboard tools (app names of `src/ui/icon.tsx`, 94 R16): `select` (`mouse-poin
   `Segmented` in the header `aside`.
 - **A row that needs actions:** the row opens a sheet (or a pushed screen) with the details and the
   actions; it does not carry buttons.
+- **«⋯» — the place of everything rare** (owner 22.12.2026; the place, at the right edge, 23.12): on a screen or a card
+  stand the main action and at most one frequent one, the rest is under `<MoreButton>` — the last button of the
+  `DetailAppBar` `right`, or the right edge of a card's row of actions, never on a line of its own. **A list row has no
+  «⋯»**: its actions are in the «⋯» of the screen or the sheet it opens. In the sheet: delete is last, under a hairline
+  (`ActionSheet` draws it before the first `danger` row); an action that is not available now stays, disabled, with its
+  **reason** («Удалить может только Анна Петрова», «Пока в наборе нет номеров») — a vanished action reads as a
+  breakage; the reason is not dimmed. A safe action that is alone stays a button; the error of an action is said on the
+  screen, not in the sheet. While the chosen action runs the button is a spinner (`busy`). Always there, never a button:
+  delete, reset a password, step down from a lesson. A student's sign-up has no second menu — the lesson sheet is its
+  «⋯» (96 R21). Not under «⋯»: the student's report, the panel's «Действия», the drawing islands of the whiteboard.
+- **What is over is folded:** past lessons and finished homeworks stand behind one `DisclosureRow` with the number
+  («Прошедшие занятия (14)»), closed at first; the rest comes in portions of 30 by «Показать ещё» (owner 23.12.2026). On
+  a tablet without a single current lesson the section opens by itself, or the second panel would be empty.
 - **Tablet:** two panels side by side — the list card on the left (the selected row has a soft fill), the
   detail card on the right, both stretched to the dock (`flex: 1`). Use `theme.tablet`.
 
@@ -286,12 +336,48 @@ Whiteboard tools (app names of `src/ui/icon.tsx`, 94 R16): `select` (`mouse-poin
   A tablet puts the month on the left and the lists on the right.
 - **Status next to a number** is `NumberStatusMark` (`@/components/numbers`): a coloured dot for a solved
   number, the word only for «не решено», nothing for an unmarked one.
-- **Statistics** (`stats.main`, the site's one-request page, 93-sync-developer C1): the period is a two-option `Segmented`
-  «Эта неделя / 30 дней» in the header `aside` (the page's one segmented row). «Пульс» is a 2×2 grid of four
-  cards — figure, a two-word label, a trend row (arrow + `±n`, colours of §2) — each pressed as a whole into a
-  sheet with the site's note; «Учителя», «Ученики в риске» (a 4-pt left bar in red / yellow by level, one
-  caption = the first reason), «Новички» and «ИИ и банк» follow as `ListCard`s and one card. A tablet puts
-  Пульс + Учителя on the left and the rest on the right.
+- **The class on the lesson board** (`planner.lessonBoard`; owner 22.12.2026, after Formative and Socrative;
+  95-sync-lessons §2.4). Above the class one phrase and its bar: «осталось 67 из 90 мин» + `ProgressBar`, one figure on
+  the right. Then a row per student of **four lines** — a deliberate exception to §1 rule 2, both extra lines are the
+  owner's: the avatar (a mint dot = in class, muted initials = not here yet) with the name; the student's **own** topic
+  («Логарифмы и ещё 1» — the topic is cut, «и ещё N» never); the scale — one equal segment 8 high per number in its status
+  colour, an outlined one waits for the teacher, a wider gap before the extra part; and **one signal, only when the
+  teacher is needed** («12 мин без сдач», «2 сдачи ждут отметки», «номеров пока нет»). On the right one figure, «3/7».
+  Nothing to do — no fourth line: «на проверке» and «всё отмечено» are spoken, not drawn. No legend. The order is «к кому
+  подойти», and it stands still under a finger (while the student's sheet is open, 3 s after a press). One action of
+  the moment, never two: «Раздатка» before the lesson → «Завершить занятие» → «Выдать ДЗ по итогам»; on a phone under the
+  class, on a tablet in the header row.
+- **«Доска» · «Видеозвонок»** in the header of a lesson (`useLessonHeaderActions`, the same row for the student's
+  «Занятие» and the lesson board; 96 R2, R3): «Доска» takes its own width and keeps the accent where it has one, the call
+  button takes the rest and is always `outline` with the icon `video` — «Видеозвонок с 17:25» (disabled) before it opens,
+  «Видеозвонок» + the number of people inside while it is open, a mint dot + «В звонке» for the one who is in it, nothing
+  when there is no call today. With a large OS font they stand one under the other; one alone fills the row.
+- **Video call** (`lessonCall.main` `/call/[lessonId]`; owner 21 – 22.12.2026, after VK Звонки; 95-sync-lesson-call §3.9). Not a
+  card on the lesson page: a page of its own, and a floating window everywhere else. Colours — §2; every video is shown
+  **whole**, never cropped.
+  - *The check before the call:* the own camera 3:4 as high as the rest allows, over it one glass capsule (microphone ·
+    flip · camera, 52 each); under it one line «В звонке: …» and the main button «Войти в звонок» (52), which never moves
+    when a problem appears. A problem is a card over the picture with one button.
+  - *The stage:* one large tile, or a grid (a leader in a group starts with the grid); the own tile in the corner one to
+    one, first in the strip in a group, last in the grid, always in sight. Top left «свернуть»; top centre one message at a
+    time; on the right a rail — rotate, pin, «+», «−»; at the bottom one capsule of round 52 buttons: microphone · flip ·
+    camera · «⋯» · leave. The phone stays upright: a lying picture is turned with «Повернуть».
+  - *The window:* a dark card, radius 24, 200 wide on a phone, 280 on a tablet up to half of the screen; dragged by its
+    header, it goes to the nearer side on release and keeps its height on the screen; a tap on the picture opens the page.
+    Buttons 44. Collapsed — one capsule 44 high: dot, name, microphone, «развернуть».
+  - «Назад» of a live call **minimises** it and never hangs up. The other participants are demo until the server exists:
+    the check says so in one line (`m.lessonCall`), and that line goes away with the real connection.
+- **Statistics** (`stats.main`, third version of the site's page, 95-sync-developer §3.6). The period is ONE `outline`
+  button with a calendar icon in the header `aside` → a sheet with five rows (this week · last week · this month — the
+  default · last month · «Свои даты» with two date fields); under the header one muted line «1–21 дек. · сравнение с 1–21 нояб.». Three
+  blocks with a caption row each, whose marks stand on the right (`info` — «Как считаем» in a sheet, `download` — the
+  Excel file, `search`): **«Часы занятий»** — the total on the full width, group and individual hours in two halves, each
+  a figure, the number of lessons and a trend row; then the teachers, a thin bar relative to the longest row and the total
+  on the right; «Не засчитано» with a yellow chip only when there is something in it; **«Прогресс учеников»** — three
+  `StatBox`es, the topics (eight rows, «Показать ещё»), «Требуют внимания · N»; **«Работа учителей»**; and one plain card
+  «ИИ и банк». Rows open sheets. «Прогресс учеников» in full is a pushed screen, `stats.students`: a search, the students of
+  one topic, or «Требуют внимания»; a row is a name, one caption and the level dots ●●○; it opens the student's way through
+  the topics. A tablet puts the hours and the teachers' work on the left, the progress and the rest on the right.
 - **Lesson whiteboard** (`board.main`, 93-sync-whiteboard §3.8): a white sheet filling the window, glass
   islands over it (`<Glass variant="regular" interactive>`, `IconButton`s of the kit): top-left back / undo /
   redo (a tablet adds the title and the connection state), top-right pages and «⋯» (a tablet adds the people,
@@ -299,8 +385,15 @@ Whiteboard tools (app names of `src/ui/icon.tsx`, 94 R16): `select` (`mouse-poin
   props island (colours, widths, shape kinds) above it, wrapping into rows on a phone. Nothing on the sheet is
   glass. The phone stays upright; a tablet turns both ways. **Tool width on a phone (94 R26, accepted by
   the owner 22.12.2026):** the tool island keeps the 44-pt height; its buttons shrink to **36 pt width** only when
-  the row would not fit the window (ten 44-pt tools do not fit 375 pt). This deviates from the 44 × 44 touch
-  rule, as the site does (32 px); the alternative, a sideways-scrolling island, would hide tools.
+  the row would not fit the window (nine 44-pt tools do not fit 375 pt). This deviates from the 44 × 44 touch
+  rule, as the site does (32 px); the alternative, a sideways-scrolling island, would hide tools. There is **no text
+  tool** (owner 18.12.2026): the only text on the sheet is a condition card, black on white, put there by a leader
+  («Условие на доску»). A student's last tool is **«Сдать»** (`send`), shown while the lesson takes solutions: he frames
+  a part of the sheet with a dashed green line, a glass island at the top asks «Сдать обведённое?» with the main button, and a
+  sheet of numbers opens only when the number is not clear from the cards in the frame; the frame stays when the hand-in
+  failed. A selection rectangle outlines what it will take while it is drawn. When the board closes its PDF is kept for
+  seven days («PDF доски»: in the lesson sheet, under the board's «⋯», in the notification) and opens on a screen of its
+  own, `board.pdf`.
 
 ## 8. What is deliberately not built
 
@@ -319,6 +412,8 @@ Whiteboard tools (app names of `src/ui/icon.tsx`, 94 R16): `select` (`mouse-poin
   whole-draft «Подобрать заново» of a homework draft, the period switch and the «За 30 дней» footer of
   groups.
 - Developer mockups, no data: the class in a student's caption, the teacher filter of calls.
+- Video call: showing one's own screen, a list of devices, a microphone level, a landscape phone layout (96 R48) — the
+  phone has no such thing in Expo Go or the owner's rule forbids it.
 - Kept from the site, not from the mockups: the four lesson results (решил / с ошибками / не решил / не
   успел) instead of three; the texts of buttons and captions.
 
@@ -331,12 +426,14 @@ function:
   search only): the «show answer» toggles of the old per-number cards are gone.
 - The accounts list opens on «Все» (mockup) instead of «Учителя».
 - Row buttons are gone everywhere: a student's login copy / password reset / delete are in the student
-  card's «⋯» menu (phone) or the summary panel (tablet); a lesson's delete and handout are in the
-  board's «⋯» menu (phone) or the lesson panel (tablet); a call's history is in the row's sheet.
+  card's «⋯» menu (phone) or the summary panel (tablet); a lesson's delete and handout are in the «⋯» of the
+  board (phone) and of the lesson panel (tablet); a call's history is in the row's sheet.
 - The floating undo toast of the lesson board is an inline notice in the student's sheet / panel.
 - Whiteboard tool buttons on a phone may be 36 pt wide (44 high) when the tool row would not fit (94 R26,
   §7). Everything else on the board keeps 44 pt.
-- Lists of students, lessons, drafts and calls are plain `ListCard`s inside the screen's scroll (past
-  lessons are paged by «Показать ещё»), not virtualised lists.
+- A tap on «Видеозвонок» opens a page; the site unfolds the call on the lesson page. Leaving the page keeps the call in
+  a window over every screen (96 R1).
+- Lists of students, lessons, drafts and calls are plain `ListCard`s inside the screen's scroll (portions by «Показать
+  ещё»; the past ones are folded), not virtualised lists.
 - Tablet screens built of panels refetch on focus and through realtime; pull-to-refresh is a phone gesture
   (a `Panel` takes `refreshing` / `onRefresh` where a list panel needs it).

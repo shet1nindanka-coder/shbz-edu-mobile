@@ -11,7 +11,7 @@ import type { AnyApiErrorCode } from "../src/api/errors";
 import type { DashboardRealtimeEvent, HomeworkNumberStatus, RealtimeEvent, SolutionVerdict } from "../src/api/types";
 import { AI_BUDGET_WINDOW_MS } from "../src/api/types";
 import { homeworkAssignmentLabel } from "../src/domain/homework-label";
-import { decideAutoLessonResult } from "../src/domain/lesson-live";
+import { decideAutoLessonResult, isCheckSkipped } from "../src/domain/lesson-live";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../src/domain/moscow-time";
 import { decideProgressChange } from "../src/domain/progress-policy";
 import { classifySolutionCheckError } from "../src/domain/solution-check-error-text";
@@ -131,14 +131,14 @@ describe("rules: roles and ownership", () => {
     const mock = await ready();
     const { q } = mock.ctx;
     // Every staff member sees every student; favourites are a default scope, not a right.
-    assert.equal(q.visibleStudents(user(mock, "usr_dev")).length, 14);
-    assert.equal(q.visibleStudents(user(mock, "usr_olga")).length, 14);
+    assert.equal(q.visibleStudents(user(mock, "usr_dev")).length, 15);
+    assert.equal(q.visibleStudents(user(mock, "usr_olga")).length, 15);
     assert.equal(q.visibleStudents(user(mock, "usr_ilya")).length, 0);
     assert.deepEqual([...q.favoriteIds("usr_anna")].sort(), ["usr_artem", "usr_dasha", "usr_ilya", "usr_kirill", "usr_maria", "usr_polina", "usr_timur"]);
     assert.deepEqual([...q.favoriteIds("usr_igor")].sort(), ["usr_egor", "usr_sofia", "usr_vera"]);
     assert.deepEqual([...q.favoriteIds("usr_dev")].sort(), ["usr_kirill", "usr_nikita"]);
     assert.equal(q.favoriteIds("usr_olga").size, 0);
-    assert.deepEqual(q.topicsOrdered().map((topic) => topic.id), ["top_linear", "top_quadratic", "top_derivative", "top_log", "top_systems", "top_empty", "top_word"]);
+    assert.deepEqual(q.topicsOrdered().map((topic) => topic.id), ["top_linear", "top_quadratic", "top_derivative", "top_log", "top_systems", "top_empty", "top_word", "top_exp"]);
     assert.deepEqual(q.numbersOfTopic("top_log").map((number) => number.number).slice(0, 3), ["010203", "010204", "010205"]);
     assert.deepEqual(q.participants("les_live").map((row) => row.studentId), ["usr_artem", "usr_kirill", "usr_polina"]);
     assert.deepEqual(q.items("lp_les_live_polina").map((item) => item.isExtra), [false, false, false, false, false, false, false, true, true]);
@@ -229,6 +229,10 @@ describe("rules: progress writing", () => {
     assert.equal(mock.ctx.progress.write({ ...base, source: "lesson_teacher", result: "SKIPPED", previousResult: null, actor: anna }).decision.reason, "no_status");
     const cleared = mock.ctx.progress.write({ ...base, source: "lesson_teacher", result: "SKIPPED", previousResult: "PARTIAL", actor: anna });
     assert.deepEqual([cleared.decision.write, cleared.row!.status], [true, null]);
+    // With a colour from before the lesson the number returns to it; a colour that is not the lesson's own stays (96 R16).
+    mock.ctx.progress.write({ ...base, source: "lesson_teacher", result: "NOT_SOLVED", previousResult: null, actor: anna });
+    assert.equal(mock.ctx.progress.write({ ...base, source: "lesson_teacher", result: null, previousResult: "NOT_SOLVED", statusBeforeLesson: "GREEN", actor: anna }).row!.status, "GREEN");
+    assert.equal(mock.ctx.progress.write({ ...base, source: "lesson_teacher", result: null, previousResult: "NOT_SOLVED", actor: anna }).decision.reason, "no_status");
     assert.equal(mock.ctx.progress.write({ ...base, source: "lesson_end", result: "SKIPPED" }).decision.reason, "no_status");
     assert.equal(mock.ctx.progress.write({ ...base, source: "lesson_end", result: "NOT_SOLVED" }).row!.status, "RED");
   });
@@ -399,6 +403,105 @@ describe("rules: homework issue (90-addendum-6 §6.1)", () => {
   });
 });
 
+describe("rules: homework issue — limits and repeats (95-sync-teacher-students §3.5 rule 9)", () => {
+  const deadline = new Date(T0 + 5 * DAY_MS).toISOString();
+  const issue = (mock: TestMock, homeworkNumberIds: string[], extra: Partial<Parameters<TestMock["ctx"]["homework"]["issue"]>[0]> = {}) =>
+    mock.ctx.homework.issue({ studentId: "usr_ilya", issuedBy: user(mock, "usr_anna"), topicId: "top_linear", homeworkNumberIds, deadlineAt: deadline, title: null, ...extra });
+
+  it("refuses more than 100 numbers and a deadline outside 2000 – 2100, before anything is looked up", async () => {
+    const mock = await ready();
+    const many = Array.from({ length: 101 }, (_, index) => `n${index}`);
+    const refused = issue(mock, many);
+    assert.ok(!refused.ok);
+    assert.deepEqual([refused.code, refused.status], ["tooManyHomeworkNumbers", 400]);
+    const error = mock.ctx.homework.toError(refused);
+    assert.deepEqual([error.code, error.status, error.params], ["tooManyHomeworkNumbers", 400, { max: 100 }]);
+    assert.match(error.message, /100/);
+    // 100 unique ids pass the limit (repeats do not count) and fail on the unknown numbers.
+    const hundred = issue(mock, [...many.slice(0, 100), ...many.slice(0, 5)]);
+    assert.equal(!hundred.ok && hundred.code, "studentOrNumberNotFound");
+    for (const deadlineAt of ["2101-01-01T00:00:00.000Z", "1999-12-31T00:00:00.000Z"]) {
+      const result = issue(mock, ["num_120"], { deadlineAt });
+      assert.equal(!result.ok && result.code, "invalidData", deadlineAt);
+    }
+  });
+
+  it("the same homework issued again within a minute is the one already issued: no copy, notification, event or row", async () => {
+    const mock = await ready();
+    const first = issue(mock, ["num_118", "num_120"]);
+    assert.ok(first.ok && !first.repeated);
+    const counts = () => [mock.store.homeworks.size, mock.store.homeworkNumbers.size, mock.store.notifications.size, mock.store.auditLogs.size];
+    const before = counts();
+    const emitted: unknown[] = [];
+    mock.ctx.realtime.publish = (event) => void emitted.push(event);
+
+    // Another order of the numbers, another teacher, another title — the same homework for the student.
+    mock.clock.advance(MINUTE_MS);
+    const again = issue(mock, ["num_120", "num_118"], { issuedBy: user(mock, "usr_igor"), title: "ДЗ" });
+    assert.deepEqual([again.ok && again.repeated, again.ok && again.assignmentId], [true, first.assignmentId]);
+    assert.deepEqual(counts(), before);
+    assert.deepEqual(emitted, []);
+
+    // Another set, another deadline, another student, or a minute later: a homework of its own.
+    const others = [
+      issue(mock, ["num_118"]),
+      issue(mock, ["num_118", "num_120"], { deadlineAt: new Date(T0 + 6 * DAY_MS).toISOString() }),
+      issue(mock, ["num_118", "num_120"], { studentId: "usr_egor" }),
+    ];
+    mock.clock.advance(1);
+    others.push(issue(mock, ["num_118", "num_120"]));
+    assert.ok(others.every((result) => result.ok && !result.repeated && result.assignmentId !== first.assignmentId));
+  });
+
+  it("stamps the draft participant with the homework already issued", async () => {
+    const mock = await ready();
+    const first = issue(mock, ["num_112", "num_113", "num_118"], { studentId: "usr_kirill" });
+    assert.ok(first.ok);
+    const viaDraft = issue(mock, ["num_112", "num_113", "num_118"], { studentId: "usr_kirill", planParticipantId: "lp_hp_conflict_kirill" });
+    assert.ok(viaDraft.ok && viaDraft.repeated);
+    assert.equal(mock.store.participants.get("lp_hp_conflict_kirill")!.issuedAssignmentId, first.assignmentId);
+  });
+});
+
+describe("rules: presence at a lesson (96 R12)", () => {
+  const participant = (mock: TestMock) => mock.ctx.q.participantOf("les_live", "usr_kirill")!;
+
+  it("the first sign of the student stamps joinedAt and «был», once, and moves nothing else", async () => {
+    const mock = await ready();
+    const events: unknown[] = [];
+    mock.ctx.realtime.publish = (event) => void events.push(event);
+    const before = participant(mock);
+    mock.clock.advance(MINUTE_MS);
+    assert.equal(mock.ctx.lessons.markPresence("usr_kirill", "les_live"), "ok");
+    assert.deepEqual(participant(mock), { ...before, joinedAt: mock.ctx.nowIso(), attendance: "PRESENT" });
+    mock.clock.advance(MINUTE_MS);
+    assert.equal(mock.ctx.lessons.markPresence("usr_kirill", "les_live"), "ok");
+    mock.ctx.lessons.notePresence("usr_kirill", "les_live");
+    assert.equal(participant(mock).joinedAt, new Date(T0 + MINUTE_MS).toISOString());
+    assert.deepEqual(events, [{ kind: "lesson-activity", lessonId: "les_live", teacherId: "usr_anna", studentId: "usr_kirill" }]);
+  });
+
+  it("knows who is not a participant and what is not open; a teacher's mark stays", async () => {
+    const mock = await ready();
+    assert.equal(mock.ctx.lessons.markPresence("usr_ilya", "les_live"), "not_found");
+    assert.equal(mock.ctx.lessons.markPresence("usr_kirill", "nope"), "not_found");
+    // A homework draft is no lesson.
+    assert.equal(mock.ctx.lessons.markPresence("usr_kirill", "hp_conflict"), "not_found");
+    assert.equal(mock.ctx.lessons.markPresence("usr_dasha", "les_dasha_soon"), "not_active");
+    mock.store.participants.update(participant(mock).id, { attendance: "LATE" });
+    mock.ctx.lessons.notePresence("usr_kirill", "les_live");
+    assert.deepEqual([participant(mock).attendance, participant(mock).joinedAt], ["LATE", TEST_T0]);
+  });
+
+  it("the silent variant is for students only", async () => {
+    const mock = await ready();
+    const snapshot = JSON.stringify(mock.store.snapshot().tables.participants);
+    for (const id of ["usr_anna", "usr_dev", "nobody"]) mock.ctx.lessons.notePresence(id, "les_live");
+    mock.ctx.lessons.notePresence("usr_dasha", "les_dasha_soon");
+    assert.equal(JSON.stringify(mock.store.snapshot().tables.participants), snapshot);
+  });
+});
+
 describe("rules: lazy lesson finalisation", () => {
   it("closes the results of a lesson that ended inside the 48-hour window, once", async () => {
     const mock = await ready();
@@ -471,18 +574,33 @@ describe("rules: lazy lesson finalisation", () => {
     mock.clock.advance(20 * MINUTE_MS);
     mock.ctx.lessons.finalizeDue({ studentId: "usr_artem" });
 
-    const lesson = mock.store.lessons.get("les_live")!;
-    assert.equal(lesson.status, "FINISHED");
+    // Two checks still run: the lesson is not marked as closed, the next read closes the rest (96 R15).
+    assert.equal(mock.store.lessons.get("les_live")!.status, "PLANNED");
     // Артём's extra #1 is still being checked: its result is left to the check; extra #2 was never handed in.
     assert.equal(mock.store.lessonItems.get("li_les_live_artem_010212")!.result, null);
     assert.equal(mock.store.lessonItems.get("li_les_live_artem_010213")!.result, "SKIPPED");
-    // Полина: UNCERTAIN and FAILED submissions count as "handed in, not passed"; the pending one waits.
-    assert.equal(mock.store.lessonItems.get("li_les_live_polina_010206")!.result, "NOT_SOLVED");
+    // Полина: a FAILED submission counts as "handed in, not passed"; the pending one waits for its check, the photo with an
+    // inscription for the AI and the solution accepted without a check — for the teacher.
+    assert.equal(mock.store.lessonItems.get("li_les_live_polina_010206")!.result, null);
     assert.equal(mock.store.lessonItems.get("li_les_live_polina_010207")!.result, "NOT_SOLVED");
     assert.equal(mock.store.lessonItems.get("li_les_live_polina_010208")!.result, null);
-    assert.equal(mock.store.lessonItems.get("li_les_live_polina_010209")!.result, "SKIPPED");
+    assert.equal(mock.store.lessonItems.get("li_les_live_polina_010209")!.result, null);
     assert.equal(mock.store.participants.get("lp_les_live_kirill")!.attendance, "ABSENT");
     assert.equal(mock.store.participants.get("lp_les_live_artem")!.attendance, "PRESENT");
+
+    // A second read while the checks still run finds nothing to do and leaves no second journal row.
+    const journal = mock.store.auditLogs.size;
+    assert.deepEqual(mock.ctx.lessons.finalize("les_live"), { finalized: false, notSolved: 0, skipped: 0, attendance: 0 });
+    assert.equal(mock.store.auditLogs.size, journal);
+
+    // The checks end after the lesson — Полина's fails: the next read closes the last number and then the lesson.
+    for (const id of ["sub_les_live_artem_010212_1", "sub_les_live_polina_010208_1"]) mock.ctx.jobs.touch(id);
+    mock.store.rowScripts.update("sub_les_live_polina_010208_1", { outcome: { kind: "failed", errorClass: "timeout" } });
+    mock.clock.advance(8000);
+    mock.ctx.jobs.runDue();
+    assert.deepEqual([mock.store.lessonItems.get("li_les_live_artem_010212")!.result, mock.store.lessonItems.get("li_les_live_polina_010208")!.result], ["SOLVED", null]);
+    mock.ctx.lessons.finalizeDue({ lessonId: "les_live" });
+    assert.deepEqual([mock.store.lessonItems.get("li_les_live_polina_010208")!.result, mock.store.lessons.get("les_live")!.status], ["NOT_SOLVED", "FINISHED"]);
   });
 
   it("does not touch a lesson that ended more than 48 hours ago", async () => {
@@ -668,13 +786,75 @@ describe("rules: limiter (90-addendum-3 §9, 90-addendum-6 §7.3)", () => {
     assert.equal(limits.consumeBudget("api:homework-checks:global").resetAt, Date.parse("2026-11-17T00:00:00.000Z") + AI_BUDGET_WINDOW_MS);
   });
 
+  it("gives a sliding hit back: the last accepted attempt goes, an empty bucket disappears", async () => {
+    const mock = await ready();
+    const { limits } = mock.ctx;
+    limits.refundSliding("login:ip", "device");
+    limits.consumeSliding("login:ip", "device", 2, 60_000);
+    mock.clock.advance(1000);
+    limits.consumeSliding("login:ip", "device", 2, 60_000);
+    assert.equal(limits.consumeSliding("login:ip", "device", 2, 60_000).allowed, false);
+    limits.refundSliding("login:ip", "device");
+    assert.deepEqual(mock.store.limiterBuckets.get("login:ip|device")!.stamps, [T0]);
+    assert.equal(limits.consumeSliding("login:ip", "device", 2, 60_000).allowed, true);
+    limits.refundSliding("login:ip", "device");
+    limits.refundSliding("login:ip", "device");
+    assert.equal(mock.store.limiterBuckets.get("login:ip|device"), undefined);
+  });
+
+  it("holds the personal daily shares of the AI: 30 homework checks, 80 lesson calls, half of the plans (96 R14)", async () => {
+    const mock = await ready();
+    const { limits } = mock.ctx;
+    const take = (count: number, slot: () => "ok" | "limit") => Array.from({ length: count }, slot);
+    const settings = mock.store.settings;
+    assert.deepEqual([settings.aiDailyLimit, settings.lessonCheckDailyLimit, settings.aiPlanDailyLimit], [300, 300, 300]);
+
+    assert.deepEqual(take(31, () => limits.takeStudentAiSlot("homework", "usr_ilya")).lastIndexOf("ok"), 29);
+    assert.deepEqual(take(81, () => limits.takeStudentAiSlot("lesson", "usr_ilya")).lastIndexOf("ok"), 79);
+    // A refusal takes no slot, so one given back is free again; another student has a share of his own.
+    limits.releaseStudentAiSlot("homework", "usr_ilya");
+    assert.deepEqual([limits.takeStudentAiSlot("homework", "usr_ilya"), limits.takeStudentAiSlot("homework", "usr_ilya")], ["ok", "limit"]);
+    assert.equal(limits.takeStudentAiSlot("homework", "usr_maria"), "ok");
+
+    // A teacher: 150 generations a day, all of a request or nothing.
+    assert.deepEqual([limits.takeTeacherPlanSlots("usr_anna", 140), limits.takeTeacherPlanSlots("usr_anna", 11), limits.takeTeacherPlanSlots("usr_anna", 10)], ["ok", "limit", "ok"]);
+    limits.releaseTeacherPlanSlots("usr_anna", 10);
+    assert.equal(limits.takeTeacherPlanSlots("usr_anna", 10), "ok");
+    // A developer sets the limits himself: he has no share.
+    assert.equal(limits.takeTeacherPlanSlots("usr_dev", 1000), "ok");
+    limits.releaseTeacherPlanSlots("usr_dev", 1000);
+    assert.equal(mock.store.limiterBuckets.get("api:ai-plans:teacher-day|usr_dev"), undefined);
+
+    // They are on the list of the Demo data screen and can be exhausted there.
+    assert.deepEqual(
+      limits.list().filter((row) => row.scope.endsWith("-day")).map((row) => [row.scope, row.identifier, row.hits]),
+      [
+        ["api:homework-checks:student-day", "usr_ilya", 30],
+        ["api:lesson-checks:student-day", "usr_ilya", 80],
+        ["api:homework-checks:student-day", "usr_maria", 1],
+        ["api:ai-plans:teacher-day", "usr_anna", 150],
+      ],
+    );
+    mock.api.controls.exhaust("api:homework-checks:student-day", "usr_maria");
+    assert.equal(limits.takeStudentAiSlot("homework", "usr_maria"), "limit");
+
+    // «Сбросить лимиты ИИ» of the panel starts everybody's share anew …
+    await mock.signIn("dev@example.com");
+    await mock.api.developer.runAction("reset-ai-budget");
+    assert.equal(limits.list().some((row) => row.scope.endsWith("-day")), false);
+    // … and so does the next day (00:00 UTC).
+    limits.takeStudentAiSlot("lesson", "usr_ilya");
+    mock.clock.advance(AI_BUDGET_WINDOW_MS);
+    assert.equal(take(80, () => limits.takeStudentAiSlot("lesson", "usr_ilya")).includes("limit"), false);
+  });
+
   it("lists buckets and pins for the demo screen", async () => {
     const mock = await ready();
     mock.api.controls.exhaust("login:ip", "mock-device");
     mock.api.controls.exhaust("custom:scope", "abc", { limit: 4, windowMs: 30_000 });
     assert.throws(() => mock.api.controls.exhaust("unknown:scope", "abc"), /unknown scope/);
     const rows = mock.api.controls.listLimiters();
-    assert.deepEqual(rows.find((row) => row.scope === "login:ip"), { scope: "login:ip", identifier: "mock-device", kind: "sliding", hits: 25, resetAt: new Date(T0 + 10 * MINUTE_MS).toISOString(), pinned: false });
+    assert.deepEqual(rows.find((row) => row.scope === "login:ip"), { scope: "login:ip", identifier: "mock-device", kind: "sliding", hits: 60, resetAt: new Date(T0 + 10 * MINUTE_MS).toISOString(), pinned: false });
     assert.deepEqual(rows.find((row) => row.scope === "custom:scope"), { scope: "custom:scope", identifier: "abc", kind: "fixed", hits: 4, resetAt: new Date(T0 + 30_000).toISOString(), pinned: false });
     assert.deepEqual(rows.filter((row) => row.pinned).map((row) => row.identifier).sort(), ["mock-device:locked@example.com", "usr_egor"]);
     mock.api.controls.clearLimiters();
@@ -802,6 +982,20 @@ describe("rules: files, notifications, realtime filter", () => {
     assert.equal(dev.find((row) => row.href === "/developer/calls?studentId=usr_artem")!.readAt, null);
   });
 
+  it("tells the students of a closed board about its PDF, with the lesson's title for the reader (95-sync-whiteboard A2)", async () => {
+    const mock = await ready();
+    const before = mock.store.notifications.size;
+    const lesson = mock.store.lessons.get("les_g_unfinalized")!;
+    const until = new Date(T0 + 6 * DAY_MS).toISOString();
+    mock.ctx.notify.whiteboardPdf(["usr_polina", "usr_kirill"], lesson, until);
+    const created = mock.store.notifications.all().slice(before);
+    assert.deepEqual(created.map((row) => [row.userId, row.type, row.href, row.params?.until, row.params?.startsAt]), [
+      ["usr_polina", "whiteboard-pdf", "/board/les_g_unfinalized/pdf", until, lesson.startsAt],
+      ["usr_kirill", "whiteboard-pdf", "/board/les_g_unfinalized/pdf", until, lesson.startsAt],
+    ]);
+    assert.ok(created[0]!.title.includes(lesson.title));
+  });
+
   it("filters realtime events like the site's shouldReceiveDashboardRealtimeEvent", () => {
     const viewer = (role: "STUDENT" | "TEACHER" | "DEVELOPER", id: string) => ({ id, role }) as never;
     const own = { isWatchedStudent: (studentId: string) => studentId === "s1", isCoLedLesson: (lessonId: string) => lessonId === "co" };
@@ -925,13 +1119,14 @@ describe("rule V — verdict scripting (90-addendum-6 §4)", () => {
     const items = mock.ctx.q.items("lp_les_live_polina");
     const next = (label: string) => {
       const position = items.findIndex((item) => item.homeworkNumberId === `num_${label}`);
-      const done = mock.ctx.q.submissions(items[position]!.id).filter((submission) => submission.status === "DONE").length;
+      // A solution accepted without a check was never judged: it is not an attempt (`acceptLessonItemSubmission`).
+      const done = mock.ctx.q.submissions(items[position]!.id).filter((submission) => submission.status === "DONE" && !isCheckSkipped(submission)).length;
       return scriptLessonSubmission(label, position, done).verdict;
     };
     assert.equal(next("010205"), "CORRECT"); // #3: position 2, one DONE INCORRECT → PARTIAL
     assert.equal(next("010206"), "INCORRECT"); // #4: position 3, one DONE (UNCERTAIN)
     assert.equal(next("010207"), "INCORRECT"); // #5: position 4, its only submission FAILED → 0 done attempts
-    assert.equal(next("010209"), "CORRECT"); // #7: position 6
+    assert.equal(next("010209"), "CORRECT"); // #7: position 6, accepted without a check → 0 done attempts
   });
 
   it("builds the payload of a scripted result and the canonical error of each failure class", () => {

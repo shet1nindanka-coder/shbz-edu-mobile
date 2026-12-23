@@ -219,13 +219,14 @@ describe("board stream: the handshake", () => {
     await as(mock, LOGIN.olga);
     const olga = record(mock, LIVE, "c_olga");
     await flush();
-    assert.deepEqual(olga.events, [{ type: "closed" }]);
+    assert.deepEqual(olga.events, [{ type: "closed", reason: "noAccess" }]);
     assert.deepEqual(olga.states.map((state) => state.status), ["connecting", "closed"]);
 
     await as(mock, LOGIN.ilya);
     const upcoming = record(mock, "les_ilya_tomorrow", "c_ilya");
     await flush();
-    assert.deepEqual(upcoming.events, [{ type: "closed" }]);
+    // SYNC-TODO(board): an upcoming board answers `moved` (95-sync-whiteboard §3.5.3).
+    assert.deepEqual(upcoming.events, [{ type: "closed", reason: "expired" }]);
 
     mock.signOut();
     const anonymous = record(mock, LIVE, "c_anon");
@@ -255,7 +256,7 @@ describe("board stream: the end of a stream", () => {
     assert.equal(artem.states.at(-1)?.status, "open");
     mock.clock.advance(1);
     await flush();
-    assert.deepEqual(artem.events.at(-1), { type: "closed" });
+    assert.deepEqual(artem.events.at(-1), { type: "closed", reason: "expired" });
     assert.equal(artem.states.at(-1)?.status, "closed");
     assert.deepEqual(mock.ctx.board.members(LIVE), []);
     // The next call prunes the board of an ended window with its items.
@@ -278,7 +279,7 @@ describe("board stream: the end of a stream", () => {
     mock.ctx.cascade.deleteParticipant(participant.id);
     mock.clock.advance(60_000);
     await flush();
-    assert.deepEqual(polina.events.at(-1), { type: "closed" });
+    assert.deepEqual(polina.events.at(-1), { type: "closed", reason: "noAccess" });
     assert.equal(anna.states.at(-1)?.status, "open");
     assert.deepEqual(lastPresence(anna), ["c_anna"]);
     anna.unsubscribe();
@@ -297,8 +298,8 @@ describe("board stream: the end of a stream", () => {
     mock.ctx.cascade.deleteLesson(LIVE);
     await flush();
     // Everyone sees `closed`, nobody sees the others leave.
-    assert.deepEqual(artem.events, [{ type: "closed" }]);
-    assert.deepEqual(anna.events, [{ type: "closed" }]);
+    assert.deepEqual(artem.events, [{ type: "closed", reason: "cancelled" }]);
+    assert.deepEqual(anna.events, [{ type: "closed", reason: "cancelled" }]);
     assert.equal(mock.store.boards.has(LIVE), false);
     assert.equal(mock.store.boardItems.by("lessonId", LIVE).length, 0);
     assert.deepEqual(mock.ctx.board.members(LIVE), []);
@@ -311,7 +312,7 @@ describe("board stream: the end of a stream", () => {
     await flush();
     await mock.api.controls.resetDemoData();
     await flush();
-    assert.deepEqual(anna.events.at(-1), { type: "closed" });
+    assert.deepEqual(anna.events.at(-1), { type: "closed", reason: "expired" });
     anna.unsubscribe();
   });
 });

@@ -24,6 +24,9 @@ const NOW = new Date("2026-12-09T10:00:00+03:00");
 const MSK = SCHOOL_ZONE;
 const VLADIVOSTOK = fixedOffsetZone(600);
 
+/** Факты строки: между ними обычный пробел, внутри — неразрывный. */
+const factsOf = (details: string) => details.split(" · ").map((fact) => fact.replaceAll("\u00a0", "_"));
+
 const NO_FACTS: StudentRowDetailFacts = { nextLessonAt: null, homeworkDueAt: null, redCount: 0, lastActiveAt: null };
 
 test("describeNextLesson: сегодня, завтра или дата — по дням пользователя", () => {
@@ -58,24 +61,27 @@ test("studentRowDetails: занятие, ДЗ, «не решено», актив
   };
   const b: StudentRowDetailFacts = { ...NO_FACTS, homeworkDueAt: new Date("2026-12-14T23:59:00+03:00") };
 
-  assert.equal(
-    studentRowDetails(a, "Илья Смирнов", NOW, "ru", ru.students.row, MSK),
-    "занятие завтра в 17:00 · ДЗ до 12 дек. · не решено: 2 · занимался вчера"
-  );
+  // Пробелы внутри факта неразрывные: на телефоне строка переносится только между фактами.
+  assert.deepEqual(factsOf(studentRowDetails(a, "Илья Смирнов", NOW, "ru", ru.students.row, MSK)), [
+    "занятие_завтра_в_17:00",
+    "ДЗ_до_12_дек.",
+    "не_решено:_2",
+    "занимался_вчера"
+  ]);
   // Без отметок — срок ДЗ всё равно виден.
-  assert.equal(studentRowDetails(b, "Илья Смирнов", NOW, "ru", ru.students.row, MSK), "ДЗ до 14 дек.");
+  assert.deepEqual(factsOf(studentRowDetails(b, "Илья Смирнов", NOW, "ru", ru.students.row, MSK)), ["ДЗ_до_14_дек."]);
   assert.equal(studentRowDetails(NO_FACTS, "Илья Смирнов", NOW, "ru", ru.students.row, MSK), "");
 });
 
 test("studentRowDetails: «занималась» у ученицы, без рода — если род не угадан", () => {
   const facts: StudentRowDetailFacts = { ...NO_FACTS, lastActiveAt: new Date("2026-12-08T12:00:00+03:00") };
-  const details = (name: string) => studentRowDetails(facts, name, NOW, "ru", ru.students.row, MSK);
+  const details = (name: string) => factsOf(studentRowDetails(facts, name, NOW, "ru", ru.students.row, MSK));
 
-  assert.equal(details("Алина Котова"), "занималась вчера");
-  assert.equal(details("Дарья Лебедева"), "занималась вчера");
-  assert.equal(details("Егор Баранов"), "занимался вчера");
-  assert.equal(details("Саша Ким"), "активность: вчера");
-  assert.equal(studentRowDetails(facts, "Алина Котова", NOW, "en", en.students.row, MSK), "active yesterday");
+  assert.deepEqual(details("Алина Котова"), ["занималась_вчера"]);
+  assert.deepEqual(details("Дарья Лебедева"), ["занималась_вчера"]);
+  assert.deepEqual(details("Егор Баранов"), ["занимался_вчера"]);
+  assert.deepEqual(details("Саша Ким"), ["активность:_вчера"]);
+  assert.deepEqual(factsOf(studentRowDetails(facts, "Алина Котова", NOW, "en", en.students.row, MSK)), ["active_yesterday"]);
 });
 
 test("nearestOpenHomeworkDue: выполненное ДЗ срока не даёт, берётся ближайшее невыполненное", () => {

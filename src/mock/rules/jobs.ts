@@ -1,7 +1,8 @@
 /**
  * Deferred work on the mock clock (docs/spec/90-addendum-6.md §5): AI checks and plan generations, the manual
- * availability check of the developer panel (`availabilityCheck`, 93-sync-developer §3.3.2) and the whiteboard
- * sweep (`boardSweep`, every 10 mock minutes, 93-sync-whiteboard §3.6.4 — scheduled and handled by the client).
+ * availability check of the developer panel (`availabilityCheck`, 93-sync-developer §3.3.2), the whiteboard sweep
+ * (`boardSweep`, every 10 mock minutes, 93-sync-whiteboard §3.6.4 — scheduled and handled by the client) and the check of
+ * the running lesson calls (`callSweep`, every 60 s while a room has people, 95-sync-lesson-call §3.5.4).
  *
  * A transition is never a timer callback. A job is a ROW of the persisted store with a due time; the
  * client runs every due job at the start of each API call ("lazy transitions": each read computes the state
@@ -34,10 +35,19 @@ export const MOCK_TIMINGS = {
   telegramTestMs: 900,
   /** The whiteboard sweep interval (the site's `pruneExpiredWhiteboards` timer). */
   boardSweepMs: 10 * 60_000,
+  /** «Сдать» from the board: the server draws the framed area … */
+  boardSnapshotMs: 900,
+  /** … and the AI finds the number on the picture (95-sync-whiteboard A1.5). Both pass at once without a simulated latency. */
+  boardIdentifyMs: 1500,
+  /** The check of the running lesson calls (the site's minute sweep `syncLessonCalls`). */
+  callSweepMs: 60_000,
 } as const;
 
 /** `refId` of the one recurring `boardSweep` job (it belongs to no row). */
 export const BOARD_SWEEP_REF = "boards";
+
+/** `refId` of the one recurring `callSweep` job (it belongs to no row). */
+export const CALL_SWEEP_REF = "calls";
 
 /** `refId` of the manual `availabilityCheck` job: the server runs one check at a time for the whole site. */
 export const AVAILABILITY_CHECK_REF = "monitor";

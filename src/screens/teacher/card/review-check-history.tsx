@@ -2,13 +2,13 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import type { SolutionVerdict, TeacherHomeworkCheck } from '@/api/types';
+import { DisclosureRow } from '@/components/disclosure-row';
 import { PhotoThumb } from '@/components/files';
 import { formatRunDateTime } from '@/domain/dates';
 import { format, plural, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { accessibilityLabelOf, Card, Chip, Icon, PressableScale, Spinner, Text, type IconName } from '@/ui';
 
-import { DisclosureRow } from './disclosure-row';
 import { checkMoment, countVerdicts } from './review-logic';
 
 export type ReviewCheckHistoryProps = {

@@ -98,7 +98,7 @@ describe("recordParentCall — the day of the call (94 R12)", () => {
     assert.equal(unchanged.totalCalls, before.totalCalls + 1);
     // 40 days back: the newest REACHED now — «пора позвонить», no longer overdue.
     const reached = await mock.api.calls.recordParentCall({ studentId: USER.kirill, outcome: "REACHED", calledAt: iso(T0 - 40 * DAY_MS) });
-    assert.equal(reached.reminder.daysSinceAnchor, 40);
+    assert.equal(reached.student?.reminder.daysSinceAnchor, 40);
     const moved = await rowOf(mock, USER.kirill);
     assert.equal(moved.lastReachedAt, iso(T0 - 40 * DAY_MS));
     assert.equal(moved.reminder.state, "due");
@@ -270,7 +270,8 @@ describe("getParentCallsOverview — scope and author for both staff roles (94 R
     const mock = createTestMock();
     const dev = await mock.signIn("dev@example.com");
     for (const row of mock.store.favorites.by("teacherId", dev.id)) mock.store.favorites.delete(row.id);
-    // His only lesson has no time: nothing «this week» either.
+    // Two of his lessons have no time or are over; without the open one of the day after tomorrow nothing is «this week».
+    mock.ctx.cascade.deleteLesson("les_dev_lead");
     const overview = await mock.api.calls.getParentCallsOverview();
     assert.equal(overview.scopeCounts.favorites, 0);
     assert.equal(overview.scope, "all");

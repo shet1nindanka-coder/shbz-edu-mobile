@@ -148,7 +148,7 @@ export function DraftAddSheet({ visible, defaultTopicId, existingIds, onClose, o
           bank.isError || bank.fetchStatus === 'paused' ? (
             <Notice
               tone="error"
-              text={bank.isError ? errorText(bank.error, m.planner.lessonBoard.bankFailed) : m.common.errors.network}
+              text={bank.isError ? errorText(bank.error, m.planner.lessonBoard.bankFailed) : dict.connection.offlineAny}
               action={<Button label={common.retry} size="sm" variant="outline" leftIcon="refresh" loading={bank.isFetching} onPress={() => void bank.refetch()} testID="draft-add-retry" />}
               testID="draft-add-error"
             />

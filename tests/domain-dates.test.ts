@@ -193,6 +193,9 @@ describe("dates: named styles", () => {
     assert.equal(formatDayKey("2026-02-20", "dayMonthShort"), "20 февр.");
     assert.equal(formatDayKey("2026-09-01", "dayMonthShort", "en"), "1 Sept");
     assert.equal(formatDayKey("2026-05-09", "fullDate"), "9 мая 2026 г.");
+    // What Safari prints in its own way («март», «июнь», «Пн», «Sep»; the site's `formatDateText`): the app has no `Intl` here.
+    assert.deepEqual(["03", "06", "07", "09"].map((month) => formatDayKey(`2026-${month}-05`, "dayMonthShort")), ["5 мар.", "5 июн.", "5 июл.", "5 сент."]);
+    assert.equal(formatDayKey("2026-11-16", "weekdayDayMonth"), "пн, 16 ноября");
     assert.equal(formatMonthLabel("2026-11-16T15:00:00.000Z"), "Ноябрь 2026 г.");
     assert.equal(formatMonthLabel("2026-11-16T15:00:00.000Z", "en"), "November 2026");
     assert.equal(formatRunDateTime("2026-11-05T06:07:00.000Z"), "05 ноября, 09:07");

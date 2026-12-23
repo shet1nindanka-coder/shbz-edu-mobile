@@ -169,6 +169,60 @@ export function collectAvailableNumbers(
   return available;
 }
 
+/** Номер в чьём-то наборе (урок или черновик ДЗ) — что он значит для подбора этому ученику. */
+export type PlannedItemFact = {
+  participantId: string;
+  /** LessonItemResult или null — итога нет. */
+  result: string | null;
+  /** По номеру есть сдача ученика. */
+  submitted: boolean;
+  lessonKind: "LESSON" | "HOMEWORK";
+  /** Черновик ДЗ уже выдан (LessonParticipant.issuedAssignmentId). */
+  issued: boolean;
+  /** Занятие было давно (UNMARKED_SUBMISSION_MS, lib/lesson-live.ts): сдачу без отметки уже никто не отметит. */
+  longAgo?: boolean;
+};
+
+/**
+ * excluded — номер занят, в кандидаты не идёт; attempted — разбирали на уроке и не решили,
+ * вернуть уместно; free — на подбор не влияет.
+ * - Выданный черновик ДЗ свободен: правду о его номерах хранит само ДЗ (активное исключает,
+ *   истёкшее даёт assignedBefore, отменённое не значит ничего). Раньше строки черновика
+ *   исключали номер навсегда, и пробелы ИИ-ДЗ в работу не возвращались (разбор 03.12.2026).
+ * - Нетронутые номера набора, который подбор сейчас заменяет (replacingParticipantId),
+ *   свободны: они удалятся вместе со старым набором. Иначе «Подобрать заново» и «Пересобрать»
+ *   перескакивали свой же набор и начинали на десятки номеров дальше.
+ * - Сдан, а отметки так и нет: две недели номер ждёт учителя, потом снова свободен. Такие бывают, когда
+ *   решение приняли без проверки ИИ (isCheckSkipped), — закрытие занятия само им итог не ставит.
+ */
+export function plannedItemEffect(
+  item: PlannedItemFact,
+  replacingParticipantId?: string | null
+): "excluded" | "attempted" | "free" {
+  if (item.lessonKind === "HOMEWORK" && item.issued) {
+    return "free";
+  }
+
+  if (
+    replacingParticipantId &&
+    item.participantId === replacingParticipantId &&
+    item.result === null &&
+    !item.submitted
+  ) {
+    return "free";
+  }
+
+  if (item.result === "NOT_SOLVED") {
+    return "attempted";
+  }
+
+  if (item.lessonKind === "LESSON" && item.result === null && item.submitted && item.longAgo) {
+    return "free";
+  }
+
+  return item.result === "SKIPPED" ? "free" : "excluded";
+}
+
 /** Описание сжатого формата для системных промптов отсева (урок и ДЗ). */
 export const SHORTLIST_FORMAT_NOTE =
   'Формат кандидатов: candidates — группы по темам {"topic": название, "rows": [...]}. Каждая строка rows — [index, номер, bankMinutes, флаги, дней с последней смены статуса, заметка ученика]; пустые значения в конце строки опущены, null — значение неизвестно. Флаги — буквы: R — красный статус (не решил), A — assignedBefore, L — attemptedInLesson, O — просрочен дедлайн. От каждой темы переданы ближайшие нерешённые номера по порядку и все пробелы; дальние номера тем не передаются.';
@@ -432,6 +486,32 @@ export type LessonItemsUpdatePlan = {
   /** Строки со сдачами ученика, которые новый список убирает: удалять нельзя. */
   blockedItemIds: string[];
 };
+
+/**
+ * Добавляет в новый список номера набора, которых отправитель не видел: их выдал второй ведущий (или та же
+ * вкладка секундой раньше), пока страница ещё не обновилась. Раньше сервер считал их убранными и молча стирал
+ * у ученика (22.12.2026). Встают после прежних номеров, перед только что добавленными.
+ */
+export function keepUnseenNumbers(
+  requested: { mainIds: string[]; extraIds: string[] },
+  existing: readonly { homeworkNumberId: string; isExtra: boolean }[],
+  knownIds: readonly string[]
+): { mainIds: string[]; extraIds: string[] } {
+  const seen = new Set([...knownIds, ...requested.mainIds, ...requested.extraIds]);
+  const existingIds = new Set(existing.map((item) => item.homeworkNumberId));
+  const withUnseen = (ids: string[], isExtra: boolean) => {
+    const unseen = existing.filter((item) => item.isExtra === isExtra && !seen.has(item.homeworkNumberId));
+    let tail = ids.length;
+
+    while (tail > 0 && !existingIds.has(ids[tail - 1])) {
+      tail -= 1;
+    }
+
+    return [...ids.slice(0, tail), ...unseen.map((item) => item.homeworkNumberId), ...ids.slice(tail)];
+  };
+
+  return { mainIds: withUnseen(requested.mainIds, false), extraIds: withUnseen(requested.extraIds, true) };
+}
 
 /**
  * Дифференциальная правка набора участника. Строка LessonAssignmentItem — якорь

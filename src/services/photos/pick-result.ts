@@ -1,3 +1,5 @@
+import { getDictionary } from '@/i18n/get-dictionary';
+import { format } from '@/lib/i18n/format';
 import type { Locale } from '@/lib/i18n/locale';
 
 /** Outcome of a picker call. Only `picked` carries files; every other state is a reason there are none. */
@@ -7,6 +9,11 @@ export type PickResult<T> =
       files: T[];
       /** Photos chosen beyond `limit` and left out, where the picker did not enforce the limit (web, some Android pickers). */
       dropped?: number;
+      /**
+       * Names of the chosen photos the device could not open (an iCloud photo that did not download): the others go
+       * on without them, the caller names them (`dict.student.solutionFiles.fileUnreadable`).
+       */
+      unreadable?: string[];
     }
   /** The user closed the picker. Not an error: show nothing. */
   | { status: 'cancelled' }
@@ -21,6 +28,16 @@ export type PickResult<T> =
   | { status: 'invalid'; message: string }
   /** Reading or re-encoding failed. */
   | { status: 'failed' };
+
+/**
+ * The outcome of preparing a pick one photo at a time: one unreadable photo does not cancel the others
+ * (95-sync-student §2.2 item 5). With nothing left the pick is `invalid` and says which files could not be opened.
+ */
+export function preparedPick<T>(files: T[], unreadable: string[], locale: Locale): PickResult<T> {
+  if (unreadable.length === 0) return { status: 'picked', files };
+  if (files.length > 0) return { status: 'picked', files, unreadable };
+  return { status: 'invalid', message: format(getDictionary(locale).student.solutionFiles.fileUnreadable, { names: unreadable.join(', ') }) };
+}
 
 export type PickOptions = {
   /** Language of validation messages. Default Russian, like the domain validators. */

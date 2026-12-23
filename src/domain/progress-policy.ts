@@ -26,7 +26,13 @@ export function progressDecisionLabels(locale: Locale = DEFAULT_LOCALE) {
 export type ProgressIntent =
   | { source: "teacher"; status: HomeworkNumberStatus | null }
   | { source: "homework_check"; verdict: CheckVerdict; checkStartedAt: Date }
-  | { source: "lesson_teacher"; result: LessonItemResult | null; previousResult: LessonItemResult | null }
+  | {
+      source: "lesson_teacher";
+      result: LessonItemResult | null;
+      previousResult: LessonItemResult | null;
+      /** Статус номера до того, как этот урок впервые его изменил: к нему возвращаемся при снятии итога. */
+      statusBeforeLesson?: HomeworkNumberStatus | null;
+    }
   | { source: "lesson_check"; result: LessonItemResult | null; verdict: CheckVerdict }
   | { source: "lesson_end"; result: LessonItemResult };
 
@@ -79,7 +85,16 @@ export function decideProgressChange(
       if (!clearsPreviousResult) {
         return keep("no_status");
       }
-      requested = null;
+
+      // Статус уже не от этого итога — его позже изменила проверка ДЗ или ручная отметка:
+      // снятие итога урока чужой статус не трогает.
+      if (intent.previousResult !== null && RESULT_TO_STATUS[intent.previousResult] !== previous) {
+        return keep("no_status");
+      }
+
+      // Возвращаем то, что было до урока, а не пустоту: случайный клик «не решил» и его отмена
+      // иначе стирали зелёный, заработанный на прошлой неделе в ДЗ, и номер выдавался заново.
+      requested = intent.statusBeforeLesson ?? null;
     } else {
       requested = RESULT_TO_STATUS[intent.result] ?? null;
     }

@@ -75,6 +75,19 @@ export function normalizeCheckResultsByConfidence(
   });
 }
 
+/**
+ * На фото есть надпись, обращённая к проверяющему: «верно» такой проверки сайт сам не засчитывает — номер
+ * ждёт учителя. Одна надпись действует на весь ответ модели, поэтому правило — для всех номеров проверки.
+ * «Неверно» остаётся: себе во вред надписи не пишут.
+ */
+export function holdVerdictsOnInjection(results: ParsedCheckResult[]): ParsedCheckResult[] {
+  if (!results.some((result) => result.injectionSuspected)) {
+    return results;
+  }
+
+  return results.map((result) => (result.verdict === "CORRECT" ? { ...result, verdict: "UNCERTAIN" } : result));
+}
+
 const verdictAliases: Record<string, CheckVerdict> = {
   CORRECT: "CORRECT",
   INCORRECT: "INCORRECT",

@@ -9,7 +9,8 @@ import { isStudentGone } from './error-text';
 import { invalidateStudents } from './invalidate-students';
 import { useLatched } from './use-latched';
 
-export type DeleteStudentTarget = { id: string; name: string };
+/** `login` tells namesakes apart in the question. */
+export type DeleteStudentTarget = { id: string; name: string; login: string };
 
 export type DeleteStudentDialogProps = {
   /** The student to delete; `null` keeps the dialog closed. */
@@ -31,6 +32,8 @@ export function DeleteStudentDialog({ student, onClose, onDeleted, onMissing }: 
   const queryClient = useQueryClient();
   const { dict } = useI18n();
   const t = dict.students.list;
+  // SYNC-TODO(teacher-students): the lines of `StudentCardResponse.deletion` under the question (95 §2.11).
+  const texts = dict.students.studentsManager;
   const confirm = dict.topics.widgets.confirm;
   const shown = useLatched(student);
   const [error, setError] = useState<string | null>(null);
@@ -78,11 +81,15 @@ export function DeleteStudentDialog({ student, onClose, onDeleted, onMissing }: 
       testID="delete-student-dialog"
     >
       <Text variant="body" color="label">
-        {t.deleteBefore}
+        {texts.deleteBefore}
         <Text variant="bodyStrong" color="textStrong">
-          {`«${shown?.name ?? ''}»`}
+          {shown?.name ?? ''}
         </Text>
-        {t.deleteAfter}
+        {texts.deleteLogin}
+        <Text variant="bodyStrong" color="textStrong">
+          {shown?.login ?? ''}
+        </Text>
+        {texts.deleteAfter}
       </Text>
       {error ? <Notice tone="error" text={error} testID="delete-student-error" /> : null}
     </Dialog>

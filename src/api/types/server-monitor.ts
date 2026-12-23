@@ -1,6 +1,6 @@
 /**
  * Server state and the external availability monitor of the developer panel's «Статус» tab (owner 14.12.2026).
- * Source: docs/spec/93-sync-developer.md §3.1.3, 94 R24 (site `lib/server-health.ts`, `lib/availability-check.ts`,
+ * Source: docs/spec/93-sync-developer.md §3.1.3, 94 R24, 95-sync-developer.md §3.1.4 (site `lib/server-health.ts`, `lib/availability-check.ts`,
  * `components/server-monitor*.tsx`). Read-only; in the app it is fed by a mock simulation
  * (`src/mock/rules/server-monitor.ts`) — the app never talks to check-host or Telegram.
  */
@@ -25,6 +25,8 @@ export type ServerHealthValues = {
   processRssMb: number;
   heapUsedMb: number;
   eventLoopP99Ms: number;
+  /** Longest freeze of the process in 5 min; null — a sample taken before the site measured it. */
+  eventLoopMaxMs: number | null;
   /** null = the database did not answer. */
   dbLatencyMs: number | null;
   processUptimeSec: number;
@@ -59,6 +61,9 @@ export type ServerIncidentDto = {
   abroadTotal?: number;
 };
 
+/** The video server of the lesson calls: whether it answers and who is in the calls now. */
+export type VideoServerStatus = { ok: boolean; latencyMs: number | null; calls: number; people: number };
+
 /** `GET /developer/server-monitor`. */
 export type ServerMonitorView = {
   now: IsoDateTime;
@@ -89,4 +94,6 @@ export type ServerMonitorView = {
     lastSuccess: { at: IsoDateTime; route: TelegramRoute } | null;
     lastFailure: { at: IsoDateTime; error: string } | null;
   };
+  /** null — no video server is configured. */
+  video: VideoServerStatus | null;
 };

@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { Pressable, View, type TextInputInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { isApiError, useApi } from '@/api';
+import { errorText, useApi } from '@/api';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, useStillHere } from '@/navigation';
 import { numberFindTarget } from '@/navigation/targets';
@@ -21,8 +21,9 @@ const MAX_DIGITS = 20;
  * drops from the top of the screen when the round search button of a header is pressed
  * (docs/design/glass-over-paper.md §5) — one field, digits only, and a close mark; the dimmed screen under
  * it closes the panel too. The number is sent as typed — leading zeros are significant in the recorded spelling, the server
- * matches the normalised form. A hit opens the number's card of the current role; a miss shows the
- * server's text, or the generic "not found" line when there is none.
+ * matches the normalised form. A hit opens the number's card of the current role. Only the answer «no such
+ * number» says so: every other failure shows its own text, and one without a text says that the server failed —
+ * the user must not think that the number was wrong (95-sync-shell §2.9).
  *
  * A student is told what a number looks like (93-sync-shell §2.8): the invalid-input line is
  * `studentInvalid` («Номер — только цифры, например 283005.»), and `studentFormat` is the field's spoken hint
@@ -64,7 +65,7 @@ export function NumberSearchScreen() {
     },
     onError: (failure) => {
       if (!stillHere()) return;
-      setError(numberSearchErrorText(failure, t.notFound));
+      setError(errorText(failure, dict.connection.serverFailed));
       refocus();
     },
     onSettled: () => {
@@ -133,15 +134,6 @@ export function NumberSearchScreen() {
       </View>
     </View>
   );
-}
-
-/**
- * The line under the field for a failed search. Like the site (`setFeedback(result?.error ?? t.notFound)`),
- * every refusal shows the server's own text — 503 / 500 searchFailed / 403 must not read as "this number
- * does not exist" — and the generic "not found" line is only for a failure without a text.
- */
-export function numberSearchErrorText(failure: unknown, notFound: string): string {
-  return isApiError(failure) && failure.message.trim() !== '' ? failure.message : notFound;
 }
 
 const useStyles = makeStyles((t) => ({

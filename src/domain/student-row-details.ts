@@ -155,7 +155,11 @@ export function studentRowDetailParts(
   return parts.filter((part): part is string => Boolean(part));
 }
 
-/** The details line of one row (the site's `studentRowDetailsFormatter`); "" when no fact exists. */
+/**
+ * The details line of one row (the site's `studentRowDetailsFormatter`); "" when no fact exists.
+ * Внутри факта пробелы неразрывные: не поместившаяся строка (телефон) переносится между фактами, а не
+ * посреди «ДЗ до 26 дек.».
+ */
 export function studentRowDetails(
   facts: StudentRowDetailFacts,
   studentName: string,
@@ -164,5 +168,7 @@ export function studentRowDetails(
   t: RowTexts,
   zone: DisplayZone = DEVICE_ZONE
 ): string {
-  return studentRowDetailParts(facts, studentName, now, locale, t, zone).join(" · ");
+  return studentRowDetailParts(facts, studentName, now, locale, t, zone)
+    .map((fact) => fact.replaceAll(" ", "\u00a0"))
+    .join(" · ");
 }

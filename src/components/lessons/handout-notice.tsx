@@ -9,12 +9,13 @@ import type { Handout } from './use-handout';
 
 /**
  * Why a handout did not open (`404 lessonNotFound`, `404 noHomeworkHandout`, `429 rateLimited`, …). For
- * `503 pdfRendererUnavailable` it offers the HTML print version instead (90-addendum-2 A.2.6). The wait
- * line stays while the handout buttons are locked, also after the notice is dismissed.
+ * `503 pdfRendererUnavailable` it offers the HTML print version instead (90-addendum-2 A.2.6), for `503 pdfBusy`
+ * «Повторить» as soon as the minute is over. The wait line stays while the handout buttons are locked, also
+ * after the notice is dismissed.
  */
 export function HandoutNotice({ handout, testID }: { handout: Handout; testID?: string }) {
   const styles = useStyles();
-  const { m } = useI18n();
+  const { dict, m } = useI18n();
   const failure = handout.failure;
   if (!failure && !handout.wait.waiting) return null;
   return (
@@ -33,6 +34,14 @@ export function HandoutNotice({ handout, testID }: { handout: Handout; testID?: 
                 variant="outline"
                 onPress={() => handout.open({ ...failure.request, format: 'html' })}
                 testID={testID ? `${testID}-print` : undefined}
+              />
+            ) : failure.canRetry && !handout.wait.waiting ? (
+              <Button
+                label={dict.common.retry}
+                size="sm"
+                variant="outline"
+                onPress={() => handout.open(failure.request)}
+                testID={testID ? `${testID}-retry` : undefined}
               />
             ) : undefined
           }

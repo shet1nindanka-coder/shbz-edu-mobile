@@ -5,6 +5,7 @@
 // `BoardPointer`; this component holds the interface state of the site's `LessonWhiteboard`.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { BackHandler, Platform, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { BoardView, PhotoUpload, WhiteboardConditionItem } from '@/api';
 import { ActionSheet } from '@/components/action-sheet';
@@ -13,7 +14,6 @@ import {
   WHITEBOARD_IMAGE_MAX_SIDE,
   WHITEBOARD_MAX_PAGES,
   WHITEBOARD_PEN_COLORS,
-  WHITEBOARD_TEXT_SIZES,
   canEditWhiteboardItem,
   fitImageSize,
   fitView,
@@ -36,7 +36,7 @@ import { useFileService } from '@/services/files';
 import { useKeepScreenAwake } from '@/services/keep-awake';
 import { pickFromCamera, pickFromLibrary, type PickResult } from '@/services/photos';
 import { makeStyles, useTheme } from '@/theme';
-import { Dialog, Text, useWindowInsets } from '@/ui';
+import { Dialog, Text } from '@/ui';
 
 import { BoardCanvas } from './board-canvas';
 import { BoardConditionsSheet } from './board-conditions-sheet';
@@ -68,7 +68,6 @@ import { useBoardPenPrefs } from './board-pen-prefs';
 import { BoardPointer, type BoardPointerUi, type BoardTool } from './board-pointer';
 import { BoardProps, hasBoardProps } from './board-props';
 import { BoardSelectionBar } from './board-selection-bar';
-import { BoardTextSheet, type BoardTextValue } from './board-text-sheet';
 import { useBoardGestures } from './use-board-gestures';
 import { useBoardPresence } from './use-board-presence';
 import { useAppActive, useBoardSync } from './use-board-sync';
@@ -83,7 +82,6 @@ type OpenView = BoardView & {
   snapshot: { state: WhiteboardState; items: WhiteboardItem[] };
 };
 
-type TextDialog = { mode: 'create'; x: number; y: number } | { mode: 'edit'; id: string };
 type SheetName = 'menu' | 'conditions' | 'photo' | 'clear';
 
 export type BoardRoomProps = {
@@ -126,7 +124,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
   const user = useCurrentUser();
   const nav = useAppNavigation();
   const fileService = useFileService();
-  const insets = useWindowInsets();
+  const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const layout = boardLayout(window.width, theme.tablet);
   const active = useAppActive();
@@ -147,7 +145,6 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
   const [shapeKind, setShapeKind] = useState<ShapeKind>('rect');
   const [grid, setGrid] = useState(true);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [textDialog, setTextDialog] = useState<TextDialog | null>(null);
   const [sheet, setSheet] = useState<SheetName | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -202,7 +199,6 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
     [boundsOf, selected, measureVersion], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const editable = selected.filter((item) => !closed && canEditWhiteboardItem(role, user.id, item, state));
-  const singleText = editable.length === 1 && editable[0].kind === 'TEXT' ? editable[0] : null;
 
   /* ───── the latest interface state, for the touches and the callbacks of the stores ───── */
 
@@ -245,7 +241,6 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
   useEffect(() => {
     pointer.setHost({
       setSelectedIds: (ids) => setSelectedIds(ids),
-      openText: (at) => setTextDialog({ mode: 'create', x: at.x, y: at.y }),
       stopFollowing: () => follow.stop(),
       viewChanged,
       boundsOf,
@@ -441,63 +436,11 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
     setSelectedIds([]);
   };
 
-  /* ───── texts ───── */
-
-  const editingItem = textDialog?.mode === 'edit' ? engine.items.get(textDialog.id) : undefined;
-  const textState = textDialog
-    ? {
-        key: textDialog.mode === 'edit' ? textDialog.id : `create-${textDialog.x}-${textDialog.y}`,
-        title: textDialog.mode === 'edit' ? t.textDialog.titleEdit : t.textDialog.titleText,
-        initial:
-          editingItem && editingItem.kind === 'TEXT'
-            ? {
-                text: (editingItem.data as TextData).text,
-                color: (editingItem.data as TextData).color,
-                size: (editingItem.data as TextData).size,
-              }
-            : {
-                text: '',
-                color: prefs.penColor,
-                size: WHITEBOARD_TEXT_SIZES[1],
-              },
-      }
-    : null;
-
-  const addText = (data: TextData) => {
+  /** A condition card — the only text of the board (owner 18.12.2026). */
+  const addCard = (data: TextData) => {
     const item = engine.create('TEXT', page, data);
     setTool('select');
     setSelectedIds([item.id]);
-  };
-
-  const submitText = (value: BoardTextValue) => {
-    const dialog = textDialog;
-    setTextDialog(null);
-    if (!dialog || !value.text.trim()) return;
-    if (dialog.mode === 'create') {
-      addText({
-        x: dialog.x,
-        y: dialog.y,
-        text: value.text,
-        color: value.color,
-        size: value.size,
-      });
-      return;
-    }
-    const item = engine.items.get(dialog.id);
-    if (!item || item.kind !== 'TEXT') return;
-    const before = item.data as TextData;
-    engine.applyChanges([
-      {
-        id: item.id,
-        before,
-        after: {
-          ...before,
-          text: value.text,
-          color: value.color,
-          size: value.size,
-        },
-      },
-    ]);
   };
 
   const viewCentre = () => {
@@ -578,7 +521,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
   const putConditionText = (item: WhiteboardConditionItem) => {
     setSheet(null);
     const centre = viewCentre();
-    addText({
+    addCard({
       x: Math.round(centre.x - 280),
       y: Math.round(centre.y - 120),
       text: conditionCardText(format(dict.common.numberSign, { n: item.number }), item.conditionLatex),
@@ -694,14 +637,14 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
       </View>
 
       <View pointerEvents="box-none" style={[styles.topCentre, { top: insets.top + gap + topIslandHeight + gap, ...edges }]}>
-        {banner ? <BoardBannerPill text={t.banners[banner]} /> : null}
+        {/* SYNC-TODO(board): `banners.closed[reason]` — the first reason of the stream (95-sync-whiteboard C6). */}
+        {banner ? <BoardBannerPill text={banner === 'closed' ? t.banners.closed.expired : t.banners[banner]} /> : null}
         {followed ? <BoardFollowPill name={followed.name} userId={followed.userId} onStop={() => follow.follow(null)} /> : null}
         {showSelection ? (
           <BoardSelectionBar
             count={selected.length}
             recolor={editable.some((item) => item.kind !== 'IMAGE')}
             onRecolor={recolor}
-            onEdit={singleText ? () => setTextDialog({ mode: 'edit', id: singleText.id }) : null}
             editable={editable.length > 0}
             canDuplicate={canDraw}
             onSmaller={() => resize(0.8)}
@@ -807,13 +750,11 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
         title={format(t.actions.clearTitle, { n: page + 1 })}
         description={t.actions.clearDescription}
         confirmLabel={t.actions.clearConfirm}
-        cancelLabel={t.textDialog.cancel}
+        cancelLabel={dict.topics.widgets.confirm.cancel}
         tone="danger"
         onConfirm={clearPage}
         onCancel={() => setSheet(null)}
       />
-
-      <BoardTextSheet state={textState} onCancel={() => setTextDialog(null)} onDone={submitText} />
     </View>
   );
 }
