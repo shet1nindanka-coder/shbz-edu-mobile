@@ -6,6 +6,8 @@ import { teacherLessonsLine, teacherRowCaption } from './accounts-logic';
 
 export type TeacherRowProps = {
   teacher: AccountTeacherRow;
+  /** Another row of the list bears the same name: the caption is the login. */
+  namesake: boolean;
   /** Hairline under the row; off on the last row of the card. */
   divider: boolean;
   /** Tap: copy login / reset password / delete. */
@@ -14,11 +16,11 @@ export type TeacherRowProps = {
 
 /**
  * A teacher of the accounts list: the name and one caption — the next lesson «занятие 5 дек., 18:00» (or «Без
- * занятий»). The lesson count and the login are spoken and stand in the teacher's sheet.
+ * занятий»), or the login of one of two namesakes. The lesson count and the login are spoken and stand in the teacher's sheet.
  */
-export function TeacherRow({ teacher, divider, onPress }: TeacherRowProps) {
+export function TeacherRow({ teacher, namesake, divider, onPress }: TeacherRowProps) {
   const { dict, m, locale, zone } = useI18n();
-  const caption = teacherRowCaption(teacher, locale, dict.students, zone);
+  const caption = namesake ? teacher.email : teacherRowCaption(teacher, locale, dict.students, zone);
   const lessons = teacherLessonsLine(teacher, locale, dict.students, zone);
 
   return (

@@ -4,7 +4,7 @@ import { View, useWindowDimensions, type ScrollViewInstance } from 'react-native
 
 import { errorText, qk, useApi } from '@/api';
 import type { DeveloperPanelTab } from '@/api/types';
-import { LoadFailure, isLoadFailed } from '@/components/load-failure';
+import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { developerPanelTabs } from '@/domain/developer-panel-tabs';
 import { format, useI18n } from '@/i18n';
@@ -17,6 +17,7 @@ import { LoadingState, Notice, Screen, Segmented } from '@/ui';
 import { ActionsTab } from './panel/actions-tab';
 import { BroadcastTab } from './panel/broadcast-tab';
 import { budgetRows } from './panel/logic';
+import { PhotoRetentionDialog } from './panel/photo-retention-dialog';
 import { SettingsSaveActions, SettingsSaveBar, SettingsStatusLine, useSettingsStatusShown } from './panel/settings-save';
 import { SettingsTab } from './panel/settings-tab';
 import { StatusTab } from './panel/status-tab';
@@ -73,6 +74,7 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
     queryFn: () => api.developer.getServerMonitor(),
   });
   const data = panel.data;
+  const refreshFailure = refreshFailureOf(panel);
   useRefetchOnFocus([panel, monitor], { always: true });
   const form = useSettingsForm(data?.settings);
 
@@ -140,8 +142,8 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
             />
           ))}
           {/* Cached values stay on screen when a refresh fails (offline): say so instead of replacing them. */}
-          {panel.isError ? (
-            <Notice tone="error" text={errorText(panel.error, m.developer.panel.refreshFailed)} testID="panel-refresh-error" />
+          {refreshFailure ? (
+            <Notice tone="error" text={errorText(refreshFailure.error, m.developer.panel.refreshFailed)} testID="panel-refresh-error" />
           ) : null}
           {theme.tablet && active === 'settings' && statusRowShown ? (
             <View style={styles.statusRow}>
@@ -164,7 +166,7 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
             <BroadcastTab students={data.students} />
           </View>
           <View style={active === 'settings' ? tabStyle : styles.hidden}>
-            <SettingsTab form={form} />
+            <SettingsTab form={form} teachers={data.teachers} callsConfigured={data.callsConfigured} />
           </View>
         </>
       ) : isLoadFailed(panel) ? (
@@ -172,6 +174,15 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
       ) : (
         <LoadingState variant="cards" count={3} accessibilityLabel={m.common.a11y.loading} testID="panel-loading" />
       )}
+      {form ? (
+        <PhotoRetentionDialog
+          question={form.question}
+          pending={form.pending}
+          onConfirm={form.confirmRetention}
+          onCancel={form.dismissRetention}
+          testID="settings-retention-dialog"
+        />
+      ) : null}
     </Screen>
   );
 }

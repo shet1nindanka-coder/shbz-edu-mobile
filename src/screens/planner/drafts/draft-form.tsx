@@ -240,7 +240,7 @@ const useStyles = makeStyles((t) => ({
   budget: { flex: 1, minWidth: 0 },
   section: { gap: t.space.xs },
   students: { gap: t.space.xs },
-  // The same rows as in the lesson form: a check box and a name, 44 high.
-  student: { minHeight: t.sizes.control.md },
+  // A check box and a name in the middle of a row 44 high: at its top the card had more room below the names than above.
+  student: { minHeight: t.sizes.control.md, alignItems: 'center' },
   footer: { gap: t.space.xs },
 }));

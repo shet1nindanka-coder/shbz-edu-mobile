@@ -5,7 +5,10 @@ import { Platform, RefreshControl, View, type TextInputInstance } from 'react-na
 
 import { errorText, qk, useApi } from '@/api';
 import type { AccountStudentRow, AccountTeacherRow } from '@/api/types';
-import { LoadFailure, loadFailureOf } from '@/components/load-failure';
+import { LIST_PAGE, ListPageHeader, useListPageStyle } from '@/components/list-page';
+import { ListToolbar } from '@/components/list-toolbar';
+import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
+import { STUDENT_LIST_STEP, namesakeIds } from '@/domain/student-list';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, type ScreenParams } from '@/navigation';
 import { useHintsEnabled } from '@/providers';
@@ -43,11 +46,10 @@ import { TeacherActionsSheet, type TeacherAction } from './accounts/teacher-acti
 import { TeacherRow } from './accounts/teacher-row';
 import { useCreateAccountForm } from './accounts/use-create-account-form';
 import { ListSlice } from './list-slice';
-import { ListToolbar } from '@/components/list-toolbar';
 
 type PageNotice = { tone: 'success' | 'error'; text: string };
 
-type Target = { id: string; name: string };
+type Target = { id: string; name: string; login: string };
 
 /** Route params of `developer.accounts` (`?activity=inactive`, 94 §4.3). */
 export type DeveloperAccountsScreenProps = NonNullable<ScreenParams['developer.accounts']>;
@@ -114,6 +116,8 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
   });
   const page = accounts.data;
   const failure = loadFailureOf(accounts);
+  const refreshFailure = refreshFailureOf(accounts);
+  const listStyle = useListPageStyle();
   const switching = accounts.isPlaceholderData;
   useRefetchOnFocus([accounts]);
 
@@ -149,7 +153,7 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
   const onTeacherAction = (action: TeacherAction, teacher: AccountTeacherRow) => {
     // The banner of the previous action would read as the result of this one.
     setNotice(null);
-    switchOverlay(action === 'resetPassword' ? { kind: 'resetTeacher', teacher: { id: teacher.id, name: teacher.name } } : { kind: 'deleteTeacher', teacher });
+    switchOverlay(action === 'resetPassword' ? { kind: 'resetTeacher', teacher: { id: teacher.id, name: teacher.name, login: teacher.email } } : { kind: 'deleteTeacher', teacher });
   };
 
   const dropStar = (id: string) =>
@@ -196,6 +200,9 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
           return { kind: 'student', student: star === undefined ? student : { ...student, favorite: star } };
         });
 
+  // Two accounts of one name on the screen are told apart by the login.
+  const namesakes = new Set(namesakeIds(rows.map((row) => (row.kind === 'teacher' ? row.teacher : row.student))));
+
   const chips = accountChips(state, dict.students);
   // The scope the server answered with (its default while nothing was picked); none on the teachers' tab.
   const resolvedScope = page && page.role === 'students' ? page.scope : null;
@@ -216,8 +223,8 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
         />
       ) : null}
       {/* The list stays on screen when a refresh fails (offline): say so instead of replacing it. */}
-      {accounts.isError && page ? (
-        <Notice tone="error" text={errorText(accounts.error, m.common.errors.generic)} testID="accounts-refresh-error" />
+      {refreshFailure && page ? (
+        <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="accounts-refresh-error" />
       ) : null}
     </>
   );
@@ -284,8 +291,9 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
     </View>
   );
 
+  // The toolbar already counts the list («Избранные 2»): how much of it is on screen is said only for one longer than a portion.
   const footer =
-    page && rows.length > 0 ? (
+    page && rows.length > 0 && page.found > STUDENT_LIST_STEP ? (
       <View style={[styles.footer, theme.tablet ? styles.footerPanel : null]}>
         <Text variant="small" color="textMuted" align="center" testID="accounts-shown">
           {format(dict.students.scope.shownOf, { shown: rows.length, total: page.found })}
@@ -306,6 +314,24 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
       </View>
     ) : null;
 
+  const appBar = (
+    <ShellAppBar
+      titleNode={<SectionTitleSwitch active="developer.accounts" />}
+      aside={
+        // A tablet shows the form itself in the panel next to the list.
+        theme.tablet ? null : (
+          <Button
+            label={m.accounts.create.short}
+            accessibilityLabel={t.newAccount}
+            leftIcon="plus"
+            onPress={openCreate}
+            testID="accounts-add"
+          />
+        )
+      }
+    />
+  );
+
   const list = (
     <FlashList
       ref={listRef}
@@ -320,18 +346,27 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
           <View style={switching ? styles.stale : null}>
             <ListSlice first={first} last={last} inCard={theme.tablet}>
               {item.kind === 'teacher' ? (
-                <TeacherRow teacher={item.teacher} divider={!last} onPress={(teacher) => setOverlay({ kind: 'teacher', teacher })} />
+                <TeacherRow teacher={item.teacher} namesake={namesakes.has(item.teacher.id)} divider={!last} onPress={(teacher) => setOverlay({ kind: 'teacher', teacher })} />
               ) : (
-                <StudentRow student={item.student} now={now} divider={!last} onPress={openStudent} onToggleFavorite={toggleFavorite} />
+                <StudentRow student={item.student} now={now} namesake={namesakes.has(item.student.id)} divider={!last} onPress={openStudent} onToggleFavorite={toggleFavorite} />
               )}
             </ListSlice>
           </View>
         );
       }}
-      ListHeaderComponent={listHeader}
+      ListHeaderComponent={
+        theme.tablet ? (
+          listHeader
+        ) : (
+          <>
+            <ListPageHeader>{appBar}</ListPageHeader>
+            {listHeader}
+          </>
+        )
+      }
       ListEmptyComponent={body}
       ListFooterComponent={footer}
-      contentContainerStyle={theme.tablet ? styles.panelContent : styles.listContent}
+      contentContainerStyle={theme.tablet ? styles.panelContent : listStyle}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       // On web any scroll event counts as a drag and would blur the search field while it is typed in.
@@ -352,27 +387,9 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
   return (
     <Screen
       testID="developer-accounts-screen"
-      header={
-        <ShellAppBar
-          titleNode={<SectionTitleSwitch active="developer.accounts" />}
-          aside={
-            // A tablet shows the form itself in the panel next to the list.
-            theme.tablet ? null : (
-              <Button
-                label={m.accounts.create.short}
-                accessibilityLabel={t.newAccount}
-                leftIcon="plus"
-                onPress={openCreate}
-                testID="accounts-add"
-              />
-            )
-          }
-        />
-      }
-      bottomInset={false}
-      scroll={false}
-      padded={theme.tablet}
       maxWidth="full"
+      // A tablet: two panels down to the dock under a fixed header. A phone: the list is the page.
+      {...(theme.tablet ? { header: appBar, scroll: false, bottomInset: false } : LIST_PAGE)}
     >
       {theme.tablet ? (
         <>
@@ -452,8 +469,6 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
 }
 
 const useStyles = makeStyles((t) => ({
-  // Phone: the list is the page.
-  listContent: { paddingHorizontal: t.space.gutter, paddingBottom: t.space.pageBottom },
   listHeader: { gap: t.space.md, paddingBottom: t.space.md },
   // Rows of the previous selection, while the new one loads.
   stale: { opacity: 0.55 },

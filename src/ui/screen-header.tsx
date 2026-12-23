@@ -20,7 +20,10 @@ export type ScreenHeaderProps = {
    * screen reader says («Вернуться назад»).
    */
   back?: { label: string; onPress: () => void; accessibilityLabel?: string };
-  /** Round buttons on the right: search, bell, avatar. */
+  /**
+   * Round buttons on the right: search, bell, avatar; «⋯» of a page. On a phone they stand at one place on every
+   * screen, whatever the number of lines beside them: a second line of a title does not push them down.
+   */
   actions?: ReactNode;
   /**
    * Screen controls that belong to the header: a segmented switch, the main button. On a tablet they sit in
@@ -92,7 +95,8 @@ export function ScreenHeader({
           </Text>
         ) : null)}
       {subtitle ? (
-        <Text variant="small" color="textMuted" numberOfLines={2}>
+        // Three lines too: on a 360-point phone the topic of a lesson takes the third.
+        <Text variant="small" color="textMuted" numberOfLines={3}>
           {subtitle}
         </Text>
       ) : null}
@@ -109,7 +113,7 @@ export function ScreenHeader({
         <View style={styles.row}>
           {below ? <View style={styles.titles} /> : titles}
           {theme.tablet && aside ? <View style={styles.asideInline}>{aside}</View> : null}
-          {actions ? <View style={styles.actions}>{actions}</View> : null}
+          {actions ? <View style={[styles.actions, theme.tablet ? null : styles.actionsFixed]}>{actions}</View> : null}
         </View>
       </View>
       {!theme.tablet && aside ? <View style={styles.asideBelow}>{aside}</View> : null}
@@ -126,7 +130,9 @@ const useStyles = makeStyles((t) => ({
   back: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: t.space.xxs, maxWidth: '100%' },
   backLabel: { flexShrink: 1 },
   pressed: { opacity: 0.6 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
+  actions: { minHeight: t.sizes.minTouch, flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
+  // Where a title of one line puts them: at the bottom of a row of the least height.
+  actionsFixed: { alignSelf: 'flex-start', marginTop: t.sizes.appBar - t.sizes.minTouch },
   asideInline: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm, flexShrink: 1 },
   asideBelow: { alignSelf: 'stretch' },
 }));

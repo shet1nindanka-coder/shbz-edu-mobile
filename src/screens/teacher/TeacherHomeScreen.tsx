@@ -3,7 +3,7 @@ import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { LessonListItem, StudentAttentionItem, CallsAttentionItem } from '@/api/types';
-import { LoadFailure, loadFailureOf } from '@/components/load-failure';
+import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { describeAttentionItem } from '@/domain/teacher-attention';
 import { lessonWhen } from '@/domain/lesson-when';
 import { correctedNow } from '@/domain/server-clock';
@@ -34,6 +34,7 @@ import {
   navIcons,
 } from '@/ui';
 
+import { joinFacts } from './facts-line';
 import { attentionTarget, lessonAudience, materialsLine, pulseFooterTitle, pulseRowView, upcomingLessons } from './home/overview-model';
 
 /** How many lessons «Ближайшие занятия» lists after the nearest one (tablet). */
@@ -98,7 +99,8 @@ export function TeacherHomeScreen() {
   const attentionRows = (items: readonly (StudentAttentionItem | CallsAttentionItem)[], inset: number | undefined) =>
     items.map((item, index) => {
       const row = describeAttentionItem(item, locale, t);
-      const details = row.details.join(' · ');
+      // A line wraps between the facts: «1 номер на проверку» does not leave its figure behind.
+      const details = joinFacts(row.details);
       const chip = <Chip label={row.chip} tone={row.chipTone} size="sm" />;
       return (
         <ListRow
@@ -122,7 +124,7 @@ export function TeacherHomeScreen() {
               <View style={styles.attentionTexts}>
                 {chip}
                 {details ? (
-                  <Text variant="small" color="textMuted" numberOfLines={2}>
+                  <Text variant="small" color="textMuted">
                     {details}
                   </Text>
                 ) : null}
@@ -188,11 +190,10 @@ export function TeacherHomeScreen() {
     if (summary.pulse.total === 0) {
       return [
         <View key="empty" style={styles.empty} testID="teacher-home-pulse-empty">
-          <Hint>
-            <Text variant="small" color="textMuted">
-              {t.pulse.empty}
-            </Text>
-          </Hint>
+          {/* Why the list is empty is not a hint: it stays with the hints off (96 R22). */}
+          <Text variant="small" color="textMuted">
+            {t.pulse.empty}
+          </Text>
           <TextButton label={t.pulse.addStudent} onPress={() => navigation.open({ screen: 'teacher.students' })} testID="teacher-home-pulse-add" />
         </View>,
       ];
@@ -252,9 +253,10 @@ export function TeacherHomeScreen() {
       />
     ) : null;
 
-  // The cached overview stays on screen when a refresh fails (offline): say so instead of hiding it.
-  const refreshError = home.isError ? (
-    <Notice tone="error" text={errorText(home.error, m.common.errors.generic)} testID="teacher-home-refresh-error" />
+  // The cached overview stays on screen when a refresh fails: say so instead of hiding it (not a lost connection).
+  const refreshFailure = refreshFailureOf(home);
+  const refreshError = refreshFailure ? (
+    <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="teacher-home-refresh-error" />
   ) : null;
 
   let body;

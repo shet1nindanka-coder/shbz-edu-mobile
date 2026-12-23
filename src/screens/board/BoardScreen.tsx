@@ -2,13 +2,14 @@
 // `app/board/[lessonId]/page.tsx`. Loading → a white sheet with the islands' skeletons; 404 → not found with
 // «К занятию»; not open yet / closed / no time → a paper screen with one empty state (and, before the window,
 // a read again at `opensAt` by the server's clock — the site's `LessonStartWatcher`); open → the board, which
-// stays on screen once opened (its edits live in its engine) even if a later read says the window ended.
+// stays on screen once opened (its edits live in its engine) even if a later read says the window ended or there is no
+// access. Only a lesson that was moved takes it away: the board is not open yet by the new time (95-sync-whiteboard §3.8).
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { errorText, isApiError, useApi, type BoardView } from '@/api';
+import { isApiError, useApi, type BoardView } from '@/api';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { formatInZone } from '@/domain/dates';
 import type { WhiteboardItem, WhiteboardState } from '@/domain/whiteboard';
@@ -16,8 +17,9 @@ import { format, useI18n } from '@/i18n';
 import { useHintsEnabled } from '@/providers';
 import { DetailAppBar } from '@/screens/shell';
 import { makeStyles, useTheme } from '@/theme';
-import { EmptyState, ErrorState, Screen, Skeleton } from '@/ui';
+import { EmptyState, Screen, Skeleton } from '@/ui';
 
+import { BoardNotFound } from './board-not-found';
 import { BOARD_SHEET, BOARD_SKELETON } from './board-palette';
 import { BoardRoom } from './board-room';
 
@@ -42,7 +44,6 @@ const useStyles = makeStyles(() => ({
   sheet: { flex: 1, backgroundColor: BOARD_SHEET },
   topRow: { position: 'absolute', flexDirection: 'row', justifyContent: 'space-between' },
   bottom: { position: 'absolute', alignItems: 'center' },
-  center: { flexGrow: 1, justifyContent: 'center' },
   skeleton: { backgroundColor: BOARD_SKELETON },
 }));
 
@@ -66,7 +67,6 @@ function LoadingSheet() {
 }
 
 export function BoardScreen({ lessonId, onBack }: BoardScreenProps) {
-  const styles = useStyles();
   const api = useApi();
   const { dict, locale, zone } = useI18n();
   const hints = useHintsEnabled();
@@ -82,9 +82,12 @@ export function BoardScreen({ lessonId, onBack }: BoardScreenProps) {
 
   // Once open, the board stays: a later read only refreshes its title, window and conditions.
   const [opened, setOpened] = useState<{ view: OpenView; receivedAt: number } | null>(null);
-  if (isOpen(data) && (opened === null || opened.view !== data)) {
-    setOpened({ view: data, receivedAt });
+  if (isOpen(data)) {
+    if (opened === null || opened.view !== data) setOpened({ view: data, receivedAt });
+  } else if (opened !== null && (data?.phase === 'upcoming' || data?.phase === 'unscheduled')) {
+    setOpened(null);
   }
+  const noAccess = isApiError(query.error) && query.error.status === 404;
 
   // Before the window: read again when it opens (by the server's clock, as the site's watcher does).
   const upcomingAt = data?.phase === 'upcoming' ? data.opensAt : null;
@@ -105,25 +108,15 @@ export function BoardScreen({ lessonId, onBack }: BoardScreenProps) {
         lessonId={lessonId}
         view={opened.view}
         receivedAt={opened.receivedAt}
-        closedByRead={data?.phase === 'closed'}
+        closedByRead={data?.phase === 'closed' ? 'expired' : noAccess ? 'noAccess' : null}
         onBack={onBack}
       />
     );
   }
 
   if (!data) {
-    if (query.isError && isApiError(query.error) && query.error.status === 404) {
-      return (
-        <Screen scroll={false} contentContainerStyle={styles.center} testID="board-not-found">
-          <ErrorState
-            numeral="404"
-            title={dict.shells.notFoundTitle}
-            description={errorText(query.error, dict.shells.notFoundDescription)}
-            retryLabel={t.back}
-            onRetry={onBack}
-          />
-        </Screen>
-      );
+    if (noAccess) {
+      return <BoardNotFound error={query.error} backLabel={t.back} onBack={onBack} testID="board-not-found" />;
     }
     if (isLoadFailed(query)) {
       return (

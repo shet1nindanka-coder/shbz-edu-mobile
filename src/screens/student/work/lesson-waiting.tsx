@@ -2,6 +2,7 @@ import { View } from 'react-native';
 
 import type { GetLessonResponse, UpcomingLessonDto } from '@/api/types';
 import { useCountdown, useWaitText } from '@/components/retry-wait';
+import { keepTimes } from '@/domain/keep-together';
 import { LESSON_OPEN_BEFORE_MS, lessonOpensAt } from '@/domain/lesson-status';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
@@ -10,6 +11,7 @@ import { useServerNow } from '@/services/clock';
 import { makeStyles } from '@/theme';
 import { Button, Card, Icon, Spinner, Text } from '@/ui';
 
+import { topicsBeyondTitle } from '../study/schedule-model';
 import { secondsUntil } from './logic';
 import { leadersLabel, nextLessonLine } from './sync-model';
 
@@ -27,7 +29,7 @@ export type LessonWaitingProps = {
 /**
  * The «Занятие» tab while no lesson is open (93-sync-student §2.9 items 1 – 3, §3.8 S2; the text diet of
  * docs/design/glass-over-paper.md §1a). Waiting: one card — «Следующее занятие — завтра, 16:00» (device
- * zone), the lesson's title, its topics, and in the last hour a countdown to the moment it opens (5 minutes
+ * zone), the lesson's title, its topics unless the title names them, and in the last hour a countdown to the moment it opens (5 minutes
  * before the start); the leaders are said to a screen reader. No lesson: «Сейчас занятия нет» and one line.
  * Both lead to «Расписание». The screen switches to the lesson by itself. A request to join a lesson that is
  * on shows «Ждём ответа учителя» with the site's one sentence instead.
@@ -84,25 +86,21 @@ export function LessonWaiting({ upcoming, pendingJoinRequest, serverOffsetMs }: 
   const opensAt = lessonOpensAt(upcoming.startsAt);
   const opensInSeconds = secondsUntil(opensAt.toISOString(), nowMs);
   const line = nextLessonLine(upcoming.startsAt, nowMs, locale, zone, t);
+  const topicTitles = topicsBeyondTitle(upcoming.title, upcoming.topicTitles);
   const topics =
-    upcoming.topicTitles.length > 0
-      ? format(upcoming.topicTitles.length > 1 ? dict.schedule.nextUp.topicsMany : dict.schedule.nextUp.topicOne, {
-          topics: upcoming.topicTitles.join(', '),
-        })
+    topicTitles.length > 0
+      ? format(topicTitles.length > 1 ? dict.schedule.nextUp.topicsMany : dict.schedule.nextUp.topicOne, { topics: topicTitles.join(', ') })
       : null;
   const leaders = leadersLabel(upcoming.teacherNames, t);
 
   return (
     <Card style={styles.card} testID="lesson-waiting">
       <View accessible accessibilityLabel={[line, upcoming.title, leaders, topics].filter(Boolean).join('. ')} style={styles.texts} testID="lesson-upcoming">
-        <View style={styles.row}>
-          <Text variant="sectionTitle" accessibilityRole="header" style={styles.grow} testID="lesson-waiting-text">
-            {line}
-          </Text>
-          {opensInSeconds <= COUNTDOWN_WINDOW_SECONDS ? <StartCountdown startsAtDeviceMs={opensAt.getTime() - serverOffsetMs} /> : null}
-        </View>
+        <Text variant="sectionTitle" accessibilityRole="header" testID="lesson-waiting-text">
+          {keepTimes(line)}
+        </Text>
         <Text variant="small" color="textMuted" numberOfLines={2} testID="lesson-upcoming-title">
-          {upcoming.title}
+          {keepTimes(upcoming.title)}
         </Text>
         {topics ? (
           <Text variant="small" color="label" testID="lesson-upcoming-topics">
@@ -110,6 +108,7 @@ export function LessonWaiting({ upcoming, pendingJoinRequest, serverOffsetMs }: 
           </Text>
         ) : null}
       </View>
+      {opensInSeconds <= COUNTDOWN_WINDOW_SECONDS ? <StartCountdown startsAtDeviceMs={opensAt.getTime() - serverOffsetMs} /> : null}
       <Hint>
         <Text variant="hint">{format(t.opensBefore, { minutes: LESSON_OPEN_BEFORE_MS / 60_000 })}</Text>
       </Hint>
@@ -143,6 +142,6 @@ const useStyles = makeStyles((t) => ({
   texts: { gap: t.space.xxs },
   row: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
   grow: { flex: 1, minWidth: 0 },
-  countdown: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs, flexShrink: 0 },
+  countdown: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
   schedule: { alignSelf: 'flex-start', marginTop: t.space.xs },
 }));

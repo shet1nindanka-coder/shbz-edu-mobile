@@ -3,7 +3,7 @@ import { View } from 'react-native';
 
 import type { HomeworkNumberStatus, TeacherHomeworkCheckResult, TeacherHomeworkNumber } from '@/api/types';
 import { DisclosureRow } from '@/components/disclosure-row';
-import { MathContent } from '@/components/math';
+import { MathContent, MathInlineText } from '@/components/math';
 import { shortenRecognizedAnswer } from '@/domain/latex-inline';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
@@ -35,7 +35,7 @@ const NONE = '—';
 /**
  * Everything about one number of a homework in the review (docs/spec/04-teacher-students.md S4 "number
  * card"), shown in the sheet a number row opens: the AI verdict of the latest finished check, what the
- * model recognised and said, the student's note, the three status marks — the filled one IS the current
+ * model recognised and said — with its formulas typeset, the screen reader gets the source — the student's note, the three status marks — the filled one IS the current
  * status, so there is no status label next to them (docs/design/glass-over-paper.md §1a) — the staff-only
  * diagnostics, the statement with the reference answer on demand and the way to the status history.
  */
@@ -69,9 +69,7 @@ export function ReviewNumberCard({ number, result, lessonMode, saving, blocked, 
 
       {shortRecognized ? (
         shortRecognized === recognized ? (
-          <Text variant="small" color="textMuted" selectable>
-            {format(t.recognized, { answer: recognized })}
-          </Text>
+          <MathInlineText value={format(t.recognized, { answer: recognized })} variant="small" color="textMuted" />
         ) : (
           // The site shows the whole answer in a tooltip; here a tap unfolds it.
           <PressableScale
@@ -82,14 +80,12 @@ export function ReviewNumberCard({ number, result, lessonMode, saving, blocked, 
             onPress={() => setFullAnswer((open) => !open)}
             testID={`review-number-recognized-${number.homeworkNumberId}`}
           >
-            <Text variant="small" color="textMuted">
-              {format(t.recognized, { answer: fullAnswer ? recognized : shortRecognized })}
-            </Text>
+            <MathInlineText value={format(t.recognized, { answer: fullAnswer ? recognized : shortRecognized })} variant="small" color="textMuted" />
           </PressableScale>
         )
       ) : null}
 
-      {result?.comment ? <Text variant="body">{result.comment}</Text> : null}
+      {result?.comment ? <MathInlineText value={result.comment} /> : null}
 
       {number.note ? (
         <Card style={styles.note}>

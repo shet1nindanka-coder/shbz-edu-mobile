@@ -8,12 +8,12 @@ import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, EmptyState, IconButton, NumberTile, Text, accessibilityLabelOf } from '@/ui';
 
-import type { CaptionText } from '../lessons/use-participant-caption';
 import { CollapsedText } from '../shared/collapsed-text';
 import type { PlanState } from '../shared/plan-state';
 import { PlanStatusBlock } from '../shared/plan-status-block';
 import { isIssued } from './drafts-logic';
 import type { DraftParticipantBusy } from './use-draft-board';
+import type { CaptionText } from './use-draft-caption';
 
 export type DraftParticipantDetailProps = {
   participant: HomeworkPlanParticipant;

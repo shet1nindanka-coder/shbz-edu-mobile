@@ -1,10 +1,38 @@
 // Pure rules of the "Lessons" segment of the student card (docs/spec/04-teacher-students.md S6, §3.11 –
-// §3.13, §5.2). No React, no RN imports — unit-tested in tests/teacher-card.test.ts.
+// §3.13, §5.2; 95-sync-teacher-students §2.9). No React, no RN imports — unit-tested in tests/teacher-card.test.ts.
 import type { LessonBankTopic, LessonBoardItem, LessonItemResult, LessonPlanStatus, TeacherStudentLesson } from '@/api/types';
 import { LIMITS } from '@/api/types/limits';
 import type { PickerTopic } from '@/components/lesson-number-picker/logic';
 
 export type LessonItem = TeacherStudentLesson['items'][number];
+
+// ───────────────────────────── past lessons ─────────────────────────────
+
+/** `past` — over (twenty minutes after its end, or finished early): hidden under «Прошедшие занятия (N)». */
+export type LessonGroup = 'current' | 'past';
+
+export function lessonGroup(lesson: Pick<TeacherStudentLesson, 'status'>): LessonGroup {
+  return lesson.status === 'FINISHED' ? 'past' : 'current';
+}
+
+export type LessonRow =
+  | { kind: 'lesson'; key: string; lesson: TeacherStudentLesson }
+  | { kind: 'pastToggle'; key: 'past'; count: number; open: boolean };
+
+/**
+ * The rows of the segment: what is planned, going or has no time, then the fold, then — once it is opened — what is over.
+ * The groups are those each lesson was first seen in (`useStableGroups`): one that ends while the teacher looks at it
+ * stays where it is.
+ */
+export function buildLessonRows(groups: ReadonlyMap<LessonGroup, readonly TeacherStudentLesson[]>, pastOpen: boolean): LessonRow[] {
+  const row = (lesson: TeacherStudentLesson): LessonRow => ({ kind: 'lesson', key: lesson.id, lesson });
+  const past = groups.get('past') ?? [];
+  const rows = (groups.get('current') ?? []).map(row);
+  if (past.length > 0) rows.push({ kind: 'pastToggle', key: 'past', count: past.length, open: pastOpen });
+  return pastOpen ? [...rows, ...past.map(row)] : rows;
+}
+
+// ───────────────────────────── the set ─────────────────────────────
 
 export type LessonParts = { main: LessonItem[]; extra: LessonItem[] };
 

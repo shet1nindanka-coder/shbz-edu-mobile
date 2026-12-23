@@ -1,7 +1,7 @@
 // Pure rules of the staff «Расписание» (site `app/(dashboard)/teacher/schedule/page.tsx`,
 // `components/deadlines-calendar.tsx`, `components/schedule-lesson-list.tsx`; docs/spec/92, 93-sync-lessons
 // §2.8): the month grid with lesson marks, «Ближайшие занятия» grouped by day, what a lesson row says and
-// offers. Days and times are DEVICE-zone. No React — unit-tested in tests/planner-schedule.test.ts.
+// offers (95-sync-lessons §2.8). Days and times are DEVICE-zone. No React — unit-tested in tests/planner-schedule.test.ts.
 import type { ScheduleLessonDto } from '@/api/types';
 import { isOwnScheduleLesson } from '@/domain/open-lesson';
 import { buildMonthWeeks, dayKeyOf, nearestDayKey, withoutSelectedDay } from '@/domain/schedule-view';
@@ -52,32 +52,47 @@ export type StaffDayCell = {
   ownLesson: boolean;
 };
 
-/** The weeks of a month, Monday first, `null` where the site draws no day of a neighbouring month. */
-export function buildStaffWeeks(
-  month: ScheduleMonth,
+/** What the grid marks on a day: how many lessons, and whether the viewer leads one of them. */
+export type StaffDayMark = { lessons: number; ownLesson: boolean };
+
+/** The marks of a teacher's month: his calendar holds the lessons themselves. */
+export function staffDayMarks(
   byDay: ReadonlyMap<string, readonly Pick<ScheduleLessonDto, 'enrolled' | 'canOpenBoard'>[]>,
-  todayKey: string,
   role: StaffRole,
-): (StaffDayCell | null)[][] {
+): Map<string, StaffDayMark> {
+  return new Map(
+    [...byDay].map(([key, lessons]) => [key, { lessons: lessons.length, ownLesson: lessons.some((lesson) => isOwnScheduleLesson(lesson, role)) }] as const),
+  );
+}
+
+/** The marks of the developer's month: the server answers numbers per day; he has no lessons of his own. */
+export function platformDayMarks(counts: Readonly<Record<string, number>>): Map<string, StaffDayMark> {
+  return new Map(Object.entries(counts).map(([key, lessons]) => [key, { lessons, ownLesson: false }] as const));
+}
+
+/** The weeks of a month, Monday first, `null` where the site draws no day of a neighbouring month. */
+export function buildStaffWeeks(month: ScheduleMonth, marks: ReadonlyMap<string, StaffDayMark>, todayKey: string): (StaffDayCell | null)[][] {
   return buildMonthWeeks(month.year, month.monthIndex).map((week) =>
     week.map((day) => {
       if (day === null) return null;
       const key = dayKeyOf(month.year, month.monthIndex, day);
-      const lessons = byDay.get(key) ?? [];
-      return {
-        key,
-        day,
-        isToday: key === todayKey,
-        lessons: lessons.length,
-        ownLesson: lessons.some((lesson) => isOwnScheduleLesson(lesson, role)),
-      };
+      const mark = marks.get(key);
+      return { key, day, isToday: key === todayKey, lessons: mark?.lessons ?? 0, ownLesson: mark?.ownLesson ?? false };
     }),
   );
 }
 
-/** The nearest day with a lesson, not before today — the «Ближайшее — …» jump of an empty day. */
-export function nearestLessonDay(byDay: ReadonlyMap<string, unknown>, todayKey: string): string | null {
-  return nearestDayKey(byDay.keys(), todayKey);
+/** `2026-11` — the month in the query of the developer's calendar. */
+export function monthKeyOf(month: ScheduleMonth): string {
+  return dayKeyOf(month.year, month.monthIndex, 1).slice(0, 7);
+}
+
+/**
+ * The nearest day with a lesson, not before today — the «Ближайшее — …» jump of an empty day. The developer's month holds
+ * numbers of ONE month only, so the day of his first upcoming lesson counts too.
+ */
+export function nearestLessonDay(days: Iterable<string>, todayKey: string, firstUpcoming: string | null = null): string | null {
+  return nearestDayKey([...days, ...(firstUpcoming ? [firstUpcoming] : [])], todayKey);
 }
 
 /** «Сегодня» / «Завтра» for the two nearest days, else null (the caller names the weekday). */
@@ -114,13 +129,13 @@ export function upcomingLessons<T extends Pick<ScheduleLessonDto, 'status' | 'st
 
 // ───────────────────────────── a lesson row ─────────────────────────────
 
-/** Keys of `dict.schedule.card` a row can carry as its one label. */
+/** Keys of `dict.schedule.card` a lesson can be told by. */
 export type StaffBadgeKey = 'statusActive' | 'statusFinished' | 'ownBadge' | 'privateBadge';
 
 /**
- * The one label on the right of a row (design: at most one element there). The site shows the status and
- * the teacher's state side by side; here the status wins, then «Вы ведёте», then «Не для записи» — only for
- * a lesson nobody can sign up for and nobody takes part in (a lesson with students names them instead).
+ * The one state a lesson is told by — spoken with every row. The site shows the status and the teacher's state side by
+ * side; here the status wins, then «Вы ведёте», then «Не для записи» — only for a lesson nobody can sign up for and
+ * nobody takes part in (a lesson with students names them instead).
  */
 export function staffBadge(
   lesson: Pick<ScheduleLessonDto, 'status' | 'isOpen' | 'enrolled' | 'canOpenBoard' | 'studentNames'>,
@@ -132,9 +147,18 @@ export function staffBadge(
   return !lesson.isOpen && lesson.studentNames.length === 0 ? 'privateBadge' : null;
 }
 
-/** The site paints the running status and «Вы ведёте» green. */
-export function isGreenStaffBadge(key: StaffBadgeKey): boolean {
-  return key === 'statusActive' || key === 'ownBadge';
+/**
+ * The state a ROW draws, at the head of its caption: `staffBadge` without what the row shows already. «Прошло» is the
+ * muted row itself — a grey label on every past lesson took a third of a phone's row; an individual lesson in a
+ * teacher's calendar is his by nature, so «Вы ведёте» is said of open lessons only.
+ */
+export function staffRowState(
+  lesson: Pick<ScheduleLessonDto, 'status' | 'isOpen' | 'enrolled' | 'canOpenBoard' | 'studentNames'>,
+  role: StaffRole,
+): StaffBadgeKey | null {
+  const badge = staffBadge(lesson, role);
+  if (badge === 'statusFinished') return null;
+  return badge === 'ownBadge' && !lesson.isOpen ? null : badge;
 }
 
 export type StaffMetaTexts = {
@@ -196,17 +220,21 @@ export function staffSeatsShort(lesson: Pick<ScheduleLessonDto, 'isOpen' | 'capa
   return lesson.capacity === null ? String(lesson.taken) : format(template, { taken: lesson.taken, capacity: lesson.capacity });
 }
 
-/** What the row's sheet offers: lead (claim / join), give up, open the board. */
-export type StaffAction = 'lead' | 'join' | 'release' | 'openBoard';
+/** What the row's sheet offers: lead (claim / join), open the board, its PDF after the lesson, give up. */
+export type StaffAction = 'lead' | 'join' | 'openBoard' | 'boardPdf' | 'release';
 
-/** The site's buttons: only a TEACHER takes or gives up a lead; the board opens for its leaders and the developer. */
-export function staffActions(lesson: Pick<ScheduleLessonDto, 'lead' | 'canOpenBoard'>, role: StaffRole): StaffAction[] {
+/**
+ * The site's buttons: only a TEACHER takes or gives up a lead; the board opens for its leaders and the developer, its PDF
+ * for the same people while it is kept. Giving up comes last (owner 22.12.2026).
+ */
+export function staffActions(lesson: Pick<ScheduleLessonDto, 'lead' | 'canOpenBoard' | 'boardPdfUntil'>, role: StaffRole): StaffAction[] {
   const actions: StaffAction[] = [];
   if (role === 'TEACHER') {
     if (lesson.lead === 'claim') actions.push('lead');
     if (lesson.lead === 'join') actions.push('join');
-    if (lesson.lead === 'release') actions.push('release');
   }
   if (lesson.canOpenBoard) actions.push('openBoard');
+  if (lesson.boardPdfUntil) actions.push('boardPdf');
+  if (role === 'TEACHER' && lesson.lead === 'release') actions.push('release');
   return actions;
 }

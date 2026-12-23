@@ -337,11 +337,14 @@ describe("studentWork.joinLesson", () => {
   it("stamps the first join, marks the student present and tells the teacher's board — once", async () => {
     const mock = await signedIn("kirill@example.com");
     const events = recordEvents(mock);
+    const requestedAt = mock.ctx.q.participantOf(LIVE, "usr_kirill")?.updatedAt;
     mock.clock.advance(90_000);
 
     assert.deepEqual(await mock.api.studentWork.joinLesson(LIVE), { joinedAt: iso(90_000) });
     const participant = mock.ctx.q.participantOf(LIVE, "usr_kirill");
     assert.deepEqual([participant?.joinedAt, participant?.attendance], [iso(90_000), "PRESENT"]);
+    // `updatedAt` is the time of the AI selection request: being at the lesson does not move it (96 R12).
+    assert.equal(participant?.updatedAt, requestedAt);
     assert.deepEqual(events, [{ kind: "lesson-activity", lessonId: LIVE, teacherId: "usr_anna", studentId: "usr_kirill" }]);
 
     // Later calls return the stored value and publish nothing.
@@ -602,6 +605,37 @@ describe("studentWork.submitLessonItem", () => {
     // Boundary: three photos of exactly 15 MiB in total are accepted.
     const ok = await submit([photo("1.jpg", 5 * MIB), photo("2.jpg", 5 * MIB), photo("3.png", 5 * MIB)]);
     assert.equal(ok.submission.status, "PENDING");
+  });
+
+  it("a bad file refuses the whole hand-in and is named: without the missing page the solution would be incomplete", async () => {
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+    const bytes: Record<string, Uint8Array> = { "file:///cache/1.jpg": jpeg, "file:///cache/2.jpg": new TextEncoder().encode("0123456789") };
+    const mock = await dashaInLesson({ readUploadBytes: async (uri) => bytes[uri] ?? null });
+    const files = mock.store.files.count();
+    const refused = await rejects(
+      mock.api.studentWork.submitLessonItem(SOON, dashaItem("401"), [photo("1.jpg", jpeg.byteLength), photo("2.jpg", 10)]),
+      "uploadRejected",
+      400,
+    );
+    assert.deepEqual([refused.params, refused.message.includes("«2.jpg»")], [{ name: "2.jpg" }, true]);
+    assert.equal(mock.store.files.count(), files);
+    assert.equal(mock.store.submissions.by("itemId", dashaItem("401")).length, 0);
+  });
+
+  it("a hand-in without the AI is passed for the tab: `passed` and `checkSkipped` in the lesson and in the poll", async () => {
+    const mock = await dashaInLesson();
+    mock.api.controls.exhaust("api:lesson-checks:student-day", "usr_dasha");
+    const refusals = () => mock.store.auditLogs.filter((row) => row.action === "ai.refused").length;
+    const before = refusals();
+    await mock.api.studentWork.submitLessonItem(SOON, dashaItem("401"), [photo()]);
+    const lesson = (await mock.api.studentWork.getLiveLesson()).active;
+    const state = await mock.api.studentWork.getLiveLessonState(SOON);
+    for (const items of [lesson?.items ?? [], state.items]) {
+      const item = items.find((entry) => entry.id === dashaItem("401"));
+      assert.deepEqual([item?.passed, item?.closed, item?.canSubmit, item?.submission?.checkSkipped, item?.submission?.verdict], [true, false, true, true, "UNCERTAIN"]);
+    }
+    // A personal share that is over is no news for the developer.
+    assert.equal(refusals(), before);
   });
 
   it("answers 404 itemNotFound for a missing item, another student's item and an item of another lesson", async () => {

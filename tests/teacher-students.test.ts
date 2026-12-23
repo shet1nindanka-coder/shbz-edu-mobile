@@ -8,13 +8,16 @@ import { describe, it } from "node:test";
 
 import { ApiError, errorText } from "../src/api/errors";
 import { validatePasswordStrength } from "../src/domain/password-policy";
+import { getDictionary } from "../src/i18n/get-dictionary";
 import { generatePasswordFromName } from "../src/domain/password-generate";
 import {
   canSubmitPassword,
   canSubmitStudentForm,
+  canSubmitTeacherStudentForm,
   passwordFeedback,
   shouldSuggestPassword,
 } from "../src/screens/teacher/students/account-form";
+import { deletionLines } from "../src/screens/teacher/students/deletion-lines";
 import {
   buildCredentialLines,
   credentialLineText,
@@ -37,6 +40,21 @@ describe("password line under the field", () => {
     assert.deepEqual(passwordFeedback(`a1${"x".repeat(255)}`), { kind: "problem", problem: "tooLong" });
   });
 
+  it("refuses a password made from the name when it knows whose password it is (95 §2.10 item 3)", () => {
+    const owner = { name: "Мария Смирнова" };
+    for (const password of ["Smirnova-472", "smirnova2010", "Мария2010"]) {
+      assert.deepEqual(passwordFeedback(password, owner), { kind: "problem", problem: "common" }, password);
+      assert.equal(canSubmitPassword(password, owner), false);
+      assert.deepEqual(passwordFeedback(password), { kind: "ok" }, `${password} without an owner`);
+    }
+    assert.deepEqual(passwordFeedback("Smirnova-beku4725", owner), { kind: "ok" });
+    // The login is as well known as the surname, where the form has one.
+    assert.deepEqual(passwordFeedback("Sokol-2026", { ...owner, login: "sokol@example.com" }), { kind: "problem", problem: "common" });
+    assert.deepEqual(passwordFeedback("Sokol-2026", owner), { kind: "ok" });
+    // Before the name is typed there is nobody to compare with.
+    assert.deepEqual(passwordFeedback("Smirnova-472", { name: "" }), { kind: "ok" });
+  });
+
   it("accepts a password with letters and digits, Cyrillic included", () => {
     assert.deepEqual(passwordFeedback("Smirnova-beku4725"), { kind: "ok" });
     assert.deepEqual(passwordFeedback("Маша2010школа"), { kind: "ok" });
@@ -55,6 +73,16 @@ describe("add-student form", () => {
     assert.equal(canSubmitStudentForm({ ...filled, login: " \t" }), false);
     assert.equal(canSubmitStudentForm({ ...filled, password: "" }), false);
     assert.equal(canSubmitStudentForm({ ...filled, password: "12345678" }), false);
+  });
+
+  it("may not be sent with a password made from the name or the login", () => {
+    assert.equal(canSubmitStudentForm({ ...filled, login: "sokol@example.com", password: "Sokol-2026" }), false);
+    assert.equal(canSubmitStudentForm({ ...filled, name: "Мария Смирнова", password: "Smirnova-472" }), false);
+    const form = { firstName: "Мария", lastName: "Смирнова", login: "smirnova.mariya", password: "Smirnova-472" };
+    assert.equal(canSubmitTeacherStudentForm(form), false);
+    assert.equal(canSubmitTeacherStudentForm({ ...form, password: "Smirnova-beku4725" }), true);
+    // An empty one is suggested on sending.
+    assert.equal(canSubmitTeacherStudentForm({ ...form, password: "" }), true);
   });
 
   it("does not validate the login as an e-mail", () => {
@@ -103,6 +131,24 @@ describe("credentials message", () => {
 
   it("copies a single line as the bare value", () => {
     assert.equal(lines[2]?.value, "Smirnova-beku4725");
+  });
+});
+
+describe("deleting a student", () => {
+  const texts = getDictionary("ru").students.studentsManager;
+
+  it("says what goes and what stays, in the site's order", () => {
+    assert.deepEqual(deletionLines({ homeworks: 10, photos: 27, upcomingLessons: 5, heldLessons: 3 }, texts), [
+      "ДЗ: 10 — сотрутся",
+      "Фото решений: 27 — сотрутся",
+      "Предстоящие индивидуальные занятия: 5 — исчезнут из расписания",
+      "Прошедшие занятия: 3 — останутся, часы учителей не изменятся",
+    ]);
+  });
+
+  it("does not say a zero; a new account has no lines", () => {
+    assert.deepEqual(deletionLines({ homeworks: 0, photos: 0, upcomingLessons: 1, heldLessons: 0 }, texts), ["Предстоящие индивидуальные занятия: 1 — исчезнут из расписания"]);
+    assert.deepEqual(deletionLines({ homeworks: 0, photos: 0, upcomingLessons: 0, heldLessons: 0 }, texts), []);
   });
 });
 

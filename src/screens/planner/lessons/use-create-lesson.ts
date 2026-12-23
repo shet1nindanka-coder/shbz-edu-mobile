@@ -22,8 +22,7 @@ export function useCreateLesson() {
   return useMutation({
     mutationFn: (input: CreateLessonInput) => api.planner.createLesson(input),
     onSuccess: (created) => {
-      // The new lesson also appears on the student card ("Lessons" tab, "already used in a lesson" marks)
-      // and on the group page (lessons block, attendance table once it has started).
+      // The new lesson also appears on the student card ("Lessons" tab, "already used in a lesson" marks).
       invalidateAroundLesson(queryClient);
       void queryClient.invalidateQueries({ queryKey: qk('planner', 'getLessonNewForm') });
       if (stillHere()) navigation.replace({ screen: 'planner.lessonBoard', lessonId: created.lessonId });

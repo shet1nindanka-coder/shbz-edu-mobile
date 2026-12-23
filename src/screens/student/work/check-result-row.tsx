@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import type { SolutionVerdict, StudentCheckResultDto } from '@/api/types';
+import { MathInlineText } from '@/components/math';
 import { shortenRecognizedAnswer } from '@/domain/latex-inline';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, type ColorToken } from '@/theme';
@@ -25,7 +26,7 @@ export type CheckResultRowProps = {
  * One verdict of a finished check (docs/spec/03-student-homework-lesson.md §1 H2.b "DONE with results"):
  * the number and the verdict as a glyph — a check, a red cross, a question mark (the words are the row's
  * accessible name) — then what the check has to say: the recognised answer (shortened; a tap shows it in
- * full) and its comment. A wrong solution gets the way to the number's card; an unclear one says in two
+ * full) and its comment, both with the AI's formulas drawn. A wrong solution gets the way to the number's card; an unclear one says in two
  * words that the teacher will look.
  */
 export function CheckResultRow({ result, onRedo, divider = true }: CheckResultRowProps) {
@@ -71,22 +72,14 @@ export function CheckResultRow({ result, onRedo, divider = true }: CheckResultRo
             scaleTo={1}
             style={styles.answer}
           >
-            <Text variant="small" color="textMuted">
-              {format(t.answer, { answer: expanded ? answer : (short ?? answer) })}
-            </Text>
+            <MathInlineText value={format(t.answer, { answer: expanded ? answer : (short ?? answer) })} variant="small" color="textMuted" />
           </PressableScale>
         ) : (
-          <Text variant="small" color="textMuted">
-            {format(t.answer, { answer })}
-          </Text>
+          <MathInlineText value={format(t.answer, { answer })} variant="small" color="textMuted" />
         )
       ) : null}
 
-      {result.comment ? (
-        <Text variant="small" color="textMuted">
-          {result.comment}
-        </Text>
-      ) : null}
+      {result.comment ? <MathInlineText value={result.comment} variant="small" color="textMuted" /> : null}
 
       {result.verdict === 'INCORRECT' ? (
         <View style={styles.redo}>

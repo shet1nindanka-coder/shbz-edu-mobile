@@ -16,11 +16,11 @@ import { ShellAppBar, useStreakToday, useStudentStreak } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { ListCard, ListRow, LoadingState, Notice, Panel, Panels, Screen, TextButton } from '@/ui';
+import { ListCard, ListRow, LoadingState, Notice, Panel, Panels, Screen, Text, TextButton } from '@/ui';
 
-import { selectUpcoming, toDeadlineItems, type DeadlineItem } from './study/deadline-model';
+import { moreHomeworks, selectUpcoming, toDeadlineItems, type DeadlineItem } from './study/deadline-model';
 import { ProgressCard } from './study/progress-card';
-import { RefreshError } from './study/refresh-error';
+import { RefreshError, staleDataFailure } from './study/refresh-error';
 import { countUpcomingOpenLessons, splitStudentSchedule } from './study/schedule-model';
 import { ScheduleNextUp } from './study/schedule-next-up';
 import { StarterCard } from './study/starter-card';
@@ -33,7 +33,8 @@ const TICK_MS = 20_000;
  * `student.home` — «Обзор» (93-sync-student S1; layout: docs/design/glass-over-paper.md, the text diet of §1a).
  * From the top: the next lesson (the one after it within a week under a hairline); then either «С чего
  * начать» for a newcomer — no homework, no marks, no streak — or the nearest homeworks as rows (a title, the
- * deadline, «1/3»), the week and «Мой прогресс» by topic.
+ * deadline, «1/3»; what is to be handed in next stands first, the overdue ones last), «Все ДЗ» with the number of
+ * overdue ones when not every homework fits, the week and «Мой прогресс» by topic.
  *
  * Reads the light deadline list, the shell's streak query, the shared schedule cache and the progress topics.
  * Freshness (00 §2.3): the realtime bridge invalidates them on the student's own events, they are refetched
@@ -72,7 +73,8 @@ export function StudentHomeScreen() {
     ? correctedNow(schedule.data.serverNow, schedule.dataUpdatedAt, deviceNow)
     : correctedNow(deadlines.data?.serverNow, deadlines.dataUpdatedAt, deviceNow);
   const items = useMemo(() => (deadlines.data ? toDeadlineItems(deadlines.data.items, locale) : null), [deadlines.data, locale]);
-  const upcoming = items ? selectUpcoming(items) : null;
+  const upcoming = items ? selectUpcoming(items, now) : null;
+  const more = items ? moreHomeworks(items, now) : null;
   const lessons = useMemo(() => schedule.data?.lessons ?? [], [schedule.data]);
   const own = useMemo(() => splitStudentSchedule(lessons).own, [lessons]);
 
@@ -131,11 +133,12 @@ export function StudentHomeScreen() {
           <ListRow
             key={item.id}
             title={item.label}
+            titleLines={3}
             subtitle={caption.text}
             // Overdue is red; a day or less left is the owner's warning yellow (94 R25).
             subtitleTone={caption.attention ? 'attention' : caption.urgent ? 'warning' : 'muted'}
             meta={figure}
-            divider={index < upcoming.length - 1}
+            divider={more !== null || index < upcoming.length - 1}
             inset={inset}
             onPress={() => openHomework(item)}
             accessibilityLabel={label}
@@ -144,6 +147,25 @@ export function StudentHomeScreen() {
         );
       })
     );
+  const overdueText = more && more.overdue > 0 ? format(dict.student.upcoming.overdueCount, { n: more.overdue }) : null;
+  const allHomeworks = (inset?: number) =>
+    more ? (
+      <ListRow
+        title={dict.student.upcoming.all}
+        right={
+          overdueText ? (
+            <Text variant="small" color="redText" numberOfLines={1}>
+              {overdueText}
+            </Text>
+          ) : undefined
+        }
+        divider={false}
+        inset={inset}
+        onPress={() => navigation.open({ screen: 'student.homeworks' })}
+        accessibilityLabel={[dict.student.upcoming.all, overdueText].filter(Boolean).join('. ')}
+        testID="home-upcoming-all"
+      />
+    ) : null;
 
   const streakFailure = isLoadFailed(streak) ? (
     <Notice
@@ -168,7 +190,8 @@ export function StudentHomeScreen() {
       testID="home-progress-error"
     />
   ) : null;
-  const refreshError = deadlines.isError && deadlines.data ? <RefreshError error={deadlines.error} testID="home-refresh-error" /> : null;
+  const refreshFailure = staleDataFailure([deadlines]);
+  const refreshError = refreshFailure ? <RefreshError error={refreshFailure.error} testID="home-refresh-error" /> : null;
 
   if (isLoadFailed(deadlines) && !deadlines.data) {
     return (
@@ -214,7 +237,10 @@ export function StudentHomeScreen() {
           <Panels>
             <Panel refreshing={refreshing} onRefresh={refresh} contentStyle={styles.panel} testID="home-left-panel">
               {nextUp}
-              <View testID="home-upcoming">{homeworkRows(0)}</View>
+              <View testID="home-upcoming">
+                {homeworkRows(0)}
+                {allHomeworks(0)}
+              </View>
             </Panel>
             <Panel contentStyle={styles.panel} testID="home-right-panel">
               {weekCard}
@@ -234,7 +260,10 @@ export function StudentHomeScreen() {
         starterCard
       ) : (
         <>
-          <ListCard testID="home-upcoming">{homeworkRows()}</ListCard>
+          <ListCard testID="home-upcoming">
+            {homeworkRows()}
+            {allHomeworks()}
+          </ListCard>
           {weekCard}
           {progressCard}
         </>

@@ -6,7 +6,8 @@ import { errorText } from '@/api';
 import type { TeacherHomeworkAssignment, TeacherHomeworkCheck } from '@/api/types';
 import { HIGHLIGHT_FLASH_MS } from '@/api/types/limits';
 import { DisclosureRow } from '@/components/disclosure-row';
-import { LoadFailure, loadFailureOf } from '@/components/load-failure';
+import { useListPageStyle } from '@/components/list-page';
+import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { ProgressHistorySheet } from '@/components/progress-history';
 import { useRetryWait } from '@/components/retry-wait';
 import { useStableGroups } from '@/components/stable-list';
@@ -27,7 +28,7 @@ import { CardScreen, type CardChrome } from './card-screen';
 import { HomeworkFact } from './homework-fact';
 import { ReviewAssignmentCard } from './review-assignment-card';
 import { ReviewAssignmentPanel } from './review-assignment-panel';
-import { buildReviewRows, hasDiagnostics, reviewAssignmentGroup, reviewRowIndex, stableCompletedIds, type ReviewRow } from './review-logic';
+import { buildReviewRows, hasDiagnostics, reviewAssignmentGroup, reviewOrder, reviewRowIndex, type ReviewOrder, type ReviewRow } from './review-logic';
 import { ReviewNumbersSheet } from './review-numbers-sheet';
 import { galleryPhotos } from './review-photo-gallery';
 import { reviewSummary } from './review-summary';
@@ -74,6 +75,7 @@ type NumbersTarget = { assignmentId: string; numberId: string | null; viaAll: bo
  */
 export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer }: ReviewTabProps) {
   const styles = useStyles();
+  const listStyle = useListPageStyle();
   const theme = useTheme();
   const navigation = useAppNavigation();
   const { dict, m, locale, zone } = useI18n();
@@ -122,17 +124,15 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   }
 
   // Order and grouping follow the server's answer (attention sort, completed under the disclosure); the
-  // colours of writes still in flight do not move a card, and a homework keeps the group it had when first
-  // seen (a «done» one stays among the current ones until the teacher leaves, 93 §2.8.3). The memory lives for
-  // a visit of the card (93 §3.7.1): pull-to-refresh and the file viewer keep it.
+  // colours of writes still in flight do not move a card, and a homework keeps the group AND the place it had when
+  // first seen (a «done» one stays where it stood until the teacher leaves, 93 §2.8.3, 95 §2.7). The memory lives
+  // for a visit of the card (93 §3.7.1): pull-to-refresh and the file viewer keep it.
   const groups = useStableGroups(data?.assignments ?? NO_ASSIGNMENTS, assignmentKey, reviewAssignmentGroup, `${studentId}|${visit}`);
-  const completedKey = [...stableCompletedIds(groups)].join(' ');
-  const completedIds = useMemo(() => new Set(completedKey ? completedKey.split(' ') : []), [completedKey]);
-  const completedOpen = completedToggled ?? (focus !== null && completedIds.has(focus.id));
-  const rows = useMemo(
-    () => (assignments ? buildReviewRows(assignments, completedIds, completedOpen) : NO_ROWS),
-    [assignments, completedIds, completedOpen],
-  );
+  // The groups are a new map at every render, the order seldom changes: its ids are the key of the memo.
+  const orderKey = JSON.stringify(reviewOrder(groups));
+  const order = useMemo(() => JSON.parse(orderKey) as ReviewOrder, [orderKey]);
+  const completedOpen = completedToggled ?? (focus !== null && order.done.includes(focus.id));
+  const rows = useMemo(() => (assignments ? buildReviewRows(assignments, order, completedOpen) : NO_ROWS), [assignments, order, completedOpen]);
 
   useEffect(() => {
     const pending = timers.current;
@@ -185,14 +185,15 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   const shownNumbers = useLatched(numbersFor);
   const numbersAssignment = shownNumbers ? (assignments?.find((assignment) => assignment.id === shownNumbers.assignmentId) ?? null) : null;
 
-  const hasNotices = notice !== null || (homeworks.isError && data !== undefined) || (data !== undefined && !data.assignmentsEnabled);
+  const refreshFailure = data ? refreshFailureOf(homeworks) : null;
+  const hasNotices = notice !== null || refreshFailure !== null || (data !== undefined && !data.assignmentsEnabled);
   const notices = (
     <>
       {notice ? (
         <Notice tone={notice.tone} text={notice.text} onDismiss={() => setNotice(null)} dismissLabel={m.common.actions.close} testID="review-notice" />
       ) : null}
-      {/* Cached homework stays on screen when a refresh fails (offline): say so instead of replacing it. */}
-      {homeworks.isError && data ? <Notice tone="error" text={errorText(homeworks.error, m.common.errors.generic)} testID="review-refresh-error" /> : null}
+      {/* Cached homework stays on screen when a refresh fails: say so instead of replacing it (not a lost connection). */}
+      {refreshFailure ? <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="review-refresh-error" /> : null}
       {data && !data.assignmentsEnabled ? <Notice tone="warning" text={t.dbOutdated} testID="review-db-outdated" /> : null}
     </>
   );
@@ -278,7 +279,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
         // No banner — no header: an empty one would still add its padding above the first card.
         ListHeaderComponent={hasNotices ? <View style={styles.header}>{notices}</View> : null}
         ListEmptyComponent={placeholder}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={listStyle}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         refreshControl={
@@ -400,7 +401,6 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
 }
 
 const useStyles = makeStyles((t) => ({
-  listContent: { paddingHorizontal: t.space.gutter, paddingBottom: t.space.pageBottom },
   header: { gap: t.space.md, paddingBottom: t.space.md },
   item: { paddingBottom: t.space.block },
   completed: { paddingHorizontal: t.space.xxs, paddingBottom: t.space.sm },

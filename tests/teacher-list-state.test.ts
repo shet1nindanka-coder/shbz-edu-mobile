@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 
 import { STUDENT_LIST_MAX, STUDENT_LIST_STEP } from "../src/domain/student-list";
 import { getDictionary } from "../src/i18n/get-dictionary";
+import { listPageOf, rememberAnswer, type ListPageQuery } from "../src/screens/teacher/students/list-page";
 import {
   INITIAL_STUDENT_LIST,
   studentChips,
@@ -100,5 +101,41 @@ describe("student list: the sheet, the chips and the texts", () => {
     assert.equal(studentFoundLabel(INITIAL_STUDENT_LIST, 12, t), null);
     assert.ok(studentFoundLabel({ ...INITIAL_STUDENT_LIST, q: "и" }, 12, t)?.includes("12"));
     assert.equal(studentFoundLabel({ ...INITIAL_STUDENT_LIST, q: "и" }, null, t), null);
+  });
+});
+
+describe("a list in portions", () => {
+  type Page = { students: string[] };
+  const first: Page = { students: ["a"] };
+  const more: Page = { students: ["a", "b"] };
+  const query = (patch: Partial<ListPageQuery<Page>>): ListPageQuery<Page> => ({ data: undefined, isPlaceholderData: false, isError: false, error: null, fetchStatus: "idle", ...patch });
+
+  it("a larger portion of the same question only spins its button", () => {
+    const answered = rememberAnswer({ question: "q", data: undefined }, query({ data: first }), "q");
+    assert.deepEqual(answered, { question: "q", data: first });
+    const growing = listPageOf(answered, query({ data: first, isPlaceholderData: true, fetchStatus: "fetching" }), "q");
+    assert.deepEqual(growing, { page: first, question: "q", switching: false, growing: true, growFailure: null });
+    const grown = query({ data: more });
+    assert.deepEqual(listPageOf(rememberAnswer(answered, grown, "q"), grown, "q"), { page: more, question: "q", switching: false, growing: false, growFailure: null });
+  });
+
+  it("a new question dims the rows of the previous one and keeps their key until it is answered", () => {
+    const answered = { question: "q", data: first };
+    const waiting = query({ data: first, isPlaceholderData: true, fetchStatus: "fetching" });
+    assert.equal(rememberAnswer(answered, waiting, "other"), answered);
+    assert.deepEqual(listPageOf(answered, waiting, "other"), { page: first, question: "q", switching: true, growing: false, growFailure: null });
+    // It failed: the rows of another question are not an answer to it.
+    assert.equal(listPageOf(answered, query({ isError: true, error: "x" }), "other").page, undefined);
+  });
+
+  it("a portion that did not arrive leaves the rows and says why", () => {
+    const answered = { question: "q", data: first };
+    const failed = listPageOf(answered, query({ isError: true, error: "boom" }), "q");
+    assert.deepEqual(failed, { page: first, question: "q", switching: false, growing: false, growFailure: { error: "boom" } });
+    // Offline the request is parked, not failed: the button must not spin until the connection is back.
+    const parked = listPageOf(answered, query({ data: first, isPlaceholderData: true, fetchStatus: "paused" }), "q");
+    assert.deepEqual([parked.growing, parked.growFailure], [false, { error: null }]);
+    // A failed refresh of shown rows is another thing (`refreshFailureOf`), not a portion.
+    assert.equal(listPageOf(answered, query({ data: first, isError: true, error: "boom" }), "q").growFailure, null);
   });
 });

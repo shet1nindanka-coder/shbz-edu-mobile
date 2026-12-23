@@ -1,11 +1,12 @@
-// Settings tab of the developer panel as data (docs/spec/07-developer-content.md §4.5): the five groups, the
-// 25 fields with the site's ranges, and the draft ⇄ `SiteSettings` conversion. Pure — covered by
-// tests/developer-panel-settings.test.ts.
+// Settings tab of the developer panel as data (docs/spec/07-developer-content.md §4.5, 95-sync-developer C5,
+// §3.6.3): the nine groups, the 29 fields with the site's ranges, and the draft ⇄ `SiteSettings` conversion.
+// Pure — covered by tests/developer-panel-settings.test.ts.
 //
 // The site silently resets a blank number to the env default and clamps an out-of-range one; 07 §7 item 11
 // asks the app to validate the ranges on the phone instead, so an invalid field blocks the save here.
 import type { ReasoningEffort, SiteSettings } from '@/api/types';
 import { REASONING_EFFORTS } from '@/api/types';
+import { LESSON_CALLS_MODES, parseIdList } from '@/domain/lesson-call';
 import type { Dictionary } from '@/lib/i18n/dictionary';
 
 type SettingsTexts = Dictionary['planner']['devPanel']['settings'];
@@ -15,7 +16,8 @@ type SettingsText = { [K in keyof SettingsTexts]: SettingsTexts[K] extends strin
 type KeysOfType<T> = { [K in keyof SiteSettings]: SiteSettings[K] extends T ? K : never }[keyof SiteSettings];
 export type BoolSettingKey = KeysOfType<boolean>;
 export type NumberSettingKey = KeysOfType<number>;
-export type TextSettingKey = Exclude<KeysOfType<string>, 'aiReasoningEffort' | 'aiCheckReasoningEffort' | 'lessonCallsMode'>;
+export type EffortSettingKey = 'aiReasoningEffort' | 'aiCheckReasoningEffort';
+export type TextSettingKey = Exclude<KeysOfType<string>, EffortSettingKey | 'lessonCallsMode' | 'lessonCallTeacherIds'>;
 
 export type SwitchFieldSpec = {
   kind: 'bool';
@@ -37,10 +39,23 @@ export type NumberFieldSpec = {
   step: number;
 };
 export type TextFieldSpec = { kind: 'text'; key: TextSettingKey; label: SettingsText; hint: SettingsText; maxLength: number };
-export type EffortFieldSpec = { kind: 'effort'; key: 'aiReasoningEffort'; label: SettingsText; hint: SettingsText };
-export type SettingFieldSpec = SwitchFieldSpec | NumberFieldSpec | TextFieldSpec | EffortFieldSpec;
+export type EffortFieldSpec = { kind: 'effort'; key: EffortSettingKey; label: SettingsText; hint: SettingsText };
+/** Where the lesson calls are on: nowhere, at the picked teachers, everywhere. */
+export type CallsModeFieldSpec = { kind: 'callsMode'; key: 'lessonCallsMode'; label: SettingsText; hint: SettingsText };
+/** The picked teachers of the mode «selected»; drawn only in it, kept in every mode. */
+export type CallTeachersFieldSpec = { kind: 'callTeachers'; key: 'lessonCallTeacherIds'; label: SettingsText; hint: SettingsText };
+export type SettingFieldSpec = SwitchFieldSpec | NumberFieldSpec | TextFieldSpec | EffortFieldSpec | CallsModeFieldSpec | CallTeachersFieldSpec;
 
-export type SettingsGroupKey = 'general' | 'homeworkCheck' | 'lessonPlan' | 'classwork' | 'homeworkPlan' | 'files' | 'login';
+export type SettingsGroupKey =
+  | 'general'
+  | 'checks'
+  | 'homeworkCheck'
+  | 'lessonPlan'
+  | 'classwork'
+  | 'homeworkPlan'
+  | 'calls'
+  | 'files'
+  | 'login';
 export type SettingsGroup = { key: SettingsGroupKey; fields: readonly SettingFieldSpec[] };
 
 const int = (key: NumberSettingKey, label: SettingsText, hint: SettingsText, min: number, max: number): NumberFieldSpec => ({
@@ -53,9 +68,7 @@ const int = (key: NumberSettingKey, label: SettingsText, hint: SettingsText, min
   step: 1,
 });
 
-// SYNC-TODO(developer): the group of the solution checks (model, effort) and of the video calls (95-sync-developer §3.6.3); until
-// then the four new values travel through the draft as they are.
-/** Groups and fields exactly as on the site's form (07 §4.5 table). */
+/** Groups and fields exactly as on the site's form (07 §4.5 table, 95-sync-developer C5). */
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   {
     key: 'general',
@@ -67,12 +80,19 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
     ],
   },
   {
+    key: 'checks',
+    fields: [
+      { kind: 'text', key: 'aiCheckModel', label: 'checkModel', hint: 'checkModelHint', maxLength: 100 },
+      { kind: 'effort', key: 'aiCheckReasoningEffort', label: 'checkEffort', hint: 'effortHint' },
+    ],
+  },
+  {
     key: 'homeworkCheck',
     fields: [
       { kind: 'float', key: 'aiMinConfidence', label: 'minConfidence', hint: 'minConfidenceHint', min: 0, max: 1, step: 0.05 },
       int('aiDailyLimit', 'dailyLimit', 'dailyLimitHint', 1, 100_000),
       int('aiPerStudentHourlyLimit', 'hourlyLimit', 'hourlyLimitHint', 1, 1000),
-      int('aiCheckConcurrency', 'checkConcurrency', 'checkConcurrencyHint', 1, 8),
+      int('aiCheckConcurrency', 'checkConcurrency', 'checkConcurrencyHint', 1, 16),
     ],
   },
   {
@@ -104,6 +124,13 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
     ],
   },
   {
+    key: 'calls',
+    fields: [
+      { kind: 'callsMode', key: 'lessonCallsMode', label: 'callsMode', hint: 'callsModeHint' },
+      { kind: 'callTeachers', key: 'lessonCallTeacherIds', label: 'callsTeachers', hint: 'callsTeachersHint' },
+    ],
+  },
+  {
     key: 'files',
     fields: [
       int('photoRetentionDays', 'retention', 'retentionHint', 0, 3650),
@@ -122,6 +149,32 @@ const NUMBER_FIELDS = ALL_FIELDS.filter((field): field is NumberFieldSpec => fie
 
 /** What the form holds: numbers as typed text (a field may be blank while it is edited). */
 export type SettingsDraft = { [K in keyof SiteSettings]: SiteSettings[K] extends number ? string : SiteSettings[K] };
+
+/** Whether a field is on screen now: the list of teachers belongs to the mode «selected» alone. */
+export function isFieldShown(field: SettingFieldSpec, draft: SettingsDraft): boolean {
+  return field.kind !== 'callTeachers' || draft.lessonCallsMode === 'selected';
+}
+
+// ───────────────────────────── teachers with calls ─────────────────────────────
+
+type Teacher = { id: string; name: string };
+
+/** The picked teachers that still exist, in the order of the list; an id of a deleted teacher is not counted. */
+export function pickedCallTeachers<T extends Teacher>(value: string, teachers: readonly T[]): T[] {
+  const picked = new Set(parseIdList(value));
+  return teachers.filter((teacher) => picked.has(teacher.id));
+}
+
+/** The stored value («id1,id2») after one teacher was ticked or unticked. */
+export function toggleCallTeacher(value: string, id: string): string {
+  const ids = parseIdList(value);
+  return (ids.includes(id) ? ids.filter((picked) => picked !== id) : [...ids, id]).join(',');
+}
+
+/** The same set of teachers, whatever the order they were ticked in. */
+function sameTeachers(left: string, right: string): boolean {
+  return parseIdList(left).sort().join(',') === parseIdList(right).sort().join(',');
+}
 
 export function toDraft(settings: SiteSettings): SettingsDraft {
   const draft: Record<string, unknown> = { ...settings };
@@ -159,7 +212,8 @@ export function draftToSettings(draft: SettingsDraft): SiteSettings | null {
     if (value === null) return null;
     settings[field.key] = value;
   }
-  if (normalizeEffort(draft.aiReasoningEffort) === null) return null;
+  if (normalizeEffort(draft.aiReasoningEffort) === null || normalizeEffort(draft.aiCheckReasoningEffort) === null) return null;
+  if (!LESSON_CALLS_MODES.includes(draft.lessonCallsMode)) return null;
   return settings as unknown as SiteSettings;
 }
 
@@ -170,6 +224,7 @@ export function isDraftDirty(draft: SettingsDraft, settings: SiteSettings): bool
       const value = parseNumberInput(draft[field.key], field);
       return value === null || value !== settings[field.key];
     }
+    if (field.kind === 'callTeachers') return !sameTeachers(draft[field.key], settings[field.key]);
     return draft[field.key] !== settings[field.key];
   });
 }

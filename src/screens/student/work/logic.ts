@@ -18,6 +18,8 @@ import type {
   StudentCheckDto,
   StudentCheckResultDto,
 } from '@/api/types';
+import { sortHomeworksForStudent } from '@/domain/homework-attention';
+import { openLessonWork } from '@/domain/lesson-live';
 
 // ───────────────────────────── homework list (H1) ─────────────────────────────
 
@@ -26,14 +28,19 @@ export function isHomeworkCompleted(homework: { totalNumbers: number; solvedCoun
   return homework.totalNumbers > 0 && homework.solvedCount === homework.totalNumbers;
 }
 
-/** Active first (server order kept), completed ones go to the archive. */
-export function splitHomeworks<T extends { totalNumbers: number; solvedCount: number }>(
+/**
+ * What is still to do and what is closed. The active ones stand in the student's order — the nearest deadline ahead
+ * first, the overdue ones last (95-sync-student §2.1; the server's order starts with the oldest overdue one, as staff
+ * need it); the closed ones keep the server's order.
+ */
+export function splitHomeworks<T extends { totalNumbers: number; solvedCount: number; deadlineAt: string | null }>(
   assignments: readonly T[],
+  nowMs: number,
 ): { active: T[]; archived: T[] } {
   const active: T[] = [];
   const archived: T[] = [];
   for (const assignment of assignments) (isHomeworkCompleted(assignment) ? archived : active).push(assignment);
-  return { active, archived };
+  return { active: sortHomeworksForStudent(active, nowMs), archived };
 }
 
 // ───────────────────────────── AI check (H2.b) ─────────────────────────────
@@ -137,9 +144,12 @@ export type LessonParts = {
   main: LessonItemDto[];
   extra: LessonItemDto[];
   closedMain: number;
-  /** Main items still open — the count of the "N more" hint on the locked extra part. */
+  /** Main items not passed yet — the count of the "N more" hint on the locked extra part. */
   remainingMain: number;
-  /** `isExtraPartUnlocked`: no main items, or every main item is closed. */
+  /**
+   * `isExtraPartUnlocked`: every main item is passed (or there is none). Passed is closed, or handed in without an AI
+   * check: the student did all that depended on him (95-sync-student §2.3). The server says it per item.
+   */
   extraUnlocked: boolean;
 };
 
@@ -148,7 +158,8 @@ export function lessonParts(items: readonly LessonItemDto[]): LessonParts {
   const main = sorted.filter((item) => !item.isExtra);
   const extra = sorted.filter((item) => item.isExtra);
   const closedMain = main.filter((item) => item.closed).length;
-  return { main, extra, closedMain, remainingMain: main.length - closedMain, extraUnlocked: closedMain === main.length };
+  const remainingMain = main.filter((item) => !item.passed).length;
+  return { main, extra, closedMain, remainingMain, extraUnlocked: remainingMain === 0 };
 }
 
 export type LessonItemChip =
@@ -162,6 +173,17 @@ export function lessonItemChip(item: Pick<LessonItemDto, 'result' | 'submission'
   const submission = item.submission;
   if (submission && submission.status === 'DONE' && submission.verdict) return { kind: 'verdict', verdict: submission.verdict };
   return null;
+}
+
+/**
+ * What the check said about the latest hand-in, or null. «Проверит учитель…» of a hand-in the site could not judge is
+ * said only until the teacher has answered: under his «Принято» it would send the student to him once more.
+ */
+export function lessonRemark(item: Pick<LessonItemDto, 'result' | 'submission'>): string | null {
+  const submission = item.submission;
+  if (!submission || submission.status !== 'DONE') return null;
+  if (submission.verdict === 'UNCERTAIN' && item.result !== null) return null;
+  return submission.comment;
 }
 
 /**
@@ -183,13 +205,48 @@ export function visibleLessonItems(parts: LessonParts): LessonItemDto[] {
   return parts.extraUnlocked ? [...parts.main, ...parts.extra] : parts.main;
 }
 
+export type LessonPlanGroup = {
+  /** Null when the group goes on with the topic of the one before it (the extra part of the same topic). */
+  topicTitle: string | null;
+  items: [LessonItemDto, ...LessonItemDto[]];
+};
+
+/** The plan of the lesson by topic, in the lesson's order: neighbours of one topic and one part share a group. */
+export function planGroups(items: readonly LessonItemDto[]): LessonPlanGroup[] {
+  const groups: LessonPlanGroup[] = [];
+  let previous: LessonItemDto | null = null;
+  for (const item of items) {
+    const last = groups[groups.length - 1];
+    if (last && previous && previous.topicId === item.topicId && previous.isExtra === item.isExtra) last.items.push(item);
+    else groups.push({ topicTitle: previous?.topicId === item.topicId ? null : item.topicTitle, items: [item] });
+    previous = item;
+  }
+  return groups;
+}
+
+/** The items that wait for the STUDENT (site `openLessonWork`): not handed in, or «не решил» and not handed in again. */
+function waitingForStudent(items: readonly LessonItemDto[]): LessonItemDto[] {
+  const states = items.map((item) => ({
+    item,
+    isExtra: item.isExtra,
+    result: item.result,
+    latestVerdict: item.submission?.status === 'DONE' ? item.submission.verdict : null,
+    checkSkipped: item.submission?.checkSkipped === true,
+    // A failed check is the student's move again: nothing of it is with the teacher.
+    submissionStatus: item.submission && item.submission.status !== 'FAILED' ? item.submission.status : null,
+  }));
+  return openLessonWork(states).map((state) => state.item);
+}
+
 /**
- * The item whose card is shown: the picked one while it is still visible, else the first that can be
- * submitted now, else the first that is not closed, else the first.
+ * The item whose card is shown: the picked one while it is still visible, else the first that waits for the student —
+ * a number handed in without a check may be handed in again, but there is nothing to do there — else the first that can
+ * be submitted now, else the first that is not closed, else the first.
  */
 export function pickLessonItemId(items: readonly LessonItemDto[], pickedId: string | null): string | null {
   if (pickedId && items.some((item) => item.id === pickedId)) return pickedId;
-  return (items.find((item) => item.canSubmit) ?? items.find((item) => !item.closed) ?? items[0])?.id ?? null;
+  const open = waitingForStudent(items).find((item) => item.canSubmit);
+  return (open ?? items.find((item) => item.canSubmit) ?? items.find((item) => !item.closed) ?? items[0])?.id ?? null;
 }
 
 export function hasRunningSubmission(items: readonly Pick<LessonItemDto, 'submission'>[]): boolean {
@@ -204,6 +261,7 @@ function sameSubmission(left: LessonSubmissionDto | null, right: LessonSubmissio
     left.verdict === right.verdict &&
     left.comment === right.comment &&
     left.errorCode === right.errorCode &&
+    left.checkSkipped === right.checkSkipped &&
     left.checkedAt === right.checkedAt
   );
 }
@@ -242,17 +300,19 @@ export function applyLessonState(
       // A result the teacher set meanwhile still comes through, and closes the item with it.
       const resultMoved = found.result !== item.result;
       const closed = resultMoved ? found.closed : item.closed;
-      fresh = { ...found, submission: item.submission, closed, canSubmit: closed ? false : item.canSubmit };
+      const passed = resultMoved ? found.passed : item.passed;
+      fresh = { ...found, submission: item.submission, closed, passed, canSubmit: closed ? false : item.canSubmit };
     }
     const same =
       fresh.result === item.result &&
       fresh.closed === item.closed &&
       fresh.canSubmit === item.canSubmit &&
+      fresh.passed === item.passed &&
       sameSubmission(fresh.submission, item.submission);
     if (same) return item;
     changed = true;
     if (fresh.result !== item.result) resultChanged = true;
-    return { ...item, result: fresh.result, submission: fresh.submission, closed: fresh.closed, canSubmit: fresh.canSubmit };
+    return { ...item, result: fresh.result, submission: fresh.submission, closed: fresh.closed, canSubmit: fresh.canSubmit, passed: fresh.passed };
   });
   if (!changed) return { next: lesson, changed: false, resultChanged: false };
   return { next: { ...lesson, active: { ...lesson.active, items } }, changed, resultChanged };
@@ -278,7 +338,11 @@ export function trackLessonOutcomes(
   return { running: next, finished };
 }
 
-/** A submission was accepted for checking: the item shows "checking" and cannot be submitted again. */
+/**
+ * A submission was accepted: the item shows it and cannot be submitted again for now. One accepted without an AI check
+ * is finished already — what follows from it (`canSubmit`, `passed`, the lock of the extra part) is the server's to say
+ * (`getLiveLessonState`).
+ */
 export function applySubmission(lesson: GetLessonResponse, submission: LessonSubmissionDto): GetLessonResponse {
   if (!lesson.active) return lesson;
   const items = lesson.active.items.map((item) =>
@@ -349,7 +413,7 @@ export function collapseGallery<T extends { photos: readonly unknown[] }>(batche
   return shown;
 }
 
-/** Free slots of a batch: `max − attached − being uploaded`, never negative. */
-export function freePhotoSlots(max: number, attached: number, uploading = 0): number {
-  return Math.max(0, max - attached - uploading);
+/** Free slots of a batch: `max − attached − being uploaded or not sent`, never negative. */
+export function freePhotoSlots(max: number, attached: number, pending = 0): number {
+  return Math.max(0, max - attached - pending);
 }

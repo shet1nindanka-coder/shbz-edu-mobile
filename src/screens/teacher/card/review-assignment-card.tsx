@@ -5,7 +5,8 @@ import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { Badge, Card, CardPressArea, ProgressBar, Text } from '@/ui';
 
-import { HomeworkActions, HomeworkAiEditStatus, HomeworkDeadline, HomeworkStats } from './homework-head';
+import { unbrokenFacts } from '../facts-line';
+import { HomeworkActions, HomeworkAiEditStatus, HomeworkDeadline } from './homework-head';
 import { ReviewHomework, type ReviewHomeworkProps } from './review-homework';
 import { reviewSummary } from './review-summary';
 import { useHomeworkAiEdit } from './use-homework-ai-edit';
@@ -16,7 +17,6 @@ export type ReviewAssignmentCardProps = ReviewHomeworkProps & {
   expanded: boolean;
   /** The card a history link led to: ringed for a moment after the list scrolled to it. */
   highlighted: boolean;
-  now: number;
   /** `aiEnabled && homeworkPlanEnabled` — «Изменить с ИИ» is offered (to the issuer). */
   aiEditAvailable: boolean;
   onToggle: () => void;
@@ -28,7 +28,7 @@ export type ReviewAssignmentCardProps = ReviewHomeworkProps & {
 /**
  * One homework in the review list of a phone (the site's card head, owner decision 02.12.2026): the label
  * «ДЗ N · Тема» with the topics and the issue date, the deadline with the countdown, the status boxes
- * (solved of all, red, unmarked), the actions «PDF ▾» · «Изменить с ИИ» · «⋯» and the progress bar. The
+ * (solved of all, red, unmarked), the actions «Изменить с ИИ» · «⋯» and the progress bar. The
  * state of the last AI edit is shown folded or not — its poll must not stop when the card is folded. A tap on
  * the head unfolds the review itself (`ReviewHomework`).
  */
@@ -36,6 +36,7 @@ export function ReviewAssignmentCard({ assignment, expanded, highlighted, now, a
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const summary = reviewSummary(assignment, now, locale, dict, m, zone);
+  const meta = unbrokenFacts(summary.meta);
   const aiEdit = useHomeworkAiEdit(assignment.id, assignment.aiEdit);
   const pdf = useHomeworkPdf(assignment.id, summary.title, onOpenViewer);
 
@@ -45,7 +46,7 @@ export function ReviewAssignmentCard({ assignment, expanded, highlighted, now, a
           they are what tells several homeworks of the same topic apart. */}
       <CardPressArea
         accessibilityLabel={format(expanded ? m.teacher.card.collapse : m.teacher.card.expand, { title: summary.title })}
-        accessibilityParts={[summary.meta, summary.caption, summary.waitingLabel, summary.completed ? dict.students.review.completed : '']}
+        accessibilityParts={[meta, summary.caption, summary.waitingLabel, summary.completed ? dict.students.review.completed : '']}
         expanded={expanded}
         onPress={onToggle}
         testID={`review-assignment-toggle-${assignment.id}`}
@@ -58,17 +59,17 @@ export function ReviewAssignmentCard({ assignment, expanded, highlighted, now, a
           {/* A homework that became done while the tab is open stays here until the teacher leaves (93 §2.8.3). */}
           {summary.completed ? <Badge label={dict.students.review.completed} tone="GREEN" /> : null}
         </View>
-        {summary.meta ? (
-          <Text variant="small" color="textMuted" numberOfLines={2}>
-            {summary.meta}
+        {meta ? (
+          <Text variant="small" color="textMuted">
+            {meta}
           </Text>
         ) : null}
         <HomeworkDeadline summary={summary} testID={`review-deadline-${assignment.id}`} />
       </CardPressArea>
-      <HomeworkStats stats={summary.stats} testID={`review-stats-${assignment.id}`} />
       <HomeworkActions
         assignmentId={assignment.id}
         label={summary.title}
+        stats={summary.stats}
         canCancel={assignment.canCancel}
         aiEditAvailable={aiEditAvailable}
         aiEdit={aiEdit}
@@ -79,7 +80,7 @@ export function ReviewAssignmentCard({ assignment, expanded, highlighted, now, a
       <HomeworkAiEditStatus aiEdit={aiEdit} testID={`review-ai-edit-status-${assignment.id}`} />
       {expanded ? (
         <View style={styles.body}>
-          <ReviewHomework assignment={assignment} {...review} />
+          <ReviewHomework assignment={assignment} now={now} {...review} />
         </View>
       ) : null}
     </Card>

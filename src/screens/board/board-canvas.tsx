@@ -1,6 +1,6 @@
 // The drawing surface of the lesson whiteboard (93-sync-whiteboard §3.8.4): a white sheet with the 32-unit
 // grid, pictures and texts as views in the world layer, strokes as memoised SVG paths, the live layer (the
-// others' strokes being written, the own stroke, the marquee) and the overlay (selection frame, laser
+// others' strokes being written, the own stroke, the marquee with what it takes, the frame of «Сдать») and the overlay (selection frame, laser
 // trails, cursors). Each layer listens to the store that moves it — the view (pan / zoom, one render per
 // frame), the engine's live version, the presence overlay — so a moving pen never re-renders the strokes.
 // [DEVIATION] The view moves through React state coalesced to one frame (not a Reanimated delta transform):
@@ -8,7 +8,7 @@
 // vectors are always crisp at the current zoom.
 import { useQuery } from '@tanstack/react-query';
 import { Image } from 'expo-image';
-import { memo, useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { memo, useMemo, useSyncExternalStore } from 'react';
 import { StyleSheet, Text as RNText, View, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Svg, { Defs, G, Line, Path, Pattern, Rect } from 'react-native-svg';
@@ -36,12 +36,15 @@ import {
   BOARD_CURSOR_IDLE_OPACITY,
   BOARD_CURSOR_PATH,
   BOARD_GRID_LINE,
+  BOARD_HIT_FILL,
   BOARD_LASER_OPACITY,
   BOARD_LASER_WIDTH,
   BOARD_ON_COLOR,
   BOARD_SELECT,
   BOARD_SELECT_FILL,
   BOARD_SHEET,
+  BOARD_SUBMIT,
+  BOARD_SUBMIT_FILL,
 } from './board-palette';
 import { CURSOR_IDLE_MS, type BoardPresence } from './board-presence';
 import type { BoardViewStore, BoardViewState } from './board-view';
@@ -201,34 +204,33 @@ function StrokesLayer({ store, strokes }: { store: BoardViewStore; strokes: read
   );
 }
 
-/* ───────────── live: the others' drafts, the own stroke, the marquee ───────────── */
+/* ───────────── live: the others' drafts, the own stroke, the marquee, the frame of «Сдать» ───────────── */
 
-function LiveLayer({ store, engine, page }: { store: BoardViewStore; engine: BoardEngine; page: number }) {
+type BoundsOf = (item: WhiteboardItem) => Box;
+
+function LiveLayer({ store, engine, page, boundsOf }: { store: BoardViewStore; engine: BoardEngine; page: number; boundsOf: BoundsOf }) {
   const { view } = useViewState(store);
-  useSyncExternalStore(engine.subscribeLive, engine.getLiveVersion, engine.getLiveVersion);
-  const drafts: ReactNode[] = [];
-  engine.remoteLive.forEach((entry, id) => {
-    if (entry.page !== page || entry.shown < 2) return;
-    drafts.push(
-      <Path
-        key={id}
-        d={strokePath(entry.points.slice(0, entry.shown))}
-        fill="none"
-        stroke={entry.color}
-        strokeWidth={entry.width}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeOpacity={entry.tool === 'highlighter' ? WHITEBOARD_HIGHLIGHTER_OPACITY : 1}
-      />,
-    );
-  });
-  const own = engine.ownStroke;
-  const marquee = engine.marquee;
+  const live = useSyncExternalStore(engine.subscribeLive, engine.getLive, engine.getLive);
+  const drafts = live.drafts.filter((draft) => draft.page === page && draft.points.length >= 2);
+  const { ownStroke: own, marquee } = live;
+  const submit = live.submitFrame?.page === page ? live.submitFrame.box : null;
   const inv = 1 / view.scale;
+  const hits = live.hits.map((item) => ({ id: item.id, box: boundsOf(item) }));
   return (
     <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} pointerEvents="none">
       <G transform={worldTransform(view)}>
-        {drafts}
+        {drafts.map((draft) => (
+          <Path
+            key={draft.id}
+            d={strokePath(draft.points)}
+            fill="none"
+            stroke={draft.color}
+            strokeWidth={draft.width}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeOpacity={draft.tool === 'highlighter' ? WHITEBOARD_HIGHLIGHTER_OPACITY : 1}
+          />
+        ))}
         {own && own.points.length >= 2 ? (
           <Path
             d={own.straight ? straightPath(own.points, own.arrow, own.width) : strokePath(own.points)}
@@ -240,6 +242,19 @@ function LiveLayer({ store, engine, page }: { store: BoardViewStore; engine: Boa
             strokeOpacity={own.tool === 'highlighter' ? WHITEBOARD_HIGHLIGHTER_OPACITY : 1}
           />
         ) : null}
+        {hits.map(({ id, box }) => (
+          <Rect
+            key={id}
+            x={box.minX}
+            y={box.minY}
+            width={box.maxX - box.minX}
+            height={box.maxY - box.minY}
+            rx={4 * inv}
+            fill={BOARD_HIT_FILL}
+            stroke={BOARD_SELECT}
+            strokeWidth={2 * inv}
+          />
+        ))}
         {marquee ? (
           <Rect
             x={marquee.minX}
@@ -250,6 +265,19 @@ function LiveLayer({ store, engine, page }: { store: BoardViewStore; engine: Boa
             stroke={BOARD_SELECT}
             strokeWidth={1.5 * inv}
             strokeDasharray={[4 * inv, 3 * inv]}
+          />
+        ) : null}
+        {submit ? (
+          <Rect
+            x={submit.minX}
+            y={submit.minY}
+            width={submit.maxX - submit.minX}
+            height={submit.maxY - submit.minY}
+            rx={6 * inv}
+            fill={BOARD_SUBMIT_FILL}
+            stroke={BOARD_SUBMIT}
+            strokeWidth={2 * inv}
+            strokeDasharray={[6 * inv, 4 * inv]}
           />
         ) : null}
       </G>
@@ -284,36 +312,30 @@ function OverlayLayer({
   selection: { box: Box; handle: boolean } | null;
 }) {
   const { view } = useViewState(store);
-  useSyncExternalStore(presence.subscribeOverlay, presence.getOverlayVersion, presence.getOverlayVersion);
-  const now = presence.overlayAt;
-  const trails: ReactNode[] = [];
-  presence.trails.forEach((trail) => {
-    if (trail.page !== page || trail.points.length === 0) return;
-    const points = trail.points.map((point) => ({ x: view.x + point.x * view.scale, y: view.y + point.y * view.scale, brk: point.brk }));
-    trails.push(
-      <Path
-        key={trail.key}
-        d={laserTrailPath(points)}
-        fill="none"
-        stroke={trail.color}
-        strokeWidth={BOARD_LASER_WIDTH}
-        strokeOpacity={BOARD_LASER_OPACITY}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />,
-    );
-  });
-  const cursors = [...presence.cursors.values()].filter((cursor) => cursor.page === page);
+  const overlay = useSyncExternalStore(presence.subscribeOverlay, presence.getOverlay, presence.getOverlay);
+  const trails = overlay.trails.filter((trail) => trail.page === page && trail.points.length > 0);
+  const cursors = overlay.cursors.filter((cursor) => cursor.page === page);
   return (
     <>
       <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} pointerEvents="none">
         {selection ? <SelectionFrame view={view} box={selection.box} handle={selection.handle} /> : null}
-        {trails}
+        {trails.map((trail) => (
+          <Path
+            key={trail.key}
+            d={laserTrailPath(trail.points.map((point) => ({ x: view.x + point.x * view.scale, y: view.y + point.y * view.scale, brk: point.brk })))}
+            fill="none"
+            stroke={trail.color}
+            strokeWidth={BOARD_LASER_WIDTH}
+            strokeOpacity={BOARD_LASER_OPACITY}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ))}
       </Svg>
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         {cursors.map((cursor) => {
           const color = presenceColor(cursor.userId);
-          const idle = now - cursor.lastAt > CURSOR_IDLE_MS;
+          const idle = overlay.at - cursor.lastAt > CURSOR_IDLE_MS;
           return (
             <View
               key={cursor.clientId}
@@ -350,10 +372,12 @@ export type BoardCanvasProps = {
   selection: { box: Box; handle: boolean } | null;
   gesture: GestureProp;
   onMeasureText: (id: string, w: number, h: number) => void;
+  /** An item's real box: texts are measured on screen. */
+  boundsOf: BoundsOf;
   accessibilityLabel: string;
 };
 
-export function BoardCanvas({ engine, presence, viewStore, lessonId, page, items, grid, selection, gesture, onMeasureText, accessibilityLabel }: BoardCanvasProps) {
+export function BoardCanvas({ engine, presence, viewStore, lessonId, page, items, grid, selection, gesture, onMeasureText, boundsOf, accessibilityLabel }: BoardCanvasProps) {
   const gridId = `wbgrid-${lessonId.replace(/[^A-Za-z0-9_-]/g, '')}`;
   const onLayout = (event: LayoutChangeEvent) => viewStore.setSize(event.nativeEvent.layout.width, event.nativeEvent.layout.height);
   return (
@@ -362,7 +386,7 @@ export function BoardCanvas({ engine, presence, viewStore, lessonId, page, items
         {grid ? <GridLayer store={viewStore} id={gridId} /> : null}
         <WorldViews store={viewStore} lessonId={lessonId} items={items} localUris={engine.localImageUris} onMeasure={onMeasureText} />
         <StrokesLayer store={viewStore} strokes={items.strokes} />
-        <LiveLayer store={viewStore} engine={engine} page={page} />
+        <LiveLayer store={viewStore} engine={engine} page={page} boundsOf={boundsOf} />
         <OverlayLayer store={viewStore} presence={presence} page={page} selection={selection} />
       </View>
     </GestureDetector>

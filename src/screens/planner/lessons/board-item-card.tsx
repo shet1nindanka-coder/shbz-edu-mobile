@@ -23,6 +23,8 @@ export type BoardItemCardProps = {
   onRemove: () => void;
   onHistory: () => void;
   onOpenPhoto: (index: number) => void;
+  /** Opens «Решение» of the latest submission (a finished or a failed check). */
+  onReview: () => void;
 };
 
 /**
@@ -33,7 +35,7 @@ export type BoardItemCardProps = {
  * of the number is spelled out only when it is «не решено». The result buttons stay under the card,
  * always in the same place.
  */
-export function BoardItemCard({ item, busy, error, spentMinutes, now, live, onRemove, onHistory, onOpenPhoto }: BoardItemCardProps) {
+export function BoardItemCard({ item, busy, error, spentMinutes, now, live, onRemove, onHistory, onOpenPhoto, onReview }: BoardItemCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -99,7 +101,9 @@ export function BoardItemCard({ item, busy, error, spentMinutes, now, live, onRe
           spentMinutes={spentMinutes}
           now={now}
           live={live}
+          unmarked={item.result === null}
           onOpenPhoto={onOpenPhoto}
+          onReview={item.submission.status === 'DONE' || item.submission.status === 'FAILED' ? onReview : undefined}
           numberLabel={numberSign}
           testID={`lesson-item-submission-${item.id}`}
         />

@@ -1,5 +1,6 @@
 // Pure rules of the student's homework and «Занятие» screens added at the 21.12.2026 sync (93-sync-student
 // §2.4, §2.5, §2.9; 94 R8). No React Native import: unit-tested (tests/student-work-sync.test.ts).
+import { hasErrorCode, isApiError } from '@/api/errors';
 import type { ActiveLessonDto, GetLessonResponse, StudentHomeworkNumberDto } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
 import { homeworkDaysLeft, type HomeworkDaysLeft } from '@/domain/homework-deadline';
@@ -129,4 +130,35 @@ export function lessonTimeFact(
   const endText = formatInZone(lesson.endsAt, 'time', locale, zone) ?? '';
   if (nowMs >= start && nowMs < end) return format(t.liveUntil, { time: endText });
   return format(t.timeRange, { start: formatInZone(lesson.startsAt, 'time', locale, zone) ?? '', end: endText });
+}
+
+/**
+ * What a refused «я в классе» means for `retryUntilDone` (95-sync-student §2.5 item 2): no answer, `429` and `5xx` —
+ * again, not sooner than the server asked for; any other refusal is final, and repeating it would change nothing.
+ */
+export function joinAnswer(failure: unknown): boolean | { waitMs: number } {
+  if (!isApiError(failure)) return false;
+  const passing = failure.status === 0 || failure.status === 429 || failure.status >= 500;
+  if (!passing) return true;
+  return failure.retryAfterSeconds ? { waitMs: failure.retryAfterSeconds * 1000 } : false;
+}
+
+/**
+ * Whether the same shots may be sent once more after a failed hand-in (95-sync-student §2.2 item 6): not when the lesson
+ * or the number is closed for them, the check is off, or the files themselves were refused.
+ */
+export function canSendAgain(failure: unknown): boolean {
+  return !hasErrorCode(
+    failure,
+    'lessonNotActive',
+    'lessonNotFound',
+    'alreadyAccepted',
+    'itemNotFound',
+    'extraPartLocked',
+    'checkDisabled',
+    'uploadUnsupportedType',
+    'uploadRejected',
+    'uploadBadName',
+    'uploadTooLarge',
+  );
 }

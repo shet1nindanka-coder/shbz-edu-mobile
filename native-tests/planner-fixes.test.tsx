@@ -7,40 +7,60 @@ import { pickLessonStartToday } from './support/planner';
 const ANNA = 'teacher@example.com';
 const DEV = 'dev@example.com';
 
-// SYNC-TODO(developer): the statistics are a placeholder until their third version is built (95-sync-developer §3.6.1);
-// these cases describe the second one and are rewritten with it.
-describe.skip('statistics: the period and the sort of a link', () => {
-  it('opens the 30 days with the teachers sorted by the linked column', async () => {
-    const app = await visit({ as: DEV, url: '/developer/panel/statistics?period=30d&sort=calls' });
-    expect(hasTestId(app, 'stats-pulse')).toBe(true);
+describe('statistics: the period and the sort of a link', () => {
+  it('opens the linked period with the teachers sorted by the linked column', async () => {
+    const app = await visit({ as: DEV, url: '/developer/panel/statistics?period=prev-week&sort=calls' });
     const text = visibleText(app);
-    expect(text).toContain('Последние 30 дней');
-    // The sort's column name stands next to the sort button.
+    expect(text).toContain('Прошлая неделя');
+    // The sort's column name stands on the sort button.
     expect(text).toContain('Звонков родителям');
   });
 
-  it('the period switch writes ?period=30d, the week drops it, and the picked sort goes along', async () => {
+  it('an old link («30 дней», the lessons sort) opens this month by homework', async () => {
+    const app = await visit({ as: DEV, url: '/developer/panel/statistics?period=30d&sort=lessons' });
+    const text = visibleText(app);
+    expect(text).toContain('Этот месяц');
+    expect(text).toContain('Выдано ДЗ');
+  });
+
+  it('a picked period is written into the address, this month drops it, and the picked sort goes along', async () => {
     const app = await visit({ as: DEV, url: '/developer/panel/statistics' });
-    expect(visibleText(app)).toContain('Неделя с');
     expect(await pressTestId(app, 'stats-sort-open')).toBe(true);
     expect(await pressTestId(app, 'stats-sort-calls')).toBe(true);
     expect(visibleText(app)).toContain('Звонков родителям');
 
-    expect(await tap(app, 'tab:30 дней')).toBe(true);
-    await wait(app, 2_000, 'statistics of 30 days');
-    expect(app.path()).toContain('period=30d');
+    expect(await tap(app, '#stats-period')).toBe(true);
+    expect(await tap(app, '#stats-period-prev-month')).toBe(true);
+    await wait(app, 2_000, 'statistics of the last month');
+    expect(app.path()).toContain('period=prev-month');
     expect(app.path()).toContain('sort=calls');
-    expect(visibleText(app)).toContain('Последние 30 дней');
+    expect(visibleText(app)).toContain('Прошлый месяц');
 
-    expect(await tap(app, 'tab:Эта неделя')).toBe(true);
-    await wait(app, 2_000, 'statistics of the week');
+    expect(await tap(app, '#stats-period')).toBe(true);
+    expect(await tap(app, '#stats-period-month')).toBe(true);
+    await wait(app, 2_000, 'statistics of this month');
     expect(app.path()).not.toContain('period=');
-    expect(visibleText(app)).toContain('Неделя с');
+    expect(app.path()).toContain('sort=calls');
+    expect(visibleText(app)).toContain('Этот месяц');
   });
 
-  it('a risk row opens the developer\'s student card', async () => {
+  it('own dates are two days of the same sheet and go into the address', async () => {
     const app = await visit({ as: DEV, url: '/developer/panel/statistics' });
-    expect(await pressTestId(app, 'stats-risk-usr_kirill')).toBe(true);
+    expect(await tap(app, '#stats-period')).toBe(true);
+    expect(hasTestId(app, 'stats-period-custom-fields')).toBe(false);
+    expect(await tap(app, '#stats-period-custom')).toBe(true);
+    expect(hasTestId(app, 'stats-period-from')).toBe(true);
+    expect(await tap(app, '#stats-period-apply')).toBe(true);
+    await wait(app, 2_000, 'statistics of the picked days');
+    expect(app.path()).toMatch(/period=custom&from=\d{4}-\d{2}-01&to=\d{4}-\d{2}-\d{2}/);
+    expect(visibleText(app)).toContain('Свои даты');
+  });
+
+  it("a student who needs attention: his way through the topics, then the developer's student card", async () => {
+    const app = await visit({ as: DEV, url: '/developer/panel/statistics' });
+    expect(await pressTestId(app, 'stats-student-usr_kirill')).toBe(true);
+    expect(hasTestId(app, 'stats-journey-body')).toBe(true);
+    expect(await pressTestId(app, 'stats-journey-card')).toBe(true);
     await wait(app, 1_000, 'student card');
     expect(app.path()).toBe('/developer/students/usr_kirill');
   });

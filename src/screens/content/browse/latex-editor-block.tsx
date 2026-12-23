@@ -6,9 +6,10 @@ import { errorText, isNotFoundError, qk, useApi } from '@/api';
 import { MathPreview } from '@/components/math';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
-import { makeStyles, useTheme } from '@/theme';
+import { makeStyles } from '@/theme';
 import { Button, Dialog, IconButton, Notice, TextArea } from '@/ui';
 
+import { BrokenFormulasNotice } from '../shared/broken-formulas-notice';
 import { canSaveLatexDraft, hasLatex } from '../shared/number-fill-status';
 
 /** What an unnamed empty field takes — a format name, the same in every language. */
@@ -24,6 +25,10 @@ export type LatexEditorBlockProps = {
   saved: string | null;
   /** The server accepted a save (the stored string) or a delete (`null`). */
   onChanged: (value: string | null) => void;
+  /** «Удалить …» was chosen in the «⋯» of the screen: this block asks and deletes. */
+  confirmDelete: boolean;
+  /** The question is answered — cancelled, deleted or failed. */
+  onDeleteSettled: () => void;
   /**
    * The block shares the screen with the other value's editor (tablet panels): its save is an ordinary
    * button then — a screen has one gradient action.
@@ -40,14 +45,15 @@ export type LatexEditorBlockProps = {
  * LaTeX editor of one value of a number (site: one panel of `TeacherSingleNumberCard`,
  * docs/spec/07-developer-content.md §1.4b, §4.9; text: docs/design/glass-over-paper.md §1a): a saved
  * value and a draft. «Сохранить» is offered when the draft is non-blank and differs from the saved
- * value; the trash mark only when a saved value exists; the «вернуть» mark only while the draft differs.
+ * value; the «вернуть» mark only while the draft differs. Deleting the saved value is asked for from the «⋯»
+ * of the screen; the dialog, the request and what came of it are here, next to the value. Under the preview of a
+ * SAVED value — the formulas in it that cannot be read (`BrokenFormulasNotice`).
  * Unlike the site's card the preview follows the DRAFT — the spec's phone mapping asks for it — and it
  * needs no caption: it is the rendered card right under the field.
  * Rendered inside a card (a `Panel` of the number screen): the block brings no surface of its own.
  */
-export function LatexEditorBlock({ kind, homeworkNumberId, number, saved, onChanged, secondary = false, named = false }: LatexEditorBlockProps) {
+export function LatexEditorBlock({ kind, homeworkNumberId, number, saved, onChanged, confirmDelete, onDeleteSettled, secondary = false, named = false }: LatexEditorBlockProps) {
   const styles = useStyles();
-  const theme = useTheme();
   const api = useApi();
   const queryClient = useQueryClient();
   const { dict, m } = useI18n();
@@ -59,7 +65,6 @@ export function LatexEditorBlock({ kind, homeworkNumberId, number, saved, onChan
         name: dict.topics.viewNumbers.condition,
         label: single.conditionLabel,
         save: manager.saveCondition,
-        remove: manager.deleteCondition,
         removeTitle: manager.deleteConditionTitle,
         removeDescription: manager.deleteConditionDescription,
         saveFailed: dict.topics.errors.conditionSave,
@@ -71,7 +76,6 @@ export function LatexEditorBlock({ kind, homeworkNumberId, number, saved, onChan
         name: dict.topics.viewNumbers.answer,
         label: single.answerLabel,
         save: manager.saveAnswer,
-        remove: manager.deleteAnswer,
         removeTitle: manager.deleteAnswerTitle,
         removeDescription: manager.deleteAnswerDescription,
         saveFailed: dict.topics.errors.answerSave,
@@ -90,7 +94,6 @@ export function LatexEditorBlock({ kind, homeworkNumberId, number, saved, onChan
   }
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [confirmOpen, setConfirmOpen] = useState(false);
   // Save and delete of one value share a bucket (60 / 60 s).
   const wait = useRetryWait();
   // `404 numberNotFound`: the number (or its topic) was deleted elsewhere. Re-read it, so the screen turns
@@ -124,20 +127,19 @@ export function LatexEditorBlock({ kind, homeworkNumberId, number, saved, onChan
       setSynced(null);
       setError(null);
       setSuccess(texts.removedNotice);
-      setConfirmOpen(false);
+      onDeleteSettled();
       onChanged(null);
     },
     onError: (failure) => {
       wait.note(failure);
       setSuccess(null);
-      setConfirmOpen(false);
+      onDeleteSettled();
       setError(errorText(failure, texts.removeFailed));
       refetchIfGone(failure);
     },
   });
 
   const busy = save.isPending || remove.isPending;
-  const hasSaved = hasLatex(saved);
   const dirty = draft.trim() !== (saved ?? '').trim();
   const canSave = canSaveLatexDraft(draft, saved) && !busy && !wait.waiting;
 
@@ -167,6 +169,7 @@ export function LatexEditorBlock({ kind, homeworkNumberId, number, saved, onChan
           <MathPreview value={draft} testID={`latex-${kind}-preview`} />
         </View>
       ) : null}
+      <BrokenFormulasNotice value={draft === saved ? saved : null} testID={`latex-${kind}-broken`} />
 
       {error ? <Notice tone="error" text={error} testID={`latex-${kind}-error`} /> : null}
       <RetryWaitLine seconds={wait.seconds} testID={`latex-${kind}-wait`} />
@@ -180,7 +183,7 @@ export function LatexEditorBlock({ kind, homeworkNumberId, number, saved, onChan
         />
       ) : null}
 
-      {/* One line: back to the saved text (only while the draft differs), save, delete. The marks are named for a screen reader. */}
+      {/* One line: back to the saved text (only while the draft differs) and save. */}
       <View style={styles.actions}>
         {dirty && !busy ? (
           <IconButton
@@ -203,31 +206,23 @@ export function LatexEditorBlock({ kind, homeworkNumberId, number, saved, onChan
           style={styles.grow}
           testID={`latex-${kind}-save`}
         />
-        {hasSaved ? (
-          <IconButton
-            icon="trash"
-            tint={theme.colors.dangerText}
-            accessibilityLabel={texts.remove}
-            disabled={busy || wait.waiting}
-            onPress={() => setConfirmOpen(true)}
-            testID={`latex-${kind}-delete`}
-          />
-        ) : null}
       </View>
 
       <Dialog
-        visible={confirmOpen}
+        visible={confirmDelete}
         title={format(texts.removeTitle, { number })}
         description={texts.removeDescription}
         confirmLabel={dict.topics.widgets.confirm.confirm}
         pendingLabel={dict.topics.widgets.confirm.pending}
         cancelLabel={dict.topics.widgets.confirm.cancel}
         pending={remove.isPending}
+        // Save and delete share a bucket: after a 429 the wait line under the field counts down.
+        confirmDisabled={wait.waiting || save.isPending}
         onConfirm={() => {
           setError(null);
           remove.mutate();
         }}
-        onCancel={() => setConfirmOpen(false)}
+        onCancel={onDeleteSettled}
         testID={`latex-${kind}-confirm`}
       />
     </View>

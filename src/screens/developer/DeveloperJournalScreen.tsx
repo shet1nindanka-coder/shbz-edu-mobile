@@ -6,9 +6,12 @@ import { Platform, RefreshControl, View } from 'react-native';
 import { errorText, qk, useApi } from '@/api';
 import type { JournalEntry, JournalExportFormat } from '@/api/types';
 import { ActionSheet } from '@/components/action-sheet';
-import { LoadFailure, isLoadFailed } from '@/components/load-failure';
+import { LIST_PAGE, ListPageHeader, useListPageStyle } from '@/components/list-page';
+import { ListToolbar } from '@/components/list-toolbar';
+import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
 import { ProgressHistorySheet } from '@/components/progress-history';
 import { JOURNAL_EXPORT_MAX_ROWS } from '@/domain/journal-export';
+import { JOURNAL_STEP } from '@/domain/journal-query';
 import { format, useI18n } from '@/i18n';
 import { useRefetchOnFocus } from '@/navigation';
 import type { ScreenParams } from '@/navigation';
@@ -21,7 +24,6 @@ import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, EmptyState, IconButton, LoadingState, Notice, Panel, Panels, Screen, SectionCaption, Text } from '@/ui';
 
 import { ListSlice } from './list-slice';
-import { ListToolbar } from '@/components/list-toolbar';
 import { JournalDetailBody } from './panel/journal-detail-body';
 import { JournalDetailSheet } from './panel/journal-detail-sheet';
 import { JournalEntryCard } from './panel/journal-entry-card';
@@ -61,7 +63,8 @@ type PageNotice = { tone: 'success' | 'error'; text: string };
  * «Кто: …» set from an entry, and the legacy category of an old link) — and the «Выгрузить» menu (CSV / JSON
  * with the page's filters) next to it. The feed is grouped by the user's days, a row is «кто → что» with its
  * time and section; no avatars. A row opens every field of the entry: a sheet on a phone, the panel next to
- * the feed on a tablet. «Показать ещё» by 50 up to 500.
+ * the feed on a tablet. «Показать ещё» by 50 up to 500. On a phone the feed is the page: the header scrolls away
+ * with it and the rows run under the dock.
  *
  * `outcome` / `days` (a `dev_errors` notification, 00 §3.3), `section` and `actor` (the statistics' links,
  * 94 §4.3) are the initial filter and stay editable. No realtime, no polling (07 §5).
@@ -123,6 +126,8 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
   );
 
   const { refreshing, refresh } = usePullRefresh([journal]);
+  const refreshFailure = refreshFailureOf(journal);
+  const listStyle = useListPageStyle();
 
   const exporter = useMutation({
     mutationFn: async (kind: JournalExportFormat) => {
@@ -213,6 +218,7 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
     />
   );
 
+  const appBar = <ShellAppBar title={screenTitle('developer.journal', m.shell.tabs)} titleNode={<SectionTitleSwitch active="developer.journal" />} />;
   const header = (
     <View style={[styles.header, theme.tablet ? styles.headerPanel : null]}>
       {feed ? (
@@ -233,14 +239,15 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
       ) : null}
       {toolbar}
       {/* Loaded rows stay on screen when a refresh fails (offline): say so instead of replacing them. */}
-      {journal.isError && feed ? (
-        <Notice tone="error" text={errorText(journal.error, m.developer.journal.refreshFailed)} testID="journal-refresh-error" />
+      {refreshFailure && feed ? (
+        <Notice tone="error" text={errorText(refreshFailure.error, m.developer.journal.refreshFailed)} testID="journal-refresh-error" />
       ) : null}
     </View>
   );
 
+  // The toolbar already counts the feed («За неделю 12»): how much of it is on screen is said only for one longer than a portion.
   const footer =
-    feed && entries.length > 0 ? (
+    feed && entries.length > 0 && feed.total > JOURNAL_STEP ? (
       <View style={[styles.footer, theme.tablet ? styles.footerPanel : null]}>
         <Text variant="small" color="textMuted" align="center" testID="journal-shown">
           {format(t.shownOf, { shown: entries.length, total: feed.total })}
@@ -311,10 +318,19 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
       }
       // The selected row and the dimming live outside the entries.
       extraData={[switching, shownEntry?.id, locale, zone]}
-      ListHeaderComponent={header}
+      ListHeaderComponent={
+        theme.tablet ? (
+          header
+        ) : (
+          <>
+            <ListPageHeader>{appBar}</ListPageHeader>
+            {header}
+          </>
+        )
+      }
       ListEmptyComponent={empty}
       ListFooterComponent={footer}
-      contentContainerStyle={theme.tablet ? styles.panelContent : styles.listContent}
+      contentContainerStyle={theme.tablet ? styles.panelContent : listStyle}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       // On web any scroll event counts as a drag and would blur the search field while it is typed in.
@@ -335,12 +351,9 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
   return (
     <Screen
       testID="developer-journal-screen"
-      header={<ShellAppBar title={screenTitle('developer.journal', m.shell.tabs)} titleNode={<SectionTitleSwitch active="developer.journal" />} />}
-      // The journal lives in the stack of the «дев-панель» tab: the dock owns the bottom inset.
-      bottomInset={false}
-      scroll={false}
-      padded={theme.tablet}
       maxWidth="full"
+      // A tablet: two panels down to the dock under a fixed header. A phone: the list is the page.
+      {...(theme.tablet ? { header: appBar, scroll: false, bottomInset: false } : LIST_PAGE)}
     >
       {theme.tablet ? (
         <Panels>
@@ -397,8 +410,6 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
 }
 
 const useStyles = makeStyles((t) => ({
-  // Phone: the list is the page.
-  listContent: { paddingHorizontal: t.space.gutter, paddingBottom: t.space.pageBottom },
   header: { gap: t.space.sm, paddingBottom: t.space.xs },
   headerPanel: { paddingHorizontal: t.space.card, paddingTop: t.space.card },
   day: { paddingTop: t.space.md, paddingBottom: t.space.sm },

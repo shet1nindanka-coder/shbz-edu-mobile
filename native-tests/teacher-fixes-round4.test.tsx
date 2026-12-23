@@ -272,6 +272,8 @@ describe('repeated buttons name their object (#338)', () => {
   // sheet a number row of the review opens.
   it('student card: «Открыть занятие», «Условие и ответ» and «История статуса» name their lesson / number', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/lessons' });
+    expect(await pressTestId(app, 'student-lessons-past')).toBe(true);
+    await app.settle();
     for (const id of ['les_budget', 'les_d2']) {
       expect(await pressTestId(app, `student-lesson-toggle-${id}`)).toBe(true);
       await app.settle();
@@ -301,7 +303,9 @@ describe('student card lessons: the result toggles name their number (#332, revi
   it('the group and every option carry «№ N»', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/lessons' });
     const isGroup = (node: HostNode) => typeof node.props.testID === 'string' && /^lesson-item-result-[^-]+$/.test(node.props.testID) && node.props.accessibilityLabel !== undefined;
-    // Unfold lessons until one shows its set.
+    // Results stand on what was held: the past lessons, then unfold them until one shows its set.
+    expect(await pressTestId(app, 'student-lessons-past')).toBe(true);
+    await app.settle();
     const toggles = [...new Set(all(rootOf(app), (node) => typeof node.props.testID === 'string' && node.props.testID.startsWith('student-lesson-toggle-')).map((node) => String(node.props.testID)))];
     for (const toggle of toggles) {
       if (all(rootOf(app), isGroup).length > 1) break;

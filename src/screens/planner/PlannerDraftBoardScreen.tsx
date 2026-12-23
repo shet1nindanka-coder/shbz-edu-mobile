@@ -3,7 +3,7 @@ import { View, type ScrollViewInstance } from 'react-native';
 
 import { errorText } from '@/api';
 import type { HomeworkPlanParticipant } from '@/api/types';
-import { ActionSheet, type SheetAction } from '@/components/action-sheet';
+import { ActionSheet, MoreButton, type SheetAction } from '@/components/action-sheet';
 import { planRequestedAtOf, useHandout } from '@/components/lessons';
 import { LoadFailure, isWaitingForNetwork } from '@/components/load-failure';
 import { RetryWaitLine } from '@/components/retry-wait';
@@ -17,7 +17,6 @@ import {
   Button,
   Card,
   Dialog,
-  IconButton,
   IconTile,
   ListCard,
   ListRow,
@@ -241,12 +240,15 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
       />
     ) : null;
 
+  // The answer sheet is inactive while nobody has a number, and says why (owner 18.12.2026).
+  const noNumbers = participants.every((participant) => participant.items.length === 0);
   const menuActions: SheetAction[] = [
     {
       key: 'answers',
-      label: m.planner.handout.answersTitle,
+      label: dict.planner.lessonBoard.answersPdf,
       icon: 'check',
-      disabled: handout.wait.waiting,
+      disabled: noNumbers || handout.wait.waiting,
+      reason: noNumbers ? dict.planner.lessonBoard.pdfNoNumbers : undefined,
       // A draft has no printable handout — only the answer sheet.
       onPress: () =>
         handout.open({
@@ -294,7 +296,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
         <DetailAppBar
           title={plan.title}
           backTitle={m.shell.tabs.lessons}
-          right={<IconButton icon="more" accessibilityLabel={m.planner.draftBoard.actions} onPress={() => setMenuOpen(true)} testID="draft-board-menu" />}
+          right={<MoreButton label={m.planner.draftBoard.actions} onPress={() => setMenuOpen(true)} testID="draft-board-menu" />}
           aside={
             <Button
               label={format(t.issueAll, { n: controller.issuableCount })}

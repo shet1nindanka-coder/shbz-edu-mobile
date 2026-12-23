@@ -3,14 +3,14 @@ import { View } from 'react-native';
 
 import { errorText } from '@/api';
 import type { LessonNewFormModel } from '@/api/types';
-import { META_LIMITS } from '@/api/types/limits';
+import { LIMITS, META_LIMITS } from '@/api/types/limits';
 import { LessonNumberPicker, countSelectedTopics } from '@/components/lesson-number-picker';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { Hint } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Card, IconButton, ListCard, ListRow, Notice, Panel, Panels, Screen, Segmented, Select, Text, TextArea, type SelectOption } from '@/ui';
+import { Button, Card, IconButton, ListRow, Notice, Panel, Panels, Screen, Segmented, Select, Text, TextArea, type SelectOption } from '@/ui';
 
 import { LessonWhenFields } from './lesson-when-fields';
 import {
@@ -69,6 +69,8 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   const speed = currentSpeed(member, pickedSpeed);
   const busy = create.isPending;
   const selectedTopics = useMemo(() => countSelectedTopics(topics, selectedIds), [topics, selectedIds]);
+  // At most 40 numbers in a set: from there on the picker locks the unpicked cards and the footer says why.
+  const roomLeft = LIMITS.maxItemsPerPart - selectedIds.length;
   const ready = lessonWhenReady(when) && (mode === 'ai' || selectedIds.length > 0);
 
   const speedOptions: SelectOption<number>[] = [
@@ -89,7 +91,8 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
     create.mutate(input, {
       onError: (failure) => {
         wait.note(failure);
-        // `startsAtRequired`, `invalidStartsAt`, `studentNotFound`, `rateLimited`, no network — each with its own text.
+        // `startsAtRequired`, `invalidStartsAt`, `startsAtInPast` (the form stood open until its time had passed),
+        // `tooManyNumbers`, `studentNotFound`, `rateLimited`, no network — each with its own text.
         setError(errorText(failure, mode === 'ai' ? t.createFailed : tc.composeFailed));
       },
     });
@@ -97,17 +100,20 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
 
   const who = (
     <View style={styles.group}>
-      <ListCard>
-        <ListRow
-          title={member.name}
-          chevron
-          // The site's read-only field with «Сменить»: the whole row goes back to the chooser.
-          onPress={() => navigation.replace({ screen: 'planner.lessonNew' })}
-          accessibilityLabel={`${t.studentLabel}: ${member.name}. ${t.changeStudent}`}
-          disabled={busy}
-          testID="lesson-new-student"
-        />
-      </ListCard>
+      <ListRow
+        title={member.name}
+        // Only for a namesake: two students of one full name are told apart by the login.
+        subtitle={member.login ?? undefined}
+        chevron
+        divider={false}
+        inset={0}
+        style={styles.member}
+        // The site's read-only field with «Сменить»: the whole row goes back to the chooser.
+        onPress={() => navigation.replace({ screen: 'planner.lessonNew' })}
+        accessibilityLabel={`${t.studentLabel}: ${[member.name, member.login].filter(Boolean).join(', ')}. ${t.changeStudent}`}
+        disabled={busy}
+        testID="lesson-new-student"
+      />
       {mode === 'ai' ? (
         <View style={styles.group}>
           <Select
@@ -175,9 +181,16 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   const summary =
     mode === 'manual' && selectedIds.length > 0 ? (
       <View style={styles.summary}>
-        <Text variant="small" color="textMuted" tabular style={styles.summaryText} testID="lesson-new-selected">
-          {selectedTopics > 1 ? format(tc.selectedAcrossTopics, { n: selectedIds.length, topics: selectedTopics }) : format(tc.selected, { n: selectedIds.length })}
-        </Text>
+        <View style={styles.summaryText}>
+          <Text variant="small" color="textMuted" tabular testID="lesson-new-selected">
+            {selectedTopics > 1 ? format(tc.selectedAcrossTopics, { n: selectedIds.length, topics: selectedTopics }) : format(tc.selected, { n: selectedIds.length })}
+          </Text>
+          {roomLeft <= 0 ? (
+            <Text variant="small" color="textMuted" accessibilityLiveRegion="polite" testID="lesson-new-limit">
+              {format(tc.limitReached, { max: LIMITS.maxItemsPerPart })}
+            </Text>
+          ) : null}
+        </View>
         <IconButton icon="close" accessibilityLabel={tc.clearSelection} onPress={() => setSelectedIds([])} disabled={busy} testID="lesson-new-clear" />
       </View>
     ) : null;
@@ -205,6 +218,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
       topics={topics}
       selectedIds={selectedIds}
       onToggle={toggle}
+      remaining={roomLeft}
       header={above}
       layout={layout}
       disabled={busy}
@@ -264,6 +278,8 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
 const useStyles = makeStyles((t) => ({
   fields: { gap: t.space.lg },
   group: { gap: t.space.sm },
+  // The first line of the card, on the left edge of its fields: 44 to press, without the air of a list row.
+  member: { minHeight: t.sizes.minTouch, paddingVertical: 0, marginTop: -t.space.sm },
   listHeader: { gap: t.space.block, paddingTop: t.space.sm },
   actions: { gap: t.space.xs },
   summary: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },

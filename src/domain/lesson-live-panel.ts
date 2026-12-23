@@ -64,7 +64,7 @@ export type LessonLiveClock = {
   ended: boolean;
 };
 
-/** Минуты идущего урока: «23 мин из 90 · до конца 67 мин» и заполнение шкалы времени. */
+/** Минуты идущего урока: «осталось 67 из 90 мин» и заполнение шкалы времени. */
 export function lessonLiveClock(startsAt: Date, durationMinutes: number, now: Date): LessonLiveClock {
   const total = Math.max(0, Math.round(durationMinutes));
   const passedMs = now.getTime() - startsAt.getTime();
@@ -78,6 +78,50 @@ export function lessonLiveClock(startsAt: Date, durationMinutes: number, now: Da
   const progress = Math.min(1, Math.max(0, passedMs / (total * MINUTE_MS)));
 
   return { elapsed, total, left: total - elapsed, progress, ended };
+}
+
+/** С какой длительности минуты пишутся часами: трёхзначное «257 мин» на бегу не читается. */
+const SPAN_HOURS_FROM = 100;
+
+/** «67 мин», «1 ч 40 мин», «2 ч»: длительность на пульте урока (сколько осталось, сколько ученик без сдач). */
+export function formatMinutesSpan(minutes: number, t: Pick<LiveTexts, "spanMinutes" | "spanHours" | "spanHoursMinutes">) {
+  const value = Math.max(0, Math.round(minutes));
+
+  if (value < SPAN_HOURS_FROM) {
+    return format(t.spanMinutes, { m: value });
+  }
+
+  const hours = Math.floor(value / 60);
+  const rest = value % 60;
+
+  return rest === 0 ? format(t.spanHours, { h: hours }) : format(t.spanHoursMinutes, { h: hours, m: rest });
+}
+
+/**
+ * «Осталось» идущего урока: что выделить и что приписать. Обе величины меньше 100 минут — пишем коротко,
+ * «осталось 67 из 90 мин»; иначе каждая со своими единицами — «осталось 4 ч 17 мин из 16 ч».
+ */
+export function lessonClockLeft(
+  clock: Pick<LessonLiveClock, "left" | "total">,
+  t: Pick<LiveTexts, "clockLeft" | "clockLeftMinutes" | "spanMinutes" | "spanHours" | "spanHoursMinutes">
+): { template: string; left: string; total: string } {
+  if (clock.total < SPAN_HOURS_FROM) {
+    return { template: t.clockLeftMinutes, left: String(clock.left), total: String(clock.total) };
+  }
+
+  return { template: t.clockLeft, left: formatMinutesSpan(clock.left, t), total: formatMinutesSpan(clock.total, t) };
+}
+
+/** Подсказка полосы времени — теми же единицами, что «осталось» рядом: «прошло 23 из 90 мин», «прошло 11 ч 56 мин из 16 ч». */
+export function lessonClockElapsed(
+  clock: Pick<LessonLiveClock, "elapsed" | "total">,
+  t: Pick<LiveTexts, "timeBarSpan" | "timeBarMinutes" | "spanMinutes" | "spanHours" | "spanHoursMinutes">
+): string {
+  if (clock.total < SPAN_HOURS_FROM) {
+    return format(t.timeBarMinutes, { elapsed: clock.elapsed, total: clock.total });
+  }
+
+  return format(t.timeBarSpan, { elapsed: formatMinutesSpan(clock.elapsed, t), total: formatMinutesSpan(clock.total, t) });
 }
 
 /** «через 3 ч 20 мин», «через 45 мин», «через 2 ч». */
@@ -123,14 +167,18 @@ export function formatLessonEnd(date: Date, locale: Locale, zone: DisplayZone = 
 }
 
 /**
- * Сколько номеров урока у всех учеников уже отмечено итогом и сколько без итога ждут проверки ИИ
- * (сдача PENDING / CHECKING): им итог поставит проверка, а не завершение урока.
+ * Сколько номеров урока у всех учеников уже отмечено итогом; сколько без итога ждут проверки ИИ
+ * (сдача PENDING / CHECKING): им итог поставит проверка; и сколько сдано без проверки ИИ — их завершение
+ * урока не закрывает, они остаются ждать учителя (decideEndOfLessonResult).
  */
 export function countLessonMarks(
-  participants: { items: { result: string | null; submission: { status: string } | null }[] }[]
+  participants: {
+    items: { result: string | null; submission: { status: string; checkSkipped?: boolean } | null }[];
+  }[]
 ) {
   let marked = 0;
   let checking = 0;
+  let unchecked = 0;
   let total = 0;
 
   for (const participant of participants) {
@@ -141,9 +189,11 @@ export function countLessonMarks(
         marked += 1;
       } else if (item.submission?.status === "PENDING" || item.submission?.status === "CHECKING") {
         checking += 1;
+      } else if (item.submission?.checkSkipped) {
+        unchecked += 1;
       }
     }
   }
 
-  return { marked, checking, total };
+  return { marked, checking, unchecked, total };
 }

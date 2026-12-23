@@ -117,6 +117,11 @@ test("csvCell quotes everything and defuses spreadsheet formulas", () => {
   assert.equal(csvCell('он сказал "да"; ок'), '"он сказал ""да""; ок"');
   assert.equal(csvCell("=HYPERLINK(1)"), `"'=HYPERLINK(1)"`);
   assert.equal(csvCell("-5ab"), `"'-5ab"`);
+  // Excel с разделителем-запятой режет строку по запятым: логин со страницы входа стал бы формулой в новой ячейке.
+  assert.equal(csvCell("x,=webservice(1)"), `"x,'=webservice(1)"`);
+  assert.equal(csvCell('x, "=1+1'), `"x, ""'=1+1"`);
+  assert.equal(csvCell("a;@b\n+c\t-d"), `"a;'@b\n'+c\t'-d"`);
+  assert.equal(csvCell("a-b, c = d, e@f.ru"), '"a-b, c = d, e@f.ru"');
 });
 
 test("buildJournalCsv: BOM, semicolons, teacher prompt and picked problems in their own columns", () => {

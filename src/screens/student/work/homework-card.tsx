@@ -50,7 +50,7 @@ export function HomeworkCard({ homework, nowMs, onOpen, divider, selected }: Hom
   return (
     <ListRow
       title={title}
-      titleLines={2}
+      titleLines={3}
       // A done homework sits under «Выполненные»: «выполнено» would repeat it (design §1 rule 4); it stays
       // in the accessible name.
       subtitle={completed && !running ? undefined : caption}

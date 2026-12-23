@@ -9,7 +9,7 @@ import { useScreenFocused } from '@/navigation';
 import { makeStyles } from '@/theme';
 import { Badge, BottomSheet, Button, Dialog, Notice, Text } from '@/ui';
 
-import { isGreenBadge, lessonActions, lessonBadge, lessonEnd, lessonMeta, type ScheduleMutation } from './schedule-model';
+import { capitalized, isGreenBadge, lessonActions, lessonBadge, lessonEnd, lessonMeta, type ScheduleMutation } from './schedule-model';
 import type { ScheduleActionState } from './use-schedule-action';
 
 export type ScheduleLessonSheetProps = {
@@ -21,6 +21,8 @@ export type ScheduleLessonSheetProps = {
   onClose: () => void;
   onClosed?: () => void;
   onEnterLesson: () => void;
+  /** «PDF доски» of a past lesson: closes the sheet and opens the document's screen. */
+  onOpenBoardPdf: (lessonId: string) => void;
   /** «Оставить запись»: the lesson's sheet comes back once the dialog has left. */
   onReopen: (lessonId: string) => void;
 };
@@ -32,7 +34,11 @@ const BUSY = { signUp: 'signingUp', requestJoin: 'requestingJoin' } as const;
  * A lesson of the schedule unfolded: when, who leads it, the seats, the student's state and the one action
  * the site's row offers — «Записаться», «Отменить запись», «Попроситься», «Отозвать просьбу» — plus «Перейти
  * к занятию» while an own lesson is on. A failed request keeps the sheet open with the server's text; a done
- * one closes it (the schedule is re-read either way).
+ * one closes it (the schedule is re-read either way). A past lesson of the student's own offers «PDF доски» for the week
+ * the document is kept (95-sync-student §2.6).
+ *
+ * The sheet is what «⋯» is on the site: the rare actions — cancel, withdraw — stay here as the quiet button under the
+ * main one, and there is no second menu (96 R21).
  *
  * «Отменить запись» frees a seat someone else may take, so it asks first (site `cancelConfirm*`, 93 §2.8):
  * the sheet slides away and the confirm dialog takes its place — one window at a time, as everywhere in the
@@ -40,7 +46,7 @@ const BUSY = { signUp: 'signingUp', requestJoin: 'requestingJoin' } as const;
  * «Оставить запись» (or dismissing the dialog) brings the sheet back after the dialog has left.
  */
 // SPEC-GAP: 93-sync-student S3 keeps the sheet open under the dialog; two modals never overlap on iOS, so the sheet leaves and comes back on keep.
-export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onClosed, onEnterLesson, onReopen }: ScheduleLessonSheetProps) {
+export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onClosed, onEnterLesson, onOpenBoardPdf, onReopen }: ScheduleLessonSheetProps) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.schedule.card;
@@ -59,45 +65,11 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
   const confirmPending = confirm !== null && action.pending?.lessonId === confirm.id;
   const confirmError = confirm ? action.errors[confirm.id] : undefined;
 
-  const body = (() => {
-    if (!lesson) return null;
-    const start = new Date(lesson.startsAt);
-    const range = `${formatInZone(start, 'time', locale, zone) ?? ''}–${formatInZone(lessonEnd(lesson), 'time', locale, zone) ?? ''}`;
-    const offset = dayOffset(start, new Date(now), zone);
-    const when =
-      offset === 0
-        ? format(next.whenToday, { time: range })
-        : offset === 1
-          ? format(next.whenTomorrow, { time: range })
-          : format(next.whenDate, { date: formatInZone(start, 'weekdayDayMonth', locale, zone) ?? '', time: range });
-    const meta = lessonMeta(lesson, t);
-    const badge = lessonBadge(lesson);
-    const error = action.errors[lesson.id];
-    return (
-      <View style={styles.body}>
-        <Text variant="bodyStrong" testID="schedule-sheet-when">
-          {when}
-          <Text variant="body" color="textMuted">{` · ${format(t.duration, { n: lesson.durationMinutes })}`}</Text>
-        </Text>
-        {meta ? (
-          <Text variant="small" color="textMuted" testID="schedule-sheet-meta">
-            {meta}
-          </Text>
-        ) : null}
-        {badge ? (
-          <View style={styles.badge}>
-            <Badge label={t[badge]} tone={isGreenBadge(badge, lesson) ? 'GREEN' : 'none'} />
-          </View>
-        ) : null}
-        {error ? <Notice tone="error" text={error} testID="schedule-sheet-error" /> : null}
-      </View>
-    );
-  })();
-
   const footer = (() => {
     if (!lesson) return null;
     const { mutation, goToLesson } = lessonActions(lesson);
-    if (!mutation && !goToLesson) return null;
+    const { boardPdfUntil } = lesson;
+    if (!mutation && !goToLesson && !boardPdfUntil) return null;
     const run = (kind: ScheduleMutation) => async () => {
       if (await action.run(lesson.id, kind)) onClose();
     };
@@ -128,6 +100,53 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
             testID="schedule-sheet-withdraw"
           />
         ) : null}
+        {boardPdfUntil ? (
+          <Button
+            label={dict.whiteboard.pdf}
+            // «PDF доски хранится до 21 декабря»: said, not printed under the button.
+            accessibilityLabel={format(dict.whiteboard.pdfUntil, { date: formatInZone(boardPdfUntil, 'dayMonth', locale, zone) ?? '' })}
+            leftIcon="fileDown"
+            variant="outline"
+            fullWidth
+            onPress={() => onOpenBoardPdf(lesson.id)}
+            testID="schedule-sheet-board-pdf"
+          />
+        ) : null}
+      </View>
+    );
+  })();
+
+  const body = (() => {
+    if (!lesson) return null;
+    const start = new Date(lesson.startsAt);
+    const range = `${formatInZone(start, 'time', locale, zone) ?? ''}–${formatInZone(lessonEnd(lesson), 'time', locale, zone) ?? ''}`;
+    const offset = dayOffset(start, new Date(now), zone);
+    const when =
+      offset === 0
+        ? format(next.whenToday, { time: range })
+        : offset === 1
+          ? format(next.whenTomorrow, { time: range })
+          : format(next.whenDate, { date: formatInZone(start, 'weekdayDayMonth', locale, zone) ?? '', time: range });
+    const meta = lessonMeta(lesson, t);
+    const badge = lessonBadge(lesson);
+    const error = action.errors[lesson.id];
+    return (
+      <View style={[styles.body, footer ? styles.bodyOverFooter : null]}>
+        <Text variant="bodyStrong" testID="schedule-sheet-when">
+          {capitalized(when)}
+          <Text variant="body" color="textMuted">{` · ${format(t.duration, { n: lesson.durationMinutes })}`}</Text>
+        </Text>
+        {meta ? (
+          <Text variant="small" color="textMuted" testID="schedule-sheet-meta">
+            {meta}
+          </Text>
+        ) : null}
+        {badge ? (
+          <View style={styles.badge}>
+            <Badge label={t[badge]} tone={isGreenBadge(badge, lesson) ? 'GREEN' : 'none'} />
+          </View>
+        ) : null}
+        {error ? <Notice tone="error" text={error} testID="schedule-sheet-error" /> : null}
       </View>
     );
   })();
@@ -181,6 +200,8 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
 
 const useStyles = makeStyles((t) => ({
   body: { gap: t.space.xs },
+  // The state's label does not lie on the hairline of the buttons.
+  bodyOverFooter: { paddingBottom: t.space.md },
   badge: { flexDirection: 'row' },
   footer: { gap: t.space.xs },
 }));

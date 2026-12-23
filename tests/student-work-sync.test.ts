@@ -3,15 +3,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { ApiError } from "../src/api/errors";
 import { SCHOOL_ZONE } from "../src/domain/time-zone";
 import { getDictionary } from "../src/i18n/get-dictionary";
 import {
   boardLessonId,
+  canSendAgain,
   conditionInPdf,
   daysLeftText,
   deadlineTone,
   homeworkHint,
   homeworkUrgency,
+  joinAnswer,
   leadersLabel,
   lessonTimeFact,
   nextLessonLine,
@@ -134,5 +137,33 @@ describe("«Занятие» texts", () => {
     assert.equal(lessonTimeFact(lesson, NOW, "ru", zone, t), "Идёт до 12:30");
     assert.equal(lessonTimeFact(lesson, Date.parse("2026-11-16T08:26:00Z"), "ru", zone, t), "11:30–12:30");
     assert.equal(lessonTimeFact(lesson, Date.parse("2026-11-16T09:40:00Z"), "ru", zone, t), "11:30–12:30");
+  });
+});
+
+describe("«я в классе» until it arrives (95-sync-student §2.5)", () => {
+  const refusal = (status: number, code: string, retryAfterSeconds?: number) =>
+    new ApiError({ status, code: code as ConstructorParameters<typeof ApiError>[0]["code"], message: "", ...(retryAfterSeconds ? { retryAfterSeconds } : {}) });
+
+  it("no answer, 429 and 5xx: again, not sooner than the server asked for", () => {
+    assert.equal(joinAnswer(ApiError.network("нет связи")), false);
+    assert.equal(joinAnswer(refusal(500, "internalError")), false);
+    assert.deepEqual(joinAnswer(refusal(503, "serviceUnavailable", 5)), { waitMs: 5000 });
+    assert.deepEqual(joinAnswer(refusal(429, "rateLimited", 40)), { waitMs: 40_000 });
+    assert.equal(joinAnswer(new Error("что-то своё")), false);
+  });
+
+  it("any other refusal ends it", () => {
+    assert.equal(joinAnswer(refusal(409, "lessonNotActive")), true);
+    assert.equal(joinAnswer(refusal(404, "lessonNotFound")), true);
+    assert.equal(joinAnswer(refusal(401, "sessionExpired")), true);
+  });
+
+  it("the shots of a failed hand-in go again unless a repeat cannot help", () => {
+    for (const again of [ApiError.network("нет связи"), refusal(429, "rateLimited", 60), refusal(503, "serverBusy", 60), refusal(503, "queueFull", 120), refusal(409, "alreadyRunning"), refusal(500, "internalError")]) {
+      assert.equal(canSendAgain(again), true, again.code);
+    }
+    for (const code of ["lessonNotActive", "alreadyAccepted", "itemNotFound", "extraPartLocked", "checkDisabled", "uploadUnsupportedType", "uploadRejected"]) {
+      assert.equal(canSendAgain(refusal(409, code)), false, code);
+    }
   });
 });

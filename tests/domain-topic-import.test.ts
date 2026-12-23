@@ -4,9 +4,11 @@
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import test from "node:test";
 import assert from "node:assert/strict";
+import { findBrokenFormulas } from "@/components/math/latex-formulas";
 import {
   buildImportPlan,
   buildImportUpdateData,
+  findImportBrokenFormulas,
   IMPORT_FORMAT_VERSION,
   MAX_IMPORT_NUMBERS,
   parseImportJson,
@@ -403,4 +405,22 @@ test("тема без описания импортируется", () => {
 
   assert.ok(result.ok);
   assert.equal(result.data.description, "");
+});
+
+// [MOBILE] The finder is an argument: the domain has no KaTeX (96 R18); the mock passes `ctx.brokenFormulas`.
+test("импорт: ошибки формул — с номером и полем, до записи в базу", () => {
+  assert.deepEqual(
+    findImportBrokenFormulas(
+      [
+        { number: "010101", conditionLatex: "Найдите $x$", answerLatex: "$\\frac{1}{$" },
+        { number: "010102", conditionLatex: "Найдите $\\sqrt{$", answerLatex: null },
+        { number: "010103", conditionLatex: "Найдите $y$", answerLatex: "$2$" }
+      ],
+      findBrokenFormulas
+    ),
+    [
+      { number: "010101", field: "answer", formula: "\\frac{1}{" },
+      { number: "010102", field: "condition", formula: "\\sqrt{" }
+    ]
+  );
 });

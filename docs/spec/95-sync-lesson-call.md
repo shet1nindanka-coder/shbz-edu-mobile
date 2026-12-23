@@ -1030,7 +1030,7 @@ before the call (that call is closed instead).
   × 267 on 844, 200 × 213 on 640. (**[DECISION] here**; the site's fixed 4:3 leaves a portrait notebook 112 wide in a
   200 window.) A change of height animates and keeps the bottom edge.
 - **Place.** Free area = safe insets + 8, minus the dock (when it is shown), minus the keyboard. First time: bottom
-  right; on the board 156 above the bottom on a phone, 136 on a tablet, 68 from 1100 wide ([CODE] tools live there).
+  right; on the board 156 above the bottom on a phone (app: 168, and 204 under 375 pt — the shapes add a row, the widths a third), 136 on a tablet, 68 from 1100 wide ([CODE] tools live there).
   Dragged by the header or by the un-zoomed picture; on release it **snaps to the nearer side** (spring; a jump with
   reduced motion) and keeps its height on the screen. Side, y and width are remembered (`shbz-call-window`). Until it
   is moved it stays at the bottom, not where it was before the video appeared ([CODE] `fresh`).

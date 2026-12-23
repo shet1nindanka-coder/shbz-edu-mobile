@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 
 import { errorText, useApi } from '@/api';
+import { useRetryWait } from '@/components/retry-wait';
 import { useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 
@@ -10,22 +11,27 @@ export type HomeworkPdf = {
   open: (part: HomeworkPdfPart) => void;
   /** The part being built, or null. */
   pending: HomeworkPdfPart | null;
-  error: string | null;
+  /** Why the last one was not built, and which one it was: «Повторить» asks for the same. */
+  failure: { part: HomeworkPdfPart; text: string } | null;
   dismissError: () => void;
+  /** Seconds until the next PDF may be asked for (`503 pdfBusy`, `429 rateLimited`); 0 = now. */
+  waitSeconds: number;
 };
 
 /**
- * «PDF ▾» of a homework card (the site's `/teacher/homeworks/{id}/pdf[?answers=1]`, owner decision
- * 01.12.2026): the tasks and the answers as two separate PDFs in the lesson-handout layout, opened in the
- * app's file viewer (where they can be shared).
+ * The two PDFs of a homework card (the site's `/teacher/homeworks/{id}/pdf[?answers=1]`, owner decision
+ * 01.12.2026; items of its «⋯» since 22.12.2026): the tasks and the answers as two separate documents in the
+ * lesson-handout layout, opened in the app's file viewer (where they can be shared).
  */
 export function useHomeworkPdf(assignmentId: string, label: string, onOpenViewer?: () => void): HomeworkPdf {
   const api = useApi();
   const navigation = useAppNavigation();
-  const { dict, m } = useI18n();
-  const t = dict.students.review;
+  const { m } = useI18n();
+  const t = m.teacher.review;
   const [pending, setPending] = useState<HomeworkPdfPart | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<HomeworkPdf['failure']>(null);
+  const wait = useRetryWait();
+  const noteWait = wait.note;
   const busy = useRef(false);
 
   const open = useCallback(
@@ -33,25 +39,29 @@ export function useHomeworkPdf(assignmentId: string, label: string, onOpenViewer
       if (busy.current) return;
       busy.current = true;
       setPending(part);
-      setError(null);
+      setFailure(null);
       api.teacherStudents
         .downloadHomeworkPdf(assignmentId, part)
         .then(
           (file) => {
             onOpenViewer?.();
             navigation.openFiles([{ id: `homework-${part}-${assignmentId}`, originalName: file.fileName, mimeType: 'application/pdf', localUri: file.uri }], {
-              title: `${label} · ${part === 'answers' ? t.pdfAnswers : t.pdfTasks}`,
+              // The menu says «Задания (PDF)»; a document that is open is a PDF anyway.
+              title: `${label} · ${part === 'answers' ? t.answers : t.tasks}`,
             });
           },
-          (failure: unknown) => setError(errorText(failure, m.common.files.downloadFailed)),
+          (error: unknown) => {
+            setFailure({ part, text: errorText(error, m.common.files.downloadFailed) });
+            noteWait(error);
+          },
         )
         .finally(() => {
           busy.current = false;
           setPending(null);
         });
     },
-    [api, assignmentId, label, m.common.files.downloadFailed, navigation, onOpenViewer, t.pdfAnswers, t.pdfTasks],
+    [api, assignmentId, label, m.common.files.downloadFailed, navigation, noteWait, onOpenViewer, t.answers, t.tasks],
   );
 
-  return { open, pending, error, dismissError: useCallback(() => setError(null), []) };
+  return { open, pending, failure, dismissError: useCallback(() => setFailure(null), []), waitSeconds: wait.seconds };
 }

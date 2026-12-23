@@ -70,26 +70,27 @@ describe("content.uploadFile checks the content", () => {
 });
 
 describe("student photo uploads check the content", () => {
-  it("homework photos: a mislabelled photo is refused after the homework and limit checks, nothing is attached", async () => {
-    const mock = mockWithBytes({ "file:///a.jpg": JPEG, "file:///b.jpg": PNG });
+  it("homework photos: a mislabelled photo takes the format of its content; what is no photo is refused after the homework check", async () => {
+    const mock = mockWithBytes({ "file:///a.jpg": JPEG, "file:///b.jpg": PNG, "file:///c.jpg": TEXT });
     await mock.signIn("ilya@example.com");
     const photo = (name: string, size: number) => ({ uri: `file:///${name}`, name, mimeType: "image/jpeg" as const, size });
     const attached = () => mock.store.homeworkPhotos.by("assignmentId", "hw_ilya_soon").length;
     const before = attached();
 
-    const refused = await rejects(mock.api.studentWork.uploadHomeworkPhotos("hw_ilya_soon", [photo("a.jpg", JPEG.byteLength), photo("b.jpg", PNG.byteLength)]), "uploadUnsupportedType", 400);
-    assert.equal(refused.message, SIGNATURE_RU);
+    const refused = await rejects(mock.api.studentWork.uploadHomeworkPhotos("hw_ilya_soon", [photo("c.jpg", TEXT.byteLength)]), "uploadRejected", 400);
+    assert.deepEqual(refused.params, { name: "c.jpg" });
     await rejects(mock.api.studentWork.uploadHomeworkPhotos("hw_ilya_soon", [photo("a.jpg", JPEG.byteLength + 5)]), "uploadRejected", 400);
     assert.equal(attached(), before);
     // A foreign / missing homework is still a 404 first, as on the site.
-    await rejects(mock.api.studentWork.uploadHomeworkPhotos("hw_missing", [photo("b.jpg", PNG.byteLength)]), "homeworkNotFound", 404);
+    await rejects(mock.api.studentWork.uploadHomeworkPhotos("hw_missing", [photo("c.jpg", TEXT.byteLength)]), "homeworkNotFound", 404);
 
-    await mock.api.studentWork.uploadHomeworkPhotos("hw_ilya_soon", [photo("a.jpg", JPEG.byteLength)]);
-    assert.equal(attached(), before + 1);
+    const { photos } = await mock.api.studentWork.uploadHomeworkPhotos("hw_ilya_soon", [photo("a.jpg", JPEG.byteLength), photo("b.jpg", PNG.byteLength)]);
+    assert.deepEqual(photos.map((entry) => [entry.originalName, entry.mimeType]), [["a.jpg", "image/jpeg"], ["b.png", "image/png"]]);
+    assert.equal(attached(), before + 2);
   });
 
-  it("lesson submissions: a mislabelled photo is refused and no submission is created", async () => {
-    const mock = mockWithBytes({ "file:///a.png": JPEG, "file:///b.png": PNG });
+  it("lesson submissions: a file that is no photo refuses the hand-in, a mislabelled one takes the format of its content", async () => {
+    const mock = mockWithBytes({ "file:///a.png": TEXT, "file:///b.png": JPEG });
     await mock.signIn("polina@example.com");
     const lesson = (await mock.api.studentWork.getLiveLesson()).active;
     assert.ok(lesson);
@@ -98,9 +99,9 @@ describe("student photo uploads check the content", () => {
     const photo = (name: string, size: number) => ({ uri: `file:///${name}`, name, mimeType: "image/png" as const, size });
     const before = mock.store.submissions.all().length;
 
-    await rejects(mock.api.studentWork.submitLessonItem(lesson.lessonId, item.id, [photo("a.png", JPEG.byteLength)]), "uploadUnsupportedType", 400);
+    await rejects(mock.api.studentWork.submitLessonItem(lesson.lessonId, item.id, [photo("a.png", TEXT.byteLength)]), "uploadRejected", 400);
     assert.equal(mock.store.submissions.all().length, before);
-    await mock.api.studentWork.submitLessonItem(lesson.lessonId, item.id, [photo("b.png", PNG.byteLength)]);
+    await mock.api.studentWork.submitLessonItem(lesson.lessonId, item.id, [photo("b.png", JPEG.byteLength)]);
     assert.equal(mock.store.submissions.all().length, before + 1);
   });
 });

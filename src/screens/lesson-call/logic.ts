@@ -1,0 +1,218 @@
+/**
+ * What the screens of a lesson call show, without React (docs/spec/95-sync-lesson-call.md §3.8.4, §3.9; the site's
+ * `use-call-stage.ts`, `call-stage.tsx`, `call-problem.tsx`): the state of the page, names on narrow tiles, the one
+ * message line, the one problem card, the quality of every tile. Pure: `tests/lesson-call-screen.test.ts`.
+ */
+import type { LessonCallPage } from "@/api/types";
+import { pickMainTile, tileQuality, weakLink, type CallQuality, type MediaErrorKind } from "@/domain/lesson-call-view";
+import type { CallEnd, CallSnapshot, CallStatus, CallTile } from "@/services/call";
+
+// ───────────────────────────── the page ─────────────────────────────
+
+/**
+ * `call` — `CallHost` draws it: the check, the stage, the card of a call that has ended. `ready` — nothing is open yet
+ * and it may be opened. `reopen` — a leader had removed the viewer and has let him back.
+ */
+export type CallPageState = "call" | "loading" | "failed" | "denied" | "disabled" | "upcoming" | "unscheduled" | "closed" | "blocked" | "ready" | "reopen";
+
+export function callPageState(input: {
+  /** The call of this lesson on this device. */
+  here: { status: CallStatus; ended: CallEnd | null } | null;
+  page: Pick<LessonCallPage, "enabled" | "phase" | "blocked"> | undefined;
+  notFound: boolean;
+  failed: boolean;
+  /** «Удалён» holds until the server has said what is now. */
+  rechecked: boolean;
+}): CallPageState {
+  const { here, page, rechecked } = input;
+  const canEnter = page?.enabled === true && page.phase === "open" && !page.blocked;
+  if (here) {
+    // The leader has let the student back: the check comes by itself. Every other end stays until its card is closed.
+    return here.status === "ended" && here.ended === "removed" && rechecked && canEnter ? "reopen" : "call";
+  }
+  if (input.notFound) return "denied";
+  if (!page) return input.failed ? "failed" : "loading";
+  if (!page.enabled) return "disabled";
+  if (page.phase !== "open") return page.phase;
+  return page.blocked ? "blocked" : "ready";
+}
+
+/** What the picture of the call is now. `setup` — before joining, and while the button of the check is joining. */
+export type CallShape = "setup" | "stage" | "end";
+
+/** `straight` — «Вернуться в звонок» joins at once: there is no check, and none flashes by. */
+export function callShape(previous: CallShape | null, status: CallStatus, straight = false): CallShape {
+  if (status === "ended") return "end";
+  if (status === "preview") return straight && previous === null ? "stage" : "setup";
+  return status === "connecting" && previous === "setup" ? "setup" : "stage";
+}
+
+// ───────────────────────────── names ─────────────────────────────
+
+const words = (name: string) => name.trim().split(/\s+/).filter(Boolean);
+
+/**
+ * First names for narrow tiles; two namesakes get the first letter of the surname («Полина М.»), and if that is the same, too, the
+ * whole name. Full namesakes cannot be told apart by any of it, so theirs stay short.
+ */
+export function shortNames(people: readonly { userId: string; name: string }[]): ReadonlyMap<string, string> {
+  const byId = new Map(people.map((person) => [person.userId, person.name]));
+  const first = (name: string) => words(name)[0] ?? name;
+  const withInitial = (name: string) => [first(name), words(name)[1]?.[0]].filter(Boolean).join(" ").replace(/ (\S)$/, " $1.");
+  const forms = [first, withInitial];
+  return new Map(
+    [...byId].map(([id, name]) => {
+      const own = forms.find((form) => ![...byId].some(([other, otherName]) => other !== id && otherName !== name && form(otherName) === form(name)));
+      return [id, own ? own(name) : name];
+    }),
+  );
+}
+
+/** From this width a tile has room for the
+ * whole name. Full namesakes cannot be told apart by any of it, so theirs stay short.
+ */
+export const FULL_NAME_FROM = 200;
+
+// ───────────────────────────── who is large, and how well ─────────────────────────────
+
+export function mainTileOf(snapshot: Pick<CallSnapshot, "tiles" | "pinnedKey" | "speakerId">, previousKey: string | null): CallTile | null {
+  const { tiles, pinnedKey, speakerId } = snapshot;
+  const picked = pickMainTile(
+    tiles.map((tile) => ({ ...tile, track: tile.video })),
+    { pinnedKey, speakerId, previousKey },
+  );
+  // The tile itself, not its copy: an unchanged one must not be drawn again.
+  return tiles.find((tile) => tile.key === picked?.key) ?? null;
+}
+
+/** The proportions of the large picture as the viewer sees it; null — an avatar. */
+export function shownAspect(tile: CallTile | null, rotation: number): number | null {
+  if (!tile?.video) return null;
+  return rotation % 180 === 0 ? tile.video.aspect : 1 / tile.video.aspect;
+}
+
+export function qualityPlan(input: {
+  tiles: readonly CallTile[];
+  mainKey: string | null;
+  pinnedKey: string | null;
+  /** False: collapsed, or the app is in the background — nothing is shown and nothing is asked for. */
+  visible: boolean;
+  /** The others are on the screen, too: the grid, the strip. */
+  showOthers: boolean;
+  zoomed: boolean;
+  /** Pixels, not points. */
+  mainWidth: number;
+  tileWidth: number;
+}): Map<string, CallQuality> {
+  const remote = input.tiles.filter((tile) => !tile.self);
+  const remoteCount = new Set(remote.map((tile) => tile.userId)).size;
+  return new Map(
+    remote.map((tile) => {
+      const main = tile.key === input.mainKey;
+      return [
+        tile.key,
+        tileQuality({
+          visible: input.visible && (main || input.showOthers),
+          main,
+          pinned: tile.key === input.pinnedKey,
+          screen: tile.screen,
+          zoomed: input.zoomed,
+          remoteCount,
+          widthPx: main ? input.mainWidth : input.tileWidth,
+        }),
+      ];
+    }),
+  );
+}
+
+/** Whose link spoils the large picture right now; it is named only when this has lasted (`WEAK_AFTER_MS`). */
+export function weakNow(snapshot: Pick<CallSnapshot, "status" | "ownLink">, main: CallTile | null, wanted: CallQuality, received: number): "own" | "remote" | null {
+  if (snapshot.status !== "connected") return null;
+  if (main && !main.self && main.video) return weakLink({ wanted, received, sent: main.sentSize, own: snapshot.ownLink, remote: main.link });
+  return snapshot.ownLink === "poor" || snapshot.ownLink === "lost" ? "own" : null;
+}
+
+export const isAlone = ({ status, tiles }: Pick<CallSnapshot, "status" | "tiles">): boolean => status === "connected" && !tiles.some((tile) => !tile.self);
+
+// ───────────────────────────── one message, one card ─────────────────────────────
+
+export type CallMessage =
+  | { kind: "failed" | "connecting" | "reconnecting" | "alone" | "frozen" | "weakOwn" | "weakRemote" }
+  | { kind: "link"; /** Null — copied; otherwise the address itself: the clipboard refused. */ address: string | null }
+  | { kind: "notice"; notice: NonNullable<CallSnapshot["notice"]>["kind"] };
+
+/** One line at a time, the most important first (95 §3.9.2). */
+export function callMessage(input: {
+  snapshot: Pick<CallSnapshot, "status" | "notice" | "tiles">;
+  failed: boolean;
+  /** undefined — nothing was copied. */
+  link: string | null | undefined;
+  frozen: boolean;
+  weak: "own" | "remote" | null;
+}): CallMessage | null {
+  const { snapshot } = input;
+  if (input.failed) return { kind: "failed" };
+  if (input.link !== undefined) return { kind: "link", address: input.link };
+  if (snapshot.notice) return { kind: "notice", notice: snapshot.notice.kind };
+  if (snapshot.status === "connecting" || snapshot.status === "reconnecting") return { kind: snapshot.status };
+  if (isAlone(snapshot)) return { kind: "alone" };
+  // A picture that stands still matters more than a weak link: it may be taken for a live notebook.
+  if (input.frozen && snapshot.status === "connected") return { kind: "frozen" };
+  return input.weak ? { kind: input.weak === "own" ? "weakOwn" : "weakRemote" } : null;
+}
+
+/** Advance of a letter of the 13-pt line, rounded up: enough to tell whether a message fits next to the round button. */
+const LETTER = 7.6;
+/** The same of the 12-pt line of the window. */
+export const SMALL_LETTER = 6.8;
+export const fitsLine = (text: string, width: number): boolean => text.length * LETTER <= width;
+
+/**
+ * How wide a message that takes several lines may be, so that its lines come out alike and no word is left alone on the
+ * last one; undefined — it fits into one line.
+ */
+export function balancedWidth(text: string, room: number, letter = LETTER): number | undefined {
+  const full = text.length * letter;
+  if (full <= room) return undefined;
+  const lines = Math.ceil(full / room);
+  return Math.min(room, Math.round((full / lines) * 1.1));
+}
+
+type DeviceKind = Exclude<MediaErrorKind, "other">;
+export type ProblemAction = "retryCamera" | "retryMic" | "retryBoth" | "settings";
+export type CallProblemView =
+  | { source: "join"; kind: "unsupported" | "network" | "server" | "elsewhere" }
+  | { source: "join"; kind: "refused"; text: string }
+  | { source: "device"; device: "camera" | "mic" | "both"; kind: DeviceKind; action: ProblemAction | null }
+  | { source: "weak" };
+
+/** One card at a time: could not join › a device › a weak link of one's own. */
+export function callProblem(snapshot: Pick<CallSnapshot, "problem" | "cameraProblem" | "micProblem" | "permissionBlocked">, weakOwn = false): CallProblemView | null {
+  const { problem, cameraProblem, micProblem } = snapshot;
+  if (problem) return problem.kind === "refused" ? { source: "join", kind: "refused", text: problem.text } : { source: "join", kind: problem.kind };
+  const kindOf = (kind: MediaErrorKind): DeviceKind => (kind === "other" ? "busy" : kind);
+  if (cameraProblem === "denied" && micProblem === "denied") {
+    return { source: "device", device: "both", kind: "denied", action: snapshot.permissionBlocked ? "settings" : "retryBoth" };
+  }
+  if (cameraProblem) {
+    const action = cameraProblem === "unsupported" ? null : snapshot.permissionBlocked ? "settings" : "retryCamera";
+    return { source: "device", device: "camera", kind: kindOf(cameraProblem), action };
+  }
+  if (micProblem) return { source: "device", device: "mic", kind: kindOf(micProblem), action: micProblem === "unsupported" ? null : "retryMic" };
+  return weakOwn ? { source: "weak" } : null;
+}
+
+/**
+ * The main button of the check. The way out of a failed entry is the same press («нажать «Повторить»»), so the button says
+ * it instead of a second one next to it.
+ */
+export function joinButton(snapshot: Pick<CallSnapshot, "status" | "problem" | "cameraOn" | "cameraBusy">): "joining" | "moveHere" | "retry" | "join" | "joinWithout" {
+  if (snapshot.status === "connecting") return "joining";
+  const kind = snapshot.problem?.kind;
+  if (kind === "elsewhere") return "moveHere";
+  if (kind === "network" || kind === "server") return "retry";
+  return snapshot.cameraOn || snapshot.cameraBusy ? "join" : "joinWithout";
+}
+
+/** Whom a leader may mute or remove: the students of the lesson. */
+export const canModerate = (role: CallTile["role"], tile: CallTile): boolean => role === "leader" && !tile.self && tile.role === "student";

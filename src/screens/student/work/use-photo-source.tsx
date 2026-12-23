@@ -52,7 +52,7 @@ function wait(ms: number): Promise<void> {
  * cropped, kept whole («Без обрезки») or left out (✕); `onPicked` gets what is kept, in the picked order.
  */
 export function usePhotoSource(limit: number, onPicked: (files: PhotoUpload[]) => void): PhotoSourceFlow {
-  const { locale, m } = useI18n();
+  const { dict, locale, m } = useI18n();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [problem, setProblem] = useState<PickProblem | null>(null);
@@ -71,13 +71,12 @@ export function usePhotoSource(limit: number, onPicked: (files: PhotoUpload[]) =
           // Where the picker ignores the selection limit the extra photos are left out: say so rather than
           // drop them silently (the site refuses such a batch with an error).
           const dropped = (result.dropped ?? 0) + (result.files.length - kept.length);
-          if (dropped > 0 && kept.length > 0) {
-            setProblem({
-              tone: 'warning',
-              text: format(m.studentWork.photos.tooMany, { picked: kept.length + dropped, added: kept.length }),
-              settings: false,
-            });
-          }
+          const leftOut = [
+            dropped > 0 && kept.length > 0 ? format(m.studentWork.photos.tooMany, { picked: kept.length + dropped, added: kept.length }) : null,
+            // Photos the device could not open (an iCloud photo that did not download): the others go on without them.
+            result.unreadable?.length ? format(dict.student.solutionFiles.fileUnreadable, { names: result.unreadable.join(', ') }) : null,
+          ].filter((text): text is string => text !== null);
+          if (leftOut.length > 0) setProblem({ tone: 'warning', text: leftOut.join(' '), settings: false });
           // The window resolves once it has left the screen: `onPicked` may present the lesson's preview.
           const cropped = kept.length > 0 ? await cropPhotos(kept, room) : [];
           if (cropped.length > 0) onPicked(cropped);
@@ -104,7 +103,7 @@ export function usePhotoSource(limit: number, onPicked: (files: PhotoUpload[]) =
           setProblem({ text: t.pickFailed, settings: false });
       }
     },
-    [cropPhotos, limit, m, onPicked],
+    [cropPhotos, dict, limit, m, onPicked],
   );
 
   const select = useCallback(

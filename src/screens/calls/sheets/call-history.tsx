@@ -23,8 +23,8 @@ export type CallHistoryProps = {
  * The calls of one student (06 §1.4 "History panel"): the newest 20 arrive with the overview; earlier ones
  * — unreachable on the site although its button counts them (06 §7 Q10) — load page by page.
  *
- * Comments are personal data. They are rendered here and in the developer's journal, nowhere else; the
- * queries behind this block are excluded from the persisted cache (src/services/query/persist-policy.ts).
+ * Comments are personal data. They are rendered here, nowhere else; the queries behind this block are excluded
+ * from the persisted cache (src/services/query/persist-policy.ts).
  *
  * The block has no scroller of its own: it lives inside a sheet or a panel that scrolls, and the log
  * grows only by a page per «Показать ещё». It has no caption: the rows — a phone glyph and a day — say
@@ -98,13 +98,11 @@ export function CallHistory({ student }: CallHistoryProps) {
   );
 }
 
-export type CallHistoryEntryProps = {
+type CallHistoryEntryProps = {
   entry: ParentCallEntry;
   /** The current instant (a coarse tick): a call of an earlier year shows its year. */
   now: number;
   divider: boolean;
-  /** The journal names the student in the head line; a student's own history does not need to. */
-  studentName?: string;
 };
 
 /**
@@ -114,7 +112,7 @@ export type CallHistoryEntryProps = {
  * students §2.12 item 3); a deleted teacher leaves no name. The time of day and the site's wording are in the
  * spoken name of the head line.
  */
-export function CallHistoryEntry({ entry, now, divider, studentName }: CallHistoryEntryProps) {
+function CallHistoryEntry({ entry, now, divider }: CallHistoryEntryProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { locale, dict, m, zone } = useI18n();
@@ -122,19 +120,17 @@ export function CallHistoryEntry({ entry, now, divider, studentName }: CallHisto
   const reached = entry.outcome === 'REACHED';
   const day = historyEntryDay(entry, now, locale, zone);
   const teacher = entry.teacherName;
-  // The journal's head line is the student, so the day moves under it, next to the teacher.
-  const caption = studentName ? (teacher ? format(m.calls.history.by, { day, name: teacher }) : day) : teacher;
 
   return (
     <View style={[styles.entry, divider ? styles.entryDivider : null]} testID={`call-history-entry-${entry.id}`}>
       <View
         accessible
-        accessibilityLabel={accessibilityLabelOf([studentName, historyEntryTime(entry, locale, zone), reached ? t.reached : t.noAnswer, teacher])}
+        accessibilityLabel={accessibilityLabelOf([historyEntryTime(entry, locale, zone), reached ? t.reached : t.noAnswer, teacher])}
         style={styles.entryHead}
       >
         <Icon name={reached ? 'phone' : 'phoneMissed'} size={theme.sizes.icon.sm} color={reached ? 'textStrong' : 'textMuted'} />
-        <Text variant="bodyStrong" tabular={!studentName} numberOfLines={1} style={styles.entryName}>
-          {studentName ?? day}
+        <Text variant="bodyStrong" tabular numberOfLines={1} style={styles.entryName}>
+          {day}
         </Text>
         {reached ? null : (
           <Text variant="small" color="textMuted" numberOfLines={1}>
@@ -142,14 +138,14 @@ export function CallHistoryEntry({ entry, now, divider, studentName }: CallHisto
           </Text>
         )}
       </View>
-      {caption ? (
-        <Text variant="small" color="textMuted" tabular numberOfLines={1} style={styles.entryBody}>
-          {caption}
+      {teacher ? (
+        <Text variant="small" color="textMuted" numberOfLines={1} style={styles.entryBody}>
+          {teacher}
         </Text>
       ) : null}
       {entry.comment ? (
         // Pre-wrapped like on the site: the teacher's line breaks are kept.
-        <Text variant={studentName ? 'body' : 'small'} color={studentName ? 'textStrong' : 'textMuted'} selectable style={styles.entryBody}>
+        <Text variant="small" color="label" selectable style={styles.entryBody}>
           {entry.comment}
         </Text>
       ) : null}

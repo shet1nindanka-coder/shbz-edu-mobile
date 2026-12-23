@@ -1,6 +1,7 @@
 import { View } from 'react-native';
 
 import type { LessonListItem } from '@/api/types';
+import { keepTimes } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { Chip, MetricPill, Text, accessibilityLabelOf } from '@/ui';
@@ -40,7 +41,7 @@ export function LessonDetail({ lesson, now }: LessonDetailProps) {
     <View style={styles.block} testID={`lesson-detail-${lesson.id}`}>
       <View style={styles.titles}>
         <Text variant="sectionTitle" accessibilityRole="header">
-          {lesson.title}
+          {keepTimes(lesson.title)}
         </Text>
         <View style={styles.meta}>
           <Text variant="small" color="textMuted" tabular>

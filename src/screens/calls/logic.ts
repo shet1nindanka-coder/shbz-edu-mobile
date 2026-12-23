@@ -1,7 +1,7 @@
 /**
  * Pure decisions of the parent-calls screen (docs/spec/06-teacher-groups-calls-stats.md §1.4, §4.4, as changed
- * by 93-sync-teacher-students §2.12): the texts of a student row, the day of a recorded call, the paging of the
- * history sheet. No React, no React Native — unit-tested in `tests/calls-logic.test.ts`.
+ * by 93-sync-teacher-students §2.12 and 95-sync-teacher-students §2.1): the texts of a student row, the full
+ * namesakes, the day of a recorded call, the paging of the history sheet. No React, no React Native — unit-tested in `tests/calls-logic.test.ts`.
  *
  * Days of the reminder ("today", "3 days ago") are never computed here: they arrive from the server, counted in
  * Moscow calendar days (06 §7 Q11). Dates are shown in the user's zone (owner decision 01.12.2026): every
@@ -14,6 +14,7 @@ import { LIMITS } from "@/api/types";
 import { formatInZone } from "@/domain/dates";
 import { parentCallMomentFor, type ParentCallDayChoice } from "@/domain/parent-call-state";
 import type { DateInput } from "@/domain/moscow-time";
+import { namesakeIds } from "@/domain/student-list";
 import { DEVICE_ZONE, zonedYear, type DisplayZone } from "@/domain/time-zone";
 import { format, plural, type Dictionary } from "@/lib/i18n";
 
@@ -94,10 +95,22 @@ export function attentionChip(state: ParentCallReminderState, t: CallsDict, shor
  * in each history entry. Everything else — the dates, the unanswered attempt — is in the row's spoken name
  * and in the history behind the row. Call comments never go into it: a row can be read over a shoulder, a
  * comment only in the opened history.
+ *
+ * A full namesake of another row has the login there instead, whatever the state: two «Егор Лебедев» cannot be told
+ * apart otherwise, and the call would be written to the wrong one (95 §2.1 item 5; the one exception of design §1a).
  */
-export function callRowCaption(student: ParentCallStudentOverview, t: CallsDict, never: string, locale: Locale): string | undefined {
+export function callRowCaption(student: ParentCallStudentOverview, t: CallsDict, never: string, locale: Locale, namesake = false): string | undefined {
+  if (namesake) return student.studentLogin;
   if (student.reminder.state === "ok") return undefined;
   return student.lastReachedAt ? agoLabel(student.reminder.daysSinceAnchor, t, locale) : never;
+}
+
+/**
+ * Ids of the rows whose name another row on the screen bears too. Looked for among everything that is shown, not among
+ * the server's portion: the student who was just called may no longer be in it.
+ */
+export function callNamesakes(rows: readonly ParentCallStudentOverview[]): ReadonlySet<string> {
+  return new Set(namesakeIds(rows.map((row) => ({ id: row.studentId, name: row.studentName }))));
 }
 
 // ───────────────────────────── the day of a call ─────────────────────────────
@@ -149,26 +162,6 @@ export function mergeHistory(shown: readonly ParentCallEntry[], earlierPages: re
     merged.push(entry);
   }
   return merged;
-}
-
-/** A call of the journal with the student it was about. */
-export type JournalEntry = { entry: ParentCallEntry; studentId: string; studentName: string };
-
-/**
- * The journal of the read-only view: the calls of every student, newest first, assembled from the
- * histories the overview already carries. A student's history is cut at its newest 20, so the journal
- * stops at the newest cut — below it calls of that student would be missing between the others.
- */
-export function buildCallJournal(students: readonly ParentCallStudentOverview[]): JournalEntry[] {
-  let cutoff = "";
-  const entries: JournalEntry[] = [];
-  for (const student of students) {
-    const oldest = student.history[student.history.length - 1];
-    if (oldest && student.totalCalls > student.history.length && oldest.calledAt > cutoff) cutoff = oldest.calledAt;
-    for (const entry of student.history) entries.push({ entry, studentId: student.studentId, studentName: student.studentName });
-  }
-  // ISO instants in UTC compare as strings.
-  return entries.filter((row) => row.entry.calledAt >= cutoff).sort((left, right) => (left.entry.calledAt < right.entry.calledAt ? 1 : -1));
 }
 
 /** «5 ноября в 18:30» in the user's zone. The spoken form of a history entry. */

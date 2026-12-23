@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 
 import { isApiError, isRateLimited, qk } from '@/api';
 import type { StudentNumberDetailResponse } from '@/api/types';
@@ -88,8 +89,8 @@ function clockUntil(retryAt: number | null | undefined, nowMs: number): WaitCloc
 }
 
 /**
- * The personal note of one problem (02 S3 "Note editing behaviour", §4.7): debounce 650 ms, flush on blur
- * and when the screen goes away, the server's text on a refusal. «Сохранено» stays until the next keystroke
+ * The personal note of one problem (02 S3 "Note editing behaviour", §4.7): debounce 650 ms, flush on blur,
+ * when the screen goes away and when the app leaves the foreground, the server's text on a refusal. «Сохранено» stays until the next keystroke
  * (site `role="status"`, 93-sync-student §2.6): a state, not a flash that a slow reader misses.
  *
  * Differences from the site, all from 02 Q12 (offline) and the app's error contract:
@@ -377,6 +378,15 @@ export function useNoteEditor(homeworkNumberId: string, serverNote: string, fall
     loop.debounce = null;
     void send(loop.draft, true);
   }, [send]);
+
+  // The app goes to the background right after the last word: the typing pause would never end there, so the draft is
+  // handed to the queue now (95-sync-student §2.7; the site saves when its page is hidden).
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') flush();
+    });
+    return () => subscription.remove();
+  }, [flush]);
 
   // A refusal kept in the queue (this editor's or one met in the background) is shown like the editor's own;
   // its wait is the editor's own clock (`waitSeconds`).

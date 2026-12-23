@@ -1,7 +1,8 @@
-// Pure rules of the lesson whiteboard screen (93-sync-whiteboard §3.8), ported from the site's client
+// Pure rules of the lesson whiteboard screen (93-sync-whiteboard §3.8, 95-sync-whiteboard), ported from the site's client
 // (`components/lesson-whiteboard.tsx`, `components/use-whiteboard-presence.ts`). No React, no RN: the
 // engine, the presence model and the screen use these, and `tests/board-logic.test.ts` checks them.
-import type { RealtimeConnectionState, WhiteboardMember } from '@/api/types';
+import type { BoardView, RealtimeConnectionState, WhiteboardMember } from '@/api/types';
+import { REQUEST_TIMEOUTS } from '@/api/types/limits';
 import type { UserRole } from '@/api/types/primitives';
 import {
   WHITEBOARD_HIGHLIGHTER_COLORS,
@@ -11,6 +12,7 @@ import {
   type Box,
   type StrokeData,
   type TextData,
+  type WhiteboardCloseReason,
   type WhiteboardItem,
   type WhiteboardItemData,
   type WhiteboardRole,
@@ -38,8 +40,22 @@ export const LIVE_MAX_IN_FLIGHT = 3;
 export const MOVE_SEND_INTERVAL_MS = 100;
 /** A remote draft stroke without new chunks for this long is dropped (the writer is gone). */
 export const LIVE_STALE_MS = 8000;
-/** A failed write is retried after this (429 / 5xx / network). */
-export const RETRY_MS = 2000;
+/** A failed write is retried after 2, 4, 8 s and so on, at most 15 (429 / 5xx / network). */
+const SAVE_RETRY_MS = 2000;
+const SAVE_RETRY_MAX_MS = 15_000;
+/**
+ * Time limits of the requests of the board: a hung one counts as «no connection» and stops nothing after it. A save has one
+ * more millisecond per point of its batch.
+ */
+export const SAVE_TIMEOUT_MS = 10_000;
+export const LIVE_TIMEOUT_MS = 5000;
+export const PRESENCE_TIMEOUT_MS = 5000;
+export const SNAPSHOT_TIMEOUT_MS = 30_000;
+/** A picture upload and «Сдать»: the server draws, reads the photo and asks the AI. */
+export const LONG_TIMEOUT_MS = REQUEST_TIMEOUTS.longMs;
+/** A picture refused because the board is busy is sent again this many times, this far apart. */
+export const IMAGE_BUSY_RETRIES = 3;
+export const IMAGE_BUSY_PAUSE_MS = 5000;
 /** The site refreshes a tab that was hidden for longer than this. */
 export const AWAY_REFRESH_MS = 30 * 60_000;
 /** Remembered cancelled live strokes before the set is cleared. */
@@ -114,6 +130,11 @@ export function batchTake(queue: readonly ClientOp[]): number {
 /** A new position of an item replaces its queued, not yet sent one: a group drag does not pile up updates. */
 export function queueWithUpdate(queue: readonly ClientOp[], op: Extract<ClientOp, { type: 'update' }>): ClientOp[] {
   return [...queue.filter((queued) => !(queued.type === 'update' && queued.id === op.id)), op];
+}
+
+/** The pause before a failed save is repeated; `failures` — how many failed in a row before this one. */
+export function saveRetryDelay(failures: number): number {
+  return Math.min(SAVE_RETRY_MAX_MS, SAVE_RETRY_MS * 2 ** failures);
 }
 
 /* ───────────── undo ───────────── */
@@ -200,19 +221,26 @@ export function connectionOf(state: RealtimeConnectionState): BoardConnection {
   return 'offline';
 }
 
-export type BoardBanner = 'closed' | 'locked' | 'offline';
+export type BoardBanner = { kind: 'closed'; reason: WhiteboardCloseReason } | { kind: 'snapshotFailed' } | { kind: 'locked' } | { kind: 'offline' };
 
-/** One banner at a time: closed › locked (a student) › offline. */
+/** One banner at a time: why it closed › the board was not read (and there is a connection) › locked (a student) › offline. */
 export function boardBanner(input: {
-  closed: boolean;
+  closeReason: WhiteboardCloseReason | null;
+  snapshotFailing: boolean;
   role: WhiteboardRole;
   state: Pick<WhiteboardState, 'studentsLocked'>;
   connection: BoardConnection;
 }): BoardBanner | null {
-  if (input.closed) return 'closed';
-  if (input.role === 'student' && input.state.studentsLocked) return 'locked';
-  if (input.connection === 'offline') return 'offline';
+  if (input.closeReason) return { kind: 'closed', reason: input.closeReason };
+  if (input.snapshotFailing && input.connection !== 'offline') return { kind: 'snapshotFailed' };
+  if (input.role === 'student' && input.state.studentsLocked) return { kind: 'locked' };
+  if (input.connection === 'offline') return { kind: 'offline' };
   return null;
+}
+
+/** «Сдать» is there while the lesson takes solutions; `now` — the server's clock. The server checks everything itself. */
+export function submitWindowOpen(window: BoardView['submitWindow'], now: number): boolean {
+  return window !== null && now >= Date.parse(window.opensAt) && now < Date.parse(window.closesAt);
 }
 
 /** Milliseconds until the board closes by the server clock (0 = already closed); capped for `setTimeout`. */

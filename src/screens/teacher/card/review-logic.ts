@@ -155,31 +155,27 @@ export function patchHomeworkStatuses(data: TeacherStudentHomeworks, changes: re
 
 // ───────────────────────────── placement of the cards ─────────────────────────────
 
-/**
- * Ids of the homework that belongs under "Completed". Taken from the server's answer (the query cache),
- * not from the colours of writes still in flight: a card stays where it is while its request is on the
- * way and is regrouped once the write has settled or a refetch has arrived, as the site's refresh does.
- */
-export function completedAssignmentIds(
-  serverAssignments: readonly Pick<TeacherHomeworkAssignment, 'id' | 'totalNumbers' | 'solvedCount'>[],
-): ReadonlySet<string> {
-  return new Set(serverAssignments.filter(isAssignmentCompleted).map((assignment) => assignment.id));
-}
-
 export type ReviewGroup = 'done' | 'active';
 
-/** The natural group of a homework in the server's answer (the site's `assignmentGroup`). */
+/**
+ * The natural group of a homework (the site's `assignmentGroup`). Taken from the server's answer (the query cache), not
+ * from the colours of writes still in flight: a card stays where it is while its request is on the way.
+ */
 export function reviewAssignmentGroup(assignment: Counted): ReviewGroup {
   return isAssignmentCompleted(assignment) ? 'done' : 'active';
 }
 
+/** Ids of the homework in the order it stands on the screen: the current ones, then those under «Выполненные». */
+export type ReviewOrder = { active: readonly string[]; done: readonly string[] };
+
 /**
- * Ids under «Выполненные» from the groups kept since the homework was first seen (`keepFirstSeenGroup`, 93
- * §2.8.3): a homework that became done while the tab is open stays among the current ones — with the
- * «Выполнено» badge — until the teacher leaves the screen.
+ * The order from the groups kept since the homework was first seen (`keepFirstSeenGroup`; 93 §2.8.3, 95 §2.7 item 1): a
+ * homework that became done while the tab is open stays among the current ones — with the «Выполнено» badge — and in
+ * its own place there, although the server now sends it last, until the teacher leaves the screen.
  */
-export function stableCompletedIds(groups: ReadonlyMap<ReviewGroup, readonly Pick<TeacherHomeworkAssignment, 'id'>[]>): ReadonlySet<string> {
-  return new Set((groups.get('done') ?? []).map((assignment) => assignment.id));
+export function reviewOrder(groups: ReadonlyMap<ReviewGroup, readonly Pick<TeacherHomeworkAssignment, 'id'>[]>): ReviewOrder {
+  const idsOf = (group: ReviewGroup) => (groups.get(group) ?? []).map((assignment) => assignment.id);
+  return { active: idsOf('active'), done: idsOf('done') };
 }
 
 /**
@@ -201,19 +197,18 @@ export type ReviewRow =
   | { kind: 'completedToggle'; key: string; count: number; open: boolean };
 
 /**
- * Rows of the list in the server's attention order (04 §4.4): active homework, then the "Completed (n)"
- * disclosure and, when it is open, its cards.
+ * Rows of the list (04 §4.4) in the order they were first seen in: active homework, then the "Completed (n)" disclosure
+ * and, when it is open, its cards. `assignments` carry the colours of writes still in flight; the places come from `order`.
  */
-export function buildReviewRows(
-  assignments: readonly TeacherHomeworkAssignment[],
-  completedIds: ReadonlySet<string>,
-  completedOpen: boolean,
-): ReviewRow[] {
-  const active: ReviewRow[] = [];
-  const completed: ReviewRow[] = [];
-  for (const assignment of assignments) {
-    (completedIds.has(assignment.id) ? completed : active).push({ kind: 'assignment', key: assignment.id, assignment });
-  }
+export function buildReviewRows(assignments: readonly TeacherHomeworkAssignment[], order: ReviewOrder, completedOpen: boolean): ReviewRow[] {
+  const byId = new Map(assignments.map((assignment) => [assignment.id, assignment] as const));
+  const rowsOf = (ids: readonly string[]): ReviewRow[] =>
+    ids.flatMap((id) => {
+      const assignment = byId.get(id);
+      return assignment ? [{ kind: 'assignment' as const, key: id, assignment }] : [];
+    });
+  const active = rowsOf(order.active);
+  const completed = rowsOf(order.done);
   if (completed.length === 0) return active;
   return [
     ...active,

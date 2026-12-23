@@ -7,11 +7,14 @@ import assert from "node:assert/strict";
 import {
   buildClassOverview,
   classOverviewLegend,
+  describeSegments,
   formatLessonTopics,
   formatJoinedClock,
   lessonCardHeadingId,
   lessonTopics,
+  liveSignal,
   overviewSegment,
+  participantIdle,
   showClassOverview,
   type ClassOverviewParticipant
 } from "@/domain/lesson-class-overview";
@@ -97,7 +100,7 @@ test("buildClassOverview: сдача на проверке не «ждёт от�
   assert.deepEqual(
     overview.rows.map((row) => [row.id, row.signal]),
     [
-      ["polina", { kind: "awaiting", count: 1 }],
+      ["polina", { kind: "awaiting", count: 1, urgent: false }],
       ["artem", { kind: "checking", count: 1 }],
       ["quiet", { kind: "submittedMarked" }]
     ]
@@ -108,12 +111,12 @@ test("buildClassOverview: сдача на проверке не «ждёт от�
 });
 
 test("buildClassOverview: простой и ждущая отметки сдача важнее проверки", () => {
-  // Сдача на проверке с 12-й минуты — простой 11 мин (предупреждение); рядом сдача ждёт отметки.
-  const warn = student("warn", 0, [item(null, 12, false, "PENDING")]);
+  // Сдача на проверке с 12-й минуты, второй номер не тронут — простой 11 мин (предупреждение); рядом сдача ждёт отметки.
+  const warn = student("warn", 0, [item(null, 12, false, "PENDING"), item(null)]);
   const both = student("both", 0, [item(null, 22, false, "CHECKING"), item(null, 21)]);
   const [first, second] = buildClassOverview([warn, both], LIVE).rows;
 
-  assert.deepEqual(first.signal, { kind: "awaiting", count: 1 });
+  assert.deepEqual(first.signal, { kind: "awaiting", count: 1, urgent: false });
   assert.equal(first.id, "both");
   assert.deepEqual(second.signal, { kind: "idleWarn", minutes: 11 });
 });
@@ -135,7 +138,7 @@ test("buildClassOverview: порядок «к кому подойти» — пр
     ["kirill", "polina", "artem"]
   );
   assert.deepEqual(overview.rows[0].signal, { kind: "idleAlert", minutes: 22 });
-  assert.deepEqual(overview.rows[1].signal, { kind: "awaiting", count: 1 });
+  assert.deepEqual(overview.rows[1].signal, { kind: "awaiting", count: 1, urgent: false });
   assert.deepEqual(overview.rows[2].signal, { kind: "submittedMarked" });
 });
 
@@ -168,13 +171,128 @@ test("buildClassOverview: простой-предупреждение ниже �
   assert.deepEqual(overview.rows[2].signal, { kind: "idleWarn", minutes: 10 });
 });
 
-test("buildClassOverview: простой-тревога важнее ждущей сдачи, ждущая сдача — важнее предупреждения", () => {
-  const idleWithWaiting = student("a", 0, [item(null, 2), item(null)]);
-  const warnWithWaiting = student("b", 0, [item(null, 12), item(null)]);
-  const [first, second] = buildClassOverview([warnWithWaiting, idleWithWaiting], LIVE).rows;
+test("buildClassOverview: сдача без отметки остаётся в строке, сколько бы ни ждала; заждавшаяся — среди тревог", () => {
+  // Раньше на 15-й минуте «1 сдача ждёт отметки» сменялась на «21 мин без сдач»: ход за учителем, а строка корила ученика.
+  const longWaiting = student("a", 0, [item(null, 2), item(null)]);
+  const waiting = student("b", 0, [item(null, 12), item(null)]);
+  const rows = buildClassOverview([waiting, longWaiting], LIVE).rows;
 
-  assert.deepEqual(first.signal, { kind: "idleAlert", minutes: 21 });
-  assert.deepEqual(second.signal, { kind: "awaiting", count: 1 });
+  assert.deepEqual(
+    rows.map((row) => [row.id, row.signal]),
+    [
+      ["a", { kind: "awaiting", count: 1, urgent: true }],
+      ["b", { kind: "awaiting", count: 1, urgent: false }]
+    ]
+  );
+});
+
+test("простой — только когда есть что сдавать: решивший всё не краснеет, застрявший на «не решил» — да", () => {
+  const signalOf = (participant: ClassOverviewParticipant) => buildClassOverview([participant], LIVE).rows[0].signal;
+
+  // Последняя сдача — на 2-й минуте, сейчас 23-я.
+  assert.deepEqual(signalOf(student("done", 0, [item("SOLVED", 1), item("PARTIAL", 2)])), { kind: "allMarked" });
+  assert.deepEqual(signalOf(student("skipped", 0, [item("SKIPPED"), item("SKIPPED")])), { kind: "allMarked" });
+  assert.deepEqual(signalOf(student("checking", 0, [item(null, 2, false, "CHECKING")])), { kind: "checking", count: 1 });
+  // «Не решил» можно перерешать прямо на занятии — ученик застрял.
+  assert.deepEqual(signalOf(student("stuck", 0, [item("SOLVED", 1), item("NOT_SOLVED", 2)])), { kind: "idleAlert", minutes: 21 });
+  // Доп. часть открылась, а ученик молчит.
+  assert.deepEqual(signalOf(student("extra", 0, [item("SOLVED", 2), item(null, null, true)])), { kind: "idleAlert", minutes: 21 });
+});
+
+test("запертая доп. часть — не повод для простоя: основная ждёт отметки учителя", () => {
+  const waiting = student("a", 0, [item(null, 2), item(null, null, true)]);
+
+  assert.equal(participantIdle(waiting, LIVE), null);
+  assert.deepEqual(buildClassOverview([waiting], LIVE).rows[0].signal, { kind: "awaiting", count: 1, urgent: true });
+});
+
+test("номеров нет — ход за учителем, а не простой; отсчёт начинается с выдачи", () => {
+  const empty = student("empty", 0, []);
+
+  assert.equal(participantIdle(empty, LIVE), null);
+  assert.deepEqual(buildClassOverview([artem, empty], LIVE).rows[0].signal, { kind: "noNumbers" });
+
+  // Номера выдали на 20-й минуте: на 23-й это три минуты, а не двадцать три.
+  const given = student("given", 0, [{ ...item(null), createdAt: at(20) }]);
+
+  assert.deepEqual(participantIdle(given, LIVE), { level: "ok", idleMinutes: 3, absent: false });
+
+  // Добавили ещё номер — молчание над прежним не обнуляется.
+  const more = student("more", 0, [{ ...item(null), createdAt: at(-60) }, { ...item(null), createdAt: at(22) }]);
+
+  assert.deepEqual(participantIdle(more, LIVE), { level: "alert", idleMinutes: 23, absent: false });
+
+  // Прежние решены, новый дали только что — молчание с выдачи нового.
+  const next = student("next", 0, [{ ...item("SOLVED", 1), createdAt: at(-60) }, { ...item(null), createdAt: at(21) }]);
+
+  assert.deepEqual(participantIdle(next, LIVE), { level: "ok", idleMinutes: 2, absent: false });
+});
+
+test("отметка учителя не превращает ожидание в простой ученика", () => {
+  const marked = (result: string | null, submittedMinute: number | null, markedMinute: number | null, isExtra = false): Item => ({
+    ...item(result, submittedMinute, isExtra),
+    markedAt: markedMinute === null ? null : at(markedMinute)
+  });
+  const idle = (items: Item[]) => participantIdle(student("s", 0, items), LIVE);
+
+  // Сдал на 1-й, ждал учителя, на 22-й получил «не решил»: перерешивает минуту, а не двадцать две.
+  assert.deepEqual(idle([marked("NOT_SOLVED", 1, 22)]), { level: "ok", idleMinutes: 1, absent: false });
+  // На 21-й «решил» открыл доп. часть.
+  assert.deepEqual(idle([marked("SOLVED", 1, 21), marked(null, null, null, true)]), { level: "ok", idleMinutes: 2, absent: false });
+  // Решает на бумаге: учитель отметил номер без сдачи на 20-й.
+  assert.deepEqual(idle([marked("SOLVED", null, 20), marked(null, null, null)]), { level: "ok", idleMinutes: 3, absent: false });
+  // А вот отметка давно сданного номера молчание над следующим не обнуляет.
+  assert.deepEqual(idle([marked("SOLVED", 1, 22), marked(null, null, null)]), { level: "alert", idleMinutes: 22, absent: false });
+  assert.deepEqual(idle([marked("NOT_SOLVED", 1, 22), marked(null, null, null)]), { level: "alert", idleMinutes: 22, absent: false });
+});
+
+test("заждавшаяся сдача краснеет, даже если ученик работает дальше", () => {
+  const working = student("w", 0, [item(null, 2), item("SOLVED", 20), item(null)]);
+  const fresh = student("f", 0, [item(null, 15), item("SOLVED", 20), item(null)]);
+
+  assert.deepEqual(liveSignal(working, LIVE), { kind: "awaiting", count: 1, urgent: true });
+  assert.deepEqual(liveSignal(fresh, LIVE), { kind: "awaiting", count: 1, urgent: false });
+  // Занятие кончилось, идёт досдача — тревог нет.
+  assert.deepEqual(liveSignal(working, { ...LIVE, lessonEndsAt: NOW - MINUTE }), { kind: "awaiting", count: 1, urgent: false });
+});
+
+test("«по уважительной» успокаивает строку и у того, кто был и ушёл; его сдача всё равно ждёт отметки", () => {
+  const left = { ...student("l", 0, [item("SOLVED", 2), item(null)]), attendance: "EXCUSED" as const };
+
+  assert.deepEqual(liveSignal(left, LIVE), { kind: "away", attendance: "EXCUSED" });
+  assert.deepEqual(liveSignal({ ...left, items: [item(null, 2), item(null)] }, LIVE), { kind: "awaiting", count: 1, urgent: true });
+});
+
+test("опоздавшего пустили на 20-й минуте — он не «23 мин не в классе»", () => {
+  const late = { ...student("late", null, [item(null)]), addedAt: at(20) };
+
+  assert.deepEqual(participantIdle(late, LIVE), { level: "ok", idleMinutes: 3, absent: true });
+  assert.deepEqual(participantIdle({ ...late, addedAt: at(-60) }, LIVE), { level: "alert", idleMinutes: 23, absent: true });
+});
+
+test("плашка не спорит с отметкой посещаемости, которую поставил учитель", () => {
+  const absent = (attendance: ClassOverviewParticipant["attendance"]) => ({ ...student("x", null, [item(null)]), attendance });
+  const rowOf = (participant: ClassOverviewParticipant) => buildClassOverview([participant], LIVE).rows[0];
+
+  assert.deepEqual(rowOf(absent("UNKNOWN")).signal, { kind: "idleAlert", minutes: 23 });
+  assert.deepEqual(rowOf(absent("EXCUSED")).signal, { kind: "away", attendance: "EXCUSED" });
+  assert.deepEqual(rowOf(absent("ABSENT")).signal, { kind: "away", attendance: "ABSENT" });
+  // Отмечен как бывший, а сайт не открывал — решает на бумаге: ни «не в классе», ни «без сдач».
+  assert.deepEqual([rowOf(absent("PRESENT")).signal, rowOf(absent("PRESENT")).present], [{ kind: "noSubmissions" }, true]);
+  assert.equal(rowOf(absent("UNKNOWN")).present, false);
+
+  // Отметили «не был», а он пришёл: сама отметка не меняется, но тревога снова живая.
+  const came = { ...student("came", 1, [item(null)]), attendance: "ABSENT" as const };
+
+  assert.deepEqual(rowOf(came).signal, { kind: "idleAlert", minutes: 22 });
+
+  // Отмеченные как отсутствующие — в самом низу, под теми, у кого всё в порядке.
+  const calm = student("calm", 20, [item(null)]);
+
+  assert.deepEqual(
+    buildClassOverview([absent("EXCUSED"), calm], LIVE).rows.map((row) => row.id),
+    ["calm", "x"]
+  );
 });
 
 test("buildClassOverview: ещё не в классе — простой от начала урока; всё отмечено; пока без сдач", () => {
@@ -221,7 +339,7 @@ test("buildClassOverview: в итогах сдача без отметки по�
   assert.deepEqual(
     rows.map((row) => [row.id, row.signal]),
     [
-      ["pending", { kind: "awaiting", count: 1 }],
+      ["pending", { kind: "awaiting", count: 1, urgent: false }],
       ["done", { kind: "solved", solved: 1, total: 1 }]
     ]
   );
@@ -242,47 +360,40 @@ test("buildClassOverview: в итогах сдача на проверке — �
   );
 });
 
-test("classOverviewLegend: у идущего урока все шесть, в итогах — только встречающиеся «ждёт» и «не сдано»", () => {
+test("classOverviewLegend: только то, что есть на шкалах, в порядке светофора; «не сдано» не подписывается", () => {
+  // У Артёма «решил» и «с ошибками», у Полины ещё и сдача без отметки; пустые дорожки в легенду не идут.
   const live = buildClassOverview([artem, polina], LIVE).rows;
-  const finished = buildClassOverview([student("a", 0, [item("SOLVED", 3), item("SKIPPED")])], FINISHED).rows;
-  const finishedOpen = buildClassOverview([student("a", 0, [item("SOLVED", 3), item(null)])], FINISHED).rows;
+  const finished = buildClassOverview(
+    [student("a", 0, [item("SOLVED", 3), item("NOT_SOLVED", 5), item("SKIPPED"), item(null)])],
+    FINISHED
+  ).rows;
 
-  assert.deepEqual(classOverviewLegend(true, live), ["SOLVED", "PARTIAL", "NOT_SOLVED", "SKIPPED", "awaiting", "empty"]);
-  assert.deepEqual(classOverviewLegend(false, finished), ["SOLVED", "PARTIAL", "NOT_SOLVED", "SKIPPED"]);
-  assert.deepEqual(classOverviewLegend(false, finishedOpen), ["SOLVED", "PARTIAL", "NOT_SOLVED", "SKIPPED", "empty"]);
+  assert.deepEqual(classOverviewLegend(live), ["SOLVED", "PARTIAL", "awaiting"]);
+  assert.deepEqual(classOverviewLegend(finished), ["SOLVED", "NOT_SOLVED", "SKIPPED"]);
 });
 
-test("classOverviewLegend: «на проверке» — только когда такие сдачи есть, перед «не сдано»", () => {
+test("classOverviewLegend: «на проверке» — после «ждёт отметки», и только когда такие сдачи есть", () => {
   const checking = student("c", 0, [item("SOLVED", 3), item(null, 22, false, "PENDING"), item(null)]);
-  const live = buildClassOverview([checking, polina], LIVE).rows;
-  const finished = buildClassOverview([checking], FINISHED).rows;
 
-  assert.deepEqual(classOverviewLegend(true, live), [
-    "SOLVED",
-    "PARTIAL",
-    "NOT_SOLVED",
-    "SKIPPED",
-    "awaiting",
-    "checking",
-    "empty"
-  ]);
-  assert.deepEqual(classOverviewLegend(false, finished), ["SOLVED", "PARTIAL", "NOT_SOLVED", "SKIPPED", "checking", "empty"]);
+  assert.deepEqual(classOverviewLegend(buildClassOverview([checking, polina], LIVE).rows), ["SOLVED", "awaiting", "checking"]);
+  assert.deepEqual(classOverviewLegend(buildClassOverview([checking], FINISHED).rows), ["SOLVED", "checking"]);
 });
 
-test("classOverviewLegend: номеров нет ни у кого — шкал нет, легенды тоже; хватает одного набора", () => {
+test("classOverviewLegend: один цвет на шкалах или пустые шкалы — легенды нет", () => {
   const blank = [student("a", 0, []), student("b", null, [])];
-  const oneSet = [student("a", 0, []), student("b", 0, [item(null)])];
+  const untouched = [student("a", 0, []), student("b", 0, [item(null)])];
+  const onlySolved = [student("a", 0, [item("SOLVED", 3), item(null)]), student("b", 0, [item("SOLVED", 4)])];
 
-  assert.deepEqual(classOverviewLegend(true, buildClassOverview(blank, LIVE).rows), []);
-  assert.deepEqual(classOverviewLegend(false, buildClassOverview(blank, FINISHED).rows), []);
-  assert.deepEqual(classOverviewLegend(true, buildClassOverview(oneSet, LIVE).rows), [
-    "SOLVED",
-    "PARTIAL",
-    "NOT_SOLVED",
-    "SKIPPED",
-    "awaiting",
-    "empty"
-  ]);
+  assert.deepEqual(classOverviewLegend(buildClassOverview(blank, LIVE).rows), []);
+  assert.deepEqual(classOverviewLegend(buildClassOverview(blank, FINISHED).rows), []);
+  assert.deepEqual(classOverviewLegend(buildClassOverview(untouched, LIVE).rows), []);
+  assert.deepEqual(classOverviewLegend(buildClassOverview(onlySolved, LIVE).rows), []);
+});
+
+test("classOverviewLegend: цвет доп. части тоже считается", () => {
+  const extraOnly = student("a", 0, [item("SOLVED", 3), item("PARTIAL", 9, true)]);
+
+  assert.deepEqual(classOverviewLegend(buildClassOverview([extraOnly], LIVE).rows), ["SOLVED", "PARTIAL"]);
 });
 
 test("formatJoinedClock: время по Москве в ru и en", () => {
@@ -307,10 +418,21 @@ test("lessonTopics: темы основной части по порядку н�
   assert.deepEqual(lessonTopics([]), []);
 });
 
-test("formatLessonTopics: одна тема — как есть, несколько — первая и «и ещё N», нет — null", () => {
+test("formatLessonTopics: первая тема и «и ещё N» отдельно — чтобы хвост не срезало длинным названием", () => {
   assert.equal(formatLessonTopics([], "{topic} и ещё {n}"), null);
-  assert.equal(formatLessonTopics(["Логарифмы"], "{topic} и ещё {n}"), "Логарифмы");
-  assert.equal(formatLessonTopics(["Логарифмы", "Неравенства", "Модуль"], "{topic} и ещё {n}"), "Логарифмы и ещё 2");
+  assert.deepEqual(formatLessonTopics(["Логарифмы"], "{topic} и ещё {n}"), { topic: "Логарифмы", more: null });
+  assert.deepEqual(formatLessonTopics(["Логарифмы", "Неравенства", "Модуль"], "{topic} и ещё {n}"), { topic: "Логарифмы", more: "и ещё 2" });
+  assert.deepEqual(formatLessonTopics(["Logarithms", "Inequalities"], "{topic} and {n} more"), { topic: "Logarithms", more: "and 1 more" });
+});
+
+test("describeSegments: шкала словами, основная и доп. часть вместе, в порядке светофора", () => {
+  const labels: Record<string, string> = { SOLVED: "решил", PARTIAL: "с ошибками", awaiting: "ждёт отметки", empty: "не сдано" };
+
+  assert.equal(
+    describeSegments({ main: ["SOLVED", "awaiting", "PARTIAL", "empty"], extra: ["SOLVED", "empty"] }, (segment) => labels[segment]),
+    "решил 2, с ошибками 1, ждёт отметки 1, не сдано 2"
+  );
+  assert.equal(describeSegments({ main: [], extra: [] }, (segment) => segment), "");
 });
 
 test("buildClassOverview: строка несёт темы урока ученика", () => {

@@ -3,21 +3,24 @@ import { View, type ScrollViewInstance } from 'react-native';
 
 import type { ParentCallStudentOverview, RecordCallResponse } from '@/api/types';
 import { makeStyles } from '@/theme';
-import { Panel, Text } from '@/ui';
+import { Panel } from '@/ui';
 
 import { CallHistory } from '../sheets/call-history';
 import { RecordCallFields, RecordCallSaveButton } from '../sheets/record-call-form';
 import { useRecordCall, type RecordCallTarget } from '../sheets/use-record-call';
+import { CallPersonHeader } from './call-person-header';
 
 export type RecordCallPanelProps = {
   /** The row selected in the list (the live overview row). */
   student: ParentCallStudentOverview;
+  /** The login, when another row bears the same name. */
+  login: string | null;
   weight?: number;
   /** The list is reloading after a saved call: the next record waits for the new state. */
   settling: boolean;
   /** The call is saved; the form spins until the returned promise settles (the list has the new state). */
   onSaved: (response: RecordCallResponse, target: RecordCallTarget) => Promise<void> | void;
-  onMissing: (message: string) => void;
+  onMissing: (message: string, target: RecordCallTarget) => void;
 };
 
 /**
@@ -26,7 +29,7 @@ export type RecordCallPanelProps = {
  * brings it into view (the site scrolls its inline form into view, owner 09.12.2026): the panel may have been
  * scrolled down through the previous student's history.
  */
-export function RecordCallPanel({ student, weight, settling, onSaved, onMissing }: RecordCallPanelProps) {
+export function RecordCallPanel({ student, login, weight, settling, onSaved, onMissing }: RecordCallPanelProps) {
   const styles = useStyles();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const { studentId, studentName } = student;
@@ -40,11 +43,7 @@ export function RecordCallPanel({ student, weight, settling, onSaved, onMissing 
   return (
     <Panel
       weight={weight}
-      header={
-        <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={2}>
-          {studentName}
-        </Text>
-      }
+      header={<CallPersonHeader name={studentName} login={login} />}
       scrollRef={scrollRef}
       testID="call-record-panel"
     >

@@ -1,6 +1,6 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo } from 'react';
 
-import { MonthCalendar } from '@/components/month-calendar';
+import { MonthCalendar, type MonthCalendarProps } from '@/components/month-calendar';
 import { useI18n } from '@/i18n';
 
 import { buildScheduleWeeks, type ScheduleMonth } from './schedule-model';
@@ -17,11 +17,7 @@ export type ScheduleCalendarProps = {
   onSelectDay: (dayKey: string) => void;
   /** «Сегодня» next to the arrows, shown while the month or the day is not today's. */
   onToday?: () => void;
-  /** The picked day's content, under the month in the same card (site: one card of two parts). */
-  dayPanel?: ReactNode;
-  /** Draw without a card of its own: inside a tablet panel. */
-  bare?: boolean;
-};
+} & Pick<MonthCalendarProps, 'dayPanel' | 'dayPanelRef' | 'onDayPanelLayout' | 'bare'>;
 
 /**
  * The student's month (the shared `MonthCalendar`): a solid dot is a lesson the student is in, a ring an open

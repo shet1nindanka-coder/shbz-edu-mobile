@@ -14,7 +14,7 @@ import {
   type ServerMonitorView,
 } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
-import type { DisplayZone } from '@/domain/time-zone';
+import { zonedDayKey, type DisplayZone } from '@/domain/time-zone';
 import { format, type Dictionary } from '@/lib/i18n';
 
 import { shortDateTime } from './logic';
@@ -26,6 +26,7 @@ export type MonitorPeriod = 'day' | 'week';
 /** The site's `StatusKey`: a check's verdict, or no check yet (`none`), or the monitor switched off (`off`). */
 export type MonitorStatusKey = AvailabilityStatus | 'none' | 'off';
 export type TelegramState = 'off' | 'ok' | 'failing' | 'unknown';
+export type VideoState = 'off' | 'ok' | 'failing';
 /** A coloured chip only where attention is needed (94 R25: monitor states in red / yellow). */
 export type AttentionTone = 'red' | 'yellow';
 
@@ -53,6 +54,18 @@ export function availabilityTone(status: MonitorStatusKey): AttentionTone | null
 
 export function telegramTone(state: TelegramState): AttentionTone | null {
   return state === 'failing' ? 'red' : null;
+}
+
+/** The video server of the lesson calls: not configured, answers, does not answer (95-sync-developer C8). */
+export function videoStateOf(video: ServerMonitorView['video']): VideoState {
+  if (!video) return 'off';
+  return video.ok ? 'ok' : 'failing';
+}
+
+/** «звонков сейчас: 2 · участников: 5 · ответ за 41 мс»; null while there is nobody to ask. */
+export function videoNowText(video: ServerMonitorView['video'], t: ServerDict): string | null {
+  if (!video?.ok) return null;
+  return format(t.videoNow, { calls: video.calls, people: video.people, ms: video.latencyMs ?? 0 });
 }
 
 // ───────────────────────────── numbers and durations ─────────────────────────────
@@ -129,7 +142,8 @@ export function metricTiles(latest: Latest, t: ServerDict, locale: Locale): Metr
       value: value('rss', latest.processRssMb),
       hint: format(t.metrics.rss.hint, { uptime: formatDuration(latest.processUptimeSec * 1000, t.durations) }),
     },
-    eventLoop: { value: value('eventLoop', latest.eventLoopP99Ms), hint: t.metrics.eventLoop.hint },
+    // The longest freeze of five minutes; a sample from before it was measured has only its p99.
+    eventLoop: { value: value('eventLoop', latest.eventLoopMaxMs ?? latest.eventLoopP99Ms), hint: t.metrics.eventLoop.hint },
     swap: { value: value('swap', latest.swapUsedMb), hint: format(t.metrics.swap.hint, { total: latest.swapTotalMb }) },
   };
   return visibleMetrics(latest).map((key) => ({ key, label: t.metrics[key].label, ...facts[key] }));
@@ -382,7 +396,9 @@ export function incidentRows(view: Pick<ServerMonitorView, 'now' | 'incidents'>,
       caption = `${format(withoutPart(i.since, 'duration'), { from })} · ${i.ongoing}`;
       when = `${format(i.since, { from, duration: length ?? '' })} · ${i.ongoing}`;
     } else {
-      const to = at(incident.to);
+      // The date is not said twice: an incident of half an hour ends on the day it began.
+      const sameDay = zonedDayKey(incident.from, zone) === zonedDayKey(incident.to, zone);
+      const to = (sameDay ? formatInZone(incident.to, 'time', locale, zone) : null) ?? at(incident.to);
       caption = format(withoutPart(i.range, 'duration'), { from, to });
       when = format(i.range, { from, to, duration: length ?? '' });
     }

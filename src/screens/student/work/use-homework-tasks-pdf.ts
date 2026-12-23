@@ -18,7 +18,8 @@ export type HomeworkTasksPdf = {
  * «Скачать задания» of a homework (site `/student/homeworks/{id}/pdf`, decision of 01.12.2026): the tasks
  * only — the answers are never given to the student. When the server cannot print a PDF (`503
  * pdfRendererUnavailable`) the printable HTML of the same document is fetched instead, as the site falls
- * back to it. The file opens in the app's viewer, titled with the homework's label.
+ * back to it. A server that is only busy (`503 pdfBusy`) is not that case: its text is shown and the student
+ * presses again (95-sync-student §2.9). The file opens in the app's viewer, titled with the homework's label.
  */
 export function useHomeworkTasksPdf(assignmentId: string, title: string): HomeworkTasksPdf {
   const api = useApi();

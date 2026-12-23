@@ -3,12 +3,12 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
-import { LoadFailure, isWaitingForNetwork } from '@/components/load-failure';
+import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import { format } from '@/lib/i18n';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Avatar, Button, Icon, ListCard, ListRow, LoadingState, Notice, Screen, SectionCaption, Segmented, Text, TextField } from '@/ui';
+import { Avatar, Button, Icon, ListCard, ListRow, LoadingState, Notice, Screen, SectionCaption, Segmented, Text, TextField, accessibilityLabelOf } from '@/ui';
 
 import { TARGET_SEARCH_DELAY_MS, targetQuery, type TargetState } from './new-lesson-logic';
 
@@ -65,13 +65,14 @@ export function TargetChooser({ header, onPick }: TargetChooserProps) {
     );
   }
 
+  const stale = refreshFailureOf(targets);
   const searching = state.q.trim() !== '';
   // Tabs only for a teacher with favorites to switch between (a developer is always answered "all").
   const showTabs = data.counts.favorites > 0 && !searching;
 
   return (
     <Screen testID="planner-lesson-new-screen" header={header} onRefresh={refresh} refreshing={refreshing} maxWidth={column}>
-      {targets.isError ? <Notice tone="error" text={errorText(targets.error, m.common.errors.generic)} testID="lesson-targets-refresh-error" /> : null}
+      {stale ? <Notice tone="error" text={errorText(stale.error, m.common.errors.generic)} testID="lesson-targets-refresh-error" /> : null}
       <TextField
         value={typed}
         onChangeText={setTyped}
@@ -104,6 +105,9 @@ export function TargetChooser({ header, onPick }: TargetChooserProps) {
               <ListRow
                 key={student.id}
                 title={student.name}
+                // The one caption a student may have here: two of one full name are told apart by the login.
+                subtitle={student.login ?? undefined}
+                accessibilityLabel={accessibilityLabelOf([student.name, student.login, student.favorite ? s.favorites : null])}
                 left={<Avatar name={student.name} tone="neutral" />}
                 right={student.favorite ? <Icon name="star" size={theme.sizes.icon.sm} color="textMuted" /> : undefined}
                 divider={index < data.students.length - 1}

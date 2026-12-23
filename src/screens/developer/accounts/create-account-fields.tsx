@@ -97,7 +97,7 @@ export function CreateAccountFields({ form, nameRef }: { form: CreateAccountForm
           disabled={form.pending}
           testID="create-account-password"
         />
-        <PasswordFeedback password={form.password} okText={fields.passwordOk} testID="create-account-password-feedback" />
+        <PasswordFeedback password={form.password} owner={{ name: form.name, login: form.login }} okText={fields.passwordOk} testID="create-account-password-feedback" />
         {form.suggestion ? (
           <PasswordSuggestion
             suggestion={form.suggestion}

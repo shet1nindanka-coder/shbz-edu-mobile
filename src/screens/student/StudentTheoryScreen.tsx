@@ -12,7 +12,7 @@ import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { EmptyState, Icon, ListCard, LoadingState, Notice, Panel, Panels, Screen, Text, TextField } from '@/ui';
 
-import { RefreshError } from './study/refresh-error';
+import { RefreshError, staleDataFailure } from './study/refresh-error';
 import { TheoryCard, type TheoryTopic } from './study/theory-card';
 import { shouldDropTheoryLink, theoryLinkStep } from './study/theory-link';
 
@@ -61,6 +61,7 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
   const { refreshing, refresh } = usePullRefresh([library]);
   useRefetchOnFocus([library]);
   const topics = library.data?.topics;
+  const refreshFailure = staleDataFailure([library]);
 
   const shown = useMemo(() => {
     const needle = filter.trim().toLocaleLowerCase();
@@ -121,7 +122,7 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
     const selected = shown.find((topic) => topic.id === pickedId) ?? shown[0] ?? null;
     return (
       <Screen testID="student-theory-screen" header={<ShellAppBar title={m.shell.tabs.theory} />} scroll={false} maxWidth="full">
-        {library.isError ? <RefreshError error={library.error} testID="theory-refresh-error" /> : null}
+        {refreshFailure ? <RefreshError error={refreshFailure.error} testID="theory-refresh-error" /> : null}
         {fileActions.error ? (
           <Notice tone="error" text={fileActions.error} onDismiss={fileActions.dismissError} dismissLabel={m.common.actions.close} testID="theory-file-error" />
         ) : null}
@@ -179,7 +180,7 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
     <Screen testID="student-theory-screen" header={<ShellAppBar title={m.shell.tabs.theory} />} scrollRef={scroll} refreshing={refreshing} onRefresh={refresh}>
       {topics ? (
         <>
-          {library.isError ? <RefreshError error={library.error} testID="theory-refresh-error" /> : null}
+          {refreshFailure ? <RefreshError error={refreshFailure.error} testID="theory-refresh-error" /> : null}
           {fileActions.error ? (
             <Notice
               tone="error"

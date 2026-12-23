@@ -6,7 +6,8 @@ import { RefreshControl, View } from 'react-native';
 import { errorText, hasErrorCode, qk, useApi } from '@/api';
 import type { IssueHomeworkRequest } from '@/api/types';
 import { useDateTimeLabels } from '@/components/date-time';
-import { LoadFailure, loadFailureOf } from '@/components/load-failure';
+import { TopicConditionsNotice } from '@/components/lesson-number-picker';
+import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { NumberSelectCard } from '@/components/number-select-card';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { formatInZone } from '@/domain/dates';
@@ -157,6 +158,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
     setNotice(null);
   };
 
+  const refreshFailure = data ? refreshFailureOf(board) : null;
   const header = (
     <View style={styles.header}>
       {notice ? (
@@ -180,7 +182,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
           testID="assign-notice"
         />
       ) : null}
-      {board.isError && data ? <Notice tone="error" text={errorText(board.error, m.common.errors.generic)} testID="assign-refresh-error" /> : null}
+      {refreshFailure ? <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="assign-refresh-error" /> : null}
       {data && !data.deadlinesEnabled ? <Notice tone="warning" text={t.dbOutdated} testID="assign-db-outdated" /> : null}
       {topic && topics ? (
         <>
@@ -201,27 +203,17 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
           />
           <View style={styles.links}>
             <TextButton label={t.pickWithAi} onPress={() => navigation.open({ screen: 'planner.draftNew', studentId })} testID="assign-pick-ai" />
-            {picked.length > 0 ? (
-              <TextButton label={t.clearSelection} tone="danger" disabled={issue.isPending} onPress={() => setSelected([])} testID="assign-clear" />
-            ) : null}
+            {/* Always there: appearing with the first number it moved the grid under the finger (95 §2.8 item 4). */}
+            <TextButton
+              label={t.clearSelection}
+              tone="danger"
+              disabled={picked.length === 0 || issue.isPending}
+              onPress={() => setSelected([])}
+              testID="assign-clear"
+            />
           </View>
           {needsConditions && conditions.isError ? (
-            <Notice
-              tone="warning"
-              // A retry over statements read earlier waits offline instead of failing: say why nothing happens.
-              text={conditions.fetchStatus === 'paused' ? dict.connection.offlineAny : dict.topics.widgets.conditionsFailed}
-              action={
-                <Button
-                  label={m.common.actions.retry}
-                  size="sm"
-                  variant="outline"
-                  loading={conditions.isFetching}
-                  onPress={() => void conditions.refetch()}
-                  testID="assign-conditions-retry"
-                />
-              }
-              testID="assign-conditions-error"
-            />
+            <TopicConditionsNotice onRetry={() => void conditions.refetch()} retrying={conditions.isFetching} testID="assign-conditions-error" />
           ) : null}
         </>
       ) : null}

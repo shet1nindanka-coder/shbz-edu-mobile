@@ -78,7 +78,8 @@ export function JoinRequests({ requests, deciding, disabled, onDecide }: JoinReq
 
 const useStyles = makeStyles((t) => ({
   card: { gap: t.space.md },
-  request: { gap: t.space.sm },
-  who: { gap: t.space.xxs },
+  // A tablet has the room for the answer next to the name; on a phone the buttons stand under it.
+  request: t.tablet ? { flexDirection: 'row', alignItems: 'center', gap: t.space.lg } : { gap: t.space.sm },
+  who: t.tablet ? { flex: 1, minWidth: 0, gap: t.space.xxxs } : { gap: t.space.xxs },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm },
 }));

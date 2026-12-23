@@ -31,7 +31,10 @@ import {
   isPollBroken,
   lessonItemChip,
   lessonParts,
+  lessonRemark,
   nextPollDelay,
+  pickLessonItemId,
+  planGroups,
   recognizedAnswerOf,
   secondsUntil,
   splitHomeworks,
@@ -68,13 +71,31 @@ describe("homework list", () => {
     assert.equal(isHomeworkCompleted({ totalNumbers: 0, solvedCount: 0 }), false);
   });
 
-  it("splits active and archived keeping the server order", () => {
+  const NOW = Date.parse("2026-11-16T10:00:00.000Z");
+
+  it("splits active and archived; without deadlines both keep the server order", () => {
     const list = [hw("a", 0, 3), hw("b", 2, 2), hw("c", 1, 3), hw("d", 1, 1)];
-    const { active, archived } = splitHomeworks(list);
+    const { active, archived } = splitHomeworks(list, NOW);
     assert.deepEqual(active.map((item) => item.id), ["a", "c"]);
     assert.deepEqual(archived.map((item) => item.id), ["b", "d"]);
   });
 
+  it("active: what is to be handed in next first, then without a deadline, then the overdue ones, the freshest first", () => {
+    const list = [
+      hw("oldest", 0, 3, { deadlineAt: "2026-11-01T17:00:00.000Z" }),
+      hw("missed", 0, 3, { deadlineAt: "2026-11-15T17:00:00.000Z" }),
+      hw("none", 0, 3),
+      hw("friday", 0, 3, { deadlineAt: "2026-11-20T17:00:00.000Z" }),
+      hw("done", 3, 3, { deadlineAt: "2026-11-02T17:00:00.000Z" }),
+      hw("today", 0, 3, { deadlineAt: "2026-11-16T17:00:00.000Z" })
+    ];
+    assert.deepEqual(splitHomeworks(list, NOW).active.map((item) => item.id), ["today", "friday", "none", "missed", "oldest"]);
+    // The deadline has passed while the list is open: the homework moves down by itself.
+    assert.deepEqual(
+      splitHomeworks(list, Date.parse("2026-11-16T17:00:01.000Z")).active.map((item) => item.id),
+      ["friday", "none", "today", "missed", "oldest"]
+    );
+  });
 });
 
 describe("check results", () => {
@@ -291,7 +312,7 @@ describe("live lesson", () => {
     const parts = lessonParts([
       item("e1", 3, { isExtra: true }),
       item("b", 1),
-      item("a", 0, { closed: true, canSubmit: false, result: "SOLVED" }),
+      item("a", 0, { closed: true, passed: true, canSubmit: false, result: "SOLVED" }),
       item("c", 2)
     ]);
     assert.deepEqual(parts.main.map((entry) => entry.id), ["a", "b", "c"]);
@@ -301,9 +322,46 @@ describe("live lesson", () => {
     assert.equal(parts.extraUnlocked, false);
   });
 
-  it("the extra part is unlocked when every main item is closed — also with no main items", () => {
-    assert.equal(lessonParts([item("a", 0, { closed: true }), item("e", 1, { isExtra: true })]).extraUnlocked, true);
+  it("the extra part is unlocked when every main item is passed — also with no main items", () => {
+    assert.equal(lessonParts([item("a", 0, { closed: true, passed: true }), item("e", 1, { isExtra: true })]).extraUnlocked, true);
     assert.equal(lessonParts([item("e", 0, { isExtra: true })]).extraUnlocked, true);
+  });
+
+  it("a number handed in without an AI check is passed, not closed: it opens the extra part and is not counted as closed", () => {
+    const unchecked = submission("a", { status: "DONE", verdict: "UNCERTAIN", checkSkipped: true });
+    const parts = lessonParts([item("a", 0, { submission: unchecked, passed: true }), item("b", 1, { closed: true, passed: true }), item("e", 2, { isExtra: true })]);
+    assert.deepEqual([parts.closedMain, parts.remainingMain, parts.extraUnlocked], [1, 0, true]);
+    // «Ещё N номеров — и…» counts what is not passed.
+    assert.equal(lessonParts([item("a", 0, { submission: unchecked, passed: true }), item("b", 1), item("e", 2, { isExtra: true })]).remainingMain, 1);
+  });
+
+  it("the card opens on a number that waits for the student, not on one that waits for the teacher", () => {
+    const unchecked = item("a", 0, { submission: submission("a", { status: "DONE", verdict: "UNCERTAIN", checkSkipped: true }), passed: true });
+    const running = item("b", 1, { submission: submission("b", { status: "CHECKING" }), canSubmit: false });
+    const redo = item("c", 2, { result: "NOT_SOLVED", submission: submission("c", { status: "DONE", verdict: "INCORRECT" }) });
+    const fresh = item("d", 3);
+    assert.equal(pickLessonItemId([unchecked, running, redo, fresh], null), "c");
+    assert.equal(pickLessonItemId([unchecked, running, fresh], null), "d");
+    // Nothing waits for the student: the first that may be handed in again.
+    assert.equal(pickLessonItemId([running, unchecked], null), "a");
+    assert.equal(pickLessonItemId([item("x", 0, { closed: true, passed: true, canSubmit: false }), running], null), "b");
+    // A check that failed is the student's move again.
+    const failed = item("f", 0, { submission: submission("f", { status: "FAILED", errorCode: "timeout" }) });
+    assert.equal(pickLessonItemId([unchecked, failed], null), "f");
+    // The student's own choice stays while the number is on the screen.
+    assert.equal(pickLessonItemId([unchecked, fresh], "a"), "a");
+    assert.equal(pickLessonItemId([unchecked, fresh], "gone"), "d");
+    assert.equal(pickLessonItemId([], null), null);
+  });
+
+  it("the plan names a topic once; the extra part starts a group of its own", () => {
+    const of = (id: string, order: number, topicId: string, isExtra = false) => item(id, order, { topicId, topicTitle: `тема ${topicId}`, isExtra });
+    const groups = planGroups([of("a", 0, "1"), of("b", 1, "1"), of("c", 2, "2"), of("d", 3, "2", true), of("e", 4, "1", true)]);
+    assert.deepEqual(
+      groups.map((group) => [group.topicTitle, group.items.map((entry) => entry.id)]),
+      [["тема 1", ["a", "b"]], ["тема 2", ["c"]], [null, ["d"]], ["тема 1", ["e"]]]
+    );
+    assert.deepEqual(planGroups([]), []);
   });
 
   it("chip: the result wins, else the verdict of a finished latest submission", () => {
@@ -318,6 +376,16 @@ describe("live lesson", () => {
     assert.equal(lessonItemChip({ result: null, submission: submission("a") }), null);
     assert.equal(lessonItemChip({ result: null, submission: submission("a", { status: "FAILED", errorCode: "timeout" }) }), null);
     assert.equal(lessonItemChip({ result: null, submission: null }), null);
+  });
+
+  it("the remark is the comment of the finished check; «проверит учитель» goes once he has answered", () => {
+    const wrong = submission("a", { status: "DONE", verdict: "INCORRECT", comment: "Ошибка в знаке." });
+    const unsure = submission("a", { status: "DONE", verdict: "UNCERTAIN", comment: "Покажи его учителю." });
+    assert.equal(lessonRemark({ result: "NOT_SOLVED", submission: wrong }), "Ошибка в знаке.");
+    assert.equal(lessonRemark({ result: null, submission: unsure }), "Покажи его учителю.");
+    assert.equal(lessonRemark({ result: "SOLVED", submission: unsure }), null);
+    assert.equal(lessonRemark({ result: null, submission: submission("a", { comment: "x" }) }), null);
+    assert.equal(lessonRemark({ result: null, submission: null }), null);
   });
 
   it("something is running while any latest submission is PENDING or CHECKING", () => {
@@ -350,6 +418,30 @@ describe("live lesson", () => {
     assert.equal(merged.next.active?.items[0].submission?.comment, "Верно.");
     // Untouched items keep their identity, so their cards do not re-render.
     assert.equal(merged.next.active?.items[1], before.active?.items[1]);
+  });
+
+  it("a poll carries `passed` and `checkSkipped`: a hand-in without a check opens the extra part at once", () => {
+    const skipped = submission("a", { status: "DONE", verdict: "UNCERTAIN", checkSkipped: true });
+    const before = applySubmission(lesson([item("a", 0), item("e", 1, { isExtra: true, canSubmit: false })]), skipped);
+    assert.equal(before.active?.items[0].canSubmit, false);
+    const merged = applyLessonState(before, {
+      serverNow: "2026-11-16T10:05:02.000Z",
+      status: "ACTIVE",
+      items: [
+        { id: "a", result: null, submission: skipped, closed: false, canSubmit: true, passed: true },
+        { id: "e", result: null, submission: null, closed: false, canSubmit: true, passed: false }
+      ]
+    });
+    assert.equal(merged.changed, true);
+    assert.deepEqual(merged.next.active?.items.map((entry) => [entry.passed, entry.canSubmit]), [[true, true], [false, true]]);
+    // The same submission, now known to be unchecked, is a change too.
+    const known = submission("a", { status: "DONE", verdict: "UNCERTAIN" });
+    const again = applyLessonState(applySubmission(lesson([item("a", 0)]), known), {
+      serverNow: "",
+      status: "ACTIVE",
+      items: [{ id: "a", result: null, submission: skipped, closed: false, canSubmit: false, passed: false }]
+    });
+    assert.equal(again.next.active?.items[0].submission?.checkSkipped, true);
   });
 
   it("a poll without differences returns the same object", () => {
@@ -404,6 +496,7 @@ describe("live lesson", () => {
     assert.equal(merged.resultChanged, true);
     assert.equal(merged.next.active?.items[0].result, "SOLVED");
     assert.equal(merged.next.active?.items[0].closed, true);
+    assert.equal(merged.next.active?.items[0].passed, true);
     assert.equal(merged.next.active?.items[0].submission?.id, "new");
   });
 
@@ -475,7 +568,7 @@ describe("server clock and schedule edges (03 §5.3)", () => {
 });
 
 describe("photo slots", () => {
-  it("free slots = max − attached − uploading, never negative", () => {
+  it("free slots = max − attached − on their way or not sent, never negative", () => {
     assert.equal(freePhotoSlots(10, 3), 7);
     assert.equal(freePhotoSlots(10, 9, 1), 0);
     assert.equal(freePhotoSlots(10, 12), 0);

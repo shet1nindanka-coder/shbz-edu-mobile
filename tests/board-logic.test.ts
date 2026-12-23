@@ -1,5 +1,5 @@
-// The lesson whiteboard's screen rules (docs/spec/93-sync-whiteboard.md §3.8, §6): the outbox batching, the
-// resync order, the connection dot and the banner, the closing timer, people and following, pen preferences,
+// The lesson whiteboard's screen rules (docs/spec/93-sync-whiteboard.md §3.8, §6, 95-sync-whiteboard §6): the outbox batching
+// and its pauses, the resync order, the connection dot and the banner, the closing timer, «Сдать», people and following, pen preferences,
 // the phone's tool width, where «К занятию» leads, the condition card.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
@@ -36,7 +36,9 @@ import {
   pushBounded,
   queueWithUpdate,
   resyncItems,
+  saveRetryDelay,
   shouldRefetchAfterAway,
+  submitWindowOpen,
   toolButtonWidth,
   type ClientOp,
   type LastView,
@@ -144,12 +146,29 @@ describe("board connection, banner and closing", () => {
     assert.equal(connectionOf({ status: "refused", code: "rateLimited", retryAt: "2026-12-21T10:00:05.000Z" }), "offline");
   });
 
-  it("shows one banner: closed, then locked (a student), then offline", () => {
-    const locked = { studentsLocked: true };
-    assert.equal(boardBanner({ closed: true, role: "student", state: locked, connection: "offline" }), "closed");
-    assert.equal(boardBanner({ closed: false, role: "student", state: locked, connection: "offline" }), "locked");
-    assert.equal(boardBanner({ closed: false, role: "leader", state: locked, connection: "offline" }), "offline");
-    assert.equal(boardBanner({ closed: false, role: "leader", state: locked, connection: "live" }), null);
+  it("shows one banner: why it closed, then the board was not read, then locked (a student), then offline", () => {
+    const base = { closeReason: null, snapshotFailing: false, role: "student" as const, state: { studentsLocked: true }, connection: "offline" as const };
+    assert.deepEqual(boardBanner({ ...base, closeReason: "cancelled", snapshotFailing: true }), { kind: "closed", reason: "cancelled" });
+    assert.deepEqual(boardBanner({ ...base, snapshotFailing: true, connection: "live" }), { kind: "snapshotFailed" });
+    // Without a connection it is the connection that matters.
+    assert.deepEqual(boardBanner({ ...base, snapshotFailing: true }), { kind: "locked" });
+    assert.deepEqual(boardBanner({ ...base, snapshotFailing: true, role: "leader" }), { kind: "offline" });
+    assert.deepEqual(boardBanner(base), { kind: "locked" });
+    assert.deepEqual(boardBanner({ ...base, role: "leader" }), { kind: "offline" });
+    assert.equal(boardBanner({ ...base, role: "leader", connection: "live" }), null);
+  });
+
+  it("waits 2, 4, 8 and then 15 s between failed saves", () => {
+    assert.deepEqual([0, 1, 2, 3, 4, 20].map(saveRetryDelay), [2000, 4000, 8000, 15_000, 15_000, 15_000]);
+  });
+
+  it("«Сдать» is there from the opening to the closing of the lesson for solutions", () => {
+    const window = { opensAt: "2026-12-21T09:55:00.000Z", closesAt: "2026-12-21T11:20:00.000Z" };
+    assert.equal(submitWindowOpen(window, Date.parse("2026-12-21T09:54:59.999Z")), false);
+    assert.equal(submitWindowOpen(window, Date.parse("2026-12-21T09:55:00.000Z")), true);
+    assert.equal(submitWindowOpen(window, Date.parse("2026-12-21T11:19:59.999Z")), true);
+    assert.equal(submitWindowOpen(window, Date.parse("2026-12-21T11:20:00.000Z")), false);
+    assert.equal(submitWindowOpen(null, Date.parse("2026-12-21T10:00:00.000Z")), false);
   });
 
   it("closes by the server's clock", () => {
@@ -227,11 +246,15 @@ describe("board pen preferences", () => {
 
 describe("board layout and navigation", () => {
   it("keeps 44-pt tools when they fit, else 36, else as narrow as needed but never under 32", () => {
-    assert.equal(toolButtonWidth(1000, 10, 26), 44);
-    assert.equal(toolButtonWidth(374, 10, 26), 34);
-    assert.equal(toolButtonWidth(390, 10, 26), 36);
-    assert.equal(toolButtonWidth(300, 10, 26), 32);
-    assert.equal(toolButtonWidth(420, 9, 24), 44);
+    // The row of the board: the island's padding 8 and 2 between the buttons; the window without 8 on each side.
+    const width = (window: number, count: number) => toolButtonWidth(window - 16, count, 8 + 2 * (count - 1));
+    // Eight tools of a student; nine — a leader's, or a student's with «Сдать».
+    assert.deepEqual([width(375, 8), width(375, 9)], [36, 36]);
+    assert.deepEqual([width(390, 8), width(390, 9)], [44, 36]);
+    assert.deepEqual([width(430, 9), width(440, 9)], [36, 44]);
+    assert.equal(width(360, 9), 35);
+    assert.equal(width(280, 9), 32);
+    assert.equal(toolButtonWidth(1000, 9, 24), 44);
   });
 
   it("folds leader actions and zoom into «⋯» on a phone and a narrow tablet", () => {

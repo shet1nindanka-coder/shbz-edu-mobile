@@ -26,7 +26,7 @@ import type {
 import { LIMITS } from "@/api/types";
 import { findHomeworkNumberTwins, parseNumbersInput } from "@/domain/numbers";
 import { normalizeMultilineText, normalizeSingleLineText } from "@/domain/text";
-import { buildImportPlan, buildImportUpdateData, parseTopicImportText, type ParsedImport } from "@/domain/topic-import";
+import { buildImportPlan, buildImportUpdateData, findImportBrokenFormulas, parseTopicImportText, type ParsedImport } from "@/domain/topic-import";
 import { TOPIC_IMPORT_PROMPT } from "@/domain/topic-import-prompt";
 import {
   buildTopicNumbersChangePlan,
@@ -291,7 +291,8 @@ export function createContent(ctx: MockContext): ContentApi {
     async getTopicConditions(topicId) {
       auth.requireStaff();
       limits.enforce("api:topic-conditions");
-      // Never fails: an empty or unknown topic id yields an empty map (90-addendum-2 A.2.9).
+      // An empty or unknown topic id yields an empty map. A failure of the server is not one: it rejects with
+      // `503 serviceUnavailable` (95-sync-shell §2.9, a correction of 90-addendum-2 A.2.9); here only a forced error does.
       const conditions: Record<string, string | null> = {};
       const id = ctx.validate.id(topicId);
       if (id === null) return conditions;
@@ -711,8 +712,8 @@ export function createContent(ctx: MockContext): ContentApi {
         sample: parsed.numbers.slice(0, IMPORT_SAMPLE_SIZE),
         warnings: parsed.warnings,
         issues: parsed.issues,
-        // SYNC-TODO(developer): `findImportBrokenFormulas` over `ctx.brokenFormulas` (95-sync-developer §3.3.5, 96 R18).
-        brokenFormulas: [],
+        // A warning, never a refusal: the student would see the source of such a formula instead of the formula.
+        brokenFormulas: findImportBrokenFormulas(parsed.numbers, ctx.brokenFormulas),
       };
 
       if (!topic) {

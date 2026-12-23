@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { View } from 'react-native';
 
 import type { ActiveLessonDto, GetLessonResponse, LessonItemDto, PhotoUpload } from '@/api/types';
 import { PhotoSourceSheet } from '@/components/files';
@@ -8,12 +8,13 @@ import { formatInZone } from '@/domain/dates';
 import { format, plural, useI18n } from '@/i18n';
 import { useServerNow } from '@/services/clock';
 import { makeStyles, useTheme } from '@/theme';
-import { Card, Icon, Notice, NumberTile, Panel, Panels, PressableScale, Text, TextButton } from '@/ui';
+import { Card, Icon, Notice, Panel, Panels, Text, TextButton } from '@/ui';
 
 import { LessonItemCard } from './lesson-item-card';
+import { LessonNumberStrip, LessonPlan } from './lesson-numbers';
 import { LessonSubmitSheet } from './lesson-submit-sheet';
 import { LessonSummaryBar, LessonTimeLeft } from './lesson-summary-bar';
-import { lessonParts, lessonTileStatus, pickLessonItemId, visibleLessonItems } from './logic';
+import { lessonParts, pickLessonItemId, visibleLessonItems } from './logic';
 import { useLiveLesson } from './use-live-lesson';
 import { usePhotoSource } from './use-photo-source';
 
@@ -67,17 +68,15 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
   const [draft, setDraft] = useState<PhotoUpload[]>([]);
   const [previewOpen, setPreviewOpen] = useState(false);
 
-  const onPicked = useCallback(
-    (files: PhotoUpload[]) => {
-      setDraft((current) => [...current, ...files].slice(0, maxPhotos));
-      setPreviewOpen(true);
-    },
-    [maxPhotos],
-  );
-  const source = usePhotoSource(maxPhotos - draft.length, onPicked);
+  const source = usePhotoSource(maxPhotos - draft.length, (files) => {
+    setDraft((current) => [...current, ...files].slice(0, maxPhotos));
+    setPreviewOpen(true);
+  });
   const { clearProblem, openSheet } = source;
 
   const begin = (item: LessonItemDto) => {
+    // New shots replace the ones of a hand-in that failed.
+    state.forgetFailed(item.id);
     setTarget(item);
     setDraft([]);
     // A preview that is still marked open was never presented (iOS refuses a modal asked for while the
@@ -138,7 +137,8 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
       uploadPercent={state.uploadPercent}
       submitDisabled={submitDisabled}
       submitError={state.submitErrors[current.id] ?? null}
-      onDismissSubmitError={() => state.dismissSubmitError(current.id)}
+      onDismissSubmitError={() => state.forgetFailed(current.id)}
+      onResend={state.canResend(current.id) ? () => state.resend(current) : undefined}
       pickProblem={isTarget && !previewOpen ? source.problem : null}
       onDismissPickProblem={clearProblem}
       preparing={isTarget && source.preparing && !previewOpen}
@@ -182,7 +182,7 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
     <View style={[styles.root, theme.tablet ? styles.rootWide : null]} testID="lesson-live">
       {theme.tablet ? (
         // Tablet (docs/design/glass-over-paper.md §1 rule 7): the current number on the left, the plan of
-        // the lesson — every number with its topic — on the right, both down to the dock.
+        // the lesson — its numbers by topic — on the right, both down to the dock.
         <>
           {notices}
           {summary}
@@ -190,36 +190,15 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
             {card ?? <Panel weight={3}>{noItems}</Panel>}
             <Panel
               weight={2}
-              padded={false}
               header={
-                <View style={styles.planHead}>
-                  <Text variant="sectionTitle" accessibilityRole="header" style={styles.planTitle}>
-                    {m.studentWork.lesson.plan}
-                  </Text>
-                </View>
+                <Text variant="sectionTitle" accessibilityRole="header">
+                  {m.studentWork.lesson.plan}
+                </Text>
               }
-              footer={locked ? <View style={styles.planFooter}>{locked}</View> : undefined}
-              contentStyle={styles.plan}
               testID="lesson-items"
             >
-              {items.map((item, index) => (
-                <PressableScale
-                  key={item.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${item.number}, ${item.topicTitle}`}
-                  accessibilityState={{ selected: item.id === currentId }}
-                  onPress={() => setPickedId(item.id)}
-                  scaleTo={1}
-                  pressedStyle={styles.pressed}
-                  testID={`lesson-tile-${item.number}`}
-                  style={[styles.planRow, index < items.length - 1 ? styles.planDivider : null]}
-                >
-                  <NumberTile label={item.number} status={lessonTileStatus(item)} current={item.id === currentId} style={styles.planTile} />
-                  <Text variant="body" color="label" numberOfLines={2} style={styles.planTopic}>
-                    {item.topicTitle}
-                  </Text>
-                </PressableScale>
-              ))}
+              <LessonPlan items={items} currentId={currentId} onSelect={setPickedId} />
+              {locked}
             </Panel>
           </Panels>
         </>
@@ -230,21 +209,8 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
           {items.length === 0 ? (
             noItems
           ) : (
-            // One row, scrolled sideways; the screen gutter is cancelled so the tiles run to the edges.
             // The tiles are the progress: «Закрыто 1 из 3» is said to a screen reader, not printed above them.
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityLabel={closed} style={styles.strip} contentContainerStyle={styles.stripContent} testID="lesson-items">
-              {items.map((item) => (
-                <NumberTile
-                  key={item.id}
-                  label={item.number}
-                  status={lessonTileStatus(item)}
-                  current={item.id === currentId}
-                  onPress={() => setPickedId(item.id)}
-                  testID={`lesson-tile-${item.number}`}
-                />
-              ))}
-              {locked}
-            </ScrollView>
+            <LessonNumberStrip items={items} currentId={currentId} onSelect={setPickedId} accessibilityLabel={closed} trailing={locked} />
           )}
           {card}
         </>
@@ -282,8 +248,6 @@ const useStyles = makeStyles((t) => ({
   root: { gap: t.space.block },
   rootWide: { flex: 1, minHeight: 0 },
   cardWide: { flex: 3, minWidth: 0 },
-  strip: { marginHorizontal: -t.space.gutter, flexGrow: 0 },
-  stripContent: { gap: t.space.sm, paddingHorizontal: t.space.gutter },
   // A tile of the strip's size that cannot be pressed: dashed, no fill.
   locked: {
     height: t.sizes.tile,
@@ -299,13 +263,4 @@ const useStyles = makeStyles((t) => ({
     borderStyle: 'dashed',
     borderColor: t.colors.line2,
   },
-  planHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: t.space.md, paddingHorizontal: t.space.card, paddingTop: t.space.card },
-  planTitle: { flexShrink: 1 },
-  planFooter: { paddingHorizontal: t.space.card, paddingBottom: t.space.card },
-  plan: { gap: 0, paddingHorizontal: t.space.card, paddingBottom: t.space.sm },
-  planRow: { minHeight: t.sizes.row, flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.sm },
-  planDivider: { borderBottomWidth: t.borders.hairline, borderBottomColor: t.colors.line },
-  planTile: { width: 112 },
-  planTopic: { flex: 1, minWidth: 0 },
-  pressed: { opacity: 0.6 },
 }));

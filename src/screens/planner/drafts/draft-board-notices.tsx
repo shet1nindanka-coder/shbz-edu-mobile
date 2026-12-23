@@ -4,6 +4,7 @@ import { errorText } from '@/api';
 import type { HomeworkPlanBoardModel } from '@/api/types';
 import { HandoutNotice } from '@/components/lessons';
 import type { Handout } from '@/components/lessons';
+import { refreshFailureOf } from '@/components/load-failure';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
@@ -30,11 +31,13 @@ export function DraftBoardNotices({ plan, controller, handout }: DraftBoardNotic
   const t = dict.planner.homeworkPlans.board;
   const { waits, notice, board, issueFailures } = controller;
   const waitSeconds = Math.max(waits.plan.seconds, waits.items.seconds, waits.draft.seconds);
+  // No connection and a busy server over a shown board are silent: the read is repeated by itself (96 R36).
+  const stale = refreshFailureOf(board);
 
   return (
     <>
-      {/* Cached data stays on screen when a refresh fails (offline): say so instead of replacing it. */}
-      {board.isError ? <Notice tone="error" text={errorText(board.error, m.common.errors.generic)} testID="draft-refresh-error" /> : null}
+      {/* Cached data stays on screen when a refresh fails: say so instead of replacing it. */}
+      {stale ? <Notice tone="error" text={errorText(stale.error, m.common.errors.generic)} testID="draft-refresh-error" /> : null}
 
       {/* The short site wording; what to do instead («добавляйте номера…») is the board itself. */}
       {!plan.aiAvailable ? <Notice tone="warning" text={dict.planner.lessonCompose.aiUnavailable} testID="draft-ai-unavailable" /> : null}

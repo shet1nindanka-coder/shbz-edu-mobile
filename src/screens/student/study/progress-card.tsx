@@ -34,10 +34,11 @@ export function ProgressCard({ topics, onOpenNumber, testID }: ProgressCardProps
   const open = openId ? (topics.find((topic) => topic.id === openId) ?? null) : null;
   // In a tablet panel the rows lie flat on its padding; on the page they bring the card's.
   const inset = useRowInset();
+  const flush = inset === 0 ? styles.flush : null;
 
   return (
     <View style={styles.block} testID={testID}>
-      <SectionCaption>{t.title}</SectionCaption>
+      <SectionCaption style={flush}>{t.title}</SectionCaption>
       <ListCard>
         {topics.length === 0 ? (
           <ListRow title={copy.progressEmpty} inset={inset} testID={testID ? `${testID}-empty` : undefined} />
@@ -74,7 +75,7 @@ export function ProgressCard({ topics, onOpenNumber, testID }: ProgressCardProps
         )}
       </ListCard>
       <Hint>
-        <Text variant="hint" color="textMuted" style={styles.hint}>
+        <Text variant="hint" color="textMuted" style={[styles.hint, flush]}>
           {topics.length === 0 ? t.empty : t.hint}
         </Text>
       </Hint>
@@ -100,4 +101,6 @@ const useStyles = makeStyles((t) => ({
   // One width for «1/8» and «4/40»: every bar ends at the same x.
   count: { minWidth: t.sizes.control.md, textAlign: 'right' },
   hint: { paddingHorizontal: t.space.xxs },
+  // The caption on the edge of the rows under it.
+  flush: { paddingHorizontal: 0 },
 }));

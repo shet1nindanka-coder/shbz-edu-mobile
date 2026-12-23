@@ -3,6 +3,7 @@
 // §3.7): which lessons go to which list, what a lesson row says and offers, and the month grid with the
 // marks of lessons and homework deadlines. Days are DEVICE-zone days (91 §2.12). No React.
 import type { ScheduleLessonDto } from "@/api/types";
+import { keepTogether } from "@/domain/keep-together";
 import { buildMonthWeeks, dayKeyOf, nearestDayKey, withoutSelectedDay } from "@/domain/schedule-view";
 import { nextZonedMidnight, zonedDayKey, zonedParts, type DisplayZone } from "@/domain/time-zone";
 import { format } from "@/lib/i18n";
@@ -118,8 +119,8 @@ export type LessonBadgeKey =
   | "fullBadge";
 
 /**
- * The one label of a row (design §1 rule 2: at most one element on the right). The site shows the
- * status and the student's state side by side; here the status wins, then the student's state.
+ * The one state a lesson is told by. The site shows the status and the student's state side by side; here the status
+ * wins, then the student's state.
  */
 export function lessonBadge(lesson: Pick<ScheduleLessonDto, "status" | "enrolled" | "isOpen" | "signup">): LessonBadgeKey | null {
   if (lesson.status === "ACTIVE") return "statusActive";
@@ -140,14 +141,13 @@ export function lessonBadge(lesson: Pick<ScheduleLessonDto, "status" | "enrolled
 }
 
 /**
- * The label a lesson ROW carries: `lessonBadge` without the student's own state («Ты в списке», «Назначено
- * учителем»). That state is a neutral fact (design §1 rule 3), «Мои занятия» already says it, and a 140-pt
- * label squeezed the title into a column that broke words in two. The lesson sheet and the row's accessible
- * name keep it.
+ * The state a lesson ROW says at the head of its caption: `lessonBadge` without what the row shows already. «Прошло» is
+ * the muted row itself (as in the staff schedule); «Ты в списке» and «Назначено учителем» are neutral facts (design §1
+ * rule 3), and «Мои занятия» says them. The lesson sheet and the row's accessible name keep all of them.
  */
 export function rowBadge(lesson: Pick<ScheduleLessonDto, "status" | "enrolled" | "isOpen" | "signup">): LessonBadgeKey | null {
   const badge = lessonBadge(lesson);
-  return badge === "enrolledBadge" || badge === "assignedBadge" ? null : badge;
+  return badge === "enrolledBadge" || badge === "assignedBadge" || badge === "statusFinished" ? null : badge;
 }
 
 /** The site paints these labels green; the rest are neutral. */
@@ -155,9 +155,12 @@ export function isGreenBadge(key: LessonBadgeKey, lesson: Pick<ScheduleLessonDto
   return key === "statusActive" || key === "requestedBadge" || (key === "enrolledBadge" && lesson.isOpen);
 }
 
-/** Seats left, shown instead of «Занято N из M» when few remain for a student who is not in yet. */
-export function fewSeatsLeft(lesson: Pick<ScheduleLessonDto, "capacity" | "taken" | "enrolled">): number | null {
-  if (lesson.enrolled || lesson.capacity === null) return null;
+/**
+ * Seats left, shown instead of «Занято N из M» when few remain for a student who is not in yet. A lesson that is over
+ * has no seats to offer (95-sync-student §2.6 item 4).
+ */
+export function fewSeatsLeft(lesson: Pick<ScheduleLessonDto, "capacity" | "taken" | "enrolled" | "status">): number | null {
+  if (lesson.enrolled || lesson.capacity === null || lesson.status === "FINISHED") return null;
   const left = Math.max(0, lesson.capacity - lesson.taken);
   return left > 0 && left <= 3 ? left : null;
 }
@@ -188,7 +191,55 @@ export function lessonMeta(lesson: ScheduleLessonDto, texts: LessonMetaTexts): s
       : lesson.capacity === null
         ? format(texts.seatsUnlimited, { taken: lesson.taken })
         : format(texts.seats, { taken: lesson.taken, capacity: lesson.capacity });
-  return [teachersLine(lesson, texts), seats].filter((part): part is string => Boolean(part)).join(" · ");
+  return joinFacts([teachersLine(lesson, texts), seats === null ? null : keepTogether(seats)]);
+}
+
+/** Facts of one caption: the dot stays with the fact before it, so no line starts with it. */
+export function joinFacts(facts: readonly (string | null)[]): string {
+  return facts.filter((fact): fact is string => Boolean(fact)).join("\u00a0· ");
+}
+
+export type LessonRowFacts = {
+  /** The words the caption starts with, in bold: the state, else «Осталось мест: 2» while a seat can still be taken. */
+  lead: { text: string; green: boolean } | null;
+  /** Who leads it; of a lesson without a limit of seats also how many have signed up. */
+  caption: string;
+  /** The figure on the right: the seats of an open lesson. Null when the words say it («Мест нет», «Осталось мест»). */
+  seats: { taken: number; capacity: number } | null;
+};
+
+/** What a lesson row shows; every fact once. The whole of it (`lessonMeta`) is in its accessible name. */
+export function lessonRowFacts(lesson: ScheduleLessonDto, texts: LessonMetaTexts & Record<LessonBadgeKey, string>): LessonRowFacts {
+  const badge = rowBadge(lesson);
+  const left = badge === null && lesson.isOpen ? fewSeatsLeft(lesson) : null;
+  const lead = badge
+    ? { text: texts[badge], green: isGreenBadge(badge, lesson) }
+    : left !== null
+      ? { text: format(texts.seatsLeft, { n: left }), green: false }
+      : null;
+  const unlimited = lesson.isOpen && lesson.capacity === null ? keepTogether(format(texts.seatsUnlimited, { taken: lesson.taken })) : null;
+  return {
+    lead,
+    caption: joinFacts([teachersLine(lesson, texts), unlimited]),
+    seats:
+      lesson.isOpen && lesson.capacity !== null && badge !== "fullBadge" && left === null
+        ? { taken: lesson.taken, capacity: lesson.capacity }
+        : null,
+  };
+}
+
+/**
+ * The topics a card still has to name: none when the lesson's title says them all — an auto-title «Индивидуальное ·
+ * Квадратные функции» over «Тема: Квадратные функции» is the same thing twice (design §1 rule 4).
+ */
+export function topicsBeyondTitle(title: string, topicTitles: readonly string[]): readonly string[] {
+  const named = title.toLocaleLowerCase();
+  return topicTitles.every((topic) => named.includes(topic.toLocaleLowerCase())) ? [] : topicTitles;
+}
+
+/** «Вс, 13 декабря, 18:00–19:00»: a line that starts with a weekday starts with a capital. */
+export function capitalized(line: string): string {
+  return line.charAt(0).toUpperCase() + line.slice(1);
 }
 
 /** End of a lesson by the schedule. */

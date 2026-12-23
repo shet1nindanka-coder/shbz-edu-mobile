@@ -44,6 +44,7 @@ import {
 
 import { cropPhoto, readPhotoSize } from './crop-image';
 import { CROP_STAGE_PADDING, cropHandleAt } from './queue';
+import { CLICK_SHIELD_MS, useClickShield } from './use-click-shield';
 
 export type PhotoCropSheetProps = {
   /** The photo in the window; null hides the window. */
@@ -64,13 +65,27 @@ export type PhotoCropSheetProps = {
 /**
  * Full-screen window of its own (`Modal`): it repeats the lock cover inside and pads the device insets. The
  * stage is always dark, whatever the app's theme — the site draws it on black.
+ *
+ * After the last photo the window stays for a moment, empty and see-through, only to swallow the second tap of a double
+ * tap: it used to land on the page below — on «Проверить решение», for one (95-sync-student §2.2 item 9).
  */
 export function PhotoCropSheet({ photo, photoKey, position, total, onDone, onCancel, onDismissed }: PhotoCropSheetProps) {
   const covered = useOverlayCovered();
   // Leaving the screen hides the window; the queue waits, and the window comes back with the screen.
   const screenFocused = useNavigationFocused();
   const hasPhoto = photo !== null;
-  const visible = hasPhoto && screenFocused;
+  const [hadPhoto, setHadPhoto] = useState(hasPhoto);
+  const [shielding, setShielding] = useState(false);
+  if (hadPhoto !== hasPhoto) {
+    setHadPhoto(hasPhoto);
+    setShielding(!hasPhoto);
+  }
+  useEffect(() => {
+    if (!shielding) return;
+    const timer = setTimeout(() => setShielding(false), CLICK_SHIELD_MS - EXIT_SHIELD_MS);
+    return () => clearTimeout(timer);
+  }, [shielding]);
+  const visible = (hasPhoto || shielding) && screenFocused;
   // The window is on screen or still leaving it (iOS reports the end of a dismissal through `onDismiss`).
   const [shown, setShown] = useState(false);
   if (visible && !shown) setShown(true);
@@ -80,7 +95,7 @@ export function PhotoCropSheet({ photo, photoKey, position, total, onDone, onCan
   }, [onDismissed]);
 
   useEffect(() => {
-    if (hasPhoto) return;
+    if (hasPhoto || shielding) return;
     // Android and web drop a hidden modal at once; so does a window that was never presented.
     if (!shown || Platform.OS !== 'ios') {
       dismissed.current?.();
@@ -89,7 +104,7 @@ export function PhotoCropSheet({ photo, photoKey, position, total, onDone, onCan
     // iOS: `onDismiss` ends the wait; the timer is a fallback should it never come.
     const timer = setTimeout(() => setShown(false), IOS_DISMISS_FALLBACK_MS);
     return () => clearTimeout(timer);
-  }, [hasPhoto, shown]);
+  }, [hasPhoto, shielding, shown]);
 
   return (
     <Modal
@@ -109,7 +124,10 @@ export function PhotoCropSheet({ photo, photoKey, position, total, onDone, onCan
             <WindowInsetsScope>
               {photo ? (
                 <PhotoCropStage key={photoKey} photo={photo} position={position} total={total} onDone={onDone} onCancel={onCancel} />
-              ) : null}
+              ) : (
+                // A view that takes the touches: an empty window would let them through.
+                <View style={styles.root} onStartShouldSetResponder={takeTouch} testID="photo-crop-shield" />
+              )}
             </WindowInsetsScope>
           </View>
           {/* The app-wide cover (biometric lock) is repeated inside this window; the root one cannot reach it. */}
@@ -121,6 +139,11 @@ export function PhotoCropSheet({ photo, photoKey, position, total, onDone, onCan
 }
 
 const styles = StyleSheet.create({ root: { flex: 1 } });
+
+/** iOS takes no touches while it dismisses a window (its fade, a quarter of a second at least); the others drop it at once. */
+const EXIT_SHIELD_MS = Platform.OS === 'ios' ? 250 : 0;
+
+const takeTouch = () => true;
 
 /** Longest wait for iOS to report that the window has gone (its fade takes ~0.3 s). */
 const IOS_DISMISS_FALLBACK_MS = 800;
@@ -143,6 +166,7 @@ function PhotoCropStage({ photo, position, total, onDone, onCancel }: StageProps
   const s = useStyles();
   const { dict } = useI18n();
   const t = dict.student.photoCrop;
+  const takesPresses = useClickShield();
   const insets = useWindowInsets();
   const [natural, setNatural] = useState<CropSize | null>(null);
   const [stage, setStage] = useState<CropSize>({ width: 0, height: 0 });
@@ -238,18 +262,25 @@ function PhotoCropStage({ photo, position, total, onDone, onCancel }: StageProps
     cropPhoto(photo, natural, crop, rotation).then(finish, () => finish(photo));
   };
 
+  // The three controls that decide the photo; a press that belongs to the photo before it is dropped.
+  const decide = (action: 'cancel' | 'skip' | 'done') => {
+    if (!takesPresses()) return;
+    if (action === 'done') apply();
+    else finish(action === 'skip' ? photo : null);
+  };
+
   const wide = theme.tablet;
   const heading = total > 1 ? format(t.counter, { n: position, total }) : t.title;
 
   return (
     <View style={[s.root, { paddingTop: insets.top + theme.space.xs, paddingBottom: Math.max(insets.bottom, theme.space.lg) }]} accessibilityViewIsModal>
       <View style={[s.topBar, { paddingLeft: insets.left + theme.space.lg, paddingRight: insets.right + theme.space.lg }]}>
-        <IconButton icon="close" variant="glass" accessibilityLabel={t.cancelAria} disabled={applying} onPress={() => finish(null)} testID="photo-crop-cancel" />
+        <IconButton icon="close" variant="glass" accessibilityLabel={t.cancelAria} disabled={applying} onPress={() => decide('cancel')} testID="photo-crop-cancel" />
         <Text variant="bodyBold" align="center" numberOfLines={1} accessibilityRole="header" style={s.title} tabular>
           {heading}
         </Text>
         <GlassCapsule>
-          <CropTool icon="image" label={t.skip} accessibilityLabel={t.skipAria} showLabel disabled={applying} onPress={() => finish(photo)} testID="photo-crop-skip" />
+          <CropTool icon="image" label={t.skip} accessibilityLabel={t.skipAria} showLabel disabled={applying} onPress={() => decide('skip')} testID="photo-crop-skip" />
         </GlassCapsule>
       </View>
 
@@ -309,7 +340,7 @@ function PhotoCropStage({ photo, position, total, onDone, onCancel }: StageProps
           leftIcon={applying ? undefined : 'check'}
           loading={applying}
           disabled={!ready || applying}
-          onPress={apply}
+          onPress={() => decide('done')}
           testID="photo-crop-done"
         />
       </View>

@@ -32,6 +32,8 @@ import {
 import * as store from "../src/screens/teacher/card/kept-reports";
 import {
   bankPickerTopics,
+  buildLessonRows,
+  lessonGroup,
   lessonPlanState,
   planRequestDeviceAnchor,
   syncPendingSince,
@@ -48,7 +50,6 @@ import {
 import {
   applyStatuses,
   buildReviewRows,
-  completedAssignmentIds,
   claimWrites,
   countVerdicts,
   freshestVerdicts,
@@ -62,18 +63,20 @@ import {
   photoGalleryGroups,
   releaseWrites,
   reviewAssignmentGroup,
+  reviewOrder,
   reviewRowIndex,
-  stableCompletedIds,
   unmarkedCount,
 } from "../src/screens/teacher/card/review-logic";
 import { deadlineRelativeText, issuedText, reviewSummary } from "../src/screens/teacher/card/review-summary";
 import { shortDateTime, shortDay } from "../src/screens/teacher/card/short-date";
 import { keepFirstSeenGroup, rememberGroups } from "../src/domain/stable-list";
+import { joinFacts, keepTail, unbrokenFacts } from "../src/screens/teacher/facts-line";
 import {
   aiNoteValue,
   daysAgoText,
   overviewHomeworkChip,
   overviewLessonResult,
+  lessonExtraTopics,
   overviewMistakes,
   speedOptions,
   weekBarHeights,
@@ -219,9 +222,13 @@ describe("review: placement of the cards", () => {
   const active = assignment("active", { "1": null });
   const done = assignment("done", { "1": "GREEN" });
 
+  const key = (entry: TeacherHomeworkAssignment) => entry.id;
+  /** The order of a first look: nothing remembered, the server's order and the natural groups. */
+  const natural = (assignments: TeacherHomeworkAssignment[]) => reviewOrder(keepFirstSeenGroup(assignments, new Map(), key, reviewAssignmentGroup));
+
   it("keeps the server order and folds completed homework under the disclosure", () => {
-    const completed = completedAssignmentIds([active, done]);
-    assert.deepEqual([...completed], ["done"]);
+    const completed = natural([active, done]);
+    assert.deepEqual(completed, { active: ["active"], done: ["done"] });
     const rows = buildReviewRows([active, done], completed, false);
     assert.deepEqual(rows.map((row) => row.key), ["active", "completed-toggle"]);
     assert.equal(reviewRowIndex(rows, "done"), -1);
@@ -235,7 +242,7 @@ describe("review: placement of the cards", () => {
   it("does not move a card while its mark is only optimistic", () => {
     // The server still says "not completed"; the displayed homework already carries the in-flight colour.
     const optimistic = applyStatuses(active, { n1: "GREEN" });
-    const rows = buildReviewRows([optimistic, done], completedAssignmentIds([active, done]), false);
+    const rows = buildReviewRows([optimistic, done], natural([active, done]), false);
     assert.deepEqual(rows.map((row) => row.key), ["active", "completed-toggle"]);
     assert.ok(rows[0].kind === "assignment" && rows[0].assignment.solvedCount === 1);
   });
@@ -244,35 +251,50 @@ describe("review: placement of the cards", () => {
     const completedNow = assignment("active", { "1": "GREEN" });
     const added = assignment("new", { "1": null });
     // The settled write is in the cache: the card leaves the active block, the counter grows.
-    const settled = buildReviewRows([completedNow, done], completedAssignmentIds([completedNow, done]), false);
+    const settled = buildReviewRows([completedNow, done], natural([completedNow, done]), false);
     assert.deepEqual(settled.map((row) => row.key), ["completed-toggle"]);
     assert.ok(settled[0].kind === "completedToggle" && settled[0].count === 2);
     // A refetch brings a new homework first (attention order) and drops a cancelled one.
-    const refetched = buildReviewRows([added, completedNow], completedAssignmentIds([added, completedNow]), true);
+    const refetched = buildReviewRows([added, completedNow], natural([added, completedNow]), true);
     assert.deepEqual(refetched.map((row) => row.key), ["new", "completed-toggle", "active"]);
   });
 
   it("shows no disclosure without completed homework", () => {
-    assert.deepEqual(buildReviewRows([active], completedAssignmentIds([active]), true).map((row) => row.kind), ["assignment"]);
+    assert.deepEqual(buildReviewRows([active], natural([active]), true).map((row) => row.kind), ["assignment"]);
   });
 
   // The wiring of `useStableGroups` in the review tab (93 §2.8.3, §3.7.1): the hook keeps `rememberGroups`
   // across renders and groups with `keepFirstSeenGroup`; the tab reads the «done» group.
   it("keeps a homework that became done among the current ones until the screen is left", () => {
-    const key = (entry: TeacherHomeworkAssignment) => entry.id;
     const seen = rememberGroups(new Map<string, "done" | "active">(), [active, done], key, reviewAssignmentGroup);
     const completedNow = assignment("active", { "1": "GREEN" });
     const later = assignment("later", { "1": "GREEN" });
     const remembered = rememberGroups(seen, [completedNow, done, later], key, reviewAssignmentGroup);
     const groups = keepFirstSeenGroup([completedNow, done, later], remembered, key, reviewAssignmentGroup);
     // The one solved while the tab is open stays active; a homework first seen done goes under the disclosure.
-    assert.deepEqual([...stableCompletedIds(groups)], ["done", "later"]);
-    const rows = buildReviewRows([completedNow, done, later], stableCompletedIds(groups), false);
+    assert.deepEqual(reviewOrder(groups).done, ["done", "later"]);
+    const rows = buildReviewRows([completedNow, done, later], reviewOrder(groups), false);
     assert.deepEqual(rows.map((row) => row.key), ["active", "completed-toggle"]);
     assert.ok(rows[0].kind === "assignment" && isAssignmentCompleted(rows[0].assignment), "it carries the «Выполнено» badge");
     // A new visit (focus lost, then regained) starts a fresh memory: the natural groups.
     const fresh = keepFirstSeenGroup([completedNow, done, later], new Map(), key, reviewAssignmentGroup);
-    assert.deepEqual([...stableCompletedIds(fresh)], ["active", "done", "later"]);
+    assert.deepEqual(reviewOrder(fresh).done, ["active", "done", "later"]);
+  });
+
+  it("keeps the place of a homework finished on the screen, although the server now sends it last (95 §2.7)", () => {
+    const second = assignment("second", { "2": null });
+    const third = assignment("third", { "3": null });
+    const seen = rememberGroups(new Map<string, "done" | "active">(), [active, second, third], key, reviewAssignmentGroup);
+    const finished = assignment("active", { "1": "GREEN" });
+    const fresh = assignment("fresh", { "4": null });
+    // The server: the finished one last, a homework issued meanwhile first.
+    const answer = [fresh, second, third, finished];
+    const remembered = rememberGroups(seen, answer, key, reviewAssignmentGroup);
+    const order = reviewOrder(keepFirstSeenGroup(answer, remembered, key, reviewAssignmentGroup));
+    assert.deepEqual(order, { active: ["active", "second", "third", "fresh"], done: [] });
+    assert.deepEqual(buildReviewRows(answer, order, false).map((row) => row.key), ["active", "second", "third", "fresh"]);
+    // A cancelled homework leaves no hole.
+    assert.deepEqual(buildReviewRows([second, finished], order, false).map((row) => row.key), ["active", "second"]);
   });
 
   // A visit ends when the teacher leaves the card (93 §3.7.1); the file viewer is the site's new tab or download.
@@ -367,6 +389,7 @@ describe("assign board", () => {
 // ───────────────────────────── lessons ─────────────────────────────
 
 describe("lessons segment", () => {
+  const key = (entry: TeacherStudentLesson) => entry.id;
   const item = (id: string, isExtra: boolean): TeacherStudentLesson["items"][number] => ({
     id: `item-${id}`,
     homeworkNumberId: id,
@@ -387,6 +410,35 @@ describe("lessons segment", () => {
     planError: null,
     items: [item("1", false), item("2", true), item("3", false)],
     ...extra,
+  });
+
+  it("hides what is over under «Прошедшие занятия (N)», each part in the server's order (95 §2.9)", () => {
+    const answer = [
+      lesson({ id: "planned" }),
+      lesson({ id: "over-1", status: "FINISHED" }),
+      lesson({ id: "running", status: "ACTIVE" }),
+      lesson({ id: "over-2", status: "FINISHED" }),
+    ];
+    const groups = keepFirstSeenGroup(answer, new Map(), key, lessonGroup);
+    assert.deepEqual(buildLessonRows(groups, false).map((row) => row.key), ["planned", "running", "past"]);
+    const open = buildLessonRows(groups, true);
+    assert.deepEqual(open.map((row) => row.key), ["planned", "running", "past", "over-1", "over-2"]);
+    const toggle = open[2];
+    assert.ok(toggle?.kind === "pastToggle" && toggle.count === 2 && toggle.open);
+    // Nothing over — no fold; nothing at all — no rows (the segment says why it is empty).
+    assert.deepEqual(buildLessonRows(keepFirstSeenGroup([lesson()], new Map(), key, lessonGroup), true).map((row) => row.kind), ["lesson"]);
+    assert.deepEqual(buildLessonRows(new Map(), true), []);
+    // Only past lessons: the fold is the first row.
+    assert.deepEqual(buildLessonRows(keepFirstSeenGroup([answer[1]!], new Map(), key, lessonGroup), false).map((row) => row.kind), ["pastToggle"]);
+  });
+
+  it("a lesson that ends while the segment is open stays where it is", () => {
+    const seen = rememberGroups(new Map<string, "current" | "past">(), [lesson({ id: "a", status: "ACTIVE" }), lesson({ id: "b" })], key, lessonGroup);
+    const answer = [lesson({ id: "a", status: "FINISHED" }), lesson({ id: "b" }), lesson({ id: "c", status: "FINISHED" })];
+    const remembered = rememberGroups(seen, answer, key, lessonGroup);
+    const rows = buildLessonRows(keepFirstSeenGroup(answer, remembered, key, lessonGroup), false);
+    assert.deepEqual(rows.map((row) => row.key), ["a", "b", "past"]);
+    assert.ok(rows[2]?.kind === "pastToggle" && rows[2].count === 1);
   });
 
   it("splits the set into the main and the extra part", () => {
@@ -745,8 +797,24 @@ describe("about: how the facts read", () => {
 
   it("shows a lesson's results once any is marked", () => {
     const lesson = { title: null, date: "2026-11-10T12:00:00.000Z", topics: [], total: 4, solved: 2, partial: 1, notSolved: 0, skipped: 0, unmarked: 1 };
-    assert.ok(overviewLessonResult(lesson, t).startsWith("решено 2"));
+    // Some numbers have no mark yet: they are not «не решено», the line says how many (95 §2.6 item 3).
+    assert.equal(overviewLessonResult(lesson, t), "решено 2, с ошибками 1, не решено 0, без попытки 0 из 4 · без отметки 1");
+    assert.equal(overviewLessonResult({ ...lesson, notSolved: 1, unmarked: 0 }, t), "решено 2, с ошибками 1, не решено 1, без попытки 0 из 4");
     assert.equal(overviewLessonResult({ ...lesson, unmarked: 4 }, t), "итоги ещё не отмечены · номеров: 4");
+  });
+
+  it("does not repeat a topic the title of the lesson already names", () => {
+    assert.deepEqual(lessonExtraTopics({ title: "Индивидуальное · Квадратные функции", topics: ["Квадратные функции", "Линейные уравнения"] }), ["Линейные уравнения"]);
+    assert.deepEqual(lessonExtraTopics({ title: null, topics: ["Квадратные функции"] }), ["Квадратные функции"]);
+  });
+
+  it("lets a line of facts wrap between the facts only; a phrase may wrap inside", () => {
+    assert.equal(unbrokenFacts("решено 2, с ошибками 1, не решено 0 из 4 · без отметки 1"), "решено\u00a02, с\u00a0ошибками\u00a01, не\u00a0решено\u00a00\u00a0из\u00a04\u00a0· без\u00a0отметки\u00a01");
+    assert.equal(joinFacts(["1 номер на проверку", "5 красных номеров"]), "1\u00a0номер\u00a0на\u00a0проверку\u00a0· 5\u00a0красных\u00a0номеров");
+    const phrase = "Кирилл, Софья, Артём и ещё пятнадцать";
+    assert.equal(joinFacts([phrase]), phrase);
+    assert.equal(keepTail("останутся, часы учителей не изменятся"), "останутся, часы учителей\u00a0не\u00a0изменятся");
+    assert.equal(keepTail("сотрутся"), "сотрутся");
   });
 
   it("scales the week bars to the busiest week, never below 3 px", () => {

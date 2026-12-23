@@ -8,20 +8,26 @@ export type StudentFormValues = { name: string; login: string; password: string 
 /** The line under a password field: nothing while empty, the first policy problem, or "looks good". */
 export type PasswordFeedback = { kind: 'empty' } | { kind: 'ok' } | { kind: 'problem'; problem: PasswordProblem };
 
-export function passwordFeedback(password: string): PasswordFeedback {
+/**
+ * Whose password it is, as far as the form knows: one made from the name or the login («Smirnova-472») is refused — the
+ * surname is known to the whole class.
+ */
+export type PasswordOwner = { name: string; login?: string };
+
+export function passwordFeedback(password: string, owner?: PasswordOwner): PasswordFeedback {
   if (password.length === 0) return { kind: 'empty' };
-  const problem = validatePasswordStrength(password);
+  const problem = validatePasswordStrength(password, owner ? { name: owner.name, login: owner.login ?? '' } : undefined);
   return problem ? { kind: 'problem', problem } : { kind: 'ok' };
 }
 
 /** A password may be sent when it is not empty and passes the policy. */
-export function canSubmitPassword(password: string): boolean {
-  return passwordFeedback(password).kind === 'ok';
+export function canSubmitPassword(password: string, owner?: PasswordOwner): boolean {
+  return passwordFeedback(password, owner).kind === 'ok';
 }
 
 /** "Add student" is enabled when name and login are not blank and the password passes the policy. */
 export function canSubmitStudentForm(values: StudentFormValues): boolean {
-  return values.name.trim().length > 0 && values.login.trim().length > 0 && canSubmitPassword(values.password);
+  return values.name.trim().length > 0 && values.login.trim().length > 0 && canSubmitPassword(values.password, { name: values.name, login: values.login });
 }
 
 /**
@@ -45,6 +51,6 @@ export function canSubmitTeacherStudentForm(values: TeacherStudentFormValues): b
     values.firstName.trim().length > 0 &&
     values.lastName.trim().length > 0 &&
     values.login.trim().length > 0 &&
-    (values.password.length === 0 || canSubmitPassword(values.password))
+    (values.password.length === 0 || canSubmitPassword(values.password, { name: `${values.firstName} ${values.lastName}`, login: values.login }))
   );
 }

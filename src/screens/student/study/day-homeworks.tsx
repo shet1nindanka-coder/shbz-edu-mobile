@@ -32,7 +32,7 @@ export function DayHomeworks({ items, now, onOpenHomework, inset }: DayHomeworks
           <ListRow
             key={item.id}
             title={item.label}
-            titleLines={2}
+            titleLines={3}
             subtitle={caption}
             subtitleTone={tone === 'late' ? 'attention' : 'muted'}
             right={

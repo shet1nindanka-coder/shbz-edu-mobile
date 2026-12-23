@@ -25,6 +25,11 @@ test("AI_MODEL_PRICES overrides the table; AI_PRICE_* covers unknown models only
   assert.deepEqual(resolveModelPrice(null, {}), { input: 420, output: 2100 });
 });
 
+test("the models of December 2026 have prices of their own", () => {
+  assert.deepEqual(resolveModelPrice("gpt-6.2-sol"), { input: 420, output: 2100 });
+  assert.deepEqual(resolveModelPrice("openai/gpt-6.1-terra"), { input: 260, output: 1300 });
+});
+
 test("parseModelPrices skips malformed entries", () => {
   assert.deepEqual(parseModelPrices("a=1/2,b=,c=3/-1,=4/5"), { a: { input: 1, output: 2 } });
   assert.deepEqual(parseModelPrices(undefined), {});

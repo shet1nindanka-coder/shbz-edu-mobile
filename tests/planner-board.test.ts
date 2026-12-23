@@ -1,32 +1,39 @@
-// Lesson board: set parts, live monitoring, schedule timers, handout names (05 §1.3, §4.8, §5.3) and the
-// December sync (93-sync-lessons §2.7): move, results before the start, leaders line, whiteboard button,
-// «+ Добавить номер» topics, attendance grace.
+// Lesson board: set parts, the class rows and their one signal, the action of the moment, the finish dialog, schedule
+// timers, handout names (05 §1.3, §4.8, §5.3; 95-sync-lessons §2.3, §2.4, §7), move, results before the start, leaders
+// line, whiteboard button, «+ Добавить номер» topics, attendance grace (93-sync-lessons §2.7).
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import test from "node:test";
 import assert from "node:assert/strict";
-import type { LessonBoardItem, LessonBoardModel, LessonBoardSubmission } from "@/api/types";
+import type { LessonBoardItem, LessonBoardModel, LessonBoardParticipant, LessonBoardSubmission } from "@/api/types";
 import {
   addPickerTopics,
   aiPickModes,
   aiPickRequest,
-  applyPendingResults,
   availableNumbers,
+  boardSignal,
   canAddToParticipant,
   canAiPick,
   canMove,
+  classOverviewOf,
+  finishDialogLines,
   hasScheduleMovedOn,
+  heldRowOrder,
+  isDrawnSignal,
+  itemAttention,
   leadersLine,
+  lessonStateAction,
   moveReady,
   markParticipantPending,
   minutesAgo,
   needsSchedule,
   nextScheduleRefreshDelay,
   normalizeAddCount,
-  participantLive,
   patchBoardItem,
   patchParticipant,
+  pickBoardItemId,
+  presenceLine,
   replaceParticipantItems,
   resultsHidden,
   scheduledStatus,
@@ -36,6 +43,7 @@ import {
   showsResultToggle,
   showsWhiteboardButton,
   shownAttendance,
+  spentByItem,
   splitParts,
   withLeader,
   withNumber,
@@ -43,6 +51,7 @@ import {
   withoutJoinRequest,
   withoutLeader,
   withoutNumber,
+  withPendingMarks,
 } from "@/screens/planner/lessons/board-logic";
 import { handoutFileId, handoutFileName } from "@/components/lessons/handout-file";
 import { fixedOffsetZone, parseLocalDateTimeInput, toLocalDateTimeInput } from "@/domain/time-zone";
@@ -191,41 +200,138 @@ test("cache patches touch only the addressed participant / item", () => {
   assert.equal(pending.participants[0]?.planSummary, "…");
 });
 
-test("participantLive: counts, last activity, idle level and minutes per problem", () => {
-  const lesson = { status: "ACTIVE" as const, startsAt: iso(START), idleWarnMinutes: 8, idleAlertMinutes: 15 };
-  const participant = {
-    joinedAt: iso(START + MINUTE),
-    items: [
-      item("1", { submission: submission(START + 6 * MINUTE) }),
-      item("2", { submission: submission(START + 16 * MINUTE) }),
-      item("3"),
-      item("4", { isExtra: true }),
+/** A participant of the running lesson; in class from the first minute unless said otherwise. */
+function student(patch: Partial<LessonBoardParticipant> = {}): LessonBoardParticipant {
+  return { ...board().participants[0]!, planError: null, joinedAt: iso(START + MINUTE), attendance: "PRESENT", items: [], ...patch };
+}
+const READY = { pending: false, stale: false, failed: false };
+const at25 = START + 25 * MINUTE;
+
+test("boardSignal: the plan first, then the one thing that asks for the teacher", () => {
+  const lesson = board();
+  const idle = student({ items: [item("1")] });
+  assert.deepEqual(boardSignal(idle, { ...READY, failed: true }, lesson, at25), { kind: "planFailed" });
+  assert.deepEqual(boardSignal(idle, { ...READY, stale: true }, lesson, at25), { kind: "planFailed" });
+  assert.deepEqual(boardSignal(idle, { ...READY, pending: true }, lesson, at25), { kind: "planPending" });
+  // Silence counts from the entry at minute 1; 15 minutes are the alarm.
+  assert.deepEqual(boardSignal(idle, READY, lesson, at25), { kind: "idleAlert", minutes: 24 });
+  assert.deepEqual(boardSignal(idle, READY, lesson, START + 10 * MINUTE), { kind: "idleWarn", minutes: 9 });
+  assert.deepEqual(boardSignal(idle, READY, lesson, START + 5 * MINUTE), { kind: "noSubmissions" });
+  // A solution without a mark outranks the silence and never disappears.
+  const waiting = student({ items: [item("1", { submission: submission(START + 3 * MINUTE, { verdict: "UNCERTAIN", checkSkipped: true }) }), item("2")] });
+  assert.deepEqual(boardSignal(waiting, READY, lesson, at25), { kind: "awaiting", count: 1, urgent: true });
+  // In class without numbers: the move is the teacher's, not idleness.
+  assert.deepEqual(boardSignal(student(), READY, lesson, at25), { kind: "noNumbers" });
+  // Solved everything: nothing to hand in, no alarm.
+  assert.deepEqual(boardSignal(student({ items: [item("1", { result: "SOLVED" })] }), READY, lesson, at25), { kind: "allMarked" });
+  // The teacher said himself that the student is not here.
+  assert.deepEqual(boardSignal(student({ joinedAt: null, attendance: "EXCUSED", items: [item("1")] }), READY, lesson, at25), { kind: "away", attendance: "EXCUSED" });
+});
+
+test("boardSignal: after the end by schedule nobody is idle; before the lesson there is nothing to say", () => {
+  const idle = student({ items: [item("1")] });
+  assert.deepEqual(boardSignal(idle, READY, board(), START + 95 * MINUTE), { kind: "noSubmissions" });
+  assert.equal(boardSignal(idle, READY, board({ status: "PLANNED" }), START - 60 * MINUTE), null);
+  // Finished: how much is solved, spoken only — the figure is on the right of the row.
+  const finished = boardSignal(student({ items: [item("1", { result: "PARTIAL" }), item("2", { result: "SKIPPED" })] }), READY, board({ status: "FINISHED" }), START + 200 * MINUTE);
+  assert.deepEqual(finished, { kind: "solved", solved: 1, total: 2 });
+  assert.equal(isDrawnSignal(finished), false);
+  // One participant is told the same words as a row of a class.
+  const one = board({ participants: [idle] });
+  assert.deepEqual(classOverviewOf(one.participants, one, at25).rows[0]?.signal, boardSignal(idle, READY, one, at25));
+});
+
+test("isDrawnSignal: only what needs the teacher is a line of the row", () => {
+  const drawn = [{ kind: "planFailed" }, { kind: "idleAlert", minutes: 20 }, { kind: "idleWarn", minutes: 9 }, { kind: "awaiting", count: 1, urgent: false }, { kind: "noNumbers" }] as const;
+  for (const signal of drawn) assert.equal(isDrawnSignal(signal), true, signal.kind);
+  const spoken = [{ kind: "planPending" }, { kind: "checking", count: 1 }, { kind: "allMarked" }, { kind: "submittedMarked" }, { kind: "noSubmissions" }, { kind: "away", attendance: "ABSENT" }, null] as const;
+  for (const signal of spoken) assert.equal(isDrawnSignal(signal), false, signal?.kind ?? "null");
+});
+
+test("classOverviewOf: «к кому подойти» first; a late student is not «25 минут не в классе»", () => {
+  const model = board({
+    participants: [
+      student({ id: "busy", studentName: "Артём", items: [item("1", { result: "SOLVED", submission: submission(START + 20 * MINUTE) }), item("2")] }),
+      student({ id: "waits", studentName: "Полина", items: [item("3", { submission: submission(START + 20 * MINUTE, { verdict: "UNCERTAIN" }) })] }),
+      student({ id: "silent", studentName: "Кирилл", items: [item("4")] }),
+      student({ id: "late", studentName: "Мария", joinedAt: null, attendance: "UNKNOWN", createdAt: iso(START + 20 * MINUTE), items: [item("5", { createdAt: iso(START + 21 * MINUTE) })] }),
     ],
-  };
-  const live = participantLive(participant, lesson, START + 25 * MINUTE);
-  assert.equal(live.submittedCount, 2);
-  assert.equal(live.totalCount, 4);
-  assert.equal(live.lastActivityAt, START + 16 * MINUTE);
-  assert.deepEqual(live.idle, { level: "warn", idleMinutes: 9 });
-  assert.deepEqual(live.spentByItemId, { "1": 5, "2": 10 });
+  });
+  const overview = classOverviewOf(model.participants, model, at25);
+  assert.deepEqual(overview.rows.map((row) => row.id), ["silent", "waits", "busy", "late"]);
+  assert.deepEqual([overview.total, overview.marked, overview.awaiting], [5, 1, 1]);
+  assert.equal(overview.rows.find((row) => row.id === "late")?.signal?.kind, "noSubmissions");
 });
 
-test("participantLive: nobody joined — idle is counted from the lesson start", () => {
-  const lesson = { status: "ACTIVE" as const, startsAt: iso(START), idleWarnMinutes: 8, idleAlertMinutes: 15 };
-  const live = participantLive({ joinedAt: null, items: [item("1")] }, lesson, START + 25 * MINUTE);
-  assert.equal(live.lastActivityAt, null);
-  assert.deepEqual(live.idle, { level: "alert", idleMinutes: 25 });
-  assert.deepEqual(live.spentByItemId, {});
+test("heldRowOrder: a row does not move under a finger; the gone leave, the new ones are appended", () => {
+  assert.deepEqual(heldRowOrder(["a", "b", "c"], ["c", "a", "b"], false), ["c", "a", "b"]);
+  assert.deepEqual(heldRowOrder(["a", "b", "c"], ["c", "a", "b"], true), ["a", "b", "c"]);
+  assert.deepEqual(heldRowOrder(["a", "b", "c"], ["d", "c", "a"], true), ["a", "c", "d"]);
+  assert.deepEqual(heldRowOrder([], ["b", "a"], true), ["b", "a"]);
 });
 
-test("participantLive: no idle chip outside a live lesson, no minutes without a start time", () => {
-  const participant = { joinedAt: iso(START), items: [item("1", { submission: submission(START + 5 * MINUTE) })] };
-  const finished = participantLive(participant, { status: "FINISHED", startsAt: iso(START), idleWarnMinutes: 8, idleAlertMinutes: 15 }, START + 200 * MINUTE);
-  assert.equal(finished.idle, null);
-  assert.deepEqual(finished.spentByItemId, { "1": 5 });
-  const unscheduled = participantLive(participant, { status: "PLANNED", startsAt: null, idleWarnMinutes: 8, idleAlertMinutes: 15 }, START);
-  assert.equal(unscheduled.idle, null);
-  assert.deepEqual(unscheduled.spentByItemId, {});
+test("lessonStateAction: one action per state, none in the entry window", () => {
+  assert.equal(lessonStateAction(board({ status: "PLANNED" }), START - 60 * MINUTE), "handout");
+  assert.equal(lessonStateAction(board({ status: "PLANNED", startsAt: null }), START), "handout");
+  // Open for work, the start still ahead: finishing now would be a cancellation.
+  assert.equal(lessonStateAction(board(), START - 3 * MINUTE), null);
+  assert.equal(lessonStateAction(board(), START), "finish");
+  // …and through the 20 minutes after the end.
+  assert.equal(lessonStateAction(board(), START + 109 * MINUTE), "finish");
+  assert.equal(lessonStateAction(board(), START + 110 * MINUTE), null);
+  assert.equal(lessonStateAction(board({ status: "FINISHED" }), START + 200 * MINUTE), "homework");
+});
+
+test("finishDialogLines: what finishing does, then what will become of the numbers nobody marked", () => {
+  const lines = (marks: Parameters<typeof finishDialogLines>[0], options = { clockLeft: null as number | null, hasCall: false }) => finishDialogLines(marks, options);
+  // Everything is marked.
+  assert.deepEqual(lines({ marked: 5, checking: 0, unchecked: 0, total: 5 }), [{ kind: "effect", minutesLeft: null }, { kind: "allMarked" }]);
+  // Time left and a call: both said first.
+  assert.deepEqual(lines({ marked: 1, checking: 2, unchecked: 0, total: 6 }, { clockLeft: 23, hasCall: true }), [
+    { kind: "effect", minutesLeft: 23 },
+    { kind: "call" },
+    { kind: "unmarked", count: 3 },
+    { kind: "checking", count: 2 },
+  ]);
+  // Nobody has a number yet: nothing to say about marks.
+  assert.deepEqual(lines({ marked: 0, checking: 0, unchecked: 0, total: 0 }, { clockLeft: 0, hasCall: false }), [{ kind: "effect", minutesLeft: null }]);
+  // Solutions nobody has checked are not closed: they wait for the teacher.
+  assert.deepEqual(lines({ marked: 2, checking: 0, unchecked: 2, total: 4 }), [{ kind: "effect", minutesLeft: null }, { kind: "unchecked", count: 2 }]);
+});
+
+test("itemAttention: why a number waits for the teacher; a marked one is settled", () => {
+  const waits = (patch: Partial<LessonBoardSubmission>, result: LessonBoardItem["result"] = null) => itemAttention(item("1", { result, submission: submission(START, patch) }));
+  assert.equal(waits({ verdict: "UNCERTAIN" }), "uncertain");
+  assert.equal(waits({ verdict: "UNCERTAIN", checkSkipped: true }), "notChecked");
+  // An inscription for the AI is said first: it is the reason to look at the photo.
+  assert.equal(waits({ verdict: "UNCERTAIN", checkSkipped: true, injectionSuspected: true }), "injection");
+  assert.equal(waits({ status: "FAILED", verdict: null }), "checkFailed");
+  assert.equal(waits({ status: "CHECKING", verdict: null }), null);
+  assert.equal(waits({ verdict: "UNCERTAIN", checkSkipped: true }, "SOLVED"), null);
+  assert.equal(itemAttention(item("1")), null);
+  // The sheet opens on such a number first.
+  const items = [item("1"), item("2", { submission: submission(START, { verdict: "CORRECT" }) }), item("3", { submission: submission(START, { verdict: "UNCERTAIN", checkSkipped: true }) })];
+  assert.equal(pickBoardItemId(items), "3");
+  assert.equal(pickBoardItemId(items, "1"), "1");
+});
+
+test("presenceLine: one of five things the sheet says about being at the lesson", () => {
+  const here = { joinedAt: iso(START + MINUTE), attendance: "PRESENT" as const };
+  const absent = { joinedAt: null, attendance: "UNKNOWN" as const };
+  assert.deepEqual(presenceLine(here, "ACTIVE", true), { kind: "inClass", at: iso(START + MINUTE) });
+  assert.deepEqual(presenceLine(absent, "ACTIVE", false), { kind: "notOpened" });
+  // «Не в классе 23 мин» next to it, or the teacher's own mark on the chip, say it already.
+  assert.equal(presenceLine(absent, "ACTIVE", true), null);
+  assert.equal(presenceLine({ joinedAt: null, attendance: "LATE" }, "ACTIVE", false), null);
+  assert.deepEqual(presenceLine(here, "FINISHED", false), { kind: "joined", at: iso(START + MINUTE) });
+  assert.equal(presenceLine(absent, "FINISHED", false), null);
+  assert.equal(presenceLine(here, "PLANNED", false), null);
+});
+
+test("spentByItem: minutes per handed-in number, nothing without a start time", () => {
+  const participant = { joinedAt: iso(START + MINUTE), items: [item("1", { submission: submission(START + 6 * MINUTE) }), item("2", { submission: submission(START + 16 * MINUTE) }), item("3")] };
+  assert.deepEqual(spentByItem(participant, iso(START)), { "1": 5, "2": 10 });
+  assert.deepEqual(spentByItem(participant, null), {});
 });
 
 test("minutesAgo: whole minutes, never negative", () => {
@@ -295,21 +401,26 @@ test("handout names: the day of the lesson (Moscow) and the student, as the shee
   assert.notEqual(handoutFileId("les", {}), handoutFileId("les", { format: "html" }));
 });
 
-test("applyPendingResults: a board read that predates a mark in flight keeps the optimistic mark (#222)", () => {
-  const read = board();
-  // Nothing in flight: the read is shown as it is (same object, nothing re-rendered).
-  assert.equal(applyPendingResults(read, {}), read);
-  const shown = applyPendingResults(read, { "2": { participantId: "p1", result: "SOLVED" } });
-  assert.equal(shown.participants[0]?.items[1]?.result, "SOLVED");
+test("withPendingMarks: a board read before the mark was written keeps it, one read after it wins", () => {
+  const read = board({ serverNow: iso(START + 10_000) });
+  // Nothing of the teacher's own: the read is shown as it is (same object, nothing re-rendered).
+  assert.equal(withPendingMarks(read, new Map()), read);
+  const inFlight = new Map([["2", { result: "SOLVED", markedAt: iso(START + 9000), savedAt: null }]]);
+  const shown = withPendingMarks(read, new Map(inFlight));
+  assert.deepEqual([shown.participants[0]?.items[1]?.result, shown.participants[0]?.items[1]?.markedAt], ["SOLVED", iso(START + 9000)]);
   assert.equal(shown.participants[0]?.items[0]?.result, null);
   assert.equal(read.participants[0]?.items[1]?.result, null);
-  // A read that already carries the mark, or an item that is gone, changes nothing.
-  const fresh = board({ participants: [{ ...read.participants[0]!, items: [item("1"), item("2", { result: "SOLVED" })] }] });
-  assert.equal(applyPendingResults(fresh, { "2": { participantId: "p1", result: "SOLVED" } }), fresh);
-  assert.equal(applyPendingResults(read, { gone: { participantId: "p1", result: "PARTIAL" } }), read);
-  // Clearing a mark is a pending value too.
-  const cleared = applyPendingResults(fresh, { "2": { participantId: "p1", result: null } });
-  assert.equal(cleared.participants[0]?.items[1]?.result, null);
+
+  // Saved at 0:12, the read left at 0:10 and has arrived only now: the mark stays.
+  const saved = (result: string | null) => new Map([["2", { result, markedAt: null, savedAt: START + 12_000 }]]);
+  assert.equal(withPendingMarks(read, saved("SOLVED")).participants[0]?.items[1]?.result, "SOLVED");
+  // A read of 0:20 has seen it — and whatever another leader did after it.
+  const later = board({ serverNow: iso(START + 20_000) });
+  assert.equal(withPendingMarks(later, saved("SOLVED")), later);
+  // Taking a mark off is a pending value too; an item that is gone changes nothing.
+  const marked = board({ participants: [{ ...read.participants[0]!, items: [item("2", { result: "SOLVED" })] }] });
+  assert.equal(withPendingMarks(marked, saved(null)).participants[0]?.items[0]?.result, null);
+  assert.deepEqual(withPendingMarks(read, new Map([["gone", { result: "PARTIAL", markedAt: null, savedAt: null }]])).participants[0]?.items.map((row) => row.result), [null, null]);
 });
 
 test("AI pick: offered while the planner is on, no plan is built and the lesson is not over", () => {

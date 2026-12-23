@@ -306,7 +306,10 @@ export type AccountRole = 'STUDENT' | 'TEACHER';
 
 export type AccountFormValues = { role: AccountRole; name: string; login: string; password: string };
 
-/** The student form's rules hold for both roles: students are shared, a new account needs no owner. */
+/**
+ * The student form's rules hold for both roles: students are shared, a new account needs no owner teacher. A password
+ * made from the name of the account («Smirnova-472») does not pass (95-sync-developer C9).
+ */
 export function canSubmitAccountForm(values: AccountFormValues): boolean {
   return canSubmitStudentForm(values);
 }

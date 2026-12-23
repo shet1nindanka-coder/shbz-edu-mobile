@@ -7,14 +7,15 @@ import { useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { errorText, isNotFoundError, qk, useApi } from '@/api';
-import { LoadFailure, loadFailureOf } from '@/components/load-failure';
+import { MoreButton } from '@/components/action-sheet';
+import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type ScreenParams } from '@/navigation';
 import { useCurrentUser } from '@/providers';
 import { DetailAppBar, NotFoundScreen, screenTitle } from '@/screens/shell';
 import { makeStyles, useTheme } from '@/theme';
-import { BottomSheet, Button, IconButton, LoadingState, Notice, Screen, Segmented, Spinner, Text } from '@/ui';
+import { BottomSheet, Button, LoadingState, Notice, Screen, Segmented, Spinner, Text } from '@/ui';
 
 import { AboutTab } from './card/about-tab';
 import { AssignTab } from './card/assign-tab';
@@ -68,7 +69,8 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   });
   useRefetchOnFocus([card]);
   const cardFailure = loadFailureOf(card);
-  // The review's memory of groups lives for a visit; the file viewer (a photo, a PDF, the report) keeps it.
+  // The memory of groups and places (the review, the lessons) lives for a visit; the file viewer (a photo, a PDF, the
+  // report) keeps it.
   const visit = useCardVisit();
   const report = useStudentReport(studentId, visit.openingViewer);
 
@@ -109,11 +111,17 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
     // The banner of the previous action would read as the result of this one.
     setNotice(null);
     if (action.kind === 'report') report.start(action.period);
-    else if (action.kind === 'deleteStudent') setOverlay('delete');
+    else if (action.kind === 'deleteStudent') {
+      // The question counts what will go: the facts of now, not of the moment the card was opened.
+      void card.refetch();
+      setOverlay('delete');
+    }
     else setOverlay('reset');
   };
 
-  const hasBanners = notice !== null || report.ready !== null || Boolean(report.error) || report.waitSeconds > 0 || card.isError;
+  // The header stays readable when a refresh fails: say so instead of dropping the card (not a lost connection).
+  const refreshFailure = refreshFailureOf(card);
+  const hasBanners = notice !== null || report.ready !== null || Boolean(report.error) || report.waitSeconds > 0 || refreshFailure !== null;
 
   const chrome: CardChrome = {
     header: (actions) => (
@@ -123,14 +131,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
         right={
           <>
             {actions}
-            <IconButton
-              icon="more"
-              accessibilityLabel={format(m.teacher.students.actionsFor, {
-                name: student.name,
-              })}
-              onPress={() => setOverlay('menu')}
-              testID="student-card-menu"
-            />
+            <MoreButton name={student.name} onPress={() => setOverlay('menu')} testID="student-card-menu" />
           </>
         }
         aside={
@@ -203,8 +204,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
         ) : null}
         {/* The wait outlives a dismissed notice: the report actions stay disabled, so the reason stays on screen. */}
         <RetryWaitLine seconds={report.waitSeconds} testID="student-report-wait" />
-        {/* The header stays readable when a refresh fails (offline): say so instead of dropping the card. */}
-        {card.isError ? <Notice tone="error" text={errorText(card.error, m.common.errors.generic)} testID="student-card-refresh-error" /> : null}
+        {refreshFailure ? <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="student-card-refresh-error" /> : null}
       </>
     ) : null,
   };
@@ -218,7 +218,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
       ) : segment === 'assign' ? (
         <AssignTab studentId={studentId} chrome={chrome} />
       ) : (
-        <LessonsTab studentId={studentId} studentName={student.name} chrome={chrome} />
+        <LessonsTab studentId={studentId} studentName={student.name} chrome={chrome} visit={visit.n} onOpenViewer={visit.openingViewer} />
       )}
 
       <StudentMenuSheet
@@ -270,6 +270,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
       {/* The developer's delete (94 R5). Done: back to «Аккаунты», whose list the dialog has invalidated. */}
       <DeleteStudentDialog
         student={overlay === 'delete' ? target : null}
+        facts={card.data?.deletion ?? null}
         onClose={() => setOverlay(null)}
         onDeleted={() => {
           setOverlay(null);

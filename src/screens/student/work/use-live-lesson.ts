@@ -5,13 +5,16 @@ import { errorText, hasErrorCode, isNetworkError, qk, useApi } from '@/api';
 import type { ActiveLessonDto, GetLessonResponse, LessonItemDto, PhotoUpload } from '@/api/types';
 import { useRetryWait, type RetryWait } from '@/components/retry-wait';
 import { LESSON_SUBMISSION_MAX_TOTAL_BYTES } from '@/domain/lesson-live';
+import { retryUntilDone } from '@/domain/retry-until-done';
 import { checkErrorText } from '@/domain/solution-check-error-text';
 import { format, useI18n } from '@/i18n';
+import { useIsOnline } from '@/services/network';
 import { mergeQueryData, refreshQueries } from '@/services/query';
 import { useEventAnnouncement } from '@/ui';
 
-import { applyLessonState, applySubmission, hasRunningSubmission, lessonItemChip, trackLessonOutcomes } from './logic';
+import { applyLessonState, applySubmission, hasRunningSubmission, isCheckRunning, lessonItemChip, trackLessonOutcomes } from './logic';
 import { mergeLocalWrite } from './merge-local-write';
+import { canSendAgain, joinAnswer } from './sync-model';
 import { usePoller } from './use-poller';
 
 export type LiveLessonState = {
@@ -23,14 +26,22 @@ export type LiveLessonState = {
   uploadPercent: number;
   /** Last failed submit per item id. */
   submitErrors: Record<string, string>;
-  dismissSubmitError: (itemId: string) => void;
+  /**
+   * Items whose last hand-in may be sent once more: the shots are kept, because a camera shot is nowhere else
+   * (95-sync-student §2.2 item 6).
+   */
+  canResend: (itemId: string) => boolean;
+  /** Sends the kept shots of the item again. */
+  resend: (item: LessonItemDto) => void;
+  /** The student starts anew or closes the notice: the error goes, and the kept shots with it. */
+  forgetFailed: (itemId: string) => void;
   pollBroken: boolean;
   retryPoll: () => void;
-  /** Cool-down after `429 rateLimited` (hourly limit, daily budget) or `503 queueFull`. */
+  /** Cool-down after `429 rateLimited` (the hourly limit), `503 queueFull` or `503 serverBusy`. */
   limit: RetryWait;
 };
 
-function withoutKey(record: Record<string, string>, key: string): Record<string, string> {
+function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
   if (!(key in record)) return record;
   const next = { ...record };
   delete next[key];
@@ -39,8 +50,8 @@ function withoutKey(record: Record<string, string>, key: string): Record<string,
 
 /**
  * The moving parts of a live lesson (docs/spec/03-student-homework-lesson.md §1 L2, §5.2; 90-addendum-5
- * A.5.8 – A.5.10, A.6): the "I am in class" call, submitting photos per item, and following the checks
- * with the site's polling loop. Every answer is folded into the cached lesson, so the cards, the summary
+ * A.5.8 – A.5.10, A.6; 95-sync-student §2.2, §2.3, §2.5): the "I am in class" call, submitting photos per item —
+ * with the shots of a failed hand-in kept for «Повторить» — and following the checks with the site's polling loop. Every answer is folded into the cached lesson, so the cards, the summary
  * and the lock of the extra part follow without re-reading the whole lesson.
  */
 export function useLiveLesson(lesson: ActiveLessonDto, live: boolean): LiveLessonState {
@@ -52,40 +63,49 @@ export function useLiveLesson(lesson: ActiveLessonDto, live: boolean): LiveLesso
 
   const [uploading, setUploading] = useState<{ itemId: string; percent: number } | null>(null);
   const [submitErrors, setSubmitErrors] = useState<Record<string, string>>({});
+  const [kept, setKept] = useState<Record<string, PhotoUpload[]>>({});
   // Grows with every accepted submission: the polling loop starts over with a clean failure counter.
   const [submitEpoch, setSubmitEpoch] = useState(0);
   const limit = useRetryWait();
 
-  // "I am in class": on entry into the live lesson until it has gone through, and only while the tab is
-  // really in front — the call marks the student present. A failure never blocks the screen (the site
-  // swallows it too) and is repeated on the next entry.
-  const join = useMutation({ mutationFn: (id: string) => api.studentWork.joinLesson(id) });
-  const { mutate: sendJoin } = join;
+  // "I am in class": attendance and the teacher's hours hang on this call, and the student does not know about it. So
+  // it is one of the two calls that are repeated by themselves (96 R38): after no answer, `429` or `5xx` in 3, 10, 30 and
+  // then every 60 s, at once when the connection is back, and only while the tab is in front. Any other refusal ends
+  // it; the next entry into the tab starts it again if it has not arrived. Idempotent, and a failure is never shown.
+  const online = useIsOnline();
+  const { mutateAsync: sendJoin } = useMutation({ mutationFn: (id: string) => api.studentWork.joinLesson(id) });
   const joinedFor = useRef<string | null>(null);
+  const joining = useRef<ReturnType<typeof retryUntilDone> | null>(null);
   useEffect(() => {
     if (!live || joinedFor.current === lessonId) return;
-    joinedFor.current = lessonId;
-    sendJoin(lessonId, {
-      onSuccess: ({ joinedAt }) => {
+    const loop = retryUntilDone(async () => {
+      try {
+        const { joinedAt } = await sendJoin(lessonId);
+        joinedFor.current = lessonId;
         mergeQueryData<GetLessonResponse>(queryClient, qk('studentWork', 'getLiveLesson'), (current) =>
           current.active && current.active.lessonId === lessonId
             ? { ...current, active: { ...current.active, joinedAt } }
             : current,
         );
-      },
-      onError: (failure) => {
+        return true;
+      } catch (failure) {
         // The lesson is over or was removed: let the tab go back to the waiting state.
         if (hasErrorCode(failure, 'lessonNotActive', 'lessonNotFound')) {
+          joinedFor.current = lessonId;
           void queryClient.invalidateQueries({ queryKey: qk('studentWork', 'getLiveLesson') });
-          return;
         }
-        // Not joined yet (no connection, 429, 503): the next entry into the tab sends the call again, as
-        // every new visit of the site's lesson page does. Never retried on the spot — only a later
-        // `live` false → true transition re-runs this effect.
-        if (joinedFor.current === lessonId) joinedFor.current = null;
-      },
+        return joinAnswer(failure);
+      }
     });
+    joining.current = loop;
+    return () => {
+      loop.stop();
+      joining.current = null;
+    };
   }, [lessonId, live, queryClient, sendJoin]);
+  useEffect(() => {
+    if (online) joining.current?.retryNow();
+  }, [online]);
 
   const poll = useCallback(async () => {
     const lessonKey = qk('studentWork', 'getLiveLesson');
@@ -133,29 +153,31 @@ export function useLiveLesson(lesson: ActiveLessonDto, live: boolean): LiveLesso
   // Only the screen the student is on speaks (another tab can be updated by a realtime re-read): an
   // outcome met in the background is held and spoken on return (`useEventAnnouncement`).
   const announce = useEventAnnouncement(live);
+  const describeOutcome = useCallback(
+    (item: Pick<LessonItemDto, 'number' | 'result' | 'submission'>): string | null => {
+      const { submission } = item;
+      if (!submission) return null;
+      if (submission.status === 'FAILED') {
+        return format(m.studentWork.lesson.outcomeA11y, { number: item.number, outcome: checkErrorText(submission.errorCode, dict.student.checkErrors) });
+      }
+      const chip = lessonItemChip(item);
+      const label = chip?.kind === 'result' ? t.results[chip.result] : chip?.kind === 'verdict' ? t.verdicts[chip.verdict] : '';
+      const outcome = [label, submission.comment ?? ''].filter((part) => part.trim() !== '').join('. ');
+      return outcome ? format(m.studentWork.lesson.outcomeA11y, { number: item.number, outcome }) : null;
+    },
+    [dict.student.checkErrors, m.studentWork.lesson.outcomeA11y, t],
+  );
   const runningSeen = useRef<Map<string, string>>(new Map());
   useEffect(() => {
     const tracked = trackLessonOutcomes(runningSeen.current, lesson.items);
     runningSeen.current = tracked.running;
     if (tracked.finished.length === 0) return;
-    const texts: string[] = [];
-    for (const itemId of tracked.finished) {
+    const texts = tracked.finished.flatMap((itemId) => {
       const item = lesson.items.find((candidate) => candidate.id === itemId);
-      const submission = item?.submission;
-      if (!item || !submission) continue;
-      let outcome: string;
-      if (submission.status === 'FAILED') {
-        outcome = checkErrorText(submission.errorCode, dict.student.checkErrors);
-      } else {
-        const chip = lessonItemChip(item);
-        const label = chip?.kind === 'result' ? t.results[chip.result] : chip?.kind === 'verdict' ? t.verdicts[chip.verdict] : '';
-        outcome = [label, submission.comment ?? ''].filter((part) => part.trim() !== '').join('. ');
-      }
-      if (outcome) texts.push(format(m.studentWork.lesson.outcomeA11y, { number: item.number, outcome }));
-    }
-    if (texts.length === 0) return;
-    announce(texts.join(' '));
-  }, [announce, dict.student.checkErrors, lesson.items, m.studentWork.lesson.outcomeA11y, t]);
+      return (item && describeOutcome(item)) ?? [];
+    });
+    if (texts.length > 0) announce(texts.join(' '));
+  }, [announce, describeOutcome, lesson.items]);
 
   const checking = hasRunningSubmission(lesson.items);
   const poller = usePoller({ active: checking && live, poll, resetKey: `${lessonId}:${submitEpoch}` });
@@ -168,17 +190,25 @@ export function useLiveLesson(lesson: ActiveLessonDto, live: boolean): LiveLesso
     onMutate: ({ item }) => {
       setUploading({ itemId: item.id, percent: 0 });
       setSubmitErrors((current) => withoutKey(current, item.id));
+      setKept((current) => withoutKey(current, item.id));
     },
-    onSuccess: (result) => {
+    onSuccess: (result, { item }) => {
       mergeLocalWrite<GetLessonResponse>(queryClient, qk('studentWork', 'getLiveLesson'), (current) =>
         applySubmission(current, result.submission),
       );
       setSubmitEpoch((value) => value + 1);
+      if (isCheckRunning(result.submission.status)) return;
+      // Accepted without an AI check: there is nothing to wait for, so the outcome is spoken now, and what follows from
+      // it — «Пересдать», the lock of the extra part — is read from the server once.
+      const outcome = describeOutcome({ number: item.number, result: null, submission: result.submission });
+      if (outcome) announce(outcome);
+      void poll().catch(() => undefined);
     },
-    onError: (failure, { item }) => {
+    onError: (failure, { item, files }) => {
       // No answer at all is said in the site's words for it, not as a generic failure (91 §2.3).
       const text = isNetworkError(failure) ? t.networkError : errorText(failure, t.submitFailed);
       setSubmitErrors((current) => ({ ...current, [item.id]: text }));
+      if (canSendAgain(failure)) setKept((current) => ({ ...current, [item.id]: files }));
       limit.note(failure);
       // The server sees another state than the screen: the lesson ended, the item was accepted or is
       // being checked, the extra part is locked, the check was switched off. Read the lesson again.
@@ -218,7 +248,18 @@ export function useLiveLesson(lesson: ActiveLessonDto, live: boolean): LiveLesso
     uploadingItemId: uploading?.itemId ?? null,
     uploadPercent: uploading?.percent ?? 0,
     submitErrors,
-    dismissSubmitError: useCallback((itemId) => setSubmitErrors((current) => withoutKey(current, itemId)), []),
+    canResend: useCallback((itemId) => itemId in kept, [kept]),
+    resend: useCallback(
+      (item) => {
+        const files = kept[item.id];
+        if (files) sendSubmission({ item, files });
+      },
+      [kept, sendSubmission],
+    ),
+    forgetFailed: useCallback((itemId) => {
+      setSubmitErrors((current) => withoutKey(current, itemId));
+      setKept((current) => withoutKey(current, itemId));
+    }, []),
     pollBroken: checking && poller.broken,
     retryPoll: poller.retry,
     limit,

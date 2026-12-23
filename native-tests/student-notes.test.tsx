@@ -7,6 +7,7 @@
 import { describe, expect, it } from '@jest/globals';
 
 import { byTestId, fill, hasTestId, pressTestId, typeTestId, visibleText, visit } from './support/drive';
+import { setAppState } from './support/fakes';
 import { passwordFor, type AppHandle } from './support/launch';
 import { showHomeworkNumber } from './support/student';
 import { textOf } from './support/tree';
@@ -44,6 +45,19 @@ async function signInAgain(app: AppHandle, login: string): Promise<void> {
   await pressTestId(app, 'login-submit');
   await app.settle();
 }
+
+describe('the app goes to the background right after the last word', () => {
+  it('the draft is saved at once, without the typing pause (95-sync-student §2.7)', async () => {
+    const app = await visit({ as: ILYA, url: '/student/numbers/118' });
+    await fill(app, '#number-note-input', 'дописал и свернул');
+    await app.rntl.act(async () => setAppState('background'));
+    // Less than the pause of the field: only the way to the background could have sent it.
+    await app.advance(500);
+    expect(app.mock.backend.store.statuses.findUnique('studentNumber', 'usr_ilya|num_118')?.note).toBe('дописал и свернул');
+    await app.rntl.act(async () => setAppState('active'));
+    await app.settle();
+  });
+});
 
 describe('a note save without an answer while online', () => {
   it('is re-sent by the queue itself, and the status does not claim the device is offline', async () => {

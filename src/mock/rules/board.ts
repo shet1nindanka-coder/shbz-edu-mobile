@@ -1,9 +1,11 @@
 /**
- * The lesson whiteboard on the mock store — `ctx.board` (docs/spec/93-sync-whiteboard.md §3.6, 94 R6 / R7 / §6).
+ * The lesson whiteboard on the mock store — `ctx.board` (docs/spec/93-sync-whiteboard.md §3.6, 94 R6 / R7 / §6;
+ * 95-sync-whiteboard.md §3.5: the volume budget, «Сдать», the PDF of a closed board, `moved`).
  *
  * This file is owned by the board area (94 §6: an area-owned exception to «`src/mock/rules` is shared»). It is the
  * port of the site's server side of the board: `lib/whiteboard-data.ts` (access, snapshot, ops, images, prune,
- * forget), `lib/whiteboard-realtime.ts` (the per-lesson stream, presence, the connection cap) and the checks of
+ * forget), `lib/whiteboard-archive.ts` (the PDF, the framed area), `lib/whiteboard-realtime.ts` (the per-lesson stream,
+ * presence, the connection cap) and the checks of
  * `app/api/lesson-boards/**` (`lib/whiteboard-api.ts`: phase denial, `parseClientId`). The member
  * (`members/board.ts`) adds the session, the rate limits and the lazy prune; the scripted participant
  * (`rules/board-script.ts`) goes through the very same functions as a real caller.
@@ -19,10 +21,12 @@
  * - The device going offline drops an open stream within a second (the site's `EventSource` errors at once):
  *   the server forgets the connection and the presence, the state is `refused` `serviceUnavailable`, and the
  *   handshake is retried after the same flat 5 s until the device is back.
- * - No access or a phase other than `open` at the handshake, a lost access at the minute re-check, `closesAt`, the
- *   lesson deleted (`forget`), the board pruned, the dataset replaced (`dispose`): the event `{ type: "closed", reason }`
- *   (`noAccess` — the access; `cancelled` — the deleted lesson; `expired` — the rest), then the state `closed`, and the
- *   stream ends for good (no retry, nothing after it).
+ * - No access or a closed board at the handshake, an access or a sign-in lost at a re-check (every minute, and at once after
+ *   `recheck`), `closesAt`, the lesson deleted (`forget`), the board pruned, the dataset replaced (`dispose`): the event
+ *   `{ type: "closed", reason }` (`noAccess` — the access or the session; `cancelled` — the deleted lesson; `expired` — the
+ *   rest), then the state `closed`, and the stream ends for good (no retry, nothing after it).
+ * - The lesson got another time: `{ type: "moved" }`. The board is still open — the stream goes on with the new closing
+ *   time; it is not — the state `closed` without a `closed` event: the page itself says when the board opens.
  * - Unsubscribing stops every callback at once (even ones already queued) and leaves the presence list (a
  *   `presence` event to the others).
  */
@@ -48,29 +52,37 @@ import type {
   WhiteboardRole,
   WhiteboardState,
 } from "@/api/types";
+import { lessonClosesAt, lessonOpensAt } from "@/domain/lesson-status";
 import {
-  WHITEBOARD_LEADER_IMAGE_RESERVE,
-  WHITEBOARD_LEADER_RESERVE,
-  WHITEBOARD_MAX_IMAGES,
-  WHITEBOARD_MAX_IMAGES_PER_STUDENT,
-  WHITEBOARD_MAX_ITEMS,
-  WHITEBOARD_MAX_ITEMS_PER_STUDENT,
   WHITEBOARD_MAX_PAGES,
   canDrawOnWhiteboard,
-  canEditWhiteboardItem,
-  parseItemData,
   parseLiveChunk,
   parseWhiteboardOps,
+  whiteboardOpHasCard,
   whiteboardPageLimit,
+  whiteboardPdfExpiresAt,
   whiteboardPhase,
   whiteboardWindow,
 } from "@/domain/whiteboard";
+import {
+  EMPTY_WHITEBOARD_USAGE,
+  fitsWhiteboardBudget,
+  growsWhiteboard,
+  planWhiteboardOps,
+  whiteboardItemWeight,
+  whiteboardOpIds,
+  type WhiteboardPlan,
+  type WhiteboardRow,
+  type WhiteboardUsage,
+} from "@/domain/whiteboard-budget";
+import { whiteboardPdfFileName, whiteboardPrintPages, whiteboardRegionItems } from "@/domain/whiteboard-region";
 import { parsePresenceUpdate } from "@/domain/whiteboard-select";
 
-import type { MockFileSample } from "../assets";
+import { mockSampleUrl, type MockFileSample } from "../assets";
 import type { MockTimer } from "../clock";
 import { deleteBoard } from "../store/cascade";
 import type { MockBoard, MockBoardItem, MockUser } from "../store/schema";
+import { boardRegionRequest } from "./board-identify";
 import { createBoardScript, type BoardScriptHost } from "./board-script";
 import type { MockCore } from "./core";
 import type { MockFiles } from "./files";
@@ -86,6 +98,12 @@ export const WHITEBOARD_RECONNECT_MS = 5_000;
 
 /** Access and phase are checked again this often while a stream is open (the site: every third 20 s ping). */
 export const WHITEBOARD_RECHECK_MS = 60_000;
+
+/** How often an open stream of a student marks him present (the site's ping: he may only watch, waiting for the start). */
+export const WHITEBOARD_PRESENCE_MS = 20_000;
+
+/** Erased items wait for «Отменить» this long; on a full board their place then goes to the new ones. */
+export const WHITEBOARD_ERASED_KEEP_MS = 2 * 60_000;
 
 /** How soon an open stream notices that the device went offline. */
 export const WHITEBOARD_NETWORK_CHECK_MS = 1_000;
@@ -149,6 +167,8 @@ export interface MockBoards {
     clientId: string,
     listener: (event: BoardStreamEvent) => void,
     onState?: (state: RealtimeConnectionState) => void,
+    /** The very sign-in the stream was opened with: once it is gone, the stream ends (`noAccess`). */
+    sessionId?: string,
   ): () => void;
   /** Delivers an event to every open stream of the lesson (later microtask). */
   publish(lessonId: string, event: WhiteboardEvent): void;
@@ -179,13 +199,17 @@ export interface MockBoards {
    * whether the viewer may download it is the caller's question.
    */
   pdfUntil(lessonId: string): IsoDateTime | null;
-  /** `GET /board/{lessonId}/pdf` — the PDF of a closed board, in any phase; `404 lessonNotFound` without access or PDF. */
-  downloadPdf(user: MockUser, lessonId: string): Promise<DownloadedFile>;
+  /**
+   * `GET /board/{lessonId}/pdf` — the PDF of a closed board, in any phase; `404 lessonNotFound` without access or PDF.
+   * `materialize` turns the sample that stands in for it into a local file (`ctx.documents.download("boardPdf", …)`).
+   */
+  downloadPdf(user: MockUser, lessonId: string, materialize: (fileName: string) => Promise<string>): Promise<DownloadedFile>;
   /**
    * The site's `pruneExpiredWhiteboards` [MOBILE addition to the interface of §3.6.5]: deletes every board (with
-   * its items) whose lesson is gone, has no start, or whose phase is not `open` any more, and closes their
-   * streams. Returns how many boards went. Run lazily by every board call, by the `boardSweep` job every 10 mock
-   * minutes and once at start.
+   * its items) whose lesson is gone, has no start, or whose phase is not `open` any more, and ends their
+   * streams. A CLOSED board with something on it first leaves its PDF and tells the students (95-sync-whiteboard §3.5.4); a
+   * board moved ahead does not. PDFs past their 7 days go too. Returns how many boards went. Run lazily by every board
+   * call, by the `boardSweep` job every 10 mock minutes and once at start.
    */
   prune(): number;
   /** Ends every stream and timer, the scripted participants included (client disposal, dataset replaced). */
@@ -202,7 +226,7 @@ export interface MockBoards {
   resolve(user: MockUser, lessonId: string, requireOpen: boolean): BoardAccess;
   /** `GET /board/{lessonId}` — the page model in every phase; the board row is created on the first open read. */
   view(user: MockUser, lessonId: string): BoardView;
-  /** `POST /board/{lessonId}` — a batch of ops, all-or-nothing (93-sync-whiteboard §3.6.2). */
+  /** `POST /board/{lessonId}` — a batch of ops, all-or-nothing (93-sync-whiteboard §3.6.2, 95-sync-whiteboard §3.5.1). */
   applyOps(user: MockUser, lessonId: string, input: unknown): ApplyBoardOpsResult;
   /** `POST /board/{lessonId}/live` — a chunk of the line being written, broadcast as `live` (§3.6.3). */
   sendLive(user: MockUser, lessonId: string, input: unknown): void;
@@ -210,12 +234,13 @@ export interface MockBoards {
   sendPresence(user: MockUser, lessonId: string, input: unknown): void;
   /**
    * The write of `POST /board/{lessonId}/images` (the site's `addWhiteboardImage`): access and phase again, then
-   * locked, page, caps, an existing id (a retry of the same upload resolves with that row without publishing).
+   * locked, page, an existing id (a retry of the same upload resolves with that row without publishing), room.
    */
   addImage(user: MockUser, lessonId: string, input: BoardImageInput): WhiteboardItem;
   /**
-   * `GET /board/{lessonId}/images/{itemId}` — an IMAGE item of the lesson, removed ones included (undo), as a
-   * local file: the picked file as is, a fixture sample through the device's sample materialisation.
+   * `GET /board/{lessonId}/images/{itemId}` — an IMAGE item of the lesson as a local file: the picked file as is, a
+   * fixture sample through the device's sample materialisation. A removed one only for those who can bring it back: a
+   * leader and its author.
    */
   readImage(user: MockUser, lessonId: string, itemId: string): Promise<BoardImageFile>;
 }
@@ -228,7 +253,7 @@ export type MockBoardDeps = {
   isOnline: () => boolean;
   /** The display title of a lesson (`ctx.titles.lesson`, 94 R1). */
   title: (lesson: Lesson) => string;
-  /** Turns a bundled sample into a local file URI (the client's `materializeDocument` hook). */
+  /** Turns a bundled sample into a local file URI (the client's `materializeDocument` hook): a board picture. */
   materializeImage: (sample: MockFileSample, mimeType: "image/png" | "image/jpeg", fileName: string) => Promise<string>;
   /** `whiteboardPdf` — the students of a board whose PDF was saved. */
   notify: Pick<MockNotifications, "whiteboardPdf">;
@@ -260,6 +285,10 @@ type Stream = {
   /** Leaves the presence list (set while joined). */
   leave: (() => void) | null;
   timers: Set<MockTimer>;
+  /** The sign-in it was opened with; undefined — not checked. */
+  sessionId?: string;
+  /** Ends the stream at `closesAt`; set anew when the lesson gets another time. */
+  closing: MockTimer | null;
 };
 
 /** A deep copy of item data: rows are frozen only on the surface, a DTO never shares arrays with the store. */
@@ -324,6 +353,10 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     if (requireOpen && found.phase !== "open") throw phaseDenial(found.phase);
     return found;
   };
+
+  /** The site's `lessonPageLimit`: a page per student seat and one for the teacher (owner 18.12.2026). */
+  const pageLimitOf = (lesson: Lesson): number =>
+    whiteboardPageLimit({ isOpen: lesson.isOpen, capacity: lesson.capacity, participantCount: store.participants.by("lessonId", lesson.id).length });
 
   /** The site's `ensureBoard`: the row is created on the first use inside the window. */
   const ensureBoard = (lessonId: string): MockBoard => {
@@ -444,6 +477,7 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
   };
 
   const after = (stream: Stream, delayMs: number, work: () => void): void => {
+    if (stream.ended) return;
     const timer = core.clock.setTimeout(() => {
       stream.timers.delete(timer);
       if (!stream.ended) work();
@@ -451,10 +485,39 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     stream.timers.add(timer);
   };
 
+  /** The stream ends by itself at `closesAt`; a lesson that got another time sets the moment anew. */
+  const armClosing = (stream: Stream, lesson: Lesson): void => {
+    if (stream.closing) {
+      stream.closing.cancel();
+      stream.timers.delete(stream.closing);
+    }
+    const closesAt = whiteboardWindow(lesson)?.closesAt.getTime() ?? core.now();
+    const timer = core.clock.setTimeout(() => {
+      stream.timers.delete(timer);
+      finish(stream, "expired");
+    }, Math.max(0, closesAt - core.now()));
+    stream.closing = timer;
+    stream.timers.add(timer);
+  };
+
+  /** That very sign-in, not just any of the user (the site's `currentSessionProbe`). */
+  const isSignedIn = (stream: Stream): boolean => {
+    if (stream.sessionId === undefined) return true;
+    const session = store.sessions.get(stream.sessionId);
+    return session !== undefined && session.userId === stream.user.id && Date.parse(session.expiresAt) > core.now();
+  };
+
+  /** What the stream's user may see now; null — no access any more, or signed out. */
+  const accessOf = (stream: Stream): BoardAccess | null => {
+    const viewer = isSignedIn(stream) ? store.users.get(stream.user.id) : undefined;
+    return viewer ? access(viewer, stream.lessonId) : null;
+  };
+
   /** Frees everything a stream holds. The stream must already be `ended`. */
   const cleanup = (stream: Stream): void => {
     for (const timer of stream.timers) timer.cancel();
     stream.timers.clear();
+    stream.closing = null;
     const set = streams.get(stream.lessonId);
     if (set) {
       set.delete(stream);
@@ -477,6 +540,26 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     stream.ended = true;
     stream.status = "closed";
     cleanup(stream);
+  };
+
+  /** The lesson got another time and its board is not open now: the page says when it opens, nothing has «closed». */
+  const finishMoved = (stream: Stream, announce: boolean): void => {
+    if (stream.ended) return;
+    if (announce) send(stream, { type: "moved" });
+    setState(stream, { status: "closed" });
+    stream.ended = true;
+    stream.status = "closed";
+    cleanup(stream);
+  };
+
+  /** The sign-in, the access and the phase of an open stream, now. `announced` — it has heard about the move already. */
+  const checkStream = (stream: Stream, announced = false): void => {
+    if (stream.ended || stream.status !== "open") return;
+    const found = accessOf(stream);
+    if (!found) return finish(stream, "noAccess");
+    if (found.phase === "closed") return finish(stream, "expired");
+    if (found.phase !== "open") return finishMoved(stream, !announced);
+    armClosing(stream, found.lesson);
   };
 
   /** Closes every stream of a lesson: all get `closed` first, so none sees the others leave. */
@@ -507,6 +590,7 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     if (stream.ended || stream.status !== "open") return;
     for (const timer of stream.timers) timer.cancel();
     stream.timers.clear();
+    stream.closing = null;
     stream.release?.();
     stream.release = null;
     const leave = stream.leave;
@@ -536,9 +620,10 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     if (forced) return refuse(stream, forced, true);
     // A refused connect also consumes a hit of the connect limit, as the site's route does.
     if (!deps.limits.check(CONNECT_SCOPE, user.id).allowed) return refuse(stream, "rateLimited", true);
-    const found = access(user, lessonId);
-    // SYNC-TODO(board): an upcoming or unscheduled board answers `moved`, then the state `closed` (95-sync-whiteboard §3.5.3).
-    if (!found || found.phase !== "open") return finish(stream, found ? "expired" : "noAccess");
+    const found = accessOf(stream);
+    if (!found) return finish(stream, "noAccess");
+    if (found.phase === "closed") return finish(stream, "expired");
+    if (found.phase !== "open") return finishMoved(stream, true);
     const taken = stream.clientId ? presence.get(lessonId)?.get(stream.clientId) : undefined;
     if (taken && taken.userId !== user.id) return refuse(stream, "serviceUnavailable", false);
     const release = acquireConnection(user.id);
@@ -552,17 +637,20 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
       stream.leave = join(lessonId, { clientId: stream.clientId, userId: user.id, name: user.name, role: found.role });
     }
 
-    // The stream ends by itself past `closesAt` (the window at connect time, as on the site) …
-    const closesAt = whiteboardWindow(found.lesson)?.closesAt.getTime() ?? core.now();
-    after(stream, Math.max(0, closesAt - core.now()), () => finish(stream, "expired"));
-    // … and when the access or the phase is lost (a student removed, a co-leader left, the lesson moved).
+    // The stream ends by itself past `closesAt` …
+    armClosing(stream, found.lesson);
+    // … and when the sign-in, the access or the phase is lost (a student removed, a co-leader left, the lesson moved).
     const recheck = () => {
-      const viewer = store.users.get(user.id);
-      const now = viewer ? access(viewer, lessonId) : null;
-      if (!now || now.phase !== "open") return finish(stream, now ? "expired" : "noAccess");
+      checkStream(stream);
       after(stream, WHITEBOARD_RECHECK_MS, recheck);
     };
     after(stream, WHITEBOARD_RECHECK_MS, recheck);
+    // Being on the board counts as being at the lesson: who opened it early and only watches is marked at the start.
+    const markPresent = () => {
+      deps.notePresence(user.id, lessonId);
+      after(stream, WHITEBOARD_PRESENCE_MS, markPresent);
+    };
+    markPresent();
     // … and the device going offline drops it.
     const watchNetwork = () => {
       if (!deps.isOnline()) return drop(stream);
@@ -575,141 +663,124 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
 
   // ───────────────────────────── writes ─────────────────────────────
 
+  /** How much lies on the board, erased items included («Отменить» brings them back): all of it, and this person's part. */
+  const usageOf = (lessonId: string, userId: string): { total: WhiteboardUsage; own: WhiteboardUsage } => {
+    const total = { ...EMPTY_WHITEBOARD_USAGE };
+    const own = { ...EMPTY_WHITEBOARD_USAGE };
+    for (const row of store.boardItems.by("lessonId", lessonId)) {
+      const weight = whiteboardItemWeight(row.kind, row.data);
+      for (const usage of row.authorId === userId ? [total, own] : [total]) {
+        usage.items += 1;
+        usage.weight += weight;
+        if (row.kind === "IMAGE") {
+          usage.images += 1;
+          usage.imageBytes += row.imageBytes;
+        } else if (row.kind === "TEXT") {
+          usage.cards += 1;
+          usage.cardChars += weight;
+        }
+      }
+    }
+    return { total, own };
+  };
+
+  /**
+   * Whether the board has room for what is added. A full one first gives up what was erased more than two minutes ago: a
+   * leader frees the whole board, a student only his own; `keepIds` — the items the request itself names.
+   */
+  const hasRoom = (role: WhiteboardRole, lessonId: string, userId: string, added: WhiteboardUsage, keepIds: readonly string[]): boolean => {
+    if (!growsWhiteboard(added)) return true;
+    const usage = usageOf(lessonId, userId);
+    if (fitsWhiteboardBudget(role, usage.total, usage.own, added)) return true;
+    const before = new Date(core.now() - WHITEBOARD_ERASED_KEEP_MS).toISOString();
+    const keep = new Set(keepIds);
+    const stale = store.boardItems
+      .by("lessonId", lessonId)
+      .filter((row) => row.deletedAt !== null && row.deletedAt < before && !keep.has(row.id) && (role === "leader" || row.authorId === userId));
+    if (stale.length === 0) return false;
+    for (const row of stale) store.boardItems.delete(row.id);
+    const after = usageOf(lessonId, userId);
+    return fitsWhiteboardBudget(role, after.total, after.own, added);
+  };
+
+  /** The rows a batch names, as the plan needs them; an id of another board is `taken` there. */
+  const planRows = (ids: readonly string[]): WhiteboardRow[] =>
+    ids.flatMap((id) => {
+      const row = store.boardItems.get(id);
+      if (!row) return [];
+      return [
+        {
+          id: row.id,
+          lessonId: row.lessonId,
+          page: row.page,
+          kind: row.kind,
+          authorId: row.authorId,
+          weight: whiteboardItemWeight(row.kind, row.data),
+          deleted: row.deletedAt !== null,
+          createdAt: new Date(row.createdAt),
+        },
+      ];
+    });
+
+  /** Writes the plan and returns the items everyone sees after it (what the event carries). */
+  const writePlan = (lessonId: string, userId: string, plan: WhiteboardPlan): WhiteboardItem[] => {
+    const now = core.nowIso();
+    const items: WhiteboardItem[] = [];
+    for (const item of plan.creates) {
+      const row = store.boardItems.insert({
+        id: item.id,
+        lessonId,
+        page: item.page,
+        kind: item.kind,
+        authorId: userId,
+        data: cloneData(item.data),
+        createdAt: now,
+        deletedAt: item.deleted ? now : null,
+        sample: null,
+        localUri: null,
+        imageMime: null,
+        imageBytes: 0,
+      });
+      if (!item.deleted) items.push(toItem(row));
+    }
+    const removed = new Set(plan.removed.map((row) => row.id));
+    for (const { row, data } of plan.updates) {
+      const updated = store.boardItems.update(row.id, { data });
+      // What is restored below goes out from there, what is erased does not go out at all.
+      if (!removed.has(row.id) && !row.deleted) items.push(toItem(updated));
+    }
+    for (const id of removed) store.boardItems.update(id, { deletedAt: now });
+    for (const row of plan.restored) items.push(toItem(store.boardItems.update(row.id, { deletedAt: null })));
+    if (plan.stateChanged) store.boards.update(lessonId, { ...plan.state });
+    return items;
+  };
+
   const applyOps = (user: MockUser, lessonId: string, input: unknown): ApplyBoardOpsResult => {
-    const found = resolve(user, lessonId, true);
+    const { lesson, role } = resolve(user, lessonId, true);
     const body = input && typeof input === "object" ? (input as { clientId?: unknown; ops?: unknown }) : null;
     // Pages are checked against the ceiling, not the current count: a page may appear in this very batch.
     const ops = parseWhiteboardOps(body?.ops, WHITEBOARD_MAX_PAGES);
     if (!ops) throw errors.invalidData();
     const clientId = parseBoardClientId(body?.clientId);
-    const { role } = found;
-    let state = loadState(lessonId);
 
-    // Rights first, the whole batch refused: a student never changes the board's state.
-    if (role !== "leader" && ops.some((op) => op.type === "state")) throw leaderOnly();
+    // Rights first, the whole batch refused: a student changes neither the board's state nor its condition cards.
+    if (role !== "leader" && ops.some((op) => op.type === "state" || whiteboardOpHasCard(op))) throw leaderOnly();
 
-    const upserts = new Map<string, WhiteboardItem>();
-    const removed = new Set<string>();
-    const taken: string[] = [];
-    let skipped = 0;
-    let stateChanged = false;
-
-    store.transaction(() => {
-      const creates = ops.flatMap((op) => (op.type === "create" ? op.items : []));
-      if (creates.length > 0) {
-        if (!canDrawOnWhiteboard(role, state)) throw locked();
-        // The caps count every row of the board, removed ones included (undo can bring them back).
-        const rows = store.boardItems.by("lessonId", lessonId);
-        const total = rows.length;
-        const own = role === "student" ? rows.filter((row) => row.authorId === user.id).length : 0;
-        // A student has his own ceiling and leaves a reserve to the leader.
-        const limit = role === "student" ? WHITEBOARD_MAX_ITEMS - WHITEBOARD_LEADER_RESERVE : WHITEBOARD_MAX_ITEMS;
-        if (total + creates.length > limit || own + creates.length > WHITEBOARD_MAX_ITEMS_PER_STUDENT) throw tooMany();
-      }
-
-      /** Ids of the lesson's rows in the wanted deletion state that the caller may edit; the rest is skipped. */
-      const editable = (ids: readonly string[], deleted: boolean): string[] => {
-        const allowed = ids.filter((id) => {
-          const row = store.boardItems.get(id);
-          return row !== undefined && row.lessonId === lessonId && (row.deletedAt !== null) === deleted && canEditWhiteboardItem(role, user.id, row, state);
-        });
-        skipped += ids.length - allowed.length;
-        return allowed;
-      };
-
-      for (const op of ops) {
-        switch (op.type) {
-          case "create": {
-            // One id twice in a batch: the first is written (and published).
-            const seen = new Set<string>();
-            const items = op.items.filter((item) => {
-              if (item.page >= state.pageCount || seen.has(item.id)) return false;
-              seen.add(item.id);
-              return true;
-            });
-            skipped += op.items.length - items.length;
-            const createdAt = core.nowIso();
-            for (const item of items) {
-              const existing = store.boardItems.get(item.id);
-              if (existing) {
-                // A repeated request after a lost answer is not an error (`skipDuplicates`), but only what this
-                // call wrote is published; an id of someone else's item (picked from a `live` event) is `taken`.
-                skipped += 1;
-                if (existing.lessonId !== lessonId || existing.authorId !== user.id) taken.push(item.id);
-                continue;
-              }
-              const row = store.boardItems.insert({
-                id: item.id,
-                lessonId,
-                page: item.page,
-                kind: item.kind,
-                authorId: user.id,
-                data: cloneData(item.data),
-                createdAt,
-                deletedAt: null,
-                sample: null,
-                localUri: null,
-                imageMime: null,
-                imageBytes: 0,
-              });
-              upserts.set(row.id, toItem(row));
-            }
-            break;
-          }
-          case "update": {
-            const row = store.boardItems.get(op.id);
-            if (!row || row.lessonId !== lessonId || row.deletedAt !== null || !canEditWhiteboardItem(role, user.id, row, state)) {
-              skipped += 1;
-              break;
-            }
-            const data = parseItemData(row.kind, op.data);
-            if (!data) {
-              skipped += 1;
-              break;
-            }
-            upserts.set(row.id, toItem(store.boardItems.update(row.id, { data })));
-            break;
-          }
-          case "remove": {
-            const deletedAt = core.nowIso();
-            for (const id of editable(op.ids, false)) {
-              store.boardItems.update(id, { deletedAt });
-              removed.add(id);
-              upserts.delete(id);
-            }
-            break;
-          }
-          case "restore": {
-            for (const id of editable(op.ids, true)) {
-              const row = store.boardItems.update(id, { deletedAt: null });
-              removed.delete(id);
-              upserts.set(id, toItem(row));
-            }
-            break;
-          }
-          case "state": {
-            // Pages are only added (a removed page would take others' work with it), up to the ceiling.
-            const board = ensureBoard(lessonId);
-            const current = Math.max(state.pageCount, board.pageCount);
-            const pageCount = Math.min(WHITEBOARD_MAX_PAGES, Math.max(current, op.pageCount ?? current));
-            const next = store.boards.update(lessonId, {
-              pageCount,
-              ...(op.studentsLocked !== undefined ? { studentsLocked: op.studentsLocked } : {}),
-              ...(op.teacherPage !== undefined ? { teacherPage: Math.min(op.teacherPage, pageCount - 1) } : {}),
-            });
-            state = toState(next);
-            stateChanged = true;
-            break;
-          }
-        }
-      }
+    // The batch is played in memory first (`planWhiteboardOps`), then checked, then written — all of it or nothing.
+    const { plan, items } = store.transaction(() => {
+      const state = loadState(lessonId);
+      if (ops.some((op) => op.type === "create") && !canDrawOnWhiteboard(role, state)) throw locked();
+      const ids = whiteboardOpIds(ops);
+      const planned = planWhiteboardOps({ ops, rows: planRows(ids), lessonId, role, userId: user.id, state, maxPages: pageLimitOf(lesson) });
+      if (!hasRoom(role, lessonId, user.id, planned.added, ids)) throw tooMany();
+      return { plan: planned, items: writePlan(lessonId, user.id, planned) };
     });
 
-    if (upserts.size > 0 || removed.size > 0) {
-      publish(lessonId, { type: "items", clientId, actorId: user.id, items: [...upserts.values()], removed: [...removed] });
+    if (items.length > 0 || plan.removedIds.length > 0) {
+      publish(lessonId, { type: "items", clientId, actorId: user.id, items, removed: plan.removedIds });
     }
-    if (stateChanged) publish(lessonId, { type: "state", clientId, actorId: user.id, state });
-    return { skipped, taken };
+    if (plan.stateChanged) publish(lessonId, { type: "state", clientId, actorId: user.id, state: plan.state });
+    return { skipped: plan.skipped, taken: plan.taken };
   };
 
   const sendLive = (user: MockUser, lessonId: string, input: unknown): void => {
@@ -740,25 +811,16 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     if (!canDrawOnWhiteboard(found.role, state)) throw locked();
     if (input.page >= state.pageCount) throw badPage();
 
-    const student = found.role === "student";
-    const rows = store.boardItems.by("lessonId", lessonId);
-    const images = rows.filter((row) => row.kind === "IMAGE");
-    const ownImages = student ? images.filter((row) => row.authorId === user.id).length : 0;
-    // A student has his own ceiling of images and less of the total: room stays for the leader's photos.
-    if (
-      rows.length >= (student ? WHITEBOARD_MAX_ITEMS - WHITEBOARD_LEADER_RESERVE : WHITEBOARD_MAX_ITEMS) ||
-      images.length >= (student ? WHITEBOARD_MAX_IMAGES - WHITEBOARD_LEADER_IMAGE_RESERVE : WHITEBOARD_MAX_IMAGES) ||
-      ownImages >= WHITEBOARD_MAX_IMAGES_PER_STUDENT
-    ) {
-      throw tooMany();
-    }
-
     const existing = store.boardItems.get(input.id);
     if (existing) {
       // A retry of the same upload resolves without publishing again; an id of anything else is refused.
       if (existing.lessonId === lessonId && existing.authorId === user.id && existing.kind === "IMAGE") return toItem(existing);
       throw idTaken();
     }
+    const room = store.transaction(() =>
+      hasRoom(found.role, lessonId, user.id, { ...EMPTY_WHITEBOARD_USAGE, items: 1, images: 1, imageBytes: input.bytes }, [input.id]),
+    );
+    if (!room) throw tooMany();
 
     const row = store.boardItems.insert({
       id: input.id,
@@ -779,16 +841,95 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     return toItem(row);
   };
 
-  const readImage = async (user: MockUser, lessonId: string, itemId: string): Promise<BoardImageFile> => {
-    resolve(user, lessonId, true);
-    const row = typeof itemId === "string" ? store.boardItems.get(itemId) : undefined;
-    // No `deletedAt` filter: undo / restore shows the image again.
-    if (!row || row.lessonId !== lessonId || row.kind !== "IMAGE" || !row.imageMime) throw errors.notFound("boardImageNotFound");
+  /** A local file of a picture: the picked one as is, a fixture sample from the device layer; null when it has neither. */
+  const imageFile = async (row: MockBoardItem): Promise<BoardImageFile | null> => {
+    if (row.kind !== "IMAGE" || !row.imageMime) return null;
     const mimeType = row.imageMime;
     if (row.localUri) return { uri: row.localUri, mimeType };
-    if (!row.sample) throw errors.notFound("boardImageNotFound");
-    const uri = await deps.materializeImage(row.sample, mimeType, `${row.id}.${mimeType === "image/png" ? "png" : "jpg"}`);
-    return { uri, mimeType };
+    if (!row.sample) return null;
+    return { uri: await deps.materializeImage(row.sample, mimeType, `${row.id}.${mimeType === "image/png" ? "png" : "jpg"}`), mimeType };
+  };
+
+  const readImage = async (user: MockUser, lessonId: string, itemId: string): Promise<BoardImageFile> => {
+    const { role } = resolve(user, lessonId, true);
+    const row = typeof itemId === "string" ? store.boardItems.get(itemId) : undefined;
+    // A photo put by mistake and removed at once: only those who can bring it back still read it.
+    const readable = row !== undefined && row.lessonId === lessonId && (row.deletedAt === null || role === "leader" || row.authorId === user.id);
+    const file = readable ? await imageFile(row) : null;
+    if (!file) throw errors.notFound("boardImageNotFound");
+    return file;
+  };
+
+  // ───────────────────────────── «Сдать решение»: the framed area ─────────────────────────────
+
+  const region = (lessonId: string, page: number, box: WhiteboardBox): WhiteboardItem[] | "empty" =>
+    whiteboardRegionItems(visibleRows(lessonId).map(toItem), page, box);
+
+  const snapshotRegion = async (lessonId: string, page: number, box: WhiteboardBox): Promise<FileUpload | null> => {
+    const items = region(lessonId, page, box);
+    if (items === "empty") return null;
+    const uris = new Map<string, string>();
+    for (const item of items) {
+      const row = item.kind === "IMAGE" ? store.boardItems.get(item.id) : undefined;
+      // A picture that cannot be read is left out of the snapshot, as on the site.
+      const file = row ? await imageFile(row).catch(() => null) : null;
+      if (file) uris.set(item.id, file.uri);
+    }
+    const drawn = deps.renderRegion
+      ? await deps.renderRegion(boardRegionRequest(items, box, (id) => uris.get(id) ?? null)).catch(() => null)
+      : { uri: mockSampleUrl("photo3"), size: 1 };
+    return drawn && drawn.size > 0 ? { uri: drawn.uri, name: "board.png", mimeType: "image/png", size: drawn.size } : null;
+  };
+
+  // ───────────────────────────── the PDF of a closed board ─────────────────────────────
+
+  const pdfUntil = (lessonId: string): IsoDateTime | null => {
+    const pdf = store.boardPdfs.get(lessonId);
+    return pdf && Date.parse(pdf.expiresAt) > core.now() ? pdf.expiresAt : null;
+  };
+
+  /** Prints a board that has just closed (the site's `archiveWhiteboard`); returns until when the PDF is kept. */
+  const archive = (lesson: Lesson): IsoDateTime | null => {
+    const window = whiteboardWindow(lesson);
+    const pages = whiteboardPrintPages(visibleRows(lesson.id).map(toItem)).length;
+    if (!window || pages === 0) return null;
+    const expiresAt = whiteboardPdfExpiresAt(window.closesAt).toISOString();
+    // The app was away for more than a week: a PDF nobody can open any more is neither kept nor announced.
+    if (Date.parse(expiresAt) <= core.now()) return null;
+    const saved = { pageCount: pages, createdAt: core.nowIso(), expiresAt };
+    if (store.boardPdfs.has(lesson.id)) store.boardPdfs.update(lesson.id, saved);
+    else store.boardPdfs.insert({ id: lesson.id, lessonId: lesson.id, ...saved });
+    return expiresAt;
+  };
+
+  const prune = (): number => {
+    const now = core.now();
+    store.boardPdfs.deleteWhere((pdf) => Date.parse(pdf.expiresAt) <= now);
+    const gone = store.boards.filter((board) => {
+      const lesson = store.lessons.get(board.lessonId);
+      return !lesson || whiteboardPhase(lesson, now) !== "open";
+    });
+    if (gone.length === 0) return 0;
+    const saved: { lesson: Lesson; until: IsoDateTime }[] = [];
+    store.transaction(() => {
+      for (const { lessonId } of gone) {
+        const lesson = store.lessons.get(lessonId);
+        // Only a board that has closed: one whose lesson was moved ahead goes without a PDF.
+        const until = lesson && whiteboardPhase(lesson, now) === "closed" ? archive(lesson) : null;
+        if (lesson && until) saved.push({ lesson, until });
+        deleteBoard(store, lessonId);
+      }
+    });
+    for (const { lesson, until } of saved) {
+      deps.notify.whiteboardPdf(store.participants.by("lessonId", lesson.id).map((participant) => participant.studentId), lesson, until);
+    }
+    for (const { lessonId } of gone) {
+      const lesson = store.lessons.get(lessonId);
+      if (!lesson) closeLesson(lessonId, "cancelled");
+      else if (whiteboardPhase(lesson, now) === "closed") closeLesson(lessonId, "expired");
+      else for (const stream of openStreams(lessonId)) finishMoved(stream, true);
+    }
+    return gone.length;
   };
 
   // ───────────────────────────── the scripted participant ─────────────────────────────
@@ -802,13 +943,21 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     sendPresence,
     join,
     hasItem: (id) => store.boardItems.has(id),
+    conditions,
   };
   const script = createBoardScript(core, { q, host: scriptHost });
+
+  /** When a student hands solutions in from the board: the lesson is open for work and the check is on (A1.3). */
+  const submitWindowOf = (lesson: Lesson): BoardView["submitWindow"] => {
+    const closesAt = lesson.startsAt ? lessonClosesAt(lesson) : null;
+    if (!store.settings.aiEnabled || !store.settings.lessonCheckEnabled || !lesson.startsAt || !closesAt) return null;
+    return { opensAt: lessonOpensAt(lesson.startsAt).toISOString(), closesAt: closesAt.toISOString() };
+  };
 
   // ───────────────────────────── the interface ─────────────────────────────
 
   return {
-    subscribe(user, lessonId, clientId, listener, onState) {
+    subscribe(user, lessonId, clientId, listener, onState, sessionId) {
       const stream: Stream = {
         user,
         lessonId,
@@ -821,6 +970,8 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
         release: null,
         leave: null,
         timers: new Set(),
+        sessionId,
+        closing: null,
       };
       const set = streams.get(lessonId) ?? new Set<Stream>();
       set.add(stream);
@@ -839,35 +990,29 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     publish,
     members: membersOf,
     forget(lessonId, change) {
-      // SYNC-TODO(board): "moved" — the event, then the check of every stream against the new window (95-sync-whiteboard
-      // §3.5.3). Until then a stream learns about the new time at its minute re-check, as before.
-      if (change === "moved") return;
-      deleteBoard(store, lessonId);
-      closeLesson(lessonId, "cancelled");
+      if (change === "cancelled") {
+        deleteBoard(store, lessonId);
+        closeLesson(lessonId, "cancelled");
+        return;
+      }
+      // The rows stay. Everyone hears about it first, then each stream is checked against the new window.
+      const list = openStreams(lessonId);
+      for (const stream of list) send(stream, { type: "moved" });
+      for (const stream of list) checkStream(stream, true);
     },
-    // SYNC-TODO(board): the check of every stream, now (95-sync-whiteboard §3.5.3); so far within a minute.
-    recheck: () => undefined,
-    // SYNC-TODO(board): «Сдать решение» — the items of the frame and their picture (95-sync-whiteboard A1.5).
-    region: () => "empty",
-    snapshotRegion: async () => null,
-    // SYNC-TODO(board): `store.boardPdfs`, filled when a board closes (95-sync-whiteboard §3.5.4, 96 R27).
-    pdfUntil: () => null,
-    async downloadPdf() {
-      throw errors.notImplemented("board.downloadPdf");
+    recheck(lessonId) {
+      for (const stream of openStreams(lessonId)) checkStream(stream);
     },
-    prune() {
-      const now = core.now();
-      const expired = store.boards.filter((board) => {
-        const lesson = store.lessons.get(board.lessonId);
-        return !lesson || lesson.startsAt === null || whiteboardPhase(lesson, now) !== "open";
-      });
-      if (expired.length === 0) return 0;
-      store.transaction(() => {
-        for (const board of expired) deleteBoard(store, board.lessonId);
-      });
-      for (const board of expired) closeLesson(board.lessonId, store.lessons.has(board.lessonId) ? "expired" : "cancelled");
-      return expired.length;
+    region,
+    snapshotRegion,
+    pdfUntil,
+    async downloadPdf(user, lessonId, materialize) {
+      const { lesson } = resolve(user, lessonId, false);
+      if (pdfUntil(lesson.id) === null) throw lessonNotFound();
+      const fileName = whiteboardPdfFileName(lesson.startsAt);
+      return { uri: await materialize(fileName), fileName };
     },
+    prune,
     dispose() {
       for (const lessonId of [...streams.keys()]) closeLesson(lessonId, "expired");
       script.stopAll();
@@ -892,12 +1037,8 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
         closesAt: window ? window.closesAt.toISOString() : null,
         snapshot,
         conditions: open && role === "leader" ? conditions(lesson.id) : null,
-        // SYNC-TODO(board): `applyOps` does not hold the limit yet, and a student's `submitWindow` (95-sync-whiteboard C2, A1.3).
-        pageLimit: Math.max(
-          store.boards.get(lesson.id)?.pageCount ?? 1,
-          whiteboardPageLimit({ isOpen: lesson.isOpen, capacity: lesson.capacity, participantCount: store.participants.by("lessonId", lesson.id).length }),
-        ),
-        submitWindow: null,
+        pageLimit: Math.max(store.boards.get(lesson.id)?.pageCount ?? 1, pageLimitOf(lesson)),
+        submitWindow: role === "student" ? submitWindowOf(lesson) : null,
       };
     },
     applyOps,

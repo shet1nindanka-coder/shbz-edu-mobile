@@ -29,11 +29,7 @@ const ru = {
     loadFailed: "Не удалось загрузить более ранние звонки. Попробуйте ещё раз.",
     // The mark of an unanswered call; a call that reached the parents needs no word.
     noAnswer: "не дозвонились",
-    by: "{day} — {name}"
-  },
-  // The developer's tablet panel: the latest calls of every student.
-  journal: {
-    title: "Журнал звонков",
+    // The developer's tablet panel: the selected student has no calls yet.
     empty: "Звонков пока нет"
   },
   empty: {
@@ -63,10 +59,6 @@ const en: typeof ru = {
     showEarlier: "Show earlier calls",
     loadFailed: "Could not load earlier calls. Try again.",
     noAnswer: "no answer",
-    by: "{day} — {name}"
-  },
-  journal: {
-    title: "Call journal",
     empty: "No calls yet"
   },
   empty: {

@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 
 import { qk, useApi } from '@/api';
 import type { ScheduleLessonDto } from '@/api/types';
+import { useDayPanelReveal } from '@/components/day-panel-reveal';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { useScheduleChangeRefresh } from '@/components/schedule-refresh';
 import { correctedNow } from '@/domain/server-clock';
@@ -17,7 +18,7 @@ import { Panel, Panels, Screen } from '@/ui';
 
 import { CalendarSkeleton } from './study/calendar-skeleton';
 import { toDeadlineItems, type DeadlineItem } from './study/deadline-model';
-import { RefreshError } from './study/refresh-error';
+import { RefreshError, staleDataFailure } from './study/refresh-error';
 import { ScheduleCalendar } from './study/schedule-calendar';
 import { ScheduleDayPanel } from './study/schedule-day-panel';
 import { ScheduleLessonSheet } from './study/schedule-lesson-sheet';
@@ -48,7 +49,8 @@ const TICK_MS = 20_000;
  *
  * There is deliberately no «Календарь | Занятия» switch: the design allows one segment row per screen and
  * the site shows everything on one page. A tablet puts the month and the day on the left and the rest on
- * the right, both panels down to the dock.
+ * the right, both panels down to the dock. On a phone the day lies under the grid, past the edge, so a tap on a day
+ * scrolls its panel into view (95-sync-student §2.6 item 5).
  *
  * Reads `getSchedule` + `getHomeworkDeadlines`; `schedule-changed` and the deadline events invalidate them
  * (shell realtime), a refetch on focus and pull-to-refresh are the fallbacks.
@@ -102,9 +104,16 @@ export function StudentDeadlinesScreen() {
   // The sheet reads the lesson from the latest schedule: after a request it shows the new state.
   const sheetLesson = sheetLessonId ? (lessons.find((lesson) => lesson.id === sheetLessonId) ?? null) : null;
 
-  const selectDay = (dayKey: string) => {
+  const { scrollRef, dayPanelRef, onDayPanelLayout, reveal } = useDayPanelReveal();
+  const pickDay = (dayKey: string) => {
     setPickedKey(dayKey);
+    // A tablet panel scrolls by itself and shows the day next to the lists.
+    if (!theme.tablet) reveal();
+  };
+  // «Ближайшее — …» may lead to another month.
+  const jumpToDay = (dayKey: string) => {
     setChosenMonth(monthOfDayKey(dayKey));
+    pickDay(dayKey);
   };
   const openLesson = (lesson: ScheduleLessonDto) => {
     setSheetLessonId(lesson.id);
@@ -115,11 +124,16 @@ export function StudentDeadlinesScreen() {
     setSheetVisible(false);
     navigation.open({ screen: 'student.lesson' });
   };
+  const openBoardPdf = (lessonId: string) => {
+    setSheetVisible(false);
+    navigation.open({ screen: 'board.pdf', lessonId });
+  };
 
   const title = screenTitle('student.deadlines', m.shell.tabs);
   const loaded = Boolean(schedule.data && deadlines.data);
   const failed = isLoadFailed(schedule) ? schedule : isLoadFailed(deadlines) ? deadlines : null;
-  const refreshError = schedule.isError ? schedule.error : deadlines.isError ? deadlines.error : null;
+  const refreshFailure = staleDataFailure([schedule, deadlines]);
+  const refreshNotice = refreshFailure ? <RefreshError error={refreshFailure.error} testID="deadlines-refresh-error" /> : null;
   const viewingToday = selectedKey === todayKey && month.year === todayMonth.year && month.monthIndex === todayMonth.monthIndex;
 
   const nextUp = <ScheduleNextUp lessons={sections.own} deadlines={items} now={now} onEnterLesson={enterLesson} onOpenHomework={openHomework} />;
@@ -132,7 +146,9 @@ export function StudentDeadlinesScreen() {
       todayKey={todayKey}
       selectedKey={selectedKey}
       onChangeMonth={(delta) => setChosenMonth(shiftScheduleMonth(month, delta))}
-      onSelectDay={setPickedKey}
+      onSelectDay={pickDay}
+      dayPanelRef={dayPanelRef}
+      onDayPanelLayout={onDayPanelLayout}
       onToday={
         viewingToday
           ? undefined
@@ -148,7 +164,7 @@ export function StudentDeadlinesScreen() {
           deadlines={deadlinesByDay.get(selectedKey) ?? []}
           nearestKey={nearestEventDay(lessonsByDay, deadlinesByDay, todayKey)}
           now={now}
-          onJump={selectDay}
+          onJump={jumpToDay}
           onOpenLesson={openLesson}
           onOpenHomework={openHomework}
         />
@@ -189,6 +205,7 @@ export function StudentDeadlinesScreen() {
       onClose={() => setSheetVisible(false)}
       onClosed={() => setSheetLessonId(null)}
       onEnterLesson={enterLesson}
+      onOpenBoardPdf={openBoardPdf}
       onReopen={(lessonId) => {
         setSheetLessonId(lessonId);
         setSheetVisible(true);
@@ -199,7 +216,7 @@ export function StudentDeadlinesScreen() {
   if (theme.tablet && loaded) {
     return (
       <Screen testID="student-deadlines-screen" header={<ShellAppBar title={title} />} scroll={false} maxWidth="full">
-        {refreshError ? <RefreshError error={refreshError} testID="deadlines-refresh-error" /> : null}
+        {refreshNotice}
         <Panels>
           <Panel weight={3} padded={false} refreshing={refreshing} onRefresh={refresh} testID="schedule-month-panel">
             {calendar(true)}
@@ -216,10 +233,10 @@ export function StudentDeadlinesScreen() {
   }
 
   return (
-    <Screen testID="student-deadlines-screen" header={<ShellAppBar title={title} />} refreshing={refreshing} onRefresh={refresh}>
+    <Screen testID="student-deadlines-screen" header={<ShellAppBar title={title} />} scrollRef={scrollRef} refreshing={refreshing} onRefresh={refresh}>
       {loaded ? (
         <>
-          {refreshError ? <RefreshError error={refreshError} testID="deadlines-refresh-error" /> : null}
+          {refreshNotice}
           {nextUp}
           {openOnTop}
           {calendar(false)}

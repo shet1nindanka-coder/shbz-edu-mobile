@@ -9,16 +9,19 @@ import type { ScheduleLessonDto } from "@/api/types";
 import { fixedOffsetZone } from "@/domain/time-zone";
 import {
   buildStaffWeeks,
-  isGreenStaffBadge,
   lessonsByDay,
+  monthKeyOf,
   monthOf,
   monthOfDayKey,
   nearestLessonDay,
+  platformDayMarks,
   relativeDay,
   shiftMonth,
   staffActions,
   staffBadge,
+  staffDayMarks,
   staffLessonMeta,
+  staffRowState,
   staffSeats,
   staffSeatsShort,
   upcomingLessons,
@@ -71,6 +74,7 @@ test("months: the device-zone month, shifts across years, the month of a day key
   assert.deepEqual(shiftMonth({ year: 2026, monthIndex: 11 }, 1), { year: 2027, monthIndex: 0 });
   assert.deepEqual(shiftMonth({ year: 2026, monthIndex: 0 }, -1), { year: 2025, monthIndex: 11 });
   assert.deepEqual(monthOfDayKey("2027-03-05"), { year: 2027, monthIndex: 2 });
+  assert.equal(monthKeyOf({ year: 2027, monthIndex: 2 }), "2027-03");
 });
 
 test("lessonsByDay: the device zone's day decides", () => {
@@ -84,20 +88,26 @@ test("buildStaffWeeks: lesson counts, today, and the teacher's own lessons (a de
   const own = lesson({ id: "own", startsAt: "2026-12-10T15:00:00.000Z", canOpenBoard: true, lead: "release" });
   const other = lesson({ id: "other", startsAt: "2026-12-10T17:00:00.000Z" });
   const byDay = lessonsByDay([own, other], MSK);
-  const cells = buildStaffWeeks({ year: 2026, monthIndex: 11 }, byDay, "2026-12-08", "TEACHER").flat();
+  const cells = buildStaffWeeks({ year: 2026, monthIndex: 11 }, staffDayMarks(byDay, "TEACHER"), "2026-12-08").flat();
   const day10 = cells.find((cell) => cell?.key === "2026-12-10");
   assert.deepEqual(day10 && { lessons: day10.lessons, ownLesson: day10.ownLesson }, { lessons: 2, ownLesson: true });
   assert.equal(cells.find((cell) => cell?.key === "2026-12-08")?.isToday, true);
   // December 2026 starts on a Tuesday: the Monday slot is empty.
   assert.equal(cells[0], null);
-  const asDeveloper = buildStaffWeeks({ year: 2026, monthIndex: 11 }, byDay, "2026-12-08", "DEVELOPER").flat();
-  assert.equal(asDeveloper.find((cell) => cell?.key === "2026-12-10")?.ownLesson, false);
+  // The developer's month comes as numbers per day: every mark is a ring.
+  const asDeveloper = buildStaffWeeks({ year: 2026, monthIndex: 11 }, platformDayMarks({ "2026-12-10": 12 }), "2026-12-08").flat();
+  const his = asDeveloper.find((cell) => cell?.key === "2026-12-10");
+  assert.deepEqual(his && { lessons: his.lessons, ownLesson: his.ownLesson }, { lessons: 12, ownLesson: false });
+  assert.equal(asDeveloper.find((cell) => cell?.key === "2026-12-11")?.lessons, 0);
 });
 
 test("nearestLessonDay / relativeDay: not before today; «Сегодня» and «Завтра»", () => {
   const byDay = new Map([["2026-12-01", []], ["2026-12-12", []], ["2026-12-20", []]]);
-  assert.equal(nearestLessonDay(byDay, "2026-12-08"), "2026-12-12");
-  assert.equal(nearestLessonDay(byDay, "2026-12-21"), null);
+  assert.equal(nearestLessonDay(byDay.keys(), "2026-12-08"), "2026-12-12");
+  assert.equal(nearestLessonDay(byDay.keys(), "2026-12-21"), null);
+  // The developer's marks are of the shown month only: the day of his first upcoming lesson counts too.
+  assert.equal(nearestLessonDay(["2026-10-05"], "2026-12-08", "2026-12-09"), "2026-12-09");
+  assert.equal(nearestLessonDay(byDay.keys(), "2026-12-08", "2027-01-15"), "2026-12-12");
   const labels = { today: "Сегодня", tomorrow: "Завтра" };
   assert.equal(relativeDay("2026-12-08", NOW, MSK, labels), "Сегодня");
   assert.equal(relativeDay("2026-12-09", NOW, MSK, labels), "Завтра");
@@ -140,8 +150,17 @@ test("staffBadge: the status wins, then «Вы ведёте» (teacher only), th
   // A lesson with students names them instead of «Не для записи».
   assert.equal(staffBadge(lesson({ id: "a", isOpen: false, canOpenBoard: true, studentNames: ["Софья"] }), "DEVELOPER"), null);
   assert.equal(staffBadge(lesson({ id: "a" }), "TEACHER"), null);
-  assert.equal(isGreenStaffBadge("ownBadge"), true);
-  assert.equal(isGreenStaffBadge("privateBadge"), false);
+});
+
+test("staffRowState: the row draws the state only where it says something new", () => {
+  assert.equal(staffRowState(lesson({ id: "a", status: "ACTIVE", canOpenBoard: true }), "TEACHER"), "statusActive");
+  // A lesson that is over is a muted row; the word is spoken.
+  assert.equal(staffRowState(lesson({ id: "a", status: "FINISHED" }), "TEACHER"), null);
+  // «Вы ведёте» of an open lesson; an individual one in a teacher's calendar is his by nature.
+  assert.equal(staffRowState(lesson({ id: "a", canOpenBoard: true }), "TEACHER"), "ownBadge");
+  assert.equal(staffRowState(lesson({ id: "a", isOpen: false, canOpenBoard: true, studentNames: ["Софья"] }), "TEACHER"), null);
+  assert.equal(staffRowState(lesson({ id: "a", isOpen: false, canOpenBoard: true }), "DEVELOPER"), "privateBadge");
+  assert.equal(staffRowState(lesson({ id: "a" }), "TEACHER"), null);
 });
 
 test("staffLessonMeta: students first, then the leaders (the viewer's own lesson: only the others), then the seats", () => {
@@ -186,9 +205,14 @@ test("staffSeats / staffSeatsShort: only an open lesson has seats", () => {
 test("staffActions: a teacher takes, joins or gives up; leaders and the developer open the board", () => {
   assert.deepEqual(staffActions(lesson({ id: "a", lead: "claim" }), "TEACHER"), ["lead"]);
   assert.deepEqual(staffActions(lesson({ id: "a", lead: "join" }), "TEACHER"), ["join"]);
-  assert.deepEqual(staffActions(lesson({ id: "a", lead: "release", canOpenBoard: true }), "TEACHER"), ["release", "openBoard"]);
+  assert.deepEqual(staffActions(lesson({ id: "a", lead: "release", canOpenBoard: true }), "TEACHER"), ["openBoard", "release"]);
   assert.deepEqual(staffActions(lesson({ id: "a", lead: "own", canOpenBoard: true }), "TEACHER"), ["openBoard"]);
   assert.deepEqual(staffActions(lesson({ id: "a", lead: "taken" }), "TEACHER"), []);
   // The developer never leads (the server answers 403); he opens any board.
   assert.deepEqual(staffActions(lesson({ id: "a", lead: null, canOpenBoard: true }), "DEVELOPER"), ["openBoard"]);
+  // The PDF of the closed board while it is kept; giving up stays last.
+  const kept = { boardPdfUntil: "2026-12-17T15:00:00.000Z" };
+  assert.deepEqual(staffActions(lesson({ id: "a", status: "FINISHED", lead: "own", canOpenBoard: true, ...kept }), "TEACHER"), ["openBoard", "boardPdf"]);
+  assert.deepEqual(staffActions(lesson({ id: "a", lead: "release", canOpenBoard: true, ...kept }), "TEACHER"), ["openBoard", "boardPdf", "release"]);
+  assert.deepEqual(staffActions(lesson({ id: "a", status: "FINISHED", lead: null, canOpenBoard: true, ...kept }), "DEVELOPER"), ["openBoard", "boardPdf"]);
 });

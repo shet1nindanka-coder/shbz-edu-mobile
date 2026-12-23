@@ -5,7 +5,8 @@ import { View, type ScrollViewInstance } from 'react-native';
 import { errorText, isNotFoundError, qk, useApi } from '@/api';
 import type { ImportTarget } from '@/api/types';
 import type { ViewerFile } from '@/components/files';
-import { LoadFailure, loadFailureOf } from '@/components/load-failure';
+import { MoreButton } from '@/components/action-sheet';
+import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useStillHere, type ScreenParams } from '@/navigation';
 import { useCurrentUser } from '@/providers';
@@ -14,6 +15,7 @@ import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, IconButton, LoadingState, Notice, Panel, Panels, Screen, Segmented } from '@/ui';
 
+import { TopicActionsSheet } from './browse/topic-actions-sheet';
 import { AnswersSection } from './edit/answers-section';
 import { NumbersConfirmDialog } from './edit/numbers-confirm-dialog';
 import { findNumberEntry, pageOfNumber } from './edit/topic-edit';
@@ -42,12 +44,13 @@ type FocusScroll = { header: number | null; panels: number | null; row: number |
 /**
  * `content.topicEdit` (docs/spec/07-developer-content.md §1.3, §1.5; DEVELOPER only; layout: the
  * `D-topic-edit` mockup): the form — title, description, the numbers field that replaces the whole set
- * (with the destructive-change preview), the two files — the statements-and-answers list, the import of
- * numbers into this topic, and «Удалить тему» with its real impact.
+ * (with the destructive-change preview), the two files — the statements-and-answers list and the import of
+ * numbers into this topic. The way back to the topic's view and «Удалить тему» (with its real impact) are in
+ * the «⋯» of the header, so «Сохранить» is the only button of the form.
  *
  * A phone shows one of the three at a time (the switch is in the header), with «Сохранить» as the sticky
  * action of the form. A tablet keeps the form in the left panel and the import or the
- * statements-and-answers list in the right one; saving and deleting sit in the header. Unsaved changes
+ * statements-and-answers list in the right one; saving sits in the header. Unsaved changes
  * are shown by the live save button and the «вернуть» mark next to it, not by a sentence (§1a).
  */
 export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps) {
@@ -70,6 +73,7 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
   const [notice, setNotice] = useState<EditNotice | null>(null);
   // `null` until the user turns a page: the list then opens on the page of the focused number (or the first).
   const [answersPage, setAnswersPage] = useState<number | null>(null);
+  const [actionsOpen, setActionsOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   // Deleted from this screen: it is on its way out, so the 404 of the last refetch is not news.
   const [deleted, setDeleted] = useState(false);
@@ -90,6 +94,7 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
   });
   const data = detail.data;
   const failure = loadFailureOf(detail);
+  const refreshFailure = refreshFailureOf(detail);
   // The editor stays mounted under the number screen: realtime first, and a stale topic is asked again when
   // the editor is returned to (00 §2.3). Nothing is asked for a role the screen is not for.
   useRefetchOnFocus(isDeveloper ? [detail] : NO_QUERIES);
@@ -144,26 +149,6 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
       onPress={form.save}
       style={styles.save}
       testID="edit-save"
-    />
-  );
-  // The last thing of the form on a phone — two words; in the tablet header — the trash mark.
-  const deleteButton = theme.tablet ? (
-    <IconButton
-      icon="trash"
-      tint={theme.colors.dangerText}
-      accessibilityLabel={dict.topics.deleteTopic.label}
-      disabled={formBusy}
-      onPress={() => setDeleteOpen(true)}
-      testID="edit-delete-topic"
-    />
-  ) : (
-    <Button
-      label={dict.topics.deleteTopic.label}
-      variant="danger"
-      leftIcon="trash"
-      disabled={formBusy}
-      onPress={() => setDeleteOpen(true)}
-      testID="edit-delete-topic"
     />
   );
   // Unsaved changes are shown by the save button coming alive; next to it — the way back to the saved topic.
@@ -249,19 +234,13 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
             backTitle={m.shell.tabs.topics}
             right={
               topic ? (
-                <IconButton
-                  icon="eye"
-                  accessibilityLabel={dict.topics.tabs.view}
-                  onPress={() => navigation.open({ screen: 'content.topic', topicId })}
-                  testID="edit-mode"
-                />
+                <MoreButton name={topic.title} onPress={() => setActionsOpen(true)} testID="topic-actions" />
               ) : undefined
             }
             aside={
               topic ? (
                 theme.tablet ? (
                   <View style={styles.saveBar}>
-                    {deleteButton}
                     {resetButton}
                     {saveButton}
                   </View>
@@ -289,8 +268,8 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
             <Notice tone={notice.tone} text={notice.text} onDismiss={() => setNotice(null)} dismissLabel={m.common.actions.close} testID="edit-notice" />
           ) : null}
           {/* The cached topic stays on screen when a refresh fails (offline): say so instead of replacing it. */}
-          {detail.isError && !deleted ? (
-            <Notice tone="error" text={errorText(detail.error, m.common.errors.generic)} testID="edit-refresh-error" />
+          {refreshFailure && !deleted ? (
+            <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="edit-refresh-error" />
           ) : null}
 
           <View style={theme.tablet ? styles.fill : undefined} onLayout={(event) => placeFocus('panels', event.nativeEvent.layout.y)}>
@@ -311,9 +290,6 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
               ) : null}
             </Panels>
           </View>
-
-          {/* The last thing of the form on a phone; a tablet keeps it in the header, next to «Сохранить». */}
-          {!theme.tablet && section === 'topic' ? deleteButton : null}
         </>
       ) : failure ? (
         <LoadFailure query={detail} testID="edit-error" />
@@ -331,6 +307,15 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
         onCancel={form.cancelConfirm}
       />
 
+      <TopicActionsSheet
+        visible={actionsOpen}
+        title={topic?.title ?? t.sectionTitle}
+        onClose={() => setActionsOpen(false)}
+        other="view"
+        onOther={() => navigation.open({ screen: 'content.topic', topicId })}
+        onDelete={() => setDeleteOpen(true)}
+        disabled={formBusy}
+      />
       <DeleteTopicDialog
         topic={deleteOpen && topic ? { id: topic.id, title: topic.title } : null}
         onClose={() => setDeleteOpen(false)}

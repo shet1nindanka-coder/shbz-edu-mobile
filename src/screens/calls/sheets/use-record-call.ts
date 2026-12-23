@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 
-import { errorText, isApiError, isNetworkError, isNotFoundError, useApi } from '@/api';
+import { errorText, isApiError, isNotFoundError, useApi } from '@/api';
 import type { ParentCallOutcome, RecordCallRequest, RecordCallResponse } from '@/api/types';
 import { useRetryWait, type RetryWait } from '@/components/retry-wait';
 import type { ParentCallDayChoice } from '@/domain/parent-call-state';
@@ -20,7 +20,7 @@ export type RecordCallOptions = {
    */
   onSaved: (response: RecordCallResponse, target: RecordCallTarget) => Promise<void> | void;
   /** The student is gone (deleted): the list must drop the row. */
-  onMissing: (message: string) => void;
+  onMissing: (message: string, target: RecordCallTarget) => void;
   /**
    * Empty the form as soon as a call is saved. A sheet empties itself when it has closed; the tablet panel
    * stays on screen with the same student and must not offer the saved comment again.
@@ -108,10 +108,10 @@ export function useRecordCall({ target, onSaved, onMissing, clearOnSaved = false
       await onSaved(response, call.target);
       if (clearOnSaved) clear();
     },
-    onError: (failure) => {
+    onError: (failure, call) => {
       // 404 studentNotFound: nothing to retry here — the list reloads without the student.
       if (isNotFoundError(failure)) {
-        onMissing(errorText(failure, t.saveFailed));
+        onMissing(errorText(failure, t.saveFailed), call.target);
         return;
       }
       // 400 callDateInvalid / callDateFuture / callDateTooOld: the day is what to change (94 R12).
@@ -119,9 +119,9 @@ export function useRecordCall({ target, onSaved, onMissing, clearOnSaved = false
         setDayError(errorText(failure, t.dateRequired));
         return;
       }
-      // 400 studentRequired / outcomeRequired, 403 unauthorized, 429 rateLimited and 500 saveFailed
-      // carry the server's own line; without an answer the site's sentence about the connection fits.
-      setError(isNetworkError(failure) ? t.saveFailed : errorText(failure, t.saveFailed));
+      // 400 studentRequired / outcomeRequired, 403 unauthorized, 429 rateLimited and 500 saveFailed carry the
+      // server's own line, a lost connection the platform's one sentence about it (96 R23).
+      setError(errorText(failure, t.saveFailed));
       wait.note(failure);
     },
   });

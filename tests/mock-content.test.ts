@@ -266,7 +266,14 @@ describe("content: getTopicConditions", () => {
     assert.deepEqual(await mock.api.content.getTopicConditions("top_linear"), conditions);
   });
 
-  it("never fails: an unknown or empty topic id yields an empty record", async () => {
+  it("a failed read rejects instead of an empty record: it is a failure, not «no statements» (95-sync-shell §2.9)", async () => {
+    const mock = await devMock();
+    mock.api.controls.set("forceNextError", { method: "content.getTopicConditions", error: "serviceUnavailable", times: 1 });
+    await rejects(mock.api.content.getTopicConditions("top_linear"), "serviceUnavailable", 503);
+    assert.equal(Object.keys(await mock.api.content.getTopicConditions("top_linear")).length > 0, true);
+  });
+
+  it("an unknown or empty topic id is no failure: it yields an empty record", async () => {
     const mock = await devMock();
     assert.deepEqual(await mock.api.content.getTopicConditions("top_missing"), {});
     assert.deepEqual(await mock.api.content.getTopicConditions(""), {});
@@ -1117,6 +1124,12 @@ describe("content: saveCondition / deleteCondition", () => {
     assert.equal((await mock.api.content.saveCondition("num_124", "x".repeat(20_000))).length, 20_000);
     assert.deepEqual(await stream.content(), ["top_linear", "top_linear"]);
     stream.unsubscribe();
+  });
+
+  it("saves a formula that cannot be read as it is: a warning of the screen, not a refusal (95-sync-developer C10)", async () => {
+    const mock = await devMock();
+    assert.equal(await mock.api.content.saveCondition("num_124", "Найдите $\\frac{1}{$"), "Найдите $\\frac{1}{$");
+    assert.equal(await mock.api.content.saveAnswer("num_124", "$\\sqrt{$"), "$\\sqrt{$");
   });
 
   it("deletes a statement idempotently", async () => {

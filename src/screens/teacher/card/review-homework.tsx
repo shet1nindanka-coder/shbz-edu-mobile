@@ -3,7 +3,6 @@ import { View } from 'react-native';
 
 import type { HomeworkNumberStatus, TeacherHomeworkAssignment, TeacherHomeworkCheck } from '@/api/types';
 import { RetryWaitLine } from '@/components/retry-wait';
-import { formatInZone } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Icon, PressableScale, Text, TextButton } from '@/ui';
@@ -13,11 +12,13 @@ import { ReviewInjectionBanner } from './review-injection-banner';
 import { freshestVerdicts, latestDoneCheck, numbersToCheck } from './review-logic';
 import { ReviewNumberRow } from './review-number-row';
 import { ReviewPhotoGallery } from './review-photo-gallery';
+import { shortDateTime } from './short-date';
 
 export type ReviewHomeworkProps = {
   /** The homework with the in-flight colours applied. */
   assignment: TeacherHomeworkAssignment;
   lessonMode: boolean;
+  now: number;
   savingIds: readonly string[];
   numberErrors: Record<string, string>;
   /** Status writes are cooling down; `waitSeconds` says for how long. */
@@ -50,6 +51,7 @@ const ROWS_COLLAPSED = 8;
 export function ReviewHomework({
   assignment,
   lessonMode,
+  now,
   savingIds,
   numberErrors,
   blocked,
@@ -69,7 +71,7 @@ export function ReviewHomework({
   const latestDone = latestDoneCheck(assignment.checks);
   const verdicts = useMemo(() => freshestVerdicts(assignment.checks), [assignment.checks]);
   const injections = lessonMode ? [] : [...verdicts.values()].filter((result) => result.injectionSuspected);
-  const lastChecked = formatInZone(latestDone?.checkedAt, 'dateTime', locale, zone);
+  const lastChecked = latestDone?.checkedAt ? shortDateTime(latestDone.checkedAt, now, locale, zone) : null;
 
   // A number stays in the list after the teacher has marked it — it must not jump away from under the
   // finger; the list is rebuilt when the homework is opened again.
@@ -136,6 +138,7 @@ export function ReviewHomework({
         gallery={assignment.photoGallery}
         deadlineAt={assignment.deadlineAt}
         lastChecked={lastChecked ? format(t.lastAutoCheck, { date: lastChecked }) : null}
+        now={now}
         onOpen={onOpenPhoto}
         testID={`review-photos-${assignment.id}`}
       />

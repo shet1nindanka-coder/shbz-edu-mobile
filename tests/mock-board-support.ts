@@ -88,6 +88,20 @@ export function isBoardEvent(event: BoardStreamEvent): event is WhiteboardEvent 
   return event.type !== "connected";
 }
 
+/** The first bytes of a PNG whose header says `width` × `height`: the mock reads the frame size, so a bare signature is not enough. */
+export function pngHeader(width: number, height: number): Uint8Array {
+  const bytes = new Uint8Array(33);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  new DataView(bytes.buffer).setUint32(16, width);
+  new DataView(bytes.buffer).setUint32(20, height);
+  return bytes;
+}
+
+/** The same for a JPEG (up to 65 535 on a side). */
+export function jpegHeader(width: number, height: number): Uint8Array {
+  return new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 17, 8, height >> 8, height & 255, width >> 8, width & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+}
+
 const tokens = new WeakMap<TestMock, Map<string, string>>();
 
 /**

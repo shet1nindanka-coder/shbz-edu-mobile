@@ -162,15 +162,22 @@ export function useStudentLessons(studentId: string) {
 
   const items = useMutation({
     mutationFn: (input: { lesson: TeacherStudentLesson; ids: LessonSetIds }) =>
-      api.planner.saveLessonItems(input.lesson.id, input.lesson.participantId, input.ids.mainIds, input.ids.extraIds),
+      api.planner.saveLessonItems(
+        input.lesson.id,
+        input.lesson.participantId,
+        input.ids.mainIds,
+        input.ids.extraIds,
+        // What the card showed: a number a co-leader has added meanwhile is not erased by this list (95 §2.9 item 4).
+        input.lesson.items.map((item) => item.homeworkNumberId),
+      ),
     onMutate: (input) => {
       setBusy((current) => ({ ...current, [input.lesson.id]: 'items' }));
       setErrors((current) => without(current, [input.lesson.id]));
     },
     onSuccess: (saved, input) => patch((current) => patchLessonItems(current, input.lesson.id, saved)),
     onError: (error, input) => {
-      // numbersRequired, participantNotFound, homeworkAlreadyIssued, blockedNumbers (the message names
-      // the numbers the student has already submitted), rateLimited, no connection.
+      // numbersRequired, tooManyMain, tooManyExtra, participantNotFound, homeworkAlreadyIssued, blockedNumbers (the
+      // message names the numbers the student has already submitted), rateLimited, no connection.
       fail(input.lesson.id, error, t.errors.saveItems);
       noteItemsWait(error);
     },

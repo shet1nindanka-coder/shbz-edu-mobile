@@ -191,14 +191,15 @@ Font: **Onest** (`@expo-google-fonts/onest`), one `fontFamily` per weight (400 /
 | A screen | `<Screen header={…}>` — grey page with the glow, scrolls, pads the dock. The header scrolls with the content. Blocks are spaced by `space.block` automatically. |
 | Header of a section root | `<ShellAppBar title aside />` (`@/screens/shell`) — the title and the three round buttons |
 | Header of a pushed screen | `<DetailAppBar title backTitle right aside />` — «‹ back» link above the title |
-| A card | `<Card>` — on the page it is THE card (white, radius 24, shadow); inside a card or a sheet it becomes a soft panel (radius 16). Two floors only: page → card → panel. `dashed` = an invitation / empty slot. |
+| A card | `<Card>` — on the page it is THE card (white, radius 24, shadow); inside a card it becomes a soft panel (radius 16), on a sheet a panel of the card's colour (the soft fill is the glass's own and has no edge there). Two floors only: page → card → panel. `dashed` = an invitation / empty slot. |
 | A card of rows | `<ListCard>` with `<ListRow title subtitle meta right left chevron subtitleTone onPress />` |
 | A caption above a card | `<SectionCaption>` (13 / 600, muted). `SectionCard` = caption + card. |
 | A title inside a card | `<Text variant="sectionTitle">` (17 / 20) |
 | The main card's leading mark | `<IconTile icon />` (44, mint) |
 | Buttons | `<Button variant size>`: `primary` — the main action, ONE per screen (`size="lg"` = 52); `outline` — an ordinary action; `dark` — an action with consequences («Завершить занятие»); `danger` — the confirm button of a dialog, sign out: **no screen or sheet has a red delete button of its own**, delete lives under «⋯» (§7); `tonal` — neutral. A transition is a `<TextButton>`. `size="sm"` (36) inside rows. |
 | Icon buttons | `<IconButton>`: default = the 44 outlined mark for content (close, arrows); `variant="glass"` — header only; `loading` — the action behind it runs: a spinner in the glyph's place, no press |
-| Rare actions | `<MoreButton name busy onPress />` + `<ActionSheet actions>` (`@/components/action-sheet`) — §7, the «⋯» rule |
+| Rare actions | `<MoreButton name busy onPress />` + `<ActionSheet actions>` (`@/components/action-sheet`) — §7, the «⋯» rule; a sheet of details ends with the same rows (`<SheetActionRow>`) |
+| A long list | `<ListToolbar>` (search · «что показано» with the number of rows; two rows under 375 pt) over `<ListCard>` portions, or over a FlashList that is the whole page (`LIST_PAGE`, `useListPageStyle`): the rows always run **under** the dock, never end in a straight cut above it |
 | A fold | `<DisclosureRow label expanded onToggle busy />` (`@/components/disclosure-row`): «Прошедшие занятия (14)», «История проверок» |
 | Status label | `<Chip tone="red|yellow|green|muted|streak|accent">` (28 high) / `<StatusBadge>`; only where attention is needed |
 | Number tile | `<NumberTile label status current onPress />` (44) |
@@ -225,7 +226,8 @@ Status names are the site's words (owner 09.12.2026, docs/spec/94-sync-contract.
 right three round glass buttons 44 — number search, notifications, the avatar. The avatar opens the
 profile. Search opens a panel at the top of the screen; it closes after the jump to the found number. A
 pushed screen on a phone shows only the link, the title and its own controls; a tablet keeps the three
-buttons.
+buttons. On a phone the buttons (and the «⋯» of a page) stand at **one place on every screen**: a title of two lines
+or a subtitle grows down, the buttons do not follow it. The main button of a section under its title fills the row.
 
 **Dock** (`DockHost` / `Dock`, `src/navigation/dock.tsx`): a glass capsule at the bottom, on a phone and
 on a tablet. It is one overlay above the whole role tree and settings, not a navigator's tab bar; the lit
@@ -330,8 +332,10 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   «Ближайший дедлайн» on top; then ONE card of two parts — the month (days with events filled, the chosen
   day dark, today ringed, no days of the neighbouring months) and under it the chosen day's lessons and
   deadlines inline (no day sheet: on a phone it covered the grid); then the lessons grouped by day
-  («Сегодня», «Завтра», a date) — time and duration on the left, title, leaders and places, one badge on the
-  right. A lesson row opens a sheet with its actions (sign up, ask to join, lead, «Вести тоже», give up).
+  («Сегодня», «Завтра», a date) — time and duration on the left, then the title on the whole width and one caption;
+  on the right only the figure of the seats, «3/10». The state is a word at the head of the caption, never a badge that
+  takes the width of the title («Идёт сейчас · Ведёт Анна Петрова», «Мест нет», «Вы ведёте»); a past lesson is muted, and
+  «Прошло» is only spoken. The rows of the three roles look the same. A lesson row opens a sheet with its actions (sign up, ask to join, lead, «Вести тоже», give up).
   There is no «Календарь | Занятия» switch and no legend (the marks are named in the accessibility labels).
   A tablet puts the month on the left and the lists on the right.
 - **Status next to a number** is `NumberStatusMark` (`@/components/numbers`): a coloured dot for a solved
@@ -351,13 +355,19 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   «Занятие» and the lesson board; 96 R2, R3): «Доска» takes its own width and keeps the accent where it has one, the call
   button takes the rest and is always `outline` with the icon `video` — «Видеозвонок с 17:25» (disabled) before it opens,
   «Видеозвонок» + the number of people inside while it is open, a mint dot + «В звонке» for the one who is in it, nothing
-  when there is no call today. With a large OS font they stand one under the other; one alone fills the row.
+  when there is no call today. With a large OS font they stand one under the other; one alone fills the row. On a tablet
+  the lesson board keeps them in the header from 1180 pt on, the action of the moment beside them; a narrower one gives
+  them a row under the header, or a long title is left a word of width.
+- **«Занятие» of a student** while it runs: on a phone the numbers are one row that scrolls sideways and one card of the
+  picked number; a tablet shows the card on the left and «План занятия» on the right, the numbers under the name of
+  their topic, said once.
 - **Video call** (`lessonCall.main` `/call/[lessonId]`; owner 21 – 22.12.2026, after VK Звонки; 95-sync-lesson-call §3.9). Not a
   card on the lesson page: a page of its own, and a floating window everywhere else. Colours — §2; every video is shown
   **whole**, never cropped.
   - *The check before the call:* the own camera 3:4 as high as the rest allows, over it one glass capsule (microphone ·
     flip · camera, 52 each); under it one line «В звонке: …» and the main button «Войти в звонок» (52), which never moves
-    when a problem appears. A problem is a card over the picture with one button.
+    when a problem appears. A problem of the camera is a card over the picture with one button; after a refused entry the
+    main button itself becomes the way out («Повторить», «Перенести звонок сюда»).
   - *The stage:* one large tile, or a grid (a leader in a group starts with the grid); the own tile in the corner one to
     one, first in the strip in a group, last in the grid, always in sight. Top left «свернуть»; top centre one message at a
     time; on the right a rail — rotate, pin, «+», «−»; at the bottom one capsule of round 52 buttons: microphone · flip ·
@@ -434,6 +444,6 @@ function:
 - A tap on «Видеозвонок» opens a page; the site unfolds the call on the lesson page. Leaving the page keeps the call in
   a window over every screen (96 R1).
 - Lists of students, lessons, drafts and calls are plain `ListCard`s inside the screen's scroll (portions by «Показать
-  ещё»; the past ones are folded), not virtualised lists.
+  ещё»; the past ones are folded), not virtualised lists. The accounts, the journal and the tabs of a student's card are.
 - Tablet screens built of panels refetch on focus and through realtime; pull-to-refresh is a phone gesture
   (a `Panel` takes `refreshing` / `onRefresh` where a list panel needs it).

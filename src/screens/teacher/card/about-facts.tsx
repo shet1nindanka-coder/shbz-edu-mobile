@@ -4,9 +4,10 @@ import { View } from 'react-native';
 import type { StudentOverviewDto } from '@/api/types';
 import { format, plural, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Card, Chip, ProgressBar, Text } from '@/ui';
+import { Card, Chip, StatusBar, Text } from '@/ui';
 
-import { daysAgoText, overviewHomeworkChip, overviewLessonResult, overviewMistakes, weekBarHeights } from './about-logic';
+import { joinFacts, unbrokenFacts } from '../facts-line';
+import { daysAgoText, lessonExtraTopics, overviewHomeworkChip, overviewLessonResult, overviewMistakes, weekBarHeights } from './about-logic';
 import { shortDay } from './short-date';
 
 export type AboutFactsProps = {
@@ -42,26 +43,23 @@ export function AboutFacts({ overview, now, columns }: AboutFactsProps) {
         <View style={styles.list}>
           {current.topics.map((topic) => (
             <View key={topic.id} style={styles.topic} testID={`about-topic-${topic.id}`}>
-              <View style={styles.topicHead}>
-                <Text variant="bodyStrong" style={styles.shrink}>
-                  {topic.title}
-                </Text>
-                {topic.lastActivityAt ? (
-                  <Text variant="caption" color="textMuted">
-                    {daysAgoText(topic.lastActivityAt, now, zone, t, locale)}
-                  </Text>
-                ) : null}
-              </View>
-              <ProgressBar value={topic.solvedPercent} size="sm" accessibilityLabel={topic.title} />
-              <Muted>
-                {format(t.current.progress, {
+              <Text variant="bodyStrong">{topic.title}</Text>
+              {/* The bar shows the statuses, so the site's sentence with the same four figures is spoken, not drawn. */}
+              <StatusBar
+                counts={{ green: topic.green, yellow: topic.yellow, red: topic.red, none: Math.max(0, topic.total - topic.green - topic.yellow - topic.red) }}
+                accessibilityLabel={format(t.current.progress, {
                   percent: topic.solvedPercent,
                   green: topic.green,
                   yellow: topic.yellow,
                   red: topic.red,
                   total: topic.total,
                 })}
-              </Muted>
+              />
+              {/* Under the bar, not next to the title: a long topic pushed the day onto a line of its own. */}
+              <View style={styles.topicFoot}>
+                <Muted>{format(t.current.homeworkResult, { solved: topic.green + topic.yellow, total: topic.total })}</Muted>
+                {topic.lastActivityAt ? <Muted>{daysAgoText(topic.lastActivityAt, now, zone, t, locale)}</Muted> : null}
+              </View>
             </View>
           ))}
         </View>
@@ -72,15 +70,10 @@ export function AboutFacts({ overview, now, columns }: AboutFactsProps) {
         {current.lessons.length > 0 ? (
           <View style={styles.list}>
             {current.lessons.map((lesson, index) => (
-              <View key={index}>
-                <Text variant="body">
-                  <Text variant="bodyStrong">{lesson.title?.trim() || t.current.untitledLesson}</Text>
-                  <Text variant="body" color="textMuted">
-                    {` · ${date(lesson.date)}`}
-                    {lesson.topics.length > 0 ? ` · ${lesson.topics.join(', ')}` : ''}
-                  </Text>
-                </Text>
-                <Muted>{overviewLessonResult(lesson, t)}</Muted>
+              <View key={index} style={styles.lesson}>
+                <Text variant="bodyStrong">{lesson.title?.trim() || t.current.untitledLesson}</Text>
+                <Muted>{joinFacts([date(lesson.date), lessonExtraTopics(lesson).join(', ')].filter(Boolean))}</Muted>
+                <Muted>{unbrokenFacts(overviewLessonResult(lesson, t))}</Muted>
               </View>
             ))}
           </View>
@@ -129,11 +122,13 @@ export function AboutFacts({ overview, now, columns }: AboutFactsProps) {
           <>
             <Text variant="body">{format(t.level.cleanValue, { percent: level.cleanPercent })}</Text>
             <Muted>
-              {format(t.level.counts, {
-                green: level.green,
-                yellow: level.yellow,
-                red: level.red,
-              })}
+              {unbrokenFacts(
+                format(t.level.counts, {
+                  green: level.green,
+                  yellow: level.yellow,
+                  red: level.red,
+                }),
+              )}
             </Muted>
           </>
         ) : (
@@ -142,10 +137,12 @@ export function AboutFacts({ overview, now, columns }: AboutFactsProps) {
       </Fact>
       <Fact label={t.level.recent}>
         <Text variant="body">
-          {format(t.level.recentValue, {
-            week: level.solvedLast7Days,
-            month: level.solvedLast30Days,
-          })}
+          {unbrokenFacts(
+            format(t.level.recentValue, {
+              week: level.solvedLast7Days,
+              month: level.solvedLast30Days,
+            }),
+          )}
         </Text>
       </Fact>
       <Fact label={t.level.weeks}>
@@ -253,12 +250,14 @@ export function AboutFacts({ overview, now, columns }: AboutFactsProps) {
       <Fact label={t.discipline.attendance}>
         {discipline.attendance.total > 0 ? (
           <Text variant="body">
-            {format(t.discipline.attendanceValue, {
-              present: discipline.attendance.present,
-              late: discipline.attendance.late,
-              absent: discipline.attendance.absent,
-              excused: discipline.attendance.excused,
-            })}
+            {unbrokenFacts(
+              format(t.discipline.attendanceValue, {
+                present: discipline.attendance.present,
+                late: discipline.attendance.late,
+                absent: discipline.attendance.absent,
+                excused: discipline.attendance.excused,
+              }),
+            )}
           </Text>
         ) : (
           <Muted>{t.discipline.noAttendance}</Muted>
@@ -268,11 +267,13 @@ export function AboutFacts({ overview, now, columns }: AboutFactsProps) {
         {discipline.homework.total > 0 ? (
           <>
             <Text variant="body">
-              {format(t.discipline.homeworkValue, {
-                done: discipline.homework.done,
-                partial: discipline.homework.partial,
-                untouched: discipline.homework.untouched,
-              })}
+              {unbrokenFacts(
+                format(t.discipline.homeworkValue, {
+                  done: discipline.homework.done,
+                  partial: discipline.homework.partial,
+                  untouched: discipline.homework.untouched,
+                }),
+              )}
             </Text>
             {discipline.homework.overdue > 0 ? (
               <Muted>
@@ -374,13 +375,8 @@ const useStyles = makeStyles((t) => ({
   fact: { gap: t.space.xxs, minWidth: 0 },
   list: { gap: t.space.md },
   topic: { gap: t.space.xs },
-  topicHead: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: t.space.md,
-    flexWrap: 'wrap',
-  },
+  topicFoot: { flexDirection: 'row', justifyContent: 'space-between', gap: t.space.md },
+  lesson: { gap: t.space.xxxs },
   homework: { gap: t.space.xxxs },
   homeworkHead: {
     flexDirection: 'row',

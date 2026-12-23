@@ -85,8 +85,10 @@ export function LessonNumberPicker({ topics, selectedIds, onToggle, header, layo
       topics.map((entry) => ({
         value: entry.id,
         label: topicOptionLabel(entry, countSelectedInTopic(entry, selected), t, locale),
+        // «Производная и исследование функций · 6 номеров · выбрано 2» does not fit the field of a phone.
+        shortLabel: theme.tablet ? undefined : entry.title,
       })),
-    [topics, selected, t, locale],
+    [topics, selected, t, locale, theme.tablet],
   );
 
   const select = (

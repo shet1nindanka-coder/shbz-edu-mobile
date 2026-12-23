@@ -25,7 +25,7 @@ const scaled = (px: number) => `calc(var(--mc-scale, 1) * ${px}px)`;
 export const MATH_ROOT_CLASS = 'shbz-math';
 
 export const MATH_CONTENT_CSS = `
-.shbz-math{box-sizing:border-box;min-width:0;max-width:100%;margin:0;color:var(--mc-text);font-family:var(--mc-font-family,sans-serif);font-size:var(--mc-font-size,${MATH_FONT_SIZE}px);font-weight:400;line-height:var(--mc-line-height,${MATH_LINE_HEIGHT / MATH_FONT_SIZE});overflow-wrap:break-word;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.shbz-math{box-sizing:border-box;min-width:0;max-width:100%;margin:0;text-align:left;color:var(--mc-text);font-family:var(--mc-font-family,sans-serif);font-size:var(--mc-font-size,${MATH_FONT_SIZE}px);font-weight:400;line-height:var(--mc-line-height,${MATH_LINE_HEIGHT / MATH_FONT_SIZE});overflow-wrap:break-word;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .shbz-math *{box-sizing:border-box}
 .shbz-math .mc-block+.mc-block{margin-top:${scaled(MATH_BLOCK_GAP)}}
 .shbz-math .mc-block>*+*{margin-top:${scaled(MATH_NODE_GAP)}}

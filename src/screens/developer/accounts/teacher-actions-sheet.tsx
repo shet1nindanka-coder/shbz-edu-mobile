@@ -1,10 +1,11 @@
 import { View } from 'react-native';
 
 import type { AccountTeacherRow } from '@/api/types';
+import { SheetActionRow, SheetActionSeparator } from '@/components/action-sheet';
 import { format, useI18n } from '@/i18n';
 import { useLatched } from '@/screens/teacher/students';
 import { makeStyles } from '@/theme';
-import { BottomSheet, Button, CopyRow, Text } from '@/ui';
+import { BottomSheet, CopyRow, Text } from '@/ui';
 
 import { teacherLessonsLine } from './accounts-logic';
 
@@ -21,8 +22,8 @@ export type TeacherActionsSheetProps = {
 
 /**
  * Actions of one teacher row (docs/spec/04-teacher-students.md S9b; layout: docs/design/
- * glass-over-paper.md §7 "a row that needs actions"): the login as a copy-on-tap value and the site's two
- * row buttons — reset password, delete; between them the teacher's lessons and the next one.
+ * glass-over-paper.md §7 "a row that needs actions"): the login as a copy-on-tap value, the teacher's lessons and
+ * the next one, and the two actions of the site's «⋯» — reset password and, last under a line, delete.
  */
 export function TeacherActionsSheet({ teacher, onClose, onSelect, onClosed }: TeacherActionsSheetProps) {
   const styles = useStyles();
@@ -53,19 +54,19 @@ export function TeacherActionsSheet({ teacher, onClose, onSelect, onClosed }: Te
           <Text variant="small" color="textMuted" testID="teacher-actions-lessons">
             {teacherLessonsLine(shown, locale, dict.students, zone)}
           </Text>
-          <View style={styles.buttons}>
-            <Button
+          <View accessibilityRole="menu" style={styles.actions}>
+            <SheetActionRow
               label={dict.students.passwordReset.button}
-              variant="outline"
-              leftIcon="key"
+              icon="key"
               accessibilityLabel={m.accounts.a11y.resetTeacherPassword}
               onPress={() => onSelect('resetPassword', shown)}
               testID="teacher-actions-reset"
             />
-            <Button
+            <SheetActionSeparator />
+            <SheetActionRow
               label={t.delete}
-              variant="danger"
-              leftIcon="trash"
+              icon="trash"
+              tone="danger"
               accessibilityLabel={t.dialogAria}
               onPress={() => onSelect('delete', shown)}
               testID="teacher-actions-delete"
@@ -80,5 +81,5 @@ export function TeacherActionsSheet({ teacher, onClose, onSelect, onClosed }: Te
 const useStyles = makeStyles((t) => ({
   // Room above the copy row for its «Скопировано» pill.
   content: { gap: t.space.md, paddingTop: t.space.sm, paddingBottom: t.space.md },
-  buttons: { gap: t.space.sm },
+  actions: { gap: t.space.xxs },
 }));

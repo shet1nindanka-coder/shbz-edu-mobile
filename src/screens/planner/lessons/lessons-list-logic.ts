@@ -1,6 +1,7 @@
 // Pure rules of the lessons list (docs/spec/05-teacher-lessons-plans.md §1.1, 93-sync-lessons §2.4): which section a lesson
 // belongs to and in which order. No React, no RN imports — unit-tested in tests/planner-lessons.test.ts.
-import type { DerivedLessonStatus, LessonListItem } from '@/api/types';
+import type { DerivedLessonStatus, LessonListItem, LessonListQuery } from '@/api/types';
+import { LESSON_LIST_STEP } from '@/domain/lesson-list';
 import { deriveLessonStatus } from '@/domain/lesson-status';
 import { toEpochMs } from '@/domain/moscow-time';
 import { DEVICE_ZONE, zonedDayKey, type DisplayZone } from '@/domain/time-zone';
@@ -37,7 +38,8 @@ export function isUntimedLesson(lesson: Pick<LessonListItem, 'startsAt' | 'statu
  * The site's sections, empty ones dropped (93-sync-lessons §2.4): «Без времени» (no start, not finished,
  * newest first) → «Сегодня» (the rest whose day in the device zone — the start, else the creation — is
  * today, ascending) → «Ближайшие» (not today, not finished, ascending) → «Прошедшие» (not today, finished,
- * descending). A finished lesson without a time is placed by its creation day.
+ * descending). A finished lesson without a time is placed by its creation day. The server reads past lessons only when
+ * they are asked for (95-sync-lessons §2.1), so «Прошедшие» holds just the portion on the screen.
  */
 export function groupLessons(lessons: readonly LessonListItem[], now: number, zone: DisplayZone = DEVICE_ZONE): LessonSection[] {
   const todayKey = zonedDayKey(now, zone);
@@ -68,6 +70,28 @@ export function groupLessons(lessons: readonly LessonListItem[], now: number, zo
     { key: 'past', lessons: past },
   ];
   return sections.filter((section) => section.lessons.length > 0);
+}
+
+/** Portions of the list on the screen; `past: 0` — the past lessons are folded and are not read at all (owner 23.12.2026). */
+export type LessonPortions = { upcoming: number; past: number };
+
+/** The query of `listLessons` for these portions. */
+export function lessonListQuery(show: LessonPortions): LessonListQuery {
+  return show.past > 0 ? { upcoming: show.upcoming, past: show.past } : { upcoming: show.upcoming };
+}
+
+/**
+ * How many past lessons to show: what the teacher has chosen, else folded — but on a tablet without a single current
+ * lesson the section opens by itself, or the second panel would stand empty (design §1 rule 7).
+ */
+export function pastPortion(chosen: number | null, tablet: boolean, onlyPast: boolean): number {
+  if (chosen !== null) return chosen;
+  return tablet && onlyPast ? LESSON_LIST_STEP : 0;
+}
+
+/** There are past lessons and not a single current one (`sections` — of the last answer). */
+export function hasOnlyPast(sections: readonly LessonSection[], pastTotal: number): boolean {
+  return pastTotal > 0 && sections.every((section) => section.key === 'past');
 }
 
 /**

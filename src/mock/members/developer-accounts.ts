@@ -180,15 +180,16 @@ export function createDeveloperAccounts(ctx: MockContext): DeveloperAccountsApi 
       if (id === null) throw missing();
 
       const next = typeof password === "string" ? password : "";
-      if (next.length > MAX_PASSWORD_LENGTH || validatePasswordStrength(next) !== null) {
-        throw errors.invalidData((dict) => dict.students.accounts.notices.teacherPasswordInvalid);
-      }
+      const invalid = () => errors.invalidData((dict) => dict.students.accounts.notices.teacherPasswordInvalid);
+      if (next.length > MAX_PASSWORD_LENGTH || validatePasswordStrength(next) !== null) throw invalid();
 
       // Consumed by every valid request, before the teacher is looked up.
       limits.enforce("reset-teacher-password", { message: (dict) => dict.students.accounts.notices.teacherPasswordRateLimited });
 
       const teacher = q.teacher(id);
       if (!teacher) throw missing();
+      // Whose password it is, is known only now: one made of the teacher's own name or login is the first to be guessed.
+      if (validatePasswordStrength(next, { name: teacher.name, login: teacher.email }) !== null) throw invalid();
 
       store.transaction(() => {
         store.users.update(teacher.id, { password: next, updatedAt: ctx.nowIso() });

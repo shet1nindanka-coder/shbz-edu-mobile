@@ -1,11 +1,14 @@
-// Pure rules of the lesson board (docs/spec/05-teacher-lessons-plans.md §1.3, §4.8, §5.3): parts of a set,
-// live monitoring numbers, set editing payloads and the schedule timers. No React, no RN imports —
-// unit-tested in tests/planner-board.test.ts.
-import type { AttendanceStatus, HomeworkNumberStatus, LessonBankTopic, LessonBoardItem, LessonBoardModel, LessonBoardParticipant, LessonItemResult } from '@/api/types';
+// Pure rules of the lesson board (docs/spec/05-teacher-lessons-plans.md §1.3, §4.8, §5.3; 95-sync-lessons §2.3, §2.4):
+// parts of a set, the class rows and their one signal, the one action of the moment, set editing payloads and the
+// schedule timers. No React, no RN imports — unit-tested in tests/planner-board.test.ts.
+import type { AttendanceStatus, HomeworkNumberStatus, LessonBankTopic, LessonBoardItem, LessonBoardModel, LessonBoardParticipant } from '@/api/types';
 import { acceptServerAttendance, type PendingAttendance } from '@/domain/attendance';
 import { pickerTimeMissing, pickerValueInPast } from '@/domain/datetime-picker-value';
-import { computeIdleLevel, computeSpentMinutes, type IdleLevel } from '@/domain/lesson-live';
-import { deriveLessonStatus, LESSON_OPEN_AFTER_MS, LESSON_OPEN_BEFORE_MS, MAX_TIMER_DELAY_MS, type DerivedLessonStatus } from '@/domain/lesson-status';
+import { buildClassOverview, type ClassOverview, type ClassOverviewParticipant, type ClassOverviewSignal } from '@/domain/lesson-class-overview';
+import { computeSpentMinutes } from '@/domain/lesson-live';
+import type { countLessonMarks } from '@/domain/lesson-live-panel';
+import { applyPendingMarks, type PendingMarks } from '@/domain/lesson-pending-marks';
+import { deriveLessonStatus, LESSON_OPEN_AFTER_MS, LESSON_OPEN_BEFORE_MS, lessonClosesAt, MAX_TIMER_DELAY_MS, type DerivedLessonStatus } from '@/domain/lesson-status';
 import { DEVICE_ZONE, parseLocalDateTimeInput, type DisplayZone } from '@/domain/time-zone';
 import { whiteboardPhase } from '@/domain/whiteboard';
 import { format } from '@/lib/i18n/format';
@@ -94,7 +97,7 @@ export function patchBoardItem(
   board: LessonBoardModel,
   participantId: string,
   itemId: string,
-  patch: Partial<Pick<LessonBoardItem, 'result' | 'studentStatus'>>,
+  patch: Partial<Pick<LessonBoardItem, 'result' | 'studentStatus' | 'markedAt'>>,
 ): LessonBoardModel {
   return {
     ...board,
@@ -106,23 +109,16 @@ export function patchBoardItem(
   };
 }
 
-/** Result marks sent and not yet answered, by item id. */
-export type PendingResults = Readonly<Record<string, { participantId: string; result: LessonItemResult | null }>>;
-
 /**
- * The board as the teacher must see it while result marks are in flight: a board read that left the server
- * before a mark was written (a realtime refresh of the previous mark, a poll) does not switch the
- * optimistic traffic light off until that mark's own request has settled.
+ * The board as the teacher must see it while the server has not confirmed his marks: a board read that left before a
+ * mark was written does not switch it off (`applyPendingMarks`, 95-sync-lessons §2.4.8). Both times are the server's:
+ * the read's own `serverNow` and the mark's `savedAt`. A mark such a read has already seen is forgotten.
  */
-export function applyPendingResults(board: LessonBoardModel, pending: PendingResults): LessonBoardModel {
-  let next = board;
-  for (const [itemId, mark] of Object.entries(pending)) {
-    const participant = next.participants.find((row) => row.id === mark.participantId);
-    const item = participant?.items.find((row) => row.id === itemId);
-    if (!item || item.result === mark.result) continue;
-    next = patchBoardItem(next, mark.participantId, itemId, { result: mark.result });
-  }
-  return next;
+export function withPendingMarks(board: LessonBoardModel, pending: PendingMarks): LessonBoardModel {
+  if (pending.size === 0) return board;
+  // The port widens `result` to a string: what it puts there is a mark this app has sent.
+  const participants = applyPendingMarks<LessonBoardItem, LessonBoardParticipant>(board.participants, pending, Date.parse(board.serverNow));
+  return participants === board.participants ? board : { ...board, participants };
 }
 
 /** A regenerate was accepted: the participant is pending again; its set and summary stay until the new plan arrives. */
@@ -148,17 +144,13 @@ export function boardTileStatus(item: Pick<LessonBoardItem, 'result'>): Homework
   return null;
 }
 
-/** «2/7» of a row: the numbers the student has solved (also with mistakes) out of the whole set. */
-export function solvedCount(items: readonly Pick<LessonBoardItem, 'result'>[]): number {
-  return items.filter((item) => item.result === 'SOLVED' || item.result === 'PARTIAL').length;
-}
-
 /** Why a number waits for the teacher, strongest reason first; `null` = it does not. */
-export type ItemAttention = 'injection' | 'uncertain' | 'checkFailed';
+export type ItemAttention = 'injection' | 'notChecked' | 'uncertain' | 'checkFailed';
 
 /**
  * A submitted number the automatic check could not close: an instruction to the checker was found on the
- * photo, the answer was not recognised, or the check failed. Once the number has a result it is settled.
+ * photo, nobody checked it (the day's AI limit was over), the answer was not recognised, or the check failed.
+ * Once the number has a result it is settled.
  */
 export function itemAttention(item: Pick<LessonBoardItem, 'result' | 'submission'>): ItemAttention | null {
   const submission = item.submission;
@@ -166,6 +158,7 @@ export function itemAttention(item: Pick<LessonBoardItem, 'result' | 'submission
   if (submission.status === 'FAILED') return 'checkFailed';
   if (submission.status !== 'DONE') return null;
   if (submission.injectionSuspected) return 'injection';
+  if (submission.checkSkipped) return 'notChecked';
   return submission.verdict === 'UNCERTAIN' ? 'uncertain' : null;
 }
 
@@ -189,101 +182,120 @@ export function pickBoardItemId(items: readonly Pick<LessonBoardItem, 'id' | 're
   )?.id ?? null;
 }
 
-/** The one caption of a student's row: what the student is at, the thing that needs the teacher first. */
-export type ParticipantCaption =
-  | { kind: 'planFailed' }
-  | { kind: 'planPending' }
-  | { kind: 'attention'; reason: ItemAttention; number: string }
-  | { kind: 'notOpened'; alert: boolean }
-  | { kind: 'idle'; minutes: number; alert: boolean }
-  | { kind: 'checking' }
-  | { kind: 'inClass'; joinedAt: string }
-  | { kind: 'tasks'; count: number };
+// ───────────────────────────── the class: rows, order, the one signal (95-sync-lessons §2.4) ─────────────────────────────
 
-export function participantCaption(
-  participant: Pick<LessonBoardParticipant, 'joinedAt' | 'items'>,
-  plan: { pending: boolean; stale: boolean; failed: boolean },
-  live: Pick<ParticipantLive, 'idle'>,
-  lessonStatus: DerivedLessonStatus,
-): ParticipantCaption {
-  if (plan.failed || plan.stale) return { kind: 'planFailed' };
-  if (plan.pending) return { kind: 'planPending' };
-  const waiting = participant.items.find((item) => itemAttention(item) !== null);
-  const reason = waiting ? itemAttention(waiting) : null;
-  if (waiting && reason) return { kind: 'attention', reason, number: waiting.number };
-  if (lessonStatus === 'ACTIVE') {
-    const idle = live.idle && live.idle.level !== 'ok' ? live.idle : null;
-    if (!participant.joinedAt) return { kind: 'notOpened', alert: idle?.level === 'alert' };
-    if (idle?.level === 'alert') return { kind: 'idle', minutes: idle.idleMinutes, alert: true };
-    if (participant.items.some(isItemChecking)) return { kind: 'checking' };
-    if (idle) return { kind: 'idle', minutes: idle.idleMinutes, alert: false };
-    return { kind: 'inClass', joinedAt: participant.joinedAt };
-  }
-  return { kind: 'tasks', count: participant.items.length };
+type ClassLesson = Pick<LessonBoardModel, 'status' | 'startsAt' | 'durationMinutes' | 'idleWarnMinutes' | 'idleAlertMinutes'>;
+
+/** A participant as the ported class overview reads him: when he appeared in the lesson is `createdAt`. */
+function toClassParticipant(participant: LessonBoardParticipant): ClassOverviewParticipant {
+  return {
+    id: participant.id,
+    studentName: participant.studentName,
+    joinedAt: participant.joinedAt,
+    addedAt: participant.createdAt,
+    attendance: participant.attendance,
+    items: participant.items,
+  };
 }
 
-// ───────────────────────────── live monitoring ─────────────────────────────
-
-export type ParticipantLive = {
-  /** Items that have a latest submission. */
-  submittedCount: number;
-  /** All items, main + extra. */
-  totalCount: number;
-  /** max(joinedAt, every latest submission's submittedAt); `null` = no activity at all. */
-  lastActivityAt: number | null;
-  /** Only while the lesson is ACTIVE and has a start time. */
-  idle: { level: IdleLevel; idleMinutes: number } | null;
-  /** Minutes spent on a submitted item, by item id (only when the lesson has a start time). */
-  spentByItemId: Record<string, number>;
-};
-
-export function participantLive(
-  participant: Pick<LessonBoardParticipant, 'joinedAt' | 'items'>,
-  lesson: { status: DerivedLessonStatus; startsAt: string | null; idleWarnMinutes: number; idleAlertMinutes: number },
-  now: number,
-): ParticipantLive {
-  const joinedAt = participant.joinedAt ? Date.parse(participant.joinedAt) : null;
-  const submitted = participant.items
-    .filter((item) => item.submission !== null)
-    .map((item) => ({ itemId: item.id, at: Date.parse(item.submission?.submittedAt ?? '') }))
-    .filter((entry) => Number.isFinite(entry.at))
-    .sort((left, right) => left.at - right.at);
-
-  let lastActivityAt: number | null = joinedAt !== null && Number.isFinite(joinedAt) ? joinedAt : null;
-  for (const entry of submitted) {
-    if (lastActivityAt === null || entry.at > lastActivityAt) lastActivityAt = entry.at;
-  }
-
+/** The class at `now` (server-corrected clock): rows in the order «к кому подойти», their scales, figures and signals. */
+export function classOverviewOf(participants: readonly LessonBoardParticipant[], lesson: ClassLesson, now: number): ClassOverview {
   const startedAt = lesson.startsAt ? Date.parse(lesson.startsAt) : Number.NaN;
   const hasStart = Number.isFinite(startedAt);
+  return buildClassOverview(participants.map(toClassParticipant), {
+    live: lesson.status === 'ACTIVE',
+    lessonStartedAt: hasStart ? startedAt : null,
+    // After the end by schedule nobody is idle: the time to hand in is the student's own.
+    lessonEndsAt: hasStart ? startedAt + Math.max(0, lesson.durationMinutes) * 60_000 : null,
+    warnMinutes: lesson.idleWarnMinutes,
+    alertMinutes: lesson.idleAlertMinutes,
+    now,
+  });
+}
 
-  const idle =
-    lesson.status === 'ACTIVE' && hasStart
-      ? computeIdleLevel(
-          { lastActivityAt, lessonStartedAt: startedAt, warnMinutes: lesson.idleWarnMinutes, alertMinutes: lesson.idleAlertMinutes },
-          now,
-        )
-      : null;
+/** What a student's row says about him: the AI plan first, then the signal of the class overview; null = nothing. */
+export type BoardSignal = { kind: 'planFailed' } | { kind: 'planPending' } | ClassOverviewSignal;
 
-  const spentByItemId: Record<string, number> = {};
-  if (hasStart) {
-    const spent = computeSpentMinutes(
-      submitted.map((entry) => entry.at),
-      { lessonStartedAt: startedAt, joinedAt: joinedAt !== null && Number.isFinite(joinedAt) ? joinedAt : null },
-    );
-    submitted.forEach((entry, index) => {
-      const minutes = spent[index];
-      if (typeof minutes === 'number') spentByItemId[entry.itemId] = minutes;
-    });
+export function boardSignal(
+  participant: LessonBoardParticipant,
+  plan: { pending: boolean; stale: boolean; failed: boolean },
+  lesson: ClassLesson,
+  now: number,
+): BoardSignal {
+  if (plan.failed || plan.stale) return { kind: 'planFailed' };
+  if (plan.pending) return { kind: 'planPending' };
+  // Before the lesson there is nothing to report: the number of problems is on the right of the row.
+  if (lesson.status === 'PLANNED') return null;
+  return classOverviewOf([participant], lesson, now).rows[0]?.signal ?? null;
+}
+
+/** The signals drawn as the last line of a row: only what needs the teacher. Everything else is spoken. */
+export function isDrawnSignal(signal: BoardSignal): boolean {
+  switch (signal?.kind) {
+    case 'planFailed':
+    case 'idleAlert':
+    case 'idleWarn':
+    case 'awaiting':
+    case 'noNumbers':
+      return true;
+    default:
+      return false;
   }
+}
 
-  return {
-    submittedCount: participant.items.filter((item) => item.submission !== null).length,
-    totalCount: participant.items.length,
-    lastActivityAt,
-    idle,
-    spentByItemId,
-  };
+/** The student the board should show first: a red signal, else any that asks for the teacher. */
+export function needsTeacherNow(signal: BoardSignal): boolean {
+  return signal !== null && (signal.kind === 'planFailed' || signal.kind === 'idleAlert' || signal.kind === 'awaiting');
+}
+
+/** How long the order of the rows stands still after a press on one of them (the site's `use-held-row.ts`). */
+export const ROW_HOLD_MS = 3000;
+
+/**
+ * The order of the rows on the screen. The class is sorted by «к кому подойти» at every tick, but a row must not move
+ * away from under a finger (owner 09.12.2026): while `held`, what is shown keeps its places — the gone ones leave, the
+ * new ones are appended.
+ */
+export function heldRowOrder(shown: readonly string[], next: readonly string[], held: boolean): string[] {
+  if (!held) return [...next];
+  const kept = shown.filter((id) => next.includes(id));
+  return [...kept, ...next.filter((id) => !kept.includes(id))];
+}
+
+/** Minutes spent on each submitted item, by item id; empty for a lesson without a start time. */
+export function spentByItem(participant: Pick<LessonBoardParticipant, 'joinedAt' | 'items'>, startsAt: string | null): Record<string, number> {
+  const startedAt = startsAt ? Date.parse(startsAt) : Number.NaN;
+  if (!Number.isFinite(startedAt)) return {};
+  const joinedAt = participant.joinedAt ? Date.parse(participant.joinedAt) : Number.NaN;
+  const submitted = participant.items
+    .flatMap((item) => (item.submission ? [{ itemId: item.id, at: Date.parse(item.submission.submittedAt) }] : []))
+    .filter((entry) => Number.isFinite(entry.at))
+    .sort((left, right) => left.at - right.at);
+  const spent = computeSpentMinutes(
+    submitted.map((entry) => entry.at),
+    { lessonStartedAt: startedAt, joinedAt: Number.isFinite(joinedAt) ? joinedAt : null },
+  );
+  return Object.fromEntries(submitted.flatMap((entry, index) => (typeof spent[index] === 'number' ? [[entry.itemId, spent[index]]] : [])));
+}
+
+/** What the presence line of a student's sheet says (95-sync-lessons §7 item 4); null = nothing. */
+export type PresenceLine = { kind: 'inClass'; at: string } | { kind: 'notOpened' } | { kind: 'joined'; at: string } | null;
+
+/**
+ * While the lesson runs: «в классе с 17:02» for who has entered; «ещё не в классе» only when nothing else says it — no
+ * signal next to it («не в классе 23 мин») and no mark of the teacher on the attendance chip. After the end: «вход в
+ * 17:02», or nothing. Before the lesson: nothing.
+ */
+export function presenceLine(
+  participant: Pick<LessonBoardParticipant, 'joinedAt' | 'attendance'>,
+  status: DerivedLessonStatus,
+  hasSignal: boolean,
+): PresenceLine {
+  if (status === 'ACTIVE') {
+    if (participant.joinedAt) return { kind: 'inClass', at: participant.joinedAt };
+    return participant.attendance === 'UNKNOWN' && !hasSignal ? { kind: 'notOpened' } : null;
+  }
+  return status === 'FINISHED' && participant.joinedAt ? { kind: 'joined', at: participant.joinedAt } : null;
 }
 
 /** Whole minutes since `iso` (never negative); 0 = "just now". */
@@ -291,6 +303,59 @@ export function minutesAgo(iso: string, now: number): number {
   const at = Date.parse(iso);
   if (!Number.isFinite(at)) return 0;
   return Math.max(0, Math.floor((now - at) / 60_000));
+}
+
+// ───────────────────────────── the action of the moment (95-sync-lessons §2.3.2) ─────────────────────────────
+
+/** The one action a lesson has on the page: the handout before it, «Завершить» while it runs, the homework after it. */
+export type LessonStateAction = 'handout' | 'finish' | 'homework';
+
+/**
+ * One action of the current state, never two. In the entry window (open for work, the start still ahead) there is none:
+ * finishing then would be a cancellation — «не успел» and «не был» for everyone.
+ */
+export function lessonStateAction(
+  lesson: Pick<LessonBoardModel, 'status' | 'startsAt' | 'durationMinutes' | 'finishedAt'>,
+  now: number,
+): LessonStateAction | null {
+  if (lesson.status === 'FINISHED') return 'homework';
+  if (lesson.status === 'PLANNED') return 'handout';
+  if (isEntryWindow(lesson, now)) return null;
+  const closesAt = lessonClosesAt(lesson);
+  return closesAt === null || now < closesAt.getTime() ? 'finish' : null;
+}
+
+/** The students may enter already, the lesson has not started by schedule. */
+export function isEntryWindow(lesson: Pick<LessonBoardModel, 'status' | 'startsAt'>, now: number): boolean {
+  return lesson.status === 'ACTIVE' && lesson.startsAt !== null && now < Date.parse(lesson.startsAt);
+}
+
+/** A paragraph of the dialog «Завершить занятие сейчас?», in the site's order (95-sync-lessons §7 item 3). */
+export type FinishLine =
+  /** «По расписанию осталось 23 мин.» and, right after it, what finishing does. */
+  | { kind: 'effect'; minutesLeft: number | null }
+  | { kind: 'call' }
+  | { kind: 'allMarked' }
+  | { kind: 'unmarked'; count: number }
+  | { kind: 'checking'; count: number }
+  | { kind: 'unchecked'; count: number };
+
+/**
+ * What finishing will do to the numbers without a mark. A running check sets its own result; a solution nobody has
+ * checked is not closed at all — it waits for the teacher.
+ */
+export function finishDialogLines(
+  marks: ReturnType<typeof countLessonMarks>,
+  { clockLeft, hasCall }: { clockLeft: number | null; hasCall: boolean },
+): FinishLine[] {
+  const unmarked = marks.total - marks.marked - marks.checking - marks.unchecked;
+  const lines: FinishLine[] = [{ kind: 'effect', minutesLeft: clockLeft !== null && clockLeft > 0 ? clockLeft : null }];
+  if (hasCall) lines.push({ kind: 'call' });
+  if (marks.total > 0 && marks.marked === marks.total) lines.push({ kind: 'allMarked' });
+  if (unmarked > 0) lines.push({ kind: 'unmarked', count: unmarked });
+  if (marks.checking > 0) lines.push({ kind: 'checking', count: marks.checking });
+  if (marks.unchecked > 0) lines.push({ kind: 'unchecked', count: marks.unchecked });
+  return lines;
 }
 
 // ───────────────────────────── schedule ─────────────────────────────
@@ -315,18 +380,6 @@ const STATUS_RANK: Record<DerivedLessonStatus, number> = { PLANNED: 0, ACTIVE: 1
  */
 export function hasScheduleMovedOn(lesson: ScheduledLesson, now: number): boolean {
   return STATUS_RANK[scheduledStatus(lesson, now)] > STATUS_RANK[lesson.status];
-}
-
-/**
- * Whole minutes until a running lesson ends by its schedule (never negative); `null` for a lesson that is
- * not running or has no start time.
- */
-export function minutesLeft(lesson: Pick<LessonBoardModel, 'status' | 'startsAt' | 'durationMinutes'>, now: number): number | null {
-  if (lesson.status !== 'ACTIVE' || !lesson.startsAt) return null;
-  const start = Date.parse(lesson.startsAt);
-  if (!Number.isFinite(start)) return null;
-  const end = start + Math.max(0, lesson.durationMinutes) * 60_000;
-  return Math.max(0, Math.ceil((end - now) / 60_000));
 }
 
 /** Grace after a schedule edge, so the server already reports the new status when the board is re-read. */
@@ -358,7 +411,7 @@ export function needsSchedule(lesson: Pick<LessonBoardModel, 'startsAt' | 'statu
   return lesson.startsAt === null && lesson.status !== 'FINISHED';
 }
 
-/** «Перенести»: a timed lesson that has not begun (93-sync-lessons §2.1). */
+/** «Перенести»: a timed lesson that has not begun (93-sync-lessons §2.1; the server refuses it after the start, 96 §3). */
 export function canMove(lesson: Pick<LessonBoardModel, 'startsAt' | 'status'>): boolean {
   return Boolean(lesson.startsAt) && lesson.status === 'PLANNED';
 }

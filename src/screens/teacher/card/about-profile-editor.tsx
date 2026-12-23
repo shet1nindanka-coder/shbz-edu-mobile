@@ -2,12 +2,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import { qk, useApi } from '@/api';
+import { errorText, isNetworkError, qk, useApi } from '@/api';
 import type { AiProfileRequest } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { Hint, useHintsEnabled } from '@/providers';
 import { makeStyles } from '@/theme';
-import { Card, Select, Text, TextArea } from '@/ui';
+import { Card, Select, Text, TextArea, TextButton } from '@/ui';
 
 import { aiNoteValue, speedOptions } from './about-logic';
 
@@ -25,7 +25,9 @@ const FLASH_MS = 2200;
  * «Заметка и скорость» (the site's `StudentAiProfileEditor` on «Об ученике»): hints for the AI selection that
  * any teacher sets. The speed saves on choice, the note when the field loses focus; a short «Сохранено» /
  * «Ошибка» answers each save. The note is remembered as saved only after a success — otherwise the next blur
- * would think there is nothing to send while the server does not have the text.
+ * would think there is nothing to send while the server does not have the text. A save that did not reach the
+ * server leaves its message under the fields, with «Повторить», until a save succeeds: a flash of two seconds would
+ * be missed, and what was typed would be lost (95 §2.6 item 4).
  */
 export function AboutProfileEditor({ studentId, speed, aiNote }: AboutProfileEditorProps) {
   const styles = useStyles();
@@ -41,6 +43,8 @@ export function AboutProfileEditor({ studentId, speed, aiNote }: AboutProfileEdi
   const [note, setNote] = useState(aiNote ?? '');
   const lastSavedNote = useRef(aiNote ?? '');
   const [flash, setFlash] = useState<'saved' | 'error' | null>(null);
+  /** The last save did not reach the server: why. */
+  const [lost, setLost] = useState<string | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -60,12 +64,21 @@ export function AboutProfileEditor({ studentId, speed, aiNote }: AboutProfileEdi
     mutationFn: (input: AiProfileRequest) => api.teacherStudents.setStudentAiProfile(studentId, input),
     onSuccess: (result) => {
       lastSavedNote.current = result.aiNote ?? '';
+      setLost(null);
       showFlash('saved');
       void queryClient.invalidateQueries({
         queryKey: qk('teacherStudents', 'getStudentOverview', studentId),
       });
     },
-    onError: () => showFlash('error'),
+    onError: (error) => {
+      if (isNetworkError(error)) {
+        setLost(errorText(error, dict.connection.offlineAny));
+        return;
+      }
+      // A refusal of the server: there is nothing to repeat as it is.
+      setLost(null);
+      showFlash('error');
+    },
   });
 
   const send = (nextSpeed: string, nextNote: string) => {
@@ -80,9 +93,15 @@ export function AboutProfileEditor({ studentId, speed, aiNote }: AboutProfileEdi
   return (
     <Card testID="about-profile">
       <View style={styles.body}>
-        <Text variant="sectionTitle" accessibilityRole="header">
-          {about.title}
-        </Text>
+        {/* The answer of a save stands opposite the title: it comes and goes without moving a field. */}
+        <View style={styles.head}>
+          <Text variant="sectionTitle" accessibilityRole="header" style={styles.title}>
+            {about.title}
+          </Text>
+          <Text variant="captionMedium" color={flash === 'error' ? 'redText' : 'greenText'} accessibilityLiveRegion="polite" testID="about-profile-status">
+            {status}
+          </Text>
+        </View>
         <Select
           label={t.speed}
           accessibilityLabel={t.speedAria}
@@ -114,15 +133,14 @@ export function AboutProfileEditor({ studentId, speed, aiNote }: AboutProfileEdi
           submitBehavior="blurAndSubmit"
           testID="about-profile-note"
         />
-        <Text
-          variant="captionMedium"
-          color={flash === 'error' ? 'redText' : 'greenText'}
-          accessibilityLiveRegion="polite"
-          style={status ? undefined : styles.hidden}
-          testID="about-profile-status"
-        >
-          {status || ' '}
-        </Text>
+        {lost ? (
+          <View style={styles.lost} accessibilityRole="alert" testID="about-profile-lost">
+            <Text variant="small" color="dangerText" style={styles.lostText}>
+              {lost}
+            </Text>
+            <TextButton label={m.common.actions.retry} disabled={save.isPending} onPress={() => send(currentSpeed, note)} testID="about-profile-retry" />
+          </View>
+        ) : null}
         <Hint>
           <Text variant="small" color="textMuted">
             {about.hint}
@@ -135,5 +153,8 @@ export function AboutProfileEditor({ studentId, speed, aiNote }: AboutProfileEdi
 
 const useStyles = makeStyles((t) => ({
   body: { gap: t.space.field },
-  hidden: { opacity: 0 },
+  head: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: t.space.md },
+  title: { flexShrink: 1 },
+  lost: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
+  lostText: { flex: 1, minWidth: 0 },
 }));

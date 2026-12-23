@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 
 import type { HomeworkDeadlineSummary, StudentStreak } from "../src/api/types";
 import { getDictionary } from "../src/i18n/get-dictionary";
-import { markToneOf, selectUpcoming, toDeadlineItems } from "../src/screens/student/study/deadline-model";
+import { markToneOf, moreHomeworks, selectUpcoming, toDeadlineItems } from "../src/screens/student/study/deadline-model";
 import { correctedNow } from "@/domain/server-clock";
 import {
   NOTE_MAX_LENGTH,
@@ -51,11 +51,29 @@ describe("upcoming homeworks (S1)", () => {
     assert.equal(english[0]?.label, "Homework 3 · Логарифмы");
   });
 
-  it("takes the four nearest unfinished ones; an overdue one leads, a done one never appears", () => {
+  const now = Date.parse("2026-11-16T09:00:00.000Z");
+
+  it("takes the four to hand in next; the overdue one stands after them, a done one never appears", () => {
     assert.deepEqual(
-      selectUpcoming(items).map((item) => item.id),
-      ["late", "a", "b", "c"],
+      selectUpcoming(items, now).map((item) => item.id),
+      ["a", "b", "c", "d"],
     );
+    assert.deepEqual(
+      selectUpcoming(items, now, 10).map((item) => item.id),
+      ["a", "b", "c", "d", "e", "late"],
+    );
+    // A deadline exactly now is still ahead; a minute later the homework is overdue and moves down.
+    const edge = Date.parse("2026-11-18T17:00:00.000Z");
+    assert.equal(selectUpcoming(items, edge)[0]?.id, "a");
+    assert.equal(selectUpcoming(items, edge + 60_000)[0]?.id, "b");
+  });
+
+  it("«Все ДЗ»: only when not every one fits, with the overdue ones of the whole list", () => {
+    assert.deepEqual(moreHomeworks(items, now), { overdue: 1 });
+    assert.deepEqual(moreHomeworks(items, Date.parse("2026-11-22T00:00:00.000Z")), { overdue: 3 });
+    assert.equal(moreHomeworks(items, now, 6), null);
+    assert.equal(moreHomeworks([], now), null);
+    assert.deepEqual(moreHomeworks(items.filter((item) => item.id !== "late"), now), { overdue: 0 });
   });
 });
 

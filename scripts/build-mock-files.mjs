@@ -6,10 +6,12 @@
 //   assets/mock-files/cheatsheet.jpg          a typeset formula sheet (image theory files)
 //   assets/mock-files/photo-{1..8}.jpg        "solution photos": handwriting on squared paper
 //   assets/mock-files/photo-{1..8}-thumb.jpg  their 320 px thumbnails (the `?thumb=1` variant)
+//   assets/mock-files/call-{room,screen}.jpg  what a teacher shows in the demo video call: a blackboard and a
+//                                             shared screen (docs/spec/95-sync-lesson-call.md §3.5.7); + `-thumb`
 //   src/services/files/generated/mock-docx.ts the DOCX again as base64 — Metro does not treat .docx as
 //                                             an asset, so the app carries it inside the JS bundle
 //
-// Usage: node scripts/build-mock-files.mjs
+// Usage: node scripts/build-mock-files.mjs [--only call]   (`--only call`: the pictures of the video call alone)
 // Needs Playwright with Chromium (the same one scripts/shot.mjs uses). Everything is drawn from a seeded
 // generator, so two runs produce the same pictures. Keep the total under ~2 MB: it ships in the app.
 import { Buffer } from 'node:buffer';
@@ -176,6 +178,124 @@ html,body{margin:0;width:900px;height:1200px;overflow:hidden;background:#cfc8b8}
 </filter></svg>
 <div class="paper"><div class="margin"></div><div class="ink">${rows.join('')}</div></div>
 <div class="light"></div>
+</body></html>`;
+}
+
+// ───────────────────────────────────────── video call ─────────────────────────────────────────
+// Nobody is shown in the demo call: a teacher's camera looks at a blackboard, a shared screen is a plot.
+
+const CALL_ROOM = { width: 1280, height: 720 };
+const CALL_SCREEN = { width: 1440, height: 900 };
+
+function callRoomHtml() {
+  const random = prng(7001);
+  const jitter = (range) => (random() * 2 - 1) * range;
+  // [left, top, size, colour, html]: chalk on the board, two columns and a sketch between them.
+  const chalk = [
+    [96, 66, 52, '#fdfbf0', '<span class="ru">Логарифмические уравнения</span>'],
+    [100, 178, 46, '#fdfbf0', tex('\\log_2 (x+1) = 3')],
+    [100, 262, 46, '#fdfbf0', tex('x + 1 = 2^3')],
+    [100, 346, 46, '#fdfbf0', tex('x = 7')],
+    [100, 446, 40, '#ffe9a3', '<span class="ru">ОДЗ:</span>&nbsp; ' + tex('x + 1 > 0')],
+    [100, 516, 40, '#ffe9a3', tex('x > -1')],
+    [706, 500, 40, '#a9dcff', tex('a^{\\,b} = c \\iff \\log_a c = b')],
+  ]
+    .map(
+      ([left, top, size, color, html]) =>
+        `<div class="hw" style="left:${left + jitter(5)}px;top:${top + jitter(5)}px;font-size:${size}px;color:${color};` +
+        `transform:rotate(${jitter(0.9).toFixed(2)}deg)">${html}</div>`,
+    )
+    .join('');
+  const curve = Array.from({ length: 60 }, (_, index) => {
+    const x = -0.93 + index * 0.17;
+    return `${(790 + x * 38).toFixed(1)},${(330 - Math.log2(x + 1) * 38).toFixed(1)}`;
+  }).join(' ');
+  const smears = Array.from({ length: 9 }, () => {
+    const [x, y, w] = [random() * 1100, random() * 560, 160 + random() * 300];
+    return `<div style="position:absolute;left:${x.toFixed(0)}px;top:${y.toFixed(0)}px;width:${w.toFixed(0)}px;height:${(26 + random() * 46).toFixed(0)}px;` +
+      `transform:rotate(${jitter(16).toFixed(1)}deg);background:rgba(255,255,255,${(0.02 + random() * 0.035).toFixed(3)});filter:blur(14px)"></div>`;
+  }).join('');
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+${katexCss}
+html,body{margin:0;width:1280px;height:720px;overflow:hidden;background:#d9cfbd}
+.frame{position:absolute;inset:26px 30px 44px;border-radius:6px;background:linear-gradient(#a9753f,#7d5227);box-shadow:0 18px 40px rgba(40,25,10,.45)}
+.board{position:absolute;inset:16px;overflow:hidden;background:radial-gradient(ellipse at 40% 30%,#2f5d4b,#214537 75%)}
+.ink{position:absolute;inset:0;filter:url(#chalk)}
+.hw{position:absolute;white-space:nowrap;transform-origin:left center}
+.hw .katex{font-size:1em}
+.ru{font-family:"Liberation Serif","DejaVu Serif",serif;font-style:italic}
+.tray{position:absolute;left:52px;right:52px;bottom:26px;height:16px;border-radius:3px;background:linear-gradient(#b98650,#6f4720)}
+.stick{position:absolute;bottom:40px;height:9px;border-radius:4px;background:#f6f3e8}
+.light{position:absolute;inset:0;background:radial-gradient(ellipse at 74% 6%,rgba(255,248,225,.3),transparent 48%),linear-gradient(100deg,rgba(20,20,25,.24),transparent 42%)}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><filter id="chalk" x="-2%" y="-2%" width="104%" height="104%">
+  <feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves="2" seed="4" result="wave"/>
+  <feDisplacementMap in="SourceGraphic" in2="wave" scale="7" xChannelSelector="R" yChannelSelector="G" result="line"/>
+  <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="9" result="grain"/>
+  <feColorMatrix in="grain" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -2.6 2.15" result="holes"/>
+  <feComposite in="line" in2="holes" operator="in"/>
+</filter></svg>
+<div class="frame"><div class="board">${smears}<div class="ink">${chalk}
+<svg width="1188" height="618" style="position:absolute;inset:0" fill="none" stroke="#fdfbf0" stroke-width="4" stroke-linecap="round">
+  <path d="M716 330 H1136 M1136 330 l-14 -8 M1136 330 l-14 8 M790 424 V160 M790 160 l-8 14 M790 160 l8 14"/>
+  <path d="M752 424 V160" stroke="#ffe9a3" stroke-dasharray="10 12"/>
+  <polyline points="${curve}" stroke="#ffb3a7" stroke-width="5"/>
+  <path d="M790 216 H1056 V330" stroke="#a9dcff" stroke-dasharray="10 12"/>
+  <circle cx="1056" cy="216" r="7" fill="#a9dcff" stroke="none"/>
+</svg>
+<div class="hw" style="left:1046px;top:338px;font-size:32px;color:#a9dcff">${tex('7')}</div>
+<div class="hw" style="left:812px;top:172px;font-size:32px;color:#a9dcff">${tex('3')}</div>
+</div></div></div>
+<div class="tray"></div><div class="stick" style="left:860px;width:58px"></div><div class="stick" style="left:934px;width:40px;background:#ffe9a3"></div>
+<div class="light"></div>
+</body></html>`;
+}
+
+function callScreenHtml() {
+  // The plot: 72 px a unit, the origin at (300, 560) of a 990 × 800 field.
+  const at = (x, y) => `${(300 + x * 72).toFixed(1)},${(560 - y * 72).toFixed(1)}`;
+  const line = (from, to, step, f) => {
+    const points = [];
+    for (let x = from; x <= to + 1e-9; x += step) points.push(at(x, f(x)));
+    return points.join(' ');
+  };
+  const grid = [];
+  for (let x = -4; x <= 9; x += 1) grid.push(`<path d="M${at(x, -3)} L${at(x, 7.7)}"/>`);
+  for (let y = -3; y <= 7; y += 1) grid.push(`<path d="M${at(-4.1, y)} L${at(9.4, y)}"/>`);
+  const ticks = [];
+  for (const x of [-3, -2, 1, 2, 3, 4, 5, 6, 7, 8]) ticks.push(`<text x="${300 + x * 72}" y="588" text-anchor="middle">${x}</text>`);
+  // No label under a line of the plot: −1 stands beside the asymptote, 3 would lie on the red line.
+  ticks.push(`<text x="${300 - 72 - 10}" y="588" text-anchor="end">-1</text>`);
+  for (const y of [-2, -1, 1, 2, 4, 5, 6]) ticks.push(`<text x="286" y="${566 - y * 72}" text-anchor="end">${y}</text>`);
+  const row = (color, source) => `<div class="row"><i style="background:${color}"></i>${tex(source)}</div>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+${fontCss}
+${katexCss}
+html,body{margin:0;width:1440px;height:900px;overflow:hidden;background:#fff;font-family:"Montserrat",sans-serif;color:#1c1f24}
+.bar{display:flex;align-items:center;gap:10px;height:56px;padding:0 24px;background:#22262d;color:#fff;font-weight:600;font-size:21px;box-sizing:border-box}
+.dot{width:14px;height:14px;border-radius:50%}
+.side{position:absolute;left:0;top:56px;width:420px;bottom:0;background:#f5f6f8;border-right:2px solid #e2e4e8;box-sizing:border-box;padding:34px 30px}
+h1{margin:0 0 26px;font-size:32px;font-weight:800;line-height:1.2}
+.row{display:flex;align-items:center;gap:18px;margin-bottom:16px;padding:20px 22px;background:#fff;border:2px solid #e2e4e8;border-radius:16px;font-size:29px}
+.row i{flex:none;width:18px;height:18px;border-radius:50%}
+.answer{margin-top:34px;font-size:27px;font-weight:600}
+.plot{position:absolute;left:430px;top:76px}
+text{font-size:20px;fill:#6b7280;font-family:"Montserrat",sans-serif}
+</style></head><body>
+<div class="bar"><span class="dot" style="background:#ff6159"></span><span class="dot" style="background:#ffbd2e"></span><span class="dot" style="background:#28c941"></span><span style="margin-left:14px">Графики функций</span></div>
+<div class="side"><h1>Графическое решение</h1>
+${row('#2563eb', 'y = \\log_2 (x+1)')}${row('#dc2626', 'y = 3')}${row('#9aa1ab', 'x > -1')}
+<div class="answer">Точка пересечения:&nbsp; ${tex('(7;\\,3)')}</div></div>
+<svg class="plot" width="990" height="800" fill="none">
+  <g stroke="#e7e9ed" stroke-width="2">${grid.join('')}</g>
+  <path d="M${at(-4.1, 0)} L${at(9.4, 0)} M${at(0, -3)} L${at(0, 7.7)}" stroke="#1c1f24" stroke-width="3"/>
+  <path d="M${at(-1, -3)} L${at(-1, 7.7)}" stroke="#9aa1ab" stroke-width="3" stroke-dasharray="10 10"/>
+  <polyline points="${line(-0.87, 9.4, 0.05, (x) => Math.log2(x + 1))}" stroke="#2563eb" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M${at(-4.1, 3)} L${at(9.4, 3)}" stroke="#dc2626" stroke-width="5"/>
+  <path d="M${at(7, 0)} L${at(7, 3)}" stroke="#1c1f24" stroke-width="3" stroke-dasharray="8 8"/>
+  <circle cx="${300 + 7 * 72}" cy="${560 - 3 * 72}" r="11" fill="#1c1f24"/>
+  ${ticks.join('')}
+</svg>
 </body></html>`;
 }
 
@@ -476,8 +596,42 @@ const save = (name, bytes) => {
   written.push(name);
 };
 
+/** The same picture at 320 px wide, like the site's `?thumb=1`. */
+async function saveThumb(browser, name, height) {
+  const page = await browser.newPage({ viewport: { width: 320, height }, deviceScaleFactor: 1 });
+  const data = readFileSync(join(outDir, `${name}.jpg`)).toString('base64');
+  await page.setContent(
+    `<body style="margin:0"><img src="data:image/jpeg;base64,${data}" style="display:block;width:320px;height:${height}px"></body>`,
+    { waitUntil: 'load' },
+  );
+  save(`${name}-thumb.jpg`, await page.screenshot({ type: 'jpeg', quality: 60 }));
+  await page.close();
+}
+
+async function drawCallPictures(browser) {
+  for (const [name, html, size, quality] of [
+    ['call-room', callRoomHtml(), CALL_ROOM, 52],
+    ['call-screen', callScreenHtml(), CALL_SCREEN, 60],
+  ]) {
+    const page = await browser.newPage({ viewport: size, deviceScaleFactor: 1 });
+    await page.setContent(html, { waitUntil: 'load' });
+    await page.evaluate(() => document.fonts.ready);
+    save(`${name}.jpg`, await page.screenshot({ type: 'jpeg', quality }));
+    await page.close();
+    await saveThumb(browser, name, Math.round((320 * size.height) / size.width));
+  }
+}
+
 const browser = await chromium.launch();
+if (process.argv.includes('--only') && process.argv.includes('call')) {
+  await drawCallPictures(browser);
+  await browser.close();
+  for (const name of written) console.log(`${String(Math.round(statSync(join(outDir, name)).size / 1024)).padStart(5)} KB  ${name}`);
+  process.exit(0);
+}
 try {
+  await drawCallPictures(browser);
+
   const photoPage = await browser.newPage({ viewport: { width: 900, height: 1200 }, deviceScaleFactor: 1 });
   for (let index = 0; index < PHOTOS.length; index += 1) {
     await photoPage.setContent(photoHtml(PHOTOS[index], index), { waitUntil: 'load' });
@@ -486,17 +640,7 @@ try {
   }
   await photoPage.close();
 
-  // Thumbnails: the same picture at 320 px wide, like the site's `?thumb=1`.
-  const thumbPage = await browser.newPage({ viewport: { width: 320, height: 427 }, deviceScaleFactor: 1 });
-  for (let index = 0; index < PHOTOS.length; index += 1) {
-    const data = readFileSync(join(outDir, `photo-${index + 1}.jpg`)).toString('base64');
-    await thumbPage.setContent(
-      `<body style="margin:0"><img src="data:image/jpeg;base64,${data}" style="display:block;width:320px;height:427px"></body>`,
-      { waitUntil: 'load' },
-    );
-    save(`photo-${index + 1}-thumb.jpg`, await thumbPage.screenshot({ type: 'jpeg', quality: 60 }));
-  }
-  await thumbPage.close();
+  for (let index = 0; index < PHOTOS.length; index += 1) await saveThumb(browser, `photo-${index + 1}`, 427);
 
   const sheetPage = await browser.newPage({ viewport: { width: 900, height: 1240 }, deviceScaleFactor: 1 });
   await sheetPage.setContent(cheatsheetHtml(), { waitUntil: 'load' });

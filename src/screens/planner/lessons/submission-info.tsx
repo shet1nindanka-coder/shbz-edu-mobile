@@ -4,7 +4,7 @@ import type { LessonBoardSubmission } from '@/api/types';
 import { PhotoThumb } from '@/components/files';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Icon, Spinner, Text } from '@/ui';
+import { Icon, Spinner, Text, TextButton } from '@/ui';
 
 import { rowDateTime } from '../shared/row-date';
 import { minutesAgo } from './board-logic';
@@ -17,8 +17,12 @@ export type SubmissionInfoProps = {
   now: number;
   /** The lesson is running: "N min ago" is what matters. Otherwise the moment itself is shown. */
   live: boolean;
+  /** The number has no result yet: only then a remark is a request to mark it by hand. */
+  unmarked: boolean;
   /** Opens the photos of the submission full screen at `index`. */
   onOpenPhoto: (index: number) => void;
+  /** «Решение»: what the AI has read next to the reference answer; absent while the check is running. */
+  onReview?: () => void;
   /** «№ 215»: every number has photos, so their names carry the number. */
   numberLabel?: string;
   testID?: string;
@@ -28,11 +32,11 @@ export type SubmissionInfoProps = {
  * The latest submission of a lesson item (docs/spec/05-teacher-lessons-plans.md §1.3 "Submission info
  * line"; layout: mockup `T-board`): the photos, and next to them when it was sent, how long the problem
  * took (a clock and the minutes), the check state and the teacher-only remarks. Correct / incorrect
- * verdicts set the result automatically, so only "not recognised" and the instruction-text flag are spelled
- * out — in red, because the number then waits for the teacher. The site's words around the figures («сдал
- * …», «… на номер») stay in the accessible names.
+ * verdicts set the result automatically, so only "not recognised", "not checked by the AI" (the day's limit was over)
+ * and the instruction-text flag are spelled out — in red, because the number then waits for the teacher. The site's
+ * words around the figures («сдал …», «… на номер») stay in the accessible names.
  */
-export function SubmissionInfo({ submission, spentMinutes, now, live, onOpenPhoto, numberLabel, testID }: SubmissionInfoProps) {
+export function SubmissionInfo({ submission, spentMinutes, now, live, unmarked, onOpenPhoto, onReview, numberLabel, testID }: SubmissionInfoProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, locale, zone } = useI18n();
@@ -91,9 +95,10 @@ export function SubmissionInfo({ submission, spentMinutes, now, live, onOpenPhot
             {t.checkFailed}
           </Text>
         ) : null}
-        {submission.status === 'DONE' && submission.verdict === 'UNCERTAIN' ? (
+        {unmarked && submission.status === 'DONE' && submission.verdict === 'UNCERTAIN' ? (
+          // Once the number has a result it is settled: the photos and «Решение» are enough.
           <Text variant="small" color="redText">
-            {t.uncertain}
+            {submission.checkSkipped ? t.notChecked : t.uncertain}
           </Text>
         ) : null}
         {injection ? (
@@ -101,6 +106,15 @@ export function SubmissionInfo({ submission, spentMinutes, now, live, onOpenPhot
           <Text variant="small" color="redText">
             {injection}
           </Text>
+        ) : null}
+        {onReview ? (
+          <TextButton
+            label={t.review.open}
+            accessibilityLabel={numberLabel ? `${t.review.open}, ${numberLabel}` : t.review.open}
+            onPress={onReview}
+            style={styles.review}
+            testID={testID ? `${testID}-review` : undefined}
+          />
         ) : null}
       </View>
     </View>
@@ -113,4 +127,5 @@ const useStyles = makeStyles((t) => ({
   texts: { flex: 1, minWidth: 0, gap: t.space.xxxs },
   line: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: t.space.md, rowGap: t.space.xxxs },
   spent: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
+  review: { alignSelf: 'flex-start' },
 }));

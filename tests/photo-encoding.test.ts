@@ -3,6 +3,7 @@
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import { photoGridPositions } from '../src/components/files/photo-label';
@@ -60,5 +61,16 @@ describe('the photo grid', () => {
       { index: 1, total: 2 },
       undefined,
     ]);
+  });
+});
+
+describe('no place, no phone model', () => {
+  // A solution photo must not say where the student lives (the site cuts EXIF out of what it stores). The picker is not
+  // asked for it, and the re-encoded JPEG is written from the decoded picture.
+  it('neither the camera nor the gallery is asked for EXIF', () => {
+    const source = readFileSync(new URL('../src/services/photos/photo-picker.ts', import.meta.url), 'utf8');
+    const calls = source.match(/ImagePicker\.launch\w+Async\(\{[\s\S]*?\}\)/g) ?? [];
+    assert.equal(calls.length, 2);
+    for (const call of calls) assert.match(call, /exif: false/);
   });
 });

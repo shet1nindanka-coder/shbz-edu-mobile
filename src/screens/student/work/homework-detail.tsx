@@ -5,7 +5,7 @@ import { View } from 'react-native';
 import { HIGHLIGHT_FLASH_MS, errorText, hasErrorCode, qk, useApi } from '@/api';
 import type { StudentCheckResultDto } from '@/api/types';
 import { ActionSheet } from '@/components/action-sheet';
-import { LoadFailure, isLoadFailed } from '@/components/load-failure';
+import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
 import { NumbersOverview } from '@/components/numbers';
 import { homeworkLabel, homeworkLabelTopics } from '@/domain/auto-title';
 import { deadlineCaption } from '@/domain/deadline-caption';
@@ -172,13 +172,14 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
     const manyTopics = topicCount(assignment.numbers) > 1;
     const mistakes = Math.min(assignment.mistakesCount, assignment.solvedCount);
     // One hint per screen: an overdue homework that can still be handed in says so, else how marks are set.
+    const refreshFailure = refreshFailureOf(detail);
     const hint = homeworkHint(deadline.attention) === 'overdue' ? dict.student.homework.overdueStillOpen : dict.student.homework.statusHint;
 
     body = (
       <>
-        {/* The cached homework stays on screen when a refresh fails (offline): say so instead of replacing it. */}
-        {detail.isError ? (
-          <Notice tone="error" text={errorText(detail.error, m.studentWork.homework.refreshFailed)} testID="homework-refresh-error" />
+        {/* The cached homework stays on screen when a refresh fails: say so instead of replacing it. */}
+        {refreshFailure ? (
+          <Notice tone="error" text={errorText(refreshFailure.error, m.studentWork.homework.refreshFailed)} testID="homework-refresh-error" />
         ) : null}
         {tasks.error ? (
           <Notice tone="error" text={tasks.error} onDismiss={tasks.dismissError} dismissLabel={m.common.actions.close} testID="homework-pdf-error" />

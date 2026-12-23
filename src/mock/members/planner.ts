@@ -6,7 +6,7 @@
  * Order inside every method, like the site's route handlers: session and role → rate limit → ownership
  * (a missing or foreign lesson / draft / participant / item is a 404) → input validation → effect.
  * Three handlers of the site read the body BEFORE they look the row up, and so do these methods (the
- * errors of 05 §3.3, §3.8, §3.13 are listed in handler order): `scheduleLesson` (400 `invalidStartsAt`
+ * errors of 05 §3.3, §3.8, §3.13 are listed in handler order): `scheduleLesson` (400 `invalidStartsAt` / `startsAtInPast`
  * before the 404), `setItemResult` (400 `invalidResult` before the 404) and `createHomeworkPlan`
  * (400 `topicAndDeadlineRequired` → the student checks).
  *
@@ -21,6 +21,7 @@ import type { TeacherPlannerApi } from "@/api/client";
 import type { ApiError } from "@/api/errors";
 import type {
   CreatePlanOutcome,
+  HomeworkNumberStatus,
   HomeworkPlanItem,
   HomeworkPlanParticipant,
   IssueResult,
@@ -38,6 +39,7 @@ import type {
   ScheduleLessonDto,
 } from "@/api/types";
 import { AI_QUEUES, ATTENDANCE_STATUSES, LESSON_ITEM_RESULTS, LIMITS, aiBudgetLimit } from "@/api/types";
+import { teacherPlanDailyLimit } from "@/domain/ai-personal-limits";
 import { estimateModelCostRub } from "@/domain/ai-pricing";
 import { homeworkDraftAutoTitle, lessonAutoTitle } from "@/domain/auto-title";
 import { daysUntil, normalizeHomeworkParams } from "@/domain/homework-plan";
@@ -45,10 +47,12 @@ import { pickMainTopicId, topicsNamedInInstruction } from "@/domain/homework-top
 import {
   collectAvailableNumbers,
   isGapCandidate,
+  keepUnseenNumbers,
   LESSON_TOPIC_HEAD,
   normalizePlanParams,
   normalizeSpeed,
   planLessonItemsUpdate,
+  plannedItemEffect,
   trimToTopicHeads,
   type AvailableNumber,
   type LessonPlanContextTopics,
@@ -56,15 +60,21 @@ import {
 import { editedAfterPlan, lessonNumberMarks, withManualEdit } from "@/domain/lesson-board-notes";
 import { lessonScheduleNotice } from "@/domain/lesson-schedule-notice";
 import { lessonLeaderIds } from "@/domain/lesson-leaders";
-import { isCheckSkipped } from "@/domain/lesson-live";
-import { deriveLessonStatus, deriveScheduledLessonStatus } from "@/domain/lesson-status";
+import { parseLessonListShow } from "@/domain/lesson-list";
+import { isCheckSkipped, UNMARKED_SUBMISSION_MS } from "@/domain/lesson-live";
+import { parseFutureStartsAt } from "@/domain/lesson-starts-at";
+import { canRescheduleLesson, deriveLessonStatus, deriveScheduledLessonStatus, lessonOpensAt } from "@/domain/lesson-status";
 import { leaderNamesExceptViewer, normalizeCapacity, OPEN_LESSON_DEFAULT_CAPACITY, resolveLeadState, seatsLeft } from "@/domain/open-lesson";
 import { planErrorValue, planSelectionCounts } from "@/domain/plan-error";
-import { matchesUserSearch, nextStudentListShow, parseStudentListParams, resolveStudentListScope } from "@/domain/student-list";
+import { planItemsOverLimit } from "@/domain/plan-items-limit";
+import { countByDay, daySpan, monthSpan, parseScheduleAddress, type TimeSpan } from "@/domain/schedule-address";
+import { matchesUserSearch, namesakeIds, nextStudentListShow, parseStudentListParams, resolveStudentListScope } from "@/domain/student-list";
+import { DEVICE_ZONE, nextZonedMidnight, zonedDayKey, zonedDayStart } from "@/domain/time-zone";
 import { format } from "@/lib/i18n/format";
 
 import type { MockContext } from "../context";
 import type { ForcedError } from "../controls";
+import { lessonLiveSignature } from "../rules/lesson-signature";
 import { compositeId, type MockJob, type MockPlanScript, type MockUser } from "../store/schema";
 
 const PLAN_JOB = "planGeneration";
@@ -77,6 +87,8 @@ const MAX_PARTICIPANT_PLAN_TOPICS = 20;
 const SCHEDULE_PAST_WINDOW_MS = 45 * 24 * 60 * 60_000;
 const SCHEDULE_MAX_PAST_LESSONS = 150;
 const SCHEDULE_MAX_UPCOMING_LESSONS = 300;
+/** Every lesson of one day of the developer's calendar (the site's `SCHEDULE_MAX_DAY_LESSONS`). */
+const SCHEDULE_MAX_DAY_LESSONS = 1000;
 const PLAN_BUDGET = "api:ai-plans:global";
 /** Attendance marks of one participant by one leader within this window are one journal row (the site's route constant). */
 const ATTENDANCE_MERGE_WINDOW_MS = 2 * 60_000;
@@ -224,9 +236,23 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
 
   // ───────────────────────────── projections ─────────────────────────────
 
+  /**
+   * The colour of a number as it was BEFORE the lesson: one set after the lesson had opened is not «before» it — a
+   * «не решил» may have been taken off by a resubmission while the number stayed red (95-sync-lessons §3.5 rule 8).
+   */
+  const colourBeforeLesson = (lesson: Lesson, row: { status: HomeworkNumberStatus | null; statusChangedAt: string | null } | undefined): HomeworkNumberStatus | null => {
+    if (!row) return null;
+    const setInLesson = lesson.startsAt !== null && row.statusChangedAt !== null && new Date(row.statusChangedAt).getTime() >= lessonOpensAt(lesson.startsAt).getTime();
+    return setInLesson ? null : row.status;
+  };
+
   /** The set of a participant as the lesson board shows it. Touches in-flight submissions: their timers start at the first read. */
-  const boardItems = (participant: LessonParticipant, until: Record<string, string> = q.activeHomeworkUntil(participant.studentId)): LessonBoardItem[] => {
-    const statuses = q.statusMap(participant.studentId);
+  const boardItems = (
+    lesson: Lesson,
+    participant: LessonParticipant,
+    until: Record<string, string> = q.activeHomeworkUntil(participant.studentId),
+  ): LessonBoardItem[] => {
+    const colours = new Map(q.statusesOfStudent(participant.studentId).map((row) => [row.homeworkNumberId, row] as const));
     const items: LessonBoardItem[] = [];
     for (const item of q.items(participant.id)) {
       const number = q.number(item.homeworkNumberId);
@@ -245,10 +271,11 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         isExtra: item.isExtra,
         result: item.result,
         createdAt: item.createdAt,
-        // SYNC-TODO(planner): when the result was set, and the colour from BEFORE the lesson (95-sync-lessons §3.5).
-        markedAt: null,
+        // A mark changes the colour of the number at once, so the time of the colour is the time of the mark
+        // («не успел» does not touch the colour).
+        markedAt: item.result && item.result !== "SKIPPED" ? (colours.get(number.id)?.statusChangedAt ?? null) : null,
         topicTitle: q.topic(number.topicId)?.title ?? "",
-        studentStatus: statuses.get(number.id) ?? null,
+        studentStatus: colourBeforeLesson(lesson, colours.get(number.id)),
         inHomeworkUntil: until[number.id] ?? null,
         submission: latest
           ? {
@@ -292,7 +319,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       planRequestedAt: participant.updatedAt,
       joinedAt: participant.joinedAt,
       attendance: participant.attendance,
-      items: boardItems(participant, inHomeworkUntil),
+      items: boardItems(lesson, participant, inHomeworkUntil),
       editedAfterPlan: editedAfterPlan(lesson.planParams, participant),
       inHomeworkUntil,
     };
@@ -326,19 +353,34 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
   const resolveStudents = (studentIdsRaw: unknown): string[] => ctx.validate.ids(studentIdsRaw).filter((id) => q.student(id) !== undefined);
 
   /**
-   * `reservePlanGenerations` (90-addendum-3 §3): the queue first, then the school-wide daily budget, all or
-   * nothing — a refused amount is given back, so a smaller request may still fit.
+   * `reservePlanGenerations` (90-addendum-3 §3, 95-sync-lessons §3.5 rule 15): the queue first — the common one and the
+   * teacher's own places in it — then his personal daily share, then the school-wide daily budget; all or nothing, a
+   * refused amount is given back, so a smaller request may still fit. A developer has no personal share.
    */
-  const reservePlanGenerations = (count: number): { code: "queueFull" | "budgetExhausted"; resetAt: number | null } | null => {
+  const reservePlanGenerations = (count: number, requester: MockUser): { code: "queueFull" | "budgetExhausted"; resetAt: number | null } | null => {
     if (count <= 0) return null;
-    const queued = store.jobs.count((job) => job.kind === PLAN_JOB);
-    if (ctx.switches.current().planQueueFull || queued + count > AI_QUEUES.planQueueMax) {
+    const queued = store.jobs.filter((job) => job.kind === PLAN_JOB);
+    const ownQueued = queued.filter((job) => (job.payload as PlanJobPayload | undefined)?.actorId === requester.id).length;
+    if (
+      ctx.switches.current().planQueueFull ||
+      queued.length + count > AI_QUEUES.planQueueMax ||
+      (requester.role === "TEACHER" && ownQueued + count > AI_QUEUES.planQueueMaxPerTeacher)
+    ) {
       ctx.audit.aiRefused("plans", "queueFull", auth.currentUser(), { count });
       return { code: "queueFull", resetAt: null };
+    }
+    if (limits.takeTeacherPlanSlots(requester.id, count) === "limit") {
+      ctx.audit.aiRefused("plans", "budgetExhausted", auth.currentUser(), {
+        count,
+        limit: teacherPlanDailyLimit(aiBudgetLimit(PLAN_BUDGET, ctx.settings())),
+        personal: true,
+      });
+      return { code: "budgetExhausted", resetAt: null };
     }
     const result = limits.consumeBudget(PLAN_BUDGET, count);
     if (result.allowed) return null;
     limits.releaseBudget(PLAN_BUDGET, count);
+    limits.releaseTeacherPlanSlots(requester.id, count);
     ctx.audit.aiRefused("plans", "budgetExhausted", auth.currentUser(), { count, limit: aiBudgetLimit(PLAN_BUDGET, ctx.settings()) });
     return { code: "budgetExhausted", resetAt: result.resetAt };
   };
@@ -367,7 +409,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       fail("unavailable");
       return "unavailable";
     }
-    const refused = reservePlanGenerations(participantIds.length);
+    const refused = reservePlanGenerations(participantIds.length, requester);
     if (refused) {
       // The row exists all the same: the refusal lands on every participant, the board offers "Retry".
       fail(refused.code);
@@ -422,16 +464,32 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
 
   // ───────────────────────────── the mocked plan generator (05 §4.3) ─────────────────────────────
 
-  /** Candidate facts of one student — the site's `getLessonPlanContext`, without ranking. */
-  const planContext = (studentId: string): LessonPlanContextTopics => {
+  /**
+   * Candidate facts of one student — the site's `getLessonPlanContext`, without ranking. What a set does to a number is
+   * `plannedItemEffect`: an issued draft holds nothing (the homework itself does), and the untouched numbers of the set
+   * this very pick replaces (`replacingParticipantId`) are free — or «Подобрать заново» would skip its own set.
+   */
+  const planContext = (studentId: string, replacingParticipantId: string | null): LessonPlanContextTopics => {
     const now = ctx.now();
     const excluded = new Set<string>();
     const attempted = new Set<string>();
-    // Every set of the student counts — lessons and drafts, the one being regenerated included.
     for (const participant of store.participants.by("studentId", studentId)) {
+      const lesson = q.lesson(participant.lessonId);
+      if (!lesson) continue;
       for (const item of store.lessonItems.by("participantId", participant.id)) {
-        if (item.result === "NOT_SOLVED") attempted.add(item.homeworkNumberId);
-        else if (item.result !== "SKIPPED") excluded.add(item.homeworkNumberId);
+        const effect = plannedItemEffect(
+          {
+            participantId: participant.id,
+            result: item.result,
+            submitted: store.submissions.by("itemId", item.id).length > 0,
+            lessonKind: lesson.kind,
+            issued: participant.issuedAssignmentId !== null,
+            longAgo: lesson.startsAt !== null && now - new Date(lesson.startsAt).getTime() > UNMARKED_SUBMISSION_MS,
+          },
+          replacingParticipantId,
+        );
+        if (effect === "attempted") attempted.add(item.homeworkNumberId);
+        else if (effect === "excluded") excluded.add(item.homeworkNumberId);
       }
     }
     // The same number in several sets: exclusion wins over the gap flag.
@@ -565,7 +623,9 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     const personal = normalizeParticipantParams(participant.planParams);
     const merged = personal ? { ...raw, topicIds: personal.topicIds, teacherNote: personal.teacherNote } : raw;
     const params = normalizePlanParams({ ...merged, durationMinutes: raw.durationMinutes ?? lesson.durationMinutes });
-    const available = collectAvailableNumbers(planContext(participant.studentId), { topicIds: lessonTopicIds(params) });
+    // Append and edit keep the set, so its numbers are taken; only a replacing pick may offer them again.
+    const replacing = !personal?.edit && !personal?.addCount;
+    const available = collectAvailableNumbers(planContext(participant.studentId, replacing ? participant.id : null), { topicIds: lessonTopicIds(params) });
     if (available.length === 0) return { kind: "error", code: "noCandidates", modelCalled: false, candidates: 0 };
     const { candidates, shortlist } = stageCandidates(available, ctx.settings().lessonPlanShortlistSize, LESSON_TOPIC_HEAD);
     const speed = normalizeSpeed(participant.speed ?? q.profile(participant.studentId)?.speed);
@@ -665,7 +725,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     const params = normalizeHomeworkParams({ ...raw, deadlineAt: plan.deadlineAt ?? "" }, ctx.nowDate());
     if (!params) return { kind: "error", code: "homeworkParams", modelCalled: false, candidates: 0 };
 
-    const available = collectAvailableNumbers(planContext(participant.studentId), { topicIds: homeworkTopicIds(params) });
+    const available = collectAvailableNumbers(planContext(participant.studentId, participant.id), { topicIds: homeworkTopicIds(params) });
     if (available.length === 0) return { kind: "error", code: "homeworkNoCandidates", modelCalled: false, candidates: 0 };
     // The site trims a homework pool with the shortlist size as the per-topic head.
     const shortlistSize = ctx.settings().homeworkPlanShortlistSize;
@@ -701,19 +761,20 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     store.lessons.update(plan.id, { topicId, title, updatedAt: ctx.nowIso() });
   };
 
-  /** Atomic write of a finished generation: items without submissions are replaced, the rest stays (skipDuplicates). */
+  /** Atomic write of a finished generation: untouched items are replaced, the rest stays (skipDuplicates). */
   const writePlan = (participant: LessonParticipant, plan: PlanDraft): void => {
     const now = ctx.nowIso();
     const taken = new Set<string>();
     const mode = plan.mode ?? "replace";
     for (const item of store.lessonItems.by("participantId", participant.id)) {
-      const handedIn = store.submissions.by("itemId", item.id).length > 0;
-      const remove = mode === "replace" ? !handedIn : mode === "edit" && (plan.removeItemIds ?? []).includes(item.id) && !handedIn;
+      // A number that was worked on at the lesson stays: handed in, or marked by a leader (the site's `workedWhere`).
+      const worked = item.result !== null || store.submissions.by("itemId", item.id).length > 0;
+      const remove = mode === "replace" ? !worked : mode === "edit" && (plan.removeItemIds ?? []).includes(item.id) && !worked;
       if (remove) ctx.cascade.deleteLessonItem(item.id);
       else taken.add(item.homeworkNumberId);
     }
-    // Append and edit continue after the kept rows; a replace starts the order anew.
-    const base = mode === "replace" ? 0 : store.lessonItems.by("participantId", participant.id).reduce((max, item) => Math.max(max, item.order + 1), 0);
+    // The kept rows keep their places at the beginning of the set; the new ones stand after them.
+    const base = store.lessonItems.by("participantId", participant.id).reduce((max, item) => Math.max(max, item.order + 1), 0);
     const rows = [
       ...plan.main.map((item, order) => ({ item, order: base + order, isExtra: false })),
       ...plan.extra.map((item, index) => ({ item, order: base + plan.main.length + index, isExtra: true })),
@@ -930,22 +991,46 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     };
   };
 
+  /** The fingerprint of what the board shows (`rules/lesson-signature.ts`): on the board itself and in the poll. */
+  const lessonSignature = (lesson: Lesson): string =>
+    lessonLiveSignature({
+      finishedAt: lesson.finishedAt,
+      participants: q.participants(lesson.id).map((participant) => ({
+        id: participant.id,
+        joinedAt: participant.joinedAt,
+        attendance: participant.attendance,
+        items: q.items(participant.id).map((item) => ({ id: item.id, result: item.result, submission: q.latestSubmission(item.id) ?? null })),
+      })),
+      joinRequestIds: lesson.isOpen
+        ? q
+            .joinRequests(lesson.id)
+            .filter((request) => request.status === "PENDING")
+            .map((request) => request.id)
+        : [],
+    });
+
+  /** `startsAt` of a timed lesson, epoch ms. */
+  const startOf = (lesson: Lesson): number => (lesson.startsAt ? new Date(lesson.startsAt).getTime() : Number.NaN);
+  const byStart = (left: Lesson, right: Lesson): number => startOf(left) - startOf(right) || left.id.localeCompare(right.id);
+
+  /** Logins of the students of `rows` who share their full name with another student of `rows`; null for everyone else. */
+  const namesakeLogin = (rows: readonly MockUser[]): ((student: MockUser) => string | null) => {
+    const ids = new Set(namesakeIds(rows));
+    return (student) => (ids.has(student.id) ? student.email : null);
+  };
+
   /**
-   * What `getLessonLive` compares: hand-ins, presence, the early finish. The board carries the same string.
-   * SYNC-TODO(planner): the fingerprint of everything the board shows, `rules/lesson-signature.ts` (95-sync-lessons §2.4.8).
+   * The start a teacher sets — a new lesson or a move: an instant that is still ahead (`parseFutureStartsAt`), else the
+   * refusal of the site. A move has no text of its own for a missing time.
    */
-  const lessonSignature = (lesson: Lesson): string => {
-    const participants = q.participants(lesson.id);
-    const time = (value: string | null) => (value ? new Date(value).getTime() : 0);
-    const submissions = participants
-      .flatMap((participant) => store.lessonItems.by("participantId", participant.id))
-      .flatMap((item) => store.submissions.by("itemId", item.id))
-      .sort((left, right) => left.submittedAt.localeCompare(right.submittedAt) || left.id.localeCompare(right.id));
-    return [
-      time(lesson.finishedAt),
-      participants.map((participant) => `${participant.id}:${time(participant.joinedAt)}`).join("|"),
-      submissions.map((submission) => `${submission.itemId}:${submission.status}:${time(submission.submittedAt)}:${time(submission.checkedAt)}`).join("|"),
-    ].join("#");
+  const futureStartsAt = (raw: unknown, isMove = false): string => {
+    const check = parseFutureStartsAt(raw, ctx.now());
+    if (check.ok) return check.startsAt.toISOString();
+    if (check.error === "past") return errors.fail({ status: 400, code: "startsAtInPast", message: (dict) => dict.apiPlanner.lessons.startsAtInPast });
+    if (check.error === "required" && !isMove) {
+      return errors.fail({ status: 400, code: "startsAtRequired", message: (dict) => dict.apiPlanner.lessons.startsAtRequired });
+    }
+    return errors.fail({ status: 400, code: "invalidStartsAt", message: (dict) => dict.apiPlanner.lessons.invalidStartsAt });
   };
 
   /** An open lesson (kind LESSON) by id, else `404 lessonNotFound` — every teacher sees every open lesson. */
@@ -958,12 +1043,32 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
   // ───────────────────────────── the member ─────────────────────────────
 
   return {
-    async listLessons() {
+    async listLessons(query) {
       const user = auth.requireStaff();
       // Lazy closing of lessons that ended within the last 48 hours — before anything is read.
       ctx.lessons.finalizeDue(user.role === "DEVELOPER" ? {} : { teacherId: user.id });
-      // SYNC-TODO(planner): portions and totals; past lessons only with `past` (95-sync-lessons §2.1). Now: every lesson.
-      return { serverNow: ctx.nowIso(), lessons: ownedLessons(user, "LESSON").map((lesson) => toListItem(user, lesson)), upcomingTotal: 0, pastTotal: 0 };
+      const show = parseLessonListShow({
+        upcoming: typeof query?.upcoming === "number" ? String(query.upcoming) : undefined,
+        past: typeof query?.past === "number" ? String(query.past) : undefined,
+      });
+      // Days are the viewer's (the device zone, 94 R1). Untimed and today's lessons in full; the rest in portions, past
+      // ones only when they were asked for (owner 23.12.2026). The totals count before the cut.
+      const dayStart = zonedDayStart(zonedDayKey(ctx.now(), DEVICE_ZONE), DEVICE_ZONE).getTime();
+      const nextDayStart = nextZonedMidnight(ctx.now(), DEVICE_ZONE).getTime();
+      const rows = ownedLessons(user, "LESSON");
+      const timed = rows.filter((lesson) => lesson.startsAt !== null).sort(byStart);
+      const untimed = rows.filter((lesson) => lesson.startsAt === null);
+      const isOver = (lesson: Lesson): boolean => q.lessonStatus(lesson) === "FINISHED";
+      const current = [...timed.filter((lesson) => startOf(lesson) >= dayStart && startOf(lesson) < nextDayStart), ...untimed.filter((lesson) => !isOver(lesson))];
+      const upcoming = timed.filter((lesson) => startOf(lesson) >= nextDayStart);
+      // Newest first; an untimed finished one (old records) stands last, by its creation (`ownedLessons` is newest first).
+      const past = [...timed.filter((lesson) => startOf(lesson) < dayStart).reverse(), ...untimed.filter(isOver)];
+      return {
+        serverNow: ctx.nowIso(),
+        lessons: [...current, ...upcoming.slice(0, show.upcoming), ...past.slice(0, show.past)].map((lesson) => toListItem(user, lesson)),
+        upcomingTotal: upcoming.length,
+        pastTotal: past.length,
+      };
     },
 
     async getLessonTargets(query) {
@@ -980,12 +1085,14 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const found = (scope === "favorites" ? all.filter((student) => favorites.has(student.id)) : all).filter((student) =>
         matchesUserSearch(student, params.query),
       );
+      const page = found.slice(0, params.show);
+      // Two students of the shown page with one full name are told apart by the login.
+      const loginOf = namesakeLogin(page);
       return {
         scope,
         counts: { favorites: favorites.size, all: all.length },
         total: found.length,
-        // SYNC-TODO(planner): `login` of namesakes (`namesakeIds`, 95-sync-lessons §2.2).
-        students: found.slice(0, params.show).map((student) => ({ id: student.id, name: student.name, login: null, favorite: favorites.has(student.id) })),
+        students: page.map((student) => ({ id: student.id, name: student.name, login: loginOf(student), favorite: favorites.has(student.id) })),
         nextShow: nextStudentListShow(params.show, found.length),
       };
     },
@@ -1008,8 +1115,8 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const inHomeworkUntil = q.activeHomeworkUntil(student.id);
       return {
         kicker: student.name,
-        // SYNC-TODO(planner): `login` of a namesake (95-sync-lessons §2.2).
-        member: { id: student.id, name: student.name, login: null, speed: q.profile(student.id)?.speed ?? null },
+        // Here the namesakes are looked for on the whole platform: the form shows one student, not a list.
+        member: { id: student.id, name: student.name, login: namesakeLogin(q.allStudents())(student), speed: q.profile(student.id)?.speed ?? null },
         aiAvailable: plannerAvailable("LESSON"),
         // Statements travel with the first topic only; the others are fetched on selection (`content.getTopicConditions`).
         composeTopics: q.topicsOrdered().map((topic, index) => {
@@ -1062,15 +1169,22 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         });
       }
 
-      // A lesson always has a start (owner 09.12.2026, 94 R11); a past instant is accepted — the form blocks it.
-      const startsAtRaw = typeof body.startsAt === "string" ? body.startsAt.trim() : "";
-      if (!startsAtRaw) {
-        return errors.fail({ status: 400, code: "startsAtRequired", message: (dict) => dict.apiPlanner.lessons.startsAtRequired });
+      // A lesson always has a start (owner 09.12.2026, 94 R11), and it is still ahead (owner 18.12.2026).
+      const startsAt = futureStartsAt(body.startsAt);
+
+      const skipPlan = body.skipPlan === true;
+      // Manual composition: the chosen numbers go to every participant in the chosen order, repeats dropped. More than
+      // the limit is refused before anything is written, never cut silently (owner 18.12.2026).
+      const requestedNumberIds = skipPlan ? ctx.validate.ids(body.numberIds) : [];
+      if (planItemsOverLimit({ main: requestedNumberIds.length, extra: 0 })) {
+        return errors.fail({
+          status: 400,
+          code: "tooManyNumbers",
+          message: (dict) => dict.apiPlanner.lessons.tooManyNumbers,
+          params: { max: LIMITS.maxItemsPerPart },
+        });
       }
-      const startsAt = ctx.validate.instant(startsAtRaw);
-      if (!startsAt) {
-        return errors.fail({ status: 400, code: "invalidStartsAt", message: (dict) => dict.apiPlanner.lessons.invalidStartsAt });
-      }
+      const manualNumberIds = requestedNumberIds.filter((id) => store.numbers.has(id));
 
       const params = normalizePlanParams({ title: body.title, durationMinutes: body.durationMinutes, topicIds: body.topicIds, teacherNote: body.teacherNote });
       // The auto-title «Математика, суббота 18:00» is plain stored data in the creator's language and zone.
@@ -1080,15 +1194,6 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       if (body.speeds && typeof body.speeds === "object") {
         for (const [studentId, speed] of Object.entries(body.speeds)) speeds.set(studentId, normalizeSpeed(speed));
       }
-      const skipPlan = body.skipPlan === true;
-      // Manual composition: the chosen numbers go to every participant in the chosen order. Repeats are dropped
-      // and the first 40 kept (the cap of a set edit on the board) before the unknown ids are filtered out.
-      const manualNumberIds = skipPlan
-        ? ctx.validate
-            .ids(body.numberIds)
-            .slice(0, LIMITS.maxItemsPerPart)
-            .filter((id) => store.numbers.has(id))
-        : [];
 
       const { lesson, participantIds } = store.transaction(() => {
         const now = ctx.nowIso();
@@ -1261,44 +1366,22 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const user = auth.requireStaff();
       limits.enforce("api:lesson-schedule");
       // The body is read before the lesson is looked up, as the site's handler does (05 §3.3).
-      const startsAt = ctx.validate.instant(startsAtInput);
-      if (!startsAt) return errors.fail({ status: 400, code: "invalidStartsAt", message: (dict) => dict.apiPlanner.lessons.invalidStartsAt });
+      const startsAt = futureStartsAt(startsAtInput, true);
       const lesson = ctx.guard.lesson(user, lessonId, "LESSON");
       if (lesson.finishedAt) {
         return errors.fail({ status: 409, code: "alreadyFinished", message: (dict) => dict.apiPlanner.lesson.alreadyFinished });
       }
-
-      // A lesson whose results were already closed lazily comes back to life only when nothing was handed in:
-      // then the automatic marks were SKIPPED / ABSENT only and the rollback is clean.
-      const reopened = lesson.status === "FINISHED" && deriveLessonStatus({ ...lesson, startsAt }, ctx.now()) !== "FINISHED";
-      const participants = store.participants.by("lessonId", lesson.id);
-      if (reopened) {
-        const hasSubmissions = participants.some((participant) =>
-          store.lessonItems.by("participantId", participant.id).some((item) => store.submissions.by("itemId", item.id).length > 0),
-        );
-        if (hasSubmissions) {
-          // SYNC-TODO(planner): the rule itself — a lesson does not move after its start at all (95-sync-lessons §1.3).
-          return errors.fail({ status: 409, code: "alreadyStarted", message: (dict) => dict.apiPlanner.lesson.alreadyStarted });
-        }
+      // A lesson does not move after its start (owner 09.12.2026); an untimed old one gets a time until it is finished.
+      if (!canRescheduleLesson(lesson, ctx.now())) {
+        return errors.fail({ status: 409, code: "alreadyStarted", message: (dict) => dict.apiPlanner.lesson.alreadyStarted });
       }
 
       // An auto-title follows the new time («Математика, суббота 18:00»); a teacher's own title stays.
       const title = lesson.autoTitle
         ? lessonAutoTitle({ subject: lesson.subject, startsAt: new Date(startsAt) }, ctx.dict().lessonTitle, ctx.locale())
         : lesson.title;
-      const updated = store.transaction(() => {
-        const now = ctx.nowIso();
-        if (!reopened) return store.lessons.update(lesson.id, { startsAt, title, updatedAt: now });
-        for (const participant of participants) {
-          for (const item of store.lessonItems.by("participantId", participant.id)) {
-            if (item.result === "SKIPPED") store.lessonItems.update(item.id, { result: null });
-          }
-          if (participant.joinedAt === null && participant.attendance === "ABSENT") {
-            store.participants.update(participant.id, { attendance: "UNKNOWN", updatedAt: now });
-          }
-        }
-        return store.lessons.update(lesson.id, { startsAt, title, status: "PLANNED", updatedAt: now });
-      });
+      const participants = store.participants.by("lessonId", lesson.id);
+      const updated = store.lessons.update(lesson.id, { startsAt, title, updatedAt: ctx.nowIso() });
       // The board and the call of the lesson are checked against the new time (96 §5).
       ctx.board.forget(lesson.id, "moved");
       ctx.lessonCalls.sync(lesson.id);
@@ -1338,7 +1421,9 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const user = auth.requireStaff();
       limits.enforce("api:lesson-finish");
       const lesson = ctx.guard.lesson(user, lessonId, "LESSON");
-      if (q.lessonStatus(lesson) !== "ACTIVE") {
+      // Only a lesson that has begun by schedule, and until it closes: in the five minutes before the start it would be a
+      // cancellation — «не успел» and «не был» for everyone.
+      if (q.lessonStatus(lesson) !== "ACTIVE" || deriveScheduledLessonStatus(lesson, ctx.now()) === "PLANNED") {
         return errors.fail({ status: 409, code: "lessonNotActive", message: (dict) => dict.apiPlanner.lessonFinish.notActive });
       }
 
@@ -1406,7 +1491,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       }
     },
 
-    async saveLessonItems(lessonOrPlanId, participantId, main, extra) {
+    async saveLessonItems(lessonOrPlanId, participantId, main, extra, known) {
       const user = auth.requireStaff();
       limits.enforce("api:lesson-items");
       const { lesson, participant } = guardParticipant(user, lessonOrPlanId, participantId);
@@ -1418,18 +1503,36 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         return errors.fail({ status: 400, code: "numbersRequired", message: (dict) => dict.apiPlanner.lessonItems.numbersRequired });
       }
 
-      // Trim, drop blanks, de-duplicate, cut each part to 40; main wins over extra; unknown ids are dropped.
-      const mainUnique = ctx.validate.ids(main).slice(0, LIMITS.maxItemsPerPart);
-      const extraUnique = ctx.validate
-        .ids(extra)
-        .filter((id) => !mainUnique.includes(id))
-        .slice(0, LIMITS.maxItemsPerPart);
-      const mainIds = mainUnique.filter((id) => store.numbers.has(id));
-      const extraIds = extraUnique.filter((id) => store.numbers.has(id));
-
+      // Trim, drop blanks, de-duplicate; main wins over extra. Nothing is cut (owner 18.12.2026).
+      const mainUnique = ctx.validate.ids(main);
+      const wanted = { mainIds: mainUnique, extraIds: ctx.validate.ids(extra).filter((id) => !mainUnique.includes(id)) };
       const existing = q.items(participant.id);
+      // Numbers another leader has added since the sender read the set stay; without `known` the lists replace the set.
+      const next = Array.isArray(known) ? keepUnseenNumbers(wanted, existing, ctx.validate.ids(known)) : wanted;
+      // A set that is already over the limit (made before the rule, or by an AI edit) may be shortened.
+      const overLimit = planItemsOverLimit(
+        { main: next.mainIds.length, extra: next.extraIds.length },
+        { main: existing.filter((item) => !item.isExtra).length, extra: existing.filter((item) => item.isExtra).length },
+      );
+      if (overLimit) {
+        return errors.fail({
+          status: 400,
+          code: overLimit === "main" ? "tooManyMain" : "tooManyExtra",
+          message: (dict) => (overLimit === "main" ? dict.apiPlanner.lessonItems.tooManyMain : dict.apiPlanner.lessonItems.tooManyExtra),
+          params: { max: LIMITS.maxItemsPerPart },
+        });
+      }
+      const mainIds = next.mainIds.filter((id) => store.numbers.has(id));
+      const extraIds = next.extraIds.filter((id) => store.numbers.has(id));
+
       const change = planLessonItemsUpdate(
-        existing.map((item) => ({ id: item.id, homeworkNumberId: item.homeworkNumberId, hasSubmission: store.submissions.by("itemId", item.id).length > 0 })),
+        existing.map((item) => ({
+          id: item.id,
+          homeworkNumberId: item.homeworkNumberId,
+          // A marked number is history too: without its row the colour in the progress would have no lesson behind it.
+          // «Не успел» never touched the colour, so it does not hold the number.
+          hasSubmission: store.submissions.by("itemId", item.id).length > 0 || (item.result !== null && item.result !== "SKIPPED"),
+        })),
         mainIds,
         extraIds,
       );
@@ -1479,7 +1582,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       });
 
       // The plan summary and the student's progress are not touched.
-      return boardItems(participant);
+      return boardItems(lesson, participant);
     },
 
     async regenerateParticipant(lessonOrPlanId, participantId, params) {
@@ -1521,7 +1624,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       }
 
       // The slot is reserved before the state is reset: on a refusal the previous set and error stay as they are.
-      const refused = reservePlanGenerations(1);
+      const refused = reservePlanGenerations(1, user);
       if (refused?.code === "queueFull") {
         return errors.fail({ status: 503, code: "queueFull", message: (dict) => dict.planner.planErrors.queueFull });
       }
@@ -1570,9 +1673,9 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
             .sort((left, right) => left.createdAt.localeCompare(right.createdAt))[0]
         : undefined;
       // One transaction: the result and the mirrored number status with its history entry.
-      const written = store.transaction(() => {
+      store.transaction(() => {
         store.lessonItems.update(item.id, { result });
-        return ctx.progress.write({
+        ctx.progress.write({
           source: "lesson_teacher",
           result,
           previousResult,
@@ -1588,7 +1691,10 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       // The student's Lesson tab refreshes on lesson activity, not on a progress change.
       ctx.emit({ kind: "lesson-activity", lessonId: lesson.id, teacherId: lesson.teacherId, studentId: participant.studentId });
 
-      return { result, studentStatus: written.decision.status, savedAt: ctx.nowIso() };
+      // The colour as the board shows it — the one from before the lesson; `savedAt` is the server's clock after the write:
+      // a board read earlier has not seen this mark yet (`applyPendingMarks`).
+      const row = q.statusesOfStudent(participant.studentId).find((status) => status.homeworkNumberId === item.homeworkNumberId);
+      return { result, studentStatus: colourBeforeLesson(lesson, row), savedAt: ctx.nowIso() };
     },
 
     getHandoutUrl(lessonId, opts) {
@@ -1753,7 +1859,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
           // The stamp is shown only while the homework it names still exists (it may have been cancelled).
           const issued = participant.issuedAssignmentId !== null && store.homeworks.has(participant.issuedAssignmentId);
           if (participant.issuedAssignmentId === null) touchPending(participant);
-          const items: HomeworkPlanItem[] = boardItems(participant)
+          const items: HomeworkPlanItem[] = boardItems(plan, participant)
             .filter((item) => !item.isExtra)
             .map((item) => {
               if (item.topicTitle && !topicTitles.includes(item.topicTitle)) topicTitles.push(item.topicTitle);
@@ -1885,47 +1991,75 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
 
     // ───────────────────────────── schedule, open lessons, leaders ─────────────────────────────
 
-    async getSchedule() {
-      // SYNC-TODO(planner): T only — a DEVELOPER reads `getPlatformSchedule` (96 R26); until his calendar is built he reads this.
-      const user = auth.requireStaff();
+    async getSchedule(opts) {
+      // A developer reads the calendar of the whole platform through `getPlatformSchedule` (96 R26).
+      const user = auth.requireTeacher();
+      ctx.throwIfAborted(opts?.signal);
       const now = ctx.now();
-      // Open lessons are seen by everybody; an individual lesson by its leaders; the developer sees all.
-      const visible = store.lessons.all().filter(
-        (lesson) => lesson.kind === "LESSON" && lesson.startsAt !== null && (user.role === "DEVELOPER" || lesson.isOpen || q.isLessonLedBy(lesson, user.id)),
-      );
-      const at = (lesson: Lesson) => new Date(lesson.startsAt!).getTime();
+      // Open lessons are seen by everybody; an individual lesson by its leaders.
+      const visible = store.lessons.filter((lesson) => lesson.kind === "LESSON" && lesson.startsAt !== null && (lesson.isOpen || q.isLessonLedBy(lesson, user.id)));
       // Past and upcoming are taken apart: one limit over the whole list would be eaten by the past on a busy platform.
       const past = visible
-        .filter((lesson) => at(lesson) >= now - SCHEDULE_PAST_WINDOW_MS && at(lesson) < now)
-        .sort((left, right) => at(right) - at(left) || right.id.localeCompare(left.id))
+        .filter((lesson) => startOf(lesson) >= now - SCHEDULE_PAST_WINDOW_MS && startOf(lesson) < now)
+        .sort((left, right) => startOf(right) - startOf(left) || right.id.localeCompare(left.id))
         .slice(0, SCHEDULE_MAX_PAST_LESSONS)
         .reverse();
       const upcoming = visible
-        .filter((lesson) => at(lesson) >= now)
-        .sort((left, right) => at(left) - at(right) || left.id.localeCompare(right.id))
+        .filter((lesson) => startOf(lesson) >= now)
+        .sort(byStart)
         .slice(0, SCHEDULE_MAX_UPCOMING_LESSONS);
       return { serverNow: ctx.nowIso(), lessons: [...past, ...upcoming].map((lesson) => scheduleRow(user, lesson)) };
     },
 
-    async getPlatformSchedule(_query, opts) {
-      auth.requireDeveloper();
+    async getPlatformSchedule(query, opts) {
+      const user = auth.requireDeveloper();
       ctx.throwIfAborted(opts?.signal);
-      // SYNC-TODO(planner): counts per day of the month, the lessons of the day, the nearest in portions (95-sync-lessons §2.8.1).
-      throw errors.notImplemented("planner.getPlatformSchedule");
+      const now = ctx.now();
+      // Rubbish in the query means today; days and months are the viewer's (the device zone, 94 R1).
+      const raw = (query ?? {}) as Partial<typeof query>;
+      const address = parseScheduleAddress(
+        {
+          day: typeof raw.day === "string" ? raw.day : undefined,
+          month: typeof raw.month === "string" ? raw.month : undefined,
+          show: typeof raw.show === "number" ? String(raw.show) : undefined,
+        },
+        zonedDayKey(now, DEVICE_ZONE),
+      );
+      const day = daySpan(address.dayKey, DEVICE_ZONE);
+      const inSpan = (span: TimeSpan) => (lesson: Lesson) => startOf(lesson) >= span.from.getTime() && startOf(lesson) < span.to.getTime();
+      const inDay = inSpan(day);
+      const lessons = store.lessons.filter((lesson) => lesson.kind === "LESSON" && lesson.startsAt !== null).sort(byStart);
+      // Running and coming ones; the running stand first by themselves — they started earlier.
+      const ahead = lessons.filter((lesson) => !inDay(lesson) && deriveScheduledLessonStatus(lesson, now) !== "FINISHED");
+      return {
+        serverNow: ctx.nowIso(),
+        day: address.dayKey,
+        month: `${address.month.year}-${String(address.month.monthIndex + 1).padStart(2, "0")}`,
+        counts: countByDay(
+          lessons.filter(inSpan(monthSpan(address.month, DEVICE_ZONE))).map((lesson) => ({ startsAt: new Date(startOf(lesson)), count: 1 })),
+          DEVICE_ZONE,
+        ),
+        lessons: lessons
+          .filter(inDay)
+          .slice(0, SCHEDULE_MAX_DAY_LESSONS)
+          .map((lesson) => scheduleRow(user, lesson)),
+        upcoming: { lessons: ahead.slice(0, address.show).map((lesson) => scheduleRow(user, lesson)), total: ahead.length },
+      };
     },
 
     async createOpenLesson(input) {
       const user = auth.requireStaff();
       limits.enforce("api:open-lesson-create");
       const body = (input ?? {}) as Partial<typeof input>;
-      const startsAt = ctx.validate.instant(typeof body.startsAt === "string" ? body.startsAt.trim() : "");
-      if (!startsAt) {
-        return errors.fail({ status: 400, code: "startsAtRequired", message: (dict) => dict.apiPlanner.openLessons.startsAtRequired });
+      // Nobody signs up for a lesson in the past: it is almost always a typo in the date. A time that is no time at all —
+      // a year outside 2000–2100 included — is «no time» here.
+      const start = parseFutureStartsAt(body.startsAt, ctx.now());
+      if (!start.ok) {
+        return start.error === "past"
+          ? errors.fail({ status: 400, code: "startsAtInPast", message: (dict) => dict.apiPlanner.openLessons.startsAtInPast })
+          : errors.fail({ status: 400, code: "startsAtRequired", message: (dict) => dict.apiPlanner.openLessons.startsAtRequired });
       }
-      // Nobody signs up for a lesson in the past: it is almost always a typo in the date.
-      if (new Date(startsAt).getTime() <= ctx.now()) {
-        return errors.fail({ status: 400, code: "startsAtInPast", message: (dict) => dict.apiPlanner.openLessons.startsAtInPast });
-      }
+      const startsAt = start.startsAt.toISOString();
       const params = normalizePlanParams({ title: body.title, durationMinutes: body.durationMinutes, teacherNote: body.teacherNote });
       const capacity = normalizeCapacity(body.capacity) ?? OPEN_LESSON_DEFAULT_CAPACITY;
       const autoTitle = !params.title;
@@ -2041,11 +2175,16 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       // Any lesson or draft, at any time: lessons left without a leader are handed over this way.
       const lesson = q.lesson(lessonId);
       if (!lesson) throw errors.notFound("lessonNotFound");
-      const teachers = leaderIds.map((id) => q.teacher(id));
+      const previous = q.leaderIds(lesson);
+      // Only a teacher can be assigned. But a lesson the developer created for himself is led by him: he stays among the
+      // leaders when a teacher is added, until he is taken off.
+      const teachers = leaderIds.map((id) => {
+        const leader = q.user(id);
+        return leader && (leader.role === "TEACHER" || (leader.role === "DEVELOPER" && previous.includes(id))) ? leader : undefined;
+      });
       if (teachers.some((teacher) => teacher === undefined)) {
         return errors.fail({ status: 400, code: "teacherNotFound", message: (dict) => dict.apiPlanner.openLessons.teacherNotFound });
       }
-      const previous = q.leaderIds(lesson);
       const [primaryId = null, ...coIds] = leaderIds;
       store.transaction(() => {
         const now = ctx.nowIso();

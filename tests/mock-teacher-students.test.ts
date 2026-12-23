@@ -464,14 +464,15 @@ describe("teacherStudents.createStudent", () => {
     const api = mock.api.teacherStudents;
     const first = await api.createStudent({ name: "Мария Смирнова", login: "smirnova.mariya", password: valid.password, loginAuto: true });
     assert.equal(first.student.email, "smirnova.mariya");
-    const second = await api.createStudent({ name: "Мария Смирнова", login: "smirnova.mariya", password: valid.password, loginAuto: true });
+    // Another password: the very same input within two minutes would be the same press again (95 §2.10 item 2).
+    const second = await api.createStudent({ name: "Мария Смирнова", login: "smirnova.mariya", password: "Zebra-beku4726", loginAuto: true });
     assert.equal(second.student.email, "smirnova.mariya2");
     const third = await api.createStudent({ name: "Мария Смирнова", login: "SMIRNOVA.MARIYA", password: valid.password, loginAuto: true });
     assert.equal(third.student.email, "smirnova.mariya3");
     // A typed login is never changed: it is a conflict.
-    await rejects(api.createStudent({ name: "Мария Смирнова", login: "smirnova.mariya", password: valid.password }), "exists", 409);
+    await rejects(api.createStudent({ name: "Мария Смирнова", login: "smirnova.mariya", password: "Zebra-beku4727" }), "exists", 409);
     // The final login signs in.
-    assert.equal((await mock.signIn("smirnova.mariya2", valid.password)).id, second.student.id);
+    assert.equal((await mock.signIn("smirnova.mariya2", "Zebra-beku4726")).id, second.student.id);
   });
 
   it("allows 60 valid requests per 10 minutes per teacher, duplicates included", async () => {
@@ -587,7 +588,8 @@ describe("teacherStudents.deleteStudent", () => {
     assert.equal(mock.store.homeworks.has("hw_orphan_1"), false);
     assert.equal(mock.store.auditLogs.all().at(-1)!.actorRole, "DEVELOPER");
     await settle();
-    assert.deepEqual(realtime.kinds(), ["students-changed", "students-changed"]);
+    // Софья's upcoming one-to-one lessons went with her (tests/mock-student-delete.test.ts): their leaders are told first.
+    assert.deepEqual(realtime.kinds().filter((kind) => kind === "students-changed"), ["students-changed", "students-changed"]);
 
     const error = await rejects(mock.api.teacherStudents.deleteStudent("usr_sofia"), "studentNotFound", 404);
     assert.equal(error.message, ru.students.accounts.notices.studentDeleteMissing);

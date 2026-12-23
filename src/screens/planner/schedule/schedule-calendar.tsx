@@ -1,15 +1,13 @@
 import { useMemo, type ReactNode } from 'react';
 
-import type { ScheduleLessonDto } from '@/api/types';
-import { MonthCalendar } from '@/components/month-calendar';
+import { MonthCalendar, type MonthCalendarProps } from '@/components/month-calendar';
 import { useI18n } from '@/i18n';
 
-import { buildStaffWeeks, type ScheduleMonth, type StaffRole } from './schedule-logic';
+import { buildStaffWeeks, type ScheduleMonth, type StaffDayMark } from './schedule-logic';
 
-export type StaffCalendarProps = {
-  /** Lessons bucketed by device-zone day (`lessonsByDay`). */
-  byDay: ReadonlyMap<string, readonly Pick<ScheduleLessonDto, 'enrolled' | 'canOpenBoard'>[]>;
-  role: StaffRole;
+export type StaffCalendarProps = Pick<MonthCalendarProps, 'dayPanelRef' | 'onDayPanelLayout'> & {
+  /** What is marked on the days of the month (`staffDayMarks` / `platformDayMarks`). */
+  marks: ReadonlyMap<string, StaffDayMark>;
   month: ScheduleMonth;
   todayKey: string;
   selectedKey: string;
@@ -27,8 +25,8 @@ export type StaffCalendarProps = {
  * The staff month (the shared `MonthCalendar`): a solid dot is a lesson the teacher leads, a ring any other
  * lesson; a developer has no own lessons. No deadline marks.
  */
-export function StaffCalendar({ byDay, role, month, todayKey, ...rest }: StaffCalendarProps) {
+export function StaffCalendar({ marks, month, todayKey, ...rest }: StaffCalendarProps) {
   const { dict } = useI18n();
-  const weeks = useMemo(() => buildStaffWeeks(month, byDay, todayKey, role), [month, byDay, todayKey, role]);
+  const weeks = useMemo(() => buildStaffWeeks(month, marks, todayKey), [month, marks, todayKey]);
   return <MonthCalendar {...rest} weeks={weeks} month={month} ownLessonLabel={dict.schedule.calendar.legendMineTeacher} testID="staff-schedule-calendar" />;
 }

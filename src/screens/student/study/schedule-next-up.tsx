@@ -3,15 +3,16 @@ import { View } from 'react-native';
 import type { ScheduleLessonDto } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
 import { homeworkDaysLeft } from '@/domain/homework-deadline';
+import { keepTimes, keepTogether } from '@/domain/keep-together';
 import { LESSON_OPEN_AFTER_MS, LESSON_OPEN_BEFORE_MS } from '@/domain/lesson-status';
 import { countdownParts, dayOffset, pickFollowingLesson, pickNextDeadline, pickNextLesson } from '@/domain/schedule-view';
 import { format, plural, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
-import { Button, Card, CardPressArea, Divider, ProgressBar, Text } from '@/ui';
+import { Button, Card, CardPressArea, Divider, ProgressBar, Text, useInsideSurface } from '@/ui';
 
 import type { DeadlineItem } from './deadline-model';
-import { lessonEnd, teachersLine } from './schedule-model';
+import { capitalized, lessonEnd, teachersLine, topicsBeyondTitle } from './schedule-model';
 
 export type ScheduleNextUpProps = {
   /** The student's own lessons (enrolled or assigned). */
@@ -31,15 +32,19 @@ export type ScheduleNextUpProps = {
 
 /**
  * The next lesson and, in «Расписание», the nearest homework deadline (site `components/schedule-next-up.tsx`,
- * after Preply / italki). The lesson card is its title, when it is and its topics; on the right a countdown,
- * replaced by «Перейти к занятию» when the lesson opens (5 minutes before the start, through the 20 minutes
- * after the end). The whole card opens the «Занятие» tab. Leaders and the phase note are in the card's
+ * after Preply / italki). The lesson card is its title on the full width, when it is — with the countdown in the same
+ * line, as the card of the deadline under it says «до 16 декабря · сегодня» — and its topics, unless the title names
+ * them. The countdown gives way to «Перейти к занятию» when the lesson opens (5 minutes before the start, through the
+ * 20 minutes after the end). The whole card opens the «Занятие» tab. Leaders and the phase note are in the card's
  * accessible name (design §1a: one fact per line).
  */
 export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], now, onEnterLesson, onOpenHomework }: ScheduleNextUpProps) {
   const styles = useStyles();
   const { dict, locale, zone } = useI18n();
   const t = dict.schedule.nextUp;
+  // Inside a tablet panel the card is a soft panel and pads like one (`Card`): both cards keep one left edge.
+  const nested = useInsideSurface();
+  const pad = nested ? styles.padNested : styles.pad;
 
   const next = pickNextLesson(lessons, now);
   const deadline = variant === 'full' ? pickNextDeadline(deadlines, now) : null;
@@ -56,7 +61,7 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], now,
       ? format(t.whenToday, { time: range })
       : offset === 1
         ? format(t.whenTomorrow, { time: range })
-        : format(t.whenDate, { date: formatInZone(start, 'weekdayDayMonth', locale, zone) ?? '', time: range });
+        : capitalized(format(t.whenDate, { date: formatInZone(start, 'weekdayDayMonth', locale, zone) ?? '', time: range }));
   };
 
   const lessonCard = (() => {
@@ -101,10 +106,9 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], now,
             ? format(t.noteOvertime, { time: time(new Date(end.getTime() + LESSON_OPEN_AFTER_MS)) })
             : null;
     const leaders = teachersLine(lesson, { ...dict.schedule.card, noTeacher: '' }) || null;
+    const topicTitles = topicsBeyondTitle(lesson.title, lesson.topicTitles);
     const topics =
-      lesson.topicTitles.length === 0
-        ? null
-        : format(lesson.topicTitles.length === 1 ? t.topicOne : t.topicsMany, { topics: lesson.topicTitles.join(', ') });
+      topicTitles.length === 0 ? null : format(topicTitles.length === 1 ? t.topicOne : t.topicsMany, { topics: topicTitles.join(', ') });
     const following = variant === 'lesson' ? pickFollowingLesson(lessons, lesson, now) : null;
 
     return (
@@ -112,54 +116,69 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], now,
         <CardPressArea
           onPress={onEnterLesson}
           accessibilityLabel={lesson.title}
-          accessibilityParts={[kicker, when, topics, leaders, note, open ? null : countdown]}
-          style={styles.lessonArea}
+          accessibilityParts={[kicker, when, open ? null : countdown, topics, leaders, note]}
+          style={[styles.lessonArea, nested ? styles.areaNested : null]}
           testID="schedule-next-lesson-card"
         >
-          <View style={styles.lessonText}>
-            {kicker ? (
-              <View style={styles.kickerRow}>
-                <View style={styles.liveDot} />
-                <Text variant="captionStrong" color="greenText" testID="schedule-next-lesson-kicker">
-                  {kicker}
-                </Text>
-              </View>
-            ) : null}
-            <Text variant="cardTitle" numberOfLines={2}>
-              {lesson.title}
-            </Text>
-            <Text variant="small" color="textMuted" testID="schedule-next-lesson-when">
-              {when}
-            </Text>
-            {topics ? (
-              <Text variant="small" color="textMuted" numberOfLines={2} testID="schedule-next-lesson-topics">
-                {topics}
+          {kicker ? (
+            <View style={styles.kickerRow}>
+              <View style={styles.liveDot} />
+              <Text variant="captionStrong" color="greenText" testID="schedule-next-lesson-kicker">
+                {kicker}
               </Text>
-            ) : null}
-          </View>
-          {open ? null : (
-            <Text variant="bodyStrong" tabular style={styles.countdown} testID="schedule-next-countdown">
-              {countdown}
+            </View>
+          ) : null}
+          <Text variant="cardTitle" numberOfLines={3}>
+            {keepTimes(lesson.title)}
+          </Text>
+          <Text variant="small" color="textMuted" testID="schedule-next-lesson-when">
+            {when}
+            {open ? null : (
+              <>
+                {'\u00a0· '}
+                <Text variant="smallStrong" color="textStrong" tabular testID="schedule-next-countdown">
+                  {keepTogether(countdown)}
+                </Text>
+              </>
+            )}
+          </Text>
+          {topics ? (
+            <Text variant="small" color="textMuted" numberOfLines={2} testID="schedule-next-lesson-topics">
+              {topics}
             </Text>
-          )}
+          ) : null}
         </CardPressArea>
         {open ? (
-          <View style={styles.pad}>
+          <View style={pad}>
             <Button label={t.enter} rightIcon="forward" fullWidth onPress={onEnterLesson} testID="schedule-next-enter" />
           </View>
         ) : (
           <Hint>
-            <Text variant="small" color="textMuted" style={styles.pad}>
+            <Text variant="small" color="textMuted" style={pad}>
               {format(t.noteUpcoming, { minutes: LESSON_OPEN_BEFORE_MS / 60_000 })}
             </Text>
           </Hint>
         )}
         {following ? (
           <>
-            <Divider color="rowBorder" style={styles.hairline} />
-            <Text variant="small" color="textMuted" numberOfLines={2} style={styles.following} testID="schedule-next-following">
-              {`${t.followingLabel} ${format(t.following, { title: following.title, when: whenOf(following) })}`}
-            </Text>
+            <Divider color="rowBorder" style={nested ? styles.hairlineNested : styles.hairline} />
+            {/* The lesson after it: its name, then when — two short lines instead of one that breaks inside «18:00–19:00». */}
+            <View
+              accessible
+              accessibilityLabel={`${t.followingLabel} ${format(t.following, { title: following.title, when: whenOf(following) })}`}
+              style={[styles.following, nested ? styles.areaNested : null]}
+              testID="schedule-next-following"
+            >
+              <Text variant="small" color="textMuted" numberOfLines={2}>
+                {`${t.followingLabel} `}
+                <Text variant="smallStrong" color="label">
+                  {keepTimes(following.title)}
+                </Text>
+              </Text>
+              <Text variant="small" color="textMuted">
+                {whenOf(following)}
+              </Text>
+            </View>
           </>
         ) : null}
       </Card>
@@ -222,9 +241,12 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], now,
         <Text variant="small" color="textMuted" style={styles.gapTop}>
           {due}
           {leftLabel ? (
-            <Text variant="smallStrong" color={urgent ? 'yellowText' : 'textStrong'} testID="schedule-next-deadline-left">
-              {` · ${leftLabel}`}
-            </Text>
+            <>
+              {'\u00a0· '}
+              <Text variant="smallStrong" color={urgent ? 'yellowText' : 'textStrong'} testID="schedule-next-deadline-left">
+                {keepTogether(leftLabel)}
+              </Text>
+            </>
           ) : null}
         </Text>
         <ProgressBar value={percent} accessibilityLabel={progress} style={styles.bar} />
@@ -245,14 +267,15 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], now,
 
 const useStyles = makeStyles((t) => ({
   stack: { gap: t.space.block },
-  lessonArea: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.md, padding: t.space.card },
-  lessonText: { flex: 1, minWidth: 0, gap: t.space.xxs },
+  lessonArea: { gap: t.space.xxs, padding: t.space.card },
+  areaNested: { padding: t.space.lg },
   kickerRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
   liveDot: { width: t.space.xs, height: t.space.xs, borderRadius: t.radii.full, backgroundColor: t.colors.accentSolid },
-  countdown: { flexShrink: 0 },
   pad: { paddingHorizontal: t.space.card, paddingBottom: t.space.card },
+  padNested: { paddingHorizontal: t.space.lg, paddingBottom: t.space.lg },
   hairline: { marginHorizontal: t.space.card },
-  following: { paddingHorizontal: t.space.card, paddingTop: t.space.md, paddingBottom: t.space.card },
+  hairlineNested: { marginHorizontal: t.space.lg },
+  following: { gap: t.space.xxs, padding: t.space.card },
   gapTop: { marginTop: t.space.xxs },
   bar: { marginTop: t.space.md },
 }));

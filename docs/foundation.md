@@ -16,7 +16,7 @@ shared layers. The video call of a lesson is the largest part of it; the word fo
 ### API: 12 members, 134 methods
 
 - `ApiClient` = `shell` (11) · `studentStudy` (10) · `studentWork` (11) · `teacherStudents` (23) · `accounts` (4) · `planner`
-  (30, ★ `getPlatformSchedule` — D only; `getSchedule` becomes T only with it, R26) · `calls` (3) · `stats` (3: `getPlatformStatistics`
+  (30, ★ `getPlatformSchedule` — D only; `getSchedule` is T only, R26) · `calls` (3) · `stats` (3: `getPlatformStatistics`
   rewritten, ★ `listStatisticsStudents`, ★ `exportTeacherHours`) · `content` (19) · `developer` (7) · `board` (9, ★ `submitRegion`,
   ★ `downloadPdf`) · ★ `lessonCalls` (4: `getCall`, `issueCallToken`, `moderateCall`, `reportCallFailure`; `LessonCallsApi`, types in
   `src/api/types/lesson-calls.ts`). `API_METHOD_COUNT = 134`.
@@ -53,6 +53,11 @@ names of several clash with the barrel):
 | `dashboard-refresh` | `planRefresh`, `reconnectRefreshDelay`, `reconnectDelay` |
 | `session-lifetime` | 30 days from the last visit |
 | `ai-personal-limits`, `reference-answer-leak`, `retry-until-done` | personal daily shares, the filter of reference answers, repeats until done |
+| `lesson-class-overview`, `lesson-live-panel` | the class rows, their one signal and the clock of the lesson board |
+| `whiteboard-region`, `whiteboard-budget`, `whiteboard-sync` | the frame of «Сдать» and its scale, the volume budget of a board, the pauses of its outbox |
+| `teacher-hours`, `teacher-hours-export`, `topic-progress`, `xlsx` | statistics: hours and what is not credited, the Excel file (really built, no library), levels of a topic |
+| `photo-retention` | the question before a shorter photo term deletes solutions |
+| `keep-together` [MOBILE] | where a caption may break: `keepTimes`, `keepTogether`, `keepNames`, `keepDashes` (non-breaking spaces) |
 
 Changed rules every caller meets: `progress-policy` returns a cleared lesson result to the colour from **before** the lesson
 (`statusBeforeLesson`, R16); `stable-list` keeps a seen row that the answer no longer holds (`keepSeenRows`);
@@ -104,23 +109,35 @@ Changed rules every caller meets: `progress-policy` returns a cleared lesson res
   stands behind it is one line of the composition root, `AppRuntime.createCallEngine({ lessonId, role })` in
   `src/providers/services.ts`: the demo engine now (the own camera is real, the others are scripted by the mock), LiveKit together
   with the server (it needs native WebRTC, so not in Expo Go). Screens never import an engine.
+- **What an engine is made of** — `base-engine.ts` (`BaseCallEngine`: the pass, joining, the rejoin loop, taking the call over, notices,
+  the end; ported from the site, no React Native) over a `CallRoom` that only moves pictures; `demo/` is such a room:
+  `DemoCallEngine` over the mock's script (`src/mock/rules/lesson-call-script.ts`), `OwnCamera` (`expo-camera`), `PosterSource` (the
+  others are photos of `assets/mock-files/call-*.jpg`; `node scripts/build-mock-files.mjs --only call`). LiveKit replaces `demo/`, not the
+  base. `createCallDeviceStore(storage)` keeps the switches and the tag of this device between calls.
 - **`<LessonCallProvider>`** (`src/providers/call-provider.tsx`, mounted in `src/app/_layout.tsx` around the navigator, R4) and
   `useLessonCall()` → `{ call, live, resumable, open(lesson, options?), close, forget, setStage(lessonId | null), stageLessonId }`. One
   call at a time; its rules are pure (`src/services/call/call-session.ts`): `open` of the same lesson goes on with its call, a
   sign-out ends it, the camera leaves with the background and comes back after the lock, a call the app was closed in can be resumed
   for 20 minutes (`shbz-call`).
 - **`<CallHost />`** (`@/screens/lesson-call`) after `</DockHost>` in the root layout: the only place the picture is drawn — full
-  window while the call page has the stage (`setStage`), a floating window otherwise. No screen has a slot for the call (R1).
+  window while the call page has the stage (`setStage`), a floating window otherwise, a capsule when collapsed. No screen has a slot
+  for the call (R1). One view of the own camera lives through all three, so it does not blink.
+- **A value read from an engine or a store must be a snapshot.** The React Compiler memoises by reference: a component that reads a mutable
+  field (a `Map`, an array) of an object it got as a prop is not drawn again when the field changes. `useSyncExternalStore` returns
+  an immutable snapshot, and the screen draws the snapshot, never the engine or the board engine itself.
 - **`useLessonHeaderActions({ board, call, trailing?, size?, testID? })`** (`@/components/lesson-call-button`) → the `aside` of a lesson's
   header, «Доска» · «Видеозвонок» (· a third action, on a tablet only), or `null`. The student's «Занятие» and the lesson board both
-  use it.
+  use it. While «Вернуться в звонок» stands in that row (`rejoinShownOf`), the floating chip that offers the same is not shown.
 - **The camera loan** — `@/services/camera`: the running call registers itself (`registerCameraHolder`), a solution photo borrows the
   camera (`withBorrowedCamera(run)` around the system camera; it goes back 150 ms after). A phone has one camera.
-- **Room for the window** — `setFloatingInset(height)` (`@/ui`): `Screen` adds it under its content by itself;
-  `useFloatingInset()` for a layout that pads on its own. Where the dock is: `useDockFrame()` → `{ shown, inset }` (`@/navigation`;
+- **Room for the window** — `setFloatingInset(height)` (`@/ui`): `Screen` adds it under its scrolled content by itself. A pinned footer is
+  not lifted (a phone would have no page left) and tablet panels do not shrink: the window lies over them and is dragged away.
+  `useFloatingInset()` for a list that pads on its own (`useListPageStyle` does). Where the dock is: `useDockFrame()` → `{ shown, inset }` (`@/navigation`;
   `inset` is meaningful only while `shown`).
 - `expo-camera` is the one new dependency (in Expo Go); one camera text in `app.json` and `locales/{ru,en}.json`, no microphone
   permission (`tests/app-config-camera.test.ts`). Strings: `dict.call` (site), `m.lessonCall` (mobile).
+- Every state on demand: «Демо-данные» → «Video call» (12 people, a drop, muted or removed by the leader, a screen, a refused or lost
+  entry, a camera that is denied or missing) and «Server monitor» → the video server.
 
 ### Navigation additions
 
@@ -140,12 +157,22 @@ Changed rules every caller meets: `progress-policy` returns a cleared lesson res
 ### Shared UI, components and services
 
 - **«⋯»** — `<MoreButton name | label busy? onPress />` + `<ActionSheet>` (`@/components/action-sheet`): `SheetAction.reason?` (a
-  disabled row says why, does not close the sheet), a hairline before the first `danger` row. `IconButton loading`.
+  disabled row says why, does not close the sheet), a hairline before the first `danger` row. `IconButton loading`. A sheet that
+  shows more than actions ends with the same rows: `<SheetActionRow>`, `<SheetActionSeparator>`.
+- **A page that is one long list** — `LIST_PAGE`, `<ListPageHeader>`, `useListPageStyle()` (`@/components/list-page`): the header scrolls
+  away with the rows and the rows run under the dock (`Screen scroll={false}` alone ends them in a straight cut above it).
+- **A list in portions** — `useListPage(query, question)` and `<ListFooter shown total nextShow loading failure? onMore />`
+  (`src/screens/teacher/students`, by path): the answer that is on the screen stays while the next portion is read, «Показано 30 из 120»,
+  «Показать ещё». `DebouncedSearch` (`@/components/list-toolbar`) is the search of a list without filters.
+- **`ListToolbar`** stands in two rows on a phone narrower than 375 pt. How many rows match is the number on its button; «Найдено: N»
+  is only spoken.
 - **`<DisclosureRow label expanded onToggle busy? meta? trailing? />`** (`@/components/disclosure-row`) — every fold.
 - **`useSeenRows(freshRows, keyOf, resetKey)`** → `{ rows, put(row), drop(key) }` (`@/components/stable-list`) — a portioned list whose rows
   stay while they are looked at; `put` the row a write returned, `drop` one that is gone. `useStableGroups` stays; `useStableOrder` is gone.
 - **`useDayPanelReveal()`** → `{ scrollRef, dayPanelRef, onDayPanelLayout, reveal }` (`@/components/day-panel-reveal`) with
   `MonthCalendar`'s `dayPanelRef` / `onDayPanelLayout`: a tap on a day scrolls its panel into view (phone only).
+- **`<ScheduleDayHead dayKey relative testID />`**, `useScheduleDayNames` (`@/components/schedule-day-head`) — «Сегодня» / «16 декабря, среда» over
+  the lessons of the picked day, the same for every role.
 - **`refreshFailureOf(query)`** → `{ error } | null` (`@/components/load-failure`, R36) — every notice «не удалось обновить» over shown data
   reads it instead of `query.isError`: no connection and a `503` are silent and repeated in the background after 3, 6, 12, 30 s
   (`refreshQueries` and, for reads a screen starts itself, `retryBackgroundFailures`).
@@ -155,11 +182,17 @@ Changed rules every caller meets: `progress-policy` returns a cleared lesson res
 - **Number picker** — `LessonNumberPicker remaining?` (how many may still be picked: at 0 the unpicked cards are locked),
   `<TopicConditionsNotice onRetry retrying? />`.
 - **Handouts** — `HandoutRequest` carries `kind`, `date`, `title`, `studentNames` (the file is named after them);
-  `HandoutFailure.canRetry` (`503 pdfBusy`: «Повторить», never the HTML version).
+  `HandoutFailure.canRetry` (`503 pdfBusy`: «Повторить», never the HTML version); `useHandout(onOpenViewer?)` is told when the viewer
+  really opens.
+- **The picture of «Сдать»** — `renderBoardRegion` (`src/services/board-region`, a device hook of the mock): Skia on a phone, canvas on the
+  web; jest replaces it (`native-tests/support/setup-env.ts`), because Skia is an ES module.
 - **Photos** — `PickResult.unreadable?` (names of photos the device could not open; the others go on), `PhotoGridItem.failed`.
 - **Files** — `downloadedFileUri(file)` (`@/services/files`): the local URI of a `DownloadedFile` for `shareFile` (an Excel file, a journal);
   `cacheFileName` transliterates Russian names.
-- **UI kit** — `BottomSheet scrimGuardMs?` (`Dialog` passes 400: the second tap of a double tap does not close it), `ErrorState note?`.
+- **UI kit** — `BottomSheet scrimGuardMs?` (`Dialog` passes 400: the second tap of a double tap does not close it), `ErrorState note?`,
+  `SelectOption.shortLabel?` (what the closed field of a phone shows of a long option). A `Card` on a sheet has the card's colour, not the
+  soft fill: that one is the glass's own and had no edge there. `ListRow right` stands on the middle of its row, a chip too. The round
+  buttons of a header stand at one place on every phone screen, whatever the number of lines of its title.
 - **Realtime** — `useRealtimeBridge(role, userId)`: `createRefreshScheduler` decides when (`planRefresh`), `invalidation.ts` what; no plan →
   the keys are only marked stale and read on focus.
 - **Words of a failure** — `network` → `dict.connection.offlineAny`, `internalError` → `dict.connection.serverFailed` for every role;
@@ -169,11 +202,8 @@ Changed rules every caller meets: `progress-policy` returns a cleared lesson res
 - **Visual check** — `npm run test:visual` (`tests/visual/README.md`): a new screen or state is one line of `tests/visual/screens.mjs`;
   `--update` is run once, after the last area, by the one who has looked at the report (R44).
 
-### Until the areas are done
-
-A method not written yet rejects `501 notImplemented`, a screen not built yet is a `<SyncPlaceholderScreen>`, a DTO field without its rule
-has a neutral value; each carries `// SYNC-TODO(<area>)` with the section of the spec that describes it. `grep -rn "SYNC-TODO(" src tests
-native-tests` is the list of what is left; at the end of the sync it is empty.
+All areas of this sync are built: no `SYNC-TODO`, no `notImplemented` call and no `<SyncPlaceholderScreen>` is left (the placeholder and
+the `501` are kept for the next sync). What waits for the server: LiveKit in place of `demo/`, and `HttpApiClient`.
 
 ## December sync (94)
 

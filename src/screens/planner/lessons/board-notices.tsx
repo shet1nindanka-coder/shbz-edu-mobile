@@ -4,6 +4,7 @@ import { errorText } from '@/api';
 import type { LessonBoardModel } from '@/api/types';
 import { HandoutNotice } from '@/components/lessons';
 import type { Handout } from '@/components/lessons';
+import { refreshFailureOf } from '@/components/load-failure';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
@@ -13,37 +14,27 @@ import { needsSchedule } from './board-logic';
 import { ScheduleBanner } from './schedule-banner';
 import type { LessonBoardController } from './use-lesson-board';
 
-export type BoardNoticesProps = {
-  lesson: LessonBoardModel;
+export type BoardAnswersProps = {
   controller: LessonBoardController;
   handout: Handout;
 };
 
 /**
- * What the lesson board says above the class (docs/spec/05-teacher-lessons-plans.md §1.3 banners), in the
- * site's order: a failed refresh, "the lesson has no time", AI unavailable, the answer to the last action
- * with the cool-down line, a handout that did not open — then the generation counter («1/3» next to a
- * spinner). Each line appears only while it has something to say, so a quiet board starts with its class.
+ * The answers to what the teacher has just done, at the very top of the lesson board (95-sync-lessons §2.3.4): a refresh
+ * that failed, the answer to the last action with the cool-down line, a handout that did not open. They are short-lived
+ * and the screen scrolls up to them; what stands for longer is under the join requests (`BoardStanding`).
  */
-export function BoardNotices({ lesson, controller, handout }: BoardNoticesProps) {
-  const styles = useStyles();
-  const theme = useTheme();
-  const { dict, m } = useI18n();
+export function BoardAnswers({ controller, handout }: BoardAnswersProps) {
+  const { m } = useI18n();
   const { waits, notice, board } = controller;
   // Result marks have their own line next to the result buttons (item-result-bar.tsx).
   const waitSeconds = Math.max(waits.plan.seconds, waits.items.seconds, waits.lesson.seconds);
+  // No connection and a busy server over a shown board are silent: the read is repeated by itself (96 R36).
+  const stale = refreshFailureOf(board);
 
   return (
     <>
-      {/* Cached data stays on screen when a refresh fails (offline): say so instead of replacing it. */}
-      {board.isError ? <Notice tone="error" text={errorText(board.error, m.common.errors.generic)} testID="lesson-refresh-error" /> : null}
-
-      {needsSchedule(lesson) ? (
-        <ScheduleBanner pending={controller.schedule.isPending} disabled={waits.lesson.waiting} onSchedule={(iso) => controller.schedule.mutate(iso)} />
-      ) : null}
-
-      {/* The short site wording; what to do instead («добавляйте номера…») is the board itself. */}
-      {!lesson.aiAvailable ? <Notice tone="warning" text={dict.planner.lessonCompose.aiUnavailable} testID="lesson-ai-unavailable" /> : null}
+      {stale ? <Notice tone="error" text={errorText(stale.error, m.common.errors.generic)} testID="lesson-refresh-error" /> : null}
 
       {notice ? (
         <Notice tone={notice.tone} text={notice.text} onDismiss={controller.dismissNotice} dismissLabel={m.common.actions.close} testID="lesson-notice" />
@@ -52,8 +43,36 @@ export function BoardNotices({ lesson, controller, handout }: BoardNoticesProps)
       <RetryWaitLine seconds={waitSeconds} testID="lesson-wait" />
 
       <HandoutNotice handout={handout} testID="lesson-handout-error" />
+    </>
+  );
+}
 
-      {controller.pendingCount > 0 ? (
+export type BoardStandingProps = {
+  lesson: LessonBoardModel;
+  controller: LessonBoardController;
+};
+
+/**
+ * What is true of the lesson for as long as it is: «no time yet» with the field that sets it, the AI pick switched off,
+ * the generation counter («1/3» next to a spinner). Under the requests of late students, which are always the first
+ * block of a running lesson. Each line appears only while it has something to say, so a quiet board starts with its class.
+ */
+export function BoardStanding({ lesson, controller }: BoardStandingProps) {
+  const styles = useStyles();
+  const theme = useTheme();
+  const { dict, m } = useI18n();
+
+  return (
+    <>
+      {needsSchedule(lesson) ? (
+        <ScheduleBanner pending={controller.schedule.isPending} disabled={controller.waits.lesson.waiting} onSchedule={(iso) => controller.schedule.mutate(iso)} />
+      ) : null}
+
+      {/* The short site wording; what to do instead («добавляйте номера…») is the board itself. */}
+      {!lesson.aiAvailable ? <Notice tone="warning" text={dict.planner.lessonCompose.aiUnavailable} testID="lesson-ai-unavailable" /> : null}
+
+      {/* One student: his card spins by itself, «0/1» above it would say the same. */}
+      {controller.pendingCount > 0 && lesson.participants.length > 1 ? (
         <View
           accessible
           accessibilityRole="progressbar"

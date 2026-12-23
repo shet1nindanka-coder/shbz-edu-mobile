@@ -10,28 +10,29 @@ import { PressableScale } from './internal/pressable-scale';
 export type CardVariant = 'card' | 'surface' | 'soft' | 'panel' | 'outline';
 
 /**
- * How deep the current subtree sits: 0 = on the page, 1 = inside a card (or a sheet). The design has two
- * floors only — page → card → soft panel — so a `Card` decides its look from the depth, not from where
- * the screen author thought it would be used.
+ * What the current subtree sits on. The design has two floors only — page → card → panel — so a `Card` decides its
+ * look from this, not from where the screen author thought it would be used.
  */
-const SurfaceDepthContext = createContext(0);
+type Surface = 'page' | 'card' | 'sheet';
+const SurfaceContext = createContext<Surface>('page');
 
 /** True inside a card or a sheet: the next surface must be a soft panel. */
 export function useInsideSurface(): boolean {
-  return use(SurfaceDepthContext) > 0;
+  return use(SurfaceContext) !== 'page';
 }
 
-/** Marks its subtree as sitting on a card-coloured surface (a bottom sheet, a dialog). */
+/** Marks its subtree as sitting on the glass of a bottom sheet (a dialog, a menu). */
 export function SurfaceScope({ children }: { children: ReactNode }) {
-  return <SurfaceDepthContext value={1}>{children}</SurfaceDepthContext>;
+  return <SurfaceContext value="sheet">{children}</SurfaceContext>;
 }
 
 export type CardProps = {
   /**
    * Kept for the callers; the look follows the nesting, not the variant:
    * - on the page every variant is THE card — white, no border, soft shadow, radius 24;
-   * - inside a card or a sheet every variant is a soft panel — soft fill, radius 16, no shadow.
-   * Two floors only: page → card → soft panel. Never nest a third level.
+   * - inside a card every variant is a soft panel — soft fill, radius 16, no shadow;
+   * - on a sheet the panel has the card's colour: the soft fill is the glass's own and had no edge there.
+   * Two floors only: page → card → panel. Never nest a third level.
    */
   variant?: CardVariant;
   /** Inner padding: `true` = 16 (24 for a card on a tablet), a number, or `false` for none. Default `true`. */
@@ -78,10 +79,12 @@ export function Card({
 }: CardProps) {
   const theme = useTheme();
   const styles = useStyles();
-  const nested = use(SurfaceDepthContext) > 0;
+  const surface = use(SurfaceContext);
+  const nested = surface !== 'page';
   const padding = padded === true ? (nested ? theme.space.lg : theme.space.card) : padded || 0;
   const composed: StyleProp<ViewStyle> = [
     nested ? styles.panel : styles.card,
+    surface === 'sheet' ? styles.panelOnSheet : null,
     nested ? null : theme.shadows.card,
     dashed ? styles.dashed : null,
     // No `padding: 0`: on web a shorthand written here would beat the `paddingVertical` of the caller's style.
@@ -105,14 +108,14 @@ export function Card({
         testID={testID}
         style={[composed, disabled ? styles.disabled : null]}
       >
-        <SurfaceDepthContext value={1}>{children}</SurfaceDepthContext>
+        <SurfaceContext value="card">{children}</SurfaceContext>
         {ring}
       </PressableScale>
     );
   }
   return (
     <View accessibilityLabel={label} testID={testID} style={composed}>
-      <SurfaceDepthContext value={1}>{children}</SurfaceDepthContext>
+      <SurfaceContext value="card">{children}</SurfaceContext>
       {ring}
     </View>
   );
@@ -197,6 +200,7 @@ const useStyles = makeStyles((t) => ({
     borderColor: 'transparent',
     backgroundColor: t.colors.softBg,
   },
+  panelOnSheet: { backgroundColor: t.colors.cardBg, borderColor: t.colors.cardBorder },
   // An invitation / empty slot: dashed outline (`.note`, `.drop`).
   dashed: { borderStyle: 'dashed', borderWidth: t.borders.interactive, borderColor: t.colors.line2 },
   ring: {

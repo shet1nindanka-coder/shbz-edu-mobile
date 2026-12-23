@@ -251,7 +251,7 @@ export function CreateStudentSheet({ visible, onClose, onCreated, onClosed }: Cr
           />
           <View style={styles.passwordFoot}>
             <View style={styles.feedback}>
-              <PasswordFeedback password={password} okText={t.passwordOk} testID="create-student-password-feedback" />
+              <PasswordFeedback password={password} owner={{ name: fullName, login }} okText={t.passwordOk} testID="create-student-password-feedback" />
             </View>
             <TextButton
               label={t.anotherPassword}

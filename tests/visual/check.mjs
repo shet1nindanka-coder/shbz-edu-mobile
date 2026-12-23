@@ -90,13 +90,28 @@ async function visit(account, device) {
       { timeout: 20000, polling: 220 },
     );
   };
-  await page.goto(base);
-  await settled();
-  if (device.locale === 'en') await page.getByText('EN', { exact: true }).first().click();
-  await page.fill('[data-testid="login-input"]', account.login);
-  await page.fill('[data-testid="password-input"]', account.password);
-  await page.click('[data-testid="login-submit"]');
-  await page.waitForSelector('[data-testid="dock"]', { timeout: 20000 });
+  const signIn = async () => {
+    await page.goto(base);
+    await settled();
+    // The first try may have got in after its time was over.
+    if ((await page.locator('[data-testid="dock"]').count()) > 0) return;
+    if (device.locale === 'en') await page.getByText('EN', { exact: true }).first().click();
+    await page.fill('[data-testid="login-input"]', account.login);
+    await page.fill('[data-testid="password-input"]', account.password);
+    await page.click('[data-testid="login-submit"]');
+    await page.waitForSelector('[data-testid="dock"]', { timeout: 20000 });
+  };
+  try {
+    // A busy machine is slow once: the second try gets in, and one account that does not never stops the others.
+    await signIn().catch(signIn);
+  } catch (error) {
+    for (const [name, path] of screens) {
+      const problems = [{ kind: 'not-opened', text: `sign-in as ${account.login}: ${String(error).split('\n')[0]}` }];
+      results.push({ id: `${name}.${device.name}`, name, device: device.name, path, problems, cuts: [], texts: [], shots: [], compare: false });
+    }
+    await context.close();
+    return;
+  }
 
   for (const [name, path, { still = true } = {}] of screens) {
     const id = `${name}.${device.name}`;
@@ -185,7 +200,12 @@ for (const { name: device } of DEVICES) {
   if (update) {
     // A partial run renews only its own screens.
     const next = only ? { ...known } : {};
-    for (const { name, cuts, texts, compare } of seen) next[name] = { cuts, ...(compare ? { texts } : {}) };
+    for (const { name, cuts, texts, compare, problems } of seen) {
+      // A screen that has not opened keeps what was accepted.
+      if (problems.some(({ kind }) => kind === 'not-opened')) {
+        if (known[name]) next[name] = known[name];
+      } else next[name] = { cuts, ...(compare ? { texts } : {}) };
+    }
     // One text per line: a change of the layout reads as a change of lines in git.
     const lines = Object.entries(next).sort(([a], [b]) => a.localeCompare(b)).map(
       ([name, { cuts, texts }]) => `  ${JSON.stringify(name)}: {\n    "cuts": ${JSON.stringify(cuts)}${texts ? `,\n    "texts": [\n${texts.map((entry) => `      ${JSON.stringify(entry)}`).join(',\n')}\n    ]` : ''}\n  }`,

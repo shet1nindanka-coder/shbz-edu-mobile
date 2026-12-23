@@ -2,7 +2,7 @@ import { hasErrorCode, useApi } from '@/api';
 import { useI18n } from '@/i18n';
 import { PasswordResetSheet } from '@/screens/teacher/students';
 
-export type ResetTeacherTarget = { id: string; name: string };
+export type ResetTeacherTarget = { id: string; name: string; login?: string };
 
 export type ResetTeacherPasswordSheetProps = {
   /** The teacher whose password is replaced; `null` closes the sheet. */

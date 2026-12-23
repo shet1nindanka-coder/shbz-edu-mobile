@@ -11,15 +11,18 @@ import type { ScheduleLessonDto } from "../src/api/types";
 import { fixedOffsetZone } from "../src/domain/time-zone";
 import { getDictionary } from "../src/i18n/get-dictionary";
 import { GALLERY_COLLAPSED_LIMIT, collapseGallery } from "../src/screens/student/work/logic";
+import { keepTogether } from "../src/domain/keep-together";
 import {
   bucketByDay,
   buildScheduleWeeks,
   fewSeatsLeft,
   isGreenBadge,
+  joinFacts,
   lessonActions,
   lessonBadge,
   lessonEnd,
   lessonMeta,
+  lessonRowFacts,
   monthOf,
   monthOfDayKey,
   nearestEventDay,
@@ -28,6 +31,7 @@ import {
   shiftScheduleMonth,
   splitStudentSchedule,
   teachersLine,
+  topicsBeyondTitle,
 } from "../src/screens/student/study/schedule-model";
 
 const ru = getDictionary("ru");
@@ -119,7 +123,8 @@ describe("a lesson row", () => {
     assert.equal(rowBadge(lesson({ id: "c", enrolled: true, signup: "enrolled" })), null);
     assert.equal(rowBadge(lesson({ id: "d", enrolled: true, isOpen: false, signup: null })), null);
     assert.equal(rowBadge(lesson({ id: "a", status: "ACTIVE", enrolled: true, signup: "locked" })), "statusActive");
-    assert.equal(rowBadge(lesson({ id: "b", status: "FINISHED", enrolled: true, signup: "closed" })), "statusFinished");
+    // «Прошло» is the muted row itself.
+    assert.equal(rowBadge(lesson({ id: "b", status: "FINISHED", enrolled: true, signup: "closed" })), null);
     assert.equal(rowBadge(lesson({ id: "e", signup: "full" })), "fullBadge");
     assert.equal(rowBadge({ status: "PLANNED", enrolled: false, isOpen: true, signup: "requested" }), "requestedBadge");
     assert.equal(rowBadge(lesson({ id: "f", signup: "available" })), null);
@@ -141,15 +146,53 @@ describe("a lesson row", () => {
     assert.equal(teachersLine(lesson({ id: "d", teacherNames: [], hasTeacher: true }), card), null);
   });
 
+  // The spaces that hold a fact together are not the ones a sentence is typed with.
+  const plain = (text: string) => text.replaceAll("\u00a0", " ");
+
   it("shows the seats of an open lesson, and «Осталось мест» when three or fewer are left for a student not in yet", () => {
-    assert.equal(lessonMeta(lesson({ id: "a" }), card), "Ведёт Анна Смирнова · Занято 4 из 10");
-    assert.equal(lessonMeta(lesson({ id: "b", capacity: null, taken: 7 }), card), "Ведёт Анна Смирнова · Записано: 7");
-    assert.equal(lessonMeta(lesson({ id: "c", taken: 8 }), card), "Ведёт Анна Смирнова · Осталось мест: 2");
-    assert.equal(lessonMeta(lesson({ id: "d", taken: 8, enrolled: true }), card), "Ведёт Анна Смирнова · Занято 8 из 10");
+    assert.equal(plain(lessonMeta(lesson({ id: "a" }), card)), "Ведёт Анна Смирнова · Занято 4 из 10");
+    assert.equal(plain(lessonMeta(lesson({ id: "b", capacity: null, taken: 7 }), card)), "Ведёт Анна Смирнова · Записано: 7");
+    assert.equal(plain(lessonMeta(lesson({ id: "c", taken: 8 }), card)), "Ведёт Анна Смирнова · Осталось мест: 2");
+    assert.equal(plain(lessonMeta(lesson({ id: "d", taken: 8, enrolled: true }), card)), "Ведёт Анна Смирнова · Занято 8 из 10");
     assert.equal(lessonMeta(lesson({ id: "e", isOpen: false }), card), "Ведёт Анна Смирнова");
     assert.equal(fewSeatsLeft(lesson({ id: "f", taken: 10 })), null);
     assert.equal(fewSeatsLeft(lesson({ id: "g", taken: 7 })), 3);
     assert.equal(fewSeatsLeft(lesson({ id: "h", taken: 6 })), null);
+  });
+
+  it("a lesson that is over offers no seats: «Занято», not «Осталось мест»", () => {
+    const over = lesson({ id: "a", taken: 8, status: "FINISHED", signup: "closed" });
+    assert.equal(fewSeatsLeft(over), null);
+    assert.equal(plain(lessonMeta(over, card)), "Ведёт Анна Смирнова · Занято 8 из 10");
+  });
+
+  it("a row says every fact once: the state in words, the seats as a figure unless the words say them", () => {
+    const facts = (patch: Partial<ScheduleLessonDto>) => {
+      const { lead, caption, seats } = lessonRowFacts(lesson({ id: "x", ...patch }), card);
+      return [lead?.text ?? null, plain(caption), seats ? `${seats.taken}/${seats.capacity}` : null];
+    };
+    const who = "Ведёт Анна Смирнова";
+    assert.deepEqual(facts({}), [null, who, "4/10"]);
+    assert.deepEqual(facts({ status: "ACTIVE", signup: "request" }), ["Идёт сейчас", who, "4/10"]);
+    assert.deepEqual(facts({ taken: 10, signup: "full" }), ["Мест нет", who, null]);
+    assert.deepEqual(facts({ taken: 8 }), ["Осталось мест: 2", who, null]);
+    // One who is in already, or came too late, needs no call to hurry.
+    assert.deepEqual(facts({ taken: 8, enrolled: true, signup: "enrolled" }), [null, who, "8/10"]);
+    assert.deepEqual(facts({ taken: 8, status: "FINISHED", signup: "closed" }), [null, who, "8/10"]);
+    assert.deepEqual(facts({ capacity: null, taken: 2, teacherNames: [], hasTeacher: false }), [null, "Ведущий пока не назначен · Записано: 2", null]);
+    assert.deepEqual(facts({ isOpen: false, enrolled: true, signup: null }), [null, who, null]);
+    assert.equal(lessonRowFacts(lesson({ id: "y", status: "ACTIVE" }), card).lead?.green, true);
+  });
+
+  it("a caption breaks between its facts, not inside them", () => {
+    assert.equal(joinFacts(["Ведёт Анна", null, keepTogether("Занято 4 из 10")]), "Ведёт Анна\u00a0· Занято\u00a04\u00a0из\u00a010");
+  });
+
+  it("names the topics only when the title does not", () => {
+    assert.deepEqual(topicsBeyondTitle("Индивидуальное · Квадратные функции", ["Квадратные функции"]), []);
+    assert.deepEqual(topicsBeyondTitle("Математика, суббота 18:00", ["Логарифмы"]), ["Логарифмы"]);
+    assert.deepEqual(topicsBeyondTitle("Индивидуальное · Логарифмы", ["Логарифмы", "Производная"]), ["Логарифмы", "Производная"]);
+    assert.deepEqual(topicsBeyondTitle("Математика", []), []);
   });
 
   it("ends by the schedule", () => {

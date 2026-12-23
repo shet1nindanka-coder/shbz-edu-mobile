@@ -10,6 +10,8 @@ export type StudentRowProps = {
   student: AccountStudentRow;
   /** The clock of the list: «занимался вчера» counts calendar days of the device zone. */
   now: number;
+  /** Another row of the list bears the same name: the caption is the login. */
+  namesake: boolean;
   /** Hairline under the row; off on the last row of the card. */
   divider: boolean;
   /** Tap on the row: the student's card. */
@@ -22,10 +24,11 @@ export type StudentRowProps = {
  * A student of the accounts list (93-sync-developer C4, 94 R5; the teacher's students row pattern): the
  * avatar, the name, ONE muted caption — the first part of the shared details line («занятие сегодня в 17:00»,
  * else the homework, the unsolved count, the activity; device zone) — and on the right the star of the
- * developer's favorites. The whole row opens the student's card (login, password reset and deletion live in
+ * developer's favorites. For one of two full namesakes the caption is the login: nothing else tells them apart
+ * (docs/design/glass-over-paper.md §1a). The whole row opens the student's card (login, password reset and deletion live in
  * its «⋯»); the star toggles at once. A screen reader hears the login and the whole line.
  */
-export function StudentRow({ student, now, divider, onPress, onToggleFavorite }: StudentRowProps) {
+export function StudentRow({ student, now, namesake, divider, onPress, onToggleFavorite }: StudentRowProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, locale, zone } = useI18n();
@@ -39,7 +42,7 @@ export function StudentRow({ student, now, divider, onPress, onToggleFavorite }:
       <ListRow
         left={<Avatar name={student.name} tone="neutral" />}
         title={student.name}
-        subtitle={parts[0]}
+        subtitle={namesake ? student.email : parts[0]}
         right={<View style={styles.starSlot} />}
         divider={divider}
         accessibilityLabel={spoken.filter(Boolean).join('. ')}

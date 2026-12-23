@@ -4,7 +4,7 @@ import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { HomeworkSummaryDto } from '@/api/types';
-import { LoadFailure, isLoadFailed } from '@/components/load-failure';
+import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
 import { serverClockOffset } from '@/domain/server-clock';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, type ScreenParams } from '@/navigation';
@@ -27,8 +27,8 @@ export type StudentHomeworksScreenProps = NonNullable<ScreenParams['student.home
 /**
  * `student.homeworks` (docs/spec/03-student-homework-lesson.md §1 H1; layout: docs/design/
  * glass-over-paper.md §8): every homework issued to the student as rows of one card — a title, the
- * deadline and «37/50» — in the server's "needs attention" order. «Активные» is what is still to do,
- * «Выполненные» what is closed. Number search lives in the header (shell action).
+ * deadline and «37/50». «Активные» is what is still to do, the nearest deadline first and the overdue ones last
+ * (95-sync-student §2.1): a homework moves down by itself when its deadline passes. «Выполненные» is what is closed. Number search lives in the header (shell action).
  *
  * `gone`: an open homework turned out to be cancelled (a notification link, a re-read answering 404) and
  * sent the student here; a dismissible notice says so (93-sync-student §2.5 item 1).
@@ -85,13 +85,21 @@ export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {
   const open = (homework: HomeworkSummaryDto) => navigation.push({ screen: 'student.homework', assignmentId: homework.id });
 
   const hasHomeworks = Boolean(data && data.available && data.assignments.length > 0);
-  const { active, archived } = splitHomeworks(data?.assignments ?? []);
+  const { active, archived } = splitHomeworks(data?.assignments ?? [], nowMs);
   const shown = segment === 'active' ? active : archived;
 
   // Tablet: the homework shown in the right panel — the picked one while it exists, else the first active.
   const [pickedId, setPickedId] = useState<string | null>(null);
   const all = [...active, ...archived];
   const selectedId = (pickedId && all.some((homework) => homework.id === pickedId) ? pickedId : null) ?? all[0]?.id ?? null;
+  // The homework the screen chose itself is kept too: the order follows the clock, and a deadline that passes must not
+  // swap the panel the student is working in.
+  if (theme.tablet && selectedId !== null && pickedId !== selectedId) setPickedId(selectedId);
+  // Cached homework stays on screen when a refresh fails: say so instead of replacing it.
+  const refreshFailure = data ? refreshFailureOf(homeworks) : null;
+  const refreshNotice = refreshFailure ? (
+    <Notice tone="error" text={errorText(refreshFailure.error, m.studentWork.list.refreshFailed)} testID="homeworks-refresh-error" />
+  ) : null;
 
   if (theme.tablet && data && hasHomeworks) {
     const rows = (list: HomeworkSummaryDto[]) =>
@@ -108,9 +116,7 @@ export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {
     return (
       <Screen testID="student-homeworks-screen" header={<ShellAppBar title={screenTitle('student.homeworks', m.shell.tabs)} />} scroll={false} maxWidth="full">
         {goneNotice}
-        {homeworks.isError ? (
-          <Notice tone="error" text={errorText(homeworks.error, m.studentWork.list.refreshFailed)} testID="homeworks-refresh-error" />
-        ) : null}
+        {refreshNotice}
         <Panels>
           <Panel weight={2} padded={false} contentStyle={styles.listPanel} testID="homeworks-list">
             {active.length > 0 ? <SectionCaption style={styles.caption}>{m.studentWork.list.active}</SectionCaption> : null}
@@ -177,10 +183,7 @@ export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {
       refreshing={refreshing}
     >
       {goneNotice}
-      {/* Cached homework stays on screen when a refresh fails (offline): say so instead of replacing it. */}
-      {homeworks.isError && data ? (
-        <Notice tone="error" text={errorText(homeworks.error, m.studentWork.list.refreshFailed)} testID="homeworks-refresh-error" />
-      ) : null}
+      {refreshNotice}
 
       {data ? (
         !data.available ? (
@@ -213,6 +216,6 @@ export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {
 const useStyles = makeStyles((t) => ({
   listPanel: { gap: 0, paddingVertical: t.space.sm },
   caption: { paddingHorizontal: t.space.card, paddingTop: t.space.md, paddingBottom: t.space.xxs },
-  detailHead: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.md },
+  detailHead: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   detailTitle: { flex: 1, minWidth: 0 },
 }));

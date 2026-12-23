@@ -4,22 +4,19 @@
 import { useSyncExternalStore } from 'react';
 import { View } from 'react-native';
 
-import { WHITEBOARD_MAX_PAGES } from '@/domain/whiteboard';
 import { presenceColor, presenceInitials, presenceLabel } from '@/domain/whiteboard-select';
 import { format, useI18n } from '@/i18n';
-import { makeStyles, useTheme } from '@/theme';
+import { makeStyles } from '@/theme';
 import { BottomSheet, Divider, Icon, ListRow, Text, type IconName } from '@/ui';
 
 import { BoardIsland, BoardToolButton } from './board-controls';
 import type { BoardLeaderActions } from './board-islands';
 import type { BoardConnection, BoardLayout, BoardPerson, FollowTarget } from './board-logic';
+import { BoardStatus } from './board-status';
 import type { BoardViewStore } from './board-view';
 
 const useStyles = makeStyles((t) => ({
   body: { gap: t.space.md },
-  head: { gap: t.space.xxs },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
-  dot: { width: t.space.xs, height: t.space.xs, borderRadius: t.radii.full },
   avatar: {
     width: t.sizes.control.xs,
     height: t.sizes.control.xs,
@@ -46,6 +43,7 @@ export type BoardMenuSheetProps = {
   layout: BoardLayout;
   title: string;
   connection: BoardConnection;
+  closed: boolean;
   keptUntil: string | null;
   people: BoardPerson[];
   following: FollowTarget;
@@ -63,11 +61,9 @@ export type BoardMenuSheetProps = {
 
 export function BoardMenuSheet(props: BoardMenuSheetProps) {
   const styles = useStyles();
-  const theme = useTheme();
   const { dict, m } = useI18n();
   const t = dict.whiteboard;
   const { layout, leader } = props;
-  const dotColor = props.connection === 'live' ? theme.status.GREEN.solid : props.connection === 'connecting' ? theme.status.YELLOW.solid : theme.status.RED.solid;
   const icon = (name: IconName) => <Icon name={name} size={20} />;
   const run = (action: () => void) => () => {
     props.onClose();
@@ -77,12 +73,7 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
     <BottomSheet visible={props.visible} onClose={props.onClose} closeLabel={m.common.actions.close} title={layout.phone ? props.title : t.menu} scroll>
       <View style={styles.body}>
         {layout.phone ? (
-          <View style={styles.statusRow}>
-            <View style={[styles.dot, { backgroundColor: dotColor }]} />
-            <Text variant="caption" numberOfLines={1}>
-              {props.keptUntil ? `${t.status[props.connection]} · ${props.keptUntil}` : t.status[props.connection]}
-            </Text>
-          </View>
+          <BoardStatus connection={props.connection} closed={props.closed} keptUntil={props.keptUntil} />
         ) : null}
 
         <View accessibilityLabel={format(t.online, { names: props.people.map((person) => person.name).join(', ') })}>
@@ -117,7 +108,7 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
             <Divider />
             <View>
               <ListRow
-                title={leader.canAdd ? t.actions.addPage : format(t.actions.pagesLimit, { n: WHITEBOARD_MAX_PAGES })}
+                title={leader.canAdd ? t.actions.addPage : format(t.actions.pagesLimit, { n: leader.pageLimit })}
                 left={icon('plus')}
                 disabled={!leader.canAdd || leader.disabled}
                 onPress={run(leader.onAdd)}

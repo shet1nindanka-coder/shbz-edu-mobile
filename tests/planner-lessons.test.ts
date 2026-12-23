@@ -10,12 +10,15 @@ import { fixedOffsetZone } from "@/domain/time-zone";
 import { rowDateTime, rowDay } from "@/screens/planner/shared/row-date";
 import {
   groupLessons,
+  hasOnlyPast,
   hasScheduleAdvanced,
   isUntimedLesson,
   lessonAudience,
   lessonChips,
   lessonDateOf,
+  lessonListQuery,
   lessonTimeCaption,
+  pastPortion,
 } from "@/screens/planner/lessons/lessons-list-logic";
 import { checkedMemberIds } from "@/screens/planner/lessons/new-lesson-logic";
 
@@ -165,4 +168,21 @@ test("rowDay: the shared short month, null for a missing date", () => {
   assert.equal(rowDay("2026-02-07T09:00:00.000Z", "ru", MSK), "7 февр.");
   assert.equal(rowDay("2026-06-30T09:00:00.000Z", "ru", MSK), "30 июн.");
   assert.equal(rowDay("", "ru", MSK), null);
+});
+
+test("the past lessons are asked for only when their section is open (owner 23.12.2026)", () => {
+  assert.deepEqual(lessonListQuery({ upcoming: 30, past: 0 }), { upcoming: 30 });
+  assert.deepEqual(lessonListQuery({ upcoming: 60, past: 30 }), { upcoming: 60, past: 30 });
+  // Folded at first; what the teacher has chosen stays, folded again included.
+  assert.equal(pastPortion(null, false, true), 0);
+  assert.equal(pastPortion(60, false, false), 60);
+  assert.equal(pastPortion(0, true, true), 0);
+  // A tablet with nothing but past lessons opens them by itself: its second panel must not be empty.
+  assert.equal(pastPortion(null, true, true), 30);
+  assert.equal(pastPortion(null, true, false), 0);
+  assert.equal(hasOnlyPast([], 4), true);
+  assert.equal(hasOnlyPast([], 0), false);
+  const now = groupLessons([lesson({ id: "today", startsAt: at(16, 15) })], NOW, MSK);
+  assert.equal(hasOnlyPast(now, 4), false);
+  assert.equal(hasOnlyPast(groupLessons([lesson({ id: "past", status: "FINISHED", startsAt: at(2, 15) })], NOW, MSK), 4), true);
 });

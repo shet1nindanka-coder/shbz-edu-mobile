@@ -1,6 +1,6 @@
-// The board mock: `applyOps` (the site's `applyWhiteboardOps`, 93-sync-whiteboard §3.6.2; 94 R6, R7):
-// rights, the lock, the caps over every row (removed ones included), taken ids, skipped ops, the state op,
-// all-or-nothing batches and the published `items` / `state` events.
+// The board mock: `applyOps` (the site's `applyWhiteboardOps`, 93-sync-whiteboard §3.6.2; 94 R6, R7;
+// 95-sync-whiteboard C1, C2, C5): rights, the lock, condition cards, the volume budget over every row (removed ones
+// included), the page limit, taken ids, skipped ops, all-or-nothing batches and the published `items` / `state` events.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -199,10 +199,40 @@ describe("applyOps: rights", () => {
     assert.equal(mock.store.boardItems.has("wb_artem_state"), false);
     assert.deepEqual(mock.store.boards.get(LIVE)?.teacherPage, 0);
   });
+
+  it("a condition card is the leader's: a student's batch that puts or edits one is 403 boardLeaderOnly as a whole", async () => {
+    const mock = boardMock();
+    await as(mock, LOGIN.artem);
+    await rejectsWith(mock.api.board.applyOps(LIVE, { clientId: "c_artem", ops: [strokeOp("wb_artem_beside"), text("wb_artem_card1")] }), "boardLeaderOnly", 403);
+    assert.equal(mock.store.boardItems.has("wb_artem_beside"), false);
+    const card = { x: 1, y: 2, text: "№ 1", color: "#1f2328", size: 16, card: true };
+    await rejectsWith(mock.api.board.applyOps(LIVE, { clientId: "c_artem", ops: [{ type: "update", id: "wb_live_card_010203", data: card }] }), "boardLeaderOnly");
+    await as(mock, LOGIN.anna);
+    assert.deepEqual(await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [text("wb_anna_card01")] }), { skipped: 0, taken: [] });
+  });
+
+  it("a free text is 400 invalidData; one left from an old board can be deleted, not moved", async () => {
+    const mock = boardMock();
+    const free = { x: 10, y: 10, text: "x² = 4", color: "#1f2328", size: 22 };
+    const old = mock.store.boardItems.get("wb_live_card_010203");
+    assert.ok(old);
+    mock.store.boardItems.insert({ ...old, id: "wb_old_free_text", data: free });
+    await as(mock, LOGIN.anna);
+    await rejectsWith(
+      mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [strokeOp("wb_anna_beside"), { type: "create", items: [{ id: "wb_anna_free01", page: 0, kind: "TEXT", data: free }] }] }),
+      "invalidData",
+      400,
+    );
+    assert.equal(mock.store.boardItems.has("wb_anna_beside"), false);
+    assert.deepEqual(await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "update", id: "wb_old_free_text", data: { ...free, x: 300 } }] }), { skipped: 1, taken: [] });
+    assert.deepEqual(mock.store.boardItems.get("wb_old_free_text")?.data, free);
+    assert.deepEqual(await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "remove", ids: ["wb_old_free_text"] }] }), { skipped: 0, taken: [] });
+    assert.notEqual(mock.store.boardItems.get("wb_old_free_text")?.deletedAt, null);
+  });
 });
 
 describe("applyOps: the board state", () => {
-  it("pages are only added and never past 30; teacherPage stays inside the pages", async () => {
+  it("pages are only added and never past the student seats + 1; teacherPage stays inside the pages", async () => {
     const mock = boardMock();
     await as(mock, LOGIN.anna);
     await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "state", pageCount: 1 }] });
@@ -211,8 +241,20 @@ describe("applyOps: the board state", () => {
     assert.deepEqual((await mock.api.board.getBoard(LIVE)).snapshot?.state, { pageCount: 4, studentsLocked: false, teacherPage: 3 });
     await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "state", teacherPage: 29 }] });
     assert.equal(mock.store.boards.get(LIVE)?.teacherPage, 3);
+    // An open lesson of eight seats: nine pages.
     await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "state", pageCount: 30, teacherPage: 29 }] });
-    assert.deepEqual((await mock.api.board.getBoard(LIVE)).snapshot?.state, { pageCount: 30, studentsLocked: false, teacherPage: 29 });
+    const view = await mock.api.board.getBoard(LIVE);
+    assert.deepEqual(view.snapshot?.state, { pageCount: 9, studentsLocked: false, teacherPage: 8 });
+    assert.equal(view.pageLimit, 9);
+  });
+
+  it("pages above the limit stay: the board had them before the limit", async () => {
+    const mock = boardMock();
+    mock.store.boards.update(LIVE, { pageCount: 12 });
+    await as(mock, LOGIN.anna);
+    assert.equal((await mock.api.board.getBoard(LIVE)).pageLimit, 12);
+    await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "state", pageCount: 13, teacherPage: 11 }] });
+    assert.deepEqual((await mock.api.board.getBoard(LIVE)).snapshot?.state, { pageCount: 12, studentsLocked: false, teacherPage: 11 });
   });
 
   it("a page added in a batch can be drawn on later in the same batch", async () => {
@@ -225,7 +267,7 @@ describe("applyOps: the board state", () => {
 });
 
 describe("applyOps: caps over every row", () => {
-  it("a student has 3000 own items, removed ones included", async () => {
+  it("a student has 3000 own items, just removed ones included", async () => {
     const mock = boardMock();
     await as(mock, LOGIN.artem);
     // The fixture has one own line of Артём.
@@ -252,10 +294,57 @@ describe("applyOps: caps over every row", () => {
     assert.deepEqual(await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [strokeOp("wb_anna_8000")] }), { skipped: 0, taken: [] });
     assert.equal(mock.store.boardItems.by("lessonId", LIVE).length, WHITEBOARD_MAX_ITEMS);
     await rejectsWith(mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [strokeOp("wb_anna_8001")] }), "boardTooMany", 413);
-    // Removing frees nothing (undo can bring rows back); an edit is not a create.
+    // Removing frees nothing at once (undo can bring rows back); an edit is not a create.
     await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "remove", ids: ["wb_anna_8000"] }] });
     await rejectsWith(mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [strokeOp("wb_anna_8001")] }), "boardTooMany");
     assert.deepEqual(await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "restore", ids: ["wb_anna_8000"] }] }), { skipped: 0, taken: [] });
+  });
+
+  it("on a full board moving, erasing and a repeated create still pass: they add nothing", async () => {
+    const mock = boardMock();
+    await as(mock, LOGIN.anna);
+    await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [strokeOp("wb_anna_stored")] });
+    fill(mock, ID.igor, WHITEBOARD_MAX_ITEMS - mock.store.boardItems.by("lessonId", LIVE).length);
+    await rejectsWith(mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [strokeOp("wb_anna_no_room")] }), "boardTooMany", 413);
+    const moved = { tool: "pen", color: "#1f2328", width: 4, points: [110, 110, 140, 140] };
+    assert.deepEqual(await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "update", id: "wb_anna_stored", data: moved }] }), { skipped: 0, taken: [] });
+    assert.deepEqual(await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [strokeOp("wb_anna_stored")] }), { skipped: 1, taken: [] });
+    assert.deepEqual(await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "remove", ids: ["wb_anna_stored"] }] }), { skipped: 0, taken: [] });
+  });
+
+  it("no room: what was erased more than two minutes ago goes for good — all of it for a leader, only his own for a student", async () => {
+    const mock = boardMock();
+    await as(mock, LOGIN.artem);
+    fill(mock, ID.artem, WHITEBOARD_MAX_ITEMS_PER_STUDENT - 1, true);
+    await rejectsWith(mock.api.board.applyOps(LIVE, { clientId: "c_artem", ops: [strokeOp("wb_artem_wait01")] }), "boardTooMany");
+    mock.clock.advance(2 * 60_000 + 1);
+    // An id the batch itself names is kept: «Отменить» of the same request still finds it.
+    const kept = `wb_fill_${ID.artem}_d_0`;
+    assert.deepEqual(await mock.api.board.applyOps(LIVE, { clientId: "c_artem", ops: [strokeOp("wb_artem_wait01"), { type: "restore", ids: [kept] }] }), { skipped: 0, taken: [] });
+    assert.equal(mock.store.boardItems.get(kept)?.deletedAt, null);
+    assert.equal(mock.store.boardItems.has(`wb_fill_${ID.artem}_d_1`), false);
+
+    // The board is full of what Анна erased: Полина cannot throw it away, a leader can.
+    fill(mock, ID.anna, WHITEBOARD_MAX_ITEMS - WHITEBOARD_LEADER_RESERVE - mock.store.boardItems.by("lessonId", LIVE).length, true);
+    mock.clock.advance(2 * 60_000 + 1);
+    await as(mock, LOGIN.polina);
+    await rejectsWith(mock.api.board.applyOps(LIVE, { clientId: "c_polina", ops: [strokeOp("wb_polina_full1")] }), "boardTooMany", 413);
+    fill(mock, ID.igor, WHITEBOARD_LEADER_RESERVE);
+    await as(mock, LOGIN.anna);
+    assert.deepEqual(await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [strokeOp("wb_anna_freed1")] }), { skipped: 0, taken: [] });
+    assert.equal(mock.store.boardItems.has(`wb_fill_${ID.anna}_d_0`), false);
+  });
+
+  it("the weight counts too: 600 000 points of one student", async () => {
+    const mock = boardMock();
+    const heavy = { tool: "pen" as const, color: "#1f2328", width: 2, points: new Array<number>(6000).fill(1) };
+    const template = mock.store.boardItems.get("wb_live_artem_line");
+    assert.ok(template);
+    mock.store.boardItems.insertMany(Array.from({ length: 199 }, (_, index) => ({ ...template, id: `wb_heavy_${index}_line`, data: heavy })));
+    await as(mock, LOGIN.artem);
+    const line = (id: string, pairs: number) => strokeOp(id, 0, new Array<number>(pairs * 2).fill(2));
+    await rejectsWith(mock.api.board.applyOps(LIVE, { clientId: "c_artem", ops: [line("wb_artem_heavy", 3000)] }), "boardTooMany", 413);
+    assert.deepEqual(await mock.api.board.applyOps(LIVE, { clientId: "c_artem", ops: [line("wb_artem_light", 2900)] }), { skipped: 0, taken: [] });
   });
 });
 

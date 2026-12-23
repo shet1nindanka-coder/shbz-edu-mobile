@@ -49,6 +49,10 @@ jest.mock('@/services/photos/encode-on-white', () => ({
   encodeOnWhite: async (image: { saveAsync: (options: { format: string; compress: number }) => Promise<{ uri: string }> }, quality: number) =>
     (await image.saveAsync({ format: 'jpeg', compress: quality })).uri,
 }));
+// The picture of a framed part of the whiteboard is a Skia CPU surface too; what it draws is not a matter of these tests.
+jest.mock('@/services/board-region/render-board-region', () => ({
+  renderBoardRegion: async () => ({ uri: 'file:///cache/board-region.png', size: 1 }),
+}));
 
 // Native modules. jest-expo registers every Expo native module with methods that resolve to `undefined`
 // — including `addListener`, which on a phone returns a subscription. Each module is re-registered as a

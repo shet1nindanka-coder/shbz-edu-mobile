@@ -89,16 +89,20 @@ export function Screen({
   const insets = useSafeAreaInsets();
   const contentTop = useWindowContentTop();
   const dockInset = useDockInset();
-  const floatingInset = useFloatingInset();
+  const windowInset = useFloatingInset();
+  // Tablet panels run down to the dock and scroll inside: the window lies over them and is dragged aside. Its height
+  // taken from them would leave half of the screen empty (glass-over-paper §1.7).
+  const floatingInset = theme.tablet && !scroll ? 0 : windowInset;
   const [scrolled, setScrolled] = useState(false);
   // While the keyboard is up (iOS) it covers the home indicator and the dock: the footer sits on the keys,
   // not on an empty strip above them.
   const keyboardShown = useKeyboardCoversHomeIndicator(Boolean(footer) && keyboardAvoiding);
   const underDock = dock && dockInset > 0;
-  // The window of a call floats above the dock: its room comes on top, so nothing stays hidden behind it.
-  const edge = (underDock ? dockInset : bottomInset ? insets.bottom : 0) + floatingInset;
+  const edge = underDock ? dockInset : bottomInset ? insets.bottom : 0;
+  // A pinned footer stays where it is: lifted above the window it would leave a phone no room for the page.
   const footerInset = keyboardShown ? 0 : edge;
-  const bottom = footer ? 0 : edge;
+  // The window of a call floats above the dock: its room comes on top, so nothing of the page stays hidden behind it.
+  const bottom = (footer ? 0 : edge) + floatingInset;
   const column: ViewStyle = { width: '100%', maxWidth: maxWidth === 'full' ? undefined : maxWidth, alignSelf: 'center' };
   const gutter: ViewStyle | null = padded ? { paddingHorizontal: theme.space.gutter } : null;
   const padding: ViewStyle = padded

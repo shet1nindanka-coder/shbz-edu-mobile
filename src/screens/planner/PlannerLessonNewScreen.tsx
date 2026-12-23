@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 
 import { errorText, isNotFoundError, qk, useApi } from '@/api';
-import { LoadFailure, isWaitingForNetwork } from '@/components/load-failure';
+import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, type ScreenParams } from '@/navigation';
 import { DetailAppBar, NotFoundScreen } from '@/screens/shell';
@@ -82,10 +82,11 @@ function SoloLesson({ studentId, header }: { studentId: string; header: ReactNod
     );
   }
 
+  const stale = refreshFailureOf(form);
   const top =
-    form.isError || !data.aiAvailable ? (
+    stale || !data.aiAvailable ? (
       <>
-        {form.isError ? <Notice tone="error" text={errorText(form.error, m.common.errors.generic)} testID="lesson-new-refresh-error" /> : null}
+        {stale ? <Notice tone="error" text={errorText(stale.error, m.common.errors.generic)} testID="lesson-new-refresh-error" /> : null}
         {!data.aiAvailable ? <Notice tone="warning" text={dict.planner.lessonNew.aiUnavailable} testID="lesson-new-ai-unavailable" /> : null}
       </>
     ) : null;

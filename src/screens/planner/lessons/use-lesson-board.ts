@@ -6,6 +6,7 @@ import type { AttendanceStatus, JoinDecision, LessonBoardItem, LessonBoardModel,
 import { POLLING } from '@/api/types/limits';
 import { notePlanRequested, planRequestedAtOf } from '@/components/lessons';
 import { useRetryWait } from '@/components/retry-wait';
+import type { PendingMark, PendingMarks } from '@/domain/lesson-pending-marks';
 import { serverClockOffset } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
 
@@ -16,7 +17,6 @@ import { useAppNavigation, useRefetchOnFocus, useScreenLive, useStillHere } from
 import { useNowTick } from '@/services/clock';
 import { mergeQueryData, refreshQueries } from '@/services/query';
 import {
-  applyPendingResults,
   hasScheduleMovedOn,
   markParticipantPending,
   nextScheduleRefreshDelay,
@@ -26,10 +26,10 @@ import {
   setIdsOf,
   shownAttendance,
   type PendingAttendance,
-  type PendingResults,
   withNumbers,
   withoutJoinRequest,
   withoutNumber,
+  withPendingMarks,
   type SetIds,
 } from './board-logic';
 
@@ -43,10 +43,20 @@ export type UndoRemoval = { participantId: string; previous: SetIds; label: stri
 
 const UNDO_REMOVE_MS = 5000;
 
+/** The minutes of the board («осталось 67 из 90 мин», «12 мин без сдач») lag behind by no more than this (96 R5). */
+const BOARD_TICK_MS = 15_000;
+
+/** A fresh board was asked for and has not come: the same signature is asked for again not sooner than this. */
+const STALE_REFRESH_RETRY_MS = 40_000;
+
+/** Every number of a set, as `saveLessonItems` takes what the board has seen (`known`). */
+const allIdsOf = (ids: SetIds): string[] => [...ids.mainIds, ...ids.extraIds];
+
 /**
- * Data and actions of the lesson board (docs/spec/05-teacher-lessons-plans.md §1.3, §3.3–§3.8, §5):
- * the board query, the two polls (plan status every 2 s while a plan is being built, the live signature
- * every 15 s while the lesson runs), the schedule timers and every mutation with its cache updates.
+ * Data and actions of the lesson board (docs/spec/05-teacher-lessons-plans.md §1.3, §3.3–§3.8, §5; 95-sync-lessons
+ * §2.4.8): the board query, the two polls (plan status every 2 s while a plan is being built; the fingerprint of the
+ * board right after opening and every 15 s while the lesson runs), the schedule timers and every mutation with its
+ * cache updates.
  */
 export function useLessonBoard(lessonId: string) {
   const api = useApi();
@@ -58,15 +68,17 @@ export function useLessonBoard(lessonId: string) {
   const sb = dict.schedule.board;
   const boardKey = qk('planner', 'getLessonBoard', lessonId);
 
-  // Result marks in flight: every board read is shown with them on top until their requests settle.
-  const [pendingResults, setPendingResults] = useState<PendingResults>({});
-  const withPendingResults = useCallback((model: LessonBoardModel) => applyPendingResults(model, pendingResults), [pendingResults]);
+  // The teacher's own marks: a board read that left before the server wrote one is shown with the mark on top — by the
+  // server's clock, so it also holds against a read that was sent earlier and arrives later.
+  const [pendingMarks, setPendingMarks] = useState<ReadonlyMap<string, PendingMark>>(() => new Map());
+  // The port drops the confirmed marks from the map it is given: a copy, so rendering changes no state.
+  const withMarks = useCallback((model: LessonBoardModel) => withPendingMarks(model, new Map(pendingMarks) satisfies PendingMarks), [pendingMarks]);
   // Opening the board runs the lazy finalisation of this lesson on the server, so it is always re-read.
   const board = useQuery({
     queryKey: boardKey,
     queryFn: () => api.planner.getLessonBoard(lessonId),
     refetchOnMount: 'always',
-    select: withPendingResults,
+    select: withMarks,
   });
   // The board stays mounted under the screens it opens (a new homework draft, the photo viewer): what went
   // stale meanwhile is re-read when it comes back (00 §2.3 "refetch on focus" — the realtime fallback).
@@ -88,10 +100,40 @@ export function useLessonBoard(lessonId: string) {
   const boardUpdatedAt = board.dataUpdatedAt;
   const boardFetching = board.isFetching;
 
-  // One clock for stale plans, idle chips and "N min ago": the device clock corrected by the server's.
-  const deviceNow = useNowTick(30_000);
-  // `boardUpdatedAt` is the time of the last real read: local patches keep it (see `patchBoard`).
-  const clockOffset = serverClockOffset(data?.serverNow, boardUpdatedAt);
+  // ───────────────────────────── freshness: the fingerprint of the board ─────────────────────────────
+
+  const isLive = data?.status === 'ACTIVE';
+  const live = useQuery({
+    queryKey: qk('planner', 'getLessonLive', lessonId),
+    queryFn: () => api.planner.getLessonLive(lessonId),
+    // Once right after opening, whatever the status — a board restored from the cache may be old — and every 15 s while
+    // the lesson runs: a live event could have been lost.
+    enabled: data !== undefined && screenLive,
+    refetchInterval: isLive && screenLive ? POLLING.lessonLiveMs : false,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const boardSignature = data?.signature;
+  const liveSignature = live.data?.signature;
+  const liveUpdatedAt = live.dataUpdatedAt;
+  const asked = useRef<{ signature: string; at: number }>({ signature: '', at: 0 });
+
+  useEffect(() => {
+    if (liveSignature === undefined || boardSignature === undefined || liveSignature === boardSignature || boardFetching) return;
+    // The board that was read after this poll knows better.
+    if (liveUpdatedAt < boardUpdatedAt) return;
+    const now = Date.now();
+    if (asked.current.signature === liveSignature && now - asked.current.at < STALE_REFRESH_RETRY_MS) return;
+    asked.current = { signature: liveSignature, at: now };
+    refreshBoard();
+  }, [liveSignature, liveUpdatedAt, boardSignature, boardUpdatedAt, boardFetching, refreshBoard]);
+
+  // One clock for the time left, stale plans, idle students and "N min ago": the device clock corrected by the server's —
+  // by the later of the two answers that carry it. `boardUpdatedAt` is the time of the last real read: local patches
+  // keep it (see `patchBoard`).
+  const deviceNow = useNowTick(BOARD_TICK_MS);
+  const clockOffset = liveUpdatedAt > boardUpdatedAt ? serverClockOffset(live.data?.serverNow, liveUpdatedAt) : serverClockOffset(data?.serverNow, boardUpdatedAt);
   const now = deviceNow + clockOffset;
   /** Device time of the latest local patch of the cached board (the poll guard below needs it). */
   const patchedAt = useRef(0);
@@ -175,28 +217,6 @@ export function useLessonBoard(lessonId: string) {
   const refreshAround = useCallback(() => refreshAroundLesson(queryClient), [queryClient]);
   usePlanProgressObservers(participants, refreshAround);
 
-  // ───────────────────────────── live activity poll (fallback of the realtime event) ─────────────────────────────
-
-  const isLive = data?.status === 'ACTIVE';
-  const live = useQuery({
-    queryKey: qk('planner', 'getLessonLive', lessonId),
-    queryFn: () => api.planner.getLessonLive(lessonId),
-    enabled: isLive && screenLive,
-    refetchInterval: isLive && screenLive ? POLLING.lessonLiveMs : false,
-    retry: false,
-    staleTime: 0,
-    gcTime: 0,
-  });
-  const liveSignature = live.data?.signature;
-  const lastLiveSignature = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (liveSignature === undefined) return;
-    // The very first value only initialises the comparison.
-    if (lastLiveSignature.current !== null && lastLiveSignature.current !== liveSignature) refreshBoard();
-    lastLiveSignature.current = liveSignature;
-  }, [liveSignature, refreshBoard]);
-
   // ───────────────────────────── schedule: the status flips by the clock ─────────────────────────────
 
   const startsAt = data?.startsAt ?? null;
@@ -217,7 +237,7 @@ export function useLessonBoard(lessonId: string) {
   useEffect(() => {
     if (boardStatus === null || boardFetching) return;
     if (hasScheduleMovedOn({ status: boardStatus, startsAt, durationMinutes, finishedAt }, Date.now() + clockOffset)) refreshBoard();
-    // Only the 30-second tick drives this check: a re-read must never trigger the next one.
+    // Only the 15-second tick drives this check: a re-read must never trigger the next one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deviceNow]);
 
@@ -245,8 +265,9 @@ export function useLessonBoard(lessonId: string) {
     });
 
   const saveSet = useMutation({
-    mutationFn: (input: { participantId: string; ids: SetIds; undo?: UndoRemoval }) =>
-      api.planner.saveLessonItems(lessonId, input.participantId, input.ids.mainIds, input.ids.extraIds),
+    // `known` — every number this board showed: what another leader has added meanwhile is kept, not wiped.
+    mutationFn: (input: { participantId: string; ids: SetIds; known: string[]; undo?: UndoRemoval }) =>
+      api.planner.saveLessonItems(lessonId, input.participantId, input.ids.mainIds, input.ids.extraIds, input.known),
     onMutate: (input) => {
       setNotice(null);
       setBusyFor(input.participantId, 'items');
@@ -263,7 +284,8 @@ export function useLessonBoard(lessonId: string) {
     },
     onError: (error) => {
       itemsWait.note(error);
-      // `numbersRequired`, `participantNotFound`, `homeworkAlreadyIssued`, `blockedNumbers`, `saveFailed`.
+      // `numbersRequired`, `tooManyMain`, `tooManyExtra`, `participantNotFound`, `homeworkAlreadyIssued`,
+      // `blockedNumbers`, `saveFailed`.
       fail(error, t.saveItemsFailed);
     },
     onSettled: (_result, _error, input) => setBusyFor(input.participantId, null),
@@ -277,6 +299,7 @@ export function useLessonBoard(lessonId: string) {
       mutateSet({
         participantId: participant.id,
         ids: withoutNumber(previous, item.homeworkNumberId),
+        known: allIdsOf(previous),
         undo: { participantId: participant.id, previous, label: format(t.removedFromSet, { n: item.number }) },
       });
     },
@@ -287,7 +310,7 @@ export function useLessonBoard(lessonId: string) {
     if (!undo) return;
     clearUndo();
     // The re-created row is a new item: reason NEW, no result.
-    mutateSet({ participantId: undo.participantId, ids: undo.previous });
+    mutateSet({ participantId: undo.participantId, ids: undo.previous, known: allIdsOf(undo.previous) });
   }, [undo, clearUndo, mutateSet]);
 
   /** «+ Добавить номер»: the picked numbers go to the end of the chosen part; the whole set is saved. */
@@ -295,7 +318,8 @@ export function useLessonBoard(lessonId: string) {
     (participant: LessonBoardParticipant, homeworkNumberIds: readonly string[], toExtra: boolean) => {
       if (homeworkNumberIds.length === 0) return;
       clearUndo();
-      mutateSet({ participantId: participant.id, ids: withNumbers(setIdsOf(participant.items), homeworkNumberIds, toExtra) });
+      const shown = setIdsOf(participant.items);
+      mutateSet({ participantId: participant.id, ids: withNumbers(shown, homeworkNumberIds, toExtra), known: allIdsOf(shown) });
     },
     [clearUndo, mutateSet],
   );
@@ -393,39 +417,41 @@ export function useLessonBoard(lessonId: string) {
   const markResult = useMutation({
     mutationFn: (input: { participantId: string; itemId: string; result: LessonItemResult | null }) =>
       api.planner.setItemResult(lessonId, input.participantId, input.itemId, input.result),
-    onMutate: async (input) => {
-      // Optimistic: the traffic light lights up at once, the server catches up. A board read that may
-      // have left before this write cannot switch it off: it is shown with the pending mark on top.
-      setPendingResults((current) => ({ ...current, [input.itemId]: { participantId: input.participantId, result: input.result } }));
+    onMutate: (input) => {
+      // Optimistic: the traffic light lights up at once, the server catches up. «Не успел» has no time of its own: it
+      // does not change the colour, and the silence of the student is not counted from it.
+      const markedAt = input.result !== null && input.result !== 'SKIPPED' ? new Date(Date.now() + clockOffset).toISOString() : null;
+      setPendingMarks((current) => new Map(current).set(input.itemId, { result: input.result, markedAt, savedAt: null }));
       setSavingItemIds((current) => [...current, input.itemId]);
-      // A read already in flight is dropped (the realtime refresh of this mark re-reads the board).
-      await queryClient.cancelQueries({ queryKey: boardKey });
       const previous = queryClient
         .getQueryData<LessonBoardModel>(boardKey)
         ?.participants.find((participant) => participant.id === input.participantId)
         ?.items.find((item) => item.id === input.itemId);
-      patchBoard((current) => patchBoardItem(current, input.participantId, input.itemId, { result: input.result }));
+      patchBoard((current) => patchBoardItem(current, input.participantId, input.itemId, { result: input.result, markedAt }));
       setItemErrors((current) => {
         if (!(input.itemId in current)) return current;
         const next = { ...current };
         delete next[input.itemId];
         return next;
       });
-      return { previous: previous ? { result: previous.result, studentStatus: previous.studentStatus } : null };
+      return { markedAt, previous: previous ? { result: previous.result, studentStatus: previous.studentStatus, markedAt: previous.markedAt } : null };
     },
-    onSuccess: async (saved, input) => {
-      // A read that left the server before this write would show the old mark once the overlay is gone:
-      // it is dropped and the board is read again after the write.
-      const reading = queryClient.isFetching({ queryKey: boardKey }) > 0;
-      if (reading) await queryClient.cancelQueries({ queryKey: boardKey });
-      patchBoard((current) => patchBoardItem(current, input.participantId, input.itemId, { result: saved.result, studentStatus: saved.studentStatus }));
-      if (reading) void refetchBoard();
+    onSuccess: (saved, input, context) => {
+      const markedAt = context.markedAt;
+      // From here on a board read AFTER this moment wins; one that left earlier has not seen the mark.
+      setPendingMarks((current) => new Map(current).set(input.itemId, { result: saved.result, markedAt, savedAt: Date.parse(saved.savedAt) }));
+      patchBoard((current) => patchBoardItem(current, input.participantId, input.itemId, { result: saved.result, markedAt, studentStatus: saved.studentStatus }));
       // The result is mirrored onto the student's number status and appended to its history.
       invalidateAround();
     },
     onError: (error, input, context) => {
       resultWait.note(error);
       // Nothing was saved: the mark goes back to what it was (the re-read may not get through either).
+      setPendingMarks((current) => {
+        const next = new Map(current);
+        next.delete(input.itemId);
+        return next;
+      });
       if (context?.previous) {
         const previous = context.previous;
         patchBoard((current) => patchBoardItem(current, input.participantId, input.itemId, previous));
@@ -434,15 +460,7 @@ export function useLessonBoard(lessonId: string) {
       setItemErrors((current) => ({ ...current, [input.itemId]: errorText(error, t.saveResultFailed) }));
       void refetchBoard();
     },
-    onSettled: (_result, _error, input) => {
-      setSavingItemIds((current) => current.filter((id) => id !== input.itemId));
-      setPendingResults((current) => {
-        if (!(input.itemId in current)) return current;
-        const next = { ...current };
-        delete next[input.itemId];
-        return next;
-      });
-    },
+    onSettled: (_result, _error, input) => setSavingItemIds((current) => current.filter((id) => id !== input.itemId)),
   });
 
   const schedule = useMutation({
@@ -454,7 +472,7 @@ export function useLessonBoard(lessonId: string) {
     },
     onError: (error) => {
       lessonWait.note(error);
-      // `invalidStartsAt`, `lessonNotFound`, `alreadyFinished`, `alreadyClosed`, `scheduleFailed`.
+      // `invalidStartsAt`, `startsAtInPast`, `lessonNotFound`, `alreadyFinished`, `alreadyStarted`, `scheduleFailed`.
       fail(error, t.scheduleFailed);
     },
   });
@@ -468,7 +486,7 @@ export function useLessonBoard(lessonId: string) {
     },
     onError: (error) => {
       lessonWait.note(error);
-      // `lessonNotFound`, `lessonNotActive` (the lesson has ended meanwhile), `finishFailed`.
+      // `lessonNotFound`, `lessonNotActive` (it has ended meanwhile, or has not begun), `finishFailed`.
       fail(error, t.finishFailed);
     },
   });
@@ -513,6 +531,8 @@ export function useLessonBoard(lessonId: string) {
     /** The lesson is gone (deleted, or it now belongs to another teacher). */
     notFound: board.isError && isNotFoundError(board.error),
     now,
+    /** Server clock − device clock, ms (the call button of the header appears and leaves by the server's time). */
+    clockOffset,
     pendingCount,
     readyCount: participants ? countReady(participants) : 0,
     notice,

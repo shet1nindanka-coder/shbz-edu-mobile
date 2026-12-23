@@ -9,16 +9,18 @@
  * - **health samples** every 5 minutes on the grid `floor(t / 5 min)`, values from a seeded noise of the slot
  *   index: two cores, load 0.2–0.9 with an evening bump at 18:00–20:00 Moscow (lessons), memory 55–70 % of
  *   4 GB, no swap (the tile is hidden), the disk slowly filling around 41 % of 40 GB, the site's process
- *   280–340 MB, the database 2–9 ms, the event loop 8–25 ms; uptimes count from the last start;
+ *   280–340 MB, the database 2–9 ms, the event loop 8–25 ms, its longest freeze 40–180 ms with one of 2 600 ms inside
+ *   the degraded window (95-sync-developer §3.3.3); uptimes count from the last start;
  * - **scripted incidents**: a 40-minute hole in the samples (`gapAt`; the process starts again after it), a
  *   process restart (`restartAt`), an unreachable window of 20 minutes and a degraded window of 30 minutes in the
  *   availability checks;
  * - **availability checks** every 10 minutes (UP 20 of 20 outside the scripted windows); a manual check of the
- *   panel replaces the periodic check of its 10-minute slot.
+ *   panel replaces the periodic check of its 10-minute slot;
+ * - **the video server** of the lesson calls: the control `videoServer` and the calls the mock runs now (96 R9).
  * The view is assembled with the site's `buildPeriod` / `cpuPercent` / `memoryPercent` (server code, ported
  * here) over the domain's `bucketSeries` / `bucketAvailability` / `buildServerIncidents`.
  */
-import type { AvailabilityStatus, ServerHealthValues, ServerMetricKey, ServerMonitorPeriodDto, ServerMonitorView } from "@/api/types";
+import type { AvailabilityStatus, ServerHealthValues, ServerMetricKey, ServerMonitorPeriodDto, ServerMonitorView, VideoServerStatus } from "@/api/types";
 import { classifyAvailability, summarizeOutcomes, type NodeOutcome } from "@/domain/availability-check";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "@/domain/moscow-time";
 import {
@@ -32,7 +34,7 @@ import {
   type TimedHealthSample,
 } from "@/domain/server-health";
 
-import type { AvailabilityOutcome } from "../controls";
+import type { AvailabilityOutcome, VideoServerState } from "../controls";
 import type { MockAvailabilityCheck, MockMonitor } from "../store/schema";
 
 /** `latest.hostname` of the simulated server. */
@@ -45,6 +47,8 @@ export const MONITOR_GAP_MS = 40 * MINUTE_MS;
 export const MONITOR_UNREACHABLE_MS = 20 * MINUTE_MS;
 /** Length of the scripted degraded window. */
 export const MONITOR_DEGRADED_MS = 30 * MINUTE_MS;
+/** The one long freeze of the site's process that can be seen on the chart (95-sync-developer §3.3.3). */
+export const MONITOR_FREEZE_MS = 2600;
 /** Incidents shown at most (the site's `slice(0, 30)`). */
 export const MONITOR_INCIDENTS_MAX = 30;
 /** The verdict of a check with too few answering nodes: the reason written into the journal row (site data, Russian). */
@@ -83,7 +87,17 @@ const round = (value: number, digits: number) => {
 
 // ───────────────────────────── the script ─────────────────────────────
 
-type Script = { gapAt: number; gapEnd: number; restartAt: number; unreachableAt: number; degradedAt: number; bootAt: number; seedAt: number };
+type Script = {
+  gapAt: number;
+  gapEnd: number;
+  restartAt: number;
+  unreachableAt: number;
+  degradedAt: number;
+  /** Grid slot of the sample that measured the long freeze: the last five-minute step of the degraded window. */
+  freezeSlot: number;
+  bootAt: number;
+  seedAt: number;
+};
 
 function scriptOf(monitor: MockMonitor): Script {
   const gapAt = Date.parse(monitor.script.gapAt);
@@ -97,6 +111,7 @@ function scriptOf(monitor: MockMonitor): Script {
     restartAt,
     unreachableAt,
     degradedAt,
+    freezeSlot: Math.floor((degradedAt + MONITOR_DEGRADED_MS - HEALTH_SAMPLE_INTERVAL_MS) / HEALTH_SAMPLE_INTERVAL_MS),
     // The VM booted long before the week the panel shows: no reboot in the script.
     bootAt: earliest - 30 * DAY_MS,
     // The degraded window lies a day before the seed (fixtures/monitor.ts): the disk grows from there.
@@ -138,8 +153,7 @@ function sampleAt(slot: number, script: Script): TimedHealthSample | null {
     processRssMb: Math.round(280 + 60 * noise(slot, 4)),
     heapUsedMb: Math.round(140 + 50 * noise(slot, 5)),
     eventLoopP99Ms: Math.round(8 + 17 * noise(slot, 6)),
-    // SYNC-TODO(developer): the longest freeze from the seeded noise and the one scripted freeze (95-sync-developer §3.3.3).
-    eventLoopMaxMs: null,
+    eventLoopMaxMs: slot === script.freezeSlot ? MONITOR_FREEZE_MS : Math.round(40 + 140 * noise(slot, 8)),
     dbLatencyMs: round(2 + 7 * noise(slot, 7), 1),
     processUptimeSec: Math.round((at - processStartAt(script, at)) / 1000),
     systemUptimeSec: Math.round((at - script.bootAt) / 1000),
@@ -288,7 +302,8 @@ function buildPeriod(
     disk: series((sample) => sample.diskUsedPct),
     rss: series((sample) => sample.processRssMb),
     db: series((sample) => sample.dbLatencyMs),
-    eventLoop: series((sample) => sample.eventLoopP99Ms),
+    // An old sample has no maximum: its p99 stands in, as on the site.
+    eventLoop: series((sample) => sample.eventLoopMaxMs ?? sample.eventLoopP99Ms),
   };
   return {
     from: new Date(from).toISOString(),
@@ -305,10 +320,22 @@ export type ServerMonitorInput = {
   availabilityEnabled: boolean;
   /** `MockControls.telegramConfigured`. */
   telegramConfigured: boolean;
+  /** `MockControls.videoServer`. */
+  videoServer: VideoServerState;
+  /** The calls running now (`ctx.lessonCalls.running()`). */
+  calls: { calls: number; people: number };
 };
 
+/** The video server's answer: null — not configured; while it is down nobody can be counted (96 R9). */
+function videoStatus(server: VideoServerState, calls: ServerMonitorInput["calls"], now: number): VideoServerStatus | null {
+  if (server === "off") return null;
+  if (server === "down") return { ok: false, latencyMs: null, calls: 0, people: 0 };
+  const latencyMs = Math.round(30 + 30 * noise(Math.floor(now / HEALTH_SAMPLE_INTERVAL_MS), 9));
+  return { ok: true, latencyMs, calls: calls.calls, people: calls.people };
+}
+
 /** `GET /developer/server-monitor` of the simulated server. */
-export function buildServerMonitorView({ now, monitor, availabilityEnabled, telegramConfigured }: ServerMonitorInput): ServerMonitorView {
+export function buildServerMonitorView({ now, monitor, availabilityEnabled, telegramConfigured, videoServer, calls }: ServerMonitorInput): ServerMonitorView {
   const script = scriptOf(monitor);
   const weekFrom = now - WEEK_MS;
   const samples = samplesBetween(weekFrom, now, script);
@@ -356,7 +383,6 @@ export function buildServerMonitorView({ now, monitor, availabilityEnabled, tele
       lastSuccess: since(monitor.telegram.lastSuccess),
       lastFailure: since(monitor.telegram.lastFailure),
     },
-    // SYNC-TODO(developer): the video server by the demo control `videoServer` and `ctx.lessonCalls.running()` (96 R9).
-    video: null,
+    video: videoStatus(videoServer, calls, now),
   };
 }

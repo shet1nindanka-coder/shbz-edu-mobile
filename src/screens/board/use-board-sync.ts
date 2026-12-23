@@ -1,4 +1,4 @@
-// Binds the whiteboard's sync engine and presence to the screen (93-sync-whiteboard §3.8.5): one engine per
+// Binds the whiteboard's sync engine and presence to the screen (93-sync-whiteboard §3.8.5, 95-sync-whiteboard C6, C7): one engine per
 // open board, the `board.subscribe` stream while the app is in the foreground (background → unsubscribe,
 // which leaves the presence list; foreground → subscribe again → `connected` → resync), the closing timer at
 // `closesAt` by the server clock, and a fresh read after more than 30 minutes away.
@@ -14,6 +14,9 @@ import { BoardEngine, type BoardEngineSnapshot } from './board-engine';
 import { closingDelay, shouldRefetchAfterAway } from './board-logic';
 import { BoardPresence } from './board-presence';
 import { BoardViewStore } from './board-view';
+
+/** The site's pause before a refused stream is opened again. */
+const STREAM_REOPEN_MS = 5000;
 
 function subscribeAppState(notify: () => void): () => void {
   const subscription = AppState.addEventListener('change', notify);
@@ -89,9 +92,12 @@ export function useBoardSync(input: {
   const active = useAppActive();
   const closed = snapshot.closed;
 
-  // The stream: only in the foreground and until the board closes.
+  // The stream: only in the foreground and until the board closes. A stream that ended without a reason (the lesson was moved
+  // away and back while the page was being read) is opened again, as the site's `EventSource` does.
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!active || closed) return;
+    let again: ReturnType<typeof setTimeout> | null = null;
     const unsubscribe = api.board.subscribe(lessonId, clientId, (event) => engine.handleEvent(event, presence.handle), {
       onState: (state) => {
         engine.onStreamState(state);
@@ -100,14 +106,23 @@ export function useBoardSync(input: {
           presence.disconnected();
           engine.streamDropped();
         }
+        if (state.status === 'closed' && !engine.closed) again = setTimeout(() => setAttempt((value) => value + 1), STREAM_REOPEN_MS);
       },
     });
     return () => {
+      if (again !== null) clearTimeout(again);
       unsubscribe();
       presence.disconnected();
       engine.streamDropped();
     };
-  }, [active, api, clientId, closed, engine, lessonId, presence]);
+  }, [active, api, attempt, clientId, closed, engine, lessonId, presence]);
+
+  // The lesson got another time: the page is read again — the board goes on with the new closing time or, when it is not
+  // open any more, gives way to «Доска ещё не открыта» (`BoardScreen`).
+  useEffect(() => {
+    engine.onMoved(() => void queryClient.invalidateQueries({ queryKey: ['board', 'getBoard', lessonId] }));
+    return () => engine.onMoved(null);
+  }, [engine, lessonId, queryClient]);
 
   // Away for more than 30 minutes: the board view (title, conditions, window) is read again.
   const hiddenAt = useRef<number | null>(null);
@@ -130,10 +145,10 @@ export function useBoardSync(input: {
     const wait = closingDelay(closesAt, serverNow, receivedAt, Date.now());
     if (wait === null) return;
     if (wait <= 0) {
-      engine.setClosed();
+      engine.setClosed('expired');
       return;
     }
-    const timer = setTimeout(() => engine.setClosed(), wait);
+    const timer = setTimeout(() => engine.setClosed('expired'), wait);
     return () => clearTimeout(timer);
   }, [closed, closesAt, engine, receivedAt, serverNow]);
 

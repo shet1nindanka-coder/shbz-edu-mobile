@@ -1,5 +1,6 @@
 import type { LessonListItem } from '@/api/types';
 import { formatClockTime } from '@/domain/dates';
+import { keepTimes } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { useTheme } from '@/theme';
 import { Chip, ListRow, Spinner, accessibilityLabelOf } from '@/ui';
@@ -52,6 +53,7 @@ export function LessonRow({ lesson, today, now, selected = false, divider, onPre
   const selecting = chips.selecting ? format(dict.planner.lessonsList.selectionInProgress, chips.selecting) : null;
   const active = lesson.status === 'ACTIVE' ? dict.planner.lessonStatus.ACTIVE : null;
 
+  // The label stands in the middle of the row, where the audience of the other rows stands.
   const right =
     chips.errors !== null ? (
       <Chip tone="red" icon="alert" label={String(chips.errors)} />
@@ -63,7 +65,7 @@ export function LessonRow({ lesson, today, now, selected = false, divider, onPre
 
   return (
     <ListRow
-      title={lesson.title}
+      title={keepTimes(lesson.title)}
       // «Индивидуальное · Логарифмические уравнения» next to the student's name: the topic may take a third line.
       titleLines={3}
       subtitle={when}

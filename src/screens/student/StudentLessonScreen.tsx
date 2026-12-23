@@ -2,7 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 
 import { errorText, qk, useApi } from '@/api';
-import { LoadFailure, isLoadFailed } from '@/components/load-failure';
+import { useLessonHeaderActions } from '@/components/lesson-call-button';
+import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
 import { lessonOpensAt } from '@/domain/lesson-status';
 import { serverClockOffset } from '@/domain/server-clock';
 import { useI18n } from '@/i18n';
@@ -62,7 +63,8 @@ function useLessonEdgeRefresh(options: {
  *
  * «Доска» (94 R8) sits in the header in every state while the student's board is open (30 minutes before
  * the start to an hour after the end): mint when it is the screen's main action, outlined next to a lesson
- * that is on (one accent per screen).
+ * that is on (one accent per screen). Next to it stands «Видеозвонок» of the lesson that is on (96 R1, R2): the call
+ * itself has a page of its own, nothing unfolds here.
  */
 export function StudentLessonScreen() {
   const api = useApi();
@@ -135,16 +137,23 @@ export function StudentLessonScreen() {
       onPress={() => navigation.open({ screen: 'board.main', lessonId: boardId })}
       testID="lesson-board"
     />
-  ) : undefined;
+  ) : null;
+  const headerActions = useLessonHeaderActions({
+    board: boardButton,
+    call: active ? { lessonId: active.lessonId, title: active.title, call: active.call, serverOffsetMs } : null,
+    size: 'sm',
+    testID: 'lesson-header-actions',
+  });
 
   const { refreshing, refresh } = usePullRefresh([lesson]);
-  const refreshError = lesson.isError && data ? errorText(lesson.error, m.studentWork.lesson.refreshFailed) : null;
+  const refreshFailure = data ? refreshFailureOf(lesson) : null;
+  const refreshError = refreshFailure ? errorText(refreshFailure.error, m.studentWork.lesson.refreshFailed) : null;
   if (data && active) {
     return (
       <Screen
         testID="student-lesson-screen"
         // During a lesson the header says which one.
-        header={<ShellAppBar title={screenTitle('student.lesson', m.shell.tabs)} subtitle={active.title} aside={boardButton} />}
+        header={<ShellAppBar title={screenTitle('student.lesson', m.shell.tabs)} subtitle={active.title} aside={headerActions ?? undefined} />}
         // A tablet shows the lesson as two panels down to the dock: the page itself does not scroll.
         scroll={!theme.tablet}
         maxWidth={theme.tablet ? 'full' : undefined}
@@ -167,7 +176,7 @@ export function StudentLessonScreen() {
   return (
     <Screen
       testID="student-lesson-screen"
-      header={<ShellAppBar title={screenTitle('student.lesson', m.shell.tabs)} aside={boardButton} />}
+      header={<ShellAppBar title={screenTitle('student.lesson', m.shell.tabs)} aside={headerActions ?? undefined} />}
       onRefresh={refresh}
       refreshing={refreshing}
     >

@@ -37,6 +37,8 @@ import {
   telegramCaption,
   telegramStateOf,
   telegramTone,
+  videoNowText,
+  videoStateOf,
   visibleMetrics,
 } from "@/screens/developer/panel/server-monitor-logic";
 
@@ -129,6 +131,15 @@ test("formatDecimal: the site's ru-RU / en-GB number with a no-break space or a 
   assert.equal(formatDecimal(0, 0, "ru"), "0");
 });
 
+test("video server: not configured, working with the calls of now, not answering (95-sync-developer C8)", () => {
+  const working = { ok: true, latencyMs: 41, calls: 2, people: 5 };
+  const down = { ok: false, latencyMs: null, calls: 0, people: 0 };
+  assert.deepEqual([videoStateOf(null), videoStateOf(working), videoStateOf(down)], ["off", "ok", "failing"]);
+  assert.deepEqual([ru.videoStates.off, ru.videoStates.ok, ru.videoStates.failing], ["Не настроены", "Работают", "Видеосервер не отвечает"]);
+  assert.equal(videoNowText(working, ru), "звонков сейчас: 2 · участников: 5 · ответ за 41 мс");
+  assert.deepEqual([videoNowText(null, ru), videoNowText(down, ru)], [null, null]);
+});
+
 test("formatDuration: minutes, hours with minutes, days with hours; at least a minute", () => {
   assert.equal(formatDuration(10_000, ru.durations), "1 мин");
   assert.equal(formatDuration(7 * 60_000, ru.durations), "7 мин");
@@ -150,10 +161,13 @@ test("metrics: the site's order, swap only with a swap file, values and hints of
       ["disk", "Диск", "41 %", "из 40 ГБ"],
       ["db", "База данных", "3,1 мс", "ответ на SELECT 1"],
       ["rss", "Процесс сайта", "312 МБ", "работает 3 ч 5 мин"],
-      // SYNC-TODO(developer): the figure becomes `eventLoopMaxMs`, the longest freeze (95-sync-developer C8).
-      ["eventLoop", "Заморозки сайта", "22 мс", "самая долгая за 5 минут"],
+      ["eventLoop", "Заморозки сайта", "40 мс", "самая долгая за 5 минут"],
     ],
   );
+  // The longest freeze, not the p99; an old sample has only the latter (95-sync-developer C8).
+  const freeze = (patch: Partial<Latest>) => metricTiles(latest(patch), ru, "ru").find((tile) => tile.key === "eventLoop")?.value;
+  assert.equal(freeze({ eventLoopMaxMs: 2600 }), "2\u00a0600 мс");
+  assert.equal(freeze({ eventLoopMaxMs: null }), "22 мс");
   // The database without an answer, a slow database without a tenth, the swap tile.
   const down = metricTiles(latest({ dbLatencyMs: null, swapTotalMb: 1024, swapUsedMb: 64.4 }), ru, "ru");
   assert.equal(down.find((tile) => tile.key === "db")?.value, "нет ответа");
@@ -264,7 +278,7 @@ test("incidents: an ongoing one, a closed range, a point event; the length on th
         { kind: "unreachable", from: "2026-12-21T10:55:00.000Z", to: null, okCount: 0, totalCount: 20, ruOk: 0, ruTotal: 10, abroadOk: 0, abroadTotal: 10 },
         { kind: "gap", from: "2026-12-21T00:10:00.000Z", to: "2026-12-21T00:50:00.000Z" },
         { kind: "restart", from: "2026-12-20T11:05:00.000Z", to: null },
-        { kind: "degraded", from: "2026-12-19T08:00:00.000Z", to: "2026-12-19T08:30:00.000Z" },
+        { kind: "degraded", from: "2026-12-19T20:45:00.000Z", to: "2026-12-19T21:15:00.000Z" },
       ],
     },
     ru,
@@ -275,20 +289,20 @@ test("incidents: an ongoing one, a closed range, a point event; the length on th
     rows.map((row) => [row.kind, row.title, row.caption, row.duration]),
     [
       ["unreachable", "Сайт не открывался снаружи", "с 21 дек., 13:55 · продолжается", "20 мин"],
-      ["gap", "Сервер не писал состояние", "21 дек., 03:10 — 21 дек., 03:50", "40 мин"],
+      ["gap", "Сервер не писал состояние", "21 дек., 03:10 — 03:50", "40 мин"],
       ["restart", "Перезапуск процесса сайта", "20 дек., 14:05", null],
-      ["degraded", "Сайт открывался не везде", "19 дек., 11:00 — 19 дек., 11:30", "30 мин"],
+      ["degraded", "Сайт открывался не везде", "19 дек., 23:45 — 20 дек., 00:15", "30 мин"],
     ],
   );
   assert.equal(
     rows[0]?.full,
     "с 21 дек., 13:55 · 20 мин · продолжается · хуже всего: 0 из 20 узлов (Россия 0/10, за границей 0/10)",
   );
-  assert.equal(rows[1]?.full, "21 дек., 03:10 — 21 дек., 03:50 · 40 мин · процесс сайта или ВМ не работали");
+  assert.equal(rows[1]?.full, "21 дек., 03:10 — 03:50 · 40 мин · процесс сайта или ВМ не работали");
   assert.equal(rows[2]?.hint, "выкатка или падение процесса");
   // A degraded incident without node counts has nothing to add.
   assert.equal(rows[3]?.hint, null);
-  assert.equal(rows[3]?.full, "19 дек., 11:00 — 19 дек., 11:30 · 30 мин");
+  assert.equal(rows[3]?.full, "19 дек., 23:45 — 20 дек., 00:15 · 30 мин");
   assert.equal(new Set(rows.map((row) => row.key)).size, rows.length);
 
   assert.equal(incidentStatus("unreachable"), "DOWN");

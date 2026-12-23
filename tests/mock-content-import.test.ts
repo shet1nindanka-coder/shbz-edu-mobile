@@ -9,6 +9,7 @@ import { describe, it } from "node:test";
 import { ApiError } from "../src/api/errors";
 import type { AnyApiErrorCode } from "../src/api/errors";
 import type { ImportTarget, RealtimeEvent } from "../src/api/types";
+import { findBrokenFormulas } from "../src/components/math/latex-formulas";
 import { TOPIC_IMPORT_PROMPT } from "../src/domain/topic-import-prompt";
 import { createTestMock, type TestMock } from "../src/mock/testing";
 
@@ -148,6 +149,25 @@ describe("content: previewImport", () => {
     mock.setLocale("en");
     const english = await mock.api.content.previewImport({ text, target: CREATE });
     assert.equal(english.issues[2], "Problem 8 skipped: empty statement.");
+  });
+
+  it("names every formula of the file that cannot be read, for both targets — and imports it all the same (95-sync-developer C10)", async () => {
+    const mock = await devMock();
+    // The device hook of the app (`services.ts`): the mock itself has no KaTeX.
+    mock.ctx.brokenFormulas = findBrokenFormulas;
+    const numbers: FileNumber[] = Array.from({ length: 8 }, (_, index) => ({ number: `90${index}`, conditionLatex: `Найдите $x_${index}$`, answerLatex: null }));
+    // The seventh number is outside the sample of five.
+    numbers[6] = { number: "906", conditionLatex: "Найдите $\\sqrt{$", answerLatex: "$\\frac{1}{x$" };
+    const text = importFile(numbers);
+    const expected = [
+      { number: "906", field: "condition", formula: "\\sqrt{" },
+      { number: "906", field: "answer", formula: "\\frac{1}{x" },
+    ];
+    assert.deepEqual((await mock.api.content.previewImport({ text, target: CREATE })).brokenFormulas, expected);
+    const existing = await mock.api.content.previewImport({ text, target: LINEAR });
+    assert.deepEqual([existing.brokenFormulas, existing.willAddNumbers, existing.issues], [expected, 8, []]);
+    // A warning, never a refusal.
+    assert.equal((await mock.api.content.applyImport({ text, target: LINEAR, overwriteFilled: false })).created, 8);
   });
 
   it("matches the file against an existing topic", async () => {

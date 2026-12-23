@@ -6,12 +6,13 @@ import { refreshQueries } from '@/services/query';
 const AROUND_LESSON_KEYS = [
   qk('planner', 'listLessons'),
   qk('planner', 'getSchedule'),
+  qk('planner', 'getPlatformSchedule'),
   qk('teacherStudents'),
 ] as const;
 
 /**
  * Everything besides the lesson board that shows a lesson, its set or its results: the lessons list, the
- * schedule (open lessons, their places and leaders) and the student card (its "Lessons" tab, the number
+ * schedule of a teacher and of the developer (open lessons, their places and leaders) and the student card (its "Lessons" tab, the number
  * statuses a result mirrors onto, the homework built from them). Only open lessons have a realtime event
  * (`schedule-changed`), so every lesson mutation — on the board, in the list or in the schedule — calls
  * this one helper and no screen is left showing a lesson that is gone.

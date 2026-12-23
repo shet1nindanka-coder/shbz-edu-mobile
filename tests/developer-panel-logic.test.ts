@@ -17,7 +17,9 @@ import {
   budgetRows,
   canSubmitBroadcast,
   filterRecipients,
+  loginShownIds,
   pickedStudents,
+  retentionQuestionTexts,
   shortDateTime,
   statSections,
   toggleRecipient,
@@ -171,11 +173,59 @@ test("PANEL_ACTION_ROWS: every panel action once, in the site's order; only rese
   );
 });
 
+test("retentionQuestionTexts: the clean-up now names the photos, a shorter term — the present one and what goes", () => {
+  const t = ru.retentionConfirm;
+  assert.deepEqual(retentionQuestionTexts({ photos: 2, days: 36, previousDays: null }, t, "ru"), {
+    title: "Удалить 2 фото решений?",
+    description: "Это фото ДЗ и сдач на занятиях старше 36 дней. Они удалятся навсегда, вернуть их нельзя.",
+    confirm: "Удалить фото",
+    pending: "Удаляем…",
+  });
+  const shorter = retentionQuestionTexts({ photos: 5, days: 21, previousDays: 365 }, t, "ru");
+  assert.deepEqual([shorter.title, shorter.confirm, shorter.pending], ["Сократить срок хранения фото до 21 дня?", "Сократить срок", "Сохраняем…"]);
+  assert.equal(shorter.description, "Сейчас срок — 365 дней. Ближайшая ежедневная уборка навсегда сотрёт 5 фото решений старше нового срока.");
+  // Until now nothing was deleted, and nothing is old enough yet.
+  assert.equal(
+    retentionQuestionTexts({ photos: 0, days: 3650, previousDays: 0 }, t, "ru").description,
+    "Сейчас фото не удаляются. Фото старше нового срока пока нет, но следующие будут удаляться раньше.",
+  );
+  assert.ok(retentionQuestionTexts({ photos: 1, days: 1, previousDays: null }, en.retentionConfirm, "en").title.includes("1"));
+});
+
 const students = [
-  { id: "a", name: "Артём Белов" },
-  { id: "d", name: "Дарья Орлова" },
-  { id: "i", name: "Илья Соколов" },
+  { id: "a", name: "Артём Белов", login: "belov.artem@example.com" },
+  { id: "d", name: "Дарья Орлова", login: "dasha@example.com" },
+  { id: "i", name: "Илья Соколов", login: "ilya@example.com" },
 ];
+
+test("filterRecipients: name or login, any keyboard layout, transliteration (95-sync-developer C7)", () => {
+  const found = (query: string) => filterRecipients(students, query).map((student) => student.id);
+  assert.deepEqual(found("dasha@"), ["d"]);
+  // «ilya» typed with the Russian layout, «илья» with the English one.
+  assert.deepEqual(found("шднф"), ["i"]);
+  assert.deepEqual(found("bkmz"), ["i"]);
+  assert.deepEqual(found("belov"), ["a"]);
+  // «ё» is «е», every word has to match.
+  assert.deepEqual(found("артем бел"), ["a"]);
+  assert.deepEqual(found("артем орл"), []);
+});
+
+test("filterRecipients: a login typed in full comes first", () => {
+  const namesakes = [
+    { id: "2", name: "Иван Петров", login: "ivan.petrov2" },
+    { id: "19", name: "Иван Петров", login: "ivan.petrov19" },
+    { id: "1", name: "Иван Петров", login: "ivan.petrov" },
+  ];
+  assert.deepEqual(filterRecipients(namesakes, " Ivan.Petrov ").map((student) => student.id), ["1", "2", "19"]);
+  assert.deepEqual(filterRecipients(namesakes, "ivan.petr").map((student) => student.id), ["2", "19", "1"]);
+});
+
+test("loginShownIds: namesakes always, everybody while a search is typed", () => {
+  const list = [...students, { id: "d2", name: "дарья  Орлова", login: "orlova.d@example.com" }];
+  assert.deepEqual([...loginShownIds(list, " ")].sort(), ["d", "d2"]);
+  assert.deepEqual([...loginShownIds(students, "")], []);
+  assert.equal(loginShownIds(list, "и").size, 4);
+});
 
 test("filterRecipients: case-insensitive substring of the name; a blank query keeps everyone", () => {
   assert.deepEqual(filterRecipients(students, "  "), students);

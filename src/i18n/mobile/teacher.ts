@@ -18,8 +18,6 @@ const ru = {
   },
   // Students list (`teacher.students`): wording the site does not have, and touch wording for its "click" hints.
   students: {
-    // The site shows three buttons per row; a phone row has one "⋯" that opens them in a sheet.
-    actionsFor: "Действия: {name}",
     // «Открыть» of the tablet summary: its accessible name says whose card.
     openCardOf: "Открыть карточку: {name}",
     copyHint: "Нажмите, чтобы скопировать",
@@ -47,6 +45,9 @@ const ru = {
   },
   review: {
     nothingToCheck: "Проверять нечего",
+    // Titles of the PDF viewer: «ДЗ 1 · Тема · Задания» (the menu's own «Задания (PDF)» would say PDF twice).
+    tasks: "Задания",
+    answers: "Ответы",
     // Spoken name of the red counter of a homework: «5 номеров ждут проверки».
     toCheckForms: ["{n} номер ждёт проверки", "{n} номера ждут проверки", "{n} номеров ждут проверки"],
     // A status group has no visible caption on a phone; this is its accessible name.
@@ -115,7 +116,6 @@ const en: typeof ru = {
     upcoming: "Upcoming lessons",
   },
   students: {
-    actionsFor: "Actions: {name}",
     openCardOf: "Open the card: {name}",
     copyHint: "Tap to copy",
     empty: "No students yet",
@@ -133,6 +133,8 @@ const en: typeof ru = {
   },
   review: {
     nothingToCheck: "Nothing to check",
+    tasks: "Tasks",
+    answers: "Answers",
     toCheckForms: ["{n} problem to check", "{n} problems to check"],
     statusAria: "Status of problem {n}",
     noCondition: "No statement has been added for this problem.",

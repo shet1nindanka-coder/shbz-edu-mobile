@@ -1,21 +1,22 @@
 /**
  * Mock member `calls` — parent calls (owner spec 06 §3, changed by docs/spec/91-sync-teacher-students.md,
- * 91-sync-developer C11 and 93-sync-teacher-students §2.12 / §3.4 rules 9–11; 94 R4, R12). Both staff roles read
- * every student with the scope «★ Избранные и занятия на неделе» (the viewer's own favorites ∪ students of the
- * lessons he leads this week) or all; only a TEACHER records calls, a DEVELOPER reads. Split out of the former
- * `groups-calls-stats` member (92 R1).
+ * 91-sync-developer C11, 93-sync-teacher-students §2.12 / §3.4 rules 9–11, 95-sync-teacher-students §2.1 / §3.5
+ * rules 1–2; 94 R4, R12). Both staff roles read every student with the scope «★ Избранные и занятия на неделе» (the
+ * viewer's own favorites ∪ students of the lessons he leads this week) or all; only a TEACHER records calls, a
+ * DEVELOPER reads. Split out of the former `groups-calls-stats` member (92 R1).
+ *
+ * The list comes in portions: who is due is worked out for every student of the selection, the journal with its
+ * comments is read only for the rows of the portion.
  */
 import type { ParentCallsApi } from "@/api/client";
 import type { IsoDateTime, ParentCallEntry, ParentCallLog, ParentCallReminder, ParentCallStudentOverview, StudentListScope } from "@/api/types";
 import { LIMITS, PARENT_CALL_OUTCOMES } from "@/api/types";
-import { calendarDaysBetween, resolveParentCallDate, resolveParentCallReminder } from "@/domain/parent-call-state";
-import { matchesStudentListFilters, matchesUserSearch } from "@/domain/student-list";
-import { normalizeMultilineText, normalizeSingleLineText } from "@/domain/text";
+import { calendarDaysBetween, pickParentCallPage, resolveParentCallDate, resolveParentCallReminder } from "@/domain/parent-call-state";
+import { matchesStudentListFilters, matchesUserSearch, nextStudentListShow, parseStudentListParams } from "@/domain/student-list";
+import { normalizeMultilineText } from "@/domain/text";
 
 import type { MockContext } from "../context";
 import type { MockUser } from "../store/schema";
-
-const REMINDER_ORDER = { overdue: 0, due: 1, ok: 2 } as const;
 
 export function createCalls(ctx: MockContext): ParentCallsApi {
   const { store, errors, auth, q, limits } = ctx;
@@ -89,43 +90,49 @@ export function createCalls(ctx: MockContext): ParentCallsApi {
       if (user.role === "DEVELOPER") ctx.notify.ensureParentCallReminders(user.id);
 
       const now = ctx.nowDate();
-      const search = normalizeSingleLineText(String(query?.q ?? "")).slice(0, LIMITS.listSearchMaxLength);
+      // The bounds of the students list: 30 … 300 rows, rubbish → the default (95 §2.1 item 1).
+      const params = parseStudentListParams({
+        q: typeof query?.q === "string" ? query.q : undefined,
+        show: query?.show === undefined ? undefined : String(query.show),
+      });
       const filters = {
         activity: query?.activity === "active" || query?.activity === "inactive" ? query.activity : null,
         homework: query?.hw === "has" || query?.hw === "none" ? query.hw : null,
       };
+      const linkedId = ctx.validate.id(query?.studentId);
       const all = q.allStudents();
       // «★ Избранные и занятия на неделе» for BOTH staff roles (93-sync-teacher-students §3.4 rule 9, 94 R4): the
       // viewer's own favorites ∪ students of the lessons he leads or co-leads now … +7 days. Not
       // `q.focusStudentIds`, which stays «every student» for a developer (home, realtime).
       const focus = q.callsFocusIds(user);
       const requested: StudentListScope | null = query?.scope === "favorites" || query?.scope === "all" ? query.scope : null;
-      // A search always looks through everybody; without a choice the list opens on the focus while it has anyone.
-      const scope: StudentListScope = search ? "all" : (requested ?? (focus.size > 0 ? "favorites" : "all"));
+      // A search always looks through everybody; a reminder's link without a chosen tab opens «all» (the student may be
+      // nobody's favorite); without a choice the list opens on the focus while it has anyone.
+      const scope: StudentListScope = params.query
+        ? "all"
+        : (requested ?? (linkedId !== null ? "all" : focus.size > 0 ? "favorites" : "all"));
       const pool = scope === "favorites" ? all.filter((student) => focus.has(student.id)) : all;
 
-      // Name order first; the sort below is stable, so equal rows keep it.
-      const students = pool
-        .filter((student) => matchesUserSearch(student, search))
+      // Who is due — for the whole selection, in the name order (equal rows keep it): that is what the counts and the
+      // portion are taken from. The journal with its comments is read below, for the rows of the portion only.
+      const selection = pool
+        .filter((student) => matchesUserSearch(student, params.query))
         .filter((student) => matchesStudentListFilters(q.filterFacts(student.id), filters, now.getTime()))
-        .map((student) => overviewOf(student, now))
-        .sort(
-          (left, right) =>
-            REMINDER_ORDER[left.reminder.state] - REMINDER_ORDER[right.reminder.state] || right.reminder.daysSinceAnchor - left.reminder.daysSinceAnchor,
-        );
+        .map((student) => ({ id: student.id, student, reminder: reminderOf(student, callsNewestFirst(student.id), now).reminder }));
 
       return {
         canRecord: user.role === "TEACHER",
         scope,
         scopeCounts: { favorites: focus.size, all: all.length },
-        students,
+        // The most urgent `show`, then the student a reminder leads to when he is not among them. An id that is not in
+        // the selection changes nothing.
+        students: pickParentCallPage(selection, params.show, linkedId).map((row) => overviewOf(row.student, now)),
         counts: {
-          overdue: students.filter((row) => row.reminder.state === "overdue").length,
-          due: students.filter((row) => row.reminder.state === "due").length,
-          total: students.length,
+          overdue: selection.filter((row) => row.reminder.state === "overdue").length,
+          due: selection.filter((row) => row.reminder.state === "due").length,
+          total: selection.length,
         },
-        // SYNC-TODO(teacher-students): portions of `show`, the linked student, `counts` over the selection (95 §3.5).
-        nextShow: null,
+        nextShow: nextStudentListShow(params.show, selection.length),
       };
     },
 

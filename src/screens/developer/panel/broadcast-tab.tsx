@@ -13,6 +13,7 @@ import {
   BROADCAST_TITLE_MAX,
   broadcastRequest,
   canSubmitBroadcast,
+  loginShownIds,
   pickedStudents,
   toggleRecipient,
   type BroadcastMode,
@@ -50,6 +51,8 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
   const bodyRef = useRef<TextInputInstance>(null);
 
   const picked = pickedStudents(students, pickedIds);
+  // A picked namesake keeps the login: the name alone does not say who gets the notification.
+  const withLogin = loginShownIds(students, '');
   const recipients = mode === 'all' ? students.length : picked.length;
 
   const send = useMutation({
@@ -126,11 +129,16 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
                     <View key={student.id} style={styles.chip} testID={`broadcast-picked-${student.id}`}>
                       <Text variant="smallStrong" numberOfLines={1} style={styles.chipName}>
                         {student.name}
+                        {withLogin.has(student.id) ? (
+                          <Text variant="small" color="textMuted">
+                            {` ${student.login}`}
+                          </Text>
+                        ) : null}
                       </Text>
                       <IconButton
                         icon="close"
                         variant="danger"
-                        accessibilityLabel={format(t.remove, { name: student.name })}
+                        accessibilityLabel={format(t.remove, { name: `${student.name}, ${student.login}` })}
                         onPress={() => setPickedIds((ids) => toggleRecipient(ids, student.id))}
                         disabled={send.isPending}
                         testID={`broadcast-remove-${student.id}`}

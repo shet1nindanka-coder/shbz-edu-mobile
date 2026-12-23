@@ -94,12 +94,13 @@ export function ListRow({
             </Text>
           ) : null)}
       </View>
-      {right ??
-        (meta ? (
-          <Text variant="small" color="textMuted" tabular numberOfLines={1} style={styles.meta}>
-            {meta}
-          </Text>
-        ) : null)}
+      {right ? (
+        <View style={styles.right}>{right}</View>
+      ) : meta ? (
+        <Text variant="small" color="textMuted" tabular numberOfLines={1} style={styles.meta}>
+          {meta}
+        </Text>
+      ) : null}
       {showChevron ? <Icon name="chevronRight" size={20} color="textMuted" /> : null}
     </>
   );
@@ -150,5 +151,7 @@ const useStyles = makeStyles((t) => ({
   selected: { backgroundColor: t.colors.softBg },
   texts: { flex: 1, minWidth: 0, gap: 2 },
   meta: { flexShrink: 0, maxWidth: '45%' },
+  // A box of its own: a chip aligns itself to the start of its row and would stand at the top of a tall one.
+  right: { flexShrink: 1 },
   disabled: { opacity: 0.5 },
 }));

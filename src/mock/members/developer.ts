@@ -8,7 +8,9 @@
  * here, and `message` is the audit template rendered for the request language. The December sync
  * (93-sync-developer C2, C3, §3.3.2): the server monitor (`getServerMonitor`, simulated by
  * `rules/server-monitor.ts`), the availability check and the Telegram test, the settings diff in the journal,
- * the titled broadcast row with its recipients, and the journal's sections.
+ * the titled broadcast row with its recipients, and the journal's sections. The sync of 23.12.2026 (95-sync-developer
+ * C5, C6, §3.3.2; 96 R9, R32): a question before solution photos are deleted (data, not an error), the model of the
+ * solution checks in the connection test, stuck checks without the queued ones, the video server.
  */
 import type { DeveloperApi } from "@/api/client";
 import type {
@@ -24,7 +26,9 @@ import type {
   Locale,
   PanelAction,
   PanelActionResult,
+  PhotoRetentionQuestion,
   ReasoningEffort,
+  RetentionConfirmation,
   SiteSettings,
   UserRole,
 } from "@/api/types";
@@ -39,6 +43,7 @@ import { deriveLessonStatus } from "@/domain/lesson-status";
 import { formatInZone } from "@/domain/dates";
 import { format } from "@/lib/i18n";
 import { DAY_MS, MINUTE_MS } from "@/domain/moscow-time";
+import { isShorterPhotoRetention } from "@/domain/photo-retention";
 import { DEVICE_ZONE } from "@/domain/time-zone";
 import { diffSiteSettings, formatSettingChanges } from "@/domain/site-settings-diff";
 import { matchesUserSearch } from "@/domain/student-list";
@@ -63,6 +68,8 @@ const AI_BUDGET_SCOPES = Object.keys(AI_BUDGETS) as AiBudgetScope[];
 const MONTH_MS = 30 * DAY_MS;
 /** Latency the mocked model reports for the connection test. Deterministic: no randomness in the mock. */
 export const MOCK_AI_PING_MS = 640;
+/** Latency of the model of the solution checks in the same test. */
+export const MOCK_CHECK_PING_MS = 520;
 /** Latency of the shortlist model in the same test (a cheaper, faster model). */
 export const MOCK_SHORTLIST_PING_MS = 410;
 
@@ -84,6 +91,9 @@ type SettingRule =
 
 const int = (min: number, max: number): SettingRule => ({ kind: "int", min, max });
 
+/** `MAX_AI_CHECK_CONCURRENCY` of the site's `lib/site-settings.ts` (875fb96). */
+const MAX_AI_CHECK_CONCURRENCY = 16;
+
 /** The 29 keys with the site's ranges (`applySettingRows`). */
 const SETTING_RULES: { [K in keyof SiteSettings]: SettingRule } = {
   aiEnabled: { kind: "bool" },
@@ -93,7 +103,7 @@ const SETTING_RULES: { [K in keyof SiteSettings]: SettingRule } = {
   aiMinConfidence: { kind: "float", min: 0, max: 1 },
   aiDailyLimit: int(1, 100_000),
   aiPerStudentHourlyLimit: int(1, 1000),
-  aiCheckConcurrency: int(1, 8),
+  aiCheckConcurrency: int(1, MAX_AI_CHECK_CONCURRENCY),
   photoRetentionDays: int(0, 3650),
   maxPhotosPerAssignment: int(LIMITS.maxPhotosPerAssignment.min, LIMITS.maxPhotosPerAssignment.max),
   completedChecksKept: int(1, 500),
@@ -170,6 +180,13 @@ export function applySettingsPatch(current: SiteSettings, defaults: SiteSettings
   return next as unknown as SiteSettings;
 }
 
+/**
+ * A body with none of the known keys is a broken request, not «reset everything»: the site refuses a form
+ * without its fields (95-sync-developer C5).
+ */
+const hasSettingKey = (values: unknown): boolean =>
+  typeof values === "object" && values !== null && !Array.isArray(values) && SETTING_KEYS.some((key) => (values as Record<string, unknown>)[key] !== undefined);
+
 const asText = (value: unknown): string | undefined => (value === undefined || value === null ? undefined : String(value));
 
 /** `costRub.toFixed(2)`, with a decimal comma for a Russian CSV; null without a cost. */
@@ -242,6 +259,13 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
     return latest;
   };
 
+  /**
+   * A check is stuck when it is older than 15 minutes AND nothing here works on it. One that still has its deferred
+   * step waits in the queue, whatever its age (the site's `staleCheckWhere` skips what the process holds, 875fb96).
+   */
+  const isStuck = (row: { id: string; status: string }, startedAt: IsoDateTime, before: IsoDateTime): boolean =>
+    (row.status === "PENDING" || row.status === "CHECKING") && startedAt < before && ctx.jobs.pending(row.id).length === 0;
+
   const panelStats = (): DeveloperPanelStats => {
     const now = ctx.now();
     const dayAgo = new Date(now - DAY_MS).toISOString();
@@ -252,7 +276,6 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
     // rows whose deferred job is still queued: waiting (PENDING) checks of both kinds — the site's check
     // queue is shared by homework checks and lesson submissions — and every AI job not finished yet.
     const isQueued = (row: { id: string; status: string }) => row.status === "PENDING" && ctx.jobs.pending(row.id).length > 0;
-    const inFlight = (status: string) => status === "PENDING" || status === "CHECKING";
     let aiCostDayRub = 0;
     let aiCostMonthRub = 0;
     for (const row of store.auditLogs.filter((entry) => entry.category === "AI" && entry.costRub !== null && entry.createdAt >= monthAgo)) {
@@ -267,8 +290,8 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
       aiQueueLength: store.jobs.count((job) => job.kind === "planGeneration" || job.kind === "homeworkEdit" || job.kind === "studentPortrait"),
       liveLessons: store.lessons.count((lesson) => lesson.kind === "LESSON" && deriveLessonStatus(lesson, now) === "ACTIVE"),
       staleChecks:
-        store.homeworkChecks.count((check) => inFlight(check.status) && check.createdAt < staleBefore) +
-        store.submissions.count((submission) => inFlight(submission.status) && submission.submittedAt < staleBefore),
+        store.homeworkChecks.count((check) => isStuck(check, check.createdAt, staleBefore)) +
+        store.submissions.count((submission) => isStuck(submission, submission.submittedAt, staleBefore)),
       aiCostDayRub: round(aiCostDayRub),
       aiCostMonthRub: round(aiCostMonthRub),
       studentsCount: store.users.by("role", "STUDENT").length,
@@ -315,31 +338,57 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
     const main = pingModel(model, MOCK_AI_PING_MS);
     if (!main.ok) return auditReturn(developer, "developer.ai_ping", false, main.failure, { category: "AI", meta: main.meta });
 
-    // The shortlist runs on its own cheaper model: tested too when it is set and differs from the main one.
+    // The solution checks and the first stage of the selection have models of their own: tested too, side by side, when
+    // they are set and differ from the main one. A blank check model means the main one.
+    const checkModel = settings.aiCheckModel.trim() || model;
     const shortlistModel = settings.aiShortlistModel.trim();
-    if (!shortlistModel || shortlistModel === model) {
+    const others = Array.from(new Set([checkModel, shortlistModel])).filter((name) => name && name !== model);
+    if (others.length === 0) {
       return auditReturn(developer, "developer.ai_ping", true, { key: "developer.ai_ping", params: { model, elapsedMs: main.elapsedMs } }, { category: "AI", meta: main.meta });
     }
 
-    const shortlist = pingModel(shortlistModel, MOCK_SHORTLIST_PING_MS);
-    const meta = { main: main.meta, shortlist: shortlist.meta };
-    if (!shortlist.ok) {
-      return auditReturn(
-        developer,
-        "developer.ai_ping",
-        false,
-        { key: "developer.ai_ping_shortlist_failed", params: { model, elapsedMs: main.elapsedMs, shortlistModel, reason: shortlist.reason } },
-        { category: "AI", meta },
-      );
+    const pings = others.map((name) => ({ name, ping: pingModel(name, name === checkModel ? MOCK_CHECK_PING_MS : MOCK_SHORTLIST_PING_MS) }));
+    const meta = { main: main.meta, others: pings.map(({ ping }) => ping.meta) };
+    const failed = pings.flatMap(({ name, ping }) => (ping.ok ? [] : [{ name, reason: ping.reason }]));
+    // Without the check model no check works; without the shortlist model the selection falls back to the main one: the
+    // first failure is the one to say.
+    const failure = failed.find((entry) => entry.name === checkModel) ?? failed[0];
+    if (failure) {
+      const text: AuditText =
+        failure.name === checkModel
+          ? { key: "developer.ai_ping_check_failed", params: { model, elapsedMs: main.elapsedMs, checkModel, reason: failure.reason } }
+          : { key: "developer.ai_ping_shortlist_failed", params: { model, elapsedMs: main.elapsedMs, shortlistModel, reason: failure.reason } };
+      return auditReturn(developer, "developer.ai_ping", false, text, { category: "AI", meta });
     }
-    return auditReturn(
-      developer,
-      "developer.ai_ping",
-      true,
-      { key: "developer.ai_ping_both", params: { model, elapsedMs: main.elapsedMs, shortlistModel, shortlistMs: shortlist.elapsedMs } },
-      { category: "AI", meta },
-    );
+
+    const models = [`${model} — ${main.elapsedMs}`, ...pings.flatMap(({ name, ping }) => (ping.ok ? [`${name} — ${ping.elapsedMs}`] : []))].join(", ");
+    return auditReturn(developer, "developer.ai_ping", true, { key: "developer.ai_ping_all", params: { models } }, { category: "AI", meta });
   };
+
+  /**
+   * `countExpiredHomeworkPhotos`: how many solution photos a clean-up with this term would delete. Files are counted,
+   * not rows: one photo is attached to a homework and to its checks, and it stays while its newest use is younger
+   * than the term.
+   */
+  const countExpiredPhotos = (days: number): number => {
+    if (!(days > 0)) return 0;
+    const newestUse = new Map<string, IsoDateTime>();
+    const countUse = (fileId: string, at: IsoDateTime | undefined) => {
+      if (at === undefined) return;
+      const known = newestUse.get(fileId);
+      if (known === undefined || at > known) newestUse.set(fileId, at);
+    };
+    for (const photo of store.homeworkPhotos.all()) countUse(photo.fileId, photo.createdAt);
+    for (const photo of store.homeworkCheckPhotos.all()) countUse(photo.fileId, store.homeworkChecks.get(photo.checkId)?.createdAt);
+    for (const photo of store.submissionPhotos.all()) countUse(photo.fileId, store.submissions.get(photo.submissionId)?.submittedAt);
+    const cutoff = new Date(ctx.now() - days * DAY_MS).toISOString();
+    let expired = 0;
+    for (const at of newestUse.values()) if (at < cutoff) expired += 1;
+    return expired;
+  };
+
+  /** Nothing has been done: the developer is asked first (data, not an error — 96 R32). */
+  const retentionQuestion = (retention: PhotoRetentionQuestion): PanelActionResult => ({ ok: false, message: "", retention });
 
   /** `pruneExpiredHomeworkPhotos`: photo links older than `photoRetentionDays` go, then the files nothing uses. */
   const pruneExpiredPhotos = (): { submissionPhotos: number; checkPhotos: number; lessonPhotos: number; files: number } => {
@@ -370,14 +419,19 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
     return total;
   };
 
-  const runRetention = (developer: Developer): PanelActionResult => {
+  const runRetention = (developer: Developer, confirmation?: RetentionConfirmation): PanelActionResult => {
+    const days = ctx.settings().photoRetentionDays;
+    const photos = countExpiredPhotos(days);
+    // Deleted photos cannot be brought back: while there is something to delete the first call only asks.
+    if (photos > 0 && confirmation?.confirmedRetentionDays !== days) return retentionQuestion({ photos, days, previousDays: null });
+
     const result = pruneExpiredPhotos();
-    // The message counts homework photos only (attached + snapshots); lesson photos are in `meta`.
+    // Homework photos, their check snapshots and the photos of lesson solutions.
     return auditReturn(
       developer,
       "developer.retention_run",
       true,
-      { key: "developer.retention_run", params: { photos: result.submissionPhotos + result.checkPhotos, files: result.files } },
+      { key: "developer.retention_run", params: { photos: result.submissionPhotos + result.checkPhotos + result.lessonPhotos, files: result.files } },
       { meta: { ...result } },
     );
   };
@@ -394,17 +448,15 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
     // `failStaleChecks`: homework checks and lesson submissions share one queue and freeze the same way.
     const threshold = new Date(ctx.now() - STALE_CHECK_UNFREEZE_MS).toISOString();
     const checkedAt = ctx.nowIso();
-    const inFlight = (status: string) => status === "PENDING" || status === "CHECKING";
     const { homework, lesson } = store.transaction(() => {
-      const staleChecks = store.homeworkChecks.filter((check) => inFlight(check.status) && check.createdAt < threshold);
+      const staleChecks = store.homeworkChecks.filter((check) => isStuck(check, check.createdAt, threshold));
       for (const check of staleChecks) {
         store.homeworkChecks.update(check.id, { status: "FAILED", activeSlot: null, error: UNFROZEN_CHECK_ERROR, checkedAt });
-        // The check is terminal now: its deferred transitions must not run later. No budget slot is given
+        // The check is terminal now (it had no deferred step left, or it would not be stuck). No budget slot is given
         // back — only the per-student stale sweep of the student routes refunds (90-addendum-3 §3).
-        ctx.jobs.cancel(check.id);
         store.rowScripts.delete(check.id);
       }
-      const staleSubmissions = store.submissions.filter((submission) => inFlight(submission.status) && submission.submittedAt < threshold);
+      const staleSubmissions = store.submissions.filter((submission) => isStuck(submission, submission.submittedAt, threshold));
       // Through the one way to FAILED (96 R13): a resubmission after «не решил» goes back to the teacher, and a
       // solution that never reached the model gives its AI slots back.
       for (const submission of staleSubmissions) ctx.submissions.failSubmission(submission.id, UNFROZEN_CHECK_ERROR);
@@ -509,7 +561,7 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
     return finishAvailabilityCheck(developer);
   };
 
-  const ACTIONS: Record<PanelAction, (developer: Developer) => PanelActionResult | Promise<PanelActionResult>> = {
+  const ACTIONS: Record<PanelAction, (developer: Developer, confirmation?: RetentionConfirmation) => PanelActionResult | Promise<PanelActionResult>> = {
     "test-ai": testAi,
     "run-retention": runRetention,
     "reset-ai-budget": resetAiBudget,
@@ -605,6 +657,8 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
         monitor: store.monitor,
         availabilityEnabled: store.controls.availabilityEnabled,
         telegramConfigured: store.controls.telegramConfigured,
+        videoServer: store.controls.videoServer,
+        calls: ctx.lessonCalls.running(),
       });
     },
 
@@ -625,11 +679,18 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
       };
     },
 
-    async saveSettings(values) {
+    async saveSettings(values, confirmation) {
       const developer = auth.requireDeveloper();
+      if (!hasSettingKey(values)) return { ...panelResult(false, { key: "developer.settings_failed" }), settings: { ...ctx.settings() } };
       // "The default of the key" is the env default on the site; the mock's environment is the seeded defaults.
       const before = { ...ctx.settings() };
       const next = applySettingsPatch(before, defaultSiteSettings(), values);
+      // A shorter term deletes solution photos for good, and a slip in the field («36» for «365») is easy to miss:
+      // first the question with the number of photos, then the save with the term the developer confirmed.
+      const days = next.photoRetentionDays;
+      if (values.photoRetentionDays !== undefined && isShorterPhotoRetention(before.photoRetentionDays, days) && confirmation?.confirmedRetentionDays !== days) {
+        return { ...retentionQuestion({ photos: countExpiredPhotos(days), days, previousDays: before.photoRetentionDays }), settings: before };
+      }
       // Saving always writes all 29 keys. `500 saveFailed` (a missing `SiteSetting` table) cannot happen here.
       store.patchSettings(next);
       // The journal row says what changed («aiModel: a → b»); the developer gets the panel's usual answer.
@@ -647,11 +708,11 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
       return { ...result, settings: { ...ctx.settings() } };
     },
 
-    async runAction(action) {
+    async runAction(action, confirmation) {
       const developer = auth.requireDeveloper();
       // SPEC-GAP: the contract lists no error for an unknown `{action}` path value; the generic 400 is used.
       if (!ctx.validate.oneOf(action, PANEL_ACTIONS)) throw ctx.errors.invalidData();
-      return ACTIONS[action](developer);
+      return ACTIONS[action](developer, confirmation);
     },
 
     async broadcast(input) {

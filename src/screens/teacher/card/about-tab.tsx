@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { RefreshControl, ScrollView, View } from 'react-native';
 
 import { qk, useApi } from '@/api';
+import { useListPageStyle } from '@/components/list-page';
 import { LoadFailure, loadFailureOf } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
@@ -28,6 +29,7 @@ export type AboutTabProps = { studentId: string; chrome: CardChrome };
  */
 export function AboutTab({ studentId, chrome }: AboutTabProps) {
   const styles = useStyles();
+  const listStyle = useListPageStyle();
   const theme = useTheme();
   const api = useApi();
   const navigation = useAppNavigation();
@@ -106,7 +108,7 @@ export function AboutTab({ studentId, chrome }: AboutTabProps) {
   return (
     <CardScreen chrome={chrome}>
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={listStyle}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -127,10 +129,6 @@ export function AboutTab({ studentId, chrome }: AboutTabProps) {
 }
 
 const useStyles = makeStyles((t) => ({
-  content: {
-    paddingHorizontal: t.space.gutter,
-    paddingBottom: t.space.pageBottom,
-  },
   stack: { gap: t.space.block },
   emptyActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: t.space.md },
 }));

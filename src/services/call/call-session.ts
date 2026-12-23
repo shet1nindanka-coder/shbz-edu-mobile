@@ -19,7 +19,11 @@ export const CALL_LEFT_REFRESH_MS = 4_000;
 /** How often a running call is written down: the OS may close the app at any moment. */
 const ALIVE_MARK_MS = 60_000;
 
-export type ActiveCall = CallLesson & { engine: CallEngine };
+export type ActiveCall = CallLesson & {
+  engine: CallEngine;
+  /** Opened to join at once («Вернуться в звонок»): there is no check before it, and none may flash by. */
+  straight: boolean;
+};
 
 export type CallSessionState = {
   call: ActiveCall | null;
@@ -190,7 +194,7 @@ export function createCallSession({ createEngine, storage, onLeft }: CallSession
     withdrawOffer();
     if (!foreground) engine.setForeground(false);
     unsubscribeEngine = engine.subscribe(followEngine);
-    set({ call: { lessonId, title, role, engine } });
+    set({ call: { lessonId, title, role, engine, straight: joinNow } });
     void (joinNow ? engine.join({ takeover }) : engine.prepare());
     followEngine();
   }

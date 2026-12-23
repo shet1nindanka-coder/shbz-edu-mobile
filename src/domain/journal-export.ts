@@ -85,22 +85,25 @@ export type JournalCsvHeaders = {
 };
 
 /**
- * Значение ячейки CSV. Кавычим всегда — в промптах учителей бывают «;», переводы строк и кавычки.
- * Ведущие = + - @ экранируем апострофом: Excel иначе исполнит ячейку как формулу (CSV-инъекция),
- * а промпт учителя и ответ модели — это чужой текст.
+ * Чужой текст (логин со страницы входа, промпт учителя, ответ модели) не должен стать формулой: перед = + - @ в
+ * начале ячейки ставим апостроф. И после запятой, «;», табуляции и перевода строки — тоже: Excel с другим
+ * разделителем списков режет строку по ним, и продолжение текста оказывается началом новой ячейки.
  */
+function defuseFormulas(text: string): string {
+  return text.replace(/(?:^|[,;\t\r\n])[ "]*(?=[=+\-@])/g, "$&'");
+}
+
+function quoteCell(text: string): string {
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+/** Значение ячейки CSV. Кавычим всегда — в промптах учителей бывают «;», переводы строк и кавычки. */
 export function csvCell(value: string | number | null | undefined): string {
   if (value === null || value === undefined) {
     return '""';
   }
 
-  let text = String(value);
-
-  if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) {
-    text = `'${text}`;
-  }
-
-  return `"${text.replace(/"/g, '""')}"`;
+  return quoteCell(typeof value === "string" ? defuseFormulas(value) : String(value));
 }
 
 /**
@@ -132,11 +135,12 @@ export function buildJournalCsv(rows: JournalExportRow[], headers: JournalCsvHea
 
   const lines = rows.map((row) => {
     const planner = plannerMetaOf(row.meta);
-    const items = planner
-      ? [...planner.resultItems, ...planner.resultExtraItems.map((item) => `+ ${item}`)].join("\n")
-      : null;
-
-    return [
+    // «+» у дополнительных номеров — наш собственный, поэтому обезвреживаем сами номера, а не готовый список.
+    const items = [
+      ...(planner?.resultItems ?? []).map(defuseFormulas),
+      ...(planner?.resultExtraItems ?? []).map((item) => `+ ${defuseFormulas(item)}`)
+    ].join("\n");
+    const before = [
       row.when,
       row.actorName,
       row.actorRole,
@@ -146,8 +150,9 @@ export function buildJournalCsv(rows: JournalExportRow[], headers: JournalCsvHea
       row.outcome,
       row.targetLabel,
       row.summary,
-      planner?.teacherNote ?? null,
-      items,
+      planner?.teacherNote ?? null
+    ];
+    const after = [
       planner?.resultSummary ?? null,
       row.model,
       row.inputTokens,
@@ -156,9 +161,9 @@ export function buildJournalCsv(rows: JournalExportRow[], headers: JournalCsvHea
       row.durationMs,
       row.error,
       row.meta === null || row.meta === undefined ? null : JSON.stringify(row.meta)
-    ]
-      .map(csvCell)
-      .join(";");
+    ];
+
+    return [...before.map(csvCell), quoteCell(items), ...after.map(csvCell)].join(";");
   });
 
   return `﻿${[header.map(csvCell).join(";"), ...lines].join("\r\n")}\r\n`;

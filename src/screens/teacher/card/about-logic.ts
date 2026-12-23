@@ -36,18 +36,29 @@ export function overviewHomeworkChip(homework: { state: OverviewHomeworkState; o
   return { label: t.current.state[homework.state], tone };
 }
 
-/** The result line of a recent lesson: the results once any is marked, else «итоги ещё не отмечены». */
+/**
+ * The result line of a recent lesson: the results once any is marked — with how many numbers still have no mark («…
+ * · без отметки 5»: an unmarked one is not «не решено», 95 §2.6 item 3) — else «итоги ещё не отмечены».
+ */
 export function overviewLessonResult(lesson: StudentOverviewDto['current']['lessons'][number], t: AboutDict): string {
-  if (lesson.total - lesson.unmarked > 0) {
-    return format(t.current.lessonResult, {
-      solved: lesson.solved,
-      partial: lesson.partial,
-      notSolved: lesson.notSolved,
-      skipped: lesson.skipped,
-      total: lesson.total,
-    });
-  }
-  return format(t.current.lessonUnmarked, { total: lesson.total });
+  if (lesson.total - lesson.unmarked === 0) return format(t.current.lessonUnmarked, { total: lesson.total });
+  const result = format(t.current.lessonResult, {
+    solved: lesson.solved,
+    partial: lesson.partial,
+    notSolved: lesson.notSolved,
+    skipped: lesson.skipped,
+    total: lesson.total,
+  });
+  return lesson.unmarked > 0 ? `${result} · ${format(t.current.lessonPartlyMarked, { n: lesson.unmarked })}` : result;
+}
+
+/**
+ * What else a lesson was about: the topics its title does not name already (an auto-title is «Индивидуальное ·
+ * Квадратные функции»: the same words twice read as a mistake).
+ */
+export function lessonExtraTopics(lesson: Pick<StudentOverviewDto['current']['lessons'][number], 'title' | 'topics'>): string[] {
+  const title = lesson.title ?? '';
+  return lesson.topics.filter((topic) => !title.includes(topic));
 }
 
 /** Heights of the four week bars (3..max px), the current week last — the site's 40 px column. */

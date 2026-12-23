@@ -4,10 +4,13 @@
 import { describe, expect, it } from '@jest/globals';
 
 import { byTestId, hasTestId, visibleText, visit } from './support/drive';
-import { textOf, type HostNode } from './support/tree';
+import { all, textOf, type HostNode } from './support/tree';
 
 const ANNA = 'teacher@example.com';
 const DEV = 'dev@example.com';
+
+/** The site keeps a number with its unit by a no-break space; the words are what is compared here. */
+const plain = (text: string): string => text.replace(/\u00a0/g, ' ');
 
 /** Whether `node` is rendered inside `ancestor`. */
 function within(ancestor: HostNode, node: HostNode): boolean {
@@ -70,17 +73,25 @@ describe('lesson board «add a problem»: the fallback topic is pinned once the 
 });
 
 describe('lesson board: when the lesson is and how much of it is left are in the body (#417)', () => {
-  // The one caption line of the board (the site's page kicker) is in the content, above the students: while
-  // the lesson runs — how long it still lasts; before and after — the short date and the time in the device
-  // zone; an open lesson adds its places. Groups are gone (27.11.2026), so no class name leads the line. The
-  // status word and the planned duration are not spelled out (docs/design/glass-over-paper.md §1a).
-  it('ru, live: the line with the minutes left is shown below the app bar', async () => {
+  // One line above the class (95-sync-lessons §2.4.1): one phrase about the time — how much of the lesson is left
+  // while it runs, the short date and the time in the device zone before and after — and one figure about the class on
+  // the right. What the figure means is spoken in words.
+  const spoken = (app: Awaited<ReturnType<typeof visit>>): string => {
+    const line = byTestId(app, 'lesson-board-kicker')?.parent;
+    return plain(String(line?.props.accessibilityLabel));
+  };
+
+  it('ru, live: the minutes left of the whole lesson, the submissions that wait and the time bar', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons/les_live' });
     const kicker = byTestId(app, 'lesson-board-kicker');
     expect(kicker).toBeTruthy();
-    expect(textOf(kicker!)).toMatch(/^Осталось \d+ мин · Занято \d+ из \d+$/);
-    expect(visibleText(app)).toContain(textOf(kicker!));
-    // Not a part of the header, whose one-line title would cut it.
+    expect(plain(textOf(kicker!))).toMatch(/^Осталось \d+ из 90 мин$/);
+    expect(plain(textOf(byTestId(app, 'lesson-board-figure')!))).toMatch(/^ждёт отметки \d+$/);
+    expect(spoken(app)).toContain(plain(textOf(kicker!)));
+    expect(spoken(app)).toMatch(/\d+ из \d+/);
+    const bar = all(byTestId(app, 'lesson-board-clock')!, (node) => node.props.accessibilityRole === 'progressbar');
+    expect(bar).toHaveLength(1);
+    // Not a part of the header, whose title would push it away.
     expect(byTestId(app, 'lesson-board-app-bar')).toBeTruthy();
     expect(within(byTestId(app, 'lesson-board-app-bar')!, kicker!)).toBe(false);
   });
@@ -89,28 +100,30 @@ describe('lesson board: when the lesson is and how much of it is left are in the
     const app = await visit({ as: ANNA, url: '/teacher/lessons/les_live', locale: 'en' });
     const kicker = byTestId(app, 'lesson-board-kicker');
     expect(kicker).toBeTruthy();
-    expect(textOf(kicker!)).toMatch(/^\d+ min left · \d+ of \d+ places taken$/);
+    expect(plain(textOf(kicker!))).toMatch(/^\d+ of 90 min left$/);
     expect(within(byTestId(app, 'lesson-board-app-bar')!, kicker!)).toBe(false);
   });
 
-  it('not running: the day and the time of the lesson instead of the minutes left', async () => {
+  it('not running: the day and the time of the lesson instead of the minutes left, and the places', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons/les_tomorrow_group' });
     const kicker = byTestId(app, 'lesson-board-kicker');
     expect(kicker).toBeTruthy();
-    const text = textOf(kicker!);
-    // «9 дек., 17:00 · Занято 3 из 10» — the clock of the device zone, without a «МСК» suffix.
-    expect(text).toMatch(/^[^·]+, \d{2}:\d{2} · Занято \d+ из \d+$/);
+    const text = plain(textOf(kicker!));
+    // «9 дек., 17:00» — the clock of the device zone, without a «МСК» suffix; «3/10» beside it.
+    expect(text).toMatch(/^[^·]+, \d{2}:\d{2}$/);
     expect(text).not.toMatch(/осталось/i);
     expect(text).not.toContain('МСК');
+    expect(plain(textOf(byTestId(app, 'lesson-board-figure')!))).toMatch(/^\d+\/\d+$/);
+    expect(spoken(app)).toMatch(/Занято \d+ из \d+/);
     expect(within(byTestId(app, 'lesson-board-app-bar')!, kicker!)).toBe(false);
   });
 
-  // The missing leader is said by the leaders line (the site's «Ведущий пока не назначен»), not by the kicker.
-  it('an open lesson without a leader: the places in the kicker, the missing leader in the leaders line', async () => {
+  // The missing leader is said by the leaders line (the site's «Ведущий пока не назначен»), not by the clock line.
+  it('an open lesson without a leader and a limit: the enrolled are spoken, the missing leader is in the leaders line', async () => {
     const app = await visit({ as: DEV, url: '/developer/lessons/les_open_free' });
-    const kicker = byTestId(app, 'lesson-board-kicker');
-    expect(kicker).toBeTruthy();
-    expect(textOf(kicker!)).toMatch(/ · Записано: 2$/);
+    expect(byTestId(app, 'lesson-board-kicker')).toBeTruthy();
+    expect(hasTestId(app, 'lesson-board-figure')).toBe(false);
+    expect(spoken(app)).toContain('Записано: 2');
     expect(visibleText(app)).toContain('Ведущий пока не назначен');
   });
 });

@@ -2,8 +2,8 @@ import type { HomeworkPlanParticipant } from '@/api/types';
 import { useTheme } from '@/theme';
 import { Avatar, Icon, ListRow, Spinner, accessibilityLabelOf } from '@/ui';
 
-import type { CaptionText } from '../lessons/use-participant-caption';
 import { isIssued } from './drafts-logic';
+import type { CaptionText } from './use-draft-caption';
 
 export type DraftParticipantRowProps = {
   participant: HomeworkPlanParticipant;

@@ -5,11 +5,12 @@ import { View } from 'react-native';
 import { errorText, isNotFoundError, qk, useApi } from '@/api';
 import type { TopicNumber } from '@/api/types';
 import type { ViewerFile } from '@/components/files';
-import { LoadFailure, loadFailureOf } from '@/components/load-failure';
+import { MoreButton } from '@/components/action-sheet';
+import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { makeStyles } from '@/theme';
-import { Divider, IconButton, LoadingState, Notice, Panel, Text } from '@/ui';
+import { Divider, LoadingState, Notice, Panel, Text } from '@/ui';
 
 import { TopicActionsSheet } from './topic-actions-sheet';
 import { TopicFiles } from './topic-files';
@@ -40,6 +41,7 @@ export function TopicDetailPanel({ topicId, title, isDeveloper, onDelete }: Topi
   // Realtime first; a stale topic is asked again when the list is returned to (00 §2.3).
   useRefetchOnFocus([detail]);
   const failure = loadFailureOf(detail);
+  const refreshFailure = refreshFailureOf(detail);
   // Deleted elsewhere: nothing of it stays on screen (90-addendum-1 A.3 rule 6); the list drops the row
   // with its own refetch.
   const topic = isNotFoundError(detail.error) ? undefined : detail.data?.topic;
@@ -61,20 +63,20 @@ export function TopicDetailPanel({ topicId, title, isDeveloper, onDelete }: Topi
                 {shownTitle}
               </Text>
               {topic?.description ? (
-                <Text variant="small" color="textMuted" numberOfLines={1} accessibilityLabel={topic.description}>
+                <Text variant="small" color="textMuted" numberOfLines={2} accessibilityLabel={topic.description}>
                   {topic.description}
                 </Text>
               ) : null}
             </View>
             {isDeveloper && topic ? (
-              <IconButton icon="more" accessibilityLabel={m.content.topic.actions} onPress={() => setActionsOpen(true)} testID="topic-actions" />
+              <MoreButton name={shownTitle} onPress={() => setActionsOpen(true)} testID="topic-actions" />
             ) : null}
           </View>
         }
       >
         {topic ? (
           <>
-            {detail.isError ? <Notice tone="error" text={errorText(detail.error, m.common.errors.generic)} testID="topic-refresh-error" /> : null}
+            {refreshFailure ? <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="topic-refresh-error" /> : null}
             <TopicFiles theoryFile={topic.theoryFile} homeworkFile={topic.homeworkFile} onOpen={openFile} />
             <Divider color="rowBorder" />
             <TopicNumbers numbers={topic.homeworkNumbers} onOpenNumber={openNumber} />
@@ -91,7 +93,8 @@ export function TopicDetailPanel({ topicId, title, isDeveloper, onDelete }: Topi
           visible={actionsOpen}
           title={shownTitle}
           onClose={() => setActionsOpen(false)}
-          onEdit={() => navigation.open({ screen: 'content.topicEdit', topicId })}
+          other="edit"
+          onOther={() => navigation.open({ screen: 'content.topicEdit', topicId })}
           onDelete={() => onDelete({ id: topicId, title: shownTitle })}
         />
       ) : null}

@@ -18,7 +18,7 @@
  * planning fields and attendance never leave this file.
  */
 import type { StudentHomeworkLessonApi } from "@/api/client";
-import type { ApiError } from "@/api/errors";
+import { isApiError, type ApiError } from "@/api/errors";
 import type {
   ActiveLessonDto,
   AttachedPhoto,
@@ -53,6 +53,8 @@ import { deriveLessonStatus, lessonClosesAt, pickOpenLesson } from "@/domain/les
 import { LESSON_SUBMISSION_MAX_PHOTOS, canSubmitLessonItem, isExtraPartUnlocked, isLessonItemClosed, isLessonItemPassed } from "@/domain/lesson-live";
 import { DAY_MS, MINUTE_MS } from "@/domain/moscow-time";
 import { compareHomeworkNumbers, normalizeHomeworkNumber } from "@/domain/numbers";
+import type { ReferenceAnswer } from "@/domain/reference-answer-leak";
+import { createRecentMemory } from "@/domain/repeat-guard";
 import { lessonTopicTitles } from "@/domain/schedule-view";
 import { classifySolutionCheckError } from "@/domain/solution-check-error-text";
 import { selectCompletedCheckIdsToPrune } from "@/domain/solution-check-history";
@@ -61,11 +63,12 @@ import {
   classifySolutionFile,
   isServerConvertible,
   readImageSize,
+  realFormatOf,
   safeSolutionFileName,
   solutionFileExtension,
   toJpegFileName,
 } from "@/domain/solution-photo-format";
-import { toStudentFacingResult } from "@/domain/solution-check-student-view";
+import { toStudentFacingResults } from "@/domain/solution-check-student-view";
 import {
   MAX_ORIGINAL_FILE_NAME_LENGTH,
   MAX_UPLOAD_SIZE_BYTES,
@@ -99,9 +102,35 @@ const RAW_ERRORS = {
   nothingToCheck: "Нет фото решения или номеров для проверки.",
 } as const;
 
-/** A picked photo after the metadata checks: trimmed name, MIME type of the extension. */
-/** `converted` — a server-convertible image (HEIC, WEBP…) the mock "converted" to JPEG: its bytes are not a JPEG. */
-type ValidatedPhoto = { uri: string; originalName: string; mimeType: string; size: number; converted: boolean };
+/** A file of the request that has a size, with its content; null = the bytes cannot be read, the file is judged by its name. */
+type PickedPhoto = { uri: string; name: string; mimeType: string; size: number; bytes: Uint8Array | null };
+
+/**
+ * A picked photo after the checks of its format: trimmed name, MIME type of the extension. `converted` — a
+ * server-convertible image (HEIC, WEBP…) the mock "converted" to JPEG: its bytes are not a JPEG. `sentName` — the name
+ * in the words of a later refusal.
+ */
+type ValidatedPhoto = { uri: string; originalName: string; mimeType: string; size: number; converted: boolean; sentName: string; bytes: Uint8Array | null };
+
+/** What a homework remembers of a photo it has just attached (95-sync-student M2). */
+type RecentPhoto = { photoId: string; fileId: string; createdAt: string };
+
+/** A repeated upload of the same bytes is recognised for ten minutes (site `recentUploads`). */
+const RECENT_UPLOAD_MS = 10 * MINUTE_MS;
+
+/** So many bytes of a photo go into its fingerprint; compressed pictures of one size differ long before that. */
+const FINGERPRINT_SAMPLES = 65_536;
+
+/**
+ * [MOBILE] The site's SHA-256 of the sent bytes, as something a phone computes at once: the length and an FNV-1a hash of
+ * evenly taken bytes.
+ */
+function photoFingerprint(bytes: Uint8Array): string {
+  const step = Math.max(1, Math.floor(bytes.length / FINGERPRINT_SAMPLES));
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < bytes.length; index += step) hash = Math.imul(hash ^ (bytes[index] ?? 0), 0x01000193);
+  return `${bytes.length}:${(hash >>> 0).toString(36)}`;
+}
 
 /** A number of a homework with the student's own state. */
 type HomeworkNumberView = { number: TopicHomeworkNumber; status: HomeworkNumberStatus | null; note: string };
@@ -132,7 +161,13 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
 
   // ───────────────────────────── shared: queue, budgets, uploads ─────────────────────────────
 
-  /** `503 queueFull` of the two start endpoints: the demo switch, or 60 checks really waiting. */
+  /**
+   * The photos attached in the last minutes: «homework + content» → the row. It is checked against the row itself, so a
+   * deleted photo may be sent again and a re-seeded dataset is not confused with the old one.
+   */
+  const recentUploads = createRecentMemory<RecentPhoto>(RECENT_UPLOAD_MS, ctx.now);
+
+  /** `503 queueFull` of the two start endpoints: the demo switch, or 200 checks really waiting. */
   const assertQueueHasRoom = (target: "homework" | "lesson"): void => {
     const waiting = store.homeworkChecks.count((check) => check.status === "PENDING") + store.submissions.count((submission) => submission.status === "PENDING");
     if (!ctx.switches.current().checkQueueFull && waiting < AI_QUEUES.checkQueueMax) return;
@@ -175,40 +210,13 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
   };
 
   /**
-   * The bytes of each photo, read before the resource checks so that no await separates those checks from
-   * the write; `checkPhotoBytes` then judges them where the site's `saveUploadedFile` runs. A photo whose
-   * content cannot be read (null) is not checked.
-   */
-  const readPhotoBytes = (photos: readonly ValidatedPhoto[]): Promise<(Uint8Array | null)[]> =>
-    Promise.all(photos.map((photo) => ctx.files.readUploadBytes(photo.uri)));
-
-  /** The site's `validateUploadedBytes` per photo: the real size equals the declared one, magic bytes match. */
-  const checkPhotoBytes = (photos: readonly ValidatedPhoto[], contents: readonly (Uint8Array | null)[]): void => {
-    photos.forEach((photo, index) => {
-      const bytes = contents[index];
-      if (!bytes || photo.converted) return;
-      // A ready PNG / JPEG whose header declares a frame over 60 Mpx is refused before any decoding.
-      const frame = readImageSize(bytes);
-      if (frame && frame.width * frame.height > MAX_DECODED_PIXELS) {
-        const name = photo.originalName;
-        errors.fail({ status: 400, code: "uploadRejected", message: (dict) => dict.apiStudent.upload.photoTooManyPixels, params: { name } });
-      }
-      try {
-        validateUploadedBytes(bytes, photo.originalName, photo.mimeType, photo.size, ctx.locale());
-      } catch (error) {
-        throw uploadMetadataError(error);
-      }
-    });
-  };
-
-  /**
    * The multipart checks both upload routes share, in the site's order: a file entry with a positive size
-   * (`uploadInvalid`), the count limit of a lesson submission (`photoLimit`), the 15 MiB sum
-   * (`uploadTooLarge`), then per file the metadata rules and "PNG / JPG only".
+   * (`uploadInvalid`), more files than may ever be attached (`photoLimit`, before a single file is read), the
+   * 15 MiB sum (`uploadTooLarge`).
    */
-  const validatePhotos = (files: unknown, lessonMaxCount?: number): ValidatedPhoto[] => {
+  const requireFiles = (files: unknown, target: "homework" | "lesson", maxCount: number): Omit<PickedPhoto, "bytes">[] => {
     const entries: unknown[] = Array.isArray(files) ? files : [];
-    const picked: { uri: string; name: string; mimeType: string; size: number }[] = [];
+    const picked: Omit<PickedPhoto, "bytes">[] = [];
     for (const entry of entries) {
       const file = (entry ?? {}) as { uri?: unknown; name?: unknown; mimeType?: unknown; size?: unknown };
       const size = typeof file.size === "number" && Number.isFinite(file.size) ? file.size : 0;
@@ -223,50 +231,106 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
     if (picked.length === 0 || picked.length !== entries.length) {
       return errors.fail({ status: 400, code: "uploadInvalid", message: (dict) => dict.apiStudent.upload.invalidPhotoData });
     }
-    if (lessonMaxCount !== undefined && picked.length > lessonMaxCount) throw photoLimitError("lesson", lessonMaxCount);
+    if (picked.length > maxCount) throw photoLimitError(target, maxCount);
 
     const total = picked.reduce((sum, file) => sum + file.size, 0);
     if (!Number.isSafeInteger(total) || total > MAX_UPLOAD_SIZE_BYTES) {
       return errors.fail({ status: 413, code: "uploadTooLarge", message: (dict) => dict.apiStudent.upload.photosTooLarge });
     }
+    return picked;
+  };
 
-    return picked.map((file) => {
-      // The site's `assertAcceptableSolutionFile` + `normalizeSolutionUpload` (lib/solution-photo-convert.ts,
-      // 91-sync-shell §2.8): PNG / JPEG pass, server-convertible images become JPEG, anything else is refused.
-      const kind = classifySolutionFile(file.name, file.mimeType);
-      const storable = kind === "jpeg" || kind === "png";
-      if (!storable && !isServerConvertible(file.name)) {
-        const name = file.name;
-        return errors.fail({
-          status: 400,
-          code: "uploadUnsupportedType",
-          message: (dict) => dict.apiStudent.upload.unsupportedSolutionFile,
-          params: { name },
-        });
-      }
-      // [MOBILE] The mock has no image decoder: a convertible file is "converted" by its name and type only.
-      let name = safeSolutionFileName(file.name);
-      let mimeType = file.mimeType;
-      if (!storable) {
-        name = toJpegFileName(file.name);
-        mimeType = "image/jpeg";
-      } else if (!allowedPhotoExtensions.includes(solutionFileExtension(file.name))) {
-        // «photo.jfif» or a file without an extension: the content is fine, only the name changes.
-        name = kind === "png" ? toJpegFileName(file.name).replace(/\.jpg$/, ".png") : toJpegFileName(file.name);
-        mimeType = kind === "png" ? "image/png" : "image/jpeg";
-      }
-      let metadata: ReturnType<typeof validateUploadMetadata>;
+  /**
+   * The files with their content, read before the resource checks so that no await separates those checks from the
+   * write. Content that cannot be read (null) is not checked.
+   */
+  const withBytes = (files: readonly Omit<PickedPhoto, "bytes">[]): Promise<PickedPhoto[]> =>
+    Promise.all(files.map(async (file) => ({ ...file, bytes: await ctx.files.readUploadBytes(file.uri) })));
+
+  /**
+   * The cheap check of one file, before anything is looked up (site `withRealFormat` + `assertAcceptableSolutionFile` +
+   * the naming part of `normalizeSolutionUpload`): the format is taken from the CONTENT — «Скриншот.jpg» that is a PNG
+   * is a PNG (M4); PNG / JPEG pass, server-convertible images become JPEG, anything else is refused. Throws the refusal.
+   */
+  const acceptPhoto = (file: PickedPhoto): ValidatedPhoto => {
+    const real = file.bytes ? realFormatOf(file.name, file.mimeType, file.bytes) : { name: file.name, mimeType: file.mimeType };
+    const kind = classifySolutionFile(real.name, real.mimeType);
+    const storable = kind === "jpeg" || kind === "png";
+    if (!storable && !isServerConvertible(real.name)) {
+      return errors.fail({
+        status: 400,
+        code: "uploadUnsupportedType",
+        message: (dict) => dict.apiStudent.upload.unsupportedSolutionFile,
+        params: { name: real.name },
+      });
+    }
+    // [MOBILE] The mock has no image decoder: a convertible file is "converted" by its name and type only.
+    let name = safeSolutionFileName(real.name);
+    let mimeType = real.mimeType;
+    if (!storable) {
+      name = toJpegFileName(real.name);
+      mimeType = "image/jpeg";
+    } else if (!allowedPhotoExtensions.includes(solutionFileExtension(real.name))) {
+      // «photo.jfif» or a file without an extension: the content is fine, only the name changes.
+      name = kind === "png" ? toJpegFileName(real.name).replace(/\.jpg$/, ".png") : toJpegFileName(real.name);
+      mimeType = kind === "png" ? "image/png" : "image/jpeg";
+    }
+    let metadata: ReturnType<typeof validateUploadMetadata>;
+    try {
+      metadata = validateUploadMetadata(name, mimeType, file.size, ctx.locale());
+    } catch (error) {
+      throw uploadMetadataError(error);
+    }
+    // `assertStorableSolutionPhoto`: only PNG / JPEG reach the storage.
+    if (!allowedPhotoExtensions.includes(metadata.extension)) {
+      return errors.fail({ status: 400, code: "uploadUnsupportedType", message: (dict) => dict.apiStudent.upload.onlyPngOrJpg });
+    }
+    return { uri: file.uri, originalName: metadata.originalName, mimeType: metadata.mimeType, size: file.size, converted: !storable, sentName: real.name, bytes: file.bytes };
+  };
+
+  /**
+   * The content check of one file, where the site stores it (`normalizeSolutionUpload`, `validateUploadedBytes`): bytes
+   * of no known format, a frame over 60 Mpx, a size that is not the declared one. Throws the refusal.
+   */
+  const checkPhotoContent = (photo: ValidatedPhoto): void => {
+    const { bytes, sentName } = photo;
+    if (!bytes) return;
+    if (!realFormatOf(sentName, photo.mimeType, bytes).recognized) {
+      errors.fail({ status: 400, code: "uploadRejected", message: (dict) => dict.apiStudent.upload.convertFailed, params: { name: sentName } });
+    }
+    if (photo.converted) return;
+    // A ready PNG / JPEG whose header declares a frame over 60 Mpx is refused before any decoding.
+    const frame = readImageSize(bytes);
+    if (frame && frame.width * frame.height > MAX_DECODED_PIXELS) {
+      errors.fail({ status: 400, code: "uploadRejected", message: (dict) => dict.apiStudent.upload.photoTooManyPixels, params: { name: sentName } });
+    }
+    try {
+      validateUploadedBytes(bytes, photo.originalName, photo.mimeType, photo.size, ctx.locale());
+    } catch (error) {
+      throw uploadMetadataError(error);
+    }
+  };
+
+  /** Runs a check over each file; the refusals are collected, the files that passed go on. */
+  const sift = <In, Out>(files: readonly In[], refused: ApiError[], check: (file: In) => Out): Out[] => {
+    const passed: Out[] = [];
+    for (const file of files) {
       try {
-        metadata = validateUploadMetadata(name, mimeType, file.size, ctx.locale());
+        passed.push(check(file));
       } catch (error) {
-        throw uploadMetadataError(error);
+        if (!isApiError(error)) throw error;
+        refused.push(error);
       }
-      // `assertStorableSolutionPhoto`: only PNG / JPEG reach the storage.
-      if (!allowedPhotoExtensions.includes(metadata.extension)) {
-        return errors.fail({ status: 400, code: "uploadUnsupportedType", message: (dict) => dict.apiStudent.upload.onlyPngOrJpg });
-      }
-      return { uri: file.uri, originalName: metadata.originalName, mimeType: metadata.mimeType, size: file.size, converted: !storable };
-    });
+    }
+    return passed;
+  };
+
+  /** Every file of a batch was refused: the first refusal; several speak together, and then no file is «the» file. */
+  const allRefused = (refused: readonly ApiError[]): ApiError => {
+    const [first] = refused;
+    if (!first) return errors.internal();
+    if (refused.length === 1) return first;
+    return errors.make({ status: first.status, code: first.code, message: refused.map((error) => error.message).join(" ") });
   };
 
   /** Upload progress of an in-process "request": cumulative bytes after each stored file. A listener error never fails the upload. */
@@ -295,17 +359,52 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       return file ? [{ id: photo.id, fileId: file.id, originalName: file.originalName, mimeType: file.mimeType, createdAt: photo.createdAt }] : [];
     });
 
-  /** The student's view of a check: results through `toStudentFacingResult`, the error as its class only. */
+  /**
+   * The reference answers the model had in the same request — of every number of the homework (site
+   * `loadHomeworkReferences`): the student's texts are compared with them and they never leave this file. The answer of
+   * a number that is credited is no secret any more.
+   */
+  const homeworkReferences = (assignmentId: string): ReferenceAnswer[] => {
+    const studentId = q.homework(assignmentId)?.studentId;
+    return q
+      .homeworkNumbers(assignmentId)
+      .map((number) => {
+        const status = studentId ? q.status(studentId, number.id)?.status : null;
+        return { number: number.number, answerLatex: number.answerLatex, solved: status === "GREEN" || status === "YELLOW" };
+      })
+      .sort((left, right) => compareHomeworkNumbers(left.number, right.number));
+  };
+
+  /**
+   * The student's view of a check (M12). The results are read together, not one by one: an inscription for the AI in one
+   * number hides the texts of the whole check. The error is its class only.
+   */
   const checkDto = (check: HomeworkCheck): StudentCheckDto => {
-    const locale = ctx.locale();
-    const results: StudentCheckResultDto[] = [];
-    for (const row of q.checkResults(check.id)) {
-      const number = q.number(row.homeworkNumberId);
-      if (!number) continue;
-      const facing = toStudentFacingResult({ number: number.number, verdict: row.verdict, recognizedAnswer: row.recognizedAnswer, comment: row.comment }, locale);
-      results.push({ number: facing.number, homeworkNumberId: number.id, verdict: facing.verdict, recognizedAnswer: facing.recognizedAnswer, comment: facing.comment });
-    }
-    results.sort((left, right) => compareHomeworkNumbers(left.number, right.number));
+    // Sorted first, by the order the helper answers in: a result finds its number by its place.
+    const rows = q
+      .checkResults(check.id)
+      .flatMap((row) => {
+        const number = q.number(row.homeworkNumberId);
+        return number ? [{ row, number }] : [];
+      })
+      .sort((left, right) => compareHomeworkNumbers(left.number.number, right.number.number));
+    const facing = toStudentFacingResults(
+      rows.map(({ row, number }) => ({
+        number: number.number,
+        verdict: row.verdict,
+        recognizedAnswer: row.recognizedAnswer,
+        comment: row.comment,
+        injectionSuspected: row.injectionSuspected,
+      })),
+      ctx.locale(),
+      rows.length > 0 ? homeworkReferences(check.assignmentId) : [],
+    );
+    const results: StudentCheckResultDto[] = facing.flatMap((result, index) => {
+      const entry = rows[index];
+      return entry
+        ? [{ number: result.number, homeworkNumberId: entry.number.id, verdict: result.verdict, recognizedAnswer: result.recognizedAnswer, comment: result.comment }]
+        : [];
+    });
     return {
       id: check.id,
       status: check.status,
@@ -766,34 +865,53 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       ctx.throwIfAborted(opts?.signal);
       const user = auth.requireStudent();
       limits.enforce("api:homework-submissions");
-      const photos = validatePhotos(files);
-      const contents = await readPhotoBytes(photos);
+      const max = ctx.settings().maxPhotosPerAssignment;
+      const picked = await withBytes(requireFiles(files, "homework", max));
       ctx.throwIfAborted(opts?.signal);
+
+      // A bad file does not cancel the others: it is named in `rejected` (95-sync-student §2.2 item 1).
+      const refused: ApiError[] = [];
+      const accepted = sift(picked, refused, acceptPhoto);
+      if (accepted.length === 0) throw allRefused(refused);
       const assignment = ctx.guard.ownHomework(user, assignmentId);
 
-      // The limit counts the photos attached right now, not all photos ever uploaded.
-      const max = ctx.settings().maxPhotosPerAssignment;
-      if (q.homeworkPhotos(assignment.id).length + photos.length > max) throw photoLimitError("homework", max);
-      checkPhotoBytes(photos, contents);
-      ctx.throwIfAborted(opts?.signal);
+      // The answer of an earlier upload may have been lost: a photo that is attached already is skipped in silence.
+      const keyOf = (photo: ValidatedPhoto): string | null => (photo.bytes ? `${assignment.id}:${photoFingerprint(photo.bytes)}` : null);
+      const isAttached = (key: string | null): boolean => {
+        const recent = key ? recentUploads.get(key) : null;
+        const row = recent ? store.homeworkPhotos.get(recent.photoId) : undefined;
+        return recent !== null && row !== undefined && row.assignmentId === assignment.id && row.fileId === recent.fileId && row.createdAt === recent.createdAt;
+      };
+      const fresh = accepted.map((photo) => ({ photo, key: keyOf(photo) })).filter(({ key }) => !isAttached(key));
+      const answer = (created: readonly string[]) => {
+        const attached = attachedPhotos(assignment.id);
+        const ids = new Set(created);
+        return { photos: attached.filter((photo) => ids.has(photo.id)), photosCount: attached.length, rejected: refused.map((error) => error.message) };
+      };
+      if (fresh.length === 0) return answer([]);
 
-      // All files of the call are stored or none.
+      // The limit counts the photos attached right now, not all photos ever uploaded.
+      if (q.homeworkPhotos(assignment.id).length + fresh.length > max) throw photoLimitError("homework", max);
+      const storable = sift(fresh, refused, (entry) => {
+        checkPhotoContent(entry.photo);
+        return entry;
+      });
+      if (storable.length === 0) throw allRefused(refused);
+
       const created = store.transaction(() => {
         const createdAt = ctx.nowIso();
-        return photos.map((photo) => {
+        return storable.map(({ photo, key }) => {
           const file = ctx.files.createFromUpload({ uri: photo.uri, name: photo.originalName, mimeType: photo.mimeType, size: photo.size }, user.id);
-          return store.homeworkPhotos.insert({ id: store.nextId("hwp"), assignmentId: assignment.id, fileId: file.id, createdAt });
+          const row = store.homeworkPhotos.insert({ id: store.nextId("hwp"), assignmentId: assignment.id, fileId: file.id, createdAt });
+          if (key) recentUploads.set(key, { photoId: row.id, fileId: file.id, createdAt });
+          return row.id;
         });
       });
-      reportProgress(opts, photos);
+      reportProgress(opts, storable.map(({ photo }) => photo));
 
       // No status changes; the teacher's review screen refreshes on this event.
       ctx.emit({ kind: "student-progress-changed", studentId: user.id, topicId: assignment.topicId });
-
-      const createdIds = new Set(created.map((photo) => photo.id));
-      const attached = attachedPhotos(assignment.id);
-      // SYNC-TODO(student): a bad file does not refuse the others — it is named in `rejected` (95-sync-student §2.2).
-      return { photos: attached.filter((photo) => createdIds.has(photo.id)), photosCount: attached.length, rejected: [] };
+      return answer(created);
     },
 
     async deleteHomeworkPhoto(assignmentId, photoId) {
@@ -982,9 +1100,10 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       if (!lessonCheckAvailable()) {
         return errors.fail({ status: 503, code: "checkDisabled", message: (dict) => dict.apiStudent.lessonSubmissions.disabled });
       }
-      const photos = validatePhotos(files, LESSON_SUBMISSION_MAX_PHOTOS);
-      const contents = await readPhotoBytes(photos);
+      // All or nothing: the first refusal names its file, and nothing of the hand-in is stored (95-sync-student §2.2).
+      const picked = await withBytes(requireFiles(files, "lesson", LESSON_SUBMISSION_MAX_PHOTOS));
       ctx.throwIfAborted(opts?.signal);
+      const photos = picked.map(acceptPhoto);
 
       const { submission } = ctx.submissions.acceptLessonItemSubmission({
         user,
@@ -993,7 +1112,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
         photos: photos.map((photo) => ({ uri: photo.uri, name: photo.originalName, mimeType: photo.mimeType, size: photo.size })),
         // The site stores the files (and checks their content) before its transaction looks for a running check.
         beforeStore() {
-          checkPhotoBytes(photos, contents);
+          photos.forEach(checkPhotoContent);
           ctx.throwIfAborted(opts?.signal);
         },
       });

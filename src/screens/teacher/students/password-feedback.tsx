@@ -2,10 +2,12 @@ import { passwordProblemText } from '@/domain/password-policy';
 import { useI18n } from '@/i18n';
 import { Text, useAnnounce, useStatusAnnouncement } from '@/ui';
 
-import { passwordFeedback } from './account-form';
+import { passwordFeedback, type PasswordOwner } from './account-form';
 
 export type PasswordFeedbackProps = {
   password: string;
+  /** Whose password it is: one made from the name or the login is refused. */
+  owner?: PasswordOwner;
   /** Spoken when the password passes the policy (the two forms word it differently). */
   okText: string;
   testID?: string;
@@ -16,9 +18,9 @@ export type PasswordFeedbackProps = {
  * problem in red. A password that passes shows nothing — the submit button unlocks (docs/design/
  * glass-over-paper.md §1a: limits are said when they are broken) — and a screen reader is told it fits.
  */
-export function PasswordFeedback({ password, okText, testID }: PasswordFeedbackProps) {
+export function PasswordFeedback({ password, owner, okText, testID }: PasswordFeedbackProps) {
   const { dict } = useI18n();
-  const feedback = passwordFeedback(password);
+  const feedback = passwordFeedback(password, owner);
   // The first problem changes while typing; VoiceOver hears it only when it changes (Android: live region).
   useAnnounce(feedback.kind === 'problem' ? passwordProblemText(feedback.problem, dict.passwordPolicy) : null);
   // Nothing is mounted for a fitting password, so both platforms get an explicit announcement.

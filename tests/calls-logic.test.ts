@@ -16,6 +16,7 @@ import {
   callMetaLine,
   callMetaParts,
   callMomentToSend,
+  callNamesakes,
   callRowCaption,
   earlierHistoryCursor,
   historyEntryDay,
@@ -132,6 +133,24 @@ test("callRowCaption: the days since the parents were reached, only while a call
   const never = student({ reminder: { state: "overdue", daysSinceAnchor: 50, daysUntilDue: 0, hasReachedCall: false } });
   assert.equal(callRowCaption(never, ru, "не звонили", "ru"), "не звонили");
   assert.equal(callRowCaption(student({ lastReachedAt: "2026-11-05T10:00:00.000Z" }), ru, "не звонили", "ru"), undefined);
+});
+
+test("callRowCaption: a full namesake has the login there, whatever the state (95 §2.1 item 5)", () => {
+  const due = student({ reminder: { state: "due", daysSinceAnchor: 35, daysUntilDue: 0, hasReachedCall: false } });
+  assert.equal(callRowCaption(due, ru, "не звонили", "ru", true), "kirill@example.com");
+  assert.equal(callRowCaption(student(), ru, "не звонили", "ru", true), "kirill@example.com");
+  assert.equal(callRowCaption(due, ru, "не звонили", "ru", false), "не звонили");
+});
+
+test("callNamesakes: names that look the same among all the rows shown", () => {
+  const rows = [
+    student({ studentId: "a", studentName: "Егор Лебедев" }),
+    student({ studentId: "b", studentName: "Кирилл Орлов" }),
+    // Another order, case, «ё» and a Latin letter do not make another person.
+    student({ studentId: "c", studentName: "лебедёв  Eгор" }),
+  ];
+  assert.deepEqual([...callNamesakes(rows)].sort(), ["a", "c"]);
+  assert.equal(callNamesakes(rows.slice(0, 2)).size, 0);
 });
 
 // ───────────────────────────── history ─────────────────────────────

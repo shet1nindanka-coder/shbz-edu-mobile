@@ -1,14 +1,15 @@
 // The board mock: the scripted participant (`rules/board-script.ts`, 93-sync-whiteboard §3.6.6). One other person
 // of the lesson joins the board with the first real viewer, moves a cursor, writes lines chunk by chunk, points with
-// the laser, erases its oldest lines — through the same rules as a real caller — and leaves
-// with the last viewer. Everything runs on the manual clock and is deterministic.
+// the laser, a leader puts one condition card, the oldest lines go — through the same rules as a real caller — and it
+// leaves with the last viewer (95-sync-whiteboard §3.6). Everything runs on the manual clock and is deterministic.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import type { BoardStreamEvent } from "../src/api/types";
+import type { BoardStreamEvent, TextData } from "../src/api/types";
+import { itemBounds, unionBounds } from "../src/domain/whiteboard";
 import { BOARD_SCRIPT_TIMINGS, boardScriptClientId } from "../src/mock/rules/board-script";
 import type { TestMock } from "../src/mock/testing";
 import { ID, LIVE, LOGIN, as, boardMock, flush, lastPresence, record, type Recorder } from "./mock-board-support";
@@ -147,13 +148,22 @@ describe("the scripted participant: what it does", () => {
     artem.unsubscribe();
   });
 
-  // SYNC-TODO(board): the condition card a leader fake puts once per board (95-sync-whiteboard §3.6).
-  it("a leader fake writes no free text and erases its oldest lines", async () => {
+  it("a leader fake puts one condition card below the page and erases its oldest lines", async () => {
     const mock = boardMock({ script: true });
     await as(mock, LOGIN.artem);
+    const before = unionBounds(mock.store.boardItems.by("lessonId", LIVE).filter((row) => row.page === 0).map((row) => itemBounds(row)));
     const artem = record(mock, LIVE, "c_artem");
     await run(mock, 5 * 60_000);
-    assert.equal(scriptedRows(mock, ID.anna).filter((row) => row.kind === "TEXT").length, 0);
+    const cards = scriptedRows(mock, ID.anna).filter((row) => row.kind === "TEXT");
+    assert.equal(cards.length, 1);
+    const card = cards[0]?.data as TextData;
+    // № 010203 and № 010205 have their cards in the fixtures: the next number of the set that has a condition.
+    assert.equal(card.card, true);
+    assert.equal(card.w, 560);
+    assert.equal(card.size, 16);
+    assert.match(card.text, /^№ \d{6}\n\n\S/);
+    assert.ok(!["№ 010203", "№ 010205"].includes(card.text.split("\n")[0] ?? ""));
+    assert.ok(before && card.y >= before.maxY + 48, "it covers nothing");
     const strokes = scriptedRows(mock, ID.anna).filter((row) => row.kind === "STROKE");
     const alive = strokes.filter((row) => row.deletedAt === null);
     assert.ok(strokes.length > alive.length, "some lines were erased");
@@ -161,6 +171,49 @@ describe("the scripted participant: what it does", () => {
     const removed = fromFake(artem, ID.anna).filter((event) => event.type === "items" && event.removed.length > 0);
     assert.ok(removed.length > 0);
     artem.unsubscribe();
+  });
+
+  it("a student fake never puts a card", async () => {
+    const mock = boardMock({ script: true });
+    await as(mock, LOGIN.anna);
+    const anna = record(mock, LIVE, "c_anna");
+    await run(mock, 5 * 60_000);
+    assert.ok(scriptedRows(mock, ID.artem).length > 0);
+    assert.deepEqual(scriptedRows(mock, ID.artem).filter((row) => row.kind === "TEXT"), []);
+    anna.unsubscribe();
+  });
+
+  it("every laser touch is released: a pointer without the laser follows, so no trail hangs", async () => {
+    const mock = boardMock({ script: true });
+    await as(mock, LOGIN.artem);
+    const artem = record(mock, LIVE, "c_artem");
+    await run(mock, 90_000);
+    const cursors = fromFake(artem, ID.anna).filter((event): event is Extract<BoardStreamEvent, { type: "cursor" }> => event.type === "cursor");
+    let touches = 0;
+    cursors.forEach((event, index) => {
+      const next = cursors[index + 1];
+      if (!event.laser || !next || (next.laser && next.trail[0]?.s === event.trail[0]?.s)) return;
+      touches += 1;
+      assert.equal(next.laser, false);
+    });
+    assert.ok(touches >= 2);
+    assert.equal(cursors.at(-1)?.laser, false);
+    artem.unsubscribe();
+  });
+
+  it("marks nobody present: a fake on the board is not a student at the lesson", async () => {
+    const mock = boardMock({ script: true });
+    const participant = mock.ctx.q.participantOf(LIVE, ID.artem);
+    assert.ok(participant);
+    mock.store.participants.update(participant.id, { joinedAt: null, attendance: "UNKNOWN" });
+    await as(mock, LOGIN.anna);
+    const anna = record(mock, LIVE, "c_anna");
+    await run(mock, 60_000);
+    assert.ok(lastPresence(anna).includes("fake_usr_artem"));
+    const after = mock.store.participants.get(participant.id);
+    assert.equal(after?.joinedAt, null);
+    assert.equal(after?.attendance, "UNKNOWN");
+    anna.unsubscribe();
   });
 
   it("a student fake does not draw while the students are locked, but its cursor keeps moving", async () => {

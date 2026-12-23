@@ -15,6 +15,8 @@ import { Text } from './text';
 export type SelectOption<T extends string | number> = {
   value: T;
   label: string;
+  /** What the closed field shows of a label too long for it; the menu and a screen reader keep the whole one. */
+  shortLabel?: string;
   disabled?: boolean;
 };
 
@@ -104,7 +106,7 @@ export function Select<T extends string | number>({
         ]}
       >
         <Text variant={spec.text} numberOfLines={1} color={selected ? 'textStrong' : 'placeholder'} style={styles.value}>
-          {selected?.label ?? placeholder}
+          {selected ? (selected.shortLabel ?? selected.label) : placeholder}
         </Text>
         <Animated.View style={chevronStyle}>
           <Icon name="chevronDown" size={16} color="textMuted" />

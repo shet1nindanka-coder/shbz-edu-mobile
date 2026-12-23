@@ -22,6 +22,8 @@ import {
   stripSlotRows,
   telegramStateOf,
   telegramTone,
+  videoNowText,
+  videoStateOf,
   type AttentionTone,
   type MonitorPeriod,
 } from './server-monitor-logic';
@@ -30,6 +32,7 @@ import {
 export type ServerSheet =
   | { kind: 'availability' }
   | { kind: 'telegram' }
+  | { kind: 'video' }
   | { kind: 'metric'; key: ServerMetricKey }
   | { kind: 'strip' }
   | { kind: 'incident'; key: string };
@@ -44,27 +47,31 @@ export type ServerMonitorSheetProps = {
 /**
  * The details behind one element of the «Сервер» block (93-sync-developer §3.5.2): what the site shows in its
  * tiles and hover tips does not fit a phone row, so a tap opens it here — the check's nodes, error and failed
- * nodes; the Telegram deliveries; a metric's hint with its minimum, maximum and last point; the list of the
+ * nodes; the Telegram deliveries; the calls running now and the video server's answer; a metric's hint with its minimum, maximum and last point; the list of the
  * strip's slots; an incident's whole line. Explanations stay inside `<Hint>`.
  */
 export function ServerMonitorSheet({ view, period, sheet, onClose }: ServerMonitorSheetProps) {
   const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.devPanel.status.server;
-  const title =
-    sheet === null
-      ? undefined
-      : sheet.kind === 'availability'
-        ? t.availability
-        : sheet.kind === 'telegram'
-          ? t.telegram
-          : sheet.kind === 'metric'
-            ? t.metrics[sheet.key].label
-            : sheet.kind === 'strip'
-              ? m.developer.server.stripSheetTitle
-              : incidentRows(view, t, locale, zone).find((row) => row.key === sheet.key)?.title;
+  const titleOf = (shown: ServerSheet): string | undefined => {
+    switch (shown.kind) {
+      case 'availability':
+        return t.availability;
+      case 'telegram':
+        return t.telegram;
+      case 'video':
+        return t.video;
+      case 'metric':
+        return t.metrics[shown.key].label;
+      case 'strip':
+        return m.developer.server.stripSheetTitle;
+      case 'incident':
+        return incidentRows(view, t, locale, zone).find((row) => row.key === shown.key)?.title;
+    }
+  };
 
   return (
-    <BottomSheet visible={sheet !== null} onClose={onClose} closeLabel={m.common.actions.close} title={title} testID="server-sheet">
+    <BottomSheet visible={sheet !== null} onClose={onClose} closeLabel={m.common.actions.close} title={sheet ? titleOf(sheet) : undefined} testID="server-sheet">
       {sheet ? <SheetBody view={view} period={period} sheet={sheet} /> : null}
     </BottomSheet>
   );
@@ -76,6 +83,8 @@ function SheetBody({ view, period, sheet }: { view: ServerMonitorView; period: M
       return <AvailabilityBody view={view} />;
     case 'telegram':
       return <TelegramBody view={view} />;
+    case 'video':
+      return <VideoBody view={view} />;
     case 'metric':
       return <MetricBody view={view} period={period} metric={sheet.key} />;
     case 'strip':
@@ -166,6 +175,25 @@ function TelegramBody({ view }: { view: ServerMonitorView }) {
       {telegram.configured ? (
         <Hint>
           <Line>{t.telegramSince}</Line>
+        </Hint>
+      ) : null}
+    </View>
+  );
+}
+
+function VideoBody({ view }: { view: ServerMonitorView }) {
+  const styles = useStyles();
+  const { dict } = useI18n();
+  const t = dict.planner.devPanel.status.server;
+  const state = videoStateOf(view.video);
+  const now = videoNowText(view.video, t);
+  return (
+    <View style={styles.body} testID="server-sheet-video">
+      <StateLine label={t.videoStates[state]} tone={state === 'failing' ? 'red' : null} />
+      {now ? <Line>{now}</Line> : null}
+      {state === 'off' ? (
+        <Hint>
+          <Line>{t.videoOffHint}</Line>
         </Hint>
       ) : null}
     </View>

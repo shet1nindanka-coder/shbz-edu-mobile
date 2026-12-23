@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 
 import { errorText, isNotFoundError, qk, useApi } from '@/api';
-import { LoadFailure, isWaitingForNetwork } from '@/components/load-failure';
+import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import type { ScreenParams } from '@/navigation';
 import { DetailAppBar, NotFoundScreen } from '@/screens/shell';
@@ -68,11 +68,12 @@ function DraftNew({ source }: { source: DraftSource }) {
     );
   }
 
+  const stale = refreshFailureOf(form);
   return (
     <DraftForm
       form={data}
       header={header}
-      top={form.isError ? <Notice tone="error" text={errorText(form.error, m.common.errors.generic)} testID="draft-new-refresh-error" /> : undefined}
+      top={stale ? <Notice tone="error" text={errorText(stale.error, m.common.errors.generic)} testID="draft-new-refresh-error" /> : undefined}
     />
   );
 }

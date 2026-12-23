@@ -374,6 +374,11 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
       if (deriveScheduledLessonStatus(lesson, ctx.now()) !== "PLANNED") {
         return errors.fail({ status: 409, code: "cancelClosed", message: (dict) => dict.apiStudent.lessonSignup.cancelClosed });
       }
+      // The lesson opens 5 minutes before its start: a result or a hand-in in the set would go with the sign-up.
+      const worked = q.items(participant.id).some((item) => item.result !== null || q.submissions(item.id).length > 0);
+      if (worked) {
+        return errors.fail({ status: 409, code: "cancelHasWork", message: (dict) => dict.apiStudent.lessonSignup.cancelHasWork });
+      }
 
       // The set the leader already composed for the student goes with the participation (cascade).
       ctx.cascade.deleteParticipant(participant.id);

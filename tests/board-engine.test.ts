@@ -1,7 +1,7 @@
-// The whiteboard's sync engine (docs/spec/93-sync-whiteboard.md §3.8.5, §6; 94 R6): the outbox (one request in
-// flight, merged creates, retry after 2 s on network / 429, `taken` re-created, `skipped` → resync, 410 →
-// closed), the own echo, the remote live strokes (order, cancel, stale, dropped when the stored line arrives),
-// undo / redo and the stream's `connected` → resync with the buffered events.
+// The whiteboard's sync engine (docs/spec/93-sync-whiteboard.md §3.8.5, §6; 94 R6; 95-sync-whiteboard C6 – C8): the outbox (one
+// request in flight, merged creates, growing pauses 2 … 15 s on network / 429, a hung request, `taken` re-created, `skipped` →
+// resync, 410 → closed), the own echo, the remote live strokes (order, cancel, stale, dropped when the stored line arrives),
+// undo / redo, the stream's `connected` → a read repeated until it works, why the board closed, `moved`, busy pictures.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -11,7 +11,7 @@ import { describe, it } from "node:test";
 import type { PhotoUpload } from "../src/api/types";
 import type { ImageData, StrokeData, WhiteboardState } from "../src/domain/whiteboard";
 import { BoardEngine, type BoardEngineApi, type BoardToast } from "../src/screens/board/board-engine";
-import { LIVE_STALE_MS, RETRY_MS, type ClientOp } from "../src/screens/board/board-logic";
+import { IMAGE_BUSY_PAUSE_MS, LIVE_STALE_MS, LONG_TIMEOUT_MS, SAVE_TIMEOUT_MS, SNAPSHOT_TIMEOUT_MS, type ClientOp } from "../src/screens/board/board-logic";
 import { BOARD_STATE, FakeBoardApi, ManualClock, apiError, openView, settle, strokeItem } from "./board-support";
 
 const PEN: StrokeData = { tool: "pen", color: "#1f2328", width: 4, points: [0, 0, 5, 5, 10, 10] };
@@ -71,18 +71,62 @@ describe("board engine outbox", () => {
     await clock.advance(0);
     assert.equal(engine.getSnapshot().connection, "offline");
     assert.equal(api.applied.length, 1);
-    await clock.advance(RETRY_MS - 1);
+    await clock.advance(1999);
     assert.equal(api.applied.length, 1);
     await clock.advance(1);
     assert.equal(api.applied.length, 2);
     assert.deepEqual(createdIds(api.applied[1]), ["id1"]);
   });
 
+  it("the pause grows 2, 4, 8, 15, 15 s while the server is down, and starts over after a success", async () => {
+    const { clock, api, engine } = setup();
+    const down = () => {
+      api.failWith = apiError("serviceUnavailable", 503);
+    };
+    down();
+    engine.create("STROKE", 0, PEN);
+    await clock.advance(0);
+    for (const pause of [2000, 4000, 8000, 15_000, 15_000]) {
+      const sent = api.applied.length;
+      down();
+      await clock.advance(pause - 1);
+      assert.equal(api.applied.length, sent, `not before ${pause} ms`);
+      await clock.advance(1);
+      assert.equal(api.applied.length, sent + 1);
+    }
+    api.failWith = null;
+    await clock.advance(15_000);
+    assert.equal(engine.queued.length, 0);
+    down();
+    engine.create("STROKE", 0, PEN);
+    await clock.advance(0);
+    const sent = api.applied.length;
+    await clock.advance(2000);
+    assert.equal(api.applied.length, sent + 1);
+  });
+
+  it("a hung save counts as no connection after its limit — 10 s and a millisecond per point — and is sent again", async () => {
+    const { clock, api, engine, toasts } = setup();
+    api.hang = true;
+    engine.create("STROKE", 0, PEN);
+    await clock.advance(0);
+    engine.create("STROKE", 0, PEN);
+    await clock.advance(SAVE_TIMEOUT_MS + 2);
+    assert.equal(api.applied.length, 1);
+    assert.notEqual(engine.getSnapshot().connection, "offline");
+    await clock.advance(1);
+    assert.equal(engine.getSnapshot().connection, "offline");
+    await clock.advance(2000);
+    // The hung batch goes first, what was drawn meanwhile is glued to it.
+    assert.deepEqual(createdIds(api.applied[1]), ["id1", "id2"]);
+    assert.deepEqual(toasts, []);
+  });
+
   it("retries a rate-limited batch too, and never shows a toast for it", async () => {
     const { clock, api, engine, toasts } = setup();
     api.failWith = apiError("rateLimited", 429);
     engine.create("STROKE", 0, PEN);
-    await clock.advance(RETRY_MS);
+    await clock.advance(2000);
     assert.equal(api.applied.length, 2);
     assert.equal(toasts.length, 0);
   });
@@ -113,9 +157,10 @@ describe("board engine outbox", () => {
     engine.create("STROKE", 0, PEN);
     await clock.advance(0);
     assert.equal(engine.getSnapshot().closed, true);
+    assert.equal(engine.getSnapshot().closeReason, "expired");
     assert.equal(engine.canDraw(), false);
     engine.create("STROKE", 0, PEN);
-    await clock.advance(RETRY_MS * 2);
+    await clock.advance(4000);
     assert.equal(api.applied.length, 1);
   });
 
@@ -198,10 +243,152 @@ describe("board engine stream", () => {
     assert.equal(engine.getSnapshot().state.pageCount, 3);
   });
 
-  it("closes on a `closed` event", () => {
-    const { engine } = setup();
-    engine.handleEvent({ type: "closed", reason: "expired" });
+  it("closes on a `closed` event with its reason; the first reason stays", async () => {
+    const { clock, api, engine } = setup();
+    engine.handleEvent({ type: "closed", reason: "cancelled" });
     assert.equal(engine.getSnapshot().closed, true);
+    assert.equal(engine.getSnapshot().closeReason, "cancelled");
+    // The next answer is a 404: «отменено» must not turn into «нет доступа».
+    engine.setClosed("noAccess");
+    assert.equal(engine.getSnapshot().closeReason, "cancelled");
+    engine.requestSnapshot();
+    await clock.advance(60_000);
+    assert.equal(api.boardReads, 0, "a closed board is not read any more");
+  });
+
+  it("a read that fails is repeated until it works, and says so meanwhile", async () => {
+    const { clock, api, engine } = setup();
+    api.boardFailures = [apiError("network", 0), apiError("serviceUnavailable", 503), "hang"];
+    api.board = openView([strokeItem("fromServer", "teacher")]);
+    engine.handleEvent({ type: "connected" });
+    await settle();
+    assert.equal(api.boardReads, 1);
+    assert.equal(engine.getSnapshot().snapshotFailing, true);
+    // 1.5 s × 2ⁿ, spread ×0.7 … ×1.3.
+    await clock.advance(1950);
+    assert.equal(api.boardReads, 2);
+    await clock.advance(3900);
+    assert.equal(api.boardReads, 3);
+    await clock.advance(SNAPSHOT_TIMEOUT_MS + 7800);
+    assert.equal(api.boardReads, 4);
+    assert.equal(engine.getSnapshot().snapshotFailing, false);
+    assert.ok(engine.items.has("fromServer"));
+  });
+
+  it("a read answers why the board is gone: 404 — no access, 410 or a closed phase — expired, a session that ended — nothing", async () => {
+    for (const [failure, reason] of [
+      [apiError("lessonNotFound", 404), "noAccess"],
+      [apiError("boardClosed", 410), "expired"],
+      [apiError("sessionExpired", 401), null],
+    ] as const) {
+      const { clock, api, engine } = setup();
+      api.boardFailures = [failure];
+      engine.requestSnapshot();
+      await clock.advance(20_000);
+      assert.equal(engine.getSnapshot().closeReason, reason);
+      assert.equal(api.boardReads, 1);
+      assert.equal(engine.getSnapshot().snapshotFailing, false);
+    }
+    const closed = setup();
+    closed.api.board = { ...openView(), phase: "closed", snapshot: null };
+    closed.engine.requestSnapshot();
+    await settle();
+    assert.equal(closed.engine.getSnapshot().closeReason, "expired");
+  });
+
+  it("a refused stream asks the board why; a moved lesson hands over to the page", async () => {
+    const { api, engine } = setup();
+    let moved = 0;
+    engine.onMoved(() => (moved += 1));
+    engine.handleEvent({ type: "moved" });
+    assert.equal(moved, 1);
+    assert.equal(engine.getSnapshot().closed, false);
+    api.board = { ...openView(), phase: "upcoming", snapshot: null };
+    engine.onStreamState({ status: "refused", code: "serviceUnavailable", retryAt: "2026-12-21T10:00:05.000Z" });
+    await settle();
+    assert.equal(engine.getSnapshot().connection, "offline");
+    assert.equal(api.boardReads, 1);
+    assert.equal(moved, 2);
+    assert.equal(engine.getSnapshot().closed, false);
+    assert.ok(engine.items.has("old"), "nothing disappears before the page has changed");
+  });
+});
+
+describe("board engine marquee and the frame of «Сдать»", () => {
+  it("draws again only when the set of the outlined items changes", () => {
+    const { engine } = setup();
+    const before = engine.getLive();
+    engine.setMarqueeHits(["old"]);
+    const outlined = engine.getLive();
+    assert.notEqual(outlined, before);
+    assert.deepEqual(outlined.hits.map((item) => item.id), ["old"]);
+    engine.setMarqueeHits(["old"]);
+    assert.equal(engine.getLive(), outlined);
+    engine.setMarqueeHits([]);
+    const cleared = engine.getLive();
+    assert.deepEqual(cleared.hits, []);
+    engine.setSubmitFrame(null);
+    assert.equal(engine.getLive(), cleared);
+  });
+
+  // The layers draw from these objects alone: with the same object the React Compiler shows the previous picture.
+  it("every step of a line being written is a new picture with its points", async () => {
+    const { clock, engine } = setup();
+    const chunk = (seq: number, points: number[]) =>
+      engine.handleEvent({ type: "live", clientId: "cT", authorId: "teacher", strokeId: "L1", page: 0, seq, tool: "pen", color: "#1f2328", width: 4, points });
+    chunk(0, [0, 0, 1, 1]);
+    await clock.advance(100);
+    const first = engine.getLive();
+    assert.deepEqual(first.drafts[0].points, [0, 0, 1, 1]);
+    chunk(1, [2, 2, 3, 3]);
+    await clock.advance(100);
+    assert.notEqual(engine.getLive(), first);
+    assert.deepEqual(engine.getLive().drafts[0].points, [0, 0, 1, 1, 2, 2, 3, 3]);
+    assert.deepEqual(first.drafts[0].points, [0, 0, 1, 1], "the previous picture does not change under the screen");
+  });
+});
+
+describe("board engine pictures", () => {
+  const PHOTO: PhotoUpload = { uri: "file:///picked.jpg", name: "photo.jpg", mimeType: "image/jpeg", size: 2048 };
+  const BOX: ImageData = { x: 10, y: 10, w: 200, h: 100 };
+  const busy = () => apiError("rateLimited", 429, { reason: "busy" });
+
+  it("a busy board is asked again three times, five seconds apart, with the same id", async () => {
+    const { clock, api, engine, toasts } = setup();
+    api.imageFailures = [busy(), busy(), busy()];
+    const id = engine.uploadImage(PHOTO, BOX, 0);
+    await clock.advance(IMAGE_BUSY_PAUSE_MS - 1);
+    assert.equal(api.uploads.length, 1);
+    await clock.advance(1);
+    assert.equal(api.uploads.length, 2);
+    await clock.advance(2 * IMAGE_BUSY_PAUSE_MS);
+    assert.deepEqual(api.uploads, [id, id, id, id]);
+    assert.ok(engine.items.has(id));
+    assert.deepEqual(toasts, []);
+  });
+
+  it("after the third time, on another refusal and on a hung upload the picture goes with a toast", async () => {
+    const full = setup();
+    full.api.imageFailures = [busy(), busy(), busy(), busy()];
+    const first = full.engine.uploadImage(PHOTO, BOX, 0);
+    await full.clock.advance(4 * IMAGE_BUSY_PAUSE_MS);
+    assert.equal(full.engine.items.has(first), false);
+    assert.equal(full.toasts.length, 1);
+
+    const limited = setup();
+    limited.api.imageFailures = [apiError("rateLimited", 429)];
+    limited.engine.uploadImage(PHOTO, BOX, 0);
+    await limited.clock.advance(IMAGE_BUSY_PAUSE_MS);
+    assert.equal(limited.api.uploads.length, 1);
+    assert.deepEqual(limited.toasts, [{ kind: "imageFailed", error: "rateLimited" }]);
+
+    const hung = setup();
+    hung.api.uploadImage = () => new Promise(() => undefined);
+    const lost = hung.engine.uploadImage(PHOTO, BOX, 0);
+    await hung.clock.advance(LONG_TIMEOUT_MS);
+    assert.equal(hung.engine.items.has(lost), false);
+    // The time limit has no text of its own: the screen says the general one.
+    assert.deepEqual(hung.toasts, [{ kind: "imageFailed", error: null }]);
   });
 });
 

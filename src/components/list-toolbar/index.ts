@@ -2,7 +2,7 @@
 // you type and «что показано» — a sheet of groups (tab, filters, order) with removable chips for what differs
 // from the defaults. Pure modules (screen logic, node tests) import `@/components/list-toolbar/logic` directly,
 // so they do not pull React Native in.
-export { ListToolbar, type ListToolbarProps, type ListToolbarSearch } from './list-toolbar';
+export { DebouncedSearch, ListToolbar, type ListToolbarProps, type ListToolbarSearch } from './list-toolbar';
 export {
   TOOLBAR_SEARCH_DEBOUNCE_MS,
   chipsOf,

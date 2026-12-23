@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { View, useWindowDimensions } from 'react-native';
 
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { BottomSheet, Button, Icon, IconButton, PressableScale, Text, TextField, chipColors } from '@/ui';
+import { BottomSheet, Button, Icon, IconButton, PressableScale, Text, TextField, chipColors, useStatusAnnouncement } from '@/ui';
 
 import { TOOLBAR_SEARCH_DEBOUNCE_MS, choiceChanges, isOptionActive, type ToolbarChip, type ToolbarGroup } from './logic';
+
+/** Narrower than this, «Имя или логин» and «★ Избранные 10» are both cut in one row. */
+const SIDE_BY_SIDE_MIN_WIDTH = 375;
 
 export type ListToolbarSearch = {
   value: string;
@@ -21,6 +24,8 @@ export type ListToolbarProps = {
   search?: ListToolbarSearch;
   /** What is shown now («Ученики», «За неделю»). */
   triggerLabel: string;
+  /** What the button shows of a label too long for it («★ Избранные»); the sheet and a screen reader keep the whole one. */
+  triggerShort?: string;
   /** How many rows match the search and the filters now; null while unknown. */
   count: number | null;
   panelTitle: string;
@@ -42,7 +47,7 @@ export type ListToolbarProps = {
   doneLabel: string;
   /** «Убрать фильтр «{label}»». */
   removeChipLabel: string;
-  /** «Найдено: N» under the row; shown when given. */
+  /** «Найдено: N», spoken when a search has brought it: the eye has the same number on the button. */
   foundLabel?: string | null;
   /** Extra items to the right of the filter button (a menu of the page). */
   aside?: React.ReactNode;
@@ -50,16 +55,15 @@ export type ListToolbarProps = {
 };
 
 /**
- * The toolbar of a long developer list (the site's `ListToolbar`; 91-sync-developer §3.1, §3.6): one row
- * — the search field and the «что показано» button with the count — and, under it, a removable chip for
- * every choice that differs from its default. The button opens a sheet with the groups (the tab, the
- * filters, the order); a choice applies at once, like the site writing it into the address.
- *
- * SHARED-NEED: the teacher's «Ученики» and «Звонки» need the same pattern; this belongs in `src/components`.
+ * The toolbar of a long list (the site's `ListToolbar`; 91-sync-developer §3.1, §3.6): one row — the search field
+ * and the «что показано» button with the count — and, under it, a removable chip for every choice that differs from
+ * its default. The button opens a sheet with the groups (the tab, the filters, the order); a choice applies at once,
+ * like the site writing it into the address.
  */
 export function ListToolbar({
   search,
   triggerLabel,
+  triggerShort,
   count,
   panelTitle,
   groups,
@@ -77,11 +81,13 @@ export function ListToolbar({
   const styles = useStyles();
   const theme = useTheme();
   const { m } = useI18n();
+  const window = useWindowDimensions();
   const [open, setOpen] = useState(false);
-  // A phone has no room for the search, the button with its count and a trailing action in one row: the
-  // search shrank until its placeholder was cut mid-letter. It takes a row of its own, as the site's search
-  // pill does on a phone; the button and the action share the next one.
-  const stacked = Boolean(search && aside) && !theme.tablet;
+  useStatusAnnouncement(foundLabel);
+  // A phone has no room for the search, the button with its count and a trailing action in one row, a narrow one not
+  // even for the first two: the search shrank until its placeholder was cut mid-letter. It takes a row of its own, as
+  // the site's search pill does on a phone; the button and the action share the next one.
+  const stacked = Boolean(search) && !theme.tablet && (Boolean(aside) || window.width < SIDE_BY_SIDE_MIN_WIDTH);
 
   return (
     <View style={styles.root} testID={testID}>
@@ -99,7 +105,7 @@ export function ListToolbar({
         >
           <Icon name="sliders" size={theme.sizes.icon.md} color="textStrong" />
           <Text variant="button" numberOfLines={1} style={styles.triggerLabel}>
-            {triggerLabel}
+            {triggerShort ?? triggerLabel}
           </Text>
           {count === null ? null : (
             <Text variant="button" color="kicker" tabular style={styles.triggerCount}>
@@ -110,7 +116,7 @@ export function ListToolbar({
         {aside ? <View style={[styles.aside, stacked ? styles.asideEnd : null]}>{aside}</View> : null}
       </View>
 
-      {chips.length > 0 || foundLabel ? (
+      {chips.length > 0 ? (
         <View style={styles.chips}>
           {chips.map((chip) => (
             <RemovableChip
@@ -121,11 +127,6 @@ export function ListToolbar({
               testID={`${testID}-chip-${chip.key}`}
             />
           ))}
-          {foundLabel ? (
-            <Text variant="small" color="textMuted" style={styles.found} testID={`${testID}-found`}>
-              {foundLabel}
-            </Text>
-          ) : null}
         </View>
       ) : null}
 
@@ -177,8 +178,11 @@ export function ListToolbar({
   );
 }
 
-/** The search field: sends the text once typing rests, at once from the search key or the clear button. */
-function DebouncedSearch({ search, wide, testID }: { search: ListToolbarSearch; wide: boolean; testID: string }) {
+/**
+ * The search field: sends the text once typing rests, at once from the search key or the clear button. On its own it is
+ * the search of a list without filters; it stretches along a row, `wide` gives it the whole of one.
+ */
+export function DebouncedSearch({ search, wide, testID }: { search: ListToolbarSearch; wide: boolean; testID: string }) {
   const styles = useStyles();
   const theme = useTheme();
   const [text, setText] = useState(search.value);
@@ -344,7 +348,6 @@ const useStyles = makeStyles((t) => ({
     borderRadius: t.radii.sm,
   },
   chipLabel: { flexShrink: 1 },
-  found: { paddingHorizontal: t.space.xxs },
   groups: { gap: t.space.lg, paddingBottom: t.space.md },
   group: { gap: t.space.xxs },
   option: {

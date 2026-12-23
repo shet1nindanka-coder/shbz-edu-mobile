@@ -1,0 +1,280 @@
+// The scripted people of a demo call (docs/spec/95-sync-lesson-call.md §3.5.7, §3.5.8; 96 R10): who is there, what they do
+// on the mock clock, how they obey a leader, and every event of «Демо-данные».
+/// <reference path="../node_modules/@types/node/assert.d.ts" />
+/// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
+/// <reference path="../node_modules/@types/node/test.d.ts" />
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import type { DemoCallPerson } from "../src/domain/lesson-call-demo";
+import { MINUTE_MS } from "../src/domain/moscow-time";
+import { MOCK_CALL_EVENTS } from "../src/mock/controls";
+import { CALL_ROOM_TIMINGS } from "../src/mock/rules/lesson-call";
+import { CALL_SCRIPT_TIMINGS as T } from "../src/mock/rules/lesson-call-script";
+import type { TestMock } from "../src/mock/testing";
+import { LIVE, LOGIN, SOON, callMock, enter, inside, names, rejectsWith, type Joined } from "./mock-lesson-call-support";
+
+const ANNA = "Анна Петрова";
+const ARTEM = "Артём Кузнецов";
+const KIRILL = "Кирилл Зайцев";
+const POLINA = "Полина Морозова";
+
+const person = (call: Joined, name: string): DemoCallPerson | undefined => call.connection.people().find((entry) => entry.name === name);
+
+/** Everything the room shows for `ms`, sampled at every change. */
+function watch(mock: TestMock, call: Joined, ms: number): DemoCallPerson[][] {
+  const seen: DemoCallPerson[][] = [call.connection.people().slice()];
+  const stop = call.connection.subscribe((event) => {
+    if (event.type === "people") seen.push(call.connection.people().slice());
+  });
+  mock.clock.advance(ms);
+  stop();
+  return seen;
+}
+
+describe("who is in the room", () => {
+  it("before joining: everyone but the last one by name, without the viewer and without a co-leader who has a lesson of his own", async () => {
+    const mock = callMock();
+    assert.deepEqual(await inside(mock, LOGIN.artem), [ANNA, KIRILL]);
+    assert.deepEqual(await inside(mock, LOGIN.polina), [ANNA, ARTEM]);
+    assert.deepEqual(await inside(mock, LOGIN.anna), [ARTEM, KIRILL]);
+    // Игорь opens it himself: he is real then.
+    assert.deepEqual(await inside(mock, LOGIN.igor), [ANNA, ARTEM, KIRILL]);
+    // Захар is excused, so he is not in the call of Игорь's lesson.
+    assert.deepEqual(await inside(mock, LOGIN.igor, "les_live_igor"), ["Лев Без-Учителя"]);
+  });
+
+  it("before the lesson: the leader ten minutes early, the first student five", async () => {
+    const mock = callMock();
+    await mock.api.ready();
+    assert.deepEqual(await inside(mock, LOGIN.anna, SOON), []);
+    mock.clock.advance(5 * MINUTE_MS);
+    assert.deepEqual(await inside(mock, LOGIN.anna, SOON), ["Даша Белова"]);
+    assert.deepEqual(await inside(mock, LOGIN.dasha, SOON), [ANNA]);
+    // One student is not «the last one»: she does not go away when the lesson starts.
+    mock.clock.advance(5 * MINUTE_MS);
+    assert.deepEqual(await inside(mock, LOGIN.anna, SOON), ["Даша Белова"]);
+  });
+
+  it("the people of the button are the people of the room; the last one comes three seconds later", async () => {
+    const mock = callMock();
+    const button = await inside(mock, LOGIN.artem);
+    const call = await enter(mock, "usr_artem");
+    assert.deepEqual(names(call.connection.people()), button);
+    assert.deepEqual(call.connection.me, { id: "usr_artem", name: ARTEM });
+    mock.clock.advance(T.lateArrival);
+    assert.deepEqual(names(call.connection.people()), [ANNA, KIRILL, POLINA]);
+    assert.deepEqual((await inside(mock, LOGIN.artem)).sort(), [ANNA, ARTEM, KIRILL, POLINA].sort());
+  });
+
+  it("nobody but the leader speaks at first; a blackboard, notebooks, one lying on its side, one camera off", async () => {
+    const mock = callMock();
+    const call = await enter(mock, "usr_anna");
+    mock.clock.advance(T.lateArrival);
+    const [artem, kirill, polina] = [ARTEM, KIRILL, POLINA].map((name) => person(call, name)!);
+    assert.equal(artem!.camera?.sideways, true);
+    assert.equal(kirill!.camera, null);
+    assert.ok(polina!.camera && !polina!.camera.sideways);
+    assert.notEqual(artem!.camera?.key, polina!.camera?.key);
+    mock.clock.advance(T.shyCameraOn);
+    assert.match(person(call, KIRILL)?.camera?.key ?? "", /^photo[1-8]$/);
+
+    const student = await enter(callMock(), "usr_artem");
+    assert.deepEqual(person(student, ANNA)?.camera, { key: "room" });
+    assert.deepEqual([person(student, ANNA)?.micOn, person(student, KIRILL)?.micOn], [true, false]);
+  });
+
+  it("the crowd: twelve with the viewer, a seat for a student is left, a leader may act on them", async () => {
+    const mock = callMock();
+    mock.api.controls.set("callCrowd", true);
+    assert.equal((await inside(mock, LOGIN.artem)).length, 10);
+    const call = await enter(mock, "usr_artem");
+    mock.clock.advance(T.lateArrival);
+    const people = call.connection.people();
+    assert.equal(people.length, 11);
+    assert.equal(people.filter((entry) => entry.role === "student").length, 10);
+    assert.equal(new Set(people.map((entry) => entry.id)).size, 11);
+
+    const guest = people.at(-1)!;
+    mock.signOut();
+    await mock.signIn(LOGIN.anna);
+    await mock.api.lessonCalls.moderateCall(LIVE, { userId: guest.id, action: "remove" });
+    assert.equal(person(call, guest.name), undefined);
+    assert.deepEqual((await mock.api.lessonCalls.getCall(LIVE)).removed, [{ id: guest.id, name: guest.name }]);
+    await mock.api.lessonCalls.moderateCall(LIVE, { userId: guest.id, action: "allow" });
+    mock.clock.advance(T.returnAfter);
+    assert.ok(person(call, guest.name));
+  });
+
+  it("the switches of «Демо-данные» act on a running call within a second", async () => {
+    const mock = callMock();
+    const call = await enter(mock, "usr_artem");
+    mock.api.controls.set("callScript", false);
+    mock.clock.advance(CALL_ROOM_TIMINGS.linkCheckMs);
+    assert.deepEqual(call.connection.people(), []);
+    mock.api.controls.set("callScript", true);
+    mock.api.controls.set("callCrowd", true);
+    mock.clock.advance(CALL_ROOM_TIMINGS.linkCheckMs);
+    assert.ok(call.connection.people().length >= 10);
+  });
+});
+
+describe("what happens", () => {
+  it("the same lesson joined at the same moment plays the same call", async () => {
+    const play = async () => {
+      const mock = callMock();
+      const call = await enter(mock, "usr_artem");
+      return JSON.stringify(watch(mock, call, 3 * MINUTE_MS));
+    };
+    assert.equal(await play(), await play());
+  });
+
+  it("they take turns; a muted person never speaks; the viewer is never among them", async () => {
+    const mock = callMock();
+    const call = await enter(mock, "usr_artem");
+    const seen = watch(mock, call, 3 * MINUTE_MS);
+    const spoke = new Set<string>();
+    for (const people of seen) {
+      const speaking = people.filter((entry) => entry.speaking);
+      assert.ok(speaking.length <= 1);
+      for (const entry of people) {
+        assert.ok(entry.micOn || !entry.speaking, entry.name);
+        assert.notEqual(entry.id, "usr_artem");
+      }
+      speaking.forEach((entry) => spoke.add(entry.role));
+    }
+    assert.deepEqual([...spoke].sort(), ["leader", "student"]);
+  });
+
+  it("a student sees the leader's screen once; somebody leaves and comes back; a link is weak for a while", async () => {
+    const mock = callMock();
+    const call = await enter(mock, "usr_artem");
+    const seen = watch(mock, call, T.leaveAt + T.leaveFor + T.weakMax + T.weakFor);
+    assert.ok(seen.some((people) => people.some((entry) => entry.name === ANNA && entry.screen?.key === "screen")));
+    assert.ok(seen.some((people) => people.some((entry) => entry.link === "poor")));
+    assert.equal(Math.min(...seen.slice(5).map((people) => people.length)), 2);
+    assert.equal(call.connection.people().length, 3);
+
+    const teacher = await enter(callMock(), "usr_anna");
+    assert.ok(!teacher.connection.people().some((entry) => entry.screen));
+  });
+
+  it("obeys the leader: silent for a while, gone until he is let back, the screen stopped", async () => {
+    const mock = callMock();
+    // The minute check throws out who has no sign-in left.
+    await mock.signIn(LOGIN.artem);
+    const call = await enter(mock, "usr_artem");
+    mock.clock.advance(T.lateArrival);
+    await mock.signIn(LOGIN.anna);
+    await mock.api.lessonCalls.moderateCall(LIVE, { userId: "usr_kirill", action: "mute" });
+    for (const people of watch(mock, call, T.mutedFor - 1)) assert.ok(!people.find((entry) => entry.name === KIRILL)?.speaking);
+
+    await mock.api.lessonCalls.moderateCall(LIVE, { userId: "usr_kirill", action: "remove" });
+    for (const people of watch(mock, call, 2 * MINUTE_MS)) assert.ok(!names(people).includes(KIRILL));
+    await mock.api.lessonCalls.moderateCall(LIVE, { userId: "usr_kirill", action: "allow" });
+    assert.equal(person(call, KIRILL), undefined);
+    mock.clock.advance(T.returnAfter);
+    assert.ok(person(call, KIRILL));
+
+    // «Показ экрана» of the first other participant: the leader himself here, so nobody stops it but he.
+    mock.signOut();
+    await mock.signIn(LOGIN.artem);
+    assert.equal(mock.api.controls.callEvent("screenShare"), true);
+    assert.ok(person(call, ANNA)?.screen);
+    assert.equal(mock.api.controls.callEvent("screenShare"), true);
+    assert.equal(person(call, ANNA)?.screen, null);
+  });
+
+  it("a password reset throws a scripted student out, and he is back after the next check", async () => {
+    const mock = callMock();
+    await mock.signIn(LOGIN.artem);
+    const call = await enter(mock, "usr_artem");
+    await mock.signIn(LOGIN.anna);
+    await mock.api.teacherStudents.resetStudentPassword("usr_kirill", "Novyi-parol-472x");
+    assert.equal(person(call, KIRILL), undefined);
+    mock.clock.advance(MINUTE_MS);
+    await mock.api.lessonCalls.getCall(LIVE);
+    mock.clock.advance(T.returnAfter);
+    assert.ok(person(call, KIRILL));
+  });
+});
+
+describe("«Демо-данные»: every state on demand (95 §3.5.8)", () => {
+  async function joined(userId = "usr_artem", login: string = LOGIN.artem) {
+    const mock = callMock();
+    await mock.signIn(login);
+    return { mock, call: await enter(mock, userId), press: mock.api.controls.callEvent };
+  }
+
+  it("does nothing for somebody who is not in a call", async () => {
+    const mock = callMock();
+    await mock.signIn(LOGIN.artem);
+    for (const event of MOCK_CALL_EVENTS) assert.equal(mock.api.controls.callEvent(event), false, event);
+  });
+
+  it("the link breaks and is back after five seconds; the others are still there", async () => {
+    const { mock, call, press } = await joined();
+    mock.clock.advance(T.lateArrival);
+    const before = names(call.connection.people());
+    assert.equal(press("drop"), true);
+    assert.deepEqual(call.ends(), ["network"]);
+    await rejectsWith(enter(mock, "usr_artem"), "network");
+    mock.clock.advance(CALL_ROOM_TIMINGS.dropMs);
+    const again = await enter(mock, "usr_artem");
+    assert.deepEqual(names(again.connection.people()), before);
+  });
+
+  it("lost, moved, removed, finished", async () => {
+    const lost = await joined();
+    assert.equal(lost.press("lose"), true);
+    assert.deepEqual(lost.call.ends(), ["lost"]);
+    await enter(lost.mock, "usr_artem");
+
+    const moved = await joined();
+    moved.press("moved");
+    assert.deepEqual(moved.call.ends(), ["moved"]);
+    assert.equal((await moved.mock.api.lessonCalls.getCall(LIVE)).myDevice, "elsewhere");
+    await rejectsWith(moved.mock.api.lessonCalls.issueCallToken(LIVE, { device: "dev_usr_artem" }), "lessonCallElsewhere", 409);
+    await enter(moved.mock, "usr_artem", LIVE, { takeover: true });
+
+    const removed = await joined();
+    removed.press("removed");
+    assert.deepEqual(removed.call.ends(), ["removed"]);
+    assert.equal((await removed.mock.api.lessonCalls.getCall(LIVE)).blocked, true);
+
+    const finished = await joined("usr_anna", LOGIN.anna);
+    finished.press("finished");
+    assert.deepEqual(finished.call.ends(), ["finished"]);
+    assert.equal((await finished.mock.api.lessonCalls.getCall(LIVE)).phase, "open");
+  });
+
+  it("the own devices and the own link", async () => {
+    const { mock, call, press } = await joined();
+    press("mutedByLeader");
+    press("flipFails");
+    press("weakOwn");
+    assert.deepEqual(call.events.slice(-3), [{ type: "mutedByLeader" }, { type: "flipFails" }, { type: "own", link: "poor" }]);
+    mock.clock.advance(CALL_ROOM_TIMINGS.weakOwnMs);
+    assert.ok(call.events.some((event) => event.type === "own" && event.link === "good"));
+    mock.api.controls.set("callDevices", { camera: "denied", mic: "busy" });
+    assert.deepEqual(mock.ctx.lessonCalls.deviceOverride(), { camera: "denied", mic: "busy" });
+  });
+
+  it("the large one has a weak link or a picture that stands still, and keeps the word, so it can be seen", async () => {
+    for (const [event, isIn] of [
+      ["weakRemote", (entry: DemoCallPerson) => entry.link === "poor"],
+      ["freeze", (entry: DemoCallPerson) => entry.frozen],
+    ] as const) {
+      const { mock, call, press } = await joined();
+      mock.clock.advance(T.firstTurn + T.micLead);
+      const large = call.connection.people().find((entry) => entry.speaking);
+      assert.ok(large);
+      press(event);
+      mock.clock.advance(T.emulatedFor - 1);
+      const now = person(call, large.name)!;
+      assert.deepEqual([isIn(now), now.speaking], [true, true], event);
+      mock.clock.advance(1);
+      assert.equal(isIn(person(call, large.name)!), false, event);
+    }
+  });
+});

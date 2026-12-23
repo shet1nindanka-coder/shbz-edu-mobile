@@ -1,13 +1,12 @@
 // Regressions of the planner, calls and statistics areas (bug-hunt round 3), driven through the UI
 // on the real mock server.
-import { describe, expect, it, jest } from '@jest/globals';
+import { describe, expect, it } from '@jest/globals';
 
 import { byTestId, tap, visit } from './support/drive';
 import type { AppHandle } from './support/launch';
 import { all, pressables, textOf, type HostNode } from './support/tree';
 
 const ANNA = 'teacher@example.com';
-const DEV = 'dev@example.com';
 
 async function call<T>(app: AppHandle, request: () => Promise<T>): Promise<T> {
   const pending = request();
@@ -103,46 +102,44 @@ describe('screen readers reach the planner cards and hear their signals (#236)',
       expect(pressables(row).filter((node) => node !== row)).toEqual([]);
       expect(nestedInAccessible(app, String(row.props.testID))).toBe(false);
       const label = String(row.props.accessibilityLabel);
-      for (const text of textsOf(row)) expect(label).toContain(text);
+      // A title keeps «суббота 16:00» in one line with a no-break space; the ear gets the plain text.
+      for (const text of textsOf(row)) expect(label).toContain(text.replace(/\u00a0/g, ' '));
     }
     // The label that asks for the teacher (plans that failed) is spoken.
     expect(labelOf(app, 'lesson-open-les_ai_off')).toMatch(/ошибка подбора: \d/);
   });
 
-  it('live board: a participant row speaks its state — presence or idle time — and the solved count', async () => {
+  it('live board: a participant row speaks the signal it draws, the state it does not draw, and the marked count', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons/les_live' });
-    const row = byTestId(app, 'lesson-participant-toggle-lp_les_live_kirill');
-    expect(row).toBeTruthy();
-    if (!row) return;
-    const label = labelOf(app, 'lesson-participant-toggle-lp_les_live_kirill');
-    // The eye gets the short «не вошёл» (a caption only where the teacher should look); the ear gets the
-    // site's full wording. «0/7» on the right is spoken in words.
-    const [name, caption, count] = textsOf(row);
-    expect(label).toContain(name);
-    expect(caption).toBe('не вошёл');
-    expect(label).toContain('ещё не в классе');
-    expect(count).toMatch(/^\d+\/\d+$/);
-    expect(label).toContain(`решено ${count.replace('/', ' из ')}`);
+    // The site keeps a number with its unit by a no-break space.
+    const plain = (text: string) => text.replace(/\u00a0/g, ' ');
+    // Four lines: name and count, topic, the scale, the signal (95-sync-lessons §2.4.2).
+    const signalOf = (id: string) => {
+      const node = byTestId(app, `lesson-participant-signal-${id}`);
+      return node ? plain(textsOf(node).join('')) : null;
+    };
+    expect(signalOf('lp_les_live_kirill')).toMatch(/^не в классе \d+ мин$/);
+    expect(signalOf('lp_les_live_polina')).toMatch(/сда(ча|чи|ч) (ждёт|ждут) отметки$/);
 
-    // Every row of the class: the name, the state and the count are spoken — also where the row shows no
-    // caption at all (a student who is simply working).
     const rows = app.screen.queryAllByTestId(/^lesson-participant-toggle-/) as unknown as HostNode[];
     expect(rows.length).toBeGreaterThan(1);
     let silentRows = 0;
-    for (const each of rows) {
-      const spoken = String(each.props.accessibilityLabel);
-      const shown = textsOf(each);
-      expect(spoken).toContain(shown[0]);
-      const number = shown[shown.length - 1];
-      expect(number).toMatch(/^\d+\/\d+$/);
-      expect(spoken).toContain(`решено ${number.replace('/', ' из ')}`);
-      // The state is between the name and the count, whether or not the row draws it.
-      expect(spoken).toMatch(/ещё не в классе|в классе с \d|\d+ мин без\s*сдач|проверяется|проверка не удалась|не распознано|надпись-инструкция|задач: \d|ИИ подбирает|Ошибка/);
-      if (shown.length === 2) silentRows += 1;
-      // A drawn caption is spoken as it is, or in the site's fuller words («не вошёл», «№ 010206»).
-      else if (shown[1] === 'не вошёл') expect(spoken).toContain('ещё не в классе');
-      else expect(spoken).toContain(shown[1].replace(/^№ /, ''));
+    for (const row of rows) {
+      const id = String(row.props.testID).replace('lesson-participant-toggle-', '');
+      const spoken = plain(String(row.props.accessibilityLabel));
+      const [name, count] = textsOf(row);
+      expect(spoken.startsWith(name)).toBe(true);
+      // «0/7» on the right is spoken in words, a fraction would be read out otherwise.
+      expect(count).toMatch(/^\d+\/\d+$/);
+      expect(spoken).toContain(count.replace('/', ' из '));
+      expect(spoken).not.toContain(count);
+      const signal = signalOf(id);
+      if (signal) expect(spoken).toContain(signal);
+      else silentRows += 1;
+      // Where he is, whether or not the row draws it — and once, not as «не в классе» and «ещё не в классе».
+      expect(spoken.match(/в классе/g)).toHaveLength(1);
     }
+    // A student who is simply working has no fourth line.
     expect(silentRows).toBeGreaterThan(0);
   });
 

@@ -125,7 +125,8 @@ describe("studentWork and the other members share one store (A.6 rule 4)", () =>
     await mock.signIn("teacher@example.com");
     const board = await mock.api.planner.getLessonBoard(LIVE);
     const boardItem = board.participants.flatMap((participant) => participant.items).find((entry) => entry.id === item.id);
-    assert.deepEqual([boardItem?.result, boardItem?.studentStatus, boardItem?.submission?.status], ["SOLVED", "GREEN", "DONE"]);
+    // The board shows the result of the lesson beside the colour the number had BEFORE it (none here).
+    assert.deepEqual([boardItem?.result, boardItem?.studentStatus, boardItem?.submission?.status], ["SOLVED", null, "DONE"]);
   });
 
   it("a lesson the teacher finishes early is over for the student: state FINISHED, no active lesson, no submit", async () => {

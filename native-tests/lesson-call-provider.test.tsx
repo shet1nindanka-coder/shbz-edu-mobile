@@ -3,6 +3,7 @@
 // button. The rules themselves are in tests/call-session.test.ts.
 import { afterAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { act, render } from '@testing-library/react-native';
+import { useEffect } from 'react';
 import { Text } from 'react-native';
 
 import { qk } from '@/api';
@@ -58,8 +59,11 @@ const LESSON = { lessonId: 'les_live', title: 'Математика, среда 
 let value: LessonCallValue;
 
 function Probe() {
-  value = useLessonCall();
-  return <Text>{value.call ? value.call.title : 'no call'}</Text>;
+  const current = useLessonCall();
+  useEffect(() => {
+    value = current;
+  });
+  return <Text>{current.call ? current.call.title : 'no call'}</Text>;
 }
 
 const tree = () => (

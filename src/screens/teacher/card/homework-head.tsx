@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { ActionSheet } from '@/components/action-sheet';
+import { ActionSheet, MoreButton } from '@/components/action-sheet';
+import { RetryWaitLine, useWaitText } from '@/components/retry-wait';
 import { planErrorText, planErrorValue, type PlanErrorCode } from '@/domain/plan-error';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, IconButton, Notice, Spinner, Text } from '@/ui';
+import { Button, Notice, Spinner, Text } from '@/ui';
 
 import { HomeworkAiEditSheet } from './homework-ai-edit-sheet';
 import type { ReviewSummary } from './review-summary';
@@ -13,10 +14,10 @@ import type { HomeworkAiEditState } from './use-homework-ai-edit';
 import type { HomeworkPdf } from './use-homework-pdf';
 
 /**
- * The status boxes of a homework (the site's `.shbz-stat-box`): a coloured dot and a number — solved of all,
+ * The status figures of a homework (the site's `.shbz-stat-box`): a coloured dot and a number — solved of all,
  * red, unmarked. The words are for screen readers (the site's `sr-only` and tooltips).
  */
-export function HomeworkStats({ stats, testID }: { stats: ReviewSummary['stats']; testID?: string }) {
+function HomeworkStats({ stats, testID }: { stats: ReviewSummary['stats']; testID?: string }) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict } = useI18n();
@@ -81,6 +82,7 @@ export type HomeworkActionsProps = {
   assignmentId: string;
   /** The homework's label: titles of the sheets and of the PDF viewer. */
   label: string;
+  stats: ReviewSummary['stats'];
   /** DEVELOPER, or the teacher who issued it: «Изменить с ИИ» and the cancel are theirs. */
   canCancel: boolean;
   /** `aiEnabled && homeworkPlanEnabled`. */
@@ -88,60 +90,95 @@ export type HomeworkActionsProps = {
   aiEdit: HomeworkAiEditState;
   pdf: HomeworkPdf;
   onCancel: () => void;
+  /** One row for everything (a tablet's panel); a phone gives «Изменить с ИИ» a row of its own. */
+  inline?: boolean;
 };
 
 type Sheet = 'more' | 'aiEdit';
 
 /**
- * The actions of a homework card (the site's `.shbz-hw-actions`): «Изменить с ИИ», and «⋯» with the two PDFs (tasks,
- * answers) and «Отменить ДЗ». Editing and cancelling are the issuer's right: another
- * teacher sees and checks the homework, has no «Изменить с ИИ», and finds the cancel item disabled with
- * «Отменить может только выдавший». The menus are bottom sheets; a chosen row runs after the sheet has left
- * (two modals never overlap).
+ * The status boxes and the actions of a homework (the site's `.shbz-hw-actions`; owner 22 – 23.12.2026): «Изменить с
+ * ИИ» is the one button, everything rare is under «⋯» — the two PDFs (tasks, answers) and, last and under a hairline,
+ * «Отменить ДЗ». «⋯» stands at the right edge of the row and never falls onto one of its own: without «Изменить с
+ * ИИ» it is in the row of the boxes. It is always there (93 §2.8.2: a vanished button read as a breakage), a spinner
+ * while a PDF is being built; what failed is said under the row, not in the menu.
+ *
+ * Editing and cancelling are the issuer's right: another teacher sees and checks the homework, has no «Изменить с ИИ»,
+ * and finds the cancel item disabled with «Отменить может только выдавший». The menus are bottom sheets; a chosen row
+ * runs after the sheet has left (two modals never overlap).
  */
-export function HomeworkActions({ assignmentId, label, canCancel, aiEditAvailable, aiEdit, pdf, onCancel }: HomeworkActionsProps) {
+export function HomeworkActions({ assignmentId, label, stats, canCancel, aiEditAvailable, aiEdit, pdf, onCancel, inline = false }: HomeworkActionsProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.students.review;
+  const waitText = useWaitText();
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const close = () => setSheet(null);
+  const waiting = pdf.waitSeconds > 0;
+  const blocked = { disabled: waiting, reason: waitText.retryIn(pdf.waitSeconds) };
+
+  const boxes = <HomeworkStats stats={stats} testID={`review-stats-${assignmentId}`} />;
+  const edit =
+    aiEditAvailable && canCancel ? (
+      <Button
+        label={t.aiEdit.open}
+        leftIcon="sparkles"
+        variant="outline"
+        size="sm"
+        disabled={aiEdit.busy}
+        onPress={() => setSheet('aiEdit')}
+        testID={`review-ai-edit-${assignmentId}`}
+      />
+    ) : null;
+  const more = <MoreButton label={t.moreActions} busy={pdf.pending !== null} onPress={() => setSheet('more')} testID={`review-more-actions-${assignmentId}`} />;
 
   return (
     <View style={styles.actionsBlock}>
-      <View style={styles.actions}>
-        {aiEditAvailable && canCancel ? (
-          <Button
-            label={t.aiEdit.open}
-            leftIcon="sparkles"
-            variant="outline"
-            size="sm"
-            disabled={aiEdit.busy}
-            onPress={() => setSheet('aiEdit')}
-            testID={`review-ai-edit-${assignmentId}`}
-          />
-        ) : null}
-        {/* The «⋯» is always there (owner 09.12.2026, 93 §2.8.2): a vanished button read as a breakage. */}
-        {/* SYNC-TODO(teacher-students): `<MoreButton busy>` with its spinner at the right edge (95 §2.7 item 2). */}
-        <IconButton
-          icon="more"
-          accessibilityLabel={t.moreActions}
-          disabled={pdf.pending !== null}
-          onPress={() => setSheet('more')}
-          testID={`review-more-actions-${assignmentId}`}
+      {edit && !inline ? (
+        <>
+          {boxes}
+          <View style={styles.actions}>
+            <View style={styles.actionsStart}>{edit}</View>
+            {more}
+          </View>
+        </>
+      ) : (
+        <View style={styles.actions}>
+          <View style={styles.actionsStart}>{boxes}</View>
+          {edit}
+          {more}
+        </View>
+      )}
+      {pdf.failure ? (
+        <Notice
+          tone="error"
+          text={pdf.failure.text}
+          onDismiss={pdf.dismissError}
+          dismissLabel={m.common.actions.close}
+          action={
+            <Button
+              label={m.common.actions.retry}
+              size="sm"
+              variant="outline"
+              leftIcon="refresh"
+              disabled={waiting}
+              onPress={() => (pdf.failure ? pdf.open(pdf.failure.part) : undefined)}
+              testID={`review-pdf-retry-${assignmentId}`}
+            />
+          }
+          testID={`review-pdf-error-${assignmentId}`}
         />
-      </View>
-      {pdf.error ? <Notice tone="error" text={pdf.error} onDismiss={pdf.dismissError} dismissLabel={m.common.actions.close} testID={`review-pdf-error-${assignmentId}`} /> : null}
+      ) : null}
+      <RetryWaitLine seconds={pdf.waitSeconds} testID={`review-pdf-wait-${assignmentId}`} />
 
       <ActionSheet
         visible={sheet === 'more'}
-        title={t.moreActions}
+        title={label}
         actions={[
-          { key: 'tasks', label: t.pdfTasks, icon: 'fileDown', onPress: () => pdf.open('tasks') },
-          { key: 'answers', label: t.pdfAnswers, icon: 'fileDown', onPress: () => pdf.open('answers') },
-          // Only the issuer may cancel: for anyone else the item stays, disabled, with the reason as its text.
-          canCancel
-            ? { key: 'cancel', label: t.cancelLabel, icon: 'trash', tone: 'danger', onPress: onCancel }
-            : { key: 'cancel', label: t.cancelOnlyIssuer, icon: 'trash', disabled: true, onPress: () => undefined },
+          { key: 'tasks', label: t.pdfTasks, icon: 'fileDown', ...blocked, onPress: () => pdf.open('tasks') },
+          { key: 'answers', label: t.pdfAnswers, icon: 'fileDown', ...blocked, onPress: () => pdf.open('answers') },
+          // Only the issuer may cancel: for anyone else the item stays, disabled, and says why.
+          { key: 'cancel', label: t.cancelLabel, icon: 'trash', tone: 'danger', disabled: !canCancel, reason: t.cancelOnlyIssuer, onPress: onCancel },
         ]}
         onClose={close}
         testID={`review-more-sheet-${assignmentId}`}
@@ -184,21 +221,15 @@ export function HomeworkAiEditStatus({ aiEdit, testID }: { aiEdit: HomeworkAiEdi
 }
 
 const useStyles = makeStyles((t) => ({
-  stats: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm },
-  box: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: t.space.xs,
-    paddingHorizontal: t.space.sm,
-    minHeight: t.sizes.control.sm,
-    borderRadius: t.radii.md,
-    borderWidth: t.borders.hairline,
-    borderColor: t.colors.cardBorder,
-  },
+  stats: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.lg },
+  // No box around a figure: its edge is clear in the light theme, and the first dot stood off the card's left edge.
+  box: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
   dot: { width: 8, height: 8, borderRadius: 4 },
   deadline: { flexShrink: 1 },
   actionsBlock: { gap: t.space.sm },
   pending: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   shrink: { flexShrink: 1 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
+  // Takes the room the buttons leave, so «⋯» stands at the right edge.
+  actionsStart: { flex: 1, minWidth: 0, alignItems: 'flex-start' },
 }));

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
+import { LIST_PAGE } from '@/components/list-page';
 import { makeStyles } from '@/theme';
 import { Screen } from '@/ui';
 
@@ -19,7 +20,7 @@ export type CardScreenProps = {
   footer?: ReactNode;
   /**
    * The segment lays out tablet panels: the screen brings the gutters and the gap between blocks. Without
-   * it the segment owns a list that pads itself.
+   * it the segment owns a list that pads itself (`useListPageStyle`) and runs under the dock.
    */
   panels?: boolean;
   children?: ReactNode;
@@ -32,7 +33,17 @@ export type CardScreenProps = {
 export function CardScreen({ chrome, headerActions, footer, panels = false, children }: CardScreenProps) {
   const styles = useStyles();
   return (
-    <Screen testID="teacher-student-screen" header={chrome.header(headerActions)} footer={footer} scroll={false} padded={panels} maxWidth="full">
+    <Screen
+      testID="teacher-student-screen"
+      header={chrome.header(headerActions)}
+      footer={footer}
+      scroll={false}
+      padded={panels}
+      maxWidth="full"
+      // `Screen` ends a page with its own list in a straight cut above the dock: here the rows run under the glass, and
+      // the list itself keeps the room for the last one.
+      contentContainerStyle={panels ? undefined : LIST_PAGE.contentContainerStyle}
+    >
       {chrome.top ? <View style={panels ? styles.top : styles.topInset}>{chrome.top}</View> : null}
       {children}
     </Screen>

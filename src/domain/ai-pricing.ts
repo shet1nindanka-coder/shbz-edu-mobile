@@ -2,7 +2,7 @@
 // explicit `env` argument the built-in price table (and the default price) applies.
 /*
  * Цены моделей в рублях за миллион токенов — по ним журнал считает costRub
- * в момент записи. Основная модель и модель разметки стоят по-разному (у
+ * в момент записи, если провайдер не прислал точную стоимость (usage.cost_rub). Основная модель и модель разметки стоят по-разному (у
  * gpt-6-luna вывод в 14 раз дешевле gpt-6.1-sol), поэтому цена ищется по
  * имени модели, а не одна на всё.
  *
@@ -14,9 +14,11 @@ export type ModelPrice = { input: number; output: number };
 
 type PriceEnv = Partial<Record<string, string | undefined>>;
 
-// Тарифы ProxyAPI с НДС, октябрь 2026. Устарели — переопредели через AI_MODEL_PRICES.
+// Тарифы ProxyAPI с НДС, декабрь 2026. Устарели — переопредели через AI_MODEL_PRICES.
 const KNOWN_MODEL_PRICES: Record<string, ModelPrice> = {
+  "gpt-6.2-sol": { input: 420, output: 2100 },
   "gpt-6.1-sol": { input: 420, output: 2100 },
+  "gpt-6.1-terra": { input: 260, output: 1300 },
   "gpt-6-sol": { input: 420, output: 2100 },
   "gpt-6-luna": { input: 30, output: 150 },
   "gpt-6-astra": { input: 1580, output: 7900 },

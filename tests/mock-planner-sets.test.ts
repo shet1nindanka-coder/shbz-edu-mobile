@@ -130,7 +130,7 @@ describe("planner.saveLessonItems", () => {
     assert.equal(mock.ctx.q.items(participantId).length, 0);
   });
 
-  it("normalises the lists: trim, blanks, duplicates, main wins over extra, unknown ids dropped, 40 per part", async () => {
+  it("normalises the lists: trim, blanks, duplicates, main wins over extra, unknown ids dropped; 40 per part, nothing is cut", async () => {
     const mock = await signedIn(ANNA);
     const participantId = pid("les_manual", "ilya");
     const p = mock.api.planner;
@@ -140,23 +140,51 @@ describe("planner.saveLessonItems", () => {
 
     const word = mock.ctx.q.numbersOfTopic("top_word").map((number) => number.id);
     assert.equal(word.length, 40);
-    // 41 ids in the main part: the 41st is cut.
-    const main41 = await p.saveLessonItems("les_manual", participantId, [...word, num("112")]);
-    assert.equal(main41.length, 40);
-    assert.equal(main41.some((item) => item.number === "112"), false);
-    // The cut happens before unknown ids are dropped: an unknown id takes one of the 40 places.
-    const withUnknown = await p.saveLessonItems("les_manual", participantId, ["num_unknown", ...word]);
-    assert.equal(withUnknown.length, 39);
-    // 41 ids in the extra part: 40 stay.
-    const extra41 = await p.saveLessonItems("les_manual", participantId, [num("112")], [...word, num("113")]);
-    assert.deepEqual([extra41.filter((item) => !item.isExtra).length, extra41.filter((item) => item.isExtra).length], [1, 40]);
-    assert.equal(extra41.some((item) => item.number === "113"), false);
-    assert.deepEqual(mock.ctx.q.items(participantId).map((item) => item.order), Array.from({ length: 41 }, (_, index) => index));
+    // 41 numbers in a part: refused, nothing is written (owner 18.12.2026).
+    const main41 = await rejects(p.saveLessonItems("les_manual", participantId, [...word, num("112")]), "tooManyMain", 400);
+    assert.deepEqual([main41.message, main41.params], [format(ru.apiPlanner.lessonItems.tooManyMain, { max: 40 }), { max: 40 }]);
+    const extra41 = await rejects(p.saveLessonItems("les_manual", participantId, [num("112")], [...word, num("113")]), "tooManyExtra", 400);
+    assert.deepEqual([extra41.message, extra41.params], [format(ru.apiPlanner.lessonItems.tooManyExtra, { max: 40 }), { max: 40 }]);
+    assert.deepEqual(labelsOf(mock, participantId), ["505", "506"]);
+    // 40 in each part.
+    const rest = mock.store.numbers.filter((number) => !word.includes(number.id)).map((number) => number.id);
+    const full = await p.saveLessonItems("les_manual", participantId, word, rest.slice(0, 40));
+    assert.deepEqual([full.filter((item) => !item.isExtra).length, full.filter((item) => item.isExtra).length], [40, 40]);
+    assert.deepEqual(mock.ctx.q.items(participantId).map((item) => item.order), Array.from({ length: 80 }, (_, index) => index));
+
+    // A set that was over the limit before the rule: it may be shortened and reordered, not grown.
+    const grown = rest.slice(0, 5).map((homeworkNumberId, index) => ({ ...mock.ctx.q.items(participantId)[0]!, id: `li_old_${index}`, homeworkNumberId, order: 100 + index }));
+    await p.saveLessonItems("les_manual", participantId, word);
+    for (const row of grown) mock.store.lessonItems.insert(row);
+    const all = mock.ctx.q.items(participantId).map((item) => item.homeworkNumberId);
+    assert.equal(all.length, 45);
+    assert.equal((await p.saveLessonItems("les_manual", participantId, all.slice(1))).length, 44);
+    await rejects(p.saveLessonItems("les_manual", participantId, [...all.slice(1), rest[6]!, rest[7]!]), "tooManyMain", 400);
 
     const invalid = await rejects(p.saveLessonItems("les_manual", participantId, "num_505" as unknown as string[]), "numbersRequired", 400);
     assert.equal(invalid.message, ru.apiPlanner.lessonItems.numbersRequired);
     await rejects(p.saveLessonItems("les_manual", participantId, undefined as unknown as string[]), "numbersRequired", 400);
-    assert.equal(mock.ctx.q.items(participantId).length, 41);
+    assert.equal(mock.ctx.q.items(participantId).length, 44);
+  });
+
+  it("two leaders edit one set at once: with `known` nobody's numbers disappear (95-sync-lessons §2.4.8)", async () => {
+    const mock = await signedIn(ANNA);
+    const p = mock.api.planner;
+    const student = pid("les_live", "kirill");
+    await p.saveLessonItems("les_live", student, []);
+    // Both boards show an empty set; each adds a number of his own.
+    await p.saveLessonItems("les_live", student, [num("112")], [], []);
+    const igor = "teacher2@example.com";
+    await mock.signIn(igor);
+    const second = await mock.api.planner.saveLessonItems("les_live", student, [num("113")], [num("118")], []);
+    assert.deepEqual(second.map((item) => [item.number, item.isExtra]), [["112", false], ["113", false], ["118", true]]);
+
+    // The first board has seen 112 only: it takes its own number out, the colleague's ones stay.
+    await mock.signIn(ANNA);
+    const third = await p.saveLessonItems("les_live", student, [], [], [num("112")]);
+    assert.deepEqual(third.map((item) => [item.number, item.isExtra]), [["113", false], ["118", true]]);
+    // Without `known` (an old client) the list replaces the whole set.
+    assert.deepEqual((await p.saveLessonItems("les_live", student, [num("120")])).map((item) => item.number), ["120"]);
   });
 
   it("refuses to remove a number the student has handed in; moving it between parts is fine", async () => {
@@ -191,15 +219,18 @@ describe("planner.saveLessonItems", () => {
     assert.equal(text, format(getDictionary("en").apiPlanner.lessonItems.blockedNumbers, { numbers: "010203, 010204, 010205, 010206, 010207, 010208, 010209" }));
   });
 
-  it("leaves the mirrored status untouched; a set saved by hand clears a plan error", async () => {
+  it("holds a marked number like a handed-in one, «не успел» does not; a set saved by hand clears a plan error", async () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;
-    // A removed item with a result does not roll the student's progress back.
+    // Without its row the mark would be gone and the colour would stay in the progress with no lesson behind it.
     mock.clock.advance(TOMORROW_START);
     const artem = pid("les_tomorrow_group", "artem");
-    await p.setItemResult("les_tomorrow_group", artem, iid("les_tomorrow_group", "artem", "401"), "SOLVED");
-    await p.saveLessonItems("les_tomorrow_group", artem, ["402", "403"].map(num));
-    assert.equal(statusOf(mock, "usr_artem", "401")?.status, "GREEN");
+    const marked = iid("les_tomorrow_group", "artem", "401");
+    await p.setItemResult("les_tomorrow_group", artem, marked, "SOLVED");
+    const rest = labelsOf(mock, artem).filter((label) => label !== "401").map(num);
+    assert.deepEqual((await rejects(p.saveLessonItems("les_tomorrow_group", artem, rest), "blockedNumbers", 409)).params, { numbers: "401" });
+    await p.setItemResult("les_tomorrow_group", artem, marked, "SKIPPED");
+    assert.equal((await p.saveLessonItems("les_tomorrow_group", artem, rest)).length, rest.length);
 
     // A failed participant can always be edited by hand. An empty set keeps the error…
     const failed = pid("les_unscheduled", "artem");
@@ -248,11 +279,13 @@ describe("planner.saveLessonItems", () => {
   });
 });
 
-/** The answer without `savedAt`, which is the server's clock right after the write. */
-async function marked(mock: TestMock, call: ReturnType<TestMock["api"]["planner"]["setItemResult"]>) {
-  const { savedAt, ...rest } = await call;
-  assert.equal(savedAt, mock.ctx.nowIso());
-  return rest;
+/** Marks a number and answers what it left behind: the result and the colour of the number in the student's progress. */
+async function mark(mock: TestMock, lessonId: string, participantId: string, itemId: string, result: LessonItemResult | null) {
+  const saved = await mock.api.planner.setItemResult(lessonId, participantId, itemId, result);
+  // The server's clock right after the write: a board read earlier has not seen this mark (`applyPendingMarks`).
+  assert.equal(saved.savedAt, mock.ctx.nowIso());
+  const participant = mock.store.participants.get(participantId)!;
+  return { result: saved.result, colour: mock.ctx.q.status(participant.studentId, mock.store.lessonItems.get(itemId)!.homeworkNumberId)?.status ?? null };
 }
 
 describe("planner.setItemResult", () => {
@@ -263,7 +296,7 @@ describe("planner.setItemResult", () => {
     const item = iid("les_tomorrow_group", "artem", "401");
     const early = await rejects(p.setItemResult("les_tomorrow_group", participantId, item, "SOLVED"), "lessonNotStarted", 409);
     assert.equal(early.message, ru.apiPlanner.lessonResult.notStarted);
-    assert.deepEqual(await marked(mock, p.setItemResult("les_tomorrow_group", participantId, item, null)), { result: null, studentStatus: null });
+    assert.deepEqual(await mark(mock, "les_tomorrow_group", participantId, item, null), { result: null, colour: null });
     assert.equal(statusOf(mock, "usr_artem", "401"), undefined);
     // A lesson without a time keeps its stored status (PLANNED): no result either.
     const unscheduled = pid("les_unscheduled", "polina");
@@ -271,22 +304,21 @@ describe("planner.setItemResult", () => {
     await rejects(p.setItemResult("les_unscheduled", unscheduled, unscheduledItem!.id, "SOLVED"), "lessonNotStarted", 409);
     // Five minutes before the start the lesson opens, and so do the results.
     mock.clock.advance(TOMORROW_START - 5 * MINUTE_MS);
-    assert.deepEqual(await marked(mock, p.setItemResult("les_tomorrow_group", participantId, item, "SOLVED")), { result: "SOLVED", studentStatus: "GREEN" });
+    assert.deepEqual(await mark(mock, "les_tomorrow_group", participantId, item, "SOLVED"), { result: "SOLVED", colour: "GREEN" });
     const english = await signedIn(ANNA, { locale: "en" });
     assert.equal((await rejects(english.api.planner.setItemResult("les_tomorrow_group", participantId, item, "PARTIAL"), "lessonNotStarted", 409)).message, en.apiPlanner.lessonResult.notStarted);
   });
 
   it("marks a result, mirrors it onto the number status and records history, journal and events", async () => {
     const mock = await signedIn(ANNA);
-    const p = mock.api.planner;
     mock.clock.advance(TOMORROW_START);
     const participantId = pid("les_tomorrow_group", "artem");
     const item = iid("les_tomorrow_group", "artem", "401");
-    const set = (result: LessonItemResult | null) => marked(mock, p.setItemResult("les_tomorrow_group", participantId, item, result));
+    const set = (result: LessonItemResult | null) => mark(mock, "les_tomorrow_group", participantId, item, result);
     assert.equal(statusOf(mock, "usr_artem", "401"), undefined);
     const events = captureEvents(mock);
 
-    assert.deepEqual(await set("SOLVED"), { result: "SOLVED", studentStatus: "GREEN" });
+    assert.deepEqual(await set("SOLVED"), { result: "SOLVED", colour: "GREEN" });
     assert.equal(mock.store.lessonItems.get(item)?.result, "SOLVED");
     assert.deepEqual([statusOf(mock, "usr_artem", "401")?.status, statusOf(mock, "usr_artem", "401")?.statusChangedAt], ["GREEN", iso(TOMORROW_START)]);
     assert.deepEqual(events, [
@@ -304,56 +336,55 @@ describe("planner.setItemResult", () => {
 
     // The same value again is still written ("reaffirmed") and refreshes the mark time.
     mock.clock.advance(MINUTE_MS);
-    assert.deepEqual(await set("SOLVED"), { result: "SOLVED", studentStatus: "GREEN" });
+    assert.deepEqual(await set("SOLVED"), { result: "SOLVED", colour: "GREEN" });
     assert.equal(statusOf(mock, "usr_artem", "401")?.statusChangedAt, iso(TOMORROW_START + MINUTE_MS));
     assert.equal(history().at(-1)?.decision, "reaffirmed");
 
     // A lesson result overrides the status unconditionally — also downwards.
-    assert.deepEqual(await set("PARTIAL"), { result: "PARTIAL", studentStatus: "YELLOW" });
-    assert.deepEqual(await set("NOT_SOLVED"), { result: "NOT_SOLVED", studentStatus: "RED" });
+    assert.deepEqual(await set("PARTIAL"), { result: "PARTIAL", colour: "YELLOW" });
+    assert.deepEqual(await set("NOT_SOLVED"), { result: "NOT_SOLVED", colour: "RED" });
     // "Not reached" after a real result clears the status…
-    assert.deepEqual(await set("SKIPPED"), { result: "SKIPPED", studentStatus: null });
+    assert.deepEqual(await set("SKIPPED"), { result: "SKIPPED", colour: null });
     assert.equal(statusOf(mock, "usr_artem", "401")?.status, null);
     // …and clearing "not reached" changes nothing.
-    assert.deepEqual(await set(null), { result: null, studentStatus: null });
+    assert.deepEqual(await set(null), { result: null, colour: null });
     assert.equal(mock.store.lessonItems.get(item)?.result, null);
     assert.equal(history().length, 6);
     assert.equal(events.length, 12);
 
     // Tapping the active button clears the result and the status it had set.
     await set("SOLVED");
-    assert.deepEqual(await set(null), { result: null, studentStatus: null });
+    assert.deepEqual(await set(null), { result: null, colour: null });
   });
 
   it("a result that is taken off returns the colour the number had before the lesson (96 R16)", async () => {
     const mock = await signedIn(ANNA);
     mock.clock.advance(TOMORROW_START);
     const item = iid("les_tomorrow_group", "artem", "124");
-    const set = (result: LessonItemResult | null) => marked(mock, mock.api.planner.setItemResult("les_tomorrow_group", pid("les_tomorrow_group", "artem"), item, result));
+    const set = (result: LessonItemResult | null) => mark(mock, "les_tomorrow_group", pid("les_tomorrow_group", "artem"), item, result);
     assert.equal(statusOf(mock, "usr_artem", "124")?.status, "RED");
 
     // A slip of the finger and its undo: the red mark from before the lesson is back, whatever was tapped between.
-    assert.deepEqual(await set("SOLVED"), { result: "SOLVED", studentStatus: "GREEN" });
-    assert.deepEqual(await set("PARTIAL"), { result: "PARTIAL", studentStatus: "YELLOW" });
-    assert.deepEqual(await set(null), { result: null, studentStatus: "RED" });
+    assert.deepEqual(await set("SOLVED"), { result: "SOLVED", colour: "GREEN" });
+    assert.deepEqual(await set("PARTIAL"), { result: "PARTIAL", colour: "YELLOW" });
+    assert.deepEqual(await set(null), { result: null, colour: "RED" });
     await set("SOLVED");
-    assert.deepEqual(await set("SKIPPED"), { result: "SKIPPED", studentStatus: "RED" });
+    assert.deepEqual(await set("SKIPPED"), { result: "SKIPPED", colour: "RED" });
 
     // A colour somebody else set after the result is not the lesson's own: taking the result off leaves it alone.
     await set("SOLVED");
     mock.ctx.progress.write({ source: "teacher", status: "YELLOW", studentId: "usr_artem", homeworkNumberId: num("124") });
-    assert.deepEqual(await set(null), { result: null, studentStatus: "YELLOW" });
+    assert.deepEqual(await set(null), { result: null, colour: "YELLOW" });
   });
 
   it("keeps the current status when the result carries none (null / SKIPPED without a previous result)", async () => {
     const mock = await signedIn(ANNA);
-    const p = mock.api.planner;
     mock.clock.advance(TOMORROW_START);
     const participantId = pid("les_tomorrow_group", "artem");
     assert.equal(statusOf(mock, "usr_artem", "124")?.status, "RED");
     const changedAt = statusOf(mock, "usr_artem", "124")?.statusChangedAt;
-    assert.deepEqual(await marked(mock, p.setItemResult("les_tomorrow_group", participantId, iid("les_tomorrow_group", "artem", "124"), "SKIPPED")), { result: "SKIPPED", studentStatus: "RED" });
-    assert.deepEqual(await marked(mock, p.setItemResult("les_tomorrow_group", participantId, iid("les_tomorrow_group", "artem", "124"), null)), { result: null, studentStatus: "RED" });
+    assert.deepEqual(await mark(mock, "les_tomorrow_group", participantId, iid("les_tomorrow_group", "artem", "124"), "SKIPPED"), { result: "SKIPPED", colour: "RED" });
+    assert.deepEqual(await mark(mock, "les_tomorrow_group", participantId, iid("les_tomorrow_group", "artem", "124"), null), { result: null, colour: "RED" });
     assert.equal(statusOf(mock, "usr_artem", "124")?.statusChangedAt, changedAt);
     // Still recorded in the history, as "no change".
     assert.equal(mock.store.progressEvents.by("studentNumber", `usr_artem|${num("124")}`).filter((event) => event.source === "lesson_teacher").length, 2);
@@ -363,16 +394,33 @@ describe("planner.setItemResult", () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;
     // Finished weeks ago.
-    assert.deepEqual(await marked(mock, p.setItemResult("les_g1", pid("les_g1", "polina"), iid("les_g1", "polina", "204"), "SOLVED")), { result: "SOLVED", studentStatus: "GREEN" });
+    assert.deepEqual(await mark(mock, "les_g1", pid("les_g1", "polina"), iid("les_g1", "polina", "204"), "SOLVED"), { result: "SOLVED", colour: "GREEN" });
     // Running: the teacher decides the "not recognised" submission.
-    assert.deepEqual(await marked(mock, p.setItemResult("les_live", pid("les_live", "polina"), iid("les_live", "polina", "010206"), "PARTIAL")), { result: "PARTIAL", studentStatus: "YELLOW" });
+    assert.deepEqual(await mark(mock, "les_live", pid("les_live", "polina"), iid("les_live", "polina", "010206"), "PARTIAL"), { result: "PARTIAL", colour: "YELLOW" });
     const board = await p.getLessonBoard("les_live");
     const item = board.participants.find((participant) => participant.studentId === "usr_polina")!.items.find((entry) => entry.number === "010206")!;
-    assert.deepEqual([item.result, item.studentStatus, item.submission?.verdict], ["PARTIAL", "YELLOW", "UNCERTAIN"]);
-    // Created with a start in the past (allowed, 93 §3.5 rule 1): already running.
-    const manual = await p.createLesson({ startsAt: iso(-10 * MINUTE_MS), studentIds: ["usr_timur"], skipPlan: true, numberIds: [num("112")] });
-    const participant = mock.store.participants.by("lessonId", manual.lessonId)[0]!;
-    assert.equal((await p.setItemResult(manual.lessonId, participant.id, mock.ctx.q.items(participant.id)[0]!.id, "NOT_SOLVED")).studentStatus, "RED");
+    // The mark is there with its time; the yellow colour is of this lesson, so it is not «the colour before» it.
+    assert.deepEqual([item.result, item.studentStatus, item.markedAt, item.submission?.verdict], ["PARTIAL", null, TEST_T0, "UNCERTAIN"]);
+  });
+
+  it("answers the colour from before the lesson, as the board shows it (95-sync-lessons §3.5 rule 8)", async () => {
+    const mock = await signedIn(ANNA);
+    const p = mock.api.planner;
+    const artem = pid("les_tomorrow_group", "artem");
+    const itemId = iid("les_tomorrow_group", "artem", "124");
+    const shown = async () => (await p.getLessonBoard("les_tomorrow_group")).participants.find((row) => row.id === artem)!.items.find((item) => item.id === itemId)!;
+    // Red since an earlier day.
+    assert.equal((await shown()).studentStatus, "RED");
+    mock.clock.advance(TOMORROW_START);
+    assert.deepEqual([(await shown()).studentStatus, (await shown()).markedAt], ["RED", null]);
+
+    const answer = await p.setItemResult("les_tomorrow_group", artem, itemId, "SOLVED");
+    assert.deepEqual([answer.result, answer.studentStatus], ["SOLVED", null]);
+    assert.deepEqual([(await shown()).studentStatus, (await shown()).markedAt], [null, iso(TOMORROW_START)]);
+    // «Не успел» is a result without a time of its own: it does not touch the colour.
+    mock.clock.advance(MINUTE_MS);
+    await p.setItemResult("les_tomorrow_group", artem, itemId, "SKIPPED");
+    assert.equal((await shown()).markedAt, null);
   });
 
   it("validates the result and the address of the item", async () => {
@@ -404,7 +452,7 @@ describe("planner.setItemResult", () => {
 
     const dev = await signedIn(DEV);
     dev.clock.advance(IGOR_START);
-    assert.deepEqual(await marked(dev, dev.api.planner.setItemResult("les_igor_1", pid("les_igor_1", "sofia"), iid("les_igor_1", "sofia", "308"), "SOLVED")), { result: "SOLVED", studentStatus: "GREEN" });
+    assert.deepEqual(await mark(dev, "les_igor_1", pid("les_igor_1", "sofia"), iid("les_igor_1", "sofia", "308"), "SOLVED"), { result: "SOLVED", colour: "GREEN" });
     assert.equal(dev.store.progressEvents.all().at(-1)?.actorRole, "DEVELOPER");
   });
 });
@@ -457,9 +505,10 @@ describe("planner.regenerateParticipant", () => {
 
     mock.clock.advance(6000);
     const after = (await p.getLessonBoard("les_tomorrow_group")).participants.find((participant) => participant.id === participantId)!;
-    // The set being regenerated counts as "already in a set": systems, 127 and 130 are excluded; left are the
-    // gap 120 (not solved at an earlier lesson, RED) and 124 (not reached earlier).
-    assert.deepEqual(after.items.map((item) => [item.number, item.reason, item.minutes, item.isExtra, item.comment]), [
+    // The untouched numbers of the set being replaced are free again (`plannedItemEffect`): the pick does not skip its
+    // own set. First the gaps, then the rest in book order.
+    assert.equal(after.items.some((item) => before.items.some((row) => row.number === item.number)), true);
+    assert.deepEqual(after.items.slice(0, 2).map((item) => [item.number, item.reason, item.minutes, item.isExtra, item.comment]), [
       ["120", "GAP", 10, false, GAP_COMMENT_RU],
       ["124", "NEW", 10, false, null],
     ]);
@@ -467,23 +516,64 @@ describe("planner.regenerateParticipant", () => {
     assert.equal(before.items.every((item) => !mock.store.lessonItems.has(item.id)), true);
   });
 
-  it("does not delete numbers the student has handed in when the new plan is written", async () => {
+  it("does not delete numbers that were handed in or marked when the new plan is written", async () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;
     const participantId = pid("les_live", "polina");
+    // Marked by hand without a hand-in: she solved it on paper.
+    await p.setItemResult("les_live", participantId, iid("les_live", "polina", "010211"), "SOLVED");
     await p.regenerateParticipant("les_live", participantId);
     mock.clock.advance(7000);
     await p.getLessonStatus("les_live");
 
     const rows = mock.ctx.q.items(participantId);
     const labels = rows.map((item) => mock.store.numbers.get(item.homeworkNumberId)!.number).sort();
-    // Handed in: 010203 … 010209 stay with their rows (the last one was accepted without a check); 010210 and 010211 are
-    // replaced by the new plan.
-    assert.deepEqual(labels, ["010203", "010204", "010205", "010206", "010207", "010208", "010209", "010212", "010213", "010214"]);
+    // Handed in: 010203 … 010209 stay with their rows (the last one was accepted without a check), the marked 010211 too;
+    // 010210 was untouched and is free for the new plan, which picks it again.
+    assert.deepEqual(labels, ["010203", "010204", "010205", "010206", "010207", "010208", "010209", "010210", "010211", "010212", "010213", "010214"]);
+    assert.equal(mock.store.lessonItems.has(iid("les_live", "polina", "010210")), false);
+    assert.equal(mock.store.lessonItems.get(iid("les_live", "polina", "010211"))?.result, "SOLVED");
     for (const label of ["010203", "010204", "010205", "010206", "010207", "010208", "010209"]) assert.ok(mock.store.lessonItems.has(iid("les_live", "polina", label)), label);
     assert.equal(mock.store.lessonItems.get(iid("les_live", "polina", "010205"))?.result, "NOT_SOLVED");
     assert.equal(mock.store.submissions.by("itemId", iid("les_live", "polina", "010203")).length, 1);
     assert.notEqual(mock.store.participants.get(participantId)?.planGeneratedAt, null);
+  });
+
+  it("has a limit of its own: 40 a minute, and composing lessons does not feel it (96 R37)", async () => {
+    const mock = await signedIn(ANNA);
+    const p = mock.api.planner;
+    // A repeat within three minutes is the same request, but it is counted as a call.
+    for (let index = 0; index < 40; index += 1) await p.regenerateParticipant("les_unscheduled", pid("les_unscheduled", "artem"));
+    await rejects(p.regenerateParticipant("les_unscheduled", pid("les_unscheduled", "artem")), "rateLimited", 429);
+    assert.equal((await p.createLesson({ startsAt: iso(DAY_MS), studentIds: ["usr_timur"], skipPlan: true })).plan, "skipped");
+  });
+
+  it("offers what an issued draft held again, and a forgotten hand-in after two weeks (`plannedItemEffect`)", async () => {
+    const mock = await signedIn(ANNA);
+    const p = mock.api.planner;
+    // Тимур has nothing yet. 112 sits in a draft whose homework was issued and cancelled since; 113 was handed in at a
+    // lesson of three weeks ago and nobody marked it; 118 — at a lesson of last week.
+    const copy = (id: string, patch: object) => mock.store.lessons.insert({ ...mock.store.lessons.get("les_manual")!, id, ...patch });
+    const held = (lessonId: string, homeworkNumberId: string, patch: object = {}) => {
+      const participant = mock.store.participants.insert({ ...mock.store.participants.get(pid("les_manual", "ilya"))!, id: `lp_${lessonId}`, lessonId, studentId: "usr_timur", ...patch });
+      const item = mock.store.lessonItems.insert({ ...mock.ctx.q.items(pid("les_manual", "ilya"))[0]!, id: `li_${lessonId}`, participantId: participant.id, homeworkNumberId, result: null });
+      return item.id;
+    };
+    const handedIn = (itemId: string, at: string) => {
+      const sample = mock.store.submissions.by("itemId", iid("les_live", "polina", "010206"))[0]!;
+      mock.store.submissions.insert({ ...sample, id: `sub_${itemId}`, itemId, submittedAt: at, checkedAt: at, activeSlot: null });
+    };
+    copy("hp_old", { kind: "HOMEWORK", startsAt: null });
+    held("hp_old", num("112"), { issuedAssignmentId: "hw_gone", issuedAt: iso(-DAY_MS) });
+    copy("les_long_ago", { startsAt: iso(-21 * DAY_MS), status: "FINISHED" });
+    handedIn(held("les_long_ago", num("113")), iso(-21 * DAY_MS));
+    copy("les_last_week", { startsAt: iso(-7 * DAY_MS), status: "FINISHED" });
+    handedIn(held("les_last_week", num("118")), iso(-7 * DAY_MS));
+
+    const { lessonId } = await newLesson(mock, "usr_timur");
+    mock.clock.advance(5000);
+    const picked = (await p.getLessonBoard(lessonId)).participants[0]!.items.map((item) => item.number);
+    assert.deepEqual(["112", "113", "118"].map((label) => picked.includes(label)), [true, true, false]);
   });
 
   it("re-queues a stale participant (\"Retry\")", async () => {
@@ -650,8 +740,10 @@ describe("planner: plan generation on the mock clock", () => {
     await p.regenerateParticipant(lessonId, participantId);
     mock.clock.advance(5000);
     const english = (await p.getLessonBoard(lessonId)).participants[0]!;
-    // The previous set counts as "already in a set": nothing is left but the gap rule keeps nothing either.
-    assert.equal(english.planError, "plan-error:noCandidates");
+    // Nobody has touched the set yet, so its numbers are offered again: the same set in the language of the request.
+    assert.equal(english.planError, null);
+    assert.deepEqual(english.items.map((item) => item.number), ["127", "121", "124", "130"]);
+    assert.equal(english.items[0]?.comment, GAP_COMMENT_EN);
     assert.equal(mock.store.lessons.get(lessonId)?.planParams?.outputLocale, "ru");
 
     const fresh = await newLesson(mock, "usr_timur");
@@ -964,6 +1056,11 @@ describe("planner.getSchedule: who is named on a staff row (93-sync-lessons §2.
   const IGOR = "teacher2@example.com";
   const names = (mock: TestMock, ...ids: string[]) => ids.map((id) => mock.store.users.get(id)!.name);
   const rowOf = async (mock: TestMock, lessonId: string) => (await mock.api.planner.getSchedule()).lessons.find((lesson) => lesson.id === lessonId)!;
+  /** The developer's row of the same lesson: his calendar is another read. */
+  const devRowOf = async (mock: TestMock, lessonId: string) => {
+    const page = await mock.api.planner.getPlatformSchedule({ day: "2026-11-16" });
+    return [...page.lessons, ...page.upcoming.lessons].find((lesson) => lesson.id === lessonId)!;
+  };
 
   it("a teacher sees the other leaders only; an open lesson names no students, an individual one names them", async () => {
     const anna = await signedIn(ANNA);
@@ -983,9 +1080,9 @@ describe("planner.getSchedule: who is named on a staff row (93-sync-lessons §2.
 
   it("the developer leads nothing: every leader is named, a leaderless lesson names nobody", async () => {
     const dev = await signedIn(DEV);
-    assert.deepEqual((await rowOf(dev, "les_open_few")).otherTeacherNames, names(dev, "usr_anna", "usr_igor"));
-    const free = await rowOf(dev, "les_open_free");
+    assert.deepEqual((await devRowOf(dev, "les_open_few")).otherTeacherNames, names(dev, "usr_anna", "usr_igor"));
+    const free = await devRowOf(dev, "les_open_free");
     assert.deepEqual([free.otherTeacherNames, free.hasTeacher, free.studentNames], [[], false, []]);
-    assert.deepEqual((await rowOf(dev, "les_anna_sofia")).studentNames, names(dev, "usr_sofia"));
+    assert.deepEqual((await devRowOf(dev, "les_anna_sofia")).studentNames, names(dev, "usr_sofia"));
   });
 });

@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 
 import { errorText, isNotFoundError, qk, useApi } from '@/api';
 import type { NumberDetail } from '@/api/types';
-import { LoadFailure, loadFailureOf } from '@/components/load-failure';
+import { MoreButton } from '@/components/action-sheet';
+import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { MathContent } from '@/components/math';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, type ScreenParams } from '@/navigation';
@@ -14,6 +15,7 @@ import { makeStyles, useTheme } from '@/theme';
 import { LoadingState, Notice, Panel, Panels, Screen, Segmented, Text, TextButton } from '@/ui';
 
 import { LatexEditorBlock } from './browse/latex-editor-block';
+import { NumberActionsSheet, type NumberPart } from './browse/number-actions-sheet';
 import { clearOpenedFromEditor, peekOpenedFromEditor, requestEditorFocus } from './shared/editor-links';
 import { hasLatex } from './shared/number-fill-status';
 import { isTopicLeaving } from './shared/topics-flash';
@@ -21,14 +23,12 @@ import { isTopicLeaving } from './shared/topics-flash';
 /** Route params of `content.number` (docs/spec/00-unified-contract.md §3; `ScreenParams` in src/navigation/routes.ts). */
 export type ContentNumberScreenProps = ScreenParams['content.number'];
 
-/** The two values of a number; a developer's phone shows one editor at a time. */
-type NumberPart = 'condition' | 'answer';
-
 /**
  * `content.number` (docs/spec/07-developer-content.md §1.4b; layout: docs/design/glass-over-paper.md §7):
  * one number of a topic — opened from the topic's tiles and from the staff number search. The number is
  * the title; a TEACHER reads the statement and the answer (shown at once); a DEVELOPER edits both as
- * LaTeX with a live preview and can save or delete each. A tablet puts the two side by side.
+ * LaTeX with a live preview — one editor at a time on a phone — and deletes a saved value from the «⋯» of the
+ * header. A tablet puts the two side by side.
  */
 export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProps) {
   const styles = useStyles();
@@ -45,11 +45,15 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
   const [fromEditor] = useState(() => peekOpenedFromEditor(topicId, number));
   useEffect(() => clearOpenedFromEditor(), []);
   const [part, setPart] = useState<NumberPart>('condition');
+  const [actionsOpen, setActionsOpen] = useState(false);
+  // The value whose deletion is being confirmed; its editor owns the dialog, the request and what came of it.
+  const [deleting, setDeleting] = useState<NumberPart | null>(null);
 
   const key = qk('content', 'getNumber', topicId, number);
   const detail = useQuery({ queryKey: key, queryFn: () => api.content.getNumber(topicId, number) });
   const data = detail.data;
   const failure = loadFailureOf(detail);
+  const refreshFailure = refreshFailureOf(detail);
 
   // Realtime first; a stale number is asked again when the screen is returned to (00 §2.3).
   useRefetchOnFocus([detail]);
@@ -81,6 +85,15 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
     }
   };
 
+  const title = format(t.title, { number: recorded });
+  const hasCondition = hasLatex(data?.number.conditionLatex);
+  const hasAnswer = hasLatex(data?.number.answerLatex);
+  const askDelete = (kind: NumberPart) => {
+    // On a phone the result is said in the editor of the value: bring it on screen first.
+    setPart(kind);
+    setDeleting(kind);
+  };
+
   // Under the title: the topic the number belongs to. How much of it is filled shows in the editors.
   const subtitle = data?.topic.title;
   const toTopic = <TextButton label={t.back} onPress={openTopic} style={styles.toTopic} testID="number-open-topic" />;
@@ -106,9 +119,10 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
       testID="content-number-screen"
       header={
         <DetailAppBar
-          title={format(t.title, { number: recorded })}
+          title={title}
           subtitle={subtitle}
           backTitle={m.shell.tabs.topics}
+          right={isDeveloper && (hasCondition || hasAnswer) ? <MoreButton name={title} onPress={() => setActionsOpen(true)} testID="number-actions" /> : undefined}
           aside={theme.tablet ? (data ? toTopic : undefined) : parts}
         />
       }
@@ -120,7 +134,7 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
     >
       {data ? (
         <>
-          {detail.isError ? <Notice tone="error" text={errorText(detail.error, m.common.errors.generic)} testID="number-refresh-error" /> : null}
+          {refreshFailure ? <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="number-refresh-error" /> : null}
 
           {isDeveloper ? (
             <>
@@ -139,6 +153,8 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
                     number={recorded}
                     saved={data.number.conditionLatex}
                     onChanged={(value) => applyChange({ conditionLatex: value })}
+                    confirmDelete={deleting === 'condition'}
+                    onDeleteSettled={() => setDeleting(null)}
                     named={theme.tablet}
                   />
                 </Panel>
@@ -150,6 +166,8 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
                     number={recorded}
                     saved={data.number.answerLatex}
                     onChanged={(value) => applyChange({ answerLatex: value })}
+                    confirmDelete={deleting === 'answer'}
+                    onDeleteSettled={() => setDeleting(null)}
                     secondary={theme.tablet}
                     named={theme.tablet}
                   />
@@ -192,6 +210,16 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
       ) : (
         <LoadingState variant="cards" count={2} accessibilityLabel={m.common.a11y.loading} testID="number-loading" />
       )}
+      {isDeveloper ? (
+        <NumberActionsSheet
+          visible={actionsOpen}
+          title={title}
+          hasCondition={hasCondition}
+          hasAnswer={hasAnswer}
+          onClose={() => setActionsOpen(false)}
+          onDelete={askDelete}
+        />
+      ) : null}
     </Screen>
   );
 }

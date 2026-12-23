@@ -6,7 +6,7 @@ import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Button, CheckRow, EmptyState, Text, TextField } from '@/ui';
 
-import { filterRecipients, type BroadcastStudent } from './logic';
+import { filterRecipients, loginShownIds, type BroadcastStudent } from './logic';
 
 export type RecipientsSheetProps = {
   visible: boolean;
@@ -17,15 +17,17 @@ export type RecipientsSheetProps = {
   onClose: () => void;
 };
 
-/**
- * Recipient picker of the broadcast (07 §1.9 phone mapping: "student multi-select picker, searchable
- * modal list"). The site offers a search box with a dropdown of 8 matches and removable chips; on a phone
- * the same search filters a checklist, so picked students stay visible and can be unticked in place.
- * The list is every student of the school, so it is virtualised; the sheet gives it a bounded height.
- */
-
 /** Share of the window the checklist may take; the search field, title and footer need the rest. */
 const LIST_MAX_SHARE = 0.45;
+
+/**
+ * Recipient picker of the broadcast (07 §1.9 phone mapping: "student multi-select picker, searchable
+ * modal list"; 95-sync-developer C7). The site offers a search box with a dropdown of 8 matches and removable
+ * chips; on a phone the same search — by name or login, in any keyboard layout — filters a checklist, so picked
+ * students stay visible and can be unticked in place. The login stands under the names that need it
+ * (`loginShownIds`) and is always spoken. The list is every student of the school, so it is virtualised; the
+ * sheet gives it a bounded height.
+ */
 export function RecipientsSheet({ visible, students, pickedIds, onToggle, onClose }: RecipientsSheetProps) {
   const styles = useStyles();
   const theme = useTheme();
@@ -35,9 +37,12 @@ export function RecipientsSheet({ visible, students, pickedIds, onToggle, onClos
   const [query, setQuery] = useState('');
   const matches = filterRecipients(students, query);
   const picked = new Set(pickedIds);
+  const withLogin = loginShownIds(students, query);
   // A short result is as tall as its rows; a long one scrolls inside the cap.
   const rowStride = theme.sizes.minTouch + theme.space.xs;
-  const listHeight = Math.min(matches.length * rowStride, Math.round(window.height * LIST_MAX_SHARE));
+  const loginRows = matches.filter((student) => withLogin.has(student.id)).length;
+  const contentHeight = matches.length * rowStride + loginRows * theme.space.lg;
+  const listHeight = Math.min(contentHeight, Math.round(window.height * LIST_MAX_SHARE));
 
   return (
     <BottomSheet
@@ -65,10 +70,11 @@ export function RecipientsSheet({ visible, students, pickedIds, onToggle, onClos
         <TextField
           value={query}
           onChangeText={setQuery}
-          placeholder={t.searchAria}
+          placeholder={t.searchPlaceholder}
           accessibilityLabel={t.searchAria}
           autoCorrect={false}
-          autoCapitalize="words"
+          // A login is typed as often as a name.
+          autoCapitalize="none"
           returnKeyType="search"
           testID="recipients-search"
         />
@@ -87,6 +93,8 @@ export function RecipientsSheet({ visible, students, pickedIds, onToggle, onClos
                 <View style={styles.item}>
                   <CheckRow
                     label={item.name}
+                    description={withLogin.has(item.id) ? item.login : undefined}
+                    accessibilityLabel={`${item.name}, ${item.login}`}
                     checked={picked.has(item.id)}
                     onChange={() => onToggle(item.id)}
                     testID={`recipient-${item.id}`}
@@ -94,7 +102,7 @@ export function RecipientsSheet({ visible, students, pickedIds, onToggle, onClos
                 </View>
               )}
               // The ticks live outside the rows.
-              extraData={pickedIds}
+              extraData={[pickedIds, query]}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
               testID="recipients-list"

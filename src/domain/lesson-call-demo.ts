@@ -35,9 +35,14 @@ export type DemoCallEvent =
   /** The viewer's own link. */
   | { type: "own"; link: CallLink }
   | { type: "mutedByLeader" }
-  | { type: "disconnected"; reason: "moved" | "removed" | "finished" | "network" };
+  /** Armed on «Демо-данные»: the next flip of the own camera fails. */
+  | { type: "flipFails" }
+  /** `network` — the link broke, entering again may work; `lost` — it broke for good (only the demo can know that). */
+  | { type: "disconnected"; reason: "moved" | "removed" | "finished" | "network" | "lost" };
 
 export interface DemoCallConnection {
+  /** The viewer as the room knows him (a real room answers it with his identity). */
+  readonly me: { id: string; name: string };
   /** Everyone in the room without the viewer. */
   people(): readonly DemoCallPerson[];
   /** What the viewer sends now; the room (the counter of the call, moderation) sees it. */

@@ -15,8 +15,9 @@ import { JOURNAL_SECTIONS, journalSectionOf } from "../src/domain/journal-query"
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../src/domain/moscow-time";
 import { MOCK_COVERAGE } from "../src/mock";
 import { defaultSiteSettings } from "../src/mock/fixtures/journal";
-import { AUDIT_RETENTION_DAYS, MOCK_AI_PING_MS, MOCK_SHORTLIST_PING_MS, STALE_CHECK_UNFREEZE_MS, UNFROZEN_CHECK_ERROR, applySettingsPatch } from "../src/mock/members/developer";
+import { AUDIT_RETENTION_DAYS, MOCK_AI_PING_MS, MOCK_CHECK_PING_MS, MOCK_SHORTLIST_PING_MS, STALE_CHECK_UNFREEZE_MS, UNFROZEN_CHECK_ERROR, applySettingsPatch } from "../src/mock/members/developer";
 import { AVAILABILITY_CHECK_REF } from "../src/mock/rules/jobs";
+import { MONITOR_FREEZE_MS } from "../src/mock/rules/server-monitor";
 import { TEST_T0, createTestMock, type TestMock } from "../src/mock/testing";
 
 const T0 = Date.parse(TEST_T0);
@@ -29,6 +30,7 @@ const RU = {
   developerRightsRequired: "Нужны права разработчика.",
   sessionExpired: "Сессия истекла. Войдите заново.",
   settingsSaved: "Настройки сохранены и применены — подействуют в течение 15 секунд.",
+  settingsFailed: "Не удалось сохранить настройки. Применена ли миграция SiteSetting?",
   aiDisabled: "ИИ выключен или не настроен ключ/модель.",
   budgetReset: "Дневные бюджеты ИИ сброшены: проверки ДЗ, сдачи на занятии, подбор и резюме.",
   cachesFlushed: "Кэши платформы сброшены.",
@@ -207,6 +209,27 @@ describe("developer.getPanel", () => {
     assert.equal(panel.students.some((student) => student.id === "usr_anna" || student.id === "usr_dev"), false);
   });
 
+  it("names the login of every student, the teachers by name and whether calls are possible (95-sync-developer §3.1.3)", async () => {
+    const mock = await developerMock();
+    const panel = await mock.api.developer.getPanel();
+    for (const student of panel.students) assert.equal(student.login, mock.store.users.get(student.id)!.email);
+    // The two «Егор Лебедев» differ only by it.
+    const namesakes = panel.students.filter((student) => student.name === "Егор Лебедев");
+    assert.equal(namesakes.length, 2);
+    assert.notEqual(namesakes[0]!.login, namesakes[1]!.login);
+    assert.deepEqual(panel.teachers, [
+      { id: "usr_anna", name: "Анна Петрова" },
+      { id: "usr_igor", name: "Игорь Соколов" },
+      { id: "usr_olga", name: "Ольга Новикова" },
+    ]);
+    assert.equal(panel.callsConfigured, true);
+    // A server that does not answer is configured; a switched-off one is not (96 R9).
+    mock.api.controls.set("videoServer", "down");
+    assert.equal((await mock.api.developer.getPanel()).callsConfigured, true);
+    mock.api.controls.set("videoServer", "off");
+    assert.equal((await mock.api.developer.getPanel()).callsConfigured, false);
+  });
+
   it("says when retention never ran and ignores a failed retention row", async () => {
     const mock = await developerMock();
     mock.clock.advance(HOUR_MS);
@@ -238,6 +261,22 @@ describe("developer.getPanel", () => {
     assert.equal((await mock.api.developer.getPanel()).stats.staleChecks, 2);
     store.submissions.update(submission.id, { status: "DONE" });
     assert.equal((await mock.api.developer.getPanel()).stats.staleChecks, 1);
+  });
+
+  it("a check that waits its turn is not stuck, however old it is (875fb96)", async () => {
+    const mock = await developerMock();
+    const old = new Date(T0 - 30 * MINUTE_MS).toISOString();
+    mock.store.homeworkChecks.insert({ id: "chk_test_waiting", assignmentId: "hw_ilya_later", status: "PENDING", activeSlot: 1, modelUsed: null, error: null, createdAt: old, checkedAt: null });
+    // The deferred step is the mock's «held by the process».
+    mock.ctx.jobs.schedule("test.queued", "chk_test_waiting", HOUR_MS);
+    assert.equal((await mock.api.developer.getPanel()).stats.staleChecks, 0);
+    assert.equal((await mock.api.developer.runAction("unfreeze-checks")).message, "Зависших проверок снято: 0.");
+    assert.equal(mock.store.homeworkChecks.get("chk_test_waiting")!.status, "PENDING");
+    // Its step is lost (the process was restarted): now it hangs.
+    mock.ctx.jobs.cancel("chk_test_waiting");
+    assert.equal((await mock.api.developer.getPanel()).stats.staleChecks, 1);
+    assert.equal((await mock.api.developer.runAction("unfreeze-checks")).message, "Зависших проверок снято: 1.");
+    assert.equal(mock.store.homeworkChecks.get("chk_test_waiting")!.status, "FAILED");
   });
 
   it("follows the store: new students, queued checks and AI jobs", async () => {
@@ -298,7 +337,7 @@ describe("developer.getPanel", () => {
 const INT_RANGES: [keyof SiteSettings, number, number][] = [
   ["aiDailyLimit", 1, 100_000],
   ["aiPerStudentHourlyLimit", 1, 1000],
-  ["aiCheckConcurrency", 1, 8],
+  ["aiCheckConcurrency", 1, 16],
   ["photoRetentionDays", 0, 3650],
   ["maxPhotosPerAssignment", 1, 30],
   ["completedChecksKept", 1, 500],
@@ -345,7 +384,7 @@ describe("developer.saveSettings", () => {
 
     // Nothing changed: the response is the same, the row says so.
     mock.setLocale("en");
-    assert.equal((await mock.api.developer.saveSettings({})).message, EN.settingsSaved);
+    assert.equal((await mock.api.developer.saveSettings({ aiDailyLimit: 500 })).message, EN.settingsSaved);
     const unchanged = lastAudit(mock);
     assert.deepEqual(unchanged.meta, { changes: [], i18n: { key: "developer.settings_unchanged" } });
     // The stored text is the school's (ru); the feed renders it in the reader's language.
@@ -356,7 +395,9 @@ describe("developer.saveSettings", () => {
   it("clamps every integer to its range, floors fractions and keeps the boundaries", async () => {
     const mock = await developerMock();
     for (const [key, min, max] of INT_RANGES) {
-      const save = async (value: number) => (await mock.api.developer.saveSettings({ [key]: value } as Partial<SiteSettings>)).settings[key];
+      // A shorter term of the photos asks first; here it is confirmed at once (the clamped value is what is confirmed).
+      const save = async (value: number) =>
+        (await mock.api.developer.saveSettings({ [key]: value } as Partial<SiteSettings>, { confirmedRetentionDays: Math.min(max, Math.max(min, Math.floor(value))) })).settings[key];
       assert.equal(await save(min), min, `${key} min`);
       assert.equal(await save(max), max, `${key} max`);
       assert.equal(await save(min - 1), min, `${key} below`);
@@ -415,17 +456,71 @@ describe("developer.saveSettings", () => {
     assert.deepEqual([on.settings.aiEnabled, on.settings.lessonPlanEnabled, on.settings.homeworkPlanEnabled, on.settings.lessonCheckEnabled], [true, true, true, false]);
   });
 
-  it("ignores unknown keys and a body that is not an object, and still records the save", async () => {
+  it("ignores unknown keys, and refuses a body without a single known one instead of resetting everything", async () => {
     const mock = await developerMock();
     const loose = mock.api.developer.saveSettings as (values: unknown) => ReturnType<typeof mock.api.developer.saveSettings>;
-    const before = auditRows(mock, "developer.settings_saved").length;
-    for (const body of [null, undefined, "aiDailyLimit=1", [{ aiDailyLimit: 1 }], { apiKey: "secret", aiDailyLimit: undefined }]) {
+    const before = mock.store.auditLogs.count();
+    for (const body of [null, undefined, "aiDailyLimit=1", [{ aiDailyLimit: 1 }], {}, { apiKey: "secret", aiDailyLimit: undefined }]) {
       const result = await loose(body);
-      assert.equal(result.ok, true);
+      assert.deepEqual([result.ok, result.message, result.retention], [false, RU.settingsFailed, undefined]);
       assert.deepEqual(result.settings, SEEDED_SETTINGS);
     }
+    assert.deepEqual(mock.store.settings, SEEDED_SETTINGS);
+    assert.equal(mock.store.auditLogs.count(), before);
+
+    const known = await loose({ apiKey: "secret", aiDailyLimit: 5 });
+    assert.equal(known.ok, true);
     assert.equal(Object.keys(mock.store.settings).length, 29);
-    assert.equal(auditRows(mock, "developer.settings_saved").length, before + 5);
+    assert.equal(mock.store.settings.aiDailyLimit, 5);
+  });
+
+  it("validates the model of the checks and the video calls (95-sync-developer C5)", async () => {
+    const mock = await developerMock();
+    const loose = mock.api.developer.saveSettings as (values: Record<string, unknown>) => ReturnType<typeof mock.api.developer.saveSettings>;
+    const { settings } = await loose({ aiCheckModel: `  ${"m".repeat(120)} `, aiCheckReasoningEffort: "low", lessonCallsMode: "selected", lessonCallTeacherIds: " usr_igor, usr_anna,usr_igor,, <b>, " });
+    assert.deepEqual(
+      [settings.aiCheckModel, settings.aiCheckReasoningEffort, settings.lessonCallsMode, settings.lessonCallTeacherIds],
+      ["m".repeat(100), "low", "selected", "usr_igor,usr_anna"],
+    );
+    // An unknown value falls back to the site's default — «off», not to the seeded «all» (96 R8) — and the picked
+    // teachers survive another mode.
+    const unknown = await loose({ aiCheckReasoningEffort: "extreme", lessonCallsMode: "everyone" });
+    assert.deepEqual([unknown.settings.aiCheckReasoningEffort, unknown.settings.lessonCallsMode, unknown.settings.lessonCallTeacherIds], ["medium", "off", "usr_igor,usr_anna"]);
+  });
+
+  describe("a shorter term of the solution photos (95-sync-developer C5)", () => {
+    it("asks first: nothing is saved, the answer is the question and the stored values", async () => {
+      const mock = await developerMock();
+      const before = mock.store.auditLogs.count();
+      // 0 is «не удалять» — the longest term, so any number is shorter.
+      const asked = await mock.api.developer.saveSettings({ photoRetentionDays: 20, aiDailyLimit: 7 });
+      assert.deepEqual([asked.ok, asked.message, asked.settings], [false, "", SEEDED_SETTINGS]);
+      assert.deepEqual([asked.retention?.days, asked.retention?.previousDays], [20, 0]);
+      assert.ok((asked.retention?.photos ?? 0) > 0);
+      assert.deepEqual(mock.store.settings, SEEDED_SETTINGS);
+      assert.equal(mock.store.auditLogs.count(), before);
+
+      // A term that does not match the submitted one is no confirmation.
+      const again = await mock.api.developer.saveSettings({ photoRetentionDays: 20, aiDailyLimit: 7 }, { confirmedRetentionDays: 30 });
+      assert.deepEqual(again.retention, asked.retention);
+
+      const saved = await mock.api.developer.saveSettings({ photoRetentionDays: 20, aiDailyLimit: 7 }, { confirmedRetentionDays: 20 });
+      assert.deepEqual([saved.ok, saved.message, saved.retention], [true, RU.settingsSaved, undefined]);
+      assert.deepEqual([mock.store.settings.photoRetentionDays, mock.store.settings.aiDailyLimit], [20, 7]);
+    });
+
+    it("asks with 0 photos too, and not at all for a longer term, «не удалять» or a body without the term", async () => {
+      const mock = await developerMock();
+      const nobody = await mock.api.developer.saveSettings({ photoRetentionDays: 3650 });
+      assert.deepEqual(nobody.retention, { photos: 0, days: 3650, previousDays: 0 });
+      await mock.api.developer.saveSettings({ photoRetentionDays: 100 }, { confirmedRetentionDays: 100 });
+      assert.equal((await mock.api.developer.saveSettings({ photoRetentionDays: 200 })).ok, true);
+      assert.equal((await mock.api.developer.saveSettings({ photoRetentionDays: 200, aiDailyLimit: 9 })).ok, true);
+      assert.equal((await mock.api.developer.saveSettings({ aiDailyLimit: 10 })).ok, true);
+      const shorter = await mock.api.developer.saveSettings({ photoRetentionDays: 199 });
+      assert.deepEqual([shorter.retention?.days, shorter.retention?.previousDays], [199, 200]);
+      assert.equal((await mock.api.developer.saveSettings({ photoRetentionDays: 0 })).ok, true);
+    });
   });
 
   it("applySettingsPatch is pure and validates all 29 keys", () => {
@@ -573,9 +668,9 @@ describe("developer.runAction", () => {
   });
 
   describe("test-ai", () => {
-    it("pings the main model alone when the shortlist model is blank or the same, and records an AI row", async () => {
+    it("pings the main model alone when the other two are blank or the same, and records an AI row", async () => {
       const mock = await developerMock();
-      await mock.api.developer.saveSettings({ aiShortlistModel: "" });
+      await mock.api.developer.saveSettings({ aiShortlistModel: "", aiCheckModel: " gpt-6.1-sol " });
       const result = await mock.api.developer.runAction("test-ai");
       assert.deepEqual(result, { ok: true, message: `Модель отвечает: gpt-6.1-sol · ${MOCK_AI_PING_MS} мс.` });
 
@@ -589,7 +684,7 @@ describe("developer.runAction", () => {
 
       mock.setLocale("en");
       assert.equal((await mock.api.developer.runAction("test-ai")).message, `The model responds: gpt-6.1-sol · ${MOCK_AI_PING_MS} ms.`);
-      await mock.api.developer.saveSettings({ aiModel: "openai/gpt-4o" });
+      await mock.api.developer.saveSettings({ aiModel: "openai/gpt-4o", aiCheckModel: "" });
       await mock.api.developer.runAction("test-ai");
       assert.equal(lastAudit(mock).meta?.mode, "classic");
       // The same model twice is pinged once.
@@ -598,27 +693,43 @@ describe("developer.runAction", () => {
       assert.equal((await mock.api.developer.runAction("test-ai")).message, `Модель отвечает: gpt-6.1-sol · ${MOCK_AI_PING_MS} мс.`);
     });
 
-    it("pings the shortlist model too when it differs (91-sync-developer C6)", async () => {
+    it("pings the models of the checks and of the shortlist too, once each (95-sync-developer C6)", async () => {
       const mock = await developerMock();
-      const both = await mock.api.developer.runAction("test-ai");
-      assert.deepEqual(both, {
+      const all = await mock.api.developer.runAction("test-ai");
+      assert.deepEqual(all, {
         ok: true,
-        message: `Обе модели отвечают: gpt-6.1-sol · ${MOCK_AI_PING_MS} мс, отсев gpt-6-luna · ${MOCK_SHORTLIST_PING_MS} мс.`,
+        message: `Модели отвечают, мс: gpt-6.1-sol — ${MOCK_AI_PING_MS}, gpt-6.2-sol — ${MOCK_CHECK_PING_MS}, gpt-6-luna — ${MOCK_SHORTLIST_PING_MS}.`,
       });
       const row = lastAudit(mock);
-      assert.deepEqual([row.category, row.action, row.outcome], ["AI", "developer.ai_ping", "ok"]);
+      assert.deepEqual([row.category, row.action, row.outcome, (row.meta?.i18n as { key: string }).key], ["AI", "developer.ai_ping", "ok", "developer.ai_ping_all"]);
       assert.deepEqual(row.meta?.main, { model: "gpt-6.1-sol", elapsedMs: MOCK_AI_PING_MS, mode: "reasoning" });
-      assert.deepEqual((row.meta?.shortlist as { model: string }).model, "gpt-6-luna");
+      assert.deepEqual((row.meta?.others as { model: string }[]).map((entry) => entry.model), ["gpt-6.2-sol", "gpt-6-luna"]);
 
-      // A shortlist model the provider does not serve fails the whole test.
+      // One model for both jobs is asked once.
+      await mock.api.developer.saveSettings({ aiShortlistModel: "gpt-6.2-sol" });
+      assert.equal(
+        (await mock.api.developer.runAction("test-ai")).message,
+        `Модели отвечают, мс: gpt-6.1-sol — ${MOCK_AI_PING_MS}, gpt-6.2-sol — ${MOCK_CHECK_PING_MS}.`,
+      );
+    });
+
+    it("a model that does not answer fails the test; the one of the checks is said first", async () => {
+      const mock = await developerMock();
+      const reasonOf = (model: string) => `HTTP 404 {"error":{"message":"The model \`${model}\` does not exist"}}`;
+      const keyOf = () => (lastAudit(mock).meta?.i18n as { key: string }).key;
+
       await mock.api.developer.saveSettings({ aiShortlistModel: "luna-x" });
-      const failed = await mock.api.developer.runAction("test-ai");
-      const reason = 'HTTP 404 {"error":{"message":"The model `luna-x` does not exist"}}';
-      assert.equal(failed.ok, false);
-      assert.ok(failed.message.includes("luna-x") && failed.message.includes(reason), failed.message);
-      const failedRow = lastAudit(mock);
-      assert.deepEqual([failedRow.outcome, (failedRow.meta?.i18n as { key: string }).key], ["failed", "developer.ai_ping_shortlist_failed"]);
-      assert.deepEqual(failedRow.meta?.shortlist, { model: "luna-x", status: 404 });
+      const shortlist = await mock.api.developer.runAction("test-ai");
+      assert.equal(shortlist.ok, false);
+      assert.ok(shortlist.message.includes(reasonOf("luna-x")), shortlist.message);
+      assert.deepEqual([lastAudit(mock).outcome, keyOf()], ["failed", "developer.ai_ping_shortlist_failed"]);
+      assert.deepEqual((lastAudit(mock).meta?.others as unknown[])[1], { model: "luna-x", status: 404 });
+
+      // Both fail: without the check model no check works, the selection falls back to the main one.
+      await mock.api.developer.saveSettings({ aiCheckModel: "check-x" });
+      const check = await mock.api.developer.runAction("test-ai");
+      assert.ok(check.message.includes(reasonOf("check-x")) && !check.message.includes("luna-x"), check.message);
+      assert.equal(keyOf(), "developer.ai_ping_check_failed");
     });
 
     it("answers ok: false without a journal row when the AI is off or no model is set", async () => {
@@ -674,7 +785,7 @@ describe("developer.runAction", () => {
     it("removes expired photo links of homeworks, checks and lessons and the files nothing uses", async () => {
       const removed: string[] = [];
       const mock = await developerMock({ onFileRemoved: (fileId) => removed.push(fileId) });
-      await mock.api.developer.saveSettings({ photoRetentionDays: 1 });
+      await mock.api.developer.saveSettings({ photoRetentionDays: 1 }, { confirmedRetentionDays: 1 });
       const cutoff = new Date(T0 - DAY_MS).toISOString();
       const store = mock.store;
 
@@ -694,11 +805,20 @@ describe("developer.runAction", () => {
       const filesBefore = store.files.count();
       const topicFileIds = store.topics.all().flatMap((topic) => [topic.theoryFileId, topic.homeworkFileId, topic.answersFileId]).filter((id): id is string => id !== null);
 
-      const result = await mock.api.developer.runAction("run-retention");
+      // While there is something to delete the first call only asks: nothing is gone, no row, no stamp of a run.
+      const rowsBefore = store.auditLogs.count();
+      const asked = await mock.api.developer.runAction("run-retention");
+      assert.deepEqual([asked.ok, asked.message, asked.retention?.days, asked.retention?.previousDays], [false, "", 1, null]);
+      assert.deepEqual([store.files.count(), store.auditLogs.count()], [filesBefore, rowsBefore]);
+      assert.deepEqual((await mock.api.developer.runAction("run-retention", { confirmedRetentionDays: 2 })).retention, asked.retention);
+
+      const result = await mock.api.developer.runAction("run-retention", { confirmedRetentionDays: 1 });
       const files = filesBefore - store.files.count();
       assert.ok(files > 0);
-      // The message counts homework photos (attached + snapshots); lesson photos are only in `meta`.
-      const photos = expired.attached.length + expired.snapshots.length;
+      // The question counted FILES nothing younger uses — exactly the ones that went.
+      assert.equal(asked.retention?.photos, files);
+      // The message counts links: homework photos, their check snapshots and lesson photos.
+      const photos = expired.attached.length + expired.snapshots.length + expired.lesson.length;
       assert.deepEqual(result, { ok: true, message: `Автоудаление выполнено: снято ссылок на фото — ${photos}, удалено файлов — ${files}.` });
       assert.deepEqual(lastAudit(mock).meta, {
         submissionPhotos: expired.attached.length,
@@ -726,17 +846,36 @@ describe("developer.runAction", () => {
 
     it("keeps a photo that is exactly as old as the retention period", async () => {
       const mock = await developerMock();
-      await mock.api.developer.saveSettings({ photoRetentionDays: 3650 });
+      await mock.api.developer.saveSettings({ photoRetentionDays: 3650 }, { confirmedRetentionDays: 3650 });
       const cutoff = T0 - 3650 * DAY_MS;
       const sample = mock.store.files.get(mock.store.homeworkPhotos.all()[0]!.fileId)!;
       for (const [id, createdAt] of [["edge", cutoff], ["old", cutoff - 1]] as const) {
         mock.store.files.insert({ ...sample, id: `file_test_${id}` });
         mock.store.homeworkPhotos.insert({ id: `hwp_test_${id}`, assignmentId: "hw_ilya_later", fileId: `file_test_${id}`, createdAt: new Date(createdAt).toISOString() });
       }
-      const result = await mock.api.developer.runAction("run-retention");
+      assert.deepEqual((await mock.api.developer.runAction("run-retention")).retention, { photos: 1, days: 3650, previousDays: null });
+      const result = await mock.api.developer.runAction("run-retention", { confirmedRetentionDays: 3650 });
       assert.equal(result.message, "Автоудаление выполнено: снято ссылок на фото — 1, удалено файлов — 1.");
       assert.deepEqual([mock.store.homeworkPhotos.has("hwp_test_edge"), mock.store.files.has("file_test_edge")], [true, true]);
       assert.deepEqual([mock.store.homeworkPhotos.has("hwp_test_old"), mock.store.files.has("file_test_old")], [false, false]);
+    });
+
+    it("counts a file used twice once, and not at all while one use is young", async () => {
+      const mock = await developerMock();
+      await mock.api.developer.saveSettings({ photoRetentionDays: 3650 }, { confirmedRetentionDays: 3650 });
+      const old = new Date(T0 - 3651 * DAY_MS).toISOString();
+      const sample = mock.store.files.get(mock.store.homeworkPhotos.all()[0]!.fileId)!;
+      const link = (id: string, fileId: string, createdAt: string) => mock.store.homeworkPhotos.insert({ id, assignmentId: "hw_ilya_later", fileId, createdAt });
+      for (const fileId of ["file_test_twice", "file_test_young"]) mock.store.files.insert({ ...sample, id: fileId });
+      link("hwp_test_1", "file_test_twice", old);
+      link("hwp_test_2", "file_test_twice", old);
+      link("hwp_test_3", "file_test_young", old);
+      link("hwp_test_4", "file_test_young", TEST_T0);
+      assert.equal((await mock.api.developer.runAction("run-retention")).retention?.photos, 1);
+      const result = await mock.api.developer.runAction("run-retention", { confirmedRetentionDays: 3650 });
+      // Three old links go, one file with them.
+      assert.equal(result.message, "Автоудаление выполнено: снято ссылок на фото — 3, удалено файлов — 1.");
+      assert.equal(mock.store.files.has("file_test_young"), true);
     });
   });
 
@@ -761,6 +900,22 @@ describe("developer.runAction", () => {
 
       mock.setLocale("en");
       assert.equal((await mock.api.developer.runAction("reset-ai-budget")).message, EN.budgetReset);
+    });
+
+    it("clears the personal daily shares of everybody (16446ad)", async () => {
+      const mock = await developerMock();
+      const drain = (take: () => "ok" | "limit") => {
+        for (let index = 0; index < 1000; index += 1) if (take() === "limit") return;
+        assert.fail("the personal share never ended");
+      };
+      drain(() => mock.ctx.limits.takeStudentAiSlot("homework", "usr_ilya"));
+      drain(() => mock.ctx.limits.takeStudentAiSlot("lesson", "usr_artem"));
+      drain(() => mock.ctx.limits.takeTeacherPlanSlots("usr_anna", 10));
+      await mock.api.developer.runAction("reset-ai-budget");
+      assert.deepEqual(
+        [mock.ctx.limits.takeStudentAiSlot("homework", "usr_ilya"), mock.ctx.limits.takeStudentAiSlot("lesson", "usr_artem"), mock.ctx.limits.takeTeacherPlanSlots("usr_anna", 10)],
+        ["ok", "ok", "ok"],
+      );
     });
   });
 
@@ -814,6 +969,10 @@ describe("developer.runAction", () => {
 
       mock.clock.advance(1);
       const now = mock.ctx.nowIso();
+      // Older than the term, but its next step is still to come: it waits, it does not hang (875fb96).
+      assert.equal((await mock.api.developer.runAction("unfreeze-checks")).message, "Зависших проверок снято: 0.");
+      // The steps of the running check and of the aged submission below are lost, as after a restart of the process.
+      mock.ctx.jobs.cancel(running.id);
       store.homeworkChecks.insert({ id: "chk_test_stale", assignmentId: "hw_ilya_later", status: "PENDING", activeSlot: 1, modelUsed: null, error: null, createdAt: new Date(mock.clock.now() - 16 * MINUTE_MS).toISOString(), checkedAt: null });
       store.homeworkChecks.insert({ id: "chk_test_fresh", assignmentId: "hw_ilya_done", status: "PENDING", activeSlot: 1, modelUsed: null, error: null, createdAt: new Date(mock.clock.now() - 5 * MINUTE_MS).toISOString(), checkedAt: null });
       mock.ctx.limits.consumeBudget("api:homework-checks:global", 5);
@@ -821,6 +980,7 @@ describe("developer.runAction", () => {
       // One lesson submission hangs for 20 minutes, the others are fresh.
       const staleSubmission = inFlight[0]!;
       store.submissions.update(staleSubmission.id, { submittedAt: new Date(mock.clock.now() - 20 * MINUTE_MS).toISOString() });
+      mock.ctx.jobs.cancel(staleSubmission.id);
       const freshSubmissions = store.submissions
         .filter((row) => (row.status === "PENDING" || row.status === "CHECKING") && row.id !== staleSubmission.id)
         .map((row) => ({ ...row }));
@@ -1443,6 +1603,33 @@ describe("developer.getServerMonitor (94 R24)", () => {
     const view = await mock.api.developer.getServerMonitor();
     assert.equal(view.availability.enabled, false);
     assert.deepEqual([view.telegram.configured, view.telegram.routes], [false, []]);
+  });
+
+  it("measures the longest freeze of five minutes; the chart keeps the one scripted freeze (95-sync-developer §3.3.3)", async () => {
+    const mock = await developerMock();
+    const { latest, periods } = await mock.api.developer.getServerMonitor();
+    assert.ok(latest && latest.eventLoopMaxMs !== null && latest.eventLoopMaxMs >= 40 && latest.eventLoopMaxMs <= 180);
+    // The maximum is never below the p99 of the same five minutes.
+    assert.ok(latest.eventLoopMaxMs >= latest.eventLoopP99Ms);
+    const week = periods.week.series.eventLoop.filter((value): value is number => value !== null);
+    assert.equal(Math.max(...week), MONITOR_FREEZE_MS);
+    assert.equal(week.filter((value) => value > 180).length, 1);
+  });
+
+  it("the video server: the calls running now, no answer, not configured (96 R9)", async () => {
+    const mock = await developerMock();
+    const running = { calls: 2, people: 5 };
+    mock.ctx.lessonCalls.running = () => running;
+    const working = (await mock.api.developer.getServerMonitor()).video;
+    assert.ok(working?.ok && working.latencyMs !== null && working.latencyMs >= 30 && working.latencyMs <= 60);
+    assert.deepEqual([working.calls, working.people], [2, 5]);
+    // The same moment gives the same answer.
+    assert.deepEqual((await mock.api.developer.getServerMonitor()).video, working);
+
+    mock.api.controls.set("videoServer", "down");
+    assert.deepEqual((await mock.api.developer.getServerMonitor()).video, { ok: false, latencyMs: null, calls: 0, people: 0 });
+    mock.api.controls.set("videoServer", "off");
+    assert.equal((await mock.api.developer.getServerMonitor()).video, null);
   });
 });
 

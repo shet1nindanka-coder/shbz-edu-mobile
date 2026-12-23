@@ -2,8 +2,10 @@ import { Fragment, useEffect, useRef, type ReactNode } from 'react';
 import { View } from 'react-native';
 
 import { useI18n } from '@/i18n';
-import { makeStyles, useTheme } from '@/theme';
-import { accessibilityLabelOf, BottomSheet, Divider, Icon, PressableScale, Text, markNoEnter, type IconName } from '@/ui';
+import { makeStyles } from '@/theme';
+import { BottomSheet, markNoEnter, type IconName } from '@/ui';
+
+import { SheetActionRow, SheetActionSeparator } from './sheet-action-row';
 
 export type SheetAction = {
   key: string;
@@ -40,7 +42,6 @@ export type ActionSheetProps = {
  */
 export function ActionSheet({ visible, title, actions, onClose, note, testID }: ActionSheetProps) {
   const styles = useStyles();
-  const theme = useTheme();
   const { m } = useI18n();
   const firstDanger = actions.findIndex((action) => action.tone === 'danger');
   /** The row that was chosen; it runs when the exit animation has ended. */
@@ -69,47 +70,23 @@ export function ActionSheet({ visible, title, actions, onClose, note, testID }: 
   return (
     <BottomSheet visible={visible} onClose={onClose} onClosed={runChosen} closeLabel={m.common.actions.close} title={title} testID={testID}>
       <View accessibilityRole="menu" style={styles.list}>
-        {actions.map((action, index) => {
-          const danger = action.tone === 'danger';
-          const tint = danger ? theme.colors.dangerText : theme.colors.textStrong;
-          const reason = action.disabled ? action.reason : undefined;
-          // Only the action itself is dimmed: its reason has to be read.
-          const dimmed = action.disabled ? styles.disabled : null;
-          return (
-            <Fragment key={action.key}>
-              {/* The site's `ActionMenuSeparator`: «Удалить» never stands right next to «Скачать PDF». */}
-              {index === firstDanger && index > 0 ? <Divider inset={theme.space.md} style={styles.separator} /> : null}
-              <PressableScale
-                accessibilityRole="menuitem"
-                accessibilityLabel={accessibilityLabelOf([action.label, reason], '. ')}
-                accessibilityState={{ disabled: Boolean(action.disabled) }}
-                disabled={action.disabled}
-                scaleTo={1}
-                onPress={() => {
-                  chosen.current = action;
-                  onClose();
-                }}
-                testID={testID ? `${testID}-${action.key}` : undefined}
-                style={[styles.row, reason ? styles.rowWithReason : null]}
-                pressedStyle={styles.pressed}
-              >
-                <View style={dimmed}>
-                  <Icon name={action.icon} size={20} tint={tint} />
-                </View>
-                <View style={styles.texts}>
-                  <Text variant="bodyStrong" numberOfLines={2} style={[{ color: tint }, dimmed]}>
-                    {action.label}
-                  </Text>
-                  {reason ? (
-                    <Text variant="caption" color="textMuted">
-                      {reason}
-                    </Text>
-                  ) : null}
-                </View>
-              </PressableScale>
-            </Fragment>
-          );
-        })}
+        {actions.map((action, index) => (
+          <Fragment key={action.key}>
+            {index === firstDanger && index > 0 ? <SheetActionSeparator /> : null}
+            <SheetActionRow
+              label={action.label}
+              icon={action.icon}
+              tone={action.tone}
+              disabled={action.disabled}
+              reason={action.reason}
+              onPress={() => {
+                chosen.current = action;
+                onClose();
+              }}
+              testID={testID ? `${testID}-${action.key}` : undefined}
+            />
+          </Fragment>
+        ))}
       </View>
       {note}
     </BottomSheet>
@@ -118,20 +95,6 @@ export function ActionSheet({ visible, title, actions, onClose, note, testID }: 
 
 const useStyles = makeStyles((t) => ({
   list: { gap: t.space.xxs, paddingBottom: t.space.sm },
-  row: {
-    minHeight: 48,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: t.space.md,
-    paddingHorizontal: t.space.md,
-    borderRadius: t.radii.md,
-  },
-  rowWithReason: { paddingVertical: t.space.sm },
-  // The sheet is glass, not a white card: the stronger of the two line colours.
-  separator: { marginVertical: t.space.xxs, backgroundColor: t.colors.line2 },
-  pressed: { backgroundColor: t.colors.softBg },
-  disabled: { opacity: 0.5 },
-  texts: { flex: 1, minWidth: 0 },
 }));
 
 // A sheet lives in its own window: the page entrance leaves it alone.

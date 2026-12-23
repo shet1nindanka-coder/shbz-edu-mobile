@@ -16,6 +16,7 @@ import type { TeacherStudentsApi } from "@/api/client";
 import type {
   AssignBoardTopic,
   AttachedPhoto,
+  CreatedStudent,
   ErrorKind,
   HomeworkAiEditState,
   HomeworkAiEditView,
@@ -40,8 +41,9 @@ import type {
   TeacherStudentRow,
   TopicHomeworkNumber,
 } from "@/api/types";
-import { AI_QUEUES, HOMEWORK_NUMBER_STATUSES, LIMITS, PDF_EXPORTS_IN_FLIGHT_MAX, RETRY_AFTER_SECONDS, aiBudgetLimit } from "@/api/types";
+import { AI_BUDGET_WINDOW_MS, AI_QUEUES, HOMEWORK_NUMBER_STATUSES, LIMITS, PDF_EXPORTS_IN_FLIGHT_MAX, RETRY_AFTER_SECONDS, aiBudgetLimit } from "@/api/types";
 import { validateNewAccountInput } from "@/domain/account-validation";
+import { teacherPlanDailyLimit } from "@/domain/ai-personal-limits";
 import { mergeAiProfileParams } from "@/domain/audit-text";
 import { homeworkLabelWithTopics } from "@/domain/auto-title";
 import { homeworkAttentionRank, sortHomeworksByAttention } from "@/domain/homework-attention";
@@ -50,6 +52,7 @@ import { buildHomeworkPhotoGallery } from "@/domain/homework-photos";
 import { assignmentTopics, pickMainTopicId, topicsNamedInInstruction } from "@/domain/homework-topics";
 import { homeworkPdfFileNames } from "@/domain/homework-pdf-name";
 import { nextFreeLogin } from "@/domain/login-suggest";
+import { UNMARKED_SUBMISSION_MS, needsTeacherVerdict } from "@/domain/lesson-live";
 import { lessonHistoryDate } from "@/domain/lesson-status";
 import { DAY_MS } from "@/domain/moscow-time";
 import { homeworkNumbersLabel } from "@/domain/notification-text";
@@ -59,6 +62,7 @@ import { resolveParentCallReminder } from "@/domain/parent-call-state";
 import { MAX_PASSWORD_LENGTH, validatePasswordStrength } from "@/domain/password-policy";
 import { historyMayMissEarlier } from "@/domain/progress-history";
 import { statusMarkedAt } from "@/domain/progress-timeline";
+import { createRepeatGuard } from "@/domain/repeat-guard";
 import { REPORT_PERIOD_META, parseReportPeriod } from "@/domain/report-period";
 import { ERROR_KIND_GROUP } from "@/domain/solution-check-parse";
 import { completionPercent, getStatusCounts } from "@/domain/statuses";
@@ -85,6 +89,7 @@ import { format, plural } from "@/lib/i18n/format";
 import type { MockContext } from "../context";
 import { forgetLoginAttempts } from "../rules/login-limits";
 import { homeworkHref } from "../rules/notifications";
+import { deleteStudentAccount, studentDeletionFacts } from "../rules/student-delete";
 import type { MockUser } from "../store/schema";
 
 /**
@@ -308,23 +313,37 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
   /** The site's LESSON_REVIEW_WINDOW_MS: 48 h of lazy finalisation + the longest lesson. */
   const LESSON_REVIEW_WINDOW_MS = (48 * 60 + 240) * 60_000;
 
-  /** UNCERTAIN lesson submissions without a teacher result, of lessons the viewer leads (`loadLessonReview`). */
-  const lessonReviewOf = (viewer: MockUser, studentId: string, now: number): { count: number; lessonId: string } | null => {
-    let best = null as { count: number; lessonId: string; at: number } | null;
-    for (const participant of store.participants.by("studentId", studentId)) {
-      const lesson = q.lesson(participant.lessonId);
-      if (!lesson || lesson.kind !== "LESSON" || !q.isLessonLedBy(lesson, viewer.id)) continue;
-      if (!lesson.startsAt || new Date(lesson.startsAt).getTime() < now - LESSON_REVIEW_WINDOW_MS) continue;
-      if (!isLessonDoubtAwaitingTeacher(lesson, now)) continue;
-      for (const item of q.items(participant.id)) {
-        if (item.result !== null) continue;
-        const latest = q.latestSubmission(item.id);
-        if (!latest || latest.status !== "DONE" || latest.verdict !== "UNCERTAIN") continue;
-        const at = new Date(latest.submittedAt).getTime();
-        best = { count: (best?.count ?? 0) + 1, lessonId: best && best.at > at ? best.lessonId : lesson.id, at: Math.max(best?.at ?? 0, at) };
+  /**
+   * Hand-ins of the lessons the viewer leads that wait for his mark (`loadLessonReview`, 95-sync-teacher-students §2.5):
+   * the AI was «не уверен», or the solution was accepted without a check. Only the latest hand-in of a number counts. A
+   * plain doubt is shown for the focus students for two days; one that nobody but the teacher can settle
+   * (`needsTeacherVerdict`) — for two weeks and for every student of his lessons: no one else would learn about it.
+   */
+  const lessonReviews = (viewer: MockUser, focusIds: ReadonlySet<string>, now: number): Map<string, { count: number; lessonId: string }> => {
+    const byStudent = new Map<string, { count: number; lessonId: string; at: number }>();
+    for (const lesson of q.lessonsOfTeacher(viewer.id, "LESSON")) {
+      const startsAt = lesson.startsAt ? new Date(lesson.startsAt).getTime() : null;
+      if (startsAt === null || startsAt < now - UNMARKED_SUBMISSION_MS) continue;
+      for (const participant of store.participants.by("lessonId", lesson.id)) {
+        for (const item of q.items(participant.id)) {
+          if (item.result !== null) continue;
+          const latest = q.latestSubmission(item.id);
+          if (!latest || latest.status !== "DONE" || latest.verdict !== "UNCERTAIN") continue;
+          const needsTeacher = needsTeacherVerdict(latest);
+          if (!needsTeacher && (!focusIds.has(participant.studentId) || startsAt < now - LESSON_REVIEW_WINDOW_MS)) continue;
+          if (!isLessonDoubtAwaitingTeacher(lesson, now, needsTeacher)) continue;
+          const entry = byStudent.get(participant.studentId);
+          const at = new Date(latest.submittedAt).getTime();
+          // The row leads to the board of the lesson with the freshest doubt.
+          byStudent.set(participant.studentId, {
+            count: (entry?.count ?? 0) + 1,
+            lessonId: entry && entry.at > at ? entry.lessonId : lesson.id,
+            at: Math.max(entry?.at ?? 0, at),
+          });
+        }
       }
     }
-    return best ? { count: best.count, lessonId: best.lessonId } : null;
+    return byStudent;
   };
 
   // ───────────────────────────── «Об ученике» ─────────────────────────────
@@ -413,9 +432,9 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       .sort((left, right) => right.date.getTime() - left.date.getTime())
       .slice(0, 8);
 
+    // Every homework, newest first: «ДЗ за 2 месяца» counts them all, «Решает сейчас» takes the last three.
     const homeworkHistory = [...q.homeworksOfStudent(studentId)]
       .reverse()
-      .slice(0, 8)
       .map((assignment) => {
         const counts = { green: 0, yellow: 0, red: 0, untouched: 0 };
         const numbers = q.homeworkNumbers(assignment.id);
@@ -739,17 +758,34 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
     ctx.emit({ kind: "student-deadlines-changed", studentId: assignment.studentId, topicId });
   });
 
-  /** One school-wide AI slot; the queue is shared with plan generations. `null` = reserved. */
-  const reserveAiSlot = (scope: typeof PLAN_BUDGET | "api:ai-portraits:global", queuedKinds: readonly string[]): "queueFull" | { resetAt: number } | null => {
-    const queued = store.jobs.count((job) => queuedKinds.includes(job.kind));
+  const AI_JOB_KINDS = ["planGeneration", EDIT_JOB, PORTRAIT_JOB] as const;
+
+  /**
+   * One school-wide AI slot; the queue is shared with plan generations. `null` = reserved. `teacher` — whose personal
+   * share the call draws on (the AI edit of a homework, 96 R14; portraits have no share): at most 90 of the 150 places
+   * of the queue and half of the school's daily limit, so one account cannot leave the others without a pick. A
+   * DEVELOPER has no share.
+   */
+  const reserveAiSlot = (scope: typeof PLAN_BUDGET | "api:ai-portraits:global", teacher: MockUser | null = null): "queueFull" | { resetAt: number } | null => {
     const kind = scope === PLAN_BUDGET ? "plans" : "portraits";
-    if (ctx.switches.current().planQueueFull || queued + 1 > AI_QUEUES.planQueueMax) {
+    const owner = teacher?.role === "TEACHER" ? teacher : null;
+    const waiting = store.jobs.filter((job) => (AI_JOB_KINDS as readonly string[]).includes(job.kind));
+    const waitingOfOwner = owner ? waiting.filter((job) => job.payload.actorId === owner.id).length : 0;
+    if (ctx.switches.current().planQueueFull || waiting.length + 1 > AI_QUEUES.planQueueMax || waitingOfOwner + 1 > AI_QUEUES.planQueueMaxPerTeacher) {
       ctx.audit.aiRefused(kind, "queueFull", auth.currentUser(), { count: 1 });
       return "queueFull";
+    }
+    // The personal share first, the school's budget after it; what was taken is given back when the budget refuses.
+    if (owner && limits.takeTeacherPlanSlots(owner.id, 1) === "limit") {
+      const limit = teacherPlanDailyLimit(ctx.settings().aiPlanDailyLimit);
+      ctx.audit.aiRefused(kind, "budgetExhausted", auth.currentUser(), { count: 1, limit, personal: true });
+      // The share and the school's budget are counted in the same fixed windows.
+      return { resetAt: (Math.floor(ctx.now() / AI_BUDGET_WINDOW_MS) + 1) * AI_BUDGET_WINDOW_MS };
     }
     const result = limits.consumeBudget(scope, 1);
     if (result.allowed) return null;
     limits.releaseBudget(scope, 1);
+    if (owner) limits.releaseTeacherPlanSlots(owner.id, 1);
     ctx.audit.aiRefused(kind, "budgetExhausted", auth.currentUser(), { count: 1, limit: aiBudgetLimit(scope, ctx.settings()) });
     return { resetAt: result.resetAt };
   };
@@ -764,7 +800,12 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
     });
   };
 
-  const AI_JOB_KINDS = ["planGeneration", EDIT_JOB, PORTRAIT_JOB] as const;
+  /**
+   * Creating a student, once per answer: when only the answer was lost, the same press again within two minutes gets the
+   * student that was already created, not «логин занят» or a second one (the site's `createRepeatGuard`).
+   */
+  const CREATE_REPEAT_WINDOW_MS = 2 * 60_000;
+  const createOnce = createRepeatGuard<{ student: CreatedStudent }>(CREATE_REPEAT_WINDOW_MS, () => true, () => ctx.now());
 
   return {
     async getTeacherHome() {
@@ -791,13 +832,17 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         return { studentName: student.name, state: reminder.state, daysSinceAnchor: reminder.daysSinceAnchor };
       });
       const homeworksById = new Map(students.map((student) => [student.id, attentionHomeworks(student.id)] as const));
+      const reviews = lessonReviews(user, focus, now);
+      // Students outside the focus stand in the queue for one reason only: a solution without a mark, handed in at a
+      // lesson of this teacher. So a teacher without favorites and without a lesson this week still sees it.
+      const others = q.allStudents().filter((student) => !focus.has(student.id) && reviews.has(student.id));
       const queue = buildAttentionQueue(
-        students.map((student) => ({
+        [...students, ...others].map((student) => ({
           id: student.id,
           name: student.name,
           homeworks: homeworksById.get(student.id) ?? [],
-          redCount: redCountOf(student.id),
-          lessonReview: lessonReviewOf(user, student.id, now),
+          redCount: focus.has(student.id) ? redCountOf(student.id) : 0,
+          lessonReview: reviews.get(student.id) ?? null,
         })),
         calls,
         now,
@@ -908,57 +953,59 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
 
     async createStudent(input) {
       const user = auth.requireTeacher();
+      const typed = { name: String(input?.name ?? ""), login: String(input?.login ?? ""), password: String(input?.password ?? "") };
 
-      const parsed = validateNewAccountInput({
-        name: String(input?.name ?? ""),
-        login: String(input?.login ?? ""),
-        password: String(input?.password ?? ""),
-      });
-      if (!parsed.ok) throw errors.invalidData((dict) => dict.students.actions.createStudent.invalid);
+      // The key is what was typed (whether the login was suggested is not in it) — and the dataset: a memory of another
+      // one means nothing. A repeat takes no slot of the limiter, writes no journal row and emits nothing: it only gets
+      // the answer of the first press.
+      return createOnce(JSON.stringify([store.meta.t0, user.id, typed.name, typed.login, typed.password]), async () => {
+        const parsed = validateNewAccountInput(typed);
+        if (!parsed.ok) throw errors.invalidData((dict) => dict.students.actions.createStudent.invalid);
 
-      limits.enforce("create-student", { message: (dict) => dict.students.actions.createStudent.rateLimited });
+        limits.enforce("create-student", { message: (dict) => dict.students.actions.createStudent.rateLimited });
 
-      // The login is unique across every role. A suggested (`loginAuto`) login that is taken becomes the first
-      // free numbered one — «smirnova.mariya2» (`nextFreeLogin`); a typed one is refused.
-      let login = parsed.login;
-      if (store.users.findUnique("email", login)) {
-        const taken = new Set(store.users.all().map((row) => row.email.toLowerCase()));
-        const free = input?.loginAuto === true ? nextFreeLogin(login, taken) : null;
-        if (free === null || free.length > LIMITS.loginMaxLength) {
-          return errors.fail({ status: 409, code: "exists", message: (dict) => dict.students.actions.createStudent.exists });
+        // The login is unique across every role. A suggested (`loginAuto`) login that is taken becomes the first
+        // free numbered one — «smirnova.mariya2» (`nextFreeLogin`); a typed one is refused.
+        let login = parsed.login;
+        if (store.users.findUnique("email", login)) {
+          const taken = new Set(store.users.all().map((row) => row.email.toLowerCase()));
+          const free = input?.loginAuto === true ? nextFreeLogin(login, taken) : null;
+          if (free === null || free.length > LIMITS.loginMaxLength) {
+            return errors.fail({ status: 409, code: "exists", message: (dict) => dict.students.actions.createStudent.exists });
+          }
+          login = free;
         }
-        login = free;
-      }
 
-      const now = ctx.nowIso();
-      // No `StudentProfile` row: the site creates it lazily (speed / note are set later). The student created by a
-      // teacher lands in his «★ Избранные».
-      const student = store.transaction(() => {
-        const row = store.users.insert({
-          id: store.nextId("usr"),
-          name: parsed.name,
-          email: login,
-          role: "STUDENT",
-          createdAt: now,
-          updatedAt: now,
-          password: parsed.password,
+        const now = ctx.nowIso();
+        // No `StudentProfile` row: the site creates it lazily (speed / note are set later). The student created by a
+        // teacher lands in his «★ Избранные».
+        const student = store.transaction(() => {
+          const row = store.users.insert({
+            id: store.nextId("usr"),
+            name: parsed.name,
+            email: login,
+            role: "STUDENT",
+            createdAt: now,
+            updatedAt: now,
+            password: parsed.password,
+          });
+          store.favorites.insert({ id: `${user.id}|${row.id}`, teacherId: user.id, studentId: row.id, createdAt: now });
+          return row;
         });
-        store.favorites.insert({ id: `${user.id}|${row.id}`, teacherId: user.id, studentId: row.id, createdAt: now });
-        return row;
-      });
 
-      ctx.audit.write({
-        category: "DATA",
-        action: "student.create",
-        actor: user,
-        targetType: "User",
-        targetLabel: student.name,
-        text: { key: "student.created", params: { name: student.name } },
-        meta: { studentLogin: student.email },
-      });
-      ctx.emit({ kind: "students-changed" });
+        ctx.audit.write({
+          category: "DATA",
+          action: "student.create",
+          actor: user,
+          targetType: "User",
+          targetLabel: student.name,
+          text: { key: "student.created", params: { name: student.name } },
+          meta: { studentLogin: student.email },
+        });
+        ctx.emit({ kind: "students-changed" });
 
-      return { student: { id: student.id, name: student.name, email: student.email } };
+        return { student: { id: student.id, name: student.name, email: student.email } };
+      });
     },
 
     async deleteStudent(studentId) {
@@ -967,13 +1014,20 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       const notices = noticesFor(user);
       const student = guard.student(user, ctx.validate.id(studentId) ?? "", "studentNotFound", (dict) => notices(dict).studentDeleteMissing);
 
-      store.transaction(() => {
-        // Homeworks (numbers, photos, checks), lesson participations (items, submissions), statuses, history,
-        // notifications, profile, parent calls and sessions go with the account.
-        ctx.cascade.deleteStudent(student.id);
-        // Files the student uploaded that nothing references any more.
-        for (const file of store.files.by("uploadedById", student.id)) ctx.files.removeIfUnreferenced(file.id);
-      });
+      const lessons = store.transaction(() =>
+        deleteStudentAccount(
+          store,
+          {
+            leaderIds: (lesson) => q.leaderIds(lesson),
+            deleteStudent: (id) => ctx.cascade.deleteStudent(id),
+            // The whiteboard and the call open half an hour before the start: the cascade closes them for whoever is there.
+            deleteLesson: (id) => ctx.cascade.deleteLesson(id),
+            removeFileIfUnreferenced: (fileId) => ctx.files.removeIfUnreferenced(fileId),
+          },
+          student.id,
+          ctx.now(),
+        ),
+      );
       ctx.lessonCalls.removeUser(student.id);
 
       ctx.audit.write({
@@ -983,8 +1037,17 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         targetType: "User",
         targetId: student.id,
         targetLabel: student.name,
-        text: { key: "student.deleted", params: { name: student.name } },
+        text:
+          lessons.length > 0
+            ? { key: "student.deleted_with_lessons", params: { name: student.name, count: lessons.length } }
+            : { key: "student.deleted", params: { name: student.name } },
+        // The login tells namesakes apart: after the delete nothing can be found by the id any more.
+        meta: { studentLogin: student.email, lessonsDeleted: lessons.length },
       });
+      // The schedule has changed: one event per leader, not per lesson — there may be dozens of them.
+      const lessonByLeader = new Map(lessons.flatMap((lesson) => lesson.leaderIds.map((leaderId) => [leaderId, lesson.id] as const)));
+      for (const [teacherId, lessonId] of lessonByLeader) ctx.emit({ kind: "lesson-activity", lessonId, teacherId });
+      if (lessons.length > 0) ctx.announceScheduleChange();
       ctx.emit({ kind: "students-changed" });
     },
 
@@ -1004,6 +1067,10 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       limits.enforce("reset-student-password", { message: (dict) => notices(dict).passwordRateLimited });
 
       const student = guard.student(user, id, "studentNotFound", (dict) => notices(dict).passwordMissing);
+      // Only now is it known whose password it is: one made from the student's name or login is picked in hours.
+      if (validatePasswordStrength(next, { name: student.name, login: student.email }) !== null) {
+        throw errors.invalidData((dict) => notices(dict).passwordInvalid);
+      }
 
       store.transaction(() => {
         store.users.update(student.id, { password: next, updatedAt: ctx.nowIso() });
@@ -1032,8 +1099,8 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       return {
         student: { id: student.id, name: student.name, email: student.email, createdAt: student.createdAt },
         activeHomeworksCount,
-        // SYNC-TODO(teacher-students): the facts for a DEVELOPER, `rules/student-delete.ts` (96 R30).
-        deletion: null,
+        // For the confirmation of a deletion; only a DEVELOPER deletes (96 R30).
+        deletion: user.role === "DEVELOPER" ? studentDeletionFacts(store, student.id, ctx.now()) : null,
       };
     },
 
@@ -1092,7 +1159,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       // new since the last summary.
       if (!overview.hasWorkFacts || (!needsRefresh && force !== true)) return { pending: false };
 
-      const refused = reserveAiSlot("api:ai-portraits:global", AI_JOB_KINDS);
+      const refused = reserveAiSlot("api:ai-portraits:global");
       if (refused) failReservation(refused);
       portraitFailedAt.delete(student.id);
       // The demo screen's «next generation fails» switch is shared with the planner's generations.
@@ -1320,7 +1387,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       if (!settings.aiEnabled || !settings.homeworkPlanEnabled) {
         return errors.fail({ status: 503, code: "plannerUnavailable", message: (dict) => dict.apiPlanner.lessons.plannerUnavailable });
       }
-      const refused = reserveAiSlot(PLAN_BUDGET, AI_JOB_KINDS);
+      const refused = reserveAiSlot(PLAN_BUDGET, user);
       if (refused) failReservation(refused);
 
       const requestedAt = ctx.nowIso();
@@ -1556,7 +1623,6 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       const user = auth.requireStaff();
 
       // At most two exports are generated at a time, process-wide; the refusal consumes no rate-limit slot.
-      // SPEC-GAP: the site tests this before the session; here a missing session is still `401 sessionExpired`.
       if (reportsInFlight >= PDF_EXPORTS_IN_FLIGHT_MAX) {
         return errors.fail({
           status: 503,

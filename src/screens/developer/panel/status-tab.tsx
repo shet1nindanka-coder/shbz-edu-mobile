@@ -2,16 +2,16 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { View } from 'react-native';
 
 import type { DeveloperPanelData, ServerMonitorView } from '@/api/types';
+import { StatBox } from '@/components/stat-box';
 import { useI18n } from '@/i18n';
 import { useHintsEnabled } from '@/providers';
 import { useNowTick } from '@/services/clock';
 import { makeStyles, useTheme } from '@/theme';
-import { Card, Panel, Panels, Text } from '@/ui';
+import { Card, Panel, Panels, SectionCaption } from '@/ui';
 
 import { BudgetsBlock } from './budgets-block';
 import { budgetRows, statSections, type StatTile } from './logic';
 import { ServerMonitorBlock } from './server-monitor-block';
-import { StatBox } from '@/components/stat-box';
 
 /**
  * Status tab (07 §1.9 as changed by 91-sync-developer C4–C5 and 93-sync-developer C2; the site's «Статус»):
@@ -32,9 +32,7 @@ export function StatusTab({ data, monitor }: { data: DeveloperPanelData; monitor
 
   const section = (title: string, tiles: readonly StatTile[], testID: string) => (
     <View style={styles.section} testID={testID}>
-      <Text variant="kicker" accessibilityRole="header">
-        {title}
-      </Text>
+      <SectionCaption style={theme.tablet ? styles.captionInside : null}>{title}</SectionCaption>
       <View style={styles.grid}>
         {tiles.map((tile) => (
           <StatBox
@@ -90,6 +88,8 @@ export function StatusTab({ data, monitor }: { data: DeveloperPanelData; monitor
 const useStyles = makeStyles((t) => ({
   root: { gap: t.space.block },
   section: { gap: t.space.sm },
+  // In the tablet's panel the caption lines up with the boxes under it.
+  captionInside: { paddingHorizontal: 0 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.md },
   // Two columns, on a phone and in the tablet's narrower right panel (the server takes the wider one): the
   // basis is below the column's share, the boxes grow.

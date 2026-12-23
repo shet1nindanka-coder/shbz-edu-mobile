@@ -2,6 +2,7 @@
 // are "upcoming" and the state of a homework row of a calendar day. The month of the schedule lives in
 // `schedule-model.ts` (device-zone days, 91-sync-student §2.12). No React.
 import type { HomeworkDeadlineSummary } from "@/api/types";
+import { sortHomeworksForStudent } from "@/domain/homework-attention";
 import { isHomeworkOverdue } from "@/domain/statuses";
 import { mapStudentHomeworksToDeadlineItems } from "@/domain/student-deadline-groups";
 import type { Locale } from "@/lib/i18n";
@@ -17,12 +18,24 @@ export function toDeadlineItems(items: readonly HomeworkDeadlineSummary[], local
   return mapStudentHomeworksToDeadlineItems([...items], locale);
 }
 
-/** Unfinished homeworks by deadline, nearest first. Overdue ones are included and therefore lead. */
-export function selectUpcoming(items: readonly DeadlineItem[], limit: number = UPCOMING_LIMIT): DeadlineItem[] {
-  return items
-    .filter((item) => item.status !== "DONE")
-    .sort((left, right) => new Date(left.deadlineAt).getTime() - new Date(right.deadlineAt).getTime())
-    .slice(0, limit);
+const pendingOf = (items: readonly DeadlineItem[]): DeadlineItem[] => items.filter((item) => item.status !== "DONE");
+
+/**
+ * Unfinished homeworks in the student's order: what is to be handed in next first, the overdue ones after it (the site's
+ * `UpcomingDeadlinesCard`, 95-sync-student §2.1) — four old overdue ones used to push tomorrow's off the home screen.
+ */
+export function selectUpcoming(items: readonly DeadlineItem[], now: number, limit: number = UPCOMING_LIMIT): DeadlineItem[] {
+  return sortHomeworksForStudent(pendingOf(items), now).slice(0, limit);
+}
+
+/**
+ * The row «Все ДЗ» under a list that does not hold every unfinished homework: how many of them ALL are overdue, not only
+ * of the hidden ones. Null when every one fits.
+ */
+export function moreHomeworks(items: readonly DeadlineItem[], now: number, limit: number = UPCOMING_LIMIT): { overdue: number } | null {
+  const pending = pendingOf(items);
+  if (pending.length <= limit) return null;
+  return { overdue: pending.filter((item) => isHomeworkOverdue(item.deadlineAt, false, now)).length };
 }
 
 // ───────────────────────────── a day of the calendar ─────────────────────────────

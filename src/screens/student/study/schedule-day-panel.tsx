@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { View } from 'react-native';
 
 import type { ScheduleLessonDto } from '@/api/types';
+import { ScheduleDayHead, useScheduleDayNames } from '@/components/schedule-day-head';
 import { formatDayKey } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
@@ -34,14 +35,9 @@ export function ScheduleDayPanel({ dayKey, lessons, deadlines, nearestKey, now, 
   const styles = useStyles();
   const { dict, locale, zone } = useI18n();
   const t = dict.schedule.calendar;
-  const weekday = formatDayKey(dayKey, 'weekday', locale) ?? '';
-  const date = formatDayKey(dayKey, 'dayMonth', locale) ?? dayKey;
   const relative = relativeDay(dayKey, now, zone, t);
-  const kicker = relative ?? weekday.charAt(0).toUpperCase() + weekday.slice(1);
+  const { kicker, title } = useScheduleDayNames(dayKey, relative);
   const empty = lessons.length === 0 && deadlines.length === 0;
-  // Under «Сегодня» / «Завтра» the weekday joins the date; the dictionary orders the two («Monday 21 December»).
-  const titleParts = relative ? t.dayWithWeekday.split(/(\{date\}|\{weekday\})/).filter(Boolean) : null;
-  const title = relative ? format(t.dayWithWeekday, { date, weekday }) : date;
 
   const announce = useEventAnnouncement();
   const shownKey = useRef(dayKey);
@@ -54,24 +50,7 @@ export function ScheduleDayPanel({ dayKey, lessons, deadlines, nearestKey, now, 
 
   return (
     <View testID="schedule-day-panel">
-      <View style={styles.head}>
-        <Text variant="caption" color="textMuted" testID="schedule-day-kicker">
-          {kicker}
-        </Text>
-        <Text variant="sectionTitle" accessibilityRole="header" accessibilityLabel={title} testID="schedule-day-title">
-          {titleParts
-            ? titleParts.map((part, index) =>
-                part === '{date}' ? (
-                  <Fragment key={index}>{date}</Fragment>
-                ) : (
-                  <Text key={index} variant="sectionTitle" color="textMuted">
-                    {part === '{weekday}' ? weekday : part}
-                  </Text>
-                ),
-              )
-            : date}
-        </Text>
-      </View>
+      <ScheduleDayHead dayKey={dayKey} relative={relative} testID="schedule-day" />
 
       {empty ? (
         <View style={styles.empty}>
@@ -113,7 +92,6 @@ export function ScheduleDayPanel({ dayKey, lessons, deadlines, nearestKey, now, 
 }
 
 const useStyles = makeStyles((t) => ({
-  head: { paddingHorizontal: t.space.card, paddingBottom: t.space.xs, gap: t.space.xxxs },
   empty: { paddingHorizontal: t.space.card, gap: t.space.md },
   jump: { alignSelf: 'flex-start' },
   caption: { paddingHorizontal: t.space.card, paddingTop: t.space.md },

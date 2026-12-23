@@ -404,7 +404,12 @@ describe("studentWork.uploadHomeworkPhotos", () => {
     assert.equal((await rejects(upload([photo("scan.png", 1000, "image/jpeg")]), "uploadUnsupportedType", 400)).message, "Тип файла не соответствует его расширению.");
     const pdf = await rejects(upload([photo("solution.pdf", 1000, "application/pdf")]), "uploadUnsupportedType", 400);
     assert.deepEqual([pdf.message, pdf.params], ["Файл «solution.pdf» не подходит. Прикрепи фото (JPG, PNG, HEIC, WEBP) или PDF.", { name: "solution.pdf" }]);
-    await rejects(upload([photo("ok.jpg"), photo("solution.docx", 1000, "")]), "uploadUnsupportedType", 400);
+    // Every file of a batch refused: the class of the first refusal, all the sentences, and no «the» file.
+    const several = await rejects(upload([photo("a\u0007b.jpg"), photo("solution.docx", 1000, "")]), "uploadBadName", 400);
+    assert.deepEqual(
+      [several.message, several.params],
+      ["Имя файла содержит недопустимые символы. Файл «solution.docx» не подходит. Прикрепи фото (JPG, PNG, HEIC, WEBP) или PDF.", undefined],
+    );
 
     mock.setLocale("en");
     assert.equal((await rejects(upload([photo("solution.pdf", 1000, "application/pdf")]), "uploadUnsupportedType", 400)).message, "“solution.pdf” isn’t supported. Attach a photo (JPG, PNG, HEIC, WEBP) or a PDF.");
@@ -413,6 +418,79 @@ describe("studentWork.uploadHomeworkPhotos", () => {
     // Nothing was stored by any of the refused calls.
     assert.equal(mock.store.homeworkPhotos.by("assignmentId", "hw_ilya_overdue").length, 0);
     assert.equal(mock.store.files.count((file) => file.localUri !== null), 0);
+  });
+
+  it("a file that does not fit is named and does not cancel the others (22.12.2026)", async () => {
+    const mock = await ilya();
+    const events = recordEvents(mock);
+    const progress: number[] = [];
+    const result = await mock.api.studentWork.uploadHomeworkPhotos(
+      "hw_ilya_overdue",
+      [photo("1.jpg"), photo("solution.docx", 1000, ""), photo("2.jpg")],
+      { onProgress: (percent) => progress.push(percent) },
+    );
+    assert.deepEqual(result.photos.map((entry) => entry.originalName), ["1.jpg", "2.jpg"]);
+    assert.equal(result.photosCount, 2);
+    assert.deepEqual(result.rejected, ["Файл «solution.docx» не подходит. Прикрепи фото (JPG, PNG, HEIC, WEBP) или PDF."]);
+    assert.deepEqual(progress, [50, 100]);
+    assert.equal(events.length, 1);
+    // All fitted: nothing to name.
+    assert.deepEqual((await mock.api.studentWork.uploadHomeworkPhotos("hw_ilya_overdue", [photo("3.jpg")])).rejected, []);
+  });
+
+  it("judges a photo by its content: a PNG under «.jpg» is a PNG, a text under «.jpg» is not a photo", async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+    const text = new TextEncoder().encode("это не фото");
+    const bytes: Record<string, Uint8Array> = { "file:///cache/Скриншот.jpg": png, "file:///cache/заметка.jpg": text };
+    const mock = await ilya({ readUploadBytes: async (uri) => bytes[uri] ?? null });
+    const real = (name: string) => photo(name, bytes[`file:///cache/${name}`]?.byteLength ?? 0);
+
+    const result = await mock.api.studentWork.uploadHomeworkPhotos("hw_ilya_overdue", [real("Скриншот.jpg"), real("заметка.jpg")]);
+    assert.deepEqual(result.photos.map((entry) => [entry.originalName, entry.mimeType]), [["Скриншот.png", "image/png"]]);
+    assert.deepEqual(result.rejected, ["Не удалось открыть «заметка.jpg» — файл повреждён или это не фото. Сохрани его как JPG и прикрепи снова."]);
+
+    const refused = await rejects(mock.api.studentWork.uploadHomeworkPhotos("hw_ilya_overdue", [real("заметка.jpg")]), "uploadRejected", 400);
+    assert.deepEqual(refused.params, { name: "заметка.jpg" });
+  });
+
+  it("the same bytes sent again within 10 minutes are one photo: only the answer had been lost", async () => {
+    const jpeg = (last: number) => new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, last]);
+    const bytes: Record<string, Uint8Array> = { "file:///cache/a.jpg": jpeg(1), "file:///cache/a (1).jpg": jpeg(1), "file:///cache/b.jpg": jpeg(2) };
+    const mock = await ilya({ readUploadBytes: async (uri) => bytes[uri] ?? null });
+    const send = (...names: string[]) => mock.api.studentWork.uploadHomeworkPhotos("hw_ilya_overdue", names.map((name) => photo(name, 11)));
+
+    const first = await send("a.jpg");
+    assert.equal(first.photosCount, 1);
+    const events = recordEvents(mock);
+    assert.deepEqual(await send("a (1).jpg"), { photos: [], photosCount: 1, rejected: [] });
+    assert.deepEqual(events, [], "nothing has changed");
+    // Together with a new photo only the new one is attached.
+    const second = await send("a.jpg", "b.jpg");
+    assert.deepEqual([second.photos.map((entry) => entry.originalName), second.photosCount], [["b.jpg"], 2]);
+
+    // Another homework does not know the photo; a deleted one may be sent again; ten minutes later it is a new photo.
+    assert.equal((await mock.api.studentWork.uploadHomeworkPhotos("hw_ilya_soon", [photo("a.jpg", 11)])).photos.length, 1);
+    await mock.api.studentWork.deleteHomeworkPhoto("hw_ilya_overdue", first.photos[0]!.id);
+    assert.equal((await send("a.jpg")).photos.length, 1);
+    mock.clock.advance(10 * MINUTE_MS + 1);
+    assert.equal((await send("a.jpg")).photos.length, 1);
+
+    // Content that cannot be read is never taken for a repeat.
+    const blind = await ilya();
+    await blind.api.studentWork.uploadHomeworkPhotos("hw_ilya_overdue", [photo("a.jpg")]);
+    assert.equal((await blind.api.studentWork.uploadHomeworkPhotos("hw_ilya_overdue", [photo("a.jpg")])).photosCount, 2);
+  });
+
+  it("more files than may ever be attached are refused before a single one is looked at", async () => {
+    let read = 0;
+    const mock = await ilya({
+      readUploadBytes: async () => {
+        read += 1;
+        return null;
+      },
+    });
+    await rejects(mock.api.studentWork.uploadHomeworkPhotos("hw_missing", [...photos(10), photo("solution.docx", 20 * MIB, "")]), "photoLimit", 400);
+    assert.equal(read, 0);
   });
 
   it("accepts the boundary values: 255 characters of name and exactly 15 MiB in total", async () => {
@@ -582,7 +660,8 @@ describe("studentWork.startHomeworkCheck", () => {
         checkedAt: doneAt,
         results: [
           { number: "118", homeworkNumberId: "num_118", verdict: "CORRECT", recognizedAnswer: "совпадает с эталоном", comment: "Верно." },
-          { number: "120", homeworkNumberId: "num_120", verdict: "INCORRECT", recognizedAnswer: "x = 3", comment: "Ошибка вычислительного характера — пересчитай выкладки внимательнее." },
+          // The recognised «x = 3» is the reference answer itself (right answer, wrong working): the student does not see it.
+          { number: "120", homeworkNumberId: "num_120", verdict: "INCORRECT", recognizedAnswer: null, comment: "Ошибка вычислительного характера — пересчитай выкладки внимательнее." },
           { number: "124", homeworkNumberId: "num_124", verdict: "UNCERTAIN", recognizedAnswer: null, comment: "Не удалось уверенно разобрать решение по фото. Покажи его учителю — он проверит вручную." },
         ],
       },
@@ -617,6 +696,7 @@ describe("studentWork.startHomeworkCheck", () => {
     // Diagnostics are stored for the teacher and the planner only.
     const stored = mock.ctx.q.checkResults(checkId).find((row) => row.homeworkNumberId === "num_120");
     assert.deepEqual([stored?.errorKind, stored?.confidence, typeof stored?.errorNote], ["ARITHMETIC", 0.88, "string"]);
+    assert.equal(stored?.recognizedAnswer, "x = 3");
     assert.deepEqual([mock.store.homeworkChecks.get(checkId)?.activeSlot, mock.store.homeworkChecks.get(checkId)?.modelUsed], [null, "mock"]);
 
     assert.deepEqual(events, [{ kind: "student-progress-changed", studentId: "usr_ilya", topicId: "top_linear" }]);
@@ -1062,5 +1142,42 @@ describe("studentWork.getLatestHomeworkCheck", () => {
     assert.equal(error.retryAfterSeconds, 15);
     mock.clock.advance(15_000);
     assert.equal((await mock.api.studentWork.getLatestHomeworkCheck("hw_ilya_open")).check, null);
+  });
+});
+
+describe("studentWork: what the student reads of a check (23.12.2026)", () => {
+  it("never gets a reference answer out of the model's comment; the teacher keeps the original", async () => {
+    const mock = createTestMock();
+    await mock.signIn("dasha@example.com");
+    const { assignment } = await mock.api.studentWork.getHomework("hw_dasha_first");
+    assert.deepEqual(
+      assignment.latestCheck?.results.map(({ number, verdict, recognizedAnswer, comment }) => ({ number, verdict, recognizedAnswer, comment })),
+      [{ number: "113", verdict: "INCORRECT", recognizedAnswer: null, comment: "В решении есть ошибка. Проверь ход решения ещё раз или спроси учителя." }],
+    );
+    const poll = await mock.api.studentWork.getLatestHomeworkCheck("hw_dasha_first");
+    assert.deepEqual(poll.check?.results, assignment.latestCheck?.results);
+    assertNoPrivateFields(poll);
+    const stored = mock.ctx.q.checkResults(assignment.latestCheck!.id)[0];
+    assert.match(stored?.comment ?? "", /правильный ответ — 8/);
+  });
+
+  it("an inscription for the AI in one number hides the texts of the whole check, the verdicts stay", async () => {
+    const mock = await ilya();
+    const { assignment } = await mock.api.studentWork.getHomework("hw_ilya_uncertain");
+    const results = assignment.latestCheck?.results ?? [];
+    assert.ok(results.length > 1);
+    const uncertain = "Не удалось уверенно разобрать решение по фото. Покажи его учителю — он проверит вручную.";
+    for (const result of results) {
+      assert.equal(result.recognizedAnswer, null, result.number);
+      assert.equal(result.comment, result.verdict === "UNCERTAIN" ? uncertain : null, result.number);
+    }
+    assertNoPrivateFields(assignment.latestCheck);
+  });
+
+  it("a formula of the model reaches the student as it was written", async () => {
+    const mock = await ilya();
+    const { assignment } = await mock.api.studentWork.getHomework("hw_ilya_overdue");
+    const result = assignment.latestCheck?.results.find((entry) => entry.number === "118");
+    assert.match(result?.recognizedAnswer ?? "", /^\$x = \\dfrac\{12\}\{5\}\$$/);
   });
 });

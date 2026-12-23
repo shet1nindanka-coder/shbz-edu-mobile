@@ -1,5 +1,6 @@
 // Mock member `calls` after the 21.12.2026 sync (docs/spec/93-sync-teacher-students.md §2.12, §3.4 rules 9–11;
-// 94 R4, R12): the day of a call (`calledAt`) with its three refusals, the order of a backdated call, the journal
+// 94 R4, R12) and that of 23.12.2026 (95-sync-teacher-students §2.1, §3.5 rules 1–2): portions, the student of a link, the
+// fresh row of a saved call; the day of a call (`calledAt`) with its three refusals, the order of a backdated call, the journal
 // row without the comment, the author line for every reader and the developer's own «★» scope.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
@@ -293,5 +294,92 @@ describe("getParentCallsOverview — scope and author for both staff roles (94 R
     const olga = await mock.api.calls.getParentCallsOverview();
     assert.equal(olga.scope, "all");
     assert.equal(olga.scopeCounts.favorites, 0);
+  });
+});
+
+describe("getParentCallsOverview — portions (95 §2.1)", () => {
+  /** 35 students nobody has ever called, added 70 … 36 days ago: all more urgent than most of the fixtures. */
+  async function crowded(): Promise<TestMock> {
+    const mock = await asTeacher();
+    const sample = mock.store.users.get(USER.timur)!;
+    for (let index = 0; index < 35; index += 1) {
+      const at = iso(T0 - (70 - index) * DAY_MS);
+      mock.store.users.insert({ ...sample, id: `usr_x${index}`, name: `Новичок ${String(index).padStart(2, "0")}`, email: `x${index}`, createdAt: at, updatedAt: at });
+    }
+    return mock;
+  }
+
+  it("answers the most urgent 30 of the whole selection, the counts over all of it and the next portion", async () => {
+    const mock = await crowded();
+    const total = mock.ctx.q.allStudents().length;
+    const first = await mock.api.calls.getParentCallsOverview({ scope: "all" });
+    assert.equal(first.students.length, 30);
+    assert.equal(first.counts.total, total);
+    assert.equal(first.nextShow, 60);
+    const all = await mock.api.calls.getParentCallsOverview({ scope: "all", show: first.nextShow! });
+    assert.equal(all.students.length, total);
+    assert.equal(all.nextShow, null);
+    // The portion is the head of the full order, and the counts do not depend on it.
+    assert.deepEqual(first.students.map((row) => row.studentId), all.students.slice(0, 30).map((row) => row.studentId));
+    assert.deepEqual(first.counts, all.counts);
+    assert.equal(all.counts.overdue, all.students.filter((row) => row.reminder.state === "overdue").length);
+    assert.equal(all.counts.due, all.students.filter((row) => row.reminder.state === "due").length);
+    // overdue → due → ok, the longest without a call first.
+    const order = { overdue: 0, due: 1, ok: 2 } as const;
+    for (const [index, row] of all.students.entries()) {
+      const next = all.students[index + 1];
+      if (!next) break;
+      const byState = order[row.reminder.state] - order[next.reminder.state];
+      assert.ok(byState < 0 || (byState === 0 && row.reminder.daysSinceAnchor >= next.reminder.daysSinceAnchor), `${row.studentName} → ${next.studentName}`);
+    }
+  });
+
+  it("reads rubbish in `show` as the default and stops at 300", async () => {
+    const mock = await crowded();
+    for (const show of [0, -5, Number.NaN]) assert.equal((await mock.api.calls.getParentCallsOverview({ scope: "all", show })).students.length, 30, String(show));
+    assert.equal((await mock.api.calls.getParentCallsOverview({ scope: "all", show: 10_000 })).nextShow, null);
+  });
+
+  it("adds the student of a link once, last, when he is not urgent enough", async () => {
+    const mock = await crowded();
+    // Тимур was created today: the last of everybody.
+    const linked = await mock.api.calls.getParentCallsOverview({ studentId: USER.timur });
+    assert.equal(linked.scope, "all", "a link without a chosen tab opens «Все ученики»");
+    assert.equal(linked.students.length, 31);
+    assert.equal(linked.students.at(-1)?.studentId, USER.timur);
+    // One of the urgent ones is where he stands anyway.
+    const urgent = await mock.api.calls.getParentCallsOverview({ studentId: "usr_x0" });
+    assert.equal(urgent.students.length, 30);
+    assert.equal(urgent.students[0]?.studentId, "usr_x0");
+    // An id of nobody changes nothing.
+    assert.equal((await mock.api.calls.getParentCallsOverview({ studentId: "usr_nobody" })).students.length, 30);
+    // A chosen tab wins over the link.
+    const chosen = await mock.api.calls.getParentCallsOverview({ scope: "favorites", studentId: "usr_x0" });
+    assert.equal(chosen.scope, "favorites");
+    assert.equal(chosen.students.some((row) => row.studentId === "usr_x0"), false);
+  });
+
+  it("answers a saved call with the fresh row, although the portion no longer holds the student", async () => {
+    const mock = await crowded();
+    const { call, student } = await mock.api.calls.recordParentCall({ studentId: "usr_x0", outcome: "REACHED", comment: "Поговорили." });
+    assert.equal(student?.studentId, "usr_x0");
+    assert.equal(student?.studentLogin, "x0");
+    assert.equal(student?.reminder.state, "ok");
+    assert.equal(student?.totalCalls, 1);
+    assert.deepEqual(student?.history, [call]);
+    const after = await mock.api.calls.getParentCallsOverview({ scope: "all" });
+    assert.equal(after.students.some((row) => row.studentId === "usr_x0"), false);
+  });
+
+  it("sends the login with every row: full namesakes are told apart by it", async () => {
+    const mock = await asTeacher();
+    const { students } = await mock.api.calls.getParentCallsOverview({ q: "лебедев" });
+    assert.deepEqual(
+      students.map((row) => [row.studentName, row.studentLogin]).sort(),
+      [
+        ["Егор Лебедев", "egor@example.com"],
+        ["Егор Лебедев", "lebedev.egor2@example.com"],
+      ],
+    );
   });
 });

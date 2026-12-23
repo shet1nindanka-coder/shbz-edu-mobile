@@ -389,3 +389,23 @@ export function parseTopicImportText(raw: string, locale: Locale = DEFAULT_LOCAL
 
   return parseTopicImport(json.value, locale);
 }
+
+/** Формула с опечаткой в файле: номер и поле, по которым её ищут в задачнике. */
+export type ImportBrokenFormula = { number: string; field: "condition" | "answer"; formula: string };
+
+/**
+ * Формулы файла, которые не читаются, — до записи в базу: предпросмотр показывает только первые пять
+ * номеров из трёхсот, и опечатка в шестом находилась уже у ученика.
+ *
+ * [MOBILE] The finder is an argument (`findBrokenFormulas` of `src/components/math/latex-formulas.ts`): it needs
+ * KaTeX, and the domain imports no package (96 R18). The mock passes `ctx.brokenFormulas`.
+ */
+export function findImportBrokenFormulas(
+  numbers: readonly ImportNumber[],
+  findBroken: (value: string) => string[]
+): ImportBrokenFormula[] {
+  return numbers.flatMap(({ number, conditionLatex, answerLatex }) => [
+    ...findBroken(conditionLatex).map((formula) => ({ number, field: "condition" as const, formula })),
+    ...findBroken(answerLatex ?? "").map((formula) => ({ number, field: "answer" as const, formula }))
+  ]);
+}

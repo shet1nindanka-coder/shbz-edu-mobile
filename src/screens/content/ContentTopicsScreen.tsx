@@ -4,7 +4,7 @@ import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { TopicListItem } from '@/api/types';
-import { LoadFailure, loadFailureOf } from '@/components/load-failure';
+import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import { tabsForRole, useAppNavigation, useRefetchOnFocus, useStillHere } from '@/navigation';
 import { useCurrentUser } from '@/providers';
@@ -57,6 +57,7 @@ export function ContentTopicsScreen() {
   const topics = useQuery({ queryKey: qk('content', 'listTopics'), queryFn: () => api.content.listTopics() });
   const list = topics.data;
   const failure = loadFailureOf(topics);
+  const refreshFailure = refreshFailureOf(topics);
   // Realtime `topic-content-changed` comes first; a list that stayed mounted under another screen also asks
   // again when it is returned to (00 §2.3).
   useRefetchOnFocus([topics]);
@@ -98,7 +99,7 @@ export function ContentTopicsScreen() {
             <Notice tone={notice.tone} text={notice.text} onDismiss={() => setNotice(null)} dismissLabel={m.common.actions.close} testID="topics-notice" />
           ) : null}
           {/* Cached topics stay on screen when a refresh fails (offline): say so instead of replacing them. */}
-          {topics.isError ? <Notice tone="error" text={errorText(topics.error, m.common.errors.generic)} testID="topics-refresh-error" /> : null}
+          {refreshFailure ? <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="topics-refresh-error" /> : null}
 
           {list.length === 0 ? (
             <EmptyState title={t.empty} testID="topics-empty" />

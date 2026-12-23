@@ -38,7 +38,7 @@ export function useLessonHeaderActions({
   const styles = useStyles();
   const { tablet } = useTheme();
   const { large } = useTextScale();
-  const callButton = useLessonCallButton(call, size);
+  const callButton = useLessonCallButton(call, { size, beside: board !== null && !large });
 
   if (tablet) {
     if (!board && !callButton && !trailing) return null;

@@ -1,25 +1,20 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { View } from 'react-native';
 
 import { errorText, hasErrorCode, qk, useApi } from '@/api';
-import type { AttachedPhoto, GetHomeworkResponse, PhotoUpload } from '@/api/types';
+import type { AttachedPhoto, GetHomeworkResponse } from '@/api/types';
 import { PhotoGrid, PhotoSourceSheet, photoPlaceLabel, type PhotoGridItem } from '@/components/files';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
-import { LESSON_SUBMISSION_MAX_TOTAL_BYTES } from '@/domain/lesson-live';
-import { format, useI18n } from '@/i18n';
+import { format, plural, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { makeStyles } from '@/theme';
-import { Dialog, Notice, ProgressBar, Text, useEventAnnouncement } from '@/ui';
+import { Dialog, Notice, ProgressBar, Text, TextButton } from '@/ui';
 
-import { applyDeletedPhoto, applyUploadedPhotos, freePhotoSlots } from './logic';
+import { applyDeletedPhoto, freePhotoSlots } from './logic';
 import { mergeLocalWrite } from './merge-local-write';
+import { usePhotoBatch } from './use-photo-batch';
 import { PickProblemNotice, usePhotoSource } from './use-photo-source';
-
-/** How long the "photos added" confirmation stays (the site's `SUCCESS_HOLD_MS`). */
-const SUCCESS_HOLD_MS = 900;
-
-type PendingPhoto = { key: string; uri: string; name: string };
 
 export type HomeworkPhotosBlockProps = {
   assignmentId: string;
@@ -32,72 +27,29 @@ export type HomeworkPhotosBlockProps = {
 };
 
 /**
- * «Фото решений» — the photo batch of a homework (docs/spec/03-student-homework-lesson.md §1 H2.a, H4):
- * a grid of thumbnails with an "add" tile (camera first, then the gallery), the counter «3/10», the real
- * upload percentage, and a confirmation before a photo is deleted. No instructions under the grid. All photos of one upload are stored or none.
+ * «Фото решений» — the photo batch of a homework (docs/spec/03-student-homework-lesson.md §1 H2.a, H4;
+ * 95-sync-student §2.2, S1): a grid of thumbnails with an "add" tile (camera first, then the gallery), the counter
+ * «3/10», the real upload percentage, and a confirmation before a photo is deleted. No instructions under the grid.
+ *
+ * A photo that was not sent stays in the grid with a red edge and its own ✕ (no question: nothing on the server is
+ * deleted), and ONE notice says how many, why, and offers «Повторить». It cannot be dismissed while such photos are
+ * there, or the only way to send them would go with it.
  */
 export function HomeworkPhotosBlock({ assignmentId, photos, maxPhotos, onGone }: HomeworkPhotosBlockProps) {
   const styles = useStyles();
   const api = useApi();
   const queryClient = useQueryClient();
   const navigation = useAppNavigation();
-  const { dict, m } = useI18n();
+  const { dict, m, locale } = useI18n();
   const t = dict.student.photos;
   const confirm = dict.topics.widgets.confirm;
   const detailKey = qk('studentWork', 'getHomework', assignmentId);
 
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState<PendingPhoto[]>([]);
-  const [progress, setProgress] = useState<number | null>(null);
-  const [added, setAdded] = useState(false);
   const [deleting, setDeleting] = useState<AttachedPhoto | null>(null);
   // Upload and delete share one per-user bucket (60 / 60 s).
   const limit = useRetryWait();
-  // «Фото добавлено» is spoken only on this screen; an upload that ends while another tab is in front is
-  // spoken when the student comes back.
-  const announce = useEventAnnouncement();
-
-  const addedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (addedTimer.current) clearTimeout(addedTimer.current);
-    },
-    [],
-  );
-
-  const afterListChange = () => void queryClient.invalidateQueries({ queryKey: qk('studentWork', 'listHomeworks') });
-
-  const upload = useMutation({
-    mutationFn: (files: PhotoUpload[]) =>
-      api.studentWork.uploadHomeworkPhotos(assignmentId, files, { onProgress: (percent) => setProgress(percent) }),
-    onMutate: (files) => {
-      setError(null);
-      setAdded(false);
-      setProgress(0);
-      setPending(files.map((file, index) => ({ key: `pending-${index}-${file.uri}`, uri: file.uri, name: file.name })));
-    },
-    onSuccess: (result) => {
-      mergeLocalWrite<GetHomeworkResponse>(queryClient, detailKey, (detail) =>
-        applyUploadedPhotos(detail, result.photos, result.photosCount),
-      );
-      afterListChange();
-      setAdded(true);
-      announce(m.studentWork.photos.added);
-      if (addedTimer.current) clearTimeout(addedTimer.current);
-      addedTimer.current = setTimeout(() => setAdded(false), SUCCESS_HOLD_MS);
-    },
-    onError: (failure) => {
-      if (hasErrorCode(failure, 'homeworkNotFound')) return onGone();
-      setError(errorText(failure, t.uploadFailed));
-      limit.note(failure);
-      // The batch on the server is not what the screen shows (limit reached elsewhere, a racing request).
-      if (hasErrorCode(failure, 'photoLimit', 'concurrentChange')) void queryClient.invalidateQueries({ queryKey: detailKey });
-    },
-    onSettled: () => {
-      setPending([]);
-      setProgress(null);
-    },
-  });
+  const batch = usePhotoBatch({ assignmentId, limit, onGone });
 
   const remove = useMutation({
     mutationFn: (photo: AttachedPhoto) => api.studentWork.deleteHomeworkPhoto(assignmentId, photo.id),
@@ -106,7 +58,7 @@ export function HomeworkPhotosBlock({ assignmentId, photos, maxPhotos, onGone }:
       mergeLocalWrite<GetHomeworkResponse>(queryClient, detailKey, (detail) =>
         applyDeletedPhoto(detail, photo.id, result.photosCount),
       );
-      afterListChange();
+      void queryClient.invalidateQueries({ queryKey: qk('studentWork', 'listHomeworks') });
     },
     onError: (failure) => {
       setError(errorText(failure, t.deleteFailed));
@@ -118,28 +70,29 @@ export function HomeworkPhotosBlock({ assignmentId, photos, maxPhotos, onGone }:
     onSettled: () => setDeleting(null),
   });
 
-  const uploading = upload.isPending;
-  const free = freePhotoSlots(maxPhotos, photos.length);
-  const atLimit = free === 0;
-  const { mutate: startUpload } = upload;
-  const tooLarge = dict.student.lessonView.photosTooLarge;
-  const onPicked = useCallback(
-    (files: PhotoUpload[]) => {
-      // One batch may not exceed 15 MB together, checked before sending like the site (91 §2.3).
-      const total = files.reduce((sum, file) => sum + file.size, 0);
-      if (total > LESSON_SUBMISSION_MAX_TOTAL_BYTES) {
-        setError(format(tooLarge, { size: Math.ceil(total / (1024 * 1024)), max: LESSON_SUBMISSION_MAX_TOTAL_BYTES / (1024 * 1024) }));
-        return;
-      }
-      startUpload(files);
-    },
-    [startUpload, tooLarge],
-  );
-  const source = usePhotoSource(free, onPicked);
+  const { uploading, progress, added } = batch;
+  const unsent = batch.photos.filter((photo) => photo.status === 'failed');
+  // Photos on their way and photos that were not sent take places too: sent again, they must still fit.
+  const free = freePhotoSlots(maxPhotos, photos.length, batch.photos.length);
+  const atLimit = photos.length >= maxPhotos;
+  const source = usePhotoSource(free, (files) => {
+    setError(null);
+    batch.add(files);
+  });
+  // Files that can never be sent are named in the same notice: «Повторить» will not bring them.
+  const leftOut = source.problem?.tone === 'warning' ? source.problem.text : null;
+  const unsentReason = [batch.failure ?? t.uploadFailed, ...batch.rejected, leftOut].filter(Boolean).join(' ');
 
   const items: PhotoGridItem[] = [
     ...photos.map((photo) => ({ key: photo.id, fileId: photo.fileId, name: photo.originalName })),
-    ...pending.map((photo) => ({ key: photo.key, fileId: photo.key, name: photo.name, localUri: photo.uri, uploading: true })),
+    ...batch.photos.map(({ key, file, status }) => ({
+      key,
+      fileId: key,
+      name: file.name,
+      localUri: file.uri,
+      uploading: status === 'sending',
+      failed: status === 'failed',
+    })),
   ];
 
   const openPhoto = (index: number) => {
@@ -180,7 +133,34 @@ export function HomeworkPhotosBlock({ assignmentId, photos, maxPhotos, onGone }:
       {error ? (
         <Notice tone="error" text={error} onDismiss={() => setError(null)} dismissLabel={m.common.actions.close} testID="homework-photos-error" />
       ) : null}
-      {source.problem ? (
+      {unsent.length > 0 ? (
+        <Notice
+          tone="error"
+          title={plural(locale, unsent.length, t.notSentForms)}
+          text={unsentReason}
+          // Spoken once by the batch itself, when a request fails.
+          announcement={null}
+          action={
+            <TextButton
+              label={t.retryUpload}
+              tone="danger"
+              disabled={uploading || limit.waiting}
+              onPress={batch.retry}
+              testID="homework-photos-retry"
+            />
+          }
+          testID="homework-photos-unsent"
+        />
+      ) : batch.rejected.length > 0 ? (
+        <Notice
+          tone="warning"
+          text={batch.rejected.join(' ')}
+          onDismiss={batch.dismissRejected}
+          dismissLabel={m.common.actions.close}
+          testID="homework-photos-rejected"
+        />
+      ) : null}
+      {source.problem && !(unsent.length > 0 && leftOut) ? (
         <PickProblemNotice problem={source.problem} onDismiss={source.clearProblem} testID="homework-photos-pick-problem" />
       ) : null}
 
@@ -188,6 +168,7 @@ export function HomeworkPhotosBlock({ assignmentId, photos, maxPhotos, onGone }:
         photos={items}
         onOpen={openPhoto}
         onRemove={(item) => {
+          if (item.failed) return batch.removeFailed(item.key);
           const photo = photos.find((candidate) => candidate.id === item.key);
           if (photo) setDeleting(photo);
         }}
@@ -197,7 +178,7 @@ export function HomeworkPhotosBlock({ assignmentId, photos, maxPhotos, onGone }:
         addLabel={
           uploading ? t.uploading : source.preparing ? m.common.photos.preparing : added ? m.studentWork.photos.added : undefined
         }
-        addDisabled={atLimit || limit.waiting}
+        addDisabled={free === 0 || limit.waiting}
         addBusy={uploading || source.preparing}
         testID="homework-photos-grid"
       />

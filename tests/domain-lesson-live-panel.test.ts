@@ -4,11 +4,15 @@
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import test from "node:test";
 import assert from "node:assert/strict";
+import { format } from "@/lib/i18n/format";
 import { plannerEn, plannerRu } from "@/lib/i18n/dictionaries/planner";
 import {
   countLessonMarks,
   describePlannedStart,
   formatLessonEnd,
+  formatMinutesSpan,
+  lessonClockElapsed,
+  lessonClockLeft,
   lessonEndsAt,
   lessonLiveClock
 } from "@/domain/lesson-live-panel";
@@ -85,6 +89,43 @@ test("lessonLiveClock: время вышло — шкала полная, до �
   assert.equal(lessonLiveClock(START, 0, START).ended, true);
 });
 
+test("formatMinutesSpan: до 100 минут — минутами, дальше — часами; дробное и отрицательное не ломают", () => {
+  assert.equal(formatMinutesSpan(0, ru), "0\u00a0мин");
+  assert.equal(formatMinutesSpan(14, ru), "14\u00a0мин");
+  assert.equal(formatMinutesSpan(99, ru), "99\u00a0мин");
+  assert.equal(formatMinutesSpan(100, ru), "1\u00a0ч\u00a040\u00a0мин");
+  assert.equal(formatMinutesSpan(120, ru), "2\u00a0ч");
+  assert.equal(formatMinutesSpan(702, ru), "11\u00a0ч\u00a042\u00a0мин");
+  assert.equal(formatMinutesSpan(13.6, ru), "14\u00a0мин");
+  assert.equal(formatMinutesSpan(-5, ru), "0\u00a0мин");
+  assert.equal(formatMinutesSpan(702, en), "11\u00a0h\u00a042\u00a0min");
+  assert.equal(formatMinutesSpan(45, en), "45\u00a0min");
+});
+
+test("lessonClockLeft: обычный урок — «осталось 67 из 90 мин», длинный — каждая величина со своими единицами", () => {
+  const short = lessonClockLeft({ left: 67, total: 90 }, ru);
+  assert.equal(short.template, ru.clockLeftMinutes);
+  assert.equal(format(short.template, { left: short.left, total: short.total }), "осталось 67 из 90\u00a0мин");
+
+  // Как на снимке владельца: урок на 16 часов, прошло 703 минуты.
+  const long = lessonClockLeft({ left: 257, total: 960 }, ru);
+  assert.equal(long.template, ru.clockLeft);
+  assert.equal(format(long.template, { left: long.left, total: long.total }), "осталось 4\u00a0ч\u00a017\u00a0мин из 16\u00a0ч");
+
+  // Двухчасовой урок под конец: осталось мало, но единицы пишутся у обеих величин — иначе «8 из 2 ч».
+  const tail = lessonClockLeft({ left: 8, total: 120 }, ru);
+  assert.equal(format(tail.template, { left: tail.left, total: tail.total }), "осталось 8\u00a0мин из 2\u00a0ч");
+
+  const english = lessonClockLeft({ left: 67, total: 90 }, en);
+  assert.equal(format(english.template, { left: english.left, total: english.total }), "67 of 90\u00a0min left");
+});
+
+test("lessonClockElapsed: подсказка полосы — теми же единицами, что «осталось» рядом", () => {
+  assert.equal(lessonClockElapsed({ elapsed: 23, total: 90 }, ru), "прошло 23 из 90\u00a0мин");
+  assert.equal(lessonClockElapsed({ elapsed: 716, total: 960 }, ru), "прошло 11\u00a0ч\u00a056\u00a0мин из 16\u00a0ч");
+  assert.equal(lessonClockElapsed({ elapsed: 23, total: 90 }, en), "23 of 90\u00a0min passed");
+});
+
 test("describePlannedStart: сегодня — время и отсчёт", () => {
   // 07:13 по Москве, сейчас 04:17.
   const startsAt = at("2026-11-13T04:13:00Z");
@@ -150,9 +191,9 @@ test("countLessonMarks: отмеченные номера всех ученик�
       { items: [mark("SKIPPED"), mark(null, "DONE")] },
       { items: [] }
     ]),
-    { marked: 3, checking: 0, total: 5 }
+    { marked: 3, checking: 0, unchecked: 0, total: 5 }
   );
-  assert.deepEqual(countLessonMarks([]), { marked: 0, checking: 0, total: 0 });
+  assert.deepEqual(countLessonMarks([]), { marked: 0, checking: 0, unchecked: 0, total: 0 });
 });
 
 test("countLessonMarks: без итога на проверке — отдельно (итог поставит проверка); отмеченное важнее проверки", () => {
@@ -161,6 +202,17 @@ test("countLessonMarks: без итога на проверке — отдель
       { items: [mark(null, "PENDING"), mark(null, "CHECKING"), mark("SOLVED", "CHECKING")] },
       { items: [mark(null, "FAILED"), mark(null, "DONE"), mark(null)] }
     ]),
-    { marked: 1, checking: 2, total: 6 }
+    { marked: 1, checking: 2, unchecked: 0, total: 6 }
   );
+});
+
+test("countLessonMarks: сданное без проверки ИИ — отдельно: завершение занятия его не закрывает", () => {
+  const unchecked = { result: null, submission: { status: "DONE", checkSkipped: true } };
+
+  assert.deepEqual(countLessonMarks([{ items: [unchecked, { ...unchecked, result: "SOLVED" }, mark(null, "DONE"), mark(null)] }]), {
+    marked: 1,
+    checking: 0,
+    unchecked: 1,
+    total: 4
+  });
 });

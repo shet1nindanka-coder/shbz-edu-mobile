@@ -3,9 +3,22 @@ import { planErrorText } from '@/domain/plan-error';
 import { format, useI18n } from '@/i18n';
 import { accessibilityLabelOf } from '@/ui';
 
-import type { CaptionText } from '../lessons/use-participant-caption';
 import type { PlanState } from '../shared/plan-state';
 import { isIssued, setMinutes } from './drafts-logic';
+
+export type CaptionText = {
+  /** The whole state in words: what a screen reader hears on the student's row. */
+  text: string;
+  /** Drawn in the status red: the teacher has to do something about it. */
+  attention: boolean;
+  /**
+   * The caption under the name in the row — only a state the teacher should notice (docs/design/
+   * glass-over-paper.md §1a "A row is its title"); `null` for a set that is simply ready.
+   */
+  row: string | null;
+  /** The state line of the student's sheet / panel: a fact nothing else in it shows; `null` otherwise. */
+  detail: string | null;
+};
 
 /**
  * Words of a student's state on the homework-draft board. The row draws only «Ошибка» (red) — a spinner,

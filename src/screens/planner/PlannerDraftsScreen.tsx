@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 
 import { errorText, qk, useApi } from '@/api';
 import type { HomeworkPlanListItem } from '@/api/types';
-import { LoadFailure, isWaitingForNetwork } from '@/components/load-failure';
+import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { PlannerSegments, ShellAppBar, screenTitle } from '@/screens/shell';
@@ -19,7 +19,7 @@ import { sortDrafts } from './drafts/drafts-logic';
 /**
  * `planner.drafts` (docs/spec/05-teacher-lessons-plans.md §1.5): the second segment of the teacher's
  * «занятия» section — every AI homework draft as a row, newest first. There is deliberately no "create"
- * entry here: a draft is started from a lesson board, a group or a student (90-addendum-2 N1). A phone
+ * entry here: a draft is started from a lesson board or a student (90-addendum-2 N1). A phone
  * opens the draft's board on a tap; a tablet shows the tapped draft in the panel next to the list.
  */
 export function PlannerDraftsScreen() {
@@ -38,6 +38,7 @@ export function PlannerDraftsScreen() {
   // while another tab or a board was open is re-read on the way back (00 §2.3 "refetch on focus").
   useRefetchOnFocus([drafts]);
   const data = drafts.data;
+  const stale = refreshFailureOf(drafts);
   const plans = useMemo(() => (data ? sortDrafts(data) : []), [data]);
 
   const { refreshing, refresh } = usePullRefresh([drafts]);
@@ -64,7 +65,7 @@ export function PlannerDraftsScreen() {
       refreshing={refreshing}
     >
       {/* Cached drafts stay on screen when a refresh fails (offline): say so instead of replacing them. */}
-      {drafts.isError && data ? <Notice tone="error" text={errorText(drafts.error, m.common.errors.generic)} testID="drafts-refresh-error" /> : null}
+      {stale && data ? <Notice tone="error" text={errorText(stale.error, m.common.errors.generic)} testID="drafts-refresh-error" /> : null}
 
       {!data ? (
         drafts.isError || isWaitingForNetwork(drafts) ? (

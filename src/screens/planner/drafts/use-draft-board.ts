@@ -32,6 +32,9 @@ export type DraftNotice = { tone: 'success' | 'error'; text: string };
 /** What one participant is busy with (its controls are disabled meanwhile). */
 export type DraftParticipantBusy = 'items' | 'regenerate' | 'issue';
 
+/** Every number the board shows in a student's set (`known` of a set edit). */
+const shownIds = (participant: HomeworkPlanParticipant): string[] => participant.items.map((item) => item.homeworkNumberId);
+
 /**
  * Data and actions of the homework-draft board (docs/spec/05-teacher-lessons-plans.md §1.7, §3.6, §3.7,
  * §3.15, §3.16, §5.2): the board query, the generation poll (every 2 s while a plan is being built) and
@@ -160,7 +163,9 @@ export function useDraftBoard(planId: string) {
   // ───────────────────────────── set editing ─────────────────────────────
 
   const saveSet = useMutation({
-    mutationFn: (input: { participantId: string; ids: string[] }) => api.planner.saveLessonItems(planId, input.participantId, input.ids, []),
+    // `known` — every number this board showed: what another leader has added meanwhile is kept, not wiped.
+    mutationFn: (input: { participantId: string; ids: string[]; known: string[] }) =>
+      api.planner.saveLessonItems(planId, input.participantId, input.ids, [], input.known),
     onMutate: (input) => {
       setNotice(null);
       setBusyFor(input.participantId, 'items');
@@ -170,7 +175,8 @@ export function useDraftBoard(planId: string) {
     },
     onError: (error) => {
       itemsWait.note(error);
-      // `numbersRequired`, `participantNotFound`, `homeworkAlreadyIssued`, `blockedNumbers`, `saveFailed`.
+      // `numbersRequired`, `tooManyMain` (40 numbers in a set), `participantNotFound`, `homeworkAlreadyIssued`,
+      // `blockedNumbers`, `saveFailed`.
       fail(error, t.saveItemsFailed);
     },
     onSettled: (_result, _error, input) => setBusyFor(input.participantId, null),
@@ -179,12 +185,14 @@ export function useDraftBoard(planId: string) {
 
   // No undo toast on this board: a removed number is one tap away in "add a problem".
   const removeItem = useCallback(
-    (participant: HomeworkPlanParticipant, item: HomeworkPlanItem) => mutateSet({ participantId: participant.id, ids: idsWithout(participant.items, item.id) }),
+    (participant: HomeworkPlanParticipant, item: HomeworkPlanItem) =>
+      mutateSet({ participantId: participant.id, ids: idsWithout(participant.items, item.id), known: shownIds(participant) }),
     [mutateSet],
   );
 
   const addNumber = useCallback(
-    (participant: HomeworkPlanParticipant, homeworkNumberId: string) => mutateSet({ participantId: participant.id, ids: idsWith(participant.items, homeworkNumberId) }),
+    (participant: HomeworkPlanParticipant, homeworkNumberId: string) =>
+      mutateSet({ participantId: participant.id, ids: idsWith(participant.items, homeworkNumberId), known: shownIds(participant) }),
     [mutateSet],
   );
 

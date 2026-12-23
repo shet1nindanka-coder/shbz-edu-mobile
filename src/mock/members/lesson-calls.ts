@@ -1,37 +1,39 @@
 /**
  * Mock member `lessonCalls` — the lesson video call (docs/spec/95-sync-lesson-call.md §3.2, §3.5; 96 R6). Not `calls` —
- * those are the parent calls (`members/calls.ts`).
- *
- * SYNC-TODO(lesson-call): the four methods over `ctx.lessonCalls` (`rules/lesson-call.ts`, wired by 96 WP-4): access and
- * windows, passes, moderation, the failure journal. Until then they answer `501 notImplemented`.
+ * those are the parent calls (`members/calls.ts`). Session and limit here; access, windows, seats, moderation and the
+ * room itself are `ctx.lessonCalls` (`rules/lesson-call.ts`).
  */
 import type { LessonCallsApi } from "@/api/client";
 
 import type { MockContext } from "../context";
 
 export function createLessonCalls(ctx: MockContext): LessonCallsApi {
-  const { auth, errors } = ctx;
+  const { auth, limits, lessonCalls } = ctx;
 
   return {
-    async getCall(_lessonId, opts) {
-      auth.requireUser();
+    async getCall(lessonId, opts) {
+      const user = auth.requireUser();
       ctx.throwIfAborted(opts?.signal);
-      throw errors.notImplemented("lessonCalls.getCall");
+      limits.enforce("api:lesson-call-state");
+      return lessonCalls.page(user, lessonId);
     },
 
-    async issueCallToken() {
-      auth.requireUser();
-      throw errors.notImplemented("lessonCalls.issueCallToken");
+    async issueCallToken(lessonId, { device, takeover = false }) {
+      const user = auth.requireUser();
+      limits.enforce("api:lesson-call-token");
+      return lessonCalls.issuePass(user, lessonId, { device, takeover: takeover === true });
     },
 
-    async moderateCall() {
-      auth.requireUser();
-      throw errors.notImplemented("lessonCalls.moderateCall");
+    async moderateCall(lessonId, { userId, action }) {
+      const user = auth.requireUser();
+      limits.enforce("api:lesson-call-moderate");
+      lessonCalls.moderate(user, lessonId, { userId, action });
     },
 
-    async reportCallFailure() {
-      auth.requireUser();
-      throw errors.notImplemented("lessonCalls.reportCallFailure");
+    async reportCallFailure(lessonId, input) {
+      const user = auth.requireUser();
+      limits.enforce("api:lesson-call-report");
+      lessonCalls.report(user, lessonId, input);
     },
   };
 }

@@ -1,16 +1,24 @@
+import { useState } from 'react';
 import { AccessibilityInfo, Platform, View } from 'react-native';
 
-import type { ReasoningEffort } from '@/api/types';
+import type { DeveloperPanelData, ReasoningEffort } from '@/api/types';
 import { REASONING_EFFORTS } from '@/api/types';
+import { LESSON_CALLS_MODES, type LessonCallsMode } from '@/domain/lesson-call';
 import { format, useI18n } from '@/i18n';
 import { Hint, useHintsEnabled } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
-import { Card, IconButton, Panel, Panels, Select, Switch, Text, TextField, useAnnounce } from '@/ui';
+import { Card, IconButton, ListRow, Panel, Panels, Select, Switch, Text, TextField, useAnnounce } from '@/ui';
 
+import { CallTeachersSheet } from './call-teachers-sheet';
 import {
   SETTINGS_GROUPS,
   canStep,
+  isFieldShown,
+  pickedCallTeachers,
   stepNumberInput,
+  type CallTeachersFieldSpec,
+  type CallsModeFieldSpec,
+  type EffortFieldSpec,
   type NumberFieldSpec,
   type SettingFieldSpec,
   type SettingsGroup,
@@ -19,11 +27,20 @@ import {
 } from './settings-form';
 import type { SettingsFormState } from './use-settings-form';
 
-/** How the seven groups of the form (the site's order) share the two tablet panels. */
+/** How the nine groups of the form (the site's order) share the two tablet panels. */
 const TABLET_COLUMNS: readonly (readonly SettingsGroup['key'][])[] = [
-  ['general', 'homeworkCheck', 'files', 'login'],
-  ['lessonPlan', 'classwork', 'homeworkPlan'],
+  ['general', 'checks', 'homeworkCheck', 'files', 'login'],
+  ['lessonPlan', 'classwork', 'homeworkPlan', 'calls'],
 ];
+
+export type SettingsTabProps = {
+  form: SettingsFormState;
+  /** For «У выбранных учителей». */
+  teachers: DeveloperPanelData['teachers'];
+  /** The backend has a video server; without one no lesson gets a call, whatever the setting says. */
+  callsConfigured: boolean;
+};
+type FieldContext = Pick<SettingsTabProps, 'form' | 'teachers'>;
 
 /**
  * Settings tab (07 §1.9, §4.5; layout: docs/design/glass-over-paper.md §7, §1a, mockup D-panel): the
@@ -33,7 +50,7 @@ const TABLET_COLUMNS: readonly (readonly SettingsGroup['key'][])[] = [
  * sub-labels are explanations: they are `<Hint>`s, and a range is said when it is broken — as the red
  * line under the name. The save controls are in `settings-save.tsx`.
  */
-export function SettingsTab({ form }: { form: SettingsFormState }) {
+export function SettingsTab({ form, teachers, callsConfigured }: SettingsTabProps) {
   const styles = useStyles();
   const theme = useTheme();
 
@@ -43,7 +60,7 @@ export function SettingsTab({ form }: { form: SettingsFormState }) {
         {TABLET_COLUMNS.map((keys) => (
           <Panel key={keys.join('|')} contentStyle={styles.column}>
             {SETTINGS_GROUPS.filter((group) => keys.includes(group.key)).map((group) => (
-              <SettingsGroupBlock key={group.key} group={group} form={form} />
+              <SettingsGroupBlock key={group.key} group={group} form={form} teachers={teachers} callsConfigured={callsConfigured} />
             ))}
           </Panel>
         ))}
@@ -55,21 +72,21 @@ export function SettingsTab({ form }: { form: SettingsFormState }) {
     <View style={styles.root} testID="panel-settings">
       {SETTINGS_GROUPS.map((group) => (
         <Card key={group.key}>
-          <SettingsGroupBlock group={group} form={form} />
+          <SettingsGroupBlock group={group} form={form} teachers={teachers} callsConfigured={callsConfigured} />
         </Card>
       ))}
     </View>
   );
 }
 
-function SettingsGroupBlock({ group, form }: { group: SettingsGroup; form: SettingsFormState }) {
+function SettingsGroupBlock({ group, form, teachers, callsConfigured }: SettingsTabProps & { group: SettingsGroup }) {
   const styles = useStyles();
   const { dict } = useI18n();
   const t = dict.planner.devPanel.settings;
   // The first field of four groups is the switch of the whole group: it goes into the title row.
   const first = group.fields[0];
   const master = first?.kind === 'bool' ? first : null;
-  const fields = master ? group.fields.slice(1) : group.fields;
+  const fields = (master ? group.fields.slice(1) : group.fields).filter((field) => isFieldShown(field, form.draft));
   return (
     <View testID={`settings-group-${group.key}`}>
       <View style={styles.groupHead}>
@@ -88,9 +105,14 @@ function SettingsGroupBlock({ group, form }: { group: SettingsGroup; form: Setti
         ) : null}
       </View>
       {master ? <SwitchHint field={master} value={form.draft[master.key]} /> : null}
-      {fields.map((field) => (
-        <View key={field.key} style={[styles.field, styles.divider]}>
-          <SettingField field={field} form={form} />
+      {group.key === 'calls' && !callsConfigured ? (
+        <Text variant="small" color="textMuted" style={styles.groupHint} testID="settings-calls-not-configured">
+          {t.callsNotConfigured}
+        </Text>
+      ) : null}
+      {fields.map((field, index) => (
+        <View key={field.key} style={[styles.field, styles.divider, index === fields.length - 1 ? styles.lastField : null]}>
+          <SettingField field={field} form={form} teachers={teachers} />
         </View>
       ))}
     </View>
@@ -113,14 +135,18 @@ function SwitchHint({ field, value }: { field: SwitchFieldSpec; value: boolean }
   );
 }
 
-function SettingField({ field, form }: { field: SettingFieldSpec; form: SettingsFormState }) {
+function SettingField({ field, form, teachers }: FieldContext & { field: SettingFieldSpec }) {
   switch (field.kind) {
     case 'bool':
       return <SwitchSetting field={field} form={form} />;
     case 'text':
       return <TextSetting field={field} form={form} />;
     case 'effort':
-      return <EffortSetting form={form} />;
+      return <EffortSetting field={field} form={form} />;
+    case 'callsMode':
+      return <CallsModeSetting field={field} form={form} />;
+    case 'callTeachers':
+      return <CallTeachersSetting field={field} form={form} teachers={teachers} />;
     default:
       return <NumberSetting field={field} form={form} />;
   }
@@ -163,22 +189,83 @@ function TextSetting({ field, form }: { field: TextFieldSpec; form: SettingsForm
   );
 }
 
-function EffortSetting({ form }: { form: SettingsFormState }) {
+/** One picker for the two efforts: of the selection and of the solution checks. */
+function EffortSetting({ field, form }: { field: EffortFieldSpec; form: SettingsFormState }) {
   const { dict, m } = useI18n();
   const t = dict.planner.devPanel;
   const hints = useHintsEnabled();
   return (
     <Select<ReasoningEffort>
-      label={t.settings.effort}
-      helper={hints ? t.settings.effortHint : undefined}
+      label={t.settings[field.label]}
+      helper={hints ? t.settings[field.hint] : undefined}
       options={REASONING_EFFORTS.map((value) => ({ value, label: t.effort[value] }))}
-      value={form.draft.aiReasoningEffort}
-      onChange={(value) => form.set('aiReasoningEffort', value)}
+      value={form.draft[field.key]}
+      onChange={(value) => form.set(field.key, value)}
       placeholder={dict.topics.widgets.selectPlaceholder}
       closeLabel={m.common.actions.close}
       disabled={form.pending}
-      testID="setting-aiReasoningEffort"
+      testID={`setting-${field.key}`}
     />
+  );
+}
+
+/** Which lessons have a video call: nobody's, those of the picked teachers, everybody's. */
+function CallsModeSetting({ field, form }: { field: CallsModeFieldSpec; form: SettingsFormState }) {
+  const { dict, m } = useI18n();
+  const t = dict.planner.devPanel.settings;
+  const hints = useHintsEnabled();
+  return (
+    <Select<LessonCallsMode>
+      label={t[field.label]}
+      helper={hints ? t[field.hint] : undefined}
+      options={LESSON_CALLS_MODES.map((value) => ({ value, label: t.callsModes[value] }))}
+      value={form.draft[field.key]}
+      onChange={(value) => form.set(field.key, value)}
+      placeholder={dict.topics.widgets.selectPlaceholder}
+      closeLabel={m.common.actions.close}
+      disabled={form.pending}
+      testID={`setting-${field.key}`}
+    />
+  );
+}
+
+/** «Учителя · 2»: how many are picked; the row opens the list. The picked ones survive a look at another mode. */
+function CallTeachersSetting({ field, form, teachers }: FieldContext & { field: CallTeachersFieldSpec }) {
+  const styles = useStyles();
+  const { dict } = useI18n();
+  const t = dict.planner.devPanel.settings;
+  const [open, setOpen] = useState(false);
+  if (teachers.length === 0) {
+    return (
+      <Text variant="small" color="textMuted" testID={`setting-${field.key}-empty`}>
+        {t.callsNoTeachers}
+      </Text>
+    );
+  }
+  const count = pickedCallTeachers(form.draft[field.key], teachers).length;
+  return (
+    <>
+      <ListRow
+        inset={0}
+        title={t[field.label]}
+        meta={String(count)}
+        chevron
+        divider={false}
+        disabled={form.pending}
+        onPress={() => setOpen(true)}
+        accessibilityLabel={`${t[field.label]}, ${count}`}
+        accessibilityHint={t[field.hint]}
+        style={styles.pickerRow}
+        testID={`setting-${field.key}`}
+      />
+      <CallTeachersSheet
+        visible={open}
+        teachers={teachers}
+        value={form.draft[field.key]}
+        onChange={(value) => form.set(field.key, value)}
+        onClose={() => setOpen(false)}
+      />
+    </>
   );
 }
 
@@ -285,7 +372,11 @@ const useStyles = makeStyles((t) => ({
   groupSwitch: { alignSelf: 'center' },
   groupHint: { paddingBottom: t.space.sm },
   field: { paddingVertical: t.space.md },
+  // The card's own padding ends the group.
+  lastField: { paddingBottom: 0 },
   divider: { borderTopWidth: t.borders.hairline, borderTopColor: t.colors.rowBorder },
+  // The field's own padding spaces it from its neighbours: the row is a control among controls, not a row of a list.
+  pickerRow: { minHeight: t.sizes.minTouch, paddingVertical: 0 },
   row: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   rowTexts: { flex: 1, minWidth: 0, gap: t.space.xxxs },
   // The value and its two 36 steppers; a value is at most six digits («100000», «0.65»).

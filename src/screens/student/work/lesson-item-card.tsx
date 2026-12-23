@@ -2,14 +2,14 @@ import type { ReactNode } from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
 
 import type { LessonItemDto, LessonItemResult, SolutionVerdict } from '@/api/types';
-import { MathContent } from '@/components/math';
+import { MathContent, MathInlineText } from '@/components/math';
 import { checkErrorText } from '@/domain/solution-check-error-text';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
-import { Button, Card, Icon, Notice, ProgressBar, Spinner, Text } from '@/ui';
+import { Button, Card, Icon, Notice, ProgressBar, Spinner, Text, TextButton } from '@/ui';
 
-import { isCheckRunning, lessonItemChip } from './logic';
+import { isCheckRunning, lessonItemChip, lessonRemark } from './logic';
 import { PickProblemNotice, type PickProblem } from './use-photo-source';
 
 /** Only «перерешай» asks for attention; every other outcome is a plain caption (the tile carries the colour). */
@@ -29,6 +29,8 @@ export type LessonItemCardProps = {
   submitDisabled: boolean;
   submitError: string | null;
   onDismissSubmitError: () => void;
+  /** «Повторить»: sends the shots of the failed hand-in again; left out when a repeat cannot help. */
+  onResend?: () => void;
   /** The camera / gallery could not give a photo for this item. */
   pickProblem: PickProblem | null;
   onDismissPickProblem: () => void;
@@ -57,6 +59,7 @@ export function LessonItemCard({
   submitDisabled,
   submitError,
   onDismissSubmitError,
+  onResend,
   pickProblem,
   onDismissPickProblem,
   preparing,
@@ -75,7 +78,7 @@ export function LessonItemCard({
 
   const outcome = chip?.kind === 'result' ? t.results[chip.result] : chip?.kind === 'verdict' ? t.verdicts[chip.verdict] : null;
   const attention = chip?.kind === 'result' ? RESULT_ATTENTION[chip.result] : chip?.kind === 'verdict' ? VERDICT_ATTENTION[chip.verdict] : false;
-  const remark = submission && submission.status === 'DONE' ? submission.comment : null;
+  const remark = lessonRemark(item);
 
   return (
     <Card style={[styles.card, style]} testID={`lesson-item-${item.number}`}>
@@ -110,9 +113,10 @@ export function LessonItemCard({
       {remark ? (
         <View style={styles.remark}>
           {attention ? <Icon name="close" size={16} color="redText" /> : null}
-          <Text variant="small" color={attention ? 'redText' : 'label'} style={styles.remarkText} testID={`lesson-comment-${item.number}`}>
-            {remark}
-          </Text>
+          <View style={styles.remarkText}>
+            {/* The AI may write formulas into its comment. */}
+            <MathInlineText value={remark} variant="small" color={attention ? 'redText' : 'label'} testID={`lesson-comment-${item.number}`} />
+          </View>
         </View>
       ) : null}
 
@@ -127,6 +131,17 @@ export function LessonItemCard({
         <Notice
           tone="error"
           text={submitError}
+          action={
+            onResend ? (
+              <TextButton
+                label={dict.student.photos.retryUpload}
+                tone="danger"
+                disabled={submitDisabled}
+                onPress={onResend}
+                testID={`lesson-resend-${item.number}`}
+              />
+            ) : undefined
+          }
           onDismiss={onDismissSubmitError}
           dismissLabel={m.common.actions.close}
           testID={`lesson-submit-error-${item.number}`}

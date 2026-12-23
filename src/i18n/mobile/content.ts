@@ -48,9 +48,6 @@ const ru = {
     progress: "{percent}%"
   },
   topic: {
-    // Accessible name of the «⋯» button of a topic (the editor and «Удалить тему» are behind it).
-    actions: "Действия с темой",
-    openEdit: "Открыть редактирование темы",
     // The caption of an empty file slot (the site's sentence «Файл пока не загружен.» is spoken).
     noFile: "Нет файла"
   },
@@ -121,8 +118,6 @@ const en: typeof ru = {
     progress: "{percent}%"
   },
   topic: {
-    actions: "Topic actions",
-    openEdit: "Edit: open the topic editor",
     noFile: "No file"
   },
   number: {

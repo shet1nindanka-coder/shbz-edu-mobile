@@ -68,8 +68,8 @@ describe('calls tab: the same parent-call notification opened again (#343)', () 
     const app = await visit({ as: ANNA, url: '/teacher/calls?studentId=usr_maria', expectPath: null });
     await app.advance(200);
     expect(hasTestId(app, 'call-row-highlight-usr_maria')).toBe(true);
-    // Away before the flash ends.
-    await go(app, '/teacher/students');
+    // Away before the flash ends — to another tab: «Ученики» of the same section would replace the page.
+    await go(app, '/teacher/schedule');
     await app.advance(3000);
     expect(hasTestId(app, 'call-row-highlight-usr_maria')).toBe(false);
 

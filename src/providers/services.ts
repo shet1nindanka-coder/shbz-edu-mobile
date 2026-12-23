@@ -11,7 +11,9 @@ import type { AppServices } from '@/api/client';
 import { findBrokenFormulas } from '@/components/math/latex-formulas';
 import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n/locale';
 import { createMockApiClient, type MockApiClient } from '@/mock';
-import type { CreateCallEngine } from '@/services/call';
+import { renderBoardRegion } from '@/services/board-region';
+import { createCallDeviceStore, type CreateCallEngine } from '@/services/call';
+import { createDemoCallEngine } from '@/services/call/demo';
 import {
   clearFileCache,
   createMockFileService,
@@ -97,7 +99,11 @@ export function getAppRuntime(): AppRuntime {
     readUploadBytes: readLocalFileBytes,
     // The developer is warned about a formula KaTeX cannot read (import preview); the check needs KaTeX.
     findBrokenFormulas,
+    // «Сдать решение» of the whiteboard: the picture of the framed area (Skia off screen on a phone, a canvas on web).
+    renderBoardRegion,
   });
+
+  const callDevice = createCallDeviceStore(storage);
 
   const tokenSlot = createSessionTokenSlot((token) => mock.setSessionToken(token));
   // The generation in which a file lookup last answered "no session". The file service reports such a 401
@@ -134,11 +140,9 @@ export function getAppRuntime(): AppRuntime {
     sessionCache: createSessionCache(storage),
     setSessionToken: (token) => tokenSlot.set(token),
     sessionGeneration: tokenSlot.generation,
-    // SYNC-TODO(lesson-call): the demo engine over `mock.backend.lessonCalls` (95-sync-lesson-call §3.4.4). Until then
-    // nothing opens a call: the mock offers none, and the button and the page of the call are placeholders.
-    createCallEngine: () => {
-      throw new Error('The engine of the lesson call is not built yet.');
-    },
+    // The other participants are scripted by the mock; LiveKit takes this line together with the server.
+    createCallEngine: (lesson) =>
+      createDemoCallEngine(lesson, { api: getAppRuntime().api.lessonCalls, backend: mock.backend.lessonCalls, device: callDevice }),
     mock,
   };
   return runtime;

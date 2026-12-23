@@ -9,7 +9,7 @@ import { homeworkStatusLabel } from '@/domain/statuses';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { makeStyles, useTheme } from '@/theme';
-import { Card, CharCounter, Icon, Notice, PressableScale, Text, TextArea, TextButton } from '@/ui';
+import { Card, CharCounter, Icon, Notice, PressableScale, Text, TextArea, TextButton, useInsideSurface } from '@/ui';
 
 import { useNoteEditor } from '../study/use-note-editor';
 import { conditionInPdf } from './sync-model';
@@ -42,6 +42,8 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, highli
   const navigation = useAppNavigation();
   const { dict, m } = useI18n();
   const t = dict.student.numberCard;
+  // In a tablet panel this card is a soft panel itself: a statement on a second one would only be pushed off the edge.
+  const nested = useInsideSurface();
   const note = useNoteEditor(number.homeworkNumberId, number.note, t.noteSaveFailed);
   // The server's wait is the editor's own gate (a duration: a clock set back does not lengthen it), so
   // «Повторить» appears exactly when it can send.
@@ -110,7 +112,7 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, highli
 
       {number.conditionLatex?.trim() ? (
         // `MathContent` draws the soft panel of a statement itself.
-        <MathContent value={number.conditionLatex} testID={`number-condition-${number.number}`} />
+        <MathContent value={number.conditionLatex} variant={nested ? 'bare' : 'card'} testID={`number-condition-${number.number}`} />
       ) : tasksFile ? (
         <PressableScale
           accessibilityRole="link"

@@ -1,6 +1,6 @@
 import { View } from 'react-native';
 
-import type { ImportNumber, ImportPreview } from '@/api/types';
+import type { ImportBrokenFormula, ImportNumber, ImportPreview } from '@/api/types';
 import { MathContent } from '@/components/math';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
@@ -10,6 +10,9 @@ import { Button, Card, Icon, IconButton, Notice, PressableScale, Switch, Text, T
 
 import { ImportPromptButton } from './import-prompt-button';
 import type { ImportPanelState } from './use-import-panel';
+
+/** Then — «…и ещё N»: a hundred slips mean that the file is to be fixed, not the numbers one by one (the site). */
+const BROKEN_FORMULAS_SHOWN = 30;
 
 export type ImportPanelViewProps = {
   state: ImportPanelState;
@@ -200,6 +203,7 @@ function ImportPreviewBlock({ state, preview, secondary }: { state: ImportPanelS
       ) : null}
 
       {preview.issues.length > 0 ? <MessageList label={t.issues} lines={preview.issues} danger testID="import-issues" /> : null}
+      {preview.brokenFormulas.length > 0 ? <BrokenFormulasList formulas={preview.brokenFormulas} /> : null}
       {/* The site styles this list as a hint, which leaves a bare label when hints are off; the model's
           warnings are data of the file, so they stay visible. */}
       {preview.warnings.length > 0 ? <MessageList label={t.warnings} lines={preview.warnings} testID="import-warnings" /> : null}
@@ -243,6 +247,41 @@ function MessageList({ label, lines, danger = false, testID }: { label: string; 
           {`— ${line}`}
         </Text>
       ))}
+    </View>
+  );
+}
+
+/**
+ * Every formula of the file KaTeX cannot read, with its number and field (95-sync-developer C10): the preview shows
+ * five numbers of three hundred, and a slip in the sixth used to be found by a student. A warning: the import stays
+ * possible.
+ */
+function BrokenFormulasList({ formulas }: { formulas: readonly ImportBrokenFormula[] }) {
+  const styles = useStyles();
+  const { dict } = useI18n();
+  const t = dict.topics.importPanel;
+  const rest = formulas.length - BROKEN_FORMULAS_SHOWN;
+  return (
+    <View style={styles.messages} testID="import-broken-formulas">
+      <Text variant="smallStrong" color="redText">
+        {format(t.brokenFormulas, { n: formulas.length })}
+      </Text>
+      <Hint>
+        <Text variant="hint">{t.brokenFormulasHint}</Text>
+      </Hint>
+      {formulas.slice(0, BROKEN_FORMULAS_SHOWN).map(({ number, field, formula }, index) => (
+        <Text key={`${index}-${number}`} variant="small" color="redText">
+          {`${format(field === 'condition' ? t.brokenCondition : t.brokenAnswer, { number })} `}
+          <Text selectable color="redText" style={styles.mono}>
+            {formula}
+          </Text>
+        </Text>
+      ))}
+      {rest > 0 ? (
+        <Text variant="small" color="redText">
+          {format(t.brokenMore, { n: rest })}
+        </Text>
+      ) : null}
     </View>
   );
 }

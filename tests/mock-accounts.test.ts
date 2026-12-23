@@ -397,6 +397,10 @@ describe("accounts.createAccount", () => {
     await invalid({ password: "abcdefgh" }, "no digit");
     await invalid({ password: "iloveyou" }, "common, no digit");
     await invalid({ password: "password123" }, "common");
+    // Made from the name or the login of the account itself, or a common word with digits (95d8a4b).
+    await invalid({ name: "Мария Смирнова", login: "masha@example.com", password: "Smirnova-472" }, "from the surname");
+    await invalid({ name: "Мария Смирнова", login: "masha.s2009@example.com", password: "masha.s2009@example.com1" }, "from the login");
+    await invalid({ password: "Parol2026" }, "a common word");
     assert.equal(mock.store.users.size, users);
     assert.equal(mock.api.controls.listLimiters().some((bucket) => bucket.scope === "create-account"), false);
 
@@ -486,6 +490,21 @@ describe("accounts.resetTeacherPassword", () => {
 
     await api.resetTeacherPassword("usr_igor", `a1${"x".repeat(254)}`);
     assert.equal(mock.store.users.get("usr_igor")!.password.length, 256);
+  });
+
+  it("refuses a password made from the teacher's own name or login, once it is known whose it is (95d8a4b)", async () => {
+    const mock = await developer();
+    const api = mock.api.accounts;
+    const before = mock.store.users.get("usr_igor")!.password;
+    // «Игорь Соколов», teacher2@example.com.
+    for (const password of ["Sokolov-472", "соколов2026", "teacher2@example.com1"]) {
+      const error = await rejects(api.resetTeacherPassword("usr_igor", password), "invalidData", 400);
+      assert.equal(error.message, ru.students.accounts.notices.teacherPasswordInvalid, password);
+    }
+    assert.equal(mock.store.users.get("usr_igor")!.password, before);
+    // For another teacher the same password is not his name.
+    await api.resetTeacherPassword("usr_olga", "Sokolov-472");
+    assert.equal(mock.store.users.get("usr_olga")!.password, "Sokolov-472");
   });
 
   it("allows 20 valid requests per 10 minutes", async () => {

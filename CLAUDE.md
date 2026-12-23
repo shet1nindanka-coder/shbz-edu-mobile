@@ -106,8 +106,9 @@ src/components/     Shared composites and hooks used by several areas: math (Mat
                     FileViewer, PhotoGrid), retry-wait (useRetryWait, RetryWaitLine), load-failure (LoadFailure),
                     undo-toast, date-time, action-sheet, lessons (handout), progress-history, list-toolbar
                     (ListToolbar — the one search pattern: search + «что показано» sheet + chips; pure rules in
-                    `list-toolbar/logic`), month-calendar (MonthCalendar — the month of every «Расписание»; each
-                    area builds its own weeks), day-panel-reveal (a tap on a day scrolls its panel into view),
+                    `list-toolbar/logic`), list-page (a phone page that is one long list: its header scrolls away, its rows run
+                    under the dock), month-calendar (MonthCalendar — the month of every «Расписание»; each
+                    area builds its own weeks), schedule-day-head (the picked day under it), day-panel-reveal (a tap on a day scrolls its panel into view),
                     lesson-number-picker (the one number grid of the platform), number-select-card, stable-list
                     (useSeenRows / useStableGroups — rows do not jump), disclosure-row (every fold),
                     lesson-call-button (useLessonHeaderActions — «Доска» · «Видеозвонок» of a lesson's header),
@@ -267,7 +268,12 @@ Rules:
   the camera from the call and gives it back.
 - **Overlays** — a `Modal` is a separate native window: it renders `<OverlayCoverSlot />` (the biometric lock
   cover) and reads `useWindowInsets()`. `BottomSheet` and `FileViewerModal` already do; prefer them.
-- **Lists** — long lists use FlashList; screens respect safe areas via the `Screen` primitive.
+- **Lists** — long lists use FlashList; screens respect safe areas via the `Screen` primitive. Rows run **under** the glass
+  dock: a page that owns its list takes `useListPageStyle` (`@/components/list-page`), or it ends in a straight cut above it.
+- **React Compiler** — components are memoised by reference: never read a mutable field (a `Map`, an array, a getter) of an
+  engine or a store in a component. `useSyncExternalStore` returns an immutable snapshot and the screen draws the snapshot.
+- **Captions** — a figure, a time or a name must not be left alone on a line: `keepTimes`, `keepTogether`, `keepNames`
+  (`@/domain/keep-together`) hold the words that belong together.
 - **Accessibility** — touch targets ≥ 44 pt (the one exception: whiteboard tool buttons on a phone may be 36 pt
   wide, 94 R26, owner 22.12.2026), `accessibilityRole` / `accessibilityLabel` on controls.
 

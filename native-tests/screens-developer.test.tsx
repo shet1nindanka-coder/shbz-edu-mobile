@@ -68,7 +68,8 @@ describe('developer flows synced with the site', () => {
     // The search applies after the debounce; it stays inside the students' tab.
     expect(await fill(app, '#accounts-toolbar-search', 'Илья')).toBe(true);
     await wait(app, 2000, 'debounced search');
-    expect(byTestId(app, 'accounts-toolbar-found')).not.toBeNull();
+    // How many it has found stands on the button.
+    expect(String(byTestId(app, 'accounts-toolbar-open')?.props.accessibilityLabel)).toMatch(/, \d+$/);
     expect(byTestId(app, 'account-student-usr_ilya')).not.toBeNull();
     expect(byTestId(app, 'account-student-usr_maria')).toBeNull();
 
@@ -107,20 +108,59 @@ describe('developer flows synced with the site', () => {
     expect(byTestId(app, 'journal-export')).not.toBeNull();
   });
 
-  // SYNC-TODO(developer): the page is a placeholder until its third version is built (95-sync-developer §3.6.1); this
-  // case describes the second one and is rewritten with it.
-  it.skip('statistics: the section title switch in the header and the period switch on the right', async () => {
+  it('statistics: the section title switch in the header, the period button and the three blocks of this month', async () => {
     const app = await visit({ as: DEV, url: '/developer/panel/statistics' });
     expect(byTestId(app, 'section-title-switch')).not.toBeNull();
     expect(byTestId(app, 'section-segments')).toBeNull();
-    expect(byTestId(app, 'stats-period')).not.toBeNull();
     await wait(app, 3000, 'load the statistics');
-    expect(byTestId(app, 'stats-pulse')).not.toBeNull();
-    expect(byTestId(app, 'stats-teachers')).not.toBeNull();
-    const weekRange = visibleText(app);
-    expect(await tap(app, 'tab:30 дней')).toBe(true);
-    await wait(app, 3000, 'load the 30 days');
-    expect(byTestId(app, 'stats-pulse')).not.toBeNull();
-    expect(visibleText(app)).not.toBe(weekRange);
+    for (const block of ['stats-hours', 'stats-progress', 'stats-work', 'stats-footer']) expect(byTestId(app, block)).not.toBeNull();
+    const month = visibleText(app);
+    expect(month).toContain('Этот месяц');
+    // The hours of the seed: Анна leads, the developer's own lesson is a row, two lessons were not credited.
+    expect(byTestId(app, 'stats-hours-row-usr_anna')).not.toBeNull();
+    expect(byTestId(app, 'stats-hours-row-usr_dev')).not.toBeNull();
+    expect(byTestId(app, 'stats-not-credited')).not.toBeNull();
+
+    expect(await tap(app, '#stats-period')).toBe(true);
+    await wait(app, 500, 'open the period sheet');
+    expect(await tap(app, '#stats-period-prev-week')).toBe(true);
+    await wait(app, 3000, 'load the last week');
+    expect(app.path()).toBe('/developer/panel/statistics?period=prev-week');
+    expect(visibleText(app)).toContain('Прошлая неделя');
+    expect(visibleText(app)).not.toBe(month);
+  });
+
+  it('statistics: a topic opens its students over the page, «back» keeps the period; a student opens his way', async () => {
+    const app = await visit({ as: DEV, url: '/developer/panel/statistics?period=prev-week' });
+    await wait(app, 3000, 'load the statistics');
+    expect(await tap(app, '#stats-topic-top_quadratic')).toBe(true);
+    await wait(app, 3000, 'load the students of the topic');
+    expect(app.path()).toBe('/developer/panel/statistics/students?topic=top_quadratic');
+    expect(visibleText(app)).toContain('Квадратные функции');
+    expect(byTestId(app, 'stats-topic-figures')).not.toBeNull();
+
+    expect(await tap(app, '#stats-student-usr_sasha')).toBe(true);
+    await wait(app, 500, 'open the way of the student');
+    expect(byTestId(app, 'stats-journey-sheet')).not.toBeNull();
+    expect(byTestId(app, 'stats-step-top_quadratic')).not.toBeNull();
+    expect(await tap(app, '#stats-journey-card')).toBe(true);
+    await wait(app, 1000, 'student card');
+    expect(app.path()).toBe('/developer/students/usr_sasha');
+  });
+
+  it('statistics: the search finds a student whatever topic is open, and gives the topic back when it is cleared', async () => {
+    const app = await visit({ as: DEV, url: '/developer/panel/statistics/students?topic=top_quadratic' });
+    await wait(app, 3000, 'load the students of the topic');
+    expect(await fill(app, '#stats-students-search', 'вера')).toBe(true);
+    await wait(app, 3000, 'debounced search');
+    expect(byTestId(app, 'stats-topic-figures')).toBeNull();
+    expect(byTestId(app, 'stats-student-usr_vera')).not.toBeNull();
+    expect(await tap(app, '#stats-students-search-clear')).toBe(true);
+    await wait(app, 3000, 'the topic again');
+    expect(byTestId(app, 'stats-topic-figures')).not.toBeNull();
+    expect(await tap(app, '#stats-students-reset')).toBe(true);
+    await wait(app, 3000, 'the attention list');
+    expect(visibleText(app)).toContain('Требуют внимания');
+    expect(byTestId(app, 'stats-student-usr_kirill')).not.toBeNull();
   });
 });

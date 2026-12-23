@@ -3,6 +3,7 @@ import { View } from 'react-native';
 
 import { qk, useApi } from '@/api';
 import type { TeacherStudentRow } from '@/api/types';
+import { MoreButton } from '@/components/action-sheet';
 import { deadlineCaption } from '@/domain/deadline-caption';
 import { homeworkAssignmentLabelWithTopics } from '@/domain/homework-label';
 import { studentRowDetails } from '@/domain/student-row-details';
@@ -10,7 +11,7 @@ import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { useNowTick } from '@/services/clock';
 import { makeStyles, useTheme } from '@/theme';
-import { Avatar, Button, IconButton, ListRow, LoadingState, Text } from '@/ui';
+import { Avatar, Button, ListRow, LoadingState, Text } from '@/ui';
 
 import { shortWhen } from './short-when';
 
@@ -64,17 +65,13 @@ export function StudentSummary({ student, onActions }: StudentSummaryProps) {
             {student.name}
           </Text>
           {details ? (
-            <Text variant="small" color="textMuted" numberOfLines={2}>
+            // Never cut: the spaces inside a fact do not break, so the line wraps between the facts (95 §2.4).
+            <Text variant="small" color="textMuted">
               {details}
             </Text>
           ) : null}
         </View>
-        <IconButton
-          icon="more"
-          accessibilityLabel={format(m.teacher.students.actionsFor, { name: student.name })}
-          onPress={() => onActions(student)}
-          testID={`student-actions-${student.id}`}
-        />
+        <MoreButton name={student.name} onPress={() => onActions(student)} testID={`student-actions-${student.id}`} />
         <Button
           label={dict.planner.common.open}
           // The name starts with the visible word (voice control, WCAG 2.5.3) and says whose card.

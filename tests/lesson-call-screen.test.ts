@@ -1,0 +1,236 @@
+// What the screens of a lesson call show (docs/spec/95-sync-lesson-call.md §3.8.4, §3.9): the states of the page, names on
+// narrow tiles, the one message, the one card, the main button of the check.
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import {
+  balancedWidth,
+  callMessage,
+  callPageState,
+  callProblem,
+  callShape,
+  canModerate,
+  fitsLine,
+  joinButton,
+  mainTileOf,
+  qualityPlan,
+  shortNames,
+  shownAspect,
+  weakNow,
+} from "@/screens/lesson-call/logic";
+import type { CallSnapshot, CallTile, CallVideo } from "@/services/call";
+
+const video = (id: string, aspect = 3 / 4): CallVideo => ({ id, aspect, View: () => null });
+const tile = (userId: string, patch: Partial<CallTile> = {}): CallTile => ({
+  key: `${userId}:${patch.screen ? "screen" : "camera"}`,
+  userId,
+  name: userId,
+  role: "student",
+  self: false,
+  screen: false,
+  video: video(userId),
+  micOn: true,
+  speaking: false,
+  link: "good",
+  sentSize: 1080,
+  ...patch,
+});
+const ANNA = tile("anna", { role: "leader", name: "Анна Петрова" });
+const KIRILL = tile("kirill", { name: "Кирилл Зайцев" });
+const ME = tile("me", { self: true, name: "Артём Кузнецов" });
+const snapshot = (patch: Partial<CallSnapshot> = {}): CallSnapshot => ({
+  status: "connected",
+  ended: null,
+  problem: null,
+  cameraProblem: null,
+  micProblem: null,
+  permissionBlocked: false,
+  notice: null,
+  tiles: [ANNA, KIRILL, ME],
+  speakerId: null,
+  ownLink: "good",
+  micOn: true,
+  cameraOn: true,
+  cameraBusy: false,
+  facing: "user",
+  canFlip: true,
+  pinnedKey: null,
+  grid: false,
+  rotation: {},
+  can: { shareScreen: false, pickAudioRoute: false },
+  demo: true,
+  ...patch,
+});
+
+describe("the page of a call", () => {
+  const open = { enabled: true, phase: "open", blocked: false } as const;
+  const state = (patch: Partial<Parameters<typeof callPageState>[0]> = {}) => callPageState({ here: null, page: open, notFound: false, failed: false, rechecked: false, ...patch });
+
+  it("names every state of an unopened call", () => {
+    assert.equal(state({ page: undefined }), "loading");
+    assert.equal(state({ page: undefined, failed: true }), "failed");
+    assert.equal(state({ page: undefined, notFound: true }), "denied");
+    assert.equal(state({ page: { ...open, enabled: false } }), "disabled");
+    for (const phase of ["upcoming", "unscheduled", "closed"] as const) assert.equal(state({ page: { ...open, phase } }), phase);
+    assert.equal(state({ page: { ...open, blocked: true } }), "blocked");
+    assert.equal(state(), "ready");
+  });
+  it("a call that goes on here is shown whatever the last read says", () => {
+    for (const status of ["preview", "connecting", "connected", "reconnecting"] as const) {
+      assert.equal(state({ here: { status, ended: null }, page: { ...open, phase: "closed" } }), "call");
+    }
+    assert.equal(state({ here: { status: "ended", ended: "lost" } }), "call");
+    assert.equal(state({ here: { status: "ended", ended: "moved" }, rechecked: true }), "call");
+  });
+  it("after «удалён» the check comes back by itself, once the server lets the student in", () => {
+    const here = { status: "ended", ended: "removed" } as const;
+    assert.equal(state({ here }), "call");
+    assert.equal(state({ here, rechecked: true, page: { ...open, blocked: true } }), "call");
+    assert.equal(state({ here, rechecked: true, page: { ...open, phase: "closed" } }), "call");
+    assert.equal(state({ here, rechecked: true }), "reopen");
+  });
+  it("«завершён» stays until its card is closed", () => {
+    assert.equal(state({ here: { status: "ended", ended: "finished" }, rechecked: true }), "call");
+  });
+});
+
+describe("the shape of the picture", () => {
+  it("the check stays while its button is joining, then the stage", () => {
+    assert.equal(callShape(null, "preview"), "setup");
+    assert.equal(callShape("setup", "connecting"), "setup");
+    assert.equal(callShape("setup", "connected"), "stage");
+    assert.equal(callShape("stage", "reconnecting"), "stage");
+    assert.equal(callShape("stage", "ended"), "end");
+  });
+  it("coming back has no check: not on the first picture and not after an end, only after a failure", () => {
+    assert.equal(callShape(null, "preview", true), "stage");
+    assert.equal(callShape(null, "connecting", true), "stage");
+    assert.equal(callShape("end", "connecting"), "stage");
+    assert.equal(callShape("stage", "preview", true), "setup");
+  });
+});
+
+describe("names on narrow tiles", () => {
+  const names = (...list: string[]) => [...shortNames(list.map((name, index) => ({ userId: String(index), name }))).values()];
+  it("the first name, and as much of the surname as tells namesakes apart", () => {
+    assert.deepEqual(names("Полина Морозова", "Кирилл Зайцев"), ["Полина", "Кирилл"]);
+    assert.deepEqual(names("Полина Морозова", "Полина Гусева"), ["Полина М.", "Полина Г."]);
+    assert.deepEqual(names("Полина Морозова", "Полина Маркова"), ["Полина Морозова", "Полина Маркова"]);
+  });
+  it("full namesakes stay short, a name of one word is that word", () => {
+    assert.deepEqual(names("Егор Лебедев", "Егор Лебедев"), ["Егор", "Егор"]);
+    assert.deepEqual(names("Мария"), ["Мария"]);
+  });
+  it("a person with a camera and a screen is one person", () => {
+    const people = [{ userId: "anna", name: "Анна Петрова" }, { userId: "anna", name: "Анна Петрова" }];
+    assert.equal(shortNames(people).get("anna"), "Анна");
+  });
+});
+
+describe("the large tile", () => {
+  it("is the very tile of the snapshot, by the rules of the site", () => {
+    assert.equal(mainTileOf(snapshot(), null), ANNA);
+    assert.equal(mainTileOf(snapshot({ speakerId: "kirill" }), ANNA.key), KIRILL);
+    assert.equal(mainTileOf(snapshot({ pinnedKey: ME.key, speakerId: "kirill" }), null), ME);
+    assert.equal(mainTileOf(snapshot({ tiles: [ME] }), null), ME);
+  });
+  it("its shape is what the viewer sees: turned, and none without a camera", () => {
+    assert.equal(shownAspect(ANNA, 0), 3 / 4);
+    assert.equal(shownAspect(ANNA, 90), 4 / 3);
+    assert.equal(shownAspect(tile("x", { video: null }), 0), null);
+  });
+});
+
+describe("the quality of the tiles", () => {
+  const plan = (patch: Partial<Parameters<typeof qualityPlan>[0]> = {}) =>
+    Object.fromEntries(qualityPlan({ tiles: [ANNA, KIRILL, ME], mainKey: ANNA.key, pinnedKey: null, visible: true, showOthers: true, zoomed: false, mainWidth: 1100, tileWidth: 330, ...patch }));
+  it("a large one is asked for in full, the small ones are not, the own one is not asked for at all", () => {
+    assert.deepEqual(plan(), { [ANNA.key]: "high", [KIRILL.key]: "low" });
+  });
+  it("what is not on the screen is not asked for: a narrow window, a collapsed one, the background", () => {
+    assert.deepEqual(plan({ showOthers: false }), { [ANNA.key]: "high", [KIRILL.key]: "off" });
+    assert.deepEqual(plan({ visible: false }), { [ANNA.key]: "off", [KIRILL.key]: "off" });
+  });
+});
+
+describe("whose link is weak", () => {
+  it("one's own first, then of the large one, and nothing while the call is not connected", () => {
+    assert.equal(weakNow(snapshot({ ownLink: "poor" }), ANNA, "high", 1080), "own");
+    assert.equal(weakNow(snapshot(), { ...ANNA, link: "poor" }, "high", 1080), "remote");
+    assert.equal(weakNow(snapshot(), ANNA, "high", 360), "remote");
+    assert.equal(weakNow(snapshot(), ANNA, "high", 1080), null);
+    assert.equal(weakNow(snapshot({ status: "reconnecting", ownLink: "poor" }), ANNA, "high", 0), null);
+    assert.equal(weakNow(snapshot({ ownLink: "lost" }), null, "off", 0), "own");
+  });
+});
+
+describe("the one message", () => {
+  const message = (patch: Partial<Parameters<typeof callMessage>[0]> = {}) => callMessage({ snapshot: snapshot(), failed: false, link: undefined, frozen: false, weak: null, ...patch });
+  it("the most important one wins", () => {
+    const notice = { kind: "flipFailed" as const, at: 0 };
+    assert.deepEqual(message({ failed: true, link: null, snapshot: snapshot({ notice }) }), { kind: "failed" });
+    assert.deepEqual(message({ link: null, snapshot: snapshot({ notice }) }), { kind: "link", address: null });
+    assert.deepEqual(message({ snapshot: snapshot({ notice, status: "reconnecting" }) }), { kind: "notice", notice: "flipFailed" });
+    assert.deepEqual(message({ snapshot: snapshot({ status: "reconnecting" }), frozen: true }), { kind: "reconnecting" });
+    assert.deepEqual(message({ snapshot: snapshot({ tiles: [ME] }), weak: "own" }), { kind: "alone" });
+    assert.deepEqual(message({ frozen: true, weak: "remote" }), { kind: "frozen" });
+    assert.deepEqual(message({ weak: "own" }), { kind: "weakOwn" });
+    assert.equal(message(), null);
+  });
+  it("a long one is known before it is drawn", () => {
+    assert.ok(fitsLine("В звонке больше никого.", 230));
+    assert.ok(!fitsLine("Ведущий выключил микрофон. Включить его можно в любой момент.", 230));
+  });
+});
+
+describe("a message of several lines", () => {
+  it("is narrowed until its lines are alike, and left alone when it fits", () => {
+    const text = "Связь прервалась — подключаемся снова…";
+    assert.equal(balancedWidth(text, 400), undefined);
+    const width = balancedWidth(text, 260)!;
+    assert.ok(width < 200 && width * 2 > text.length * 7.6, String(width));
+    assert.ok(balancedWidth(text, 120)! <= 120);
+  });
+});
+
+describe("the one card", () => {
+  it("could not join, then a device, then the weak link", () => {
+    assert.deepEqual(callProblem(snapshot({ problem: { kind: "server" }, cameraProblem: "busy" }), true), { source: "join", kind: "server" });
+    assert.deepEqual(callProblem(snapshot({ problem: { kind: "refused", text: "Мест нет" } })), { source: "join", kind: "refused", text: "Мест нет" });
+    assert.deepEqual(callProblem(snapshot({ cameraProblem: "busy", micProblem: "missing" }), true), { source: "device", device: "camera", kind: "busy", action: "retryCamera" });
+    assert.deepEqual(callProblem(snapshot({ micProblem: "missing" })), { source: "device", device: "mic", kind: "missing", action: "retryMic" });
+    assert.deepEqual(callProblem(snapshot(), true), { source: "weak" });
+    assert.equal(callProblem(snapshot()), null);
+  });
+  it("a refusal of both is one card, and leads to the settings when the phone will not ask again", () => {
+    const denied = { cameraProblem: "denied", micProblem: "denied" } as const;
+    assert.deepEqual(callProblem(snapshot(denied)), { source: "device", device: "both", kind: "denied", action: "retryBoth" });
+    assert.equal((callProblem(snapshot({ ...denied, permissionBlocked: true })) as { action: string }).action, "settings");
+    assert.equal((callProblem(snapshot({ cameraProblem: "denied", permissionBlocked: true })) as { action: string }).action, "settings");
+  });
+  it("an unknown failure reads as a taken camera, a browser that cannot has no button", () => {
+    assert.deepEqual(callProblem(snapshot({ cameraProblem: "other" })), { source: "device", device: "camera", kind: "busy", action: "retryCamera" });
+    assert.equal((callProblem(snapshot({ cameraProblem: "unsupported" })) as { action: null }).action, null);
+  });
+});
+
+describe("the main button of the check", () => {
+  it("says what the press does now", () => {
+    assert.equal(joinButton(snapshot({ status: "preview" })), "join");
+    assert.equal(joinButton(snapshot({ status: "preview", cameraOn: false, cameraBusy: true })), "join");
+    assert.equal(joinButton(snapshot({ status: "preview", cameraOn: false })), "joinWithout");
+    assert.equal(joinButton(snapshot({ status: "connecting" })), "joining");
+    assert.equal(joinButton(snapshot({ status: "preview", problem: { kind: "elsewhere" } })), "moveHere");
+    assert.equal(joinButton(snapshot({ status: "preview", problem: { kind: "network" } })), "retry");
+    assert.equal(joinButton(snapshot({ status: "preview", problem: { kind: "refused", text: "" } })), "join");
+  });
+});
+
+describe("moderation", () => {
+  it("a leader acts on students only, a student on nobody", () => {
+    assert.equal(canModerate("leader", KIRILL), true);
+    assert.equal(canModerate("leader", ANNA), false);
+    assert.equal(canModerate("leader", ME), false);
+    assert.equal(canModerate("student", KIRILL), false);
+  });
+});

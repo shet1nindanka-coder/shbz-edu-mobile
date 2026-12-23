@@ -140,7 +140,7 @@ const asTablet = () => {
 
 describe('deleting a lesson from the list (#117)', () => {
   // A phone list has no row actions any more (the delete lives on the board); a tablet keeps the delete
-  // next to the list, in the panel of the selected lesson.
+  // next to the list, under the «⋯» of the selected lesson's panel.
   it('refreshes the schedule and the student card, like the board delete', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons', arrange: asTablet });
     const invalidate = jest.spyOn(app.queryClient, 'invalidateQueries');
@@ -149,7 +149,9 @@ describe('deleting a lesson from the list (#117)', () => {
     expect(row).toBeDefined();
     await app.rntl.fireEvent.press(row);
     await app.settle();
-    await tap(app, '#lesson-detail-delete');
+    await tap(app, '#lesson-detail-menu');
+    await app.settle();
+    await tap(app, '#lesson-detail-actions-delete');
     await app.settle();
     await tap(app, 'button:Да, удалить');
     await app.settle();

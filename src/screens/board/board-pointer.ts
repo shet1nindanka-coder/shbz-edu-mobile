@@ -1,10 +1,11 @@
-// The pointer logic of the lesson whiteboard (93-sync-whiteboard §3.8.4 / §3.8.7): a port of the site's
+// The pointer logic of the lesson whiteboard (93-sync-whiteboard §3.8.4 / §3.8.7, 95-sync-whiteboard A1.4, C3, C4): a port of the site's
 // `onPointerDown` / `onPointerMove` / `onPointerEnd` / `finishGesture` (`components/lesson-whiteboard.tsx`).
-// Pen, marker, eraser, laser, shapes, selection (marquee, move, corner scale), pan and pinch; a stylus
+// Pen, marker, eraser, laser, shapes, selection (marquee, move, corner scale), the frame of «Сдать», pan and pinch; a stylus
 // or a mouse always uses the tool, a finger only until a stylus was seen (`touchDraws`, palm rejection).
 // `use-board-gestures.ts` feeds it the touches of one RNGH manual gesture.
 import {
   WHITEBOARD_MAX_STROKE_POINTS,
+  WHITEBOARD_REGION_MIN,
   canEditWhiteboardItem,
   itemBounds,
   screenToWorld,
@@ -28,12 +29,12 @@ import {
   type ShapeKind,
 } from '@/domain/whiteboard-select';
 
-import type { BoardEngine, LiveDraft } from './board-engine';
+import { DEFAULT_TIMERS, type BoardEngine, type BoardTimers, type LiveDraft } from './board-engine';
 import { ERASER_RADIUS_PX, LIVE_MOVE_MAX_ITEMS, MOVE_SEND_INTERVAL_MS, boxContains, groupScaleFactor, sortByCreated, type ItemChange } from './board-logic';
 import type { BoardPresence } from './board-presence';
 import type { BoardViewStore } from './board-view';
 
-export type BoardTool = 'select' | 'hand' | 'pen' | 'highlighter' | 'eraser' | 'laser' | 'shape';
+export type BoardTool = 'select' | 'hand' | 'pen' | 'highlighter' | 'eraser' | 'laser' | 'shape' | 'submit';
 export type BoardPointerType = 'touch' | 'pen' | 'mouse';
 
 /** What the pointer logic reads from the screen at the moment of a touch. */
@@ -47,6 +48,8 @@ export type BoardPointerUi = {
   page: number;
   selectedIds: readonly string[];
   selectionBox: Box | null;
+  /** A framed part is being handed in: the frame on the sheet is the one that was sent, no new one is drawn. */
+  submitBusy: boolean;
 };
 
 export type BoardPointerHost = {
@@ -57,6 +60,8 @@ export type BoardPointerHost = {
   viewChanged: () => void;
   /** An item's real box (texts are measured on screen). */
   boundsOf: (item: WhiteboardItem) => Box;
+  /** The framed part of the board waits for «Сдать»; null — a new frame is being drawn. */
+  setSubmitArea: (area: { page: number; box: Box } | null) => void;
 };
 
 const NO_HOST: BoardPointerHost = {
@@ -64,6 +69,7 @@ const NO_HOST: BoardPointerHost = {
   stopFollowing: () => undefined,
   viewChanged: () => undefined,
   boundsOf: itemBounds,
+  setSubmitArea: () => undefined,
 };
 
 type Selection = Map<string, Pick<WhiteboardItem, 'kind' | 'data'>>;
@@ -77,8 +83,11 @@ type Gesture =
   | { kind: 'groupScale'; pointerId: number; anchorX: number; anchorY: number; width: number; height: number; before: Selection; moved: boolean; sentAt: number }
   | { kind: 'marquee'; pointerId: number; startX: number; startY: number; endX: number; endY: number; moved: boolean }
   | { kind: 'shape'; pointerId: number; shape: ShapeKind; startX: number; startY: number; points: number[] }
-  | { kind: 'laser'; pointerId: number };
+  | { kind: 'laser'; pointerId: number }
+  | { kind: 'submitArea'; pointerId: number; startX: number; startY: number; endX: number; endY: number; moved: boolean };
 
+/** A rectangle starts to be drawn once the finger has moved this far on screen. */
+const DRAG_START_PX = 3;
 /** Half of the corner handle's touch target (44 pt). */
 const HANDLE_REACH = 22;
 
@@ -88,6 +97,8 @@ export class BoardPointer {
   private penSeen = false;
   /** The laser touch number: every touch is its own trail. */
   private laserStroke = 0;
+  /** What the selection rectangle takes is counted at most once per frame. */
+  private hitsFrame: unknown = null;
 
   /** The screen's state at the last render (tool, colours, page, selection); the screen sets it after each one. */
   private ui: BoardPointerUi;
@@ -99,6 +110,7 @@ export class BoardPointer {
     private readonly presence: BoardPresence,
     private readonly viewStore: BoardViewStore,
     ui: BoardPointerUi,
+    private readonly timers: Pick<BoardTimers, 'requestFrame' | 'cancelFrame'> = DEFAULT_TIMERS,
   ) {
     this.ui = ui;
   }
@@ -178,6 +190,29 @@ export class BoardPointer {
     this.gesture = { kind: 'pinch', ids: [a[0], b[0]], startDistance, startMid, view: { ...this.view } };
   }
 
+  /** The ids the selection rectangle takes. */
+  private marqueeItems(gesture: Extract<Gesture, { kind: 'marquee' }>): string[] {
+    const page = this.ui.page;
+    const candidates = [...this.engine.items.values()].filter((item) => item.page === page && this.selectable(item));
+    return itemsInMarquee(candidates, normalizeBox(gesture.startX, gesture.startY, gesture.endX, gesture.endY), this.host.boundsOf);
+  }
+
+  /** Outlines what the rectangle touches while it is being drawn, at most once per frame. */
+  private queueHits(): void {
+    if (this.hitsFrame !== null) return;
+    this.hitsFrame = this.timers.requestFrame(() => {
+      this.hitsFrame = null;
+      if (this.gesture?.kind === 'marquee') this.engine.setMarqueeHits(this.marqueeItems(this.gesture));
+    });
+  }
+
+  private clearMarquee(): void {
+    if (this.hitsFrame !== null) this.timers.cancelFrame(this.hitsFrame);
+    this.hitsFrame = null;
+    this.engine.setMarquee(null);
+    this.engine.setMarqueeHits([]);
+  }
+
   /** Drops the running gesture without a result (a second finger, the palm). */
   private dropGesture(): void {
     const current = this.gesture;
@@ -191,7 +226,13 @@ export class BoardPointer {
       this.engine.setOwnStroke(null);
     } else if (current.kind === 'marquee') {
       this.gesture = null;
-      this.engine.setMarquee(null);
+      this.clearMarquee();
+    } else if (current.kind === 'submitArea') {
+      this.gesture = null;
+      this.engine.setSubmitFrame(null);
+    } else if (current.kind === 'laser') {
+      this.gesture = null;
+      this.presence.releaseLaser(this.ui.page);
     } else if (current.kind === 'erase' || current.kind === 'groupMove' || current.kind === 'groupScale') {
       this.finish(false);
     } else {
@@ -254,6 +295,14 @@ export class BoardPointer {
     }
     // SPEC-GAP: the stylus eraser end is not reported in RNGH touch events; the eraser tool erases.
     const tool = ui.tool;
+    // «Сдать» works while drawing is locked too: the frame leaves nothing on the board.
+    if (tool === 'submit') {
+      if (ui.submitBusy) return;
+      this.host.setSubmitArea(null);
+      this.engine.setSubmitFrame(null);
+      this.gesture = { kind: 'submitArea', pointerId, startX: world.x, startY: world.y, endX: world.x, endY: world.y, moved: false };
+      return;
+    }
     // The laser is for everyone, also when drawing is locked: it leaves nothing on the board.
     if (tool === 'laser') {
       this.laserStroke += 1;
@@ -367,11 +416,18 @@ export class BoardPointer {
       this.engine.setOwnStroke({ tool: 'pen', color: ui.penColor, width: ui.penWidth, points: gesture.points, straight: true, arrow: gesture.shape === 'arrow' });
       return;
     }
-    if (gesture.kind === 'marquee') {
+    if (gesture.kind === 'marquee' || gesture.kind === 'submitArea') {
       gesture.endX = world.x;
       gesture.endY = world.y;
-      gesture.moved = gesture.moved || Math.hypot(world.x - gesture.startX, world.y - gesture.startY) * this.view.scale > 3;
-      if (gesture.moved) this.engine.setMarquee(normalizeBox(gesture.startX, gesture.startY, gesture.endX, gesture.endY));
+      gesture.moved = gesture.moved || Math.hypot(world.x - gesture.startX, world.y - gesture.startY) * this.view.scale > DRAG_START_PX;
+      if (!gesture.moved) return;
+      const box = normalizeBox(gesture.startX, gesture.startY, gesture.endX, gesture.endY);
+      if (gesture.kind === 'submitArea') {
+        this.engine.setSubmitFrame({ page: this.ui.page, box });
+        return;
+      }
+      this.engine.setMarquee(box);
+      this.queueHits();
       return;
     }
     if (gesture.kind === 'groupMove') {
@@ -469,13 +525,26 @@ export class BoardPointer {
       if (gesture.ids.length > 0) this.engine.pushUndo({ kind: 'remove', ids: gesture.ids });
       return;
     }
-    if (gesture.kind === 'marquee') {
-      this.engine.setMarquee(null);
-      if (!gesture.moved) return;
+    if (gesture.kind === 'laser') {
+      this.presence.releaseLaser(this.ui.page);
+      return;
+    }
+    if (gesture.kind === 'submitArea') {
       const box = normalizeBox(gesture.startX, gesture.startY, gesture.endX, gesture.endY);
-      const page = this.ui.page;
-      const candidates = [...this.engine.items.values()].filter((item) => item.page === page && this.selectable(item));
-      this.host.setSelectedIds(itemsInMarquee(candidates, box, this.host.boundsOf));
+      const big = box.maxX - box.minX >= WHITEBOARD_REGION_MIN && box.maxY - box.minY >= WHITEBOARD_REGION_MIN;
+      if (cancelled || !gesture.moved || !big) {
+        this.engine.setSubmitFrame(null);
+        return;
+      }
+      // The frame stays on the sheet while the question is on screen.
+      const area = { page: this.ui.page, box };
+      this.engine.setSubmitFrame(area);
+      this.host.setSubmitArea(area);
+      return;
+    }
+    if (gesture.kind === 'marquee') {
+      this.clearMarquee();
+      if (gesture.moved) this.host.setSelectedIds(this.marqueeItems(gesture));
       return;
     }
     if ((gesture.kind === 'groupMove' || gesture.kind === 'groupScale') && gesture.moved) {

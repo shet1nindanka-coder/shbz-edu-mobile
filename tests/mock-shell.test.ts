@@ -62,26 +62,6 @@ describe("MockApiClient: composition", () => {
     assert.deepEqual(shared.sort(), ["downloadHomeworkPdf: studentWork, teacherStudents", "getSchedule: studentStudy, planner"]);
   });
 
-  // SYNC-TODO(lesson-call), SYNC-TODO(developer): the case goes away with the rules of the two members (96 WP-4, 95-sync-developer).
-  it("the members without rules yet answer 501, not a wrong answer; the statistics are still the developer's only", async () => {
-    const mock = createTestMock();
-    await mock.signIn("dev@example.com");
-    const { lessonCalls, stats } = mock.api;
-    const calls: [string, () => Promise<unknown>][] = [
-      ["lessonCalls.getCall", () => lessonCalls.getCall("les_live")],
-      ["lessonCalls.issueCallToken", () => lessonCalls.issueCallToken("les_live", { device: "device_1" })],
-      ["stats.getPlatformStatistics", () => stats.getPlatformStatistics()],
-      ["stats.listStatisticsStudents", () => stats.listStatisticsStudents()],
-      ["stats.exportTeacherHours", () => stats.exportTeacherHours()],
-    ];
-    for (const [method, call] of calls) {
-      const error = await rejects(call(), "notImplemented", 501);
-      assert.deepEqual(error.details, { method });
-    }
-    await mock.signIn("teacher@example.com");
-    for (const [method, call] of calls.slice(2)) assert.equal((await rejects(call(), "developerRightsRequired", 403)).status, 403, method);
-  });
-
   it("never resolves synchronously and applies the deterministic latency", async () => {
     assert.deepEqual([1, 2, 3, 4].map((call) => latencyFor(call, { minMs: 200, maxMs: 600 })), [337, 474, 210, 347]);
     assert.equal(latencyFor(7, { minMs: 0, maxMs: 0 }), 0);

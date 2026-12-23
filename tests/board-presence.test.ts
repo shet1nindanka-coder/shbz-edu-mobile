@@ -1,6 +1,7 @@
 // Presence and following on the whiteboard (docs/spec/93-sync-whiteboard.md §3.8.5, §3.8.6, §6): nothing is
 // sent before the own client is in the presence list, a stream drop stops sending until the next join, the
-// pointer goes out at most every 50 ms and the view every 200 ms, laser trails fade after 700 ms; following
+// pointer goes out at most every 50 ms and the view every 200 ms; the laser trail holds while the touch is held and fades
+// from its start once it is let go (95-sync-whiteboard C4); following
 // applies the followed member's view (switching the page first), stops when the viewer moves the board and
 // falls back to the leaders when the followed member leaves.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
@@ -11,7 +12,7 @@ import { describe, it } from "node:test";
 
 import type { WhiteboardMember, WhiteboardPresenceUpdate } from "../src/api/types";
 import { BoardFollow } from "../src/screens/board/board-follow";
-import { BoardPresence, LASER_TRAIL_MS } from "../src/screens/board/board-presence";
+import { BoardPresence, LASER_HOLD_MAX_MS, LASER_MAX_POINTS, LASER_RELEASE_MS } from "../src/screens/board/board-presence";
 import { BoardViewStore } from "../src/screens/board/board-view";
 import { ManualClock } from "./board-support";
 
@@ -100,14 +101,107 @@ describe("board presence", () => {
     ]);
   });
 
-  it("places the others' cursors, draws their laser and lets the trail fade", async () => {
+  it("places the others' cursors and holds their laser trail until the pointer comes without the laser", async () => {
     const { clock, presence } = setup();
     presence.handle({ type: "presence", members: [me, teacher] });
     presence.handle(cursorEvent(teacher, { laser: true, trail: [{ s: 1, p: [0, 0, 5, 5] }] }));
     assert.equal(presence.cursors.get("cT")?.name, "Анна Петрова");
-    assert.equal(presence.trails.get("cT")?.points.length, 2);
-    await clock.advance(LASER_TRAIL_MS + 100);
+    await clock.advance(5000);
+    assert.equal(presence.trails.get("cT")?.points.length, 2, "held: nothing fades");
+    presence.handle(cursorEvent(teacher));
+    await clock.advance(LASER_RELEASE_MS + 100);
     assert.equal(presence.trails.has("cT"), false);
+  });
+
+  it("the own trail fades from its start once the touch is let go, and the others get the pointer without the laser", async () => {
+    const { clock, presence, sent } = setup();
+    presence.handle({ type: "presence", members: [me] });
+    for (let index = 0; index < 10; index += 1) {
+      presence.sendPointer(0, { x: index, y: 0 }, 1);
+      await clock.advance(20);
+    }
+    const held = presence.getOverlay();
+    await clock.advance(2000);
+    const trail = presence.trails.get(`self:${SELF}`);
+    assert.equal(trail?.points.length, 10);
+    assert.equal(presence.getOverlay(), held, "a trail that stands still is not drawn again");
+    assert.equal(held.trails[0].points.length, 10);
+    presence.releaseLaser(0);
+    await clock.advance(LASER_RELEASE_MS / 2 + 16);
+    // The overlay draws from this object alone: a new one with fewer points, the previous one as it was.
+    assert.notEqual(presence.getOverlay(), held);
+    assert.equal(presence.getOverlay().trails[0].points.length, trail?.points.length);
+    assert.equal(held.trails[0].points.length, 10);
+    const left = trail?.points.map((point) => point.x) ?? [];
+    assert.ok(left.length > 0 && left.length < 7, `left ${left.length}`);
+    assert.equal(left[left.length - 1], 9, "the end goes last");
+    await clock.advance(LASER_RELEASE_MS);
+    assert.equal(presence.trails.has(`self:${SELF}`), false);
+    assert.deepEqual(presence.getOverlay().trails, []);
+    assert.equal(sent[sent.length - 1].laser, false);
+    // Every point of the touch had gone out before it.
+    assert.deepEqual(sent.flatMap((update) => update.trail.flatMap((segment) => segment.p.filter((_, index) => index % 2 === 0))), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+
+  it("keeps the points and the view that have not gone out yet when the touch ends", async () => {
+    const { clock, presence, sent } = setup();
+    presence.handle({ type: "presence", members: [me] });
+    presence.sendView(0, { minX: 0, minY: 0, maxX: 10, maxY: 10 });
+    presence.sendPointer(0, { x: 1, y: 1 }, 1);
+    presence.releaseLaser(0);
+    await clock.advance(60);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].laser, false);
+    assert.deepEqual(sent[0].trail, [{ s: 1, p: [1, 1] }]);
+    assert.deepEqual(sent[0].view, { minX: 0, minY: 0, maxX: 10, maxY: 10 });
+  });
+
+  it("a member lost in the middle of a touch: the trail goes after 15 s without points", async () => {
+    const { clock, presence } = setup();
+    presence.handle({ type: "presence", members: [me, teacher] });
+    presence.handle(cursorEvent(teacher, { laser: true, trail: [{ s: 1, p: [0, 0, 5, 5] }] }));
+    await clock.advance(LASER_HOLD_MAX_MS - 100);
+    assert.equal(presence.trails.get("cT")?.points.length, 2);
+    await clock.advance(200 + LASER_RELEASE_MS);
+    assert.equal(presence.trails.has("cT"), false);
+  });
+
+  it("a new touch lets the previous one go; more than 600 points — the oldest go, the first left starts a piece", async () => {
+    const { clock, presence } = setup();
+    presence.handle({ type: "presence", members: [me, teacher] });
+    presence.handle(cursorEvent(teacher, { laser: true, trail: [{ s: 1, p: [0, 0, 5, 5] }] }));
+    presence.handle(cursorEvent(teacher, { laser: true, trail: [{ s: 2, p: [50, 50] }] }));
+    await clock.advance(LASER_RELEASE_MS + 32);
+    assert.deepEqual(presence.trails.get("cT")?.points.map((point) => point.x), [50]);
+    const long = Array.from({ length: 700 * 2 }, (_, index) => index);
+    presence.handle(cursorEvent(teacher, { laser: true, trail: [{ s: 2, p: long }] }));
+    const points = presence.trails.get("cT")?.points ?? [];
+    assert.equal(points.length, LASER_MAX_POINTS);
+    assert.equal(points[0].brk, true);
+    assert.equal(points[points.length - 1].x, 1398);
+  });
+
+  it("a hung send does not stop the pointer: the next one goes after 5 s", async () => {
+    const clock = new ManualClock();
+    let calls = 0;
+    const presence = new BoardPresence({
+      clientId: SELF,
+      send: () => {
+        calls += 1;
+        return new Promise(() => undefined);
+      },
+      onView: () => undefined,
+      timers: clock,
+    });
+    presence.start();
+    presence.handle({ type: "presence", members: [me] });
+    presence.sendPointer(0, { x: 1, y: 1 });
+    await clock.advance(100);
+    presence.sendPointer(0, { x: 2, y: 2 });
+    await clock.advance(4000);
+    assert.equal(calls, 1);
+    await clock.advance(1100);
+    assert.equal(calls, 2);
   });
 
   it("never draws the own echo as a cursor and reports the others' views", () => {

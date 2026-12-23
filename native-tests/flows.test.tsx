@@ -297,10 +297,19 @@ describe('developer forms', () => {
     await fill(app, '#latex-answer-input', '$x = -16$');
     await tap(app, 'tab:Условие');
     await fill(app, '#latex-condition-input', 'Сломанная формула $\\frac{1}{$');
-    await tap(app, 'tab:Ответ');
-    await tap(app, '#latex-answer-delete');
-    await tap(app, 'tab:Условие');
-    await tap(app, '#latex-condition-delete');
+    // Deleting is in the «⋯» of the number (95-sync-developer C10): the editor of the value opens with its question.
+    for (const part of ['answer', 'condition']) {
+      await tap(app, '#number-actions');
+      await wait(app, 500, 'number: the actions slid up');
+      await tap(app, `#number-actions-sheet-${part}`);
+      await wait(app, 500, 'number: the question opened');
+      expect(hasTestId(app, `latex-${part}-confirm`)).toBe(true);
+      await tap(app, 'button:Да, удалить');
+      await wait(app, 2_000, 'number: the value was deleted');
+      expect(hasTestId(app, `latex-${part}-success`)).toBe(true);
+    }
+    // Nothing is saved any more: no «⋯».
+    expect(hasTestId(app, 'number-actions')).toBe(false);
   });
 
   // Students are shared (site 27.11.2026): a student account has no owner teacher. The form is the site's

@@ -14,7 +14,7 @@ import { Screen } from '@/ui';
 
 import { NumberCard } from './study/number-card';
 import { NumberSkeleton } from './study/number-skeleton';
-import { RefreshError } from './study/refresh-error';
+import { RefreshError, staleDataFailure } from './study/refresh-error';
 
 /** Route params of `student.number` (docs/spec/00-unified-contract.md §3; `ScreenParams` in src/navigation/routes.ts). */
 export type StudentNumberScreenProps = ScreenParams['student.number'];
@@ -56,6 +56,7 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
   if (hasErrorCode(detail.error, 'numberNotFound', 'invalidNumber')) return <NotFoundScreen />;
 
   const data = detail.data;
+  const refreshFailure = staleDataFailure([detail]);
   const revealNote = () => {
     if (scrollTimer.current) clearTimeout(scrollTimer.current);
     scrollTimer.current = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), KEYBOARD_SETTLE_MS);
@@ -75,7 +76,7 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
     >
       {data ? (
         <>
-          {detail.isError ? <RefreshError error={detail.error} testID="number-refresh-error" style={styles.notice} /> : null}
+          {refreshFailure ? <RefreshError error={refreshFailure.error} testID="number-refresh-error" style={styles.notice} /> : null}
           <NumberCard
             detail={data}
             onNoteFocus={revealNote}

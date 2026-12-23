@@ -41,8 +41,10 @@ export type Handout = {
  * The printable handout / answer sheet of a lesson (05 §1.4, 90-addendum-2 A.2.6). `getHandoutUrl` is the
  * one synchronous method of the contract: it only builds an address, the file viewer downloads it. The
  * mock runs the request's checks inside the builder, so a refusal is thrown right here.
+ *
+ * `onOpenViewer` is called right before the file viewer opens, and only then: a refused handout opens nothing.
  */
-export function useHandout(): Handout {
+export function useHandout(onOpenViewer?: () => void): Handout {
   const api = useApi();
   const navigation = useAppNavigation();
   const { dict, m } = useI18n();
@@ -66,6 +68,7 @@ export function useHandout(): Handout {
           ...(request.studentId ? { studentId: request.studentId } : {}),
           ...(request.answers ? { answers: true } : {}),
         });
+        onOpenViewer?.();
         navigation.openFiles(
           [
             {
@@ -89,7 +92,7 @@ export function useHandout(): Handout {
         });
       }
     },
-    [api, navigation, dict, m, note],
+    [api, navigation, dict, m, note, onOpenViewer],
   );
 
   const dismiss = useCallback(() => setFailure(null), []);

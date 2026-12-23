@@ -176,7 +176,7 @@ async function shapesOf(glyph, name) {
   for (const [, tag, rawAttrs] of body.matchAll(/<([a-z]+)\s([^>]*?)\/>/g)) {
     if (!ALLOWED_TAGS.has(tag)) throw new Error(`Unsupported <${tag}> in "${glyph}"`);
     const attrs = {};
-    for (const [, key, value] of rawAttrs.matchAll(/([a-zA-Z-]+)="([^"]*)"/g)) attrs[key] = value;
+    for (const [, key, value] of rawAttrs.matchAll(/([a-zA-Z][a-zA-Z0-9-]*)="([^"]*)"/g)) attrs[key] = value;
     shapes.push([tag, attrs]);
   }
   if (shapes.length === 0) throw new Error(`No shapes parsed from "${glyph}"`);

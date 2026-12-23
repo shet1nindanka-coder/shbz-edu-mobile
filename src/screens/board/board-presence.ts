@@ -1,4 +1,4 @@
-// Presence on the lesson whiteboard (93-sync-whiteboard §3.8.5): a port of the site's
+// Presence on the lesson whiteboard (93-sync-whiteboard §3.8.5, 95-sync-whiteboard C4): a port of the site's
 // `components/use-whiteboard-presence.ts`. Who is on the board, the others' cursors with names, the laser
 // trails (own and others') and the visible part of the board each member reports (for «следить»). Nothing
 // is stored on the server: the own pointer goes to `sendPresence` at most every 50 ms (the last position and
@@ -13,20 +13,47 @@ import {
   type PresenceView,
 } from '@/domain/whiteboard-select';
 
-import { DEFAULT_TIMERS, type BoardTimers } from './board-engine';
+import { DEFAULT_TIMERS, withTimeout, type BoardTimers } from './board-engine';
+import { PRESENCE_TIMEOUT_MS } from './board-logic';
 
 export const PRESENCE_INTERVAL_MS = 50;
 export const VIEW_INTERVAL_MS = 200;
 /** A cursor that has not moved for this long dims (the member looked away). */
 export const CURSOR_IDLE_MS = 5000;
-/** How long a laser point lives. */
-export const LASER_TRAIL_MS = 700;
+/**
+ * The laser trail (owner 19.12.2026): while the touch is held it does not fade; let go, it fades from its start to its end
+ * over `LASER_RELEASE_MS`. A member lost in the middle of a touch: released after `LASER_HOLD_MAX_MS` without a point. A
+ * long touch keeps its last `LASER_MAX_POINTS` points.
+ */
+export const LASER_RELEASE_MS = 900;
+export const LASER_HOLD_MAX_MS = 15_000;
+export const LASER_MAX_POINTS = 600;
 /** The own laser's colour (the site's `#e03131`). */
 export const OWN_LASER_COLOR = '#e03131';
 
 export type BoardCursor = { clientId: string; userId: string; name: string; page: number; x: number; y: number; lastAt: number };
-export type TrailPoint = LaserPoint & { at: number };
-export type LaserTrail = { key: string; color: string; points: TrailPoint[]; page: number; lastStroke: string | null };
+/** `expiresAt` is Infinity while the touch is held; `stroke` — the touch the point belongs to. */
+export type TrailPoint = LaserPoint & { expiresAt: number; stroke: string };
+export type LaserTrail = { key: string; color: string; points: TrailPoint[]; page: number; lastStroke: string | null; lastInputAt: number };
+
+/** The touch is let go: its points expire one after another, from the start of the trail to its end. */
+function releaseTrailPoints(trail: LaserTrail, now: number, keepStroke: string | null = null): void {
+  const held = trail.points.filter((point) => point.expiresAt === Infinity && point.stroke !== keepStroke);
+  held.forEach((point, index) => {
+    point.expiresAt = now + (LASER_RELEASE_MS * (index + 1)) / held.length;
+  });
+}
+
+/**
+ * What the overlay draws, a new object on every change. The layer reads only this: a component that took the maps out of the
+ * model would be memoised by the React Compiler on the model itself, which never changes, and would stand still.
+ */
+export type BoardOverlay = {
+  /** When it changed (idle cursors are dimmed against it). */
+  at: number;
+  cursors: readonly BoardCursor[];
+  trails: readonly { key: string; color: string; page: number; points: readonly LaserPoint[] }[];
+};
 
 type Outgoing = WhiteboardPresenceUpdate;
 
@@ -58,7 +85,7 @@ export class BoardPresence {
   private idleTimer: unknown = null;
   private readonly memberListeners = new Set<Listener>();
   private readonly overlayListeners = new Set<Listener>();
-  private overlayVersion = 0;
+  private overlay: BoardOverlay = { at: 0, cursors: [], trails: [] };
   private disposed = false;
 
   constructor(options: BoardPresenceOptions) {
@@ -93,14 +120,14 @@ export class BoardPresence {
     return () => this.overlayListeners.delete(listener);
   };
 
-  getOverlayVersion = (): number => this.overlayVersion;
-
-  /** When the overlay last changed (the clock of its render: idle cursors are dimmed against it). */
-  overlayAt = 0;
+  getOverlay = (): BoardOverlay => this.overlay;
 
   private bumpOverlay(): void {
-    this.overlayVersion += 1;
-    this.overlayAt = this.timers.now();
+    this.overlay = {
+      at: this.timers.now(),
+      cursors: [...this.cursors.values()],
+      trails: [...this.trails.values()].map(({ key, color, page, points }) => ({ key, color, page, points: [...points] })),
+    };
     this.overlayListeners.forEach((listener) => listener());
   }
 
@@ -113,33 +140,55 @@ export class BoardPresence {
   private animate = (): void => {
     this.frame = null;
     const now = this.timers.now();
-    let alive = false;
+    let changed = false;
     this.trails.forEach((trail, key) => {
-      trail.points = trail.points.filter((point) => now - point.at < LASER_TRAIL_MS);
-      if (trail.points.length === 0) {
-        this.trails.delete(key);
-        return;
-      }
-      alive = true;
+      if (now - trail.lastInputAt > LASER_HOLD_MAX_MS) releaseTrailPoints(trail, now);
+      // The touch marks (`brk`) stay on their points: old points go, touches do not merge.
+      const points = trail.points.filter((point) => point.expiresAt > now);
+      if (points.length === trail.points.length) return;
+      changed = true;
+      trail.points = points;
+      if (points.length === 0) this.trails.delete(key);
     });
-    this.bumpOverlay();
-    if (alive && !this.disposed) this.frame = this.timers.requestFrame(this.animate);
+    // A held trail stands still: nothing is drawn again until its points start to go.
+    if (changed) this.bumpOverlay();
+    if (this.trails.size > 0) this.queueFrame();
   };
+
+  private queueFrame(): void {
+    if (this.frame === null && !this.disposed) this.frame = this.timers.requestFrame(this.animate);
+  }
 
   /** A laser point; `stroke` — the touch number: a new touch starts a new piece of the trail. */
   addLaserPoint(key: string, x: number, y: number, page: number, color: string, stroke: string): void {
+    const now = this.timers.now();
     let trail = this.trails.get(key);
     if (!trail) {
-      trail = { key, color, points: [], page, lastStroke: null };
+      trail = { key, color, points: [], page, lastStroke: null, lastInputAt: now };
       this.trails.set(key, trail);
     }
     const brk = trail.lastStroke !== stroke || trail.page !== page;
+    // A new touch: the previous one counts as let go (the message about it may have been lost).
+    if (brk) releaseTrailPoints(trail, now, stroke);
     trail.lastStroke = stroke;
     trail.page = page;
     trail.color = color;
-    trail.points.push({ x, y, at: this.timers.now(), ...(brk ? { brk: true } : {}) });
+    trail.lastInputAt = now;
+    trail.points.push({ x, y, expiresAt: Infinity, stroke, ...(brk ? { brk: true } : {}) });
+    if (trail.points.length > LASER_MAX_POINTS) {
+      trail.points.splice(0, trail.points.length - LASER_MAX_POINTS);
+      trail.points[0]!.brk = true;
+    }
     this.bumpOverlay();
-    if (this.frame === null && !this.disposed) this.frame = this.timers.requestFrame(this.animate);
+    this.queueFrame();
+  }
+
+  /** The touch of the laser is over: its trail starts to fade. */
+  private releaseTrail(key: string): void {
+    const trail = this.trails.get(key);
+    if (!trail) return;
+    releaseTrailPoints(trail, this.timers.now());
+    this.queueFrame();
   }
 
   /* ───── the others' cursors ───── */
@@ -181,7 +230,7 @@ export class BoardPresence {
     this.outgoing = null;
     this.sender.inFlight = true;
     this.sender.lastAt = this.timers.now();
-    this.send(payload)
+    withTimeout(this.timers, this.send(payload), PRESENCE_TIMEOUT_MS)
       .catch(() => {
         // A pointer is not worth a retry: the next one goes with a new position.
       })
@@ -218,6 +267,21 @@ export class BoardPresence {
       this.addLaserPoint(`self:${this.clientId}`, point.x, point.y, page, OWN_LASER_COLOR, String(laserStroke));
     }
     this.outgoing = { page, x: point?.x ?? null, y: point?.y ?? null, laser, trail, view: previous?.view ?? null };
+    this.schedule();
+  }
+
+  /** The own laser touch ended (or was dropped): the trail fades here, the others get the pointer without the laser. */
+  releaseLaser(page: number): void {
+    this.releaseTrail(`self:${this.clientId}`);
+    const previous = this.outgoing;
+    this.outgoing = {
+      page,
+      x: previous?.x ?? null,
+      y: previous?.y ?? null,
+      laser: false,
+      trail: previous?.page === page ? previous.trail : [],
+      view: previous?.view ?? null,
+    };
     this.schedule();
   }
 
@@ -263,6 +327,8 @@ export class BoardPresence {
         this.addLaserPoint(event.clientId, segment.p[index], segment.p[index + 1], event.page, color, String(segment.s));
       }
     }
+    // The pointer is not the laser any more: everyone's trail of this member fades.
+    if (!event.laser) this.releaseTrail(event.clientId);
     if (event.view && member) this.onViewListener(member, event.view, event.page);
     return true;
   };

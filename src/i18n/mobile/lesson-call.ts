@@ -12,7 +12,9 @@ const ru = {
     deniedBoth: "Разрешить камеру и микрофон — в настройках телефона."
   },
   actions: {
-    pin: "Закрепить крупно"
+    pin: "Закрепить крупно",
+    // The button of the question «Удалить из звонка: Артём Кузнецов?»: the whole phrase does not fit into half a sheet.
+    remove: "Удалить"
   },
   // The heading over the removed students in the leader's «⋯».
   removedTitle: "Удалены из звонка",
@@ -30,7 +32,8 @@ const en: typeof ru = {
     deniedBoth: "Allow the camera and the microphone in the phone's settings."
   },
   actions: {
-    pin: "Pin large"
+    pin: "Pin large",
+    remove: "Remove"
   },
   removedTitle: "Removed from the call",
   a11y: {

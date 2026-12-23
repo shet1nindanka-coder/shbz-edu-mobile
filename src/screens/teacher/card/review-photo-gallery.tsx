@@ -2,12 +2,12 @@ import { View } from 'react-native';
 
 import type { HomeworkPhotoGallery, HomeworkPhotoRef } from '@/api/types';
 import { PhotoThumb } from '@/components/files';
-import { formatInZone } from '@/domain/dates';
 import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Text } from '@/ui';
 
 import { photoGalleryGroups } from './review-logic';
+import { shortDateTime } from './short-date';
 
 /** Every photo of a homework in the order the gallery shows them: attached now, then the checked batches (newest first). */
 export function galleryPhotos(gallery: HomeworkPhotoGallery): HomeworkPhotoRef[] {
@@ -20,6 +20,8 @@ export type ReviewPhotoGalleryProps = {
   deadlineAt: string | null;
   /** «Последняя автопроверка — …», or null before the first finished check. */
   lastChecked: string | null;
+  /** «Сейчас»: a year is written only when it is another one. */
+  now: number;
   /** A thumb was pressed: its index in `galleryPhotos(gallery)`. */
   onOpen: (index: number) => void;
   testID?: string;
@@ -31,12 +33,12 @@ export type ReviewPhotoGalleryProps = {
  * the line that says when it was sent (and «после срока» when after the deadline, 93 §2.8.4). A homework
  * whose photos were all checked still has photos (the error of 02.12.2026 said «не прикрепил»).
  */
-export function ReviewPhotoGallery({ gallery, deadlineAt, lastChecked, onOpen, testID }: ReviewPhotoGalleryProps) {
+export function ReviewPhotoGallery({ gallery, deadlineAt, lastChecked, now, onOpen, testID }: ReviewPhotoGalleryProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, locale, zone } = useI18n();
   const t = dict.students.review;
-  const groups = photoGalleryGroups(gallery, deadlineAt, dict.student.photos.gallery, (iso) => formatInZone(iso, 'dateTime', locale, zone) ?? '');
+  const groups = photoGalleryGroups(gallery, deadlineAt, dict.student.photos.gallery, (iso) => shortDateTime(iso, now, locale, zone));
   const total = groups.reduce((sum, group) => sum + group.photos.length, 0);
 
   if (total === 0) {

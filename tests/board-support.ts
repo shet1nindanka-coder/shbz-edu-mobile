@@ -89,11 +89,21 @@ export class FakeBoardApi implements BoardEngineApi {
   manual = false;
   nextResult: ApplyBoardOpsResult = { skipped: 0, taken: [] };
   failWith: unknown = null;
+  /** The next `applyOps` never answers. */
+  hang = false;
   board: BoardView = openView();
+  /** What the next reads of the board fail with, in order; "hang" — no answer at all. */
+  boardFailures: unknown[] = [];
+  /** What the next picture uploads fail with, in order. */
+  imageFailures: unknown[] = [];
+  readonly uploads: string[] = [];
   private readonly waiting: Answer<ApplyBoardOpsResult>[] = [];
 
   getBoard = async (): Promise<BoardView> => {
     this.boardReads += 1;
+    const failure = this.boardFailures.shift();
+    if (failure === "hang") return new Promise(() => undefined);
+    if (failure !== undefined) throw failure;
     return this.board;
   };
 
@@ -103,6 +113,10 @@ export class FakeBoardApi implements BoardEngineApi {
       const error = this.failWith;
       this.failWith = null;
       return Promise.reject(error);
+    }
+    if (this.hang) {
+      this.hang = false;
+      return new Promise(() => undefined);
     }
     if (!this.manual) return Promise.resolve(this.nextResult);
     return new Promise((resolve, reject) => this.waiting.push({ resolve, reject }));
@@ -117,11 +131,16 @@ export class FakeBoardApi implements BoardEngineApi {
     this.live.push(input);
   };
 
-  uploadImage = async (): Promise<unknown> => ({});
+  uploadImage = async (input: { id: string }): Promise<unknown> => {
+    this.uploads.push(input.id);
+    const failure = this.imageFailures.shift();
+    if (failure !== undefined) throw failure;
+    return {};
+  };
 
   readImageFile = async (): Promise<PhotoUpload> => ({ uri: "file:///board.jpg", name: "board.jpg", mimeType: "image/jpeg", size: 10 });
 }
 
-export function apiError(code: string, status: number): ApiError {
-  return new ApiError({ code: code as ApiError["code"], status, message: code });
+export function apiError(code: string, status: number, details?: ApiError["details"]): ApiError {
+  return new ApiError({ code: code as ApiError["code"], status, message: code, details });
 }

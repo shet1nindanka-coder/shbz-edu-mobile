@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
-import type { PanelAction } from '@/api/types';
+import type { PanelAction, PhotoRetentionQuestion, RetentionConfirmation } from '@/api/types';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { useI18n } from '@/i18n';
 import { useHintsEnabled } from '@/providers';
@@ -12,6 +12,7 @@ import { Chip, Dialog, Icon, IconTile, ListCard, ListRow, Panel, Panels, Spinner
 
 import { BudgetsBlock } from './budgets-block';
 import { PANEL_ACTION_ROWS, type ActionConfirm, type BudgetRow, type PanelActionRow } from './logic';
+import { PhotoRetentionDialog } from './photo-retention-dialog';
 import type { PanelResult } from './result-line';
 import { useRetryLock } from './use-retry-lock';
 
@@ -20,7 +21,8 @@ import { useRetryLock } from './use-retry-lock';
  * §1a): the seven service actions as rows of one card, each with the site's icon. A row is the action's name;
  * what it does is a hint (shown only with hints on), and the outcome is a glyph on the right — a spinner while
  * it runs (the availability check takes a few seconds), a tick when it is done, a red «Ошибка» with the
- * server's message under the name when it failed. The whole row runs the action. The panel data and the
+ * server's message under the name when it failed. The whole row runs the action; the photo clean-up may answer
+ * with a question first (`PhotoRetentionDialog`), which is no failure. The panel data and the
  * server monitor are refreshed after every action, as the site refreshes its page. A tablet shows the AI
  * budgets next to the list: two of the actions change them.
  */
@@ -65,21 +67,26 @@ function ActionRow({ row, divider, onSettled }: { row: PanelActionRow; divider: 
   const t = dict.planner.devPanel;
   const [result, setResult] = useState<PanelResult | null>(null);
   const [confirming, setConfirming] = useState(false);
+  // The server's question before solution photos are deleted: nothing has been done yet.
+  const [question, setQuestion] = useState<PhotoRetentionQuestion | null>(null);
   const lock = useRetryLock();
   const hints = useHintsEnabled();
 
   const run = useMutation({
-    mutationFn: () => api.developer.runAction(row.action),
+    mutationFn: (confirmation?: RetentionConfirmation) => api.developer.runAction(row.action, confirmation),
     // `ok: false` is a normal answer here (a failed ping, AI switched off): it is shown, not thrown.
     onSuccess: (answer) => {
-      setResult({ ok: answer.ok, message: answer.message });
+      setQuestion(answer.retention ?? null);
+      setResult(answer.retention ? null : { ok: answer.ok, message: answer.message });
       lock.lockFor(null);
     },
     onError: (error) => {
+      setQuestion(null);
       setResult({ ok: false, message: errorText(error, m.common.errors.generic) });
       lock.lockFor(error);
     },
-    onSettled: () => onSettled(row.action),
+    // A question changed nothing: there is nothing to read again.
+    onSettled: (answer) => (answer?.retention ? undefined : onSettled(row.action)),
   });
   // The outcome is a glyph (and, for a failure, a line) that appears without moving the focus: its
   // message is spoken on both platforms.
@@ -87,7 +94,7 @@ function ActionRow({ row, divider, onSettled }: { row: PanelActionRow; divider: 
 
   const start = () => {
     setConfirming(false);
-    run.mutate();
+    run.mutate(undefined);
   };
   const confirm = row.confirm ? confirmTexts(row.confirm, m.developer.actions) : null;
   const title = t.actions[row.label];
@@ -130,6 +137,15 @@ function ActionRow({ row, divider, onSettled }: { row: PanelActionRow; divider: 
         testID={`panel-action-${row.action}`}
       />
       <RetryWaitLine seconds={lock.seconds} style={styles.wait} testID={`panel-action-${row.action}-wait`} />
+      <PhotoRetentionDialog
+        question={question}
+        pending={run.isPending}
+        onConfirm={() => {
+          if (question && !run.isPending) run.mutate({ confirmedRetentionDays: question.days });
+        }}
+        onCancel={() => setQuestion(null)}
+        testID={`panel-action-${row.action}-retention`}
+      />
       {confirm ? (
         <Dialog
           visible={confirming}

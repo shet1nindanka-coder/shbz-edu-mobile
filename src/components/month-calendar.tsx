@@ -91,7 +91,7 @@ export function MonthCalendar({
 
   const content = (
     <>
-      <View style={[styles.grid, bare ? null : styles.gridInset]}>
+      <View style={[styles.grid, styles.gridInset]}>
         <View style={styles.header}>
           <Text variant="calendarMonth" numberOfLines={1} accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.month} testID="calendar-month">
             {monthTitle}
@@ -191,7 +191,8 @@ function DayCell({ cell, selected, label, onPress }: { cell: CalendarDayCell; se
 const useStyles = makeStyles((t) => ({
   card: { overflow: 'hidden' },
   grid: { gap: t.space.xxs },
-  gridInset: { paddingHorizontal: t.space.sm, paddingTop: t.space.sm, paddingBottom: t.space.md },
+  // The month's name (inset by `sm` more) stands on the same edge as the day panel under the grid.
+  gridInset: { paddingHorizontal: t.space.card - t.space.sm, paddingTop: t.space.sm, paddingBottom: t.space.md },
   header: { flexDirection: 'row', alignItems: 'center', minHeight: t.sizes.minTouch, paddingLeft: t.space.sm, gap: t.space.xxs },
   month: { flex: 1, minWidth: 0 },
   weeks: { gap: t.space.xxs },

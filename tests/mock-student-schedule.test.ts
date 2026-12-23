@@ -99,6 +99,26 @@ describe("studentStudy.getSchedule", () => {
     }
   });
 
+  it("offers the PDF of the board of a finished lesson of one's own, while it is kept", async () => {
+    const mock = await signedIn("ilya@example.com");
+    const past = await row(mock, "les_open_past");
+    assert.equal(past?.status, "FINISHED");
+    const until = past?.boardPdfUntil;
+    assert.ok(until, "the fixture keeps a PDF of this lesson");
+    const { lessons } = await mock.api.studentStudy.getSchedule();
+    for (const entry of lessons) {
+      if (entry.boardPdfUntil !== null) assert.deepEqual([entry.enrolled, entry.status], [true, "FINISHED"], entry.id);
+    }
+    // Its term is over.
+    mock.clock.advance(Date.parse(until) - mock.ctx.now() + 1000);
+    await mock.signIn("ilya@example.com");
+    assert.equal((await row(mock, "les_open_past"))?.boardPdfUntil, null);
+
+    // Someone who was not at the lesson sees the row without the document.
+    const other = await signedIn("timur@example.com");
+    assert.equal((await row(other, "les_open_past"))?.boardPdfUntil ?? null, null);
+  });
+
   it("shows the student's own request: requested while pending, declined after a refusal", async () => {
     const maria = await signedIn("maria@example.com");
     assert.equal((await row(maria, "les_live"))?.signup, "requested");
@@ -187,6 +207,38 @@ describe("studentStudy.signUpForLesson / cancelLessonSignup", () => {
     const closed = await rejects(mock.api.studentStudy.cancelLessonSignup("les_open_past"), "cancelClosed", 409);
     assert.equal(closed.message, "Занятие уже началось — отменить запись нельзя.");
     await rejects(mock.api.studentStudy.cancelLessonSignup("les_ilya_tomorrow"), "lessonNotFound", 404);
+  });
+
+  it("does not cancel a sign-up with work in it: a result or a hand-in would go with it (23.12.2026)", async () => {
+    const mock = await signedIn("ilya@example.com");
+    const participant = mock.ctx.q.participantOf("les_open_mine", "usr_ilya");
+    assert.ok(participant);
+    const number = mock.ctx.q.numbersOfTopic("top_linear")[0];
+    assert.ok(number);
+    const item = mock.store.lessonItems.insert({
+      ...mock.store.lessonItems.all()[0]!,
+      id: "li_worked",
+      participantId: participant.id,
+      homeworkNumberId: number.id,
+      result: "PARTIAL",
+    });
+    const events = recordEvents(mock);
+    const marked = await rejects(mock.api.studentStudy.cancelLessonSignup("les_open_mine"), "cancelHasWork", 409);
+    assert.equal(marked.message, "На этом занятии уже есть твои решения — отменить запись нельзя.");
+
+    // No result, but a solution was handed in: the lesson opens 5 minutes before its start.
+    mock.store.lessonItems.update(item.id, { result: null });
+    const [template] = mock.store.submissions.all();
+    assert.ok(template);
+    mock.store.submissions.insert({ ...template, id: "sub_worked", itemId: item.id, status: "DONE", activeSlot: null });
+    await rejects(mock.api.studentStudy.cancelLessonSignup("les_open_mine"), "cancelHasWork", 409);
+    assert.ok(mock.ctx.q.participantOf("les_open_mine", "usr_ilya"), "nothing was deleted");
+    assert.deepEqual(events, []);
+
+    // A set without work goes with the sign-up, as before.
+    mock.store.submissions.delete("sub_worked");
+    await mock.api.studentStudy.cancelLessonSignup("les_open_mine");
+    assert.equal(mock.ctx.q.participantOf("les_open_mine", "usr_ilya"), undefined);
   });
 
   it("shares one bucket of 30 calls a minute between the sign-up and its cancel", async () => {

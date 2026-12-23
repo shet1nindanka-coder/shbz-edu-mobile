@@ -1,6 +1,6 @@
-// The open lesson whiteboard (93-sync-whiteboard §3.8.3 – §3.8.10): the white sheet with its 32-unit grid
+// The open lesson whiteboard (93-sync-whiteboard §3.8.3 – §3.8.10, 95-sync-whiteboard): the white sheet with its 32-unit grid
 // under liquid-glass islands — back / undo / redo top-left, people · pages · leader actions · «⋯» top-right,
-// banner / follow pill / selection bar top-centre, the tool and property islands at the bottom, zoom
+// banner / follow pill / selection bar / «Сдать обведённое?» top-centre, the tool and property islands at the bottom, zoom
 // bottom-left on a wide tablet. The data half is `BoardEngine` (use-board-sync.ts), the touches are
 // `BoardPointer`; this component holds the interface state of the site's `LessonWhiteboard`.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -10,10 +10,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BoardView, PhotoUpload, WhiteboardConditionItem } from '@/api';
 import { ActionSheet } from '@/components/action-sheet';
 import { formatInZone } from '@/domain/dates';
+import { correctedNow } from '@/domain/server-clock';
 import {
   WHITEBOARD_IMAGE_MAX_SIDE,
-  WHITEBOARD_MAX_PAGES,
   WHITEBOARD_PEN_COLORS,
+  canDrawOnWhiteboard,
   canEditWhiteboardItem,
   fitImageSize,
   fitView,
@@ -24,6 +25,7 @@ import {
   type Box,
   type ImageData,
   type TextData,
+  type WhiteboardCloseReason,
   type WhiteboardItem,
   type WhiteboardItemData,
   type WhiteboardState,
@@ -32,6 +34,7 @@ import { recolorItemData, scaleItemData, type ShapeKind } from '@/domain/whitebo
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { useCurrentUser } from '@/providers';
+import { useNowTick } from '@/services/clock';
 import { useFileService } from '@/services/files';
 import { useKeepScreenAwake } from '@/services/keep-awake';
 import { pickFromCamera, pickFromLibrary, type PickResult } from '@/services/photos';
@@ -60,6 +63,7 @@ import {
   conditionCardText,
   onlinePeople,
   pageItemsOf,
+  submitWindowOpen,
   toolButtonWidth,
 } from './board-logic';
 import { BoardMenuSheet } from './board-menu-sheet';
@@ -68,8 +72,11 @@ import { useBoardPenPrefs } from './board-pen-prefs';
 import { BoardPointer, type BoardPointerUi, type BoardTool } from './board-pointer';
 import { BoardProps, hasBoardProps } from './board-props';
 import { BoardSelectionBar } from './board-selection-bar';
+import { BoardSubmitBar } from './board-submit-bar';
+import { BoardSubmitSheet } from './board-submit-sheet';
 import { useBoardGestures } from './use-board-gestures';
 import { useBoardPresence } from './use-board-presence';
+import { useBoardSubmit } from './use-board-submit';
 import { useAppActive, useBoardSync } from './use-board-sync';
 
 /** The site's toast stays 5 s. */
@@ -89,8 +96,8 @@ export type BoardRoomProps = {
   view: OpenView;
   /** When `view` was received (device clock): the server's clock offset for the closing timer. */
   receivedAt: number;
-  /** A later read says the board is closed (the window ended while the app was away). */
-  closedByRead: boolean;
+  /** Why a later read says the board is gone (the window ended while the app was away, no access any more). */
+  closedByRead: WhiteboardCloseReason | null;
   onBack: () => void;
 };
 
@@ -141,7 +148,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
   const [prefs, setPrefs] = useBoardPenPrefs();
 
   const [page, setPage] = useState(() => (role === 'student' ? view.snapshot.state.teacherPage : 0));
-  const [tool, setToolState] = useState<BoardTool>('pen');
+  const [chosenTool, setToolState] = useState<BoardTool>('pen');
   const [shapeKind, setShapeKind] = useState<ShapeKind>('rect');
   const [grid, setGrid] = useState(true);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -150,7 +157,15 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
 
   const state = snapshot.state;
   const closed = snapshot.closed;
-  const canDraw = !closed && engine.canDraw();
+  const canDraw = !closed && canDrawOnWhiteboard(role, state);
+  const pageLimit = Math.max(state.pageCount, view.pageLimit);
+  // «Сдать» is there while the lesson takes solutions, by the server's clock; the server checks everything itself.
+  const deviceNow = useNowTick(30_000);
+  const canSubmit = !closed && submitWindowOpen(view.submitWindow, correctedNow(view.serverNow, receivedAt, deviceNow));
+  // The lesson has stopped taking solutions while the tool was on: the pen again, or a finger would draw frames with no tool lit.
+  const tool: BoardTool = chosenTool === 'submit' && !canSubmit ? 'pen' : chosenTool;
+  const submit = useBoardSubmit({ lessonId, engine, onToast: setToast });
+  const { setArea: setSubmitArea, clear: clearSubmit } = submit;
   const sized = useSyncExternalStore(
     viewStore.subscribe,
     () => viewStore.sized,
@@ -162,8 +177,13 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
 
   // A later read of the board says it closed: the same as the closing timer.
   useEffect(() => {
-    if (closedByRead) engine.setClosed();
+    if (closedByRead) engine.setClosed(closedByRead);
   }, [closedByRead, engine]);
+
+  // Another tool, or the window has closed: the frame goes (a hand-in that is already on its way still answers).
+  useEffect(() => {
+    if (tool !== 'submit') engine.setSubmitFrame(null);
+  }, [engine, tool]);
 
   /* ───── items of the page and the selection ───── */
 
@@ -212,6 +232,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
     page,
     selectedIds: selected.map((item) => item.id),
     selectionBox,
+    submitBusy: submit.busy,
   };
   const latest = useRef({ page, pageCount: state.pageCount, active });
   useLayoutEffect(() => {
@@ -224,15 +245,23 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
     presence.sendView(latest.current.page, viewStore.visibleWorld());
   }, [presence, viewStore]);
 
-  const changePage = useCallback((next: number) => {
-    setPage(next);
-    setSelectedIds([]);
-  }, []);
+  const changePage = useCallback(
+    (next: number) => {
+      setPage(next);
+      setSelectedIds([]);
+      clearSubmit();
+    },
+    [clearSubmit],
+  );
 
-  const setTool = useCallback((next: BoardTool) => {
-    setToolState(next);
-    if (next !== 'select') setSelectedIds([]);
-  }, []);
+  const setTool = useCallback(
+    (next: BoardTool) => {
+      setToolState(next);
+      if (next !== 'select') setSelectedIds([]);
+      if (next !== 'submit') clearSubmit();
+    },
+    [clearSubmit],
+  );
 
   const [pointer] = useState(() => new BoardPointer(engine, presence, viewStore, ui));
   useLayoutEffect(() => {
@@ -244,9 +273,10 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
       stopFollowing: () => follow.stop(),
       viewChanged,
       boundsOf,
+      setSubmitArea,
     });
     return () => pointer.setHost(null);
-  }, [boundsOf, follow, pointer, viewChanged]);
+  }, [boundsOf, follow, pointer, setSubmitArea, viewChanged]);
   const gesture = useBoardGestures(pointer);
 
   /* ───── view: fit, zoom ───── */
@@ -363,7 +393,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
   };
 
   const addPage = () => {
-    if (state.pageCount >= WHITEBOARD_MAX_PAGES || closed) return;
+    if (state.pageCount >= pageLimit || closed) return;
     const next = state.pageCount;
     engine.sendState({ pageCount: next + 1, teacherPage: next });
     changePage(next);
@@ -378,7 +408,8 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
 
   const leaderActions: BoardLeaderActions | null = leader
     ? {
-        canAdd: state.pageCount < WHITEBOARD_MAX_PAGES,
+        canAdd: state.pageCount < pageLimit,
+        pageLimit,
         onAdd: addPage,
         locked: state.studentsLocked,
         onLock: () => engine.sendState({ studentsLocked: !state.studentsLocked }),
@@ -571,7 +602,8 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
   const people = onlinePeople(members, user.id);
   const followed = following && following !== 'leaders' ? (people.find((person) => person.userId === following) ?? null) : null;
   const banner = boardBanner({
-    closed,
+    closeReason: snapshot.closeReason,
+    snapshotFailing: snapshot.snapshotFailing,
     role,
     state,
     connection: snapshot.connection,
@@ -585,12 +617,13 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
   const gap = theme.tablet ? theme.space.md : theme.space.xs;
   const edges = { left: insets.left + gap, right: insets.right + gap };
   const available = window.width - edges.left - edges.right;
-  const tools = toolCount(leader);
+  const tools = toolCount(leader, canSubmit);
   const toolWidth = layout.phone ? toolButtonWidth(available, tools, ISLAND_CHROME + ISLAND_GAP * (tools - 1)) : theme.sizes.control.md;
   const topIslandHeight = theme.sizes.control.md + theme.space.xs;
   const wrapWidth = layout.phone ? available : undefined;
   const showProps = canDraw && hasBoardProps(tool);
   const showSelection = tool === 'select' && selected.length > 0;
+  const showSubmit = tool === 'submit' && submit.area !== null && submit.area.page === page;
 
   return (
     <View style={styles.root} testID="board-screen">
@@ -605,6 +638,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
         selection={showSelection && selectionBox ? { box: selectionBox, handle: editable.length > 0 } : null}
         gesture={gesture}
         onMeasureText={viewStore.measureText}
+        boundsOf={boundsOf}
         accessibilityLabel={m.board.a11y.canvas}
       />
 
@@ -613,6 +647,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
           layout={layout}
           title={view.title}
           connection={snapshot.connection}
+          closed={closed}
           keptUntil={keptUntil}
           onBack={onBack}
           canUndo={canDraw && snapshot.undo > 0}
@@ -637,8 +672,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
       </View>
 
       <View pointerEvents="box-none" style={[styles.topCentre, { top: insets.top + gap + topIslandHeight + gap, ...edges }]}>
-        {/* SYNC-TODO(board): `banners.closed[reason]` — the first reason of the stream (95-sync-whiteboard C6). */}
-        {banner ? <BoardBannerPill text={banner === 'closed' ? t.banners.closed.expired : t.banners[banner]} /> : null}
+        {banner ? <BoardBannerPill text={banner.kind === 'closed' ? t.banners.closed[banner.reason] : t.banners[banner.kind]} /> : null}
         {followed ? <BoardFollowPill name={followed.name} userId={followed.userId} onStop={() => follow.follow(null)} /> : null}
         {showSelection ? (
           <BoardSelectionBar
@@ -654,6 +688,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
             maxWidth={wrapWidth}
           />
         ) : null}
+        {showSubmit ? <BoardSubmitBar busy={submit.busy} onSend={() => submit.send()} onCancel={clearSubmit} stacked={layout.phone} /> : null}
       </View>
 
       {!layout.compact ? (
@@ -686,6 +721,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
           onTool={setTool}
           canDraw={canDraw}
           leader={leader}
+          submit={canSubmit}
           onImage={() => setSheet('photo')}
           onCondition={() => setSheet('conditions')}
           dividers={!layout.phone}
@@ -699,6 +735,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
         layout={layout}
         title={view.title}
         connection={snapshot.connection}
+        closed={closed}
         keptUntil={keptUntil}
         people={people}
         following={following}
@@ -724,6 +761,8 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
           onOpenPdf={openConditionPdf}
         />
       ) : null}
+
+      <BoardSubmitSheet choice={submit.choice} busy={submit.busy} onPick={submit.send} onClose={submit.closeChoice} />
 
       <ActionSheet
         visible={sheet === 'photo'}

@@ -18,6 +18,8 @@ export type StudentRowProps = {
   onToggleFavorite: (student: TeacherStudentRow) => void;
   /** The row whose summary the panel next to the list shows (tablet). */
   selected?: boolean;
+  /** Another row on the screen bears the same name: the caption is the login. */
+  namesake?: boolean;
   /** The row sits in a tablet list panel (see `usePanelRow`). */
   panel?: boolean;
   /** Hairline under the row; a `ListCard` switches it off on its last row. */
@@ -28,17 +30,18 @@ export type StudentRowProps = {
  * One student of the list (the site's `/teacher/students` row, 30.11.2026 / 09.12.2026): the avatar, the name,
  * under it ONE muted caption — the first present part of the site's details line (lesson → homework → not
  * solved → activity, device zone; 93-sync-teacher-students §2.3 [DECISION], design doc §1a «never two facts
- * joined by «·»»), and on the right the star of the viewer's favorites. The whole row opens the card; the star
- * toggles at once. A screen reader hears the login and the whole line.
+ * joined by «·»»), and on the right the star of the viewer's favorites. For one of two full namesakes the caption is the
+ * login: nothing else tells them apart (95 §2.3 [DECISION]). The whole row opens the card; the star toggles at once.
+ * A screen reader hears the login and the whole line.
  */
-export function StudentRow({ student, now, onPress, onToggleFavorite, selected = false, panel = false, divider }: StudentRowProps) {
+export function StudentRow({ student, now, onPress, onToggleFavorite, selected = false, namesake = false, panel = false, divider }: StudentRowProps) {
   const theme = useTheme();
   const styles = useStyles();
   const { dict, locale, zone } = useI18n();
   const panelRow = usePanelRow();
   const t = dict.students.list;
   const parts = studentRowDetailParts(student, student.name, now, locale, dict.students.row, zone);
-  const caption = parts[0];
+  const caption = namesake ? student.email : parts[0];
   const details = parts.join(' · ');
 
   const panelProps = panel ? panelRow(selected, divider ?? true) : null;

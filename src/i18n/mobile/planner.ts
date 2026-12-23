@@ -2,24 +2,14 @@
 // Site texts stay in `dict.planner.*`.
 const ru = {
   lessonBoard: {
-    // replaces `dict.planner.lessonBoard.print` («Для печати» opens a browser tab): the HTML handout is
-    // handed to the system, which prints it or saves it as a PDF
+    // the button of the notice «PDF сейчас не собрать»: the HTML handout is handed to the system, which prints it or
+    // saves it as a PDF (the site has no «Для печати» action any more, owner 27.11.2026)
     print: "Версия для печати",
-    // the one caption of a running lesson: how long it still lasts
-    timeLeft: "Осталось {n} мин",
-    actions: "Действия с занятием",
-    // the site finishes without asking; on a touch screen an accidental tap is likelier (05 §7 item 9)
-    finishTitle: "Завершить занятие?",
     // the dialog's confirm button: «Завершить занятие» does not fit half of a phone dialog, and the title
     // above it already names the lesson
     finishConfirm: "Завершить",
-    finishDescription: "Номерам без отметки итог проставится сам. Отменить нельзя.",
     // the one hint of an unscheduled lesson's board (`dict.planner.lessonBoard.noTime`, cut to a line)
     noTime: "Без времени занятие не начнётся",
-    // the caption of a student who has not opened the running lesson (the site: «ещё не в классе»)
-    notJoined: "не вошёл",
-    // «2/7» on the right of a student's row, in words for a screen reader (a bare «2/7» is read as a fraction)
-    solvedAria: "решено {done} из {total}",
     noTasks: "Задач пока нет",
     noFreeNumbers: "Все номера уже в наборе",
     // the topic itself is empty (`m.teacher.assign.noNumbers` on the assign tab says the same; the draft add sheet)
@@ -43,7 +33,6 @@ const ru = {
     // the audience of an open lesson in its row (the site's card says «Занято N из M»; a row has one short caption)
     signedUp: "записано {n}",
     // names of the figures in the tablet panel of the selected lesson
-    results: "Итоги",
     selecting: "Подбор",
     errors: "Ошибки"
   },
@@ -88,14 +77,8 @@ const ru = {
 const en: typeof ru = {
   lessonBoard: {
     print: "Print version",
-    timeLeft: "{n} min left",
-    actions: "Lesson actions",
-    finishTitle: "Finish the lesson?",
     finishConfirm: "Finish",
-    finishDescription: "Problems without a mark get a result automatically. This cannot be undone.",
     noTime: "A lesson without a time never starts",
-    notJoined: "not joined",
-    solvedAria: "{done} of {total} solved",
     noTasks: "No problems yet",
     noFreeNumbers: "Every problem is already in the set",
     noNumbers: "The topic has no problems",
@@ -113,7 +96,6 @@ const en: typeof ru = {
     empty: "No lessons yet",
     openLesson: "Open lesson “{title}”",
     signedUp: "{n} signed up",
-    results: "Results",
     selecting: "Selection",
     errors: "Errors"
   },

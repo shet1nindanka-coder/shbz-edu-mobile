@@ -75,7 +75,7 @@ export function planSignature(
 
 /**
  * Whether the plan progress of a board has moved since the signature seen before: the moment the screens
- * that show it without polling (lessons and drafts lists, student card, group pages) must be refreshed.
+ * that show it without polling (lessons and drafts lists, student card) must be refreshed.
  * The first signature (`previous === null`, the board just loaded) only initialises the comparison.
  */
 export function planProgressMoved(previous: string | null, next: string | null): boolean {

@@ -1,6 +1,7 @@
 import { View } from 'react-native';
 
 import type { StudentStreak } from '@/api/types';
+import { keepDashes } from '@/domain/keep-together';
 import { plural, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
@@ -99,7 +100,7 @@ export function WeekCard({ streak: cached, today, barHeight = 44, fill = false, 
 
       {texts.todayAction ? (
         <Text variant="small" color="textMuted" testID="streak-today-action">
-          {texts.todayAction}
+          {keepDashes(texts.todayAction)}
         </Text>
       ) : (
         <View style={styles.goal}>

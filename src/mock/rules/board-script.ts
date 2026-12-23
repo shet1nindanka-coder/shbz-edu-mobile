@@ -14,6 +14,8 @@
  *   phase, caps, `canDrawOnWhiteboard`, the presence check). A student fake does not draw while the students are
  *   locked (its cursor keeps moving); nobody's fake draws past 40 own items; it never changes the state; it is
  *   always on the leader's page (`state.teacherPage`), like a following student.
+ * - **Presence.** Being on the board counts as being at the lesson for a real student only: the script never marks
+ *   attendance (96 R12).
  * - **Determinism.** Every random choice comes from one PRNG per lesson, seeded by the lesson id, and every delay
  *   is a timer of the mock clock: the same lesson on the same clock replays the same events.
  */
@@ -21,6 +23,8 @@ import type {
   ApplyBoardOpsResult,
   PresenceView,
   StrokeData,
+  TextData,
+  WhiteboardConditionGroup,
   WhiteboardItem,
   WhiteboardMember,
   WhiteboardOp,
@@ -36,6 +40,8 @@ import {
   unionBounds,
   type Box,
 } from "@/domain/whiteboard";
+import { getDictionary } from "@/i18n/get-dictionary";
+import { format } from "@/lib/i18n/format";
 
 import type { MockTimer } from "../clock";
 import type { MockUser } from "../store/schema";
@@ -57,6 +63,8 @@ export type BoardScriptHost = {
   join(lessonId: string, member: WhiteboardMember): () => void;
   /** Whether any board item (any lesson, removed ones included) has this id. */
   hasItem(id: string): boolean;
+  /** The numbers of the lesson with their conditions, in the order of «Условие на доску» (`getWhiteboardConditions`). */
+  conditions(lessonId: string): WhiteboardConditionGroup[];
 };
 
 export interface MockBoardScript {
@@ -96,6 +104,9 @@ export const BOARD_SCRIPT_TIMINGS = {
   /** More scripted lines than this on the board: the oldest one is erased. */
   keepStrokes: 4,
 } as const;
+
+/** The condition card as the site puts it (`putText`), and how far under the page's content the script lays it. */
+const CARD = { width: 560, size: 16, color: "#1f2328", gap: 48 } as const;
 
 /** The clientId of the fake: `fake_<userId>` passes the site's `parseClientId` for every fixture id. */
 export function boardScriptClientId(userId: string): string {
@@ -502,14 +513,41 @@ export function createBoardScript(core: MockCore, deps: { q: MockQueries; host: 
       touch(circle, circleMs, (first) => {
         if (!first) return done();
         sendCursor(run);
-        after(run, T.laserGapMs, () => touch(zigzag, zigzagMs, () => done()));
+        after(run, T.laserGapMs, () =>
+          touch(zigzag, zigzagMs, (second) => {
+            // The touch is over: a pointer without the laser, or the trail would hang on the others' screens (C4).
+            if (second) sendCursor(run);
+            done();
+          }),
+        );
       });
     });
   };
 
-  // SYNC-TODO(board): the leader puts the condition card of the first number that has none on the board yet
-  // (95-sync-whiteboard §3.6). A free text is no longer a valid op, so until then the scene is a walk.
-  const card = walk;
+  /** A leader puts the condition of the first number that has none on the board yet; no such number — a walk. */
+  const card = (run: Run, done: () => void): void => {
+    const page = syncPage(run);
+    const items = host.items(run.lessonId);
+    const onBoard = new Set(items.flatMap((item) => (item.kind === "TEXT" ? [(item.data as TextData).text.split("\n", 1)[0]?.trim() ?? ""] : [])));
+    // The script writes in the school's language, whatever language the viewer reads.
+    const sign = getDictionary("ru").common.numberSign;
+    const next = host
+      .conditions(run.lessonId)
+      .flatMap((group) => group.items)
+      .find((item) => item.conditionLatex && !onBoard.has(format(sign, { n: item.number })));
+    if (!next) return walk(run, done);
+
+    // Below everything on the page, at its left edge: the card covers nothing.
+    const content = unionBounds(items.filter((item) => item.page === page).map((item) => itemBounds(item)));
+    const at = { x: Math.round(content?.minX ?? 80), y: Math.round((content?.maxY ?? 0) + CARD.gap) };
+    move(run, at, T.approachMs, false, (completed) => {
+      if (completed) {
+        const data: TextData = { ...at, text: `${format(sign, { n: next.number })}\n\n${next.conditionLatex}`, color: CARD.color, size: CARD.size, card: true, w: CARD.width };
+        applyOps(run, [{ type: "create", items: [{ id: freshId(run), page, kind: "TEXT", data }] }]);
+      }
+      done();
+    });
+  };
 
   const erase = (run: Run, done: () => void): void => {
     const oldest = liveStrokes(run)[0];

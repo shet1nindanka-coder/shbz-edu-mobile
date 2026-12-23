@@ -1,4 +1,4 @@
-// The sync engine of the lesson whiteboard (93-sync-whiteboard §3.8.5): a port of the data half of the site's
+// The sync engine of the lesson whiteboard (93-sync-whiteboard §3.8.5, 95-sync-whiteboard C6 – C8): a port of the data half of the site's
 // `components/lesson-whiteboard.tsx` — the items, the ops outbox, resync, undo / redo, the own live stroke,
 // the remote live strokes and image uploads. Plain TypeScript with injected timers and API calls, so the
 // rules are tested without React (`tests/board-engine.test.ts`); `use-board-sync.ts` binds it to the screen.
@@ -23,24 +23,33 @@ import {
   type LiveOrderState,
   type StrokeData,
   type TextData,
+  type WhiteboardCloseReason,
   type WhiteboardItem,
   type WhiteboardItemData,
   type WhiteboardRole,
   type WhiteboardState,
 } from '@/domain/whiteboard';
 import { translateItemData } from '@/domain/whiteboard-select';
+import { createSnapshotLoader, type SnapshotLoader, type SnapshotOutcome } from '@/domain/whiteboard-sync';
 import {
   CANCELLED_LIVE_LIMIT,
+  IMAGE_BUSY_PAUSE_MS,
+  IMAGE_BUSY_RETRIES,
   LIVE_INTERVAL_MS,
   LIVE_MAX_IN_FLIGHT,
   LIVE_STALE_MS,
-  RETRY_MS,
+  LIVE_TIMEOUT_MS,
+  LONG_TIMEOUT_MS,
+  SAVE_TIMEOUT_MS,
+  SNAPSHOT_TIMEOUT_MS,
   batchTake,
   connectionOf,
   mergeOps,
+  opPoints,
   pushBounded,
   queueWithUpdate,
   resyncItems,
+  saveRetryDelay,
   type BoardConnection,
   type ClientOp,
   type ItemChange,
@@ -77,6 +86,31 @@ export const DEFAULT_TIMERS: BoardTimers = {
   },
 };
 
+/** A request of the board hung: it has no text of its own, so a toast falls back to the general one. */
+export class BoardTimeoutError extends Error {
+  constructor() {
+    super('');
+    this.name = 'BoardTimeoutError';
+  }
+}
+
+/** The promise, or a `BoardTimeoutError` after `ms`: a hung request must not stop what waits behind it. */
+export function withTimeout<T>(timers: Pick<BoardTimers, 'setTimeout' | 'clearTimeout'>, promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = timers.setTimeout(() => reject(new BoardTimeoutError()), ms);
+    promise.then(
+      (value) => {
+        timers.clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        timers.clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 /** A message for the toast; the screen words it (`dict.whiteboard.errors.*`). */
 export type BoardToast =
   | { kind: 'saveFailed'; error: string | null }
@@ -90,6 +124,10 @@ export type BoardEngineSnapshot = {
   state: WhiteboardState;
   connection: BoardConnection;
   closed: boolean;
+  /** Why it closed; the first reason stays («отменено» must not turn into «нет доступа» of a later answer). */
+  closeReason: WhiteboardCloseReason | null;
+  /** The board could not be read: what the others have drawn may be missing on screen. It is read again and again. */
+  snapshotFailing: boolean;
   undo: number;
   redo: number;
 };
@@ -111,6 +149,20 @@ export type RemoteLive = {
 
 /** The own stroke being drawn (or the shape being dragged), drawn by the live layer. */
 export type OwnStroke = { tool: StrokeData['tool']; color: string; width: number; points: number[]; straight?: boolean; arrow?: boolean };
+
+/**
+ * What the live layer draws, a new object on every change. The layer reads only this and never the engine: the React Compiler
+ * would memoise a read of the mutable maps on the engine itself, which never changes.
+ */
+export type BoardLive = {
+  /** The others' strokes being written, as far as they are revealed. */
+  drafts: readonly { id: string; page: number; tool: StrokeData['tool']; color: string; width: number; points: readonly number[] }[];
+  ownStroke: OwnStroke | null;
+  marquee: Box | null;
+  /** Items the selection rectangle takes now. */
+  hits: readonly WhiteboardItem[];
+  submitFrame: { page: number; box: Box } | null;
+};
 
 /** The own live stroke of the running gesture: chunks go out every 30 ms, up to 3 in flight. */
 export type LiveDraft = {
@@ -142,6 +194,11 @@ export function writeFailureKind(error: unknown): ErrorKind {
   return 'other';
 }
 
+/** «The board is busy» (too much written or read in a minute, a full queue): a wait, not a refusal. */
+function isBusy(error: unknown): boolean {
+  return isApiError(error) && error.code === 'rateLimited' && error.details?.reason === 'busy';
+}
+
 function messageOf(error: unknown): string | null {
   return isApiError(error) || error instanceof Error ? error.message || null : null;
 }
@@ -171,8 +228,11 @@ export class BoardEngine {
   private readonly localImageFiles = new Map<string, PhotoUpload>();
   readonly remoteLive = new Map<string, RemoteLive>();
   ownStroke: OwnStroke | null = null;
-  /** The selection rectangle being dragged on empty space (world units). */
+  /** The selection rectangle being dragged on empty space (world units), and the ids it takes if it is let go now. */
   marquee: Box | null = null;
+  marqueeHits: readonly string[] = [];
+  /** The frame of «Сдать»: while it is dragged and after it, until it is handed in or dropped. */
+  submitFrame: { page: number; box: Box } | null = null;
 
   private readonly api: BoardEngineApi;
   private readonly timers: BoardTimers;
@@ -180,9 +240,10 @@ export class BoardEngine {
   private snapshot: BoardEngineSnapshot;
   private readonly listeners = new Set<Listener>();
   private readonly liveListeners = new Set<Listener>();
-  private liveVersion = 0;
+  private live: BoardLive = { drafts: [], ownStroke: null, marquee: null, hits: [], submitFrame: null };
   private toastListener: ((toast: BoardToast) => void) | null = null;
   private stateListener: ((state: WhiteboardState, previous: WhiteboardState) => void) | null = null;
+  private movedListener: (() => void) | null = null;
 
   private readonly pendingCreate = new Set<string>();
   private readonly pendingRemove = new Set<string>();
@@ -193,6 +254,9 @@ export class BoardEngine {
   private inFlight = false;
   private flushTimer: unknown = null;
   private retryTimer: unknown = null;
+  /** Saves failed in a row: the pause before the next try grows with them. */
+  private saveFailures = 0;
+  private loader: SnapshotLoader;
   private undoStack: UndoEntry[] = [];
   private redoStack: UndoEntry[] = [];
   private readonly cancelledLive = new Set<string>();
@@ -212,11 +276,13 @@ export class BoardEngine {
     this.timers = options.timers ?? DEFAULT_TIMERS;
     this.newId = options.newId ?? (() => newWhiteboardItemId());
     for (const item of options.initial.items) this.items.set(item.id, item);
-    this.snapshot = { version: 0, state: options.initial.state, connection: 'connecting', closed: false, undo: 0, redo: 0 };
+    this.snapshot = { version: 0, state: options.initial.state, connection: 'connecting', closed: false, closeReason: null, snapshotFailing: false, undo: 0, redo: 0 };
+    this.loader = this.createLoader();
   }
 
   /** Starts the timers (an effect calls it; `dispose` in its cleanup). */
   start(): void {
+    if (this.disposed) this.loader = this.createLoader();
     this.disposed = false;
     if (this.staleTimer === null) this.scheduleStaleSweep();
     if (this.queue.length > 0) this.scheduleFlush(0);
@@ -237,7 +303,7 @@ export class BoardEngine {
     return () => this.liveListeners.delete(listener);
   };
 
-  getLiveVersion = (): number => this.liveVersion;
+  getLive = (): BoardLive => this.live;
 
   onToast(listener: ((toast: BoardToast) => void) | null): void {
     this.toastListener = listener;
@@ -246,6 +312,11 @@ export class BoardEngine {
   /** A `state` event or a resync changed the board's state (a student follows `teacherPage`). */
   onState(listener: ((state: WhiteboardState, previous: WhiteboardState) => void) | null): void {
     this.stateListener = listener;
+  }
+
+  /** The lesson got another time: the page of the board has to be read again. */
+  onMoved(listener: (() => void) | null): void {
+    this.movedListener = listener;
   }
 
   private update(patch: Partial<BoardEngineSnapshot>): void {
@@ -258,7 +329,16 @@ export class BoardEngine {
   }
 
   private bumpLive(): void {
-    this.liveVersion += 1;
+    const drafts = [...this.remoteLive.entries()].map(([id, entry]) => ({
+      id,
+      page: entry.page,
+      tool: entry.tool,
+      color: entry.color,
+      width: entry.width,
+      points: entry.points.slice(0, entry.shown),
+    }));
+    const hits = this.marqueeHits.flatMap((id) => this.items.get(id) ?? []);
+    this.live = { drafts, ownStroke: this.ownStroke, marquee: this.marquee, hits, submitFrame: this.submitFrame };
     this.liveListeners.forEach((listener) => listener());
   }
 
@@ -284,19 +364,23 @@ export class BoardEngine {
     this.stateListener?.(state, previous);
   }
 
-  setClosed(): void {
+  setClosed(reason: WhiteboardCloseReason): void {
     if (this.snapshot.closed) return;
-    this.update({ closed: true });
+    this.update({ closed: true, closeReason: reason });
   }
 
   setConnection(connection: BoardConnection): void {
     if (this.snapshot.connection !== connection) this.update({ connection });
   }
 
-  /** The stream's state: open → live, connecting, refused / closed → offline. */
+  /**
+   * The stream's state: open → live, connecting, refused / closed → offline. A refusal does not say why, so the board is
+   * read: the answer tells that the lesson was cancelled or moved.
+   */
   onStreamState(state: RealtimeConnectionState): void {
     if (state.status === 'closed' && this.snapshot.closed) return;
     this.setConnection(connectionOf(state));
+    if (state.status === 'refused' || state.status === 'closed') this.requestSnapshot();
   }
 
   /* ───── local edits ───── */
@@ -384,7 +468,8 @@ export class BoardEngine {
     this.inFlight = true;
     let retry = false;
     try {
-      const result = await this.api.applyOps({ clientId: this.clientId, ops });
+      const points = ops.reduce((sum, op) => sum + opPoints(op), 0);
+      const result = await withTimeout(this.timers, this.api.applyOps({ clientId: this.clientId, ops }), SAVE_TIMEOUT_MS + points);
       if (this.disposed) return;
       // A write went through: the stream is alive, a temporary «offline» is over.
       if (this.snapshot.connection === 'offline' && this.streamOpen) this.setConnection('live');
@@ -401,14 +486,14 @@ export class BoardEngine {
         }
       }
       // The server skipped something (foreign, locked, a page too far): show the board as it really is.
-      if (result.skipped > 0) void this.resync();
+      if (result.skipped > 0) this.requestSnapshot();
     } catch (error) {
       const kind = writeFailureKind(error);
-      if (kind === 'closed') this.setClosed();
+      if (kind === 'closed') this.setClosed('expired');
       else if (kind === 'retry') retry = true;
       else if (kind === 'other') {
         this.toast({ kind: 'saveFailed', error: messageOf(error) });
-        void this.resync();
+        this.requestSnapshot();
       }
     } finally {
       this.inFlight = false;
@@ -421,11 +506,13 @@ export class BoardEngine {
         this.retryTimer = this.timers.setTimeout(() => {
           this.retryTimer = null;
           void this.flush();
-        }, RETRY_MS);
+        }, saveRetryDelay(this.saveFailures));
       }
+      this.saveFailures += 1;
       return;
     }
 
+    this.saveFailures = 0;
     created.forEach((id) => this.pendingCreate.delete(id));
     removed.forEach((id) => this.pendingRemove.delete(id));
     // The update went through; unless a newer one replaced it, the snapshot no longer needs patching.
@@ -546,17 +633,32 @@ export class BoardEngine {
     this.bump();
     void (async () => {
       try {
-        await this.api.uploadImage({ clientId: this.clientId, id, page, ...data, file });
+        await this.sendImage({ clientId: this.clientId, id, page, ...data, file });
       } catch (error) {
         if (this.disposed) return;
         this.removeLocal([id]);
-        if (writeFailureKind(error) === 'closed') this.setClosed();
+        if (writeFailureKind(error) === 'closed') this.setClosed('expired');
         this.toast({ kind: 'imageFailed', error: messageOf(error) });
       } finally {
         this.pendingCreate.delete(id);
       }
     })();
     return id;
+  }
+
+  /** One upload; while the board is busy with the writes of the others it waits and asks again: the same id is recognised. */
+  private async sendImage(input: Parameters<BoardEngineApi['uploadImage']>[0]): Promise<void> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await withTimeout(this.timers, this.api.uploadImage(input), LONG_TIMEOUT_MS);
+        return;
+      } catch (error) {
+        if (attempt >= IMAGE_BUSY_RETRIES || !isBusy(error) || this.disposed) throw error;
+        await new Promise<void>((resolve) => {
+          this.timers.setTimeout(resolve, IMAGE_BUSY_PAUSE_MS);
+        });
+      }
+    }
   }
 
   /** Copies of items shifted by `offset`: strokes and texts in one create, images by upload. */
@@ -591,18 +693,39 @@ export class BoardEngine {
 
   /* ───── resync ───── */
 
-  /** Reads the board again and lays it under the own unconfirmed edits. */
-  async resync(): Promise<void> {
+  private createLoader(): SnapshotLoader {
+    return createSnapshotLoader({
+      load: () => this.readSnapshot(),
+      onFailing: (failing) => {
+        if (this.snapshot.snapshotFailing !== failing) this.update({ snapshotFailing: failing });
+      },
+      setTimer: this.timers.setTimeout,
+      clearTimer: this.timers.clearTimeout,
+    });
+  }
+
+  /** Reads the board again until it works; requests made meanwhile become one more read after it (C7). */
+  requestSnapshot(): void {
+    this.loader.request();
+  }
+
+  /** One read of the board, laid under the own unconfirmed edits. */
+  private async readSnapshot(): Promise<SnapshotOutcome> {
+    if (this.snapshot.closed) return 'stop';
     this.resyncing = true;
     this.buffered = [];
     try {
-      const view = await this.api.getBoard();
-      if (this.disposed) return;
+      const view = await withTimeout(this.timers, this.api.getBoard(), SNAPSHOT_TIMEOUT_MS);
+      if (this.disposed) return 'stop';
       if (view.phase === 'closed') {
-        this.setClosed();
-        return;
+        this.setClosed('expired');
+        return 'stop';
       }
-      if (!view.snapshot) return;
+      // The lesson was moved and its board is not open yet: the page itself says when it opens.
+      if (!view.snapshot) {
+        this.movedListener?.();
+        return 'stop';
+      }
       this.items = resyncItems({
         snapshot: view.snapshot.items,
         buffered: this.buffered,
@@ -613,9 +736,14 @@ export class BoardEngine {
       });
       this.bump();
       this.setState(view.snapshot.state);
+      return 'ok';
     } catch (error) {
-      if (writeFailureKind(error) === 'closed') this.setClosed();
-      // No network: the next `connected` resyncs again.
+      if (this.disposed) return 'stop';
+      const kind = writeFailureKind(error);
+      if (kind === 'closed') this.setClosed('expired');
+      else if (isApiError(error) && error.status === 404) this.setClosed('noAccess');
+      else if (kind !== 'session') return 'retry';
+      return 'stop';
     } finally {
       this.resyncing = false;
       this.buffered = [];
@@ -634,12 +762,16 @@ export class BoardEngine {
     if (event.type === 'connected') {
       this.streamOpen = true;
       this.setConnection('live');
-      void this.resync();
+      this.requestSnapshot();
       void this.flush();
       return;
     }
     if (event.type === 'closed') {
-      this.setClosed();
+      this.setClosed(event.reason);
+      return;
+    }
+    if (event.type === 'moved') {
+      this.movedListener?.();
       return;
     }
     // The own echo — by client and author: a clientId is visible to all, a forged one must not hide edits.
@@ -795,6 +927,19 @@ export class BoardEngine {
     this.bumpLive();
   }
 
+  /** What the rectangle takes now; the same set does not draw again. */
+  setMarqueeHits(ids: readonly string[]): void {
+    if (ids.join() === this.marqueeHits.join()) return;
+    this.marqueeHits = ids;
+    this.bumpLive();
+  }
+
+  setSubmitFrame(frame: { page: number; box: Box } | null): void {
+    if (frame === this.submitFrame) return;
+    this.submitFrame = frame;
+    this.bumpLive();
+  }
+
   /** A new own stroke: its id marks the chunks, the stored stroke replaces them. */
   startDraft(input: { page: number; tool: StrokeData['tool']; color: string; width: number; x: number; y: number }): LiveDraft {
     const draft: LiveDraft = { id: this.newId(), page: input.page, tool: input.tool, color: input.color, width: input.width, points: [input.x, input.y], sent: 0, seq: 0, liveOff: false, done: false };
@@ -822,8 +967,7 @@ export class BoardEngine {
     draft.seq += 1;
     sender.inFlight += 1;
     sender.lastAt = this.timers.now();
-    this.api
-      .sendLive(chunk)
+    withTimeout(this.timers, this.api.sendLive(chunk), LIVE_TIMEOUT_MS)
       .catch((error: unknown) => {
         // Refused (locked, closed): no more chunks; the stored stroke still goes and is refused there.
         if (isApiError(error) && error.code !== 'rateLimited' && error.code !== 'network') draft.liveOff = true;
@@ -867,6 +1011,7 @@ export class BoardEngine {
   /** Stops every timer; queued ops stay (a remount with `start` sends them). */
   dispose(): void {
     this.disposed = true;
+    this.loader.dispose();
     for (const handle of [this.flushTimer, this.retryTimer, this.staleTimer, this.revealFallback, this.liveSender.timer]) {
       if (handle !== null) this.timers.clearTimeout(handle);
     }

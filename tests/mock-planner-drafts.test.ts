@@ -280,6 +280,8 @@ describe("planner.createHomeworkPlan", () => {
     assert.equal((await rejects(p.createHomeworkPlan(draftInput({ deadlineAt: "" })), "topicAndDeadlineRequired", 400)).message, required);
     await rejects(p.createHomeworkPlan(draftInput({ deadlineAt: "в пятницу" })), "topicAndDeadlineRequired", 400);
     await rejects(p.createHomeworkPlan(draftInput({ deadlineAt: iso(-DAY_MS) })), "topicAndDeadlineRequired", 400);
+    // A year outside 2000–2100 is no deadline at all.
+    await rejects(p.createHomeworkPlan(draftInput({ deadlineAt: "2101-01-01T00:00:00.000Z" })), "topicAndDeadlineRequired", 400);
     // "In the future" is strict: now itself is refused, one millisecond later is fine.
     await rejects(p.createHomeworkPlan(draftInput({ deadlineAt: iso(0) })), "topicAndDeadlineRequired", 400);
     assert.equal((await p.createHomeworkPlan(draftInput({ deadlineAt: iso(1) }))).plan, "queued");

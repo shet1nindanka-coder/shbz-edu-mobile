@@ -6,6 +6,8 @@
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import test from "node:test";
 import assert from "node:assert/strict";
+import { isNumberLocked } from "@/components/lesson-number-picker/logic";
+import { MAX_PLAN_ITEMS } from "@/domain/lesson-plan";
 import { fixedOffsetZone } from "@/domain/time-zone";
 import {
   CAPACITY_DEFAULT,
@@ -168,4 +170,20 @@ test("targetQuery: defaults left out; a search looks through everyone", () => {
 test("toggleId keeps the order of selection", () => {
   assert.deepEqual(toggleId(toggleId(toggleId([], "b"), "a"), "b"), ["a"]);
   assert.deepEqual(toggleId(["a"], "c"), ["a", "c"]);
+});
+
+test("the 41st number cannot be picked, a picked one can always be taken out (owner 18.12.2026)", () => {
+  let picked: string[] = [];
+  // What the form does on a tap: the card is locked, or its number is toggled.
+  const tap = (id: string) => {
+    const locked = isNumberLocked({ selected: picked.includes(id), disabled: false, remaining: MAX_PLAN_ITEMS - picked.length });
+    if (!locked) picked = toggleId(picked, id);
+  };
+  for (let index = 1; index <= 41; index += 1) tap(`n${index}`);
+  assert.equal(picked.length, 40);
+  assert.equal(picked.includes("n41"), false);
+  tap("n1");
+  tap("n41");
+  assert.equal(picked.length, 40);
+  assert.deepEqual([picked.includes("n1"), picked.at(-1)], [false, "n41"]);
 });

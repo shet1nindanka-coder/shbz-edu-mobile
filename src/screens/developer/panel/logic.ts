@@ -2,12 +2,13 @@
 // 91-sync-developer C4–C6; the site's `/developer/panel`): the «Сейчас» and «Платформа» stat
 // blocks, the four real AI budgets, the service actions and the broadcast form. Dates are shown in the
 // device zone. No React, no RN — covered by tests/developer-panel-logic.test.ts.
-import type { AiBudgetKey, AiBudgetUsage, BroadcastRequest, DeveloperPanelStats, Locale, PanelAction } from '@/api/types';
+import type { AiBudgetKey, AiBudgetUsage, BroadcastRequest, DeveloperPanelStats, Locale, PanelAction, PhotoRetentionQuestion } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
 import { aiBudgetPercent, formatRubAmount } from '@/domain/developer-stats';
 import { formatFileSize } from '@/domain/files';
+import { namesakeIds, studentSearchMatcher } from '@/domain/student-list';
 import { zonedDayKey, zonedYear, type DisplayZone } from '@/domain/time-zone';
-import { format, intlLocaleOf, type Dictionary } from '@/lib/i18n';
+import { format, intlLocaleOf, plural, type Dictionary } from '@/lib/i18n';
 import type { IconName } from '@/ui';
 
 type DevPanelDict = Dictionary['planner']['devPanel'];
@@ -168,18 +169,58 @@ export const PANEL_ACTION_ROWS: readonly PanelActionRow[] = [
   { action: 'test-telegram', icon: 'send', label: 'testTelegram', hint: 'testTelegramHint', confirm: null },
 ];
 
+// ───────────────────────────── the question before photos are deleted ─────────────────────────────
+
+export type RetentionQuestionTexts = { title: string; description: string; confirm: string; pending: string };
+
+/**
+ * Words of the server's question (the site's `PhotoRetentionDialog`): the clean-up started now names how many
+ * photos go and how old they are; a shorter term names the present one and what the next clean-up will delete.
+ */
+export function retentionQuestionTexts(question: PhotoRetentionQuestion, t: DevPanelDict['retentionConfirm'], locale: Locale): RetentionQuestionTexts {
+  const { photos, days, previousDays } = question;
+  const daysText = plural(locale, days, t.daysForms);
+  if (previousDays === null) {
+    return { title: plural(locale, photos, t.runTitleForms), description: format(t.runText, { days: daysText }), confirm: t.run, pending: t.running };
+  }
+  return {
+    title: format(t.shorterTitle, { days: daysText }),
+    description: [
+      previousDays > 0 ? plural(locale, previousDays, t.currentForms) : t.currentNone,
+      photos > 0 ? plural(locale, photos, t.shorterTextForms) : t.shorterTextNone,
+    ].join(' '),
+    confirm: t.shorten,
+    pending: t.shortening,
+  };
+}
+
 // ───────────────────────────── broadcast ─────────────────────────────
 
 export const BROADCAST_TITLE_MAX = 120;
 export const BROADCAST_BODY_MAX = 300;
 
 export type BroadcastMode = 'all' | 'selected';
-export type BroadcastStudent = { id: string; name: string };
+export type BroadcastStudent = { id: string; name: string; login: string };
 
-/** Students whose name contains the query (case-insensitive); a blank query keeps everyone. */
+/**
+ * Students found by name or login, in any keyboard layout and in transliteration (`studentSearchMatcher`, the rules
+ * of the accounts list); a login typed in full comes first — «ivan.petrov» would be lost among «ivan.petrov2» …
+ * «ivan.petrov19» otherwise. A blank query keeps everyone.
+ */
 export function filterRecipients<T extends BroadcastStudent>(students: readonly T[], query: string): T[] {
-  const needle = query.trim().toLowerCase();
-  return needle ? students.filter((student) => student.name.toLowerCase().includes(needle)) : [...students];
+  const login = query.trim().toLowerCase();
+  if (!login) return [...students];
+  const found = students.filter(studentSearchMatcher(query));
+  return [...found.filter((student) => student.login === login), ...found.filter((student) => student.login !== login)];
+}
+
+/**
+ * Whose login is written under the name: full namesakes always (nothing else tells them apart), everybody while a
+ * search is typed (it may have matched the login). A login is no caption otherwise (docs/design/glass-over-paper.md §1a);
+ * it is always spoken.
+ */
+export function loginShownIds(students: readonly BroadcastStudent[], query: string): ReadonlySet<string> {
+  return new Set(query.trim() ? students.map((student) => student.id) : namesakeIds(students));
 }
 
 /** Picked students in the order of the full list (by name), dropping ids that left the list. */

@@ -2,9 +2,11 @@ import { View } from 'react-native';
 
 import type { ParentCallStudentOverview, RecordCallResponse } from '@/api/types';
 import { useI18n } from '@/i18n';
+import { useLatched } from '@/screens/teacher/students/use-latched';
 import { makeStyles } from '@/theme';
 import { BottomSheet } from '@/ui';
 
+import { LoginLine } from '../list/login-line';
 import { CallHistory } from './call-history';
 import { RecordCallFields, RecordCallSaveButton } from './record-call-form';
 import { useRecordCall, type RecordCallTarget } from './use-record-call';
@@ -16,13 +18,15 @@ export type RecordCallSheetProps = {
   target: RecordCallTarget | null;
   /** The live overview row of that student: its history is shown under the form. */
   student: ParentCallStudentOverview | null;
+  /** His login, when another row bears the same name. */
+  login: string | null;
   /** The list is reloading after a saved call: the next record waits for the new state. */
   settling: boolean;
   onClose: () => void;
   /** The call is saved; the form spins until the returned promise settles (the list has the new state). */
   onSaved: (response: RecordCallResponse, target: RecordCallTarget) => Promise<void> | void;
   /** The student is gone (deleted): the list must drop the row. */
-  onMissing: (message: string) => void;
+  onMissing: (message: string, target: RecordCallTarget) => void;
 };
 
 /**
@@ -31,12 +35,15 @@ export type RecordCallSheetProps = {
  * calls under it, without a caption. After Save the sheet stays with its spinner until the list has the new
  * state, then closes. The form is emptied when the sheet has closed: a cancelled comment never comes back.
  */
-export function RecordCallSheet({ target, student, settling, onClose, onSaved, onMissing }: RecordCallSheetProps) {
+export function RecordCallSheet({ target, student, login, settling, onClose, onSaved, onMissing }: RecordCallSheetProps) {
   const styles = useStyles();
   const { m } = useI18n();
   const form = useRecordCall({ target, onSaved, onMissing });
-  // The history belongs to the student the form shows, also while the sheet slides away.
-  const history = student && form.shown && student.studentId === form.shown.studentId && student.history.length > 0 ? student : null;
+  // The history and the login belong to the student the form shows, also while the sheet slides away.
+  const shown = useLatched(student);
+  const shownLogin = useLatched(student ? (login ?? '') : null) || null;
+  const person = shown && form.shown && shown.studentId === form.shown.studentId ? shown : null;
+  const history = person && person.history.length > 0 ? person : null;
 
   return (
     <BottomSheet
@@ -55,6 +62,7 @@ export function RecordCallSheet({ target, student, settling, onClose, onSaved, o
     >
       {form.shown ? (
         <View style={styles.content}>
+          {person ? <LoginLine login={shownLogin} style={styles.login} /> : null}
           <RecordCallFields form={form} />
           {history ? (
             <View style={styles.history}>
@@ -68,6 +76,8 @@ export function RecordCallSheet({ target, student, settling, onClose, onSaved, o
 }
 
 const useStyles = makeStyles((t) => ({
+  // Under the name in the sheet's title row, whose button makes the row taller than the text.
+  login: { marginTop: -t.space.lg },
   content: { gap: t.space.lg, paddingTop: t.space.xs },
   // No caption: the hairline is what parts the form from the earlier calls.
   history: { borderTopWidth: t.borders.hairline, borderTopColor: t.colors.rowBorder },

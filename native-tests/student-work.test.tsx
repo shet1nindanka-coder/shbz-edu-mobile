@@ -149,6 +149,45 @@ describe('homework card note', () => {
 });
 
 describe('live lesson', () => {
+  it('repeats "I am in class" by itself until it arrives: 3 seconds, then 10 (95-sync-student §2.5)', async () => {
+    const app = await visit({
+      as: 'kirill@example.com',
+      url: '/student/lesson',
+      arrange: ({ mock }) => mock.controls.set('forceNextError', { method: 'studentWork.joinLesson', error: 'network', times: 2 }),
+    });
+    const joinedAt = () => app.mock.backend.store.participants.findUnique('lessonStudent', 'les_live|usr_kirill')?.joinedAt ?? null;
+    expect(joinedAt()).toBeNull();
+    await app.advance(4000);
+    expect(joinedAt()).toBeNull();
+    await app.advance(11_000);
+    await app.settle();
+    expect(joinedAt()).not.toBeNull();
+    // Nothing of it is the student's business.
+    expect(visibleText(app)).not.toContain('Нет связи с сервером');
+  });
+
+  it('keeps the shots of a failed hand-in: «Повторить» sends the same ones', async () => {
+    const app = await visit({ as: 'polina@example.com', url: '/student/lesson' });
+    const [number] = await submittableLessonNumbers(app);
+    await app.rntl.act(async () => app.mock.controls.set('forceNextError', { method: 'studentWork.submitLessonItem', error: 'network', times: 1 }));
+    device().picker.nextAssets = [photo(1)];
+    await pressNode(app, `lesson-tile-${number}`);
+    await pressNode(app, `lesson-submit-${number}`);
+    await tap(app, '#photo-source-library');
+    await keepPickedPhotosWhole(app);
+    await tap(app, '#lesson-preview-send');
+    await app.advance(2000);
+    await app.settle();
+    expect(byTestId(app, `lesson-submit-error-${number}`)).not.toBeNull();
+    const submissions = () => app.mock.backend.store.submissions.count();
+    const before = submissions();
+    await pressNode(app, `lesson-resend-${number}`);
+    await app.advance(2000);
+    await app.settle();
+    expect(submissions()).toBe(before + 1);
+    expect(byTestId(app, `lesson-submit-error-${number}`)).toBeNull();
+  });
+
   it('repeats "I am in class" on the next entry into the tab after a failed call', async () => {
     const app = await visit({
       as: 'kirill@example.com',
@@ -228,13 +267,17 @@ describe('cool-down stays explained after the error notice is dismissed', () => 
     await tap(app, '#photo-source-library');
     await keepPickedPhotosWhole(app);
     await app.settle();
-    expect(byTestId(app, 'homework-photos-error')).not.toBeNull();
+    // The photo is not lost: it stays with a red edge, and the notice with «Повторить» cannot be dismissed over it.
+    expect(byTestId(app, 'homework-photos-unsent')).not.toBeNull();
+    expect(visibleText(app)).toContain('1 фото не отправлено');
+    expect(isDisabled(byTestId(app, 'homework-photos-retry'))).toBe(true);
     expect(byTestId(app, 'homework-photos-wait')).not.toBeNull();
     expect(waitLines(app)).toBe(1);
 
-    await tap(app, 'button:Закрыть');
+    // The student takes the photo off himself: the notice goes with it, the add tile stays locked and explained.
+    await tap(app, 'button:Убрать неотправленное фото, solution-1.jpg');
     await app.settle();
-    expect(byTestId(app, 'homework-photos-error')).toBeNull();
+    expect(byTestId(app, 'homework-photos-unsent')).toBeNull();
     expect(visibleText(app)).toMatch(WAIT_LINE);
     expect(byTestId(app, 'homework-photos-wait')).not.toBeNull();
   });
@@ -299,7 +342,10 @@ describe('cool-down stays explained after the error notice is dismissed', () => 
     expect(submits().every((node) => isDisabled(node))).toBe(true);
 
     const errorNotice = app.screen.queryAllByTestId(/^lesson-submit-error-/)[0];
-    const dismiss = app.rntl.within(errorNotice).queryAllByRole('button')[0];
+    // The shots are kept: «Повторить» sends them once the wait is over; the ✕ after it drops them.
+    const [resend, dismiss] = app.rntl.within(errorNotice).queryAllByRole('button');
+    expect(resend.props.testID).toBe(`lesson-resend-${numbers[0]}`);
+    expect(isDisabled(resend as never)).toBe(true);
     await app.rntl.fireEvent.press(dismiss);
     await app.settle();
     expect(app.screen.queryAllByTestId(/^lesson-submit-error-/).length).toBe(0);
@@ -333,22 +379,21 @@ describe('deadline card title wraps inside the card', () => {
     expect(textOf(title).length).toBeGreaterThan(0);
     expect(String(card.props.accessibilityLabel ?? '')).toContain(textOf(title));
     // It wraps (two lines) rather than being cut at one.
-    expect(title.props.numberOfLines).toBe(2);
+    expect(title.props.numberOfLines).toBe(3);
     const column = flattenStyle(title.parent?.props.style);
     expect(column.flex).toBe(1);
     expect(column.minWidth).toBe(0);
   });
 
-  // What «Обзор» shows instead of the hero card: the homework rows (the lesson is a row of the same list
-  // since the December sync). Their titles are one line that is cut, so it is the flex item holding the
-  // text that must be able to shrink inside the card: the column of texts of a homework row.
+  // What «Обзор» shows instead of the hero card: the homework rows, the next to hand in first. It is the flex item
+  // holding the text that must be able to shrink inside the card: the column of texts of a homework row.
   it('the texts of a homework row on «Обзор» can shrink inside the card', async () => {
     const app = await visit({ as: ILYA, url: '/student' });
-    const card = byTestId(app, 'home-upcoming-card-hw_ilya_overdue');
+    const card = byTestId(app, 'home-upcoming-card-hw_ilya_today');
     expect(card).not.toBeNull();
     const title = all(card as HostNode, (node) => node.type === 'Text')[0];
     expect(textOf(title).length).toBeGreaterThan(0);
-    expect(title.props.numberOfLines).toBe(1);
+    expect(title.props.numberOfLines).toBe(3);
     const shrinking = flattenStyle(title.parent?.props.style);
     expect(shrinking.flex).toBe(1);
     expect(shrinking.minWidth).toBe(0);

@@ -13,7 +13,7 @@ import { canSubmitPassword } from './account-form';
 import { PasswordFeedback } from './password-feedback';
 import { useLatched } from './use-latched';
 
-export type ResetPasswordTarget = { id: string; name: string };
+export type ResetPasswordTarget = { id: string; name: string; login?: string };
 
 export type PasswordResetSheetProps = {
   /** The account whose password is replaced; `null` closes the sheet. */
@@ -98,7 +98,7 @@ export function PasswordResetSheet({
     },
   });
 
-  const canSubmit = canSubmitPassword(password) && !limit.waiting;
+  const canSubmit = canSubmitPassword(password, shown ?? undefined) && !limit.waiting;
 
   const submit = () => {
     if (!target || !canSubmit || inFlight.current) return;
@@ -162,7 +162,7 @@ export function PasswordResetSheet({
             disabled={reset.isPending}
             testID={`${testIDPrefix}-input`}
           />
-          <PasswordFeedback password={password} okText={t.passwordOk} testID={`${testIDPrefix}-feedback`} />
+          <PasswordFeedback password={password} owner={shown ?? undefined} okText={t.passwordOk} testID={`${testIDPrefix}-feedback`} />
         </View>
         {error ? <Notice tone="error" text={error} testID={`${testIDPrefix}-error`} /> : null}
         {/* Outside the error: closing the sheet clears the error, the lock stays (it is per user). */}

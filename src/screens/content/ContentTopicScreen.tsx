@@ -4,14 +4,15 @@ import { useState } from 'react';
 import { errorText, isNotFoundError, qk, useApi } from '@/api';
 import type { TopicNumber } from '@/api/types';
 import type { ViewerFile } from '@/components/files';
-import { LoadFailure, loadFailureOf } from '@/components/load-failure';
+import { MoreButton } from '@/components/action-sheet';
+import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useStillHere, type ScreenParams } from '@/navigation';
 import { useCurrentUser } from '@/providers';
 import { DetailAppBar, NotFoundScreen } from '@/screens/shell';
 import { usePullRefresh } from '@/services/query';
 import { useTheme } from '@/theme';
-import { IconButton, LoadingState, Notice, Panel, Panels, Screen, Text } from '@/ui';
+import { LoadingState, Notice, Panel, Panels, Screen } from '@/ui';
 
 import { TopicActionsSheet } from './browse/topic-actions-sheet';
 import { TopicFiles } from './browse/topic-files';
@@ -26,8 +27,8 @@ export type ContentTopicScreenProps = ScreenParams['content.topic'];
  * `content.topic` (docs/spec/07-developer-content.md §1.2; layout: docs/design/glass-over-paper.md §7): the
  * topic as a student gets it — the theory and tasks files — and its numbers as a grid of tiles; a tile
  * opens the number with its statement and answer. The two cards carry no titles (§1a): rows and tiles
- * say what they are. Read-only for both roles; a DEVELOPER additionally gets
- * the «⋯» with the way to the editor and «Удалить тему».
+ * say what they are; the description stands with the title, in the header. Read-only for both roles; a
+ * DEVELOPER additionally gets the «⋯» with the way to the editor and «Удалить тему».
  */
 export function ContentTopicScreen({ topicId }: ContentTopicScreenProps) {
   const theme = useTheme();
@@ -46,6 +47,7 @@ export function ContentTopicScreen({ topicId }: ContentTopicScreenProps) {
   const detail = useQuery({ queryKey: qk('content', 'getTopic', topicId), queryFn: () => api.content.getTopic(topicId) });
   const data = detail.data;
   const failure = loadFailureOf(detail);
+  const refreshFailure = refreshFailureOf(detail);
   // The screen stays mounted under the editor and the number screen: realtime first, and a stale topic is
   // asked again when the screen is returned to (00 §2.3).
   useRefetchOnFocus([detail]);
@@ -69,10 +71,11 @@ export function ContentTopicScreen({ topicId }: ContentTopicScreenProps) {
         <DetailAppBar
           // The eyebrow («Тема») stands in until the topic is read.
           title={topic?.title ?? dict.topics.view.eyebrow}
+          subtitle={topic?.description || undefined}
           backTitle={m.shell.tabs.topics}
           right={
             isDeveloper && topic ? (
-              <IconButton icon="more" accessibilityLabel={m.content.topic.actions} onPress={() => setActionsOpen(true)} testID="topic-actions" />
+              <MoreButton name={topic.title} onPress={() => setActionsOpen(true)} testID="topic-actions" />
             ) : undefined
           }
         />
@@ -85,14 +88,8 @@ export function ContentTopicScreen({ topicId }: ContentTopicScreenProps) {
     >
       {topic ? (
         <>
-          {detail.isError && !deleted && !isTopicLeaving(topicId) ? (
-            <Notice tone="error" text={errorText(detail.error, m.common.errors.generic)} testID="topic-refresh-error" />
-          ) : null}
-          {/* The description is data, but not a paragraph to read here: one line (§1a). */}
-          {topic.description ? (
-            <Text variant="small" color="textMuted" numberOfLines={1} accessibilityLabel={topic.description} testID="topic-description">
-              {topic.description}
-            </Text>
+          {refreshFailure && !deleted && !isTopicLeaving(topicId) ? (
+            <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="topic-refresh-error" />
           ) : null}
           <Panels>
             <Panel weight={2} testID="topic-materials">
@@ -115,7 +112,8 @@ export function ContentTopicScreen({ topicId }: ContentTopicScreenProps) {
             visible={actionsOpen}
             title={topic?.title ?? dict.topics.view.eyebrow}
             onClose={() => setActionsOpen(false)}
-            onEdit={() => navigation.open({ screen: 'content.topicEdit', topicId })}
+            other="edit"
+            onOther={() => navigation.open({ screen: 'content.topicEdit', topicId })}
             onDelete={() => setDeleteOpen(true)}
           />
           <DeleteTopicDialog

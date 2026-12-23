@@ -1,5 +1,5 @@
 // The board mock: the stream (`board.subscribe`), presence, live chunks and cursors (93-sync-whiteboard §3.6.3,
-// §3.6.4; 94 R6). Everything is delivered in later microtasks; timers run on the manual clock.
+// §3.6.4; 94 R6; 95-sync-whiteboard C6, §3.5.3, §9: why it ends, `moved`, the check at once). Everything is delivered in later microtasks; timers run on the manual clock.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -214,7 +214,7 @@ describe("board stream: the handshake", () => {
     limited.unsubscribe();
   });
 
-  it("no access, a board that is not open and no session end the stream with closed", async () => {
+  it("no access and a closed board end the stream with the reason; a board that is not open yet says `moved`; no session — closed", async () => {
     const mock = boardMock();
     await as(mock, LOGIN.olga);
     const olga = record(mock, LIVE, "c_olga");
@@ -225,8 +225,14 @@ describe("board stream: the handshake", () => {
     await as(mock, LOGIN.ilya);
     const upcoming = record(mock, "les_ilya_tomorrow", "c_ilya");
     await flush();
-    // SYNC-TODO(board): an upcoming board answers `moved` (95-sync-whiteboard §3.5.3).
-    assert.deepEqual(upcoming.events, [{ type: "closed", reason: "expired" }]);
+    // Nothing has closed: the page itself says when the board opens.
+    assert.deepEqual(upcoming.events, [{ type: "moved" }]);
+    assert.deepEqual(upcoming.states.map((state) => state.status), ["connecting", "closed"]);
+
+    await as(mock, LOGIN.artem);
+    const over = record(mock, "les_g_unfinalized", "c_artem_over");
+    await flush();
+    assert.deepEqual(over.events, [{ type: "closed", reason: "expired" }]);
 
     mock.signOut();
     const anonymous = record(mock, LIVE, "c_anon");
@@ -303,6 +309,84 @@ describe("board stream: the end of a stream", () => {
     assert.equal(mock.store.boards.has(LIVE), false);
     assert.equal(mock.store.boardItems.by("lessonId", LIVE).length, 0);
     assert.deepEqual(mock.ctx.board.members(LIVE), []);
+  });
+
+  it("a co-leader who has left loses the board at once, not within a minute", async () => {
+    const mock = boardMock();
+    await as(mock, LOGIN.igor);
+    const igor = record(mock, LIVE, "c_igor");
+    await as(mock, LOGIN.anna);
+    const anna = record(mock, LIVE, "c_anna");
+    await flush();
+    await as(mock, LOGIN.dev);
+    await mock.api.planner.setLessonLeaders(LIVE, [ID.anna]);
+    await flush();
+    assert.deepEqual(igor.events.at(-1), { type: "closed", reason: "noAccess" });
+    assert.equal(igor.states.at(-1)?.status, "closed");
+    assert.equal(anna.states.at(-1)?.status, "open");
+    assert.deepEqual(lastPresence(anna), ["c_anna"]);
+    anna.unsubscribe();
+  });
+
+  it("the sign-in the stream was opened with is gone: noAccess at the minute check, another session of the user does not help", async () => {
+    const mock = boardMock();
+    await as(mock, LOGIN.artem);
+    const token = mock.api.getSessionToken();
+    const artem = record(mock, LIVE, "c_artem");
+    await flush();
+    const session = mock.store.sessions.findUnique("token", token ?? "");
+    assert.ok(session);
+    // The password was changed on another phone, which stays signed in.
+    mock.ctx.auth.createSession(ID.artem);
+    mock.store.sessions.delete(session.id);
+    mock.clock.advance(59_000);
+    await flush();
+    assert.equal(artem.states.at(-1)?.status, "open");
+    mock.clock.advance(1_000);
+    await flush();
+    assert.deepEqual(artem.events.at(-1), { type: "closed", reason: "noAccess" });
+    assert.deepEqual(mock.ctx.board.members(LIVE), []);
+  });
+
+  it("the lesson got another time and the board is still open: `moved`, the stream goes on to the new closing time", async () => {
+    const mock = boardMock();
+    await as(mock, LOGIN.artem);
+    const artem = record(mock, LIVE, "c_artem");
+    await flush();
+    artem.clear();
+    const lesson = mock.store.lessons.get(LIVE);
+    assert.ok(lesson?.startsAt);
+    const before = whiteboardWindow(lesson)?.closesAt.getTime() ?? 0;
+    const moved = mock.store.lessons.update(LIVE, { startsAt: new Date(Date.parse(lesson.startsAt) + 20 * MINUTE_MS).toISOString() });
+    mock.ctx.board.forget(LIVE, "moved");
+    await flush();
+    assert.deepEqual(artem.events, [{ type: "moved" }]);
+    assert.ok(mock.store.boardItems.by("lessonId", LIVE).length > 0, "the rows stay");
+    // Past the old closing time the stream is alive; at the new one it closes.
+    mock.clock.set(before + 1);
+    await flush();
+    assert.deepEqual(artem.events.filter((event) => event.type === "closed"), []);
+    mock.clock.set(whiteboardWindow(moved)?.closesAt.getTime() ?? 0);
+    await flush();
+    assert.deepEqual(artem.events.at(-1), { type: "closed", reason: "expired" });
+  });
+
+  it("moved so far ahead that the board is not open: `moved` once, the state closed, no `closed` event; the board goes without a PDF", async () => {
+    const mock = boardMock();
+    await as(mock, LOGIN.artem);
+    const artem = record(mock, LIVE, "c_artem");
+    await flush();
+    artem.clear();
+    mock.store.lessons.update(LIVE, { startsAt: new Date(mock.ctx.now() + 24 * 60 * MINUTE_MS).toISOString() });
+    mock.ctx.board.forget(LIVE, "moved");
+    await flush();
+    assert.deepEqual(artem.events, [{ type: "moved" }]);
+    assert.deepEqual(artem.states, [{ status: "closed" }]);
+    assert.deepEqual(mock.ctx.board.members(LIVE), []);
+    const view = await mock.api.board.getBoard(LIVE);
+    assert.equal(view.phase, "upcoming");
+    assert.equal(mock.store.boards.has(LIVE), false);
+    assert.equal(mock.ctx.board.pdfUntil(LIVE), null);
   });
 
   it("a reseed closes the streams", async () => {

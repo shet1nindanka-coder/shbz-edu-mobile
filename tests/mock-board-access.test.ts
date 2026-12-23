@@ -9,7 +9,8 @@ import { describe, it } from "node:test";
 import { ApiError } from "../src/api/errors";
 import { MINUTE_MS } from "../src/domain/moscow-time";
 import { whiteboardWindow } from "../src/domain/whiteboard";
-import { LIVE, LOGIN, as, boardMock, strokeOp } from "./mock-board-support";
+import type { TestMock } from "../src/mock/testing";
+import { ID, LIVE, LOGIN, as, boardMock, flush, record, strokeOp } from "./mock-board-support";
 
 async function rejectsWith(promise: Promise<unknown>, code: string, status?: number): Promise<void> {
   await assert.rejects(promise, (error: unknown) => {
@@ -247,5 +248,89 @@ describe("the board page model", () => {
     await as(mock, LOGIN.anna);
     mock.api.controls.exhaust("api:whiteboard-read", "usr_anna");
     await rejectsWith(mock.api.board.getBoard(LIVE), "rateLimited", 429);
+  });
+});
+
+describe("the view: pages and «Сдать»", () => {
+  it("pageLimit is the student seats + 1, by the capacity of an open lesson or the people of an individual one", async () => {
+    const mock = boardMock();
+    await as(mock, LOGIN.anna);
+    assert.equal((await mock.api.board.getBoard(LIVE)).pageLimit, 9);
+    assert.equal((await mock.api.board.getBoard("les_dasha_soon")).pageLimit, 2);
+  });
+
+  it("submitWindow: a student while the check is on — 5 min before the start … 20 min after the end; nobody else", async () => {
+    const mock = boardMock();
+    const lesson = mock.store.lessons.get(LIVE);
+    assert.ok(lesson?.startsAt);
+    const start = Date.parse(lesson.startsAt);
+    await as(mock, LOGIN.artem);
+    assert.deepEqual((await mock.api.board.getBoard(LIVE)).submitWindow, {
+      opensAt: new Date(start - 5 * MINUTE_MS).toISOString(),
+      closesAt: new Date(start + (lesson.durationMinutes + 20) * MINUTE_MS).toISOString(),
+    });
+    await as(mock, LOGIN.anna);
+    assert.equal((await mock.api.board.getBoard(LIVE)).submitWindow, null);
+    await as(mock, LOGIN.artem);
+    mock.store.patchSettings({ lessonCheckEnabled: false });
+    assert.equal((await mock.api.board.getBoard(LIVE)).submitWindow, null);
+    mock.store.patchSettings({ lessonCheckEnabled: true, aiEnabled: false });
+    assert.equal((await mock.api.board.getBoard(LIVE)).submitWindow, null);
+  });
+});
+
+describe("being on the board is being at the lesson (96 R12)", () => {
+  const absent = (mock: TestMock, studentId: string): string => {
+    const participant = mock.ctx.q.participantOf(LIVE, studentId);
+    assert.ok(participant);
+    mock.store.participants.update(participant.id, { joinedAt: null, attendance: "UNKNOWN" });
+    return participant.id;
+  };
+
+  it("any successful call of a student marks him present; a refused one and a leader's do not", async () => {
+    const mock = boardMock();
+    const artem = absent(mock, ID.artem);
+    const polina = absent(mock, ID.polina);
+    await as(mock, LOGIN.anna);
+    await mock.api.board.getBoard(LIVE);
+    await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [strokeOp("wb_anna_presence")] });
+    assert.equal(mock.store.participants.get(artem)?.joinedAt, null);
+    await as(mock, LOGIN.artem);
+    await rejectsWith(mock.api.board.applyOps(LIVE, { clientId: "c_artem", ops: [{ type: "state", pageCount: 3 }] }), "boardLeaderOnly");
+    assert.equal(mock.store.participants.get(artem)?.joinedAt, null);
+    await mock.api.board.applyOps(LIVE, { clientId: "c_artem", ops: [strokeOp("wb_artem_presence")] });
+    assert.equal(mock.store.participants.get(artem)?.joinedAt, mock.ctx.nowIso());
+    assert.equal(mock.store.participants.get(artem)?.attendance, "PRESENT");
+    assert.equal(mock.store.participants.get(polina)?.joinedAt, null);
+  });
+
+  it("the teacher's mark stays", async () => {
+    const mock = boardMock();
+    const artem = absent(mock, ID.artem);
+    mock.store.participants.update(artem, { attendance: "LATE" });
+    await as(mock, LOGIN.artem);
+    await mock.api.board.getBoard(LIVE);
+    assert.equal(mock.store.participants.get(artem)?.attendance, "LATE");
+    assert.notEqual(mock.store.participants.get(artem)?.joinedAt, null);
+  });
+
+  it("who opened the board early and only watches is marked by his stream once the lesson is open for work", async () => {
+    const mock = boardMock();
+    const lesson = mock.store.lessons.get("les_dasha_soon");
+    assert.ok(lesson?.startsAt);
+    // The board is open 30 minutes before the start, the lesson itself 5.
+    mock.clock.set(Date.parse(lesson.startsAt) - 6 * MINUTE_MS);
+    await as(mock, LOGIN.dasha);
+    const dasha = record(mock, "les_dasha_soon", "c_dasha");
+    await flush();
+    const participant = mock.store.participants.by("lessonId", "les_dasha_soon")[0];
+    assert.ok(participant);
+    mock.clock.advance(40_000);
+    await flush();
+    assert.equal(mock.store.participants.get(participant.id)?.joinedAt, null);
+    mock.clock.advance(40_000);
+    await flush();
+    assert.notEqual(mock.store.participants.get(participant.id)?.joinedAt, null);
+    dasha.unsubscribe();
   });
 });

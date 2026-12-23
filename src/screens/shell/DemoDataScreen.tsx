@@ -16,6 +16,7 @@ import {
   getDemoBackend,
   getDemoPersonas,
   setLoginPrefill,
+  useLessonCall,
   useSession,
   type DemoPersona,
   type ForcedError,
@@ -43,6 +44,10 @@ import {
 
 import { DetailAppBar } from './DetailAppBar';
 import { NotFoundScreen } from './NotFoundScreen';
+
+type DemoBackend = NonNullable<ReturnType<typeof getDemoBackend>>;
+type MockCallEvent = Parameters<DemoBackend['controls']['callEvent']>[0];
+type MockSettings = DemoBackend['backend']['store']['settings'];
 
 const LATENCY_PRESETS: Record<string, { minMs: number; maxMs: number }> = {
   none: { minMs: 0, maxMs: 0 },
@@ -107,6 +112,33 @@ const VIDEO_SERVER_OPTIONS: SelectOption<MockControls['videoServer']>[] = [
   { value: 'off', label: 'Not configured (no calls anywhere)' },
 ];
 
+// The lesson video call (95-sync-lesson-call §3.5.8), listed here for the same reason.
+const CALL_JOIN_OPTIONS: SelectOption<string>[] = [
+  { value: 'none', label: 'Enter as usual' },
+  { value: 'full', label: 'No seats left (lessonCallFull)' },
+  { value: 'elsewhere', label: 'On another device (lessonCallElsewhere)' },
+  { value: 'removed', label: 'Removed by the leader (lessonCallRemoved)' },
+  { value: 'closed', label: 'The call is over (lessonCallClosed)' },
+  { value: 'network', label: 'No connection (network)' },
+];
+type CallDeviceProblem = NonNullable<MockControls['callDevices']['camera']>;
+const CALL_DEVICE_PROBLEMS: CallDeviceProblem[] = ['denied', 'busy', 'missing', 'unsupported', 'other'];
+const CALL_DEVICE_OPTIONS: SelectOption<string>[] = [{ value: 'none', label: 'As it is' }, ...CALL_DEVICE_PROBLEMS.map((value) => ({ value, label: value }))];
+const CALL_MODES: MockSettings['lessonCallsMode'][] = ['off', 'selected', 'all'];
+const CALL_EVENTS: { value: MockCallEvent; label: string }[] = [
+  { value: 'drop', label: 'Drop the link' },
+  { value: 'lose', label: 'Lose the call' },
+  { value: 'moved', label: 'Moved to another device' },
+  { value: 'removed', label: 'Removed by the leader' },
+  { value: 'finished', label: 'Lesson finished' },
+  { value: 'mutedByLeader', label: 'Muted by the leader' },
+  { value: 'flipFails', label: 'Next flip fails' },
+  { value: 'weakOwn', label: 'Own link is weak' },
+  { value: 'weakRemote', label: 'Their link is weak' },
+  { value: 'freeze', label: 'Freeze the picture' },
+  { value: 'screenShare', label: 'Share a screen on / off' },
+];
+
 const CHECK_OUTCOME_OPTIONS: SelectOption<string>[] = [
   { value: 'rule', label: 'Rule V (scripted by fixtures)' },
   { value: 'verdicts:correct', label: 'All correct' },
@@ -138,6 +170,7 @@ export function DemoDataScreen() {
   const navigation = useAppNavigation();
   const { status, user, signOut } = useSession();
   const realtime = useRealtimeState();
+  const { live: callLive } = useLessonCall();
 
   // The controls live in the mock store, outside React: a counter re-reads them after every change.
   const [, setRevision] = useState(0);
@@ -476,6 +509,83 @@ export function DemoDataScreen() {
             style={styles.button}
             testID="demo-rearm-lesson"
           />
+        </SectionCard>
+
+        <SectionCard title="Video call">
+          <View style={styles.stack}>
+            <Switch
+              trailing
+              label="Scripted participants"
+              description="The other people of the lesson come, speak, turn cameras on and off. Off: the room is empty."
+              value={controls.callScript}
+              onValueChange={(value) => set('callScript', value)}
+              testID="demo-call-script"
+            />
+            <Switch
+              trailing
+              label="Full room (12 people)"
+              value={controls.callCrowd}
+              onValueChange={(value) => set('callCrowd', value)}
+              testID="demo-call-crowd"
+            />
+            <Select
+              label="Outcome of the next entry"
+              options={CALL_JOIN_OPTIONS}
+              value={controls.callNextJoin ?? 'none'}
+              onChange={(value) => set('callNextJoin', value === 'none' ? null : (value as MockControls['callNextJoin']))}
+              placeholder="Choose"
+              closeLabel={m.common.actions.close}
+              testID="demo-call-join"
+            />
+            <Select
+              label="Camera"
+              options={CALL_DEVICE_OPTIONS}
+              value={controls.callDevices.camera ?? 'none'}
+              onChange={(value) => set('callDevices', { ...controls.callDevices, camera: CALL_DEVICE_PROBLEMS.find((kind) => kind === value) ?? null })}
+              placeholder="Choose"
+              closeLabel={m.common.actions.close}
+              testID="demo-call-camera"
+            />
+            <Select
+              label="Microphone"
+              options={CALL_DEVICE_OPTIONS}
+              value={controls.callDevices.mic ?? 'none'}
+              onChange={(value) => set('callDevices', { ...controls.callDevices, mic: CALL_DEVICE_PROBLEMS.find((kind) => kind === value) ?? null })}
+              placeholder="Choose"
+              closeLabel={m.common.actions.close}
+              testID="demo-call-mic"
+            />
+            <Text variant="kickerSm">Setting: lessonCallsMode</Text>
+            <Segmented
+              fill
+              options={CALL_MODES.map((value) => ({ value, label: value }))}
+              value={settings.lessonCallsMode}
+              onChange={(value) => {
+                const mode = CALL_MODES.find((entry) => entry === value);
+                if (mode) patchSettings({ lessonCallsMode: mode });
+                // Whether a lesson offers its call rides on the lessons that are already on the screens.
+                void queryClient.invalidateQueries();
+              }}
+            />
+            <View style={styles.rowButtons}>
+              {CALL_EVENTS.map((event) => (
+                <Button
+                  key={event.value}
+                  label={event.label}
+                  variant="outline"
+                  size="sm"
+                  disabled={!callLive}
+                  onPress={() => void backend.controls.callEvent(event.value)}
+                  testID={`demo-call-${event.value}`}
+                />
+              ))}
+            </View>
+            {callLive ? null : (
+              <Text variant="caption" color="textMuted">
+                The buttons work while a call is on: enter one, then come back here.
+              </Text>
+            )}
+          </View>
         </SectionCard>
 
         <SectionCard title="Board">

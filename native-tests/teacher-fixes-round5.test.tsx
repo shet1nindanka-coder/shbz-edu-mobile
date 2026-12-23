@@ -190,6 +190,8 @@ describe('accessible names contain the visible label (#415)', () => {
     // number row opens.
     it(`${locale}: student card lessons and review`, async () => {
       const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/lessons', locale });
+      expect(await pressTestId(app, 'student-lessons-past')).toBe(true);
+      await app.settle();
       for (const id of ['les_budget', 'les_d2']) {
         expect(await pressTestId(app, `student-lesson-toggle-${id}`)).toBe(true);
         await app.settle();

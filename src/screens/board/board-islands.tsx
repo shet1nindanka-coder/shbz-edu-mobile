@@ -5,7 +5,6 @@
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { WHITEBOARD_MAX_PAGES } from '@/domain/whiteboard';
 import { presenceColor, presenceInitials, type ShapeKind } from '@/domain/whiteboard-select';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
@@ -15,12 +14,11 @@ import { BoardDivider, BoardIsland, BoardToolButton } from './board-controls';
 import { avatarRow, type BoardConnection, type BoardLayout, type BoardPerson, type FollowTarget } from './board-logic';
 import type { BoardTool } from './board-pointer';
 import { SHAPE_ICONS } from './board-props';
+import { BoardStatus } from './board-status';
 import type { BoardViewStore } from './board-view';
 
 const useStyles = makeStyles((t) => ({
   titleBlock: { flexShrink: 1, minWidth: 0, paddingHorizontal: t.space.xxs, gap: t.space.xxxs },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
-  dot: { width: t.space.xs, height: t.space.xs, borderRadius: t.radii.full },
   avatars: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: t.space.xxs },
   avatar: {
     width: t.sizes.control.xs,
@@ -44,7 +42,7 @@ const useStyles = makeStyles((t) => ({
     borderWidth: t.borders.hairline,
     borderColor: t.colors.dangerBorder,
   },
-  bannerText: { color: t.colors.dangerText },
+  bannerText: { color: t.colors.dangerText, textAlign: 'center' },
   follow: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs, paddingLeft: t.space.md },
   followText: { flexShrink: 1 },
   pageText: { minWidth: t.sizes.control.md, textAlign: 'center' },
@@ -56,6 +54,7 @@ export function BoardTitleIsland({
   layout,
   title,
   connection,
+  closed,
   keptUntil,
   onBack,
   canUndo,
@@ -66,6 +65,7 @@ export function BoardTitleIsland({
   layout: BoardLayout;
   title: string;
   connection: BoardConnection;
+  closed: boolean;
   keptUntil: string | null;
   onBack: () => void;
   canUndo: boolean;
@@ -74,10 +74,8 @@ export function BoardTitleIsland({
   onRedo: () => void;
 }) {
   const styles = useStyles();
-  const theme = useTheme();
   const { dict } = useI18n();
   const t = dict.whiteboard;
-  const dotColor = connection === 'live' ? theme.status.GREEN.solid : connection === 'connecting' ? theme.status.YELLOW.solid : theme.status.RED.solid;
   return (
     <BoardIsland style={{ flexShrink: 1 }}>
       <BoardToolButton icon="back" label={t.back} onPress={onBack} testID="board-back" />
@@ -86,12 +84,7 @@ export function BoardTitleIsland({
           <Text variant="bodyStrong" numberOfLines={1}>
             {title}
           </Text>
-          <View style={styles.statusRow}>
-            <View style={[styles.dot, { backgroundColor: dotColor }]} />
-            <Text variant="caption" numberOfLines={1}>
-              {layout.keptUntil && keptUntil ? `${t.status[connection]} · ${keptUntil}` : t.status[connection]}
-            </Text>
-          </View>
+          <BoardStatus connection={connection} closed={closed} keptUntil={layout.keptUntil ? keptUntil : null} />
         </View>
       )}
       {layout.phone ? null : <BoardDivider />}
@@ -145,6 +138,8 @@ export function BoardAvatars({ people, following, onFollow, onMore }: { people: 
 
 export type BoardLeaderActions = {
   canAdd: boolean;
+  /** How many pages the board may have: the student seats + 1. */
+  pageLimit: number;
   onAdd: () => void;
   locked: boolean;
   onLock: () => void;
@@ -200,7 +195,7 @@ export function BoardPagesIsland({
           <BoardDivider />
           <BoardToolButton
             icon="plus"
-            label={leader.canAdd ? t.actions.addPage : format(t.actions.pagesLimit, { n: WHITEBOARD_MAX_PAGES })}
+            label={leader.canAdd ? t.actions.addPage : format(t.actions.pagesLimit, { n: leader.pageLimit })}
             disabled={!leader.canAdd || leader.disabled}
             onPress={leader.onAdd}
           />
@@ -295,6 +290,7 @@ export function BoardToolIsland({
   onTool,
   canDraw,
   leader,
+  submit,
   onImage,
   onCondition,
   dividers,
@@ -306,6 +302,8 @@ export function BoardToolIsland({
   canDraw: boolean;
   /** The condition tool is for leaders (and only when the lesson has a set). */
   leader: boolean;
+  /** «Сдать решение» — a student, while the lesson takes solutions; also while drawing is locked. */
+  submit: boolean;
   onImage: () => void;
   onCondition: () => void;
   dividers: boolean;
@@ -313,6 +311,7 @@ export function BoardToolIsland({
 }) {
   const { dict } = useI18n();
   const t = dict.whiteboard.tools;
+  const submitLabel = dict.whiteboard.submit.toolHint;
   const button = (value: BoardTool, icon: Parameters<typeof BoardToolButton>[0]['icon'], label: string, disabled = false) => (
     <BoardToolButton key={value} icon={icon} label={label} selected={tool === value} disabled={disabled} width={width} onPress={() => onTool(value)} testID={`board-tool-${value}`} />
   );
@@ -331,11 +330,13 @@ export function BoardToolIsland({
       {divider('d3')}
       <BoardToolButton icon="image" label={t.image} disabled={!canDraw} width={width} onPress={onImage} testID="board-tool-image" />
       {leader ? <BoardToolButton icon="file" label={t.condition} disabled={!canDraw} width={width} onPress={onCondition} testID="board-tool-condition" /> : null}
+      {submit ? divider('d4') : null}
+      {submit ? button('submit', 'send', submitLabel) : null}
     </BoardIsland>
   );
 }
 
-/** The number of buttons of the tool island (for the phone's width rule). */
-export function toolCount(leader: boolean): number {
-  return leader ? 9 : 8;
+/** The number of buttons of the tool island (for the phone's width rule): nine at most, a leader's or a student's with «Сдать». */
+export function toolCount(leader: boolean, submit: boolean): number {
+  return leader || submit ? 9 : 8;
 }

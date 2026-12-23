@@ -1,18 +1,18 @@
 import { View } from 'react-native';
 
-import type { LessonBoardParticipant } from '@/api/types';
-import { countByStatus } from '@/domain/number-focus';
-import { format, useI18n } from '@/i18n';
+import type { ClassOverviewRow } from '@/domain/lesson-class-overview';
+import type { DerivedLessonStatus } from '@/domain/lesson-status';
 import { makeStyles, useTheme } from '@/theme';
-import { Avatar, ListRow, Spinner, StatusBar, Text, accessibilityLabelOf } from '@/ui';
+import { PressableScale, Spinner, Text, accessibilityLabelOf } from '@/ui';
 
-import { boardTileStatus, solvedCount } from './board-logic';
-import type { CaptionText } from './use-participant-caption';
+import { PresenceAvatar } from './presence-avatar';
+import { SegmentScale } from './segment-scale';
+import type { ClassRowView } from './use-board-signal';
 
 export type ParticipantRowProps = {
-  participant: LessonBoardParticipant;
-  /** What the student is at: the row draws it only when it asks for the teacher. */
-  caption: CaptionText;
+  row: ClassOverviewRow;
+  view: ClassRowView;
+  lessonStatus: DerivedLessonStatus;
   /** The AI plan of this student is being built: the set is not there yet. */
   planPending: boolean;
   /** The student whose numbers the panel next to the list shows (tablet). */
@@ -22,53 +22,85 @@ export type ParticipantRowProps = {
 };
 
 /**
- * One student of the lesson board (layout: mockups `PT-board`, `T-board`): avatar, name and «2/7», the
- * solved numbers of the set, on the right. A caption appears only when the student needs the teacher's eye
- * («Ошибка», «№ 010206», «не вошёл») — red when it is urgent. A tablet has the room for the bar by result
- * before the count. The whole row opens the student's numbers.
+ * One student of the lesson (docs/design/glass-over-paper.md §7 «The class on the lesson board»; owner 22.12.2026): four
+ * lines, a deliberate exception to «a row is a title and one caption» — the name with «3/7» on the right, his OWN topic,
+ * the scale of his numbers, and one signal only when the teacher is needed. The whole row opens the student's numbers.
  */
-export function ParticipantRow({ participant, caption, planPending, selected = false, divider, onPress }: ParticipantRowProps) {
+export function ParticipantRow({ row, view, lessonStatus, planPending, selected = false, divider = true, onPress }: ParticipantRowProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const { m } = useI18n();
-  const total = participant.items.length;
-  const done = solvedCount(participant.items);
-
-  const right = planPending ? (
-    <Spinner size={theme.sizes.icon.sm} color="accentSolid" />
-  ) : total > 0 ? (
-    <View style={styles.right}>
-      {theme.tablet ? <StatusBar counts={countByStatus(participant.items.map((item) => ({ status: boardTileStatus(item) })))} style={styles.bar} /> : null}
-      <Text variant="smallBold" tabular numberOfLines={1} style={styles.count}>
-        {`${done}/${total}`}
-      </Text>
-    </View>
-  ) : undefined;
+  const live = lessonStatus === 'ACTIVE';
+  const signal = view.signal?.drawn ? view.signal : null;
 
   return (
-    <ListRow
-      left={<Avatar name={participant.studentName} tone="neutral" />}
-      title={participant.studentName}
-      subtitle={caption.row ?? undefined}
-      subtitleTone={caption.attention ? 'attention' : 'muted'}
-      right={right}
-      selected={selected}
-      divider={divider}
+    <PressableScale
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabelOf(view.label)}
+      accessibilityState={{ selected }}
       onPress={onPress}
-      accessibilityLabel={accessibilityLabelOf([
-        participant.studentName,
-        caption.text,
-        // In words: the «2/7» the eye reads would be spoken as a fraction.
-        total > 0 && !planPending ? format(m.planner.lessonBoard.solvedAria, { done, total }) : null,
-      ])}
-      testID={`lesson-participant-toggle-${participant.id}`}
-    />
+      scaleTo={1}
+      testID={`lesson-participant-toggle-${row.id}`}
+      style={[styles.row, divider ? styles.divider : null, selected ? styles.selected : null]}
+      pressedStyle={styles.pressed}
+    >
+      <PresenceAvatar name={row.studentName} present={row.present} live={live} />
+      <View style={styles.texts}>
+        <View style={styles.head}>
+          <Text variant="bodyStrong" numberOfLines={2} style={styles.name}>
+            {row.studentName}
+          </Text>
+          {planPending ? (
+            <Spinner size={theme.sizes.icon.sm} color="accentSolid" />
+          ) : view.figure ? (
+            <Text variant="smallBold" tabular numberOfLines={1}>
+              {view.figure}
+            </Text>
+          ) : null}
+        </View>
+        {view.topic ? (
+          <View style={styles.topic}>
+            <Text variant="small" color="textMuted" numberOfLines={1} style={styles.topicName}>
+              {view.topic.topic}
+            </Text>
+            {view.topic.more ? (
+              // «и ещё 1» stays whole: without it nobody sees that there are several topics.
+              <Text variant="small" color="textMuted" numberOfLines={1}>
+                {view.topic.more}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+        {row.total > 0 && lessonStatus !== 'PLANNED' ? (
+          <View style={styles.scale}>
+            <SegmentScale main={row.main} extra={row.extra} testID={`lesson-participant-scale-${row.id}`} />
+          </View>
+        ) : null}
+        {signal ? (
+          <Text
+            variant={signal.color === 'yellowText' ? 'smallStrong' : 'smallBold'}
+            color={signal.color}
+            tabular
+            style={styles.signal}
+            testID={`lesson-participant-signal-${row.id}`}
+          >
+            {signal.text}
+          </Text>
+        ) : null}
+      </View>
+    </PressableScale>
   );
 }
 
 const useStyles = makeStyles((t) => ({
-  right: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, flexShrink: 0 },
-  // Two rows high is as wide as the mockup's bar; it must not stretch with the row.
-  bar: { alignSelf: 'center', width: t.sizes.row * 2 },
-  count: { minWidth: t.space.xxl, textAlign: 'right' },
+  row: { minHeight: t.sizes.row, flexDirection: 'row', alignItems: 'flex-start', gap: t.space.md, paddingVertical: t.space.md, paddingHorizontal: t.space.card },
+  divider: { borderBottomWidth: t.borders.hairline, borderBottomColor: t.colors.rowBorder },
+  selected: { backgroundColor: t.colors.softBg },
+  pressed: { opacity: 0.6 },
+  texts: { flex: 1, minWidth: 0, gap: t.space.xxxs, minHeight: t.sizes.avatarSm, justifyContent: 'center' },
+  head: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: t.space.md },
+  name: { flexShrink: 1 },
+  topic: { flexDirection: 'row', gap: t.space.xxs },
+  topicName: { flexShrink: 1 },
+  scale: { paddingTop: t.space.xxs },
+  signal: { paddingTop: t.space.xxs },
 }));

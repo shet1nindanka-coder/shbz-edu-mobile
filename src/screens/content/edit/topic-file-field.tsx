@@ -4,11 +4,12 @@ import { View } from 'react-native';
 
 import { errorText, hasErrorCode, qk, useApi } from '@/api';
 import type { StoredFileRef, TopicDetail } from '@/api/types';
+import { SheetActionRow, SheetActionSeparator } from '@/components/action-sheet';
 import { fileIconName, fileTypeLabel, viewerFileKind, type ViewerFile } from '@/components/files';
 import { formatFileSize } from '@/domain/files';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { BottomSheet, Button, Card, Dialog, Icon, IconButton, IconTile, ListRow, Notice, Text } from '@/ui';
+import { BottomSheet, Card, Dialog, Icon, IconButton, IconTile, ListRow, Notice, Text } from '@/ui';
 
 import { UploadSlotField } from '../browse/upload-slot-field';
 import type { UploadSlot } from '../browse/use-upload-slot';
@@ -35,8 +36,9 @@ export type TopicFileFieldProps = {
 /**
  * One file of the «Файлы» block (docs/spec/07-developer-content.md §1.3 item 4, §3.3; layout: the
  * `D-topic-edit` mockup; text: docs/design/glass-over-paper.md §1a): a box that names the slot. The box
- * opens a sheet with everything that can be done to the file — open it, pick the one that replaces it,
- * and «Удалить», an immediate action of its own, independent of the form.
+ * opens a sheet with everything that can be done to the file — open it, pick the one that replaces it, and
+ * delete it, an immediate action of its own, independent of the form. The sheet is the «⋯» of the box, so the
+ * deletion is its last row, under a line, with its full name (95-sync-developer §7 item 1).
  */
 export function TopicFileField({ kind, topicId, file, slot, disabled, uploadsLimited, onOpen, onNotice }: TopicFileFieldProps) {
   const styles = useStyles();
@@ -189,15 +191,17 @@ export function TopicFileField({ kind, topicId, file, slot, disabled, uploadsLim
           />
 
           {file ? (
-            <Button
-              label={dict.topics.widgets.delete}
-              accessibilityLabel={texts.label}
-              variant="danger"
-              leftIcon="trash"
-              disabled={disabled}
-              onPress={() => leaveSheetFor('confirm')}
-              testID={`edit-${kind}-delete`}
-            />
+            <View style={styles.actions}>
+              <SheetActionSeparator />
+              <SheetActionRow
+                label={texts.label}
+                icon="trash"
+                tone="danger"
+                disabled={disabled}
+                onPress={() => leaveSheetFor('confirm')}
+                testID={`edit-${kind}-delete`}
+              />
+            </View>
           ) : null}
         </View>
       </BottomSheet>
@@ -228,4 +232,5 @@ const useStyles = makeStyles((t) => ({
   box: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, flexGrow: 1, flexBasis: t.tablet ? '45%' : '100%' },
   texts: { flex: 1, minWidth: 0, gap: t.space.xxxs },
   sheet: { gap: t.space.lg },
+  actions: { gap: t.space.xxs },
 }));

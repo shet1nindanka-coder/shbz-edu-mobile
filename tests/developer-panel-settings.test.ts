@@ -1,4 +1,4 @@
-// The Settings tab as data (src/screens/developer/panel/settings-form.ts): the 25 fields with the site's
+// The Settings tab as data (src/screens/developer/panel/settings-form.ts): the 29 fields with the site's
 // ranges, the draft ⇄ settings conversion and the stepper.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
@@ -15,9 +15,12 @@ import {
   draftToSettings,
   invalidFields,
   isDraftDirty,
+  isFieldShown,
   parseNumberInput,
+  pickedCallTeachers,
   stepNumberInput,
   toDraft,
+  toggleCallTeacher,
   type NumberFieldSpec,
 } from "@/screens/developer/panel/settings-form";
 
@@ -61,16 +64,13 @@ const fieldOf = (key: string): NumberFieldSpec => {
   return field;
 };
 
-// SYNC-TODO(developer): the groups «Проверка решений» and «Видеозвонки» of the site's form (95-sync-developer §3.6.3).
-const NOT_IN_FORM_YET = ["aiCheckModel", "aiCheckReasoningEffort", "lessonCallsMode", "lessonCallTeacherIds"];
-
-test("SETTINGS_GROUPS: seven groups, every key exactly once but the four the form does not show yet", () => {
+test("SETTINGS_GROUPS: the nine groups of the site's form in its order, every key exactly once", () => {
   assert.deepEqual(
     SETTINGS_GROUPS.map((group) => group.key),
-    ["general", "homeworkCheck", "lessonPlan", "classwork", "homeworkPlan", "files", "login"],
+    ["general", "checks", "homeworkCheck", "lessonPlan", "classwork", "homeworkPlan", "calls", "files", "login"],
   );
-  assert.deepEqual(fields.map((field) => field.key).sort(), Object.keys(settings).filter((key) => !NOT_IN_FORM_YET.includes(key)).sort());
-  assert.equal(fields.length, 25);
+  assert.deepEqual(fields.map((field) => field.key).sort(), Object.keys(settings).sort());
+  assert.equal(fields.length, 29);
 });
 
 test("SETTINGS_GROUPS: every label, hint and group title exists in both dictionaries", () => {
@@ -93,15 +93,14 @@ test("SETTINGS_GROUPS: every label, hint and group title exists in both dictiona
 test("ranges are the server's: the mock keeps a bound and clamps one step beyond it", async () => {
   const mock = createTestMock();
   await mock.signIn("dev@example.com");
+  // A shorter term of the solution photos is asked about first: here the question is answered at once.
+  const save = (key: string, value: number, stored = value) =>
+    mock.api.developer.saveSettings({ [key]: value }, { confirmedRetentionDays: stored });
   for (const field of numberFields) {
-    const kept = await mock.api.developer.saveSettings({ [field.key]: field.min });
-    assert.equal(kept.settings[field.key], field.min, `${field.key} min`);
-    const keptMax = await mock.api.developer.saveSettings({ [field.key]: field.max });
-    assert.equal(keptMax.settings[field.key], field.max, `${field.key} max`);
-    const below = await mock.api.developer.saveSettings({ [field.key]: field.min - 1 });
-    assert.equal(below.settings[field.key], field.min, `${field.key} below min`);
-    const above = await mock.api.developer.saveSettings({ [field.key]: field.max + 1 });
-    assert.equal(above.settings[field.key], field.max, `${field.key} above max`);
+    assert.equal((await save(field.key, field.min)).settings[field.key], field.min, `${field.key} min`);
+    assert.equal((await save(field.key, field.max)).settings[field.key], field.max, `${field.key} max`);
+    assert.equal((await save(field.key, field.min - 1, field.min)).settings[field.key], field.min, `${field.key} below min`);
+    assert.equal((await save(field.key, field.max + 1, field.max)).settings[field.key], field.max, `${field.key} above max`);
   }
 });
 
@@ -123,7 +122,8 @@ test("parseNumberInput: blank, text and out-of-range values are refused; a decim
   assert.equal(parseNumberInput("", concurrency), null);
   assert.equal(parseNumberInput("abc", concurrency), null);
   assert.equal(parseNumberInput("0", concurrency), null);
-  assert.equal(parseNumberInput("9", concurrency), null);
+  assert.equal(parseNumberInput("16", concurrency), 16);
+  assert.equal(parseNumberInput("17", concurrency), null);
   assert.equal(parseNumberInput("1e2", concurrency), null);
 
   const confidence = fieldOf("aiMinConfidence");
@@ -152,6 +152,39 @@ test("isDraftDirty: numbers compare by value, texts and switches exactly", () =>
   assert.equal(isDraftDirty({ ...base, aiModel: "gpt-6.1-sol " }, settings), true);
   assert.equal(isDraftDirty({ ...base, aiEnabled: false }, settings), true);
   assert.equal(isDraftDirty({ ...base, aiReasoningEffort: "low" }, settings), true);
+  assert.equal(isDraftDirty({ ...base, aiCheckReasoningEffort: "low" }, settings), true);
+  assert.equal(isDraftDirty({ ...base, lessonCallsMode: "all" }, settings), true);
+});
+
+test("teachers of the video calls: shown only in the mode «selected», the picks survive another mode", () => {
+  const picked = { ...toDraft(settings), lessonCallsMode: "selected" as const, lessonCallTeacherIds: "usr_igor,usr_anna" };
+  const list = fields.find((field) => field.kind === "callTeachers");
+  assert.ok(list);
+  assert.equal(isFieldShown(list, picked), true);
+  for (const lessonCallsMode of ["off", "all"] as const) {
+    const other = { ...picked, lessonCallsMode };
+    assert.equal(isFieldShown(list, other), false);
+    // Hidden, not cleared: what is saved still names them.
+    assert.equal(draftToSettings(other)?.lessonCallTeacherIds, "usr_igor,usr_anna");
+  }
+  // Every other field is always there.
+  assert.ok(fields.filter((field) => field !== list).every((field) => isFieldShown(field, toDraft(settings))));
+
+  const teachers = [
+    { id: "usr_anna", name: "Анна" },
+    { id: "usr_igor", name: "Игорь" },
+    { id: "usr_olga", name: "Ольга" },
+  ];
+  // In the order of the list; an id of a deleted teacher is not counted.
+  assert.deepEqual(pickedCallTeachers("usr_igor,usr_gone,usr_anna", teachers).map((teacher) => teacher.id), ["usr_anna", "usr_igor"]);
+  assert.equal(toggleCallTeacher("", "usr_olga"), "usr_olga");
+  assert.equal(toggleCallTeacher("usr_igor,usr_anna", "usr_olga"), "usr_igor,usr_anna,usr_olga");
+  assert.equal(toggleCallTeacher("usr_igor,usr_anna", "usr_igor"), "usr_anna");
+
+  // The same set ticked in another order is no change.
+  const stored: SiteSettings = { ...settings, lessonCallsMode: "selected", lessonCallTeacherIds: "usr_anna,usr_igor" };
+  assert.equal(isDraftDirty(picked, stored), false);
+  assert.equal(isDraftDirty({ ...picked, lessonCallTeacherIds: "usr_igor" }, stored), true);
 });
 
 test("draftToSettings sends real types for all 29 keys", () => {
@@ -163,7 +196,6 @@ test("draftToSettings sends real types for all 29 keys", () => {
   assert.equal(values.aiCheckConcurrency, 8);
   assert.equal(values.aiEnabled, false);
   assert.equal(values.loginHelpContact, "@help");
-  // What the form does not show travels unchanged.
   assert.deepEqual([values.aiCheckModel, values.aiCheckReasoningEffort, values.lessonCallsMode, values.lessonCallTeacherIds], ["gpt-6.2-sol", "medium", "off", ""]);
 });
 
@@ -177,19 +209,19 @@ test("stepNumberInput: one step inside the range, no float noise, a blank field 
 
   const concurrency = fieldOf("aiCheckConcurrency");
   assert.equal(stepNumberInput("3", concurrency, 1), "4");
-  assert.equal(stepNumberInput("8", concurrency, 1), "8");
+  assert.equal(stepNumberInput("16", concurrency, 1), "16");
   assert.equal(stepNumberInput("", concurrency, 1), "1");
-  assert.equal(stepNumberInput("", concurrency, -1), "8");
+  assert.equal(stepNumberInput("", concurrency, -1), "16");
   assert.equal(stepNumberInput("abc", concurrency, 1), "1");
   // An out-of-range value comes back into the range.
-  assert.equal(stepNumberInput("50", concurrency, 1), "8");
-  assert.equal(stepNumberInput("50", concurrency, -1), "8");
+  assert.equal(stepNumberInput("50", concurrency, 1), "16");
+  assert.equal(stepNumberInput("50", concurrency, -1), "16");
 });
 
 test("canStep: disabled at the bound, enabled for a value that needs fixing", () => {
   const concurrency = fieldOf("aiCheckConcurrency");
-  assert.equal(canStep("8", concurrency, 1), false);
-  assert.equal(canStep("8", concurrency, -1), true);
+  assert.equal(canStep("16", concurrency, 1), false);
+  assert.equal(canStep("16", concurrency, -1), true);
   assert.equal(canStep("1", concurrency, -1), false);
   assert.equal(canStep("", concurrency, 1), true);
   assert.equal(canStep("99", concurrency, -1), true);
