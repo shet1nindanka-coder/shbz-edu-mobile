@@ -231,7 +231,9 @@ or a subtitle grows down, the buttons do not follow it. The main button of a sec
 
 **Dock** (`DockHost` / `Dock`, `src/navigation/dock.tsx`): a glass capsule at the bottom, on a phone and
 on a tablet. It is one overlay above the whole role tree and settings, not a navigator's tab bar; the lit
-item comes from the current path (`dockActiveIndex`). Under the lit item lies the «lens» — a white drop
+item comes from the current path (`dockActiveIndex`). The items are not equal: each
+is its label plus an equal share of what is left (≥ 44), so «расписание» stands inside the rim of the lens and not across it, and the
+lens takes the width of the item it lies under (`dock-slots.ts`). Under the lit item lies the «lens» — a white drop
 with a mint rim; on a change it travels on a spring (~0.5 s), squeezes a little and a glint runs across
 it. With reduced motion it jumps. The dock hides while the keyboard is up and on the screens shown
 without it (sign-in, the search panel, the notifications sheet, the file viewer, the whiteboard and its PDF, the

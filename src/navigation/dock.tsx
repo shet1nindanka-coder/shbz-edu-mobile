@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { usePathname } from 'expo-router';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { View, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
@@ -23,6 +23,7 @@ import { useRole } from '@/providers/session-provider';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, DockInsetProvider, Glass, GlassBackdropHost, GlassLens, Icon, ListRow, PressableScale, Text, navIcons, type IconName } from '@/ui';
 
+import { lensAt, slotUnder, slotsReady, type DockSlot } from './dock-slots';
 import { useAppNavigation } from './navigate';
 import type { AppLink } from './routes';
 import { dockActiveIndex, dockHasMore, dockOverflow, dockSections, navItemOf, navLabel } from './tabs';
@@ -70,7 +71,7 @@ export function Dock({ role }: DockProps) {
   const pathname = usePathname();
   const reducedMotion = useReducedMotion();
   const [moreOpen, setMoreOpen] = useState(false);
-  const [rowWidth, setRowWidth] = useState(0);
+  const [measured, setMeasured] = useState<readonly (DockSlot | undefined)[]>([]);
 
   const layout = theme.layout;
   const sections = dockSections(role, layout);
@@ -78,7 +79,11 @@ export function Dock({ role }: DockProps) {
   const overflow = dockOverflow(role, layout);
   const count = sections.length + (hasMore ? 1 : 0);
   const activeIndex = dockActiveIndex(role, layout, pathname);
-  const itemWidth = count > 0 ? Math.max(0, rowWidth / count) : 0;
+  const ready = slotsReady(measured, count);
+  const slots = useMemo(() => (slotsReady(measured, count) ? measured.slice(0, count) : []), [measured, count]);
+  const target = ready && activeIndex >= 0 ? slots[activeIndex] : undefined;
+  const targetX = target?.x ?? 0;
+  const targetWidth = target?.width ?? 0;
 
   // The item under the lens while a finger holds it, with the route it was held on: once the section (or
   // the screen under the dock) changes, the lit item is the current section again.
@@ -93,6 +98,8 @@ export function Dock({ role }: DockProps) {
   const arrivedBySlide = useRef(false);
 
   const x = useSharedValue(0);
+  /** Width of the lens: that of the item under it. */
+  const width = useSharedValue(0);
   const visible = useSharedValue(0);
   /** 0 → 1 while a finger holds the lens. */
   const lift = useSharedValue(0);
@@ -110,21 +117,22 @@ export function Dock({ role }: DockProps) {
   const spring = theme.motion.lensSpring;
 
   useEffect(() => {
-    if (itemWidth === 0 || activeIndex < 0) {
+    if (targetWidth === 0) {
       visible.set(withTiming(0, { duration: reducedMotion ? 0 : base }));
       placed.current = false;
       return;
     }
-    const target = activeIndex * itemWidth;
     // Travel only between two real positions; the first placement (and reduced motion) is a jump.
     const animate = placed.current && !reducedMotion;
     placed.current = true;
     visible.set(withTiming(1, { duration: animate ? 0 : base }));
     if (!animate) {
-      x.set(target);
+      x.set(targetX);
+      width.set(targetWidth);
       return;
     }
-    x.set(withSpring(target, spring));
+    x.set(withSpring(targetX, spring));
+    width.set(withSpring(targetWidth, spring));
     if (arrivedBySlide.current) {
       arrivedBySlide.current = false;
       return;
@@ -133,7 +141,7 @@ export function Dock({ role }: DockProps) {
     scaleX.set(withSequence(withTiming(0.7, { duration: 0 }), withTiming(1.18, { duration: lensDuration * 0.4 }), withTiming(0.97, { duration: lensDuration * 0.35 }), withTiming(1, { duration: lensDuration * 0.25 })));
     scaleY.set(withSequence(withTiming(0.86, { duration: lensDuration * 0.4 }), withTiming(1.03, { duration: lensDuration * 0.35 }), withTiming(1, { duration: lensDuration * 0.25 })));
     glint.set(withSequence(withTiming(0, { duration: 0 }), withTiming(1, { duration: lensGlint, easing: Easing.out(Easing.quad) })));
-  }, [activeIndex, itemWidth, reducedMotion, x, visible, scaleX, scaleY, glint, lensDuration, lensGlint, base, spring]);
+  }, [activeIndex, targetX, targetWidth, reducedMotion, x, width, visible, scaleX, scaleY, glint, lensDuration, lensGlint, base, spring]);
 
   // The section the lens returns to, read by callbacks that outlive a render (a delayed settle).
   const activeIndexRef = useRef(activeIndex);
@@ -148,13 +156,14 @@ export function Dock({ role }: DockProps) {
   });
   const lensStyle = useAnimatedStyle(() => ({
     opacity: visible.get(),
+    width: width.get(),
     transform: [{ translateX: x.get() }, { scaleX: lensScale.get().x }, { scaleY: lensScale.get().y }],
   }));
   const tabHeight = theme.sizes.dock.tab;
   const lensBox = useDerivedValue(() => {
-    const width = itemWidth * lensScale.get().x;
+    const wide = width.get() * lensScale.get().x;
     const height = tabHeight * lensScale.get().y;
-    return { x: x.get() + (itemWidth - width) / 2, y: (tabHeight - height) / 2, width, height };
+    return { x: x.get() + (width.get() - wide) / 2, y: (tabHeight - height) / 2, width: wide, height };
   });
   const lensSpeed = useDerivedValue(() => stretch.get() / LENS_STRETCH_MAX);
   // The glint: a mint band that crosses the lens once and fades (`@keyframes sh`).
@@ -165,7 +174,7 @@ export function Dock({ role }: DockProps) {
   const glintStyle = useAnimatedStyle(() => {
     const progress = glint.get();
     const opacity = progress < 0.35 ? progress / 0.35 : Math.max(0, 1 - (progress - 0.35) / 0.65);
-    return { opacity: progress <= 0 || progress >= 1 ? 0 : opacity, transform: [{ translateX: (1 - 2 * progress) * itemWidth }] };
+    return { opacity: progress <= 0 || progress >= 1 ? 0 : opacity, transform: [{ translateX: (1 - 2 * progress) * width.get() }] };
   });
 
   const settingsLabel = dict.nav.settings;
@@ -183,12 +192,13 @@ export function Dock({ role }: DockProps) {
   /** The lens goes back under the current section (or fades where no section is lit). */
   const settle = () => {
     release();
-    const current = activeIndexRef.current;
-    if (current < 0) {
+    const current = slots[activeIndexRef.current];
+    if (!current) {
       visible.set(withTiming(0, { duration: base }));
       return;
     }
-    x.set(reducedMotion ? current * itemWidth : withSpring(current * itemWidth, spring));
+    x.set(reducedMotion ? current.x : withSpring(current.x, spring));
+    width.set(reducedMotion ? current.width : withSpring(current.width, spring));
   };
   // After a press without a slide the item's own tap may be changing the section: the drop waits a moment
   // where the finger left it instead of starting back and turning round.
@@ -221,33 +231,37 @@ export function Dock({ role }: DockProps) {
   };
 
   const slide = usePanGesture({
-    enabled: itemWidth > 0 && count > 1,
+    enabled: ready && count > 1,
     // A touch that only presses stays a tap of the item; the slide starts with the first few points.
     activeOffsetX: [-6, 6],
     failOffsetY: [-24, 24],
     onBegin: (event) => {
       // The drop is picked up where the finger landed.
-      const index = Math.min(count - 1, Math.max(0, Math.floor(event.x / itemWidth)));
+      const index = slotUnder(slots, event.x);
+      const slot = slots[index];
+      if (!slot) return;
       held.set(index);
       sliding.set(0);
       visible.set(withTiming(1, { duration: 120 }));
       lift.set(withSpring(1, spring));
-      x.set(withSpring(index * itemWidth, spring));
+      x.set(withSpring(slot.x, spring));
+      width.set(withSpring(slot.width, spring));
       scheduleOnRN(hold, index);
     },
     onActivate: () => {
       sliding.set(1);
     },
     onUpdate: (event) => {
-      const max = Math.max(0, rowWidth - itemWidth);
-      const left = Math.min(max, Math.max(0, event.x - itemWidth / 2));
-      x.set(left);
+      const lens = lensAt(slots, event.x);
+      const max = (slots[slots.length - 1]?.x ?? 0) - (slots[0]?.x ?? 0);
+      x.set(lens.x);
+      width.set(lens.width);
       if (!reducedMotion) {
         stretch.set(Math.min(LENS_STRETCH_MAX, (Math.abs(event.velocityX) / LENS_STRETCH_SPEED) * LENS_STRETCH_MAX));
         // The glint follows the travel: a slide from edge to edge carries it across the drop.
-        glint.set(max > 0 ? 0.25 + (left / max) * 0.5 : 0.5);
+        glint.set(max > 0 ? 0.25 + (lens.x / max) * 0.5 : 0.5);
       }
-      const index = Math.min(count - 1, Math.max(0, Math.floor(event.x / itemWidth)));
+      const index = slotUnder(slots, event.x);
       if (index !== held.get()) {
         held.set(index);
         scheduleOnRN(hold, index);
@@ -261,8 +275,10 @@ export function Dock({ role }: DockProps) {
       lift.set(withDelay(LENS_SET_DOWN_MS, withSpring(0, spring)));
       stretch.set(withTiming(0, { duration: 180 }));
       glint.set(withTiming(1, { duration: 260 }));
-      if (slid && index >= 0) {
-        x.set(withSpring(index * itemWidth, spring));
+      const slot = slots[index];
+      if (slid && slot) {
+        x.set(withSpring(slot.x, spring));
+        width.set(withSpring(slot.width, spring));
         scheduleOnRN(choose, index);
       } else {
         // A press without a slide: the item's own tap decides; the drop returns unless the section changes.
@@ -270,6 +286,17 @@ export function Dock({ role }: DockProps) {
       }
     },
   });
+
+  const place = (index: number, event: LayoutChangeEvent) => {
+    const { x: left, width: wide } = event.nativeEvent.layout;
+    setMeasured((all) => {
+      const known = all[index];
+      if (known && Math.abs(known.x - left) < 0.5 && Math.abs(known.width - wide) < 0.5) return all;
+      const next = [...all];
+      next[index] = { x: left, width: wide };
+      return next;
+    });
+  };
 
   const tab = (key: string, label: string, icon: IconName, index: number, onPress: () => void, extra?: { expanded: boolean }) => {
     const focused = index === (heldIndex ?? activeIndex);
@@ -286,6 +313,7 @@ export function Dock({ role }: DockProps) {
         onPress={tapped(onPress)}
         scaleTo={0.94}
         style={styles.tab}
+        onLayout={(event) => place(index, event)}
       >
         <Icon name={icon} size={theme.sizes.icon.lg} tint={tint} />
         <Text variant="dock" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={[styles.label, { color: tint }]}>
@@ -307,9 +335,8 @@ export function Dock({ role }: DockProps) {
           accessibilityLabel={dict.nav.sections}
           collapsable={false}
           style={styles.row}
-          onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}
         >
-          <Animated.View style={[styles.lens, theme.shadows.lens, { width: itemWidth, pointerEvents: 'none' }, lensStyle]}>
+          <Animated.View style={[styles.lens, theme.shadows.lens, { pointerEvents: 'none' }, lensStyle]}>
             <Animated.View style={[styles.lensFill, liquidStyle]}>
               <Glass variant="clear" flat lit={lift} style={styles.lensFill} />
             </Animated.View>
@@ -422,12 +449,15 @@ const useStyles = makeStyles((t) => ({
   glass: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   row: { flexDirection: 'row' },
   tab: {
-    flex: 1,
+    // Its own label plus an equal share of what is left: «расписание» needs twice the room of «дз».
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 'auto',
+    minWidth: t.sizes.control.md,
     height: t.sizes.dock.tab,
     alignItems: 'center',
     justifyContent: 'center',
     gap: t.space.xxs,
-    // No side padding: five items on a 360-pt phone leave «статистика» exactly its own width.
     borderRadius: t.radii.full,
   },
   label: { maxWidth: '100%' },

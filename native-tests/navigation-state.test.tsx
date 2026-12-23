@@ -10,7 +10,7 @@ import type { AppLink } from '@/navigation';
 
 import { byTestId, pressTestId, typeTestId, visit } from './support/drive';
 import { T0, type AppHandle } from './support/launch';
-import { all, flattenStyle, isHidden, type HostNode } from './support/tree';
+import { all, isHidden, type HostNode } from './support/tree';
 
 type State = { index?: number; routes: { name: string; key: string; state?: State }[] };
 type Ref = { getRootState(): State; canGoBack(): boolean; goBack(): void };
@@ -349,32 +349,18 @@ describe('a call link that opened the app signed out', () => {
   });
 });
 
-// The dock replaced the tab bar; its «lens» is what the active pill was.
-describe('dock on a wide screen', () => {
-  it('sizes the lens by the row of items, not by the full-width bar', async () => {
+// The dock replaced the tab bar. Where its lens stands is `tests/dock-slots.test.ts`: the mock of Reanimated forgets shared values.
+describe('dock', () => {
+  it('lights the section a page belongs to, and every item reports its own place to the lens', async () => {
     const app = await visit({ as: 'teacher@example.com', url: '/teacher/calls' });
     const dock = byTestId(app, 'dock');
     expect(dock).not.toBeNull();
     const row = all(dock as HostNode, (node) => node.props.accessibilityRole === 'tablist' && !isHidden(node))[0];
     expect(row).toBeDefined();
     const items = all(row, (node) => node.props.accessibilityRole === 'tab');
-    // «звонки» is a page of «ученики»: its dock item is lit (92 §4).
     expect(items.map((node) => node.props.testID)).toEqual(['dock-overview', 'dock-topics', 'dock-students', 'dock-lessons', 'dock-schedule']);
-    // A wide window: the capsule spans 768 pt, the row of items inside it measures 560 pt.
-    const layout = (node: HostNode, width: number) =>
-      (node.props.onLayout as (event: unknown) => void)({ nativeEvent: { layout: { x: 0, y: 0, width, height: 56 } } });
-    await app.rntl.act(async () => {
-      for (const node of all(dock as HostNode, (candidate) => typeof candidate.props.onLayout === 'function')) {
-        layout(node, node === row ? 560 : 768);
-      }
-    });
-    await app.advance(50);
-    const lens = all(row, (node) => {
-      const style = flattenStyle(node.props.style);
-      return style.pointerEvents === 'none' && typeof style.width === 'number';
-    })[0];
-    expect(lens).toBeDefined();
-    // One fifth of the row: as wide as the item it lies under.
-    expect(flattenStyle(lens.props.style).width).toBe(112);
+    // «звонки» is a page of «ученики» (92 §4).
+    expect(items.map((node) => (node.props.accessibilityState as { selected?: boolean }).selected)).toEqual([false, false, true, false, false]);
+    expect(items.every((node) => typeof node.props.onLayout === 'function')).toBe(true);
   });
 });
