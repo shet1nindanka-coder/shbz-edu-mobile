@@ -5,6 +5,9 @@ import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { ScheduleRowTime } from '@/components/schedule-row-time';
+import { HeadingSwitch } from '@/screens/shell/HeadingSwitch';
+
 import {
   lessonResultStatus,
   STREAK_TIER_ORDER,
@@ -40,6 +43,8 @@ import {
   Icon,
   ICON_NAMES,
   IconButton,
+  ListCard,
+  ListCardTitle,
   ListRow,
   LoadingState,
   Logo,
@@ -81,6 +86,10 @@ const RESULTS: { value: LessonResultValue; label: string }[] = [
   { value: 'NOT_SOLVED', label: 'не решил' },
   { value: 'SKIPPED', label: 'не успел' },
 ];
+const EXAM_PAGES = [
+  { key: 'ege', title: 'ЕГЭ' },
+  { key: 'oge', title: 'ОГЭ' },
+];
 const PANGRAM = 'Съешь ещё этих мягких булок — 0123456789';
 const DATE_LABELS = { clear: 'Очистить', today: 'Сегодня', done: 'Готово', close: 'Закрыть', date: 'Дата', time: 'Время' };
 
@@ -102,6 +111,7 @@ function Caption({ children }: { children: string }) {
 
 function Gallery({ mode, onModeChange }: { mode: ThemeMode; onModeChange: (mode: ThemeMode) => void }) {
   const theme = useTheme();
+  const [exam, setExam] = useState('ege');
   const [text, setText] = useState('');
   const [filled, setFilled] = useState('ilya@example.com');
   const [password, setPassword] = useState('student123');
@@ -613,12 +623,32 @@ function Gallery({ mode, onModeChange }: { mode: ThemeMode; onModeChange: (mode:
           <CopyRow variant="plain" mono value="xK7-pQ2-mN9" copiedLabel="Скопировано" />
         </Block>
 
-        <SectionCard
-          title="Cards"
-          description="Two floors only: page → card → soft panel."
-          action={<TextButton label="Все" />}
-          bare
-        >
+        <Block title="Titles that switch pages">
+          <HeadingSwitch pages={EXAM_PAGES} active={exam} onSelect={setExam} testID="dev-heading-switch" />
+        </Block>
+
+        {/* No heading above a card (98 §3): a title is the first line inside it. */}
+        <SectionCard title="Section card" description="The title, the hint and the action stand inside the card." action={<TextButton label="Все" />}>
+          <Text variant="small">Two floors only: page → card → soft panel.</Text>
+        </SectionCard>
+        <ListCard testID="dev-list-card">
+          <ListCardTitle>Мои занятия</ListCardTitle>
+          <ListRow
+            left={<ScheduleRowTime day="Сегодня" time="17:00" duration="60 мин" />}
+            title="Математика"
+            subtitle="Ведёт Анна Петрова"
+          />
+          <ListRow
+            left={<ScheduleRowTime day="Сб, 15 ноября 2025" time="9:00" duration="90 мин" />}
+            title="Открытое занятие · Логарифмические уравнения"
+            titleLines={3}
+            meta="3/10"
+          />
+          <ListCardTitle right={<TextButton label="Все" />}>Можно записаться</ListCardTitle>
+          <ListRow left={<ScheduleRowTime day="Пт, 18 дек." time="18:30" duration="60 мин" />} title="Разбор пробника" />
+        </ListCard>
+
+        <View>
           <View style={{ gap: theme.space.lg }}>
             <NavCard
               kicker="Тема 5"
@@ -699,7 +729,7 @@ function Gallery({ mode, onModeChange }: { mode: ThemeMode; onModeChange: (mode:
               <MetricPill label="Ждут" value={2} tone="warning" />
             </Row>
           </View>
-        </SectionCard>
+        </View>
 
         <Block title="Headers">
           <PageHeader
@@ -843,7 +873,6 @@ function Gallery({ mode, onModeChange }: { mode: ThemeMode; onModeChange: (mode:
 
       <Dialog
         visible={dialog}
-        kicker="Подтверждение"
         title="Удалить тему?"
         description="Тема, её номера и прогресс всех учеников по ней будут удалены без возможности восстановления."
         confirmLabel="Да, удалить"
@@ -867,7 +896,6 @@ function Gallery({ mode, onModeChange }: { mode: ThemeMode; onModeChange: (mode:
       <Dialog
         visible={plainDialog}
         tone="default"
-        kicker="Выдача"
         title="Выдать ДЗ двум ученикам?"
         confirmLabel="Выдать"
         cancelLabel="Отмена"

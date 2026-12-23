@@ -102,7 +102,7 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
     isDeveloper && data && !theme.tablet ? (
       <Segmented<NumberPart>
         options={[
-          { value: 'condition', label: v.condition },
+          { value: 'condition', label: m.content.number.condition },
           { value: 'answer', label: v.answer },
         ]}
         value={part}
@@ -178,7 +178,8 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
             <Panels testID="number-read">
               <Panel>
                 <Text variant="sectionTitle" accessibilityRole="header">
-                  {v.condition}
+                  {/* SYNC-TODO(developer): the statement has no caption of its own (98 §3.7, 97-sync-developer §2.8). */}
+                  {m.content.number.condition}
                 </Text>
                 {hasLatex(data.number.conditionLatex) ? (
                   <MathContent value={data.number.conditionLatex ?? ''} testID="number-condition" />

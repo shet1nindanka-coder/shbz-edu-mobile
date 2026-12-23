@@ -108,7 +108,8 @@ export function describePulseMeta(
 
   const last = describeLastActivity(row.daysAgo, locale, t);
 
-  return { text: format(t.meta, { n: row.solved7, last }), sr: format(t.metaSr, { n: row.solved7, last }) };
+  // «0 за 7 дней» не пишем: остаётся, когда ученик занимался в последний раз.
+  return { text: format(row.solved7 > 0 ? t.meta : t.metaIdle, { n: row.solved7, last }), sr: format(t.metaSr, { n: row.solved7, last }) };
 }
 
 /** Инициал для аватара: «Кирилл Тестовый» → «К». */

@@ -164,6 +164,22 @@ describe("resolveHrefTarget — the December sync (94 §4.5)", () => {
   });
 });
 
+describe("resolveHrefTarget — the evening of 23.12.2026 (98 §5)", () => {
+  it("homework-submitted → the card of the homework in the review of the student, for both staff roles", () => {
+    const review: NavTarget = { screen: "teacher.student.review", studentId: "usr_ilya", assignmentId: "hw_1" };
+    expectTarget("/teacher/students/usr_ilya/review#homework-hw_1", review, ["TEACHER", "DEVELOPER"]);
+    expectTarget("/developer/students/usr_ilya/review#homework-hw_1", review, ["TEACHER", "DEVELOPER"]);
+    // The id is encoded in the link.
+    assert.deepEqual(resolveHrefTarget("/teacher/students/usr_ilya/review#homework-hw%201", "TEACHER"), { ...review, assignmentId: "hw 1" });
+  });
+
+  it("a broken anchor loses the card, not the link", () => {
+    for (const hash of ["", "#homework-", "#homework-%", "#other"]) {
+      assert.deepEqual(resolveHrefTarget(`/teacher/students/usr_ilya/review${hash}`, "TEACHER"), { screen: "teacher.student.review", studentId: "usr_ilya" }, hash);
+    }
+  });
+});
+
 describe("resolveHrefTarget — the sync of 23.12.2026 (96 §4.5)", () => {
   it("the summary reminder «Пора позвонить» → the whole list; a bare /calls stays without a target", () => {
     for (const prefix of ["teacher", "developer"]) {

@@ -6,13 +6,14 @@ import { homeworkDaysLeft } from '@/domain/homework-deadline';
 import { keepTimes, keepTogether } from '@/domain/keep-together';
 import { LESSON_OPEN_AFTER_MS, LESSON_OPEN_BEFORE_MS } from '@/domain/lesson-status';
 import { countdownParts, dayOffset, pickFollowingLesson, pickNextDeadline, pickNextLesson } from '@/domain/schedule-view';
+import { capitalized } from '@/domain/text';
 import { format, plural, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
 import { Button, Card, CardPressArea, Divider, ProgressBar, Text, useInsideSurface } from '@/ui';
 
 import type { DeadlineItem } from './deadline-model';
-import { capitalized, lessonEnd, teachersLine, topicsBeyondTitle } from './schedule-model';
+import { lessonEnd, teachersLine, topicsBeyondTitle } from './schedule-model';
 
 export type ScheduleNextUpProps = {
   /** The student's own lessons (enrolled or assigned). */
@@ -98,13 +99,11 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], now,
     const kicker = phase === 'live' ? t.kickerLive : phase === 'entry' ? t.kickerEntry : phase === 'overtime' ? t.kickerOvertime : null;
     // The phase notes carry a time; the note of a lesson that is still ahead only explains (the Hint).
     const note =
-      phase === 'live'
-        ? format(t.noteLive, { time: time(end) })
-        : phase === 'entry'
-          ? format(t.noteEntry, { time: time(start) })
-          : phase === 'overtime'
-            ? format(t.noteOvertime, { time: time(new Date(end.getTime() + LESSON_OPEN_AFTER_MS)) })
-            : null;
+      phase === 'entry'
+        ? format(t.noteEntry, { time: time(start) })
+        : phase === 'overtime'
+          ? format(t.noteOvertime, { time: time(new Date(end.getTime() + LESSON_OPEN_AFTER_MS)) })
+          : null;
     const leaders = teachersLine(lesson, { ...dict.schedule.card, noTeacher: '' }) || null;
     const topicTitles = topicsBeyondTitle(lesson.title, lesson.topicTitles);
     const topics =

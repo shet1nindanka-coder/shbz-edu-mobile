@@ -117,7 +117,7 @@ export function LessonNumberPicker({ topics, selectedIds, onToggle, header, layo
         selected={selected.has(number.id)}
         conditionLatex={pickerStatement(topic, number, fetched)}
         footnote={numberFootnote(number, t, locale, zone)}
-        disabled={isNumberLocked({ selected: selected.has(number.id), disabled, remaining })}
+        disabled={isNumberLocked({ selected: selected.has(number.id), disabled, remaining, blocked: Boolean(number.blockedReason) })}
         // «Inline» is a form in a tablet's panel; on its own the list lies on the page or on a sheet.
         soft={layout === 'inline'}
         onToggle={() => onToggle(number.id)}

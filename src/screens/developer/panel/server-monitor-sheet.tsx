@@ -218,7 +218,7 @@ function MetricBody({ view, period, metric }: { view: ServerMonitorView; period:
           <Text variant="miniStat" tabular>
             {tile.value}
           </Text>
-          <Line>{tile.hint}</Line>
+          {tile.hint ? <Line>{tile.hint}</Line> : null}
         </View>
       ) : null}
       {summary ? (

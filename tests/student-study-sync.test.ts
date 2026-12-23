@@ -20,6 +20,8 @@ const MSK = fixedOffsetZone(180);
 function lesson(patch: Partial<ScheduleLessonDto> & { id: string }): ScheduleLessonDto {
   return {
     title: "Математика, суббота 18:00",
+    autoTitle: true,
+    nameNearTime: "Математика",
     startsAt: "2026-12-12T15:00:00.000Z",
     durationMinutes: 90,
     status: "PLANNED",
@@ -172,11 +174,11 @@ describe("the week card (§2.7)", () => {
 
   it("says the site's week sentence", () => {
     const weekly = ru.student.weekly;
-    assert.equal(streakTexts(streak({}), weekly, "ru").weekSummary, "За последние 7 дней отметок нет.");
-    assert.equal(streakTexts(streak({ solvedThisWeek: 5 }), weekly, "ru").weekSummary, "За последние 7 дней: решено 5.");
+    assert.equal(streakTexts(streak({}), weekly, "ru").weekSummary, "За 7 дней ни одного номера");
+    assert.equal(streakTexts(streak({ solvedThisWeek: 5 }), weekly, "ru").weekSummary, "За 7 дней решено 5");
     assert.equal(
       streakTexts(streak({ solvedThisWeek: 5, mistakesThisWeek: 2 }), weekly, "ru").weekSummary,
-      "За последние 7 дней: решено 3, с ошибками 2.",
+      "За 7 дней решено 3, с ошибками 2",
     );
   });
 

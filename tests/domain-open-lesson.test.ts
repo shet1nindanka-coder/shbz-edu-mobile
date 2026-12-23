@@ -9,7 +9,9 @@ import {
   normalizeCapacity,
   resolveLeadState,
   resolveSignupState,
-  seatsLeft
+  seatsLeft,
+  scheduleListParts,
+  type ScheduleLesson
 } from "@/domain/open-lesson";
 
 /** Ученик не просился присоединиться. */
@@ -140,4 +142,31 @@ test("leaderNamesExceptViewer: учитель не видит себя в «Ве
   assert.deepEqual(leaderNamesExceptViewer(leaders, "t2"), ["Анна Петрова", "Ирина Ким"]);
   assert.deepEqual(leaderNamesExceptViewer(leaders, "x"), ["Анна Петрова", "Олег Иванов", "Ирина Ким"]);
   assert.deepEqual(leaderNamesExceptViewer([{ id: "t1", name: "Анна Петрова" }], "t1"), []);
+});
+
+test("части расписания: свои и остальные подписаны, когда есть и те и другие", () => {
+  const texts = { mine: "Мои занятия", open: "Открытые занятия", canSignUp: "Можно записаться", canLead: "Можно вести" };
+  const lesson = (over: Partial<Pick<ScheduleLesson, "enrolled" | "canOpenBoard" | "signup" | "lead">> = {}) => ({
+    enrolled: false,
+    canOpenBoard: false,
+    signup: null,
+    lead: null,
+    ...over
+  });
+  const mine = lesson({ enrolled: true, signup: "enrolled" });
+
+  assert.deepEqual(scheduleListParts([mine, lesson({ signup: "available" })], "STUDENT", texts), {
+    own: "Мои занятия",
+    other: "Можно записаться"
+  });
+  // Только свои или только чужие — «Мои занятия» подписывать нечего.
+  assert.equal(scheduleListParts([mine], "STUDENT", texts).own, null);
+  assert.equal(scheduleListParts([lesson({ signup: "available" })], "STUDENT", texts).own, null);
+  // Мест нет или учитель отказал — записаться нельзя, подпись этого не обещает. Просьба ждёт ответа — ещё можно.
+  assert.equal(scheduleListParts([lesson({ signup: "full" }), lesson({ signup: "declined" })], "STUDENT", texts).other, "Открытые занятия");
+  assert.equal(scheduleListParts([lesson({ signup: "full" }), lesson({ signup: "requested" })], "STUDENT", texts).other, "Можно записаться");
+
+  const own = lesson({ canOpenBoard: true, lead: "release" });
+  assert.deepEqual(scheduleListParts([own, lesson({ lead: "join" })], "TEACHER", texts), { own: "Мои занятия", other: "Можно вести" });
+  assert.equal(scheduleListParts([own, lesson({ lead: "none" })], "TEACHER", texts).other, "Открытые занятия");
 });

@@ -62,7 +62,7 @@ export function LatexEditorBlock({ kind, homeworkNumberId, number, saved, onChan
   const isCondition = kind === 'condition';
   const texts = isCondition
     ? {
-        name: dict.topics.viewNumbers.condition,
+        name: m.content.number.condition,
         label: single.conditionLabel,
         save: manager.saveCondition,
         removeTitle: manager.deleteConditionTitle,
@@ -165,7 +165,7 @@ export function LatexEditorBlock({ kind, homeworkNumberId, number, saved, onChan
       />
 
       {hasLatex(draft) ? (
-        <View accessibilityLabel={single.preview}>
+        <View>
           <MathPreview value={draft} testID={`latex-${kind}-preview`} />
         </View>
       ) : null}

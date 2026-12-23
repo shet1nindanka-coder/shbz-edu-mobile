@@ -64,10 +64,10 @@ const fieldOf = (key: string): NumberFieldSpec => {
   return field;
 };
 
-test("SETTINGS_GROUPS: the nine groups of the site's form in its order, every key exactly once", () => {
+test("SETTINGS_GROUPS: the eight groups of the site's form in its order, every key exactly once", () => {
   assert.deepEqual(
     SETTINGS_GROUPS.map((group) => group.key),
-    ["general", "checks", "homeworkCheck", "lessonPlan", "classwork", "homeworkPlan", "calls", "files", "login"],
+    ["general", "checks", "lessonPlan", "classwork", "homeworkPlan", "calls", "files", "login"],
   );
   assert.deepEqual(fields.map((field) => field.key).sort(), Object.keys(settings).sort());
   assert.equal(fields.length, 29);
@@ -77,7 +77,7 @@ test("SETTINGS_GROUPS: every label, hint and group title exists in both dictiona
   for (const locale of ["ru", "en"] as const) {
     const t = getDictionary(locale).planner.devPanel.settings;
     for (const group of SETTINGS_GROUPS) {
-      assert.equal(typeof t[group.key], "string");
+      assert.equal(typeof t[group.title], "string");
       for (const field of group.fields) {
         assert.equal(typeof t[field.label], "string", `${field.key} label`);
         if ("hint" in field && field.hint) assert.equal(typeof t[field.hint], "string", `${field.key} hint`);

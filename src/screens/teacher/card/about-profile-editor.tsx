@@ -6,7 +6,7 @@ import { errorText, isNetworkError, qk, useApi } from '@/api';
 import type { AiProfileRequest } from '@/api/types';
 import { keepDashes } from '@/domain/keep-together';
 import { useI18n } from '@/i18n';
-import { Hint, useHintsEnabled } from '@/providers';
+import { useHintsEnabled } from '@/providers';
 import { makeStyles } from '@/theme';
 import { Card, Select, Text, TextArea, TextButton } from '@/ui';
 
@@ -142,11 +142,10 @@ export function AboutProfileEditor({ studentId, speed, aiNote }: AboutProfileEdi
             <TextButton label={m.common.actions.retry} disabled={save.isPending} onPress={() => send(currentSpeed, note)} testID="about-profile-retry" />
           </View>
         ) : null}
-        <Hint>
-          <Text variant="small" color="textMuted">
-            {about.hint}
-          </Text>
-        </Hint>
+        {/* Who reads the note is a consequence, not a hint: it stays with the hints off (98 O10). */}
+        <Text variant="small" color="textMuted" testID="about-profile-visibility">
+          {about.visibility}
+        </Text>
       </View>
     </Card>
   );

@@ -142,6 +142,13 @@ export function nextZonedMidnight(now: DateInput, zone: DisplayZone = DEVICE_ZON
   return new Date(nextMidnightWallClock - zoneOffsetMs(guess, zone));
 }
 
+const YEAR_MATTERS_MS = 300 * 24 * 60 * MINUTE_MS;
+
+/** Год у даты пишем, только когда без него непонятно: она дальше десяти месяцев от сегодня. */
+export function yearMatters(date: DateInput, now: DateInput): boolean {
+  return Math.abs(toEpochMs(date) - toEpochMs(now)) > YEAR_MATTERS_MS;
+}
+
 // ───────────────────────────── date-time pickers ─────────────────────────────
 
 /**

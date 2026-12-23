@@ -223,10 +223,10 @@ describe("studentStudy.getHomeworkDeadlines", () => {
     // Two homeworks on one Moscow day, at different times.
     assert.notEqual(done1.deadlineAt, done2.deadlineAt);
     assert.ok(isSameMskDay(done1.deadlineAt, done2.deadlineAt));
-    // Completed although the deadline is still ahead; the stored auto-title («ДЗ · Тема», lib/auto-title.ts) is data.
+    // Completed although the deadline is still ahead; issued from a draft with an auto-title, it has none of its own.
     assert.ok(Date.parse(done3.deadlineAt) > Date.parse(hers.serverNow));
     assert.equal(done3.solvedCount, done3.totalNumbers);
-    assert.equal(done3.title, "ДЗ · Квадратные функции");
+    assert.equal(done3.title, null);
     assert.ok(hers.items.every((entry) => entry.solvedCount === entry.totalNumbers));
   });
 

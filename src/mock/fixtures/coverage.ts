@@ -413,7 +413,7 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
     },
   },
   {
-    key: "draft.issued.staleStamp.deadlinePassed",
+    key: "draft.issued.partly.deadlinePassed",
     kind: "fixture",
     requiredBy: ["09 §2.13", "90-addendum-6 §6.2"],
     fixtureIds: ["hp_issued", "hp_past"],
@@ -424,9 +424,10 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
       return (
         store.homeworks.has(artem.issuedAssignmentId) &&
         artem.issuedAt !== null &&
-        // Stale stamp: the stored id names an assignment that no longer exists.
-        polina.issuedAssignmentId !== null &&
-        !store.homeworks.has(polina.issuedAssignmentId) &&
+        // Her homework was cancelled: a draft again (98 R20). No stamp points at nothing.
+        polina.issuedAssignmentId === null &&
+        polina.issuedAt === null &&
+        store.participants.all().every((row) => row.issuedAssignmentId === null || store.homeworks.has(row.issuedAssignmentId)) &&
         past.kind === "HOMEWORK" &&
         past.deadlineAt !== null &&
         new Date(past.deadlineAt).getTime() < now
@@ -497,7 +498,8 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
         // 22 of 09 §2.11 + the declined join request of the 93 sync.
         of(USER.maria).length === 23 &&
         of(USER.maria).every((row) => row.readAt !== null) &&
-        of(USER.anna).length === 0 &&
+        of(USER.anna).every((row) => row.type === "homework-submitted") &&
+        of(USER.olga).length === 0 &&
         of(USER.dev).filter((row) => row.readAt === null).length === 4 &&
         of(USER.dev).length === 8 &&
         of(USER.timur).length === 0 &&
@@ -695,7 +697,9 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
         rows.length === 1 &&
         rows[0]!.issuedAssignmentId === "hw_maria_done3" &&
         assignment !== undefined &&
-        assignment.title === lesson(store, "hp_full").title &&
+        // The draft's title is automatic: the homework has none and is «ДЗ N · Тема» when shown.
+        lesson(store, "hp_full").autoTitle &&
+        assignment.title === null &&
         assignment.deadlineAt === lesson(store, "hp_full").deadlineAt
       );
     },
@@ -2083,5 +2087,91 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
     fixtureIds: ["les_live"],
     control: "callScript",
     steps: ["callCrowd = true → the grid of 12", "callNextJoin → the next join is refused with that reason", "videoServer = 'down' → «Видеосервер не отвечает»; 'off' → no calls anywhere"],
+  },
+  // ───────────────────────────── site sync (98) ─────────────────────────────
+  {
+    key: "draft.solo.countedNumber",
+    kind: "fixture",
+    requiredBy: ["97-sync-staff §3.7"],
+    fixtureIds: ["hp_solo", "usr_ilya", "hw_ilya_failed"],
+    check: (store, now) => {
+      const rows = store.participants.by("lessonId", "hp_solo");
+      const statuses = store.lessonItems.by("participantId", rows[0]!.id).map((item) => store.statuses.findUnique("studentNumber", `${USER.ilya}|${item.homeworkNumberId}`));
+      const active = store.homeworks.get("hw_ilya_failed")!;
+      return (
+        rows.length === 1 &&
+        rows[0]!.issuedAssignmentId === null &&
+        // One number is counted already (the red chip, the refused issue), one is in a homework that is still ahead.
+        statuses.filter((row) => row?.status === "GREEN" || row?.status === "YELLOW").length === 1 &&
+        ms(active.deadlineAt!) > now &&
+        store.homeworkNumbers.by("assignmentId", active.id).some((link) => link.homeworkNumberId === numberId("010208"))
+      );
+    },
+  },
+  {
+    key: "draft.editedByHand",
+    kind: "fixture",
+    requiredBy: ["97-sync-staff §3.7"],
+    fixtureIds: ["hp_solo"],
+    check: (store) => {
+      const row = participant(store, "hp_solo", USER.ilya);
+      const params = lesson(store, "hp_solo").planParams;
+      const edited = params?.manualEdits?.[row.id];
+      return row.planSummary !== null && row.planGeneratedAt !== null && edited !== undefined && ms(edited) > ms(row.planGeneratedAt);
+    },
+  },
+  {
+    key: "draft.manual",
+    kind: "fixture",
+    requiredBy: ["97-sync-staff §3.7"],
+    fixtureIds: ["hp_manual"],
+    check: (store) => {
+      const row = participant(store, "hp_manual", USER.maria);
+      const items = store.lessonItems.by("participantId", row.id);
+      return (
+        row.planGeneratedAt !== null &&
+        row.planSummary === null &&
+        items.length === 4 &&
+        // Nothing counted: this draft can be issued.
+        items.every((item) => !["GREEN", "YELLOW"].includes(store.statuses.findUnique("studentNumber", `${USER.maria}|${item.homeworkNumberId}`)?.status ?? "")) &&
+        lesson(store, "hp_manual").autoTitle
+      );
+    },
+  },
+  {
+    key: "planner.openLesson.nobody",
+    kind: "fixture",
+    requiredBy: ["98 §3.5"],
+    fixtureIds: ["les_open_nobody", "les_open_empty"],
+    check: (store, now) =>
+      ms(lesson(store, "les_open_nobody").startsAt!) > now &&
+      ms(lesson(store, "les_open_empty").startsAt!) < now &&
+      ["les_open_nobody", "les_open_empty"].every((id) => lesson(store, id).isOpen && store.participants.by("lessonId", id).length === 0),
+  },
+  {
+    key: "notifications.homeworkSubmitted",
+    kind: "fixture",
+    requiredBy: ["98 §6", "97-sync-student-shell §3.5"],
+    fixtureIds: ["usr_anna", "usr_igor", "usr_olga", "hw_sasha_open", "hw_ilya_uncertain", "hw_artem_running", "hw_ilya_later", "hw_ilya_done", "hw_ilya_open"],
+    check: (store) => {
+      const rows = store.notifications.filter((row) => row.type === "homework-submitted");
+      const of = (userId: string) => rows.filter((row) => row.userId === userId);
+      const params = (assignmentId: string) => rows.find((row) => row.params?.assignmentId === assignmentId)?.params;
+      return (
+        rows.length === 9 &&
+        // One homework — one row at a recipient, and he issued it.
+        new Set(rows.map((row) => `${String(row.params?.assignmentId)}|${row.userId}`)).size === rows.length &&
+        rows.every((row) => store.homeworks.get(String(row.params?.assignmentId))?.issuedById === row.userId) &&
+        of(USER.anna).filter((row) => row.readAt === null).length === 4 &&
+        of(USER.igor).length === 1 &&
+        of(USER.olga).length === 0 &&
+        // Every state of the text: photos that wait, verdicts, the check that found nothing.
+        params("hw_artem_running")?.photos === 2 &&
+        params("hw_sasha_open")?.incorrect === 2 &&
+        params("hw_sasha_open")?.uncertain === 1 &&
+        params("hw_ilya_uncertain")?.correct === 3 &&
+        params("hw_ilya_later")?.nothingFound === true
+      );
+    },
   },
 ];

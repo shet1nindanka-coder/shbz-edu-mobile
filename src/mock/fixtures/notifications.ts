@@ -2,10 +2,15 @@
  * Notifications — docs/spec/09-data-i18n-math.md §2.11: every type, the unread badge, the 20 cap, legacy rows;
  * 93-sync-shell §3.7: homework rows link to their card, the lesson notices carry `autoTitle` / `subject`, and the
  * new types `lesson-scheduled` / `lesson-join-decided`; the sync of 23.12.2026 (96 WP-5): `whiteboard-pdf` and the
- * cancelled lesson that was assigned. New rows are appended (the ids of the older ones stay).
+ * cancelled lesson that was assigned; the evening of 23.12.2026 (97-sync-student-shell §3.5): `homework-submitted` of the
+ * staff. New rows are appended (the ids of the older ones stay).
  */
+import { homeworkOrderByTopic } from "@/domain/auto-title";
+import { assignmentTopicsTitle } from "@/domain/homework-topics";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "@/domain/moscow-time";
+import { compareHomeworkNumbers } from "@/domain/numbers";
 
+import { HOMEWORK_SUBMITTED_TYPE, describeSubmission, homeworkNoticeHref, homeworkNoticeId } from "../rules/homework-notice";
 import { boardPdfTimes } from "./boards";
 import type { FixtureBuilder } from "./builder";
 import { USER } from "./ids";
@@ -82,6 +87,7 @@ export function addNotifications(b: FixtureBuilder): void {
 
   addSyncNotifications(b);
   addDecemberSyncNotifications(b);
+  addHomeworkNotices(b);
 }
 
 /** Lesson notices of 93-sync-shell §3.7 / 93-sync-student F9, F11 and the homeworks of the new students. All of Илья's are read. */
@@ -142,4 +148,73 @@ function addDecemberSyncNotifications(b: FixtureBuilder): void {
   };
   boardPdf("les_open_past", [USER.ilya, USER.polina], true);
   boardPdf("les_g_unfinalized", [USER.artem, USER.polina, USER.kirill], false);
+}
+
+/**
+ * «Ученик прислал решение ДЗ» — one row per homework at the teacher who issued it. The params come from the seeded photos and
+ * checks through the rule's own function (`describeSubmission`), so a row cannot disagree with its homework. Анна has four
+ * unread; Ольга none: the empty bell of a teacher.
+ */
+function addHomeworkNotices(b: FixtureBuilder): void {
+  const { tables } = b;
+
+  const notice = (assignmentId: string, { read = false }: { read?: boolean } = {}) => {
+    const assignment = tables.homeworks.find((row) => row.id === assignmentId)!;
+    const recipient = tables.users.find((row) => row.id === assignment.issuedById)!;
+    const topicOf = (topicId: string) => {
+      const topic = tables.topics.find((row) => row.id === topicId)!;
+      return { id: topic.id, title: topic.title };
+    };
+    const numbers = tables.homeworkNumbers
+      .filter((link) => link.assignmentId === assignmentId)
+      .map((link) => tables.numbers.find((row) => row.id === link.homeworkNumberId)!)
+      .sort((left, right) => compareHomeworkNumbers(left.number, right.number));
+    const photos = tables.homeworkPhotos.filter((row) => row.assignmentId === assignmentId);
+    const checks = tables.homeworkChecks
+      .filter((row) => row.assignmentId === assignmentId && row.status === "DONE")
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+      .map((check) => ({ checkedAt: new Date(check.checkedAt!), results: tables.homeworkCheckResults.filter((row) => row.checkId === check.id) }));
+    const markedAt = new Map(
+      numbers.map((number) => {
+        const changedAt = b.markedAtOf(assignment.studentId, number.id);
+        return [number.id, changedAt ? new Date(changedAt) : null] as const;
+      }),
+    );
+    const { params } = describeSubmission({
+      assignmentId,
+      studentName: tables.users.find((row) => row.id === assignment.studentId)!.name,
+      title: assignment.title,
+      order: homeworkOrderByTopic(tables.homeworks.filter((row) => row.studentId === assignment.studentId)).get(assignmentId) ?? 1,
+      topics: assignmentTopicsTitle(topicOf(assignment.topicId), numbers.map((number) => topicOf(number.topicId))),
+      waitingPhotos: photos.length,
+      checks,
+      markedAt,
+    });
+    // The row was raised by the last photo or, after a check, by its end.
+    const lastPhoto = photos.map((photo) => photo.createdAt).sort().at(-1);
+    b.notification({
+      id: homeworkNoticeId(assignmentId, recipient.id),
+      userId: recipient.id,
+      type: HOMEWORK_SUBMITTED_TYPE,
+      createdAt: photos.length > 0 && lastPhoto ? lastPhoto : checks[0]!.checkedAt.toISOString(),
+      read,
+      href: homeworkNoticeHref(recipient.role, assignment.studentId, assignmentId),
+      params,
+    });
+  };
+
+  // ── Анна, unread: two verdicts to look at, one with its own title, photos whose check is running now (it ends soon after
+  // the start of the app and rewrites the row before the eyes), photos with none of the numbers.
+  notice("hw_sasha_open");
+  notice("hw_ilya_uncertain");
+  notice("hw_artem_running");
+  notice("hw_ilya_later");
+  // ── Анна, read: a checked homework, ten photos that wait, one photo that waits, a finished homework — its link opens the
+  // fold «Выполненные».
+  notice("hw_dasha_first", { read: true });
+  notice("hw_polina_limit", { read: true });
+  notice("hw_ilya_today", { read: true });
+  notice("hw_ilya_done", { read: true });
+  // ── Игорь: his own homework of Илья, who is nobody's but Анна's favourite.
+  notice("hw_ilya_open");
 }

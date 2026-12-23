@@ -5,7 +5,7 @@
  * Exam info (`student.info`) has no endpoint: the scale tables and texts are bundled.
  */
 import type { DateKey, DerivedLessonStatus, HomeworkNumberStatus, IsoDateTime } from "./primitives";
-import type { StoredFileRef } from "./shared";
+import type { LessonNaming, StoredFileRef } from "./shared";
 
 /**
  * Light homework list item (home, calendar).
@@ -85,10 +85,8 @@ export type LessonPhase = "upcoming" | "entry" | "live" | "overtime";
  * One row of the schedule — the same shape for both `studentStudy.getSchedule` and `planner.getSchedule`
  * (92 R9, 94 R2). Student: `lead: null`, `canOpenBoard: false`. Staff: `signup: null`.
  */
-export type ScheduleLessonDto = {
+export type ScheduleLessonDto = LessonNaming & {
   id: string;
-  /** The display title, rendered by the server in the session locale and the device zone (94 R1). */
-  title: string;
   startsAt: IsoDateTime;
   durationMinutes: number;
   /** `deriveScheduledLessonStatus` — strictly by schedule. */

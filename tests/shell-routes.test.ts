@@ -15,6 +15,7 @@ import {
   allRoutePatterns,
   callsScopeParam,
   canOpen,
+  examParam,
   fileViewerFilesParam,
   goneParam,
   homeHref,
@@ -308,6 +309,16 @@ describe("links", () => {
     assert.equal(path({ screen: "board.pdf", lessonId: "a/b" }, "TEACHER"), "/board/a%2Fb/pdf");
   });
 
+  it("«ЕГЭ · ОГЭ» is a param of the page: only ОГЭ is written (98 §5.1)", () => {
+    const path = (link: AppLink) => {
+      const href = hrefFor(link, "STUDENT");
+      return href ? hrefToPath(href) : null;
+    };
+    assert.equal(path({ screen: "student.info" }), "/student/info");
+    assert.equal(path({ screen: "student.info", exam: "oge" }), "/student/info?exam=oge");
+    assert.deepEqual([examParam("oge"), examParam("ege"), examParam("bogus"), examParam(undefined), examParam(["oge", "ege"])], ["oge", undefined, undefined, undefined, "oge"]);
+  });
+
   it("round-trips every href the site produces through its target (00 §3.3)", () => {
     const cases: [string, UserRole, string][] = [
       ["/student/homeworks", "STUDENT", "/student/homeworks"],
@@ -336,6 +347,9 @@ describe("links", () => {
       ["/teacher/students/usr_ilya", "DEVELOPER", "/developer/students/usr_ilya"],
       ["/developer/students/usr_ilya/review?assignmentId=hw_1", "DEVELOPER", "/developer/students/usr_ilya/review?assignmentId=hw_1"],
       ["/teacher/students/usr_ilya#homework-hw_1", "DEVELOPER", "/developer/students/usr_ilya/review?assignmentId=hw_1"],
+      // 98 §5.2: photos of a homework, in the recipient's own section.
+      ["/teacher/students/usr_ilya/review#homework-hw_1", "TEACHER", "/teacher/students/usr_ilya/review?assignmentId=hw_1"],
+      ["/developer/students/usr_ilya/review#homework-hw_1", "DEVELOPER", "/developer/students/usr_ilya/review?assignmentId=hw_1"],
       // 96 §4.5: the summary of parent calls, the board's PDF, a call link, the statistics.
       ["/developer/calls?scope=all", "DEVELOPER", "/developer/calls?scope=all"],
       ["/developer/calls?scope=all", "TEACHER", "/teacher/calls?scope=all"],

@@ -15,7 +15,7 @@ one accent, liquid glass only on navigation and controls.
    There are no «Открыть» buttons in rows.
 3. **A coloured label only where attention is needed** («просрочено», «не решено»). A neutral fact
    («37 из 50») is plain grey text.
-4. **No upper-case over-titles** and no duplicated captions.
+4. **No upper-case over-titles** and no duplicated captions. **No heading above a card** — §1b.
 5. **Many numbers never grow the screen.** A homework of 50 numbers is: «Осталось 13 из 50», the bar by
    status, ONE row of tiles with the numbers that still need work (those that need help first, then the
    unmarked) and ONE card of the selected number. Every number is in the sheet «Все номера», grouped by
@@ -42,27 +42,59 @@ number → one or two words. Each visible string must pass «would the screen be
 - **A row is its title.** A caption is allowed only when it carries the ONE fact the list is opened for
   (the deadline of a homework, the time of a lesson, the state that needs attention) — a few words, never
   two facts joined by «·». Everything else of the item is on the screen the row opens. Logins, e-mails,
-  counters «N номеров · M активных», «добавлен 18 ноября» are not row captions. One exception: two people of
+  counters «N номеров · M активных», «добавлен 18 ноября» are not row captions. Exceptions: two people of
   the list whose names look the same (`namesakeIds`, `@/domain/student-list`) have the **login** as their caption, or
-  they cannot be told apart.
+  they cannot be told apart; a row whose title gave way to the student's name keeps in the caption what the title was
+  («Логарифмы · до пятницы» of a homework draft); an open lesson nobody has signed up for says so after its time. The
+  whole table of rows: docs/spec/98-sync-contract.md §3.5.
 - **The fact on the right is a number or a glyph**, not a phrase: «1/3», «5», a status dot / chip only for
   attention. Never «решено 11», «выдано 0 из 3».
 - **Numbers speak with a label of one or two words.** A statistic is a figure and its name; no note line
-  under it, no «из 21 выданных ДЗ», no percentages repeated in words.
+  under it, no «из 21 выданных ДЗ», no percentages repeated in words. A figure says what it counts and for how long: the
+  week card is titled «За 7 дней».
+- **Zeros are not written** (owner 23.12.2026): a list of counts drops them (`joinCounts`: «верно 4, не решено 2»), a box or a
+  caption about nothing is not drawn, «0 учеников» is «пока никто не записался» or nothing. A zero stays in a fraction («0/3» is
+  the size of the homework) and on a gauge (a tile of the developer panel).
 - **Status is colour and shape**, not words: a tile, a bar segment, a dot. The words stay in
   `accessibilityLabel`s and in the «Все номера» sheet's group titles.
 - **Buttons are one or two words** («Составить», «Выдать», «Сохранить», «Удалить»); a universal action is
   an icon button (plus, trash, download, copy, filter) with an `accessibilityLabel`.
 - **A field has one name** — a label OR a placeholder, not both, and no helper line. Limits and formats
   are said when they are broken (the error), counters appear when 80 % of the limit is used.
-- **A section caption** only where a screen has two or more lists; never one that repeats the header.
+- **A label does not repeat the obvious**: no «Запланировано» at a coming lesson, no «Черновик» among the drafts, no «Выполнено»
+  under «Выполненные».
+- **Captions of sections** — §1b: never above a card, inside it only in four cases.
 - **An empty state is one short line** (and its action button, if there is an action). It is **never a hint**: «здесь
   пусто, потому что…» stays on the screen with the hints off (docs/spec/96-sync-contract.md R22). A second line under
   it is a `<Hint>`.
-- **Dates are short**: «24 нояб., 16:00» (`formatMsk(…, 'dayMonthShort')`), no year inside the current year, no seconds, «МСК» only where a
-  time is entered.
+- **Dates are short**: «24 нояб., 16:00» (`shortDateTime`), no seconds, never «МСК». A lesson says its day in words:
+  «сегодня, 17:00», «завтра, 17:00», «пт, 18 декабря, 18:30» (`formatLessonWhen`); a past moment of a feed is «16:37»,
+  «вчера, 15:30», «14 дек., 11:20» (`formatPastMoment`). **A year is written only when the date is more than 300 days away**
+  (`yearMatters`), not whenever the calendar year differs.
+- **A consequence is not a hint** (owner 23.12.2026): «Видят учителя и ИИ, ученик — нет» under the note about a student, «Весь набор
+  заменится новым» stay with the hints off.
 - **Nothing is lost for a screen reader**: what was cut from the eye stays in the `accessibilityLabel` of
   the row / control.
+
+### 1b. A card explains itself
+
+Owner, 23.12.2026 («Плашка объясняет себя сама»; the contract with the table of every screen is
+docs/spec/98-sync-contract.md §3). **There is no heading above a card, a list of cards or a form**: no name of the list, no day, no
+count. What is not clear is fixed in the content — the day stands in the row, a list of the staff names the student instead of
+«Математика», the button and the search field say what they are for («Кому ДЗ — имя или логин ученика»), a number says
+«дополнительный».
+
+A caption stands **inside** the card, as its first line, in four cases only: bare figures or bars («Мой прогресс», the score tables,
+«Сейчас» of the developer panel); one list of unlike things («Мои занятия» / «Можно записаться»); many alike tiles or fields; a form
+its first field does not explain (on a phone it is a sheet, and the sheet's title is that caption). It has two looks:
+
+- **a title** — `sectionTitle` (17 / 20), without a count: the first caption of a card, and every equal part of one list;
+- **a part** — `SectionCaption` (13 / 600, muted): only under a title, a person's name or a number in the same card.
+
+Above a card may stand a control (segments, search, a button, a fold), a notice, and one muted **line of information** that says
+something new — the period of the statistics, «Просрочено: 2 · Пора позвонить: 3». The subtitle of a header follows the same rule: the
+time of a lesson, «Черновик · ученик его не видит», never the name of the section. A section without a visible caption keeps its
+name as the `accessibilityLabel` of the card. Cards are `space.block` apart everywhere.
 
 Product rules the design must keep:
 
@@ -113,6 +145,8 @@ R25, 96 WP-10; no other colours are added):
   red, the rest muted), «Застряли: N» red, «Не засчитано» a yellow chip; monitor states (availability DEGRADED / DOWN, a
   failing Telegram or video server) red / yellow. Only where attention is needed. The level of a topic (●●○) is **not**
   a status: its dots are `textStrong`;
+- **a typed text that is not saved** (98 R11): «Условие не сохранено» of a row of the topic editor, its caption and its dot,
+  yellow;
 - **the video call** (95-sync-lesson-call §3.9): the dark field, the ring of the speaker, the white «off» button, the
   leave button and the connection dot — below.
 
@@ -190,11 +224,12 @@ Font: **Onest** (`@expo-google-fonts/onest`), one `fontFamily` per weight (400 /
 |---|---|
 | A screen | `<Screen header={…}>` — grey page with the glow, scrolls, pads the dock. The header scrolls with the content; the strip under the clock is the page itself once more (its colour and its glow) with a soft lower edge (`StatusStrip`): scrolled content dissolves there, at rest it cannot be seen. Blocks are spaced by `space.block` automatically. |
 | Header of a section root | `<ShellAppBar title aside />` (`@/screens/shell`) — the title and the three round buttons |
-| Header of a pushed screen | `<DetailAppBar title backTitle right aside asideMinWindow />` — «‹ back» link above the title. A wide `aside` (the four tabs of a student's card) names the least window of a tablet that has room for it beside the title (`asideMinWindow`, at the default text size); in a narrower one it stands in a row under the title, as on a phone |
+| Header of a pushed screen | `<DetailAppBar title titleNode backTitle right aside asideMinWindow />` — «‹ back» link above the title (`titleNode` — titles that switch pages, «ЕГЭ · ОГЭ»). A wide `aside` (the four tabs of a student's card) names the least window of a tablet that has room for it beside the title (`asideMinWindow`, at the default text size); in a narrower one it stands in a row under the title, as on a phone |
 | A card | `<Card>` — on the page it is THE card (white, radius 24, shadow); inside a card it becomes a soft panel (radius 16), on a sheet a panel of the card's colour (the soft fill is the glass's own and has no edge there). Two floors only: page → card → panel. `dashed` = an invitation / empty slot. |
-| A card of rows | `<ListCard>` with `<ListRow title subtitle meta right left chevron subtitleTone onPress />` |
-| A caption above a card | `<SectionCaption>` (13 / 600, muted). `SectionCard` = caption + card. |
-| A title inside a card | `<Text variant="sectionTitle">` (17 / 20) |
+| A card of rows | `<ListCard accessibilityLabel>` with `<ListRow title subtitle meta right left chevron subtitleTone onPress />` |
+| A title inside a card (§1b) | `<Text variant="sectionTitle">` (17 / 20); in a card of rows `<ListCardTitle>`, for the first line and for every equal part of the list. `SectionCard` = a card with its title inside |
+| A part inside a card | `<SectionCaption>` (13 / 600, muted): under a title, a name or a number, **never above a card** |
+| The time of a schedule row | `<ScheduleRowTime day time duration />` (`@/components/schedule-row-time`): the day, the time, the duration in one column; no day in the panel of the picked day |
 | The main card's leading mark | `<IconTile icon />` (44, mint) |
 | Buttons | `<Button variant size>`: `primary` — the main action, ONE per screen (`size="lg"` = 52); `outline` — an ordinary action; `dark` — an action with consequences («Завершить занятие»); `danger` — the confirm button of a dialog, sign out: **no screen or sheet has a red delete button of its own**, delete lives under «⋯» (§7); `tonal` — neutral. A transition is a `<TextButton>`. `size="sm"` (36) inside rows. |
 | Icon buttons | `<IconButton>`: default = the 44 outlined mark for content (close, arrows, the «⋯» of a card or a panel); `variant="glass"` — **every** icon button in a header's row of round buttons (and the round ones over a call or a photo), nowhere else; `active` — a switch that is on: on glass a fill of ink (the eye of «Проверка ДЗ», as an «on» tool of the whiteboard), otherwise an outline of ink; `loading` — the action behind it runs: a spinner in the glyph's place, no press; `filled` — a filled glyph: the star of a favourite, yellow in every list of students (an empty one is a grey outline) |
@@ -249,10 +284,10 @@ video call).
 The dock follows the site's sections (docs/spec/92-sync-contract.md §4, 94 §4.6; there are no groups and no
 «ещё» for staff). The student's second item is «занятие» (the interface word, never «урок», owner
 09.12.2026). The lesson whiteboard (`/board/[lessonId]`), its PDF (`/board/[lessonId]/pdf`) and the video call
-(`/call/[lessonId]`) are full-screen routes without the dock. Pages of one section switch through the header title, as on the site: «Ученики · Звонки»
-(developer: «Аккаунты · Звонки») and «Дев-панель · Журнал · Статистика» (`SectionTitleSwitch`; the three titles are 20 on a
-phone and stand in one row, two stay 24). A student
-opens «Баллы» from the profile on a phone.
+(`/call/[lessonId]`) are full-screen routes without the dock. Pages of one section switch through the header title, as on the site: «Занятия ·
+Черновики ДЗ», «Ученики · Звонки» (developer: «Аккаунты · Звонки») and «Дев-панель · Журнал · Статистика» (`SectionTitleSwitch`), and so do
+the two exams «ЕГЭ · ОГЭ» of one screen (`HeadingSwitch`). Three titles are 20 on a phone and stand in one row, two stay 24;
+there is no segmented control for pages under a title. A student opens «Баллы» from the profile on a phone.
 
 Every primary section is a tab route of the role's tab navigator (`tabsForRole`), so it keeps its own
 stack whichever device shows it in the dock.
@@ -310,8 +345,8 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   The curtain hangs OVER the app for at least 1.1 s, until fonts, the session and the first screen are there, and
   fades into it. With reduced motion the picture stands still and only fades.
 - **Section root:** `<Screen header={<ShellAppBar title={m.shell.tabs.x} aside={segments or the main button} />}>`,
-  then cards. A list is a `ListCard` of `ListRow`s; an «Add…» action is a button in the header `aside`
-  that opens a sheet with the form.
+  then cards, without headings above them (§1b). A list is a `ListCard` of `ListRow`s; an «Add…» action is a button in the
+  header `aside` that opens a sheet with the form.
 - **Detail:** `<Screen header={<DetailAppBar title backTitle={parent section} />}>`. Tabs of a detail are a
   `Segmented` in the header `aside`.
 - **A row that needs actions:** the row opens a sheet (or a pushed screen) with the details and the
@@ -327,8 +362,8 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   screen, not in the sheet. While the chosen action runs the button is a spinner (`busy`). Always there, never a button:
   delete, reset a password, step down from a lesson. A student's sign-up has no second menu — the lesson sheet is its
   «⋯» (96 R21). Not under «⋯»: the student's report, the panel's «Действия», the drawing islands of the whiteboard.
-- **What is over is folded:** past lessons and finished homeworks stand behind one `DisclosureRow` with the number
-  («Прошедшие занятия (14)»), closed at first; the rest comes in portions of 30 by «Показать ещё» (owner 23.12.2026). On
+- **What is over is folded:** past lessons, finished homeworks and drafts issued to everybody stand behind one `DisclosureRow` with the
+  number («Прошедшие занятия (14)», «Выданные (3)»), closed at first; the rest comes in portions of 30 by «Показать ещё» (owner 23.12.2026). On
   a tablet without a single current lesson the section opens by itself, or the second panel would be empty.
 - **Tablet:** two panels side by side — the list card on the left (the selected row has a soft fill), the
   detail card on the right, both stretched to the dock (`flex: 1`). Use `theme.tablet`.
@@ -337,17 +372,28 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   Calendly/Cal.com, Preply/italki, ClassPass/Mindbody): for a student «Следующее занятие» with a countdown and
   «Ближайший дедлайн» on top; then ONE card of two parts — the month (days with events filled, the chosen
   day dark, today ringed, no days of the neighbouring months) and under it the chosen day's lessons and
-  deadlines inline (no day sheet: on a phone it covered the grid); then the lessons grouped by day
-  («Сегодня», «Завтра», a date) — time and duration on the left, then the title on the whole width and one caption;
-  on the right only the figure of the seats, «3/10». The state is a word at the head of the caption, never a badge that
-  takes the width of the title («Идёт сейчас · Ведёт Анна Петрова», «Мест нет», «Вы ведёте»); a past lesson is muted, and
-  «Прошло» is only spoken. The rows of the three roles look the same. A lesson row opens a sheet with its actions (sign up, ask to join, lead, «Вести тоже», give up).
+  deadlines inline (no day sheet: on a phone it covered the grid); then **one card** of the coming lessons in order of time
+  (owner 23.12.2026: no headings of days, no counts) — **the day, the time and the duration on the left** («Сегодня», «Пт, 18 дек.»),
+  then the title on the whole width and one caption; on the right only the figure of the seats, «3/10». Own and others' lessons
+  are two titled parts of that card, «Мои занятия» and «Можно записаться» (a teacher: «Можно вести»), only when both are there; the
+  developer has one list. The name of a lesson leaves out its time («Математика»), and for the staff it is the student's name. The
+  state is a word at the head of the caption, never a badge that takes the width of the title («Идёт сейчас · Ведёт Анна Петрова»,
+  «Мест нет»; «Вы ведёте» only in a day that has others' lessons too, «Ты в списке» wherever no title says so); a past lesson is
+  muted, and «Прошло» is only spoken. The rows of the three roles look the same. A lesson row opens a sheet with its actions (sign up, ask to join, lead, «Вести тоже», give up).
   There is no «Календарь | Занятия» switch and no legend (the marks are named in the accessibility labels).
   A tablet puts the month on the left and the lists on the right, in two equal panels for every role.
+- **A homework draft** (`planner.draftNew`, `planner.draftBoard`; owner 23.12.2026: «из частей занятия») is built like a lesson: the
+  form of «Новое занятие» (who — when — tasks by the AI or by hand on the number grid), then a page with the state in the
+  subtitle («Черновик · ученик его не видит»), **one** main button («Выдать ДЗ»), the deadline as an `outline` button that opens a sheet («Срок:
+  24 дек., 20:00», red when it has passed), the rest under «⋯». The set is number tiles and one card of the picked number; under them
+  «Добавить номер» and «Изменить с ИИ». After the issue a notice offers «Отменить» for 20 s. A number that already counts as done is
+  disabled in every picker of a homework, with its reason. An unissued draft is a row at the student: «Черновик, ученик его не
+  видит».
 - **Status next to a number** is `NumberStatusMark` (`@/components/numbers`): a coloured dot for a solved
   number, the word only for «не решено», nothing for an unmarked one.
 - **The class on the lesson board** (`planner.lessonBoard`; owner 22.12.2026, after Formative and Socrative;
-  95-sync-lessons §2.4). Above the class one phrase and its bar: «осталось 67 из 90 мин» + `ProgressBar`, one figure on
+  95-sync-lessons §2.4). The day and the time are in the subtitle of the header («завтра, 16:00 · 60 мин»), so before the lesson
+  there is no line above the class. While it runs — one phrase and its bar: «осталось 67 из 90 мин» + `ProgressBar`, one figure on
   the right. Then a row per student of **four lines** — a deliberate exception to §1 rule 2, both extra lines are the
   owner's: the avatar (a mint dot = in class, muted initials = not here yet) with the name; the student's **own** topic
   («Логарифмы и ещё 1» — the topic is cut, «и ещё N» never); the scale — one equal segment 8 high per number in its status
@@ -388,8 +434,8 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   button with a calendar icon in the header `aside` → a sheet with five rows (this week · last week · this month — the
   default · last month · «Свои даты» with two date fields); under the header one muted line «1–21 дек. · сравнение с 1–21 нояб.»; on
   an iPad held upright (under 1000 pt) the button stands in that line, so the three page titles keep one row. Three
-  blocks with a caption row each, whose marks stand on the right (`info` — «Как считаем» in a sheet, `download` — the
-  Excel file, `search`): **«Часы занятий»** — the total on the full width, group and individual hours in two halves, each
+  blocks, each one card with its title inside (on a phone too, 98 R10), whose marks stand on the right of the title (`info` —
+  «Как считаем» in a sheet, `download` — the Excel file, `search`): **«Часы занятий»** — the total on the full width, group and individual hours in two halves, each
   a figure, the number of lessons and a trend row; then the teachers, a thin bar relative to the longest row and the total
   on the right; «Не засчитано» with a yellow chip only when there is something in it; **«Прогресс учеников»** — three
   `StatBox`es, the topics (eight rows, «Показать ещё»), «Требуют внимания · N»; **«Работа учителей»**; and one plain card

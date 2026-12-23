@@ -11,8 +11,6 @@ import { markNoEnter } from './internal/no-enter';
 export type DialogProps = {
   visible: boolean;
   title: string;
-  /** Uppercase over-title, e.g. `dict.topics.widgets.confirm.kicker` («Подтверждение»). */
-  kicker?: string;
   /** Always explain the consequences. */
   description?: string;
   /** Extra content under the description: a list, a consent checkbox. */
@@ -25,7 +23,7 @@ export type DialogProps = {
   pending?: boolean;
   /** Blocks confirm until e.g. a consent checkbox is ticked. */
   confirmDisabled?: boolean;
-  /** `danger` — red kicker and a solid red confirm (default); `default` — primary confirm. */
+  /** `danger` — a solid red confirm (default); `default` — primary confirm. */
   tone?: 'danger' | 'default';
   onConfirm: () => void;
   onCancel: () => void;
@@ -40,14 +38,13 @@ export type DialogProps = {
 const DOUBLE_TAP_MS = 400;
 
 /**
- * Confirmation dialog (`ConfirmDialog`). On a phone it is a bottom sheet: kicker, title, explanation,
+ * Confirmation dialog (`ConfirmDialog`). On a phone it is a bottom sheet: title, explanation,
  * then Cancel (outline) and the confirm action. Backdrop, back button and drag cancel it — unless pending;
  * the backdrop only after 400 ms, so a double tap on the opening button does not close it again.
  */
 export function Dialog({
   visible,
   title,
-  kicker,
   description,
   children,
   confirmLabel,
@@ -75,11 +72,6 @@ export function Dialog({
       testID={testID}
     >
       <View style={styles.content} accessibilityRole="alert">
-        {kicker ? (
-          <Text variant="kicker" color={tone === 'danger' ? 'dangerText' : 'textMuted'}>
-            {kicker}
-          </Text>
-        ) : null}
         <Text variant="dialogTitle" accessibilityRole="header">
           {title}
         </Text>

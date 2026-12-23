@@ -185,3 +185,29 @@ export function isOwnScheduleLesson(
   // Разработчик открывает доску любого занятия, но «своих» занятий у него нет.
   return viewerRole === "TEACHER" && lesson.canOpenBoard;
 }
+
+/** Подписи двух частей списка занятий. `own` пусто — подписывать нечего: своих нет или только они. */
+export type ScheduleListParts = { own: string | null; other: string };
+
+/**
+ * Свои занятия и остальные стоят двумя частями: вперемешку чужое принимали за своё (тестировщики, 23.12.2026).
+ * «Можно записаться» и «Можно вести» — пока это правда хотя бы для одного; мест нет или отказали — «Открытые занятия».
+ */
+export function scheduleListParts(
+  lessons: readonly Pick<ScheduleLesson, "enrolled" | "canOpenBoard" | "signup" | "lead">[],
+  viewerRole: Exclude<ScheduleViewerRole, "DEVELOPER">,
+  texts: { mine: string; open: string; canSignUp: string; canLead: string }
+): ScheduleListParts {
+  const others = lessons.filter((lesson) => !isOwnScheduleLesson(lesson, viewerRole));
+  const student = viewerRole === "STUDENT";
+  const canTake = others.some((lesson) =>
+    student
+      ? lesson.signup === "available" || lesson.signup === "request" || lesson.signup === "requested"
+      : lesson.lead === "claim" || lesson.lead === "join"
+  );
+
+  return {
+    own: others.length > 0 && others.length < lessons.length ? texts.mine : null,
+    other: canTake ? (student ? texts.canSignUp : texts.canLead) : texts.open
+  };
+}

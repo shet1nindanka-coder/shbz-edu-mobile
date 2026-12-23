@@ -96,14 +96,14 @@ test("statSections: «Сейчас» and «Платформа» in the site's or
   // Notes that only explain a figure are explanations (shown with hints on); notes with data stay hints.
   assert.deepEqual(
     [...sections.now, ...sections.platform].filter((tile) => tile.explanation).map((tile) => tile.key),
-    ["queue", "aiQueue", "liveLessons", "staleChecks"],
+    ["queue", "aiQueue"],
   );
   assert.deepEqual(
     [...sections.now, ...sections.platform].filter((tile) => tile.hint).map((tile) => tile.key),
     ["aiCost", "topics", "files"],
   );
   assert.equal(byKey.queue?.explanation, ru.status.queueHint);
-  assert.equal(byKey.staleChecks?.explanation, ru.status.staleChecksNone);
+  assert.equal(byKey.staleChecks?.explanation, undefined);
   assert.equal(byKey.staleChecks?.attention, false);
   assert.equal(byKey.aiCost?.value, "12,50 ₽");
   assert.equal(byKey.aiCost?.hint?.replace(/\s/gu, " "), "за 30 дней: 1 234 ₽");

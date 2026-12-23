@@ -15,6 +15,8 @@ const ru = {
     topics: "Темы",
     students: "Ученики",
     lessons: "Занятия",
+    // Same words as dict.planner.lessonsSection.drafts (a test compares them): `screenTitle` reads only this group.
+    drafts: "Черновики ДЗ",
     schedule: "Расписание",
     journal: "Журнал",
     calls: "Звонки",
@@ -140,6 +142,7 @@ const en: typeof ru = {
     topics: "Topics",
     students: "Students",
     lessons: "Lessons",
+    drafts: "Homework drafts",
     schedule: "Schedule",
     journal: "Log",
     calls: "Calls",

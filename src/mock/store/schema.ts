@@ -42,6 +42,7 @@ import type {
   WhiteboardItemData,
   WhiteboardItemKindName,
 } from "@/api/types";
+import type { StoredSource } from "@/domain/availability-sources";
 import { DAY_MS, HOUR_MS } from "@/domain/moscow-time";
 import { normalizeHomeworkNumber } from "@/domain/numbers";
 
@@ -446,6 +447,8 @@ export type MockAvailabilityCheck = {
   /** Always null in the mock (the app never talks to check-host). */
   reportUrl: string | null;
   failures: { node: string; country: string; error: string }[];
+  /** What each of the two sources saw (98 R30); [] for a check stored before 23.12.2026. */
+  sources: StoredSource[];
   /** Run from the panel («Проверить доступность»). */
   manual: boolean;
 };

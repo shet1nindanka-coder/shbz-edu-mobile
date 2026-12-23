@@ -64,6 +64,8 @@ describe('lesson number picker: footnote', () => {
   it('says nothing for a number without marks', () => {
     assert.equal(numberFootnote({ lessonMark: null, inHomeworkUntil: null }, ru, 'ru', SCHOOL_ZONE), null);
     assert.equal(numberFootnote({}, ru, 'ru', SCHOOL_ZONE), null);
+    // The reason a number is blocked stands instead of its marks (98 O4).
+    assert.equal(numberFootnote({ lessonMark: 'past', inHomeworkUntil: null, blockedReason: 'уже засчитан' }, ru, 'ru', SCHOOL_ZONE), 'уже засчитан');
   });
 
   it('past and planned lessons', () => {
@@ -130,6 +132,12 @@ describe('the limit of a set (`remaining`)', () => {
     assert.equal(isNumberLocked({ selected: true, disabled: false, remaining: 0 }), false);
     assert.equal(isNumberLocked({ selected: false, disabled: false, remaining: 1 }), false);
     assert.equal(isNumberLocked({ selected: false, disabled: false, remaining: undefined }), false);
+  });
+
+  it('a blocked number (already counted for the homework) cannot be picked, a picked one can be taken out (98 O4)', () => {
+    assert.equal(isNumberLocked({ selected: false, disabled: false, remaining: 5, blocked: true }), true);
+    assert.equal(isNumberLocked({ selected: true, disabled: false, remaining: 5, blocked: true }), false);
+    assert.equal(isNumberLocked({ selected: false, disabled: false, remaining: undefined, blocked: false }), false);
   });
 
   it('a request in flight locks every card', () => {

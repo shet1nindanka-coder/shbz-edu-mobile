@@ -143,7 +143,7 @@ describe("lesson tab: leaders, topics, join request (M1 – M3)", () => {
     assert.equal(live.upcoming?.lessonId, "les_tomorrow_group");
     assert.deepEqual(live.upcoming?.topicTitles, ["Системы уравнений", "Линейные уравнения"]);
     assert.deepEqual(live.upcoming?.teacherNames, ["Анна Петрова"]);
-    assert.deepEqual(Object.keys(live.upcoming ?? {}).sort(), ["durationMinutes", "lessonId", "startsAt", "teacherNames", "title", "topicTitles"]);
+    assert.deepEqual(Object.keys(live.upcoming ?? {}).sort(), ["autoTitle", "durationMinutes", "lessonId", "nameNearTime", "startsAt", "teacherNames", "title", "topicTitles"]);
   });
 
   it("gives the start of the lesson a join request waits for", async () => {

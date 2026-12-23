@@ -74,6 +74,7 @@ import { ERROR_KINDS as DOMAIN_ERROR_KINDS } from "../src/domain/solution-check-
 import { MAX_LOGIN_LENGTH, MAX_USER_NAME_LENGTH } from "../src/domain/text";
 import { MAX_ORIGINAL_FILE_NAME_LENGTH, MAX_UPLOAD_SIZE_BYTES } from "../src/domain/upload-validation";
 import type * as DomainAttendance from "../src/domain/attendance";
+import type * as DomainAvailabilitySources from "../src/domain/availability-sources";
 import type * as DomainRefresh from "../src/domain/dashboard-refresh";
 import type * as DomainPanelTabs from "../src/domain/developer-panel-tabs";
 import * as DomainEnums from "../src/domain/enums";
@@ -155,6 +156,16 @@ export type TonePairs = [
   Assert<Same<Exclude<ThemeStatus.StatusTone, DomainStatuses.StatusTone>, "idle">>,
 ];
 
+// ── the names of a lesson (98 R13): one shape in every DTO of a lesson that a screen shows beside a day or in a list. ──
+export type LessonNamingPairs = [
+  Assert<Api.LessonListItem extends Api.LessonNaming ? true : false>,
+  Assert<Api.LessonBoardModel extends Api.LessonNaming ? true : false>,
+  Assert<Api.ScheduleLessonDto extends Api.LessonNaming ? true : false>,
+  Assert<Api.TeacherStudentLesson extends Api.LessonNaming ? true : false>,
+  Assert<Api.ActiveLessonDto extends Api.LessonNaming ? true : false>,
+  Assert<Api.UpcomingLessonDto extends Api.LessonNaming ? true : false>,
+];
+
 // ── shapes: what a domain helper returns is what the API type promises, and the reverse ──
 // Two same-named pairs are different on purpose and are NOT asserted: `GroupMemberRow` and
 // `HomeworkPlanParams` of the domain are the server-side forms (`Date` instants, attention flags as text),
@@ -165,6 +176,7 @@ export type ShapePairs = [
   Assert<Same<Api.NotificationParams, DomainNotificationText.NotificationParams>>,
   Assert<Same<Api.ParentCallReminder, DomainParentCalls.ParentCallReminder>>,
   Assert<Same<Api.RealtimeEvent, DomainRefresh.RealtimeEvent>>,
+  Assert<Same<Api.AvailabilitySourceDto, DomainAvailabilitySources.StoredSource>>,
   Assert<Same<Api.ServerHealthValues, DomainServerHealth.ServerHealthValues>>,
   Assert<Same<Api.StatsSelection, DomainStatsPeriod.StatsSelection>>,
   Assert<Same<Api.StatsTrend, DomainStatsPeriod.Trend>>,
@@ -287,9 +299,9 @@ describe("string lists: the API values equal the ported helpers' values", () => 
   });
 });
 
-// The `ApiClient` contract (96 §2): twelve members, 134 methods. The compiler checks the method table against the
+// The `ApiClient` contract (98 §4): twelve members, 136 methods. The compiler checks the method table against the
 // interfaces; this pins the totals so a member cannot gain or lose a method without the spec changing.
-describe("ApiClient contract: members and methods (96 §2)", () => {
+describe("ApiClient contract: members and methods (98 §4)", () => {
   it("has twelve members, in composition order", () => {
     assert.deepEqual(
       [...API_MEMBERS],
@@ -297,18 +309,20 @@ describe("ApiClient contract: members and methods (96 §2)", () => {
     );
   });
 
-  it("has 134 methods: 11 + 10 + 11 + 23 + 4 + 30 + 3 + 3 + 19 + 7 + 9 + 4", () => {
+  it("has 136 methods: 11 + 10 + 11 + 24 + 4 + 31 + 3 + 3 + 19 + 7 + 9 + 4", () => {
     const counts = Object.fromEntries(API_MEMBERS.map((member) => [member, API_METHODS[member].length]));
     assert.deepEqual(counts, {
-      shell: 11, studentStudy: 10, studentWork: 11, teacherStudents: 23, accounts: 4, planner: 30, calls: 3, stats: 3,
+      shell: 11, studentStudy: 10, studentWork: 11, teacherStudents: 24, accounts: 4, planner: 31, calls: 3, stats: 3,
       content: 19, developer: 7, board: 9, lessonCalls: 4,
     });
     const total = API_MEMBERS.reduce((sum, member) => sum + API_METHODS[member].length, 0);
-    assert.equal(total, 134);
+    assert.equal(total, 136);
     assert.equal(API_METHOD_COUNT, total);
   });
 
   it("carries the methods this sync added and none it removed", () => {
+    assert.ok(API_METHODS.planner.includes("setHomeworkPlanDeadline"));
+    assert.ok(API_METHODS.teacherStudents.includes("getStudentHomeworkDrafts"));
     assert.ok(API_METHODS.studentStudy.includes("getProgressTopics"));
     assert.deepEqual([...API_METHODS.stats], ["getPlatformStatistics", "listStatisticsStudents", "exportTeacherHours"]);
     assert.ok(API_METHODS.planner.includes("getPlatformSchedule"));

@@ -105,12 +105,12 @@ export function statSections(
     now: [
       { key: 'queue', label: s.queue, value: String(stats.queueLength), explanation: s.queueHint, wide: false },
       { key: 'aiQueue', label: s.aiQueue, value: String(stats.aiQueueLength), explanation: s.aiQueueHint, wide: false },
-      { key: 'liveLessons', label: s.liveLessons, value: String(stats.liveLessons), explanation: s.liveLessonsHint, wide: false },
+      { key: 'liveLessons', label: s.liveLessons, value: String(stats.liveLessons), wide: false },
       {
         key: 'staleChecks',
         label: s.staleChecks,
         value: String(stats.staleChecks),
-        explanation: stats.staleChecks > 0 ? s.staleChecksHint : s.staleChecksNone,
+        explanation: stats.staleChecks > 0 ? s.staleChecksHint : undefined,
         wide: false,
         attention: stats.staleChecks > 0,
       },

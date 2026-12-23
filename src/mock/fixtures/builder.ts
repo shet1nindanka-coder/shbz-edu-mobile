@@ -350,6 +350,11 @@ export class FixtureBuilder {
     return this.statusDrafts.get(this.statusKey(studentId, numberId(label)))?.status ?? null;
   }
 
+  /** When the mark of a number was last changed; null — never marked. */
+  markedAtOf(studentId: string, homeworkNumberId: string): IsoDateTime | null {
+    return this.statusDrafts.get(this.statusKey(studentId, homeworkNumberId))?.statusChangedAt ?? null;
+  }
+
   /**
    * Moves the creation of an existing status row back to `createdAt` (the row was first written earlier than
    * any mark the fixtures replay — e.g. before the progress history was switched on).
@@ -629,6 +634,8 @@ export class FixtureBuilder {
 
   /** A notification with params: the Russian snapshot title / body is rendered like `createNotification` does. */
   notification(input: {
+    /** A row whose id is known in advance (`homework-submitted`); default — the next «ntf_…» of the user. */
+    id?: string;
     userId: string;
     type: string;
     createdAt: IsoDateTime;
@@ -639,12 +646,15 @@ export class FixtureBuilder {
     body?: string | null;
   }): Notification {
     const user = userKey(input.userId);
-    const count = (this.notificationCounters.get(user) ?? 0) + 1;
-    this.notificationCounters.set(user, count);
+    const nextId = () => {
+      const count = (this.notificationCounters.get(user) ?? 0) + 1;
+      this.notificationCounters.set(user, count);
+      return `ntf_${user}_${count}`;
+    };
     const rendered = input.params ? renderNotificationText(input.type, input.params, "ru") : null;
     const readAt = input.read === true ? this.plusMinutes(input.createdAt, 30) : typeof input.read === "string" ? input.read : null;
     return this.add("notifications", {
-      id: `ntf_${user}_${count}`,
+      id: input.id ?? nextId(),
       userId: input.userId,
       type: input.type,
       title: input.title ?? rendered?.title ?? input.type,

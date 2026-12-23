@@ -49,7 +49,7 @@ describe("streakForDay is one shared domain rule (review of #405)", () => {
 describe("streakForDay", () => {
   it("leaves a response for the current day untouched (fresh server data)", () => {
     assert.equal(streakForDay(cached, "2026-11-18"), cached);
-    assert.equal(streakTexts(cached, ru.student.weekly, "ru").solvedToday, "1 номер");
+    assert.equal(streakTexts(cached, ru.student.weekly, "ru").solvedToday, "Сегодня сделан 1\u00a0номер");
     assert.equal(todayCell(cached), "Ср");
   });
 
@@ -60,7 +60,7 @@ describe("streakForDay", () => {
   it("moves the week on by one day the next day: nothing solved today, the streak lives through yesterday", () => {
     const next = streakForDay(cached, "2026-11-19");
     assert.equal(next.solvedToday, 0);
-    assert.equal(streakTexts(next, ru.student.weekly, "ru").solvedToday, "Без закрытых номеров");
+    assert.equal(streakTexts(next, ru.student.weekly, "ru").solvedToday, "Сегодня пока ни одного номера");
     assert.deepEqual(next.dailyActivity.map((day) => day.date), [
       "2026-11-13", "2026-11-14", "2026-11-15", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19",
     ]);

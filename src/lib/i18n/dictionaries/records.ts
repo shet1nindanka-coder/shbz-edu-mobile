@@ -54,7 +54,7 @@ export const auditRu = {
     "lesson_plan.generate": "Подбор набора на занятие для ученика {name}",
     "homework_plan.shortlist": "Отбор кандидатов в ДЗ для ученика {name}",
     "homework_plan.generate": "Подбор домашнего задания для ученика {name}",
-    "homework_plan.edit": "Правка выданного ДЗ по просьбе учителя для ученика {name}",
+    "homework_plan.edit": "Правка ДЗ по просьбе учителя для ученика {name}",
     "student_portrait.generate": "Резюме об ученике {name} для вкладки «Об ученике»",
     // Действия дев-панели: тот же текст показывается разработчику как результат.
     "developer.settings_saved": "Настройки сохранены и применены — подействуют в течение 15 секунд.",
@@ -217,7 +217,7 @@ export const auditEn: typeof auditRu = {
     "lesson_plan.generate": "Selecting a lesson set for {name}",
     "homework_plan.shortlist": "Shortlisting homework candidates for {name}",
     "homework_plan.generate": "Selecting homework for {name}",
-    "homework_plan.edit": "Editing assigned homework on the teacher’s request for {name}",
+    "homework_plan.edit": "Editing homework on the teacher’s request for {name}",
     "student_portrait.generate": "Summary of {name} for the “About the student” tab",
     "developer.settings_saved": "Settings saved and applied — they take effect within 15 seconds.",
     "developer.settings_failed": "Could not save the settings. Has the SiteSetting migration been applied?",
@@ -345,6 +345,18 @@ export const notificationsRu = {
     statusesUpdated: "Обновлено статусов: {count}.",
     statusesUnchanged: "Статусы не изменены."
   },
+  // Учителю: ученик прикрепил фото к ДЗ; после автопроверки в той же строке — её итог.
+  homeworkSubmitted: {
+    titleMale: "{name} прислал решение",
+    titleFemale: "{name} прислала решение",
+    titleUnknown: "Новое решение: {name}",
+    waitingForms: ["{n} фото ждёт проверки", "{n} фото ждут проверки", "{n} фото ждут проверки"],
+    checked: "автопроверка: {summary}",
+    correct: "верно — {n}",
+    incorrect: "неверно — {n}",
+    uncertain: "вам на проверку — {n}",
+    nothingFound: "автопроверка не нашла на фото номеров из этого ДЗ"
+  },
   // Занятие удалено до начала: открытое, на которое ученик был записан, или назначенное ему учителем.
   lessonCancelled: {
     title: "Занятие «{title}» отменено",
@@ -428,6 +440,17 @@ export const notificationsEn: typeof notificationsRu = {
     uncertainSuffix: ", needs manual review — {uncertain}",
     statusesUpdated: "Statuses updated: {count}.",
     statusesUnchanged: "Statuses unchanged."
+  },
+  homeworkSubmitted: {
+    titleMale: "{name} sent a solution",
+    titleFemale: "{name} sent a solution",
+    titleUnknown: "{name} sent a solution",
+    waitingForms: ["{n} photo waiting for review", "{n} photos waiting for review"],
+    checked: "AI check: {summary}",
+    correct: "correct — {n}",
+    incorrect: "incorrect — {n}",
+    uncertain: "for you to review — {n}",
+    nothingFound: "the AI check did not find this homework’s problems in the photos"
   },
   lessonCancelled: {
     title: "The lesson “{title}” was cancelled",

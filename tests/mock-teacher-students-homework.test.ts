@@ -363,8 +363,8 @@ describe("teacherStudents.cancelHomework", () => {
     assert.equal(statusOf(mock, "usr_ilya", "302"), undefined);
     assert.equal(statusOf(mock, "usr_ilya", "305"), undefined);
 
-    // No notification for the student; the journal row `homework.cancel` (93-sync-teacher-students §3.4 rule 11).
-    assert.deepEqual(snapshot(mock), { ...before, homeworks: before.homeworks - 1, links: before.links - 3, statuses: before.statuses - 2, audits: before.audits + 1 });
+    // No notification for the student, and the bell row about his sent photos goes with the homework (98 R22); the journal row `homework.cancel` (93-sync-teacher-students §3.4 rule 11).
+    assert.deepEqual(snapshot(mock), { ...before, homeworks: before.homeworks - 1, links: before.links - 3, statuses: before.statuses - 2, audits: before.audits + 1, notifications: before.notifications - 1 });
     const audit = store.auditLogs.all().at(-1)!;
     assert.deepEqual([audit.action, audit.actorId, audit.targetType, audit.targetId, audit.targetLabel], ["homework.cancel", "usr_dev", "HomeworkAssignment", "hw_ilya_open", "Илья Смирнов"]);
     assert.deepEqual(audit.meta?.i18n, { key: "homework.cancelled", params: { name: "Илья Смирнов", photos: 3, checks: 0 } });

@@ -116,7 +116,7 @@ export function useBoardSignals() {
         ? null
         : live || finished
           ? format(live ? overview.marked : overview.solved, { count })
-          : format(dict.planner.homeworkPlans.board.tasksCount, { n: row.total });
+          : plural(locale, row.total, dict.planner.homeworkPlans.list.numberForms);
     const presence = live
       ? row.joinedAt
         ? format(t.inClassSince, { time: formatClockTime(row.joinedAt, locale, zone) })

@@ -69,12 +69,11 @@ test("agoLabel: today for 0, yesterday for 1, a plural form otherwise", () => {
   assert.equal(agoLabel(-1, ru, "ru"), "сегодня");
 });
 
-test("reminderStateLabel: the site's chip words; «Звонка ещё не было» while the parents were never reached", () => {
-  assert.equal(reminderStateLabel({ state: "overdue", hasReachedCall: true }, ru), "Просрочено");
-  assert.equal(reminderStateLabel({ state: "due", hasReachedCall: false }, ru), "Пора позвонить");
-  assert.equal(reminderStateLabel({ state: "ok", hasReachedCall: true }, ru), "Созвонились недавно");
-  assert.equal(reminderStateLabel({ state: "ok", hasReachedCall: false }, ru), "Звонка ещё не было");
-  assert.equal(reminderStateLabel({ state: "ok", hasReachedCall: false }, en), "No call yet");
+test("reminderStateLabel: only a state that asks for a call has a word (98 O3)", () => {
+  assert.equal(reminderStateLabel({ state: "overdue" }, ru), "Просрочено");
+  assert.equal(reminderStateLabel({ state: "due" }, ru), "Пора позвонить");
+  assert.equal(reminderStateLabel({ state: "due" }, en), en.due);
+  assert.equal(reminderStateLabel({ state: "ok" }, ru), null);
 });
 
 test("callMetaParts: last reached call with the server's day count, in the user's zone", () => {

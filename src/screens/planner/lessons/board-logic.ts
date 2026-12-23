@@ -444,11 +444,12 @@ export function canAddToParticipant(lesson: Pick<LessonBoardModel, 'status'>, pa
 }
 
 /** «Ведут: Анна Петрова, вы» — the leaders, primary first, the viewer as «вы» (owner 09.12.2026). */
-export type LeadersLineTexts = { you: string; noLeader: string; leadersSelf: string; leadersOne: string; leadersMany: string };
+export type LeadersLineTexts = { you: string; noLeader: string; leadersOne: string; leadersMany: string };
 
-export function leadersLine(leaders: readonly { id: string; name: string }[], viewerId: string, texts: LeadersLineTexts): string {
+export function leadersLine(leaders: readonly { id: string; name: string }[], viewerId: string, texts: LeadersLineTexts): string | null {
   if (leaders.length === 0) return texts.noLeader;
-  if (leaders.length === 1 && leaders[0]?.id === viewerId) return texts.leadersSelf;
+  // The viewer leads alone: he knows (98 O2).
+  if (leaders.length === 1 && leaders[0]?.id === viewerId) return null;
   const names = leaders.map((leader) => (leader.id === viewerId ? texts.you : leader.name));
   return format(names.length > 1 ? texts.leadersMany : texts.leadersOne, { names: names.join(', ') });
 }

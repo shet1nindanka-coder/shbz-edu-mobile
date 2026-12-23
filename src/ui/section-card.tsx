@@ -10,28 +10,27 @@ export type SectionCardProps = {
   title: string;
   /** Explanation under the title. It is a hint: pass it only when hints are switched on. */
   description?: string;
-  /** Right-aligned node on the title row (button, link, counter). */
+  /** Right-aligned node on the title row (button, link, chip). */
   action?: ReactNode;
-  /** Props of the card below the title (variant, padding…). */
+  /** Props of the card (variant, padding…). */
   card?: Omit<CardProps, 'children'>;
-  /** Render the children without the card (a list of cards of their own). */
-  bare?: boolean;
   style?: StyleProp<ViewStyle>;
   children?: ReactNode;
 };
 
 /**
- * Page section: a caption (13 / 600, muted — `.sec`) with an optional hint and action, and under it a card
- * with the content. The caption names a block that has no title of its own; a title that belongs INSIDE a
- * card is a `sectionTitle` text there.
+ * A card with its title inside, as the first line (98 §3.2): 17 / 20, sentence case, with an optional hint under it and an
+ * action at its right. Nothing stands above a card (owner 23.12.2026). For rows use `ListCard` + `ListCardTitle`.
  */
-export function SectionCard({ title, description, action, card, bare = false, style, children }: SectionCardProps) {
+export function SectionCard({ title, description, action, card, style, children }: SectionCardProps) {
   const styles = useStyles();
+  // A card of rows (`padded: false`) leaves the padding to its content: the title brings its own.
+  const flush = card?.padded === false;
   return (
-    <View style={[styles.section, style]}>
-      <View style={styles.header}>
+    <Card {...card} style={[card?.style, style]}>
+      <View style={[styles.header, flush ? styles.padded : null]}>
         <View style={styles.titles}>
-          <Text variant="kicker" color="textMuted" accessibilityRole="header">
+          <Text variant="sectionTitle" accessibilityRole="header">
             {title}
           </Text>
           {description ? (
@@ -42,13 +41,13 @@ export function SectionCard({ title, description, action, card, bare = false, st
         </View>
         {action}
       </View>
-      {bare ? children : <Card {...card}>{children}</Card>}
-    </View>
+      {children}
+    </Card>
   );
 }
 
 const useStyles = makeStyles((t) => ({
-  section: { gap: t.space.sm },
-  header: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: t.space.md, paddingHorizontal: t.space.xxs, paddingTop: t.space.xxs },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md, paddingBottom: t.space.md },
+  padded: { paddingHorizontal: t.space.card, paddingTop: t.space.card, paddingBottom: t.space.xxs },
   titles: { flex: 1, minWidth: 0, gap: t.space.xxxs },
 }));

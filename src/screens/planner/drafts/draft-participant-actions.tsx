@@ -73,7 +73,8 @@ export function DraftParticipantActions({
   return (
     <View style={styles.actions}>
       <Button
-        label={t.regenerate}
+        // SYNC-TODO(planner): «Изменить с ИИ» / «Подобрать ИИ» with its sheet instead of the bare repeat (97-sync-staff §2.7).
+        label={dict.planner.lessonBoard.aiPick.modeReplace}
         variant="outline"
         leftIcon="sparkles"
         loading={busy === 'regenerate'}

@@ -220,7 +220,7 @@ function Gallery({
 
         <SectionCard title="MathPreview" card={{ padded: 16 }}>
           <View style={{ gap: 12 }}>
-            <TextArea label={dict.topics.answerManager.conditionPreview} value={draft} onChangeText={setDraft} testID="draft" />
+            <TextArea label={dict.topics.singleNumber.conditionLabel} value={draft} onChangeText={setDraft} testID="draft" />
             <MathPreview value={draft} testID="preview" />
           </View>
         </SectionCard>

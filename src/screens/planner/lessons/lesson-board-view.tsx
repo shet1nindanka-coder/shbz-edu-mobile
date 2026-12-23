@@ -431,7 +431,8 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
       header={
         <DetailAppBar
           title={keepTimes(lesson.title)}
-          subtitle={theme.tablet ? undefined : leaders}
+          // SYNC-TODO(planner): «сегодня, 17:00 · 60 мин» first, the leaders after it (98 R27).
+          subtitle={theme.tablet ? undefined : (leaders ?? undefined)}
           backTitle={m.shell.tabs.lessons}
           right={<MoreButton variant="glass" label={t.manage.more} onPress={() => setMenuOpen(true)} testID="lesson-board-menu" />}
           aside={actions.header ?? undefined}
@@ -479,9 +480,11 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
             header={
               <View style={styles.panelHead}>
                 {clock ? <LessonClock clock={clock} /> : null}
-                <Text variant="small" color="textMuted" testID="lesson-board-leaders">
-                  {leaders}
-                </Text>
+                {leaders ? (
+                  <Text variant="small" color="textMuted" testID="lesson-board-leaders">
+                    {leaders}
+                  </Text>
+                ) : null}
               </View>
             }
             footer={actions.underClass ?? undefined}

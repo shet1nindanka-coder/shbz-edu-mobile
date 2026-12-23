@@ -56,6 +56,11 @@ export function normalizeLoginInput(value: string) {
   return normalizeSingleLineText(value).toLowerCase();
 }
 
+/** [MOBILE] A caption that starts a line or a title starts with a capital («пт, 18 декабря» → «Пт, 18 декабря»). */
+export function capitalized(line: string): string {
+  return line.charAt(0).toUpperCase() + line.slice(1);
+}
+
 /*
  * Поиск по спискам аккаунтов (вкладка «Аккаунты» разработчика): запрос
  * разбивается на слова, каждое слово должно встретиться хотя бы в одном из

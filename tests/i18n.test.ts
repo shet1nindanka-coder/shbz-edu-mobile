@@ -373,6 +373,9 @@ describe("mobile overlay `m`", () => {
 
     assert.equal(mRu.common.actions.retry, "Повторить");
     assert.equal(mEn.common.actions.retry, "Retry");
+    // The one name of the page «Черновики ДЗ»: the dock's group repeats the heading of the site (98 §5.1).
+    assert.equal(mRu.shell.tabs.drafts, getDictionary("ru").planner.lessonsSection.drafts);
+    assert.equal(mEn.shell.tabs.drafts, getDictionary("en").planner.lessonsSection.drafts);
     assert.equal(mEn.common.actions.cancel, "Cancel");
     assert.equal(mEn.common.actions.close, "Close");
     assert.equal(mEn.common.actions.share, "Share");

@@ -130,23 +130,23 @@ describe("streak block (S1)", () => {
 
   it("writes the texts of a running streak", () => {
     const texts = streakTexts(streak({ currentStreak: 3, solvedToday: 2, solvedThisWeek: 5 }), ru.student.weekly, "ru");
-    assert.equal(texts.headline, "3 дня подряд");
-    assert.equal(texts.solvedToday, "2 номера");
-    assert.equal(texts.goalTitle, "до 10 дней подряд");
+    assert.equal(texts.headline, "3\u00a0дня подряд");
+    assert.equal(texts.solvedToday, "Сегодня сделано 2\u00a0номера");
+    assert.equal(texts.goalTitle, "Цель — 10\u00a0дней подряд");
     assert.equal(texts.goalHint, "Тогда огонёк сменит цвет");
-    assert.equal(texts.weekSummary, "За последние 7 дней: решено 5.");
+    assert.equal(texts.weekSummary, "За 7 дней решено 5");
   });
 
   it("writes the texts of an empty streak, in English too", () => {
     const empty = streakTexts(streak({}), ru.student.weekly, "ru");
     assert.equal(empty.headline, "Зажги первый день");
-    assert.equal(empty.solvedToday, "Без закрытых номеров");
-    assert.equal(empty.goalTitle, "до 10 дней подряд");
-    assert.equal(empty.weekSummary, "За последние 7 дней отметок нет.");
+    assert.equal(empty.solvedToday, "Сегодня пока ни одного номера");
+    assert.equal(empty.goalTitle, "Цель — 10\u00a0дней подряд");
+    assert.equal(empty.weekSummary, "За 7 дней ни одного номера");
     const english = streakTexts(streak({ currentStreak: 1, solvedToday: 1, solvedThisWeek: 1 }), en.student.weekly, "en");
     assert.equal(english.headline, "1 day in a row");
-    assert.equal(english.solvedToday, "1 problem");
-    assert.equal(english.goalTitle, "Reach 10 days in a row");
+    assert.equal(english.solvedToday, "1\u00a0problem done today");
+    assert.equal(english.goalTitle, "Goal: 10 days in a row");
   });
 
   it("has no next goal at the top colour", () => {

@@ -35,7 +35,7 @@ const TITLE_KEY: Record<ScreenId, keyof TabTitles> = {
   "content.topicEdit": "topics",
   "content.number": "topics",
   "planner.lessons": "lessons",
-  "planner.drafts": "lessons",
+  "planner.drafts": "drafts",
   "planner.schedule": "schedule",
   "planner.lessonNew": "lessons",
   "planner.lessonBoard": "lessons",

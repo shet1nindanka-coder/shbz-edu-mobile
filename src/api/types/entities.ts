@@ -284,6 +284,8 @@ export interface HomeworkPlanParams {
   sourceLessonId: string | null;
   dailyMinutes: number;
   outputLocale?: Locale;
+  /** participantId → when its set was last edited by hand, as on a lesson (98 §4.2). Mock-internal. */
+  manualEdits?: Record<string, IsoDateTime>;
 }
 
 /** Personal AI params of one participant, set on the board (lib/lesson-plan.ts); override the lesson's topics and note. */

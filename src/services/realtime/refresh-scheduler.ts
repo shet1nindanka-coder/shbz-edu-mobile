@@ -6,8 +6,9 @@
  * - no plan → the queries are only marked stale: their screen reads them when it is shown (`useRefetchOnFocus`);
  * - a plan → one refresh after `max(now + delayMs, lastRefresh + minGapMs)`; events until then join it, and
  *   only an earlier moment moves it;
- * - the bell stays outside the plan: a student's is read 1.5 s after every delivered event; staff
- *   notifications are not created by realtime events, so theirs is read after a gap and on the return;
+ * - the bell stays outside the plan: a student's is read 1.5 s after every delivered event; that of the staff 1 s after the
+ *   first `notifications-changed` of a burst (photos are sent one by one), after a gap and on the return. That event says
+ *   nothing about the page: it is not read and nothing is marked stale (98 R23);
  * - after a gap everything the role shows is read once, after a delay that spreads the clients of a
  *   restarted server; after the return to the app — in 300 ms.
  *
@@ -83,16 +84,20 @@ export function createRefreshScheduler(options: RefreshSchedulerOptions): Refres
     wait = { timer: setTimeout(flush, Math.max(0, at - now())), at };
   };
 
-  const ringBell = () => {
+  const ringBell = (delayMs: number) => {
     bell ??= setTimeout(() => {
       bell = null;
       refresh(BELL_PREFIX);
-    }, POLLING.realtimeRefetchDebounceMs);
+    }, delayMs);
   };
 
   return {
     event(event) {
-      if (role === "STUDENT") ringBell();
+      if (role === "STUDENT") ringBell(POLLING.realtimeRefetchDebounceMs);
+      if (event.kind === "notifications-changed") {
+        ringBell(POLLING.bellSettleMs);
+        return;
+      }
       const prefixes = invalidationPrefixesFor(event, role);
       const plan = planRefresh({ role, userId, pathname: pathname(), event, random });
       if (plan) schedule(prefixes, plan.delayMs, plan.minGapMs);

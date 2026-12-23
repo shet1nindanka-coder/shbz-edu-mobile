@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
 import type { StudentOverviewDto } from '@/api/types';
+import { joinCounts } from '@/domain/join-counts';
 import { format, plural, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Card, Chip, StatusBar, Text } from '@/ui';
@@ -114,20 +115,17 @@ export function AboutFacts({ overview, now, columns }: AboutFactsProps) {
 
   const levelBlock = (
     <Block title={t.level.title} testID="about-level">
-      <Fact label={t.level.speed}>
-        {level.speed ? <Text variant="body">{format(t.level.speedValue, { n: level.speed })}</Text> : <Muted>{t.level.speedNotSet}</Muted>}
-      </Fact>
       <Fact label={t.level.clean}>
         {level.cleanPercent !== null ? (
           <>
             <Text variant="body">{format(t.level.cleanValue, { percent: level.cleanPercent })}</Text>
             <Muted>
               {unbrokenFacts(
-                format(t.level.counts, {
-                  green: level.green,
-                  yellow: level.yellow,
-                  red: level.red,
-                }),
+                joinCounts([
+                  [level.green, t.counts.green],
+                  [level.yellow, t.counts.yellow],
+                  [level.red, t.counts.red],
+                ]),
               )}
             </Muted>
           </>
@@ -185,20 +183,18 @@ export function AboutFacts({ overview, now, columns }: AboutFactsProps) {
           <Muted>{t.level.noLessons}</Muted>
         )}
       </Fact>
-      <Fact label={t.level.levels}>
-        {topicLevels.length > 0 ? (
-          topicLevels.map((topic) => (
+      {topicLevels.length > 0 ? (
+        <Fact label={t.level.levels}>
+          {topicLevels.map((topic) => (
             <Text key={topic.id} variant="body">
               {format(t.level.topicLevel, {
                 topic: topic.title,
                 level: topic.maxSolvedLevel ?? 0,
               })}
             </Text>
-          ))
-        ) : (
-          <Muted>{t.level.noLevels}</Muted>
-        )}
-      </Fact>
+          ))}
+        </Fact>
+      ) : null}
     </Block>
   );
 
@@ -251,12 +247,12 @@ export function AboutFacts({ overview, now, columns }: AboutFactsProps) {
         {discipline.attendance.total > 0 ? (
           <Text variant="body">
             {unbrokenFacts(
-              format(t.discipline.attendanceValue, {
-                present: discipline.attendance.present,
-                late: discipline.attendance.late,
-                absent: discipline.attendance.absent,
-                excused: discipline.attendance.excused,
-              }),
+              joinCounts([
+                [discipline.attendance.present, t.counts.present],
+                [discipline.attendance.late, t.counts.late],
+                [discipline.attendance.absent, t.counts.absent],
+                [discipline.attendance.excused, t.counts.excused],
+              ]),
             )}
           </Text>
         ) : (
@@ -268,11 +264,11 @@ export function AboutFacts({ overview, now, columns }: AboutFactsProps) {
           <>
             <Text variant="body">
               {unbrokenFacts(
-                format(t.discipline.homeworkValue, {
-                  done: discipline.homework.done,
-                  partial: discipline.homework.partial,
-                  untouched: discipline.homework.untouched,
-                }),
+                joinCounts([
+                  [discipline.homework.done, t.counts.done],
+                  [discipline.homework.partial, t.counts.partial],
+                  [discipline.homework.untouched, t.counts.untouched],
+                ]),
               )}
             </Text>
             {discipline.homework.overdue > 0 ? (

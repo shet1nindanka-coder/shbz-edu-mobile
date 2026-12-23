@@ -29,7 +29,7 @@ import type { SettingsFormState } from './use-settings-form';
 
 /** How the nine groups of the form (the site's order) share the two tablet panels. */
 const TABLET_COLUMNS: readonly (readonly SettingsGroup['key'][])[] = [
-  ['general', 'checks', 'homeworkCheck', 'files', 'login'],
+  ['general', 'checks', 'files', 'login'],
   ['lessonPlan', 'classwork', 'homeworkPlan', 'calls'],
 ];
 
@@ -91,7 +91,7 @@ function SettingsGroupBlock({ group, form, teachers, callsConfigured }: Settings
     <View testID={`settings-group-${group.key}`}>
       <View style={styles.groupHead}>
         <Text variant="sectionTitle" accessibilityRole="header" style={styles.groupTitle}>
-          {t[group.key]}
+          {t[group.title]}
         </Text>
         {master ? (
           <Switch
@@ -287,7 +287,7 @@ function NumberSetting({ field, form }: { field: NumberFieldSpec; form: Settings
   const label = t[field.label];
   const range = { min: field.min, max: field.max };
   const rangeText = format(m.developer.settings.range, range);
-  const caption = `${t[field.hint]} · ${rangeText}`;
+  const caption = [field.hint ? t[field.hint] : null, rangeText].filter(Boolean).join(' · ');
   const error = form.invalid.has(field.key) ? format(m.developer.settings.rangeError, range) : null;
   // The error appears without moving the focus: iOS has no live regions, so it is spoken (in full).
   useAnnounce(error);

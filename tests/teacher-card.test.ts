@@ -402,6 +402,8 @@ describe("lessons segment", () => {
     id: "les",
     participantId: "part",
     title: "Lesson",
+    autoTitle: false,
+    nameNearTime: "Lesson",
     status: "PLANNED",
     durationMinutes: 60,
     createdAt: "2026-11-16T09:00:00.000Z",
@@ -672,7 +674,7 @@ describe("review: the head of a homework card", () => {
     assert.equal(summary.deadline?.relative, "через 2 дня");
     // A short date (design doc §1a): the list row keeps the countdown on its line.
     assert.equal(summary.deadline?.date, "18 нояб., 23:59");
-    assert.equal(summary.caption, "Срок 18 нояб., 23:59 · через 2 дня");
+    assert.equal(summary.caption, "до 18 нояб., 23:59 · через 2 дня");
     assert.deepEqual(summary.stats, { solved: 1, total: 3, red: 1, unmarked: 1 });
     assert.equal(summary.attention, false);
   });
@@ -796,10 +798,10 @@ describe("about: how the facts read", () => {
   });
 
   it("shows a lesson's results once any is marked", () => {
-    const lesson = { title: null, date: "2026-11-10T12:00:00.000Z", topics: [], total: 4, solved: 2, partial: 1, notSolved: 0, skipped: 0, unmarked: 1 };
+    const lesson = { title: null, nameNearTime: null, date: "2026-11-10T12:00:00.000Z", topics: [], total: 4, solved: 2, partial: 1, notSolved: 0, skipped: 0, unmarked: 1 };
     // Some numbers have no mark yet: they are not «не решено», the line says how many (95 §2.6 item 3).
-    assert.equal(overviewLessonResult(lesson, t), "решено 2, с ошибками 1, не решено 0, без попытки 0 из 4 · без отметки 1");
-    assert.equal(overviewLessonResult({ ...lesson, notSolved: 1, unmarked: 0 }, t), "решено 2, с ошибками 1, не решено 1, без попытки 0 из 4");
+    assert.equal(overviewLessonResult(lesson, t), "решено 2, с ошибками 1 из 4 · без отметки 1");
+    assert.equal(overviewLessonResult({ ...lesson, notSolved: 1, unmarked: 0 }, t), "решено 2, с ошибками 1, не решено 1 из 4");
     assert.equal(overviewLessonResult({ ...lesson, unmarked: 4 }, t), "итоги ещё не отмечены · номеров: 4");
   });
 

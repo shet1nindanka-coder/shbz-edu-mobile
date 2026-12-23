@@ -17,6 +17,8 @@ export const plannerRu = {
     minutesShort: "{n} мин",
     // Урок без времени: в шапке и списках вместо даты (дата создания — не время урока).
     noTimeShort: "время не назначено",
+    // День занятия рядом со временем: «сегодня, 17:00» (formatLessonWhen).
+    days: { yesterday: "вчера", today: "сегодня", tomorrow: "завтра" },
     numberSign: "№ {n}",
     studentForms: ["{n} ученик", "{n} ученика", "{n} учеников"],
     lessonForms: ["{n} занятие", "{n} занятия", "{n} занятий"],
@@ -55,7 +57,7 @@ export const plannerRu = {
     noCandidates: "Нет доступных номеров: всё уже решено, выдано на занятиях или в активных ДЗ. Добавьте номера вручную.",
     homeworkNoCandidates:
       "В этой теме нет доступных номеров: всё уже решено, выдано или разобрано. Добавьте номера вручную.",
-    homeworkParams: "Дедлайн уже в прошлом — создайте новый черновик.",
+    homeworkParams: "Срок уже прошёл — поменяйте его и нажмите «Повторить».",
     emptyPlan: "Модель не вернула план. Нажмите «Повторить» или добавьте номера вручную.",
     failed: "Подбор не удался: модель не ответила. Нажмите «Повторить» или добавьте номера вручную.",
     budgetExhausted: "Дневной лимит ИИ-подбора исчерпан. Соберите набор вручную или нажмите «Повторить» завтра.",
@@ -71,23 +73,27 @@ export const plannerRu = {
     YELLOW: "с ошибками",
     RED: "не решено"
   },
+  // Заголовки раздела «Занятия» (components/lessons-section-header.tsx).
+  lessonsSection: {
+    lessons: "Занятия",
+    drafts: "Черновики ДЗ"
+  },
   lessonsList: {
-    kicker: "Занятия",
-    title: "Занятия с ИИ-подбором",
-    composeTitle: "Составить занятие",
     empty: "Занятий пока нет. Составьте первое: одному ученику или открытое, с записью.",
     hint: "Одному ученику — ИИ-подбор или ручной выбор номеров. Или открытое занятие: ученики запишутся сами из расписания.",
-    // Старые занятия без времени — своей группой над датами (решение владельца 09.12.2026).
-    untimed: "Без времени",
+    // Старые занятия без времени — первыми в списке, с этой кнопкой (решение владельца 09.12.2026).
     assignTime: "Назначить время",
-    today: "Сегодня",
-    upcoming: "Ближайшие",
+    // Имя списка для скринридера: на экране заголовков групп нет, день — в строке занятия.
+    current: "Ближайшие занятия",
+    // Открытое занятие, на которое ещё никто не записался (вместо «0 учеников»).
+    nobodyEnrolled: "пока никто не записался",
+    nobodyCame: "никто не записался",
     selectionInProgress: "подбор идёт {ready} / {total}"
   },
   lessonNew: {
-    kicker: "Занятия",
     title: "Новое занятие",
-    forStudent: "Выберите ученика",
+    // В поле поиска ученика: заголовка над списком нет, для кого занятие — сказано на вкладке.
+    forStudent: "Имя или логин ученика",
     noStudents: "Учеников пока нет — создайте аккаунт в разделе «ученики».",
     // Первый шаг «Нового занятия» — для кого оно (решение владельца 17.12.2026, LessonKindSwitch).
     kinds: {
@@ -101,12 +107,11 @@ export const plannerRu = {
       "ИИ-подбор сейчас недоступен (модель выключена или не настроена). Номера на занятие выберите вручную."
   },
   lessonDetail: {
-    fallbackKicker: "Занятие",
     // Кто ведёт занятие — под заголовком доски (решение владельца 09.12.2026, как в Google Календаре).
-    // {names} — основной ведущий первым, дальше соведущие; текущий учитель — словом you.
+    // {names} — основной ведущий первым, дальше соведущие; текущий учитель — словом you. Ведёт он один —
+    // строки нет: он это и так знает.
     leadersOne: "Ведёт: {names}",
     leadersMany: "Ведут: {names}",
-    leadersSelf: "Ведёте вы",
     you: "вы",
     noLeader: "Ведущий пока не назначен"
   },
@@ -184,7 +189,8 @@ export const plannerRu = {
       spanHours: "{h}\u00a0ч",
       spanHoursMinutes: "{h}\u00a0ч\u00a0{m}\u00a0мин",
       openEarlyLabel: "Вход открыт",
-      openEarly: "ученики уже могут заходить",
+      // Рядом с openEarlyLabel: {until} — «через 4 мин».
+      startsIn: "начало {until}",
       timeBar: "Время занятия",
       timeBarMinutes: "прошло {elapsed} из {total}\u00a0мин",
       timeBarSpan: "прошло {elapsed} из {total}",
@@ -255,7 +261,7 @@ export const plannerRu = {
       editNote: "ИИ уберёт и добавит только то, о чём вы просите. Номера, которые ученик уже сдавал или которым вы поставили итог, останутся."
     },
     noTime: "У занятия нет времени — оно не начнётся и не появится у учеников во вкладке «Занятие».",
-    dateTimeAria: "Дата и время занятия",
+    dateTimeAria: "Дата и время",
     scheduling: "Сохраняем…",
     schedule: "Назначить время",
     // Перенос занятия до начала — кнопка в шапке доски (решение владельца 09.12.2026).
@@ -286,8 +292,10 @@ export const plannerRu = {
     expandCardAria: "Показать номера: {name}",
     collapseCardAria: "Скрыть номера: {name}",
     aiSelecting: "ИИ подбирает задания…",
+    // Имена списков для скринридера: на экране дополнительный номер отмечен плашкой extraChip.
     mainPart: "Основные задания",
     extraPart: "Дополнительные задания",
+    extraChip: "дополнительный",
     overview: {
       titleLive: "Класс сейчас",
       titleFinished: "Итоги класса",
@@ -340,10 +348,10 @@ export const plannerRu = {
   lessonCreateForm: {
     speedNotSet: "Не указана",
     createFailed: "Не удалось создать занятие. Попробуйте ещё раз.",
-    titleLabel: "Название занятия",
+    titleLabel: "Название",
     titlePlaceholder: "Необязательно. Иначе: Математика, суббота 18:00",
     durationLabel: "Длительность, минут",
-    dateTimeLabel: "Дата и время занятия",
+    dateTimeLabel: "Дата и время",
     dateTimePlaceholder: "Выбрать дату и время",
     noteLabel: "Тема и пожелания для ИИ",
     notePlaceholder: "Например: логарифмы, 2 уровень, без стереометрии",
@@ -353,8 +361,7 @@ export const plannerRu = {
     speedLabel: "Скорость решения",
     speedHint: "Скорость — насколько быстро решает: 1 — медленно, 10 — очень быстро. Влияет на объём подбора.",
     tasksLabel: "Задания",
-    creating: "Создаём занятие…",
-    submit: "Подобрать задания"
+    creating: "Создаём занятие…"
   },
   lessonComposeCard: {
     title: "Составить занятие"
@@ -376,66 +383,91 @@ export const plannerRu = {
   },
   homeworkPlans: {
     list: {
-      kicker: "Домашние задания",
-      title: "ИИ-выдача ДЗ",
+      composeHint: "ИИ подберёт задачи, или выберите их сами. Ученик увидит ДЗ, только когда вы его выдадите.",
       emptyTitle: "Черновиков ДЗ пока нет.",
-      emptyHint: "Создайте черновик со страницы занятия («Выдать ДЗ по итогам») или ученика.",
-      deadline: "дедлайн {date}",
-      issuedOf: "выдано {issued} из {total}"
+      issuedPlans: "Выданные ({n})",
+      emptyHint: "Здесь лежат ДЗ, которые вы подготовили и ещё не выдали.",
+      deadline: "срок {date}",
+      selecting: "ИИ подбирает…",
+      issuedOf: "выдано {issued} из {total}",
+      numberForms: ["{n} номер", "{n} номера", "{n} номеров"]
     },
     new: {
-      kicker: "Домашнее задание",
       title: "Новое ДЗ",
+      forStudent: "Кому ДЗ — имя или логин ученика",
       afterLesson: "По итогам занятия «{title}»",
-      nobody: "Некому выдавать: на занятии нет учеников."
+      nobody: "Некому выдавать: на занятии нет учеников.",
+      aiUnavailable: "ИИ-подбор сейчас недоступен — выберите номера вручную."
     },
     detail: {
-      deadlineForms: [
-        "дедлайн {date} · до следующего занятия — {n} день",
-        "дедлайн {date} · до следующего занятия — {n} дня",
-        "дедлайн {date} · до следующего занятия — {n} дней"
-      ],
-      noDeadline: "без дедлайна",
-      afterLesson: "По итогам занятия «{title}»"
+      // Над заголовком черновика: учителю важно знать, что до выдачи ученик ничего не видит.
+      draftSolo: "Черновик · ученик его не видит",
+      draftMany: "Черновик · ученики его не видят",
+      draftPartly: "Черновик · выдано {issued} из {total}",
+      issued: "Выдано"
     },
     board: {
       saveItemsFailed: "Не удалось сохранить набор.",
-      regenerateFailed: "Не удалось запустить пересборку.",
+      regenerateFailed: "Не удалось запустить ИИ.",
       issueFailed: "Не удалось выдать ДЗ.",
       issuedTo: "ДЗ выдано: {n}.",
       issuedToForms: ["{n} ученику", "{n} ученикам", "{n} ученикам"],
       alreadyIssued: "Все выбранные ученики уже получили это ДЗ.",
+      issueUndone: "Выдача отменена — это снова черновик, ученик его не видит.",
+      undoFailed: "Не удалось отменить выдачу.",
       deleteFailed: "Не удалось удалить черновик.",
       issueAll: "Выдать всем ({n})",
+      issue: "Выдать ДЗ",
+      issueOne: "Выдать",
       answersPdf: "Ответы (PDF)",
-      issuedOf: "выдано {issued} из {total}",
+      openLesson: "Занятие «{title}»",
       delete: "Удалить черновик",
       deleteTitle: "Удалить черновик ДЗ?",
       deleteDescription:
         "Черновик и подобранные наборы будут удалены. Уже выданные ДЗ останутся у учеников. Это действие нельзя отменить.",
       aiUnavailable: "ИИ-подбор недоступен, соберите ДЗ вручную: добавляйте номера в карточках учеников.",
       issueFailures: "Не удалось выдать:",
-      tasksCount: "задач: {n}",
       issued: "Выдано",
       studentHomework: "ДЗ ученика",
-      regenerate: "Пересобрать",
-      issue: "Выдать",
       aiSelecting: "ИИ подбирает задание…",
-      addNumber: "Добавить номер"
+      tasks: "Задания",
+      // Номер решён (в том числе с ошибками): сайт считает его выполненным и повторно в ДЗ не выдаёт.
+      solvedBlocked: "Уже засчитан ученику — повторно в ДЗ не выдаётся",
+      solvedChip: "уже засчитан — уберите из набора",
+      deadline: "Срок: {date}",
+      deadlineChangeAria: "Изменить срок. Сейчас: {date}",
+      deadlinePanel: "Новый срок сдачи",
+      deadlineSave: "Сохранить срок",
+      deadlineFailed: "Не удалось сохранить срок.",
+      deadlinePassed: "Срок уже прошёл — выберите новый, без этого ДЗ не выдать."
+    },
+    aiPick: {
+      modeEdit: "Изменить по просьбе",
+      modeReplace: "Подобрать заново",
+      editPlaceholder: "Например: убери 283005, добавь два номера по логарифмам",
+      editNote: "ИИ уберёт и добавит только то, о чём вы просите.",
+      replaceWarning: "Весь набор заменится новым."
     },
     createForm: {
-      pickDeadline: "Укажите дату следующего занятия — она станет дедлайном.",
       createFailed: "Не удалось создать черновик. Попробуйте ещё раз.",
-      nextLessonLabel: "Дата следующего занятия",
-      nextLessonHint: "станет дедлайном",
-      dateTimePlaceholder: "Дата и время",
+      deadlineLabel: "Срок сдачи",
+      deadlinePlaceholder: "Выбрать дату и время",
       dailyMinutesLabel: "Минут в день",
-      dailyMinutesHint: "бюджет = минуты × дни до дедлайна",
+      // Рядом с полем, когда выбран срок: сколько всего работы получится.
+      totalTime: "всего до срока ≈ {time}",
+      dailyMinutesHint: "Сколько ученик занимается дома в день. По ним и сроку ИИ считает объём; число задач в пожелании важнее.",
       noteLabel: "Тема и пожелания для ИИ",
-      notePlaceholder: "Например: дискриминант, без задач с параметром",
+      notePlaceholder: "Например: дискриминант, 4 задачи, без параметра",
       studentsLabel: "Ученики",
+      modeAria: "Способ составления ДЗ",
       creating: "Создаём черновик…",
-      submit: "Подобрать ДЗ"
+      submit: "Подобрать ДЗ",
+      submitManual: "Собрать черновик"
+    },
+    // Строка на вкладках ученика «Выдать ДЗ» и «Проверка ДЗ»: подготовленное, но не выданное.
+    studentDrafts: {
+      title: "Черновик, ученик его не видит",
+      open: "Открыть черновик"
     }
   },
   attendance: {
@@ -458,9 +490,6 @@ export const plannerRu = {
     title: "Звонки родителям",
     overdue: "Просрочено",
     due: "Пора позвонить",
-    ok: "Созвонились недавно",
-    // Новый ученик, звонков не было, но месяц на первый звонок ещё не вышел.
-    okNoCalls: "Звонка ещё не было",
     lastCall: "Последний звонок: {date} ({ago})",
     today: "сегодня",
     yesterday: "вчера",
@@ -486,10 +515,9 @@ export const plannerRu = {
     emptyBefore: "Добавьте учеников в разделе ",
     emptyLink: "«ученики»",
     emptyAfter: " — здесь появятся напоминания о звонках родителям.",
-    summary: "Просрочено: {overdue} · Пора позвонить: {due} · Всего учеников: {total}",
-    colStudent: "Ученик",
-    colStatus: "Статус",
-    colActions: "Действия",
+    // Над списком, когда показана только его часть; нулей не пишем.
+    summaryOverdue: "Просрочено: {n}",
+    summaryDue: "Пора позвонить: {n}",
     record: "Записать звонок",
     history: "История ({n})"
   },
@@ -716,7 +744,6 @@ export const plannerRu = {
     }
   },
   devPanel: {
-    kicker: "Служебный доступ",
     tabsAria: "Разделы панели",
     tabs: {
       status: "Статус",
@@ -763,7 +790,6 @@ export const plannerRu = {
       bodyHint: "Необязательно",
       bodyPlaceholder: "Подробности",
       recipientsLabel: "Получатели",
-      recipientsHint: "Всем сразу или конкретным ученикам",
       sending: "Отправляем…",
       send: "Отправить уведомление",
       recipientsAria: "Получатели",
@@ -781,7 +807,6 @@ export const plannerRu = {
       confirmAll: "Отправить всем"
     },
     settings: {
-      general: "ИИ: общее",
       aiMaster: "ИИ на платформе",
       aiOn: "включён — работают проверки, подбор заданий и резюме об учениках",
       aiOff: "выключен — решения ждут ручной проверки, подбор и резюме недоступны",
@@ -797,28 +822,24 @@ export const plannerRu = {
       checkModel: "Модель проверок",
       checkModelHint: "Проверка ДЗ и сдач на занятии. Например gpt-6.2-sol. Пусто — основная модель",
       checkEffort: "Reasoning effort проверок",
-      homeworkCheck: "Проверка ДЗ",
       minConfidence: "Порог уверенности",
       minConfidenceHint: "Ниже порога — номер ждёт учителя (0–1). Действует и на сдачи на занятии",
       dailyLimit: "Проверок ДЗ в день, всего",
       dailyLimitHint: "Общий предохранитель расходов; у сдач на занятии свой счётчик",
       hourlyLimit: "Проверок ДЗ в час на ученика",
-      hourlyLimitHint: "Лимит на одного ученика",
       checkConcurrency: "Параллельных проверок",
       checkConcurrencyHint: "Сколько работ ИИ проверяет одновременно, до 16; сдачи на занятии идут вне очереди ДЗ",
-      lessonPlan: "ИИ-подбор занятий",
-      lessonPlanOn: "Подбор заданий на занятие включён",
+      // Названия групп — они же подписи переключателей: «включён» в них спорило бы с выключенным.
+      lessonPlanOn: "Подбор заданий на занятие",
       shortlist: "Шорт-лист, номеров",
       shortlistHint: "Сколько кандидатов уходит во второй этап с полными условиями",
       maxItems: "Максимум задач в плане",
-      maxItemsHint: "Потолок задач в наборе одного ученика",
       concurrency: "Параллельных ИИ-задач",
       concurrencyHint: "Сколько задач идёт одновременно: подбор занятия и ДЗ, правка ДЗ по просьбе, резюме об ученике",
       planDailyLimit: "Подборов в день, всего",
       planDailyLimitHint:
         "Общий потолок подбора занятий и ДЗ: один ученик — один подбор, правка выданного ДЗ — тоже один. У резюме об учениках свой счётчик — половина этого числа",
-      classwork: "Классная работа (занятие)",
-      lessonCheckOn: "Проверка сдач на занятии включена",
+      lessonCheckOn: "Проверка сдач на занятии",
       lessonCheckHint: "Ученики сдают номера фото прямо на занятии, ИИ проверяет по одному номеру",
       lessonDailyLimit: "Сдач в день, всего",
       lessonDailyLimitHint: "Отдельный кошелёк: занятие не тратит бюджет проверок ДЗ",
@@ -828,22 +849,20 @@ export const plannerRu = {
       idleWarnHint: "Столько минут без сдач — жёлтая метка на панели занятия",
       idleAlert: "Простой: тревога, мин",
       idleAlertHint: "Столько минут без сдач — тревожная метка, пора подойти",
-      homeworkPlan: "ИИ-выдача ДЗ",
-      homeworkPlanOn: "Подбор домашних заданий включён",
+      homeworkPlanOn: "Подбор домашних заданий",
       homeworkMaxItems: "Максимум задач в ДЗ",
       homeworkMaxItemsHint: "Домашка заметно меньше урочного набора",
       homeworkShortlist: "Шорт-лист ДЗ, номеров",
       homeworkShortlistHint: "Сколько кандидатов уходит во второй этап",
-      files: "Файлы и хранение",
+      files: "Фото и хранение",
       retention: "Автоудаление фото решений, дней",
       retentionHint: "Фото ДЗ и сдач на занятии — единственный срок их хранения; 0 — не удалять автоматически",
-      maxPhotos: "Максимум фото в одной партии ДЗ",
-      maxPhotosHint: "Столько фото ученик прикрепляет за раз; после проверки можно прикрепить следующие",
+      maxPhotos: "Сколько фото можно приложить к ДЗ за раз",
+      maxPhotosHint: "После проверки можно приложить следующие",
       checksKept: "Хранить завершённых проверок на ученика",
       checksKeptHint: "Старые записи истории удаляются; проверка с фото остаётся, пока не выйдет срок хранения её фото",
       login: "Страница входа",
-      calls: "Видеозвонки",
-      callsMode: "Звонки на занятиях",
+      callsMode: "Видеозвонки на занятиях",
       callsModeHint: "Блок «Видеозвонок» на странице занятия у учителя и ученика",
       callsModes: { off: "Выключены", selected: "У выбранных учителей", all: "У всех" },
       callsTeachers: "Учителя",
@@ -858,25 +877,24 @@ export const plannerRu = {
       applyHint: "Значения перекрывают .env и применяются в течение 15 секунд без рестарта."
     },
     status: {
-      budgetsTitle: "Дневные бюджеты ИИ",
+      // Не «бюджеты»: это число запусков, а читалось как деньги (тестировщики, 23.12.2026).
+      budgetsTitle: "Запуски ИИ сегодня",
       budgetsReset: "Счётчики обнулятся сами: {time}",
       budgets: {
-        homeworkChecks: { label: "Проверки ДЗ", hint: "запусков автопроверки" },
-        lessonChecks: { label: "Сдачи на занятии", hint: "номеров, сданных на проверку" },
-        plans: { label: "Подбор занятий и ДЗ", hint: "подборов, включая правки ДЗ по просьбе" },
-        portraits: { label: "Резюме об учениках", hint: "лимит — половина лимита подбора" }
+        homeworkChecks: { label: "Проверки ДЗ", hint: "" },
+        lessonChecks: { label: "Сдачи на занятии", hint: "" },
+        plans: { label: "Подбор занятий и ДЗ", hint: "вместе с правками ДЗ" },
+        portraits: { label: "Резюме об учениках", hint: "" }
       },
       nowTitle: "Сейчас",
       queue: "Очередь проверок",
-      queueHint: "проверок ДЗ и сдач на занятии ждут выполнения",
+      queueHint: "ДЗ и сдачи на занятиях",
       aiQueue: "Очередь ИИ-задач",
       aiQueueHint: "подбор занятия и ДЗ, правки ДЗ, резюме",
       liveLessons: "Занятий идёт",
-      liveLessonsHint: "открыты для работы прямо сейчас",
       staleChecks: "Зависших проверок",
       staleChecksHint: "висят дольше 15 минут — снимаются на вкладке «Действия»",
-      staleChecksNone: "дольше 15 минут ничего не висит",
-      aiCost: "Расход на ИИ за 24 часа",
+      aiCost: "Расход за 24 часа",
       aiCostHint: "за 30 дней: {amount}",
       platformTitle: "Платформа",
       files: "Файлы в хранилище",
@@ -900,6 +918,8 @@ export const plannerRu = {
         availabilityAvg: "ответ в среднем за {ms} мс",
         availabilityError: "Проверка не удалась: {error}",
         availabilityReport: "Отчёт check-host",
+        sourceNodes: "{source}: {ok} из {total}",
+        sourceSilent: "{source}: нет ответа ({error})",
         failedNodes: "Не открылось: {list}",
         statuses: {
           UP: "Доступен",
@@ -909,7 +929,7 @@ export const plannerRu = {
           none: "Нет проверок",
           off: "Выключен"
         },
-        stripTitle: "Внешние проверки (check-host, ~20 узлов)",
+        stripTitle: "Внешние проверки (check-host и Globalping)",
         stripAria: "Доступность сайта по внешним проверкам",
         stripTip: "{time} · {status} · {ok} из {total}",
         stripTipEmpty: "{time} · проверок не было",
@@ -934,7 +954,7 @@ export const plannerRu = {
           swap: { label: "Swap", value: "{value} МБ", hint: "из {total} МБ" },
           disk: { label: "Диск", value: "{value} %", hint: "из {total} ГБ" },
           rss: { label: "Процесс сайта", value: "{value} МБ", hint: "работает {uptime}" },
-          db: { label: "База данных", value: "{value} мс", hint: "ответ на SELECT 1" },
+          db: { label: "База данных", value: "{value} мс" },
           eventLoop: { label: "Заморозки сайта", value: "{value} мс", hint: "самая долгая за 5 минут" }
         },
         dbNoAnswer: "нет ответа",
@@ -974,7 +994,7 @@ export const plannerRu = {
       testAiHint: "Тестовый запрос к основной модели, модели проверок и модели отсева: доступность и задержка.",
       retention: "Автоудаление фото сейчас",
       retentionHint: "Не ждать суточного таймера, удалить просроченное.",
-      resetBudget: "Сбросить дневные бюджеты ИИ",
+      resetBudget: "Сбросить счётчики запусков ИИ",
       resetBudgetHint: "Обнулить все четыре счётчика: проверки ДЗ, сдачи на занятии, подбор, резюме.",
       unfreeze: "Разморозить зависшие проверки",
       unfreezeHint: "Пометить FAILED проверки ДЗ и сдачи на занятии, которые висят дольше 15 минут. Те, что ждут в очереди, не тронет.",
@@ -983,7 +1003,7 @@ export const plannerRu = {
       testTelegram: "Тестовое сообщение в Telegram",
       testTelegramHint: "Проверить, доходят ли алерты и сводка, и каким путём: напрямую или через ретранслятор.",
       checkAvailability: "Проверить доступность сейчас",
-      checkAvailabilityHint: "Открыть сайт с ~20 узлов check-host в России и за границей. Около 30 секунд."
+      checkAvailabilityHint: "Открыть сайт из России и из-за границы через check-host и Globalping. Около 30 секунд."
     }
   },
   journal: {
@@ -1006,7 +1026,7 @@ export const plannerRu = {
       "lesson_plan.generate": "ИИ-план занятия",
       "homework_plan.shortlist": "ИИ-отсев номеров к ДЗ",
       "homework_plan.generate": "ИИ-план ДЗ",
-      "homework_plan.edit": "ИИ-правка выданного ДЗ",
+      "homework_plan.edit": "ИИ-правка ДЗ",
       "student_portrait.generate": "ИИ-резюме об ученике",
       "account.create": "Создание аккаунта",
       "student.create": "Создание ученика",
@@ -1084,8 +1104,6 @@ export const plannerRu = {
     } as Record<string, string>,
     actorChip: "Кто: {name}",
     actionChip: "Действие: {action}",
-    today: "Сегодня",
-    yesterday: "Вчера",
     system: "Система",
     failed: "ошибка",
     shownOf: "Показано {shown} из {total}",
@@ -1095,10 +1113,8 @@ export const plannerRu = {
     fully: "полностью",
     onlyActor: "Только этот человек",
     fields: {
-      action: "Действие",
       code: "Код",
       category: "Категория",
-      section: "Раздел",
       outcome: "Итог",
       who: "Кто",
       target: "Объект",
@@ -1191,6 +1207,7 @@ export const plannerEn: typeof plannerRu = {
     nobodyFound: "No one found",
     minutesShort: "{n} min",
     noTimeShort: "no time set",
+    days: { yesterday: "yesterday", today: "today", tomorrow: "tomorrow" },
     numberSign: "No. {n}",
     studentForms: ["{n} student", "{n} students"],
     lessonForms: ["{n} lesson", "{n} lessons"],
@@ -1228,7 +1245,7 @@ export const plannerEn: typeof plannerRu = {
       "No problems available: everything is already solved, used in lessons or in active homework. Add problems by hand.",
     homeworkNoCandidates:
       "No problems available in this topic: everything is already solved, assigned or covered. Add problems by hand.",
-    homeworkParams: "The deadline has passed — create a new draft.",
+    homeworkParams: "The deadline has passed — change it and press “Retry”.",
     emptyPlan: "The model returned no plan. Press “Retry” or add problems by hand.",
     failed: "Selection failed: the model did not respond. Press “Retry” or add problems by hand.",
     budgetExhausted: "The daily AI selection limit is used up. Build the set by hand or press “Retry” tomorrow.",
@@ -1244,22 +1261,22 @@ export const plannerEn: typeof plannerRu = {
     YELLOW: "with mistakes",
     RED: "not solved"
   },
+  lessonsSection: {
+    lessons: "Lessons",
+    drafts: "Homework drafts"
+  },
   lessonsList: {
-    kicker: "Lessons",
-    title: "Lessons with AI selection",
-    composeTitle: "Compose a lesson",
     empty: "No lessons yet. Compose the first one: for one student or an open lesson with sign-up.",
     hint: "For one student — AI selection or manual choice of problems. Or an open lesson: students sign up themselves from the schedule.",
-    untimed: "No time set",
     assignTime: "Set time",
-    today: "Today",
-    upcoming: "Upcoming",
+    current: "Upcoming lessons",
+    nobodyEnrolled: "no one has signed up yet",
+    nobodyCame: "no one signed up",
     selectionInProgress: "selecting {ready} / {total}"
   },
   lessonNew: {
-    kicker: "Lessons",
     title: "New lesson",
-    forStudent: "Pick a student",
+    forStudent: "Student name or login",
     noStudents: "No students yet — create an account in the “students” section.",
     kinds: {
       aria: "Lesson type",
@@ -1272,10 +1289,8 @@ export const plannerEn: typeof plannerRu = {
       "AI selection is unavailable right now (the model is off or not configured). Pick the problems for the lesson manually."
   },
   lessonDetail: {
-    fallbackKicker: "Lesson",
     leadersOne: "Taught by {names}",
     leadersMany: "Taught by {names}",
-    leadersSelf: "You are teaching",
     you: "you",
     noLeader: "No teacher assigned yet"
   },
@@ -1345,7 +1360,7 @@ export const plannerEn: typeof plannerRu = {
       spanHours: "{h}\u00a0h",
       spanHoursMinutes: "{h}\u00a0h\u00a0{m}\u00a0min",
       openEarlyLabel: "Open to join",
-      openEarly: "students can already come in",
+      startsIn: "starts {until}",
       timeBar: "Lesson time",
       timeBarMinutes: "{elapsed} of {total}\u00a0min passed",
       timeBarSpan: "{elapsed} of {total} passed",
@@ -1410,7 +1425,7 @@ export const plannerEn: typeof plannerRu = {
       editNote: "The AI removes and adds only what you ask for. Problems the student has already submitted or you have marked stay."
     },
     noTime: "The lesson has no time — it will not start and will not appear in students’ “Lesson” tab.",
-    dateTimeAria: "Lesson date and time",
+    dateTimeAria: "Date and time",
     scheduling: "Saving…",
     schedule: "Set time",
     move: "Reschedule",
@@ -1438,6 +1453,7 @@ export const plannerEn: typeof plannerRu = {
     aiSelecting: "AI is selecting problems…",
     mainPart: "Main part",
     extraPart: "Extra part",
+    extraChip: "extra",
     overview: {
       titleLive: "Class right now",
       titleFinished: "Class results",
@@ -1484,10 +1500,10 @@ export const plannerEn: typeof plannerRu = {
   lessonCreateForm: {
     speedNotSet: "Not set",
     createFailed: "Could not create the lesson. Please try again.",
-    titleLabel: "Lesson title",
+    titleLabel: "Title",
     titlePlaceholder: "Optional. Otherwise: Maths, Saturday 18:00",
     durationLabel: "Duration, minutes",
-    dateTimeLabel: "Lesson date and time",
+    dateTimeLabel: "Date and time",
     dateTimePlaceholder: "Pick date and time",
     noteLabel: "Topic and wishes for the AI",
     notePlaceholder: "For example: logarithms, level 2, no solid geometry",
@@ -1496,8 +1512,7 @@ export const plannerEn: typeof plannerRu = {
     speedLabel: "Solving speed",
     speedHint: "Speed is how fast the student solves: 1 — slowly, 10 — very fast. It affects how many problems are picked.",
     tasksLabel: "Problems",
-    creating: "Creating lesson…",
-    submit: "Select problems"
+    creating: "Creating lesson…"
   },
   lessonComposeCard: {
     title: "Compose a lesson"
@@ -1518,62 +1533,88 @@ export const plannerEn: typeof plannerRu = {
   },
   homeworkPlans: {
     list: {
-      kicker: "Homework",
-      title: "AI homework assignment",
+      composeHint: "The AI picks the problems, or you choose them yourself. The student sees the homework only once you assign it.",
       emptyTitle: "No homework drafts yet.",
-      emptyHint: "Create a draft from a lesson page (“Assign homework from results”) or a student page.",
-      deadline: "deadline {date}",
-      issuedOf: "assigned {issued} of {total}"
+      issuedPlans: "Assigned ({n})",
+      emptyHint: "Homework you have prepared but not assigned yet is kept here.",
+      deadline: "due {date}",
+      selecting: "AI is selecting…",
+      issuedOf: "assigned {issued} of {total}",
+      numberForms: ["{n} problem", "{n} problems"]
     },
     new: {
-      kicker: "Homework",
       title: "New homework",
+      forStudent: "Who the homework is for — student name or login",
       afterLesson: "From lesson “{title}”",
-      nobody: "No one to assign to: the lesson has no students."
+      nobody: "No one to assign to: the lesson has no students.",
+      aiUnavailable: "AI selection is unavailable right now — choose the problems yourself."
     },
     detail: {
-      deadlineForms: ["deadline {date} · {n} day until the next lesson", "deadline {date} · {n} days until the next lesson"],
-      noDeadline: "no deadline",
-      afterLesson: "From lesson “{title}”"
+      draftSolo: "Draft · the student can't see it",
+      draftMany: "Draft · students can't see it",
+      draftPartly: "Draft · assigned {issued} of {total}",
+      issued: "Assigned"
     },
     board: {
       saveItemsFailed: "Could not save the set.",
-      regenerateFailed: "Could not start regeneration.",
+      regenerateFailed: "Could not start the AI.",
       issueFailed: "Could not assign homework.",
       issuedTo: "Homework assigned to {n}.",
       issuedToForms: ["{n} student", "{n} students"],
       alreadyIssued: "All selected students already have this homework.",
+      issueUndone: "Assignment undone — this is a draft again, the student can't see it.",
+      undoFailed: "Could not undo the assignment.",
       deleteFailed: "Could not delete the draft.",
       issueAll: "Assign to all ({n})",
+      issue: "Assign homework",
+      issueOne: "Assign",
       answersPdf: "Answers (PDF)",
-      issuedOf: "assigned {issued} of {total}",
+      openLesson: "Lesson “{title}”",
       delete: "Delete draft",
       deleteTitle: "Delete homework draft?",
       deleteDescription:
         "The draft and selected sets will be deleted. Homework already assigned stays with the students. This cannot be undone.",
       aiUnavailable: "AI selection is unavailable — build the homework manually: add problems in student cards.",
       issueFailures: "Could not assign:",
-      tasksCount: "problems: {n}",
       issued: "Assigned",
       studentHomework: "Student's homework",
-      regenerate: "Regenerate",
-      issue: "Assign",
       aiSelecting: "AI is selecting problems…",
-      addNumber: "Add problem"
+      tasks: "Problems",
+      solvedBlocked: "Already counted as done — can't be assigned as homework again",
+      solvedChip: "already done — remove it from the set",
+      deadline: "Due: {date}",
+      deadlineChangeAria: "Change the deadline. Now: {date}",
+      deadlinePanel: "New deadline",
+      deadlineSave: "Save deadline",
+      deadlineFailed: "Could not save the deadline.",
+      deadlinePassed: "The deadline has passed — pick a new one before assigning."
+    },
+    aiPick: {
+      modeEdit: "Change on request",
+      modeReplace: "Select again",
+      editPlaceholder: "For example: remove 283005, add two problems on logarithms",
+      editNote: "The AI removes and adds only what you ask for.",
+      replaceWarning: "The whole set will be replaced with a new one."
     },
     createForm: {
-      pickDeadline: "Set the date of the next lesson — it becomes the deadline.",
       createFailed: "Could not create the draft. Please try again.",
-      nextLessonLabel: "Next lesson date",
-      nextLessonHint: "becomes the deadline",
-      dateTimePlaceholder: "Date and time",
+      deadlineLabel: "Deadline",
+      deadlinePlaceholder: "Pick date and time",
       dailyMinutesLabel: "Minutes per day",
-      dailyMinutesHint: "budget = minutes × days until the deadline",
+      totalTime: "≈ {time} in total by the deadline",
+      dailyMinutesHint:
+        "How long the student works at home each day. The AI sizes the set from this and the deadline; a number of problems in your wishes comes first.",
       noteLabel: "Topic and wishes for the AI",
-      notePlaceholder: "For example: the discriminant, no problems with a parameter",
+      notePlaceholder: "For example: the discriminant, 4 problems, no parameter",
       studentsLabel: "Students",
+      modeAria: "How to compose the homework",
       creating: "Creating draft…",
-      submit: "Select homework"
+      submit: "Select homework",
+      submitManual: "Create draft"
+    },
+    studentDrafts: {
+      title: "Draft, the student can't see it",
+      open: "Open draft"
     }
   },
   attendance: {
@@ -1593,8 +1634,6 @@ export const plannerEn: typeof plannerRu = {
     title: "Parent calls",
     overdue: "Overdue",
     due: "Time to call",
-    ok: "Called recently",
-    okNoCalls: "No call yet",
     lastCall: "Last call: {date} ({ago})",
     today: "today",
     yesterday: "yesterday",
@@ -1620,10 +1659,8 @@ export const plannerEn: typeof plannerRu = {
     emptyBefore: "Add students in the ",
     emptyLink: "“students”",
     emptyAfter: " section — parent call reminders will appear here.",
-    summary: "Overdue: {overdue} · Time to call: {due} · Total students: {total}",
-    colStudent: "Student",
-    colStatus: "Status",
-    colActions: "Actions",
+    summaryOverdue: "Overdue: {n}",
+    summaryDue: "Time to call: {n}",
     record: "Log a call",
     history: "History ({n})"
   },
@@ -1829,7 +1866,6 @@ export const plannerEn: typeof plannerRu = {
     }
   },
   devPanel: {
-    kicker: "Service access",
     tabsAria: "Panel sections",
     tabs: {
       status: "Status",
@@ -1874,7 +1910,6 @@ export const plannerEn: typeof plannerRu = {
       bodyHint: "Optional",
       bodyPlaceholder: "Details",
       recipientsLabel: "Recipients",
-      recipientsHint: "Everyone at once or specific students",
       sending: "Sending…",
       send: "Send notification",
       recipientsAria: "Recipients",
@@ -1891,7 +1926,6 @@ export const plannerEn: typeof plannerRu = {
       confirmAll: "Send to all"
     },
     settings: {
-      general: "AI: general",
       aiMaster: "AI on the platform",
       aiOn: "on — checks, problem selection and student summaries work",
       aiOff: "off — solutions wait for manual checking, selection and summaries are unavailable",
@@ -1907,28 +1941,23 @@ export const plannerEn: typeof plannerRu = {
       checkModel: "Check model",
       checkModelHint: "Homework and lesson submission checks. For example gpt-6.2-sol. Empty — the main model",
       checkEffort: "Check reasoning effort",
-      homeworkCheck: "Homework check",
       minConfidence: "Confidence threshold",
       minConfidenceHint: "Below the threshold — the problem waits for the teacher (0–1). Applies to lesson submissions too",
       dailyLimit: "Homework checks per day, total",
       dailyLimitHint: "Overall spending cap; lesson submissions have their own counter",
       hourlyLimit: "Homework checks per hour per student",
-      hourlyLimitHint: "Limit per student",
       checkConcurrency: "Parallel checks",
       checkConcurrencyHint: "How many submissions the AI checks at once, up to 16; lesson submissions go ahead of homework",
-      lessonPlan: "AI lesson selection",
-      lessonPlanOn: "Lesson problem selection is on",
+      lessonPlanOn: "Lesson problem selection",
       shortlist: "Shortlist, problems",
       shortlistHint: "How many candidates go to the second stage with full statements",
       maxItems: "Max problems per plan",
-      maxItemsHint: "Ceiling for one student's set",
       concurrency: "Parallel AI tasks",
       concurrencyHint: "How many tasks run at once: lesson and homework selection, homework edits on request, student summaries",
       planDailyLimit: "Selections per day, total",
       planDailyLimitHint:
         "Overall cap on lesson and homework selection: one student — one selection, an edit of assigned homework — one as well. Student summaries have their own counter — half of this number",
-      classwork: "Classwork (lesson)",
-      lessonCheckOn: "Checking lesson submissions is on",
+      lessonCheckOn: "Checking lesson submissions",
       lessonCheckHint: "Students submit problem photos right in the lesson; AI checks one problem at a time",
       lessonDailyLimit: "Submissions per day, total",
       lessonDailyLimitHint: "Separate budget: lessons do not spend the homework check budget",
@@ -1938,22 +1967,20 @@ export const plannerEn: typeof plannerRu = {
       idleWarnHint: "This many minutes without submissions — yellow mark on the lesson board",
       idleAlert: "Idle: alert, min",
       idleAlertHint: "This many minutes without submissions — alert mark, time to check on the student",
-      homeworkPlan: "AI homework assignment",
-      homeworkPlanOn: "Homework selection is on",
+      homeworkPlanOn: "Homework selection",
       homeworkMaxItems: "Max problems per homework",
       homeworkMaxItemsHint: "Homework is noticeably smaller than a lesson set",
       homeworkShortlist: "Homework shortlist, problems",
       homeworkShortlistHint: "How many candidates go to the second stage",
-      files: "Files and storage",
+      files: "Photos and storage",
       retention: "Auto-delete solution photos, days",
       retentionHint: "Homework and lesson submission photos — their only retention period; 0 — never delete automatically",
-      maxPhotos: "Max photos in one homework batch",
-      maxPhotosHint: "How many photos a student attaches at once; after the check the next ones can be attached",
+      maxPhotos: "How many photos can be attached to homework at once",
+      maxPhotosHint: "After the check the next ones can be attached",
       checksKept: "Completed checks kept per student",
       checksKeptHint: "Older history entries are deleted; a check with photos stays until its photos reach their retention period",
       login: "Login page",
-      calls: "Video calls",
-      callsMode: "Lesson calls",
+      callsMode: "Video calls in lessons",
       callsModeHint: "The “Video call” block on the lesson page for teachers and students",
       callsModes: { off: "Off", selected: "Selected teachers", all: "Everyone" },
       callsTeachers: "Teachers",
@@ -1968,25 +1995,23 @@ export const plannerEn: typeof plannerRu = {
       applyHint: "Values override .env and apply within 15 seconds without a restart."
     },
     status: {
-      budgetsTitle: "Daily AI budgets",
+      budgetsTitle: "AI runs today",
       budgetsReset: "The counters reset on their own: {time}",
       budgets: {
-        homeworkChecks: { label: "Homework checks", hint: "AI check runs" },
-        lessonChecks: { label: "Lesson submissions", hint: "problems submitted for a check" },
-        plans: { label: "Lesson and homework selection", hint: "selections, including homework edits on request" },
-        portraits: { label: "Student summaries", hint: "the limit is half of the selection limit" }
+        homeworkChecks: { label: "Homework checks", hint: "" },
+        lessonChecks: { label: "Lesson submissions", hint: "" },
+        plans: { label: "Lesson and homework selection", hint: "including homework edits" },
+        portraits: { label: "Student summaries", hint: "" }
       },
       nowTitle: "Right now",
       queue: "Check queue",
-      queueHint: "homework checks and lesson submissions waiting",
+      queueHint: "homework and lesson submissions",
       aiQueue: "AI task queue",
       aiQueueHint: "lesson and homework selection, homework edits, summaries",
       liveLessons: "Lessons in progress",
-      liveLessonsHint: "open for work right now",
       staleChecks: "Stuck checks",
       staleChecksHint: "pending for over 15 minutes — clear them on the “Actions” tab",
-      staleChecksNone: "nothing has been pending for over 15 minutes",
-      aiCost: "AI cost in 24 hours",
+      aiCost: "Cost in 24 hours",
       aiCostHint: "in 30 days: {amount}",
       platformTitle: "Platform",
       files: "Files in storage",
@@ -2010,6 +2035,8 @@ export const plannerEn: typeof plannerRu = {
         availabilityAvg: "average response {ms} ms",
         availabilityError: "The check failed: {error}",
         availabilityReport: "check-host report",
+        sourceNodes: "{source}: {ok} of {total}",
+        sourceSilent: "{source}: no answer ({error})",
         failedNodes: "Did not open: {list}",
         statuses: {
           UP: "Reachable",
@@ -2019,7 +2046,7 @@ export const plannerEn: typeof plannerRu = {
           none: "No checks",
           off: "Off"
         },
-        stripTitle: "External checks (check-host, ~20 nodes)",
+        stripTitle: "External checks (check-host and Globalping)",
         stripAria: "Site reachability from external checks",
         stripTip: "{time} · {status} · {ok} of {total}",
         stripTipEmpty: "{time} · no checks",
@@ -2044,7 +2071,7 @@ export const plannerEn: typeof plannerRu = {
           swap: { label: "Swap", value: "{value} MB", hint: "of {total} MB" },
           disk: { label: "Disk", value: "{value}%", hint: "of {total} GB" },
           rss: { label: "Site process", value: "{value} MB", hint: "up for {uptime}" },
-          db: { label: "Database", value: "{value} ms", hint: "SELECT 1 response" },
+          db: { label: "Database", value: "{value} ms" },
           eventLoop: { label: "Site freezes", value: "{value} ms", hint: "longest in 5 minutes" }
         },
         dbNoAnswer: "no answer",
@@ -2084,7 +2111,7 @@ export const plannerEn: typeof plannerRu = {
       testAiHint: "A test request to the main, check and shortlist models: availability and latency.",
       retention: "Auto-delete photos now",
       retentionHint: "Do not wait for the daily timer, delete expired ones.",
-      resetBudget: "Reset daily AI budgets",
+      resetBudget: "Reset the AI run counters",
       resetBudgetHint: "Zero all four counters: homework checks, lesson submissions, selection, summaries.",
       unfreeze: "Unfreeze stale checks",
       unfreezeHint: "Mark homework checks and lesson submissions pending for over 15 minutes as FAILED. The ones waiting in the queue stay.",
@@ -2093,7 +2120,7 @@ export const plannerEn: typeof plannerRu = {
       testTelegram: "Test message to Telegram",
       testTelegramHint: "Check whether alerts and the digest get through, and by which route: directly or via the relay.",
       checkAvailability: "Check reachability now",
-      checkAvailabilityHint: "Open the site from ~20 check-host nodes in Russia and abroad. About 30 seconds."
+      checkAvailabilityHint: "Open the site from Russia and abroad through check-host and Globalping. About 30 seconds."
     }
   },
   journal: {
@@ -2116,7 +2143,7 @@ export const plannerEn: typeof plannerRu = {
       "lesson_plan.generate": "AI lesson plan",
       "homework_plan.shortlist": "AI shortlist of homework problems",
       "homework_plan.generate": "AI homework plan",
-      "homework_plan.edit": "AI edit of assigned homework",
+      "homework_plan.edit": "AI edit of homework",
       "student_portrait.generate": "AI summary of a student",
       "account.create": "Account created",
       "student.create": "Student created",
@@ -2192,8 +2219,6 @@ export const plannerEn: typeof plannerRu = {
     } as Record<string, string>,
     actorChip: "Who: {name}",
     actionChip: "Action: {action}",
-    today: "Today",
-    yesterday: "Yesterday",
     system: "System",
     failed: "error",
     shownOf: "Showing {shown} of {total}",
@@ -2203,10 +2228,8 @@ export const plannerEn: typeof plannerRu = {
     fully: "show all",
     onlyActor: "Only this person",
     fields: {
-      action: "Action",
       code: "Code",
       category: "Category",
-      section: "Section",
       outcome: "Outcome",
       who: "Who",
       target: "Target",

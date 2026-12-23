@@ -65,7 +65,6 @@ export function ProgressCard({ topics, onOpenNumber, testID }: ProgressCardProps
                 }}
                 accessibilityLabel={[
                   format(copy.progressSheetA11y, { topic: topic.title }),
-                  format(t.solved, { green: counts.green, total: counts.total }),
                   bar,
                 ].join('. ')}
                 testID={testID ? `${testID}-topic-${topic.id}` : undefined}

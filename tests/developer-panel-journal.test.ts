@@ -231,14 +231,16 @@ const entry = (id: string, patch: Partial<JournalEntry> = {}): JournalEntry => (
 });
 
 test("journalDayLabel / journalDays: today, yesterday, a weekday, a date of another year — by the user's days", () => {
+  const ruDays = getDictionary("ru").planner.common.days;
+  const enDays = getDictionary("en").planner.common.days;
   const now = Date.parse("2026-12-08T10:00:00.000Z");
-  assert.equal(journalDayLabel(new Date("2026-12-08T01:00:00.000Z"), now, ru, "ru", MOSCOW), "Сегодня");
-  assert.equal(journalDayLabel(new Date("2026-12-07T21:30:00.000Z"), now, ru, "ru", MOSCOW), "Сегодня");
+  assert.equal(journalDayLabel(new Date("2026-12-08T01:00:00.000Z"), now, ruDays, "ru", MOSCOW), "Сегодня");
+  assert.equal(journalDayLabel(new Date("2026-12-07T21:30:00.000Z"), now, ruDays, "ru", MOSCOW), "Сегодня");
   // 21:30 UTC of the 7th is still the 7th in UTC: «Вчера» there.
-  assert.equal(journalDayLabel(new Date("2026-12-07T21:30:00.000Z"), now, ru, "ru", UTC), "Вчера");
-  assert.equal(journalDayLabel(new Date("2026-12-03T09:00:00.000Z"), now, ru, "ru", MOSCOW), "четверг, 3 декабря");
-  assert.equal(journalDayLabel(new Date("2026-12-03T09:00:00.000Z"), now, en, "en", MOSCOW), "Thursday 3 December");
-  assert.equal(journalDayLabel(new Date("2025-12-03T09:00:00.000Z"), now, ru, "ru", MOSCOW), "3 декабря 2025 г.");
+  assert.equal(journalDayLabel(new Date("2026-12-07T21:30:00.000Z"), now, ruDays, "ru", UTC), "Вчера");
+  assert.equal(journalDayLabel(new Date("2026-12-03T09:00:00.000Z"), now, ruDays, "ru", MOSCOW), "четверг, 3 декабря");
+  assert.equal(journalDayLabel(new Date("2026-12-03T09:00:00.000Z"), now, enDays, "en", MOSCOW), "Thursday 3 December");
+  assert.equal(journalDayLabel(new Date("2025-12-03T09:00:00.000Z"), now, ruDays, "ru", MOSCOW), "3 декабря 2025 г.");
 
   const days = journalDays(
     [
@@ -247,7 +249,7 @@ test("journalDayLabel / journalDays: today, yesterday, a weekday, a date of anot
       entry("c", { createdAt: "2026-12-07T08:00:00.000Z" }),
     ],
     now,
-    ru,
+    ruDays,
     "ru",
     MOSCOW,
   );

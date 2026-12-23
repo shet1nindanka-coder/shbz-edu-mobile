@@ -13,7 +13,8 @@ export type ListRowProps = {
   subtitle?: string;
   /**
    * `attention` draws the caption in the status red: something is overdue or needs help. `warning` draws it in
-   * the status yellow — only the student's urgent deadline (≤ 1 day, 94 R25). Default `muted`.
+   * the status yellow — only the student's urgent deadline (≤ 1 day, 94 R25) and a typed text that is not saved in the
+   * topic editor (98 R11). Default `muted`.
    */
   subtitleTone?: 'muted' | 'attention' | 'warning';
   /**

@@ -53,8 +53,8 @@ describe('student card headers name what tells them apart (#235)', () => {
     await tap(app, '#student-lessons-past');
     const finished = labelOf(app, 'student-lesson-toggle-les_d2');
     expect(planned).not.toBe(finished);
-    // The status is said of «занятие» (owner 09.12.2026): «Запланировано / Завершено».
-    expect(planned).toMatch(/\d\d\.\d\d\.\d{4}, \d\d:\d\d · 60 мин · Запланировано/);
+    // The status is said of «занятие» (owner 09.12.2026); «Запланировано» is not: a date ahead says it already (98 O2).
+    expect(planned).toMatch(/\d\d\.\d\d\.\d{4}, \d\d:\d\d · 60 мин$/);
     expect(finished).toContain('Завершено');
   });
 });

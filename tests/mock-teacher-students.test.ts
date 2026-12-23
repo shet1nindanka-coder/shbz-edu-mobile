@@ -198,17 +198,10 @@ describe("teacherStudents: sessions and roles", () => {
 });
 
 describe("teacherStudents: home", () => {
-  it("counts the shared bank: topics, numbers and the theory, homework and answer files", async () => {
+  it("sends no figures of the bank: the block «Материалы» is gone (98 O6)", async () => {
     const mock = createTestMock();
     await mock.signIn(ANNA);
-    const home = await mock.api.teacherStudents.getTeacherHome();
-    const bankFiles = new Set<string>();
-    for (const topic of mock.store.topics.all()) {
-      for (const id of [topic.theoryFileId, topic.homeworkFileId]) if (id) bankFiles.add(id);
-    }
-    for (const number of mock.store.numbers.all()) if (number.answerFileId) bankFiles.add(number.answerFileId);
-    assert.deepEqual(home.stats, { totalTopics: 8, totalNumbers: 87, totalFiles: bankFiles.size });
-    assert.equal(home.stats.totalFiles, 8);
+    assert.equal("stats" in (await mock.api.teacherStudents.getTeacherHome()), false);
   });
 
   it("builds the pulse of the focus students: favorites and the students of his lessons this week", async () => {
@@ -990,7 +983,7 @@ describe("teacherStudents.listStudentLessons", () => {
 
     for (const lesson of lessons) {
       // There are no groups any more (27.11.2026): no `groupName`.
-      assert.deepEqual(Object.keys(lesson).sort(), ["createdAt", "durationMinutes", "id", "items", "participantId", "planError", "planPending", "startsAt", "status", "title"]);
+      assert.deepEqual(Object.keys(lesson).sort(), ["autoTitle", "createdAt", "durationMinutes", "id", "items", "nameNearTime", "participantId", "planError", "planPending", "startsAt", "status", "title"]);
       const stored = mock.store.lessons.get(lesson.id)!;
       assert.deepEqual([lesson.title, lesson.durationMinutes, lesson.createdAt, lesson.startsAt], [stored.title, stored.durationMinutes, stored.createdAt, stored.startsAt]);
       assert.equal(mock.store.participants.get(lesson.participantId)!.studentId, "usr_ilya");

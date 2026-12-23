@@ -2,10 +2,99 @@
 
 Public API of the shared layers, as reported by the agents that built them. Area screens and mock members build on these; read the section you need before writing code. The code is the final authority — if a signature here disagrees with the source, trust the source and fix this file.
 
-The section **«Sync of 23.12.2026 (96)»** right below lists what the latest sync (`docs/spec/96-sync-contract.md`)
-added to the shared layers — the video call's engine, provider and host, `ctx.submissions`, `ctx.lessonCalls`, the
-personal AI shares, new shared components; **«December sync (94)»** after it, what the sync of 21.12.2026 did. Where an
-older line further down disagrees with one of them, the newer section wins.
+The section **«Sync of 23.12.2026, evening (98)»** right below lists what the latest sync (`docs/spec/98-sync-contract.md`)
+added to the shared layers; **«Sync of 23.12.2026 (96)»** after it, the sync before it — the video call's engine, provider and
+host, `ctx.submissions`, `ctx.lessonCalls`, the personal AI shares; **«December sync (94)»**, what the sync of 21.12.2026 did.
+Where an older line further down disagrees with one of them, the newer section wins.
+
+## Sync of 23.12.2026, evening (98)
+
+What the sync to the site at `47513190` (`docs/spec/98-sync-contract.md`, behaviour in `docs/spec/97-sync-*.md`) added to the
+shared layers. Its themes: nothing stands above a card, lists of drafts fold what is over, a teacher learns that photos of a
+homework have come, a draft is edited like an issued homework.
+
+### API: 12 members, 136 methods
+
+- `teacherStudents` (24, ★ `getStudentHomeworkDrafts(studentId)` — the student's drafts for the block over his homework, at most
+  `LIMITS.homeworkDraftsAtStudent`) · `planner` (31, ★ `setHomeworkPlanDeadline(planId, { deadlineAt })`). The rest as in 96.
+  `API_METHOD_COUNT = 136`.
+- `LessonNaming { autoTitle; nameNearTime }` on every lesson DTO that a row or a header names (`LessonListItem`,
+  `LessonBoardModel`, `ScheduleLessonDto`, `ActiveLessonDto`, `UpcomingLessonDto`, `TeacherStudentLesson`; the recent lessons of
+  `StudentOverviewDto` have `nameNearTime` alone). `nameNearTime` is the name beside a date: an auto-title without its own day and
+  time («Математика»), the teacher's title as it is. The server renders it in the reader's language.
+- `planner.listHomeworkPlans({ drafts?, issued? })` answers `HomeworkPlanList` (`drafts`, `issued`, two totals), not an array:
+  `issued` is [] until it is asked for (the fold «Выданные»). `HomeworkPlanBoardModel` has `topicIds`; a participant has
+  `statuses`, `inHomeworkUntil`, `planRequestedAt`, `editedAfterPlan`; an item has neither `minutes` nor `comment`.
+  `getHomeworkPlanNewForm` carries the topics of the picker (`ComposeTopic[]`, the same grid as «Новое занятие») and `aiAvailable`.
+- `createHomeworkPlan` takes `numberIds` (a set picked by hand, no AI); `regenerateParticipant({ edit: true })` works for a draft
+  (`editNotForDraft` is gone). New error `pickNumbers`. `TeacherHomeSummary.stats` is gone.
+- Notification `homework-submitted` (params in `NotificationParamsByType`), realtime event `notifications-changed { userId }`.
+- `AvailabilityCheckDto.sources` (`AvailabilitySourceDto`: check-host, Globalping).
+
+### Domain modules
+
+- ★ `lesson-when.ts` — how a lesson says WHEN: `formatLessonWhen` (headers and rows of a list: «сегодня, 17:00», «пт, 18 дек., 17:00»),
+  `lessonRowDay` (the day of a schedule row), `formatPastMoment`. `days` is `dict.common.days`. The year is written only when
+  `yearMatters(date, now)` (`time-zone.ts`) says it is far.
+- `dates.ts` — `formatDayMonth`, `formatDayMonthTime`, `shortDay`, `shortDateTime`: `(value, locale, zone, now)`, the year by the same
+  rule. Every row, chip and caption uses these; `formatDate`, `formatShortDate`, `formatDateWithTime` are on their way out.
+- `auto-title.ts` — `lessonNameNearTime` (the mock's), ★ `lessonRowName(lesson, studentName?)` (the screens': the student for an
+  auto-titled individual lesson, else `nameNearTime`).
+- ★ `join-counts.ts` — `joinCounts([[n, "верно {n}"], …])`: zeros are not written; [] of zeros is «».
+- ★ `homework-solved.ts` — `isCountedAsSolved(status)`: GREEN and YELLOW, the one rule of «уже засчитан» (a homework takes no such
+  number, by hand or by AI).
+- ★ `folded-list.ts` — `foldedListRules(mainKey, foldedKey)` (portions of 30…300 for two sections, one of them folded) and
+  `nextFoldedShow(show, total)`; `lesson-list.ts` and ★ `homework-plan-list.ts` are made of it.
+- ★ `homework-submission-notice.ts` (what the hand-in notice says and whether it disturbs), ★ `homework-anchor.ts`
+  (`#homework-{id}`: `homeworkReviewHref`, `homeworkIdFromHash`), ★ `topic-number-drafts.ts`, ★ `exam-kind.ts`,
+  ★ `availability-sources.ts`; `open-lesson.scheduleListParts` («Мои занятия» / «Можно записаться» / «Можно вести»),
+  `homework-deadline.homeworkDeadlineText`; `homework-plan.daysUntil` counts Moscow calendar days.
+
+### Mock context additions
+
+- `ctx.titles.naming(row)` — the two `LessonNaming` fields of a DTO, next to `ctx.titles.lesson(row)`; `ctx.titles.lessonNearTime(row)`.
+- `ctx.notify.homeworkSubmitted(assignmentId, "sent" | "removed" | "checked")` — call it AFTER the write; it reads what is stored and
+  decides itself (a row per homework and recipient, id `homework-submitted:{assignmentId}:{userId}`). A failed check is no news.
+  `ctx.notify.pruneHomeworkSubmitted()` — after whatever deletes homework or its photos (cancel, a topic, a student). Both ring the
+  bells they changed (`notifications-changed`); a member emits nothing itself. The text is `rules/homework-notice.ts`, which the
+  fixtures use too, so a seeded row cannot disagree with its homework.
+- `ctx.notify.list` returns the newest 20 and every older unread row (at most `LIMITS.olderUnreadNotificationsReturned`).
+- `rules/homework-edit.ts` — `interpretSetEdit(ctx.q, { instruction, current, studentId, mainTopicId })` → `{ remove, add }`: the one
+  mocked model of «Изменить с ИИ» for a homework, a draft and a lesson. It understands codes, «добавь две» and the words of a
+  statement of the current set (stems of five letters). The caller decides what may be done.
+- `cascade.deleteHomeworkAssignment` clears the stamp of the draft it was issued from: a cancelled homework is a draft again
+  (`updatedAt` stays — it is the moment the set was asked of the AI).
+- Control `availabilityOutcome: "oneSilent"` (one of the two sources does not answer).
+- Fixtures: `FIXTURES_REVISION = 9` for the whole sync (do not bump again within it); 11 drafts, 9 `homework-submitted` rows.
+
+### Navigation additions
+
+- `student.info { exam?: "oge" }` ↔ `/student/info?exam=oge` (`examParam`; ЕГЭ has no param).
+- `/…/students/{id}/review#homework-{id}` (the bell) → `teacher.student.review { assignmentId }`; a broken anchor opens the page
+  without the card.
+- **The same screen asked for again** (`src/navigation/same-screen.ts`): a link whose screen and path params are those of the screen
+  on top sets its query params instead of pushing a twin. So a screen that acts on a query param has to act on a CHANGE of it, and
+  drops it when it is done: `nav.setParams({ assignmentId: undefined })` (new in `AppNavigation`; only while focused).
+- `planner.drafts` is titled `m.shell.tabs.drafts` («Черновики ДЗ»).
+
+### UI kit, components and services
+
+- **Titles are inside the card** (98 §3.2). `SectionCard` draws its title as the first line of the card (no `bare` any more);
+  a list has `<ListCardTitle first? inset? right?>` as the first child of `ListCard` (or as the header row of a virtualised list,
+  then with `first`). `SectionCaption` stays only for a part subordinate to a title above it in the same surface. No counts in titles.
+  A list without a visible title gives `ListCard` / `Panel` an `accessibilityLabel`.
+- `Dialog` has no `kicker`.
+- `<HeadingSwitch pages active onSelect testID />` (`@/screens/shell`) — the page title that switches pages; `titleNode` of
+  `ShellAppBar` or ★ of `DetailAppBar`. `SectionTitleSwitch` is made of it; `<SectionTitleSwitch active="planner.lessons" | "planner.drafts" />` is
+  «Занятия · Черновики ДЗ» (`PlannerSegments` is gone).
+- `<ScheduleRowTime day? time duration />` (`@/components/schedule-row-time`) — the left column of every schedule row, the student's
+  and the staff's; the day stands in it instead of a heading over the rows of a day.
+- `lesson-number-picker`: `PickerNumber.blockedReason` («уже засчитан») dims a card and stands instead of its footnote.
+- `@/services/number-drafts` — `useNumberDrafts(topicId)`, `readNumberDraft`, `writeNumberDraft`, `keepNumberDrafts`,
+  `clearNumberDrafts`: typed, unsaved statements and answers of a topic's numbers, in memory only; cleared by a sign-out and by a
+  reset of the demo data.
+- Realtime: `notifications-changed` re-reads the bell alone, `POLLING.bellSettleMs` after the first event of a burst; no page is read
+  or marked stale.
 
 ## Sync of 23.12.2026 (96)
 
@@ -13,13 +102,13 @@ What the sync to the site of 23.12.2026 (`docs/spec/96-sync-contract.md`, behavi
 shared layers. The video call of a lesson is the largest part of it; the word for it everywhere in the code is `lessonCall(s)` —
 `calls` stays the parent calls.
 
-### API: 12 members, 134 methods
+### API: 12 members, 134 methods (136 since the evening sync)
 
 - `ApiClient` = `shell` (11) · `studentStudy` (10) · `studentWork` (11) · `teacherStudents` (23) · `accounts` (4) · `planner`
   (30, ★ `getPlatformSchedule` — D only; `getSchedule` is T only, R26) · `calls` (3) · `stats` (3: `getPlatformStatistics`
   rewritten, ★ `listStatisticsStudents`, ★ `exportTeacherHours`) · `content` (19) · `developer` (7) · `board` (9, ★ `submitRegion`,
   ★ `downloadPdf`) · ★ `lessonCalls` (4: `getCall`, `issueCallToken`, `moderateCall`, `reportCallFailure`; `LessonCallsApi`, types in
-  `src/api/types/lesson-calls.ts`). `API_METHOD_COUNT = 134`.
+  `src/api/types/lesson-calls.ts`). `API_METHOD_COUNT` was 134.
 - `call: LessonCallView | null` on `ActiveLessonDto` and `LessonBoardModel` (null = calls are not enabled for the lesson; there is
   no `hasCall` field); `boardPdfUntil` on `ScheduleLessonDto` and `LessonBoardModel`; `LoginResponse.passwordWeak`;
   `StudentCardResponse.deletion` (D only).
@@ -99,7 +188,7 @@ Changed rules every caller meets: `progress-policy` returns a cleared lesson res
   `boardIdentifyMs` 1500, `callSweepMs` 60 000.
 - Controls: `videoServer` (`ok | down | off`), `callScript`, `callCrowd`, `callNextJoin`, `callDevices`, `controls.callEvent(event)`,
   `ForcedError` += `"pdfBusy"`.
-- Fixtures: `FIXTURES_REVISION = 8` for the whole sync (do not bump again within it); 18 personas, 19 users, 8 topics, 87 numbers.
+- Fixtures: `FIXTURES_REVISION` was 8 for the whole sync (9 since the evening one); 18 personas, 19 users, 8 topics, 87 numbers.
   `defaultSiteSettings()` keeps the site's `lessonCallsMode: "off"`, `buildFixtures` seeds `"all"` (R8). Running lessons: `les_live`,
   `les_live_igor`. Ids of the second start with the letters of the first (`li_les_live_…`): never filter by an id prefix.
 
@@ -209,7 +298,7 @@ the `501` are kept for the next sync). What waits for the server: LiveKit in pla
 
 ## December sync (94)
 
-### API: 11 members, 125 methods (12 and 134 since the sync of 23.12)
+### API: 11 members, 125 methods (12 and 136 since the syncs of 23.12)
 
 - `ApiClient` = `shell` (11) · `studentStudy` (10, ★ `getProgressTopics`) · `studentWork` (11) · `teacherStudents`
   (23; the student card methods are T · D, 94 R4) · `accounts` (4) · `planner` (29) · `calls` (3) · `stats` (1,
@@ -427,7 +516,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - Interfaces `ApiClient`, `ShellApi`, `StudentStudyApi`, `StudentHomeworkLessonApi`, `TeacherStudentsApi`, `DeveloperAccountsApi`, `TeacherPlannerApi`, `ParentCallsApi`, `StatisticsApi`, `ContentApi`, `DeveloperApi`, `BoardApi`, `LessonCallsApi`.
 - `FileService`, `PreferencesStore`, `AppServices`.
 - Helper types `Res<T>`, `Abortable`, `RealtimeSubscribeOptions`, `UploadFileOptions`, `DownloadableFile`, `ApiMember`, `ApiMethodName<M>`.
-- Values `API_MEMBERS`, `API_METHODS` (method names per member, compiler-checked against the interfaces — use it for the mock's 134-name completeness test), `API_METHOD_COUNT` (134).
+- Values `API_MEMBERS`, `API_METHODS` (method names per member, compiler-checked against the interfaces — use it for the mock's 136-name completeness test), `API_METHOD_COUNT` (136).
 
 **`@/api/errors`** (no React):
 - `class ApiError` — `new ApiError({ code, message, status, retryAfterSeconds?, params?, details? })`, `ApiError.fromBody(status, body)`, `ApiError.network(message)`, `.toBody()`.
@@ -480,7 +569,7 @@ Shared pieces the areas added while porting their screens (each small and additi
   - `controls`: `get`, `set(key, value)`, `resetDemoData`, `clearLimiters`, `exhaust(scope, id, rule?)`, `rearmSoonLesson`, `listLimiters`, `datasetInfo`, `setAutoReseed`
   - `backend: MockContext`
 - Clocks: `createSystemClock`, `createManualClock(start)` with `advance` / `set`.
-- Fixtures: `buildFixtures(t0)`, `USER`, `TOPIC`, `numberId(label)`, `DEMO_PASSWORDS`, `DEMO_PERSONAS` (18 rows for the demo screen), `MOCK_COVERAGE`, `FIXTURES_REVISION` (8).
+- Fixtures: `buildFixtures(t0)`, `USER`, `TOPIC`, `numberId(label)`, `DEMO_PASSWORDS`, `DEMO_PERSONAS` (18 rows for the demo screen), `MOCK_COVERAGE`, `FIXTURES_REVISION` (9).
 - Store: `MockStore`, `MockPersistence`, `createMemoryStorage`, `MockStorageAdapter`, row types (`MockUser`, `MockStoredFile`, `MockJob`, `MockRowScript`, `MockPlanScript`, `ScriptedResult`).
 - Controls and samples: `MockControls`, `MockControlActions`, `LimiterPin`, `ForcedError`; `MockFileSample`, `MOCK_DOCUMENT_SAMPLES`, `mockSampleUrl`, `parseMockSampleUrl`.
 - Rule V: `scriptVerdict`, `selectFoundNumbers`, `scriptHomeworkCheck`, `scriptLessonSubmission`, `scriptedResult`, `failedCheckError`, `failureRefundsBudget`, `MOCK_MODEL_NAME`.
@@ -559,7 +648,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `DetailAppBar({ title, subtitle?, backTitle?, right?, aside?, asideMinWindow?, onBack? })` — pushed screens. `backTitle` names the section the link always leads to; a page that is opened over several leaves it out («Назад»). The icon buttons of `right` are `variant="glass"`. `asideMinWindow` — the least window of a tablet, at the default text size, where a wide `aside` stands beside the title; in a narrower one it takes a row under it.
 - `NotFoundScreen({ description? })` — for a detail whose entity is gone.
 - `RouteErrorBoundary` — already re-exported as `ErrorBoundary` by every route file. The root layout (`src/app/_layout.tsx`) instead uses `RootErrorBoundary({ retry, onHome })` (deep import from `@/screens/shell/RouteErrorBoundary`): expo-router renders that boundary outside `AppProviders`, so it uses no session or navigation hooks.
-- `PlannerSegments({ active: 'lessons' | 'drafts' })` — root of the teacher's «занятия» section.
+- `<SectionTitleSwitch active="planner.lessons" | "planner.drafts" />` in `titleNode` — the two pages of the staff's «занятия» section.
 - `useStudentStreak()`, `useNotifications()`, `useStreakToday()` (the server-corrected Moscow day a cached streak is shown on: pass it to `streakForDay`). The streak is shown in the «За неделю» card of the student's «Обзор»; there is no app-bar pill.
 - `screenTitle(screenId, m.shell.tabs)` — the capitalised section title of a screen for app bars.
 - `ModalRouteFrame({ presentation: 'sheet' | 'fullScreen' })` — wraps the screen of a modal route of the root stack (`number-search`, `notifications`; the full-screen pages are cards since 96 R28 and need none): on iOS such a route is a window of its own, so it gets the device insets (0 at the top of a page sheet) and its own slot for the lock cover.
@@ -689,7 +778,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 
 **Containers and layout**
 - `Card` — `<Card variant="card|surface|soft|panel|outline" padded dashed selected onPress accessibilityLabel accessibilityParts accessibilityHint />`. A pressable card is ONE element for screen readers (iOS hides all its descendants): never nest a control in it, and put every visible signal (status, badges, counts, meta) into `accessibilityParts` (joined after the label by `accessibilityLabelOf`). A card that also holds controls is a plain `Card` with `<CardPressArea onPress accessibilityLabel accessibilityParts accessibilityHint expanded selected>` around its main block and the controls as siblings.
-- `SectionCard` — `<SectionCard title description action card={...} bare />`.
+- `SectionCard` — `<SectionCard title description action card={...} />`: the title is the first line inside the card. For a list — `ListCard` with a `ListCardTitle`.
 - `NavCard` — `<NavCard kicker title stats={[{ label, value }]} meta footer onPress />`.
 - `MetricPill` — `<MetricPill label value tone />`.
 - `PageHeader` — `<PageHeader kicker title description backLabel onBack metrics aside gap />`. The title dot is tied to the last word and never wraps to a line of its own.
@@ -720,7 +809,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 
 **Overlays**
 - `BottomSheet` — `<BottomSheet visible onClose closeLabel title dismissible scroll padded footer onClosed />`. Over a `footer` the body keeps 12 pt from the line by itself, so a sheet adds no bottom padding of its own (one with `scroll={false}` keeps the distance of its own list). While its screen is not the focused one the sheet's native `Modal` is hidden (and its content unmounted — keep state that must survive in the owner) and shown again on return; `mounted`, the animation and `onClosed` are not touched, so an owner that ignores a blur `onClose` (a pending request, a one-time password) gets its sheet back unchanged (`FileViewerModal` does the same). An open sheet asks its owner to close (`onClose`) when its screen loses focus — navigation started from outside the screen (reminder taps, notification rows) must not leave a modal window above the next screen (`useCloseOnBlur(open, onClose)`, also used by `FileViewerModal`; `Dialog`, `Select` and `DateTimeField` get it through `BottomSheet`). Outside a navigator it does nothing. With the keyboard open the sheet shrinks into the area between the status bar and the keyboard (title row stays, content scrolls). Opening a sheet dismisses the keyboard of the field behind it (`useDismissKeyboardWhen` in `ui/internal/keyboard.ts`; native only): screens keep `keyboardShouldPersistTaps="handled"`, so the tap that opens a `Select` / `DateTimeField` / `Dialog` is not swallowed but does not blur the field either, and on iOS the keyboard would stay over the transparent modal. While the iOS keyboard is up, the sheet's and `Screen`'s footer drop the home-indicator inset (`useKeyboardCoversHomeIndicator`). `onClosed` fires one tick after the sheet's modal is removed — open the next sheet or dialog from it, never in the tick that closes the first one (two modals must not overlap on iOS).
-- `Dialog` — `<Dialog visible title kicker description confirmLabel cancelLabel pendingLabel pending confirmDisabled tone="danger|default" onConfirm onCancel>`.
+- `Dialog` — `<Dialog visible title description confirmLabel cancelLabel pendingLabel pending confirmDisabled tone="danger|default" onConfirm onCancel>`.
 
 **Windows**
 - `OverlayCoverSlot`, `setOverlayCover(node | null)`, `useOverlayCovered()`, `isOverlayCovered()` (synchronous), `coveredAccessibilityProps(covered)` (spread on a window's content view, not on the slot's parent) — an app-wide cover (the biometric lock) that must be visible above every overlay. A `Modal` is a separate native window, so each one renders the slot as its top-most child; `BottomSheet` and `FileViewerModal` already do. A new `Modal` anywhere in the app must render `<OverlayCoverSlot />` too, and hide its content with `coveredAccessibilityProps(useOverlayCovered())`.

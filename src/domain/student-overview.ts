@@ -84,6 +84,8 @@ export type OverviewInput = {
     title: string | null;
     /** Для названия на языке читателя; без него показывается title. */
     titleSource?: LessonHistoryTitleSource;
+    /** [MOBILE] The name beside the day, rendered by the server like `title` (98 R13). */
+    nameNearTime?: string | null;
     date: Date;
     topics: string[];
     total: number;

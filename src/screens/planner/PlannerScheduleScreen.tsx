@@ -110,7 +110,7 @@ export function PlannerScheduleScreen() {
       title={screenTitle('planner.schedule', m.shell.tabs)}
       aside={
         <Button
-          label={t.sections.create}
+          label={dict.planner.lessonNew.title}
           leftIcon="plus"
           accessibilityHint={t.sections.createHint}
           onPress={() => navigation.open({ screen: 'planner.lessonNew' })}

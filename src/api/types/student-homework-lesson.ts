@@ -16,7 +16,7 @@ import type {
   SolutionCheckStatus,
   SolutionVerdict,
 } from "./primitives";
-import type { AttachedPhoto, PhotoRef, StoredFileRef } from "./shared";
+import type { AttachedPhoto, LessonNaming, PhotoRef, StoredFileRef } from "./shared";
 import type { HomeworkDeadlineSummary } from "./student-study";
 
 // ───────────────────────────── homeworks ─────────────────────────────
@@ -170,10 +170,8 @@ export type LessonItemDto = {
   passed: boolean;
 };
 
-export type ActiveLessonDto = {
+export type ActiveLessonDto = LessonNaming & {
   lessonId: string;
-  /** Display title (94 R1). */
-  title: string;
   startsAt: IsoDateTime;
   durationMinutes: number;
   /** `startsAt + durationMinutes` — the scheduled end. */
@@ -189,10 +187,8 @@ export type ActiveLessonDto = {
   call: LessonCallView | null;
 };
 
-export type UpcomingLessonDto = {
+export type UpcomingLessonDto = LessonNaming & {
   lessonId: string;
-  /** Display title (94 R1). */
-  title: string;
   startsAt: IsoDateTime;
   durationMinutes: number;
   /** Primary leader if role TEACHER, then co-leaders by join order (site `lessonLeaderNames`). */

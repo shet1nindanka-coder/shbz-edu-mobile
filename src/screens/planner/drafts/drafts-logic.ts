@@ -141,11 +141,6 @@ export function countIssued(participants: readonly Pick<HomeworkPlanParticipant,
   return participants.filter(isIssued).length;
 }
 
-/** Minutes the AI planned for a set: the sum over its numbers (a manually added number has none). */
-export function setMinutes(items: readonly Pick<HomeworkPlanItem, 'minutes'>[]): number {
-  return items.reduce((sum, item) => sum + (item.minutes !== null && item.minutes > 0 ? item.minutes : 0), 0);
-}
-
 /** A draft has only the main part: the rows of a set-save answer as draft items. */
 export function toDraftItems(items: readonly LessonBoardItem[]): HomeworkPlanItem[] {
   return items
@@ -156,8 +151,6 @@ export function toDraftItems(items: readonly LessonBoardItem[]): HomeworkPlanIte
       number: item.number,
       conditionLatex: item.conditionLatex,
       reason: item.reason,
-      minutes: item.minutes,
-      comment: item.comment,
       studentStatus: item.studentStatus,
     }));
 }

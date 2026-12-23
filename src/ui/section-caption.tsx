@@ -11,8 +11,10 @@ export type SectionCaptionProps = {
 };
 
 /**
- * Caption of a block (`.sec`): 13 / 600, muted, sentence case. It names a card that has no title of its
- * own («Домашние задания» above the list). There are no upper-case over-titles in this design.
+ * Caption of a PART inside a surface (98 §3.2): 13 / 600, muted, sentence case, on the left edge of its rows. Only for what
+ * is subordinate to a title, a person's name or a number standing above it in the same card, panel or sheet. Never above a
+ * card — nothing stands there (owner 23.12.2026) — and never for the first caption of a surface: that is a `ListCardTitle`
+ * or a `sectionTitle`.
  */
 export function SectionCaption({ children, testID, style }: SectionCaptionProps) {
   const styles = useStyles();

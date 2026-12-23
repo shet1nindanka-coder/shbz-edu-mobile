@@ -15,6 +15,8 @@ import { decideAutoLessonResult, isCheckSkipped } from "../src/domain/lesson-liv
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../src/domain/moscow-time";
 import { decideProgressChange } from "../src/domain/progress-policy";
 import { classifySolutionCheckError } from "../src/domain/solution-check-error-text";
+import { getDictionary } from "../src/i18n/get-dictionary";
+import { format } from "../src/lib/i18n/format";
 import { shouldReceiveRealtimeEvent } from "../src/mock/rules";
 import { TEST_T0, createTestMock, type TestMock } from "../src/mock/testing";
 import { failedCheckError, failureRefundsBudget, scriptHomeworkCheck, scriptLessonSubmission, scriptVerdict, selectFoundNumbers } from "../src/mock/verdict-script";
@@ -259,12 +261,12 @@ describe("rules: homework issue (90-addendum-6 §6.1)", () => {
     const before = JSON.stringify(mock.store.snapshot());
 
     const one = issue(mock, "top_linear", ["112", "120"]);
-    assert.deepEqual(one, { ok: false, code: "solvedConflict", status: 409, conflictNumbers: ["112"], message: "Номер 112 ученик уже решил — повторно его не выдаём. Уберите его из набора или сбросьте статус на карточке ученика." });
+    assert.deepEqual(one, { ok: false, code: "solvedConflict", status: 409, conflictNumbers: ["112"], message: format(getDictionary("ru").apiPlanner.homeworkIssue.solvedConflictOne, { numbers: "112" }) });
 
     const many = issue(mock, "top_linear", ["112", "113", "121", "120"]);
     assert.ok(!many.ok);
     assert.deepEqual(many.conflictNumbers, ["112", "113", "121"]);
-    assert.match(many.message, /^Номера 112, 113, 121 ученик уже решил — повторно их не выдаём\./);
+    assert.equal(many.message, format(getDictionary("ru").apiPlanner.homeworkIssue.solvedConflictMany, { numbers: "112, 113, 121" }));
 
     // Labels with leading zeros: numeric order, zeros kept.
     const zeros = issue(mock, "top_log", ["010204", "010203", "010208"]);
@@ -281,7 +283,7 @@ describe("rules: homework issue (90-addendum-6 §6.1)", () => {
     mock.setLocale("en");
     const en = issue(mock, "top_linear", ["112", "120"]);
     assert.ok(!en.ok);
-    assert.match(en.message, /^The student has already solved problem 112/);
+    assert.equal(en.message, format(getDictionary("en").apiPlanner.homeworkIssue.solvedConflictOne, { numbers: "112" }));
   });
 
   it("issues RED and unmarked numbers again, even when they belong to another homework", async () => {
@@ -392,10 +394,9 @@ describe("rules: homework issue (90-addendum-6 §6.1)", () => {
     assert.equal(mock.store.notifications.size, notifications);
     assert.equal(mock.ctx.homework.toError(again as never).code, "homeworkAlreadyIssued");
 
-    // A stale stamp (the assignment was cancelled) still counts as issued.
-    const stale = mock.ctx.homework.issue({ studentId: "usr_polina", issuedBy: user(mock, "usr_anna"), topicId: "top_quadratic", homeworkNumberIds: ["num_223", "num_226"], deadlineAt: deadline, title: null, planParticipantId: "lp_hp_issued_polina" });
-    assert.ok(!stale.ok);
-    assert.equal(stale.code, "alreadyIssued");
+    // A cancelled homework has taken its stamp along: the student's part of the draft is issued anew (98 R20).
+    const anew = mock.ctx.homework.issue({ studentId: "usr_polina", issuedBy: user(mock, "usr_anna"), topicId: "top_quadratic", homeworkNumberIds: ["num_223", "num_226"], deadlineAt: deadline, title: null, planParticipantId: "lp_hp_issued_polina" });
+    assert.ok(anew.ok);
 
     // draft.issue.fixByStatus: after the teacher clears 127 and 130 the whole set is issued.
     for (const label of ["127", "130"]) mock.ctx.progress.write({ source: "teacher", status: null, studentId: "usr_artem", homeworkNumberId: `num_${label}`, actor: user(mock, "usr_anna") });
@@ -1011,11 +1012,14 @@ describe("rules: files, notifications, realtime filter", () => {
       lessonCoLed: { kind: "lesson-activity", occurredAt: TEST_T0, lessonId: "co", teacherId: "t2" },
       lessonNoLeader: { kind: "lesson-activity", occurredAt: TEST_T0, lessonId: "l", teacherId: null },
       schedule: { kind: "schedule-changed", occurredAt: TEST_T0, lessonId: "l" },
+      bell: { kind: "notifications-changed", occurredAt: TEST_T0, userId: "t1" },
     };
     const received = (who: never) => Object.keys(events).filter((key) => shouldReceiveRealtimeEvent(who, events[key]!, own));
 
-    assert.deepEqual(received(viewer("DEVELOPER", "d")), Object.keys(events));
-    assert.deepEqual(received(viewer("TEACHER", "t1")), ["students", "topic", "progressOwn", "deadlinesOwn", "lessonMine", "lessonMineNoStudent", "lessonCoLed", "schedule"]);
+    // A developer sees everything but the bell of another person (site tests/dashboard-realtime.test.ts).
+    assert.deepEqual(received(viewer("DEVELOPER", "d")), Object.keys(events).filter((key) => key !== "bell"));
+    assert.equal(shouldReceiveRealtimeEvent(viewer("DEVELOPER", "t1"), events.bell!, own), true);
+    assert.deepEqual(received(viewer("TEACHER", "t1")), ["students", "topic", "progressOwn", "deadlinesOwn", "lessonMine", "lessonMineNoStudent", "lessonCoLed", "schedule", "bell"]);
     assert.deepEqual(received(viewer("STUDENT", "s1")), ["topic", "progressOwn", "deadlinesOwn", "lessonMine", "schedule"]);
     assert.deepEqual(received(viewer("STUDENT", "s3")), ["topic", "schedule"]);
   });

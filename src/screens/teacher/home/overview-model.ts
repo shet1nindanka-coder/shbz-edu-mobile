@@ -93,10 +93,3 @@ export function pulseRowView(
 export function pulseFooterTitle(pulse: Pick<TeacherHomeSummary['pulse'], 'total' | 'rows'>, t: HomeTexts['pulse']): string {
   return pulse.total > pulse.rows.length ? format(t.allCount, { n: pulse.total }) : t.all;
 }
-
-/** «12 тем · 340 номеров · 20 файлов» — the materials line (the site's `TeacherHomeReference`). */
-export function materialsLine(stats: TeacherHomeSummary['stats'], locale: Locale, t: HomeTexts['reference']): string {
-  // The forms are bare words («тема», «темы», «тем»): the number goes in front.
-  const part = (n: number, forms: readonly string[]) => `${n} ${plural(locale, n, forms)}`;
-  return [part(stats.totalTopics, t.topicForms), part(stats.totalNumbers, t.numberForms), part(stats.totalFiles, t.fileForms)].join(' · ');
-}

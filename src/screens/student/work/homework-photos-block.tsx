@@ -211,7 +211,6 @@ export function HomeworkPhotosBlock({ assignmentId, photos, maxPhotos, onGone }:
 
       <Dialog
         visible={deleting !== null}
-        kicker={confirm.kicker}
         title={t.deleteTitle}
         description={deleteDescription}
         confirmLabel={confirm.confirm}

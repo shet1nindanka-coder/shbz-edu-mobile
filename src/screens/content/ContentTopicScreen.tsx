@@ -34,7 +34,7 @@ export type ContentTopicScreenProps = ScreenParams['content.topic'];
 export function ContentTopicScreen({ topicId }: ContentTopicScreenProps) {
   const theme = useTheme();
   const api = useApi();
-  const { dict, m } = useI18n();
+  const { m } = useI18n();
   const user = useCurrentUser();
   const navigation = useAppNavigation();
   const stillHere = useStillHere();
@@ -73,8 +73,8 @@ export function ContentTopicScreen({ topicId }: ContentTopicScreenProps) {
       testID="content-topic-screen"
       header={
         <DetailAppBar
-          // The eyebrow («Тема») stands in until the topic is read.
-          title={topic?.title ?? dict.topics.view.eyebrow}
+          // «Тема» stands in until the topic is read.
+          title={topic?.title ?? m.content.topic.title}
           subtitle={topic?.description || undefined}
           backTitle={m.shell.tabs.topics}
           right={
@@ -114,7 +114,7 @@ export function ContentTopicScreen({ topicId }: ContentTopicScreenProps) {
         <>
           <TopicActionsSheet
             visible={actionsOpen}
-            title={topic?.title ?? dict.topics.view.eyebrow}
+            title={topic?.title ?? m.content.topic.title}
             onClose={() => setActionsOpen(false)}
             other="edit"
             onOther={() => navigation.open({ screen: 'content.topicEdit', topicId })}

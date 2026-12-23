@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { deadlineCaption } from "@/domain/deadline-caption";
-import { lessonWhen } from "@/domain/lesson-when";
 import { SCHOOL_ZONE, fixedOffsetZone } from "@/domain/time-zone";
 import { getMobileDictionary } from "@/i18n/mobile";
 
@@ -67,14 +66,14 @@ describe("the reader's zone", () => {
   const late = "2026-11-18T22:30:00.000Z";
   const utc = fixedOffsetZone(0);
 
+  it("a deadline more than 300 days away has its year (98 §3.6)", () => {
+    assert.equal(deadlineCaption("2027-10-15T09:00:00.000Z", false, NOW, "ru", ru, SCHOOL_ZONE).text, "до 15 октября 2027");
+    // The next calendar year is not enough.
+    assert.equal(deadlineCaption("2027-01-15T09:00:00.000Z", false, NOW, "ru", ru, SCHOOL_ZONE).text, "до 15 января");
+  });
+
   it("names the day and time of the zone it is given", () => {
     assert.equal(deadlineCaption(late, false, NOW, "en", en, SCHOOL_ZONE).text, "tomorrow, 01:30");
     assert.equal(deadlineCaption(late, false, NOW, "en", en, utc).text.includes("22:30"), true);
-  });
-
-  it("a lesson's line follows the same zone", () => {
-    const copy = { lessonNow: "now", lessonToday: "today {time}", lessonTomorrow: "tomorrow {time}", lessonOn: "{date} {time}" };
-    assert.equal(lessonWhen(late, false, NOW, "en", copy, SCHOOL_ZONE), "tomorrow 01:30");
-    assert.equal(lessonWhen(late, false, NOW, "en", copy, utc), "today 22:30");
   });
 });

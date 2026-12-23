@@ -118,13 +118,14 @@ export type MetricTile = {
   /** The latest value («12 %»; the database without an answer — «нет ответа»). */
   value: string;
   /** The site's line under the chart («нагрузка за 5 минут · ядер: 2»). */
-  hint: string;
+  /** What the figure is of; the database has none. */
+  hint?: string;
 };
 
 /** One tile per visible metric, with the latest sample's value and the site's hint. */
 export function metricTiles(latest: Latest, t: ServerDict, locale: Locale): MetricTile[] {
   const value = (key: ServerMetricKey, raw: number) => metricValueText(key, raw, t, locale);
-  const facts: Record<ServerMetricKey, { value: string; hint: string }> = {
+  const facts: Record<ServerMetricKey, { value: string; hint?: string }> = {
     cpu: {
       value: value('cpu', (latest.load5 / Math.max(1, latest.cpuCount)) * 100),
       hint: format(t.metrics.cpu.hint, { n: latest.cpuCount }),
@@ -137,7 +138,7 @@ export function metricTiles(latest: Latest, t: ServerDict, locale: Locale): Metr
       }),
     },
     disk: { value: value('disk', latest.diskUsedPct), hint: format(t.metrics.disk.hint, { total: Math.round(latest.diskTotalGb) }) },
-    db: { value: latest.dbLatencyMs === null ? t.dbNoAnswer : value('db', latest.dbLatencyMs), hint: t.metrics.db.hint },
+    db: { value: latest.dbLatencyMs === null ? t.dbNoAnswer : value('db', latest.dbLatencyMs) },
     rss: {
       value: value('rss', latest.processRssMb),
       hint: format(t.metrics.rss.hint, { uptime: formatDuration(latest.processUptimeSec * 1000, t.durations) }),

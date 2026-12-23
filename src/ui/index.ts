@@ -54,7 +54,7 @@ export {
 } from './internal/date-time';
 export { hitSlopFor, PressableScale, type PressableScaleProps, type PressableState } from './internal/pressable-scale';
 export { markNoEnter } from './internal/no-enter';
-export { ListCard, useRowInset, type ListCardProps } from './list-card';
+export { ListCard, ListCardTitle, useRowInset, type ListCardProps, type ListCardTitleProps } from './list-card';
 export { ListRow, type ListRowProps } from './list-row';
 export { LoadingState, type LoadingStateProps } from './loading-state';
 export { LaunchArt, type LaunchArtProps } from './launch-art';

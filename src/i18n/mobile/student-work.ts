@@ -17,6 +17,8 @@ const ru = {
     refreshFailed: "Не удалось обновить список. Показываем сохранённые данные."
   },
   homework: {
+    // The page title until the homework is read.
+    titleLoading: "Домашнее задание",
     refreshFailed: "Не удалось обновить ДЗ. Показываем сохранённые данные.",
     // «Повторить» of a refused note save: every card of the list has its own, so it names the number.
     noteRetryA11y: "Повторить сохранение заметки к № {number}"
@@ -76,6 +78,7 @@ const en: typeof ru = {
     refreshFailed: "Could not refresh the list. Showing saved data."
   },
   homework: {
+    titleLoading: "Homework assignment",
     refreshFailed: "Could not refresh the homework. Showing saved data.",
     noteRetryA11y: "Retry saving the note for No. {number}"
   },

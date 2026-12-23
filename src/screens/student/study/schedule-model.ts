@@ -237,11 +237,6 @@ export function topicsBeyondTitle(title: string, topicTitles: readonly string[])
   return topicTitles.every((topic) => named.includes(topic.toLocaleLowerCase())) ? [] : topicTitles;
 }
 
-/** «Вс, 13 декабря, 18:00–19:00»: a line that starts with a weekday starts with a capital. */
-export function capitalized(line: string): string {
-  return line.charAt(0).toUpperCase() + line.slice(1);
-}
-
 /** End of a lesson by the schedule. */
 export function lessonEnd(lesson: Pick<ScheduleLessonDto, "startsAt" | "durationMinutes">): Date {
   return new Date(new Date(lesson.startsAt).getTime() + Math.max(0, lesson.durationMinutes) * 60_000);

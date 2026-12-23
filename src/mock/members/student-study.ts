@@ -131,7 +131,7 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
       : [];
     return {
       id: lesson.id,
-      title: ctx.titles.lesson(lesson),
+      ...ctx.titles.naming(lesson),
       startsAt: lesson.startsAt ?? "",
       durationMinutes: lesson.durationMinutes,
       status,

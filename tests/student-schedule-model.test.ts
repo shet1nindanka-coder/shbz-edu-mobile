@@ -42,6 +42,8 @@ const NEW_YORK = fixedOffsetZone(-300);
 function lesson(patch: Partial<ScheduleLessonDto> & { id: string }): ScheduleLessonDto {
   return {
     title: "Математика, суббота 18:00",
+    autoTitle: true,
+    nameNearTime: "Математика",
     startsAt: "2026-12-12T15:00:00.000Z",
     durationMinutes: 90,
     status: "PLANNED",

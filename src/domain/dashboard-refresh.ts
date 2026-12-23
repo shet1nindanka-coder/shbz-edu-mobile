@@ -22,7 +22,8 @@ export type RealtimeEvent = // [MOBILE]
   | { kind: "student-progress-changed"; occurredAt: string; studentId: string; topicId?: string }
   | { kind: "student-deadlines-changed"; occurredAt: string; studentId: string; topicId?: string }
   | { kind: "lesson-activity"; occurredAt: string; lessonId: string; teacherId: string | null; studentId?: string }
-  | { kind: "schedule-changed"; occurredAt: string; lessonId?: string };
+  | { kind: "schedule-changed"; occurredAt: string; lessonId?: string }
+  | { kind: "notifications-changed"; occurredAt: string; userId: string };
 
 export type RefreshPlan = {
   /** Через сколько перечитать страницу: события за это время сливаются в одно обновление. */

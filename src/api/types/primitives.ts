@@ -140,7 +140,10 @@ export const PROGRESS_DECISION_REASONS = [
 export type ProgressDecisionReason = (typeof PROGRESS_DECISION_REASONS)[number];
 
 export const NOTIFICATION_TYPES = [
-  "homework-assigned", "homework-checked", "lesson-cancelled",
+  "homework-assigned", "homework-checked",
+  /** Staff: a student has sent a homework solution; one row per homework and recipient (98 R22). */
+  "homework-submitted",
+  "lesson-cancelled",
   /** A lesson was set for the student or moved (93-sync-shell §2.1). */
   "lesson-scheduled",
   /** The leader let the student into a running open lesson, or declined. */

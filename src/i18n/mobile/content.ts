@@ -48,10 +48,14 @@ const ru = {
     progress: "{percent}%"
   },
   topic: {
+    // The page title until the topic is read.
+    title: "Тема",
     // The caption of an empty file slot (the site's sentence «Файл пока не загружен.» is spoken).
     noFile: "Нет файла"
   },
   number: {
+    // The switch «Условие | Ответ» of the developer's editor and the name of its field.
+    condition: "Условие",
     conditionSaved: "Условие сохранено.",
     conditionDeleted: "Условие удалено.",
     answerSaved: "Ответ сохранён.",
@@ -118,9 +122,11 @@ const en: typeof ru = {
     progress: "{percent}%"
   },
   topic: {
+    title: "Topic",
     noFile: "No file"
   },
   number: {
+    condition: "Statement",
     conditionSaved: "Statement saved.",
     conditionDeleted: "Statement deleted.",
     answerSaved: "Answer saved.",

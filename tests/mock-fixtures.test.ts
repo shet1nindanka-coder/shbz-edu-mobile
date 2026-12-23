@@ -93,7 +93,7 @@ describe("mock fixtures: integrity", () => {
 
     const lessons = store.lessons.filter((lesson) => lesson.kind === "LESSON");
     const drafts = store.lessons.filter((lesson) => lesson.kind === "HOMEWORK");
-    assert.equal(lessons.filter((lesson) => lesson.teacherId === "usr_anna").length, 30);
+    assert.equal(lessons.filter((lesson) => lesson.teacherId === "usr_anna").length, 31);
     assert.deepEqual(lessons.filter((lesson) => lesson.teacherId !== "usr_anna").map((lesson) => lesson.id).sort(), [
       "les_dev_demo",
       "les_dev_held",
@@ -118,13 +118,13 @@ describe("mock fixtures: integrity", () => {
     assert.deepEqual(lessons.filter((lesson) => lesson.teacherId === null).map((lesson) => lesson.id).sort(), ["les_held_noleader", "les_open_free", "les_orphan"]);
     // One informatics lesson; every other one is maths.
     assert.deepEqual(lessons.filter((lesson) => lesson.subject !== "MATH").map((lesson) => lesson.id), ["les_dasha_info"]);
-    assert.equal(drafts.length, 9);
+    assert.equal(drafts.length, 11);
     assert.ok(drafts.every((draft) => draft.teacherId === "usr_anna"));
     assert.equal(store.lessons.by("teacherId", "usr_olga").length, 0);
     assert.equal(store.homeworks.by("studentId", "usr_ilya").length, 10);
     assert.equal(store.parentCalls.by("studentId", "usr_polina").length, 23);
     assert.equal(store.auditLogs.size, 89);
-    assert.equal(store.meta.fixtures, 8);
+    assert.equal(store.meta.fixtures, 9);
   });
 
   it("seeds the calls switched on, while the site's own defaults keep them off", () => {
@@ -188,9 +188,9 @@ describe("mock fixtures: integrity", () => {
       assert.equal(row.dueAt, null);
     }
 
-    // The only stamped participant whose assignment is gone is the stale-stamp fixture.
+    // A cancelled homework takes its stamp along (98 R20): no stamp names a homework that is gone.
     const stale = store.participants.filter((row) => row.issuedAssignmentId !== null && !store.homeworks.has(row.issuedAssignmentId));
-    assert.deepEqual(stale.map((row) => row.id), ["lp_hp_issued_polina"]);
+    assert.deepEqual(stale.map((row) => row.id), []);
     // Every solution photo file is referenced by exactly the row it was made for; nothing is orphaned.
     for (const file of store.files.filter((row) => row.uploadedById !== "usr_dev")) {
       const references =
@@ -437,10 +437,11 @@ describe("mock fixtures: personas", () => {
       assert.equal(row.body, ru.body, row.id);
       const en = renderNotificationText(row.type, row.params, "en");
       // Data inside the title (quoted names; the unquoted topic list of a multi-topic homework; a teacher's own
-      // lesson title after «Lesson scheduled:») stays as stored.
+      // lesson title after «Lesson scheduled:»; the name of the student who sent a solution) stays as stored.
       const topics = String((row.params as { topic?: unknown }).topic ?? "");
       const title = String((row.params as { title?: unknown }).title ?? "");
-      assert.ok(en && !/[а-яё]{4,}/i.test(en.title.replace(/«[^»]*»|“[^”]*”/g, "").replace(topics, "").replace(title, "")), row.id);
+      const name = String((row.params as { name?: unknown }).name ?? "");
+      assert.ok(en && !/[а-яё]{4,}/i.test(en.title.replace(/«[^»]*»|“[^”]*”/g, "").replace(topics, "").replace(title, "").replace(name, "")), row.id);
     }
 
     const byCategory = { AI: 0, DATA: 0, AUTH: 0 };

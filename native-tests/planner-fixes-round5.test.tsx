@@ -128,22 +128,20 @@ describe('lesson board: when the lesson is and how much of it is left are in the
   });
 });
 
-describe('homework-draft board: the topic and the deadline are in the body too (#417, sibling)', () => {
-  // One caption line above the students: the topic (unless the draft's title already names it) and the
-  // deadline worded like a homework row's — the separate deadline line is merged into it.
-  it('shows the kicker line with the topic and the deadline below the app bar', async () => {
+describe('homework-draft board: the deadline is in the body too (#417, sibling)', () => {
+  // One caption line above the students: the deadline, worded like a homework row's. The topic is the draft's own name
+  // (98 §4.1: the board has no `topicTitle`).
+  it('shows the line with the deadline below the app bar', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/homework-plans/hp_ready' });
     const kicker = byTestId(app, 'draft-board-kicker');
     expect(kicker).toBeTruthy();
     const { qk } = require('@/api') as typeof import('@/api'); // eslint-disable-line @typescript-eslint/no-require-imports
-    const plan = app.queryClient.getQueryData<{ title: string; topicTitle: string; deadlineAt: string | null }>(qk('planner', 'getHomeworkPlanBoard', 'hp_ready'));
+    const plan = app.queryClient.getQueryData<{ deadlineAt: string | null }>(qk('planner', 'getHomeworkPlanBoard', 'hp_ready'));
     expect(plan).toBeTruthy();
-    expect(plan!.title).not.toContain(plan!.topicTitle);
     expect(plan!.deadlineAt).not.toBeNull();
     const text = textOf(kicker!);
-    expect(text.startsWith(`${plan!.topicTitle} · `)).toBe(true);
     // «до субботы» / «сегодня, 20:00» / «завтра, 20:00» / «до 24 ноября» / «просрочено 2 дня».
-    expect(text.slice(plan!.topicTitle.length + 3)).toMatch(/^(до \S+( \S+)?|сегодня, \d{2}:\d{2}|завтра, \d{2}:\d{2}|просрочено .+)$/);
+    expect(text).toMatch(/^(до \S+( \S+)?|сегодня, \d{2}:\d{2}|завтра, \d{2}:\d{2}|просрочено .+)$/);
     expect(hasTestId(app, 'draft-board-deadline')).toBe(false);
     expect(visibleText(app)).toContain(text);
     expect(byTestId(app, 'draft-board-app-bar')).toBeTruthy();

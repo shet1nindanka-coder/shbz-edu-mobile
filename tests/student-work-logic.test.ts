@@ -293,6 +293,8 @@ function lesson(items: LessonItemDto[]): GetLessonResponse {
     active: {
       lessonId: "les",
       title: "Индивидуальное · Системы уравнений",
+      autoTitle: false,
+      nameNearTime: "Индивидуальное · Системы уравнений",
       startsAt: "2026-11-16T10:00:00.000Z",
       durationMinutes: 30,
       endsAt: "2026-11-16T10:30:00.000Z",

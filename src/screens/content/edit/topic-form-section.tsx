@@ -66,7 +66,7 @@ export function TopicFormSection({ topic, form, onOpenFile, onNotice }: TopicFor
         testID="edit-numbers"
       />
 
-      <View style={styles.files} accessibilityLabel={t.files}>
+      <View style={styles.files}>
         {/* One bucket for both boxes, so the wait is shown once, above them. */}
         <RetryWaitLine seconds={form.uploadWait.seconds} testID="edit-upload-wait" />
         <View style={styles.boxes}>

@@ -364,7 +364,11 @@ describe("studentWork.uploadHomeworkPhotos", () => {
     ]);
     assert.deepEqual(uploaded.map((file) => file.id), result.photos.map((entry) => entry.fileId));
 
-    assert.deepEqual(events, [{ kind: "student-progress-changed", studentId: "usr_ilya", topicId: "top_linear" }]);
+    // The bell of the issuer first, then the page of whoever watches the student (98 R22).
+    assert.deepEqual(events, [
+      { kind: "notifications-changed", userId: "usr_anna" },
+      { kind: "student-progress-changed", studentId: "usr_ilya", topicId: "top_linear" },
+    ]);
     // No status changes and no check.
     assert.deepEqual(["118", "120", "124"].map((label) => statusOf(mock, "usr_ilya", label)), ["RED", null, null]);
 
@@ -433,7 +437,7 @@ describe("studentWork.uploadHomeworkPhotos", () => {
     assert.equal(result.photosCount, 2);
     assert.deepEqual(result.rejected, ["Файл «solution.docx» не подходит. Прикрепи фото (JPG, PNG, HEIC, WEBP) или PDF."]);
     assert.deepEqual(progress, [50, 100]);
-    assert.equal(events.length, 1);
+    assert.deepEqual(events.map((event) => event.kind), ["notifications-changed", "student-progress-changed"]);
     // All fitted: nothing to name.
     assert.deepEqual((await mock.api.studentWork.uploadHomeworkPhotos("hw_ilya_overdue", [photo("3.jpg")])).rejected, []);
   });
@@ -564,7 +568,10 @@ describe("studentWork.deleteHomeworkPhoto", () => {
     assert.equal(mock.store.homeworkPhotos.has("hwp_ilya_open_2"), false);
     assert.equal(mock.store.files.has(fileId), false);
     assert.deepEqual(removed, [fileId]);
-    assert.deepEqual(events, [{ kind: "student-progress-changed", studentId: "usr_ilya", topicId: "top_derivative" }]);
+    assert.deepEqual(events, [
+      { kind: "notifications-changed", userId: "usr_igor" },
+      { kind: "student-progress-changed", studentId: "usr_ilya", topicId: "top_derivative" },
+    ]);
     assert.deepEqual((await mock.api.studentWork.getHomework("hw_ilya_open")).assignment.photos.map((entry) => entry.id), ["hwp_ilya_open_1", "hwp_ilya_open_3"]);
 
     // Deleting it again is the same 404 as a photo that never existed.
@@ -699,7 +706,10 @@ describe("studentWork.startHomeworkCheck", () => {
     assert.equal(stored?.recognizedAnswer, "x = 3");
     assert.deepEqual([mock.store.homeworkChecks.get(checkId)?.activeSlot, mock.store.homeworkChecks.get(checkId)?.modelUsed], [null, "mock"]);
 
-    assert.deepEqual(events, [{ kind: "student-progress-changed", studentId: "usr_ilya", topicId: "top_linear" }]);
+    assert.deepEqual(events, [
+      { kind: "notifications-changed", userId: "usr_anna" },
+      { kind: "student-progress-changed", studentId: "usr_ilya", topicId: "top_linear" },
+    ]);
 
     const bell = await mock.api.shell.listNotifications();
     const notification = bell.notifications[0]!;
@@ -746,8 +756,9 @@ describe("studentWork.startHomeworkCheck", () => {
       mock.store.progressEvents.filter((event) => event.context.checkId === checkId).map((event) => [event.homeworkNumberId, event.decision]).sort(),
       [["num_112", "unchanged"], ["num_113", "downgrade_blocked"]],
     );
-    // Nothing was applied: no progress event for the dashboards, and the notification says so.
-    assert.deepEqual(events, []);
+    // Nothing was applied: no progress event for the dashboards, and the notification says so. The teacher's row still takes
+    // the summary of the check.
+    assert.deepEqual(events, [{ kind: "notifications-changed", userId: "usr_anna" }]);
     const notification = (await mock.api.shell.listNotifications()).notifications[0]!;
     assert.deepEqual(notification.params, { correct: 1, incorrect: 1, uncertain: 0, applied: 0 });
     assert.ok(notification.body?.includes("Статусы не изменены"));
@@ -902,8 +913,9 @@ describe("studentWork.startHomeworkCheck", () => {
     for (const errorClass of classes) {
       const mock = await ilya();
       const events = recordEvents(mock);
-      const notifications = mock.store.notifications.count();
       const checkId = await startCheck(mock, "hw_ilya_overdue", 2);
+      // After the hand-in, which has told the teacher already: a failed check is no news for anybody.
+      const notifications = mock.store.notifications.count();
       events.length = 0;
       mock.api.controls.set("nextCheckOutcome", { kind: "failed", errorClass });
       mock.clock.advance(8000);

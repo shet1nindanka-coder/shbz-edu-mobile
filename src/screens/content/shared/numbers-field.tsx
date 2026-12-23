@@ -46,7 +46,7 @@ export function NumbersField({ value, onChangeText, rows = 4, disabled = false, 
   return (
     <View style={styles.root}>
       <TextArea
-        label={dict.topics.edit.numbers}
+        label={dict.topics.numbersField.label}
         labelAside={
           summary.state === 'ok' ? (
             <Text variant="small" color="textMuted" tabular testID={`${testID}-count`}>

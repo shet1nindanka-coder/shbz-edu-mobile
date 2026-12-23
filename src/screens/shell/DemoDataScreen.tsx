@@ -24,6 +24,7 @@ import {
   type MockControls,
 } from '@/providers';
 import { clearFileCache, forgetAllLocalFiles } from '@/services/files';
+import { clearNumberDrafts } from '@/services/number-drafts';
 import { isSimulatedOffline, setSimulatedOffline } from '@/services/network';
 import { useRealtimeState } from '@/services/realtime';
 import { makeStyles } from '@/theme';
@@ -216,6 +217,7 @@ export function DemoDataScreen() {
       queryClient.clear();
       clearFileCache();
       forgetAllLocalFiles();
+      clearNumberDrafts();
       setNotice(m.shell.demo.resetDone);
     } finally {
       setResetting(false);

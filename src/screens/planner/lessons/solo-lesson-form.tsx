@@ -205,7 +205,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
       {error ? <Notice tone="error" text={error} onDismiss={() => setError(null)} dismissLabel={m.common.actions.close} testID="lesson-new-error" /> : null}
       {summary}
       <Button
-        label={mode === 'ai' ? (busy ? t.creating : t.submit) : busy ? tc.composing : tc.compose}
+        label={mode === 'ai' ? (busy ? t.creating : tc.compose) : busy ? tc.composing : tc.compose}
         leftIcon={mode === 'ai' ? 'sparkles' : undefined}
         fullWidth
         size={theme.tablet ? 'md' : 'lg'}

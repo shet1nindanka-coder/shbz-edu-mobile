@@ -152,9 +152,6 @@ export function ReviewNumberCard({ number, result, lessonMode, saving, blocked, 
         />
         {conditionOpen ? (
           <Card style={styles.condition}>
-            <Text variant="kicker" color="textMuted">
-              {dict.topics.viewNumbers.condition}
-            </Text>
             {number.conditionLatex ? (
               <MathContent value={number.conditionLatex} variant="bare" />
             ) : (

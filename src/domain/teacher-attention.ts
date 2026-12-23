@@ -285,15 +285,14 @@ export function describeAttentionItem(item: AttentionItem, locale: Locale, texts
   if (item.kind === "calls") {
     const details = [
       item.overdue > 0 && item.due > 0 ? format(t.callsDueFact, { n: item.due }) : null,
-      namesList(item.names, t),
-      item.overdue === 0 ? t.noOverdueCalls : null
+      namesList(item.names, t)
     ];
 
     return {
       key: "calls",
       href: "/teacher/calls",
       level: item.level,
-      title: texts.reference.calls,
+      title: t.callsTitle,
       chip: item.overdue > 0 ? format(t.callsOverdueChip, { n: item.overdue }) : format(t.callsDueChip, { n: item.due }),
       chipTone: item.overdue > 0 ? "red" : "yellow",
       details: presentFacts(details)

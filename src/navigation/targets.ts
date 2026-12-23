@@ -11,6 +11,7 @@
  * Pure: no React, no expo-router, no `URL` (not reliable on every runtime).
  */
 import type { DeveloperPanelTab, NavTarget, NumberFindResult, ProgressHistoryReference, UserRole } from "@/api/types";
+import { homeworkIdFromHash } from "@/domain/homework-anchor";
 import { parseJournalSections } from "@/domain/journal-query";
 
 import { DEVELOPER_PANEL_TABS, isScreenRegisteredFor } from "./registry";
@@ -21,8 +22,8 @@ export type { NavTarget };
 /** Default `days` filter of the journal (the site page falls back to it for a missing or invalid value). */
 export const JOURNAL_DEFAULT_DAYS = 7;
 const JOURNAL_MAX_DAYS = 365;
-const HOMEWORK_HASH_PREFIX = "homework-";
 
+/** `hash` as it stands in the link, still encoded: `homeworkIdFromHash` decodes it. */
 type ParsedHref = { segments: string[]; query: ReadonlyMap<string, string>; hash: string };
 
 function decode(value: string): string | null {
@@ -64,10 +65,8 @@ function parseHref(href: string): ParsedHref | null {
     if (!query.has(key)) query.set(key, value);
   }
 
-  const hash = decode(rawHash);
-  if (hash === null) return null;
-
-  return { segments, query, hash };
+  // A broken anchor («#homework-%») loses the card, not the link: the page still opens (98 §5.2).
+  return { segments, query, hash: rawHash };
 }
 
 /** Port of the site's `parseDeveloperPanelTab`: a known tab, anything else → "status". */
@@ -130,11 +129,11 @@ function staffTarget(rest: readonly string[], query: ReadonlyMap<string, string>
 
   // The card opens on «Об ученике»; homework review moved to `/students/{id}/review` (links «к проверке»).
   if (section === "students" && rest.length === 2 && id) {
-    const assignmentId = hash.startsWith(HOMEWORK_HASH_PREFIX) ? hash.slice(HOMEWORK_HASH_PREFIX.length) : "";
+    const assignmentId = homeworkIdFromHash(hash);
     return assignmentId ? { screen: "teacher.student.review", studentId: id, assignmentId } : { screen: "teacher.student.about", studentId: id };
   }
   if (section === "students" && sub === "review" && rest.length === 3 && id) {
-    const assignmentId = query.get("assignmentId") || (hash.startsWith(HOMEWORK_HASH_PREFIX) ? hash.slice(HOMEWORK_HASH_PREFIX.length) : "");
+    const assignmentId = query.get("assignmentId") || homeworkIdFromHash(hash);
     return assignmentId ? { screen: "teacher.student.review", studentId: id, assignmentId } : { screen: "teacher.student.review", studentId: id };
   }
 

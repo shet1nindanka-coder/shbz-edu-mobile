@@ -65,9 +65,8 @@ export function HomeworkDeadline({ summary, testID }: { summary: ReviewSummary; 
   const tone = deadline.tone === 'overdue' ? 'redText' : 'textMuted';
   return (
     <Text variant="small" color="textMuted" style={styles.deadline} testID={testID}>
-      {`${t.deadlineLabel} `}
       <Text variant="smallStrong" color="textStrong">
-        {deadline.date}
+        {format(t.deadlineUntil, { date: deadline.date })}
       </Text>
       {deadline.relative ? (
         <Text variant="smallStrong" color={tone}>

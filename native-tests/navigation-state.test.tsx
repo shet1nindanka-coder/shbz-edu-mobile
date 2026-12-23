@@ -242,6 +242,40 @@ describe('a full-screen card opened from a sheet replaces the sheet', () => {
   });
 });
 
+describe('a link to the page that is already on top (98 R24)', () => {
+  /** Route names of the stack that holds the student card, the tabs under it included. */
+  const cardStack = (): string[] => {
+    const tree = ref().getRootState().routes[0].state?.routes[0] ?? ref().getRootState().routes[0];
+    return tree.state?.routes.map((route) => route.name) ?? [];
+  };
+  const row = (assignmentId: string) => `notification-homework-submitted:${assignmentId}:usr_anna`;
+
+  it('the bell over the review of a student shows his homework there: one review in the stack, back leaves it', async () => {
+    const app = await visit({ as: 'teacher@example.com', url: '/teacher/students' });
+    await app.open('/teacher/students/usr_ilya/review');
+    const reviews = () => cardStack().filter((name) => name.endsWith('review')).length;
+    expect(reviews()).toBe(1);
+
+    for (const assignmentId of ['hw_ilya_later', 'hw_ilya_uncertain']) {
+      await app.open('/notifications');
+      expect(rootStack()).toEqual(['(teacher)', 'notifications']);
+      await pressTestId(app, row(assignmentId));
+      expect(app.path()).toBe(`/teacher/students/usr_ilya/review?assignmentId=${assignmentId}`);
+      expect(rootStack()).toEqual(['(teacher)']);
+      expect(reviews()).toBe(1);
+    }
+
+    // Another student is another page.
+    await app.open('/notifications');
+    await pressTestId(app, row('hw_artem_running'));
+    expect(app.path()).toBe('/teacher/students/usr_artem/review?assignmentId=hw_artem_running');
+    expect(reviews()).toBe(2);
+    expect(await hardwareBack(app)).toBe('went-back');
+    expect(await hardwareBack(app)).toBe('went-back');
+    expect(app.path()).toBe('/teacher/students');
+  });
+});
+
 describe('a screen of the role opened from above two overlays', () => {
   it('leaves one role tree and none of the overlays', async () => {
     const app = await visit({ as: 'teacher@example.com', url: '/teacher/schedule' });

@@ -24,10 +24,10 @@
  * "now" is `ctx.now()` (never `Date.now()`); texts come from `ctx.dict()` /
  * `ctx.m()`; colours of numbers change only through `ctx.progress.write`; a field the caller's role may not
  * see is absent from the DTO (docs/spec/09-data-i18n-math.md §1.5); the title of a LESSON goes into a DTO only
- * through `ctx.titles.lesson(row)` (94 R1).
+ * through `ctx.titles` (94 R1): `lesson(row)` where only the title travels, `naming(row)` for a `LessonNaming` DTO (98 R13).
  */
-import type { Lesson, Locale, SiteSettings } from "@/api/types";
-import { lessonDisplayTitle } from "@/domain/auto-title";
+import type { Lesson, LessonNaming, Locale, SiteSettings } from "@/api/types";
+import { lessonDisplayTitle, lessonNameNearTime } from "@/domain/auto-title";
 import { DEVICE_ZONE } from "@/domain/time-zone";
 
 import { MOCK_DOCUMENT_SAMPLES, mockSampleUrl, type MockDocumentKind, type MockDocumentRequest } from "./assets";
@@ -118,6 +118,9 @@ export interface MockDocuments {
   url(kind: MockDocumentKind, query?: Record<string, string | undefined>): string;
 }
 
+/** The fields of a lesson its names are rendered from. */
+export type LessonTitleSource = Pick<Lesson, "title" | "autoTitle" | "subject" | "startsAt" | "kind">;
+
 /** Server-rendered display texts (94 R1). */
 export interface MockTitles {
   /**
@@ -125,7 +128,14 @@ export interface MockTitles {
    * session language and the device zone (`lessonDisplayTitle`, «Математика, суббота 18:00»); a teacher's own
    * title and every HOMEWORK draft come as stored. Every mock read that returns a lesson title uses it.
    */
-  lesson(row: Pick<Lesson, "title" | "autoTitle" | "subject" | "startsAt" | "kind">): string;
+  lesson(row: LessonTitleSource): string;
+  /** The name beside a day or a time (`lessonNameNearTime`): «Математика» for an auto-titled lesson, else the own title. */
+  lessonNearTime(row: LessonTitleSource): string;
+  /**
+   * `LessonNaming` of a DTO (98 R13): `{ …ctx.titles.naming(lesson), id: … }`. Every member spreads it; nobody fills the
+   * three fields by hand.
+   */
+  naming(row: LessonTitleSource): LessonNaming;
 }
 
 export interface MockContext extends MockCore {
@@ -144,11 +154,14 @@ export interface MockContext extends MockCore {
   readonly validate: MockValidation;
   /** The only way to change a number's colour; appends the history event and the journal row. */
   readonly progress: MockProgress;
-  /** Notifications: `create`, `list`, `markRead`, lazy reminders and alerts. */
+  /**
+   * Notifications: `create`, `list`, `markRead`, lazy reminders and alerts; the bell of a sent solution —
+   * `homeworkSubmitted(assignmentId, news)` and `pruneHomeworkSubmitted()`, always after the write (98 R22).
+   */
   readonly notify: MockNotifications;
   /** Audit journal: `write({ category, action, actor, text, merge? })`, `throttled(key, cooldownMs, write)`. */
   readonly audit: MockAudit;
-  /** Display titles rendered by the server: `titles.lesson(row)` (94 R1). */
+  /** Names of lessons rendered by the server: `lesson(row)` (94 R1), `lessonNearTime(row)`, `naming(row)` (98 R13). */
   readonly titles: MockTitles;
   /** The lesson whiteboards: per-lesson streams, presence, `forget`, `recheck`, `prune` (93-sync-whiteboard §3.6.5). */
   readonly board: MockBoards;
@@ -234,7 +247,8 @@ export function createMockContext(input: CreateMockContextInput): MockContext {
   const guard = createGuards(core, q);
   const limits = createLimiter(core, auth);
   const audit = createAudit(core);
-  const notify = createNotifications(core, q);
+  // The bell of a sent solution rings through the emitter, which is created below and called only later.
+  const notify = createNotifications(core, q, { emit: (event) => emit(event) });
   const progress = createProgress(core, q, audit);
   const jobs = createJobs(core);
   const files = createFiles(core, auth, input.fileHooks);
@@ -272,8 +286,12 @@ export function createMockContext(input: CreateMockContextInput): MockContext {
   };
 
   const homework = createHomework(core, { q, notify, audit, emit });
+  const lessonTitle = (row: LessonTitleSource) => lessonDisplayTitle(row, core.dict().lessonTitle, core.locale(), DEVICE_ZONE);
+  const lessonNearTime = (row: LessonTitleSource) => lessonNameNearTime(row, core.dict().lessonTitle, core.locale(), DEVICE_ZONE);
   const titles: MockTitles = {
-    lesson: (row) => lessonDisplayTitle(row, core.dict().lessonTitle, core.locale(), DEVICE_ZONE),
+    lesson: lessonTitle,
+    lessonNearTime,
+    naming: (row) => ({ title: lessonTitle(row), autoTitle: row.autoTitle, nameNearTime: lessonNearTime(row) }),
   };
   // The closing of a lesson drops its lost checks, which belong to `submissions`: created last, called only later.
   const lessons = createLessons(core, { q, progress, audit, emit, dropLostChecks: (lessonId) => submissions.dropLostChecks({ lessonId }) });

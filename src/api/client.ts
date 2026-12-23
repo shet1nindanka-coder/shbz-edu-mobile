@@ -1,9 +1,10 @@
 /**
- * The `ApiClient` contract: twelve members, 134 methods, one method per server operation.
+ * The `ApiClient` contract: twelve members, 136 methods, one method per server operation.
  * Sources: docs/spec/00-unified-contract.md §2 (tables) and §2.13 (signatures); 90-addendum-5 Part B.4; changed by
  * the site syncs — docs/spec/91-sync-*.md reconciled in docs/spec/92-sync-contract.md, then docs/spec/93-sync-*.md
  * reconciled in docs/spec/94-sync-contract.md, then docs/spec/95-sync-*.md reconciled in
- * docs/spec/96-sync-contract.md (authoritative on conflicts).
+ * docs/spec/96-sync-contract.md, then docs/spec/97-sync-*.md reconciled in docs/spec/98-sync-contract.md (authoritative on
+ * conflicts).
  *
  * Conventions (apply to every method unless its comment says otherwise):
  * - Paths are relative to `/api/mobile/v1`. Roles: S = STUDENT, T = TEACHER, D = DEVELOPER. Students are shared by
@@ -11,7 +12,7 @@
  *   applies only to a teacher's own resources — lessons he leads or co-leads and his homework drafts; a foreign id
  *   there is a 404, never a 403.
  * - Lesson titles in every response are display titles, rendered by the server in the session locale and the
- *   device zone (94 R1); no DTO carries `autoTitle` / `subject`.
+ *   device zone (94 R1); a lesson of a list or a board carries `LessonNaming` (98 R13), never `subject`.
  * - A method resolves to the wire body WITHOUT the `ok` flag and rejects with `ApiError` (`./errors`).
  * - "Errors" lists endpoint codes only. The global codes apply everywhere and are not repeated:
  *   `401 sessionExpired` (no valid session — the only code that signs the user out), `403 unauthorized`
@@ -77,7 +78,8 @@ import type {
   HomeworkDeadlinesResponse,
   HomeworkNumberStatus,
   HomeworkPlanBoardModel,
-  HomeworkPlanListItem,
+  HomeworkPlanList,
+  HomeworkPlanListQuery,
   HomeworkPlanNewModel,
   HomeworkPlanStatus,
   ImportApplyResult,
@@ -148,6 +150,7 @@ import type {
   SetAttendanceResponse,
   SetDeadlinesRequest,
   SetDeadlinesResponse,
+  SetHomeworkPlanDeadlineResponse,
   SetItemResultResponse,
   SetLeadersResponse,
   SetNumberStatusResponse,
@@ -160,6 +163,7 @@ import type {
   StreakResponse,
   StudentCardResponse,
   StudentCreateInput,
+  StudentHomeworkDraft,
   StudentListQuery,
   StudentNumberDetailResponse,
   StudentOverviewResponse,
@@ -245,7 +249,8 @@ export interface ShellApi {
   changePassword(input: ChangePasswordRequest): Promise<ChangePasswordResponse>;
 
   /**
-   * `GET /notifications?limit=20` · S T D · newest 20 + count of all unread; `target` is computed by the server.
+   * `GET /notifications?limit=20` · S T D · the newest 20, every older unread row (≤ 100 more) and the
+   * count of all unread; `target` is computed by the server.
    * A DEVELOPER read lazily creates the parent-call reminder ("parent_call_due" — one summary of every student to call)
    * and alerts. Types may be "lesson-scheduled" / "lesson-join-decided" / "whiteboard-pdf"; "lesson-cancelled" may carry
    * `variant: "assigned"`; homework items link to the homework card; texts (lesson titles included) are rendered in the
@@ -272,7 +277,8 @@ export interface ShellApi {
    * subscription, closed after the last unsubscribe, in the background and on logout). The `connected` frame is
    * swallowed. Handshake refusals (`429 tooManyConnections`, `429 rateLimited`, `503 serviceUnavailable`) are
    * reported through `onState` and retried after max(`retryAfterSeconds`, `reconnectDelay(n)`) — base min(60 s,
-   * 4 s · 2^min(n, 4)) × 0.6 … 1.4; `401 sessionExpired` follows the sign-out rule. Delivery filter: DEVELOPER — every event; TEACHER — `students-changed`,
+   * 4 s · 2^min(n, 4)) × 0.6 … 1.4; `401 sessionExpired` follows the sign-out rule. Delivery filter: `notifications-changed`
+   * reaches only its `userId`, whatever the role (his bell is read again, the page is not); DEVELOPER — every other event; TEACHER — `students-changed`,
    * `topic-content-changed` and `schedule-changed` always, `lesson-activity` when the caller leads or co-leads the
    * lesson, `student-*` only for his focus set (favorites ∪ students of his lessons from 240 min ago to 7 days
    * ahead); STUDENT — never `students-changed`, always `topic-content-changed` and `schedule-changed`, the other
@@ -425,7 +431,7 @@ export interface StudentHomeworkLessonApi {
   downloadHomeworkPdf(assignmentId: string, opts?: { format?: "pdf" | "html" }): Promise<DownloadedFile>;
 }
 
-// ───────────────────────────── 4. teacherStudents — 00 §2.8 + 91-sync-teacher-students (23 methods) ─────────────────────────────
+// ───────────────────────────── 4. teacherStudents — 00 §2.8 + 91-sync-teacher-students + 98 R12 (24 methods) ─────────────────────────────
 
 /**
  * Teacher home, students (shared by the platform), the student card (opened by T and D, 94 R4), homework review /
@@ -435,7 +441,7 @@ export interface TeacherStudentsApi {
   /**
    * `GET /teacher/home` · T · focus set = favorites ∪ students of his lessons for the next 7 days; pulse rows +
    * `nextLessonAt`, `homeworkDueAt`; attention also carries submissions that need the teacher (14 days, every student
-   * of his lessons) · Errors: —
+   * of his lessons). Lessons come from `planner.listLessons` · Errors: —
    */
   getTeacherHome(): Promise<TeacherHomeSummary>;
 
@@ -511,10 +517,17 @@ export interface TeacherStudentsApi {
   issueHomework(input: IssueHomeworkRequest): Promise<IssueHomeworkResponse>;
 
   /**
-   * `DELETE /teacher/homeworks/{assignmentId}` · the issuing TEACHER or D · Errors: `404 homeworkNotFound` ·
+   * `DELETE /teacher/homeworks/{assignmentId}` · the issuing TEACHER or D · a homework issued from a draft makes the
+   * student's part of it a draft again; the notices about its solution go (98 R20, R22). Errors: `404 homeworkNotFound` ·
    * `403 cancelNotIssuer` · `503 migrationMissing`.
    */
   cancelHomework(assignmentId: string): Promise<void>;
+
+  /**
+   * `GET /teacher/students/{studentId}/homework-drafts` · T own drafts · D every draft · homework prepared for this student
+   * and not issued to him, newest first, at most 5 (98 R12). Errors: `404 studentNotFound`.
+   */
+  getStudentHomeworkDrafts(studentId: string): Promise<StudentHomeworkDraft[]>;
 
   /**
    * `POST /teacher/homeworks/{assignmentId}/ai-edit` · the issuing TEACHER or D · applied without confirmation when
@@ -597,7 +610,7 @@ export interface DeveloperAccountsApi {
   deleteTeacher(teacherId: string): Promise<{ releasedLessons: number }>;
 }
 
-// ───────────────────────────── 6. planner — 00 §2.10 + 91 / 95-sync-lessons (30 methods) ─────────────────────────────
+// ───────────────────────────── 6. planner — 00 §2.10 + 91 / 95 / 97-sync-staff (31 methods) ─────────────────────────────
 
 /**
  * Lessons, live board, homework drafts, open lessons, the schedule (owner spec 05). Roles on every method unless
@@ -690,7 +703,8 @@ export interface TeacherPlannerApi {
    * are kept (without `known` the lists replace the set). A part over 40 that GREW is refused; an older, larger set can
    * be shortened.
    * Resolves to the whole set after the change (items carry `inHomeworkUntil`); a draft reads only the fields a
-   * draft has. A manual change of a LESSON set is recorded (`editedAfterPlan`).
+   * draft has. A manual change of a set is recorded (`editedAfterPlan`), a draft's too; the topic and the auto-title of a draft
+   * follow its set.
    * Errors: `400 numbersRequired` · `400 tooManyMain` · `400 tooManyExtra` (`params.max = 40`) ·
    * `404 participantNotFound` · `409 homeworkAlreadyIssued` · `409 blockedNumbers` (`details.numbers: string[]`; a
    * submission, or a result other than «не успел»).
@@ -701,9 +715,9 @@ export interface TeacherPlannerApi {
    * `POST /teacher/lessons/{lessonId}/participants/{participantId}/regenerate` · T own · D any · lessons AND drafts
    * (alias under `/teacher/homework-plans/{planId}/…`). `planRequestedAt` anchors the 15-minute stale timer.
    * `params` absent = repeat with the stored params; `{ teacherNote }` = pick / replace (stored in the
-   * participant's `planParams`), `+ addCount` = append (lessons), `edit: true` = edit by request (lessons only).
+   * participant's `planParams`), `+ addCount` = append (lessons; ignored for a draft), `edit: true` = edit by request.
    * Errors: `404 participantNotFound` · `409 homeworkAlreadyIssued` · `400 editInstructionRequired` ·
-   * `400 editNotForDraft` · `400 editNeedsItems` · `409 setFull` · `429 budgetExhausted` (NO
+   * `400 editNeedsItems` · `409 setFull` · `429 budgetExhausted` (NO
    * `retryAfterSeconds`; optional `details.resetAt`) · `503 plannerUnavailable` · `503 queueFull` · `429 rateLimited`.
    */
   regenerateParticipant(lessonOrPlanId: string, participantId: string, params?: ParticipantPlanRequest): Promise<Res<RegenerateResponse>>;
@@ -725,33 +739,48 @@ export interface TeacherPlannerApi {
    */
   getHandoutUrl(lessonId: string, opts: HandoutOptions): string;
 
-  /** `GET /teacher/homework-plans` · T own · D any · resolves to the bare `plans` array · Errors: — */
-  listHomeworkPlans(): Promise<HomeworkPlanListItem[]>;
+  /**
+   * `GET /teacher/homework-plans?drafts=&issued=` · T own · D any · `createdAt` desc. A draft is issued when it has students
+   * and all of them have the homework. Both numbers 30…300, clamped; `issued` absent or 0 = folded: those rows are not read.
+   * Errors: —
+   */
+  listHomeworkPlans(query?: HomeworkPlanListQuery): Promise<HomeworkPlanList>;
 
   /**
-   * `GET /teacher/homework-plans/new-form?lessonId=[&studentId=]` | `?studentId=` · T own · D any.
+   * `GET /teacher/homework-plans/new-form?lessonId=[&studentId=]` | `?studentId=` · T own · D any · `topics` with the marks
+   * of the only member, without marks for several.
    * Errors: `404 lessonNotFound` · `404 studentNotFound`.
    */
   getHomeworkPlanNewForm(src: { lessonId: string; studentId?: string } | { studentId: string }): Promise<HomeworkPlanNewModel>;
 
   /**
-   * `POST /teacher/homework-plans` → 201 · T own · D any · topics come from `teacherNote` (or the source lesson);
-   * then open the draft board for every `plan` outcome.
-   * Errors: `400 selectAtLeastOneStudent` · `400 tooManyStudents` · `400 topicAndDeadlineRequired` (deadline missing or
-   * outside 2000–2100) ·
-   * `404 topicNotFound` (legacy `topicId`) · `500 createFailed` · `429 rateLimited`.
+   * `POST /teacher/homework-plans` → 201 · T own · D any · then open the draft board for every `plan` outcome.
+   * `numberIds` present = a set picked by hand: deduplicated, unknown ids dropped, sorted by number, ready at once,
+   * `plan: "skipped"`; no AI, no budget, works with the AI off. Absent = the AI selects: topics come from `teacherNote`
+   * (or the source lesson).
+   * Errors in this order: `400 topicAndDeadlineRequired` (missing, outside 2000–2100, not in the future) ·
+   * `404 topicNotFound` (legacy `topicId`) · `400 selectAtLeastOneStudent` · `400 tooManyStudents` · `400 pickNumbers`
+   * (nothing known in the array) · `400 tooManyMain` (`params.max = 40`, never cut) · `500 createFailed` · `429 rateLimited`.
    */
   createHomeworkPlan(input: CreateHomeworkPlanInput): Promise<CreateHomeworkPlanResponse>;
 
   /** `GET /teacher/homework-plans/{planId}` · T own · D any · Errors: `404 draftNotFound`. */
   getHomeworkPlanBoard(planId: string): Promise<HomeworkPlanBoardModel>;
 
+  /**
+   * `PATCH /teacher/homework-plans/{planId}` body `{ deadlineAt }` · T own · D any · homework already issued from the draft
+   * keeps its own deadline; no journal row, no notification. Bucket of `api:homework-plan`, 30 / 60 s, with issue and delete.
+   * Errors: `400 topicAndDeadlineRequired` (missing, not storable, not in the future) · `404 draftNotFound` · `429 rateLimited`.
+   */
+  setHomeworkPlanDeadline(planId: string, deadlineAt: IsoDateTime): Promise<SetHomeworkPlanDeadlineResponse>;
+
   /** `GET /teacher/homework-plans/{planId}/status` · T own · D any · poll · Errors: `404 draftNotFound`. */
   getHomeworkPlanStatus(planId: string): Promise<HomeworkPlanStatus>;
 
   /**
    * `POST /teacher/homework-plans/{planId}/issue` · T own · D any · body `{ participantIds? }` (empty = all).
-   * Partial success is a 200: per-participant failures are in `failed[]`.
+   * Partial success is a 200: per-participant failures are in `failed[]`. A draft with an auto-title gives the homework
+   * `title: null` («ДЗ N · Тема» is built when shown).
    * Errors: `400 missingTopicOrDeadline` · `400 deadlinePassed` · `404 draftNotFound`.
    */
   issueHomeworkPlan(planId: string, participantIds?: string[]): Promise<Res<IssueResult>>;
@@ -1131,11 +1160,11 @@ export interface ApiClient {
   studentStudy: StudentStudyApi;
   /** 03 — homeworks, photos, AI check, live lesson, homework PDF (11). */
   studentWork: StudentHomeworkLessonApi;
-  /** 04 — teacher home, students, «Об ученике», homework review / assign / AI edit, progress history, report (23). */
+  /** 04 — teacher home, students, «Об ученике», homework review / assign / AI edit, progress history, report, his drafts (24). */
   teacherStudents: TeacherStudentsApi;
   /** 04 — developer accounts (4). */
   accounts: DeveloperAccountsApi;
-  /** 05 — lessons, live board, homework drafts, open lessons, schedule, attendance (30). */
+  /** 05 — lessons, live board, homework drafts, open lessons, schedule, attendance (31). */
   planner: TeacherPlannerApi;
   /** 06 — parent calls (3). */
   calls: ParentCallsApi;
@@ -1155,7 +1184,7 @@ export type ApiMember = keyof ApiClient;
 export type ApiMethodName<M extends ApiMember> = keyof ApiClient[M] & string;
 
 /**
- * The complete method list (96 §2), checked by the compiler against the interfaces above: a missing or an
+ * The complete method list (98 §4), checked by the compiler against the interfaces above: a missing or an
  * extra name is a type error. Used by the completeness test of each implementation and by `qk`.
  */
 const API_METHOD_TABLE = {
@@ -1177,7 +1206,7 @@ const API_METHOD_TABLE = {
     getTeacherHome: true, listStudents: true, setStudentFavorite: true, createStudent: true, deleteStudent: true,
     resetStudentPassword: true, getStudentCard: true, getStudentOverview: true, getStudentPortrait: true,
     requestStudentPortrait: true, setStudentAiProfile: true, getStudentHomeworks: true, getAssignBoard: true,
-    issueHomework: true, cancelHomework: true, requestHomeworkAiEdit: true, getHomeworkAiEdit: true,
+    issueHomework: true, cancelHomework: true, getStudentHomeworkDrafts: true, requestHomeworkAiEdit: true, getHomeworkAiEdit: true,
     downloadHomeworkPdf: true, setNumberStatus: true, setNumberDeadlines: true, getProgressHistory: true,
     listStudentLessons: true, downloadStudentReport: true,
   },
@@ -1187,6 +1216,7 @@ const API_METHOD_TABLE = {
     getLessonBoard: true, getLessonStatus: true, getLessonLive: true, scheduleLesson: true, finishLesson: true,
     deleteLesson: true, saveLessonItems: true, regenerateParticipant: true, setItemResult: true, getHandoutUrl: true,
     listHomeworkPlans: true, getHomeworkPlanNewForm: true, createHomeworkPlan: true, getHomeworkPlanBoard: true,
+    setHomeworkPlanDeadline: true,
     getHomeworkPlanStatus: true, issueHomeworkPlan: true, deleteHomeworkPlan: true, getSchedule: true,
     getPlatformSchedule: true, createOpenLesson: true, takeLessonLead: true, releaseLessonLead: true,
     setLessonLeaders: true, decideJoinRequest: true, setAttendance: true,
@@ -1217,7 +1247,7 @@ function methodNames<M extends ApiMember>(member: M): readonly ApiMethodName<M>[
 /** The twelve member names, in composition order. */
 export const API_MEMBERS = Object.keys(API_METHOD_TABLE) as readonly ApiMember[];
 
-/** Method names per member — 11 + 10 + 11 + 23 + 4 + 30 + 3 + 3 + 19 + 7 + 9 + 4 = 134, each name unique within its member. */
+/** Method names per member — 11 + 10 + 11 + 24 + 4 + 31 + 3 + 3 + 19 + 7 + 9 + 4 = 136, each name unique within its member. */
 export const API_METHODS: { readonly [M in ApiMember]: readonly ApiMethodName<M>[] } = {
   shell: methodNames("shell"),
   studentStudy: methodNames("studentStudy"),
@@ -1233,7 +1263,7 @@ export const API_METHODS: { readonly [M in ApiMember]: readonly ApiMethodName<M>
   lessonCalls: methodNames("lessonCalls"),
 };
 
-export const API_METHOD_COUNT = 134;
+export const API_METHOD_COUNT = 136;
 
 // ───────────────────────────── services that live next to ApiClient ─────────────────────────────
 

@@ -59,6 +59,9 @@ export type RealtimeViewerScope = {
 export function shouldReceiveRealtimeEvent(viewer: MockUser, event: DashboardRealtimeEvent, scope: RealtimeViewerScope): boolean {
   // The schedule is shared by the platform: no personal data, every role needs it.
   if (event.kind === "schedule-changed") return true;
+  // Nobody needs another person's bell, the developer included: before his branch. The focus set does not matter — the
+  // issuer of a homework hears about a student who is not his favourite (98 §6).
+  if (event.kind === "notifications-changed") return event.userId === viewer.id;
   if (viewer.role === "DEVELOPER") return true;
   if (event.kind === "connected") return true;
   if (event.kind === "topic-content-changed") return true;

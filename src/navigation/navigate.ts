@@ -34,6 +34,7 @@ import {
   type FileViewerFile,
 } from './routes';
 import { normalizeRootStack, overlaysAboveTree, type RootStackState } from './root-stack';
+import { paramsForSameScreen, topScreenOf, type TopScreen } from './same-screen';
 import { tabsForRole } from './tabs';
 import { useCallLinkKeeper } from './use-pending-link';
 import { handOverViewerFiles } from './viewer-handoff';
@@ -78,6 +79,9 @@ function sameParams(a: AppHref['params'], b: AppHref['params']): boolean {
 /** Reads the whole navigation tree at call time; installed by `useTrackPosition()`. */
 let readRootState: () => NavState | null = () => null;
 
+/** Sets the params of one screen, focused or not; installed by `useTrackPosition()`. */
+let setRouteParams: (screen: Pick<TopScreen, 'key' | 'navigatorKey'>, params: Record<string, string | undefined>) => void = () => undefined;
+
 /** Mount once inside the navigator: records where the user is for `navigateTo`. */
 export function useTrackPosition(): void {
   const segments = useSegments() as string[];
@@ -88,11 +92,17 @@ export function useTrackPosition(): void {
   }, [segments]);
   useEffect(() => {
     readRootState = () => (container.isReady() ? (container.getRootState() as unknown as NavState) : null);
+    // Not `router.setParams`: it acts at once on the FOCUSED route, while a `dismiss` before it waits in the router's queue —
+    // the params would land on the bell that is about to close. `source` is that very screen, `target` its navigator: an
+    // action without a target goes only up from the focused navigator and never reaches a screen under an overlay.
+    setRouteParams = ({ key, navigatorKey }, params) =>
+      container.dispatch({ type: 'SET_PARAMS', payload: { params }, source: key, target: navigatorKey });
     const unsubscribe = container.addListener('state', pushWaitingDetail);
     return () => {
       unsubscribe();
       waitingDetail = null;
       readRootState = () => null;
+      setRouteParams = () => undefined;
     };
   }, [container]);
 }
@@ -219,6 +229,21 @@ function closeOverlays(): void {
   else if (OVERLAY_SEGMENTS.includes(currentSegments[0] ?? '') && router.canGoBack()) router.back();
 }
 
+/**
+ * The screen on top of the role's stack already is the one the link asks for (the bell over the review of a student): its
+ * query params are set instead of a push, or «back» would lead to the same page (98 R24). false — it is another screen.
+ */
+function showOnTopScreen(href: AppHref): boolean {
+  const stack = currentRootStack();
+  if (!stack) return false;
+  const tree = stack.routes[stack.index - overlaysAboveTree(stack)];
+  const top = topScreenOf(tree);
+  const params = paramsForSameScreen(top, href);
+  if (!top || !params) return false;
+  if (Object.keys(params).length > 0) setRouteParams(top, params);
+  return true;
+}
+
 /** Closes the bell or the number search before a card is pushed: the card would land under it (96 R28). */
 function closeSheet(): void {
   if (SHEET_SEGMENTS.includes(currentSegments[0] ?? '') && router.canGoBack()) router.back();
@@ -319,10 +344,13 @@ export function navigateTo(link: AppLink, role: UserRole): boolean {
       if (plan.detail) pushDetail(plan.detail, plan.root, role, plan.replaceRoot !== undefined);
       break;
     }
-    case 'stack':
+    case 'stack': {
+      // Read before the overlays go: the pop is queued, the state is still the one they are in.
+      const shown = showOnTopScreen(plan.href);
       closeOverlays();
-      router.push(toHref(plan.href));
+      if (!shown) router.push(toHref(plan.href));
       break;
+    }
     case 'overlay':
       closeSheet();
       router.push(toHref(plan.href));
@@ -385,6 +413,12 @@ export type AppNavigation = {
   back: () => void;
   /** Back, or `parent` when a link opened this screen by itself (see `navigateBackTo`). */
   backTo: (parent: AppLink) => void;
+  /**
+   * Sets query params of the FOCUSED screen (`undefined` drops one); adds no history. A screen that has followed a link
+   * drops its param with it — the review drops `assignmentId` when the flash is over, so the same homework can be asked for
+   * twice (98 R24). Call it only while the screen is focused (`useScreenFocused`): the params of another page are not yours.
+   */
+  setParams: (params: Record<string, string | undefined>) => void;
   /** Resets to the role's first tab ("home" buttons of error and not-found states). */
   goHome: () => void;
   openSettings: () => void;
@@ -434,6 +468,7 @@ export function useAppNavigation(): AppNavigation {
         if (role === null) goHome();
         else navigateBackTo(parent, role);
       },
+      setParams: (params) => router.setParams(params),
       goHome,
       openSettings: () => {
         closeSheet();

@@ -15,25 +15,30 @@ DEVELOPER. UI is bilingual (ru default, en).
 ## Source of truth
 
 `docs/spec/` is the specification extracted from the site's code. Precedence:
-`96` > `95-*` > `94` > `93-*` > `92` > `91-*` > `90-*` > `00`–`09`.
+`98` > `97-*` > `96` > `95-*` > `94` > `93-*` > `92` > `91-*` > `90-*` > `00`–`09`.
 
-0. `docs/spec/96-sync-contract.md` — the sync to the site of 23.12.2026 (site commits `af41b25..437cbe8`): the lesson
+0. `docs/spec/98-sync-contract.md` — the sync to the site of 23.12.2026, evening (site commits `437cbe8..47513190`): no
+   heading above a card, the homework draft built from the parts of a lesson, the teacher's notice of a sent solution,
+   availability from two sources. **Single source of truth for names, shapes, member keys, error codes, routes, params and
+   for what a row, a title and a caption show** (12 client members, 136 methods, 40 screens).
+   `docs/spec/97-sync-{staff,student-shell,developer}.md` rule on their areas where 98 is silent.
+1. `docs/spec/96-sync-contract.md` — the sync to the site of 23.12.2026 (site commits `af41b25..437cbe8`): the lesson
    video call, «Сдать» and the PDF of the whiteboard, the third version of the statistics, the live lesson board,
-   personal AI limits, «⋯». **Single source of truth for names, shapes, member keys, error codes, ScreenIds,
-   routes and the dock** (12 client members, 134 methods, 40 screens). `docs/spec/95-sync-*.md` (shell, student,
+   personal AI limits, «⋯». Binding except where 98 supersedes it; ScreenIds, the registry and the dock are still ruled by
+   it. `docs/spec/95-sync-*.md` (shell, student,
    teacher-students, lessons, whiteboard, developer, lesson-call) rule on behaviour, texts, layouts, fixtures and
    tests of their area; where 96 is silent, the area's 95 file rules (a 95 file that was wrong on a name carries a
    `CORRECTION (96 Rn)` note).
-1. `docs/spec/94-sync-contract.md` with `docs/spec/93-sync-*.md` — the sync of 21.12.2026 (the whiteboard, the server
+2. `docs/spec/94-sync-contract.md` with `docs/spec/93-sync-*.md` — the sync of 21.12.2026 (the whiteboard, the server
    monitor, «Новое занятие», the developer on the student card). Binding except where 96 supersedes one of its
    R-items (the list is at the top of 96).
-2. `docs/spec/92-sync-contract.md` — the previous sync (early December 2026): API delta, screens, dock,
+3. `docs/spec/92-sync-contract.md` — the previous sync (early December 2026): API delta, screens, dock,
    navigation, removed features (groups). Binding except where a 94 R-item supersedes one of its R-items.
    `docs/spec/91-sync-*.md` describe what changed on the site per area at that sync.
-3. `docs/spec/00-unified-contract.md` — canonical types, API contract, screen registry, navigation as of
-   before the syncs. Wins on every name/shape/path/error code that 92 / 94 / 96 do not change.
-4. `docs/spec/90-addendum-*.md` — corrections (`CORRECTION to …` notes override the numbered specs).
-5. `docs/spec/01…09-*.md` — owner specs: layouts, texts, business rules, fixtures.
+4. `docs/spec/00-unified-contract.md` — canonical types, API contract, screen registry, navigation as of
+   before the syncs. Wins on every name/shape/path/error code that 92 / 94 / 96 / 98 do not change.
+5. `docs/spec/90-addendum-*.md` — corrections (`CORRECTION to …` notes override the numbered specs).
+6. `docs/spec/01…09-*.md` — owner specs: layouts, texts, business rules, fixtures.
 
 **Everything visual** — colours, scales, components, the dock, the screen header, how a screen is laid out
 on a phone and on a tablet — is ruled by `docs/design/glass-over-paper.md` (the owner-approved «Стекло над
@@ -86,7 +91,7 @@ Path alias: `@/*` → `src/*`.
 src/app/            expo-router routes ONLY. Route files are thin: they read params and render a screen from
                     src/screens. Layouts (`_layout.tsx`) define navigators. Owned by the shell.
 src/api/            ApiClient contract: `types/` (canonical types), `client.ts` (interface, 12 members,
-                    134 methods: shell, studentStudy, studentWork, teacherStudents, accounts, planner, calls —
+                    136 methods: shell, studentStudy, studentWork, teacherStudents, accounts, planner, calls —
                     parent calls, stats, content, developer, board, lessonCalls — the video call), `errors.ts`
                     (ApiError), `index.ts` (`useApi()`, client factory).
 src/mock/           MockApiClient: `store` (in-memory rows + persistence), `clock`, `fixtures/`, `members/`
@@ -164,7 +169,8 @@ dock on the whiteboard and in a call, and no «ещё» sheet for staff. Pages o
 other (a `tabSegment`): «Ученики · Звонки» (developer: «Аккаунты · Звонки») switch through the header title
 — `<ShellAppBar titleNode={<SectionTitleSwitch active=… />} />` (`@/screens/shell`), and so do the developer
 panel's «Дев-панель · Журнал · Статистика»: the panel's own tabs are then the page's one segmented row (the
-site's one `.shbz-seg`; never a second row of tabs under another); statistics and the journal live inside the panel (`/developer/panel/statistics`,
+site's one `.shbz-seg`; never a second row of tabs under another), «Занятия · Черновики ДЗ» and the two exams «ЕГЭ · ОГЭ»
+(`HeadingSwitch`); statistics and the journal live inside the panel (`/developer/panel/statistics`,
 `/developer/panel/journal`); `stats.students` (`/developer/panel/statistics/students`) is pushed over the statistics with `nav.push`, not
 `nav.open`. A screen that is not ported yet renders `<SyncPlaceholderScreen screen=… />` with a `// SYNC-TODO(<area>)` comment.
 **There are no groups** (removed on the site 27.11.2026): a lesson is individual or an open lesson with
@@ -176,15 +182,16 @@ a screen.
 Mock members: `src/mock/members/<member>.ts` exports `create<Member>(ctx: MockContext)`. Use `ctx.auth`,
 `ctx.guard`, `ctx.q`, `ctx.limits`, `ctx.progress.write`, `ctx.homework.issue`, `ctx.jobs`, `ctx.errors`
 instead of re-implementing rules. A lesson title goes into a DTO only through `ctx.titles.lesson(row)` (an
-auto-title is rendered when shown, in the viewer's language and zone; 94 R1). Journal rows go through
+auto-title is rendered when shown, in the viewer's language and zone; 94 R1); the three naming fields come together from
+`ctx.titles.naming(row)` (98 R13). Journal rows go through
 `ctx.audit.write({ …, merge? })` (the site's write-or-merge: attendance within 2 min, the AI profile within
 10 min) and `ctx.audit.throttled(key, cooldownMs, write)` — no member writes its own merge (94 R17). The
 lesson whiteboards (per-lesson streams, presence, `forget`, `prune`) are `ctx.board`, the video calls `ctx.lessonCalls`.
 Every hand-in of a lesson solution goes through `ctx.submissions` (96 R13); the personal daily AI shares are
 `ctx.limits.takeStudentAiSlot` / `takeTeacherPlanSlots` (96 R14); a student's presence is `ctx.lessons.markPresence` /
 `notePresence` (96 R12). A method not written yet throws `ctx.errors.notImplemented(…)` (501). Fixtures
-(`src/mock/fixtures/**`) change only together with a `FIXTURES_REVISION` bump (it is 8 for the whole sync of 23.12.2026; do
-not bump it again within it). Member tests use `createTestMock()` from `@/mock/testing`.
+(`src/mock/fixtures/**`) change only together with a `FIXTURES_REVISION` bump (it is 9 for the whole sync of 23.12.2026, evening;
+do not bump it again within it). Member tests use `createTestMock()` from `@/mock/testing`.
 
 Generated files (never hand-edit, regenerate with the script): `src/lib/i18n/**` (`npm run sync:i18n --
 <site repo>`), `src/components/math/generated/**` (`scripts/build-katex-assets.mjs`),
@@ -222,10 +229,11 @@ Rules:
   `toLocalDateTimeInput` before sending an ISO instant. Rules (streak days, overdue, week buckets,
   parent-call terms, lesson open/close windows) keep the Moscow helpers (`src/domain/moscow-time.ts`,
   `formatMsk`); never show a «МСК» suffix. Mock fixtures that render a time into stored text (auto-titles)
-  use `SCHOOL_ZONE`. Instants are ISO strings.
+  use `SCHOOL_ZONE`. Instants are ISO strings. A year is shown only beyond 300 days (`yearMatters`); beside a time a lesson is
+  called by `nameNearTime`, in lists of the staff by `lessonRowName` (98 §3.6, R13).
 - **Hints** — explanatory lines are wrapped in `<Hint>` so the "hints" preference can hide them. A line that says a
   section is **empty** (and why) is never a hint: it stays with the hints off; only a second line under it may be one
-  (96 R22).
+  (96 R22). A line that names a consequence is never a hint either (98 O10).
 - **i18n** — no hard-coded user-facing strings. Site texts come from `dict.*` (same keys as the site);
   mobile-only texts from `m.<area>.*`, always in both languages. Placeholders via `format()`, plural forms via
   `plural(locale, n, forms)`. Words (owner 09.12.2026): «занятие», not «урок»; «срок», not «дедлайн»;
@@ -240,11 +248,16 @@ Rules:
   lesson (idle yellow, alarm red, the mint dot «в классе»), the statistics / server-monitor states (trend up green
   text, down red, same muted; reasons, «Застряли», «Не засчитано», monitor states red / yellow) and the video call,
   which is dark in both themes (design doc §2); the whiteboard sheet is white in both themes and its ink
-  colours are board data (`WHITEBOARD_PEN_COLORS` …, `src/domain/whiteboard.ts`); liquid glass
+  colours are board data (`WHITEBOARD_PEN_COLORS` …, `src/domain/whiteboard.ts`); a typed text that is not saved yet (topic
+  editor) is yellow; liquid glass
   (`<Glass>`, `src/ui/glass/`) for navigation and controls only — dock, header buttons, sheets, switch and
   segment thumbs, the islands of the whiteboard, the controls of a call — never cards or rows. Status colours
   come from `theme.status`, not from literals. Font: Onest, one `fontFamily` per weight (never `fontWeight`
   with a custom family). Icons: Lucide through `<Icon name>`.
+- **No heading above a card** (owner 23.12.2026, 98 §3, design doc §1b) — a card, a list or a form explains itself: a word on the
+  button, the day and the name in the row. A caption stands only inside, as the first line, and only over bare figures, a list of
+  unlike things, many alike fields, or a form its first field does not explain (`ListCardTitle`, `SectionCard`); otherwise the
+  name goes to `accessibilityLabel`. Zeros and obvious labels are not written.
 - **Layout** — one screen, one task; a list row is a title, one caption and at most one element on the
   right, pressed as a whole (no «Открыть» buttons in rows); a coloured label only where attention is
   needed; forms and secondary actions are folded behind a button that opens a sheet; many numbers never

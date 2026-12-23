@@ -33,7 +33,8 @@ export type NumberFieldSpec = {
   kind: 'int' | 'float';
   key: NumberSettingKey;
   label: SettingsText;
-  hint: SettingsText;
+  /** Absent: the caption is the range alone. */
+  hint?: SettingsText;
   min: number;
   max: number;
   step: number;
@@ -49,20 +50,20 @@ export type SettingFieldSpec = SwitchFieldSpec | NumberFieldSpec | TextFieldSpec
 export type SettingsGroupKey =
   | 'general'
   | 'checks'
-  | 'homeworkCheck'
   | 'lessonPlan'
   | 'classwork'
   | 'homeworkPlan'
   | 'calls'
   | 'files'
   | 'login';
-export type SettingsGroup = { key: SettingsGroupKey; fields: readonly SettingFieldSpec[] };
+/** `title` — the group's name on the page: that of its master switch where it has one (97-sync-developer §2.3). */
+export type SettingsGroup = { key: SettingsGroupKey; title: SettingsText; fields: readonly SettingFieldSpec[] };
 
-const int = (key: NumberSettingKey, label: SettingsText, hint: SettingsText, min: number, max: number): NumberFieldSpec => ({
+const int = (key: NumberSettingKey, label: SettingsText, hint: SettingsText | null, min: number, max: number): NumberFieldSpec => ({
   kind: 'int',
   key,
   label,
-  hint,
+  ...(hint ? { hint } : {}),
   min,
   max,
   step: 1,
@@ -72,6 +73,7 @@ const int = (key: NumberSettingKey, label: SettingsText, hint: SettingsText, min
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   {
     key: 'general',
+    title: 'aiMaster',
     fields: [
       { kind: 'bool', key: 'aiEnabled', label: 'aiMaster', onText: 'aiOn', offText: 'aiOff' },
       { kind: 'text', key: 'aiModel', label: 'model', hint: 'modelHint', maxLength: 100 },
@@ -81,32 +83,30 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   },
   {
     key: 'checks',
+    title: 'checks',
     fields: [
       { kind: 'text', key: 'aiCheckModel', label: 'checkModel', hint: 'checkModelHint', maxLength: 100 },
       { kind: 'effort', key: 'aiCheckReasoningEffort', label: 'checkEffort', hint: 'effortHint' },
-    ],
-  },
-  {
-    key: 'homeworkCheck',
-    fields: [
       { kind: 'float', key: 'aiMinConfidence', label: 'minConfidence', hint: 'minConfidenceHint', min: 0, max: 1, step: 0.05 },
       int('aiDailyLimit', 'dailyLimit', 'dailyLimitHint', 1, 100_000),
-      int('aiPerStudentHourlyLimit', 'hourlyLimit', 'hourlyLimitHint', 1, 1000),
+      int('aiPerStudentHourlyLimit', 'hourlyLimit', null, 1, 1000),
       int('aiCheckConcurrency', 'checkConcurrency', 'checkConcurrencyHint', 1, 16),
     ],
   },
   {
     key: 'lessonPlan',
+    title: 'lessonPlanOn',
     fields: [
       { kind: 'bool', key: 'lessonPlanEnabled', label: 'lessonPlanOn' },
       int('lessonPlanShortlistSize', 'shortlist', 'shortlistHint', 20, 150),
-      int('lessonPlanMaxItems', 'maxItems', 'maxItemsHint', 5, 60),
+      int('lessonPlanMaxItems', 'maxItems', null, 5, 60),
       int('lessonPlanConcurrency', 'concurrency', 'concurrencyHint', 1, 10),
       int('aiPlanDailyLimit', 'planDailyLimit', 'planDailyLimitHint', 1, 100_000),
     ],
   },
   {
     key: 'classwork',
+    title: 'lessonCheckOn',
     fields: [
       { kind: 'bool', key: 'lessonCheckEnabled', label: 'lessonCheckOn', hint: 'lessonCheckHint' },
       int('lessonCheckDailyLimit', 'lessonDailyLimit', 'lessonDailyLimitHint', 1, 100_000),
@@ -117,6 +117,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   },
   {
     key: 'homeworkPlan',
+    title: 'homeworkPlanOn',
     fields: [
       { kind: 'bool', key: 'homeworkPlanEnabled', label: 'homeworkPlanOn' },
       int('homeworkPlanMaxItems', 'homeworkMaxItems', 'homeworkMaxItemsHint', 3, 60),
@@ -125,6 +126,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   },
   {
     key: 'calls',
+    title: 'callsMode',
     fields: [
       { kind: 'callsMode', key: 'lessonCallsMode', label: 'callsMode', hint: 'callsModeHint' },
       { kind: 'callTeachers', key: 'lessonCallTeacherIds', label: 'callsTeachers', hint: 'callsTeachersHint' },
@@ -132,6 +134,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   },
   {
     key: 'files',
+    title: 'files',
     fields: [
       int('photoRetentionDays', 'retention', 'retentionHint', 0, 3650),
       int('maxPhotosPerAssignment', 'maxPhotos', 'maxPhotosHint', 1, 30),
@@ -140,6 +143,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   },
   {
     key: 'login',
+    title: 'login',
     fields: [{ kind: 'text', key: 'loginHelpContact', label: 'loginHelp', hint: 'loginHelpHint', maxLength: 200 }],
   },
 ];

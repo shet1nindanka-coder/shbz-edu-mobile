@@ -1,7 +1,8 @@
 // Ported 1:1 from the site (lib/homework-plan.ts) — only the imports differ. Re-port instead of hand-editing;
-// anything the app changes on purpose is marked [MOBILE].
+// anything the app changes on purpose is marked [MOBILE]: the site's DEFAULT_TIME_ZONE is `SCHOOL_ZONE`.
 import { MAX_TEACHER_NOTE_LENGTH, MAX_TITLE_LENGTH, toFiniteInteger } from "@/domain/lesson-plan";
 import { isStorableDate } from "@/domain/storable";
+import { SCHOOL_ZONE, zonedDayNumber } from "@/domain/time-zone";
 
 /*
  * Факты и валидация ИИ-подбора домашнего задания. Парсеры и сбор кандидатов
@@ -28,15 +29,19 @@ export type HomeworkPlanParams = {
   topicIds: string[];
   /** Основная из явно заданных тем — topicIds[0]; null — темы не заданы. */
   topicId: string | null;
-  deadlineAt: Date; // дата следующего занятия
+  deadlineAt: Date; // срок сдачи
   teacherNote: string;
   sourceLessonId: string | null;
   dailyMinutes: number; // минут домашней работы в день, 15..240, дефолт 60
 };
 
-/** Целое число дней до дедлайна, минимум 1, максимум MAX_HOMEWORK_DAYS. */
+/**
+ * Календарных дней до срока, минимум 1, максимум MAX_HOMEWORK_DAYS. Считается как «через N дней» на карточке
+ * ДЗ (lib/homework-deadline.ts): раньше неполные сутки округлялись вверх, и ДЗ с 23 на 30 декабря получало
+ * объём на 8 дней вместо 7 (тестировщики, 23.12.2026).
+ */
 export function daysUntil(deadlineAt: Date, now: Date): number {
-  const days = Math.ceil((deadlineAt.getTime() - now.getTime()) / 86_400_000);
+  const days = zonedDayNumber(deadlineAt, SCHOOL_ZONE) - zonedDayNumber(now, SCHOOL_ZONE);
 
   return Math.min(MAX_HOMEWORK_DAYS, Math.max(MIN_HOMEWORK_DAYS, days));
 }

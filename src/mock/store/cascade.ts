@@ -43,13 +43,20 @@ export function deleteHomeworkCheck(store: MockStore, checkId: string): void {
  * Deletes a homework assignment with its numbers, attached photos and checks.
  * The mirrored `StudentTopicNumberStatus.deadlineAt` is NOT touched here: the caller recomputes it
  * (`ctx.homework.recomputeDeadlines`) — rows with `statusChangedAt` must survive.
- * A draft's `LessonParticipant.issuedAssignmentId` is a plain string and is left as is (stale stamp).
+ *
+ * The student's part of the draft it was issued from is a draft again: its stamp goes with the homework (98 R20). The site
+ * clears it only when a teacher cancels and tells the other cases when it reads; here every way a homework disappears
+ * (cancelled, its topic or student deleted) passes through this function, so a stamp never points at nothing.
+ * `updatedAt` stays — it is the moment the set was asked of the AI, not of this change.
  */
 export function deleteHomeworkAssignment(store: MockStore, assignmentId: string): void {
   for (const link of store.homeworkNumbers.by("assignmentId", assignmentId)) store.homeworkNumbers.delete(link.id);
   const photos = store.homeworkPhotos.by("assignmentId", assignmentId);
   for (const photo of photos) store.homeworkPhotos.delete(photo.id);
   for (const check of store.homeworkChecks.by("assignmentId", assignmentId)) deleteHomeworkCheck(store, check.id);
+  for (const participant of store.participants.filter((row) => row.issuedAssignmentId === assignmentId)) {
+    store.participants.update(participant.id, { issuedAssignmentId: null, issuedAt: null });
+  }
   store.homeworks.delete(assignmentId);
   for (const photo of photos) deleteFileIfUnreferenced(store, photo.fileId);
 }

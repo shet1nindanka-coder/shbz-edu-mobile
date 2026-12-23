@@ -11,7 +11,9 @@ import {
   homeworkLabelWithTopics,
   homeworkOrderByTopic,
   lessonAutoTitle,
-  lessonDisplayTitle
+  lessonDisplayTitle,
+  lessonNameNearTime,
+  lessonRowName
 } from "@/domain/auto-title";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { fixedOffsetZone } from "@/domain/time-zone";
@@ -105,4 +107,22 @@ test("черновик ДЗ: тема, когда подбор её нашёл",
   assert.equal(homeworkDraftAutoTitle("Логарифмы", ru.apiPlanner.homeworkPlans), "ДЗ · Логарифмы");
   assert.equal(homeworkDraftAutoTitle(null, ru.apiPlanner.homeworkPlans), "ДЗ");
   assert.equal(homeworkDraftAutoTitle("Fractions", en.apiPlanner.homeworkPlans), "Homework · Fractions");
+});
+
+test("рядом с датой автоназвание — только предмет, в списке учителя — имя ученика", () => {
+  const auto = { title: "Математика, суббота 18:00", autoTitle: true, subject: "MATH", startsAt: saturdayEvening };
+  const own = { ...auto, title: "Подготовка к контрольной", autoTitle: false };
+  const args = [ru.lessonTitle, "ru", MSK] as const;
+
+  // [MOBILE] The client form: the server has rendered both names (`LessonNaming`, 98 R13).
+  const naming = (lesson: typeof auto) => ({ autoTitle: lesson.autoTitle, nameNearTime: lessonNameNearTime(lesson, ...args) });
+
+  assert.equal(lessonNameNearTime(auto, ...args), "Математика");
+  assert.equal(lessonNameNearTime(own, ...args), "Подготовка к контрольной");
+
+  // Одному ученику — его имя вместо предмета; своё название учителя остаётся, а имя идёт под ним.
+  assert.deepEqual(lessonRowName(naming(auto), "Илья Смирнов"), { name: "Илья Смирнов", student: null });
+  assert.deepEqual(lessonRowName(naming(own), "Илья Смирнов"), { name: "Подготовка к контрольной", student: "Илья Смирнов" });
+  // Занятие с записью: имени нет — предмет.
+  assert.deepEqual(lessonRowName(naming(auto), null), { name: "Математика", student: null });
 });

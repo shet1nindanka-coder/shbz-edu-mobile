@@ -77,7 +77,7 @@ export function StudentSummary({ student }: StudentSummaryProps) {
 
       <View>
         <Text variant="kicker" color="textMuted" accessibilityRole="header" style={styles.caption}>
-          {dict.student.homeworks.kicker}
+          {m.shell.tabs.homeworks}
         </Text>
         {open ? (
           open.length > 0 ? (

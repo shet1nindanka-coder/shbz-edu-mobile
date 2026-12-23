@@ -79,6 +79,36 @@ export function lessonDisplayTitle(
 }
 
 /**
+ * То же название там, где день и время занятия стоят рядом: автоназвание «Математика, пятница 18:30» повторяло
+ * бы их, поэтому остаётся предмет — «Математика». Своё название учителя — как есть.
+ */
+export function lessonNameNearTime(
+  lesson: Parameters<typeof lessonDisplayTitle>[0],
+  texts: LessonTitleTexts,
+  locale: Locale,
+  zone: DisplayZone = DEVICE_ZONE
+): string {
+  return lessonDisplayTitle(lesson.autoTitle ? { ...lesson, startsAt: null } : lesson, texts, locale, zone);
+}
+
+/**
+ * Строка занятия в списке учителя: с кем оно — важнее предмета. У автоназванного занятия с одним учеником вместо
+ * «Математика» стоит его имя; своё название учителя остаётся, а имя (student) идёт под ним.
+ *
+ * [MOBILE] The client form (98 R13): the server renders both names (`LessonNaming`), the client never gets the subject.
+ */
+export function lessonRowName(
+  lesson: { autoTitle: boolean; nameNearTime: string },
+  studentName: string | null
+): { name: string; student: string | null } {
+  if (lesson.autoTitle && studentName) {
+    return { name: studentName, student: null };
+  }
+
+  return { name: lesson.nameNearTime, student: studentName };
+}
+
+/**
  * Подпись выданного ДЗ: своё название учителя, а без него — «ДЗ N · Тема» (N — порядок ДЗ
  * ученика внутри основной темы). Без темы — «ДЗ N».
  */

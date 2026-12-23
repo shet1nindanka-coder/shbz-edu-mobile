@@ -81,8 +81,8 @@ describe('#405 review: the streak chip of «За неделю» counts the cache
     const cached = app.queryClient.getQueryData<{ streak: { currentStreak: number } }>(streakKey)?.streak;
     expect(cached!.currentStreak).toBeGreaterThan(0);
     // «5 дней» on the chip, «5 дней подряд» for a screen reader.
-    expect(label(byTestId(app, 'streak-chip'))).toMatch(new RegExp(`^${cached!.currentStreak} д\\S+ подряд`));
-    expect(textIn(byTestId(app, 'streak-chip'))).toMatch(new RegExp(`^${cached!.currentStreak} д`));
+    expect(label(byTestId(app, 'streak-chip'))).toMatch(new RegExp(`^${cached!.currentStreak}\\sд\\S+ подряд`));
+    expect(textIn(byTestId(app, 'streak-chip'))).toMatch(new RegExp(`^${cached!.currentStreak}\\sд`));
     await app.open('/student/homeworks');
     await app.settle();
     const updatedAt = app.queryClient.getQueryState(streakKey)?.dataUpdatedAt;

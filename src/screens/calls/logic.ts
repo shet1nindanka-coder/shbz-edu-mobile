@@ -63,16 +63,11 @@ export function callMetaLine(student: ParentCallStudentOverview, t: CallsDict, l
   return callMetaParts(student, t, locale, zone).join(" · ");
 }
 
-/**
- * The site's word for a row's state (its status chip): «Просрочено» / «Пора позвонить» / «Созвонились недавно»,
- * or «Звонка ещё не было» while it is too early to call a student whose parents were never reached
- * (93-sync-teacher-students §2.12 item 2). The app draws a chip only for the first two; the word is in the
- * row's spoken name.
- */
-export function reminderStateLabel(reminder: Pick<ParentCallReminder, "state" | "hasReachedCall">, t: CallsDict): string {
+/** The site's word for a row's state: «Просрочено» / «Пора позвонить». The calm state has none (owner 23.12.2026, 98 O3). */
+export function reminderStateLabel(reminder: Pick<ParentCallReminder, "state">, t: CallsDict): string | null {
   if (reminder.state === "overdue") return t.overdue;
   if (reminder.state === "due") return t.due;
-  return reminder.hasReachedCall ? t.ok : t.okNoCalls;
+  return null;
 }
 
 /** The chip of a list row: `label` is its one word, `full` the site's label for a screen reader. */

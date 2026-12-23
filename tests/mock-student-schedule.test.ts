@@ -86,11 +86,18 @@ describe("studentStudy.getSchedule", () => {
     // `openForWork` is the 5-before / 20-after window, `status` the strict schedule.
     assert.deepEqual([byId.get("les_live")?.openForWork, byId.get("les_open_mine")?.openForWork], [true, false]);
 
+    // The name beside the day (98 R13): the subject for an auto-title, the teacher's own title as it is; the server renders
+    // it in the reader's language.
+    assert.deepEqual([byId.get("les_open_mine")?.autoTitle, byId.get("les_open_mine")?.nameNearTime], [true, "Математика"]);
+    assert.deepEqual([byId.get("les_live")?.autoTitle, byId.get("les_live")?.nameNearTime], [false, byId.get("les_live")?.title]);
+    mock.setLocale("en");
+    assert.equal((await mock.api.studentStudy.getSchedule()).lessons.find((lesson) => lesson.id === "les_open_mine")?.nameNearTime, "Maths");
+
     for (const lesson of response.lessons) {
       // Staff-only fields are neutral for a student (92 R9).
       assert.deepEqual([lesson.lead, lesson.canOpenBoard], [null, false]);
       assert.deepEqual(Object.keys(lesson).sort(), [
-        "boardPdfUntil", "canOpenBoard", "capacity", "durationMinutes", "enrolled", "hasTeacher", "id", "isOpen", "lead", "openForWork", "otherTeacherNames", "signup", "startsAt",
+        "autoTitle", "boardPdfUntil", "canOpenBoard", "capacity", "durationMinutes", "enrolled", "hasTeacher", "id", "isOpen", "lead", "nameNearTime", "openForWork", "otherTeacherNames", "signup", "startsAt",
         "status", "studentNames", "taken", "teacherNames", "title", "topicTitles",
       ]);
       // A student viewer: every leader is «other», no student names (93-sync-lessons §3.5 rule 10).

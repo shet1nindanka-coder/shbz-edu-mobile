@@ -4,9 +4,10 @@ import { useMemo, useState } from 'react';
 import { errorText, qk, useApi } from '@/api';
 import type { HomeworkPlanListItem } from '@/api/types';
 import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
+import { FOLDED_LIST_MAX } from '@/domain/folded-list';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
-import { PlannerSegments, ShellAppBar, screenTitle } from '@/screens/shell';
+import { SectionTitleSwitch, ShellAppBar } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
@@ -15,6 +16,12 @@ import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Scre
 import { DraftRow } from './drafts/draft-row';
 import { DraftSummary } from './drafts/draft-summary';
 import { sortDrafts } from './drafts/drafts-logic';
+
+/**
+ * SYNC-TODO(planner): portions of 30, the issued ones folded under «Выданные (N)», «Новое ДЗ» in the header, the rows of
+ * 98 §3.5 (97-sync-staff §2.8). Until then the list holds everything, as it did.
+ */
+const SHOW = { drafts: FOLDED_LIST_MAX, issued: FOLDED_LIST_MAX };
 
 /**
  * `planner.drafts` (docs/spec/05-teacher-lessons-plans.md §1.5): the second segment of the teacher's
@@ -33,13 +40,13 @@ export function PlannerDraftsScreen() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   // The "assigned" counters move while a board is open elsewhere, so the list is re-read on every visit.
-  const drafts = useQuery({ queryKey: qk('planner', 'listHomeworkPlans'), queryFn: () => api.planner.listHomeworkPlans(), refetchOnMount: 'always' });
+  const drafts = useQuery({ queryKey: qk('planner', 'listHomeworkPlans', SHOW), queryFn: () => api.planner.listHomeworkPlans(SHOW), refetchOnMount: 'always' });
   // A tab root stays mounted: `refetchOnMount` covers the first visit only, so a list that went stale
   // while another tab or a board was open is re-read on the way back (00 §2.3 "refetch on focus").
   useRefetchOnFocus([drafts]);
   const data = drafts.data;
   const stale = refreshFailureOf(drafts);
-  const plans = useMemo(() => (data ? sortDrafts(data) : []), [data]);
+  const plans = useMemo(() => (data ? sortDrafts([...data.drafts, ...data.issued]) : []), [data]);
 
   const { refreshing, refresh } = usePullRefresh([drafts]);
   // The deadline captions («до пятницы», «просрочено 2 дня») are counted from it.
@@ -57,7 +64,7 @@ export function PlannerDraftsScreen() {
   return (
     <Screen
       testID="planner-drafts-screen"
-      header={<ShellAppBar title={screenTitle('planner.drafts', m.shell.tabs)} aside={<PlannerSegments active="drafts" />} />}
+      header={<ShellAppBar titleNode={<SectionTitleSwitch active="planner.drafts" />} />}
       bottomInset={false}
       scroll={!theme.tablet}
       maxWidth="full"

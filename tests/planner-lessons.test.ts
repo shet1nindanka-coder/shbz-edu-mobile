@@ -33,6 +33,8 @@ const UTC = fixedOffsetZone(0);
 function lesson(patch: Partial<LessonListItem> & { id: string }): LessonListItem {
   return {
     title: patch.id,
+    autoTitle: false,
+    nameNearTime: patch.id,
     status: "PLANNED",
     durationMinutes: 60,
     createdAt: at(10, 9),

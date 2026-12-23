@@ -62,7 +62,6 @@ export const apiPlannerRu = {
     topicNotFound: "Одна из выбранных тем не найдена. Обновите страницу и выберите темы заново.",
     editInstructionRequired: "Напишите, что изменить в наборе.",
     editNeedsItems: "В наборе пока нет номеров — менять нечего. Подберите набор заново.",
-    editNotForDraft: "Черновик ДЗ по просьбе не правится: поправьте набор вручную или выдайте ДЗ и измените его с ИИ.",
     // {numbers} — номера через запятую.
     blockedNumbers: "Нельзя убрать номер, который ученик уже сдавал или по которому стоит итог: {numbers}.",
     // {max} — потолок каждой части набора (MAX_PLAN_ITEMS, решение владельца 18.12.2026).
@@ -86,7 +85,8 @@ export const apiPlannerRu = {
   },
   // POST /api/teacher/homework-plans и DELETE /api/teacher/homework-plans/[planId]
   homeworkPlans: {
-    topicAndDeadlineRequired: "Укажите дедлайн в будущем (дату следующего занятия).",
+    topicAndDeadlineRequired: "Укажите срок сдачи в будущем.",
+    pickNumbers: "Выберите номера для ДЗ.",
     // {max} — предел участников одного черновика.
     tooManyStudents: "Не больше {max} учеников за раз.",
     // Автоназвание черновика ДЗ (lib/auto-title.ts): тему проставляет подбор. Выданное ДЗ из
@@ -98,8 +98,8 @@ export const apiPlannerRu = {
   },
   // POST /api/teacher/homework-plans/[planId]/issue
   homeworkPlanIssue: {
-    missingTopicOrDeadline: "У черновика нет дедлайна.",
-    deadlinePassed: "Дедлайн уже прошёл — создайте новый черновик с актуальной датой.",
+    missingTopicOrDeadline: "У черновика нет срока.",
+    deadlinePassed: "Срок уже прошёл — выберите новый и выдайте ДЗ ещё раз.",
     // message в списке failed — показывается учителю рядом с именем ученика.
     emptySet: "Набор пуст — добавьте номера.",
     internalError: "Внутренняя ошибка — подробности в логах сервера."
@@ -121,10 +121,10 @@ export const apiPlannerRu = {
     deadlineColumn: "Колонка deadlineAt",
     // {numbers} — один номер.
     solvedConflictOne:
-      "Номер {numbers} ученик уже решил — повторно его не выдаём. Уберите его из набора или сбросьте статус на карточке ученика.",
+      "Номер {numbers} уже засчитан ученику (решён или решён с ошибками) — повторно его не выдаём. Уберите его из набора или сбросьте статус на карточке ученика.",
     // {numbers} — несколько номеров через запятую.
     solvedConflictMany:
-      "Номера {numbers} ученик уже решил — повторно их не выдаём. Уберите их из набора или сбросьте статус на карточке ученика.",
+      "Номера {numbers} уже засчитаны ученику (решены или решены с ошибками) — повторно их не выдаём. Уберите их из набора или сбросьте статус на карточке ученика.",
     alreadyIssued: "Это ДЗ ученику уже выдано.",
     deadlinePassed: "Срок уже прошёл — выберите дату и время позже текущего момента."
   },
@@ -192,7 +192,6 @@ export const apiPlannerEn: typeof apiPlannerRu = {
     topicNotFound: "One of the selected topics was not found. Refresh the page and pick the topics again.",
     editInstructionRequired: "Write what to change in the set.",
     editNeedsItems: "The set has no problems yet, so there is nothing to change. Pick the set again.",
-    editNotForDraft: "A homework draft can't be changed on request: edit the set by hand, or assign the homework and change it with AI.",
     blockedNumbers: "A problem the student has already submitted or that has a result can't be removed: {numbers}.",
     tooManyMain: "The main part of a set can have no more than {max} problems. Remove the extra ones.",
     tooManyExtra: "The extra part of a set can have no more than {max} problems. Remove the extra ones.",
@@ -210,7 +209,8 @@ export const apiPlannerEn: typeof apiPlannerRu = {
     saveFailed: "Could not save the attendance mark."
   },
   homeworkPlans: {
-    topicAndDeadlineRequired: "Specify a deadline in the future (the date of the next lesson).",
+    topicAndDeadlineRequired: "Set a deadline in the future.",
+    pickNumbers: "Choose problems for the homework.",
     tooManyStudents: "No more than {max} students at a time.",
     draftAutoTitle: "Homework · {topic}",
     draftAutoTitleNoTopic: "Homework",
@@ -219,7 +219,7 @@ export const apiPlannerEn: typeof apiPlannerRu = {
   },
   homeworkPlanIssue: {
     missingTopicOrDeadline: "The draft has no deadline.",
-    deadlinePassed: "The deadline has already passed — create a new draft with a current date.",
+    deadlinePassed: "The deadline has already passed — pick a new one and assign the homework again.",
     emptySet: "The set is empty — add problems.",
     internalError: "Internal error — see the server logs for details."
   },
@@ -235,9 +235,9 @@ export const apiPlannerEn: typeof apiPlannerRu = {
     homeworkTable: "The homework table",
     deadlineColumn: "The deadlineAt column",
     solvedConflictOne:
-      "The student has already solved problem {numbers} — it won't be assigned again. Remove it from the set or reset its status on the student's card.",
+      "Problem {numbers} already counts as done for the student (solved, or solved with mistakes) — it won't be assigned again. Remove it from the set or reset its status on the student's card.",
     solvedConflictMany:
-      "The student has already solved problems {numbers} — they won't be assigned again. Remove them from the set or reset their status on the student's card.",
+      "Problems {numbers} already count as done for the student (solved, or solved with mistakes) — they won't be assigned again. Remove them from the set or reset their status on the student's card.",
     alreadyIssued: "This homework has already been assigned to the student.",
     deadlinePassed: "The deadline has already passed — pick a date and time later than now."
   },

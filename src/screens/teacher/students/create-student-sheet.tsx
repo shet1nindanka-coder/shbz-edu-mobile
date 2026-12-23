@@ -154,12 +154,12 @@ export function CreateStudentSheet({ visible, onClose, onCreated, onClosed }: Cr
       onClose={close}
       onClosed={onClosed}
       closeLabel={m.common.actions.close}
-      title={dict.students.list.addStudent}
+      title={dict.students.list.newStudent}
       dismissible={!create.isPending}
       testID="create-student-sheet"
       footer={
         <Button
-          // The sheet's title already says «Добавить ученика»: the button is the verb.
+          // The sheet's title already says «Новый ученик»: the button is the verb.
           label={create.isPending ? t.creating : dict.planner.common.add}
           accessibilityLabel={create.isPending ? t.creating : t.submit}
           leftIcon="userPlus"

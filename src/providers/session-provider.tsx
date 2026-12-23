@@ -8,6 +8,7 @@ import { clearViewerHandoff } from '@/navigation/viewer-handoff';
 import { clearFileCache } from '@/services/files';
 import { subscribeOnline } from '@/services/network';
 import { clearOneShotNotices } from '@/services/notices';
+import { clearNumberDrafts } from '@/services/number-drafts';
 import { localNotifications, registerRemotePush, unregisterRemotePush } from '@/services/notifications';
 import { applyPrefsOwner } from '@/services/preferences';
 import { removePersistedQueries } from '@/services/query';
@@ -105,6 +106,7 @@ async function clearSessionData(options: { keepPendingWrites: boolean }): Promis
   getQueryClient().clear();
   clearViewerHandoff();
   clearOneShotNotices();
+  clearNumberDrafts();
   try {
     clearFileCache();
   } catch {

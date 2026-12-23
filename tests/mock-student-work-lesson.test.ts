@@ -111,6 +111,8 @@ describe("studentWork.getLiveLesson", () => {
     assert.deepEqual(response.upcoming, {
       lessonId: "les_tomorrow_group",
       title: "Открытое занятие · Системы уравнений",
+      autoTitle: false,
+      nameNearTime: "Открытое занятие · Системы уравнений",
       startsAt: mock.store.lessons.get("les_tomorrow_group")?.startsAt,
       durationMinutes: 60,
       // `lessonLeaderNames` and `lessonTopicTitles` (the lesson's topic, then the topics of the own set).
@@ -121,7 +123,7 @@ describe("studentWork.getLiveLesson", () => {
 
     const active = response.active;
     assert.ok(active);
-    assert.deepEqual(Object.keys(active).sort(), ["call", "closesAt", "durationMinutes", "endsAt", "items", "joinedAt", "lessonId", "startsAt", "teacherNames", "title"]);
+    assert.deepEqual(Object.keys(active).sort(), ["autoTitle", "call", "closesAt", "durationMinutes", "endsAt", "items", "joinedAt", "lessonId", "nameNearTime", "startsAt", "teacherNames", "title"]);
     assert.deepEqual(
       [active.lessonId, active.title, active.startsAt, active.durationMinutes, active.endsAt, active.closesAt, active.joinedAt],
       // Submissions stay open 20 minutes after the scheduled end.
@@ -215,7 +217,7 @@ describe("studentWork.getLiveLesson", () => {
     const ilya = await signedIn("ilya@example.com");
     const planned = await ilya.api.studentWork.getLiveLesson();
     assert.equal(planned.active, null);
-    assert.deepEqual(Object.keys(planned.upcoming ?? {}).sort(), ["durationMinutes", "lessonId", "startsAt", "teacherNames", "title", "topicTitles"]);
+    assert.deepEqual(Object.keys(planned.upcoming ?? {}).sort(), ["autoTitle", "durationMinutes", "lessonId", "nameNearTime", "startsAt", "teacherNames", "title", "topicTitles"]);
     assert.deepEqual([planned.upcoming?.lessonId, planned.upcoming?.startsAt], ["les_ilya_tomorrow", ilya.store.lessons.get("les_ilya_tomorrow")?.startsAt]);
     // An upcoming lesson always starts after `serverNow`.
     assert.ok(Date.parse(planned.upcoming!.startsAt) > Date.parse(planned.serverNow));
@@ -228,6 +230,8 @@ describe("studentWork.getLiveLesson", () => {
     assert.deepEqual(before.upcoming, {
       lessonId: SOON,
       title: "Индивидуальное · Системы уравнений",
+      autoTitle: false,
+      nameNearTime: "Индивидуальное · Системы уравнений",
       startsAt: iso(SOON_START),
       durationMinutes: 30,
       teacherNames: ["Анна Петрова"],

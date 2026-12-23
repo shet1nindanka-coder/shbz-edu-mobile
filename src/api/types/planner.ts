@@ -1,11 +1,11 @@
 /**
  * Planner: lessons, live board, homework drafts, open lessons and the schedule (owner spec 05).
  * Source: docs/spec/00-unified-contract.md §1.4.6 as changed by 91-sync-lessons.md §3.1, 92-sync-contract.md,
- * 93-sync-lessons.md §3.1, 94 §2.2, 95-sync-lessons.md §3.1 and 96 §2.2 (+ `ComposeBoardTopic`, declared once here and
- * used by 04).
+ * 93-sync-lessons.md §3.1, 94 §2.2, 95-sync-lessons.md §3.1, 96 §2.2 and 98 §4 (+ `ComposeBoardTopic`, declared once here
+ * and used by 04).
  * Every lesson `title` below is the display title, rendered by the server in the session locale and the device
- * zone (94 R1); no DTO carries `autoTitle` / `subject`. The schedule row `ScheduleLessonDto` lives in
- * `student-study.ts` (one shape for both roles, 92 R9).
+ * zone (94 R1); no DTO carries `subject`. A lesson a list or a board shows carries `LessonNaming` (98 R13). The schedule
+ * row `ScheduleLessonDto` lives in `student-study.ts` (one shape for both roles, 92 R9).
  *
  * A homework draft is addressed as `{planId}`, never `{lessonId}`. Stored `planParams` and the number bank
  * never travel inside a board payload (the bank is `GET /teacher/number-bank`).
@@ -23,6 +23,7 @@ import type {
   SolutionCheckStatus,
   SolutionVerdict,
 } from "./primitives";
+import type { LessonNaming } from "./shared";
 import type { ScheduleLessonDto } from "./student-study";
 
 // ───────────────────────────── lessons: list and creation ─────────────────────────────
@@ -44,10 +45,8 @@ export type LessonManageAccess = {
 };
 
 /** `GET /teacher/lessons`: TEACHER — lessons he leads or co-leads; DEVELOPER — all, including leaderless ones. */
-export type LessonListItem = {
+export type LessonListItem = LessonNaming & {
   id: string;
-  /** Display title (94 R1). */
-  title: string;
   status: DerivedLessonStatus;
   durationMinutes: number;
   createdAt: IsoDateTime;
@@ -130,8 +129,6 @@ export type ComposeBoardTopic = {
 
 /** `GET /teacher/lessons/new-form?studentId=` — the only mode (individual lesson; no topic picker for the AI). */
 export type LessonNewFormModel = {
-  /** The student's name. */
-  kicker: string;
   member: LessonFormMember;
   /** Runtime switch: AI planner enabled and configured. */
   aiAvailable: boolean;
@@ -244,11 +241,9 @@ export type LessonLeaderControl = {
 };
 
 /** `GET /teacher/lessons/{lessonId}`. No `bank`, no `planParams`. */
-export type LessonBoardModel = {
+export type LessonBoardModel = LessonNaming & {
   serverNow: IsoDateTime;
   id: string;
-  /** Display title (94 R1). */
-  title: string;
   kind: "LESSON";
   status: DerivedLessonStatus;
   startsAt: IsoDateTime | null;
@@ -314,7 +309,7 @@ export type SaveSetRequest = { homeworkNumberIds: string[]; extraHomeworkNumberI
 export type SaveSetResponse = { ok: true; items: LessonBoardItem[] };
 
 /**
- * Body of `regenerate` (lessons; drafts ignore `addCount` and reject `edit`). Absent = repeat with the stored
+ * Body of `regenerate` (lessons and drafts; a draft ignores `addCount`). Absent = repeat with the stored
  * params. `{ teacherNote }` = full pick / replace, `+ addCount` = append, `edit: true` = edit by request.
  */
 export type ParticipantPlanRequest = { teacherNote: string; addCount?: number } | { teacherNote: string; edit: true };
@@ -417,18 +412,41 @@ export type HomeworkPlanListItem = {
   participantsCount: number;
   readyCount: number;
   failedCount: number;
+  /** Students who have the homework of this draft now; a cancelled homework is a draft again (98 R20). */
   issuedCount: number;
+  /** Students whose set the AI is still selecting. */
+  pendingCount: number;
+  /** The only student and the size of his set; null for several (their sets differ). */
+  soloStudentName: string | null;
+  soloItemsCount: number | null;
 };
 
-/** `GET /teacher/homework-plans/new-form?lessonId=[&studentId=]|?studentId=`. No topic, no title field. */
+/** Portions of «Черновики ДЗ» (`homeworkPlanList`): each 30…300. `issued` absent or 0 = folded: those rows are not read. */
+export type HomeworkPlanListQuery = { drafts?: number; issued?: number };
+
+/** `GET /teacher/homework-plans?drafts=&issued=`. A draft is issued when it has students and all of them have the homework. */
+export type HomeworkPlanList = {
+  serverNow: IsoDateTime;
+  drafts: HomeworkPlanListItem[];
+  issued: HomeworkPlanListItem[];
+  draftsTotal: number;
+  issuedTotal: number;
+};
+
+/** `GET /teacher/homework-plans/new-form?lessonId=[&studentId=]|?studentId=`. No title field. */
 export type HomeworkPlanNewModel = {
-  /** With a source lesson: its display title (94 R1). */
-  kicker: string;
-  members: { id: string; name: string }[];
+  /** «По итогам занятия «…»» with a source lesson (its display title, 94 R1), else null. */
+  kicker: string | null;
+  /** `login`: only when another student of the platform has the same full name; null otherwise. */
+  members: { id: string; name: string; login: string | null }[];
   sourceLessonId: string | null;
+  /** The number picker of a set made by hand: with the marks of the only member, without marks for several. */
+  topics: ComposeBoardTopic[];
+  /** Runtime switch: AI planner enabled and configured. */
+  aiAvailable: boolean;
 };
 
-/** `POST /teacher/homework-plans`. Topics come from `teacherNote` (or the source lesson). */
+/** `POST /teacher/homework-plans`. Without `numberIds` the AI selects: topics come from `teacherNote` (or the source lesson). */
 export type CreateHomeworkPlanInput = {
   deadlineAt: IsoDateTime;
   /** ≤ 500 chars */
@@ -438,31 +456,42 @@ export type CreateHomeworkPlanInput = {
   sourceLessonId?: string;
   /** 1..30 */
   studentIds: string[];
+  /** Present = a set picked by hand, the same for every student: 1…40 `homeworkNumberId`s; no AI, no budget (98 §4.1). */
+  numberIds?: string[];
   /** Legacy (the app never sends them): own title ≤ 200, main topic, explicit topics ≤ 6. */
   title?: string;
   topicId?: string;
   topicIds?: string[];
 };
 
-export type CreateHomeworkPlanResponse = { planId: string; plan: Exclude<CreatePlanOutcome, "skipped"> };
+/** `plan: "skipped"` — the set was picked by hand. */
+export type CreateHomeworkPlanResponse = { planId: string; plan: CreatePlanOutcome };
 
-export type HomeworkPlanItem = Pick<
-  LessonBoardItem,
-  "id" | "homeworkNumberId" | "number" | "conditionLatex" | "reason" | "minutes" | "comment" | "studentStatus"
->;
+export type HomeworkPlanItem = Pick<LessonBoardItem, "id" | "homeworkNumberId" | "number" | "conditionLatex" | "reason" | "studentStatus">;
 
 export type HomeworkPlanParticipant = {
   id: string;
   studentId: string;
   studentName: string;
+  /** Only when another student of the platform has the same full name; null otherwise. */
+  studentLogin: string | null;
   planSummary: string | null;
   planGeneratedAt: IsoDateTime | null;
   planError: PlanErrorRaw;
-  /** Set once the participant's set was issued as a homework (the assignment may since have been cancelled). */
+  /** Anchor of the 15-minute stale timer (`participant.updatedAt`). */
+  planRequestedAt: IsoDateTime;
+  /** The set was edited by hand after the AI summarised it (`editedAfterPlan`). */
+  editedAfterPlan: boolean;
+  /** The homework issued from this set; null — not issued, or that homework was cancelled (98 R20). */
   issuedAssignmentId: string | null;
   issuedAt: IsoDateTime | null;
   createdAt: IsoDateTime;
+  /** Sorted by number (`compareHomeworkNumbers`), as the student will see them. */
   items: HomeworkPlanItem[];
+  /** homeworkNumberId → every mark of the student, for the number picker. */
+  statuses: Record<string, HomeworkNumberStatus>;
+  /** homeworkNumberId → nearest active homework deadline of this student. */
+  inHomeworkUntil: Record<string, IsoDateTime>;
 };
 
 /** `GET /teacher/homework-plans/{planId}`. */
@@ -472,15 +501,18 @@ export type HomeworkPlanBoardModel = {
   title: string;
   /** Main topic; null before the first generation. */
   topicId: string | null;
-  /** All topic titles of the set joined with ", " (may be ""). Manual additions use the whole bank (`getNumberBank`). */
-  topicTitle: string;
+  /** The topics of the draft's numbers, the main one first: they stand first in the picker. */
+  topicIds: string[];
   deadlineAt: IsoDateTime | null;
-  daysUntilDeadline: number | null;
   /** `title` = the source lesson's display title (94 R1). */
   sourceLesson: { id: string; title: string } | null;
   aiAvailable: boolean;
   participants: HomeworkPlanParticipant[];
 };
+
+/** `PATCH /teacher/homework-plans/{planId}` body and answer: the deadline of a draft (98 §4.1). */
+export type SetHomeworkPlanDeadlineRequest = { deadlineAt: IsoDateTime };
+export type SetHomeworkPlanDeadlineResponse = { deadlineAt: IsoDateTime };
 
 /** `GET /teacher/homework-plans/{planId}/status` (poll 2000 ms). */
 export type HomeworkPlanStatus = {

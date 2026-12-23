@@ -51,9 +51,11 @@ export function BudgetsBlock({ budgets }: { budgets: readonly BudgetRow[] }) {
               </Text>
             </View>
             <ProgressBar value={budget.percent} />
-            <Text variant="small" color="textMuted">
-              {meta.hint}
-            </Text>
+            {meta.hint ? (
+              <Text variant="small" color="textMuted">
+                {meta.hint}
+              </Text>
+            ) : null}
           </View>
         );
       })}

@@ -671,6 +671,8 @@ function addOpenLessons(b: FixtureBuilder): void {
   open({ id: "les_open_mine", teacherId: USER.anna, startsAt: b.at(1, 18), capacity: 10, studentIds: [USER.ilya] });
   // Nobody leads it yet (created by the developer): «Ведущий пока не назначен», lead state `claim`; unlimited seats.
   open({ id: "les_open_free", teacherId: null, startsAt: b.at(4, 17), capacity: null, studentIds: [USER.artem, USER.egor] });
+  // Ahead and nobody has signed up yet: «пока никто не записался» (98 §3.5).
+  open({ id: "les_open_nobody", teacherId: USER.anna, startsAt: b.at(6, 17), capacity: 8, studentIds: [] });
   // Past, Илья took part (results kept off the statuses): `locked` in the calendar.
   open({ id: "les_open_past", teacherId: USER.anna, startsAt: b.at(-3, 18), capacity: 10, studentIds: [USER.ilya, USER.polina], results: true });
   // Past, Илья was not there: `closed`.

@@ -292,13 +292,14 @@ export function addHomeworks(b: FixtureBuilder): void {
     ],
   });
   {
-    // Created by issuing the draft `hp_full`: carries the draft's title and deadline.
+    // Created by issuing the draft `hp_full`: its deadline; the draft's title is automatic, so the homework has none and is
+    // «ДЗ N · Тема» when shown (97-sync-staff §3.5 rule 7).
     const deadlineAt = b.at(2, 20);
     b.homework({
       id: "hw_maria_done3",
       studentId: USER.maria,
       topicId: TOPIC.quadratic,
-      title: b.draftAutoTitle(TOPIC.quadratic),
+      title: null,
       numbers: ["204", "207", "211", "215"],
       deadlineAt,
       createdAt: b.at(-8, 12),

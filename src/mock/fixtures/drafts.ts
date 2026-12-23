@@ -1,6 +1,7 @@
 /**
  * Homework drafts (`Lesson.kind = HOMEWORK`) — docs/spec/09-data-i18n-math.md §2.9 as extended by
- * 90-addendum-6 §6.2 and §6.4: nine drafts of Анна covering generation, issue and every stored plan error.
+ * 90-addendum-6 §6.2 and §6.4: nine drafts of Анна covering generation, issue and every stored plan error; two more of
+ * the sync of 23.12.2026 (97-sync-staff §3.7): the draft of one student and the one picked by hand.
  */
 import type { HomeworkPlanParams, IsoDateTime } from "@/api/types";
 import { MINUTE_MS } from "@/domain/moscow-time";
@@ -75,8 +76,8 @@ export function addDrafts(b: FixtureBuilder): void {
     });
   }
 
-  // ── hp_issued — created from the lesson les_g4. Артём: issued (the assignment exists). Полина: stale stamp
-  //    (the id of an assignment that no longer exists — issued, then cancelled).
+  // ── hp_issued — created from the lesson les_g4. Артём: issued (the assignment exists). Полина: her homework was cancelled,
+  //    so her part is a draft again (98 R20) → «Черновик · выдано 1 из 2», «Выдать всем (1)».
   {
     const deadlineAt = b.at(3, 20);
     const createdAt = b.at(-3, 12);
@@ -91,7 +92,7 @@ export function addDrafts(b: FixtureBuilder): void {
       createdAt,
       participants: [
         { studentId: USER.artem, speed: 8, planGeneratedAt: b.plusMinutes(createdAt, 0.1), planSummary: "Повторяем то, что не получилось на занятии.", issuedAssignmentId: "hw_artem_issued", issuedAt: b.at(-3, 12, 5), items: items(["220", "226"]) },
-        { studentId: USER.polina, speed: 5, planGeneratedAt: b.plusMinutes(createdAt, 0.11), planSummary: "Повторяем то, что не получилось на занятии.", issuedAssignmentId: "hw_polina_cancelled", issuedAt: b.at(-3, 12, 6), items: items(["223", "226"]) },
+        { studentId: USER.polina, speed: 5, planGeneratedAt: b.plusMinutes(createdAt, 0.11), planSummary: "Повторяем то, что не получилось на занятии.", items: items(["223", "226"]) },
       ],
     });
   }
@@ -207,6 +208,45 @@ export function addDrafts(b: FixtureBuilder): void {
         // Display fixture: the row keeps the code although the student exists (on the site only a race leaves it behind).
         { studentId: USER.polina, speed: 5, planGeneratedAt: null, planError: "plan-error:studentMissing", items: [] },
       ],
+    });
+  }
+
+  // ── hp_solo — a draft of one student, edited by hand after the pick. 010206 is counted already (GREEN): its red chip, and
+  //    the issue is refused by `solvedConflict`; 010208 is in the active hw_ilya_failed («уже в ДЗ до …»).
+  {
+    const deadlineAt = b.at(2, 20);
+    const createdAt = b.at(-1, 18);
+    b.lesson({
+      id: "hp_solo",
+      kind: "HOMEWORK",
+      title: b.draftAutoTitle(TOPIC.log),
+      autoTitle: true,
+      teacherId: USER.anna,
+      topicId: TOPIC.log,
+      deadlineAt,
+      planParams: { ...params("", TOPIC.log, deadlineAt), manualEdits: { lp_hp_solo_ilya: b.plusMinutes(createdAt, 12) } },
+      createdAt,
+      participants: [
+        { studentId: USER.ilya, speed: 6, planGeneratedAt: b.plusMinutes(createdAt, 0.1), planSummary: "Область определения и уравнения, которые сводятся к одному основанию.", items: items(["010206", "010208", "010213", "010214"]) },
+      ],
+    });
+  }
+
+  // ── hp_manual — picked by hand: no AI, so no summary; ready at once.
+  {
+    const deadlineAt = b.at(5, 20);
+    const createdAt = b.at(-1, 19);
+    b.lesson({
+      id: "hp_manual",
+      kind: "HOMEWORK",
+      title: b.draftAutoTitle(TOPIC.word),
+      autoTitle: true,
+      teacherId: USER.anna,
+      topicId: TOPIC.word,
+      deadlineAt,
+      planParams: params("", null, deadlineAt),
+      createdAt,
+      participants: [{ studentId: USER.maria, speed: 5, planGeneratedAt: createdAt, items: items(["513", "514", "515", "517"]) }],
     });
   }
 }

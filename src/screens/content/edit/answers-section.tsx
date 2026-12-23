@@ -105,7 +105,7 @@ export function AnswersSection({ numbers, page, highlightedId, onHighlightLayout
         <>
           {/* «Показаны номера 1-10 из 24» is spoken; the eye gets the pager — «1/3» — and only when there is more than a page. */}
           {pageCount > 1 ? (
-            <View accessibilityLabel={`${a.navTitle}. ${format(a.shownRange, { start: range.start, end: range.end, total })}`}>{pager('top')}</View>
+            <View accessibilityLabel={format(a.shownRange, { start: range.start, end: range.end, total })}>{pager('top')}</View>
           ) : null}
 
           <View onLayout={highlightedId ? (event) => reportHighlight('list', event.nativeEvent.layout.y) : undefined}>
@@ -113,8 +113,9 @@ export function AnswersSection({ numbers, page, highlightedId, onHighlightLayout
               const hasCondition = hasLatex(entry.conditionLatex);
               const hasAnswer = hasLatex(entry.answerLatex);
               const fill = numberFillStatus(entry.conditionLatex, entry.answerLatex);
-              // Words only where something is missing; a half-filled number names what it lacks.
-              const missing = fill === 'full' ? undefined : fill === 'partial' ? (hasCondition ? a.noAnswer : a.noCondition) : a.status.empty;
+              // Words only where something is missing.
+              // SYNC-TODO(developer): «Условие не сохранено» of `useNumberDrafts` (98 R11, R31; 97-sync-developer §2.7).
+              const missing = fill === 'full' ? undefined : [hasCondition ? null : a.noCondition, hasAnswer ? null : a.noAnswer].filter(Boolean).join(' · ');
               const row = (
                 <ListRow
                   key={entry.id}
@@ -131,9 +132,7 @@ export function AnswersSection({ numbers, page, highlightedId, onHighlightLayout
                   divider={index < visible.length - 1}
                   style={entry.id === highlightedId ? styles.highlighted : undefined}
                   onPress={() => onOpenNumber(entry)}
-                  accessibilityLabel={`${a.cardKicker}: ${format(m.content.edit.openNumber, { number: entry.number })}. ${
-                    hasCondition ? a.hasCondition : a.noCondition
-                  }. ${hasAnswer ? a.hasAnswer : a.noAnswer}`}
+                  accessibilityLabel={[format(m.content.edit.openNumber, { number: entry.number }), missing].filter(Boolean).join('. ')}
                   testID={`answers-number-${entry.number}`}
                 />
               );

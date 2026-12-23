@@ -5,11 +5,9 @@ export const studentRu = {
   // Короткие названия дней недели, Пн…Вс — для графика недели и календаря.
   weekdaysShort: ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"],
   deadlines: {
-    kicker: "Расписание",
-    title: "Занятия и дедлайны"
+    title: "Расписание"
   },
   homeworks: {
-    kicker: "Домашние задания",
     title: "Мои ДЗ",
     migrationNotice: "Раздел ДЗ появится после обновления базы данных до актуальной версии.",
     // По старой ссылке на отменённое ДЗ (QA 10.12.2026).
@@ -37,13 +35,14 @@ export const studentRu = {
     statusHint: "Отметки ставит автопроверка по фото, учитель может их поправить."
   },
   info: {
-    kicker: "Общая инфа",
-    title: "Баллы и разбалловка",
-    // Расшифровка экзаменов — только в en: в ru «ЕГЭ» и «ОГЭ» понятны и так.
-    examsExplained: ""
+    ege: "ЕГЭ",
+    oge: "ОГЭ",
+    // Только профильный уровень (решение владельца 09.12.2026). Расшифровка экзаменов — лишь в en.
+    egeMeta: "Профильный уровень",
+    // На русском расшифровка не нужна: строки под заголовком нет.
+    ogeMeta: ""
   },
   lesson: {
-    kicker: "Классная работа",
     title: "Занятие",
     noLessonTitle: "Сейчас занятия нет",
     // {date} — «сб, 12 декабря, 11:00» (QA 09.12.2026).
@@ -70,30 +69,20 @@ export const studentRu = {
     title: "Номер {number}"
   },
   theory: {
-    kicker: "Теория",
-    title: "Теория по темам",
+    title: "Теория",
     emptyTitle: "Файлов теории пока нет.",
     emptyHint: "Как только учитель прикрепит теорию к темам, она появится здесь."
   },
   deadlineList: {
-    doneBadge: "Выполнено",
     overdueBadge: "Просрочено",
     emptyDefault: "На эту дату дедлайнов нет.",
-    progressDone: "ДЗ выполнено полностью",
-    // «Выполнено» включает номера «с ошибками» — их число называется рядом (QA 10.12.2026).
-    progressDoneWithMistakes: "ДЗ выполнено, с ошибками: {n}",
     withMistakes: "с ошибками: {n}",
-    progressNotStarted: "ДЗ ещё не начато",
-    progress: "Прогресс ДЗ: {percent}%",
-    metaDue: "ДЗ до {date}",
+    metaDue: "до {date}",
     metaSolved: "Выполнено {solved} из {total}",
     open: "Открыть ДЗ"
   },
   upcoming: {
     title: "Ближайшие ДЗ",
-    // Впереди сдавать нечего — в списке одни просроченные.
-    overdueTitle: "Просроченные ДЗ",
-    whatsNext: "Что дальше",
     empty: "Пока нет назначенных ДЗ.",
     // Под списком, когда на главную поместились не все: сколько просрочено всего и ссылка на «Мои ДЗ».
     overdueCount: "Просрочено: {n}",
@@ -108,31 +97,28 @@ export const studentRu = {
     forms: ["остался {n} день", "осталось {n} дня", "осталось {n} дней"]
   },
   examInfo: {
-    // Вкладка — только профильный уровень (решение владельца 09.12.2026).
-    ege: "ЕГЭ, профиль",
-    oge: "ОГЭ",
-    tablistAria: "Экзамен",
-    scaleTitle: "Первичные → тестовые",
+    // Названия таблиц — первой строкой внутри плашек.
+    scaleTitle: "Первичный балл → тестовый",
     // Подпись к клетке, выделенной рамкой.
     threshold: "Рамкой выделен порог: {primary} первичных — {secondary} тестовых. Меньше — экзамен не сдан.",
-    tasksTitle: "Сколько даёт каждое задание",
-    gradesTitle: "Оценка по первичным",
+    tasksTitle: "Первичные баллы за каждое задание",
+    gradesTitle: "Оценка по первичным баллам",
     grade: "Оценка {grade}",
     pointsForms: ["балл", "балла", "баллов"],
     egeTasks: [
-      "№ 1–12 — по 1 первичному баллу",
-      "№ 13, 15, 16 — по 2 первичных балла",
-      "№ 14 и 17 — по 3 первичных балла",
-      "№ 18 и 19 — по 4 первичных балла"
+      "№ 1–12",
+      "№ 13, 15, 16",
+      "№ 14 и 17",
+      "№ 18 и 19"
     ],
     ogeTasks: [
-      "№ 1–19 (часть 1) — по 1 первичному баллу",
-      "№ 20–25 (часть 2, развёрнутый ответ) — по 2 первичных балла"
+      "№ 1–19 (часть 1)",
+      "№ 20–25 (часть 2, развёрнутый ответ)"
     ],
     ogeGrade3Note: "из них не меньше 2 баллов за геометрию (№ 15–19, 23–25)"
   },
   submissions: {
-    deadlineUntil: "ДЗ до {date}",
+    deadlineUntil: "до {date}",
     solvedOf: "Выполнено {solved} из {total}",
     withMistakes: " · с ошибками: {n}",
     photos: " · Фото: {count}",
@@ -157,6 +143,8 @@ export const studentRu = {
     saving: "Сохраняем…",
     saved: "Сохранено",
     notePlaceholder: "Заметка — её увидит учитель: что не понял, что спросить…",
+    // Под полем, когда в нём уже есть текст и подсказки внутри не видно.
+    noteOwner: "Заметка, её видит учитель",
     noteAria: "Заметка к номеру {number}"
   },
   notifications: {
@@ -332,26 +320,30 @@ export const studentRu = {
     stagedCount: "{n} из {max} фото — проверь и сдай",
     upTo: "До {max} фото · снимок, фото или PDF · JPG, PNG, HEIC, WEBP",
     summary:
-      "Закрыто {closed} из {total} в основной части. Сдавай решение фото — проверка подскажет результат, спорные номера посмотрит учитель.",
-    // Основная часть закрыта целиком: призыв сдавать фото уже не к чему (QA 10.12.2026).
-    summaryDone: "Основная часть закрыта: {closed} из {total}.",
+      "Закрыто {closed} из {total}. Сдавай решение фото — проверка подскажет результат, спорные номера посмотрит учитель.",
+    // Основные номера закрыты все: призыв сдавать фото уже не к чему (QA 10.12.2026).
+    summaryDone: "Все номера закрыты: {closed} из {total}.",
+    // Дополнительные ещё есть.
+    summaryDoneMain: "Основные номера закрыты: {closed} из {total}.",
     pollBroken: "Не получается узнать статус проверки — соединение с сервером прерывается. Обнови страницу через минуту.",
     mainPart: "Основная часть",
     noItems: "Учитель ещё не собрал набор — задания появятся здесь сами, обновлять страницу не нужно.",
     extraPart: "Дополнительная часть",
-    extraLocked: "Откроется, когда будет закрыта основная часть",
+    // Плашка у номера: заголовка «Дополнительная часть» над карточками нет.
+    extraChip: "дополнительный",
+    extraLocked: "Дополнительные номера откроются, когда закроешь основные",
     extraLockedHint: "Ещё {count} — и дополнительные задачи станут доступны.",
     problemForms: ["{n} номер", "{n} номера", "{n} номеров"]
   },
   weekly: {
     title: "Огонёк и ритм",
-    flame: "Огонёк",
-    daysShort: "{n} дн.",
-    dayForms: ["{n} день", "{n} дня", "{n} дней"],
-    solvedForms: ["{n} номер", "{n} номера", "{n} номеров"],
-    noSolvedToday: "Без закрытых номеров",
-    // Цель — следующий порог цвета огонька: «до 10 дней подряд» (решение владельца 09.12.2026).
-    goalDays: "до {days} подряд",
+    // Неразрывные пробелы: в узкой плитке число не отрывается от слова.
+    dayForms: ["{n}\u00a0день", "{n}\u00a0дня", "{n}\u00a0дней"],
+    // Плитки говорят одной фразой, без подписи над числом, — и называют, чего именно: «сделано 1» не понимали.
+    solvedTodayForms: ["Сегодня сделан {n}\u00a0номер", "Сегодня сделано {n}\u00a0номера", "Сегодня сделано {n}\u00a0номеров"],
+    noSolvedToday: "Сегодня пока ни одного номера",
+    // Цель — следующий порог цвета огонька, со словом «подряд» (решение владельца 09.12.2026).
+    goalDays: "Цель — {days} подряд",
     maxColor: "Максимальный цвет",
     goalHint: "Тогда огонёк сменит цвет",
     // Сегодня ещё ничего не закрыто: что сделать, чтобы огонёк не погас (или загорелся). Сам ученик
@@ -362,13 +354,10 @@ export const studentRu = {
     // Огонёк считает все отметки, и учителя тоже (решение владельца 09.12.2026) — так и подписываем.
     teacherMarksCount: "Засчитываются и отметки учителя",
     igniteFirst: "Зажги первый день",
-    todayDone: "Сегодня сделано",
-    nextGoal: "Следующая цель",
-    week: "За неделю",
     // Статусы словами (решение владельца 09.12.2026): «решено» — зелёные, «с ошибками» — жёлтые.
-    weekSolved: "За последние 7 дней: решено {solved}.",
-    weekSolvedWithMistakes: "За последние 7 дней: решено {solved}, с ошибками {mistakes}.",
-    weekEmpty: "За последние 7 дней отметок нет.",
+    weekSolved: "За 7 дней решено {solved}",
+    weekSolvedWithMistakes: "За 7 дней решено {solved}, с ошибками {mistakes}",
+    weekEmpty: "За 7 дней ни одного номера",
     dayActiveAria: "{day}: закрыто номеров — {count}",
     dayEmptyAria: "{day}: нет закрытых номеров"
   },
@@ -399,11 +388,9 @@ export const studentRu = {
 export const studentEn: typeof studentRu = {
   weekdaysShort: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
   deadlines: {
-    kicker: "Schedule",
-    title: "Lessons and deadlines"
+    title: "Schedule"
   },
   homeworks: {
-    kicker: "Homework",
     title: "My homework",
     migrationNotice: "The homework section will appear once the database is updated to the latest version.",
     gone: "This homework no longer exists: your teacher cancelled it.",
@@ -412,7 +399,7 @@ export const studentEn: typeof studentRu = {
   },
   homework: {
     backToAll: "← All homework",
-    deadlineUntil: "Due {date}",
+    deadlineUntil: "due {date}",
     solvedOf: "{solved} of {total} done",
     withMistakes: " · with mistakes: {n}",
     numbers: "Problems",
@@ -424,12 +411,12 @@ export const studentEn: typeof studentRu = {
     statusHint: "Marks come from the AI check of your photos; your teacher can adjust them."
   },
   info: {
-    kicker: "General info",
-    title: "Scores and grading",
-    examsExplained: "EGE (Unified State Exam) — the final school exam after Year 11; OGE (Main State Exam) — after Year 9."
+    ege: "EGE",
+    oge: "OGE",
+    egeMeta: "Profile level. EGE (Unified State Exam) — the final school exam after Year 11.",
+    ogeMeta: "OGE (Main State Exam) — the school exam after Year 9."
   },
   lesson: {
-    kicker: "Classwork",
     title: "Lesson",
     noLessonTitle: "No lesson right now",
     nextLesson: "Next lesson — {date}",
@@ -451,28 +438,20 @@ export const studentEn: typeof studentRu = {
     title: "Problem {number}"
   },
   theory: {
-    kicker: "Theory",
-    title: "Theory by topic",
+    title: "Theory",
     emptyTitle: "No theory files yet.",
     emptyHint: "As soon as your teacher attaches theory to a topic, it will appear here."
   },
   deadlineList: {
-    doneBadge: "Done",
     overdueBadge: "Overdue",
     emptyDefault: "No deadlines on this date.",
-    progressDone: "Homework fully done",
-    progressDoneWithMistakes: "Homework done, with mistakes: {n}",
     withMistakes: "with mistakes: {n}",
-    progressNotStarted: "Homework not started",
-    progress: "Progress: {percent}%",
-    metaDue: "Due {date}",
+    metaDue: "due {date}",
     metaSolved: "{solved} of {total} done",
     open: "Open homework"
   },
   upcoming: {
     title: "Upcoming homework",
-    overdueTitle: "Overdue homework",
-    whatsNext: "What's next",
     empty: "No homework assigned yet.",
     overdueCount: "Overdue: {n}",
     all: "All homework"
@@ -485,29 +464,26 @@ export const studentEn: typeof studentRu = {
     forms: ["{n} day left", "{n} days left"]
   },
   examInfo: {
-    ege: "EGE, profile level",
-    oge: "OGE",
-    tablistAria: "Exam",
     scaleTitle: "Raw → scaled score",
     threshold: "The framed cell is the pass mark: {primary} raw points — {secondary} scaled. Fewer means the exam is failed.",
-    tasksTitle: "Points per task",
+    tasksTitle: "Raw points for each task",
     gradesTitle: "Grade by raw score",
     grade: "Grade {grade}",
     pointsForms: ["point", "points"],
     egeTasks: [
-      "Tasks 1–12 — 1 raw point each",
-      "Tasks 13, 15, 16 — 2 raw points each",
-      "Tasks 14 and 17 — 3 raw points each",
-      "Tasks 18 and 19 — 4 raw points each"
+      "Tasks 1–12",
+      "Tasks 13, 15, 16",
+      "Tasks 14 and 17",
+      "Tasks 18 and 19"
     ],
     ogeTasks: [
-      "Tasks 1–19 (part 1) — 1 raw point each",
-      "Tasks 20–25 (part 2, full solution) — 2 raw points each"
+      "Tasks 1–19 (part 1)",
+      "Tasks 20–25 (part 2, full solution)"
     ],
     ogeGrade3Note: "with at least 2 points from geometry (tasks 15–19, 23–25)"
   },
   submissions: {
-    deadlineUntil: "Due {date}",
+    deadlineUntil: "due {date}",
     solvedOf: "{solved} of {total} done",
     withMistakes: " · with mistakes: {n}",
     photos: " · Photos: {count}",
@@ -528,6 +504,7 @@ export const studentEn: typeof studentRu = {
     saving: "Saving…",
     saved: "Saved",
     notePlaceholder: "Note — your teacher will see it: what’s unclear, what to ask…",
+    noteOwner: "Note, your teacher can see it",
     noteAria: "Note for problem {number}"
   },
   notifications: {
@@ -691,24 +668,24 @@ export const studentEn: typeof studentRu = {
     stagedCount: "{n} of {max} photos — check and submit",
     upTo: "Up to {max} photos · camera, photo or PDF · JPG, PNG, HEIC, WEBP",
     summary:
-      "{closed} of {total} closed in the main part. Submit solutions as photos — the check shows the result, and your teacher reviews anything unclear.",
-    summaryDone: "Main part closed: {closed} of {total}.",
+      "{closed} of {total} closed. Submit solutions as photos — the check shows the result, and your teacher reviews anything unclear.",
+    summaryDone: "All problems closed: {closed} of {total}.",
+    summaryDoneMain: "Main problems closed: {closed} of {total}.",
     pollBroken: "Can't get the check status — the connection to the server keeps dropping. Reload the page in a minute.",
     mainPart: "Main part",
     noItems: "Your teacher hasn’t put the set together yet — the problems will appear here on their own, no need to reload.",
     extraPart: "Extra part",
-    extraLocked: "Unlocks once the main part is closed",
+    extraChip: "extra",
+    extraLocked: "Extra problems unlock once you finish the main ones",
     extraLockedHint: "{count} more — and the extra problems unlock.",
     problemForms: ["{n} problem", "{n} problems"]
   },
   weekly: {
     title: "Streak and rhythm",
-    flame: "Streak",
-    daysShort: "{n} d",
     dayForms: ["{n} day", "{n} days"],
-    solvedForms: ["{n} problem", "{n} problems"],
-    noSolvedToday: "No problems closed",
-    goalDays: "Reach {days} in a row",
+    solvedTodayForms: ["{n}\u00a0problem done today", "{n}\u00a0problems done today"],
+    noSolvedToday: "No problems done today yet",
+    goalDays: "Goal: {days} in a row",
     maxColor: "Top colour reached",
     goalHint: "Then the flame changes colour",
     keepAlive: "Submit homework for a check or solve a problem in a lesson — your streak stays alive",
@@ -716,12 +693,9 @@ export const studentEn: typeof studentRu = {
     streakHeadline: "{days} in a row",
     teacherMarksCount: "Your teacher's marks count too",
     igniteFirst: "Light up your first day",
-    todayDone: "Done today",
-    nextGoal: "Next goal",
-    week: "This week",
-    weekSolved: "Last 7 days: {solved} solved.",
-    weekSolvedWithMistakes: "Last 7 days: {solved} solved, {mistakes} with mistakes.",
-    weekEmpty: "No marks in the last 7 days.",
+    weekSolved: "{solved} solved in 7 days",
+    weekSolvedWithMistakes: "{solved} solved in 7 days, {mistakes} with mistakes",
+    weekEmpty: "No problems done in 7 days",
     dayActiveAria: "{day}: problems closed — {count}",
     dayEmptyAria: "{day}: no problems closed"
   },

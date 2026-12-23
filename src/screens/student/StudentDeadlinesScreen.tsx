@@ -178,7 +178,7 @@ export function StudentDeadlinesScreen() {
     <ScheduleLessonList
       title={listTitle(dict.schedule.sections.open, sections.open.length)}
       lessons={sections.open}
-      emptyText={dict.schedule.empty.studentOpen}
+      emptyText={dict.schedule.empty.student}
       onOpenLesson={openLesson}
       now={now}
       testID="schedule-open"
@@ -189,8 +189,8 @@ export function StudentDeadlinesScreen() {
       key={list.id}
       title={listTitle(list.id === 'mine' ? dict.schedule.sections.mine : dict.schedule.sections.open, list.lessons.length)}
       lessons={list.lessons}
-      emptyText={list.empty === 'belowAllInDay' ? dict.schedule.calendar.belowAllInDay : dict.schedule.empty[list.empty]}
-      hint={list.hidden > 0 && list.lessons.length > 0 ? dict.schedule.calendar.belowHidden : null}
+      // SYNC-TODO(student): one card with at most two titles, the day in the row, the seven cases (97-sync-student-shell §2.6).
+      emptyText={dict.schedule.empty.student}
       onOpenLesson={openLesson}
       now={now}
       testID={`schedule-${list.id}`}

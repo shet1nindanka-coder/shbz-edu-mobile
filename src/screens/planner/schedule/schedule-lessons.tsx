@@ -7,12 +7,11 @@ import { formatDayKey, formatInZone } from '@/domain/dates';
 import { keepNames, keepTimes, keepTogether } from '@/domain/keep-together';
 import { groupByDay } from '@/domain/schedule-view';
 import { format, useI18n } from '@/i18n';
-import { Hint } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, ListCard, ListRow, SectionCaption, Spinner, Text, useRowInset } from '@/ui';
 
 import { PartFailure } from '../shared/part-failure';
-import { relativeDay, staffActions, staffBadge, staffLessonMeta, staffRowState, staffSeatsShort, type StaffRole } from './schedule-logic';
+import { relativeDay, staffActions, staffBadge, staffLessonMeta, staffRowState, staffSeatsShort, type StaffBadgeKey, type StaffRole } from './schedule-logic';
 
 export type StaffLessonRowProps = {
   lesson: ScheduleLessonDto;
@@ -41,10 +40,11 @@ export function StaffLessonRow({ lesson, role, onPress, divider, inset }: StaffL
   const meta = staffLessonMeta(lesson, role, t);
   const badge = staffBadge(lesson, role);
   const state = staffRowState(lesson, role);
+  const badgeText = useBadgeText();
   const over = lesson.status === 'FINISHED';
   const seats = staffSeatsShort(lesson, m.planner.schedule.seatsShort);
   const offers = staffActions(lesson, role).length > 0;
-  const label = [time, duration, lesson.title, meta.full, badge ? t[badge] : null].filter(Boolean).join(', ');
+  const label = [time, duration, lesson.title, meta.full, badge ? badgeText(badge) : null].filter(Boolean).join(', ');
   const row = (
     <ListRow
       title={keepTimes(lesson.title)}
@@ -55,7 +55,7 @@ export function StaffLessonRow({ lesson, role, onPress, divider, inset }: StaffL
           <Text variant="small" color="textMuted" numberOfLines={3}>
             {state ? (
               <Text variant="smallStrong" color={state === 'statusActive' ? 'greenText' : 'label'} testID={`staff-schedule-state-${lesson.id}`}>
-                {keepTogether(t[state])}
+                {keepTogether(badgeText(state))}
               </Text>
             ) : null}
             {state && meta.caption ? '\u00a0· ' : null}
@@ -95,6 +95,12 @@ export function StaffLessonRow({ lesson, role, onPress, divider, inset }: StaffL
       {row}
     </View>
   );
+}
+
+/** The words of a lesson's state; «Вы ведёте» is the legend's (the card has no word of its own any more). */
+function useBadgeText(): (key: StaffBadgeKey) => string {
+  const { dict } = useI18n();
+  return (key) => (key === 'ownBadge' ? dict.schedule.calendar.legendMineTeacher : dict.schedule.card[key]);
 }
 
 /** «Сегодня, понедельник, 8 декабря» / «Вторник, 9 декабря» — the caption of a day of a list. */
@@ -148,20 +154,15 @@ export function StaffLessonList({ lessons, total, hidden, role, onMore, loadingM
       <Text variant="sectionTitle" accessibilityRole="header" style={[styles.title, inset === 0 ? styles.titleFlush : null]}>
         {total > 0 ? `${t.sections.upcoming} · ${total}` : t.sections.upcoming}
       </Text>
-      {hidden > 0 && groups.length > 0 ? (
-        <Hint>
-          <Text variant="small" color="textMuted" style={[styles.hint, flush]} testID="staff-schedule-below-hidden">
-            {t.calendar.belowHidden}
-          </Text>
-        </Hint>
-      ) : null}
       {groups.length === 0 ? (
         <ListCard>
           <ListRow
-            title={hidden > 0 ? t.calendar.belowAllInDay : t.empty.staff}
+            // SYNC-TODO(planner): the day in the row, two titled parts, `m.planner.schedule.nothingElse`, no section when all of it
+            // is in the picked day (98 R29, 97-sync-staff §2.5).
+            title={hidden > 0 ? t.empty.staffNoneAhead : t.empty.staff}
             titleLines={4}
             inset={inset}
-            testID={hidden > 0 ? 'staff-schedule-below-all-in-day' : 'staff-schedule-upcoming-empty'}
+            testID="staff-schedule-upcoming-empty"
           />
         </ListCard>
       ) : (
@@ -254,8 +255,6 @@ const useStyles = makeStyles((t) => ({
   time: { minWidth: t.sizes.control.lg + t.space.md },
   section: { gap: t.space.xs },
   title: { paddingHorizontal: t.space.xxs, paddingTop: t.space.xs },
-  // Right under its title, not half-way to the first day.
-  hint: { paddingHorizontal: t.space.xxs },
   empty: { paddingHorizontal: t.space.card, gap: t.space.md },
   jump: { alignSelf: 'flex-start' },
   loading: { minHeight: t.sizes.row, alignItems: 'center', justifyContent: 'center' },

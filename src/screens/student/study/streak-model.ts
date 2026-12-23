@@ -8,7 +8,7 @@ import { format, plural, type Locale } from "@/lib/i18n";
 /** `dict.student.weekly` fields the block reads. */
 export type WeeklyCopy = {
   dayForms: readonly string[];
-  solvedForms: readonly string[];
+  solvedTodayForms: readonly string[];
   noSolvedToday: string;
   goalDays: string;
   maxColor: string;
@@ -69,7 +69,7 @@ export function streakTexts(streak: StudentStreak, copy: WeeklyCopy, locale: Loc
       streak.currentStreak > 0
         ? format(copy.streakHeadline, { days: plural(locale, streak.currentStreak, copy.dayForms) })
         : copy.igniteFirst,
-    solvedToday: streak.solvedToday > 0 ? plural(locale, streak.solvedToday, copy.solvedForms) : copy.noSolvedToday,
+    solvedToday: streak.solvedToday > 0 ? plural(locale, streak.solvedToday, copy.solvedTodayForms) : copy.noSolvedToday,
     // The goal is the next colour threshold: «до 10 дней подряд» (site `student-weekly-activity.tsx`).
     goalTitle: meta.nextThreshold
       ? format(copy.goalDays, { days: plural(locale, meta.nextThreshold, copy.dayForms) })

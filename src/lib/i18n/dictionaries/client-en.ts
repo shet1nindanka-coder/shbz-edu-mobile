@@ -125,7 +125,6 @@ export const clientEn: ClientDictionary = {
     loginLabel: "Login",
     loginPlaceholder: "Login or email",
     passwordLabel: "Password",
-    passwordPlaceholder: "Enter your password",
     showPassword: "Show",
     hidePassword: "Hide",
     showPasswordAria: "Show password",
@@ -170,7 +169,6 @@ export const clientEn: ClientDictionary = {
     notFoundDescription: "This page may have been removed, or the link you followed is wrong."
   },
   settings: {
-    kicker: "Profile and interface",
     title: "Settings",
     notices: {
       infoUpdated: "Your personal information has been updated.",
@@ -189,22 +187,16 @@ export const clientEn: ClientDictionary = {
     },
     personalInfo: "Personal information",
     name: "Name",
-    namePlaceholder: "Your name",
     loginLabel: "Sign-in login",
     loginCopyLabel: "Login",
     nameHint: "The name in the header updates right away.",
     changePassword: "Change password",
     currentPassword: "Current password",
-    currentPasswordPlaceholder: "Enter your current password",
     newPassword: "New password",
     newPasswordPlaceholder: "8+ characters, letters and digits",
     repeatPassword: "Repeat the new password",
-    repeatPasswordPlaceholder: "Repeat the new password",
     updatePassword: "Update password",
-    passwordHint: "Sessions on other devices will be signed out; this one will be safely refreshed.",
-    profileStatus: "Profile status",
-    role: "Role",
-    onPlatform: "Member since"
+    passwordHint: "Sessions on other devices will be signed out; this one will be safely refreshed."
   },
   interface: {
     title: "Interface",
@@ -231,7 +223,6 @@ export const clientEn: ClientDictionary = {
     }
   },
   studentHome: {
-    kicker: "Overview",
     title: "Your account",
     starter: {
       title: "Where to start",
@@ -248,18 +239,16 @@ export const clientEn: ClientDictionary = {
       title: "My progress",
       hint: "Topics where some of your problems are marked. Tap a topic to see its problems.",
       empty: "No marked problems yet. Once you solve problems in homework or in lessons, topics with colours will appear here.",
-      solved: "{green} of {total} solved",
       statuses: { GREEN: "solved", YELLOW: "with mistakes", RED: "not solved", none: "not marked" },
       numberAria: "Problem {number}: {status}",
       barAria: "Solved {green}, with mistakes {yellow}, not solved {red}, not marked {none}"
     }
   },
   teacherHome: {
-    kicker: "Overview",
     title: "Teacher's account",
     next: {
-      kicker: "Next lesson",
-      kickerLive: "In progress",
+      label: "Next lesson",
+      labelLive: "In progress",
       today: "today",
       tomorrow: "tomorrow",
       inMinutes: "in {m} min",
@@ -287,7 +276,6 @@ export const clientEn: ClientDictionary = {
       backToLesson: "Back to the lesson",
       handout: "Handout PDF",
       emptyTitle: "No upcoming lessons",
-      emptyText: "Compose a lesson\u00a0— for one student or an open one with sign-up. The nearest will show up here.",
       compose: "Compose a lesson"
     },
     attention: {
@@ -313,26 +301,18 @@ export const clientEn: ClientDictionary = {
       reviewLessonForms: ["{n} lesson problem to\u00a0review", "{n} lesson problems to\u00a0review"],
       redForms: ["{n} red problem", "{n} red problems"],
       inProgressForms: ["{n} assignment in progress", "{n} assignments in progress"],
-      noOverdueCalls: "none overdue",
       andMore: "{names} and {n} more",
       waiting: "The rest can wait: {names}.",
       waitingCalls: "parent calls",
       emptyTitle: "All caught up",
-      emptyText: "No overdue homework, problems to review or red problems; parent calls are on schedule."
-    },
-    reference: {
-      materials: "Materials",
-      topicForms: ["topic", "topics"],
-      numberForms: ["problem", "problems"],
-      fileForms: ["file", "files"],
-      calls: "Parent calls",
-      callsDue: "time to call",
-      callsOverdue: "overdue"
+      emptyText: "No overdue homework, problems to review or red problems; parent calls are on schedule.",
+      callsTitle: "Parent calls"
     },
     pulse: {
       title: "Students",
       lessonToday: "lesson today at {time}",
       meta: "{n} in 7 days · {last}",
+      metaIdle: "active {last}",
       metaSr: "{n} solved in the last 7 days, last active {last}",
       today: "today",
       yesterday: "yesterday",
@@ -341,7 +321,7 @@ export const clientEn: ClientDictionary = {
       noActivity: "no marks yet",
       redForms: ["{n} red problem", "{n} red problems"],
       streakForms: ["Streak: {n} day", "Streak: {n} days"],
-      all: "Students and progress",
+      all: "Student list",
       allCount: "All on the overview ({n})",
       empty: "Your favourite students and students from your lessons in the coming week will appear here. Students you create are added to favourites automatically; star anyone else",
       addStudent: "Find or add a student"

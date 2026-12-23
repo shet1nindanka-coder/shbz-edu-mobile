@@ -17,7 +17,7 @@ import type {
   SolutionVerdict,
 } from "./primitives";
 import type { ComposeBoardTopic, LessonBoardItem } from "./planner";
-import type { AttachedPhoto, PhotoRef } from "./shared";
+import type { AttachedPhoto, LessonNaming, PhotoRef } from "./shared";
 
 // ───────────────────────────── home ─────────────────────────────
 
@@ -60,7 +60,6 @@ export type CallsAttentionItem = { kind: "calls"; level: "danger" | "warn"; due:
 
 /** `GET /teacher/home`. Focus set = favorites ∪ students of led / co-led lessons now … +7 days. */
 export type TeacherHomeSummary = {
-  stats: { totalTopics: number; totalNumbers: number; totalFiles: number };
   /** `rows` ≤ 8 (`PULSE_LIMIT`), sorted by `sortStudentsPulse`; `total` = focus students. */
   pulse: { total: number; rows: StudentPulseRow[] };
   /** Sorted by `compareAttention`. */
@@ -182,6 +181,8 @@ export type StudentOverviewDto = {
     lessons: {
       /** Display title (94 R1); null only for a lesson without a stored title. */
       title: string | null;
+      /** The name beside the day (`LessonNaming.nameNearTime`): «Математика», or the own title; null with `title: null`. */
+      nameNearTime: string | null;
       /** `lessonHistoryDate`: `startsAt` (started lessons only), or `createdAt` for an unscheduled lesson with activity. */
       date: IsoDateTime;
       topics: string[];
@@ -438,13 +439,11 @@ export type ProgressHistoryPage = {
  * One lesson of `GET /teacher/students/{studentId}/lessons` (`createdAt` desc) — TEACHER: lessons he leads or
  * co-leads; DEVELOPER: every LESSON lesson of the student (94 R4).
  */
-export type TeacherStudentLesson = {
+export type TeacherStudentLesson = LessonNaming & {
   /** `lessonId` */
   id: string;
   /** This student's participant row in the lesson. */
   participantId: string;
-  /** Display title (94 R1). */
-  title: string;
   status: DerivedLessonStatus;
   durationMinutes: number;
   createdAt: IsoDateTime;
@@ -453,4 +452,18 @@ export type TeacherStudentLesson = {
   planPending: boolean;
   planError: PlanErrorRaw;
   items: Pick<LessonBoardItem, "id" | "homeworkNumberId" | "number" | "topicTitle" | "isExtra" | "result">[];
+};
+
+// ───────────────────────────── homework drafts at the student (98 R12) ─────────────────────────────
+
+/** `GET /teacher/students/{studentId}/homework-drafts`: a homework prepared for this student and not issued to him. */
+export type StudentHomeworkDraft = {
+  /** `planId`. */
+  id: string;
+  title: string;
+  deadlineAt: IsoDateTime | null;
+  /** The size of this student's set. */
+  numbersCount: number;
+  /** The AI is still selecting his set. */
+  selecting: boolean;
 };

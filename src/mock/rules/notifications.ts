@@ -13,6 +13,8 @@
  * language and zone. A failure to notify never fails the write that caused it.
  * `lesson-cancelled` reaches the students of an ASSIGNED lesson too (`variant: "assigned"`, 96 R39), `whiteboard-pdf` the
  * people of a closed board whose PDF was saved (95-sync-whiteboard A2).
+ * `homework-submitted` (98 §6, the site's `lib/homework-submission-notify.ts`): the issuer of a homework learns that its
+ * student has sent a solution. One row per homework, raised again by news; its bell rings with `notifications-changed`.
  * PRIVACY: parent-call comments never appear in a notification.
  */
 import type {
@@ -28,6 +30,7 @@ import type {
   UserRole,
 } from "@/api/types";
 import { LIMITS } from "@/api/types";
+import { submissionNoticeAction, type SubmissionNews } from "@/domain/homework-submission-notice";
 import { DEVELOPER_ALERTS_THROTTLE_MS, STALE_CHECK_AGE_MS, resolveDeveloperAlerts } from "@/domain/developer-alerts";
 import { DAY_MS, MINUTE_MS } from "@/domain/moscow-time";
 import { notificationTextFor, renderNotificationText } from "@/domain/notification-text";
@@ -37,7 +40,9 @@ import { PARENT_CALL_NOTIFICATION_TYPE, summarizeDueParentCalls, type ParentCall
 import { resolveHrefTarget } from "@/navigation/targets";
 
 import type { MockCore } from "./core";
+import { HOMEWORK_SUBMITTED_TYPE, describeSubmission, homeworkNoticeHref, homeworkNoticeId, type SubmissionFacts } from "./homework-notice";
 import type { MockQueries } from "./queries";
+import type { RealtimeEventInput } from "./realtime";
 
 export { PARENT_CALL_NOTIFICATION_TYPE };
 /** The developer's bell re-evaluates the reminders at most once a minute per recipient. */
@@ -110,7 +115,7 @@ export interface MockNotifications {
   create(input: CreateNotificationInput): Notification | null;
   /** The wire item of a stored row: text for the request language, `target` for the recipient's role. */
   toItem(row: Notification, role: UserRole, locale?: Locale): NotificationItem;
-  /** Newest 20 rows of a user plus the count of ALL unread ones. */
+  /** The newest 20 rows of a user, every older unread one (≤ 100 more, 98 R23) and the count of ALL unread ones. */
   list(userId: string, role: UserRole): NotificationsResponse;
   /** Marks one unread row (or all of them) read; an unknown / foreign / already read id is a no-op. Returns the unread count after. */
   markRead(userId: string, notificationId?: string): number;
@@ -147,11 +152,22 @@ export interface MockNotifications {
    * (`whiteboardPdfExpiresAt`). Never throws.
    */
   whiteboardPdf(studentIds: readonly string[], lesson: LessonNoticeSource & Pick<Lesson, "id">, until: IsoDateTime): void;
+  /**
+   * Brings the row(s) of a homework in line with what is stored now: raised by a new photo and by a check that needs the
+   * teacher, corrected in silence, or removed (`submissionNoticeAction`). Recipient — the issuer; without one, everybody who
+   * starred the student. Call it AFTER the write is committed: it rings the bell. Never throws; no journal row, no limit.
+   */
+  homeworkSubmitted(assignmentId: string, news: SubmissionNews): void;
+  /**
+   * Removes the rows that have nothing to say any more: the homework is gone (cancelled, its topic or student deleted), or
+   * it has neither photos nor a finished check. Call it after the write, like `homeworkSubmitted`. Never throws.
+   */
+  pruneHomeworkSubmitted(): void;
   /** Forgets the throttling marks (after a reset of the dataset). */
   resetThrottles(): void;
 }
 
-export function createNotifications(core: MockCore, q: MockQueries): MockNotifications {
+export function createNotifications(core: MockCore, q: MockQueries, { emit }: { emit: (event: RealtimeEventInput) => void }): MockNotifications {
   const { store } = core;
   const parentCallRuns = new Map<string, number>();
   const developerAlertRuns = new Map<string, number>();
@@ -198,6 +214,45 @@ export function createNotifications(core: MockCore, q: MockQueries): MockNotific
     } catch {
       // The student still sees the change in the schedule and on the lesson tab.
     }
+  };
+
+  /** The bells of these users are read again; the pages under them are not. */
+  const ringBells = (userIds: Iterable<string>): void => {
+    for (const userId of new Set(userIds)) emit({ kind: "notifications-changed", userId });
+  };
+
+  const doneChecks = (assignmentId: string) =>
+    q
+      .homeworkChecks(assignmentId)
+      .filter((check) => check.status === "DONE")
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id));
+
+  /** What is stored about the solution of a homework now; null — the homework (or its student) is gone. */
+  const submissionFacts = (assignmentId: string): (SubmissionFacts & { studentId: string; issuedById: string | null }) | null => {
+    const assignment = q.homework(assignmentId);
+    const student = q.student(assignment?.studentId);
+    if (!assignment || !student) return null;
+    const checks = doneChecks(assignmentId).map((check) => ({
+      checkedAt: check.checkedAt ? new Date(check.checkedAt) : null,
+      results: q.checkResults(check.id).map(({ homeworkNumberId, verdict }) => ({ homeworkNumberId, verdict })),
+    }));
+    const markedAt = new Map<string, Date | null>();
+    for (const { homeworkNumberId } of checks.flatMap((check) => check.results)) {
+      const changedAt = q.status(student.id, homeworkNumberId)?.statusChangedAt;
+      markedAt.set(homeworkNumberId, changedAt ? new Date(changedAt) : null);
+    }
+    return {
+      assignmentId,
+      studentId: student.id,
+      issuedById: assignment.issuedById,
+      studentName: student.name,
+      title: assignment.title,
+      order: q.homeworkOrderInTopic(assignment),
+      topics: q.homeworkTopics(assignment).topicTitle,
+      waitingPhotos: q.homeworkPhotos(assignmentId).length,
+      checks,
+      markedAt,
+    };
   };
 
   /** Who must be called now, over every student of the platform; `lastSummaryAt` decides whether there is news. */
@@ -274,9 +329,62 @@ export function createNotifications(core: MockCore, q: MockQueries): MockNotific
         });
       }
     },
+    homeworkSubmitted(assignmentId, news) {
+      quietly(() => {
+        const facts = submissionFacts(assignmentId);
+        // The homework was cancelled meanwhile: its late news does not bring the row back.
+        if (!facts) return;
+        const recipients = facts.issuedById === null ? store.favorites.by("studentId", facts.studentId).map((row) => row.teacherId) : [facts.issuedById];
+        const { lastCheck, params } = describeSubmission(facts);
+        const text = { params, ...renderNotificationText(HOMEWORK_SUBMITTED_TYPE, params, "ru", SCHOOL_ZONE)! };
+        const changed: string[] = [];
+        for (const recipient of recipients.map((id) => q.user(id))) {
+          if (!recipient) continue;
+          const id = homeworkNoticeId(assignmentId, recipient.id);
+          const existing = store.notifications.get(id);
+          const readAt = existing?.readAt ? new Date(existing.readAt) : null;
+          const action = submissionNoticeAction(news, { waitingPhotos: facts.waitingPhotos, lastCheck, existing: existing ? { readAt } : null });
+          if (action === "none") continue;
+          if (action === "remove") {
+            store.notifications.delete(id);
+          } else if (action === "update") {
+            store.notifications.update(id, text);
+          } else {
+            const raised = { ...text, readAt: null, createdAt: core.nowIso() };
+            if (existing) store.notifications.update(id, raised);
+            else
+              store.notifications.insert({
+                id,
+                userId: recipient.id,
+                type: HOMEWORK_SUBMITTED_TYPE,
+                href: homeworkNoticeHref(recipient.role, facts.studentId, assignmentId),
+                ...raised,
+              });
+          }
+          changed.push(recipient.id);
+        }
+        ringBells(changed);
+      });
+    },
+    pruneHomeworkSubmitted() {
+      quietly(() => {
+        const gone = store.notifications.filter((row) => {
+          if (row.type !== HOMEWORK_SUBMITTED_TYPE) return false;
+          const assignmentId = row.params?.assignmentId;
+          if (typeof assignmentId !== "string" || !q.homework(assignmentId)) return true;
+          return q.homeworkPhotos(assignmentId).length === 0 && doneChecks(assignmentId).length === 0;
+        });
+        for (const row of gone) store.notifications.delete(row.id);
+        ringBells(gone.map((row) => row.userId));
+      });
+    },
     list(userId, role) {
-      const rows = q.notificationsOfUser(userId).slice(0, LIMITS.notificationsReturned);
-      return { notifications: rows.map((row) => toItem(row, role)), unreadCount: unreadCount(userId) };
+      const rows = q.notificationsOfUser(userId);
+      const latest = rows.slice(0, LIMITS.notificationsReturned);
+      // Every unread row is shown: a class sends more solutions over a weekend than the newest 20 hold, and the counter
+      // would count what the list has not (98 R23).
+      const older = rows.slice(LIMITS.notificationsReturned).filter((row) => row.readAt === null).slice(0, LIMITS.olderUnreadNotificationsReturned);
+      return { notifications: [...latest, ...older].map((row) => toItem(row, role)), unreadCount: unreadCount(userId) };
     },
     markRead(userId, notificationId) {
       const readAt = core.nowIso();

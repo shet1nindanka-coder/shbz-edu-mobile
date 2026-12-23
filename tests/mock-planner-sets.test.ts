@@ -245,18 +245,18 @@ describe("planner.saveLessonItems", () => {
     assert.deepEqual([participant.planError, participant.planGeneratedAt], [null, iso(TOMORROW_START)]);
   });
 
-  it("serves homework drafts too, and freezes an issued participant by the stored stamp", async () => {
+  it("serves homework drafts too, and freezes an issued participant", async () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;
     const ilya = pid("hp_ready", "ilya");
     const saved = await p.saveLessonItems("hp_ready", ilya, ["010211", "010212", "010213", "010203"].map(num), []);
     assert.deepEqual(saved.map((item) => item.number), ["010211", "010212", "010213", "010203"]);
-    assert.deepEqual((await p.getHomeworkPlanBoard("hp_ready")).participants[0]!.items.map((item) => item.number), ["010211", "010212", "010213", "010203"]);
+    assert.deepEqual((await p.getHomeworkPlanBoard("hp_ready")).participants[0]!.items.map((item) => item.number), ["010203", "010211", "010212", "010213"]);
 
     const issued = await rejects(p.saveLessonItems("hp_issued", pid("hp_issued", "artem"), []), "homeworkAlreadyIssued", 409);
     assert.equal(issued.message, ru.apiPlanner.lessonItems.homeworkAlreadyIssued);
-    // The stale stamp (the homework was cancelled) freezes the participant as well.
-    await rejects(p.saveLessonItems("hp_issued", pid("hp_issued", "polina"), [num("223")]), "homeworkAlreadyIssued", 409);
+    // A cancelled homework has taken its stamp along: the set is a draft again (98 R20).
+    assert.deepEqual((await p.saveLessonItems("hp_issued", pid("hp_issued", "polina"), [num("223")])).map((item) => item.number), ["223"]);
     // The issued check comes before the shape check.
     await rejects(p.saveLessonItems("hp_issued", pid("hp_issued", "artem"), null as unknown as string[]), "homeworkAlreadyIssued", 409);
   });
@@ -602,7 +602,6 @@ describe("planner.regenerateParticipant", () => {
     };
 
     await rejects(p.regenerateParticipant("hp_issued", pid("hp_issued", "artem")), "homeworkAlreadyIssued", 409);
-    await rejects(p.regenerateParticipant("hp_issued", pid("hp_issued", "polina")), "homeworkAlreadyIssued", 409);
 
     // Coverage "plan.retryRefused": settings, the daily budget, the queue switch.
     mock.store.patchSettings({ lessonPlanEnabled: false });
@@ -974,8 +973,8 @@ describe("planner.regenerateParticipant: personal params, append and edit", () =
   it("refuses an edit that cannot run and an append to a full set, changing nothing", async () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;
-    const draft = await rejects(p.regenerateParticipant("hp_ready", pid("hp_ready", "ilya"), { edit: true, teacherNote: "убери 010211" }), "editNotForDraft", 400);
-    assert.equal(draft.message, ru.apiPlanner.lessonItems.editNotForDraft);
+    // SYNC-TODO(planner): a draft is edited by request too (98 R21); until the area builds it the mock says 501.
+    await rejects(p.regenerateParticipant("hp_ready", pid("hp_ready", "ilya"), { edit: true, teacherNote: "убери 010211" }), "notImplemented", 501);
     const live = pid("les_live", "kirill");
     const instruction = await rejects(p.regenerateParticipant("les_live", live, { edit: true, teacherNote: "   " }), "editInstructionRequired", 400);
     assert.equal(instruction.message, ru.apiPlanner.lessonItems.editInstructionRequired);

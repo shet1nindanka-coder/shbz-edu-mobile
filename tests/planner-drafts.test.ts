@@ -46,8 +46,6 @@ const item = (id: string, patch: Partial<HomeworkPlanItem> = {}): HomeworkPlanIt
   number: id,
   conditionLatex: null,
   reason: "NEW",
-  minutes: null,
-  comment: null,
   studentStatus: null,
   ...patch,
 });
@@ -56,13 +54,18 @@ const participant = (id: string, patch: Partial<HomeworkPlanParticipant> = {}): 
   id,
   studentId: `usr_${id}`,
   studentName: id,
+  studentLogin: null,
   planSummary: null,
   planGeneratedAt: iso(-DAY),
+  planRequestedAt: iso(-DAY),
+  editedAfterPlan: false,
   planError: null,
   issuedAssignmentId: null,
   issuedAt: null,
   createdAt: iso(-2 * DAY),
   items: [],
+  statuses: {},
+  inHomeworkUntil: {},
   ...patch,
 });
 
@@ -71,9 +74,8 @@ const boardOf = (participants: HomeworkPlanParticipant[]): HomeworkPlanBoardMode
   id: "hp_1",
   title: "Draft",
   topicId: "top_1",
-  topicTitle: "Topic",
+  topicIds: ["top_1"],
   deadlineAt: iso(5 * DAY),
-  daysUntilDeadline: 5,
   sourceLesson: null,
   aiAvailable: true,
   participants,
@@ -168,8 +170,8 @@ test("countIssuable / countIssued: not issued with at least one problem", () => 
 
 test("toDraftItems: a draft shows only the main part with the draft's fields", () => {
   const rows: LessonBoardItem[] = [
-    { ...item("120"), isExtra: false, result: null, createdAt: "2026-11-16T09:00:00.000Z", markedAt: null, topicTitle: "T", submission: null, answerLatex: null, inHomeworkUntil: null },
-    { ...item("121"), isExtra: true, result: null, createdAt: "2026-11-16T09:00:00.000Z", markedAt: null, topicTitle: "T", submission: null, answerLatex: null, inHomeworkUntil: null },
+    { ...item("120"), minutes: 8, comment: null, isExtra: false, result: null, createdAt: "2026-11-16T09:00:00.000Z", markedAt: null, topicTitle: "T", submission: null, answerLatex: null, inHomeworkUntil: null },
+    { ...item("121"), minutes: null, comment: null, isExtra: true, result: null, createdAt: "2026-11-16T09:00:00.000Z", markedAt: null, topicTitle: "T", submission: null, answerLatex: null, inHomeworkUntil: null },
   ];
   assert.deepEqual(toDraftItems(rows), [item("120")]);
 });

@@ -97,7 +97,7 @@ export function reviewSummary(
   const issued = formatInZone(assignment.createdAt, 'dayMonthShort', locale, zone);
   const waiting = numbersToCheck(assignment).length;
   const unmarked = unmarkedCount(assignment);
-  const caption = deadline ? [`${t.deadlineLabel} ${deadline.date}`, deadline.relative].filter(Boolean).join(' · ') : m.common.deadline.none;
+  const caption = deadline ? [format(t.deadlineUntil, { date: deadline.date }), deadline.relative].filter(Boolean).join(' · ') : m.common.deadline.none;
   return {
     title: homeworkAssignmentLabel(assignment, locale),
     // The site's review page passes `homeworkLabelTopics`: the topic is already in «ДЗ N · Тема».

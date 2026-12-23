@@ -301,7 +301,7 @@ export function TeacherStudentsScreen() {
             <Button
               // The screen is «Ученики»: the button says the verb, a screen reader hears the whole name.
               label={dict.planner.common.add}
-              accessibilityLabel={t.addStudent}
+              accessibilityLabel={t.newStudent}
               leftIcon="plus"
               onPress={() => {
                 setNotice(null);

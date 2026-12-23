@@ -2,6 +2,7 @@
 // of `buildStudentOverview` read. "N days ago" is counted in the device zone (the site shows dates in the
 // reader's zone). No React — unit-tested in tests/teacher-about-logic.test.ts.
 import type { OverviewHomeworkState, StudentOverviewDto } from '@/api/types';
+import { joinCounts } from '@/domain/join-counts';
 import { calendarDaysBetweenZoned, type DisplayZone } from '@/domain/time-zone';
 import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
 
@@ -43,10 +44,12 @@ export function overviewHomeworkChip(homework: { state: OverviewHomeworkState; o
 export function overviewLessonResult(lesson: StudentOverviewDto['current']['lessons'][number], t: AboutDict): string {
   if (lesson.total - lesson.unmarked === 0) return format(t.current.lessonUnmarked, { total: lesson.total });
   const result = format(t.current.lessonResult, {
-    solved: lesson.solved,
-    partial: lesson.partial,
-    notSolved: lesson.notSolved,
-    skipped: lesson.skipped,
+    counts: joinCounts([
+      [lesson.solved, t.counts.solved],
+      [lesson.partial, t.counts.yellow],
+      [lesson.notSolved, t.counts.red],
+      [lesson.skipped, t.counts.skipped],
+    ]),
     total: lesson.total,
   });
   return lesson.unmarked > 0 ? `${result} · ${format(t.current.lessonPartlyMarked, { n: lesson.unmarked })}` : result;

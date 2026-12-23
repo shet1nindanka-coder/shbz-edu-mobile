@@ -5,13 +5,6 @@
 const ru = {
   // Overview (`teacher.home`): the nearest lesson, who needs attention, everybody's progress.
   home: {
-    // The lesson card: when the nearest lesson is («Сегодня в 17:00») under / over its title.
-    lessonNow: "Идёт сейчас",
-    lessonToday: "Сегодня в {time}",
-    lessonTomorrow: "Завтра в {time}",
-    lessonOn: "{date} в {time}",
-    // Spoken: «Сегодня в 17:00 · 11А» — the when-line with the group or the only student of the lesson.
-    lessonWith: "{when} · {who}",
     openBoard: "Открыть доску",
     openBoardOf: "Открыть доску: {title}, {when}",
     upcoming: "Ближайшие занятия",
@@ -106,11 +99,6 @@ const ru = {
 
 const en: typeof ru = {
   home: {
-    lessonNow: "On now",
-    lessonToday: "Today at {time}",
-    lessonTomorrow: "Tomorrow at {time}",
-    lessonOn: "{date} at {time}",
-    lessonWith: "{when} · {who}",
     openBoard: "Open the board",
     openBoardOf: "Open the board: {title}, {when}",
     upcoming: "Upcoming lessons",

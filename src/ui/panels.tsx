@@ -52,6 +52,8 @@ export type PanelProps = {
   /** Pull-to-refresh of a tablet panel (the page itself does not scroll there): pass both to enable. */
   refreshing?: boolean;
   onRefresh?: () => void;
+  /** Name of a panel without a visible title, for a screen reader; its content stays reachable (98 R4). */
+  accessibilityLabel?: string;
   testID?: string;
   style?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
@@ -75,6 +77,7 @@ export function Panel({
   scrollRef,
   refreshing,
   onRefresh,
+  accessibilityLabel,
   testID,
   style,
   contentStyle,
@@ -85,7 +88,7 @@ export function Panel({
   if (!theme.tablet) {
     if (tabletOnly) return null;
     return (
-      <Card padded={padded} testID={testID} style={[styles.phone, style]}>
+      <Card padded={padded} accessibilityLabel={accessibilityLabel} testID={testID} style={[styles.phone, style]}>
         {header}
         <View style={[styles.phoneContent, contentStyle]}>{children}</View>
         {footer}
@@ -100,7 +103,7 @@ export function Panel({
   const contentTop = typeof ownTop === 'number' ? ownTop : theme.space.md;
   const underHeader = Math.min(theme.space.sm, contentTop);
   return (
-    <Card padded={false} testID={testID} style={[styles.tablet, { flex: weight }, style]}>
+    <Card padded={false} accessibilityLabel={accessibilityLabel} testID={testID} style={[styles.tablet, { flex: weight }, style]}>
       {header ? (
         <View style={{ paddingHorizontal: edge, paddingTop: edge, paddingBottom: underHeader }}>
           {header}

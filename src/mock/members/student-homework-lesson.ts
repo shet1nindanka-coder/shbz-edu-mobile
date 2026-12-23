@@ -653,6 +653,8 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       params: { correct, incorrect, uncertain, applied },
       href: `/student/homeworks/${assignment.id}`,
     });
+    // The teacher's row takes the summary of the check; a failed check is no news for him (98 §6).
+    ctx.notify.homeworkSubmitted(assignment.id, "checked");
     if (applied > 0) ctx.emit({ kind: "student-progress-changed", studentId: assignment.studentId, topicId: assignment.topicId });
 
     // The actor of an automatic check is the student who sent the photos.
@@ -755,8 +757,8 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       });
     });
     return {
+      ...ctx.titles.naming(lesson),
       lessonId: lesson.id,
-      title: ctx.titles.lesson(lesson),
       startsAt,
       durationMinutes: lesson.durationMinutes,
       // The schedule, never `finishedAt`: an early finish is observed through the `/state` poll (A.8 item 2).
@@ -909,6 +911,8 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       });
       reportProgress(opts, storable.map(({ photo }) => photo));
 
+      // The issuer of the homework learns from his bell that a solution has come (98 R22).
+      if (created.length > 0) ctx.notify.homeworkSubmitted(assignment.id, "sent");
       // No status changes; the teacher's review screen refreshes on this event.
       ctx.emit({ kind: "student-progress-changed", studentId: user.id, topicId: assignment.topicId });
       return answer(created);
@@ -927,6 +931,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
         // A file already snapshotted by a running or finished check stays alive in the check history.
         ctx.files.removeIfUnreferenced(photo.fileId);
       });
+      ctx.notify.homeworkSubmitted(assignment.id, "removed");
       ctx.emit({ kind: "student-progress-changed", studentId: user.id, topicId: assignment.topicId });
       return { photosCount: q.homeworkPhotos(assignment.id).length };
     },
@@ -1065,8 +1070,8 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
         active: active ? activeLessonDto(user, active.lesson, active.participant, active.startsAtIso) : null,
         upcoming: upcoming
           ? {
+              ...ctx.titles.naming(upcoming.lesson),
               lessonId: upcoming.lesson.id,
-              title: ctx.titles.lesson(upcoming.lesson),
               startsAt: upcoming.startsAtIso,
               durationMinutes: upcoming.lesson.durationMinutes,
               teacherNames: leaderNames(upcoming.lesson),

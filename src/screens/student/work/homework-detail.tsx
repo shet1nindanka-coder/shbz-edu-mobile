@@ -155,7 +155,7 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
 
   const assignment = data?.assignment;
   // Until it is read: «Домашнее задание» — the name of its section already stands in the link above.
-  const label = assignment ? homeworkLabel(assignment, dict.common) : dict.planner.homeworkPlans.new.kicker;
+  const label = assignment ? homeworkLabel(assignment, dict.common) : m.studentWork.homework.titleLoading;
   const tasks = useHomeworkTasksPdf(assignmentId, label);
 
   let body;

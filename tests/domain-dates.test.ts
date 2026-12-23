@@ -14,6 +14,8 @@ import {
   formatDateWithTime as formatDateWithTimeIn,
   formatDateTime as formatDateTimeIn,
   formatDayKey,
+  formatDayMonth,
+  formatDayMonthTime,
   formatInZone,
   formatMonthLabel as formatMonthLabelIn,
   formatMsk,
@@ -21,6 +23,8 @@ import {
   formatRunDateTime as formatRunDateTimeIn,
   formatShortDate as formatShortDateIn,
   minutesSince,
+  shortDateTime,
+  shortDay,
   toIsoDateTimeString,
   type MskDateStyle
 } from "@/domain/dates";
@@ -82,6 +86,9 @@ const INTL_OPTIONS: Record<MskDateStyle, Intl.DateTimeFormatOptions> = {
   time: { hour: "2-digit", minute: "2-digit" },
   weekday: { weekday: "long" },
   weekdayDayMonth: { weekday: "short", day: "numeric", month: "long" },
+  weekdayDayMonthShort: { weekday: "short", day: "numeric", month: "short" },
+  weekdayDayMonthYear: { weekday: "short", day: "numeric", month: "long", year: "numeric" },
+  dayMonthShortYear: { day: "numeric", month: "short", year: "numeric" },
   dayMonthClock: { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" },
   weekdayDayMonthTime: { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }
 };
@@ -89,8 +96,8 @@ const INTL_OPTIONS: Record<MskDateStyle, Intl.DateTimeFormatOptions> = {
 function intlReference(value: Date, style: MskDateStyle, locale: Locale) {
   const text = new Intl.DateTimeFormat(intlLocaleOf(locale), { ...INTL_OPTIONS[style], timeZone: "Europe/Moscow" }).format(value);
 
-  // `formatShortDate` on the site strips the trailing « г.».
-  return style === "shortDate" ? text.replace(/\s*г\.$/, "") : text;
+  // `formatShortDate` on the site strips the trailing « г.», and so do the dates of `lib/lesson-when.ts`.
+  return style === "shortDate" || style === "weekdayDayMonthYear" || style === "dayMonthShortYear" ? text.replace(/\s*г\.$/, "") : text;
 }
 
 describe("dates: the site's three formatters", () => {
@@ -163,6 +170,9 @@ describe("dates: named styles", () => {
       time: ["09:07", "09:07"],
       weekday: ["четверг", "Thursday"],
       weekdayDayMonth: ["чт, 5 ноября", "Thu 5 November"],
+      weekdayDayMonthShort: ["чт, 5 нояб.", "Thu 5 Nov"],
+      weekdayDayMonthYear: ["чт, 5 ноября 2026", "Thu, 5 November 2026"],
+      dayMonthShortYear: ["5 нояб. 2026", "5 Nov 2026"],
       dayMonthClock: ["05.11, 09:07", "05/11, 09:07"],
       weekdayDayMonthTime: ["четверг, 5 ноября в 09:07", "Thursday 5 November at 09:07"]
     };
@@ -304,5 +314,38 @@ describe("dates: notification time", () => {
     assert.equal(minutesSince("2026-11-16T14:35:20.000Z", now), 24);
     assert.equal(minutesSince("2026-11-16T15:00:00.000Z", now), 0);
     assert.equal(minutesSince("2026-11-16T15:10:00.000Z", now), 0);
+  });
+});
+
+describe("dates in words with the year only where it matters (98 §3.6)", () => {
+  const now = new Date("2026-12-23T09:00:00Z");
+  const TOKYO = fixedOffsetZone(540);
+
+  it("formatDayMonth: год — только у далёкой даты, день — в поясе пользователя (site tests/time-zone.test.ts)", () => {
+    assert.equal(formatDayMonth(new Date("2026-12-18T16:00:00Z"), "ru", MSK, now), "18 декабря");
+    assert.equal(formatDayMonth("2026-12-18T16:00:00.000Z", "en", MSK, now), "18 December");
+    // Срок сразу после Нового года — без года: «10 января» и так понятно.
+    assert.equal(formatDayMonth("2027-01-10T16:00:00Z", "ru", MSK, now), "10 января");
+    // Дата дальше десяти месяцев — с годом и без «г.».
+    assert.equal(formatDayMonth("2025-10-15T14:00:00Z", "ru", MSK, now), "15 октября 2025");
+    assert.equal(formatDayMonth("2025-10-15T14:00:00Z", "en", MSK, now), "15 October 2025");
+    // 22:30 UTC — в Москве уже следующий день.
+    assert.equal(formatDayMonth("2026-12-31T22:30:00Z", "ru", MSK, now), "1 января");
+    assert.equal(formatDayMonthTime("2026-12-18T16:00:00Z", "ru", MSK, now), "18 декабря, 19:00");
+    assert.equal(formatDayMonthTime("2026-12-18T16:00:00Z", "en", TOKYO, now), "19 December, 01:00");
+  });
+
+  it("[MOBILE] shortDay / shortDateTime: one short date for every area", () => {
+    // 31 December → 3 January: another calendar year, and no year in the text.
+    const newYearsEve = "2026-12-31T09:00:00Z";
+    assert.equal(shortDay("2027-01-03T16:00:00Z", "ru", MSK, newYearsEve), "3 янв.");
+    assert.equal(shortDateTime("2027-01-03T16:00:00Z", "en", MSK, newYearsEve), "3 Jan, 19:00");
+    // 301 days away has one, 299 does not.
+    const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000);
+    assert.equal(shortDay(daysAgo(301), "ru", MSK, now), "25 февр. 2026");
+    assert.equal(shortDay(daysAgo(299), "ru", MSK, now), "27 февр.");
+    assert.equal(shortDateTime(daysAgo(301), "en", MSK, now), "25 Feb 2026, 12:00");
+    assert.equal(shortDay("garbage", "ru", MSK, now), "");
+    assert.equal(shortDateTime("garbage", "ru", MSK, now), "");
   });
 });

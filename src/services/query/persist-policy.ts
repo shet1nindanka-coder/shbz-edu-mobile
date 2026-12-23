@@ -21,7 +21,7 @@ export const QUERY_GC_TIME_MS = 24 * 60 * 60 * 1000;
 export const QUERY_STALE_TIME_MS = 15_000;
 
 /** Bump to discard every persisted cache written by an older build (shape changes of responses). */
-export const PERSIST_BUSTER = "shbz-query-v2";
+export const PERSIST_BUSTER = "shbz-query-v3";
 
 export const PERSIST_STORAGE_KEY = "shbz-query-cache";
 

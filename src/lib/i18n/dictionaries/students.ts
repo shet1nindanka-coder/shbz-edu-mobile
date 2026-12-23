@@ -50,9 +50,9 @@ export const studentsRu = {
     notSolved: "не решено: {n}"
   },
   list: {
-    kicker: "Ученики",
-    title: "Аккаунты и прогресс",
-    addStudent: "Добавить ученика",
+    title: "Ученики",
+    // Первая строка внутри формы: «Имя» без неё не говорило, чьё оно.
+    newStudent: "Новый ученик",
     currentStudents: "Ученики",
     empty: "Пока ни одного ученика не добавлено.",
     colStudent: "Ученик",
@@ -99,14 +99,29 @@ export const studentsRu = {
       waiting: "Резюме появится, когда ученик начнёт решать: после первых отметок по номерам, начатого ДЗ или занятия с итогами.",
       hint: "Резюме пишется по фактам ниже и обновляется само после новых занятий и проверок, не чаще раза в день."
     },
+    // Счёты перечней «верно 3, с ошибками 1»: нули не пишутся (joinCounts, lib/join-counts.ts).
+    // Без рода: пол ученика не хранится, «решил» о девочке звучит неверно (QA 10.12.2026).
+    counts: {
+      green: "верно {n}",
+      yellow: "с ошибками {n}",
+      red: "не решено {n}",
+      solved: "решено {n}",
+      skipped: "без попытки {n}",
+      present: "присутствие {n}",
+      late: "опоздания {n}",
+      absent: "пропуски {n}",
+      excused: "по уважительной {n}",
+      done: "выполнено {n}",
+      partial: "частично {n}",
+      untouched: "не начато {n}"
+    },
     current: {
       title: "Что решает сейчас",
       noTopics: "Отметок по номерам пока нет.",
-      progress: "решено {percent}% · верно {green}, с ошибками {yellow}, не решено {red} из {total}",
+      progress: "решено {percent}% · {counts} из {total}",
       lessons: "Последние занятия",
       noLessons: "Занятий пока не было.",
-      // Без рода: пол ученика не хранится, «решил» о девочке звучит неверно (QA 10.12.2026).
-      lessonResult: "решено {solved}, с ошибками {partial}, не решено {notSolved}, без попытки {skipped} из {total}",
+      lessonResult: "{counts} из {total}",
       lessonUnmarked: "итоги ещё не отмечены · номеров: {total}",
       lessonPartlyMarked: "без отметки {n}",
       untitledLesson: "Занятие",
@@ -119,12 +134,8 @@ export const studentsRu = {
     },
     level: {
       title: "Уровень и темп",
-      speed: "Скорость",
-      speedValue: "{n} из 10",
-      speedNotSet: "не указана",
       clean: "Решает верно",
       cleanValue: "{percent}% отмеченных номеров",
-      counts: "верно {green} · с ошибками {yellow} · не решено {red}",
       noMarks: "отметок пока нет",
       recent: "Решено",
       recentValue: "за 7 дней — {week}, за 30 дней — {month}",
@@ -139,8 +150,7 @@ export const studentsRu = {
       noLessons: "занятий с итогами пока не было",
       levels: "Уровни",
       // {level} — самый высокий уровень решённых номеров темы.
-      topicLevel: "{topic} — решено до уровня {level}",
-      noLevels: "уровни появятся после первых решённых номеров"
+      topicLevel: "{topic} — решено до уровня {level}"
     },
     weak: {
       title: "Ошибки и слабые места",
@@ -169,10 +179,8 @@ export const studentsRu = {
     discipline: {
       title: "Дисциплина",
       attendance: "Посещаемость за 2 месяца",
-      attendanceValue: "присутствие {present} · опоздания {late} · пропуски {absent} · по уважительной {excused}",
       noAttendance: "отметок посещаемости нет",
       homework: "ДЗ за 2 месяца",
-      homeworkValue: "выполнено {done} · частично {partial} · не начато {untouched}",
       homeworkOverdue: "из незавершённых просрочено: {n}",
       noHomework: "ДЗ не выдавались",
       activity: "Активность",
@@ -182,7 +190,7 @@ export const studentsRu = {
     },
     notes: {
       title: "Заметка и скорость",
-      hint: "Заполняют учителя. Заметку читают другие учителя и ИИ при подборе; ученик её не видит."
+      visibility: "Видят учителя и ИИ, ученик — нет. Сохраняется само."
     }
   },
   detail: {
@@ -241,12 +249,8 @@ export const studentsRu = {
     injectionTitle: "На фото найдена надпись-инструкция для ИИ",
     injectionUnreliable: "Вердикты этой проверки могут быть недостоверны.",
     completed: "Выполнено",
-    overdue: "Просрочено",
-    issuedAt: "Выдано {date}",
-    deadlineUntil: "дедлайн до {date}",
-    // ДЗ файлом: задания и ответы — отдельными PDF.
-    downloadTasks: "Задания · PDF",
-    downloadAnswers: "Ответы · PDF",
+    // Срок в шапке карточки: «до 18 декабря, 19:00 · через 2 дня».
+    deadlineUntil: "до {date}",
     cancelLabel: "Отменить ДЗ",
     cancelTitle: "Отменить ДЗ?",
     cancelLine1: "ДЗ будет удалено, дедлайны сняты с его номеров.",
@@ -264,7 +268,6 @@ export const studentsRu = {
     statusRed: "Красные",
     statusUnmarked: "Не отмечено",
     statusAria: "Статусы номеров",
-    deadlineLabel: "Срок",
     deadlineToday: "сегодня",
     deadlineTomorrow: "завтра",
     deadlineInForms: ["через {n} день", "через {n} дня", "через {n} дней"],
@@ -309,7 +312,7 @@ export const studentsRu = {
     title: "Выдать домашнее задание",
     dbOutdated: "Выдача ДЗ появится здесь после обновления базы данных до актуальной версии.",
     noTopics: "Темы пока не добавлены",
-    selectNumbersAndDeadline: "Выберите номера и укажите дедлайн.",
+    selectNumbersAndDeadline: "Выберите номера и укажите срок сдачи.",
     assignFailed: "Не удалось выдать ДЗ.",
     assigned: "ДЗ выдано. Посмотреть его можно во вкладке «Проверка ДЗ».",
     // Со ссылкой на карточку выданного ДЗ в «Проверке ДЗ» (QA 09.12.2026).
@@ -323,12 +326,12 @@ export const studentsRu = {
     selected: "Выбрано: {n}",
     selectedAcrossTopics: "Выбрано: {n} · тем: {topics}",
     titlePlaceholder: "Название (необязательно)",
-    deadlinePlaceholder: "Дедлайн",
+    deadlinePlaceholder: "Срок сдачи",
     assigning: "Выдаем…",
     assign: "Выдать ДЗ",
     pickWithAi: "Подобрать ИИ",
     clearSelection: "Снять выбор",
-    steps: "1. Кликните по номерам ниже, чтобы выбрать их — можно в нескольких темах, выбор сохраняется · 2. Задайте дедлайн · 3. Нажмите «Выдать ДЗ».",
+    steps: "1. Кликните по номерам ниже, чтобы выбрать их — можно в нескольких темах, выбор сохраняется · 2. Задайте срок сдачи · 3. Нажмите «Выдать ДЗ».",
     alreadyAssigned: "Уже в ДЗ до {date}"
   },
   // Вкладка «Занятия».
@@ -337,7 +340,6 @@ export const studentsRu = {
     description:
       "Проведённые и запланированные занятия ученика. Отмечайте итоги светофором, правьте наборы и пересобирайте подбор.",
     status: {
-      PLANNED: "Запланировано",
       ACTIVE: "Идёт",
       FINISHED: "Завершено"
     },
@@ -358,9 +360,7 @@ export const studentsRu = {
     aiPicking: "ИИ подбирает задания…",
     stalePlan: "План не собрался: задача, похоже, потерялась при перезапуске сервера. Нажмите «Повторить» — соберём заново.",
     retry: "Повторить",
-    mainPart: "Основная часть",
     howSolved: "Как решил на занятии?",
-    extraPart: "Дополнительно — если успел",
     emptySet: "Набор задач пуст — добавьте номера вручную или запустите пересборку.",
     assignFromResults: "Выдать ДЗ по итогам",
     downloadPdf: "Скачать PDF",
@@ -385,10 +385,7 @@ export const studentsRu = {
   // Форма «Добавить ученика» (учитель).
   createForm: {
     firstName: "Имя",
-    // Не настоящие имена: «Мария» / «Смирнова» путали с учениками из списка (QA 09.12.2026).
-    firstNamePlaceholder: "Имя",
     lastName: "Фамилия",
-    lastNamePlaceholder: "Фамилия",
     login: "Логин",
     password: "Пароль",
     // Форма учителя: логин и пароль подставляются сами по имени и фамилии.
@@ -406,7 +403,6 @@ export const studentsRu = {
   },
   // Окно с логином и паролем после создания аккаунта.
   credentials: {
-    kicker: "Аккаунт создан",
     intro: "{name} уже может входить на платформу. Пароль показывается только сейчас — восстановить его позже нельзя, можно только задать новый.",
     messageTitle: "Сообщение для передачи",
     site: "Сайт",
@@ -430,7 +426,6 @@ export const studentsRu = {
   // Модалка «Сменить пароль» для ученика и учителя.
   passwordReset: {
     button: "Сменить пароль",
-    kicker: "Смена пароля",
     heading: "Новый пароль для «{name}»",
     student: {
       dialogLabel: "Сменить пароль ученика",
@@ -478,15 +473,14 @@ export const studentsRu = {
   aiProfile: {
     speedNotSet: "Не указана",
     speedOf: "{n} из 10",
-    speed: "Скорость",
-    speedAria: "Скорость ученика",
+    speed: "Скорость решения",
+    speedAria: "Скорость решения ученика",
     aiNote: "Заметка",
     aiNotePlaceholder: "Например: теряется в длинных выкладках"
   },
   // /teacher/accounts — вкладка разработчика «аккаунты».
   accounts: {
-    kicker: "Аккаунты",
-    title: "Создание аккаунтов",
+    title: "Аккаунты",
     newAccount: "Новый аккаунт",
     directory: "Учителя и ученики",
     notices: {
@@ -571,7 +565,6 @@ export const studentsRu = {
     noResources: "Без занятий",
     delete: "Удалить",
     dialogAria: "Удалить учителя",
-    kicker: "Удаление аккаунта",
     heading: "Удалить учителя «{name}»?",
     description:
       "Аккаунт и все его сессии будут удалены безвозвратно. Ученики остаются на платформе: они общие и к учителю не привязаны. Загруженные им файлы и история проверок ДЗ сохранятся.",
@@ -649,9 +642,8 @@ export const studentsEn: typeof studentsRu = {
     notSolved: "not solved: {n}"
   },
   list: {
-    kicker: "Students",
-    title: "Accounts and progress",
-    addStudent: "Add a student",
+    title: "Students",
+    newStudent: "New student",
     currentStudents: "Current students",
     empty: "No students added yet.",
     colStudent: "Student",
@@ -695,13 +687,27 @@ export const studentsEn: typeof studentsRu = {
       waiting: "The summary will appear once the student starts working: after the first marked problems, started homework or a lesson with results.",
       hint: "The summary is written from the facts below and refreshes on its own after new lessons and checks, at most once a day."
     },
+    counts: {
+      green: "correct {n}",
+      yellow: "with mistakes {n}",
+      red: "not solved {n}",
+      solved: "solved {n}",
+      skipped: "not reached {n}",
+      present: "present {n}",
+      late: "late {n}",
+      absent: "absent {n}",
+      excused: "excused {n}",
+      done: "done {n}",
+      partial: "partly {n}",
+      untouched: "not started {n}"
+    },
     current: {
       title: "What they are working on",
       noTopics: "No marked problems yet.",
-      progress: "{percent}% solved · correct {green}, with mistakes {yellow}, not solved {red} of {total}",
+      progress: "{percent}% solved · {counts} of {total}",
       lessons: "Recent lessons",
       noLessons: "No lessons yet.",
-      lessonResult: "solved {solved}, with mistakes {partial}, not solved {notSolved}, not reached {skipped} of {total}",
+      lessonResult: "{counts} of {total}",
       lessonUnmarked: "results not marked yet · problems: {total}",
       lessonPartlyMarked: "not marked yet {n}",
       untitledLesson: "Lesson",
@@ -714,12 +720,8 @@ export const studentsEn: typeof studentsRu = {
     },
     level: {
       title: "Level and pace",
-      speed: "Speed",
-      speedValue: "{n} of 10",
-      speedNotSet: "not set",
       clean: "Solves correctly",
       cleanValue: "{percent}% of marked problems",
-      counts: "correct {green} · with mistakes {yellow} · not solved {red}",
       noMarks: "no marks yet",
       recent: "Solved",
       recentValue: "in 7 days — {week}, in 30 days — {month}",
@@ -729,8 +731,7 @@ export const studentsEn: typeof studentsRu = {
       lessonValueForms: ["{n} problem on average, {solved} of them solved", "{n} problems on average, {solved} of them solved"],
       noLessons: "no lessons with results yet",
       levels: "Levels",
-      topicLevel: "{topic} — solved up to level {level}",
-      noLevels: "levels appear after the first solved problems"
+      topicLevel: "{topic} — solved up to level {level}"
     },
     weak: {
       title: "Mistakes and weak spots",
@@ -757,10 +758,8 @@ export const studentsEn: typeof studentsRu = {
     discipline: {
       title: "Discipline",
       attendance: "Attendance in 2 months",
-      attendanceValue: "present {present} · late {late} · absent {absent} · excused {excused}",
       noAttendance: "no attendance marks",
       homework: "Homework in the last 2 months",
-      homeworkValue: "done {done} · partly {partial} · not started {untouched}",
       homeworkOverdue: "unfinished and overdue: {n}",
       noHomework: "no homework assigned",
       activity: "Activity",
@@ -770,7 +769,7 @@ export const studentsEn: typeof studentsRu = {
     },
     notes: {
       title: "Note and speed",
-      hint: "Filled in by teachers. The note is read by other teachers and by the AI when picking problems; the student does not see it."
+      visibility: "Teachers and the AI can see this, the student cannot. It saves itself."
     }
   },
   detail: {
@@ -825,11 +824,7 @@ export const studentsEn: typeof studentsRu = {
     injectionTitle: "The photo contains an instruction aimed at the AI",
     injectionUnreliable: "The verdicts of this check may be unreliable.",
     completed: "Completed",
-    overdue: "Overdue",
-    issuedAt: "Assigned {date}",
     deadlineUntil: "due {date}",
-    downloadTasks: "Problems · PDF",
-    downloadAnswers: "Answers · PDF",
     cancelLabel: "Cancel homework",
     cancelTitle: "Cancel this homework?",
     cancelLine1: "The homework will be deleted and the deadlines removed from its problems.",
@@ -845,7 +840,6 @@ export const studentsEn: typeof studentsRu = {
     statusRed: "Red",
     statusUnmarked: "Unmarked",
     statusAria: "Problem statuses",
-    deadlineLabel: "Due",
     deadlineToday: "today",
     deadlineTomorrow: "tomorrow",
     deadlineInForms: ["in {n} day", "in {n} days"],
@@ -912,7 +906,6 @@ export const studentsEn: typeof studentsRu = {
     description:
       "The student's past and upcoming lessons. Mark results with the traffic light, edit the problem sets and regenerate the selection.",
     status: {
-      PLANNED: "Planned",
       ACTIVE: "In progress",
       FINISHED: "Finished"
     },
@@ -932,9 +925,7 @@ export const studentsEn: typeof studentsRu = {
     aiPicking: "AI is picking problems…",
     stalePlan: "The plan was not built: the job seems to have been lost on a server restart. Press “Retry” to build it again.",
     retry: "Retry",
-    mainPart: "Main part",
     howSolved: "How did it go in the lesson?",
-    extraPart: "Extra — if there is time",
     emptySet: "The problem set is empty — add problems manually or regenerate it.",
     assignFromResults: "Assign homework from results",
     downloadPdf: "Download PDF",
@@ -956,9 +947,7 @@ export const studentsEn: typeof studentsRu = {
   },
   createForm: {
     firstName: "First name",
-    firstNamePlaceholder: "First name",
     lastName: "Last name",
-    lastNamePlaceholder: "Last name",
     login: "Login",
     password: "Password",
     autoPlaceholder: "filled in automatically",
@@ -973,7 +962,6 @@ export const studentsEn: typeof studentsRu = {
     createdTitle: "Student account created"
   },
   credentials: {
-    kicker: "Account created",
     intro: "{name} can sign in now. The password is shown only once — it cannot be recovered later, only replaced with a new one.",
     messageTitle: "Message to pass on",
     site: "Site",
@@ -995,7 +983,6 @@ export const studentsEn: typeof studentsRu = {
   },
   passwordReset: {
     button: "Reset password",
-    kicker: "Password reset",
     heading: "New password for “{name}”",
     student: {
       dialogLabel: "Reset the student's password",
@@ -1039,14 +1026,13 @@ export const studentsEn: typeof studentsRu = {
   aiProfile: {
     speedNotSet: "Not set",
     speedOf: "{n} of 10",
-    speed: "Speed",
-    speedAria: "Student speed",
+    speed: "Solving speed",
+    speedAria: "Solving speed of the student",
     aiNote: "Note",
     aiNotePlaceholder: "For example: gets lost in long derivations"
   },
   accounts: {
-    kicker: "Accounts",
-    title: "Create accounts",
+    title: "Accounts",
     newAccount: "New account",
     directory: "Teachers and students",
     notices: {
@@ -1123,7 +1109,6 @@ export const studentsEn: typeof studentsRu = {
     noResources: "No lessons",
     delete: "Delete",
     dialogAria: "Delete teacher",
-    kicker: "Account deletion",
     heading: "Delete teacher “{name}”?",
     description:
       "The account and all its sessions will be deleted permanently. Students stay on the platform: they are shared and not tied to a teacher. Files the teacher uploaded and the homework check history will be kept.",

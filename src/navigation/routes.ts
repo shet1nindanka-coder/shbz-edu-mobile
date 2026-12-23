@@ -28,7 +28,7 @@
  * │ student.homework          │ /student/homeworks/[assignmentId]             │ tab 3 stack              │
  * │ student.deadlines         │ /student/deadlines                            │ tab 4 «расписание»       │
  * │ student.theory            │ /student/theory ?topic                        │ tab 5 «теория»           │
- * │ student.info              │ /student/info                                 │ tab 6 «инфа» (tablet dock; a phone opens it from the profile) │
+ * │ student.info              │ /student/info ?exam                           │ tab 6 «инфа» (tablet dock; a phone opens it from the profile) │
  * │ student.number            │ /student/numbers/[number]                     │ student stack, over tabs │
  * ├───────────────────────────┼───────────────────────────────────────────────┼──────────────────────────┤
  * │ teacher.home              │ /teacher                                      │ tab 1 «обзор»            │
@@ -100,6 +100,7 @@ import {
   type TeacherSort,
   type UserRole,
 } from "@/api/types";
+import { parseExamKind } from "@/domain/exam-kind";
 import { isPlausibleFileId } from "@/domain/file-access";
 import { parseJournalSections } from "@/domain/journal-query";
 import { parseDayKey } from "@/domain/stats-period";
@@ -140,7 +141,8 @@ export type ScreenParams = {
   "student.deadlines": undefined;
   /** `topicId` — the topic's card is scrolled into view and lit for a moment (`?topic=`). */
   "student.theory": { topicId?: string } | undefined;
-  "student.info": undefined;
+  /** `oge` — the title «ОГЭ» is open; ЕГЭ, the default, has no param (98 §5.1). */
+  "student.info": { exam?: "oge" } | undefined;
   "student.number": { number: string };
   "teacher.home": undefined;
   "teacher.students": undefined;
@@ -163,6 +165,7 @@ export type ScreenParams = {
   "planner.lessonNew": { studentId?: string; kind?: "open" };
   "planner.lessonBoard": { lessonId: string };
   /** Never opened without one of the two (the site answers 404). */
+  /** Without params — the chooser of the student (98 §5.1). */
   "planner.draftNew": { lessonId?: string; studentId?: string };
   "planner.draftBoard": { planId: string };
   "planner.schedule": undefined;
@@ -358,6 +361,9 @@ function paramsOf(link: AppLink): Record<string, string> {
       break;
     case "student.theory":
       if (link.topicId) params.topic = link.topicId;
+      break;
+    case "student.info":
+      if (link.exam) params.exam = link.exam;
       break;
     case "student.homework":
       params.assignmentId = link.assignmentId;
@@ -628,6 +634,11 @@ export function callsScopeParam(value: RawParam): "all" | undefined {
   return stringParam(value) === "all" ? "all" : undefined;
 }
 
+/** `exam` of «ЕГЭ · ОГЭ» (`parseExamKind`): only "oge" is kept, ЕГЭ is the default and has no param (98 §5.1). */
+export function examParam(value: RawParam): "oge" | undefined {
+  return parseExamKind(stringParam(value)) === "oge" ? "oge" : undefined;
+}
+
 /** `passwordWeak` of the settings: only "1" is true. */
 export function passwordWeakParam(value: RawParam): true | undefined {
   return stringParam(value) === "1" ? true : undefined;
@@ -726,7 +737,6 @@ export function parseAppLink(raw: unknown): AppLink | null {
     case "student.home":
     case "student.lesson":
     case "student.deadlines":
-    case "student.info":
     case "teacher.home":
     case "teacher.students":
     case "content.topics":
@@ -738,6 +748,8 @@ export function parseAppLink(raw: unknown): AppLink | null {
       return { screen: data.screen };
     case "student.homeworks":
       return data.gone === true ? { screen: "student.homeworks", gone: true } : { screen: "student.homeworks" };
+    case "student.info":
+      return data.exam === "oge" ? { screen: "student.info", exam: "oge" } : { screen: "student.info" };
     case "student.theory": {
       const topicId = text(data.topicId);
       return topicId ? { screen: "student.theory", topicId } : { screen: "student.theory" };

@@ -46,7 +46,14 @@ function DraftNew({ source }: { source: DraftSource }) {
   // the header would grow by it when the form arrives.
   const loadFailed = form.isError || isWaitingForNetwork(form);
   const header = (aside?: ReactNode) => (
-    <DetailAppBar title={t.title} subtitle={data ? data.kicker : loadFailed ? undefined : '\u00a0'} backTitle={m.shell.tabs.lessons} aside={aside} testID="draft-new-app-bar" />
+    <DetailAppBar
+      title={t.title}
+      // SYNC-TODO(planner): the chooser, the student in the field, the numbers picked by hand (97-sync-staff §2.6).
+      subtitle={data ? (data.kicker ?? data.members[0]?.name) : loadFailed ? undefined : '\u00a0'}
+      backTitle={m.shell.tabs.lessons}
+      aside={aside}
+      testID="draft-new-app-bar"
+    />
   );
 
   // On a tablet the form takes the whole width: the header stands there from the first frame.

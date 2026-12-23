@@ -5,7 +5,7 @@ import { errorText, qk, useApi } from '@/api';
 import type { LessonListItem, StudentAttentionItem, CallsAttentionItem } from '@/api/types';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { describeAttentionItem } from '@/domain/teacher-attention';
-import { lessonWhen } from '@/domain/lesson-when';
+import { formatLessonWhen } from '@/domain/lesson-when';
 import { correctedNow } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
@@ -35,8 +35,8 @@ import {
   widthForText,
 } from '@/ui';
 
-import { joinFacts, unbrokenFacts } from './facts-line';
-import { attentionTarget, lessonAudience, materialsLine, pulseFooterTitle, pulseRowView, upcomingLessons } from './home/overview-model';
+import { joinFacts } from './facts-line';
+import { attentionTarget, lessonAudience, pulseFooterTitle, pulseRowView, upcomingLessons } from './home/overview-model';
 
 /** How many lessons «Ближайшие занятия» lists after the nearest one (tablet). */
 const UPCOMING_ROWS = 3;
@@ -49,8 +49,7 @@ const CHIP_BESIDE_MIN_WINDOW = 1000;
  * (an overdue homework, numbers to check, red numbers, and one row for the parent calls that are due), each
  * row with its one chip and a line of details; «Ученики» — the pulse of the focus students (the favorites and
  * the students of the lessons of the coming week; an idle one shows his nearest lesson or homework due date)
- * with «Все на главной (N)» when some are hidden, else «Ученики и прогресс»; and «Материалы» — the bank in
- * numbers. A tablet lays the queue and the upcoming lessons next to the students. The blocks enter with the
+ * with «Все на главной (N)» when some are hidden, else «Список учеников». A tablet lays the queue and the upcoming lessons next to the students. The blocks enter with the
  * `Screen` cascade.
  *
  * Every block but the lesson comes from `GET /teacher/home`; the nearest lesson comes from the lessons list
@@ -91,13 +90,12 @@ export function TeacherHomeScreen() {
 
   const openBoard = (lesson: LessonListItem) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id });
 
-  /** The one caption of a lesson: when it is («Сегодня в 17:00»). */
-  const whenOf = (lesson: LessonListItem) => (lesson.startsAt ? lessonWhen(lesson.startsAt, lesson.status === 'ACTIVE', now, locale, mt, zone) : '');
-  /** For screen readers the when-line also names the only student («Сегодня в 17:00 · Илья Смирнов»). */
-  const spokenWhenOf = (lesson: LessonListItem) => {
-    const who = lessonAudience(lesson);
-    return who ? format(mt.lessonWith, { when: whenOf(lesson), who }) : whenOf(lesson);
-  };
+  // SYNC-TODO(teacher): the lesson card and rows by 98 §3.5 (`lessonRowName`), the titles inside their cards (98 §3.7).
+  /** The one caption of a lesson: when it is («сегодня, 17:00»), or «Идёт». */
+  const whenOf = (lesson: LessonListItem) =>
+    lesson.status === 'ACTIVE' ? dict.planner.lessonStatus.ACTIVE : lesson.startsAt ? formatLessonWhen(lesson.startsAt, now, locale, dict.planner.common.days, zone) : '';
+  /** For screen readers the when-line also names the only student («сегодня, 17:00 · Илья Смирнов»). */
+  const spokenWhenOf = (lesson: LessonListItem) => [whenOf(lesson), lessonAudience(lesson)].filter(Boolean).join(' · ');
 
   const chipBeside = theme.tablet && window.width >= widthForText(CHIP_BESIDE_MIN_WINDOW, window.fontScale);
   /** Rows of «Требует внимания». `inset` 0 inside a tablet panel, which pads its content itself. */
@@ -240,26 +238,6 @@ export function TeacherHomeScreen() {
     return rows;
   };
 
-  /** «Материалы»: the shared bank in numbers; the row opens the topics. */
-  const materialsRow = (inset: number | undefined) =>
-    summary ? (
-      <ListRow
-        left={
-          <View style={styles.rowIcon}>
-            <Icon name={navIcons.teacher.topics} size={theme.sizes.icon.md} color="label" />
-          </View>
-        }
-        title={t.reference.materials}
-        subtitle={unbrokenFacts(materialsLine(summary.stats, locale, t.reference))}
-        subtitleLines={2}
-        chevron
-        inset={inset}
-        divider={false}
-        onPress={() => navigation.open({ screen: 'content.topics' })}
-        testID="teacher-home-materials"
-      />
-    ) : null;
-
   // The cached overview stays on screen when a refresh fails: say so instead of hiding it (not a lost connection).
   const refreshFailure = refreshFailureOf(home);
   const refreshError = refreshFailure ? (
@@ -321,7 +299,6 @@ export function TeacherHomeScreen() {
             testID="teacher-home-pulse"
           >
             {pulseRows(0)}
-            <View style={styles.materials}>{materialsRow(0)}</View>
           </Panel>
         </Panels>
       </>
@@ -347,7 +324,6 @@ export function TeacherHomeScreen() {
             <Card testID="teacher-home-pulse">{pulseRows(undefined)}</Card>
           )}
         </View>
-        <ListCard>{materialsRow(undefined)}</ListCard>
       </>
     );
   }
@@ -387,5 +363,4 @@ const useStyles = makeStyles((t) => ({
   // Rows bring their own height and hairlines: the panel's gap between blocks is not wanted between them.
   panelRows: { gap: 0 },
   subCaption: { paddingTop: t.space.lg, paddingBottom: t.space.xxs },
-  materials: { paddingTop: t.space.md },
 }));

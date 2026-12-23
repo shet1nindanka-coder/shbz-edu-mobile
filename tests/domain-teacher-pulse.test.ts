@@ -93,7 +93,7 @@ test("describePulseMeta: занятие сегодня важнее активн
     sr: "решено 4 за 7 дней, последняя активность — сегодня"
   });
   assert.deepEqual(describePulseMeta({ solved7: 0, daysAgo: 7, lessonAt: null }, "en", enPulse, MSK), {
-    text: "0 in 7 days · 7 days ago",
+    text: "active 7 days ago",
     sr: "0 solved in the last 7 days, last active 7 days ago"
   });
   assert.deepEqual(describePulseMeta({ solved7: 0, daysAgo: null, lessonAt: null }, "ru", ruPulse, MSK), {

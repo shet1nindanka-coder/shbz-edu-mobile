@@ -11,6 +11,7 @@ import {
   MIN_NODES_FOR_VERDICT,
   UP_RATIO,
   classifyAvailability,
+  hasBrokenRegion,
   summarizeOutcomes,
   type AvailabilitySummary,
 } from "@/domain/availability-check";
@@ -79,4 +80,22 @@ test("classifyAvailability: границы долей", () => {
   // Заграница отвалилась целиком при живой России — тоже «частично».
   assert.equal(classifyAvailability({ ...summary(10, 20, [10, 10]), abroadOk: 0, abroadTotal: 10 }), "DEGRADED");
   assert.equal(classifyAvailability(summary(5, 5)), "UP");
+});
+
+test("hasBrokenRegion: Россия или заграница целиком — от трёх узлов и меньше половины", () => {
+  const summary = (ru: [number, number], abroad: [number, number]): AvailabilitySummary => ({
+    okCount: ru[0] + abroad[0],
+    totalCount: ru[1] + abroad[1],
+    ruOk: ru[0],
+    ruTotal: ru[1],
+    abroadOk: abroad[0],
+    abroadTotal: abroad[1],
+    avgMs: null,
+    failures: [],
+  });
+  assert.equal(hasBrokenRegion(summary([3, 8], [7, 7])), true);
+  assert.equal(hasBrokenRegion(summary([4, 8], [7, 7])), false);
+  assert.equal(hasBrokenRegion(summary([5, 5], [1, 7])), true);
+  // Two nodes say nothing about a region.
+  assert.equal(hasBrokenRegion(summary([0, 2], [7, 7])), false);
 });

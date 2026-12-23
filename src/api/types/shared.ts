@@ -2,7 +2,7 @@
  * Shared wire and client types.
  * Source: docs/spec/00-unified-contract.md §1.3 (error envelope: 90-addendum-1 A.2; files: 90-addendum-4 §3.8;
  * navigation: 90-addendum-2 B.5 – B.6; realtime: 90-addendum-6 §8.3); changed by 92-sync-contract.md,
- * 94-sync-contract.md §2.2, §3, §4.4 and 96-sync-contract.md §2.2, §3.
+ * 94-sync-contract.md §2.2, §3, §4.4, 96-sync-contract.md §2.2, §3 and 98-sync-contract.md §4.
  *
  * The `ApiError` class lives in `src/api/errors.ts`; `FileService` and `PreferencesStore` live in
  * `src/api/client.ts` (next to `ApiClient`, not members of it).
@@ -156,11 +156,12 @@ export type EndpointErrorCode =
   | "alreadyFinished" /* 409 */
   | "alreadyStarted" /* 409 scheduleLesson: a lesson does not move after its start */
   | "tooManyNumbers" /* 400 createLesson, params.max = 40 */
-  | "tooManyMain" /* 400 saveLessonItems, params.max = 40: the main part grew over the limit */
+  | "tooManyMain" /* 400 saveLessonItems, params.max = 40: the main part grew over the limit; createHomeworkPlan: more than 40 picked */
   | "tooManyExtra" /* 400 saveLessonItems, params.max = 40: the extra part grew over the limit */
   | "scheduleFailed" /* 500 */
   | "finishFailed" /* 500 */
   | "numbersRequired" /* 400 */
+  | "pickNumbers" /* 400 createHomeworkPlan: a set picked by hand holds nothing known (98 R15) */
   | "homeworkAlreadyIssued" /* 409 */
   | "blockedNumbers" /* 409, details.numbers: string[] */
   | "budgetExhausted" /* 429 WITHOUT retryAfterSeconds; optional details.resetAt */
@@ -168,7 +169,7 @@ export type EndpointErrorCode =
   | "invalidResult" /* 400 */
   | "noHomeworkHandout" /* 404 handout requested for a homework draft */
   | "pdfRendererUnavailable" /* 503 format=pdf only; offer format=html */
-  | "topicAndDeadlineRequired" /* 400 */
+  | "topicAndDeadlineRequired" /* 400 createHomeworkPlan, setHomeworkPlanDeadline: a deadline in the future is required */
   | "missingTopicOrDeadline" /* 400 */
   | "deadlinePassed" /* 400 */
   // 92 §3 open lessons, leaders, join requests, per-participant AI pick
@@ -184,7 +185,6 @@ export type EndpointErrorCode =
   | "lessonEnded" /* 409 */
   | "noSeatsLeft" /* 409 */
   | "joinDecisionFailed" /* 500 */
-  | "editNotForDraft" /* 400 */
   | "editNeedsItems" /* 400 */
   | "setFull" /* 409 */
   // 94 R11 planner rules
@@ -467,10 +467,23 @@ export type NotificationItem = {
 };
 
 export type NotificationsResponse = {
-  /** Newest 20. */
+  /** The newest 20, then every older UNREAD row, at most 100 more (98 R23); newest first. */
   notifications: NotificationItem[];
   /** Count of ALL unread notifications. */
   unreadCount: number;
+};
+
+/**
+ * How a lesson is named (98 R13). Rendered by the server in the session locale and the device zone (94 R1); the app never
+ * builds a title. A part of every DTO of a lesson that a screen shows beside a day or in a list.
+ */
+export type LessonNaming = {
+  /** The full title: «Математика, пятница 18:30» or the teacher's own. For questions, notifications, the call, files. */
+  title: string;
+  /** The title is automatic: a list of the staff puts the only student's name in its place (`lessonRowName`). */
+  autoTitle: boolean;
+  /** The name beside a day or a time: «Математика», or the teacher's own title. */
+  nameNearTime: string;
 };
 
 /**
@@ -500,6 +513,23 @@ export type NotificationParamsByType = {
     /** Legacy rows only; nothing creates it now. */
     | { variant: "deadline"; topic: string | null; topicCount?: number; numbers: string; count: number; deadlineAt: IsoDateTime };
   "homework-checked": { correct: number; incorrect: number; uncertain: number; applied: number };
+  /** Staff: a student has sent a homework solution. One row per homework and recipient, raised again by news (98 §6). */
+  "homework-submitted": {
+    assignmentId: string;
+    name: string;
+    /** The teacher's own title; null = «ДЗ N · Тема» from `order` and `topics`. */
+    title: string | null;
+    order: number;
+    topics: string;
+    /** Photos attached now: they wait for a check. */
+    photos: number;
+    /** Over the whole homework, the freshest verdict of every number; absent while no check has ended. */
+    correct?: number;
+    incorrect?: number;
+    uncertain?: number;
+    /** The last check found no number of this homework in the photos. */
+    nothingFound: boolean;
+  };
   /** A lesson was deleted before its start: an open one the student signed up for, or one set for him (`assigned`). */
   "lesson-cancelled": LessonTitleParams & { startsAt: IsoDateTime; variant?: "assigned" };
   /** A lesson was set for the student (`lessonScheduleNotice`), or moved (`variant: "moved"`). */
@@ -536,9 +566,11 @@ export type DashboardRealtimeEvent =
   /** `teacherId` = primary leader; null = open lesson without a leader (only DEVELOPER receives it). Co-leaders receive it too. */
   | { kind: "lesson-activity"; occurredAt: IsoDateTime; lessonId: string; teacherId: string | null; studentId?: string }
   /** The open-lesson schedule changed (no personal data) — delivered to every role. */
-  | { kind: "schedule-changed"; occurredAt: IsoDateTime; lessonId?: string };
+  | { kind: "schedule-changed"; occurredAt: IsoDateTime; lessonId?: string }
+  /** The bell of ONE user changed: only he receives it, whatever the role; his bell is read again, the page is not (98 R23). */
+  | { kind: "notifications-changed"; occurredAt: IsoDateTime; userId: string };
 
-/** What a `subscribeRealtime` listener receives: the six event kinds, never `connected`. */
+/** What a `subscribeRealtime` listener receives: the seven event kinds, never `connected`. */
 export type RealtimeEvent = Exclude<DashboardRealtimeEvent, { kind: "connected" }>;
 
 export type RealtimeConnectionState =

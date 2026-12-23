@@ -114,7 +114,7 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
 
   const rows = useMemo<Row[]>(
     () =>
-      journalDays(entries, now, t, locale, zone).flatMap((day) => [
+      journalDays(entries, now, dict.planner.common.days, locale, zone).flatMap((day) => [
         { kind: 'day' as const, key: day.key, label: day.label },
         ...day.entries.map((entry, index) => ({
           kind: 'entry' as const,
@@ -123,7 +123,7 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
           last: index === day.entries.length - 1,
         })),
       ]),
-    [entries, now, t, locale, zone],
+    [entries, now, dict.planner.common.days, locale, zone],
   );
 
   const { refreshing, refresh } = usePullRefresh([journal]);

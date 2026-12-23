@@ -336,7 +336,9 @@ function addSyncJournal(b: FixtureBuilder): void {
     category: "DATA",
     action: "developer.availability_check",
     ...DEV,
-    text: { key: "developer.availability_check", params: { ok: 20, total: 20, ruOk: 10, ruTotal: 10, abroadOk: 10, abroadTotal: 10 } },
+    text: { key: "developer.availability_check", params: { ok: 35, total: 35, ruOk: 13, ruTotal: 13, abroadOk: 22, abroadTotal: 22 } },
+    // Two sources since 23.12.2026 (97-sync-developer §3.4): 20 nodes of check-host and 15 of Globalping.
+    meta: { status: "UP", reportUrl: null, sources: "check-host: 20 из 20 · Globalping: 15 из 15" },
   });
   b.audit({
     createdAt: b.at(-11, 3, 5),

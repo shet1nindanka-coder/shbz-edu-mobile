@@ -12,7 +12,7 @@ import { format } from "@/lib/i18n/format";
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/locale";
 
 import { MINUTE_MS, dayKeyToDate, toEpochMs, type DateInput, type MskParts } from "./moscow-time";
-import { DEVICE_ZONE, SCHOOL_ZONE, zonedDayKey, zonedParts, type DisplayZone } from "./time-zone";
+import { DEVICE_ZONE, SCHOOL_ZONE, yearMatters, zonedDayKey, zonedParts, type DisplayZone } from "./time-zone";
 
 type MonthNames = readonly [string, string, string, string, string, string, string, string, string, string, string, string];
 
@@ -68,6 +68,9 @@ const noDateLabel: Record<Locale, string> = { ru: "Без даты", en: "No dat
  * | time             | hour 2-digit, minute 2-digit                         | 09:07                   | 09:07                    |
  * | weekday          | weekday long                                         | четверг                 | Thursday                 |
  * | weekdayDayMonth  | weekday short, day numeric, month long               | чт, 5 ноября            | Thu 5 November           |
+ * | weekdayDayMonthShort | weekday short, day numeric, month short           | чт, 5 нояб.             | Thu 5 Nov                |
+ * | weekdayDayMonthYear  | weekday short, day numeric, month long, year numeric, « г.» removed | чт, 5 ноября 2026 | Thu, 5 November 2026 |
+ * | dayMonthShortYear    | day numeric, month short, year numeric, « г.» removed | 5 нояб. 2026       | 5 Nov 2026               |
  * | dayMonthClock    | day 2-digit, month 2-digit, hour, minute             | 05.11, 09:07            | 05/11, 09:07             |
  * | weekdayDayMonthTime | weekday long, day numeric, month long, hour, minute | четверг, 5 ноября в 09:07 | Thursday 5 November at 09:07 |
  */
@@ -86,6 +89,9 @@ export type MskDateStyle =
   | "time"
   | "weekday"
   | "weekdayDayMonth"
+  | "weekdayDayMonthShort"
+  | "weekdayDayMonthYear"
+  | "dayMonthShortYear"
   | "dayMonthClock"
   | "weekdayDayMonthTime";
 
@@ -132,6 +138,13 @@ function renderParts(parts: MskParts, style: MskDateStyle, locale: Locale): stri
       return WEEKDAYS_LONG[locale][parts.weekday] ?? "";
     case "weekdayDayMonth":
       return `${WEEKDAYS_SHORT[locale][parts.weekday] ?? ""}${ru ? "," : ""} ${parts.day} ${month}`;
+    case "weekdayDayMonthShort":
+      return `${WEEKDAYS_SHORT[locale][parts.weekday] ?? ""}${ru ? "," : ""} ${parts.day} ${MONTHS_SHORT[locale][monthIndex] ?? ""}`;
+    case "weekdayDayMonthYear":
+      // en-GB puts the comma after the weekday only when the year is there: «Thu 5 November» · «Thu, 5 November 2026».
+      return `${WEEKDAYS_SHORT[locale][parts.weekday] ?? ""}, ${parts.day} ${month} ${parts.year}`;
+    case "dayMonthShortYear":
+      return `${parts.day} ${MONTHS_SHORT[locale][monthIndex] ?? ""} ${parts.year}`;
     case "dayMonthClock":
       return `${two(parts.day)}${separator}${two(parts.month)}, ${time}`;
     case "weekdayDayMonthTime":
@@ -227,6 +240,36 @@ export function toIsoDateTimeString(value?: Date | string | null) {
   }
 
   return date.toISOString();
+}
+
+// Dates in words of the site's `lib/time-zone.ts` (23.12.2026): the year only where the date is unclear without it.
+// [MOBILE] `Locale` and `DisplayZone` stand in the place of the Intl tag and the IANA name.
+
+/** «18 декабря»; далёкая дата — с годом: «15 октября 2025» (без «г.»). */
+export function formatDayMonth(value: DateInput, locale: Locale = DEFAULT_LOCALE, zone: DisplayZone = DEVICE_ZONE, now: DateInput = new Date()): string {
+  return formatInZone(value, yearMatters(value, now) ? "shortDate" : "dayMonth", locale, zone) ?? "";
+}
+
+/** «18 декабря, 19:00» — срок ДЗ, где важен и час. */
+export function formatDayMonthTime(value: DateInput, locale: Locale = DEFAULT_LOCALE, zone: DisplayZone = DEVICE_ZONE, now: DateInput = new Date()): string {
+  const day = formatDayMonth(value, locale, zone, now);
+
+  return day && `${day}, ${formatInZone(value, "time", locale, zone) ?? ""}`;
+}
+
+/**
+ * [MOBILE] Every other short date of the app (98 §3.6): «24 нояб.», far «24 нояб. 2025». One rule of the year for all
+ * areas — `yearMatters`, never «another calendar year»: on 31 December a date of 3 January needs no year.
+ */
+export function shortDay(value: DateInput, locale: Locale = DEFAULT_LOCALE, zone: DisplayZone = DEVICE_ZONE, now: DateInput = new Date()): string {
+  return formatInZone(value, yearMatters(value, now) ? "dayMonthShortYear" : "dayMonthShort", locale, zone) ?? "";
+}
+
+/** [MOBILE] «24 нояб., 16:00», far «24 нояб. 2025, 16:00» — `shortDay` with the time. */
+export function shortDateTime(value: DateInput, locale: Locale = DEFAULT_LOCALE, zone: DisplayZone = DEVICE_ZONE, now: DateInput = new Date()): string {
+  const day = shortDay(value, locale, zone, now);
+
+  return day && `${day}, ${formatInZone(value, "time", locale, zone) ?? ""}`;
 }
 
 /** «17:00» — lesson board and live-lesson times (the site's `formatClockTime`). */

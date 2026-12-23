@@ -166,7 +166,7 @@ describe('homework-draft "add a problem" (#121)', () => {
   it('offers the free numbers through a virtualised grid and adds the picked one', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/homework-plans' });
     const plans = await call(app, () => app.mock.planner.listHomeworkPlans());
-    const plan = plans[0];
+    const plan = plans.drafts[0];
     expect(plan).toBeDefined();
     await app.open(`/teacher/homework-plans/${plan.id}`);
     const toggle = app.screen.queryAllByTestId(/^draft-participant-toggle-/)[0];

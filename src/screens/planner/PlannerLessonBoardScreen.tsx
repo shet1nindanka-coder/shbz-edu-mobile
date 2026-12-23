@@ -28,7 +28,7 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
     return (
       <Screen
         testID="planner-lesson-board-screen"
-        header={<DetailAppBar title={dict.planner.lessonDetail.fallbackKicker} backTitle={m.shell.tabs.lessons} />}
+        header={<DetailAppBar title={dict.planner.lessonsSection.lessons} backTitle={m.shell.tabs.lessons} />}
         // As wide as the loaded board: its header must not move when the lesson arrives.
         maxWidth="full"
       >

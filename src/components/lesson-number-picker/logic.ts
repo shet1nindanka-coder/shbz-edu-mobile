@@ -21,6 +21,11 @@ export type PickerNumber = {
   lessonMark?: LessonNumberMark | null;
   /** Deadline of an active homework of the student with this number — «уже в ДЗ до …». */
   inHomeworkUntil?: IsoDateTime | null;
+  /**
+   * Why the number cannot be picked — «уже засчитан»: a homework takes no counted number (98 O4). The card is dimmed and
+   * says the reason in place of its footnote, to the eye and to the screen reader. Absent / null = it can.
+   */
+  blockedReason?: string | null;
   /** The statement; only trusted when the topic's `conditionsLoaded`. */
   conditionLatex?: string | null;
 };
@@ -55,14 +60,15 @@ export function countSelectedInTopic(topic: PickerTopic, selectedIds: ReadonlySe
 /**
  * The line under a card's statement: «Уже был на занятии» (past) or «Есть в запланированном занятии»
  * (planned), and «уже в ДЗ до 5 нояб.» (the day and short month in the viewer's zone), joined with « · »;
- * null when there is nothing to say. Marks never disable a card.
+ * null when there is nothing to say. Marks never disable a card; a blocked one says its reason instead of them.
  */
 export function numberFootnote(
-  number: Pick<PickerNumber, 'lessonMark' | 'inHomeworkUntil'>,
+  number: Pick<PickerNumber, 'lessonMark' | 'inHomeworkUntil' | 'blockedReason'>,
   texts: NumberFootnoteTexts,
   locale: Locale,
   zone: DisplayZone = DEVICE_ZONE,
 ): string | null {
+  if (number.blockedReason) return number.blockedReason;
   const mark = number.lessonMark === 'past' ? texts.alreadyInLesson : number.lessonMark === 'planned' ? texts.plannedInLesson : null;
   const until = number.inHomeworkUntil ? formatInZone(number.inHomeworkUntil, 'dayMonthShort', locale, zone) : null;
   const homework = until ? format(texts.inHomeworkUntil, { date: until }) : null;
@@ -117,10 +123,11 @@ export function topicStatementsOf(read: { isError: boolean; data: Record<string,
 
 /**
  * Whether a card cannot be toggled: everything while a request is in flight (`disabled`); once no more numbers
- * fit into the set (`remaining` ≤ 0) only the cards that are not picked — a picked one can always be taken out.
+ * fit into the set (`remaining` ≤ 0) or when the number is blocked, only the cards that are not picked — a picked one can
+ * always be taken out.
  */
-export function isNumberLocked(input: { selected: boolean; disabled: boolean; remaining: number | undefined }): boolean {
-  return input.disabled || (input.remaining !== undefined && input.remaining <= 0 && !input.selected);
+export function isNumberLocked(input: { selected: boolean; disabled: boolean; remaining: number | undefined; blocked?: boolean }): boolean {
+  return input.disabled || (!input.selected && (input.blocked === true || (input.remaining !== undefined && input.remaining <= 0)));
 }
 
 /** Toggles an id; the selection keeps the order of the presses (the lesson's order of numbers). */

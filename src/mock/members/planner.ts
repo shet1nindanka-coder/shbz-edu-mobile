@@ -20,9 +20,11 @@
 import type { TeacherPlannerApi } from "@/api/client";
 import type { ApiError } from "@/api/errors";
 import type {
+  ComposeBoardTopic,
   CreatePlanOutcome,
   HomeworkNumberStatus,
   HomeworkPlanItem,
+  HomeworkPlanListItem,
   HomeworkPlanParticipant,
   IssueResult,
   Lesson,
@@ -43,6 +45,7 @@ import { teacherPlanDailyLimit } from "@/domain/ai-personal-limits";
 import { estimateModelCostRub } from "@/domain/ai-pricing";
 import { homeworkDraftAutoTitle, lessonAutoTitle } from "@/domain/auto-title";
 import { daysUntil, normalizeHomeworkParams } from "@/domain/homework-plan";
+import { homeworkPlanList } from "@/domain/homework-plan-list";
 import { pickMainTopicId, topicsNamedInInstruction } from "@/domain/homework-topics";
 import {
   collectAvailableNumbers,
@@ -64,6 +67,7 @@ import { parseLessonListShow } from "@/domain/lesson-list";
 import { isCheckSkipped, UNMARKED_SUBMISSION_MS } from "@/domain/lesson-live";
 import { parseFutureStartsAt } from "@/domain/lesson-starts-at";
 import { canRescheduleLesson, deriveLessonStatus, deriveScheduledLessonStatus, lessonOpensAt } from "@/domain/lesson-status";
+import { compareHomeworkNumbers } from "@/domain/numbers";
 import { leaderNamesExceptViewer, normalizeCapacity, OPEN_LESSON_DEFAULT_CAPACITY, resolveLeadState, seatsLeft } from "@/domain/open-lesson";
 import { planErrorValue, planSelectionCounts } from "@/domain/plan-error";
 import { planItemsOverLimit } from "@/domain/plan-items-limit";
@@ -330,7 +334,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     const counts = planSelectionCounts(participants);
     return {
       id: lesson.id,
-      title: ctx.titles.lesson(lesson),
+      ...ctx.titles.naming(lesson),
       status: q.lessonStatus(lesson),
       durationMinutes: lesson.durationMinutes,
       createdAt: lesson.createdAt,
@@ -951,6 +955,44 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     }
   };
 
+  // ───────────────────────────── the number picker of «Новое занятие» and «Новое ДЗ» ─────────────────────────────
+
+  /**
+   * The bank as the number picker shows it, with the marks of one student: his colours, the numbers of his lessons
+   * (`lessonNumberMarks`; drafts never mark, a started lesson wins) and of his active homework. `null` — several students:
+   * the bank without marks. Statements travel with the first topic only; the others are fetched on selection
+   * (`content.getTopicConditions`).
+   */
+  const composeTopics = (studentId: string | null): ComposeBoardTopic[] => {
+    const lessonItems: { homeworkNumberId: string; startsAt: Date | null }[] = [];
+    for (const participant of studentId ? store.participants.by("studentId", studentId) : []) {
+      const lesson = q.lesson(participant.lessonId);
+      if (!lesson || lesson.kind !== "LESSON") continue;
+      const startsAt = lesson.startsAt ? new Date(lesson.startsAt) : null;
+      for (const item of store.lessonItems.by("participantId", participant.id)) lessonItems.push({ homeworkNumberId: item.homeworkNumberId, startsAt });
+    }
+    const statuses = studentId ? q.statusMap(studentId) : null;
+    const marks = lessonNumberMarks(lessonItems, ctx.nowDate());
+    const inHomeworkUntil = studentId ? q.activeHomeworkUntil(studentId) : {};
+    return q.topicsOrdered().map((topic, index) => {
+      const numbers = q.numbersOfTopic(topic.id);
+      return {
+        id: topic.id,
+        title: topic.title,
+        totalNumbers: numbers.length,
+        conditionsLoaded: index === 0,
+        numbers: numbers.map((number) => ({
+          id: number.id,
+          number: number.number,
+          status: statuses?.get(number.id) ?? null,
+          lessonMark: marks[number.id] ?? null,
+          inHomeworkUntil: inHomeworkUntil[number.id] ?? null,
+          conditionLatex: index === 0 ? number.conditionLatex : null,
+        })),
+      };
+    });
+  };
+
   // ───────────────────────────── schedule, open lessons ─────────────────────────────
 
   /** One row of the staff schedule (`getScheduleLessons` for a TEACHER / DEVELOPER viewer). */
@@ -968,7 +1010,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     const canOpenBoard = viewer.role === "DEVELOPER" || (viewer.role === "TEACHER" && (lesson.teacherId === viewer.id || coTeacherIds.includes(viewer.id)));
     return {
       id: lesson.id,
-      title: ctx.titles.lesson(lesson),
+      ...ctx.titles.naming(lesson),
       startsAt: lesson.startsAt!,
       durationMinutes: lesson.durationMinutes,
       status,
@@ -1104,40 +1146,11 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const studentId = ctx.validate.id((target ?? {}).studentId);
       if (!studentId) throw errors.notFound("studentNotFound");
       const student = ctx.guard.student(user, studentId);
-      const statuses = q.statusMap(student.id);
-      // `lessonNumberMarks`: the numbers of this student's LESSON sets (drafts never mark); a started lesson wins.
-      const lessonItems: { homeworkNumberId: string; startsAt: Date | null }[] = [];
-      for (const participant of store.participants.by("studentId", student.id)) {
-        const lesson = q.lesson(participant.lessonId);
-        if (!lesson || lesson.kind !== "LESSON") continue;
-        const startsAt = lesson.startsAt ? new Date(lesson.startsAt) : null;
-        for (const item of store.lessonItems.by("participantId", participant.id)) lessonItems.push({ homeworkNumberId: item.homeworkNumberId, startsAt });
-      }
-      const marks = lessonNumberMarks(lessonItems, ctx.nowDate());
-      const inHomeworkUntil = q.activeHomeworkUntil(student.id);
       return {
-        kicker: student.name,
         // Here the namesakes are looked for on the whole platform: the form shows one student, not a list.
         member: { id: student.id, name: student.name, login: namesakeLogin(q.allStudents())(student), speed: q.profile(student.id)?.speed ?? null },
         aiAvailable: plannerAvailable("LESSON"),
-        // Statements travel with the first topic only; the others are fetched on selection (`content.getTopicConditions`).
-        composeTopics: q.topicsOrdered().map((topic, index) => {
-          const numbers = q.numbersOfTopic(topic.id);
-          return {
-            id: topic.id,
-            title: topic.title,
-            totalNumbers: numbers.length,
-            conditionsLoaded: index === 0,
-            numbers: numbers.map((number) => ({
-              id: number.id,
-              number: number.number,
-              status: statuses.get(number.id) ?? null,
-              lessonMark: marks[number.id] ?? null,
-              inHomeworkUntil: inHomeworkUntil[number.id] ?? null,
-              conditionLatex: index === 0 ? number.conditionLatex : null,
-            })),
-          };
-        }),
+        composeTopics: composeTopics(student.id),
       };
     },
 
@@ -1289,7 +1302,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       return {
         serverNow: ctx.nowIso(),
         id: lesson.id,
-        title: ctx.titles.lesson(lesson),
+        ...ctx.titles.naming(lesson),
         kind: "LESSON",
         status: q.lessonStatus(lesson),
         startsAt: lesson.startsAt,
@@ -1497,7 +1510,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const user = auth.requireStaff();
       limits.enforce("api:lesson-items");
       const { lesson, participant } = guardParticipant(user, lessonOrPlanId, participantId);
-      // The STORED stamp decides, even when the homework it names was cancelled since.
+      // A cancelled homework has taken its stamp along: the set is a draft again and may be changed (98 R20).
       if (participant.issuedAssignmentId !== null) {
         return errors.fail({ status: 409, code: "homeworkAlreadyIssued", message: (dict) => dict.apiPlanner.lessonItems.homeworkAlreadyIssued });
       }
@@ -1606,14 +1619,13 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       // Personal params of the participant. No body (or not an object) — the stored params stay («Повторить»).
       const isHomework = lesson.kind === "HOMEWORK";
       const parsed = normalizeParticipantParams(params);
-      // Append and edit exist on a lesson only: a draft is always picked whole.
+      // SYNC-TODO(planner): a draft takes `edit: true` too (98 R21, 97-sync-staff §3.5 rule 6); append stays a lesson's only.
       const personal: ParticipantPlanParams | null = parsed && isHomework ? { topicIds: parsed.topicIds, teacherNote: parsed.teacherNote } : parsed;
       const itemsCount = store.lessonItems.by("participantId", participant.id).length;
       // An edit that cannot run is refused: as an ordinary pick it would replace the untouched numbers of the set.
       if (params && typeof params === "object" && (params as { edit?: unknown }).edit === true) {
-        if (isHomework) {
-          return errors.fail({ status: 400, code: "editNotForDraft", message: (dict) => dict.apiPlanner.lessonItems.editNotForDraft });
-        }
+        // SYNC-TODO(planner): the edit of a draft through `interpretSetEdit` (`../rules/homework-edit`).
+        if (isHomework) throw errors.notImplemented("planner.regenerateParticipant");
         if (!parsed?.edit) {
           return errors.fail({ status: 400, code: "editInstructionRequired", message: (dict) => dict.apiPlanner.lessonItems.editInstructionRequired });
         }
@@ -1725,10 +1737,12 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       return ctx.documents.url(format === "html" ? "lessonPrint" : "lessonHandout", { lessonId: lesson.id, format, studentId: studentId ?? undefined, answers: answers ? "1" : undefined });
     },
 
-    async listHomeworkPlans() {
+    async listHomeworkPlans(query) {
       const user = auth.requireStaff();
-      return ownedLessons(user, "HOMEWORK").map((plan) => {
+      const show = homeworkPlanList.parse({ drafts: query?.drafts?.toString(), issued: query?.issued ? String(query.issued) : undefined });
+      const toItem = (plan: Lesson): HomeworkPlanListItem => {
         const participants = store.participants.by("lessonId", plan.id);
+        const solo = participants.length === 1 ? participants[0]! : null;
         return {
           id: plan.id,
           title: plan.title,
@@ -1736,12 +1750,29 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
           createdAt: plan.createdAt,
           topicTitle: q.topic(plan.topicId)?.title ?? null,
           participantsCount: participants.length,
-          readyCount: participants.filter((participant) => participant.planGeneratedAt !== null).length,
-          failedCount: participants.filter((participant) => participant.planError !== null).length,
-          // The raw stored stamp: a cancelled homework still counts (05 §7 item 4).
+          ...planSelectionCounts(participants),
           issuedCount: participants.filter((participant) => participant.issuedAssignmentId !== null).length,
+          // The size of the set stands in the row of one student only: the sets of several differ.
+          soloStudentName: solo ? studentName(solo.studentId) : null,
+          soloItemsCount: solo ? store.lessonItems.by("participantId", solo.id).length : null,
         };
-      });
+      };
+      // Issued — every student of the draft has the homework; a draft without students is not issued.
+      const isIssued = (plan: Lesson): boolean => {
+        const participants = store.participants.by("lessonId", plan.id);
+        return participants.length > 0 && participants.every((participant) => participant.issuedAssignmentId !== null);
+      };
+      const plans = ownedLessons(user, "HOMEWORK");
+      const drafts = plans.filter((plan) => !isIssued(plan));
+      const issued = plans.filter(isIssued);
+      return {
+        serverNow: ctx.nowIso(),
+        drafts: drafts.slice(0, show.drafts).map(toItem),
+        // Folded: the rows are not read, the button of the fold knows their number.
+        issued: issued.slice(0, show.issued).map(toItem),
+        draftsTotal: drafts.length,
+        issuedTotal: issued.length,
+      };
     },
 
     async getHomeworkPlanNewForm(src) {
@@ -1750,22 +1781,34 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const lessonId = ctx.validate.id(source.lessonId);
       const studentId = ctx.validate.id(source.studentId);
       const texts = ctx.dict().planner.homeworkPlans.new;
+      const loginOf = namesakeLogin(q.allStudents());
+      const member = (student: MockUser) => ({ id: student.id, name: student.name, login: loginOf(student) });
+      const aiAvailable = plannerAvailable("HOMEWORK");
 
       if (lessonId) {
         const lesson = ctx.guard.lesson(user, lessonId, "LESSON");
-        let members = q.participants(lesson.id).map((participant) => ({ id: participant.studentId, name: studentName(participant.studentId) }));
+        let members = q.participants(lesson.id).flatMap((participant) => {
+          const student = q.student(participant.studentId);
+          return student ? [member(student)] : [];
+        });
         // Entry from a student card: homework from the lesson for that student only.
         if (studentId) {
           members = members.filter((member) => member.id === studentId);
           if (members.length === 0) throw errors.notFound("studentNotFound");
         }
-        return { kicker: format(texts.afterLesson, { title: ctx.titles.lesson(lesson) }), members, sourceLessonId: lesson.id };
+        return {
+          kicker: format(texts.afterLesson, { title: ctx.titles.lesson(lesson) }),
+          members,
+          sourceLessonId: lesson.id,
+          topics: composeTopics(members.length === 1 ? members[0]!.id : null),
+          aiAvailable,
+        };
       }
       // SPEC-GAP: without either parameter the site page is a plain 404; the first entity of the
       // contract's error list stands in for it.
       if (!studentId) throw errors.notFound("lessonNotFound");
       const student = ctx.guard.student(user, studentId);
-      return { kicker: student.name, members: [{ id: student.id, name: student.name }], sourceLessonId: null };
+      return { kicker: null, members: [member(student)], sourceLessonId: null, topics: composeTopics(student.id), aiAvailable };
     },
 
     async createHomeworkPlan(input) {
@@ -1796,6 +1839,9 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
           params: { max: LIMITS.maxStudentsPerLesson },
         });
       }
+
+      // SYNC-TODO(planner): a set picked by hand — `pickNumbers`, `tooManyMain`, ready at once without the AI (98 §4.1).
+      if (Array.isArray(body.numberIds)) throw errors.notImplemented("planner.createHomeworkPlan");
 
       const deadlineAt = params.deadlineAt.toISOString();
       // «ДЗ · Тема»; the generation sets the main topic later and the title follows it.
@@ -1852,42 +1898,49 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const sourceId = plan.planParams && "sourceLessonId" in plan.planParams ? plan.planParams.sourceLessonId : null;
       const source = q.lesson(sourceId);
       const sourceVisible = source !== undefined && source.kind === "LESSON" && leads(user, source);
-      // All topics of the set, main topic first.
-      const topicTitles: string[] = topic ? [topic.title] : [];
+      // The topics of the draft, the main one first: they stand first in the number picker.
+      const topicIds: string[] = topic ? [topic.id] : [];
+      const loginOf = namesakeLogin(q.allStudents());
 
       const participants: HomeworkPlanParticipant[] = q
         .participants(plan.id)
         .map((participant) => {
-          // The stamp is shown only while the homework it names still exists (it may have been cancelled).
-          const issued = participant.issuedAssignmentId !== null && store.homeworks.has(participant.issuedAssignmentId);
           if (participant.issuedAssignmentId === null) touchPending(participant);
           const items: HomeworkPlanItem[] = boardItems(plan, participant)
             .filter((item) => !item.isExtra)
+            .sort((left, right) => compareHomeworkNumbers(left.number, right.number))
             .map((item) => {
-              if (item.topicTitle && !topicTitles.includes(item.topicTitle)) topicTitles.push(item.topicTitle);
-              return item;
-            })
-            .map((item) => ({
-              id: item.id,
-              homeworkNumberId: item.homeworkNumberId,
-              number: item.number,
-              conditionLatex: item.conditionLatex,
-              reason: item.reason,
-              minutes: item.minutes,
-              comment: item.comment,
-              studentStatus: item.studentStatus,
-            }));
+              const topicId = q.number(item.homeworkNumberId)?.topicId;
+              if (topicId && !topicIds.includes(topicId)) topicIds.push(topicId);
+              return {
+                id: item.id,
+                homeworkNumberId: item.homeworkNumberId,
+                number: item.number,
+                conditionLatex: item.conditionLatex,
+                reason: item.reason,
+                studentStatus: item.studentStatus,
+              };
+            });
+          const student = q.student(participant.studentId);
+          const statuses: Record<string, HomeworkNumberStatus> = {};
+          for (const [homeworkNumberId, status] of q.statusMap(participant.studentId)) if (status) statuses[homeworkNumberId] = status;
           return {
             id: participant.id,
             studentId: participant.studentId,
             studentName: studentName(participant.studentId),
+            studentLogin: student ? loginOf(student) : null,
             planSummary: participant.planSummary,
             planGeneratedAt: participant.planGeneratedAt,
             planError: participant.planError,
-            issuedAssignmentId: issued ? participant.issuedAssignmentId : null,
-            issuedAt: issued ? participant.issuedAt : null,
+            planRequestedAt: participant.updatedAt,
+            // SYNC-TODO(planner): a manual save of a draft records `manualEdits` (97-sync-staff §3.5 rule 5); read here already.
+            editedAfterPlan: editedAfterPlan(plan.planParams, participant),
+            issuedAssignmentId: participant.issuedAssignmentId,
+            issuedAt: participant.issuedAt,
             createdAt: participant.createdAt,
             items,
+            statuses,
+            inHomeworkUntil: q.activeHomeworkUntil(participant.studentId),
           };
         });
 
@@ -1896,13 +1949,18 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         id: plan.id,
         title: plan.title,
         topicId: topic?.id ?? null,
-        topicTitle: topicTitles.join(", "),
+        topicIds,
         deadlineAt: plan.deadlineAt,
-        daysUntilDeadline: plan.deadlineAt ? daysUntil(new Date(plan.deadlineAt), ctx.nowDate()) : null,
         sourceLesson: source && sourceVisible ? { id: source.id, title: ctx.titles.lesson(source) } : null,
         aiAvailable: plannerAvailable("HOMEWORK"),
         participants,
       };
+    },
+
+    async setHomeworkPlanDeadline() {
+      // SYNC-TODO(planner): 98 §4.1 — `isStorableDate`, in the future, own draft, bucket `api:homework-plan#issue-delete`.
+      auth.requireStaff();
+      throw errors.notImplemented("planner.setHomeworkPlanDeadline");
     },
 
     async getHomeworkPlanStatus(planId) {
@@ -1916,7 +1974,6 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
           name: studentName(participant.studentId),
           planGeneratedAt: participant.planGeneratedAt,
           planError: participant.planError,
-          // Raw stored values here — only the board checks that the homework still exists.
           issuedAssignmentId: participant.issuedAssignmentId,
           issuedAt: participant.issuedAt,
           itemsCount: store.lessonItems.by("participantId", participant.id).length,
@@ -1945,6 +2002,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const requested = ctx.validate.ids(participantIds);
       const targets = q.participants(plan.id).filter((participant) => requested.length === 0 || requested.includes(participant.id));
       // The fixtures keep "" in `planParams.title` for auto-titled drafts; the site stores the resolved title there.
+      // SYNC-TODO(planner): a draft with an auto-title gives the homework `title: null` (97-sync-staff §3.5 rule 7).
       const title = plan.planParams?.title || plan.title;
 
       const issued: IssueResult["issued"] = [];

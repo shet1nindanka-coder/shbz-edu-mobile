@@ -105,6 +105,8 @@ function board(patch: Partial<LessonBoardModel> = {}): LessonBoardModel {
     serverNow: iso(START),
     id: "les",
     title: "Урок",
+    autoTitle: false,
+    nameNearTime: "Урок",
     kind: "LESSON",
     status: "ACTIVE",
     startsAt: iso(START),
@@ -523,10 +525,10 @@ test("canAddToParticipant: a finished lesson's empty set stays empty", () => {
   assert.equal(canAddToParticipant({ status: "PLANNED" }, { items: [] }), true);
 });
 
-test("leadersLine: names, primary first, the viewer as «вы» (owner 09.12.2026)", () => {
-  const texts = { you: "вы", noLeader: "Ведущего пока нет", leadersSelf: "Ведёте вы", leadersOne: "Ведёт: {names}", leadersMany: "Ведут: {names}" };
+test("leadersLine: names, primary first, the viewer as «вы»; no line for the only leader who is the viewer (98 O5)", () => {
+  const texts = { you: "вы", noLeader: "Ведущего пока нет", leadersOne: "Ведёт: {names}", leadersMany: "Ведут: {names}" };
   assert.equal(leadersLine([], "t1", texts), "Ведущего пока нет");
-  assert.equal(leadersLine([{ id: "t1", name: "Анна Петрова" }], "t1", texts), "Ведёте вы");
+  assert.equal(leadersLine([{ id: "t1", name: "Анна Петрова" }], "t1", texts), null);
   assert.equal(leadersLine([{ id: "t1", name: "Анна Петрова" }], "dev", texts), "Ведёт: Анна Петрова");
   assert.equal(leadersLine([{ id: "t1", name: "Анна Петрова" }, { id: "t2", name: "Игорь Соколов" }], "t2", texts), "Ведут: Анна Петрова, вы");
   assert.equal(leadersLine([{ id: "t1", name: "Анна Петрова" }, { id: "t2", name: "Игорь Соколов" }], "dev", texts), "Ведут: Анна Петрова, Игорь Соколов");

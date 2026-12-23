@@ -14,7 +14,8 @@ import type { Dictionary } from "@/lib/i18n";
 type ExamInfoCopy = Dictionary["student"]["examInfo"];
 
 export type ScoreRow = { primary: number; secondary: number };
-export type TaskScoringRow = { badge: string; text: string };
+/** points — сколько первичных баллов даёт каждое задание строки. */
+export type TaskScoringRow = { points: number; text: string };
 /** max — верхняя граница диапазона: по ней согласуется слово («15–21 балл», «22–31 балл»). */
 export type GradeRow = { grade: number; range: string; max: number; note?: string };
 
@@ -32,7 +33,7 @@ export const EGE_PROFILE_MIN_PRIMARY = 5; // порог «сдал» (27 тес�
 /** Разбалловка ЕГЭ профиль: бейдж — сколько первичных даёт задание. */
 export function getEgeProfileTasks(copy: ExamInfoCopy): TaskScoringRow[] {
   return copy.egeTasks.map((text, index) => ({
-    badge: String(index + 1),
+    points: index + 1,
     text
   }));
 }
@@ -42,7 +43,7 @@ export const OGE_MAX_PRIMARY = 31;
 
 export function getOgeTasks(copy: ExamInfoCopy): TaskScoringRow[] {
   return copy.ogeTasks.map((text, index) => ({
-    badge: String(index + 1),
+    points: index + 1,
     text
   }));
 }

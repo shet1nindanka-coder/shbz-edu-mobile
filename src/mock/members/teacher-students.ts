@@ -49,7 +49,7 @@ import { homeworkLabelWithTopics } from "@/domain/auto-title";
 import { homeworkAttentionRank, sortHomeworksByAttention } from "@/domain/homework-attention";
 import { canRequestHomeworkEdit, planHomeworkEdit, toHomeworkAiEditView } from "@/domain/homework-edit";
 import { buildHomeworkPhotoGallery } from "@/domain/homework-photos";
-import { assignmentTopics, pickMainTopicId, topicsNamedInInstruction } from "@/domain/homework-topics";
+import { assignmentTopics, pickMainTopicId } from "@/domain/homework-topics";
 import { homeworkPdfFileNames } from "@/domain/homework-pdf-name";
 import { nextFreeLogin } from "@/domain/login-suggest";
 import { UNMARKED_SUBMISSION_MS, needsTeacherVerdict } from "@/domain/lesson-live";
@@ -89,6 +89,7 @@ import { format, plural } from "@/lib/i18n/format";
 import type { MockContext } from "../context";
 import { forgetLoginAttempts } from "../rules/login-limits";
 import { homeworkHref } from "../rules/notifications";
+import { interpretSetEdit } from "../rules/homework-edit";
 import { deleteStudentAccount, studentDeletionFacts } from "../rules/student-delete";
 import type { MockUser } from "../store/schema";
 
@@ -418,6 +419,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         return [
           {
             title: ctx.titles.lesson(lesson) || null,
+            nameNearTime: ctx.titles.lessonNearTime(lesson) || null,
             date,
             topics: [...topicTitles],
             total: items.length,
@@ -508,7 +510,12 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         workingLevel: topic.workingLevel,
         maxSolvedLevel: topic.maxSolvedLevel,
       })),
-      lessons: overview.current.lessons.map((lesson) => ({ ...lesson, date: lesson.date.toISOString(), topics: [...lesson.topics] })),
+      lessons: overview.current.lessons.map((lesson) => ({
+        ...lesson,
+        nameNearTime: lesson.nameNearTime ?? null,
+        date: lesson.date.toISOString(),
+        topics: [...lesson.topics],
+      })),
       homeworks: overview.current.homeworks.map((homework) => ({
         topic: homework.topic,
         issuedAt: homework.issuedAt.toISOString(),
@@ -633,40 +640,6 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
   const EDIT_JOB = "homeworkEdit";
   const PLAN_BUDGET = "api:ai-plans:global";
 
-  const REMOVE_WORDS = /(?:убер[иаеё]|убрать|удали(?:ть)?|remove|drop|delete)\s*:?\s*((?:№?\s*\d{3,6}(?:\s*(?:,|и|and)?\s*))+)/giu;
-  const ADD_CODES = /(?:добав[ьиеё]|добавить|add)\s*:?\s*((?:№?\s*\d{3,6}(?:\s*(?:,|и|and)?\s*))+)/giu;
-  const ADD_COUNT = /(?:добав[ьиеё]|добавить|add)\s+(\d{1,2}|одн[уио]|один|два|две|три|четыре|пять|one|two|three|four|five)(?!\d)/iu;
-  const COUNT_WORDS: Record<string, number> = { один: 1, одну: 1, одно: 1, одни: 1, два: 2, две: 2, три: 3, четыре: 4, пять: 5, one: 1, two: 2, three: 3, four: 4, five: 5 };
-
-  const codesIn = (text: string, pattern: RegExp): string[] =>
-    [...text.matchAll(pattern)].flatMap((match) => (match[1] ?? "").match(/\d{3,6}/g) ?? []);
-
-  /**
-   * The mocked model of `generateHomeworkAssignmentEdit`: six-digit codes after «убери» are removed, codes after
-   * «добавь» are added, «добавь N» adds the first N unsolved numbers of a topic named in the request (else the
-   * main topic) that are not in the set.
-   */
-  const interpretEdit = (assignment: HomeworkAssignment, instruction: string): { remove: string[]; add: string[] } => {
-    const current = new Set(q.homeworkNumbers(assignment.id).map((number) => number.id));
-    const resolve = (code: string) => q.findNumberByLabel(code)?.id;
-    const remove = codesIn(instruction, REMOVE_WORDS).flatMap((code) => resolve(code) ?? []);
-    const add = codesIn(instruction, ADD_CODES).flatMap((code) => resolve(code) ?? []);
-    const countMatch = ADD_COUNT.exec(instruction);
-    if (countMatch) {
-      const raw = (countMatch[1] ?? "").toLowerCase();
-      const count = /^\d+$/.test(raw) ? Number(raw) : (COUNT_WORDS[raw] ?? 0);
-      const topic = topicsNamedInInstruction(instruction, q.topicsOrdered())[0] ?? q.topic(assignment.topicId);
-      const statuses = q.statusMap(assignment.studentId);
-      if (topic) {
-        const free = q
-          .numbersOfTopic(topic.id)
-          .filter((number) => !current.has(number.id) && !add.includes(number.id) && statuses.get(number.id) !== "GREEN" && statuses.get(number.id) !== "YELLOW");
-        add.push(...free.slice(0, count).map((number) => number.id));
-      }
-    }
-    return { remove, add };
-  };
-
   const writeEditState = (assignmentId: string, state: HomeworkAiEditState) => {
     store.homeworks.update(assignmentId, { aiEdit: state, updatedAt: ctx.nowIso() });
   };
@@ -687,7 +660,12 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
     const current = q.homeworkNumbers(assignment.id);
     const statuses = q.statusMap(assignment.studentId);
     const verdictIds = new Set(q.homeworkChecks(assignment.id).flatMap((check) => q.checkResults(check.id).map((result) => result.homeworkNumberId)));
-    const wish = interpretEdit(assignment, state.instruction);
+    const wish = interpretSetEdit(q, {
+      instruction: state.instruction,
+      current: current.map((number) => number.id),
+      studentId: assignment.studentId,
+      mainTopicId: assignment.topicId,
+    });
     const plan = planHomeworkEdit({
       current: current.map((number) => ({ homeworkNumberId: number.id, locked: (statuses.get(number.id) ?? null) !== null || verdictIds.has(number.id) })),
       removeNumberIds: wish.remove,
@@ -816,11 +794,6 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       const focus = q.focusStudentIds(user);
       const students = q.allStudents().filter((student) => focus.has(student.id));
 
-      // Global counts of the shared bank («Материалы»): theory, homework and answer files referenced by the bank.
-      const files = new Set<string>();
-      for (const topic of store.topics.all()) for (const id of [topic.theoryFileId, topic.homeworkFileId]) if (id) files.add(id);
-      for (const number of store.numbers.all()) if (number.answerFileId) files.add(number.answerFileId);
-
       // «Требует внимания»: days of an overdue homework are Moscow calendar days (the ordering rule).
       const calls = students.map((student) => {
         const reached = q.callsOfStudent(student.id).find((call) => call.outcome === "REACHED");
@@ -894,7 +867,6 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       });
 
       return {
-        stats: { totalTopics: store.topics.size, totalNumbers: store.numbers.size, totalFiles: files.size },
         pulse: { total: students.length, rows },
         attention,
       };
@@ -1029,6 +1001,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         ),
       );
       ctx.lessonCalls.removeUser(student.id);
+      ctx.notify.pruneHomeworkSubmitted();
 
       ctx.audit.write({
         category: "DATA",
@@ -1288,6 +1261,12 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       return { assignmentId: result.assignmentId, deadlineAt: result.deadlineAt, homeworkNumberIds: result.homeworkNumberIds };
     },
 
+    async getStudentHomeworkDrafts() {
+      // SYNC-TODO(teacher): the unissued drafts of the student, ≤ LIMITS.homeworkDraftsAtStudent, newest first (98 §4.1).
+      auth.requireStaff();
+      throw errors.notImplemented("teacherStudents.getStudentHomeworkDrafts");
+    },
+
     async cancelHomework(assignmentId) {
       const user = auth.requireStaff();
       limits.enforce("api:teacher-homeworks");
@@ -1318,6 +1297,8 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       // Photos and check snapshots of the homework that nothing else references.
       for (const fileId of fileIds) ctx.files.removeIfUnreferenced(fileId);
 
+      // The draft it was issued from is a draft again (`cascade.deleteHomeworkAssignment`); the bell forgets its solution.
+      ctx.notify.pruneHomeworkSubmitted();
       // No notification for the student: the homework just disappears from the list.
       ctx.emit({ kind: "student-deadlines-changed", studentId: student.id, topicId: assignment.topicId });
       ctx.audit.write({
@@ -1605,7 +1586,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         lessons.push({
           id: lesson.id,
           participantId: participant.id,
-          title: ctx.titles.lesson(lesson),
+          ...ctx.titles.naming(lesson),
           status: q.lessonStatus(lesson),
           durationMinutes: lesson.durationMinutes,
           createdAt: lesson.createdAt,

@@ -51,6 +51,8 @@ const STUDENT_KEYS: Record<RealtimeEvent["kind"], readonly InvalidationPrefix[]>
   // `SCHEDULE_PATHS` (the student's «Расписание», `/student/deadlines`). The live lesson tab follows the
   // `lesson-activity` that accompanies every schedule change addressed to the student.
   "schedule-changed": [key("studentStudy", "getSchedule"), key("studentStudy", "getHomeworkDeadlines")],
+  // The bell alone, and it is outside this table (`refresh-scheduler.ts`).
+  "notifications-changed": [],
 };
 
 /**
@@ -75,6 +77,8 @@ const STAFF_MEMBERS: readonly ApiMember[] = ["teacherStudents", "accounts", "pla
 /** What one delivered event makes stale, the bell apart. The result never contains duplicates. */
 export function invalidationPrefixesFor(event: RealtimeEvent, role: UserRole): InvalidationPrefix[] {
   if (role === "STUDENT") return dedupePrefixes(STUDENT_KEYS[event.kind]);
+  // Somebody's bell, not a page: no staff query follows it.
+  if (event.kind === "notifications-changed") return [];
   return dedupePrefixes(event.kind === "schedule-changed" ? STAFF_SCHEDULE_KEYS : STAFF_MEMBERS.map((member) => key(member)));
 }
 

@@ -1,6 +1,9 @@
 // Ported 1:1 from the site (lib/homework-deadline.ts) — only the imports differ. Re-port instead of hand-editing;
 // anything the app changes on purpose is marked [MOBILE].
 // [MOBILE] a `DisplayZone` replaces the IANA zone name.
+import { plural, type Locale } from "@/lib/i18n";
+import type { Dictionary } from "@/lib/i18n/dictionary";
+
 import { dayOffset } from "./schedule-view";
 import { DEVICE_ZONE, type DisplayZone } from "./time-zone";
 
@@ -42,6 +45,24 @@ export function homeworkDeadlineState(
   }
 
   return { tone: offset <= HOMEWORK_DEADLINE_SOON_DAYS ? "soon" : "later", days: Math.max(0, offset) };
+}
+
+type HomeworkDeadlineTexts = Pick<
+  Dictionary["students"]["review"],
+  "deadlineOverdueToday" | "deadlineOverdueForms" | "deadlineToday" | "deadlineTomorrow" | "deadlineInForms"
+>;
+
+/** «через 5 дней», «завтра», «просрочено на 2 дня» — одни слова на карточке ДЗ и в черновике. */
+export function homeworkDeadlineText(deadline: HomeworkDeadlineState, t: HomeworkDeadlineTexts, locale: Locale): string {
+  if (deadline.tone === "overdue") {
+    return deadline.days === 0 ? t.deadlineOverdueToday : plural(locale, deadline.days, t.deadlineOverdueForms);
+  }
+
+  if (deadline.days === 0) {
+    return t.deadlineToday;
+  }
+
+  return deadline.days === 1 ? t.deadlineTomorrow : plural(locale, deadline.days, t.deadlineInForms);
 }
 
 /** С какого числа дней срок у ученика подсвечивается цветом предупреждения (решение владельца 09.12.2026). */

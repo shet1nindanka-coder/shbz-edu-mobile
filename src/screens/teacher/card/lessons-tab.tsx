@@ -98,7 +98,7 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
 
   /** For screen readers: when (device zone), the duration and the status. */
   const metaOf = (lesson: TeacherStudentLesson) =>
-    [lesson.startsAt ? formatInZone(lesson.startsAt, 'dateTime', locale, zone) : noTime, format(t.minutes, { n: lesson.durationMinutes }), t.status[lesson.status]]
+    [lesson.startsAt ? formatInZone(lesson.startsAt, 'dateTime', locale, zone) : noTime, format(t.minutes, { n: lesson.durationMinutes }), lesson.status === 'PLANNED' ? null : t.status[lesson.status]]
       .filter(Boolean)
       .join(' · ');
 

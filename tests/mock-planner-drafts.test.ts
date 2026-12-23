@@ -65,10 +65,17 @@ const lastAudit = (mock: TestMock) => mock.store.auditLogs.all().at(-1)!;
 const draftInput = (input: Partial<CreateHomeworkPlanInput> = {}): CreateHomeworkPlanInput => ({ topicId: "top_linear", deadlineAt: iso(3 * DAY_MS), studentIds: ["usr_timur"], ...input });
 
 describe("planner.listHomeworkPlans", () => {
-  it("lists own drafts, newest first, with raw counters", async () => {
+  it("lists own drafts, newest first; those issued to everybody are folded and read when asked (98 §4.1)", async () => {
     const mock = await signedIn(ANNA);
-    const plans = await mock.api.planner.listHomeworkPlans();
-    assert.deepEqual(plans.map((plan) => plan.id), ["hp_generating", "hp_stale", "hp_queue", "hp_ready", "hp_errors", "hp_conflict", "hp_issued", "hp_past", "hp_full"]);
+    const folded = await mock.api.planner.listHomeworkPlans();
+    assert.deepEqual(folded.drafts.map((plan) => plan.id), [
+      "hp_generating", "hp_stale", "hp_manual", "hp_solo", "hp_queue", "hp_ready", "hp_errors", "hp_conflict", "hp_issued", "hp_past",
+    ]);
+    // Folded: the rows are not read, the button of the fold knows their number.
+    assert.deepEqual([folded.issued, folded.draftsTotal, folded.issuedTotal, folded.serverNow], [[], 10, 1, TEST_T0]);
+    const open = await mock.api.planner.listHomeworkPlans({ drafts: 30, issued: 30 });
+    assert.deepEqual(open.issued.map((plan) => plan.id), ["hp_full"]);
+    const plans = [...open.drafts, ...open.issued];
     const by = (id: string) => plans.find((plan) => plan.id === id)!;
 
     assert.deepEqual(by("hp_ready"), {
@@ -81,11 +88,18 @@ describe("planner.listHomeworkPlans", () => {
       readyCount: 2,
       failedCount: 0,
       issuedCount: 0,
+      pendingCount: 0,
+      soloStudentName: null,
+      soloItemsCount: null,
     });
+    assert.deepEqual([by("hp_generating").pendingCount, by("hp_errors").pendingCount], [3, 0]);
+    // One student: his name and the size of his set.
+    assert.deepEqual([by("hp_solo").soloStudentName, by("hp_solo").soloItemsCount], ["Илья Смирнов", 4]);
+    assert.deepEqual([by("hp_stale").soloStudentName, by("hp_stale").soloItemsCount, by("hp_stale").pendingCount], ["Даша Белова", 0, 1]);
     assert.deepEqual([by("hp_generating").readyCount, by("hp_generating").failedCount, by("hp_generating").participantsCount], [0, 0, 3]);
     assert.deepEqual([by("hp_errors").readyCount, by("hp_errors").failedCount, by("hp_errors").participantsCount], [0, 3, 3]);
-    // The stored stamp counts even when the homework was cancelled (Полина).
-    assert.deepEqual([by("hp_issued").issuedCount, by("hp_issued").participantsCount], [2, 2]);
+    // Полина's homework was cancelled: partly issued, among the prepared ones (98 R20).
+    assert.deepEqual([by("hp_issued").issuedCount, by("hp_issued").participantsCount], [1, 2]);
     assert.deepEqual([by("hp_full").issuedCount, by("hp_full").participantsCount], [1, 1]);
     assert.ok(Date.parse(by("hp_past").deadlineAt!) < T0);
     // Auto-title «ДЗ · Тема».
@@ -93,12 +107,13 @@ describe("planner.listHomeworkPlans", () => {
 
     // A list read does not start the seeded generations.
     mock.clock.advance(MINUTE_MS);
-    assert.equal((await mock.api.planner.listHomeworkPlans())[0]!.readyCount, 0);
+    assert.equal((await mock.api.planner.listHomeworkPlans()).drafts[0]!.readyCount, 0);
 
     const igor = await signedIn(IGOR);
-    assert.deepEqual(await igor.api.planner.listHomeworkPlans(), []);
+    const nothing = await igor.api.planner.listHomeworkPlans({ issued: 30 });
+    assert.deepEqual([nothing.drafts, nothing.issued, nothing.draftsTotal, nothing.issuedTotal], [[], [], 0, 0]);
     const dev = await signedIn(DEV);
-    assert.equal((await dev.api.planner.listHomeworkPlans()).length, 9);
+    assert.equal((await dev.api.planner.listHomeworkPlans()).draftsTotal, 10);
   });
 });
 
@@ -108,19 +123,25 @@ describe("planner.getHomeworkPlanNewForm", () => {
     const p = mock.api.planner;
     const title = "Открытое занятие · Квадратные функции";
     const form = await p.getHomeworkPlanNewForm({ lessonId: "les_g4" });
-    assert.deepEqual(form, {
+    const { topics, ...rest } = form;
+    assert.deepEqual(rest, {
       kicker: `По итогам занятия «${title}»`,
       members: [
-        { id: "usr_artem", name: "Артём Кузнецов" },
-        { id: "usr_kirill", name: "Кирилл Зайцев" },
-        { id: "usr_polina", name: "Полина Морозова" },
+        { id: "usr_artem", name: "Артём Кузнецов", login: null },
+        { id: "usr_kirill", name: "Кирилл Зайцев", login: null },
+        { id: "usr_polina", name: "Полина Морозова", login: null },
       ],
       sourceLessonId: "les_g4",
+      aiAvailable: true,
     });
+    // Several students: the whole bank for the picker, without anybody's marks.
+    assert.equal(topics.length, mock.store.topics.size);
+    assert.ok(topics.every((topic) => topic.numbers.every((number) => number.status === null && number.lessonMark === null && number.inHomeworkUntil === null)));
+    assert.deepEqual(topics.map((topic) => topic.conditionsLoaded).filter(Boolean).length, 1);
 
     // Entry from a student card: homework for that participant only.
     const single = await p.getHomeworkPlanNewForm({ lessonId: "les_g4", studentId: "usr_polina" });
-    assert.deepEqual(single.members, [{ id: "usr_polina", name: "Полина Морозова" }]);
+    assert.deepEqual(single.members, [{ id: "usr_polina", name: "Полина Морозова", login: null }]);
     await rejects(p.getHomeworkPlanNewForm({ lessonId: "les_g4", studentId: "usr_ilya" }), "studentNotFound", 404);
     assert.equal((await p.getHomeworkPlanNewForm({ lessonId: "les_unscheduled" })).members.length, 3);
 
@@ -133,9 +154,13 @@ describe("planner.getHomeworkPlanNewForm", () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;
     const student = await p.getHomeworkPlanNewForm({ studentId: "usr_dasha" });
-    assert.deepEqual(student, { kicker: "Даша Белова", members: [{ id: "usr_dasha", name: "Даша Белова" }], sourceLessonId: null });
+    // The student stands in the field «Ученик», not over the title.
+    assert.deepEqual([student.kicker, student.members, student.sourceLessonId], [null, [{ id: "usr_dasha", name: "Даша Белова", login: null }], null]);
+    // The only student: the picker has his marks — the same grid as «Новое занятие».
+    assert.deepEqual(student.topics, (await p.getLessonNewForm({ studentId: "usr_dasha" })).composeTopics);
+    assert.ok(student.topics.some((topic) => topic.numbers.some((number) => number.status !== null)));
     // Not Анна's favorite — still a student of the platform.
-    assert.equal((await p.getHomeworkPlanNewForm({ studentId: "usr_egor" })).kicker, "Егор Лебедев");
+    assert.equal((await p.getHomeworkPlanNewForm({ studentId: "usr_egor" })).members[0]!.name, "Егор Лебедев");
   });
 
   it("answers 404 for a draft as the lesson, a lesson the teacher does not lead and a missing source", async () => {
@@ -183,17 +208,16 @@ describe("planner.createHomeworkPlan", () => {
     assert.deepEqual([pending.total, pending.ready, pending.failed, pending.issued, pending.pending], [1, 0, 0, 0, 1]);
     mock.clock.advance(5000);
     const board = await p.getHomeworkPlanBoard(planId);
-    assert.deepEqual([board.title, board.topicId, board.deadlineAt, board.daysUntilDeadline, board.sourceLesson], [title, "top_linear", deadlineAt, 3, null]);
+    assert.deepEqual([board.title, board.topicId, board.deadlineAt, board.topicIds, board.sourceLesson], [title, "top_linear", deadlineAt, ["top_linear"], null]);
     // 60 minutes a day × 3 days: the whole topic fits. Main part only, never a comment.
-    assert.deepEqual(board.participants[0]!.items.map((item) => [item.number, item.reason, item.minutes, item.comment]), [
-      ["112", "NEW", 8, null], ["113", "NEW", 8, null], ["118", "NEW", 8, null], ["120", "NEW", 8, null],
-      ["121", "NEW", 8, null], ["124", "NEW", 8, null], ["127", "NEW", 8, null], ["130", "NEW", 8, null],
+    assert.deepEqual(board.participants[0]!.items.map((item) => [item.number, item.reason]), [
+      ["112", "NEW"], ["113", "NEW"], ["118", "NEW"], ["120", "NEW"], ["121", "NEW"], ["124", "NEW"], ["127", "NEW"], ["130", "NEW"],
     ]);
-    assert.ok(mock.ctx.q.items(participant.id).every((item) => !item.isExtra));
+    assert.ok(mock.ctx.q.items(participant.id).every((item) => !item.isExtra && item.comment === null));
     assert.equal(board.participants[0]!.planSummary, "Новые номера темы по порядку — объём рассчитан на время до следующего занятия.");
     assert.deepEqual([lastAudit(mock).category, lastAudit(mock).action, lastAudit(mock).actorId, lastAudit(mock).summary], ["AI", "homework_plan.generate", "usr_anna", "Подбор домашнего задания для ученика Тимур Новиков"]);
 
-    assert.equal((await p.listHomeworkPlans())[0]!.id, planId);
+    assert.equal((await p.listHomeworkPlans()).drafts[0]!.id, planId);
   });
 
   it("normalises the daily minutes and sizes the set by minutes × days until the deadline", async () => {
@@ -206,7 +230,7 @@ describe("planner.createHomeworkPlan", () => {
     assert.deepEqual([params(small.planId).dailyMinutes, params(small.planId).title, mock.store.lessons.get(small.planId)?.title], [15, "Коротко", "Коротко"]);
     mock.clock.advance(5000);
     const board = await p.getHomeworkPlanBoard(small.planId);
-    assert.deepEqual([board.daysUntilDeadline, board.participants[0]!.items.map((item) => item.number)], [1, ["112"]]);
+    assert.deepEqual(board.participants[0]!.items.map((item) => item.number), ["112"]);
     await p.deleteHomeworkPlan(small.planId);
 
     assert.equal(params((await p.createHomeworkPlan(draftInput({ dailyMinutes: 15 }))).planId).dailyMinutes, 15);
@@ -228,9 +252,12 @@ describe("planner.createHomeworkPlan", () => {
     mock.clock.advance(5000);
 
     const set = (await p.getHomeworkPlanBoard(dasha.planId)).participants[0]!;
-    assert.deepEqual(set.items.map((item) => [item.number, item.reason, item.comment, item.studentStatus]), [
-      ["127", "GAP", null, "RED"], ["121", "NEW", null, null], ["124", "NEW", null, null], ["130", "NEW", null, null],
+    // The gap was picked first; the board shows the set in the order of the numbers, as the student will see it.
+    assert.deepEqual(labelsOf(mock, set.id), ["127", "121", "124", "130"]);
+    assert.deepEqual(set.items.map((item) => [item.number, item.reason, item.studentStatus]), [
+      ["121", "NEW", null], ["124", "NEW", null], ["127", "GAP", "RED"], ["130", "NEW", null],
     ]);
+    assert.ok(mock.ctx.q.items(set.id).every((item) => item.comment === null));
     assert.equal(set.planSummary, "Дома добиваем номера, которые не получились, и закрепляем новые по теме.");
     assert.equal((await p.getHomeworkPlanBoard(kirill.planId)).participants[0]!.planError, "plan-error:homeworkNoCandidates");
     assert.equal((await p.getHomeworkPlanBoard(late.planId)).participants[0]!.planError, "plan-error:homeworkParams");
@@ -374,18 +401,26 @@ describe("planner.getHomeworkPlanBoard", () => {
     const mock = await signedIn(ANNA);
     const board = await mock.api.planner.getHomeworkPlanBoard("hp_ready");
     assert.deepEqual(Object.keys(board).sort(), [
-      "aiAvailable", "daysUntilDeadline", "deadlineAt", "id", "participants", "serverNow", "sourceLesson", "title", "topicId", "topicTitle",
+      "aiAvailable", "deadlineAt", "id", "participants", "serverNow", "sourceLesson", "title", "topicId", "topicIds",
     ]);
     assert.deepEqual(
-      [board.serverNow, board.id, board.title, board.topicId, board.topicTitle, board.deadlineAt, board.daysUntilDeadline, board.sourceLesson, board.aiAvailable],
-      [TEST_T0, "hp_ready", "Логарифмы к пятнице", "top_log", "Логарифмические уравнения", iso(4 * DAY_MS + 8 * HOUR_MS), 5, null, true],
+      [board.serverNow, board.id, board.title, board.topicId, board.topicIds, board.deadlineAt, board.sourceLesson, board.aiAvailable],
+      [TEST_T0, "hp_ready", "Логарифмы к пятнице", "top_log", ["top_log"], iso(4 * DAY_MS + 8 * HOUR_MS), null, true],
     );
 
     assert.deepEqual(board.participants.map((participant) => participant.studentName), ["Илья Смирнов", "Мария Волкова"]);
     const ilya = board.participants[0]!;
-    assert.deepEqual(Object.keys(ilya).sort(), ["createdAt", "id", "issuedAssignmentId", "issuedAt", "items", "planError", "planGeneratedAt", "planSummary", "studentId", "studentName"]);
+    assert.deepEqual(Object.keys(ilya).sort(), [
+      "createdAt", "editedAfterPlan", "id", "inHomeworkUntil", "issuedAssignmentId", "issuedAt", "items", "planError", "planGeneratedAt", "planRequestedAt", "planSummary",
+      "statuses", "studentId", "studentLogin", "studentName",
+    ]);
+    // Every mark of the student and the numbers of his active homework: the picker blocks a counted number.
+    assert.deepEqual([ilya.statuses[num("010204")], ilya.statuses[num("010208")]], ["GREEN", undefined]);
+    assert.deepEqual(ilya.inHomeworkUntil, mock.ctx.q.activeHomeworkUntil("usr_ilya"));
+    assert.deepEqual([ilya.studentLogin, ilya.editedAfterPlan, ilya.planRequestedAt], [null, false, mock.store.participants.get(ilya.id)!.updatedAt]);
+    assert.equal((await mock.api.planner.getHomeworkPlanBoard("hp_solo")).participants[0]!.editedAfterPlan, true);
     assert.deepEqual([ilya.id, ilya.issuedAssignmentId, ilya.issuedAt, ilya.planError], [pid("hp_ready", "ilya"), null, null, null]);
-    assert.deepEqual(Object.keys(ilya.items[0]!).sort(), ["comment", "conditionLatex", "homeworkNumberId", "id", "minutes", "number", "reason", "studentStatus"]);
+    assert.deepEqual(Object.keys(ilya.items[0]!).sort(), ["conditionLatex", "homeworkNumberId", "id", "number", "reason", "studentStatus"]);
     assert.deepEqual(ilya.items.map((item) => [item.number, item.studentStatus]), [["010211", "RED"], ["010212", null], ["010213", null], ["010214", null]]);
     assert.equal(ilya.items[0]!.conditionLatex, mock.store.numbers.get(num("010211"))!.conditionLatex);
     assert.equal(JSON.stringify(board).includes("answerLatex"), false);
@@ -396,26 +431,22 @@ describe("planner.getHomeworkPlanBoard", () => {
     assert.equal((await mock.api.planner.getHomeworkPlanStatus("hp_ready")).participants[0]!.itemsCount, 3);
   });
 
-  it("shows the issue stamp only while the homework exists, and the source lesson", async () => {
+  it("a cancelled homework is a draft again on the board, and the source lesson", async () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;
-    // Coverage "draft.issued.staleStamp.deadlinePassed".
+    // Coverage "draft.issued.partly.deadlinePassed".
     const issued = await p.getHomeworkPlanBoard("hp_issued");
     assert.deepEqual(issued.sourceLesson, { id: "les_g4", title: "Открытое занятие · Квадратные функции" });
     const [artem, polina] = issued.participants;
     assert.deepEqual([artem!.issuedAssignmentId, artem!.issuedAt], ["hw_artem_issued", mock.store.participants.get(pid("hp_issued", "artem"))!.issuedAt]);
-    // The homework was cancelled: the card looks "not issued", the stored stamp is still there.
     assert.deepEqual([polina!.issuedAssignmentId, polina!.issuedAt, polina!.items.length], [null, null, 2]);
-    assert.equal(mock.store.participants.get(pid("hp_issued", "polina"))?.issuedAssignmentId, "hw_polina_cancelled");
 
     // Coverage "draft.issue.fullyIssued".
     const full = await p.getHomeworkPlanBoard("hp_full");
     assert.deepEqual(full.participants.map((participant) => participant.issuedAssignmentId), ["hw_maria_done3"]);
-    assert.equal(full.daysUntilDeadline, 3);
 
-    // A past deadline is shown clamped to one day.
     const past = await p.getHomeworkPlanBoard("hp_past");
-    assert.deepEqual([past.daysUntilDeadline, past.participants[0]!.planError], [1, "plan-error:homeworkParams"]);
+    assert.deepEqual([Date.parse(past.deadlineAt!) < T0, past.participants[0]!.planError], [true, "plan-error:homeworkParams"]);
 
     // The source lesson disappears with the lesson.
     await p.deleteLesson("les_g4");
@@ -512,20 +543,20 @@ describe("planner.getHomeworkPlanBoard", () => {
 });
 
 describe("planner.getHomeworkPlanStatus", () => {
-  it("counts by the stored values, the issue stamp included", async () => {
+  it("counts who has the homework, whose set is ready and whose failed", async () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;
     const issued = await p.getHomeworkPlanStatus("hp_issued");
-    assert.deepEqual([issued.total, issued.ready, issued.failed, issued.issued, issued.pending], [2, 2, 0, 2, 0]);
+    assert.deepEqual([issued.total, issued.ready, issued.failed, issued.issued, issued.pending], [2, 2, 0, 1, 0]);
     assert.deepEqual(issued.participants[1], {
       participantId: pid("hp_issued", "polina"),
       studentId: "usr_polina",
       name: "Полина Морозова",
       planGeneratedAt: mock.store.participants.get(pid("hp_issued", "polina"))!.planGeneratedAt,
       planError: null,
-      // Raw: the cancelled homework still counts here (only the board hides it).
-      issuedAssignmentId: "hw_polina_cancelled",
-      issuedAt: mock.store.participants.get(pid("hp_issued", "polina"))!.issuedAt,
+      // Her homework was cancelled: a draft again (98 R20).
+      issuedAssignmentId: null,
+      issuedAt: null,
       itemsCount: 2,
     });
 
@@ -582,7 +613,7 @@ describe("planner.issueHomeworkPlan", () => {
 
     const status = await p.getHomeworkPlanStatus("hp_conflict");
     assert.deepEqual([status.issued, status.total], [1, 3]);
-    assert.equal((await p.listHomeworkPlans()).find((entry) => entry.id === "hp_conflict")?.issuedCount, 1);
+    assert.equal((await p.listHomeworkPlans()).drafts.find((entry) => entry.id === "hp_conflict")?.issuedCount, 1);
 
     // draft.issue.repeat: Кирилл is skipped silently, only the failures come back, nothing is created.
     const repeat = await p.issueHomeworkPlan("hp_conflict", []);
@@ -626,7 +657,7 @@ describe("planner.issueHomeworkPlan", () => {
     ]);
   });
 
-  it("issues a whole draft and is idempotent; a stale stamp is skipped silently", async () => {
+  it("issues a whole draft and is idempotent; a cancelled homework is issued anew", async () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;
     const first = await p.issueHomeworkPlan("hp_ready");
@@ -641,10 +672,15 @@ describe("planner.issueHomeworkPlan", () => {
 
     // Fully issued draft.
     assert.deepEqual(await p.issueHomeworkPlan("hp_full"), { issued: [], failed: [] });
-    // Полина's homework was cancelled, the stamp stayed: she looks "not issued" but nothing is created.
-    assert.deepEqual(await p.issueHomeworkPlan("hp_issued", [pid("hp_issued", "polina")]), { issued: [], failed: [] });
-    assert.deepEqual(await p.issueHomeworkPlan("hp_issued"), { issued: [], failed: [] });
-    assert.equal(mock.store.homeworks.size, homeworks);
+    // Полина's homework was cancelled, her part is a draft again: she gets it, Артём (who has his) is skipped.
+    const again = await p.issueHomeworkPlan("hp_issued");
+    assert.deepEqual([again.issued.map((entry) => entry.name), again.failed], [["Полина Морозова"], []]);
+    assert.equal(mock.store.homeworks.size, homeworks + 1);
+    // Cancelled once more: the stamp goes with the homework, and the draft is prepared again in the list.
+    await mock.api.teacherStudents.cancelHomework(again.issued[0]!.assignmentId);
+    const participant = mock.store.participants.get(pid("hp_issued", "polina"))!;
+    assert.deepEqual([participant.issuedAssignmentId, participant.issuedAt], [null, null]);
+    assert.equal((await p.listHomeworkPlans()).drafts.find((plan) => plan.id === "hp_issued")?.issuedCount, 1);
     // Ids that are not participants of the draft select nobody.
     assert.deepEqual(await p.issueHomeworkPlan("hp_conflict", ["lp_nope", pid("hp_ready", "ilya")]), { issued: [], failed: [] });
   });
@@ -720,7 +756,7 @@ describe("planner.deleteHomeworkPlan", () => {
     assert.ok(mock.store.homeworks.has("hw_artem_issued"));
     assert.equal(mock.ctx.q.homeworkNumbers("hw_artem_issued").length, 2);
     assert.deepEqual(events, []);
-    assert.equal((await p.listHomeworkPlans()).some((plan) => plan.id === "hp_issued"), false);
+    assert.equal((await p.listHomeworkPlans({ issued: 30 })).drafts.some((plan) => plan.id === "hp_issued"), false);
     await rejects(p.getHomeworkPlanBoard("hp_issued"), "draftNotFound", 404);
     await rejects(p.deleteHomeworkPlan("hp_issued"), "draftNotFound", 404);
 

@@ -88,6 +88,7 @@ const check = (patch: Partial<Check> = {}): Check => ({
   error: null,
   reportUrl: null,
   failures: [],
+  sources: [],
   ...patch,
 });
 
@@ -159,7 +160,7 @@ test("metrics: the site's order, swap only with a swap file, values and hints of
       ["cpu", "Процессор", "25 %", "нагрузка за 5 минут · ядер: 2"],
       ["memory", "Память", "75 %", "свободно 1,0 из 4,0 ГБ"],
       ["disk", "Диск", "41 %", "из 40 ГБ"],
-      ["db", "База данных", "3,1 мс", "ответ на SELECT 1"],
+      ["db", "База данных", "3,1 мс", undefined],
       ["rss", "Процесс сайта", "312 МБ", "работает 3 ч 5 мин"],
       ["eventLoop", "Заморозки сайта", "40 мс", "самая долгая за 5 минут"],
     ],

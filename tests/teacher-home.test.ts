@@ -1,5 +1,5 @@
 // Pure model of the teacher's overview: the nearest lessons, where a row of «Требует внимания» leads, the
-// pulse rows of «Ученики» (device-zone days) and the materials line.
+// pulse rows of «Ученики» (device-zone days).
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -9,11 +9,13 @@ import { describe, it } from "node:test";
 import type { LessonListItem, StudentAttentionItem } from "../src/api/types";
 import { fixedOffsetZone } from "../src/domain/time-zone";
 import { getDictionary } from "../src/i18n/get-dictionary";
-import { attentionTarget, lessonAudience, materialsLine, pulseFooterTitle, pulseRowView, upcomingLessons } from "../src/screens/teacher/home/overview-model";
+import { attentionTarget, lessonAudience, pulseFooterTitle, pulseRowView, upcomingLessons } from "../src/screens/teacher/home/overview-model";
 
 const lesson = (id: string, extra: Partial<LessonListItem> = {}): LessonListItem => ({
   id,
   title: id,
+  autoTitle: false,
+  nameNearTime: id,
   status: "PLANNED",
   durationMinutes: 60,
   createdAt: "2026-11-10T09:00:00.000Z",
@@ -102,7 +104,4 @@ describe("overview: «Ученики» and «Материалы»", () => {
     assert.equal(pulseFooterTitle({ total: 2, rows: [row, row] }, t.pulse), t.pulse.all);
   });
 
-  it("writes the bank in numbers with the right word forms", () => {
-    assert.equal(materialsLine({ totalTopics: 12, totalNumbers: 341, totalFiles: 2 }, "ru", t.reference), "12 тем · 341 номер · 2 файла");
-  });
 });

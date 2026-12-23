@@ -115,6 +115,8 @@ describe('a lesson that runs over midnight', () => {
           const running = {
             id: 'les_midnight',
             title: 'Идёт с вечера',
+            autoTitle: false,
+            nameNearTime: 'Идёт с вечера',
             status: 'ACTIVE' as const,
             durationMinutes: 1200,
             createdAt: '2026-11-10T09:00:00.000Z',

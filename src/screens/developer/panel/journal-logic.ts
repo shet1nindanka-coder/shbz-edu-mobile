@@ -18,6 +18,8 @@ import {
   parseJournalSections,
   type JournalSection,
 } from '@/domain/journal-query';
+import type { NearDayTexts } from '@/domain/lesson-when';
+import { capitalized } from '@/domain/text';
 import { zonedDayNumber, zonedYear, type DisplayZone } from '@/domain/time-zone';
 import { format, plural, type Dictionary } from '@/lib/i18n';
 
@@ -217,10 +219,11 @@ export function journalChips(state: JournalState, actorName: string | null, t: J
 export type JournalDaySection = { key: string; label: string; entries: JournalEntry[] };
 
 /** «Сегодня», «Вчера», «четверг, 5 ноября», «5 ноября 2025 г.» — by the user's calendar days. */
-export function journalDayLabel(date: Date, now: number, t: JournalDict, locale: Locale, zone: DisplayZone): string {
+// SYNC-TODO(developer): the feed has no days any more, the day stands at the time (`formatPastMoment`, 98 O8).
+export function journalDayLabel(date: Date, now: number, days: NearDayTexts, locale: Locale, zone: DisplayZone): string {
   const daysAgo = zonedDayNumber(now, zone) - zonedDayNumber(date, zone);
-  if (daysAgo <= 0) return t.today;
-  if (daysAgo === 1) return t.yesterday;
+  if (daysAgo <= 0) return capitalized(days.today);
+  if (daysAgo === 1) return capitalized(days.yesterday);
   if (zonedYear(date, zone) !== zonedYear(now, zone)) return formatInZone(date, 'fullDate', locale, zone) ?? '';
   const weekday = formatInZone(date, 'weekday', locale, zone) ?? '';
   const day = formatInZone(date, 'dayMonth', locale, zone) ?? '';
@@ -228,11 +231,11 @@ export function journalDayLabel(date: Date, now: number, t: JournalDict, locale:
 }
 
 /** The entries of the feed grouped by the user's days (they come newest first). */
-export function journalDays(entries: readonly JournalEntry[], now: number, t: JournalDict, locale: Locale, zone: DisplayZone): JournalDaySection[] {
+export function journalDays(entries: readonly JournalEntry[], now: number, days: NearDayTexts, locale: Locale, zone: DisplayZone): JournalDaySection[] {
   const dated = entries.map((entry) => ({ entry, createdAt: new Date(entry.createdAt) }));
   return groupJournalByDay(dated, zone).map((day) => ({
     key: day.key,
-    label: journalDayLabel(day.date, now, t, locale, zone),
+    label: journalDayLabel(day.date, now, days, locale, zone),
     entries: day.entries.map((item) => item.entry),
   }));
 }

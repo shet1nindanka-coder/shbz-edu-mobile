@@ -1,10 +1,17 @@
 /**
  * Server state and the external availability monitor of the developer panel's «Статус» tab (owner 14.12.2026).
- * Source: docs/spec/93-sync-developer.md §3.1.3, 94 R24, 95-sync-developer.md §3.1.4 (site `lib/server-health.ts`, `lib/availability-check.ts`,
+ * Two independent sources judge the availability, check-host and Globalping (owner 23.12.2026, 98 O7): never one again.
+ * Source: docs/spec/93-sync-developer.md §3.1.3, 94 R24, 95-sync-developer.md §3.1.4, 98 R30 (site `lib/server-health.ts`, `lib/availability-check.ts`,
  * `components/server-monitor*.tsx`). Read-only; in the app it is fed by a mock simulation
- * (`src/mock/rules/server-monitor.ts`) — the app never talks to check-host or Telegram.
+ * (`src/mock/rules/server-monitor.ts`) — the app never talks to check-host, Globalping or Telegram.
  */
+import type { StoredSource } from "@/domain/availability-sources";
+
 import type { IsoDateTime } from "./primitives";
+
+export type { AvailabilitySourceName } from "@/domain/availability-sources";
+/** Verdict of one source; `UNKNOWN` — the source itself did not answer, which says nothing about the site. */
+export type AvailabilitySourceDto = StoredSource;
 
 export type ServerMetricKey = "cpu" | "memory" | "swap" | "disk" | "rss" | "db" | "eventLoop";
 /** UI order of the metric charts. */
@@ -86,6 +93,8 @@ export type ServerMonitorView = {
       error: string | null;
       reportUrl: string | null;
       failures: { node: string; country: string; error: string }[];
+      /** What each source saw; [] for a check made before 23.12.2026. The figures above are the sum of those that answered. */
+      sources: AvailabilitySourceDto[];
     } | null;
   };
   telegram: {

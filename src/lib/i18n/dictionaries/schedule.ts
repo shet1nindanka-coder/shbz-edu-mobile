@@ -3,26 +3,26 @@
 // создания. Обе языковые версии рядом; английская типизирована русской.
 export const scheduleRu = {
   page: {
-    kicker: "Расписание",
-    title: "Календарь занятий"
+    title: "Расписание"
   },
   // Секции под календарём.
   sections: {
-    create: "Новое занятие",
     // Карточка «Составить занятие» ведёт на общую страницу «Новое занятие» (решение владельца 17.12.2026).
     createHint: "Одному ученику или открытое — с записью из расписания.",
     upcoming: "Ближайшие занятия",
-    // Ученик: занятия, на которые он записан или назначен.
+    // Части списка внутри одной плашки: свои занятия и остальные (`scheduleListParts`). «Открытые» — когда
+    // записаться или вести уже нельзя ни одно.
     mine: "Мои занятия",
-    // Ученик: открытые занятия, на которые он ещё не записан (в том числе без свободных мест).
-    open: "Открытые занятия"
+    open: "Открытые занятия",
+    canSignUp: "Можно записаться",
+    canLead: "Можно вести"
   },
   empty: {
     staff: "В расписании пока нет занятий. Создайте первое — ученики увидят его у себя в расписании и смогут записаться.",
-    studentMine: "Своих занятий пока нет — запишись на открытое занятие.",
-    // Свои занятия были, но все уже прошли: «пока нет» звучало так, будто ученик ни разу не был (QA 10.12.2026).
-    studentMineNoneAhead: "Впереди своих занятий нет — запишись на открытое занятие.",
-    studentOpen: "Сейчас нет занятий, на которые можно записаться. Новые появятся здесь."
+    // Занятия уже были: «пока нет» под календарём, полным прошедших, звучало неверно.
+    staffNoneAhead: "Впереди занятий нет.",
+    // «Впереди»: у ученика могли быть занятия, которые уже прошли (QA 10.12.2026).
+    student: "Впереди занятий нет. Открытые, на которые можно записаться самому, появятся здесь."
   },
   // Карточка занятия в списке и в окошке дня календаря.
   card: {
@@ -34,7 +34,7 @@ export const scheduleRu = {
     seatsLeft: "Осталось мест: {n}",
     teacher: "Ведёт {name}",
     teachers: "Ведут: {names}",
-    // Своё занятие учитель видит бейджем «Вы ведёте»; здесь — остальные ведущие.
+    // Остальные ведущие своего занятия учителя.
     coTeachers: "Вместе с вами: {names}",
     noTeacher: "Ведущий пока не назначен",
     // {taken} — записано, {capacity} — всего мест.
@@ -50,7 +50,6 @@ export const scheduleRu = {
     requestBadge: "С одобрения учителя",
     requestedBadge: "Ждём ответа учителя",
     declinedBadge: "Учитель отказал",
-    ownBadge: "Вы ведёте",
     privateBadge: "Не для записи",
     signUp: "Записаться",
     signingUp: "Записываем…",
@@ -66,6 +65,11 @@ export const scheduleRu = {
     join: "Вести тоже",
     leading: "Берём…",
     release: "Отказаться",
+    releaseConfirmTitle: "Отказаться от занятия?",
+    // {when} — «завтра, 18:00».
+    releaseConfirmText: "«{title}», {when}. Вы перестанете его вести.",
+    releaseConfirmSignups: "Записались: {n}.",
+    releaseConfirmAlone: "Других ведущих нет — занятие останется без учителя.",
     openBoard: "Открыть доску",
     // Строку видят и ученики, и учителя — без обращения на «вы» / «ты».
     actionFailed: "Не получилось — нужно попробовать ещё раз.",
@@ -135,9 +139,6 @@ export const scheduleRu = {
     legendIncomplete: "Есть невыполненные номера",
     // Экранному диктору при выборе дня (стрелками или нажатием): {day} — подпись дня.
     selectedAnnounce: "Выбрано: {day}",
-    // Под календарём: занятия выбранного дня убраны из списков — они в панели дня.
-    belowHidden: "Без занятий выбранного дня — они в календаре выше.",
-    belowAllInDay: "Все занятия этого списка — в выбранном дне календаря выше."
   },
   // Ученик: карточки «Следующее занятие» и «Ближайший дедлайн» над календарём.
   nextUp: {
@@ -155,7 +156,6 @@ export const scheduleRu = {
     // {minutes} — за сколько минут до начала открывается вход.
     noteUpcoming: "Вход откроется за {minutes} мин до начала.",
     noteEntry: "Начало в {time}. Заходить можно уже сейчас.",
-    noteLive: "Идёт до {time}.",
     noteOvertime: "Доделать и сдать решения можно до {time}.",
     // Тема занятия ученика (тема урока и темы его набора) — без номеров (QA 09.12.2026).
     topicOne: "Тема: {topics}",
@@ -166,6 +166,8 @@ export const scheduleRu = {
     enter: "Перейти к занятию",
     noLessonTitle: "Занятий впереди нет",
     noLessonHint: "Запишись на открытое занятие ниже — оно появится здесь.",
+    // Открытых занятий сейчас тоже нет.
+    noLessonNoOpenHint: "Когда появятся открытые занятия, на них можно будет записаться на этой странице.",
     deadlineKicker: "Ближайший дедлайн",
     deadlineOverdueKicker: "Дедлайн прошёл",
     // {date} — «4 декабря».
@@ -196,21 +198,20 @@ export const scheduleRu = {
 
 export const scheduleEn: typeof scheduleRu = {
   page: {
-    kicker: "Schedule",
-    title: "Lesson calendar"
+    title: "Schedule"
   },
   sections: {
-    create: "New lesson",
     createHint: "For one student or an open lesson with sign-up from the schedule.",
     upcoming: "Upcoming lessons",
+    open: "Open lessons",
     mine: "My lessons",
-    open: "Open lessons"
+    canSignUp: "You can sign up",
+    canLead: "You can teach"
   },
   empty: {
     staff: "There are no lessons in the schedule yet. Create the first one — students will see it in their schedule and can sign up.",
-    studentMine: "No lessons of your own yet — sign up for an open lesson.",
-    studentMineNoneAhead: "No upcoming lessons of your own — sign up for an open lesson.",
-    studentOpen: "There are no lessons open for sign-up right now. New ones will appear here."
+    staffNoneAhead: "No lessons ahead.",
+    student: "No lessons ahead. Open lessons you can sign up for yourself will appear here."
   },
   card: {
     when: "{date} · {n} min",
@@ -230,7 +231,6 @@ export const scheduleEn: typeof scheduleRu = {
     requestBadge: "Teacher approval needed",
     requestedBadge: "Waiting for the teacher",
     declinedBadge: "The teacher declined",
-    ownBadge: "You teach this",
     privateBadge: "Not open for sign-up",
     signUp: "Sign up",
     signingUp: "Signing up…",
@@ -246,6 +246,10 @@ export const scheduleEn: typeof scheduleRu = {
     join: "Teach it too",
     leading: "Taking…",
     release: "Step down",
+    releaseConfirmTitle: "Step down from the lesson?",
+    releaseConfirmText: "“{title}”, {when}. You will no longer teach it.",
+    releaseConfirmSignups: "Signed up: {n}.",
+    releaseConfirmAlone: "It has no other teachers, so it will be left without one.",
     openBoard: "Open the board",
     actionFailed: "That did not work. Please try again.",
     networkError: "No connection to the server. Check your internet and try again."
@@ -298,8 +302,6 @@ export const scheduleEn: typeof scheduleRu = {
     legendDeadline: "Homework deadline, all done",
     legendIncomplete: "Has unfinished problems",
     selectedAnnounce: "Selected: {day}",
-    belowHidden: "Lessons on the selected day are not repeated here — they are in the calendar above.",
-    belowAllInDay: "All lessons in this list are on the selected day in the calendar above."
   },
   nextUp: {
     kickerUpcoming: "Next lesson",
@@ -314,7 +316,6 @@ export const scheduleEn: typeof scheduleRu = {
     inMinutes: "in {m} min",
     noteUpcoming: "Entry opens {minutes} min before the start.",
     noteEntry: "Starts at {time}. You can come in now.",
-    noteLive: "Runs until {time}.",
     noteOvertime: "You can finish and submit solutions until {time}.",
     topicOne: "Topic: {topics}",
     topicsMany: "Topics: {topics}",
@@ -323,6 +324,7 @@ export const scheduleEn: typeof scheduleRu = {
     enter: "Go to the lesson",
     noLessonTitle: "No lessons ahead",
     noLessonHint: "Sign up for an open lesson below — it will appear here.",
+    noLessonNoOpenHint: "When open lessons appear, you can sign up for them on this page.",
     deadlineKicker: "Nearest deadline",
     deadlineOverdueKicker: "Deadline passed",
     deadlineDue: "Due {date}",

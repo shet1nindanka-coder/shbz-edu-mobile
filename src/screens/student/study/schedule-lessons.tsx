@@ -5,12 +5,13 @@ import type { ScheduleLessonDto } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
 import { keepNames, keepTimes, keepTogether } from '@/domain/keep-together';
 import { groupByDay } from '@/domain/schedule-view';
+import { capitalized } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
 import { ListCard, ListRow, SectionCaption, Text, useRowInset } from '@/ui';
 
-import { capitalized, lessonBadge, lessonMeta, lessonRowFacts, relativeDay } from './schedule-model';
+import { lessonBadge, lessonMeta, lessonRowFacts, relativeDay } from './schedule-model';
 
 export type ScheduleLessonRowProps = {
   lesson: ScheduleLessonDto;

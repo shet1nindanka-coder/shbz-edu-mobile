@@ -31,10 +31,12 @@ export type ForcedError = (typeof FORCED_ERRORS)[number];
 export type ForcedPlanOutcome = Exclude<PlanErrorCode, "budgetExhausted" | "queueFull">;
 
 /**
- * Node outcomes of the next manual availability check (93-sync-developer §3.3.2): `up` 20/20 (RU 10/10, abroad
- * 10/10); `degraded` 15/20 with RU 4/10; `down` 6/20; `unknown` only 3 nodes answered.
+ * Outcome of the next manual availability check, judged by two sources (97-sync-developer §3.4, 98 R30): `up` — both open the
+ * site everywhere; `degraded` — home providers in Russia do not open it, data centres do; `down` — almost nobody; `unknown`
+ * — neither source gave an answer; `oneSilent` — check-host is silent and Globalping opens the site (what happened on
+ * 23.12.2026): the verdict is that of the one that answered. The figures are those of `rules/server-monitor.ts`.
  */
-export const AVAILABILITY_OUTCOMES = ["up", "degraded", "down", "unknown"] as const;
+export const AVAILABILITY_OUTCOMES = ["up", "degraded", "down", "unknown", "oneSilent"] as const;
 export type AvailabilityOutcome = (typeof AVAILABILITY_OUTCOMES)[number];
 
 /** How the next Telegram test ends: delivered directly, through the relay, or a timeout. */

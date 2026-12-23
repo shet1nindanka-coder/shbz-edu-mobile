@@ -18,7 +18,9 @@ test("daysUntil is an integer with a minimum of 1 and a maximum clamp", () => {
 
   assert.equal(daysUntil(new Date("2026-07-28T18:00:00+03:00"), now), 1);
   assert.equal(daysUntil(new Date("2026-07-29T09:00:00+03:00"), now), 1);
-  assert.equal(daysUntil(new Date("2026-07-29T11:00:00+03:00"), now), 2);
+  // Неполные сутки не добавляют день: «через 1 день» на карточке ДЗ — и здесь 1.
+  assert.equal(daysUntil(new Date("2026-07-29T23:59:00+03:00"), now), 1);
+  assert.equal(daysUntil(new Date("2026-07-30T00:30:00+03:00"), now), 2);
   assert.equal(daysUntil(new Date("2026-08-07T10:00:00+03:00"), now), 10);
   assert.equal(daysUntil(new Date("2027-07-28T10:00:00+03:00"), now), MAX_HOMEWORK_DAYS);
   assert.equal(daysUntil(new Date("2026-07-27T10:00:00+03:00"), now), 1);

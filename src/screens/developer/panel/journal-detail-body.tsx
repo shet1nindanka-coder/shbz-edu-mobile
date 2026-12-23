@@ -56,20 +56,16 @@ export function JournalDetailBody({ entry, onOpenHistory, onOnlyActor }: Journal
         </Text>
       ) : null}
 
-      <Field label={f.action}>
-        <Text variant="body">{entry.actionLabel ?? entry.action}</Text>
-      </Field>
+      {/* SYNC-TODO(developer): the section is the first muted line of the detail (97-sync-developer §2.4). */}
       <Field label={f.code}>
         <Text variant="small" selectable style={mono} testID="journal-detail-action">
           {entry.action}
         </Text>
       </Field>
       {section ? (
-        <Field label={f.section}>
-          <Text variant="body" testID="journal-detail-section">
-            {t.sections[section]}
-          </Text>
-        </Field>
+        <Text variant="small" color="textMuted" testID="journal-detail-section">
+          {t.sections[section]}
+        </Text>
       ) : null}
       <View style={styles.pair}>
         <Field label={f.category} style={styles.half}>

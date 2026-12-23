@@ -1,10 +1,10 @@
 /**
  * The one caption of a homework row (docs/design/glass-over-paper.md §7, principles 2 – 3): its deadline in
  * the shortest wording that is still exact — «сегодня до 23:59», «до завтра, 23:59», «до пятницы», «до 20
- * ноября» — and, when it has passed, «просрочено 2 дня», which is the only caption that asks for attention.
+ * ноября» (a far one with its year, 98 §3.6) — and, when it has passed, «просрочено 2 дня», which is the only caption that asks for attention.
  * Calendar days and the time are the reader's (the device zone, as on the site). Pure.
  */
-import { formatInZone } from "@/domain/dates";
+import { formatDayMonth, formatInZone } from "@/domain/dates";
 import { homeworkDaysLeft } from "@/domain/homework-deadline";
 import { toEpochMs, type DateInput } from "@/domain/moscow-time";
 import { DEVICE_ZONE, calendarDaysBetweenZoned, zonedParts, type DisplayZone } from "@/domain/time-zone";
@@ -66,5 +66,5 @@ export function deadlineCaption(
   if (days < 7) {
     return { text: format(copy.weekday, { weekday: copy.weekdays[zonedParts(deadline, zone).weekday] ?? "" }), attention: false, urgent };
   }
-  return { text: format(copy.date, { date: formatInZone(deadline, "dayMonth", locale, zone) ?? "" }), attention: false, urgent };
+  return { text: format(copy.date, { date: formatDayMonth(deadline, locale, zone, now) }), attention: false, urgent };
 }

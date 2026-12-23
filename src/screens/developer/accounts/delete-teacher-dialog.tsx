@@ -91,7 +91,6 @@ export function DeleteTeacherDialog({ teacher, onClose, onDeleted, onMissing }: 
       {shown ? (
         <View style={styles.content} accessibilityRole="alert">
           <View style={styles.intro}>
-            <Text variant="kicker">{t.kicker}</Text>
             <Text variant="sectionTitle" accessibilityRole="header">
               {format(t.heading, { name: shown.name })}
             </Text>

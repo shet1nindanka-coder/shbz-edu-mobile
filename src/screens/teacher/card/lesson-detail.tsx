@@ -132,7 +132,8 @@ export function LessonDetail({
           {/* One list needs no caption; with an extra part both are named. */}
           {extra.length > 0 ? (
             <Text variant="kicker" color="textMuted" accessibilityRole="header">
-              {t.mainPart}
+              {/* SYNC-TODO(teacher): no part captions, the chip «дополнительный» (98 §3.7). */}
+              {dict.student.lessonView.mainPart}
             </Text>
           ) : null}
           {renderItems(main)}

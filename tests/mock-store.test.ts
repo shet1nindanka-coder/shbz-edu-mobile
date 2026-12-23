@@ -207,9 +207,11 @@ describe("mock store: delete cascades (09 §1.3)", () => {
     assert.equal(store.homeworkChecks.by("assignmentId", "hw_ilya_overdue").length, 0);
     // The mirrored deadline is the caller's job; the status row itself must survive.
     assert.equal(store.statuses.findUnique("studentNumber", "usr_ilya|num_118")!.deadlineAt, deadlineBefore);
-    // A draft's stamp is a plain string: cancelling the homework does not touch the draft.
+    // The homework goes and its draft is a draft again (98 R20); `updatedAt` is the moment the set was asked of the AI.
+    const draftBefore = store.participants.get("lp_hp_issued_artem")!;
     cascade.deleteHomeworkAssignment(store, "hw_artem_issued");
-    assert.equal(store.participants.get("lp_hp_issued_artem")!.issuedAssignmentId, "hw_artem_issued");
+    const draft = store.participants.get("lp_hp_issued_artem")!;
+    assert.deepEqual([draft.issuedAssignmentId, draft.issuedAt, draft.updatedAt], [null, null, draftBefore.updatedAt]);
   });
 });
 

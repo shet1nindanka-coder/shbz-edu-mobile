@@ -35,6 +35,8 @@ const NOW = Date.parse("2026-12-08T09:00:00.000Z");
 function lesson(patch: Partial<ScheduleLessonDto> & { id: string }): ScheduleLessonDto {
   return {
     title: patch.id,
+    autoTitle: false,
+    nameNearTime: patch.id,
     startsAt: "2026-12-10T15:00:00.000Z",
     durationMinutes: 60,
     status: "PLANNED",

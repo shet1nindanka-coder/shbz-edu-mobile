@@ -9,7 +9,9 @@ import { AppBar } from '@/ui';
 import { ShellActions } from './ShellActions';
 
 export type DetailAppBarProps = {
-  title: string;
+  title?: string;
+  /** Replaces the title text, under the "back" link: a title that switches pages (`HeadingSwitch`, «ЕГЭ · ОГЭ»). */
+  titleNode?: ReactNode;
   subtitle?: string;
   /**
    * Where "back" leads, shown in the link above the title: «‹ Домашние задания». Default: the generic
@@ -43,7 +45,7 @@ export type DetailAppBarProps = {
  *
  * Usage: `<Screen header={<DetailAppBar title={topic.title} backTitle={m.shell.tabs.topics} />}>`.
  */
-export function DetailAppBar({ title, subtitle, backTitle, right, aside, asideMinWindow, onBack, testID }: DetailAppBarProps) {
+export function DetailAppBar({ title, titleNode, subtitle, backTitle, right, aside, asideMinWindow, onBack, testID }: DetailAppBarProps) {
   const { m } = useI18n();
   const theme = useTheme();
   const navigation = useAppNavigation();
@@ -54,6 +56,7 @@ export function DetailAppBar({ title, subtitle, backTitle, right, aside, asideMi
     <AppBar
       testID={testID ?? 'detail-app-bar'}
       title={title}
+      left={titleNode}
       subtitle={subtitle}
       aside={aside}
       asideMinWindow={asideMinWindow}

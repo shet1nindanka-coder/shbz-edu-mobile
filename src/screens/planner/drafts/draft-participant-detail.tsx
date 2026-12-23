@@ -148,7 +148,6 @@ export function DraftParticipantDetail({
               />
             ) : null}
           </View>
-          {current.comment ? <CollapsedText text={current.comment} testID={`draft-item-comment-${current.id}`} /> : null}
           {current.conditionLatex ? (
             <Card>
               <MathContent value={current.conditionLatex} variant="bare" />

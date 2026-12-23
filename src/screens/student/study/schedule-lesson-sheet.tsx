@@ -4,12 +4,13 @@ import { View } from 'react-native';
 import type { ScheduleLessonDto } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
 import { dayOffset } from '@/domain/schedule-view';
+import { capitalized } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
 import { useScreenFocused } from '@/navigation';
 import { makeStyles } from '@/theme';
 import { Badge, BottomSheet, Button, Dialog, Notice, Text } from '@/ui';
 
-import { capitalized, isGreenBadge, lessonActions, lessonBadge, lessonEnd, lessonMeta, type ScheduleMutation } from './schedule-model';
+import { isGreenBadge, lessonActions, lessonBadge, lessonEnd, lessonMeta, type ScheduleMutation } from './schedule-model';
 import type { ScheduleActionState } from './use-schedule-action';
 
 export type ScheduleLessonSheetProps = {

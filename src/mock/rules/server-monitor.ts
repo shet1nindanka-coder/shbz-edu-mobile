@@ -219,6 +219,8 @@ export function mockAvailabilityCheck(outcome: AvailabilityOutcome, at: number, 
     // The app never talks to check-host: no report to link.
     reportUrl: null,
     failures: summary.failures,
+    // SYNC-TODO(developer): two sources through `combineSources` (97-sync-developer §3.4), the control `oneSilent` included.
+    sources: [],
     manual,
   };
 }
@@ -374,6 +376,7 @@ export function buildServerMonitorView({ now, monitor, availabilityEnabled, tele
             error: latestCheck.error,
             reportUrl: latestCheck.reportUrl,
             failures: latestCheck.failures.map((failure) => ({ ...failure })),
+            sources: latestCheck.sources.map((source) => ({ ...source })),
           }
         : null,
     },

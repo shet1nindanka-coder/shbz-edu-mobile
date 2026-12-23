@@ -596,6 +596,8 @@ export function createContent(ctx: MockContext): ContentApi {
         ctx.cascade.deleteTopic(topic.id);
       });
       for (const fileId of fileIds) ctx.files.removeIfUnreferenced(fileId);
+      // The homeworks of the topic are gone: so are the notices about their solutions (98 R22).
+      ctx.notify.pruneHomeworkSubmitted();
 
       // The site reports the number of files it set out to clean up.
       ctx.audit.write({

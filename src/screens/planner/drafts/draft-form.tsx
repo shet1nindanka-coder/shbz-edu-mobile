@@ -122,7 +122,7 @@ export function DraftForm({ form, header, top }: DraftFormProps) {
     <>
       <DateTimeField
         // The device wall clock: the time is shown and entered in the user's own zone, never with a suffix.
-        label={t.nextLessonLabel}
+        label={t.deadlineLabel}
         value={deadlineAt}
         onChange={(next) => {
           setDeadlineAt(next);
@@ -134,7 +134,8 @@ export function DraftForm({ form, header, top }: DraftFormProps) {
         placeholder=""
         labels={dateTimeLabels}
         locale={locale}
-        error={problem === 'pickDeadline' ? t.pickDeadline : null}
+        // SYNC-TODO(planner): the button waits for a deadline in the future, there is no «выберите срок» (97-sync-staff §2.6).
+        error={problem === 'pickDeadline' ? dict.apiPlanner.homeworkPlans.topicAndDeadlineRequired : null}
         disabled={create.isPending}
         testID="draft-new-deadline"
       />

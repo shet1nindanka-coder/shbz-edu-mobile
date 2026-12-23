@@ -27,7 +27,6 @@ import {
   Screen,
   SectionCaption,
   Text,
-  accessibilityLabelOf,
 } from '@/ui';
 
 import { DraftAddSheet } from './drafts/draft-add-sheet';
@@ -58,7 +57,6 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
   const navigation = useAppNavigation();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.homeworkPlans.board;
-  const detail = dict.planner.homeworkPlans.detail;
   const confirm = dict.topics.widgets.confirm;
 
   const controller = useDraftBoard(planId);
@@ -100,7 +98,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
     return (
       <Screen
         testID="planner-draft-board-screen"
-        header={<DetailAppBar title={dict.planner.homeworkPlans.new.kicker} backTitle={m.shell.tabs.lessons} />}
+        header={<DetailAppBar title={dict.planner.lessonsSection.drafts} backTitle={m.shell.tabs.drafts} />}
         // As wide as the loaded board: its header must not move when the draft arrives.
         maxWidth="full"
       >
@@ -121,9 +119,9 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
   const sourceLink = sourceLesson ? ({ screen: 'planner.lessonBoard', lessonId: sourceLesson.id } as const) : null;
   const canOpenSource = sourceLink !== null && navigation.canOpen(sourceLink);
 
-  // The one caption of the board: the topic (unless the title names it) and the deadline, worded like a
-  // homework row's — «Логарифмические уравнения · до пятницы». Who has the homework is the rows' check
-  // marks.
+  // The one caption of the board: the deadline, worded like a homework row's — «до пятницы». Who has the homework is the
+  // rows' check marks.
+  // SYNC-TODO(planner): the header's state, the deadline button, tiles, «Изменить с ИИ», undo (98 R17, 97-sync-staff §2.7).
   const deadline = draftDeadlineCaption(
     { deadlineAt: plan.deadlineAt, issuedCount: controller.issuedCount, participantsCount: participants.length },
     now,
@@ -131,8 +129,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
     m.common.deadline,
     zone,
   );
-  const topic = plan.topicTitle && !plan.title.includes(plan.topicTitle) ? plan.topicTitle : null;
-  const kicker = accessibilityLabelOf([topic, deadline.text], ' · ');
+  const kicker = deadline.text;
 
   const views = new Map(
     participants.map((participant) => {
@@ -237,7 +234,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
         chevron
         divider={false}
         onPress={() => navigation.open(sourceLink)}
-        accessibilityLabel={format(detail.afterLesson, { title: sourceLesson.title })}
+        accessibilityLabel={format(dict.planner.homeworkPlans.new.afterLesson, { title: sourceLesson.title })}
         testID="draft-source-lesson"
       />
     ) : null;
@@ -297,7 +294,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
       header={
         <DetailAppBar
           title={plan.title}
-          backTitle={m.shell.tabs.lessons}
+          backTitle={m.shell.tabs.drafts}
           right={<MoreButton variant="glass" label={m.planner.draftBoard.actions} onPress={() => setMenuOpen(true)} testID="draft-board-menu" />}
           aside={
             <Button

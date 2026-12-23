@@ -8,7 +8,7 @@ export const topicsRu = {
     numberLabel: "№ {number}",
     numberForms: ["{n} номер", "{n} номера", "{n} номеров"],
     selectPlaceholder: "Выбрать",
-    confirm: { kicker: "Подтверждение", confirm: "Да, удалить", pending: "Удаляем…", cancel: "Отмена" },
+    confirm: { confirm: "Да, удалить", pending: "Удаляем…", cancel: "Отмена" },
     delete: "Удалить",
     fileDrop: {
       helper: "Перетащите файл сюда или нажмите, чтобы выбрать его вручную.",
@@ -59,14 +59,13 @@ export const topicsRu = {
     answerDelete: "Не удалось удалить ответ."
   },
   list: {
-    kicker: "Темы",
-    title: "Материалы и номера",
-    createSection: "Создать новую тему",
+    title: "Темы",
+    newTopic: "Новая тема",
     allTopics: "Все темы",
     empty: "Пока нет ни одной темы",
-    cardKicker: "Тема",
     // Сколько учеников хоть раз отметились в теме.
     studentsForms: ["{n} ученик решал", "{n} ученика решали", "{n} учеников решали"],
+    noNumbers: "номеров пока нет",
     open: "Открыть",
     notices: {
       created: "Новая тема успешно создана.",
@@ -90,7 +89,6 @@ export const topicsRu = {
   },
   view: {
     back: "← Ко всем темам",
-    eyebrow: "Тема",
     moreActions: "Ещё действия с темой",
     materialsTitle: "Материалы",
     materialsDescription: "Файлы теории и заданий — так их видит ученик.",
@@ -102,7 +100,6 @@ export const topicsRu = {
   viewNumbers: {
     emptyTitle: "Номера пока не добавлены",
     emptyHint: "Добавьте номера во вкладке «Редактирование».",
-    condition: "Условие",
     noCondition: "Условие не добавлено.",
     answer: "Ответ",
     showAnswer: "Показать ответ",
@@ -128,12 +125,9 @@ export const topicsRu = {
         "Тема не удалена: с момента открытия страницы у неё изменился объём работы учеников. Обновите страницу — в окне подтверждения будут актуальные последствия."
     },
     sectionTitle: "Редактирование темы",
-    basicInfo: "Основная информация",
     titleLabel: "Название темы",
     descriptionLabel: "Описание — необязательно",
-    numbers: "Номера",
     numbersDescription: "Можно вставлять длинные списки в несколько строк.",
-    files: "Файлы",
     replaceTheory: "Заменить файл теории",
     replaceHomework: "Заменить файл заданий",
     replaceHint: "Можно выбрать новый файл или перетащить его сюда.",
@@ -149,7 +143,6 @@ export const topicsRu = {
       description:
         "Файл заданий будет откреплён от темы и удалён из хранилища. Ученики перестанут его видеть. Это действие нельзя отменить."
     },
-    saving: "Сохранение",
     answersTitle: "Условия и ответы к заданиям",
     answersDescription: "LaTeX-условия и ответы к номерам."
   },
@@ -170,26 +163,23 @@ export const topicsRu = {
     pending: "Сохраняем…"
   },
   answerManager: {
-    status: { full: "Условие и ответ", partial: "Частично заполнено", empty: "Пусто" },
-    navTitle: "Навигация по условиям и ответам",
     shownRange: "Показаны номера {start}-{end} из {total}",
     savedSummary:
       "Сохранено условий: {conditions} из {total}. Сохранено ответов: {answers} из {total}. Для больших тем блок разбит на страницы по {pageSize} номеров.",
     page: "Страница",
     prev: "Назад",
     next: "Вперед",
-    cardKicker: "Материалы к номеру",
-    hasCondition: "Условие есть",
     noCondition: "Без условия",
-    hasAnswer: "Ответ есть",
     noAnswer: "Без ответа",
+    // Набрано, но своей кнопкой не сохранено: текст ждёт в поле.
+    unsavedCondition: "Условие не сохранено",
+    unsavedAnswer: "Ответ не сохранён",
     conditionLabel: "LaTeX-условие",
     conditionPlaceholder:
       "Например:\nРешите уравнение $$2x^2-3x-5=0$$\n\nМожно добавлять текст и формулы в одном поле.",
     latexHintBefore: "Поддерживаются inline-формулы через ",
     latexHintMiddle: " и отдельные блоки через ",
     latexHintAfter: ".",
-    conditionPreview: "Предпросмотр условия",
     // Под сохранённым условием или ответом: KaTeX не прочитал формулы, они перечислены ниже.
     brokenFormulas: "Формулы с ошибками: {n}. Ученик увидит их исходным текстом:",
     conditionEmpty: "Пока условие к этому номеру не добавлено.",
@@ -202,7 +192,6 @@ export const topicsRu = {
     answerLabel: "LaTeX-ответ",
     answerPlaceholder:
       "Например:\n$$x = \\frac{-b \\pm \\sqrt{D}}{2a}$$\n\nИли с текстом:\nПодставим в формулу: $D=b^2-4ac$",
-    answerPreview: "Предпросмотр ответа",
     answerEmpty: "Пока ответ к этому номеру не добавлен.",
     saveAnswer: "Сохранить ответ",
     deleteAnswer: "Удалить ответ",
@@ -221,8 +210,7 @@ export const topicsRu = {
     conditionLabel: "Условие (LaTeX)",
     conditionPlaceholder: "Введите условие в формате LaTeX",
     answerLabel: "Ответ (LaTeX)",
-    answerPlaceholder: "Введите ответ в формате LaTeX",
-    preview: "Предпросмотр"
+    answerPlaceholder: "Введите ответ в формате LaTeX"
   },
   createForm: {
     createInvalid: "Проверьте форму: название, описание, оба файла и список номеров обязательны.",
@@ -243,9 +231,12 @@ export const topicsRu = {
     hintUploading: "Дождитесь окончания загрузки файлов. Кнопка создания станет доступной автоматически.",
     hintReady: "Оба файла загружены. Теперь можно создавать тему.",
     hintStart: "Сначала загрузите файл теории и файл заданий.",
+    hintTheoryLeft: "Осталось загрузить файл теории.",
+    hintHomeworkLeft: "Осталось загрузить файл заданий.",
     submit: "Создать тему",
     submitting: "Создаем тему…"
   },
+  // Что здесь создают тему, говорит «Новая тема» первой строкой плашки.
   createSwitch: { ai: "С помощью ИИ", manual: "Вручную", aria: "Способ создания темы" },
   importPrompt: {
     copy: "Скопировать промпт для ИИ",
@@ -383,7 +374,7 @@ export const topicsEn: typeof topicsRu = {
     numberLabel: "No. {number}",
     numberForms: ["{n} problem", "{n} problems"],
     selectPlaceholder: "Select",
-    confirm: { kicker: "Confirmation", confirm: "Yes, delete", pending: "Deleting…", cancel: "Cancel" },
+    confirm: { confirm: "Yes, delete", pending: "Deleting…", cancel: "Cancel" },
     delete: "Delete",
     fileDrop: {
       helper: "Drag a file here or click to choose one.",
@@ -431,13 +422,12 @@ export const topicsEn: typeof topicsRu = {
     answerDelete: "Could not delete the answer."
   },
   list: {
-    kicker: "Topics",
-    title: "Materials and problems",
-    createSection: "Create a new topic",
+    title: "Topics",
+    newTopic: "New topic",
     allTopics: "All topics",
     empty: "No topics yet",
-    cardKicker: "Topic",
     studentsForms: ["{n} student has worked on it", "{n} students have worked on it"],
+    noNumbers: "no problems yet",
     open: "Open",
     notices: {
       created: "New topic created.",
@@ -460,7 +450,6 @@ export const topicsEn: typeof topicsRu = {
   },
   view: {
     back: "← All topics",
-    eyebrow: "Topic",
     moreActions: "More topic actions",
     materialsTitle: "Materials",
     materialsDescription: "Theory and homework files, as the student sees them.",
@@ -472,7 +461,6 @@ export const topicsEn: typeof topicsRu = {
   viewNumbers: {
     emptyTitle: "No problems yet",
     emptyHint: "Add problems on the Edit tab.",
-    condition: "Statement",
     noCondition: "No statement yet.",
     answer: "Answer",
     showAnswer: "Show answer",
@@ -498,12 +486,9 @@ export const topicsEn: typeof topicsRu = {
         "Topic not deleted: the amount of student work has changed since the page was opened. Reload the page — the confirmation dialog will show the current consequences."
     },
     sectionTitle: "Edit topic",
-    basicInfo: "Basic information",
     titleLabel: "Topic title",
     descriptionLabel: "Description — optional",
-    numbers: "Problems",
     numbersDescription: "You can paste long lists across several lines.",
-    files: "Files",
     replaceTheory: "Replace theory file",
     replaceHomework: "Replace homework file",
     replaceHint: "Choose a new file or drag it here.",
@@ -519,7 +504,6 @@ export const topicsEn: typeof topicsRu = {
       description:
         "The homework file will be detached from the topic and removed from storage. Students will no longer see it. This cannot be undone."
     },
-    saving: "Save",
     answersTitle: "Statements and answers",
     answersDescription: "LaTeX statements and answers for each problem."
   },
@@ -540,26 +524,22 @@ export const topicsEn: typeof topicsRu = {
     pending: "Saving…"
   },
   answerManager: {
-    status: { full: "Statement and answer", partial: "Partially filled", empty: "Empty" },
-    navTitle: "Statements and answers",
     shownRange: "Showing problems {start}-{end} of {total}",
     savedSummary:
       "Statements saved: {conditions} of {total}. Answers saved: {answers} of {total}. Large topics are split into pages of {pageSize} problems.",
     page: "Page",
     prev: "Back",
     next: "Next",
-    cardKicker: "Problem materials",
-    hasCondition: "Has statement",
     noCondition: "No statement",
-    hasAnswer: "Has answer",
     noAnswer: "No answer",
+    unsavedCondition: "Statement not saved",
+    unsavedAnswer: "Answer not saved",
     conditionLabel: "LaTeX statement",
     conditionPlaceholder:
       "For example:\nSolve the equation $$2x^2-3x-5=0$$\n\nYou can mix text and formulas in one field.",
     latexHintBefore: "Inline formulas with ",
     latexHintMiddle: " and display blocks with ",
     latexHintAfter: " are supported.",
-    conditionPreview: "Statement preview",
     brokenFormulas: "Formulas with errors: {n}. The student will see their source text:",
     conditionEmpty: "No statement for this problem yet.",
     saveCondition: "Save statement",
@@ -571,7 +551,6 @@ export const topicsEn: typeof topicsRu = {
     answerLabel: "LaTeX answer",
     answerPlaceholder:
       "For example:\n$$x = \\frac{-b \\pm \\sqrt{D}}{2a}$$\n\nOr with text:\nSubstitute into the formula: $D=b^2-4ac$",
-    answerPreview: "Answer preview",
     answerEmpty: "No answer for this problem yet.",
     saveAnswer: "Save answer",
     deleteAnswer: "Delete answer",
@@ -590,8 +569,7 @@ export const topicsEn: typeof topicsRu = {
     conditionLabel: "Statement (LaTeX)",
     conditionPlaceholder: "Enter the statement in LaTeX",
     answerLabel: "Answer (LaTeX)",
-    answerPlaceholder: "Enter the answer in LaTeX",
-    preview: "Preview"
+    answerPlaceholder: "Enter the answer in LaTeX"
   },
   createForm: {
     createInvalid: "Check the form: title, description, both files and the problem list are required.",
@@ -612,6 +590,8 @@ export const topicsEn: typeof topicsRu = {
     hintUploading: "Wait for the uploads to finish. The create button will become available automatically.",
     hintReady: "Both files are uploaded. You can create the topic now.",
     hintStart: "Upload the theory file and the homework file first.",
+    hintTheoryLeft: "Only the theory file is left to upload.",
+    hintHomeworkLeft: "Only the homework file is left to upload.",
     submit: "Create topic",
     submitting: "Creating topic…"
   },

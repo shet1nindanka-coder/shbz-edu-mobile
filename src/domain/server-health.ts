@@ -65,8 +65,8 @@ export type ServerIncident = {
 };
 
 /**
- * Серии плохих внешних проверок подряд — один инцидент на серию. UNKNOWN (сбой самого
- * check-host) серию не рвёт и не начинает. Худшее значение — по доле успешных узлов.
+ * Серии плохих внешних проверок подряд — один инцидент на серию. UNKNOWN (не ответили
+ * сами источники) серию не рвёт и не начинает. Худшее значение — по доле успешных узлов.
  */
 export function availabilityIncidents(checks: TimedAvailabilityCheck[]): ServerIncident[] {
   const sorted = [...checks].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());

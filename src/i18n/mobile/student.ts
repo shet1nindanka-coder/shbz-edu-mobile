@@ -27,10 +27,6 @@ const ru = {
     filter: "Найти тему",
     downloadAria: "Скачать файл теории по теме «{title}»"
   },
-  info: {
-    // replaces `dict.student.examInfo.tasksTitle` («Сколько даёт каждое задание»): the rows are figures now
-    tasksTitle: "Первичные баллы"
-  }
 };
 
 const en: typeof ru = {
@@ -50,9 +46,6 @@ const en: typeof ru = {
     filter: "Find a topic",
     downloadAria: "Download the theory file for “{title}”"
   },
-  info: {
-    tasksTitle: "Raw points"
-  }
 };
 
 export const student = { ru, en };

@@ -15,7 +15,7 @@ import { correctedNow } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { Hint } from '@/providers';
-import { PlannerSegments, ShellAppBar, screenTitle } from '@/screens/shell';
+import { SectionTitleSwitch, ShellAppBar } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
@@ -23,7 +23,7 @@ import { Button, Dialog, EmptyState, ListCard, LoadingState, Notice, Panel, Pane
 
 import { LessonDetail } from './lessons/lesson-detail';
 import { LessonRow } from './lessons/lesson-row';
-import { aheadTotal, groupLessons, hasScheduleAdvanced, lessonListQuery, nextOnlyPast, pastPortion, type LessonSectionKey } from './lessons/lessons-list-logic';
+import { groupLessons, hasScheduleAdvanced, lessonListQuery, nextOnlyPast, pastPortion } from './lessons/lessons-list-logic';
 import { invalidateAroundLesson } from './shared/invalidate';
 import { PartFailure } from './shared/part-failure';
 
@@ -32,7 +32,7 @@ const LIST = 'lessons';
 
 /**
  * `planner.lessons` (docs/spec/05-teacher-lessons-plans.md §1.1, 95-sync-lessons §2.1; layout: mockup `T-lessons`): root of
- * the teacher's «занятия» section — the lesson plans as rows grouped into «Без времени» / Today / Upcoming; the past ones
+ * the teacher's «занятия» section — the lesson plans as rows of one list, untimed first; the past ones
  * stand folded behind «Прошедшие занятия (14)» and are read only when it is opened (owner 23.12.2026). Upcoming and past
  * lessons come in portions of 30; a portion that did not come says so in its own place and takes nothing off the screen.
  * «Составить» is the button of the header. A phone opens the board on a tap; a tablet shows the tapped lesson in the
@@ -134,39 +134,23 @@ export function PlannerLessonsScreen() {
   const selected = theme.tablet ? (ordered.find((lesson) => lesson.id === selectedId) ?? ordered[0] ?? null) : null;
   const pressRow = theme.tablet ? (lesson: LessonListItem) => setSelectedId(lesson.id) : open;
 
-  const sectionTitle: Record<Exclude<LessonSectionKey, 'past'>, string> = { untimed: t.untimed, today: t.today, upcoming: t.upcoming };
-  // The captions carry no numbers; how many lessons are ahead is spoken (95-sync-lessons §7 item 5).
-  const spokenTitle = (key: Exclude<LessonSectionKey, 'past'>, list: readonly LessonListItem[]) =>
-    key === 'upcoming' && data ? `${t.upcoming}, ${aheadTotal(list, data.upcomingTotal, now)}` : sectionTitle[key];
-  /** `SectionCaption` with the count spoken: one heading, not a heading inside a heading. */
-  const caption = (key: Exclude<LessonSectionKey, 'past'>, list: readonly LessonListItem[]) => (
-    <Text
-      variant="kicker"
-      color="textMuted"
-      accessibilityRole="header"
-      accessibilityLabel={spokenTitle(key, list)}
-      style={[styles.caption, theme.tablet ? styles.panelCaption : null]}
-    >
-      {sectionTitle[key]}
-    </Text>
-  );
+  // One list without captions: the untimed first, then by the start — the row says when (98 O1). Its name is spoken.
+  // SYNC-TODO(planner): the rows of 98 §3.5, the full title in the questions (97-sync-staff §2.2).
+  const current = listed.filter((section) => section.key !== 'past').flatMap((section) => section.lessons);
   const isEmpty = data !== undefined && data.lessons.length === 0 && data.upcomingTotal === 0 && data.pastTotal === 0;
 
   const header = (
     <ShellAppBar
-      title={screenTitle('planner.lessons', m.shell.tabs)}
+      titleNode={<SectionTitleSwitch active="planner.lessons" />}
       aside={
-        <View style={styles.aside}>
-          <PlannerSegments active="lessons" />
-          <Button
-            label={m.planner.lessonsList.compose}
-            // The site's full name of the action stays the spoken one.
-            accessibilityLabel={dict.planner.lessonComposeCard.title}
-            leftIcon="plus"
-            onPress={compose}
-            testID="lessons-compose"
-          />
-        </View>
+        <Button
+          label={m.planner.lessonsList.compose}
+          // The site's full name of the action stays the spoken one.
+          accessibilityLabel={dict.planner.lessonComposeCard.title}
+          leftIcon="plus"
+          onPress={compose}
+          testID="lessons-compose"
+        />
       }
     />
   );
@@ -193,12 +177,11 @@ export function PlannerLessonsScreen() {
     </>
   );
 
-  const sectionRows = (key: LessonSectionKey, list: readonly LessonListItem[]) =>
+  const rowsOf = (list: readonly LessonListItem[]) =>
     list.map((lesson, index) => (
       <LessonRow
         key={lesson.id}
         lesson={lesson}
-        today={key === 'today'}
         now={now}
         selected={selected?.id === lesson.id}
         divider={index < list.length - 1}
@@ -302,19 +285,12 @@ export function PlannerLessonsScreen() {
   ) : theme.tablet ? (
     <Panels testID="lessons-list">
       <Panel weight={3} padded={false} contentStyle={styles.listPanel}>
-        {listed.map((section) =>
-          section.key === 'past' ? null : (
-            <View key={section.key}>
-              {caption(section.key, section.lessons)}
-              {sectionRows(section.key, section.lessons)}
-              {section.key === 'upcoming' ? moreOf('upcoming') : null}
-            </View>
-          ),
-        )}
+        {current.length > 0 ? <View accessibilityLabel={t.current}>{rowsOf(current)}</View> : null}
+        {current.length > 0 ? moreOf('upcoming') : null}
         {pastToggle ? (
           <View>
             <View style={styles.panelToggle}>{pastToggle}</View>
-            {sectionRows('past', pastRows)}
+            {rowsOf(pastRows)}
             {pastEnd}
           </View>
         ) : null}
@@ -335,19 +311,16 @@ export function PlannerLessonsScreen() {
     </Panels>
   ) : (
     <View style={styles.sections} testID="lessons-list">
-      {listed.map((section) =>
-        section.key === 'past' ? null : (
-          <View key={section.key} style={styles.section}>
-            {caption(section.key, section.lessons)}
-            <ListCard>{sectionRows(section.key, section.lessons)}</ListCard>
-            {section.key === 'upcoming' ? moreOf('upcoming') : null}
-          </View>
-        ),
-      )}
+      {current.length > 0 ? (
+        <View style={styles.section}>
+          <ListCard accessibilityLabel={t.current}>{rowsOf(current)}</ListCard>
+          {moreOf('upcoming')}
+        </View>
+      ) : null}
       {pastToggle ? (
         <View style={styles.section}>
           <View style={styles.toggle}>{pastToggle}</View>
-          {pastRows.length > 0 ? <ListCard testID="lessons-past">{sectionRows('past', pastRows)}</ListCard> : null}
+          {pastRows.length > 0 ? <ListCard testID="lessons-past">{rowsOf(pastRows)}</ListCard> : null}
           {pastEnd}
         </View>
       ) : null}
@@ -400,15 +373,10 @@ export function PlannerLessonsScreen() {
 }
 
 const useStyles = makeStyles((t) => ({
-  caption: { paddingHorizontal: t.space.xxs, paddingTop: t.space.xxs },
-  // Tablet: the switch and the button stand in the header row; phone: one under the other, full width.
-  aside: t.tablet ? { flexDirection: 'row', alignItems: 'center', gap: t.space.sm } : { gap: t.space.xs },
   sections: { gap: t.space.block },
   section: { gap: t.space.xs },
   listPanel: { paddingVertical: t.space.sm, gap: t.space.xs },
-  panelCaption: { paddingHorizontal: t.space.card, paddingTop: t.space.sm, paddingBottom: t.space.xxs },
   panelToggle: { paddingHorizontal: t.space.card },
-  // As the captions of the sections above it: the caption's own inset.
   toggle: { paddingHorizontal: t.space.xxs },
   moreInPanel: { marginHorizontal: t.space.card, marginTop: t.space.sm },
   actions: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },

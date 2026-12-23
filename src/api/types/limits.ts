@@ -124,6 +124,10 @@ export const LIMITS = {
 
   progressHistoryPageSize: 20,
   notificationsReturned: 20,
+  /** `OLDER_UNREAD_LIMIT`: unread rows shown over the newest ones, or the counter would count what the list has not. */
+  olderUnreadNotificationsReturned: 100,
+  /** `MAX_DRAFTS`: unissued drafts shown at the student. */
+  homeworkDraftsAtStudent: 5,
   journalDays: { min: 0, max: 365, default: 7 },
   /** Homework checks shown in review (newest per assignment); retention keeps 50 completed per student. */
   homeworkChecksInReview: 15,
@@ -160,6 +164,8 @@ export const POLLING = {
   lessonLiveMs: 15000,
   /** Debounce of a refetch triggered by a realtime event. */
   realtimeRefetchDebounceMs: 1500,
+  /** The bell after the first `notifications-changed` of a burst (`BELL_SETTLE_MS`): photos are sent one by one. */
+  bellSettleMs: 1000,
 } as const;
 
 export const REALTIME = {
@@ -325,7 +331,7 @@ export const RATE_LIMITS = {
   "lesson-pdf": { limit: 30, windowSeconds: 60, window: "fixed", per: "user", methods: ["planner.getHandoutUrl"] },
   // The site uses one scope with two limits: 10 / 60 s for create, 30 / 60 s for issue and delete.
   "api:homework-plan": { limit: 10, windowSeconds: 60, window: "fixed", per: "user", methods: ["planner.createHomeworkPlan"] },
-  "api:homework-plan#issue-delete": { limit: 30, windowSeconds: 60, window: "fixed", per: "user", methods: ["planner.issueHomeworkPlan", "planner.deleteHomeworkPlan"] },
+  "api:homework-plan#issue-delete": { limit: 30, windowSeconds: 60, window: "fixed", per: "user", methods: ["planner.issueHomeworkPlan", "planner.deleteHomeworkPlan", "planner.setHomeworkPlanDeadline"] },
 
   "api:lesson-attendance": { limit: 240, windowSeconds: 60, window: "fixed", per: "user", methods: ["planner.setAttendance"] },
   "api:open-lesson-create": { limit: 20, windowSeconds: 60, window: "fixed", per: "user", methods: ["planner.createOpenLesson"] },

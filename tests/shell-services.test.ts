@@ -268,7 +268,30 @@ describe("the refresh scheduler (95-sync-shell §2.8, 96 R35)", () => {
     assert.deepEqual(take(), ["shell/listNotifications"]);
   });
 
-  it("the staff bell follows no event: only a gap and the return to the app", (t) => {
+  it("photos of a homework ring the teacher's bell once for the whole burst, a second after the first (98 R23)", (t) => {
+    const { scheduler, stale, pass, take } = harness(t, "TEACHER", "/teacher/students");
+    const event = { kind: "notifications-changed", occurredAt: at, userId: "me" } as const;
+    scheduler.event(event);
+    pass(600);
+    scheduler.event(event);
+    pass(399);
+    assert.deepEqual(take(), []);
+    pass(1);
+    // The page under the bell is neither read nor marked stale: the event says nothing about it.
+    assert.deepEqual(take(), ["shell/listNotifications"]);
+    pass(60_000);
+    assert.deepEqual([take(), stale], [[], []]);
+    scheduler.event(event);
+    pass(1_000);
+    assert.deepEqual(take(), ["shell/listNotifications"]);
+    // A sign-out forgets the bell that waits.
+    scheduler.event(event);
+    scheduler.cancel();
+    pass(60_000);
+    assert.deepEqual(take(), []);
+  });
+
+  it("the staff bell follows no event of a page: only its own, a gap and the return to the app", (t) => {
     const { scheduler, page, pass, take } = harness(t, "TEACHER", "/teacher");
     scheduler.event({ kind: "lesson-activity", occurredAt: at, lessonId: "l", teacherId: "me" });
     pass(20_000);
@@ -443,6 +466,8 @@ describe("local reminders", () => {
       upcoming: {
         lessonId: "les_1",
         title: "Занятие от 16 ноября",
+        autoTitle: false,
+        nameNearTime: "Занятие от 16 ноября",
         startsAt: new Date(NOW + startsIn).toISOString(),
         durationMinutes: 60,
         teacherNames: [],

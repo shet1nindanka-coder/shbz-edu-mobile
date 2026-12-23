@@ -41,7 +41,7 @@ async function settle(): Promise<void> {
 }
 
 describe("MockApiClient: composition", () => {
-  it("implements exactly the 134 methods of the twelve members (96 §2)", () => {
+  it("implements exactly the 136 methods of the twelve members (98 §4)", () => {
     const { api } = createTestMock();
     const seen = new Map<string, string[]>();
     let total = 0;
@@ -56,7 +56,7 @@ describe("MockApiClient: composition", () => {
     }
     assert.equal(API_MEMBERS.length, 12);
     assert.equal(total, API_METHOD_COUNT);
-    assert.equal(total, 134);
+    assert.equal(total, 136);
     // Two names are deliberately shared by a student and a staff member (the same page of the site, two roles).
     const shared = [...seen].filter(([, members]) => members.length > 1).map(([name, members]) => `${name}: ${members.join(", ")}`);
     assert.deepEqual(shared.sort(), ["downloadHomeworkPdf: studentWork, teacherStudents", "getSchedule: studentStudy, planner"]);

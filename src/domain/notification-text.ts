@@ -2,9 +2,10 @@
 // text are formatted with the dates.ts tables in a `DisplayZone` (the reader's device zone by default)
 // instead of `Intl` with an IANA zone name.
 import { DEFAULT_LOCALE, format, intlLocaleOf, plural, type Locale } from "@/lib/i18n";
-import { lessonDisplayTitle } from "@/domain/auto-title";
+import { homeworkLabelWithTopics, lessonDisplayTitle } from "@/domain/auto-title";
 import { formatInZone } from "@/domain/dates";
 import { compareHomeworkNumbers } from "@/domain/numbers";
+import { guessNameGender } from "@/domain/person-name";
 import { DEVICE_ZONE, type DisplayZone } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
 
@@ -26,6 +27,7 @@ export type NotificationText = {
 export const NOTIFICATION_TYPES = {
   homeworkAssigned: "homework-assigned",
   homeworkChecked: "homework-checked",
+  homeworkSubmitted: "homework-submitted",
   parentCall: "parent_call_due",
   lessonCancelled: "lesson-cancelled",
   lessonJoinDecided: "lesson-join-decided",
@@ -156,6 +158,35 @@ function homeworkEditedBody(
   return body.charAt(0).toLocaleUpperCase(intlLocaleOf(locale)) + body.slice(1);
 }
 
+/**
+ * Учителю: какое ДЗ прислали и что с ним — «ДЗ 2 · Логарифмы · 3 фото ждут проверки», а после автопроверки её итог:
+ * «ДЗ 2 · Логарифмы · автопроверка: верно — 5, вам на проверку — 1». Нулевые части не пишутся.
+ * nothingFound — на фото последней проверки номеров этого ДЗ не нашлось.
+ */
+function homeworkSubmittedBody(params: NotificationParams, locale: Locale): string {
+  const dict = getDictionary(locale);
+  const t = dict.notifications.homeworkSubmitted;
+  const photos = num(params.photos);
+  const verdicts = [
+    [num(params.correct), t.correct],
+    [num(params.incorrect), t.incorrect],
+    [num(params.uncertain), t.uncertain]
+  ] as const;
+  const summary = verdicts.flatMap(([n, template]) => (n > 0 ? [format(template, { n })] : [])).join(", ");
+  const label = homeworkLabelWithTopics(
+    { title: str(params.title) || null, orderInTopic: num(params.order), topicTitle: str(params.topics) },
+    dict.common
+  );
+  const state =
+    photos > 0
+      ? plural(locale, photos, t.waitingForms)
+      : params.nothingFound === true
+        ? t.nothingFound
+        : summary && format(t.checked, { summary });
+
+  return [label, state].filter(Boolean).join(" · ");
+}
+
 export function sanitizeNotificationParams(params: unknown): NotificationParams | null {
   if (!params || typeof params !== "object" || Array.isArray(params)) {
     return null;
@@ -270,6 +301,18 @@ export function renderNotificationText(
           statuses: applied > 0 ? format(t.homeworkChecked.statusesUpdated, { count: applied }) : t.homeworkChecked.statusesUnchanged
         })
       };
+    }
+    case NOTIFICATION_TYPES.homeworkSubmitted: {
+      const name = str(params.name);
+      const gender = guessNameGender(name);
+      const title =
+        gender === "female"
+          ? t.homeworkSubmitted.titleFemale
+          : gender === "male"
+            ? t.homeworkSubmitted.titleMale
+            : t.homeworkSubmitted.titleUnknown;
+
+      return { title: format(title, { name }), body: homeworkSubmittedBody(params, locale) };
     }
     case NOTIFICATION_TYPES.parentCall: {
       // Сводка на всех учеников (с 22.12.2026); записи с именем — старые, по одной на ученика.
