@@ -80,6 +80,7 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/**/*.test.ts",
     "test:native": "jest --ci",
+    "test:visual": "node tests/visual/check.mjs",
     "export:web": "expo export -p web",
     "sync:i18n": "node scripts/sync-site-i18n.mjs"
   },

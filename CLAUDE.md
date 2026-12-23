@@ -50,6 +50,7 @@ npm run typecheck   # tsc --noEmit — must be clean
 npm run lint        # expo lint --max-warnings=0 — must be clean
 TZ=Europe/Moscow npm run test   # tsx --test tests/**/*.test.ts (pure logic, no RN imports)
 npm run export:web  # static web build; used here to verify screens with Playwright (no device in CI)
+npm run test:visual # every screen on 4 sizes: torn words, overlaps, text off screen / under the dock, moved texts
 npx expo start      # dev server (Expo Go on a phone)
 ```
 
@@ -245,4 +246,6 @@ Rules:
 - TypeScript strict, no `any` (use `unknown` + narrowing). Named exports; one component per file.
 - File names: `kebab-case.ts(x)`. Components `PascalCase`, hooks `useX`.
 - Comments explain *why*, in English. UI copy is ru/en via dictionaries.
-- Before finishing a change: `npm run typecheck`, `npm run lint`, `TZ=Europe/Moscow npm run test`.
+- Before finishing a change: `npm run typecheck`, `npm run lint`, `TZ=Europe/Moscow npm run test`. After a change of a
+  screen also `npm run test:visual` (`tests/visual/README.md`): look at `.visual/report.html`, fix what drifted, and
+  accept an intended change with `-- --update`. A new screen is a line in `tests/visual/screens.mjs`.

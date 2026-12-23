@@ -53,6 +53,7 @@ export function Skeleton({ height = 16, width, radius = 'full', index = 0, style
 
   return (
     <View
+      testID="skeleton"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       onLayout={(event) => blockWidth.set(event.nativeEvent.layout.width)}

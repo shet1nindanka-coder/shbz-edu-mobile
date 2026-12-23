@@ -1,0 +1,176 @@
+{
+  "dev-accounts": {
+    "cuts": []
+  },
+  "dev-calls": {
+    "cuts": ["★ Favourites and this week’s lessons"]
+  },
+  "dev-journal": {
+    "cuts": ["Кирилл Зайцев · No. 301 · Производная и исследование функций","Кирилл Зайцев · No. 302 · Производная и исследование функций","Кирилл Зайцев · No. 305 · Производная и исследование функций","Кирилл Зайцев · No. 308 · Производная и исследование функций","Кирилл Зайцев · No. 310 · Производная и исследование функций","Кирилл Зайцев · No. 312 · Производная и исследование функций","Открытое занятие · Производная · Results closed automaticall","Полина Морозова · No. 302 · Производная и исследование функц","Полина Морозова · No. 305 · Производная и исследование функц","Полина Морозова · No. 310 · Производная и исследование функц","Полина Морозова · No. 312 · Производная и исследование функц"]
+  },
+  "dev-lessons": {
+    "cuts": []
+  },
+  "dev-panel": {
+    "cuts": []
+  },
+  "dev-panel-actions": {
+    "cuts": []
+  },
+  "dev-panel-broadcast": {
+    "cuts": []
+  },
+  "dev-panel-settings": {
+    "cuts": []
+  },
+  "dev-schedule": {
+    "cuts": []
+  },
+  "dev-statistics": {
+    "cuts": []
+  },
+  "dev-student": {
+    "cuts": []
+  },
+  "dev-topic": {
+    "cuts": ["Парабола, вершина, ветви, ось симметрии и чтение графика."]
+  },
+  "dev-topic-edit": {
+    "cuts": []
+  },
+  "dev-topics": {
+    "cuts": []
+  },
+  "draft": {
+    "cuts": []
+  },
+  "draft-new": {
+    "cuts": []
+  },
+  "drafts": {
+    "cuts": []
+  },
+  "lesson-held": {
+    "cuts": []
+  },
+  "lesson-live": {
+    "cuts": []
+  },
+  "lesson-open": {
+    "cuts": []
+  },
+  "lesson-tomorrow": {
+    "cuts": []
+  },
+  "lesson-unscheduled": {
+    "cuts": []
+  },
+  "live-board": {
+    "cuts": []
+  },
+  "live-lesson": {
+    "cuts": []
+  },
+  "new-teacher-home": {
+    "cuts": []
+  },
+  "new-teacher-lessons": {
+    "cuts": []
+  },
+  "new-teacher-schedule": {
+    "cuts": []
+  },
+  "newcomer-home": {
+    "cuts": []
+  },
+  "newcomer-homeworks": {
+    "cuts": []
+  },
+  "newcomer-lesson": {
+    "cuts": []
+  },
+  "newcomer-schedule": {
+    "cuts": ["Taught by Анна Петрова, Игорь Соколов · 3 of 8 places taken","Taught by Игорь Соколов · 2 of 2 places taken","Открытое занятие · Логарифмические уравнения"]
+  },
+  "student-home": {
+    "cuts": ["Парабола: вершина и нули · Квадратные функции"]
+  },
+  "student-homework": {
+    "cuts": []
+  },
+  "student-homework-done": {
+    "cuts": []
+  },
+  "student-homework-overdue": {
+    "cuts": []
+  },
+  "student-homeworks": {
+    "cuts": []
+  },
+  "student-info": {
+    "cuts": []
+  },
+  "student-lesson": {
+    "cuts": []
+  },
+  "student-notifications": {
+    "cuts": []
+  },
+  "student-number": {
+    "cuts": []
+  },
+  "student-schedule": {
+    "cuts": ["Taught by Анна Петрова, Игорь Соколов · 3 of 8 places taken","Taught by Игорь Соколов · 2 of 2 places taken","Открытое занятие · Логарифмические уравнения"]
+  },
+  "student-settings": {
+    "cuts": []
+  },
+  "student-theory": {
+    "cuts": []
+  },
+  "teacher-board": {
+    "cuts": []
+  },
+  "teacher-calls": {
+    "cuts": ["★ Favourites and this week’s lessons"]
+  },
+  "teacher-home": {
+    "cuts": []
+  },
+  "teacher-lesson-new": {
+    "cuts": []
+  },
+  "teacher-lesson-new-open": {
+    "cuts": []
+  },
+  "teacher-lesson-new-solo": {
+    "cuts": []
+  },
+  "teacher-lessons": {
+    "cuts": []
+  },
+  "teacher-schedule": {
+    "cuts": []
+  },
+  "teacher-student": {
+    "cuts": []
+  },
+  "teacher-student-assign": {
+    "cuts": []
+  },
+  "teacher-student-lessons": {
+    "cuts": []
+  },
+  "teacher-student-review": {
+    "cuts": []
+  },
+  "teacher-students": {
+    "cuts": []
+  },
+  "teacher-topic": {
+    "cuts": ["Базовые свойства линейных уравнений, перенос слагаемых и про"]
+  },
+  "teacher-topics": {
+    "cuts": []
+  }
+}
