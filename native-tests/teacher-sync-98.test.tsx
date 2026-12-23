@@ -1,0 +1,110 @@
+// The sync of 23.12.2026, evening, in the teacher's area (docs/spec/98-sync-contract.md §3.5, §3.7, R19, R20, R24; 97-sync-staff
+// §2.9, §2.10): the drafts of a student, the link to a homework that works twice, the counted numbers, the titles of «Обзор».
+import { describe, expect, it } from '@jest/globals';
+
+import { byTestId, hasTestId, tap, visit } from './support/drive';
+import type { AppHandle } from './support/launch';
+import { all, textOf, type HostNode } from './support/tree';
+
+const ANNA = 'teacher@example.com';
+const DEV = 'dev@example.com';
+
+const rootOf = (app: AppHandle) => app.screen.container as unknown as HostNode;
+const idsOf = (app: AppHandle, pattern: RegExp): string[] =>
+  all(rootOf(app), (node) => typeof node.props.testID === 'string' && pattern.test(node.props.testID)).map((node) => String(node.props.testID));
+
+async function navigateFromOutside(app: AppHandle, target: Record<string, unknown>) {
+  const { navigateTo } = require('@/navigation') as typeof import('@/navigation'); // eslint-disable-line @typescript-eslint/no-require-imports
+  await app.rntl.act(async () => {
+    navigateTo(target as never, 'TEACHER');
+  });
+  await app.settle();
+}
+
+describe('the drafts of a student over «Проверка» and «Выдать» (98 R19)', () => {
+  it('says what is prepared and that the student does not see it; the row opens the draft', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
+    expect(idsOf(app, /^student-draft-hp_/)).toEqual(['student-draft-hp_solo', 'student-draft-hp_ready', 'student-draft-hp_past']);
+    const ready = byTestId(app, 'student-draft-hp_ready')!;
+    expect(textOf(ready)).toContain('Черновик, ученик его не видит');
+    // The deadline and the unit of the figure are for the ear.
+    expect(String(ready.props.accessibilityLabel)).toMatch(/^Логарифмы к пятнице\. Черновик, ученик его не видит\. 4 номера\. срок /);
+    expect(textOf(ready)).not.toContain('срок');
+    await tap(app, '#student-draft-hp_ready');
+    await app.settle();
+    // (`path()` carries the params of the pages under it, too.)
+    expect(app.path().split('?')[0]).toBe('/teacher/homework-plans/hp_ready');
+  });
+
+  it('has no such block at a student without drafts, and shows every draft to the developer', async () => {
+    const none = await visit({ as: ANNA, url: '/teacher/students/usr_vera/assign' });
+    expect(hasTestId(none, 'student-drafts')).toBe(false);
+    const dev = await visit({ as: DEV, url: '/developer/students/usr_ilya/assign' });
+    expect(idsOf(dev, /^student-draft-hp_/)).toHaveLength(3);
+  });
+});
+
+describe('a link to a homework (98 R24)', () => {
+  it('unfolds the card inside «Выполненные ДЗ», drops its param, and does it again when asked again', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
+    const card = 'review-assignment-toggle-hw_ilya_done';
+    const link = { screen: 'teacher.student.review', studentId: 'usr_ilya', assignmentId: 'hw_ilya_done' };
+    expect(hasTestId(app, card)).toBe(false);
+    const { store } = app.mock.backend;
+
+    for (const time of ['first', 'second']) {
+      // Photos are sent meanwhile: the list the link opens is a fresh one.
+      const title = `Повторение, ${time}`;
+      store.homeworks.update('hw_ilya_done', { title });
+      await navigateFromOutside(app, link);
+      await app.advance(500);
+      await app.settle();
+      expect(byTestId(app, card)?.props.accessibilityState).toMatchObject({ expanded: true });
+      expect(textOf(byTestId(app, card)!)).toContain(title);
+      // The fold says that it is done: no label repeats it.
+      expect(textOf(byTestId(app, card)!)).not.toContain('Выполнено');
+      // The flash is over: the param is gone, the page is the same one.
+      await app.advance(2500);
+      await app.settle();
+      expect(app.path().split('?')[0]).toBe('/teacher/students/usr_ilya/review');
+      expect(app.path()).not.toContain('hw_ilya_done');
+      // The teacher folds everything back before the link is pressed again.
+      await tap(app, `#${card}`);
+      await tap(app, '#review-completed-toggle');
+      expect(hasTestId(app, card)).toBe(false);
+    }
+  });
+});
+
+describe('«Выдать ДЗ»: a number that already counts as done (98 O4)', () => {
+  it('cannot be chosen, and its card says why', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/assign' });
+    const solved = byTestId(app, 'assign-number-112')!;
+    expect(solved.props.accessibilityState).toMatchObject({ disabled: true });
+    expect(String(solved.props.accessibilityLabel)).toContain('Уже засчитан ученику');
+    await tap(app, '#assign-number-118');
+    expect(byTestId(app, 'assign-number-118')!.props.accessibilityState).toMatchObject({ disabled: false, selected: true });
+    expect(textOf(byTestId(app, 'assign-submit')!)).toBe('Выдать · 1');
+  });
+});
+
+describe('«Обзор»: a card explains itself (98 §3.7)', () => {
+  it('keeps the names of the two lists inside their cards and speaks what the lesson is', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher' });
+    expect(textOf(byTestId(app, 'teacher-home-attention')!)).toMatch(/^Требует внимания/);
+    expect(textOf(byTestId(app, 'teacher-home-pulse')!)).toMatch(/^Ученики/);
+    const lesson = byTestId(app, 'teacher-home-lesson')!;
+    expect(textOf(lesson)).not.toMatch(/Следующее занятие|Сейчас идёт/);
+    const spoken = all(lesson, (node) => typeof node.props.accessibilityLabel === 'string').map((node) => String(node.props.accessibilityLabel));
+    expect(spoken.some((label) => /^(Следующее занятие|Сейчас идёт)\. .+\d+ мин/.test(label))).toBe(true);
+  });
+
+  it('invites to compose a lesson when nothing is ahead, once', async () => {
+    const app = await visit({ as: 'teacher3@example.com', url: '/teacher' });
+    expect(textOf(byTestId(app, 'teacher-home-lesson-none')!)).toContain('Ближайших занятий нет');
+    expect(hasTestId(app, 'teacher-home-compose')).toBe(false);
+    await tap(app, '#teacher-home-compose-first');
+    await app.settle();
+    expect(app.path()).toBe('/teacher/lessons/new');
+  });
+});

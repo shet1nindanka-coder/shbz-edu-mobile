@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import { makeStyles } from '@/theme';
 
 import { BottomSheet } from './bottom-sheet';
-import { Button } from './button';
+import { Button, type ButtonVariant } from './button';
 import { Text } from './text';
 import { markNoEnter } from './internal/no-enter';
 
@@ -23,8 +23,12 @@ export type DialogProps = {
   pending?: boolean;
   /** Blocks confirm until e.g. a consent checkbox is ticked. */
   confirmDisabled?: boolean;
-  /** `danger` — a solid red confirm (default); `default` — primary confirm. */
-  tone?: 'danger' | 'default';
+  /**
+   * `danger` — it deletes: a solid red confirm (default); `neutral` — it cannot be undone at a tap but deletes nothing
+   * (step down from a lesson, give up a place, finish a lesson): the dark button of an action with consequences; `default` —
+   * the main action itself (send, save): the primary one.
+   */
+  tone?: 'danger' | 'neutral' | 'default';
   onConfirm: () => void;
   onCancel: () => void;
   /** Accessible name of the backdrop; defaults to `cancelLabel`. */
@@ -33,6 +37,8 @@ export type DialogProps = {
   onClosed?: () => void;
   testID?: string;
 };
+
+const CONFIRM_VARIANT = { danger: 'dangerSolid', neutral: 'dark', default: 'primary' } as const satisfies Record<NonNullable<DialogProps['tone']>, ButtonVariant>;
 
 /** The second tap of a double tap on the button that opened the dialog lands on its backdrop (the site's `DOUBLE_CLICK_MS`). */
 const DOUBLE_TAP_MS = 400;
@@ -86,7 +92,7 @@ export function Dialog({
         <Button label={cancelLabel} variant="outline" disabled={pending} onPress={onCancel} style={styles.action} />
         <Button
           label={pending && pendingLabel ? pendingLabel : confirmLabel}
-          variant={tone === 'danger' ? 'dangerSolid' : 'primary'}
+          variant={CONFIRM_VARIANT[tone]}
           loading={pending}
           disabled={confirmDisabled}
           onPress={onConfirm}

@@ -1,24 +1,26 @@
-// Pure rules of the topic edit screen: form drafts, the destructive-change confirmation, the pages of the
-// statements-and-answers list.
+// Pure rules of the topic edit screen: form drafts, the destructive-change confirmation, the pages and the rows of the
+// statements-and-answers list, the typed texts that wait unsaved.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { beforeEach, describe, it } from "node:test";
 
 import type { NumbersChangePreview } from "../src/api/types";
+import { getDictionary } from "../src/i18n/get-dictionary";
+import { clearNumberDrafts, keepNumberDrafts, readNumberDraft } from "../src/services/number-drafts";
 import {
   ANSWERS_PAGE_SIZE,
   assignedNumbers,
   canConfirmRemoval,
   clampPage,
-  countFilled,
   dangerousNumbers,
   draftValue,
   findNumberEntry,
   isNumbersChangePreview,
   missingRequiredField,
   nextDraft,
+  numberRowView,
   numbersFieldText,
   pageCountOf,
   pageOfNumber,
@@ -35,6 +37,7 @@ import {
   peekNumberOrigin,
   requestEditorFocus,
 } from "../src/screens/content/shared/editor-links";
+import { openingNumberText, rememberNumberText } from "../src/screens/content/shared/number-text";
 
 const plan = (overrides: Partial<NumbersChangePreview> = {}): NumbersChangePreview => ({
   keptCount: 4,
@@ -157,18 +160,6 @@ describe("statements and answers pages", () => {
     assert.deepEqual(pageRange(0, 1), { start: 0, end: 0 });
   });
 
-  it("counts saved statements and answers, ignoring blank text", () => {
-    assert.deepEqual(
-      countFilled([
-        { conditionLatex: "$x$", answerLatex: "$1$" },
-        { conditionLatex: "  ", answerLatex: "$2$" },
-        { conditionLatex: "$y$", answerLatex: null },
-        { conditionLatex: null, answerLatex: null },
-      ]),
-      { conditions: 2, answers: 2 },
-    );
-  });
-
   it("finds the page of a number by its normalised form, as the site's ?number=N does", () => {
     const entries = Array.from({ length: 23 }, (_, index) => ({ number: index === 11 ? "0012" : String(index + 1) }));
     assert.equal(pageOfNumber(entries, "1"), 1);
@@ -211,5 +202,63 @@ describe("hand-overs between the topic editor and the number screen", () => {
     assert.equal(peekEditorFocus("top_a"), "0012");
     clearEditorFocus();
     assert.equal(peekEditorFocus("top_a"), null);
+  });
+});
+
+describe("a row of the statements-and-answers list: only what is missing or not saved (97-sync-developer §2.7)", () => {
+  const t = getDictionary("ru").topics.answerManager;
+  const row = (conditionLatex: string | null, answerLatex: string | null, draft: { condition: string | null; answer: string | null } | null = null) =>
+    numberRowView({ conditionLatex, answerLatex }, draft, t);
+
+  it("says nothing when both are saved, and names what is not there", () => {
+    assert.deepEqual(row("$x$", "2"), { condition: "saved", answer: "saved", parts: [], warning: false });
+    assert.deepEqual(row("$x$", null).parts, ["Без ответа"]);
+    assert.deepEqual(row("  ", ""), { condition: "missing", answer: "missing", parts: ["Без условия", "Без ответа"], warning: false });
+  });
+
+  it("a typed text that is not saved is a warning, whatever was saved before", () => {
+    assert.deepEqual(row(null, "2", { condition: "$y$", answer: null }), { condition: "unsaved", answer: "saved", parts: ["Условие не сохранено"], warning: true });
+    assert.deepEqual(row("$x$", null, { condition: null, answer: "3" }).parts, ["Ответ не сохранён"]);
+    assert.deepEqual(row(null, null, { condition: "$y$", answer: null }).parts, ["Условие не сохранено", "Без ответа"]);
+    // An erased statement: the students still see the saved one.
+    assert.deepEqual(row("$x$", "2", { condition: "", answer: null }).parts, ["Условие не сохранено"]);
+  });
+
+  it("the same text saved meanwhile is not «не сохранено»", () => {
+    assert.deepEqual(row("$y$", "2", { condition: "$y$ ", answer: null }), { condition: "saved", answer: "saved", parts: [], warning: false });
+  });
+});
+
+describe("the typed text of a number (98 R31)", () => {
+  const entry = { id: "n1", conditionLatex: "$x = 1$", answerLatex: null };
+  beforeEach(() => clearNumberDrafts());
+
+  it("opens with what was typed before, an erased text too, else with the saved one", () => {
+    assert.equal(openingNumberText("t", entry, "condition"), "$x = 1$");
+    assert.equal(openingNumberText("t", entry, "answer"), "");
+    rememberNumberText("t", entry, "condition", "", entry.conditionLatex);
+    assert.equal(openingNumberText("t", entry, "condition"), "");
+    rememberNumberText("t", entry, "condition", "$x = 2$", entry.conditionLatex);
+    assert.equal(openingNumberText("t", entry, "condition"), "$x = 2$");
+  });
+
+  it("one part keeps what waits for the other", () => {
+    rememberNumberText("t", entry, "condition", "", entry.conditionLatex);
+    rememberNumberText("t", entry, "answer", "2", entry.answerLatex);
+    assert.deepEqual(readNumberDraft("t", "n1"), { condition: "", answer: "2" });
+    // «Сохранить» of the answer: the page still holds the number as it was before.
+    rememberNumberText("t", entry, "answer", "2", "2");
+    assert.deepEqual(readNumberDraft("t", "n1"), { condition: "", answer: null });
+  });
+
+  it("a save, a deletion and «вернуть» leave nothing; a number that left the topic takes its text with it", () => {
+    rememberNumberText("t", entry, "condition", "$x = 2$", entry.conditionLatex);
+    rememberNumberText("t", entry, "condition", "$x = 1$", entry.conditionLatex);
+    assert.equal(readNumberDraft("t", "n1"), null);
+    rememberNumberText("t", entry, "condition", "", null);
+    assert.equal(readNumberDraft("t", "n1"), null);
+    rememberNumberText("t", entry, "condition", "$x = 2$", entry.conditionLatex);
+    keepNumberDrafts("t", ["n2"]);
+    assert.equal(openingNumberText("t", entry, "condition"), "$x = 1$");
   });
 });

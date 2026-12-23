@@ -6,7 +6,7 @@ import { ScheduleDayHead, useScheduleDayNames } from '@/components/schedule-day-
 import { formatDayKey } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { Button, SectionCaption, Text, useEventAnnouncement } from '@/ui';
+import { Button, Text, useEventAnnouncement } from '@/ui';
 
 import { DayHomeworks } from './day-homeworks';
 import type { DeadlineItem } from './deadline-model';
@@ -28,8 +28,9 @@ export type ScheduleDayPanelProps = {
 /**
  * The picked day under the month (site: the second part of the calendar card): «Сегодня» or the weekday
  * over the date («21 декабря, понедельник» under «Сегодня» / «Завтра», the order from the dictionary), then
- * the day's lessons and its homework deadlines as rows. An empty day says so and offers the nearest day that
- * has something. A screen reader hears one line when another day is chosen («Выбрано: …»), not the panel.
+ * the day's lessons and its homework deadlines as rows, without captions: a lesson starts with its time, a homework says «до
+ * 23:59» and «0/3». An own lesson says so in its row — here nothing else does. An empty day says so and offers the nearest day
+ * that has something. A screen reader hears one line when another day is chosen («Выбрано: …»), not the panel.
  */
 export function ScheduleDayPanel({ dayKey, lessons, deadlines, nearestKey, now, onJump, onOpenLesson, onOpenHomework }: ScheduleDayPanelProps) {
   const styles = useStyles();
@@ -71,20 +72,10 @@ export function ScheduleDayPanel({ dayKey, lessons, deadlines, nearestKey, now, 
         </View>
       ) : (
         <>
-          {lessons.length > 0 ? (
-            <>
-              {deadlines.length > 0 ? <SectionCaption style={styles.caption}>{t.lessonsTitle}</SectionCaption> : null}
-              {lessons.map((lesson, index) => (
-                <ScheduleLessonRow key={lesson.id} lesson={lesson} onPress={onOpenLesson} divider={index < lessons.length - 1} />
-              ))}
-            </>
-          ) : null}
-          {deadlines.length > 0 ? (
-            <>
-              <SectionCaption style={styles.caption}>{t.deadlinesTitle}</SectionCaption>
-              <DayHomeworks items={deadlines} now={now} onOpenHomework={onOpenHomework} />
-            </>
-          ) : null}
+          {lessons.map((lesson, index) => (
+            <ScheduleLessonRow key={lesson.id} lesson={lesson} onPress={onOpenLesson} divider={deadlines.length > 0 || index < lessons.length - 1} />
+          ))}
+          <DayHomeworks items={deadlines} now={now} onOpenHomework={onOpenHomework} />
         </>
       )}
     </View>
@@ -94,5 +85,4 @@ export function ScheduleDayPanel({ dayKey, lessons, deadlines, nearestKey, now, 
 const useStyles = makeStyles((t) => ({
   empty: { paddingHorizontal: t.space.card, gap: t.space.md },
   jump: { alignSelf: 'flex-start' },
-  caption: { paddingHorizontal: t.space.card, paddingTop: t.space.md },
 }));

@@ -30,7 +30,7 @@ import {
   statsJournalTarget,
   statsLink,
   stepWhen,
-  studentsCaption,
+  studentsListHead,
   teacherFigure,
   teacherRowFromDto,
   teacherRows,
@@ -275,13 +275,14 @@ describe("statistics: «Прогресс учеников»", () => {
     assert.equal(journeyRowView(student({ steps: [] }), "search", null, context).caption, "Ещё не занимался темами");
   });
 
-  it("when a topic was worked on: since, a span, one date; the year only outside the current one; the reader's zone", () => {
+  it("when a topic was worked on: since, a span, one date; the year only when it is far (98 R8); the reader's zone", () => {
     const when = (firstAt: string | null, lastAt: string | null, isCurrent = false, zone = SCHOOL_ZONE) =>
       stepWhen({ firstAt, lastAt, isCurrent }, { ...context, zone });
     assert.equal(when("2026-12-01T12:00:00Z", "2026-12-20T12:00:00Z", true), "с 1 дек.");
     assert.equal(when("2026-11-03T12:00:00Z", "2026-12-12T12:00:00Z"), "3 нояб. — 12 дек.");
     assert.equal(when("2026-12-10T06:00:00Z", "2026-12-10T15:00:00Z"), "10 дек.");
-    assert.equal(when("2025-12-28T12:00:00Z", "2026-01-03T12:00:00Z"), "28 дек. 2025 г. — 3 янв.");
+    assert.equal(when("2025-12-28T12:00:00Z", "2026-01-03T12:00:00Z"), "28 дек. 2025 — 3 янв. 2026");
+    assert.equal(when("2025-12-28T12:00:00Z", "2026-06-03T12:00:00Z"), "28 дек. 2025 — 3 июн.");
     assert.equal(when(null, null), "");
     assert.equal(when("2026-12-09T22:30:00Z", null), "10 дек.");
     assert.equal(when("2026-12-09T22:30:00Z", null, false, fixedOffsetZone(60)), "9 дек.");
@@ -295,10 +296,11 @@ describe("statistics: «Прогресс учеников»", () => {
     assert.equal(quad.accessibilityLabel, "Квадратные функции. сейчас. трудно. с 1 дек.. Решено: 1. С ошибками: 0. Не решено: 4");
   });
 
-  it("the caption of the list says what is shown", () => {
-    assert.equal(studentsCaption({ mode: "search", total: 3 }, ru, "ru"), "Найдено 3 ученика");
-    assert.equal(studentsCaption({ mode: "topic", total: 12 }, ru, "ru"), "12 учеников");
-    assert.equal(studentsCaption({ mode: "attention", total: 5 }, ru, "ru"), "Требуют внимания · 5");
+  it("nothing stands over the list but what the page does not say; the count is spoken (98 §3)", () => {
+    assert.deepEqual(studentsListHead({ mode: "search", total: 3 }, ru, "ru"), { title: null, found: "Найдено 3 ученика", label: "Найдено 3 ученика" });
+    // The title of the page is the topic, its first figure is «Учеников».
+    assert.deepEqual(studentsListHead({ mode: "topic", total: 12 }, ru, "ru"), { title: null, found: null, label: "12 учеников" });
+    assert.deepEqual(studentsListHead({ mode: "attention", total: 5 }, ru, "ru"), { title: "Требуют внимания", found: null, label: "Требуют внимания · 5" });
   });
 
   it("«Как считаем» is the block's own rules; the progress names the three numbers", () => {

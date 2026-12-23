@@ -26,7 +26,8 @@ type ListNotice = { tone: 'success' | 'error'; text: string };
  * `content.topics` (docs/spec/07-developer-content.md §1.1; layout: docs/design/glass-over-paper.md §7):
  * the shared topic bank as rows of one card. A TEACHER browses it read-only; for a DEVELOPER it is the
  * home tab and also the place to create topics (AI import or the manual form) and change their order —
- * both behind the buttons of the header. A row is the title and the count of numbers (§1a). A phone opens a topic as a pushed screen; a tablet shows the
+ * both behind the buttons of the header. A row is the title and the count of numbers (§1a), «номеров пока нет» when there is
+ * none. A phone opens a topic as a pushed screen; a tablet shows the
  * selected topic in the panel next to the list.
  */
 export function ContentTopicsScreen() {
@@ -72,7 +73,7 @@ export function ContentTopicsScreen() {
   // The main action keeps its two words; changing the order is a secondary one — an icon with a spoken name.
   const actions = isDeveloper ? (
     <View style={styles.actions}>
-      <Button label={m.content.list.createAction} leftIcon="plus" onPress={() => setCreateOpen(true)} style={styles.action} testID="topics-create" />
+      <Button label={t.newTopic} leftIcon="plus" onPress={() => setCreateOpen(true)} style={styles.action} testID="topics-create" />
       {list && list.length > 1 ? (
         // Among the round buttons of a tablet's header it is one of them; on a phone it shares a row with «Новая тема».
         <IconButton icon="list" variant={theme.tablet ? 'glass' : 'circle'} accessibilityLabel={m.content.reorder.title} onPress={() => setReorderOpen(true)} testID="topics-reorder" />

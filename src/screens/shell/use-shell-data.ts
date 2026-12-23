@@ -9,9 +9,10 @@ import { useRole, useSession } from '@/providers';
 import { useNowTick } from '@/services/clock';
 
 /**
- * The newest 20 notifications and the count of all unread ones. Fetched when the shell mounts, when the
- * panel opens, on return to the foreground, after a gap in the realtime stream and — for a student — after
- * every event addressed to him (95-sync-shell §2.8). A failed refresh is silent: the previous list stays.
+ * The newest 20 notifications with every older unread one, and the count of all unread ones. Fetched when the shell mounts,
+ * when the panel opens, on return to the foreground, after a gap in the realtime stream, when the user's own rows change
+ * (`notifications-changed`, 98 §6) and — for a student — after every event addressed to him (95-sync-shell §2.8). A failed
+ * refresh is silent: the previous list stays.
  */
 export function useNotifications() {
   const api = useApi();

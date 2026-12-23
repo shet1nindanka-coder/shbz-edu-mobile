@@ -26,6 +26,7 @@ import {
   monthOf,
   monthOfDayKey,
   nearestEventDay,
+  ownStateOf,
   relativeDay,
   rowBadge,
   shiftScheduleMonth,
@@ -121,7 +122,7 @@ describe("a lesson row", () => {
     assert.equal(lessonBadge({ status: "PLANNED", enrolled: false, isOpen: true, signup: "request" }), "requestBadge");
   });
 
-  it("leaves the student's own state off the row: only a state that needs attention stays", () => {
+  it("the state of a row is not the student's own one: that is a fact of its own", () => {
     assert.equal(rowBadge(lesson({ id: "c", enrolled: true, signup: "enrolled" })), null);
     assert.equal(rowBadge(lesson({ id: "d", enrolled: true, isOpen: false, signup: null })), null);
     assert.equal(rowBadge(lesson({ id: "a", status: "ACTIVE", enrolled: true, signup: "locked" })), "statusActive");
@@ -169,8 +170,9 @@ describe("a lesson row", () => {
   });
 
   it("a row says every fact once: the state in words, the seats as a figure unless the words say them", () => {
+    // Under «Мои занятия», where the title says whose lesson it is.
     const facts = (patch: Partial<ScheduleLessonDto>) => {
-      const { lead, caption, seats } = lessonRowFacts(lesson({ id: "x", ...patch }), card);
+      const { lead, caption, seats } = lessonRowFacts(lesson({ id: "x", ...patch }), card, { ownSaid: true });
       return [lead?.text ?? null, plain(caption), seats ? `${seats.taken}/${seats.capacity}` : null];
     };
     const who = "Ведёт Анна Смирнова";
@@ -184,6 +186,28 @@ describe("a lesson row", () => {
     assert.deepEqual(facts({ capacity: null, taken: 2, teacherNames: [], hasTeacher: false }), [null, "Ведущий пока не назначен · Записано: 2", null]);
     assert.deepEqual(facts({ isOpen: false, enrolled: true, signup: null }), [null, who, null]);
     assert.equal(lessonRowFacts(lesson({ id: "y", status: "ACTIVE" }), card).lead?.green, true);
+  });
+
+  it("an own lesson says so itself wherever no title does: the panel of the day, a list of own lessons alone", () => {
+    const facts = (patch: Partial<ScheduleLessonDto>) => {
+      const { lead, caption } = lessonRowFacts(lesson({ id: "x", ...patch }), card);
+      return [lead?.text ?? null, lead?.green ?? null, plain(caption)];
+    };
+    const who = "Ведёт Анна Смирнова";
+    assert.deepEqual(facts({ enrolled: true, signup: "enrolled" }), ["Ты в списке", true, who]);
+    assert.deepEqual(facts({ enrolled: true, isOpen: false, signup: null }), ["Назначено учителем", false, who]);
+    // Beside a running lesson it follows the state.
+    assert.deepEqual(facts({ enrolled: true, signup: "locked", status: "ACTIVE" }), ["Идёт сейчас", true, `Ты в списке · ${who}`]);
+    // A lesson that is over is muted as a whole.
+    assert.deepEqual(facts({ enrolled: true, signup: "closed", status: "FINISHED" }), ["Ты в списке", false, who]);
+    assert.deepEqual(facts({}), [null, null, who]);
+    assert.equal(ownStateOf({ enrolled: false, isOpen: true }), null);
+  });
+
+  it("the only leader goes to the next line whole", () => {
+    assert.equal(lessonRowFacts(lesson({ id: "x" }), card).caption, "Ведёт\u00a0Анна\u00a0Смирнова");
+    const long = lesson({ id: "y", teacherNames: ["Александра Константинопольская"] });
+    assert.equal(lessonRowFacts(long, card).caption, "Ведёт Александра Константинопольская");
   });
 
   it("a caption breaks between its facts, not inside them", () => {

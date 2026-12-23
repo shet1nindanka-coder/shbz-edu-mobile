@@ -4,9 +4,9 @@
 // unmarked). No React — unit-tested in tests/teacher-card.test.ts.
 import type { TeacherHomeworkAssignment } from '@/api/types';
 import { homeworkLabelTopics } from '@/domain/auto-title';
-import { formatInZone } from '@/domain/dates';
+import { formatDayMonthTime, shortDay } from '@/domain/dates';
 import { homeworkAssignmentLabel } from '@/domain/homework-label';
-import { homeworkDeadlineState, type HomeworkDeadlineTone } from '@/domain/homework-deadline';
+import { homeworkDeadlineState, homeworkDeadlineText, type HomeworkDeadlineTone } from '@/domain/homework-deadline';
 import type { NumberCounts } from '@/domain/number-focus';
 import { guessNameGender } from '@/domain/person-name';
 import type { DisplayZone } from '@/domain/time-zone';
@@ -14,12 +14,11 @@ import type { MobileDictionary } from '@/i18n';
 import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
 
 import { isAssignmentCompleted, numbersToCheck, unmarkedCount } from './review-logic';
-import { shortDateTime } from './short-date';
 
 type ReviewDict = Dictionary['students']['review'];
 
 export type ReviewDeadline = {
-  /** «7 дек., 23:59» (the year only outside the current one). */
+  /** «18 декабря, 19:00» (the year only at a far date). */
   date: string;
   /** «через 3 дня» / «просрочено на 2 дня»; null for a completed homework (no countdown needed). */
   relative: string | null;
@@ -36,7 +35,7 @@ export type ReviewSummary = {
   meta: string;
   /** The deadline; null when the homework has none. */
   deadline: ReviewDeadline | null;
-  /** The one caption of a list row: «Срок 7 дек., 23:59 · через 3 дня» or «без срока». */
+  /** The one caption of a list row: «до 18 декабря, 19:00 · через 2 дня» or «без срока». */
   caption: string;
   /** The deadline has passed and the homework is not done. */
   attention: boolean;
@@ -52,14 +51,6 @@ export type ReviewSummary = {
   /** Counts for the bar by status. */
   counts: NumberCounts;
 };
-
-/** «сегодня» / «завтра» / «через 3 дня» / «просрочено» / «просрочено на 2 дня» (the site's `deadlineRelativeText`). */
-export function deadlineRelativeText(state: { tone: HomeworkDeadlineTone; days: number }, locale: Locale, t: ReviewDict): string | null {
-  if (state.tone === 'done') return null;
-  if (state.tone === 'overdue') return state.days === 0 ? t.deadlineOverdueToday : plural(locale, state.days, t.deadlineOverdueForms);
-  if (state.days === 0) return t.deadlineToday;
-  return state.days === 1 ? t.deadlineTomorrow : plural(locale, state.days, t.deadlineInForms);
-}
 
 /**
  * «выдали вы 3 дек.» / «выдала Анна Петрова 3 дек.» / «выдано 3 дек.» (the site's `issuedText`, 93 §2.8.1): the
@@ -91,10 +82,14 @@ export function reviewSummary(
   let deadline: ReviewDeadline | null = null;
   if (assignment.deadlineAt) {
     const state = homeworkDeadlineState(new Date(assignment.deadlineAt), new Date(now), zone, completed);
-    deadline = { date: shortDateTime(assignment.deadlineAt, now, locale, zone), relative: deadlineRelativeText(state, locale, t), tone: state.tone };
+    deadline = {
+      date: formatDayMonthTime(assignment.deadlineAt, locale, zone, now),
+      relative: state.tone === 'done' ? null : homeworkDeadlineText(state, t, locale),
+      tone: state.tone,
+    };
   }
   // «3 дек.» — day numeric + month short in the device zone (93 §2.8.1).
-  const issued = formatInZone(assignment.createdAt, 'dayMonthShort', locale, zone);
+  const issued = shortDay(assignment.createdAt, locale, zone, now);
   const waiting = numbersToCheck(assignment).length;
   const unmarked = unmarkedCount(assignment);
   const caption = deadline ? [format(t.deadlineUntil, { date: deadline.date }), deadline.relative].filter(Boolean).join(' · ') : m.common.deadline.none;

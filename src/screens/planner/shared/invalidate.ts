@@ -30,3 +30,13 @@ export function refreshAroundLesson(queryClient: QueryClient): void {
   for (const queryKey of AROUND_LESSON_KEYS) void refreshQueries(queryClient, { queryKey });
 }
 
+/**
+ * Everything besides the board of a homework draft that shows the draft or the homework issued from it: «Черновики ДЗ»,
+ * the form of a new one (the «уже в ДЗ до …» marks) and the student card — his drafts, his homework, his progress — with
+ * the overview. The board itself is re-read by the action: a draft that was just deleted must not be asked for again.
+ */
+export function invalidateDraftLists(queryClient: QueryClient): void {
+  for (const queryKey of [qk('planner', 'listHomeworkPlans'), qk('planner', 'getHomeworkPlanNewForm'), qk('teacherStudents')]) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
+}

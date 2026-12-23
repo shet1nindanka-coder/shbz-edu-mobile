@@ -1,28 +1,29 @@
 import { View } from 'react-native';
 
 import type { TeacherStudentLesson } from '@/api/types';
+import { keepTimes } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Card, CardPressArea, Icon, Text } from '@/ui';
 
+import { LessonCaption } from './lesson-caption';
 import { LessonDetail, type LessonDetailProps } from './lesson-detail';
+import type { LessonCardTexts } from './lessons-logic';
 
 export type LessonCardProps = Omit<LessonDetailProps, 'meta'> & {
   lesson: TeacherStudentLesson;
-  /** The one caption: «12 ноя, 17:00», or «Идёт». */
-  when: string;
-  /** Spoken with the title: «12.11.2026, 17:00 · 11А · 60 мин · Запланирован». */
-  meta: string;
+  /** How the row names the lesson and its one caption (`lessonCardTexts`). */
+  texts: LessonCardTexts;
   expanded: boolean;
   onToggle: () => void;
 };
 
 /**
  * One lesson of the student in the list of a phone (docs/spec/04-teacher-students.md S6 "lesson card").
- * Folded it is a row — the title and ONE caption: when it is; a tap unfolds the set with its marks and
- * the actions (`LessonDetail`).
+ * Folded it is a row — «Пт, 18 декабря, 18:30», or the teacher's own title, and ONE caption (98 §3.5); a tap unfolds the
+ * set with its marks and the actions (`LessonDetail`).
  */
-export function LessonCard({ lesson, when, meta, expanded, onToggle, ...detail }: LessonCardProps) {
+export function LessonCard({ lesson, texts, expanded, onToggle, ...detail }: LessonCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { m } = useI18n();
@@ -33,7 +34,7 @@ export function LessonCard({ lesson, when, meta, expanded, onToggle, ...detail }
           the same topic share it. */}
       <CardPressArea
         accessibilityLabel={format(expanded ? m.teacher.card.collapse : m.teacher.card.expand, { title: lesson.title })}
-        accessibilityParts={[meta]}
+        accessibilityParts={[texts.spoken]}
         expanded={expanded}
         onPress={onToggle}
         testID={`student-lesson-toggle-${lesson.id}`}
@@ -41,15 +42,13 @@ export function LessonCard({ lesson, when, meta, expanded, onToggle, ...detail }
       >
         <View style={styles.texts}>
           <Text variant="bodyBold" accessibilityRole="header" numberOfLines={2}>
-            {lesson.title}
+            {keepTimes(texts.title)}
           </Text>
-          <Text variant="small" color="textMuted" tabular numberOfLines={1}>
-            {when}
-          </Text>
+          <LessonCaption texts={texts} />
         </View>
         <Icon name={expanded ? 'chevronUp' : 'chevronDown'} size={theme.sizes.icon.md} color="textMuted" />
       </CardPressArea>
-      {expanded ? <LessonDetail lesson={lesson} meta={meta} {...detail} /> : null}
+      {expanded ? <LessonDetail lesson={lesson} meta={texts.spoken} {...detail} /> : null}
     </Card>
   );
 }

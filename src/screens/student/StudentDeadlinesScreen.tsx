@@ -14,7 +14,7 @@ import { ShellAppBar, screenTitle } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Panel, Panels, Screen } from '@/ui';
+import { ListCard, ListRow, Panel, Panels, Screen, useRowInset } from '@/ui';
 
 import { CalendarSkeleton } from './study/calendar-skeleton';
 import { toDeadlineItems, type DeadlineItem } from './study/deadline-model';
@@ -31,10 +31,9 @@ import {
   shiftScheduleMonth,
   splitStudentSchedule,
   studentScheduleLayout,
-  type ScheduleListBelow,
   type ScheduleMonth,
 } from './study/schedule-model';
-import { ScheduleNextUp } from './study/schedule-next-up';
+import { ScheduleNextUp, hasNextUp } from './study/schedule-next-up';
 import { useScheduleAction } from './study/use-schedule-action';
 
 /** The clock of the next-up card (site `TICK_MS`): the «Перейти к занятию» button appears without a refetch. */
@@ -42,10 +41,14 @@ const TICK_MS = 20_000;
 
 /**
  * `student.deadlines` — «Расписание» (site `/student/deadlines`, redesign of 02.12.2026; 91-sync-student
- * §3.7). From the top: «Следующее занятие» with a countdown and «Ближайший дедлайн»; the month with the
- * picked day under it in the same card (lessons and homework deadlines of that day); then «Мои занятия» and
- * «Открытые занятия», grouped by day. A lesson row opens a sheet with its action (sign up, cancel, ask to
- * join, withdraw the request, go to the lesson). Days and times are in the device zone.
+ * §3.7, 97-sync-student-shell §2.6). From the top: the next lesson with a countdown and the nearest deadline; the month with
+ * the picked day under it in the same card (lessons and homework deadlines of that day); then ONE card of the lessons ahead,
+ * the day in every row — «Мои занятия» and «Можно записаться» are titled parts of it, when both are there. Nothing stands above
+ * a card. A lesson row opens a sheet with its action (sign up, cancel, ask to join, withdraw the request, go to the lesson).
+ * Days and times are in the device zone.
+ *
+ * With no lessons of one's own ahead the open ones stand above the month, whole (owner, 09.12.2026; a tablet has them in the
+ * right panel anyway). That nothing is ahead is said once: by the card on top or, without one, by one line under the month.
  *
  * There is deliberately no «Календарь | Занятия» switch: the design allows one segment row per screen and
  * the site shows everything on one page. A tablet puts the month and the day on the left and the rest on
@@ -96,9 +99,11 @@ export function StudentDeadlinesScreen() {
   const lessons = useMemo(() => schedule.data?.lessons ?? [], [schedule.data]);
   const items = useMemo(() => (deadlines.data ? toDeadlineItems(deadlines.data.items, locale) : []), [deadlines.data, locale]);
   const sections = useMemo(() => splitStudentSchedule(lessons), [lessons]);
-  // The lists under the month leave out the chosen day (it is inline under the month); with no lessons of
-  // one's own ahead, the open ones stand above the month (owner, 09.12.2026).
-  const layout = useMemo(() => studentScheduleLayout(sections, selectedKey, zone), [sections, selectedKey, zone]);
+  const nextUpShown = hasNextUp(sections.own, items, now);
+  const layout = useMemo(
+    () => studentScheduleLayout(sections, selectedKey, zone, { nextUpShown, texts: dict.schedule.sections }),
+    [sections, selectedKey, zone, nextUpShown, dict],
+  );
   const lessonsByDay = useMemo(() => bucketByDay(lessons, (lesson) => lesson.startsAt, zone), [lessons, zone]);
   const deadlinesByDay = useMemo(() => bucketByDay(items, (item) => item.deadlineAt, zone), [items, zone]);
 
@@ -137,7 +142,16 @@ export function StudentDeadlinesScreen() {
   const refreshNotice = refreshFailure ? <RefreshError error={refreshFailure.error} testID="deadlines-refresh-error" /> : null;
   const viewingToday = selectedKey === todayKey && month.year === todayMonth.year && month.monthIndex === todayMonth.monthIndex;
 
-  const nextUp = <ScheduleNextUp lessons={sections.own} deadlines={items} now={now} onEnterLesson={enterLesson} onOpenHomework={openHomework} />;
+  const nextUp = (
+    <ScheduleNextUp
+      lessons={sections.own}
+      deadlines={items}
+      canSignUp={sections.open.length > 0}
+      now={now}
+      onEnterLesson={enterLesson}
+      onOpenHomework={openHomework}
+    />
+  );
   const calendar = (bare: boolean) => (
     <ScheduleCalendar
       bare={bare}
@@ -172,31 +186,11 @@ export function StudentDeadlinesScreen() {
       }
     />
   );
-  const listTitle = (base: string, count: number) => (count > 0 ? `${base} · ${count}` : base);
-  // «Открытые занятия» above the month: shown whole, they are not under it.
-  const openOnTop = layout.openFirst ? (
-    <ScheduleLessonList
-      title={listTitle(dict.schedule.sections.open, sections.open.length)}
-      lessons={sections.open}
-      emptyText={dict.schedule.empty.student}
-      onOpenLesson={openLesson}
-      now={now}
-      testID="schedule-open"
-    />
+  const list = layout.list ? (
+    <ScheduleLessonList lessons={layout.list} parts={layout.parts} onOpenLesson={openLesson} now={now} testID="schedule-list" />
+  ) : layout.empty ? (
+    <NothingAhead text={dict.schedule.empty.student} />
   ) : null;
-  const belowList = (list: ScheduleListBelow) => (
-    <ScheduleLessonList
-      key={list.id}
-      title={listTitle(list.id === 'mine' ? dict.schedule.sections.mine : dict.schedule.sections.open, list.lessons.length)}
-      lessons={list.lessons}
-      // SYNC-TODO(student): one card with at most two titles, the day in the row, the seven cases (97-sync-student-shell §2.6).
-      emptyText={dict.schedule.empty.student}
-      onOpenLesson={openLesson}
-      now={now}
-      testID={`schedule-${list.id}`}
-    />
-  );
-  const lists = <>{layout.below.map(belowList)}</>;
   const sheet = (
     <ScheduleLessonSheet
       lesson={sheetLesson}
@@ -224,10 +218,9 @@ export function StudentDeadlinesScreen() {
           <Panel padded={false} contentStyle={styles.month} refreshing={refreshing} onRefresh={refresh} testID="schedule-month-panel">
             {calendar(true)}
           </Panel>
-          <Panel testID="schedule-lists-panel">
+          <Panel contentStyle={styles.lists} testID="schedule-lists-panel">
             {nextUp}
-            {openOnTop}
-            {lists}
+            {list}
           </Panel>
         </Panels>
         {sheet}
@@ -251,9 +244,9 @@ export function StudentDeadlinesScreen() {
         <>
           {refreshNotice}
           {nextUp}
-          {openOnTop}
+          {layout.openFirst ? list : null}
           {calendar(false)}
-          {lists}
+          {layout.openFirst ? null : list}
         </>
       ) : failed ? (
         <LoadFailure query={failed} testID="deadlines-error" />
@@ -265,6 +258,18 @@ export function StudentDeadlinesScreen() {
   );
 }
 
-const useStyles = makeStyles(() => ({
+/** Nothing ahead and no card on top that says it: one line, never a hint (96 R22). */
+function NothingAhead({ text }: { text: string }) {
+  const inset = useRowInset();
+  return (
+    <ListCard testID="schedule-list">
+      <ListRow title={text} titleLines={4} inset={inset} testID="schedule-list-empty" />
+    </ListCard>
+  );
+}
+
+const useStyles = makeStyles((t) => ({
   month: { paddingBottom: 0 },
+  // The cards on top and the flat list under them stand as far apart as the cards themselves.
+  lists: { gap: t.space.block },
 }));

@@ -17,6 +17,18 @@ function inside(app: AppHandle, scopeId: string, testID: string): HostNode | nul
   return all(scope, (node) => node.props.testID === testID && !isHidden(node))[0] ?? null;
 }
 
+/** The titled part of the one list a lesson stands in («own» / «other»); null — it is not in the list. */
+function partOf(app: AppHandle, lessonId: string): string | null {
+  const list = byTestId(app, 'schedule-list');
+  let part = 'untitled';
+  for (const node of list ? all(list, (entry) => typeof entry.props.testID === 'string' && !isHidden(entry)) : []) {
+    const id = String(node.props.testID);
+    if (id.startsWith('schedule-part-')) part = id.slice('schedule-part-'.length);
+    if (id === `schedule-lesson-${lessonId}`) return part;
+  }
+  return null;
+}
+
 /** Runs a mock call while the fake clock moves (the mock sleeps its latency on that clock). */
 async function call<T>(app: AppHandle, request: () => Promise<T>): Promise<T> {
   const pending = request();
@@ -25,41 +37,47 @@ async function call<T>(app: AppHandle, request: () => Promise<T>): Promise<T> {
 }
 
 describe('the student schedule', () => {
-  it('shows the next lesson, the month with the picked day, and both lists', async () => {
+  it('shows the next lesson, the month with the picked day, and one list of two titled parts', async () => {
     const app = await visit({ as: ILYA, url: '/student/deadlines' });
     expect(byTestId(app, 'schedule-next-up')).not.toBeNull();
     expect(byTestId(app, 'schedule-calendar')).not.toBeNull();
     // The picked day is today and lives in the month's card: there is no day popup.
     expect(inside(app, 'schedule-calendar', 'schedule-day-panel')).not.toBeNull();
-    expect(byTestId(app, 'schedule-mine')).not.toBeNull();
-    expect(byTestId(app, 'schedule-open')).not.toBeNull();
-    expect(inside(app, 'schedule-mine', 'schedule-lesson-les_open_mine')).not.toBeNull();
-    expect(inside(app, 'schedule-open', 'schedule-lesson-les_open_avail')).not.toBeNull();
+    expect(partOf(app, 'les_open_mine')).toBe('own');
+    expect(partOf(app, 'les_open_avail')).toBe('other');
     // A lesson that is over is not listed (it stays in the month).
-    expect(inside(app, 'schedule-open', 'schedule-lesson-les_open_past')).toBeNull();
-    expect(inside(app, 'schedule-mine', 'schedule-lesson-les_open_past')).toBeNull();
+    expect(partOf(app, 'les_open_past')).toBeNull();
+    const text = visibleText(app);
+    expect(text).toContain('Мои занятия');
+    expect(text).toContain('Можно записаться');
+    // Nothing stands above a card: no name of the next lesson's card, no count beside a title.
+    expect(text).not.toContain('Следующее занятие');
+    expect(text).not.toContain('Ближайший дедлайн');
+    expect(text).not.toMatch(/Мои занятия ·|Можно записаться ·/);
+    // The day is said in the row, and the name does not repeat it.
+    const row = inside(app, 'schedule-list', 'schedule-lesson-les_open_mine');
+    expect(String(row?.props.accessibilityLabel)).toMatch(/^(Сегодня|Завтра|(Пн|Вт|Ср|Чт|Пт|Сб|Вс), \d+ [а-я]+\.?), \d\d:\d\d, /);
     // No «Календарь | Занятия» switch.
     expect(visibleText(app)).not.toContain('Календарь | Занятия');
   });
 
   it('signs up for an open lesson from its sheet; the lesson moves to «Мои занятия»', async () => {
     const app = await visit({ as: ILYA, url: '/student/deadlines' });
-    const row = inside(app, 'schedule-open', 'schedule-lesson-les_open_avail');
+    const row = inside(app, 'schedule-list', 'schedule-lesson-les_open_avail');
     expect(row).not.toBeNull();
     await app.rntl.fireEvent.press(row as never);
     await wait(app, 500, 'open the sheet');
     expect(byTestId(app, 'schedule-lesson-sheet')).not.toBeNull();
     expect(await tap(app, '#schedule-sheet-signup')).toBe(true);
     await wait(app, 3000, 'sign up');
-    expect(inside(app, 'schedule-mine', 'schedule-lesson-les_open_avail')).not.toBeNull();
-    expect(inside(app, 'schedule-open', 'schedule-lesson-les_open_avail')).toBeNull();
+    expect(partOf(app, 'les_open_avail')).toBe('own');
     const rows = await call(app, () => app.mock.studentStudy.getSchedule());
     expect(rows.lessons.find((lesson) => lesson.id === 'les_open_avail')?.enrolled).toBe(true);
   });
 
   it('a refused sign-up keeps the sheet open with the server\'s words', async () => {
     const app = await visit({ as: ILYA, url: '/student/deadlines' });
-    const row = inside(app, 'schedule-open', 'schedule-lesson-les_open_avail');
+    const row = inside(app, 'schedule-list', 'schedule-lesson-les_open_avail');
     await app.rntl.fireEvent.press(row as never);
     await wait(app, 500, 'open the sheet');
     // The last seats go to someone else meanwhile.
@@ -71,7 +89,7 @@ describe('the student schedule', () => {
 
   it('«Отменить запись» asks first; «Не отменять» brings the lesson\'s sheet back, the confirm frees the seat', async () => {
     const app = await visit({ as: ILYA, url: '/student/deadlines' });
-    const row = inside(app, 'schedule-mine', 'schedule-lesson-les_open_mine');
+    const row = inside(app, 'schedule-list', 'schedule-lesson-les_open_mine');
     expect(row).not.toBeNull();
     await app.rntl.fireEvent.press(row as never);
     await wait(app, 500, 'open the sheet');
@@ -102,6 +120,50 @@ describe('the student schedule', () => {
     expect(byTestId(app, 'schedule-lesson-sheet')).toBeNull();
     rows = await call(app, () => app.mock.studentStudy.getSchedule());
     expect(rows.lessons.find((lesson) => lesson.id === 'les_open_mine')?.enrolled).toBe(false);
+  });
+
+  it('without lessons of his own a newcomer has the open ones above the month, the picked day included', async () => {
+    const app = await visit({ as: 'timur@example.com', url: '/student/deadlines' });
+    // Neither a lesson nor a homework: no empty cards on top.
+    expect(byTestId(app, 'schedule-next-up')).toBeNull();
+    const ids = all(root(app), (node) => typeof node.props.testID === 'string' && !isHidden(node)).map((node) => String(node.props.testID));
+    expect(ids.indexOf('schedule-list')).toBeLessThan(ids.indexOf('schedule-calendar'));
+    expect(ids).toContain('schedule-part-other');
+    expect(ids).not.toContain('schedule-part-own');
+    expect(partOf(app, 'les_live')).toBe('other');
+  });
+
+  it('with nothing ahead the page says so exactly once', async () => {
+    const empty = 'Впереди занятий нет.';
+    // Every lesson of the school is over: a newcomer without homework has no card on top, the line under the month says it.
+    const alone = await visit({ as: 'timur@example.com', url: '/student' });
+    const clear = (app: AppHandle) => {
+      const { lessons } = app.mock.backend.store;
+      for (const row of lessons.all()) lessons.update(row.id, { startsAt: new Date(Date.now() - 20 * 24 * 3600_000).toISOString() });
+      // «Обзор» has read the schedule already, and it is still fresh.
+      app.queryClient.removeQueries({ queryKey: ['studentStudy', 'getSchedule'] });
+    };
+    clear(alone);
+    await alone.open('/student/deadlines');
+    await alone.settle();
+    expect(byTestId(alone, 'schedule-next-up')).toBeNull();
+    expect(byTestId(alone, 'schedule-list-empty')).not.toBeNull();
+    expect(visibleText(alone)).toContain(empty);
+    // With a homework the card on top says it, and there is no second line about it.
+    const withHomework = await visit({ as: ILYA, url: '/student' });
+    clear(withHomework);
+    await withHomework.open('/student/deadlines');
+    await withHomework.settle();
+    expect(byTestId(withHomework, 'schedule-next-lesson-empty')).not.toBeNull();
+    expect(byTestId(withHomework, 'schedule-list')).toBeNull();
+    expect(visibleText(withHomework)).not.toContain(empty);
+  });
+
+  it('an own lesson of the picked day says so itself', async () => {
+    const app = await visit({ as: 'artem@example.com', url: '/student/deadlines' });
+    const row = inside(app, 'schedule-day-panel', 'schedule-lesson-les_live');
+    expect(row).not.toBeNull();
+    expect(String(row?.props.accessibilityLabel)).toContain('Ты в списке');
   });
 
   it('asks to join a lesson that is on; the «урок» tab then waits for the teacher', async () => {

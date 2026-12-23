@@ -12,6 +12,7 @@ import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type AppLink, ty
 import { useCurrentUser, useHintsEnabled } from '@/providers';
 import { ListToolbar } from '@/components/list-toolbar';
 import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
+import { unbrokenFacts } from '@/screens/teacher/facts-line';
 import { ListFooter } from '@/screens/teacher/students/list-footer';
 import {
   INITIAL_STUDENT_LIST,
@@ -31,10 +32,10 @@ import {
 import { useLatched } from '@/screens/teacher/students/use-latched';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen, useEventAnnouncement } from '@/ui';
+import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen, Text, useEventAnnouncement } from '@/ui';
 
 import { CallRow } from './list/call-row';
-import { callNamesakes } from './logic';
+import { callNamesakes, callsSummaryLine } from './logic';
 import { CallHistoryPanel } from './panels/call-history-panel';
 import { RecordCallPanel } from './panels/record-call-panel';
 import { HistorySheet } from './sheets/history-sheet';
@@ -75,9 +76,9 @@ type Overlay = { kind: 'record'; target: RecordCallTarget } | { kind: 'history';
  * screen (it loses focus). Pull-to-refresh keeps the rows. Only a deleted student leaves at once. Two students of one
  * name show their logins.
  *
- * The screen is its list (docs/design/glass-over-paper.md §1a): the site's summary sentence («Просрочено:
- * 1 · Пора позвонить: 2 · …») is not shown — the rows come sorted, the due ones carry a chip, and every
- * row says its state to a screen reader.
+ * The screen is its list (docs/design/glass-over-paper.md §1a): the rows come sorted, only the due ones carry a chip, and every
+ * row says its state to a screen reader. While the list holds only a part of the selection, one muted line above the rows
+ * says how many are overdue and due in all of it: «Просрочено: 2 · Пора позвонить: 3» (98 §3.7).
  *
  * Phone: one card of rows; a row opens a sheet — the record form with the earlier calls under it for a
  * teacher, the history alone for a developer. Tablet: the list is the left panel; the right one is about the
@@ -444,6 +445,13 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
     <LoadingState variant="list" count={5} accessibilityLabel={m.common.a11y.loading} testID="calls-loading" />
   );
   const filled = students !== undefined && students.length > 0;
+  const summaryLine = data && filled ? callsSummaryLine(data.counts, students.length, t) : null;
+  // A line of information, not a heading (98 §3.2): dimmed together with the rows it is about.
+  const summary = summaryLine ? (
+    <Text variant="small" color="textMuted" style={[styles.summary, switching ? styles.stale : null]} testID="calls-summary">
+      {unbrokenFacts(summaryLine)}
+    </Text>
+  ) : null;
 
   if (panels) {
     const beside = selected ?? (emptyText ? lastSelected : null);
@@ -454,6 +462,7 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
             <View style={styles.panelHead}>
               {hasNotices ? notices : null}
               {toolbar}
+              {summary}
             </View>
             {filled ? (
               <>
@@ -509,6 +518,7 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
       {toolbar}
       {filled ? (
         <>
+          {summary}
           <View
             onLayout={(event) => {
               layout.current.list = event.nativeEvent.layout.y;
@@ -530,6 +540,8 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
 const useStyles = makeStyles((t) => ({
   panelHead: { gap: t.space.md, paddingHorizontal: t.space.card, paddingTop: t.space.lg, paddingBottom: t.space.xs },
   panelBody: { paddingHorizontal: t.space.card, paddingTop: t.space.md },
+  // On a phone it stands on the page, a little inside the card's edge; in a tablet's panel on the edge of the field over it.
+  summary: { paddingHorizontal: t.tablet ? 0 : t.space.xxs },
   // The rows of the previous selection while the new one loads (the site's `.shbz-list-results`).
   stale: { opacity: 0.55 },
 }));

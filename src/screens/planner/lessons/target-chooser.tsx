@@ -10,7 +10,7 @@ import { useI18n } from '@/i18n';
 import { format } from '@/lib/i18n';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Avatar, Button, Icon, ListCard, ListRow, LoadingState, Notice, Screen, SectionCaption, Segmented, Text, TextField, accessibilityLabelOf } from '@/ui';
+import { Avatar, Button, Icon, ListCard, ListRow, LoadingState, Notice, Screen, Segmented, Text, TextField, accessibilityLabelOf } from '@/ui';
 
 import { PartFailure } from '../shared/part-failure';
 import { TARGET_SEARCH_DELAY_MS, targetQuery, type TargetState } from './new-lesson-logic';
@@ -21,16 +21,21 @@ export type LessonTarget = { studentId: string };
 export type TargetChooserProps = {
   /** Header of the screen. */
   header: ReactNode;
+  /** What the search field says while it is empty: whom the choice is for («Кому ДЗ — имя или логин ученика»). */
+  searchPlaceholder: string;
+  screenTestID: string;
+  /** Prefix of the test ids: `-search`, `-scope`, `-list`, `-student-{id}` … */
+  testID: string;
   onPick: (target: LessonTarget) => void;
 };
 
 /**
- * «Выберите ученика» (docs/spec/05-teacher-lessons-plans.md §1.2.a, 93-sync-lessons §2.5.2): the students of the platform, scaled
- * the site's way — the teacher's «Избранные» first, «Все ученики» on the second tab, anyone found by name or
+ * The student chooser of «Новое занятие» and «Новое ДЗ» (93-sync-lessons §2.5.2, 97-sync-staff §2.3, §2.6). Nothing names the list from
+ * above: whom the choice is for is said by the field. The students of the platform, scaled the site's way — the teacher's «Избранные» first, «Все ученики» on the second tab, anyone found by name or
  * login; 30 at a time with «Показать ещё». A developer has no favorites and sees everyone. The search and the tabs stay
  * when a list does not come: the reason stands in the place of the list.
  */
-export function TargetChooser({ header, onPick }: TargetChooserProps) {
+export function TargetChooser({ header, searchPlaceholder, screenTestID, testID, onPick }: TargetChooserProps) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
@@ -64,13 +69,13 @@ export function TargetChooser({ header, onPick }: TargetChooserProps) {
   const column = theme.tablet ? 'full' : undefined;
 
   const noList = failure ? (
-    <LoadFailure query={targets} testID="lesson-targets-error" />
+    <LoadFailure query={targets} testID={`${testID}-error`} />
   ) : (
-    <LoadingState variant="list" count={6} accessibilityLabel={m.common.a11y.loading} testID="lesson-targets-loading" />
+    <LoadingState variant="list" count={6} accessibilityLabel={m.common.a11y.loading} testID={`${testID}-loading`} />
   );
   if (!last) {
     return (
-      <Screen testID="planner-lesson-new-screen" header={header} maxWidth={column}>
+      <Screen testID={screenTestID} header={header} maxWidth={column}>
         {noList}
       </Screen>
     );
@@ -82,18 +87,18 @@ export function TargetChooser({ header, onPick }: TargetChooserProps) {
   const showTabs = last.counts.favorites > 0 && !searching;
 
   return (
-    <Screen testID="planner-lesson-new-screen" header={header} onRefresh={refresh} refreshing={refreshing} maxWidth={column}>
-      {stale ? <Notice tone="error" text={errorText(stale.error, m.common.errors.generic)} testID="lesson-targets-refresh-error" /> : null}
+    <Screen testID={screenTestID} header={header} onRefresh={refresh} refreshing={refreshing} maxWidth={column}>
+      {stale ? <Notice tone="error" text={errorText(stale.error, m.common.errors.generic)} testID={`${testID}-refresh-error`} /> : null}
       <TextField
         value={typed}
         onChangeText={setTyped}
-        placeholder={s.searchPlaceholder}
-        accessibilityLabel={s.searchAria}
+        placeholder={searchPlaceholder}
+        accessibilityLabel={searchPlaceholder}
         autoCorrect={false}
         autoCapitalize="none"
         returnKeyType="search"
         left={<Icon name="search" size={theme.sizes.icon.md} color="textMuted" />}
-        testID="lesson-targets-search"
+        testID={`${testID}-search`}
       />
       {showTabs ? (
         <Segmented
@@ -105,14 +110,13 @@ export function TargetChooser({ header, onPick }: TargetChooserProps) {
           ]}
           value={state.scope ?? last.scope}
           onChange={(scope) => setState((prev) => ({ ...prev, scope, show: null }))}
-          testID="lesson-targets-scope"
+          testID={`${testID}-scope`}
         />
       ) : null}
       {!data ? (
         noList
       ) : (
-        <View style={styles.section} testID="lesson-targets-list">
-          <SectionCaption>{dict.planner.lessonNew.forStudent}</SectionCaption>
+        <View style={styles.section} testID={`${testID}-list`}>
           {data.students.length > 0 ? (
             <ListCard>
               {data.students.map((student, index) => (
@@ -127,17 +131,17 @@ export function TargetChooser({ header, onPick }: TargetChooserProps) {
                   right={student.favorite ? <Icon name="star" filled size={theme.sizes.icon.md} tint={theme.colors.yellowSolid} /> : undefined}
                   divider={index < data.students.length - 1}
                   onPress={() => onPick({ studentId: student.id })}
-                  testID={`lesson-target-student-${student.id}`}
+                  testID={`${testID}-student-${student.id}`}
                 />
               ))}
             </ListCard>
           ) : (
-            <Text variant="small" color="textMuted" style={styles.note} testID="lesson-targets-empty">
+            <Text variant="small" color="textMuted" style={styles.note} testID={`${testID}-empty`}>
               {searching ? s.notFoundTitle : m.planner.lessonNew.noStudents}
             </Text>
           )}
           {portion.growFailure ? (
-            <PartFailure error={portion.growFailure.error} onRetry={() => void targets.refetch()} testID="lesson-targets-more-error" />
+            <PartFailure error={portion.growFailure.error} onRetry={() => void targets.refetch()} testID={`${testID}-more-error`} />
           ) : data.nextShow !== null || portion.growing ? (
             <>
               <Text variant="small" color="textMuted" style={styles.note}>
@@ -148,7 +152,7 @@ export function TargetChooser({ header, onPick }: TargetChooserProps) {
                 label={s.showMore}
                 loading={portion.growing}
                 onPress={() => setState((prev) => ({ ...prev, show: data.nextShow }))}
-                testID="lesson-targets-more"
+                testID={`${testID}-more`}
               />
             </>
           ) : null}

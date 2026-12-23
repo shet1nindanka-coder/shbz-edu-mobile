@@ -6,7 +6,6 @@ const ru = {
   a11y: {
     canvas: "Лист доски",
     page: "Страница {n} из {total}",
-    member: "{name} на доске",
     // The «+N» circle after the avatars.
     morePeople: "Ещё {n} на доске"
   },
@@ -32,7 +31,6 @@ const en: typeof ru = {
   a11y: {
     canvas: "Board sheet",
     page: "Page {n} of {total}",
-    member: "{name} is on the board",
     morePeople: "{n} more on the board"
   },
   opens: {

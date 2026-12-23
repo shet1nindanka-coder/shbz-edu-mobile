@@ -10,8 +10,6 @@ import { describe, it } from "node:test";
 
 import {
   formatClockTime as formatClockTimeIn,
-  formatDate as formatDateIn,
-  formatDateWithTime as formatDateWithTimeIn,
   formatDateTime as formatDateTimeIn,
   formatDayKey,
   formatDayMonth,
@@ -21,7 +19,6 @@ import {
   formatMsk,
   formatNotificationTime as formatNotificationTimeIn,
   formatRunDateTime as formatRunDateTimeIn,
-  formatShortDate as formatShortDateIn,
   minutesSince,
   shortDateTime,
   shortDay,
@@ -39,8 +36,6 @@ const LOCALES: Locale[] = ["ru", "en"];
 /** Moscow as a reader's zone: every expectation below is a Moscow wall clock. */
 const MSK = fixedOffsetZone(180);
 
-const formatDate = (value?: Date | string | null, locale: Locale = "ru") => formatDateIn(value, locale, MSK);
-const formatShortDate = (value?: Date | string | null, locale: Locale = "ru") => formatShortDateIn(value, locale, MSK);
 const formatDateTime = (value?: Date | string | null, locale: Locale = "ru") => formatDateTimeIn(value, locale, MSK);
 const formatClockTime = (value: Date | string, locale: Locale = "ru") => formatClockTimeIn(value, locale, MSK);
 const formatMonthLabel = (value: Date | string, locale: Locale = "ru") => formatMonthLabelIn(value, locale, MSK);
@@ -72,7 +67,6 @@ function inEveryZone(body: (zone: string) => void) {
 
 /** The `Intl.DateTimeFormat` options each named style stands for (what the site passes). */
 const INTL_OPTIONS: Record<MskDateStyle, Intl.DateTimeFormatOptions> = {
-  date: { day: "numeric", month: "long", year: "numeric" },
   shortDate: { day: "numeric", month: "long", year: "numeric" },
   fullDate: { day: "numeric", month: "long", year: "numeric" },
   dateTime: { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" },
@@ -96,52 +90,27 @@ const INTL_OPTIONS: Record<MskDateStyle, Intl.DateTimeFormatOptions> = {
 function intlReference(value: Date, style: MskDateStyle, locale: Locale) {
   const text = new Intl.DateTimeFormat(intlLocaleOf(locale), { ...INTL_OPTIONS[style], timeZone: "Europe/Moscow" }).format(value);
 
-  // `formatShortDate` on the site strips the trailing « г.», and so do the dates of `lib/lesson-when.ts`.
+  // The site strips the trailing « г.» of a date in words (`formatDayMonth`, `lib/lesson-when.ts`).
   return style === "shortDate" || style === "weekdayDayMonthYear" || style === "dayMonthShortYear" ? text.replace(/\s*г\.$/, "") : text;
 }
 
-describe("dates: the site's three formatters", () => {
+describe("dates: the site's formatter with digits", () => {
   it("prints the spec examples in both languages", () => {
     const value = "2026-11-16T15:00:00.000Z"; // 18:00 Moscow time
 
-    assert.equal(formatDate(value), "16 ноября 2026 г.");
-    assert.equal(formatDate(value, "ru"), "16 ноября 2026 г.");
-    assert.equal(formatDate(value, "en"), "16 November 2026");
-    assert.equal(formatShortDate(value), "16 ноября 2026");
-    assert.equal(formatShortDate(value, "en"), "16 November 2026");
     assert.equal(formatDateTime(value), "16.11.2026, 18:00");
     assert.equal(formatDateTime(value, "en"), "16/11/2026, 18:00");
-    assert.equal(formatDate(new Date(value)), "16 ноября 2026 г.");
-  });
-
-  it("prints the day without a leading zero in `formatDate` and `formatShortDate` (site 09.12.2026)", () => {
-    const value = "2026-04-05T09:07:00.000Z";
-
-    assert.equal(formatDate(value), "5 апреля 2026 г.");
-    assert.equal(formatShortDate(value), "5 апреля 2026");
-    assert.equal(formatDate(value, "en"), "5 April 2026");
-    assert.equal(formatShortDate(value, "en"), "5 April 2026");
-    assert.equal(formatDateTime(value, "en"), "05/04/2026, 12:07");
+    assert.equal(formatDateTime("2026-04-05T09:07:00.000Z", "en"), "05/04/2026, 12:07");
   });
 
   it("prints «Без даты» / \"No date\" for a missing or unparsable value", () => {
-    assert.equal(formatDate(null), "Без даты");
-    assert.equal(formatDate(undefined), "Без даты");
-    assert.equal(formatDate(""), "Без даты");
-    assert.equal(formatShortDate(null, "en"), "No date");
+    assert.equal(formatDateTime(null), "Без даты");
+    assert.equal(formatDateTime(undefined), "Без даты");
+    assert.equal(formatDateTime(""), "Без даты");
     assert.equal(formatDateTime(null, "en"), "No date");
     assert.equal(formatDateTime("not-a-date"), "Без даты");
-    assert.equal(formatDate(null), getDictionary("ru").common.noDate);
-    assert.equal(formatDate(null, "en"), getDictionary("en").common.noDate);
-  });
-
-  it("formatDateWithTime: the date in words without a leading zero and the time (site tests/utils.test.ts)", () => {
-    const instant = new Date(Date.UTC(2026, 11, 8, 20, 59, 0));
-
-    assert.equal(formatDateWithTimeIn(instant, "ru", MSK), "8 декабря 2026 г., 23:59");
-    assert.equal(formatDateWithTimeIn(instant, "en", MSK), "8 December 2026, 23:59");
-    assert.equal(formatDateWithTimeIn(null), "Без даты");
-    assert.equal(formatDateWithTimeIn("garbage", "en"), "No date");
+    assert.equal(formatDateTime(null), getDictionary("ru").common.noDate);
+    assert.equal(formatDateTime(null, "en"), getDictionary("en").common.noDate);
   });
 
   it("toIsoDateTimeString normalises to the wire format", () => {
@@ -156,7 +125,6 @@ describe("dates: named styles", () => {
   it("prints every style as documented", () => {
     const value = "2026-11-05T06:07:09.000Z"; // 09:07:09 Moscow time
     const expected: Record<MskDateStyle, [string, string]> = {
-      date: ["5 ноября 2026 г.", "5 November 2026"],
       shortDate: ["5 ноября 2026", "5 November 2026"],
       fullDate: ["5 ноября 2026 г.", "5 November 2026"],
       dateTime: ["05.11.2026, 09:07", "05/11/2026, 09:07"],
@@ -191,7 +159,7 @@ describe("dates: named styles", () => {
   });
 
   it("returns null for a missing value so the caller picks the placeholder", () => {
-    assert.equal(formatMsk(null, "date"), null);
+    assert.equal(formatMsk(null, "fullDate"), null);
     assert.equal(formatMsk(undefined, "time"), null);
     assert.equal(formatMsk("", "dateTime"), null);
     assert.equal(formatMsk("garbage", "dayMonth"), null);
@@ -246,8 +214,7 @@ describe("dates: independence from the device zone", () => {
     const value = "2026-11-16T21:30:00.000Z"; // 00:30 on 17 November in Moscow
 
     inEveryZone((zone) => {
-      assert.equal(formatDate(value), "17 ноября 2026 г.", zone);
-      assert.equal(formatShortDate(value, "en"), "17 November 2026", zone);
+      assert.equal(formatDayMonth(value, "ru", MSK, value), "17 ноября", zone);
       assert.equal(formatDateTime(value), "17.11.2026, 00:30", zone);
       assert.equal(formatClockTime(value), "00:30", zone);
       assert.equal(formatMsk(value, "dayMonthTime", "en"), "17 November at 00:30", zone);

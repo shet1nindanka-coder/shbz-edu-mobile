@@ -193,6 +193,7 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
 
   const answers = topic ? (
     <AnswersSection
+      topicId={topicId}
       numbers={topic.homeworkNumbers}
       page={shownAnswersPage}
       highlightedId={focused?.id}

@@ -39,6 +39,16 @@ export function ScheduleRowTime({ day, time, duration }: ScheduleRowTimeProps) {
   );
 }
 
+/**
+ * A phone with a large OS font: the time column grows with the text and leaves the name about 170 pt, so the figure of the
+ * seats goes from the right of the row into its caption — beside it «Математика» was torn in two.
+ */
+export function useTightScheduleRow(): boolean {
+  const theme = useTheme();
+  const { large } = useTextScale();
+  return large && !theme.tablet;
+}
+
 const useStyles = makeStyles((t) => ({
   day: { paddingBottom: t.space.xxxs },
 }));

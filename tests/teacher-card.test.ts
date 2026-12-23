@@ -33,6 +33,8 @@ import * as store from "../src/screens/teacher/card/kept-reports";
 import {
   bankPickerTopics,
   buildLessonRows,
+  lessonCardTexts,
+  lessonSetInOrder,
   lessonGroup,
   lessonPlanState,
   planRequestDeviceAnchor,
@@ -45,7 +47,6 @@ import {
   setWithNumbers,
   setWithoutNumber,
   showsItemResult,
-  splitLessonParts,
 } from "../src/screens/teacher/card/lessons-logic";
 import {
   applyStatuses,
@@ -67,8 +68,7 @@ import {
   reviewRowIndex,
   unmarkedCount,
 } from "../src/screens/teacher/card/review-logic";
-import { deadlineRelativeText, issuedText, reviewSummary } from "../src/screens/teacher/card/review-summary";
-import { shortDateTime, shortDay } from "../src/screens/teacher/card/short-date";
+import { issuedText, reviewSummary } from "../src/screens/teacher/card/review-summary";
 import { keepFirstSeenGroup, rememberGroups } from "../src/domain/stable-list";
 import { joinFacts, keepTail, unbrokenFacts } from "../src/screens/teacher/facts-line";
 import {
@@ -349,6 +349,9 @@ describe("assign board", () => {
     // The selection spans topics; a number that left the board drops out.
     assert.deepEqual(liveSelection(topics, ["b-2", "a-1", "gone", "b-1"]), ["b-2", "a-1", "b-1"]);
     assert.deepEqual(liveSelection(null, ["a-1"]), []);
+    // One that has been solved meanwhile, cleanly or with mistakes, counts as done: it is not issued again (98 O4).
+    const solved = [{ ...topics[0], numbers: [{ ...topics[0].numbers[0], status: "GREEN" as const }, { ...topics[0].numbers[1], status: "YELLOW" as const }] }, topics[1]];
+    assert.deepEqual(liveSelection(solved, ["b-2", "a-1", "a-2"]), ["b-2"]);
     assert.deepEqual([...selectedByTopic(topics, ["b-2", "a-1", "b-1"])], [["a", 1], ["b", 2]]);
   });
 
@@ -424,6 +427,7 @@ describe("lessons segment", () => {
     const groups = keepFirstSeenGroup(answer, new Map(), key, lessonGroup);
     assert.deepEqual(buildLessonRows(groups, false).map((row) => row.key), ["planned", "running", "past"]);
     const open = buildLessonRows(groups, true);
+    assert.deepEqual(open.flatMap((row) => (row.kind === "lesson" ? [row.folded] : [])), [false, false, true, true]);
     assert.deepEqual(open.map((row) => row.key), ["planned", "running", "past", "over-1", "over-2"]);
     const toggle = open[2];
     assert.ok(toggle?.kind === "pastToggle" && toggle.count === 2 && toggle.open);
@@ -432,6 +436,20 @@ describe("lessons segment", () => {
     assert.deepEqual(buildLessonRows(new Map(), true), []);
     // Only past lessons: the fold is the first row.
     assert.deepEqual(buildLessonRows(keepFirstSeenGroup([answer[1]!], new Map(), key, lessonGroup), false).map((row) => row.kind), ["pastToggle"]);
+  });
+
+  it("stands in order of time: without a time first, then the nearest; what is over goes back from the latest", () => {
+    const at = (id: string, startsAt: string | null, status: TeacherStudentLesson["status"] = "PLANNED") => lesson({ id, startsAt, status });
+    // The server answers in the order the lessons were created.
+    const answer = [
+      at("friday", "2026-11-20T15:00:00.000Z"),
+      at("over-old", "2026-11-02T15:00:00.000Z", "FINISHED"),
+      at("tomorrow", "2026-11-17T15:00:00.000Z"),
+      at("untimed", null),
+      at("over-new", "2026-11-12T15:00:00.000Z", "FINISHED"),
+    ];
+    const rows = buildLessonRows(keepFirstSeenGroup(answer, new Map(), key, lessonGroup), true);
+    assert.deepEqual(rows.map((row) => row.key), ["untimed", "tomorrow", "friday", "past", "over-new", "over-old"]);
   });
 
   it("a lesson that ends while the segment is open stays where it is", () => {
@@ -443,10 +461,48 @@ describe("lessons segment", () => {
     assert.ok(rows[2]?.kind === "pastToggle" && rows[2].count === 1);
   });
 
-  it("splits the set into the main and the extra part", () => {
-    const parts = splitLessonParts(lesson().items);
-    assert.deepEqual(parts.main.map((entry) => entry.number), ["1", "3"]);
-    assert.deepEqual(parts.extra.map((entry) => entry.number), ["2"]);
+  it("puts the extra numbers after the main ones in one list (98 §3.7)", () => {
+    assert.deepEqual(lessonSetInOrder(lesson().items).map((entry) => entry.number), ["1", "3", "2"]);
+  });
+
+  describe("how a lesson is named (98 §3.5)", () => {
+    const ru = getDictionary("ru");
+    const msk = fixedOffsetZone(180);
+    // Monday 16 Nov 2026, 12:00 at UTC+3.
+    const now = Date.parse("2026-11-16T09:00:00.000Z");
+    const auto = (extra: Partial<TeacherStudentLesson> = {}) =>
+      lesson({ title: "Математика, пятница 18:30", autoTitle: true, nameNearTime: "Математика", startsAt: "2026-11-20T15:30:00.000Z", ...extra });
+    const own = (extra: Partial<TeacherStudentLesson> = {}) => lesson({ title: "Разбор пробника", nameNearTime: "Разбор пробника", startsAt: "2026-11-20T15:30:00.000Z", ...extra });
+    const read = (entry: TeacherStudentLesson, folded = false) => {
+      const { title, caption, tone } = lessonCardTexts(entry, folded, now, "ru", ru, msk);
+      return [title, caption, tone];
+    };
+
+    it("calls a lesson without a title of its own by its day and time, and says its length under it", () => {
+      assert.deepEqual(read(auto()), ["Пт, 20 ноября, 18:30", "60 мин", "muted"]);
+      assert.deepEqual(read(auto({ startsAt: "2026-11-17T14:00:00.000Z" })), ["Завтра, 17:00", "60 мин", "muted"]);
+    });
+
+    it("keeps the teacher's own title and puts the time under it", () => {
+      assert.deepEqual(read(own()), ["Разбор пробника", "пт, 20 ноября, 18:30", "muted"]);
+    });
+
+    it("says that a lesson has no time, in the colour of attention while it is still ahead", () => {
+      assert.deepEqual(read(auto({ startsAt: null })), ["Математика", "время не назначено", "attention"]);
+      assert.deepEqual(read(own({ startsAt: null, status: "FINISHED" }), true), ["Разбор пробника", "время не назначено", "muted"]);
+    });
+
+    it("says «Идёт» first, «Завершено» only above the fold", () => {
+      assert.deepEqual(read(auto({ status: "ACTIVE", startsAt: "2026-11-16T08:30:00.000Z" })), ["Сегодня, 11:30", "Идёт", "live"]);
+      assert.deepEqual(read(own({ status: "FINISHED", startsAt: "2026-11-16T06:00:00.000Z" })), ["Разбор пробника", "Завершено", "muted"]);
+      assert.deepEqual(read(own({ status: "FINISHED", startsAt: "2026-11-15T06:00:00.000Z" }), true), ["Разбор пробника", "вчера, 09:00", "muted"]);
+      assert.deepEqual(read(auto({ status: "FINISHED", startsAt: "2026-11-15T06:00:00.000Z" }), true), ["Вчера, 09:00", "60 мин", "muted"]);
+    });
+
+    it("speaks everything the eye does not get", () => {
+      assert.equal(lessonCardTexts(own({ status: "FINISHED" }), true, now, "ru", ru, msk).spoken, "пт, 20 ноября, 18:30 · 60 мин · Завершено");
+      assert.equal(lessonCardTexts(auto({ startsAt: null }), false, now, "ru", ru, msk).spoken, "время не назначено · 60 мин");
+    });
   });
 
   it("builds the complete set for a save", () => {
@@ -651,16 +707,6 @@ describe("review: the head of a homework card", () => {
   // 16 Nov 2026, 12:00 at UTC+3.
   const now = Date.parse("2026-11-16T09:00:00.000Z");
 
-  it("counts down in calendar days of the zone, and says nothing for a completed homework", () => {
-    const t = ru.students.review;
-    assert.equal(deadlineRelativeText({ tone: "soon", days: 0 }, "ru", t), "сегодня");
-    assert.equal(deadlineRelativeText({ tone: "soon", days: 1 }, "ru", t), "завтра");
-    assert.equal(deadlineRelativeText({ tone: "later", days: 5 }, "ru", t), "через 5 дней");
-    assert.equal(deadlineRelativeText({ tone: "overdue", days: 0 }, "ru", t), "просрочено");
-    assert.equal(deadlineRelativeText({ tone: "overdue", days: 2 }, "ru", t), "просрочено на 2 дня");
-    assert.equal(deadlineRelativeText({ tone: "done", days: 0 }, "ru", t), null);
-  });
-
   it("reads the label, the topics with the issue date, the deadline and the status boxes", () => {
     const hw = assignment(
       "a",
@@ -672,9 +718,9 @@ describe("review: the head of a homework card", () => {
     assert.ok(summary.meta.startsWith("Логарифмы, Проценты · выдано "));
     assert.equal(summary.deadline?.tone, "soon", "two days or fewer is close");
     assert.equal(summary.deadline?.relative, "через 2 дня");
-    // A short date (design doc §1a): the list row keeps the countdown on its line.
-    assert.equal(summary.deadline?.date, "18 нояб., 23:59");
-    assert.equal(summary.caption, "до 18 нояб., 23:59 · через 2 дня");
+    // The date in words, without the word «Срок» (98 §3.5).
+    assert.equal(summary.deadline?.date, "18 ноября, 23:59");
+    assert.equal(summary.caption, "до 18 ноября, 23:59 · через 2 дня");
     assert.deepEqual(summary.stats, { solved: 1, total: 3, red: 1, unmarked: 1 });
     assert.equal(summary.attention, false);
   });
@@ -744,24 +790,6 @@ describe("review: the head of a homework card", () => {
   });
 });
 
-describe("student card: short dates", () => {
-  const msk = fixedOffsetZone(180);
-  const vvo = fixedOffsetZone(600);
-  // 21 Dec 2026, 12:00 at UTC+3.
-  const now = Date.parse("2026-12-21T09:00:00.000Z");
-
-  it("drops the year inside the current year of the zone and keeps it outside", () => {
-    assert.equal(shortDay("2026-12-13T17:00:00.000Z", now, "ru", msk), "13 дек.");
-    assert.equal(shortDateTime("2026-12-13T17:00:00.000Z", now, "ru", msk), "13 дек., 20:00");
-    assert.equal(shortDateTime("2026-12-13T17:00:00.000Z", now, "en", msk), "13 Dec, 20:00");
-    assert.equal(shortDay("2025-12-30T09:00:00.000Z", now, "ru", msk), "30 дек. 2025");
-    assert.equal(shortDateTime("2027-01-05T17:00:00.000Z", now, "ru", msk), "5 янв. 2027, 20:00");
-    // The year is the zone's: 31 Dec 20:00 in Moscow is already 1 Jan in Vladivostok.
-    assert.equal(shortDay("2026-12-31T17:00:00.000Z", now, "ru", vvo), "1 янв. 2027");
-    assert.equal(shortDay("not a date", now, "ru", msk), "");
-  });
-});
-
 // ───────────────────────────── «Об ученике» ─────────────────────────────
 
 describe("about: how the facts read", () => {
@@ -806,17 +834,19 @@ describe("about: how the facts read", () => {
   });
 
   it("does not repeat a topic the title of the lesson already names", () => {
-    assert.deepEqual(lessonExtraTopics({ title: "Индивидуальное · Квадратные функции", topics: ["Квадратные функции", "Линейные уравнения"] }), ["Линейные уравнения"]);
-    assert.deepEqual(lessonExtraTopics({ title: null, topics: ["Квадратные функции"] }), ["Квадратные функции"]);
+    assert.deepEqual(lessonExtraTopics({ nameNearTime: "Индивидуальное · Квадратные функции", topics: ["Квадратные функции", "Линейные уравнения"] }), ["Линейные уравнения"]);
+    assert.deepEqual(lessonExtraTopics({ nameNearTime: null, topics: ["Квадратные функции"] }), ["Квадратные функции"]);
   });
 
   it("lets a line of facts wrap between the facts only; a phrase may wrap inside", () => {
     assert.equal(unbrokenFacts("решено 2, с ошибками 1, не решено 0 из 4 · без отметки 1"), "решено\u00a02, с\u00a0ошибками\u00a01, не\u00a0решено\u00a00\u00a0из\u00a04\u00a0· без\u00a0отметки\u00a01");
     assert.equal(joinFacts(["1 номер на проверку", "5 красных номеров"]), "1\u00a0номер\u00a0на\u00a0проверку\u00a0· 5\u00a0красных\u00a0номеров");
     const phrase = "Кирилл, Софья, Артём и ещё пятнадцать";
-    assert.equal(joinFacts([phrase]), phrase);
+    assert.equal(joinFacts([phrase]), "Кирилл, Софья, Артём и ещё\u00a0пятнадцать", "its last word is not left alone");
     assert.equal(keepTail("останутся, часы учителей не изменятся"), "останутся, часы учителей\u00a0не\u00a0изменятся");
     assert.equal(keepTail("сотрутся"), "сотрутся");
+    const counted = "«Линейные уравнения»: решено\u00a00\u00a0из\u00a03";
+    assert.equal(joinFacts([counted]), counted, "a tail that is held already is not tied to the word before it");
   });
 
   it("scales the week bars to the busiest week, never below 3 px", () => {

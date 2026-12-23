@@ -162,11 +162,6 @@ export function itemAttention(item: Pick<LessonBoardItem, 'result' | 'submission
   return submission.verdict === 'UNCERTAIN' ? 'uncertain' : null;
 }
 
-/** The latest submission of the number is waiting for its check or being checked. */
-export function isItemChecking(item: Pick<LessonBoardItem, 'submission'>): boolean {
-  return item.submission?.status === 'PENDING' || item.submission?.status === 'CHECKING';
-}
-
 /**
  * The number whose card the board shows for a student: the picked one while it is still in the set, else
  * the first that waits for the teacher, else the first submitted one without a result, else the first
@@ -454,6 +449,17 @@ export function leadersLine(leaders: readonly { id: string; name: string }[], vi
   return format(names.length > 1 ? texts.leadersMany : texts.leadersOne, { names: names.join(', ') });
 }
 
+/** «Занято 5 из 6», «Записано: 3» — the places of an open lesson in words; null while nobody has signed up without a limit. */
+export function seatsLine(
+  lesson: { isOpen: boolean; capacity: number | null; participants: readonly unknown[] },
+  texts: { seats: string; seatsUnlimited: string },
+): string | null {
+  if (!lesson.isOpen) return null;
+  const taken = lesson.participants.length;
+  if (lesson.capacity !== null) return format(texts.seats, { taken, capacity: lesson.capacity });
+  return taken > 0 ? format(texts.seatsUnlimited, { taken }) : null;
+}
+
 /** The «Доска» button: a timed lesson inside its whiteboard window (30 min before the start … 1 h after the end). */
 export function showsWhiteboardButton(lesson: Pick<LessonBoardModel, 'startsAt' | 'durationMinutes'>, now: number): boolean {
   return Boolean(lesson.startsAt) && whiteboardPhase({ startsAt: lesson.startsAt, durationMinutes: lesson.durationMinutes }, now) === 'open';
@@ -489,10 +495,17 @@ export function canAiPick(lesson: Pick<LessonBoardModel, 'aiAvailable' | 'status
   return lesson.aiAvailable && !planPending && lesson.status !== 'FINISHED';
 }
 
-/** The modes of the switch; none (no switch) while the set is empty — then the pick builds it. */
-export function aiPickModes(hasItems: boolean, isOpen: boolean): AiPickMode[] {
+/** Whose set the AI changes: of an individual lesson, of an open one, or of a homework draft. */
+export type AiPickTarget = 'solo' | 'open' | 'draft';
+
+/**
+ * The modes of the switch, the first is the default; none (no switch) while the set is empty — then the pick builds it. A
+ * draft has no «Добавить к набору» — «добавь ещё две» is an edit — and may be picked anew as a whole: nobody has seen it.
+ */
+export function aiPickModes(hasItems: boolean, target: AiPickTarget): AiPickMode[] {
   if (!hasItems) return [];
-  return isOpen ? ['append', 'edit', 'replace'] : ['append', 'edit'];
+  if (target === 'draft') return ['edit', 'replace'];
+  return target === 'open' ? ['append', 'edit', 'replace'] : ['append', 'edit'];
 }
 
 /** «Сколько номеров добавить»: a whole number 1..10; anything else falls back to the default. */
@@ -504,17 +517,18 @@ export function normalizeAddCount(value: number): number {
 /**
  * Body of `regenerateParticipant` from the pick form, as the site builds it: an empty set is picked from the
  * note alone; «Изменить по просьбе» sends `edit: true` (the instruction is required); «Добавить к набору»
- * sends `addCount`; «Заменить набор» (open lessons only) sends the note alone. `null` — nothing to send
- * (an edit without an instruction).
+ * sends `addCount`; «Заменить набор» / «Подобрать заново» (an open lesson, a draft) sends the note alone. `null` — nothing
+ * to send (an edit without an instruction).
  */
 export function aiPickRequest(
   input: { mode: AiPickMode; note: string; addCount: number },
   hasItems: boolean,
-  isOpen: boolean,
+  target: AiPickTarget,
 ): { teacherNote: string; addCount?: number } | { teacherNote: string; edit: true } | null {
   const teacherNote = input.note.trim();
   if (!hasItems) return { teacherNote };
-  const mode = input.mode === 'replace' && !isOpen ? 'append' : input.mode;
+  const modes = aiPickModes(hasItems, target);
+  const mode = modes.includes(input.mode) ? input.mode : modes[0];
   if (mode === 'edit') return teacherNote ? { teacherNote, edit: true } : null;
   if (mode === 'append') return { teacherNote, addCount: normalizeAddCount(input.addCount) };
   return { teacherNote };

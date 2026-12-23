@@ -7,18 +7,12 @@ import assert from "node:assert/strict";
 import type { LessonListItem } from "@/api/types";
 import { mskDate } from "@/domain/moscow-time";
 import { fixedOffsetZone } from "@/domain/time-zone";
-import { rowDateTime, rowDay } from "@/screens/planner/shared/row-date";
 import {
-  aheadTotal,
   groupLessons,
   hasOnlyPast,
   hasScheduleAdvanced,
-  isUntimedLesson,
-  lessonAudience,
-  lessonChips,
   lessonDateOf,
   lessonListQuery,
-  lessonTimeCaption,
   nextOnlyPast,
   pastPortion,
 } from "@/screens/planner/lessons/lessons-list-logic";
@@ -91,36 +85,9 @@ test("groupLessons: the device zone's day decides", () => {
   assert.equal(groupLessons(lessons, NOW, UTC)[0]?.key, "today");
 });
 
-test("lesson card facts: date, audience, chips", () => {
+test("the date of a lesson is its start, else its creation", () => {
   assert.equal(lessonDateOf({ startsAt: at(18, 10), createdAt: at(1, 1) }), at(18, 10));
   assert.equal(lessonDateOf({ startsAt: null, createdAt: at(1, 1) }), at(1, 1));
-  assert.equal(lessonAudience({ isOpen: false, participantsCount: 1, soloStudentName: "Илья" }), "Илья");
-  assert.equal(lessonAudience({ isOpen: false, participantsCount: 0, soloStudentName: null }), null);
-  // An open lesson says how many signed up; nobody is named.
-  assert.equal(lessonAudience({ isOpen: true, participantsCount: 4, soloStudentName: null }, "записано {n}"), "записано 4");
-  assert.equal(lessonAudience({ isOpen: true, participantsCount: 4, soloStudentName: null }), null);
-  assert.deepEqual(lessonChips({ failedCount: 0, readyCount: 3, participantsCount: 3, pendingCount: 0 }), { errors: null, selecting: null });
-  // «подбор идёт» only while a pick still runs (93-sync-lessons §1.9): a failed one is not "in progress".
-  assert.deepEqual(lessonChips({ failedCount: 2, readyCount: 1, participantsCount: 3, pendingCount: 0 }), { errors: 2, selecting: null });
-  assert.deepEqual(lessonChips({ failedCount: 1, readyCount: 1, participantsCount: 3, pendingCount: 1 }), { errors: 1, selecting: { ready: 1, total: 3 } });
-  // A manual lesson of one student whose set is still empty is not «подбор идёт 0 / 1».
-  assert.deepEqual(lessonChips({ failedCount: 0, readyCount: 0, participantsCount: 1, pendingCount: 0 }), { errors: null, selecting: null });
-  assert.equal(isUntimedLesson({ startsAt: null, status: "PLANNED" }), true);
-  assert.equal(isUntimedLesson({ startsAt: null, status: "FINISHED" }), false);
-  assert.equal(isUntimedLesson({ startsAt: at(18, 10), status: "PLANNED" }), false);
-});
-
-test("lessonTimeCaption: the start, or «время не назначено» for any lesson without one (93-sync-lessons §2.4)", () => {
-  // «Сегодня» shows only the clock; any other section the date and the time.
-  assert.deepEqual(lessonTimeCaption({ startsAt: at(16, 15) }, true), { kind: "clock", at: at(16, 15) });
-  assert.deepEqual(lessonTimeCaption({ startsAt: at(18, 10) }, false), { kind: "dateTime", at: at(18, 10) });
-  // No start — waiting for its time or finished without one: never its creation instant as a start.
-  assert.deepEqual(lessonTimeCaption({ startsAt: null }, false), { kind: "none" });
-  assert.deepEqual(lessonTimeCaption({ startsAt: null }, true), { kind: "none" });
-  // A finished legacy lesson is still grouped by its creation day, and its caption still says it had no time.
-  const finished = lesson({ id: "finished_untimed", status: "FINISHED", createdAt: at(16, 8) });
-  assert.equal(groupLessons([finished], NOW, MSK)[0]?.key, "today");
-  assert.deepEqual(lessonTimeCaption(finished, true), { kind: "none" });
 });
 
 test("hasScheduleAdvanced: only a forward move of the open window asks for a re-read", () => {
@@ -152,28 +119,6 @@ test("checkedMemberIds: every current member is checked unless the teacher unche
   assert.deepEqual(checkedMemberIds(fresh, ["s1"]), ["s2", "s3"]);
 });
 
-// The text diet (glass-over-paper §1a "Dates are short"): «17 нояб., 12:00», no year inside the current one.
-test("rowDateTime: a short day and month inside the current year of the device zone, the full date outside it", () => {
-  const now = Date.parse("2026-11-24T09:00:00.000Z");
-  assert.equal(rowDateTime("2026-11-17T09:00:00.000Z", now, "ru", MSK), "17 нояб., 12:00");
-  assert.equal(rowDateTime("2026-09-03T14:30:00.000Z", now, "ru", MSK), "3 сент., 17:30");
-  assert.equal(rowDateTime("2026-05-05T06:00:00.000Z", now, "ru", MSK), "5 мая, 09:00");
-  assert.equal(rowDateTime("2026-11-17T09:00:00.000Z", now, "en", MSK), "17 Nov, 12:00");
-  // The same instant on a device in UTC.
-  assert.equal(rowDateTime("2026-11-17T09:00:00.000Z", now, "ru", UTC), "17 нояб., 09:00");
-  // Another year: the caption keeps it.
-  assert.equal(rowDateTime("2025-11-17T09:00:00.000Z", now, "ru", MSK), "17.11.2025, 12:00");
-  // 31 December 22:30 UTC is already 1 January in Moscow, still 2026 in UTC.
-  assert.equal(rowDateTime("2026-12-31T22:30:00.000Z", now, "ru", MSK), "01.01.2027, 01:30");
-  assert.equal(rowDateTime("2026-12-31T22:30:00.000Z", now, "ru", UTC), "31 дек., 22:30");
-});
-
-test("rowDay: the shared short month, null for a missing date", () => {
-  assert.equal(rowDay("2026-02-07T09:00:00.000Z", "ru", MSK), "7 февр.");
-  assert.equal(rowDay("2026-06-30T09:00:00.000Z", "ru", MSK), "30 июн.");
-  assert.equal(rowDay("", "ru", MSK), null);
-});
-
 test("the past lessons are asked for only when their section is open (owner 23.12.2026)", () => {
   assert.deepEqual(lessonListQuery({ upcoming: 30, past: 0 }), { upcoming: 30 });
   assert.deepEqual(lessonListQuery({ upcoming: 60, past: 30 }), { upcoming: 60, past: 30 });
@@ -191,16 +136,12 @@ test("the past lessons are asked for only when their section is open (owner 23.1
   assert.equal(hasOnlyPast(groupLessons([lesson({ id: "past", status: "FINISHED", startsAt: at(2, 15) })], NOW, MSK), 4), true);
 });
 
-test("a lesson that runs over midnight heads «Ближайшие» and is counted there", () => {
+test("a lesson that runs over midnight heads the coming ones", () => {
   // 00:15 on the 17th: the lesson of 23:30 still runs.
   const night = Date.parse(at(17, 0, 15));
   const lessons = [lesson({ id: "next_week", startsAt: at(24, 16) }), lesson({ id: "running", status: "ACTIVE", startsAt: at(16, 23, 30), durationMinutes: 90 })];
   const sections = groupLessons(lessons, night, MSK);
   assert.deepEqual(sections.map((section) => [section.key, section.lessons.map((item) => item.id)]), [["upcoming", ["running", "next_week"]]]);
-  // The total of the answer counts from tomorrow on.
-  assert.equal(aheadTotal(sections[0]!.lessons, 1, night, MSK), 2);
-  assert.equal(aheadTotal(sections[0]!.lessons, 40, night, MSK), 41);
-  assert.equal(aheadTotal([lesson({ id: "tomorrow", startsAt: at(18, 10) })], 12, night, MSK), 12);
 });
 
 test("the past of a tablet opens by itself once: a running lesson among the past ones does not fold it again", () => {

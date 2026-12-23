@@ -12,7 +12,7 @@ import { ShellAppBar, screenTitle } from '@/screens/shell';
 import { useServerNow } from '@/services/clock';
 import { refreshQueries, usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen, SectionCaption, Segmented, Text } from '@/ui';
+import { EmptyState, ListCard, ListCardTitle, LoadingState, Notice, Panel, Panels, Screen, Segmented, Text } from '@/ui';
 
 import { HomeworkCard } from './work/homework-card';
 import { HomeworkDetail } from './work/homework-detail';
@@ -33,8 +33,8 @@ export type StudentHomeworksScreenProps = NonNullable<ScreenParams['student.home
  * `gone`: an open homework turned out to be cancelled (a notification link, a re-read answering 404) and
  * sent the student here; a dismissible notice says so (93-sync-student §2.5 item 1).
  *
- * A tablet shows both halves in the left panel and the selected homework in the right one, so a row
- * selects instead of pushing a screen.
+ * A tablet shows both halves in the left panel as two titled parts of one list and the selected homework in the right one, so a
+ * row selects instead of pushing a screen.
  */
 export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {}) {
   const styles = useStyles();
@@ -102,7 +102,9 @@ export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {
   ) : null;
 
   if (theme.tablet && data && hasHomeworks) {
-    const rows = (list: HomeworkSummaryDto[]) =>
+    // Unfinished homeworks alone need no title; the done ones do: their rows have no caption that says it.
+    const both = active.length > 0 && archived.length > 0;
+    const rows = (list: HomeworkSummaryDto[], last: boolean) =>
       list.map((homework, index) => (
         <HomeworkCard
           key={homework.id}
@@ -110,7 +112,7 @@ export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {
           nowMs={nowMs}
           onOpen={(picked) => setPickedId(picked.id)}
           selected={homework.id === selectedId}
-          divider={index < list.length - 1}
+          divider={!last || index < list.length - 1}
         />
       ));
     return (
@@ -118,11 +120,27 @@ export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {
         {goneNotice}
         {refreshNotice}
         <Panels>
-          <Panel weight={2} padded={false} contentStyle={styles.listPanel} testID="homeworks-list">
-            {active.length > 0 ? <SectionCaption style={styles.caption}>{m.studentWork.list.active}</SectionCaption> : null}
-            {rows(active)}
-            {archived.length > 0 ? <SectionCaption style={styles.caption}>{m.studentWork.list.done}</SectionCaption> : null}
-            {rows(archived)}
+          <Panel
+            weight={2}
+            padded={false}
+            contentStyle={styles.listPanel}
+            accessibilityLabel={screenTitle('student.homeworks', m.shell.tabs)}
+            testID="homeworks-list"
+          >
+            {both ? (
+              <ListCardTitle first inset={theme.space.card} testID="homeworks-part-active">
+                {m.studentWork.list.active}
+              </ListCardTitle>
+            ) : null}
+            {both ? <View style={styles.underTitle} /> : null}
+            {rows(active, archived.length === 0)}
+            {archived.length > 0 ? (
+              <ListCardTitle first={!both} inset={theme.space.card} testID="homeworks-part-done">
+                {m.studentWork.list.done}
+              </ListCardTitle>
+            ) : null}
+            {archived.length > 0 ? <View style={styles.underTitle} /> : null}
+            {rows(archived, true)}
           </Panel>
           {selectedId ? (
             <HomeworkDetail key={selectedId} assignmentId={selectedId} grid>
@@ -132,7 +150,7 @@ export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {
                   header={
                     <View style={styles.detailHead}>
                       <View style={styles.detailTitle}>
-                        <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={2}>
+                        <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={4}>
                           {title}
                         </Text>
                         {subtitle ? (
@@ -217,7 +235,8 @@ export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {
 
 const useStyles = makeStyles((t) => ({
   listPanel: { gap: 0, paddingVertical: t.space.sm },
-  caption: { paddingHorizontal: t.space.card, paddingTop: t.space.md, paddingBottom: t.space.xxs },
+  // The fill of the selected row starts at its edge: off the title over it.
+  underTitle: { height: t.space.xxs },
   detailHead: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   detailTitle: { flex: 1, minWidth: 0 },
 }));

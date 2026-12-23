@@ -36,6 +36,7 @@ import { AI_BUDGETS, AI_BUDGET_KEY_BY_SCOPE, AI_BUDGET_WINDOW_MS, LIMITS, PANEL_
 import { normalizeModelName } from "@/domain/ai-pricing";
 import { auditNamesLabel } from "@/domain/audit-target";
 import { auditActorNameFor, auditSummaryFor, renderAuditText, type AuditText } from "@/domain/audit-text";
+import { sourcesLine } from "@/domain/availability-sources";
 import { JOURNAL_EXPORT_MAX_ROWS, buildJournalCsv, buildJournalJson, journalExportFileName, plannerMetaOf, type JournalExportRow } from "@/domain/journal-export";
 import { journalWhere, nextJournalShow, parseJournalFilters, parseJournalShow, type JournalFilters } from "@/domain/journal-query";
 import { LESSON_CALLS_MODES, parseIdList } from "@/domain/lesson-call";
@@ -492,9 +493,9 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
   };
 
   /**
-   * The end of a manual availability check (`checkAvailabilityNowAction` after `runAvailabilityCheck`): the node
-   * outcomes of the control `availabilityOutcome`, classified like the site's, stored as a manual check of the
-   * monitor and written to the journal. A verdict UNKNOWN is a failed row with the site's reason.
+   * The end of a manual availability check (`checkAvailabilityNowAction` after `runAvailabilityCheck`): what the two
+   * sources of the control `availabilityOutcome` saw, judged together like the site's, stored as a manual check of the
+   * monitor and written to the journal. Neither answered — UNKNOWN — is a failed row with the reason of each.
    */
   const finishAvailabilityCheck = (developer: Developer | null): PanelActionResult => {
     const now = ctx.now();
@@ -524,8 +525,8 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
           abroadTotal: check.abroadTotal,
         },
       },
-      // [MOBILE] `reportUrl` is always null: the app never talks to check-host.
-      { meta: { status: check.status, reportUrl: check.reportUrl } },
+      // [MOBILE] `reportUrl` is always null: the app never talks to check-host or Globalping.
+      { meta: { status: check.status, reportUrl: check.reportUrl, sources: sourcesLine(check.sources) } },
     );
   };
 

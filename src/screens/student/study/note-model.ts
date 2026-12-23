@@ -57,7 +57,7 @@ export function adoptServerNote(snapshot: NoteEditorSnapshot, serverNote: string
 }
 
 /**
- * What the line next to the «Заметка» kicker shows. A waiting draft is "queued" while the device is offline
+ * What the line under the note shows (`NoteFooter`). A waiting draft is "queued" while the device is offline
  * and "retrying" while it is online (the last try got no answer; the queue tries again by itself) — saying
  * "will save when online" to an online device would be false.
  *

@@ -2,6 +2,7 @@
 // §3.4). No React, no RN imports — unit-tested in tests/teacher-card.test.ts.
 import type { AssignBoardTopic, IssueHomeworkRequest } from '@/api/types';
 import { LIMITS } from '@/api/types/limits';
+import { isCountedAsSolved } from '@/domain/homework-solved';
 import { DEVICE_ZONE, parseLocalDateTimeInput, type DisplayZone } from '@/domain/time-zone';
 
 export const ASSIGN_TITLE_MAX = LIMITS.maxTitleLength;
@@ -21,13 +22,14 @@ export function toggleSelection(selected: readonly string[], homeworkNumberId: s
 }
 
 /**
- * Numbers of the selection that still exist on the board (a refetch may have removed some). The selection
+ * Numbers of the selection that can still be issued: a refetch may have removed some from the board, or the student may
+ * have solved one meanwhile — a number that already counts as done is not taken into a homework (98 O4). The selection
  * spans topics: switching the topic keeps it (owner decision 01.12.2026 — one homework may hold numbers of
  * several topics).
  */
 export function liveSelection(topics: readonly Pick<AssignBoardTopic, 'numbers'>[] | null | undefined, selected: readonly string[]): string[] {
   if (!topics) return [];
-  const ids = new Set(topics.flatMap((topic) => topic.numbers.map((number) => number.id)));
+  const ids = new Set(topics.flatMap((topic) => topic.numbers.filter((number) => !isCountedAsSolved(number.status)).map((number) => number.id)));
   return selected.filter((id) => ids.has(id));
 }
 

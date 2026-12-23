@@ -2,6 +2,8 @@
 // No React, no React Native: covered by tests/content-edit.test.ts.
 import type { NumbersChangePreview, TopicNumber, UpdateTopicRequest } from '@/api/types';
 import { normalizeHomeworkNumber } from '@/domain/numbers';
+import { isUnsavedText } from '@/domain/topic-number-drafts';
+import type { Dictionary } from '@/lib/i18n';
 
 import { hasLatex } from '../shared/number-fill-status';
 
@@ -127,13 +129,33 @@ export function pageOfNumber(numbers: readonly Pick<TopicNumber, 'number'>[], la
   return entry === null ? null : Math.floor(numbers.indexOf(entry) / pageSize) + 1;
 }
 
-/** Counters of the «Сохранено условий … ответов …» line. */
-export function countFilled(numbers: readonly Pick<TopicNumber, 'conditionLatex' | 'answerLatex'>[]): { conditions: number; answers: number } {
-  let conditions = 0;
-  let answers = 0;
-  for (const entry of numbers) {
-    if (hasLatex(entry.conditionLatex)) conditions += 1;
-    if (hasLatex(entry.answerLatex)) answers += 1;
-  }
-  return { conditions, answers };
+/** A text of a number: saved, not there yet, or typed and waiting for its «Сохранить». */
+export type NumberTextState = 'saved' | 'missing' | 'unsaved';
+
+export type NumberRowView = {
+  condition: NumberTextState;
+  answer: NumberTextState;
+  /** What the number still needs («Условие не сохранено», «Без ответа»); [] — both texts are saved. */
+  parts: string[];
+  /** A typed text is not saved: the caption is in the colour of a warning (98 R11). */
+  warning: boolean;
+};
+
+/** A row of the statements-and-answers list: only what is missing or not saved (97-sync-developer §2.7). */
+export function numberRowView(
+  entry: Pick<TopicNumber, 'conditionLatex' | 'answerLatex'>,
+  draft: { condition: string | null; answer: string | null } | null,
+  t: Dictionary['topics']['answerManager'],
+): NumberRowView {
+  // A draft is compared with what is saved NOW: the same text saved elsewhere meanwhile is not «не сохранено».
+  const stateOf = (typed: string | null, saved: string | null): NumberTextState =>
+    typed !== null && isUnsavedText(typed, saved) ? 'unsaved' : hasLatex(saved) ? 'saved' : 'missing';
+  const condition = stateOf(draft?.condition ?? null, entry.conditionLatex);
+  const answer = stateOf(draft?.answer ?? null, entry.answerLatex);
+  const parts = [
+    condition === 'unsaved' ? t.unsavedCondition : condition === 'missing' ? t.noCondition : null,
+    answer === 'unsaved' ? t.unsavedAnswer : answer === 'missing' ? t.noAnswer : null,
+  ].filter((part) => part !== null);
+  return { condition, answer, parts, warning: condition === 'unsaved' || answer === 'unsaved' };
 }
+

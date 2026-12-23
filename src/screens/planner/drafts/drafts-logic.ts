@@ -1,8 +1,9 @@
-// Pure rules of the homework-draft screens (docs/spec/05-teacher-lessons-plans.md §1.5–§1.7, §3.13, §3.15,
-// §4.10): the list card, the create form's request body, set editing and what an issue answer means.
+// Pure rules of the homework-draft screens (docs/spec/97-sync-staff.md §2.6 – §2.8; 98 §3.5, R17 – R19): the rows of the
+// list, the create form and its request body, the number picker's topics, set editing and what an issue answer means.
 // No React, no RN imports — unit-tested in tests/planner-drafts.test.ts.
 import type {
   CreateHomeworkPlanInput,
+  HomeworkNumberStatus,
   HomeworkPlanBoardModel,
   HomeworkPlanItem,
   HomeworkPlanListItem,
@@ -10,21 +11,61 @@ import type {
   HomeworkPlanParticipant,
   HomeworkPlanStatus,
   IssueResult,
+  LessonBankTopic,
   LessonBoardItem,
 } from '@/api/types';
-import { META_LIMITS } from '@/api/types/limits';
-import { formatInZone } from '@/domain/dates';
+import { LIMITS, META_LIMITS } from '@/api/types/limits';
+import type { PickerTopic } from '@/components/lesson-number-picker';
+import { pickerTimeMissing, pickerValueInPast } from '@/domain/datetime-picker-value';
+import { formatDayMonth } from '@/domain/dates';
 import { deadlineCaption, type DeadlineCaption, type DeadlineCaptionCopy } from '@/domain/deadline-caption';
+import { FOLDED_LIST_STEP } from '@/domain/folded-list';
 import { daysUntil } from '@/domain/homework-plan';
+import { isCountedAsSolved } from '@/domain/homework-solved';
 import { toEpochMs } from '@/domain/moscow-time';
+import { formatDuration, type DurationTexts } from '@/domain/teacher-hours';
 import { DEVICE_ZONE, parseLocalDateTimeInput, type DisplayZone } from '@/domain/time-zone';
 import { format, type Locale } from '@/lib/i18n';
 
 // ───────────────────────────── list ─────────────────────────────
 
-/** Newest first, as the site orders the list (`createdAt desc`); the id breaks ties so the order is stable. */
-export function sortDrafts<T extends Pick<HomeworkPlanListItem, 'id' | 'createdAt'>>(plans: readonly T[]): T[] {
-  return [...plans].sort((left, right) => toEpochMs(right.createdAt) - toEpochMs(left.createdAt) || left.id.localeCompare(right.id));
+/** Portions of the list on the screen; `issued: 0` — the issued drafts are folded and are not read. */
+export type DraftPortions = { drafts: number; issued: number };
+
+/**
+ * How many issued drafts to show: what the teacher has chosen, else folded — but on a tablet without a single prepared
+ * draft the fold opens by itself, or the second panel would stand empty (design §1 rule 7).
+ */
+export function issuedPortion(chosen: number | null, tablet: boolean, onlyIssued: boolean): number {
+  if (chosen !== null) return chosen;
+  return tablet && onlyIssued ? FOLDED_LIST_STEP : 0;
+}
+
+/** Everybody of the draft has the homework (the server's rule of the fold «Выданные»). */
+export function issuedToAll(draft: Pick<HomeworkPlanListItem, 'issuedCount' | 'participantsCount'>): boolean {
+  return draft.participantsCount > 0 && draft.issuedCount >= draft.participantsCount;
+}
+
+/**
+ * What a row of the list shows (98 §3.5). The draft of one student is named by him, and his topic takes the first place of
+ * the caption: the title gave way to the name. Several students — the draft's title, and how many they are.
+ */
+export function draftRowName(
+  plan: Pick<HomeworkPlanListItem, 'title' | 'topicTitle' | 'soloStudentName' | 'participantsCount'>,
+  students: (count: number) => string,
+): { title: string; fact: string | null } {
+  if (plan.soloStudentName !== null) return { title: plan.soloStudentName, fact: plan.topicTitle ?? plan.title };
+  return { title: plan.title, fact: plan.participantsCount > 0 ? students(plan.participantsCount) : null };
+}
+
+export type DraftRowMark = { kind: 'errors'; count: number } | { kind: 'selecting' } | { kind: 'partly'; issued: number; total: number } | { kind: 'numbers'; count: number } | null;
+
+/** The one element on the right of a row: the first that applies; the size of a set only for one student — sets differ. */
+export function draftRowMark(plan: Pick<HomeworkPlanListItem, 'failedCount' | 'pendingCount' | 'issuedCount' | 'participantsCount' | 'soloItemsCount'>): DraftRowMark {
+  if (plan.failedCount > 0) return { kind: 'errors', count: plan.failedCount };
+  if (plan.pendingCount > 0) return { kind: 'selecting' };
+  if (plan.issuedCount > 0 && !issuedToAll(plan)) return { kind: 'partly', issued: plan.issuedCount, total: plan.participantsCount };
+  return plan.soloItemsCount ? { kind: 'numbers', count: plan.soloItemsCount } : null;
 }
 
 /**
@@ -40,9 +81,8 @@ export function draftDeadlineCaption(
   zone: DisplayZone = DEVICE_ZONE,
 ): DeadlineCaption {
   const caption = deadlineCaption(draft.deadlineAt, false, now, locale, copy, zone);
-  const everybodyHasIt = draft.participantsCount > 0 && draft.issuedCount >= draft.participantsCount;
-  if (!caption.attention || !everybodyHasIt) return caption;
-  return { text: format(copy.date, { date: formatInZone(draft.deadlineAt, 'dayMonth', locale, zone) ?? '' }), attention: false, urgent: false };
+  if (!caption.attention || !issuedToAll(draft)) return caption;
+  return { text: format(copy.date, { date: formatDayMonth(draft.deadlineAt ?? '', locale, zone, now) }), attention: false, urgent: false };
 }
 
 // ───────────────────────────── new draft ─────────────────────────────
@@ -50,9 +90,8 @@ export function draftDeadlineCaption(
 export type DraftSource = { lessonId: string; studentId?: string } | { studentId: string };
 
 /**
- * Which route parameter decides the form (§1.6 "Resolution rules"): a lesson first (with `studentId` it
- * narrows the homework to that participant), then a single student. None of them → `null`: the site
- * answers 404.
+ * Which route parameter decides the form: a lesson first (with `studentId` it narrows the homework to that
+ * participant), then a single student. None of them → `null`: the page opens on the student chooser.
  */
 export function draftSourceOf(params: { lessonId?: string; studentId?: string }): DraftSource | null {
   const lessonId = params.lessonId?.trim();
@@ -68,21 +107,30 @@ export function draftSourceKey(source: DraftSource): string {
   return `student-${source.studentId}`;
 }
 
+/** «Задания»: the AI selects them, or the teacher ticks them in the number grid. */
+export type DraftMode = 'ai' | 'manual';
+
 export type DraftFormState = {
+  mode: DraftMode;
   /** Device wall clock `YYYY-MM-DDTHH:mm`, or "" when not picked. */
   deadlineAt: string;
+  studentIds: readonly string[];
+  /** AI: minutes a day the student has, and the topic and wishes in words (no topic picker, owner 01.12.2026). */
   dailyMinutes: number;
-  /** «Тема и пожелания для ИИ»: the topic is named in words (no topic picker, owner 01.12.2026). */
   teacherNote: string;
-  studentIds: string[];
+  /** By hand: the picked numbers. */
+  numberIds: readonly string[];
 };
 
-export type DraftFormProblem = 'pickDeadline';
+/** A deadline is picked and still ahead (device clock). */
+export function deadlineReady(value: string, now: Date = new Date()): boolean {
+  const trimmed = value.trim();
+  return trimmed !== '' && !pickerTimeMissing(trimmed) && !pickerValueInPast(trimmed, now);
+}
 
-/** The client check of the site's form; `null` = the request may be sent. */
-export function validateDraftForm(state: Pick<DraftFormState, 'deadlineAt'>): DraftFormProblem | null {
-  if (!state.deadlineAt) return 'pickDeadline';
-  return null;
+/** The draft can be created: a deadline ahead, somebody to give it to and — by hand — at least one number. */
+export function draftFormReady(state: Pick<DraftFormState, 'mode' | 'deadlineAt' | 'studentIds' | 'numberIds'>, now: Date = new Date()): boolean {
+  return deadlineReady(state.deadlineAt, now) && state.studentIds.length > 0 && (state.mode === 'ai' || state.numberIds.length > 0);
 }
 
 const DAILY = META_LIMITS.homeworkDailyMinutes;
@@ -93,37 +141,91 @@ export function clampDailyMinutes(value: number): number {
 }
 
 /**
- * Body of `POST /teacher/homework-plans`. No title and no topic: the server names the draft «ДЗ · Тема» once
- * the pick finds the topic in the comment (or in the source lesson).
+ * Body of `POST /teacher/homework-plans`. No title and no topic: the server names the draft «ДЗ · Тема» by its numbers. The
+ * wish and the minutes belong to the AI pick; a set picked by hand sends its numbers instead.
  */
-export function buildDraftInput(
-  state: DraftFormState,
-  form: Pick<HomeworkPlanNewModel, 'sourceLessonId'>,
-  zone: DisplayZone = DEVICE_ZONE,
-): CreateHomeworkPlanInput {
+export function buildDraftInput(state: DraftFormState, form: Pick<HomeworkPlanNewModel, 'sourceLessonId'>, zone: DisplayZone = DEVICE_ZONE): CreateHomeworkPlanInput {
   const instant = parseLocalDateTimeInput(state.deadlineAt, zone);
   return {
     // A malformed picker value still goes out as typed: the server answers `400 topicAndDeadlineRequired`.
     deadlineAt: instant ? instant.toISOString() : state.deadlineAt,
-    teacherNote: state.teacherNote.trim(),
-    dailyMinutes: clampDailyMinutes(state.dailyMinutes),
     ...(form.sourceLessonId ? { sourceLessonId: form.sourceLessonId } : {}),
-    studentIds: state.studentIds,
+    studentIds: [...state.studentIds],
+    ...(state.mode === 'ai'
+      ? { teacherNote: state.teacherNote.trim(), dailyMinutes: clampDailyMinutes(state.dailyMinutes) }
+      : { numberIds: [...state.numberIds] }),
   };
 }
 
-export type DraftBudget = { days: number; minutes: number; total: number };
+/**
+ * «всего до срока ≈ 5 ч»: the volume the AI is given — minutes a day × calendar days until the deadline (1…60). `null`
+ * while no deadline ahead is picked. A value, not a hint: it stays with the hints off.
+ */
+export function draftTotalTime(dailyMinutes: number, deadlineAt: string, now: number, texts: { totalTime: string; duration: DurationTexts }, zone: DisplayZone = DEVICE_ZONE): string | null {
+  const instant = deadlineReady(deadlineAt, new Date(now)) ? parseLocalDateTimeInput(deadlineAt, zone) : null;
+  if (!instant) return null;
+  return format(texts.totalTime, { time: formatDuration(clampDailyMinutes(dailyMinutes) * daysUntil(instant, new Date(now)), texts.duration) });
+}
+
+// ───────────────────────────── the number picker ─────────────────────────────
 
 /**
- * The volume the AI is given: minutes per day × days until the deadline (days clamped to 1..60, §4.10).
- * `null` while no deadline is picked or it is not in the future (the server refuses such a draft).
+ * The topics of the form's picker. One student: the grid with his marks, a counted number locked with its reason (a homework
+ * takes no such number, 98 O4). Several: the bank without marks — «не отмечено» would be said about nobody.
  */
-export function draftBudget(dailyMinutes: number, deadlineAt: string, now: number, zone: DisplayZone = DEVICE_ZONE): DraftBudget | null {
-  const instant = deadlineAt ? parseLocalDateTimeInput(deadlineAt, zone) : null;
-  if (!instant || instant.getTime() <= now) return null;
-  const minutes = clampDailyMinutes(dailyMinutes);
-  const days = daysUntil(instant, new Date(now));
-  return { days, minutes, total: minutes * days };
+export function formPickerTopics(form: Pick<HomeworkPlanNewModel, 'topics' | 'members'>, solvedBlocked: string): PickerTopic[] {
+  const solo = form.members.length === 1;
+  return form.topics.map((topic) => ({
+    ...topic,
+    numbers: topic.numbers.map((number) =>
+      solo ? { ...number, blockedReason: isCountedAsSolved(number.status) ? solvedBlocked : null } : { ...number, status: undefined, lessonMark: null, inHomeworkUntil: null },
+    ),
+  }));
+}
+
+/**
+ * The topics of «+ Добавить номер» of a draft: the bank without the numbers of the set, the topics of the draft first,
+ * with the student's marks; a counted number is locked with its reason. A topic with nothing to add is dropped.
+ */
+export function draftPickerTopics(
+  bank: readonly LessonBankTopic[],
+  input: {
+    topicIds: readonly string[];
+    existingIds: readonly string[];
+    statuses: Readonly<Record<string, HomeworkNumberStatus>>;
+    inHomeworkUntil: Readonly<Record<string, string>>;
+  },
+  solvedBlocked: string,
+): PickerTopic[] {
+  const taken = new Set(input.existingIds);
+  const place = (topicId: string) => {
+    const index = input.topicIds.indexOf(topicId);
+    return index < 0 ? input.topicIds.length : index;
+  };
+  return bank
+    .flatMap((topic) => {
+      const numbers = topic.numbers
+        .filter((number) => !taken.has(number.id))
+        .map((number) => {
+          const status = input.statuses[number.id] ?? null;
+          return {
+            id: number.id,
+            number: number.number,
+            status,
+            lessonMark: null,
+            inHomeworkUntil: input.inHomeworkUntil[number.id] ?? null,
+            blockedReason: isCountedAsSolved(status) ? solvedBlocked : null,
+          };
+        });
+      return numbers.length > 0 ? [{ id: topic.topicId, title: topic.topicTitle, totalNumbers: numbers.length, conditionsLoaded: false, numbers }] : [];
+    })
+    // A stable sort: the other topics keep the order of the bank.
+    .sort((left, right) => place(left.id) - place(right.id));
+}
+
+/** How many more numbers fit into the set of a draft (40, owner 18.12.2026). */
+export function draftRoom(itemsCount: number): number {
+  return Math.max(0, LIMITS.maxItemsPerPart - itemsCount);
 }
 
 // ───────────────────────────── board ─────────────────────────────
@@ -132,9 +234,12 @@ export function isIssued(participant: Pick<HomeworkPlanParticipant, 'issuedAssig
   return Boolean(participant.issuedAssignmentId);
 }
 
-/** Participants «Выдать всем (n)» counts: not issued and with at least one problem. */
-export function countIssuable(participants: readonly Pick<HomeworkPlanParticipant, 'issuedAssignmentId' | 'items'>[]): number {
-  return participants.filter((participant) => !isIssued(participant) && participant.items.length > 0).length;
+/**
+ * Participants «Выдать всем (n)» counts: not issued, not waiting for the AI, with at least one problem. A set with a
+ * counted number is issuable too: the server refuses it, and the refusal is listed.
+ */
+export function countIssuable(participants: readonly Pick<HomeworkPlanParticipant, 'issuedAssignmentId' | 'planGeneratedAt' | 'planError' | 'items'>[]): number {
+  return participants.filter((participant) => !isIssued(participant) && (participant.planGeneratedAt !== null || participant.planError !== null) && participant.items.length > 0).length;
 }
 
 export function countIssued(participants: readonly Pick<HomeworkPlanParticipant, 'issuedAssignmentId'>[]): number {
@@ -155,30 +260,32 @@ export function toDraftItems(items: readonly LessonBoardItem[]): HomeworkPlanIte
     }));
 }
 
-/** The set without one item, as the id list `saveLessonItems` takes. */
-export function idsWithout(items: readonly Pick<HomeworkPlanItem, 'id' | 'homeworkNumberId'>[], itemId: string): string[] {
-  return items.filter((item) => item.id !== itemId).map((item) => item.homeworkNumberId);
+/** The numbers of a set as `saveLessonItems` takes them. */
+export function setNumberIds(items: readonly Pick<HomeworkPlanItem, 'homeworkNumberId'>[]): string[] {
+  return items.map((item) => item.homeworkNumberId);
 }
 
-/** The set with one more number at the end (a manually added number is always last). */
-export function idsWith(items: readonly Pick<HomeworkPlanItem, 'homeworkNumberId'>[], homeworkNumberId: string): string[] {
-  const ids = items.map((item) => item.homeworkNumberId);
-  return ids.includes(homeworkNumberId) ? ids : [...ids, homeworkNumberId];
-}
-
-/** Numbers of the draft's topic that are not in the participant's set yet (manual add offers only these). */
-export function freeTopicNumbers<T extends { id: string }>(topicNumbers: readonly T[], existingIds: readonly string[]): T[] {
-  const taken = new Set(existingIds);
-  return topicNumbers.filter((number) => !taken.has(number.id));
+/** The set with more numbers at the end, each once. */
+export function withDraftNumbers(ids: readonly string[], added: readonly string[]): string[] {
+  return [...new Set([...ids, ...added])];
 }
 
 /**
- * Columns of the "add a problem" number grid: as many tiles of at least `minTile` as fit `width` with
- * `gap` between them, never fewer than one (a not yet measured width of 0 included).
+ * The number whose card is shown: the picked one while it is in the set, else the first counted one — it has to leave the
+ * set before the issue — else the first.
  */
-export function numberGridColumns(width: number, minTile: number, gap: number): number {
-  if (!(width > 0) || !(minTile > 0)) return 1;
-  return Math.max(1, Math.floor((width + gap) / (minTile + gap)));
+export function shownDraftItem(items: readonly HomeworkPlanItem[], pickedNumberId: string | undefined): HomeworkPlanItem | null {
+  return items.find((item) => item.homeworkNumberId === pickedNumberId) ?? items.find((item) => isCountedAsSolved(item.studentStatus)) ?? items[0] ?? null;
+}
+
+/** «Черновик · ученик его не видит», «Черновик · выдано 1 из 2», «Выдано»: the state under the title. */
+export function draftStateText(
+  counts: { issued: number; total: number },
+  texts: { draftSolo: string; draftMany: string; draftPartly: string; issued: string },
+): string {
+  if (counts.total > 0 && counts.issued >= counts.total) return texts.issued;
+  if (counts.issued > 0) return format(texts.draftPartly, counts);
+  return counts.total === 1 ? texts.draftSolo : texts.draftMany;
 }
 
 /** Replaces one participant's set in a cached board (the answer of a set save). */
@@ -189,12 +296,12 @@ export function replaceDraftItems(board: HomeworkPlanBoardModel, participantId: 
   };
 }
 
-/** A regenerate was accepted: pending again; the set and the summary stay until the new plan arrives. */
-export function markDraftParticipantPending(board: HomeworkPlanBoardModel, participantId: string): HomeworkPlanBoardModel {
+/** The AI was asked: pending again from `planRequestedAt` on; the set and the summary stay until its answer arrives. */
+export function markDraftParticipantPending(board: HomeworkPlanBoardModel, participantId: string, planRequestedAt: string): HomeworkPlanBoardModel {
   return {
     ...board,
     participants: board.participants.map((participant) =>
-      participant.id === participantId ? { ...participant, planGeneratedAt: null, planError: null } : participant,
+      participant.id === participantId ? { ...participant, planGeneratedAt: null, planError: null, planRequestedAt } : participant,
     ),
   };
 }
@@ -237,11 +344,13 @@ export type IssueOutcome = {
    */
   notice: 'issuedTo' | 'alreadyIssued' | null;
   failures: { participantId: string; name: string; message: string }[];
+  /** What «Отменить» cancels: every homework this press has issued. */
+  assignmentIds: string[];
 };
 
 export function issueOutcomeOf(result: Pick<IssueResult, 'issued' | 'failed'>): IssueOutcome {
   const issuedCount = result.issued.length;
   const failures = result.failed.map((entry) => ({ participantId: entry.participantId, name: entry.name, message: entry.message }));
   const notice = issuedCount > 0 ? 'issuedTo' : failures.length === 0 ? 'alreadyIssued' : null;
-  return { issuedCount, notice, failures };
+  return { issuedCount, notice, failures, assignmentIds: result.issued.map((entry) => entry.assignmentId) };
 }

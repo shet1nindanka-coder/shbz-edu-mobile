@@ -1,5 +1,5 @@
 // Settings tab of the developer panel as data (docs/spec/07-developer-content.md §4.5, 95-sync-developer C5,
-// §3.6.3): the nine groups, the 29 fields with the site's ranges, and the draft ⇄ `SiteSettings` conversion.
+// §3.6.3, 97-sync-developer §2.3): the eight named groups, the 29 fields with the site's ranges, and the draft ⇄ `SiteSettings` conversion.
 // Pure — covered by tests/developer-panel-settings.test.ts.
 //
 // The site silently resets a blank number to the env default and clamps an out-of-range one; 07 §7 item 11
@@ -41,7 +41,7 @@ export type NumberFieldSpec = {
 };
 export type TextFieldSpec = { kind: 'text'; key: TextSettingKey; label: SettingsText; hint: SettingsText; maxLength: number };
 export type EffortFieldSpec = { kind: 'effort'; key: EffortSettingKey; label: SettingsText; hint: SettingsText };
-/** Where the lesson calls are on: nowhere, at the picked teachers, everywhere. */
+/** Where the lesson calls are on: nowhere, at the picked teachers, everywhere. The only field of its group, so its name is the group's title. */
 export type CallsModeFieldSpec = { kind: 'callsMode'; key: 'lessonCallsMode'; label: SettingsText; hint: SettingsText };
 /** The picked teachers of the mode «selected»; drawn only in it, kept in every mode. */
 export type CallTeachersFieldSpec = { kind: 'callTeachers'; key: 'lessonCallTeacherIds'; label: SettingsText; hint: SettingsText };

@@ -108,6 +108,45 @@ describe('developer flows synced with the site', () => {
     expect(byTestId(app, 'journal-export')).not.toBeNull();
   });
 
+  it('topic editor: a typed statement waits unsaved — after «Назад» and the save of the topic — and a save clears it (98 R31)', async () => {
+    const app = await visit({ as: DEV, url: '/developer/topics/top_systems/edit' });
+    expect(await tap(app, 'tab:Условия и ответы')).toBe(true);
+    await wait(app, 500, 'the list of numbers');
+    expect(await tap(app, '#answers-number-401')).toBe(true);
+    await wait(app, 2000, 'open the number');
+    expect(await fill(app, '#latex-condition-input', 'Решите $x + y = 5$')).toBe(true);
+    await wait(app, 300, 'typed');
+    expect(await tap(app, '#detail-app-bar-back')).toBe(true);
+    await wait(app, 2000, 'back to the editor');
+    expect(String(byTestId(app, 'answers-number-401')?.props.accessibilityLabel)).toBe('Открыть номер 401. Условие не сохранено');
+
+    expect(await tap(app, 'tab:Тема')).toBe(true);
+    await wait(app, 500, 'the form');
+    expect(await fill(app, '#edit-description', 'Новое описание')).toBe(true);
+    expect(await tap(app, '#edit-save')).toBe(true);
+    await wait(app, 4000, 'save the topic');
+    expect(await tap(app, 'tab:Условия и ответы')).toBe(true);
+    await wait(app, 500, 'the list again');
+    expect(await tap(app, '#answers-number-401')).toBe(true);
+    await wait(app, 2000, 'open the number again');
+    expect(byTestId(app, 'latex-condition-input')?.props.value).toBe('Решите $x + y = 5$');
+
+    expect(await tap(app, '#latex-condition-save')).toBe(true);
+    await wait(app, 3000, 'save the statement');
+    expect(await tap(app, '#detail-app-bar-back')).toBe(true);
+    await wait(app, 3000, 'back to the editor');
+    expect(String(byTestId(app, 'answers-number-401')?.props.accessibilityLabel)).toBe('Открыть номер 401');
+  });
+
+  it('panel: the sheet of the availability says what each of the two sources saw', async () => {
+    const app = await visit({ as: DEV, url: '/developer/panel' });
+    await wait(app, 3000, 'load the monitor');
+    expect(await tap(app, '#server-availability')).toBe(true);
+    await wait(app, 500, 'open the sheet');
+    expect(visibleText(app)).toContain('check-host: 20 из 20');
+    expect(visibleText(app)).toContain('Globalping: 15 из 15');
+  });
+
   it('statistics: the section title switch in the header, the period button and the three blocks of this month', async () => {
     const app = await visit({ as: DEV, url: '/developer/panel/statistics' });
     expect(byTestId(app, 'section-title-switch')).not.toBeNull();

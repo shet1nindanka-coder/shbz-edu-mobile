@@ -5,7 +5,6 @@
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SCHOOL_ZONE, fixedOffsetZone } from "@/domain/time-zone";
 import {
   buildJournalCsv,
   buildJournalJson,
@@ -18,7 +17,6 @@ import {
 import {
   JOURNAL_MAX,
   JOURNAL_STEP,
-  groupJournalByDay,
   journalQueryString,
   journalPeopleWhere,
   journalWhere,
@@ -227,25 +225,4 @@ test("journal: порции «Показать ещё» и адрес без у�
   assert.equal(journalQueryString(parseJournalFilters({ category: "AUTH", days: "7" })), "category=AUTH");
   assert.equal(journalQueryString(parseJournalFilters({ q: " анна ", days: "30" })), "q=%D0%B0%D0%BD%D0%BD%D0%B0&days=30");
   assert.equal(parseJournalFilters({ days: "" }).days, 7);
-});
-
-test("journal: лента по дням пользователя", () => {
-  const at = (iso: string) => ({ createdAt: new Date(iso) });
-  // 21:30 UTC 4 декабря — уже 5 декабря в Москве.
-  const entries = [at("2026-12-05T09:00:00Z"), at("2026-12-04T21:30:00Z"), at("2026-12-04T20:00:00Z")];
-
-  assert.deepEqual(
-    groupJournalByDay(entries, SCHOOL_ZONE).map((day) => [day.key, day.entries.length]),
-    [
-      ["2026-12-05", 2],
-      ["2026-12-04", 1]
-    ]
-  );
-  assert.deepEqual(
-    groupJournalByDay(entries, fixedOffsetZone(0)).map((day) => [day.key, day.entries.length]),
-    [
-      ["2026-12-05", 1],
-      ["2026-12-04", 2]
-    ]
-  );
 });

@@ -64,11 +64,14 @@ describe('«Звонки» in portions (95 §2.1)', () => {
     const first = rowsOf(app);
     expect(first).toHaveLength(30);
     expect(textOf(byTestId(app, 'calls-shown')!)).toBe('Показано 30 из 40');
+    // A part of the list says how many wait in all of it; with everybody on the screen the labels of the rows do (98 §3.7).
+    expect(textOf(byTestId(app, 'calls-summary')!).replace(/\u00a0/g, ' ')).toMatch(/^Просрочено: \d+ · Пора позвонить: \d+$/);
 
     await tap(app, '#calls-more');
     await app.settle();
     const all40 = rowsOf(app);
     expect(all40).toHaveLength(40);
+    expect(hasTestId(app, 'calls-summary')).toBe(false);
     // «Показать ещё» appends: nothing above has moved.
     expect(all40.slice(0, 30)).toEqual(first);
     expect(hasTestId(app, 'calls-more')).toBe(false);

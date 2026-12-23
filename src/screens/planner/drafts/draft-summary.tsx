@@ -5,7 +5,8 @@ import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { MetricPill, Text } from '@/ui';
 
-import { draftDeadlineCaption } from './drafts-logic';
+import { DraftCaption, useDraftFacts } from './draft-facts';
+import { issuedToAll } from './drafts-logic';
 
 export type DraftSummaryProps = {
   plan: HomeworkPlanListItem;
@@ -14,42 +15,46 @@ export type DraftSummaryProps = {
 };
 
 /**
- * The selected draft in the panel next to the list (tablet): its title, what it is about (its topic),
- * the deadline, and what the list knows of its state as figures with a one-word name — issued, the AI
- * selection, failed plans (red). Only facts of the list item: the sets themselves live on the draft's board.
+ * The selected draft in the panel next to the list (tablet): the same name and caption as its row, and what the list knows of
+ * its state as figures with a one-word name — the problems of the only student, how many of several have the homework,
+ * the AI selection, the failed picks (red). Only facts of the list item: the sets themselves live on the draft's board.
  */
 export function DraftSummary({ plan, now }: DraftSummaryProps) {
   const styles = useStyles();
-  const { dict, m, locale, zone } = useI18n();
+  const { dict, m } = useI18n();
   const names = m.planner.lessonsList;
+  const board = dict.planner.homeworkPlans.board;
   const doneOf = m.common.numbers.doneOf;
+  const facts = useDraftFacts(plan, now);
+  const several = plan.participantsCount > 1;
 
-  // An auto title («ДЗ по теме «…» до …») already names the topic.
-  const about = plan.topicTitle && !plan.title.includes(plan.topicTitle) ? plan.topicTitle : null;
-  const deadline = draftDeadlineCaption(plan, now, locale, m.common.deadline, zone);
+  const figures = [
+    // One student who has it: said in words by the board's own subtitle; here «Выдано 1/1» would be a riddle.
+    plan.soloItemsCount ? <MetricPill key="tasks" label={board.tasks} value={plan.soloItemsCount} /> : null,
+    several && plan.issuedCount > 0 ? <MetricPill key="issued" label={board.issued} value={format(doneOf, { done: plan.issuedCount, total: plan.participantsCount })} /> : null,
+    several && plan.pendingCount > 0 ? <MetricPill key="selecting" label={names.selecting} value={format(doneOf, { done: plan.readyCount, total: plan.participantsCount })} /> : null,
+    plan.failedCount > 0 ? <MetricPill key="errors" label={names.errors} value={plan.failedCount} tone="danger" /> : null,
+  ].filter((figure) => figure !== null);
 
   return (
     <View style={styles.block} testID={`draft-summary-${plan.id}`}>
       <View style={styles.titles}>
         <Text variant="sectionTitle" accessibilityRole="header">
-          {plan.title}
+          {facts.title}
         </Text>
-        {about ? (
+        <DraftCaption facts={facts} />
+        {!several && issuedToAll(plan) ? (
           <Text variant="small" color="textMuted">
-            {about}
+            {board.issued}
           </Text>
         ) : null}
-        <Text variant="small" color={deadline.attention ? 'redText' : 'textMuted'} tabular>
-          {deadline.text}
-        </Text>
-      </View>
-      <View style={styles.figures}>
-        <MetricPill label={dict.planner.homeworkPlans.board.issued} value={format(doneOf, { done: plan.issuedCount, total: plan.participantsCount })} />
-        {plan.readyCount < plan.participantsCount ? (
-          <MetricPill label={names.selecting} value={format(doneOf, { done: plan.readyCount, total: plan.participantsCount })} />
+        {!several && plan.pendingCount > 0 ? (
+          <Text variant="small" color="textMuted">
+            {dict.planner.homeworkPlans.list.selecting}
+          </Text>
         ) : null}
-        {plan.failedCount > 0 ? <MetricPill label={names.errors} value={plan.failedCount} tone="danger" /> : null}
       </View>
+      {figures.length > 0 ? <View style={styles.figures}>{figures}</View> : null}
     </View>
   );
 }

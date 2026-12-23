@@ -118,6 +118,8 @@ src/components/     Shared composites and hooks used by several areas: math (Mat
                     lesson-number-picker (the one number grid of the platform), number-select-card, stable-list
                     (useSeenRows / useStableGroups — rows do not jump), disclosure-row (every fold),
                     lesson-call-button (useLessonHeaderActions — «Доска» · «Видеозвонок» of a lesson's header),
+                    lesson-row (the one row of a lesson in the staff's lists), schedule-row-time (the left column of every
+                    schedule row),
                     schedule-refresh (useScheduleChangeRefresh), stat-box (StatBox — the plain figure of the
                     dev panel and the statistics). A helper that two areas need goes here (or to
                     src/domain / src/services), never into one area's folder. Exceptions: photo-crop belongs to
@@ -257,7 +259,8 @@ Rules:
 - **No heading above a card** (owner 23.12.2026, 98 §3, design doc §1b) — a card, a list or a form explains itself: a word on the
   button, the day and the name in the row. A caption stands only inside, as the first line, and only over bare figures, a list of
   unlike things, many alike fields, or a form its first field does not explain (`ListCardTitle`, `SectionCard`); otherwise the
-  name goes to `accessibilityLabel`. Zeros and obvious labels are not written.
+  name goes to `accessibilityLabel`. Zeros and obvious labels are not written. `tests/section-captions.test.ts` holds the list of the
+  places where a small caption is allowed.
 - **Layout** — one screen, one task; a list row is a title, one caption and at most one element on the
   right, pressed as a whole (no «Открыть» buttons in rows); a coloured label only where attention is
   needed; forms and secondary actions are folded behind a button that opens a sheet; many numbers never

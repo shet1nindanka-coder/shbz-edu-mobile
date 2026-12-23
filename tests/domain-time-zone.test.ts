@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { formatDate, formatDateTime, formatShortDate } from "@/domain/dates";
+import { formatDateTime, formatDayMonth } from "@/domain/dates";
 import {
   SCHOOL_ZONE,
   calendarDaysBetweenZoned,
@@ -22,7 +22,6 @@ import {
   zonedDayStart,
   zonedParts,
   zonedWallClock,
-  zonedYear,
   zoneOffsetLabel,
   type DisplayZone
 } from "@/domain/time-zone";
@@ -55,8 +54,6 @@ describe("time-zone (site cases)", () => {
     assert.equal(zonedDayKey(instant, TOKYO), "2026-12-02");
     assert.equal(zonedDayKey(instant, NEW_YORK), "2026-12-01");
     assert.equal(zonedDayKey(instant, UTC), "2026-12-01");
-    assert.equal(zonedYear(new Date("2026-12-31T22:00:00.000Z"), MOSCOW), 2027);
-    assert.equal(zonedYear(new Date("2026-12-31T22:00:00.000Z"), NEW_YORK), 2026);
   });
 
   it("zonedDayNumber: «сегодня» и «завтра» считаются по календарю пояса", () => {
@@ -83,9 +80,8 @@ describe("time-zone (site cases)", () => {
     assert.equal(formatDateTime(instant, "ru", YEKATERINBURG), "02.12.2026, 02:30");
     assert.equal(formatDateTime(instant, "ru", NEW_YORK), "01.12.2026, 16:30");
     assert.equal(formatDateTime(instant, "en", NEW_YORK), "01/12/2026, 16:30");
-    assert.equal(formatDate(instant, "ru", NEW_YORK), "1 декабря 2026 г.");
-    assert.equal(formatDate(instant, "ru", TOKYO), "2 декабря 2026 г.");
-    assert.equal(formatShortDate(instant, "ru", TOKYO), "2 декабря 2026");
+    assert.equal(formatDayMonth(instant, "ru", NEW_YORK, instant), "1 декабря");
+    assert.equal(formatDayMonth(instant, "ru", TOKYO, instant), "2 декабря");
   });
 });
 

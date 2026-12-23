@@ -16,18 +16,19 @@ export type JoinRequestsProps = {
 };
 
 /**
- * «Просятся на занятие · N» (the site's `LessonJoinRequests`): late students of a running open lesson who asked
+ * «Просятся на занятие» (the site's `LessonJoinRequests`): late students of a running open lesson who asked
  * to join. «Пустить» makes the student a participant (his card appears below — give him numbers), «Отказать»
  * answers him. Oldest first; the time is the device's own.
  */
 export function JoinRequests({ requests, deciding, disabled, onDecide }: JoinRequestsProps) {
   const styles = useStyles();
-  const { dict, locale, zone } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.schedule.board;
   return (
     <Card style={styles.card} testID="lesson-join-requests">
-      <Text variant="sectionTitle" accessibilityRole="header">
-        {format(t.joinRequestsTitle, { n: requests.length })}
+      {/* A title has no count (98 §3.2): every request is on the screen; how many there are is spoken. */}
+      <Text variant="sectionTitle" accessibilityRole="header" accessibilityLabel={format(t.joinRequestsTitle, { n: requests.length })}>
+        {m.planner.lessonBoard.joinRequests}
       </Text>
       <Hint>
         <Text variant="small" color="textMuted">

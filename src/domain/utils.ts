@@ -3,7 +3,7 @@
 //
 // Not ported (web-only): `cx` (CSS class joiner), `roleHome` / `roleSettingsPath` (site URLs — the app's
 // role homes live in `src/navigation`).
-export { formatDate, formatDateTime, formatShortDate, toIsoDateTimeString } from "./dates";
+export { formatDateTime, toIsoDateTimeString } from "./dates";
 export {
   allowedUploadExtensions,
   allowedUploadMimeTypes,

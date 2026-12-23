@@ -3,6 +3,7 @@ import { AccessibilityInfo, Platform, View } from 'react-native';
 
 import type { DeveloperPanelData, ReasoningEffort } from '@/api/types';
 import { REASONING_EFFORTS } from '@/api/types';
+import { keepEnd } from '@/domain/keep-together';
 import { LESSON_CALLS_MODES, type LessonCallsMode } from '@/domain/lesson-call';
 import { format, useI18n } from '@/i18n';
 import { Hint, useHintsEnabled } from '@/providers';
@@ -27,7 +28,7 @@ import {
 } from './settings-form';
 import type { SettingsFormState } from './use-settings-form';
 
-/** How the nine groups of the form (the site's order) share the two tablet panels. */
+/** How the eight groups of the form (the site's order) share the two tablet panels. */
 const TABLET_COLUMNS: readonly (readonly SettingsGroup['key'][])[] = [
   ['general', 'checks', 'files', 'login'],
   ['lessonPlan', 'classwork', 'homeworkPlan', 'calls'],
@@ -43,12 +44,12 @@ export type SettingsTabProps = {
 type FieldContext = Pick<SettingsTabProps, 'form' | 'teachers'>;
 
 /**
- * Settings tab (07 §1.9, §4.5; layout: docs/design/glass-over-paper.md §7, §1a, mockup D-panel): the
- * site's one form as cards titled inside. A setting is its name and its control — a number field with its
+ * Settings tab (07 §1.9, §4.5, 97-sync-developer §2.3; layout: docs/design/glass-over-paper.md §7, §1a, mockup D-panel):
+ * the site's one form as eight cards titled inside — a group with a master switch by the name of the switch. A setting is its name and its control — a number field with its
  * steppers on the right, or, for a text and the effort picker, a field under its label. The switch that
- * turns a whole group on sits in the group's title row (its own name would repeat the title). The site's
- * sub-labels are explanations: they are `<Hint>`s, and a range is said when it is broken — as the red
- * line under the name. The save controls are in `settings-save.tsx`.
+ * turns a whole group on sits in the group's title row. The site's sub-labels are explanations: they are
+ * `<Hint>`s, and a range is said when it is broken — as the red line under the name. What the platform loses with the AI
+ * switched off is a consequence, not an explanation: it is always there (98 O10). The save controls are in `settings-save.tsx`.
  */
 export function SettingsTab({ form, teachers, callsConfigured }: SettingsTabProps) {
   const styles = useStyles();
@@ -86,12 +87,13 @@ function SettingsGroupBlock({ group, form, teachers, callsConfigured }: Settings
   // The first field of four groups is the switch of the whole group: it goes into the title row.
   const first = group.fields[0];
   const master = first?.kind === 'bool' ? first : null;
+  const callsMode = first?.kind === 'callsMode' ? first : null;
   const fields = (master ? group.fields.slice(1) : group.fields).filter((field) => isFieldShown(field, form.draft));
   return (
     <View testID={`settings-group-${group.key}`}>
       <View style={styles.groupHead}>
         <Text variant="sectionTitle" accessibilityRole="header" style={styles.groupTitle}>
-          {t[group.title]}
+          {keepEnd(t[group.title])}
         </Text>
         {master ? (
           <Switch
@@ -104,7 +106,15 @@ function SettingsGroupBlock({ group, form, teachers, callsConfigured }: Settings
           />
         ) : null}
       </View>
-      {master ? <SwitchHint field={master} value={form.draft[master.key]} /> : null}
+      {master ? <SwitchNote field={master} value={form.draft[master.key]} /> : null}
+      {callsMode ? (
+        // The one field of the group has the name of the group: it is drawn without a label, and its hint stands here.
+        <Hint>
+          <Text variant="small" color="textMuted" style={styles.groupHint}>
+            {t[callsMode.hint]}
+          </Text>
+        </Hint>
+      ) : null}
       {group.key === 'calls' && !callsConfigured ? (
         <Text variant="small" color="textMuted" style={styles.groupHint} testID="settings-calls-not-configured">
           {t.callsNotConfigured}
@@ -119,20 +129,24 @@ function SettingsGroupBlock({ group, form, teachers, callsConfigured }: Settings
   );
 }
 
-/** What a switch does («включена — решения учеников проверяются автоматически»): an explanation, so a hint. */
-function SwitchHint({ field, value }: { field: SwitchFieldSpec; value: boolean }) {
+/**
+ * What a switch does («включён — работают проверки…») is an explanation, so a hint. What stops while it is off
+ * («выключен — решения ждут ручной проверки…») is a consequence: it stays with the hints off (98 O10).
+ */
+function SwitchNote({ field, value }: { field: SwitchFieldSpec; value: boolean }) {
   const styles = useStyles();
   const { dict } = useI18n();
   const t = dict.planner.devPanel.settings;
-  const description = field.onText && field.offText ? t[value ? field.onText : field.offText] : field.hint ? t[field.hint] : undefined;
-  if (!description) return null;
-  return (
-    <Hint>
-      <Text variant="small" color="textMuted" style={styles.groupHint}>
-        {description}
-      </Text>
-    </Hint>
+  const consequence = !value && field.offText ? t[field.offText] : undefined;
+  const explanation = field.onText ? t[field.onText] : field.hint ? t[field.hint] : undefined;
+  const text = consequence ?? explanation;
+  if (!text) return null;
+  const note = (
+    <Text variant="small" color="textMuted" style={styles.groupHint} testID={`setting-${field.key}-note`}>
+      {text}
+    </Text>
   );
+  return consequence ? note : <Hint>{note}</Hint>;
 }
 
 function SettingField({ field, form, teachers }: FieldContext & { field: SettingFieldSpec }) {
@@ -209,15 +223,14 @@ function EffortSetting({ field, form }: { field: EffortFieldSpec; form: Settings
   );
 }
 
-/** Which lessons have a video call: nobody's, those of the picked teachers, everybody's. */
+/** Which lessons have a video call: nobody's, those of the picked teachers, everybody's. Named by the title of its group. */
 function CallsModeSetting({ field, form }: { field: CallsModeFieldSpec; form: SettingsFormState }) {
   const { dict, m } = useI18n();
   const t = dict.planner.devPanel.settings;
-  const hints = useHintsEnabled();
   return (
     <Select<LessonCallsMode>
-      label={t[field.label]}
-      helper={hints ? t[field.hint] : undefined}
+      accessibilityLabel={t[field.label]}
+      sheetTitle={t[field.label]}
       options={LESSON_CALLS_MODES.map((value) => ({ value, label: t.callsModes[value] }))}
       value={form.draft[field.key]}
       onChange={(value) => form.set(field.key, value)}
@@ -229,7 +242,7 @@ function CallsModeSetting({ field, form }: { field: CallsModeFieldSpec; form: Se
   );
 }
 
-/** «Учителя · 2»: how many are picked; the row opens the list. The picked ones survive a look at another mode. */
+/** «Учителя · 2»: how many are picked, nothing for none (98 §3.4); the row opens the list. The picked ones survive a look at another mode. */
 function CallTeachersSetting({ field, form, teachers }: FieldContext & { field: CallTeachersFieldSpec }) {
   const styles = useStyles();
   const { dict } = useI18n();
@@ -248,7 +261,7 @@ function CallTeachersSetting({ field, form, teachers }: FieldContext & { field: 
       <ListRow
         inset={0}
         title={t[field.label]}
-        meta={String(count)}
+        meta={count > 0 ? String(count) : undefined}
         chevron
         divider={false}
         disabled={form.pending}
@@ -301,7 +314,7 @@ function NumberSetting({ field, form }: { field: NumberFieldSpec; form: Settings
     <View style={styles.number}>
       <View style={styles.row}>
         <View style={styles.rowTexts}>
-          <Text variant="bodyStrong">{label}</Text>
+          <Text variant="bodyStrong">{keepEnd(label)}</Text>
           {error ? (
             // A limit is said when it is broken: «от 20 до 150» in red is the whole message.
             <Text

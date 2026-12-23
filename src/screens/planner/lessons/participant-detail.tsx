@@ -1,22 +1,20 @@
 import type { ReactNode } from 'react';
-import { View, useWindowDimensions } from 'react-native';
+import { View } from 'react-native';
 
 import type { DerivedLessonStatus, LessonBoardItem, LessonBoardParticipant } from '@/api/types';
 import { TileGrid } from '@/components/numbers';
 import { useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { Button, EmptyState, Notice, NumberTile, Text, TextButton, accessibilityLabelOf } from '@/ui';
+import { EmptyState, Notice, NumberTile, Text, TextButton, accessibilityLabelOf } from '@/ui';
 
 import { CollapsedText } from '../shared/collapsed-text';
 import type { PlanState } from '../shared/plan-state';
 import { PlanStatusBlock } from '../shared/plan-status-block';
+import { SetActions } from '../shared/set-actions';
 import { BoardItemCard } from './board-item-card';
 import { boardTileStatus, splitParts } from './board-logic';
 import type { SignalView } from './use-board-signal';
 import type { ParticipantBusy } from './use-lesson-board';
-
-/** Up to an 11-inch iPad held upright the two buttons of a set share one line only at the smaller size. */
-const COMPACT_MAX_WINDOW = 1000;
 
 export type ParticipantDetailProps = {
   participant: LessonBoardParticipant;
@@ -102,25 +100,21 @@ export function ParticipantDetail({
   onReview,
 }: ParticipantDetailProps) {
   const styles = useStyles();
-  const window = useWindowDimensions();
   const { dict, m } = useI18n();
   const t = dict.planner.lessonBoard;
   const common = dict.planner.common;
-  // Two actions in one row of a phone sheet or of a narrow tablet's panel: at the full size the second one would drop
-  // to a line of its own.
-  const compact = window.width < COMPACT_MAX_WINDOW && aiPick !== undefined && canAdd;
   const { main, extra } = splitParts(participant.items);
   const resultNames = dict.students.lessonResult;
 
-  const tile = (item: LessonBoardItem) => (
+  const tile = (item: LessonBoardItem, isExtra: boolean) => (
     <NumberTile
       key={item.id}
       label={item.number}
       status={boardTileStatus(item)}
       current={item.id === current?.id}
       onPress={() => onSelect(item)}
-      // The full number and what the lesson says about it: «051004, решил».
-      accessibilityLabel={accessibilityLabelOf([item.number, item.result ? resultNames[item.result] : m.common.statuses.none.label])}
+      // The full number, what the lesson says about it and whether it is an extra one: «051004, решил, дополнительный».
+      accessibilityLabel={accessibilityLabelOf([item.number, item.result ? resultNames[item.result] : m.common.statuses.none.label, isExtra ? t.extraChip : null])}
       testID={`lesson-tile-${item.id}`}
     />
   );
@@ -176,23 +170,8 @@ export function ParticipantDetail({
       ) : null}
 
       {participant.items.length > 0 ? (
-        <View style={styles.parts}>
-          {/* The parts are named only when there are two of them. */}
-          {extra.length > 0 && main.length > 0 ? (
-            <Text variant="label" color="textMuted">
-              {t.mainPart}
-            </Text>
-          ) : null}
-          {main.length > 0 ? <TileGrid>{main.map(tile)}</TileGrid> : null}
-          {extra.length > 0 ? (
-            <>
-              <Text variant="label" color="textMuted">
-                {t.extraPart}
-              </Text>
-              <TileGrid>{extra.map(tile)}</TileGrid>
-            </>
-          ) : null}
-        </View>
+        // No captions of the parts: the extra numbers follow the main ones, and their card says «дополнительный».
+        <TileGrid>{[...main.map((item) => tile(item, false)), ...extra.map((item) => tile(item, true))]}</TileGrid>
       ) : !planState.pending ? (
         <EmptyState variant="plain" title={lessonStatus === 'FINISHED' ? common.noTasksFinished : common.noTasksYet} testID={`lesson-participant-empty-${participant.id}`} />
       ) : null}
@@ -216,36 +195,25 @@ export function ParticipantDetail({
 
       {results}
 
-      {aiPick || canAdd ? (
-        <View style={styles.actions}>
-          {aiPick ? (
-            <Button
-              label={aiPick.label}
-              variant={aiPick.prominent ? 'dark' : 'outline'}
-              size={compact ? 'sm' : 'md'}
-              leftIcon="sparkles"
-              disabled={busy !== undefined || planBlocked}
-              loading={busy === 'regenerate'}
-              onPress={aiPick.onPress}
-              style={compact ? styles.shared : undefined}
-              testID={`lesson-participant-ai-${participant.id}`}
-            />
-          ) : null}
-          {canAdd ? (
-            <Button
-              label={dict.planner.lessonManualAdd.label}
-              variant="outline"
-              size={compact ? 'sm' : 'md'}
-              leftIcon="plus"
-              disabled={busy !== undefined || itemsBlocked}
-              loading={busy === 'items'}
-              onPress={onAdd}
-              style={compact ? styles.shared : undefined}
-              testID={`lesson-participant-add-${participant.id}`}
-            />
-          ) : null}
-        </View>
-      ) : null}
+      <SetActions
+        ai={
+          aiPick
+            ? {
+                label: aiPick.label,
+                prominent: aiPick.prominent,
+                disabled: busy !== undefined || planBlocked,
+                loading: busy === 'regenerate',
+                onPress: aiPick.onPress,
+                testID: `lesson-participant-ai-${participant.id}`,
+              }
+            : undefined
+        }
+        add={
+          canAdd
+            ? { disabled: busy !== undefined || itemsBlocked, loading: busy === 'items', onPress: onAdd, testID: `lesson-participant-add-${participant.id}` }
+            : undefined
+        }
+      />
     </View>
   );
 }
@@ -253,8 +221,5 @@ export function ParticipantDetail({
 const useStyles = makeStyles((t) => ({
   body: { gap: t.space.md },
   state: { gap: t.space.xxxs },
-  parts: { gap: t.space.xs },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm },
-  shared: { flexGrow: 1 },
   attendance: { flexDirection: 'row' },
 }));

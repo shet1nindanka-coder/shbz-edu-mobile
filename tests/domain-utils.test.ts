@@ -9,10 +9,8 @@ import assert from "node:assert/strict";
 import { HomeworkNumberStatus } from "@/domain/enums";
 import {
   compareHomeworkNumbers,
-  formatShortDate,
   completionPercent,
   findHomeworkNumberTwins,
-  formatDate,
   formatDateTime,
   formatFileSize,
   getFileExtension,
@@ -130,15 +128,10 @@ test("findHomeworkNumberTwins находит совпадения с точно�
   assert.deepEqual(findHomeworkNumberTwins(["1", "2", "3"], ["1", "2", "3"]), []);
 });
 
-test("formatDate and toIsoDateTimeString handle empty values safely", () => {
-  assert.equal(formatDate(null), "Без даты");
+test("formatDateTime and toIsoDateTimeString handle empty values safely", () => {
+  assert.equal(formatDateTime(null), "Без даты");
   assert.equal(toIsoDateTimeString(null), null);
   assert.equal(toIsoDateTimeString("not-a-date"), null);
-});
-
-test("formatDate renders Russian date output for a stable daytime timestamp", () => {
-  const date = new Date(Date.UTC(2026, 3, 8, 12, 0, 0));
-  assert.equal(formatDate(date), "8 апреля 2026 г.");
 });
 
 test("formatDateTime renders Russian date and time output", () => {
@@ -226,10 +219,4 @@ test("matchesAccountSearch ищет по словам без учёта реги
   assert.equal(matchesAccountSearch("анна фокин", "Анна Петрова", "teacher@example.com"), false);
   assert.equal(matchesAccountSearch("иван", "Анна Петрова", "teacher@example.com"), false);
   assert.equal(matchesAccountSearch("анна", "Анна", null, undefined), true);
-});
-
-
-test("formatShortDate drops the trailing «г.» suffix", () => {
-  assert.equal(formatShortDate(new Date("2026-08-18T12:00:00+03:00")), "18 августа 2026");
-  assert.equal(formatShortDate(null), "Без даты");
 });

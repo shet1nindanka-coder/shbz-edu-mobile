@@ -11,8 +11,9 @@ import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { Hint } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Card, IconButton, ListRow, Notice, Panel, Panels, Screen, Segmented, Select, Text, TextArea, type SelectOption } from '@/ui';
+import { Avatar, Button, Card, ListRow, Notice, Panel, Panels, Screen, Segmented, Select, Text, TextArea, type SelectOption } from '@/ui';
 
+import { PickedSummary } from '../shared/picked-summary';
 import { LessonWhenFields } from './lesson-when-fields';
 import {
   EMPTY_LESSON_WHEN,
@@ -106,6 +107,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   const who = (
     <View style={styles.group}>
       <ListRow
+        left={<Avatar name={member.name} tone="neutral" />}
         title={member.name}
         // Only for a namesake: two students of one full name are told apart by the login.
         subtitle={member.login ?? undefined}
@@ -184,20 +186,15 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   };
 
   const summary =
-    mode === 'manual' && selectedIds.length > 0 ? (
-      <View style={styles.summary}>
-        <View style={styles.summaryText}>
-          <Text variant="small" color="textMuted" tabular testID="lesson-new-selected">
-            {selectedTopics > 1 ? format(tc.selectedAcrossTopics, { n: selectedIds.length, topics: selectedTopics }) : format(tc.selected, { n: selectedIds.length })}
-          </Text>
-          {roomLeft <= 0 ? (
-            <Text variant="small" color="textMuted" accessibilityLiveRegion="polite" testID="lesson-new-limit">
-              {format(tc.limitReached, { max: LIMITS.maxItemsPerPart })}
-            </Text>
-          ) : null}
-        </View>
-        <IconButton icon="close" accessibilityLabel={tc.clearSelection} onPress={() => setSelectedIds([])} disabled={busy} testID="lesson-new-clear" />
-      </View>
+    mode === 'manual' ? (
+      <PickedSummary
+        count={selectedIds.length}
+        topics={selectedTopics}
+        limits={roomLeft <= 0 ? [format(tc.limitReached, { max: LIMITS.maxItemsPerPart })] : []}
+        disabled={busy}
+        onClear={() => setSelectedIds([])}
+        testID="lesson-new"
+      />
     ) : null;
 
   const actions = (
@@ -287,8 +284,6 @@ const useStyles = makeStyles((t) => ({
   field: { gap: t.space.xxs },
   // The first line of the card, on the left edge of its fields: 44 to press, without the air of a list row.
   member: { minHeight: t.sizes.minTouch, paddingVertical: 0, marginTop: -t.space.sm },
-  listHeader: { gap: t.space.block, paddingTop: t.space.sm },
+  listHeader: { gap: t.space.block },
   actions: { gap: t.space.xs },
-  summary: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
-  summaryText: { flex: 1, minWidth: 0 },
 }));

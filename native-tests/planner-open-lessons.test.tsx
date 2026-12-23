@@ -49,7 +49,7 @@ describe('new lesson: the chooser of the student', () => {
     };
     const atChooser = gestureOffCount();
     expect(hasTestId(app, 'lesson-targets-list')).toBe(true);
-    await tap(app, '#lesson-target-student-usr_ilya');
+    await tap(app, '#lesson-targets-student-usr_ilya');
     await app.settle();
     expect(app.path()).toBe('/teacher/lessons/new?studentId=usr_ilya');
     expect(hasTestId(app, 'lesson-new-solo')).toBe(true);
@@ -66,9 +66,9 @@ describe('new lesson: the chooser of the student', () => {
   it('a picked student that answers 404 shows the 404 page; back leaves «Новое занятие»', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons' });
     await app.open('/teacher/lessons/new');
-    expect(hasTestId(app, 'lesson-target-student-usr_ilya')).toBe(true);
+    expect(hasTestId(app, 'lesson-targets-student-usr_ilya')).toBe(true);
     arm(app, 'planner.getLessonNewForm', 'notFound', 3);
-    await tap(app, '#lesson-target-student-usr_ilya');
+    await tap(app, '#lesson-targets-student-usr_ilya');
     await app.advance(3000);
     await app.settle();
     expect(hasTestId(app, 'not-found')).toBe(true);
@@ -93,7 +93,7 @@ describe('new lesson: the chooser of the student', () => {
     await app.advance(400);
     await app.settle();
     expect(targets.mock.calls.some(([query]) => (query as { q?: string } | undefined)?.q === 'Илья')).toBe(true);
-    expect(hasTestId(app, 'lesson-target-student-usr_ilya')).toBe(true);
+    expect(hasTestId(app, 'lesson-targets-student-usr_ilya')).toBe(true);
     expect(hasTestId(app, 'lesson-targets-scope')).toBe(false);
   });
 });
@@ -155,6 +155,14 @@ describe('staff schedule: taking, joining and giving up an open lesson', () => {
     expect(await tap(app, '#staff-schedule-lesson-les_open_avail')).toBe(true);
     expect(hasTestId(app, 'schedule-lesson-actions-openBoard')).toBe(true);
     await tap(app, '#schedule-lesson-actions-release');
+    await slide(app);
+    // Asked first (98 R28): whose lesson, when, how many signed up, and that nobody is left to lead it.
+    expect(release).not.toHaveBeenCalled();
+    const question = visibleText(app).replace(/\u00a0/g, ' ');
+    expect(question).toMatch(/Отказаться от занятия\?/);
+    expect(question).toMatch(/«.+», .+, \d{2}:\d{2}\. Вы перестанете его вести\./);
+    expect(question).toContain('Других ведущих нет — занятие останется без учителя.');
+    await tap(app, 'button:Отказаться');
     await slide(app);
     expect(release).toHaveBeenCalledWith('les_open_avail');
     expect(hasTestId(app, 'schedule-notice')).toBe(true);

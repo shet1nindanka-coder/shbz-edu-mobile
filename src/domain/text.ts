@@ -61,6 +61,11 @@ export function capitalized(line: string): string {
   return line.charAt(0).toUpperCase() + line.slice(1);
 }
 
+/** [MOBILE] The other way: a text that becomes a fact in the middle of a line («Выдано · срок: 18 дек., 20:00»). */
+export function uncapitalized(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
 /*
  * Поиск по спискам аккаунтов (вкладка «Аккаунты» разработчика): запрос
  * разбивается на слова, каждое слово должно встретиться хотя бы в одном из

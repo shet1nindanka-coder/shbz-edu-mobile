@@ -8,7 +8,7 @@ import type { AccountStudentRow, AccountTeacherRow } from '@/api/types';
 import { LIST_PAGE, ListPageHeader, useListPageStyle } from '@/components/list-page';
 import { ListToolbar } from '@/components/list-toolbar';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
-import { STUDENT_LIST_STEP, namesakeIds } from '@/domain/student-list';
+import { namesakeIds } from '@/domain/student-list';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, type ScreenParams } from '@/navigation';
 import { useHintsEnabled } from '@/providers';
@@ -291,9 +291,9 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
     </View>
   );
 
-  // The toolbar already counts the list («Избранные 2»): how much of it is on screen is said only for one longer than a portion.
+  // The toolbar already counts the list («Избранные 2»): how much of it is on screen is said only while something is not.
   const footer =
-    page && rows.length > 0 && page.found > STUDENT_LIST_STEP ? (
+    page && rows.length > 0 && page.found > rows.length ? (
       <View style={[styles.footer, theme.tablet ? styles.footerPanel : null]}>
         <Text variant="small" color="textMuted" align="center" testID="accounts-shown">
           {format(dict.students.scope.shownOf, { shown: rows.length, total: page.found })}
@@ -306,11 +306,11 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
             onPress={() => setState((current) => withMore(current, page.nextShow))}
             testID="accounts-more"
           />
-        ) : page.found > rows.length ? (
+        ) : (
           <Text variant="small" color="textMuted" align="center" testID="accounts-refine">
             {dict.students.scope.refineSearch}
           </Text>
-        ) : null}
+        )}
       </View>
     ) : null;
 

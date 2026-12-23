@@ -38,9 +38,13 @@ export function ListCard({ children, accessibilityLabel, testID, style }: ListCa
     last = index;
   });
   const inside = useInsideSurface();
+  const theme = useTheme();
   const rows = items.map((item, index) => {
     if (index === last && isValidElement<ListRowProps>(item) && item.type === ListRow) return cloneElement(item, { divider: false });
-    if (index === first && isValidElement<ListCardTitleProps>(item) && item.type === ListCardTitle) return cloneElement(item, { first: true });
+    if (isValidElement<ListCardTitleProps>(item) && item.type === ListCardTitle) {
+      // The list knows where it stands; the title inside it sees only that it is in a card and would lie flat on the card's edge.
+      return cloneElement(item, { first: item.props.first ?? index === first, inset: item.props.inset ?? (inside ? 0 : theme.space.card) });
+    }
     return item;
   });
   if (inside) {
@@ -61,7 +65,7 @@ export type ListCardTitleProps = {
   children: string;
   /** The first line of the card. `ListCard` finds it by its place; a virtualised list says it itself. */
   first?: boolean;
-  /** Horizontal padding, as of the rows under it; default — `useRowInset()`, else the card padding. */
+  /** Horizontal padding, as of the rows under it. `ListCard` knows it; elsewhere the default is `useRowInset()`, else the card padding. */
   inset?: number;
   /** One mark at the right edge: a button, a chip, the time of a snapshot. Never a count. */
   right?: ReactNode;

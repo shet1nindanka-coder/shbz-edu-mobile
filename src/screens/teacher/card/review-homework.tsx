@@ -3,6 +3,7 @@ import { View } from 'react-native';
 
 import type { HomeworkNumberStatus, TeacherHomeworkAssignment, TeacherHomeworkCheck } from '@/api/types';
 import { RetryWaitLine } from '@/components/retry-wait';
+import { shortDateTime } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Icon, PressableScale, Text, TextButton } from '@/ui';
@@ -12,7 +13,6 @@ import { ReviewInjectionBanner } from './review-injection-banner';
 import { freshestVerdicts, latestDoneCheck, numbersToCheck } from './review-logic';
 import { ReviewNumberRow } from './review-number-row';
 import { ReviewPhotoGallery } from './review-photo-gallery';
-import { shortDateTime } from './short-date';
 
 export type ReviewHomeworkProps = {
   /** The homework with the in-flight colours applied. */
@@ -71,7 +71,7 @@ export function ReviewHomework({
   const latestDone = latestDoneCheck(assignment.checks);
   const verdicts = useMemo(() => freshestVerdicts(assignment.checks), [assignment.checks]);
   const injections = lessonMode ? [] : [...verdicts.values()].filter((result) => result.injectionSuspected);
-  const lastChecked = latestDone?.checkedAt ? shortDateTime(latestDone.checkedAt, now, locale, zone) : null;
+  const lastChecked = latestDone?.checkedAt ? shortDateTime(latestDone.checkedAt, locale, zone, now) : null;
 
   // A number stays in the list after the teacher has marked it — it must not jump away from under the
   // finger; the list is rebuilt when the homework is opened again.

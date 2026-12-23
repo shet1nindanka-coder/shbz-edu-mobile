@@ -3,6 +3,10 @@
 import type { LessonBankTopic, LessonBoardItem, LessonItemResult, LessonPlanStatus, TeacherStudentLesson } from '@/api/types';
 import { LIMITS } from '@/api/types/limits';
 import type { PickerTopic } from '@/components/lesson-number-picker/logic';
+import { formatLessonWhen } from '@/domain/lesson-when';
+import { capitalized } from '@/domain/text';
+import type { DisplayZone } from '@/domain/time-zone';
+import { format, type Dictionary, type Locale } from '@/lib/i18n';
 
 export type LessonItem = TeacherStudentLesson['items'][number];
 
@@ -16,8 +20,21 @@ export function lessonGroup(lesson: Pick<TeacherStudentLesson, 'status'>): Lesso
 }
 
 export type LessonRow =
-  | { kind: 'lesson'; key: string; lesson: TeacherStudentLesson }
+  /** `folded`: it stands under «Прошедшие занятия», which already says that it is over. */
+  | { kind: 'lesson'; key: string; lesson: TeacherStudentLesson; folded: boolean }
   | { kind: 'pastToggle'; key: 'past'; count: number; open: boolean };
+
+/**
+ * The lessons in order of time, as in the «занятия» list: those without a time first, then the nearest. [MOBILE] The server
+ * answers in the order they were created; a list whose rows are called by their days («Пн, 21 декабря», «Сб, 19 декабря»,
+ * «Завтра») reads as shuffled in it. What is over goes back from the latest (`past`).
+ */
+export function lessonsByStart<T extends Pick<TeacherStudentLesson, 'startsAt'>>(lessons: readonly T[], past = false): T[] {
+  const startOf = (lesson: T) => (lesson.startsAt ? Date.parse(lesson.startsAt) : Number.NEGATIVE_INFINITY);
+  // Equal starts (two lessons without a time) keep the server's order.
+  const compare = (left: T, right: T) => (startOf(left) === startOf(right) ? 0 : startOf(left) - startOf(right));
+  return [...lessons].sort((left, right) => (past ? compare(right, left) : compare(left, right)));
+}
 
 /**
  * The rows of the segment: what is planned, going or has no time, then the fold, then — once it is opened — what is over.
@@ -25,20 +42,65 @@ export type LessonRow =
  * stays where it is.
  */
 export function buildLessonRows(groups: ReadonlyMap<LessonGroup, readonly TeacherStudentLesson[]>, pastOpen: boolean): LessonRow[] {
-  const row = (lesson: TeacherStudentLesson): LessonRow => ({ kind: 'lesson', key: lesson.id, lesson });
-  const past = groups.get('past') ?? [];
-  const rows = (groups.get('current') ?? []).map(row);
+  const row = (folded: boolean) => (lesson: TeacherStudentLesson): LessonRow => ({ kind: 'lesson', key: lesson.id, lesson, folded });
+  const past = lessonsByStart(groups.get('past') ?? [], true);
+  const rows = lessonsByStart(groups.get('current') ?? []).map(row(false));
   if (past.length > 0) rows.push({ kind: 'pastToggle', key: 'past', count: past.length, open: pastOpen });
-  return pastOpen ? [...rows, ...past.map(row)] : rows;
+  return pastOpen ? [...rows, ...past.map(row(true))] : rows;
+}
+
+// ───────────────────────────── how a lesson is named ─────────────────────────────
+
+export type LessonCardTexts = {
+  title: string;
+  /** One fact, the first that applies: «Идёт» · «Завершено» (not under the fold) · the time · «время не назначено» · «60 мин». */
+  caption: string;
+  /** `live` — the lesson runs; `attention` — it has no time yet, as in the «занятия» list. */
+  tone: 'live' | 'attention' | 'muted';
+  /** For a screen reader, after the full title: when, how long, the state. */
+  spoken: string;
+};
+
+/**
+ * One lesson of the student (98 §3.5). All of them are his, and «Математика» at each would tell nothing: a lesson without a
+ * title of its own is named by its day and time («Пт, 18 декабря, 18:30»), one the teacher has named says when it is
+ * under its name.
+ */
+export function lessonCardTexts(
+  lesson: Pick<TeacherStudentLesson, 'autoTitle' | 'nameNearTime' | 'startsAt' | 'status' | 'durationMinutes'>,
+  folded: boolean,
+  now: number,
+  locale: Locale,
+  dict: Dictionary,
+  zone: DisplayZone,
+): LessonCardTexts {
+  const t = dict.students.lessons;
+  const { days, noTimeShort } = dict.planner.common;
+  const when = lesson.startsAt ? formatLessonWhen(lesson.startsAt, now, locale, days, zone) : null;
+  const minutes = format(t.minutes, { n: lesson.durationMinutes });
+  const byTime = lesson.autoTitle && when !== null;
+  const untimed = when === null && lesson.status === 'PLANNED';
+  const caption =
+    lesson.status === 'ACTIVE'
+      ? t.status.ACTIVE
+      : lesson.status === 'FINISHED' && !folded
+        ? t.status.FINISHED
+        : byTime
+          ? minutes
+          : (when ?? noTimeShort);
+  return {
+    title: byTime ? capitalized(when) : lesson.nameNearTime,
+    caption,
+    tone: lesson.status === 'ACTIVE' ? 'live' : untimed ? 'attention' : 'muted',
+    spoken: [when ?? noTimeShort, minutes, lesson.status === 'PLANNED' ? null : t.status[lesson.status]].filter(Boolean).join(' · '),
+  };
 }
 
 // ───────────────────────────── the set ─────────────────────────────
 
-export type LessonParts = { main: LessonItem[]; extra: LessonItem[] };
-
-/** Main part first, then the extra part; each keeps the server order. */
-export function splitLessonParts(items: readonly LessonItem[]): LessonParts {
-  return { main: items.filter((item) => !item.isExtra), extra: items.filter((item) => item.isExtra) };
+/** The set as one list: the main part first, then the extra numbers; each part keeps the server order. */
+export function lessonSetInOrder(items: readonly LessonItem[]): LessonItem[] {
+  return [...items.filter((item) => !item.isExtra), ...items.filter((item) => item.isExtra)];
 }
 
 export type LessonSetIds = { mainIds: string[]; extraIds: string[] };

@@ -5,7 +5,7 @@ import { plural, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { IS_MOCK_BUILD, useCurrentUser, usePendingWritesCount, useSession } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
-import { Avatar, BottomSheet, Button, Card, Dialog, Icon, ListCard, ListRow, Panel, Panels, Screen, Text, navIcons } from '@/ui';
+import { Avatar, BottomSheet, Button, Card, Dialog, Divider, Icon, ListCard, ListRow, Panel, Panels, Screen, Text, navIcons } from '@/ui';
 
 import { DetailAppBar } from './DetailAppBar';
 import { AppSection } from './settings/AppSection';
@@ -23,7 +23,7 @@ import { ProfileSection } from './settings/ProfileSection';
  * with what one looks at, not with what one rarely edits.
  *
  * `passwordWeak` — opened by the shell after a sign-in with a password that is easy to guess (95-sync-shell §2.3): the
- * sheet is open from the first frame, with the request above the password form. Closing it leads on as usual, and the
+ * sheet is open from the first frame, with the request above the password form (the second one, under the line). Closing it leads on as usual, and the
  * request is not repeated.
  *
  * Logout has no confirmation, as on the site — except when changes typed offline are still waiting to be
@@ -77,7 +77,7 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
             <Text variant="cardTitle" numberOfLines={1}>
               {user.name}
             </Text>
-            {/* The login and the sign-up date are in the account sheet: the card says who, nothing more. */}
+            {/* The login is in the account sheet: the card says who, nothing more. */}
             <Text variant="small" color="textMuted" numberOfLines={1} testID="settings-role">
               {dict.roles[user.role].toLocaleLowerCase()}
             </Text>
@@ -150,6 +150,8 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
       >
         <View style={styles.forms}>
           <ProfileSection />
+          {/* The colour of a line on the sheet's glass; the default one is not seen there. */}
+          <Divider color="rowBorder" />
           <PasswordSection weak={askPassword} />
         </View>
       </BottomSheet>
@@ -171,6 +173,6 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
 const useStyles = makeStyles((t) => ({
   profile: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   profileText: { flex: 1, minWidth: 0, gap: t.space.xxxs },
-  forms: { gap: t.space.xl, paddingBottom: t.space.sm },
+  forms: { gap: t.space.lg, paddingBottom: t.space.sm },
   column: { gap: t.space.block },
 }));

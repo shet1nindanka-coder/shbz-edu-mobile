@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
 import type { StudentOverviewDto } from '@/api/types';
+import { shortDay } from '@/domain/dates';
 import { joinCounts } from '@/domain/join-counts';
 import { format, plural, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
@@ -9,7 +10,6 @@ import { Card, Chip, StatusBar, Text } from '@/ui';
 
 import { joinFacts, unbrokenFacts } from '../facts-line';
 import { daysAgoText, lessonExtraTopics, overviewHomeworkChip, overviewLessonResult, overviewMistakes, weekBarHeights } from './about-logic';
-import { shortDay } from './short-date';
 
 export type AboutFactsProps = {
   overview: StudentOverviewDto;
@@ -17,6 +17,8 @@ export type AboutFactsProps = {
   now: number;
   /** A tablet lays the four blocks out in two columns. */
   columns: boolean;
+  /** Ends the second column of a tablet: it is the shorter one, and a hole would stand under it. */
+  tail?: ReactNode;
 };
 
 const WEEK_BAR_MAX = 40;
@@ -27,7 +29,7 @@ const WEEK_BAR_MAX = 40;
  * words is the portrait card above. The next numbers are never named (owner decision 01.12.2026), and there
  * is no «Разборы последних ошибок» block.
  */
-export function AboutFacts({ overview, now, columns }: AboutFactsProps) {
+export function AboutFacts({ overview, now, columns, tail }: AboutFactsProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, locale, zone } = useI18n();
@@ -36,7 +38,7 @@ export function AboutFacts({ overview, now, columns }: AboutFactsProps) {
   const mistakes = overviewMistakes(weak.mistakes, t);
   const topicLevels = current.topics.filter((topic) => topic.maxSolvedLevel !== null);
   const bars = weekBarHeights(level.solvedByWeek, WEEK_BAR_MAX);
-  const date = (value: string) => shortDay(value, now, locale, zone);
+  const date = (value: string) => shortDay(value, locale, zone, now);
 
   const currentBlock = (
     <Block title={t.current.title} testID="about-current">
@@ -50,9 +52,11 @@ export function AboutFacts({ overview, now, columns }: AboutFactsProps) {
                 counts={{ green: topic.green, yellow: topic.yellow, red: topic.red, none: Math.max(0, topic.total - topic.green - topic.yellow - topic.red) }}
                 accessibilityLabel={format(t.current.progress, {
                   percent: topic.solvedPercent,
-                  green: topic.green,
-                  yellow: topic.yellow,
-                  red: topic.red,
+                  counts: joinCounts([
+                    [topic.green, t.counts.green],
+                    [topic.yellow, t.counts.yellow],
+                    [topic.red, t.counts.red],
+                  ]),
                   total: topic.total,
                 })}
               />
@@ -72,7 +76,8 @@ export function AboutFacts({ overview, now, columns }: AboutFactsProps) {
           <View style={styles.list}>
             {current.lessons.map((lesson, index) => (
               <View key={index} style={styles.lesson}>
-                <Text variant="bodyStrong">{lesson.title?.trim() || t.current.untitledLesson}</Text>
+                {/* The day stands under it: an auto-title is «Математика» here, not «Математика, пятница 18:30» (98 R7). */}
+                <Text variant="bodyStrong">{lesson.nameNearTime?.trim() || t.current.untitledLesson}</Text>
                 <Muted>{joinFacts([date(lesson.date), lessonExtraTopics(lesson).join(', ')].filter(Boolean))}</Muted>
                 <Muted>{unbrokenFacts(overviewLessonResult(lesson, t))}</Muted>
               </View>
@@ -319,6 +324,7 @@ export function AboutFacts({ overview, now, columns }: AboutFactsProps) {
       <View style={styles.column}>
         {levelBlock}
         {disciplineBlock}
+        {tail}
       </View>
     </View>
   );

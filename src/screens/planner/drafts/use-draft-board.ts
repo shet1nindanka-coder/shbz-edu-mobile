@@ -2,13 +2,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { errorText, isNotFoundError, qk, useApi } from '@/api';
-import type { HomeworkPlanBoardModel, HomeworkPlanItem, HomeworkPlanParticipant } from '@/api/types';
+import type { HomeworkPlanBoardModel, HomeworkPlanItem, HomeworkPlanParticipant, ParticipantPlanRequest } from '@/api/types';
 import { POLLING } from '@/api/types/limits';
-import { notePlanRequested, planRequestedAtOf } from '@/components/lessons';
 import { useRetryWait } from '@/components/retry-wait';
 import { serverClockOffset } from '@/domain/server-clock';
 import { format, plural, useI18n } from '@/i18n';
 
+import { invalidateDraftLists } from '../shared/invalidate';
 import { countReady, planSignature, planStateOf, statusRowsOnBoard } from '../shared/plan-state';
 import { usePlanProgressObservers } from '../shared/use-plan-progress-observers';
 import { useAppNavigation, useRefetchOnFocus, useScreenLive, useStillHere } from '@/navigation';
@@ -17,28 +17,41 @@ import { mergeQueryData, refreshQueries } from '@/services/query';
 import {
   countIssuable,
   countIssued,
-  idsWith,
-  idsWithout,
   issueOutcomeOf,
   issueStampSignature,
   markDraftParticipantPending,
   replaceDraftItems,
+  setNumberIds,
   toDraftItems,
+  withDraftNumbers,
   type IssueOutcome,
 } from './drafts-logic';
 
-export type DraftNotice = { tone: 'success' | 'error'; text: string };
+export type DraftNotice = {
+  tone: 'success' | 'error';
+  text: string;
+  /** «Отменить» beside «ДЗ выдано»: the homework this press has issued; gone after `UNDO_ISSUE_MS`, the text stays. */
+  undoAssignmentIds?: string[];
+};
 
 /** What one participant is busy with (its controls are disabled meanwhile). */
 export type DraftParticipantBusy = 'items' | 'regenerate' | 'issue';
 
-/** Every number the board shows in a student's set (`known` of a set edit). */
-const shownIds = (participant: HomeworkPlanParticipant): string[] => participant.items.map((item) => item.homeworkNumberId);
+/** What the whole draft is busy with. */
+export type DraftBusy = 'issueAll' | 'undoIssue' | 'deadline';
+
+/** «№ 12 убран из набора»: the set before the removal, for as long as it can be put back. */
+export type DraftUndoRemoval = { participantId: string; numberIds: string[]; label: string };
+
+/** How long a removed number can be put back (the site's `UNDO_REMOVE_MS`, as on the lesson board). */
+const UNDO_REMOVE_MS = 5000;
+/** How long «Отменить» stands beside «ДЗ выдано»: enough to notice a mistake, not to take back work that has begun. */
+const UNDO_ISSUE_MS = 20_000;
 
 /**
- * Data and actions of the homework-draft board (docs/spec/05-teacher-lessons-plans.md §1.7, §3.6, §3.7,
- * §3.15, §3.16, §5.2): the board query, the generation poll (every 2 s while a plan is being built) and
- * every mutation with its cache updates.
+ * Data and actions of the homework-draft board (docs/spec/97-sync-staff.md §2.7): the board query, the generation poll
+ * (every 2 s while a plan is being built) and every mutation with its cache updates — the set, the AI, the deadline, the
+ * issue with its undo of 20 s, the deletion.
  */
 export function useDraftBoard(planId: string) {
   const api = useApi();
@@ -80,9 +93,32 @@ export function useDraftBoard(planId: string) {
   const [notice, setNotice] = useState<DraftNotice | null>(null);
   const [issueFailures, setIssueFailures] = useState<IssueOutcome['failures']>([]);
   const [busy, setBusy] = useState<Record<string, DraftParticipantBusy>>({});
-  const [issuingAll, setIssuingAll] = useState(false);
+  const [draftBusy, setDraftBusy] = useState<DraftBusy | null>(null);
+  const [undo, setUndo] = useState<DraftUndoRemoval | null>(null);
 
-  // One countdown per rate-limit bucket: regenerate (`api:lesson-plan-participant`, 40 / 60 s); set saves (60 / 60 s); issue and delete share `api:homework-plan` (30 / 60 s).
+  // «№ 12 убран» leaves by itself.
+  useEffect(() => {
+    if (!undo) return;
+    const timer = setTimeout(() => setUndo(null), UNDO_REMOVE_MS);
+    return () => clearTimeout(timer);
+  }, [undo]);
+
+  // «ДЗ выдано» stays, only «Отменить» leaves.
+  useEffect(() => {
+    if (!notice?.undoAssignmentIds) return;
+    const timer = setTimeout(() => setNotice((current) => (current === notice ? { tone: current.tone, text: current.text } : current)), UNDO_ISSUE_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  /** The start of any action: what was said before is not about what is on the screen any more. */
+  const begin = useCallback(() => {
+    setNotice(null);
+    setIssueFailures([]);
+    setUndo(null);
+  }, []);
+
+  // One countdown per rate-limit bucket: regenerate (`api:lesson-plan-participant`, 40 / 60 s); set saves (60 / 60 s);
+  // issue, deadline and delete share `api:homework-plan` (30 / 60 s).
   const planWait = useRetryWait();
   const itemsWait = useRetryWait();
   const draftWait = useRetryWait();
@@ -119,7 +155,7 @@ export function useDraftBoard(planId: string) {
   // ───────────────────────────── plan generation poll ─────────────────────────────
 
   const participants = data?.participants;
-  const pendingCount = participants ? participants.filter((participant) => planStateOf(participant, now, planRequestedAtOf(participant.id)).pending).length : 0;
+  const pendingCount = participants ? participants.filter((participant) => planStateOf(participant, now, participant.planRequestedAt).pending).length : 0;
   const polling = pendingCount > 0;
 
   const status = useQuery({
@@ -164,14 +200,18 @@ export function useDraftBoard(planId: string) {
 
   const saveSet = useMutation({
     // `known` — every number this board showed: what another leader has added meanwhile is kept, not wiped.
-    mutationFn: (input: { participantId: string; ids: string[]; known: string[] }) =>
+    mutationFn: (input: { participantId: string; ids: string[]; known: string[]; undo?: DraftUndoRemoval }) =>
       api.planner.saveLessonItems(planId, input.participantId, input.ids, [], input.known),
     onMutate: (input) => {
-      setNotice(null);
+      begin();
       setBusyFor(input.participantId, 'items');
     },
     onSuccess: (items, input) => {
       patchBoard((current) => replaceDraftItems(current, input.participantId, toDraftItems(items)));
+      if (input.undo) setUndo(input.undo);
+      // The numbers name the draft («ДЗ · Логарифмы») and say whether the AI's summary still holds: read again.
+      void refetchBoard();
+      invalidateDraftLists(queryClient);
     },
     onError: (error) => {
       itemsWait.note(error);
@@ -183,40 +223,52 @@ export function useDraftBoard(planId: string) {
   });
   const mutateSet = saveSet.mutate;
 
-  // No undo toast on this board: a removed number is one tap away in "add a problem".
   const removeItem = useCallback(
-    (participant: HomeworkPlanParticipant, item: HomeworkPlanItem) =>
-      mutateSet({ participantId: participant.id, ids: idsWithout(participant.items, item.id), known: shownIds(participant) }),
-    [mutateSet],
+    (participant: HomeworkPlanParticipant, item: HomeworkPlanItem) => {
+      const numberIds = setNumberIds(participant.items);
+      mutateSet({
+        participantId: participant.id,
+        ids: numberIds.filter((id) => id !== item.homeworkNumberId),
+        known: numberIds,
+        undo: { participantId: participant.id, numberIds, label: format(dict.planner.lessonBoard.removedFromSet, { n: item.number }) },
+      });
+    },
+    [mutateSet, dict.planner.lessonBoard.removedFromSet],
   );
 
-  const addNumber = useCallback(
-    (participant: HomeworkPlanParticipant, homeworkNumberId: string) =>
-      mutateSet({ participantId: participant.id, ids: idsWith(participant.items, homeworkNumberId), known: shownIds(participant) }),
+  const undoRemoval = useCallback(() => {
+    if (undo) mutateSet({ participantId: undo.participantId, ids: undo.numberIds, known: undo.numberIds });
+  }, [undo, mutateSet]);
+
+  const addNumbers = useCallback(
+    (participant: HomeworkPlanParticipant, homeworkNumberIds: readonly string[]) => {
+      const numberIds = setNumberIds(participant.items);
+      mutateSet({ participantId: participant.id, ids: withDraftNumbers(numberIds, homeworkNumberIds), known: numberIds });
+    },
     [mutateSet],
   );
 
   // ───────────────────────────── regenerate ─────────────────────────────
 
   const regenerate = useMutation({
-    mutationFn: (participantId: string) => api.planner.regenerateParticipant(planId, participantId),
-    onMutate: (participantId) => {
-      setNotice(null);
+    // No `params` = «Повторить»: the student's stored request runs once more.
+    mutationFn: (input: { participantId: string; params?: ParticipantPlanRequest }) => api.planner.regenerateParticipant(planId, input.participantId, input.params),
+    onMutate: ({ participantId }) => {
+      begin();
       setBusyFor(participantId, 'regenerate');
     },
-    onSuccess: (accepted, participantId) => {
+    onSuccess: (accepted, { participantId }) => {
       // The stale timer restarts from the moment the server accepted the request.
-      notePlanRequested(participantId, accepted.planRequestedAt);
-      patchBoard((current) => markDraftParticipantPending(current, participantId));
-      void queryClient.invalidateQueries({ queryKey: qk('planner', 'listHomeworkPlans') });
+      patchBoard((current) => markDraftParticipantPending(current, participantId, accepted.planRequestedAt));
+      invalidateDraftLists(queryClient);
     },
     onError: (error) => {
       planWait.note(error);
-      // `participantNotFound`, `homeworkAlreadyIssued`, `budgetExhausted`, `plannerUnavailable`, `queueFull`:
-      // the previous set and error stay as they are.
+      // `participantNotFound`, `homeworkAlreadyIssued`, `editInstructionRequired`, `editNeedsItems`, `budgetExhausted`,
+      // `plannerUnavailable`, `queueFull`: the previous set and error stay as they are.
       fail(error, t.regenerateFailed);
     },
-    onSettled: (_result, _error, participantId) => setBusyFor(participantId, null),
+    onSettled: (_result, _error, { participantId }) => setBusyFor(participantId, null),
   });
 
   // ───────────────────────────── issue ─────────────────────────────
@@ -225,23 +277,25 @@ export function useDraftBoard(planId: string) {
     // `null` = «Выдать всем»: an empty list means every participant, the empty sets included.
     mutationFn: (participantId: string | null) => api.planner.issueHomeworkPlan(planId, participantId ? [participantId] : []),
     onMutate: (participantId) => {
-      setNotice(null);
-      setIssueFailures([]);
+      begin();
       if (participantId) setBusyFor(participantId, 'issue');
-      else setIssuingAll(true);
+      else setDraftBusy('issueAll');
     },
     onSuccess: (result) => {
       const outcome = issueOutcomeOf(result);
       if (outcome.notice === 'issuedTo') {
-        setNotice({ tone: 'success', text: format(t.issuedTo, { n: plural(locale, outcome.issuedCount, t.issuedToForms) }) });
+        setNotice({
+          tone: 'success',
+          text: format(t.issuedTo, { n: plural(locale, outcome.issuedCount, t.issuedToForms) }),
+          undoAssignmentIds: outcome.assignmentIds,
+        });
       } else if (outcome.notice === 'alreadyIssued') {
         setNotice({ tone: 'success', text: t.alreadyIssued });
       }
       setIssueFailures(outcome.failures);
       void refetchBoard();
-      void queryClient.invalidateQueries({ queryKey: qk('planner', 'listHomeworkPlans') });
       // The new homework appears on the student's card, the assign board and the teacher's overview.
-      if (outcome.issuedCount > 0) void queryClient.invalidateQueries({ queryKey: qk('teacherStudents') });
+      invalidateDraftLists(queryClient);
     },
     onError: (error) => {
       draftWait.note(error);
@@ -250,19 +304,67 @@ export function useDraftBoard(planId: string) {
     },
     onSettled: (_result, _error, participantId) => {
       if (participantId) setBusyFor(participantId, null);
-      else setIssuingAll(false);
+      else setDraftBusy(null);
     },
+  });
+
+  /**
+   * «Отменить» of «ДЗ выдано»: every homework of that press is cancelled, and the draft is a draft again. One that is gone
+   * already (cancelled on another device) is what was asked for.
+   */
+  const undoIssue = useMutation({
+    mutationFn: async (assignmentIds: readonly string[]) => {
+      for (const assignmentId of assignmentIds) {
+        try {
+          await api.teacherStudents.cancelHomework(assignmentId);
+        } catch (error) {
+          if (!isNotFoundError(error)) throw error;
+        }
+      }
+    },
+    onMutate: () => {
+      begin();
+      setDraftBusy('undoIssue');
+    },
+    onSuccess: () => setNotice({ tone: 'success', text: t.issueUndone }),
+    onError: (error) => setNotice({ tone: 'error', text: errorText(error, t.undoFailed) }),
+    onSettled: () => {
+      setDraftBusy(null);
+      // Also after a failure: some of the homework may be cancelled by then.
+      void refetchBoard();
+      invalidateDraftLists(queryClient);
+    },
+  });
+
+  // ───────────────────────────── deadline ─────────────────────────────
+
+  const deadline = useMutation({
+    mutationFn: (deadlineAt: string) => api.planner.setHomeworkPlanDeadline(planId, deadlineAt),
+    onMutate: () => {
+      begin();
+      setDraftBusy('deadline');
+    },
+    onSuccess: (saved) => {
+      patchBoard((current) => ({ ...current, deadlineAt: saved.deadlineAt }));
+      invalidateDraftLists(queryClient);
+    },
+    onError: (error) => {
+      draftWait.note(error);
+      // `topicAndDeadlineRequired` (the time has passed while the sheet stood open), `draftNotFound`, no network.
+      fail(error, t.deadlineFailed);
+    },
+    onSettled: () => setDraftBusy(null),
   });
 
   // ───────────────────────────── delete ─────────────────────────────
 
   const remove = useMutation({
     mutationFn: () => api.planner.deleteHomeworkPlan(planId),
-    onMutate: () => setNotice(null),
+    onMutate: begin,
     onSuccess: () => {
       // The cached board is left alone: dropping it now would make this still-mounted screen read the
       // deleted draft once more and flash "not found" during the transition.
-      void queryClient.invalidateQueries({ queryKey: qk('planner', 'listHomeworkPlans') });
+      invalidateDraftLists(queryClient);
       // Only from the board itself: a teacher who has left it meanwhile is not moved.
       if (stillHere()) navigation.open({ screen: 'planner.drafts' });
     },
@@ -272,7 +374,7 @@ export function useDraftBoard(planId: string) {
     },
   });
 
-  const anyBusy = issuingAll || Object.keys(busy).length > 0;
+  const anyBusy = draftBusy !== null || Object.keys(busy).length > 0;
 
   return {
     board,
@@ -283,20 +385,26 @@ export function useDraftBoard(planId: string) {
     pendingCount,
     readyCount: participants ? countReady(participants) : 0,
     issuedCount: participants ? countIssued(participants) : 0,
+    /** Everybody has the homework: nothing is changed or issued here any more. */
+    allIssued: participants ? participants.length > 0 && countIssued(participants) === participants.length : false,
     issuableCount: participants ? countIssuable(participants) : 0,
     notice,
     dismissNotice: () => setNotice(null),
     issueFailures,
     dismissIssueFailures: () => setIssueFailures([]),
     busy,
-    issuingAll,
+    draftBusy,
     anyBusy,
     waits: { plan: planWait, items: itemsWait, draft: draftWait },
     removeItem,
-    addNumber,
-    regenerate: (participantId: string) => regenerate.mutate(participantId),
+    undo,
+    undoRemoval,
+    addNumbers,
+    regenerate: (participantId: string, params?: ParticipantPlanRequest) => regenerate.mutate({ participantId, params }),
     issueOne: (participantId: string) => issue.mutate(participantId),
     issueAll: () => issue.mutate(null),
+    undoIssue: (assignmentIds: readonly string[]) => undoIssue.mutate(assignmentIds),
+    deadline,
     remove,
   };
 }

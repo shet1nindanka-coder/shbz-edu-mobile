@@ -429,7 +429,8 @@ export interface MockMeta {
 }
 
 /**
- * A finished availability check of the monitor (one external probe of the site from 20 nodes, RU and abroad).
+ * A finished availability check of the monitor (the site opened from outside: 20 nodes of check-host and
+ * 15 of Globalping, in Russia and abroad).
  * The manual checks of the panel are stored (`MockMonitor.checks`); the periodic ones are synthesised from the
  * clock by `src/mock/rules/server-monitor.ts` and never stored.
  */
@@ -444,7 +445,7 @@ export type MockAvailabilityCheck = {
   abroadTotal: number;
   avgMs: number | null;
   error: string | null;
-  /** Always null in the mock (the app never talks to check-host). */
+  /** Always null in the mock (the app never talks to the two sources). */
   reportUrl: string | null;
   failures: { node: string; country: string; error: string }[];
   /** What each of the two sources saw (98 R30); [] for a check stored before 23.12.2026. */

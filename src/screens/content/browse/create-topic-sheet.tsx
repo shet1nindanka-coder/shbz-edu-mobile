@@ -24,7 +24,7 @@ export type CreateTopicSheetProps = {
 };
 
 /**
- * «Новая тема» (the site's «Создать новую тему»; docs/spec/07-developer-content.md §1.1 item 3, §1.4, §1.5) — DEVELOPER only.
+ * «Новая тема» (docs/spec/07-developer-content.md §1.1 item 3, §1.4, §1.5) — DEVELOPER only.
  * The site's inline block becomes a sheet opened from the list. Two ways, AI import (default) and the
  * manual form; both keep their state while the other is shown and while the sheet is closed, because
  * the state hooks live here and this component stays mounted.
@@ -43,7 +43,7 @@ export function CreateTopicSheet({ visible, onClose, onCreated, onImported }: Cr
       visible={visible}
       onClose={onClose}
       closeLabel={m.common.actions.close}
-      title={m.content.list.createAction}
+      title={dict.topics.list.newTopic}
       dismissible={!busy}
       maxHeightRatio={0.94}
       testID="create-topic-sheet"

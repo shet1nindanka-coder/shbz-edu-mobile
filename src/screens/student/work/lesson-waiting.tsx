@@ -2,7 +2,7 @@ import { View } from 'react-native';
 
 import type { GetLessonResponse, UpcomingLessonDto } from '@/api/types';
 import { useCountdown, useWaitText } from '@/components/retry-wait';
-import { keepTimes } from '@/domain/keep-together';
+import { keepNames, keepTimes, keepTogether } from '@/domain/keep-together';
 import { LESSON_OPEN_BEFORE_MS, lessonOpensAt } from '@/domain/lesson-status';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
@@ -11,7 +11,7 @@ import { useServerNow } from '@/services/clock';
 import { makeStyles } from '@/theme';
 import { Button, Card, Icon, Spinner, Text } from '@/ui';
 
-import { topicsBeyondTitle } from '../study/schedule-model';
+import { joinFacts, topicsBeyondTitle } from '../study/schedule-model';
 import { secondsUntil } from './logic';
 import { leadersLabel, nextLessonLine } from './sync-model';
 
@@ -29,8 +29,8 @@ export type LessonWaitingProps = {
 /**
  * The «Занятие» tab while no lesson is open (93-sync-student §2.9 items 1 – 3, §3.8 S2; the text diet of
  * docs/design/glass-over-paper.md §1a). Waiting: one card — «Следующее занятие — завтра, 16:00» (device
- * zone), the lesson's title, its topics unless the title names them, and in the last hour a countdown to the moment it opens (5 minutes
- * before the start); the leaders are said to a screen reader. No lesson: «Сейчас занятия нет» and one line.
+ * zone), «Математика · ведёт Анна Петрова» (the name without the day above it is one word), its topics unless the name says them,
+ * and in the last hour a countdown to the moment it opens (5 minutes before the start). No lesson: «Сейчас занятия нет» and one line.
  * Both lead to «Расписание». The screen switches to the lesson by itself. A request to join a lesson that is
  * on shows «Ждём ответа учителя» with the site's one sentence instead.
  */
@@ -86,21 +86,23 @@ export function LessonWaiting({ upcoming, pendingJoinRequest, serverOffsetMs }: 
   const opensAt = lessonOpensAt(upcoming.startsAt);
   const opensInSeconds = secondsUntil(opensAt.toISOString(), nowMs);
   const line = nextLessonLine(upcoming.startsAt, nowMs, locale, zone, t);
-  const topicTitles = topicsBeyondTitle(upcoming.title, upcoming.topicTitles);
+  const topicTitles = topicsBeyondTitle(upcoming.nameNearTime, upcoming.topicTitles);
   const topics =
     topicTitles.length > 0
       ? format(topicTitles.length > 1 ? dict.schedule.nextUp.topicsMany : dict.schedule.nextUp.topicOne, { topics: topicTitles.join(', ') })
       : null;
   const leaders = leadersLabel(upcoming.teacherNames, t);
+  // «ведёт» does not stay behind without the name.
+  const leadersHeld = leaders && (upcoming.teacherNames.length === 1 ? keepTogether(leaders) : keepNames(leaders, upcoming.teacherNames));
 
   return (
     <Card style={styles.card} testID="lesson-waiting">
-      <View accessible accessibilityLabel={[line, upcoming.title, leaders, topics].filter(Boolean).join('. ')} style={styles.texts} testID="lesson-upcoming">
+      <View accessible accessibilityLabel={[line, upcoming.nameNearTime, leaders, topics].filter(Boolean).join('. ')} style={styles.texts} testID="lesson-upcoming">
         <Text variant="sectionTitle" accessibilityRole="header" testID="lesson-waiting-text">
           {keepTimes(line)}
         </Text>
         <Text variant="small" color="textMuted" numberOfLines={2} testID="lesson-upcoming-title">
-          {keepTimes(upcoming.title)}
+          {joinFacts([keepTimes(upcoming.nameNearTime), leadersHeld])}
         </Text>
         {topics ? (
           <Text variant="small" color="label" testID="lesson-upcoming-topics">

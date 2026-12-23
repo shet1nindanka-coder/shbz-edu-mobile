@@ -10,7 +10,9 @@ import { TopicConditionsNotice } from '@/components/lesson-number-picker';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { NumberSelectCard } from '@/components/number-select-card';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
-import { formatInZone } from '@/domain/dates';
+import { shortDay } from '@/domain/dates';
+import { isCountedAsSolved } from '@/domain/homework-solved';
+import { keepDashes } from '@/domain/keep-together';
 import { zonedDayKey } from '@/domain/time-zone';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
@@ -30,6 +32,7 @@ import {
   TextField,
 } from '@/ui';
 
+import { keepTail } from '../facts-line';
 import { useNoticeScroll } from '../students/use-notice-scroll';
 import {
   ASSIGN_TITLE_MAX,
@@ -44,6 +47,8 @@ import {
 } from './assign-logic';
 import { CardScreen, type CardChrome } from './card-screen';
 import { invalidateStudentData } from './invalidate';
+import { StudentDrafts } from './student-drafts';
+import { useStudentDrafts } from './use-student-drafts';
 import { useStudentGone } from './use-student-gone';
 
 export type AssignTabProps = { studentId: string; chrome: CardChrome };
@@ -59,7 +64,9 @@ const NO_NUMBERS: readonly AssignNumber[] = [];
  * cards with their statements (two columns on a tablet), and the deadline, the title (a pencil button)
  * and «Выдать · N» — the button carries the count of selected numbers — stay in a bar under the list.
  * The site's three-step instruction, the field captions and «Время московское (МСК)» are not shown: the
- * bar is the instruction (docs/design/glass-over-paper.md §1a).
+ * bar is the instruction (docs/design/glass-over-paper.md §1a). The drafts prepared for the student and not issued stand on
+ * top (98 R19). A number that already counts as done (solved, or with mistakes) cannot be chosen, and its card says why:
+ * a homework with it would be born half done, and the server refuses it (98 O4).
  */
 export function AssignTab({ studentId, chrome }: AssignTabProps) {
   const styles = useStyles();
@@ -79,6 +86,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   });
   useStudentGone(studentId, board.error);
   const boardFailure = loadFailureOf(board);
+  const drafts = useStudentDrafts(studentId);
   useRefetchOnFocus([board]);
 
   const [topicId, setTopicId] = useState<string | null>(null);
@@ -90,7 +98,8 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   // Issue and cancel share one bucket: 120 / 60 s.
   const wait = useRetryWait();
 
-  const data = board.data;
+  // The drafts stand over the numbers: the page waits for their first answer, or it would jump down under the finger.
+  const data = drafts.data === undefined && loadFailureOf(drafts) === null ? undefined : board.data;
   const enabled = data?.deadlinesEnabled ?? false;
   const topics = data?.topics;
   // The first topic is pinned as soon as the board arrives (the site's `useState(topics[0]?.id)`): a refetch
@@ -112,7 +121,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
     // The default (15 s) staleness: statements change on the server, and a restored cache must not keep an
     // outdated one for days. Pull-to-refresh reads them again too.
   });
-  const { refreshing, refresh } = usePullRefresh([board, needsConditions && conditions]);
+  const { refreshing, refresh } = usePullRefresh([board, needsConditions && conditions, drafts]);
   const numbers = topic ? withConditions(topic, conditions.data) : NO_NUMBERS;
   const picked = liveSelection(topics, selected);
   const pickedByTopic = topics ? selectedByTopic(topics, picked) : new Map<string, number>();
@@ -184,6 +193,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
       ) : null}
       {refreshFailure ? <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="assign-refresh-error" /> : null}
       {data && !data.deadlinesEnabled ? <Notice tone="warning" text={t.dbOutdated} testID="assign-db-outdated" /> : null}
+      {data ? <StudentDrafts drafts={drafts} /> : null}
       {topic && topics ? (
         <>
           <Select
@@ -297,26 +307,31 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
         keyExtractor={(number) => number.id}
         // A tablet has the room for two columns of statements.
         numColumns={columns}
-        renderItem={({ item, index }) => (
-          <View style={[styles.item, columns > 1 ? (index % columns === 0 ? styles.itemLeft : styles.itemRight) : null]}>
-            <NumberSelectCard
-              number={item.number}
-              status={item.status}
-              selected={picked.includes(item.id)}
-              conditionLatex={item.conditionLatex}
-              // The number already sits in an active homework (`inHomeworkUntil`, 94 R13): «Уже в ДЗ до 9 дек.»
-              // (day numeric + month short, device zone; 93 §2.9.1).
-              footnote={
-                item.inHomeworkUntil !== null
-                  ? format(t.alreadyAssigned, { date: formatInZone(item.inHomeworkUntil, 'dayMonthShort', locale, zone) ?? '' })
-                  : null
-              }
-              disabled={issue.isPending}
-              onToggle={() => setSelected((current) => toggleSelection(current, item.id))}
-              testID={`assign-number-${item.number}`}
-            />
-          </View>
-        )}
+        renderItem={({ item, index }) => {
+          const counted = isCountedAsSolved(item.status);
+          return (
+            <View style={[styles.item, columns > 1 ? (index % columns === 0 ? styles.itemLeft : styles.itemRight) : null]}>
+              <NumberSelectCard
+                number={item.number}
+                status={item.status}
+                selected={picked.includes(item.id)}
+                conditionLatex={item.conditionLatex}
+                // Why it cannot be chosen; else that it already sits in an active homework (`inHomeworkUntil`, 94 R13):
+                // «Уже в ДЗ до 9 дек.» (day numeric + month short, device zone; 93 §2.9.1).
+                footnote={
+                  counted
+                    ? keepTail(keepDashes(dict.planner.homeworkPlans.board.solvedBlocked), 2)
+                    : item.inHomeworkUntil !== null
+                      ? format(t.alreadyAssigned, { date: shortDay(item.inHomeworkUntil, locale, zone) })
+                      : null
+                }
+                disabled={counted || issue.isPending}
+                onToggle={() => setSelected((current) => toggleSelection(current, item.id))}
+                testID={`assign-number-${item.number}`}
+              />
+            </View>
+          );
+        }}
         extraData={[picked, issue.isPending, columns, locale, zone]}
         ListHeaderComponent={header}
         ListEmptyComponent={body}
@@ -360,7 +375,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
 
 const useStyles = makeStyles((t) => ({
   listContent: { paddingHorizontal: t.space.gutter, paddingBottom: t.space.lg },
-  header: { gap: t.space.md, paddingBottom: t.space.md },
+  header: { gap: t.space.block, paddingBottom: t.space.block },
   links: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md, minHeight: t.sizes.control.xs },
   item: { flex: 1, paddingBottom: t.space.block },
   itemLeft: { paddingRight: t.space.xs },

@@ -1,7 +1,9 @@
 // Pure rules of the student's homework and «Занятие» screens added at the 21.12.2026 sync (93-sync-student
-// §2.4, §2.5, §2.9; 94 R8). No React Native import: unit-tested (tests/student-work-sync.test.ts).
+// §2.4, §2.5, §2.9; 94 R8) and in the evening of 23.12.2026 (97-sync-student-shell §2.4, §2.5). No React Native import:
+// unit-tested (tests/student-work-sync.test.ts).
 import { hasErrorCode, isApiError } from '@/api/errors';
-import type { ActiveLessonDto, GetLessonResponse, StudentHomeworkNumberDto } from '@/api/types';
+import type { ActiveLessonDto, GetLessonResponse, LessonItemDto, StudentHomeworkNumberDto } from '@/api/types';
+import { homeworkLabel, homeworkLabelWithTopics } from '@/domain/auto-title';
 import { formatInZone } from '@/domain/dates';
 import { homeworkDaysLeft, type HomeworkDaysLeft } from '@/domain/homework-deadline';
 import { groupNumbersByTopic } from '@/domain/homework-topics';
@@ -9,6 +11,19 @@ import { dayOffset } from '@/domain/schedule-view';
 import { DEVICE_ZONE, type DisplayZone } from '@/domain/time-zone';
 import { whiteboardPhase } from '@/domain/whiteboard';
 import { format, plural, type Locale } from '@/lib/i18n';
+
+import { joinFacts, topicsBeyondTitle } from '../study/schedule-model';
+
+type HomeworkNaming = Parameters<typeof homeworkLabelWithTopics>[0];
+
+/**
+ * The header of one homework: «ДЗ 2 · Логарифмы, Дроби» alone — its row in the list has the same words — and, under a name of the
+ * teacher's own, the topics it does not say.
+ */
+export function homeworkTitles(assignment: HomeworkNaming, texts: { homeworkN: string; homeworkNTopic: string }): { title: string; subtitle?: string } {
+  if (assignment.title?.trim()) return { title: homeworkLabel(assignment, texts), subtitle: assignment.topicTitle.trim() || undefined };
+  return { title: homeworkLabelWithTopics(assignment, texts) };
+}
 
 /** How often the «Доска» button is re-evaluated while the tab is in front (94 R8). */
 export const BOARD_BUTTON_TICK_MS = 30_000;
@@ -112,6 +127,21 @@ export function nextLessonLine(startsAt: string, nowMs: number, locale: Locale, 
 export function leadersLabel(names: readonly string[], t: Pick<LessonTexts, 'leadOne' | 'leadMany'>): string | null {
   if (names.length === 0) return null;
   return names.length > 1 ? format(t.leadMany, { names: names.join(', ') }) : format(t.leadOne, { name: names[0] });
+}
+
+/** The distinct topics of some numbers of a lesson, in their order. */
+export function lessonTopics(items: readonly Pick<LessonItemDto, 'topicTitle'>[]): string[] {
+  return [...new Set(items.map((item) => item.topicTitle).filter(Boolean))];
+}
+
+/**
+ * The line under «Занятие» while a lesson is on: «Математика · Логарифмы» — which lesson it is, without the day and the time (the
+ * line above the numbers says «Идёт до 11:18»). The topic stands here when all the main numbers are of one and the name does not
+ * say it; several are named at their numbers. The extra part does not count: the student does not see it yet.
+ */
+export function lessonHeaderLine(lesson: { nameNearTime: string; items: readonly Pick<LessonItemDto, 'topicTitle' | 'isExtra'>[] }): string {
+  const topics = lessonTopics(lesson.items.filter((item) => !item.isExtra));
+  return joinFacts([lesson.nameNearTime, topics.length === 1 ? (topicsBeyondTitle(lesson.nameNearTime, topics)[0] ?? null) : null]);
 }
 
 /**

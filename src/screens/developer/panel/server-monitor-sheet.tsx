@@ -1,12 +1,12 @@
 import { Linking, View } from 'react-native';
 
 import type { ServerMetricKey, ServerMonitorView } from '@/api/types';
+import { shortDateTime } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Chip, Text, TextButton } from '@/ui';
 
-import { shortDateTime } from './logic';
 import { slotColor } from './server-availability-strip';
 import {
   availabilityNodesText,
@@ -18,6 +18,7 @@ import {
   metricTiles,
   metricValueText,
   seriesSummary,
+  sourceLines,
   stripCountsText,
   stripSlotRows,
   telegramStateOf,
@@ -46,8 +47,8 @@ export type ServerMonitorSheetProps = {
 
 /**
  * The details behind one element of the «Сервер» block (93-sync-developer §3.5.2): what the site shows in its
- * tiles and hover tips does not fit a phone row, so a tap opens it here — the check's nodes, error and failed
- * nodes; the Telegram deliveries; the calls running now and the video server's answer; a metric's hint with its minimum, maximum and last point; the list of the
+ * tiles and hover tips does not fit a phone row, so a tap opens it here — the check's nodes, what each of the two sources
+ * saw, the failed nodes; the Telegram deliveries; the calls running now and the video server's answer; a metric's hint with its minimum, maximum and last point; the list of the
  * strip's slots; an incident's whole line. Explanations stay inside `<Hint>`.
  */
 export function ServerMonitorSheet({ view, period, sheet, onClose }: ServerMonitorSheetProps) {
@@ -114,7 +115,10 @@ function AvailabilityBody({ view }: { view: ServerMonitorView }) {
   const status = availabilityStatusOf(view.availability);
   const check = view.availability.latest;
   const now = Date.parse(view.now);
-  const report = check?.reportUrl ?? null;
+  const sources = check ? sourceLines(check, t) : [];
+  // Before the second source (23.12.2026) a check had one report and one reason; now they are those of its sources.
+  const oldReport = sources.length === 0 ? (check?.reportUrl ?? null) : null;
+  const oldError = sources.length === 0 ? (check?.error ?? null) : null;
   return (
     <View style={styles.body} testID="server-sheet-availability">
       <StateLine label={t.statuses[status]} tone={availabilityTone(status)} />
@@ -131,18 +135,30 @@ function AvailabilityBody({ view }: { view: ServerMonitorView }) {
       {check ? (
         <>
           {availabilityNodesText(check, t) ? <Line color="textStrong">{availabilityNodesText(check, t) ?? ''}</Line> : null}
-          {check.error ? <Line color="redText">{format(t.availabilityError, { error: check.error })}</Line> : null}
+          {sources.length > 0 ? (
+            <View style={styles.sources} testID="server-sheet-sources">
+              {sources.map(({ key, text, reportUrl }) =>
+                // The mock never has a report (nobody is asked); a real server gives the link of each source.
+                reportUrl ? (
+                  <TextButton key={key} label={text} onPress={() => void Linking.openURL(reportUrl)} testID={`server-sheet-source-${key}`} />
+                ) : (
+                  // Muted when silent too: a source that did not answer says nothing about the site.
+                  <Line key={key}>{text}</Line>
+                ),
+              )}
+            </View>
+          ) : null}
+          {oldError ? <Line color="redText">{format(t.availabilityError, { error: oldError })}</Line> : null}
           {failedNodesText(check, t) ? <Line>{failedNodesText(check, t) ?? ''}</Line> : null}
           <Line>
             {[
-              format(t.availabilityAt, { time: shortDateTime(check.at, now, locale, zone) }),
+              format(t.availabilityAt, { time: shortDateTime(check.at, locale, zone, now) }),
               check.avgMs !== null ? format(t.availabilityAvg, { ms: check.avgMs }) : null,
             ]
               .filter(Boolean)
               .join(' · ')}
           </Line>
-          {/* The mock never has a report (check-host is not called); a real server gives its link. */}
-          {report ? <TextButton label={t.availabilityReport} onPress={() => void Linking.openURL(report)} testID="server-sheet-report" /> : null}
+          {oldReport ? <TextButton label={t.availabilityReport} onPress={() => void Linking.openURL(oldReport)} testID="server-sheet-report" /> : null}
         </>
       ) : null}
     </View>
@@ -162,14 +178,14 @@ function TelegramBody({ view }: { view: ServerMonitorView }) {
       {telegram.lastSuccess ? (
         <Line>
           {format(t.telegramLastOk, {
-            time: shortDateTime(telegram.lastSuccess.at, now, locale, zone),
+            time: shortDateTime(telegram.lastSuccess.at, locale, zone, now),
             route: t.telegramRoutes[telegram.lastSuccess.route],
           })}
         </Line>
       ) : null}
       {telegram.lastFailure ? (
         <Line color={state === 'failing' ? 'redText' : 'textMuted'}>
-          {format(t.telegramLastFail, { time: shortDateTime(telegram.lastFailure.at, now, locale, zone), error: telegram.lastFailure.error })}
+          {format(t.telegramLastFail, { time: shortDateTime(telegram.lastFailure.at, locale, zone, now), error: telegram.lastFailure.error })}
         </Line>
       ) : null}
       {telegram.configured ? (
@@ -291,6 +307,7 @@ function IncidentBody({ view, incidentKey }: { view: ServerMonitorView; incident
 const useStyles = makeStyles((t) => ({
   body: { gap: t.space.sm, alignItems: 'flex-start' },
   head: { gap: t.space.xxs },
+  sources: { alignSelf: 'stretch', alignItems: 'flex-start', gap: t.space.xxs },
   pairs: { alignSelf: 'stretch', gap: t.space.xs },
   pair: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: t.space.md },
   pairValue: { flexShrink: 1, textAlign: 'right' },

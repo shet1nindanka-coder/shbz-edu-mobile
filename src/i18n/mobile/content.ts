@@ -32,7 +32,6 @@ const ru = {
     saved: "Порядок тем сохранён."
   },
   list: {
-    createAction: "Новая тема",
     openA11y: "Открыть тему «{title}»"
   },
   deleteTopic: {
@@ -107,7 +106,6 @@ const en: typeof ru = {
     saved: "Topic order saved."
   },
   list: {
-    createAction: "New topic",
     openA11y: "Open topic “{title}”"
   },
   deleteTopic: {

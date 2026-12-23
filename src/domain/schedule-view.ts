@@ -126,26 +126,6 @@ export function dayOffset(date: Date, now: Date, zone: DisplayZone = DEVICE_ZONE
   return zonedDayNumber(date, zone) - zonedDayNumber(now, zone);
 }
 
-/** Раскладывает события по дням пользователя; дни и события внутри дня — по времени. */
-export function groupByDay<T>(
-  items: readonly T[],
-  getDate: (item: T) => Date,
-  zone: DisplayZone = DEVICE_ZONE
-): { dayKey: string; items: T[] }[] {
-  const groups = new Map<string, T[]>();
-  const sorted = [...items].sort((left, right) => getDate(left).getTime() - getDate(right).getTime());
-
-  for (const item of sorted) {
-    const key = zonedDayKey(getDate(item), zone);
-    const list = groups.get(key) ?? [];
-
-    list.push(item);
-    groups.set(key, list);
-  }
-
-  return [...groups].map(([dayKey, dayItems]) => ({ dayKey, items: dayItems }));
-}
-
 /* ── Следующее занятие ───────────────────────────────────────────────────── */
 
 type TimedLesson = {

@@ -90,6 +90,28 @@ test("SETTINGS_GROUPS: every label, hint and group title exists in both dictiona
   }
 });
 
+test("a group with a master switch is called by the switch; two numbers have a range and no hint (97-sync-developer §2.3)", () => {
+  const ru = getDictionary("ru").planner.devPanel.settings;
+  assert.deepEqual(
+    SETTINGS_GROUPS.map((group) => ru[group.title]),
+    [
+      "ИИ на платформе",
+      "Проверка решений",
+      "Подбор заданий на занятие",
+      "Проверка сдач на занятии",
+      "Подбор домашних заданий",
+      "Видеозвонки на занятиях",
+      "Фото и хранение",
+      "Страница входа",
+    ],
+  );
+  for (const group of SETTINGS_GROUPS) {
+    const first = group.fields[0];
+    if (first?.kind === "bool" || first?.kind === "callsMode") assert.equal(first.label, group.title, group.key);
+  }
+  assert.deepEqual(numberFields.filter((field) => field.hint === undefined).map((field) => field.key), ["aiPerStudentHourlyLimit", "lessonPlanMaxItems"]);
+});
+
 test("ranges are the server's: the mock keeps a bound and clamps one step beyond it", async () => {
   const mock = createTestMock();
   await mock.signIn("dev@example.com");

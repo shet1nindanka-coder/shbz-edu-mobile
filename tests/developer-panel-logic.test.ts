@@ -1,5 +1,5 @@
 // Pure decisions of the developer panel (src/screens/developer/panel/logic.ts; 91-sync-developer C4–C6): the
-// «Сейчас» / «Платформа» blocks, the four real AI budgets, the action list and the broadcast form.
+// «Сейчас» / «Платформа» blocks, the four counters of AI runs and their cost, the action list and the broadcast form.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -13,6 +13,7 @@ import { getDictionary } from "@/i18n/get-dictionary";
 import { createTestMock } from "@/mock/testing";
 import {
   PANEL_ACTION_ROWS,
+  aiCostRow,
   broadcastRequest,
   budgetRows,
   canSubmitBroadcast,
@@ -20,7 +21,6 @@ import {
   loginShownIds,
   pickedStudents,
   retentionQuestionTexts,
-  shortDateTime,
   statSections,
   toggleRecipient,
 } from "@/screens/developer/panel/logic";
@@ -81,12 +81,13 @@ test("budgetRows: the four counters with their own state, in the server's order;
 });
 
 const NOW = Date.parse("2026-11-24T14:00:00.000Z");
+const SHORT = { files: "Файлы", numberForms: getDictionary("ru").topics.widgets.numberForms };
 
 test("statSections: «Сейчас» and «Платформа» in the site's order with its notes", () => {
-  const sections = statSections(stats(), ru, "ru", MOSCOW, NOW);
+  const sections = statSections(stats(), ru, "ru", MOSCOW, NOW, SHORT);
   assert.deepEqual(
     sections.now.map((tile) => tile.key),
-    ["queue", "aiQueue", "liveLessons", "staleChecks", "aiCost"],
+    ["queue", "aiQueue", "liveLessons", "staleChecks"],
   );
   assert.deepEqual(
     sections.platform.map((tile) => tile.key),
@@ -100,14 +101,16 @@ test("statSections: «Сейчас» and «Платформа» in the site's or
   );
   assert.deepEqual(
     [...sections.now, ...sections.platform].filter((tile) => tile.hint).map((tile) => tile.key),
-    ["aiCost", "topics", "files"],
+    ["topics", "files"],
   );
   assert.equal(byKey.queue?.explanation, ru.status.queueHint);
   assert.equal(byKey.staleChecks?.explanation, undefined);
   assert.equal(byKey.staleChecks?.attention, false);
-  assert.equal(byKey.aiCost?.value, "12,50 ₽");
-  assert.equal(byKey.aiCost?.hint?.replace(/\s/gu, " "), "за 30 дней: 1 234 ₽");
-  assert.equal(byKey.topics?.hint, "номеров в банке:\u00a049");
+  // «Занятий идёт» has nothing to add; a gauge keeps its zero.
+  assert.deepEqual([byKey.liveLessons?.value, byKey.liveLessons?.hint, byKey.liveLessons?.explanation], ["0", undefined, undefined]);
+  assert.equal(byKey.topics?.hint, "49 номеров");
+  // A short label keeps the figures of its row on one line; the full name is spoken.
+  assert.deepEqual([byKey.files?.label, byKey.files?.spoken], ["Файлы", ru.status.files]);
   assert.equal(byKey.files?.hint, "12,0 МБ");
   assert.equal(byKey.lastRetention?.value, "ещё не выполнялся");
   assert.deepEqual(
@@ -115,27 +118,24 @@ test("statSections: «Сейчас» and «Платформа» in the site's or
     ["lastRetention"],
   );
 
-  const stale = statSections(stats({ staleChecks: 3 }), ru, "ru", MOSCOW, NOW).now[3];
+  const stale = statSections(stats({ staleChecks: 3 }), ru, "ru", MOSCOW, NOW, SHORT).now[3];
   assert.equal(stale?.explanation, ru.status.staleChecksHint);
   assert.equal(stale?.attention, true);
-  // The last run in the display zone, as a short date: the year only outside the current one.
-  const ran = statSections(stats({ lastRetentionAt: "2026-11-11T08:10:00.000Z" }), ru, "ru", MOSCOW, NOW).platform[4];
+  // The last run in the display zone, as a short date: the year only when it is far (more than 300 days).
+  const ran = statSections(stats({ lastRetentionAt: "2026-11-11T08:10:00.000Z" }), ru, "ru", MOSCOW, NOW, SHORT).platform[4];
   assert.equal(ran?.value, "11 нояб., 11:10");
-  assert.equal(statSections(stats({ lastRetentionAt: "2026-11-11T08:10:00.000Z" }), en, "en", UTC, NOW).platform[4]?.value, "11 Nov, 08:10");
-  assert.equal(statSections(stats({ lastRetentionAt: "2025-11-11T08:10:00.000Z" }), ru, "ru", MOSCOW, NOW).platform[4]?.value, "11 нояб. 2025, 11:10");
+  assert.equal(statSections(stats({ lastRetentionAt: "2026-11-11T08:10:00.000Z" }), en, "en", UTC, NOW, SHORT).platform[4]?.value, "11 Nov, 08:10");
+  assert.equal(statSections(stats({ lastRetentionAt: "2025-11-11T08:10:00.000Z" }), ru, "ru", MOSCOW, NOW, SHORT).platform[4]?.value, "11 нояб. 2025, 11:10");
+  // Two months on the other side of New Year: no year.
+  const january = Date.parse("2027-01-10T14:00:00.000Z");
+  assert.equal(statSections(stats({ lastRetentionAt: "2026-11-11T08:10:00.000Z" }), ru, "ru", MOSCOW, january, SHORT).platform[4]?.value, "11 нояб., 11:10");
 });
 
-test("shortDateTime: no year inside the current year, the time alone for today when asked, in the display zone", () => {
-  const now = Date.parse("2026-11-24T14:00:00.000Z");
-  assert.equal(shortDateTime("2026-11-23T16:33:00.000Z", now, "ru", MOSCOW), "23 нояб., 19:33");
-  assert.equal(shortDateTime("2026-11-23T16:33:00.000Z", now, "en", MOSCOW), "23 Nov, 19:33");
-  assert.equal(shortDateTime("2025-12-31T09:05:00.000Z", now, "ru", MOSCOW), "31 дек. 2025, 12:05");
-  // Today is the zone's day: 21:30 UTC of the 23rd is already the 24th in Moscow, still the 23rd in UTC.
-  assert.equal(shortDateTime("2026-11-23T21:30:00.000Z", now, "ru", MOSCOW, true), "00:30");
-  assert.equal(shortDateTime("2026-11-23T21:30:00.000Z", now, "ru", UTC, true), "23 нояб., 21:30");
-  assert.equal(shortDateTime("2026-11-23T21:30:00.000Z", now, "ru", MOSCOW), "24 нояб., 00:30");
-  assert.equal(shortDateTime("2026-11-23T16:33:00.000Z", now, "ru", MOSCOW, true), "23 нояб., 19:33");
-  assert.equal(shortDateTime("not a date", now, "ru", MOSCOW), "");
+test("aiCostRow: the money of the last row of «Запуски ИИ сегодня», the month under it", () => {
+  const row = aiCostRow(stats(), ru, "ru");
+  assert.equal(row.value, "12,50 ₽");
+  assert.equal(row.hint.replace(/\s/gu, " "), "за 30 дней: 1 234 ₽");
+  assert.equal(aiCostRow(stats({ aiCostDayRub: 0, aiCostMonthRub: 0 }), en, "en").value, "0 ₽");
 });
 
 test("PANEL_ACTION_ROWS: every panel action once, in the site's order; only reset budget and unfreeze confirm", () => {
@@ -287,6 +287,6 @@ test("against the mock: a blank title and an empty selection are refused by the 
     rows.map((row) => row.key),
     ["homeworkChecks", "lessonChecks", "plans", "portraits"],
   );
-  const sections = statSections(panel.stats, ru, "ru", MOSCOW, NOW);
-  assert.equal(sections.now.length + sections.platform.length, 10);
+  const sections = statSections(panel.stats, ru, "ru", MOSCOW, NOW, SHORT);
+  assert.equal(sections.now.length + sections.platform.length, 9);
 });

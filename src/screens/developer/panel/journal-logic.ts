@@ -1,26 +1,21 @@
-// Pure decisions of the developer journal (07 §1.10 as changed by 91-sync-developer C7–C8 and 93-sync-developer
-// C3; the site's `/developer/panel/journal`, a feed after GitHub's audit log and Stripe's events): the list
-// state ⇄ query, the groups and chips of the «что показано» sheet (period, sections — several at once —,
-// outcome; the person, the legacy category and action as chips), the feed by the user's days and the texts of
-// a row and its detail. No React, no RN — covered by tests/developer-panel-journal.test.ts.
+// Pure decisions of the developer journal (07 §1.10 as changed by 91-sync-developer C7–C8, 93-sync-developer
+// C3 and 97-sync-developer §2.4; the site's `/developer/panel/journal`, a feed after GitHub's audit log and Stripe's
+// events): the list state ⇄ query, the groups and chips of the «что показано» sheet (period, sections — several at
+// once —, outcome; the person, the legacy category and action as chips) and the texts of a row, of the feed's end and
+// of an entry's detail. No React, no RN — covered by tests/developer-panel-journal.test.ts.
 import type { AuditCategory, JournalEntry, JournalExportFormat, JournalQuery, Locale, UserRole } from '@/api/types';
 import { journalSubline } from '@/domain/audit-target';
 import { resolveAuditText } from '@/domain/audit-text';
-import { formatInZone } from '@/domain/dates';
 import {
   JOURNAL_DEFAULT_DAYS,
   JOURNAL_MAX,
   JOURNAL_PERIODS,
   JOURNAL_SECTIONS,
   JOURNAL_STEP,
-  groupJournalByDay,
   journalSectionOf,
   parseJournalSections,
   type JournalSection,
 } from '@/domain/journal-query';
-import type { NearDayTexts } from '@/domain/lesson-when';
-import { capitalized } from '@/domain/text';
-import { zonedDayNumber, zonedYear, type DisplayZone } from '@/domain/time-zone';
 import { format, plural, type Dictionary } from '@/lib/i18n';
 
 import { chipsOf, type ToolbarChip, type ToolbarGroup } from '@/components/list-toolbar/logic';
@@ -216,28 +211,12 @@ export function journalChips(state: JournalState, actorName: string | null, t: J
 
 // ───────────────────────────── the feed ─────────────────────────────
 
-export type JournalDaySection = { key: string; label: string; entries: JournalEntry[] };
-
-/** «Сегодня», «Вчера», «четверг, 5 ноября», «5 ноября 2025 г.» — by the user's calendar days. */
-// SYNC-TODO(developer): the feed has no days any more, the day stands at the time (`formatPastMoment`, 98 O8).
-export function journalDayLabel(date: Date, now: number, days: NearDayTexts, locale: Locale, zone: DisplayZone): string {
-  const daysAgo = zonedDayNumber(now, zone) - zonedDayNumber(date, zone);
-  if (daysAgo <= 0) return capitalized(days.today);
-  if (daysAgo === 1) return capitalized(days.yesterday);
-  if (zonedYear(date, zone) !== zonedYear(now, zone)) return formatInZone(date, 'fullDate', locale, zone) ?? '';
-  const weekday = formatInZone(date, 'weekday', locale, zone) ?? '';
-  const day = formatInZone(date, 'dayMonth', locale, zone) ?? '';
-  return locale === 'ru' ? `${weekday}, ${day}` : `${weekday} ${day}`;
-}
-
-/** The entries of the feed grouped by the user's days (they come newest first). */
-export function journalDays(entries: readonly JournalEntry[], now: number, days: NearDayTexts, locale: Locale, zone: DisplayZone): JournalDaySection[] {
-  const dated = entries.map((entry) => ({ entry, createdAt: new Date(entry.createdAt) }));
-  return groupJournalByDay(dated, zone).map((day) => ({
-    key: day.key,
-    label: journalDayLabel(day.date, now, days, locale, zone),
-    entries: day.entries.map((item) => item.entry),
-  }));
+/**
+ * «Показано 50 из 214» under the feed: only while something is not shown. Opened to the end the feed says nothing —
+ * the toolbar has counted it already («За неделю 64»).
+ */
+export function journalCountShown(shown: number, total: number): boolean {
+  return shown > 0 && total > shown;
 }
 
 /** The row's phrase «кто → что»: the name snapshot (or «Система») and the action's label. */
@@ -245,7 +224,7 @@ export function entryActor(entry: Pick<JournalEntry, 'actorName'>, t: JournalDic
   return entry.actorName ?? t.system;
 }
 
-/** The tag of a row and the «Раздел» of its detail: the section's label, else (an unknown action) the category's. */
+/** Where an entry belongs — the first line of its detail, spoken in the row: the section's label, else (an unknown action) the category's. */
 export function entrySectionLabel(entry: Pick<JournalEntry, 'action' | 'category'>, t: JournalDict): string {
   const section = journalSectionOf(entry);
   return section ? t.sections[section] : t.categories[entry.category];
@@ -256,8 +235,8 @@ type SummaryFields = Pick<JournalEntry, 'action' | 'actionLabel' | 'summary' | '
 /**
  * The summary when it says more than the action: null when it only repeats it — the same words as the action's
  * label («Вход в систему» under «Вход в систему»), or the action's own audit template without parameters (en
- * «Signed in» under «Sign in»). Design doc §1 rule 4: no duplicated captions; the field «Действие» of the
- * detail still names the action.
+ * «Signed in» under «Sign in»). Design doc §1 rule 4: no duplicated captions; the title of the detail names
+ * the action.
  */
 export function entrySummary(entry: SummaryFields): string | null {
   const summary = entry.summary?.trim() || null;

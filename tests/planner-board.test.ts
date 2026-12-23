@@ -434,22 +434,29 @@ test("AI pick: offered while the planner is on, no plan is built and the lesson 
 });
 
 test("AI pick modes: none for an empty set; a regular lesson has no replace (no «Пересобрать»)", () => {
-  assert.deepEqual(aiPickModes(false, false), []);
-  assert.deepEqual(aiPickModes(false, true), []);
-  assert.deepEqual(aiPickModes(true, false), ["append", "edit"]);
-  assert.deepEqual(aiPickModes(true, true), ["append", "edit", "replace"]);
+  assert.deepEqual(aiPickModes(false, "solo"), []);
+  assert.deepEqual(aiPickModes(false, "open"), []);
+  assert.deepEqual(aiPickModes(false, "draft"), []);
+  assert.deepEqual(aiPickModes(true, "solo"), ["append", "edit"]);
+  assert.deepEqual(aiPickModes(true, "open"), ["append", "edit", "replace"]);
+  // A homework draft: edit by request is the default, «Подобрать заново» beside it, nothing is appended.
+  assert.deepEqual(aiPickModes(true, "draft"), ["edit", "replace"]);
 });
 
 test("AI pick request: the body the site sends for each mode", () => {
   // An empty set is picked from the comment alone, whatever the mode.
-  assert.deepEqual(aiPickRequest({ mode: "edit", note: "  логарифмы ", addCount: 3 }, false, false), { teacherNote: "логарифмы" });
-  assert.deepEqual(aiPickRequest({ mode: "append", note: "", addCount: 5 }, true, false), { teacherNote: "", addCount: 5 });
-  assert.deepEqual(aiPickRequest({ mode: "edit", note: "убери 283005", addCount: 3 }, true, false), { teacherNote: "убери 283005", edit: true });
+  assert.deepEqual(aiPickRequest({ mode: "edit", note: "  логарифмы ", addCount: 3 }, false, "solo"), { teacherNote: "логарифмы" });
+  assert.deepEqual(aiPickRequest({ mode: "append", note: "", addCount: 5 }, true, "solo"), { teacherNote: "", addCount: 5 });
+  assert.deepEqual(aiPickRequest({ mode: "edit", note: "убери 283005", addCount: 3 }, true, "solo"), { teacherNote: "убери 283005", edit: true });
   // An edit needs the instruction.
-  assert.equal(aiPickRequest({ mode: "edit", note: "   ", addCount: 3 }, true, false), null);
-  assert.deepEqual(aiPickRequest({ mode: "replace", note: "заново", addCount: 3 }, true, true), { teacherNote: "заново" });
+  assert.equal(aiPickRequest({ mode: "edit", note: "   ", addCount: 3 }, true, "solo"), null);
+  assert.deepEqual(aiPickRequest({ mode: "replace", note: "заново", addCount: 3 }, true, "open"), { teacherNote: "заново" });
   // A regular lesson never replaces: the mode falls back to appending.
-  assert.deepEqual(aiPickRequest({ mode: "replace", note: "заново", addCount: 3 }, true, false), { teacherNote: "заново", addCount: 3 });
+  assert.deepEqual(aiPickRequest({ mode: "replace", note: "заново", addCount: 3 }, true, "solo"), { teacherNote: "заново", addCount: 3 });
+  // A draft: the edit or the note alone; the mode it does not have falls back to the edit.
+  assert.deepEqual(aiPickRequest({ mode: "edit", note: "убери 283005", addCount: 3 }, true, "draft"), { teacherNote: "убери 283005", edit: true });
+  assert.deepEqual(aiPickRequest({ mode: "replace", note: "", addCount: 3 }, true, "draft"), { teacherNote: "" });
+  assert.equal(aiPickRequest({ mode: "append", note: "", addCount: 3 }, true, "draft"), null);
   assert.equal(normalizeAddCount(0), 1);
   assert.equal(normalizeAddCount(99), 10);
   assert.equal(normalizeAddCount(Number.NaN), 3);

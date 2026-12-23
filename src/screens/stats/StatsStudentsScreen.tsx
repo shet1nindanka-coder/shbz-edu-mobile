@@ -13,10 +13,9 @@ import { DetailAppBar } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen, Text, TextButton } from '@/ui';
+import { Button, EmptyState, ListCard, ListCardTitle, LoadingState, Notice, Panel, Panels, Screen, Text, TextButton } from '@/ui';
 
-import { journeyRowView, studentsCaption, topicFigures, type StatsTextContext } from './logic';
-import { BlockHead } from './parts/block-head';
+import { journeyRowView, studentsListHead, topicFigures, type StatsTextContext } from './logic';
 import { JourneyBody, JourneyCardLink } from './parts/journey-body';
 import { StudentJourneyRow } from './parts/journey-row';
 import { JourneySheet } from './parts/journey-sheet';
@@ -31,8 +30,10 @@ type Shown = { topic?: string; q: string; show?: number };
 
 /**
  * `stats.students` — «Прогресс учеников» in full (docs/spec/95-sync-developer.md C3, §3.6.2). The whole school is never
- * listed (owner 21.12.2026): a search by name, the students of one topic, or «Требуют внимания». A row opens the student's
- * way through the topics — a sheet on a phone, the panel next to the list on a tablet.
+ * listed (owner 21.12.2026): a search by name, the students of one topic, or «Требуют внимания». Nothing stands over the
+ * list as a heading (98 O1): the topic is the title of the page and «Все темы» stands beside the search, «Требуют внимания» is
+ * the title inside the card, a search says how many it found in one line. A row opens the student's way through the topics — a sheet
+ * on a phone, the panel next to the list on a tablet.
  *
  * `topic` and `q` of the route are what the page starts with; then they live here, so typing never reopens the page.
  */
@@ -114,6 +115,8 @@ export function StatsStudentsScreen({ topic: topicParam, q: qParam, onBack }: St
         wide
         testID="stats-students-search"
       />
+      {/* What is shown belongs to one row: the search, and the way from one topic back to them all. */}
+      {shown.topic ? <TextButton label={t.topicList.reset} onPress={() => setShown({ q: '' })} style={styles.reset} testID="stats-students-reset" /> : null}
     </View>
   );
 
@@ -124,7 +127,8 @@ export function StatsStudentsScreen({ topic: topicParam, q: qParam, onBack }: St
   const rowsLoading = <LoadingState variant="list" count={6} accessibilityLabel={m.common.a11y.loading} testID="stats-students-loading" />;
   // Bare on a phone: a wrapped skeleton would take part in the entrance of the page.
   const skeleton = theme.tablet ? <View style={edge}>{rowsLoading}</View> : rowsLoading;
-  const list = page ? (
+  const head = page ? studentsListHead(page, texts, locale) : null;
+  const list = page && head ? (
     <>
       {failure ? (
         <View style={edge}>
@@ -155,14 +159,18 @@ export function StatsStudentsScreen({ topic: topicParam, q: qParam, onBack }: St
           />
         ) : (
           <>
-            <View style={edge}>
-              <BlockHead title={studentsCaption(page, texts, locale)} testID="stats-students-caption">
-                {page.mode === 'topic' ? (
-                  <TextButton label={t.topicList.reset} onPress={() => setShown({ q: '' })} testID="stats-students-reset" />
-                ) : null}
-              </BlockHead>
-            </View>
-            <ListCard>
+            {head.found ? (
+              <Text variant="small" color="textMuted" style={theme.tablet ? styles.edge : styles.line} testID="stats-students-found">
+                {head.found}
+              </Text>
+            ) : null}
+            <ListCard accessibilityLabel={head.label}>
+              {head.title ? (
+                // The rows of the panel bring the card's padding of their own, and so does the title over them.
+                <ListCardTitle inset={theme.space.card} testID="stats-students-title">
+                  {head.title}
+                </ListCardTitle>
+              ) : null}
               {rows.map((row, index) => (
                 <StudentJourneyRow
                   key={row.id}
@@ -229,11 +237,14 @@ export function StatsStudentsScreen({ topic: topicParam, q: qParam, onBack }: St
 }
 
 const useStyles = makeStyles((t) => ({
-  search: { flexDirection: 'row' },
-  list: { gap: t.space.sm },
+  search: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
+  list: { gap: t.space.block },
   // Rows of the previous selection, while the new one loads.
   stale: { opacity: 0.55 },
   edge: { paddingHorizontal: t.space.card },
+  // The line of information above the card of a search (98 §3.2).
+  line: { paddingHorizontal: t.space.xxs },
+  reset: { minHeight: t.sizes.minTouch, justifyContent: 'center' },
   boxes: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.xs },
   box: { flexGrow: 1, flexBasis: '40%', minWidth: 0, gap: t.space.xxs },
 }));

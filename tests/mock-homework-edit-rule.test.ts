@@ -47,6 +47,10 @@ describe("interpretSetEdit: «добавь две»", () => {
     const { add } = ask("добавь 2 номера из темы «Системы уравнений»", ["112"]);
     assert.deepEqual([add.length, add.every((label) => label.startsWith("4"))], [2, true]);
     assert.deepEqual(ask("добавь две", [], null), { remove: [], add: [] });
+    // In the teacher's own words, as the example of the field says it.
+    const logarithms = ask("убери 121, добавь два номера по логарифмам", ["112", "121"]);
+    assert.deepEqual([logarithms.remove, logarithms.add.length], [["121"], 2]);
+    assert.ok(logarithms.add.every((label) => label.startsWith("0102")));
   });
 });
 

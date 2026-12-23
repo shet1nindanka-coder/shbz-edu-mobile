@@ -115,7 +115,7 @@ describe("domain barrel", () => {
       "mondayOf", "buildWeekBuckets", "countByWeek", "getDayOfWeekIndex",
       "validatePasswordStrength", "passwordProblemText",
       "splitLineIntoItems", "splitMathIntoItems", "mergeSoftWrappedLines", "MATH_LINE_BREAKS_SCRIPT",
-      "formatDate", "formatShortDate", "formatDateTime", "formatFileSize",
+      "formatDayMonth", "shortDateTime", "formatDateTime", "formatFileSize",
       "getFileExtension", "getMimeTypeFromExtension", "isPdfMime", "isImageMime", "isOfficeMime",
       "validateUploadMetadata", "parseTopicImport", "buildImportPlan", "normalizePlanParams",
       "normalizeHomeworkParams", "renderNotificationText", "auditSummaryFor", "mskDayKey", "formatMsk"

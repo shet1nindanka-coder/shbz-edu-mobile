@@ -1,5 +1,5 @@
-// Pure rules of the December sync on the student's study side (93-sync-student §2.7, §2.8, S1): the lists of
-// «Расписание» (open lessons first, the selected day left out, the «Мои занятия» empty line), the open-lesson
+// Pure rules of the December syncs on the student's study side (93-sync-student §2.7, §2.8, S1; 97-sync-student-shell §2.6):
+// the one list of «Расписание» in its seven cases, the open-lesson
 // count of «С чего начать», the bar of a «Мой прогресс» topic and the week card's figures and texts.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
@@ -46,73 +46,70 @@ function lesson(patch: Partial<ScheduleLessonDto> & { id: string }): ScheduleLes
 const SAT = "2026-12-12";
 const SUN = "2026-12-13";
 
-describe("«Расписание»: the lists around the month", () => {
-  it("puts the open lessons above the month when there is no lesson of one's own ahead", () => {
-    const sections = splitStudentSchedule([lesson({ id: "open-sat" }), lesson({ id: "open-sun", startsAt: "2026-12-13T15:00:00.000Z" })]);
-    const layout = studentScheduleLayout(sections, SAT, MSK);
+describe("«Расписание»: the one list of the lessons ahead (97-sync-student-shell §2.6)", () => {
+  const texts = ru.schedule.sections;
+  const own = (patch: Partial<ScheduleLessonDto> & { id: string }) => lesson({ enrolled: true, signup: "enrolled", ...patch });
+  const layoutOf = (lessons: ScheduleLessonDto[], selected: string, options: { nextUpShown?: boolean; zone?: ReturnType<typeof fixedOffsetZone> } = {}) =>
+    studentScheduleLayout(splitStudentSchedule(lessons), selected, options.zone ?? MSK, { nextUpShown: options.nextUpShown ?? true, texts });
+  const ids = (layout: ReturnType<typeof layoutOf>) => layout.list?.map((entry) => entry.id) ?? null;
+
+  it("own ahead, others ahead: one list, own first, both parts titled", () => {
+    const layout = layoutOf([lesson({ id: "open" }), own({ id: "mine", startsAt: "2026-12-13T15:00:00.000Z" })], "2026-12-01");
+    assert.equal(layout.openFirst, false);
+    assert.deepEqual(ids(layout), ["mine", "open"]);
+    assert.deepEqual(layout.parts, { own: "Мои занятия", other: "Можно записаться" });
+  });
+
+  it("only own ahead: one list without a title", () => {
+    const layout = layoutOf([own({ id: "mine" })], "2026-12-01");
+    assert.equal(layout.openFirst, false);
+    assert.deepEqual(ids(layout), ["mine"]);
+    assert.equal(layout.parts.own, null);
+  });
+
+  it("no own ahead: the open ones stand above the month, whole — the chosen day included", () => {
+    const layout = layoutOf([lesson({ id: "open-sat" }), lesson({ id: "open-sun", startsAt: "2026-12-13T15:00:00.000Z" })], SAT);
     assert.equal(layout.openFirst, true);
-    // «Открытые» are not repeated under the month: only «Мои занятия» stay there.
-    assert.deepEqual(
-      layout.below.map((list) => list.id),
-      ["mine"],
-    );
-    assert.equal(layout.below[0]?.empty, "studentMine");
+    assert.deepEqual(ids(layout), ["open-sat", "open-sun"]);
+    assert.equal(layout.parts.other, "Можно записаться");
+    // His own lessons that are over do not count as ahead.
+    assert.equal(layoutOf([own({ id: "past", signup: "locked", status: "FINISHED" }), lesson({ id: "open" })], SAT).openFirst, true);
   });
 
-  it("keeps both lists under the month while an own lesson is ahead", () => {
-    const sections = splitStudentSchedule([lesson({ id: "mine", enrolled: true, signup: "enrolled" }), lesson({ id: "open" })]);
-    const layout = studentScheduleLayout(sections, "2026-12-01", MSK);
-    assert.equal(layout.openFirst, false);
-    assert.deepEqual(
-      layout.below.map((list) => [list.id, list.lessons.map((entry) => entry.id), list.hidden]),
-      [
-        ["mine", ["mine"], 0],
-        ["open", ["open"], 0],
-      ],
-    );
+  it("nothing to sign up for among the others: «Открытые занятия»", () => {
+    const layout = layoutOf([own({ id: "mine" }), lesson({ id: "full", signup: "full" }), lesson({ id: "no", status: "ACTIVE", signup: "declined" })], "2026-12-01");
+    assert.deepEqual(layout.parts, { own: "Мои занятия", other: "Открытые занятия" });
   });
 
-  it("does not put an empty open list on top", () => {
-    const layout = studentScheduleLayout(splitStudentSchedule([]), SAT, MSK);
-    assert.equal(layout.openFirst, false);
-    assert.deepEqual(
-      layout.below.map((list) => [list.id, list.empty]),
-      [
-        ["mine", "studentMine"],
-        ["open", "studentOpen"],
-      ],
-    );
+  it("leaves out the lessons of the chosen day, and the titles do not change with it", () => {
+    const lessons = [own({ id: "mine-sat" }), own({ id: "mine-sun", startsAt: "2026-12-13T15:00:00.000Z" }), lesson({ id: "open-sat" })];
+    const layout = layoutOf(lessons, SAT);
+    assert.deepEqual(ids(layout), ["mine-sun"]);
+    assert.equal(layout.parts.own, "Мои занятия");
+    assert.deepEqual(ids(layoutOf(lessons, SUN)), ["mine-sat", "open-sat"]);
   });
 
-  it("says «впереди своих нет» when the student had lessons of his own, all of them over", () => {
-    const sections = splitStudentSchedule([lesson({ id: "past", enrolled: true, signup: "locked", status: "FINISHED" })]);
-    assert.equal(studentScheduleLayout(sections, SAT, MSK).below[0]?.empty, "studentMineNoneAhead");
+  it("everything ahead is on the chosen day: no list, and nothing says that the page is empty", () => {
+    const layout = layoutOf([own({ id: "mine" }), lesson({ id: "open" })], SAT, { nextUpShown: false });
+    assert.deepEqual([layout.list, layout.empty], [null, false]);
   });
 
-  it("leaves the lessons of the selected day out of the lists under the month", () => {
-    const sections = splitStudentSchedule([
-      lesson({ id: "mine-sat", enrolled: true, signup: "enrolled" }),
-      lesson({ id: "mine-sun", enrolled: true, signup: "enrolled", startsAt: "2026-12-13T15:00:00.000Z" }),
-      lesson({ id: "open-sat" }),
-    ]);
-    const layout = studentScheduleLayout(sections, SAT, MSK);
-    const [mine, open] = layout.below;
-    assert.deepEqual([mine?.lessons.map((entry) => entry.id), mine?.hidden], [["mine-sun"], 1]);
-    // Everything of the list is on the chosen day: the list says so instead of «нет занятий».
-    assert.deepEqual([open?.lessons.length, open?.hidden, open?.empty], [0, 1, "belowAllInDay"]);
-    // Another day chosen: nothing is left out.
-    assert.deepEqual(
-      studentScheduleLayout(sections, SUN, MSK).below.map((list) => list.hidden),
-      [1, 0],
-    );
+  it("nothing ahead is said once: by the card on top, or — without one — by the page", () => {
+    const past = own({ id: "past", signup: "locked", status: "FINISHED" });
+    for (const lessons of [[], [past]]) {
+      const shown = layoutOf(lessons, SAT, { nextUpShown: true });
+      assert.deepEqual([shown.openFirst, shown.list, shown.empty], [false, null, false]);
+      const alone = layoutOf(lessons, SAT, { nextUpShown: false });
+      assert.deepEqual([alone.openFirst, alone.list, alone.empty], [false, null, true]);
+    }
   });
 
-  it("reads the selected day in the device zone", () => {
-    // 23:30 Moscow on Saturday is still Saturday in Moscow, but 15:30 in New York the same Saturday.
-    const late = lesson({ id: "late", enrolled: true, signup: "enrolled", startsAt: "2026-12-12T20:30:00.000Z" });
-    const sections = splitStudentSchedule([late]);
-    assert.equal(studentScheduleLayout(sections, SAT, MSK).below[0]?.hidden, 1);
-    assert.equal(studentScheduleLayout(sections, SUN, fixedOffsetZone(240)).below[0]?.hidden, 1);
+  it("reads the chosen day in the device zone", () => {
+    // 23:30 Moscow on Saturday is Sunday four hours east of UTC.
+    const late = own({ id: "late", startsAt: "2026-12-12T20:30:00.000Z" });
+    assert.equal(ids(layoutOf([late], SAT)), null);
+    assert.equal(ids(layoutOf([late], SUN, { zone: fixedOffsetZone(240) })), null);
+    assert.deepEqual(ids(layoutOf([late], SAT, { zone: fixedOffsetZone(240) })), ["late"]);
   });
 });
 

@@ -7,7 +7,7 @@ import type { StudentCheckResultDto } from '@/api/types';
 import { ActionSheet } from '@/components/action-sheet';
 import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
 import { NumbersOverview } from '@/components/numbers';
-import { homeworkLabel, homeworkLabelTopics } from '@/domain/auto-title';
+import { homeworkLabel } from '@/domain/auto-title';
 import { deadlineCaption } from '@/domain/deadline-caption';
 import { pickFocusNumberId } from '@/domain/number-focus';
 import { serverClockOffset } from '@/domain/server-clock';
@@ -24,16 +24,18 @@ import { HomeworkNumberCard } from './homework-number-card';
 import { HomeworkPhotosBlock } from './homework-photos-block';
 import { HomeworkSentPhotos } from './homework-sent-photos';
 import { UNAVAILABLE_RECHECK_MS, isHomeworkCompleted } from './logic';
-import { deadlineTone, homeworkHint, homeworkUrgency, numbersByTopic, theoryTopics, topicCount } from './sync-model';
+import { deadlineTone, homeworkHint, homeworkTitles, homeworkUrgency, numbersByTopic, theoryTopics, topicCount } from './sync-model';
 import { useHomeworkCheck } from './use-homework-check';
 import { useHomeworkTasksPdf } from './use-homework-tasks-pdf';
 import { useOnReturn, useScreenLive } from './use-screen-live';
 
 export type HomeworkDetailParts = {
-  /** The homework's own name, or «ДЗ 2 · Логарифмы» (91 §2.6). */
+  /** The homework's own name, or «ДЗ 2 · Логарифмы, Дроби» — the words of its row in the list. */
   title: string;
-  /** Its topics when the title does not name them all, else «Домашнее задание». */
+  /** Its topics under an own name (98 §3.7); nothing under a title that names them. */
   subtitle?: string;
+  /** The title names several topics: longer than a header usually holds, and the last topic must not be cut. */
+  longTitle: boolean;
   /**
    * The header's round buttons: «Скачать задания» (tasks only) and «Теория по теме» when a topic has a theory
    * file (93-sync-student §2.5 item 3); null until the homework is loaded.
@@ -155,8 +157,9 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
 
   const assignment = data?.assignment;
   // Until it is read: «Домашнее задание» — the name of its section already stands in the link above.
-  const label = assignment ? homeworkLabel(assignment, dict.common) : m.studentWork.homework.titleLoading;
-  const tasks = useHomeworkTasksPdf(assignmentId, label);
+  const { title, subtitle } = assignment ? homeworkTitles(assignment, dict.common) : { title: m.studentWork.homework.titleLoading, subtitle: undefined };
+  // The file is named by the main topic alone: a list of topics makes a poor file name.
+  const tasks = useHomeworkTasksPdf(assignmentId, assignment ? homeworkLabel(assignment, dict.common) : title);
 
   let body;
   if (data && assignment && !gone) {
@@ -188,25 +191,24 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
         ) : null}
 
         {numbers.length > 0 ? (
-          <Hint>
-            <Text variant="hint" testID="homework-hint">
-              {hint}
-            </Text>
-          </Hint>
-        ) : null}
-
-        {numbers.length > 0 ? (
-          <Card testID="homework-numbers">
+          <Card style={styles.numbers} testID="homework-numbers">
             <NumbersOverview
               numbers={numbers}
               selectedId={selectedId}
               onSelect={setPickedId}
-              aside={deadline.text}
+              // «Все номера решены» says it already: no «выполнено» beside it.
+              aside={completed ? undefined : deadline.text}
               asideTone={deadlineTone(deadline.attention, daysLeft)}
               caption={mistakes > 0 ? format(dict.student.deadlineList.withMistakes, { n: mistakes }) : undefined}
               grid={grid}
               testID="homework-overview"
             />
+            {/* About the deadline or the marks of this card, so inside it: nothing stands above a card (98 §3.2). */}
+            <Hint>
+              <Text variant="hint" testID="homework-hint">
+                {hint}
+              </Text>
+            </Hint>
           </Card>
         ) : null}
 
@@ -252,10 +254,9 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
   const buttonVariant = grid ? 'circle' : 'glass';
 
   return children({
-    title: label,
-    // Only the topics line when it adds something: the site's fallback kicker «Домашние задания» repeated the
-    // back link (phone) and the section title (tablet) — design §1 rule 4.
-    subtitle: assignment ? (homeworkLabelTopics(assignment) ?? undefined) : undefined,
+    title,
+    subtitle,
+    longTitle: subtitle === undefined && assignment !== undefined && topicCount(assignment.numbers) > 1,
     action:
       assignment && !gone ? (
         <View style={styles.actions}>
@@ -297,6 +298,7 @@ export function HomeworkDetail({ assignmentId, grid = false, onScrollToTop, chil
 }
 
 const useStyles = makeStyles((t) => ({
+  numbers: { gap: t.space.sm },
   work: { gap: t.space.md },
   actions: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
 }));

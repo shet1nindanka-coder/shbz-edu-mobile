@@ -8,17 +8,18 @@ import type { Handout } from '@/components/lessons';
 import { RetryWaitLine, useWaitText } from '@/components/retry-wait';
 import { planErrorText } from '@/domain/plan-error';
 import { format, useI18n } from '@/i18n';
+import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
 import { Button, IconButton, Notice, Spinner, Text } from '@/ui';
 
 import { LessonItemRow } from './lesson-item-row';
-import { showsItemResult, splitLessonParts, type LessonItem, type LessonPlanState } from './lessons-logic';
+import { lessonSetInOrder, showsItemResult, type LessonItem, type LessonPlanState } from './lessons-logic';
 import type { LessonBusy } from './use-student-lessons';
 
 export type LessonDetailProps = {
   /** The lesson with the in-flight results applied. */
   lesson: TeacherStudentLesson;
-  /** «12.11.2026, 17:00 · 11А · 60 мин · Запланирован»: part of the accessible name of «Открыть». */
+  /** «пт, 18 декабря, 18:30 · 60 мин · Завершено»: part of the accessible name of «Открыть». */
   meta: string;
   planState: LessonPlanState;
   busy: LessonBusy | undefined;
@@ -44,10 +45,10 @@ export type LessonDetailProps = {
 
 /**
  * What a lesson of the student holds (docs/spec/04-teacher-students.md S6 "lesson card", expanded): the
- * state of the AI selection, the main and the extra part with the "how did it go" marks, and one row of
+ * state of the AI selection, the set as one list with the "how did it go" marks (an extra number says so itself), and one row of
  * actions — «Открыть» (the lesson board), «Выдать ДЗ» (a homework from the results), «+» (a problem by hand) and,
- * at the right edge, «⋯» with what is rare: the PDF handout (owner 22.12.2026). The parts are captioned only when
- * there are two of them. A phone shows it inside the unfolded lesson card, a tablet in the panel next to the list.
+ * at the right edge, «⋯» with what is rare: the PDF handout (owner 22.12.2026). «Как решил на занятии?» is a hint, once
+ * over the list. A phone shows it inside the unfolded lesson card, a tablet in the panel next to the list.
  */
 export function LessonDetail({
   lesson,
@@ -73,7 +74,8 @@ export function LessonDetail({
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.students.lessons;
-  const { main, extra } = splitLessonParts(lesson.items);
+  const items = lessonSetInOrder(lesson.items);
+  const marksShown = items.some((item) => showsItemResult(lesson, item));
   const pending = planState === 'pending';
   const editingPaused = busy !== undefined || itemsBlocked;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -90,21 +92,6 @@ export function LessonDetail({
       testID={`student-lesson-retry-${lesson.id}`}
     />
   );
-
-  const renderItems = (items: readonly LessonItem[]) =>
-    items.map((item, index) => (
-      <LessonItemRow
-        key={item.id}
-        item={item}
-        busy={editingPaused}
-        saving={savingItemIds.includes(item.id)}
-        resultsBlocked={resultsBlocked}
-        divider={index < items.length - 1}
-        showResult={showsItemResult(lesson, item)}
-        onResult={(result) => onResult(item, result)}
-        onRemove={() => onRemove(item)}
-      />
-    ));
 
   return (
     <View style={styles.body}>
@@ -127,25 +114,28 @@ export function LessonDetail({
         <Notice tone="error" text={planErrorText(lesson.planError, dict.planner.planErrors)} action={retry} testID={`student-lesson-plan-error-${lesson.id}`} />
       ) : null}
 
-      {main.length > 0 ? (
+      {items.length > 0 ? (
         <View>
-          {/* One list needs no caption; with an extra part both are named. */}
-          {extra.length > 0 ? (
-            <Text variant="kicker" color="textMuted" accessibilityRole="header">
-              {/* SYNC-TODO(teacher): no part captions, the chip «дополнительный» (98 §3.7). */}
-              {dict.student.lessonView.mainPart}
-            </Text>
+          {marksShown ? (
+            <Hint>
+              <Text variant="small" color="textMuted">
+                {t.howSolved}
+              </Text>
+            </Hint>
           ) : null}
-          {renderItems(main)}
-        </View>
-      ) : null}
-
-      {extra.length > 0 ? (
-        <View>
-          <Text variant="kicker" color="textMuted" accessibilityRole="header">
-            {dict.student.lessonView.extraPart}
-          </Text>
-          {renderItems(extra)}
+          {items.map((item, index) => (
+            <LessonItemRow
+              key={item.id}
+              item={item}
+              busy={editingPaused}
+              saving={savingItemIds.includes(item.id)}
+              resultsBlocked={resultsBlocked}
+              divider={index < items.length - 1}
+              showResult={showsItemResult(lesson, item)}
+              onResult={(result) => onResult(item, result)}
+              onRemove={() => onRemove(item)}
+            />
+          ))}
         </View>
       ) : null}
 

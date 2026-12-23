@@ -56,12 +56,12 @@ export function overviewLessonResult(lesson: StudentOverviewDto['current']['less
 }
 
 /**
- * What else a lesson was about: the topics its title does not name already (an auto-title is «Индивидуальное ·
- * Квадратные функции»: the same words twice read as a mistake).
+ * What else a lesson was about: the topics its name does not say already («Индивидуальное · Квадратные функции»: the
+ * same words twice read as a mistake).
  */
-export function lessonExtraTopics(lesson: Pick<StudentOverviewDto['current']['lessons'][number], 'title' | 'topics'>): string[] {
-  const title = lesson.title ?? '';
-  return lesson.topics.filter((topic) => !title.includes(topic));
+export function lessonExtraTopics(lesson: Pick<StudentOverviewDto['current']['lessons'][number], 'nameNearTime' | 'topics'>): string[] {
+  const name = lesson.nameNearTime ?? '';
+  return lesson.topics.filter((topic) => !name.includes(topic));
 }
 
 /** Heights of the four week bars (3..max px), the current week last — the site's 40 px column. */

@@ -4,13 +4,13 @@ import type { StudentHomeworkNumberDto } from '@/api/types';
 import { MathContent } from '@/components/math';
 import { NumberStatusMark } from '@/components/numbers';
 import { RetryWaitLine } from '@/components/retry-wait';
-import { isCharCounterVisible } from '@/domain/char-counter';
 import { homeworkStatusLabel } from '@/domain/statuses';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { makeStyles, useTheme } from '@/theme';
-import { Card, CharCounter, Icon, Notice, PressableScale, Text, TextArea, TextButton, useInsideSurface } from '@/ui';
+import { Card, Icon, Notice, PressableScale, Text, TextArea, TextButton, useInsideSurface } from '@/ui';
 
+import { NoteFooter } from '../study/note-footer';
 import { useNoteEditor } from '../study/use-note-editor';
 import { conditionInPdf } from './sync-model';
 
@@ -29,7 +29,7 @@ export type HomeworkNumberCardProps = {
 /**
  * One problem of a homework (docs/spec/03-student-homework-lesson.md §1 H2.c): the number with its
  * read-only status mark (a label only for «не решено»), the statement and the student's own note with
- * autosave — a field with one name, no placeholder. A number without a statement whose topic has a tasks
+ * autosave — its name is the placeholder while it is empty and the line under it once it has text. A number without a statement whose topic has a tasks
  * PDF offers «Условие — в PDF заданий темы», which opens it (93-sync-student §2.5 item 6). How the marks are
  * set is the screen's one hint, not the card's (item 4). The reference answer is never
  * sent to a student. The note uses the same editor as the number screen (the site renders both with one
@@ -51,17 +51,6 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, highli
   // No statement but the topic's tasks PDF holds it; with no file there is no phrase at all.
   const tasksFile = conditionInPdf(number) ? number.topicTasksFile : null;
   const conditionInPdfText = format(t.conditionInPdf, { link: t.conditionPdfLink });
-
-  const statusLine =
-    note.status === 'saving'
-      ? t.saving
-      : note.status === 'queued'
-        ? m.student.note.queued
-        : note.status === 'retrying'
-          ? m.student.note.retrying
-          : note.status === 'saved'
-            ? t.saved
-            : null;
 
   return (
     <Card selected={highlighted} style={styles.card} testID={`number-card-${number.number}`}>
@@ -131,28 +120,21 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, highli
       ) : null}
 
       {notesEnabled && !note.disabledByServer ? (
-        <TextArea
-          variant="note"
-          label={t.note}
-          // The save state stands beside the «230 / 240» counter, as on the site: an explicit aside replaces
-          // the field's own counter (94 R14), and «Сохранено» stays until the next keystroke.
-          labelAside={
-            statusLine ? (
-              <View style={styles.noteAside}>
-                {isCharCounterVisible(note.text.length, noteMaxLength) ? <CharCounter length={note.text.length} max={noteMaxLength} /> : null}
-                <Text variant="captionMedium" accessibilityLiveRegion="polite" testID={`number-note-status-${number.number}`}>
-                  {statusLine}
-                </Text>
-              </View>
-            ) : undefined
-          }
-          value={note.text}
-          onChangeText={note.onChangeText}
-          onBlur={note.flush}
-          maxLength={noteMaxLength}
-          accessibilityLabel={format(t.noteAria, { number: number.number })}
-          testID={`number-note-${number.number}`}
-        />
+        <View style={styles.note}>
+          <TextArea
+            variant="note"
+            // The counter stands in the line under the field, with the save state.
+            labelAside={false}
+            placeholder={t.notePlaceholder}
+            value={note.text}
+            onChangeText={note.onChangeText}
+            onBlur={note.flush}
+            maxLength={noteMaxLength}
+            accessibilityLabel={format(t.noteAria, { number: number.number })}
+            testID={`number-note-${number.number}`}
+          />
+          <NoteFooter text={note.text} maxLength={noteMaxLength} status={note.status} testID={`number-note-status-${number.number}`} />
+        </View>
       ) : null}
     </Card>
   );
@@ -165,5 +147,5 @@ const useStyles = makeStyles((t) => ({
   pdf: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs, minHeight: t.sizes.minTouch, alignSelf: 'flex-start' },
   pdfText: { flexShrink: 1 },
   pressed: { opacity: 0.6 },
-  noteAside: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
+  note: { gap: t.space.xxs },
 }));

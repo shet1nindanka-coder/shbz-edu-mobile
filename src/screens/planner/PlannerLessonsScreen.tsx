@@ -6,6 +6,7 @@ import { errorText, qk, useApi } from '@/api';
 import type { LessonListItem } from '@/api/types';
 import { ActionSheet, MoreButton, type SheetAction } from '@/components/action-sheet';
 import { DisclosureRow } from '@/components/disclosure-row';
+import { LessonRow } from '@/components/lesson-row';
 import { HandoutNotice, useHandout } from '@/components/lessons';
 import { useListPage } from '@/components/list-portions';
 import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
@@ -14,7 +15,6 @@ import { LESSON_LIST_STEP, nextLessonShow } from '@/domain/lesson-list';
 import { correctedNow } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
-import { Hint } from '@/providers';
 import { SectionTitleSwitch, ShellAppBar } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
@@ -22,7 +22,6 @@ import { makeStyles, useTheme } from '@/theme';
 import { Button, Dialog, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen, Text } from '@/ui';
 
 import { LessonDetail } from './lessons/lesson-detail';
-import { LessonRow } from './lessons/lesson-row';
 import { groupLessons, hasScheduleAdvanced, lessonListQuery, nextOnlyPast, pastPortion } from './lessons/lessons-list-logic';
 import { invalidateAroundLesson } from './shared/invalidate';
 import { PartFailure } from './shared/part-failure';
@@ -135,7 +134,6 @@ export function PlannerLessonsScreen() {
   const pressRow = theme.tablet ? (lesson: LessonListItem) => setSelectedId(lesson.id) : open;
 
   // One list without captions: the untimed first, then by the start — the row says when (98 O1). Its name is spoken.
-  // SYNC-TODO(planner): the rows of 98 §3.5, the full title in the questions (97-sync-staff §2.2).
   const current = listed.filter((section) => section.key !== 'past').flatMap((section) => section.lessons);
   const isEmpty = data !== undefined && data.lessons.length === 0 && data.upcomingTotal === 0 && data.pastTotal === 0;
 
@@ -147,6 +145,8 @@ export function PlannerLessonsScreen() {
           label={m.planner.lessonsList.compose}
           // The site's full name of the action stays the spoken one.
           accessibilityLabel={dict.planner.lessonComposeCard.title}
+          // Nothing explains a list from above (98 §3.2): what the button offers is said with the button.
+          accessibilityHint={t.hint}
           leftIcon="plus"
           onPress={compose}
           testID="lessons-compose"
@@ -163,26 +163,19 @@ export function PlannerLessonsScreen() {
       {deleteError ? (
         <Notice tone="error" text={deleteError} onDismiss={() => setDeleteError(null)} dismissLabel={m.common.actions.close} testID="lessons-delete-error" />
       ) : null}
-      {/* The site's compose card hint: what «Составить» offers (one line, behind the hints preference). */}
-      {data && !isEmpty ? (
-        <Hint>
-          <Text variant="small" color="textMuted" testID="lessons-hint">
-            {t.hint}
-          </Text>
-        </Hint>
-      ) : null}
       {/* «Delete» stays locked after a dismissed notice: the reason stays with it. */}
       <RetryWaitLine seconds={deleteWait.seconds} testID="lessons-delete-wait" />
       <HandoutNotice handout={handout} testID="lessons-handout-error" />
     </>
   );
 
-  const rowsOf = (list: readonly LessonListItem[]) =>
+  const rowsOf = (list: readonly LessonListItem[], past = false) =>
     list.map((lesson, index) => (
       <LessonRow
         key={lesson.id}
         lesson={lesson}
         now={now}
+        past={past}
         selected={selected?.id === lesson.id}
         divider={index < list.length - 1}
         onPress={pressRow}
@@ -290,7 +283,7 @@ export function PlannerLessonsScreen() {
         {pastToggle ? (
           <View>
             <View style={styles.panelToggle}>{pastToggle}</View>
-            {rowsOf(pastRows)}
+            {rowsOf(pastRows, true)}
             {pastEnd}
           </View>
         ) : null}
@@ -320,7 +313,7 @@ export function PlannerLessonsScreen() {
       {pastToggle ? (
         <View style={styles.section}>
           <View style={styles.toggle}>{pastToggle}</View>
-          {pastRows.length > 0 ? <ListCard testID="lessons-past">{rowsOf(pastRows)}</ListCard> : null}
+          {pastRows.length > 0 ? <ListCard testID="lessons-past">{rowsOf(pastRows, true)}</ListCard> : null}
           {pastEnd}
         </View>
       ) : null}

@@ -9,8 +9,9 @@ import { LIMITS } from '@/api/types/limits';
 import { planItemsRoom } from '@/domain/plan-items-limit';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { BottomSheet, Button, IconButton, LoadingState, Notice, Text } from '@/ui';
+import { BottomSheet, Button, LoadingState, Notice } from '@/ui';
 
+import { PickedSummary } from '../shared/picked-summary';
 import { addPickerTopics } from './board-logic';
 
 export type ManualAddSheetProps = {
@@ -89,19 +90,7 @@ export function ManualAddSheet({ visible, existingIds, mainCount, extraCount, in
       title={t.label}
       footer={
         <View style={styles.footer}>
-          {picked.length > 0 ? (
-            <View style={styles.summary}>
-              <Text variant="small" color="textMuted" tabular style={styles.summaryText} testID="lesson-add-selected">
-                {pickedTopics > 1 ? format(tc.selectedAcrossTopics, { n: picked.length, topics: pickedTopics }) : format(tc.selected, { n: picked.length })}
-              </Text>
-              <IconButton icon="close" accessibilityLabel={tc.clearSelection} onPress={() => setPickedIds([])} testID="lesson-add-clear" />
-            </View>
-          ) : null}
-          {limits.length > 0 ? (
-            <Text variant="small" color="textMuted" accessibilityLiveRegion="polite" testID="lesson-add-limit">
-              {limits.join(' · ')}
-            </Text>
-          ) : null}
+          <PickedSummary count={picked.length} topics={pickedTopics} limits={limits} onClear={() => setPickedIds([])} testID="lesson-add" />
           <View style={styles.buttons}>
             <Button label={t.toMain} disabled={picked.length === 0 || mainBlocked} onPress={() => add(false)} testID="lesson-add-to-main" style={styles.button} />
             <Button label={t.toExtra} variant="outline" disabled={picked.length === 0 || extraBlocked} onPress={() => add(true)} testID="lesson-add-to-extra" style={styles.button} />
@@ -136,8 +125,6 @@ export function ManualAddSheet({ visible, existingIds, mainCount, extraCount, in
 
 const useStyles = makeStyles((t) => ({
   footer: { gap: t.space.xs },
-  summary: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
-  summaryText: { flex: 1 },
   buttons: { flexDirection: 'row', gap: t.space.md },
   button: { flex: 1 },
 }));

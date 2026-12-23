@@ -10,6 +10,7 @@ import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
 import { Button, Card, Icon, Notice, ProgressBar, Spinner, Text, TextButton } from '@/ui';
 
+import { joinFacts } from '../study/schedule-model';
 import { isCheckRunning, lessonItemChip, lessonRemark } from './logic';
 import { PickProblemNotice, type PickProblem } from './use-photo-source';
 
@@ -19,8 +20,10 @@ const VERDICT_ATTENTION: Record<SolutionVerdict, boolean> = { CORRECT: false, IN
 
 export type LessonItemCardProps = {
   item: LessonItemDto;
-  /** 1-based position inside its part. */
+  /** 1-based place among the numbers of the lesson: the extra part goes on after the main one. */
   index: number;
+  /** The number's topic, named under it when the numbers on the screen are of several; null — the header says it. */
+  topicTitle: string | null;
   /** `limits.maxPhotosPerSubmission` (3). */
   maxPhotos: number;
   /** This item's photos are being uploaded. */
@@ -49,14 +52,15 @@ export type LessonItemCardProps = {
 
 /**
  * The card of the current problem of a live lesson (docs/spec/03-student-homework-lesson.md §1 L2 "Lesson
- * item card"; layout: docs/design/glass-over-paper.md §8, §1a): the number with the time left, at most one
- * caption — the outcome in a word or the running check — the statement, the check's remark, and the one
- * main action of the screen: «Сдать фото». The topic and the number in the button are said to a screen
- * reader only. The control is visible only while the item can be submitted.
+ * item card"; layout: docs/design/glass-over-paper.md §8, §1a): the number with the time left; what it is — its topic when the
+ * lesson is of several, «дополнительный» (nothing above the cards says that, 98 §3.7); the outcome in a word or the running
+ * check; the statement, the check's remark, and the one main action of the screen: «Сдать фото». The number in the button is
+ * said to a screen reader only. The control is visible only while the item can be submitted.
  */
 export function LessonItemCard({
   item,
   index,
+  topicTitle,
   maxPhotos,
   uploading,
   uploadPercent,
@@ -84,6 +88,7 @@ export function LessonItemCard({
   const outcome = chip?.kind === 'result' ? t.results[chip.result] : chip?.kind === 'verdict' ? t.verdicts[chip.verdict] : null;
   const attention = chip?.kind === 'result' ? RESULT_ATTENTION[chip.result] : chip?.kind === 'verdict' ? VERDICT_ATTENTION[chip.verdict] : false;
   const remark = lessonRemark(item);
+  const about = joinFacts([topicTitle, item.isExtra ? t.extraChip : null]);
 
   return (
     <Card style={[styles.card, style]} testID={`lesson-item-${item.number}`}>
@@ -92,13 +97,29 @@ export function LessonItemCard({
           variant="sectionTitle"
           tabular
           accessibilityRole="header"
-          accessibilityLabel={`${format(m.studentWork.lesson.itemA11y, { index, number: item.number })}, ${item.topicTitle}`}
+          accessibilityLabel={[format(m.studentWork.lesson.itemA11y, { index, number: item.number }), item.topicTitle, item.isExtra ? t.extraChip : null]
+            .filter(Boolean)
+            .join(', ')}
           style={styles.title}
         >
           {item.number}
         </Text>
         {aside}
       </View>
+
+      {about ? (
+        <Text
+          variant="small"
+          color="textMuted"
+          numberOfLines={2}
+          accessibilityElementsHidden
+          importantForAccessibility="no"
+          style={styles.meta}
+          testID={`lesson-about-${item.number}`}
+        >
+          {about}
+        </Text>
+      ) : null}
 
       {checking ? (
         <View style={[styles.meta, styles.checking]} accessible accessibilityLiveRegion="polite" accessibilityLabel={t.checking}>
@@ -198,7 +219,7 @@ const useStyles = makeStyles((t) => ({
   card: { gap: t.space.md },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md },
   title: { flexShrink: 1, minWidth: 0 },
-  // The one caption sits right under the number.
+  // A caption sits right under the number, the next one right under it.
   meta: { marginTop: -t.space.sm },
   checking: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
   remark: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.sm },

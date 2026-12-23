@@ -2,15 +2,16 @@ import { useRef } from 'react';
 import { View } from 'react-native';
 
 import type { TopicNumber } from '@/api/types';
+import { keepTimes, keepTogether } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
+import { useNumberDrafts } from '@/services/number-drafts';
 import { makeStyles } from '@/theme';
 import { EmptyState, IconButton, ListRow, Select, Text } from '@/ui';
 
-import { hasLatex, numberFillStatus } from '../shared/number-fill-status';
-
-import { clampPage, pageCountOf, pageRange, pageSlice } from './topic-edit';
+import { clampPage, numberRowView, pageCountOf, pageRange, pageSlice, type NumberTextState } from './topic-edit';
 
 export type AnswersSectionProps = {
+  topicId: string;
   numbers: readonly TopicNumber[];
   /** 1-based page of the list; the screen keeps it while other sections are shown. */
   page: number;
@@ -25,16 +26,19 @@ export type AnswersSectionProps = {
 
 /**
  * «Условия и ответы к заданиям» (site: `TopicAnswerManager`, docs/spec/07-developer-content.md §1.3.2 and
- * its phone mapping; text: docs/design/glass-over-paper.md §1a): the topic's numbers ten per page. A row
- * is the number and two dots on the right — the statement, the answer: filled when saved, hollow when
- * not. Words appear only where something is missing («Без ответа»); what the dots mean is spoken. A row
- * opens the single-number editor (`content.number`) instead of editing ten LaTeX cards inline. Rendered
- * inside a card: the rows bring no padding of their own.
+ * its phone mapping, 97-sync-developer §2.7; text: docs/design/glass-over-paper.md §1a): the topic's numbers ten per page.
+ * A row is the number and two dots on the right — the statement, the answer: filled when saved, hollow when not there, yellow
+ * when a typed text is not saved yet. Words appear only where something is missing («Без ответа») or waits («Условие не
+ * сохранено», yellow — the one place besides the urgent deadline, 98 R11); what the dots mean is spoken. A row opens the
+ * single-number editor (`content.number`) instead of editing ten LaTeX cards inline. Rendered inside a card: the rows bring
+ * no padding of their own.
  */
-export function AnswersSection({ numbers, page, highlightedId, onHighlightLayout, onPageChange, onOpenNumber }: AnswersSectionProps) {
+export function AnswersSection({ topicId, numbers, page, highlightedId, onHighlightLayout, onPageChange, onOpenNumber }: AnswersSectionProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const a = dict.topics.answerManager;
+  // What was typed in the editor of a number and waits there: «Сохранить» of the topic does not save it.
+  const drafts = useNumberDrafts(topicId);
   const total = numbers.length;
   const pageCount = pageCountOf(total);
   const current = clampPage(page, pageCount);
@@ -110,29 +114,27 @@ export function AnswersSection({ numbers, page, highlightedId, onHighlightLayout
 
           <View onLayout={highlightedId ? (event) => reportHighlight('list', event.nativeEvent.layout.y) : undefined}>
             {visible.map((entry, index) => {
-              const hasCondition = hasLatex(entry.conditionLatex);
-              const hasAnswer = hasLatex(entry.answerLatex);
-              const fill = numberFillStatus(entry.conditionLatex, entry.answerLatex);
-              // Words only where something is missing.
-              // SYNC-TODO(developer): «Условие не сохранено» of `useNumberDrafts` (98 R11, R31; 97-sync-developer §2.7).
-              const missing = fill === 'full' ? undefined : [hasCondition ? null : a.noCondition, hasAnswer ? null : a.noAnswer].filter(Boolean).join(' · ');
+              const view = numberRowView(entry, drafts.get(entry.id) ?? null, a);
               const row = (
                 <ListRow
                   key={entry.id}
                   inset={0}
                   title={format(dict.topics.widgets.numberLabel, { number: entry.number })}
-                  subtitle={missing}
+                  // Two parts are as long as a narrow phone's row: the line breaks between them, never inside one.
+                  subtitle={keepTimes(view.parts.map(keepTogether).join(' · ')) || undefined}
+                  subtitleLines={2}
+                  subtitleTone={view.warning ? 'warning' : 'muted'}
                   right={
                     <View style={styles.dots}>
-                      <View style={[styles.dot, hasCondition ? styles.dotOn : null]} />
-                      <View style={[styles.dot, hasAnswer ? styles.dotOn : null]} />
+                      <TextDot state={view.condition} />
+                      <TextDot state={view.answer} />
                     </View>
                   }
                   selected={entry.id === highlightedId}
                   divider={index < visible.length - 1}
                   style={entry.id === highlightedId ? styles.highlighted : undefined}
                   onPress={() => onOpenNumber(entry)}
-                  accessibilityLabel={[format(m.content.edit.openNumber, { number: entry.number }), missing].filter(Boolean).join('. ')}
+                  accessibilityLabel={[format(m.content.edit.openNumber, { number: entry.number }), ...view.parts].join('. ')}
                   testID={`answers-number-${entry.number}`}
                 />
               );
@@ -154,6 +156,12 @@ export function AnswersSection({ numbers, page, highlightedId, onHighlightLayout
   );
 }
 
+/** One mark of a number: filled — saved, hollow — nothing there, yellow — typed and not saved. The row says it in words. */
+function TextDot({ state }: { state: NumberTextState }) {
+  const styles = useStyles();
+  return <View style={[styles.dot, state === 'saved' ? styles.saved : state === 'unsaved' ? styles.unsaved : null]} />;
+}
+
 const useStyles = makeStyles((t) => ({
   root: { gap: t.space.md },
   pager: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
@@ -167,7 +175,8 @@ const useStyles = makeStyles((t) => ({
     borderWidth: t.borders.interactive,
     borderColor: t.colors.textMuted,
   },
-  dotOn: { borderColor: t.colors.label, backgroundColor: t.colors.label },
+  saved: { borderColor: t.colors.label, backgroundColor: t.colors.label },
+  unsaved: { borderColor: t.status.YELLOW.solid, backgroundColor: t.status.YELLOW.solid },
   // The rows have no side padding inside the card: the fill of the highlighted one gets its own.
   highlighted: { marginHorizontal: -t.space.sm, paddingHorizontal: t.space.sm, borderRadius: t.radii.md },
 }));

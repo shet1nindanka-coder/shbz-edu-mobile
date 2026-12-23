@@ -95,11 +95,6 @@ export function zonedDayKey(value: DateInput, zone: DisplayZone = DEVICE_ZONE): 
   return `${pad(parts.year, 4)}-${pad(parts.month)}-${pad(parts.day)}`;
 }
 
-/** Year of an instant in the zone. */
-export function zonedYear(value: DateInput, zone: DisplayZone = DEVICE_ZONE): number {
-  return zonedParts(value, zone).year;
-}
-
 function zoneOffsetMs(epochMs: number, zone: DisplayZone) {
   return zone.offsetMinutesAt(epochMs) * MINUTE_MS;
 }

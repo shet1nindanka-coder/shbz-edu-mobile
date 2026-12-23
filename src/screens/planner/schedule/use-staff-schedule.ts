@@ -59,6 +59,8 @@ export type StaffSchedule = {
   dayFailure: { error: unknown } | null;
   nearestKey: string | null;
   upcoming: { lessons: readonly ScheduleLessonDto[]; total: number; hidden: number };
+  /** There have been lessons: «Впереди занятий нет.», not the words of a school that has none yet (97-sync-staff §2.5). */
+  everHeld: boolean;
   /** The next portion of «Ближайшие»; absent when all of them are shown or asked for. */
   showMore?: () => void;
   loadingMore: boolean;
@@ -179,6 +181,7 @@ export function useStaffSchedule(role: StaffRole): StaffSchedule {
     dayFailure: calendarLoading ? failure : null,
     nearestKey: nearestLessonDay(marks.keys(), todayKey, firstUpcoming),
     upcoming,
+    everHeld: platform ? marks.size > 0 : (ownData?.lessons.length ?? 0) > 0,
     showMore: next === null ? undefined : () => setShow(next),
     loadingMore: portion.growing && !calendarLoading,
     moreFailure: calendarLoading ? null : failure,

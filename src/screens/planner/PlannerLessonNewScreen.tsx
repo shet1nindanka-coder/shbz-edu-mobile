@@ -49,7 +49,15 @@ export function PlannerLessonNewScreen({ studentId, kind: kindParam }: PlannerLe
 
   if (kind === 'open') return <OpenLessonForm header={header} />;
   if (!studentId) {
-    return <TargetChooser header={header} onPick={(target) => navigation.replace({ screen: 'planner.lessonNew', studentId: target.studentId })} />;
+    return (
+      <TargetChooser
+        header={header}
+        searchPlaceholder={dict.planner.lessonNew.forStudent}
+        screenTestID="planner-lesson-new-screen"
+        testID="lesson-targets"
+        onPick={(target) => navigation.replace({ screen: 'planner.lessonNew', studentId: target.studentId })}
+      />
+    );
   }
   // A different student is a different form: its fields must not survive the change.
   return <SoloLesson key={studentId} studentId={studentId} header={header} />;

@@ -15,7 +15,8 @@ import type { HomeworkPdf } from './use-homework-pdf';
 
 /**
  * The status figures of a homework (the site's `.shbz-stat-box`): a coloured dot and a number — solved of all,
- * red, unmarked. The words are for screen readers (the site's `sr-only` and tooltips).
+ * red, unmarked; the last two only when there are any (98 §3.4: a zero is not written, but «0/3» is the size of the
+ * homework). The words are for screen readers (the site's `sr-only` and tooltips).
  */
 function HomeworkStats({ stats, testID }: { stats: ReviewSummary['stats']; testID?: string }) {
   const styles = useStyles();
@@ -24,9 +25,9 @@ function HomeworkStats({ stats, testID }: { stats: ReviewSummary['stats']; testI
   const t = dict.students.review;
   const boxes = [
     { key: 'solved', label: t.statusSolved, value: `${stats.solved}/${stats.total}`, color: theme.colors.greenSolid },
-    { key: 'red', label: t.statusRed, value: String(stats.red), color: theme.colors.redSolid },
+    ...(stats.red > 0 ? [{ key: 'red', label: t.statusRed, value: String(stats.red), color: theme.colors.redSolid }] : []),
     // A neutral grey, as the site's muted dot: `cardBorder` is clear in the light palette, so the dot vanished.
-    { key: 'unmarked', label: t.statusUnmarked, value: String(stats.unmarked), color: theme.status.neutral.solid },
+    ...(stats.unmarked > 0 ? [{ key: 'unmarked', label: t.statusUnmarked, value: String(stats.unmarked), color: theme.status.neutral.solid }] : []),
   ];
   return (
     <View

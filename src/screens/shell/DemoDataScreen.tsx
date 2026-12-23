@@ -105,7 +105,7 @@ function parseCheckOutcome(key: string): MockControls['nextCheckOutcome'] {
 
 // The monitor controls (93-sync-developer §3.3.3): the values of `MockControls`, listed here because a screen never
 // imports `src/mock`.
-const AVAILABILITY_OUTCOMES: MockControls['availabilityOutcome'][] = ['up', 'degraded', 'down', 'unknown'];
+const AVAILABILITY_OUTCOMES: MockControls['availabilityOutcome'][] = ['up', 'degraded', 'down', 'unknown', 'oneSilent'];
 const TELEGRAM_OUTCOMES: MockControls['telegramOutcome'][] = ['direct', 'relay', 'fail'];
 const VIDEO_SERVER_OPTIONS: SelectOption<MockControls['videoServer']>[] = [
   { value: 'ok', label: 'Working' },
@@ -671,7 +671,7 @@ export function DemoDataScreen() {
 }
 
 const useStyles = makeStyles((t) => ({
-  sections: { gap: t.space.sectionGap },
+  sections: { gap: t.space.block },
   stack: { gap: t.space.md },
   rowButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm },
   button: { alignSelf: 'flex-start' },

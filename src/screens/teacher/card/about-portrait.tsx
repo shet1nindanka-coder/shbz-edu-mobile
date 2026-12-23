@@ -4,7 +4,7 @@ import { View } from 'react-native';
 
 import { errorText, isNotFoundError, qk, useApi } from '@/api';
 import type { StudentPortraitStatus } from '@/api/types';
-import { formatInZone } from '@/domain/dates';
+import { shortDateTime } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
@@ -114,7 +114,7 @@ export function AboutPortrait({ studentId, portrait, needsRefresh }: AboutPortra
     void send(true);
   };
 
-  const updated = writtenAt && !pending ? formatInZone(writtenAt, 'dateTime', locale, zone) : null;
+  const updated = writtenAt && !pending ? shortDateTime(writtenAt, locale, zone) : null;
 
   return (
     <Card testID="about-portrait">

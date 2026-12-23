@@ -10,6 +10,7 @@ import { useHintsEnabled } from '@/providers';
 import { makeStyles } from '@/theme';
 import { Card, Select, Text, TextArea, TextButton } from '@/ui';
 
+import { keepTail } from '../facts-line';
 import { aiNoteValue, speedOptions } from './about-logic';
 
 export type AboutProfileEditorProps = {
@@ -24,7 +25,7 @@ const FLASH_MS = 2200;
 
 /**
  * «Заметка и скорость» (the site's `StudentAiProfileEditor` on «Об ученике»): hints for the AI selection that
- * any teacher sets. The speed saves on choice, the note when the field loses focus; a short «Сохранено» /
+ * any teacher sets. The card has no title: its fields say themselves what they are, the name is spoken (98 §3.7). The speed saves on choice, the note when the field loses focus; a short «Сохранено» /
  * «Ошибка» answers each save. The note is remembered as saved only after a success — otherwise the next blur
  * would think there is nothing to send while the server does not have the text. A save that did not reach the
  * server leaves its message under the fields, with «Повторить», until a save succeeds: a flash of two seconds would
@@ -92,17 +93,18 @@ export function AboutProfileEditor({ studentId, speed, aiNote }: AboutProfileEdi
   const status = save.isPending ? common.saving : flash === 'saved' ? common.saved : flash === 'error' ? common.error : '';
 
   return (
-    <Card testID="about-profile">
+    <Card accessibilityLabel={about.title} testID="about-profile">
       <View style={styles.body}>
-        {/* The answer of a save stands opposite the title: it comes and goes without moving a field. */}
-        <View style={styles.head}>
-          <Text variant="sectionTitle" accessibilityRole="header" style={styles.title}>
-            {about.title}
-          </Text>
-          <Text variant="captionMedium" color={flash === 'error' ? 'redText' : 'greenText'} accessibilityLiveRegion="polite" testID="about-profile-status">
-            {status}
-          </Text>
-        </View>
+        {/* The answer of a save stands in the corner, opposite the first label: it comes and goes without moving a field. */}
+        <Text
+          variant="captionMedium"
+          color={flash === 'error' ? 'redText' : 'greenText'}
+          accessibilityLiveRegion="polite"
+          style={styles.status}
+          testID="about-profile-status"
+        >
+          {status}
+        </Text>
         <Select
           label={t.speed}
           accessibilityLabel={t.speedAria}
@@ -144,7 +146,7 @@ export function AboutProfileEditor({ studentId, speed, aiNote }: AboutProfileEdi
         ) : null}
         {/* Who reads the note is a consequence, not a hint: it stays with the hints off (98 O10). */}
         <Text variant="small" color="textMuted" testID="about-profile-visibility">
-          {about.visibility}
+          {keepTail(about.visibility, 2)}
         </Text>
       </View>
     </Card>
@@ -153,8 +155,7 @@ export function AboutProfileEditor({ studentId, speed, aiNote }: AboutProfileEdi
 
 const useStyles = makeStyles((t) => ({
   body: { gap: t.space.field },
-  head: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: t.space.md },
-  title: { flexShrink: 1 },
+  status: { position: 'absolute', top: 0, right: 0, pointerEvents: 'none' },
   lost: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   lostText: { flex: 1, minWidth: 0 },
 }));

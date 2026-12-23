@@ -9,7 +9,7 @@ import { useHandout } from '@/components/lessons';
 import { useListPageStyle } from '@/components/list-page';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { useStableGroups } from '@/components/stable-list';
-import { formatInZone } from '@/domain/dates';
+import { keepTimes } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { useCurrentUser } from '@/providers';
@@ -17,14 +17,14 @@ import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { EmptyState, ListRow, LoadingState, Notice, Panel, Panels, Text } from '@/ui';
 
-import { shortWhen } from '../students/short-when';
 import { usePanelRow } from '../students/use-panel-row';
 import { CardScreen, type CardChrome } from './card-screen';
 import { LessonAddSheet } from './lesson-add-sheet';
+import { LessonCaption } from './lesson-caption';
 import { LessonCard } from './lesson-card';
 import { LessonComposeCard } from './lesson-compose-card';
 import { LessonDetail } from './lesson-detail';
-import { buildLessonRows, lessonGroup, type LessonItem, type LessonRow } from './lessons-logic';
+import { buildLessonRows, lessonCardTexts, lessonGroup, type LessonItem, type LessonRow } from './lessons-logic';
 import { useStudentGone } from './use-student-gone';
 import { useStudentLessons } from './use-student-lessons';
 
@@ -43,15 +43,15 @@ const NO_ROWS: readonly LessonRow[] = [];
 const lessonKey = (lesson: TeacherStudentLesson) => lesson.id;
 
 /**
- * `teacher.student.lessons` (docs/spec/04-teacher-students.md S6): the student's lessons, newest first,
+ * `teacher.student.lessons` (docs/spec/04-teacher-students.md S6): the student's lessons in order of time,
  * under the "compose a lesson" invitation — results per problem, set editing, "Retry" of the AI selection,
  * and the ways out to the lesson board, the handout and a homework from the results. What is over is hidden under
  * «Прошедшие занятия (N)» (owner 23.12.2026), closed on every visit; a lesson that ends meanwhile stays where it is.
  * A phone lists the lessons as cards that unfold; a tablet lists them on the left and shows the selected one on the
  * right, and with nothing ahead it opens the past ones by itself: its second panel must not be empty.
  * An empty segment says why, hints on or off: a teacher sees only the lessons he leads.
- * A lesson is its title and when it is («24 ноя, 16:00», «Идёт» while it runs); the duration
- * and the status are spoken, not shown (docs/design/glass-over-paper.md §1a).
+ * A lesson without a title of its own is named by its day and time, and one caption stands under the name
+ * (`lessonCardTexts`, 98 §3.5); the rest is spoken. Menus and questions call it by its full title.
  */
 export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer }: LessonsTabProps) {
   const styles = useStyles();
@@ -89,24 +89,11 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
 
   const toggle = (id: string) => setExpandedIds((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
 
-  // A lesson with no time says so instead of a date (93 §2.13.2, the site's `planner.common.noTimeShort`).
-  const noTime = dict.planner.common.noTimeShort;
-
-  /** The one caption of a lesson: when it is — or that it is running now, or that it has no time yet. */
-  const whenOf = (lesson: TeacherStudentLesson) =>
-    lesson.status === 'ACTIVE' ? t.status.ACTIVE : lesson.startsAt ? shortWhen(lesson.startsAt, controller.now, locale, zone) : noTime;
-
-  /** For screen readers: when (device zone), the duration and the status. */
-  const metaOf = (lesson: TeacherStudentLesson) =>
-    [lesson.startsAt ? formatInZone(lesson.startsAt, 'dateTime', locale, zone) : noTime, format(t.minutes, { n: lesson.durationMinutes }), lesson.status === 'PLANNED' ? null : t.status[lesson.status]]
-      .filter(Boolean)
-      .join(' · ');
+  const textsOf = (row: Extract<LessonRow, { kind: 'lesson' }>) => lessonCardTexts(row.lesson, row.folded, controller.now, locale, dict, zone);
 
   /** What every view of a lesson needs besides the lesson itself. */
   const detailProps = (lesson: TeacherStudentLesson) => ({
     lesson,
-    when: whenOf(lesson),
-    meta: metaOf(lesson),
     planState: controller.planStateOf(lesson),
     busy: controller.busy[lesson.id],
     savingItemIds: controller.savingItemIds,
@@ -181,7 +168,7 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
           ) : (
             // Keyed by the lesson: a recycled cell must not carry another card's open menu.
             <View key={row.lesson.id} style={styles.item}>
-              <LessonCard {...detailProps(row.lesson)} expanded={expandedIds.includes(row.lesson.id)} onToggle={() => toggle(row.lesson.id)} />
+              <LessonCard {...detailProps(row.lesson)} texts={textsOf(row)} expanded={expandedIds.includes(row.lesson.id)} onToggle={() => toggle(row.lesson.id)} />
             </View>
           )
         }
@@ -210,8 +197,10 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
       />
     );
   } else {
-    const shown = rows.flatMap((row) => (row.kind === 'lesson' ? [row.lesson] : []));
-    const selected = shown.find((lesson) => lesson.id === pickedId) ?? shown[0] ?? null;
+    const shown = rows.flatMap((row) => (row.kind === 'lesson' ? [row] : []));
+    const selectedRow = shown.find((row) => row.lesson.id === pickedId) ?? shown[0] ?? null;
+    const selected = selectedRow?.lesson ?? null;
+    const selectedTexts = selectedRow ? textsOf(selectedRow) : null;
     content = (
       <>
         {intro}
@@ -222,7 +211,14 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
           </>
         ) : lessons ? (
           <Panels testID="student-lessons-panels">
-            <Panel weight={2} padded={false} header={<View style={styles.panelCompose}>{compose}</View>} contentStyle={styles.listPanel} testID="student-lessons-list">
+            <Panel
+              weight={2}
+              padded={false}
+              header={<View style={styles.panelCompose}>{compose}</View>}
+              accessibilityLabel={t.title}
+              contentStyle={styles.listPanel}
+              testID="student-lessons-list"
+            >
               {rows.map((row, index) => {
                 if (row.kind === 'pastToggle') {
                   return (
@@ -232,13 +228,14 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
                   );
                 }
                 const { lesson } = row;
+                const texts = textsOf(row);
                 return (
                   <ListRow
                     key={row.key}
-                    title={lesson.title}
+                    title={keepTimes(texts.title)}
                     titleLines={3}
-                    subtitle={whenOf(lesson)}
-                    accessibilityLabel={`${lesson.title}. ${metaOf(lesson)}`}
+                    subtitleNode={<LessonCaption texts={texts} />}
+                    accessibilityLabel={`${lesson.title}. ${texts.spoken}`}
                     selected={lesson.id === selected?.id}
                     // A lesson above the fold has no line under it: the fold is not a row of the list.
                     {...panelRow(lesson.id === selected?.id, rows[index + 1]?.kind === 'lesson')}
@@ -249,17 +246,15 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
               })}
             </Panel>
             <Panel weight={3} testID="student-lessons-detail">
-              {selected ? (
+              {selected && selectedTexts ? (
                 <View style={styles.detail} testID={`student-lesson-${selected.id}`}>
                   <View style={styles.detailHead}>
                     <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={2}>
-                      {selected.title}
+                      {keepTimes(selectedTexts.title)}
                     </Text>
-                    <Text variant="small" color="textMuted" tabular accessibilityLabel={metaOf(selected)}>
-                      {whenOf(selected)}
-                    </Text>
+                    <LessonCaption texts={selectedTexts} spoken={selectedTexts.spoken} />
                   </View>
-                  <LessonDetail {...detailProps(selected)} />
+                  <LessonDetail {...detailProps(selected)} meta={selectedTexts.spoken} />
                 </View>
               ) : null}
             </Panel>

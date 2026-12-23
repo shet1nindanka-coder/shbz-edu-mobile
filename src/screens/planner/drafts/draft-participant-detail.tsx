@@ -2,170 +2,155 @@ import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
 import type { HomeworkPlanItem, HomeworkPlanParticipant } from '@/api/types';
-import { MathContent } from '@/components/math';
 import { TileGrid, statusLabel } from '@/components/numbers';
+import { planErrorValue } from '@/domain/plan-error';
 import { format, useI18n } from '@/i18n';
-import { makeStyles, useTheme } from '@/theme';
-import { Button, Card, EmptyState, IconButton, NumberTile, Text, accessibilityLabelOf } from '@/ui';
+import { makeStyles } from '@/theme';
+import { EmptyState, Notice, NumberTile, Text, TextButton } from '@/ui';
 
 import { CollapsedText } from '../shared/collapsed-text';
 import type { PlanState } from '../shared/plan-state';
 import { PlanStatusBlock } from '../shared/plan-status-block';
+import { SetActions } from '../shared/set-actions';
 import { isIssued } from './drafts-logic';
 import type { DraftParticipantBusy } from './use-draft-board';
-import type { CaptionText } from './use-draft-caption';
 
 export type DraftParticipantDetailProps = {
   participant: HomeworkPlanParticipant;
-  /** The number whose card is shown (picked in the grid, else the first of the set). */
+  /** The number whose card is shown (`shownDraftItem`). */
   current: HomeworkPlanItem | null;
   planState: PlanState;
-  /** The student's state: its `detail` is the line under the title («Выдано», the time of the set). */
-  caption: CaptionText;
   aiAvailable: boolean;
   busy: DraftParticipantBusy | undefined;
-  /** «Выдать всем» is running: every set waits for it. */
-  issuingAll: boolean;
-  /** "Regenerate" / "Retry" is cooling down (`429 rateLimited` of the plan bucket). */
+  /** The whole draft is busy (issuing, undoing, saving the deadline): every set waits for it. */
+  draftBusy: boolean;
+  /** «Повторить» and the AI are cooling down (`429 rateLimited` of the plan bucket). */
   planBlocked: boolean;
   /** Set saves are cooling down. */
   itemsBlocked: boolean;
+  deadlinePassed: boolean;
+  /** «№ 12 убран из набора» of this student, while it can still be put back. */
+  undoText: string | null;
   /** Banners of the board repeated here: a sheet covers the board, and its answers must stay visible. */
   top?: ReactNode;
+  /** The card of the picked number; absent on a tablet with one student, where it has the panel of its own. */
+  card?: ReactNode;
   onSelect: (item: HomeworkPlanItem) => void;
-  onRegenerate: () => void;
+  onRetry: () => void;
   onAdd: () => void;
-  onRemove: (item: HomeworkPlanItem) => void;
+  onAi: () => void;
+  onUndo: () => void;
 };
 
 /**
- * One student of a homework draft (docs/spec/05-teacher-lessons-plans.md §1.7 "Participant card"; layout:
- * mockup `T-hwplan`, «Что подобрано»): a state line («Выдано» / the minutes of the set), the AI-plan state,
- * the AI's summary folded to a line, the set as number tiles coloured by the student's current status of
- * each number, and ONE card — of the picked number: the number with the one word why it was selected and
- * the "remove" icon, the AI comment folded to a line, the statement. A set the homework was issued from is
- * frozen: nothing is removed or added. The buttons (rebuild, assign) are the footer.
+ * One student of a homework draft (98 R17, 97-sync-staff §2.7), made of the parts of the lesson board: the state of the AI
+ * pick, its summary folded to a line, the set as number tiles in the order the student will see them, coloured by his
+ * own marks, the ONE card of the picked number, and under it «Изменить с ИИ» and «Добавить номер». A set the homework
+ * was issued from is only read.
  */
 export function DraftParticipantDetail({
   participant,
   current,
   planState,
-  caption,
   aiAvailable,
   busy,
-  issuingAll,
+  draftBusy,
   planBlocked,
   itemsBlocked,
+  deadlinePassed,
+  undoText,
   top,
+  card,
   onSelect,
-  onRegenerate,
+  onRetry,
   onAdd,
-  onRemove,
+  onAi,
+  onUndo,
 }: DraftParticipantDetailProps) {
   const styles = useStyles();
-  const theme = useTheme();
   const { dict, m } = useI18n();
-  const t = dict.planner.homeworkPlans.board;
-  const common = dict.planner.common;
-  const reasons: Record<string, string> = dict.planner.reasons;
+  const boardTexts = dict.planner.lessonBoard;
   const issued = isIssued(participant);
-  const working = busy !== undefined || issuingAll;
+  const working = busy !== undefined || draftBusy;
   const empty = participant.items.length === 0;
+  // An issued participant is frozen: its old plan error is not shown any more. That the deadline has passed the board has
+  // just said above, with the way to a new one.
+  const planError = issued || (deadlinePassed && participant.planError === planErrorValue('homeworkParams')) ? null : participant.planError;
 
   return (
     <View style={styles.body} testID={`draft-participant-${participant.id}`}>
       {top}
 
-      {caption.detail ? (
-        <Text variant="small" color="textMuted" tabular>
-          {caption.detail}
-        </Text>
-      ) : null}
-
       <PlanStatusBlock
         state={planState}
-        // An issued participant is frozen: its old plan error is not shown any more.
-        planError={issued ? null : participant.planError}
-        selectingLabel={t.aiSelecting}
+        planError={planError}
+        selectingLabel={dict.planner.homeworkPlans.board.aiSelecting}
         aiAvailable={aiAvailable}
         retrying={busy === 'regenerate'}
         retryDisabled={working || planBlocked}
-        onRetry={onRegenerate}
+        onRetry={onRetry}
         testID={`draft-plan-${participant.id}`}
       />
 
-      {participant.planSummary ? <CollapsedText text={participant.planSummary} testID={`draft-plan-summary-${participant.id}`} /> : null}
+      {participant.planSummary ? (
+        <View style={styles.summary}>
+          <CollapsedText text={participant.planSummary} testID={`draft-plan-summary-${participant.id}`} />
+          {participant.editedAfterPlan ? (
+            // The summary describes the set the AI built; the teacher has changed it since.
+            <Text variant="small" color="textMuted" testID={`draft-plan-edited-${participant.id}`}>
+              {boardTexts.editedManually}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+
+      {undoText ? (
+        <Notice tone="success" text={undoText} action={<TextButton label={dict.planner.common.undo} onPress={onUndo} testID="draft-undo-remove" />} testID="draft-removed" />
+      ) : null}
 
       {!empty ? (
         <TileGrid>
           {participant.items.map((item) => (
             <NumberTile
-              key={item.id}
+              key={item.homeworkNumberId}
               label={item.number}
-              // A solved number («решено», «с ошибками») cannot be assigned again: it will fail at issue time.
               status={item.studentStatus}
               current={item.id === current?.id}
               onPress={() => onSelect(item)}
               accessibilityLabel={format(m.common.numbers.tileA11y, { number: item.number, status: statusLabel(item.studentStatus, m.common.statuses) })}
-              testID={`draft-item-${item.id}`}
+              testID={`draft-tile-${item.homeworkNumberId}`}
             />
           ))}
         </TileGrid>
-      ) : !planState.pending ? (
-        <EmptyState variant="plain" title={m.planner.lessonBoard.noTasks} testID={`draft-participant-empty-${participant.id}`} />
+      ) : !planState.pending && !planState.stale && planError === null ? (
+        // Why there is nothing is said by the notice above when the pick has failed.
+        <EmptyState variant="plain" title={dict.planner.common.noTasksYet} testID={`draft-participant-empty-${participant.id}`} />
       ) : null}
 
-      {current ? (
-        <View style={styles.item}>
-          <View style={styles.head}>
-            {/* The number and why it was selected; the student's status of it is the colour of its tile. */}
-            <View
-              accessible
-              accessibilityLabel={accessibilityLabelOf([
-                format(common.numberSign, { n: current.number }),
-                reasons[current.reason] ?? dict.planner.reasons.NEW,
-                current.studentStatus ? statusLabel(current.studentStatus, m.common.statuses) : null,
-              ])}
-              style={styles.titles}
-            >
-              <Text variant="bodyBold" tabular numberOfLines={1}>
-                {format(common.numberSign, { n: current.number })}
-              </Text>
-              <Text variant="small" color="textMuted" numberOfLines={1}>
-                {reasons[current.reason] ?? dict.planner.reasons.NEW}
-              </Text>
-            </View>
-            {!issued ? (
-              <IconButton
-                icon="trash"
-                variant="ghost"
-                // Quiet, as on the student card and the lesson board: red belongs to the statuses.
-                tint={theme.colors.textMuted}
-                accessibilityLabel={format(common.removeNumber, { n: current.number })}
-                disabled={working || itemsBlocked}
-                onPress={() => onRemove(current)}
-                testID={`draft-item-remove-${current.id}`}
-              />
-            ) : null}
-          </View>
-          {current.conditionLatex ? (
-            <Card>
-              <MathContent value={current.conditionLatex} variant="bare" />
-            </Card>
-          ) : null}
-        </View>
-      ) : null}
+      {card}
 
       {!issued ? (
-        <Button
-          label={dict.planner.lessonManualAdd.label}
-          variant="outline"
-          leftIcon="plus"
-          disabled={working || itemsBlocked}
-          loading={busy === 'items'}
-          onPress={onAdd}
-          testID={`draft-participant-add-${participant.id}`}
-          style={styles.link}
+        <SetActions
+          ai={
+            // While the AI selects both buttons stay in their places and wait.
+            aiAvailable
+              ? {
+                  label: empty ? boardTexts.aiPick.open : boardTexts.aiPick.reopen,
+                  prominent: empty,
+                  // After the deadline a pick has no days to fill: the board asks for a new one first.
+                  disabled: working || planBlocked || planState.pending || deadlinePassed,
+                  loading: busy === 'regenerate',
+                  onPress: onAi,
+                  testID: `draft-participant-ai-${participant.id}`,
+                }
+              : undefined
+          }
+          add={{
+            disabled: working || itemsBlocked || planState.pending,
+            loading: busy === 'items',
+            onPress: onAdd,
+            testID: `draft-participant-add-${participant.id}`,
+          }}
         />
       ) : null}
     </View>
@@ -174,8 +159,5 @@ export function DraftParticipantDetail({
 
 const useStyles = makeStyles((t) => ({
   body: { gap: t.space.md },
-  item: { gap: t.space.md },
-  head: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs, minHeight: t.sizes.control.md },
-  titles: { flex: 1, minWidth: 0 },
-  link: { alignSelf: 'flex-start' },
+  summary: { gap: t.space.xxs },
 }));

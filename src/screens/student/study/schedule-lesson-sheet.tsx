@@ -165,7 +165,8 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
           onClosed?.();
         }}
         closeLabel={m.common.actions.close}
-        title={lesson?.title}
+        // «Когда» is the line under it: an auto-title leaves out its own day and time there.
+        title={lesson?.nameNearTime}
         dismissible={!pendingHere}
         footer={footer}
         testID="schedule-lesson-sheet"
@@ -179,6 +180,8 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
         confirmLabel={t.cancel}
         cancelLabel={t.cancelConfirmKeep}
         pending={confirmPending}
+        // The place is given up, nothing is deleted: he may sign up again.
+        tone="neutral"
         onConfirm={async () => {
           if (confirm && (await action.run(confirm.id, 'cancel'))) setConfirmVisible(false);
         }}

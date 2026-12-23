@@ -29,6 +29,7 @@ import type {
   ProgressHistoryEntry,
   ProgressHistoryReference,
   ProgressStatusEvent,
+  StudentHomeworkDraft,
   StudentOverviewDto,
   StudentPortraitStatus,
   StudentPulseRow,
@@ -1261,10 +1262,20 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       return { assignmentId: result.assignmentId, deadlineAt: result.deadlineAt, homeworkNumberIds: result.homeworkNumberIds };
     },
 
-    async getStudentHomeworkDrafts() {
-      // SYNC-TODO(teacher): the unissued drafts of the student, ≤ LIMITS.homeworkDraftsAtStudent, newest first (98 §4.1).
-      auth.requireStaff();
-      throw errors.notImplemented("teacherStudents.getStudentHomeworkDrafts");
+    // Homework prepared for this student and not issued to him (the site's `getStudentHomeworkDrafts`): a draft of several
+    // students leaves the list of the one who already has his homework, and comes back when that homework is cancelled (98 R20).
+    async getStudentHomeworkDrafts(studentId) {
+      const user = auth.requireStaff();
+      const student = guard.student(user, studentId);
+      return q
+        .lessonsOfStudent(student.id, "HOMEWORK")
+        .filter((draft) => user.role === "DEVELOPER" || q.isLessonLedBy(draft, user.id))
+        .flatMap((draft): StudentHomeworkDraft[] => {
+          const own = q.participantOf(draft.id, student.id);
+          if (!own || own.issuedAssignmentId !== null) return [];
+          return [{ id: draft.id, title: draft.title, deadlineAt: draft.deadlineAt, numbersCount: q.items(own.id).length, selecting: q.isPlanPending(own) }];
+        })
+        .slice(0, LIMITS.homeworkDraftsAtStudent);
     },
 
     async cancelHomework(assignmentId) {

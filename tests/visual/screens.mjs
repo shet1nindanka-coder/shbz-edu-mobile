@@ -45,6 +45,15 @@ export const ACCOUNTS = [
     ],
   },
   {
+    // A running lesson of two topics with an automatic title; own lessons in the picked day.
+    login: 'sofia@example.com',
+    password: PASSWORDS.student,
+    screens: [
+      ['live-lesson-topics', '/student/lesson'],
+      ['live-lesson-schedule', '/student/deadlines'],
+    ],
+  },
+  {
     login: 'teacher@example.com',
     password: PASSWORDS.teacher,
     screens: [
@@ -63,6 +72,8 @@ export const ACCOUNTS = [
       ['teacher-lesson-new', '/teacher/lessons/new'],
       ['teacher-lesson-new-solo', '/teacher/lessons/new?studentId=usr_ilya'],
       ['teacher-lesson-new-open', '/teacher/lessons/new?kind=open'],
+      // A link to a finished homework: unfolded inside «Выполненные ДЗ», scrolled to and flashed.
+      ['teacher-review-link', '/teacher/students/usr_ilya/review?assignmentId=hw_ilya_done', { still: false }],
     ],
   },
   {
@@ -75,7 +86,9 @@ export const ACCOUNTS = [
       ['lesson-unscheduled', '/teacher/lessons/les_unscheduled'],
       ['lesson-held', '/teacher/lessons/les_held_anna'],
       ['drafts', '/teacher/homework-plans'],
+      ['draft-new-chooser', '/teacher/homework-plans/new'],
       ['draft-new', '/teacher/homework-plans/new?studentId=usr_ilya'],
+      ['draft-new-lesson', '/teacher/homework-plans/new?lessonId=les_g4'],
       ['draft', '/teacher/homework-plans/hp_ready'],
       ['draft-solo', '/teacher/homework-plans/hp_solo'],
       ['draft-past', '/teacher/homework-plans/hp_past'],

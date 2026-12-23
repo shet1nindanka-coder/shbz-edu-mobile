@@ -1,6 +1,6 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshControl, View } from 'react-native';
+import { RefreshControl, View, type ScrollViewInstance } from 'react-native';
 
 import { errorText } from '@/api';
 import type { TeacherHomeworkAssignment, TeacherHomeworkCheck } from '@/api/types';
@@ -13,8 +13,9 @@ import { useRetryWait } from '@/components/retry-wait';
 import { useStableGroups } from '@/components/stable-list';
 import { getFileExtension, getMimeTypeFromExtension } from '@/domain/files';
 import { homeworkAssignmentLabel } from '@/domain/homework-label';
+import { keepTimes } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
-import { useAppNavigation } from '@/navigation';
+import { useAppNavigation, useScreenFocused } from '@/navigation';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
@@ -33,12 +34,14 @@ import { buildReviewRows, hasDiagnostics, reviewAssignmentGroup, reviewOrder, re
 import { ReviewNumbersSheet } from './review-numbers-sheet';
 import { galleryPhotos } from './review-photo-gallery';
 import { reviewSummary } from './review-summary';
+import { StudentDrafts } from './student-drafts';
 import { useReview } from './use-review';
+import { useStudentDrafts } from './use-student-drafts';
 import { useStudentGone } from './use-student-gone';
 
 export type ReviewTabProps = {
   studentId: string;
-  /** Scroll the list to this homework (a "open homework" reference of the status history). */
+  /** Open the card of this homework: a link of the bell, of the status history, «Открыть ДЗ» after an issue. */
   assignmentId?: string;
   chrome: CardChrome;
   /** The visit of the card (`useCardVisit`): a new one forgets the groups the homework were first seen in. */
@@ -72,7 +75,11 @@ type NumbersTarget = { assignmentId: string; numberId: string | null; viaAll: bo
  * marks, every solution photo, the check history; the head carries the deadline with the countdown, the
  * status boxes and «Изменить с ИИ» · «⋯» (the PDFs, cancel) — editing and cancelling are the issuer's; every
  * number, with its verdict, diagnostics and statement, opens in one sheet. Completed homework is folded
- * under one disclosure. "Hide diagnostics for the lesson" is an eye button of the header, next to "⋯".
+ * under one disclosure. "Hide diagnostics for the lesson" is an eye button of the header, next to "⋯". On top stand the
+ * homework drafts prepared for the student and not issued (98 R19).
+ *
+ * A link to a homework (`assignmentId`) reads the list again, unfolds the card — inside «Выполненные ДЗ» too — scrolls to it
+ * and flashes it. Then the param is dropped, so the same link works a second time on the open page (98 R24).
  */
 export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer }: ReviewTabProps) {
   const styles = useStyles();
@@ -83,13 +90,21 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   const t = dict.students.review;
   const tablet = theme.tablet;
   const panelRow = usePanelRow();
+  const rowHeight = theme.sizes.row;
 
   const review = useReview(studentId);
-  const { homeworks, data, assignments } = review;
+  const { homeworks, assignments } = review;
+  const drafts = useStudentDrafts(studentId);
+  // The drafts stand over the list: it waits for their first answer, or it would jump down under the finger.
+  const data = drafts.data === undefined && loadFailureOf(drafts) === null ? undefined : review.data;
   useStudentGone(studentId, homeworks.error);
   const homeworksFailure = loadFailureOf(homeworks);
   const now = useNowTick(60_000);
+  const focused = useScreenFocused();
   const listRef = useRef<FlashListRef<ReviewRow>>(null);
+  // The list panel of a tablet and where its rows stand: a link brings the row it is about into view.
+  const panelRef = useRef<ScrollViewInstance>(null);
+  const rowTops = useRef(new Map<string, number>());
 
   // Local view state, reset when the screen is opened again (04 §4.3).
   const [lessonMode, setLessonMode] = useState(false);
@@ -109,6 +124,8 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   const [focus, setFocus] = useState<{ id: string; seq: number } | null>(assignmentId ? { id: assignmentId, seq: 0 } : null);
   const [focusedParam, setFocusedParam] = useState(assignmentId);
   const [flashId, setFlashId] = useState<string | null>(null);
+  /** The homework of the link whose flash is over: the link has done its work. */
+  const [followedId, setFollowedId] = useState<string | null>(null);
   const handledFocus = useRef(-1);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
 
@@ -121,6 +138,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   // The same screen instance was given another target.
   if (assignmentId !== focusedParam) {
     setFocusedParam(assignmentId);
+    setFollowedId(null);
     if (assignmentId) focusAssignment(assignmentId);
   }
 
@@ -133,7 +151,11 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   const orderKey = JSON.stringify(reviewOrder(groups));
   const order = useMemo(() => JSON.parse(orderKey) as ReviewOrder, [orderKey]);
   const completedOpen = completedToggled ?? (focus !== null && order.done.includes(focus.id));
-  const rows = useMemo(() => (assignments ? buildReviewRows(assignments, order, completedOpen) : NO_ROWS), [assignments, order, completedOpen]);
+  const ready = data !== undefined;
+  const rows = useMemo(
+    () => (ready && assignments ? buildReviewRows(assignments, order, completedOpen) : NO_ROWS),
+    [ready, assignments, order, completedOpen],
+  );
 
   useEffect(() => {
     const pending = timers.current;
@@ -150,13 +172,30 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
     timers.current.push(
       setTimeout(() => {
         void listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0 });
+        panelRef.current?.scrollTo({ y: Math.max(0, (rowTops.current.get(id) ?? 0) - rowHeight), animated: true });
         setFlashId(id);
       }, SCROLL_DELAY_MS),
-      setTimeout(() => setFlashId((current) => (current === id ? null : current)), SCROLL_DELAY_MS + HIGHLIGHT_FLASH_MS),
+      setTimeout(() => {
+        setFlashId((current) => (current === id ? null : current));
+        setFollowedId(id);
+      }, SCROLL_DELAY_MS + HIGHLIGHT_FLASH_MS),
     );
-  }, [focus, rows]);
+  }, [focus, rows, rowHeight]);
 
-  const { refreshing, refresh } = usePullRefresh([homeworks]);
+  // The followed link leaves the address: asked for again, it is a new one. Only from the front — the params of the page
+  // that lies over this one (a photo opened meanwhile) are not ours; then it goes on the return.
+  useEffect(() => {
+    if (focused && assignmentId !== undefined && followedId === assignmentId) navigation.setParams({ assignmentId: undefined });
+  }, [focused, assignmentId, followedId, navigation]);
+
+  // A link is followed to something that has just happened (photos were sent): the list is read again. The first read of
+  // the page is not started twice.
+  const refetch = homeworks.refetch;
+  useEffect(() => {
+    if (assignmentId !== undefined) void refetch({ cancelRefetch: false });
+  }, [assignmentId, refetch]);
+
+  const { refreshing, refresh } = usePullRefresh([homeworks, drafts]);
 
   const announce = (next: ListNotice) => setNotice(next);
   useNoticeScroll(listRef, notice);
@@ -211,6 +250,9 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
     />
   ) : null;
 
+  const top = data ? <StudentDrafts drafts={drafts} panel={tablet && rows.length > 0} /> : null;
+  const hasDrafts = data !== undefined && drafts.data?.length !== 0;
+
   const placeholder = data ? (
     data.assignmentsEnabled ? (
       <EmptyState title={t.emptyTitle} testID="review-empty" />
@@ -259,6 +301,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
         <ReviewAssignmentCard
           {...reviewProps(assignment)}
           expanded={expandedIds.includes(assignment.id)}
+          folded={row.folded}
           highlighted={flashId === assignment.id}
           onToggle={() => toggle(assignment.id)}
         />
@@ -278,8 +321,15 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
         // Everything a card shows besides its homework: expansion, lesson mode, the clock, the request states
         // and the number whose sheet is open.
         extraData={[expandedIds, lessonMode, now, flashId, review.savingIds, review.numberErrors, review.wait.seconds, numbersFor, data?.aiEditAvailable]}
-        // No banner — no header: an empty one would still add its padding above the first card.
-        ListHeaderComponent={hasNotices ? <View style={styles.header}>{notices}</View> : null}
+        // Nothing to say — no header: an empty one would still add its padding above the first card.
+        ListHeaderComponent={
+          hasNotices || hasDrafts ? (
+            <View style={styles.header}>
+              {notices}
+              {top}
+            </View>
+          ) : null
+        }
         ListEmptyComponent={placeholder}
         contentContainerStyle={listStyle}
         showsVerticalScrollIndicator={false}
@@ -300,50 +350,58 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
     const first = rows.find((row) => row.kind === 'assignment');
     const selected =
       rows.find((row) => row.kind === 'assignment' && row.assignment.id === pickedId) ?? first ?? null;
-    const selectedAssignment = selected && selected.kind === 'assignment' ? selected.assignment : null;
+    const selectedRow = selected && selected.kind === 'assignment' ? selected : null;
+    const selectedAssignment = selectedRow?.assignment ?? null;
     content = (
       <>
         {notices}
         {rows.length === 0 ? (
-          placeholder
+          <>
+            {top}
+            {placeholder}
+          </>
         ) : (
           <Panels testID="review-panels">
-            <Panel weight={2} padded={false} contentStyle={styles.listPanel} testID="review-list">
-              {rows.map((row) => {
-                if (row.kind === 'completedToggle') {
+            <View style={styles.listColumn}>
+              {top}
+              <Panel padded={false} scrollRef={panelRef} accessibilityLabel={t.title} contentStyle={styles.listPanel} testID="review-list">
+                {rows.map((row) => {
+                  if (row.kind === 'completedToggle') {
+                    return (
+                      <View key={row.key} style={styles.panelToggle}>
+                        {completedToggle(row)}
+                      </View>
+                    );
+                  }
+                  const summary = reviewSummary(row.assignment, now, locale, dict, m, zone);
                   return (
-                    <View key={row.key} style={styles.panelToggle}>
-                      {completedToggle(row)}
+                    <View key={row.key} onLayout={(event) => rowTops.current.set(row.assignment.id, event.nativeEvent.layout.y)}>
+                      <ListRow
+                        title={summary.title}
+                        // The topic ends the title and tells one homework from another: in the narrow list of an upright iPad it
+                        // takes a third line rather than lose its last word.
+                        titleLines={3}
+                        // The countdown at its end is the attention fact: it wraps instead of being cut, and as a whole —
+                        // no lonely «дня» in the narrow list of an upright iPad.
+                        subtitle={keepTimes(unbrokenFacts(summary.caption))}
+                        subtitleLines={2}
+                        subtitleTone={summary.attention ? 'attention' : 'muted'}
+                        right={<HomeworkFact waiting={summary.waiting} done={summary.done} />}
+                        selected={row.assignment.id === selectedAssignment?.id}
+                        {...panelRow(row.assignment.id === selectedAssignment?.id, true)}
+                        onPress={() => setPickedId(row.assignment.id)}
+                        accessibilityLabel={[summary.title, summary.caption, summary.waitingLabel, summary.done].filter(Boolean).join('. ')}
+                        testID={`review-assignment-toggle-${row.assignment.id}`}
+                      />
                     </View>
                   );
-                }
-                const summary = reviewSummary(row.assignment, now, locale, dict, m, zone);
-                return (
-                  <ListRow
-                    key={row.key}
-                    title={summary.title}
-                    // The topic ends the title and tells one homework from another: in the narrow list of an upright iPad it
-                    // takes a third line rather than lose its last word.
-                    titleLines={3}
-                    // The countdown at its end is the attention fact: it wraps instead of being cut, and as a whole —
-                    // no lonely «дня» in the narrow list of an upright iPad.
-                    subtitle={unbrokenFacts(summary.caption)}
-                    subtitleLines={2}
-                    subtitleTone={summary.attention ? 'attention' : 'muted'}
-                    right={<HomeworkFact waiting={summary.waiting} done={summary.done} />}
-                    selected={row.assignment.id === selectedAssignment?.id}
-                    {...panelRow(row.assignment.id === selectedAssignment?.id, true)}
-                    onPress={() => setPickedId(row.assignment.id)}
-                    accessibilityLabel={[summary.title, summary.caption, summary.waitingLabel, summary.done].filter(Boolean).join('. ')}
-                    testID={`review-assignment-toggle-${row.assignment.id}`}
-                  />
-                );
-              })}
-            </Panel>
+                })}
+              </Panel>
+            </View>
             <Panel weight={3} testID="review-detail">
-              {selectedAssignment ? (
+              {selectedRow && selectedAssignment ? (
                 // Another homework must not carry this one's kept rows and open disclosures.
-                <ReviewAssignmentPanel key={selectedAssignment.id} {...reviewProps(selectedAssignment)} />
+                <ReviewAssignmentPanel key={selectedAssignment.id} {...reviewProps(selectedAssignment)} folded={selectedRow.folded} />
               ) : null}
             </Panel>
           </Panels>
@@ -406,9 +464,11 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
 }
 
 const useStyles = makeStyles((t) => ({
-  header: { gap: t.space.md, paddingBottom: t.space.md },
+  header: { gap: t.space.block, paddingBottom: t.space.block },
   item: { paddingBottom: t.space.block },
   completed: { paddingHorizontal: t.space.xxs, paddingBottom: t.space.sm },
+  // A tablet: the drafts are a card of their own height over the list, which takes the rest of the column.
+  listColumn: { flex: 2, minWidth: 0, minHeight: 0, gap: t.space.block },
   // Rows bring their own height and hairlines; the panel adds the card's top and bottom room.
   listPanel: { gap: 0, paddingVertical: t.space.sm },
   panelToggle: { paddingHorizontal: t.space.card },

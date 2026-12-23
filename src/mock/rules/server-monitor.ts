@@ -1,7 +1,7 @@
 /**
- * The server monitor of the developer panel, simulated (93-sync-developer §3.3.3, 94 R24; site
- * `lib/server-monitor-data.ts`). [MOBILE] The app never talks to a server's sampler, check-host or Telegram: the
- * «Сервер» block of the panel's «Статус» tab is fed by this rule. Owned by the developer area.
+ * The server monitor of the developer panel, simulated (93-sync-developer §3.3.3, 94 R24, 97-sync-developer §3.4; site
+ * `lib/server-monitor-data.ts`). [MOBILE] The app never talks to a server's sampler, check-host, Globalping or Telegram:
+ * the «Сервер» block of the panel's «Статус» tab is fed by this rule. Owned by the developer area.
  *
  * No timers. Everything is a pure function of the mock clock plus the few stored facts of `store.monitor` (the
  * scripted incidents, the manual checks, the Telegram test results), so a read at any moment — and after an app
@@ -14,14 +14,24 @@
  * - **scripted incidents**: a 40-minute hole in the samples (`gapAt`; the process starts again after it), a
  *   process restart (`restartAt`), an unreachable window of 20 minutes and a degraded window of 30 minutes in the
  *   availability checks;
- * - **availability checks** every 10 minutes (UP 20 of 20 outside the scripted windows); a manual check of the
- *   panel replaces the periodic check of its 10-minute slot;
+ * - **availability checks** every 10 minutes, each judged by two sources (owner 23.12.2026: never one again): 20 nodes of
+ *   check-host and 15 of Globalping (UP 35 of 35 outside the scripted windows); a manual check of the panel replaces the
+ *   periodic check of its 10-minute slot;
  * - **the video server** of the lesson calls: the control `videoServer` and the calls the mock runs now (96 R9).
  * The view is assembled with the site's `buildPeriod` / `cpuPercent` / `memoryPercent` (server code, ported
  * here) over the domain's `bucketSeries` / `bucketAvailability` / `buildServerIncidents`.
  */
 import type { AvailabilityStatus, ServerHealthValues, ServerMetricKey, ServerMonitorPeriodDto, ServerMonitorView, VideoServerStatus } from "@/api/types";
-import { classifyAvailability, summarizeOutcomes, type NodeOutcome } from "@/domain/availability-check";
+import type { NodeOutcome } from "@/domain/availability-check";
+import {
+  GLOBALPING_REQUESTED,
+  combineSources,
+  failedSource,
+  sourceResult,
+  toStoredSources,
+  type AvailabilitySourceName,
+  type SourceResult,
+} from "@/domain/availability-sources";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "@/domain/moscow-time";
 import {
   HEALTH_SAMPLE_INTERVAL_MS,
@@ -51,8 +61,8 @@ export const MONITOR_DEGRADED_MS = 30 * MINUTE_MS;
 export const MONITOR_FREEZE_MS = 2600;
 /** Incidents shown at most (the site's `slice(0, 30)`). */
 export const MONITOR_INCIDENTS_MAX = 30;
-/** The verdict of a check with too few answering nodes: the reason written into the journal row (site data, Russian). */
-export const AVAILABILITY_NO_ANSWER = "check-host не ответил";
+/** The reason written into the journal row when a check without a verdict names none (site data, Russian). */
+export const AVAILABILITY_NO_ANSWER = "источники не ответили";
 
 const WEEK_MS = 7 * DAY_MS;
 /** Moscow is UTC+3 all year: the evening bump of the load is 18:00–20:00 there. */
@@ -174,53 +184,104 @@ function samplesBetween(from: number, now: number, script: Script): TimedHealthS
 
 // ───────────────────────────── availability checks ─────────────────────────────
 
-/** The 20 nodes of a check: 10 in Russia, 10 abroad (the site takes every Russian node and up to 15 others). */
-const RU_NODES = Array.from({ length: 10 }, (_, index) => `ru${index + 1}`);
-const ABROAD_NODES = ["de1", "de2", "fi1", "fr1", "nl1", "nl2", "pl1", "se1", "us1", "us2"];
+type MockNode = { node: string; country: string };
+
+/** check-host: 5 Russian nodes and 15 abroad, its real proportion (the site takes every Russian node and up to 15 others). */
+const CHECK_HOST_NODES: readonly MockNode[] = [
+  ...["ru1", "ru2", "ru3", "ru4", "ru5"],
+  ...["de1", "de4", "nl1", "fi1", "fr2", "gb1", "pl2", "se1", "cz1", "tr1", "rs1", "us1", "us3", "in1", "jp1"],
+].map((node) => ({ node, country: node.slice(0, 2) }));
+
+/** Globalping, `GLOBALPING_REQUESTED`: 5 home and mobile providers of Russia, 3 Russian data centres, 7 countries. */
+const GLOBALPING_NODES: readonly MockNode[] = [
+  { node: "Kostroma, Rostelecom", country: "ru" },
+  { node: "Moscow, MTS", country: "ru" },
+  { node: "Kazan, Tattelecom", country: "ru" },
+  { node: "Yekaterinburg, ER-Telecom", country: "ru" },
+  { node: "Novosibirsk, MegaFon", country: "ru" },
+  { node: "Moscow, Selectel", country: "ru" },
+  { node: "Saint Petersburg, Timeweb", country: "ru" },
+  { node: "Moscow, Yandex.Cloud", country: "ru" },
+  { node: "Frankfurt, Hetzner Online", country: "de" },
+  { node: "Amsterdam, DigitalOcean", country: "nl" },
+  { node: "Helsinki, Hetzner Online", country: "fi" },
+  { node: "London, Linode", country: "gb" },
+  { node: "Warsaw, OVH", country: "pl" },
+  { node: "Istanbul, Turk Telekom", country: "tr" },
+  { node: "Ashburn, Amazon", country: "us" },
+];
+const GLOBALPING_HOME_NODES = 5;
+
+const nodesOf: Record<AvailabilitySourceName, readonly MockNode[]> = { "check-host": CHECK_HOST_NODES, globalping: GLOBALPING_NODES };
+
+/** Whether node `index` of a source does not open the site: the table of 97-sync-developer §3.4. */
+function nodeFails(source: AvailabilitySourceName, index: number, outcome: AvailabilityOutcome): boolean {
+  // Home providers of Russia do not open the site, its data centres do: check-host has none of the former and sees nothing.
+  if (outcome === "degraded") return source === "globalping" && index < GLOBALPING_HOME_NODES;
+  // One Russian node and one abroad of check-host get through, and one country of Globalping.
+  if (outcome === "down") return source === "check-host" ? index !== 4 && index !== 7 : index !== 10;
+  return false;
+}
+
+/** Why a node failed. In Russia the request times out; abroad it reaches a proxy that answers with an error. */
+function nodeError(source: AvailabilitySourceName, { node, country }: MockNode): string {
+  // The browser of a student refuses an expired certificate although the answer is 200.
+  if (node === "Moscow, Yandex.Cloud") return "сертификат: certificate has expired";
+  if (country !== "ru") return "HTTP 502";
+  return source === "check-host" ? "Connection timed out" : "connect ETIMEDOUT";
+}
+
+/** What the nodes of one source answered; the response times, 180–420 ms, come from the seed. */
+function nodeOutcomes(source: AvailabilitySourceName, outcome: AvailabilityOutcome, seed: number): NodeOutcome[] {
+  const salt = source === "check-host" ? 11 : 12;
+  return nodesOf[source].map((node, index) => {
+    const timeMs = Math.round(180 + 240 * noise(seed + index, salt));
+    if (!nodeFails(source, index, outcome)) return { ...node, ok: true, timeMs, error: null };
+    const error = nodeError(source, node);
+    return { ...node, ok: false, timeMs: error.startsWith("HTTP") ? timeMs : null, error };
+  });
+}
 
 /**
- * Node outcomes of one check (93-sync-developer §3.3.2): `up` 20/20; `degraded` 14/20 with Russia 4/10; `down` 6/20
- * (Russia 1/10, abroad 5/10); `unknown` — only 3 nodes answered. Response times 180–420 ms from the seed.
- * SPEC-GAP: the spec's «15/20 with RU 4/10» cannot be made of 10 + 10 nodes; 14/20 keeps Russia at 4/10.
+ * The two independent sources of one check (97-sync-developer §3.4; check-host · Globalping → the verdict of
+ * `combineSources`):
+ * - `up` 20/20 · 15/15 → UP 35/35;
+ * - `degraded` 20/20 · 10/15 with Russia 3/8 → DEGRADED 30/35;
+ * - `down` 2/20 · 1/15 → DOWN 3/35;
+ * - `unknown` check-host answers «HTTP 502», 4 nodes of Globalping of 15 answered → UNKNOWN with both reasons;
+ * - `oneSilent` check-host took the check and returned nothing, as on 23.12.2026 · 15/15 → UP 15/15.
  */
-export function mockNodeOutcomes(outcome: AvailabilityOutcome, seed: number): NodeOutcome[] {
-  const failingRu = outcome === "degraded" ? 6 : outcome === "down" ? 9 : 0;
-  const failingAbroad = outcome === "down" ? 5 : 0;
-  const node = (name: string, index: number, failing: boolean): NodeOutcome => {
-    const country = name.slice(0, 2);
-    const timeMs = Math.round(180 + 240 * noise(seed + index, 11));
-    if (!failing) return { node: name, country, ok: true, timeMs, error: null };
-    // Russian nodes time out; abroad the request reaches a proxy that answers with an error.
-    return country === "ru"
-      ? { node: name, country, ok: false, timeMs: null, error: "Connection timed out" }
-      : { node: name, country, ok: false, timeMs, error: "HTTP 502" };
-  };
-  const all = [
-    ...RU_NODES.map((name, index) => node(name, index, index < failingRu)),
-    ...ABROAD_NODES.map((name, index) => node(name, RU_NODES.length + index, index < failingAbroad)),
+export function mockSourceResults(outcome: AvailabilityOutcome, seed: number): SourceResult[] {
+  const checkHost = nodeOutcomes("check-host", outcome, seed);
+  const globalping = nodeOutcomes("globalping", outcome, seed);
+  const requested = { total: CHECK_HOST_NODES.length, ru: CHECK_HOST_NODES.filter((node) => node.country === "ru").length };
+  return [
+    // The app never talks to either of them: no report to link.
+    outcome === "unknown"
+      ? failedSource("check-host", "HTTP 502")
+      : sourceResult("check-host", outcome === "oneSilent" ? [] : checkHost, requested, null),
+    sourceResult("globalping", outcome === "unknown" ? [...globalping.slice(0, 3), globalping[8]!] : globalping, GLOBALPING_REQUESTED, null),
   ];
-  return outcome === "unknown" ? [all[0]!, all[RU_NODES.length]!, all[all.length - 1]!] : all;
 }
 
 /** A finished check of `outcome` at `at` as the monitor stores it (`manual` for the panel's button). */
 export function mockAvailabilityCheck(outcome: AvailabilityOutcome, at: number, manual: boolean): MockAvailabilityCheck {
-  const summary = summarizeOutcomes(mockNodeOutcomes(outcome, Math.floor(at / AVAILABILITY_CHECK_INTERVAL_MS)));
+  const results = mockSourceResults(outcome, Math.floor(at / AVAILABILITY_CHECK_INTERVAL_MS));
+  const { status, summary, reportUrl, error } = combineSources(results);
   return {
     at: new Date(at).toISOString(),
-    status: classifyAvailability(summary),
-    okCount: summary.okCount,
-    totalCount: summary.totalCount,
-    ruOk: summary.ruOk,
-    ruTotal: summary.ruTotal,
-    abroadOk: summary.abroadOk,
-    abroadTotal: summary.abroadTotal,
-    avgMs: summary.avgMs,
-    error: null,
-    // The app never talks to check-host: no report to link.
-    reportUrl: null,
-    failures: summary.failures,
-    // SYNC-TODO(developer): two sources through `combineSources` (97-sync-developer §3.4), the control `oneSilent` included.
-    sources: [],
+    status,
+    okCount: summary?.okCount ?? 0,
+    totalCount: summary?.totalCount ?? 0,
+    ruOk: summary?.ruOk ?? 0,
+    ruTotal: summary?.ruTotal ?? 0,
+    abroadOk: summary?.abroadOk ?? 0,
+    abroadTotal: summary?.abroadTotal ?? 0,
+    avgMs: summary?.avgMs ?? null,
+    error,
+    reportUrl,
+    failures: summary?.failures ?? [],
+    sources: toStoredSources(results),
     manual,
   };
 }

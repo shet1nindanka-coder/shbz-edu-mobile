@@ -15,7 +15,9 @@ import {
   homeworkHint,
   homeworkUrgency,
   joinAnswer,
+  homeworkTitles,
   leadersLabel,
+  lessonHeaderLine,
   lessonTimeFact,
   nextLessonLine,
   numbersByTopic,
@@ -130,6 +132,28 @@ describe("«Занятие» texts", () => {
     assert.equal(leadersLabel([], t), null);
     assert.equal(leadersLabel(["Анна Петрова"], t), "ведёт Анна Петрова");
     assert.equal(leadersLabel(["Анна Петрова", "Игорь Соколов"], t), "ведут Анна Петрова, Игорь Соколов");
+  });
+
+  it("the header of a lesson that is on: its name and the one topic, no day and no time", () => {
+    const plain = (line: string) => line.replaceAll("\u00a0", " ");
+    const item = (topicTitle: string, isExtra = false) => ({ topicTitle, isExtra });
+    const line = (nameNearTime: string, items: ReturnType<typeof item>[]) => plain(lessonHeaderLine({ nameNearTime, items }));
+    assert.equal(line("Математика", [item("Логарифмы"), item("Логарифмы")]), "Математика · Логарифмы");
+    // Several topics are named at their numbers.
+    assert.equal(line("Математика", [item("Логарифмы"), item("Дроби")]), "Математика");
+    // An own title that says the topic.
+    assert.equal(line("Открытое занятие · Логарифмы", [item("Логарифмы")]), "Открытое занятие · Логарифмы");
+    // The extra part does not count: the student does not see it yet.
+    assert.equal(line("Математика", [item("Логарифмы"), item("Дроби", true)]), "Математика · Логарифмы");
+    assert.equal(line("Математика", []), "Математика");
+  });
+
+  it("the header of a homework: the words of its row, or its own name with the topics under it", () => {
+    const base = { title: null, orderInTopic: 2, mainTopicTitle: "Логарифмы", topicTitle: "Логарифмы, Дроби" };
+    const texts = { homeworkN: "ДЗ {n}", homeworkNTopic: "ДЗ {n} · {topic}" };
+    assert.deepEqual(homeworkTitles(base, texts), { title: "ДЗ 2 · Логарифмы, Дроби" });
+    assert.deepEqual(homeworkTitles({ ...base, title: " Повторение " }, texts), { title: "Повторение", subtitle: "Логарифмы, Дроби" });
+    assert.deepEqual(homeworkTitles({ ...base, title: "Повторение", topicTitle: "" }, texts), { title: "Повторение", subtitle: undefined });
   });
 
   it("the time of an active lesson: until its end while on, else the range", () => {

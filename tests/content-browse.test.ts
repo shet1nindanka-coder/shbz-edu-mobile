@@ -1,13 +1,16 @@
-// Pure helpers of the content browse screens: the numbers field summary, the fill status of a number,
-// the reorder draft.
+// Pure helpers of the content browse screens: the numbers field summary, the facts of a topic's row, why
+// «Создать тему» is grey, when a typed text can be saved, the reorder draft.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { getDictionary } from "@/i18n/get-dictionary";
+import { createHint, createHintText } from "../src/screens/content/browse/create-hint";
+import { topicFacts } from "../src/screens/content/browse/topic-facts";
 import { applyOrder, isSameOrder, moveInOrder, reconcileOrder } from "../src/screens/content/browse/topic-order";
-import { canSaveLatexDraft, hasLatex, numberFillStatus } from "../src/screens/content/shared/number-fill-status";
+import { canSaveLatexDraft, hasLatex } from "../src/screens/content/shared/number-fill-status";
 import {
   compressNumbersToRanges,
   NUMBERS_PREVIEW_MAX_LENGTH,
@@ -49,14 +52,48 @@ describe("numbers field summary", () => {
   });
 });
 
-describe("number fill status", () => {
-  it("is full, partial or empty by the saved values", () => {
-    assert.equal(numberFillStatus("$x$", "2"), "full");
-    assert.equal(numberFillStatus("$x$", null), "partial");
-    assert.equal(numberFillStatus(null, "2"), "partial");
-    assert.equal(numberFillStatus("  ", ""), "empty");
-    assert.equal(numberFillStatus(undefined, undefined), "empty");
+describe("topicFacts: a topic's row writes and speaks no zero (97-sync-developer §2.6)", () => {
+  const ru = getDictionary("ru");
+  const en = getDictionary("en");
+  const facts = (totalNumbers: number, studentsWithActivity: number, dict = ru, locale: "ru" | "en" = "ru") => topicFacts({ totalNumbers, studentsWithActivity }, dict, locale);
+
+  it("a topic without numbers says so instead of a zero", () => {
+    assert.deepEqual(facts(0, 0), { count: undefined, caption: "номеров пока нет", spoken: "номеров пока нет" });
+    assert.equal(facts(0, 0, en, "en").caption, "no problems yet");
   });
+
+  it("the figure stands alone; the students are spoken only above zero", () => {
+    assert.deepEqual(facts(8, 0), { count: "8", caption: undefined, spoken: "8 номеров" });
+    assert.deepEqual(facts(8, 3), { count: "8", caption: undefined, spoken: "8 номеров · 3 ученика решали" });
+  });
+});
+
+describe("createHint: what «Создать тему» waits for", () => {
+  const t = getDictionary("ru").topics.createForm;
+  const empty = { file: null, uploading: false };
+  const coming = { file: null, uploading: true };
+  const there = { file: { id: "f" }, uploading: false };
+  const hint = (theory: typeof empty | typeof there, homework: typeof empty | typeof there, title = "Логарифмы", numbers = "1-5") =>
+    createHint({ theory, homework, title, numbers });
+
+  it("names the file that is left", () => {
+    assert.equal(hint(empty, empty).key, "start");
+    assert.equal(hint(empty, there).key, "theoryLeft");
+    assert.equal(hint(there, empty).key, "homeworkLeft");
+    assert.equal(hint(there, coming).key, "uploading");
+    assert.equal(hint(there, there).key, "ready");
+    assert.equal(createHintText("theoryLeft", t), "Осталось загрузить файл теории.");
+    assert.equal(createHintText("homeworkLeft", t), "Осталось загрузить файл заданий.");
+  });
+
+  it("is drawn only when the title and the numbers are there and the files are not", () => {
+    assert.deepEqual([hint(empty, empty).shown, hint(empty, there).shown, hint(there, coming).shown, hint(there, there).shown], [true, true, true, false]);
+    assert.equal(hint(empty, there, "  ").shown, false);
+    assert.equal(hint(empty, there, "Логарифмы", " \n").shown, false);
+  });
+});
+
+describe("texts of a number", () => {
 
   it("treats blank strings as missing", () => {
     assert.equal(hasLatex(" \n "), false);

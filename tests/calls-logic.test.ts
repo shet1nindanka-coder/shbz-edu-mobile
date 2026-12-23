@@ -18,6 +18,7 @@ import {
   callMomentToSend,
   callNamesakes,
   callRowCaption,
+  callsSummaryLine,
   earlierHistoryCursor,
   historyEntryDay,
   historyEntryTime,
@@ -32,6 +33,8 @@ const en = getDictionary("en").planner.calls;
 /** Moscow and Vladivostok as the device zone: dates are read in the user's zone. */
 const msk = fixedOffsetZone(180);
 const vvo = fixedOffsetZone(600);
+/** «Сейчас» of the year rule. */
+const NOW = "2026-11-24T09:00:00.000Z";
 
 function entry(id: string, calledAt = "2026-11-05T15:30:00.000Z"): ParentCallEntry {
   return { id, outcome: "REACHED", comment: null, calledAt, teacherName: "Анна Петрова" };
@@ -82,19 +85,19 @@ test("callMetaParts: last reached call with the server's day count, in the user'
     lastReachedAt: "2026-11-04T21:30:00.000Z",
     reminder: { state: "due", daysSinceAnchor: 31, daysUntilDue: 0, hasReachedCall: true },
   });
-  assert.deepEqual(callMetaParts(row, ru, "ru", msk), ["Последний звонок: 5 ноября (31 день назад)"]);
-  assert.deepEqual(callMetaParts(row, en, "en", msk), ["Last call: 5 November (31 days ago)"]);
+  assert.deepEqual(callMetaParts(row, ru, "ru", msk, NOW), ["Последний звонок: 5 ноября (31 день назад)"]);
+  assert.deepEqual(callMetaParts(row, en, "en", msk, NOW), ["Last call: 5 November (31 days ago)"]);
   // The same instant in a zone of UTC−5 is still 4 November.
-  assert.deepEqual(callMetaParts(row, ru, "ru", fixedOffsetZone(-300)), ["Последний звонок: 4 ноября (31 день назад)"]);
+  assert.deepEqual(callMetaParts(row, ru, "ru", fixedOffsetZone(-300), NOW), ["Последний звонок: 4 ноября (31 день назад)"]);
 });
 
 test("callMetaParts: a call made today", () => {
   const row = student({ lastReachedAt: "2026-11-05T10:00:00.000Z" });
-  assert.deepEqual(callMetaParts(row, ru, "ru", msk), ["Последний звонок: 5 ноября (сегодня)"]);
+  assert.deepEqual(callMetaParts(row, ru, "ru", msk, NOW), ["Последний звонок: 5 ноября (сегодня)"]);
 });
 
 test("callMetaParts: no successful call yet names the day the student was added", () => {
-  assert.deepEqual(callMetaParts(student(), ru, "ru", msk), ["Звонков ещё не было · ученик добавлен 1 августа"]);
+  assert.deepEqual(callMetaParts(student(), ru, "ru", msk, NOW), ["Звонков ещё не было · ученик добавлен 1 августа"]);
 });
 
 test("callMetaLine: an unanswered attempt after the last reached call is appended", () => {
@@ -104,12 +107,12 @@ test("callMetaLine: an unanswered attempt after the last reached call is appende
     attemptAfterLastReached: true,
     attemptDaysAgo: 3,
   });
-  assert.equal(callMetaLine(row, ru, "ru", msk), "Последний звонок: 16 сентября (50 дней назад) · Пытались дозвониться 3 дня назад");
+  assert.equal(callMetaLine(row, ru, "ru", msk, NOW), "Последний звонок: 16 сентября (50 дней назад) · Пытались дозвониться 3 дня назад");
 });
 
 test("callMetaParts: the attempt is not shown without its day count", () => {
   const row = student({ attemptAfterLastReached: true, attemptDaysAgo: null });
-  assert.equal(callMetaParts(row, ru, "ru", msk).length, 1);
+  assert.equal(callMetaParts(row, ru, "ru", msk, NOW).length, 1);
 });
 
 const shortChips = { due: "пора", overdue: "просрочено" };
@@ -176,10 +179,23 @@ test("mergeHistory: nothing loaded yet", () => {
   assert.deepEqual(mergeHistory([entry("c1")], []).map((item) => item.id), ["c1"]);
 });
 
-test("historyEntryDay: the day alone, with the year only for a call of another year", () => {
+test("callsSummaryLine: only over a part of the selection, without zeros (98 §3.7)", () => {
+  assert.equal(callsSummaryLine({ overdue: 2, due: 3, total: 40 }, 30, ru), "Просрочено: 2 · Пора позвонить: 3");
+  assert.equal(callsSummaryLine({ overdue: 0, due: 3, total: 40 }, 30, ru), "Пора позвонить: 3");
+  assert.equal(callsSummaryLine({ overdue: 1, due: 0, total: 40 }, 30, en), "Overdue: 1");
+  // Nothing to say, and everybody is on the screen.
+  assert.equal(callsSummaryLine({ overdue: 0, due: 0, total: 40 }, 30, ru), null);
+  assert.equal(callsSummaryLine({ overdue: 2, due: 3, total: 30 }, 30, ru), null);
+  // Rows kept from an earlier portion: more of them than the answer counts.
+  assert.equal(callsSummaryLine({ overdue: 2, due: 3, total: 30 }, 31, ru), null);
+});
+
+test("historyEntryDay: the day alone, with the year only for a far call", () => {
   assert.equal(historyEntryDay(entry("c1"), "2026-11-24T09:00:00.000Z", "ru", msk), "5 нояб.");
   assert.equal(historyEntryDay(entry("c1"), "2026-11-24T09:00:00.000Z", "en", msk), "5 Nov");
-  assert.equal(historyEntryDay(entry("c1"), "2027-01-10T09:00:00.000Z", "ru", msk), "5 ноября 2026");
+  // In January a call of November is no riddle; ten months later it has its year (`yearMatters`).
+  assert.equal(historyEntryDay(entry("c1"), "2027-01-10T09:00:00.000Z", "ru", msk), "5 нояб.");
+  assert.equal(historyEntryDay(entry("c1"), "2027-10-10T09:00:00.000Z", "ru", msk), "5 нояб. 2026");
 });
 
 test("historyEntryTime: the wall clock of the user's zone", () => {

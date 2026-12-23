@@ -162,30 +162,27 @@ describe('deleting a lesson from the list (#117)', () => {
   });
 });
 
-describe('homework-draft "add a problem" (#121)', () => {
-  it('offers the free numbers through a virtualised grid and adds the picked one', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/homework-plans' });
-    const plans = await call(app, () => app.mock.planner.listHomeworkPlans());
-    const plan = plans.drafts[0];
-    expect(plan).toBeDefined();
-    await app.open(`/teacher/homework-plans/${plan.id}`);
-    const toggle = app.screen.queryAllByTestId(/^draft-participant-toggle-/)[0];
-    if (toggle && app.screen.queryAllByTestId(/^draft-participant-add-/).length === 0) {
-      await app.rntl.fireEvent.press(toggle);
-      await app.settle();
-    }
-    const add = app.screen.queryAllByTestId(/^draft-participant-add-/)[0];
-    expect(add).toBeDefined();
-    await app.rntl.fireEvent.press(add);
+describe('homework-draft "add a problem": the one number picker (#121; 97-sync-staff §2.7)', () => {
+  it('offers the free numbers of the draft\'s topic, locks the counted ones and adds several at once', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/homework-plans/hp_solo' });
+    const save = jest.spyOn(app.runtime.api.planner, 'saveLessonItems');
+    await tap(app, '#draft-participant-add-lp_hp_solo_ilya');
     await app.settle();
-    expect(hasTestId(app, 'draft-add-numbers')).toBe(true);
-    const tiles = app.screen.queryAllByTestId(/^draft-add-number-/);
-    if (tiles.length === 0) {
-      expect(hasTestId(app, 'draft-add-none')).toBe(true);
-      return;
-    }
-    await app.rntl.fireEvent.press(tiles[0]);
+    expect(hasTestId(app, 'draft-add-sheet')).toBe(true);
+    // The topic of the draft first; a number that is in the set is not offered.
+    expect(byTestId(app, 'draft-add-number-010206')).toBeNull();
+    // 010203 is counted already: the card says why and does not answer.
+    expect(isDisabled(byTestId(app, 'draft-add-number-010203'))).toBe(true);
+    expect(String(byTestId(app, 'draft-add-number-010203')?.props.accessibilityLabel)).toContain('Уже засчитан ученику');
+    expect(isDisabled(byTestId(app, 'draft-add-submit'))).toBe(true);
+    await tap(app, '#draft-add-number-010210');
+    await tap(app, '#draft-add-number-010211');
     expect(isDisabled(byTestId(app, 'draft-add-submit'))).toBe(false);
+    await tap(app, '#draft-add-submit');
+    await app.settle();
+    const shown = ['010206', '010208', '010213', '010214'].map((label) => `num_${label}`);
+    expect(save).toHaveBeenCalledWith('hp_solo', 'lp_hp_solo_ilya', [...shown, 'num_010210', 'num_010211'], [], shown);
+    expect(hasTestId(app, 'draft-tile-num_010210')).toBe(true);
   });
 });
 
@@ -213,23 +210,8 @@ function expectListGivesWay(app: AppHandle, sheetTestID: string, listTestID: str
   expect(stiff).toEqual([]);
 }
 
-describe('homework-draft "add a problem" in a short window (#121 review)', () => {
-  it('lets the number grid shrink so its last tiles stay above the footer', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/homework-plans/hp_stale' });
-    const toggle = app.screen.queryAllByTestId(/^draft-participant-toggle-/)[0];
-    if (toggle && app.screen.queryAllByTestId(/^draft-participant-add-/).length === 0) {
-      await app.rntl.fireEvent.press(toggle);
-      await app.settle();
-    }
-    const add = app.screen.queryAllByTestId(/^draft-participant-add-/)[0];
-    expect(add).toBeDefined();
-    await app.rntl.fireEvent.press(add);
-    await app.settle();
-    expect(app.screen.queryAllByTestId(/^draft-add-number-/).length).toBeGreaterThan(0);
-    expectListGivesWay(app, 'draft-add-sheet', 'draft-add-numbers', 'radiogroup');
-  });
-
-  it('does the same for the broadcast recipients checklist', async () => {
+describe('a list of its own in a sheet, in a short window (#121 review)', () => {
+  it('the broadcast recipients checklist gives way, so its last rows stay above the footer', async () => {
     const app = await visit({ as: DEV, url: '/developer/panel' });
     await tap(app, 'Рассылка');
     await tap(app, 'Выбранным');

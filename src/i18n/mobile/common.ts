@@ -68,8 +68,6 @@ const ru = {
   },
   dateTime: {
     pickDate: "Выбрать дату",
-    moscowTime: "Время московское (МСК)",
-    msk: "МСК",
     notSet: "не выбрано"
   },
   // The link above a screen title when the parent screen has no shorter name.
@@ -177,8 +175,6 @@ const en: typeof ru = {
   },
   dateTime: {
     pickDate: "Pick a date",
-    moscowTime: "Moscow time (MSK)",
-    msk: "MSK",
     notSet: "not set"
   },
   back: "Back",

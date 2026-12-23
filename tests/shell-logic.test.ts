@@ -13,6 +13,7 @@ import { getDictionary } from "@/i18n/get-dictionary";
 import { getMobileDictionary } from "@/i18n/mobile";
 import { keepsPassword, loginFailureOf, loginFailureText, loginWaitMinutes, type LoginErrorTexts } from "@/screens/shell/login-error";
 import { SAME_CRASH_MS, crashedAgain, planRetry, rememberRetry } from "@/screens/shell/route-retry";
+import { heldText, newsKey } from "@/screens/shell/notification-row";
 import { diffReminders, reminderCategoryOf, reminderIdentifier, type LocalReminder } from "@/services/notifications/reminders";
 
 describe("wait countdown", () => {
@@ -181,5 +182,21 @@ describe("reminders while their data is unknown", () => {
   it("reads the category back from an identifier", () => {
     assert.equal(reminderCategoryOf(reminderIdentifier(reminder("lessonStart", "les_1:start"))), "lessonStart");
     assert.equal(reminderCategoryOf("someone-else:1"), null);
+  });
+});
+
+describe("rows of the bell (97-sync-student-shell §2.12)", () => {
+  it("a row raised again is news: the id with its time", () => {
+    const row = { id: "homework-submitted:hw:usr", createdAt: "2026-12-16T10:00:00.000Z" };
+    assert.notEqual(newsKey(row), newsKey({ ...row, createdAt: "2026-12-16T10:05:00.000Z" }));
+    assert.equal(newsKey(row), newsKey({ ...row }));
+  });
+
+  it("figures do not stay alone at the end or the start of a line", () => {
+    const shown = heldText("ДЗ 2 · Логарифмы · автопроверка: верно — 5, вам на проверку — 2").replaceAll("\u00a0", "_");
+    assert.equal(shown, "ДЗ_2_· Логарифмы_· автопроверка: верно_—_5, вам на проверку_—_2");
+    assert.equal(heldText("ДЗ 1 · Дроби · 3 фото ждут проверки").replaceAll("\u00a0", "_"), "ДЗ_1_· Дроби_· 3_фото ждут проверки");
+    // The words of a message stay as they are written.
+    assert.equal(heldText("Завтра занятия не будет, приходите в пятницу"), "Завтра занятия не будет, приходите в пятницу");
   });
 });

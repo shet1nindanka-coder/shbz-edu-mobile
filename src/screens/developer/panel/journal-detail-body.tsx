@@ -3,12 +3,11 @@ import { View, type StyleProp, type ViewStyle } from 'react-native';
 
 import type { JournalEntry } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
-import { journalSectionOf } from '@/domain/journal-query';
 import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, Chip, Text } from '@/ui';
 
-import { costText, durationText, entrySummary, metaJson, tokensText, whoText } from './journal-logic';
+import { costText, durationText, entrySectionLabel, entrySummary, metaJson, tokensText, whoText } from './journal-logic';
 
 export type JournalDetailBodyProps = {
   entry: JournalEntry;
@@ -19,8 +18,9 @@ export type JournalDetailBodyProps = {
 };
 
 /**
- * Every field of one journal entry (91-sync-developer C7, 93-sync-developer C3; the site's expanded
- * `JournalEntry`): action, code, section, category, outcome, who (with «Только этот человек»), object, model, tokens, duration, cost, IP; the
+ * Every field of one journal entry (91-sync-developer C7, 93-sync-developer C3, 97-sync-developer §2.4; the site's
+ * expanded `JournalEntry`): the section it belongs to as the first muted line (the row has no tag), then the code, category,
+ * outcome, who (with «Только этот человек»), object, model, tokens, duration, cost, IP — the action is the title over it; the
  * teacher's prompt and what the AI picked for a planner row; the way into the status history of a
  * `progress.status` row; the whole error and «Все поля записи (JSON)». Time in the device zone. A field
  * with nothing to say is left out. A phone shows it in a sheet, a tablet in the panel next to the feed.
@@ -37,14 +37,25 @@ export function JournalDetailBody({ entry, onOpenHistory, onOnlyActor }: Journal
   const cost = costText(entry.costRub, locale);
   const duration = durationText(entry.durationMs, t, locale);
   const target = [entry.targetType, entry.targetLabel].filter(Boolean).join(' · ');
-  // A summary that only repeats the action is left to the field «Действие» (no duplicated captions).
+  // A summary that only repeats the action is left out: the action is the title of the sheet or the panel.
   const subline = [entry.progressTarget, entrySummary(entry)].filter(Boolean).join(' · ');
   const planner = entry.planner;
-  const section = journalSectionOf(entry);
+  // «ИИ» is a section and a category: the field below says it already.
+  const sectionLabel = entrySectionLabel(entry, t);
+  const section = sectionLabel === t.categories[entry.category] ? null : sectionLabel;
 
   return (
     <View style={styles.content}>
-      {failed ? <Chip label={t.failed} tone="red" /> : null}
+      {failed || section ? (
+        <View style={styles.lead}>
+          {failed ? <Chip label={t.failed} tone="red" /> : null}
+          {section ? (
+            <Text variant="small" color="textMuted" testID="journal-detail-section">
+              {section}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
       {entry.error ? (
         <Text variant="body" color="redText" selectable accessibilityRole="alert" testID="journal-detail-error">
           {entry.error}
@@ -56,17 +67,11 @@ export function JournalDetailBody({ entry, onOpenHistory, onOnlyActor }: Journal
         </Text>
       ) : null}
 
-      {/* SYNC-TODO(developer): the section is the first muted line of the detail (97-sync-developer §2.4). */}
       <Field label={f.code}>
         <Text variant="small" selectable style={mono} testID="journal-detail-action">
           {entry.action}
         </Text>
       </Field>
-      {section ? (
-        <Text variant="small" color="textMuted" testID="journal-detail-section">
-          {t.sections[section]}
-        </Text>
-      ) : null}
       <View style={styles.pair}>
         <Field label={f.category} style={styles.half}>
           <Text variant="body">{t.categories[entry.category]}</Text>
@@ -201,6 +206,8 @@ function Field({ label, style, children }: { label: string; style?: StyleProp<Vi
 
 const useStyles = makeStyles((t) => ({
   content: { gap: t.space.md },
+  // What the entry is about, close to the title over it: the red chip, then the section.
+  lead: { gap: t.space.xs, alignItems: 'flex-start' },
   field: { gap: t.space.xxxs },
   pair: { flexDirection: 'row', gap: t.space.md },
   half: { flex: 1 },

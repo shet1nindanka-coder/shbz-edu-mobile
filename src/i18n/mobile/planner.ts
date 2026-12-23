@@ -10,10 +10,8 @@ const ru = {
     finishConfirm: "Завершить",
     // the one hint of an unscheduled lesson's board (`dict.planner.lessonBoard.noTime`, cut to a line)
     noTime: "Без времени занятие не начнётся",
-    noTasks: "Задач пока нет",
-    noFreeNumbers: "Все номера уже в наборе",
-    // the topic itself is empty (`m.teacher.assign.noNumbers` on the assign tab says the same; the draft add sheet)
-    noNumbers: "В теме нет номеров",
+    // `dict.schedule.board.joinRequestsTitle` without its count, which is only spoken
+    joinRequests: "Просятся на занятие",
     bankLoading: "Загружаем банк номеров…",
     bankFailed: "Не удалось загрузить банк номеров.",
     // names of a row's controls out of context (explore by touch, the rotor): every row has the same ones
@@ -30,8 +28,6 @@ const ru = {
     compose: "Составить",
     empty: "Занятий пока нет",
     openLesson: "Открыть занятие «{title}»",
-    // the audience of an open lesson in its row (the site's card says «Занято N из M»; a row has one short caption)
-    signedUp: "записано {n}",
     // names of the figures in the tablet panel of the selected lesson
     selecting: "Подбор",
     errors: "Ошибки"
@@ -55,14 +51,10 @@ const ru = {
   drafts: {
     openDraft: "Открыть черновик «{title}»"
   },
-  draftNew: {
-    // the site only names the rule («бюджет = минуты × дни до дедлайна»); the form shows the result next
-    // to the minutes: «× 5 дней = 300 мин»
-    budgetForms: ["× {n} день = {total} мин", "× {n} дня = {total} мин", "× {n} дней = {total} мин"]
-  },
   draftBoard: {
     actions: "Действия с черновиком",
-    numbersAria: "Номера темы, которых ещё нет в наборе"
+    // the last row of a student's sheet, whose title is his name (on the site the name itself is the link)
+    studentCard: "Карточка ученика"
   },
   schedule: {
     // the title of the sheet a lesson row opens (its actions: lead, lead too, give up, open the board)
@@ -70,7 +62,9 @@ const ru = {
     capacityDecrease: "Меньше мест",
     capacityIncrease: "Больше мест",
     // the right element of a row: places taken of the capacity, «3/10»; said in words by the site's `card.seats`
-    seatsShort: "{taken}/{capacity}"
+    seatsShort: "{taken}/{capacity}",
+    // the second panel of a tablet when every lesson ahead is in the picked day beside it (98 R29)
+    nothingElse: "Других занятий впереди нет."
   }
 };
 
@@ -79,9 +73,7 @@ const en: typeof ru = {
     print: "Print version",
     finishConfirm: "Finish",
     noTime: "A lesson without a time never starts",
-    noTasks: "No problems yet",
-    noFreeNumbers: "Every problem is already in the set",
-    noNumbers: "The topic has no problems",
+    joinRequests: "Asking to join",
     bankLoading: "Loading the problem bank…",
     bankFailed: "Could not load the problem bank.",
     resultGroupAria: "Lesson result, {number}",
@@ -95,7 +87,6 @@ const en: typeof ru = {
     compose: "Compose",
     empty: "No lessons yet",
     openLesson: "Open lesson “{title}”",
-    signedUp: "{n} signed up",
     selecting: "Selection",
     errors: "Errors"
   },
@@ -115,18 +106,16 @@ const en: typeof ru = {
   drafts: {
     openDraft: "Open draft “{title}”"
   },
-  draftNew: {
-    budgetForms: ["× {n} day = {total} min", "× {n} days = {total} min"]
-  },
   draftBoard: {
     actions: "Draft actions",
-    numbersAria: "Problems of the topic that are not in the set yet"
+    studentCard: "Student card"
   },
   schedule: {
     actions: "Lesson actions",
     capacityDecrease: "Fewer places",
     capacityIncrease: "More places",
-    seatsShort: "{taken}/{capacity}"
+    seatsShort: "{taken}/{capacity}",
+    nothingElse: "No other lessons ahead."
   }
 };
 

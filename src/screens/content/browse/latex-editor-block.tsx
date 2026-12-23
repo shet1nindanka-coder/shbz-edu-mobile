@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { errorText, isNotFoundError, qk, useApi } from '@/api';
+import type { TopicNumber } from '@/api/types';
 import { MathPreview } from '@/components/math';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
@@ -11,18 +12,18 @@ import { Button, Dialog, IconButton, Notice, TextArea } from '@/ui';
 
 import { BrokenFormulasNotice } from '../shared/broken-formulas-notice';
 import { canSaveLatexDraft, hasLatex } from '../shared/number-fill-status';
+import { openingNumberText, rememberNumberText, type NumberPart } from '../shared/number-text';
 
 /** What an unnamed empty field takes — a format name, the same in every language. */
 const FORMAT_PLACEHOLDER = 'LaTeX';
 
 export type LatexEditorBlockProps = {
   /** Which value of the number this block edits. */
-  kind: 'condition' | 'answer';
-  homeworkNumberId: string;
-  /** Recorded spelling of the number, for the confirm dialog title. */
-  number: string;
-  /** The value the server holds now. */
-  saved: string | null;
+  kind: NumberPart;
+  /** The topic the typed text waits under when it is left unsaved. */
+  topicId: string;
+  /** The number as the server holds it now: its recorded spelling and both saved values. */
+  entry: Pick<TopicNumber, 'id' | 'number' | 'conditionLatex' | 'answerLatex'>;
   /** The server accepted a save (the stored string) or a delete (`null`). */
   onChanged: (value: string | null) => void;
   /** «Удалить …» was chosen in the «⋯» of the screen: this block asks and deletes. */
@@ -50,9 +51,12 @@ export type LatexEditorBlockProps = {
  * SAVED value — the formulas in it that cannot be read (`BrokenFormulasNotice`).
  * Unlike the site's card the preview follows the DRAFT — the spec's phone mapping asks for it — and it
  * needs no caption: it is the rendered card right under the field.
+ * The typed text is never saved by itself and never lost in silence (98 R31, 97-sync-developer §2.8): every change is
+ * remembered at once, so it is here again after «‹ Назад», the save of the topic or a look at another number, and the row of
+ * the number says «Условие не сохранено». A save, a deletion and «вернуть» leave nothing to remember.
  * Rendered inside a card (a `Panel` of the number screen): the block brings no surface of its own.
  */
-export function LatexEditorBlock({ kind, homeworkNumberId, number, saved, onChanged, confirmDelete, onDeleteSettled, secondary = false, named = false }: LatexEditorBlockProps) {
+export function LatexEditorBlock({ kind, topicId, entry, onChanged, confirmDelete, onDeleteSettled, secondary = false, named = false }: LatexEditorBlockProps) {
   const styles = useStyles();
   const api = useApi();
   const queryClient = useQueryClient();
@@ -60,6 +64,7 @@ export function LatexEditorBlock({ kind, homeworkNumberId, number, saved, onChan
   const single = dict.topics.singleNumber;
   const manager = dict.topics.answerManager;
   const isCondition = kind === 'condition';
+  const saved = isCondition ? entry.conditionLatex : entry.answerLatex;
   const texts = isCondition
     ? {
         name: m.content.number.condition,
@@ -84,9 +89,13 @@ export function LatexEditorBlock({ kind, homeworkNumberId, number, saved, onChan
         removedNotice: m.content.number.answerDeleted,
       };
 
-  const [draft, setDraft] = useState(saved ?? '');
+  const [draft, setDraft] = useState(() => openingNumberText(topicId, entry, kind));
+  const change = (text: string, savedNow: string | null) => {
+    setDraft(text);
+    rememberNumberText(topicId, entry, kind, text, savedNow);
+  };
   // The saved value the draft was last compared with. When the server value changes under the editor
-  // (another developer, a realtime refresh) an untouched draft follows it; an edited one is kept.
+  // (another developer, a realtime refresh) an untouched draft follows it; an edited one — typed now or before — is kept.
   const [synced, setSynced] = useState(saved);
   if (saved !== synced) {
     if (draft.trim() === (synced ?? '').trim()) setDraft(saved ?? '');
@@ -103,10 +112,10 @@ export function LatexEditorBlock({ kind, homeworkNumberId, number, saved, onChan
   };
 
   const save = useMutation({
-    mutationFn: (value: string) => (isCondition ? api.content.saveCondition(homeworkNumberId, value) : api.content.saveAnswer(homeworkNumberId, value)),
+    mutationFn: (value: string) => (isCondition ? api.content.saveCondition(entry.id, value) : api.content.saveAnswer(entry.id, value)),
     onSuccess: (stored) => {
       // The server normalises the text: both the saved value and the draft become what it stored.
-      setDraft(stored);
+      change(stored, stored);
       setSynced(stored);
       setError(null);
       setSuccess(texts.savedNotice);
@@ -121,9 +130,9 @@ export function LatexEditorBlock({ kind, homeworkNumberId, number, saved, onChan
   });
 
   const remove = useMutation({
-    mutationFn: () => (isCondition ? api.content.deleteCondition(homeworkNumberId) : api.content.deleteAnswer(homeworkNumberId)),
+    mutationFn: () => (isCondition ? api.content.deleteCondition(entry.id) : api.content.deleteAnswer(entry.id)),
     onSuccess: () => {
-      setDraft('');
+      change('', null);
       setSynced(null);
       setError(null);
       setSuccess(texts.removedNotice);
@@ -152,7 +161,7 @@ export function LatexEditorBlock({ kind, homeworkNumberId, number, saved, onChan
         accessibilityLabel={texts.label}
         value={draft}
         onChangeText={(value) => {
-          setDraft(value);
+          change(value, saved);
           if (success) setSuccess(null);
         }}
         numberOfLines={4}
@@ -189,7 +198,7 @@ export function LatexEditorBlock({ kind, homeworkNumberId, number, saved, onChan
           <IconButton
             icon="rotateCcw"
             accessibilityLabel={m.content.number.resetDraft}
-            onPress={() => setDraft(saved ?? '')}
+            onPress={() => change(saved ?? '', saved)}
             testID={`latex-${kind}-reset`}
           />
         ) : null}
@@ -210,7 +219,7 @@ export function LatexEditorBlock({ kind, homeworkNumberId, number, saved, onChan
 
       <Dialog
         visible={confirmDelete}
-        title={format(texts.removeTitle, { number })}
+        title={format(texts.removeTitle, { number: entry.number })}
         description={texts.removeDescription}
         confirmLabel={dict.topics.widgets.confirm.confirm}
         pendingLabel={dict.topics.widgets.confirm.pending}

@@ -53,7 +53,8 @@ export function FinishDialog({ visible, lesson, now, pending, onConfirm, onCance
   return (
     <Dialog
       visible={visible}
-      tone="default"
+      // The button it was opened with, and the site's dialog, are dark too: it ends the lesson, it deletes nothing.
+      tone="neutral"
       title={live.confirmTitle}
       // «Завершить занятие» does not fit half of a phone dialog, and the title above it already names the lesson.
       confirmLabel={m.planner.lessonBoard.finishConfirm}

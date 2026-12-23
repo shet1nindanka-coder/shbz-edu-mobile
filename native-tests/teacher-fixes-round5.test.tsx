@@ -67,7 +67,7 @@ describe('the fallback topic is pinned once the pinned one is deleted (#413)', (
   it('assign: deleting the shown topic, then reordering, keeps the fallback topic and its picks', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_maria/assign' });
     const { qk } = require('@/api') as typeof import('@/api'); // eslint-disable-line @typescript-eslint/no-require-imports
-    type Board = { topics: { id: string; title: string; numbers: { id: string; number: string }[] }[] };
+    type Board = { topics: { id: string; title: string; numbers: { id: string; number: string; status: string | null }[] }[] };
     const key = qk('teacherStudents', 'getAssignBoard', 'usr_maria');
     const board = app.queryClient.getQueryData<Board>(key);
     expect(board && board.topics.length > 2).toBe(true);
@@ -79,7 +79,8 @@ describe('the fallback topic is pinned once the pinned one is deleted (#413)', (
     });
     await app.settle();
     expect(visibleText(app)).toContain(second.title);
-    const picked = second.numbers[0];
+    // A number that already counts as done cannot be picked (98 O4).
+    const picked = second.numbers.find((number) => number.status !== 'GREEN' && number.status !== 'YELLOW')!;
     expect(await pressTestId(app, `assign-number-${picked.number}`)).toBe(true);
     await app.settle();
     const barBefore = textOf(byTestId(app, 'assign-bar')!);
@@ -266,10 +267,10 @@ describe('developer journal: the next page parked offline says so (#403)', () =>
     await app.rntl.act(async () => network().setSimulatedOffline(false));
     for (let i = 0; i < 4; i += 1) await app.advance(1000);
     await app.settle();
-    // The rest is in: nothing more to show, and the banner is gone.
+    // The rest is in: opened to the end the feed says nothing (97-sync-developer §2.4), and the banner is gone.
     expect(reads.mock.calls.length).toBe(parked + 1);
     expect(reads.mock.calls.at(-1)?.[0]).toMatchObject({ days: 90, show: 100 });
-    expect(shownOf(app)).toBe('Показано 90 из 90');
+    expect(hasTestId(app, 'journal-shown')).toBe(false);
     expect(hasTestId(app, 'journal-more')).toBe(false);
     expect(hasTestId(app, 'offline-banner')).toBe(false);
   });

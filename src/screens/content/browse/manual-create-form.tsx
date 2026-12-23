@@ -4,24 +4,25 @@ import { View, type TextInputInstance } from 'react-native';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { Button, Notice, TextArea, TextField } from '@/ui';
+import { Button, Notice, Text, TextArea, TextField } from '@/ui';
 
 import { NumbersField } from '../shared/numbers-field';
 
+import { createHintText } from './create-hint';
 import { UploadSlotField } from './upload-slot-field';
 import type { ManualCreateState } from './use-manual-create';
 
 /**
  * Manual create form: title, optional description, two pre-uploaded files and the numbers field. Every
  * field has one name and nothing under it (docs/design/glass-over-paper.md §1a): no placeholders, no
- * «необязательно», no "what to do next" line — the state of «Создать тему» says it.
+ * «необязательно». Once only the files are missing one line over the grey «Создать тему» says which — a consequence, not a
+ * hint, so it is there with the hints off (98 O10); before that it is only spoken.
  */
 export function ManualCreateForm({ state }: { state: ManualCreateState }) {
   const styles = useStyles();
   const { dict } = useI18n();
   const t = dict.topics.createForm;
-  // Why «Создать тему» is not offered yet: spoken with the button, not shown (its disabled state shows it).
-  const hint = state.hint === 'uploading' ? t.hintUploading : state.hint === 'ready' ? t.hintReady : t.hintStart;
+  const hint = createHintText(state.hint.key, t);
   // «Далее» on the title moves to the description instead of closing the keyboard.
   const descriptionRef = useRef<TextInputInstance>(null);
 
@@ -65,18 +66,27 @@ export function ManualCreateForm({ state }: { state: ManualCreateState }) {
       {state.error ? <Notice tone="error" text={state.error} testID="create-error" /> : null}
       <RetryWaitLine seconds={state.createWait.seconds} testID="create-wait" />
 
-      <Button
-        label={state.submitting ? t.submitting : t.submit}
-        loading={state.submitting}
-        disabled={!state.canSubmit}
-        accessibilityHint={state.canSubmit ? undefined : hint}
-        onPress={state.submit}
-        testID="create-submit"
-      />
+      <View style={styles.submit}>
+        {state.hint.shown && !state.submitting ? (
+          <Text variant="small" color="textMuted" testID="create-hint">
+            {hint}
+          </Text>
+        ) : null}
+        <Button
+          label={state.submitting ? t.submitting : t.submit}
+          loading={state.submitting}
+          disabled={!state.canSubmit}
+          accessibilityHint={state.canSubmit ? undefined : hint}
+          onPress={state.submit}
+          testID="create-submit"
+        />
+      </View>
     </View>
   );
 }
 
 const useStyles = makeStyles((t) => ({
   root: { gap: t.space.lg },
+  // The reason belongs to its button.
+  submit: { gap: t.space.sm },
 }));

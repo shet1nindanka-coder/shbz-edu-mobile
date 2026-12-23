@@ -1,33 +1,40 @@
-// Homework-draft screens: list card, create form, set editing, generation poll and issue outcome
-// (05 §1.5–§1.7, §3.13, §3.15, §4.10; 90-addendum-6 §6.2).
+// Homework-draft screens: the rows of the list, the create form and its number picker, set editing, generation poll and
+// issue outcome (97-sync-staff §2.6 – §2.8; 98 §3.5, R17 – R19).
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import test from "node:test";
 import assert from "node:assert/strict";
-import type { HomeworkPlanBoardModel, HomeworkPlanItem, HomeworkPlanParticipant, LessonBoardItem } from "@/api/types";
+import type { ComposeBoardTopic, HomeworkPlanBoardModel, HomeworkPlanItem, HomeworkPlanParticipant, LessonBoardItem } from "@/api/types";
 import {
   buildDraftInput,
   clampDailyMinutes,
   countIssuable,
   countIssued,
-  draftBudget,
+  deadlineReady,
   draftCreatedAt,
   draftDeadlineCaption,
+  draftFormReady,
+  draftPickerTopics,
+  draftRoom,
+  draftRowMark,
+  draftRowName,
   draftSourceKey,
   draftSourceOf,
-  freeTopicNumbers,
-  idsWith,
-  idsWithout,
+  draftStateText,
+  draftTotalTime,
+  formPickerTopics,
   issueOutcomeOf,
   issueStampSignature,
+  issuedPortion,
   markDraftParticipantPending,
   replaceDraftItems,
-  sortDrafts,
+  setNumberIds,
+  shownDraftItem,
   toDraftItems,
-  validateDraftForm,
-  numberGridColumns,
+  withDraftNumbers,
 } from "@/screens/planner/drafts/drafts-logic";
+import { getDictionary } from "@/i18n/get-dictionary";
 import { getMobileDictionary } from "@/i18n/mobile";
 import { planSignature, statusRowsOnBoard } from "@/screens/planner/shared/plan-state";
 import { fixedOffsetZone } from "@/domain/time-zone";
@@ -83,17 +90,44 @@ const boardOf = (participants: HomeworkPlanParticipant[]): HomeworkPlanBoardMode
 
 // ───────────────────────────── list ─────────────────────────────
 
-test("sortDrafts: newest first, stable by id, input untouched", () => {
-  const plans = [
-    { id: "b", createdAt: iso(-2 * DAY) },
-    { id: "c", createdAt: iso(-DAY) },
-    { id: "a", createdAt: iso(-2 * DAY) },
-  ];
-  assert.deepEqual(
-    sortDrafts(plans).map((plan) => plan.id),
-    ["c", "a", "b"],
-  );
-  assert.equal(plans[0]?.id, "b");
+const students = (count: number) => `${count} уч.`;
+const plan = (patch: Partial<Parameters<typeof draftRowName>[0] & Parameters<typeof draftRowMark>[0]> = {}) => ({
+  title: "ДЗ · Логарифмы",
+  topicTitle: "Логарифмы",
+  soloStudentName: null,
+  soloItemsCount: null,
+  participantsCount: 3,
+  failedCount: 0,
+  pendingCount: 0,
+  issuedCount: 0,
+  ...patch,
+});
+
+test("draftRowName: one student is the title and the topic goes to the caption; several — the title and how many", () => {
+  assert.deepEqual(draftRowName(plan({ soloStudentName: "Илья Смирнов", participantsCount: 1 }), students), { title: "Илья Смирнов", fact: "Логарифмы" });
+  // Before the first pick there is no topic: the caption keeps what the title was.
+  assert.deepEqual(draftRowName(plan({ soloStudentName: "Илья Смирнов", participantsCount: 1, topicTitle: null, title: "ДЗ" }), students), { title: "Илья Смирнов", fact: "ДЗ" });
+  assert.deepEqual(draftRowName(plan(), students), { title: "ДЗ · Логарифмы", fact: "3 уч." });
+  assert.deepEqual(draftRowName(plan({ participantsCount: 0 }), students), { title: "ДЗ · Логарифмы", fact: null });
+});
+
+test("draftRowMark: the first of errors, the pick, «1/3», the size of the only student's set; a zero is not written", () => {
+  assert.deepEqual(draftRowMark(plan({ failedCount: 1, pendingCount: 1, issuedCount: 1 })), { kind: "errors", count: 1 });
+  assert.deepEqual(draftRowMark(plan({ pendingCount: 1, issuedCount: 1 })), { kind: "selecting" });
+  assert.deepEqual(draftRowMark(plan({ issuedCount: 1 })), { kind: "partly", issued: 1, total: 3 });
+  assert.equal(draftRowMark(plan()), null);
+  // Under «Выданные» nothing is left to say of several; one student keeps the size of his set.
+  assert.equal(draftRowMark(plan({ issuedCount: 3 })), null);
+  assert.deepEqual(draftRowMark(plan({ participantsCount: 1, soloItemsCount: 4, issuedCount: 1 })), { kind: "numbers", count: 4 });
+  assert.equal(draftRowMark(plan({ participantsCount: 1, soloItemsCount: 0 })), null);
+});
+
+test("issuedPortion: folded until pressed; open by itself on a tablet with nothing prepared", () => {
+  assert.equal(issuedPortion(null, false, true), 0);
+  assert.equal(issuedPortion(null, true, false), 0);
+  assert.equal(issuedPortion(null, true, true), 30);
+  assert.equal(issuedPortion(0, true, true), 0);
+  assert.equal(issuedPortion(60, false, false), 60);
 });
 
 // ───────────────────────────── new draft ─────────────────────────────
@@ -115,9 +149,18 @@ test("draftSourceKey: different sources have different keys", () => {
   assert.equal(new Set(keys).size, keys.length);
 });
 
-test("validateDraftForm: only the deadline is required (the topic is written in the comment)", () => {
-  assert.equal(validateDraftForm({ deadlineAt: "" }), "pickDeadline");
-  assert.equal(validateDraftForm({ deadlineAt: "2026-11-20T18:00" }), null);
+test("draftFormReady: a deadline ahead, somebody to give it to and — by hand — a number", () => {
+  const now = new Date(2026, 10, 16, 15, 0);
+  assert.equal(deadlineReady("", now), false);
+  assert.equal(deadlineReady("2026-11-20", now), false);
+  assert.equal(deadlineReady("2026-11-16T14:59", now), false);
+  assert.equal(deadlineReady("2026-11-16T15:01", now), true);
+  const state = { mode: "ai" as const, deadlineAt: "2026-11-20T18:00", studentIds: ["a"], numberIds: [] };
+  assert.equal(draftFormReady(state, now), true);
+  assert.equal(draftFormReady({ ...state, studentIds: [] }, now), false);
+  assert.equal(draftFormReady({ ...state, deadlineAt: "" }, now), false);
+  assert.equal(draftFormReady({ ...state, mode: "manual" }, now), false);
+  assert.equal(draftFormReady({ ...state, mode: "manual", numberIds: ["num_1"] }, now), true);
 });
 
 test("clampDailyMinutes: 15..240, default 60 for garbage", () => {
@@ -128,7 +171,7 @@ test("clampDailyMinutes: 15..240, default 60 for garbage", () => {
 });
 
 test("buildDraftInput: device wall clock → ISO instant, no title and no topic, the source lesson when present", () => {
-  const state = { deadlineAt: "2026-11-20T18:00", dailyMinutes: 45, teacherNote: "  логарифмы, без параметров  ", studentIds: ["a", "b"] };
+  const state = { mode: "ai" as const, deadlineAt: "2026-11-20T18:00", dailyMinutes: 45, teacherNote: "  логарифмы, без параметров  ", studentIds: ["a", "b"], numberIds: ["num_1"] };
   assert.deepEqual(buildDraftInput(state, { sourceLessonId: null }, MSK), {
     deadlineAt: "2026-11-20T15:00:00.000Z",
     teacherNote: "логарифмы, без параметров",
@@ -144,28 +187,85 @@ test("buildDraftInput: device wall clock → ISO instant, no title and no topic,
   });
 });
 
-test("draftBudget: minutes × days until the deadline, days clamped to 1..60; nothing without a future deadline", () => {
-  assert.equal(draftBudget(60, "", NOW, MSK), null);
-  assert.equal(draftBudget(60, "2026-11-16T14:00", NOW, MSK), null); // 14:00 Moscow is in the past
-  // …but still ahead on a device in UTC (it is 12:00 there).
-  assert.deepEqual(draftBudget(60, "2026-11-16T14:00", NOW, UTC), { days: 1, minutes: 60, total: 60 });
-  assert.deepEqual(draftBudget(60, "2026-11-16T20:00", NOW, MSK), { days: 1, minutes: 60, total: 60 });
-  assert.deepEqual(draftBudget(45, "2026-11-21T15:00", NOW, MSK), { days: 5, minutes: 45, total: 225 });
-  assert.deepEqual(draftBudget(30, "2027-06-01T10:00", NOW, MSK), { days: 60, minutes: 30, total: 1800 });
-  assert.deepEqual(draftBudget(1000, "2026-11-18T15:00", NOW, MSK), { days: 2, minutes: 240, total: 480 });
+test("buildDraftInput: a set picked by hand sends its numbers — no wish, no minutes", () => {
+  const state = { mode: "manual" as const, deadlineAt: "2026-11-20T18:00", dailyMinutes: 45, teacherNote: "логарифмы", studentIds: ["a"], numberIds: ["num_2", "num_1"] };
+  assert.deepEqual(buildDraftInput(state, { sourceLessonId: "les_1" }, MSK), {
+    deadlineAt: "2026-11-20T15:00:00.000Z",
+    sourceLessonId: "les_1",
+    studentIds: ["a"],
+    numberIds: ["num_2", "num_1"],
+  });
+});
+
+test("draftTotalTime: minutes × calendar days until the deadline; nothing without a deadline ahead", () => {
+  const dict = getDictionary("ru").planner;
+  const texts = { totalTime: dict.homeworkPlans.createForm.totalTime, duration: dict.statistics.hours.duration };
+  // The picker's value is the device's wall clock, so «ahead» is counted on it.
+  const wall = (day: number, hour: number) => `2026-11-${String(day).padStart(2, "0")}T${String(hour).padStart(2, "0")}:00`;
+  const now = new Date(2026, 10, 16, 15, 0).getTime();
+  assert.equal(draftTotalTime(60, "", now, texts), null);
+  assert.equal(draftTotalTime(60, wall(16, 14), now, texts), null);
+  const plain = (text: string | null) => text?.replaceAll("\u00a0", " ");
+  assert.equal(plain(draftTotalTime(45, wall(16, 20), now, texts)), "всего до срока ≈ 45 мин");
+  assert.equal(plain(draftTotalTime(60, wall(21, 20), now, texts)), "всего до срока ≈ 5 ч");
+  assert.equal(plain(draftTotalTime(50, wall(18, 20), now, texts)), "всего до срока ≈ 1 ч 40 мин");
+});
+
+// ───────────────────────────── the number picker ─────────────────────────────
+
+test("formPickerTopics: a counted number is locked with its reason; several students — the bank without marks", () => {
+  const number = (id: string, status: "GREEN" | "YELLOW" | "RED" | null) => ({ id, number: id, status, lessonMark: "past" as const, inHomeworkUntil: iso(DAY), conditionLatex: null });
+  const topics: ComposeBoardTopic[] = [{ id: "t", title: "T", totalNumbers: 4, conditionsLoaded: true, numbers: [number("1", "GREEN"), number("2", "YELLOW"), number("3", "RED"), number("4", null)] }];
+  const member = (id: string) => ({ id, name: id, login: null });
+  const solo = formPickerTopics({ topics, members: [member("a")] }, "уже засчитан");
+  assert.deepEqual(solo[0]?.numbers.map((entry) => [entry.status, entry.blockedReason]), [["GREEN", "уже засчитан"], ["YELLOW", "уже засчитан"], ["RED", null], [null, null]]);
+  const several = formPickerTopics({ topics, members: [member("a"), member("b")] }, "уже засчитан");
+  assert.ok(several[0]?.numbers.every((entry) => entry.status === undefined && !entry.blockedReason && entry.lessonMark === null && entry.inHomeworkUntil === null));
+});
+
+test("draftPickerTopics: the draft's topics first, without the numbers of the set; an empty topic is dropped", () => {
+  const bank = [
+    { topicId: "a", topicTitle: "A", numbers: [{ id: "a1", number: "1" }, { id: "a2", number: "2" }] },
+    { topicId: "b", topicTitle: "B", numbers: [{ id: "b1", number: "3" }] },
+    { topicId: "c", topicTitle: "C", numbers: [{ id: "c1", number: "4" }, { id: "c2", number: "5" }] },
+  ];
+  const topics = draftPickerTopics(bank, { topicIds: ["c"], existingIds: ["b1", "c1"], statuses: { c2: "YELLOW" }, inHomeworkUntil: { a1: iso(DAY) } }, "уже засчитан");
+  assert.deepEqual(topics.map((topic) => [topic.id, topic.totalNumbers]), [["c", 1], ["a", 2]]);
+  assert.deepEqual(topics[0]?.numbers[0], { id: "c2", number: "5", status: "YELLOW", lessonMark: null, inHomeworkUntil: null, blockedReason: "уже засчитан" });
+  assert.deepEqual(topics[1]?.numbers.map((entry) => [entry.status, entry.inHomeworkUntil, entry.blockedReason]), [[null, iso(DAY), null], [null, null, null]]);
+  assert.deepEqual([draftRoom(0), draftRoom(38), draftRoom(45)], [40, 2, 0]);
 });
 
 // ───────────────────────────── board ─────────────────────────────
 
-test("countIssuable / countIssued: not issued with at least one problem", () => {
+test("countIssuable / countIssued: not issued, not waiting for the AI, with at least one problem", () => {
   const participants = [
     participant("a", { items: [item("120")] }),
     participant("b", { items: [item("112")], issuedAssignmentId: "hw_1", issuedAt: iso(-DAY) }),
     participant("c"),
+    participant("d", { items: [item("118")], planGeneratedAt: null }),
+    // A failed edit leaves the set as it was: it can be issued.
+    participant("e", { items: [item("118")], planGeneratedAt: null, planError: "plan-error:editNoChanges" }),
   ];
-  assert.equal(countIssuable(participants), 1);
+  assert.equal(countIssuable(participants), 2);
   assert.equal(countIssued(participants), 1);
   assert.equal(countIssuable([]), 0);
+});
+
+test("draftStateText: whose eyes the draft is hidden from, how much of it is issued", () => {
+  const texts = getDictionary("ru").planner.homeworkPlans.detail;
+  assert.equal(draftStateText({ issued: 0, total: 1 }, texts), "Черновик · ученик его не видит");
+  assert.equal(draftStateText({ issued: 0, total: 3 }, texts), "Черновик · ученики его не видят");
+  assert.equal(draftStateText({ issued: 1, total: 3 }, texts), "Черновик · выдано 1 из 3");
+  assert.equal(draftStateText({ issued: 1, total: 1 }, texts), "Выдано");
+});
+
+test("shownDraftItem: the picked number, else the first counted one, else the first", () => {
+  const items = [item("120"), item("124", { studentStatus: "YELLOW" }), item("127", { studentStatus: "RED" })];
+  assert.equal(shownDraftItem(items, "num_127")?.number, "127");
+  assert.equal(shownDraftItem(items, "num_gone")?.number, "124");
+  assert.equal(shownDraftItem([item("120"), item("127", { studentStatus: "RED" })], undefined)?.number, "120");
+  assert.equal(shownDraftItem([], undefined), null);
 });
 
 test("toDraftItems: a draft shows only the main part with the draft's fields", () => {
@@ -176,23 +276,10 @@ test("toDraftItems: a draft shows only the main part with the draft's fields", (
   assert.deepEqual(toDraftItems(rows), [item("120")]);
 });
 
-test("idsWithout / idsWith: the complete set after removing or appending a number", () => {
-  const items = [item("120"), item("124"), item("127")];
-  assert.deepEqual(idsWithout(items, "item_124"), ["num_120", "num_127"]);
-  assert.deepEqual(idsWithout(items, "missing"), ["num_120", "num_124", "num_127"]);
-  assert.deepEqual(idsWith(items, "num_130"), ["num_120", "num_124", "num_127", "num_130"]);
-  // A number that is already in the set is not sent twice.
-  assert.deepEqual(idsWith(items, "num_124"), ["num_120", "num_124", "num_127"]);
-});
-
-test("freeTopicNumbers: numbers of the topic that are not in the set, in topic order", () => {
-  const numbers = [
-    { id: "num_1", number: "1" },
-    { id: "num_2", number: "2" },
-    { id: "num_3", number: "3" },
-  ];
-  assert.deepEqual(freeTopicNumbers(numbers, ["num_2"]), [numbers[0], numbers[2]]);
-  assert.deepEqual(freeTopicNumbers(numbers, ["num_1", "num_2", "num_3"]), []);
+test("setNumberIds / withDraftNumbers: the complete set, each number once", () => {
+  const ids = setNumberIds([item("120"), item("124")]);
+  assert.deepEqual(ids, ["num_120", "num_124"]);
+  assert.deepEqual(withDraftNumbers(ids, ["num_130", "num_124", "num_130"]), ["num_120", "num_124", "num_130"]);
 });
 
 test("replaceDraftItems / markDraftParticipantPending: only the named participant changes", () => {
@@ -201,9 +288,11 @@ test("replaceDraftItems / markDraftParticipantPending: only the named participan
   assert.deepEqual(replaced.participants[0]?.items, [item("124")]);
   assert.equal(replaced.participants[1], board.participants[1]);
 
-  const pending = markDraftParticipantPending(board, "a");
+  const pending = markDraftParticipantPending(board, "a", iso(0));
   assert.equal(pending.participants[0]?.planError, null);
   assert.equal(pending.participants[0]?.planGeneratedAt, null);
+  // The 15 minutes of a lost pick are counted from this request.
+  assert.equal(pending.participants[0]?.planRequestedAt, iso(0));
   // The set stays until the new plan arrives.
   assert.deepEqual(pending.participants[0]?.items, [item("120")]);
   assert.equal(pending.participants[1], board.participants[1]);
@@ -263,6 +352,8 @@ test("issueOutcomeOf: draft.issue.mixed — one issued, two failures", () => {
   });
   assert.equal(outcome.notice, "issuedTo");
   assert.equal(outcome.issuedCount, 1);
+  // What «Отменить» takes back.
+  assert.deepEqual(outcome.assignmentIds, ["hw_1"]);
   assert.deepEqual(outcome.failures, [
     { participantId: "lp_Артём", name: "Артём", message: "Номера 127, 130 ученик уже решил" },
     { participantId: "lp_Полина", name: "Полина", message: "Набор пуст — добавьте номера." },
@@ -276,23 +367,10 @@ test("issueOutcomeOf: draft.issue.repeat — only failures, no success notice", 
 });
 
 test("issueOutcomeOf: nobody new and nobody failed — everyone already has the homework", () => {
-  assert.deepEqual(issueOutcomeOf({ issued: [], failed: [] }), { issuedCount: 0, notice: "alreadyIssued", failures: [] });
+  assert.deepEqual(issueOutcomeOf({ issued: [], failed: [] }), { issuedCount: 0, notice: "alreadyIssued", failures: [], assignmentIds: [] });
 });
 
-// Finding #121: the "add a problem" grid of a draft is virtualised with a column count from the width.
-test("numberGridColumns fits as many tiles as the width allows, never fewer than one", () => {
-  // 358 pt of content (390 pt phone less two 16 pt gutters), 84 pt tiles, 8 pt gaps: 4 × 84 + 3 × 8 = 360 > 358.
-  assert.equal(numberGridColumns(358, 84, 8), 3);
-  assert.equal(numberGridColumns(360, 84, 8), 4);
-  assert.equal(numberGridColumns(84, 84, 8), 1);
-  assert.equal(numberGridColumns(40, 84, 8), 1);
-  // Not measured yet / nonsense input.
-  assert.equal(numberGridColumns(0, 84, 8), 1);
-  assert.equal(numberGridColumns(Number.NaN, 84, 8), 1);
-  assert.equal(numberGridColumns(500, 0, 8), 1);
-});
-
-// The text diet: a draft row has ONE caption, its deadline, worded like a homework row's.
+// The deadline of a draft row, worded like a homework row's.
 test("draftDeadlineCaption: the deadline in short words; red only while a passed deadline still blocks sets", () => {
   const copy = getMobileDictionary("ru").common.deadline;
   // Wednesday 18 November 2026, 12:00 Moscow time.

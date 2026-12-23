@@ -1,6 +1,7 @@
 import type { HomeworkPlanParticipant } from '@/api/types';
+import { useI18n } from '@/i18n';
 import { useTheme } from '@/theme';
-import { Avatar, Icon, ListRow, Spinner, accessibilityLabelOf } from '@/ui';
+import { Avatar, ListRow, Spinner, accessibilityLabelOf } from '@/ui';
 
 import { isIssued } from './drafts-logic';
 import type { CaptionText } from './use-draft-caption';
@@ -18,32 +19,27 @@ export type DraftParticipantRowProps = {
 };
 
 /**
- * One student of a homework draft (layout: mockup `T-hwplan`): avatar, name and ONE mark on the right — a
- * spinner while the AI selects, a check once the homework is issued, else the number of problems in the
- * set. A caption appears only when the plan failed («Ошибка», red). The whole row opens the student's set,
- * where it is edited, rebuilt and assigned.
+ * One student of a homework draft: avatar, name and ONE element on the right — a spinner while the AI selects, «Выдано»
+ * once he has the homework, else the number of problems in his set. A caption appears only when the pick failed («Ошибка»,
+ * red) or two students have the same name (the login). The whole row opens the student's set.
  */
 export function DraftParticipantRow({ participant, caption, planPending, selected = false, divider, onPress }: DraftParticipantRowProps) {
   const theme = useTheme();
-  const issued = isIssued(participant);
+  const { dict } = useI18n();
+  const count = participant.items.length;
+  const meta = isIssued(participant) ? dict.planner.homeworkPlans.board.issued : count > 0 && !caption.attention ? String(count) : undefined;
   return (
     <ListRow
       left={<Avatar name={participant.studentName} tone="neutral" />}
       title={participant.studentName}
-      subtitle={caption.row ?? undefined}
+      subtitle={caption.row ?? participant.studentLogin ?? undefined}
       subtitleTone={caption.attention ? 'attention' : 'muted'}
-      meta={!planPending && !issued && !caption.attention ? String(participant.items.length) : undefined}
-      right={
-        planPending ? (
-          <Spinner size={theme.sizes.icon.sm} color="accentSolid" />
-        ) : issued ? (
-          <Icon name="check" size={theme.sizes.icon.md} color="textMuted" />
-        ) : undefined
-      }
+      meta={planPending ? undefined : meta}
+      right={planPending ? <Spinner size={theme.sizes.icon.sm} color="accentSolid" /> : undefined}
       selected={selected}
       divider={divider}
       onPress={onPress}
-      accessibilityLabel={accessibilityLabelOf([participant.studentName, caption.text])}
+      accessibilityLabel={accessibilityLabelOf([participant.studentName, participant.studentLogin, caption.text])}
       testID={`draft-participant-toggle-${participant.id}`}
     />
   );

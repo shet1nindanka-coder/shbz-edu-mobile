@@ -11,7 +11,7 @@ import { ListToolbar } from '@/components/list-toolbar';
 import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
 import { ProgressHistorySheet } from '@/components/progress-history';
 import { JOURNAL_EXPORT_MAX_ROWS } from '@/domain/journal-export';
-import { JOURNAL_STEP } from '@/domain/journal-query';
+import { zonedDayKey } from '@/domain/time-zone';
 import { format, useI18n } from '@/i18n';
 import { useRefetchOnFocus } from '@/navigation';
 import type { ScreenParams } from '@/navigation';
@@ -22,7 +22,7 @@ import { useNowTick } from '@/services/clock';
 import { downloadedFileUri, shareFile } from '@/services/files';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Card, EmptyState, IconButton, LoadingState, Notice, Panel, Panels, Screen, SectionCaption, Text } from '@/ui';
+import { Button, Card, EmptyState, IconButton, LoadingState, Notice, Panel, Panels, Screen, Text } from '@/ui';
 
 import { ListSlice } from './list-slice';
 import { JournalDetailBody } from './panel/journal-detail-body';
@@ -32,7 +32,7 @@ import {
   exportMimeType,
   initialJournalState,
   journalChips,
-  journalDays,
+  journalCountShown,
   journalGroups,
   journalNarrowed,
   journalPeriodLabel,
@@ -52,18 +52,16 @@ export type DeveloperJournalScreenProps = ScreenParams['developer.journal'];
 
 type ProgressRef = NonNullable<JournalEntry['progressRef']>;
 
-type Row = { kind: 'day'; key: string; label: string } | { kind: 'entry'; entry: JournalEntry; first: boolean; last: boolean };
-
 type PageNotice = { tone: 'success' | 'error'; text: string };
 
 /**
- * `developer.journal` (07 §1.10 as changed by 91-sync-developer C7–C8 and 93-sync-developer C3; the site's
+ * `developer.journal` (07 §1.10 as changed by 91-sync-developer C7–C8, 93-sync-developer C3 and 97-sync-developer §2.4; the site's
  * `/developer/panel/journal`, a feed after GitHub's audit log and Stripe's events): a page of the section
  * «Панель · Журнал · Статистика». The platform's one search pattern on top — the people search (name or
  * surname), the «что показано» sheet (period, sections — several at once —, outcome) and removable chips (also
  * «Кто: …» set from an entry, and the legacy category of an old link) — and the «Выгрузить» menu (CSV / JSON
- * with the page's filters) next to it. The feed is grouped by the user's days, a row is «кто → что» with its
- * time and section; no avatars. A row opens every field of the entry: a sheet on a phone, the panel next to
+ * with the page's filters) next to it. The feed is ONE card from the first entry to the last (owner 23.12.2026: no days
+ * between the rows); a row is «кто → что» with its moment, in which the day stands («вчера, 15:30»); no avatars. A row opens every field of the entry: a sheet on a phone, the panel next to
  * the feed on a tablet. «Показать ещё» by 50 up to 500. On a phone the feed is the page: the header scrolls away
  * with it and the rows run under the dock.
  *
@@ -87,7 +85,7 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
     setState(initialJournalState({ outcome, days, section, actor }));
   }
 
-  // "Today" of the day captions; a minute is as fine as they show.
+  // «Сегодня» and «вчера» of the rows; a minute is as fine as they show.
   const now = useNowTick(60_000);
   const [detail, setDetail] = useState<JournalEntry | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -111,20 +109,6 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
   const feed = journal.data;
   const entries = useMemo(() => feed?.entries ?? [], [feed]);
   const switching = journal.isPlaceholderData;
-
-  const rows = useMemo<Row[]>(
-    () =>
-      journalDays(entries, now, dict.planner.common.days, locale, zone).flatMap((day) => [
-        { kind: 'day' as const, key: day.key, label: day.label },
-        ...day.entries.map((entry, index) => ({
-          kind: 'entry' as const,
-          entry,
-          first: index === 0,
-          last: index === day.entries.length - 1,
-        })),
-      ]),
-    [entries, now, dict.planner.common.days, locale, zone],
-  );
 
   const { refreshing, refresh } = usePullRefresh([journal]);
   const refreshFailure = refreshFailureOf(journal);
@@ -250,9 +234,9 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
     </View>
   );
 
-  // The toolbar already counts the feed («За неделю 12»): how much of it is on screen is said only for one longer than a portion.
+  // The toolbar already counts the feed («За неделю 12»): how much of it is on screen is said only while something is not.
   const footer =
-    feed && entries.length > 0 && feed.total > JOURNAL_STEP ? (
+    feed && journalCountShown(entries.length, feed.total) ? (
       <View style={[styles.footer, theme.tablet ? styles.footerPanel : null]}>
         <Text variant="small" color="textMuted" align="center" testID="journal-shown">
           {format(t.shownOf, { shown: entries.length, total: feed.total })}
@@ -265,11 +249,11 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
             onPress={() => setState((current) => withJournalMore(current, feed.nextShow))}
             testID="journal-more"
           />
-        ) : feed.total > entries.length ? (
+        ) : (
           <Text variant="small" color="textMuted" align="center" testID="journal-refine">
             {t.refine}
           </Text>
-        ) : null}
+        )}
       </View>
     ) : null;
 
@@ -305,24 +289,21 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
 
   const list = (
     <FlashList
-      data={rows}
-      keyExtractor={(row) => (row.kind === 'day' ? `d:${row.key}` : row.entry.id)}
-      getItemType={(row) => row.kind}
-      renderItem={({ item }) =>
-        item.kind === 'day' ? (
-          <SectionCaption style={[styles.day, theme.tablet ? styles.dayPanel : null]} testID={`journal-day-${item.key}`}>
-            {item.label}
-          </SectionCaption>
-        ) : (
-          <View style={switching ? styles.stale : null} testID={`journal-entry-${item.entry.id}`}>
-            <ListSlice first={item.first} last={item.last} inCard={theme.tablet}>
-              <JournalEntryCard entry={item.entry} divider={!item.last} selected={shownEntry?.id === item.entry.id} onOpen={openDetail} />
+      data={entries}
+      keyExtractor={(entry) => entry.id}
+      renderItem={({ item, index }) => {
+        const last = index === entries.length - 1;
+        return (
+          <View style={switching ? styles.stale : null} testID={`journal-entry-${item.id}`}>
+            <ListSlice first={index === 0} last={last} inCard={theme.tablet}>
+              <JournalEntryCard entry={item} now={now} divider={!last} selected={shownEntry?.id === item.id} onOpen={openDetail} />
             </ListSlice>
           </View>
-        )
-      }
-      // The selected row and the dimming live outside the entries.
-      extraData={[switching, shownEntry?.id, locale, zone]}
+        );
+      }}
+      // The selected row and the dimming live outside the entries; at the device's midnight a bare time becomes «вчера, …»,
+      // and a longer feed makes a row of the one that was the last.
+      extraData={[switching, shownEntry?.id, entries.length, zonedDayKey(now, zone), locale, zone]}
       ListHeaderComponent={
         theme.tablet ? (
           header
@@ -420,10 +401,8 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
 }
 
 const useStyles = makeStyles((t) => ({
-  header: { gap: t.space.sm, paddingBottom: t.space.xs },
-  headerPanel: { paddingHorizontal: t.space.card, paddingTop: t.space.card },
-  day: { paddingTop: t.space.md, paddingBottom: t.space.sm },
-  dayPanel: { paddingHorizontal: t.space.card },
+  header: { gap: t.space.md, paddingBottom: t.space.md },
+  headerPanel: { paddingHorizontal: t.space.card, paddingTop: t.space.card, paddingBottom: t.space.xs },
   // Rows of the previous selection, while the new one loads.
   stale: { opacity: 0.55 },
   footer: { gap: t.space.md, paddingTop: t.space.md },

@@ -54,7 +54,6 @@ const noDateLabel: Record<Locale, string> = { ru: "Без даты", en: "No dat
  *
  * | style            | options                                              | ru-RU                   | en-GB                    |
  * |------------------|------------------------------------------------------|-------------------------|--------------------------|
- * | date             | day numeric, month long, year numeric                | 5 ноября 2026 г.        | 5 November 2026          |
  * | shortDate        | day numeric, month long, year numeric, « г.» removed | 5 ноября 2026           | 5 November 2026          |
  * | dateTime         | dd, mm, yyyy, hh, mm                                 | 05.11.2026, 09:07       | 05/11/2026, 09:07        |
  * | dateTimeSeconds  | dateStyle short, timeStyle medium                    | 05.11.2026, 09:07:09    | 05/11/2026, 09:07:09     |
@@ -75,7 +74,6 @@ const noDateLabel: Record<Locale, string> = { ru: "Без даты", en: "No dat
  * | weekdayDayMonthTime | weekday long, day numeric, month long, hour, minute | четверг, 5 ноября в 09:07 | Thursday 5 November at 09:07 |
  */
 export type MskDateStyle =
-  | "date"
   | "shortDate"
   | "dateTime"
   | "dateTimeSeconds"
@@ -109,9 +107,6 @@ function renderParts(parts: MskParts, style: MskDateStyle, locale: Locale): stri
   const numericDate = `${two(parts.day)}${separator}${two(parts.month)}${separator}${parts.year}`;
 
   switch (style) {
-    case "date":
-      // The site's `formatDate` prints the day without a leading zero since 09.12.2026 (one date format).
-      return `${parts.day} ${month} ${parts.year}${yearSuffix}`;
     case "shortDate":
       return `${parts.day} ${month} ${parts.year}`;
     case "fullDate":
@@ -195,33 +190,8 @@ export function formatDayKey(key: string, style: MskDateStyle, locale: Locale = 
   return formatInZone(dayKeyToDate(key), style, locale, SCHOOL_ZONE);
 }
 
-// The four formatters of the site's `lib/utils.ts`, same names and signatures. A missing value prints
+// The date formatter left in the site's `lib/utils.ts`, same name and signature. A missing value prints
 // «Без даты» / "No date"; so does an unparsable one (the site would throw a RangeError there).
-
-/** «16 ноября 2026» / "16 November 2026" — card captions (no trailing « г.»). */
-export function formatShortDate(value?: Date | string | null, locale: Locale = DEFAULT_LOCALE, zone: DisplayZone = DEVICE_ZONE) {
-  return formatInZone(value, "shortDate", locale, zone) ?? noDateLabel[locale];
-}
-
-/** «8 декабря 2026 г.» / "8 December 2026" — the day without a leading zero (QA 09.12.2026, one date format). */
-export function formatDate(value?: Date | string | null, locale: Locale = DEFAULT_LOCALE, zone: DisplayZone = DEVICE_ZONE) {
-  return formatInZone(value, "date", locale, zone) ?? noDateLabel[locale];
-}
-
-/**
- * Дата словами и время: «14 декабря 2026 г., 23:59». Для сроков, которые ученик читает в тексте
- * («до …»): тот же вид даты, что у `formatDate`, плюс время, а не «14.12.2026, 23:59» (QA 09.12.2026).
- */
-export function formatDateWithTime(
-  value?: Date | string | null,
-  locale: Locale = DEFAULT_LOCALE,
-  zone: DisplayZone = DEVICE_ZONE
-) {
-  const date = formatInZone(value, "date", locale, zone);
-  const time = formatInZone(value, "time", locale, zone);
-
-  return date !== null && time !== null ? `${date}, ${time}` : noDateLabel[locale];
-}
 
 /** «16.11.2026, 18:00» / "16/11/2026, 18:00". */
 export function formatDateTime(value?: Date | string | null, locale: Locale = DEFAULT_LOCALE, zone: DisplayZone = DEVICE_ZONE) {

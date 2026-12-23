@@ -2,12 +2,12 @@ import { View } from 'react-native';
 
 import type { HomeworkPhotoGallery, HomeworkPhotoRef } from '@/api/types';
 import { PhotoThumb } from '@/components/files';
+import { shortDateTime } from '@/domain/dates';
 import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Text } from '@/ui';
 
 import { photoGalleryGroups } from './review-logic';
-import { shortDateTime } from './short-date';
 
 /** Every photo of a homework in the order the gallery shows them: attached now, then the checked batches (newest first). */
 export function galleryPhotos(gallery: HomeworkPhotoGallery): HomeworkPhotoRef[] {
@@ -20,7 +20,7 @@ export type ReviewPhotoGalleryProps = {
   deadlineAt: string | null;
   /** «Последняя автопроверка — …», or null before the first finished check. */
   lastChecked: string | null;
-  /** «Сейчас»: a year is written only when it is another one. */
+  /** «Сейчас»: the year is written only at a far date (`yearMatters`). */
   now: number;
   /** A thumb was pressed: its index in `galleryPhotos(gallery)`. */
   onOpen: (index: number) => void;
@@ -38,7 +38,7 @@ export function ReviewPhotoGallery({ gallery, deadlineAt, lastChecked, now, onOp
   const theme = useTheme();
   const { dict, locale, zone } = useI18n();
   const t = dict.students.review;
-  const groups = photoGalleryGroups(gallery, deadlineAt, dict.student.photos.gallery, (iso) => shortDateTime(iso, now, locale, zone));
+  const groups = photoGalleryGroups(gallery, deadlineAt, dict.student.photos.gallery, (iso) => shortDateTime(iso, locale, zone, now));
   const total = groups.reduce((sum, group) => sum + group.photos.length, 0);
 
   if (total === 0) {

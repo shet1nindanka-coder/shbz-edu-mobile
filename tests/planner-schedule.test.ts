@@ -9,6 +9,7 @@ import type { ScheduleLessonDto } from "@/api/types";
 import { fixedOffsetZone } from "@/domain/time-zone";
 import {
   buildStaffWeeks,
+  hasMixedLessons,
   lessonsByDay,
   monthKeyOf,
   monthOf,
@@ -21,6 +22,8 @@ import {
   staffBadge,
   staffDayMarks,
   staffLessonMeta,
+  staffListParts,
+  staffRowName,
   staffRowState,
   staffSeats,
   staffSeatsShort,
@@ -155,14 +158,45 @@ test("staffBadge: the status wins, then «Вы ведёте» (teacher only), th
 });
 
 test("staffRowState: the row draws the state only where it says something new", () => {
-  assert.equal(staffRowState(lesson({ id: "a", status: "ACTIVE", canOpenBoard: true }), "TEACHER"), "statusActive");
+  assert.equal(staffRowState(lesson({ id: "a", status: "ACTIVE", canOpenBoard: true }), "TEACHER", true), "statusActive");
   // A lesson that is over is a muted row; the word is spoken.
-  assert.equal(staffRowState(lesson({ id: "a", status: "FINISHED" }), "TEACHER"), null);
-  // «Вы ведёте» of an open lesson; an individual one in a teacher's calendar is his by nature.
-  assert.equal(staffRowState(lesson({ id: "a", canOpenBoard: true }), "TEACHER"), "ownBadge");
-  assert.equal(staffRowState(lesson({ id: "a", isOpen: false, canOpenBoard: true, studentNames: ["Софья"] }), "TEACHER"), null);
-  assert.equal(staffRowState(lesson({ id: "a", isOpen: false, canOpenBoard: true }), "DEVELOPER"), "privateBadge");
-  assert.equal(staffRowState(lesson({ id: "a" }), "TEACHER"), null);
+  assert.equal(staffRowState(lesson({ id: "a", status: "FINISHED" }), "TEACHER", true), null);
+  // «Вы ведёте» only in a day that has others' lessons too (98 O3), of what is over as well.
+  assert.equal(staffRowState(lesson({ id: "a", canOpenBoard: true }), "TEACHER", false), null);
+  assert.equal(staffRowState(lesson({ id: "a", canOpenBoard: true }), "TEACHER", true), "ownBadge");
+  assert.equal(staffRowState(lesson({ id: "a", status: "FINISHED", canOpenBoard: true }), "TEACHER", true), "ownBadge");
+  assert.equal(staffRowState(lesson({ id: "a", isOpen: false, canOpenBoard: true, studentNames: ["Софья"] }), "TEACHER", true), "ownBadge");
+  assert.equal(staffRowState(lesson({ id: "a", isOpen: false, canOpenBoard: true }), "DEVELOPER", false), "privateBadge");
+  assert.equal(staffRowState(lesson({ id: "a" }), "TEACHER", true), null);
+});
+
+test("staffListParts: two titled parts only when a teacher has both kinds; the developer has one list", () => {
+  const texts = { mine: "Мои занятия", open: "Открытые занятия", canSignUp: "Можно записаться", canLead: "Можно вести" };
+  const own = lesson({ id: "own", canOpenBoard: true, lead: "own" });
+  const free = lesson({ id: "free", lead: "claim" });
+  const full = lesson({ id: "full", lead: "taken" });
+  const shape = (parts: ReturnType<typeof staffListParts<ScheduleLessonDto>>) => parts.map((part) => [part.key, part.title, part.lessons.map((entry) => entry.id)]);
+  assert.deepEqual(shape(staffListParts([free, own, full], "TEACHER", texts)), [
+    ["own", "Мои занятия", ["own"]],
+    ["other", "Можно вести", ["free", "full"]],
+  ]);
+  // None of the others' can be taken: the title does not promise it.
+  assert.equal(staffListParts([own, full], "TEACHER", texts)[1]?.title, "Открытые занятия");
+  assert.deepEqual(shape(staffListParts([own], "TEACHER", texts)), [["all", null, ["own"]]]);
+  assert.deepEqual(shape(staffListParts([free, full], "TEACHER", texts)), [["all", null, ["free", "full"]]]);
+  assert.deepEqual(shape(staffListParts([free, own], "DEVELOPER", texts)), [["all", null, ["free", "own"]]]);
+  assert.deepEqual(staffListParts([], "TEACHER", texts), []);
+  assert.deepEqual([hasMixedLessons([own, free], "TEACHER"), hasMixedLessons([own], "TEACHER"), hasMixedLessons([own, free], "DEVELOPER")], [true, false, false]);
+});
+
+test("staffRowName: an auto-titled lesson of one student is his name, and the caption goes on to who leads it", () => {
+  const solo = { id: "a", isOpen: false, autoTitle: true, title: "Математика, четверг 18:00", nameNearTime: "Математика", studentNames: ["Софья"] };
+  assert.deepEqual(staffRowName(lesson(solo)), { name: "Софья", student: null });
+  assert.deepEqual(staffLessonMeta(lesson(solo), "DEVELOPER", card), { caption: "Ведёт Игорь", full: "Софья · Ведёт Игорь" });
+  assert.deepEqual(staffRowName(lesson({ ...solo, autoTitle: false, nameNearTime: "Подготовка" })), { name: "Подготовка", student: "Софья" });
+  assert.deepEqual(staffRowName(lesson({ ...solo, studentNames: ["Софья", "Артём"] })), { name: "Математика", student: null });
+  // An open lesson never names its students.
+  assert.deepEqual(staffRowName(lesson({ ...solo, isOpen: true })), { name: "Математика", student: null });
 });
 
 test("staffLessonMeta: students first, then the leaders (the viewer's own lesson: only the others), then the seats", () => {

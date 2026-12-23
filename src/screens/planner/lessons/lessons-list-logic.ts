@@ -1,11 +1,12 @@
-// Pure rules of the lessons list (docs/spec/05-teacher-lessons-plans.md §1.1, 93-sync-lessons §2.4): which section a lesson
-// belongs to and in which order. No React, no RN imports — unit-tested in tests/planner-lessons.test.ts.
+// Pure rules of the lessons list (93-sync-lessons §2.4; 98 §3.5): which section a lesson belongs to and in which order — the
+// sections have no captions, they are one list and the fold under it. What a row shows is shared: `@/components/lesson-row`. No
+// React, no RN imports — unit-tested in tests/planner-lessons.test.ts.
 import type { DerivedLessonStatus, LessonListItem, LessonListQuery } from '@/api/types';
+import { isUntimedLesson } from '@/components/lesson-row/logic';
 import { LESSON_LIST_STEP } from '@/domain/lesson-list';
 import { deriveLessonStatus } from '@/domain/lesson-status';
 import { toEpochMs } from '@/domain/moscow-time';
 import { DEVICE_ZONE, zonedDayKey, type DisplayZone } from '@/domain/time-zone';
-import { format } from '@/lib/i18n';
 
 export type LessonSectionKey = 'untimed' | 'today' | 'upcoming' | 'past';
 
@@ -14,24 +15,6 @@ export type LessonSection = { key: LessonSectionKey; lessons: LessonListItem[] }
 /** "Lesson date" of the site: the scheduled start, or the creation time of an unscheduled lesson. */
 export function lessonDateOf(lesson: Pick<LessonListItem, 'startsAt' | 'createdAt'>): string {
   return lesson.startsAt ?? lesson.createdAt;
-}
-
-/**
- * What a lesson's caption says about its time (93-sync-lessons §2.4, §2.7.1; the site's
- * `startsAt ? formatDateTime(startsAt) : noTimeShort`): the start — only its clock in «Сегодня», where the
- * day is the section's — or `none` («время не назначено») for ANY lesson without a start. A finished lesson
- * without one is still placed by its creation day, but that instant is never shown as if it were its start.
- */
-export type LessonTimeCaption = { kind: 'none' } | { kind: 'clock' | 'dateTime'; at: string };
-
-export function lessonTimeCaption(lesson: Pick<LessonListItem, 'startsAt'>, today: boolean): LessonTimeCaption {
-  if (!lesson.startsAt) return { kind: 'none' };
-  return { kind: today ? 'clock' : 'dateTime', at: lesson.startsAt };
-}
-
-/** A lesson that waits for its time («Без времени»): no start and not finished (93-sync-lessons §2.4). */
-export function isUntimedLesson(lesson: Pick<LessonListItem, 'startsAt' | 'status'>): boolean {
-  return !lesson.startsAt && lesson.status !== 'FINISHED';
 }
 
 /**
@@ -103,38 +86,6 @@ export function hasOnlyPast(sections: readonly LessonSection[], pastTotal: numbe
  */
 export function nextOnlyPast(before: boolean, answer: { sections: readonly LessonSection[]; pastTotal: number } | null): boolean {
   return answer === null ? before : hasOnlyPast(answer.sections, answer.pastTotal);
-}
-
-/**
- * How many lessons «Ближайшие» has in all: the total of the answer counts from tomorrow on, and a lesson that began
- * yesterday and still runs stands at the head of the section too.
- */
-export function aheadTotal(lessons: readonly LessonListItem[], upcomingTotal: number, now: number, zone: DisplayZone = DEVICE_ZONE): number {
-  const todayKey = zonedDayKey(now, zone);
-  return upcomingTotal + lessons.filter((lesson) => zonedDayKey(lessonDateOf(lesson), zone) < todayKey).length;
-}
-
-/**
- * Who the lesson is for on the meta line: the only student of an individual lesson; an open lesson says how
- * many signed up (`openLabel` gets `{n}`); nobody else is named.
- */
-export function lessonAudience(lesson: Pick<LessonListItem, 'soloStudentName' | 'isOpen' | 'participantsCount'>, openLabel?: string): string | null {
-  if (lesson.isOpen) return openLabel ? format(openLabel, { n: lesson.participantsCount }) : null;
-  return lesson.soloStudentName ?? null;
-}
-
-export type LessonChips = {
-  /** Participants whose plan failed; `null` = no chip. */
-  errors: number | null;
-  /** «подбор идёт {ready} / {total}»: only while a pick is still running (`pendingCount > 0`, 93-sync-lessons §1.9). */
-  selecting: { ready: number; total: number } | null;
-};
-
-export function lessonChips(lesson: Pick<LessonListItem, 'failedCount' | 'readyCount' | 'participantsCount' | 'pendingCount'>): LessonChips {
-  return {
-    errors: lesson.failedCount > 0 ? lesson.failedCount : null,
-    selecting: lesson.pendingCount > 0 ? { ready: lesson.readyCount, total: lesson.participantsCount } : null,
-  };
 }
 
 const STATUS_RANK: Record<DerivedLessonStatus, number> = { PLANNED: 0, ACTIVE: 1, FINISHED: 2 };

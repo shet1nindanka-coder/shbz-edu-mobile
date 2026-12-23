@@ -8,15 +8,15 @@ import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
 import { BottomSheet, Button, Segmented, Text, TextArea } from '@/ui';
 
-import { AI_APPEND_DEFAULT, AI_APPEND_MAX, aiPickModes, aiPickRequest, type AiPickMode } from './board-logic';
+import { AI_APPEND_DEFAULT, AI_APPEND_MAX, aiPickModes, aiPickRequest, type AiPickMode, type AiPickTarget } from './board-logic';
 import { CountStepper } from './count-stepper';
 
 export type AiPickSheetProps = {
   visible: boolean;
   /** The student's set has numbers: the pick appends or edits (or, on an open lesson, replaces). */
   hasItems: boolean;
-  /** An open lesson: «Заменить набор» is offered too. */
-  isOpen: boolean;
+  /** Whose set it is: an open lesson may be replaced too, a homework draft is edited or picked anew (`aiPickModes`). */
+  target: AiPickTarget;
   /** The student's name: the sheet's title says whose set it is. */
   studentName: string;
   onClose: () => void;
@@ -29,25 +29,27 @@ export type AiPickSheetProps = {
  * written in words — there is no topic picker (owner 01.12.2026). An empty set is picked from the comment;
  * a set with numbers gets new ones at the end of the main part («Добавить к набору», how many — 1…10) or is
  * edited on request («Изменить по просьбе»: the AI removes and adds only what is asked); an open lesson can
- * also replace the set. Why each mode is safe is a hint; that a replace loses unmarked numbers is a warning
- * and stays visible.
+ * also replace the set. A homework draft is edited by request or picked anew (owner 23.12.2026). Why an edit is safe is a hint;
+ * that a new pick loses the set is a warning and stays visible.
  */
-export function AiPickSheet({ visible, hasItems, isOpen, studentName, onClose, onClosed, onSubmit }: AiPickSheetProps) {
+export function AiPickSheet({ visible, hasItems, target, studentName, onClose, onClosed, onSubmit }: AiPickSheetProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.planner.lessonBoard.aiPick;
-  const [mode, setMode] = useState<AiPickMode>('append');
+  // The words that differ for a draft: «Подобрать заново», «Весь набор заменится новым.»
+  const texts = target === 'draft' ? { ...t, ...dict.planner.homeworkPlans.aiPick } : t;
+  const [picked, setPicked] = useState<AiPickMode | null>(null);
   const [note, setNote] = useState('');
   const [addCount, setAddCount] = useState(AI_APPEND_DEFAULT);
 
-  const modes = aiPickModes(hasItems, isOpen);
-  const current: AiPickMode | null = modes.length === 0 ? null : modes.includes(mode) ? mode : 'append';
+  const modes = aiPickModes(hasItems, target);
+  const current: AiPickMode | null = picked !== null && modes.includes(picked) ? picked : (modes[0] ?? null);
   const editing = current === 'edit';
   const appending = current === 'append';
-  const request = aiPickRequest({ mode: current ?? 'append', note, addCount }, hasItems, isOpen);
+  const request = aiPickRequest({ mode: current ?? 'append', note, addCount }, hasItems, target);
 
   const reset = () => {
-    setMode('append');
+    setPicked(null);
     setNote('');
     setAddCount(AI_APPEND_DEFAULT);
   };
@@ -57,7 +59,7 @@ export function AiPickSheet({ visible, hasItems, isOpen, studentName, onClose, o
     onClose();
   };
 
-  const modeLabels: Record<AiPickMode, string> = { append: t.modeAppend, edit: t.modeEdit, replace: t.modeReplace };
+  const modeLabels: Record<AiPickMode, string> = { append: t.modeAppend, edit: texts.modeEdit, replace: texts.modeReplace };
 
   return (
     <BottomSheet
@@ -89,13 +91,13 @@ export function AiPickSheet({ visible, hasItems, isOpen, studentName, onClose, o
             accessibilityLabel={t.modeAria}
             options={modes.map((value) => ({ value, label: modeLabels[value] }))}
             value={current}
-            onChange={setMode}
+            onChange={setPicked}
             testID="lesson-ai-pick-mode"
           />
         ) : null}
         <TextArea
           label={editing ? t.editLabel : t.noteLabel}
-          placeholder={editing ? t.editPlaceholder : t.notePlaceholder}
+          placeholder={editing ? texts.editPlaceholder : t.notePlaceholder}
           value={note}
           onChangeText={setNote}
           maxLength={META_LIMITS.maxTeacherNoteLength}
@@ -119,13 +121,13 @@ export function AiPickSheet({ visible, hasItems, isOpen, studentName, onClose, o
         {editing || appending ? (
           <Hint>
             <Text variant="small" color="textMuted">
-              {editing ? t.editNote : t.appendNote}
+              {editing ? texts.editNote : t.appendNote}
             </Text>
           </Hint>
         ) : current === 'replace' ? (
           // A warning, not a hint: the set is replaced — it stays visible with hints off.
           <Text variant="small" color="textMuted" testID="lesson-ai-pick-replace-warning">
-            {t.replaceWarning}
+            {texts.replaceWarning}
           </Text>
         ) : null}
       </View>

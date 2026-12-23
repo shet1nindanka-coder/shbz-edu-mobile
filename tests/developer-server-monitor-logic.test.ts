@@ -27,6 +27,7 @@ import {
   metricTiles,
   metricValueText,
   sampledAtText,
+  sourceLines,
   sparkAria,
   sparkLastPoint,
   sparkPath,
@@ -247,7 +248,8 @@ test("availability: the nodes only when the site was not reachable everywhere, e
     ruOk: 4,
     failures: [1, 2, 3, 4, 5, 6].map((n) => ({ node: `ru${n}`, country: "RU", error: "Connection timed out" })),
   });
-  assert.equal(availabilityCaption(degraded, ru, now, "ru", MOSCOW), "14 из 20 узлов · Россия 4/10 · за границей 10/10");
+  // The line breaks between the facts, never inside «за границей».
+  assert.equal(availabilityCaption(degraded, ru, now, "ru", MOSCOW), "14\u00a0из\u00a020\u00a0узлов\u00a0· Россия\u00a04/10\u00a0· за\u00a0границей\u00a010/10");
   // The first five failed nodes, as on the site.
   assert.equal(
     failedNodesText(degraded, ru),
@@ -261,10 +263,37 @@ test("availability: the nodes only when the site was not reachable everywhere, e
   );
 });
 
+test("sourceLines: each source in a line of its own; a silent one with its reason; none for an old check", () => {
+  const source = (patch: Partial<Check["sources"][number]>): Check["sources"][number] => ({
+    source: "check-host",
+    status: "UP",
+    okCount: 20,
+    totalCount: 20,
+    error: null,
+    reportUrl: null,
+    ...patch,
+  });
+  assert.deepEqual(sourceLines(check(), ru), []);
+  assert.deepEqual(
+    sourceLines(check({ sources: [source({}), source({ source: "globalping", okCount: 14, totalCount: 15, reportUrl: "https://globalping.io?measurement=1" })] }), ru),
+    [
+      { key: "check-host", text: "check-host: 20 из 20", reportUrl: null },
+      { key: "globalping", text: "Globalping: 14 из 15", reportUrl: "https://globalping.io?measurement=1" },
+    ],
+  );
+  const silent = sourceLines(
+    check({ sources: [source({ status: "UNKNOWN", okCount: 0, totalCount: 0, error: "HTTP 502" }), source({ source: "globalping", status: "UNKNOWN", error: null })] }),
+    ru,
+  );
+  assert.deepEqual(silent.map((line) => line.text), ["check-host: нет ответа (HTTP 502)", "Globalping: нет ответа (—)"]);
+});
+
 test("telegramCaption: the failure while failing, else the last delivery and its route", () => {
   assert.equal(telegramCaption(telegram(), ru, now, "ru", MOSCOW), null);
   const ok = { at: "2026-12-21T10:00:00.000Z", route: "relay" as const };
-  assert.equal(telegramCaption(telegram({ lastSuccess: ok }), ru, now, "ru", MOSCOW), "последнее — 21 дек., 13:00, через ретранслятор");
+  assert.equal(telegramCaption(telegram({ lastSuccess: ok }), ru, now, "ru", MOSCOW), "последнее — 21\u00a0дек.,\u00a013:00, через ретранслятор");
+  // One word is never left alone on the second line of a narrow phone.
+  assert.equal(telegramCaption(telegram({ lastSuccess: { ...ok, route: "direct" } }), ru, now, "ru", MOSCOW), "последнее — 21\u00a0дек.,\u00a013:00,\u00a0напрямую");
   assert.equal(
     telegramCaption(telegram({ lastSuccess: ok, lastFailure: { at: "2026-12-21T10:30:00.000Z", error: "ETIMEDOUT" } }), ru, now, "ru", MOSCOW),
     "сбой 21 дек., 13:30: ETIMEDOUT",

@@ -12,6 +12,7 @@ import { useRole } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, EmptyState, LoadingState, PressableScale, Text, TextButton } from '@/ui';
 
+import { heldText, newsKey } from './notification-row';
 import { useNotifications } from './use-shell-data';
 
 const QUERY_KEY = qk('shell', 'listNotifications');
@@ -21,6 +22,10 @@ const QUERY_KEY = qk('shell', 'listNotifications');
  * re-fetches the list; a tap on a row closes the sheet, marks the row read (optimistically — failures are
  * ignored, as on the site) and opens its target. A row whose target the current role cannot open, or
  * that has none (a broadcast), is only marked read.
+ *
+ * The list is the newest 20 and every older unread row (97-sync-student-shell §2.12), 120 at most: plain rows of the sheet's
+ * scroll. Without a connection a tap still opens the target, which shows what is saved or says that there is no connection; the
+ * row is unread again after the reconnect (the site stays where it is: a browser would leave the page).
  */
 export function NotificationsScreen() {
   const styles = useStyles();
@@ -41,19 +46,20 @@ export function NotificationsScreen() {
     void refetch();
   }, [refetch]);
 
-  // Rows that arrive while the sheet is open are highlighted for a moment; the first load is not.
+  // News that arrives while the sheet is open is highlighted for a moment, also a known row that has been raised again; the
+  // first load is not.
   const known = useRef<Set<string> | null>(null);
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
   const items = notifications.data?.notifications;
   useEffect(() => {
     if (!items) return;
     if (known.current === null) {
-      known.current = new Set(items.map((item) => item.id));
+      known.current = new Set(items.map(newsKey));
       return;
     }
-    const arrived = items.filter((item) => !known.current?.has(item.id)).map((item) => item.id);
+    const arrived = items.map(newsKey).filter((key) => !known.current?.has(key));
     if (arrived.length === 0) return;
-    arrived.forEach((id) => known.current?.add(id));
+    arrived.forEach((key) => known.current?.add(key));
     setFresh(new Set(arrived));
     const timer = setTimeout(() => setFresh(new Set()), theme.motion.duration.freshMark);
     return () => clearTimeout(timer);
@@ -80,7 +86,7 @@ export function NotificationsScreen() {
       });
     },
     onSuccess: ({ unreadCount }) => {
-      // The server's count covers rows beyond the 20 shown.
+      // The server's count covers rows beyond the ones shown.
       queryClient.setQueryData<NotificationsResponse>(QUERY_KEY, (current) => (current ? { ...current, unreadCount } : current));
     },
     // A read that starts after the write is consistent with it (and restores the list a cancelled refetch
@@ -145,7 +151,7 @@ export function NotificationsScreen() {
               style={[
                 styles.row,
                 index < items.length - 1 ? styles.rowDivider : null,
-                fresh.has(item.id) ? styles.rowFresh : null,
+                fresh.has(newsKey(item)) ? styles.rowFresh : null,
               ]}
               pressedStyle={{ opacity: 0.6 }}
             >
@@ -154,10 +160,10 @@ export function NotificationsScreen() {
                 {/* As on the site's bell: the title, the whole text and, under it, when. A broadcast opens
                     nothing, and a cancelled lesson's target no longer shows it: the row is the only place
                     where the message can be read. */}
-                <Text variant={unread ? 'bodyBold' : 'bodyStrong'}>{item.title}</Text>
+                <Text variant={unread ? 'bodyBold' : 'bodyStrong'}>{heldText(item.title)}</Text>
                 {item.body ? (
                   <Text variant="small" color="textMuted">
-                    {item.body}
+                    {heldText(item.body)}
                   </Text>
                 ) : null}
                 <Text variant="statLabel" color="textMuted" style={styles.time}>

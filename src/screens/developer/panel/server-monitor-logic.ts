@@ -13,11 +13,11 @@ import {
   type ServerMonitorPeriodDto,
   type ServerMonitorView,
 } from '@/api/types';
-import { formatInZone } from '@/domain/dates';
+import { SOURCE_LABELS } from '@/domain/availability-sources';
+import { formatInZone, shortDateTime } from '@/domain/dates';
+import { keepTimes, keepTogether } from '@/domain/keep-together';
 import { zonedDayKey, type DisplayZone } from '@/domain/time-zone';
 import { format, type Dictionary } from '@/lib/i18n';
-
-import { shortDateTime } from './logic';
 
 export type ServerDict = Dictionary['planner']['devPanel']['status']['server'];
 type DurationsDict = ServerDict['durations'];
@@ -117,8 +117,7 @@ export type MetricTile = {
   label: string;
   /** The latest value («12 %»; the database without an answer — «нет ответа»). */
   value: string;
-  /** The site's line under the chart («нагрузка за 5 минут · ядер: 2»). */
-  /** What the figure is of; the database has none. */
+  /** What the name and the figure do not say: «нагрузка за 5 минут · ядер: 2». The database has nothing to add. */
   hint?: string;
 };
 
@@ -223,7 +222,7 @@ export function sparkLastPoint(values: readonly (number | null)[], width: number
 /** A point's time: the clock for the day, a short date-time for the week (the site's `pointTime`). */
 export function pointTime(at: number, period: MonitorPeriod, now: number, locale: Locale, zone: DisplayZone): string {
   const iso = new Date(at).toISOString();
-  return period === 'day' ? (formatInZone(iso, 'time', locale, zone) ?? '') : shortDateTime(iso, now, locale, zone);
+  return period === 'day' ? (formatInZone(iso, 'time', locale, zone) ?? '') : shortDateTime(iso, locale, zone, now);
 }
 
 /**
@@ -310,10 +309,10 @@ export function stripAxis(period: MonitorPeriod, view: Pick<ServerMonitorPeriodD
 
 type LatestCheck = NonNullable<ServerMonitorView['availability']['latest']>;
 
-/** «17 из 20 узлов · Россия 7/10 · за границей 10/10»; null when the check has no node verdicts. */
+/** «17 из 20 узлов · Россия 7/10 · за границей 10/10», broken only between the facts; null when the check has no node verdicts. */
 export function availabilityNodesText(check: LatestCheck, t: ServerDict): string | null {
   if (check.totalCount <= 0) return null;
-  return format(t.availabilityNodes, {
+  const line = format(t.availabilityNodes, {
     ok: check.okCount,
     total: check.totalCount,
     ruOk: check.ruOk,
@@ -321,12 +320,30 @@ export function availabilityNodesText(check: LatestCheck, t: ServerDict): string
     abroadOk: check.abroadOk,
     abroadTotal: check.abroadTotal,
   });
+  return keepTimes(line.split(' · ').map(keepTogether).join(' · '));
 }
 
 /** «Не открылось: ru3 (Connection timed out), …» — the first five failed nodes, as on the site. */
 export function failedNodesText(check: LatestCheck, t: ServerDict): string | null {
   if (check.failures.length === 0) return null;
   return format(t.failedNodes, { list: check.failures.slice(0, 5).map((failure) => `${failure.node} (${failure.error})`).join(', ') });
+}
+
+export type SourceLine = { key: string; text: string; reportUrl: string | null };
+
+/**
+ * What each of the two sources saw: «check-host: 20 из 20», «Globalping: нет ответа (HTTP 502)». A silent source says
+ * nothing about the site, so its line is no alarm. [] for a check made before the second source (23.12.2026).
+ */
+export function sourceLines(check: Pick<LatestCheck, 'sources'>, t: ServerDict): SourceLine[] {
+  return check.sources.map((item) => {
+    const source = SOURCE_LABELS[item.source];
+    const text =
+      item.status === 'UNKNOWN'
+        ? format(t.sourceSilent, { source, error: item.error ?? '—' })
+        : format(t.sourceNodes, { source, ok: item.okCount, total: item.totalCount });
+    return { key: item.source, text, reportUrl: item.reportUrl };
+  });
 }
 
 /**
@@ -337,17 +354,22 @@ export function availabilityCaption(check: LatestCheck | null, t: ServerDict, no
   if (!check) return null;
   const nodes = availabilityNodesText(check, t);
   if ((check.status === 'DEGRADED' || check.status === 'DOWN') && nodes) return nodes;
-  return format(t.availabilityAt, { time: shortDateTime(check.at, now, locale, zone) });
+  return format(t.availabilityAt, { time: shortDateTime(check.at, locale, zone, now) });
 }
 
 /** The one caption of the «Telegram» row: the failure while failing, else the last delivery. */
 export function telegramCaption(telegram: ServerMonitorView['telegram'], t: ServerDict, now: number, locale: Locale, zone: DisplayZone): string | null {
   const state = telegramStateOf(telegram);
   if (state === 'failing' && telegram.lastFailure) {
-    return format(t.telegramLastFail, { time: shortDateTime(telegram.lastFailure.at, now, locale, zone), error: telegram.lastFailure.error });
+    return format(t.telegramLastFail, { time: shortDateTime(telegram.lastFailure.at, locale, zone, now), error: telegram.lastFailure.error });
   }
   if (telegram.lastSuccess) {
-    return format(t.telegramLastOk, { time: shortDateTime(telegram.lastSuccess.at, now, locale, zone), route: t.telegramRoutes[telegram.lastSuccess.route] });
+    const line = format(t.telegramLastOk, {
+      time: keepTogether(shortDateTime(telegram.lastSuccess.at, locale, zone, now)),
+      route: t.telegramRoutes[telegram.lastSuccess.route],
+    });
+    // «напрямую» alone on the second line of a narrow phone reads as a mistake: one word stays with the time.
+    return line.replace(/, (?=\S+$)/, ',\u00a0');
   }
   return null;
 }
@@ -382,7 +404,7 @@ function withoutPart(template: string, name: string): string {
 
 export function incidentRows(view: Pick<ServerMonitorView, 'now' | 'incidents'>, t: ServerDict, locale: Locale, zone: DisplayZone): IncidentRow[] {
   const now = Date.parse(view.now);
-  const at = (iso: string) => shortDateTime(iso, now, locale, zone);
+  const at = (iso: string) => shortDateTime(iso, locale, zone, now);
   const i = t.incidents;
   return view.incidents.map((incident) => {
     const point = incident.kind === 'restart' || incident.kind === 'reboot';
@@ -431,5 +453,5 @@ export function incidentRows(view: Pick<ServerMonitorView, 'now' | 'incidents'>,
 /** The «Сервер» caption's aside: «снимок 21 дек., 14:15 · shbz-mock». */
 export function sampledAtText(latest: Pick<Latest, 'at' | 'hostname'> | null, t: ServerDict, now: number, locale: Locale, zone: DisplayZone): string | null {
   if (!latest) return null;
-  return format(t.sampledAt, { time: shortDateTime(latest.at, now, locale, zone), host: latest.hostname });
+  return format(t.sampledAt, { time: shortDateTime(latest.at, locale, zone, now), host: latest.hostname });
 }

@@ -103,7 +103,8 @@ describe('screen readers reach the planner cards and hear their signals (#236)',
       expect(nestedInAccessible(app, String(row.props.testID))).toBe(false);
       const label = String(row.props.accessibilityLabel);
       // A title keeps «суббота 16:00» in one line with a no-break space; the ear gets the plain text.
-      for (const text of textsOf(row)) expect(label).toContain(text.replace(/\u00a0/g, ' '));
+      // «вт, 22 декабря, 17:00 · пока никто не записался»: two facts of one caption, said one after the other.
+      for (const text of textsOf(row)) for (const fact of text.replace(/\u00a0/g, ' ').split(' · ')) expect(label).toContain(fact);
     }
     // The label that asks for the teacher (plans that failed) is spoken.
     expect(labelOf(app, 'lesson-open-les_ai_off')).toMatch(/ошибка подбора: \d/);
@@ -147,7 +148,12 @@ describe('screen readers reach the planner cards and hear their signals (#236)',
     const app = await visit({ as: ANNA, url: '/teacher/homework-plans' });
     const cards = all(app.screen.container as unknown as HostNode, (node) => typeof node.props.testID === 'string' && /^draft-card-/.test(node.props.testID));
     expect(cards.length).toBeGreaterThan(0);
-    for (const card of cards) expect(String(card.props.accessibilityLabel)).toMatch(/выдано \d+ из \d+/);
+    // Whatever stands on the right of a row is a figure or a spinner: the ear gets the words (98 §3.5).
+    const label = (id: string) => String(cards.find((card) => card.props.testID === `draft-card-${id}`)?.props.accessibilityLabel);
+    expect(label('hp_issued')).toMatch(/выдано 1 из 2/);
+    expect(label('hp_solo')).toMatch(/^Открыть черновик «ДЗ · Логарифмические уравнения», Илья Смирнов, .*4 номера$/);
+    expect(label('hp_generating')).toMatch(/ИИ подбирает…$/);
+    expect(label('hp_errors')).toMatch(/ошибка подбора: 3/);
   });
 });
 

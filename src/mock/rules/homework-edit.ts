@@ -52,6 +52,19 @@ function stemsOf(text: string): string[] {
   return words.filter((word) => word.length >= STEM_LENGTH).map((word) => word.slice(0, STEM_LENGTH));
 }
 
+/**
+ * The topics a teacher means in his own words, where the site asks a cheap model (`resolveNamedTopicsWithModel`): the ones
+ * named by their titles, else the ones a word of which only their title has — «по логарифмам» is «Логарифмические уравнения»,
+ * «уравнения» alone is nobody's.
+ */
+export function topicsMeantIn<T extends { id: string; title: string }>(text: string, topics: readonly T[]): T[] {
+  const named = topicsNamedInInstruction(text, topics);
+  if (named.length > 0) return named;
+  const stems = new Set(stemsOf(text));
+  const titles = topics.map((topic) => ({ topic, stems: new Set(stemsOf(topic.title)) }));
+  return titles.filter((entry) => [...entry.stems].some((stem) => stems.has(stem) && titles.every((other) => other === entry || !other.stems.has(stem)))).map((entry) => entry.topic);
+}
+
 /** Numbers of the current set whose statement holds every word of the request after «убери»; [] when it names none. */
 function numbersByStatement(q: MockQueries, instruction: string, current: readonly string[]): string[] {
   const wanted = [...instruction.matchAll(REMOVE_CLAUSE)].map((match) => stemsOf(match[1] ?? "").filter((stem) => !FILLER_STEMS.has(stem))).filter((stems) => stems.length > 0);
@@ -73,7 +86,7 @@ export function interpretSetEdit(q: MockQueries, { instruction, current, student
   if (countMatch) {
     const raw = (countMatch[1] ?? "").toLowerCase();
     const count = /^\d+$/.test(raw) ? Number(raw) : (COUNT_WORDS[raw] ?? 0);
-    const topic = topicsNamedInInstruction(instruction, q.topicsOrdered())[0] ?? q.topic(mainTopicId);
+    const topic = topicsMeantIn(instruction, q.topicsOrdered())[0] ?? q.topic(mainTopicId);
     const statuses = q.statusMap(studentId);
     if (topic) {
       const free = q.numbersOfTopic(topic.id).filter((number) => !inSet.has(number.id) && !add.includes(number.id) && !isCountedAsSolved(statuses.get(number.id)));

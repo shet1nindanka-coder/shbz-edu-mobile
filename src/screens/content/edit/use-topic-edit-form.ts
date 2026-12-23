@@ -1,10 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { errorText, hasErrorCode, isApiError, isNetworkError, qk, useApi } from '@/api';
 import type { NumbersChangePreview, TopicDetail, UpdateTopicRequest } from '@/api/types';
 import { useRetryWait, type RetryWait } from '@/components/retry-wait';
 import { useI18n } from '@/i18n';
+import { keepNumberDrafts } from '@/services/number-drafts';
 
 import { useUploadSlot, type UploadSlot } from '../browse/use-upload-slot';
 
@@ -87,6 +88,12 @@ export function useTopicEditForm({
         : NO_VALUES,
     [detail],
   );
+  // The typed statements and answers belong to the numbers of the topic: one that left it — by this form or by another
+  // developer — takes its text with it. The save of the topic neither saves nor forgets the others (98 R31).
+  useEffect(() => {
+    if (detail) keepNumberDrafts(topicId, detail.topic.homeworkNumbers.map((entry) => entry.id));
+  }, [topicId, detail]);
+
   const [drafts, setDrafts] = useState<Drafts>(NO_DRAFTS);
   const [phase, setPhase] = useState<TopicEditForm['phase']>('idle');
   const [missing, setMissing] = useState<TopicEditForm['missing']>(null);

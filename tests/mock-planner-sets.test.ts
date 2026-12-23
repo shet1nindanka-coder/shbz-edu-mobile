@@ -973,8 +973,9 @@ describe("planner.regenerateParticipant: personal params, append and edit", () =
   it("refuses an edit that cannot run and an append to a full set, changing nothing", async () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;
-    // SYNC-TODO(planner): a draft is edited by request too (98 R21); until the area builds it the mock says 501.
-    await rejects(p.regenerateParticipant("hp_ready", pid("hp_ready", "ilya"), { edit: true, teacherNote: "убери 010211" }), "notImplemented", 501);
+    // A draft is edited by the same rules (98 R21).
+    await rejects(p.regenerateParticipant("hp_ready", pid("hp_ready", "ilya"), { edit: true, teacherNote: " " }), "editInstructionRequired", 400);
+    await rejects(p.regenerateParticipant("hp_errors", pid("hp_errors", "artem"), { edit: true, teacherNote: "убери 010211" }), "editNeedsItems", 400);
     const live = pid("les_live", "kirill");
     const instruction = await rejects(p.regenerateParticipant("les_live", live, { edit: true, teacherNote: "   " }), "editInstructionRequired", 400);
     assert.equal(instruction.message, ru.apiPlanner.lessonItems.editInstructionRequired);
@@ -1048,6 +1049,81 @@ describe("planner.regenerateParticipant: personal params, append and edit", () =
     assert.ok(mock.store.lessonItems.has(iid("les_live", "polina", "010203")));
     assert.deepEqual(mock.ctx.q.items(participantId).map((item) => item.id), before);
     assert.equal(mock.store.participants.get(participantId)?.planError, "plan-error:editNoChanges");
+  });
+});
+
+describe("«Изменить с ИИ» of a homework draft (98 R21, 97-sync-staff §3.5 rule 6)", () => {
+  const ILYA = pid("hp_solo", "ilya");
+  const edit = async (mock: TestMock, teacherNote: string, planId = "hp_solo", participantId = ILYA) => {
+    await mock.api.planner.regenerateParticipant(planId, participantId, { edit: true, teacherNote });
+    mock.clock.advance(10_000);
+    const board = await mock.api.planner.getHomeworkPlanBoard(planId);
+    return board.participants.find((participant) => participant.id === participantId)!;
+  };
+  const numbersOf = (participant: { items: { number: string }[] }) => participant.items.map((item) => item.number);
+
+  it("removes and adds only what is asked; the other rows keep their ids; the journal names the edit", async () => {
+    const mock = await signedIn(ANNA);
+    const kept = mock.ctx.q.items(ILYA).filter((item) => item.homeworkNumberId !== num("010206")).map((item) => item.id);
+    const ilya = await edit(mock, "убери 010206");
+    assert.deepEqual(numbersOf(ilya), ["010208", "010213", "010214"]);
+    assert.deepEqual(mock.ctx.q.items(ILYA).map((item) => item.id), kept);
+    assert.deepEqual([ilya.planError, ilya.planSummary, ilya.editedAfterPlan], [null, "Набор поправлен по просьбе: убрано 1.", false]);
+    const row = mock.store.auditLogs.filter((entry) => entry.category === "AI").at(-1)!;
+    assert.deepEqual([row.action, row.outcome, row.targetId, row.summary], ["homework_plan.edit", "ok", "usr_ilya", "Правка ДЗ по просьбе учителя для ученика Илья Смирнов"]);
+
+    // «добавь два номера по …»: of the named topic, nothing the student has solved.
+    const more = await edit(mock, "добавь два номера по линейным уравнениям");
+    assert.equal(more.items.length, 5);
+    const added = numbersOf(more).filter((number) => !["010208", "010213", "010214"].includes(number));
+    assert.ok(added.every((number) => mock.ctx.q.number(num(number))?.topicId === "top_linear"));
+    assert.ok(added.every((number) => !["GREEN", "YELLOW"].includes(mock.ctx.q.status("usr_ilya", num(number))?.status ?? "")));
+  });
+
+  it("finds a problem by the words of its statement, in the current set only", async () => {
+    const mock = await signedIn(ANNA);
+    // Words of the statements of the set: the stem is looked for in them, not in the bank.
+    mock.store.numbers.update(num("010213"), { conditionLatex: "Найдите все значения параметра $a$, при которых уравнение имеет корень." });
+    mock.store.numbers.update(num("010211"), { conditionLatex: "Решите уравнение с параметром $b$." });
+    const ilya = await edit(mock, "убери задачу с параметром");
+    assert.deepEqual(numbersOf(ilya), ["010206", "010208", "010214"]);
+  });
+
+  it("never adds a counted number; nothing to change → editNoChanges and the set stays; «Повторить» asks for the same", async () => {
+    const mock = await signedIn(ANNA);
+    await mock.api.planner.saveLessonItems("hp_solo", ILYA, ["010213", "010214"].map(num));
+    assert.equal(mock.ctx.q.status("usr_ilya", num("010206"))?.status, "GREEN");
+    const refused = await edit(mock, "добавь 010206");
+    assert.deepEqual([refused.planError, numbersOf(refused)], ["plan-error:editNoChanges", ["010213", "010214"]]);
+    assert.equal(refused.planGeneratedAt, null);
+    assert.equal(mock.store.auditLogs.filter((entry) => entry.action === "homework_plan.edit").length > 0, true);
+
+    await mock.api.planner.regenerateParticipant("hp_solo", ILYA);
+    assert.deepEqual(mock.store.participants.get(ILYA)?.planParams, { topicIds: [], teacherNote: "добавь 010206", edit: true });
+  });
+
+  it("keeps the set within the size of a homework; «добавить к набору» is a lesson's mode", async () => {
+    const mock = await signedIn(ANNA);
+    mock.store.patchSettings({ homeworkPlanMaxItems: 5 });
+    const full = await edit(mock, "добавь 010210, 010211, 010212");
+    assert.deepEqual(numbersOf(full), ["010206", "010208", "010210", "010213", "010214"]);
+    await mock.api.planner.regenerateParticipant("hp_manual", pid("hp_manual", "maria"), { teacherNote: "", addCount: 3 });
+    assert.deepEqual(mock.store.participants.get(pid("hp_manual", "maria"))?.planParams, { topicIds: [], teacherNote: "" });
+  });
+
+  it("a manual change after the pick is remembered for a draft too («Набор изменён вручную»)", async () => {
+    const mock = await signedIn(ANNA);
+    const p = mock.api.planner;
+    const participantId = pid("hp_ready", "ilya");
+    const edited = async () => (await p.getHomeworkPlanBoard("hp_ready")).participants.find((participant) => participant.id === participantId)!.editedAfterPlan;
+    assert.equal(await edited(), false);
+    // The same set again is no change.
+    await p.saveLessonItems("hp_ready", participantId, ["010211", "010212", "010213", "010214"].map(num));
+    assert.equal(await edited(), false);
+    await p.saveLessonItems("hp_ready", participantId, ["010211", "010212", "010213"].map(num));
+    assert.equal(await edited(), true);
+    // The deadline and the other params of the draft are kept.
+    assert.deepEqual((mock.store.lessons.get("hp_ready")!.planParams as { dailyMinutes?: number }).dailyMinutes, 45);
   });
 });
 

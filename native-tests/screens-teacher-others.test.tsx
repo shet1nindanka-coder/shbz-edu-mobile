@@ -59,8 +59,9 @@ describe('teacher screens: entities that do not exist', () => {
     },
   );
 
-  it('planner.draftNew without a source is the 404 shell', async () => {
-    await visit({ as: ANNA, url: '/teacher/homework-plans/new', expectNotFound: true });
+  it('planner.draftNew without a source is the student chooser, of an unknown student the 404 shell (98 §5.1)', async () => {
+    await visit({ as: ANNA, url: '/teacher/homework-plans/new' });
+    await visit({ as: ANNA, url: '/teacher/homework-plans/new?studentId=usr_nope', expectNotFound: true });
   });
 
   it("a developer's route does not exist for a teacher: the app opens the teacher's home", async () => {

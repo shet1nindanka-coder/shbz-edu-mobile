@@ -1,87 +1,90 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { View, type ScrollViewInstance } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 
 import { errorText } from '@/api';
 import type { HomeworkPlanParticipant } from '@/api/types';
-import { ActionSheet, MoreButton, type SheetAction } from '@/components/action-sheet';
-import { planRequestedAtOf, useHandout } from '@/components/lessons';
+import { ActionSheet, MoreButton, SheetActionRow, type SheetAction } from '@/components/action-sheet';
+import { useHandout } from '@/components/lessons';
 import { LoadFailure, isWaitingForNetwork } from '@/components/load-failure';
 import { RetryWaitLine } from '@/components/retry-wait';
+import { uncapitalized } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, type ScreenParams } from '@/navigation';
 import { DetailAppBar, NotFoundScreen } from '@/screens/shell';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import {
-  BottomSheet,
-  Button,
-  Card,
-  Dialog,
-  IconTile,
-  ListCard,
-  ListRow,
-  LoadingState,
-  Notice,
-  Panel,
-  Panels,
-  Screen,
-  SectionCaption,
-  Text,
-} from '@/ui';
+import { BottomSheet, Card, Dialog, ListCard, LoadingState, Notice, Panel, Panels, Screen, TextButton } from '@/ui';
 
 import { DraftAddSheet } from './drafts/draft-add-sheet';
-import { DraftBoardNotices } from './drafts/draft-board-notices';
+import { DraftAnswer, DraftBoardNotices } from './drafts/draft-board-notices';
+import { DraftDeadlineSheet } from './drafts/draft-deadline-sheet';
+import { DraftHeaderActions } from './drafts/draft-header-actions';
+import { DraftItemCard } from './drafts/draft-item-card';
 import { DraftParticipantActions } from './drafts/draft-participant-actions';
 import { DraftParticipantDetail } from './drafts/draft-participant-detail';
 import { DraftParticipantRow } from './drafts/draft-participant-row';
-import { draftCreatedAt, draftDeadlineCaption } from './drafts/drafts-logic';
+import { DraftStudentHead } from './drafts/draft-student-head';
+import { draftCreatedAt, draftStateText, isIssued, shownDraftItem } from './drafts/drafts-logic';
 import { useDraftBoard } from './drafts/use-draft-board';
 import { useDraftCaptionText } from './drafts/use-draft-caption';
+import { useDraftDeadline } from './drafts/use-draft-deadline';
+import { AiPickSheet } from './lessons/ai-pick-sheet';
 import { planStateOf } from './shared/plan-state';
 import { useLatched } from './shared/use-latched';
 
 /** Route params of `planner.draftBoard` (docs/spec/00-unified-contract.md §3; `ScreenParams` in src/navigation/routes.ts). */
 export type PlannerDraftBoardScreenProps = ScreenParams['planner.draftBoard'];
 
+/** In a narrower tablet the main button and the deadline have a row of their own, or the title would be left a word of width. */
+const ASIDE_MIN_WINDOW = 1180;
+
+const NO_IDS: readonly string[] = [];
+
 /**
- * `planner.draftBoard` (docs/spec/05-teacher-lessons-plans.md §1.7; layout: mockup `T-hwplan`): the
- * students of a homework draft as rows, and one student's set — the numbers the AI selected, edited,
- * rebuilt and assigned — in a sheet on a phone, in the panel next to the list on a tablet (a draft for one
- * student shows it right on the page). «Выдать всем» is the main button of the header; the answer sheet
- * and "delete" sit behind "⋯". One caption says what the draft is about — the topic and the deadline;
- * nothing is explained in sentences (docs/design/glass-over-paper.md §1a).
+ * `planner.draftBoard` (98 R17, 97-sync-staff §2.7; owner 23.12.2026: «из частей занятия»): a prepared homework before the
+ * student sees it. In the header its state, the ONE button that issues it and the deadline, changed in place; everything
+ * rare is under «⋯». The draft of one student lies right on the page — his set as tiles and one card of the picked number;
+ * of several — rows, and the tapped one in a sheet (a phone) or in the panel next to the list (a tablet). After an issue
+ * «Отменить» stands beside the answer for 20 seconds.
  */
 export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps) {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
-  const { dict, m, locale, zone } = useI18n();
+  const { dict, m } = useI18n();
   const t = dict.planner.homeworkPlans.board;
   const confirm = dict.topics.widgets.confirm;
 
   const controller = useDraftBoard(planId);
-  const { data: plan, board, now } = controller;
+  const { data: plan, board, now, notice, issueFailures } = controller;
   const handout = useHandout();
   const captionOf = useDraftCaptionText();
+  const deadline = useDraftDeadline(plan?.deadlineAt, now);
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deadlineOpen, setDeadlineOpen] = useState(false);
   // The student whose set is shown: in the sheet of a phone (`openId`), in the panel of a tablet
   // (`panelId`). Two states, so a window that becomes narrow does not pop a sheet up by itself.
   const [openId, setOpenId] = useState<string | null>(null);
   const [panelId, setPanelId] = useState<string | null>(null);
-  // The number picked in each student's grid; without a pick the first of the set is shown.
-  const [pickedItems, setPickedItems] = useState<Record<string, string>>({});
+  // The number picked in each student's grid, by the number itself: one that is put back is shown again.
+  const [pickedNumbers, setPickedNumbers] = useState<Record<string, string>>({});
   const [addFor, setAddFor] = useState<string | null>(null);
+  const [aiFor, setAiFor] = useState<string | null>(null);
 
-  // Two modals must never overlap (iOS refuses the second one): "add a problem" opens when the student's
-  // sheet has left, and that sheet comes back when "add a problem" has left in its turn.
+  // Two modals must never overlap (iOS refuses the second one): «Добавить номер» and the AI open when the student's sheet
+  // has left, and that sheet comes back when they have left in their turn.
   const afterSheet = useRef<(() => void) | null>(null);
   const returnTo = useRef<string | null>(null);
+  const reopenSheet = () => {
+    const id = returnTo.current;
+    returnTo.current = null;
+    if (id) setOpenId(id);
+  };
 
   // The answer to an action is shown at the top of the board; the row that caused it may be far below.
   const scrollRef = useRef<ScrollViewInstance>(null);
-  const { notice, issueFailures } = controller;
   const handoutFailure = handout.failure;
   useEffect(() => {
     if (notice || issueFailures.length > 0 || handoutFailure) scrollRef.current?.scrollTo({ y: 0, animated: true });
@@ -89,8 +92,11 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
 
   const { refreshing, refresh } = usePullRefresh([board]);
 
-  // The sheet keeps its student while it slides away: its content must not collapse mid-animation.
-  const sheetParticipant = useLatched(plan?.participants.find((participant) => participant.id === openId) ?? null);
+  // The sheets keep their student while they slide away: the content must not collapse mid-animation.
+  const participantBy = (id: string | null) => plan?.participants.find((participant) => participant.id === id) ?? null;
+  const sheetParticipant = useLatched(participantBy(openId));
+  const aiParticipant = useLatched(participantBy(aiFor));
+  const addParticipant = useLatched(participantBy(addFor));
 
   if (controller.notFound) return <NotFoundScreen description={errorText(board.error, dict.shells.notFoundDescription)} />;
 
@@ -112,41 +118,28 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
   }
 
   const participants = plan.participants;
-  const single = participants.length === 1;
+  const only = participants.length === 1 ? (participants[0] ?? null) : null;
   // A phone with several students: rows, and a sheet for the tapped one.
-  const sheetMode = !theme.tablet && !single;
-  const sourceLesson = plan.sourceLesson;
-  const sourceLink = sourceLesson ? ({ screen: 'planner.lessonBoard', lessonId: sourceLesson.id } as const) : null;
-  const canOpenSource = sourceLink !== null && navigation.canOpen(sourceLink);
-
-  // The one caption of the board: the deadline, worded like a homework row's — «до пятницы». Who has the homework is the
-  // rows' check marks.
-  // SYNC-TODO(planner): the header's state, the deadline button, tiles, «Изменить с ИИ», undo (98 R17, 97-sync-staff §2.7).
-  const deadline = draftDeadlineCaption(
-    { deadlineAt: plan.deadlineAt, issuedCount: controller.issuedCount, participantsCount: participants.length },
-    now,
-    locale,
-    m.common.deadline,
-    zone,
-  );
-  const kicker = deadline.text;
+  const sheetMode = !theme.tablet && only === null;
+  const { allIssued } = controller;
+  const deadlinePassed = deadline.passed && !allIssued;
 
   const views = new Map(
     participants.map((participant) => {
-      const planState = planStateOf(participant, now, planRequestedAtOf(participant.id));
+      const planState = planStateOf(participant, now, participant.planRequestedAt);
       return [participant.id, { planState, caption: captionOf(participant, planState) }] as const;
     }),
   );
-  const currentOf = (participant: HomeworkPlanParticipant) =>
-    participant.items.find((item) => item.id === pickedItems[participant.id]) ?? participant.items[0] ?? null;
+  const currentOf = (participant: HomeworkPlanParticipant) => shownDraftItem(participant.items, pickedNumbers[participant.id]);
 
   // Tablet: the tapped student, else the first one whose plan failed, else the first of the list.
-  const panelParticipant = theme.tablet
-    ? (participants.find((participant) => participant.id === panelId) ??
-      participants.find((participant) => views.get(participant.id)?.caption.attention) ??
-      participants[0] ??
-      null)
-    : null;
+  const panelParticipant =
+    theme.tablet && only === null
+      ? (participants.find((participant) => participant.id === panelId) ??
+        participants.find((participant) => views.get(participant.id)?.caption.attention) ??
+        participants[0] ??
+        null)
+      : null;
   // The board's own choice is pinned as soon as it is shown: a plan that arrives or fails meanwhile must
   // not move the panel to another student under the teacher's hands.
   if (panelParticipant && panelParticipant.id !== panelId) setPanelId(panelParticipant.id);
@@ -162,7 +155,23 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
     setOpenId(null);
   };
 
-  const detailOf = (participant: HomeworkPlanParticipant, top?: ReactNode) => {
+  const cardOf = (participant: HomeworkPlanParticipant) => {
+    const current = currentOf(participant);
+    if (!current) return null;
+    return (
+      <DraftItemCard
+        // Another number must not keep this one's scroll and rendering.
+        key={current.homeworkNumberId}
+        item={current}
+        inHomeworkUntil={participant.inHomeworkUntil[current.homeworkNumberId] ?? null}
+        issued={isIssued(participant)}
+        busy={controller.anyBusy || controller.waits.items.waiting || views.get(participant.id)?.planState.pending === true}
+        onRemove={() => controller.removeItem(participant, current)}
+      />
+    );
+  };
+
+  const detailOf = (participant: HomeworkPlanParticipant, slots: { top?: ReactNode; card?: boolean } = {}) => {
     const view = views.get(participant.id);
     if (!view) return null;
     return (
@@ -170,42 +179,35 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
         participant={participant}
         current={currentOf(participant)}
         planState={view.planState}
-        caption={view.caption}
         aiAvailable={plan.aiAvailable}
         busy={controller.busy[participant.id]}
-        issuingAll={controller.issuingAll}
+        draftBusy={controller.draftBusy !== null}
         planBlocked={controller.waits.plan.waiting}
         itemsBlocked={controller.waits.items.waiting}
-        top={top}
-        onSelect={(item) => setPickedItems((picked) => ({ ...picked, [participant.id]: item.id }))}
-        onRegenerate={() => controller.regenerate(participant.id)}
+        deadlinePassed={deadlinePassed}
+        undoText={controller.undo?.participantId === participant.id ? controller.undo.label : null}
+        top={slots.top}
+        card={slots.card === false ? undefined : cardOf(participant)}
+        onSelect={(item) => setPickedNumbers((picked) => ({ ...picked, [participant.id]: item.homeworkNumberId }))}
+        onRetry={() => controller.regenerate(participant.id)}
         onAdd={() => leaveSheetFor(() => setAddFor(participant.id))}
-        onRemove={(item) => controller.removeItem(participant, item)}
+        onAi={() => leaveSheetFor(() => setAiFor(participant.id))}
+        onUndo={controller.undoRemoval}
       />
     );
   };
 
-  const actionsOf = (participant: HomeworkPlanParticipant) => {
-    const view = views.get(participant.id);
-    if (!view) return undefined;
-    const studentLink = { screen: 'teacher.student.review', studentId: participant.studentId } as const;
-    return (
+  const actionsOf = (participant: HomeworkPlanParticipant) =>
+    only !== null && !isIssued(participant) ? undefined : (
       <DraftParticipantActions
         participant={participant}
-        planState={view.planState}
-        aiAvailable={plan.aiAvailable}
-        busy={controller.busy[participant.id]}
-        issuingAll={controller.issuingAll}
-        planBlocked={controller.waits.plan.waiting}
-        issueBlocked={controller.waits.draft.waiting}
-        canOpenStudent={navigation.canOpen(studentLink)}
+        controller={controller}
+        planPending={views.get(participant.id)?.planState.pending === true}
+        deadlinePassed={deadlinePassed}
+        single={only !== null}
         primaryIssue={sheetMode}
-        onRegenerate={() => controller.regenerate(participant.id)}
-        onIssue={() => controller.issueOne(participant.id)}
-        onOpenStudent={() => navigation.open(studentLink)}
       />
     );
-  };
 
   const rows = participants.map((participant, index) => {
     const view = views.get(participant.id);
@@ -223,28 +225,14 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
     );
   });
 
-  // A transition to the lesson the homework reinforces: a navigation row with the lesson's own title; «По
-  // итогам занятия …» is its accessible name.
-  const sourceRow =
-    sourceLesson && sourceLink && canOpenSource ? (
-      <ListRow
-        left={<IconTile icon="presentation" tone="quiet" />}
-        title={sourceLesson.title}
-        titleLines={2}
-        chevron
-        divider={false}
-        onPress={() => navigation.open(sourceLink)}
-        accessibilityLabel={format(dict.planner.homeworkPlans.new.afterLesson, { title: sourceLesson.title })}
-        testID="draft-source-lesson"
-      />
-    ) : null;
-
   // The answer sheet is inactive while nobody has a number, and says why (owner 18.12.2026).
   const noNumbers = participants.every((participant) => participant.items.length === 0);
+  const sourceLesson = plan.sourceLesson;
+  const sourceLink = sourceLesson ? ({ screen: 'planner.lessonBoard', lessonId: sourceLesson.id } as const) : null;
   const menuActions: SheetAction[] = [
     {
       key: 'answers',
-      label: dict.planner.lessonBoard.answersPdf,
+      label: t.answersPdf,
       icon: 'fileDown',
       disabled: noNumbers || handout.wait.waiting,
       reason: noNumbers ? dict.planner.lessonBoard.pdfNoNumbers : undefined,
@@ -259,9 +247,12 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
           answers: true,
         }),
     },
+    ...(sourceLesson && sourceLink && navigation.canOpen(sourceLink)
+      ? [{ key: 'lesson', label: format(t.openLesson, { title: sourceLesson.title }), icon: 'presentation' as const, onPress: () => navigation.open(sourceLink) }]
+      : []),
     {
       key: 'delete',
-      label: dict.planner.homeworkPlans.board.delete,
+      label: t.delete,
       icon: 'trash',
       tone: 'danger',
       disabled: controller.waits.draft.waiting,
@@ -269,16 +260,13 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
     },
   ];
 
-  const addParticipant = participants.find((participant) => participant.id === addFor) ?? null;
   // The sheet covers the board: the answer to an action taken in it (issued, not saved, not restarted),
   // the cool-down and this student's issue failure are repeated inside it.
   const sheetTop = (participant: HomeworkPlanParticipant) => {
     const failure = issueFailures.find((entry) => entry.participantId === participant.id);
     return (
       <>
-        {notice ? (
-          <Notice tone={notice.tone} text={notice.text} onDismiss={controller.dismissNotice} dismissLabel={m.common.actions.close} testID="draft-sheet-notice" />
-        ) : null}
+        <DraftAnswer controller={controller} testID="draft-sheet-notice" />
         {failure ? <Notice tone="error" title={t.issueFailures} text={failure.message} testID="draft-sheet-issue-failure" /> : null}
         <RetryWaitLine
           seconds={Math.max(controller.waits.plan.seconds, controller.waits.items.seconds, controller.waits.draft.seconds)}
@@ -288,24 +276,22 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
     );
   };
 
+  const state = draftStateText({ issued: controller.issuedCount, total: participants.length }, dict.planner.homeworkPlans.detail);
+  const onlyCard = only ? cardOf(only) : null;
+  const cardLink = sheetParticipant ? ({ screen: 'teacher.student.about', studentId: sheetParticipant.studentId } as const) : null;
+
   return (
     <Screen
       testID="planner-draft-board-screen"
       header={
         <DetailAppBar
           title={plan.title}
+          // Issued to everybody: the homework lives on its own, and its deadline is no longer changed here.
+          subtitle={allIssued ? `${state} · ${uncapitalized(deadline.text)}` : state}
           backTitle={m.shell.tabs.drafts}
           right={<MoreButton variant="glass" label={m.planner.draftBoard.actions} onPress={() => setMenuOpen(true)} testID="draft-board-menu" />}
-          aside={
-            <Button
-              label={format(t.issueAll, { n: controller.issuableCount })}
-              fullWidth={!theme.tablet}
-              loading={controller.issuingAll}
-              disabled={controller.issuableCount === 0 || controller.anyBusy || controller.waits.draft.waiting}
-              onPress={controller.issueAll}
-              testID="draft-issue-all"
-            />
-          }
+          aside={allIssued ? undefined : <DraftHeaderActions controller={controller} single={only !== null} deadline={deadline} onDeadline={() => setDeadlineOpen(true)} />}
+          asideMinWindow={ASIDE_MIN_WINDOW}
           testID="draft-board-app-bar"
         />
       }
@@ -315,63 +301,53 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
       onRefresh={refresh}
       refreshing={refreshing}
     >
-      <DraftBoardNotices plan={plan} controller={controller} handout={handout} />
+      <DraftBoardNotices plan={plan} controller={controller} handout={handout} deadlinePassed={deadlinePassed} onDeadline={() => setDeadlineOpen(true)} />
+
+      {/* A number removed in a student's sheet can be put back there; once the sheet is closed, here. */}
+      {controller.undo && sheetMode && openId === null ? (
+        <Notice
+          tone="success"
+          text={controller.undo.label}
+          action={<TextButton label={dict.planner.common.undo} onPress={controller.undoRemoval} testID="draft-undo-remove" />}
+          testID="draft-removed"
+        />
+      ) : null}
 
       {theme.tablet ? (
         <Panels testID="draft-board-list">
-          <Panel
-            weight={3}
-            padded={false}
-            contentStyle={styles.listPanel}
-            header={
-              <View style={styles.panelHead}>
-                <Text variant="sectionTitle" accessibilityRole="header">
-                  {dict.planner.homeworkPlans.createForm.studentsLabel}
-                </Text>
-                <Text variant="small" color={deadline.attention ? 'redText' : 'textMuted'} tabular testID="draft-board-kicker">
-                  {kicker}
-                </Text>
-              </View>
-            }
-          >
-            {rows}
-            {sourceRow ? <View style={styles.sourceInPanel}>{sourceRow}</View> : null}
-          </Panel>
-          <Panel
-            weight={2}
-            header={
-              panelParticipant ? (
-                <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={2}>
-                  {panelParticipant.studentName}
-                </Text>
-              ) : undefined
-            }
-            footer={panelParticipant ? actionsOf(panelParticipant) : undefined}
-          >
-            {panelParticipant ? detailOf(panelParticipant) : null}
-          </Panel>
+          {only ? (
+            // One student: his set on the left, the picked number on the right — a list of one row would leave a panel empty.
+            <>
+              <Panel header={<DraftStudentHead participant={only} />} footer={actionsOf(only)}>
+                {detailOf(only, { card: false })}
+              </Panel>
+              {onlyCard ? <Panel>{onlyCard}</Panel> : null}
+            </>
+          ) : (
+            <>
+              <Panel padded={false} contentStyle={styles.listPanel} accessibilityLabel={dict.planner.homeworkPlans.createForm.studentsLabel}>
+                {rows}
+              </Panel>
+              <Panel
+                header={panelParticipant ? <DraftStudentHead participant={panelParticipant} /> : undefined}
+                footer={panelParticipant ? actionsOf(panelParticipant) : undefined}
+              >
+                {panelParticipant ? detailOf(panelParticipant) : null}
+              </Panel>
+            </>
+          )}
         </Panels>
+      ) : only ? (
+        // A draft for one student: no list to pick from, the set is right on the page.
+        <Card style={styles.onlyCard}>
+          <DraftStudentHead participant={only} />
+          {detailOf(only)}
+          {actionsOf(only)}
+        </Card>
       ) : (
-        <>
-          <View style={styles.section}>
-            <SectionCaption testID="draft-board-kicker" style={deadline.attention ? styles.overdue : undefined}>
-              {kicker}
-            </SectionCaption>
-            {single && participants[0] ? (
-              // A draft for one student: no list to pick from, the set is right on the page.
-              <Card style={styles.singleCard}>
-                <Text variant="sectionTitle" accessibilityRole="header">
-                  {participants[0].studentName}
-                </Text>
-                {detailOf(participants[0])}
-                {actionsOf(participants[0])}
-              </Card>
-            ) : (
-              <ListCard testID="draft-board-list">{rows}</ListCard>
-            )}
-          </View>
-          {sourceRow ? <ListCard>{sourceRow}</ListCard> : null}
-        </>
+        <ListCard accessibilityLabel={dict.planner.homeworkPlans.createForm.studentsLabel} testID="draft-board-list">
+          {rows}
+        </ListCard>
       )}
 
       {sheetMode ? (
@@ -388,26 +364,47 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
           footer={sheetParticipant ? actionsOf(sheetParticipant) : undefined}
           testID="draft-participant-sheet"
         >
-          {sheetParticipant ? detailOf(sheetParticipant, sheetTop(sheetParticipant)) : null}
+          {sheetParticipant ? detailOf(sheetParticipant, { top: sheetTop(sheetParticipant) }) : null}
+          {cardLink && navigation.canOpen(cardLink) ? (
+            <SheetActionRow label={m.planner.draftBoard.studentCard} icon="user" onPress={() => navigation.open(cardLink)} testID="draft-sheet-student" />
+          ) : null}
         </BottomSheet>
       ) : null}
 
       <ActionSheet visible={menuOpen} title={m.planner.draftBoard.actions} actions={menuActions} onClose={() => setMenuOpen(false)} testID="draft-board-actions" />
 
+      <DraftDeadlineSheet
+        visible={deadlineOpen}
+        deadlineAt={plan.deadlineAt}
+        pending={controller.deadline.isPending}
+        disabled={controller.waits.draft.waiting}
+        onClose={() => setDeadlineOpen(false)}
+        // A refusal (the time has passed meanwhile) is told on the board, which the sheet would cover.
+        onSubmit={(deadlineAt) => controller.deadline.mutate(deadlineAt, { onSettled: () => setDeadlineOpen(false) })}
+      />
+
       <DraftAddSheet
-        visible={addParticipant !== null}
-        defaultTopicId={plan.topicId}
-        existingIds={addParticipant?.items.map((item) => item.homeworkNumberId) ?? []}
+        visible={addFor !== null}
+        participant={addParticipant}
+        topicIds={plan.topicIds ?? NO_IDS}
         onClose={() => setAddFor(null)}
-        onClosed={() => {
-          const id = returnTo.current;
-          returnTo.current = null;
-          if (id) setOpenId(id);
-        }}
-        onAdd={(homeworkNumberId) => {
-          if (addParticipant) controller.addNumber(addParticipant, homeworkNumberId);
+        onClosed={reopenSheet}
+        onAdd={(homeworkNumberIds) => {
+          if (addParticipant) controller.addNumbers(addParticipant, homeworkNumberIds);
         }}
       />
+
+      {aiParticipant ? (
+        <AiPickSheet
+          visible={aiFor !== null}
+          hasItems={aiParticipant.items.length > 0}
+          target="draft"
+          studentName={aiParticipant.studentName}
+          onClose={() => setAiFor(null)}
+          onClosed={reopenSheet}
+          onSubmit={(params) => controller.regenerate(aiParticipant.id, params)}
+        />
+      ) : null}
 
       <Dialog
         visible={deleting}
@@ -426,12 +423,6 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
 }
 
 const useStyles = makeStyles((t) => ({
-  section: { gap: t.space.xs },
-  // A passed deadline with sets still to issue: the caption asks for attention.
-  overdue: { color: t.colors.redText },
-  singleCard: { gap: t.space.md },
-  // The rows bring their own padding; the head of the list panel lines up with them.
-  panelHead: { gap: t.space.xxs, paddingHorizontal: t.space.card, paddingTop: t.space.card },
-  listPanel: { gap: 0, paddingTop: t.space.xs, paddingBottom: t.space.sm },
-  sourceInPanel: { borderTopWidth: t.borders.hairline, borderTopColor: t.colors.line },
+  onlyCard: { gap: t.space.md },
+  listPanel: { gap: 0, paddingVertical: t.space.sm },
 }));

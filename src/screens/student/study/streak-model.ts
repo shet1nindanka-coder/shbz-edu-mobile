@@ -31,9 +31,9 @@ export { streakForDay } from "@/domain/student-streak";
 export type StreakTexts = {
   /** «3 дня подряд» / «Зажги первый день». */
   headline: string;
-  /** «2 номера» / «Без закрытых номеров». */
+  /** «Сегодня сделано 2 номера» / «Сегодня пока ни одного номера»: spoken with the goal, drawn by today's bar. */
   solvedToday: string;
-  /** «до 10 дней подряд» (the next colour threshold) / «Максимальный цвет». */
+  /** «Цель — 10 дней подряд» (the next colour threshold) / «Максимальный цвет». */
   goalTitle: string;
   /** «Тогда огонёк сменит цвет»; null at the top colour. */
   goalHint: string | null;
@@ -43,8 +43,8 @@ export type StreakTexts = {
    */
   todayAction: string | null;
   /**
-   * The site's week sentence: «За последние 7 дней: решено 5, с ошибками 2.» / «… решено 5.» / «… отметок нет.» —
-   * the card's accessible name.
+   * The site's week sentence: «За 7 дней решено 5, с ошибками 2» / «За 7 дней решено 5» / «За 7 дней ни одного номера» —
+   * the accessible name of the card's title; the last one is the title itself.
    */
   weekSummary: string;
 };
@@ -70,7 +70,7 @@ export function streakTexts(streak: StudentStreak, copy: WeeklyCopy, locale: Loc
         ? format(copy.streakHeadline, { days: plural(locale, streak.currentStreak, copy.dayForms) })
         : copy.igniteFirst,
     solvedToday: streak.solvedToday > 0 ? plural(locale, streak.solvedToday, copy.solvedTodayForms) : copy.noSolvedToday,
-    // The goal is the next colour threshold: «до 10 дней подряд» (site `student-weekly-activity.tsx`).
+    // The goal is the next colour threshold: «Цель — 10 дней подряд» (site `student-weekly-activity.tsx`).
     goalTitle: meta.nextThreshold
       ? format(copy.goalDays, { days: plural(locale, meta.nextThreshold, copy.dayForms) })
       : copy.maxColor,

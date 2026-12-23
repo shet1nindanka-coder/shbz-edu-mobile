@@ -27,7 +27,7 @@ const withFontScale = (fontScale: number) => () => {
 
 describe('student card headers name what tells them apart (#235)', () => {
   // The folded card reads like the site's head: «ДЗ N · Тема», the topics and the issue date, then the deadline
-  // with how much is left in its tone («Срок 06.12.2026, 20:00 · просрочено на 2 дня», «… · сегодня»).
+  // with how much is left in its tone («до 6 декабря, 20:00 · просрочено на 2 дня», «… · сегодня»).
   it('a homework header carries its overdue caption, topic and deadline', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
     const overdue = labelOf(app, 'review-assignment-toggle-hw_ilya_overdue');
@@ -54,7 +54,7 @@ describe('student card headers name what tells them apart (#235)', () => {
     const finished = labelOf(app, 'student-lesson-toggle-les_d2');
     expect(planned).not.toBe(finished);
     // The status is said of «занятие» (owner 09.12.2026); «Запланировано» is not: a date ahead says it already (98 O2).
-    expect(planned).toMatch(/\d\d\.\d\d\.\d{4}, \d\d:\d\d · 60 мин$/);
+    expect(planned).toMatch(/(сегодня|завтра|[а-я]{2}, \d{1,2} [а-я]+), \d\d:\d\d · 60 мин$/);
     expect(finished).toContain('Завершено');
   });
 });
@@ -88,7 +88,8 @@ describe('the journal row names everything it shows', () => {
       expect(label).not.toContain(clock(3 * 60));
       const shown = all(open!, (node) => node.type === 'Text' && node.children.every((child) => typeof child === 'string')).map((node) => textOf(node).trim()).filter((text) => text !== '');
       expect(shown.length).toBeGreaterThanOrEqual(2);
-      const facts = shown.flatMap((text) => text.split(' · '));
+      // The last words of a wrapped title are held together with no-break spaces; the ear gets the plain text.
+      const facts = shown.flatMap((text) => text.replace(/\u00a0/g, ' ').split(' · '));
       expect(facts.length).toBeGreaterThanOrEqual(3);
       for (const fact of facts) expect(label).toContain(fact);
 

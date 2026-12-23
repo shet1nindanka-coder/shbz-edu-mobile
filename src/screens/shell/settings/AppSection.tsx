@@ -12,13 +12,14 @@ import { useIsOnline } from '@/services/network';
 import { localNotifications, type ExactTimingState, type ReminderPermissionState } from '@/services/notifications';
 import type { ReminderCategory } from '@/services/preferences';
 import { makeStyles } from '@/theme';
-import { Button, Card, Dialog, Icon, Notice, SectionCaption, Switch, Text, TextButton, useInsideSurface } from '@/ui';
+import { Button, Card, Dialog, Icon, Notice, Switch, Text, TextButton } from '@/ui';
 
 type ReminderRow = { category: ReminderCategory; label: string; hint: string };
 
 /**
  * The app-only blocks of the profile screen — what exists only in the mobile app: the biometric lock,
- * local reminders with their permission state, and the data kept on the device. Each is a captioned card.
+ * local reminders with their permission state, and the data kept on the device. Each is a card of its own; the reminders have
+ * their title inside it.
  */
 export function AppSection() {
   const styles = useStyles();
@@ -27,8 +28,6 @@ export function AppSection() {
   const hints = useHintsEnabled();
   const user = useCurrentUser();
   const queryClient = useQueryClient();
-  // In the panel of a tablet every caption stands on the panel's own edge.
-  const inside = useInsideSurface();
   const { preferences, setBiometricLock, setReminder } = usePreferences();
   const online = useIsOnline();
   // Refused writes are not «waiting»: the queue never sends them by itself (the student retries in the editor).
@@ -183,9 +182,11 @@ export function AppSection() {
       ) : null}
 
       {reminderRows.length > 0 ? (
-      <View style={styles.section}>
-        <SectionCaption style={inside ? styles.captionFlush : null}>{t.remindersKicker}</SectionCaption>
         <Card style={styles.card}>
+          {/* Alike switches that do not say it themselves: «Домашние задания», «Занятия» — of what? (98 §3.1) */}
+          <Text variant="sectionTitle" accessibilityRole="header" testID="settings-reminders-title">
+            {t.remindersKicker}
+          </Text>
           {reminderRows.map((row) => (
             <Switch
               key={row.category}
@@ -222,42 +223,41 @@ export function AppSection() {
             />
           ) : null}
         </Card>
-      </View>
       ) : null}
 
-        <Card style={styles.card}>
-          {/* A working connection is not news: the row appears when it is lost. */}
-          {online ? null : (
-            <View style={styles.row}>
-              <Icon name="wifiOff" size={20} color="yellowText" />
-              <Text variant="bodyStrong" style={styles.rowText} testID="settings-connection">
-                {t.connectionOffline}
-              </Text>
-            </View>
-          )}
-          {pending.waiting > 0 ? (
-            <Text variant="small" color="textMuted" testID="settings-pending-writes">
-              {plural(locale, pending.waiting, t.pendingForms)}
+      <Card style={styles.card}>
+        {/* A working connection is not news: the row appears when it is lost. */}
+        {online ? null : (
+          <View style={styles.row}>
+            <Icon name="wifiOff" size={20} color="yellowText" />
+            <Text variant="bodyStrong" style={styles.rowText} testID="settings-connection">
+              {t.connectionOffline}
             </Text>
-          ) : null}
-          {pending.refused > 0 ? (
-            <Text variant="small" color="yellowText" testID="settings-refused-writes">
-              {plural(locale, pending.refused, t.refusedForms)}
-            </Text>
-          ) : null}
-          <Hint>
-            <Text variant="hint">{t.dataHint}</Text>
-          </Hint>
-          {cacheCleared ? <Notice tone="success" text={t.cacheCleared} testID="settings-cache-cleared" /> : null}
-          <Button
-            label={t.clearCache}
-            variant="outline"
-            size="sm"
-            onPress={requestClearCache}
-            style={styles.button}
-            testID="settings-clear-cache"
-          />
-        </Card>
+          </View>
+        )}
+        {pending.waiting > 0 ? (
+          <Text variant="small" color="textMuted" testID="settings-pending-writes">
+            {plural(locale, pending.waiting, t.pendingForms)}
+          </Text>
+        ) : null}
+        {pending.refused > 0 ? (
+          <Text variant="small" color="yellowText" testID="settings-refused-writes">
+            {plural(locale, pending.refused, t.refusedForms)}
+          </Text>
+        ) : null}
+        <Hint>
+          <Text variant="hint">{t.dataHint}</Text>
+        </Hint>
+        {cacheCleared ? <Notice tone="success" text={t.cacheCleared} testID="settings-cache-cleared" /> : null}
+        <Button
+          label={t.clearCache}
+          variant="outline"
+          size="sm"
+          onPress={requestClearCache}
+          style={styles.button}
+          testID="settings-clear-cache"
+        />
+      </Card>
 
       {version ? (
         <Text variant="small" color="textMuted" align="center" accessibilityLabel={format(t.version, { version })}>
@@ -280,8 +280,6 @@ export function AppSection() {
 
 const useStyles = makeStyles((t) => ({
   sections: { gap: t.space.block },
-  section: { gap: t.space.sm },
-  captionFlush: { paddingHorizontal: 0 },
   card: { gap: t.space.md },
   row: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   rowText: { flex: 1 },

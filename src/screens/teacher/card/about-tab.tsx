@@ -56,6 +56,9 @@ export function AboutTab({ studentId, chrome }: AboutTabProps) {
       <LoadingState variant="list" count={3} accessibilityLabel={m.common.a11y.loading} testID="about-loading" />
     );
   } else {
+    const editor = <AboutProfileEditor studentId={studentId} speed={data.speed} aiNote={data.aiNote} />;
+    // On a tablet the note ends the second column of the facts; with no facts yet it is a card of its own there too.
+    const editorInColumn = theme.tablet && !data.overview.isEmpty;
     content = (
       <View style={styles.stack}>
         {/* The site's rule (93 §2.7.2): a portrait only once there are facts of work to write about, and only
@@ -89,7 +92,7 @@ export function AboutTab({ studentId, chrome }: AboutTabProps) {
             testID="about-empty"
           />
         ) : (
-          <AboutFacts overview={data.overview} now={now} columns={theme.tablet} />
+          <AboutFacts overview={data.overview} now={now} columns={theme.tablet} tail={editorInColumn ? editor : undefined} />
         )}
         {/* Homework issued or a lesson planned but nothing solved yet: nothing to summarise. [DECISION] 93
             §3.6.3 — not a card, a hint line (it carries no data). */}
@@ -100,7 +103,7 @@ export function AboutTab({ studentId, chrome }: AboutTabProps) {
             </Text>
           </Hint>
         ) : null}
-        <AboutProfileEditor studentId={studentId} speed={data.speed} aiNote={data.aiNote} />
+        {editorInColumn ? null : editor}
       </View>
     );
   }

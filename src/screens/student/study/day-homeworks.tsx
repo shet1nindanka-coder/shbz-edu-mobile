@@ -16,9 +16,9 @@ export type DayHomeworksProps = {
 };
 
 /**
- * The homework deadlines of one calendar day as rows (the day panel of the schedule): the title, one
- * caption — the hour it is due, «выполнено», or «просрочено …» in red — and «1/3» on the right, red only
- * when the homework is overdue. The day itself is the title above the rows. A row opens its homework.
+ * The homework deadlines of one calendar day as rows (the day panel of the schedule), after its lessons and without a
+ * caption over them: the title, «до 23:59» — or «просрочено …» in red — and «1/3» on the right, red only when the homework is
+ * overdue. The day itself is the title above the rows. A row opens its homework.
  */
 export function DayHomeworks({ items, now, onOpenHomework, inset }: DayHomeworksProps) {
   const { m, locale, zone } = useI18n();
@@ -26,14 +26,18 @@ export function DayHomeworks({ items, now, onOpenHomework, inset }: DayHomeworks
     <>
       {items.map((item, index) => {
         const tone = markToneOf(item, now);
-        const caption = tone === 'due' ? formatClockTime(item.deadlineAt, locale, zone) : deadlineCaption(item.deadlineAt, tone === 'done', now, locale, m.common.deadline, zone).text;
+        const caption =
+          tone === 'due'
+            ? format(m.common.deadline.date, { date: formatClockTime(item.deadlineAt, locale, zone) })
+            : deadlineCaption(item.deadlineAt, tone === 'done', now, locale, m.common.deadline, zone).text;
         const done = format(m.common.numbers.doneOf, { done: item.solvedNumbers, total: item.totalNumbers });
         return (
           <ListRow
             key={item.id}
             title={item.label}
             titleLines={3}
-            subtitle={caption}
+            // «3/3» says that it is done; the word stays in the accessible name.
+            subtitle={tone === 'done' ? undefined : caption}
             subtitleTone={tone === 'late' ? 'attention' : 'muted'}
             right={
               <Text variant="small" color={tone === 'late' ? 'redText' : 'textMuted'} tabular numberOfLines={1}>

@@ -18,7 +18,7 @@ import { Button, LoadingState, Notice, Screen } from '@/ui';
 import { LessonLive } from './work/lesson-live';
 import { LessonWaiting } from './work/lesson-waiting';
 import { LESSON_WAIT_REFETCH_MS, UNAVAILABLE_RECHECK_MS, delayUntilLessonEdge, secondsUntil } from './work/logic';
-import { BOARD_BUTTON_TICK_MS, boardLessonId } from './work/sync-model';
+import { BOARD_BUTTON_TICK_MS, boardLessonId, lessonHeaderLine } from './work/sync-model';
 import { useOnReturn, useScreenLive } from './work/use-screen-live';
 
 /**
@@ -140,6 +140,7 @@ export function StudentLessonScreen() {
   ) : null;
   const headerActions = useLessonHeaderActions({
     board: boardButton,
+    // The window of the call floats over other screens: there the full title says which lesson it is.
     call: active ? { lessonId: active.lessonId, title: active.title, call: active.call, serverOffsetMs } : null,
     size: 'sm',
     testID: 'lesson-header-actions',
@@ -152,8 +153,8 @@ export function StudentLessonScreen() {
     return (
       <Screen
         testID="student-lesson-screen"
-        // During a lesson the header says which one.
-        header={<ShellAppBar title={screenTitle('student.lesson', m.shell.tabs)} subtitle={active.title} aside={headerActions ?? undefined} />}
+        // During a lesson the header says which one: its name and the one topic, not the day (it is on right now).
+        header={<ShellAppBar title={screenTitle('student.lesson', m.shell.tabs)} subtitle={lessonHeaderLine(active)} aside={headerActions ?? undefined} />}
         // A tablet shows the lesson as two panels down to the dock: the page itself does not scroll.
         scroll={!theme.tablet}
         maxWidth={theme.tablet ? 'full' : undefined}

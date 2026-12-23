@@ -3,8 +3,9 @@ import { View } from 'react-native';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { Notice, Text, TextArea, TextButton } from '@/ui';
+import { Notice, TextArea, TextButton } from '@/ui';
 
+import { NoteFooter } from './note-footer';
 import { NOTE_MAX_LENGTH } from './note-model';
 import { useNoteEditor } from './use-note-editor';
 
@@ -21,7 +22,7 @@ export type NoteFieldProps = {
 /**
  * The student's personal note (02 S3, §4.7): a two-line sticker, 240 characters at most, saved by itself —
  * on a typing pause, on blur and when the screen goes away. Clearing the text deletes the note. The field
- * has one name («Заметка») and the save state beside it; no placeholder and no explanation under it.
+ * has one name: the placeholder while it is empty, «Заметка, её видит учитель» under it (`NoteFooter`) once it has text.
  * Mount it with `key={homeworkNumberId}`: the draft belongs to one problem.
  */
 export function NoteField({ homeworkNumberId, number, serverNote, onFocus }: NoteFieldProps) {
@@ -52,33 +53,23 @@ export function NoteField({ homeworkNumberId, number, serverNote, onFocus }: Not
         />
       ) : null}
       {editor.error ? <RetryWaitLine seconds={wait} testID="number-note-wait" style={styles.notice} /> : null}
-      <View style={styles.head}>
-        <Text variant="kickerSm">{t.note}</Text>
-        {editor.status === 'saving' ? (
-          <Text variant="captionMedium" color="textMuted" accessibilityLiveRegion="polite" testID="number-note-status">
-            {t.saving}
-          </Text>
-        ) : editor.status === 'queued' || editor.status === 'retrying' ? (
-          <Text variant="captionStrong" color="yellowText" accessibilityLiveRegion="polite" testID="number-note-status">
-            {editor.status === 'queued' ? m.student.note.queued : m.student.note.retrying}
-          </Text>
-        ) : editor.status === 'saved' ? (
-          <Text variant="captionStrong" color="greenText" accessibilityLiveRegion="polite" testID="number-note-status">
-            {t.saved}
-          </Text>
-        ) : null}
+      <View style={styles.field}>
+        <TextArea
+          variant="note"
+          // The counter stands in the line under the field, with the save state.
+          labelAside={false}
+          placeholder={t.notePlaceholder}
+          value={editor.text}
+          onChangeText={editor.onChangeText}
+          onBlur={editor.flush}
+          onFocus={onFocus}
+          maxLength={NOTE_MAX_LENGTH}
+          numberOfLines={2}
+          accessibilityLabel={format(t.noteAria, { number })}
+          testID="number-note-input"
+        />
+        <NoteFooter text={editor.text} maxLength={NOTE_MAX_LENGTH} status={editor.status} testID="number-note-status" />
       </View>
-      <TextArea
-        variant="note"
-        value={editor.text}
-        onChangeText={editor.onChangeText}
-        onBlur={editor.flush}
-        onFocus={onFocus}
-        maxLength={NOTE_MAX_LENGTH}
-        numberOfLines={2}
-        accessibilityLabel={format(t.noteAria, { number })}
-        testID="number-note-input"
-      />
     </View>
   );
 }
@@ -86,5 +77,5 @@ export function NoteField({ homeworkNumberId, number, serverNote, onFocus }: Not
 const useStyles = makeStyles((t) => ({
   root: { gap: t.space.xs },
   notice: { marginBottom: t.space.sm },
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md, minHeight: 18 },
+  field: { gap: t.space.xxs },
 }));

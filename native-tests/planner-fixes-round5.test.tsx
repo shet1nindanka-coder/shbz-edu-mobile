@@ -73,9 +73,8 @@ describe('lesson board «add a problem»: the fallback topic is pinned once the 
 });
 
 describe('lesson board: when the lesson is and how much of it is left are in the body (#417)', () => {
-  // One line above the class (95-sync-lessons §2.4.1): one phrase about the time — how much of the lesson is left
-  // while it runs, the short date and the time in the device zone before and after — and one figure about the class on
-  // the right. What the figure means is spoken in words.
+  // One line above the class while it runs (95-sync-lessons §2.4.1): one phrase about the time and one figure about the
+  // class on the right, which is spoken in words. When the lesson is stands in the header (98 R27).
   const spoken = (app: Awaited<ReturnType<typeof visit>>): string => {
     const line = byTestId(app, 'lesson-board-kicker')?.parent;
     return plain(String(line?.props.accessibilityLabel));
@@ -104,47 +103,42 @@ describe('lesson board: when the lesson is and how much of it is left are in the
     expect(within(byTestId(app, 'lesson-board-app-bar')!, kicker!)).toBe(false);
   });
 
-  it('not running: the day and the time of the lesson instead of the minutes left, and the places', async () => {
+  it('before the lesson: its day, time, length and places are in the header, and nothing stands above the class', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons/les_tomorrow_group' });
-    const kicker = byTestId(app, 'lesson-board-kicker');
-    expect(kicker).toBeTruthy();
-    const text = plain(textOf(kicker!));
-    // «9 дек., 17:00» — the clock of the device zone, without a «МСК» suffix; «3/10» beside it.
-    expect(text).toMatch(/^[^·]+, \d{2}:\d{2}$/);
-    expect(text).not.toMatch(/осталось/i);
-    expect(text).not.toContain('МСК');
-    expect(plain(textOf(byTestId(app, 'lesson-board-figure')!))).toMatch(/^\d+\/\d+$/);
-    expect(spoken(app)).toMatch(/Занято \d+ из \d+/);
-    expect(within(byTestId(app, 'lesson-board-app-bar')!, kicker!)).toBe(false);
+    // «завтра, 17:00 · 60 мин · занято 3 из 10» (98 R27): the clock of the device zone, without a «МСК» suffix.
+    const header = plain(textOf(byTestId(app, 'lesson-board-app-bar')!));
+    expect(header).toMatch(/завтра, \d{2}:\d{2} · \d+ мин · занято \d+ из \d+/);
+    expect(header).not.toContain('МСК');
+    expect(hasTestId(app, 'lesson-board-clock')).toBe(false);
   });
 
-  // The missing leader is said by the leaders line (the site's «Ведущий пока не назначен»), not by the clock line.
-  it('an open lesson without a leader and a limit: the enrolled are spoken, the missing leader is in the leaders line', async () => {
+  it('after it: the state in a word, the day is in the header', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/lessons/les_held_anna' });
+    expect(plain(textOf(byTestId(app, 'lesson-board-kicker')!))).toBe('Завершено');
+    expect(plain(textOf(byTestId(app, 'lesson-board-app-bar')!))).toMatch(/(сегодня|вчера), \d{2}:\d{2} · 30 мин/);
+  });
+
+  it('an open lesson without a leader and a limit: who has signed up and the missing leader stand in the header', async () => {
     const app = await visit({ as: DEV, url: '/developer/lessons/les_open_free' });
-    expect(byTestId(app, 'lesson-board-kicker')).toBeTruthy();
-    expect(hasTestId(app, 'lesson-board-figure')).toBe(false);
-    expect(spoken(app)).toContain('Записано: 2');
-    expect(visibleText(app)).toContain('Ведущий пока не назначен');
+    const header = plain(textOf(byTestId(app, 'lesson-board-app-bar')!));
+    expect(header).toContain('записано: 2');
+    expect(header).toContain('Ведущий пока не назначен');
+    expect(header).not.toMatch(/\d+\/\d+/);
   });
 });
 
-describe('homework-draft board: the deadline is in the body too (#417, sibling)', () => {
-  // One caption line above the students: the deadline, worded like a homework row's. The topic is the draft's own name
-  // (98 §4.1: the board has no `topicTitle`).
-  it('shows the line with the deadline below the app bar', async () => {
+describe('homework-draft board: the deadline is in the header and changes in place (98 §3.7)', () => {
+  it('one button says the deadline; a passed one blocks the issue and is said in red with the way to a new one', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/homework-plans/hp_ready' });
-    const kicker = byTestId(app, 'draft-board-kicker');
-    expect(kicker).toBeTruthy();
-    const { qk } = require('@/api') as typeof import('@/api'); // eslint-disable-line @typescript-eslint/no-require-imports
-    const plan = app.queryClient.getQueryData<{ deadlineAt: string | null }>(qk('planner', 'getHomeworkPlanBoard', 'hp_ready'));
-    expect(plan).toBeTruthy();
-    expect(plan!.deadlineAt).not.toBeNull();
-    const text = textOf(kicker!);
-    // «до субботы» / «сегодня, 20:00» / «завтра, 20:00» / «до 24 ноября» / «просрочено 2 дня».
-    expect(text).toMatch(/^(до \S+( \S+)?|сегодня, \d{2}:\d{2}|завтра, \d{2}:\d{2}|просрочено .+)$/);
-    expect(hasTestId(app, 'draft-board-deadline')).toBe(false);
-    expect(visibleText(app)).toContain(text);
-    expect(byTestId(app, 'draft-board-app-bar')).toBeTruthy();
-    expect(within(byTestId(app, 'draft-board-app-bar')!, kicker!)).toBe(false);
+    const deadline = byTestId(app, 'draft-deadline');
+    expect(plain(textOf(deadline!))).toMatch(/^Срок: \d+ \S+, \d{2}:00$/);
+    expect(String(deadline!.props.accessibilityLabel)).toMatch(/^Изменить срок\. Сейчас: .+, через 4 дня$/);
+    expect(hasTestId(app, 'draft-deadline-passed')).toBe(false);
+
+    const past = await visit({ as: ANNA, url: '/teacher/homework-plans/hp_past' });
+    expect(hasTestId(past, 'draft-deadline-passed')).toBe(true);
+    expect(((byTestId(past, 'draft-issue-all')?.props.accessibilityState ?? {}) as { disabled?: boolean }).disabled).toBe(true);
+    // Said once: the student's own «Срок уже прошёл — поменяйте его…» waits until there is a new deadline.
+    expect(visibleText(past).split('Срок уже прошёл')).toHaveLength(2);
   });
 });

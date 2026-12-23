@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { errorText, qk, useApi } from '@/api';
 import type { PanelAction, PhotoRetentionQuestion, RetentionConfirmation } from '@/api/types';
 import { RetryWaitLine } from '@/components/retry-wait';
+import { keepEnd } from '@/domain/keep-together';
 import { useI18n } from '@/i18n';
 import { useHintsEnabled } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
@@ -112,7 +113,7 @@ function ActionRow({ row, divider, onSettled }: { row: PanelActionRow; divider: 
         // The block brings the card's side padding, so its hairline and the wait line share it.
         inset={0}
         left={<IconTile icon={row.icon} tone="quiet" />}
-        title={title}
+        title={keepEnd(title)}
         // The names are sentences («Разморозить зависшие проверки»): they wrap instead of ending in «…».
         titleLines={2}
         subtitle={caption}

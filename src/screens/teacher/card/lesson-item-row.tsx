@@ -1,12 +1,15 @@
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 
 import type { LessonItemResult } from '@/api/types';
 import { LESSON_RESULT_ORDER, lessonResultMeta } from '@/domain/statuses';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { IconButton, StatusOptionGroup, Text } from '@/ui';
+import { Badge, IconButton, StatusOptionGroup, Text, widthForText } from '@/ui';
 
 import type { LessonItem } from './lessons-logic';
+
+/** The least window of a tablet whose detail panel holds the four marks in one row: «с ошибками» broke in an upright iPad. */
+const MARKS_IN_ROW_MIN_WINDOW = 1000;
 
 export type LessonItemRowProps = {
   item: LessonItem;
@@ -28,11 +31,12 @@ export type LessonItemRowProps = {
  * One problem of the student's set in a lesson (docs/spec/04-teacher-students.md S6 "row"): the number,
  * "remove from the set", and the "how did it go" marks under them — four worded options do not fit next
  * to a number on a phone; none before the lesson has started (the server would refuse them). The number's
- * topic is spoken with it, not shown: the row is its number.
+ * topic is spoken with it, not shown: the row is its number, and an extra one says «дополнительный» itself (98 §3.7).
  */
 export function LessonItemRow({ item, busy, saving, resultsBlocked, divider, showResult, onResult, onRemove }: LessonItemRowProps) {
   const styles = useStyles();
   const theme = useTheme();
+  const window = useWindowDimensions();
   const { dict, m } = useI18n();
   const t = dict.students.lessons;
   const results = dict.students.lessonResult;
@@ -40,9 +44,12 @@ export function LessonItemRow({ item, busy, saving, resultsBlocked, divider, sho
   return (
     <View style={[styles.row, divider ? styles.divider : null]} testID={`lesson-item-${item.id}`}>
       <View style={styles.head}>
-        <Text variant="bodyBold" tabular accessibilityLabel={`${numberSign}. ${item.topicTitle}`} style={styles.titles}>
-          {item.number}
-        </Text>
+        <View style={styles.titles}>
+          <Text variant="bodyBold" tabular accessibilityLabel={`${numberSign}. ${item.topicTitle}`}>
+            {item.number}
+          </Text>
+          {item.isExtra ? <Badge label={dict.planner.lessonBoard.extraChip} /> : null}
+        </View>
         <IconButton
           icon="trash"
           variant="ghost"
@@ -67,7 +74,7 @@ export function LessonItemRow({ item, busy, saving, resultsBlocked, divider, sho
           }))}
           value={item.result}
           onChange={onResult}
-          columns={theme.tablet ? 4 : 2}
+          columns={theme.tablet && window.width >= widthForText(MARKS_IN_ROW_MIN_WINDOW, window.fontScale) ? 4 : 2}
           size="md"
           disabled={busy || saving || resultsBlocked}
           testID={`lesson-item-result-${item.id}`}
@@ -81,5 +88,5 @@ const useStyles = makeStyles((t) => ({
   row: { gap: t.space.xs, paddingVertical: t.space.md },
   divider: { borderBottomWidth: t.borders.hairline, borderBottomColor: t.colors.rowBorder },
   head: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
-  titles: { flex: 1, minWidth: 0 },
+  titles: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
 }));

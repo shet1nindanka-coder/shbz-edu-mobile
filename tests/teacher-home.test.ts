@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 import type { LessonListItem, StudentAttentionItem } from "../src/api/types";
 import { fixedOffsetZone } from "../src/domain/time-zone";
 import { getDictionary } from "../src/i18n/get-dictionary";
-import { attentionTarget, lessonAudience, pulseFooterTitle, pulseRowView, upcomingLessons } from "../src/screens/teacher/home/overview-model";
+import { attentionTarget, pulseFooterTitle, pulseRowView, upcomingLessons } from "../src/screens/teacher/home/overview-model";
 
 const lesson = (id: string, extra: Partial<LessonListItem> = {}): LessonListItem => ({
   id,
@@ -42,11 +42,6 @@ describe("overview: lessons", () => {
     ];
     assert.deepEqual(upcomingLessons(list).map((entry) => entry.id), ["live", "soon", "later"]);
   });
-
-  it("names the only student of an individual lesson", () => {
-    assert.equal(lessonAudience(lesson("a", { soloStudentName: "Илья" })), "Илья");
-    assert.equal(lessonAudience(lesson("b", { isOpen: true })), null);
-  });
 });
 
 describe("overview: «Требует внимания»", () => {
@@ -71,7 +66,7 @@ describe("overview: «Требует внимания»", () => {
   });
 });
 
-describe("overview: «Ученики» and «Материалы»", () => {
+describe("overview: «Ученики»", () => {
   const t = getDictionary("ru").teacherHome;
   const now = Date.parse("2026-11-16T09:00:00.000Z");
 

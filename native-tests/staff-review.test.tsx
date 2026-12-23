@@ -219,9 +219,15 @@ describe('one way back, named after where it leads', () => {
 });
 
 describe('the profile of a tablet', () => {
-  it('has «Напоминания» on the edge of the panel, as its rows and cards', async () => {
+  it('has «Напоминания» inside its card, on the edge of the switches it names (98 §3.2)', async () => {
     const app = await visit({ as: DEV, url: '/settings', arrange: tablet });
-    const caption = all(node(app, 'settings-panel-device'), (candidate) => candidate.props.accessibilityRole === 'header' && textOf(candidate).trim() === 'Напоминания')[0];
-    expect(styleOf(caption).paddingHorizontal).toBe(0);
+    const isTitle = (candidate: HostNode) => candidate.props.testID === 'settings-reminders-title';
+    const isSwitch = (candidate: HostNode) => /^settings-reminder-/.test(String(candidate.props.testID));
+    // The smallest surface that holds both the title and a switch is the card, and the title brings no padding of its own.
+    const card = all(node(app, 'settings-panel-device'), (candidate) => all(candidate, isTitle).length > 0 && all(candidate, isSwitch).length > 0).at(-1);
+    expect(Number(styleOf(card!).borderRadius)).toBeGreaterThan(0);
+    const title = all(card!, isTitle)[0];
+    expect(textOf(title!).trim()).toBe('Напоминания');
+    expect(styleOf(title).paddingHorizontal).toBeUndefined();
   });
 });

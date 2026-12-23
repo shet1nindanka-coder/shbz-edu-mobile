@@ -10,8 +10,11 @@ const ru = {
   },
   status: {
     budgetA11y: "{name}: использовано {used} из {limit}",
-    // The warning above the panel tabs: a budget at 80 % or more of its daily limit.
-    budgetSpent: "{name}: {percent} % бюджета"
+    // The warning above the panel tabs: 80 % or more of today's AI runs of one kind. «Запуски», not «бюджет»: it is a number
+    // of runs and was read as money (97-sync-developer §2.1).
+    budgetSpent: "{name}: {percent} % запусков на сегодня",
+    // The tile «Файлы в хранилище» in two columns of a phone; the site's full name is spoken.
+    files: "Файлы"
   },
   // The «Сервер» block of the status tab: what the site shows on hover is a sheet on a phone (93-sync-developer §3.5.2).
   server: {
@@ -24,7 +27,7 @@ const ru = {
   },
   actions: {
     run: "Выполнить",
-    resetBudgetTitle: "Сбросить дневные бюджеты ИИ?",
+    resetBudgetTitle: "Сбросить счётчики запусков ИИ?",
     resetBudgetBody: "Обнулятся все четыре счётчика за сегодня: проверки ДЗ, сдачи на занятии, подбор и резюме.",
     unfreezeTitle: "Снять зависшие проверки?",
     unfreezeBody:
@@ -65,7 +68,8 @@ const en: typeof ru = {
   },
   status: {
     budgetA11y: "{name}: {used} of {limit} used",
-    budgetSpent: "{name}: {percent}% of the budget"
+    budgetSpent: "{name}: {percent}% of today's runs",
+    files: "Files"
   },
   server: {
     min: "Minimum",
@@ -76,7 +80,7 @@ const en: typeof ru = {
   },
   actions: {
     run: "Run",
-    resetBudgetTitle: "Reset the daily AI budgets?",
+    resetBudgetTitle: "Reset the AI run counters?",
     resetBudgetBody: "All four of today's counters are reset: homework checks, lesson submissions, selection and summaries.",
     unfreezeTitle: "Clear the stale checks?",
     unfreezeBody:

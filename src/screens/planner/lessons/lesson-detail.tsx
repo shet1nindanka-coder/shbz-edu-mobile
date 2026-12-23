@@ -1,61 +1,66 @@
 import { View } from 'react-native';
 
 import type { LessonListItem } from '@/api/types';
+import { lessonChips } from '@/components/lesson-row';
+import { lessonRowName } from '@/domain/auto-title';
 import { keepTimes } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { Chip, MetricPill, Text, accessibilityLabelOf } from '@/ui';
+import { Chip, MetricPill, Text } from '@/ui';
 
-import { rowDateTime } from '../shared/row-date';
-import { lessonChips, lessonTimeCaption } from './lessons-list-logic';
+import { useLessonWhen } from './use-lesson-when';
 
 export type LessonDetailProps = {
   lesson: LessonListItem;
-  /** The list's server-corrected clock: the year of the date is left out within the current one. */
+  /** The list's server-corrected clock: «сегодня», «завтра». */
   now: number;
 };
 
 /**
- * The selected lesson in the panel next to the list (tablet; layout: mockup `T-lessons`): its title, when
- * it is and how long, and what the list knows about its state as figures with a one-word name — students,
- * the AI selection, failed plans (red). Only facts of the list item: the sets themselves
- * live on the board.
+ * The selected lesson in the panel next to the list (tablet): the name of its row, when it is and how long, and what the
+ * list knows about its state as figures with a one-word name — how many students an open lesson has, the AI selection,
+ * failed picks (red). Only facts of the list item: the sets themselves live on the board.
  */
 export function LessonDetail({ lesson, now }: LessonDetailProps) {
   const styles = useStyles();
-  const { dict, m, locale, zone } = useI18n();
+  const { dict, m } = useI18n();
   const common = dict.planner.common;
   const names = m.planner.lessonsList;
   const chips = lessonChips(lesson);
   const doneOf = m.common.numbers.doneOf;
+  const whenOf = useLessonWhen(now);
+  const { name, student } = lessonRowName(lesson, lesson.soloStudentName);
 
-  // A lesson without a start says «время не назначено» (the site's list caption, 93-sync-lessons §2.4), never
-  // its creation instant as if it were the start.
-  const time = lessonTimeCaption(lesson, false);
-  const meta = accessibilityLabelOf(
-    [time.kind === 'none' ? common.noTimeShort : rowDateTime(time.at, now, locale, zone), format(common.minutesShort, { n: lesson.durationMinutes })],
-    ' · ',
-  );
+  const figures = [
+    // One student is named; a figure «1» beside his name counts nothing.
+    lesson.soloStudentName === null && lesson.participantsCount > 0 ? (
+      <MetricPill key="students" label={dict.planner.homeworkPlans.createForm.studentsLabel} value={lesson.participantsCount} />
+    ) : null,
+    chips.selecting ? <MetricPill key="selecting" label={names.selecting} value={format(doneOf, { done: chips.selecting.ready, total: chips.selecting.total })} /> : null,
+    chips.errors !== null ? <MetricPill key="errors" label={names.errors} value={chips.errors} tone="danger" /> : null,
+  ].filter((figure) => figure !== null);
 
   return (
     <View style={styles.block} testID={`lesson-detail-${lesson.id}`}>
       <View style={styles.titles}>
         <Text variant="sectionTitle" accessibilityRole="header">
-          {keepTimes(lesson.title)}
+          {keepTimes(name)}
         </Text>
         <View style={styles.meta}>
           <Text variant="small" color="textMuted" tabular>
-            {meta}
+            {/* A lesson without a start never shows its creation instant as if it were the start. */}
+            {[student, whenOf(lesson) ?? common.noTimeShort].filter(Boolean).join('\u00a0· ')}
           </Text>
           {lesson.status === 'ACTIVE' ? <Chip tone="accent" label={dict.planner.lessonStatus.ACTIVE} /> : null}
           {!lesson.hasTeacher ? <Chip tone="muted" label={dict.schedule.board.leaderNone} /> : null}
         </View>
       </View>
-      <View style={styles.figures}>
-        <MetricPill label={dict.planner.homeworkPlans.createForm.studentsLabel} value={lesson.participantsCount} />
-        {chips.selecting ? <MetricPill label={names.selecting} value={format(doneOf, { done: chips.selecting.ready, total: chips.selecting.total })} /> : null}
-        {chips.errors !== null ? <MetricPill label={names.errors} value={chips.errors} tone="danger" /> : null}
-      </View>
+      {figures.length > 0 ? <View style={styles.figures}>{figures}</View> : null}
+      {lesson.isOpen && lesson.participantsCount === 0 ? (
+        <Text variant="small" color="textMuted">
+          {lesson.status === 'FINISHED' ? dict.planner.lessonsList.nobodyCame : dict.planner.lessonsList.nobodyEnrolled}
+        </Text>
+      ) : null}
     </View>
   );
 }

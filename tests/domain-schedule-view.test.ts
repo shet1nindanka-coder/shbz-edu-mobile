@@ -10,7 +10,6 @@ import {
   countdownParts,
   dayKeyOf,
   dayOffset,
-  groupByDay,
   lessonPhase,
   lessonTopicTitles,
   nearestDayKey,
@@ -59,30 +58,12 @@ test("nearestDayKey: ближайший день с событиями не ра
   assert.equal(nearestDayKey(keys, "2026-12-11"), null);
 });
 
-test("dayOffset и groupByDay считают дни в поясе пользователя", () => {
+test("dayOffset считает дни в поясе пользователя", () => {
   const now = new Date(Date.UTC(2026, 11, 2, 20, 30)); // 23:30 по Москве
 
   // Через час в Москве уже завтра, во Владивостоке «сейчас» и так было завтра.
   assert.equal(dayOffset(new Date(now.getTime() + 60 * MIN), now, MSK), 1);
   assert.equal(dayOffset(new Date(now.getTime() + 60 * MIN), now, fixedOffsetZone(600)), 0);
-
-  const groups = groupByDay(
-    [
-      { id: "late", at: new Date(Date.UTC(2026, 11, 2, 21, 30)) }, // 00:30 3 декабря по Москве
-      { id: "early", at: new Date(Date.UTC(2026, 11, 2, 9, 0)) },
-      { id: "noon", at: new Date(Date.UTC(2026, 11, 3, 9, 0)) }
-    ],
-    (item) => item.at,
-    MSK
-  );
-
-  assert.deepEqual(
-    groups.map((group) => [group.dayKey, group.items.map((item) => item.id)]),
-    [
-      ["2026-12-02", ["early"]],
-      ["2026-12-03", ["late", "noon"]]
-    ]
-  );
 });
 
 test("lessonPhase: вход за 5 минут до начала, досдача 20 минут после конца", () => {

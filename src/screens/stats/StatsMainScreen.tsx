@@ -6,6 +6,7 @@ import { errorText, qk, useApi } from '@/api';
 import type { PlatformStatisticsQuery, StatsPeriodQuery, StatsSelection, TeacherSort } from '@/api/types';
 import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
+import { keepEnd } from '@/domain/keep-together';
 import { mskDate, mskParts } from '@/domain/moscow-time';
 import { dayKeyOf, defaultCustomDays } from '@/domain/stats-period';
 import { XLSX_CONTENT_TYPE } from '@/domain/xlsx';
@@ -15,7 +16,7 @@ import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
 import { downloadedFileUri, shareFile } from '@/services/files';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Chip, EmptyState, IconButton, ListCard, ListRow, LoadingState, Notice, Panel, Panels, Screen, Text, TextButton, widthForText } from '@/ui';
+import { Button, Card, Chip, EmptyState, IconButton, ListCard, ListRow, LoadingState, Notice, Panel, Panels, Screen, Text, TextButton, widthForText } from '@/ui';
 
 import {
   TOPICS_PREVIEW,
@@ -70,7 +71,8 @@ const PERIOD_IN_HEADER_MIN_WINDOW = 1000;
  * 21.12.2026). One request, top to bottom by importance: «Часы занятий» with the Excel file, «Прогресс учеников» by topic
  * with «Требуют внимания», «Работа учителей», and one quiet card about AI and the bank. The period is one button for the
  * whole page and lives in the URL. What the period is compared with is said once, under the header; every definition is
- * behind the `info` mark of its block. A tablet puts the hours and the work on the left, the progress on the right.
+ * behind the `info` mark of its block. Every block is one card with its title inside (98 R1, R10), «Тема», «Требуют внимания»
+ * and «Учитель» are its parts. A tablet puts the hours and the work on the left, the progress on the right.
  */
 export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMainScreenProps = {}) {
   const theme = useTheme();
@@ -225,8 +227,8 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
   }
 
   const failure = refreshFailureOf(stats);
-  // Rows sit in a padded tablet panel (no inset of their own) or in a phone card (the card padding).
-  const rowInset = theme.tablet ? 0 : undefined;
+  // Every row lies in a padded card or panel: it has no inset of its own.
+  const rowInset = 0;
   const infoButton = (block: HowToBlock) => (
     <IconButton icon="info" variant="ghost" accessibilityLabel={texts.howTo} onPress={() => setHowTo(block)} testID={`stats-how-to-${block}`} />
   );
@@ -259,7 +261,7 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
 
   const hours = (
     <View style={styles.block} testID="stats-hours">
-      <BlockHead title={texts.hours.title}>
+      <BlockHead title={texts.hours.title} level="block">
         {infoButton('hours')}
         <IconButton
           icon="download"
@@ -281,9 +283,9 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
           testID="stats-export-error"
         />
       ) : null}
-      <RetryWaitLine wait={exportWait} style={styles.line} testID="stats-export-wait" />
+      <RetryWaitLine wait={exportWait} testID="stats-export-wait" />
       <HoursCards cards={view.cards} />
-      {view.hours.length === 0 ? <EmptyState title={texts.hours.empty} testID="stats-hours-empty" /> : null}
+      {view.hours.length === 0 ? <EmptyState variant="plain" title={texts.hours.empty} testID="stats-hours-empty" /> : null}
       {view.hours.length > 0 || view.notCredited ? (
         <ListCard testID="stats-hours-list">
           {view.hours.map((row, index) => (
@@ -308,23 +310,27 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
           ) : null}
         </ListCard>
       ) : null}
-      {view.footnotes.map((note) => (
-        <Text key={note.key} variant="small" color="textMuted" style={styles.line} testID={`stats-hours-note-${note.key}`}>
-          {note.text}
-        </Text>
-      ))}
+      {view.footnotes.length > 0 ? (
+        <View style={styles.notes}>
+          {view.footnotes.map((note) => (
+            <Text key={note.key} variant="small" color="textMuted" testID={`stats-hours-note-${note.key}`}>
+              {keepEnd(note.text)}
+            </Text>
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 
   const progress = (
     <View style={styles.block} testID="stats-progress">
-      <BlockHead title={texts.progress.title}>
+      <BlockHead title={texts.progress.title} level="block">
         {infoButton('progress')}
         <IconButton icon="search" variant="ghost" accessibilityLabel={texts.progress.search.aria} onPress={() => openStudents()} testID="stats-progress-search" />
       </BlockHead>
       <ProgressCards cards={view.progress} />
       {view.topics.length === 0 ? (
-        <EmptyState title={texts.progress.topics.empty} testID="stats-topics-empty" />
+        <EmptyState variant="plain" title={texts.progress.topics.empty} testID="stats-topics-empty" />
       ) : (
         <View style={styles.part}>
           <BlockHead title={texts.progress.topics.columns.topic} testID="stats-topics-head">
@@ -345,7 +351,7 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
       <View style={styles.part}>
         <BlockHead title={countedCaption(texts.progress.attention.title, attentionTotal)} testID="stats-attention-head" />
         {view.attention.length === 0 ? (
-          <Text variant="small" color="textMuted" style={styles.line} testID="stats-attention-empty">
+          <Text variant="small" color="textMuted" testID="stats-attention-empty">
             {texts.progress.attention.empty}
           </Text>
         ) : (
@@ -369,11 +375,13 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
 
   const work = (
     <View style={styles.block} testID="stats-work">
-      <BlockHead title={texts.work.title}>{infoButton('work')}</BlockHead>
+      <BlockHead title={texts.work.title} level="block">
+        {infoButton('work')}
+      </BlockHead>
       {teachers.length === 0 ? (
-        <EmptyState title={texts.work.empty} testID="stats-work-empty" />
+        <EmptyState variant="plain" title={texts.work.empty} testID="stats-work-empty" />
       ) : (
-        <>
+        <View>
           {/* The button names the figures of the list under it, so it stands over them. */}
           <BlockHead title={texts.work.columns.name}>
             <Button
@@ -399,7 +407,7 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
               />
             ))}
           </ListCard>
-        </>
+        </View>
       )}
     </View>
   );
@@ -469,13 +477,11 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
 
   return (
     <Screen testID="stats-main-screen" header={header} maxWidth="full" refreshing={refreshing} onRefresh={refresh}>
-      <View style={styles.sections}>
-        <View style={styles.block}>{intro}</View>
-        {hours}
-        {progress}
-        {work}
-        {footer}
-      </View>
+      {intro}
+      <Card>{hours}</Card>
+      <Card>{progress}</Card>
+      <Card>{work}</Card>
+      {footer}
       {sheets}
     </Screen>
   );
@@ -483,15 +489,18 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
 
 const useStyles = makeStyles((t) => ({
   tablet: { flex: 1, gap: t.space.block },
+  // A tablet panel holds two blocks: more air between them than inside one.
   sections: { gap: t.space.sectionGap },
-  block: { gap: t.space.xs },
+  block: { gap: t.space.md },
   // A list with a caption of its own inside a block.
-  part: { gap: t.space.xs, paddingTop: t.space.md },
-  // In a tablet panel the lines stand on the edge of the rows, like the captions.
+  part: { gap: t.space.xxs, paddingTop: t.space.xs },
+  notes: { gap: t.space.xs },
+  // The line of information above the cards (98 §3.2).
   line: { paddingHorizontal: t.tablet ? 0 : t.space.xxs },
   range: { flexDirection: 'row', flexWrap: 'wrap', columnGap: t.space.xxs },
   rangeRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.lg },
   rangeText: { flex: 1, minWidth: 0 },
-  figureName: { paddingRight: t.tablet ? 0 : t.space.card, paddingTop: t.space.xxs },
-  link: { alignSelf: 'flex-start', marginHorizontal: t.tablet ? 0 : t.space.xxs },
+  // On the line of the caption at the other end of the row (`SectionCaption` stands a little under its top).
+  figureName: { paddingTop: t.space.xxs },
+  link: { alignSelf: 'flex-start', marginTop: t.space.xs },
 }));

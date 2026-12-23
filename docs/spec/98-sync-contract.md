@@ -440,6 +440,8 @@ Back link of `planner.draftNew` (opened from the list) and `planner.draftBoard`:
 | `m.studentWork.homework.titleLoading` | ★ «Домашнее задание» / “Homework” | student |
 | `m.teacher.home.{lessonNow, lessonToday, lessonTomorrow, lessonOn, lessonWith}` | ✗ | shared (R32) |
 | `m.planner.schedule.nothingElse` | ★ «Других занятий впереди нет.» / “No other lessons ahead.” | planner |
+| `m.planner.lessonBoard.joinRequests` | ★ «Просятся на занятие» / “Asking to join” (FINISH: the site's title has the count in it, a title has none — §3.2) | planner |
+| `m.planner.draftBoard.studentCard` | ★ «Карточка ученика» / “Student card” (FINISH: the last row of a student's sheet on a phone, whose title is his name) | planner |
 | `m.planner.lessonsList.signedUp`, `m.planner.draftNew`, `m.planner.draftBoard.numbersAria` | ✗ (`common.studentForms`, `createForm.totalTime`, the picker) | planner |
 | `m.developer.status.budgetSpent`, `m.developer.actions.resetBudgetTitle` | ✎ «запуски», not «бюджет» | developer |
 | `m.content.number.condition`, `m.content.topic.title` | ★ «Условие» / “Statement”, «Тема» / “Topic” | developer |

@@ -3,21 +3,19 @@
 // - `journalPeopleWhere` / `journalWhere` return predicates over a `JournalRow` (the mock filters
 //   its AuditLog array) instead of Prisma `where` objects; the conditions are the same;
 // - `journalSectionWhere` returns a predicate too (sections are ANDed with the people search, as on the site);
-// - the day grouping takes a `DisplayZone`;
 // - `journalQueryString` builds the query by hand (no URLSearchParams#set in React Native),
 //   with the same form encoding (space → «+»).
 import { AuditCategory } from "@/domain/enums";
 
 import { studentSearchVariants, studentSearchWords } from "./student-list";
 import { normalizeSingleLineText } from "./text";
-import { zonedDayKey, type DisplayZone } from "./time-zone";
 
 /*
  * Фильтры журнала действий (/developer/panel/journal). Одни и те же для страницы и выгрузки:
  * скачивается ровно то, что видно на экране с текущими фильтрами, только без порций.
  *
  * Журнал устроен как журналы аудита GitHub и события Stripe: поиск по имени и фамилии, фильтры
- * в панели (период, раздел, итог, человек), лента по дням, «Показать ещё». Поиск — только
+ * в панели (период, раздел, итог, человек), одна лента с днём в строке, «Показать ещё». Поиск — только
  * людей (решение владельца 08.12.2026): по тексту действий и ошибок строки не ищут.
  */
 
@@ -259,32 +257,6 @@ export function journalWhere(
     (since === null || new Date(row.createdAt).getTime() >= since) &&
     (!sections || sections(row)) &&
     (!people || people(row));
-}
-
-export type JournalDay<T> = {
-  /** «2026-12-05» в поясе пользователя. */
-  key: string;
-  /** Время первой записи дня — по нему страница пишет «Сегодня», «Вчера» или дату. */
-  date: Date;
-  entries: T[];
-};
-
-/** Лента по дням пользователя; записи уже отсортированы от новых к старым. */
-export function groupJournalByDay<T extends { createdAt: Date }>(entries: T[], timeZone: DisplayZone): JournalDay<T>[] {
-  const days: JournalDay<T>[] = [];
-
-  for (const entry of entries) {
-    const key = zonedDayKey(entry.createdAt, timeZone);
-    const last = days[days.length - 1];
-
-    if (last && last.key === key) {
-      last.entries.push(entry);
-    } else {
-      days.push({ key, date: entry.createdAt, entries: [entry] });
-    }
-  }
-
-  return days;
 }
 
 /** Фильтры обратно в query-строку (без пустых значений) — для пагинации и ссылок выгрузки. */

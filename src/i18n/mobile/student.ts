@@ -17,6 +17,8 @@ const ru = {
     greeting: "Привет, {name}",
     greetingNoName: "Привет",
     streakFailed: "Не удалось загрузить огонёк.",
+    // Title of the week card over its bare figures (98 R9); the site says it in one sentence, which is the spoken name.
+    weekTitle: "За 7 дней",
     // «Мой прогресс» without marks: one line; the site's long `studentHome.progress.empty` goes into the Hint.
     progressEmpty: "Отметок пока нет",
     // What a topic row of «Мой прогресс» opens: the sheet with the topic's numbers.
@@ -38,6 +40,7 @@ const en: typeof ru = {
     greeting: "Hi, {name}",
     greetingNoName: "Hi",
     streakFailed: "Could not load the streak.",
+    weekTitle: "Last 7 days",
     progressEmpty: "No marks yet",
     progressSheetA11y: "{topic}: problems of the topic"
   },

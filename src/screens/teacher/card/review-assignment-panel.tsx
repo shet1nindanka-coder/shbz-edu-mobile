@@ -14,6 +14,8 @@ import { useHomeworkPdf } from './use-homework-pdf';
 
 export type ReviewAssignmentPanelProps = ReviewHomeworkProps & {
   assignment: TeacherHomeworkAssignment;
+  /** Chosen under the fold «Выполненные ДЗ»: the label «Выполнено» would only repeat it. */
+  folded: boolean;
   aiEditAvailable: boolean;
   onCancel: () => void;
   /** Called right before a homework PDF opens in the file viewer. */
@@ -25,7 +27,7 @@ export type ReviewAssignmentPanelProps = ReviewHomeworkProps & {
  * other: beside the title the deadline left it half a line — the status figures opposite the actions («Изменить с
  * ИИ», «⋯»), then the progress bar, the state of the last AI edit and the review itself (`ReviewHomework`).
  */
-export function ReviewAssignmentPanel({ assignment, now, aiEditAvailable, onCancel, onOpenViewer, ...review }: ReviewAssignmentPanelProps) {
+export function ReviewAssignmentPanel({ assignment, folded, now, aiEditAvailable, onCancel, onOpenViewer, ...review }: ReviewAssignmentPanelProps) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const summary = reviewSummary(assignment, now, locale, dict, m, zone);
@@ -39,7 +41,7 @@ export function ReviewAssignmentPanel({ assignment, now, aiEditAvailable, onCanc
           <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={2} style={styles.title}>
             {summary.title}
           </Text>
-          {summary.completed ? <Badge label={dict.students.review.completed} tone="GREEN" /> : null}
+          {summary.completed && !folded ? <Badge label={dict.students.review.completed} tone="GREEN" /> : null}
         </View>
         {summary.meta ? (
           <Text variant="small" color="textMuted">

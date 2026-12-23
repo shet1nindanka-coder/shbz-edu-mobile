@@ -16,9 +16,9 @@ homework have come, a draft is edited like an issued homework.
 ### API: 12 members, 136 methods
 
 - `teacherStudents` (24, ★ `getStudentHomeworkDrafts(studentId)` — the student's drafts for the block over his homework, at most
-  `LIMITS.homeworkDraftsAtStudent`) · `planner` (31, ★ `setHomeworkPlanDeadline(planId, { deadlineAt })`). The rest as in 96.
+  `LIMITS.homeworkDraftsAtStudent`) · `planner` (31, ★ `setHomeworkPlanDeadline(planId, deadlineAt)`). The rest as in 96.
   `API_METHOD_COUNT = 136`.
-- `LessonNaming { autoTitle; nameNearTime }` on every lesson DTO that a row or a header names (`LessonListItem`,
+- `LessonNaming { title; autoTitle; nameNearTime }` on every lesson DTO that a row or a header names (`LessonListItem`,
   `LessonBoardModel`, `ScheduleLessonDto`, `ActiveLessonDto`, `UpcomingLessonDto`, `TeacherStudentLesson`; the recent lessons of
   `StudentOverviewDto` have `nameNearTime` alone). `nameNearTime` is the name beside a date: an auto-title without its own day and
   time («Математика»), the teacher's title as it is. The server renders it in the reader's language.
@@ -34,12 +34,16 @@ homework have come, a draft is edited like an issued homework.
 ### Domain modules
 
 - ★ `lesson-when.ts` — how a lesson says WHEN: `formatLessonWhen` (headers and rows of a list: «сегодня, 17:00», «пт, 18 дек., 17:00»),
-  `lessonRowDay` (the day of a schedule row), `formatPastMoment`. `days` is `dict.common.days`. The year is written only when
+  `lessonRowDay` (the day of a schedule row), `formatPastMoment`. `days` is `dict.planner.common.days`. The year is written only when
   `yearMatters(date, now)` (`time-zone.ts`) says it is far.
 - `dates.ts` — `formatDayMonth`, `formatDayMonthTime`, `shortDay`, `shortDateTime`: `(value, locale, zone, now)`, the year by the same
-  rule. Every row, chip and caption uses these; `formatDate`, `formatShortDate`, `formatDateWithTime` are on their way out.
+  rule. Every row, chip and caption uses these. `formatDate`, `formatShortDate`, `formatDateWithTime`, `zonedYear` and `groupByDay` are gone;
+  `formatDateTime` (digits) is left for the journal's texts.
 - `auto-title.ts` — `lessonNameNearTime` (the mock's), ★ `lessonRowName(lesson, studentName?)` (the screens': the student for an
   auto-titled individual lesson, else `nameNearTime`).
+- `keep-together.ts` — ★ `keepEnd(text)`: the last short words of a line that wraps go down together («…к ДЗ» / «за раз»); ★
+  `keepWhen(when)` for a text of `formatLessonWhen` («пт, 18 декабря, 18:30» breaks after the weekday only); `keepTimes` holds the
+  preposition of a time too («26 декабря в 20:00»). `text.ts` — `capitalized`, ★ `uncapitalized`.
 - ★ `join-counts.ts` — `joinCounts([[n, "верно {n}"], …])`: zeros are not written; [] of zeros is «».
 - ★ `homework-solved.ts` — `isCountedAsSolved(status)`: GREEN and YELLOW, the one rule of «уже засчитан» (a homework takes no such
   number, by hand or by AI).
@@ -61,10 +65,11 @@ homework have come, a draft is edited like an issued homework.
 - `ctx.notify.list` returns the newest 20 and every older unread row (at most `LIMITS.olderUnreadNotificationsReturned`).
 - `rules/homework-edit.ts` — `interpretSetEdit(ctx.q, { instruction, current, studentId, mainTopicId })` → `{ remove, add }`: the one
   mocked model of «Изменить с ИИ» for a homework, a draft and a lesson. It understands codes, «добавь две» and the words of a
-  statement of the current set (stems of five letters). The caller decides what may be done.
+  statement of the current set (stems of five letters); ★ `topicsMeantIn(text, topics)` finds the topic of «по логарифмам». The caller decides what may be done.
 - `cascade.deleteHomeworkAssignment` clears the stamp of the draft it was issued from: a cancelled homework is a draft again
   (`updatedAt` stays — it is the moment the set was asked of the AI).
-- Control `availabilityOutcome: "oneSilent"` (one of the two sources does not answer).
+- Control `availabilityOutcome: "oneSilent"` (one of the two sources does not answer). `rules/server-monitor.ts`: every check,
+  periodic or manual, is `mockSourceResults` (check-host 20 nodes, Globalping 15) judged by the domain's `combineSources`.
 - Fixtures: `FIXTURES_REVISION = 9` for the whole sync (do not bump again within it); 11 drafts, 9 `homework-submitted` rows.
 
 ### Navigation additions
@@ -93,6 +98,21 @@ homework have come, a draft is edited like an issued homework.
 - `@/services/number-drafts` — `useNumberDrafts(topicId)`, `readNumberDraft`, `writeNumberDraft`, `keepNumberDrafts`,
   `clearNumberDrafts`: typed, unsaved statements and answers of a topic's numbers, in memory only; cleared by a sign-out and by a
   reset of the demo data.
+- ★ `@/components/lesson-row` — `<LessonRow lesson now past? selected? inset? divider onPress />`: a lesson of `planner.listLessons` in a
+  list of the staff («Занятия», «Ближайшие занятия» of the overview), and `<LessonRowBase title caption attention? mark meta? … />`, the
+  same look over another DTO (a student's summary). What a row says is `lessonRowView(lesson, { now, past, locale, t, zone })`
+  (`lesson-row/logic`, pure; the card of the next lesson reads it too): the rule of 98 §3.5 is written once.
+- `ScheduleRowTime` comes with `useTightScheduleRow()`: on a phone with a large OS font the seats of a row go from its right edge into
+  the caption, in words («Занято 3 из 10»). `ShellAppBar` puts its title under the round buttons when its longest word has no room
+  beside them (a 320-pt window, 360 pt with a large font).
+- `ListCard` gives the `inset` of the card to a `ListCardTitle` inside it; an explicit `inset` or `first` wins.
+- `Dialog tone="neutral"` — the dark confirm (98 R28).
+- Between the areas: `TargetChooser` takes `searchPlaceholder` and `testID` («Новое занятие» and «Новое ДЗ»); `planner/shared/SetActions`
+  («Изменить с ИИ» · «Добавить номер») and `PickedSummary` («Выбрано: 5 · тем: 2») are the same on the lesson board and on a draft;
+  `student/study/note-footer` is the line under both note fields of a student; `shell/notification-row` has `newsKey` (a row is new by its
+  id **and** its time) and `heldText`.
+- Tests: `tests/section-captions.test.ts` keeps the list of files that may draw the caption of a part (`SectionCaption`, `variant="kicker"`),
+  each with what stands above it; a new user is a heading above a card until shown otherwise.
 - Realtime: `notifications-changed` re-reads the bell alone, `POLLING.bellSettleMs` after the first event of a burst; no page is read
   or marked stale.
 
@@ -809,7 +829,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 
 **Overlays**
 - `BottomSheet` — `<BottomSheet visible onClose closeLabel title dismissible scroll padded footer onClosed />`. Over a `footer` the body keeps 12 pt from the line by itself, so a sheet adds no bottom padding of its own (one with `scroll={false}` keeps the distance of its own list). While its screen is not the focused one the sheet's native `Modal` is hidden (and its content unmounted — keep state that must survive in the owner) and shown again on return; `mounted`, the animation and `onClosed` are not touched, so an owner that ignores a blur `onClose` (a pending request, a one-time password) gets its sheet back unchanged (`FileViewerModal` does the same). An open sheet asks its owner to close (`onClose`) when its screen loses focus — navigation started from outside the screen (reminder taps, notification rows) must not leave a modal window above the next screen (`useCloseOnBlur(open, onClose)`, also used by `FileViewerModal`; `Dialog`, `Select` and `DateTimeField` get it through `BottomSheet`). Outside a navigator it does nothing. With the keyboard open the sheet shrinks into the area between the status bar and the keyboard (title row stays, content scrolls). Opening a sheet dismisses the keyboard of the field behind it (`useDismissKeyboardWhen` in `ui/internal/keyboard.ts`; native only): screens keep `keyboardShouldPersistTaps="handled"`, so the tap that opens a `Select` / `DateTimeField` / `Dialog` is not swallowed but does not blur the field either, and on iOS the keyboard would stay over the transparent modal. While the iOS keyboard is up, the sheet's and `Screen`'s footer drop the home-indicator inset (`useKeyboardCoversHomeIndicator`). `onClosed` fires one tick after the sheet's modal is removed — open the next sheet or dialog from it, never in the tick that closes the first one (two modals must not overlap on iOS).
-- `Dialog` — `<Dialog visible title description confirmLabel cancelLabel pendingLabel pending confirmDisabled tone="danger|default" onConfirm onCancel>`.
+- `Dialog` — `<Dialog visible title description confirmLabel cancelLabel pendingLabel pending confirmDisabled tone="danger|neutral|default" onConfirm onCancel>`. `neutral` — the dark button of what cannot be undone at a tap but deletes nothing (step down from a lesson, give up a place, finish a lesson); `danger` only deletes.
 
 **Windows**
 - `OverlayCoverSlot`, `setOverlayCover(node | null)`, `useOverlayCovered()`, `isOverlayCovered()` (synchronous), `coveredAccessibilityProps(covered)` (spread on a window's content view, not on the slot's parent) — an app-wide cover (the biometric lock) that must be visible above every overlay. A `Modal` is a separate native window, so each one renders the slot as its top-most child; `BottomSheet` and `FileViewerModal` already do. A new `Modal` anywhere in the app must render `<OverlayCoverSlot />` too, and hide its content with `coveredAccessibilityProps(useOverlayCovered())`.
@@ -854,7 +874,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 **Domain** — `@/domain` (barrel) or `@/domain/<module>`
 - `enums`: `UserRole`, `HomeworkNumberStatus`, `Subject`, `LessonStatus`, `AttendanceStatus`, `LessonKind`, `AssignmentReason`, `LessonItemResult`, `ParentCallOutcome`, `SolutionCheckStatus`, `SolutionVerdict`, `AuditCategory` — each a value object and a union type.
 - `moscow-time`: `SCHOOL_TIME_ZONE`, `SCHOOL_UTC_OFFSET_MINUTES`, `DAY_MS`, `mskParts`, `mskDate({year,month,day,hour?,minute?})`, `mskDayKey`, `mskToday(now)`, `parseDayKey`, `isDayKey`, `dayKeyToDate`, `mskStartOfDay`, `mskAddDays`, `addDaysToDayKey`, `mskWeekdayIndex` (Mon = 0), `mskMonday`, `mskStartOfMonth`, `calendarDaysBetweenMsk`, `isSameMskDay`, `mskMonthGrid(year, month)` (42 day keys), `DEFAULT_PICKER_TIME` (23:59), `mskDateTimeOfDay(dayKey, time?)`, `parseMskDateTimeInput("YYYY-MM-DDTHH:mm")`, `toMskDateTimeInput(instant)`.
-- `dates`: `formatDate`, `formatShortDate`, `formatDateTime`, `toIsoDateTimeString` (site signatures, `(value, locale)`); `formatMsk(value, style, locale)` with styles `date | shortDate | fullDate | dateTime | dateTimeSeconds | dayMonth | dayMonthPadded | dayMonthShort | dayMonthNumeric | dayMonthTime | monthYear | time`; `formatDayKey`, `formatClockTime`, `formatMonthLabel`, `formatRunDateTime`, `formatNotificationTime(value, dict.student.notifications, locale, now)`, `minutesSince`.
+- `dates`: `formatDateTime`, `toIsoDateTimeString` (site signatures, `(value, locale)`); `formatMsk(value, style, locale)` with styles `shortDate | fullDate | dateTime | dateTimeSeconds | dayMonth | dayMonthPadded | dayMonthShort | dayMonthNumeric | dayMonthTime | monthYear | time`; `formatDayKey`, `formatClockTime`, `formatMonthLabel`, `formatRunDateTime`, `formatNotificationTime(value, dict.student.notifications, locale, now)`, `minutesSince`.
 - `numbers`: `normalizeHomeworkNumber`, `compareHomeworkNumbers`, `findHomeworkNumberTwins`, `parseNumbersInput`, `MAX_NUMBERS_PER_INPUT`.
 - `text`: `normalizeSingleLineText`, `normalizeMultilineText`, `normalizeLoginInput`, `matchesAccountSearch`, `MAX_USER_NAME_LENGTH`, `MAX_LOGIN_LENGTH`.
 - `files`: `allowedUploadExtensions`, `allowedUploadMimeTypes`, `allowedPhotoExtensions`, `allowedPhotoMimeTypes`, `getFileExtension`, `getMimeTypeFromExtension`, `isPdfMime`, `isImageMime`, `isOfficeMime`, `sanitizeFileName`, `formatFileSize(size, locale)` (one decimal in the interface language's separator — «1,5 КБ» / «1.5 KB» — on purpose unlike the site's `toFixed(1)`, so a size reads like every other figure).

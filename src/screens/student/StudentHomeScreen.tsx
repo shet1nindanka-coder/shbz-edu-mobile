@@ -34,7 +34,8 @@ const TICK_MS = 20_000;
  * From the top: the next lesson (the one after it within a week under a hairline); then either «С чего
  * начать» for a newcomer — no homework, no marks, no streak — or the nearest homeworks as rows (a title, the
  * deadline, «1/3»; what is to be handed in next stands first, the overdue ones last), «Все ДЗ» with the number of
- * overdue ones when not every homework fits, the week and «Мой прогресс» by topic.
+ * overdue ones when not every homework fits, the week and «Мой прогресс» by topic. Nothing stands above a card (98 §3.7): the
+ * lesson and the homeworks explain themselves, the week and the progress have their titles inside.
  *
  * Reads the light deadline list, the shell's streak query, the shared schedule cache and the progress topics.
  * Freshness (00 §2.3): the realtime bridge invalidates them on the student's own events, they are refetched
@@ -238,7 +239,7 @@ export function StudentHomeScreen() {
           <Panels>
             <Panel refreshing={refreshing} onRefresh={refresh} contentStyle={styles.panel} testID="home-left-panel">
               {nextUp}
-              <View testID="home-upcoming">
+              <View accessibilityLabel={dict.student.upcoming.title} testID="home-upcoming">
                 {homeworkRows(0)}
                 {allHomeworks(0)}
               </View>
@@ -261,7 +262,7 @@ export function StudentHomeScreen() {
         starterCard
       ) : (
         <>
-          <ListCard testID="home-upcoming">
+          <ListCard accessibilityLabel={dict.student.upcoming.title} testID="home-upcoming">
             {homeworkRows()}
             {allHomeworks()}
           </ListCard>

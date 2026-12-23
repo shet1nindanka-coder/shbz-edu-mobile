@@ -32,10 +32,6 @@ export function latestDoneCheck(checks: readonly TeacherHomeworkCheck[]): Teache
   return checks.find((check) => check.status === 'DONE') ?? null;
 }
 
-export function verdictsByNumber(check: TeacherHomeworkCheck | null): Map<string, TeacherHomeworkCheckResult> {
-  return new Map(check?.results.map((result) => [result.number, result]) ?? []);
-}
-
 /**
  * The verdict of every number from the FRESHEST finished check that judged it (the site's `aiByNumber`).
  * Photos are sent in batches and one check covers only part of a homework: taking the latest check alone
@@ -193,7 +189,8 @@ export function nextCardVisit(visit: CardVisit, focused: boolean, viewerRequeste
 }
 
 export type ReviewRow =
-  | { kind: 'assignment'; key: string; assignment: TeacherHomeworkAssignment }
+  /** `folded`: it stands under «Выполненные ДЗ», which already says that it is done. */
+  | { kind: 'assignment'; key: string; assignment: TeacherHomeworkAssignment; folded: boolean }
   | { kind: 'completedToggle'; key: string; count: number; open: boolean };
 
 /**
@@ -202,13 +199,13 @@ export type ReviewRow =
  */
 export function buildReviewRows(assignments: readonly TeacherHomeworkAssignment[], order: ReviewOrder, completedOpen: boolean): ReviewRow[] {
   const byId = new Map(assignments.map((assignment) => [assignment.id, assignment] as const));
-  const rowsOf = (ids: readonly string[]): ReviewRow[] =>
+  const rowsOf = (ids: readonly string[], folded: boolean): ReviewRow[] =>
     ids.flatMap((id) => {
       const assignment = byId.get(id);
-      return assignment ? [{ kind: 'assignment' as const, key: id, assignment }] : [];
+      return assignment ? [{ kind: 'assignment' as const, key: id, assignment, folded }] : [];
     });
-  const active = rowsOf(order.active);
-  const completed = rowsOf(order.done);
+  const active = rowsOf(order.active, false);
+  const completed = rowsOf(order.done, true);
   if (completed.length === 0) return active;
   return [
     ...active,

@@ -6,6 +6,7 @@ import { errorText, hasErrorCode, qk, useApi } from '@/api';
 import type { TopicImpact } from '@/api/types';
 import { loadFailureOf } from '@/components/load-failure';
 import { format, plural, useI18n } from '@/i18n';
+import { keepNumberDrafts } from '@/services/number-drafts';
 import { makeStyles } from '@/theme';
 import { Dialog, Notice, Spinner, Text, TextButton } from '@/ui';
 
@@ -56,6 +57,8 @@ export function DeleteTopicDialog({ topic, onClose, onDeleted, testID }: DeleteT
     mutationFn: (acknowledged: number) => api.content.deleteTopic(topicId, acknowledged),
     onSuccess: () => {
       setError(null);
+      // The statements and answers typed for its numbers go with it.
+      keepNumberDrafts(topicId, []);
       // The caller leaves the topic's screens first; then every list that showed the topic refetches.
       onDeleted(topicId);
       void queryClient.invalidateQueries({ queryKey: qk('content') });

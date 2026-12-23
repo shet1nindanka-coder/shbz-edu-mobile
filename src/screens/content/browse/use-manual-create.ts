@@ -5,6 +5,7 @@ import { isApiError, isNetworkError, qk, useApi } from '@/api';
 import { useRetryWait, type RetryWait } from '@/components/retry-wait';
 import { useI18n } from '@/i18n';
 
+import { createHint, type CreateHint } from './create-hint';
 import { useUploadSlot, type UploadSlot } from './use-upload-slot';
 
 export type ManualCreateState = {
@@ -16,8 +17,8 @@ export type ManualCreateState = {
   setNumbers: (value: string) => void;
   theory: UploadSlot;
   homework: UploadSlot;
-  /** `hintUploading` | `hintReady` | `hintStart` of the form. */
-  hint: 'uploading' | 'ready' | 'start';
+  /** What «Создать тему» waits for, and whether it is drawn or only spoken. */
+  hint: CreateHint;
   canSubmit: boolean;
   submitting: boolean;
   error: string | null;
@@ -80,7 +81,7 @@ export function useManualCreate(onCreated: (topicId: string) => void): ManualCre
     setNumbers,
     theory,
     homework,
-    hint: uploading ? 'uploading' : ready ? 'ready' : 'start',
+    hint: createHint({ theory, homework, title, numbers }),
     canSubmit,
     submitting: create.isPending,
     error,

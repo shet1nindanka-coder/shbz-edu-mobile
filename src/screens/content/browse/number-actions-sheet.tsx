@@ -1,8 +1,7 @@
 import { ActionSheet, type SheetAction } from '@/components/action-sheet';
 import { useI18n } from '@/i18n';
 
-/** The two values of a number. */
-export type NumberPart = 'condition' | 'answer';
+import type { NumberPart } from '../shared/number-text';
 
 export type NumberActionsSheetProps = {
   visible: boolean;

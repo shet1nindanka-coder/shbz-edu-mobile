@@ -1,13 +1,13 @@
 // Pure decisions of the developer panel (docs/spec/07-developer-content.md §1.9 as changed by
-// 91-sync-developer C4–C6; the site's `/developer/panel`): the «Сейчас» and «Платформа» stat
-// blocks, the four real AI budgets, the service actions and the broadcast form. Dates are shown in the
-// device zone. No React, no RN — covered by tests/developer-panel-logic.test.ts.
+// 91-sync-developer C4–C6 and 97-sync-developer §2.1; the site's `/developer/panel`): the «Сейчас» and «Платформа»
+// stat blocks, the four counters of AI runs with the cost under them, the service actions and the broadcast form.
+// Dates are shown in the device zone. No React, no RN — covered by tests/developer-panel-logic.test.ts.
 import type { AiBudgetKey, AiBudgetUsage, BroadcastRequest, DeveloperPanelStats, Locale, PanelAction, PhotoRetentionQuestion } from '@/api/types';
-import { formatInZone } from '@/domain/dates';
+import { shortDateTime } from '@/domain/dates';
 import { aiBudgetPercent, formatRubAmount } from '@/domain/developer-stats';
 import { formatFileSize } from '@/domain/files';
 import { namesakeIds, studentSearchMatcher } from '@/domain/student-list';
-import { zonedDayKey, zonedYear, type DisplayZone } from '@/domain/time-zone';
+import type { DisplayZone } from '@/domain/time-zone';
 import { format, intlLocaleOf, plural, type Dictionary } from '@/lib/i18n';
 import type { IconName } from '@/ui';
 
@@ -15,22 +15,6 @@ type DevPanelDict = Dictionary['planner']['devPanel'];
 
 /** Share of the daily limit from which a budget warns (the site's bar turns red at 80 %). */
 export const BUDGET_WARN_PERCENT = 80;
-
-// ───────────────────────────── short dates ─────────────────────────────
-
-/**
- * «24 нояб., 16:00» — the short date-time of the panel and the journal rows in the display zone (docs/design/
- * glass-over-paper.md §1a): no year inside the current year, no seconds. With `timeOnlyToday` an instant of
- * today is the time alone («17:32»). The full date is in the entry's detail.
- */
-export function shortDateTime(value: string, now: number, locale: Locale, zone: DisplayZone, timeOnlyToday = false): string {
-  const day = formatInZone(value, 'dayMonthShort', locale, zone);
-  const time = formatInZone(value, 'time', locale, zone);
-  if (day === null || time === null) return '';
-  if (timeOnlyToday && zonedDayKey(value, zone) === zonedDayKey(now, zone)) return time;
-  const year = zonedYear(value, zone);
-  return year === zonedYear(now, zone) ? `${day}, ${time}` : `${day} ${year}, ${time}`;
-}
 
 // ───────────────────────────── real AI budgets ─────────────────────────────
 
@@ -45,7 +29,7 @@ export type BudgetRow = {
 };
 
 /**
- * Rows of «Дневные бюджеты ИИ»: the four bucket counters that really decide a refusal (homework checks,
+ * Rows of «Запуски ИИ сегодня»: the four bucket counters that really decide a refusal (homework checks,
  * lesson submissions, plans with homework edits, portraits), in the server's order.
  */
 export function budgetRows(budgets: readonly AiBudgetUsage[] | undefined): BudgetRow[] {
@@ -63,7 +47,6 @@ export type StatTileKey =
   | 'aiQueue'
   | 'liveLessons'
   | 'staleChecks'
-  | 'aiCost'
   | 'students'
   | 'teachers'
   | 'topics'
@@ -72,9 +55,12 @@ export type StatTileKey =
 
 export type StatTile = {
   key: StatTileKey;
+  /** One or two words: the captions of a row of tiles stay on one line, so their figures do too. */
   label: string;
+  /** The site's full name, spoken instead of a shortened label. */
+  spoken?: string;
   value: string;
-  /** The site's line under the value that carries data («за 30 дней: 98,20 ₽», «42.8 МБ»): always shown. */
+  /** The line under the value that carries data («87 номеров», «42.8 МБ»): always shown. */
   hint?: string;
   /**
    * The site's line under the value that only explains the figure («открыты для работы прямо сейчас»): shown
@@ -89,8 +75,8 @@ export type StatTile = {
 };
 
 /**
- * «Сейчас» and «Платформа» of the Status tab, in the site's order. The last photo retention is a short date
- * (`shortDateTime`: no year inside the current year of `now`).
+ * «Сейчас» and «Платформа» of the Status tab, in the site's order. A gauge keeps its zero (98 §3.4); a note stands only
+ * where it adds something: «Занятий идёт» has none, «Зависших проверок» one above 0.
  */
 export function statSections(
   stats: DeveloperPanelStats,
@@ -98,9 +84,10 @@ export function statSections(
   locale: Locale,
   zone: DisplayZone,
   now: number,
+  /** `m.developer.status.files` and `dict.topics.widgets.numberForms`. */
+  short: { files: string; numberForms: readonly string[] },
 ): { now: StatTile[]; platform: StatTile[] } {
   const s = t.status;
-  const intl = intlLocaleOf(locale);
   return {
     now: [
       { key: 'queue', label: s.queue, value: String(stats.queueLength), explanation: s.queueHint, wide: false },
@@ -114,26 +101,30 @@ export function statSections(
         wide: false,
         attention: stats.staleChecks > 0,
       },
-      {
-        key: 'aiCost',
-        label: s.aiCost,
-        value: formatRubAmount(stats.aiCostDayRub, intl),
-        hint: format(s.aiCostHint, { amount: formatRubAmount(stats.aiCostMonthRub, intl) }),
-        wide: false,
-      },
     ],
     platform: [
       { key: 'students', label: s.students, value: String(stats.studentsCount), wide: false },
       { key: 'teachers', label: s.teachers, value: String(stats.teachersCount), wide: false },
-      { key: 'topics', label: s.topics, value: String(stats.topicsCount), hint: format(s.topicsHint, { n: stats.numbersCount }).replace(/ (?=\d)/, '\u00a0'), wide: false },
-      { key: 'files', label: s.files, value: String(stats.filesCount), hint: formatFileSize(stats.filesSizeBytes, locale), wide: false },
+      { key: 'topics', label: s.topics, value: String(stats.topicsCount), hint: plural(locale, stats.numbersCount, short.numberForms), wide: false },
+      { key: 'files', label: short.files, spoken: s.files, value: String(stats.filesCount), hint: formatFileSize(stats.filesSizeBytes, locale), wide: false },
       {
         key: 'lastRetention',
         label: s.lastRetention,
-        value: (stats.lastRetentionAt ? shortDateTime(stats.lastRetentionAt, now, locale, zone) : '') || t.retentionNever,
+        value: (stats.lastRetentionAt ? shortDateTime(stats.lastRetentionAt, locale, zone, now) : '') || t.retentionNever,
         wide: true,
       },
     ],
+  };
+}
+
+export type AiCostRow = { value: string; hint: string };
+
+/** «Расход за 24 часа» — the last row of «Запуски ИИ сегодня»: what the runs cost, and «за 30 дней: 98,20 ₽» under it. */
+export function aiCostRow(stats: Pick<DeveloperPanelStats, 'aiCostDayRub' | 'aiCostMonthRub'>, t: DevPanelDict, locale: Locale): AiCostRow {
+  const intl = intlLocaleOf(locale);
+  return {
+    value: formatRubAmount(stats.aiCostDayRub, intl),
+    hint: format(t.status.aiCostHint, { amount: formatRubAmount(stats.aiCostMonthRub, intl) }),
   };
 }
 

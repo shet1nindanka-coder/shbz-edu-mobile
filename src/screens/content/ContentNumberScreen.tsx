@@ -15,9 +15,10 @@ import { makeStyles, useTheme } from '@/theme';
 import { LoadingState, Notice, Panel, Panels, Screen, Segmented, Text, TextButton } from '@/ui';
 
 import { LatexEditorBlock } from './browse/latex-editor-block';
-import { NumberActionsSheet, type NumberPart } from './browse/number-actions-sheet';
+import { NumberActionsSheet } from './browse/number-actions-sheet';
 import { clearNumberOrigin, peekNumberOrigin, requestEditorFocus } from './shared/editor-links';
 import { hasLatex } from './shared/number-fill-status';
+import type { NumberPart } from './shared/number-text';
 import { isTopicLeaving } from './shared/topics-flash';
 
 /** Route params of `content.number` (docs/spec/00-unified-contract.md §3; `ScreenParams` in src/navigation/routes.ts). */
@@ -26,9 +27,11 @@ export type ContentNumberScreenProps = ScreenParams['content.number'];
 /**
  * `content.number` (docs/spec/07-developer-content.md §1.4b; layout: docs/design/glass-over-paper.md §7):
  * one number of a topic — opened from the topic's tiles and from the staff number search. The number is
- * the title; a TEACHER reads the statement and the answer (shown at once); a DEVELOPER edits both as
- * LaTeX with a live preview — one editor at a time on a phone — and deletes a saved value from the «⋯» of the
- * header, which also leads to the editor of the topic. A tablet puts the two side by side.
+ * the title; a TEACHER reads the statement and the answer (shown at once): the statement is the first card under the title
+ * and has no caption, the second card says «Ответ» — two alike cards could not be told apart (98 §3.7); a DEVELOPER edits
+ * both as LaTeX with a live preview — one editor at a time on a phone — and deletes a saved value from the «⋯» of the
+ * header, which also leads to the editor of the topic. What he typed and did not save waits in memory
+ * (`LatexEditorBlock`). A tablet puts the two side by side.
  *
  * One way back, «‹ Назад»: the screen below is the topic, its editor or whatever the number search was opened over. Only
  * a teacher who came from the search or by a link also has «← К теме».
@@ -149,9 +152,8 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
                     // A new number (another route) must not inherit the previous draft.
                     key={`condition-${data.number.id}`}
                     kind="condition"
-                    homeworkNumberId={data.number.id}
-                    number={recorded}
-                    saved={data.number.conditionLatex}
+                    topicId={topicId}
+                    entry={data.number}
                     onChanged={(value) => applyChange({ conditionLatex: value })}
                     confirmDelete={deleting === 'condition'}
                     onDeleteSettled={() => setDeleting(null)}
@@ -162,9 +164,8 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
                   <LatexEditorBlock
                     key={`answer-${data.number.id}`}
                     kind="answer"
-                    homeworkNumberId={data.number.id}
-                    number={recorded}
-                    saved={data.number.answerLatex}
+                    topicId={topicId}
+                    entry={data.number}
                     onChanged={(value) => applyChange({ answerLatex: value })}
                     confirmDelete={deleting === 'answer'}
                     onDeleteSettled={() => setDeleting(null)}
@@ -176,11 +177,7 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
             </>
           ) : (
             <Panels testID="number-read">
-              <Panel>
-                <Text variant="sectionTitle" accessibilityRole="header">
-                  {/* SYNC-TODO(developer): the statement has no caption of its own (98 §3.7, 97-sync-developer §2.8). */}
-                  {m.content.number.condition}
-                </Text>
+              <Panel accessibilityLabel={m.content.number.condition}>
                 {hasLatex(data.number.conditionLatex) ? (
                   <MathContent value={data.number.conditionLatex ?? ''} testID="number-condition" />
                 ) : (

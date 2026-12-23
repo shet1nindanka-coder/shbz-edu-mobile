@@ -19,7 +19,7 @@ import type {
   TeacherStatsRow as TeacherStatsRowDto,
   StatisticsStudentsPage,
 } from '@/api/types';
-import { formatInZone } from '@/domain/dates';
+import { shortDay } from '@/domain/dates';
 import { formatRubAmount } from '@/domain/developer-stats';
 import {
   collapseFinalDot,
@@ -36,7 +36,7 @@ import { completionPercent } from '@/domain/statuses';
 import { relativeDay } from '@/domain/student-row-details';
 import { mskParts } from '@/domain/moscow-time';
 import { formatDuration } from '@/domain/teacher-hours';
-import { zonedParts, type DisplayZone } from '@/domain/time-zone';
+import type { DisplayZone } from '@/domain/time-zone';
 import { MAX_NUMBER_LEVEL, TROUBLE_MIN_RED, solvedCount } from '@/domain/topic-progress';
 import { format, plural } from '@/lib/i18n/format';
 import { intlLocaleOf, type Locale } from '@/lib/i18n/locale';
@@ -380,20 +380,14 @@ export function reasonTexts(row: Pick<StatsStudentRow, 'attention'>, context: St
   return row.attention.map((reason) => describeRiskReason(riskReasonFromDto(reason), { now, locale, zone, texts: texts.risk.reasons }));
 }
 
-/** «1 дек.», «28 дек. 2025 г.» in the reader's zone; the year only outside the current one. */
-function shortDate(value: string, { now, locale, zone }: StatsTextContext): string {
-  const day = formatInZone(value, 'dayMonthShort', locale, zone) ?? '';
-  const year = zonedParts(value, zone).year;
-  return year === zonedParts(now, zone).year ? day : `${day} ${year}${locale === 'ru' ? ' г.' : ''}`;
-}
-
 /** When the student worked on the topic: «с 1 дек.» (the current one), «3 нояб. — 12 дек.», «10 дек.»; "" — unknown. */
 export function stepWhen(step: Pick<StatsTopicStep, 'firstAt' | 'lastAt' | 'isCurrent'>, context: StatsTextContext): string {
   if (!step.firstAt) return '';
   const { since, span } = context.texts.progress.table;
-  const from = shortDate(step.firstAt, context);
+  const { locale, zone, now } = context;
+  const from = shortDay(step.firstAt, locale, zone, now);
   if (step.isCurrent) return format(since, { from });
-  const to = step.lastAt ? shortDate(step.lastAt, context) : from;
+  const to = step.lastAt ? shortDay(step.lastAt, locale, zone, now) : from;
   return from === to ? from : format(span, { from, to });
 }
 
@@ -441,17 +435,31 @@ export function journeySteps(row: Pick<StatsStudentRow, 'steps'>, context: Stats
   });
 }
 
-/** The caption above the list of `stats.students`: found · students of the topic · «Требуют внимания · 5». */
-export function studentsCaption(page: Pick<StatisticsStudentsPage, 'mode' | 'total'>, texts: StatisticsTexts, locale: Locale): string {
+export type StudentsListHead = {
+  /** «Требуют внимания» — the title inside the card of the list: neither the page nor every row says it. No count (98 §3.4). */
+  title: string | null;
+  /** «Найдено 3 ученика» — a line of information above the rows of a search. */
+  found: string | null;
+  /** The spoken name of the list, with how many it holds: «7 учеников», «Требуют внимания · 5». */
+  label: string;
+};
+
+/**
+ * What stands at the list of `stats.students`. The students of a topic have nothing: the page is called by the topic and its
+ * first figure says how many they are.
+ */
+export function studentsListHead(page: Pick<StatisticsStudentsPage, 'mode' | 'total'>, texts: StatisticsTexts, locale: Locale): StudentsListHead {
   const t = texts.progress;
-  switch (page.mode) {
-    case 'search':
-      return plural(locale, page.total, t.search.foundForms);
-    case 'topic':
-      return plural(locale, page.total, t.topicList.countForms);
-    case 'attention':
-      return countedCaption(t.attention.title, page.total);
-  }
+  return {
+    title: page.mode === 'attention' ? t.attention.title : null,
+    found: page.mode === 'search' ? plural(locale, page.total, t.search.foundForms) : null,
+    label:
+      page.mode === 'search'
+        ? plural(locale, page.total, t.search.foundForms)
+        : page.mode === 'topic'
+          ? plural(locale, page.total, t.topicList.countForms)
+          : countedCaption(t.attention.title, page.total),
+  };
 }
 
 /* ── «Как считаем» ──────────────────────────────────────────────────────── */

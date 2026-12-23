@@ -1,74 +1,74 @@
-import { Fragment } from 'react';
-import { View } from 'react-native';
-
 import type { ScheduleLessonDto } from '@/api/types';
+import { ScheduleRowTime, useTightScheduleRow } from '@/components/schedule-row-time';
 import { formatInZone } from '@/domain/dates';
 import { keepNames, keepTimes, keepTogether } from '@/domain/keep-together';
-import { groupByDay } from '@/domain/schedule-view';
-import { capitalized } from '@/domain/text';
+import { lessonRowDay } from '@/domain/lesson-when';
+import type { ScheduleListParts } from '@/domain/open-lesson';
 import { format, useI18n } from '@/i18n';
-import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
-import { ListCard, ListRow, SectionCaption, Text, useRowInset } from '@/ui';
+import { ListCard, ListCardTitle, ListRow, Text, useRowInset } from '@/ui';
 
-import { lessonBadge, lessonMeta, lessonRowFacts, relativeDay } from './schedule-model';
+import { joinFacts, lessonBadge, lessonMeta, lessonRowFacts, ownStateOf } from './schedule-model';
 
 export type ScheduleLessonRowProps = {
   lesson: ScheduleLessonDto;
   onPress: (lesson: ScheduleLessonDto) => void;
+  /** «Сегодня», «Пт, 18 дек.»: a list of many days names the day in the row; the panel of one day does not. */
+  day?: string;
+  /** The row stands under «Мои занятия»: nothing else has to say that the lesson is the student's own. */
+  ownSaid?: boolean;
   divider?: boolean;
   /** Horizontal padding of the row; 0 inside an already padded panel. */
   inset?: number;
 };
 
 /**
- * One lesson (site `ScheduleLessonList`, after ClassPass / Mindbody): the start time and the duration on the left, then
- * the title on the full width, «Идёт сейчас · Ведёт …» under it and the seats of an open lesson, «3/10», on the right.
- * The state heads the caption instead of standing on the right as a label: a label took a third of a phone's row and
- * tore the title's words. A lesson that is over is muted; «Прошло» and the student's own state are in the sheet and the
- * accessible name. The row opens a sheet with the action (design §7: a row does not carry buttons). The staff schedule
- * draws its rows the same way.
+ * One lesson (site `ScheduleLessonList`, after ClassPass / Mindbody): the day, the start time and the duration on the left, then
+ * the name on the full width, «Идёт сейчас · Ведёт …» under it and the seats of an open lesson, «3/10», on the right. The name
+ * leaves out the day and the time that stand beside it («Математика»). The state heads the caption instead of standing on the
+ * right as a label: a label took a third of a phone's row and tore the title's words. A lesson that is over is muted; «Прошло»
+ * is only spoken. The row opens a sheet with the action (design §7: a row does not carry buttons). The staff schedule draws its
+ * rows the same way.
  */
-export function ScheduleLessonRow({ lesson, onPress, divider, inset }: ScheduleLessonRowProps) {
+export function ScheduleLessonRow({ lesson, onPress, day, ownSaid, divider, inset }: ScheduleLessonRowProps) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.schedule.card;
   const time = formatInZone(lesson.startsAt, 'time', locale, zone) ?? '';
   const duration = format(t.duration, { n: lesson.durationMinutes });
-  const meta = lessonMeta(lesson, t);
   const badge = lessonBadge(lesson);
-  const { lead, caption, seats } = lessonRowFacts(lesson, t);
+  const own = ownStateOf(lesson);
+  // Spoken always, also under «Мои занятия»: a row is told apart from the next one by itself.
+  const states = [...new Set([badge, own])].map((key) => (key ? t[key] : null));
+  const { lead, caption, seats } = lessonRowFacts(lesson, t, { ownSaid });
+  const tight = useTightScheduleRow();
+  const seatsText = seats ? format(m.common.numbers.doneOf, { done: seats.taken, total: seats.capacity }) : null;
+  // A tight row has no width for «Ведёт Анна Петрова» in one piece: only the name holds together.
+  // And the seats come there in words: «1/10» in a line of text would not say what it counts.
+  const seatsWords = seats ? keepTogether(format(t.seats, seats)) : null;
+  const facts = tight ? joinFacts([keepTimes(caption.replaceAll('\u00a0', ' ')) || null, seatsWords]) : caption;
   return (
     <ListRow
-      title={keepTimes(lesson.title)}
-      titleLines={3}
+      title={keepTimes(lesson.nameNearTime)}
+      titleLines={tight ? 5 : 3}
       subtitleNode={
-        lead || caption ? (
-          <Text variant="small" color="textMuted" numberOfLines={3}>
+        lead || facts ? (
+          <Text variant="small" color="textMuted" numberOfLines={tight ? 5 : 3}>
             {lead ? (
               <Text variant="smallStrong" color={lead.green ? 'greenText' : 'label'} testID={`schedule-lesson-state-${lesson.id}`}>
                 {keepTogether(lead.text)}
               </Text>
             ) : null}
-            {lead && caption ? '\u00a0· ' : null}
-            {keepNames(caption, lesson.teacherNames)}
+            {lead && facts ? '\u00a0· ' : null}
+            {keepNames(facts, lesson.teacherNames)}
           </Text>
         ) : undefined
       }
-      left={
-        <View style={styles.time}>
-          <Text variant="bodyBold" tabular numberOfLines={1}>
-            {time}
-          </Text>
-          <Text variant="caption" color="textMuted" tabular numberOfLines={1}>
-            {duration}
-          </Text>
-        </View>
-      }
+      left={<ScheduleRowTime day={day} time={time} duration={duration} />}
       right={
-        seats ? (
+        seatsText && !tight ? (
           <Text variant="small" color="textMuted" tabular numberOfLines={1} testID={`schedule-lesson-seats-${lesson.id}`}>
-            {format(m.common.numbers.doneOf, { done: seats.taken, total: seats.capacity })}
+            {seatsText}
           </Text>
         ) : undefined
       }
@@ -76,85 +76,66 @@ export function ScheduleLessonRow({ lesson, onPress, divider, inset }: ScheduleL
       onPress={() => onPress(lesson)}
       divider={divider}
       inset={inset}
-      accessibilityLabel={[time, duration, lesson.title, meta, badge ? t[badge] : null].filter(Boolean).join(', ')}
+      accessibilityLabel={[day, time, duration, lesson.nameNearTime, lessonMeta(lesson, t), ...states].filter(Boolean).join(', ')}
       testID={`schedule-lesson-${lesson.id}`}
     />
   );
 }
 
-/** «Сегодня, понедельник, 8 декабря» / «вторник, 9 декабря» — the caption of a day of a list. */
-export function useDayHeading(now: number): (dayKey: string, instant: string) => string {
-  const { dict, locale, zone } = useI18n();
-  return (dayKey, instant) => {
-    const weekday = formatInZone(instant, 'weekday', locale, zone) ?? '';
-    const date = formatInZone(instant, 'dayMonth', locale, zone) ?? '';
-    const label = weekday ? `${weekday}, ${date}` : date;
-    const relative = relativeDay(dayKey, now, zone, dict.schedule.calendar);
-    return relative ? `${relative}, ${label}` : capitalized(label);
-  };
-}
-
 export type ScheduleLessonListProps = {
-  /** The list's title with its count («Мои занятия · 2»). */
-  title: string;
+  /** Own lessons first, then the others; each part by time. */
   lessons: readonly ScheduleLessonDto[];
-  emptyText: string;
-  /** An explaining line under the title, shown only with hints on («Занятия выбранного дня — в панели дня»). */
-  hint?: string | null;
+  /** The titles of the parts (`scheduleListParts`). */
+  parts: ScheduleListParts;
   onOpenLesson: (lesson: ScheduleLessonDto) => void;
-  /** The server-corrected clock: «Сегодня» / «Завтра» of the day captions. */
+  /** The server-corrected clock: «Сегодня» / «Завтра» of the rows. */
   now: number;
   testID: string;
 };
 
-/** A list under the calendar: lessons grouped by device-zone day, a caption per day (as Google Calendar's schedule view). */
-export function ScheduleLessonList({ title, lessons, emptyText, hint, onOpenLesson, now, testID }: ScheduleLessonListProps) {
-  const styles = useStyles();
-  const { zone } = useI18n();
-  const heading = useDayHeading(now);
-  // In a tablet panel the rows lie flat on its padding (no second indent); on the page they bring the card's. The
-  // captions stand on the same edge as the rows.
+/**
+ * The lessons ahead: ONE card, the day in every row (owner 23.12.2026: no headings of days, no counts). Own lessons and the ones
+ * to sign up for are two titled parts of it — mixed together the others' were taken for one's own; own lessons alone need no
+ * title. In a tablet panel the rows lie flat on its padding, on the page they bring the card's.
+ */
+export function ScheduleLessonList({ lessons, parts, onOpenLesson, now, testID }: ScheduleLessonListProps) {
+  const { dict, locale, zone } = useI18n();
   const inset = useRowInset();
-  const flush = inset === 0 ? styles.flush : null;
-  const groups = groupByDay(lessons, (lesson) => new Date(lesson.startsAt), zone);
+  const groups = [
+    { key: 'own', title: parts.own, lessons: lessons.filter((lesson) => lesson.enrolled) },
+    { key: 'other', title: parts.other, lessons: lessons.filter((lesson) => !lesson.enrolled) },
+  ];
+  const last = lessons.filter((lesson) => !lesson.enrolled).at(-1) ?? lessons.at(-1);
   return (
-    <View style={styles.section} testID={testID}>
-      <Text variant="sectionTitle" accessibilityRole="header" style={[styles.title, flush]}>
-        {title}
-      </Text>
-      {hint ? (
-        <Hint>
-          <Text variant="hint" color="textMuted" style={[styles.hint, flush]} testID={`${testID}-hint`}>
-            {hint}
-          </Text>
-        </Hint>
-      ) : null}
-      {groups.length === 0 ? (
-        <ListCard>
-          <ListRow title={emptyText} titleLines={3} inset={inset} testID={`${testID}-empty`} />
-        </ListCard>
-      ) : (
-        groups.map((group) => (
-          <Fragment key={group.dayKey}>
-            <SectionCaption testID={`${testID}-day-${group.dayKey}`} style={flush}>{heading(group.dayKey, group.items[0]?.startsAt ?? '')}</SectionCaption>
-            <ListCard>
-              {group.items.map((lesson, index) => (
-                <ScheduleLessonRow key={lesson.id} lesson={lesson} onPress={onOpenLesson} divider={index < group.items.length - 1} inset={inset} />
-              ))}
-            </ListCard>
-          </Fragment>
-        ))
+    // The spoken name of the whole list: what the titles inside do not say.
+    <ListCard accessibilityLabel={dict.schedule.sections.upcoming} testID={testID}>
+      {groups.flatMap((group) =>
+        group.lessons.length === 0
+          ? []
+          : [
+              group.title ? (
+                <ListCardTitle key={group.key} testID={`schedule-part-${group.key}`}>
+                  {group.title}
+                </ListCardTitle>
+              ) : null,
+              ...group.lessons.map((lesson) => (
+                <ScheduleLessonRow
+                  key={lesson.id}
+                  lesson={lesson}
+                  day={lessonRowDay(lesson.startsAt, now, locale, dict.schedule.calendar, zone)}
+                  ownSaid={group.title !== null}
+                  onPress={onOpenLesson}
+                  // The row over the second title keeps its hairline.
+                  divider={lesson !== last}
+                  inset={inset}
+                />
+              )),
+            ],
       )}
-    </View>
+    </ListCard>
   );
 }
 
-const useStyles = makeStyles((t) => ({
-  // Wide enough for «18:00» and «90 мин» at the same width in every row.
-  time: { minWidth: t.sizes.control.lg + t.space.md },
+const useStyles = makeStyles(() => ({
   over: { opacity: 0.75 },
-  section: { gap: t.space.xs },
-  title: { paddingHorizontal: t.space.xxs, paddingTop: t.space.xs },
-  hint: { paddingHorizontal: t.space.xxs },
-  flush: { paddingHorizontal: 0 },
 }));

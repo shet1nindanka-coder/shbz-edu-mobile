@@ -1,5 +1,5 @@
-// Pure model of the teacher's overview (the site's `/teacher`: the nearest lesson, «Требует внимания»,
-// «Ученики» and «Материалы»; layout: docs/design/glass-over-paper.md §7). The queue and the pulse come
+// Pure model of the teacher's overview (the site's `/teacher`: the nearest lesson, «Требует внимания» and
+// «Ученики»; layout: docs/design/glass-over-paper.md §7; how a lesson reads: `@/components/lesson-row`). The queue and the pulse come
 // ready from `GET /teacher/home` (focus students: the favorites and the students of the lessons of the
 // coming week); the nearest lesson comes from the lessons list. Days are calendar days of the device zone.
 // No React, no React Native — unit-tested in tests/teacher-home.test.ts.
@@ -15,16 +15,13 @@ type HomeTexts = Dictionary['teacherHome'];
  * Lessons that are still ahead, nearest first: the running ones, then the planned ones by their start.
  * A lesson without a scheduled start has no "when" to show and is left to the «занятия» section.
  */
-export function upcomingLessons(lessons: readonly LessonListItem[]): LessonListItem[] {
+export function upcomingLessons(lessons: readonly LessonListItem[]): (LessonListItem & { startsAt: string })[] {
   const startOf = (lesson: LessonListItem) => (lesson.startsAt ? Date.parse(lesson.startsAt) : Number.NaN);
-  const scheduled = lessons.filter((lesson) => lesson.status !== 'FINISHED' && !Number.isNaN(startOf(lesson)));
+  const scheduled = lessons.filter(
+    (lesson): lesson is LessonListItem & { startsAt: string } => lesson.status !== 'FINISHED' && !Number.isNaN(startOf(lesson)),
+  );
   const rank = (lesson: LessonListItem) => (lesson.status === 'ACTIVE' ? 0 : 1);
   return [...scheduled].sort((left, right) => rank(left) - rank(right) || startOf(left) - startOf(right) || left.id.localeCompare(right.id));
-}
-
-/** Who the lesson is for: the only student of an individual lesson; an open lesson has no one name. */
-export function lessonAudience(lesson: Pick<LessonListItem, 'soloStudentName'>): string | null {
-  return lesson.soloStudentName ?? null;
 }
 
 /**
@@ -88,7 +85,7 @@ export function pulseRowView(
 
 /**
  * The footer row of «Ученики»: «Все на главной (N)» only when the pulse hides somebody (`total > rows`), else
- * «Ученики и прогресс» (the site's `pulse.all`, 93-sync-teacher-students §2.6).
+ * «Список учеников» (the site's `pulse.all`).
  */
 export function pulseFooterTitle(pulse: Pick<TeacherHomeSummary['pulse'], 'total' | 'rows'>, t: HomeTexts['pulse']): string {
   return pulse.total > pulse.rows.length ? format(t.allCount, { n: pulse.total }) : t.all;

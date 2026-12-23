@@ -1,104 +1,62 @@
-import { View } from 'react-native';
-
 import type { HomeworkPlanParticipant } from '@/api/types';
 import { useI18n } from '@/i18n';
-import { makeStyles } from '@/theme';
+import { useAppNavigation } from '@/navigation';
 import { Button } from '@/ui';
 
-import type { PlanState } from '../shared/plan-state';
 import { isIssued } from './drafts-logic';
-import type { DraftParticipantBusy } from './use-draft-board';
+import type { DraftBoardController } from './use-draft-board';
 
 export type DraftParticipantActionsProps = {
   participant: HomeworkPlanParticipant;
-  planState: PlanState;
-  aiAvailable: boolean;
-  busy: DraftParticipantBusy | undefined;
-  /** «Выдать всем» is running: every set waits for it. */
-  issuingAll: boolean;
-  /** "Regenerate" is cooling down (`429 rateLimited` of the plan bucket). */
-  planBlocked: boolean;
-  /** Issuing is cooling down. */
-  issueBlocked: boolean;
-  /** The student's card can be opened by this role. */
-  canOpenStudent: boolean;
+  controller: DraftBoardController;
+  /** The AI is selecting this set. */
+  planPending: boolean;
+  /** The deadline has passed: nothing is issued before a new one is picked. */
+  deadlinePassed: boolean;
+  /** The only student of the draft: the header's button is the one that issues (98 O4). */
+  single: boolean;
   /**
-   * «Выдать» is the main action of the surface it stands on (a sheet). Next to the board's own «Выдать всем»
-   * — a tablet panel, a draft for one student — it is an ordinary button: one gradient per screen.
+   * «Выдать» is the main action of the surface it stands on (a sheet). Next to the board's own «Выдать всем» — a tablet
+   * panel — it is an ordinary button: one gradient per screen.
    */
   primaryIssue: boolean;
-  onRegenerate: () => void;
-  onIssue: () => void;
-  onOpenStudent: () => void;
 };
 
 /**
- * What is done with one student's set (docs/spec/05-teacher-lessons-plans.md §1.7): rebuild it and assign
- * it while the homework is not issued; afterwards only the way to the student's homework is left. The
- * footer of the student's sheet / panel.
+ * What is done with one student's set, the footer of his sheet or panel: «Выдать» — only where the draft has several
+ * students — and, once he has the homework, the way to that very homework.
  */
-export function DraftParticipantActions({
-  participant,
-  planState,
-  aiAvailable,
-  busy,
-  issuingAll,
-  planBlocked,
-  issueBlocked,
-  canOpenStudent,
-  primaryIssue,
-  onRegenerate,
-  onIssue,
-  onOpenStudent,
-}: DraftParticipantActionsProps) {
-  const styles = useStyles();
+export function DraftParticipantActions({ participant, controller, planPending, deadlinePassed, single, primaryIssue }: DraftParticipantActionsProps) {
   const { dict } = useI18n();
+  const navigation = useAppNavigation();
   const t = dict.planner.homeworkPlans.board;
-  const working = busy !== undefined || issuingAll;
 
-  if (isIssued(participant)) {
-    if (!canOpenStudent) return null;
+  if (participant.issuedAssignmentId !== null && isIssued(participant)) {
+    const link = { screen: 'teacher.student.review', studentId: participant.studentId, assignmentId: participant.issuedAssignmentId } as const;
+    if (!navigation.canOpen(link)) return null;
     return (
       <Button
         label={t.studentHomework}
         variant="outline"
         rightIcon="forward"
         fullWidth
-        onPress={onOpenStudent}
+        onPress={() => navigation.open(link)}
         testID={`draft-participant-homework-${participant.id}`}
       />
     );
   }
-
+  if (single) return null;
+  const busy = controller.busy[participant.id];
   return (
-    <View style={styles.actions}>
-      <Button
-        // SYNC-TODO(planner): «Изменить с ИИ» / «Подобрать ИИ» with its sheet instead of the bare repeat (97-sync-staff §2.7).
-        label={dict.planner.lessonBoard.aiPick.modeReplace}
-        variant="outline"
-        leftIcon="sparkles"
-        loading={busy === 'regenerate'}
-        disabled={working || planState.pending || !aiAvailable || planBlocked}
-        onPress={onRegenerate}
-        testID={`draft-participant-regenerate-${participant.id}`}
-        style={styles.action}
-      />
-      <Button
-        label={t.issue}
-        variant={primaryIssue ? 'primary' : 'outline'}
-        loading={busy === 'issue'}
-        disabled={working || planState.pending || participant.items.length === 0 || issueBlocked}
-        onPress={onIssue}
-        testID={`draft-participant-issue-${participant.id}`}
-        style={styles.action}
-      />
-    </View>
+    <Button
+      label={t.issueOne}
+      leftIcon="send"
+      variant={primaryIssue ? 'primary' : 'outline'}
+      fullWidth
+      loading={busy === 'issue'}
+      disabled={controller.anyBusy || planPending || participant.items.length === 0 || deadlinePassed || controller.waits.draft.waiting}
+      onPress={() => controller.issueOne(participant.id)}
+      testID={`draft-participant-issue-${participant.id}`}
+    />
   );
 }
-
-const useStyles = makeStyles((t) => ({
-  // Each button is as wide as its label and shares what is left; where both do not fit whole — the 2-of-5 panel of an
-  // upright iPad — they stand one under the other. A fixed share of the row cut «Пересобрать».
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.xs },
-  action: { flexGrow: 1 },
-}));

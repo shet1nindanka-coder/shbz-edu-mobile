@@ -1,9 +1,10 @@
 // Pure rules of the staff «Расписание» (site `app/(dashboard)/teacher/schedule/page.tsx`,
 // `components/deadlines-calendar.tsx`, `components/schedule-lesson-list.tsx`; docs/spec/92, 93-sync-lessons
-// §2.8): the month grid with lesson marks, «Ближайшие занятия» grouped by day, what a lesson row says and
-// offers (95-sync-lessons §2.8). Days and times are DEVICE-zone. No React — unit-tested in tests/planner-schedule.test.ts.
+// §2.8; 97-sync-staff §2.5, 98 §3.5): the month grid with lesson marks, the two parts of the lessons ahead, what a lesson
+// row says and offers (95-sync-lessons §2.8). Days and times are DEVICE-zone. No React — unit-tested in tests/planner-schedule.test.ts.
 import type { ScheduleLessonDto } from '@/api/types';
-import { isOwnScheduleLesson } from '@/domain/open-lesson';
+import { lessonRowName } from '@/domain/auto-title';
+import { isOwnScheduleLesson, scheduleListParts } from '@/domain/open-lesson';
 import { buildMonthWeeks, dayKeyOf, nearestDayKey, withoutSelectedDay } from '@/domain/schedule-view';
 import { nextZonedMidnight, zonedDayKey, zonedParts, type DisplayZone } from '@/domain/time-zone';
 import { format } from '@/lib/i18n';
@@ -127,6 +128,31 @@ export function upcomingLessons<T extends Pick<ScheduleLessonDto, 'status' | 'st
   return { lessons: rest, hidden };
 }
 
+/** The teacher's own lessons and others' in one list or one day. A developer has none of his own. */
+export function hasMixedLessons(lessons: readonly Pick<ScheduleLessonDto, 'enrolled' | 'canOpenBoard'>[], role: StaffRole): boolean {
+  const own = lessons.filter((lesson) => isOwnScheduleLesson(lesson, role)).length;
+  return own > 0 && own < lessons.length;
+}
+
+export type StaffListPart<T> = { key: 'own' | 'other' | 'all'; /** Null — the list says by itself what it is. */ title: string | null; lessons: T[] };
+
+/**
+ * The lessons ahead as they stand in their card: «Мои занятия» first and then the others', «Можно вести» — «Открытые занятия» once
+ * none of them can be taken — when a teacher has both; one untitled list otherwise.
+ */
+export function staffListParts<T extends Pick<ScheduleLessonDto, 'enrolled' | 'canOpenBoard' | 'signup' | 'lead'>>(
+  lessons: readonly T[],
+  role: StaffRole,
+  texts: { mine: string; open: string; canSignUp: string; canLead: string },
+): StaffListPart<T>[] {
+  if (role === 'DEVELOPER' || !hasMixedLessons(lessons, role)) return lessons.length > 0 ? [{ key: 'all', title: null, lessons: [...lessons] }] : [];
+  const titles = scheduleListParts(lessons, role, texts);
+  return [
+    { key: 'own', title: titles.own, lessons: lessons.filter((lesson) => isOwnScheduleLesson(lesson, role)) },
+    { key: 'other', title: titles.other, lessons: lessons.filter((lesson) => !isOwnScheduleLesson(lesson, role)) },
+  ];
+}
+
 // ───────────────────────────── a lesson row ─────────────────────────────
 
 /** Keys of `dict.schedule.card` a lesson can be told by. */
@@ -148,17 +174,27 @@ export function staffBadge(
 }
 
 /**
+ * How the staff call a lesson beside its time: the only student of an auto-titled lesson, else the title without its own day
+ * and time. `student` — who is not in the name yet.
+ */
+export function staffRowName(lesson: Pick<ScheduleLessonDto, 'autoTitle' | 'nameNearTime' | 'isOpen' | 'studentNames'>): { name: string; student: string | null } {
+  return lessonRowName(lesson, !lesson.isOpen && lesson.studentNames.length === 1 ? (lesson.studentNames[0] ?? null) : null);
+}
+
+/**
  * The state a ROW draws, at the head of its caption: `staffBadge` without what the row shows already. «Прошло» is the
- * muted row itself — a grey label on every past lesson took a third of a phone's row; an individual lesson in a
- * teacher's calendar is his by nature, so «Вы ведёте» is said of open lessons only.
+ * muted row itself — a grey label on every past lesson took a third of a phone's row; «Вы ведёте» is said only in a day
+ * that has others' lessons too (`markOwn`): in the list the part says it (98 O3).
  */
 export function staffRowState(
   lesson: Pick<ScheduleLessonDto, 'status' | 'isOpen' | 'enrolled' | 'canOpenBoard' | 'studentNames'>,
   role: StaffRole,
+  markOwn: boolean,
 ): StaffBadgeKey | null {
   const badge = staffBadge(lesson, role);
-  if (badge === 'statusFinished') return null;
-  return badge === 'ownBadge' && !lesson.isOpen ? null : badge;
+  // Over or ahead, the teacher's own lesson is told apart in the same way.
+  if (badge === 'ownBadge' || badge === 'statusFinished') return markOwn && isOwnScheduleLesson(lesson, role) ? 'ownBadge' : null;
+  return badge;
 }
 
 export type StaffMetaTexts = {
@@ -171,13 +207,13 @@ export type StaffMetaTexts = {
 };
 
 export type StaffLessonMeta = {
-  /** The row's one caption: the students, else the leaders; null when there is nothing to say. */
+  /** The row's one caption: the students who are not its title, else the leaders; null when there is nothing to say. */
   caption: string | null;
   /** Every part, in the site's order (students · leaders · seats) — the row's spoken label. */
   full: string;
 };
 
-type MetaLesson = Pick<ScheduleLessonDto, 'otherTeacherNames' | 'studentNames' | 'hasTeacher' | 'isOpen' | 'capacity' | 'taken' | 'enrolled' | 'canOpenBoard'>;
+type MetaLesson = Pick<ScheduleLessonDto, 'autoTitle' | 'nameNearTime' | 'otherTeacherNames' | 'studentNames' | 'hasTeacher' | 'isOpen' | 'capacity' | 'taken' | 'enrolled' | 'canOpenBoard'>;
 
 /**
  * What a row says about a lesson (93-sync-lessons §2.8): its students (a lesson that is not open), then who
@@ -200,8 +236,10 @@ export function staffLessonMeta(lesson: MetaLesson, role: StaffRole, texts: Staf
           ? null
           : texts.noTeacher;
   const seats = staffSeats(lesson, texts);
+  // A lesson for one student is named by him: the caption goes on to who leads it.
+  const named = staffRowName(lesson).student === null && lesson.studentNames.length === 1;
   return {
-    caption: students ?? leaders,
+    caption: (named ? null : students) ?? leaders,
     full: [students, leaders, seats].filter((part): part is string => Boolean(part)).join(' · '),
   };
 }

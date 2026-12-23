@@ -11,6 +11,7 @@ import { ApiError } from "../src/api/errors";
 import type { AnyApiErrorCode } from "../src/api/errors";
 import type { AuditLog, JournalEntry, PanelAction, RealtimeEvent, SiteSettings } from "../src/api/types";
 import { AI_BUDGET_WINDOW_MS, LIMITS, PANEL_ACTIONS, RATE_LIMITS } from "../src/api/types";
+import { sourcesLine } from "../src/domain/availability-sources";
 import { JOURNAL_SECTIONS, journalSectionOf } from "../src/domain/journal-query";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../src/domain/moscow-time";
 import { MOCK_COVERAGE } from "../src/mock";
@@ -622,11 +623,13 @@ describe("developer.runAction", () => {
     it("answers with the nodes by country and writes the row: ok only when the site is UP", async () => {
       const mock = await developerMock();
       const cases = [
-        ["up", true, "UP", "Сайт открылся с 20 из 20 узлов: Россия 10/10, за границей 10/10.", [20, 20, 10, 10, 10, 10]],
-        ["degraded", false, "DEGRADED", "Сайт открылся с 14 из 20 узлов: Россия 4/10, за границей 10/10.", [14, 20, 4, 10, 10, 10]],
-        ["down", false, "DOWN", "Сайт открылся с 6 из 20 узлов: Россия 1/10, за границей 5/10.", [6, 20, 1, 10, 5, 10]],
+        ["up", true, "UP", "Сайт открылся с 35 из 35 узлов: Россия 13/13, за границей 22/22.", [35, 35, 13, 13, 22, 22], "check-host: 20 из 20 · Globalping: 15 из 15"],
+        ["degraded", false, "DEGRADED", "Сайт открылся с 30 из 35 узлов: Россия 8/13, за границей 22/22.", [30, 35, 8, 13, 22, 22], "check-host: 20 из 20 · Globalping: 10 из 15"],
+        ["down", false, "DOWN", "Сайт открылся с 3 из 35 узлов: Россия 1/13, за границей 2/22.", [3, 35, 1, 13, 2, 22], "check-host: 2 из 20 · Globalping: 1 из 15"],
+        // One source is silent: the verdict is that of the other, and the silence is no alarm (owner 23.12.2026).
+        ["oneSilent", true, "UP", "Сайт открылся с 15 из 15 узлов: Россия 8/8, за границей 7/7.", [15, 15, 8, 8, 7, 7], "check-host: нет ответа (узлы не вернули результатов) · Globalping: 15 из 15"],
       ] as const;
-      for (const [outcome, ok, status, message, [okCount, total, ruOk, ruTotal, abroadOk, abroadTotal]] of cases) {
+      for (const [outcome, ok, status, message, [okCount, total, ruOk, ruTotal, abroadOk, abroadTotal], sources] of cases) {
         mock.api.controls.set("availabilityOutcome", outcome);
         const before = mock.store.auditLogs.count();
         assert.deepEqual(await mock.api.developer.runAction("check-availability"), { ok, message }, outcome);
@@ -640,23 +643,47 @@ describe("developer.runAction", () => {
         assert.deepEqual(row.meta, {
           status,
           reportUrl: null,
+          sources,
           i18n: { key: "developer.availability_check", params: { ok: okCount, total, ruOk, ruTotal, abroadOk, abroadTotal } },
         });
         // The manual check is the monitor's latest one.
         const latest = (await mock.api.developer.getServerMonitor()).availability.latest;
         assert.deepEqual([latest?.status, latest?.okCount, latest?.totalCount, latest?.at], [status, okCount, total, new Date(mock.clock.now()).toISOString()]);
+        assert.deepEqual(latest?.sources.map((source) => source.source), ["check-host", "globalping"]);
+        assert.equal(sourcesLine(latest!.sources), sources);
+        assert.equal(latest?.failures.length, total - okCount);
       }
     });
 
-    it("writes a failed row with the reason when check-host gives no verdict", async () => {
+    it("names why a node failed: a timeout in Russia, an answer of the proxy abroad, one expired certificate", async () => {
       const mock = await developerMock();
+      mock.api.controls.set("availabilityOutcome", "degraded");
+      await mock.api.developer.runAction("check-availability");
+      const degraded = (await mock.api.developer.getServerMonitor()).availability.latest!;
+      // Home providers alone do not open the site: check-host has none of them and sees nothing.
+      assert.ok(degraded.failures.every((failure) => failure.country === "ru" && failure.error === "connect ETIMEDOUT"));
+      assert.equal(degraded.failures[0]?.node, "Kostroma, Rostelecom");
+      mock.api.controls.set("availabilityOutcome", "down");
+      await mock.api.developer.runAction("check-availability");
+      const down = (await mock.api.developer.getServerMonitor()).availability.latest!;
+      assert.deepEqual([...new Set(down.failures.map((failure) => failure.error))].sort(), [
+        "Connection timed out", "HTTP 502", "connect ETIMEDOUT", "сертификат: certificate has expired",
+      ]);
+      assert.equal(down.failures.filter((failure) => failure.error.startsWith("сертификат")).length, 1);
+    });
+
+    it("writes a failed row with the reason of each source when neither gives a verdict", async () => {
+      const mock = await developerMock();
+      const reason = "check-host: HTTP 502; Globalping: ответило мало узлов: 4 из 15";
       mock.api.controls.set("availabilityOutcome", "unknown");
       const result = await mock.api.developer.runAction("check-availability");
-      assert.deepEqual(result, { ok: false, message: "Проверка не удалась: check-host не ответил" });
+      assert.deepEqual(result, { ok: false, message: `Проверка не удалась: ${reason}` });
       const row = lastAudit(mock);
       assert.deepEqual([row.action, row.outcome, row.summary], ["developer.availability_check", "failed", result.message]);
-      assert.deepEqual(row.meta, { status: "UNKNOWN", i18n: { key: "developer.availability_check_failed", params: { reason: "check-host не ответил" } } });
-      assert.equal((await mock.api.developer.getServerMonitor()).availability.latest?.status, "UNKNOWN");
+      assert.deepEqual(row.meta, { status: "UNKNOWN", i18n: { key: "developer.availability_check_failed", params: { reason } } });
+      const latest = (await mock.api.developer.getServerMonitor()).availability.latest;
+      assert.deepEqual([latest?.status, latest?.totalCount, latest?.error], ["UNKNOWN", 0, reason]);
+      assert.deepEqual(latest?.sources.map((source) => [source.source, source.status]), [["check-host", "UNKNOWN"], ["globalping", "UNKNOWN"]]);
     });
 
     it("leaves no running check behind: a second check starts at once", async () => {
@@ -1581,7 +1608,10 @@ describe("developer.getServerMonitor (94 R24)", () => {
     assert.ok(view.latest && view.latest.hostname.length > 0 && view.latest.at <= view.now);
     assert.equal(view.latest.swapTotalMb, 0);
     assert.deepEqual([view.telegram.configured, view.availability.enabled], [true, true]);
-    assert.ok(view.availability.latest !== null);
+    // A periodic check is judged by the two sources as well.
+    const check = view.availability.latest;
+    assert.ok(check !== null);
+    assert.deepEqual([check.status, check.okCount, check.totalCount, sourcesLine(check.sources)], ["UP", 35, 35, "check-host: 20 из 20 · Globalping: 15 из 15"]);
   });
 
   it("lists the week's incidents newest first, at most 30, with the scripted gap and restart", async () => {

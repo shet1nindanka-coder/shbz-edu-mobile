@@ -21,15 +21,16 @@ export type WeekCardProps = {
 };
 
 /**
- * The week of the overview (docs/design/glass-over-paper.md §1a; 93-sync-student §2.7): the figures «решено N»
- * (green only) and, when there are any, a muted «с ошибками M»; the streak chip; one bar per day — the mint
- * gradient for an active day, a grey stub for an empty one. Under the bars ONE line: while nothing is closed
- * today, what keeps the flame alive (the owner's always-on line); otherwise the next colour goal as a chip.
- * The site's week sentence is the accessible name of the figures; «Засчитываются и отметки учителя» is the hint.
+ * The week of the overview (docs/design/glass-over-paper.md §1a, §1b; 98 R9): bare figures and bars, so the card has a title
+ * inside — «За 7 дней», with the streak chip at its right — and under it the figures «решено N» (green only) and, when there
+ * are any, a muted «с ошибками M»; then one bar per day — the mint gradient for an active day, a grey stub for an empty one.
+ * A week without marks has no figures: the title itself says so. Under the bars ONE line: while nothing is closed today, what
+ * keeps the flame alive (the owner's always-on line); otherwise the next colour goal as a chip. The site's week sentence is
+ * the accessible name of the title and its figures; «Засчитываются и отметки учителя» is the hint.
  */
 export function WeekCard({ streak: cached, today, barHeight = 44, fill = false, testID }: WeekCardProps) {
   const styles = useStyles();
-  const { dict, locale } = useI18n();
+  const { dict, m, locale } = useI18n();
   const weekly = dict.student.weekly;
   const statuses = dict.studentHome.progress.statuses;
   const streak = streakForDay(cached, today);
@@ -37,38 +38,47 @@ export function WeekCard({ streak: cached, today, barHeight = 44, fill = false, 
   const figures = weekFigures(streak);
   const cells = weekCells(streak, dict.student.weekdaysShort, weekly);
   const max = Math.max(1, ...cells.map((cell) => cell.count));
+  const marked = streak.solvedThisWeek > 0;
 
   return (
     <Card style={[styles.card, fill ? styles.fill : null]} testID={testID}>
-      <View style={styles.head}>
-        <View accessible accessibilityRole="header" accessibilityLabel={texts.weekSummary} style={styles.figures} testID="streak-week-figures">
-          <View style={styles.figure}>
-            <Text variant="metric" tabular testID="streak-solved-week">
-              {figures.solved}
-            </Text>
-            <Text variant="body" color="textMuted" numberOfLines={1} style={styles.word}>
-              {statuses.GREEN}
-            </Text>
-          </View>
-          {figures.mistakes > 0 ? (
-            <View style={styles.figure}>
-              <Text variant="bodyBold" color="textMuted" tabular testID="streak-mistakes-week">
-                {figures.mistakes}
-              </Text>
-              <Text variant="body" color="textMuted" numberOfLines={1} style={styles.word}>
-                {statuses.YELLOW}
-              </Text>
-            </View>
+      <View style={styles.top}>
+        <View style={styles.head}>
+          <Text variant="sectionTitle" accessibilityRole="header" accessibilityLabel={texts.weekSummary} style={styles.title} testID="streak-week-title">
+            {marked ? m.student.home.weekTitle : weekly.weekEmpty}
+          </Text>
+          {streak.currentStreak > 0 ? (
+            <Chip
+              tone="streak"
+              icon="flame"
+              label={plural(locale, streak.currentStreak, weekly.dayForms)}
+              accessibilityLabel={`${texts.headline}. ${weekly.teacherMarksCount}`}
+              testID="streak-chip"
+            />
           ) : null}
         </View>
-        {streak.currentStreak > 0 ? (
-          <Chip
-            tone="streak"
-            icon="flame"
-            label={plural(locale, streak.currentStreak, weekly.dayForms)}
-            accessibilityLabel={`${texts.headline}. ${weekly.teacherMarksCount}`}
-            testID="streak-chip"
-          />
+        {marked ? (
+          // Spoken by the title above, as one sentence.
+          <View style={styles.figures} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" testID="streak-week-figures">
+            <View style={styles.figure}>
+              <Text variant="metric" tabular testID="streak-solved-week">
+                {figures.solved}
+              </Text>
+              <Text variant="body" color="textMuted" numberOfLines={1} style={styles.word}>
+                {statuses.GREEN}
+              </Text>
+            </View>
+            {figures.mistakes > 0 ? (
+              <View style={styles.figure}>
+                <Text variant="bodyBold" color="textMuted" tabular testID="streak-mistakes-week">
+                  {figures.mistakes}
+                </Text>
+                <Text variant="body" color="textMuted" numberOfLines={1} style={styles.word}>
+                  {statuses.YELLOW}
+                </Text>
+              </View>
+            ) : null}
+          </View>
         ) : null}
       </View>
 
@@ -107,7 +117,8 @@ export function WeekCard({ streak: cached, today, barHeight = 44, fill = false, 
           <Chip
             tone="muted"
             label={texts.goalTitle}
-            accessibilityLabel={texts.goalHint ? `${texts.goalTitle}. ${texts.goalHint}` : texts.goalTitle}
+            // «Сегодня сделано 3 номера» is what today's bar shows.
+            accessibilityLabel={[texts.solvedToday, texts.goalTitle, texts.goalHint].filter(Boolean).join('. ')}
             testID="streak-goal"
           />
         </View>
@@ -123,7 +134,9 @@ const useStyles = makeStyles((t) => ({
   card: { gap: t.space.md },
   fill: { flex: 1 },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md },
-  figures: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: t.space.lg, rowGap: t.space.xxs },
+  top: { gap: t.space.xs },
+  title: { flex: 1, minWidth: 0 },
+  figures: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: t.space.lg, rowGap: t.space.xxs },
   figure: { flexDirection: 'row', alignItems: 'baseline', gap: t.space.xs, flexShrink: 1 },
   word: { flexShrink: 1 },
   chart: { flexDirection: 'row', alignItems: 'flex-end', gap: t.space.sm },

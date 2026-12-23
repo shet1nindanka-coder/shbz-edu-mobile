@@ -9,7 +9,7 @@ import { MAX_USER_NAME_LENGTH } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
 import { Hint, useCurrentUser, useSession } from '@/providers';
 import { makeStyles } from '@/theme';
-import { Button, CopyRow, Notice, SectionCaption, Text, TextField } from '@/ui';
+import { Button, CopyRow, Notice, Text, TextField } from '@/ui';
 
 type Result = { tone: 'success' | 'error'; text: string } | null;
 
@@ -66,63 +66,57 @@ export function ProfileSection() {
   const copy = dict.topics.widgets.copy;
 
   return (
-    // A plain block under its caption: the account sheet is already the card (a soft panel on its glass
-    // would not show, leaving the fields indented in nothing).
-    <View style={styles.section}>
-      <SectionCaption style={styles.caption}>{t.personalInfo}</SectionCaption>
-      <View style={styles.form}>
-        {result ? (
-          <View accessibilityLiveRegion="polite">
-            <Notice tone={result.tone} text={result.text} testID="settings-profile-notice" />
-          </View>
-        ) : null}
-        <TextField
-          label={t.name}
-          value={name}
-          onChangeText={setName}
-          maxLength={MAX_USER_NAME_LENGTH}
-          autoComplete="name"
-          textContentType="name"
-          returnKeyType="done"
-          onSubmitEditing={submit}
-          testID="settings-name"
-        />
-        <CopyRow
-          // Not a field: its soft fill is the sheet's own glass and would only indent the text in nothing.
-          variant="plain"
-          label={t.loginLabel}
-          value={user.email}
-          copiedLabel={copy.copied}
-          copiedAnnouncement={format(copy.copiedAria, { label: t.loginCopyLabel })}
-          hint={copy.title}
-          testID="settings-login"
-        />
-        <View style={styles.actions}>
-          {/* The sheet's one primary action is the password's: the name is an ordinary save. */}
-          <Button
-            label={save.isPending ? m.common.states.saving : dict.common.save}
-            variant="outline"
-            onPress={submit}
-            loading={save.isPending}
-            disabled={lock.locked}
-            style={styles.button}
-            testID="settings-save-name"
-          />
-          <Hint>
-            <Text variant="hint" style={styles.hint}>
-              {t.nameHint}
-            </Text>
-          </Hint>
+    // A plain block: the account sheet is already the card (a soft panel on its glass would not show, leaving the fields
+    // indented in nothing), and its title «Имя и пароль» names both forms.
+    <View accessibilityLabel={t.personalInfo} style={styles.form}>
+      {result ? (
+        <View accessibilityLiveRegion="polite">
+          <Notice tone={result.tone} text={result.text} testID="settings-profile-notice" />
         </View>
+      ) : null}
+      <TextField
+        label={t.name}
+        value={name}
+        onChangeText={setName}
+        maxLength={MAX_USER_NAME_LENGTH}
+        autoComplete="name"
+        textContentType="name"
+        returnKeyType="done"
+        onSubmitEditing={submit}
+        testID="settings-name"
+      />
+      <CopyRow
+        // Not a field: its soft fill is the sheet's own glass and would only indent the text in nothing.
+        variant="plain"
+        label={t.loginLabel}
+        value={user.email}
+        copiedLabel={copy.copied}
+        copiedAnnouncement={format(copy.copiedAria, { label: t.loginCopyLabel })}
+        hint={copy.title}
+        testID="settings-login"
+      />
+      <View style={styles.actions}>
+        {/* The sheet's one primary action is the password's: the name is an ordinary save. */}
+        <Button
+          label={save.isPending ? m.common.states.saving : dict.common.save}
+          variant="outline"
+          onPress={submit}
+          loading={save.isPending}
+          disabled={lock.locked}
+          style={styles.button}
+          testID="settings-save-name"
+        />
+        <Hint>
+          <Text variant="hint" style={styles.hint}>
+            {t.nameHint}
+          </Text>
+        </Hint>
       </View>
     </View>
   );
 }
 
 const useStyles = makeStyles((t) => ({
-  section: { gap: t.space.sm },
-  // Level with the field labels: there is no card edge for the caption's inset to follow.
-  caption: { paddingHorizontal: 0 },
   form: { gap: t.space.field },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.space.md },
   button: { alignSelf: 'flex-start' },

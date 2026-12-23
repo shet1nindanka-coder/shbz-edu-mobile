@@ -10,6 +10,7 @@ import { makeStyles, useTheme } from '@/theme';
 import { NumberTile, Text } from '@/ui';
 
 import { lessonTileStatus, planGroups } from './logic';
+import { lessonTopics } from './sync-model';
 
 /** Narrower, two fifths of the window hold two six-digit numbers with their marks in a row, not three. */
 const THREE_IN_ROW_MIN_WINDOW = 1000;
@@ -122,18 +123,20 @@ export function LessonNumberStrip({ items, currentId, onSelect, accessibilityLab
 }
 
 /**
- * The plan of a lesson on a tablet: its numbers under the name of their topic, said once — a lesson is usually of one
- * topic, and a row per number repeated it seven times. The extra part starts a group of its own.
+ * The plan of a lesson on a tablet: its numbers under the name of their topic, said once — a row per number repeated it seven
+ * times. A lesson of one topic has it in the header (`lessonHeaderLine`), and the plan does not name it again. The extra part
+ * starts a group of its own.
  */
 export function LessonPlan({ items, currentId, onSelect }: LessonNumbersProps) {
   const styles = useStyles();
   const tileLabel = useTileLabel();
   const columns = useWindowDimensions().width >= THREE_IN_ROW_MIN_WINDOW ? 3 : 2;
+  const severalTopics = lessonTopics(items).length > 1;
   return (
     <View style={styles.groups}>
       {planGroups(items).map((group) => (
         <View key={group.items[0].id} style={styles.group}>
-          {group.topicTitle ? (
+          {severalTopics && group.topicTitle ? (
             <Text variant="small" color="textMuted" accessibilityRole="header">
               {group.topicTitle}
             </Text>

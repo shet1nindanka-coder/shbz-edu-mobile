@@ -1,6 +1,7 @@
 import { View } from 'react-native';
 
 import type { TaskScoringRow } from '@/domain/exam-scores';
+import { keepEnd } from '@/domain/keep-together';
 import { plural, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { Text } from '@/ui';
@@ -28,7 +29,7 @@ export function TaskScoringList({ items }: TaskScoringListProps) {
           testID={`exam-task-${item.points}`}
         >
           <Text variant="bodyStrong" style={styles.text}>
-            {item.text}
+            {keepEnd(item.text)}
           </Text>
           <Text variant="bodyStrong" tabular>
             {pointsOf(item.points)}

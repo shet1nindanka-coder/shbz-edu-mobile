@@ -7,7 +7,7 @@ import { ActionSheet, MoreButton, type SheetAction } from '@/components/action-s
 import { planRequestedAtOf, useHandout } from '@/components/lessons';
 import { ProgressHistorySheet } from '@/components/progress-history';
 import { RetryWaitLine } from '@/components/retry-wait';
-import { keepTimes } from '@/domain/keep-together';
+import { keepNames, keepTimes, keepTogether } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { useCurrentUser } from '@/providers';
@@ -43,6 +43,7 @@ import {
   needsTeacherNow,
   pickBoardItemId,
   presenceLine,
+  seatsLine,
   showsAttendance,
   showsJoinRequests,
   showsResultToggle,
@@ -64,6 +65,7 @@ import { useBoardSignals } from './use-board-signal';
 import { useHeldRows } from './use-held-rows';
 import { useLessonBoardActions } from './use-lesson-board-actions';
 import { useLessonClock } from './use-lesson-clock';
+import { useLessonWhen } from './use-lesson-when';
 import type { LessonBoardController } from './use-lesson-board';
 
 export type LessonBoardViewProps = { lesson: LessonBoardModel; controller: LessonBoardController };
@@ -90,13 +92,14 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
-  const { dict, m } = useI18n();
+  const { dict, m, locale } = useI18n();
   const viewer = useCurrentUser();
   const t = dict.planner.lessonBoard;
   const confirm = dict.topics.widgets.confirm;
   const { board, now, notice } = controller;
   const handout = useHandout();
   const signals = useBoardSignals();
+  const whenOf = useLessonWhen(now);
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirming, setConfirming] = useState<'finish' | 'delete' | 'leave' | null>(null);
@@ -414,6 +417,16 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
   const decidingJoin = controller.decideJoin.isPending && controller.decideJoin.variables ? controller.decideJoin.variables : null;
   // «Ведут: Анна Петрова, вы» — the header's caption on a phone, the class panel's meta on a tablet.
   const leaders = leadersLine(lesson.leaders, viewer.id, dict.planner.lessonDetail);
+  // Before the lesson there is no line above the class: the places of an open one stand with its time.
+  const seats = lesson.status === 'PLANNED' ? seatsLine(lesson, dict.schedule.card) : null;
+  const leaderNames = lesson.leaders.map((leader) => leader.name);
+  const subtitle = [
+    whenOf(lesson),
+    seats ? keepTogether(seats.charAt(0).toLocaleLowerCase(locale) + seats.slice(1)) : null,
+    theme.tablet || !leaders ? null : keepNames(leaders, leaderNames),
+  ]
+    .filter(Boolean)
+    .join('\u00a0· ');
   // The sheet covers the board: the answer to an action taken in it (a set that was not saved, a plan
   // that was not restarted) and the cool-down are repeated inside it.
   const sheetTop = (
@@ -430,9 +443,9 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
       testID="planner-lesson-board-screen"
       header={
         <DetailAppBar
-          title={keepTimes(lesson.title)}
-          // SYNC-TODO(planner): «сегодня, 17:00 · 60 мин» first, the leaders after it (98 R27).
-          subtitle={theme.tablet ? undefined : (leaders ?? undefined)}
+          // Without its day and time: they stand right under it (98 R7, R27).
+          title={keepTimes(lesson.nameNearTime)}
+          subtitle={subtitle || undefined}
           backTitle={m.shell.tabs.lessons}
           right={<MoreButton variant="glass" label={t.manage.more} onPress={() => setMenuOpen(true)} testID="lesson-board-menu" />}
           aside={actions.header ?? undefined}
@@ -478,14 +491,16 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
             edges
             contentStyle={styles.classPanel}
             header={
-              <View style={styles.panelHead}>
-                {clock ? <LessonClock clock={clock} /> : null}
-                {leaders ? (
-                  <Text variant="small" color="textMuted" testID="lesson-board-leaders">
-                    {leaders}
-                  </Text>
-                ) : null}
-              </View>
+              clock || leaders ? (
+                <View style={styles.panelHead}>
+                  {clock ? <LessonClock clock={clock} /> : null}
+                  {leaders ? (
+                    <Text variant="small" color="textMuted" testID="lesson-board-leaders">
+                      {keepNames(leaders, leaderNames)}
+                    </Text>
+                  ) : null}
+                </View>
+              ) : undefined
             }
             footer={actions.underClass ?? undefined}
           >
@@ -533,7 +548,9 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
                 </Card>
               </View>
             ) : (
-              <ListCard testID="lesson-board-list">{rows}</ListCard>
+              <ListCard accessibilityLabel={dict.planner.homeworkPlans.createForm.studentsLabel} testID="lesson-board-list">
+                {rows}
+              </ListCard>
             )}
           </View>
           {actions.underClass}
@@ -601,7 +618,7 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
         <AiPickSheet
           visible={aiFor !== null}
           hasItems={aiParticipant.items.length > 0}
-          isOpen={lesson.isOpen}
+          target={lesson.isOpen ? 'open' : 'solo'}
           studentName={aiParticipant.studentName}
           onClose={() => setAiFor(null)}
           onClosed={reopenSheet}
@@ -652,6 +669,8 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
         pendingLabel={confirm.pending}
         cancelLabel={confirm.cancel}
         pending={controller.leave.isPending}
+        // Stepping down destroys nothing: the lesson stays with the others (98 R28).
+        tone="neutral"
         onConfirm={() => controller.leave.mutate(undefined, { onSettled: () => setConfirming(null) })}
         onCancel={() => setConfirming(null)}
         testID="lesson-leave-dialog"

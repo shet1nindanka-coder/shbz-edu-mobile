@@ -11,11 +11,11 @@
 import type { AnyApiErrorCode } from "@/api/errors";
 import type { Locale, ParentCallEntry, ParentCallReminder, ParentCallReminderState, ParentCallStudentOverview } from "@/api/types";
 import { LIMITS } from "@/api/types";
-import { formatInZone } from "@/domain/dates";
+import { formatDayMonth, formatInZone, shortDay } from "@/domain/dates";
 import { parentCallMomentFor, type ParentCallDayChoice } from "@/domain/parent-call-state";
 import type { DateInput } from "@/domain/moscow-time";
 import { namesakeIds } from "@/domain/student-list";
-import { DEVICE_ZONE, zonedYear, type DisplayZone } from "@/domain/time-zone";
+import { DEVICE_ZONE, type DisplayZone } from "@/domain/time-zone";
 import { format, plural, type Dictionary } from "@/lib/i18n";
 
 type CallsDict = Dictionary["planner"]["calls"];
@@ -37,18 +37,25 @@ export function agoLabel(days: number, t: CallsDict, locale: Locale): string {
  * The parts of the meta line under the name, in the site's order: the last successful call (or «звонков
  * ещё не было · ученик добавлен …»), then the unanswered attempt made after it.
  */
-export function callMetaParts(student: ParentCallStudentOverview, t: CallsDict, locale: Locale, zone: DisplayZone = DEVICE_ZONE): string[] {
+export function callMetaParts(
+  student: ParentCallStudentOverview,
+  t: CallsDict,
+  locale: Locale,
+  zone: DisplayZone = DEVICE_ZONE,
+  /** «Сейчас» of the year rule: a far date has its year. */
+  now: DateInput = new Date(),
+): string[] {
   const parts: string[] = [];
 
   if (student.lastReachedAt) {
     parts.push(
       format(t.lastCall, {
-        date: formatInZone(student.lastReachedAt, "dayMonth", locale, zone) ?? "",
+        date: formatDayMonth(student.lastReachedAt, locale, zone, now),
         ago: agoLabel(student.reminder.daysSinceAnchor, t, locale),
       }),
     );
   } else {
-    parts.push(format(t.noCalls, { date: formatInZone(student.studentCreatedAt, "dayMonth", locale, zone) ?? "" }));
+    parts.push(format(t.noCalls, { date: formatDayMonth(student.studentCreatedAt, locale, zone, now) }));
   }
 
   if (student.attemptAfterLastReached && student.attemptDaysAgo !== null) {
@@ -59,8 +66,8 @@ export function callMetaParts(student: ParentCallStudentOverview, t: CallsDict, 
 }
 
 /** The meta line as the site prints it. */
-export function callMetaLine(student: ParentCallStudentOverview, t: CallsDict, locale: Locale, zone: DisplayZone = DEVICE_ZONE): string {
-  return callMetaParts(student, t, locale, zone).join(" · ");
+export function callMetaLine(student: ParentCallStudentOverview, t: CallsDict, locale: Locale, zone: DisplayZone = DEVICE_ZONE, now: DateInput = new Date()): string {
+  return callMetaParts(student, t, locale, zone, now).join(" · ");
 }
 
 /** The site's word for a row's state: «Просрочено» / «Пора позвонить». The calm state has none (owner 23.12.2026, 98 O3). */
@@ -68,6 +75,19 @@ export function reminderStateLabel(reminder: Pick<ParentCallReminder, "state">, 
   if (reminder.state === "overdue") return t.overdue;
   if (reminder.state === "due") return t.due;
   return null;
+}
+
+/**
+ * The one line above the rows (98 §3.7): «Просрочено: 2 · Пора позвонить: 3». Only while the screen holds a part of the
+ * selection — with everybody on it the labels of the rows say the same; zeros are not written, two of them are no line.
+ */
+export function callsSummaryLine(counts: { overdue: number; due: number; total: number }, shown: number, t: CallsDict): string | null {
+  if (counts.total <= shown) return null;
+  const parts = [
+    counts.overdue > 0 ? format(t.summaryOverdue, { n: counts.overdue }) : null,
+    counts.due > 0 ? format(t.summaryDue, { n: counts.due }) : null,
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(" · ") : null;
 }
 
 /** The chip of a list row: `label` is its one word, `full` the site's label for a screen reader. */
@@ -165,11 +185,10 @@ export function historyEntryTime(entry: Pick<ParentCallEntry, "calledAt">, local
 }
 
 /**
- * The day of a history entry as the eye reads it: «5 нояб.» within the user's current year, «5 ноября
- * 2025» for an older call. The time of day is in the spoken form only.
+ * The day of a history entry as the eye reads it: «5 нояб.», a far call «5 нояб. 2025» (one rule of the year for the whole
+ * app, `yearMatters`). The time of day is in the spoken form only.
  */
 export function historyEntryDay(entry: Pick<ParentCallEntry, "calledAt">, now: DateInput, locale: Locale, zone: DisplayZone = DEVICE_ZONE): string {
-  const sameYear = zonedYear(entry.calledAt, zone) === zonedYear(now, zone);
-  return formatInZone(entry.calledAt, sameYear ? "dayMonthShort" : "shortDate", locale, zone) ?? "";
+  return shortDay(entry.calledAt, locale, zone, now);
 }
 

@@ -333,6 +333,68 @@ describe("teacherStudents.issueHomework", () => {
   });
 });
 
+describe("teacherStudents.getStudentHomeworkDrafts (98 R12, R19, R20)", () => {
+  const drafts = async (mock: TestMock, studentId: string) => (await mock.api.teacherStudents.getStudentHomeworkDrafts(studentId)).map((draft) => draft.id);
+
+  it("lists what is prepared for the student and not issued, newest first, with the size of his own set", async () => {
+    const mock = createTestMock();
+    await mock.signIn(ANNA);
+    const rows = await mock.api.teacherStudents.getStudentHomeworkDrafts("usr_ilya");
+    assert.deepEqual(rows.map((row) => row.id), ["hp_solo", "hp_ready", "hp_past"]);
+    const created = rows.map((row) => Date.parse(mock.store.lessons.get(row.id)!.createdAt));
+    assert.deepEqual(created, [...created].sort((left, right) => right - left));
+    const ready = rows[1]!;
+    assert.deepEqual(ready, {
+      id: "hp_ready",
+      title: "Логарифмы к пятнице",
+      deadlineAt: mock.store.lessons.get("hp_ready")!.deadlineAt,
+      numbersCount: 4,
+      selecting: false,
+    });
+    // A failed selection is not a running one: no figure and no spinner.
+    assert.deepEqual([rows[2]!.numbersCount, rows[2]!.selecting], [0, false]);
+    // The AI still works on the set of Полина in hp_generating.
+    const generating = (await mock.api.teacherStudents.getStudentHomeworkDrafts("usr_polina")).find((row) => row.id === "hp_generating");
+    assert.deepEqual([generating?.numbersCount, generating?.selecting], [0, true]);
+  });
+
+  it("answers at most five", async () => {
+    const mock = createTestMock();
+    await mock.signIn(ANNA);
+    const own = mock.store.participants.all().filter((row) => row.studentId === "usr_polina" && mock.store.lessons.get(row.lessonId)?.kind === "HOMEWORK" && row.issuedAssignmentId === null);
+    assert.ok(own.length <= 5);
+    for (let index = 0; index < 6; index += 1) {
+      const { planId } = await mock.api.planner.createHomeworkPlan({ studentIds: ["usr_vera"], deadlineAt: IN_THREE_DAYS, dailyMinutes: 60, teacherNote: "", numberIds: ids("112") });
+      assert.ok(planId);
+      mock.clock.advance(MINUTE_MS);
+    }
+    assert.equal((await drafts(mock, "usr_vera")).length, 5);
+  });
+
+  it("shows a teacher his own drafts and a developer every one; a student never asks", async () => {
+    const mock = createTestMock();
+    await mock.signIn(IGOR);
+    assert.deepEqual(await drafts(mock, "usr_ilya"), []);
+    await rejects(mock.api.teacherStudents.getStudentHomeworkDrafts("nope"), "studentNotFound", 404);
+    await mock.signIn(DEV);
+    assert.deepEqual(await drafts(mock, "usr_ilya"), ["hp_solo", "hp_ready", "hp_past"]);
+    await mock.signIn("ilya@example.com");
+    await assert.rejects(mock.api.teacherStudents.getStudentHomeworkDrafts("usr_ilya"), (error: unknown) => error instanceof ApiError && (error.status === 403 || error.status === 401));
+  });
+
+  it("drops an issued draft and takes it back when that homework is cancelled", async () => {
+    const mock = createTestMock();
+    await mock.signIn(ANNA);
+    assert.equal((await drafts(mock, "usr_artem")).includes("hp_issued"), false, "Артём has his homework of hp_issued");
+    assert.equal((await drafts(mock, "usr_polina")).includes("hp_issued"), true, "Полина's part is not issued");
+    const participant = () => mock.store.participants.get("lp_hp_issued_artem")!;
+    const requestedAt = participant().updatedAt;
+    await mock.api.teacherStudents.cancelHomework("hw_artem_issued");
+    assert.deepEqual([participant().issuedAssignmentId, participant().issuedAt, participant().updatedAt], [null, null, requestedAt]);
+    assert.equal((await drafts(mock, "usr_artem")).includes("hp_issued"), true);
+  });
+});
+
 describe("teacherStudents.cancelHomework", () => {
   it("deletes the homework with its photos, takes the deadline off its numbers and keeps the statuses", async () => {
     const mock = createTestMock();

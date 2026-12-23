@@ -15,6 +15,8 @@ import { useHomeworkPdf } from './use-homework-pdf';
 export type ReviewAssignmentCardProps = ReviewHomeworkProps & {
   assignment: TeacherHomeworkAssignment;
   expanded: boolean;
+  /** Under the fold «Выполненные ДЗ»: the label «Выполнено» would only repeat it. */
+  folded: boolean;
   /** The card a history link led to: ringed for a moment after the list scrolled to it. */
   highlighted: boolean;
   /** `aiEnabled && homeworkPlanEnabled` — «Изменить с ИИ» is offered (to the issuer). */
@@ -32,7 +34,7 @@ export type ReviewAssignmentCardProps = ReviewHomeworkProps & {
  * state of the last AI edit is shown folded or not — its poll must not stop when the card is folded. A tap on
  * the head unfolds the review itself (`ReviewHomework`).
  */
-export function ReviewAssignmentCard({ assignment, expanded, highlighted, now, aiEditAvailable, onToggle, onCancel, onOpenViewer, ...review }: ReviewAssignmentCardProps) {
+export function ReviewAssignmentCard({ assignment, expanded, folded, highlighted, now, aiEditAvailable, onToggle, onCancel, onOpenViewer, ...review }: ReviewAssignmentCardProps) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const summary = reviewSummary(assignment, now, locale, dict, m, zone);
@@ -57,7 +59,7 @@ export function ReviewAssignmentCard({ assignment, expanded, highlighted, now, a
             {summary.title}
           </Text>
           {/* A homework that became done while the tab is open stays here until the teacher leaves (93 §2.8.3). */}
-          {summary.completed ? <Badge label={dict.students.review.completed} tone="GREEN" /> : null}
+          {summary.completed && !folded ? <Badge label={dict.students.review.completed} tone="GREEN" /> : null}
         </View>
         {meta ? (
           <Text variant="small" color="textMuted">

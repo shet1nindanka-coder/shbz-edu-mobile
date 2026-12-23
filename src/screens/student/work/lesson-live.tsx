@@ -14,6 +14,7 @@ import { LessonNumberStrip, LessonPlan } from './lesson-numbers';
 import { LessonSubmitSheet } from './lesson-submit-sheet';
 import { LessonSummaryBar, LessonTimeLeft } from './lesson-summary-bar';
 import { latestHandIn, lessonParts, pickLessonItemId, visibleLessonItems } from './logic';
+import { lessonTopics } from './sync-model';
 import { useLiveLesson } from './use-live-lesson';
 import { usePhotoSource } from './use-photo-source';
 
@@ -69,7 +70,10 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
   // the student, and the card would leave before it has shown the check and its outcome.
   if (currentId !== null && pickedId !== currentId) setPickedId(currentId);
   const current = items.find((item) => item.id === currentId) ?? null;
-  const currentIndex = current ? (current.isExtra ? parts.extra : parts.main).indexOf(current) + 1 : 0;
+  // The extra part goes on after the main one: «6. № 118», not «1.» again.
+  const currentIndex = current ? items.indexOf(current) + 1 : 0;
+  // One topic is in the header; of several each number names its own. A tablet's plan has them over the numbers.
+  const severalTopics = lessonTopics(items).length > 1;
 
   // The item whose photos are being taken, and the shots waiting for «Отправить на проверку».
   const [target, setTarget] = useState<LessonItemDto | null>(null);
@@ -139,6 +143,7 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
       key={current.id}
       item={current}
       index={currentIndex}
+      topicTitle={severalTopics && !theme.tablet ? current.topicTitle : null}
       maxPhotos={maxPhotos}
       uploading={state.uploadingItemId === current.id}
       uploadPercent={state.uploadPercent}
@@ -178,7 +183,7 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
   // No summary at all when the lesson has no items (93-sync-student §2.9 item 6).
   const summary =
     items.length > 0 ? (
-      <LessonSummaryBar lesson={lesson} nowMs={nowMs} closedMain={parts.closedMain} mainTotal={parts.main.length} />
+      <LessonSummaryBar lesson={lesson} nowMs={nowMs} closedMain={parts.closedMain} mainTotal={parts.main.length} hasExtra={parts.extra.length > 0} />
     ) : null;
   const noItems = (
     <Card dashed testID="lesson-no-items">

@@ -3,10 +3,10 @@ import { View } from 'react-native';
 import type { LessonBoardItem } from '@/api/types';
 import { MathContent } from '@/components/math';
 import { statusLabel } from '@/components/numbers';
-import { formatInZone } from '@/domain/dates';
+import { shortDay } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Card, IconButton, Text, accessibilityLabelOf, useStatusAnnouncement } from '@/ui';
+import { Badge, Card, IconButton, Text, accessibilityLabelOf, useStatusAnnouncement } from '@/ui';
 
 import { SubmissionInfo } from './submission-info';
 
@@ -45,7 +45,7 @@ export function BoardItemCard({ item, busy, error, spentMinutes, now, live, onRe
   // «уже в ДЗ до 24 дек.» is the one caption when the number sits in an active homework of the student
   // (93-sync-lessons §2.7.4): a fact, grey; the reason is still read out.
   const inHomework = item.inHomeworkUntil
-    ? format(dict.planner.lessonBoard.row.inHomeworkUntil, { date: formatInZone(item.inHomeworkUntil, 'dayMonthShort', locale, zone) ?? '' })
+    ? format(dict.planner.lessonBoard.row.inHomeworkUntil, { date: shortDay(item.inHomeworkUntil, locale, zone, now) })
     : null;
   const reason = reasons[item.reason] ?? dict.planner.reasons.NEW;
   // The row's error appears without moving focus: spoken on both platforms (an Android `alert` role alone
@@ -60,10 +60,14 @@ export function BoardItemCard({ item, busy, error, spentMinutes, now, live, onRe
   return (
     <View style={styles.block} testID={`lesson-item-${item.id}`}>
       <View style={styles.head}>
-        <View accessible accessibilityLabel={accessibilityLabelOf([numberSign, reason, inHomework, statusText])} style={styles.titles}>
-          <Text variant="bodyBold" tabular numberOfLines={1}>
-            {numberSign}
-          </Text>
+        <View accessible accessibilityLabel={accessibilityLabelOf([numberSign, item.isExtra ? dict.planner.lessonBoard.extraChip : null, reason, inHomework, statusText])} style={styles.titles}>
+          <View style={styles.number}>
+            <Text variant="bodyBold" tabular numberOfLines={1}>
+              {numberSign}
+            </Text>
+            {/* There is no caption over the extra tiles: the number says itself that it is one (98 §3.7). */}
+            {item.isExtra ? <Badge tone="none" label={dict.planner.lessonBoard.extraChip} /> : null}
+          </View>
           <Text variant="small" color="textMuted" numberOfLines={1} testID={inHomework ? `lesson-item-in-homework-${item.id}` : undefined}>
             {inHomework ?? reason}
             {studentStatus === 'RED' ? (
@@ -126,4 +130,5 @@ const useStyles = makeStyles((t) => ({
   block: { gap: t.space.md },
   head: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
   titles: { flex: 1, minWidth: 0 },
+  number: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: t.space.sm, rowGap: t.space.xxxs },
 }));

@@ -2,10 +2,11 @@ import { useQuery } from '@tanstack/react-query';
 import { useWindowDimensions, View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
-import type { LessonListItem, StudentAttentionItem, CallsAttentionItem } from '@/api/types';
+import type { StudentAttentionItem, CallsAttentionItem } from '@/api/types';
+import { LessonRow, lessonRowView } from '@/components/lesson-row';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { describeAttentionItem } from '@/domain/teacher-attention';
-import { formatLessonWhen } from '@/domain/lesson-when';
+import { keepTimes } from '@/domain/keep-together';
 import { correctedNow } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
@@ -22,13 +23,14 @@ import {
   Icon,
   IconTile,
   ListCard,
+  ListCardTitle,
   ListRow,
   LoadingState,
   Notice,
   Panel,
   Panels,
   Screen,
-  SectionCaption,
+  SectionCard,
   Text,
   TextButton,
   navIcons,
@@ -36,7 +38,7 @@ import {
 } from '@/ui';
 
 import { joinFacts } from './facts-line';
-import { attentionTarget, lessonAudience, pulseFooterTitle, pulseRowView, upcomingLessons } from './home/overview-model';
+import { attentionTarget, pulseFooterTitle, pulseRowView, upcomingLessons } from './home/overview-model';
 
 /** How many lessons «Ближайшие занятия» lists after the nearest one (tablet). */
 const UPCOMING_ROWS = 3;
@@ -45,12 +47,13 @@ const CHIP_BESIDE_MIN_WINDOW = 1000;
 
 /**
  * `teacher.home` — «Обзор» (the site's `/teacher`; layout: docs/design/glass-over-paper.md §7): what is next
- * and who needs the teacher. The nearest lesson with «Открыть доску»; «Требует внимания» — the site's queue
+ * and who needs the teacher. The nearest lesson with «Открыть доску» — it says itself what it is, by its name and «сегодня,
+ * 17:00» or a green «Идёт» (98 §3.7), and with nothing ahead it is the invitation to compose one; «Требует внимания» — the site's queue
  * (an overdue homework, numbers to check, red numbers, and one row for the parent calls that are due), each
  * row with its one chip and a line of details; «Ученики» — the pulse of the focus students (the favorites and
  * the students of the lessons of the coming week; an idle one shows his nearest lesson or homework due date)
- * with «Все на главной (N)» when some are hidden, else «Список учеников». A tablet lays the queue and the upcoming lessons next to the students. The blocks enter with the
- * `Screen` cascade.
+ * with «Все на главной (N)» when some are hidden, else «Список учеников». The names of the two blocks stand inside their
+ * cards. A tablet lays the queue and the upcoming lessons next to the students. The blocks enter with the `Screen` cascade.
  *
  * Every block but the lesson comes from `GET /teacher/home`; the nearest lesson comes from the lessons list
  * (the «занятия» section's read, the same cache entry). Days are counted in the device zone.
@@ -88,18 +91,15 @@ export function TeacherHomeScreen() {
   const nextLesson = ahead[0] ?? null;
   const later = ahead.slice(1, 1 + UPCOMING_ROWS);
 
-  const openBoard = (lesson: LessonListItem) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id });
-
-  // SYNC-TODO(teacher): the lesson card and rows by 98 §3.5 (`lessonRowName`), the titles inside their cards (98 §3.7).
-  /** The one caption of a lesson: when it is («сегодня, 17:00»), or «Идёт». */
-  const whenOf = (lesson: LessonListItem) =>
-    lesson.status === 'ACTIVE' ? dict.planner.lessonStatus.ACTIVE : lesson.startsAt ? formatLessonWhen(lesson.startsAt, now, locale, dict.planner.common.days, zone) : '';
-  /** For screen readers the when-line also names the only student («сегодня, 17:00 · Илья Смирнов»). */
-  const spokenWhenOf = (lesson: LessonListItem) => [whenOf(lesson), lessonAudience(lesson)].filter(Boolean).join(' · ');
+  const openBoard = (lesson: { id: string }) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id });
+  const compose = () => navigation.open({ screen: 'planner.lessonNew' });
 
   const chipBeside = theme.tablet && window.width >= widthForText(CHIP_BESIDE_MIN_WINDOW, window.fontScale);
-  /** Rows of «Требует внимания». `inset` 0 inside a tablet panel, which pads its content itself. */
-  const attentionRows = (items: readonly (StudentAttentionItem | CallsAttentionItem)[], inset: number | undefined) =>
+  /**
+   * Rows of «Требует внимания». `inset` 0 inside a tablet panel, which pads its content itself; `more` — a second titled part
+   * follows, and the row over its title keeps the hairline, as in the schedule (98 §3.2).
+   */
+  const attentionRows = (items: readonly (StudentAttentionItem | CallsAttentionItem)[], inset: number | undefined, more = false) =>
     items.map((item, index) => {
       const row = describeAttentionItem(item, locale, t);
       // A line wraps between the facts: «1 номер на проверку» does not leave its figure behind.
@@ -138,14 +138,14 @@ export function TeacherHomeScreen() {
           right={chipBeside ? chip : undefined}
           accessibilityLabel={[row.title, row.chip, details].filter(Boolean).join('. ')}
           inset={inset}
-          divider={index < items.length - 1}
+          divider={more || index < items.length - 1}
           onPress={() => navigation.open(attentionTarget(item))}
           testID={`teacher-home-attention-${row.key}`}
         />
       );
     });
 
-  /** «Всё проверено»: nothing waits — and the next step as a link (the site's empty queue). */
+  /** «Всё проверено»: nothing waits — and the next step as a link, unless the card above already asks to compose a lesson. */
   const attentionEmpty = (
     <View style={styles.empty} testID="teacher-home-attention-empty">
       <View style={styles.emptyTitle}>
@@ -157,36 +157,53 @@ export function TeacherHomeScreen() {
           {t.attention.emptyText}
         </Text>
       </Hint>
-      <TextButton label={t.next.compose} onPress={() => navigation.open({ screen: 'planner.lessonNew' })} testID="teacher-home-compose" />
+      {nextLesson ? <TextButton label={t.next.compose} onPress={compose} testID="teacher-home-compose" /> : null}
     </View>
   );
 
-  const lessonCard = nextLesson ? (
-    <Card style={theme.tablet ? styles.lessonWide : styles.lesson} testID="teacher-home-lesson">
-      <View style={styles.lessonHead}>
-        <IconTile icon={navIcons.teacher.lessons} />
-        <View style={styles.lessonTexts}>
-          {/* A phone leads with the time, a tablet with the title (it has the room for the larger line; an upright iPad
-              gives a long one a second: the topic at its end is what tells the lesson). */}
-          <Text variant={theme.tablet ? 'sectionTitle' : 'bodyBold'} numberOfLines={theme.tablet ? 2 : 1}>
-            {theme.tablet ? nextLesson.title : whenOf(nextLesson)}
-          </Text>
-          {/* On a phone the title is the second line: two lines, so the lesson the board opens is named. */}
-          <Text variant="small" color="textMuted" numberOfLines={theme.tablet ? 1 : 2}>
-            {theme.tablet ? whenOf(nextLesson) : nextLesson.title}
+  const next = nextLesson ? lessonRowView(nextLesson, { now, locale, t: dict.planner, zone }) : null;
+  const live = nextLesson?.status === 'ACTIVE';
+  const lessonCard =
+    nextLesson && next ? (
+      <Card style={theme.tablet ? styles.lessonWide : styles.lesson} accessibilityLabel={live ? t.next.labelLive : t.next.label} testID="teacher-home-lesson">
+        {/* One element for a screen reader: «Следующее занятие» is said, on the screen «завтра, 17:00» says it (98 §3.5). */}
+        <View style={styles.lessonHead} accessible accessibilityLabel={[live ? t.next.labelLive : t.next.label, nextLesson.title, ...next.spoken].join('. ')}>
+          <IconTile icon={navIcons.teacher.lessons} />
+          <View style={styles.lessonTexts}>
+            <Text variant={theme.tablet ? 'sectionTitle' : 'bodyBold'} numberOfLines={3}>
+              {keepTimes(next.title)}
+            </Text>
+            <Text variant={live ? 'smallStrong' : 'small'} color={live ? 'greenText' : 'textMuted'} numberOfLines={2}>
+              {live ? dict.planner.lessonStatus.ACTIVE : next.caption}
+            </Text>
+          </View>
+        </View>
+        <Button
+          label={mt.openBoard}
+          accessibilityLabel={format(mt.openBoardOf, { title: nextLesson.title, when: live ? dict.planner.lessonStatus.ACTIVE : next.caption.replace(/\u00a0/g, ' ') })}
+          size={theme.tablet ? 'md' : 'lg'}
+          rightIcon={theme.tablet ? 'forward' : undefined}
+          onPress={() => openBoard(nextLesson)}
+          testID="teacher-home-open-board"
+        />
+      </Card>
+    ) : lessons.data ? (
+      <Card style={theme.tablet ? styles.lessonWide : styles.lesson} accessibilityLabel={t.next.label} testID="teacher-home-lesson-none">
+        <View style={styles.lessonHead}>
+          <IconTile icon={navIcons.teacher.lessons} tone="quiet" />
+          <Text variant={theme.tablet ? 'sectionTitle' : 'bodyBold'} style={styles.lessonTexts}>
+            {t.next.emptyTitle}
           </Text>
         </View>
-      </View>
-      <Button
-        label={mt.openBoard}
-        accessibilityLabel={format(mt.openBoardOf, { title: nextLesson.title, when: spokenWhenOf(nextLesson) })}
-        size={theme.tablet ? 'md' : 'lg'}
-        rightIcon={theme.tablet ? 'forward' : undefined}
-        onPress={() => openBoard(nextLesson)}
-        testID="teacher-home-open-board"
-      />
-    </Card>
-  ) : null;
+        <Button
+          label={t.next.compose}
+          leftIcon="plus"
+          size={theme.tablet ? 'md' : 'lg'}
+          onPress={compose}
+          testID="teacher-home-compose-first"
+        />
+      </Card>
+    ) : null;
 
   /** «Ученики»: the pulse rows, then «Все мои ученики (N)»; nobody in focus yet — how to get someone there. */
   const pulseRows = (inset: number | undefined) => {
@@ -267,21 +284,19 @@ export function TeacherHomeScreen() {
             contentStyle={styles.panelRows}
             testID="teacher-home-attention"
           >
-            {summary.attention.length > 0 ? attentionRows(summary.attention, 0) : attentionEmpty}
+            {summary.attention.length > 0 ? attentionRows(summary.attention, 0, later.length > 0) : attentionEmpty}
             {later.length > 0 ? (
               <>
-                <Text variant="kicker" color="textMuted" accessibilityRole="header" style={styles.subCaption}>
-                  {mt.upcoming}
-                </Text>
+                {/* The second equal part of the panel: a title, like the one over the queue. */}
+                <ListCardTitle inset={0}>{mt.upcoming}</ListCardTitle>
                 {later.map((lesson, index) => (
-                  <ListRow
+                  <LessonRow
                     key={lesson.id}
-                    title={lesson.title}
-                    subtitle={whenOf(lesson)}
-                    accessibilityLabel={`${lesson.title}. ${spokenWhenOf(lesson)}`}
+                    lesson={lesson}
+                    now={now}
                     inset={0}
                     divider={index < later.length - 1}
-                    onPress={() => openBoard(lesson)}
+                    onPress={openBoard}
                     testID={`teacher-home-upcoming-${lesson.id}`}
                   />
                 ))}
@@ -308,22 +323,26 @@ export function TeacherHomeScreen() {
       <>
         {refreshError}
         {lessonCard}
-        <View style={styles.section}>
-          <SectionCaption>{t.attention.title}</SectionCaption>
-          {summary.attention.length > 0 ? (
-            <ListCard testID="teacher-home-attention">{attentionRows(summary.attention, undefined)}</ListCard>
-          ) : (
-            <Card testID="teacher-home-attention">{attentionEmpty}</Card>
-          )}
-        </View>
-        <View style={styles.section}>
-          <SectionCaption>{t.pulse.title}</SectionCaption>
-          {summary.pulse.total > 0 ? (
-            <ListCard testID="teacher-home-pulse">{pulseRows(undefined)}</ListCard>
-          ) : (
-            <Card testID="teacher-home-pulse">{pulseRows(undefined)}</Card>
-          )}
-        </View>
+        {summary.attention.length > 0 ? (
+          <ListCard testID="teacher-home-attention">
+            <ListCardTitle>{t.attention.title}</ListCardTitle>
+            {attentionRows(summary.attention, undefined)}
+          </ListCard>
+        ) : (
+          <SectionCard title={t.attention.title} card={{ testID: 'teacher-home-attention' }}>
+            {attentionEmpty}
+          </SectionCard>
+        )}
+        {summary.pulse.total > 0 ? (
+          <ListCard testID="teacher-home-pulse">
+            <ListCardTitle>{t.pulse.title}</ListCardTitle>
+            {pulseRows(undefined)}
+          </ListCard>
+        ) : (
+          <SectionCard title={t.pulse.title} card={{ testID: 'teacher-home-pulse' }}>
+            {pulseRows(undefined)}
+          </SectionCard>
+        )}
       </>
     );
   }
@@ -356,11 +375,9 @@ const useStyles = makeStyles((t) => ({
     justifyContent: 'center',
     backgroundColor: t.colors.soft2,
   },
-  section: { gap: t.space.sm },
   attentionTexts: { gap: t.space.xxs, alignItems: 'flex-start' },
   empty: { gap: t.space.xs, alignItems: 'flex-start' },
   emptyTitle: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   // Rows bring their own height and hairlines: the panel's gap between blocks is not wanted between them.
   panelRows: { gap: 0 },
-  subCaption: { paddingTop: t.space.lg, paddingBottom: t.space.xxs },
 }));

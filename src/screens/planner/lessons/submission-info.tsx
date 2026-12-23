@@ -2,11 +2,11 @@ import { View } from 'react-native';
 
 import type { LessonBoardSubmission } from '@/api/types';
 import { PhotoThumb } from '@/components/files';
+import { shortDateTime } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Icon, Spinner, Text, TextButton } from '@/ui';
 
-import { rowDateTime } from '../shared/row-date';
 import { minutesAgo } from './board-logic';
 
 export type SubmissionInfoProps = {
@@ -46,7 +46,7 @@ export function SubmissionInfo({ submission, spentMinutes, now, live, unmarked, 
   // SPEC-GAP: the site always prints "N min ago" and keeps the absolute time in a hover tooltip. A phone
   // has no hover, and «сдал 4826 мин назад» on a lesson of last week says nothing — outside a running
   // lesson the line carries the tooltip's value (the moment of the submission, in the device zone).
-  const when = live ? (ago === 0 ? t.justNow : format(t.minutesAgo, { n: ago })) : rowDateTime(submission.submittedAt, now, locale, zone);
+  const when = live ? (ago === 0 ? t.justNow : format(t.minutesAgo, { n: ago })) : shortDateTime(submission.submittedAt, locale, zone, now);
   const injection =
     submission.status === 'DONE' && submission.injectionSuspected
       ? `${t.injectionSuspected}${submission.injectionNote ? `: ${submission.injectionNote}` : ''} — ${t.injectionCheckYourself}`

@@ -74,12 +74,16 @@ describe("student mobile strings", () => {
     assert.deepEqual(unused, []);
   });
 
+  // The same words for another thing: the site's «За 7 дней» is a period of the staff's report, the student's week says its
+  // figures in a sentence. The name of the key is fixed by 98 R9.
+  const OWN_WORDS = new Set(["m.student.home.weekTitle"]);
+
   it("does not repeat a text of the site dictionary", () => {
     for (const [locale, site] of [["ru", ru], ["en", en]] as const) {
       const siteTexts = new Set(collectLeaves(site, "dict").map((leaf) => leaf.value));
       const copies = Object.entries(areas)
         .flatMap(([prefix, pair]) => collectLeaves(pair[locale], prefix))
-        .filter((leaf) => siteTexts.has(leaf.value))
+        .filter((leaf) => siteTexts.has(leaf.value) && !OWN_WORDS.has(leaf.path))
         .map((leaf) => `${locale} ${leaf.path}: ${leaf.value}`);
       assert.deepEqual(copies, []);
     }

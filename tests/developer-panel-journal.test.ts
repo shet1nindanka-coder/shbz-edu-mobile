@@ -1,6 +1,7 @@
 // Pure decisions of the developer journal (src/screens/developer/panel/journal-logic.ts; 91-sync-developer
-// C7–C8, 93-sync-developer C3): the list state ⇄ query, the «что показано» groups (period, sections — several
-// at once —, outcome) and chips, the feed by the user's days and the texts of a row and its detail.
+// C7–C8, 93-sync-developer C3, 97-sync-developer §2.4): the list state ⇄ query, the «что показано» groups (period,
+// sections — several at once —, outcome) and chips, the end of the feed and the texts of a row and its detail. The moment of
+// a row is `formatPastMoment` (tests/domain-lesson-when.test.ts).
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -8,7 +9,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import type { JournalEntry } from "@/api/types";
-import { SCHOOL_ZONE, fixedOffsetZone } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { getMobileDictionary } from "@/i18n/mobile";
 import { createTestMock } from "@/mock/testing";
@@ -24,8 +24,7 @@ import {
   exportMimeType,
   initialJournalState,
   journalChips,
-  journalDayLabel,
-  journalDays,
+  journalCountShown,
   journalGroups,
   journalNarrowed,
   journalPeriodLabel,
@@ -45,8 +44,6 @@ import {
 const ru = getDictionary("ru").planner.journal;
 const en = getDictionary("en").planner.journal;
 const mru = getMobileDictionary("ru").developer.journal;
-const MOSCOW = SCHOOL_ZONE;
-const UTC = fixedOffsetZone(0);
 
 test("initialJournalState: a week, everything else off; a notification's outcome and period win", () => {
   assert.deepEqual(initialJournalState(), {
@@ -230,36 +227,14 @@ const entry = (id: string, patch: Partial<JournalEntry> = {}): JournalEntry => (
   ...patch,
 });
 
-test("journalDayLabel / journalDays: today, yesterday, a weekday, a date of another year — by the user's days", () => {
-  const ruDays = getDictionary("ru").planner.common.days;
-  const enDays = getDictionary("en").planner.common.days;
-  const now = Date.parse("2026-12-08T10:00:00.000Z");
-  assert.equal(journalDayLabel(new Date("2026-12-08T01:00:00.000Z"), now, ruDays, "ru", MOSCOW), "Сегодня");
-  assert.equal(journalDayLabel(new Date("2026-12-07T21:30:00.000Z"), now, ruDays, "ru", MOSCOW), "Сегодня");
-  // 21:30 UTC of the 7th is still the 7th in UTC: «Вчера» there.
-  assert.equal(journalDayLabel(new Date("2026-12-07T21:30:00.000Z"), now, ruDays, "ru", UTC), "Вчера");
-  assert.equal(journalDayLabel(new Date("2026-12-03T09:00:00.000Z"), now, ruDays, "ru", MOSCOW), "четверг, 3 декабря");
-  assert.equal(journalDayLabel(new Date("2026-12-03T09:00:00.000Z"), now, enDays, "en", MOSCOW), "Thursday 3 December");
-  assert.equal(journalDayLabel(new Date("2025-12-03T09:00:00.000Z"), now, ruDays, "ru", MOSCOW), "3 декабря 2025 г.");
-
-  const days = journalDays(
-    [
-      entry("a", { createdAt: "2026-12-08T09:00:00.000Z" }),
-      entry("b", { createdAt: "2026-12-08T08:00:00.000Z" }),
-      entry("c", { createdAt: "2026-12-07T08:00:00.000Z" }),
-    ],
-    now,
-    ruDays,
-    "ru",
-    MOSCOW,
-  );
-  assert.deepEqual(
-    days.map((day) => [day.key, day.label, day.entries.map((item) => item.id)]),
-    [
-      ["2026-12-08", "Сегодня", ["a", "b"]],
-      ["2026-12-07", "Вчера", ["c"]],
-    ],
-  );
+test("journalCountShown: «Показано N из M» only while something is not shown", () => {
+  assert.equal(journalCountShown(50, 214), true);
+  // Opened to the end the feed says nothing, a short one never does, an empty one has its own line.
+  assert.equal(journalCountShown(214, 214), false);
+  assert.equal(journalCountShown(9, 9), false);
+  assert.equal(journalCountShown(0, 0), false);
+  // The ceiling of the feed: the rest is found by the filters.
+  assert.equal(journalCountShown(500, 1200), true);
 });
 
 test("row texts: the actor or «Система», the object and the start of the error", () => {

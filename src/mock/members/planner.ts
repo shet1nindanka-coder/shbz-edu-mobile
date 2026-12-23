@@ -25,6 +25,7 @@ import type {
   HomeworkNumberStatus,
   HomeworkPlanItem,
   HomeworkPlanListItem,
+  HomeworkPlanParams,
   HomeworkPlanParticipant,
   IssueResult,
   Lesson,
@@ -44,8 +45,10 @@ import { AI_QUEUES, ATTENDANCE_STATUSES, LESSON_ITEM_RESULTS, LIMITS, aiBudgetLi
 import { teacherPlanDailyLimit } from "@/domain/ai-personal-limits";
 import { estimateModelCostRub } from "@/domain/ai-pricing";
 import { homeworkDraftAutoTitle, lessonAutoTitle } from "@/domain/auto-title";
+import { planHomeworkEdit } from "@/domain/homework-edit";
 import { daysUntil, normalizeHomeworkParams } from "@/domain/homework-plan";
 import { homeworkPlanList } from "@/domain/homework-plan-list";
+import { isCountedAsSolved } from "@/domain/homework-solved";
 import { pickMainTopicId, topicsNamedInInstruction } from "@/domain/homework-topics";
 import {
   collectAvailableNumbers,
@@ -61,6 +64,7 @@ import {
   type LessonPlanContextTopics,
 } from "@/domain/lesson-plan";
 import { editedAfterPlan, lessonNumberMarks, withManualEdit } from "@/domain/lesson-board-notes";
+import { joinCounts } from "@/domain/join-counts";
 import { lessonScheduleNotice } from "@/domain/lesson-schedule-notice";
 import { lessonLeaderIds } from "@/domain/lesson-leaders";
 import { parseLessonListShow } from "@/domain/lesson-list";
@@ -71,6 +75,7 @@ import { compareHomeworkNumbers } from "@/domain/numbers";
 import { leaderNamesExceptViewer, normalizeCapacity, OPEN_LESSON_DEFAULT_CAPACITY, resolveLeadState, seatsLeft } from "@/domain/open-lesson";
 import { planErrorValue, planSelectionCounts } from "@/domain/plan-error";
 import { planItemsOverLimit } from "@/domain/plan-items-limit";
+import { isStorableDate } from "@/domain/storable";
 import { countByDay, daySpan, monthSpan, parseScheduleAddress, type TimeSpan } from "@/domain/schedule-address";
 import { matchesUserSearch, namesakeIds, nextStudentListShow, parseStudentListParams, resolveStudentListScope } from "@/domain/student-list";
 import { DEVICE_ZONE, nextZonedMidnight, zonedDayKey, zonedDayStart } from "@/domain/time-zone";
@@ -78,6 +83,7 @@ import { format } from "@/lib/i18n/format";
 
 import type { MockContext } from "../context";
 import type { ForcedError } from "../controls";
+import { interpretSetEdit, topicsMeantIn } from "../rules/homework-edit";
 import { lessonLiveSignature } from "../rules/lesson-signature";
 import { compositeId, type MockJob, type MockPlanScript, type MockUser } from "../store/schema";
 
@@ -107,7 +113,7 @@ const MOCK_EXTRA_ITEMS = 2;
  * Texts "written by the model" (`planSummary`, item `comment`). They are stored data in the language of the
  * teacher who started the generation, not interface copy — hence constants here, not dictionary strings.
  */
-const MODEL_TEXTS: Record<Locale, { lesson: PlanTexts; homework: PlanTexts; gapComment: string; append: string; edit: string }> = {
+const MODEL_TEXTS: Record<Locale, { lesson: PlanTexts; homework: PlanTexts; gapComment: string; append: string; edit: { summary: string; removed: string; added: string } }> = {
   ru: {
     lesson: {
       mixed: "Сначала возвращаемся к номерам, которые раньше не получились, затем идём по новым в порядке задачника.",
@@ -117,11 +123,11 @@ const MODEL_TEXTS: Record<Locale, { lesson: PlanTexts; homework: PlanTexts; gapC
     homework: {
       mixed: "Дома добиваем номера, которые не получились, и закрепляем новые по теме.",
       gapsOnly: "Дома возвращаемся к номерам темы, которые раньше не получились.",
-      newOnly: "Новые номера темы по порядку — объём рассчитан на время до следующего занятия.",
+      newOnly: "Новые номера темы по порядку — объём рассчитан на время до срока.",
     },
     gapComment: "Пробел: номер уже разбирали, но он не получился.",
     append: "Дописали номера к набору: сначала пробелы, затем новые по порядку задачника.",
-    edit: "Набор поправлен по просьбе: убрано {removed}, добавлено {added}.",
+    edit: { summary: "Набор поправлен по просьбе: {counts}.", removed: "убрано {n}", added: "добавлено {n}" },
   },
   en: {
     lesson: {
@@ -132,13 +138,19 @@ const MODEL_TEXTS: Record<Locale, { lesson: PlanTexts; homework: PlanTexts; gapC
     homework: {
       mixed: "At home we finish the problems that did not work out and reinforce new ones of the topic.",
       gapsOnly: "At home we return to the problems of the topic that did not work out earlier.",
-      newOnly: "New problems of the topic in order — the volume fits the time until the next lesson.",
+      newOnly: "New problems of the topic in order — the volume fits the time until the deadline.",
     },
     gapComment: "Gap: the problem was already covered but did not work out.",
     append: "Added problems to the set: gaps first, then new ones in book order.",
-    edit: "The set was changed on request: removed {removed}, added {added}.",
+    edit: { summary: "The set was changed on request: {counts}.", removed: "removed {n}", added: "added {n}" },
   },
 };
+
+/** «Набор поправлен по просьбе: убрано 1, добавлено 2.» — what was not done is not said (`joinCounts`, 98 O2). */
+function editSummary(locale: Locale, removed: number, added: number): string {
+  const texts = MODEL_TEXTS[locale].edit;
+  return format(texts.summary, { counts: joinCounts([[removed, texts.removed], [added, texts.added]]) });
+}
 
 type PlanTexts = { mixed: string; gapsOnly: string; newOnly: string };
 
@@ -196,12 +208,16 @@ function normalizeParticipantParams(raw: unknown): ParticipantPlanParams | null 
 }
 
 /**
- * The stored params of a LESSON with this participant's set marked as edited by hand now (the site's
- * `withManualEdit`); a lesson stored without params gets the minimal ones of its row.
+ * The stored params of a lesson or a homework draft with this participant's set marked as edited by hand now (the
+ * site's `withManualEdit`); a row stored without params gets the minimal ones of a lesson.
  */
-function lessonParamsWithManualEdit(lesson: Lesson, participantId: string, at: string): LessonPlanParams {
-  const stored = lesson.planParams && "durationMinutes" in lesson.planParams ? lesson.planParams : null;
-  const base: LessonPlanParams = stored ?? { title: lesson.title, durationMinutes: lesson.durationMinutes, topicIds: [], teacherNote: "" };
+function paramsWithManualEdit(lesson: Lesson, participantId: string, at: string): LessonPlanParams | HomeworkPlanParams {
+  const base: LessonPlanParams | HomeworkPlanParams = lesson.planParams ?? {
+    title: lesson.title,
+    durationMinutes: lesson.durationMinutes,
+    topicIds: [],
+    teacherNote: "",
+  };
   const edits = withManualEdit(base, participantId, new Date(at)).manualEdits;
   const manualEdits: Record<string, string> = {};
   if (edits && typeof edits === "object") {
@@ -673,41 +689,48 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
   };
 
   /**
-   * «Изменить по просьбе», mocked: numbers named by code that are in the set and untouched (no submission, no
-   * result) go; named numbers outside the set come in; every removed number without a named substitute is
-   * replaced by the next candidate. Nothing to change → `editNoChanges`.
+   * «Изменить по просьбе» of a lesson, mocked: the numbers the request takes out — by code or by the words of their
+   * statement (`interpretSetEdit`) — go when they are untouched (no submission, no result); named numbers outside the
+   * set and «добавь две …» come in; every removed number without a named substitute is replaced by the next
+   * candidate. Nothing to change → `editNoChanges`.
    */
   const generateEdit = (participant: LessonParticipant, instruction: string, candidates: AvailableNumber[], speed: number | null, locale: Locale): GenerationOutcome => {
     const labels = new Set(namedNumberLabels(instruction));
     const items = q.items(participant.id);
     const inSet = new Set(items.map((item) => item.homeworkNumberId));
+    const wish = interpretSetEdit(q, {
+      instruction,
+      current: [...inSet],
+      studentId: participant.studentId,
+      mainTopicId: pickMainTopicId([...inSet].flatMap((id) => q.number(id)?.topicId ?? [])),
+    });
     const removeItemIds = items
-      .filter((item) => labels.has(q.number(item.homeworkNumberId)?.number ?? ""))
+      .filter((item) => wish.remove.includes(item.homeworkNumberId) || labels.has(q.number(item.homeworkNumberId)?.number ?? ""))
       .filter((item) => item.result === null && store.submissions.by("itemId", item.id).length === 0)
       .map((item) => item.id);
-    const named: PlannedItem[] = [...labels]
-      .map((label) => q.findNumberByLabel(label))
-      .filter((number) => number !== undefined && !inSet.has(number.id))
-      .map((number) => ({ homeworkNumberId: number!.id, reason: "NEW", minutes: minutesFor(number!.estimatedMinutes, speed), comment: null }));
+    const namedIds = new Set([...[...labels].flatMap((label) => q.findNumberByLabel(label)?.id ?? []), ...wish.add]);
+    const named: PlannedItem[] = [...namedIds]
+      .filter((id) => !inSet.has(id))
+      .map((id) => ({ homeworkNumberId: id, reason: "NEW", minutes: minutesFor(q.number(id)?.estimatedMinutes ?? null, speed), comment: null }));
     const fill = composePlan(
       candidates.filter((candidate) => !named.some((item) => item.homeworkNumberId === candidate.id)),
       { budgetMinutes: Number.POSITIVE_INFINITY, maxMain: Math.max(0, removeItemIds.length - named.length), maxExtra: 0, speed, texts: MODEL_TEXTS[locale].lesson, gapComment: MODEL_TEXTS[locale].gapComment },
     );
     const main = [...named, ...(removeItemIds.length > named.length ? fill.main : [])];
     if (removeItemIds.length === 0 && main.length === 0) return { kind: "error", code: "editNoChanges", modelCalled: true, candidates: candidates.length };
-    const summary = format(MODEL_TEXTS[locale].edit, { removed: removeItemIds.length, added: main.length });
+    const summary = editSummary(locale, removeItemIds.length, main.length);
     return { kind: "plan", plan: { main, extra: [], summary, mode: "edit", removeItemIds }, candidates: candidates.length };
   };
 
   /**
    * `resolveHomeworkTopicIds`, mocked without a model: explicit topics (old drafts) → topics named in the
-   * comment (`topicsNamedInInstruction`) → topics of the source lesson's sets → every topic.
+   * comment (`topicsMeantIn`) → topics of the source lesson's sets → every topic.
    */
   const homeworkTopicIds = (params: { topicIds: string[]; teacherNote: string; sourceLessonId: string | null }): string[] => {
     const explicit = params.topicIds.filter((id) => q.topic(id) !== undefined);
     if (explicit.length > 0) return explicit;
     const topics = q.topicsOrdered();
-    const named = params.teacherNote ? topicsNamedInInstruction(params.teacherNote, topics) : [];
+    const named = params.teacherNote ? topicsMeantIn(params.teacherNote, topics) : [];
     if (named.length > 0) return named.map((topic) => topic.id);
     const source = q.lesson(params.sourceLessonId);
     if (source && source.kind === "LESSON") {
@@ -723,11 +746,56 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     return topics.map((topic) => topic.id);
   };
 
+  /**
+   * «Изменить по просьбе» of a draft (the site's `editHomeworkDraft`): only what is asked goes and only what is asked
+   * comes. Nothing is locked — the student has not seen the draft; a counted number is never added, the issue would
+   * refuse it. Nothing changed → `editNoChanges`, the set stays.
+   */
+  const generateDraftEdit = (plan: Lesson, participant: LessonParticipant, instruction: string, locale: Locale): GenerationOutcome => {
+    const items = q.items(participant.id);
+    const wish = interpretSetEdit(q, {
+      instruction,
+      current: items.map((item) => item.homeworkNumberId),
+      studentId: participant.studentId,
+      mainTopicId: plan.topicId,
+    });
+    const statuses = q.statusMap(participant.studentId);
+    const change = planHomeworkEdit({
+      current: items.map((item) => ({ homeworkNumberId: item.homeworkNumberId, locked: false })),
+      removeNumberIds: wish.remove,
+      addNumberIds: wish.add,
+      solvedNumberIds: new Set([...statuses].filter(([, status]) => isCountedAsSolved(status)).map(([id]) => id)),
+      maxItems: ctx.settings().homeworkPlanMaxItems,
+    });
+    const candidates = items.length + wish.add.length;
+    if (!change) return { kind: "error", code: "editNoChanges", modelCalled: true, candidates };
+    const speed = normalizeSpeed(participant.speed ?? q.profile(participant.studentId)?.speed);
+    const main = change.add.map(
+      (homeworkNumberId): PlannedItem => ({
+        homeworkNumberId,
+        reason: statuses.get(homeworkNumberId) === "RED" ? "GAP" : "NEW",
+        minutes: minutesFor(q.number(homeworkNumberId)?.estimatedMinutes ?? null, speed),
+        comment: null,
+      }),
+    );
+    const removeItemIds = items.filter((item) => change.remove.includes(item.homeworkNumberId)).map((item) => item.id);
+    const summary = editSummary(locale, removeItemIds.length, main.length);
+    return { kind: "plan", plan: { main, extra: [], summary, mode: "edit", removeItemIds }, candidates };
+  };
+
   const generateHomeworkPlan = (plan: Lesson, participant: LessonParticipant, locale: Locale): GenerationOutcome => {
     const raw = (plan.planParams ?? {}) as { topicId?: unknown; topicIds?: unknown };
+    // A request from the draft's page («Изменить с ИИ», «Подобрать заново») is personal: it replaces the comment the draft
+    // was created with, and the topic found by that comment — the new request may be about another one.
+    const personal = normalizeParticipantParams(participant.planParams);
+    const own = personal?.teacherNote
+      ? { ...raw, topicId: "", topicIds: personal.topicIds, teacherNote: personal.teacherNote }
+      : // Without a new request the pick stays with the topic the draft has got meanwhile.
+        { ...raw, topicId: raw.topicId ?? plan.topicId };
     // The deadline is always the column `Lesson.deadlineAt`; the copy inside `planParams` was made at creation.
-    const params = normalizeHomeworkParams({ ...raw, deadlineAt: plan.deadlineAt ?? "" }, ctx.nowDate());
+    const params = normalizeHomeworkParams({ ...own, deadlineAt: plan.deadlineAt ?? "" }, ctx.nowDate());
     if (!params) return { kind: "error", code: "homeworkParams", modelCalled: false, candidates: 0 };
+    if (personal?.edit && q.items(participant.id).length > 0) return generateDraftEdit(plan, participant, personal.teacherNote, locale);
 
     const available = collectAvailableNumbers(planContext(participant.studentId, participant.id), { topicIds: homeworkTopicIds(params) });
     if (available.length === 0) return { kind: "error", code: "homeworkNoCandidates", modelCalled: false, candidates: 0 };
@@ -748,10 +816,14 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     return { kind: "plan", plan: draft, candidates: candidates.length, shortlist };
   };
 
-  /** The generation sets the draft's main topic (topic of most numbers); an auto-title follows it («ДЗ · Тема»). */
-  const setDraftMainTopic = (planId: string): void => {
+  /**
+   * The site's `refreshHomeworkDraftTopic`: the main topic of a draft is the topic of most of its numbers, whoever put
+   * them there — the AI, an edit by request or the teacher's own hand — and an auto-title («ДЗ · Тема») follows it. A
+   * title of the teacher is never touched. An emptied set changes nothing: the next pick goes by the old topic.
+   */
+  const refreshDraftTopic = (planId: string): void => {
     const plan = q.lesson(planId);
-    if (!plan) return;
+    if (!plan || plan.kind !== "HOMEWORK") return;
     const topicIds = q
       .participants(plan.id)
       .flatMap((participant) => q.items(participant.id))
@@ -759,9 +831,12 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         const topicId = q.number(item.homeworkNumberId)?.topicId;
         return topicId ? [topicId] : [];
       });
-    const topicId = pickMainTopicId(topicIds, plan.topicId);
-    if (!topicId || topicId === plan.topicId) return;
-    const title = plan.autoTitle ? homeworkDraftAutoTitle(q.topic(topicId)?.title ?? null, ctx.dict().apiPlanner.homeworkPlans) : plan.title;
+    const topicId = pickMainTopicId(topicIds);
+    if (!topicId) return;
+    const title = plan.autoTitle
+      ? homeworkDraftAutoTitle(q.topic(topicId)?.title ?? null, ctx.dict().apiPlanner.homeworkPlans).slice(0, LIMITS.maxTitleLength)
+      : plan.title;
+    if (topicId === plan.topicId && title === plan.title) return;
     store.lessons.update(plan.id, { topicId, title, updatedAt: ctx.nowIso() });
   };
 
@@ -835,6 +910,8 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     const student = q.student(participant.studentId);
     const gapComment = lesson.kind === "HOMEWORK" ? null : MODEL_TEXTS[locale].gapComment;
 
+    // The journal names an edit of a draft by itself, however it ended.
+    const draftEdit = lesson.kind === "HOMEWORK" && participant.planParams?.edit === true && q.items(participant.id).length > 0;
     let outcome: GenerationOutcome;
     const forced = plannerAvailable(lesson.kind) ? takeForcedOutcome(lesson.kind) : null;
     if (!plannerAvailable(lesson.kind)) {
@@ -856,7 +933,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
 
     if (outcome.kind === "plan") {
       writePlan(participant, outcome.plan);
-      if (lesson.kind === "HOMEWORK") setDraftMainTopic(lesson.id);
+      refreshDraftTopic(lesson.id);
     } else {
       const planError = planErrorValue(outcome.code);
       store.participants.update(participant.id, { planError, updatedAt: ctx.nowIso() });
@@ -892,7 +969,8 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       });
     }
     if (student && (outcome.kind === "plan" || outcome.modelCalled)) {
-      const action = lesson.kind === "HOMEWORK" ? ("homework_plan.generate" as const) : ("lesson_plan.generate" as const);
+      const action =
+        lesson.kind === "HOMEWORK" ? (draftEdit ? ("homework_plan.edit" as const) : ("homework_plan.generate" as const)) : ("lesson_plan.generate" as const);
       const failed = outcome.kind === "error" && outcome.code === "failed";
       const model = ctx.settings().aiModel;
       const inputTokens = 3200 + 140 * outcome.candidates;
@@ -1572,11 +1650,9 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         if (participant.planError !== null && savedCount > 0) {
           store.participants.update(participant.id, { planError: null, planGeneratedAt: participant.planGeneratedAt ?? now, updatedAt: now });
         }
-        // A lesson remembers when this participant's set was last edited by hand: the board then says the AI
+        // A lesson and a draft remember when this participant's set was last edited by hand: the board then says the AI
         // summary no longer describes it («Набор изменён вручную»).
-        if (lesson.kind === "LESSON" && setChanged) {
-          store.lessons.update(lesson.id, { planParams: lessonParamsWithManualEdit(lesson, participant.id, now) });
-        }
+        if (setChanged) store.lessons.update(lesson.id, { planParams: paramsWithManualEdit(lesson, participant.id, now) });
         for (const itemId of change.toDelete) ctx.cascade.deleteLessonItem(itemId);
         for (const entry of change.toUpdate) store.lessonItems.update(entry.id, { order: entry.order, isExtra: entry.isExtra });
         for (const entry of change.toCreate) {
@@ -1594,6 +1670,8 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
             createdAt: now,
           });
         }
+        // The numbers name a draft, picked by hand too: «ДЗ · Логарифмы».
+        refreshDraftTopic(lesson.id);
       });
 
       // The plan summary and the student's progress are not touched.
@@ -1619,13 +1697,12 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       // Personal params of the participant. No body (or not an object) — the stored params stay («Повторить»).
       const isHomework = lesson.kind === "HOMEWORK";
       const parsed = normalizeParticipantParams(params);
-      // SYNC-TODO(planner): a draft takes `edit: true` too (98 R21, 97-sync-staff §3.5 rule 6); append stays a lesson's only.
-      const personal: ParticipantPlanParams | null = parsed && isHomework ? { topicIds: parsed.topicIds, teacherNote: parsed.teacherNote } : parsed;
+      // To append is a lesson's only: a draft is given more by an edit («добавь ещё две»).
+      const personal: ParticipantPlanParams | null =
+        parsed && isHomework && !parsed.edit ? { topicIds: parsed.topicIds, teacherNote: parsed.teacherNote } : parsed;
       const itemsCount = store.lessonItems.by("participantId", participant.id).length;
       // An edit that cannot run is refused: as an ordinary pick it would replace the untouched numbers of the set.
       if (params && typeof params === "object" && (params as { edit?: unknown }).edit === true) {
-        // SYNC-TODO(planner): the edit of a draft through `interpretSetEdit` (`../rules/homework-edit`).
-        if (isHomework) throw errors.notImplemented("planner.regenerateParticipant");
         if (!parsed?.edit) {
           return errors.fail({ status: 400, code: "editInstructionRequired", message: (dict) => dict.apiPlanner.lessonItems.editInstructionRequired });
         }
@@ -1840,13 +1917,29 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         });
       }
 
-      // SYNC-TODO(planner): a set picked by hand — `pickNumbers`, `tooManyMain`, ready at once without the AI (98 §4.1).
-      if (Array.isArray(body.numberIds)) throw errors.notImplemented("planner.createHomeworkPlan");
+      // An array — a set picked by hand, in the order the student will see it; without one the AI selects.
+      const manual = Array.isArray(body.numberIds);
+      const numberIds = (manual ? ctx.validate.ids(body.numberIds) : [])
+        .flatMap((id) => q.number(id) ?? [])
+        .sort((left, right) => compareHomeworkNumbers(left.number, right.number))
+        .map((number) => number.id);
+      if (manual && numberIds.length === 0) {
+        return errors.fail({ status: 400, code: "pickNumbers", message: (dict) => dict.apiPlanner.homeworkPlans.pickNumbers });
+      }
+      // Refused, never cut: the teacher would not notice the numbers that are missing.
+      if (planItemsOverLimit({ main: numberIds.length, extra: 0 })) {
+        return errors.fail({
+          status: 400,
+          code: "tooManyMain",
+          message: (dict) => dict.apiPlanner.lessonItems.tooManyMain,
+          params: { max: LIMITS.maxItemsPerPart },
+        });
+      }
 
       const deadlineAt = params.deadlineAt.toISOString();
       // «ДЗ · Тема»; the generation sets the main topic later and the title follows it.
       const autoTitle = !params.title;
-      const title = params.title || homeworkDraftAutoTitle(mainTopic?.title ?? null, ctx.dict().apiPlanner.homeworkPlans);
+      const title = params.title || homeworkDraftAutoTitle(mainTopic?.title ?? null, ctx.dict().apiPlanner.homeworkPlans).slice(0, LIMITS.maxTitleLength);
       // The source lesson is kept only when the caller leads it; otherwise silently dropped.
       const source = q.lesson(params.sourceLessonId);
       const sourceLessonId = source && source.kind === "LESSON" && leads(user, source) ? source.id : null;
@@ -1867,7 +1960,8 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
           deadlineAt,
           durationMinutes: LIMITS.lessonDurationMinutes.default,
           planParams: {
-            title,
+            // Only the teacher's own title: an issued homework gets it, never the automatic one of the draft.
+            title: params.title,
             topicId: mainTopic?.id ?? null,
             topicIds,
             deadlineAt,
@@ -1883,11 +1977,30 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
           createdAt: now,
           updatedAt: now,
         });
-        // No speed overrides in a draft: the generator reads the profile.
-        return { plan: row, participantIds: studentIds.map((studentId) => insertParticipant(row.id, studentId, {}).id) };
+        // No speed overrides in a draft: the generator reads the profile. A set picked by hand is ready at once.
+        const ids = studentIds.map((studentId) => insertParticipant(row.id, studentId, manual ? { planGeneratedAt: now } : {}).id);
+        for (const participantId of ids) {
+          for (const [order, homeworkNumberId] of numberIds.entries()) {
+            store.lessonItems.insert({
+              id: store.nextId("li"),
+              participantId,
+              homeworkNumberId,
+              order,
+              reason: "NEW",
+              forReview: false,
+              minutes: null,
+              comment: null,
+              isExtra: false,
+              result: null,
+              createdAt: now,
+            });
+          }
+        }
+        refreshDraftTopic(row.id);
+        return { plan: row, participantIds: ids };
       });
 
-      return { planId: plan.id, plan: startPlans(plan, participantIds, user) };
+      return { planId: plan.id, plan: manual ? "skipped" : startPlans(plan, participantIds, user) };
     },
 
     async getHomeworkPlanBoard(planId) {
@@ -1933,7 +2046,6 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
             planGeneratedAt: participant.planGeneratedAt,
             planError: participant.planError,
             planRequestedAt: participant.updatedAt,
-            // SYNC-TODO(planner): a manual save of a draft records `manualEdits` (97-sync-staff §3.5 rule 5); read here already.
             editedAfterPlan: editedAfterPlan(plan.planParams, participant),
             issuedAssignmentId: participant.issuedAssignmentId,
             issuedAt: participant.issuedAt,
@@ -1957,10 +2069,20 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       };
     },
 
-    async setHomeworkPlanDeadline() {
-      // SYNC-TODO(planner): 98 §4.1 — `isStorableDate`, in the future, own draft, bucket `api:homework-plan#issue-delete`.
-      auth.requireStaff();
-      throw errors.notImplemented("planner.setHomeworkPlanDeadline");
+    async setHomeworkPlanDeadline(planId, deadlineInput) {
+      const user = auth.requireStaff();
+      limits.enforce("api:homework-plan#issue-delete");
+      // The body is read before the draft is looked up, as the site's handler does.
+      const deadline = typeof deadlineInput === "string" ? new Date(deadlineInput) : null;
+      if (!deadline || !isStorableDate(deadline) || deadline.getTime() <= ctx.now()) {
+        return errors.fail({ status: 400, code: "topicAndDeadlineRequired", message: (dict) => dict.apiPlanner.homeworkPlans.topicAndDeadlineRequired });
+      }
+      const plan = ctx.guard.lesson(user, planId, "HOMEWORK");
+      const deadlineAt = deadline.toISOString();
+      // `planParams.deadlineAt` stays as it was: the pick and the issue read the column. Homework already issued from the
+      // draft keeps its own deadline — it is the students' now.
+      store.lessons.update(plan.id, { deadlineAt, updatedAt: ctx.nowIso() });
+      return { deadlineAt };
     },
 
     async getHomeworkPlanStatus(planId) {
@@ -2001,9 +2123,8 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       // An empty / missing list = every participant; per participant the outcome is independent.
       const requested = ctx.validate.ids(participantIds);
       const targets = q.participants(plan.id).filter((participant) => requested.length === 0 || requested.includes(participant.id));
-      // The fixtures keep "" in `planParams.title` for auto-titled drafts; the site stores the resolved title there.
-      // SYNC-TODO(planner): a draft with an auto-title gives the homework `title: null` (97-sync-staff §3.5 rule 7).
-      const title = plan.planParams?.title || plan.title;
+      // «ДЗ · Тема» is the draft's own name: the homework gets none and is shown as «ДЗ N · Тема».
+      const title = plan.autoTitle ? null : plan.planParams?.title || plan.title;
 
       const issued: IssueResult["issued"] = [];
       const failed: IssueResult["failed"] = [];
