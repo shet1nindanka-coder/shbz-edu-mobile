@@ -18,6 +18,7 @@ npm run test:visual -- --update            # вид изменён намере�
 
 - `torn-word` — слово разорвано между строками;
 - `text-over-text` — тексты лежат друг на друге;
+- `cards-touch` — карточки одной колонки слиплись без зазора;
 - `off-screen`, `control-off-screen`, `page-scrolls-sideways` — что-то вылезло за край;
 - `hidden-text` — тексту не осталось места;
 - `under-dock` — прокручено до конца, а последние строки остались под доком;

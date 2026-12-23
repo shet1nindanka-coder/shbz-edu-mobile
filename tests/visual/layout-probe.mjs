@@ -104,6 +104,28 @@ export function probeLayout() {
     if (!c.sideways && (r.right > vw + 1 || r.left < -1)) problems.push({ kind: 'control-off-screen', text: short(el.getAttribute('aria-label') ?? el.textContent ?? el.dataset.testid ?? '') });
   }
 
+  // Cards of one column standing edge to edge: a lost `gap`. A card is a wide box with large round corners and its
+  // own fill; parts of one card (a calendar and its day) have none between them.
+  const cards = [];
+  for (const el of document.querySelectorAll('div')) {
+    const r = el.getBoundingClientRect();
+    if (r.width < Math.min(280, vw * 0.6) || r.height < 40) continue;
+    const s = css(el);
+    if (parseFloat(s.borderTopLeftRadius) < 12 || parseFloat(s.borderBottomLeftRadius) < 12 || hidden(el)) continue;
+    if (s.backgroundColor === 'rgba(0, 0, 0, 0)' && s.boxShadow === 'none') continue;
+    if (el.closest('[data-testid="dock"], [role="dialog"], [data-testid$="-sheet"], [data-testid^="board"]')) continue;
+    cards.push({ el, r });
+  }
+  for (const a of cards) {
+    for (const b of cards) {
+      if (a === b || a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      const apart = b.r.top - a.r.bottom;
+      if (apart > -2 && apart < 5 && Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left) > 200) {
+        problems.push({ kind: 'cards-touch', text: short(a.el.textContent ?? '').slice(0, 30), and: short(b.el.textContent ?? '').slice(0, 30), apart: Math.round(apart) });
+      }
+    }
+  }
+
   // The page itself must never scroll sideways.
   if (document.documentElement.scrollWidth > vw + 1) problems.push({ kind: 'page-scrolls-sideways', text: String(document.documentElement.scrollWidth) });
 

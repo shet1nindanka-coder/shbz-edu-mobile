@@ -81,6 +81,9 @@ type EntranceBlockProps = { index: number; gap: number; growth: ViewStyle | null
  * One step of the cascade. A child that renders nothing (a hidden sheet of an area, a notice with nothing to
  * say) leaves an empty wrapper, which the content's `gap` would space like a block: a negative bottom margin
  * of one gap cancels it, wherever it stands.
+ *
+ * A child may also be SEVERAL blocks: a fragment, or a component that returns one. Without the wrapper they would
+ * be spaced by the content's `gap`, so the wrapper repeats it — otherwise their cards stand edge to edge.
  */
 function EntranceBlock({ index, gap, growth, children }: EntranceBlockProps) {
   const [empty, setEmpty] = useState(false);
@@ -89,7 +92,7 @@ function EntranceBlock({ index, gap, growth, children }: EntranceBlockProps) {
     if (next !== empty) setEmpty(next);
   };
   return (
-    <Enter index={index} onLayout={onLayout} style={[growth, empty && gap > 0 ? { marginBottom: -gap } : null]}>
+    <Enter index={index} onLayout={onLayout} style={[{ gap }, growth, empty && gap > 0 ? { marginBottom: -gap } : null]}>
       {children}
     </Enter>
   );

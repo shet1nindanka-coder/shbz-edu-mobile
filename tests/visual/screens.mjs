@@ -65,11 +65,11 @@ export const ACCOUNTS = [
     screens: [
       ['lesson-live', '/teacher/lessons/les_live'],
       ['lesson-tomorrow', '/teacher/lessons/les_ilya_tomorrow'],
-      ['lesson-open', '/teacher/lessons/les_open_full'],
+      ['lesson-open', '/teacher/lessons/les_open_few'],
       ['lesson-unscheduled', '/teacher/lessons/les_unscheduled'],
       ['lesson-held', '/teacher/lessons/les_held_anna'],
       ['drafts', '/teacher/homework-plans'],
-      ['draft-new', '/teacher/homework-plans/new'],
+      ['draft-new', '/teacher/homework-plans/new?studentId=usr_ilya'],
       ['draft', '/teacher/homework-plans/hp_ready'],
       ['teacher-schedule', '/teacher/schedule'],
       ['teacher-board', '/board/les_live', { still: false }],
