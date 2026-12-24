@@ -5,6 +5,7 @@ import { errorText, qk, useApi } from '@/api';
 import type { StudentAttentionItem, CallsAttentionItem } from '@/api/types';
 import { LessonRow, lessonRowView } from '@/components/lesson-row';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
+import { useSelectingPoll } from '@/components/selecting-poll';
 import { describeAttentionItem } from '@/domain/teacher-attention';
 import { keepTimes } from '@/domain/keep-together';
 import { correctedNow } from '@/domain/server-clock';
@@ -90,6 +91,11 @@ export function TeacherHomeScreen() {
   const ahead = lessons.data ? upcomingLessons(lessons.data.lessons) : [];
   const nextLesson = ahead[0] ?? null;
   const later = ahead.slice(1, 1 + UPCOMING_ROWS);
+  // Only the rows on the screen, and only a tablet has them: nothing else here has a spinner.
+  useSelectingPoll(
+    (theme.tablet ? later : []).filter((lesson) => lesson.pendingCount > 0).map((lesson) => lesson.id),
+    lessons.refetch,
+  );
 
   const openBoard = (lesson: { id: string }) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id });
   const compose = () => navigation.open({ screen: 'planner.lessonNew' });

@@ -62,8 +62,26 @@
   "draft": {
     "cuts": []
   },
+  "draft-full": {
+    "cuts": []
+  },
   "draft-new": {
     "cuts": []
+  },
+  "draft-new-chooser": {
+    "cuts": []
+  },
+  "draft-new-lesson": {
+    "cuts": []
+  },
+  "draft-partly": {
+    "cuts": []
+  },
+  "draft-past": {
+    "cuts": []
+  },
+  "draft-solo": {
+    "cuts": ["Область определения и уравнения, которые сводятся к одному о"]
   },
   "drafts": {
     "cuts": []
@@ -93,6 +111,12 @@
     "cuts": []
   },
   "live-lesson": {
+    "cuts": []
+  },
+  "live-lesson-schedule": {
+    "cuts": []
+  },
+  "live-lesson-topics": {
     "cuts": []
   },
   "new-teacher-home": {
@@ -132,6 +156,9 @@
     "cuts": []
   },
   "student-info": {
+    "cuts": []
+  },
+  "student-info-oge": {
     "cuts": []
   },
   "student-lesson": {
@@ -189,6 +216,12 @@
     "cuts": []
   },
   "teacher-lessons": {
+    "cuts": []
+  },
+  "teacher-notifications": {
+    "cuts": []
+  },
+  "teacher-review-link": {
     "cuts": []
   },
   "teacher-schedule": {

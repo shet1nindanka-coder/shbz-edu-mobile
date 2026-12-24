@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 
 import { useScreenLive } from '@/navigation';
 
-/** As the drafts on the student's card (`useStudentDrafts`): every 3 s, for three and a half minutes at most. */
+/** Every 3 s, for three and a half minutes at most. */
 const SELECTING_POLL_MS = 3000;
 const SELECTING_MAX_READS = 70;
 

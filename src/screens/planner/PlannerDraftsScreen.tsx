@@ -7,6 +7,7 @@ import type { HomeworkPlanListItem } from '@/api/types';
 import { DisclosureRow } from '@/components/disclosure-row';
 import { useListPage } from '@/components/list-portions';
 import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
+import { useSelectingPoll } from '@/components/selecting-poll';
 import { FOLDED_LIST_STEP, nextFoldedShow } from '@/domain/folded-list';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
@@ -21,7 +22,6 @@ import { DraftRow } from './drafts/draft-row';
 import { DraftSummary } from './drafts/draft-summary';
 import { issuedPortion } from './drafts/drafts-logic';
 import { PartFailure } from './shared/part-failure';
-import { useSelectingPoll } from './shared/use-selecting-poll';
 
 /** One question to the server, whatever portions it is asked with: `useListPage` keeps the last answer to it. */
 const LIST = 'drafts';

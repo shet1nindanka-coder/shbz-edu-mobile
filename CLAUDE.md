@@ -112,7 +112,8 @@ src/components/     Shared composites and hooks used by several areas: math (Mat
                     undo-toast, date-time, action-sheet, lessons (handout), progress-history, list-toolbar
                     (ListToolbar — the one search pattern: search + «что показано» sheet + chips; pure rules in
                     `list-toolbar/logic`), list-page (a phone page that is one long list: its header scrolls away, its rows run
-                    under the dock), list-portions (useListPage — the rows stay while the next portion comes or fails),
+                    under the dock), list-portions (useListPage — the rows stay while the next portion comes or fails), selecting-poll (useSelectingPoll — a row with
+                    the spinner of an AI pick asks again),
                     numbers (tiles, `TileGrid`), month-calendar (MonthCalendar — the month of every «Расписание»; each
                     area builds its own weeks), schedule-day-head (the picked day under it), day-panel-reveal (a tap on a day scrolls its panel into view),
                     lesson-number-picker (the one number grid of the platform), number-select-card, stable-list

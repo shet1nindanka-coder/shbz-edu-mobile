@@ -11,6 +11,7 @@ import { HandoutNotice, useHandout } from '@/components/lessons';
 import { useListPage } from '@/components/list-portions';
 import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
+import { useSelectingPoll } from '@/components/selecting-poll';
 import { LESSON_LIST_STEP, nextLessonShow } from '@/domain/lesson-list';
 import { correctedNow } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
@@ -25,7 +26,6 @@ import { LessonDetail } from './lessons/lesson-detail';
 import { groupLessons, hasScheduleAdvanced, lessonListQuery, nextOnlyPast, pastPortion } from './lessons/lessons-list-logic';
 import { invalidateAroundLesson } from './shared/invalidate';
 import { PartFailure } from './shared/part-failure';
-import { useSelectingPoll } from './shared/use-selecting-poll';
 
 /** One question to the server, whatever portions it is asked with: `useListPage` keeps the last answer to it. */
 const LIST = 'lessons';

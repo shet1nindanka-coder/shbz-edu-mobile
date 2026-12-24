@@ -2,11 +2,8 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 
 import { qk, useApi } from '@/api';
 import type { StudentHomeworkDraft } from '@/api/types';
+import { useSelectingPoll } from '@/components/selecting-poll';
 import { useRefetchOnFocus } from '@/navigation';
-
-/** While the AI selects a set its number is on the way: the row asks again, for three and a half minutes at most. */
-const SELECTING_POLL_MS = 3000;
-const SELECTING_MAX_READS = 70;
 
 export type StudentDraftsQuery = UseQueryResult<StudentHomeworkDraft[]>;
 
@@ -16,9 +13,8 @@ export function useStudentDrafts(studentId: string): StudentDraftsQuery {
   const drafts = useQuery({
     queryKey: qk('teacherStudents', 'getStudentHomeworkDrafts', studentId),
     queryFn: () => api.teacherStudents.getStudentHomeworkDrafts(studentId),
-    refetchInterval: ({ state }) =>
-      state.data?.some((draft) => draft.selecting) && state.dataUpdateCount < SELECTING_MAX_READS ? SELECTING_POLL_MS : false,
   });
   useRefetchOnFocus([drafts]);
+  useSelectingPoll(drafts.data?.filter((draft) => draft.selecting).map((draft) => draft.id) ?? [], drafts.refetch);
   return drafts;
 }
