@@ -21,8 +21,10 @@ export type LessonTarget = { studentId: string };
 export type TargetChooserProps = {
   /** Header of the screen. */
   header: ReactNode;
-  /** What the search field says while it is empty: whom the choice is for («Кому ДЗ — имя или логин ученика»). */
+  /** What the search field says while it is empty: whom the choice is for («Кому ДЗ — имя или логин»). */
   searchPlaceholder: string;
+  /** The same for a screen reader, when the field has room only for a shorter wording. */
+  searchLabel?: string;
   screenTestID: string;
   /** Prefix of the test ids: `-search`, `-scope`, `-list`, `-student-{id}` … */
   testID: string;
@@ -35,7 +37,7 @@ export type TargetChooserProps = {
  * login; 30 at a time with «Показать ещё». A developer has no favorites and sees everyone. The search and the tabs stay
  * when a list does not come: the reason stands in the place of the list.
  */
-export function TargetChooser({ header, searchPlaceholder, screenTestID, testID, onPick }: TargetChooserProps) {
+export function TargetChooser({ header, searchPlaceholder, searchLabel = searchPlaceholder, screenTestID, testID, onPick }: TargetChooserProps) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
@@ -93,7 +95,7 @@ export function TargetChooser({ header, searchPlaceholder, screenTestID, testID,
         value={typed}
         onChangeText={setTyped}
         placeholder={searchPlaceholder}
-        accessibilityLabel={searchPlaceholder}
+        accessibilityLabel={searchLabel}
         autoCorrect={false}
         autoCapitalize="none"
         returnKeyType="search"

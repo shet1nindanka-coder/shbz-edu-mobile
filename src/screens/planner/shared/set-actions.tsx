@@ -23,10 +23,11 @@ export function SetActions({ ai, add }: SetActionsProps) {
   const { dict } = useI18n();
   if (!ai && !add) return null;
   // Two actions in one row of a phone sheet or of a narrow tablet's panel: at the full size the second one would drop
-  // to a line of its own.
-  const compact = window.width < COMPACT_MAX_WINDOW && ai !== undefined && add !== undefined;
+  // to a line of its own. The size is the window's and not the row's: «Добавить номер» must not grow while the AI selects and
+  // its button is away.
+  const compact = window.width < COMPACT_MAX_WINDOW;
   const size = compact ? 'sm' : 'md';
-  const style = compact ? styles.shared : undefined;
+  const style = compact && ai !== undefined && add !== undefined ? styles.shared : undefined;
   return (
     <View style={styles.row}>
       {ai ? (

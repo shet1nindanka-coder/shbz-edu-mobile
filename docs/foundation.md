@@ -64,8 +64,10 @@ homework have come, a draft is edited like an issued homework.
   fixtures use too, so a seeded row cannot disagree with its homework.
 - `ctx.notify.list` returns the newest 20 and every older unread row (at most `LIMITS.olderUnreadNotificationsReturned`).
 - `rules/homework-edit.ts` — `interpretSetEdit(ctx.q, { instruction, current, studentId, mainTopicId })` → `{ remove, add }`: the one
-  mocked model of «Изменить с ИИ» for a homework, a draft and a lesson. It understands codes, «добавь две» and the words of a
-  statement of the current set (stems of five letters); ★ `topicsMeantIn(text, topics)` finds the topic of «по логарифмам». The caller decides what may be done.
+  mocked model of «Изменить с ИИ» for a homework, a draft and a lesson. It understands codes («номер 121», «№ 121»), «замени 121 на
+  127», «добавь ещё две» and the words of a statement of the current set (stems of five letters); ★ `topicsMeantIn(text, topics)`
+  finds the topic of «по логарифмам», ★ `problemCountIn(text)` the size of a new set («4 задачи» is more important than the
+  minutes; a homework and a lesson). The caller decides what may be done.
 - `cascade.deleteHomeworkAssignment` clears the stamp of the draft it was issued from: a cancelled homework is a draft again
   (`updatedAt` stays — it is the moment the set was asked of the AI).
 - Control `availabilityOutcome: "oneSilent"` (one of the two sources does not answer). `rules/server-monitor.ts`: every check,
@@ -90,7 +92,8 @@ homework have come, a draft is edited like an issued homework.
   A list without a visible title gives `ListCard` / `Panel` an `accessibilityLabel`.
 - `Dialog` has no `kicker`.
 - `<HeadingSwitch pages active onSelect testID />` (`@/screens/shell`) — the page title that switches pages; `titleNode` of
-  `ShellAppBar` or ★ of `DetailAppBar`. `SectionTitleSwitch` is made of it; `<SectionTitleSwitch active="planner.lessons" | "planner.drafts" />` is
+  `ShellAppBar` or ★ of `DetailAppBar`. When its pages have different subtitles, or one has none, the header also gets `subtitleRoom` (the
+  longest of them): the line keeps that height on every page, so nothing moves under the finger (`student.info`). `SectionTitleSwitch` is made of it; `<SectionTitleSwitch active="planner.lessons" | "planner.drafts" />` is
   «Занятия · Черновики ДЗ» (`PlannerSegments` is gone).
 - `<ScheduleRowTime day? time duration />` (`@/components/schedule-row-time`) — the left column of every schedule row, the student's
   and the staff's; the day stands in it instead of a heading over the rows of a day.
@@ -791,6 +794,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `SearchField` — `<SearchField value onChangeText onSubmit submitLabel error />`, the number search: the frame of `TextField` with an arrow that starts it. The keyboard's search key submits an empty field too, so the owner can show its "enter a value" error; the arrow button appears only with text.
 - `Checkbox` — `<Checkbox checked onChange label />`. `CheckMark` is the non-interactive glyph.
 - `CheckRow` — `<CheckRow label description checked onChange left />`; on a sheet it has the card's colour by itself (`useOnSheet()`).
+  A checked row has the ink outline of a selected number card, never green; for a person pass `left={<Avatar name tone="neutral" />}`.
 - `Switch` — `<Switch value onValueChange label description trailing />`.
 - `Select` — `<Select options value onChange placeholder closeLabel label size="md|sm|xs" error />`; the menu is a sheet.
 - `DateTimeField` — `<DateTimeField value onChange onCommit placeholder labels={{ clear, today, done, close, date, time, ok?, cancel? }} locale="ru|en" variant="field|compact" today? />`. `today` (optional; default: the current Moscow day) is resolved when it is used — «Сегодня», a time picked with no date, the preselected day, iOS «Готово» — not at the screen's render: a function (`today={mskToday}`) is called then, a day-key string moves on with the Moscow calendar from the render that passed it (`currentToday`), so a screen left open past Moscow midnight never gets yesterday; screens need no clock tick for it. Value is `YYYY-MM-DDTHH:mm` or `''` — Moscow wall clock: the native pickers are given the real Moscow instant with `timeZoneName="Europe/Moscow"` and read back in Moscow time (`partsToPickerDate` / `pickerDateToParts`), never through the device zone (its DST gap would move the time). `ok` / `cancel` label the Android system dialogs' buttons in the app language (`useDateTimeLabels()` fills them); the dialogs' month names stay in the device language. `labels.notSet` («не выбрано», also from `useDateTimeLabels()`) is the spoken value of an empty field — the placeholder is never read as a value.

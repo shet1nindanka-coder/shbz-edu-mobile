@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
 import type { LessonBoardItem } from '@/api/types';
@@ -20,6 +21,8 @@ export type BoardItemCardProps = {
   now: number;
   /** The lesson is running. */
   live: boolean;
+  /** The number that has just been taken out with this very bin, while it can be put back. */
+  removed?: ReactNode;
   onRemove: () => void;
   onHistory: () => void;
   onOpenPhoto: (index: number) => void;
@@ -35,7 +38,7 @@ export type BoardItemCardProps = {
  * of the number is spelled out only when it is «не решено». The result buttons stay under the card,
  * always in the same place.
  */
-export function BoardItemCard({ item, busy, error, spentMinutes, now, live, onRemove, onHistory, onOpenPhoto, onReview }: BoardItemCardProps) {
+export function BoardItemCard({ item, busy, error, spentMinutes, now, live, removed, onRemove, onHistory, onOpenPhoto, onReview }: BoardItemCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -96,6 +99,8 @@ export function BoardItemCard({ item, busy, error, spentMinutes, now, live, onRe
           testID={`lesson-item-remove-${item.id}`}
         />
       </View>
+
+      {removed}
 
       {item.conditionLatex ? (
         <Card>

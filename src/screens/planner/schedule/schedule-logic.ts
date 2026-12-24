@@ -4,6 +4,7 @@
 // row says and offers (95-sync-lessons §2.8). Days and times are DEVICE-zone. No React — unit-tested in tests/planner-schedule.test.ts.
 import type { ScheduleLessonDto } from '@/api/types';
 import { lessonRowName } from '@/domain/auto-title';
+import { keepTogether } from '@/domain/keep-together';
 import { isOwnScheduleLesson, scheduleListParts } from '@/domain/open-lesson';
 import { buildMonthWeeks, dayKeyOf, nearestDayKey, withoutSelectedDay } from '@/domain/schedule-view';
 import { nextZonedMidnight, zonedDayKey, zonedParts, type DisplayZone } from '@/domain/time-zone';
@@ -252,10 +253,21 @@ export function staffSeats(lesson: Pick<ScheduleLessonDto, 'isOpen' | 'capacity'
     : format(texts.seats, { taken: lesson.taken, capacity: lesson.capacity });
 }
 
-/** The short seats on the right of an open lesson's row: «3/10», «3» when unlimited; null for any other lesson. */
-export function staffSeatsShort(lesson: Pick<ScheduleLessonDto, 'isOpen' | 'capacity' | 'taken'>, template: string): string | null {
-  if (!lesson.isOpen) return null;
-  return lesson.capacity === null ? String(lesson.taken) : format(template, { taken: lesson.taken, capacity: lesson.capacity });
+/**
+ * The seats of an open lesson in its row, once: the fraction «3/10» on the right — in a tight row, where the right side is
+ * part of the text, the words «Занято 3 из 10». Without a limit there is no fraction, and a lone «3» would not say what it
+ * counts: «Записано: 3» stands in the caption, as in the student's row; nobody yet is not written (98 §3.4).
+ */
+export function staffRowSeats(
+  lesson: Pick<ScheduleLessonDto, 'isOpen' | 'capacity' | 'taken'>,
+  tight: boolean,
+  texts: Pick<StaffMetaTexts, 'seats' | 'seatsUnlimited'> & { short: string },
+): { right: string | null; caption: string | null } {
+  if (lesson.capacity !== null && !tight) {
+    return { right: lesson.isOpen ? format(texts.short, { taken: lesson.taken, capacity: lesson.capacity }) : null, caption: null };
+  }
+  const words = lesson.capacity === null && lesson.taken === 0 ? null : staffSeats(lesson, texts);
+  return { right: null, caption: words === null ? null : keepTogether(words) };
 }
 
 /** What the row's sheet offers: lead (claim / join), open the board, its PDF after the lesson, give up. */

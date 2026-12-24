@@ -76,8 +76,8 @@ describe('lesson number picker: footnote', () => {
   it('the homework deadline is the day and short month in the viewer zone, joined with « · »', () => {
     // 25.12 20:59 UTC = 25.12 23:59 in Moscow, 26.12 03:59 in Novosibirsk (UTC+7).
     const until = '2026-12-25T20:59:00.000Z';
-    assert.equal(numberFootnote({ lessonMark: null, inHomeworkUntil: until }, ru, 'ru', SCHOOL_ZONE), 'уже в ДЗ до 25 дек.');
-    assert.equal(numberFootnote({ lessonMark: null, inHomeworkUntil: until }, ru, 'ru', fixedOffsetZone(420)), 'уже в ДЗ до 26 дек.');
+    assert.equal(numberFootnote({ lessonMark: null, inHomeworkUntil: until }, ru, 'ru', SCHOOL_ZONE), 'Уже в ДЗ до 25 дек.');
+    assert.equal(numberFootnote({ lessonMark: null, inHomeworkUntil: until }, ru, 'ru', fixedOffsetZone(420)), 'Уже в ДЗ до 26 дек.');
     assert.equal(
       numberFootnote({ lessonMark: 'past', inHomeworkUntil: until }, ru, 'ru', SCHOOL_ZONE),
       'Уже был на занятии · уже в ДЗ до 25 дек.',

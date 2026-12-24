@@ -115,7 +115,8 @@ function labelVariant(size: ButtonSize, strong: boolean): TextVariant {
  * Action button: 52 / 44 / 36 high, radius 12, 15 / 700 (13 at `sm`), one line. Roles: gradient — the main
  * action (one per screen); outline — an ordinary action; dark — an action with consequences; danger —
  * delete and sign out; a transition is a `TextButton`. Press feedback is the system scale (0.97 in 60 ms).
- * A disabled primary button turns neutral grey instead of fading.
+ * A disabled primary button turns neutral grey instead of fading, and so does a dark one: faded ink is still the heaviest
+ * block of a card, in the dark theme its brightest one.
  */
 export function Button({
   label,
@@ -140,6 +141,7 @@ export function Button({
   const spec = variantSpec(variant, theme);
   const inactive = disabled || loading;
   const isPrimary = variant === 'primary';
+  const neutral = inactive && (isPrimary || variant === 'dark');
   const height =
     size === 'sm'
       ? theme.sizes.buttonSm
@@ -149,7 +151,7 @@ export function Button({
           ? theme.sizes.buttonLg
           : theme.sizes.button;
   const paddingX = size === 'sm' ? theme.space.md : size === 'lg' || size === 'field' ? theme.space.xl : spec.paddingX;
-  const textColor = isPrimary && inactive ? theme.colors.segText : spec.text;
+  const textColor = neutral ? theme.colors.segText : spec.text;
   const iconSize = size === 'sm' ? theme.sizes.icon.sm : theme.sizes.icon.md;
 
   return (
@@ -167,11 +169,11 @@ export function Button({
         {
           minHeight: height,
           paddingHorizontal: paddingX,
-          backgroundColor: isPrimary ? (inactive ? theme.colors.segBg : 'transparent') : spec.bg,
+          backgroundColor: neutral ? theme.colors.segBg : spec.bg,
           borderColor: spec.border,
         },
         isPrimary && !inactive ? theme.shadows.accentGlow : null,
-        !isPrimary && inactive ? { opacity: spec.disabledOpacity } : null,
+        inactive && !neutral ? { opacity: spec.disabledOpacity } : null,
         fullWidth ? styles.fullWidth : null,
         wrapLabel ? styles.wrapping : null,
         style,

@@ -284,6 +284,24 @@ describe("homework-submitted: through the API", () => {
     assert.match(row()!.body ?? "", /автопроверка/);
   });
 
+  it("the bell is the first read of a check that was running before the app started: its result comes into the row", async () => {
+    const mock = createTestMock();
+    await mock.signIn("teacher@example.com");
+    const read = async () => {
+      const { notifications, unreadCount } = await mock.api.shell.listNotifications();
+      return { row: notifications.find((row) => row.id === homeworkNoticeId("hw_artem_running", "usr_anna"))!, unreadCount };
+    };
+    const before = await read();
+    assert.match(before.row.body ?? "", /2 фото ждут проверки$/);
+    mock.clock.advance(9000);
+    // Whatever is asked next ends the check, and the row is rewritten; still one unread row of the four.
+    await mock.api.shell.getMeta();
+    assert.match(mock.store.notifications.get(before.row.id)!.body ?? "", /автопроверка: верно — 1, неверно — 1$/);
+    const after = await read();
+    assert.match(after.row.body ?? "", /автопроверка: верно — 1, неверно — 1$/);
+    assert.deepEqual([after.row.readAt, after.unreadCount], [null, before.unreadCount]);
+  });
+
   it("cancelling the homework, deleting its topic and deleting the student take the row away", async () => {
     const rows = (mock: TestMock) => mock.store.notifications.filter((row) => row.type === HOMEWORK_SUBMITTED_TYPE).map((row) => String(row.params!.assignmentId));
     for (const act of [

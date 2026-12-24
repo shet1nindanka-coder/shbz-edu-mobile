@@ -25,6 +25,7 @@ import { LessonDetail } from './lessons/lesson-detail';
 import { groupLessons, hasScheduleAdvanced, lessonListQuery, nextOnlyPast, pastPortion } from './lessons/lessons-list-logic';
 import { invalidateAroundLesson } from './shared/invalidate';
 import { PartFailure } from './shared/part-failure';
+import { useSelectingPoll } from './shared/use-selecting-poll';
 
 /** One question to the server, whatever portions it is asked with: `useListPage` keeps the last answer to it. */
 const LIST = 'lessons';
@@ -79,6 +80,10 @@ export function PlannerLessonsScreen() {
   // must not take today's lessons — and the way to fold the section back — off the screen.
   const portion = useListPage(lessons, LIST);
   const data = portion.page;
+  useSelectingPoll(
+    (data?.lessons ?? []).filter((lesson) => lesson.pendingCount > 0).map((lesson) => lesson.id),
+    lessons.refetch,
+  );
   /** The answer of this very request; the rows of a portion on its way, or lost, are the previous answer's. */
   const answered = lessons.data !== undefined && !lessons.isPlaceholderData;
 

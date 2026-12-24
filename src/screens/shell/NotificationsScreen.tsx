@@ -61,9 +61,15 @@ export function NotificationsScreen() {
     if (arrived.length === 0) return;
     arrived.forEach((key) => known.current?.add(key));
     setFresh(new Set(arrived));
-    const timer = setTimeout(() => setFresh(new Set()), theme.motion.duration.freshMark);
+  }, [items]);
+  // A clock of its own: the list may change while a row is lit («Прочитать все», a photo taken back), which must not leave
+  // the row lit until the sheet is closed.
+  const { freshMark } = theme.motion.duration;
+  useEffect(() => {
+    if (fresh.size === 0) return;
+    const timer = setTimeout(() => setFresh(new Set()), freshMark);
     return () => clearTimeout(timer);
-  }, [items, theme.motion.duration.freshMark]);
+  }, [fresh, freshMark]);
 
   const markRead = useMutation({
     mutationFn: (notificationId?: string) => api.shell.markNotificationsRead(notificationId ? { notificationId } : {}),

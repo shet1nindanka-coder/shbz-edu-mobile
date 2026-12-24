@@ -1,13 +1,13 @@
 import { FlashList } from '@shopify/flash-list';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { View, useWindowDimensions } from 'react-native';
 
 import { qk, useApi } from '@/api';
 import { NumberSelectCard } from '@/components/number-select-card';
 import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { EmptyState, Select } from '@/ui';
+import { EmptyState, Select, useOnSheet, widthForText } from '@/ui';
 
 import {
   countSelectedInTopic,
@@ -20,6 +20,9 @@ import {
   type PickerTopic,
 } from './logic';
 import { TopicConditionsNotice } from './topic-conditions-notice';
+
+/** From here on half of a tablet's form has room for a topic, its numbers and the picked ones in one line. */
+const ROOMY_MIN_WINDOW = 1000;
 
 export type LessonNumberPickerProps = {
   topics: readonly PickerTopic[];
@@ -58,6 +61,8 @@ export type LessonNumberPickerProps = {
 export function LessonNumberPicker({ topics, selectedIds, onToggle, header, layout = 'list', disabled = false, remaining, testID }: LessonNumberPickerProps) {
   const styles = useStyles();
   const theme = useTheme();
+  const window = useWindowDimensions();
+  const onSheet = useOnSheet();
   const api = useApi();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.lessonCompose;
@@ -77,6 +82,9 @@ export function LessonNumberPicker({ topics, selectedIds, onToggle, header, layo
     // The numbers can be picked without the statements: one try, then «Повторить» above the grid.
     retry: false,
   });
+  // «Производная и исследование функций · 6 номеров · выбрано 2» needs about 460 points: a phone, a half of an upright iPad
+  // and a sheet have less, and would cut the count that has just changed. The footer of the screen says it too.
+  const roomy = theme.tablet && (layout === 'list' || (!onSheet && window.width >= widthForText(ROOMY_MIN_WINDOW, window.fontScale)));
   const { failed, fetched } = topicStatementsOf(statements, topic?.numbers.length ?? 0);
 
   const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
@@ -85,10 +93,9 @@ export function LessonNumberPicker({ topics, selectedIds, onToggle, header, layo
       topics.map((entry) => ({
         value: entry.id,
         label: topicOptionLabel(entry, countSelectedInTopic(entry, selected), t, locale),
-        // «Производная и исследование функций · 6 номеров · выбрано 2» does not fit the field of a phone.
-        shortLabel: theme.tablet ? undefined : entry.title,
+        shortLabel: roomy ? undefined : entry.title,
       })),
-    [topics, selected, t, locale, theme.tablet],
+    [topics, selected, t, locale, roomy],
   );
 
   const select = (

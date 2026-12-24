@@ -159,7 +159,7 @@ export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {
                           </Text>
                         ) : null}
                       </View>
-                      {action}
+                      {action ? <View style={styles.detailAction}>{action}</View> : null}
                     </View>
                   }
                   testID="homeworks-detail"
@@ -237,6 +237,9 @@ const useStyles = makeStyles((t) => ({
   listPanel: { gap: 0, paddingVertical: t.space.sm },
   // The fill of the selected row starts at its edge: off the title over it.
   underTitle: { height: t.space.xxs },
-  detailHead: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
+  // The title stands level with the first title of the list beside it, not in the middle of the higher buttons: they reach
+  // into the padding of the panel. The height is theirs from the start, so the content does not move when they come.
+  detailHead: { minHeight: t.sizes.minTouch - t.space.sm, flexDirection: 'row', alignItems: 'flex-start', gap: t.space.md },
+  detailAction: { marginTop: -t.space.sm },
   detailTitle: { flex: 1, minWidth: 0 },
 }));

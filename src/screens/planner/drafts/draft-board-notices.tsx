@@ -15,9 +15,8 @@ import type { DraftBoardController } from './use-draft-board';
 /** The answer to the last action; after an issue — with «Отменить» while the homework can be taken back. */
 export function DraftAnswer({ controller, testID }: { controller: DraftBoardController; testID: string }) {
   const { dict, m } = useI18n();
-  const { notice } = controller;
+  const { notice, undoAssignmentIds: undoIds } = controller;
   if (!notice) return null;
-  const undoIds = notice.undoAssignmentIds;
   return (
     <Notice
       tone={notice.tone}

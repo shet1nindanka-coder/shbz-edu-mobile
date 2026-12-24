@@ -22,7 +22,9 @@ import { deadlineCaption, type DeadlineCaption, type DeadlineCaptionCopy } from 
 import { FOLDED_LIST_STEP } from '@/domain/folded-list';
 import { daysUntil } from '@/domain/homework-plan';
 import { isCountedAsSolved } from '@/domain/homework-solved';
+import { keepTogether } from '@/domain/keep-together';
 import { toEpochMs } from '@/domain/moscow-time';
+import { planErrorCodeOf } from '@/domain/plan-error';
 import { formatDuration, type DurationTexts } from '@/domain/teacher-hours';
 import { DEVICE_ZONE, parseLocalDateTimeInput, type DisplayZone } from '@/domain/time-zone';
 import { format, type Locale } from '@/lib/i18n';
@@ -164,7 +166,9 @@ export function buildDraftInput(state: DraftFormState, form: Pick<HomeworkPlanNe
 export function draftTotalTime(dailyMinutes: number, deadlineAt: string, now: number, texts: { totalTime: string; duration: DurationTexts }, zone: DisplayZone = DEVICE_ZONE): string | null {
   const instant = deadlineReady(deadlineAt, new Date(now)) ? parseLocalDateTimeInput(deadlineAt, zone) : null;
   if (!instant) return null;
-  return format(texts.totalTime, { time: formatDuration(clampDailyMinutes(dailyMinutes) * daysUntil(instant, new Date(now)), texts.duration) });
+  // Only the figure is held in one piece with its «≈»: in English the rest of the sentence stands after it.
+  const time = keepTogether(formatDuration(clampDailyMinutes(dailyMinutes) * daysUntil(instant, new Date(now)), texts.duration));
+  return format(texts.totalTime, { time }).replace('≈ ', '≈\u00a0');
 }
 
 // ───────────────────────────── the number picker ─────────────────────────────
@@ -232,6 +236,21 @@ export function draftRoom(itemsCount: number): number {
 
 export function isIssued(participant: Pick<HomeworkPlanParticipant, 'issuedAssignmentId'>): boolean {
   return Boolean(participant.issuedAssignmentId);
+}
+
+/**
+ * The plan error the board speaks of. An issued participant is frozen: its old error is not shown any more. «Срок уже
+ * прошёл — поменяйте его» is said by the board's own notice while it is true, and is false as soon as a new deadline is
+ * saved: until the next pick such a set is simply not picked yet.
+ */
+export function shownPlanError(participant: Pick<HomeworkPlanParticipant, 'issuedAssignmentId' | 'planError'>, deadlineAt: string | null): string | null {
+  if (isIssued(participant) || participant.planError === null) return null;
+  return deadlineAt !== null && planErrorCodeOf(participant.planError) === 'homeworkParams' ? null : participant.planError;
+}
+
+/** Every homework of an issue still stands: none was cancelled since (on the student's card, on another device). */
+export function stillIssued(assignmentIds: readonly string[], participants: readonly Pick<HomeworkPlanParticipant, 'issuedAssignmentId'>[]): boolean {
+  return assignmentIds.every((id) => participants.some((participant) => participant.issuedAssignmentId === id));
 }
 
 /**

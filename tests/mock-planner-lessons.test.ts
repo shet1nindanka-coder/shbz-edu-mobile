@@ -171,6 +171,8 @@ describe("planner.listLessons", () => {
         soloStudentName: null,
         isOpen: true,
         hasTeacher: true,
+        // The primary first, then the co-leaders: whose lesson it is, in the panel of the picked one (98 §3.7).
+        leaders: [{ id: "usr_anna", name: "Анна Петрова" }, { id: "usr_igor", name: "Игорь Соколов" }],
         participantsCount: 3,
         readyCount: 3,
         failedCount: 0,
@@ -245,6 +247,7 @@ describe("planner.listLessons", () => {
     // Leaderless lessons (a deleted teacher, an untaken open lesson) are the developer's to see.
     assert.equal(all.find((lesson) => lesson.id === "les_orphan")?.hasTeacher, false);
     assert.equal(all.find((lesson) => lesson.id === "les_open_free")?.hasTeacher, false);
+    assert.deepEqual(all.find((lesson) => lesson.id === "les_open_free")?.leaders, []);
     // The developer's read finalises lessons of every teacher.
     assert.equal(dev.store.lessons.get("les_g_unfinalized")?.status, "FINISHED");
   });

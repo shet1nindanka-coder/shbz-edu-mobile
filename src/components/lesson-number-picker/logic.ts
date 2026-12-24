@@ -3,6 +3,7 @@
 // No React — unit-tested in tests/lesson-number-picker-logic.test.ts.
 import type { HomeworkNumberStatus, IsoDateTime, LessonNumberMark } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
+import { capitalized } from '@/domain/text';
 import { DEVICE_ZONE, type DisplayZone } from '@/domain/time-zone';
 import { topicConditionsFrom } from '@/domain/topic-conditions';
 import { format, plural } from '@/lib/i18n/format';
@@ -61,6 +62,7 @@ export function countSelectedInTopic(topic: PickerTopic, selectedIds: ReadonlySe
  * The line under a card's statement: «Уже был на занятии» (past) or «Есть в запланированном занятии»
  * (planned), and «уже в ДЗ до 5 нояб.» (the day and short month in the viewer's zone), joined with « · »;
  * null when there is nothing to say. Marks never disable a card; a blocked one says its reason instead of them.
+ * It is a line of its own under one card after another, so each begins with a capital: «Уже в ДЗ до 5 нояб.» (98 §3.6).
  */
 export function numberFootnote(
   number: Pick<PickerNumber, 'lessonMark' | 'inHomeworkUntil' | 'blockedReason'>,
@@ -72,7 +74,7 @@ export function numberFootnote(
   const mark = number.lessonMark === 'past' ? texts.alreadyInLesson : number.lessonMark === 'planned' ? texts.plannedInLesson : null;
   const until = number.inHomeworkUntil ? formatInZone(number.inHomeworkUntil, 'dayMonthShort', locale, zone) : null;
   const homework = until ? format(texts.inHomeworkUntil, { date: until }) : null;
-  return [mark, homework].filter((part): part is string => part !== null).join(' · ') || null;
+  return capitalized([mark, homework].filter((part): part is string => part !== null).join(' · ')) || null;
 }
 
 /** «Логарифмы · 12 номеров», and with picked numbers «Логарифмы · 12 номеров · выбрано 3». */

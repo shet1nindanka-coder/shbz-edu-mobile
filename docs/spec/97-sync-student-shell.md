@@ -166,7 +166,9 @@ The name of the downloaded PDF keeps `homeworkLabel`. Which marks count, the ove
 4. **Numbering**: the extra part goes on after the main one («6. № 118»): `index` = place in `visibleLessonItems`, not in its part.
 5. **The lock** of the extra part (`lesson-live.tsx`): only the text of its accessible name changes, by itself (`extraLocked`).
 6. **Waiting card** (`lesson-waiting.tsx`): the second line is `joinFacts([upcoming.nameNearTime, leaders])` «Математика · ведёт Анна Петрова»
-   **[DECISION — here]**: without the weekday an auto-title is one word. Topics, the countdown, the button: unchanged.
+   **[DECISION — here]**: without the weekday an auto-title is one word. Topics, the button: unchanged.
+   The countdown of the last hour counts to the START of the lesson (CORRECTION; it counted to the opening of the entry, 5 minutes earlier): under «Следующее
+   занятие — сегодня, 17:40» the figure is read as the time until 17:40, and «Обзор» and «Расписание» say the same one (98 O2).
    «Ждём ответа учителя» keeps the full `title` (it stands in a sentence without a time).
 
 Phone and tablet differ only as today («План занятия» on a tablet names the topics itself: there the card omits its topic line and keeps
@@ -227,6 +229,9 @@ when the list is not drawn, a card on top is.
 
 ### 2.7 A number and the note (`study/note-field.tsx`, `study/number-card.tsx`, `work/homework-number-card.tsx`) [CODE] `student-single-number-card.tsx`
 
+On its own page the number is not said again: the header names it (the site's `showNumberHeading={false}`). The card begins with the mark
+— «не решено», or a dot with its word — and, when nothing is marked, with the statement; «№ 118, …» stays the accessible name.
+
 The site dropped the words «Условие» and «Заметка» over the parts of the card. The app has no «Условие». For the note, both
 places, **[DECISION — here, after the site]** (that the teacher reads the note is a consequence, and the app says it nowhere today):
 
@@ -248,7 +253,7 @@ Already so: the title is «Теория», a card is a title. Nothing to change.
 |---|---|---|
 | Header | `<DetailAppBar titleNode={<HeadingSwitch …/>} subtitle={meta} backTitle="Профиль" />` | `<ShellAppBar titleNode={<HeadingSwitch …/>} subtitle={meta} />` |
 | Titles | `student.info.ege` «ЕГЭ» · `student.info.oge` «ОГЭ», `testID="exam-switch"` | the same |
-| `meta` | `egeMeta` «Профильный уровень» / `ogeMeta` (empty in ru → no line) | the same |
+| `meta` | `egeMeta` «Профильный уровень» / `ogeMeta` (empty in ru → no text; `subtitleRoom` keeps the height of the line, so the titles do not move under the finger) | the same |
 | ✗ | `Segmented` `exam-segments`, the local state | the same |
 
 - The open exam is in the address, `?exam=oge` (default ЕГЭ, no param): `navigation.replace({ screen: 'student.info', exam: 'oge' })`; «back»

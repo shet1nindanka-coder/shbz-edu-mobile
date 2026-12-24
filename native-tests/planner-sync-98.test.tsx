@@ -33,7 +33,9 @@ describe('«Новое ДЗ» by hand, and the draft it makes (97-sync-staff §2
     const app = await visit({ as: ANNA, url: '/teacher/homework-plans' });
     await tap(app, '#drafts-new');
     await app.settle();
-    expect(String(byTestId(app, 'draft-targets-search')?.props.placeholder)).toBe('Кому ДЗ — имя или логин ученика');
+    // The field has room for a shorter wording than the site's, which stays the spoken one.
+    expect(String(byTestId(app, 'draft-targets-search')?.props.placeholder)).toBe('Кому ДЗ — имя или логин');
+    expect(String(byTestId(app, 'draft-targets-search')?.props.accessibilityLabel)).toBe('Кому ДЗ — имя или логин ученика');
     await tap(app, '#draft-targets-student-usr_timur');
     await app.settle();
     // The student stands in the field, not under the title; back still leads to the list.

@@ -351,7 +351,7 @@ function Gallery({ mode, onModeChange }: { mode: ThemeMode; onModeChange: (mode:
               description="10 класс · группа А"
               checked={Boolean(rows.ilya)}
               onChange={(checked) => setRows((current) => ({ ...current, ilya: checked }))}
-              left={<Avatar name="Илья Петров" size={32} />}
+              left={<Avatar name="Илья Петров" tone="neutral" />}
             />
             <CheckRow
               label="Мария Константинопольская-Задунайская"

@@ -33,6 +33,7 @@ import type {
   LessonBoardParticipant,
   LessonItemResult,
   LessonKind,
+  LessonLeader,
   LessonListItem,
   LessonParticipant,
   LessonPlanParams,
@@ -49,7 +50,7 @@ import { planHomeworkEdit } from "@/domain/homework-edit";
 import { daysUntil, normalizeHomeworkParams } from "@/domain/homework-plan";
 import { homeworkPlanList } from "@/domain/homework-plan-list";
 import { isCountedAsSolved } from "@/domain/homework-solved";
-import { pickMainTopicId, topicsNamedInInstruction } from "@/domain/homework-topics";
+import { pickMainTopicId } from "@/domain/homework-topics";
 import {
   collectAvailableNumbers,
   isGapCandidate,
@@ -83,7 +84,7 @@ import { format } from "@/lib/i18n/format";
 
 import type { MockContext } from "../context";
 import type { ForcedError } from "../controls";
-import { interpretSetEdit, topicsMeantIn } from "../rules/homework-edit";
+import { interpretSetEdit, namesEditAction, problemCountIn, topicsMeantIn } from "../rules/homework-edit";
 import { lessonLiveSignature } from "../rules/lesson-signature";
 import { compositeId, type MockJob, type MockPlanScript, type MockUser } from "../store/schema";
 
@@ -345,6 +346,13 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     };
   };
 
+  /** Primary first, then co-leaders by join order, deduplicated (every role). */
+  const leadersOf = (lesson: Lesson): LessonLeader[] =>
+    q.leaderIds(lesson).flatMap((id) => {
+      const leader = q.user(id);
+      return leader ? [{ id: leader.id, name: leader.name }] : [];
+    });
+
   const toListItem = (viewer: MockUser, lesson: Lesson): LessonListItem => {
     const participants = q.participants(lesson.id);
     const counts = planSelectionCounts(participants);
@@ -358,6 +366,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       soloStudentName: !lesson.isOpen && participants.length === 1 ? studentName(participants[0]!.studentId) : null,
       isOpen: lesson.isOpen,
       hasTeacher: lesson.teacherId !== null,
+      leaders: leadersOf(lesson),
       participantsCount: participants.length,
       readyCount: counts.readyCount,
       failedCount: counts.failedCount,
@@ -667,9 +676,11 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       return { kind: "plan", plan: { ...plan, summary: MODEL_TEXTS[locale].append, mode: "append" }, candidates: candidates.length, shortlist };
     }
 
+    // «4 задачи» in the comment is more important than the duration, as in a homework; it is about the main part.
+    const asked = problemCountIn(params.teacherNote);
     const plan = composePlan(candidates, {
-      budgetMinutes: params.durationMinutes,
-      maxMain,
+      budgetMinutes: asked ? Number.POSITIVE_INFINITY : params.durationMinutes,
+      maxMain: Math.min(asked ?? maxMain, maxMain),
       maxExtra: Math.min(MOCK_EXTRA_ITEMS, Math.max(2, Math.ceil(maxMain / 2))),
       speed,
       texts: MODEL_TEXTS[locale].lesson,
@@ -679,23 +690,23 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
   };
 
   /**
-   * Topics of a lesson pick: explicit ones (old lessons), else the topics named in the comment
-   * (`topicsNamedInNote`, mocked without the cheap model), else every topic.
+   * Topics of a lesson pick: explicit ones (old lessons), else the topics named in the comment (`topicsMeantIn`: «логарифмы,
+   * 2 уровень» of the field's example), else every topic.
    */
   const lessonTopicIds = (params: { topicIds: string[]; teacherNote: string }): string[] => {
     const explicit = params.topicIds.filter((id) => q.topic(id) !== undefined);
     if (explicit.length > 0) return explicit;
-    return params.teacherNote ? topicsNamedInInstruction(params.teacherNote, q.topicsOrdered()).map((topic) => topic.id) : [];
+    return params.teacherNote ? topicsMeantIn(params.teacherNote, q.topicsOrdered()).map((topic) => topic.id) : [];
   };
 
   /**
-   * «Изменить по просьбе» of a lesson, mocked: the numbers the request takes out — by code or by the words of their
-   * statement (`interpretSetEdit`) — go when they are untouched (no submission, no result); named numbers outside the
-   * set and «добавь две …» come in; every removed number without a named substitute is replaced by the next
-   * candidate. Nothing to change → `editNoChanges`.
+   * «Изменить по просьбе» of a lesson, mocked: what the request takes out and what it brings in is said by
+   * `interpretSetEdit` — a code after «убери» never comes in, one after «добавь» never goes. Numbers go when they are
+   * untouched (no submission, no result); every removed number without a named substitute is replaced by the next candidate.
+   * A request with codes and no verb («010205 слишком длинный»): the one of the set is replaced, one outside it comes in.
+   * Nothing to change → `editNoChanges`.
    */
   const generateEdit = (participant: LessonParticipant, instruction: string, candidates: AvailableNumber[], speed: number | null, locale: Locale): GenerationOutcome => {
-    const labels = new Set(namedNumberLabels(instruction));
     const items = q.items(participant.id);
     const inSet = new Set(items.map((item) => item.homeworkNumberId));
     const wish = interpretSetEdit(q, {
@@ -704,12 +715,13 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       studentId: participant.studentId,
       mainTopicId: pickMainTopicId([...inSet].flatMap((id) => q.number(id)?.topicId ?? [])),
     });
+    const mentioned = namesEditAction(instruction) ? [] : namedNumberLabels(instruction).flatMap((label) => q.findNumberByLabel(label)?.id ?? []);
+    const goes = new Set([...wish.remove, ...mentioned]);
     const removeItemIds = items
-      .filter((item) => wish.remove.includes(item.homeworkNumberId) || labels.has(q.number(item.homeworkNumberId)?.number ?? ""))
+      .filter((item) => goes.has(item.homeworkNumberId))
       .filter((item) => item.result === null && store.submissions.by("itemId", item.id).length === 0)
       .map((item) => item.id);
-    const namedIds = new Set([...[...labels].flatMap((label) => q.findNumberByLabel(label)?.id ?? []), ...wish.add]);
-    const named: PlannedItem[] = [...namedIds]
+    const named: PlannedItem[] = [...new Set([...wish.add, ...mentioned])]
       .filter((id) => !inSet.has(id))
       .map((id) => ({ homeworkNumberId: id, reason: "NEW", minutes: minutesFor(q.number(id)?.estimatedMinutes ?? null, speed), comment: null }));
     const fill = composePlan(
@@ -803,10 +815,13 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     const shortlistSize = ctx.settings().homeworkPlanShortlistSize;
     const { candidates, shortlist } = stageCandidates(available, shortlistSize, shortlistSize);
 
+    const asked = problemCountIn(params.teacherNote);
+    const maxItems = ctx.settings().homeworkPlanMaxItems;
     const draft = composePlan(candidates, {
-      // The volume is the daily minutes times the days until the next lesson (clamped to 1..60).
-      budgetMinutes: params.dailyMinutes * daysUntil(params.deadlineAt, ctx.nowDate()),
-      maxMain: ctx.settings().homeworkPlanMaxItems,
+      // The volume is the daily minutes times the days until the next lesson (clamped to 1..60); «4 задачи» in the wish is
+      // more important (`createForm.dailyMinutesHint`).
+      budgetMinutes: asked ? Number.POSITIVE_INFINITY : params.dailyMinutes * daysUntil(params.deadlineAt, ctx.nowDate()),
+      maxMain: Math.min(asked ?? maxItems, maxItems),
       maxExtra: 0,
       speed: normalizeSpeed(participant.speed ?? q.profile(participant.studentId)?.speed),
       texts: MODEL_TEXTS[locale].homework,
@@ -1371,12 +1386,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const lesson = ctx.guard.lesson(user, lessonId, "LESSON");
       const settings = ctx.settings();
       const teachers = store.users.by("role", "TEACHER").sort(byName);
-      // Primary first, then co-leaders by join order, deduplicated (every role).
       const primary = q.user(lesson.teacherId);
-      const leaders = q.leaderIds(lesson).flatMap((id) => {
-        const leader = q.user(id);
-        return leader ? [{ id: leader.id, name: leader.name }] : [];
-      });
       return {
         serverNow: ctx.nowIso(),
         id: lesson.id,
@@ -1397,7 +1407,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
               .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
               .map((request) => ({ id: request.id, studentId: request.studentId, studentName: studentName(request.studentId), createdAt: request.createdAt }))
           : [],
-        leaders,
+        leaders: leadersOf(lesson),
         manage: {
           canDelete: user.role === "DEVELOPER" || lesson.teacherId === user.id,
           // A co-leader may step down from an open, timed lesson that has not started by schedule.

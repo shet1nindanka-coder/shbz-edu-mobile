@@ -17,6 +17,12 @@ export type ScreenHeaderProps = {
   /** One muted line under the title (13): «11А · осталось 52 минуты». */
   subtitle?: string;
   /**
+   * For a title that switches pages (`HeadingSwitch`): the longest of their subtitles; for a subtitle that comes with the
+   * data: a blank line («\u00a0») until then. The line keeps the height of this text whatever `subtitle` is, or none, so neither
+   * the title under the finger nor the content moves. Never shorter than `subtitle`: that one is drawn over it.
+   */
+  subtitleRoom?: string;
+  /**
    * The link above the title: «‹ Домашние задания» — where "back" leads. `accessibilityLabel` is what a
    * screen reader says («Вернуться назад»).
    */
@@ -60,6 +66,7 @@ export function ScreenHeader({
   title,
   titleNode,
   subtitle,
+  subtitleRoom,
   back,
   actions,
   aside,
@@ -78,7 +85,13 @@ export function ScreenHeader({
   const top = (safeTop ? insets.top : 0) + (theme.tablet ? theme.space.xl : theme.space.md);
   const below = titleOwnRow && !theme.tablet && Boolean(actions);
   // A section root on a phone has nothing above or under its title: the title stands level with the round buttons.
-  const alone = !theme.tablet && !back && !subtitle && !below;
+  const alone = !theme.tablet && !back && !subtitle && !subtitleRoom && !below;
+  // Three lines, as the title: on a 360-point phone the topic of a lesson takes the third.
+  const subtitleText = subtitle ? (
+    <Text variant="small" color="textMuted" numberOfLines={3}>
+      {subtitle}
+    </Text>
+  ) : null;
   const titles = (
     <View style={[styles.titles, alone ? styles.titlesAlone : null]}>
       {back ? (
@@ -110,12 +123,18 @@ export function ScreenHeader({
           // stay where they stood.
           <View style={styles.noTitle} />
         ) : null)}
-      {subtitle ? (
-        // Three lines too: on a 360-point phone the topic of a lesson takes the third.
-        <Text variant="small" color="textMuted" numberOfLines={3}>
-          {subtitle}
-        </Text>
-      ) : null}
+      {subtitleRoom && subtitleRoom !== subtitle ? (
+        <View>
+          <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.room}>
+            <Text variant="small" numberOfLines={3}>
+              {subtitleRoom}
+            </Text>
+          </View>
+          {subtitleText ? <View style={styles.inRoom}>{subtitleText}</View> : null}
+        </View>
+      ) : (
+        subtitleText
+      )}
     </View>
   );
   return (
@@ -144,6 +163,8 @@ const useStyles = makeStyles((t) => ({
   row: { minHeight: t.sizes.appBar, flexDirection: 'row', alignItems: 'flex-end', gap: t.tablet ? t.space.lg : t.space.md },
   titles: { flex: 1, minWidth: 0, gap: t.tablet ? t.space.xxs : t.space.xxxs },
   titlesAlone: { minHeight: t.sizes.minTouch, justifyContent: 'center' },
+  room: { opacity: 0 },
+  inRoom: { position: 'absolute', top: 0, left: 0, right: 0 },
   noTitle: { height: t.typography.pageTitle.lineHeight },
   back: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: t.space.xxs, maxWidth: '100%' },
   backLabel: { flexShrink: 1 },

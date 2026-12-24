@@ -108,7 +108,8 @@ domain port is updated, plus the "waiting for check" guard.
    fills `pendingJoinRequest` under the same two conditions, else `null`.
 5. Waiting text: `format(dict.student.lesson.upcoming, { title, date, minutes: 5 })` — «Ближайшее занятие
    «{title}» — {date}. Классная работа появится здесь за {minutes} мин до начала.» (`minutes =
-   LESSON_OPEN_BEFORE_MS / 60_000`). The countdown of `lesson-waiting.tsx` counts to `lessonOpensAt`.
+   LESSON_OPEN_BEFORE_MS / 60_000`). The countdown of `lesson-waiting.tsx` counts to the START of the
+   lesson (CORRECTION, 97-sync-student-shell §2.5 item 6; it counted to `lessonOpensAt`).
 6. Empty set: while `active.items.length === 0`, refetch `getLiveLesson` every **15 s** (site
    `setInterval(router.refresh, 15_000)`, kept because SSE drops on phones); stop when items appear.
    Same 15 s refetch while `pendingJoinRequest !== null` [DECISION — the site relies on the

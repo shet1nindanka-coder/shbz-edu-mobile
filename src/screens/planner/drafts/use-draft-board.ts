@@ -22,6 +22,7 @@ import {
   markDraftParticipantPending,
   replaceDraftItems,
   setNumberIds,
+  stillIssued,
   toDraftItems,
   withDraftNumbers,
   type IssueOutcome,
@@ -30,8 +31,8 @@ import {
 export type DraftNotice = {
   tone: 'success' | 'error';
   text: string;
-  /** «Отменить» beside «ДЗ выдано»: the homework this press has issued; gone after `UNDO_ISSUE_MS`, the text stays. */
-  undoAssignmentIds?: string[];
+  /** «ДЗ выдано: 2 ученикам» — the homework it counts: what «Отменить» cancels, and without which the sentence is false. */
+  issuedAssignmentIds?: string[];
 };
 
 /** What one participant is busy with (its controls are disabled meanwhile). */
@@ -91,6 +92,11 @@ export function useDraftBoard(planId: string) {
   const patchedAt = useRef(0);
 
   const [notice, setNotice] = useState<DraftNotice | null>(null);
+  // «Отменить» beside «ДЗ выдано». A state of its own: the notice stays the same object for as long as it is shown, and the
+  // board scrolls to its answer only when there is a new one.
+  const [undoIssueOpen, setUndoIssueOpen] = useState(false);
+  /** The homework of the notice as soon as a read of the board has shown it issued: the notice is there before that read. */
+  const [seenIssued, setSeenIssued] = useState<readonly string[] | null>(null);
   const [issueFailures, setIssueFailures] = useState<IssueOutcome['failures']>([]);
   const [busy, setBusy] = useState<Record<string, DraftParticipantBusy>>({});
   const [draftBusy, setDraftBusy] = useState<DraftBusy | null>(null);
@@ -105,14 +111,24 @@ export function useDraftBoard(planId: string) {
 
   // «ДЗ выдано» stays, only «Отменить» leaves.
   useEffect(() => {
-    if (!notice?.undoAssignmentIds) return;
-    const timer = setTimeout(() => setNotice((current) => (current === notice ? { tone: current.tone, text: current.text } : current)), UNDO_ISSUE_MS);
+    if (!notice?.issuedAssignmentIds) return;
+    const timer = setTimeout(() => setUndoIssueOpen(false), UNDO_ISSUE_MS);
     return () => clearTimeout(timer);
   }, [notice]);
+
+  // The board stays mounted under the student's card, where the homework can be cancelled: once one of those the notice
+  // counts is no longer issued, «ДЗ выдано: 1 ученику» is not true any more.
+  const announced = notice?.issuedAssignmentIds;
+  if (announced && data) {
+    const standing = stillIssued(announced, data.participants);
+    if (standing && seenIssued !== announced) setSeenIssued(announced);
+    if (!standing && seenIssued === announced) setNotice(null);
+  }
 
   /** The start of any action: what was said before is not about what is on the screen any more. */
   const begin = useCallback(() => {
     setNotice(null);
+    setUndoIssueOpen(false);
     setIssueFailures([]);
     setUndo(null);
   }, []);
@@ -287,8 +303,9 @@ export function useDraftBoard(planId: string) {
         setNotice({
           tone: 'success',
           text: format(t.issuedTo, { n: plural(locale, outcome.issuedCount, t.issuedToForms) }),
-          undoAssignmentIds: outcome.assignmentIds,
+          issuedAssignmentIds: outcome.assignmentIds,
         });
+        setUndoIssueOpen(true);
       } else if (outcome.notice === 'alreadyIssued') {
         setNotice({ tone: 'success', text: t.alreadyIssued });
       }
@@ -390,6 +407,8 @@ export function useDraftBoard(planId: string) {
     issuableCount: participants ? countIssuable(participants) : 0,
     notice,
     dismissNotice: () => setNotice(null),
+    /** The homework «Отменить» beside the notice takes back; null — nothing to take back, or its 20 seconds are over. */
+    undoAssignmentIds: undoIssueOpen ? (announced ?? null) : null,
     issueFailures,
     dismissIssueFailures: () => setIssueFailures([]),
     busy,

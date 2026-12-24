@@ -1,8 +1,8 @@
-import { NumberStatusMark } from '@/components/numbers';
 import { View } from 'react-native';
 
 import type { StudentNumberDetailResponse } from '@/api/types';
 import { MathContent } from '@/components/math';
+import { NumberStatusMark, statusLabel } from '@/components/numbers';
 import { homeworkStatusLabel } from '@/domain/statuses';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
@@ -20,39 +20,44 @@ export type NumberCardProps = {
 };
 
 /**
- * The card of one problem (site: `StudentSingleNumberCard`, 02 S3): the number with the mark of the
- * student's own traffic-light status (read-only — it is set by the AI check or the teacher; a label only
- * for «не решено»), the statement, and the personal note. No status picker, no answer, no deadline.
+ * The card of one problem (site: `StudentSingleNumberCard`, 02 S3): the student's own traffic-light status
+ * (read-only — it is set by the AI check or the teacher), the statement, and the personal note. The number is the title
+ * of the page and is not said again (98 §3.1; the site's `showNumberHeading={false}`), so a mark has its word beside it
+ * and an unmarked problem begins with its statement. No status picker, no answer, no deadline.
  * A number with no statement points to its topic's tasks PDF instead, when the topic has one (93 §2.6).
  */
 export function NumberCard({ detail, onNoteFocus, onOpenTasks }: NumberCardProps) {
   const styles = useStyles();
-  const { dict } = useI18n();
+  const { dict, m } = useI18n();
   const t = dict.student.numberCard;
   const { number } = detail;
+  const { status } = number;
+  const name = `${format(dict.topics.widgets.numberLabel, { number: number.number })}, ${homeworkStatusLabel(status, dict)}`;
   const hasCondition = Boolean(number.conditionLatex && number.conditionLatex.trim());
 
+  const hint = (
+    <Hint>
+      <Text variant="hint">{t.statusHint}</Text>
+    </Hint>
+  );
+
   return (
-    <Card testID="number-card">
+    <Card accessibilityLabel={status === null ? name : undefined} testID="number-card">
       <View style={styles.body}>
-        <View style={styles.statusBlock}>
-          <View style={styles.titleRow}>
-            <Text
-              variant="sectionTitle"
-              tabular
-              accessibilityRole="header"
-              accessibilityLabel={`${format(dict.topics.widgets.numberLabel, { number: number.number })}, ${homeworkStatusLabel(number.status, dict)}`}
-              style={styles.title}
-              testID="number-card-title"
-            >
-              {number.number}
-            </Text>
-            <NumberStatusMark status={number.status} />
+        {status === null ? null : (
+          <View style={styles.statusBlock}>
+            <View accessible accessibilityLabel={name} style={styles.status} testID="number-card-status">
+              <NumberStatusMark status={status} />
+              {/* The mark of «не решено» is its word already; a dot alone says nothing without a number beside it. */}
+              {status === 'RED' ? null : (
+                <Text variant="small" color="label">
+                  {statusLabel(status, m.common.statuses)}
+                </Text>
+              )}
+            </View>
+            {hint}
           </View>
-          <Hint>
-            <Text variant="hint">{t.statusHint}</Text>
-          </Hint>
-        </View>
+        )}
 
         {hasCondition && number.conditionLatex ? (
           <MathContent value={number.conditionLatex} testID="number-condition" />
@@ -67,6 +72,7 @@ export function NumberCard({ detail, onNoteFocus, onOpenTasks }: NumberCardProps
             testID="number-condition-pdf"
           />
         ) : null}
+        {status === null ? hint : null}
 
         {detail.notesEnabled ? (
           <NoteField
@@ -86,6 +92,5 @@ export function NumberCard({ detail, onNoteFocus, onOpenTasks }: NumberCardProps
 const useStyles = makeStyles((t) => ({
   body: { gap: t.space.md },
   statusBlock: { gap: t.space.xs },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
-  title: { flex: 1, minWidth: 0 },
+  status: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
 }));

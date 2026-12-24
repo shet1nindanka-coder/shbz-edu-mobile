@@ -24,9 +24,9 @@ import {
   staffLessonMeta,
   staffListParts,
   staffRowName,
+  staffRowSeats,
   staffRowState,
   staffSeats,
-  staffSeatsShort,
   upcomingLessons,
 } from "@/screens/planner/schedule/schedule-logic";
 
@@ -229,13 +229,21 @@ test("staffLessonMeta: students first, then the leaders (the viewer's own lesson
   assert.equal(staffLessonMeta(lesson({ id: "a", studentNames: ["Софья"] }), "TEACHER", card).caption, "Ведёт Игорь");
 });
 
-test("staffSeats / staffSeatsShort: only an open lesson has seats", () => {
+test("staffSeats / staffRowSeats: only an open lesson has seats; without a limit they are words, never a lone figure", () => {
   assert.equal(staffSeats(lesson({ id: "a" }), card), "Занято 3 из 10");
   assert.equal(staffSeats(lesson({ id: "a", capacity: null }), card), "Записано: 3");
   assert.equal(staffSeats(lesson({ id: "a", isOpen: false }), card), null);
-  assert.equal(staffSeatsShort(lesson({ id: "a" }), "{taken}/{capacity}"), "3/10");
-  assert.equal(staffSeatsShort(lesson({ id: "a", capacity: null }), "{taken}/{capacity}"), "3");
-  assert.equal(staffSeatsShort(lesson({ id: "a", isOpen: false }), "{taken}/{capacity}"), null);
+  const texts = { ...card, short: "{taken}/{capacity}" };
+  const seats = (patch: Partial<ScheduleLessonDto>, tight = false) => staffRowSeats(lesson({ id: "a", ...patch }), tight, texts);
+  assert.deepEqual(seats({}), { right: "3/10", caption: null });
+  assert.deepEqual(seats({}, true), { right: null, caption: "Занято\u00a03\u00a0из\u00a010" });
+  for (const tight of [false, true]) {
+    assert.deepEqual(seats({ capacity: null }, tight), { right: null, caption: "Записано:\u00a03" });
+    // Nobody yet: a lone zero is not written.
+    assert.deepEqual(seats({ capacity: null, taken: 0 }, tight), { right: null, caption: null });
+    assert.deepEqual(seats({ isOpen: false }, tight), { right: null, caption: null });
+    assert.deepEqual(seats({ isOpen: false, capacity: null }, tight), { right: null, caption: null });
+  }
 });
 
 test("staffActions: a teacher takes, joins or gives up; leaders and the developer open the board", () => {

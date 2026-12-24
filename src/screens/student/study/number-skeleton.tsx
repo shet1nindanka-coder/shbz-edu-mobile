@@ -4,7 +4,7 @@ import { useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { Card, Skeleton, markNoEnter } from '@/ui';
 
-/** Placeholder of the number card: title row, statement block, note field. */
+/** Placeholder of the number card: the mark, the statement, the note field. */
 export function NumberSkeleton() {
   const styles = useStyles();
   const { m } = useI18n();
@@ -17,15 +17,9 @@ export function NumberSkeleton() {
         accessibilityState={{ busy: true }}
         style={styles.body}
       >
-        <View style={styles.row}>
-          <Skeleton width={120} height={26} />
-          <Skeleton width={96} height={24} radius="md" index={1} />
-        </View>
-        <Skeleton width="78%" height={12} index={1} />
-        <Skeleton width={84} height={12} index={2} />
-        <Skeleton height={132} radius="lg" index={2} />
-        <Skeleton width={84} height={12} index={2} />
-        <Skeleton height={58} radius="md" index={2} />
+        <Skeleton width={84} height={28} radius="md" />
+        <Skeleton height={96} radius="lg" index={1} />
+        <Skeleton height={68} radius="lg" index={2} />
       </View>
     </Card>
   );
@@ -35,5 +29,4 @@ markNoEnter(NumberSkeleton);
 
 const useStyles = makeStyles((t) => ({
   body: { gap: t.space.md },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
 }));

@@ -957,6 +957,15 @@ describe("planner.regenerateParticipant: personal params, append and edit", () =
     assert.ok(again.items.every((item) => item.topicTitle === "Логарифмические уравнения"));
   });
 
+  it("listens to the comment as the field's example puts it: «логарифмы, 2 уровень», and as many problems as it names", async () => {
+    const mock = await signedIn(ANNA);
+    const participantId = pid("les_unscheduled", "kirill");
+    await mock.api.planner.regenerateParticipant("les_unscheduled", participantId, { teacherNote: "логарифмы, 2 уровень, 3 задачи" });
+    mock.clock.advance(10_000);
+    const { items } = (await mock.api.planner.getLessonBoard("les_unscheduled")).participants.find((participant) => participant.id === participantId)!;
+    assert.deepEqual([items.filter((item) => !item.isExtra).length, new Set(items.map((item) => item.topicTitle))], [3, new Set(["Логарифмические уравнения"])]);
+  });
+
   it("answers a repeat within 3 minutes of a pending pick with the same request, queueing nothing", async () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;
@@ -1038,6 +1047,31 @@ describe("planner.regenerateParticipant: personal params, append and edit", () =
     assert.equal(planErrorText("plan-error:editNoChanges", ru.planner.planErrors), ru.planner.planErrors.editNoChanges);
   });
 
+  it("an edit follows the verb: «убери» never brings a number in, «добавь» never takes one out", async () => {
+    const set = ["401", "402", "403", "404"];
+    const edited = async (teacherNote: string, lessonId = "les_dasha_soon", student = "dasha") => {
+      const mock = await signedIn(ANNA);
+      const participantId = pid(lessonId, student);
+      await mock.api.planner.regenerateParticipant(lessonId, participantId, { edit: true, teacherNote });
+      mock.clock.advance(10_000);
+      const row = (await mock.api.planner.getLessonBoard(lessonId)).participants.find((participant) => participant.id === participantId)!;
+      return { numbers: row.items.map((item) => item.number), error: row.planError };
+    };
+    // Not in the set — a wrong code, or a number that is out already: there is nothing to do.
+    assert.deepEqual(await edited("убери 010206"), { numbers: set, error: "plan-error:editNoChanges" });
+    assert.deepEqual(await edited("remove 010206"), { numbers: set, error: "plan-error:editNoChanges" });
+    assert.deepEqual(await edited("добавь 402"), { numbers: set, error: "plan-error:editNoChanges" });
+    assert.deepEqual(await edited("добавь 010206"), { numbers: [...set, "010206"], error: null });
+    assert.deepEqual(await edited("замени 402 на 010206"), { numbers: ["401", "403", "404", "010206"], error: null });
+    // A number the request leaves alone stays.
+    const kept = await edited("убери 401, а 403 оставь");
+    assert.deepEqual([kept.numbers.includes("401"), kept.numbers.includes("403"), kept.error], [false, true, null]);
+    // A code without a verb: the one of the set is replaced, one outside it comes in.
+    assert.deepEqual(await edited("010206, пожалуйста"), { numbers: [...set, "010206"], error: null });
+    const mentioned = await edited("010205 слишком длинный", "les_live", "kirill");
+    assert.deepEqual([mentioned.numbers.length, mentioned.numbers.includes("010205"), mentioned.error], [7, false, null]);
+  });
+
   it("an edit keeps a named number the student has already handed in", async () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;
@@ -1087,6 +1121,30 @@ describe("«Изменить с ИИ» of a homework draft (98 R21, 97-sync-staf
     mock.store.numbers.update(num("010211"), { conditionLatex: "Решите уравнение с параметром $b$." });
     const ilya = await edit(mock, "убери задачу с параметром");
     assert.deepEqual(numbersOf(ilya), ["010206", "010208", "010214"]);
+  });
+
+  it("«добавь ещё две» and «замени … на …» change the set in the topic of the draft, as in an issued homework and a lesson", async () => {
+    const added = async (mock: TestMock, request: string) => numbersOf(await edit(mock, request)).filter((number) => !["010206", "010208", "010213", "010214"].includes(number));
+    const two = await added(await signedIn(ANNA), "добавь ещё две");
+    assert.deepEqual([two.length, two.every((number) => number.startsWith("0102"))], [2, true]);
+    // The word «задачи» is not the topic «Текстовые задачи».
+    assert.deepEqual(await added(await signedIn(ANNA), "добавь две задачи"), two);
+    const swapped = await edit(await signedIn(ANNA), "Замени номер 010206 на 010211");
+    assert.deepEqual([numbersOf(swapped), swapped.planError], [["010208", "010211", "010213", "010214"], null]);
+
+    const mock = await signedIn(ANNA);
+    const topicsOf = () => mock.ctx.q.homeworkNumbers("hw_ilya_later").map((number) => number.topicId);
+    const before = topicsOf();
+    await mock.api.teacherStudents.requestHomeworkAiEdit("hw_ilya_later", "добавь две задачи");
+    mock.clock.advance(60_000);
+    await mock.api.teacherStudents.getStudentHomeworks("usr_ilya");
+    assert.deepEqual([topicsOf().length, new Set(topicsOf())], [before.length + 2, new Set(before)]);
+
+    const lesson = pid("les_live", "kirill");
+    await mock.api.planner.regenerateParticipant("les_live", lesson, { edit: true, teacherNote: "замени 010205 на 010211" });
+    mock.clock.advance(10_000);
+    await mock.api.planner.getLessonStatus("les_live");
+    assert.deepEqual([labelsOf(mock, lesson).includes("010205"), labelsOf(mock, lesson).includes("010211"), labelsOf(mock, lesson).length], [false, true, 7]);
   });
 
   it("never adds a counted number; nothing to change → editNoChanges and the set stays; «Повторить» asks for the same", async () => {

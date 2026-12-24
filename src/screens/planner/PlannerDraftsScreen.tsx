@@ -21,6 +21,7 @@ import { DraftRow } from './drafts/draft-row';
 import { DraftSummary } from './drafts/draft-summary';
 import { issuedPortion } from './drafts/drafts-logic';
 import { PartFailure } from './shared/part-failure';
+import { useSelectingPoll } from './shared/use-selecting-poll';
 
 /** One question to the server, whatever portions it is asked with: `useListPage` keeps the last answer to it. */
 const LIST = 'drafts';
@@ -64,6 +65,10 @@ export function PlannerDraftsScreen() {
   useRefetchOnFocus([query]);
   const portion = useListPage(query, LIST);
   const data = portion.page;
+  useSelectingPoll(
+    [...(data?.drafts ?? []), ...(data?.issued ?? [])].filter((plan) => plan.pendingCount > 0).map((plan) => plan.id),
+    query.refetch,
+  );
   const nothingPrepared = data !== undefined && data.draftsTotal === 0 && data.issuedTotal > 0;
   if (data && nothingPrepared !== onlyIssued) setOnlyIssued(nothingPrepared);
 

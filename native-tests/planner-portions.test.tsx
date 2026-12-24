@@ -124,6 +124,7 @@ describe('a lesson that runs over midnight', () => {
             soloStudentName: null,
             isOpen: false,
             hasTeacher: true,
+            leaders: [],
             participantsCount: 1,
             readyCount: 1,
             failedCount: 0,

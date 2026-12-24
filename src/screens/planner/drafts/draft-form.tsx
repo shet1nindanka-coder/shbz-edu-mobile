@@ -8,7 +8,6 @@ import { LIMITS, META_LIMITS } from '@/api/types/limits';
 import { useDateTimeLabels } from '@/components/date-time';
 import { LessonNumberPicker, countSelectedTopics } from '@/components/lesson-number-picker';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
-import { keepTogether } from '@/domain/keep-together';
 import { zonedDayKey } from '@/domain/time-zone';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useStillHere } from '@/navigation';
@@ -128,6 +127,7 @@ export function DraftForm({ form, header, top, onChangeStudent }: DraftFormProps
       {members.map((member) => (
         <CheckRow
           key={member.id}
+          left={<Avatar name={member.name} tone="neutral" />}
           label={member.name}
           description={member.login ?? undefined}
           checked={studentIds.includes(member.id)}
@@ -164,7 +164,7 @@ export function DraftForm({ form, header, top, onChangeStudent }: DraftFormProps
             {/* What it comes to until the deadline: a value, so it stays with the hints off. */}
             {totalTime ? (
               <Text variant="small" color="textMuted" tabular style={styles.total} testID="draft-new-total">
-                {totalTime.replace(/≈ .*$/, keepTogether)}
+                {totalTime}
               </Text>
             ) : null}
           </View>

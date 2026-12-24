@@ -16,6 +16,8 @@ export type ShellAppBarProps = {
   title?: string;
   /** One muted line under the title. */
   subtitle?: string;
+  /** The longest subtitle of the pages `titleNode` switches between: its height is kept on each of them. */
+  subtitleRoom?: string;
   /**
    * Replaces the title text: the page switch of a section (`SectionTitleSwitch`). On a phone it takes a
    * row of its own under the round buttons.
@@ -36,7 +38,7 @@ export type ShellAppBarProps = {
  *
  * Usage: `<Screen header={<ShellAppBar title={m.shell.tabs.homeworks} />}>`.
  */
-export function ShellAppBar({ title, subtitle, titleNode, aside, testID }: ShellAppBarProps) {
+export function ShellAppBar({ title, subtitle, subtitleRoom, titleNode, aside, testID }: ShellAppBarProps) {
   const { dict } = useI18n();
   const navigation = useAppNavigation();
   const theme = useTheme();
@@ -51,6 +53,7 @@ export function ShellAppBar({ title, subtitle, titleNode, aside, testID }: Shell
       testID={testID ?? 'shell-app-bar'}
       title={title}
       subtitle={subtitle}
+      subtitleRoom={subtitleRoom}
       left={
         titleNode ??
         (title === undefined ? (

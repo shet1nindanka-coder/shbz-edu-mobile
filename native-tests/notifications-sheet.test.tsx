@@ -50,6 +50,26 @@ describe('notifications sheet', () => {
     expect(fill()).toBe(calm);
   });
 
+  it('the fill of a raised row goes out in its time, also when the list changes while it is lit', async () => {
+    const app = await visit({ as: 'teacher@example.com', url: '/notifications' });
+    const id = 'homework-submitted:hw_dasha_first:usr_anna';
+    const fill = () => flattenStyle(byTestId(app, `notification-${id}`)?.props.style as never).backgroundColor ?? null;
+    const calm = fill();
+    app.mock.backend.store.notifications.update(id, { createdAt: new Date().toISOString(), readAt: null });
+    await app.rntl.act(async () => {
+      void app.queryClient.refetchQueries({ queryKey: ['shell', 'listNotifications'] });
+    });
+    await app.advance(1000);
+    expect(fill()).not.toBe(calm);
+    // «Прочитать все» gives the list anew within the moment the row is lit: no news in it, and the clock of the fill goes on.
+    await app.rntl.fireEvent.press(byTestId(app, 'notifications-mark-all') as never);
+    await app.advance(200);
+    expect(hasTestId(app, 'notifications-mark-all')).toBe(false);
+    expect(fill()).not.toBe(calm);
+    await app.advance(10_000);
+    expect(fill()).toBe(calm);
+  });
+
   it('shows every unread row, not only the newest twenty', async () => {
     const app = await visit({ as: 'teacher3@example.com', url: '/teacher' });
     const { store } = app.mock.backend;

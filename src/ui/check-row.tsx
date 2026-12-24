@@ -24,7 +24,8 @@ export type CheckRowProps = {
 
 /**
  * Selectable row (`.shbz-check-row`): soft fill (the card's colour on a sheet, as every panel there), the label truncates, the check mark is pinned right.
- * Selected rows get the accent border and green fill; unselected ones are slightly dimmed.
+ * «Selected» looks as on a number card: an ink outline and the black mark, no green — green says «решено» (design doc §2).
+ * Unselected rows are slightly dimmed.
  */
 export function CheckRow({
   label,
@@ -51,7 +52,7 @@ export function CheckRow({
     >
       {left}
       <View style={styles.texts}>
-        <Text variant="smallStrong" numberOfLines={1}>
+        <Text variant="bodyStrong" numberOfLines={1}>
           {label}
         </Text>
         {description ? (
@@ -80,7 +81,7 @@ const useStyles = makeStyles((t) => ({
     backgroundColor: t.colors.softBg,
   },
   onSheet: { backgroundColor: t.colors.cardBg, borderColor: t.colors.cardBorder },
-  selected: { borderColor: t.colors.accentSolid, backgroundColor: t.colors.greenSoft },
+  selected: { borderColor: t.colors.textStrong, backgroundColor: t.colors.cardBg },
   unselected: { opacity: 0.72 },
   disabled: { opacity: 0.45 },
   texts: { flex: 1, minWidth: 0 },

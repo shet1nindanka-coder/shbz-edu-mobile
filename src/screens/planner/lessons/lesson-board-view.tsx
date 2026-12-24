@@ -24,11 +24,11 @@ import {
   Panels,
   Screen,
   Text,
-  TextButton,
   useNavigationFocused,
 } from '@/ui';
 
 import { planStateOf } from '../shared/plan-state';
+import { RemovedNotice } from '../shared/removed-notice';
 import { useLatched } from '../shared/use-latched';
 import { AiPickSheet } from './ai-pick-sheet';
 import { AttendanceChip } from './attendance-chip';
@@ -246,10 +246,13 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
     setOpenId(null);
   };
 
+  const removedNotice = controller.undo ? (
+    <RemovedNotice text={controller.undo.label} onUndo={controller.undoRemoval} testID="lesson-undo-toast" undoTestID="lesson-undo-toast-undo" />
+  ) : null;
+
   const detailOf = (participant: LessonBoardParticipant, slots: { top?: ReactNode; results?: ReactNode } = {}) => {
     const view = rowsById.get(participant.id);
     if (!view) return null;
-    const undo = controller.undo && controller.undo.participantId === participant.id ? controller.undo : null;
     // About him and not about his plan: a failed plan has its own notice in the sheet and must not hide «не в классе 12 мин».
     const signal = lesson.status === 'ACTIVE' && isPersonal(view.row.signal) ? signals.signalView(view.row.signal, view.row) : null;
     return (
@@ -267,8 +270,8 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
         itemsBlocked={controller.waits.items.waiting}
         itemErrors={controller.itemErrors}
         now={now}
-        undoText={undo ? undo.label : null}
         top={slots.top}
+        undo={controller.undo?.participantId === participant.id ? removedNotice : null}
         results={slots.results}
         attendance={
           showsAttendance(lesson) ? (
@@ -291,7 +294,6 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
             : undefined
         }
         canAdd={canAddToParticipant(lesson, participant)}
-        onUndo={controller.undoRemoval}
         onSelect={(item) => setPickedItems((picked) => ({ ...picked, [participant.id]: item.id }))}
         onRetry={() => controller.regenerate(participant.id)}
         onAdd={() => leaveSheetFor(() => setAddFor(participant.id))}
@@ -475,14 +477,7 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
       <BoardStanding lesson={lesson} controller={controller} />
 
       {/* A number removed in a student's sheet can be put back there; once the sheet is closed, here. */}
-      {controller.undo && sheetMode && openId === null ? (
-        <Notice
-          tone="success"
-          text={controller.undo.label}
-          action={<TextButton label={dict.planner.common.undo} onPress={controller.undoRemoval} testID="lesson-undo-toast-undo" />}
-          testID="lesson-undo-toast"
-        />
-      ) : null}
+      {sheetMode && openId === null ? removedNotice : null}
 
       {theme.tablet ? (
         <Panels testID="lesson-board-list">

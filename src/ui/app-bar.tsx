@@ -9,6 +9,8 @@ export type AppBarProps = {
   title?: string;
   /** Small line under the title. */
   subtitle?: string;
+  /** The longest subtitle of the pages the title switches between: its height is kept on each of them (`ScreenHeader`). */
+  subtitleRoom?: string;
   /** Replaces the title block. */
   left?: ReactNode;
   /** Trailing controls: round glass buttons (search, bell, avatar). */
@@ -36,13 +38,14 @@ export type AppBarProps = {
  * The screen header under its previous name: the title on the left (with the "back" link above it), the
  * round buttons on the right. See `ScreenHeader`.
  */
-export function AppBar({ title, subtitle, left, right, onBack, backLabel, backTitle, aside, asideMinWindow, titleOwnRow, safeTop = true, testID, style }: AppBarProps) {
+export function AppBar({ title, subtitle, subtitleRoom, left, right, onBack, backLabel, backTitle, aside, asideMinWindow, titleOwnRow, safeTop = true, testID, style }: AppBarProps) {
   return (
     <ScreenHeader
       testID={testID}
       title={title}
       titleNode={left}
       subtitle={subtitle}
+      subtitleRoom={subtitleRoom}
       back={
         onBack && backLabel
           ? {

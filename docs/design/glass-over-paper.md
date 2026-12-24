@@ -493,7 +493,8 @@ function:
 - Row buttons are gone everywhere: a student's login copy / password reset / delete are in the student
   card's «⋯» menu (phone) or the summary panel (tablet); a lesson's delete and handout are in the «⋯» of the
   board (phone) and of the lesson panel (tablet); a call's history is in the row's sheet.
-- The floating undo toast of the lesson board is an inline notice in the student's sheet / panel.
+- The floating undo toast of the lesson board and of a homework draft is an inline notice right under the bin that was
+  pressed: on the page, in the student's sheet and in a panel alike.
 - Whiteboard tool buttons on a phone may be 36 pt wide (44 high) when the tool row would not fit (94 R26,
   §7). Everything else on the board keeps 44 pt.
 - A tap on «Видеозвонок» opens a page; the site unfolds the call on the lesson page. Leaving the page keeps the call in

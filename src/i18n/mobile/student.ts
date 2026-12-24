@@ -22,7 +22,14 @@ const ru = {
     // «Мой прогресс» without marks: one line; the site's long `studentHome.progress.empty` goes into the Hint.
     progressEmpty: "Отметок пока нет",
     // What a topic row of «Мой прогресс» opens: the sheet with the topic's numbers.
-    progressSheetA11y: "{topic}: номера темы"
+    progressSheetA11y: "{topic}: номера темы",
+    // «С чего начать»: the first sentence of the card. The site's one (`studentHome.starter.openLessonsForms`, «А пока
+    // можно записаться…») goes on from a line that the app shows only as a Hint under it.
+    openLessonsForms: [
+      "Можно записаться на открытое занятие: в расписании {n} занятие.",
+      "Можно записаться на открытое занятие: в расписании {n} занятия.",
+      "Можно записаться на открытое занятие: в расписании {n} занятий."
+    ]
   },
   theory: {
     openAria: "Открыть теорию по теме «{title}»",
@@ -42,7 +49,11 @@ const en: typeof ru = {
     streakFailed: "Could not load the streak.",
     weekTitle: "Last 7 days",
     progressEmpty: "No marks yet",
-    progressSheetA11y: "{topic}: problems of the topic"
+    progressSheetA11y: "{topic}: problems of the topic",
+    openLessonsForms: [
+      "You can sign up for an open lesson: there is {n} in the schedule.",
+      "You can sign up for an open lesson: there are {n} in the schedule."
+    ]
   },
   theory: {
     openAria: "Open the theory for “{title}”",

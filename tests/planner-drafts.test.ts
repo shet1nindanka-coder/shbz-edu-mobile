@@ -31,6 +31,8 @@ import {
   replaceDraftItems,
   setNumberIds,
   shownDraftItem,
+  shownPlanError,
+  stillIssued,
   toDraftItems,
   withDraftNumbers,
 } from "@/screens/planner/drafts/drafts-logic";
@@ -211,6 +213,17 @@ test("draftTotalTime: minutes × calendar days until the deadline; nothing witho
   assert.equal(plain(draftTotalTime(50, wall(18, 20), now, texts)), "всего до срока ≈ 1 ч 40 мин");
 });
 
+test("draftTotalTime: only the figure is one piece, the words around it may go to the next line", () => {
+  const now = new Date(2026, 10, 16, 15, 0).getTime();
+  const total = (locale: "ru" | "en", minutes: number) => {
+    const dict = getDictionary(locale).planner;
+    return draftTotalTime(minutes, "2026-11-18T20:00", now, { totalTime: dict.homeworkPlans.createForm.totalTime, duration: dict.statistics.hours.duration });
+  };
+  assert.equal(total("ru", 50), "всего до срока ≈\u00a01\u00a0ч\u00a040\u00a0мин");
+  assert.equal(total("en", 60), "≈\u00a02\u00a0h in total by the deadline");
+  assert.equal(total("en", 50), "≈\u00a01\u00a0h\u00a040\u00a0min in total by the deadline");
+});
+
 // ───────────────────────────── the number picker ─────────────────────────────
 
 test("formPickerTopics: a counted number is locked with its reason; several students — the bank without marks", () => {
@@ -386,4 +399,27 @@ test("draftDeadlineCaption: the deadline in short words; red only while a passed
   assert.deepEqual(draftDeadlineCaption(draft("2026-11-16T17:00:00.000Z", 3), now, "ru", copy, MSK), { text: "до 16 ноября", attention: false, urgent: false });
   // A draft without participants is never "issued to everyone".
   assert.equal(draftDeadlineCaption(draft("2026-11-16T17:00:00.000Z", 0, 0), now, "ru", copy, MSK).attention, true);
+});
+
+// ───────────────────────────── what the board says ─────────────────────────────
+
+test("shownPlanError: nothing about an issued set; «Срок уже прошёл» only of a draft that has no deadline", () => {
+  const deadline = iso(DAY);
+  const failed = (code: string, patch: Partial<HomeworkPlanParticipant> = {}) => participant("a", { planGeneratedAt: null, planError: `plan-error:${code}`, ...patch });
+  assert.equal(shownPlanError(participant("a"), deadline), null);
+  assert.equal(shownPlanError(failed("failed"), deadline), "plan-error:failed");
+  assert.equal(shownPlanError(failed("failed", { issuedAssignmentId: "hw" }), deadline), null);
+  // The board's own notice says it while it is true; a new deadline makes the stored error false.
+  assert.equal(shownPlanError(failed("homeworkParams"), deadline), null);
+  assert.equal(shownPlanError(failed("homeworkParams"), iso(-DAY)), null);
+  assert.equal(shownPlanError(failed("homeworkParams"), null), "plan-error:homeworkParams");
+  // The sentence rows of the database had before the codes.
+  assert.equal(shownPlanError({ issuedAssignmentId: null, planError: "Дедлайн уже в прошлом или тема не задана — создайте новый черновик." }, deadline), null);
+});
+
+test("stillIssued: every homework of the issue is still the participants' own", () => {
+  const board = [participant("a", { issuedAssignmentId: "hw_a" }), participant("b", { issuedAssignmentId: "hw_b" }), participant("c")];
+  assert.equal(stillIssued(["hw_a"], board), true);
+  assert.equal(stillIssued(["hw_a", "hw_b"], board), true);
+  assert.equal(stillIssued(["hw_a", "hw_c"], board), false);
 });

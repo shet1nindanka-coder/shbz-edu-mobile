@@ -18,6 +18,7 @@ const STRONG: ReadonlySet<TextVariant> = new Set<TextVariant>([
   'display',
   'loginTitle',
   'pageTitle',
+  'pageTitleRow',
   'dialogTitle',
   'streakHeadline',
   'metric',

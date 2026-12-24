@@ -323,6 +323,7 @@ export type NotificationType += "homework-submitted";                          /
 DashboardRealtimeEvent += { kind: "notifications-changed"; occurredAt: IsoDateTime; userId: string };   // RealtimeEvent: seven kinds
 
 // src/api/types/planner.ts
+LessonListItem += { leaders: LessonLeader[] };                                   // ★ as on the board, primary first: the panel of a tablet names them (§3.7)
 export type HomeworkPlanListItem = {
   id: string; title: string; deadlineAt: IsoDateTime | null; createdAt: IsoDateTime; topicTitle: string | null;
   participantsCount: number; readyCount: number; failedCount: number; issuedCount: number;

@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import type { GetLessonResponse, UpcomingLessonDto } from '@/api/types';
 import { useCountdown, useWaitText } from '@/components/retry-wait';
 import { keepNames, keepTimes, keepTogether } from '@/domain/keep-together';
-import { LESSON_OPEN_BEFORE_MS, lessonOpensAt } from '@/domain/lesson-status';
+import { LESSON_OPEN_BEFORE_MS } from '@/domain/lesson-status';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { Hint } from '@/providers';
@@ -15,7 +15,7 @@ import { joinFacts, topicsBeyondTitle } from '../study/schedule-model';
 import { secondsUntil } from './logic';
 import { leadersLabel, nextLessonLine } from './sync-model';
 
-/** The countdown appears in the last hour before the lesson opens. */
+/** The countdown appears in the last hour before the lesson starts. */
 const COUNTDOWN_WINDOW_SECONDS = 60 * 60;
 
 export type LessonWaitingProps = {
@@ -30,8 +30,9 @@ export type LessonWaitingProps = {
  * The «Занятие» tab while no lesson is open (93-sync-student §2.9 items 1 – 3, §3.8 S2; the text diet of
  * docs/design/glass-over-paper.md §1a). Waiting: one card — «Следующее занятие — завтра, 16:00» (device
  * zone), «Математика · ведёт Анна Петрова» (the name without the day above it is one word), its topics unless the name says them,
- * and in the last hour a countdown to the moment it opens (5 minutes before the start). No lesson: «Сейчас занятия нет» and one line.
- * Both lead to «Расписание». The screen switches to the lesson by itself. A request to join a lesson that is
+ * and in the last hour a countdown to its START: under «сегодня, 17:40» a figure is read as the time left until 17:40, and
+ * «Обзор» and «Расписание» say the same one. The tab opens the lesson by itself 5 minutes earlier (the Hint says so).
+ * No lesson: «Сейчас занятия нет» and one line. Both lead to «Расписание». A request to join a lesson that is
  * on shows «Ждём ответа учителя» with the site's one sentence instead.
  */
 export function LessonWaiting({ upcoming, pendingJoinRequest, serverOffsetMs }: LessonWaitingProps) {
@@ -83,8 +84,7 @@ export function LessonWaiting({ upcoming, pendingJoinRequest, serverOffsetMs }: 
     );
   }
 
-  const opensAt = lessonOpensAt(upcoming.startsAt);
-  const opensInSeconds = secondsUntil(opensAt.toISOString(), nowMs);
+  const startsInSeconds = secondsUntil(upcoming.startsAt, nowMs);
   const line = nextLessonLine(upcoming.startsAt, nowMs, locale, zone, t);
   const topicTitles = topicsBeyondTitle(upcoming.nameNearTime, upcoming.topicTitles);
   const topics =
@@ -110,7 +110,7 @@ export function LessonWaiting({ upcoming, pendingJoinRequest, serverOffsetMs }: 
           </Text>
         ) : null}
       </View>
-      {opensInSeconds <= COUNTDOWN_WINDOW_SECONDS ? <StartCountdown startsAtDeviceMs={opensAt.getTime() - serverOffsetMs} /> : null}
+      {startsInSeconds <= COUNTDOWN_WINDOW_SECONDS ? <StartCountdown startsAtDeviceMs={Date.parse(upcoming.startsAt) - serverOffsetMs} /> : null}
       <Hint>
         <Text variant="hint">{format(t.opensBefore, { minutes: LESSON_OPEN_BEFORE_MS / 60_000 })}</Text>
       </Hint>

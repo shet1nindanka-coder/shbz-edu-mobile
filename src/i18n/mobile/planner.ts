@@ -48,6 +48,11 @@ const ru = {
     rendererUnavailable:
       "PDF сейчас не собрать: рендерер на сервере недоступен. Откройте версию для печати и сохраните её как PDF."
   },
+  draftNew: {
+    // `dict.planner.homeworkPlans.new.forStudent` as long as the search field of a phone: the site's text («… ученика», “Who
+    // the homework is for — student name or login”) is cut in the middle of a word there and stays the spoken one
+    forStudent: "Кому ДЗ — имя или логин"
+  },
   drafts: {
     openDraft: "Открыть черновик «{title}»"
   },
@@ -102,6 +107,9 @@ const en: typeof ru = {
     failed: "Could not prepare the handout. Please try again.",
     rendererUnavailable:
       "The PDF cannot be built right now: the server renderer is unavailable. Open the print version and save it as a PDF."
+  },
+  draftNew: {
+    forStudent: "Homework for — name or login"
   },
   drafts: {
     openDraft: "Open draft “{title}”"

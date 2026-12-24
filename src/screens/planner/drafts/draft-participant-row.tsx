@@ -8,7 +8,7 @@ import type { CaptionText } from './use-draft-caption';
 
 export type DraftParticipantRowProps = {
   participant: HomeworkPlanParticipant;
-  /** The state of the student's set: the row draws it only when the plan failed. */
+  /** The state of the student's set: the row draws it when the plan failed or the set is empty. */
   caption: CaptionText;
   /** The AI plan of this student is being built. */
   planPending: boolean;
@@ -21,7 +21,8 @@ export type DraftParticipantRowProps = {
 /**
  * One student of a homework draft: avatar, name and ONE element on the right — a spinner while the AI selects, «Выдано»
  * once he has the homework, else the number of problems in his set. A caption appears only when the pick failed («Ошибка»,
- * red) or two students have the same name (the login). The whole row opens the student's set.
+ * red), the set is empty («номеров пока нет») or two students have the same name (the login). The whole row opens the
+ * student's set.
  */
 export function DraftParticipantRow({ participant, caption, planPending, selected = false, divider, onPress }: DraftParticipantRowProps) {
   const theme = useTheme();

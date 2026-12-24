@@ -13,6 +13,8 @@ export type DetailAppBarProps = {
   /** Replaces the title text, under the "back" link: a title that switches pages (`HeadingSwitch`, «ЕГЭ · ОГЭ»). */
   titleNode?: ReactNode;
   subtitle?: string;
+  /** The longest subtitle of the pages `titleNode` switches between: its height is kept on each of them. */
+  subtitleRoom?: string;
   /**
    * Where "back" leads, shown in the link above the title: «‹ Домашние задания». Default: the generic
    * «Назад». A screen reader always hears «Вернуться назад».
@@ -45,7 +47,7 @@ export type DetailAppBarProps = {
  *
  * Usage: `<Screen header={<DetailAppBar title={topic.title} backTitle={m.shell.tabs.topics} />}>`.
  */
-export function DetailAppBar({ title, titleNode, subtitle, backTitle, right, aside, asideMinWindow, onBack, testID }: DetailAppBarProps) {
+export function DetailAppBar({ title, titleNode, subtitle, subtitleRoom, backTitle, right, aside, asideMinWindow, onBack, testID }: DetailAppBarProps) {
   const { m } = useI18n();
   const theme = useTheme();
   const navigation = useAppNavigation();
@@ -58,6 +60,7 @@ export function DetailAppBar({ title, titleNode, subtitle, backTitle, right, asi
       title={title}
       left={titleNode}
       subtitle={subtitle}
+      subtitleRoom={subtitleRoom}
       aside={aside}
       asideMinWindow={asideMinWindow}
       right={

@@ -202,7 +202,12 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
             sheetTitle={t.topic}
             options={topics.map((entry) => {
               const n = pickedByTopic.get(entry.id) ?? 0;
-              return { value: entry.id, label: n > 0 ? format(t.topicOptionSelected, { label: entry.title, n }) : entry.title };
+              return {
+                value: entry.id,
+                label: n > 0 ? format(t.topicOptionSelected, { label: entry.title, n }) : entry.title,
+                // With a long title a phone's field would cut the count that has just changed; the button below says it.
+                shortLabel: theme.tablet ? undefined : entry.title,
+              };
             })}
             value={topic.id}
             onChange={changeTopic}

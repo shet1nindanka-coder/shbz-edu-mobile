@@ -812,7 +812,9 @@ Phone, top to bottom:
 2. **Starter card** — when `showStudentStarter({homeworkCount: deadlines.items.length, progressTopicCount:
    topics.length, currentStreak, solvedThisWeek})`.
    - Card title `studentHome.starter.title`.
-   - One line: `plural(openLessonCount, starter.openLessonsForms)`, or `noOpenLessons` when the count is 0.
+   - One line: `plural(openLessonCount, m.student.home.openLessonsForms)` «Можно записаться на открытое занятие: в расписании 9
+     занятий.» (CORRECTION: the site's `starter.openLessonsForms` «А пока можно…» goes on from `starter.homework`, which the app
+     shows only in the Hint below), or `noOpenLessons` when the count is 0.
    - Primary button `starter.schedule` → `student.deadlines`. Text button with icon `book-open`, label
      `m.shell.tabs.theory` → `student.theory`.
    - `starter.homework` and `starter.theory` go into the card's `<Hint>` (design §1a: an empty state is one

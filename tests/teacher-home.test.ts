@@ -23,6 +23,7 @@ const lesson = (id: string, extra: Partial<LessonListItem> = {}): LessonListItem
   soloStudentName: null,
   isOpen: false,
   hasTeacher: true,
+  leaders: [],
   participantsCount: 1,
   readyCount: 0,
   failedCount: 0,

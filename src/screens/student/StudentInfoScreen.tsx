@@ -49,8 +49,10 @@ export function StudentInfoScreen({ exam }: StudentInfoScreenProps) {
       testID="exam-switch"
     />
   );
-  // «Профильный уровень»; nothing to add about the OGE in Russian.
+  // «Профильный уровень»; nothing to add about the OGE in Russian. The line keeps the height of the longer text on both
+  // pages, or the titles would jump under the finger that has pressed one of them.
   const meta = (exam === 'oge' ? info.ogeMeta : info.egeMeta) || undefined;
+  const metaRoom = info.egeMeta.length > info.ogeMeta.length ? info.egeMeta : info.ogeMeta;
 
   return (
     <Screen
@@ -59,9 +61,9 @@ export function StudentInfoScreen({ exam }: StudentInfoScreenProps) {
       maxWidth={theme.tablet ? 'full' : undefined}
       header={
         theme.tablet ? (
-          <ShellAppBar titleNode={titles} subtitle={meta} />
+          <ShellAppBar titleNode={titles} subtitle={meta} subtitleRoom={metaRoom} />
         ) : (
-          <DetailAppBar titleNode={titles} subtitle={meta} backTitle={m.shell.tabs.profile} onBack={navigation.openSettings} />
+          <DetailAppBar titleNode={titles} subtitle={meta} subtitleRoom={metaRoom} backTitle={m.shell.tabs.profile} onBack={navigation.openSettings} />
         )
       }
     >

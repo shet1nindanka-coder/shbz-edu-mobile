@@ -17,6 +17,7 @@ import { format, plural } from "@/lib/i18n/format";
 import type { MockContext } from "../context";
 import { MOCK_CLIENT_IP } from "../controls";
 import { DEMO_PASSWORDS } from "../fixtures/ids";
+import { HOMEWORK_SUBMITTED_TYPE } from "../rules/homework-notice";
 import { clearLoginAttempts, consumeLoginAttempt } from "../rules/login-limits";
 import { retryAfterSeconds, type RateLimitResult } from "../rules/rate-limit";
 
@@ -265,7 +266,15 @@ export function createShell(ctx: MockContext): ShellApi {
         ctx.notify.ensureParentCallReminders(user.id);
         ctx.notify.ensureDeveloperAlerts(user.id);
       }
-      return ctx.notify.list(user.id, user.role);
+      const response = ctx.notify.list(user.id, user.role);
+      // «N фото ждут проверки» is a read of the check too: a seeded one starts its timer here (90-addendum-6 §5), or a teacher
+      // who only watches the bell would never see it end (97-sync-student-shell §3.5).
+      for (const { type, params } of response.notifications) {
+        if (type !== HOMEWORK_SUBMITTED_TYPE || typeof params?.assignmentId !== "string") continue;
+        const check = ctx.q.activeHomeworkCheck(params.assignmentId);
+        if (check) ctx.jobs.touch(check.id);
+      }
+      return response;
     },
 
     async markNotificationsRead(input) {

@@ -32,7 +32,7 @@ export function StudentHomeworkScreen({ assignmentId }: StudentHomeworkScreenPro
               // whole. The header's own three lines cut the second topic.
               titleNode={
                 longTitle ? (
-                  <Text variant={theme.tablet ? 'loginTitle' : 'pageTitleRow'} color="textStrong" accessibilityRole="header">
+                  <Text variant={theme.tablet ? 'loginTitle' : 'pageTitleRow'} accessibilityRole="header">
                     {title}
                   </Text>
                 ) : undefined

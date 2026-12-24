@@ -36,7 +36,8 @@ export function PlannerDraftNewScreen({ lessonId, studentId }: PlannerDraftNewSc
       <TargetChooser
         header={<DetailAppBar title={dict.planner.homeworkPlans.new.title} backTitle={backTitle} testID="draft-new-app-bar" />}
         // No caption over the list: the field says whom the choice is for.
-        searchPlaceholder={dict.planner.homeworkPlans.new.forStudent}
+        searchPlaceholder={m.planner.draftNew.forStudent}
+        searchLabel={dict.planner.homeworkPlans.new.forStudent}
         screenTestID="planner-draft-new-screen"
         testID="draft-targets"
         onPick={(target) => navigation.setParams({ studentId: target.studentId })}

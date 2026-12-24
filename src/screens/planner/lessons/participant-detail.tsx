@@ -5,7 +5,7 @@ import type { DerivedLessonStatus, LessonBoardItem, LessonBoardParticipant } fro
 import { TileGrid } from '@/components/numbers';
 import { useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { EmptyState, Notice, NumberTile, Text, TextButton, accessibilityLabelOf } from '@/ui';
+import { EmptyState, NumberTile, Text, accessibilityLabelOf } from '@/ui';
 
 import { CollapsedText } from '../shared/collapsed-text';
 import type { PlanState } from '../shared/plan-state';
@@ -36,10 +36,10 @@ export type ParticipantDetailProps = {
   itemsBlocked: boolean;
   itemErrors: Record<string, string>;
   now: number;
-  /** «№ 12 убран из набора» of this student, while it can still be undone. */
-  undoText: string | null;
   /** Banners of the board repeated here: a sheet covers the board, and its answers must stay visible. */
   top?: ReactNode;
+  /** «№ 12 убран из набора» of this student, while it can still be undone. */
+  undo?: ReactNode;
   /** The result buttons, where they are not a pinned footer (a lesson for one student, right on the page). */
   results?: ReactNode;
   /** The attendance chip (from the lesson's start). */
@@ -51,7 +51,6 @@ export type ParticipantDetailProps = {
   aiPick?: { label: string; prominent: boolean; onPress: () => void };
   /** «+ Добавить номер»: not on a finished lesson's empty set (`canAddToParticipant`). */
   canAdd: boolean;
-  onUndo: () => void;
   onSelect: (item: LessonBoardItem) => void;
   onRetry: () => void;
   onAdd: () => void;
@@ -67,8 +66,9 @@ export type ParticipantDetailProps = {
  * mockups `PT-board` — a sheet, `T-board` — the panel next to the class): a state line while the lesson
  * runs («в классе с 17:02») with the signal of the class row under it, the AI-plan state, the AI's summary folded to a line, the grid of
  * the student's number tiles coloured by the lesson result — the main part, then the extra one — and ONE
- * card, of the picked number. The AI pick and "Add a problem" close the body; the result buttons are the footer of the
- * sheet / panel (`ItemResultBar`).
+ * card, of the picked number. The AI pick and "Add a problem" close the body; the state of the AI pick stands beside its
+ * button when the set has numbers — the head of a long one is off the screen by then. The result buttons are the footer of
+ * the sheet / panel (`ItemResultBar`).
  */
 export function ParticipantDetail({
   participant,
@@ -84,13 +84,12 @@ export function ParticipantDetail({
   itemsBlocked,
   itemErrors,
   now,
-  undoText,
   top,
+  undo,
   results,
   attendance,
   aiPick,
   canAdd,
-  onUndo,
   onSelect,
   onRetry,
   onAdd,
@@ -103,6 +102,7 @@ export function ParticipantDetail({
   const { dict, m } = useI18n();
   const t = dict.planner.lessonBoard;
   const common = dict.planner.common;
+  const empty = participant.items.length === 0;
   const { main, extra } = splitParts(participant.items);
   const resultNames = dict.students.lessonResult;
 
@@ -116,6 +116,19 @@ export function ParticipantDetail({
       // The full number, what the lesson says about it and whether it is an extra one: «051004, решил, дополнительный».
       accessibilityLabel={accessibilityLabelOf([item.number, item.result ? resultNames[item.result] : m.common.statuses.none.label, isExtra ? t.extraChip : null])}
       testID={`lesson-tile-${item.id}`}
+    />
+  );
+
+  const status = (
+    <PlanStatusBlock
+      state={planState}
+      planError={participant.planError}
+      selectingLabel={t.aiSelecting}
+      aiAvailable={aiAvailable}
+      retrying={busy === 'regenerate'}
+      retryDisabled={busy !== undefined || planBlocked}
+      onRetry={onRetry}
+      testID={`lesson-plan-${participant.id}`}
     />
   );
 
@@ -140,16 +153,7 @@ export function ParticipantDetail({
         </View>
       ) : null}
 
-      <PlanStatusBlock
-        state={planState}
-        planError={participant.planError}
-        selectingLabel={t.aiSelecting}
-        aiAvailable={aiAvailable}
-        retrying={busy === 'regenerate'}
-        retryDisabled={busy !== undefined || planBlocked}
-        onRetry={onRetry}
-        testID={`lesson-plan-${participant.id}`}
-      />
+      {empty ? status : null}
 
       {participant.planSummary ? <CollapsedText text={participant.planSummary} testID={`lesson-plan-summary-${participant.id}`} /> : null}
       {participant.planSummary && participant.editedAfterPlan ? (
@@ -159,24 +163,16 @@ export function ParticipantDetail({
         </Text>
       ) : null}
 
-      {undoText ? (
-        // The board's "undo" toast would sit under a sheet: the removed number is undone right here.
-        <Notice
-          tone="success"
-          text={undoText}
-          action={<TextButton label={common.undo} onPress={onUndo} testID="lesson-undo-toast-undo" />}
-          testID="lesson-undo-toast"
-        />
-      ) : null}
-
-      {participant.items.length > 0 ? (
+      {!empty ? (
         // No captions of the parts: the extra numbers follow the main ones, and their card says «дополнительный».
         <TileGrid>{[...main.map((item) => tile(item, false)), ...extra.map((item) => tile(item, true))]}</TileGrid>
       ) : !planState.pending ? (
         <EmptyState variant="plain" title={lessonStatus === 'FINISHED' ? common.noTasksFinished : common.noTasksYet} testID={`lesson-participant-empty-${participant.id}`} />
       ) : null}
 
-      {current ? (
+      {current === null ? (
+        undo
+      ) : (
         <BoardItemCard
           // Another number must not carry this one's announcements.
           key={current.id}
@@ -186,14 +182,17 @@ export function ParticipantDetail({
           spentMinutes={spentByItemId[current.id]}
           now={now}
           live={lessonStatus === 'ACTIVE'}
+          removed={undo}
           onRemove={() => onRemove(current)}
           onHistory={() => onHistory(current)}
           onOpenPhoto={(index) => onOpenPhoto(current, index)}
           onReview={() => onReview(current)}
         />
-      ) : null}
+      )}
 
       {results}
+
+      {empty ? null : status}
 
       <SetActions
         ai={

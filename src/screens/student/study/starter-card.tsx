@@ -1,5 +1,6 @@
 import { View } from 'react-native';
 
+import { keepTogether } from '@/domain/keep-together';
 import { format, plural, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
@@ -16,13 +17,18 @@ export type StarterCardProps = {
 /**
  * «С чего начать» (site `components/student-starter-card.tsx`; owner, 09.12.2026, after Duolingo and
  * Skyeng: a newcomer gets the next step, not zeros). An empty state is one line and its actions (design
- * §1a): the line about open lessons stays, the site's two explaining lines go into the Hint.
+ * §1a): the line about open lessons stays, the site's two explaining lines go into the Hint. The site's line goes on from
+ * the first of them («А пока можно…»), so the app has its own wording of it.
  */
 export function StarterCard({ openLessonCount, onOpenSchedule, onOpenTheory, testID }: StarterCardProps) {
   const styles = useStyles();
   const { dict, m, locale } = useI18n();
   const t = dict.studentHome.starter;
-  const line = openLessonCount > 0 ? format(plural(locale, openLessonCount, t.openLessonsForms), { n: openLessonCount }) : t.noOpenLessons;
+  // What follows the colon goes to the next line whole: «…занятие: в» / «расписании 9 занятий» read as a slip.
+  const line =
+    openLessonCount > 0
+      ? format(plural(locale, openLessonCount, m.student.home.openLessonsForms), { n: openLessonCount }).replace(/: .+$/, (tail) => `: ${keepTogether(tail.slice(2))}`)
+      : t.noOpenLessons;
 
   return (
     <Card testID={testID}>

@@ -155,7 +155,8 @@ describe('teacher forms', () => {
       await wait(app, 400, 'open lesson board: the card is open');
       expect(await tap(app, `#lesson-participant-ai-${participant.id}`)).toBe(true);
       await wait(app, 400, 'open lesson board: the AI sheet slid up');
-      await fill(app, '#lesson-ai-pick-note', index === 0 ? 'Квадратные уравнения' : 'Логарифмы, уровень 1');
+      // Topics the two still have numbers of: the pick keeps to the topic the comment means.
+      await fill(app, '#lesson-ai-pick-note', index === 0 ? 'Показательные уравнения' : 'Логарифмы, уровень 1');
       await tap(app, '#lesson-ai-pick-submit');
       await wait(app, 400, 'open lesson board: the AI sheet closed');
     }

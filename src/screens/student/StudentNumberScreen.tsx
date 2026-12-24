@@ -67,8 +67,14 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
       testID="student-number-screen"
       header={
         // The title carries the RECORDED spelling once it is known; the eyebrow is the topic. The page is
-        // reached from the search, «Мой прогресс» and a homework: «Назад» names no section (93 §2.6).
-        <DetailAppBar title={format(dict.student.number.title, { number: data?.number.number ?? number })} subtitle={data?.topic.title} backTitle={m.common.back} />
+        // reached from the search, «Мой прогресс» and a homework: «Назад» names no section (93 §2.6). The line of the topic is
+        // there from the start: the card does not go down when the topic comes.
+        <DetailAppBar
+          title={format(dict.student.number.title, { number: data?.number.number ?? number })}
+          subtitle={data?.topic.title}
+          subtitleRoom={data ? undefined : '\u00a0'}
+          backTitle={m.common.back}
+        />
       }
       scrollRef={scroll}
       refreshing={refreshing}

@@ -13,13 +13,14 @@ import { useAppNavigation, type ScreenParams } from '@/navigation';
 import { DetailAppBar, NotFoundScreen } from '@/screens/shell';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { BottomSheet, Card, Dialog, ListCard, LoadingState, Notice, Panel, Panels, Screen, TextButton } from '@/ui';
+import { BottomSheet, Card, Dialog, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen } from '@/ui';
 
 import { DraftAddSheet } from './drafts/draft-add-sheet';
 import { DraftAnswer, DraftBoardNotices } from './drafts/draft-board-notices';
 import { DraftDeadlineSheet } from './drafts/draft-deadline-sheet';
 import { DraftHeaderActions } from './drafts/draft-header-actions';
 import { DraftItemCard } from './drafts/draft-item-card';
+import { DraftItemSkeleton } from './drafts/draft-item-skeleton';
 import { DraftParticipantActions } from './drafts/draft-participant-actions';
 import { DraftParticipantDetail } from './drafts/draft-participant-detail';
 import { DraftParticipantRow } from './drafts/draft-participant-row';
@@ -30,6 +31,7 @@ import { useDraftCaptionText } from './drafts/use-draft-caption';
 import { useDraftDeadline } from './drafts/use-draft-deadline';
 import { AiPickSheet } from './lessons/ai-pick-sheet';
 import { planStateOf } from './shared/plan-state';
+import { RemovedNotice } from './shared/removed-notice';
 import { useLatched } from './shared/use-latched';
 
 /** Route params of `planner.draftBoard` (docs/spec/00-unified-contract.md §3; `ScreenParams` in src/navigation/routes.ts). */
@@ -127,7 +129,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
   const views = new Map(
     participants.map((participant) => {
       const planState = planStateOf(participant, now, participant.planRequestedAt);
-      return [participant.id, { planState, caption: captionOf(participant, planState) }] as const;
+      return [participant.id, { planState, caption: captionOf(participant, planState, plan.deadlineAt) }] as const;
     }),
   );
   const currentOf = (participant: HomeworkPlanParticipant) => shownDraftItem(participant.items, pickedNumbers[participant.id]);
@@ -155,9 +157,14 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
     setOpenId(null);
   };
 
+  const removedNotice = controller.undo ? (
+    <RemovedNotice text={controller.undo.label} onUndo={controller.undoRemoval} testID="draft-removed" undoTestID="draft-undo-remove" />
+  ) : null;
+
   const cardOf = (participant: HomeworkPlanParticipant) => {
     const current = currentOf(participant);
-    if (!current) return null;
+    const removed = controller.undo?.participantId === participant.id ? removedNotice : null;
+    if (!current) return removed;
     return (
       <DraftItemCard
         // Another number must not keep this one's scroll and rendering.
@@ -166,12 +173,13 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
         inHomeworkUntil={participant.inHomeworkUntil[current.homeworkNumberId] ?? null}
         issued={isIssued(participant)}
         busy={controller.anyBusy || controller.waits.items.waiting || views.get(participant.id)?.planState.pending === true}
+        removed={removed}
         onRemove={() => controller.removeItem(participant, current)}
       />
     );
   };
 
-  const detailOf = (participant: HomeworkPlanParticipant, slots: { top?: ReactNode; card?: boolean } = {}) => {
+  const detailOf = (participant: HomeworkPlanParticipant, { top, split = false }: { top?: ReactNode; split?: boolean } = {}) => {
     const view = views.get(participant.id);
     if (!view) return null;
     return (
@@ -184,15 +192,15 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
         draftBusy={controller.draftBusy !== null}
         planBlocked={controller.waits.plan.waiting}
         itemsBlocked={controller.waits.items.waiting}
+        deadlineAt={plan.deadlineAt}
         deadlinePassed={deadlinePassed}
-        undoText={controller.undo?.participantId === participant.id ? controller.undo.label : null}
-        top={slots.top}
-        card={slots.card === false ? undefined : cardOf(participant)}
+        top={top}
+        card={split ? undefined : cardOf(participant)}
+        split={split}
         onSelect={(item) => setPickedNumbers((picked) => ({ ...picked, [participant.id]: item.homeworkNumberId }))}
         onRetry={() => controller.regenerate(participant.id)}
         onAdd={() => leaveSheetFor(() => setAddFor(participant.id))}
         onAi={() => leaveSheetFor(() => setAiFor(participant.id))}
-        onUndo={controller.undoRemoval}
       />
     );
   };
@@ -277,7 +285,17 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
   };
 
   const state = draftStateText({ issued: controller.issuedCount, total: participants.length }, dict.planner.homeworkPlans.detail);
-  const onlyCard = only ? cardOf(only) : null;
+  /** The right half of a tablet draft for one student: it keeps its place while there is no number to show yet. */
+  const numberPanelOf = (participant: HomeworkPlanParticipant) => (
+    <Panel>
+      {participant.items.length > 0 ? null : views.get(participant.id)?.planState.pending ? (
+        <DraftItemSkeleton testID={`draft-item-loading-${participant.id}`} />
+      ) : (
+        <EmptyState variant="plain" title={dict.planner.common.noTasksYet} testID={`draft-participant-empty-${participant.id}`} />
+      )}
+      {cardOf(participant)}
+    </Panel>
+  );
   const cardLink = sheetParticipant ? ({ screen: 'teacher.student.about', studentId: sheetParticipant.studentId } as const) : null;
 
   return (
@@ -304,14 +322,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
       <DraftBoardNotices plan={plan} controller={controller} handout={handout} deadlinePassed={deadlinePassed} onDeadline={() => setDeadlineOpen(true)} />
 
       {/* A number removed in a student's sheet can be put back there; once the sheet is closed, here. */}
-      {controller.undo && sheetMode && openId === null ? (
-        <Notice
-          tone="success"
-          text={controller.undo.label}
-          action={<TextButton label={dict.planner.common.undo} onPress={controller.undoRemoval} testID="draft-undo-remove" />}
-          testID="draft-removed"
-        />
-      ) : null}
+      {sheetMode && openId === null ? removedNotice : null}
 
       {theme.tablet ? (
         <Panels testID="draft-board-list">
@@ -319,9 +330,9 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
             // One student: his set on the left, the picked number on the right — a list of one row would leave a panel empty.
             <>
               <Panel header={<DraftStudentHead participant={only} />} footer={actionsOf(only)}>
-                {detailOf(only, { card: false })}
+                {detailOf(only, { split: true })}
               </Panel>
-              {onlyCard ? <Panel>{onlyCard}</Panel> : null}
+              {numberPanelOf(only)}
             </>
           ) : (
             <>
@@ -329,7 +340,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
                 {rows}
               </Panel>
               <Panel
-                header={panelParticipant ? <DraftStudentHead participant={panelParticipant} /> : undefined}
+                header={panelParticipant ? <DraftStudentHead participant={panelParticipant} lifted /> : undefined}
                 footer={panelParticipant ? actionsOf(panelParticipant) : undefined}
               >
                 {panelParticipant ? detailOf(panelParticipant) : null}

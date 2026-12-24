@@ -347,6 +347,26 @@ describe("planner.createHomeworkPlan", () => {
     assert.equal(budgetHits(mock), 32);
   });
 
+  it("the pick listens to the wish: as many problems as it names, of the topic it means", async () => {
+    const mock = await signedIn(ANNA);
+    const picked = async (teacherNote: string) => {
+      const { planId } = await mock.api.planner.createHomeworkPlan(draftInput({ topicId: undefined, teacherNote }));
+      mock.clock.advance(MINUTE_MS);
+      const board = await mock.api.planner.getHomeworkPlanBoard(planId);
+      const items = board.participants[0]!.items;
+      return { title: board.title, count: items.length, topics: new Set(items.map((item) => mock.ctx.q.number(item.homeworkNumberId)?.topicId)) };
+    };
+    const logarithms = { title: "ДЗ · Логарифмические уравнения", count: 4, topics: new Set(["top_log"]) };
+    assert.deepEqual(await picked("4 задачи по логарифмам"), logarithms);
+    // More than the minutes until the deadline would take.
+    assert.ok((await picked("логарифмы")).count > 4);
+    // The examples of the field itself: no topic is named, and «задачи» is not the name of «Текстовые задачи».
+    for (const example of [ru.planner.homeworkPlans.createForm.notePlaceholder, en.planner.homeworkPlans.createForm.notePlaceholder]) {
+      const { count, topics } = await picked(example.replace(/^[^:]+: /, ""));
+      assert.deepEqual([count, topics.has("top_word")], [4, false], example);
+    }
+  });
+
   it("creates the draft even when the planner is off, the budget is used up or the queue is full", async () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;

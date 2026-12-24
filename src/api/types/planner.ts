@@ -56,6 +56,8 @@ export type LessonListItem = LessonNaming & {
   isOpen: boolean;
   /** false → chip «Без ведущего». */
   hasTeacher: boolean;
+  /** Who leads it, as on the board: the panel of the picked lesson names them (98 §3.7). */
+  leaders: LessonLeader[];
   participantsCount: number;
   /** Participants with `planGeneratedAt` / with a `planError`. */
   readyCount: number;

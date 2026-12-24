@@ -36,6 +36,7 @@ function lesson(patch: Partial<LessonListItem> & { id: string }): LessonListItem
     soloStudentName: null,
     isOpen: false,
     hasTeacher: true,
+    leaders: [],
     participantsCount: 1,
     readyCount: 1,
     failedCount: 0,

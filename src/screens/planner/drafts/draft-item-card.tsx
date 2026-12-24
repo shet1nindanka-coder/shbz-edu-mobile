@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
 import type { HomeworkPlanItem } from '@/api/types';
@@ -18,6 +19,8 @@ export type DraftItemCardProps = {
   issued: boolean;
   /** Another request of this student is running, or set saves are cooling down. */
   busy: boolean;
+  /** The number that has just been taken out with this very bin, while it can be put back. */
+  removed?: ReactNode;
   onRemove: () => void;
 };
 
@@ -26,7 +29,7 @@ export type DraftItemCardProps = {
  * the word why the AI took it — the statement, and «убрать». A number that is counted already asks to be removed: the
  * homework would be refused with it. There are no results, solutions or history here — the student has not seen the draft.
  */
-export function DraftItemCard({ item, inHomeworkUntil, issued, busy, onRemove }: DraftItemCardProps) {
+export function DraftItemCard({ item, inHomeworkUntil, issued, busy, removed, onRemove }: DraftItemCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -72,6 +75,7 @@ export function DraftItemCard({ item, inHomeworkUntil, issued, busy, onRemove }:
           />
         ) : null}
       </View>
+      {removed}
       {counted ? <Chip tone="red" label={blocked} testID={`draft-item-counted-${item.homeworkNumberId}`} /> : null}
       {item.conditionLatex ? (
         <Card>

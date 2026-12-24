@@ -170,7 +170,7 @@ a lesson's «Выдать ДЗ по итогам» → `?lessonId=[&studentId=]`
 | Block (top to bottom) | Content |
 |---|---|
 | Header | title `hp.new.title`; subtitle only from a lesson: `hp.new.afterLesson` «По итогам занятия «{title}»» |
-| Chooser | `TargetChooser` over `planner.getLessonTargets`, placeholder `hp.new.forStudent` «Кому ДЗ — имя или логин ученика» |
+| Chooser | `TargetChooser` over `planner.getLessonTargets`, placeholder `m.planner.draftNew.forStudent` «Кому ДЗ — имя или логин» **[MOBILE]** (`hp.new.forStudent` «… ученика» is cut in a phone's field and stays its spoken name) |
 | Student | one member: the field «Ученик» as in `solo-lesson-form` (avatar, name, login for a namesake), «Сменить» unless from a lesson. Several: `CheckRow` list, all checked, reader label `createForm.studentsLabel`. None: `hp.new.nobody` |
 | Срок сдачи | `DateTimeField`, label `deadlineLabel`, placeholder `deadlinePlaceholder` «Выбрать дату и время» |
 | Минут в день | AI mode only: stepper 15…240, step 5, default 60. Right of it, not a hint: `totalTime` «всего до срока ≈ {time}», `time = formatDuration(minutes × daysUntil(deadline), planner.statistics.hours.duration)`; absent without a deadline. `<Hint>` `dailyMinutesHint` |
@@ -197,7 +197,7 @@ Enabled only when: deadline > now, ≥ 1 student, and in manual mode ≥ 1 numbe
 **Notices.** Deadline passed and not all issued: red `Notice` `deadlinePassed`, its action opens the deadline sheet (the site keeps
 its panel open; a sheet that opens by itself would cover the page **[MOBILE]**). Several students, some pending:
 `common.readyOf` «Готово {ready} из {total}…». Issue result: `issuedTo` + «Отменить» for **20 s** (`UNDO_ISSUE_MS`), the text
-stays after that; undo = `teacherStudents.cancelHomework` for every `issued[].assignmentId` (404 counts as done) →
+stays after that — until one of the homeworks it counts is cancelled; undo = `teacherStudents.cancelHomework` for every `issued[].assignmentId` (404 counts as done) →
 `issueUndone`; any failure → `undoFailed`. `issueFailures` lists names with messages.
 
 **One student** — his card lies on the page. **Several** — rows (`draft-participant-row.tsx`: name, caption = set or state;
@@ -206,14 +206,14 @@ issued → «Выдано») + sheet on a phone, left panel + detail on a tablet
 | Card part (`draft-participant-detail.tsx`) | Rule |
 |---|---|
 | Head | avatar, name (opens `teacher.student.about`), login for a namesake; issued: `Badge` `issued` + `studentHomework` «ДЗ ученика» → `teacher.student.review` **with `assignmentId`** (today the id is missing) |
-| State | pending `hp.board.aiSelecting`; stale (> 15 min from `planRequestedAt`) `common.planLost` + `common.retry`; `planError` + retry (AI on) — `PlanStatusBlock` as on the lesson board |
+| State | pending `hp.board.aiSelecting`; stale (> 15 min from `planRequestedAt`) `common.planLost` + `common.retry`; `planError` + retry (AI on) — `PlanStatusBlock` as on the lesson board: at the head of an empty set, under a set with numbers beside «Изменить с ИИ» **[MOBILE]** (the head of a long set is off the screen by then). `homeworkParams` of a draft with a deadline is never drawn: the page's own notice says it while it is true |
 | Summary | `planSummary`; `editedAfterPlan` → `lb.editedManually` under it |
 | Set | `TileGrid` of `NumberTile`s in number order, tile colour = the student's status; one `NumberSelectCard` of the picked number instead of the site's rows (design §1). First picked: the first counted number, else the first |
 | Number card | «№ N», status dot + word; the reason chip (as on the lesson board: «Пробел», «Повторение») only when there is no status; until issued: red `Badge` `solvedChip` «уже засчитан — уберите из набора» for GREEN / YELLOW and `lb.row.inHomeworkUntil` for an active homework; statement (`MathContent`); trash button |
-| Removal | at once, `lb.removedFromSet` + `common.undo` for **5 s** (`UNDO_REMOVE_MS`), text and place as on the lesson board |
-| Empty | `common.noTasksYet` |
+| Removal | at once, `lb.removedFromSet` + `common.undo` for **5 s** (`UNDO_REMOVE_MS`), text and place as on the lesson board: an inline notice right under the bin that was pressed **[MOBILE]** |
+| Empty | `common.noTasksYet`; a tablet with one student says it in the right panel, which stands there from the first frame (a skeleton while the AI selects); in a row of several students — `lb.overview.noNumbers` |
 | Add | «+ Добавить номер» (`planner.lessonManualAdd.label`) → sheet with `LessonNumberPicker` (several numbers, the draft's topics first, statuses, `inHomeworkUntil`, counted ones disabled with `solvedBlocked`), button `common.add`, room = 40 − set |
-| AI | empty set: `lb.aiPick.open` «Подобрать ИИ», one note field, button `lb.aiPick.submit` «Подобрать задания». Non-empty: `lb.aiPick.reopen` «Изменить с ИИ» → `ai-pick-sheet` with `Segmented` `aiPick.modeEdit` «Изменить по просьбе» (default, note required, placeholder `editPlaceholder`, `<Hint>` `editNote`) · `modeReplace` «Подобрать заново» (`replaceWarning` **always visible**); buttons `lb.aiPick.submitEdit` «Изменить набор» / `lb.aiPick.submit`. No «добавить к набору». AI off → absent, page notice `hp.board.aiUnavailable` |
+| AI | empty set: `lb.aiPick.open` «Подобрать ИИ», one note field, button `lb.aiPick.submit` «Подобрать задания». Non-empty: `lb.aiPick.reopen` «Изменить с ИИ» → `ai-pick-sheet` with `Segmented` `aiPick.modeEdit` «Изменить по просьбе» (default, note required, placeholder `editPlaceholder`, `<Hint>` `editNote`) · `modeReplace` «Подобрать заново» (`replaceWarning` **always visible**); buttons `lb.aiPick.submitEdit` «Изменить набор» / `lb.aiPick.submit`. No «добавить к набору». Absent while the AI selects (as on the lesson board). AI off → absent, page notice `hp.board.aiUnavailable` |
 | Issued | read-only: no trash, add, AI |
 
 `ai-pick-sheet.tsx` gains `draft?: boolean`; `aiPickModes` for a draft → `[]` or `["edit", "replace"]`; the edit sends

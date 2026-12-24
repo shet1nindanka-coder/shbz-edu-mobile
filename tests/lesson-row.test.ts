@@ -30,6 +30,7 @@ function lesson(extra: Partial<LessonListItem> = {}): LessonListItem {
     soloStudentName: "Илья Смирнов",
     isOpen: false,
     hasTeacher: true,
+    leaders: [],
     participantsCount: 1,
     readyCount: 1,
     failedCount: 0,
