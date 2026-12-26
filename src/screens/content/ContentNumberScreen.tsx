@@ -30,8 +30,8 @@ export type ContentNumberScreenProps = ScreenParams['content.number'];
  * the title; a TEACHER reads the statement and the answer (shown at once): the statement is the first card under the title
  * and has no caption, the second card says «Ответ» — two alike cards could not be told apart (98 §3.7); a DEVELOPER edits
  * both as LaTeX with a live preview — one editor at a time on a phone — and deletes a saved value from the «⋯» of the
- * header, which also leads to the editor of the topic. What he typed and did not save waits in memory
- * (`LatexEditorBlock`). A tablet puts the two side by side.
+ * header, which also leads to the editor of the topic and is there whatever is saved (99 §6.4). What he typed and did not
+ * save waits in memory (`LatexEditorBlock`). A tablet puts the two side by side.
  *
  * One way back, «‹ Назад»: the screen below is the topic, its editor or whatever the number search was opened over. Only
  * a teacher who came from the search or by a link also has «← К теме».
@@ -99,7 +99,7 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
     data && !isDeveloper && origin === null ? (
       <TextButton label={t.back} onPress={() => navigation.open({ screen: 'content.topic', topicId })} style={styles.toTopic} testID="number-open-topic" />
     ) : null;
-  const hasActions = isDeveloper && data !== undefined && (origin !== 'editor' || hasCondition || hasAnswer);
+  const hasActions = isDeveloper && data !== undefined;
   // A phone has room for one editor: the switch sits in the header; a tablet shows both panels.
   const parts =
     isDeveloper && data && !theme.tablet ? (

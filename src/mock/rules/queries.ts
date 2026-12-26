@@ -31,9 +31,11 @@ import { compareHomeworkNumbers, normalizeHomeworkNumber } from "@/domain/number
 import type { TimelineStatusRow } from "@/domain/progress-timeline";
 import { NEXT_LESSON_WINDOW_MS, nearestOpenHomeworkDue } from "@/domain/student-row-details";
 import { isTeacherFocusLesson, teacherFocusStudentIds } from "@/domain/teacher-focus";
+import type { TeacherMark } from "@/domain/teacher-marks";
 
 import type { MockUser } from "../store/schema";
 import type { MockCore } from "./core";
+import { lastActivityAt } from "./student-activity";
 
 /** Name order used by every list of people (the site sorts by `name asc`). */
 export function compareByName(left: { name: string }, right: { name: string }): number {
@@ -78,7 +80,13 @@ export interface MockQueries {
    */
   callsFocusIds(viewer: MockUser): Set<string>;
   /**
-   * Facts of the list filters (`matchesStudentListFilters`) and of the row details: the latest progress event
+   * When the student was active last, or null — the ONE definition of the platform (99 §5.1, `rules/student-activity.ts`): the
+   * lists, the filter «Активность», the teacher's overview, «Об ученике», calls and accounts read this and count nothing
+   * themselves.
+   */
+  lastActivityAt(studentId: string): string | null;
+  /**
+   * Facts of the list filters (`matchesStudentListFilters`) and of the row details: `lastActivityAt`
    * (`lastActiveAt`) and the nearest deadline ≥ now of an OPEN homework (`openHomeworkDueAt`, the site's
    * `nearestOpenHomeworkDue`: a homework is done when all its numbers are GREEN or YELLOW; one without numbers
    * is never done). ISO strings or null.
@@ -86,9 +94,11 @@ export interface MockQueries {
   filterFacts(studentId: string): { lastActiveAt: string | null; openHomeworkDueAt: string | null };
   /**
    * The start of the student's nearest LESSON (not finished, `startsAt ∈ (now, now + NEXT_LESSON_WINDOW_MS]`),
-   * or null — the «занятие завтра в 17:00» part of a student row (93-sync-teacher-students §2.3).
+   * or null — the «занятие завтра в 17:00» part of a student row (93-sync-teacher-students §2.3). `ledBy` — only a lesson
+   * this teacher leads or co-leads: on his overview «занятие сегодня в 18:00» reads as his own (99 O3); the lists of students
+   * name any lesson.
    */
-  nextLessonAt(studentId: string, now?: number): string | null;
+  nextLessonAt(studentId: string, now?: number, ledBy?: string): string | null;
   /** How many of the student's numbers are RED now («не решено: N»). */
   redCount(studentId: string): number;
   /**
@@ -122,6 +132,8 @@ export interface MockQueries {
   statusMap(studentId: string): Map<string, HomeworkNumberStatus | null>;
   /** The student's rows as input of `buildProgressTimelineEntries` / `computeStudentStreak`. */
   timelineRows(studentId: string): TimelineStatusRow[];
+  /** The teachers' own marks on these numbers of the student, newest first (`loadTeacherMarks`; input of `teacherReviewOf`). */
+  teacherMarks(studentId: string, homeworkNumberIds: readonly string[]): TeacherMark[];
 
   // ── homework
   homework(id: string | null | undefined): HomeworkAssignment | undefined;
@@ -303,6 +315,23 @@ export function createQueries(core: MockCore): MockQueries {
     },
     timelineRows: (studentId) =>
       store.statuses.by("studentId", studentId).map((row) => ({ status: row.status, statusChangedAt: row.statusChangedAt, updatedAt: row.updatedAt })),
+    teacherMarks(studentId, homeworkNumberIds) {
+      const numbers = new Set(homeworkNumberIds);
+      return (
+        store.progressEvents
+          .by("studentId", studentId)
+          .filter((event) => event.source === "teacher" && numbers.has(event.homeworkNumberId))
+          // Of two marks at one instant the one written later is newer: a clock of tests does not move by itself.
+          .reverse()
+          .sort(byCreatedDesc)
+          .map((event) => ({
+            homeworkNumberId: event.homeworkNumberId,
+            createdAt: new Date(event.createdAt),
+            status: event.status,
+            context: { assignmentId: event.context.assignmentId, photosSeenAt: event.context.photosSeenAt },
+          }))
+      );
+    },
 
     homework: (id) => store.homeworks.get(id),
     homeworksOfStudent: (studentId) => store.homeworks.by("studentId", studentId).sort(byCreatedAsc),
@@ -346,11 +375,8 @@ export function createQueries(core: MockCore): MockQueries {
     },
 
     lesson: (id) => store.lessons.get(id),
+    lastActivityAt: (studentId) => lastActivityAt(store, studentId, core.now()),
     filterFacts(studentId) {
-      let lastActiveAt: string | null = null;
-      for (const event of store.progressEvents.by("studentId", studentId)) {
-        if (lastActiveAt === null || event.createdAt > lastActiveAt) lastActiveAt = event.createdAt;
-      }
       const nowIso = core.nowIso();
       const solvedKeys = new Set(
         store.statuses
@@ -368,14 +394,15 @@ export function createQueries(core: MockCore): MockQueries {
           numberIds: store.homeworkNumbers.by("assignmentId", row.id).map((link) => link.homeworkNumberId),
         }));
       const due = nearestOpenHomeworkDue(assignments, solvedKeys).get(studentId);
-      return { lastActiveAt, openHomeworkDueAt: due ? due.toISOString() : null };
+      return { lastActiveAt: lastActivityAt(store, studentId, core.now()), openHomeworkDueAt: due ? due.toISOString() : null };
     },
-    nextLessonAt(studentId, now = core.now()) {
+    nextLessonAt(studentId, now = core.now(), ledBy) {
       const until = now + NEXT_LESSON_WINDOW_MS;
       let earliest: number | null = null;
       for (const participant of store.participants.by("studentId", studentId)) {
         const lesson = store.lessons.get(participant.lessonId);
         if (!lesson || lesson.kind !== "LESSON" || lesson.finishedAt !== null || lesson.startsAt === null) continue;
+        if (ledBy !== undefined && lesson.teacherId !== ledBy && !coTeacherIds(lesson.id).includes(ledBy)) continue;
         const start = new Date(lesson.startsAt).getTime();
         if (!Number.isFinite(start) || start <= now || start > until) continue;
         if (earliest === null || start < earliest) earliest = start;

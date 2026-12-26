@@ -15,17 +15,17 @@ const doubtful = { correct: 3, incorrect: 0, uncertain: 1 };
 
 test("прислал фото: строка наверху и непрочитанная — и первая, и после прочтения", () => {
   for (const existing of [null, unread, read]) {
-    assert.equal(submissionNoticeAction("sent", { waitingPhotos: 1, lastCheck: null, existing }), "raise");
-    assert.equal(submissionNoticeAction("sent", { waitingPhotos: 2, lastCheck: good, existing }), "raise");
+    assert.equal(submissionNoticeAction("sent", { attachedPhotos: 1, lastCheck: null, existing }), "raise");
+    assert.equal(submissionNoticeAction("sent", { attachedPhotos: 2, lastCheck: good, existing }), "raise");
   }
 });
 
 test("автопроверка: прочитанную строку поднимает, только если решать учителю", () => {
-  assert.equal(submissionNoticeAction("checked", { waitingPhotos: 0, lastCheck: good, existing: read }), "update");
-  assert.equal(submissionNoticeAction("checked", { waitingPhotos: 0, lastCheck: doubtful, existing: read }), "raise");
+  assert.equal(submissionNoticeAction("checked", { attachedPhotos: 0, lastCheck: good, existing: read }), "update");
+  assert.equal(submissionNoticeAction("checked", { attachedPhotos: 0, lastCheck: doubtful, existing: read }), "raise");
   // О решении ещё не знают — итог проверки и есть новость.
-  assert.equal(submissionNoticeAction("checked", { waitingPhotos: 0, lastCheck: good, existing: unread }), "raise");
-  assert.equal(submissionNoticeAction("checked", { waitingPhotos: 0, lastCheck: good, existing: null }), "raise");
+  assert.equal(submissionNoticeAction("checked", { attachedPhotos: 0, lastCheck: good, existing: unread }), "raise");
+  assert.equal(submissionNoticeAction("checked", { attachedPhotos: 0, lastCheck: good, existing: null }), "raise");
 });
 
 test("ИИ не нашёл на фото ни одного номера — это тоже к учителю", () => {
@@ -35,14 +35,23 @@ test("ИИ не нашёл на фото ни одного номера — эт
 });
 
 test("ученик убрал фото: число правится молча, а без единого фото строки нет", () => {
-  assert.equal(submissionNoticeAction("removed", { waitingPhotos: 1, lastCheck: null, existing: unread }), "update");
-  assert.equal(submissionNoticeAction("removed", { waitingPhotos: 0, lastCheck: null, existing: unread }), "remove");
-  assert.equal(submissionNoticeAction("removed", { waitingPhotos: 0, lastCheck: null, existing: read }), "remove");
-  assert.equal(submissionNoticeAction("removed", { waitingPhotos: 0, lastCheck: null, existing: null }), "none");
+  assert.equal(submissionNoticeAction("removed", { attachedPhotos: 1, lastCheck: null, existing: unread }), "update");
+  assert.equal(submissionNoticeAction("removed", { attachedPhotos: 0, lastCheck: null, existing: unread }), "remove");
+  assert.equal(submissionNoticeAction("removed", { attachedPhotos: 0, lastCheck: null, existing: read }), "remove");
+  assert.equal(submissionNoticeAction("removed", { attachedPhotos: 0, lastCheck: null, existing: null }), "none");
   // Проверенная партия осталась: ученик и правда присылал решение.
-  assert.equal(submissionNoticeAction("removed", { waitingPhotos: 0, lastCheck: good, existing: read }), "update");
+  assert.equal(submissionNoticeAction("removed", { attachedPhotos: 0, lastCheck: good, existing: read }), "update");
   // Строку удалила уборка старых уведомлений: ради убранного фото её не заводим.
-  assert.equal(submissionNoticeAction("removed", { waitingPhotos: 1, lastCheck: null, existing: null }), "none");
+  assert.equal(submissionNoticeAction("removed", { attachedPhotos: 1, lastCheck: null, existing: null }), "none");
+});
+
+test("учитель отметил номер: строка правится молча, а без неё ничего не появляется", () => {
+  for (const existing of [unread, read]) {
+    assert.equal(submissionNoticeAction("marked", { attachedPhotos: 2, lastCheck: null, existing }), "update");
+    assert.equal(submissionNoticeAction("marked", { attachedPhotos: 0, lastCheck: doubtful, existing }), "update");
+  }
+
+  assert.equal(submissionNoticeAction("marked", { attachedPhotos: 2, lastCheck: null, existing: null }), "none");
 });
 
 /** Проверка: в какой час закончилась и какие вердикты поставила — «113: UNCERTAIN». */
@@ -102,6 +111,13 @@ test("текст после автопроверки: нулевые части 
   assert.equal(text({ photos: 0, correct: 0, incorrect: 0, uncertain: 0 })?.body, "ДЗ 2 · Логарифмы");
   // Пришла следующая партия: важнее то, что ещё не проверено.
   assert.equal(text({ photos: 2, correct: 5, incorrect: 0, uncertain: 1 })?.body, "ДЗ 2 · Логарифмы · 2 фото ждут проверки");
+});
+
+test("текст после отметок учителя: проверять больше нечего", () => {
+  assert.equal(text({ photos: 0, reviewed: true })?.body, "ДЗ 2 · Логарифмы · проверено учителем");
+  assert.equal(text({ photos: 0, reviewed: true }, "en")?.body, "Homework 2 · Логарифмы · reviewed by the teacher");
+  // Что решила автопроверка, важнее.
+  assert.equal(text({ photos: 0, reviewed: true, correct: 4 })?.body, "ДЗ 2 · Логарифмы · автопроверка: верно — 4");
 });
 
 test("ссылка на карточку ДЗ читается обратно, чужой якорь — нет", () => {

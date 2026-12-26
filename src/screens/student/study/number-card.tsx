@@ -23,7 +23,8 @@ export type NumberCardProps = {
  * The card of one problem (site: `StudentSingleNumberCard`, 02 S3): the student's own traffic-light status
  * (read-only — it is set by the AI check or the teacher), the statement, and the personal note. The number is the title
  * of the page and is not said again (98 §3.1; the site's `showNumberHeading={false}`), so a mark has its word beside it
- * and an unmarked problem begins with its statement. No status picker, no answer, no deadline.
+ * and an unmarked problem begins with its statement. No status picker, no answer, no deadline. Under «с ошибками» stands what
+ * it means, with the hints off too: the check says «Верно», and the number is still yellow (99 R16, §7.8).
  * A number with no statement points to its topic's tasks PDF instead, when the topic has one (93 §2.6).
  */
 export function NumberCard({ detail, onNoteFocus, onOpenTasks }: NumberCardProps) {
@@ -55,6 +56,11 @@ export function NumberCard({ detail, onNoteFocus, onOpenTasks }: NumberCardProps
                 </Text>
               )}
             </View>
+            {status === 'YELLOW' ? (
+              <Text variant="small" color="textMuted" testID="number-card-mistakes">
+                {t.mistakesHint}
+              </Text>
+            ) : null}
             {hint}
           </View>
         )}

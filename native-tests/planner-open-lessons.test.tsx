@@ -126,12 +126,15 @@ describe('staff schedule: taking, joining and giving up an open lesson', () => {
     expect(hasTestId(app, 'staff-schedule-upcoming')).toBe(true);
     const take = jest.spyOn(app.runtime.api.planner, 'takeLessonLead');
     expect(await tap(app, '#staff-schedule-lesson-les_open_free')).toBe(true);
-    expect(hasTestId(app, 'schedule-lesson-actions')).toBe(true);
-    expect(hasTestId(app, 'schedule-lesson-actions-lead')).toBe(true);
-    expect(hasTestId(app, 'schedule-lesson-actions-release')).toBe(false);
-    await tap(app, '#schedule-lesson-actions-lead');
+    // One thing can be done with somebody else's lesson: a sheet of facts with one button, not a menu (99 §6.4).
+    expect(hasTestId(app, 'schedule-lesson-actions')).toBe(false);
+    expect(hasTestId(app, 'schedule-lead-sheet')).toBe(true);
+    expect(textOf(byTestId(app, 'schedule-lead-submit')!)).toBe('Вести занятие');
+    expect(textOf(byTestId(app, 'schedule-lead-meta')!)).toContain('Ведущий пока не назначен');
+    await tap(app, '#schedule-lead-submit');
     await slide(app);
     expect(take).toHaveBeenCalledWith('les_open_free');
+    expect(hasTestId(app, 'schedule-lead-sheet')).toBe(false);
     const schedule = await call(app, () => app.mock.planner.getSchedule());
     const taken = schedule.lessons.find((lesson) => lesson.id === 'les_open_free');
     expect(taken?.hasTeacher).toBe(true);
@@ -142,8 +145,8 @@ describe('staff schedule: taking, joining and giving up an open lesson', () => {
     const app = await visit({ as: ANNA, url: '/teacher/schedule' });
     const take = jest.spyOn(app.runtime.api.planner, 'takeLessonLead');
     expect(await tap(app, '#staff-schedule-lesson-les_open_full')).toBe(true);
-    expect(hasTestId(app, 'schedule-lesson-actions-join')).toBe(true);
-    await tap(app, '#schedule-lesson-actions-join');
+    expect(textOf(byTestId(app, 'schedule-lead-submit')!)).toBe('Вести тоже');
+    await tap(app, '#schedule-lead-submit');
     await slide(app);
     expect(take).toHaveBeenCalledWith('les_open_full');
   });
@@ -154,7 +157,7 @@ describe('staff schedule: taking, joining and giving up an open lesson', () => {
     arm(app, 'planner.releaseLessonLead', 'serviceUnavailable');
     expect(await tap(app, '#staff-schedule-lesson-les_open_avail')).toBe(true);
     expect(hasTestId(app, 'schedule-lesson-actions-openBoard')).toBe(true);
-    await tap(app, '#schedule-lesson-actions-release');
+    await tap(app, '#schedule-lesson-actions-leave');
     await slide(app);
     // Asked first (98 R28): whose lesson, when, how many signed up, and that nobody is left to lead it.
     expect(release).not.toHaveBeenCalled();
@@ -168,12 +171,12 @@ describe('staff schedule: taking, joining and giving up an open lesson', () => {
     expect(hasTestId(app, 'schedule-notice')).toBe(true);
   });
 
-  // The schedule's «Новое занятие» opens the one «Новое занятие» screen (93-sync-lessons §2.5): the open lesson
-  // is its second kind, switched in the header; a created lesson opens its board in place of the form.
+  // A lesson is made in «Занятия» only (owner 24.12.2026, 99 O4): the schedule has no way to it. The open lesson is the second
+  // kind of the one «Новое занятие» screen, switched in the header; a created lesson opens its board in place of the form.
   it('«Новое занятие»: the open kind creates an open lesson and opens its board', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/schedule' });
+    const app = await visit({ as: ANNA, url: '/teacher/lessons' });
     const create = jest.spyOn(app.runtime.api.planner, 'createOpenLesson');
-    await tap(app, '#schedule-create');
+    await tap(app, '#lessons-compose');
     await app.settle();
     expect(app.path()).toBe('/teacher/lessons/new');
     expect(await tap(app, 'tab:Открытое, с записью')).toBe(true);
@@ -202,9 +205,12 @@ describe('staff schedule: taking, joining and giving up an open lesson', () => {
     expect(visibleText(app)).toContain('Разбор олимпиады');
   });
 
-  it('the developer\'s form names a teacher, and his schedule has no lead actions', async () => {
+  it('the developer\'s form names a teacher, and his schedule has neither «Новое занятие» nor lead actions', async () => {
     const app = await visit({ as: DEV, url: '/developer/schedule' });
-    await tap(app, '#schedule-create');
+    expect(visibleText(app)).not.toContain('Новое занятие');
+    await app.rntl.act(async () => {
+      app.router.push('/developer/lessons/new');
+    });
     await app.settle();
     expect(await tap(app, 'tab:Открытое, с записью')).toBe(true);
     await app.settle();
@@ -216,7 +222,7 @@ describe('staff schedule: taking, joining and giving up an open lesson', () => {
     expect(app.path()).toBe('/developer/schedule');
     expect(await tap(app, '#staff-schedule-lesson-les_open_free')).toBe(true);
     expect(hasTestId(app, 'schedule-lesson-actions-openBoard')).toBe(true);
-    expect(hasTestId(app, 'schedule-lesson-actions-lead')).toBe(false);
+    expect(hasTestId(app, 'schedule-lesson-actions-leave')).toBe(false);
   });
 });
 

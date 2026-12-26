@@ -76,6 +76,7 @@ import type {
   HintsMode,
   HomeworkAiEditView,
   HomeworkDeadlinesResponse,
+  HomeworkMarkSeen,
   HomeworkNumberStatus,
   HomeworkPlanBoardModel,
   HomeworkPlanList,
@@ -121,7 +122,7 @@ import type {
   MetaResponse,
   NotificationsResponse,
   NumberDetail,
-  NumberFindResult,
+  NumberSuggestResponse,
   NumbersChangePreview,
   PanelAction,
   PanelActionResult,
@@ -171,6 +172,7 @@ import type {
   StudentProgressTopicsResponse,
   SubmitBoardRegionResult,
   SubmitLessonItemResult,
+  TeacherHomeQuery,
   TeacherHomeSummary,
   TeacherStudentHomeworks,
   TeacherStudentLesson,
@@ -265,11 +267,12 @@ export interface ShellApi {
   getStreak(): Promise<StreakResponse>;
 
   /**
-   * `GET /numbers/find?number=<digits>` · S T D · `number` matches `^\d{1,20}$`, normalised value ≠ "0".
-   * STUDENT → open `student.number { number }`; TEACHER / DEVELOPER → `content.number { topicId, number }`.
-   * Errors: `400 invalidNumber` · `404 numberNotFound` · `500 searchFailed`.
+   * `GET /number-suggest?q=<digits>` · S T D · the numbers that begin with what was typed, in the order of the bank; `more` —
+   * there are more than six; `near` — only when `items` is empty. An empty, too long (> 20) or non-numeric `q` answers with
+   * empty lists, not with an error. A row opens `numberFindTarget`: STUDENT → `student.number { number }`; TEACHER / DEVELOPER →
+   * `content.number { topicId, number }`. Errors: `429 rateLimited` (240 / 60 s).
    */
-  findNumber(number: string): Promise<NumberFindResult>;
+  suggestNumbers(query: string): Promise<NumberSuggestResponse>;
 
   /**
    * `GET /realtime` (Server-Sent Events) · S T D · returns the unsubscribe function; synchronous, never throws.
@@ -439,11 +442,12 @@ export interface StudentHomeworkLessonApi {
  */
 export interface TeacherStudentsApi {
   /**
-   * `GET /teacher/home` · T · focus set = favorites ∪ students of his lessons for the next 7 days; pulse rows +
-   * `nextLessonAt`, `homeworkDueAt`; attention also carries submissions that need the teacher (14 days, every student
-   * of his lessons). Lessons come from `planner.listLessons` · Errors: —
+   * `GET /teacher/home?students=all` · T · focus set = favorites ∪ students of his lessons for the next 7 days; pulse rows +
+   * `nextLessonAt` (his own lesson only, 99 O3), `homeworkDueAt`; `students: "all"` — up to 40 rows instead of 8; attention
+   * also carries submissions that need the teacher (14 days, every student of his lessons). Lessons come from
+   * `planner.listLessons` · Errors: —
    */
-  getTeacherHome(): Promise<TeacherHomeSummary>;
+  getTeacherHome(query?: TeacherHomeQuery): Promise<TeacherHomeSummary>;
 
   /**
    * `GET /teacher/students?scope=&q=&activity=&hw=&sort=&show=` · T · scope favorites (default when he has any) or
@@ -547,10 +551,17 @@ export interface TeacherStudentsApi {
   downloadHomeworkPdf(assignmentId: string, part: "tasks" | "answers"): Promise<DownloadedFile>;
 
   /**
-   * `PUT /teacher/students/{studentId}/numbers/{homeworkNumberId}/status` · T · D · `null` clears.
-   * Errors: `404 studentOrNumberNotFound`.
+   * `PUT /teacher/students/{studentId}/numbers/{homeworkNumberId}/status` · T · D · body `{ status, assignmentId?,
+   * photosSeenAt? }`, `null` clears. `seen` — the homework on whose card the mark was made and the newest photo shown there: the
+   * mark closes only those photos (99 O10). A homework that is not this student's or has no such number is ignored, never
+   * refused. Errors: `404 studentOrNumberNotFound`.
    */
-  setNumberStatus(studentId: string, homeworkNumberId: string, status: HomeworkNumberStatus | null): Promise<Res<SetNumberStatusResponse>>;
+  setNumberStatus(
+    studentId: string,
+    homeworkNumberId: string,
+    status: HomeworkNumberStatus | null,
+    seen?: HomeworkMarkSeen,
+  ): Promise<Res<SetNumberStatusResponse>>;
 
   /**
    * `PUT /teacher/students/{studentId}/deadlines` · T · no screen calls it in v1.
@@ -619,7 +630,7 @@ export interface DeveloperAccountsApi {
 export interface TeacherPlannerApi {
   /**
    * `GET /teacher/lessons?upcoming=&past=` · T own · D any · runs lazy finalisation first; rows + `pendingCount`,
-   * `canDelete`. Untimed (not finished) and today's lessons in full, the nearest `upcoming` (default 30), past ones only
+   * `manage`, `boardPdfUntil`. Untimed (not finished) and today's lessons in full, the nearest `upcoming` (default 30), past ones only
    * when `past` is given (owner 23.12.2026); both 30…300, clamped. NOT the site's rule in one case: a lesson that began
    * before the viewer's midnight and is not over comes with today's, never among the past ones — the teacher's home reads
    * its running lesson from this answer (95-sync-lessons §3.5 rule 1). Errors: —
@@ -791,7 +802,7 @@ export interface TeacherPlannerApi {
   /**
    * `GET /teacher/schedule` · T only (D → `403 unauthorized`, he reads `getPlatformSchedule`) · every open lesson + the
    * caller's lessons, `lead` state per row, `canOpenBoard`; rows + `otherTeacherNames`, `studentNames` (94 R2),
-   * `boardPdfUntil` · Errors: —
+   * `boardPdfUntil`, `manage` (null for a lesson he does not lead) · Errors: —
    */
   getSchedule(opts?: Abortable): Promise<ScheduleResponse>;
 
@@ -1004,9 +1015,9 @@ export interface DeveloperApi {
   broadcast(input: BroadcastRequest): Promise<BroadcastResult>;
 
   /**
-   * `GET /developer/journal?q=&section=a,b&category=&actor=&action=&outcome=failed&days=&show=` · D · a feed newest
-   * first, portions `show` 50..500; `section` = OR of journal sections; `q` searches people only; strings rendered
-   * for the request language · Errors: —
+   * `GET /developer/journal?q=&section=a,b&category=&actor=&action=&outcome=failed|broken&days=&show=` · D · a feed newest
+   * first, portions `show` 50..500; `section` = OR of journal sections; `q` searches people only; `outcome=broken` — only the
+   * failures of the site itself (99 §4); strings rendered for the request language · Errors: —
    */
   getJournal(query: JournalQuery): Promise<JournalFeed>;
 
@@ -1184,13 +1195,13 @@ export type ApiMember = keyof ApiClient;
 export type ApiMethodName<M extends ApiMember> = keyof ApiClient[M] & string;
 
 /**
- * The complete method list (98 §4), checked by the compiler against the interfaces above: a missing or an
+ * The complete method list (99 §3), checked by the compiler against the interfaces above: a missing or an
  * extra name is a type error. Used by the completeness test of each implementation and by `qk`.
  */
 const API_METHOD_TABLE = {
   shell: {
     getMeta: true, login: true, logout: true, getMe: true, updateProfile: true, changePassword: true,
-    listNotifications: true, markNotificationsRead: true, getStreak: true, findNumber: true, subscribeRealtime: true,
+    listNotifications: true, markNotificationsRead: true, getStreak: true, suggestNumbers: true, subscribeRealtime: true,
   },
   studentStudy: {
     getHomeworkDeadlines: true, getTheoryLibrary: true, getNumberDetail: true, saveNumberNote: true, getSchedule: true,

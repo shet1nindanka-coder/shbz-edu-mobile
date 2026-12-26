@@ -296,6 +296,7 @@ describe("links", () => {
     assert.equal(path({ screen: "student.number", number: "010203" }, "STUDENT"), "/student/numbers/010203");
     assert.equal(path({ screen: "calls.list", studentId: "usr_ilya" }, "TEACHER"), "/teacher/calls?studentId=usr_ilya");
     assert.equal(path({ screen: "developer.journal", outcome: "failed", days: 1 }, "DEVELOPER"), "/developer/panel/journal?outcome=failed&days=1");
+    assert.equal(path({ screen: "developer.journal", outcome: "broken" }, "DEVELOPER"), "/developer/panel/journal?outcome=broken");
     assert.equal(path({ screen: "developer.panel", tab: "actions" }, "DEVELOPER"), "/developer/panel?tab=actions");
     assert.equal(
       path({ screen: "teacher.student.review", studentId: "usr_ilya", assignmentId: "hw_1" }, "TEACHER"),
@@ -325,6 +326,7 @@ describe("links", () => {
       ["/student/homeworks/hw_ilya_open", "STUDENT", "/student/homeworks/hw_ilya_open"],
       ["/teacher/calls?studentId=usr_ilya", "TEACHER", "/teacher/calls?studentId=usr_ilya"],
       ["/developer/panel/journal?outcome=failed&days=1", "DEVELOPER", "/developer/panel/journal?outcome=failed&days=1"],
+      ["/developer/panel/journal?outcome=broken&days=1", "DEVELOPER", "/developer/panel/journal?outcome=broken&days=1"],
       ["/developer/panel", "DEVELOPER", "/developer/panel"],
       ["/developer/panel?tab=actions", "DEVELOPER", "/developer/panel?tab=actions"],
       ["/student/numbers/010203", "STUDENT", "/student/numbers/010203"],
@@ -537,6 +539,7 @@ describe("route params", () => {
     assert.equal(panelTabParam("nope"), "status");
     assert.equal(panelTabParam(undefined), "status");
     assert.equal(journalOutcomeParam("failed"), "failed");
+    assert.equal(journalOutcomeParam("broken"), "broken");
     assert.equal(journalOutcomeParam("ok"), undefined);
     assert.equal(journalDaysParam("1"), 1);
     assert.equal(journalDaysParam("7.9"), 7);
@@ -673,6 +676,8 @@ describe("route params", () => {
     assert.deepEqual(parseAppLink({ screen: "student.lesson" }), { screen: "student.lesson" });
     assert.deepEqual(parseAppLink({ screen: "calls.list", studentId: "s" }), { screen: "calls.list", studentId: "s" });
     assert.deepEqual(parseAppLink({ screen: "calls.list" }), { screen: "calls.list" });
+    assert.deepEqual(parseAppLink({ screen: "developer.journal", outcome: "broken" }), { screen: "developer.journal", outcome: "broken" });
+    assert.deepEqual(parseAppLink({ screen: "developer.journal", outcome: "ok" }), { screen: "developer.journal" });
     assert.equal(parseAppLink({ screen: "student.homework" }), null);
     assert.equal(parseAppLink({ screen: "student.homework", assignmentId: 5 }), null);
     assert.equal(parseAppLink({ screen: "auth.login" }), null);

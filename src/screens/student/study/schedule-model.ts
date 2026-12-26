@@ -106,6 +106,18 @@ export function lessonActions(lesson: Pick<ScheduleLessonDto, "signup" | "enroll
   return { mutation, goToLesson: lesson.enrolled && lesson.status === "ACTIVE" };
 }
 
+/**
+ * Why «Отменить запись» of an own lesson that is not over is grey (99 §7.3) — a key of `dict.schedule.card`: an open lesson
+ * has begun, or the teacher set the lesson up himself. Null: it can be cancelled, or there is nothing to cancel (not his
+ * lesson, or it is over).
+ */
+export function cancelBlockedReason(
+  lesson: Pick<ScheduleLessonDto, "signup" | "enrolled" | "status" | "isOpen">,
+): "cancelStarted" | "cancelAssigned" | null {
+  if (!lesson.enrolled || lesson.status === "FINISHED" || lesson.signup === "enrolled") return null;
+  return lesson.isOpen ? "cancelStarted" : "cancelAssigned";
+}
+
 /** Keys of `dict.schedule.card` a row can carry as its one label. */
 export type LessonBadgeKey =
   | "statusActive"

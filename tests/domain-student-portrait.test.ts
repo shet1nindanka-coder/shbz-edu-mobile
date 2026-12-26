@@ -124,7 +124,9 @@ test("факты для модели: ошибки простыми словам
     recentMistakes: [{ topic: "Дроби", number: "053002", note: "Не сменил знак перед скобкой." }],
     lessonHistory: [],
     homeworkHistory: [],
-    attendance: []
+    attendance: [],
+    activityTimes: [],
+    lastActivityAt: null
   });
   const facts = buildPortraitFacts({ speed: null, teacherNote: "  ", overview });
   const json = JSON.stringify(facts);
@@ -154,7 +156,9 @@ test("buildPortraitFacts: род ученика — полем studentGender, б
     recentMistakes: [],
     lessonHistory: [],
     homeworkHistory: [],
-    attendance: []
+    attendance: [],
+    activityTimes: [],
+    lastActivityAt: null
   });
 
   assert.equal(buildPortraitFacts({ speed: null, teacherNote: null, overview, gender: "female" }).studentGender, "female");

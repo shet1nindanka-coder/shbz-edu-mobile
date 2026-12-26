@@ -1,0 +1,111 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { View } from 'react-native';
+
+import { errorText, useApi } from '@/api';
+import type { ScheduleLessonDto } from '@/api/types';
+import { RetryWaitLine, type RetryWait } from '@/components/retry-wait';
+import { keepNames, keepTimes } from '@/domain/keep-together';
+import { capitalized } from '@/domain/text';
+import { useI18n } from '@/i18n';
+import { makeStyles } from '@/theme';
+import { BottomSheet, Button, Notice, Text } from '@/ui';
+
+import { useLessonWhen } from '../lessons/use-lesson-when';
+import { invalidateAroundLesson } from '../shared/invalidate';
+import { staffLessonMeta, staffRowAction } from './schedule-logic';
+
+export type ScheduleLeadSheetProps = {
+  visible: boolean;
+  /** The lesson as the latest schedule has it; the owner keeps the last one while the sheet slides away. */
+  lesson: ScheduleLessonDto | null;
+  /** The latest schedule has it no more: there is nothing to take, only the answer to read. */
+  gone: boolean;
+  /** The server-corrected clock: «завтра, 18:30». */
+  now: number;
+  /** `api:open-lesson-lead`, shared with «Отказаться»: the owner keeps it, a reopened sheet is still locked. */
+  wait: RetryWait;
+  onClose: () => void;
+};
+
+/**
+ * Somebody else's lesson in a teacher's schedule (99 §6.4): one thing can be done with it, so its sheet is no menu — when it is, who
+ * leads it, how many have signed up, and the one button «Вести занятие» / «Вести тоже». The answer comes here: a refusal is told over the
+ * button, and the button goes when the re-read schedule says that the lesson can no longer be taken; a taken lesson closes the sheet.
+ */
+export function ScheduleLeadSheet({ visible, lesson, gone, now, wait, onClose }: ScheduleLeadSheetProps) {
+  const styles = useStyles();
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const { dict, m } = useI18n();
+  const t = dict.schedule.card;
+  const whenOf = useLessonWhen(now);
+
+  const lead = useMutation({
+    mutationFn: (lessonId: string) => api.planner.takeLessonLead(lessonId),
+    onSuccess: () => {
+      invalidateAroundLesson(queryClient);
+      onClose();
+    },
+    onError: (error) => {
+      wait.note(error);
+      // `leadClosed`, `leadersFull`, `lessonNotFound`, `leadFailed`, no network — the state moved under the teacher: the
+      // schedule is re-read to show what is really there.
+      invalidateAroundLesson(queryClient);
+    },
+  });
+
+  const action = lesson && !gone ? staffRowAction(lesson, 'TEACHER') : null;
+  const facts = lesson ? staffLessonMeta(lesson, 'TEACHER', t).full : '';
+
+  return (
+    <BottomSheet
+      visible={visible}
+      // Also on blur: a request on its way keeps the sheet, its answer has no other place.
+      onClose={() => {
+        if (!lead.isPending) onClose();
+      }}
+      // The next lesson opens without this one's refusal.
+      onClosed={() => lead.reset()}
+      closeLabel={m.common.actions.close}
+      dismissible={!lead.isPending}
+      // «Когда» is the line under it: an auto-title leaves out its own day and time there.
+      title={lesson ? keepTimes(lesson.nameNearTime) : undefined}
+      footer={
+        lesson && (action === 'lead' || action === 'join') ? (
+          <Button
+            label={action === 'lead' ? t.lead : t.join}
+            leftIcon={action === 'lead' ? 'userCheck' : 'userPlus'}
+            fullWidth
+            loading={lead.isPending}
+            disabled={wait.waiting}
+            onPress={() => lead.mutate(lesson.id)}
+            testID="schedule-lead-submit"
+          />
+        ) : undefined
+      }
+      testID="schedule-lead-sheet"
+    >
+      {lesson ? (
+        <View style={styles.body}>
+          <View style={styles.facts}>
+            <Text variant="bodyStrong" tabular testID="schedule-lead-when">
+              {capitalized(whenOf(lesson) ?? '')}
+            </Text>
+            {facts ? (
+              <Text variant="small" color="textMuted" tabular testID="schedule-lead-meta">
+                {keepNames(facts, lesson.otherTeacherNames)}
+              </Text>
+            ) : null}
+          </View>
+          {lead.isError ? <Notice tone="error" text={errorText(lead.error, t.actionFailed)} testID="schedule-lead-error" /> : null}
+          <RetryWaitLine wait={wait} testID="schedule-lead-wait" />
+        </View>
+      ) : null}
+    </BottomSheet>
+  );
+}
+
+const useStyles = makeStyles((t) => ({
+  body: { gap: t.space.md },
+  facts: { gap: t.space.xxs },
+}));

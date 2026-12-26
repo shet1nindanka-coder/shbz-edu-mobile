@@ -1,31 +1,32 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { LessonListItem } from '@/api/types';
-import { ActionSheet, MoreButton, type SheetAction } from '@/components/action-sheet';
+import { ActionSheet, MoreButton } from '@/components/action-sheet';
 import { DisclosureRow } from '@/components/disclosure-row';
 import { LessonRow } from '@/components/lesson-row';
-import { HandoutNotice, useHandout } from '@/components/lessons';
 import { useListPage } from '@/components/list-portions';
 import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
-import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { useSelectingPoll } from '@/components/selecting-poll';
 import { LESSON_LIST_STEP, nextLessonShow } from '@/domain/lesson-list';
 import { correctedNow } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
+import { useCurrentUser } from '@/providers';
 import { SectionTitleSwitch, ShellAppBar } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Dialog, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen, Text } from '@/ui';
+import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen } from '@/ui';
 
 import { LessonDetail } from './lessons/lesson-detail';
 import { groupLessons, hasScheduleAdvanced, lessonListQuery, nextOnlyPast, pastPortion } from './lessons/lessons-list-logic';
-import { invalidateAroundLesson } from './shared/invalidate';
+import { menuLessonOfListItem } from './shared/lesson-menu';
 import { PartFailure } from './shared/part-failure';
+import { useLatched } from './shared/use-latched';
+import { useLessonListMenu } from './shared/use-lesson-list-menu';
 
 /** One question to the server, whatever portions it is asked with: `useListPage` keeps the last answer to it. */
 const LIST = 'lessons';
@@ -36,17 +37,16 @@ const LIST = 'lessons';
  * stand folded behind «Прошедшие занятия (14)» and are read only when it is opened (owner 23.12.2026). Upcoming and past
  * lessons come in portions of 30; a portion that did not come says so in its own place and takes nothing off the screen.
  * «Составить» is the button of the header. A phone opens the board on a tap; a tablet shows the tapped lesson in the
- * panel next to the list, with «Открыть» and «⋯» (handout, delete).
+ * panel next to the list, with «Открыть доску» — «Назначить время» for one without it — and «⋯», the one lesson menu (99 §6.3).
  */
 export function PlannerLessonsScreen() {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
-  const queryClient = useQueryClient();
   const navigation = useAppNavigation();
   const { dict, m } = useI18n();
   const t = dict.planner.lessonsList;
-  const del = dict.planner.lessonDelete;
+  const viewer = useCurrentUser();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [upcomingShown, setUpcomingShown] = useState(LESSON_LIST_STEP);
@@ -55,11 +55,8 @@ export function PlannerLessonsScreen() {
   const [pastChosen, setPastChosen] = useState<number | null>(null);
   // The section that was opened or grown last: the portion on its way (or lost) is spoken of there.
   const [grown, setGrown] = useState<'upcoming' | 'past'>('past');
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [deleting, setDeleting] = useState<LessonListItem | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const handout = useHandout();
-  const deleteWait = useRetryWait();
+  /** The lesson whose «⋯» is open: its own state, for the panel goes over to the next lesson when this one leaves the list. */
+  const [menuId, setMenuId] = useState<string | null>(null);
 
   // Known from the last answer: a tablet with nothing but past lessons opens them by itself (`pastPortion`).
   const [onlyPast, setOnlyPast] = useState(false);
@@ -110,23 +107,7 @@ export function PlannerLessonsScreen() {
 
   const { refreshing, refresh } = usePullRefresh([lessons]);
 
-  const remove = useMutation({
-    mutationFn: (lesson: LessonListItem) => api.planner.deleteLesson(lesson.id),
-    onSuccess: (_result, lesson) => {
-      setDeleting(null);
-      queryClient.removeQueries({ queryKey: qk('planner', 'getLessonBoard', lesson.id) });
-      // The lesson also disappears from the student card, the group's lessons block and its attendance
-      // table and statistics — the same set the board's own delete refreshes.
-      invalidateAroundLesson(queryClient);
-    },
-    onError: (error) => {
-      setDeleting(null);
-      deleteWait.note(error);
-      setDeleteError(errorText(error, del.failed));
-      // `404 lessonNotFound`: somebody already removed it — show the list as it is now.
-      void lessons.refetch();
-    },
-  });
+  const menu = useLessonListMenu({ now, testID: 'lessons' });
 
   const open = (lesson: LessonListItem) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id });
   const compose = () => navigation.open({ screen: 'planner.lessonNew' });
@@ -165,12 +146,7 @@ export function PlannerLessonsScreen() {
     <>
       {/* Cached lessons stay on screen when a refresh fails: say so instead of replacing them. */}
       {stale && data ? <Notice tone="error" text={errorText(stale.error, m.common.errors.generic)} testID="lessons-refresh-error" /> : null}
-      {deleteError ? (
-        <Notice tone="error" text={deleteError} onDismiss={() => setDeleteError(null)} dismissLabel={m.common.actions.close} testID="lessons-delete-error" />
-      ) : null}
-      {/* «Delete» stays locked after a dismissed notice: the reason stays with it. */}
-      <RetryWaitLine seconds={deleteWait.seconds} testID="lessons-delete-wait" />
-      <HandoutNotice handout={handout} testID="lessons-handout-error" />
+      {menu.notices}
     </>
   );
 
@@ -234,40 +210,10 @@ export function PlannerLessonsScreen() {
       />
     ) : null;
 
-  const menuActions: SheetAction[] = selected
-    ? [
-        {
-          key: 'handout',
-          label: dict.planner.lessonBoard.downloadPdf,
-          icon: 'fileDown',
-          disabled: handout.wait.waiting,
-          onPress: () =>
-            handout.open({
-              lessonId: selected.id,
-              kind: 'LESSON',
-              date: selected.startsAt ?? selected.createdAt,
-              title: selected.title,
-              studentNames: selected.soloStudentName ? [selected.soloStudentName] : [],
-            }),
-        },
-        // Only the primary leader or the developer deletes (owner 09.12.2026); why the others cannot is told on the board.
-        ...(selected.canDelete
-          ? [
-              {
-                key: 'delete',
-                label: del.label,
-                icon: 'trash' as const,
-                tone: 'danger' as const,
-                disabled: deleteWait.waiting,
-                onPress: () => {
-                  setDeleteError(null);
-                  setDeleting(selected);
-                },
-              },
-            ]
-          : []),
-      ]
-    : [];
+  // The menu keeps its lesson while it slides away; one that has left the list closes it.
+  const ofMenu = menuId === null ? null : (ordered.find((lesson) => lesson.id === menuId) ?? null);
+  const menuLesson = useLatched(ofMenu);
+  if (menuId !== null && ofMenu === null) setMenuId(null);
 
   // One line: the way out of an empty list is the header's «Составить».
   const emptyCard = <EmptyState title={m.planner.lessonsList.empty} testID="lessons-empty" />;
@@ -298,8 +244,16 @@ export function PlannerLessonsScreen() {
         footer={
           selected ? (
             <View style={styles.actions}>
-              <Button label={dict.planner.common.open} rightIcon="forward" onPress={() => open(selected)} style={styles.open} testID="lesson-detail-open" />
-              <MoreButton name={selected.title} onPress={() => setMenuOpen(true)} testID="lesson-detail-menu" />
+              {/* The time is set on the board too: its field is the first block there. */}
+              <Button
+                label={selected.startsAt ? dict.schedule.card.openBoard : t.assignTime}
+                leftIcon={selected.startsAt ? undefined : 'calendar'}
+                rightIcon={selected.startsAt ? 'forward' : undefined}
+                onPress={() => open(selected)}
+                style={styles.open}
+                testID="lesson-detail-open"
+              />
+              <MoreButton name={selected.title} onPress={() => setMenuId(selected.id)} testID="lesson-detail-menu" />
             </View>
           ) : undefined
         }
@@ -339,33 +293,13 @@ export function PlannerLessonsScreen() {
       {body}
 
       <ActionSheet
-        visible={menuOpen && selected !== null}
-        title={selected?.title ?? ''}
-        actions={menuActions}
-        onClose={() => setMenuOpen(false)}
+        visible={theme.tablet && ofMenu !== null}
+        title={menuLesson?.title ?? ''}
+        actions={menuLesson ? menu.actionsOf(menuLessonOfListItem(menuLesson, viewer.id)) : []}
+        onClose={() => setMenuId(null)}
         testID="lesson-detail-actions"
       />
-
-      <Dialog
-        visible={deleting !== null}
-        title={del.title}
-        description={del.description}
-        confirmLabel={dict.topics.widgets.confirm.confirm}
-        pendingLabel={dict.topics.widgets.confirm.pending}
-        cancelLabel={dict.topics.widgets.confirm.cancel}
-        pending={remove.isPending}
-        onConfirm={() => {
-          if (deleting) remove.mutate(deleting);
-        }}
-        onCancel={() => setDeleting(null)}
-        testID="lesson-delete-dialog"
-      >
-        {deleting ? (
-          <Text variant="smallStrong" numberOfLines={2}>
-            {deleting.title}
-          </Text>
-        ) : null}
-      </Dialog>
+      {menu.questions}
     </Screen>
   );
 }

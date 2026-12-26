@@ -73,8 +73,12 @@ export const LIMITS = {
   maxNumbersPerInput: 2000,
   /** `MAX_HOMEWORK_NUMBERS`: numbers in one homework (`400 tooManyHomeworkNumbers`). */
   homeworkMaxNumbers: 100,
-  /** Number search input: `^\d{1,20}$`, normalised value ≠ "0". */
+  /** Number search input: `^\d{1,20}$` (`parseNumberQuery`); a zero somebody typed counts («021» is 021001). */
   numberSearchMaxDigits: 20,
+  /** `NUMBER_SUGGEST_LIMIT`: numbers under the search field. */
+  numberSuggestions: 6,
+  /** `PULSE_EXPANDED_LIMIT`: rows of «Ученики» on the teacher's overview after «Показать ещё». */
+  pulseRowsExpanded: 40,
 
   lessonDurationMinutes: { min: 15, max: 240, default: 60 },
   /** Homework draft: daily minutes; days to the deadline are clamped to 1..60. */
@@ -280,9 +284,8 @@ export const RATE_LIMITS = {
   "api:notifications": { limit: 60, windowSeconds: 60, window: "fixed", per: "user", methods: ["shell.listNotifications", "shell.markNotificationsRead"] },
   "api:realtime-connect": { limit: 30, windowSeconds: 60, window: "fixed", per: "user", methods: ["shell.subscribeRealtime"] },
   "api:streak": { limit: 120, windowSeconds: 60, window: "fixed", per: "user", methods: ["shell.getStreak"] },
-  // shell.findNumber: STUDENT 120 / 60 s, TEACHER and DEVELOPER 30 / 60 s.
-  "api:student-find-number": { limit: 120, windowSeconds: 60, window: "fixed", per: "user", methods: ["shell.findNumber"] },
-  "api:find-number": { limit: 30, windowSeconds: 60, window: "fixed", per: "user", methods: ["shell.findNumber"] },
+  // One request a digit while a person types, the same for the three roles.
+  "api:number-suggest": { limit: 240, windowSeconds: 60, window: "fixed", per: "user", methods: ["shell.suggestNumbers"] },
   "api:file-read": { limit: 120, windowSeconds: 60, window: "fixed", per: "user", methods: ["files"] },
   "api:teacher-uploads": { limit: 60, windowSeconds: 600, window: "fixed", per: "user", methods: ["content.uploadFile"] },
 

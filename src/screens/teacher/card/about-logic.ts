@@ -39,10 +39,12 @@ export function overviewHomeworkChip(homework: { state: OverviewHomeworkState; o
 
 /**
  * The result line of a recent lesson: the results once any is marked — with how many numbers still have no mark («…
- * · без отметки 5»: an unmarked one is not «не решено», 95 §2.6 item 3) — else «итоги ещё не отмечены».
+ * · без отметки 5»: an unmarked one is not «не решено», 95 §2.6 item 3) — else «итоги ещё не отмечены». The student was there
+ * but got no numbers (everything was solved on the board) — «без номеров» (99 §7.5).
  */
 export function overviewLessonResult(lesson: StudentOverviewDto['current']['lessons'][number], t: AboutDict): string {
-  if (lesson.total - lesson.unmarked === 0) return format(t.current.lessonUnmarked, { total: lesson.total });
+  if (lesson.total === 0) return t.current.lessonNoNumbers;
+  if (lesson.total === lesson.unmarked) return format(t.current.lessonUnmarked, { total: lesson.total });
   const result = format(t.current.lessonResult, {
     counts: joinCounts([
       [lesson.solved, t.counts.solved],

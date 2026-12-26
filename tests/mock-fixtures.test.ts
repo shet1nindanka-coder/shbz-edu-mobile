@@ -16,6 +16,8 @@ import { deriveLessonStatus } from "../src/domain/lesson-status";
 import { DAY_MS } from "../src/domain/moscow-time";
 import { renderNotificationText } from "../src/domain/notification-text";
 import { planErrorText } from "../src/domain/plan-error";
+import { laterLessonRows, pickNextLesson } from "../src/domain/teacher-home";
+import { SCHOOL_ZONE } from "../src/domain/time-zone";
 import { getDictionary } from "../src/i18n/get-dictionary";
 import { MOCK_FILE_SAMPLES, MOCK_PHOTO_SAMPLES, mockSampleUrl, parseMockSampleUrl } from "../src/mock/assets";
 import { DEMO_PASSWORDS, MOCK_COVERAGE, buildFixtures, defaultSiteSettings } from "../src/mock/fixtures";
@@ -101,6 +103,11 @@ describe("mock fixtures: integrity", () => {
       "les_held_igor",
       "les_held_noleader",
       "les_igor_1",
+      "les_igor_day_1",
+      "les_igor_day_2",
+      "les_igor_day_3",
+      "les_igor_day_4",
+      "les_igor_day_5",
       "les_igor_ilya",
       "les_igor_vera",
       "les_live_igor",
@@ -123,8 +130,8 @@ describe("mock fixtures: integrity", () => {
     assert.equal(store.lessons.by("teacherId", "usr_olga").length, 0);
     assert.equal(store.homeworks.by("studentId", "usr_ilya").length, 10);
     assert.equal(store.parentCalls.by("studentId", "usr_polina").length, 23);
-    assert.equal(store.auditLogs.size, 89);
-    assert.equal(store.meta.fixtures, 9);
+    assert.equal(store.auditLogs.size, 90);
+    assert.equal(store.meta.fixtures, 10);
   });
 
   it("seeds the calls switched on, while the site's own defaults keep them off", () => {
@@ -336,6 +343,17 @@ describe("mock fixtures: integrity", () => {
 });
 
 describe("mock fixtures: personas", () => {
+  it("gives Игорь a day: a running lesson, four rows of «Дальше сегодня» and one more (99 F1)", () => {
+    const { store, q } = seeded();
+    const rows = q.lessonsOfTeacher("usr_igor", "LESSON").map((lesson) => ({ ...lesson, participantsCount: store.participants.by("lessonId", lesson.id).length }));
+    const pick = pickNextLesson(rows, T0)!;
+    assert.deepEqual([pick.lesson.id, pick.live], ["les_live_igor", true]);
+    const day = laterLessonRows(pick.later, { live: pick.live, now: T0, zone: SCHOOL_ZONE });
+    assert.deepEqual([day.rows.map((lesson) => lesson.id), day.today, day.hidden], [["les_igor_day_1", "les_igor_day_2", "les_igor_day_3", "les_igor_day_4"], true, 1]);
+    // The students are his already: nine of them are shown on his overview, eight at first.
+    assert.equal(q.focusStudentIds(store.users.get("usr_igor")!).size, 9);
+  });
+
   it("orders Илья's ten homeworks by attention and labels the untitled ones «ДЗ N»", () => {
     const { store, q } = seeded();
     const statuses = q.statusMap("usr_ilya");
@@ -458,7 +476,7 @@ describe("mock fixtures: personas", () => {
       assert.ok(auditSummaryFor(row, "en"), row.id);
       assert.ok(!String(auditSummaryFor(row, "en")).includes("{"), row.id);
     }
-    assert.deepEqual(byCategory, { AI: 29, DATA: 33, AUTH: 27 });
+    assert.deepEqual(byCategory, { AI: 30, DATA: 33, AUTH: 27 });
     assert.equal(legacy, 3);
     assert.equal(store.auditLogs.filter((row) => row.outcome === "failed" && T0 - Date.parse(row.createdAt) <= DAY_MS).length, 4);
   });

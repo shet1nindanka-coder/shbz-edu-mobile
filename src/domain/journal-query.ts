@@ -7,6 +7,8 @@
 //   with the same form encoding (space → «+»).
 import { AuditCategory } from "@/domain/enums";
 
+import type { LessonCallFailure } from "./lesson-call";
+import type { PlanErrorCode } from "./plan-error";
 import { studentSearchVariants, studentSearchWords } from "./student-list";
 import { normalizeSingleLineText } from "./text";
 
@@ -43,9 +45,12 @@ export type JournalFilters = {
   actorId: string | null;
   /** Старый фильтр по коду действия (?action=lesson_plan) — ссылки из уведомлений и закладки. */
   actionQuery: string | null;
-  onlyFailed: boolean;
+  /** failed — всё, что не вышло; broken — только сбои сайта (brokenWhere). */
+  outcome: JournalOutcome | null;
   days: number;
 };
+
+export type JournalOutcome = "failed" | "broken";
 
 /** Сколько записей лента показывает сразу и на сколько растёт по «Показать ещё». */
 export const JOURNAL_STEP = 50;
@@ -138,9 +143,31 @@ export function parseJournalFilters(params: JournalSearchParams): JournalFilters
     category: parseCategory(params.category),
     actorId: params.actor?.trim() || null,
     actionQuery: params.action?.trim() || null,
-    onlyFailed: params.outcome === "failed",
+    outcome: params.outcome === "failed" || params.outcome === "broken" ? params.outcome : null,
     days: parseDays(params.days)
   };
+}
+
+/**
+ * Эти действия не выходят и у исправного сайта: кончился лимит ИИ, подбору нечего предложить, нет разрешения на камеру.
+ * Поломку у них отличает только причина (meta.reason). Упавший вызов модели («failed») здесь не нужен: он в журнале своей
+ * записью.
+ */
+const REFUSABLE_ACTIONS: readonly string[] = ["ai.refused", "ai.plan_failed", "homework.ai_edit", "lesson.call_failed"];
+const BROKEN_REASONS: readonly (PlanErrorCode | LessonCallFailure)[] = [
+  "unavailable", "emptyPlan", "network", "server", "lost", "other"
+];
+
+/**
+ * Сбои сайта — без того, что не вышло у людей. Иначе колокольчик писал «ошибок за сутки: 169», а сбой среди неверных
+ * паролей был один (тестировщики, 23.12.2026). [MOBILE] A predicate over the row instead of a Prisma `where`.
+ */
+function brokenWhere(row: JournalRow): boolean {
+  return (
+    row.outcome === "failed" &&
+    row.category !== AuditCategory.AUTH &&
+    (!REFUSABLE_ACTIONS.includes(row.action) || (BROKEN_REASONS as readonly unknown[]).includes(metaField(row.meta, "reason")))
+  );
 }
 
 /** Сколько найденных аккаунтов проверять по ученику в данных записи (отметки прогресса). */
@@ -174,12 +201,12 @@ export function journalSectionWhere(section: JournalSection): JournalRowPredicat
   return (row) => row.category !== AuditCategory.AI && prefixes.some((prefix) => row.action.startsWith(prefix));
 }
 
-function metaStudentId(meta: unknown): string | null {
+function metaField(meta: unknown, key: string): string | null {
   if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
     return null;
   }
 
-  const value = (meta as Record<string, unknown>).studentId;
+  const value = (meta as Record<string, unknown>)[key];
 
   return typeof value === "string" ? value : null;
 }
@@ -224,7 +251,7 @@ export function journalPeopleWhere(query: string | null, matchedUserIds: readonl
       return false;
     }
 
-    const studentId = metaStudentId(row.meta);
+    const studentId = metaField(row.meta, "studentId");
 
     return (
       (row.actorId !== null && ids.has(row.actorId)) ||
@@ -253,7 +280,8 @@ export function journalWhere(
     (!filters.actorId || row.actorId === filters.actorId) &&
     // contains без mode: insensitive — имена действий и так в нижнем регистре.
     (!actionQuery || row.action.includes(actionQuery)) &&
-    (!filters.onlyFailed || row.outcome === "failed") &&
+    (filters.outcome !== "failed" || row.outcome === "failed") &&
+    (filters.outcome !== "broken" || brokenWhere(row)) &&
     (since === null || new Date(row.createdAt).getTime() >= since) &&
     (!sections || sections(row)) &&
     (!people || people(row));
@@ -267,7 +295,7 @@ export function journalQueryString(filters: JournalFilters, extra: Record<string
     category: filters.category ?? undefined,
     actor: filters.actorId ?? undefined,
     action: filters.actionQuery ?? undefined,
-    outcome: filters.onlyFailed ? "failed" : undefined,
+    outcome: filters.outcome ?? undefined,
     days: filters.days === JOURNAL_DEFAULT_DAYS ? undefined : String(filters.days),
     ...extra
   };

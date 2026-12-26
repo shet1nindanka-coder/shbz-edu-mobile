@@ -2,10 +2,78 @@
 
 Public API of the shared layers, as reported by the agents that built them. Area screens and mock members build on these; read the section you need before writing code. The code is the final authority — if a signature here disagrees with the source, trust the source and fix this file.
 
-The section **«Sync of 23.12.2026, evening (98)»** right below lists what the latest sync (`docs/spec/98-sync-contract.md`)
-added to the shared layers; **«Sync of 23.12.2026 (96)»** after it, the sync before it — the video call's engine, provider and
+The section **«Sync of 24.12.2026 (99)»** right below lists what the latest sync (`docs/spec/99-sync-contract.md`) added to the
+shared layers; **«Sync of 23.12.2026, evening (98)»** after it, the sync before it; **«Sync of 23.12.2026 (96)»**, the video call's engine, provider and
 host, `ctx.submissions`, `ctx.lessonCalls`, the personal AI shares; **«December sync (94)»**, what the sync of 21.12.2026 did.
 Where an older line further down disagrees with one of them, the newer section wins.
+
+## Sync of 24.12.2026 (99)
+
+What the sync to the site at `f8b186bc` (`docs/spec/99-sync-contract.md`) added to the shared layers. Its themes: numbers are suggested
+while one types, one definition of a student's last activity, a teacher's mark closes only the photos he has seen, one menu of a
+lesson in every list.
+
+### API: 12 members, 136 methods
+
+- `shell.suggestNumbers(query)` → `NumberSuggestResponse { items, near, more }` instead of `findNumber` (gone with its two buckets; one
+  bucket `api:number-suggest`, 240 / 60 s). Rubbish answers with empty lists, never with an error; `near` only when `items` is empty.
+  Its answers stay in memory (`MEMORY_ONLY_METHODS`). A row opens `numberFindTarget(suggestion, role)`.
+- `teacherStudents.getTeacherHome({ students: "all" })` — up to 40 rows of the pulse (`LIMITS.pulseRowsExpanded`); the key of the short
+  answer stays `qk("teacherStudents", "getTeacherHome")`.
+- `teacherStudents.setNumberStatus(studentId, numberId, status, seen?)`, `seen: HomeworkMarkSeen { assignmentId, photosSeenAt }` — the
+  homework on whose card the mark was made and `photoGallery.newestAt` as drawn at the press. `HomeworkPhotoGallery` has `newestAt`
+  and `reviewedAt` («Проверены учителем»); the gallery of a student has neither.
+- `LessonManageAccess { canDelete, leave: "can" | "late" | null, primaryName, hasNumbers }` — what the one lesson menu may offer, the same
+  on `LessonListItem.manage`, `LessonBoardModel.manage` and `ScheduleLessonDto.manage` (null: a student, or a teacher who does not lead
+  it). `LessonListItem` has `boardPdfUntil` and no `canDelete`; `canLeave` is gone.
+- `JournalQuery.outcome` and `JournalFeed.filters.outcome` are `JournalOutcome` (`"failed" | "broken"`); `onlyFailed` is gone.
+- `StudentOverviewDto.current.lessons[].total` may be 0: the student was there, but got no numbers.
+
+### Domain modules (imported by path)
+
+- ★ `number-suggest` (`suggestNumbers`, `suggestNearNumbers`, `parseNumberQuery`), ★ `teacher-marks` (`teacherReviewOf`,
+  `arePhotosReviewed`), ★ `teacher-home` — `pickNextLesson(lessons, now)` → `{ lesson, live, later }` over the rows of
+  `planner.listLessons` and `laterLessonRows(later, { live, now, zone })` → `{ rows, today, hidden }`. `schedule-view` has another `pickNextLesson`.
+- `journal-query` — `outcome: "broken"` is «Только сбои сайта»; `developer-alerts` — `ERRORS_JOURNAL`, the filters the notice «Ошибки на
+  платформе» counts with and links to. `student-overview` — `current.lessonsWithNumbers` (what the AI portrait reads), inputs
+  `lessonsWithoutNumbers`, `activityTimes`, `lastActivityAt`.
+
+### Mock context additions
+
+- **`q.lastActivityAt(studentId)`** — the only «when was he active last»: marks (not those a lesson makes by closing itself),
+  homework checks and photos, hand-ins and presence at a lesson, and a mark without any history. Lists, the filter «Активность»,
+  the overview, «Об ученике», calls and accounts read it (`q.filterFacts` too); no member counts it itself. The rows of a window —
+  `activityRows` / `activityTimesOf` of `rules/student-activity.ts` (the statistics, the days with activity).
+- `q.nextLessonAt(studentId, now?, ledBy?)` — `ledBy`: only lessons this teacher leads (his overview). `q.teacherMarks(studentId,
+  numberIds)` — the teachers' marks, newest first.
+- `ctx.notify.teacherMarked(studentId, homeworkNumberId, markedById)` — after the transaction and the emit of a teacher's mark: the
+  bell rows of the homeworks with this number say «проверено учителем», the row of the one who marked goes read. It never makes or
+  raises a row, and it is silent when nothing changed. `ProgressReferences.photosSeenAt` keeps what he saw.
+- Fixtures: `FIXTURES_REVISION = 10` for the whole sync (do not bump again within it): Игорь's day `les_igor_day_1…5`, the photos of
+  `hw_maria_legacy` checked by hand, a selection the model returned nothing for. `PERSIST_BUSTER` is `shbz-query-v4`.
+
+### Navigation and kit
+
+- `developer.journal { outcome?: "failed" | "broken" }`; an old link with `failed` keeps its meaning.
+- `SheetAction.disabledLabel` (and of `SheetActionRow`): with `disabled`, a cause that names the action itself («Удалить может только Анна
+  Петрова») stands IN PLACE of the label; `reason` is for a cause that does not name it, under the label. Each is one line; a screen
+  reader says the label and the cause whole.
+- `SearchField` is gone with `theme.sizes.search`: the number search (`screens/shell/number-search`) is a large line without a frame, the
+  search of a list is `ListToolbar`.
+
+### Pieces of the areas
+
+- **The one lesson menu** — `screens/planner/shared/lesson-menu.ts` (pure: the rows, their order, the reason of a grey one, the question of
+  «Отказаться»; `menuLessonOfListItem` / `OfSchedule` / `OfBoard` turn the three DTOs into one) and `use-lesson-menu.tsx` (what the rows do,
+  their two dialogs). `use-lesson-list-menu.tsx` adds the requests, refusals and cool-downs for «Занятия» and «Расписание»; the
+  board puts its own rows in with `withBoardRows`. A new action of a lesson goes there, not into one screen. Somebody else's lesson has
+  no menu: `schedule/schedule-lead-sheet.tsx`.
+- **The first star** — `withFirstStar(state, favorites)` of `teacher/students/list-state` and of `developer/accounts/accounts-logic`: while
+  there are no favorites the list shows everybody, and the tab is named «все» at the press, or the first star would hide the rest.
+- **The AI pick form** — `askAi(participantId, params)` of `use-lesson-board` / `use-draft-board` resolves to the words of a refusal or to
+  null; `AiPickSheet` closes on null alone, so the wish is never lost.
+
+All areas of this sync are built: no `SYNC-TODO`, no `notImplemented` call and no `<SyncPlaceholderScreen>` is left.
 
 ## Sync of 23.12.2026, evening (98)
 
@@ -72,7 +140,7 @@ homework have come, a draft is edited like an issued homework.
   (`updatedAt` stays — it is the moment the set was asked of the AI).
 - Control `availabilityOutcome: "oneSilent"` (one of the two sources does not answer). `rules/server-monitor.ts`: every check,
   periodic or manual, is `mockSourceResults` (check-host 20 nodes, Globalping 15) judged by the domain's `combineSources`.
-- Fixtures: `FIXTURES_REVISION = 9` for the whole sync (do not bump again within it); 11 drafts, 9 `homework-submitted` rows.
+- Fixtures: `FIXTURES_REVISION` was 9 for the whole sync; 11 drafts, 9 `homework-submitted` rows.
 
 ### Navigation additions
 
@@ -102,7 +170,7 @@ homework have come, a draft is edited like an issued homework.
   `clearNumberDrafts`: typed, unsaved statements and answers of a topic's numbers, in memory only; cleared by a sign-out and by a
   reset of the demo data.
 - ★ `@/components/lesson-row` — `<LessonRow lesson now past? selected? inset? divider onPress />`: a lesson of `planner.listLessons` in a
-  list of the staff («Занятия», «Ближайшие занятия» of the overview), and `<LessonRowBase title caption attention? mark meta? … />`, the
+  list of the staff («Занятия»), and `<LessonRowBase title caption attention? mark meta? … />`, the
   same look over another DTO (a student's summary). What a row says is `lessonRowView(lesson, { now, past, locale, t, zone })`
   (`lesson-row/logic`, pure; the card of the next lesson reads it too): the rule of 98 §3.5 is written once.
 - `ScheduleRowTime` comes with `useTightScheduleRow()`: on a phone with a large OS font the seats of a row go from its right edge into
@@ -550,7 +618,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 **`@/api/types`** (no React) — the catalogue of 00 §1:
 - `primitives.ts`: `IsoDateTime`, `DateKey`, `Locale`, `UserRole`, `HomeworkNumberStatus`, `DerivedLessonStatus`, `LessonStatus`, `AttendanceStatus`, `SolutionCheckStatus`, `SolutionVerdict`, `ErrorKind`, `PlanErrorCode`, `PlanErrorRaw`, `CheckErrorCode`, `CreatePlanOutcome`, `ProgressSource`, `NotificationType`, `ReportPeriod`, `ThemeMode`, and the rest of §1.1. Each enum also has a runtime value list (`USER_ROLES`, `ATTENDANCE_STATUSES`, `ERROR_KINDS`, `PLAN_ERROR_CODES`, `PLAN_ERROR_PREFIX`, `DEFAULT_LOCALE`, …) for validators.
 - `entities.ts`: store rows — `User`, `StudentProfile`, `StudentGroup`, `ParentCallLog`, `StoredFile`, `Topic`, `TopicHomeworkNumber`, `StudentTopicNumberStatus`, `ProgressStatusEvent`, `HomeworkAssignment`, `HomeworkCheck`, `HomeworkCheckResult`, `Lesson`, `LessonParticipant`, `LessonAssignmentItem`, `LessonItemSubmission`, `Notification`, `AuditLog`, `SiteSettings`, `Session`, and the others of §1.2.
-- `shared.ts`: `ApiErrorBody`, `ApiErrorCode`, `GlobalErrorCode`, `EndpointErrorCode`, `NotFoundErrorCode`, `UploadErrorCode`, `KnownApiErrorCode` (with `GLOBAL_ERROR_CODES`, `NOT_FOUND_ERROR_CODES`, `UPLOAD_ERROR_CODES`); `FileRef`, `StoredFileRef`, `PhotoRef`, `AttachedPhoto`, `DownloadedFile`, `FileUpload`, `PhotoUpload`, `UploadCallOptions`; `AuthenticatedUser`, `LoginRequest`, `LoginResponse`, `MeResponse`, `MetaResponse`; `InterfacePreferences`, `DEFAULT_INTERFACE_PREFERENCES`; `ScreenId`, `NavSection`, `NavTarget`, `DeveloperPanelTab`; `NotificationItem`, `NotificationsResponse`, `NotificationParamsByType`; `DashboardRealtimeEvent`, `RealtimeEvent`, `RealtimeConnectionState`; `StudentStreak`, `TimelineEntry`, `NumberFindResult`.
+- `shared.ts`: `ApiErrorBody`, `ApiErrorCode`, `GlobalErrorCode`, `EndpointErrorCode`, `NotFoundErrorCode`, `UploadErrorCode`, `KnownApiErrorCode` (with `GLOBAL_ERROR_CODES`, `NOT_FOUND_ERROR_CODES`, `UPLOAD_ERROR_CODES`); `FileRef`, `StoredFileRef`, `PhotoRef`, `AttachedPhoto`, `DownloadedFile`, `FileUpload`, `PhotoUpload`, `UploadCallOptions`; `AuthenticatedUser`, `LoginRequest`, `LoginResponse`, `MeResponse`, `MetaResponse`; `InterfacePreferences`, `DEFAULT_INTERFACE_PREFERENCES`; `ScreenId`, `NavSection`, `NavTarget`, `DeveloperPanelTab`; `NotificationItem`, `NotificationsResponse`, `NotificationParamsByType`; `DashboardRealtimeEvent`, `RealtimeEvent`, `RealtimeConnectionState`; `StudentStreak`, `TimelineEntry`, `NumberSuggestion`, `NumberSuggestResponse`.
 - `shell.ts`, `student-study.ts`, `student-homework-lesson.ts`, `teacher-students.ts`, `developer-accounts.ts`, `planner.ts`, `groups-calls-stats.ts`, `content.ts`, `developer.ts`: every view model, request and response of §1.4.1–§1.4.9 under the spec's names (e.g. `GetHomeworkResponse`, `LessonBoardModel`, `TeacherStudentHomeworks`, `GroupDetailResponse`, `TopicDetail`, `DeveloperPanelData`, `JournalPage`).
 - `limits.ts`: `META_LIMITS` (exactly `MetaResponse["limits"]`), `LIMITS` (09 §1.7), `POLLING`, `REALTIME`, `AI_BUDGET_WINDOW_MS`, `AI_BUDGETS`, `AI_QUEUES`, `RETRY_AFTER_SECONDS`, `RATE_LIMITS` (per-scope limit, window and the methods sharing each bucket), `SERVER_TIME_ZONE`, `HIGHLIGHT_FLASH_MS`.
 
@@ -592,7 +660,7 @@ Shared pieces the areas added while porting their screens (each small and additi
   - `controls`: `get`, `set(key, value)`, `resetDemoData`, `clearLimiters`, `exhaust(scope, id, rule?)`, `rearmSoonLesson`, `listLimiters`, `datasetInfo`, `setAutoReseed`
   - `backend: MockContext`
 - Clocks: `createSystemClock`, `createManualClock(start)` with `advance` / `set`.
-- Fixtures: `buildFixtures(t0)`, `USER`, `TOPIC`, `numberId(label)`, `DEMO_PASSWORDS`, `DEMO_PERSONAS` (18 rows for the demo screen), `MOCK_COVERAGE`, `FIXTURES_REVISION` (9).
+- Fixtures: `buildFixtures(t0)`, `USER`, `TOPIC`, `numberId(label)`, `DEMO_PASSWORDS`, `DEMO_PERSONAS` (18 rows for the demo screen), `MOCK_COVERAGE`, `FIXTURES_REVISION` (10).
 - Store: `MockStore`, `MockPersistence`, `createMemoryStorage`, `MockStorageAdapter`, row types (`MockUser`, `MockStoredFile`, `MockJob`, `MockRowScript`, `MockPlanScript`, `ScriptedResult`).
 - Controls and samples: `MockControls`, `MockControlActions`, `LimiterPin`, `ForcedError`; `MockFileSample`, `MOCK_DOCUMENT_SAMPLES`, `mockSampleUrl`, `parseMockSampleUrl`.
 - Rule V: `scriptVerdict`, `selectFoundNumbers`, `scriptHomeworkCheck`, `scriptLessonSubmission`, `scriptedResult`, `failedCheckError`, `failureRefundsBudget`, `MOCK_MODEL_NAME`.
@@ -702,14 +770,14 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `@/services/preferences`: `createPreferencesStore(storage)` (implements `PreferencesStore` plus `loadAll`, `setBiometricLock`, `setReminder`), `PREFERENCE_KEYS`, defaults and parsers; `getInterfaceSnapshot()` / `noteInterfaceSnapshot(change)` — a provider-free copy of the language and theme mode the app shows (ru / system until loaded; `PreferencesProvider` updates it on load and on every change), read by the root error shell, which renders in place of the providers.
 - `@/services/session`: `tokenStorage` (`clear()` → `false` only if a token may still be restored: removal falls back to overwriting with `""`, then to a signed-out marker — a fingerprint — that the next start honours for that token only), `guardApiClient(client, handlers, { generation? })` (with `generation`, an answer to a call issued in an older generation is not reported), `createSessionTokenSlot(install)` (the installed token + its generation), `createSessionCache`, `parseCachedUser`.
 
-**`m.shell`** (ru + en): `tabs.*` (capitalised section titles), `nav.more`, `launch.*`, `login.*`, `settings.*`, `biometrics.*`, `numberSearch.*`, `reminders.*`, `demo.*`.
+**`m.shell`** (ru + en): `tabs.*` (capitalised section titles), `nav.more`, `launch.*`, `login.*`, `settings.*`, `biometrics.*`, `reminders.*`, `demo.*`.
 
 **Shared composites and hooks** (`src/components`) — what several areas need lives here, never in one area's folder:
 - `@/components/retry-wait`: `useRetryWait()` → `{ seconds, waiting, note(error) }` — feed every mutation error to `note`; an answer that names `retryAfterSeconds` (`429` or `503`) keeps the control disabled until the wait is over (never retried on the user's behalf). `<RetryWaitLine wait={wait} />` (or `seconds={…}`) — «Повторить можно через 45 секунд.», nothing at 0: render it unconditionally next to the locked control, never inside a dismissible error notice / `error ? …` branch (the lock outlives the notice), once per locked group of controls. `useWaitText()` → `{ time(seconds), retryIn(seconds) }`, `useCountdown(untilMs)`, `formatWait(seconds, locale, forms)`, `secondsLeft(until, nowMs)`. A cool-down is a DURATION, not a wall-clock deadline: `useRetryWait` is built on `useDurationLock()` → `{ seconds, locked, start(seconds), clear() }` and `useWaitClock({ seconds, at } | null)` (pure core `wait-clock.ts`: wall-clock time between two readings is subtracted, a step back counts as nothing — a clock set back never lengthens a lock, time in the background still counts). Use them for every `retryAfterSeconds` lock (a lock built as `Date.now() + wait*1000` + `useCountdown` grows with a backward clock change); `useCountdown(untilMs)` stays for real moments on the clock (a lesson start). When a wait also gates an action (the note editor), show the gate's own clock (`NoteEditor.waitSeconds`), never a second clock derived from the moment: the shown «Повторить» and the real gate must agree.
 - `@/components/load-failure`: `<LoadFailure query={query} home? testID />` (or `error` / `failedAt` / `onRetry` / `retrying` for a read that is not one query) — the first-load error shell of every section: site title, the server's text, «Попробовать снова», which comes back only after a named `retryAfterSeconds` has passed; `home` adds «На главную» (not on a screen of the dock or under a «‹» link: the way out is there already). Helpers: `isLoadFailed(query)`, `loadFailureOf(query)` → `{ error } | null`, `isWaitingForNetwork(query)`. Pattern: `data ? … : isLoadFailed(query) ? <LoadFailure query={query} /> : <LoadingState />`.
 - `@/components/undo-toast`: `<UndoToast text undoLabel onUndo testID />` — the floating "done — Undo" card.
 - `@/components/date-time`: `useDateTimeLabels()` — the `labels` of `DateTimeField`.
-- `@/components/action-sheet`: `<ActionSheet visible title actions={[{ key, label, icon, tone?, disabled?, reason?, onPress }]} onClose testID />` (opened by `<MoreButton>`) — a "⋯" menu as a sheet of rows; choosing a row closes the sheet, and the action runs only after the sheet has left the tree (an action usually opens a dialog, and on iOS a modal asked to appear while another is still presented is never shown).
+- `@/components/action-sheet`: `<ActionSheet visible title actions={[{ key, label, icon, tone?, disabled?, disabledLabel?, reason?, onPress }]} onClose testID />` (opened by `<MoreButton>`) — a "⋯" menu as a sheet of rows; choosing a row closes the sheet, and the action runs only after the sheet has left the tree (an action usually opens a dialog, and on iOS a modal asked to appear while another is still presented is never shown).
 - `@/components/lessons`: `useHandout()` + `<HandoutNotice handout />` (the printable handout of a lesson), `handoutFileId` / `handoutFileName` / `handoutMimeType`, `notePlanRequested` / `planRequestedAtOf` (anchors of a plan regeneration) — shared by the planner boards and the «Занятия» tab of the student card.
 - `@/components/progress-history`: `<ProgressHistorySheet studentId homeworkNumberId visible onClose />` — status history of a student's number (homework review, lesson board, developer journal).
 - `@/components/number-select-card`: `<NumberSelectCard number status? selected conditionLatex? footnote? disabled? soft? onToggle />` (`soft` — it stands inside a card: the statement without a panel of its own) — the selectable number card (08 §5.4) of the «Выдать ДЗ» tab and of `LessonNumberPicker` (`@/components/lesson-number-picker`, the one number grid: composer, board, student card).
@@ -777,7 +845,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 ### `@/ui`
 
 **Text and icons**
-- `Text` — `<Text variant="sectionTitle" color="textMuted" tabular>`; variants are the keys of `typography`. OS font scaling is capped at `MAX_FONT_SCALE` (1.3) — in `Text` and in every `TextInput` wrapper (`TextField`, `TextArea`, `SearchField`), so typed text and labels scale together inside fixed-height controls.
+- `Text` — `<Text variant="sectionTitle" color="textMuted" tabular>`; variants are the keys of `typography`. OS font scaling is capped at `MAX_FONT_SCALE` (1.3) — in `Text` and in every `TextInput` wrapper (`TextField`, `TextArea`), so typed text and labels scale together inside fixed-height controls.
 - `Icon` — `<Icon name="bell" size={20} color="kicker" />`; `tint` takes a raw colour. `IconName`, `ICON_NAMES`.
 - `navIcons` — `navIcons.student.homeworks`, `navIcons.teacher.lessons`, `navIcons.developer.panel`, plus `settings`, `notifications`, `search`.
 - `Logo` — `<Logo size={24} variant="default" | "onDark" | "mono" />`; the words and the accessible name come from `dict.brand`.
@@ -791,7 +859,6 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `TextField` — `<TextField label value onChangeText error helper disabled left right />`; accepts all TextInput props. `left` takes a bare icon: the field insets it itself.
 - `PasswordField` — TextField plus `showLabel` and `hideLabel` (visible), optional `showAccessibilityLabel` / `hideAccessibilityLabel` (spoken, e.g. `dict.login.showPasswordAria`).
 - `TextArea` — `variant="default" | "note"`, `labelAside`. Grows with its text on every platform (on web the reported content height becomes the height). `TextField` and `TextArea` show the `CharCounter` by themselves when `maxLength` is set (94 R14).
-- `SearchField` — `<SearchField value onChangeText onSubmit submitLabel error />`, the number search: the frame of `TextField` with an arrow that starts it. The keyboard's search key submits an empty field too, so the owner can show its "enter a value" error; the arrow button appears only with text.
 - `Checkbox` — `<Checkbox checked onChange label />`. `CheckMark` is the non-interactive glyph.
 - `CheckRow` — `<CheckRow label description checked onChange left />`; on a sheet it has the card's colour by itself (`useOnSheet()`).
   A checked row has the ink outline of a selected number card, never green; for a person pass `left={<Avatar name tone="neutral" />}`.
@@ -823,7 +890,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `StatusBadge` — `<StatusBadge status={GREEN|YELLOW|RED|null} label />`.
 - `CountBadge` — `<CountBadge count max={9} />`.
 - `Notice` — `<Notice tone="error|success|warning" text title action onDismiss dismissLabel announcement />`. Error and warning notices are announced (Android: live region; iOS: `useAnnounce`). With `announcement` the notice is NOT a live region and exactly that string is spoken on both platforms (`useStatusAnnouncement`): for a message in `children` or a success that must be heard; `null` silences it. Never put a ticking value (a countdown) into a notice's `text`: render it as a `RetryWaitLine` under the notice.
-- Announcements: `useAnnounce(message, enabled?)` speaks a message on iOS when it appears or changes (VoiceOver has no live regions; on Android the element's live region speaks, so nothing is added there). Both announcement hooks speak only while their screen is the focused one (`useNavigationFocused()`: true outside a navigator) and no overlay cover (the biometric lock, the iOS privacy shield; `useOverlayCovered()`) is up; a message that appears on a background tab or a screen under a pushed one is held back and spoken when the user returns, if it is still shown. `useStatusAnnouncement(message, enabled?)` is THE recipe for a transient inline status / error `Text` that has no live region (`accessibilityRole="alert"` alone is silent in TalkBack, and a live region on a conditionally mounted `Text` may not be spoken): it announces once per appearance / change on iOS and Android; do not add `accessibilityLiveRegion` to that text, do not use it for a `Notice`, a field error or next to a direct `announceForAccessibility`, and never with a ticking value. Already used by `Notice`, field errors (`FieldShell`, `SearchField`), `ErrorState` (`announcement` prop for a description that counts down), `UndoToast`, the offline strip and the file viewer's page messages. `useEventAnnouncement(active?)` → `announce(text)` speaks an EVENT of a screen (a check finished, «Фото добавлено») on iOS and Android with the same focus rule: away from the screen (or `active` false — the app in the background) the latest message is held and spoken on return; call the hook before the effects that announce. `announceOnIOS(text)` is the imperative form for a moment («Скопировано»; dropped while covered); call `AccessibilityInfo.announceForAccessibility` directly only where no live region speaks the event on Android either. A field's inline error is also its input's `accessibilityHint` (`withErrorHint`) in `TextField`, `TextArea`, `SearchField`, `Select`, `DateTimeField`.
+- Announcements: `useAnnounce(message, enabled?)` speaks a message on iOS when it appears or changes (VoiceOver has no live regions; on Android the element's live region speaks, so nothing is added there). Both announcement hooks speak only while their screen is the focused one (`useNavigationFocused()`: true outside a navigator) and no overlay cover (the biometric lock, the iOS privacy shield; `useOverlayCovered()`) is up; a message that appears on a background tab or a screen under a pushed one is held back and spoken when the user returns, if it is still shown. `useStatusAnnouncement(message, enabled?)` is THE recipe for a transient inline status / error `Text` that has no live region (`accessibilityRole="alert"` alone is silent in TalkBack, and a live region on a conditionally mounted `Text` may not be spoken): it announces once per appearance / change on iOS and Android; do not add `accessibilityLiveRegion` to that text, do not use it for a `Notice`, a field error or next to a direct `announceForAccessibility`, and never with a ticking value. Already used by `Notice`, field errors (`FieldShell`), `ErrorState` (`announcement` prop for a description that counts down), `UndoToast`, the offline strip and the file viewer's page messages. `useEventAnnouncement(active?)` → `announce(text)` speaks an EVENT of a screen (a check finished, «Фото добавлено») on iOS and Android with the same focus rule: away from the screen (or `active` false — the app in the background) the latest message is held and spoken on return; call the hook before the effects that announce. `announceOnIOS(text)` is the imperative form for a moment («Скопировано»; dropped while covered); call `AccessibilityInfo.announceForAccessibility` directly only where no live region speaks the event on Android either. A field's inline error is also its input's `accessibilityHint` (`withErrorHint`) in `TextField`, `TextArea`, `Select`, `DateTimeField`.
 - `ProgressBar` — `<ProgressBar value size="sm|md|lg" accessibilityLabel />`. `completionPercent(done, total)`.
 - `CopyRow` — `<CopyRow value copiedLabel copiedAnnouncement hint label variant="field|plain" mono />`. `useCopyFeedback(holdMs?)` → `{ copied, copy(id, text) }` — the one place that writes to the clipboard (`CopyRow` and every "copy" button use it).
 - `Spinner`, `Skeleton` (`height`, `width`, `radius`, `index`).

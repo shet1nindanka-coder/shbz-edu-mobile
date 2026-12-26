@@ -13,6 +13,8 @@ import { PLAN_ERROR_CODES, PLAN_ERROR_PREFIX } from "@/api/types";
 import { shortenRecognizedAnswer } from "@/domain/latex-inline";
 import { lessonCallPhase, lessonCallsEnabled } from "@/domain/lesson-call";
 import { UNMARKED_SUBMISSION_MS, computeIdleLevel, isCheckSkipped, isExtraPartUnlocked, isLessonItemClosed, lastLessonMark } from "@/domain/lesson-live";
+import { ERRORS_JOURNAL } from "@/domain/developer-alerts";
+import { journalWhere, parseJournalFilters } from "@/domain/journal-query";
 import { deriveLessonStatus } from "@/domain/lesson-status";
 import { DAY_MS, calendarDaysBetweenMsk, isSameMskDay } from "@/domain/moscow-time";
 import { numberLevel } from "@/domain/number-level";
@@ -29,6 +31,7 @@ import { itemBounds, whiteboardPdfExpiresAt, whiteboardPhase, whiteboardWindow }
 import { getDictionary } from "@/i18n/get-dictionary";
 
 import { MOCK_CLIENT_IP, PINNED_LOGIN, PINNED_PASSWORD_USER_ID, PINNED_REALTIME_USER_ID, type MockControls } from "../controls";
+import { activityTimesOf } from "../rules/student-activity";
 import type { MockStore } from "../store/store";
 import { DEMO_PASSWORDS, TOPIC, USER, numberId } from "./ids";
 import { PLAN_ERROR_LEGACY_EMPTY } from "./lessons";
@@ -145,29 +148,9 @@ const ms = (value: string | null | undefined) => (value ? Date.parse(value) : Nu
 
 const daysBefore = (now: number, days: number) => now - days * DAY_MS;
 
-/**
- * A student's activity as the site statistics count it (93-sync-developer §3.3): progress events except lesson
- * ends, homework checks and photos, lesson submissions, being present at a lesson.
- */
-function activityTimes(store: MockStore, studentId: string, now: number): number[] {
-  const times: number[] = [];
-  for (const event of store.progressEvents.by("studentId", studentId)) if (event.source !== "lesson_end") times.push(ms(event.createdAt));
-  for (const assignment of store.homeworks.by("studentId", studentId)) {
-    for (const check of store.homeworkChecks.by("assignmentId", assignment.id)) times.push(ms(check.createdAt));
-    for (const photo of store.homeworkPhotos.by("assignmentId", assignment.id)) times.push(ms(photo.createdAt));
-  }
-  for (const row of store.participants.by("studentId", studentId)) {
-    for (const item of store.lessonItems.by("participantId", row.id)) {
-      for (const submission of store.submissions.by("itemId", item.id)) times.push(ms(submission.submittedAt));
-    }
-    const startsAt = store.lessons.get(row.lessonId)?.startsAt;
-    if ((row.attendance === "PRESENT" || row.attendance === "LATE") && startsAt) times.push(ms(startsAt));
-  }
-  return times.filter((time) => time <= now);
-}
-
+/** When the statistics saw a student last (`rules/student-activity.ts`, without the marks that have no history). */
 function lastActiveAt(store: MockStore, studentId: string, now: number): number | null {
-  const times = activityTimes(store, studentId, now);
+  const times = activityTimesOf(store, studentId, Number.NEGATIVE_INFINITY, now + 1);
   return times.length > 0 ? Math.max(...times) : null;
 }
 
@@ -2037,7 +2020,7 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
   {
     key: "journal.decemberActions",
     kind: "fixture",
-    requiredBy: ["95-sync-shell §3.6", "95-sync-developer §3.4", "95-sync-lesson-call §3.11"],
+    requiredBy: ["95-sync-shell §3.6", "95-sync-developer §3.4", "95-sync-lesson-call §3.11", "99 §9"],
     fixtureIds: ["les_g4", "hw_dasha_first", "usr_sofia", "usr_kirill"],
     check: (store, now) => {
       const rows = store.auditLogs.all();
@@ -2049,8 +2032,9 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
         calls.length === 4 &&
         calls.every((row) => row.targetId === "les_g4") &&
         calls.filter((row) => row.outcome === "failed").length === 2 &&
-        // The «errors of the last 24 hours» alert counts none of them.
-        rows.filter((row) => row.outcome === "failed" && ms(row.createdAt) > daysBefore(now, 1)).length === 4
+        // The alert «Ошибки на платформе» counts none of them, and none of the wrong passwords (99 O14).
+        rows.filter((row) => row.outcome === "failed" && ms(row.createdAt) > daysBefore(now, 1)).length === 4 &&
+        rows.filter(journalWhere(parseJournalFilters(ERRORS_JOURNAL), now)).length === 2
       );
     },
   },
@@ -2158,7 +2142,7 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
       const of = (userId: string) => rows.filter((row) => row.userId === userId);
       const params = (assignmentId: string) => rows.find((row) => row.params?.assignmentId === assignmentId)?.params;
       return (
-        rows.length === 9 &&
+        rows.length === 10 &&
         // One homework — one row at a recipient, and he issued it.
         new Set(rows.map((row) => `${String(row.params?.assignmentId)}|${row.userId}`)).size === rows.length &&
         rows.every((row) => store.homeworks.get(String(row.params?.assignmentId))?.issuedById === row.userId) &&
@@ -2171,6 +2155,83 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
         params("hw_sasha_open")?.uncertain === 1 &&
         params("hw_ilya_uncertain")?.correct === 3 &&
         params("hw_ilya_later")?.nothingFound === true
+      );
+    },
+  },
+  // ───────────────────────────── site sync (99 §9) ─────────────────────────────
+  {
+    key: "home.laterToday",
+    kind: "fixture",
+    requiredBy: ["99 §7.2", "99 §9 F1"],
+    fixtureIds: ["les_live_igor", "les_igor_day_1", "les_igor_day_2", "les_igor_day_3", "les_igor_day_4", "les_igor_day_5"],
+    check: (store, now) => {
+      const later = [1, 2, 3, 4, 5].map((index) => lesson(store, `les_igor_day_${index}`));
+      const live = lesson(store, "les_live_igor");
+      const liveEnds = ms(live.startsAt) + live.durationMinutes * 60_000;
+      return (
+        live.teacherId === USER.igor &&
+        deriveLessonStatus(live, now) === "ACTIVE" &&
+        // Four rows and «Ещё сегодня: 1»: all five after the running one, within five hours — today, unless the seed is a late evening.
+        later.every((row) => row.teacherId === USER.igor && row.autoTitle && !row.isOpen && ms(row.startsAt) > liveEnds && ms(row.startsAt) < now + 5 * 60 * 60_000) &&
+        // One student each, his set empty: the menu has nothing to print.
+        later.every((row) => {
+          const people = store.participants.by("lessonId", row.id);
+          return people.length === 1 && store.lessonItems.by("participantId", people[0]!.id).length === 0;
+        })
+      );
+    },
+  },
+  {
+    key: "photos.reviewedByTeacher",
+    kind: "fixture",
+    requiredBy: ["99 §5.2", "99 §9 F2"],
+    fixtureIds: ["hw_maria_legacy", "usr_maria", "usr_anna"],
+    check: (store) => {
+      const photos = store.homeworkPhotos.by("assignmentId", "hw_maria_legacy");
+      const newest = photos.map((row) => row.createdAt).sort().at(-1);
+      const marks = store.progressEvents.by("studentId", USER.maria).filter((row) => row.source === "teacher" && row.context.assignmentId === "hw_maria_legacy");
+      const row = store.notifications.find((entry) => entry.userId === USER.anna && entry.params?.assignmentId === "hw_maria_legacy");
+      return (
+        photos.length === 2 &&
+        store.homeworkChecks.by("assignmentId", "hw_maria_legacy").length === 0 &&
+        marks.length === 2 &&
+        marks.every((mark) => mark.context.photosSeenAt === newest && mark.createdAt > newest! && mark.status === "GREEN") &&
+        row?.params?.reviewed === true &&
+        row.params.photos === 0 &&
+        row.readAt !== null
+      );
+    },
+  },
+  {
+    key: "overview.lessonsWithoutNumbers",
+    kind: "fixture",
+    requiredBy: ["99 §5.3", "99 §9 F4"],
+    fixtureIds: ["usr_egor", "les_prev_open", "les_prev_igor", "usr_sasha", "les_dev_held"],
+    check: (store, now) => {
+      const without = (studentId: string) =>
+        store.participants
+          .by("studentId", studentId)
+          .filter((row) => (row.attendance === "PRESENT" || row.attendance === "LATE") && ms(store.lessons.get(row.lessonId)?.startsAt) > daysBefore(now, 70))
+          .filter((row) => store.lessonItems.by("participantId", row.id).length === 0)
+          .map((row) => row.lessonId)
+          .sort();
+      return without(USER.egor).join() === "les_prev_igor,les_prev_open" && without(USER.sasha).join() === "les_dev_held";
+    },
+  },
+  {
+    key: "journal.broken",
+    kind: "fixture",
+    requiredBy: ["99 §7.9", "99 §9 F3"],
+    fixtureIds: ["les_unscheduled", "usr_kirill", "usr_polina"],
+    check: (store, now) => {
+      const rows = (outcome: string) => store.auditLogs.filter(journalWhere(parseJournalFilters({ outcome }), now));
+      const planFailed = (list: ReturnType<typeof rows>) => list.filter((row) => row.action === "ai.plan_failed").map((row) => row.meta?.reason);
+      return (
+        rows("failed").length === 11 &&
+        rows("broken").length === 6 &&
+        planFailed(rows("failed")).length === 2 &&
+        planFailed(rows("broken")).join() === "emptyPlan" &&
+        store.notifications.some((row) => row.userId === USER.dev && row.type === "dev_errors" && row.href?.includes("outcome=broken") === true)
       );
     },
   },

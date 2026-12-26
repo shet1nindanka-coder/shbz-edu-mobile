@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshControl, View, type ScrollViewInstance } from 'react-native';
 
 import { errorText } from '@/api';
-import type { TeacherHomeworkAssignment, TeacherHomeworkCheck } from '@/api/types';
+import type { HomeworkNumberStatus, TeacherHomeworkAssignment, TeacherHomeworkCheck } from '@/api/types';
 import { HIGHLIGHT_FLASH_MS } from '@/api/types/limits';
 import { DisclosureRow } from '@/components/disclosure-row';
 import { useListPageStyle } from '@/components/list-page';
@@ -274,7 +274,8 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
     waitSeconds: review.wait.seconds,
     sheetNumberId: numbersFor?.assignmentId === assignment.id ? numbersFor.numberId : null,
     aiEditAvailable: data?.aiEditAvailable ?? false,
-    onStatus: review.setStatus,
+    // The homework of this very render: the mark says up to which photo the teacher has seen it.
+    onStatus: (homeworkNumberId: string, status: HomeworkNumberStatus | null) => review.setStatus(assignment, homeworkNumberId, status),
     onCancel: () => setCancelFor(assignment),
     onOpenNumber: (homeworkNumberId: string) => setNumbersFor({ assignmentId: assignment.id, numberId: homeworkNumberId, viaAll: false }),
     onOpenAll: () => setNumbersFor({ assignmentId: assignment.id, numberId: null, viaAll: true }),
@@ -444,7 +445,9 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
           if (next) setHistoryFor(next);
         }}
         onShow={(numberId) => setNumbersFor((current) => (current ? { ...current, numberId } : current))}
-        onStatus={review.setStatus}
+        onStatus={(homeworkNumberId, status) => {
+          if (numbersAssignment) review.setStatus(numbersAssignment, homeworkNumberId, status);
+        }}
         onHistory={(homeworkNumberId) => {
           queuedHistory.current = homeworkNumberId;
           setNumbersFor(null);

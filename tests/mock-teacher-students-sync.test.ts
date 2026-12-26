@@ -213,8 +213,10 @@ describe("teacherStudents: «Об ученике» after the sync (§2.7)", () =
     // les_ilya_auto starts in five days: it is planned, not history.
     const auto = mock.store.lessons.get("les_ilya_auto")!;
     assert.ok(overview.current.lessons.every((lesson) => lesson.date !== auto.startsAt));
-    // Лев's lesson starts in five days and was created ten days ago: not in his history either.
-    assert.deepEqual((await mock.api.teacherStudents.getStudentOverview("usr_orphan")).overview.current.lessons, []);
+    // Лев's lesson starts in five days and was created ten days ago: not in his history either. The one of this morning is — he was
+    // there and got no numbers (99 §5.3).
+    const lev = (await mock.api.teacherStudents.getStudentOverview("usr_orphan")).overview.current.lessons;
+    assert.deepEqual(lev.map((lesson) => [Date.parse(lesson.date) <= T0, lesson.total]), [[true, 0]]);
     // The title arrives rendered (94 R1): no title source on the wire.
     assert.ok(overview.current.lessons.every((lesson) => !("titleSource" in lesson)));
   });

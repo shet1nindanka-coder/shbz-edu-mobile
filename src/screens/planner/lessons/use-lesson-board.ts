@@ -338,14 +338,26 @@ export function useLessonBoard(lessonId: string) {
       patchBoard((current) => markParticipantPending(current, input.participantId));
       void queryClient.invalidateQueries({ queryKey: qk('planner', 'listLessons') });
     },
-    onError: (error) => {
+    onError: (error, input) => {
       planWait.note(error);
       // `participantNotFound`, `budgetExhausted`, `plannerUnavailable`, `queueFull`, `setFull`,
-      // `editInstructionRequired`, `editNeedsItems`: the previous set and error stay as they are.
-      fail(error, t.regenerateFailed);
+      // `editInstructionRequired`, `editNeedsItems`: the previous set and error stay as they are. The form says itself why
+      // its pick was not taken (`askAi`); the board is only read again.
+      if (input.params) void refetchBoard();
+      else fail(error, t.regenerateFailed);
     },
     onSettled: (_result, _error, input) => setBusyFor(input.participantId, null),
   });
+
+  /** The AI pick form of a student: null — the pick is accepted, else the words of the refusal (99 §7.6). */
+  const askAi = async (participantId: string, params: ParticipantPlanRequest): Promise<string | null> => {
+    try {
+      await regenerate.mutateAsync({ participantId, params });
+      return null;
+    } catch (error) {
+      return errorText(error, t.regenerateFailed);
+    }
+  };
 
   // A fresh click wins over a board read that left before it was saved (93-sync-lessons §2.7.4): every mark
   // emits an event and the board is re-read, and that read used to switch the chip back.
@@ -496,8 +508,8 @@ export function useLessonBoard(lessonId: string) {
     },
   });
 
-  // «Отказаться» of a co-leader before the start (93-sync-lessons §2.7.5): the lesson stays with the other
-  // leaders, this teacher no longer sees its board — he is taken to the schedule.
+  // «Отказаться» before the start (99 R9: whoever leads an open lesson, the primary leader too): this teacher no longer
+  // sees its board — he is taken to the schedule.
   const leave = useMutation({
     mutationFn: () => api.planner.releaseLessonLead(lessonId),
     onMutate: () => setNotice(null),
@@ -550,8 +562,9 @@ export function useLessonBoard(lessonId: string) {
     waits: { plan: planWait, items: itemsWait, result: resultWait, lesson: lessonWait },
     removeItem,
     addNumbers,
-    /** Without `params` — «Повторить» of a failed plan; with them — the AI pick form of the student's card. */
-    regenerate: (participantId: string, params?: ParticipantPlanRequest) => regenerate.mutate({ participantId, params }),
+    /** «Повторить» of a failed plan: the stored request runs once more. */
+    regenerate: (participantId: string) => regenerate.mutate({ participantId }),
+    askAi,
     attendance,
     /** The mark the chip shows: the server's, or a fresh click the server has not confirmed yet. */
     attendanceOf,

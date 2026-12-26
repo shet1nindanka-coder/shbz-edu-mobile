@@ -10,7 +10,7 @@ import { Icon, PressableScale, Text, TextButton } from '@/ui';
 
 import { ReviewCheckHistory } from './review-check-history';
 import { ReviewInjectionBanner } from './review-injection-banner';
-import { freshestVerdicts, latestDoneCheck, numbersToCheck } from './review-logic';
+import { freshestVerdicts, latestDoneCheck, numbersToCheck, photosWait } from './review-logic';
 import { ReviewNumberRow } from './review-number-row';
 import { ReviewPhotoGallery } from './review-photo-gallery';
 
@@ -91,8 +91,8 @@ export function ReviewHomework({
 
       <View>
         <View style={styles.listHead}>
-          {/* Rows the teacher has just marked stay listed (`kept`): the line is for a list with no rows. */}
-          {listed.length === 0 ? (
+          {/* Rows the teacher has just marked stay listed (`kept`): the line is for a list with no rows. Not over photos that wait. */}
+          {listed.length === 0 && !photosWait(assignment.photoGallery) ? (
             <Text variant="small" color="textMuted" style={styles.listTitle} testID={`review-to-check-${assignment.id}`}>
               {m.teacher.review.nothingToCheck}
             </Text>

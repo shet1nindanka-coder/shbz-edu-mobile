@@ -15,6 +15,7 @@ import { keepTogether } from "../src/domain/keep-together";
 import {
   bucketByDay,
   buildScheduleWeeks,
+  cancelBlockedReason,
   fewSeatsLeft,
   isGreenBadge,
   joinFacts,
@@ -62,6 +63,7 @@ function lesson(patch: Partial<ScheduleLessonDto> & { id: string }): ScheduleLes
     studentNames: [],
     topicTitles: [],
     boardPdfUntil: null,
+    manage: null,
     ...patch,
   };
 }
@@ -105,6 +107,26 @@ describe("a lesson row", () => {
     assert.deepEqual(lessonActions(lesson({ id: "f", signup: null, isOpen: false, enrolled: true, status: "ACTIVE" })), { mutation: null, goToLesson: true });
     for (const signup of ["full", "declined", "locked", "closed"] as const) {
       assert.deepEqual(lessonActions(lesson({ id: signup, signup })), { mutation: null, goToLesson: false });
+    }
+  });
+
+  it("«Отменить запись» stands at every own lesson that is not over: a press or a cause, never neither", () => {
+    const own = (patch: Partial<ScheduleLessonDto>) => lesson({ id: "x", enrolled: true, ...patch });
+    const offers = (row: ScheduleLessonDto) => [lessonActions(row).mutation, cancelBlockedReason(row)];
+    assert.deepEqual(offers(own({ signup: "enrolled" })), ["cancel", null]);
+    // An open lesson that has begun; a lesson the teacher set up, before the start and while it runs.
+    assert.deepEqual(offers(own({ signup: "locked", status: "ACTIVE" })), [null, "cancelStarted"]);
+    assert.deepEqual(offers(own({ signup: null, isOpen: false })), [null, "cancelAssigned"]);
+    assert.deepEqual(offers(own({ signup: null, isOpen: false, status: "ACTIVE" })), [null, "cancelAssigned"]);
+    // Nothing to cancel: it is over, or it is not his.
+    assert.deepEqual(offers(own({ signup: "locked", status: "FINISHED" })), [null, null]);
+    assert.deepEqual(offers(own({ signup: null, isOpen: false, status: "FINISHED" })), [null, null]);
+    for (const signup of ["available", "full", "request", "requested", "declined", "closed"] as const) {
+      assert.equal(cancelBlockedReason(lesson({ id: signup, signup })), null, signup);
+    }
+    // A cause is one line under the button (99 O7).
+    for (const dict of [ru, getDictionary("en")]) {
+      for (const key of ["cancelStarted", "cancelAssigned"] as const) assert.ok(dict.schedule.card[key].length <= 36, dict.schedule.card[key]);
     }
   });
 

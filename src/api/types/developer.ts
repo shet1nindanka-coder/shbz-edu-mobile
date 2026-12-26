@@ -134,6 +134,9 @@ export type JournalEntry = {
 export const JOURNAL_SECTIONS = ["homework", "lessons", "progress", "students", "accounts", "bank", "ai", "panel", "errors"] as const;
 export type JournalSection = (typeof JOURNAL_SECTIONS)[number];
 
+/** `failed` — everything that did not work out; `broken` — «Только сбои сайта» (`brokenWhere`, 99 §4). */
+export type JournalOutcome = "failed" | "broken";
+
 /** Query of `GET /developer/journal` (and of the export). */
 export type JournalQuery = {
   /** People search (≤ 100): name or surname. */
@@ -146,7 +149,7 @@ export type JournalQuery = {
   actor?: string;
   /** Legacy substring filter kept for links. */
   action?: string;
-  outcome?: "failed";
+  outcome?: JournalOutcome;
   /** 0..365, default 7; 0 = all time. */
   days?: number;
   /** 50..500, default 50. */
@@ -167,7 +170,7 @@ export type JournalFeed = {
     category: AuditCategory | null;
     actorId: string | null;
     actionQuery: string | null;
-    onlyFailed: boolean;
+    outcome: JournalOutcome | null;
     days: number;
   };
   /** For the «Кто: {name}» chip when `filters.actorId` is set. */

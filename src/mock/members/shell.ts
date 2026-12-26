@@ -4,11 +4,10 @@
  */
 import type { ShellApi } from "@/api/client";
 import type { ApiError } from "@/api/errors";
-import type { RateLimitScope } from "@/api/types";
 import { LIMITS, META_LIMITS, RATE_LIMITS, SERVER_TIME_ZONE } from "@/api/types";
 import { normalizeUserName, validateLoginInput, validatePasswordChangeInput } from "@/domain/account-validation";
 import { MINUTE_MS } from "@/domain/moscow-time";
-import { normalizeHomeworkNumber } from "@/domain/numbers";
+import { suggestNearNumbers, suggestNumbers } from "@/domain/number-suggest";
 import { isPasswordFromName } from "@/domain/password-policy";
 import { computeStudentStreak } from "@/domain/student-streak";
 import { personNameKey } from "@/domain/text";
@@ -291,28 +290,18 @@ export function createShell(ctx: MockContext): ShellApi {
       return { streak: computeStudentStreak(ctx.q.timelineRows(user.id), ctx.now(), ctx.locale()) };
     },
 
-    async findNumber(number) {
-      const user = auth.requireUser();
-      const isStudent = user.role === "STUDENT";
-      const scope: RateLimitScope = isStudent ? "api:student-find-number" : "api:find-number";
-      limits.enforce(scope);
-
-      const digits = ctx.validate.digits(number, LIMITS.numberSearchMaxDigits);
-      if (digits === null || normalizeHomeworkNumber(digits) === "0") {
-        return errors.fail({
-          status: 400,
-          code: "invalidNumber",
-          message: (dict) => (isStudent ? dict.apiStudent.findNumber.invalidNumber : dict.apiContent.findNumber.invalidNumber),
-        });
-      }
-
-      const found = ctx.q.findNumberByLabel(digits);
-      const topic = found ? ctx.q.topic(found.topicId) : undefined;
-      if (!found || !topic) {
-        throw errors.notFound("numberNotFound", (dict) => (isStudent ? dict.apiStudent.findNumber.notFound : dict.apiCommon.numberNotFound));
-      }
-      // The recorded spelling (leading zeros kept), one shape for every role.
-      return { number: found.number, topicId: topic.id, topicTitle: topic.title };
+    async suggestNumbers(query) {
+      auth.requireUser();
+      limits.enforce("api:number-suggest");
+      const typed = typeof query === "string" ? query : null;
+      const bank = ctx.q.topicsOrdered().map((topic) => ({ id: topic.id, title: topic.title, homeworkNumbers: ctx.q.numbersOfTopic(topic.id) }));
+      // One more than is shown: it says there are others. Rubbish in the query answers with empty lists, not with an error.
+      const found = suggestNumbers(bank, typed, LIMITS.numberSuggestions + 1);
+      return {
+        items: found.slice(0, LIMITS.numberSuggestions),
+        near: found.length === 0 ? suggestNearNumbers(bank, typed, LIMITS.numberSuggestions) : [],
+        more: found.length > LIMITS.numberSuggestions,
+      };
     },
 
     subscribeRealtime(listener, options) {

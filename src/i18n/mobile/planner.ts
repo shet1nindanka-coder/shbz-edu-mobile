@@ -21,7 +21,9 @@ const ru = {
     attendanceFailed: "Не удалось сохранить посещаемость.",
     // the «−» / «+» of «Сколько номеров добавить» in the AI pick sheet
     addCountDecrease: "На один меньше",
-    addCountIncrease: "На один больше"
+    addCountIncrease: "На один больше",
+    // the three modes of that sheet on a phone: the full names (still spoken) were cut to «Добавить к наб…»
+    aiModeShort: { append: "Добавить", edit: "Изменить", replace: "Заменить" }
   },
   lessonsList: {
     // the header button; its full name («Составить занятие») is the site's and stays the spoken one
@@ -62,8 +64,6 @@ const ru = {
     studentCard: "Карточка ученика"
   },
   schedule: {
-    // the title of the sheet a lesson row opens (its actions: lead, lead too, give up, open the board)
-    actions: "Действия с занятием",
     capacityDecrease: "Меньше мест",
     capacityIncrease: "Больше мест",
     // the right element of a row: places taken of the capacity, «3/10»; said in words by the site's `card.seats`
@@ -86,7 +86,8 @@ const en: typeof ru = {
     historyAria: "Status history, {number}",
     attendanceFailed: "Could not save attendance.",
     addCountDecrease: "One fewer",
-    addCountIncrease: "One more"
+    addCountIncrease: "One more",
+    aiModeShort: { append: "Add", edit: "Change", replace: "Replace" }
   },
   lessonsList: {
     compose: "Compose",
@@ -119,7 +120,6 @@ const en: typeof ru = {
     studentCard: "Student card"
   },
   schedule: {
-    actions: "Lesson actions",
     capacityDecrease: "Fewer places",
     capacityIncrease: "More places",
     seatsShort: "{taken}/{capacity}",

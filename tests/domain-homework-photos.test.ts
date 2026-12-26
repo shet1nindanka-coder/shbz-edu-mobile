@@ -9,6 +9,7 @@ import { selectCompletedCheckIdsToPrune } from "@/domain/solution-check-history"
 
 const at = (day: number, hour = 10) => new Date(Date.UTC(2026, 10, day, hour));
 const photo = (fileId: string) => ({ fileId, originalName: `${fileId}.jpg` });
+const attached = (fileId: string, attachedAt = at(9)) => ({ ...photo(fileId), attachedAt });
 const checked = (fileId: string, checkId: string, createdAt: Date, status = "DONE") => ({
   ...photo(fileId),
   checkId,
@@ -29,7 +30,7 @@ test("проверенные фото остаются фото ДЗ: после
 
 test("партии идут от свежей к старой, новая партия ждёт проверки отдельно", () => {
   const gallery = buildHomeworkPhotoGallery(
-    [photo("new")],
+    [attached("new")],
     [checked("old1", "c1", at(1)), checked("mid1", "c2", at(5)), checked("old2", "c1", at(1)), checked("mid2", "c2", at(5))]
   );
 
@@ -47,7 +48,7 @@ test("партии идут от свежей к старой, новая пар
 test("одно фото показывается один раз: среди прикреплённых, иначе в самой свежей проверке", () => {
   // Проверка не удалась — фото остались при ДЗ, и ученик запустил проверку снова.
   const gallery = buildHomeworkPhotoGallery(
-    [photo("kept")],
+    [attached("kept")],
     [
       checked("kept", "failed", at(2), "FAILED"),
       checked("twice", "failed", at(2), "FAILED"),
@@ -65,7 +66,22 @@ test("одно фото показывается один раз: среди п�
 });
 
 test("без фото галерея пуста", () => {
-  assert.deepEqual(buildHomeworkPhotoGallery([], []), { pending: [], checked: [], total: 0 });
+  assert.deepEqual(buildHomeworkPhotoGallery([], []), { pending: [], newestAt: null, reviewedAt: null, checked: [], total: 0 });
+});
+
+test("фото проверены учителем, только если все были перед ним, когда он ставил отметку", () => {
+  const review = (seenUntil: Date) => ({ markedAt: at(4), seenUntil });
+  const reviewedAt = (seen: ReturnType<typeof review> | null, ...photos: ReturnType<typeof attached>[]) =>
+    buildHomeworkPhotoGallery(photos, [], seen).reviewedAt;
+  const [first, second] = [attached("a", at(1)), attached("b", at(3))];
+
+  assert.equal(buildHomeworkPhotoGallery([first, second], []).newestAt, at(3).toISOString());
+  assert.equal(reviewedAt(review(at(3)), first, second), at(4).toISOString());
+  // Второе ученик дослал, когда страница уже была открыта: отметка поставлена позже, но его на ней не было.
+  assert.equal(reviewedAt(review(at(1)), first, second), null);
+  assert.equal(reviewedAt(null, first), null);
+  // Фото ушли в историю проверок — ждать нечему.
+  assert.equal(reviewedAt(review(at(3))), null);
 });
 
 test("история проверок по счёту не удаляет проверки, у которых ещё есть фото", () => {

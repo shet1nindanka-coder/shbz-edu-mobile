@@ -65,6 +65,27 @@ describe("teacherStudents.getStudentOverview", () => {
     assert.equal(mock.store.jobs.count((job) => job.kind === "studentPortrait"), 0);
   });
 
+  it("lists a lesson the student was at without a number; one he missed or that is long ago is not (99 §5.3)", async () => {
+    const mock = createTestMock();
+    await mock.signIn(ANNA);
+    const lessonsOf = async (id: string) => (await mock.api.teacherStudents.getStudentOverview(id)).overview.current.lessons;
+    const without = (await lessonsOf("usr_egor")).map((lesson) => [mock.store.lessons.filter((row) => row.startsAt === lesson.date)[0]?.id, lesson.total, lesson.unmarked]);
+    assert.deepEqual(without, [["les_prev_open", 0, 0], ["les_prev_igor", 0, 0]], "newest first, and not «Занятий пока не было»");
+    assert.ok((await lessonsOf("usr_egor")).every((lesson) => lesson.nameNearTime && lesson.topics.length === 0));
+
+    const seat = mock.store.participants.by("lessonId", "les_prev_open").find((row) => row.studentId === "usr_egor")!;
+    mock.store.participants.update(seat.id, { attendance: "ABSENT" });
+    assert.equal((await lessonsOf("usr_egor")).length, 1);
+    // (The session ends in thirty days without a visit.)
+    mock.clock.advance(71 * DAY_MS);
+    await mock.signIn(ANNA);
+    assert.deepEqual((await lessonsOf("usr_egor")).filter((lesson) => lesson.total === 0), []);
+
+    // Beside lessons with numbers: one list, newest first.
+    const ilya = await lessonsOf("usr_ilya");
+    assert.deepEqual(ilya.map((lesson) => lesson.date), [...ilya.map((lesson) => lesson.date)].sort().reverse());
+  });
+
   it("opens any student and 404 for an unknown one; a developer opens the card too (94 R4)", async () => {
     const mock = createTestMock();
     await mock.signIn(IGOR);

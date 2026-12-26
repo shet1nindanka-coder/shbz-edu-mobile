@@ -31,7 +31,8 @@ export type HomeworkNumberCardProps = {
  * read-only status mark (a label only for «не решено»), the statement and the student's own note with
  * autosave — its name is the placeholder while it is empty and the line under it once it has text. A number without a statement whose topic has a tasks
  * PDF offers «Условие — в PDF заданий темы», which opens it (93-sync-student §2.5 item 6). How the marks are
- * set is the screen's one hint, not the card's (item 4). The reference answer is never
+ * set is the screen's one hint, not the card's (item 4); what a yellow mark means is said here, by the mark itself and
+ * with the hints off too (99 R16, §7.8). The reference answer is never
  * sent to a student. The note uses the same editor as the number screen (the site renders both with one
  * component): a refused save stays unsaved and is sent again on blur, on «Повторить» and when the card
  * goes away; saves are sent one at a time.
@@ -77,26 +78,33 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, highli
       ) : null}
       {note.error ? <RetryWaitLine seconds={wait} testID={`number-note-wait-${number.number}`} /> : null}
 
-      <View style={styles.head}>
-        <View style={styles.title}>
-          <Text
-            variant="sectionTitle"
-            tabular
-            accessibilityRole="header"
-            accessibilityLabel={[format(dict.common.numberSign, { n: number.number }), homeworkStatusLabel(number.status, dict), topicTitle]
-              .filter(Boolean)
-              .join(', ')}
-          >
-            {number.number}
-          </Text>
-          {topicTitle ? (
-            <Text variant="small" color="textMuted" numberOfLines={1} importantForAccessibility="no" accessibilityElementsHidden testID={`number-topic-${number.number}`}>
-              {topicTitle}
+      <View style={styles.heading}>
+        <View style={styles.head}>
+          <View style={styles.title}>
+            <Text
+              variant="sectionTitle"
+              tabular
+              accessibilityRole="header"
+              accessibilityLabel={[format(dict.common.numberSign, { n: number.number }), homeworkStatusLabel(number.status, dict), topicTitle]
+                .filter(Boolean)
+                .join(', ')}
+            >
+              {number.number}
             </Text>
-          ) : null}
+            {topicTitle ? (
+              <Text variant="small" color="textMuted" numberOfLines={1} importantForAccessibility="no" accessibilityElementsHidden testID={`number-topic-${number.number}`}>
+                {topicTitle}
+              </Text>
+            ) : null}
+          </View>
+          {/* The status is read-only for a student: it is set by the check or by the teacher. */}
+          <NumberStatusMark status={number.status} />
         </View>
-        {/* The status is read-only for a student: it is set by the check or by the teacher. */}
-        <NumberStatusMark status={number.status} />
+        {number.status === 'YELLOW' ? (
+          <Text variant="small" color="textMuted" testID={`number-mistakes-${number.number}`}>
+            {t.mistakesHint}
+          </Text>
+        ) : null}
       </View>
 
       {number.conditionLatex?.trim() ? (
@@ -142,6 +150,7 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, highli
 
 const useStyles = makeStyles((t) => ({
   card: { gap: t.space.md },
+  heading: { gap: t.space.xs },
   head: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   title: { flex: 1, minWidth: 0 },
   pdf: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs, minHeight: t.sizes.minTouch, alignSelf: 'flex-start' },

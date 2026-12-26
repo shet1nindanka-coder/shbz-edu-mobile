@@ -19,7 +19,7 @@ export type ReviewAssignmentCardProps = ReviewHomeworkProps & {
   folded: boolean;
   /** The card a history link led to: ringed for a moment after the list scrolled to it. */
   highlighted: boolean;
-  /** `aiEnabled && homeworkPlanEnabled` — «Изменить с ИИ» is offered (to the issuer). */
+  /** `aiEnabled && homeworkPlanEnabled` — «Изменить с ИИ» stands on every card (disabled on somebody else's). */
   aiEditAvailable: boolean;
   onToggle: () => void;
   onCancel: () => void;

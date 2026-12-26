@@ -129,7 +129,8 @@ describe('a lesson that runs over midnight', () => {
             readyCount: 1,
             failedCount: 0,
             pendingCount: 0,
-            canDelete: true,
+            manage: { canDelete: true, leave: null, primaryName: 'Анна Петрова', hasNumbers: true },
+            boardPdfUntil: null,
           };
           return { ...answer, upcomingTotal: 0, pastTotal: 1, lessons: query?.past ? [running] : [] };
         };

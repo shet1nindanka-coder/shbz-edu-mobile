@@ -3,7 +3,7 @@
  * 93-sync-shell §3.7: homework rows link to their card, the lesson notices carry `autoTitle` / `subject`, and the
  * new types `lesson-scheduled` / `lesson-join-decided`; the sync of 23.12.2026 (96 WP-5): `whiteboard-pdf` and the
  * cancelled lesson that was assigned; the evening of 23.12.2026 (97-sync-student-shell §3.5): `homework-submitted` of the
- * staff. New rows are appended (the ids of the older ones stay).
+ * staff; 24.12.2026 (99 §9): «проверено учителем» and «Только сбои сайта». New rows are appended (the ids of the older ones stay).
  */
 import { homeworkOrderByTopic } from "@/domain/auto-title";
 import { assignmentTopicsTitle } from "@/domain/homework-topics";
@@ -82,7 +82,7 @@ export function addNotifications(b: FixtureBuilder): void {
   b.notification({ userId: USER.dev, type: "dev_ai_budget_out", createdAt: b.at(-6, 22), read: true, href: "/developer/panel", params: { used: 300, limit: 300 } });
   b.notification({ userId: USER.dev, type: "dev_storage", createdAt: b.at(-3, 11), read: true, href: "/developer/panel?tab=actions", params: { gb: "12.4" } });
   b.notification({ userId: USER.dev, type: "dev_stale_checks", createdAt: b.at(-2, 11), read: true, href: "/developer/panel?tab=actions", params: { count: 2 } });
-  b.notification({ userId: USER.dev, type: "dev_errors", createdAt: b.rel(-2 * HOUR_MS), href: "/developer/panel/journal?outcome=failed&days=1", params: { count: 4 } });
+  b.notification({ userId: USER.dev, type: "dev_errors", createdAt: b.rel(-2 * HOUR_MS), href: "/developer/panel/journal?outcome=broken&days=1", params: { count: 2 } });
   b.notification({ userId: USER.dev, type: "dev_ai_budget_warn", createdAt: b.rel(-1 * HOUR_MS), href: "/developer/panel", params: { used: 251, limit: 300 } });
 
   addSyncNotifications(b);
@@ -186,7 +186,12 @@ function addHomeworkNotices(b: FixtureBuilder): void {
       title: assignment.title,
       order: homeworkOrderByTopic(tables.homeworks.filter((row) => row.studentId === assignment.studentId)).get(assignmentId) ?? 1,
       topics: assignmentTopicsTitle(topicOf(assignment.topicId), numbers.map((number) => topicOf(number.topicId))),
-      waitingPhotos: photos.length,
+      numberIds: numbers.map((number) => number.id),
+      attachedAt: photos.map((photo) => new Date(photo.createdAt)),
+      teacherMarks: tables.progressEvents
+        .filter((event) => event.studentId === assignment.studentId && event.source === "teacher")
+        .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+        .map((event) => ({ homeworkNumberId: event.homeworkNumberId, createdAt: new Date(event.createdAt), status: event.status, context: event.context })),
       checks,
       markedAt,
     });
@@ -215,6 +220,8 @@ function addHomeworkNotices(b: FixtureBuilder): void {
   notice("hw_polina_limit", { read: true });
   notice("hw_ilya_today", { read: true });
   notice("hw_ilya_done", { read: true });
+  // ── Анна, read: photos she checked by hand — «проверено учителем» (99 F2).
+  notice("hw_maria_legacy", { read: true });
   // ── Игорь: his own homework of Илья, who is nobody's but Анна's favourite.
   notice("hw_ilya_open");
 }

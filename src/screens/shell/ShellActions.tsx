@@ -25,7 +25,7 @@ export function ShellActions() {
       <IconButton
         icon={navIcons.search}
         variant="glass"
-        accessibilityLabel={dict.numberSearch.aria}
+        accessibilityLabel={dict.numberSearch.open}
         onPress={navigation.openNumberSearch}
         testID="app-bar-search"
       />

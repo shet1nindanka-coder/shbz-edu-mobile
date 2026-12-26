@@ -1,5 +1,5 @@
-// Pure model of the teacher's overview: the nearest lessons, where a row of «Требует внимания» leads, the
-// pulse rows of «Ученики» (device-zone days).
+// Pure model of the teacher's overview: what stands under the nearest lesson, where a row of «Требует внимания» leads, the
+// pulse rows of «Ученики» (device-zone days), what is left of them under the rows.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -9,7 +9,9 @@ import { describe, it } from "node:test";
 import type { LessonListItem, StudentAttentionItem } from "../src/api/types";
 import { fixedOffsetZone } from "../src/domain/time-zone";
 import { getDictionary } from "../src/i18n/get-dictionary";
-import { attentionTarget, pulseFooterTitle, pulseRowView, upcomingLessons } from "../src/screens/teacher/home/overview-model";
+import { format } from "../src/lib/i18n/format";
+import { pickNextLesson } from "../src/domain/teacher-home";
+import { attentionTarget, inPairs, laterLessonsView, lessonWho, pulseRest, pulseRowView } from "../src/screens/teacher/home/overview-model";
 
 const lesson = (id: string, extra: Partial<LessonListItem> = {}): LessonListItem => ({
   id,
@@ -28,20 +30,66 @@ const lesson = (id: string, extra: Partial<LessonListItem> = {}): LessonListItem
   readyCount: 0,
   failedCount: 0,
   pendingCount: 1,
-  canDelete: true,
+  manage: { canDelete: true, leave: null, primaryName: "Анна Петрова", hasNumbers: true },
+  boardPdfUntil: null,
   ...extra,
 });
 
-describe("overview: lessons", () => {
-  it("puts the running lesson first, then the planned ones by start; drops finished and unscheduled", () => {
+describe("overview: the lessons after the nearest one (99 §7.2)", () => {
+  const zone = fixedOffsetZone(180);
+  const now = Date.parse("2026-11-16T09:00:00.000Z"); // 12:00
+  const days = getDictionary("ru").planner.common.days;
+  const solo = (id: string, name: string, startsAt: string, extra: Partial<LessonListItem> = {}) =>
+    lesson(id, { autoTitle: true, title: "Математика, понедельник 12:30", nameNearTime: "Математика", soloStudentName: name, startsAt, ...extra });
+  const later = (lessons: LessonListItem[]) => {
+    const pick = pickNextLesson(lessons, now);
+    return pick ? laterLessonsView(pick, { now, locale: "ru", days, zone }) : null;
+  };
+  const next = solo("next", "Илья Смирнов", "2026-11-16T09:30:00.000Z");
+
+  it("one more lesson today is a line with its time", () => {
+    assert.deepEqual(later([solo("then", "Даша Белова", "2026-11-16T14:40:00.000Z"), next]), { kind: "then", id: "then", who: "Даша Белова", when: "17:40" });
+  });
+
+  it("several are rows by the time, up to four, and the rest is a number", () => {
+    const today = ["10:30", "11:30", "12:30", "13:30", "14:30", "15:30"].map((time, index) => solo(`l${index + 1}`, `Ученик ${index + 1}`, `2026-11-16T${time}:00.000Z`));
+    assert.deepEqual(later([next, ...today.slice(0, 4)]), {
+      kind: "today",
+      rows: [
+        { id: "l1", time: "13:30", who: "Ученик 1" },
+        { id: "l2", time: "14:30", who: "Ученик 2" },
+        { id: "l3", time: "15:30", who: "Ученик 3" },
+        { id: "l4", time: "16:30", who: "Ученик 4" },
+      ],
+      hidden: 0,
+    });
+    const many = later([next, ...today]);
+    assert.ok(many?.kind === "today");
+    assert.deepEqual([many.rows.length, many.hidden], [4, 2]);
+  });
+
+  it("nothing more today: under a running lesson the nearest one of any day, under a lesson ahead nothing", () => {
+    const tomorrow = solo("tomorrow", "Лев Орлов", "2026-11-17T12:00:00.000Z");
+    assert.equal(later([next, tomorrow]), null);
+    const live = solo("live", "Илья Смирнов", "2026-11-16T08:30:00.000Z", { status: "ACTIVE" });
+    assert.deepEqual(later([live, tomorrow]), { kind: "then", id: "tomorrow", who: "Лев Орлов", when: "завтра, 15:00" });
+    assert.deepEqual(later([live, solo("far", "Лев Орлов", "2026-11-20T12:00:00.000Z")]), { kind: "then", id: "far", who: "Лев Орлов", when: "пт, 20 ноября, 15:00" });
+    assert.equal(later([live]), null);
+  });
+
+  it("calls a lesson of several, an open one and an own title by the name without the time", () => {
+    assert.equal(lessonWho({ soloStudentName: "Даша Белова", nameNearTime: "Математика" }), "Даша Белова");
+    assert.equal(lessonWho({ soloStudentName: null, nameNearTime: "Открытое занятие · Производная" }), "Открытое занятие · Производная");
+  });
+
+  it("leaves out what is over, has no time, or has nobody", () => {
     const list = [
-      lesson("later", { startsAt: "2026-11-18T14:00:00.000Z" }),
-      lesson("soon"),
-      lesson("live", { status: "ACTIVE", startsAt: "2026-11-16T08:00:00.000Z" }),
-      lesson("done", { status: "FINISHED" }),
+      next,
+      lesson("done", { status: "FINISHED", startsAt: "2026-11-16T10:00:00.000Z" }),
       lesson("nowhen", { startsAt: null }),
+      lesson("nobody", { isOpen: true, participantsCount: 0, startsAt: "2026-11-16T11:00:00.000Z" }),
     ];
-    assert.deepEqual(upcomingLessons(list).map((entry) => entry.id), ["live", "soon", "later"]);
+    assert.equal(later(list), null);
   });
 });
 
@@ -94,10 +142,19 @@ describe("overview: «Ученики»", () => {
     assert.equal(pulseRowView(idle, now, "ru", t.pulse, zone).meta, t.pulse.noActivity);
   });
 
-  it("names the footer button with the count only when the overview shows part of the students", () => {
-    const row = { id: "s", name: "Илья", redCount: 0, lastActiveAt: null, solved7: 0, streak: 0, lessonAt: null, nextLessonAt: null, homeworkDueAt: null };
-    assert.equal(pulseFooterTitle({ total: 9, rows: [row, row] }, t.pulse), "Все на главной (9)");
-    assert.equal(pulseFooterTitle({ total: 2, rows: [row, row] }, t.pulse), t.pulse.all);
+  it("says how many «Показать ещё» unfolds, and that forty of more are a part", () => {
+    const pulse = (rows: number, total: number) => pulseRest({ rows: Array.from({ length: rows }), total });
+    assert.equal(pulse(5, 5), null);
+    assert.deepEqual(pulse(8, 9), { more: 1 });
+    // Unfolding stops at forty.
+    assert.deepEqual(pulse(8, 41), { more: 32 });
+    assert.equal(pulse(40, 40), null);
+    assert.deepEqual(pulse(40, 41), { part: { shown: 40, total: 41 } });
+    assert.equal(format(t.pulse.shownPart, { shown: 40, total: 41 }), "Показаны 40 из 41. Остальные — в списке учеников, через поиск по имени.");
   });
 
+  it("lays the rows in two columns in the order of reading", () => {
+    assert.deepEqual(inPairs([1, 2, 3]), [[1, 2], [3, undefined]]);
+    assert.deepEqual(inPairs([]), []);
+  });
 });

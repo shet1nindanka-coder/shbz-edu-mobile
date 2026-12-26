@@ -6,7 +6,7 @@ import type { HomeworkPlanParticipant } from '@/api/types';
 import { ActionSheet, MoreButton, SheetActionRow, type SheetAction } from '@/components/action-sheet';
 import { useHandout } from '@/components/lessons';
 import { LoadFailure, isWaitingForNetwork } from '@/components/load-failure';
-import { RetryWaitLine } from '@/components/retry-wait';
+import { RetryWaitLine, useWaitText } from '@/components/retry-wait';
 import { uncapitalized } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, type ScreenParams } from '@/navigation';
@@ -60,6 +60,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
   const controller = useDraftBoard(planId);
   const { data: plan, board, now, notice, issueFailures } = controller;
   const handout = useHandout();
+  const waitText = useWaitText();
   const captionOf = useDraftCaptionText();
   const deadline = useDraftDeadline(plan?.deadlineAt, now);
 
@@ -233,8 +234,9 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
     );
   });
 
-  // The answer sheet is inactive while nobody has a number, and says why (owner 18.12.2026).
+  // A row that cannot be used now says why (99 §6.1): nobody has a number yet (owner 18.12.2026), or its limit cools down.
   const noNumbers = participants.every((participant) => participant.items.length === 0);
+  const coolingDown = (wait: { waiting: boolean; seconds: number }) => (wait.waiting ? { disabled: true, reason: waitText.retryIn(wait.seconds) } : {});
   const sourceLesson = plan.sourceLesson;
   const sourceLink = sourceLesson ? ({ screen: 'planner.lessonBoard', lessonId: sourceLesson.id } as const) : null;
   const menuActions: SheetAction[] = [
@@ -242,8 +244,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
       key: 'answers',
       label: t.answersPdf,
       icon: 'fileDown',
-      disabled: noNumbers || handout.wait.waiting,
-      reason: noNumbers ? dict.planner.lessonBoard.pdfNoNumbers : undefined,
+      ...(noNumbers ? { disabled: true, reason: dict.planner.lessonBoard.pdfNoNumbers } : coolingDown(handout.wait)),
       // A draft has no printable handout — only the answer sheet.
       onPress: () =>
         handout.open({
@@ -263,7 +264,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
       label: t.delete,
       icon: 'trash',
       tone: 'danger',
-      disabled: controller.waits.draft.waiting,
+      ...coolingDown(controller.waits.draft),
       onPress: () => setDeleting(true),
     },
   ];
@@ -411,9 +412,10 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
           hasItems={aiParticipant.items.length > 0}
           target="draft"
           studentName={aiParticipant.studentName}
+          waitSeconds={controller.waits.plan.seconds}
           onClose={() => setAiFor(null)}
           onClosed={reopenSheet}
-          onSubmit={(params) => controller.regenerate(aiParticipant.id, params)}
+          onSubmit={(params) => controller.askAi(aiParticipant.id, params)}
         />
       ) : null}
 

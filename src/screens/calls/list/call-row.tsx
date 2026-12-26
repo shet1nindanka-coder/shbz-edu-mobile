@@ -20,8 +20,7 @@ export type CallRowProps = {
   /** Tablet: the student the panel next to the list is about. */
   selected: boolean;
   divider: boolean;
-  /** Absent when there is nothing to open (a read-only viewer and a student without calls). */
-  onPress?: (student: ParentCallStudentOverview) => void;
+  onPress: (student: ParentCallStudentOverview) => void;
   /** Where the row sits in the list, for scrolling to it. */
   onLayout?: (studentId: string, y: number) => void;
 };
@@ -51,7 +50,7 @@ export function CallRow({ student, canRecord, highlighted, namesake, selected, d
   }, [glow, highlighted, reducedMotion, theme]);
   const glowStyle = useAnimatedStyle(() => ({ opacity: glow.get() }));
 
-  // What the row opens is said first; a row that opens nothing is named by the student alone.
+  // What the row opens is said first.
   const action = canRecord
     ? format(m.calls.row.recordAria, { name: student.studentName })
     : format(student.totalCalls > 0 ? m.calls.row.historyAria : m.calls.row.historyEmptyAria, {
@@ -73,7 +72,7 @@ export function CallRow({ student, canRecord, highlighted, namesake, selected, d
         right={chip ? <Chip tone={chip.tone} label={chip.label} /> : undefined}
         selected={selected}
         divider={divider}
-        onPress={onPress ? () => onPress(student) : undefined}
+        onPress={() => onPress(student)}
         // The ear gets the site's label of the state («Звонка ещё не было» included) and its whole meta line;
         // the eye has the chip, the days and the history behind the row.
         accessibilityLabel={accessibilityLabelOf([

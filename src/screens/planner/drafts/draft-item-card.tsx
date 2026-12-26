@@ -68,7 +68,7 @@ export function DraftItemCard({ item, inHomeworkUntil, issued, busy, removed, on
             variant="ghost"
             // Quiet, as on the student card and the lesson board: red belongs to the statuses.
             tint={theme.colors.textMuted}
-            accessibilityLabel={format(dict.planner.common.removeNumber, { n: item.number })}
+            accessibilityLabel={format(dict.planner.homeworkPlans.board.removeNumber, { n: item.number })}
             disabled={busy}
             onPress={onRemove}
             testID={`draft-item-remove-${item.homeworkNumberId}`}

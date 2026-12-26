@@ -1,4 +1,4 @@
-// «Ученик прислал решение ДЗ» on the mock store (docs/spec/98-sync-contract.md R22–R24): the scenarios of the site's
+// «Ученик прислал решение ДЗ» on the mock store (docs/spec/98-sync-contract.md R22–R24, 99 §5.2): the scenarios of the site's
 // `tests/homework-submission-notify.integration.ts`, except its race of two writes — the mock writes in one thread — and
 // the facts of the seeded rows. The pure rules are in tests/domain-homework-submission-notice.test.ts.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
@@ -227,6 +227,93 @@ describe("homework-submitted: who is told and what the row says", () => {
     assert.deepEqual(rowOf(mock, own, "usr_dev")!.target, { screen: "teacher.student.review", studentId: "usr_orphan", assignmentId: own });
   });
 
+  it("a teacher marked a number himself: the row no longer calls to check it and does not go up", () => {
+    const mock = quiet();
+    const anna = mock.store.users.get("usr_anna")!;
+    // No author: the row is at both who starred her, one of them marks. The second homework has the same numbers and a photo of its own.
+    for (const teacherId of ["usr_anna", "usr_igor"]) mock.store.favorites.insert({ id: `fav_${teacherId}`, teacherId, studentId: "usr_orphan", createdAt: mock.ctx.nowIso() });
+    const homework = issue(mock, "usr_orphan", null);
+    const second = issue(mock, "usr_orphan", null);
+    const [first, next] = mock.store.numbers.by("topicId", TOPIC).map((row) => row.id);
+    const row = (userId: string, id = homework) => rowOf(mock, id, userId)!;
+    /** Up to which photo a page opened now shows the solution. */
+    const openPage = () => mock.ctx.q.homeworkPhotos(homework).at(-1)!.createdAt;
+    const mark = (status: "GREEN" | null, homeworkNumberId: string, photosSeenAt: string) =>
+      bellsRungBy(mock, () => {
+        mock.clock.advance(MINUTE_MS);
+        mock.ctx.progress.write({ source: "teacher", status, studentId: "usr_orphan", homeworkNumberId, actor: anna, references: { assignmentId: homework, photosSeenAt } });
+        mock.ctx.notify.teacherMarked("usr_orphan", homeworkNumberId, anna.id);
+      });
+
+    attach(mock, homework, 3);
+    attach(mock, second);
+    sent(mock, homework);
+    sent(mock, second);
+    const sentAt = row("usr_igor").createdAt;
+    const page = openPage();
+
+    assert.deepEqual(mark("GREEN", first!, page), ["usr_anna", "usr_igor"]);
+    assert.match(row("usr_anna").body ?? "", /проверено учителем$/);
+    assert.match(row("usr_igor").body ?? "", /проверено учителем$/);
+    // Who marked has seen the solution; the other teacher does not know of it yet.
+    assert.notEqual(row("usr_anna").readAt, null);
+    assert.deepEqual([row("usr_igor").readAt, row("usr_igor").createdAt], [null, sentAt]);
+    // Nobody opened the card of the second homework.
+    assert.match(row("usr_anna", second).body ?? "", /1 фото ждёт проверки$/);
+    assert.equal(row("usr_anna", second).readAt, null);
+    // The next mark in a row changes nothing: the bells are quiet.
+    assert.deepEqual(mark("GREEN", next!, page), []);
+
+    // The marks were taken off: there is something to check again, but no reason to call anew.
+    mark(null, first!, page);
+    mark(null, next!, page);
+    assert.match(row("usr_anna").body ?? "", /3 фото ждут проверки$/);
+    assert.notEqual(row("usr_anna").readAt, null);
+
+    // The student sent one more photo while the teacher's page is the old one: his mark does not close it.
+    mock.clock.advance(MINUTE_MS);
+    attach(mock, homework);
+    sent(mock, homework);
+    mark("GREEN", first!, page);
+    assert.match(row("usr_anna").body ?? "", /4 фото ждут проверки$/);
+    assert.equal(row("usr_anna").readAt, null);
+    mark("GREEN", next!, openPage());
+    assert.match(row("usr_anna").body ?? "", /проверено учителем$/);
+    assert.notEqual(row("usr_anna").readAt, null);
+  });
+
+  it("the check left two numbers to the teacher: the row is read when both are marked", () => {
+    const mock = quiet();
+    const anna = mock.store.users.get("usr_anna")!;
+    const id = issue(mock, "usr_orphan");
+    const numberIds = mock.store.numbers.by("topicId", TOPIC).map((row) => row.id);
+    const mark = (homeworkNumberId: string) => {
+      mock.clock.advance(MINUTE_MS);
+      mock.ctx.progress.write({ source: "teacher", status: "GREEN", studentId: "usr_orphan", homeworkNumberId, actor: anna, references: { assignmentId: id } });
+      mock.ctx.notify.teacherMarked("usr_orphan", homeworkNumberId, anna.id);
+    };
+
+    check(mock, id, ["UNCERTAIN", "UNCERTAIN", "CORRECT"]);
+    checked(mock, id);
+    mark(numberIds[0]!);
+    assert.match(rowOf(mock, id)!.body ?? "", /автопроверка: верно — 1, вам на проверку — 1$/);
+    assert.equal(rowOf(mock, id)!.readAt, null);
+    mark(numberIds[1]!);
+    assert.match(rowOf(mock, id)!.body ?? "", /автопроверка: верно — 1$/);
+    assert.notEqual(rowOf(mock, id)!.readAt, null);
+  });
+
+  it("a mark makes no row: without photos and checks, without a row, of a number that is in no homework", () => {
+    const mock = quiet();
+    const id = issue(mock, "usr_orphan");
+    const [number] = mock.store.numbers.by("topicId", TOPIC);
+    const marked = () => bellsRungBy(mock, () => mock.ctx.notify.teacherMarked("usr_orphan", number!.id, "usr_anna"));
+    assert.deepEqual(marked(), []);
+    attach(mock, id);
+    assert.deepEqual(marked(), []);
+    assert.equal(rowOf(mock, id), undefined);
+  });
+
   it("the teacher's own title stands in the row instead of «ДЗ N»", () => {
     const mock = quiet();
     const id = issue(mock, "usr_orphan", "usr_anna", "Подготовка к пробнику");
@@ -282,6 +369,54 @@ describe("homework-submitted: through the API", () => {
     assert.equal((await mock.api.studentWork.getLatestHomeworkCheck("hw_ilya_overdue")).check?.status, "DONE");
     assert.equal(row()!.params!.photos, 0);
     assert.match(row()!.body ?? "", /автопроверка/);
+  });
+
+  it("a mark on the card closes the photos shown there; one sent meanwhile keeps waiting (99 O10)", async () => {
+    // One backend, two people: Игорь issued hw_ilya_open, its three photos wait.
+    const mock = createTestMock();
+    await mock.signIn("teacher2@example.com");
+    const card = async () => (await mock.api.teacherStudents.getStudentHomeworks("usr_ilya")).assignments.find((row) => row.id === "hw_ilya_open")!.photoGallery;
+    const row = () => mock.store.notifications.get(homeworkNoticeId("hw_ilya_open", "usr_igor"))!;
+    const opened = await card();
+    assert.deepEqual([opened.pending.length, opened.newestAt, opened.reviewedAt], [3, mock.ctx.q.homeworkPhotos("hw_ilya_open").at(-1)!.createdAt, null]);
+    assert.match(row().body ?? "", /3 фото ждут проверки$/);
+
+    mock.clock.advance(MINUTE_MS);
+    const seen = { assignmentId: "hw_ilya_open", photosSeenAt: opened.newestAt };
+    const { statusChangedAt } = await mock.api.teacherStudents.setNumberStatus("usr_ilya", "num_302", "GREEN", seen);
+    assert.deepEqual([(await card()).pending.length, (await card()).reviewedAt], [3, statusChangedAt]);
+    assert.match(row().body ?? "", /проверено учителем$/);
+    assert.notEqual(row().readAt, null);
+    // The mark remembers what he saw; the history links the homework.
+    assert.deepEqual(mock.store.progressEvents.all().at(-1)!.context, seen);
+
+    // Илья sends one more photo; Игорь still looks at the old page.
+    mock.clock.advance(MINUTE_MS);
+    await mock.signIn("ilya@example.com");
+    await mock.api.studentWork.uploadHomeworkPhotos("hw_ilya_open", [photo("late.jpg")]);
+    // A student sees neither when the photos came nor who has looked at them.
+    const own = (await mock.api.studentWork.getHomework("hw_ilya_open")).assignment.photoGallery;
+    assert.equal("newestAt" in own || "reviewedAt" in own, false);
+    await mock.signIn("teacher2@example.com");
+    await mock.api.teacherStudents.setNumberStatus("usr_ilya", "num_305", "YELLOW", seen);
+    assert.deepEqual([(await card()).pending.length, (await card()).reviewedAt], [4, null]);
+    assert.match(row().body ?? "", /4 фото ждут проверки$/);
+    assert.equal(row().readAt, null);
+  });
+
+  it("a homework that is somebody else's, or without the number, is left out of the mark, never refused", async () => {
+    const mock = createTestMock();
+    await mock.signIn("teacher2@example.com");
+    const contextAfter = async (seen: Parameters<typeof mock.api.teacherStudents.setNumberStatus>[3]) => {
+      await mock.api.teacherStudents.setNumberStatus("usr_ilya", "num_302", "GREEN", seen);
+      return mock.store.progressEvents.all().at(-1)!.context;
+    };
+    const at = "2026-11-12T10:00:00.000Z";
+    assert.deepEqual(await contextAfter(undefined), {});
+    assert.deepEqual(await contextAfter({ assignmentId: "hw_ilya_open", photosSeenAt: null }), { assignmentId: "hw_ilya_open" });
+    assert.deepEqual(await contextAfter({ assignmentId: "hw_ilya_open", photosSeenAt: "+275760-09-13" }), { assignmentId: "hw_ilya_open" });
+    // Кирилл's homework, one of Илья's without the number, one that is gone.
+    for (const assignmentId of ["hw_kirill_overdue2", "hw_ilya_done", "hw_none"]) assert.deepEqual(await contextAfter({ assignmentId, photosSeenAt: at }), {});
   });
 
   it("the bell is the first read of a check that was running before the app started: its result comes into the row", async () => {

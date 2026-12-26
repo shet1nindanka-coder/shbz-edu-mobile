@@ -300,6 +300,19 @@ function addSyncJournal(b: FixtureBuilder): void {
     text: { key: "ai.plan_failed", params: { name: "Полина Морозова", reason: "noCandidates" } },
     meta: { kind: "lesson", lessonId: "les_unscheduled", studentId: USER.polina, reason: "noCandidates" },
   });
+  // The same action, but this one is a failure of the site: the model returned no plan (99 F3, «Только сбои сайта»).
+  b.audit({
+    createdAt: b.at(-3, 14, 2),
+    category: "AI",
+    action: "ai.plan_failed",
+    outcome: "failed",
+    ...ANNA,
+    targetType: "LessonParticipant",
+    targetId: "lp_les_unscheduled_kirill",
+    targetLabel: "Кирилл Зайцев",
+    text: { key: "ai.plan_failed", params: { name: "Кирилл Зайцев", reason: "emptyPlan" } },
+    meta: { kind: "lesson", lessonId: "les_unscheduled", studentId: USER.kirill, reason: "emptyPlan" },
+  });
   b.audit({
     // Мария's fresh portrait (written two hours before the seed).
     createdAt: b.rel(-2 * HOUR_MS - 3000),
@@ -364,7 +377,7 @@ function addSyncJournal(b: FixtureBuilder): void {
 
 /**
  * The actions the sync of 23.12.2026 added (95-sync-shell §3.6, 95-sync-developer §3.4, 95-sync-lesson-call §3.11). The
- * failed rows stay older than two days, for the same reason as above. The default week now holds 53 rows: a little more
+ * failed rows stay older than two days, for the same reason as above. The default week now holds 54 rows: a little more
  * than the journal's first portion of 50, so «Показать ещё» has something to show.
  */
 function addDecemberSyncJournal(b: FixtureBuilder): void {

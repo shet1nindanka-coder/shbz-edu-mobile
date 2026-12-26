@@ -30,6 +30,7 @@ import {
   studentListEmpty,
   studentTriggerLabel,
   toStudentListQuery,
+  withFirstStar,
   withMoreStudents,
   withStudentChoice,
   withStudentQuery,
@@ -62,8 +63,9 @@ const NOTICE_SCROLL_DELAY_MS = 200;
  * platform; the list is scaled by the teacher's favorites. The header title switches to «Звонки»; under it
  * the platform's one search pattern — search as you type and the «что показано» sheet with the tabs
  * («★ Избранные» / «Все ученики»), activity, homework and the order, every choice that differs from the
- * default as a removable chip. The list opens on the favorites (everyone when there are none); a search
- * looks at every student. Rows come in portions of 30 with «Показать ещё».
+ * default as a removable chip. The list opens on the favorites (everyone when there are none, and it
+ * stays so after the first star: `withFirstStar`); a search looks at every student. Rows come in portions of 30 with
+ * «Показать ещё».
  *
  * A row: the avatar, the name, one fact under it (the login for one of two namesakes) and the star. A phone row opens the student's
  * card on «Об ученике»; a tablet shows the list on the left, its toolbar on top of the same panel — as on the twin page
@@ -107,8 +109,9 @@ export function TeacherStudentsScreen() {
     // The previous rows stay (dimmed) while the new selection loads, like the site's `.shbz-list-results`.
     placeholderData: keepPreviousData,
   });
-  // The list without the size of its portion: «Показать ещё» does not dim or drop the rows already on the screen.
-  const portion = useListPage(students, [query.scope ?? '', query.q ?? '', query.activity ?? '', query.hw ?? '', query.sort ?? ''].join('|'));
+  // The list without the size of its portion: «Показать ещё» does not dim or drop the rows already on the screen. The tab is the
+  // one shown, named or not: naming it (the first star) asks for the same list, and the rows do not blink.
+  const portion = useListPage(students, [query.scope ?? students.data?.scope ?? '', query.q ?? '', query.activity ?? '', query.hw ?? '', query.sort ?? ''].join('|'));
   const { page, switching } = portion;
   const list = page?.students.map((student) => {
     const favorite = starred.get(student.id);
@@ -156,6 +159,12 @@ export function TeacherStudentsScreen() {
     },
   });
 
+  const toggleFavorite = (row: TeacherStudentRow) => {
+    const favorites = page?.counts.favorites;
+    setState((current) => withFirstStar(current, favorites));
+    favorite.mutate({ id: row.id, favorite: !row.favorite });
+  };
+
   const closeOverlay = () => {
     queued.current = null;
     setOverlay(null);
@@ -196,7 +205,7 @@ export function TeacherStudentsScreen() {
       student={student}
       now={now}
       onPress={theme.tablet ? (picked) => setPickedId(picked.id) : openStudent}
-      onToggleFavorite={(row: TeacherStudentRow) => favorite.mutate({ id: row.id, favorite: !row.favorite })}
+      onToggleFavorite={toggleFavorite}
       namesake={namesakes.has(student.id)}
       selected={theme.tablet && student.id === selected?.id}
       panel={theme.tablet}
@@ -279,7 +288,8 @@ export function TeacherStudentsScreen() {
         shown={list.length}
         total={page.total}
         nextShow={page.nextShow}
-        loading={portion.growing}
+        // Not while the first star only names the tab.
+        loading={portion.growing && state.show === page.nextShow}
         failure={portion.growFailure}
         onMore={() => {
           if (portion.growFailure) void students.refetch();

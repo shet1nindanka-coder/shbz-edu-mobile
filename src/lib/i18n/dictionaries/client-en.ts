@@ -144,17 +144,21 @@ export const clientEn: ClientDictionary = {
   },
   numberSearch: {
     placeholder: "Find a problem",
-    searching: "Searching…",
-    invalid: "Enter a valid problem number.",
-    studentInvalid: "A problem number is digits only, e.g. 283005.",
     studentFormat: "A problem number from your homework — digits only, e.g. 283005.",
-    notFound: "No topic found for this problem number.",
+    noResults: "No problem numbers start with {query}.",
+    noResultsNear: "No problem numbers start with {query}. Similar ones:",
+    digitsOnly: "Digits only: a problem number has no letters.",
+    more: "There are more — the next digit narrows the list.",
+    nearAria: "Similar problem numbers",
+    level: "level {n}",
     aria: "Find a problem number and open its page",
-    submit: "Find",
+    resultsAria: "Matching problem numbers",
     open: "Find a problem",
     openTitle: "Find a problem (“/”)",
-    hint: "Type a number and press Enter to open its page.",
-    hintKey: "From any page — press “/”."
+    close: "Close search",
+    keySelect: "select",
+    keyOpen: "open",
+    keyAnywhere: "search from any page"
   },
   shells: {
     pageErrorTitle: "Could not open the page",
@@ -257,6 +261,8 @@ export const clientEn: ClientDictionary = {
       live: "minute {elapsed} of {total}",
       atTime: "{day} at {time}",
       then: "Up next: {who} · {when}",
+      laterToday: "Later today",
+      moreToday: "More today: {n}",
       solo: "one-to-one",
       group: "group",
       minutes: "{n} min",
@@ -322,7 +328,8 @@ export const clientEn: ClientDictionary = {
       redForms: ["{n} red problem", "{n} red problems"],
       streakForms: ["Streak: {n} day", "Streak: {n} days"],
       all: "Student list",
-      allCount: "All on the overview ({n})",
+      showMore: "Show {n} more",
+      shownPart: "Showing {shown} of {total}. Find the rest in the student list by name.",
       empty: "Your favourite students and students from your lessons in the coming week will appear here. Students you create are added to favourites automatically; star anyone else",
       addStudent: "Find or add a student"
     }

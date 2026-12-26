@@ -18,11 +18,11 @@ import {
   platformDayMarks,
   relativeDay,
   shiftMonth,
-  staffActions,
   staffBadge,
   staffDayMarks,
   staffLessonMeta,
   staffListParts,
+  staffRowAction,
   staffRowName,
   staffRowSeats,
   staffRowState,
@@ -57,6 +57,7 @@ function lesson(patch: Partial<ScheduleLessonDto> & { id: string }): ScheduleLes
     studentNames: [],
     topicTitles: [],
     boardPdfUntil: null,
+    manage: null,
     ...patch,
   };
 }
@@ -246,17 +247,15 @@ test("staffSeats / staffRowSeats: only an open lesson has seats; without a limit
   }
 });
 
-test("staffActions: a teacher takes, joins or gives up; leaders and the developer open the board", () => {
-  assert.deepEqual(staffActions(lesson({ id: "a", lead: "claim" }), "TEACHER"), ["lead"]);
-  assert.deepEqual(staffActions(lesson({ id: "a", lead: "join" }), "TEACHER"), ["join"]);
-  assert.deepEqual(staffActions(lesson({ id: "a", lead: "release", canOpenBoard: true }), "TEACHER"), ["openBoard", "release"]);
-  assert.deepEqual(staffActions(lesson({ id: "a", lead: "own", canOpenBoard: true }), "TEACHER"), ["openBoard"]);
-  assert.deepEqual(staffActions(lesson({ id: "a", lead: "taken" }), "TEACHER"), []);
+test("staffRowAction: an own lesson opens its menu, somebody else's can be led; a developer opens any", () => {
+  assert.equal(staffRowAction(lesson({ id: "a", lead: "claim" }), "TEACHER"), "lead");
+  assert.equal(staffRowAction(lesson({ id: "a", lead: "join" }), "TEACHER"), "join");
+  // Before, during and after the lesson alike: the list decides what a tap does, not the state of a row (99 O6).
+  for (const lead of ["release", "own", null] as const) assert.equal(staffRowAction(lesson({ id: "a", lead, canOpenBoard: true }), "TEACHER"), "own");
+  // A colleague's lesson that has begun, or has leaders enough: a plain row.
+  assert.equal(staffRowAction(lesson({ id: "a", lead: "taken" }), "TEACHER"), null);
+  assert.equal(staffRowAction(lesson({ id: "a", lead: null }), "TEACHER"), null);
   // The developer never leads (the server answers 403); he opens any board.
-  assert.deepEqual(staffActions(lesson({ id: "a", lead: null, canOpenBoard: true }), "DEVELOPER"), ["openBoard"]);
-  // The PDF of the closed board while it is kept; giving up stays last.
-  const kept = { boardPdfUntil: "2026-12-17T15:00:00.000Z" };
-  assert.deepEqual(staffActions(lesson({ id: "a", status: "FINISHED", lead: "own", canOpenBoard: true, ...kept }), "TEACHER"), ["openBoard", "boardPdf"]);
-  assert.deepEqual(staffActions(lesson({ id: "a", lead: "release", canOpenBoard: true, ...kept }), "TEACHER"), ["openBoard", "boardPdf", "release"]);
-  assert.deepEqual(staffActions(lesson({ id: "a", status: "FINISHED", lead: null, canOpenBoard: true, ...kept }), "DEVELOPER"), ["openBoard", "boardPdf"]);
+  assert.equal(staffRowAction(lesson({ id: "a", lead: null, canOpenBoard: true }), "DEVELOPER"), "own");
+  assert.equal(staffRowAction(lesson({ id: "a", lead: "claim" }), "DEVELOPER"), null);
 });

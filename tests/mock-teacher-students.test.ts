@@ -222,6 +222,26 @@ describe("teacherStudents: home", () => {
     assert.deepEqual([olga.pulse.total, olga.pulse.rows, olga.attention], [0, [], []]);
   });
 
+  it("unfolds the rest of the students in place, up to forty (99 §5.3)", async () => {
+    const mock = createTestMock();
+    await mock.signIn(IGOR);
+    const api = mock.api.teacherStudents;
+    const short = await api.getTeacherHome();
+    assert.deepEqual([short.pulse.total, short.pulse.rows.length], [9, 8]);
+    const all = await api.getTeacherHome({ students: "all" });
+    assert.deepEqual([all.pulse.total, all.pulse.rows.length], [9, 9]);
+    assert.deepEqual(all.pulse.rows.slice(0, 8), short.pulse.rows, "the first eight stay where they are");
+
+    // More of them than the unfolded list holds.
+    for (let index = 0; index < 40; index += 1) {
+      const student = { ...mock.store.users.get("usr_vera")!, id: `usr_more_${index}`, name: `Ученик ${index}`, email: `more${index}@example.com` };
+      mock.store.users.insert(student);
+      mock.store.favorites.insert({ ...mock.store.favorites.all()[0]!, id: `fav_more_${index}`, teacherId: "usr_igor", studentId: student.id });
+    }
+    const many = await api.getTeacherHome({ students: "all" });
+    assert.deepEqual([many.pulse.total, many.pulse.rows.length], [49, 40]);
+  });
+
   it("puts overdue homework first in «Требует внимания» and folds the parent calls into one line", async () => {
     const mock = createTestMock();
     await mock.signIn(ANNA);
@@ -1033,7 +1053,7 @@ describe("teacherStudents.listStudentLessons", () => {
     const mock = createTestMock();
     await mock.signIn(IGOR);
     const sofia = await mock.api.teacherStudents.listStudentLessons("usr_sofia");
-    assert.deepEqual(sofia.lessons.map((lesson) => lesson.id), ["les_igor_1", "les_held_igor", "les_live_igor", "les_open_full", "les_open_few", "les_open_closed"]);
+    assert.deepEqual(sofia.lessons.map((lesson) => lesson.id), ["les_igor_day_1", "les_igor_1", "les_held_igor", "les_live_igor", "les_open_full", "les_open_few", "les_open_closed"]);
     // Students are shared, lessons are not: Игорь sees Илья but only the lessons he leads with him (his own one
     // and the open lesson he co-leads).
     assert.deepEqual((await mock.api.teacherStudents.listStudentLessons("usr_ilya")).lessons.map((lesson) => lesson.id), ["les_igor_ilya", "les_open_few"]);

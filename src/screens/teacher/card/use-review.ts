@@ -2,15 +2,16 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { errorText, qk, useApi } from '@/api';
-import type { HomeworkNumberStatus, TeacherStudentHomeworks } from '@/api/types';
+import type { HomeworkMarkSeen, HomeworkNumberStatus, TeacherHomeworkAssignment, TeacherStudentHomeworks } from '@/api/types';
 import { useRetryWait } from '@/components/retry-wait';
 import { useI18n } from '@/i18n';
 import { useScreenFocused } from '@/navigation';
 
 import { invalidateStudentData } from './invalidate';
-import { applyStatuses, claimWrites, patchHomeworkStatuses, releaseWrites, type StatusChangeEntry, type WriteOwners } from './review-logic';
+import { applyStatuses, claimWrites, markSeenOf, patchHomeworkStatuses, releaseWrites, type StatusChangeEntry, type WriteOwners } from './review-logic';
 
 type Statuses = Record<string, HomeworkNumberStatus | null>;
+type MarkEntry = StatusChangeEntry & { seen: HomeworkMarkSeen };
 
 function without<T>(record: Record<string, T>, ids: readonly string[]): Record<string, T> {
   const next = { ...record };
@@ -23,6 +24,9 @@ function without<T>(record: Record<string, T>, ids: readonly string[]): Record<s
  * homework list and optimistic traffic-light marks with rollback. A mark is highlighted at once; when the
  * request fails it is taken back and the reason is shown next to the number. The site has no "accept AI
  * verdicts" any more: a check sets the colours itself (CORRECT → green, INCORRECT → red).
+ *
+ * A mark says what the teacher had before him: the homework of the card and the time of its newest photo (99 §5.2, §7.4). A
+ * photo sent while the card was open is newer than that, so his mark does not close it.
  */
 export function useReview(studentId: string) {
   const api = useApi();
@@ -99,7 +103,7 @@ export function useReview(studentId: string) {
   // ───────────────────────────── one number ─────────────────────────────
 
   const mark = useMutation({
-    mutationFn: (entry: StatusChangeEntry) => api.teacherStudents.setNumberStatus(studentId, entry.homeworkNumberId, entry.status),
+    mutationFn: (entry: MarkEntry) => api.teacherStudents.setNumberStatus(studentId, entry.homeworkNumberId, entry.status, entry.seen),
     onMutate: (entry) => begin([entry]),
     onSuccess: (result, entry) => patchCache([{ homeworkNumberId: entry.homeworkNumberId, status: result.status }]),
     onError: (error, entry) => {
@@ -123,6 +127,8 @@ export function useReview(studentId: string) {
     numberErrors,
     /** Status writes are cooling down after a refusal that named a wait. */
     wait,
-    setStatus: (homeworkNumberId: string, status: HomeworkNumberStatus | null) => mark.mutate({ homeworkNumberId, status }),
+    /** `assignment` — the homework as it is drawn at the press, not one of a list that came later. */
+    setStatus: (assignment: TeacherHomeworkAssignment, homeworkNumberId: string, status: HomeworkNumberStatus | null) =>
+      mark.mutate({ homeworkNumberId, status, seen: markSeenOf(assignment) }),
   };
 }

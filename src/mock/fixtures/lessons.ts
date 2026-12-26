@@ -614,6 +614,7 @@ export function addLessons(b: FixtureBuilder): void {
   addSyncLessons(b);
   addStatisticsLessons(b);
   addDecemberSyncLessons(b);
+  addIgorDay(b);
 }
 
 /**
@@ -1064,4 +1065,34 @@ function addDecemberSyncLessons(b: FixtureBuilder): void {
   heldLesson({ id: "les_unmarked", topicId: TOPIC.linear, title: "Индивидуальное · Линейные уравнения", teacherId: USER.igor, daysAgo: 5, minutes: 45, studentId: USER.egor, attendance: "UNKNOWN" });
   // Held by the developer: a leader's row of his own in the hours.
   heldLesson({ id: "les_dev_held", topicId: TOPIC.quadratic, title: "Индивидуальное · Квадратные функции", teacherId: USER.dev, daysAgo: 2, minutes: 60, studentId: USER.sasha, attendance: "PRESENT" });
+}
+
+/**
+ * The rest of Игорь's day (99 F1): five lessons after the one he holds now, so his overview says «Дальше сегодня» with four rows and
+ * «Ещё сегодня: 1». The students are his already (his nine stay nine); the sets are empty — the lesson menu says «Пока в наборе
+ * нет номеров». Offsets from the seed: after a late evening seed the last ones fall on tomorrow and the block is shorter.
+ */
+function addIgorDay(b: FixtureBuilder): void {
+  const day: [minutes: number, studentId: string][] = [
+    [70, USER.sofia],
+    [120, USER.egor],
+    [170, USER.orphan],
+    [220, USER.egor],
+    [270, USER.orphan],
+  ];
+  day.forEach(([minutes, studentId], index) => {
+    const startsAt = b.rel(minutes * MINUTE_MS);
+    const createdAt = b.at(-1, 13, index);
+    b.lesson({
+      id: `les_igor_day_${index + 1}`,
+      title: b.lessonAutoTitle(startsAt),
+      autoTitle: true,
+      teacherId: USER.igor,
+      startsAt,
+      durationMinutes: 45,
+      planParams: lessonParams("", 45, []),
+      createdAt,
+      participants: [{ studentId, planGeneratedAt: b.plusMinutes(createdAt, 0.1), planSummary: null, items: [] }],
+    });
+  });
 }

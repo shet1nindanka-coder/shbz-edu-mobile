@@ -73,10 +73,9 @@ export type LessonRowProps = {
 };
 
 /**
- * One lesson of `planner.listLessons` — in «занятия» and in «Ближайшие занятия» of the overview. An auto-titled lesson of one
- * student is his name — the whole list would read «Математика» — else the title without its own day and time. Whatever is
- * left out is the row's accessible name, with the full title. The whole row is pressed; the lesson's actions live on its
- * board.
+ * One lesson of `planner.listLessons` in «занятия». An auto-titled lesson of one student is his name — the whole list would
+ * read «Математика» — else the title without its own day and time. Whatever is left out is the row's accessible name, with
+ * the full title. The whole row is pressed; the lesson's actions live on its board.
  */
 export function LessonRow({ lesson, now, past, selected, inset, divider, onPress, testID }: LessonRowProps) {
   const { dict, m, locale, zone } = useI18n();

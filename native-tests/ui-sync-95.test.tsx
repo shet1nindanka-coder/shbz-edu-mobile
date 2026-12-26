@@ -142,6 +142,36 @@ describe('«⋯»', () => {
       if (node.props.testID === 'menu-delete') break;
     }
     expect(opacityOf(view.getByText('Удалить') as unknown as HostNode)).toBe(0.5);
+    // Whatever the cause is, it takes one line (owner 24.12.2026, 99 §6.5).
+    expect((view.getByText(reason) as unknown as HostNode).props.numberOfLines).toBe(1);
+    await view.unmount();
+  });
+
+  it('a cause that names the action stands in place of the label: one line, not dimmed, the label is spoken before it', async () => {
+    const { rntl, wrap } = harness();
+    const { ActionSheet } = require('@/components/action-sheet') as typeof import('@/components/action-sheet');
+    const { StyleSheet } = require('react-native') as typeof import('react-native');
+    const onDelete = jest.fn();
+    const disabledLabel = 'Удалить может только Анна Петрова';
+    const actions = (disabled: boolean) => [
+      { key: 'delete', label: 'Удалить занятие', icon: 'trash' as const, tone: 'danger' as const, disabled, disabledLabel, reason: 'не показывается рядом', onPress: onDelete },
+    ];
+    const view = await rntl.render(wrap(<ActionSheet visible title="Занятие" onClose={() => undefined} actions={actions(true)} testID="menu" />));
+    const row = view.getByTestId('menu-delete');
+    expect(row.props.accessibilityLabel).toBe(`Удалить занятие. ${disabledLabel}`);
+    expect(row.props.accessibilityState).toMatchObject({ disabled: true });
+    expect(view.queryByText('Удалить занятие')).toBeNull();
+    expect(view.queryByText('не показывается рядом')).toBeNull();
+    const text = view.getByText(disabledLabel) as unknown as HostNode;
+    expect(text.props.numberOfLines).toBe(1);
+    expect((StyleSheet.flatten(text.props.style as never) as { opacity?: number }).opacity).toBeUndefined();
+    await rntl.fireEvent.press(row);
+    expect(onDelete).not.toHaveBeenCalled();
+
+    // Available again, the row is its own name.
+    await view.rerender(wrap(<ActionSheet visible title="Занятие" onClose={() => undefined} actions={actions(false)} testID="menu" />));
+    expect(view.queryByText(disabledLabel)).toBeNull();
+    expect(view.getByTestId('menu-delete').props.accessibilityLabel).toBe('Удалить занятие');
     await view.unmount();
   });
 });

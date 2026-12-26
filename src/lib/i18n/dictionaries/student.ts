@@ -134,6 +134,8 @@ export const studentRu = {
     noteOffline: "Нет связи с сервером. Заметка сохранится сама, когда связь вернётся, — не закрывай страницу.",
     // Под заголовком номера, видна всегда (решение владельца 09.12.2026).
     statusHint: "Отметки ставит автопроверка по фото, учитель может их поправить.",
+    // Рядом с жёлтой отметкой: проверка пишет «Верно», а номер — «с ошибками», если раньше он был не решён.
+    mistakesHint: "«С ошибками» — решено, но не с первого раза или с недочётами.",
     condition: "Условие",
     // У номера нет условия на сайте: ссылка на PDF заданий темы, без файла фразы нет (решение
     // владельца 09.12.2026). {link} — ссылка с текстом conditionPdfLink.
@@ -215,6 +217,8 @@ export const studentRu = {
     gallery: {
       title: "Фото решений · {n}",
       pending: "Ждут проверки",
+      // Учитель отметил номера сам, без автопроверки; {date} — когда.
+      reviewed: "Проверены учителем · {date}",
       // {date} — когда партию отправили на проверку.
       checked: "Проверены · отправлены {date}",
       failed: "Проверка не удалась · отправлены {date}",
@@ -497,6 +501,7 @@ export const studentEn: typeof studentRu = {
     noteSaveFailed: "Could not save the note.",
     noteOffline: "No connection to the server. The note will save itself once it's back — keep this page open.",
     statusHint: "Marks come from the AI check of your photos; your teacher can adjust them.",
+    mistakesHint: "“With mistakes” means solved, but not on the first try or with slips.",
     condition: "Problem statement",
     conditionInPdf: "The statement is in the {link}",
     conditionPdfLink: "topic’s problem PDF",
@@ -570,6 +575,7 @@ export const studentEn: typeof studentRu = {
     gallery: {
       title: "Solution photos · {n}",
       pending: "Waiting for a check",
+      reviewed: "Reviewed by the teacher · {date}",
       checked: "Checked · sent {date}",
       failed: "Check failed · sent {date}",
       running: "Being checked · sent {date}",

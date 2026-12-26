@@ -39,6 +39,7 @@ import {
   withJournalQuery,
   withoutJournalChip,
   withoutJournalFilters,
+  type JournalState,
 } from "@/screens/developer/panel/journal-logic";
 
 const ru = getDictionary("ru").planner.journal;
@@ -52,12 +53,13 @@ test("initialJournalState: a week, everything else off; a notification's outcome
     category: null,
     actor: null,
     action: null,
-    onlyFailed: false,
+    outcome: null,
     days: 7,
     show: 50,
   });
   const fromNotification = initialJournalState({ outcome: "failed", days: 1 });
-  assert.equal(fromNotification.onlyFailed, true);
+  assert.equal(fromNotification.outcome, "failed");
+  assert.equal(initialJournalState({ outcome: "broken", days: 1 }).outcome, "broken");
   assert.equal(fromNotification.days, 1);
 });
 
@@ -80,7 +82,7 @@ test("toJournalQuery: defaults are left out; the export never sends the portion"
     category: "AI" as const,
     actor: "usr_anna",
     action: "lesson",
-    onlyFailed: true,
+    outcome: "failed" as const,
     days: 0,
     show: 100,
   };
@@ -108,19 +110,21 @@ test("state changes: a new search, a choice and a chip start from the first port
   assert.equal(withJournalChoice(deep, "days", "bogus").days, 7);
   assert.equal(withJournalChoice(deep, "category", "AUTH").category, "AUTH");
   assert.equal(withJournalChoice(deep, "category", "NOPE").category, null);
-  assert.equal(withJournalChoice(deep, "outcome", "failed").onlyFailed, true);
+  assert.equal(withJournalChoice(deep, "outcome", "failed").outcome, "failed");
+  assert.equal(withJournalChoice(deep, "outcome", "broken").outcome, "broken");
+  assert.equal(withJournalChoice(deep, "outcome", "nope").outcome, null);
   assert.equal(withJournalChoice(deep, "unknown", "x"), deep);
   assert.deepEqual(withJournalChoice(deep, "section", "lessons,homework").sections, ["homework", "lessons"]);
   assert.equal(withJournalChoice(deep, "section", "lessons").show, 50);
   assert.deepEqual(withJournalChoice({ ...deep, sections: ["ai"] }, "section", "").sections, []);
   assert.deepEqual(withoutJournalChip({ ...deep, sections: ["ai", "panel"] }, "section").sections, []);
 
-  const narrowed = withJournalActor({ ...deep, category: "AI", onlyFailed: true, action: "auth" }, "usr_anna");
+  const narrowed = withJournalActor({ ...deep, category: "AI", outcome: "failed", action: "auth" }, "usr_anna");
   assert.equal(narrowed.actor, "usr_anna");
   assert.equal(withoutJournalChip(narrowed, "actor").actor, null);
   assert.equal(withoutJournalChip(narrowed, "action").action, null);
   assert.equal(withoutJournalChip(narrowed, "category").category, null);
-  assert.equal(withoutJournalChip(narrowed, "outcome").onlyFailed, false);
+  assert.equal(withoutJournalChip(narrowed, "outcome").outcome, null);
   assert.equal(withoutJournalChip({ ...narrowed, days: 90 }, "days").days, 7);
   assert.equal(withoutJournalChip(narrowed, "nothing"), narrowed);
   assert.deepEqual(withoutJournalFilters(), initialJournalState());
@@ -137,7 +141,7 @@ test("journalNarrowed: the search and every filter but the period narrow the fee
   assert.equal(journalNarrowed(initialJournalState({ days: 0 })), false);
   assert.equal(journalNarrowed({ ...initialJournalState(), q: " " }), false);
   assert.equal(journalNarrowed({ ...initialJournalState(), q: "анна" }), true);
-  assert.equal(journalNarrowed({ ...initialJournalState(), onlyFailed: true }), true);
+  assert.equal(journalNarrowed({ ...initialJournalState(), outcome: "failed" }), true);
   assert.equal(journalNarrowed({ ...initialJournalState(), actor: "usr" }), true);
   assert.equal(journalNarrowed({ ...initialJournalState(), sections: ["bank"] }), true);
   assert.equal(journalNarrowed({ ...initialJournalState(), category: "AUTH" }), true);
@@ -175,7 +179,7 @@ test("the sheet: period (no chip), sections (several, «Все» clears) and out
 
   assert.deepEqual(journalChips(initialJournalState({ days: 90 }), null, ru), []);
   const chips = journalChips(
-    { ...initialJournalState(), sections: ["homework", "ai"], category: "AI", onlyFailed: true, actor: "usr_anna", action: "auth" },
+    { ...initialJournalState(), sections: ["homework", "ai"], category: "AI", outcome: "failed", actor: "usr_anna", action: "auth" },
     "Анна Петрова",
     ru,
   );
@@ -192,6 +196,55 @@ test("the sheet: period (no chip), sections (several, «Все» clears) and out
   );
   assert.equal(journalChips({ ...initialJournalState(), actor: "usr_gone" }, null, en)[0]?.label, en.actorChip.replace("{name}", "…"));
   assert.equal(journalChips({ ...initialJournalState(), category: "AUTH" }, null, en)[0]?.label, "Category: " + en.categories.AUTH);
+});
+
+test("«Итог» has three choices; the chip says the words of the picked one, its × is any outcome again (99 §7.9)", () => {
+  for (const [dict, words] of [
+    [ru, [ru.filters.anyOutcome, "Только ошибки", "Только сбои сайта"]],
+    [en, [en.filters.anyOutcome, "Only errors", "Only site failures"]],
+  ] as const) {
+    const outcomeOf = (state: JournalState) => {
+      const group = journalGroups(state, dict).find((entry) => entry.key === "outcome");
+      assert.ok(group);
+      return group;
+    };
+    assert.deepEqual(outcomeOf(initialJournalState()).options.map((option) => option.label), words);
+    for (const [index, outcome] of ([null, "failed", "broken"] as const).entries()) {
+      const state = withJournalChoice(initialJournalState(), "outcome", outcome ?? "");
+      const group = outcomeOf(state);
+      // One of the three is lit, and it is the picked one.
+      assert.deepEqual(group.options.filter((option) => isOptionActive(group, option.value)).map((option) => option.label), [words[index]]);
+      assert.deepEqual(journalChips(state, null, dict).map((chip) => [chip.key, chip.label]), outcome ? [["outcome", words[index]]] : []);
+      assert.equal(journalNarrowed(state), outcome !== null);
+      assert.equal(withoutJournalChip(state, "outcome").outcome, null);
+    }
+  }
+});
+
+test("«Только сбои сайта»: a link, the feed and the export ask for the same rows", async () => {
+  const state = initialJournalState({ outcome: "broken", days: 1 });
+  assert.deepEqual(toJournalQuery(state), { outcome: "broken", days: 1 });
+  assert.deepEqual(toJournalExportQuery({ ...state, show: 100 }), { outcome: "broken", days: 1 });
+  // An old link with `failed` keeps its meaning.
+  assert.deepEqual(toJournalQuery(initialJournalState({ outcome: "failed" })), { outcome: "failed" });
+
+  const mock = createTestMock();
+  await mock.signIn("dev@example.com");
+  const week = { ...initialJournalState(), show: 500 };
+  const failed = await mock.api.developer.getJournal(toJournalQuery({ ...week, outcome: "failed" }));
+  const broken = await mock.api.developer.getJournal(toJournalQuery({ ...week, outcome: "broken" }));
+  assert.equal(broken.filters.outcome, "broken");
+  const ids = new Set(failed.entries.map((row) => row.id));
+  assert.ok(broken.total > 0 && broken.total < failed.total && broken.entries.every((row) => ids.has(row.id)));
+  assert.ok(broken.entries.every((row) => row.category !== "AUTH"));
+  // The same action twice: the model gave no plan — a failure of the site; there was nothing to pick from — is not.
+  const reasons = (rows: typeof failed.entries) => rows.filter((row) => row.action === "ai.plan_failed").map((row) => row.meta?.reason);
+  assert.ok(reasons(failed.entries).includes("noCandidates") && reasons(failed.entries).includes("emptyPlan"));
+  assert.deepEqual([...new Set(reasons(broken.entries))], ["emptyPlan"]);
+
+  const file = await mock.api.developer.exportJournal(toJournalExportQuery({ ...week, outcome: "broken" }), "json");
+  const rows = JSON.parse(decodeURIComponent(file.uri.slice(file.uri.indexOf(",") + 1))) as { id: string }[];
+  assert.deepEqual(rows.map((row) => row.id), broken.entries.map((row) => row.id));
 });
 
 test("journalPeriodLabel: the site's label, a hand-made period counted in days", () => {
@@ -303,7 +356,7 @@ test("against the mock: the query built from the state selects what the state sa
   assert.ok(all.total > 0);
   assert.equal(all.show, 50);
 
-  const failed = await mock.api.developer.getJournal(toJournalQuery({ ...initialJournalState({ days: 0 }), onlyFailed: true }));
+  const failed = await mock.api.developer.getJournal(toJournalQuery({ ...initialJournalState({ days: 0 }), outcome: "failed" }));
   assert.ok(failed.total < all.total);
   assert.ok(failed.entries.every((row) => row.outcome === "failed"));
 

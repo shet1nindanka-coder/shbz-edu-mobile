@@ -61,7 +61,9 @@ import {
   nextCardVisit,
   numbersToCheck,
   patchHomeworkStatuses,
+  markSeenOf,
   photoGalleryGroups,
+  photosWait,
   releaseWrites,
   reviewAssignmentGroup,
   reviewOrder,
@@ -130,7 +132,7 @@ function assignment(
       note: "",
     })),
     photos: [],
-    photoGallery: { pending: [], checked: [], total: 0 },
+    photoGallery: { pending: [], newestAt: null, reviewedAt: null, checked: [], total: 0 },
     canCancel: true,
     issuedByName: null,
     issuedByViewer: false,
@@ -756,6 +758,8 @@ describe("review: the head of a homework card", () => {
     const groups = photoGalleryGroups(
       {
         pending: [photo("p1")],
+        newestAt: "2026-11-20T10:00:00.000Z",
+        reviewedAt: null,
         checked: [
           { checkId: "late", sentAt: "2026-11-19T10:00:00.000Z", status: "DONE", photos: [photo("l1"), photo("l2")] },
           { checkId: "ok", sentAt: "2026-11-17T10:00:00.000Z", status: "FAILED", photos: [photo("o1")] },
@@ -775,8 +779,28 @@ describe("review: the head of a homework card", () => {
       ],
     );
     // No deadline — nothing is late.
-    const noDeadline = photoGalleryGroups({ pending: [], checked: [{ checkId: "x", sentAt: "2026-11-19T10:00:00.000Z", status: "CHECKING", photos: [photo("x")] }], total: 1 }, null, g, () => "D");
+    const noDeadline = photoGalleryGroups({ pending: [], newestAt: null, reviewedAt: null, checked: [{ checkId: "x", sentAt: "2026-11-19T10:00:00.000Z", status: "CHECKING", photos: [photo("x")] }], total: 1 }, null, g, () => "D");
     assert.deepEqual(noDeadline.map((group) => group.label), ["Проверяются · отправлены D"]);
+  });
+
+  it("attached photos a teacher has marked after are «Проверены учителем» (99 §7.4)", () => {
+    const g = ru.student.photos.gallery;
+    const gallery = { pending: [{ fileId: "p1", originalName: "p1.jpg" }], newestAt: "2026-11-20T10:00:00.000Z", reviewedAt: "2026-11-20T11:00:00.000Z", checked: [], total: 1 };
+    assert.deepEqual(
+      photoGalleryGroups(gallery, null, g, (iso) => iso).map((group) => group.label),
+      ["Проверены учителем · 2026-11-20T11:00:00.000Z"],
+    );
+    // «Проверять нечего» does not stand over photos that wait.
+    assert.equal(photosWait(gallery), false);
+    assert.equal(photosWait({ ...gallery, reviewedAt: null }), true);
+    assert.equal(photosWait({ pending: [], reviewedAt: null }), false);
+  });
+
+  it("a mark carries the homework of its card and the time of the newest photo shown there", () => {
+    const shown = assignment("a", { "1": null }, { photoGallery: { pending: [], newestAt: "2026-11-20T10:00:00.000Z", reviewedAt: null, checked: [], total: 0 } });
+    // The colours of writes in flight do not touch it.
+    assert.deepEqual(markSeenOf(applyStatuses(shown, { n1: "GREEN" })), { assignmentId: "a", photosSeenAt: "2026-11-20T10:00:00.000Z" });
+    assert.deepEqual(markSeenOf(assignment("b", { "1": null })), { assignmentId: "b", photosSeenAt: null });
   });
 
   it("marks an overdue homework; a completed one has no countdown", () => {
@@ -831,6 +855,8 @@ describe("about: how the facts read", () => {
     assert.equal(overviewLessonResult(lesson, t), "решено 2, с ошибками 1 из 4 · без отметки 1");
     assert.equal(overviewLessonResult({ ...lesson, notSolved: 1, unmarked: 0 }, t), "решено 2, с ошибками 1, не решено 1 из 4");
     assert.equal(overviewLessonResult({ ...lesson, unmarked: 4 }, t), "итоги ещё не отмечены · номеров: 4");
+    // He was there and got no numbers (99 §7.5).
+    assert.equal(overviewLessonResult({ ...lesson, total: 0, solved: 0, partial: 0, unmarked: 0 }, t), "без номеров");
   });
 
   it("does not repeat a topic the title of the lesson already names", () => {

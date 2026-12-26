@@ -1,27 +1,49 @@
-// Pure model of the teacher's overview (the site's `/teacher`: the nearest lesson, «Требует внимания» and
-// «Ученики»; layout: docs/design/glass-over-paper.md §7; how a lesson reads: `@/components/lesson-row`). The queue and the pulse come
-// ready from `GET /teacher/home` (focus students: the favorites and the students of the lessons of the
-// coming week); the nearest lesson comes from the lessons list. Days are calendar days of the device zone.
+// Pure model of the teacher's overview (the site's `/teacher`: the nearest lesson with the rest of the day under it, «Требует
+// внимания» and «Ученики»; layout: docs/design/glass-over-paper.md §7; how a lesson reads: `@/components/lesson-row`). The queue
+// and the pulse come ready from `GET /teacher/home` (focus students: the favorites and the students of the lessons of the
+// coming week); the lessons come from the lessons list, picked by `@/domain/teacher-home`. Days are calendar days of the device zone.
 // No React, no React Native — unit-tested in tests/teacher-home.test.ts.
-import type { CallsAttentionItem, LessonListItem, StudentAttentionItem, StudentPulseRow, TeacherHomeSummary } from '@/api/types';
-import { calendarDaysAgo, describePulseMeta } from '@/domain/teacher-pulse';
+import type { CallsAttentionItem, LessonListItem, StudentAttentionItem, StudentPulseRow } from '@/api/types';
+import { formatInZone } from '@/domain/dates';
+import { formatLessonWhen, type NearDayTexts } from '@/domain/lesson-when';
+import { laterLessonRows, type NextLessonPick } from '@/domain/teacher-home';
+import { calendarDaysAgo, describePulseMeta, PULSE_EXPANDED_LIMIT } from '@/domain/teacher-pulse';
 import type { DisplayZone } from '@/domain/time-zone';
 import type { AppLink } from '@/navigation';
-import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
+import { plural, type Dictionary, type Locale } from '@/lib/i18n';
 
 type HomeTexts = Dictionary['teacherHome'];
 
+/** Who a lesson is with: the only student of an individual one, else its name without the day and time that stand beside it. */
+export function lessonWho(lesson: Pick<LessonListItem, 'soloStudentName' | 'nameNearTime'>): string {
+  return lesson.soloStudentName ?? lesson.nameNearTime;
+}
+
+/** One lesson of the rest of the day: «17:40  Даша Белова». */
+export type LaterLessonRow = { id: string; time: string; who: string };
+
+/** What stands under the nearest lesson: «Дальше: Даша Белова · 17:40», or the rest of today row by row. */
+export type LaterLessons =
+  | { kind: 'then'; id: string; who: string; when: string }
+  /** `hidden` — how many more there are today: «Ещё сегодня: 1» leads to the schedule. */
+  | { kind: 'today'; rows: LaterLessonRow[]; hidden: number };
+
 /**
- * Lessons that are still ahead, nearest first: the running ones, then the planned ones by their start.
- * A lesson without a scheduled start has no "when" to show and is left to the «занятия» section.
+ * The lessons after the shown one (99 §7.2): the rest of today in the zone of the device; nothing more today and a lesson is
+ * on — the nearest one, any day («завтра, 15:00»). `null` — nothing to show.
  */
-export function upcomingLessons(lessons: readonly LessonListItem[]): (LessonListItem & { startsAt: string })[] {
-  const startOf = (lesson: LessonListItem) => (lesson.startsAt ? Date.parse(lesson.startsAt) : Number.NaN);
-  const scheduled = lessons.filter(
-    (lesson): lesson is LessonListItem & { startsAt: string } => lesson.status !== 'FINISHED' && !Number.isNaN(startOf(lesson)),
-  );
-  const rank = (lesson: LessonListItem) => (lesson.status === 'ACTIVE' ? 0 : 1);
-  return [...scheduled].sort((left, right) => rank(left) - rank(right) || startOf(left) - startOf(right) || left.id.localeCompare(right.id));
+export function laterLessonsView(
+  pick: Pick<NextLessonPick<LessonListItem>, 'later' | 'live'>,
+  { now, locale, days, zone }: { now: number; locale: Locale; days: NearDayTexts; zone: DisplayZone },
+): LaterLessons | null {
+  const { rows, today, hidden } = laterLessonRows(pick.later, { live: pick.live, now, zone });
+  const clock = (at: string) => formatInZone(at, 'time', locale, zone) ?? '';
+  const [first] = rows;
+  if (!first) return null;
+  if (rows.length === 1) {
+    return { kind: 'then', id: first.id, who: lessonWho(first), when: today ? clock(first.startsAt) : formatLessonWhen(first.startsAt, now, locale, days, zone) };
+  }
+  return { kind: 'today', rows: rows.map((lesson) => ({ id: lesson.id, time: clock(lesson.startsAt), who: lessonWho(lesson) })), hidden };
 }
 
 /**
@@ -84,9 +106,17 @@ export function pulseRowView(
 }
 
 /**
- * The footer row of «Ученики»: «Все на главной (N)» only when the pulse hides somebody (`total > rows`), else
- * «Список учеников» (the site's `pulse.all`).
+ * What stands under the rows of «Ученики»: how many «Показать ещё» unfolds, or — unfolded up to the limit and still not all of
+ * them — that this is a part (else the others would vanish without a word).
  */
-export function pulseFooterTitle(pulse: Pick<TeacherHomeSummary['pulse'], 'total' | 'rows'>, t: HomeTexts['pulse']): string {
-  return pulse.total > pulse.rows.length ? format(t.allCount, { n: pulse.total }) : t.all;
+export function pulseRest(pulse: { rows: readonly unknown[]; total: number }): { more: number } | { part: { shown: number; total: number } } | null {
+  const shown = pulse.rows.length;
+  const more = Math.min(pulse.total, PULSE_EXPANDED_LIMIT) - shown;
+  if (more > 0) return { more };
+  return pulse.total > shown ? { part: { shown, total: pulse.total } } : null;
+}
+
+/** Rows in two columns, in the order of reading: left, right, the next line. An odd last one stands alone. */
+export function inPairs<T>(rows: readonly T[]): [T, T?][] {
+  return rows.flatMap((row, index): [T, T?][] => (index % 2 === 0 ? [[row, rows[index + 1]]] : []));
 }

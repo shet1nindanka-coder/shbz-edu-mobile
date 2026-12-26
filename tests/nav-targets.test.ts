@@ -61,6 +61,8 @@ describe("resolveHrefTarget — every row of 00 §3.3", () => {
       { screen: "developer.journal", outcome: "failed", days: 1 },
       ["DEVELOPER"],
     );
+    // «Только сбои сайта», since 24.12.2026; an older row keeps `failed` and its meaning (99 R17).
+    expectTarget("/developer/panel/journal?outcome=broken&days=1", { screen: "developer.journal", outcome: "broken", days: 1 }, ["DEVELOPER"]);
   });
 
   it("notifications dev_ai_budget_warn / dev_ai_budget_out → developer.panel { tab: status }", () => {
@@ -291,7 +293,7 @@ describe("resolveHrefTarget — rules of A2 B.6", () => {
     assert.deepEqual(resolveHrefTarget("/developer/panel/journal?days=900", "DEVELOPER"), { screen: "developer.journal", days: 7 });
   });
 
-  it("rule 2: outcome is honoured only when it equals failed", () => {
+  it("rule 2: outcome is honoured only when it equals failed or broken", () => {
     assert.deepEqual(resolveHrefTarget("/developer/panel/journal?outcome=ok&days=3", "DEVELOPER"), {
       screen: "developer.journal",
       days: 3,

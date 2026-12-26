@@ -28,9 +28,7 @@ const ru = {
     showEarlier: "Показать более ранние",
     loadFailed: "Не удалось загрузить более ранние звонки. Попробуйте ещё раз.",
     // The mark of an unanswered call; a call that reached the parents needs no word.
-    noAnswer: "не дозвонились",
-    // The developer's tablet panel: the selected student has no calls yet.
-    empty: "Звонков пока нет"
+    noAnswer: "не дозвонились"
   },
   empty: {
     // Spoken name of the button under the empty state: it opens the section the site's sentence links to.
@@ -58,8 +56,7 @@ const en: typeof ru = {
     shownOf: "Showing {shown} of {total}",
     showEarlier: "Show earlier calls",
     loadFailed: "Could not load earlier calls. Try again.",
-    noAnswer: "no answer",
-    empty: "No calls yet"
+    noAnswer: "no answer"
   },
   empty: {
     openSection: "Open the “{section}” section"

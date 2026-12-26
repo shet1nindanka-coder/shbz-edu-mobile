@@ -270,21 +270,16 @@ export function staffRowSeats(
   return { right: null, caption: words === null ? null : keepTogether(words) };
 }
 
-/** What the row's sheet offers: lead (claim / join), open the board, its PDF after the lesson, give up. */
-export type StaffAction = 'lead' | 'join' | 'openBoard' | 'boardPdf' | 'release';
-
 /**
- * The site's buttons: only a TEACHER takes or gives up a lead; the board opens for its leaders and the developer, its PDF
- * for the same people while it is kept. Giving up comes last (owner 22.12.2026).
+ * What a tap on a row leads to: `own` — the sheet with the board and the one lesson menu (`shared/lesson-menu`), for whoever leads
+ * the lesson and for the developer; `lead` / `join` — the sheet of somebody else's lesson with that one button
+ * (`schedule-lead-sheet`); null — nothing can be done any more, the row is no button (99 §6.2). Only a TEACHER takes a lead.
  */
-export function staffActions(lesson: Pick<ScheduleLessonDto, 'lead' | 'canOpenBoard' | 'boardPdfUntil'>, role: StaffRole): StaffAction[] {
-  const actions: StaffAction[] = [];
-  if (role === 'TEACHER') {
-    if (lesson.lead === 'claim') actions.push('lead');
-    if (lesson.lead === 'join') actions.push('join');
-  }
-  if (lesson.canOpenBoard) actions.push('openBoard');
-  if (lesson.boardPdfUntil) actions.push('boardPdf');
-  if (role === 'TEACHER' && lesson.lead === 'release') actions.push('release');
-  return actions;
+export type StaffRowAction = 'own' | 'lead' | 'join';
+
+export function staffRowAction(lesson: Pick<ScheduleLessonDto, 'lead' | 'canOpenBoard'>, role: StaffRole): StaffRowAction | null {
+  if (lesson.canOpenBoard) return 'own';
+  if (role !== 'TEACHER') return null;
+  if (lesson.lead === 'claim') return 'lead';
+  return lesson.lead === 'join' ? 'join' : null;
 }

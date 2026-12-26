@@ -1,52 +1,49 @@
 // `planner.schedule` — the teacher's and the developer's «Расписание» (site `/teacher/schedule`: the shared
 // calendar of open lessons plus the viewer's own lessons with a time; docs/spec/92 R9).
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import { errorText, useApi } from '@/api';
+import { errorText } from '@/api';
 import type { ScheduleLessonDto } from '@/api/types';
 import { ActionSheet, type SheetAction } from '@/components/action-sheet';
 import { useDayPanelReveal } from '@/components/day-panel-reveal';
 import { LoadFailure, isWaitingForNetwork } from '@/components/load-failure';
 import { useScheduleChangeRefresh } from '@/components/schedule-refresh';
-import { keepWhen } from '@/domain/keep-together';
-import { formatLessonWhen } from '@/domain/lesson-when';
-import { format, useI18n } from '@/i18n';
+import { useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { useRole } from '@/providers';
 import { ShellAppBar, screenTitle } from '@/screens/shell';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Dialog, LoadingState, Notice, Panel, Panels, Screen } from '@/ui';
+import { LoadingState, Notice, Panel, Panels, Screen } from '@/ui';
 
 import { StaffCalendar } from './schedule/schedule-calendar';
 import { StaffDayPanel, StaffLessonList, StaffNothingAhead } from './schedule/schedule-lessons';
-import { staffActions, type StaffAction, type StaffRole } from './schedule/schedule-logic';
+import { ScheduleLeadSheet } from './schedule/schedule-lead-sheet';
+import { staffRowAction, type StaffRole } from './schedule/schedule-logic';
 import { useStaffSchedule } from './schedule/use-staff-schedule';
-import { invalidateAroundLesson } from './shared/invalidate';
+import { menuLessonOfSchedule } from './shared/lesson-menu';
 import { useLatched } from './shared/use-latched';
-
-type ScheduleNotice = { tone: 'success' | 'error'; text: string };
+import { useLessonListMenu } from './shared/use-lesson-list-menu';
 
 /**
  * `planner.schedule` (site `/teacher/schedule`, redesign of 02.12.2026). From the top: the month with the picked
  * day under it in the same card (as Calendly / Cal.com), then ONE card of the lessons ahead with the day in every row
- * (owner 23.12.2026, 97-sync-staff §2.5): no headings of days, no counts. «Новое занятие» is the header's button and opens `planner.lessonNew` (the one entry for
- * a new lesson, owner 17.12.2026 — no form of its own here, 93-sync-lessons §1.1). A lesson row
- * opens a sheet with its actions: a teacher takes a free open lesson («Вести занятие»), joins a led one as a
- * co-leader («Вести тоже») or gives his up before the start («Отказаться», which asks first); a leader and the developer open
- * the board and, after the lesson, its PDF. A tablet puts the month and the day on the left and the list on the right;
- * on a phone a tap on a day scrolls its lessons into view. Where the lessons come from differs by role and is hidden in
- * `useStaffSchedule`. Times are in the device zone. `schedule-changed` invalidates the schedule (shell realtime);
- * refetch on focus and pull-to-refresh are the fallbacks.
+ * (owner 23.12.2026, 97-sync-staff §2.5): no headings of days, no counts. A lesson is not made here but in «Занятия» (owner
+ * 24.12.2026, 99 O4).
+ *
+ * A row of a lesson the viewer leads — for the developer, of any — opens a sheet with «Открыть доску» and the one lesson menu, the
+ * same as in «Занятия» (99 §6.3); a row of somebody else's lesson — its facts and one button, «Вести занятие» or «Вести тоже»
+ * (`ScheduleLeadSheet`); with nothing to do any more the row is no button.
+ *
+ * A tablet puts the month and the day on the left and the list on the right; on a phone a tap on a day scrolls its lessons into view.
+ * Where the lessons come from differs by role and is hidden in `useStaffSchedule`. Times are in the device zone. `schedule-changed`
+ * invalidates the schedule (shell realtime); refetch on focus and pull-to-refresh are the fallbacks.
  */
 export function PlannerScheduleScreen() {
   const styles = useStyles();
   const theme = useTheme();
-  const api = useApi();
-  const queryClient = useQueryClient();
   const navigation = useAppNavigation();
-  const { dict, m, locale, zone } = useI18n();
+  const { dict, m } = useI18n();
   const role: StaffRole = useRole() === 'DEVELOPER' ? 'DEVELOPER' : 'TEACHER';
   const t = dict.schedule;
 
@@ -56,98 +53,60 @@ export function PlannerScheduleScreen() {
   const { refreshing, refresh } = usePullRefresh([query]);
   const reveal = useDayPanelReveal();
 
-  const [sheetLessonId, setSheetLessonId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<ScheduleNotice | null>(null);
-  // The lesson the teacher is about to step down from: kept as it was asked about, a re-read must not rewrite the question.
-  const [releasing, setReleasing] = useState<ScheduleLessonDto | null>(null);
+  /** The lesson whose menu is open (one the viewer leads), and the one he may take (somebody else's). */
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const [leadId, setLeadId] = useState<string | null>(null);
+  const menu = useLessonListMenu({ now, testID: 'schedule' });
 
   // A lesson that starts or ends by the clock changes its row (and what its sheet offers): nobody pushes
   // an event at that moment, so the schedule re-reads itself then (93-sync-lessons §2.8).
   useScheduleChangeRefresh(calendar.all, calendar.serverNow, query.refetch);
-  // The sheet reads the lesson from the latest schedule: after a request it shows the new state.
-  const sheetLesson = sheetLessonId ? (calendar.all?.find((lesson) => lesson.id === sheetLessonId) ?? null) : null;
+  // The sheets read their lesson from the latest schedule; the last one stays while they slide away.
+  const lessonBy = (id: string | null) => (id ? (calendar.all?.find((lesson) => lesson.id === id) ?? null) : null);
+  const ofMenu = lessonBy(menuId);
+  const menuLesson = useLatched(ofMenu?.manage ? ofMenu : null);
+  // Deleted, or led by others now: a menu with nothing in it closes, and does not come back by itself.
+  if (menuId !== null && !ofMenu?.manage) setMenuId(null);
+  const ofLead = lessonBy(leadId);
+  const leadLesson = useLatched(ofLead);
+  // He leads it already (from another device): there is nothing left to take.
+  const led = ofLead !== null && staffRowAction(ofLead, role) === 'own';
+  if (led) setLeadId(null);
 
-  const lead = useMutation({
-    mutationFn: (input: { lessonId: string; take: boolean }) =>
-      input.take ? api.planner.takeLessonLead(input.lessonId) : api.planner.releaseLessonLead(input.lessonId),
-    onMutate: () => setNotice(null),
-    onSuccess: () => invalidateAroundLesson(queryClient),
-    // `leadClosed`, `leadersFull`, `releaseClosed`, `lessonNotFound`, `leadFailed`, no network — the state moved
-    // under the teacher: the schedule is re-read to show what is really there.
-    onError: (error) => {
-      setNotice({ tone: 'error', text: errorText(error, t.card.actionFailed) });
-      invalidateAroundLesson(queryClient);
-    },
-    onSettled: () => setReleasing(null),
-  });
+  // The refusal of a menu action stands above the calendar; on a phone the row that caused it is far below. The page comes up once
+  // the question has left: a closing dialog gives the focus back to the row, and the page would stay with it.
+  const { failure, asking } = menu;
+  const { scrollRef } = reveal;
+  const told = useRef<object | null>(null);
+  useEffect(() => {
+    if (!failure || asking || told.current === failure) return;
+    told.current = failure;
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  }, [failure, asking, scrollRef]);
 
   // On a phone the day's lessons stand under the grid, past the edge: a tap that moves nothing looks like a dead one.
   const showDay = (choose: () => void) => {
     choose();
     if (!theme.tablet) reveal.reveal();
   };
-  const openLesson = (lesson: ScheduleLessonDto) => setSheetLessonId(lesson.id);
+  const openLesson = (lesson: ScheduleLessonDto) => (staffRowAction(lesson, role) === 'own' ? setMenuId(lesson.id) : setLeadId(lesson.id));
 
-  const actionOf = (lesson: ScheduleLessonDto, action: StaffAction): SheetAction => {
-    switch (action) {
-      case 'lead':
-        return { key: action, label: t.card.lead, icon: 'userCheck', disabled: lead.isPending, onPress: () => lead.mutate({ lessonId: lesson.id, take: true }) };
-      case 'join':
-        return { key: action, label: t.card.join, icon: 'userPlus', disabled: lead.isPending, onPress: () => lead.mutate({ lessonId: lesson.id, take: true }) };
-      case 'release':
-        return {
-          key: action,
-          label: t.card.release,
-          icon: 'logout',
-          disabled: lead.isPending,
-          onPress: () => setReleasing(lesson),
-        };
-      case 'openBoard':
-        return { key: action, label: t.card.openBoard, icon: 'presentation', onPress: () => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id }) };
-      case 'boardPdf':
-        return { key: action, label: dict.whiteboard.pdf, icon: 'fileDown', onPress: () => navigation.open({ screen: 'board.pdf', lessonId: lesson.id }) };
-    }
-  };
-  const sheetActions = sheetLesson ? staffActions(sheetLesson, role).map((action) => actionOf(sheetLesson, action)) : [];
-
-  // The question keeps its words while the dialog slides away.
-  const asked = useLatched(releasing);
-  const releaseText = asked
+  const subject = menuLesson ? menuLessonOfSchedule(menuLesson) : null;
+  const menuActions: SheetAction[] = subject
     ? [
-        format(t.card.releaseConfirmText, {
-          title: asked.nameNearTime,
-          when: keepWhen(formatLessonWhen(asked.startsAt, now, locale, dict.planner.common.days, zone)),
-        }),
-        asked.taken > 0 ? format(t.card.releaseConfirmSignups, { n: asked.taken }) : null,
-        asked.otherTeacherNames.length === 0 ? t.card.releaseConfirmAlone : null,
+        { key: 'openBoard', label: t.card.openBoard, icon: 'presentation', onPress: () => navigation.open({ screen: 'planner.lessonBoard', lessonId: subject.id }) },
+        ...menu.actionsOf(subject),
       ]
-        .filter(Boolean)
-        .join(' ')
-    : '';
+    : [];
 
-  const header = (
-    <ShellAppBar
-      title={screenTitle('planner.schedule', m.shell.tabs)}
-      aside={
-        <Button
-          label={dict.planner.lessonNew.title}
-          leftIcon="plus"
-          accessibilityHint={t.sections.createHint}
-          onPress={() => navigation.open({ screen: 'planner.lessonNew' })}
-          testID="schedule-create"
-        />
-      }
-    />
-  );
+  const header = <ShellAppBar title={screenTitle('planner.schedule', m.shell.tabs)} />;
 
   const stale = calendar.ready ? calendar.refreshFailure : null;
   const retry = () => void query.refetch();
   const notices = (
     <>
       {stale ? <Notice tone="error" text={errorText(stale.error, m.common.errors.generic)} testID="schedule-refresh-error" /> : null}
-      {notice ? (
-        <Notice tone={notice.tone} text={notice.text} onDismiss={() => setNotice(null)} dismissLabel={m.common.actions.close} testID="schedule-notice" />
-      ) : null}
+      {menu.notices}
     </>
   );
 
@@ -202,44 +161,38 @@ export function PlannerScheduleScreen() {
       />
     );
 
-    const overlays = (
-      <>
-        <ActionSheet
-          visible={sheetLesson !== null && sheetActions.length > 0}
-          title={sheetLesson?.title ?? m.planner.schedule.actions}
-          actions={sheetActions}
-          onClose={() => setSheetLessonId(null)}
-          testID="schedule-lesson-actions"
-        />
-        <Dialog
-          visible={releasing !== null}
-          title={t.card.releaseConfirmTitle}
-          description={releaseText}
-          confirmLabel={t.card.release}
-          cancelLabel={dict.topics.widgets.confirm.cancel}
-          pending={lead.isPending}
-          // Stepping down destroys nothing: the lesson and its students stay (98 R28).
-          tone="neutral"
-          onConfirm={() => {
-            if (releasing) lead.mutate({ lessonId: releasing.id, take: false });
-          }}
-          onCancel={() => setReleasing(null)}
-          testID="schedule-release-dialog"
-        />
-      </>
-    );
+  const overlays = (
+    <>
+      <ActionSheet
+        visible={menuId !== null && Boolean(ofMenu?.manage)}
+        title={menuLesson?.title ?? ''}
+        actions={menuActions}
+        onClose={() => setMenuId(null)}
+        testID="schedule-lesson-actions"
+      />
+      <ScheduleLeadSheet
+        visible={leadId !== null && !led}
+        lesson={leadLesson}
+        gone={leadId !== null && ofLead === null}
+        now={now}
+        wait={menu.leadWait}
+        onClose={() => setLeadId(null)}
+      />
+      {menu.questions}
+    </>
+  );
 
-    if (!calendar.ready) {
-      return (
-        // As wide as the loaded page: its header must not move when the lessons arrive.
-        <Screen testID="planner-schedule-screen" header={header} maxWidth={theme.tablet ? 'full' : undefined}>
-          {query.isError || isWaitingForNetwork(query) ? (
-            <LoadFailure query={query} testID="schedule-error" />
-          ) : (
-            <LoadingState variant="cards" count={2} accessibilityLabel={m.common.a11y.loading} testID="schedule-loading" />
-          )}
-          {overlays}
-        </Screen>
+  if (!calendar.ready) {
+    return (
+      // As wide as the loaded page: its header must not move when the lessons arrive.
+      <Screen testID="planner-schedule-screen" header={header} maxWidth={theme.tablet ? 'full' : undefined}>
+        {query.isError || isWaitingForNetwork(query) ? (
+          <LoadFailure query={query} testID="schedule-error" />
+        ) : (
+          <LoadingState variant="cards" count={2} accessibilityLabel={m.common.a11y.loading} testID="schedule-loading" />
+        )}
+        {overlays}
+      </Screen>
     );
   }
 

@@ -65,7 +65,6 @@ const ru = {
     // rows of the profile screen
     scores: "Баллы",
     account: "Имя и пароль",
-    app: "Приложение",
     remindersKicker: "Напоминания",
     reminderHomeworkHint: "За сутки и за два часа до срока сдачи.",
     reminderLessonHint: "За 10 минут до занятия и в момент начала.",
@@ -110,9 +109,6 @@ const ru = {
     lockedBody: "Подтвердите личность, чтобы продолжить.",
     unlock: "Разблокировать",
     usePassword: "Войти по паролю"
-  },
-  numberSearch: {
-    hint: "Введите номер задачи — откроем её карточку."
   },
   reminders: {
     channelName: "Напоминания",
@@ -185,7 +181,6 @@ const en: typeof ru = {
   settings: {
     scores: "Scores",
     account: "Name and password",
-    app: "App",
     remindersKicker: "Reminders",
     reminderHomeworkHint: "A day and two hours before the deadline.",
     reminderLessonHint: "10 minutes before the lesson and when it starts.",
@@ -227,9 +222,6 @@ const en: typeof ru = {
     lockedBody: "Confirm your identity to continue.",
     unlock: "Unlock",
     usePassword: "Sign in with password"
-  },
-  numberSearch: {
-    hint: "Enter a problem number and we will open its card."
   },
   reminders: {
     channelName: "Reminders",

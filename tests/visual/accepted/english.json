@@ -11,6 +11,9 @@
   "dev-journal": {
     "cuts": ["Кирилл Зайцев · No. 301 · Производная и исследование функций","Кирилл Зайцев · No. 302 · Производная и исследование функций","Кирилл Зайцев · No. 305 · Производная и исследование функций","Кирилл Зайцев · No. 308 · Производная и исследование функций","Кирилл Зайцев · No. 310 · Производная и исследование функций","Кирилл Зайцев · No. 312 · Производная и исследование функций","Открытое занятие · Производная · Results closed automaticall","Полина Морозова · No. 302 · Производная и исследование функц","Полина Морозова · No. 305 · Производная и исследование функц","Полина Морозова · No. 310 · Производная и исследование функц","Полина Морозова · No. 312 · Производная и исследование функц"]
   },
+  "dev-journal-broken": {
+    "cuts": ["Failure: planner.getLessonBoard · TypeError: Cannot read pro","Selection for Кирилл Зайцев gave no result: The model return","Открытое занятие · Квадратные функции · Video call: the netw"]
+  },
   "dev-lessons": {
     "cuts": []
   },
@@ -170,6 +173,12 @@
   "student-number": {
     "cuts": []
   },
+  "student-number-mistakes": {
+    "cuts": []
+  },
+  "student-number-search": {
+    "cuts": []
+  },
   "student-schedule": {
     "cuts": []
   },
@@ -203,6 +212,12 @@
   "teacher-calls": {
     "cuts": []
   },
+  "teacher-day": {
+    "cuts": []
+  },
+  "teacher-day-schedule": {
+    "cuts": []
+  },
   "teacher-home": {
     "cuts": []
   },
@@ -219,6 +234,12 @@
     "cuts": []
   },
   "teacher-notifications": {
+    "cuts": []
+  },
+  "teacher-number-search": {
+    "cuts": []
+  },
+  "teacher-review-by-hand": {
     "cuts": []
   },
   "teacher-review-link": {
@@ -240,6 +261,9 @@
     "cuts": []
   },
   "teacher-student-new": {
+    "cuts": []
+  },
+  "teacher-student-no-numbers": {
     "cuts": []
   },
   "teacher-student-review": {

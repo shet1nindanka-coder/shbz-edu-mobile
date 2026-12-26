@@ -1,7 +1,7 @@
 /**
  * Planner: lessons, live board, homework drafts, open lessons and the schedule (owner spec 05).
  * Source: docs/spec/00-unified-contract.md §1.4.6 as changed by 91-sync-lessons.md §3.1, 92-sync-contract.md,
- * 93-sync-lessons.md §3.1, 94 §2.2, 95-sync-lessons.md §3.1, 96 §2.2 and 98 §4 (+ `ComposeBoardTopic`, declared once here
+ * 93-sync-lessons.md §3.1, 94 §2.2, 95-sync-lessons.md §3.1, 96 §2.2, 98 §4 and 99 §3.2 (+ `ComposeBoardTopic`, declared once here
  * and used by 04).
  * Every lesson `title` below is the display title, rendered by the server in the session locale and the device
  * zone (94 R1); no DTO carries `subject`. A lesson a list or a board shows carries `LessonNaming` (98 R13). The schedule
@@ -34,14 +34,22 @@ export type LessonNumberMark = "past" | "planned";
 /** A leader of a lesson; primary first, then co-leaders by join order (deduplicated). */
 export type LessonLeader = { id: string; name: string };
 
-/** What the viewer may do in «Управление занятием» — computed by the server at response time. */
+/**
+ * What the one lesson menu may offer the viewer (99 §6.3) — computed by the server at response time, the same for a row of
+ * the list, a row of the schedule and the board. No screen derives it from `teacherId`, `status` or a name (99 R8).
+ */
 export type LessonManageAccess = {
   /** DEVELOPER or the primary leader (`Lesson.teacherId === viewer`). */
   canDelete: boolean;
-  /** TEACHER co-leader (not primary) of an open, timed lesson that has not started by schedule. */
-  canLeave: boolean;
-  /** The primary leader's name, null when there is none. */
+  /**
+   * «Отказаться»: a TEACHER who leads (or co-leads) an open lesson — "can" before the start by schedule, "late" after it;
+   * null — the menu has no such row (an individual lesson, a developer).
+   */
+  leave: "can" | "late" | null;
+  /** The primary leader's name whatever his role, null when there is none. */
   primaryName: string | null;
+  /** Somebody's set has numbers: the handout and the answers have something to print. */
+  hasNumbers: boolean;
 };
 
 /** `GET /teacher/lessons`: TEACHER — lessons he leads or co-leads; DEVELOPER — all, including leaderless ones. */
@@ -64,8 +72,10 @@ export type LessonListItem = LessonNaming & {
   failedCount: number;
   /** `planSelectionCounts`: participants with neither `planGeneratedAt` nor `planError`. */
   pendingCount: number;
-  /** DEVELOPER, or the viewer is the primary leader. */
-  canDelete: boolean;
+  /** What the lesson menu may offer the viewer (99 §6.3). */
+  manage: LessonManageAccess;
+  /** Until when the whiteboard's PDF is kept; null = no PDF (as on the schedule row and the board). */
+  boardPdfUntil: IsoDateTime | null;
 };
 
 /** Portions of the list (`parseLessonListShow`): each 30…300. `past` absent = folded: past lessons are not read. */
@@ -259,7 +269,7 @@ export type LessonBoardModel = LessonNaming & {
   joinRequests: LessonJoinRequestRow[];
   /** Every role. Primary first; [] = no leader. */
   leaders: LessonLeader[];
-  /** «Управление занятием»: delete (primary / DEVELOPER) vs leave (co-leader before the start). */
+  /** What the lesson menu may offer the viewer (99 §6.3). */
   manage: LessonManageAccess;
   /** DEVELOPER only; null for a TEACHER. */
   leaderControl: LessonLeaderControl | null;

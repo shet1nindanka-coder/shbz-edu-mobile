@@ -9,7 +9,9 @@ export type SheetActionRowProps = {
   /** `danger` — a destructive action, in the danger tint; it still asks in a dialog. */
   tone?: 'default' | 'danger';
   disabled?: boolean;
-  /** With `disabled`: why the action is not available now, under its label. */
+  /** With `disabled`: a cause that names the action («Удалить может только Анна Петрова»); it stands in place of the label. */
+  disabledLabel?: string;
+  /** With `disabled`: a cause that does not name the action, under its label. */
   reason?: string;
   /** Spoken instead of the label (a short row whose sheet does not say what it acts on). */
   accessibilityLabel?: string;
@@ -20,19 +22,31 @@ export type SheetActionRowProps = {
 /**
  * One row of an `ActionSheet`. Also for a sheet of its own that shows more than actions (a teacher's login, the
  * file of a topic): its rare actions are the same rows, deletion last under a `SheetActionSeparator` — no sheet has
- * a red delete button (docs/design/glass-over-paper.md §7).
+ * a red delete button (docs/design/glass-over-paper.md §7). The cause of an unavailable action is one line, cut with «…»
+ * (owner 24.12.2026, 99 §6.5): a screen reader says it whole.
  */
-export function SheetActionRow({ label, icon, tone = 'default', disabled = false, reason: why, accessibilityLabel, onPress, testID }: SheetActionRowProps) {
+export function SheetActionRow({
+  label,
+  icon,
+  tone = 'default',
+  disabled = false,
+  disabledLabel,
+  reason: why,
+  accessibilityLabel,
+  onPress,
+  testID,
+}: SheetActionRowProps) {
   const styles = useStyles();
   const theme = useTheme();
   const tint = tone === 'danger' ? theme.colors.dangerText : theme.colors.textStrong;
-  const reason = disabled ? why : undefined;
+  const inPlace = disabled ? disabledLabel : undefined;
+  const reason = disabled && !inPlace ? why : undefined;
   // Only the action itself is dimmed: its reason has to be read.
   const dimmed = disabled ? styles.disabled : null;
   return (
     <PressableScale
       accessibilityRole="menuitem"
-      accessibilityLabel={accessibilityLabelOf([accessibilityLabel ?? label, reason], '. ')}
+      accessibilityLabel={accessibilityLabelOf([accessibilityLabel ?? label, inPlace ?? reason], '. ')}
       accessibilityState={{ disabled }}
       disabled={disabled}
       scaleTo={1}
@@ -45,11 +59,17 @@ export function SheetActionRow({ label, icon, tone = 'default', disabled = false
         <Icon name={icon} size={20} tint={tint} />
       </View>
       <View style={styles.texts}>
-        <Text variant="bodyStrong" numberOfLines={2} style={[{ color: tint }, dimmed]}>
-          {label}
-        </Text>
+        {inPlace ? (
+          <Text variant="bodyStrong" color="textMuted" numberOfLines={1}>
+            {inPlace}
+          </Text>
+        ) : (
+          <Text variant="bodyStrong" numberOfLines={2} style={[{ color: tint }, dimmed]}>
+            {label}
+          </Text>
+        )}
         {reason ? (
-          <Text variant="caption" color="textMuted">
+          <Text variant="caption" color="textMuted" numberOfLines={1}>
             {reason}
           </Text>
         ) : null}

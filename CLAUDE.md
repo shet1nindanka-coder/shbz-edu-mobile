@@ -15,30 +15,33 @@ DEVELOPER. UI is bilingual (ru default, en).
 ## Source of truth
 
 `docs/spec/` is the specification extracted from the site's code. Precedence:
-`98` > `97-*` > `96` > `95-*` > `94` > `93-*` > `92` > `91-*` > `90-*` > `00`–`09`.
+`99` > `98` > `97-*` > `96` > `95-*` > `94` > `93-*` > `92` > `91-*` > `90-*` > `00`–`09`.
 
-0. `docs/spec/98-sync-contract.md` — the sync to the site of 23.12.2026, evening (site commits `437cbe8..47513190`): no
+0. `docs/spec/99-sync-contract.md` — the sync to the site of 24.12.2026 (site commits `47513190..f8b186bc`): number
+   suggestions while a number is typed, the teacher's overview as one feed, one definition of a student's last activity,
+   the photos a teacher's mark has seen, the one lesson menu of every list. **Single source of truth for everything it names.**
+1. `docs/spec/98-sync-contract.md` — the sync to the site of 23.12.2026, evening (site commits `437cbe8..47513190`): no
    heading above a card, the homework draft built from the parts of a lesson, the teacher's notice of a sent solution,
    availability from two sources. **Single source of truth for names, shapes, member keys, error codes, routes, params and
-   for what a row, a title and a caption show** (12 client members, 136 methods, 40 screens).
+   for what a row, a title and a caption show** (12 client members, 136 methods, 40 screens) where 99 is silent.
    `docs/spec/97-sync-{staff,student-shell,developer}.md` rule on their areas where 98 is silent.
-1. `docs/spec/96-sync-contract.md` — the sync to the site of 23.12.2026 (site commits `af41b25..437cbe8`): the lesson
+2. `docs/spec/96-sync-contract.md` — the sync to the site of 23.12.2026 (site commits `af41b25..437cbe8`): the lesson
    video call, «Сдать» and the PDF of the whiteboard, the third version of the statistics, the live lesson board,
-   personal AI limits, «⋯». Binding except where 98 supersedes it; ScreenIds, the registry and the dock are still ruled by
-   it. `docs/spec/95-sync-*.md` (shell, student,
+   personal AI limits, «⋯». Binding except where 98 / 99 supersede it; ScreenIds, the registry and the dock are still ruled
+   by it. `docs/spec/95-sync-*.md` (shell, student,
    teacher-students, lessons, whiteboard, developer, lesson-call) rule on behaviour, texts, layouts, fixtures and
    tests of their area; where 96 is silent, the area's 95 file rules (a 95 file that was wrong on a name carries a
    `CORRECTION (96 Rn)` note).
-2. `docs/spec/94-sync-contract.md` with `docs/spec/93-sync-*.md` — the sync of 21.12.2026 (the whiteboard, the server
+3. `docs/spec/94-sync-contract.md` with `docs/spec/93-sync-*.md` — the sync of 21.12.2026 (the whiteboard, the server
    monitor, «Новое занятие», the developer on the student card). Binding except where 96 supersedes one of its
    R-items (the list is at the top of 96).
-3. `docs/spec/92-sync-contract.md` — the previous sync (early December 2026): API delta, screens, dock,
+4. `docs/spec/92-sync-contract.md` — the previous sync (early December 2026): API delta, screens, dock,
    navigation, removed features (groups). Binding except where a 94 R-item supersedes one of its R-items.
    `docs/spec/91-sync-*.md` describe what changed on the site per area at that sync.
-4. `docs/spec/00-unified-contract.md` — canonical types, API contract, screen registry, navigation as of
-   before the syncs. Wins on every name/shape/path/error code that 92 / 94 / 96 / 98 do not change.
-5. `docs/spec/90-addendum-*.md` — corrections (`CORRECTION to …` notes override the numbered specs).
-6. `docs/spec/01…09-*.md` — owner specs: layouts, texts, business rules, fixtures.
+5. `docs/spec/00-unified-contract.md` — canonical types, API contract, screen registry, navigation as of
+   before the syncs. Wins on every name/shape/path/error code that 92 / 94 / 96 / 98 / 99 do not change.
+6. `docs/spec/90-addendum-*.md` — corrections (`CORRECTION to …` notes override the numbered specs).
+7. `docs/spec/01…09-*.md` — owner specs: layouts, texts, business rules, fixtures.
 
 **Everything visual** — colours, scales, components, the dock, the screen header, how a screen is laid out
 on a phone and on a tablet — is ruled by `docs/design/glass-over-paper.md` (the owner-approved «Стекло над
@@ -141,6 +144,9 @@ src/screens/<area>/ Screen components. Areas: shell, student, teacher, planner, 
                     `lesson-signature.ts`; teacher-students — `student-delete.ts`; developer — `server-monitor.ts`,
                     `statistics.ts`.
 tests/              `*.test.ts`, pure logic only. native-tests/: jest render tests (`npm run test:native`).
+                    tests/visual: the picture check. tests/people: the «phone» with which test people walk the web build
+                    and the cast of teachers and pupils; what each round found and changed is in `docs/qa/round-NN.md` —
+                    read them before changing a screen back.
 ```
 
 Routes: each role is a route group with one real segment — `src/app/(student)/student/…`,
@@ -191,10 +197,11 @@ auto-title is rendered when shown, in the viewer's language and zone; 94 R1); th
 10 min) and `ctx.audit.throttled(key, cooldownMs, write)` — no member writes its own merge (94 R17). The
 lesson whiteboards (per-lesson streams, presence, `forget`, `prune`) are `ctx.board`, the video calls `ctx.lessonCalls`.
 Every hand-in of a lesson solution goes through `ctx.submissions` (96 R13); the personal daily AI shares are
-`ctx.limits.takeStudentAiSlot` / `takeTeacherPlanSlots` (96 R14); a student's presence is `ctx.lessons.markPresence` /
+`ctx.limits.takeStudentAiSlot` / `takeTeacherPlanSlots` (96 R14); the only «when was the student last active» is `ctx.q.lastActivityAt`, no member counts it itself (99 §5.1); a
+teacher's mark tells the student through `ctx.notify.teacherMarked`; a student's presence is `ctx.lessons.markPresence` /
 `notePresence` (96 R12). A method not written yet throws `ctx.errors.notImplemented(…)` (501). Fixtures
-(`src/mock/fixtures/**`) change only together with a `FIXTURES_REVISION` bump (it is 9 for the whole sync of 23.12.2026, evening;
-do not bump it again within it). Member tests use `createTestMock()` from `@/mock/testing`.
+(`src/mock/fixtures/**`) change only together with a `FIXTURES_REVISION` bump (10 since the sync of
+24.12.2026; one bump per pushed change). Member tests use `createTestMock()` from `@/mock/testing`.
 
 Generated files (never hand-edit, regenerate with the script): `src/lib/i18n/**` (`npm run sync:i18n --
 <site repo>`), `src/components/math/generated/**` (`scripts/build-katex-assets.mjs`),
@@ -265,12 +272,16 @@ Rules:
 - **Layout** — one screen, one task; a list row is a title, one caption and at most one element on the
   right, pressed as a whole (no «Открыть» buttons in rows); a coloured label only where attention is
   needed; forms and secondary actions are folded behind a button that opens a sheet; many numbers never
-  grow a screen (`NumbersOverview` + one selected-number card + the «Все номера» sheet).
+  grow a screen (`NumbersOverview` + one selected-number card + the «Все номера» sheet). The teacher's overview is one feed, on a tablet
+  too: no two blocks of different length side by side (99 §7).
 - **«⋯»** (owner 22.12.2026, design doc §7) — everything rare is under `<MoreButton>` + `<ActionSheet>`
   (`@/components/action-sheet`) at the right edge of the header (there `variant="glass"`, as every icon button of a header)
   or of a card's row of actions; delete is last, under a
-  hairline, and no screen has a red delete button; an unavailable action stays, disabled, with its `reason`; a list row
-  has no «⋯». What is over is folded behind a `DisclosureRow` («Прошедшие занятия (14)»).
+  hairline, and no screen has a red delete button; an unavailable action stays, disabled, with its `reason` — one line, and in place of the
+  label (`disabledLabel`) when it names the action itself. From two actions on: a single rare action is a plain button. What a
+  menu holds is set by the place, not by the state of a row, so a list has «⋯» at every row or at none (99 §6). The menu of a
+  lesson is one for all lists, `src/screens/planner/shared/lesson-menu.ts`: a new action goes there, not into one screen.
+  What is over is folded behind a `DisclosureRow` («Прошедшие занятия (14)»).
 - **Text** — as little as possible (design doc §1a): no sentences on a screen, a row is its title (a caption
   only for the one fact the list is opened for), a number or a glyph on the right instead of a phrase, one
   name per field and no helper lines, explanations only inside `<Hint>`; what is cut from the eye stays in

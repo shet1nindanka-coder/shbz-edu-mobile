@@ -177,8 +177,9 @@ describe("planner.listLessons", () => {
         readyCount: 3,
         failedCount: 0,
         pendingCount: 0,
-        // Анна is the primary leader of `les_live`.
-        canDelete: true,
+        // Анна is the primary leader of `les_live`, which has begun: «Отказаться» is there, but too late (99 R9).
+        manage: { canDelete: true, leave: "late", primaryName: "Анна Петрова", hasNumbers: true },
+        boardPdfUntil: null,
       },
     );
     // An auto-title loses its day and time beside a date (`LessonNaming`, 98 R13).
@@ -227,6 +228,7 @@ describe("planner.listLessons", () => {
       (await igor.api.planner.listLessons({ past: 30 })).lessons.map((lesson) => lesson.id),
       [
         ...["les_open_empty", "les_held_coled", "les_held_igor", "les_live_igor", "les_live"],
+        ...["les_igor_day_1", "les_igor_day_2", "les_igor_day_3", "les_igor_day_4", "les_igor_day_5"],
         ...["les_igor_1", "les_igor_vera", "les_igor_ilya", "les_open_few", "les_open_full"],
         ...["les_open_closed", "les_unmarked", "les_prev_igor"],
       ],
@@ -241,7 +243,7 @@ describe("planner.listLessons", () => {
     const dev = await signedIn(DEV);
     const everything = await dev.api.planner.listLessons({ past: 30 });
     const all = everything.lessons;
-    assert.deepEqual([all.length, everything.upcomingTotal, everything.pastTotal], [47, 19, 17]);
+    assert.deepEqual([all.length, everything.upcomingTotal, everything.pastTotal], [52, 19, 17]);
     assert.ok(all.some((lesson) => lesson.id === "les_igor_1") && all.some((lesson) => lesson.id === "les_dev_demo"));
     assert.equal(all.find((lesson) => lesson.id === "les_dev_demo")?.soloStudentName, "Лев Без-Учителя");
     // Leaderless lessons (a deleted teacher, an untaken open lesson) are the developer's to see.
@@ -1303,7 +1305,7 @@ describe("planner.getSchedule (staff)", () => {
     assert.deepEqual(pick("les_anna_sofia").slice(0, 3), ["PLANNED", null, true]);
     assert.ok(lessons.every((lesson) => lesson.signup === null && lesson.enrolled === false));
     assert.deepEqual(Object.keys(byId.get("les_live")!).sort(), [
-      "autoTitle", "boardPdfUntil", "canOpenBoard", "capacity", "durationMinutes", "enrolled", "hasTeacher", "id", "isOpen", "lead", "nameNearTime", "openForWork", "otherTeacherNames", "signup", "startsAt", "status", "studentNames", "taken", "teacherNames", "title", "topicTitles",
+      "autoTitle", "boardPdfUntil", "canOpenBoard", "capacity", "durationMinutes", "enrolled", "hasTeacher", "id", "isOpen", "lead", "manage", "nameNearTime", "openForWork", "otherTeacherNames", "signup", "startsAt", "status", "studentNames", "taken", "teacherNames", "title", "topicTitles",
     ]);
 
     // A co-leader has the board and may release before the start.
@@ -1918,20 +1920,67 @@ describe("planner: the December sync rules (93-sync-lessons §3.5)", () => {
     const igorName = anna.store.users.get("usr_igor")!.name;
     const primary = await anna.api.planner.getLessonBoard("les_open_few");
     assert.deepEqual(primary.leaders, [{ id: "usr_anna", name: annaName }, { id: "usr_igor", name: igorName }]);
-    assert.deepEqual(primary.manage, { canDelete: true, canLeave: false, primaryName: annaName });
+    assert.deepEqual(primary.manage, { canDelete: true, leave: "can", primaryName: annaName, hasNumbers: false });
 
     const igor = await signedIn(IGOR);
-    assert.deepEqual((await igor.api.planner.getLessonBoard("les_open_few")).manage, { canDelete: false, canLeave: true, primaryName: annaName });
-    // From the scheduled start a co-leader can no longer step down.
+    assert.deepEqual((await igor.api.planner.getLessonBoard("les_open_few")).manage, { canDelete: false, leave: "can", primaryName: annaName, hasNumbers: false });
+    // From the scheduled start nobody can step down: the row stays and says why.
     igor.clock.advance(76 * HOUR_MS);
-    assert.deepEqual((await igor.api.planner.getLessonBoard("les_open_few")).manage, { canDelete: false, canLeave: false, primaryName: annaName });
+    assert.deepEqual((await igor.api.planner.getLessonBoard("les_open_few")).manage, { canDelete: false, leave: "late", primaryName: annaName, hasNumbers: false });
 
     const dev = await signedIn(DEV);
     const devBoard = await dev.api.planner.getLessonBoard("les_open_few");
-    assert.deepEqual(devBoard.manage, { canDelete: true, canLeave: false, primaryName: annaName });
+    assert.deepEqual(devBoard.manage, { canDelete: true, leave: null, primaryName: annaName, hasNumbers: false });
     assert.deepEqual(devBoard.leaders, primary.leaders);
     // A leaderless lesson: nobody to name.
     assert.deepEqual([(await dev.api.planner.getLessonBoard("les_open_free")).leaders, (await dev.api.planner.getLessonBoard("les_open_free")).manage.primaryName], [[], null]);
+  });
+
+  it("`manage` and `boardPdfUntil` are one answer of the list, the schedule and the board: every viewer before, during and after (99 R8)", async () => {
+    const lessonId = "les_open_few";
+    // `leave` — what the menu says; the server itself takes the lead back by the same rule.
+    const expected = { [ANNA]: ["can", "late", "late"], [IGOR]: ["can", "late", "late"], [DEV]: [null, null, null] } as const;
+    for (const login of [ANNA, IGOR, DEV]) {
+      const mock = await signedIn(login);
+      const p = mock.api.planner;
+      const row = mock.store.lessons.get(lessonId)!;
+      const starts = Date.parse(row.startsAt!);
+      const moments = [T0, starts + MINUTE_MS, starts + (row.durationMinutes + 90) * MINUTE_MS];
+      for (const [index, moment] of moments.entries()) {
+        mock.clock.advance(moment - mock.ctx.now());
+        const listed = (await p.listLessons({ upcoming: 300, past: 300 })).lessons.find((lesson) => lesson.id === lessonId)!;
+        const planned =
+          login === DEV
+            ? (await p.getPlatformSchedule({ day: row.startsAt!.slice(0, 10) })).lessons.find((lesson) => lesson.id === lessonId)!
+            : (await p.getSchedule()).lessons.find((lesson) => lesson.id === lessonId)!;
+        const board = await p.getLessonBoard(lessonId);
+        assert.deepEqual(planned.manage, board.manage, `${login} schedule, moment ${index}`);
+        assert.deepEqual(listed.manage, board.manage, `${login} list, moment ${index}`);
+        assert.deepEqual([listed.boardPdfUntil, planned.boardPdfUntil], [board.boardPdfUntil, board.boardPdfUntil], `${login} PDF, moment ${index}`);
+        assert.equal(board.manage.leave, expected[login as keyof typeof expected][index], `${login} leave, moment ${index}`);
+      }
+      if (login !== DEV) await rejects(p.releaseLessonLead(lessonId), "releaseClosed", 409);
+    }
+  });
+
+  it("`manage`: somebody else's lesson has none; an individual one is not given up; an empty set prints nothing", async () => {
+    const anna = await signedIn(ANNA);
+    const schedule = new Map((await anna.api.planner.getSchedule()).lessons.map((lesson) => [lesson.id, lesson]));
+    assert.equal(schedule.get("les_open_full")?.manage, null);
+    assert.deepEqual(schedule.get("les_anna_sofia")?.manage?.leave, null);
+    const igor = await signedIn(IGOR);
+    const day = (await igor.api.planner.listLessons()).lessons.find((lesson) => lesson.id === "les_igor_day_1")!;
+    assert.deepEqual(day.manage, { canDelete: true, leave: null, primaryName: igor.store.users.get("usr_igor")!.name, hasNumbers: false });
+  });
+
+  it("`boardPdfUntil`: the list keeps the PDF of a past lesson as long as the board does", async () => {
+    const mock = await signedIn(DEV);
+    const past = (await mock.api.planner.listLessons({ upcoming: 300, past: 300 })).lessons.filter((lesson) => lesson.boardPdfUntil !== null);
+    assert.ok(past.length > 0);
+    for (const lesson of past) {
+      assert.equal(lesson.status, "FINISHED");
+      assert.equal((await mock.api.planner.getLessonBoard(lesson.id)).boardPdfUntil, lesson.boardPdfUntil);
+    }
   });
 
   it("getLessonBoard: `editedAfterPlan` after a manual change of an AI set, `inHomeworkUntil` per student and item", async () => {
@@ -1963,7 +2012,7 @@ describe("planner: the December sync rules (93-sync-lessons §3.5)", () => {
     assert.equal(after.inHomeworkUntil.num_401, undefined);
   });
 
-  it("listLessons: `pendingCount` counts the picks in flight; `canDelete` only for the primary leader and the developer", async () => {
+  it("listLessons: `pendingCount` counts the picks in flight; `manage.canDelete` only for the primary leader and the developer", async () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;
     const { lessonId } = await p.createLesson({ studentIds: ["usr_timur", "usr_dasha"], startsAt: iso(DAY_MS), topicIds: ["top_linear"] });
@@ -1972,14 +2021,14 @@ describe("planner: the December sync rules (93-sync-lessons §3.5)", () => {
     mock.clock.advance(10_000);
     await p.getLessonStatus(lessonId);
     assert.deepEqual([(await rowOf(lessonId)).pendingCount, (await rowOf(lessonId)).readyCount + (await rowOf(lessonId)).failedCount], [0, 2]);
-    assert.equal((await rowOf(lessonId)).canDelete, true);
+    assert.equal((await rowOf(lessonId)).manage.canDelete, true);
 
     const igor = await signedIn(IGOR);
     const igorRows = (await igor.api.planner.listLessons()).lessons;
-    assert.equal(igorRows.find((row) => row.id === "les_open_few")?.canDelete, false);
-    assert.equal(igorRows.find((row) => row.id === "les_igor_1")?.canDelete, true);
+    assert.equal(igorRows.find((row) => row.id === "les_open_few")?.manage.canDelete, false);
+    assert.equal(igorRows.find((row) => row.id === "les_igor_1")?.manage.canDelete, true);
     const dev = await signedIn(DEV);
-    assert.ok((await dev.api.planner.listLessons()).lessons.every((row) => row.canDelete));
+    assert.ok((await dev.api.planner.listLessons()).lessons.every((row) => row.manage.canDelete));
   });
 
   it("finishLesson tells each student's tab, not only the board", async () => {

@@ -31,7 +31,8 @@ export type ReviewPhotoGalleryProps = {
  * The solution photos of a homework for the teacher (the site's `HomeworkPhotoGallery`, variant teacher):
  * the photos attached now and every batch a check has already taken — all of them, at once, each batch under
  * the line that says when it was sent (and «после срока» when after the deadline, 93 §2.8.4). A homework
- * whose photos were all checked still has photos (the error of 02.12.2026 said «не прикрепил»).
+ * whose photos were all checked still has photos (the error of 02.12.2026 said «не прикрепил»). Attached photos a teacher has
+ * marked the numbers after are «Проверены учителем · 16 дек., 17:30», not «Ждут проверки» (99 §7.4).
  */
 export function ReviewPhotoGallery({ gallery, deadlineAt, lastChecked, now, onOpen, testID }: ReviewPhotoGalleryProps) {
   const styles = useStyles();

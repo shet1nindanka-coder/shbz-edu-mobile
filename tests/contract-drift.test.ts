@@ -60,6 +60,7 @@ import {
   MIN_SPEED,
 } from "../src/domain/lesson-plan";
 import { SCHOOL_TIME_ZONE } from "../src/domain/moscow-time";
+import { NUMBER_SUGGEST_LIMIT, parseNumberQuery } from "../src/domain/number-suggest";
 import { MAX_NUMBERS_PER_INPUT } from "../src/domain/numbers";
 import { PARENT_CALL_DUE_DAYS, PARENT_CALL_HISTORY_LIMIT, PARENT_CALL_OVERDUE_DAYS } from "../src/domain/parent-call-state";
 import { MAX_PASSWORD_LENGTH } from "../src/domain/password-policy";
@@ -71,6 +72,7 @@ import { NOTIFICATION_TYPES as DOMAIN_NOTIFICATION_TYPES } from "../src/domain/n
 import { MAX_COMPLETED_CHECKS_PER_STUDENT } from "../src/domain/solution-check-history";
 import { SESSION_TTL_DAYS } from "../src/domain/session-lifetime";
 import { ERROR_KINDS as DOMAIN_ERROR_KINDS } from "../src/domain/solution-check-parse";
+import { PULSE_EXPANDED_LIMIT } from "../src/domain/teacher-pulse";
 import { MAX_LOGIN_LENGTH, MAX_USER_NAME_LENGTH } from "../src/domain/text";
 import { MAX_ORIGINAL_FILE_NAME_LENGTH, MAX_UPLOAD_SIZE_BYTES } from "../src/domain/upload-validation";
 import type * as DomainAttendance from "../src/domain/attendance";
@@ -82,6 +84,7 @@ import type * as DomainJournalQuery from "../src/domain/journal-query";
 import type * as DomainLessonBoardNotes from "../src/domain/lesson-board-notes";
 import type * as DomainLessonStatus from "../src/domain/lesson-status";
 import type * as DomainNotificationText from "../src/domain/notification-text";
+import type * as DomainNumberSuggest from "../src/domain/number-suggest";
 import type * as DomainParentCalls from "../src/domain/parent-call-state";
 import type * as DomainPasswordPolicy from "../src/domain/password-policy";
 import type * as DomainPlanError from "../src/domain/plan-error";
@@ -139,6 +142,7 @@ export type UnionPairs = [
   Assert<Same<Api.ReportPeriod, DomainReportPeriod.ReportPeriod>>,
   Assert<Same<Api.StudentStreakColorTier, DomainStreakColors.StudentStreakColorTier>>,
   Assert<Same<Api.JournalSection, DomainJournalQuery.JournalSection>>,
+  Assert<Same<Api.JournalOutcome, DomainJournalQuery.JournalOutcome>>,
   Assert<Same<Api.LessonNumberMark, DomainLessonBoardNotes.LessonNumberMark>>,
   Assert<Same<Api.StatsPreset, DomainStatsPeriod.StatsPreset>>,
   Assert<Same<Api.TeacherSort, DomainPlatformStatistics.TeacherSort>>,
@@ -174,6 +178,7 @@ export type ShapePairs = [
   Assert<Same<Api.AttendanceSummary, DomainAttendance.AttendanceSummary>>,
   Assert<Same<Api.ImportNumber, DomainTopicImport.ImportNumber>>,
   Assert<Same<Api.NotificationParams, DomainNotificationText.NotificationParams>>,
+  Assert<Same<Api.NumberSuggestion, DomainNumberSuggest.NumberSuggestion>>,
   Assert<Same<Api.ParentCallReminder, DomainParentCalls.ParentCallReminder>>,
   Assert<Same<Api.RealtimeEvent, DomainRefresh.RealtimeEvent>>,
   Assert<Same<Api.AvailabilitySourceDto, DomainAvailabilitySources.StoredSource>>,
@@ -260,6 +265,13 @@ describe("limits: the API table equals the constants of the ported rules", () =>
     assert.equal(SERVER_TIME_ZONE, SCHOOL_TIME_ZONE);
   });
 
+  it("the number search and the students of the overview", () => {
+    assert.equal(LIMITS.numberSuggestions, NUMBER_SUGGEST_LIMIT);
+    assert.equal(parseNumberQuery("1".repeat(LIMITS.numberSearchMaxDigits)), "1".repeat(LIMITS.numberSearchMaxDigits));
+    assert.equal(parseNumberQuery("1".repeat(LIMITS.numberSearchMaxDigits + 1)), null);
+    assert.equal(LIMITS.pulseRowsExpanded, PULSE_EXPANDED_LIMIT);
+  });
+
   it("`GET /meta` limits repeat the table", () => {
     assert.equal(META_LIMITS.uploadMaxBytes, LIMITS.uploadMaxBytes);
     assert.deepEqual([...META_LIMITS.allowedUploadExtensions], [...LIMITS.allowedUploadExtensions]);
@@ -299,9 +311,17 @@ describe("string lists: the API values equal the ported helpers' values", () => 
   });
 });
 
-// The `ApiClient` contract (98 §4): twelve members, 136 methods. The compiler checks the method table against the
+// ── the one lesson menu (99 R8): the three DTOs of a lesson carry the same answer. ──
+export type LessonManagePairs = [
+  Assert<Same<Api.LessonListItem["manage"], Api.LessonManageAccess>>,
+  Assert<Same<Api.LessonBoardModel["manage"], Api.LessonManageAccess>>,
+  // null — a student, or a teacher who does not lead the lesson.
+  Assert<Same<Api.ScheduleLessonDto["manage"], Api.LessonManageAccess | null>>,
+];
+
+// The `ApiClient` contract (99 §3): twelve members, 136 methods. The compiler checks the method table against the
 // interfaces; this pins the totals so a member cannot gain or lose a method without the spec changing.
-describe("ApiClient contract: members and methods (98 §4)", () => {
+describe("ApiClient contract: members and methods (99 §3)", () => {
   it("has twelve members, in composition order", () => {
     assert.deepEqual(
       [...API_MEMBERS],
@@ -321,6 +341,8 @@ describe("ApiClient contract: members and methods (98 §4)", () => {
   });
 
   it("carries the methods this sync added and none it removed", () => {
+    assert.ok(API_METHODS.shell.includes("suggestNumbers"));
+    assert.ok(!(API_METHODS.shell as readonly string[]).includes("findNumber"));
     assert.ok(API_METHODS.planner.includes("setHomeworkPlanDeadline"));
     assert.ok(API_METHODS.teacherStudents.includes("getStudentHomeworkDrafts"));
     assert.ok(API_METHODS.studentStudy.includes("getProgressTopics"));
@@ -356,7 +378,7 @@ describe("ApiClient contract: members and methods (98 §4)", () => {
       ["homework-pdf", 30, 60], ["homework-pdf#student", 20, 60], ["api:lesson-plan", 10, 60], ["api:lesson-plan-participant", 40, 60],
       ["api:open-lesson-create", 20, 60], ["api:open-lesson-lead", 30, 60], ["api:lesson-teacher", 60, 60], ["whiteboard-pdf", 30, 60],
       ["statistics-hours-export", 10, 60], ["api:lesson-call-state", 60, 60], ["api:lesson-call-token", 30, 60],
-      ["api:lesson-call-moderate", 60, 60], ["api:lesson-call-report", 20, 60],
+      ["api:lesson-call-moderate", 60, 60], ["api:lesson-call-report", 20, 60], ["api:number-suggest", 240, 60],
     ];
     for (const [scope, limit, seconds] of fixedPerUser) assert.deepEqual(numbers(scope), [limit, seconds, "fixed", "user"], scope);
     // Handing a solution in from the board and by photos is one bucket.

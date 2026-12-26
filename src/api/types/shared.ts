@@ -106,7 +106,6 @@ export type EndpointErrorCode =
   | "fileRequired" /* 400 */
   | "uploadFailed" /* 500 */
   | "invalidNumber" /* 400 */
-  | "searchFailed" /* 500 */
   // 96 §3 every generated PDF of tasks (homework, lesson handout); the student report keeps `reportsBusy`
   | "pdfBusy" /* 503, retryAfterSeconds 60: too many PDFs are being built; «Повторить», never format=html */
   // §2.5 student study
@@ -431,7 +430,7 @@ export type NavTarget =
   | { screen: "lessonCall.main"; lessonId: string }
   | { screen: "developer.panel"; tab: DeveloperPanelTab }
   /** `section` = journal sections joined with «,» (`parseJournalSections`); `actor` = actor id. */
-  | { screen: "developer.journal"; outcome?: "failed"; days?: number; section?: string; actor?: string }
+  | { screen: "developer.journal"; outcome?: "failed" | "broken"; days?: number; section?: string; actor?: string }
   /** The risk list's «gone» link (`?activity=inactive`). */
   | { screen: "developer.accounts"; activity?: "inactive" }
   /** The defaults — this month, the homework sort — have no param; `from` / `to` (Moscow days) only with "custom". */
@@ -521,14 +520,16 @@ export type NotificationParamsByType = {
     title: string | null;
     order: number;
     topics: string;
-    /** Photos attached now: they wait for a check. */
+    /** Photos attached now that wait for a check; 0 once a teacher has seen all of them (`reviewed`). */
     photos: number;
     /** Over the whole homework, the freshest verdict of every number; absent while no check has ended. */
     correct?: number;
     incorrect?: number;
     uncertain?: number;
-    /** The last check found no number of this homework in the photos. */
+    /** The last check found no number of this homework in the photos (and no teacher has marked a number since). */
     nothingFound: boolean;
+    /** A teacher has seen every photo and marked a number himself — «проверено учителем» (99 §5.2). Absent on old rows. */
+    reviewed?: boolean;
   };
   /** A lesson was deleted before its start: an open one the student signed up for, or one set for him (`assigned`). */
   "lesson-cancelled": LessonTitleParams & { startsAt: IsoDateTime; variant?: "assigned" };
@@ -625,9 +626,22 @@ export type StudentStreakColorMeta = {
 
 // ───────────────────────────── number search (one shape for all roles) ─────────────────────────────
 
-export type NumberFindResult = {
+/** One number under the search field (`lib/number-suggest.ts` of the site). */
+export type NumberSuggestion = {
   /** Recorded spelling (leading zeros kept). */
   number: string;
   topicId: string;
   topicTitle: string;
+  /** Third digit of a six-digit code; null — a number of another format. */
+  level: number | null;
+};
+
+/** `GET /number-suggest?q=`. */
+export type NumberSuggestResponse = {
+  /** ≤ 6 (`LIMITS.numberSuggestions`): the numbers that begin with what was typed. */
+  items: NumberSuggestion[];
+  /** Only when `items` is empty: the numbers next to the one that does not exist («021004» → 021001–021003). */
+  near: NumberSuggestion[];
+  /** There are more than shown: the next digit narrows the list. */
+  more: boolean;
 };

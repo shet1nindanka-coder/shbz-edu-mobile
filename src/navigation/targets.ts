@@ -1,21 +1,21 @@
 /**
  * Link targets: the only thing the app navigates by is a `NavTarget`.
- * Sources: docs/spec/96-sync-contract.md §4.5 on top of 94-sync-contract.md §4.5 and 92-sync-contract.md §4 (on top
+ * Sources: 99 §3.2 and docs/spec/96-sync-contract.md §4.5 on top of 94-sync-contract.md §4.5 and 92-sync-contract.md §4 (on top
  * of 90-addendum-2 B.6 and 00 §3.3).
  *
  * `resolveHrefTarget` is the one pure mapping from a stored site path to a target, shared by the (future)
  * server and the mock: `NotificationItem.target` is computed with it, so the app itself never parses site
  * paths. The other two sources of targets get structured fields instead of an href — number search
- * (`NumberFindResult`) and progress-history references — and have their own tiny builders below.
+ * (`NumberSuggestion`) and progress-history references — and have their own tiny builders below.
  *
  * Pure: no React, no expo-router, no `URL` (not reliable on every runtime).
  */
-import type { DeveloperPanelTab, NavTarget, NumberFindResult, ProgressHistoryReference, UserRole } from "@/api/types";
+import type { DeveloperPanelTab, NavTarget, NumberSuggestion, ProgressHistoryReference, UserRole } from "@/api/types";
 import { homeworkIdFromHash } from "@/domain/homework-anchor";
 import { parseJournalSections } from "@/domain/journal-query";
 
 import { DEVELOPER_PANEL_TABS, isScreenRegisteredFor } from "./registry";
-import { callsScopeParam, statsPeriodParams, statsSearchParam, teacherSortParam } from "./routes";
+import { callsScopeParam, journalOutcomeParam, statsPeriodParams, statsSearchParam, teacherSortParam } from "./routes";
 
 export type { NavTarget };
 
@@ -173,15 +173,16 @@ function statisticsTarget(query: ReadonlyMap<string, string>): NavTarget {
 }
 
 /**
- * `/panel/journal?outcome=&days=&section=a,b&actor=`: `days` → `parseJournalDays`, `outcome` only "failed",
+ * `/panel/journal?outcome=&days=&section=a,b&actor=`: `days` → `parseJournalDays`, `outcome` only "failed" or "broken",
  * `section` through `parseJournalSections` (re-joined with «,»), `actor` trimmed like the site.
  */
 function journalTarget(query: ReadonlyMap<string, string>): NavTarget {
   const sections = parseJournalSections(query.get("section"));
   const actor = query.get("actor")?.trim();
+  const outcome = journalOutcomeParam(query.get("outcome"));
   return {
     screen: "developer.journal",
-    ...(query.get("outcome") === "failed" ? { outcome: "failed" as const } : {}),
+    ...(outcome ? { outcome } : {}),
     days: parseJournalDays(query.get("days")),
     ...(sections.length > 0 ? { section: sections.join(",") } : {}),
     ...(actor ? { actor } : {}),
@@ -200,7 +201,7 @@ export function targetForRole(target: NavTarget | null, role: UserRole): NavTarg
  * 1. The first segment picks the rules: `student`, `teacher` / `developer` (the same path, a site rewrite), `board`,
  *    `call`. Path segments are URL-decoded.
  * 2. `tab` → `parseDeveloperPanelTab`; `days` → `parseJournalDays`; `outcome` is honoured only when it
- *    equals "failed"; `section` → `parseJournalSections`; `period` / `from` / `to` → `statsPeriodParams`, `sort` a
+ *    equals "failed" or "broken"; `section` → `parseJournalSections`; `period` / `from` / `to` → `statsPeriodParams`, `sort` a
  *    known column but the default; `activity` only "inactive"; `scope` only "all".
  * 3. A resolved screen that is not registered for `role` → null (e.g. a lesson reference for a DEVELOPER).
  * 4. Any other href → null. The app does not open unknown paths in a browser.
@@ -225,10 +226,10 @@ export function resolveHrefTarget(href: string | null, role: UserRole): NavTarge
 }
 
 /**
- * Target of a number-search result: STUDENT → `student.number { number }`;
+ * Target of a number under the search field: STUDENT → `student.number { number }`;
  * TEACHER / DEVELOPER → `content.number { topicId, number }`.
  */
-export function numberFindTarget(result: Pick<NumberFindResult, "number" | "topicId">, role: UserRole): NavTarget | null {
+export function numberFindTarget(result: Pick<NumberSuggestion, "number" | "topicId">, role: UserRole): NavTarget | null {
   const target: NavTarget =
     role === "STUDENT"
       ? { screen: "student.number", number: result.number }

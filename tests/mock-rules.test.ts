@@ -155,6 +155,35 @@ describe("rules: roles and ownership", () => {
   });
 });
 
+describe("rules: the nearest lesson and the teachers' marks (99 §5)", () => {
+  it("names any lesson in the lists, only the teacher's own on his overview", async () => {
+    const mock = await ready();
+    const { q } = mock.ctx;
+    const startOf = (id: string) => mock.store.lessons.get(id)!.startsAt;
+    // Вера has one lesson ahead, with Игорь.
+    assert.equal(q.nextLessonAt("usr_vera"), startOf("les_igor_vera"));
+    assert.deepEqual([q.nextLessonAt("usr_vera", T0, "usr_igor"), q.nextLessonAt("usr_vera", T0, "usr_anna")], [startOf("les_igor_vera"), null]);
+    // A co-leader's lesson is his too: les_open_few is Анна's with Игорь.
+    assert.equal(q.nextLessonAt("usr_kirill", T0 + DAY_MS + 12 * HOUR_MS, "usr_igor"), startOf("les_open_few"));
+  });
+
+  it("reads the teachers' own marks newest first, of these numbers only", async () => {
+    const mock = await ready();
+    const { q, progress } = mock.ctx;
+    const mark = (status: HomeworkNumberStatus | null) =>
+      progress.write({ source: "teacher", status, studentId: "usr_timur", homeworkNumberId: "num_112", actor: user(mock, "usr_anna"), references: { assignmentId: "hw_x", photosSeenAt: TEST_T0 } });
+    mark("GREEN");
+    // The clock stands still: of two marks at one instant the later one is the newer.
+    mark(null);
+    progress.write({ source: "homework_check", verdict: "CORRECT", checkStartedAt: mock.ctx.nowDate(), studentId: "usr_timur", homeworkNumberId: "num_113" });
+    assert.deepEqual(q.teacherMarks("usr_timur", ["num_112", "num_113"]), [
+      { homeworkNumberId: "num_112", createdAt: new Date(T0), status: null, context: { assignmentId: "hw_x", photosSeenAt: TEST_T0 } },
+      { homeworkNumberId: "num_112", createdAt: new Date(T0), status: "GREEN", context: { assignmentId: "hw_x", photosSeenAt: TEST_T0 } },
+    ]);
+    assert.deepEqual(q.teacherMarks("usr_timur", ["num_113"]), []);
+  });
+});
+
 describe("rules: progress writing", () => {
   it("writes the status, the history event and the journal row for a teacher's mark", async () => {
     const mock = await ready();

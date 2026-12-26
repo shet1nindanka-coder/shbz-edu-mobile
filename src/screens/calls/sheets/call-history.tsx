@@ -7,7 +7,7 @@ import type { ParentCallEntry, ParentCallStudentOverview } from '@/api/types';
 import { format, useI18n } from '@/i18n';
 import { useNowTick } from '@/services/clock';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Icon, Notice, Text, accessibilityLabelOf } from '@/ui';
+import { Button, EmptyState, Icon, Notice, Text, accessibilityLabelOf } from '@/ui';
 
 import { HISTORY_PAGE_SIZE, earlierHistoryCursor, historyEntryDay, historyEntryTime, mergeHistory } from '../logic';
 
@@ -28,7 +28,7 @@ export type CallHistoryProps = {
  *
  * The block has no scroller of its own: it lives inside a sheet or a panel that scrolls, and the log
  * grows only by a page per «Показать ещё». It has no caption: the rows — a phone glyph and a day — say
- * what they are.
+ * what they are. Nobody has called yet — it says so (a reader's row opens it all the same, 99 §7.5).
  */
 export function CallHistory({ student }: CallHistoryProps) {
   const styles = useStyles();
@@ -62,6 +62,8 @@ export function CallHistory({ student }: CallHistoryProps) {
     else if (paused || (earlier.isError && !earlier.data)) void earlier.refetch();
     else void earlier.fetchNextPage();
   };
+
+  if (entries.length === 0) return <EmptyState variant="plain" title={dict.planner.calls.historyEmpty} testID="call-history-empty" />;
 
   return (
     <View style={styles.block}>

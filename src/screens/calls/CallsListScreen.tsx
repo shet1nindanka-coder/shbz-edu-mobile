@@ -81,7 +81,8 @@ type Overlay = { kind: 'record'; target: RecordCallTarget } | { kind: 'history';
  * says how many are overdue and due in all of it: «Просрочено: 2 · Пора позвонить: 3» (98 §3.7).
  *
  * Phone: one card of rows; a row opens a sheet — the record form with the earlier calls under it for a
- * teacher, the history alone for a developer. Tablet: the list is the left panel; the right one is about the
+ * teacher, the history alone for a developer (of a student nobody has called yet too: in one list every row answers a
+ * tap, 99 §6.1). Tablet: the list is the left panel; the right one is about the
  * selected student — the form with the history (teacher) or the history alone (developer). After «Сохранить» the
  * form spins until the reloaded list arrives, then the sheet closes on the row's new state.
  *
@@ -327,8 +328,8 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
       namesake={namesakes.has(student.studentId)}
       selected={selected?.studentId === student.studentId}
       divider={index < students.length - 1}
-      // A read-only viewer opens the history; there is no sheet to open before the first call (the panel says so).
-      onPress={canRecord ? openRecord : panels || student.totalCalls > 0 ? openHistory : undefined}
+      // A read-only viewer opens the history; before the first call the sheet and the panel say so.
+      onPress={canRecord ? openRecord : openHistory}
       onLayout={noteRow}
     />
   ));

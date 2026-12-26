@@ -31,7 +31,7 @@ test("ошибки за сутки дают уведомление со ссыл
   assert.equal(alerts.length, 1);
   assert.equal(alerts[0].type, DEVELOPER_ALERT_TYPES.errors);
   assert.match(alerts[0].title, /4 за сутки/);
-  assert.match(alerts[0].href, /outcome=failed/);
+  assert.equal(alerts[0].href, "/developer/panel/journal?outcome=broken&days=1");
 });
 
 test("ошибки без новых после последнего уведомления не дублируются", () => {

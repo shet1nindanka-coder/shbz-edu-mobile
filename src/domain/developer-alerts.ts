@@ -26,6 +26,12 @@ export const STALE_CHECK_AGE_MS = 30 * 60_000;
 const STORAGE_WARN_BYTES = 512 * 1024 * 1024;
 const BUDGET_WARN_RATIO = 0.8;
 
+/**
+ * Сбои сайта за сутки: число в уведомлении и список по ссылке — одна выборка журнала. [MOBILE] Exported: the data owner counts
+ * with `journalWhere(parseJournalFilters(ERRORS_JOURNAL), now)`.
+ */
+export const ERRORS_JOURNAL = { outcome: "broken", days: "1" } as const;
+
 /** Кулдауны повторной отправки: чаще — шум, реже — можно пропустить проблему. */
 const COOLDOWN_MS: Record<string, number> = {
   [DEVELOPER_ALERT_TYPES.errors]: 6 * 60 * 60_000,
@@ -36,7 +42,7 @@ const COOLDOWN_MS: Record<string, number> = {
 };
 
 export type DeveloperAlertFacts = {
-  /** Ошибок в журнале за сутки. */
+  /** Сбоев сайта в журнале за сутки. */
   failedCount: number;
   /** Из них — после последнего уведомления об ошибках (новых). */
   failedSinceLastAlert: number;
@@ -77,7 +83,10 @@ export function resolveDeveloperAlerts(facts: DeveloperAlertFacts): DeveloperAle
   const alerts: DeveloperAlert[] = [];
 
   if (facts.failedCount > 0 && facts.failedSinceLastAlert > 0 && cooledDown(facts, DEVELOPER_ALERT_TYPES.errors)) {
-    alerts.push(alertOf(DEVELOPER_ALERT_TYPES.errors, { count: facts.failedCount }, "/developer/panel/journal?outcome=failed&days=1"));
+    // [MOBILE] The query is written out: React Native has no complete `URLSearchParams`.
+    const href = `/developer/panel/journal?outcome=${ERRORS_JOURNAL.outcome}&days=${ERRORS_JOURNAL.days}`;
+
+    alerts.push(alertOf(DEVELOPER_ALERT_TYPES.errors, { count: facts.failedCount }, href));
   }
 
   const limit = Math.max(1, facts.aiDailyLimit);

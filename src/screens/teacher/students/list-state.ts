@@ -62,6 +62,15 @@ export function withStudentQuery(state: StudentListState, q: string): StudentLis
   return q === state.q ? state : { ...state, q, show: STUDENT_LIST_STEP };
 }
 
+/**
+ * A star is pressed; `favorites` — how many the last answer counted. While there are none the list shows everyone by itself, and
+ * with the first one it would go over to the favorites and hide the rest (testers, 23.12.2026): the tab is named «все» at the
+ * press, before the answer. The next visit opens on the favorites. A star that failed does not take it back.
+ */
+export function withFirstStar(state: StudentListState, favorites: number | undefined): StudentListState {
+  return state.scope === null && favorites === 0 ? { ...state, scope: 'all' } : state;
+}
+
 /** The next portion («Показать ещё»), never above the site's cap. */
 export function withMoreStudents(state: StudentListState, nextShow: number | null): StudentListState {
   if (nextShow === null) return state;

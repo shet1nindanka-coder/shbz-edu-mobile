@@ -132,12 +132,15 @@ describe('the name in the profile', () => {
 describe('number search', () => {
   it('a failure of the server does not read as «no such number»', async () => {
     const app = await visit({ as: 'ilya@example.com', url: '/number-search' });
-    app.mock.controls.set('forceNextError', { method: 'shell.findNumber', error: 'network', times: 1 });
+    app.mock.controls.set('forceNextError', { method: 'shell.suggestNumbers', error: 'network', times: 1 });
     await typeTestId(app, 'number-search-input', '118');
+    expect(visibleText(app)).toContain('Нет связи с сервером');
+    expect(visibleText(app)).not.toContain('Номеров, которые начинаются на');
+    expect(app.path()).toBe('/number-search');
+    // «Найти» asks again (99 §7.1).
     await app.rntl.fireEvent(byTestId(app, 'number-search-input') as never, 'submitEditing', { nativeEvent: { text: '118' } });
     await app.settle();
-    expect(visibleText(app)).toContain('Нет связи с сервером');
-    expect(app.path()).toBe('/number-search');
+    expect(app.path()).toBe('/student/numbers/118');
   });
 });
 

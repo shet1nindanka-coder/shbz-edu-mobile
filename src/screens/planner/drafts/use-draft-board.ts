@@ -278,14 +278,26 @@ export function useDraftBoard(planId: string) {
       patchBoard((current) => markDraftParticipantPending(current, participantId, accepted.planRequestedAt));
       invalidateDraftLists(queryClient);
     },
-    onError: (error) => {
+    onError: (error, { params }) => {
       planWait.note(error);
       // `participantNotFound`, `homeworkAlreadyIssued`, `editInstructionRequired`, `editNeedsItems`, `budgetExhausted`,
-      // `plannerUnavailable`, `queueFull`: the previous set and error stay as they are.
-      fail(error, t.regenerateFailed);
+      // `plannerUnavailable`, `queueFull`: the previous set and error stay as they are. The form says itself why its pick was
+      // not taken (`askAi`); the board is only read again.
+      if (params) void refetchBoard();
+      else fail(error, t.regenerateFailed);
     },
     onSettled: (_result, _error, { participantId }) => setBusyFor(participantId, null),
   });
+
+  /** The AI pick form of a student: null — the pick is accepted, else the words of the refusal (99 §7.6). */
+  const askAi = async (participantId: string, params: ParticipantPlanRequest): Promise<string | null> => {
+    try {
+      await regenerate.mutateAsync({ participantId, params });
+      return null;
+    } catch (error) {
+      return errorText(error, t.regenerateFailed);
+    }
+  };
 
   // ───────────────────────────── issue ─────────────────────────────
 
@@ -419,7 +431,8 @@ export function useDraftBoard(planId: string) {
     undo,
     undoRemoval,
     addNumbers,
-    regenerate: (participantId: string, params?: ParticipantPlanRequest) => regenerate.mutate({ participantId, params }),
+    regenerate: (participantId: string) => regenerate.mutate({ participantId }),
+    askAi,
     issueOne: (participantId: string) => issue.mutate(participantId),
     issueAll: () => issue.mutate(null),
     undoIssue: (assignmentIds: readonly string[]) => undoIssue.mutate(assignmentIds),

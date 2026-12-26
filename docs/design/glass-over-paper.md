@@ -22,9 +22,11 @@ one accent, liquid glass only on navigation and controls.
    status; when all numbers share a prefix the tiles show the last three digits.
 6. **«Add…» forms and secondary actions are folded** behind a button. A screen starts with its list.
 7. **A tablet screen is never half empty.** Panels run the full height down to the dock; where it fits —
-   a list on the left, the content of the selected item on the right.
+   a list on the left, the content of the selected item on the right. **The teacher's overview is one feed on a tablet too**
+   (owner 23.12.2026): two blocks of different length never stand side by side there — the longer one outweighs the other (§7).
 8. **One system of sizes** (§3). Nothing outside the scales.
-9. **Search is a round button** next to the bell, not a field on every screen.
+9. **Search is a round button** next to the bell, not a field on every screen. It opens a window of its own with suggestions
+   (owner 23.12.2026); the small framed field with a mint ring does not come back (§5).
 10. **As little text as possible** (the owner: «слишком много текста, причём везде»). The interface shows,
     it does not explain. See §1a.
 11. **The dock is switched by a tap or by a slide**: a finger pressed on the dock drags the lens across the
@@ -229,12 +231,12 @@ Font: **Onest** (`@expo-google-fonts/onest`), one `fontFamily` per weight (400 /
 | A card of rows | `<ListCard accessibilityLabel>` with `<ListRow title subtitle meta right left chevron subtitleTone onPress />` |
 | A title inside a card (§1b) | `<Text variant="sectionTitle">` (17 / 20); in a card of rows `<ListCardTitle>`, for the first line and for every equal part of the list. `SectionCard` = a card with its title inside |
 | A part inside a card | `<SectionCaption>` (13 / 600, muted): under a title, a name or a number, **never above a card** |
-| A lesson in a list of the staff | `<LessonRow lesson now />` (`@/components/lesson-row`): who or what, when, and one element on the right — the same row in «Занятия», in the overview and in the summary of a student |
+| A lesson in a list of the staff | `<LessonRow lesson now />` (`@/components/lesson-row`): who or what, when, and one element on the right — the same row in «Занятия» and in the summary of a student |
 | The time of a schedule row | `<ScheduleRowTime day time duration />` (`@/components/schedule-row-time`): the day, the time, the duration in one column; no day in the panel of the picked day. On a phone with a large OS font the seats («3/10») go from the right of the row into its caption, in words |
 | The main card's leading mark | `<IconTile icon />` (44, mint) |
 | Buttons | `<Button variant size>`: `primary` — the main action, ONE per screen (`size="lg"` = 52); `outline` — an ordinary action; `dark` — an action with consequences («Завершить занятие»); `danger` — the confirm button of a dialog that deletes, sign out (a dialog that deletes nothing — «Отказаться», «Отменить запись», «Завершить» — confirms with `dark`, `tone="neutral"`): **no screen or sheet has a red delete button of its own**, delete lives under «⋯» (§7); `tonal` — neutral. A transition is a `<TextButton>`. `size="sm"` (36) inside rows. |
 | Icon buttons | `<IconButton>`: default = the 44 outlined mark for content (close, arrows, the «⋯» of a card or a panel); `variant="glass"` — **every** icon button in a header's row of round buttons (and the round ones over a call or a photo), nowhere else; `active` — a switch that is on: on glass a fill of ink (the eye of «Проверка ДЗ», as an «on» tool of the whiteboard), otherwise an outline of ink; `loading` — the action behind it runs: a spinner in the glyph's place, no press; `filled` — a filled glyph: the star of a favourite, yellow in every list of students (an empty one is a grey outline) |
-| Rare actions | `<MoreButton name variant busy onPress />` + `<ActionSheet actions>` (`@/components/action-sheet`) — §7, the «⋯» rule; a sheet of details ends with the same rows (`<SheetActionRow>`) |
+| Rare actions | from two on: `<MoreButton name variant busy onPress />` + `<ActionSheet actions>` (`@/components/action-sheet`) — §7, the «⋯» rule; a sheet of details ends with the same rows (`<SheetActionRow>`). One rare action is a button. A disabled row says why in one line: `disabledLabel` in place of the label when the reason names the action, `reason` under the label when it does not |
 | A long list | `<ListToolbar>` (search · «что показано» with the number of rows; two rows under 375 pt, and where a third button has no room beside them: a phone, an iPad under 1000 pt) over `<ListCard>` portions, or over a FlashList that is the whole page (`LIST_PAGE`, `useListPageStyle`): the rows always run **under** the dock, never end in a straight cut above it |
 | A fold | `<DisclosureRow label expanded onToggle busy />` (`@/components/disclosure-row`): «Прошедшие занятия (14)», «История проверок» |
 | Status label | `<Chip tone="red|yellow|green|muted|streak|accent">` (28 high) / `<StatusBadge>`; only where attention is needed |
@@ -243,7 +245,7 @@ Font: **Onest** (`@expo-google-fonts/onest`), one `fontFamily` per weight (400 /
 | Numbers of a set | `<NumbersOverview>` + `<AllNumbersSheet>` (`@/components/numbers`), pure logic in `@/domain/number-focus` |
 | Progress | `<ProgressBar value />` (8 high, mint) |
 | People | `<Avatar name tone="neutral" />` (36, lists) · `<Avatar name />` (44 / 52, mint: the signed-in user or the person the screen is about) |
-| Switch between views | `<Segmented options value onChange fill />` (44 track, 36 segments) |
+| Switch between views | `<Segmented options value onChange fill />` (44 track, 36 segments); names that do not fit a phone get a `shortLabel` («Добавить · Изменить · Заменить»), the whole one is spoken — never «Добавить к наб…» |
 | Fields | `<TextField>` (44; `size="lg"` 52 on the login form), `<TextArea>`, `<Select>`, `<DateTimeField>`, `<Switch label trailing />`. Fields of a form stand under one another: one left edge (12), one text size (15), one colour of the labels (`Text variant="label"` as it is — a group's own label too). A date shrinks rather than lose its year |
 | Details of a row | `<BottomSheet visible title footer onClose>` — radius 24, a centred 520 card on a tablet. Over a `footer` the body ends 12 above the line by itself: a sheet adds no bottom padding of its own (one with `scroll={false}` keeps the distance of its list). Everything in it starts under its title: rows take `inset={0}`, and only the fill of a pressed or a chosen one goes past that line. The soft fill is the colour of the glass, so what needs an edge there has the card's (`useOnSheet()`) |
 | Tablet panels | `<Screen scroll={!theme.tablet} maxWidth="full">` + `<Panels><Panel weight header footer tabletOnly /></Panels>`; `<ListRow selected />` marks the row shown in the next panel. A hairline divides the content from the fixed `header` / `footer` only while some of it is hidden there: a panel that fits stays clean, one that does not says that it scrolls. A calendar with the picked day fills its panel: `contentStyle={{ paddingBottom: 0 }}` |
@@ -261,7 +263,10 @@ Status names are the site's words (owner 09.12.2026, docs/spec/94-sync-contract.
 **Header of a screen:** the title on the left (with the link «‹ Back» above it on a pushed screen), on the
 right three round glass buttons 44 — number search, notifications, the avatar. A page's own icon buttons beside them («⋯», the
 eye, a book, a download) are of the same glass: a header has one kind of icon button. The avatar opens the
-profile. Search opens a panel at the top of the screen; it closes after the jump to the found number. A
+profile. Search opens a panel at the top of the dimmed screen (docs/spec/99-sync-contract.md §7.1): one large line to type in, 52
+high, without a frame, a ring or a submit arrow, and under it, while one types, up to six numbers — the typed digits strong, the rest
+muted, the topic, the level on the right. «Найти» of the keyboard opens the first found one; a number only close to the typed one is
+opened by a tap alone. The panel closes after the jump. A
 pushed screen on a phone shows only the link, the title and its own controls; a tablet keeps the three
 buttons. The buttons (the «⋯» of a page, a tablet's controls beside the title) stand at **one place on every screen**: a title
 of two lines or a subtitle grows down, the buttons do not follow it. The main button of a section under its title fills the row.
@@ -357,17 +362,33 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   `DetailAppBar` `right` (there round glass, `variant="glass"`), or the right edge of a card's row of actions (the outlined
   square), never on a line of its own. **A list row has no
   «⋯»**: its actions are in the «⋯» of the screen or the sheet it opens. In the sheet: delete is last, under a hairline
-  (`ActionSheet` draws it before the first `danger` row); an action that is not available now stays, disabled, with its
-  **reason** («Удалить может только Анна Петрова», «Пока в наборе нет номеров») — a vanished action reads as a
-  breakage; the reason is not dimmed. A safe action that is alone stays a button; the error of an action is said on the
-  screen, not in the sheet. While the chosen action runs the button is a spinner (`busy`). Always there, never a button:
-  delete, reset a password, step down from a lesson. A student's sign-up has no second menu — the lesson sheet is its
-  «⋯» (96 R21). Not under «⋯»: the student's report, the panel's «Действия», the drawing islands of the whiteboard.
+  (`ActionSheet` draws it before the first `danger` row). The error of an action is said on the
+  screen, not in the sheet. While the chosen action runs the button is a spinner (`busy`). A student's sign-up has no second menu — the
+  lesson sheet is its «⋯» (96 R21). Not under «⋯»: the student's report, the panel's «Действия», the drawing islands of the whiteboard.
+  The rest of the rule is of 24.12.2026 (the table of every list: docs/spec/99-sync-contract.md §6):
+  - **«⋯» with one action is not made** («нажать на троеточие, потом на пункт — лишнее действие»): that action is a button — an icon
+    with a spoken name, or a worded `outline` one. A menu starts from two. A sheet a row opens with one thing to do in it is a sheet
+    of facts with one button, not a menu of one row.
+  - **The place sets what a menu holds, not the state of a thing**: in one list all rows answer a tap, and «⋯» of the page, card or
+    panel has the same rows whatever the status. What cannot be done now stays, grey, with its **reason** — a vanished
+    action reads as a breakage; the same holds for a second button of a card («Изменить с ИИ» at somebody else's homework). Only what the role
+    or the kind of the thing excludes for good is left out («Отказаться» of an individual lesson).
+  - **A reason is one line**, up to about 35 characters, not dimmed. It stands in place of the label when it names the action («Удалить
+    может только Анна Петрова», «PDF доски появится после занятия»), under the label when it does not («Пока в наборе нет номеров»).
+  - **A lesson has one menu everywhere** («бар в расписании и бар в занятиях — разные вещи, так не должно быть»): the panel of «Занятия», the
+    sheet of the schedule and the lesson board show the same rows in the same order — handout, answers, PDF of the board, «Отказаться», delete
+    (`src/screens/planner/shared/lesson-menu.ts`). A new action goes there, not into one screen.
 - **What is over is folded:** past lessons, finished homeworks and drafts issued to everybody stand behind one `DisclosureRow` with the
   number («Прошедшие занятия (14)», «Выданные (3)»), closed at first; the rest comes in portions of 30 by «Показать ещё» (owner 23.12.2026). On
   a tablet without a single current lesson the section opens by itself, or the second panel would be empty.
 - **Tablet:** two panels side by side — the list card on the left (the selected row has a soft fill), the
-  detail card on the right, both stretched to the dock (`flex: 1`). Use `theme.tablet`.
+  detail card on the right, both stretched to the dock (`flex: 1`). Use `theme.tablet`. The overview of the teacher is not built so — next.
+- **«Обзор» of the teacher** (`teacher.home`; owner 23 – 24.12.2026, docs/spec/99-sync-contract.md §7.2): **one feed** of three full-width
+  cards on a phone and on a tablet, the page scrolls. The nearest lesson with its one button, and under a hairline of the same card what
+  comes after it: one lesson is a line «Дальше: Даша Белова · 17:40», several of today are «Дальше сегодня» with up to four
+  rows and «Ещё сегодня: 1», which opens the schedule. Then «Требует внимания». Then «Ученики» — on a tablet two columns **inside** the card —
+  eight at first, «Показать ещё 1» unfolds them in place, «Список учеников» leads to the section. «Занятие сегодня в 17:40» under a
+  student is only the teacher's own lesson.
 
 - **«Расписание»** (student, teacher, developer — the site's redesign of 02.12.2026, references
   Calendly/Cal.com, Preply/italki, ClassPass/Mindbody): for a student «Следующее занятие» with a countdown and
@@ -380,7 +401,10 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   developer has one list. The name of a lesson leaves out its time («Математика»), and for the staff it is the student's name. The
   state is a word at the head of the caption, never a badge that takes the width of the title («Идёт сейчас · Ведёт Анна Петрова»,
   «Мест нет»; «Вы ведёте» only in a day that has others' lessons too, «Ты в списке» wherever no title says so); a past lesson is
-  muted, and «Прошло» is only spoken. The rows of the three roles look the same. A lesson row opens a sheet with its actions (sign up, ask to join, lead, «Вести тоже», give up).
+  muted, and «Прошло» is only spoken. The rows of the three roles look the same. A lesson row opens a sheet: a student's with the one thing
+  he can do (sign up, ask to join, cancel — grey with its reason when it is too late), the staff's own lesson with «Открыть доску» and the
+  one lesson menu, somebody else's with its facts and one button, «Вести занятие» / «Вести тоже». **A lesson is not made here**
+  (the owner removed it 24.12.2026; it does not come back): «Новое занятие» is in «Занятия».
   There is no «Календарь | Занятия» switch and no legend (the marks are named in the accessibility labels).
   A tablet puts the month on the left and the lists on the right, in two equal panels for every role.
 - **A homework draft** (`planner.draftNew`, `planner.draftBoard`; owner 23.12.2026: «из частей занятия») is built like a lesson: the
@@ -491,8 +515,10 @@ function:
   search only): the «show answer» toggles of the old per-number cards are gone.
 - The accounts list opens on «Все» (mockup) instead of «Учителя».
 - Row buttons are gone everywhere: a student's login copy / password reset / delete are in the student
-  card's «⋯» menu (phone) or the summary panel (tablet); a lesson's delete and handout are in the «⋯» of the
-  board (phone) and of the lesson panel (tablet); a call's history is in the row's sheet.
+  card's «⋯» menu (phone) or the summary panel (tablet); a lesson's menu (§7) is in the «⋯» of the
+  board, of the lesson panel (tablet) and in the sheet of a schedule row; a call's history is in the row's sheet, also for a student
+  nobody has called yet.
+- The search window of the site stands in the middle of a wide screen; the app's stays at the top, the keyboard is below it (99 R2).
 - The floating undo toast of the lesson board and of a homework draft is an inline notice right under the bin that was
   pressed: on the page, in the student's sheet and in a panel alike.
 - Whiteboard tool buttons on a phone may be 36 pt wide (44 high) when the tool row would not fit (94 R26,

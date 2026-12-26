@@ -1217,7 +1217,7 @@ describe("developer.getJournal", () => {
     assert.deepEqual(Object.keys(journal).sort(), ["actorName", "entries", "filters", "nextShow", "retentionDays", "show", "total"]);
     // The seeded week is a little longer than one portion.
     assert.deepEqual([journal.total, journal.show, journal.nextShow, journal.retentionDays, journal.actorName], [expected.length, 50, 100, AUDIT_RETENTION_DAYS, null]);
-    assert.deepEqual(journal.filters, { query: null, sections: [], category: null, actorId: null, actionQuery: null, onlyFailed: false, days: 7 });
+    assert.deepEqual(journal.filters, { query: null, sections: [], category: null, actorId: null, actionQuery: null, outcome: null, days: 7 });
     assert.equal(AUDIT_RETENTION_DAYS, 90);
     assert.ok(expected.length > 50 && expected.length < mock.store.auditLogs.count());
     assert.equal(journal.entries.length, 50);

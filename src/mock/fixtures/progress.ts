@@ -209,6 +209,24 @@ function addActivityHistory(b: FixtureBuilder): void {
     });
   }
 
+  // Мария: Анна checked the photos of hw_maria_legacy by hand — the marks of 120 and 121 were made on its card, with both photos
+  // before her (99 F2). No status moves: the marks themselves stand in `addProgress`.
+  for (const [label, day] of [["120", -15], ["121", -14]] as const) {
+    b.progressEvent({
+      studentId: USER.maria,
+      label,
+      at: b.at(day, 18),
+      source: "teacher",
+      previous: null,
+      requested: "GREEN",
+      status: "GREEN",
+      decision: "changed",
+      actor: ANNA,
+      // The second photo: the builder attaches them from an hour after the homework on, a minute apart.
+      context: { assignmentId: "hw_maria_legacy", photosSeenAt: b.plusMinutes(b.at(-16, 12), 61) },
+    });
+  }
+
   // Даша: 113 was answered wrong in her homework yesterday evening (hw_dasha_first).
   const dashaCheckAt = b.at(-1, 19, 5);
   const dashaVerdictAt = b.plusMinutes(dashaCheckAt, 0.15);

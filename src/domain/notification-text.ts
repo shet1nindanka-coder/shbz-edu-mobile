@@ -161,7 +161,7 @@ function homeworkEditedBody(
 /**
  * Учителю: какое ДЗ прислали и что с ним — «ДЗ 2 · Логарифмы · 3 фото ждут проверки», а после автопроверки её итог:
  * «ДЗ 2 · Логарифмы · автопроверка: верно — 5, вам на проверку — 1». Нулевые части не пишутся.
- * nothingFound — на фото последней проверки номеров этого ДЗ не нашлось.
+ * nothingFound — на фото последней проверки номеров этого ДЗ не нашлось; reviewed — учитель посмотрел всё сам.
  */
 function homeworkSubmittedBody(params: NotificationParams, locale: Locale): string {
   const dict = getDictionary(locale);
@@ -182,7 +182,9 @@ function homeworkSubmittedBody(params: NotificationParams, locale: Locale): stri
       ? plural(locale, photos, t.waitingForms)
       : params.nothingFound === true
         ? t.nothingFound
-        : summary && format(t.checked, { summary });
+        : summary
+          ? format(t.checked, { summary })
+          : params.reviewed === true && t.reviewed;
 
   return [label, state].filter(Boolean).join(" · ");
 }

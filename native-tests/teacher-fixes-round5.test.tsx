@@ -241,9 +241,9 @@ describe('developer journal: the next page parked offline says so (#403)', () =>
   const moreState = (app: AppHandle) => byTestId(app, 'journal-more')?.props.accessibilityState as { busy?: boolean } | undefined;
 
   it('«Показать ещё» offline keeps the rows and says the app is offline, the read is parked; the next 50 come online', async () => {
-    // The seed holds 90 entries over 90 days (fixtures revision 8 and the sign-in): one portion of 50 and the rest.
+    // The seed holds 91 entries over 90 days (fixtures revision 10 and the sign-in): one portion of 50 and the rest.
     const app = await visit({ as: DEV, url: '/developer/panel/journal?days=90' });
-    expect(shownOf(app)).toBe('Показано 50 из 90');
+    expect(shownOf(app)).toBe('Показано 50 из 91');
     expect(moreState(app)?.busy).toBeFalsy();
     expect(hasTestId(app, 'offline-banner')).toBe(false);
 
@@ -253,7 +253,7 @@ describe('developer journal: the next page parked offline says so (#403)', () =>
     for (let i = 0; i < 4; i += 1) await app.advance(1000);
     await app.settle();
     // The 50 rows stay (no error state in their place), the button waits, and the app says why.
-    expect(shownOf(app)).toBe('Показано 50 из 90');
+    expect(shownOf(app)).toBe('Показано 50 из 91');
     expect(moreState(app)?.busy).toBe(true);
     expect(textOf(byTestId(app, 'offline-banner')!)).toContain('Нет подключения к интернету');
     expect(hasTestId(app, 'journal-error')).toBe(false);

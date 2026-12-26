@@ -39,6 +39,7 @@ import {
 } from "@/domain/topic-progress";
 
 import type { MockContext } from "../context";
+import { activityRows } from "./student-activity";
 
 const toMs = (iso: IsoDateTime | null | undefined): number => (iso ? Date.parse(iso) : Number.NaN);
 const toDate = (iso: IsoDateTime | null | undefined): Date | null => (iso ? new Date(iso) : null);
@@ -88,32 +89,17 @@ export function readStatistics(ctx: Pick<MockContext, "store" | "q">, now: Date)
   const { store, q } = ctx;
   const nowMs = now.getTime();
 
-  /** Marks except a lesson's auto-close, homework checks and photos, lesson submissions, PRESENT / LATE by the lesson's start. */
+  /** Per student (what counts as activity — `rules/student-activity.ts`): the last time, and whether in either range. */
   const studentActivity = (ranges: StatsRanges) => {
     const { current, previous } = ranges;
     const since = Math.min(previous.from.getTime(), nowMs - RISK_GONE_DAYS * DAY_MS);
     const activity = new Map<string, { lastAt: number; inCurrent: boolean; inPrevious: boolean }>();
-    const touch = (studentId: string | undefined, at: number) => {
-      if (!studentId || !within(at, since, nowMs)) return;
+    for (const { studentId, at } of activityRows(store, since, nowMs)) {
       const entry = activity.get(studentId) ?? { lastAt: at, inCurrent: false, inPrevious: false };
       entry.lastAt = Math.max(entry.lastAt, at);
       entry.inCurrent ||= inRange(new Date(at), current);
       entry.inPrevious ||= inRange(new Date(at), previous);
       activity.set(studentId, entry);
-    };
-    for (const event of store.progressEvents.all()) {
-      if (event.source !== "lesson_end") touch(event.studentId, toMs(event.createdAt));
-    }
-    const ownerOf = (assignmentId: string) => store.homeworks.get(assignmentId)?.studentId;
-    for (const check of store.homeworkChecks.all()) touch(ownerOf(check.assignmentId), toMs(check.createdAt));
-    for (const photo of store.homeworkPhotos.all()) touch(ownerOf(photo.assignmentId), toMs(photo.createdAt));
-    for (const submission of store.submissions.all()) {
-      const item = store.lessonItems.get(submission.itemId);
-      touch(store.participants.get(item?.participantId)?.studentId, toMs(submission.submittedAt));
-    }
-    for (const participant of store.participants.all()) {
-      if (participant.attendance !== "PRESENT" && participant.attendance !== "LATE") continue;
-      touch(participant.studentId, toMs(store.lessons.get(participant.lessonId)?.startsAt));
     }
     return activity;
   };
@@ -207,8 +193,7 @@ export function readStatistics(ctx: Pick<MockContext, "store" | "q">, now: Date)
 
   return {
     active(ranges) {
-      const studentIds = new Set(students().map((student) => student.id));
-      const rows = [...studentActivity(ranges)].filter(([studentId]) => studentIds.has(studentId)).map(([, entry]) => entry);
+      const rows = [...studentActivity(ranges).values()];
       return trendOf(rows.filter((entry) => entry.inCurrent).length, rows.filter((entry) => entry.inPrevious).length);
     },
 
@@ -262,6 +247,11 @@ export function readStatistics(ctx: Pick<MockContext, "store" | "q">, now: Date)
         facts.set(key, entry);
         return entry;
       };
+      // [MOBILE] A lesson that closes itself is not work on a topic either: `buildStudentJourney` takes the later of this moment and the
+      // last activity, so with it the statistics named another day than the lists of students (99 O9). The site still counts it.
+      const closings = new Set(
+        store.progressEvents.filter((event) => event.source === "lesson_end").map((event) => `${event.studentId}:${event.homeworkNumberId}:${event.createdAt}`),
+      );
       const seen = (entry: StudentTopicFacts, at: number) => {
         if (entry.firstAt === null || at < entry.firstAt.getTime()) entry.firstAt = new Date(at);
         if (entry.lastAt === null || at > entry.lastAt.getTime()) entry.lastAt = new Date(at);
@@ -275,12 +265,12 @@ export function readStatistics(ctx: Pick<MockContext, "store" | "q">, now: Date)
         else if (row.status === "YELLOW") entry.yellow += 1;
         else entry.red += 1;
         if (isSolved(row.status)) entry.level = maxLevel(entry.level, levelOf(row.homeworkNumberId));
-        seen(entry, at);
+        if (!closings.has(`${row.studentId}:${row.homeworkNumberId}:${row.statusChangedAt ?? row.updatedAt}`)) seen(entry, at);
       }
       for (const event of store.progressEvents.all()) {
         const at = toMs(event.createdAt);
         // «no_status»: a number of a lesson the student did not get to — not work on the topic.
-        if (event.decision === "no_status" || !(at <= nowMs)) continue;
+        if (event.decision === "no_status" || event.source === "lesson_end" || !(at <= nowMs)) continue;
         const entry = factsOf(event.studentId, event.homeworkNumberId);
         if (entry) seen(entry, at);
       }

@@ -6,7 +6,7 @@ import type { LessonBoardItem, LessonBoardModel, LessonBoardParticipant } from '
 import { ActionSheet, MoreButton, type SheetAction } from '@/components/action-sheet';
 import { planRequestedAtOf, useHandout } from '@/components/lessons';
 import { ProgressHistorySheet } from '@/components/progress-history';
-import { RetryWaitLine } from '@/components/retry-wait';
+import { RetryWaitLine, useWaitText } from '@/components/retry-wait';
 import { keepNames, keepTimes, keepTogether } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
@@ -17,7 +17,6 @@ import { makeStyles, useTheme } from '@/theme';
 import {
   BottomSheet,
   Card,
-  Dialog,
   ListCard,
   Notice,
   Panel,
@@ -27,9 +26,11 @@ import {
   useNavigationFocused,
 } from '@/ui';
 
+import { menuLessonOfBoard, withBoardRows } from '../shared/lesson-menu';
 import { planStateOf } from '../shared/plan-state';
 import { RemovedNotice } from '../shared/removed-notice';
 import { useLatched } from '../shared/use-latched';
+import { useLessonMenu } from '../shared/use-lesson-menu';
 import { AiPickSheet } from './ai-pick-sheet';
 import { AttendanceChip } from './attendance-chip';
 import {
@@ -95,14 +96,14 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
   const { dict, m, locale } = useI18n();
   const viewer = useCurrentUser();
   const t = dict.planner.lessonBoard;
-  const confirm = dict.topics.widgets.confirm;
   const { board, now, notice } = controller;
   const handout = useHandout();
   const signals = useBoardSignals();
   const whenOf = useLessonWhen(now);
+  const waitText = useWaitText();
 
   const [menuOpen, setMenuOpen] = useState(false);
-  const [confirming, setConfirming] = useState<'finish' | 'delete' | 'leave' | null>(null);
+  const [finishing, setFinishing] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   // The student whose numbers are shown: in the sheet of a phone (`openId`), in the panel of a tablet
   // (`panelId`). Two states, so a window that becomes narrow does not pop a sheet up by itself.
@@ -141,14 +142,25 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
   );
   const reopenSheet = () => reopen.current();
 
-  // The answer to an action is shown at the top of the board; the row that caused it may be far below.
+  const { refreshing, refresh } = usePullRefresh([board]);
+
+  // The rows every list has for a lesson (99 §6.3); here the answer also leads away from a board that is gone.
+  const menu = useLessonMenu({
+    now,
+    handout,
+    leave: { run: (_lesson, done) => controller.leave.mutate(undefined, { onSettled: done }), pending: controller.leave.isPending, wait: controller.waits.lesson },
+    remove: { run: (_lesson, done) => controller.remove.mutate(undefined, { onSettled: done }), pending: controller.remove.isPending, wait: controller.waits.lesson },
+    deleteTexts: { title: t.deleteTitle, description: t.deleteDescription },
+  });
+
+  // The answer to an action is shown at the top of the board; the row that caused it may be far below. After a question the
+  // page moves once it has left.
   const scrollRef = useRef<ScrollViewInstance>(null);
   const handoutFailure = handout.failure;
+  const { asking } = menu;
   useEffect(() => {
-    if (notice || handoutFailure) scrollRef.current?.scrollTo({ y: 0, animated: true });
-  }, [notice, handoutFailure]);
-
-  const { refreshing, refresh } = usePullRefresh([board]);
+    if ((notice || handoutFailure) && !asking) scrollRef.current?.scrollTo({ y: 0, animated: true });
+  }, [notice, handoutFailure, asking]);
 
   // A fresh click on the attendance chip counts at once: the row of a student marked «был» stops calling for him.
   const participants = lesson.participants.map((participant) => {
@@ -167,7 +179,7 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
   if (sheetMode && workedInline !== null) {
     setWorkedInline(null);
     if (byId.has(workedInline)) {
-      if (addFor || aiFor || historyFor || reviewFor || menuOpen || moveOpen || confirming) setReturnTo(workedInline);
+      if (addFor || aiFor || historyFor || reviewFor || menuOpen || moveOpen || finishing || menu.asking) setReturnTo(workedInline);
       else setOpenId(workedInline);
     }
   }
@@ -350,30 +362,13 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
 
   // ───────────────────────────── the actions of the lesson ─────────────────────────────
 
-  /** The sheet carries the day of the lesson, not the day it was created (95-sync-lessons §2.10). */
-  const handoutInfo = {
-    lessonId: lesson.id,
-    kind: 'LESSON',
-    date: lesson.startsAt ?? lesson.createdAt,
-    title: lesson.title,
-    studentNames: lesson.participants.map((participant) => participant.studentName),
-  } as const;
-  const openHandout = () => handout.open(handoutInfo);
-  const actions = useLessonBoardActions(lesson, controller, { handout, openHandout, onFinish: () => setConfirming('finish') });
+  const menuLesson = menuLessonOfBoard(lesson, viewer.id);
   const stateAction = lessonStateAction(lesson, now);
-  // The PDFs are inactive while nobody has a number, and say why (owner 18.12.2026). Every PDF has the same mark here as
-  // on the student card and in a homework: a check would read as an option that is switched on.
-  const noNumbers = participants.every((participant) => participant.items.length === 0);
-  const pdf = { disabled: noNumbers || handout.wait.waiting, reason: noNumbers ? t.pdfNoNumbers : undefined };
-  const primaryName = lesson.manage.primaryName;
+  const actions = useLessonBoardActions(lesson, controller, { handout, openHandout: () => menu.openHandout(menuLesson), onFinish: () => setFinishing(true) });
 
-  // Everything rare, delete last (owner 22.12.2026). What the lesson's own button already does is not repeated.
-  const menuActions: SheetAction[] = [
-    ...(stateAction === 'handout' ? [] : [{ key: 'handout', label: t.downloadPdf, icon: 'fileDown' as const, ...pdf, onPress: openHandout }]),
-    { key: 'answers', label: t.answersPdf, icon: 'fileDown', ...pdf, onPress: () => handout.open({ ...handoutInfo, answers: true }) },
-    ...(lesson.boardPdfUntil
-      ? [{ key: 'board-pdf', label: dict.whiteboard.pdf, icon: 'fileDown' as const, onPress: () => navigation.open({ screen: 'board.pdf', lessonId: lesson.id }) }]
-      : []),
+  // «⋯» is the one lesson menu with the board's own rows in it. What the lesson's own button already does is not repeated.
+  const lessonWait = controller.waits.lesson.waiting ? { disabled: true, reason: waitText.retryIn(controller.waits.lesson.seconds) } : {};
+  const ownRows: SheetAction[] = [
     ...(stateAction === 'homework'
       ? []
       : [
@@ -385,34 +380,13 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
           },
         ]),
     ...(canMove(lesson)
-      ? [{ key: 'move', label: t.move, icon: 'calendar' as const, disabled: controller.waits.lesson.waiting, onPress: () => setMoveOpen(true) }]
+      ? [{ key: 'move', label: t.move, icon: 'calendar' as const, ...lessonWait, onPress: () => setMoveOpen(true) }]
       : []),
     ...(lesson.leaderControl
       ? [{ key: 'leaders', label: dict.schedule.board.leaderLabel, icon: 'users' as const, onPress: () => setLeadersOpen(true) }]
       : []),
-    ...(lesson.manage.canLeave
-      ? [
-          {
-            // A co-leader steps down before the start: the lesson stays with the other leaders.
-            key: 'leave',
-            label: t.manage.leave,
-            icon: 'logout' as const,
-            disabled: controller.waits.lesson.waiting,
-            onPress: () => setConfirming('leave'),
-          },
-        ]
-      : []),
-    {
-      // For a co-leader the action stays and says who may: a vanished one reads as a breakage.
-      key: 'delete',
-      label: t.delete,
-      icon: 'trash',
-      tone: 'danger',
-      disabled: !lesson.manage.canDelete || controller.waits.lesson.waiting,
-      reason: lesson.manage.canDelete ? undefined : primaryName ? format(t.manage.deleteOnlyPrimary, { name: primaryName }) : t.manage.deleteOnlyPrimaryNoName,
-      onPress: () => setConfirming('delete'),
-    },
   ];
+  const menuActions = withBoardRows<SheetAction>(menu.actionsOf(menuLesson), ownRows, stateAction === 'handout');
 
   const addParticipant = byId.get(addFor ?? '') ?? null;
   const addExistingIds = addParticipant ? addParticipant.items.map((item) => item.homeworkNumberId) : NO_IDS;
@@ -615,9 +589,10 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
           hasItems={aiParticipant.items.length > 0}
           target={lesson.isOpen ? 'open' : 'solo'}
           studentName={aiParticipant.studentName}
+          waitSeconds={controller.waits.plan.seconds}
           onClose={() => setAiFor(null)}
           onClosed={reopenSheet}
-          onSubmit={(params) => controller.regenerate(aiParticipant.id, params)}
+          onSubmit={(params) => controller.askAi(aiParticipant.id, params)}
         />
       ) : null}
 
@@ -648,41 +623,15 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
       />
 
       <FinishDialog
-        visible={confirming === 'finish' && (stateAction === 'finish' || controller.finish.isPending)}
+        visible={finishing && (stateAction === 'finish' || controller.finish.isPending)}
         lesson={{ ...lesson, participants }}
         now={now}
         pending={controller.finish.isPending}
-        onConfirm={() => controller.finish.mutate(undefined, { onSettled: () => setConfirming(null) })}
-        onCancel={() => setConfirming(null)}
+        onConfirm={() => controller.finish.mutate(undefined, { onSettled: () => setFinishing(false) })}
+        onCancel={() => setFinishing(false)}
       />
 
-      <Dialog
-        visible={confirming === 'leave'}
-        title={t.manage.leaveTitle}
-        description={t.manage.leaveDescription}
-        confirmLabel={t.manage.leave}
-        pendingLabel={confirm.pending}
-        cancelLabel={confirm.cancel}
-        pending={controller.leave.isPending}
-        // Stepping down destroys nothing: the lesson stays with the others (98 R28).
-        tone="neutral"
-        onConfirm={() => controller.leave.mutate(undefined, { onSettled: () => setConfirming(null) })}
-        onCancel={() => setConfirming(null)}
-        testID="lesson-leave-dialog"
-      />
-
-      <Dialog
-        visible={confirming === 'delete'}
-        title={t.deleteTitle}
-        description={t.deleteDescription}
-        confirmLabel={confirm.confirm}
-        pendingLabel={confirm.pending}
-        cancelLabel={confirm.cancel}
-        pending={controller.remove.isPending}
-        onConfirm={() => controller.remove.mutate(undefined, { onSettled: () => setConfirming(null) })}
-        onCancel={() => setConfirming(null)}
-        testID="lesson-delete-dialog"
-      />
+      {menu.questions}
     </Screen>
   );
 

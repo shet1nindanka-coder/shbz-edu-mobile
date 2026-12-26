@@ -14,7 +14,8 @@
  * `lesson-cancelled` reaches the students of an ASSIGNED lesson too (`variant: "assigned"`, 96 R39), `whiteboard-pdf` the
  * people of a closed board whose PDF was saved (95-sync-whiteboard A2).
  * `homework-submitted` (98 §6, the site's `lib/homework-submission-notify.ts`): the issuer of a homework learns that its
- * student has sent a solution. One row per homework, raised again by news; its bell rings with `notifications-changed`.
+ * student has sent a solution. One row per homework, raised again by news; its bell rings with `notifications-changed`. A mark
+ * of a teacher (`teacherMarked`, 99 §5.2) only rewrites the row: «проверено учителем», read for the one who marked.
  * PRIVACY: parent-call comments never appear in a notification.
  */
 import type {
@@ -31,7 +32,8 @@ import type {
 } from "@/api/types";
 import { LIMITS } from "@/api/types";
 import { submissionNoticeAction, type SubmissionNews } from "@/domain/homework-submission-notice";
-import { DEVELOPER_ALERTS_THROTTLE_MS, STALE_CHECK_AGE_MS, resolveDeveloperAlerts } from "@/domain/developer-alerts";
+import { DEVELOPER_ALERTS_THROTTLE_MS, ERRORS_JOURNAL, STALE_CHECK_AGE_MS, resolveDeveloperAlerts } from "@/domain/developer-alerts";
+import { journalWhere, parseJournalFilters } from "@/domain/journal-query";
 import { DAY_MS, MINUTE_MS } from "@/domain/moscow-time";
 import { notificationTextFor, renderNotificationText } from "@/domain/notification-text";
 import type { LessonScheduleNotice } from "@/domain/lesson-schedule-notice";
@@ -156,8 +158,15 @@ export interface MockNotifications {
    * Brings the row(s) of a homework in line with what is stored now: raised by a new photo and by a check that needs the
    * teacher, corrected in silence, or removed (`submissionNoticeAction`). Recipient — the issuer; without one, everybody who
    * starred the student. Call it AFTER the write is committed: it rings the bell. Never throws; no journal row, no limit.
+   * `markedById` — who marked a number (news "marked" only; use `teacherMarked`).
    */
-  homeworkSubmitted(assignmentId: string, news: SubmissionNews): void;
+  homeworkSubmitted(assignmentId: string, news: SubmissionNews, markedById?: string): void;
+  /**
+   * A teacher marked a number of a student (the site's `noteTeacherMark`): the rows of the homeworks with this number that have
+   * photos or a finished check stop calling to check it — «проверено учителем» when he has seen every photo; his own row is read
+   * then. Never makes or raises a row. Call it after the transaction and the emit of the mark. Never throws.
+   */
+  teacherMarked(studentId: string, homeworkNumberId: string, markedById: string): void;
   /**
    * Removes the rows that have nothing to say any more: the homework is gone (cancelled, its topic or student deleted), or
    * it has neither photos nor a finished check. Call it after the write, like `homeworkSubmitted`. Never throws.
@@ -236,6 +245,7 @@ export function createNotifications(core: MockCore, q: MockQueries, { emit }: { 
       checkedAt: check.checkedAt ? new Date(check.checkedAt) : null,
       results: q.checkResults(check.id).map(({ homeworkNumberId, verdict }) => ({ homeworkNumberId, verdict })),
     }));
+    const numberIds = store.homeworkNumbers.by("assignmentId", assignmentId).map((link) => link.homeworkNumberId);
     const markedAt = new Map<string, Date | null>();
     for (const { homeworkNumberId } of checks.flatMap((check) => check.results)) {
       const changedAt = q.status(student.id, homeworkNumberId)?.statusChangedAt;
@@ -249,7 +259,9 @@ export function createNotifications(core: MockCore, q: MockQueries, { emit }: { 
       title: assignment.title,
       order: q.homeworkOrderInTopic(assignment),
       topics: q.homeworkTopics(assignment).topicTitle,
-      waitingPhotos: q.homeworkPhotos(assignmentId).length,
+      numberIds,
+      attachedAt: q.homeworkPhotos(assignmentId).map((photo) => new Date(photo.createdAt)),
+      teacherMarks: q.teacherMarks(student.id, numberIds),
       checks,
       markedAt,
     };
@@ -276,6 +288,49 @@ export function createNotifications(core: MockCore, q: MockQueries, { emit }: { 
       if (recipientId !== undefined && row.userId !== recipientId) continue;
       store.notifications.update(row.id, summary.total === 0 ? { readAt: core.nowIso() } : { params, ...text });
     }
+  };
+
+  const homeworkSubmitted: MockNotifications["homeworkSubmitted"] = (assignmentId, news, markedById) => {
+    quietly(() => {
+      const facts = submissionFacts(assignmentId);
+      // The homework was cancelled meanwhile: its late news does not bring the row back.
+      if (!facts) return;
+      const recipients = facts.issuedById === null ? store.favorites.by("studentId", facts.studentId).map((row) => row.teacherId) : [facts.issuedById];
+      const { lastCheck, params } = describeSubmission(facts);
+      const text = { params, ...renderNotificationText(HOMEWORK_SUBMITTED_TYPE, params, "ru", SCHOOL_ZONE)! };
+      const changed: string[] = [];
+      for (const recipient of recipients.map((id) => q.user(id))) {
+        if (!recipient) continue;
+        const id = homeworkNoticeId(assignmentId, recipient.id);
+        const existing = store.notifications.get(id);
+        const readAt = existing?.readAt ? new Date(existing.readAt) : null;
+        const action = submissionNoticeAction(news, { attachedPhotos: facts.attachedAt.length, lastCheck, existing: existing ? { readAt } : null });
+        if (action === "none") continue;
+        if (action === "remove") {
+          store.notifications.delete(id);
+        } else if (action === "update") {
+          // He marked it himself and nothing is left to check: his row is read.
+          const done = params.reviewed === true && !params.uncertain;
+          const seen = done && recipient.id === markedById && readAt === null ? { readAt: core.nowIso() } : null;
+          // The second mark in a row changes nothing: the bell is not rung.
+          if (!seen && existing?.title === text.title && existing.body === text.body) continue;
+          store.notifications.update(id, { ...text, ...seen });
+        } else {
+          const raised = { ...text, readAt: null, createdAt: core.nowIso() };
+          if (existing) store.notifications.update(id, raised);
+          else
+            store.notifications.insert({
+              id,
+              userId: recipient.id,
+              type: HOMEWORK_SUBMITTED_TYPE,
+              href: homeworkNoticeHref(recipient.role, facts.studentId, assignmentId),
+              ...raised,
+            });
+        }
+        changed.push(recipient.id);
+      }
+      ringBells(changed);
+    });
   };
 
   return {
@@ -329,41 +384,14 @@ export function createNotifications(core: MockCore, q: MockQueries, { emit }: { 
         });
       }
     },
-    homeworkSubmitted(assignmentId, news) {
+    homeworkSubmitted,
+    teacherMarked(studentId, homeworkNumberId, markedById) {
       quietly(() => {
-        const facts = submissionFacts(assignmentId);
-        // The homework was cancelled meanwhile: its late news does not bring the row back.
-        if (!facts) return;
-        const recipients = facts.issuedById === null ? store.favorites.by("studentId", facts.studentId).map((row) => row.teacherId) : [facts.issuedById];
-        const { lastCheck, params } = describeSubmission(facts);
-        const text = { params, ...renderNotificationText(HOMEWORK_SUBMITTED_TYPE, params, "ru", SCHOOL_ZONE)! };
-        const changed: string[] = [];
-        for (const recipient of recipients.map((id) => q.user(id))) {
-          if (!recipient) continue;
-          const id = homeworkNoticeId(assignmentId, recipient.id);
-          const existing = store.notifications.get(id);
-          const readAt = existing?.readAt ? new Date(existing.readAt) : null;
-          const action = submissionNoticeAction(news, { waitingPhotos: facts.waitingPhotos, lastCheck, existing: existing ? { readAt } : null });
-          if (action === "none") continue;
-          if (action === "remove") {
-            store.notifications.delete(id);
-          } else if (action === "update") {
-            store.notifications.update(id, text);
-          } else {
-            const raised = { ...text, readAt: null, createdAt: core.nowIso() };
-            if (existing) store.notifications.update(id, raised);
-            else
-              store.notifications.insert({
-                id,
-                userId: recipient.id,
-                type: HOMEWORK_SUBMITTED_TYPE,
-                href: homeworkNoticeHref(recipient.role, facts.studentId, assignmentId),
-                ...raised,
-              });
-          }
-          changed.push(recipient.id);
+        for (const { assignmentId } of store.homeworkNumbers.by("homeworkNumberId", homeworkNumberId)) {
+          if (q.homework(assignmentId)?.studentId !== studentId) continue;
+          if (q.homeworkPhotos(assignmentId).length === 0 && doneChecks(assignmentId).length === 0) continue;
+          homeworkSubmitted(assignmentId, "marked", markedById);
         }
-        ringBells(changed);
       });
     },
     pruneHomeworkSubmitted() {
@@ -440,7 +468,8 @@ export function createNotifications(core: MockCore, q: MockQueries, { emit }: { 
         if (row.type.startsWith("dev_") && lastSentAt[row.type] === undefined) lastSentAt[row.type] = new Date(row.createdAt);
       }
       const dayAgo = new Date(now - DAY_MS).toISOString();
-      const failed = store.auditLogs.filter((row) => row.outcome === "failed" && row.createdAt >= dayAgo);
+      // «Только сбои сайта»: the number and the list behind the link are one selection of the journal (99 §5.3).
+      const failed = store.auditLogs.filter(journalWhere(parseJournalFilters(ERRORS_JOURNAL), now));
       const lastErrorsAlert = lastSentAt.dev_errors?.toISOString();
       const staleBefore = new Date(now - STALE_CHECK_AGE_MS).toISOString();
 

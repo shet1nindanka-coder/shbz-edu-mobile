@@ -13,11 +13,14 @@ export type SheetAction = {
   icon: IconName;
   /** `danger` — a destructive action (it still asks for confirmation in a dialog); the owner lists it last. */
   tone?: 'default' | 'danger';
+  /** An unavailable action is shown with its cause, not left out (owner 22.12.2026) — one of the two below, each in one line. */
   disabled?: boolean;
   /**
-   * With `disabled`: why the action is not available now («Удалить может только Анна Петрова»), under its
-   * label. An unavailable action is shown with its reason, not left out (owner 22.12.2026).
+   * With `disabled`: a cause that names the action itself («Удалить может только Анна Петрова», «PDF доски нет»). It stands IN
+   * PLACE of the label (99 R13); the label is still spoken before it.
    */
+  disabledLabel?: string;
+  /** With `disabled`: a cause that does not name the action («Пока в наборе нет номеров», «Повторить через 12 с»), under its label. */
   reason?: string;
   onPress: () => void;
 };
@@ -78,6 +81,7 @@ export function ActionSheet({ visible, title, actions, onClose, note, testID }: 
               icon={action.icon}
               tone={action.tone}
               disabled={action.disabled}
+              disabledLabel={action.disabledLabel}
               reason={action.reason}
               onPress={() => {
                 chosen.current = action;

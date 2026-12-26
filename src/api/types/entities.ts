@@ -158,6 +158,8 @@ export interface ProgressEventContext {
   verdict?: SolutionVerdict;
   lessonResult?: LessonItemResult | null;
   checkStartedAt?: IsoDateTime;
+  /** Source `teacher`, marked on the card of `assignmentId`: up to which photo the teacher had seen the solution (99 §5.2). */
+  photosSeenAt?: IsoDateTime;
 }
 
 /** One entry of the per-number progress history (kept until the student / number is deleted). */

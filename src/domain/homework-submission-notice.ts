@@ -8,11 +8,12 @@ import { SolutionVerdict } from "./enums";
  *
  * Одно ДЗ — одна строка в колокольчике. Фото присылают по одному и партиями: с отдельной строкой на каждое десять фото
  * закрыли бы все остальные уведомления. Поэтому новое фото поднимает прежнюю строку наверх и снова делает её
- * непрочитанной, а автопроверка дописывает в неё результат.
+ * непрочитанной, а автопроверка дописывает в неё результат. Отметил номера сам учитель — строка перестаёт звать на
+ * проверку и наверх не поднимается.
  */
 
-/** Что случилось с ДЗ: ученик прислал фото, убрал фото или закончилась автопроверка. */
-export type SubmissionNews = "sent" | "removed" | "checked";
+/** Что случилось с ДЗ: ученик прислал фото, убрал фото, закончилась автопроверка или учитель отметил номер. */
+export type SubmissionNews = "sent" | "removed" | "checked" | "marked";
 
 /** Вердикты автопроверки: сколько номеров верно, сколько неверно и сколько ждут учителя. */
 export type SubmissionCheckSummary = { correct: number; incorrect: number; uncertain: number };
@@ -59,7 +60,7 @@ export function summarizeChecks(
 
 export type SubmissionNoticeState = {
   /** Фото, прикреплённые к ДЗ сейчас: после автопроверки они уходят в её историю. */
-  waitingPhotos: number;
+  attachedPhotos: number;
   /** Вердикты последней законченной проверки, а не всего ДЗ; null — проверок не было. */
   lastCheck: SubmissionCheckSummary | null;
   /** Строка этого ДЗ у получателя; null — ещё нет. */
@@ -80,10 +81,10 @@ export function checkNeedsTeacher(check: SubmissionCheckSummary): boolean {
 }
 
 export function submissionNoticeAction(news: SubmissionNews, state: SubmissionNoticeState): SubmissionNoticeAction {
-  const { waitingPhotos, lastCheck, existing } = state;
+  const { attachedPhotos, lastCheck, existing } = state;
 
   // Ученик убрал всё, что прислал: «прислал решение» стало бы неправдой.
-  if (waitingPhotos === 0 && !lastCheck) {
+  if (attachedPhotos === 0 && !lastCheck) {
     return existing ? "remove" : "none";
   }
 
@@ -91,7 +92,7 @@ export function submissionNoticeAction(news: SubmissionNews, state: SubmissionNo
     return "raise";
   }
 
-  if (news === "removed") {
+  if (news === "removed" || news === "marked") {
     return existing ? "update" : "none";
   }
 

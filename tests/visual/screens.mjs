@@ -19,9 +19,12 @@ export const ACCOUNTS = [
       ['student-info', '/student/info'],
       ['student-info-oge', '/student/info?exam=oge'],
       ['student-number', '/student/numbers/118'],
+      // «С ошибками»: what a yellow mark means stands under it.
+      ['student-number-mistakes', '/student/numbers/121'],
       ['student-settings', '/settings'],
       ['student-weak-password', '/settings?passwordWeak=1'],
       ['student-notifications', '/notifications'],
+      ['student-number-search', '/number-search'],
     ],
   },
   {
@@ -74,6 +77,11 @@ export const ACCOUNTS = [
       ['teacher-lesson-new-open', '/teacher/lessons/new?kind=open'],
       // A link to a finished homework: unfolded inside «Выполненные ДЗ», scrolled to and flashed.
       ['teacher-review-link', '/teacher/students/usr_ilya/review?assignmentId=hw_ilya_done', { still: false }],
+      // Photos the teacher checked by hand: «Проверены учителем».
+      ['teacher-review-by-hand', '/teacher/students/usr_maria/review?assignmentId=hw_maria_legacy', { still: false }],
+      // Lessons without numbers in «Последние занятия».
+      ['teacher-student-no-numbers', '/teacher/students/usr_egor'],
+      ['teacher-number-search', '/number-search'],
     ],
   },
   {
@@ -105,6 +113,15 @@ export const ACCOUNTS = [
     ],
   },
   {
+    // A teacher with a full day: a running lesson and five more after it.
+    login: 'teacher2@example.com',
+    password: PASSWORDS.teacher,
+    screens: [
+      ['teacher-day', '/teacher'],
+      ['teacher-day-schedule', '/teacher/schedule'],
+    ],
+  },
+  {
     login: 'teacher3@example.com',
     password: PASSWORDS.teacher,
     screens: [
@@ -132,6 +149,7 @@ export const ACCOUNTS = [
       ['dev-panel-broadcast', '/developer/panel?tab=broadcast'],
       ['dev-panel-settings', '/developer/panel?tab=settings'],
       ['dev-journal', '/developer/panel/journal'],
+      ['dev-journal-broken', '/developer/panel/journal?outcome=broken'],
       ['dev-statistics', '/developer/panel/statistics'],
       ['dev-statistics-custom', '/developer/panel/statistics?period=custom&from=2026-06-01&to=2026-11-30&sort=active'],
       ['dev-statistics-students', '/developer/panel/statistics/students'],

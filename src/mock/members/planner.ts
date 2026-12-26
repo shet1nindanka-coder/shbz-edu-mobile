@@ -35,6 +35,7 @@ import type {
   LessonKind,
   LessonLeader,
   LessonListItem,
+  LessonManageAccess,
   LessonParticipant,
   LessonPlanParams,
   Locale,
@@ -353,6 +354,26 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       return leader ? [{ id: leader.id, name: leader.name }] : [];
     });
 
+  /**
+   * What the one lesson menu may offer the viewer (99 §6.3) — the same answer for the list, both schedules and the board. `leave`
+   * follows `releaseLessonLead` itself: whoever leads an open lesson may refuse it before the start by schedule (99 R9).
+   */
+  const manageAccessOf = (viewer: MockUser, lesson: Lesson): LessonManageAccess => ({
+    // Only the primary leader (or a DEVELOPER) deletes a lesson (93-sync-lessons §3.5 rule 9).
+    canDelete: viewer.role === "DEVELOPER" || lesson.teacherId === viewer.id,
+    leave:
+      viewer.role === "TEACHER" && lesson.isOpen && q.isLessonLedBy(lesson, viewer.id)
+        ? deriveScheduledLessonStatus(lesson, ctx.now()) === "PLANNED"
+          ? "can"
+          : "late"
+        : null,
+    primaryName: q.user(lesson.teacherId)?.name ?? null,
+    hasNumbers: store.participants.by("lessonId", lesson.id).some((participant) => store.lessonItems.by("participantId", participant.id).length > 0),
+  });
+
+  /** Until when the PDF of the closed whiteboard is kept — with `manageAccessOf` the menu's other half, one rule for the three DTOs. */
+  const boardPdfUntilOf = (lesson: Lesson): string | null => (q.lessonStatus(lesson) === "FINISHED" ? ctx.board.pdfUntil(lesson.id) : null);
+
   const toListItem = (viewer: MockUser, lesson: Lesson): LessonListItem => {
     const participants = q.participants(lesson.id);
     const counts = planSelectionCounts(participants);
@@ -371,8 +392,8 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       readyCount: counts.readyCount,
       failedCount: counts.failedCount,
       pendingCount: counts.pendingCount,
-      // Only the primary leader (or a DEVELOPER) deletes a lesson (93-sync-lessons §3.5 rule 9).
-      canDelete: viewer.role === "DEVELOPER" || lesson.teacherId === viewer.id,
+      manage: manageAccessOf(viewer, lesson),
+      boardPdfUntil: boardPdfUntilOf(lesson),
     };
   };
 
@@ -1122,7 +1143,8 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       studentNames: lesson.isOpen ? [] : q.participants(lesson.id).map((participant) => studentName(participant.studentId)).filter(Boolean),
       topicTitles: [],
       // The PDF of the closed board: for whoever may open the board itself (96 R27).
-      boardPdfUntil: canOpenBoard && status === "FINISHED" ? ctx.board.pdfUntil(lesson.id) : null,
+      boardPdfUntil: canOpenBoard ? boardPdfUntilOf(lesson) : null,
+      manage: canOpenBoard ? manageAccessOf(viewer, lesson) : null,
     };
   };
 
@@ -1386,7 +1408,6 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const lesson = ctx.guard.lesson(user, lessonId, "LESSON");
       const settings = ctx.settings();
       const teachers = store.users.by("role", "TEACHER").sort(byName);
-      const primary = q.user(lesson.teacherId);
       return {
         serverNow: ctx.nowIso(),
         id: lesson.id,
@@ -1408,18 +1429,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
               .map((request) => ({ id: request.id, studentId: request.studentId, studentName: studentName(request.studentId), createdAt: request.createdAt }))
           : [],
         leaders: leadersOf(lesson),
-        manage: {
-          canDelete: user.role === "DEVELOPER" || lesson.teacherId === user.id,
-          // A co-leader may step down from an open, timed lesson that has not started by schedule.
-          canLeave:
-            user.role === "TEACHER" &&
-            lesson.teacherId !== user.id &&
-            q.isLessonLedBy(lesson, user.id) &&
-            lesson.isOpen &&
-            lesson.startsAt !== null &&
-            deriveScheduledLessonStatus(lesson, ctx.now()) === "PLANNED",
-          primaryName: primary?.name ?? null,
-        },
+        manage: manageAccessOf(user, lesson),
         leaderControl:
           user.role === "DEVELOPER"
             ? {
@@ -1432,7 +1442,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         idleWarnMinutes: settings.lessonIdleWarnMinutes,
         idleAlertMinutes: settings.lessonIdleAlertMinutes,
         signature: lessonSignature(lesson),
-        boardPdfUntil: ctx.board.pdfUntil(lesson.id),
+        boardPdfUntil: boardPdfUntilOf(lesson),
         call: ctx.lessonCalls.view(user, lesson),
       };
     },

@@ -152,6 +152,7 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
       topicTitles,
       // The PDF of the closed board: only of a lesson the student took part in (96 R27).
       boardPdfUntil: enrolled && status === "FINISHED" ? ctx.board.pdfUntil(lesson.id) : null,
+      manage: null,
     };
   };
 

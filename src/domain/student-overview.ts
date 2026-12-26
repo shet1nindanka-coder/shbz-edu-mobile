@@ -23,7 +23,7 @@ const OVERVIEW_HOMEWORKS_LIMIT = 3;
 const OVERVIEW_WEEKS = 4;
 const OVERVIEW_MISTAKES_LIMIT = 4;
 /** Окно для темпа и дисциплины. */
-const ACTIVITY_WINDOW_DAYS = 30;
+export const ACTIVITY_WINDOW_DAYS = 30;
 const DISCIPLINE_WINDOW_DAYS = 60;
 
 type NumberStatus = "GREEN" | "YELLOW" | "RED" | null;
@@ -53,6 +53,23 @@ export function lessonHistoryForModel<T extends { titleSource?: LessonHistoryTit
 
 const isSolved = (status: NumberStatus) => status === "GREEN" || status === "YELLOW";
 
+/** Занятие в «Последних занятиях»: сколько номеров было и чем они кончились; total 0 — номеров не давали. */
+export type OverviewLesson = {
+  title: string | null;
+  /** Для названия на языке читателя; без него показывается title. */
+  titleSource?: LessonHistoryTitleSource;
+  /** [MOBILE] The name beside the day, rendered by the server like `title` (98 R13). */
+  nameNearTime?: string | null;
+  date: Date;
+  topics: string[];
+  total: number;
+  solved: number;
+  partial: number;
+  notSolved: number;
+  skipped: number;
+  unmarked: number;
+};
+
 export type OverviewInput = {
   now: Date;
   /**
@@ -79,22 +96,13 @@ export type OverviewInput = {
   errorKinds: readonly { kind: string; count: number }[];
   /** Последние ошибки автопроверки с разбором — тоже без проблем фото. */
   recentMistakes: readonly { topic: string | null; number: string | null; note: string | null }[];
-  /** Последние занятия, от нового к старому. */
-  lessonHistory: readonly {
-    title: string | null;
-    /** Для названия на языке читателя; без него показывается title. */
-    titleSource?: LessonHistoryTitleSource;
-    /** [MOBILE] The name beside the day, rendered by the server like `title` (98 R13). */
-    nameNearTime?: string | null;
-    date: Date;
-    topics: string[];
-    total: number;
-    solved: number;
-    partial: number;
-    notSolved: number;
-    skipped: number;
-    unmarked: number;
-  }[];
+  /** Последние занятия, на которых у ученика были номера, от нового к старому. */
+  lessonHistory: readonly OverviewLesson[];
+  /**
+   * Занятия, на которых ученик был, а номеров ему не давали (разбирали на доске). Без них рядом с «присутствие 16»
+   * стояло «Занятий пока не было» (тестировщики, 23.12.2026).
+   */
+  lessonsWithoutNumbers?: readonly Pick<OverviewLesson, "title" | "titleSource" | "nameNearTime" | "date">[];
   /** Все ДЗ ученика, от нового к старому: «ДЗ за 2 месяца» считает их, а не последние несколько. */
   homeworkHistory: readonly {
     topic: string | null;
@@ -108,6 +116,10 @@ export type OverviewInput = {
   }[];
   /** Отметки посещаемости занятий за последние месяцы (UNKNOWN — не отмечено). */
   attendance: readonly { startsAt: Date; attendance: "UNKNOWN" | "PRESENT" | "LATE" | "ABSENT" | "EXCUSED" }[];
+  /** Когда ученик занимался: все моменты за ACTIVITY_WINDOW_DAYS дней (`activityRows` of the mock). */
+  activityTimes: readonly Date[];
+  /** Последний раз за всё время; null — ещё не занимался (`q.lastActivityAt` of the mock). */
+  lastActivityAt: Date | null;
 };
 
 export type OverviewTopic = {
@@ -178,7 +190,9 @@ export type StudentOverview = {
   hasWorkFacts: boolean;
   current: {
     topics: OverviewTopic[];
-    lessons: OverviewInput["lessonHistory"][number][];
+    lessons: OverviewLesson[];
+    /** Последние занятия с номерами — материал для резюме ИИ. */
+    lessonsWithNumbers: OverviewLesson[];
     homeworks: (OverviewInput["homeworkHistory"][number] & { state: OverviewHomeworkState; overdue: boolean })[];
   };
   level: {
@@ -218,11 +232,11 @@ export type StudentOverview = {
      * незавершённых уже просрочено: только это и говорит о дисциплине.
      */
     homework: { total: number; done: number; partial: number; untouched: number; overdue: number };
-    /** В скольких днях из последних 30 ученик что-то решал. */
+    /** В скольких днях из последних 30 ученик занимался. */
     activeDays30: number;
-    /** Сколько дней назад была последняя отметка; null — отметок нет. */
+    /** Сколько дней назад занимался последний раз; null — ещё не занимался. */
     daysSinceActivity: number | null;
-    /** [MOBILE] The instant of the last mark (null — none). */
+    /** [MOBILE] The instant behind `daysSinceActivity` = the input (the DTO sends instants; the client counts days). */
     lastActivityAt: Date | null;
   };
 };
@@ -248,9 +262,7 @@ export function buildStudentOverview(input: OverviewInput): StudentOverview {
   let green = 0;
   let yellow = 0;
   let red = 0;
-  let lastActivityAt: Date | null = null;
   const solvedDates: Date[] = [];
-  const activeDayKeys = new Set<string>();
   const topics: (OverviewTopic & { lastActivityMs: number })[] = [];
 
   for (const topic of input.topics) {
@@ -280,15 +292,6 @@ export function buildStudentOverview(input: OverviewInput): StudentOverview {
 
         if (isSolved(entry.status)) {
           solvedDates.push(changedAt);
-        }
-
-        if (nowMs - changedAt.getTime() <= ACTIVITY_WINDOW_DAYS * DAY_MS) {
-          // Сутки — по московскому календарю, как стрики: это правило подсчёта, а не показ.
-          activeDayKeys.add(zonedDayKey(changedAt, SCHOOL_ZONE));
-        }
-
-        if (!lastActivityAt || changedAt > lastActivityAt) {
-          lastActivityAt = changedAt;
         }
       }
     }
@@ -377,16 +380,24 @@ export function buildStudentOverview(input: OverviewInput): StudentOverview {
     }
   }
 
+  const lessons = [
+    ...input.lessonHistory,
+    ...(input.lessonsWithoutNumbers ?? []).map(
+      (lesson): OverviewLesson => ({ ...lesson, topics: [], total: 0, solved: 0, partial: 0, notSolved: 0, skipped: 0, unmarked: 0 })
+    )
+  ].sort((left, right) => right.date.getTime() - left.date.getTime());
+
   const homeworkFacts = input.homeworkHistory.some(
     (entry) => homeworkState(entry) !== "untouched" || (entry.deadlineAt !== null && entry.deadlineAt.getTime() < nowMs)
   );
 
   return {
-    isEmpty: marked === 0 && input.lessonHistory.length === 0 && input.homeworkHistory.length === 0,
+    isEmpty: marked === 0 && lessons.length === 0 && input.homeworkHistory.length === 0,
     hasWorkFacts: marked > 0 || markedLessons.length > 0 || attendance.total > 0 || homeworkFacts,
     current: {
       topics: currentTopics,
-      lessons: input.lessonHistory.slice(0, OVERVIEW_LESSONS_LIMIT),
+      lessons: lessons.slice(0, OVERVIEW_LESSONS_LIMIT),
+      lessonsWithNumbers: input.lessonHistory.slice(0, OVERVIEW_LESSONS_LIMIT),
       homeworks: input.homeworkHistory.slice(0, OVERVIEW_HOMEWORKS_LIMIT).map((entry) => {
         const state = homeworkState(entry);
 
@@ -440,9 +451,10 @@ export function buildStudentOverview(input: OverviewInput): StudentOverview {
     discipline: {
       attendance,
       homework,
-      activeDays30: activeDayKeys.size,
-      daysSinceActivity: lastActivityAt ? daysAgo(lastActivityAt) : null,
-      lastActivityAt
+      // Сутки — по московскому календарю, как стрики: это правило подсчёта, а не показ.
+      activeDays30: new Set(input.activityTimes.map((at) => zonedDayKey(at, SCHOOL_ZONE))).size,
+      daysSinceActivity: input.lastActivityAt ? daysAgo(input.lastActivityAt) : null,
+      lastActivityAt: input.lastActivityAt
     }
   };
 }

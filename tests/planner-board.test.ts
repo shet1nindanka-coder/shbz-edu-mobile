@@ -118,7 +118,7 @@ function board(patch: Partial<LessonBoardModel> = {}): LessonBoardModel {
     hasTeacher: true,
     joinRequests: [],
     leaders: [{ id: "t1", name: "Анна" }],
-    manage: { canDelete: true, canLeave: false, primaryName: "Анна" },
+    manage: { canDelete: true, leave: null, primaryName: "Анна", hasNumbers: true },
     leaderControl: null,
     participants: [
       {

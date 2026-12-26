@@ -23,6 +23,7 @@ import {
   teacherRowCaption,
   toAccountListQuery,
   withChoice,
+  withFirstStar,
   withMore,
   withoutChip,
   withoutFilters,
@@ -91,6 +92,27 @@ describe("account list state", () => {
     assert.deepEqual(withQuery(state({ show: 90 }), "мар"), state({ q: "мар" }));
     const same = state({ q: "мар", show: 90 });
     assert.equal(withQuery(same, "мар"), same);
+  });
+
+  it("a search keeps the picked scope: with the words erased the list is back where it was", () => {
+    for (const scope of ["all", "favorites", null] as const) {
+      const searched = withQuery(state({ scope }), "ильи");
+      assert.equal(searched.scope, scope);
+      assert.deepEqual(withQuery(searched, ""), state({ scope }));
+    }
+  });
+
+  it("the first star keeps everyone on the screen (99 O11)", () => {
+    // Nobody is starred and no scope was picked: the server's default is about to turn from everyone into the favorites.
+    assert.deepEqual(withFirstStar(state(), 0), state({ scope: "all" }));
+    // The search, the filters and the portion are not touched, and a search erased afterwards lands on everyone too.
+    const searched = withFirstStar(state({ q: "ильи", activity: "active", show: 60 }), 0);
+    assert.deepEqual(searched, state({ q: "ильи", activity: "active", show: 60, scope: "all" }));
+    assert.equal(withQuery(searched, "").scope, "all");
+    // Favorites already there, a scope he picked himself, the other tab: nothing changes.
+    for (const [current, favorites] of [[state(), 1], [state({ scope: "favorites" }), 0], [state({ scope: "all" }), 0], [state({ role: "teachers" }), 0]] as const) {
+      assert.equal(withFirstStar(current, favorites), current);
+    }
   });
 
   it("applies one choice of the sheet and resets the portion", () => {

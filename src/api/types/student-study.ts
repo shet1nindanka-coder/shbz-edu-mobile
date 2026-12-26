@@ -1,10 +1,11 @@
 /**
  * Student study: deadlines, theory, number detail, note, schedule, «Мой прогресс» (owner spec 02).
- * Source: docs/spec/00-unified-contract.md §1.4.2; changed by 93-sync-student §3.1, 94 §2.2 and 96 §2.2.
+ * Source: docs/spec/00-unified-contract.md §1.4.2; changed by 93-sync-student §3.1, 94 §2.2, 96 §2.2 and 99 §3.2.
  *
  * Exam info (`student.info`) has no endpoint: the scale tables and texts are bundled.
  */
 import type { DateKey, DerivedLessonStatus, HomeworkNumberStatus, IsoDateTime } from "./primitives";
+import type { LessonManageAccess } from "./planner";
 import type { LessonNaming, StoredFileRef } from "./shared";
 
 /**
@@ -122,6 +123,8 @@ export type ScheduleLessonDto = LessonNaming & {
    * STUDENT: his own lessons; TEACHER: rows with `canOpenBoard`; DEVELOPER: every row (96 R27).
    */
   boardPdfUntil: IsoDateTime | null;
+  /** What the lesson menu may offer (99 §6.3); null — a STUDENT viewer, or a TEACHER who does not lead it (`canOpenBoard: false`). */
+  manage: LessonManageAccess | null;
 };
 
 /**

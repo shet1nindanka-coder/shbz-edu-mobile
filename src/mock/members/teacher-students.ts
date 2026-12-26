@@ -76,11 +76,12 @@ import {
   parseStudentListParams,
   resolveStudentListScope,
 } from "@/domain/student-list";
-import { buildStudentOverview, type OverviewInput, type StudentOverview } from "@/domain/student-overview";
+import { ACTIVITY_WINDOW_DAYS, buildStudentOverview, type OverviewInput, type StudentOverview } from "@/domain/student-overview";
 import { isPortraitOutdated, PORTRAIT_REFRESH_INTERVAL_MS, PORTRAIT_RULES_SINCE, portraitNeedsRefresh } from "@/domain/student-portrait";
 import { computeStudentStreak } from "@/domain/student-streak";
 import { buildAttentionQueue, isLessonDoubtAwaitingTeacher, type AttentionHomeworkInput } from "@/domain/teacher-attention";
-import { PULSE_LIMIT, calendarDaysAgo, pickLessonsToday, sortStudentsPulse } from "@/domain/teacher-pulse";
+import { teacherReviewOf } from "@/domain/teacher-marks";
+import { PULSE_EXPANDED_LIMIT, PULSE_LIMIT, calendarDaysAgo, pickLessonsToday, sortStudentsPulse } from "@/domain/teacher-pulse";
 import { DEVICE_ZONE, SCHOOL_ZONE } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { getMobileDictionary } from "@/i18n/mobile";
@@ -91,6 +92,8 @@ import type { MockContext } from "../context";
 import { forgetLoginAttempts } from "../rules/login-limits";
 import { homeworkHref } from "../rules/notifications";
 import { interpretSetEdit } from "../rules/homework-edit";
+import type { ProgressReferences } from "../rules/progress";
+import { activityTimesOf } from "../rules/student-activity";
 import { deleteStudentAccount, studentDeletionFacts } from "../rules/student-delete";
 import type { MockUser } from "../store/schema";
 
@@ -168,10 +171,11 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
   };
 
   /** Attached photos plus the batches of every check (`buildHomeworkPhotoGallery`). */
-  const photoGalleryOf = (assignmentId: string): TeacherHomeworkAssignment["photoGallery"] => {
+  const photoGalleryOf = (assignment: HomeworkAssignment, numberIds: readonly string[]): TeacherHomeworkAssignment["photoGallery"] => {
+    const assignmentId = assignment.id;
     const attached = q.homeworkPhotos(assignmentId).flatMap((photo) => {
       const file = ctx.files.ref(photo.fileId);
-      return file ? [{ fileId: file.id, originalName: file.originalName }] : [];
+      return file ? [{ fileId: file.id, originalName: file.originalName, attachedAt: new Date(photo.createdAt) }] : [];
     });
     const rows = q.homeworkChecks(assignmentId).flatMap((check) =>
       q.checkPhotos(check.id).flatMap((photo) => {
@@ -179,9 +183,13 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         return file ? [{ fileId: file.id, originalName: file.originalName, checkId: check.id, checkCreatedAt: check.createdAt, checkStatus: check.status }] : [];
       }),
     );
-    const gallery = buildHomeworkPhotoGallery(attached, rows);
+    // What a teacher has seen already: after his marks the attached photos no longer «ждут проверки» (99 §5.2).
+    const review = attached.length > 0 ? teacherReviewOf(q.teacherMarks(assignment.studentId, numberIds), assignmentId, numberIds) : null;
+    const gallery = buildHomeworkPhotoGallery(attached, rows, review);
     return {
       pending: gallery.pending,
+      newestAt: gallery.newestAt,
+      reviewedAt: gallery.reviewedAt,
       checked: gallery.checked.map((batch) => ({ ...batch, status: batch.status as HomeworkCheck["status"] })),
       total: gallery.total,
     };
@@ -230,7 +238,10 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       createdAt: assignment.createdAt,
       numbers,
       photos,
-      photoGallery: photoGalleryOf(assignment.id),
+      photoGallery: photoGalleryOf(
+        assignment,
+        numbers.map((entry) => entry.homeworkNumberId),
+      ),
       // Cancel and AI edit: the issuing teacher (or a homework without a recorded issuer) and any DEVELOPER.
       canCancel: viewer.role === "DEVELOPER" || assignment.issuedById === null || assignment.issuedById === viewer.id,
       issuedByName: assignment.issuedById === null ? null : (q.user(assignment.issuedById)?.name ?? null),
@@ -274,17 +285,6 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       nextLessonAt: q.nextLessonAt(student.id, now),
       redCount: q.redCount(student.id),
     };
-  };
-
-  /** Latest mark of a student (`getStudentsLastActivity`: `statusChangedAt`, else `updatedAt` of a marked row). */
-  const lastMarkAt = (studentId: string): IsoDateTime | null => {
-    let last: string | null = null;
-    for (const row of q.statusesOfStudent(studentId)) {
-      if (row.status === null) continue;
-      const at = row.statusChangedAt ?? row.updatedAt;
-      if (last === null || at > last) last = at;
-    }
-    return last;
   };
 
   /** Red numbers of a student right now. */
@@ -457,16 +457,23 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         };
       });
 
-    // Attendance of LESSON lessons in the last 70 days that have started.
+    // Attendance of LESSON lessons in the last 70 days that have started. A lesson the student was at without getting a number
+    // (it was all solved on the board) is a lesson of «Последние занятия» too, or «присутствие 16» stood beside «Занятий пока не было».
     const attendance: OverviewInput["attendance"][number][] = [];
+    const lessonsWithoutNumbers: NonNullable<OverviewInput["lessonsWithoutNumbers"]>[number][] = [];
     for (const participant of store.participants.by("studentId", studentId)) {
       const lesson = q.lesson(participant.lessonId);
       if (!lesson || lesson.kind !== "LESSON" || !lesson.startsAt) continue;
       const startsAt = new Date(lesson.startsAt);
       if (startsAt.getTime() < now - 70 * DAY || startsAt.getTime() > now) continue;
       attendance.push({ startsAt, attendance: participant.attendance });
+      if ((participant.attendance === "PRESENT" || participant.attendance === "LATE") && q.items(participant.id).length === 0) {
+        lessonsWithoutNumbers.push({ title: ctx.titles.lesson(lesson) || null, nameNearTime: ctx.titles.lessonNearTime(lesson) || null, date: startsAt });
+      }
     }
 
+    const lastActive = q.lastActivityAt(studentId);
+    const lastActivityAt = lastActive ? new Date(lastActive) : null;
     const input: OverviewInput = {
       now: new Date(now),
       zone: SCHOOL_ZONE,
@@ -480,11 +487,16 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       errorKinds: [...errorKindCounts].map(([kind, count]) => ({ kind, count })),
       recentMistakes: mistakes.sort((left, right) => right.at - left.at).slice(0, 12).map(({ topic, number, note }) => ({ topic, number, note })),
       lessonHistory,
+      lessonsWithoutNumbers,
       homeworkHistory,
       attendance,
+      activityTimes: activityTimesOf(store, studentId, now - ACTIVITY_WINDOW_DAYS * DAY, now + 1).map((at) => new Date(at)),
+      lastActivityAt,
     };
 
+    // The portrait is stale after any work of the student, a lesson without numbers included.
     const changeTimes = [
+      ...(lastActivityAt ? [lastActivityAt.getTime()] : []),
       ...topics.flatMap((topic) => topic.numbers.flatMap((number) => (number.statusChangedAt ? [number.statusChangedAt.getTime()] : []))),
       ...lessonHistory.map((lesson) => lesson.date.getTime()),
       ...homeworkHistory.map((homework) => homework.issuedAt.getTime()),
@@ -787,7 +799,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
   const createOnce = createRepeatGuard<{ student: CreatedStudent }>(CREATE_REPEAT_WINDOW_MS, () => true, () => ctx.now());
 
   return {
-    async getTeacherHome() {
+    async getTeacherHome(query) {
       const user = auth.requireTeacher();
       const now = ctx.now();
       const nowDate = new Date(now);
@@ -832,7 +844,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         };
       });
 
-      // «Ученики» pulse: red desc → longest idle → name; the first 8 with the timeline facts.
+      // «Ученики» pulse: red desc → longest idle → name; the first 8 (unfolded — 40) with the timeline facts.
       const lessonsToday = pickLessonsToday(
         q.lessonsOfTeacher(user.id, "LESSON").map((lesson) => ({
           startsAt: lesson.startsAt ? new Date(lesson.startsAt) : null,
@@ -846,10 +858,10 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       );
       const ranked = sortStudentsPulse(
         students.map((student) => {
-          const lastActiveAt = lastMarkAt(student.id);
+          const lastActiveAt = q.lastActivityAt(student.id);
           return { id: student.id, name: student.name, redCount: redCountOf(student.id), lastActiveAt, daysAgo: calendarDaysAgo(lastActiveAt ? new Date(lastActiveAt) : null, nowDate, SCHOOL_ZONE) };
         }),
-      ).slice(0, PULSE_LIMIT);
+      ).slice(0, query?.students === "all" ? PULSE_EXPANDED_LIMIT : PULSE_LIMIT);
       const rows: StudentPulseRow[] = ranked.map((student) => {
         const streak = computeStudentStreak(q.timelineRows(student.id), now, ctx.locale());
         const lessonAt = lessonsToday.get(student.id);
@@ -861,8 +873,8 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
           solved7: streak.solvedThisWeek,
           streak: streak.currentStreak,
           lessonAt: lessonAt ? lessonAt.toISOString() : null,
-          // The timeline facts of an idle student only (never active): the nearest lesson and open homework.
-          nextLessonAt: student.lastActiveAt === null ? q.nextLessonAt(student.id, now) : null,
+          // The timeline facts of an idle student only (never active): the nearest lesson of THIS teacher and open homework.
+          nextLessonAt: student.lastActiveAt === null ? q.nextLessonAt(student.id, now, user.id) : null,
           homeworkDueAt: student.lastActiveAt === null ? q.filterFacts(student.id).openHomeworkDueAt : null,
         };
       });
@@ -1324,7 +1336,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       });
     },
 
-    async setNumberStatus(studentId, homeworkNumberId, status) {
+    async setNumberStatus(studentId, homeworkNumberId, status, seen) {
       // T · D (`app/api/teacher/number-status`, 94 R4).
       const user = auth.requireStaff();
       limits.enforce("api:teacher-number-status");
@@ -1341,10 +1353,21 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       const number = q.number(numberId);
       if (!number) throw errors.notFound("studentOrNumberNotFound");
 
+      // On whose card it was marked and up to which photo he saw the solution; a homework of somebody else or without this number is
+      // left out, never refused (99 §5.2).
+      const markedOn = q.homework(ctx.validate.id(seen?.assignmentId));
+      const references: ProgressReferences = {};
+      if (markedOn?.studentId === owner.id && q.homeworkNumbers(markedOn.id).some((entry) => entry.id === number.id)) {
+        references.assignmentId = markedOn.id;
+        const photosSeenAt = typeof seen?.photosSeenAt === "string" ? new Date(seen.photosSeenAt) : null;
+        if (photosSeenAt && isStorableDate(photosSeenAt)) references.photosSeenAt = photosSeenAt.toISOString();
+      }
+
       const written = store.transaction(() =>
-        ctx.progress.write({ source: "teacher", status: next, studentId: owner.id, homeworkNumberId: number.id, actor: user }),
+        ctx.progress.write({ source: "teacher", status: next, studentId: owner.id, homeworkNumberId: number.id, actor: user, references }),
       );
       ctx.emit({ kind: "student-progress-changed", studentId: owner.id, topicId: number.topicId });
+      ctx.notify.teacherMarked(owner.id, number.id, user.id);
 
       return {
         status: written.decision.status,

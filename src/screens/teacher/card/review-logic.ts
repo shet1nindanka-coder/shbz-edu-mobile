@@ -2,6 +2,7 @@
 // §2.3 "Derived on the client", §4.3). No React, no RN imports — unit-tested in
 // tests/teacher-card.test.ts.
 import type {
+  HomeworkMarkSeen,
   HomeworkNumberStatus,
   HomeworkPhotoGallery,
   HomeworkPhotoRef,
@@ -15,6 +16,16 @@ import { isSentLate } from '@/domain/homework-photos';
 import { format, type Dictionary } from '@/lib/i18n';
 
 export type StatusChangeEntry = { homeworkNumberId: string; status: HomeworkNumberStatus | null };
+
+/** What goes with a mark made on this card: the homework and the time of the newest photo shown there (99 §5.2). */
+export function markSeenOf(assignment: { id: string; photoGallery: Pick<HomeworkPhotoGallery, 'newestAt'> }): HomeworkMarkSeen {
+  return { assignmentId: assignment.id, photosSeenAt: assignment.photoGallery.newestAt };
+}
+
+/** Attached photos nobody has looked at yet: «Ждут проверки» stands over them, so «Проверять нечего» must not stand beside. */
+export function photosWait(gallery: Pick<HomeworkPhotoGallery, 'pending' | 'reviewedAt'>): boolean {
+  return gallery.pending.length > 0 && gallery.reviewedAt === null;
+}
 
 type Counted = Pick<TeacherHomeworkAssignment, 'totalNumbers' | 'solvedCount'>;
 
@@ -229,7 +240,7 @@ type GalleryDict = Dictionary['student']['photos']['gallery'];
 
 export type PhotoGalleryGroup = {
   key: string;
-  /** «Ждут проверки» / «Проверены · отправлены 3 дек., 18:40 · после срока». */
+  /** «Ждут проверки» / «Проверены учителем · 16 дек., 17:30» / «Проверены · отправлены 3 дек., 18:40 · после срока». */
   label: string;
   photos: HomeworkPhotoRef[];
   /** Index of the group's first photo in `galleryPhotos(gallery)` (the viewer's order). */
@@ -238,8 +249,9 @@ export type PhotoGalleryGroup = {
 
 /**
  * The batches of the teacher's gallery (the site's `HomeworkPhotoGallery`, variant teacher): the photos
- * attached now, then every checked batch with when it was sent; a batch sent after the deadline says so
- * (93 §2.8.4, `isSentLate`). `formatDate` renders the moment in the device zone.
+ * attached now — they wait, or a teacher's mark came after the last of them (`reviewedAt`, 99 §7.4) — then every checked
+ * batch with when it was sent; a batch sent after the deadline says so (93 §2.8.4, `isSentLate`). `formatDate` renders the
+ * moment in the device zone.
  */
 export function photoGalleryGroups(
   gallery: HomeworkPhotoGallery,
@@ -248,7 +260,15 @@ export function photoGalleryGroups(
   formatDate: (iso: string) => string,
 ): PhotoGalleryGroup[] {
   const groups: Omit<PhotoGalleryGroup, 'start'>[] = [
-    ...(gallery.pending.length > 0 ? [{ key: 'pending', label: t.pending, photos: gallery.pending }] : []),
+    ...(gallery.pending.length > 0
+      ? [
+          {
+            key: 'pending',
+            label: gallery.reviewedAt ? format(t.reviewed, { date: formatDate(gallery.reviewedAt) }) : t.pending,
+            photos: gallery.pending,
+          },
+        ]
+      : []),
     ...gallery.checked.map((batch) => {
       const date = formatDate(batch.sentAt);
       const label =

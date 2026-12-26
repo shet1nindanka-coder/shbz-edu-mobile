@@ -94,6 +94,7 @@ import {
   STATS_PRESETS,
   TEACHER_SORTS,
   type DeveloperPanelTab,
+  type JournalOutcome,
   type NavTarget,
   type ScreenId,
   type StatsPreset,
@@ -182,7 +183,7 @@ export type ScreenParams = {
   "stats.students": { topic?: string; q?: string };
   "developer.panel": { tab?: DeveloperPanelTab };
   /** Initial, editable filters; `section` = journal sections joined with «,» (`?section=a,b`), `actor` = a user id. */
-  "developer.journal": { outcome?: "failed"; days?: number; section?: string; actor?: string };
+  "developer.journal": { outcome?: JournalOutcome; days?: number; section?: string; actor?: string };
 };
 
 /** A link to any screen: `{ screen }` plus that screen's params. Every `NavTarget` is an `AppLink`. */
@@ -427,7 +428,7 @@ function paramsOf(link: AppLink): Record<string, string> {
       if (link.q) params.q = link.q;
       break;
     case "developer.journal":
-      if (link.outcome === "failed") params.outcome = link.outcome;
+      if (link.outcome) params.outcome = link.outcome;
       if (link.days !== undefined) params.days = String(link.days);
       if (link.section) params.section = link.section;
       if (link.actor) params.actor = link.actor;
@@ -674,9 +675,10 @@ export function accountsActivityParam(value: RawParam): "inactive" | undefined {
   return stringParam(value) === "inactive" ? "inactive" : undefined;
 }
 
-/** `outcome` is honoured only when it equals "failed" (A2 B.6 rule 2). */
-export function journalOutcomeParam(value: RawParam): "failed" | undefined {
-  return stringParam(value) === "failed" ? "failed" : undefined;
+/** `outcome` is honoured only when it equals "failed" or "broken" (A2 B.6 rule 2, 99 R17). */
+export function journalOutcomeParam(value: RawParam): JournalOutcome | undefined {
+  const outcome = stringParam(value);
+  return outcome === "failed" || outcome === "broken" ? outcome : undefined;
 }
 
 /** A finite number in 0..365 (floored); anything else → undefined (the screen applies its default of 7). */
@@ -810,7 +812,8 @@ export function parseAppLink(raw: unknown): AppLink | null {
       return { screen: "developer.panel", tab: panelTabParam(text(data.tab)) };
     case "developer.journal": {
       const link: AppLink = { screen: "developer.journal" };
-      if (data.outcome === "failed") link.outcome = "failed";
+      const outcome = journalOutcomeParam(text(data.outcome));
+      if (outcome) link.outcome = outcome;
       if (typeof data.days === "number" && Number.isFinite(data.days)) link.days = Math.floor(data.days);
       const section = journalSectionParam(text(data.section));
       if (section) link.section = section;

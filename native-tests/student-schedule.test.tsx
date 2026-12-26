@@ -5,7 +5,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 import { byTestId, keyOf, root, tap, visibleText, visit, wait } from './support/drive';
 import type { AppHandle } from './support/launch';
-import { all, isHidden, pressables, type HostNode } from './support/tree';
+import { all, isHidden, pressables, textOf, type HostNode } from './support/tree';
 
 const ILYA = 'ilya@example.com';
 const MARIA = 'maria@example.com';
@@ -120,6 +120,26 @@ describe('the student schedule', () => {
     expect(byTestId(app, 'schedule-lesson-sheet')).toBeNull();
     rows = await call(app, () => app.mock.studentStudy.getSchedule());
     expect(rows.lessons.find((lesson) => lesson.id === 'les_open_mine')?.enrolled).toBe(false);
+  });
+
+  it('«Отменить запись» stands at every own lesson that is not over: grey with one line why where it cannot be cancelled', async () => {
+    // Дарья: the teacher set the lesson up. Артём: the open lesson he signed up for has begun.
+    for (const [as, lessonId, reason, enter] of [
+      ['dasha@example.com', 'les_dasha_soon', 'Отменить может только учитель', false],
+      ['artem@example.com', 'les_live', 'Запись не отменить: занятие идёт', true],
+    ] as const) {
+      const app = await visit({ as, url: '/student/deadlines' });
+      await app.rntl.fireEvent.press(inside(app, 'schedule-day-panel', `schedule-lesson-${lessonId}`) as never);
+      await wait(app, 500, 'open the sheet');
+      const button = byTestId(app, 'schedule-sheet-cancel');
+      expect(button?.props.accessibilityState).toMatchObject({ disabled: true });
+      expect(button?.props.accessibilityLabel).toBe(`Отменить запись. ${reason}`);
+      const line = byTestId(app, 'schedule-sheet-cancel-reason');
+      expect(line).not.toBeNull();
+      expect(textOf(line as HostNode)).toBe(reason);
+      expect(line?.props.numberOfLines).toBe(1);
+      expect(byTestId(app, 'schedule-sheet-enter') !== null).toBe(enter);
+    }
   });
 
   it('without lessons of his own a newcomer has the open ones above the month, the picked day included', async () => {

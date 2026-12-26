@@ -825,11 +825,14 @@ describe("shell: notifications", () => {
     assert.equal(list.notifications.length, 9);
     assert.equal(list.unreadCount, 3);
     const errors = list.notifications.find((item) => item.type === "dev_errors")!;
-    assert.equal(errors.title, "Ошибки на платформе: 4 за сутки");
-    assert.deepEqual(errors.target, { screen: "developer.journal", outcome: "failed", days: 1 });
+    assert.equal(errors.title, "Ошибки на платформе: 2 за сутки");
+    assert.deepEqual(errors.target, { screen: "developer.journal", outcome: "broken", days: 1 });
+    // The number of the notice and the list behind it are one selection of the journal (99 §5.3).
+    assert.equal((await mock.api.developer.getJournal({ outcome: "broken", days: 1 })).total, 2);
     assert.deepEqual(list.notifications.find((item) => item.type === "dev_stale_checks")!.target, { screen: "developer.panel", tab: "actions" });
 
-    // After the 6-hour cooldown a new failure produces a fresh alert.
+    // After the 6-hour cooldown the failure that came after the notice produces a fresh alert; a wrong password is no failure of
+    // the site (99 O14).
     mock.clock.advance(7 * HOUR_MS);
     mock.signOut();
     await rejects(mock.api.shell.login({ login: "ilya@example.com", password: "wrong" }), "invalidCredentials", 401);
@@ -838,7 +841,7 @@ describe("shell: notifications", () => {
     const fresh = later.notifications.filter((item) => item.createdAt === mock.ctx.nowIso());
     // … the check that has been "running" for seven hours still waits its turn: it is not stuck (95-sync-shell §2.7).
     assert.deepEqual(fresh.map((item) => item.type), ["dev_errors"]);
-    assert.equal(fresh[0]!.params?.count, 5);
+    assert.equal(fresh[0]!.params?.count, 2);
     assert.equal(later.notifications.length, 10);
 
     // Nobody will ever move it: now it is reported.
@@ -898,31 +901,46 @@ describe("shell: streak and number search", () => {
     assert.deepEqual([timur.currentStreak, timur.bestStreak, timur.solvedThisWeek, timur.activeDaysThisWeek], [0, 0, 0, 0]);
   });
 
-  it("finds a number by its normalised form and answers with the recorded spelling", async () => {
+  it("suggests the numbers that begin with what was typed, the neighbours when there are none (99 §7.1)", async () => {
     const mock = createTestMock();
     await mock.signIn("ilya@example.com");
-    const expected = { number: "010203", topicId: "top_log", topicTitle: "Логарифмические уравнения" };
-    assert.deepEqual(await mock.api.shell.findNumber("010203"), expected);
-    assert.deepEqual(await mock.api.shell.findNumber("10203"), expected);
-    assert.deepEqual(await mock.api.shell.findNumber(" 00010203 "), expected);
-    assert.deepEqual(await mock.api.shell.findNumber("0112"), { number: "112", topicId: "top_linear", topicTitle: "Линейные уравнения" });
+    const answer = async (query: string) => {
+      const { items, near, more } = await mock.api.shell.suggestNumbers(query);
+      return { items: items.map((item) => item.number), near: near.map((item) => item.number), more };
+    };
+    const exp = ["021001", "021002", "021003"];
+    // As written first, then those that match without their leading zeros.
+    assert.deepEqual(await answer("21"), { items: ["211", "215", "218", ...exp], near: [], more: false });
+    // A zero somebody typed is not dropped: «021» is 021001, not 211.
+    assert.deepEqual(await answer("021"), { items: exp, near: [], more: false });
+    const zero = await answer("0");
+    assert.deepEqual([zero.items.length, zero.items.every((number) => number.startsWith("0")), zero.near, zero.more], [6, true, [], true]);
+    // Nothing begins with it: the numbers next to it — only as a hint, never among the found ones.
+    assert.deepEqual(await answer("021004"), { items: [], near: exp, more: false });
+    assert.deepEqual(await answer("119"), { items: [], near: ["112", "113", "118"], more: false });
+    assert.deepEqual(await answer("999"), { items: [], near: [], more: false });
+    assert.deepEqual((await mock.api.shell.suggestNumbers("021001")).items, [{ number: "021001", topicId: "top_exp", topicTitle: "Показательные уравнения", level: 1 }]);
+    assert.deepEqual((await mock.api.shell.suggestNumbers(" 112 ")).items, [{ number: "112", topicId: "top_linear", topicTitle: "Линейные уравнения", level: null }]);
 
-    for (const bad of ["", "12a", "0", "000", "1".repeat(21), "-5", "1 2"]) {
-      const error = await rejects(mock.api.shell.findNumber(bad), "invalidNumber", 400);
-      assert.equal(error.message, "Введи корректный номер.");
+    // Rubbish answers with empty lists, not with an error.
+    for (const bad of ["", "12a", "1".repeat(21), "-5", "1 2", null, 21]) {
+      assert.deepEqual(await mock.api.shell.suggestNumbers(bad as string), { items: [], near: [], more: false });
     }
-    assert.equal((await rejects(mock.api.shell.findNumber("999"), "numberNotFound", 404)).message, "Такой номер не найден.");
+  });
 
-    // Staff: the same shape, their own texts and a tighter limit (30 a minute).
-    await mock.signIn("teacher@example.com");
-    assert.deepEqual(await mock.api.shell.findNumber("10203"), expected);
-    assert.equal((await rejects(mock.api.shell.findNumber("x"), "invalidNumber", 400)).message, "Укажите корректный номер.");
-    assert.equal((await rejects(mock.api.shell.findNumber("999"), "numberNotFound", 404)).message, "Номер не найден.");
-    for (let call = 0; call < 27; call += 1) await mock.api.shell.findNumber("112");
-    assert.equal((await rejects(mock.api.shell.findNumber("112"), "rateLimited", 429)).retryAfterSeconds, 60);
-    // The student's bucket is a different scope.
+  it("the number search is the same for the three roles: one bank, 240 requests a minute", async () => {
+    const mock = createTestMock();
     await mock.signIn("ilya@example.com");
-    assert.equal((await mock.api.shell.findNumber("112")).topicId, "top_linear");
+    const expected = await mock.api.shell.suggestNumbers("01020");
+    for (const login of ["teacher@example.com", "dev@example.com"]) {
+      await mock.signIn(login);
+      assert.deepEqual(await mock.api.shell.suggestNumbers("01020"), expected);
+    }
+    for (let call = 0; call < 239; call += 1) await mock.api.shell.suggestNumbers("1");
+    assert.equal((await rejects(mock.api.shell.suggestNumbers("1"), "rateLimited", 429)).retryAfterSeconds, 60);
+    // A limit per person.
+    await mock.signIn("ilya@example.com");
+    assert.equal((await mock.api.shell.suggestNumbers("112")).items[0]?.topicId, "top_linear");
   });
 });
 
@@ -962,9 +980,9 @@ describe("MockApiClient: offline, forced errors, persistence", () => {
     assert.equal((await mock.api.shell.getMe()).user.id, "usr_ilya");
 
     // Only the named method fails; the entity code of a 404 follows the method.
-    mock.api.controls.set("forceNextError", { method: "shell.findNumber", error: "notFound", times: 1 });
+    mock.api.controls.set("forceNextError", { method: "studentStudy.getNumberDetail", error: "notFound", times: 1 });
     assert.equal((await mock.api.shell.getStreak()).streak.currentStreak, 5);
-    await rejects(mock.api.shell.findNumber("112"), "numberNotFound", 404);
+    await rejects(mock.api.studentStudy.getNumberDetail("112"), "numberNotFound", 404);
     mock.api.controls.set("forceNextError", { method: "studentWork.getHomework", error: "notFound", times: 1 });
     assert.equal((await rejects(mock.api.studentWork.getHomework("hw_ilya_done"), "homeworkNotFound", 404)).message, "ДЗ не найдено.");
     mock.api.controls.set("forceNextError", { method: "planner.getHomeworkPlanBoard", error: "notFound", times: 1 });

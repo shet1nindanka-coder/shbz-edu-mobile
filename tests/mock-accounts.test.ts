@@ -157,7 +157,7 @@ describe("accounts.listAccounts", () => {
       assert.deepEqual(Object.keys(row).sort(), ["email", "favorite", "homeworkDueAt", "id", "lastActiveAt", "name", "nextLessonAt", "redCount"]);
       assert.equal(row.favorite, row.id === "usr_kirill" || row.id === "usr_nikita", row.id);
       // The nearest deadline that has not passed yet of an OPEN homework (not every number GREEN / YELLOW);
-      // the newest progress event.
+      // when he was active last — as in every list of students (99 §5.1, tests/mock-student-activity.test.ts).
       const solved = (homeworkId: string) => {
         const links = mock.store.homeworkNumbers.by("assignmentId", homeworkId);
         return links.length > 0 && links.every((link) => ["GREEN", "YELLOW"].includes(mock.ctx.q.status(row.id, link.homeworkNumberId)?.status ?? ""));
@@ -170,8 +170,7 @@ describe("accounts.listAccounts", () => {
         .sort();
       assert.equal(row.redCount, mock.store.statuses.by("studentId", row.id).filter((status) => status.status === "RED").length, row.id);
       assert.equal(row.homeworkDueAt, deadlines[0] ?? null, row.id);
-      const events = mock.store.progressEvents.by("studentId", row.id).map((event) => event.createdAt).sort();
-      assert.equal(row.lastActiveAt, events.at(-1) ?? null, row.id);
+      assert.equal(row.lastActiveAt, mock.ctx.q.lastActivityAt(row.id), row.id);
     }
     // The developer and the teachers are not students.
     assert.equal(rows.some((row) => row.id === "usr_dev" || row.id === "usr_anna"), false);
@@ -261,17 +260,14 @@ describe("accounts.listAccounts", () => {
     // Every student, not the developer's favorites the page lands on.
     const ids = async (query: Parameters<typeof api.listAccounts>[0]) => (await api.listAccounts({ scope: "all", ...query })).rows.map((row) => row.id);
     const all = await ids({});
-    // active — a progress event within 7 days; inactive — none within 14 days.
+    // active — active within 7 days; inactive — not within 14 days (99 §5.1).
     const active = await ids({ activity: "active" });
     const inactive = await ids({ activity: "inactive" });
-    for (const id of active) {
-      const latest = Math.max(...mock.store.progressEvents.by("studentId", id).map((event) => Date.parse(event.createdAt)));
-      assert.ok(latest >= T0 - 7 * DAY_MS, id);
-    }
-    for (const id of inactive) {
-      assert.equal(mock.store.progressEvents.by("studentId", id).some((event) => Date.parse(event.createdAt) >= T0 - 14 * DAY_MS), false, id);
-    }
-    assert.ok(active.includes("usr_ilya"));
+    const lastAt = (id: string) => Date.parse(mock.ctx.q.lastActivityAt(id) ?? "1970-01-01");
+    for (const id of active) assert.ok(lastAt(id) >= T0 - 7 * DAY_MS, id);
+    for (const id of inactive) assert.ok(lastAt(id) < T0 - 14 * DAY_MS, id);
+    // Кирилл has no progress event of these days, but he was at a lesson on Thursday.
+    assert.ok(active.includes("usr_ilya") && active.includes("usr_kirill"));
     assert.equal(active.length + inactive.length <= all.length, true);
     // hw=has — a homework whose deadline has not passed; hw=none — the rest.
     const has = await ids({ hw: "has" });
@@ -604,6 +600,6 @@ describe("accounts.deleteTeacher", () => {
 
     const teachers = teacherRows(await mock.api.accounts.listAccounts({ role: "teachers" }));
     assert.deepEqual(teachers.map((teacher) => [teacher.id, teacher.lessonCount]), [["usr_igor", store.lessons.by("teacherId", "usr_igor").length], ["usr_olga", 0]]);
-    assert.equal(store.lessons.by("teacherId", "usr_igor").length, 10 + coLed.length);
+    assert.equal(store.lessons.by("teacherId", "usr_igor").length, 15 + coLed.length);
   });
 });

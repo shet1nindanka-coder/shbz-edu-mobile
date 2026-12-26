@@ -339,7 +339,7 @@ describe("content: applyImport", () => {
     assert.equal((await mock.api.content.listTopics()).at(-1)!.id, topicId);
 
     // The new numbers are found by the number search like any other.
-    assert.deepEqual(await mock.api.shell.findNumber("7"), { number: "007", topicId, topicTitle: "Проценты и доли" });
+    assert.deepEqual((await mock.api.shell.suggestNumbers("007")).items, [{ number: "007", topicId, topicTitle: "Проценты и доли", level: null }]);
     assert.deepEqual(await stream.content(), [topicId]);
     // A topic made by an import is a `topic.create` row marked with its source (93-sync-developer C3 «bank»).
     assert.equal(mock.store.auditLogs.size, journalBefore + 1);

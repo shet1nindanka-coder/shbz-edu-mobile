@@ -10,7 +10,7 @@ import { Text } from './text';
 export type ListCardProps = {
   children?: ReactNode;
   /**
-   * Name of a list without a visible title («Ближайшие занятия»), for a screen reader. Never with `accessible`: the rows
+   * Name of a list without a visible title («Черновики ДЗ»), for a screen reader. Never with `accessible`: the rows
    * stay reachable. iOS does not read a container's label, so every row's own label is complete without it (98 R4).
    */
   accessibilityLabel?: string;

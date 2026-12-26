@@ -1,11 +1,9 @@
-import { useState } from 'react';
 import { View } from 'react-native';
 
 import type { LessonItemResult, TeacherStudentLesson } from '@/api/types';
-import { ActionSheet, MoreButton } from '@/components/action-sheet';
 import { HandoutNotice } from '@/components/lessons';
 import type { Handout } from '@/components/lessons';
-import { RetryWaitLine, useWaitText } from '@/components/retry-wait';
+import { RetryWaitLine } from '@/components/retry-wait';
 import { planErrorText } from '@/domain/plan-error';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
@@ -47,8 +45,9 @@ export type LessonDetailProps = {
  * What a lesson of the student holds (docs/spec/04-teacher-students.md S6 "lesson card", expanded): the
  * state of the AI selection, the set as one list with the "how did it go" marks (an extra number says so itself), and one row of
  * actions — «Открыть» (the lesson board), «Выдать ДЗ» (a homework from the results), «+» (a problem by hand) and,
- * at the right edge, «⋯» with what is rare: the PDF handout (owner 22.12.2026). «Как решил на занятии?» is a hint, once
- * over the list. A phone shows it inside the unfolded lesson card, a tablet in the panel next to the list.
+ * at the right edge, the PDF handout — a button of its own: a «⋯» with one action is not made (owner 24.12.2026, 99 O5).
+ * «Как решил на занятии?» is a hint, once over the list. A phone shows it inside the unfolded lesson card, a tablet in the
+ * panel next to the list.
  */
 export function LessonDetail({
   lesson,
@@ -78,8 +77,6 @@ export function LessonDetail({
   const marksShown = items.some((item) => showsItemResult(lesson, item));
   const pending = planState === 'pending';
   const editingPaused = busy !== undefined || itemsBlocked;
-  const [menuOpen, setMenuOpen] = useState(false);
-  const waitText = useWaitText();
 
   const retry = (
     <Button
@@ -171,24 +168,15 @@ export function LessonDetail({
           style={styles.action}
         />
         <IconButton icon="plus" accessibilityLabel={t.addNumber} disabled={editingPaused} onPress={onAdd} testID={`student-lesson-add-${lesson.id}`} />
-        <MoreButton name={lesson.title} onPress={() => setMenuOpen(true)} testID={`student-lesson-more-${lesson.id}`} />
+        {/* While the bucket cools down the line over the row says for how long. */}
+        <IconButton
+          icon="fileDown"
+          accessibilityLabel={`${t.downloadPdf}: ${lesson.title}`}
+          disabled={handout.wait.waiting}
+          onPress={onDownloadPdf}
+          testID={`student-lesson-pdf-${lesson.id}`}
+        />
       </View>
-      <ActionSheet
-        visible={menuOpen}
-        title={lesson.title}
-        actions={[
-          {
-            key: 'pdf',
-            label: t.downloadPdf,
-            icon: 'fileDown',
-            disabled: handout.wait.waiting,
-            reason: waitText.retryIn(handout.wait.seconds),
-            onPress: onDownloadPdf,
-          },
-        ]}
-        onClose={() => setMenuOpen(false)}
-        testID={`student-lesson-menu-${lesson.id}`}
-      />
     </View>
   );
 }
@@ -197,7 +185,7 @@ const useStyles = makeStyles((t) => ({
   body: { gap: t.space.md },
   pending: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm, minHeight: t.sizes.control.xs },
   pendingText: { flex: 1 },
-  // One row: the two worded actions share what the two 44 icon buttons leave, so «⋯» stands at the right edge. On a
+  // One row: the two worded actions share what the two 44 icon buttons leave, so the PDF stands at the right edge. On a
   // 390 pt phone that is ~105 pt each: they give up half of a button's side padding to keep «Выдать ДЗ» whole.
   actions: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   action: { flexGrow: 1, flexShrink: 1, minWidth: 0, paddingHorizontal: t.space.sm },

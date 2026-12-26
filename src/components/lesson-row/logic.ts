@@ -1,5 +1,5 @@
-// What a row of a lesson in a list of the staff shows (98 §3.5) — one rule for «занятия», «Ближайшие занятия» of the overview
-// and the lessons of a student's summary. No React, no RN imports — unit-tested in tests/lesson-row.test.ts.
+// What a row of a lesson in a list of the staff shows (98 §3.5) — one rule for «занятия», the card of the next lesson on the
+// overview and the lessons of a student's summary. No React, no RN imports — unit-tested in tests/lesson-row.test.ts.
 import type { LessonListItem } from '@/api/types';
 import { lessonRowName } from '@/domain/auto-title';
 import { keepTogether, keepWhen } from '@/domain/keep-together';

@@ -8,9 +8,9 @@ import { capitalized } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
 import { useScreenFocused } from '@/navigation';
 import { makeStyles } from '@/theme';
-import { Badge, BottomSheet, Button, Dialog, Notice, Text } from '@/ui';
+import { Badge, BottomSheet, Button, Dialog, Notice, Text, accessibilityLabelOf } from '@/ui';
 
-import { isGreenBadge, lessonActions, lessonBadge, lessonEnd, lessonMeta, type ScheduleMutation } from './schedule-model';
+import { cancelBlockedReason, isGreenBadge, lessonActions, lessonBadge, lessonEnd, lessonMeta, type ScheduleMutation } from './schedule-model';
 import type { ScheduleActionState } from './use-schedule-action';
 
 export type ScheduleLessonSheetProps = {
@@ -38,8 +38,9 @@ const BUSY = { signUp: 'signingUp', requestJoin: 'requestingJoin' } as const;
  * one closes it (the schedule is re-read either way). A past lesson of the student's own offers «PDF доски» for the week
  * the document is kept (95-sync-student §2.6).
  *
- * The sheet is what «⋯» is on the site: the rare actions — cancel, withdraw — stay here as the quiet button under the
- * main one, and there is no second menu (96 R21).
+ * The rare action — cancel, withdraw — is the quiet button under the main one: a student can do one thing with a lesson, and
+ * a menu of one row is not made (96 R21, 99 §6). «Отменить запись» stands at every own lesson that is not over; where it
+ * cannot be cancelled it is grey and one line under it says why (99 §7.3).
  *
  * «Отменить запись» frees a seat someone else may take, so it asks first (site `cancelConfirm*`, 93 §2.8):
  * the sheet slides away and the confirm dialog takes its place — one window at a time, as everywhere in the
@@ -69,8 +70,9 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
   const footer = (() => {
     if (!lesson) return null;
     const { mutation, goToLesson } = lessonActions(lesson);
+    const blocked = cancelBlockedReason(lesson);
     const { boardPdfUntil } = lesson;
-    if (!mutation && !goToLesson && !boardPdfUntil) return null;
+    if (!mutation && !blocked && !goToLesson && !boardPdfUntil) return null;
     const run = (kind: ScheduleMutation) => async () => {
       if (await action.run(lesson.id, kind)) onClose();
     };
@@ -100,6 +102,30 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
             onPress={run('withdrawRequest')}
             testID="schedule-sheet-withdraw"
           />
+        ) : blocked ? (
+          <View style={styles.blocked}>
+            <Button
+              label={t.cancel}
+              // The cause is said with the button, not after it.
+              accessibilityLabel={accessibilityLabelOf([t.cancel, t[blocked]], '. ')}
+              leftIcon="close"
+              variant="outline"
+              fullWidth
+              disabled
+              testID="schedule-sheet-cancel"
+            />
+            <Text
+              variant="caption"
+              color="textMuted"
+              align="center"
+              numberOfLines={1}
+              importantForAccessibility="no"
+              accessibilityElementsHidden
+              testID="schedule-sheet-cancel-reason"
+            >
+              {t[blocked]}
+            </Text>
+          </View>
         ) : null}
         {boardPdfUntil ? (
           <Button
@@ -206,4 +232,5 @@ const useStyles = makeStyles((t) => ({
   body: { gap: t.space.xs },
   badge: { flexDirection: 'row' },
   footer: { gap: t.space.xs },
+  blocked: { gap: t.space.xxs },
 }));

@@ -15,7 +15,7 @@ import type { MockAudit } from "./audit";
 import type { MockCore } from "./core";
 import type { MockQueries } from "./queries";
 
-export type ProgressReferences = Pick<ProgressEventContext, "lessonId" | "itemId" | "assignmentId" | "checkId" | "submissionId">;
+export type ProgressReferences = Pick<ProgressEventContext, "lessonId" | "itemId" | "assignmentId" | "checkId" | "submissionId" | "photosSeenAt">;
 
 export type ProgressWriteInput = ProgressIntent & {
   studentId: string;

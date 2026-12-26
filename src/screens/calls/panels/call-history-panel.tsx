@@ -2,8 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { ScrollViewInstance } from 'react-native';
 
 import type { ParentCallStudentOverview } from '@/api/types';
-import { useI18n } from '@/i18n';
-import { EmptyState, Panel } from '@/ui';
+import { Panel } from '@/ui';
 
 import { CallHistory } from '../sheets/call-history';
 import { CallPersonHeader } from './call-person-header';
@@ -22,7 +21,6 @@ export type CallHistoryPanelProps = {
  * calls: the list comes in portions, and the most urgent students are exactly those nobody has called lately.
  */
 export function CallHistoryPanel({ student, login, weight }: CallHistoryPanelProps) {
-  const { m } = useI18n();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const { studentId, studentName } = student;
   useEffect(() => {
@@ -31,11 +29,7 @@ export function CallHistoryPanel({ student, login, weight }: CallHistoryPanelPro
 
   return (
     <Panel weight={weight} header={<CallPersonHeader name={studentName} login={login} />} scrollRef={scrollRef} testID="call-history-panel">
-      {student.history.length > 0 ? (
-        <CallHistory key={studentId} student={student} />
-      ) : (
-        <EmptyState variant="plain" title={m.calls.history.empty} testID="call-history-empty" />
-      )}
+      <CallHistory key={studentId} student={student} />
     </Panel>
   );
 }

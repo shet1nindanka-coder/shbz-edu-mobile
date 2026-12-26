@@ -89,7 +89,6 @@ const baseSizes = {
   fieldLg: 52,
   select: { md: 44, sm: 44, xs: 36 },
   dateTrigger: 44,
-  search: 44,
   textareaMin: 88,
   noteMin: 52,
   /** round glass buttons of the header */

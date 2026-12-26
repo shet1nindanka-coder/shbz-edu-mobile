@@ -119,6 +119,15 @@ export function withMore(state: AccountListState, nextShow: number | null): Acco
   return { ...state, show: Math.min(STUDENT_LIST_MAX, Math.max(state.show, nextShow)) };
 }
 
+/**
+ * A star is about to be put (99 O11, §7.5; the site's `keepAll`). While he has no favorites the server's default is everyone, and
+ * the first one would turn it into «★ Избранные» with the other students gone from the screen: the list is told to stay on
+ * everyone. With favorites already there, or a scope he picked himself, nothing changes.
+ */
+export function withFirstStar(state: AccountListState, favorites: number): AccountListState {
+  return state.role === 'students' && state.scope === null && favorites === 0 ? { ...state, scope: 'all' } : state;
+}
+
 /** Every filter back to its default; the tab and the search stay. */
 export function withoutFilters(state: AccountListState): AccountListState {
   return { ...state, activity: null, hw: null, lessons: null, sort: 'name', show: STUDENT_LIST_STEP };

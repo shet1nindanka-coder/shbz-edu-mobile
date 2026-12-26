@@ -85,7 +85,7 @@ export type HomeworkActionsProps = {
   stats: ReviewSummary['stats'];
   /** The progress bar: it draws the figures of `stats`, so it stands right under them and never under the buttons. */
   bar: ReactNode;
-  /** DEVELOPER, or the teacher who issued it: «Изменить с ИИ» and the cancel are theirs. */
+  /** DEVELOPER, or the teacher who issued it: only they edit and cancel, for the others both stand disabled. */
   canCancel: boolean;
   /** `aiEnabled && homeworkPlanEnabled`. */
   aiEditAvailable: boolean;
@@ -105,9 +105,10 @@ type Sheet = 'more' | 'aiEdit';
  * ИИ» it is in the row of the boxes. Both are 44 high: buttons of one row have one height. It is always there (93 §2.8.2: a vanished button read as a breakage), a spinner
  * while a PDF is being built; what failed is said under the row, not in the menu.
  *
- * Editing and cancelling are the issuer's right: another teacher sees and checks the homework, has no «Изменить с ИИ»,
- * and finds the cancel item disabled with «Отменить может только выдавший». The menus are bottom sheets; a chosen row
- * runs after the sheet has left (two modals never overlap).
+ * Editing and cancelling are the issuer's right. Another teacher sees and checks the homework; both actions stay in their
+ * places, disabled (owner 24.12.2026: in one list a button of some cards only is irritating): the cancel row reads
+ * «Отменить может только выдавший», the button says its cause to a screen reader — who issued the homework is in the line under
+ * its title. The menus are bottom sheets; a chosen row runs after the sheet has left (two modals never overlap).
  */
 export function HomeworkActions({ assignmentId, label, stats, bar, canCancel, aiEditAvailable, aiEdit, pdf, onCancel, inline = false }: HomeworkActionsProps) {
   const styles = useStyles();
@@ -120,17 +121,17 @@ export function HomeworkActions({ assignmentId, label, stats, bar, canCancel, ai
   const blocked = { disabled: waiting, reason: waitText.retryIn(pdf.waitSeconds) };
 
   const boxes = <HomeworkStats stats={stats} testID={`review-stats-${assignmentId}`} />;
-  const edit =
-    aiEditAvailable && canCancel ? (
-      <Button
-        label={t.aiEdit.open}
-        leftIcon="sparkles"
-        variant="outline"
-        disabled={aiEdit.busy}
-        onPress={() => setSheet('aiEdit')}
-        testID={`review-ai-edit-${assignmentId}`}
-      />
-    ) : null;
+  const edit = aiEditAvailable ? (
+    <Button
+      label={t.aiEdit.open}
+      leftIcon="sparkles"
+      variant="outline"
+      disabled={!canCancel || aiEdit.busy}
+      accessibilityHint={canCancel ? undefined : t.aiEdit.onlyIssuer}
+      onPress={() => setSheet('aiEdit')}
+      testID={`review-ai-edit-${assignmentId}`}
+    />
+  ) : null;
   const more = <MoreButton label={t.moreActions} busy={pdf.pending !== null} onPress={() => setSheet('more')} testID={`review-more-actions-${assignmentId}`} />;
 
   return (
@@ -182,8 +183,8 @@ export function HomeworkActions({ assignmentId, label, stats, bar, canCancel, ai
         actions={[
           { key: 'tasks', label: t.pdfTasks, icon: 'fileDown', ...blocked, onPress: () => pdf.open('tasks') },
           { key: 'answers', label: t.pdfAnswers, icon: 'fileDown', ...blocked, onPress: () => pdf.open('answers') },
-          // Only the issuer may cancel: for anyone else the item stays, disabled, and says why.
-          { key: 'cancel', label: t.cancelLabel, icon: 'trash', tone: 'danger', disabled: !canCancel, reason: t.cancelOnlyIssuer, onPress: onCancel },
+          // Only the issuer may cancel: for anyone else the row stays, disabled, and reads why.
+          { key: 'cancel', label: t.cancelLabel, icon: 'trash', tone: 'danger', disabled: !canCancel, disabledLabel: t.cancelOnlyIssuer, onPress: onCancel },
         ]}
         onClose={close}
         testID={`review-more-sheet-${assignmentId}`}

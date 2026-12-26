@@ -123,6 +123,8 @@ export const studentsRu = {
       noLessons: "Занятий пока не было.",
       lessonResult: "{counts} из {total}",
       lessonUnmarked: "итоги ещё не отмечены · номеров: {total}",
+      // Занятие без номеров: разбирали на доске.
+      lessonNoNumbers: "без номеров",
       lessonPartlyMarked: "без отметки {n}",
       untitledLesson: "Занятие",
       homeworks: "Последние ДЗ",
@@ -185,8 +187,8 @@ export const studentsRu = {
       noHomework: "ДЗ не выдавались",
       activity: "Активность",
       activeDays: "дней с активностью: {n} из последних 30",
-      lastActivity: "последняя отметка — {when}",
-      noActivity: "отметок пока нет"
+      lastActivity: "последний раз — {when}",
+      noActivity: "пока не было"
     },
     notes: {
       title: "Заметка и скорость",
@@ -200,7 +202,6 @@ export const studentsRu = {
     report7d: "За 7 дней",
     report30d: "За 30 дней",
     reportYear: "За учебный год",
-    moreActions: "Ещё действия",
     deleteStudent: "Удалить ученика",
     tabsAria: "Разделы ученика",
     tabAbout: "Об ученике",
@@ -229,6 +230,8 @@ export const studentsRu = {
     // Правка уже выданного ДЗ ИИ по просьбе учителя (components/homework-ai-edit.tsx).
     aiEdit: {
       open: "Изменить с ИИ",
+      // Подсказка у серой кнопки на чужом ДЗ: набор меняет тот же, кто может его отменить.
+      onlyIssuer: "Изменить может только выдавший",
       instructionLabel: "Что изменить в ДЗ",
       instructionPlaceholder: "Например: убери 283005, добавь два номера по процентам",
       instructionRequired: "Напишите, что изменить в ДЗ.",
@@ -709,6 +712,7 @@ export const studentsEn: typeof studentsRu = {
       noLessons: "No lessons yet.",
       lessonResult: "{counts} of {total}",
       lessonUnmarked: "results not marked yet · problems: {total}",
+      lessonNoNumbers: "no problems given",
       lessonPartlyMarked: "not marked yet {n}",
       untitledLesson: "Lesson",
       homeworks: "Recent homework",
@@ -764,8 +768,8 @@ export const studentsEn: typeof studentsRu = {
       noHomework: "no homework assigned",
       activity: "Activity",
       activeDays: "worked on {n} of the last 30 days",
-      lastActivity: "last mark — {when}",
-      noActivity: "no marks yet"
+      lastActivity: "last time — {when}",
+      noActivity: "none yet"
     },
     notes: {
       title: "Note and speed",
@@ -779,7 +783,6 @@ export const studentsEn: typeof studentsRu = {
     report7d: "Last 7 days",
     report30d: "Last 30 days",
     reportYear: "School year",
-    moreActions: "More actions",
     deleteStudent: "Delete student",
     tabsAria: "Student sections",
     tabAbout: "About",
@@ -805,6 +808,7 @@ export const studentsEn: typeof studentsRu = {
     runForms: ["{n} run", "{n} runs"],
     aiEdit: {
       open: "Edit with AI",
+      onlyIssuer: "Only the teacher who assigned it can edit",
       instructionLabel: "What to change in the homework",
       instructionPlaceholder: "For example: remove 283005, add two problems on percentages",
       instructionRequired: "Write what to change in the homework.",

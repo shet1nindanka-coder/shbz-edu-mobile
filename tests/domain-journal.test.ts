@@ -156,7 +156,7 @@ test("journal filters: same parsing for the page and the export", () => {
     category: "AI",
     actorId: null,
     actionQuery: "lesson_plan",
-    onlyFailed: true,
+    outcome: "failed",
     days: 30
   });
   assert.equal(parseJournalFilters({}).days, 7);
@@ -179,6 +179,30 @@ test("journal filters: same parsing for the page and the export", () => {
     journalQueryString(filters, { format: "csv" }),
     "category=AI&action=lesson_plan&outcome=failed&days=30&format=csv"
   );
+});
+
+// [MOBILE] The site compares the Prisma condition; here the same rule is a predicate over a row.
+test("«Только сбои сайта»: чужие пароли, отказы подбора и запрет камеры сбоями не считаются", () => {
+  const now = Date.UTC(2026, 11, 23);
+  const filters = parseJournalFilters({ outcome: "broken", days: "1" });
+  const failed = auditRow({ outcome: "failed", category: "DATA", action: "server.error", createdAt: new Date(now - 60_000) });
+  const broken = (overrides: Partial<typeof failed>) => journalWhere(filters, now)({ ...failed, ...overrides });
+
+  assert.equal(broken({}), true);
+  assert.equal(broken({ outcome: "ok" }), false);
+  assert.equal(broken({ category: "AUTH", action: "auth.login" }), false);
+  assert.equal(broken({ createdAt: new Date(now - 2 * 86_400_000) }), false);
+  // Эти действия не выходят и у исправного сайта — поломку отличает только причина.
+  for (const action of ["ai.refused", "ai.plan_failed", "homework.ai_edit", "lesson.call_failed"]) {
+    assert.equal(broken({ category: "AI", action }), false, action);
+    for (const reason of ["noCandidates", "queueFull", "camera_denied", "failed", 5]) assert.equal(broken({ action, meta: { reason } }), false, `${action} ${reason}`);
+    // «Модель не вернула план» — сбой, хотя записан тем же действием, что «подбору нечего предложить».
+    for (const reason of ["unavailable", "emptyPlan", "network", "server", "lost", "other"]) assert.equal(broken({ action, meta: { reason } }), true, `${action} ${reason}`);
+  }
+  assert.equal(journalQueryString(filters), "outcome=broken&days=1");
+  // Вместе с категорией из старой ссылки: условия складываются, а не затирают друг друга.
+  assert.equal(journalWhere(parseJournalFilters({ outcome: "broken", category: "AI" }), now)(failed), false);
+  assert.equal(parseJournalFilters({ outcome: "ok" }).outcome, null);
 });
 
 test("journal search: только люди — имя в записи или аккаунт с таким именем", () => {

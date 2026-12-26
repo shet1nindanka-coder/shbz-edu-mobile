@@ -56,7 +56,6 @@ import {
   PasswordField,
   ProgressBar,
   Screen,
-  SearchField,
   SectionCard,
   Segmented,
   Select,
@@ -118,8 +117,6 @@ function Gallery({ mode, onModeChange }: { mode: ThemeMode; onModeChange: (mode:
   const [area, setArea] = useState('');
   const [note, setNote] = useState('');
   const [noteFilled, setNoteFilled] = useState('Перепроверить знак во второй строке.');
-  const [search, setSearch] = useState('');
-  const [searchFilled, setSearchFilled] = useState('051003');
   const [checkA, setCheckA] = useState(false);
   const [checkB, setCheckB] = useState(true);
   const [rows, setRows] = useState<Record<string, boolean>>({ ilya: true, maria: false });
@@ -319,15 +316,6 @@ function Gallery({ mode, onModeChange }: { mode: ThemeMode; onModeChange: (mode:
                   Сохранено
                 </Text>
               }
-            />
-            <SearchField value={search} onChangeText={setSearch} placeholder="Найти номер" submitLabel="Search" />
-            <SearchField
-              value={searchFilled}
-              onChangeText={setSearchFilled}
-              placeholder="Найти номер"
-              submitLabel="Search"
-              error="Номер не найден."
-              keyboardType="number-pad"
             />
           </Block>
         </Enter>
@@ -736,7 +724,6 @@ function Gallery({ mode, onModeChange }: { mode: ThemeMode; onModeChange: (mode:
             gap={0}
             kicker="Ученик"
             title="Домашние задания"
-            aside={<SearchField value="" onChangeText={() => {}} placeholder="Найти номер" submitLabel="Search" />}
           />
           <Divider />
           <PageHeader

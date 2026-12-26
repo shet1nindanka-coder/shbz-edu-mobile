@@ -7,7 +7,6 @@ const ru = {
   home: {
     openBoard: "Открыть доску",
     openBoardOf: "Открыть доску: {title}, {when}",
-    upcoming: "Ближайшие занятия",
   },
   // Students list (`teacher.students`): wording the site does not have, and touch wording for its "click" hints.
   students: {
@@ -101,7 +100,6 @@ const en: typeof ru = {
   home: {
     openBoard: "Open the board",
     openBoardOf: "Open the board: {title}, {when}",
-    upcoming: "Upcoming lessons",
   },
   students: {
     openCardOf: "Open the card: {name}",

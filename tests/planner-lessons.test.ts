@@ -41,7 +41,8 @@ function lesson(patch: Partial<LessonListItem> & { id: string }): LessonListItem
     readyCount: 1,
     failedCount: 0,
     pendingCount: 0,
-    canDelete: true,
+    manage: { canDelete: true, leave: null, primaryName: "Анна Петрова", hasNumbers: true },
+    boardPdfUntil: null,
     ...patch,
   };
 }

@@ -28,6 +28,7 @@
 //   whiteboard, whiteboard-select                                        lesson whiteboard (ops, tools)
 // Not re-exported here, import them by path (96 R41): lesson-call, lesson-call-view, lesson-call-link, lesson-call-demo,
 //   lesson-list, lesson-starts-at, lesson-pending-marks, lesson-pdf-name, schedule-address, plan-items-limit,
+//   number-suggest, teacher-home (`schedule-view` has another `pickNextLesson`), teacher-marks (99 §4),
 //   ai-personal-limits, reference-answer-leak, topic-conditions, dashboard-refresh, retry-until-done, session-lifetime,
 //   site-host, stats-period.
 export * from "./account-validation";

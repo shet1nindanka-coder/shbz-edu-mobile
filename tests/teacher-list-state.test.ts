@@ -16,6 +16,7 @@ import {
   studentListEmpty,
   studentTriggerLabel,
   toStudentListQuery,
+  withFirstStar,
   withMoreStudents,
   withoutStudentChip,
   withoutStudentFilters,
@@ -54,6 +55,24 @@ describe("student list: state ⇄ request", () => {
   it("«Показать ещё» never goes above the cap, and a null next portion changes nothing", () => {
     assert.equal(withMoreStudents(INITIAL_STUDENT_LIST, STUDENT_LIST_MAX + 100).show, STUDENT_LIST_MAX);
     assert.equal(withMoreStudents(INITIAL_STUDENT_LIST, null), INITIAL_STUDENT_LIST);
+  });
+
+  it("the first star names the tab «все», so the others stay (99 §7.5)", () => {
+    // Nobody is a favorite yet: the list shows everyone by itself.
+    assert.equal(withFirstStar(INITIAL_STUDENT_LIST, 0).scope, "all");
+    const searched = { ...INITIAL_STUDENT_LIST, q: "ил", hw: "has" as const, show: STUDENT_LIST_STEP * 2 };
+    assert.deepEqual(withFirstStar(searched, 0), { ...searched, scope: "all" }, "nothing else changes");
+    // There are some, the tab is named already, or the answer has not come: the star changes no tab.
+    assert.equal(withFirstStar(INITIAL_STUDENT_LIST, 3), INITIAL_STUDENT_LIST);
+    assert.equal(withFirstStar(INITIAL_STUDENT_LIST, undefined), INITIAL_STUDENT_LIST);
+    const favorites = { ...INITIAL_STUDENT_LIST, scope: "favorites" as const };
+    assert.equal(withFirstStar(favorites, 0), favorites);
+  });
+
+  it("a search keeps the chosen tab: cleared, the list is where it was", () => {
+    const all = withStudentChoice(INITIAL_STUDENT_LIST, "scope", "all");
+    assert.equal(withStudentQuery(withStudentQuery(all, "ил"), "").scope, "all");
+    assert.equal(withStudentQuery(withStudentQuery(INITIAL_STUDENT_LIST, "ил"), "").scope, null);
   });
 
   it("resetting the filters keeps the tab and the search; a chip resets its one filter", () => {

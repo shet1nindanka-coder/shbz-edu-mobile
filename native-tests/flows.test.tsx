@@ -309,11 +309,15 @@ describe('developer forms', () => {
       await wait(app, 2_000, 'number: the value was deleted');
       expect(hasTestId(app, `latex-${part}-success`)).toBe(true);
     }
-    // Nothing is saved any more: the «⋯» has no deletion left, only the way to the editor of the topic.
+    // Nothing is saved any more: the «⋯» has the same three rows, and the two deletions say why they are grey (99 §6.4).
     await tap(app, '#number-actions');
     await wait(app, 500, 'number: the actions slid up again');
     expect(hasTestId(app, 'number-actions-sheet-edit-topic')).toBe(true);
-    for (const part of ['answer', 'condition']) expect(hasTestId(app, `number-actions-sheet-${part}`)).toBe(false);
+    for (const [part, spoken] of [['condition', 'Удалить условие. Условия пока нет'], ['answer', 'Удалить ответ. Ответа пока нет']] as const) {
+      const row = byTestId(app, `number-actions-sheet-${part}`);
+      expect(row?.props.accessibilityState).toMatchObject({ disabled: true });
+      expect(row?.props.accessibilityLabel).toBe(spoken);
+    }
   });
 
   // Students are shared (site 27.11.2026): a student account has no owner teacher. The form is the site's

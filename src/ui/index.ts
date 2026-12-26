@@ -69,7 +69,6 @@ export { PageHeader, type PageHeaderMetric, type PageHeaderProps } from './page-
 export { PasswordField, type PasswordFieldProps } from './password-field';
 export { ProgressBar, type ProgressBarProps } from './progress-bar';
 export { Screen, type ScreenProps } from './screen';
-export { SearchField, type SearchFieldProps } from './search-field';
 export { SectionCaption, type SectionCaptionProps } from './section-caption';
 export { SectionCard, type SectionCardProps } from './section-card';
 export { Segmented, type SegmentedOption, type SegmentedProps } from './segmented';

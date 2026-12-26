@@ -5,7 +5,7 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import type { ReactElement, ReactNode } from 'react';
 
-import { byTestId, pressTestId, typeTestId, visit } from './support/drive';
+import { byTestId, pressTestId, visit } from './support/drive';
 import { device } from './support/fakes';
 import type { AppHandle } from './support/launch';
 import { all, flattenStyle, textOf, type HostNode } from './support/tree';
@@ -330,13 +330,19 @@ describe('file viewer: a description that failed without an answer (#200)', () =
 });
 
 describe('an abandoned number search (#214, #224)', () => {
+  /** «Найти» right after the last digit: the numbers have not been asked for yet (`typeTestId` would wait for them). */
+  const findAtOnce = async (app: AppHandle, number: string) => {
+    await app.rntl.act(async () => {
+      app.rntl.fireEvent.changeText(byTestId(app, 'number-search-input') as never, number);
+    });
+    await app.rntl.act(async () => {
+      app.rntl.fireEvent(byTestId(app, 'number-search-input') as never, 'submitEditing', { nativeEvent: { text: number } });
+    });
+  };
+
   it('closing the search while it runs leaves the user where they went', async () => {
     const app = await visit({ as: 'ilya@example.com', url: '/number-search' });
-    await typeTestId(app, 'number-search-input', '010203');
-    const input = byTestId(app, 'number-search-input');
-    await app.rntl.act(async () => {
-      app.rntl.fireEvent(input as never, 'submitEditing', { nativeEvent: { text: '010203' } });
-    });
+    await findAtOnce(app, '010203');
     // Closed before the answer arrives.
     expect(await pressTestId(app, 'number-search-close')).toBe(true);
     await app.settle();
@@ -345,11 +351,7 @@ describe('an abandoned number search (#214, #224)', () => {
 
   it('closing the search and opening Settings: the late answer neither navigates nor closes Settings', async () => {
     const app = await visit({ as: 'ilya@example.com', url: '/number-search' });
-    await typeTestId(app, 'number-search-input', '010203');
-    const input = byTestId(app, 'number-search-input');
-    await app.rntl.act(async () => {
-      app.rntl.fireEvent(input as never, 'submitEditing', { nativeEvent: { text: '010203' } });
-    });
+    await findAtOnce(app, '010203');
     // Closed and Settings opened before the answer arrives (no time passes in between).
     await app.rntl.act(async () => {
       app.rntl.fireEvent.press(byTestId(app, 'number-search-close') as never);

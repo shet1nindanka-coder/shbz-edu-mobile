@@ -28,6 +28,7 @@ import {
   initialAccountList,
   toAccountListQuery,
   withChoice,
+  withFirstStar,
   withMore,
   withoutChip,
   withoutFilters,
@@ -72,7 +73,8 @@ type Row = { kind: 'teacher'; teacher: AccountTeacherRow } | { kind: 'student'; 
  * the scope (the favorites while he has any; a search covers everyone), searches, filters, sorts and cuts
  * portions of 30 («Показать ещё», up to 300). The header title switches «Аккаунты · Звонки». A student row
  * opens the student's card (its «⋯» holds the login, a password reset and deletion for the developer); its
- * star toggles the favorite. A teacher row opens a sheet with the password reset and deletion — his lessons
+ * star toggles the favorite, and the first one leaves everyone on the screen (99 O11: the favorites come first the next time
+ * the section is opened). A teacher row opens a sheet with the password reset and deletion — his lessons
  * stay without a leader. «Новый аккаунт» is behind the header button on a phone and the panel next to the
  * list on a tablet. `?activity=inactive` (the statistics' link) opens the students with that filter.
  */
@@ -175,7 +177,17 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
       void queryClient.invalidateQueries({ queryKey: qk('accounts') }).finally(() => dropStar(input.id));
     },
   });
-  const toggleFavorite = (student: AccountStudentRow) => favorite.mutate({ id: student.id, favorite: !student.favorite });
+  const toggleFavorite = (student: AccountStudentRow) => {
+    // At the press, before the answer: a search or a filter pressed right after it keeps everyone too.
+    if (page && !student.favorite) {
+      const { favorites } = page.counts;
+      const kept = withFirstStar(state, favorites);
+      // «Everyone» named and «everyone» by default are the same rows: with them in hand the list does not dim under the finger.
+      if (kept !== state && !switching) queryClient.setQueryData(qk('accounts', 'listAccounts', toAccountListQuery(kept)), page);
+      setState((current) => withFirstStar(current, favorites));
+    }
+    favorite.mutate({ id: student.id, favorite: !student.favorite });
+  };
   const openStudent = (student: AccountStudentRow) => navigation.open({ screen: 'teacher.student.about', studentId: student.id });
 
   // The heading must not flip while the credentials sheet plays its exit animation.

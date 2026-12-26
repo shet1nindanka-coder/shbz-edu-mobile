@@ -170,7 +170,7 @@ describe('file viewer deep links', () => {
 describe('number search', () => {
   it.each(['serviceUnavailable', 'unauthorized'] as const)('shows the server text for %s, not "number not found"', async (error) => {
     const app = await visit({ as: 'teacher@example.com', url: '/number-search' });
-    app.mock.controls.set('forceNextError', { method: 'shell.findNumber', error, times: 1 });
+    app.mock.controls.set('forceNextError', { method: 'shell.suggestNumbers', error, times: 1 });
     const input = app.screen.getByTestId('number-search-input');
     await app.rntl.fireEvent.changeText(input, '112');
     await app.rntl.fireEvent(input, 'submitEditing', { nativeEvent: { text: '112' } });

@@ -7,8 +7,6 @@ export const scheduleRu = {
   },
   // Секции под календарём.
   sections: {
-    // Карточка «Составить занятие» ведёт на общую страницу «Новое занятие» (решение владельца 17.12.2026).
-    createHint: "Одному ученику или открытое — с записью из расписания.",
     upcoming: "Ближайшие занятия",
     // Части списка внутри одной плашки: свои занятия и остальные (`scheduleListParts`). «Открытые» — когда
     // записаться или вести уже нельзя ни одно.
@@ -18,7 +16,8 @@ export const scheduleRu = {
     canLead: "Можно вести"
   },
   empty: {
-    staff: "В расписании пока нет занятий. Создайте первое — ученики увидят его у себя в расписании и смогут записаться.",
+    // Создаётся занятие в «Занятиях»: карточки «Составить занятие» в расписании нет (24.12.2026).
+    staff: "В расписании пока нет занятий. Занятие создаётся в разделе «Занятия» — открытое ученики увидят у себя в расписании и смогут записаться.",
     // Занятия уже были: «пока нет» под календарём, полным прошедших, звучало неверно.
     staffNoneAhead: "Впереди занятий нет.",
     // «Впереди»: у ученика могли быть занятия, которые уже прошли (QA 10.12.2026).
@@ -57,6 +56,14 @@ export const scheduleRu = {
     requestingJoin: "Отправляем…",
     withdrawRequest: "Отозвать просьбу",
     cancel: "Отменить запись",
+    // Серые пункты «⋯»: меню стоит у каждого своего занятия, а чего сейчас нельзя — названо причиной.
+    // Коротко, до ~35 знаков: пункт меню — одна строка, на телефоне длинная причина обрезалась бы.
+    // boardPdfNone — без «не сохранился»: в первый час после занятия PDF ещё только собирается.
+    cancelStarted: "Запись не отменить: занятие идёт",
+    cancelAssigned: "Отменить может только учитель",
+    releaseStarted: "Отказаться можно до начала",
+    boardPdfLater: "PDF доски появится после занятия",
+    boardPdfNone: "PDF доски нет",
     cancelConfirmTitle: "Отменить запись?",
     cancelConfirmText: "Место на занятии «{title}» освободится, и его может занять другой ученик.",
     cancelConfirmKeep: "Не отменять",
@@ -201,7 +208,6 @@ export const scheduleEn: typeof scheduleRu = {
     title: "Schedule"
   },
   sections: {
-    createHint: "For one student or an open lesson with sign-up from the schedule.",
     upcoming: "Upcoming lessons",
     open: "Open lessons",
     mine: "My lessons",
@@ -209,7 +215,7 @@ export const scheduleEn: typeof scheduleRu = {
     canLead: "You can teach"
   },
   empty: {
-    staff: "There are no lessons in the schedule yet. Create the first one — students will see it in their schedule and can sign up.",
+    staff: "There are no lessons in the schedule yet. Lessons are created in the Lessons section — students will see an open one in their schedule and can sign up.",
     staffNoneAhead: "No lessons ahead.",
     student: "No lessons ahead. Open lessons you can sign up for yourself will appear here."
   },
@@ -238,6 +244,11 @@ export const scheduleEn: typeof scheduleRu = {
     requestingJoin: "Sending…",
     withdrawRequest: "Withdraw request",
     cancel: "Cancel my place",
+    cancelStarted: "Lesson in progress — can't cancel",
+    cancelAssigned: "Only your teacher can cancel",
+    releaseStarted: "Step down only before the start",
+    boardPdfLater: "Whiteboard PDF comes after the lesson",
+    boardPdfNone: "No whiteboard PDF",
     cancelConfirmTitle: "Cancel your place?",
     cancelConfirmText: "Your place in “{title}” will be freed up, and another student may take it.",
     cancelConfirmKeep: "Keep my place",

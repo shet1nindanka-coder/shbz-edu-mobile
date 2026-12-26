@@ -266,7 +266,8 @@ export function addHomeworks(b: FixtureBuilder): void {
   b.homework({ id: "hw_kirill_overdue2", studentId: USER.kirill, topicId: TOPIC.derivative, title: null, numbers: ["301", "302"], deadlineAt: b.at(-3, 20), createdAt: b.at(-10, 12) });
 
   // Мария: everything completed. Two homeworks share one deadline day; the third is completed before a future deadline.
-  b.homework({ id: "hw_maria_legacy", studentId: USER.maria, topicId: TOPIC.linear, title: null, numbers: ["120", "121"], deadlineAt: null, createdAt: b.at(-16, 12) });
+  // The legacy one was checked by hand: two photos no check ever took, and Анна's marks after them (progress.ts, 99 F2).
+  b.homework({ id: "hw_maria_legacy", studentId: USER.maria, topicId: TOPIC.linear, title: null, numbers: ["120", "121"], deadlineAt: null, createdAt: b.at(-16, 12), photos: 2 });
   b.homework({
     id: "hw_maria_done1",
     studentId: USER.maria,

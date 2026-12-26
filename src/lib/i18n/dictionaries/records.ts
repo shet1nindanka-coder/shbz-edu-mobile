@@ -355,7 +355,9 @@ export const notificationsRu = {
     correct: "верно — {n}",
     incorrect: "неверно — {n}",
     uncertain: "вам на проверку — {n}",
-    nothingFound: "автопроверка не нашла на фото номеров из этого ДЗ"
+    nothingFound: "автопроверка не нашла на фото номеров из этого ДЗ",
+    // Номера отметил учитель, без автопроверки.
+    reviewed: "проверено учителем"
   },
   // Занятие удалено до начала: открытое, на которое ученик был записан, или назначенное ему учителем.
   lessonCancelled: {
@@ -450,7 +452,8 @@ export const notificationsEn: typeof notificationsRu = {
     correct: "correct — {n}",
     incorrect: "incorrect — {n}",
     uncertain: "for you to review — {n}",
-    nothingFound: "the AI check did not find this homework’s problems in the photos"
+    nothingFound: "the AI check did not find this homework’s problems in the photos",
+    reviewed: "reviewed by the teacher"
   },
   lessonCancelled: {
     title: "The lesson “{title}” was cancelled",

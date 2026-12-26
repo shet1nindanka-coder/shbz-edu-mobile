@@ -7,6 +7,7 @@
  * прикреплённые нельзя — учитель видел «ученик не прикрепил фото», хотя фото были проверены.
  * Чистая функция, тесты — tests/homework-photos.test.ts.
  */
+import { arePhotosReviewed, type TeacherReview } from "./teacher-marks";
 
 export type HomeworkPhotoRef = { fileId: string; originalName: string };
 
@@ -26,8 +27,12 @@ export type HomeworkPhotoBatch = {
 };
 
 export type HomeworkPhotoGallery = {
-  /** Прикреплены к ДЗ сейчас: ещё не проверены или проверка идёт. */
+  /** Прикреплены к ДЗ сейчас: автопроверка их ещё не разобрала. */
   pending: HomeworkPhotoRef[];
+  /** Когда прикрепили самое свежее из них (ISO): уходит с отметкой учителя — дальше этого фото он решения не видел. */
+  newestAt: string | null;
+  /** ISO-время последней отметки учителя, если все прикреплённые фото были перед ним: он проверил их сам. */
+  reviewedAt: string | null;
   /** Уже отправленные на проверку партии, свежие первыми. */
   checked: HomeworkPhotoBatch[];
   total: number;
@@ -37,10 +42,14 @@ export type HomeworkPhotoGallery = {
  * Собирает фото ДЗ без повторов. Одно фото может числиться и прикреплённым, и в проверке (она
  * идёт или не удалась — фото остаются при ДЗ), и в нескольких проверках подряд: оно показывается
  * один раз — среди прикреплённых, а иначе в самой свежей своей проверке.
+ *
+ * review — что учитель уже посмотрел (lib/teacher-marks.ts). Без него фото «ждали проверки» и после его отметок, и
+ * закончить проверку было нечем (тестировщики, 23.12.2026).
  */
 export function buildHomeworkPhotoGallery(
-  attached: readonly HomeworkPhotoRef[],
-  checkPhotos: readonly HomeworkCheckPhotoRow[]
+  attached: readonly (HomeworkPhotoRef & { attachedAt: Date })[],
+  checkPhotos: readonly HomeworkCheckPhotoRow[],
+  review: TeacherReview | null = null
 ): HomeworkPhotoGallery {
   const seen = new Set<string>();
   const pending: HomeworkPhotoRef[] = [];
@@ -77,8 +86,15 @@ export function buildHomeworkPhotoGallery(
   }
 
   const checked = [...batches.values()];
+  const attachedAt = attached.map((photo) => photo.attachedAt);
 
-  return { pending, checked, total: pending.length + checked.reduce((sum, batch) => sum + batch.photos.length, 0) };
+  return {
+    pending,
+    newestAt: attachedAt.length > 0 ? new Date(Math.max(...attachedAt.map((at) => at.getTime()))).toISOString() : null,
+    reviewedAt: arePhotosReviewed(attachedAt, review) ? review.markedAt.toISOString() : null,
+    checked,
+    total: pending.length + checked.reduce((sum, batch) => sum + batch.photos.length, 0)
+  };
 }
 
 /**

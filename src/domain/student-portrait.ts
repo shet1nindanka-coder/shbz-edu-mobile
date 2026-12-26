@@ -166,7 +166,7 @@ export function buildPortraitFacts(input: {
         daysSinceActivity: topic.daysSinceActivity,
         workingLevel: topic.workingLevel ?? undefined
       })),
-      lessons: orNothing(lessonHistoryForModel(overview.current.lessons)),
+      lessons: orNothing(lessonHistoryForModel(overview.current.lessonsWithNumbers)),
       homeworks: orNothing(overview.current.homeworks)
     },
     level: {

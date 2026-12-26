@@ -3,7 +3,7 @@
 // events): the list state ⇄ query, the groups and chips of the «что показано» sheet (period, sections — several at
 // once —, outcome; the person, the legacy category and action as chips) and the texts of a row, of the feed's end and
 // of an entry's detail. No React, no RN — covered by tests/developer-panel-journal.test.ts.
-import type { AuditCategory, JournalEntry, JournalExportFormat, JournalQuery, Locale, UserRole } from '@/api/types';
+import type { AuditCategory, JournalEntry, JournalExportFormat, JournalOutcome, JournalQuery, Locale, UserRole } from '@/api/types';
 import { journalSubline } from '@/domain/audit-target';
 import { resolveAuditText } from '@/domain/audit-text';
 import {
@@ -40,13 +40,14 @@ export type JournalState = {
   actor: string | null;
   /** Legacy substring filter kept for links. */
   action: string | null;
-  onlyFailed: boolean;
+  /** `failed` — everything that did not work out, `broken` — «Только сбои сайта»; null = any (99 §7.9). */
+  outcome: JournalOutcome | null;
   days: number;
   show: number;
 };
 
 /** The route params a journal opens with (`developer.journal`): a notification or a link of the statistics. */
-export type JournalRouteParams = { outcome?: 'failed'; days?: number; section?: string; actor?: string };
+export type JournalRouteParams = { outcome?: JournalOutcome; days?: number; section?: string; actor?: string };
 
 /**
  * The state a screen opens with: the route's `outcome` / `days` (a `dev_errors` notification), `section`
@@ -61,7 +62,7 @@ export function initialJournalState(params: JournalRouteParams = {}): JournalSta
     category: null,
     actor: actor ? actor : null,
     action: null,
-    onlyFailed: params.outcome === 'failed',
+    outcome: params.outcome ?? null,
     days: params.days ?? JOURNAL_DEFAULT_DAYS,
     show: JOURNAL_STEP,
   };
@@ -76,7 +77,7 @@ export function toJournalQuery(state: JournalState): JournalQuery {
   if (state.category) query.category = state.category;
   if (state.actor) query.actor = state.actor;
   if (state.action) query.action = state.action;
-  if (state.onlyFailed) query.outcome = 'failed';
+  if (state.outcome) query.outcome = state.outcome;
   if (state.days !== JOURNAL_DEFAULT_DAYS) query.days = state.days;
   if (state.show !== JOURNAL_STEP) query.show = state.show;
   return query;
@@ -109,7 +110,7 @@ export function withJournalChoice(state: JournalState, key: string, value: strin
     case 'category':
       return { ...state, category: (JOURNAL_CATEGORIES as readonly string[]).includes(value) ? (value as AuditCategory) : null, show: JOURNAL_STEP };
     case 'outcome':
-      return { ...state, onlyFailed: value === 'failed', show: JOURNAL_STEP };
+      return { ...state, outcome: value === 'failed' || value === 'broken' ? value : null, show: JOURNAL_STEP };
     default:
       return state;
   }
@@ -156,7 +157,7 @@ export function withJournalMore(state: JournalState, nextShow: number | null): J
 
 /** The search or a filter narrows the feed (the site's `hasNarrowing`): the empty text and the reset depend on it. */
 export function journalNarrowed(state: JournalState): boolean {
-  return Boolean(state.q.trim() || state.sections.length > 0 || state.category || state.actor || state.action || state.onlyFailed);
+  return Boolean(state.q.trim() || state.sections.length > 0 || state.category || state.actor || state.action || state.outcome);
 }
 
 /** The label of the filter button: the period in force («За неделю»); a hand-made period is counted in days. */
@@ -188,10 +189,11 @@ export function journalGroups(state: JournalState, t: JournalDict): ToolbarGroup
     {
       key: 'outcome',
       legend: t.filters.outcome,
-      value: state.onlyFailed ? 'failed' : '',
+      value: state.outcome ?? '',
       options: [
         { value: '', label: t.filters.anyOutcome },
         { value: 'failed', label: t.filters.onlyFailed },
+        { value: 'broken', label: t.filters.onlyBroken },
       ],
     },
   ];

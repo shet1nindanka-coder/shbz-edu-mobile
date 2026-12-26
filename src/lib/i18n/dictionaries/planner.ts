@@ -51,17 +51,18 @@ export const plannerRu = {
     REVIEW: "Повторение",
     NEW: "Новое"
   },
+  // Кнопку «Повторить» тексты не называют: рядом с ними она есть не везде.
   planErrors: {
     unavailable: "ИИ-подбор недоступен: модель не настроена. Занятие можно собрать вручную.",
     studentMissing: "Ученик не найден или удалён.",
     noCandidates: "Нет доступных номеров: всё уже решено, выдано на занятиях или в активных ДЗ. Добавьте номера вручную.",
     homeworkNoCandidates:
       "В этой теме нет доступных номеров: всё уже решено, выдано или разобрано. Добавьте номера вручную.",
-    homeworkParams: "Срок уже прошёл — поменяйте его и нажмите «Повторить».",
-    emptyPlan: "Модель не вернула план. Нажмите «Повторить» или добавьте номера вручную.",
-    failed: "Подбор не удался: модель не ответила. Нажмите «Повторить» или добавьте номера вручную.",
-    budgetExhausted: "Дневной лимит ИИ-подбора исчерпан. Соберите набор вручную или нажмите «Повторить» завтра.",
-    queueFull: "Очередь ИИ-подбора переполнена. Нажмите «Повторить» через несколько минут.",
+    homeworkParams: "Срок уже прошёл — поменяйте его и запустите подбор ещё раз.",
+    emptyPlan: "Модель не вернула план. Попробуйте ещё раз или добавьте номера вручную.",
+    failed: "Подбор не удался: модель не ответила. Попробуйте ещё раз или добавьте номера вручную.",
+    budgetExhausted: "Дневной лимит ИИ-подбора исчерпан. Соберите набор вручную или попробуйте завтра.",
+    queueFull: "Очередь ИИ-подбора переполнена. Попробуйте ещё раз через несколько минут.",
     setFull: "В наборе уже максимум номеров — дописать нечего. Уберите лишние или добавьте номер вручную.",
     editNoChanges:
       "ИИ ничего не изменил: по этой просьбе менять нечего или эти номера ученик уже решал. Уточните просьбу или поправьте набор вручную.",
@@ -237,6 +238,8 @@ export const plannerRu = {
       leave: "Отказаться",
       leaveTitle: "Отказаться от занятия?",
       leaveDescription: "Вы перестанете вести это занятие и не увидите его доску. Наборы учеников и записи останутся у других ведущих.",
+      // Окно «Отказаться» из строки списка: там отказаться может и единственный ведущий.
+      leaveFromListDescription: "Вы перестанете вести это занятие. Записи учеников сохранятся; если других ведущих нет, занятие останется без учителя.",
       leaveFailed: "Не удалось отказаться от занятия."
     },
     // Запуск ИИ-подбора для одного ученика в его карточке на доске урока.
@@ -407,6 +410,8 @@ export const plannerRu = {
       issued: "Выдано"
     },
     board: {
+      // Подпись квадратной кнопки в строке номера черновика.
+      removeNumber: "Убрать № {n} из набора",
       saveItemsFailed: "Не удалось сохранить набор.",
       regenerateFailed: "Не удалось запустить ИИ.",
       issueFailed: "Не удалось выдать ДЗ.",
@@ -519,7 +524,8 @@ export const plannerRu = {
     summaryOverdue: "Просрочено: {n}",
     summaryDue: "Пора позвонить: {n}",
     record: "Записать звонок",
-    history: "История ({n})"
+    history: "История ({n})",
+    historyEmpty: "Звонков пока не было"
   },
   // Статистика разработчика: часы занятий учителей с выгрузкой (lib/teacher-hours.ts), прогресс
   // учеников по темам (lib/topic-progress.ts), работа учителей и «требует внимания»
@@ -1141,6 +1147,8 @@ export const plannerRu = {
       outcome: "Итог",
       anyOutcome: "Любой",
       onlyFailed: "Только ошибки",
+      // Без неверных паролей и отказов подбора (brokenWhere, lib/journal-query.ts).
+      onlyBroken: "Только сбои сайта",
       section: "Раздел"
     },
     // Разделы журнала (lib/journal-query.ts, JOURNAL_SECTIONS).
@@ -1245,11 +1253,11 @@ export const plannerEn: typeof plannerRu = {
       "No problems available: everything is already solved, used in lessons or in active homework. Add problems by hand.",
     homeworkNoCandidates:
       "No problems available in this topic: everything is already solved, assigned or covered. Add problems by hand.",
-    homeworkParams: "The deadline has passed — change it and press “Retry”.",
-    emptyPlan: "The model returned no plan. Press “Retry” or add problems by hand.",
-    failed: "Selection failed: the model did not respond. Press “Retry” or add problems by hand.",
-    budgetExhausted: "The daily AI selection limit is used up. Build the set by hand or press “Retry” tomorrow.",
-    queueFull: "The AI selection queue is full. Press “Retry” in a few minutes.",
+    homeworkParams: "The deadline has passed — change it and run the selection again.",
+    emptyPlan: "The model returned no plan. Try again or add problems by hand.",
+    failed: "Selection failed: the model did not respond. Try again or add problems by hand.",
+    budgetExhausted: "The daily AI selection limit is used up. Build the set by hand or try again tomorrow.",
+    queueFull: "The AI selection queue is full. Try again in a few minutes.",
     setFull: "The set already has the maximum number of problems — nothing to add. Remove some or add a problem by hand.",
     editNoChanges:
       "The AI changed nothing: there is nothing to change for this request, or the student has already worked on these problems. Rephrase the request or edit the set by hand.",
@@ -1403,6 +1411,7 @@ export const plannerEn: typeof plannerRu = {
       leave: "Step down",
       leaveTitle: "Step down from the lesson?",
       leaveDescription: "You will stop teaching this lesson and lose access to its board. Students' sets and sign-ups stay with the other teachers.",
+      leaveFromListDescription: "You will stop teaching this lesson. Sign-ups stay; if there are no other teachers, the lesson is left without one.",
       leaveFailed: "Could not step down from the lesson."
     },
     aiPick: {
@@ -1556,6 +1565,7 @@ export const plannerEn: typeof plannerRu = {
       issued: "Assigned"
     },
     board: {
+      removeNumber: "Remove No. {n} from the set",
       saveItemsFailed: "Could not save the set.",
       regenerateFailed: "Could not start the AI.",
       issueFailed: "Could not assign homework.",
@@ -1662,7 +1672,8 @@ export const plannerEn: typeof plannerRu = {
     summaryOverdue: "Overdue: {n}",
     summaryDue: "Time to call: {n}",
     record: "Log a call",
-    history: "History ({n})"
+    history: "History ({n})",
+    historyEmpty: "No calls yet"
   },
   // Developer statistics: teachers' lesson hours with a download (lib/teacher-hours.ts), student
   // progress by topic (lib/topic-progress.ts), teachers' work and "needs attention"
@@ -2256,6 +2267,7 @@ export const plannerEn: typeof plannerRu = {
       outcome: "Outcome",
       anyOutcome: "Any",
       onlyFailed: "Only errors",
+      onlyBroken: "Only site failures",
       section: "Section"
     },
     sections: {

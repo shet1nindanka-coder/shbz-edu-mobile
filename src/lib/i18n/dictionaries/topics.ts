@@ -89,7 +89,6 @@ export const topicsRu = {
   },
   view: {
     back: "← Ко всем темам",
-    moreActions: "Ещё действия с темой",
     materialsTitle: "Материалы",
     materialsDescription: "Файлы теории и заданий — так их видит ученик.",
     theory: "Теория",
@@ -186,6 +185,9 @@ export const topicsRu = {
     saveCondition: "Сохранить условие",
     saving: "Сохраняем…",
     deleteCondition: "Удалить условие",
+    // Серые пункты «⋯» у номера без условия или ответа: меню стоит у каждого номера.
+    deleteConditionNone: "Условия пока нет",
+    deleteAnswerNone: "Ответа пока нет",
     deleteConditionTitle: "Удалить условие № {number}?",
     deleteConditionDescription:
       "Сохранённое условие в LaTeX будет удалено. Ученики и ИИ-проверка перестанут его видеть. Это действие нельзя отменить.",
@@ -450,7 +452,6 @@ export const topicsEn: typeof topicsRu = {
   },
   view: {
     back: "← All topics",
-    moreActions: "More topic actions",
     materialsTitle: "Materials",
     materialsDescription: "Theory and homework files, as the student sees them.",
     theory: "Theory",
@@ -545,6 +546,8 @@ export const topicsEn: typeof topicsRu = {
     saveCondition: "Save statement",
     saving: "Saving…",
     deleteCondition: "Delete statement",
+    deleteConditionNone: "No statement yet",
+    deleteAnswerNone: "No answer yet",
     deleteConditionTitle: "Delete the statement for No. {number}?",
     deleteConditionDescription:
       "The saved LaTeX statement will be deleted. Students and the AI checker will no longer see it. This cannot be undone.",

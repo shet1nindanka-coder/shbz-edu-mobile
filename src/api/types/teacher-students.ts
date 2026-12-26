@@ -1,7 +1,7 @@
 /**
  * Teacher: home, students, «Об ученике», homework review / assign / AI edit, progress history (owner spec 04).
  * Source: docs/spec/00-unified-contract.md §1.4.4 as changed by 91-sync-teacher-students.md §3.2,
- * 92-sync-contract.md, 93-sync-teacher-students.md §3.1, 94 §2.2 and 95-sync-teacher-students.md §3.1. Students are shared by the platform: any
+ * 92-sync-contract.md, 93-sync-teacher-students.md §3.1, 94 §2.2, 95-sync-teacher-students.md §3.1 and 99 §3.2. Students are shared by the platform: any
  * TEACHER sees any student; a DEVELOPER opens the same card (94 R4). Lesson titles are display titles (94 R1).
  */
 import type {
@@ -26,14 +26,14 @@ export type StudentPulseRow = {
   id: string;
   name: string;
   redCount: number;
-  /** Last `ProgressStatusEvent`; null = never active. Relative days are computed on the client (device zone). */
+  /** When the student was last active — the one definition of the platform (99 §5.1); null = never. Relative days are computed on the client (device zone). */
   lastActiveAt: IsoDateTime | null;
   /** Numbers solved in the last 7 days. */
   solved7: number;
   streak: number;
   /** A not-yet-started lesson of this student today (device day), else null. */
   lessonAt: IsoDateTime | null;
-  /** Only when `lastActiveAt === null`: the nearest LESSON within 14 days (`NEXT_LESSON_WINDOW_MS`), else null. */
+  /** Only when `lastActiveAt === null`: the nearest LESSON THIS teacher leads within 14 days (`NEXT_LESSON_WINDOW_MS`), else null (99 O3). */
   nextLessonAt: IsoDateTime | null;
   /** Only when `lastActiveAt === null`: the nearest open homework deadline ≥ now (`nearestOpenHomeworkDue`), else null. */
   homeworkDueAt: IsoDateTime | null;
@@ -58,9 +58,12 @@ export type StudentAttentionItem = {
 /** «Требует внимания» — the one parent-calls row over the focus students (absent when nothing is due). */
 export type CallsAttentionItem = { kind: "calls"; level: "danger" | "warn"; due: number; overdue: number; names: string[] };
 
-/** `GET /teacher/home`. Focus set = favorites ∪ students of led / co-led lessons now … +7 days. */
+/** `students: "all"` — «Показать ещё»: up to 40 pulse rows (`LIMITS.pulseRowsExpanded`) instead of 8. */
+export type TeacherHomeQuery = { students?: "all" };
+
+/** `GET /teacher/home?students=all`. Focus set = favorites ∪ students of led / co-led lessons now … +7 days. */
 export type TeacherHomeSummary = {
-  /** `rows` ≤ 8 (`PULSE_LIMIT`), sorted by `sortStudentsPulse`; `total` = focus students. */
+  /** `rows` ≤ 8 (`PULSE_LIMIT`), ≤ 40 with `students: "all"`; sorted by `sortStudentsPulse`; `total` = focus students. */
   pulse: { total: number; rows: StudentPulseRow[] };
   /** Sorted by `compareAttention`. */
   attention: (StudentAttentionItem | CallsAttentionItem)[];
@@ -70,7 +73,7 @@ export type TeacherHomeSummary = {
 
 /** «★ Избранные» | «Все ученики». Legacy `mine` reads as `favorites`. */
 export type StudentListScope = "favorites" | "all";
-/** `active` — a progress event in the last 7 days; `inactive` — none in the last 14 days. */
+/** `active` — active (99 §5.1) in the last 7 days; `inactive` — not in the last 14 days. */
 export type StudentActivityFilter = "active" | "inactive";
 /** `has` — an open homework with a deadline still ahead (`studentFiltersWhere`); `none` — no such homework. */
 export type StudentHomeworkFilter = "has" | "none";
@@ -177,7 +180,7 @@ export type StudentOverviewDto = {
       workingLevel: number | null;
       maxSolvedLevel: number | null;
     }[];
-    /** ≤ 3 */
+    /** ≤ 3; `total: 0` — the student was at the lesson, but got no numbers there («без номеров»). */
     lessons: {
       /** Display title (94 R1); null only for a lesson without a stored title. */
       title: string | null;
@@ -232,8 +235,9 @@ export type StudentOverviewDto = {
   discipline: {
     attendance: { present: number; late: number; absent: number; excused: number; total: number };
     homework: { total: number; done: number; partial: number; untouched: number; overdue: number };
-    /** Moscow days with activity among the last 30. */
+    /** Moscow days with activity (99 §5.1) among the last 30. */
     activeDays30: number;
+    /** As in the lists of students (99 §5.1); null = never. */
     lastActivityAt: IsoDateTime | null;
   };
 };
@@ -298,6 +302,10 @@ export type HomeworkPhotoRef = { fileId: string; originalName: string };
 /** `buildHomeworkPhotoGallery`: `pending` = attached now; `checked` = batches per check (newest first); `total` = all. */
 export type HomeworkPhotoGallery = {
   pending: HomeworkPhotoRef[];
+  /** When the newest of the attached photos was attached: goes with a mark made on this card (`HomeworkMarkSeen`). */
+  newestAt: IsoDateTime | null;
+  /** The teacher's last mark when every attached photo was before him: «Проверены учителем». */
+  reviewedAt: IsoDateTime | null;
   checked: { checkId: string; sentAt: IsoDateTime; status: SolutionCheckStatus; photos: HomeworkPhotoRef[] }[];
   total: number;
 };
@@ -386,8 +394,14 @@ export type IssueHomeworkResponse = { assignmentId: string; deadlineAt: IsoDateT
 
 // ───────────────────────────── statuses and deadlines ─────────────────────────────
 
+/**
+ * On which homework's card a mark was made, and the newest photo shown there (`photoGallery.newestAt` as drawn at the
+ * press): the mark closes only the photos the teacher had before him (99 O10).
+ */
+export type HomeworkMarkSeen = { assignmentId: string; photosSeenAt: IsoDateTime | null };
+
 /** `PUT /teacher/students/{studentId}/numbers/{homeworkNumberId}/status`. `null` clears the mark. */
-export type SetNumberStatusRequest = { status: HomeworkNumberStatus | null };
+export type SetNumberStatusRequest = { status: HomeworkNumberStatus | null } & Partial<HomeworkMarkSeen>;
 /** Wire body; the typed method resolves to it without `ok`. A repeated mark is recorded as "reaffirmed". */
 export type SetNumberStatusResponse = {
   ok: true;

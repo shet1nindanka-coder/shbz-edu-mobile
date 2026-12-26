@@ -28,6 +28,8 @@ function input(overrides: Partial<OverviewInput> = {}): OverviewInput {
     lessonHistory: [],
     homeworkHistory: [],
     attendance: [],
+    activityTimes: [],
+    lastActivityAt: null,
     ...overrides
   };
 }
@@ -197,13 +199,10 @@ test("ошибки и слабые места: свёртка ошибок, те
 test("дисциплина: посещаемость и ДЗ за два месяца, активные дни за 30", () => {
   const overview = buildStudentOverview(
     input({
-      topics: [
-        {
-          id: "a",
-          title: "Проценты",
-          numbers: [num("051001", "GREEN", 1), num("051002", "GREEN", 1), num("051003", "RED", 4), num("051004", "GREEN", 45)]
-        }
-      ],
+      // Последняя отметка давно, а вчера было занятие без номеров: «занимался» — это не только отметки.
+      topics: [{ id: "a", title: "Проценты", numbers: [num("051004", "GREEN", 45)] }],
+      activityTimes: [daysAgo(1, 9), daysAgo(1), daysAgo(4)],
+      lastActivityAt: daysAgo(1),
       attendance: [
         { startsAt: daysAgo(2), attendance: "PRESENT" },
         { startsAt: daysAgo(9), attendance: "LATE" },
@@ -226,9 +225,11 @@ test("дисциплина: посещаемость и ДЗ за два мес�
 
   assert.deepEqual(overview.discipline.attendance, { present: 1, late: 1, absent: 1, excused: 1, total: 4 });
   assert.deepEqual(overview.discipline.homework, { total: 4, done: 1, partial: 2, untouched: 1, overdue: 2 });
-  // Вчера (два номера в один день) и 4 дня назад; 45 дней назад — за окном.
+  // Вчера (дважды за день) и 4 дня назад.
   assert.equal(overview.discipline.activeDays30, 2);
   assert.equal(overview.discipline.daysSinceActivity, 1);
+  // [MOBILE] The instant goes to the client, which counts the days itself.
+  assert.deepEqual(overview.discipline.lastActivityAt, daysAgo(1));
   assert.deepEqual(
     overview.current.homeworks.map((entry) => [entry.state, entry.overdue]),
     [
@@ -343,4 +344,25 @@ test("lessonHistoryForModel: модели уходит история без tit
   assert.equal("titleSource" in entry, false);
   assert.equal(entry.title, "Maths, Wednesday 10:18");
   assert.equal(entry.total, 2);
+});
+
+test("занятие без номеров — тоже занятие: в «Последних» оно есть, в материал для ИИ и средние не идёт", () => {
+  const withNumbers = {
+    title: "Разбор", date: daysAgo(5), topics: ["Логарифмы"], total: 4, solved: 3, partial: 0, notSolved: 1, skipped: 0, unmarked: 0
+  };
+  const overview = buildStudentOverview(
+    input({
+      lessonHistory: [withNumbers],
+      lessonsWithoutNumbers: [
+        { title: "У доски", date: daysAgo(1) },
+        { title: "Давнее", date: daysAgo(30) }
+      ]
+    })
+  );
+
+  assert.deepEqual(overview.current.lessons.map((lesson) => [lesson.title, lesson.total]), [["У доски", 0], ["Разбор", 4], ["Давнее", 0]]);
+  assert.deepEqual(overview.current.lessonsWithNumbers, [withNumbers]);
+  assert.deepEqual(overview.level.lessonAverage, { lessons: 1, total: 4, solved: 3 });
+  // Кроме таких занятий, об ученике ничего нет — рассказать уже есть о чём.
+  assert.equal(buildStudentOverview(input({ lessonsWithoutNumbers: [{ title: "У доски", date: daysAgo(1) }] })).isEmpty, false);
 });
