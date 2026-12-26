@@ -15,9 +15,8 @@ import { keepsPassword, loginFailureOf, loginFailureText, loginWaitMinutes, type
 import { SAME_CRASH_MS, crashedAgain, planRetry, rememberRetry } from "@/screens/shell/route-retry";
 import { fixedOffsetZone } from "@/domain/time-zone";
 import { shell as shellStrings } from "@/i18n/mobile/shell";
-import { studentWork as studentWorkStrings } from "@/i18n/mobile/student-work";
 import { checkedHomeworkIds } from "@/domain/check-record";
-import { heldText, homeworkChange, homeworkNews, newsKey, studentRowTarget, studentRowText, unreadOfHomework, type BellHomework } from "@/screens/shell/notification-row";
+import { bodyFacts, heldText, heldTitle, homeworkChange, homeworkNews, newsKey, studentRowTarget, studentRowText, unreadOfHomework, unreadOfLesson, type BellHomework } from "@/screens/shell/notification-row";
 import { diffReminders, reminderCategoryOf, reminderIdentifier, type LocalReminder } from "@/services/notifications/reminders";
 
 describe("wait countdown", () => {
@@ -200,6 +199,19 @@ describe("rows of the bell (97-sync-student-shell §2.12)", () => {
     const shown = heldText("ДЗ 2 · Логарифмы · автопроверка: верно — 5, вам на проверку — 2").replaceAll("\u00a0", "_");
     assert.equal(shown, "ДЗ_2_· Логарифмы_· автопроверка: верно_—_5, вам на проверку_—_2");
     assert.equal(heldText("ДЗ 1 · Дроби · 3 фото ждут проверки").replaceAll("\u00a0", "_"), "ДЗ_1_· Дроби_· 3_фото ждут проверки");
+    // Полина, round 3: «Доска занятия «Открытое занятие ·» and the topic on the next line.
+    const title = (text: string, narrow = true) => heldTitle(text, narrow).replaceAll("\u00a0", "_");
+    assert.equal(title("Доска занятия «Открытое занятие · Производная» сохранена", false), "Доска занятия «Открытое занятие_·_Производная» сохранена");
+    // On a phone the name breaks at its dot, and «Открытое» does not part from «занятие» (Артём, round 3).
+    assert.equal(title("Доска занятия «Открытое занятие · Производная» сохранена"), "Доска занятия «Открытое_занятие\nПроизводная» сохранена");
+    assert.equal(title("Назначено занятие: Индивидуальное · Линейные уравнения"), "Назначено занятие: Индивидуальное_·_Линейные уравнения");
+    assert.equal(title("Новое: ДЗ 2 · Логарифмы"), "Новое: ДЗ_2_·_Логарифмы");
+    // A pair longer than a small phone's line would be torn inside a word.
+    assert.equal(title("Индивидуальное · Тригонометрические уравнения"), "Индивидуальное_· Тригонометрические уравнения");
+    // Under the title the line breaks between its facts.
+    const facts = (text: string) => bodyFacts(text).map((fact) => fact.replaceAll("\u00a0", "_"));
+    assert.deepEqual(facts("Верно: 113 · На фото не нашли: 121"), ["Верно: 113", "На фото не нашли: 121"]);
+    assert.deepEqual(facts("ДЗ 2 · Логарифмы · 3 фото ждут проверки"), ["ДЗ_2_·_Логарифмы", "3_фото ждут проверки"]);
     // The words of a message stay as they are written.
     assert.equal(heldText("Завтра занятия не будет, приходите в пятницу"), "Завтра занятия не будет, приходите в пятницу");
   });
@@ -305,6 +317,36 @@ describe("rows of a student's bell", () => {
     const lesson = { type: "lesson-scheduled", params: { startsAt: "2026-12-27T22:30:00.000Z" }, target: { screen: "student.deadlines" as const } };
     assert.deepEqual(studentRowTarget(lesson, zone), { screen: "student.deadlines", day: "2026-12-28" });
     assert.deepEqual(studentRowTarget({ ...lesson, params: null }, zone), { screen: "student.deadlines" });
+  });
+
+  // Вера, round 3: «Назначено занятие» opened a day with three rows; which one is it?
+  it("… and to that very lesson, when the schedule of the phone has one own lesson at that moment", () => {
+    const at = "2026-12-27T14:00:00.000Z";
+    const item = { type: "lesson-scheduled", params: { startsAt: at }, target: { screen: "student.deadlines" as const } };
+    const own = { id: "les_1", startsAt: "2026-12-27T17:00:00.000+03:00", enrolled: true };
+    const target = (...lessons: (typeof own)[]) => studentRowTarget(item, zone, lessons);
+    const day = { screen: "student.deadlines", day: "2026-12-27" };
+    assert.deepEqual(target(own, { ...own, id: "les_open", enrolled: false }, { ...own, id: "les_2", startsAt: "2026-12-27T15:00:00.000Z" }), { ...day, lesson: "les_1" });
+    assert.deepEqual(target(own, { ...own, id: "les_3" }), day);
+    assert.deepEqual(target({ ...own, startsAt: "2026-12-28T14:00:00.000Z" }), day);
+    assert.deepEqual(target(), day);
+  });
+
+  // Мария, round 3: she has been let in, she is at the lesson, and the bell still calls her there.
+  it("knows which rows call to the lesson that is open", () => {
+    const start = "2026-12-26T13:05:00.000Z";
+    const lessonRow = (type: string, params: Row["params"], readAt: string | null = null) => row(type, params, null, readAt);
+    const rows = [
+      lessonRow("lesson-join-decided", { decision: "approve", startsAt: "2026-12-26T16:05:00.000+03:00" }),
+      lessonRow("lesson-scheduled", { startsAt: start, variant: "moved" }),
+      lessonRow("lesson-join-decided", { decision: "decline", startsAt: start }),
+      lessonRow("lesson-join-decided", { decision: "approve", startsAt: "2026-12-26T15:05:00.000Z" }),
+      lessonRow("lesson-scheduled", { startsAt: start }, at(0)),
+      lessonRow("lesson-cancelled", { startsAt: start }),
+      lessonRow("lesson-join-decided", { decision: "approve" }),
+      row("homework-assigned", { variant: "assigned" }),
+    ];
+    assert.deepEqual(unreadOfLesson(rows, start), rows.slice(0, 2));
   });
 
   it("knows which homeworks are new or changed and which rows an open homework answers", () => {

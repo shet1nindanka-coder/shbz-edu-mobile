@@ -1,19 +1,16 @@
 import { View } from 'react-native';
 
 import type { LessonListItem } from '@/api/types';
-import { lessonChips } from '@/components/lesson-row';
+import { lessonChips, lessonRunning } from '@/components/lesson-row';
 import { lessonRowName } from '@/domain/auto-title';
-import { keepNames, nameLines } from '@/domain/keep-together';
+import { factsOf, keepNames, titleFacts } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { useCurrentUser } from '@/providers';
 import { makeStyles } from '@/theme';
-import { Chip, MetricPill, Text } from '@/ui';
+import { Chip, FactLine, MetricPill, Text } from '@/ui';
 
 import { leadersLine } from './board-logic';
 import { useLessonWhen } from './use-lesson-when';
-
-/** What a line of the panel's title holds on an upright iPad. */
-const PANEL_TITLE = 36;
 
 export type LessonDetailProps = {
   lesson: LessonListItem;
@@ -42,6 +39,13 @@ export function LessonDetail({ lesson, now }: LessonDetailProps) {
   const leaders = lesson.leaders.length > 0 ? leadersLine(lesson.leaders, viewer.id, dict.planner.lessonDetail) : null;
   const leaderNames = lesson.leaders.map((leader) => leader.name);
 
+  const facts = [
+    student,
+    // A lesson without a start never shows its creation instant as if it were the start.
+    ...factsOf(whenOf(lesson) ?? common.noTimeShort),
+    leaders ? keepNames(leaders, leaderNames) : null,
+  ].flatMap((fact) => (fact ? [fact] : []));
+
   const figures = [
     // One student is named; a figure «1» beside his name counts nothing.
     lesson.soloStudentName === null && lesson.participantsCount > 0 ? (
@@ -54,15 +58,11 @@ export function LessonDetail({ lesson, now }: LessonDetailProps) {
   return (
     <View style={styles.block} testID={`lesson-detail-${lesson.id}`}>
       <View style={styles.titles}>
-        <Text variant="sectionTitle" accessibilityRole="header">
-          {nameLines(name, { fits: PANEL_TITLE })}
-        </Text>
+        <FactLine facts={titleFacts(name)} variant="sectionTitle" color="textStrong" accessibilityRole="header" accessibilityLabel={name} />
         <View style={styles.meta}>
-          <Text variant="small" color="textMuted" tabular>
-            {/* A lesson without a start never shows its creation instant as if it were the start. */}
-            {[student, whenOf(lesson) ?? common.noTimeShort, leaders ? keepNames(leaders, leaderNames) : null].filter(Boolean).join('\u00a0· ')}
-          </Text>
-          {lesson.status === 'ACTIVE' ? <Chip tone="accent" label={dict.planner.lessonStatus.ACTIVE} /> : null}
+          <FactLine facts={facts} tabular accessibilityLabel={facts.join(' · ')} />
+          {/* As the row beside it: by the timetable. The server opens a lesson five minutes earlier, and «Идёт» was not true then. */}
+          {lessonRunning(lesson, now) ? <Chip tone="accent" label={dict.planner.lessonStatus.ACTIVE} /> : null}
           {!lesson.hasTeacher ? <Chip tone="muted" label={dict.schedule.board.leaderNone} /> : null}
         </View>
       </View>

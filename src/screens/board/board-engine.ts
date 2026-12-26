@@ -55,6 +55,7 @@ import {
   type ItemChange,
   type UndoEntry,
 } from './board-logic';
+import { additionsLeft, additionsOf, type BoardMemory } from './board-memory';
 
 /** The API calls the engine makes (a `BoardApi` slice, with the lesson id bound). */
 export type BoardEngineApi = {
@@ -259,6 +260,7 @@ export class BoardEngine {
   private loader: SnapshotLoader;
   private undoStack: UndoEntry[] = [];
   private redoStack: UndoEntry[] = [];
+  private toRestore: BoardMemory['added'] = [];
   private readonly cancelledLive = new Set<string>();
   /** Drafts whose stored stroke arrived: dropped after the next render, so the line never blinks. */
   private liveToDrop: string[] = [];
@@ -530,6 +532,26 @@ export class BoardEngine {
     this.syncUndo();
   }
 
+  /** The own additions that can be undone, for the memory of the board. */
+  get additions(): BoardMemory['added'] {
+    return [...this.toRestore, ...additionsOf(this.undoStack)];
+  }
+
+  /**
+   * What was undoable when the board was left goes under what has been done since. The page is drawn from a kept answer first, which
+   * may not have the last own lines: they are looked for once the board has been read.
+   */
+  restoreAdditions(added: BoardMemory['added']): void {
+    if (added.length > 0) this.toRestore = added;
+  }
+
+  private restoreUndo(): void {
+    if (this.toRestore.length === 0) return;
+    this.undoStack = [...additionsLeft(this.toRestore, this.items, this.userId), ...this.undoStack];
+    this.toRestore = [];
+    this.syncUndo();
+  }
+
   private syncUndo(): void {
     this.update({ undo: this.undoStack.length, redo: this.redoStack.length });
   }
@@ -735,6 +757,7 @@ export class BoardEngine {
         pendingUpdate: this.pendingUpdate,
       });
       this.bump();
+      this.restoreUndo();
       this.setState(view.snapshot.state);
       return 'ok';
     } catch (error) {

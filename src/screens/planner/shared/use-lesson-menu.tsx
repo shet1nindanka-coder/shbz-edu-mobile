@@ -35,7 +35,7 @@ export type LessonMenuAction = SheetAction & { key: LessonMenuKey };
 export type LessonMenu = {
   /** The rows for an `ActionSheet`, in the order of `lessonMenuRows`. */
   actionsOf: (lesson: LessonMenuLesson) => LessonMenuAction[];
-  /** «Скачать PDF» where it is also a button of the page. */
+  /** «Задания (PDF)» where it is also a button of the page. */
   openHandout: (lesson: LessonMenuLesson) => void;
   /** One of the questions is on the screen, its way out included: only then may the page move or open the next sheet. */
   asking: boolean;

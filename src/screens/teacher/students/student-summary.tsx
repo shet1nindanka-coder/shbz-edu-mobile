@@ -7,14 +7,14 @@ import { MoreButton } from '@/components/action-sheet';
 import { LessonRowBase, lessonRunning, type LessonRowMark } from '@/components/lesson-row';
 import { deadlineCaption } from '@/domain/deadline-caption';
 import { homeworkAssignmentLabelWithTopics } from '@/domain/homework-label';
-import { keepWhen } from '@/domain/keep-together';
+import { factsOf, keepWhen } from '@/domain/keep-together';
 import { formatLessonWhen } from '@/domain/lesson-when';
 import { studentRowDetails } from '@/domain/student-row-details';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { useNowTick } from '@/services/clock';
 import { makeStyles, useTheme } from '@/theme';
-import { Avatar, Button, ListRow, LoadingState, SectionCaption, Text } from '@/ui';
+import { Avatar, Button, FactLine, ListRow, LoadingState, SectionCaption, Text } from '@/ui';
 
 import { lessonsByStart } from '../card/lessons-logic';
 
@@ -71,10 +71,8 @@ export function StudentSummary({ student }: StudentSummaryProps) {
             {student.name}
           </Text>
           {details ? (
-            // Never cut: the spaces inside a fact do not break, so the line wraps between the facts (95 §2.4).
-            <Text variant="small" color="textMuted">
-              {details}
-            </Text>
+            // Never cut: the line wraps between the facts (95 §2.4), and no dot is left at the end of one.
+            <FactLine facts={factsOf(details)} accessibilityLabel={details} />
           ) : null}
         </View>
       </View>
@@ -117,7 +115,8 @@ export function StudentSummary({ student }: StudentSummaryProps) {
             // A lesson with no time says so instead of the day it was created (93 §2.13.2).
             const when = lesson.startsAt ? formatLessonWhen(lesson.startsAt, now, locale, common.days, zone) : common.noTimeShort;
             const active = lessonRunning(lesson, now);
-            const failed = lesson.planError !== null ? format(common.errorsCount, { n: 1 }) : null;
+            // His set has numbers: the AI has only refused to change them, and the lesson is ready (as in «Занятия», `lessonChips`).
+            const failed = lesson.planError !== null && lesson.items.length === 0 ? format(common.errorsCount, { n: 1 }) : null;
             const mark: LessonRowMark = active ? { kind: 'status', status: 'ACTIVE' } : lesson.planPending ? { kind: 'selecting', ready: 0, total: 1 } : null;
             return (
               <LessonRowBase

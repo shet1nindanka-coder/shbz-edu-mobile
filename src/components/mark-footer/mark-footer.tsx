@@ -12,7 +12,7 @@ export type MarkFooterProps = {
   children: ReactNode;
   /** The word of the mark that gives a number back to the student: «не решено» in a homework, «не решил» on a lesson. */
   redo: string;
-  /** The number is «с ошибками» now: what that means is said under the marks. */
+  /** The number is «с ошибками» now: what that means is said over the marks. */
   explained: boolean;
   /** The number to go on to; nothing — this was the last one, and the button is «Готово». */
   next?: string | null;
@@ -26,8 +26,8 @@ export type MarkFooterProps = {
 /**
  * The foot of a sheet or a panel in which a teacher marks ONE number — of a homework and of a lesson alike: the marks, what the
  * yellow one means, and the way on. Two teachers took «с ошибками» for «to be done again», and after each mark they closed the
- * sheet to look for the next number. Nothing under a finger moves: the room for the line under the marks is always there, the
- * button is one and of one height, and the two lines that come and go stand above the marks, where the foot grows upwards.
+ * sheet to look for the next number. Nothing under a finger moves and no room is kept empty: the marks and the one button of one
+ * height are the lowest, and every line that comes and goes stands above them, where the foot grows upwards.
  */
 export function MarkFooter({ children, redo, explained, next, onNext, onDone, error, testID }: MarkFooterProps) {
   const styles = useStyles();
@@ -40,8 +40,8 @@ export function MarkFooter({ children, redo, explained, next, onNext, onDone, er
           {error}
         </Text>
       ) : null}
-      {children}
       <MarkMeaning shown={explained} redo={redo} testID={testID ? `${testID}-meaning` : undefined} />
+      {children}
       <Button
         label={goesOn ? format(m.common.marks.next, { n: next ?? '' }) : m.common.actions.done}
         variant="tonal"

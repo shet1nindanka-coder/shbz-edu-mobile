@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import type { ClassOverviewRow } from '@/domain/lesson-class-overview';
 import type { DerivedLessonStatus } from '@/domain/lesson-status';
 import { makeStyles, useTheme } from '@/theme';
-import { PressableScale, Spinner, Text, accessibilityLabelOf } from '@/ui';
+import { FactLine, Icon, PressableScale, Spinner, Text, accessibilityLabelOf } from '@/ui';
 
 import { PresenceAvatar } from './presence-avatar';
 import { SegmentScale } from './segment-scale';
@@ -25,6 +25,9 @@ export type ParticipantRowProps = {
  * One student of the lesson (docs/design/glass-over-paper.md §7 «The class on the lesson board»; owner 22.12.2026): four
  * lines, a deliberate exception to «a row is a title and one caption» — the name with «3/7» on the right, his OWN topic,
  * the scale of his numbers, and one signal only when the teacher is needed. The whole row opens the student's numbers.
+ *
+ * After the lesson the figure counts what is solved and has the check of «решено» before it: a minute earlier the same «7/9» counted
+ * what was marked, and «4/9» in its place read as lost marks.
  */
 export function ParticipantRow({ row, view, lessonStatus, planPending, selected = false, divider = true, onPress }: ParticipantRowProps) {
   const styles = useStyles();
@@ -52,12 +55,21 @@ export function ParticipantRow({ row, view, lessonStatus, planPending, selected 
           {planPending ? (
             <Spinner size={theme.sizes.icon.sm} color="accentSolid" />
           ) : view.figure ? (
-            <Text variant="smallBold" tabular numberOfLines={1}>
-              {view.figure}
-            </Text>
+            <View style={styles.figure}>
+              {view.solved ? (
+                <View testID={`lesson-participant-solved-${row.id}`}>
+                  <Icon name="check" size={theme.sizes.icon.sm} color="greenText" />
+                </View>
+              ) : null}
+              <Text variant="smallBold" tabular numberOfLines={1}>
+                {view.figure}
+              </Text>
+            </View>
           ) : null}
         </View>
-        {view.topic ? (
+        {view.topic?.note ? (
+          <FactLine facts={[view.topic.note, [view.topic.topic, view.topic.more].filter(Boolean).join(' ')]} />
+        ) : view.topic ? (
           <View style={styles.topic}>
             <Text variant="small" color="textMuted" numberOfLines={1} style={styles.topicName}>
               {view.topic.topic}
@@ -99,6 +111,7 @@ const useStyles = makeStyles((t) => ({
   texts: { flex: 1, minWidth: 0, gap: t.space.xxxs, minHeight: t.sizes.avatarSm, justifyContent: 'center' },
   head: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: t.space.md },
   name: { flexShrink: 1 },
+  figure: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
   topic: { flexDirection: 'row', gap: t.space.xxs },
   topicName: { flexShrink: 1 },
   scale: { paddingTop: t.space.xxs },

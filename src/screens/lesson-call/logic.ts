@@ -89,10 +89,24 @@ export function mainTileOf(snapshot: Pick<CallSnapshot, "tiles" | "pinnedKey" | 
   return tiles.find((tile) => tile.key === picked?.key) ?? null;
 }
 
-/** The proportions of the large picture as the viewer sees it; null — an avatar. */
-export function shownAspect(tile: CallTile | null, rotation: number): number | null {
-  if (!tile?.video) return null;
-  return rotation % 180 === 0 ? tile.video.aspect : 1 / tile.video.aspect;
+/**
+ * [MOBILE] Who is in the floating window. It is small and it is there for the picture: somebody who speaks with the camera off does not
+ * put his initials in place of the teacher's notebook — his name is heard, the ring and the page of the call show him. Pinned → a
+ * shared screen → the speaker, if he has a picture → the one shown before → a leader → anybody with a picture; nobody has one —
+ * as on the page.
+ */
+export function windowTileOf(snapshot: Pick<CallSnapshot, "tiles" | "pinnedKey" | "speakerId">, previousKey: string | null): CallTile | null {
+  const { tiles, pinnedKey, speakerId } = snapshot;
+  const seen = tiles.filter((tile) => !tile.self && tile.video !== null);
+  return (
+    tiles.find((tile) => tile.key === pinnedKey) ??
+    tiles.find((tile) => !tile.self && tile.screen) ??
+    seen.find((tile) => tile.userId === speakerId) ??
+    seen.find((tile) => tile.key === previousKey) ??
+    seen.find((tile) => tile.role === "leader") ??
+    seen[0] ??
+    mainTileOf(snapshot, previousKey)
+  );
 }
 
 export function qualityPlan(input: {
@@ -206,16 +220,21 @@ export function callProblem(snapshot: Pick<CallSnapshot, "problem" | "cameraProb
   return weakOwn ? { source: "weak" } : null;
 }
 
+/** What the main button of the check says it does. */
+export type JoinPress = "joining" | "moveHere" | "retry" | "join" | "withoutCamera" | "withoutMic" | "withoutBoth";
+
 /**
  * The main button of the check. The way out of a failed entry is the same press («нажать «Повторить»»), so the button says
- * it instead of a second one next to it.
+ * it instead of a second one next to it. Whatever is off is named: «Войти» with a silent microphone was found out in the call.
  */
-export function joinButton(snapshot: Pick<CallSnapshot, "status" | "problem" | "cameraOn" | "cameraBusy">): "joining" | "moveHere" | "retry" | "join" | "joinWithout" {
+export function joinButton(snapshot: Pick<CallSnapshot, "status" | "problem" | "cameraOn" | "cameraBusy" | "micOn">): JoinPress {
   if (snapshot.status === "connecting") return "joining";
   const kind = snapshot.problem?.kind;
   if (kind === "elsewhere") return "moveHere";
   if (kind === "network" || kind === "server") return "retry";
-  return snapshot.cameraOn || snapshot.cameraBusy ? "join" : "joinWithout";
+  const camera = snapshot.cameraOn || snapshot.cameraBusy;
+  if (camera) return snapshot.micOn ? "join" : "withoutMic";
+  return snapshot.micOn ? "withoutCamera" : "withoutBoth";
 }
 
 /** Whom a leader may mute or remove: the students of the lesson. */

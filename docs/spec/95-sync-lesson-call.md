@@ -7,6 +7,8 @@
 > CORRECTION (96 R5): the lesson board has one clock, 15 s, not 30 (C3).
 >
 > CORRECTION (96 R10): a co-leader who leads another running lesson is not in the demo room: `les_live` has Анна, Артём, Полина, Кирилл (§3.11).
+
+> CORRECTION (test people, round 3): from the start of the lesson on only those who are in the class are in the demo room (§3.5.7); the check before the call and the floating window as the notes in §3.9.1 and §3.9.3 say
 >
 > CORRECTION (96 R28): a card is never pushed over the `notifications` / `number-search` sheets: `navigateTo` closes them first (C8).
 
@@ -625,6 +627,10 @@ export interface DemoCallBackend {
 **They are in the room before he joins** (that is the number on the button): from the start of the lesson everyone but
 the last participant by name; before the start the primary leader from −10 min and the first participant from −5 min.
 This is a pure function of the lesson and the clock, so the button, the page and the room agree.
+**CORRECTION (test people, round 3)**: that everyone holds before the start. From the start on a student is in the room only if he is in the class (`joinedAt`, PRESENT or
+LATE): on the real server a pass marks him present, so the call and the class never disagree, while a scripted one talked in the call and the
+class said «не в классе 28 минут». The roles below go to those who are left. Who was in the room when the lesson began stays; who opens the
+lesson or gets the teacher's mark comes in at once (`ctx.lessonCalls.refresh`); nobody in the class — «В звонке пока никого».
 
 **What they show.** Never a person: a leader shows `room` (a drawn blackboard, landscape); students show their
 notebooks, `photo1` … `photo8` by a hash of the id (portrait); the **first** student's notebook arrives `sideways`, so
@@ -939,6 +945,10 @@ export function callLayout(input: {
 - Camera off: icon `videoOff` and `setup.cameraOff` in the preview; opening: spinner and `cameraStarting`.
 - **Problems lie over the preview**, centred, in one card on `cardBg` (§3.9.4). Moderation on this page for a leader:
   when `removed` is not empty — a row per student under the button, `ListRow` name + `TextButton` `moderate.allow`.
+- **CORRECTION (test people, round 3)**: on a phone the frame is the whole room over the texts, whatever the camera sends; the picture stands in it whole, so
+  neither the frame nor its buttons move. At the top of the frame `m.lessonCall.setup.unseen` («Вас пока не видно и не слышно»; a student
+  `unseenStudent`, «Тебя …»). Under each round button its name and what it is now, two lines of 11 («микрофон / включён»). The main
+  button names whatever is off: `joinWithout`, `setup.withoutMic`, `setup.withoutBoth` (`joinButton`).
 - **Tablet**: preview on the left (up to 640 × 480, 4:3 when the window is wide, 3:4 when it is tall), on the right a
   320 column: title 20, people, button, note; the whole block centred. «Перевернуть» has its caption (`flipShort`).
 
@@ -1031,37 +1041,41 @@ before the call (that call is closed instead).
 - **Size.** Width: phone 200 (the site's `FLOATING_MIN_WIDTH`; the site opens at 244, too much of a 360 phone
   **[DECISION] here**); tablet 280, 320 on the board or from 1500. Limits by `clampFloating`: 200 … the screen − 16 on
   a phone, … **half the screen** on a tablet. Radius 24. Header 44, bar 52.
-- **Video height** `floatingVideoHeight(width, aspect, screen, tablet)`: the picture's own proportions within 3:4 …
-  16:9, avatar 4:3, at most 1/3 of the screen height on a phone and 60 % on a tablet. A portrait notebook at 200 → 200
-  × 267 on 844, 200 × 213 on 640. (**[DECISION] here**; the site's fixed 4:3 leaves a portrait notebook 112 wide in a
-  200 window.) A change of height animates and keeps the bottom edge.
+- **Video height** — CORRECTION (test people, round 3): `floatingVideoHeight(width, screen, tablet)` depends on the width and the device, never on who is
+  shown: with every speaker the window grew by up to 160 points under the finger. A phone — 4:3, at most 1/3 of the screen; a tablet — a
+  square, at most 60 % of the height. Every picture is whole inside. The row of the others, once shown, keeps its room until the window is folded.
 - **Place.** Free area = safe insets + 8, minus the dock (when it is shown), minus the keyboard. First time: bottom
   right; on the board 156 above the bottom on a phone (app: 168, and 204 under 375 pt — the shapes add a row, the widths a third), 136 on a tablet, 68 from 1100 wide ([CODE] tools live there).
   Dragged by the header or by the un-zoomed picture; on release it **snaps to the nearer side** (spring; a jump with
-  reduced motion) and keeps its height on the screen. Side, y and width are remembered (`shbz-call-window`). Until it
-  is moved it stays at the bottom, not where it was before the video appeared ([CODE] `fresh`).
+  reduced motion). Until it is moved it stays at the bottom, not where it was before the video appeared ([CODE] `fresh`).
+  **CORRECTION (test people, round 3)**: let go, it holds on to the edge its middle is nearer to, top or bottom (`placeOf`), and there it folds, opens and
+  changes its height. The whiteboard and all other screens are two rooms (`WindowRoom`): the place, and whether it was folded, are remembered
+  in each (`shbz-call-window`), the width for both. On the board it stays between the islands, and on a phone under the row of «К учителю» too. Nobody has chosen yet (`opensCollapsed`) →
+  folded on a phone's whiteboard, on a phone lower than 700 pt and over the pages of a leader's tablet; open elsewhere.
 - **Resize**: a grip in the inner bottom corner of the video (44 touch area, 12 glyph), width by the drag;
   `accessibilityActions` increment / decrement by 40. The own tile sits in the outer corner.
-- **Content** [CODE]: the large one by the same rules and the same pin; from 280 wide the others as a strip, below it
+- **Content** [CODE]: the large one by the same rules and the same pin — CORRECTION (test people, round 3): but somebody who speaks with the camera off does not
+  take the place of a picture (`windowTileOf`: pinned → shared screen → the speaker with a picture → the previous one → a leader → anybody with a
+  picture; nobody has one — as on the page); from 280 wide the others as a strip, below it
   only the own tile. The header names the large participant (the lesson's title when it is the viewer himself). The
   dot: mint when connected, `theme.status.YELLOW.solid` otherwise (the connection dot of the whiteboard is the
   precedent).
 - **A tap on the picture opens the call page** (`expandCall`), as in every system window of a call; the site has a
   button for it. Pinch zooms inside the window and a drag moves the zoomed picture: the teacher reads the notebook and
   writes on the board. On a tablet two 36 chips: rotate, unpin.
-- **Buttons**: microphone, flip, camera, leave — 44 each: 4·44 + 3·2 + 2·8 = 198 ≤ 200.
-- **Collapsed** (`floating.collapse`): one glass capsule 44 high — dot, name (up to 96), microphone, `expand`. It asks
-  for no video (`quality: off`, [CODE]). Leaving is one tap further, on purpose **[DECISION] here**. Its name changes with
-  every speaker: the capsule holds on to its side of the screen and only becomes longer or shorter at the other end; what
-  is in it is never scaled.
+- **Buttons**: microphone, flip, camera, leave — 44 each: 4·44 + 3·2 + 2·8 = 198 ≤ 200. CORRECTION (test people, round 3): for 400 ms after the window
+  has appeared, folded or opened they take no press (`SETTLE_MS`): another button had stood under the finger.
+- **Collapsed** (`floating.collapse`): one glass capsule 44 high — dot, name, microphone, `expand`. It asks
+  for no video (`quality: off`, [CODE]). Leaving is one tap further, on purpose **[DECISION] here**. CORRECTION (test people, round 3): the name has 88 points of
+  its own, so another speaker moves nothing (`capsuleSize`); the own camera that was on when it was folded has its button there too.
 - **Messages** in the window: notice / alone / reconnecting / connecting over the picture; device problems — title and
   «Повторить» without the advice; an ended call — text and buttons (§3.9.4), width ≥ 280.
-- **It never hides content for good** ([CODE] 38fa509): while the window is open and not collapsed, `Screen` gets
-  `window height + 8` of extra bottom room (`setFloatingInset` next to `useDockInset`, `src/ui/dock-inset.tsx`).
-  **[DECISION] here**, three places get none, and there the window is dragged aside or folded into the capsule: the
+- **It never hides content for good** ([CODE] 38fa509): `Screen` gets
+  `window height + 8` of extra bottom room, folded or open (`setFloatingInset` next to `useDockInset`, `src/ui/dock-inset.tsx`).
+  **[DECISION] here**, two places get none, and there the window is dragged aside or folded into the capsule: the
   board; a tablet page of panels (`scroll={false}` — the panels run down to the dock, and the room taken from them would
-  leave half of the screen empty, design doc §1.7); a pinned footer (lifted above the window it would leave a phone no
-  room for the page).
+  leave half of the screen empty, design doc §1.7). CORRECTION (test people, round 3): a pinned footer («Сдать фото») was covered; it is not lifted, the window
+  stands above it (`usePinnedFooterInset`, `src/ui/dock-inset.tsx`), and where nothing is left between it and the top a phone shows the capsule.
 - **Glass**: the window body is a dark card (video); glass are the collapsed capsule, the chips and the button bar.
   Two glasses are never nested.
 - The window eats its touches: nothing reaches the whiteboard under it ([CODE] `stopPropagation`).

@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 
 import { ApiError } from "../src/api/errors";
 import type { PhotoUpload } from "../src/api/types";
-import { alreadyAttached, batchParts, isFileRefusal, isTooHeavy, partBytes, photoBatchReducer, type BatchPhoto, type PhotoBatchEvent } from "../src/screens/student/work/photo-batch";
+import { alreadyAttached, batchParts, isFileRefusal, isTooHeavy, localShots, partBytes, photoBatchReducer, type BatchPhoto, type PhotoBatchEvent } from "../src/screens/student/work/photo-batch";
 
 const MIB = 1024 * 1024;
 
@@ -50,6 +50,23 @@ describe("photo batch: a photo leaves the list only when the server has answered
     const state = run(added("a", "b"), { type: "partFailed", keys: ["a"] });
     assert.deepEqual(seen(photoBatchReducer(state, { type: "removed", key: "a" })), ["b:sending"]);
     assert.deepEqual(seen(photoBatchReducer(state, { type: "removed", key: "b" })), ["a:failed", "b:sending"]);
+  });
+});
+
+describe("an attached photo goes on as the shot it was made of (Артём, round 3)", () => {
+  const part = run(added("a", "b", "c"));
+  const attached = (...names: string[]) => names.map((name) => ({ fileId: `f-${name}`, originalName: `${name}.jpg` }));
+  it("the server answers in the order they were sent", () => {
+    assert.deepEqual(localShots(part, attached("x", "y", "z")), {
+      "f-x": { key: "a", uri: "file:///cache/a.jpg" },
+      "f-y": { key: "b", uri: "file:///cache/b.jpg" },
+      "f-z": { key: "c", uri: "file:///cache/c.jpg" },
+    });
+  });
+  it("some were left out: only a name that is there once is sure", () => {
+    assert.deepEqual(localShots(part, attached("c")), { "f-c": { key: "c", uri: "file:///cache/c.jpg" } });
+    const twins = part.map((photo) => ({ ...photo, file: { ...photo.file, name: "photo.jpg" } }));
+    assert.deepEqual(localShots(twins, attached("photo")), {});
   });
 });
 

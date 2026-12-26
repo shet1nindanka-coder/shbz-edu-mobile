@@ -34,6 +34,7 @@ import {
   homeworkRowState,
   lessonFailure,
   lessonOutcome,
+  lessonGridColumns,
   lessonParts,
   nextPollDelay,
   pickLessonItemId,
@@ -42,6 +43,7 @@ import {
   secondsUntil,
   solvedInHomeworks,
   splitHomeworks,
+  stripRest,
   trackLessonOutcomes,
   waitsForTeacher,
 } from "@/screens/student/work/logic";
@@ -390,8 +392,29 @@ describe("live lesson", () => {
     const unchecked = submission("a", { status: "DONE", verdict: "UNCERTAIN", checkSkipped: true });
     const parts = lessonParts([item("a", 0, { submission: unchecked, passed: true }), item("b", 1, { closed: true, passed: true }), item("e", 2, { isExtra: true })]);
     assert.deepEqual([parts.closedMain, parts.remainingMain, parts.extraUnlocked], [1, 0, true]);
+    assert.equal(lessonParts([item("a", 0, { closed: true, passed: true }), item("e", 1, { isExtra: true, closed: true }), item("f", 2, { isExtra: true })]).closedExtra, 1);
     // «Ещё N номеров — и…» counts what is not passed.
     assert.equal(lessonParts([item("a", 0, { submission: unchecked, passed: true }), item("b", 1), item("e", 2, { isExtra: true })]).remainingMain, 1);
+  });
+
+  it("the numbers stand all at once where two rows hold them, the lock included; more are the strip (Кирилл, Полина, round 3)", () => {
+    assert.equal(lessonGridColumns(8, 402), 4);
+    assert.equal(lessonGridColumns(9, 402), null);
+    assert.equal(lessonGridColumns(6, 375), 3);
+    assert.equal(lessonGridColumns(7, 375), null);
+    assert.equal(lessonGridColumns(1, 390), 4);
+  });
+
+  it("at rest the strip shows a piece of the next tile", () => {
+    const strip = { width: 375, edge: 16, gap: 8, tiles: [80, 80, 80, 80, 80, 80] };
+    // Of the fifth tile (368 … 448) seven points are in sight: it moves on to twelve.
+    assert.equal(stripRest(0, strip), 5);
+    // The edge falls between the fourth and the fifth.
+    assert.equal(stripRest(0, { ...strip, width: 362 }), 18);
+    // A tile is cut already, or everything is in sight.
+    assert.equal(stripRest(0, { ...strip, width: 400 }), 0);
+    assert.equal(stripRest(0, { ...strip, tiles: [80, 80] }), 0);
+    assert.equal(stripRest(40, strip), 40);
   });
 
   it("the card opens on a number that waits for the student, not on one that waits for the teacher", () => {

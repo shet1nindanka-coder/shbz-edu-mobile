@@ -1,42 +1,44 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import type { ScheduleLessonDto } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
 import { keepTimes } from '@/domain/keep-together';
 import { lessonOpensAt } from '@/domain/lesson-status';
-import { dayOffset, lessonPhase } from '@/domain/schedule-view';
-import { capitalized } from '@/domain/text';
+import { lessonPhase } from '@/domain/schedule-view';
 import { format, useI18n } from '@/i18n';
 import { useScreenFocused } from '@/navigation';
 import { makeStyles } from '@/theme';
-import { Badge, BottomSheet, Button, Dialog, Notice, Text, accessibilityLabelOf, useEventAnnouncement } from '@/ui';
+import { Badge, BottomSheet, Button, Dialog, FactLine, Notice, Text, accessibilityLabelOf, useEventAnnouncement } from '@/ui';
 
 import {
   boardPdfNote,
   cancelBlockedReason,
+  clashLine,
   clashingLessons,
   isGreenBadge,
-  joinFacts,
   lessonActions,
   lessonBadge,
-  lessonEnd,
   lessonMeta,
+  lessonRange,
+  lessonWhen,
   oneToOne,
+  topicsLine,
   type ScheduleMutation,
 } from './schedule-model';
 import type { ScheduleActionState } from './use-schedule-action';
 
 export type ScheduleLessonSheetProps = {
-  /** The lesson shown, read from the latest schedule; null = closed. */
+  /** The lesson shown, read from the latest schedule; one that has left it stays here while the window slides away. */
   lesson: ScheduleLessonDto | null;
   /** The whole schedule: another own lesson at the same time is named. */
   lessons: readonly ScheduleLessonDto[];
   visible: boolean;
   now: number;
   action: ScheduleActionState;
+  /** The sheet lies over the tab «Занятие»: the way in is this page. */
+  inLessonTab?: boolean;
   onClose: () => void;
-  onClosed?: () => void;
   onEnterLesson: () => void;
   /** «PDF доски» of a past lesson: closes the sheet and opens the document's screen. */
   onOpenBoardPdf: (lessonId: string) => void;
@@ -44,17 +46,24 @@ export type ScheduleLessonSheetProps = {
   onReopen: (lessonId: string) => void;
 };
 
+/**
+ * For so long a button that has come in the place of another one takes no press: «Отозвать просьбу» stands exactly under the finger
+ * that has pressed «Попроситься», and the second tap of a hurried one took the request back.
+ */
+const SETTLE_MS = 800;
+
 /** Words of a running action; the quiet ones (cancel, withdraw) keep their label under the button's own spinner. */
 const BUSY = { signUp: 'signingUp', requestJoin: 'requestingJoin' } as const;
 
 /**
- * A lesson of the schedule unfolded: when, who leads it, the seats, the student's state and the one action
+ * A lesson of the schedule unfolded: when, who leads it, the seats, its topics, the student's state and the one action
  * the site's row offers — «Записаться», «Отменить запись», «Попроситься на занятие», «Отозвать просьбу» — plus «Перейти
- * к занятию» while an own lesson can be entered. An own lesson that is ahead says where and from when one goes in. Another own
- * lesson at the same time is named over the button: nothing is forbidden. A failed request keeps the sheet open with the
- * server's text; so does a sign-up or a request that was accepted — with the new state in it, or the press would have no answer
- * (a cancelled one closes the sheet). A past lesson of the student's own offers «PDF доски» for the week
- * the document is kept (95-sync-student §2.6), or says that there is none.
+ * к занятию» while an own lesson can be entered. An own lesson that is ahead says where and from when one goes in. Another
+ * lesson of his at the same time, or one he waits to be let into, is named over the button: nothing is forbidden. A failed request
+ * keeps the sheet open with the server's text; so does one that was accepted — a sign-up, a request, a request taken back — with
+ * the new state in it, or the press would have no answer (a cancelled sign-up has had its dialog, and closes the sheet). A past
+ * lesson of the student's own offers «PDF доски» for the week the document is kept (95-sync-student §2.6), or says why there is
+ * none.
  *
  * The rare action — cancel, withdraw — is the quiet button under the main one: a student can do one thing with a lesson, and
  * a menu of one row is not made (96 R21, 99 §6). «Отменить запись» stands at every own lesson that is not over; where it
@@ -66,7 +75,7 @@ const BUSY = { signUp: 'signingUp', requestJoin: 'requestingJoin' } as const;
  * «Оставить запись» (or dismissing the dialog) brings the sheet back after the dialog has left.
  */
 // SPEC-GAP: 93-sync-student S3 keeps the sheet open under the dialog; two modals never overlap on iOS, so the sheet leaves and comes back on keep.
-export function ScheduleLessonSheet({ lesson, lessons, visible, now, action, onClose, onClosed, onEnterLesson, onOpenBoardPdf, onReopen }: ScheduleLessonSheetProps) {
+export function ScheduleLessonSheet({ lesson, lessons, visible, now, action, inLessonTab = false, onClose, onEnterLesson, onOpenBoardPdf, onReopen }: ScheduleLessonSheetProps) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.schedule.card;
@@ -76,7 +85,7 @@ export function ScheduleLessonSheet({ lesson, lessons, visible, now, action, onC
 
   const busy = action.pending !== null;
   const pendingHere = lesson !== null && action.pending?.lessonId === lesson.id;
-  // The lesson whose sign-up is being cancelled: kept by value, the sheet forgets its lesson once closed.
+  // The lesson whose sign-up is being cancelled: kept by value, the sheet has left by then.
   const [confirm, setConfirm] = useState<{ id: string; title: string } | null>(null);
   const [confirmVisible, setConfirmVisible] = useState(false);
   const confirmAfterClose = useRef(false);
@@ -86,19 +95,24 @@ export function ScheduleLessonSheet({ lesson, lessons, visible, now, action, onC
   const focused = useScreenFocused();
   const confirmPending = confirm !== null && action.pending?.lessonId === confirm.id;
   const confirmError = confirm ? action.errors[confirm.id] : undefined;
+  // The lesson whose request has just been taken back, until the window is closed.
+  const [withdrawnId, setWithdrawnId] = useState<string | null>(null);
+
+  const offers = lesson ? { ...lessonActions(lesson, now), blocked: cancelBlockedReason(lesson) } : null;
+  const isSettling = useSettling(lesson?.id ?? null, offers ? `${offers.goToLesson} ${offers.mutation ?? ''} ${offers.blocked ?? ''}` : '');
+  // The promise of a request goes on to the button: it takes no second press until that is over.
+  const settled = (press: () => unknown) => (isSettling() ? undefined : press());
 
   const footer = (() => {
-    if (!lesson) return null;
-    const { mutation, goToLesson } = lessonActions(lesson, now);
-    const blocked = cancelBlockedReason(lesson);
+    if (!lesson || !offers) return null;
+    const { mutation, goToLesson, blocked } = offers;
     const { boardPdfUntil } = lesson;
     if (!mutation && !blocked && !goToLesson && !boardPdfUntil) return null;
-    const run = (kind: ScheduleMutation) => async () => {
+    const run = (kind: Exclude<ScheduleMutation, 'cancel'>) => async () => {
       if (!(await action.run(lesson.id, kind))) return;
-      // The sheet now shows what has come of it; taking something back has nothing more to say.
-      if (kind === 'signUp') announce(t.enrolledBadge);
-      else if (kind === 'requestJoin') announce(t.requestedBadge);
-      else onClose();
+      // The sheet now shows what has come of it.
+      setWithdrawnId(kind === 'withdrawRequest' ? lesson.id : null);
+      announce(kind === 'signUp' ? t.enrolledBadge : kind === 'requestJoin' ? t.requestedBadge : copy.withdrawn);
     };
     const askCancel = () => {
       setConfirm({ id: lesson.id, title: lesson.title });
@@ -108,14 +122,14 @@ export function ScheduleLessonSheet({ lesson, lessons, visible, now, action, onC
     const label = (kind: keyof typeof BUSY, idle: string) => (pendingHere && action.pending?.action === kind ? t[BUSY[kind]] : idle);
     return (
       <View style={styles.footer}>
-        {goToLesson ? <Button label={t.goToLesson} rightIcon="forward" fullWidth onPress={onEnterLesson} disabled={busy} testID="schedule-sheet-enter" /> : null}
+        {goToLesson ? <Button label={t.goToLesson} rightIcon="forward" fullWidth onPress={() => settled(onEnterLesson)} disabled={busy} testID="schedule-sheet-enter" /> : null}
         {mutation === 'signUp' ? (
-          <Button label={label('signUp', t.signUp)} leftIcon="calendarPlus" fullWidth loading={pendingHere} disabled={busy} onPress={run('signUp')} testID="schedule-sheet-signup" />
+          <Button label={label('signUp', t.signUp)} leftIcon="calendarPlus" fullWidth loading={pendingHere} disabled={busy} onPress={() => settled(run('signUp'))} testID="schedule-sheet-signup" />
         ) : mutation === 'requestJoin' ? (
           <>
-            {/* A consequence, not a hint: the press does not let him in by itself. */}
+            {/* A consequence, not a hint: the press does not let him in by itself. Or the answer to «Отозвать просьбу». */}
             <Text variant="caption" color="textMuted" align="center" testID="schedule-sheet-request-note">
-              {copy.requestDecides}
+              {withdrawnId === lesson.id ? copy.withdrawn : copy.requestDecides}
             </Text>
             <Button
               label={label('requestJoin', copy.requestJoin)}
@@ -123,12 +137,12 @@ export function ScheduleLessonSheet({ lesson, lessons, visible, now, action, onC
               fullWidth
               loading={pendingHere}
               disabled={busy}
-              onPress={run('requestJoin')}
+              onPress={() => settled(run('requestJoin'))}
               testID="schedule-sheet-request"
             />
           </>
         ) : mutation === 'cancel' ? (
-          <Button label={t.cancel} leftIcon="close" variant="outline" fullWidth disabled={busy} onPress={askCancel} testID="schedule-sheet-cancel" />
+          <Button label={t.cancel} leftIcon="close" variant="outline" fullWidth disabled={busy} onPress={() => settled(askCancel)} testID="schedule-sheet-cancel" />
         ) : mutation === 'withdrawRequest' ? (
           <Button
             label={t.withdrawRequest}
@@ -137,7 +151,7 @@ export function ScheduleLessonSheet({ lesson, lessons, visible, now, action, onC
             fullWidth
             loading={pendingHere}
             disabled={busy}
-            onPress={run('withdrawRequest')}
+            onPress={() => settled(run('withdrawRequest'))}
             testID="schedule-sheet-withdraw"
           />
         ) : blocked ? (
@@ -183,37 +197,37 @@ export function ScheduleLessonSheet({ lesson, lessons, visible, now, action, onC
 
   const body = (() => {
     if (!lesson) return null;
-    const start = new Date(lesson.startsAt);
-    const rangeOf = (of: ScheduleLessonDto) => `${formatInZone(of.startsAt, 'time', locale, zone) ?? ''}–${formatInZone(lessonEnd(of), 'time', locale, zone) ?? ''}`;
-    const range = rangeOf(lesson);
-    const offset = dayOffset(start, new Date(now), zone);
-    const when =
-      offset === 0
-        ? format(next.whenToday, { time: range })
-        : offset === 1
-          ? format(next.whenTomorrow, { time: range })
-          : format(next.whenDate, { date: formatInZone(start, 'weekdayDayMonth', locale, zone) ?? '', time: range });
-    const meta = joinFacts([oneToOne(lesson, copy.individual), lessonMeta(lesson, t)]);
+    const topics = topicsLine(lesson, next);
     const entry =
       lesson.enrolled && lessonPhase(lesson, now) === 'upcoming'
-        ? format(copy.entry, { time: formatInZone(lessonOpensAt(lesson.startsAt), 'time', locale, zone) ?? '' })
+        ? format(inLessonTab ? copy.entryHere : copy.entry, { time: formatInZone(lessonOpensAt(lesson.startsAt), 'time', locale, zone) ?? '' })
         : null;
     const pdfNote = boardPdfNote(lesson, now);
-    // Another own lesson at the same time matters while something can still be done about this one.
-    const concerns = lesson.status !== 'FINISHED' && (lesson.enrolled || lessonActions(lesson, now).mutation !== null);
+    // Another lesson at the same time matters while something can still be done about this one.
+    const concerns = lesson.status !== 'FINISHED' && (lesson.enrolled || offers?.mutation != null);
     const [clash, ...more] = concerns ? clashingLessons(lesson, lessons) : [];
-    const clashText = clash ? format(copy.busy, { title: clash.nameNearTime, time: rangeOf(clash) }) : null;
+    const clashText = clash
+      ? clashLine(format(clash.enrolled ? copy.busy : copy.busyAsked, { title: clash.nameNearTime, time: lessonRange(clash, locale, zone) }), clash.nameNearTime)
+      : null;
     const badge = lessonBadge(lesson);
     const error = action.errors[lesson.id];
     return (
       <View style={styles.body}>
-        <Text variant="bodyStrong" testID="schedule-sheet-when">
-          {capitalized(when)}
-          <Text variant="body" color="textMuted">{` · ${format(t.duration, { n: lesson.durationMinutes })}`}</Text>
-        </Text>
-        {meta ? (
-          <Text variant="small" color="textMuted" testID="schedule-sheet-meta">
-            {meta}
+        <FactLine
+          variant="bodyStrong"
+          color="textStrong"
+          facts={[
+            lessonWhen(lesson, now, locale, zone, next),
+            <Text key="duration" variant="body" color="textMuted">
+              {format(t.duration, { n: lesson.durationMinutes })}
+            </Text>,
+          ]}
+          testID="schedule-sheet-when"
+        />
+        <FactLine facts={[oneToOne(lesson, copy.individual), ...lessonMeta(lesson, t)]} testID="schedule-sheet-meta" />
+        {topics ? (
+          <Text variant="small" color="label" testID="schedule-sheet-topics">
+            {topics}
           </Text>
         ) : null}
         {badge ? (
@@ -228,7 +242,7 @@ export function ScheduleLessonSheet({ lesson, lessons, visible, now, action, onC
         ) : null}
         {pdfNote ? (
           <Text variant="small" color="textMuted" testID="schedule-sheet-pdf-note">
-            {t[pdfNote]}
+            {{ later: t.boardPdfLater, empty: copy.pdfEmpty, expired: copy.pdfExpired }[pdfNote]}
           </Text>
         ) : null}
         {clashText ? (
@@ -249,11 +263,11 @@ export function ScheduleLessonSheet({ lesson, lessons, visible, now, action, onC
         visible={visible && lesson !== null}
         onClose={onClose}
         onClosed={() => {
+          setWithdrawnId(null);
           if (confirmAfterClose.current) {
             confirmAfterClose.current = false;
             setConfirmVisible(true);
           }
-          onClosed?.();
         }}
         closeLabel={m.common.actions.close}
         // «Когда» is the line under it: an auto-title leaves out its own day and time there.
@@ -291,6 +305,27 @@ export function ScheduleLessonSheet({ lesson, lessons, visible, now, action, onC
       </Dialog>
     </>
   );
+}
+
+/** Whether the buttons of this lesson have just changed (`SETTLE_MS`); a timer, not the device clock, says that it is over. */
+function useSettling(lessonId: string | null, buttons: string): () => boolean {
+  const settling = useRef(false);
+  const last = useRef({ lessonId, buttons });
+  useEffect(() => {
+    const before = last.current;
+    last.current = { lessonId, buttons };
+    // Another lesson is another window: its buttons have replaced nothing.
+    if (before.lessonId !== lessonId || before.buttons === buttons) return;
+    settling.current = true;
+    const timer = setTimeout(() => {
+      settling.current = false;
+    }, SETTLE_MS);
+    return () => {
+      clearTimeout(timer);
+      settling.current = false;
+    };
+  }, [lessonId, buttons]);
+  return () => settling.current;
 }
 
 const useStyles = makeStyles((t) => ({

@@ -78,6 +78,8 @@ export function createLessons(
     emit: (event: RealtimeEventInput) => void;
     /** `ctx.submissions.dropLostChecks`: a check nobody works on would hold the lesson open for good. */
     dropLostChecks: (lessonId: string) => void;
+    /** `ctx.lessonCalls.refresh`: who comes into the class comes into its call. */
+    refreshCall: (lessonId: string) => void;
   },
 ): MockLessons {
   const { store } = core;
@@ -173,6 +175,7 @@ export function createLessons(
       ...(participant.attendance === "UNKNOWN" ? { attendance: "PRESENT" as const } : {}),
     });
     emit({ kind: "lesson-activity", lessonId: lesson.id, teacherId: lesson.teacherId, studentId });
+    deps.refreshCall(lesson.id);
     return "ok";
   };
 

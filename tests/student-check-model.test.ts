@@ -137,7 +137,10 @@ describe("the verdict on the card of its number", () => {
     const verdicts = (verdict: StudentCheckResultDto["verdict"]) => (["GREEN", "YELLOW", "RED", null] as const).map((status) => numberVerdict(status, { verdict }));
     assert.deepEqual(verdicts("CORRECT"), ["correct", "correctLater", null, null]);
     assert.deepEqual(verdicts("INCORRECT"), [null, null, "redo", "redo"]);
-    assert.deepEqual(verdicts("UNCERTAIN"), [null, null, null, "teacher"]);
+    // Саша, round 3: 218 was red from before, the line over the numbers said «Проверит учитель: 218», and its card said nothing.
+    assert.deepEqual(verdicts("UNCERTAIN"), [null, null, "teacher", "teacher"]);
+    // … and once he has marked it, his mark is the answer.
+    assert.equal(numberVerdict("RED", { verdict: "UNCERTAIN" }, true), null);
     assert.equal(numberVerdict("RED", undefined), null);
   });
 

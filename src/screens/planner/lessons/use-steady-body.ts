@@ -12,48 +12,35 @@ const SHEET_RATIO = 0.88;
 const GRABBER = 16;
 
 export type SteadyBody = {
-  /** Of the box around the body. */
-  minHeight: number;
-  /** `onLayout` of the body itself, inside that box: its own height, without the added room. */
-  onBody: (event: LayoutChangeEvent) => void;
+  /** Least height of the box around the body: over a footer, or alone in the sheet. */
+  minHeight: (withFooter: boolean) => number;
   /** `onLayout` of the box around the footer. */
   onFooter: (event: LayoutChangeEvent) => void;
-  /** The sheet has left the screen: the next one starts from its own height. */
-  reset: () => void;
 };
 
-const heightOf = (event: LayoutChangeEvent) => event.nativeEvent.layout.height;
-
 /**
- * Keeps the sheet of a student as high as it has been since it was opened: the teacher marks one number after another, and
- * the row of numbers stays where the finger knows it. The sheet may grow, it does not shrink (`steadyBodyHeight`).
+ * The sheet of one student, on a lesson and in a homework draft, has one height from its first frame, the greatest a sheet may
+ * have: the ✕, the row of numbers and the marks stand where the finger knows them, for every student, while the AI selects and
+ * whatever statement comes (`steadyBodyHeight`).
  */
 export function useSteadyBody(): SteadyBody {
   const theme = useTheme();
   const window = useWindowDimensions();
   const insets = useWindowInsets();
-  const [size, setSize] = useState({ body: 0, footer: 0, tallest: 0 });
-
-  const measured = (part: 'body' | 'footer') => (event: LayoutChangeEvent) => {
-    const height = heightOf(event);
-    setSize((current) => {
-      // A layout of the same height may come back a fraction of a point off.
-      if (Math.abs(current[part] - height) < 0.5) return current;
-      const next = { ...current, [part]: height };
-      return { ...next, tallest: Math.max(next.tallest, next.body + next.footer) };
-    });
-  };
+  const [footer, setFooter] = useState(0);
 
   // What `BottomSheet` puts around the two: the title row, the body's padding, the hairline and the padding of the footer.
   const { space, sizes } = theme;
-  const chrome =
-    GRABBER + space.md + sizes.minTouch + space.md + (size.footer > 0 ? space.md + space.md + theme.borders.hairline : 0) + Math.max(insets.bottom, space.gutter);
-  const limit = Math.round((window.height - insets.top) * SHEET_RATIO) - chrome;
+  const bottom = Math.max(insets.bottom, space.gutter);
+  const sheet = Math.round((window.height - insets.top) * SHEET_RATIO) - (GRABBER + space.md + sizes.minTouch + space.md + bottom);
 
   return {
-    minHeight: size.tallest > 0 ? steadyBodyHeight({ tallest: size.tallest, footer: size.footer, limit }) : 0,
-    onBody: measured('body'),
-    onFooter: measured('footer'),
-    reset: () => setSize({ body: 0, footer: 0, tallest: 0 }),
+    minHeight: (withFooter) =>
+      withFooter ? steadyBodyHeight({ footer, limit: sheet - 2 * space.md - theme.borders.hairline }) : steadyBodyHeight({ footer: 0, limit: sheet }),
+    onFooter: (event) => {
+      const { height } = event.nativeEvent.layout;
+      // A layout of the same height may come back a fraction of a point off.
+      setFooter((current) => (Math.abs(current - height) < 0.5 ? current : height));
+    },
   };
 }

@@ -7,12 +7,17 @@ import { RetryWaitLine, useWaitText } from '@/components/retry-wait';
 import { keepTogether } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Chip, Notice, PressableScale, Text, useStatusAnnouncement } from '@/ui';
+import { Button, Chip, FactLine, Notice, PressableScale, Text, useStatusAnnouncement, useTextScale } from '@/ui';
 
 import { HomeworkAiEditSheet } from './homework-ai-edit-sheet';
 import type { ReviewAside, ReviewSummary } from './review-summary';
+import { roomForMarks, useBeside } from './use-beside';
 import type { HomeworkAiEditState } from './use-homework-ai-edit';
 import type { HomeworkPdf } from './use-homework-pdf';
+
+const DOT_SIZE = 8;
+/** A tabular digit of Onest against the size of the text. */
+const DIGIT_WIDTH = 0.65;
 
 /**
  * The status figures of a homework (the site's `.shbz-stat-box`): a coloured dot and a number — solved of all, with mistakes, not
@@ -72,16 +77,21 @@ export function HomeworkDeadline({ summary, testID }: { summary: ReviewSummary; 
   // colour exceptions (94 R25: yellow outside number statuses is the student's urgent deadline only).
   const tone = deadline.tone === 'overdue' ? 'redText' : 'textMuted';
   return (
-    <Text variant="small" color="textMuted" style={styles.deadline} testID={testID}>
-      <Text variant="smallStrong" color="textStrong">
-        {format(t.deadlineUntil, { date: deadline.date })}
-      </Text>
-      {deadline.relative ? (
-        <Text variant="smallStrong" color={tone}>
-          {` · ${deadline.relative}`}
-        </Text>
-      ) : null}
-    </Text>
+    <FactLine
+      facts={[
+        <Text key="date" variant="smallStrong" color="textStrong">
+          {keepTogether(format(t.deadlineUntil, { date: deadline.date }))}
+        </Text>,
+        deadline.relative ? (
+          <Text key="left" variant="smallStrong" color={tone}>
+            {keepTogether(deadline.relative)}
+          </Text>
+        ) : null,
+      ]}
+      accessibilityLabel={summary.caption}
+      testID={testID}
+      style={styles.deadline}
+    />
   );
 }
 
@@ -97,7 +107,10 @@ export type HomeworkActionsProps = {
   aiEdit: HomeworkAiEditState;
   pdf: HomeworkPdf;
   onCancel: () => void;
-  /** One row for everything (a tablet's panel); a phone gives «Изменить с ИИ» a row of its own. */
+  /**
+   * One row for everything where there is room for it (a tablet's panel, `useBeside`); a phone gives «Изменить с ИИ» a row of its
+   * own, and so does a panel too narrow for all the figures: none of them is cut.
+   */
   inline?: boolean;
   /** The homework is open: why its grey «Изменить с ИИ» cannot be used is written under it. A list of folded cards would only repeat it. */
   explained?: boolean;
@@ -128,8 +141,13 @@ type Sheet = 'more' | 'aiEdit';
  */
 export function HomeworkActions({ assignment, label, stats, bar, aiEditAvailable, aiEdit, pdf, onCancel, inline = false, explained = false, aside = null }: HomeworkActionsProps) {
   const styles = useStyles();
+  const theme = useTheme();
   const { dict, m } = useI18n();
   const { id: assignmentId, canCancel } = assignment;
+  const { scale } = useTextScale();
+  const dot = DOT_SIZE + theme.space.xxs;
+  const digit = theme.typography.smallStrong.fontSize * DIGIT_WIDTH * scale;
+  const beside = useBeside(theme.sizes.minTouch + 2 * theme.space.sm + roomForMarks(stats, { figure: dot + digit + theme.space.md, dot }));
   const t = dict.students.review;
   // The grey button of a folded card was pressed. Opened, the card says it by itself; folded again it says nothing.
   const [asked, setAsked] = useState(false);
@@ -141,7 +159,12 @@ export function HomeworkActions({ assignment, label, stats, bar, aiEditAvailable
   const waiting = pdf.waitSeconds > 0;
   const blocked = { disabled: waiting, reason: waitText.retryIn(pdf.waitSeconds) };
 
-  const boxes = <HomeworkStats stats={stats} testID={`review-stats-${assignmentId}`} />;
+  const boxes = (
+    // Other figures are another view: measured before they are drawn.
+    <View key={Object.values(stats).join('-')} {...beside.figures} style={styles.whole}>
+      <HomeworkStats stats={stats} testID={`review-stats-${assignmentId}`} />
+    </View>
+  );
   const button = aiEditAvailable ? (
     <Button
       label={t.aiEdit.open}
@@ -156,10 +179,10 @@ export function HomeworkActions({ assignment, label, stats, bar, aiEditAvailable
   ) : null;
   // A disabled button takes no press, and on the web it swallows it: the press is taken by what lies over it. A screen reader
   // has the button itself, whose hint says why.
-  const edit =
-    button && !canCancel && !explained ? (
-      <View>
-        {button}
+  const edit = button ? (
+    <View {...beside.button} style={styles.whole}>
+      {button}
+      {!canCancel && !explained ? (
         <PressableScale
           accessible={false}
           accessibilityElementsHidden
@@ -170,10 +193,9 @@ export function HomeworkActions({ assignment, label, stats, bar, aiEditAvailable
           testID={`review-ai-edit-ask-${assignmentId}`}
           style={styles.over}
         />
-      </View>
-    ) : (
-      button
-    );
+      ) : null}
+    </View>
+  ) : null;
   const chip = <HomeworkAside aside={aside} assignmentId={assignmentId} />;
   const why =
     edit && !canCancel && (explained || asked) ? (
@@ -184,8 +206,8 @@ export function HomeworkActions({ assignment, label, stats, bar, aiEditAvailable
   const more = <MoreButton label={t.moreActions} busy={pdf.pending !== null} onPress={() => setSheet('more')} testID={`review-more-actions-${assignmentId}`} />;
 
   return (
-    <View style={styles.actionsBlock}>
-      {edit && !inline ? (
+    <View {...beside.row} style={styles.actionsBlock}>
+      {edit && !(inline && beside.fits) ? (
         <>
           <View style={styles.figures}>
             {boxes}
@@ -269,15 +291,17 @@ export function HomeworkAside({ aside, assignmentId }: { aside: ReviewAside | nu
 
 const useStyles = makeStyles((t) => ({
   // Four figures are one thing: what stands beside them gives way.
-  stats: { flexDirection: 'row', flexShrink: 0, gap: t.space.lg },
+  stats: { flexDirection: 'row', flexShrink: 0, gap: t.space.md },
   figures: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: t.space.md, rowGap: t.space.sm },
   // The row keeps the height of its figures.
   chip: { flexShrink: 1, marginVertical: -t.space.xxs },
   photos: { flexShrink: 1 },
+  // Of its own width in any row: it is measured, not squeezed.
+  whole: { flexShrink: 0 },
   over: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   // No box around a figure: its edge is clear in the light theme, and the first dot stood off the card's left edge.
-  box: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
-  dot: { width: 8, height: 8, borderRadius: 4 },
+  box: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
+  dot: { width: DOT_SIZE, height: DOT_SIZE, borderRadius: DOT_SIZE / 2 },
   deadline: { flexShrink: 1 },
   actionsBlock: { gap: t.space.sm },
   actions: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },

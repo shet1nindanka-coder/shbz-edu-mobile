@@ -56,6 +56,23 @@ export function alreadyAttached(part: readonly BatchPhoto[], answer: { photos: r
   return Math.max(0, part.length - answer.photos.length - answer.rejected.length);
 }
 
+/** An attached photo of this visit: the shot itself, still on the device, and the key of its tile while it was on its way. */
+export type LocalShot = { key: string; uri: string };
+
+/**
+ * Which shot of a request became which photo of the server, by `fileId`: the tile goes on with the same picture, or it went grey until
+ * the thumbnail had come. They answer in the order they were sent; when some were left out, only a name that is there once is sure.
+ */
+export function localShots(part: readonly BatchPhoto[], attached: readonly { fileId: string; originalName: string }[]): Record<string, LocalShot> {
+  const alone = (name: string) => part.filter((photo) => photo.file.name === name).length === 1;
+  return Object.fromEntries(
+    attached.flatMap(({ fileId, originalName }, index) => {
+      const shot = attached.length === part.length ? part[index] : alone(originalName) ? part.find((photo) => photo.file.name === originalName) : undefined;
+      return shot ? [[fileId, { key: shot.key, uri: shot.file.uri }]] : [];
+    }),
+  );
+}
+
 export function partBytes(part: readonly { file: { size: number } }[]): number {
   return part.reduce((sum, photo) => sum + photo.file.size, 0);
 }

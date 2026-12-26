@@ -27,6 +27,8 @@ export type HomeworkNumberCardProps = {
   result?: StudentCheckResultDto;
   /** … and that was a check before the last one (`isEarlierVerdict`). */
   earlier?: boolean;
+  /** The check had left it to the teacher, and he has marked it since (`isLookedAt`). */
+  looked?: boolean;
   /** The last check has not found it in the photos (`isMissingIn`). */
   notFound?: boolean;
   /** The number with its statement: whether they are in sight is measured by the page. */
@@ -48,7 +50,7 @@ export type HomeworkNumberCardProps = {
  * component): a refused save stays unsaved and is sent again on blur, on «Повторить» and when the card
  * goes away; saves are sent one at a time.
  */
-export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, result, earlier = false, notFound = false, statementRef, onStatementLayout, topicTitle }: HomeworkNumberCardProps) {
+export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, result, earlier = false, looked = false, notFound = false, statementRef, onStatementLayout, topicTitle }: HomeworkNumberCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
@@ -63,7 +65,7 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, result
   // No statement but the topic's tasks PDF holds it; with no file there is no phrase at all.
   const tasksFile = conditionInPdf(number) ? number.topicTasksFile : null;
   const conditionInPdfText = format(t.conditionInPdf, { link: t.conditionPdfLink });
-  const verdict = numberVerdict(number.status, result);
+  const verdict = numberVerdict(number.status, result, looked);
 
   return (
     <Card style={styles.card} testID={`number-card-${number.number}`}>

@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 
 import { errorText, qk, useApi } from '@/api';
+import type { TheoryLibraryResponse } from '@/api/types';
 import { useLessonHeaderActions } from '@/components/lesson-call-button';
 import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
 import { lessonOpensAt } from '@/domain/lesson-status';
@@ -54,6 +55,8 @@ function useLessonEdgeRefresh(options: {
     return () => clearTimeout(timer);
   }, [dataUpdatedAt, live, moment, serverOffsetMs]);
 }
+
+const NO_TOPICS: TheoryLibraryResponse['topics'] = [];
 
 /** Route params of `student.lesson` (`ScreenParams` in src/navigation/routes.ts). */
 export type StudentLessonScreenProps = NonNullable<ScreenParams['student.lesson']>;
@@ -108,6 +111,14 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
   // A cached "active" lesson that has closed (20 minutes after its end, or finished early) is not shown as
   // live (offline, a cold start from the persisted cache): the tab waits while the re-read is on its way.
   const active = data?.active && secondsUntil(data.active.closesAt, nowMs) > 0 ? data.active : null;
+
+  // What the waiting card offers meanwhile. Read beside the lesson, not after it: the row of the theory came a second later and the
+  // card grew while it was being read.
+  const library = useQuery({
+    queryKey: qk('studentStudy', 'getTheoryLibrary'),
+    queryFn: () => api.studentStudy.getTheoryLibrary(),
+    enabled: active === null,
+  });
 
   // A kept lesson may not have the number yet: the link waits for the read that is on its way.
   const followed = number !== undefined && data !== undefined && (!lesson.isFetching || active?.items.some((item) => item.number === number) === true);
@@ -199,10 +210,10 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
       onRefresh={refresh}
       refreshing={refreshing}
     >
-      {data ? (
+      {data && !(upcoming && library.isLoading) ? (
         <>
           {refreshError ? <Notice tone="error" text={refreshError} testID="lesson-refresh-error" /> : null}
-          <LessonWaiting upcoming={upcoming} pendingJoinRequest={pendingJoinRequest} serverOffsetMs={serverOffsetMs} />
+          <LessonWaiting upcoming={upcoming} pendingJoinRequest={pendingJoinRequest} serverOffsetMs={serverOffsetMs} library={library.data?.topics ?? NO_TOPICS} />
         </>
       ) : isLoadFailed(lesson) ? (
         <LoadFailure query={lesson} testID="lesson-error" />

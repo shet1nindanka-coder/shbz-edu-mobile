@@ -239,7 +239,7 @@ A student's gallery (`StudentHomeworkGalleryDto`) gets neither field: he does no
 
 | # | Row (icon) | Text | Grey when | Reason |
 |---|---|---|---|---|
-| 1 | handout (`fileDown`) | `planner.lessonBoard.downloadPdf` | no `hasNumbers` · cooling down | `lessonBoard.pdfNoNumbers` · `useWaitText` — under the label |
+| 1 | handout (`fileDown`) — CORRECTION (test people, round 3): «Задания (PDF)», beside «Ответы (PDF)» and «PDF доски» the site's «Скачать PDF» did not say which one | the words of the homework menu, `dict.students.review.pdfTasks` | no `hasNumbers` · cooling down | `lessonBoard.pdfNoNumbers` · `useWaitText` — under the label |
 | 2 | answers (`fileDown`) | `planner.lessonBoard.answersPdf` | the same | the same |
 | 3 | board PDF (`fileDown`) → `board.pdf` | `whiteboard.pdf` | no `boardPdfUntil` | `schedule.card.boardPdfNone` when `FINISHED`, else `boardPdfLater` — in place of the label |
 | 4 | «Отказаться» (`logout`) — a TEACHER and an open lesson only (`leave !== null`) | `schedule.card.release` | `leave: "late"` | `schedule.card.releaseStarted` — in place |
@@ -250,7 +250,7 @@ A student's gallery (`StudentHomeworkGalleryDto`) gets neither field: he does no
 |---|---|
 | panel of «Занятия» (tablet) | button: a lesson with a time `schedule.card.openBoard` (icon `forward`), without one `lessonsList.assignTime` (icon `calendar`), both to the board; «⋯» = rows 1–5 |
 | sheet of the schedule (phone, tablet) | first row `schedule.card.openBoard` (`presentation`), then 1–5 |
-| «⋯» of the lesson board | rows 1–5 in the same order; between 3 and 4 the board's own: homework from the results, «Перенести», «Ведущие». Row 1 is left out while «Раздатка» is the button of the page |
+| «⋯» of the lesson board | rows 1–5 in the same order; between 3 and 4 the board's own: homework from the results, «Перенести», «Ведущие». Row 1 is left out while «Задания (PDF)» is the button of the page |
 
 Questions: deletion — `planner.lessonDelete.{title, description}` in the two lists, the board keeps its own fuller text, both as now; «Отказаться» — R10, neutral, names the full title. After a deletion or a refusal the
 list is read again in place (`invalidateAroundLesson`); the board goes back to «Занятия», as now. Errors stand above the list, not in the sheet.
@@ -302,7 +302,7 @@ Now: phone — three cards; tablet — the lesson card over two panels, «Бли
 |---|---|---|
 | Page | scrolls | ✎ scrolls too: `Screen` without `scroll={false}`, `maxWidth="full"`, no `Panels`; pull to refresh |
 | 1. Lesson | as now (icon, name, «Идёт» / when, button 52); the lesson and «Идёт» by `pickNextLesson` | as now: one row, the button at the right |
-| — later | under a hairline, inside the card, rows of 44, `inset 0`: **one** row — `teacherHome.next.then` «Дальше: Даша Белова · 17:40» (another day: `formatLessonWhen`, «завтра, 15:00»); **two to four** — caption of a part `next.laterToday` «Дальше сегодня», rows «17:40  Даша Белова»; **more** — the last row `next.moreToday` «Ещё сегодня: 1» → `planner.schedule`. Who: the only student of an individual lesson, else `nameNearTime`. A row opens the board | the same, full width |
+| — later | under a hairline, inside the card, rows of 44, `inset 0`: **one** row — `teacherHome.next.then` «Дальше: Даша Белова · 17:40–18:25» (CORRECTION (test people, round 3): till when, too; another day: `formatLessonWhen`, «завтра, 15:00»); **two to four** — caption of a part `next.laterToday` «Дальше сегодня», rows «17:40–18:25  Даша Белова»; **more** — the last row `next.moreToday` «Ещё сегодня: 1» → `planner.schedule`. Who: the only student of an individual lesson, else `nameNearTime`. A row opens the board | the same, full width |
 | — which | the rest of today in the device zone; nothing more today and a lesson is on → the nearest one, any day; nothing more today and none is on → no rows | |
 | 2. «Требует внимания» | = | `ListCard` with the title inside, chips at the right always (`CHIP_BESIDE_MIN_WINDOW` goes) |
 | 3. «Ученики» | rows = | two columns in the order of reading (left, right, next line), 24 between them, a hairline under every line but the last; an odd last one leaves the right half empty |

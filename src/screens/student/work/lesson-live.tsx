@@ -13,10 +13,10 @@ import { Card, Icon, Notice, Panel, Panels, PressableScale, Text, TextButton, us
 
 import { NO_DRAFTS, addShots, draftOf, openDrafts, removeShot, withoutDraft, type LessonDrafts } from './lesson-drafts';
 import { LessonItemCard } from './lesson-item-card';
-import { LessonNumberStrip, LessonPlan } from './lesson-numbers';
+import { LessonPhoneNumbers, LessonPlan } from './lesson-numbers';
 import { LessonSubmitSheet } from './lesson-submit-sheet';
 import { LessonSummaryBar } from './lesson-summary-bar';
-import { latestHandIn, lessonParts, pickLessonItemId, solvedInHomeworks, visibleLessonItems } from './logic';
+import { latestHandIn, lessonParts, pickLessonItemId, solvedInHomeworks, visibleLessonItems, waitsForTeacher } from './logic';
 import { lessonTopics } from './sync-model';
 import { useLiveLesson } from './use-live-lesson';
 import { usePhotoSource } from './use-photo-source';
@@ -57,7 +57,7 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, asked, refreshE
   const overtime = nowMs >= Date.parse(lesson.endsAt);
   const phaseLine =
     nowMs < Date.parse(lesson.startsAt)
-      ? format(t.opensEarly, { time: formatInZone(lesson.startsAt, 'time', locale, zone) ?? '' })
+      ? format(lesson.items.length > 0 ? m.studentWork.lesson.opensEarly : m.studentWork.lesson.starts, { time: formatInZone(lesson.startsAt, 'time', locale, zone) ?? '' })
       : overtime
         ? format(t.overtime, { time: formatInZone(lesson.closesAt, 'time', locale, zone) ?? '' })
         : null;
@@ -111,7 +111,7 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, asked, refreshE
   });
   const { clearProblem, openSheet } = source;
 
-  // When the extra part opens: said under the row for a moment, or until the next press.
+  // When the extra part opens: said for a moment in place of the line over the numbers, or until the next press.
   const [lockLine, setLockLine] = useState(false);
   useEffect(() => {
     if (!lockLine) return;
@@ -222,7 +222,7 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, asked, refreshE
           if (!lockLine) announce(t.extraLocked);
           setLockLine(!lockLine);
         }}
-        style={styles.locked}
+        style={[styles.locked, theme.tablet ? styles.lockedPlan : null]}
         testID="lesson-extra-locked"
       >
         <Icon name="lock" size={16} color="textMuted" />
@@ -231,16 +231,10 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, asked, refreshE
         </Text>
       </PressableScale>
     ) : null;
-  const lockWords =
-    locked && lockLine ? (
-      <Text variant="small" color="textMuted" testID="lesson-extra-locked-line">
-        {t.extraLocked}
-      </Text>
-    ) : null;
   // No summary at all when the lesson has no items (93-sync-student §2.9 item 6).
   const summary =
     items.length > 0 ? (
-      <LessonSummaryBar lesson={lesson} nowMs={nowMs} serverOffsetMs={serverOffsetMs} closedMain={parts.closedMain} mainTotal={parts.main.length} hasExtra={parts.extra.length > 0} />
+      <LessonSummaryBar lesson={lesson} nowMs={nowMs} serverOffsetMs={serverOffsetMs} closedMain={parts.closedMain} mainTotal={parts.main.length} closedExtra={parts.closedExtra} extraTotal={parts.extra.length} withTeacher={items.filter(waitsForTeacher).length} note={locked && lockLine ? m.studentWork.lesson.extraLocked : null} />
     ) : null;
   const noItems = (
     <Card dashed testID="lesson-no-items">
@@ -269,9 +263,8 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, asked, refreshE
               }
               testID="lesson-items"
             >
-              <LessonPlan items={items} currentId={currentId} onSelect={select} />
+              <LessonPlan items={items} currentId={currentId} sendingId={state.uploadingItemId} onSelect={select} />
               {locked}
-              {lockWords}
             </Panel>
           </Panels>
         </>
@@ -283,9 +276,8 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, asked, refreshE
             noItems
           ) : (
             // The tiles are the progress: «Закрыто 1 из 3» is said to a screen reader, not printed above them.
-            <LessonNumberStrip items={items} currentId={currentId} onSelect={select} accessibilityLabel={closed} trailing={locked} visible={live} />
+            <LessonPhoneNumbers items={items} currentId={currentId} sendingId={state.uploadingItemId} onSelect={select} accessibilityLabel={closed} trailing={locked} visible={live} />
           )}
-          {lockWords}
           {card}
         </>
       )}
@@ -328,7 +320,6 @@ const useStyles = makeStyles((t) => ({
   locked: {
     height: t.sizes.tile,
     minWidth: t.sizes.tile,
-    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -339,4 +330,6 @@ const useStyles = makeStyles((t) => ({
     borderStyle: 'dashed',
     borderColor: t.colors.line2,
   },
+  // Among the tiles of a phone it is as wide as they are.
+  lockedPlan: { alignSelf: 'flex-start' },
 }));

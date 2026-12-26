@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { StudentAttentionItem, CallsAttentionItem } from '@/api/types';
@@ -9,7 +9,7 @@ import { useListPage } from '@/components/list-portions';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { lessonRowName } from '@/domain/auto-title';
 import { describeAttentionItem } from '@/domain/teacher-attention';
-import { keepTogether } from '@/domain/keep-together';
+import { factsOf, keepTogether } from '@/domain/keep-together';
 import { correctedNow } from '@/domain/server-clock';
 import { pickNextLesson } from '@/domain/teacher-home';
 import { format, plural, useI18n } from '@/i18n';
@@ -24,6 +24,7 @@ import {
   Button,
   Card,
   Chip,
+  FactLine,
   Icon,
   IconTile,
   ListCard,
@@ -36,11 +37,12 @@ import {
   Text,
   TextButton,
   navIcons,
+  useTextScale,
 } from '@/ui';
 
 import { joinFacts, keepFact } from './facts-line';
 import { LaterLessons, LiveLessons } from './home/later-lessons';
-import { alsoLive, attentionTarget, laterLessonsView, lessonEndClock, lessonNameLines, lessonWho, shownAttentionTexts } from './home/overview-model';
+import { alsoLive, attentionTarget, callsDetails, laterLessonsView, lessonEndClock, lessonHeadLines, lessonWho, shownAttentionTexts } from './home/overview-model';
 import { PulseCard } from './home/pulse-card';
 
 /**
@@ -64,6 +66,8 @@ import { PulseCard } from './home/pulse-card';
 export function TeacherHomeScreen() {
   const styles = useStyles();
   const theme = useTheme();
+  const window = useWindowDimensions();
+  const { scale } = useTextScale();
   const api = useApi();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.teacherHome;
@@ -96,7 +100,7 @@ export function TeacherHomeScreen() {
   const summary = portion.page;
   const pick = lessons.data ? pickNextLesson(lessons.data.lessons, now) : null;
   const nextLesson = pick?.lesson ?? null;
-  const later = pick ? laterLessonsView(pick, { now, locale, days: dict.planner.common.days, zone }) : null;
+  const later = pick ? laterLessonsView(pick, { now, locale, days: dict.planner.common.days, spanSpoken: mt.spanSpoken, zone }) : null;
 
   const openBoard = (lesson: { id: string }) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id });
   const compose = () => navigation.open({ screen: 'planner.lessonNew' });
@@ -107,8 +111,9 @@ export function TeacherHomeScreen() {
     items.map((item) => {
       const row = describeAttentionItem(item, locale, shownTexts);
       const spoken = describeAttentionItem(item, locale, t);
+      const calls = item.kind === 'calls' ? callsDetails(item, t.attention.andMore, mt) : null;
       // A line wraps between the facts: «1 номер на проверку» does not leave its figure behind. A comma may end a line, a dot not.
-      const details = row.details.map(keepFact).join(', ');
+      const details = calls ?? row.details.map(keepFact).join(', ');
       const chip = <Chip label={row.chip} tone={row.chipTone} size="sm" />;
       return (
         <ListRow
@@ -141,7 +146,7 @@ export function TeacherHomeScreen() {
           }
           subtitleLines={2}
           right={theme.tablet ? chip : undefined}
-          accessibilityLabel={[spoken.title, spoken.chip, joinFacts(spoken.details)].filter(Boolean).join('. ')}
+          accessibilityLabel={[spoken.title, spoken.chip, calls ?? joinFacts(spoken.details)].filter(Boolean).join('. ')}
           onPress={() => navigation.open(attentionTarget(item))}
           testID={`teacher-home-attention-${row.key}`}
         />
@@ -186,18 +191,21 @@ export function TeacherHomeScreen() {
             <IconTile icon={navIcons.teacher.lessons} />
             <View style={styles.lessonTexts}>
               <Text variant={theme.tablet ? 'sectionTitle' : 'bodyBold'} numberOfLines={3}>
-                {lessonNameLines(next.title, theme.tablet)}
+                {lessonHeadLines(next.title, theme.tablet, window.width / scale)}
               </Text>
-              <Text variant="small" color="textMuted" numberOfLines={2} testID="teacher-home-lesson-when">
-                {liveCaption ? (
-                  <Text variant="smallStrong" color="greenText">
-                    {keepTogether(liveCaption.until)}
-                  </Text>
-                ) : (
-                  next.caption
-                )}
-                {liveCaption?.audience ? `\u00a0· ${keepTogether(liveCaption.audience)}` : null}
-              </Text>
+              <FactLine
+                facts={
+                  liveCaption
+                    ? [
+                        <Text key="until" variant="smallStrong" color="greenText">
+                          {keepTogether(liveCaption.until)}
+                        </Text>,
+                        liveCaption.audience && keepTogether(liveCaption.audience),
+                      ]
+                    : factsOf(next.caption)
+                }
+                testID="teacher-home-lesson-when"
+              />
             </View>
           </View>
           <Button

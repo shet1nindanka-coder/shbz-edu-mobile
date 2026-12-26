@@ -1,20 +1,20 @@
+import { Fragment } from 'react';
 import { View } from 'react-native';
 
 import type { ScheduleLessonDto } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
 import { deadlineCaption } from '@/domain/deadline-caption';
-import { keepTimes, keepTogether, nameLines } from '@/domain/keep-together';
+import { factsOf, keepLead, keepTimes, nameLines } from '@/domain/keep-together';
 import { LESSON_OPEN_AFTER_MS, LESSON_OPEN_BEFORE_MS } from '@/domain/lesson-status';
 import { isHomeworkOverdue } from '@/domain/statuses';
 import { countdownParts, dayOffset, pickFollowingLesson, pickNextDeadline, pickNextLesson } from '@/domain/schedule-view';
-import { capitalized } from '@/domain/text';
 import { format, plural, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Card, CardPressArea, Divider, Icon, PressableScale, ProgressBar, Text, useInsideSurface } from '@/ui';
+import { Button, Card, CardPressArea, Divider, FactLine, Icon, PressableScale, ProgressBar, Text, useInsideSurface } from '@/ui';
 
 import type { DeadlineItem } from './deadline-model';
-import { clashingLessons, lessonEnd, teachersLine, topicsBeyondTitle } from './schedule-model';
+import { clashingLessons, joinFacts, lessonEnd, lessonWhen, oneToOne, teachersLine, topicsLine } from './schedule-model';
 
 export type ScheduleNextUpProps = {
   /** The student's own lessons (enrolled or assigned). */
@@ -31,7 +31,7 @@ export type ScheduleNextUpProps = {
   /** The server-corrected clock, ticking every 20 s (site `TICK_MS`). */
   now: number;
   onEnterLesson: () => void;
-  /** A lesson that cannot be entered yet: its window with everything about it, in «Расписание». */
+  /** A lesson that cannot be entered yet: its window with everything about it, over this page (`useLessonSheet`). */
   onOpenLesson: (lesson: ScheduleLessonDto) => void;
   onOpenHomework?: (item: DeadlineItem) => void;
 };
@@ -48,7 +48,8 @@ export function hasNextUp(lessons: readonly ScheduleLessonDto[], deadlines: read
  * already — and its topics, unless the title names them. The countdown gives way to «Перейти к занятию» when the lesson opens
  * (5 minutes before the start, through the 20 minutes after the end). The whole card then opens the «Занятие» tab; before that
  * it opens the window of this very lesson, and so does «Потом: …»: the tab had nothing but the same three lines. Leaders and
- * the phase note are in the card's accessible name (design §1a: one fact per line).
+ * the phase note are in the card's accessible name (design §1a: one fact per line). A lesson set up for the student alone says
+ * «Индивидуальное» in both places: «Потом: Математика» under «Математика» was taken for the same lesson.
  *
  * No word stands over the name (98 §3.7): the day and the countdown say that it is the next one. Only a state does — «Идёт
  * сейчас», «просрочено 3 дня». The name leaves out the day and the time of an auto-title («Математика»): they are under it.
@@ -69,16 +70,7 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], canS
 
   const time = (value: Date) => formatInZone(value, 'time', locale, zone) ?? '';
   const nowDate = new Date(now);
-  const whenOf = (lesson: ScheduleLessonDto): string => {
-    const start = new Date(lesson.startsAt);
-    const range = `${time(start)}–${time(lessonEnd(lesson))}`;
-    const offset = dayOffset(start, nowDate, zone);
-    return offset === 0
-      ? format(t.whenToday, { time: range })
-      : offset === 1
-        ? format(t.whenTomorrow, { time: range })
-        : capitalized(format(t.whenDate, { date: formatInZone(start, 'weekdayDayMonth', locale, zone) ?? '', time: range }));
-  };
+  const whenOf = (lesson: ScheduleLessonDto) => lessonWhen(lesson, now, locale, zone, t);
 
   const lessonCard = (() => {
     if (!next) {
@@ -115,20 +107,20 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], canS
           ? format(t.noteOvertime, { time: time(new Date(end.getTime() + LESSON_OPEN_AFTER_MS)) })
           : null;
     const leaders = teachersLine(lesson, { ...dict.schedule.card, noTeacher: '' }) || null;
-    const topicTitles = topicsBeyondTitle(lesson.nameNearTime, lesson.topicTitles);
-    const topics =
-      topicTitles.length === 0 ? null : format(topicTitles.length === 1 ? t.topicOne : t.topicsMany, { topics: topicTitles.join(', ') });
+    const topics = topicsLine(lesson, t);
+    const alone = oneToOne(lesson, m.student.schedule.individual);
     const following = variant === 'lesson' ? pickFollowingLesson(lessons, lesson, now) : null;
     // Two lessons at one hour are two lessons: the line names one of them.
     const beside = following ? clashingLessons(following, lessons).filter((other) => other.id !== lesson.id).length : 0;
     const followingWhen = following ? [whenOf(following), beside > 0 ? format(m.student.schedule.followingMore, { n: beside }) : null].filter(Boolean).join(' ') : '';
+    const followingName = following ? joinFacts([oneToOne(following, m.student.schedule.individual), following.nameNearTime]) : '';
 
     return (
       <Card padded={false} testID="schedule-next-lesson">
         <CardPressArea
           onPress={open ? onEnterLesson : () => onOpenLesson(lesson)}
           accessibilityLabel={lesson.nameNearTime}
-          accessibilityParts={[kicker, when, countdown, topics, leaders, note]}
+          accessibilityParts={[kicker, alone, when, countdown, topics, leaders, note]}
           style={[styles.lessonArea, nested ? styles.areaNested : null]}
           testID="schedule-next-lesson-card"
         >
@@ -143,17 +135,22 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], canS
           <Text variant="cardTitle" numberOfLines={3}>
             {nameLines(lesson.nameNearTime)}
           </Text>
-          <Text variant="small" color="textMuted" testID="schedule-next-lesson-when">
-            {when}
-            {countdown === null ? null : (
-              <>
-                {'\u00a0· '}
-                <Text variant="smallStrong" color="textStrong" tabular testID="schedule-next-countdown">
-                  {keepTogether(countdown)}
+          {alone ? (
+            <Text variant="small" color="textMuted" testID="schedule-next-lesson-alone">
+              {alone}
+            </Text>
+          ) : null}
+          <FactLine
+            facts={[
+              when,
+              countdown === null ? null : (
+                <Text key="countdown" variant="smallStrong" color="textStrong" tabular testID="schedule-next-countdown">
+                  {countdown}
                 </Text>
-              </>
-            )}
-          </Text>
+              ),
+            ]}
+            testID="schedule-next-lesson-when"
+          />
           {topics ? (
             <Text variant="small" color="textMuted" numberOfLines={2} testID="schedule-next-lesson-topics">
               {topics}
@@ -174,10 +171,10 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], canS
         {following ? (
           <>
             <Divider color="rowBorder" style={nested ? styles.hairlineNested : styles.hairline} />
-            {/* The lesson after it: its name, then when — two short lines instead of one that breaks inside «18:00–19:00». */}
+            {/* The lesson after it: its name, then when — short lines instead of one that breaks inside «18:00–19:00». */}
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel={`${t.followingLabel} ${format(t.following, { title: following.nameNearTime, when: followingWhen })}`}
+              accessibilityLabel={`${t.followingLabel} ${format(t.following, { title: followingName, when: followingWhen })}`}
               onPress={() => onOpenLesson(following)}
               scaleTo={1}
               pressedStyle={styles.pressed}
@@ -185,12 +182,18 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], canS
               testID="schedule-next-following"
             >
               <View style={styles.followingTexts}>
-                <Text variant="small" color="textMuted" numberOfLines={2}>
-                  {`${t.followingLabel} `}
-                  <Text variant="smallStrong" color="label">
-                    {nameLines(following.nameNearTime, { lines: 2 })}
-                  </Text>
-                </Text>
+                <FactLine
+                  factLines={2}
+                  facts={factsOf(followingName).map((part, index) => (
+                    <Fragment key={index}>
+                      {index === 0 ? `${t.followingLabel} ` : null}
+                      <Text variant="smallStrong" color="label">
+                        {part}
+                      </Text>
+                    </Fragment>
+                  ))}
+                  testID="schedule-next-following-name"
+                />
                 <Text variant="small" color="textMuted">
                   {followingWhen}
                 </Text>
@@ -248,21 +251,23 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], canS
           </Text>
         ) : null}
         <Text variant="cardTitle" numberOfLines={2} style={overdue ? styles.gapTop : undefined}>
-          {item.label}
+          {keepLead(item.label)}
         </Text>
         {overdue ? null : (
           // A day or less left: the owner's warning colour (94 R25, the one sanctioned yellow outside a status).
-          <Text variant="small" color={due.urgent ? 'yellowText' : 'textMuted'} style={styles.gapTop} testID="schedule-next-deadline-due">
-            {keepTimes(due.text)}
-            {leftLabel ? (
-              <>
-                {'\u00a0· '}
-                <Text variant="smallStrong" color="textStrong" testID="schedule-next-deadline-left">
-                  {keepTogether(leftLabel)}
+          <FactLine
+            color={due.urgent ? 'yellowText' : 'textMuted'}
+            facts={[
+              keepTimes(due.text),
+              leftLabel ? (
+                <Text key="left" variant="smallStrong" color="textStrong" testID="schedule-next-deadline-left">
+                  {leftLabel}
                 </Text>
-              </>
-            ) : null}
-          </Text>
+              ) : null,
+            ]}
+            style={styles.gapTop}
+            testID="schedule-next-deadline-due"
+          />
         )}
         <ProgressBar value={percent} accessibilityLabel={progress} style={styles.bar} />
         <View style={[styles.gapTop, styles.progress]}>

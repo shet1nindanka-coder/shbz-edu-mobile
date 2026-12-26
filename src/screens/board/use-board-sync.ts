@@ -84,8 +84,17 @@ export function useBoardSync(input: {
       engine.dispose();
       presence.dispose();
       viewStore.dispose();
+      // The next visit begins with the board as it was left, not as it was read when this one began: of three pages it had two, a
+      // teacher came back to the second one, and the line he had just drawn on the third was gone from sight. The answer keeps its
+      // time: `serverNow` in it is of that moment.
+      const key = ['board', 'getBoard', lessonId];
+      queryClient.setQueryData<BoardView>(
+        key,
+        (read) => (read?.snapshot ? { ...read, snapshot: { state: engine.state, items: [...engine.items.values()] } } : undefined),
+        { updatedAt: queryClient.getQueryState(key)?.dataUpdatedAt },
+      );
     };
-  }, [engine, presence, viewStore]);
+  }, [engine, lessonId, presence, queryClient, viewStore]);
 
   const snapshot = useSyncExternalStore(engine.subscribe, engine.getSnapshot, engine.getSnapshot);
   const members = useSyncExternalStore(presence.subscribeMembers, presence.getMembers, presence.getMembers);

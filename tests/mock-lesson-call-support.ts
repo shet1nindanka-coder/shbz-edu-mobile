@@ -7,7 +7,7 @@ import type { DemoCallConnection, DemoCallEvent } from "../src/domain/lesson-cal
 import { CALL_ROOM_TIMINGS } from "../src/mock/rules/lesson-call";
 import { createTestMock, type TestMock } from "../src/mock/testing";
 
-/** Started 25 minutes before the seed, 90 minutes long: Анна leads, Игорь co-leads, Артём, Кирилл and Полина take part. */
+/** Started 25 minutes before the seed, 90 minutes long: Анна leads, Игорь co-leads, Артём and Полина are in the class, Кирилл has not come. */
 export const LIVE = "les_live";
 /** Анна and Даша, starts 10 minutes after the seed. */
 export const SOON = "les_dasha_soon";
@@ -69,3 +69,12 @@ export async function inside(mock: TestMock, login: string, lessonId: string = L
 }
 
 export const callMock = createTestMock;
+
+/** The same with Кирилл in the class: nobody of the lesson is missing in its call. */
+export function wholeClass(): TestMock {
+  const mock = createTestMock();
+  const row = mock.store.participants.by("lessonId", LIVE).find((entry) => entry.studentId === "usr_kirill");
+  assert.ok(row);
+  mock.store.participants.update(row.id, { attendance: "PRESENT" });
+  return mock;
+}

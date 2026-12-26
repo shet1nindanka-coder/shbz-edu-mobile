@@ -81,7 +81,8 @@ export function DraftAddSheet({ visible, participant, topicIds, topicOf, onClose
         onClosed?.();
       }}
       closeLabel={m.common.actions.close}
-      title={dict.planner.lessonManualAdd.label}
+      // Whose set it is, as in the AI pick; the owner keeps the participant while the sheet slides away.
+      title={[dict.planner.lessonManualAdd.label, participant?.studentName].filter(Boolean).join(' · ')}
       footer={
         <View style={styles.footer}>
           <PickedSummary

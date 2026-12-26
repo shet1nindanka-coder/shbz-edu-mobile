@@ -8,7 +8,7 @@ import { ActionSheet } from '@/components/action-sheet';
 import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
 import { NumbersOverview } from '@/components/numbers';
 import { homeworkLabel } from '@/domain/auto-title';
-import { isMissingIn } from '@/domain/check-record';
+import { isLookedAt, isMissingIn } from '@/domain/check-record';
 import { checkSummary, type CheckSummary } from '@/domain/check-summary';
 import { deadlineCaption } from '@/domain/deadline-caption';
 import { pickFocusNumberId } from '@/domain/number-focus';
@@ -38,13 +38,17 @@ import { useHomeworkPhotos } from './use-homework-photos';
 import { useHomeworkTasksPdf } from './use-homework-tasks-pdf';
 import { useKeptVerdicts } from './use-kept-verdicts';
 import { useOnReturn, useScreenLive } from './use-screen-live';
-import { stayUnder, useScrollTo, useShowUnder } from './use-scroll-to';
+import { stayUnder, useBringIntoSight, useScrollTo, useShowUnder } from './use-scroll-to';
 
 /** A title longer than this is set a step smaller: at the full size «ДЗ 1 · Логарифмические уравнения» was three lines, broken after its dot. */
 const LONG_TITLE = 28;
 
 /** A formula is drawn after its card: for so long after a press the page may still move to show the whole statement. */
 const STATEMENT_SETTLE_MS = 700;
+/** The page has gone to its top by then, and what lies below its edge is measured where it will stay. */
+const AT_TOP_MS = 400;
+/** Between the parts of `checkSummary`. */
+const PART_DOT = '\u00a0· ';
 
 export type HomeworkDetailParts = {
   /** The homework's own name, or «ДЗ 2 · Логарифмы, Дроби» — the words of its row in the list. */
@@ -181,9 +185,10 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
   /** The line of a check that has ended; null — every verdict of it has been overruled since. */
   const outcomeOf = (ended: StudentCheckDto): { tone: CheckSummary['tone'] | 'error'; text: string; counted?: boolean } | null => {
     if (ended.status === 'FAILED') return { tone: 'error', text: checkErrorText(ended.errorCode, dict.student.checkErrors) };
-    if (ended.results.length === 0) return { tone: 'warning', text: t.statusDoneEmpty };
-    // What the device remembers of it: the bell says the same, and a number given after the hand-in could not be in its photos.
+    // What the device remembers of it: the bell says the same, a number given after the hand-in could not be in its photos, and one
+    // that waits for the teacher since an earlier hand-in still does.
     const record = records.find((entry) => entry.id === ended.id);
+    if ((record ?? ended).results.length === 0) return { tone: 'warning', text: t.statusDoneEmpty };
     const words = { correct: copy.correct, counted: copy.counted, redo: copy.redo, teacher: copy.teacher, missing: copy.missing, more: copy.more };
     return record ? checkSummary(record.results, record.numbers, words, record.askedId) : null;
   };
@@ -245,6 +250,7 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
   const numbersRef = useRef<ViewInstance>(null);
   const statementRef = useRef<ViewInstance>(null);
   const showUntil = useRef(0);
+  const revealUntil = useRef(0);
   const showUnder = useShowUnder(scrollRef, { underStatusBar: !grid });
   const showUnderRef = useRef(showUnder);
   useEffect(() => {
@@ -260,8 +266,24 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
     // Once per arrival: what else changes on the page does not move it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arrival]);
+  // He has come for the result: the number it is about is seen with its whole statement, not with the button that covered it (Артём).
+  const bringIntoSight = useBringIntoSight(scrollRef, { underStatusBar: !grid });
+  const reveal = () => {
+    if (!isTyping()) bringIntoSight(statementRef.current, numbersRef.current, covered);
+  };
+  const revealRef = useRef(reveal);
+  useEffect(() => {
+    revealRef.current = reveal;
+  });
+  useEffect(() => {
+    if (cameForId === null) return;
+    revealUntil.current = Date.now() + STATEMENT_SETTLE_MS;
+    const timer = setTimeout(() => revealRef.current(), AT_TOP_MS);
+    return () => clearTimeout(timer);
+  }, [cameForId]);
   const pick = (id: string) => {
     setPicked({ id, own: true });
+    revealUntil.current = 0;
     showUntil.current = Date.now() + STATEMENT_SETTLE_MS;
   };
 
@@ -313,7 +335,7 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
             fact === 'withMistakes' && !outcome?.counted
             ? format(words.withMistakes, { n: mistakes })
             : undefined;
-    // «Всё уже решено раньше» has said already where the marks of a done one are from.
+    // «Сдавать ничего не нужно» of a done one: where its marks are from does not matter any more.
     const hint = homeworkHint(deadline.attention, marksAreOld(assignment) && !completed);
     const line = hint === 'overdue' ? dict.student.homework.overdueStillOpen : hint === 'oldMarks' ? words.oldMarks : dict.student.homework.statusHint;
 
@@ -353,7 +375,8 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
           <View ref={resultRef} collapsable={false}>
             <Notice
               tone={outcome.tone}
-              text={outcome.text}
+              // A line for each: joined by dots they wrapped anywhere, «· На фото» / «не нашли: 010211». Spoken, as in the bell, with the dots.
+              text={outcome.text.split(PART_DOT).join('\n')}
               onDismiss={close}
               dismissLabel={m.common.actions.close}
               // A check that ends on this page is spoken by `useHomeworkCheck`, and the line that stands there from the visit before
@@ -399,10 +422,12 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
                 noteMaxLength={data.limits.noteMaxLength}
                 result={verdicts[selected.homeworkNumberId]?.result}
                 earlier={isEarlierVerdict(verdicts[selected.homeworkNumberId], latestCheck)}
+                looked={isLookedAt(records, selected.homeworkNumberId, selected.status)}
                 notFound={!running && isMissingIn(records.find((record) => record.id === latestCheck?.id), selected.homeworkNumberId)}
                 statementRef={statementRef}
                 onStatementLayout={() => {
                   if (Date.now() < showUntil.current) showUnder(statementRef.current, numbersRef.current, covered);
+                  else if (Date.now() < revealUntil.current) reveal();
                 }}
                 topicTitle={manyTopics ? selected.topicTitle : null}
               />

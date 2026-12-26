@@ -8,7 +8,7 @@ export { BottomSheet, type BottomSheetProps } from './bottom-sheet';
 export { OverlayCoverSlot, coveredAccessibilityProps, isOverlayCovered, setOverlayCover, useOverlayCovered } from './overlay-cover';
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from './button';
 export { Card, CardPressArea, SurfaceScope, useInsideSurface, useOnSheet, type CardPressAreaProps, type CardProps, type CardVariant } from './card';
-export { DockInsetProvider, setFloatingInset, useDockInset, useFloatingInset } from './dock-inset';
+export { DockInsetProvider, setFloatingInset, setPinnedFooterInset, useDockInset, useFloatingInset, usePinnedFooterInset } from './dock-inset';
 export {
   Glass,
   GlassBackdropHost,
@@ -52,6 +52,7 @@ export {
   type DateTimeParts,
   type TodayInput,
 } from './internal/date-time';
+export { FactLine, type FactLineProps } from './fact-line';
 export { hitSlopFor, PressableScale, type PressableScaleProps, type PressableState } from './internal/pressable-scale';
 export { markNoEnter } from './internal/no-enter';
 export { ListCard, ListCardTitle, useRowInset, type ListCardProps, type ListCardTitleProps } from './list-card';
@@ -61,7 +62,7 @@ export { LaunchArt, type LaunchArtProps } from './launch-art';
 export { Logo, type LogoProps } from './logo';
 export { MetricPill, type MetricPillProps } from './metric-pill';
 export { NavCard, type NavCardProps, type NavCardStat } from './nav-card';
-export { NumberTile, STATUS_ICONS, type NumberTileProps } from './number-tile';
+export { DenseTiles, NumberTile, STATUS_ICONS, type NumberTileProps } from './number-tile';
 export { Notice, type NoticeProps, type NoticeTone } from './notice';
 export { PageGlow, type PageGlowProps } from './page-glow';
 export { Panel, Panels, type PanelProps, type PanelsProps } from './panels';

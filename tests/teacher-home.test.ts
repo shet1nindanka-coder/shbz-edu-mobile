@@ -11,7 +11,8 @@ import { fixedOffsetZone } from "../src/domain/time-zone";
 import { getDictionary } from "../src/i18n/get-dictionary";
 import { format } from "../src/lib/i18n/format";
 import { pickNextLesson } from "../src/domain/teacher-home";
-import { alsoLive, attentionTarget, inPairs, laterLessonsView, lessonEndClock, lessonWho, pulseRest, pulseRowView } from "../src/screens/teacher/home/overview-model";
+import { getMobileDictionary } from "../src/i18n/mobile";
+import { alsoLive, attentionTarget, callsDetails, inPairs, laterLessonsView, lessonEndClock, lessonHeadLines, lessonNameLines, lessonWho, pulseRest, pulseRowView } from "../src/screens/teacher/home/overview-model";
 
 const lesson = (id: string, extra: Partial<LessonListItem> = {}): LessonListItem => ({
   id,
@@ -43,12 +44,18 @@ describe("overview: the lessons after the nearest one (99 §7.2)", () => {
     lesson(id, { autoTitle: true, title: "Математика, понедельник 12:30", nameNearTime: "Математика", soloStudentName: name, startsAt, ...extra });
   const later = (lessons: LessonListItem[]) => {
     const pick = pickNextLesson(lessons, now);
-    return pick ? laterLessonsView(pick, { now, locale: "ru", days, zone }) : null;
+    return pick ? laterLessonsView(pick, { now, locale: "ru", days, spanSpoken: getMobileDictionary("ru").teacher.home.spanSpoken, zone }) : null;
   };
   const next = solo("next", "Илья Смирнов", "2026-11-16T09:30:00.000Z");
 
-  it("one more lesson today is a line with its time", () => {
-    assert.deepEqual(later([solo("then", "Даша Белова", "2026-11-16T14:40:00.000Z"), next]), { kind: "then", id: "then", who: "Даша Белова", when: "17:40" });
+  it("one more lesson today is a line with its time, from and till", () => {
+    assert.deepEqual(later([solo("then", "Даша Белова", "2026-11-16T14:40:00.000Z", { durationMinutes: 45 }), next]), {
+      kind: "then",
+      id: "then",
+      who: "Даша Белова",
+      when: "17:40–18:25",
+      whenSpoken: "17:40, до 18:25",
+    });
   });
 
   it("several are rows by the time, up to four, and the rest is a number", () => {
@@ -56,10 +63,10 @@ describe("overview: the lessons after the nearest one (99 §7.2)", () => {
     assert.deepEqual(later([next, ...today.slice(0, 4)]), {
       kind: "today",
       rows: [
-        { id: "l1", time: "13:30", who: "Ученик 1" },
-        { id: "l2", time: "14:30", who: "Ученик 2" },
-        { id: "l3", time: "15:30", who: "Ученик 3" },
-        { id: "l4", time: "16:30", who: "Ученик 4" },
+        { id: "l1", time: "13:30–14:30", timeSpoken: "13:30, до 14:30", who: "Ученик 1" },
+        { id: "l2", time: "14:30–15:30", timeSpoken: "14:30, до 15:30", who: "Ученик 2" },
+        { id: "l3", time: "15:30–16:30", timeSpoken: "15:30, до 16:30", who: "Ученик 3" },
+        { id: "l4", time: "16:30–17:30", timeSpoken: "16:30, до 17:30", who: "Ученик 4" },
       ],
       hidden: 0,
     });
@@ -72,14 +79,22 @@ describe("overview: the lessons after the nearest one (99 §7.2)", () => {
     const tomorrow = solo("tomorrow", "Лев Орлов", "2026-11-17T12:00:00.000Z");
     assert.equal(later([next, tomorrow]), null);
     const live = solo("live", "Илья Смирнов", "2026-11-16T08:30:00.000Z", { status: "ACTIVE" });
-    assert.deepEqual(later([live, tomorrow]), { kind: "then", id: "tomorrow", who: "Лев Орлов", when: "завтра, 15:00" });
-    assert.deepEqual(later([live, solo("far", "Лев Орлов", "2026-11-20T12:00:00.000Z")]), { kind: "then", id: "far", who: "Лев Орлов", when: "пт, 20 ноября, 15:00" });
+    assert.deepEqual(later([live, tomorrow]), { kind: "then", id: "tomorrow", who: "Лев Орлов", when: "завтра, 15:00", whenSpoken: "завтра, 15:00" });
+    assert.deepEqual(later([live, solo("far", "Лев Орлов", "2026-11-20T12:00:00.000Z")]), { kind: "then", id: "far", who: "Лев Орлов", when: "пт, 20 ноября, 15:00", whenSpoken: "пт, 20 ноября, 15:00" });
     assert.equal(later([live]), null);
   });
 
   it("calls a lesson of several, an open one and an own title by the name without the time", () => {
     assert.equal(lessonWho({ soloStudentName: "Даша Белова", nameNearTime: "Математика" }), "Даша Белова");
     assert.equal(lessonWho({ soloStudentName: null, nameNearTime: "Открытое занятие · Производная" }), "Открытое занятие · Производная");
+  });
+
+  it("a name beside the button of the card breaks at its dot on an upright tablet, a row has the whole width", () => {
+    const name = "Открытое занятие · Логарифмические уравнения";
+    const lines = "Открытое занятие\nЛогарифмические уравнения";
+    assert.deepEqual([375, 820, 1180].map((width) => lessonHeadLines(name, width >= 768, width)), [lines, lines, name.replace(" ·", "\u00a0·")]);
+    assert.equal(lessonNameLines(name, true), name.replace(" ·", "\u00a0·"));
+    assert.equal(lessonHeadLines("Открытое занятие · Производная", true, 820), "Открытое занятие\u00a0· Производная");
   });
 
   it("a second lesson that is on right now is not lost (test people, 26.12.2026)", () => {
@@ -133,6 +148,21 @@ describe("overview: «Требует внимания»", () => {
     assert.deepEqual(attentionTarget(student()), { screen: "teacher.student.review", studentId: "s1" });
     assert.deepEqual(attentionTarget(student({ reason: "review", review: 2, reviewLessonId: "les" })), { screen: "planner.lessonBoard", lessonId: "les" });
     assert.deepEqual(attentionTarget({ kind: "calls", level: "warn", due: 2, overdue: 0, names: [] }), { screen: "calls.list" });
+  });
+
+  it("the calls row says who is overdue and whom it is time to call (test people, 26.12.2026)", () => {
+    const read = (locale: "ru" | "en", overdue: number, due: number, names: string[]) =>
+      callsDetails({ overdue, due, names }, getDictionary(locale).teacherHome.attention.andMore, getMobileDictionary(locale).teacher.home).replace(/\u00a0/g, " ");
+    assert.equal(read("ru", 1, 3, ["Кирилл", "Софья", "Артём", "Мария"]), "просрочено: Кирилл; пора: Софья, Артём, Мария");
+    assert.equal(read("en", 1, 1, ["Kirill", "Sofia"]), "overdue: Kirill; due: Sofia");
+    // Three names in each part, then a number.
+    assert.equal(read("ru", 4, 5, ["А", "Б", "В", "Г", "Д", "Е", "Ж", "З", "И"]), "просрочено: А, Б, В и ещё 1; пора: Д, Е, Ж и ещё 2");
+    // Of one kind the names stand alone: the chip says which.
+    assert.equal(read("ru", 0, 2, ["Софья", "Артём"]), "Софья, Артём");
+    assert.equal(read("ru", 4, 0, ["А", "Б", "В", "Г"]), "А, Б, В и ещё 1");
+    // Fewer names than overdue calls came: only those that are known.
+    assert.equal(read("ru", 3, 2, ["Кирилл"]), "Кирилл");
+    assert.equal(read("ru", 0, 1, []), "");
   });
 });
 

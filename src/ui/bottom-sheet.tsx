@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -7,6 +7,7 @@ import {
   ScrollView,
   useWindowDimensions,
   View,
+  type ScrollViewInstance,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
@@ -14,9 +15,13 @@ import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-na
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { factsOf, titleLines } from '@/domain/keep-together';
 import { makeStyles, useTheme } from '@/theme';
 
+import { accessibilityLabelOf } from './a11y';
 import { SurfaceScope } from './card';
+import { FactLine } from './fact-line';
+import { effectiveFontScale } from './font-scale';
 import { Glass } from './glass';
 import { IconButton } from './icon-button';
 import { MODAL_ORIENTATIONS, absoluteFill } from './internal/layout';
@@ -34,8 +39,10 @@ export type BottomSheetProps = {
   onClose: () => void;
   /** Accessible name of the backdrop and of the close button, e.g. "Закрыть". */
   closeLabel: string;
-  /** Title row (17 / 700; 20 on a tablet). */
+  /** Title row (17 / 700; 20 on a tablet). The name of a lesson that does not fit one line breaks at its dot by itself (`titleLines`). */
   title?: string;
+  /** What the sheet is about, small and muted right under the title and read with it; facts joined by a dot wrap between them. */
+  subtitle?: string;
   /** Show the "×" button in the title row. Default: on when there is a title. */
   showClose?: boolean;
   /** `false` blocks every way of closing (a request is pending). Default `true`. */
@@ -54,6 +61,8 @@ export type BottomSheetProps = {
    * it changed with every number, and «Дальше» left the finger.
    */
   scrollKey?: string;
+  /** The scroller of the content, for an owner who brings a part of it into sight. */
+  scrollRef?: Ref<ScrollViewInstance>;
   /** Horizontal + bottom padding around the content. Default on. */
   padded?: boolean;
   /**
@@ -83,11 +92,13 @@ export function BottomSheet({
   onClose,
   closeLabel,
   title,
+  subtitle,
   showClose,
   dismissible = true,
   scrimGuardMs = 0,
   scroll = true,
   scrollKey,
+  scrollRef,
   padded = true,
   footer,
   maxHeightRatio = 0.88,
@@ -194,6 +205,9 @@ export function BottomSheet({
   const steady = wide && footer !== undefined && scrollKey !== undefined;
   const maxHeight = Math.round((window.height - insets.top) * maxHeightRatio);
   const closeVisible = showClose ?? Boolean(title);
+  const sheetWidth = wide ? Math.min(theme.sizes.dialogMaxWidth, window.width - 2 * theme.space.gutter) : window.width;
+  const titleRoom = sheetWidth - 2 * theme.space.card - (closeVisible ? theme.sizes.minTouch + theme.space.md : 0);
+  const heading = title ? titleLines(title, titleRoom, theme.typography.dialogTitle.fontSize * effectiveFontScale(window.fontScale)) : title;
   // The keyboard covers the home indicator (iOS): while it is up, its inset would only leave an empty
   // strip between the sheet's last row and the keys.
   const homeInset = keyboardShown ? 0 : insets.bottom;
@@ -264,9 +278,22 @@ export function BottomSheet({
                 <View style={styles.grabber} />
                 {title || closeVisible ? (
                   <View style={styles.titleRow}>
-                    <Text variant="dialogTitle" numberOfLines={2} accessibilityRole="header" style={styles.title}>
-                      {title}
-                    </Text>
+                    <View style={styles.titles}>
+                      <Text
+                        variant="dialogTitle"
+                        numberOfLines={heading?.includes('\n') ? 3 : 2}
+                        accessibilityRole="header"
+                        // One heading for a screen reader: the line under it says what the title is about.
+                        accessibilityLabel={subtitle ? accessibilityLabelOf([title, subtitle]) : heading?.includes('\n') ? title : undefined}
+                      >
+                        {heading}
+                      </Text>
+                      {subtitle ? (
+                        <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                          <FactLine facts={factsOf(subtitle)} factLines={2} />
+                        </View>
+                      ) : null}
+                    </View>
                     {closeVisible ? (
                       <IconButton
                         icon="close"
@@ -283,6 +310,7 @@ export function BottomSheet({
             {scroll ? (
               <ScrollView
                 key={scrollKey}
+                ref={scrollRef}
                 style={[styles.scroll, wide && !footer ? styles.scrollWide : null, steady ? styles.scrollSteady : null]}
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
@@ -335,8 +363,9 @@ const useStyles = makeStyles((t) => ({
     paddingTop: t.space.md,
     minHeight: t.sizes.minTouch,
   },
-  title: { flex: 1, minWidth: 0 },
-  close: {},
+  // The button stands level with a title of one line; a longer title and the line under it grow down and leave it there.
+  titles: { flex: 1, minWidth: 0, minHeight: t.sizes.minTouch, justifyContent: 'center', gap: t.space.xxxs },
+  close: { alignSelf: 'flex-start' },
   scroll: { flexShrink: 1 },
   // A centred window has round corners at the bottom too: rows that run to its edges, their hairlines and the fill of a
   // selected one, end with them.

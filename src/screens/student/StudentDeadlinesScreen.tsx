@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ScrollViewInstance } from 'react-native';
 
 import { qk, useApi } from '@/api';
 import type { ScheduleLessonDto } from '@/api/types';
@@ -14,15 +15,14 @@ import { ShellAppBar, screenTitle } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { ListCard, ListRow, Panel, Panels, Screen, useRowInset } from '@/ui';
+import { ListCard, ListRow, Panel, Panels, Screen, useDockInset, useRowInset } from '@/ui';
 
 import { CalendarSkeleton } from './study/calendar-skeleton';
 import { toDeadlineItems, type DeadlineItem } from './study/deadline-model';
 import { RefreshError, staleDataFailure } from './study/refresh-error';
 import { ScheduleCalendar } from './study/schedule-calendar';
 import { ScheduleDayPanel } from './study/schedule-day-panel';
-import { ScheduleLessonSheet } from './study/schedule-lesson-sheet';
-import { ScheduleLessonList } from './study/schedule-lessons';
+import { ScheduleLessonList, SchedulePastLessons } from './study/schedule-lessons';
 import {
   bucketByDay,
   monthOf,
@@ -35,8 +35,8 @@ import {
   type ScheduleMonth,
 } from './study/schedule-model';
 import { ScheduleNextUp, hasNextUp } from './study/schedule-next-up';
-import { useScheduleAction } from './study/use-schedule-action';
-import { useScrollTo } from './work/use-scroll-to';
+import { useLessonSheet } from './study/use-lesson-sheet';
+import { useScrollTo, useShowUnder } from './work/use-scroll-to';
 
 /** The clock of the next-up card (site `TICK_MS`): the «Перейти к занятию» button appears without a refetch. */
 const TICK_MS = 20_000;
@@ -49,9 +49,10 @@ export type StudentDeadlinesScreenProps = NonNullable<ScreenParams['student.dead
  * §3.7, 97-sync-student-shell §2.6). From the top: the next lesson with a countdown and the nearest deadline; the month with
  * the picked day under it in the same card (lessons and homework deadlines of that day); then ONE card of the lessons ahead,
  * the day in every row — «Мои занятия» and «Можно записаться» are titled parts of it, when both are there. Nothing stands above
- * a card. A lesson row opens a sheet with its action (sign up, cancel, ask to join, withdraw the request, go to the lesson).
- * Days and times are in the device zone. A link may name a day (`?day=`, a lesson the bell tells of) or a lesson (`?lesson=`, the
- * card of «Обзор»): the day is picked and the lesson's sheet opens; followed once, an unknown lesson is ignored.
+ * a card. Last of all the student's own lessons that are over, folded (owner 23.12.2026; the calendar has them as dots only). A
+ * lesson row opens a sheet with its action (sign up, cancel, ask to join, withdraw the request, go to the lesson).
+ * Days and times are in the device zone. A link may name a day (`?day=`) or a lesson (`?lesson=`, the bell's «Назначено занятие»):
+ * the day is picked and the lesson's sheet opens; followed once, an unknown lesson is ignored.
  *
  * With no lessons of one's own ahead the open ones stand above the month, whole (owner, 09.12.2026; a tablet has them in the
  * right panel anyway) — and stay there for the visit: signing up for one must not turn the page over under the finger. That nothing is ahead is said once: by the card on top or, without one, by one line under the month.
@@ -83,7 +84,7 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId 
   useRefetchOnFocus([schedule, deadlines]);
   // At a lesson's start «Записаться» turns into «Попроситься», at its end «Идёт» into «Прошло» (R-RT1).
   useScheduleChangeRefresh(schedule.data?.lessons, schedule.data?.serverNow, schedule.refetch);
-  const action = useScheduleAction();
+  const { open: openLesson, sheet } = useLessonSheet();
 
   // The first frame counts from the server's time (site: `serverNow`), then the device clock ticks on.
   const deviceNow = useNowTick(TICK_MS);
@@ -98,9 +99,6 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId 
   const [pickedKey, setPickedKey] = useState<string | null>(null);
   const month = chosenMonth ?? todayMonth;
   const selectedKey = pickedKey ?? todayKey;
-
-  const [sheetLessonId, setSheetLessonId] = useState<string | null>(null);
-  const [sheetVisible, setSheetVisible] = useState(false);
 
   const lessons = useMemo(() => schedule.data?.lessons ?? [], [schedule.data]);
   const items = useMemo(() => (deadlines.data ? toDeadlineItems(deadlines.data.items, locale) : []), [deadlines.data, locale]);
@@ -123,9 +121,6 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId 
   const lessonsByDay = useMemo(() => bucketByDay(lessons, (lesson) => lesson.startsAt, zone), [lessons, zone]);
   const deadlinesByDay = useMemo(() => bucketByDay(items, (item) => item.deadlineAt, zone), [items, zone]);
 
-  // The sheet reads the lesson from the latest schedule: after a request it shows the new state.
-  const sheetLesson = sheetLessonId ? (lessons.find((lesson) => lesson.id === sheetLessonId) ?? null) : null;
-
   const { scrollRef, dayPanelRef, onDayPanelLayout, reveal } = useDayPanelReveal();
   const pickDay = (dayKey: string) => {
     setPickedKey(dayKey);
@@ -137,10 +132,7 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId 
     setChosenMonth(monthOfDayKey(dayKey));
     pickDay(dayKey);
   };
-  const openLesson = (lesson: ScheduleLessonDto) => {
-    setSheetLessonId(lesson.id);
-    setSheetVisible(true);
-  };
+  const pressLesson = (lesson: ScheduleLessonDto) => openLesson(lesson.id);
   // The link is followed once, when the schedule has come and the page is in front; then its params go, so the same lesson can be
   // asked for again.
   const link = linkedDay || linkedLessonId ? `${linkedDay ?? ''} ${linkedLessonId ?? ''}` : null;
@@ -154,7 +146,7 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId 
       setPickedKey(dayKey);
       setChosenMonth(monthOfDayKey(dayKey));
     }
-    if (linked) openLesson(linked);
+    if (linked) openLesson(linked.id);
   }
   useEffect(() => {
     if (followed === null || !focused) return;
@@ -163,15 +155,11 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId 
   }, [followed, focused, navigation, reveal, theme.tablet]);
 
   const scrollTo = useScrollTo(scrollRef, { underStatusBar: true });
+  const listsRef = useRef<ScrollViewInstance>(null);
+  // «Прошедшие занятия» is the last row: without this only its arrow turned, and the lessons were under the edge.
+  const showPast = useShowUnder(theme.tablet ? listsRef : scrollRef, { underStatusBar: !theme.tablet });
+  const dockInset = useDockInset();
   const openHomework = (item: DeadlineItem) => navigation.open({ screen: 'student.homework', assignmentId: item.assignmentId });
-  const enterLesson = () => {
-    setSheetVisible(false);
-    navigation.open({ screen: 'student.lesson' });
-  };
-  const openBoardPdf = (lessonId: string) => {
-    setSheetVisible(false);
-    navigation.open({ screen: 'board.pdf', lessonId });
-  };
 
   const title = screenTitle('student.deadlines', m.shell.tabs);
   const failed = isLoadFailed(schedule) ? schedule : isLoadFailed(deadlines) ? deadlines : null;
@@ -185,8 +173,8 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId 
       deadlines={items}
       canSignUp={sections.open.length > 0}
       now={now}
-      onEnterLesson={enterLesson}
-      onOpenLesson={openLesson}
+      onEnterLesson={() => navigation.open({ screen: 'student.lesson' })}
+      onOpenLesson={pressLesson}
       onOpenHomework={openHomework}
     />
   );
@@ -218,42 +206,24 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId 
           nearestKey={nearestEventDay(lessonsByDay, deadlinesByDay, todayKey)}
           now={now}
           onJump={jumpToDay}
-          onOpenLesson={openLesson}
+          onOpenLesson={pressLesson}
           onOpenHomework={openHomework}
         />
       }
     />
   );
+  const rowsProps = {
+    onOpenLesson: pressLesson,
+    dayPlace: theme.tablet ? 'beside' : 'above',
+    onShowDay: theme.tablet ? undefined : () => scrollTo(dayPanelRef.current),
+    now,
+  } as const;
   const list = layout.list ? (
-    <ScheduleLessonList
-      rows={layout.list}
-      parts={layout.parts}
-      onOpenLesson={openLesson}
-      dayPlace={theme.tablet ? 'beside' : 'above'}
-      onShowDay={theme.tablet ? undefined : () => scrollTo(dayPanelRef.current)}
-      now={now}
-      testID="schedule-list"
-    />
+    <ScheduleLessonList {...rowsProps} rows={layout.list} parts={layout.parts} testID="schedule-list" />
   ) : layout.empty ? (
     <NothingAhead text={dict.schedule.empty.student} />
   ) : null;
-  const sheet = (
-    <ScheduleLessonSheet
-      lesson={sheetLesson}
-      lessons={lessons}
-      visible={sheetVisible}
-      now={now}
-      action={action}
-      onClose={() => setSheetVisible(false)}
-      onClosed={() => setSheetLessonId(null)}
-      onEnterLesson={enterLesson}
-      onOpenBoardPdf={openBoardPdf}
-      onReopen={(lessonId) => {
-        setSheetLessonId(lessonId);
-        setSheetVisible(true);
-      }}
-    />
-  );
+  const past = <SchedulePastLessons {...rowsProps} rows={layout.past} total={sections.past.length} onUnfold={(rows, toggle) => showPast(rows, toggle, theme.tablet ? 0 : dockInset)} />;
 
   if (theme.tablet && loaded) {
     return (
@@ -265,9 +235,10 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId 
           <Panel padded={false} contentStyle={styles.month} refreshing={refreshing} onRefresh={refresh} testID="schedule-month-panel">
             {calendar(true)}
           </Panel>
-          <Panel contentStyle={styles.lists} testID="schedule-lists-panel">
+          <Panel contentStyle={styles.lists} scrollRef={listsRef} testID="schedule-lists-panel">
             {nextUp}
             {list}
+            {past}
           </Panel>
         </Panels>
         {sheet}
@@ -294,6 +265,7 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId 
           {layout.openFirst ? list : null}
           {calendar(false)}
           {layout.openFirst ? null : list}
+          {past}
         </>
       ) : failed ? (
         <LoadFailure query={failed} testID="deadlines-error" />

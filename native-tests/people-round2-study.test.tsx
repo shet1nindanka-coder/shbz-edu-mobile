@@ -102,8 +102,8 @@ describe('the page of a number (Полина, Даша, Саша, Софья)', 
 
   it('promises that the teacher sees the question only where he does (Игорь)', async () => {
     const app = await visit({ as: 'sofia@example.com', url: '/student/numbers/118' });
-    expect(prop(app, 'number-note-input', 'placeholder')).toBe('Заметка для себя');
-    expect(prop(app, 'number-note-input', 'accessibilityLabel')).toBe('Заметка, № 118');
+    expect(prop(app, 'number-note-input', 'placeholder')).toBe('Заметка для себя — учитель её не увидит');
+    expect(prop(app, 'number-note-input', 'accessibilityLabel')).toBe('Заметка для себя, № 118. Учитель её не увидит');
     await app.rntl.fireEvent.changeText(byTestId(app, 'number-note-input') as never, 'повторить');
     await wait(app, 3_000, 'saved');
     expect(textIn(app, 'number-note-status')).toBe('Сохранено');
@@ -164,10 +164,11 @@ describe('the bell (Кирилл, Даша, Вера, Саша, Софья)', ()
 describe('the deadline in the schedule (Полина, Артём)', () => {
   it.each<PersonaLogin>(['polina@example.com', 'ilya@example.com'])('%s: the words of the page of the homework', async (login) => {
     const app = await visit({ as: login, url: '/student/deadlines' });
-    const [due, left] = textIn(app, 'schedule-next-deadline-due').split(' · ');
+    const left = hasTestId(app, 'schedule-next-deadline-left') ? textIn(app, 'schedule-next-deadline-left') : '';
+    const due = textIn(app, 'schedule-next-deadline-due').replace(left, '');
     // «осталось …» only when the caption has not said it: not beside «завтра» and «сегодня».
-    expect(left === undefined).toBe(/^(сегодня|завтра)/.test(due));
-    if (left !== undefined) expect(left).toMatch(/^осталось \d+ д/);
+    expect(left === '').toBe(/^(сегодня|завтра)/.test(due));
+    if (left !== '') expect(left).toMatch(/^осталось \d+ д/);
     await tap(app, '#schedule-next-deadline');
     expect(textIn(app, 'homework-numbers')).toContain(due);
   });

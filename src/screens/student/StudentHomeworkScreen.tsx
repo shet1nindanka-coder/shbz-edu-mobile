@@ -1,11 +1,12 @@
 import { useRef } from 'react';
-import type { ScrollViewInstance } from 'react-native';
+import { useWindowDimensions, type ScrollViewInstance } from 'react-native';
 
+import { titleLines } from '@/domain/keep-together';
 import { useI18n } from '@/i18n';
 import type { ScreenParams } from '@/navigation';
 import { DetailAppBar } from '@/screens/shell';
 import { useTheme } from '@/theme';
-import { Screen, Text } from '@/ui';
+import { Screen, Text, useTextScale } from '@/ui';
 
 import { StudentHomeworksScreen } from './StudentHomeworksScreen';
 import { HomeworkDetail } from './work/homework-detail';
@@ -25,6 +26,10 @@ export function StudentHomeworkScreen(props: StudentHomeworkScreenProps) {
 function HomeworkPage({ assignmentId, checked, number }: StudentHomeworkScreenProps) {
   const { m } = useI18n();
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const theme = useTheme();
+  const { scale } = useTextScale();
+  // Beside the two round buttons, the PDF of the tasks and the theory.
+  const titleRoom = useWindowDimensions().width - 2 * theme.space.gutter - 2 * theme.sizes.minTouch - theme.space.sm - theme.space.md;
   return (
     <HomeworkDetail
       assignmentId={assignmentId}
@@ -43,8 +48,8 @@ function HomeworkPage({ assignmentId, checked, number }: StudentHomeworkScreenPr
               // the statement on a small phone.
               titleNode={
                 longTitle ? (
-                  <Text variant="pageTitleRow" accessibilityRole="header">
-                    {title}
+                  <Text variant="pageTitleRow" accessibilityRole="header" accessibilityLabel={title}>
+                    {titleLines(title, titleRoom, theme.typography.pageTitleRow.fontSize * scale)}
                   </Text>
                 ) : undefined
               }

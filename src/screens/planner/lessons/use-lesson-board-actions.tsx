@@ -4,12 +4,13 @@ import { useWindowDimensions } from 'react-native';
 import type { LessonBoardModel } from '@/api/types';
 import { useLessonHeaderActions } from '@/components/lesson-call-button';
 import type { Handout } from '@/components/lessons';
-import { useI18n } from '@/i18n';
+import { formatClockTime } from '@/domain/dates';
+import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { useTheme } from '@/theme';
 import { Button } from '@/ui';
 
-import { lessonStateAction, showsWhiteboardButton } from './board-logic';
+import { lessonStateAction, showsWhiteboardButton, whiteboardOpensAt } from './board-logic';
 import type { LessonBoardController } from './use-lesson-board';
 
 export type LessonBoardActions = {
@@ -31,24 +32,28 @@ const HEADER_MIN_WINDOW = 1180;
 
 /**
  * The buttons of a lesson (owner 22 – 23.12.2026; 95-sync-lessons §2.3.2, 96 R2, R3): the whiteboard and the call in the
- * header, and ONE action of the current state — «Скачать PDF» before the start, «Завершить занятие» while it runs,
+ * header, and ONE action of the current state — «Задания (PDF)» before the start, «Завершить занятие» while it runs,
  * «Выдать ДЗ по итогам» after it; nothing in the five minutes when the students may enter and the lesson has not begun.
- * Everything else is in «⋯».
+ * Everything else is in «⋯». Once homework has been given from the lesson (`homeworkGiven`) the last button is quiet and says
+ * «Выдать ещё ДЗ»: the same green one looked as if nothing had been given.
  */
 export function useLessonBoardActions(
   lesson: LessonBoardModel,
   controller: LessonBoardController,
-  { handout, openHandout, onFinish }: { handout: Handout; openHandout: () => void; onFinish: () => void },
+  { handout, openHandout, onFinish, homeworkGiven }: { handout: Handout; openHandout: () => void; onFinish: () => void; homeworkGiven: boolean },
 ): LessonBoardActions {
   const theme = useTheme();
   const window = useWindowDimensions();
   const navigation = useAppNavigation();
-  const { dict } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.lessonBoard;
+  const pdfTasks = dict.students.review.pdfTasks;
   const inHeader = theme.tablet && window.width >= HEADER_MIN_WINDOW;
 
   // The lesson's whiteboard, inside its window (30 min before the start … 1 h after the end), re-checked with
-  // the board's clock: the main action while the lesson has not ended (94 R9).
+  // the board's clock: the main action while the lesson has not ended (94 R9). Earlier that day it stands there grey with its
+  // hour, as the call does: beside «Видеозвонок с 17:10» its absence read as «there will be no board».
+  const opensAt = whiteboardOpensAt(lesson, controller.now, zone);
   const whiteboard = showsWhiteboardButton(lesson, controller.now) ? (
     <Button
       label={dict.whiteboard.open}
@@ -56,6 +61,15 @@ export function useLessonBoardActions(
       variant={lesson.status === 'FINISHED' ? 'outline' : 'primary'}
       onPress={() => navigation.open({ screen: 'board.main', lessonId: lesson.id })}
       testID="lesson-whiteboard"
+    />
+  ) : opensAt !== null ? (
+    <Button
+      label={format(m.planner.lessonBoard.boardFrom, { time: formatClockTime(opensAt, locale, zone) })}
+      // Two buttons with an hour each share the row of a phone only without the icon.
+      leftIcon={theme.tablet ? 'pen' : undefined}
+      variant="outline"
+      disabled
+      testID="lesson-whiteboard-soon"
     />
   ) : null;
 
@@ -65,12 +79,12 @@ export function useLessonBoardActions(
     case 'handout':
       action = (
         <Button
-          label={t.downloadPdf}
+          label={pdfTasks}
           variant="outline"
           leftIcon="fileDown"
           fullWidth={!inHeader}
           disabled={!hasNumbers || handout.wait.waiting}
-          accessibilityLabel={hasNumbers ? t.downloadPdf : `${t.downloadPdf}. ${t.pdfNoNumbers}`}
+          accessibilityLabel={hasNumbers ? pdfTasks : `${pdfTasks}. ${t.pdfNoNumbers}`}
           onPress={openHandout}
           testID="lesson-handout"
         />
@@ -92,8 +106,8 @@ export function useLessonBoardActions(
     case 'homework':
       action = (
         <Button
-          label={t.issueHomework}
-          variant="primary"
+          label={homeworkGiven ? m.planner.lessonBoard.homework.more : t.issueHomework}
+          variant={homeworkGiven ? 'outline' : 'primary'}
           leftIcon="send"
           fullWidth={!inHeader}
           onPress={() => navigation.open({ screen: 'planner.draftNew', lessonId: lesson.id })}

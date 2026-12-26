@@ -21,7 +21,7 @@ const ru = {
     isNew: "новое",
     changed: "изменено",
     // Under «ДЗ пока не выдавали»: what follows, and where a question can be asked.
-    emptyNext: "ДЗ выдаст учитель. Под каждым номером можно написать ему вопрос"
+    emptyNext: "ДЗ выдаст учитель. Тогда под каждым номером можно будет задать ему вопрос"
   },
   homework: {
     // The page title until the homework is read.
@@ -34,7 +34,7 @@ const ru = {
     // number was solved before anything was handed in, the numbers counted with mistakes.
     changed: "Учитель изменил ДЗ: {changes}",
     changedDeadline: "Учитель изменил срок",
-    solvedBefore: "Всё уже решено раньше, сдавать ничего не нужно",
+    solvedBefore: "Сдавать ничего не нужно",
     withMistakes: "засчитано с ошибками: {n}",
     // «Повторить» of a refused note save: every card of the list has its own, so it names the number.
     noteRetryA11y: "Повторить сохранение вопроса к № {number}"
@@ -105,8 +105,19 @@ const ru = {
   lesson: {
     startsIn: "через {time}",
     startsSoon: "Занятие начинается…",
-    // How the lesson begins, on the tab that waits for it: nothing has to be pressed.
-    entry: "Занятие откроется здесь само, в {time}",
+    // How the lesson begins, on the tab that waits for it: what will be here, and nothing has to be pressed. `entryCall` — the
+    // lesson has a video call. Not the whiteboard: it opens earlier and has its button over the card.
+    entry: "В {time} здесь сами откроются номера",
+    entryCall: "В {time} здесь сами откроются номера и видеозвонок",
+    // Under the requests to join in place of the site's sentence with the title of the lesson: the rows name them.
+    pendingNext: "Как только пустят, занятие откроется здесь",
+    // Five minutes before the start (the site's «Начинать можно уже сейчас» did not say what); `starts` — the set is still empty.
+    opensEarly: "Начнётся в {time}, а решать номера можно уже сейчас",
+    starts: "Начнётся в {time}",
+    // The lock of the extra part answers a press in the line over the numbers: shorter than the site's, which is spoken.
+    extraLocked: "Откроются, когда закроешь основные",
+    // Before «0/6» in the same line: handed in, and the mark is the teacher's.
+    withTeacher: "{n} у учителя",
     // spoken name of the strip of tiles; a tablet prints it as «1/3»
     closedOf: "Закрыто {closed} из {total}",
     // title of the tablet panel that lists every number of the lesson
@@ -122,13 +133,15 @@ const ru = {
     // replace `dict.student.lessonView.submit` / `resubmit` («Сдать фото № 401»): the card is of one number
     submit: "Сдать фото",
     resubmit: "Пересдать",
+    // … that waits for the teacher: nothing is asked of him
+    resubmitOther: "Сдать другое фото",
     // … with shots of this number that were taken and not sent yet
     submitKept: "Сдать фото · {n}",
     // The outcome of a number where the site's one word leaves a question: `results.PARTIAL` is «С ошибками», and under it
     // stood «Верно.»
     partial: "Засчитано, но не с первого раза или с недочётами",
     // In place of the site's «Проверит учитель» and «Покажи его учителю»: why, who, and nothing is left for the student to do
-    unclear: "Фото не разобрали, проверит учитель",
+    unclear: "Решение не разобрали, проверит учитель",
     // Over the button of a number his homework has solved already: the lesson asks for it all the same
     solvedInHomework: "Этот номер уже решён в ДЗ. На занятии отметка отдельная",
     itemA11y: "{index}. № {number}",
@@ -153,7 +166,7 @@ const en: typeof ru = {
     unsent: "photo not sent",
     isNew: "new",
     changed: "changed",
-    emptyNext: "Your teacher sets the homework. Under every problem you can write a question"
+    emptyNext: "Your teacher sets the homework. Then you can ask a question under every problem"
   },
   homework: {
     titleLoading: "Homework assignment",
@@ -161,7 +174,7 @@ const en: typeof ru = {
     oldMarks: "The marks come from earlier work. New ones come from the auto-check; the teacher can adjust them.",
     changed: "The teacher changed the homework: {changes}",
     changedDeadline: "The teacher changed the deadline",
-    solvedBefore: "Already solved earlier, nothing to hand in",
+    solvedBefore: "Nothing to hand in",
     withMistakes: "counted with mistakes: {n}",
     noteRetryA11y: "Retry saving the question for No. {number}"
   },
@@ -211,7 +224,13 @@ const en: typeof ru = {
   lesson: {
     startsIn: "in {time}",
     startsSoon: "The lesson is starting…",
-    entry: "The lesson opens here by itself at {time}",
+    entry: "At {time} the problems open here by themselves",
+    entryCall: "At {time} the problems and the video call open here by themselves",
+    pendingNext: "As soon as you are let in, the lesson opens here",
+    opensEarly: "Starts at {time}; you can already work on the problems",
+    starts: "Starts at {time}",
+    extraLocked: "They open once you close the main ones",
+    withTeacher: "{n} with the teacher",
     closedOf: "{closed} of {total} closed",
     plan: "Lesson plan",
     left: "{time} left",
@@ -221,9 +240,10 @@ const en: typeof ru = {
     noItems: "The set is not ready yet",
     submit: "Submit photo",
     resubmit: "Resubmit",
+    resubmitOther: "Submit another photo",
     submitKept: "Submit photo · {n}",
     partial: "Counted, but not on the first try or with flaws",
-    unclear: "The photo was unclear, the teacher will check",
+    unclear: "The solution was unclear, the teacher will check",
     solvedInHomework: "Already solved in homework. The lesson has its own mark",
     itemA11y: "{index}. No. {number}",
     outcomeA11y: "No. {number}: {outcome}",

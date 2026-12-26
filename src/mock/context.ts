@@ -293,8 +293,16 @@ export function createMockContext(input: CreateMockContextInput): MockContext {
     lessonNearTime,
     naming: (row) => ({ title: lessonTitle(row), autoTitle: row.autoTitle, nameNearTime: lessonNearTime(row) }),
   };
-  // The closing of a lesson drops its lost checks, which belong to `submissions`: created last, called only later.
-  const lessons = createLessons(core, { q, progress, audit, emit, dropLostChecks: (lessonId) => submissions.dropLostChecks({ lessonId }) });
+  // The closing of a lesson drops its lost checks, which belong to `submissions`, and a student who comes in changes its call: both
+  // are created later and called only then.
+  const lessons = createLessons(core, {
+    q,
+    progress,
+    audit,
+    emit,
+    dropLostChecks: (lessonId) => submissions.dropLostChecks({ lessonId }),
+    refreshCall: (lessonId) => lessonCalls.refresh(lessonId),
+  });
   // The lesson whiteboards (board area, 93-sync-whiteboard §3.6): the stream follows the device's connectivity
   // like the shell stream; a fixture image becomes a local file through the same hook as a generated document.
   const board = createBoards(core, {

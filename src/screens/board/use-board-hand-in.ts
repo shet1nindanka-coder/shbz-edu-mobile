@@ -1,0 +1,45 @@
+// Which number the frame of «Сдать» is of (`board-hand-in`): the lesson of this board as the tab «Занятие» has it. The tab under the
+// board keeps it, and `lesson-activity` refreshes it for both; without it everything goes as the server decides.
+import { useQuery } from '@tanstack/react-query';
+import { useEffect } from 'react';
+
+import { qk, useApi } from '@/api';
+import type { WhiteboardItem } from '@/domain/whiteboard';
+
+import { framedNumbers, handInQuestion, type HandInQuestion, type LessonNumber } from './board-hand-in';
+import type { BoardSubmitArea } from './use-board-submit';
+
+export type BoardHandIn = {
+  /** The numbers of the lesson; null — not known. */
+  numbers: readonly LessonNumber[] | null;
+  /** The numbers of the cards in the frame. */
+  framed: string[];
+  question: HandInQuestion;
+};
+
+export function useBoardHandIn(input: {
+  lessonId: string;
+  /** A student, while the lesson takes solutions. */
+  enabled: boolean;
+  /** «Сдать» is in the hand. */
+  chosen: boolean;
+  /** The texts of the page the frame is on. */
+  items: readonly WhiteboardItem[];
+  area: BoardSubmitArea | null;
+}): BoardHandIn {
+  const { lessonId, enabled, chosen, items, area } = input;
+  const api = useApi();
+  const { data, refetch } = useQuery({
+    queryKey: qk('studentWork', 'getLiveLesson'),
+    queryFn: ({ signal }) => api.studentWork.getLiveLesson({ signal }),
+    enabled,
+  });
+  // A check may have ended since: «уже принят» of a minute ago would keep a number from being handed in.
+  useEffect(() => {
+    if (enabled && chosen) void refetch({ cancelRefetch: false });
+  }, [chosen, enabled, refetch]);
+
+  const numbers = enabled && data?.active?.lessonId === lessonId ? data.active.items : null;
+  const framed = area ? framedNumbers(items, area) : [];
+  return { numbers, framed, question: handInQuestion(numbers, framed) };
+}

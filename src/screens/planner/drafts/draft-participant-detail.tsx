@@ -1,17 +1,19 @@
-import type { ReactNode } from 'react';
-import { View } from 'react-native';
+import { useRef, type ReactNode } from 'react';
+import { View, type ViewInstance } from 'react-native';
 
 import type { HomeworkPlanItem, HomeworkPlanParticipant } from '@/api/types';
 import { TileGrid, statusLabel } from '@/components/numbers';
 import { planErrorCodeOf } from '@/domain/plan-error';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { EmptyState, NumberTile, Text } from '@/ui';
+import { EmptyState, NumberTile } from '@/ui';
 
-import { CollapsedText } from '../shared/collapsed-text';
+import { PlanEditAnswer } from '../shared/plan-edit-answer';
 import { isNoCandidates, planRetryHelps, type PlanState } from '../shared/plan-state';
 import { PlanStatusBlock } from '../shared/plan-status-block';
+import { RevealTile, type TileReveal } from '../shared/reveal-tile';
 import { SetActions } from '../shared/set-actions';
+import { SetSummary } from '../shared/set-summary';
 import { isIssued, shownPlanError } from './drafts-logic';
 import { OtherDraftLinks } from './other-draft-links';
 import type { DraftParticipantBusy } from './use-draft-board';
@@ -34,6 +36,11 @@ export type DraftParticipantDetailProps = {
   /** The deadline of the draft; null — a draft without one. */
   deadlineAt: string | null;
   deadlinePassed: boolean;
+  /** «ИИ не изменил набор» was closed for this very answer. */
+  answerClosed: boolean;
+  onCloseAnswer: () => void;
+  /** The number that is being added: its tile is brought into sight. */
+  reveal?: TileReveal | null;
   /** Banners of the board repeated here: a sheet covers the board, and its answers must stay visible. */
   top?: ReactNode;
   /** The card of the picked number, with «№ 12 убран из набора» under its bin; of an emptied set only that. */
@@ -48,9 +55,9 @@ export type DraftParticipantDetailProps = {
 
 /**
  * One student of a homework draft (98 R17, 97-sync-staff §2.7), made of the parts of the lesson board: the state of the AI
- * pick, its summary folded to a line, the set as number tiles in the order the student will see them, coloured by his
- * own marks, the ONE card of the picked number, and under it «Изменить с ИИ» and «Добавить номер». The state of the AI pick
- * stands beside its button when the set has numbers: the head of a long one is off the screen by then. An empty set whose pick
+ * pick — over a set that has numbers its answer is a quiet notice (`PlanEditAnswer`) — the set as number tiles in the order the
+ * student will see them, coloured by his own marks, the ONE card of the picked number, under it «Изменить с ИИ» and «Добавить
+ * номер», and at the very end the AI's summary folded to a line. An empty set whose pick
  * has failed is asked for again in other words («Изменить просьбу» while the app has the words of the first one: over an empty
  * field the name asks «which request?»); the button is the main one where «Повторить» cannot help.
  * A set the homework was issued from is only read.
@@ -67,6 +74,9 @@ export function DraftParticipantDetail({
   itemsBlocked,
   deadlineAt,
   deadlinePassed,
+  answerClosed,
+  onCloseAnswer,
+  reveal,
   top,
   card,
   split = false,
@@ -79,56 +89,44 @@ export function DraftParticipantDetail({
   const { dict, m } = useI18n();
   const boardTexts = dict.planner.lessonBoard;
   const issued = isIssued(participant);
+  const cardRef = useRef<ViewInstance>(null);
   const working = busy !== undefined || draftBusy;
   const empty = participant.items.length === 0;
   const planError = shownPlanError(participant, deadlineAt);
   const failed = planState.stale || planError !== null;
   const wishKnown = useWishKnown(participant.id, planId);
   const retryOffered = planState.stale || (planError !== null && aiAvailable && planRetryHelps(planError));
-  const status = (
-    <PlanStatusBlock
-      state={planState}
-      planError={planError}
-      selectingLabel={dict.planner.homeworkPlans.board.aiSelecting}
-      aiAvailable={aiAvailable}
-      retrying={busy === 'regenerate'}
-      retryDisabled={working || planBlocked}
-      onRetry={onRetry}
-      more={planError !== null && isNoCandidates(planErrorCodeOf(planError)) ? <OtherDraftLinks studentId={participant.studentId} planId={planId} /> : undefined}
-      testID={`draft-plan-${participant.id}`}
-    />
-  );
+  const pick = {
+    state: planState,
+    planError,
+    selectingLabel: dict.planner.homeworkPlans.board.aiSelecting,
+    aiAvailable,
+    retrying: busy === 'regenerate',
+    retryDisabled: working || planBlocked,
+    onRetry,
+    more: planError !== null && isNoCandidates(planErrorCodeOf(planError)) ? <OtherDraftLinks studentId={participant.studentId} planId={planId} /> : undefined,
+    testID: `draft-plan-${participant.id}`,
+  };
 
   return (
     <View style={styles.body} testID={`draft-participant-${participant.id}`}>
       {top}
 
-      {empty ? status : null}
-
-      {participant.planSummary ? (
-        <View style={styles.summary}>
-          <CollapsedText text={participant.planSummary} testID={`draft-plan-summary-${participant.id}`} />
-          {participant.editedAfterPlan ? (
-            // The summary describes the set the AI built; the teacher has changed it since.
-            <Text variant="small" color="textMuted" testID={`draft-plan-edited-${participant.id}`}>
-              {boardTexts.editedManually}
-            </Text>
-          ) : null}
-        </View>
-      ) : null}
+      {empty ? <PlanStatusBlock {...pick} /> : <PlanEditAnswer {...pick} participantId={participant.id} items={participant.items} closed={answerClosed} onClose={onCloseAnswer} />}
 
       {!empty ? (
         <TileGrid>
           {participant.items.map((item) => (
-            <NumberTile
-              key={item.homeworkNumberId}
-              label={item.number}
-              status={item.studentStatus}
-              current={item.id === current?.id}
-              onPress={() => onSelect(item)}
-              accessibilityLabel={format(m.common.numbers.tileA11y, { number: item.number, status: statusLabel(item.studentStatus, m.common.statuses) })}
-              testID={`draft-tile-${item.homeworkNumberId}`}
-            />
+            <RevealTile key={item.homeworkNumberId} homeworkNumberId={item.homeworkNumberId} reveal={reveal} cardRef={cardRef}>
+              <NumberTile
+                label={item.number}
+                status={item.studentStatus}
+                current={item.id === current?.id}
+                onPress={() => onSelect(item)}
+                accessibilityLabel={format(m.common.numbers.tileA11y, { number: item.number, status: statusLabel(item.studentStatus, m.common.statuses) })}
+                testID={`draft-tile-${item.homeworkNumberId}`}
+              />
+            </RevealTile>
           ))}
         </TileGrid>
       ) : !split && !planState.pending && !planState.stale && planError === null ? (
@@ -136,8 +134,7 @@ export function DraftParticipantDetail({
         <EmptyState variant="plain" title={dict.planner.common.noTasksYet} testID={`draft-participant-empty-${participant.id}`} />
       ) : null}
 
-      {card}
-      {empty ? null : status}
+      {card ? <View ref={cardRef}>{card}</View> : null}
 
       {!issued ? (
         <SetActions
@@ -163,11 +160,12 @@ export function DraftParticipantDetail({
           }}
         />
       ) : null}
+
+      <SetSummary summary={participant.planSummary} edited={participant.editedAfterPlan} testID={`draft-plan-summary-${participant.id}`} />
     </View>
   );
 }
 
 const useStyles = makeStyles((t) => ({
   body: { gap: t.space.md },
-  summary: { gap: t.space.xxs },
 }));

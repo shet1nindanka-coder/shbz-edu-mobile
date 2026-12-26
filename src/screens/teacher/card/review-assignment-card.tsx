@@ -1,12 +1,12 @@
 import { View } from 'react-native';
 
 import type { TeacherHomeworkAssignment } from '@/api/types';
-import { breakAtDot } from '@/domain/keep-together';
+import { factsOf } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { useScreenFocused } from '@/navigation';
 import { useReadHomeworkNews } from '@/screens/shell';
 import { makeStyles, useTheme } from '@/theme';
-import { Badge, Card, CardPressArea, Icon, ProgressBar, Text } from '@/ui';
+import { Badge, Card, CardPressArea, FactLine, Icon, ProgressBar, Text } from '@/ui';
 
 import { unbrokenFacts } from '../facts-line';
 import { HomeworkAiEditStatus } from './homework-ai-edit-status';
@@ -34,9 +34,6 @@ export type ReviewAssignmentCardProps = ReviewHomeworkProps & {
   onOpenViewer: () => void;
 };
 
-/** Letters of the small caption in one line of a phone. */
-const META_LINE = 46;
-
 /**
  * One homework in the review list of a phone (the site's card head, owner decision 02.12.2026): the label
  * «ДЗ N · Тема» with the topics and the issue date, the deadline with the countdown, the status boxes
@@ -52,10 +49,7 @@ export function ReviewAssignmentCard({ studentId, assignment, expanded, folded, 
   const { dict, m, locale, zone } = useI18n();
   useReadHomeworkNews(assignment.id, useScreenFocused() && expanded);
   const summary = reviewSummary(assignment, now, locale, dict, m, zone, { doubts: review.doubts, marked: review.marked });
-  // Two lines break where the dot between the topics and the issue is: left at the end of the first it hangs there. Topics that
-  // take more than a line are followed by it as they were.
   const facts = unbrokenFacts(summary.meta);
-  const meta = facts.indexOf('· ') <= META_LINE ? breakAtDot(facts, META_LINE) : facts;
   const aiEdit = useHomeworkAiEdit(assignment.id, assignment.aiEdit);
   const pdf = useHomeworkPdf(assignment.id, summary.title, onOpenViewer);
 
@@ -84,11 +78,7 @@ export function ReviewAssignmentCard({ studentId, assignment, expanded, folded, 
             <Icon name={expanded ? 'chevronUp' : 'chevronDown'} size={theme.sizes.icon.sm} color="textMuted" />
           </View>
         </View>
-        {meta ? (
-          <Text variant="small" color="textMuted">
-            {meta}
-          </Text>
-        ) : null}
+        {facts ? <FactLine facts={factsOf(facts)} /> : null}
         <HomeworkDeadline summary={summary} testID={`review-deadline-${assignment.id}`} />
       </CardPressArea>
       <HomeworkActions

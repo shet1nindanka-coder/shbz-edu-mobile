@@ -16,6 +16,7 @@ const ru = getDictionary('ru');
 
 const plain = (text: string): string => text.replace(/\u00a0/g, ' ');
 const textAt = (app: AppHandle, id: string): string => plain(textOf(byTestId(app, id)!));
+const labelOf = (app: AppHandle, id: string): string => plain(String(byTestId(app, id)?.props.accessibilityLabel ?? ''));
 const isDisabled = (node: HostNode | null): boolean => ((node?.props.accessibilityState ?? {}) as { disabled?: boolean }).disabled === true;
 
 /** Lets a sheet slide (an action sheet runs the chosen action once it has left). */
@@ -40,7 +41,7 @@ function rowsOf(app: AppHandle, sheet: string): string[] {
 }
 
 const OPEN_LESSON = [
-  'handout: [Скачать PDFПока в наборе нет номеров]',
+  'handout: [Задания (PDF)Пока в наборе нет номеров]',
   'answers: [Ответы (PDF)Пока в наборе нет номеров]',
   'board-pdf: [PDF доски появится после занятия]',
   'leave: Отказаться',
@@ -57,8 +58,8 @@ describe('the one lesson menu (99 §6.3)', () => {
     expect(app.path()).toBe('/teacher/lessons/les_open_few');
     await tap(app, '#lesson-board-menu');
     await slide(app);
-    // «Скачать PDF» is the button of the page before the start; the board's own rows stand between the documents and the end.
-    expect(rowsOf(app, 'lesson-board-actions')).toEqual([expected[1], expected[2], 'homework: Выдать ДЗ по итогам', 'move: Перенести', expected[3], expected[4]]);
+    // «Задания (PDF)» is the button of the page before the start; the board's own rows stand between the documents and the end.
+    expect(rowsOf(app, 'lesson-board-actions')).toEqual([expected[1], expected[2], 'homework: [ДЗ по итогам — после занятия]', 'move: Перенести', expected[3], expected[4]]);
 
     const tablet = await visit({ as: IGOR, url: '/teacher/lessons', arrange: onTablet });
     await tap(tablet, '#lesson-open-les_open_few');
@@ -86,7 +87,7 @@ describe('the one lesson menu (99 §6.3)', () => {
     await tap(app, '#staff-schedule-lesson-les_live');
     expect(rowsOf(app, 'schedule-lesson-actions')).toEqual([
       'openBoard: Открыть доску',
-      'handout: Скачать PDF',
+      'handout: Задания (PDF)',
       'answers: Ответы (PDF)',
       'board-pdf: [PDF доски появится после занятия]',
       'leave: [Отказаться можно до начала]',
@@ -198,7 +199,7 @@ describe("somebody else's lesson in the schedule (99 §6.4)", () => {
   it('a refusal is told in the sheet, the button waits with it', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/schedule' });
     await tap(app, '#staff-schedule-lesson-les_open_free');
-    expect(textAt(app, 'schedule-lead-when')).toMatch(/^[А-Я].*, \d{2}:\d{2} · \d+ мин$/);
+    expect(labelOf(app, 'schedule-lead-when')).toMatch(/^[А-Я].*, \d{2}:\d{2} · \d+ мин$/);
     app.mock.controls.set('forceNextError', { method: 'planner.takeLessonLead', error: 'serviceUnavailable', times: 1 });
     await tap(app, '#schedule-lead-submit');
     await app.advance(1000);

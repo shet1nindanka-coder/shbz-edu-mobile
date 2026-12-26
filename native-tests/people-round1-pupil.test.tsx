@@ -26,6 +26,8 @@ const PHOTO = { uri: 'file:///data/user/0/cache/ImagePicker/solution.jpg', name:
 
 const plain = (text: string) => text.replaceAll('\u00a0', ' ');
 const textIn = (app: AppHandle, testID: string) => plain(textOf(byTestId(app, testID) as HostNode));
+/** The line of a check, its parts joined as in the bell: on the page each has a line of its own. */
+const resultIn = (app: AppHandle) => textIn(app, 'homework-check-result').replaceAll('\n', ' · ');
 const named = (app: AppHandle, name: RegExp) => pressables(root(app)).filter((node) => name.test(String(node.props.accessibilityLabel ?? '')) && !isHidden(node));
 
 /** One photo from the gallery through the sheet that is open, uploaded. */
@@ -65,7 +67,7 @@ describe('the one button of a homework (Артём, Кирилл, Вера)', ()
     expect(textIn(app, 'homework-check-leave')).toBe('Можно уйти: результат придёт в уведомления');
 
     await wait(app, 60_000, 'the check has ended');
-    const result = textIn(app, 'homework-check-result');
+    const result = resultIn(app);
     expect(result).toMatch(/^Верно: \d+/);
     // He stood on 211, and the photo had another number.
     if (!/Верно: [\d, ]*211/.test(result)) expect(result).toMatch(/На фото не нашли: [\d, ]*211/);
@@ -95,7 +97,7 @@ describe('the one button of a homework (Артём, Кирилл, Вера)', ()
     await tap(app, `#${String(row?.props.testID)}`);
     await wait(app, 2_000, 'the homework');
     expect(app.path()).toMatch(/^\/student\/homeworks\/hw_ilya_uncertain/);
-    const result = textIn(app, 'homework-check-result');
+    const result = resultIn(app);
     expect(result).toMatch(/^Верно: .+ · Проверит учитель: \d+$/);
     // Every number the line names can be pressed right under it, the solved ones too.
     for (const number of result.match(/\d+/g) ?? []) expect(hasTestId(app, `homework-overview-tile-${number}`)).toBe(true);
@@ -116,7 +118,7 @@ describe('shots of a lesson (Даша, Полина)', () => {
     expect(textIn(app, 'lesson-submit-010207')).toBe('Сдать фото · 1');
     // Another number has nothing of it.
     await tap(app, '#lesson-tile-010209');
-    expect(textIn(app, 'lesson-submit-010209')).toBe('Пересдать');
+    expect(textIn(app, 'lesson-submit-010209')).toBe('Сдать другое фото');
     await tap(app, '#lesson-tile-010207');
     await tap(app, '#lesson-submit-010207');
     await wait(app, 500, 'the window is back');
@@ -131,7 +133,7 @@ describe('shots of a lesson (Даша, Полина)', () => {
     expect(plain(textOf(card))).not.toMatch(/\d+ мин/);
     expect(hasTestId(app, 'lesson-extra-locked-line')).toBe(false);
     await tap(app, '#lesson-extra-locked');
-    expect(textIn(app, 'lesson-extra-locked-line')).toBe('Дополнительные номера откроются, когда закроешь основные');
+    expect(textIn(app, 'lesson-extra-locked-line')).toBe('Откроются, когда закроешь основные');
     await wait(app, 7_000, 'the line has gone');
     expect(hasTestId(app, 'lesson-extra-locked-line')).toBe(false);
   });

@@ -1,10 +1,10 @@
 // Data the shell keeps for every signed-in user (00 §3.2 "Background calls"): the bell and, for a
 // student, the streak. Both are refreshed by the realtime bridge; screens read them through these hooks.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
 import { qk, useApi } from '@/api';
-import type { NotificationItem, NotificationsResponse } from '@/api/types';
+import type { NotificationItem, NotificationsResponse, ScheduleLessonDto } from '@/api/types';
 import { checkedHomeworkIds } from '@/domain/check-record';
 import { homeworkAssignmentLabel } from '@/domain/homework-label';
 import { correctedNow } from '@/domain/server-clock';
@@ -19,6 +19,7 @@ import {
   toldCheck,
   newsKey,
   unreadOfHomework,
+  unreadOfLesson,
   type BellHomework,
   type HomeworkChange,
   type HomeworkNews,
@@ -121,24 +122,45 @@ export function useMarkNotificationsRead() {
   });
 }
 
-/**
- * The bell's rows about a homework go out while that homework is open and in front (`looking`): also a result that comes while
- * the student looks at it — the figure at the bell would call him to what he has just read. Each piece of news is told to the
- * server once: a refusal is not repeated.
- */
-export function useReadHomeworkNews(assignmentId: string, looking: boolean): void {
+/** Marks the rows of the bell that `seenOf` names read. Each piece of news is told to the server once: a refusal is not repeated. */
+function useReadRows(seenOf: ((rows: readonly NotificationItem[]) => readonly NotificationItem[]) | null): void {
   const rows = useBellRows();
   const { mutate } = useMarkNotificationsRead();
   const told = useRef(new Set<string>());
   useEffect(() => {
-    if (!looking || !rows) return;
-    for (const row of unreadOfHomework(rows, assignmentId)) {
+    if (!seenOf || !rows) return;
+    for (const row of seenOf(rows)) {
       const key = newsKey(row);
       if (told.current.has(key)) continue;
       told.current.add(key);
       mutate(row.id);
     }
-  }, [assignmentId, looking, mutate, rows]);
+  }, [mutate, rows, seenOf]);
+}
+
+/**
+ * The bell's rows about a homework go out while that homework is open and in front (`looking`): also a result that comes while
+ * the student looks at it — the figure at the bell would call him to what he has just read.
+ */
+export function useReadHomeworkNews(assignmentId: string, looking: boolean): void {
+  useReadRows(useMemo(() => (looking ? (rows) => unreadOfHomework(rows, assignmentId) : null), [assignmentId, looking]));
+}
+
+/**
+ * … and so do «Тебя пустили на занятие …» and «Назначено занятие …» while the student is at that lesson: the header of «Занятие»
+ * itself knows that it is in front (`looking`), and which lesson is on is in the cache.
+ */
+export function useReadLessonNews(looking: boolean): void {
+  const api = useApi();
+  const lesson = useQuery({ queryKey: qk('studentWork', 'getLiveLesson'), queryFn: ({ signal }) => api.studentWork.getLiveLesson({ signal }), enabled: false });
+  const startsAt = looking ? lesson.data?.active?.startsAt : undefined;
+  useReadRows(useMemo(() => (startsAt === undefined ? null : (rows) => unreadOfLesson(rows, startsAt)), [startsAt]));
+}
+
+/** The student's schedule as the app has it, for the rows of the bell: this observer never fetches. */
+export function useCachedSchedule(): readonly ScheduleLessonDto[] | undefined {
+  const api = useApi();
+  return useQuery({ queryKey: qk('studentStudy', 'getSchedule'), queryFn: ({ signal }) => api.studentStudy.getSchedule({ signal }), enabled: false }).data?.lessons;
 }
 
 /** The student's streak (`GET /student/streak`); disabled for the other roles, which never request it. */

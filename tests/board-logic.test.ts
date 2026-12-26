@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import type { WhiteboardMember } from "../src/api/types";
+import type { WhiteboardConditionItem, WhiteboardMember } from "../src/api/types";
 import { WHITEBOARD_HIGHLIGHTER_COLORS, WHITEBOARD_PEN_COLORS, WHITEBOARD_PEN_WIDTHS, type StrokeData, type WhiteboardItem } from "../src/domain/whiteboard";
 import {
   BATCH_MAX_POINTS,
@@ -26,8 +26,10 @@ import {
   followAfterMembers,
   followsMember,
   groupScaleFactor,
+  hasWayBack,
   initialFollow,
   latestFollowedView,
+  lessonConditions,
   mergeOps,
   onlinePeople,
   pageCounter,
@@ -40,6 +42,7 @@ import {
   shouldRefetchAfterAway,
   submitWindowOpen,
   toolButtonWidth,
+  topicFiles,
   type ClientOp,
   type LastView,
 } from "../src/screens/board/board-logic";
@@ -285,6 +288,29 @@ describe("board selection, conditions and texts", () => {
   it("writes a condition card as «№ n», an empty line and the statement", () => {
     assert.equal(conditionCardText("№ 5", "x^2 = 4"), "№ 5\n\nx^2 = 4");
     assert.equal(conditionCardText("№ 5", null), "№ 5");
+  });
+
+  it("lists every number of the lesson once, in the order of the sets, and a file of a topic once", () => {
+    const file = (id: string, mimeType = "application/pdf") => ({ id, originalName: `${id}.pdf`, mimeType, size: 1 });
+    const item = (id: string, number: string, patch: Partial<WhiteboardConditionItem> = {}): WhiteboardConditionItem => ({ id, number, topicTitle: "Логарифмы", conditionLatex: "$x$", homeworkFile: file("logs"), ...patch });
+    const items = lessonConditions([
+      { studentName: "Артём", items: [item("a1", "010204"), item("a2", "010203", { conditionLatex: null, homeworkFile: null })] },
+      { studentName: "Полина", items: [item("p1", "010203"), item("p2", "010205"), item("p3", "010204")] },
+    ]);
+    assert.deepEqual(items.map((entry) => [entry.id, entry.number, entry.conditionLatex]), [["a1", "010204", "$x$"], ["a2", "010203", "$x$"], ["p2", "010205", "$x$"]]);
+    assert.deepEqual(topicFiles(items).map((entry) => entry.homeworkFile?.id), ["logs"]);
+    assert.deepEqual(topicFiles([item("d", "1", { homeworkFile: file("doc", "application/msword") }), item("e", "2", { homeworkFile: file("pic", "image/png") })]).map((entry) => entry.id), ["e"]);
+    assert.deepEqual(lessonConditions([]), []);
+  });
+
+  it("the way back to the teacher is there for a pupil who has moved the board himself, while the teacher is on it", () => {
+    const members = [{ role: "leader" as const }, { role: "student" as const }];
+    assert.equal(hasWayBack({ role: "student", following: null, members }), true);
+    assert.equal(hasWayBack({ role: "student", following: "leaders", members }), false);
+    // Somebody else is followed: that has a bar of its own.
+    assert.equal(hasWayBack({ role: "student", following: "artem", members }), false);
+    assert.equal(hasWayBack({ role: "student", following: null, members: members.slice(1) }), false);
+    assert.equal(hasWayBack({ role: "leader", following: null, members }), false);
   });
 
   it("offers a picture file to the board and a PDF to the viewer", () => {

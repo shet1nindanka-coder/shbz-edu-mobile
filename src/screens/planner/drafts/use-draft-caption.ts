@@ -15,28 +15,32 @@ export type CaptionText = {
 };
 
 /**
- * Words of a student's state on the homework-draft board. The row draws only what the AI did not do (red) — «ИИ не подобрал
- * номера», of a set that has numbers «ИИ не изменил набор» — and «номеров пока нет»: he is the one whom «Выдать всем» leaves out; a spinner, «Выдано» or the size of the set stand on its right for the rest. The full
- * wording of the site («ИИ подбирает задание…», the plan error, «5 номеров») is the row's accessible name.
+ * Words of a student's state on the homework-draft board. Red is only an empty set the AI has not picked: «ИИ не подобрал номера».
+ * A set that has its numbers is ready whatever became of the last edit: «ИИ не изменил набор» stands under the name in grey until the
+ * teacher has closed that answer (`closed`), and the size of the set stays on the right — in red and without it the row said that
+ * the homework was broken. «Номеров пока нет»: he is the one whom «Выдать всем» leaves out; a spinner, «Выдано» or the size of the
+ * set stand on the right for the rest. The full wording of the site («ИИ подбирает задание…», the plan error, «5 номеров») is the
+ * row's accessible name.
  */
-export function useDraftCaptionText(): (participant: HomeworkPlanParticipant, plan: PlanState, deadlineAt: string | null) => CaptionText {
+export function useDraftCaptionText(): (participant: HomeworkPlanParticipant, plan: PlanState, deadlineAt: string | null, closed: boolean) => CaptionText {
   const { dict, m, locale } = useI18n();
   const t = dict.planner.homeworkPlans.board;
   const common = dict.planner.common;
   const errorTextOf = usePlanErrorText();
 
-  return (participant, plan, deadlineAt) => {
+  return (participant, plan, deadlineAt, closed) => {
     if (isIssued(participant)) return { text: t.issued, attention: false, row: null };
-    // Why the plan failed is the red notice of the student's sheet.
-    const failed = participant.items.length > 0 ? m.planner.planState.editFailed : m.planner.planState.pickFailed;
-    if (plan.stale) return { text: common.planLost, attention: true, row: failed };
     const planError = shownPlanError(participant, deadlineAt);
-    if (planError !== null) return { text: errorTextOf(planError), attention: true, row: failed };
-    if (plan.pending) return { text: t.aiSelecting, attention: false, row: null };
-    if (participant.items.length === 0) {
-      const { noNumbers } = dict.planner.lessonBoard.overview;
-      return { text: noNumbers, attention: false, row: noNumbers };
+    const failed = plan.stale || planError !== null;
+    if (participant.items.length > 0) {
+      const size = plural(locale, participant.items.length, dict.planner.homeworkPlans.list.numberForms);
+      if (failed && !closed) return { text: `${size}, ${m.planner.planState.editFailed}`, attention: false, row: m.planner.planState.editFailed };
+      return { text: plan.pending ? t.aiSelecting : size, attention: false, row: null };
     }
-    return { text: plural(locale, participant.items.length, dict.planner.homeworkPlans.list.numberForms), attention: false, row: null };
+    // Why the pick failed is the red notice of the student's sheet.
+    if (failed) return { text: planError === null ? common.planLost : errorTextOf(planError), attention: true, row: m.planner.planState.pickFailed };
+    if (plan.pending) return { text: t.aiSelecting, attention: false, row: null };
+    const { noNumbers } = dict.planner.lessonBoard.overview;
+    return { text: noNumbers, attention: false, row: noNumbers };
   };
 }

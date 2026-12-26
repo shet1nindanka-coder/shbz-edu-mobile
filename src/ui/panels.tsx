@@ -1,9 +1,12 @@
-import type { ReactNode, Ref } from 'react';
+import { useEffect, useState, type ReactNode, type Ref } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View, type ScrollViewInstance, type StyleProp, type ViewStyle } from 'react-native';
 
 import { makeStyles, useTheme } from '@/theme';
 
 import { Card } from './card';
+import { setPinnedFooterInset } from './dock-inset';
+import { useNavigationFocused } from './internal/close-on-blur';
+import { useKeyboardShown } from './internal/keyboard';
 import { useHiddenEdges } from './internal/use-hidden-edges';
 
 export type PanelsProps = {
@@ -85,6 +88,15 @@ export function Panel({
   const theme = useTheme();
   const styles = useStyles();
   const { above, below, handlers } = useHiddenEdges();
+  // The footer of a tablet panel stands on the dock as a page's own one does (`Screen`): the window of a call lay on the teacher's marks.
+  const fixed = theme.tablet && Boolean(footer);
+  const inFront = useNavigationFocused();
+  const lifted = useKeyboardShown(fixed);
+  const [owner] = useState(() => ({}));
+  const [footerHeight, setFooterHeight] = useState(0);
+  const pinned = fixed && inFront && !lifted && footerHeight > 0 ? footerHeight + theme.space.xxs : 0;
+  useEffect(() => setPinnedFooterInset(owner, pinned), [owner, pinned]);
+  useEffect(() => () => setPinnedFooterInset(owner, 0), [owner]);
   if (!theme.tablet) {
     if (tabletOnly) return null;
     return (
@@ -143,7 +155,7 @@ export function Panel({
         {children}
       </ScrollView>
       {footer ? (
-        <View style={{ paddingHorizontal: edge, paddingTop: theme.space.md, paddingBottom: edge }}>
+        <View onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)} style={{ paddingHorizontal: edge, paddingTop: theme.space.md, paddingBottom: edge }}>
           {below ? <View style={[styles.line, styles.lineOver]} testID="panel-line-footer" /> : null}
           {footer}
         </View>

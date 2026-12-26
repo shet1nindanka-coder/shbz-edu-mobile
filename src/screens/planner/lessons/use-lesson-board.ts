@@ -10,6 +10,7 @@ import type { PendingMark, PendingMarks } from '@/domain/lesson-pending-marks';
 import { serverClockOffset } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
 
+import { noteEditWish } from '../shared/edit-answer';
 import { invalidateAroundLesson, refreshAroundLesson } from '../shared/invalidate';
 import { countReady, planSignature, planStateOf, statusRowsOnBoard } from '../shared/plan-state';
 import { usePlanProgressObservers } from '../shared/use-plan-progress-observers';
@@ -39,7 +40,7 @@ export type BoardNotice = { tone: 'success' | 'error'; text: string };
 export type ParticipantBusy = 'items' | 'regenerate';
 
 /** The toast shown for 5 s after a number was removed: enough to re-send the previous set. */
-export type UndoRemoval = { participantId: string; previous: SetIds; label: string };
+export type UndoRemoval = { participantId: string; homeworkNumberId: string; previous: SetIds; label: string };
 
 const UNDO_REMOVE_MS = 5000;
 
@@ -48,6 +49,8 @@ const BOARD_TICK_MS = 15_000;
 
 /** A fresh board was asked for and has not come: the same signature is asked for again not sooner than this. */
 const STALE_REFRESH_RETRY_MS = 40_000;
+/** «Завершаем…» waits for the finished board no longer than this. */
+const FINISHED_READ_MS = 4_000;
 
 /** Every number of a set, as `saveLessonItems` takes what the board has seen (`known`). */
 const allIdsOf = (ids: SetIds): string[] => [...ids.mainIds, ...ids.extraIds];
@@ -300,7 +303,7 @@ export function useLessonBoard(lessonId: string) {
         participantId: participant.id,
         ids: withoutNumber(previous, item.homeworkNumberId),
         known: allIdsOf(previous),
-        undo: { participantId: participant.id, previous, label: format(t.removedFromSet, { n: item.number }) },
+        undo: { participantId: participant.id, homeworkNumberId: item.homeworkNumberId, previous, label: format(t.removedFromSet, { n: item.number }) },
       });
     },
     [clearUndo, mutateSet, t.removedFromSet],
@@ -335,6 +338,7 @@ export function useLessonBoard(lessonId: string) {
       // The stale timer restarts from the moment the server accepted the request. `alreadyRunning`: a pick of
       // this student is already in flight — nothing new was queued, the board just waits for that one.
       notePlanRequested(input.participantId, accepted.planRequestedAt);
+      noteEditWish(queryClient, input.participantId, input.params);
       patchBoard((current) => markParticipantPending(current, input.participantId));
       void queryClient.invalidateQueries({ queryKey: qk('planner', 'listLessons') });
     },
@@ -374,7 +378,7 @@ export function useLessonBoard(lessonId: string) {
       return next;
     });
 
-  // The attendance chip cycles at once; a refused mark goes back and says so.
+  // The attendance chip changes at once; a refused mark goes back and says so.
   const attendance = useMutation({
     mutationFn: (input: { participantId: string; value: AttendanceStatus; previous: AttendanceStatus }) =>
       api.planner.setAttendance(lessonId, input.participantId, input.value),
@@ -497,9 +501,13 @@ export function useLessonBoard(lessonId: string) {
   const finish = useMutation({
     mutationFn: () => api.planner.finishLesson(lessonId),
     onMutate: () => setNotice(null),
-    onSuccess: () => {
-      void refetchBoard();
+    // Over only when the finished board is here: for a second the old page with the same button was back, as if nothing had happened.
+    // Not for ever, though: with the connection lost that read stands still until it is back, and the dialog of a running request
+    // cannot be closed. The lesson is over by then all the same, so the page says so; its figures come with the read.
+    onSuccess: async () => {
       invalidateAround();
+      await Promise.race([refetchBoard(), new Promise((resolve) => setTimeout(resolve, FINISHED_READ_MS))]);
+      patchBoard((current) => (current.status === 'FINISHED' ? current : { ...current, status: 'FINISHED', joinRequests: [] }));
     },
     onError: (error) => {
       lessonWait.note(error);

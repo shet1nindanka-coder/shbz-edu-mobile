@@ -93,6 +93,20 @@ const GAP_EM = 0.28;
 const labelWidth = (label: string, fontSize: number) =>
   Math.ceil([...label].reduce((width, letter) => width + (letter === " " || letter === ":" ? GAP_EM : LETTER_EM), 0) * fontSize);
 
+/** The people inside, in the button: their icon, the gap after it and the figure, as the seats of the schedule have them. */
+export const callCounterWidth = (people: number, icon: number, gap: number, fontSize: number): number => icon + gap + Math.ceil(String(Math.max(1, people)).length * LETTER_EM * fontSize);
+
+/**
+ * «Видеозвонок · Анна»: one person inside is called by the first name instead of «1», which was read as a missed call. Only
+ * where it all fits as it is; null — the figure.
+ */
+export function callButtonGuest(input: { names: readonly string[] | null; width: number; label: string; fontSize: number; chrome: number; iconWidth: number }): string | null {
+  const [name] = input.names?.length === 1 ? input.names[0].trim().split(/\s+/) : [];
+  if (!name) return null;
+  const { icon, labelScale } = callButtonFit({ ...input, label: `${input.label} · ${name}` });
+  return icon && labelScale === 1 ? name : null;
+}
+
 /**
  * What fits into the button: first the icon goes, then the letters shrink (95 §3.10.1). `chrome` — everything of the
  * button that is neither the icon nor the label: paddings, border, the counter with its gap.

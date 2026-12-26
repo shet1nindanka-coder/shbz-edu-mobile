@@ -2,17 +2,21 @@
 // §2.4, §2.5, §2.9; 94 R8) and in the evening of 23.12.2026 (97-sync-student-shell §2.4, §2.5). No React Native import:
 // unit-tested (tests/student-work-sync.test.ts).
 import { hasErrorCode, isApiError } from '@/api/errors';
-import type { ActiveLessonDto, GetLessonResponse, HomeworkNumberStatus, LessonItemDto, StoredFileRef, StudentHomeworkNumberDto } from '@/api/types';
+import type { ActiveLessonDto, GetLessonResponse, HomeworkNumberStatus, LessonItemDto, ScheduleLessonDto, StoredFileRef, StudentHomeworkNumberDto } from '@/api/types';
 import { homeworkLabel, homeworkLabelWithTopics } from '@/domain/auto-title';
 import { formatInZone } from '@/domain/dates';
 import { homeworkDaysLeft, type HomeworkDaysLeft } from '@/domain/homework-deadline';
 import { groupNumbersByTopic } from '@/domain/homework-topics';
+import { keepTogether } from '@/domain/keep-together';
+import { lessonClosesAt } from '@/domain/lesson-status';
+import { formatLessonWhen, type NearDayTexts } from '@/domain/lesson-when';
 import { dayOffset } from '@/domain/schedule-view';
+import { capitalized } from '@/domain/text';
 import { DEVICE_ZONE, type DisplayZone } from '@/domain/time-zone';
 import { whiteboardPhase } from '@/domain/whiteboard';
 import { format, plural, type Locale } from '@/lib/i18n';
 
-import { joinFacts, topicsBeyondTitle } from '../study/schedule-model';
+import { joinFacts, topicsBeyondTitle, waitingRequests } from '../study/schedule-model';
 
 type HomeworkNaming = Parameters<typeof homeworkLabelWithTopics>[0];
 
@@ -166,6 +170,56 @@ export function nextLessonLine(startsAt: string, nowMs: number, locale: Locale, 
   if (days === 1) return format(t.nextLessonTomorrow, { time });
   const date = formatInZone(startsAt, 'weekdayDayMonth', locale, zone) ?? '';
   return format(t.nextLesson, { date: `${date}, ${time}` });
+}
+
+/**
+ * «Следующее занятие» / «Сегодня, 16:40»: in two lines everywhere on a phone — «завтра, 16:00» fitted beside it and «сегодня, 16:40»
+ * did not, and the dash hung at the end of the line. `wide` — there is room for one line, as the site has it.
+ */
+export function heldLessonLine(line: string, wide = false): string {
+  const [name, ...date] = line.split(' — ');
+  if (date.length === 0) return line;
+  const held = keepTogether(date.join(' — '));
+  return wide ? `${name}\u00a0— ${held}` : `${name}\n${capitalized(held)}`;
+}
+
+export type RequestRow = { lessonId: string; name: string; /** «Сегодня, 15:50–17:20» */ when: string };
+
+type RequestedLesson = Pick<ScheduleLessonDto, 'id' | 'startsAt' | 'durationMinutes' | 'signup' | 'status' | 'enrolled' | 'nameNearTime'>;
+
+/** What the schedule says of a lesson whose request has been taken back or answered. */
+const ANSWERED: ReadonlySet<ScheduleLessonDto['signup']> = new Set<ScheduleLessonDto['signup']>(['request', 'declined']);
+
+/**
+ * The rows of «Ждём ответа учителя»: the requests of the schedule (`waitingRequests`), the earliest first. `newest` — the one request
+ * the lesson tab is told of. It is shown until the schedule says it was taken back or answered: before that has been read, and in the
+ * twenty minutes after the end, when the schedule has the lesson as over but the teacher may still let the student in.
+ */
+export function requestRows(
+  lessons: readonly RequestedLesson[] | undefined,
+  newest: GetLessonResponse['pendingJoinRequest'],
+  nowMs: number,
+  { locale, zone, days }: { locale: Locale; zone: DisplayZone; days: NearDayTexts },
+): RequestRow[] {
+  const endOf = (lesson: { startsAt: string; durationMinutes: number }) => new Date(Date.parse(lesson.startsAt) + lesson.durationMinutes * 60_000).toISOString();
+  const when = (startsAt: string, end: string | null) =>
+    keepTogether(capitalized(`${formatLessonWhen(startsAt, nowMs, locale, days, zone)}${end ? `–${formatInZone(end, 'time', locale, zone) ?? ''}` : ''}`));
+  const known = newest && lessons?.find((lesson) => lesson.id === newest.lessonId);
+  const waits = known ? !known.enrolled && !ANSWERED.has(known.signup) : newest !== null;
+  // A schedule read some time ago does not know that the lesson has closed since.
+  const rows = waitingRequests(lessons ?? []).filter((lesson) => lesson.id === known?.id || (lessonClosesAt(lesson)?.getTime() ?? 0) > nowMs);
+  if (known && waits && !rows.includes(known)) rows.push(known);
+  const shown = rows.map((lesson) => ({ lessonId: lesson.id, name: lesson.nameNearTime, startsAt: lesson.startsAt, end: endOf(lesson) as string | null }));
+  if (newest && !known) shown.push({ lessonId: newest.lessonId, name: newest.title, startsAt: newest.startsAt, end: null });
+  return shown.sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt)).map(({ lessonId, name, startsAt, end }) => ({ lessonId, name, when: when(startsAt, end) }));
+}
+
+/** At most so many topics of the next lesson are rows with their theory. */
+const THEORY_ROWS = 4;
+
+/** The topics of a lesson that have a theory file, in the lesson's order. */
+export function theoryOfLesson<T extends { title: string }>(titles: readonly string[], library: readonly T[]): T[] {
+  return [...new Set(titles)].flatMap((title) => library.find((topic) => topic.title === title) ?? []).slice(0, THEORY_ROWS);
 }
 
 /** «ведёт Анна Петрова» / «ведут Анна Петрова, Олег Смирнов»; null without leaders (site `leadersLabel`). */

@@ -8,10 +8,10 @@ import { useI18n } from '@/i18n';
 import { navigateTo, useAppNavigation, type AppLink } from '@/navigation';
 import { useRole } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
-import { BottomSheet, EmptyState, LoadingState, PressableScale, Text, TextButton } from '@/ui';
+import { BottomSheet, EmptyState, FactLine, LoadingState, PressableScale, Text, TextButton } from '@/ui';
 
-import { heldText, newsKey, studentRowTarget, studentRowText } from './notification-row';
-import { useBellHomeworks, useMarkNotificationsRead, useNotifications } from './use-shell-data';
+import { bodyFacts, heldTitle, newsKey, studentRowTarget, studentRowText } from './notification-row';
+import { useBellHomeworks, useCachedSchedule, useMarkNotificationsRead, useNotifications } from './use-shell-data';
 
 /**
  * `shell.notifications` (docs/spec/01-shell-auth.md §1.4): the bell panel as a bottom sheet. Opening it
@@ -19,7 +19,7 @@ import { useBellHomeworks, useMarkNotificationsRead, useNotifications } from './
  * ignored, as on the site) and opens its target. A row whose target the current role cannot open, or
  * that has none (a broadcast), is only marked read.
  *
- * A student's row names the homework and what came of it, and leads to that result or to the day of the lesson
+ * A student's row names the homework and what came of it, and leads to that result or to the lesson in the schedule
  * (`studentRowText`, `studentRowTarget`).
  *
  * The list is the newest 20 and every older unread row (97-sync-student-shell §2.12), 120 at most: plain rows of the sheet's
@@ -73,9 +73,11 @@ export function NotificationsScreen() {
   const student = role === 'STUDENT';
   const homeworks = useBellHomeworks(student ? (items ?? []) : []);
 
+  const lessons = useCachedSchedule();
+
   const openRow = (item: NotificationItem) => {
     if (item.readAt === null) markRead.mutate(item.id);
-    const target = student ? studentRowTarget(item, zone) : item.target;
+    const target = student ? studentRowTarget(item, zone, lessons) : item.target;
     pendingTarget.current = navigation.canOpen(target) ? target : null;
     setVisible(false);
   };
@@ -141,12 +143,8 @@ export function NotificationsScreen() {
                 {/* As on the site's bell: the title, the whole text and, under it, when. A broadcast opens
                     nothing, and a cancelled lesson's target no longer shows it: the row is the only place
                     where the message can be read. */}
-                <Text variant={unread ? 'bodyBold' : 'bodyStrong'}>{heldText(title)}</Text>
-                {body ? (
-                  <Text variant="small" color="textMuted">
-                    {heldText(body)}
-                  </Text>
-                ) : null}
+                <Text variant={unread ? 'bodyBold' : 'bodyStrong'}>{heldTitle(title, !theme.tablet)}</Text>
+                {body ? <FactLine facts={bodyFacts(body)} /> : null}
                 <Text variant="statLabel" color="textMuted" style={styles.time}>
                   {formatNotificationTime(item.createdAt, t, locale)}
                 </Text>

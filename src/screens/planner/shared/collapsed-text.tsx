@@ -6,6 +6,8 @@ import { Icon, PressableScale, Text } from '@/ui';
 export type CollapsedTextProps = {
   /** What the AI wrote: the summary of a plan, the reason of one number. */
   text: string;
+  /** What stands in the folded line in place of the beginning of the text; the text begins with it. */
+  folded?: string;
   testID?: string;
 };
 
@@ -14,7 +16,7 @@ export type CollapsedTextProps = {
  * screen"): the sets and the statements are what a board is opened for, the AI's reasoning is read on
  * demand — a tap unfolds it, another one folds it back. A screen reader hears the whole text either way.
  */
-export function CollapsedText({ text, testID }: CollapsedTextProps) {
+export function CollapsedText({ text, folded = text, testID }: CollapsedTextProps) {
   const styles = useStyles();
   const theme = useTheme();
   const [open, setOpen] = useState(false);
@@ -31,7 +33,7 @@ export function CollapsedText({ text, testID }: CollapsedTextProps) {
       style={styles.row}
     >
       <Text variant="small" color="textMuted" numberOfLines={open ? undefined : 1} style={styles.text}>
-        {text}
+        {open ? text : folded}
       </Text>
       <Icon name={open ? 'chevronUp' : 'chevronDown'} size={theme.sizes.icon.sm} color="textMuted" />
     </PressableScale>

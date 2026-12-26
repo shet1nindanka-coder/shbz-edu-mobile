@@ -36,7 +36,8 @@ describe('student card headers name what tells them apart (#235)', () => {
     // Everything the eye reads on the folded head is in the name.
     const head = byTestId(app, 'review-assignment-toggle-hw_ilya_overdue')!;
     for (const text of all(head, (node) => node.type === 'Text' && node.children.every((child) => typeof child === 'string')).map((node) => textOf(node).trim())) {
-      if (text !== '') expect(overdue).toContain(text);
+      // (On the screen the words of a fact are held together by no-break spaces.)
+      if (text !== '') expect(overdue.replace(/\u00a0/g, ' ')).toContain(text.replace(/\u00a0/g, ' '));
     }
     const today = labelOf(app, 'review-assignment-toggle-hw_ilya_today');
     expect(today).not.toBe(overdue);

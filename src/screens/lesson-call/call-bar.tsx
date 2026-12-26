@@ -15,6 +15,8 @@ export type CallBarItem = {
   /** `off` — a switched-off device: white with a dark crossed glyph; `leave` — the colours of the danger button. */
   tone?: 'off' | 'leave';
   busy?: boolean;
+  /** Under the button before the call: the device and what it is now, «микрофон» / «включён». For the eye; the label says the same. */
+  words?: readonly [string, string];
   onPress: () => void;
 };
 
@@ -73,9 +75,11 @@ export type CallBarProps = {
 };
 
 export function CallBar({ items, size, surface }: CallBarProps) {
+  const theme = useTheme();
   const styles = useStyles();
   const { dict } = useI18n();
   const buttons = items.map((item) => <CallControl key={item.key} item={item} size={size} />);
+  const worded = items.some((item) => item.words);
   if (surface === 'bare') {
     return (
       <View accessibilityRole="toolbar" accessibilityLabel={dict.call.controls.region} style={styles.bare}>
@@ -85,8 +89,23 @@ export function CallBar({ items, size, surface }: CallBarProps) {
   }
   return (
     <View accessibilityRole="toolbar" accessibilityLabel={dict.call.controls.region}>
-      <Glass variant="regular" contentStyle={styles.capsule}>
-        {buttons}
+      <Glass variant="regular" radius={worded ? theme.radii.xl : undefined} contentStyle={[styles.capsule, worded ? styles.worded : null]}>
+        {worded
+          ? items.map((item, index) => (
+              <View key={item.key} style={styles.column}>
+                {buttons[index]}
+                {item.words ? (
+                  <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                    {item.words.map((word) => (
+                      <Text key={word} variant="dock" color="textStrong" align="center" numberOfLines={1}>
+                        {word}
+                      </Text>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            ))
+          : buttons}
       </Glass>
     </View>
   );
@@ -98,5 +117,8 @@ const useStyles = makeStyles((t) => ({
   pressed: { opacity: 0.8 },
   pressedPlain: { backgroundColor: t.colors.glassPressed },
   capsule: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm, padding: t.space.sm },
+  // The words are wider than the round buttons: with the gap of the call «выключен» would run into «выключена».
+  worded: { alignItems: 'flex-start', gap: t.space.lg, paddingHorizontal: t.space.lg },
+  column: { alignItems: 'center', minWidth: t.sizes.control.lg },
   bare: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.space.xxxs },
 }));

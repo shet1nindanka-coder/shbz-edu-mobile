@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { ScrollView, View, useWindowDimensions, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
+import { ScrollView, View, useWindowDimensions, type LayoutChangeEvent, type ScrollViewInstance, type StyleProp, type ViewStyle } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import type { LessonItemDto } from '@/api/types';
@@ -9,27 +9,54 @@ import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { NumberTile, Text } from '@/ui';
 
-import { lessonTileStatus, planGroups, waitsForTeacher } from './logic';
+import { isCheckRunning, lessonGridColumns, lessonTileStatus, planGroups, stripRest, waitsForTeacher } from './logic';
 import { lessonTopics } from './sync-model';
 
 /** Narrower, two fifths of the window hold two six-digit numbers with their marks in a row, not three. */
 const THREE_IN_ROW_MIN_WINDOW = 1000;
+/** The lock of the extra part among the widths of the tiles. */
+const TRAILING = 'trailing';
 
 export type LessonNumbersProps = {
   /** The numbers the student may look at, main part first. */
   items: readonly LessonItemDto[];
   currentId: string | null;
+  /** The number whose photos are on their way. */
+  sendingId: string | null;
   onSelect: (itemId: string) => void;
 };
 
-/** «010203, решено», «010208, проверит учитель»: the look of a tile in words; an untouched number is just its number. */
-function useTileLabel(): (item: LessonItemDto) => string {
+/**
+ * The tile of a number of the lesson, the same in the strip, the grid and the plan of a tablet: the colour of its outcome, the outline of
+ * one that waits for the teacher, a ring while a hand-in is on its way or being checked — the old cross under it read as the answer to
+ * the new photo. In words: «010203, решено», «010206, проверяется», «010208, проверит учитель»; an untouched number is just its number.
+ */
+function LessonTile({ item, current, sending, onSelect, style }: { item: LessonItemDto; current: boolean; sending: boolean; onSelect: (itemId: string) => void; style?: StyleProp<ViewStyle> }) {
   const { dict } = useI18n();
-  return (item) => {
-    const status = lessonTileStatus(item);
-    if (status) return `${item.number}, ${homeworkStatusLabel(status, dict)}`;
-    return waitsForTeacher(item) ? `${item.number}, ${dict.student.lessonView.verdicts.UNCERTAIN.toLocaleLowerCase()}` : item.number;
-  };
+  const { checking, results, verdicts } = dict.student.lessonView;
+  const status = lessonTileStatus(item);
+  const busy = sending || isCheckRunning(item.submission?.status);
+  const waiting = waitsForTeacher(item);
+  const skipped = item.result === 'SKIPPED';
+  const said = busy
+    ? checking.replace(/[.…]+$/, '').toLocaleLowerCase()
+    : status
+      ? homeworkStatusLabel(status, dict)
+      : (waiting ? verdicts.UNCERTAIN : skipped ? results.SKIPPED : '').toLocaleLowerCase();
+  return (
+    <NumberTile
+      label={item.number}
+      status={status}
+      waiting={waiting}
+      skipped={skipped}
+      busy={busy}
+      current={current}
+      onPress={() => onSelect(item.id)}
+      accessibilityLabel={said ? `${item.number}, ${said}` : item.number}
+      testID={`lesson-tile-${item.number}`}
+      style={style}
+    />
+  );
 }
 
 export type LessonNumberStripProps = LessonNumbersProps & {
@@ -40,14 +67,31 @@ export type LessonNumberStripProps = LessonNumbersProps & {
   visible: boolean;
 };
 
+/** The numbers of a lesson on a phone: all of them in two rows of equal tiles, or, when there are more, the strip (`lessonGridColumns`). */
+export function LessonPhoneNumbers(props: LessonNumberStripProps) {
+  const { items, currentId, sendingId, onSelect, accessibilityLabel, trailing } = props;
+  const columns = lessonGridColumns(items.length + (trailing ? 1 : 0), useWindowDimensions().width);
+  if (columns === null) return <LessonNumberStrip {...props} />;
+  return (
+    <View accessibilityLabel={accessibilityLabel} testID="lesson-items">
+      <TileGrid columns={columns}>
+        {[
+          ...items.map((item) => <LessonTile key={item.id} item={item} current={item.id === currentId} sending={item.id === sendingId} onSelect={onSelect} />),
+          ...(trailing ? [<View key="trailing">{trailing}</View>] : []),
+        ]}
+      </TileGrid>
+    </View>
+  );
+}
+
 /**
- * The numbers of a lesson on a phone: one row, scrolled sideways, its tiles running to the edges of the screen. The tile
- * of the card below stands in sight: the screen often opens on a number of the extra part, and its tile lay past the edge.
+ * Many numbers of a lesson on a phone: one row, scrolled sideways, its tiles running to the edges of the screen. The tile
+ * of the card below stands in sight: the screen often opens on a number of the extra part, and its tile lay past the edge. The last
+ * tile in sight is always cut by the edge (`stripRest`).
  */
-export function LessonNumberStrip({ items, currentId, onSelect, accessibilityLabel, trailing, visible }: LessonNumberStripProps) {
+function LessonNumberStrip({ items, currentId, sendingId, onSelect, accessibilityLabel, trailing, visible }: LessonNumberStripProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const tileLabel = useTileLabel();
   const reducedMotion = useReducedMotion();
   const strip = useRef<ScrollViewInstance>(null);
   const width = useRef(0);
@@ -65,9 +109,15 @@ export function LessonNumberStrip({ items, currentId, onSelect, accessibilityLab
     const index = items.findIndex((item) => item.id === currentId);
     const before = items.slice(0, index + 1).map((item) => widths.current.get(item.id));
     if (index < 0 || width.current === 0 || !before.every((tile) => tile !== undefined)) return;
-    const end = theme.space.gutter + before.reduce((sum, tile) => sum + tile, 0) + index * theme.space.sm;
+    const { gutter, sm: gap } = theme.space;
+    const end = gutter + before.reduce((sum, tile) => sum + tile, 0) + index * gap;
+    const tiles = [...items.map((item) => item.id), ...(trailing ? [TRAILING] : [])].map((id) => widths.current.get(id));
     // Centred: the neighbours on both sides stay in sight. The scroller stops at its ends by itself.
-    strip.current?.scrollTo({ x: Math.max(0, end - (width.current + before[index]) / 2), animated: animated && revealed.current && !reducedMotion });
+    const x = Math.max(0, end - (width.current + before[index]) / 2);
+    strip.current?.scrollTo({
+      x: tiles.every((tile) => tile !== undefined) ? stripRest(x, { width: width.current, edge: gutter, gap, tiles }) : x,
+      animated: animated && revealed.current && !reducedMotion,
+    });
     revealed.current = true;
     revealedId.current = currentId;
   };
@@ -87,9 +137,12 @@ export function LessonNumberStrip({ items, currentId, onSelect, accessibilityLab
     const tile = event.nativeEvent.layout.width;
     // The web lays a covered screen out with no size at all: that is not a new width.
     if (tile === 0 || widths.current.get(itemId) === tile) return;
+    const known = widths.current.has(itemId);
     widths.current.set(itemId, tile);
-    // Also when a mark of the teacher has widened a tile before the current one and pushed it past the edge.
+    // Also when a mark of the teacher has widened a tile before the current one and pushed it past the edge; and once all the widths are
+    // known, for the piece of the next tile at the edge.
     if (index <= items.findIndex((item) => item.id === currentId)) reveal();
+    else if (!known && widths.current.size >= items.length + (trailing ? 1 : 0)) reveal(false);
   };
 
   return (
@@ -108,18 +161,10 @@ export function LessonNumberStrip({ items, currentId, onSelect, accessibilityLab
     >
       {items.map((item, index) => (
         <View key={item.id} onLayout={measure(item.id, index)}>
-          <NumberTile
-            label={item.number}
-            status={lessonTileStatus(item)}
-            waiting={waitsForTeacher(item)}
-            current={item.id === currentId}
-            onPress={() => onSelect(item.id)}
-            accessibilityLabel={tileLabel(item)}
-            testID={`lesson-tile-${item.number}`}
-          />
+          <LessonTile item={item} current={item.id === currentId} sending={item.id === sendingId} onSelect={onSelect} />
         </View>
       ))}
-      {trailing}
+      {trailing ? <View onLayout={(event) => measure(TRAILING, items.length)(event)}>{trailing}</View> : null}
     </ScrollView>
   );
 }
@@ -129,9 +174,8 @@ export function LessonNumberStrip({ items, currentId, onSelect, accessibilityLab
  * times. A lesson of one topic has it in the header (`lessonHeaderLine`), and the plan does not name it again. The extra part
  * starts a group of its own.
  */
-export function LessonPlan({ items, currentId, onSelect }: LessonNumbersProps) {
+export function LessonPlan({ items, currentId, sendingId, onSelect }: LessonNumbersProps) {
   const styles = useStyles();
-  const tileLabel = useTileLabel();
   const columns = useWindowDimensions().width >= THREE_IN_ROW_MIN_WINDOW ? 3 : 2;
   const severalTopics = lessonTopics(items).length > 1;
   return (
@@ -145,17 +189,7 @@ export function LessonPlan({ items, currentId, onSelect }: LessonNumbersProps) {
           ) : null}
           <TileGrid columns={columns}>
             {group.items.map((item) => (
-              <NumberTile
-                key={item.id}
-                label={item.number}
-                status={lessonTileStatus(item)}
-                waiting={waitsForTeacher(item)}
-                current={item.id === currentId}
-                onPress={() => onSelect(item.id)}
-                accessibilityLabel={tileLabel(item)}
-                testID={`lesson-tile-${item.number}`}
-                style={styles.planTile}
-              />
+              <LessonTile key={item.id} item={item} current={item.id === currentId} sending={item.id === sendingId} onSelect={onSelect} style={styles.planTile} />
             ))}
           </TileGrid>
         </View>

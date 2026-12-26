@@ -11,7 +11,7 @@ import { makeStyles } from '@/theme';
 import { Button, Card, Notice, ProgressBar, Spinner, Text, TextButton } from '@/ui';
 
 import { joinFacts } from '../study/schedule-model';
-import { isCheckRunning, lessonFailure, lessonOutcome } from './logic';
+import { isCheckRunning, lessonFailure, lessonOutcome, waitsForTeacher } from './logic';
 import { OutcomeLine } from './outcome-line';
 import { useLessonOutcomeTexts } from './use-lesson-outcome-texts';
 import { PickProblemNotice, type PickProblem } from './use-photo-source';
@@ -92,6 +92,8 @@ export function LessonItemCard({
   // His move: not handed in, «перерешай», or a check that broke off.
   const todo = outcome === null || outcome.tone === 'RED';
   const about = joinFacts([topicTitle, item.isExtra ? t.extraChip : null]);
+  // With the teacher nothing is asked of him: «Пересдать» under «проверит учитель» called to do it again.
+  const again = waitsForTeacher(item) ? m.studentWork.lesson.resubmitOther : null;
 
   return (
     <Card style={[styles.card, style]} testID={`lesson-item-${item.number}`}>
@@ -186,11 +188,11 @@ export function LessonItemCard({
                   : kept > 0
                     ? format(m.studentWork.lesson.submitKept, { n: kept })
                     : submission
-                    ? m.studentWork.lesson.resubmit
+                    ? (again ?? m.studentWork.lesson.resubmit)
                     : m.studentWork.lesson.submit
             }
             // The card is of one number, so the button does not repeat it; a screen reader hears it.
-            accessibilityLabel={uploading || preparing ? undefined : format(submission ? t.resubmit : t.submit, { number: item.number })}
+            accessibilityLabel={uploading || preparing ? undefined : again && kept === 0 ? `${again}, ${format(dict.common.numberSign, { n: item.number })}` : format(submission ? t.resubmit : t.submit, { number: item.number })}
             size="lg"
             variant={todo || kept > 0 || uploading ? 'primary' : 'outline'}
             leftIcon="camera"

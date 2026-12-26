@@ -10,9 +10,14 @@ const ru = {
     openBoardOf: "Перейти к занятию: {title}, {when}",
     // The running lesson: until when it goes («Идёт» alone says neither how much is left nor that it is the right one).
     liveUntil: "Идёт до {time}",
+    // «17:40–18:25» of «Дальше сегодня», spoken.
+    spanSpoken: "{start}, до {end}",
     // Red numbers in the words of the marks, in place of the site's «3 красных», «8 красных номеров»: beside «решено 0 из 3»
     // nobody knew what a red number is.
     notSolvedForms: ["не решено: {n}", "не решено: {n}", "не решено: {n}"],
+    // «Звонки родителям» of two kinds: who of the names is overdue (the chip counts them) and whom it is time to call.
+    callsOverdue: "просрочено:\u00a0{names}",
+    callsDue: "пора:\u00a0{names}",
     // A row of «Ученики» (the site's «{n} за 7 дней · {last}» — thirteen of what?).
     pulseMeta: "решено {n} за 7 дней · {last}"
   },
@@ -103,7 +108,11 @@ const ru = {
     addedCount: "добавлено {n}",
     removedCount: "убрано {n}",
     refused: "По просьбе «{instruction}» ничего не изменилось",
-    failed: "ИИ не изменил ДЗ",
+    // Any other refusal. It may be read half an hour later: what was asked for?
+    notDone: "Просьба «{instruction}» не\u00a0выполнена",
+    // The student had handed the homework in, and a check of it was running: still, and when it has ended.
+    whileChecking: "ДЗ сейчас проверяется. Повторите, когда придёт результат.",
+    whileCheckingOver: "В это время ученик сдал ДЗ. Просьбу можно\u00a0повторить.",
     reasons: {
       counted: "№ {n} уже засчитан ученику",
       locked: "№ {n} ученик уже решал — он остаётся",
@@ -180,7 +189,9 @@ const ru = {
   lessons: {
     bankLoading: "Загружаем номера…",
     bankFailed: "Не удалось загрузить номера. Попробуйте ещё раз.",
-    emptySet: "Набор пуст"
+    emptySet: "Набор пуст",
+    // The icon button of the printed sheet, spoken: the words of the lesson's «⋯».
+    pdfOf: "Задания (PDF): {title}"
   }
 };
 
@@ -189,7 +200,10 @@ const en: typeof ru = {
     openBoard: "Go to the lesson",
     openBoardOf: "Go to the lesson: {title}, {when}",
     liveUntil: "In progress until {time}",
+    spanSpoken: "{start}, until {end}",
     notSolvedForms: ["not solved: {n}", "not solved: {n}"],
+    callsOverdue: "overdue:\u00a0{names}",
+    callsDue: "due:\u00a0{names}",
     pulseMeta: "{n} solved in 7 days · {last}"
   },
   students: {
@@ -249,7 +263,9 @@ const en: typeof ru = {
     addedCount: "{n} added",
     removedCount: "{n} removed",
     refused: "Nothing changed for “{instruction}”",
-    failed: "The AI did not change the homework",
+    notDone: "The request “{instruction}” was not carried\u00a0out",
+    whileChecking: "The homework is being checked. Repeat when the result comes.",
+    whileCheckingOver: "The student handed in the homework at that moment. You can ask\u00a0again.",
     reasons: {
       counted: "No. {n} is already counted for the student",
       locked: "The student has worked on No. {n}, so it stays",
@@ -313,7 +329,8 @@ const en: typeof ru = {
   lessons: {
     bankLoading: "Loading problems…",
     bankFailed: "Could not load the problems. Please try again.",
-    emptySet: "The set is empty"
+    emptySet: "The set is empty",
+    pdfOf: "Problems (PDF): {title}"
   }
 };
 

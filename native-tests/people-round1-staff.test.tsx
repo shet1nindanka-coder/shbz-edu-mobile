@@ -189,7 +189,7 @@ describe('the favourites', () => {
 describe('the overview', () => {
   it('shows every lesson that is on, until when and with whom; the button leads to the lesson and back is «Обзор»', async () => {
     const app = await visit({ as: IGOR, url: '/teacher' });
-    expect(textAt(app, 'teacher-home-lesson-when')).toMatch(/^Идёт до \d\d:\d\d · 3 ученика$/);
+    expect(textAt(app, 'teacher-home-lesson-when')).toMatch(/^Идёт до \d\d:\d\d3 ученика$/);
     expect(textAt(app, 'teacher-home-open-board')).toBe('Перейти к занятию');
     expect(textAt(app, 'teacher-home-live')).toMatch(/^ИдётОткрытое занятие/);
     await tap(app, '#teacher-home-live-les_live');
@@ -263,8 +263,16 @@ describe('a new lesson', () => {
     expect(hasTestId(app, 'lesson-new-busy')).toBe(false);
     await pickLessonStartToday(app, '#lesson-new-starts-at');
     await app.settle();
-    expect(textAt(app, 'lesson-new-busy')).toMatch(/^В это время у вас: .+, \d\d:\d\d–\d\d:\d\d/);
+    // Every lesson in the way is named, several in lines of their own (round 3).
+    expect(textAt(app, 'lesson-new-busy')).toMatch(/^В это время у вас:\s.+, \d\d:\d\d–\d\d:\d\d/);
     expect(stateOf(byTestId(app, 'lesson-new-submit')).disabled).not.toBe(true);
+    // …and the way out stands under them: a press puts the free time into the field.
+    const free = /^Свободно с (\d\d:\d\d)$/.exec(textAt(app, 'lesson-new-busy-free'))?.[1];
+    expect(free).toBeDefined();
+    await tap(app, '#lesson-new-busy-free');
+    await app.settle();
+    expect(textAt(app, 'lesson-new-starts-at')).toContain(free);
+    expect(hasTestId(app, 'lesson-new-busy')).toBe(false);
   });
 });
 

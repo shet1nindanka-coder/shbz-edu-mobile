@@ -9,6 +9,7 @@ import type { ScheduleLessonDto } from "@/api/types";
 import { fixedOffsetZone } from "@/domain/time-zone";
 import {
   buildStaffWeeks,
+  foldsPast,
   hasMixedLessons,
   lessonsByDay,
   monthKeyOf,
@@ -257,4 +258,15 @@ test("staffRowAction: an own lesson opens its menu, somebody else's can be led; 
   // The developer never leads (the server answers 403); he opens any board.
   assert.equal(staffRowAction(lesson({ id: "a", lead: null, canOpenBoard: true }), "DEVELOPER"), "own");
   assert.equal(staffRowAction(lesson({ id: "a", lead: "claim" }), "DEVELOPER"), null);
+});
+
+test("foldsPast: the finished lessons of today, from two on, while something is on or ahead", () => {
+  const msk = fixedOffsetZone(180);
+  const now = Date.parse("2026-12-26T13:41:00.000Z");
+  const day = (...statuses: ("PLANNED" | "ACTIVE" | "FINISHED")[]) => statuses.map((status) => ({ status }));
+  assert.equal(foldsPast(day("FINISHED", "FINISHED", "ACTIVE"), "2026-12-26", now, msk), true);
+  assert.equal(foldsPast(day("FINISHED", "FINISHED", "PLANNED"), "2026-12-26", now, msk), true);
+  assert.equal(foldsPast(day("FINISHED", "ACTIVE"), "2026-12-26", now, msk), false, "one stays in its place");
+  assert.equal(foldsPast(day("FINISHED", "FINISHED"), "2026-12-26", now, msk), false, "the day is over");
+  assert.equal(foldsPast(day("FINISHED", "FINISHED", "PLANNED"), "2026-12-25", now, msk), false, "another day is shown whole");
 });

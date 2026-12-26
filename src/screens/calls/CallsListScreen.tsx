@@ -7,6 +7,7 @@ import type { ParentCallStudentOverview, ParentCallsQuery, RecordCallResponse } 
 import { useListPage } from '@/components/list-portions';
 import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
 import { useSeenRows } from '@/components/stable-list';
+import { factsOf } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type AppLink, type ScreenParams } from '@/navigation';
 import { useCurrentUser, useHintsEnabled } from '@/providers';
@@ -32,7 +33,7 @@ import {
 import { useLatched } from '@/screens/teacher/students/use-latched';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen, Text, useEventAnnouncement } from '@/ui';
+import { Button, EmptyState, FactLine, ListCard, LoadingState, Notice, Panel, Panels, Screen, useEventAnnouncement } from '@/ui';
 
 import { CallRow } from './list/call-row';
 import { callNamesakes, callsSummaryLine } from './logic';
@@ -449,9 +450,12 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
   const summaryLine = data && filled ? callsSummaryLine(data.counts, students.length, t) : null;
   // A line of information, not a heading (98 §3.2): dimmed together with the rows it is about.
   const summary = summaryLine ? (
-    <Text variant="small" color="textMuted" style={[styles.summary, switching ? styles.stale : null]} testID="calls-summary">
-      {unbrokenFacts(summaryLine)}
-    </Text>
+    <FactLine
+      facts={factsOf(unbrokenFacts(summaryLine))}
+      accessibilityLabel={summaryLine}
+      style={[styles.summary, switching ? styles.stale : null]}
+      testID="calls-summary"
+    />
   ) : null;
 
   if (panels) {

@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { WhiteboardMember, WhiteboardPresenceUpdate } from "../src/api/types";
+import { fitView } from "../src/domain/whiteboard";
 import { BoardFollow } from "../src/screens/board/board-follow";
 import { BoardPresence, LASER_HOLD_MAX_MS, LASER_MAX_POINTS, LASER_RELEASE_MS } from "../src/screens/board/board-presence";
 import { BoardViewStore } from "../src/screens/board/board-view";
@@ -223,6 +224,7 @@ describe("board following", () => {
     let page = 0;
     const pages: number[] = [];
     let told = 0;
+    const focuses: ({ x: number; y: number } | null)[] = [];
     follow.setHost({
       page: () => page,
       pageCount: () => 3,
@@ -233,8 +235,13 @@ describe("board following", () => {
       viewChanged: () => {
         told += 1;
       },
+      viewOf: (seen, focus) => {
+        focuses.push(focus);
+        return fitView(seen, 400, 400, 0, 6);
+      },
     });
-    return { follow, store, pages, told: () => told, setPage: (next: number) => (page = next) };
+    follow.onMembers([me, teacher, pupil]);
+    return { follow, store, pages, focuses, told: () => told, setPage: (next: number) => (page = next) };
   }
 
   const box = { minX: 0, minY: 0, maxX: 200, maxY: 200 };
@@ -269,9 +276,51 @@ describe("board following", () => {
     assert.equal(follow.getSnapshot(), "pupil");
     follow.onMembers([me, teacher]);
     assert.equal(follow.getSnapshot(), "leaders");
+  });
+
+  it("a tap on the teacher is «Следить за учителем», and never switches it off", () => {
+    const { follow, store } = followSetup();
+    follow.onView(teacher, box, 0);
+    follow.stop();
+    store.setView({ x: 0, y: 0, scale: 1 });
     follow.toggleMember("teacher");
+    assert.equal(follow.getSnapshot(), "leaders");
+    assert.equal(store.view.scale, 2);
     follow.toggleMember("teacher");
-    assert.equal(follow.getSnapshot(), null);
+    assert.equal(follow.getSnapshot(), "leaders");
+    // A leader may follow one person, as on the site.
+    const leader = followSetup("leader").follow;
+    leader.toggleMember("teacher");
+    assert.equal(leader.getSnapshot(), "teacher");
+  });
+
+  it("«К учителю» is at his place at once, on another page too; where nobody has looked yet it says so", () => {
+    const { follow, pages, store } = followSetup();
+    follow.stop();
+    assert.equal(follow.toLeaders(), false);
+    follow.stop();
+    follow.onView(teacher, box, 2);
+    assert.deepEqual(pages, []);
+    assert.equal(follow.toLeaders(), true);
+    assert.deepEqual(pages, [2]);
+    // The page opens at the place he sees, not at everything on it.
+    assert.equal(follow.viewOn(2)?.scale, 2);
+    assert.equal(follow.viewOn(0), null);
+    assert.equal(store.view.scale, 1);
+  });
+
+  it("shows the part where he writes: the newest of his points on the page, and nobody else's", () => {
+    const { follow, focuses } = followSetup();
+    const at = (userId: string, x: number, time: number, page = 0) => follow.onPoint({ userId, page, x, y: 10, writes: false, at: time });
+    follow.onView(teacher, box, 0);
+    assert.equal(focuses.at(-1), null);
+    at("teacher", 50, 100);
+    assert.equal(focuses.at(-1)?.x, 50);
+    const asked = focuses.length;
+    at("pupil", 300, 110);
+    at("teacher", 40, 90);
+    at("teacher", 60, 120, 1);
+    assert.equal(focuses.length, asked, "another person, an older point, another page");
   });
 
   it("starts a leader on nobody", () => {

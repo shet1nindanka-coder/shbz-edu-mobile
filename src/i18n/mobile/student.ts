@@ -14,9 +14,11 @@ const ru = {
     seen: "Учитель видит этот вопрос",
     // The field of a number that stands in none of the student's homeworks: the teacher reads the notes of homework numbers
     // alone, so this one is no question and does not promise an answer.
-    own: "Заметка для себя",
-    ownName: "Заметка, № {number}",
+    own: "Заметка для себя — учитель её не увидит",
+    ownName: "Заметка для себя, № {number}. Учитель её не увидит",
     notSeen: "Учитель видит вопросы только к номерам из ДЗ",
+    // … of the lesson that is on.
+    askAtLesson: "Учитель это не увидит: спроси на доске или в видеозвонке",
     failed: "Вопрос не сохранился.",
     // the draft is kept on the device while there is no connection (02 Q12); the one wording of this
     // state for every note field of the student (number screen and homework cards)
@@ -61,19 +63,36 @@ const ru = {
     // The lesson that is on now has it.
     atLesson: "Задан на занятии",
     // An unsolved one that is set nowhere: nothing has to be done with it.
-    nowhere: "Сейчас не задан: в твоих ДЗ его нет"
+    nowhere: "Сейчас не задан: в твоих ДЗ его нет",
+    // A solved one of no homework: where its mark has come from the app does not know, and does not guess.
+    neverSet: "В твоих ДЗ его не было",
+    // Spoken: the place of «Автопроверка: …» while the page of the homework is being read.
+    checkReading: "Автопроверка: загружаем"
+  },
+  info: {
+    // Under the table of points: what the framed cell means. With the hints on the site's sentence stands there.
+    threshold: "В рамке — порог: {primary} первичных, {secondary} тестовых"
   },
   schedule: {
     // The sheet of an own lesson that is ahead: where and when one goes in.
     entry: "Вход — во вкладке «Занятие», с {time}",
+    // The same sheet over that very tab.
+    entryHere: "Вход — на этой странице, с {time}",
     individual: "Индивидуальное",
     // Two own lessons at one hour: said before one signs up, forbids nothing.
     busy: "В это время у тебя уже: {title}, {time}",
+    // The other one is a lesson he has asked to be let into.
+    busyAsked: "Ты уже ждёшь ответа: {title}, {time}",
     busyMore: "{busy} и ещё {n}",
     // «Потом: …» of the overview when a second lesson goes at the same time.
     followingMore: "и ещё {n} в это время",
     requestJoin: "Попроситься на занятие",
     requestDecides: "Учитель решит, пустить ли",
+    // Takes the place of that line when «Отозвать просьбу» has worked.
+    withdrawn: "Просьба отозвана",
+    // Why there is no «PDF доски» at a lesson that is over: the site's «PDF доски нет» was taken for a fault.
+    pdfEmpty: "PDF доски нет: на ней ничего не осталось",
+    pdfExpired: "PDF доски хранится 7 дней, срок прошёл",
     // The day the list leaves out, because it is open beside it.
     dayAbove: "{day} — выше, под календарём",
     dayBeside: "{day} — слева"
@@ -85,9 +104,10 @@ const en: typeof ru = {
     placeholder: "A question for the teacher: what is unclear?",
     name: "A question for the teacher, No. {number}",
     seen: "The teacher sees this question",
-    own: "A note to yourself",
-    ownName: "Note, No. {number}",
+    own: "A note to yourself — the teacher won't see it",
+    ownName: "A note to yourself, No. {number}. The teacher won't see it",
     notSeen: "The teacher sees questions about homework problems only",
+    askAtLesson: "The teacher won't see this: ask on the whiteboard or in the call",
     failed: "Could not save the question.",
     queued: "Will save when online",
     retrying: "Not saved yet, retrying"
@@ -116,16 +136,26 @@ const en: typeof ru = {
     wasInHomework: "Was in {homework}",
     wasInNamedHomework: "Was in the homework “{homework}”",
     atLesson: "Set at the lesson",
-    nowhere: "Not set now: none of your homework has it"
+    nowhere: "Not set now: none of your homework has it",
+    neverSet: "It was in none of your homework",
+    checkReading: "Auto-check: loading"
+  },
+  info: {
+    threshold: "Framed: the pass mark, {primary} raw, {secondary} scaled"
   },
   schedule: {
     entry: "Enter in the “Lesson” tab from {time}",
+    entryHere: "Enter on this page from {time}",
     individual: "One-to-one lesson",
     busy: "You already have at this time: {title}, {time}",
+    busyAsked: "You are already waiting for an answer: {title}, {time}",
     busyMore: "{busy} and {n} more",
     followingMore: "and {n} more at this time",
     requestJoin: "Ask to join the lesson",
     requestDecides: "The teacher decides whether to let you in",
+    withdrawn: "Request withdrawn",
+    pdfEmpty: "No whiteboard PDF: the board was empty",
+    pdfExpired: "The whiteboard PDF is kept for 7 days; that time is over",
     dayAbove: "{day} — above, under the calendar",
     dayBeside: "{day} — on the left"
   }

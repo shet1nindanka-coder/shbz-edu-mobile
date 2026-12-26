@@ -11,7 +11,7 @@ import { useEventAnnouncement } from '@/ui';
 
 import { applyUploadedPhotos } from './logic';
 import { mergeLocalWrite } from './merge-local-write';
-import { alreadyAttached, batchParts, isFileRefusal, isTooHeavy, partBytes, photoBatchReducer, type BatchPhoto } from './photo-batch';
+import { alreadyAttached, batchParts, isFileRefusal, isTooHeavy, localShots, partBytes, photoBatchReducer, type BatchPhoto, type LocalShot } from './photo-batch';
 
 const MEGABYTE = 1024 * 1024;
 
@@ -21,6 +21,8 @@ let photoSeq = 0;
 export type PhotoBatch = {
   /** Photos being sent and photos that were not sent, in the order they were added. */
   photos: BatchPhoto[];
+  /** The photos attached on this visit, by `fileId`: their tiles keep the shot they were made of. */
+  shots: Readonly<Record<string, LocalShot>>;
   uploading: boolean;
   /** 0..100 of the request being sent; null when none is. */
   progress: number | null;
@@ -57,6 +59,7 @@ export function usePhotoBatch(options: {
   const { note } = limit;
 
   const [photos, dispatch] = useReducer(photoBatchReducer, []);
+  const [shots, setShots] = useState<Record<string, LocalShot>>({});
   const [progress, setProgress] = useState<number | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [rejected, setRejected] = useState<string[]>([]);
@@ -97,6 +100,7 @@ export function usePhotoBatch(options: {
         setProgress(0);
         try {
           const result = await upload(part.map((photo) => photo.file));
+          setShots((known) => ({ ...known, ...localShots(part, result.photos) }));
           mergeLocalWrite<GetHomeworkResponse>(queryClient, detailKey, (detail) =>
             applyUploadedPhotos(detail, result.photos, result.photosCount),
           );
@@ -165,6 +169,7 @@ export function usePhotoBatch(options: {
 
   return {
     photos,
+    shots,
     uploading: photos.some((photo) => photo.status === 'sending'),
     progress,
     failure,

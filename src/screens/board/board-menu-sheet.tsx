@@ -1,7 +1,6 @@
-// The «⋯» sheet of the whiteboard (93-sync-whiteboard §3.8.10): on a phone the title, the status and
-// «Хранится до …» head it; then who is online (tap = follow), the follow toggle of a student, the leader's
+// The «⋯» sheet of the whiteboard (93-sync-whiteboard §3.8.10): the title, the status and until when the board is open head it where the
+// title island has no room for them; then who is online (tap = follow), the follow toggle of a student, the leader's
 // actions (phone and tablet portrait), zoom with the percent (phone), «Показать всё» and «Клетка».
-import { useSyncExternalStore } from 'react';
 import { View } from 'react-native';
 
 import { SheetActionSeparator } from '@/components/action-sheet';
@@ -11,9 +10,9 @@ import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Icon, ListRow, Text, type IconName, type ListRowProps } from '@/ui';
 
 import { BoardToolButton } from './board-controls';
-import type { BoardLeaderActions } from './board-islands';
+import { BoardZoomPercent, type BoardLeaderActions } from './board-islands';
 import type { BoardConnection, BoardLayout, BoardPerson, FollowTarget } from './board-logic';
-import { BoardStatus } from './board-status';
+import { BoardStatus, type BoardUntil } from './board-status';
 import type { BoardViewStore } from './board-view';
 
 /** As a row of every other «⋯» (`SheetActionRow`). */
@@ -44,15 +43,6 @@ const useStyles = makeStyles((t) => ({
   },
 }));
 
-function ZoomLabel({ store }: { store: BoardViewStore }) {
-  const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
-  return (
-    <Text variant="captionStrong" tabular>
-      {`${Math.round(state.view.scale * 100)}%`}
-    </Text>
-  );
-}
-
 /** A row of the menu: it stands and is filled as the rows of an `ActionSheet`, and may carry an avatar or a check. */
 function MenuRow(props: Pick<ListRowProps, 'title' | 'accessibilityLabel' | 'left' | 'right' | 'selected' | 'disabled' | 'onPress'>) {
   const styles = useStyles();
@@ -67,7 +57,7 @@ export type BoardMenuSheetProps = {
   title: string;
   connection: BoardConnection;
   closed: boolean;
-  keptUntil: string | null;
+  until: BoardUntil | null;
   people: BoardPerson[];
   following: FollowTarget;
   onFollow: (userId: string) => void;
@@ -87,6 +77,7 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
   const { dict, m } = useI18n();
   const t = dict.whiteboard;
   const { layout, leader } = props;
+  const self = props.student ? m.board.you : t.follow.self;
   const icon = (name: IconName) => (
     <View style={styles.icon}>
       <Icon name={name} size={20} />
@@ -99,16 +90,14 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
   return (
     <BottomSheet visible={props.visible} onClose={props.onClose} closeLabel={m.common.actions.close} title={layout.phone ? props.title : t.menu} scroll>
       <View style={styles.body}>
-        {layout.phone ? (
-          <BoardStatus connection={props.connection} closed={props.closed} keptUntil={props.keptUntil} />
-        ) : null}
+        {layout.keptUntil ? null : <BoardStatus connection={props.connection} closed={props.closed} until={props.until} />}
 
         <View accessibilityLabel={format(t.online, { names: props.people.map((person) => person.name).join(', ') })}>
           {props.people.map((person) => (
             <MenuRow
               key={person.userId}
-              title={person.self ? format(t.follow.self, { name: presenceLabel(person.name) }) : presenceLabel(person.name)}
-              accessibilityLabel={person.self ? format(t.follow.self, { name: person.name }) : format(t.follow.user, { name: person.name })}
+              title={person.self ? format(self, { name: presenceLabel(person.name) }) : presenceLabel(person.name)}
+              accessibilityLabel={person.self ? format(self, { name: person.name }) : format(t.follow.user, { name: person.name })}
               left={
                 <View style={[styles.avatar, { backgroundColor: presenceColor(person.userId) }]}>
                   <Text variant="counter" style={styles.avatarText}>
@@ -121,9 +110,11 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
             />
           ))}
           {props.student && layout.phone ? (
+            // One name, on and off, with a check as «Клетка»: «Слежу за учителем» read as an offer, and a press took it off in silence.
             <MenuRow
-              title={props.following === 'leaders' ? t.follow.on : t.follow.off}
-              left={icon(props.following === 'leaders' ? 'eye' : 'eyeOff')}
+              title={t.follow.off}
+              left={icon('eye')}
+              right={props.following === 'leaders' ? <Icon name="check" size={20} color="textStrong" /> : undefined}
               selected={props.following === 'leaders'}
               onPress={run(props.onToggleLeaders)}
             />
@@ -154,9 +145,7 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
         {layout.compact ? (
           <View style={styles.zoom}>
             <BoardToolButton icon="minus" label={t.actions.zoomOut} onPress={props.onZoomOut} />
-            <BoardToolButton label={t.actions.fit} onPress={props.onFit}>
-              <ZoomLabel store={props.store} />
-            </BoardToolButton>
+            <BoardZoomPercent store={props.store} onFit={run(props.onFit)} />
             <BoardToolButton icon="plus" label={t.actions.zoomIn} onPress={props.onZoomIn} />
           </View>
         ) : null}
@@ -176,7 +165,7 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
         {leader && layout.compact ? (
           <>
             <SheetActionSeparator />
-            <MenuRow title={t.actions.clearPage} left={icon('trash')} disabled={leader.disabled} onPress={run(leader.onClear)} />
+            <MenuRow title={m.board.menu.clear} left={icon('trash')} disabled={leader.disabled} onPress={run(leader.onClear)} />
           </>
         ) : null}
       </View>

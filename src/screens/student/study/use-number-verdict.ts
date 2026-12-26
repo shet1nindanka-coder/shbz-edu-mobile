@@ -1,25 +1,30 @@
 import { skipToken, useQuery } from '@tanstack/react-query';
 
 import { qk, useApi } from '@/api';
-import type { HomeworkNumberStatus } from '@/api/types';
-import { isMissingIn } from '@/domain/check-record';
+import type { HomeworkNumberStatus, HomeworkSummaryDto } from '@/api/types';
+import { isLookedAt, isMissingIn } from '@/domain/check-record';
 import { useCheckRecords } from '@/providers';
 
 import { isEarlierVerdict, numberVerdict } from '../work/check-model';
 import type { NumberCheckLinesProps } from '../work/number-check-lines';
 import { useKeptVerdicts } from '../work/use-kept-verdicts';
 
+/** `reading` — the page of the homework is on its way: what the checks have said will stand under the statement in a moment. */
+export type ReadNumberVerdict = { check: Omit<NumberCheckLinesProps, 'number'> | null; reading: boolean };
+
 /**
  * What the checks have said about a number, for its own page: the words of its card in the homework that the page names
  * (`numberPlace`), «на фото не нашли» among them. The page of that homework is read once when the phone has none — a red number
- * opened from «Мой прогресс» on another device has its answer and its remark as well. Null — nothing has been said, or the mark
- * is newer (`numberVerdict`).
+ * opened from «Мой прогресс» on another device has its answer and its remark as well. `check` is null when nothing has been said,
+ * or the mark is newer (`numberVerdict`). A homework that has never been checked has nothing to wait for, and a read that has
+ * failed is waited for no longer.
  */
 export function useNumberVerdict(
-  assignmentId: string | null,
-  number: { id: string; status: HomeworkNumberStatus | null } | undefined,
-): Omit<NumberCheckLinesProps, 'number'> | null {
+  assignment: Pick<HomeworkSummaryDto, 'id' | 'latestCheckStatus'> | null,
+  number: { id: string; status: HomeworkNumberStatus | null } | null,
+): ReadNumberVerdict {
   const api = useApi();
+  const assignmentId = assignment?.id ?? null;
   const homework = useQuery({
     queryKey: qk('studentWork', 'getHomework', assignmentId ?? ''),
     queryFn: assignmentId === null ? skipToken : ({ signal }) => api.studentWork.getHomework(assignmentId, { signal }),
@@ -28,11 +33,12 @@ export function useNumberVerdict(
   const check = homework.data?.assignment.latestCheck;
   const verdicts = useKeptVerdicts(assignmentId ?? '', check);
   const records = useCheckRecords(assignmentId ?? '', homework.data?.assignment);
-  if (assignmentId === null || !number) return null;
+  if (assignment === null || !number) return { check: null, reading: false };
   const kept = verdicts[number.id];
-  const verdict = numberVerdict(number.status, kept?.result);
+  const verdict = numberVerdict(number.status, kept?.result, isLookedAt(records, number.id, number.status));
   // The page of the number may have a mark that the page of the homework has not read yet.
   const unsolved = number.status === null || number.status === 'RED';
   const notFound = unsolved && check?.status === 'DONE' && isMissingIn(records.find((record) => record.id === check.id), number.id);
-  return verdict || notFound ? { verdict, result: kept?.result, earlier: isEarlierVerdict(kept, check), notFound } : null;
+  if (verdict || notFound) return { check: { verdict, result: kept?.result, earlier: isEarlierVerdict(kept, check), notFound }, reading: false };
+  return { check: null, reading: homework.isLoading && assignment.latestCheckStatus !== null };
 }

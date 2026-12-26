@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
+import { titleFacts } from '@/domain/keep-together';
 import { makeStyles, useTheme, type TextVariant } from '@/theme';
 
 import { withErrorHint } from './a11y';
 import { BottomSheet } from './bottom-sheet';
+import { FactLine } from './fact-line';
 import { Icon } from './icon';
 import { FieldShell } from './internal/field-shell';
 import { easing } from './internal/motion';
@@ -137,9 +139,8 @@ export function Select<T extends string | number>({
                 style={[styles.option, active ? styles.optionActive : null, option.disabled ? styles.disabled : null]}
                 pressedStyle={active ? null : styles.optionPressed}
               >
-                <Text variant={active ? 'bodyBold' : 'bodyStrong'} style={styles.value}>
-                  {option.label}
-                </Text>
+                {/* «Производная и исследование функций · 2 номера»: the count goes to the next line whole, and no dot is left behind. */}
+                <FactLine facts={titleFacts(option.label)} variant={active ? 'bodyBold' : 'bodyStrong'} color="textStrong" style={styles.value} />
                 {active ? <Icon name="check" size={20} color="textStrong" /> : null}
               </PressableScale>
             );

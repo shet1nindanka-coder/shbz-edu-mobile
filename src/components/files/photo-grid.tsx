@@ -10,6 +10,7 @@ import { Icon, PressableScale, Spinner, Text } from '@/ui';
 
 import { photoGridPositions } from './photo-label';
 import { PhotoThumb } from './photo-thumb';
+import { ReadingPhotos } from './reading-photos';
 
 export type PhotoGridItem = {
   /** Unique key of the tile: the photo row id, or a temporary id for a photo being uploaded. */
@@ -28,6 +29,11 @@ export type PhotoGridItem = {
 
 export type PhotoGridProps = {
   photos: PhotoGridItem[];
+  /**
+   * `reading` — whole and large, where a teacher reads the solution to mark it (`ReadingPhotos`): only `photos`, `onOpen`,
+   * `testID` and `style` apply there. Default `tile`: small cropped squares that prove that something is attached.
+   */
+  size?: 'tile' | 'reading';
   /** Tiles per row: the tiles then share the width. Default: fixed 52-point tiles that wrap. */
   columns?: number;
   /** Opens photo `index` full screen. */
@@ -50,7 +56,12 @@ export type PhotoGridProps = {
 
 const GAP = 8;
 
-export function PhotoGrid({
+export function PhotoGrid({ size = 'tile', ...props }: PhotoGridProps) {
+  if (size === 'reading') return <ReadingPhotos photos={props.photos} onOpen={props.onOpen} testID={props.testID} style={props.style} />;
+  return <PhotoTiles {...props} />;
+}
+
+function PhotoTiles({
   photos,
   columns,
   onOpen,
@@ -62,7 +73,7 @@ export function PhotoGrid({
   addBusy = false,
   testID,
   style,
-}: PhotoGridProps) {
+}: Omit<PhotoGridProps, 'size'>) {
   const theme = useTheme();
   const styles = useStyles();
   const { m } = useI18n();

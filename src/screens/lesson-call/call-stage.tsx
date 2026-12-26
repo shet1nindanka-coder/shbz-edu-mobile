@@ -1,10 +1,11 @@
+import { useState } from 'react';
 import { View } from 'react-native';
 
 import type { LessonCallRole } from '@/domain/lesson-call';
 import { format, useI18n } from '@/i18n';
 import type { CallEngine, CallSnapshot, CallTile } from '@/services/call';
 import { makeStyles, useTheme } from '@/theme';
-import { Glass, Icon, IconButton, PressableScale, type IconName } from '@/ui';
+import { Glass, Icon, IconButton, PressableScale, Text, type IconName } from '@/ui';
 
 import { CallBar, useDeviceItems, type CallBarItem } from './call-bar';
 import { CallMessageLine, useMessageText } from './call-message';
@@ -27,13 +28,18 @@ export type CallStageChromeProps = {
   problem: CallProblemView | null;
   onHideProblem: () => void;
   onMinimize: () => void;
+  /** «Доска»: the call goes on in its window over the whiteboard of the same lesson. */
+  onBoard: () => void;
   onMore: () => void;
   onTileMenu: (tile: CallTile) => void;
   onLeave: () => void;
 };
 
+/** Of «Доска», until it has been measured. */
+const BOARD_WIDTH = 100;
+
 /** Everything over and under the pictures of a running call (95 §3.9.2). */
-export function CallStageChrome({ engine, role, snapshot, layout, field, main, mainName, zoom, message, problem, onHideProblem, onMinimize, onMore, onTileMenu, onLeave }: CallStageChromeProps) {
+export function CallStageChrome({ engine, role, snapshot, layout, field, main, mainName, zoom, message, problem, onHideProblem, onMinimize, onBoard, onMore, onTileMenu, onLeave }: CallStageChromeProps) {
   const theme = useTheme();
   const styles = useStyles();
   const { dict } = useI18n();
@@ -44,31 +50,42 @@ export function CallStageChrome({ engine, role, snapshot, layout, field, main, m
   // The card says it, and with what to do; the line would only repeat it.
   const line = message?.kind === 'weakOwn' && problem?.source === 'weak' ? null : message;
 
-  const items: CallBarItem[] = useDeviceItems(engine, snapshot, theme.tablet);
-  // A menu of one item is a button: a student has at most one rare action.
-  if (role === 'leader') items.push({ key: 'more', icon: 'more', label: t.controls.more, onPress: onMore });
-  else if (canGrid) {
-    const { grid } = snapshot;
-    items.push({ key: 'grid', icon: grid ? 'square' : 'gridBoard', label: grid ? t.controls.speaker : t.controls.grid, onPress: () => engine.setGrid(!grid) });
-  }
-  items.push({ key: 'leave', icon: 'phoneOff', label: t.controls.leaveAria, caption: theme.tablet ? t.controls.leave : undefined, tone: 'leave', onPress: onLeave });
+  const { grid } = snapshot;
+  const more: CallBarItem = { key: 'more', icon: 'more', label: t.controls.more, onPress: onMore };
+  const view: CallBarItem = { key: 'grid', icon: grid ? 'square' : 'gridBoard', label: grid ? t.controls.speaker : t.controls.grid, onPress: () => engine.setGrid(!grid) };
+  const leave: CallBarItem = { key: 'leave', icon: 'phoneOff', label: t.controls.leaveAria, caption: theme.tablet ? t.controls.leave : undefined, tone: 'leave', onPress: onLeave };
+  // A new array every time: the hook's own one stays the same while the microphone does, and pushed into it, the button of the view
+  // kept its first icon and its first press. A menu of one item is a button: a student has at most one rare action.
+  const items: CallBarItem[] = [...useDeviceItems(engine, snapshot, theme.tablet), ...(role === 'leader' ? [more] : canGrid ? [view] : []), leave];
 
   const pinned = main !== null && main.key === snapshot.pinnedKey;
   const floor = layout.main ?? layout.body;
   const side = topRow.height + theme.space.sm;
-  // Between the round button and the rail, in the middle; a long one goes under the button, where there is more room.
+  const [boardWidth, setBoardWidth] = useState(BOARD_WIDTH);
+  // Between the two buttons and the rail, in the middle; a long one goes under the buttons, where there is more room.
   const text = useMessageText(line);
   const across = floor.width - 2 * theme.space.sm;
-  const middle = across - 2 * side;
+  const before = side + boardWidth + theme.space.sm;
+  const middle = across - before - side;
   const below = text !== null && !fitsLine(text, middle - 2 * theme.space.md);
   const linePlace = below
     ? { left: topRow.x, top: topRow.y + side, width: across - (main ? side : 0) }
-    : { left: topRow.x + side, top: topRow.y + theme.space.xxs, width: middle };
+    : { left: topRow.x + before, top: topRow.y + theme.space.xxs, width: middle };
 
   return (
     <>
-      <View style={[styles.corner, { left: topRow.x, top: topRow.y }]}>
+      <View style={[styles.corner, styles.ways, { left: topRow.x, top: topRow.y }]} pointerEvents="box-none">
         <IconButton icon="chevronDown" variant="glass" accessibilityLabel={t.controls.minimize} onPress={onMinimize} testID="call-minimize" />
+        <View onLayout={(event) => setBoardWidth(Math.ceil(event.nativeEvent.layout.width))}>
+          <Glass variant="regular">
+            <PressableScale accessibilityRole="button" onPress={onBoard} style={styles.board} pressedStyle={styles.railPressed} testID="call-board">
+              <Icon name="pen" size={theme.sizes.icon.md} color="textStrong" />
+              <Text variant="buttonSm" color="textStrong" numberOfLines={1}>
+                {dict.whiteboard.open}
+              </Text>
+            </PressableScale>
+          </Glass>
+        </View>
       </View>
 
       <View style={[styles.message, linePlace]} pointerEvents="box-none">
@@ -136,6 +153,8 @@ function RailButton({ icon, label, selected, disabled = false, onPress, testID }
 
 const useStyles = makeStyles((t) => ({
   corner: { position: 'absolute' },
+  ways: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
+  board: { height: t.sizes.control.md, flexDirection: 'row', alignItems: 'center', gap: t.space.xs, paddingHorizontal: t.space.md, borderRadius: t.radii.full },
   message: { position: 'absolute' },
   problem: { position: 'absolute' },
   bar: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },

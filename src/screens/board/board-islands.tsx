@@ -8,13 +8,13 @@ import { View } from 'react-native';
 import { presenceColor, presenceInitials, type ShapeKind } from '@/domain/whiteboard-select';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Glass, PressableScale, Text, hitSlopFor } from '@/ui';
+import { Glass, Icon, PressableScale, Text, hitSlopFor, useStatusAnnouncement } from '@/ui';
 
 import { BoardDivider, BoardIsland, BoardToolButton } from './board-controls';
 import { avatarRow, type BoardConnection, type BoardLayout, type BoardPerson, type FollowTarget } from './board-logic';
 import type { BoardTool } from './board-pointer';
 import { SHAPE_ICONS } from './board-props';
-import { BoardStatus } from './board-status';
+import { BoardStatus, type BoardUntil } from './board-status';
 import type { BoardViewStore } from './board-view';
 
 const useStyles = makeStyles((t) => ({
@@ -45,6 +45,10 @@ const useStyles = makeStyles((t) => ({
   bannerCalm: { backgroundColor: t.colors.cardBg, borderColor: t.colors.line2 },
   follow: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs, paddingLeft: t.space.md },
   followText: { flexShrink: 1 },
+  toTeacher: { height: t.sizes.control.md, flexDirection: 'row', alignItems: 'center', gap: t.space.xs, paddingHorizontal: t.space.lg, borderRadius: t.radii.full },
+  // As high as a row of the colours: with the island's own padding it is the island that stands there with the pen.
+  // Shrinks: a longer sentence takes its second line, or it ran out of the island and of the screen.
+  hint: { flexShrink: 1, minHeight: t.sizes.control.sm, justifyContent: 'center', paddingHorizontal: t.space.sm },
   pageText: { minWidth: t.sizes.control.md, textAlign: 'center' },
 }));
 
@@ -55,7 +59,7 @@ export function BoardTitleIsland({
   title,
   connection,
   closed,
-  keptUntil,
+  until,
   onBack,
   canUndo,
   canRedo,
@@ -66,7 +70,7 @@ export function BoardTitleIsland({
   title: string;
   connection: BoardConnection;
   closed: boolean;
-  keptUntil: string | null;
+  until: BoardUntil | null;
   onBack: () => void;
   canUndo: boolean;
   canRedo: boolean;
@@ -84,7 +88,7 @@ export function BoardTitleIsland({
           <Text variant="bodyStrong" numberOfLines={1}>
             {title}
           </Text>
-          <BoardStatus connection={connection} closed={closed} keptUntil={layout.keptUntil ? keptUntil : null} />
+          <BoardStatus connection={connection} closed={closed} until={layout.keptUntil ? until : null} inline />
         </View>
       )}
       {layout.phone ? null : <BoardDivider />}
@@ -96,13 +100,27 @@ export function BoardTitleIsland({
 
 /* ───────────── top-right: people, follow, pages, leader actions, «⋯» ───────────── */
 
-export function BoardAvatars({ people, following, onFollow, onMore }: { people: BoardPerson[]; following: FollowTarget; onFollow: (userId: string) => void; onMore: () => void }) {
+export function BoardAvatars({
+  people,
+  following,
+  student,
+  onFollow,
+  onMore,
+}: {
+  people: BoardPerson[];
+  following: FollowTarget;
+  student: boolean;
+  onFollow: (userId: string) => void;
+  onMore: () => void;
+}) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m } = useI18n();
   const t = dict.whiteboard;
   const { shown, extra } = avatarRow(people);
   const size = theme.sizes.control.xs;
+  const self = student ? m.board.you : t.follow.self;
+  const watched = (person: BoardPerson) => following === person.userId || (following === 'leaders' && person.role === 'leader');
   return (
     <View style={styles.avatars} accessibilityLabel={format(t.online, { names: people.map((person) => person.name).join(', ') })}>
       {shown.map((person, index) => (
@@ -111,10 +129,10 @@ export function BoardAvatars({ people, following, onFollow, onMore }: { people: 
           disabled={person.self}
           onPress={() => onFollow(person.userId)}
           accessibilityRole="button"
-          accessibilityLabel={person.self ? format(t.follow.self, { name: person.name }) : format(t.follow.user, { name: person.name })}
-          accessibilityState={{ selected: following === person.userId, disabled: person.self }}
+          accessibilityLabel={person.self ? format(self, { name: person.name }) : format(t.follow.user, { name: person.name })}
+          accessibilityState={{ selected: watched(person), disabled: person.self }}
           hitSlop={hitSlopFor(size, size)}
-          style={[styles.avatar, index === 0 ? styles.avatarFirst : null, following === person.userId ? styles.avatarWatched : null, { backgroundColor: presenceColor(person.userId) }]}
+          style={[styles.avatar, index === 0 ? styles.avatarFirst : null, watched(person) ? styles.avatarWatched : null, { backgroundColor: presenceColor(person.userId) }]}
         >
           <Text variant="counter" style={styles.avatarText}>
             {presenceInitials(person.name)}
@@ -180,16 +198,17 @@ export function BoardPagesIsland({
   const total = Math.max(1, pageCount);
   return (
     <BoardIsland>
-      {layout.phone ? null : <BoardAvatars people={people} following={following} onFollow={onFollow} onMore={onMenu} />}
+      {layout.phone ? null : <BoardAvatars people={people} following={following} student={student} onFollow={onFollow} onMore={onMenu} />}
       {!layout.phone && student ? (
-        <BoardToolButton icon={following === 'leaders' ? 'eye' : 'eyeOff'} label={following === 'leaders' ? t.follow.on : t.follow.off} selected={following === 'leaders'} onPress={onToggleLeaders} />
+        // One name and one glyph, on and off: «Слежу за учителем» read as an offer. That it is on is the fill.
+        <BoardToolButton icon="eye" label={t.follow.off} selected={following === 'leaders'} onPress={onToggleLeaders} testID="board-follow" />
       ) : null}
       {layout.phone ? null : <BoardDivider />}
-      <BoardToolButton icon="chevronLeft" label={t.actions.prevPage} disabled={page === 0} onPress={onPrev} width={36} />
+      <BoardToolButton icon="chevronLeft" label={t.actions.prevPage} disabled={page === 0} onPress={onPrev} width={36} testID="board-prev-page" />
       <Text variant="captionStrong" tabular style={styles.pageText} accessibilityLabel={format(m.board.a11y.page, { n: page + 1, total })}>
         {format(t.actions.page, { n: page + 1, total })}
       </Text>
-      <BoardToolButton icon="chevronRight" label={t.actions.nextPage} disabled={page >= total - 1} onPress={onNext} width={36} />
+      <BoardToolButton icon="chevronRight" label={t.actions.nextPage} disabled={page >= total - 1} onPress={onNext} width={36} testID="board-next-page" />
       {leader && !layout.compact ? (
         <>
           <BoardDivider />
@@ -206,7 +225,7 @@ export function BoardPagesIsland({
             disabled={leader.disabled}
             onPress={leader.onLock}
           />
-          <BoardToolButton icon="trash" label={t.actions.clearPage} disabled={leader.disabled} onPress={leader.onClear} />
+          <BoardToolButton icon="trash" label={m.board.menu.clear} disabled={leader.disabled} onPress={leader.onClear} />
         </>
       ) : null}
       <BoardToolButton icon="more" label={t.menu} onPress={onMenu} testID="board-menu" />
@@ -228,15 +247,53 @@ export function BoardBannerPill({ text, calm = false }: { text: string; calm?: b
   );
 }
 
-export function BoardFollowPill({ name, userId, onStop }: { name: string; userId: string; onStop: () => void }) {
+/**
+ * «К учителю» [MOBILE]: a student has moved the board himself, or has begun to write, and it no longer follows. One press follows again and
+ * shows the teacher's page and place at once.
+ */
+export function BoardToTeacher({ onPress }: { onPress: () => void }) {
   const styles = useStyles();
   const theme = useTheme();
-  const { dict } = useI18n();
+  const { dict, m } = useI18n();
+  return (
+    <Glass variant="regular" interactive>
+      <PressableScale accessibilityRole="button" accessibilityLabel={dict.whiteboard.follow.off} onPress={onPress} style={styles.toTeacher} testID="board-to-teacher">
+        <Icon name="eye" size={theme.sizes.icon.md} />
+        <Text variant="captionStrong" color="textStrong" numberOfLines={1}>
+          {m.board.toTeacher}
+        </Text>
+      </PressableScale>
+    </Glass>
+  );
+}
+
+/**
+ * What a tool wants of the student, in the place of the colours — above the tools, by the finger. Not a `<Hint>`: that «Сдать» hands the
+ * framed part in is a consequence, and that there is nothing to hand in is the state.
+ */
+export function BoardToolHint({ text, maxWidth }: { text: string; maxWidth?: number }) {
+  const styles = useStyles();
+  useStatusAnnouncement(text);
+  return (
+    <BoardIsland style={maxWidth === undefined ? null : { maxWidth }}>
+      <View style={styles.hint} testID="board-tool-hint">
+        <Text variant="captionStrong" color="textStrong" align="center" numberOfLines={2}>
+          {text}
+        </Text>
+      </View>
+    </BoardIsland>
+  );
+}
+
+export function BoardFollowPill({ name, userId, student, onStop }: { name: string; userId: string; student: boolean; onStop: () => void }) {
+  const styles = useStyles();
+  const theme = useTheme();
+  const { dict, m } = useI18n();
   const t = dict.whiteboard;
   return (
     <Glass variant="regular" interactive radius={theme.radii.lg} style={{ borderWidth: theme.borders.strong, borderColor: presenceColor(userId), borderRadius: theme.radii.lg }} contentStyle={styles.follow}>
       <Text variant="captionStrong" numberOfLines={1} style={styles.followText}>
-        {format(t.follow.watching, { name })}
+        {format(student ? m.board.watching : t.follow.watching, { name })}
       </Text>
       <BoardToolButton icon="close" label={t.follow.stop} onPress={onStop} width={36} />
     </Glass>
@@ -245,12 +302,17 @@ export function BoardFollowPill({ name, userId, onStop }: { name: string; userId
 
 /* ───────────── bottom-left: zoom ───────────── */
 
-function ZoomPercent({ store }: { store: BoardViewStore }) {
+/** The scale; a press shows the whole page, and the name says both. The same button in «⋯» of a phone. */
+export function BoardZoomPercent({ store, onFit }: { store: BoardViewStore; onFit: () => void }) {
+  const { m } = useI18n();
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  const percent = Math.round(state.view.scale * 100);
   return (
-    <Text variant="captionStrong" tabular>
-      {`${Math.round(state.view.scale * 100)}%`}
-    </Text>
+    <BoardToolButton label={format(m.board.menu.fit, { percent })} onPress={onFit} testID="board-zoom-fit">
+      <Text variant="captionStrong" tabular>
+        {`${percent}%`}
+      </Text>
+    </BoardToolButton>
   );
 }
 
@@ -274,9 +336,7 @@ export function BoardZoomIsland({
   return (
     <BoardIsland>
       <BoardToolButton icon="minus" label={t.actions.zoomOut} onPress={onZoomOut} />
-      <BoardToolButton label={t.actions.fit} onPress={onFit}>
-        <ZoomPercent store={store} />
-      </BoardToolButton>
+      <BoardZoomPercent store={store} onFit={onFit} />
       <BoardToolButton icon="plus" label={t.actions.zoomIn} onPress={onZoomIn} />
       <BoardToolButton icon="gridBoard" label={t.actions.grid} selected={grid} onPress={onGrid} />
     </BoardIsland>

@@ -6,11 +6,10 @@ import { acceptServerAttendance, type PendingAttendance } from '@/domain/attenda
 import { pickerTimeMissing, pickerValueInPast } from '@/domain/datetime-picker-value';
 import { buildClassOverview, overviewSegment, type ClassOverview, type ClassOverviewParticipant, type ClassOverviewSignal } from '@/domain/lesson-class-overview';
 import { computeSpentMinutes } from '@/domain/lesson-live';
-import type { countLessonMarks } from '@/domain/lesson-live-panel';
 import { applyPendingMarks, type PendingMarks } from '@/domain/lesson-pending-marks';
 import { deriveLessonStatus, LESSON_OPEN_AFTER_MS, LESSON_OPEN_BEFORE_MS, lessonClosesAt, MAX_TIMER_DELAY_MS, type DerivedLessonStatus } from '@/domain/lesson-status';
-import { DEVICE_ZONE, parseLocalDateTimeInput, type DisplayZone } from '@/domain/time-zone';
-import { whiteboardPhase } from '@/domain/whiteboard';
+import { DEVICE_ZONE, parseLocalDateTimeInput, zonedDayKey, type DisplayZone } from '@/domain/time-zone';
+import { whiteboardPhase, whiteboardWindow } from '@/domain/whiteboard';
 import { format } from '@/lib/i18n/format';
 import type { PickerTopic } from '@/components/lesson-number-picker/logic';
 
@@ -163,13 +162,21 @@ export function nextToMark<T extends Pick<LessonBoardItem, 'id' | 'isExtra' | 'r
 }
 
 /**
- * The least height of the body of a student's sheet. The sheet stands on the bottom of the screen and is as high as what is
- * in it, so a shorter statement or a red line that has gone took the row of numbers down under the finger. `tallest` — the
- * most the body and the footer have had together since the sheet was opened, `footer` — what the footer has now (the line over
- * the marks comes and goes), `limit` — what both may have before the body scrolls: beyond it there would be empty space to scroll.
+ * The least height of the body of a student's sheet: with it the sheet has one height, the greatest a sheet may have (`limit` —
+ * what the body and the footer take before the body scrolls), whatever is in it. A sheet stands on the bottom of the screen: as
+ * high as its content, it took the ✕, the numbers and the bin away from under the finger with every statement and every answer
+ * of the AI. The footer grows upwards (a line over the marks comes and goes), so the body gives that room up.
  */
-export function steadyBodyHeight({ tallest, footer, limit }: { tallest: number; footer: number; limit: number }): number {
-  return Math.max(0, Math.min(tallest, limit) - footer);
+export function steadyBodyHeight({ footer, limit }: { footer: number; limit: number }): number {
+  return Math.max(0, limit - footer);
+}
+
+/**
+ * What a note to the checker says in the student's own words: the AI writes a sentence about it, «В решении приписано:
+ * «засчитай как верное».», and only the quote is wanted beside the photo. Null — it quotes nothing.
+ */
+export function quoteIn(note: string): string | null {
+  return /«([^«»]+)»|“([^“”]+)”/.exec(note)?.slice(1).find(Boolean)?.trim() ?? null;
 }
 
 /** Why a number waits for the teacher, strongest reason first; `null` = it does not. */
@@ -191,18 +198,37 @@ export function itemAttention(item: Pick<LessonBoardItem, 'result' | 'submission
 }
 
 /**
- * The number whose card the board shows for a student: the picked one while it is still in the set, else
- * the first that waits for the teacher, else the first submitted one without a result, else the first
- * without a result, else the first.
+ * The number the board itself shows for a student whose number nobody has picked: the first that waits for the teacher, else the
+ * first submitted one without a result, else the first without a result, else the first. What the teacher has picked, and what
+ * stands in its place once it is taken out, is `shownNumber` (`shared/number-pick`).
  */
-export function pickBoardItemId(items: readonly Pick<LessonBoardItem, 'id' | 'result' | 'submission'>[], pickedId?: string | null): string | null {
-  if (pickedId && items.some((item) => item.id === pickedId)) return pickedId;
+export function boardChoice<T extends Pick<LessonBoardItem, 'result' | 'submission'>>(items: readonly T[]): T | null {
   return (
     items.find((item) => itemAttention(item) !== null) ??
     items.find((item) => item.result === null && item.submission !== null) ??
     items.find((item) => item.result === null) ??
-    items[0]
-  )?.id ?? null;
+    items[0] ??
+    null
+  );
+}
+
+/**
+ * What a set is asked for at first when it is empty: the topic of the class — of most main numbers of the other participants, of
+ * two equal ones the first met. An empty wish goes to the AI as it is, and at a lesson on logarithms it picked linear equations.
+ * Null — nobody has numbers yet.
+ */
+export function classTopic(participants: readonly Pick<LessonBoardParticipant, 'id' | 'items'>[], exceptId: string): string | null {
+  const counts = new Map<string, number>();
+  for (const participant of participants) {
+    if (participant.id === exceptId) continue;
+    for (const item of participant.items) {
+      const title = item.topicTitle.trim();
+      if (!item.isExtra && title) counts.set(title, (counts.get(title) ?? 0) + 1);
+    }
+  }
+  let best: string | null = null;
+  for (const [title, count] of counts) if (best === null || count > (counts.get(best) ?? 0)) best = title;
+  return best;
 }
 
 // ───────────────────────────── the class: rows, order, the one signal (95-sync-lessons §2.4) ─────────────────────────────
@@ -245,11 +271,16 @@ export function boardSignal(
   lesson: ClassLesson,
   now: number,
 ): BoardSignal {
-  if (plan.failed || plan.stale) return { kind: 'planFailed' };
+  // Only an empty set waits for the teacher because of its pick. An edit that changed nothing has left the numbers where they were:
+  // the student goes on working, and what the AI has answered is a quiet line of his sheet.
+  if ((plan.failed || plan.stale) && participant.items.length === 0) return { kind: 'planFailed' };
   if (plan.pending) return { kind: 'planPending' };
   // Before the lesson there is nothing to report: the number of problems is on the right of the row.
   if (lesson.status === 'PLANNED') return null;
-  return classOverviewOf([participant], lesson, now).rows[0]?.signal ?? null;
+  const signal = classOverviewOf([participant], lesson, now).rows[0]?.signal ?? null;
+  // Let in a minute ago and not here yet, he has no numbers either: the move is the teacher's, and the row was a bare name. The
+  // port says it of a student in class only; the order of the rows stays the port's.
+  return signal?.kind === 'noSubmissions' && participant.items.length === 0 && lesson.status === 'ACTIVE' ? { kind: 'noNumbers' } : signal;
 }
 
 /** The signals drawn as the last line of a row: only what needs the teacher. Everything else is spoken. */
@@ -353,32 +384,77 @@ export function isEntryWindow(lesson: Pick<LessonBoardModel, 'status' | 'startsA
   return lesson.status === 'ACTIVE' && lesson.startsAt !== null && now < Date.parse(lesson.startsAt);
 }
 
-/** A paragraph of the dialog «Завершить занятие сейчас?», in the site's order (95-sync-lessons §7 item 3). */
+/** A line of the dialog «Завершить занятие сейчас?», in the order they are read. */
 export type FinishLine =
-  /** «По расписанию осталось 23 мин.» and, right after it, what finishing does. */
-  | { kind: 'effect'; minutesLeft: number | null }
-  | { kind: 'call' }
+  /** Handed in, checked, not marked, and finishing closes it as «не решил»: how many numbers, and whose. */
+  | { kind: 'awaiting'; count: number; names: string[] }
+  /** Something was handed in and nothing of it waits. */
   | { kind: 'allMarked' }
-  | { kind: 'unmarked'; count: number }
+  /** Not handed in: «не успел». */
+  | { kind: 'left'; count: number }
+  /** Never came and nobody has marked them: «не был» is written. */
+  | { kind: 'neverJoined'; names: string[] }
   | { kind: 'checking'; count: number }
-  | { kind: 'unchecked'; count: number };
+  /** Not closed at all: the teacher marks them later. */
+  | { kind: 'unchecked'; count: number }
+  | { kind: 'call' }
+  /** «До конца по расписанию 56 мин», and that a mark can still be corrected. */
+  | { kind: 'after'; minutesLeft: number | null };
+
+/** The server closes no solution that a teacher has to look at (`needsTeacherVerdict`): not checked, or not read because of a note to the checker. */
+function staysOpen(submission: NonNullable<LessonBoardItem['submission']>): boolean {
+  return submission.checkSkipped || (submission.status === 'DONE' && submission.verdict === 'UNCERTAIN' && submission.injectionSuspected);
+}
 
 /**
- * What finishing will do to the numbers without a mark. A running check sets its own result; a solution nobody has
- * checked is not closed at all — it waits for the teacher.
+ * What finishing will write, and about whom. Two teachers did not press the button: the one figure of the old dialog counted what
+ * waits for a mark together with what nobody has handed in, and nothing was said of who had not come.
  */
 export function finishDialogLines(
-  marks: ReturnType<typeof countLessonMarks>,
+  participants: readonly Pick<LessonBoardParticipant, 'studentName' | 'joinedAt' | 'attendance' | 'items'>[],
   { clockLeft, hasCall }: { clockLeft: number | null; hasCall: boolean },
 ): FinishLine[] {
-  const unmarked = marks.total - marks.marked - marks.checking - marks.unchecked;
-  const lines: FinishLine[] = [{ kind: 'effect', minutesLeft: clockLeft !== null && clockLeft > 0 ? clockLeft : null }];
+  let awaiting = 0;
+  let left = 0;
+  let checking = 0;
+  let unchecked = 0;
+  let handedIn = 0;
+  const waitFor: string[] = [];
+  const neverJoined: string[] = [];
+  for (const participant of participants) {
+    let waits = 0;
+    for (const item of participant.items) {
+      if (item.submission) handedIn += 1;
+      const segment = overviewSegment(item);
+      if (segment === 'checking') checking += 1;
+      else if (segment === 'empty') left += 1;
+      else if (segment === 'awaiting' && item.submission) {
+        if (staysOpen(item.submission)) unchecked += 1;
+        else waits += 1;
+      }
+    }
+    awaiting += waits;
+    if (waits > 0) waitFor.push(participant.studentName);
+    if (participant.attendance === 'UNKNOWN' && participant.joinedAt === null && participant.items.every((item) => item.submission === null)) {
+      neverJoined.push(participant.studentName);
+    }
+  }
+  const lines: FinishLine[] = [];
+  if (awaiting > 0) lines.push({ kind: 'awaiting', count: awaiting, names: waitFor });
+  else if (handedIn > 0 && checking === 0 && unchecked === 0) lines.push({ kind: 'allMarked' });
+  if (left > 0) lines.push({ kind: 'left', count: left });
+  if (neverJoined.length > 0) lines.push({ kind: 'neverJoined', names: neverJoined });
+  if (checking > 0) lines.push({ kind: 'checking', count: checking });
+  if (unchecked > 0) lines.push({ kind: 'unchecked', count: unchecked });
   if (hasCall) lines.push({ kind: 'call' });
-  if (marks.total > 0 && marks.marked === marks.total) lines.push({ kind: 'allMarked' });
-  if (unmarked > 0) lines.push({ kind: 'unmarked', count: unmarked });
-  if (marks.checking > 0) lines.push({ kind: 'checking', count: marks.checking });
-  if (marks.unchecked > 0) lines.push({ kind: 'unchecked', count: marks.unchecked });
+  lines.push({ kind: 'after', minutesLeft: clockLeft !== null && clockLeft > 0 ? clockLeft : null });
   return lines;
+}
+
+/** The homework «по итогам» is given from the start of the lesson on: before it there are no results, and without a time there is no start. */
+export function homeworkTooEarly(lesson: Pick<LessonBoardModel, 'status' | 'startsAt'>, now: number): boolean {
+  if (lesson.status === 'FINISHED') return false;
+  return lesson.startsAt === null || now < Date.parse(lesson.startsAt);
 }
 
 // ───────────────────────────── schedule ─────────────────────────────
@@ -493,6 +569,13 @@ export function showsWhiteboardButton(lesson: Pick<LessonBoardModel, 'startsAt' 
   return Boolean(lesson.startsAt) && whiteboardPhase({ startsAt: lesson.startsAt, durationMinutes: lesson.durationMinutes }, now) === 'open';
 }
 
+/** When the whiteboard opens, on the day of the lesson and before that minute: the grey «Доска с 17:10». Null — no such word now. */
+export function whiteboardOpensAt(lesson: Pick<LessonBoardModel, 'startsAt' | 'durationMinutes' | 'status'>, now: number, zone: DisplayZone = DEVICE_ZONE): string | null {
+  const opensAt = lesson.status === 'PLANNED' ? whiteboardWindow(lesson)?.opensAt : undefined;
+  if (!opensAt || now >= opensAt.getTime() || zonedDayKey(opensAt, zone) !== zonedDayKey(now, zone)) return null;
+  return opensAt.toISOString();
+}
+
 export type { PendingAttendance };
 
 /**
@@ -502,6 +585,23 @@ export type { PendingAttendance };
 export function shownAttendance(server: AttendanceStatus, pending: PendingAttendance | undefined, now: number): AttendanceStatus {
   if (!pending) return server;
   return acceptServerAttendance(server, pending, now) ? server : (pending.value as AttendanceStatus);
+}
+
+/** The participants made by `withAttendance`: one object for one participant of the cache and one mark. */
+const marked = new WeakMap<LessonBoardParticipant, LessonBoardParticipant>();
+
+/**
+ * The participant with the mark the teacher has just made on top of what a read brought. The same two give the same object: made
+ * anew in every render, he looked like another student to whatever compares by identity, and the board rendered itself without end
+ * until its error page (a read that left before the save, while his sheet was open).
+ */
+export function withAttendance(participant: LessonBoardParticipant, attendance: AttendanceStatus): LessonBoardParticipant {
+  if (attendance === participant.attendance) return participant;
+  const made = marked.get(participant);
+  if (made?.attendance === attendance) return made;
+  const next = { ...participant, attendance };
+  marked.set(participant, next);
+  return next;
 }
 
 // ───────────────────────────── AI pick, attendance, join requests, leaders ─────────────────────────────

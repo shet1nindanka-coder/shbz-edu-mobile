@@ -1,24 +1,27 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { View, type ScrollViewInstance } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { errorText } from '@/api';
 import type { LessonBoardItem, LessonBoardModel, LessonBoardParticipant } from '@/api/types';
 import { ActionSheet, MoreButton, type SheetAction } from '@/components/action-sheet';
 import { FileViewerModal, type ViewerFile } from '@/components/files';
-import { planRequestedAtOf, useHandout } from '@/components/lessons';
+import { planRequestedAtOf, useHandout, useResultNames } from '@/components/lessons';
 import { ProgressHistorySheet } from '@/components/progress-history';
 import { RetryWaitLine, useWaitText } from '@/components/retry-wait';
-import { breakAtDot, keepNames, keepTimes, keepTogether } from '@/domain/keep-together';
+import { formatClockTime } from '@/domain/dates';
+import { keepNames, keepTogether } from '@/domain/keep-together';
 import { topicOfSet } from '@/domain/topic-of-set';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
-import { useCurrentUser } from '@/providers';
+import { Hint, useCurrentUser } from '@/providers';
 import { DetailAppBar } from '@/screens/shell';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import {
   BottomSheet,
   Card,
+  EmptyState,
   ListCard,
   Notice,
   Panel,
@@ -28,30 +31,41 @@ import {
   useNavigationFocused,
 } from '@/ui';
 
+import { DraftItemSkeleton } from '../drafts/draft-item-skeleton';
+import { givenHomework } from '../drafts/drafts-logic';
+import { useLessonHomework } from '../drafts/lesson-homework';
+import { useClosedPlanAnswers } from '../shared/edit-answer';
 import { menuLessonOfBoard, withBoardRows } from '../shared/lesson-menu';
+import { neighbourOf, shownNumber, type NumberPick } from '../shared/number-pick';
 import { planStateOf } from '../shared/plan-state';
 import { RemovedNotice } from '../shared/removed-notice';
 import { useLatched } from '../shared/use-latched';
 import { useLessonMenu } from '../shared/use-lesson-menu';
 import { AiPickSheet } from './ai-pick-sheet';
 import { AttendanceChip } from './attendance-chip';
+import { AttendanceSheet } from './attendance-sheet';
+import { BoardItemCard } from './board-item-card';
 import {
+  boardChoice,
   boardSignal,
   canAddToParticipant,
   canAiPick,
   canMove,
   classOverviewOf,
+  classTopic,
+  homeworkTooEarly,
   leadersLine,
   lessonStateAction,
   needsTeacherNow,
   nextToMark,
-  pickBoardItemId,
   presenceLine,
   seatsLine,
   showsAttendance,
   showsJoinRequests,
   showsResultToggle,
   spentByItem,
+  splitParts,
+  withAttendance,
   type BoardSignal,
 } from './board-logic';
 import { BoardAnswers, BoardStanding } from './board-notices';
@@ -60,6 +74,7 @@ import { ItemResultBar } from './item-result-bar';
 import { JoinRequests } from './join-requests';
 import { LeadersSheet } from './leaders-sheet';
 import { LessonClock } from './lesson-clock';
+import { LessonHomeworkRows } from './lesson-homework-rows';
 import { ManualAddSheet } from './manual-add-sheet';
 import { MoveSheet } from './move-sheet';
 import { ParticipantDetail } from './participant-detail';
@@ -88,9 +103,6 @@ const NO_IDS: readonly string[] = [];
 const NO_HOMEWORK: Readonly<Record<string, string>> = {};
 const NO_FILES: ViewerFile[] = [];
 
-/** Letters of the page's title that stand in one line of a phone, beside the round buttons. */
-const TITLE_LINE = 22;
-
 /** A solution photo open over a sheet: which sheet it lies on — the student's or «Решение и ответ» — and what it shows. */
 type SheetPhotos = { over: 'student' | 'review'; files: ViewerFile[]; index: number; title: string };
 
@@ -103,18 +115,22 @@ const isPersonal = (signal: BoardSignal): boolean => signal?.kind === 'idleAlert
  * about the time with its bar and the class — a row per student with his own topic, the scale of his numbers and one
  * signal when the teacher is needed; under it the one action of the moment. A row opens the student's numbers with the
  * result buttons: a sheet on a phone, the panel next to the class on a tablet; a lesson for one student shows them right
- * on the page. Everything rare is in «⋯». The board explains nothing in sentences (§1a).
+ * on the page, and on a tablet his numbers take the left panel and the picked one the right — a class of one row left half of
+ * the screen empty (§1.7). Everything rare is in «⋯». The board explains nothing in sentences (§1a).
  */
 export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardViewProps) {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const viewer = useCurrentUser();
   const t = dict.planner.lessonBoard;
   const { board, now, notice } = controller;
+  const insets = useSafeAreaInsets();
   const handout = useHandout();
   const signals = useBoardSignals();
+  const namesOf = useResultNames();
+  const closedAnswers = useClosedPlanAnswers(lesson.id);
   const whenOf = useLessonWhen(now);
   const waitText = useWaitText();
 
@@ -125,8 +141,17 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
   // (`panelId`). Two states, so a window that becomes narrow does not pop a sheet up by itself.
   const [openId, setOpenId] = useState<string | null>(null);
   const [panelId, setPanelId] = useState<string | null>(null);
-  // The number picked in each student's grid; without a pick the board chooses (`pickBoardItemId`).
-  const [pickedItems, setPickedItems] = useState<Record<string, string>>({});
+  // The number picked in each student's grid; without a pick the board chooses (`boardChoice`).
+  const [picks, setPicks] = useState<Record<string, NumberPick>>({});
+  const pick = (participantId: string, id: string, otherwise: string | null = null) => setPicks((current) => ({ ...current, [participantId]: { id, otherwise } }));
+  /** The number that is being added: its tile is brought into sight once it is there. */
+  const [revealed, setRevealed] = useState<string | null>(null);
+  /** «Показать ответ»: once for all the numbers, until it is folded or the page is left. */
+  const [answersShown, setAnswersShown] = useState(false);
+  /** `inSheet` — asked for in the student's sheet and shown over it; else over the page, and it stays there when the page gets a class. */
+  const [attendanceFor, setAttendanceFor] = useState<{ participantId: string; inSheet: boolean } | null>(null);
+  /** The student who has just been let in, until he is on the board. */
+  const [admitted, setAdmitted] = useState<string | null>(null);
   const [addFor, setAddFor] = useState<string | null>(null);
   const [aiFor, setAiFor] = useState<string | null>(null);
   const [leadersOpen, setLeadersOpen] = useState(false);
@@ -174,17 +199,16 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
   // The answer to an action is shown at the top of the board; the row that caused it may be far below. After a question the
   // page moves once it has left.
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const sheetScrollRef = useRef<ScrollViewInstance>(null);
+  const panelScrollRef = useRef<ScrollViewInstance>(null);
   const handoutFailure = handout.failure;
   const { asking } = menu;
   useEffect(() => {
     if ((notice || handoutFailure) && !asking) scrollRef.current?.scrollTo({ y: 0, animated: true });
   }, [notice, handoutFailure, asking]);
 
-  // A fresh click on the attendance chip counts at once: the row of a student marked «был» stops calling for him.
-  const participants = lesson.participants.map((participant) => {
-    const attendance = controller.attendanceOf(participant);
-    return attendance === participant.attendance ? participant : { ...participant, attendance };
-  });
+  // A fresh mark of attendance counts at once: the row of a student marked «был» stops calling for him.
+  const participants = lesson.participants.map((participant) => withAttendance(participant, controller.attendanceOf(participant)));
   const byId = new Map(participants.map((participant) => [participant.id, participant] as const));
   // One student is shown right on the page: no list to pick from, nothing to fold (93-sync-lessons §2.7.4).
   const single = participants.length === 1;
@@ -197,15 +221,24 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
   if (sheetMode && workedInline !== null) {
     setWorkedInline(null);
     if (byId.has(workedInline)) {
-      if (addFor || aiFor || historyFor || reviewFor || menuOpen || moveOpen || finishing || menu.asking) setReturnTo(workedInline);
+      if (addFor || aiFor || historyFor || reviewFor || attendanceFor || menuOpen || moveOpen || finishing || menu.asking) setReturnTo(workedInline);
       else setOpenId(workedInline);
     }
+  }
+
+  // He asked, the teacher answered, his numbers are the next step: on a tablet the panel turns to him. On a phone nothing opens by itself.
+  const newcomer = admitted === null ? undefined : participants.find((participant) => participant.studentId === admitted);
+  if (newcomer) {
+    setAdmitted(null);
+    if (theme.tablet) setPanelId(newcomer.id);
   }
 
   // The sheet keeps its student while it slides away: its content must not collapse mid-animation.
   const sheetParticipant = useLatched(openId === null ? null : (byId.get(openId) ?? null));
   // The AI pick sheet keeps its student while it slides away, for the same reason.
   const aiParticipant = useLatched(aiFor === null ? null : (byId.get(aiFor) ?? null));
+  const attendanceParticipant = useLatched(attendanceFor === null ? null : (byId.get(attendanceFor.participantId) ?? null));
+  const attendanceInSheet = useLatched(attendanceFor)?.inSheet ?? false;
   const reviewed = reviewFor ? byId.get(reviewFor.participantId) : undefined;
   const reviewedItem = reviewed?.items.find((item) => item.id === reviewFor?.itemId);
   const review = useLatched(reviewed && reviewedItem ? { participant: reviewed, item: reviewedItem } : null, sameReview);
@@ -213,10 +246,10 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
   // Kept while the sheet slides away: «Дальше» must not turn into «Готово» under the eye.
   const nextReview = useLatched(reviewed && reviewedItem ? { item: nextToMark(reviewed.items, reviewedItem.id) } : null, sameNext)?.item ?? null;
   /** «Решение и ответ» goes on to another number; the student's sheet comes back on the last one looked at. */
-  const reviewNumber = (participantId: string, itemId: string) => {
+  const reviewNumber = (participantId: string, item: LessonBoardItem) => {
     setPhotos(null);
-    setPickedItems((picked) => ({ ...picked, [participantId]: itemId }));
-    setReviewFor({ participantId, itemId });
+    pick(participantId, item.homeworkNumberId);
+    setReviewFor({ participantId, itemId: item.id });
   };
 
   // ───────────────────────────── the class ─────────────────────────────
@@ -236,10 +269,7 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
     openId !== null,
   );
 
-  const currentOf = (participant: LessonBoardParticipant) => {
-    const id = pickBoardItemId(participant.items, pickedItems[participant.id]);
-    return participant.items.find((item) => item.id === id) ?? null;
-  };
+  const currentOf = (participant: LessonBoardParticipant) => shownNumber(participant.items, picks[participant.id], boardChoice);
 
   // Tablet: the tapped student, else the first one who needs the teacher, else the first of the class.
   const firstId = order.find((id) => needsTeacherNow(rowsById.get(id)?.signal ?? null)) ?? order[0];
@@ -250,20 +280,42 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
   if (panelParticipant && panelParticipant.id !== panelId) setPanelId(panelParticipant.id);
   const pinned = panelParticipant ?? (single && !theme.tablet ? (participants[0] ?? null) : null);
   if (pinned) {
-    const picked = pickedItems[pinned.id];
-    const auto = pickBoardItemId(pinned.items);
-    if (auto !== null && !pinned.items.some((item) => item.id === picked)) setPickedItems((current) => ({ ...current, [pinned.id]: auto }));
+    const picked = picks[pinned.id];
+    const shown = currentOf(pinned)?.homeworkNumberId;
+    if (shown !== undefined && shown !== picked?.id && shown !== picked?.otherwise) pick(pinned.id, shown);
   }
   /** A tap on a student's row. The sheet opens on the number that needs the teacher now. */
   const showParticipant = (participant: LessonBoardParticipant) => {
     hold();
+    setRevealed(null);
     if (theme.tablet) {
       setPanelId(participant.id);
       return;
     }
-    const auto = pickBoardItemId(participant.items);
-    if (auto !== null) setPickedItems((current) => ({ ...current, [participant.id]: auto }));
+    const auto = boardChoice(participant.items);
+    if (auto) pick(participant.id, auto.homeworkNumberId);
     setOpenId(participant.id);
+  };
+
+  /** The bin: the next number stands in the place of the one that leaves, and that one again when it is put back. */
+  const removeNumber = (participant: LessonBoardParticipant, item: LessonBoardItem) => {
+    const { main, extra } = splitParts(participant.items);
+    pick(participant.id, item.homeworkNumberId, neighbourOf([...main, ...extra].map((entry) => entry.homeworkNumberId), item.homeworkNumberId));
+    controller.removeItem(participant, item);
+  };
+  const undoRemoval = () => {
+    const undone = controller.undo;
+    const participant = byId.get(undone?.participantId ?? '');
+    if (undone && participant) pick(participant.id, undone.homeworkNumberId, currentOf(participant)?.homeworkNumberId ?? null);
+    controller.undoRemoval();
+  };
+  /** «Добавить номер»: the first of the added is the picked one as soon as it is in the set — the answer to the press. */
+  const addNumbers = (participant: LessonBoardParticipant, homeworkNumberIds: readonly string[], toExtra: boolean) => {
+    const [first] = homeworkNumberIds;
+    if (first === undefined) return;
+    pick(participant.id, first, currentOf(participant)?.homeworkNumberId ?? null);
+    setRevealed(first);
+    controller.addNumbers(participant, homeworkNumberIds, toExtra);
   };
 
   /**
@@ -304,10 +356,46 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
   };
 
   const removedNotice = controller.undo ? (
-    <RemovedNotice text={controller.undo.label} onUndo={controller.undoRemoval} testID="lesson-undo-toast" undoTestID="lesson-undo-toast-undo" />
+    <RemovedNotice text={controller.undo.label} onUndo={undoRemoval} testID="lesson-undo-toast" undoTestID="lesson-undo-toast-undo" />
   ) : null;
 
-  const detailOf = (participant: LessonBoardParticipant, slots: { top?: ReactNode; results?: ReactNode } = {}) => {
+  /** The card of the picked number, with «№ 12 убран из набора» under its bin; of an emptied set only that. */
+  const cardOf = (participant: LessonBoardParticipant) => {
+    const current = currentOf(participant);
+    const removed = controller.undo?.participantId === participant.id ? removedNotice : null;
+    if (!current) return removed;
+    return (
+      <BoardItemCard
+        // Another number must not carry this one's announcements.
+        key={current.id}
+        item={current}
+        busy={controller.busy[participant.id] !== undefined || controller.waits.items.waiting}
+        error={controller.itemErrors[current.id]}
+        spentMinutes={spentByItem(participant, lesson.startsAt)[current.id]}
+        now={now}
+        live={lesson.status === 'ACTIVE'}
+        answerShown={answersShown}
+        onToggleAnswer={() => setAnswersShown((shown) => !shown)}
+        removed={removed}
+        onRemove={() => removeNumber(participant, current)}
+        onHistory={() => leaveSheetFor(() => setHistoryFor({ studentId: participant.studentId, homeworkNumberId: current.homeworkNumberId }))}
+        onOpenPhoto={(index) => openPhotos(current, index, sheetMode ? 'student' : null)}
+        onReview={() => leaveSheetFor(() => setReviewFor({ participantId: participant.id, itemId: current.id }))}
+      />
+    );
+  };
+
+  const reveal =
+    revealed === null
+      ? null
+      : {
+          homeworkNumberId: revealed,
+          scrollRef: theme.tablet ? panelScrollRef : sheetMode ? sheetScrollRef : scrollRef,
+          coveredTop: theme.tablet || sheetMode ? 0 : insets.top,
+          onShown: () => setRevealed(null),
+        };
+
+  const detailOf = (participant: LessonBoardParticipant, slots: { top?: ReactNode; results?: ReactNode; split?: boolean } = {}) => {
     const view = rowsById.get(participant.id);
     if (!view) return null;
     // About him and not about his plan: a failed plan has its own notice in the sheet and must not hide «не в классе 12 мин».
@@ -318,17 +406,18 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
         current={currentOf(participant)}
         lessonStatus={lesson.status}
         planState={view.planState}
-        spentByItemId={spentByItem(participant, lesson.startsAt)}
+        names={namesOf(participant.studentName)}
         presence={signals.presenceText(presenceLine(participant, lesson.status, signal !== null))}
         signal={signal}
         aiAvailable={lesson.aiAvailable}
         busy={controller.busy[participant.id]}
         planBlocked={controller.waits.plan.waiting}
         itemsBlocked={controller.waits.items.waiting}
-        itemErrors={controller.itemErrors}
-        now={now}
+        answerClosed={closedAnswers.isClosed(participant)}
+        onCloseAnswer={() => closedAnswers.close(participant)}
         top={slots.top}
-        undo={controller.undo?.participantId === participant.id ? removedNotice : null}
+        card={slots.split ? undefined : cardOf(participant)}
+        split={slots.split}
         results={slots.results}
         attendance={
           showsAttendance(lesson) ? (
@@ -336,11 +425,15 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
               value={participant.attendance}
               studentName={participant.studentName}
               disabled={controller.attendance.isPending}
-              onChange={(value) => controller.attendance.mutate({ participantId: participant.id, value, previous: participant.attendance })}
+              onPress={() => {
+                if (single && !theme.tablet) noteInlineWork(participant.id);
+                setAttendanceFor({ participantId: participant.id, inSheet: sheetMode });
+              }}
               testID={`lesson-attendance-${participant.id}`}
             />
           ) : undefined
         }
+        reveal={reveal}
         aiPick={
           canAiPick(lesson, view.planState.pending) && canAddToParticipant(lesson, participant)
             ? {
@@ -351,16 +444,31 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
             : undefined
         }
         canAdd={canAddToParticipant(lesson, participant)}
-        onSelect={(item) => setPickedItems((picked) => ({ ...picked, [participant.id]: item.id }))}
+        onSelect={(item) => {
+          setRevealed(null);
+          pick(participant.id, item.homeworkNumberId);
+        }}
         onRetry={() => controller.regenerate(participant.id)}
         onAdd={() => leaveSheetFor(() => setAddFor(participant.id))}
-        onRemove={(item) => controller.removeItem(participant, item)}
-        onHistory={(item) => leaveSheetFor(() => setHistoryFor({ studentId: participant.studentId, homeworkNumberId: item.homeworkNumberId }))}
-        onOpenPhoto={(item, index) => openPhotos(item, index, sheetMode ? 'student' : null)}
-        onReview={(item) => leaveSheetFor(() => setReviewFor({ participantId: participant.id, itemId: item.id }))}
       />
     );
   };
+
+  // Over the window it was asked for from: iOS presents a sheet only from the one on top.
+  const attendanceSheet = attendanceParticipant ? (
+    <AttendanceSheet
+      visible={attendanceFor !== null}
+      studentName={attendanceParticipant.studentName}
+      value={attendanceParticipant.attendance}
+      onChange={(value) => {
+        hold();
+        controller.attendance.mutate({ participantId: attendanceParticipant.id, value, previous: attendanceParticipant.attendance });
+      }}
+      onClose={() => setAttendanceFor(null)}
+      // From the page: a second student has come meanwhile, and the card it was asked for in is a sheet now.
+      onClosed={attendanceInSheet ? undefined : reopenSheet}
+    />
+  ) : null;
 
   const resultBarOf = (participant: LessonBoardParticipant, item: LessonBoardItem | null = currentOf(participant), { pinned = true, meaning = true } = {}) => {
     // Before the start a result cannot be set; one set earlier can still be cleared (93-sync-lessons §2.7.2).
@@ -369,6 +477,7 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
     return (
       <ItemResultBar
         item={item}
+        names={namesOf(participant.studentName)}
         participantId={participant.id}
         pinned={pinned}
         meaning={meaning}
@@ -383,7 +492,9 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
         onResult={(result) => {
           // The marked number stays the shown one: without a pick the board would jump to the next number
           // that waits for the teacher, and the mark just made could not be seen or corrected.
-          setPickedItems((picked) => ({ ...picked, [participant.id]: item.id }));
+          pick(participant.id, item.homeworkNumberId);
+          // Nor does the class: a mark changes who comes first, and the rows wait for the finger to leave.
+          hold();
           controller.markResult(participant.id, item.id, result);
         }}
       />
@@ -412,7 +523,14 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
 
   const menuLesson = menuLessonOfBoard(lesson, viewer.id);
   const stateAction = lessonStateAction(lesson, now);
-  const actions = useLessonBoardActions(lesson, controller, { handout, openHandout: () => menu.openHandout(menuLesson), onFinish: () => setFinishing(true) });
+  // Before the lesson there are no results to give homework from, and nothing is asked for.
+  const homework = useLessonHomework(lesson.status === 'PLANNED' ? null : lesson.id);
+  const actions = useLessonBoardActions(lesson, controller, {
+    handout,
+    openHandout: () => menu.openHandout(menuLesson),
+    onFinish: () => setFinishing(true),
+    homeworkGiven: homework.some((plan) => givenHomework(plan).issued.length > 0),
+  });
 
   // «⋯» is the one lesson menu with the board's own rows in it. What the lesson's own button already does is not repeated.
   const lessonWait = controller.waits.lesson.waiting ? { disabled: true, reason: waitText.retryIn(controller.waits.lesson.seconds) } : {};
@@ -424,6 +542,7 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
             key: 'homework',
             label: t.issueHomework,
             icon: 'send' as const,
+            ...(homeworkTooEarly(lesson, now) ? { disabled: true, disabledLabel: m.planner.lessonBoard.homeworkLater } : {}),
             onPress: () => navigation.open({ screen: 'planner.draftNew', lessonId: lesson.id }),
           },
         ]),
@@ -438,6 +557,7 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
 
   const sheetResults = sheetMode && sheetParticipant ? resultBarOf(sheetParticipant) : undefined;
   const addParticipant = byId.get(addFor ?? '') ?? null;
+  const addName = useLatched(addParticipant?.studentName ?? null);
   const addExistingIds = addParticipant ? addParticipant.items.map((item) => item.homeworkNumberId) : NO_IDS;
   const decidingJoin = controller.decideJoin.isPending && controller.decideJoin.variables ? controller.decideJoin.variables : null;
   // «Ведут: Анна Петрова, вы» — the header's caption on a phone, the class panel's meta on a tablet.
@@ -451,10 +571,7 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
     theme.tablet || !leaders ? null : keepNames(leaders, leaderNames),
   ]
     .filter(Boolean)
-    .join('\u00a0· ');
-  // Without its day and time: they stand right under it (98 R7, R27). In two lines of a phone it breaks where its dot is.
-  const title = keepTimes(lesson.nameNearTime);
-  const titleLines = theme.tablet ? title : breakAtDot(title, TITLE_LINE);
+    .join(' · ');
   // The sheet covers the board: the answer to an action taken in it (a set that was not saved, a plan
   // that was not restarted) and the cool-down are repeated inside it.
   const sheetTop = (
@@ -466,19 +583,39 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
     </>
   );
 
+  const homeworkRows = homework.length > 0 ? <LessonHomeworkRows plans={homework} flat={theme.tablet} now={now} /> : null;
+  const classFooter =
+    homeworkRows || actions.underClass ? (
+      <View style={styles.classFooter}>
+        {homeworkRows}
+        {actions.underClass}
+      </View>
+    ) : undefined;
+  const panelHead = (name?: string) =>
+    clock || leaders || name ? (
+      <View style={styles.panelHead}>
+        {clock ? <LessonClock clock={clock} /> : null}
+        {leaders ? (
+          <Text variant="small" color="textMuted" testID="lesson-board-leaders">
+            {keepNames(leaders, leaderNames)}
+          </Text>
+        ) : null}
+        {name ? (
+          <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={2}>
+            {name}
+          </Text>
+        ) : null}
+      </View>
+    ) : undefined;
+  const startsBy = lesson.status === 'PLANNED' && lesson.startsAt ? formatClockTime(lesson.startsAt, locale, zone) : null;
+
   return (
     <Screen
       testID="planner-lesson-board-screen"
       header={
         <DetailAppBar
-          title={title}
-          titleNode={
-            titleLines === title ? undefined : (
-              <Text variant="pageTitle" accessibilityRole="header" accessibilityLabel={title} numberOfLines={3}>
-                {titleLines}
-              </Text>
-            )
-          }
+          // Without its day and time: they stand right under it (98 R7, R27).
+          title={lesson.nameNearTime}
           subtitle={subtitle || undefined}
           backTitle={backTitle}
           right={<MoreButton variant="glass" label={t.manage.more} onPress={() => setMenuOpen(true)} testID="lesson-board-menu" />}
@@ -494,6 +631,14 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
     >
       {actions.underHeader ? <View style={styles.headerRow}>{actions.underHeader}</View> : null}
 
+      {startsBy ? (
+        <Hint>
+          <Text variant="small" color="textMuted" testID="lesson-board-starts">
+            {keepTogether(format(m.planner.lessonBoard.startsByItself, { time: startsBy }))}
+          </Text>
+        </Hint>
+      ) : null}
+
       <BoardAnswers controller={controller} handout={handout} />
 
       {/* The late students wait at the door: their requests are the first block of a running lesson. */}
@@ -502,56 +647,63 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
           requests={lesson.joinRequests}
           deciding={decidingJoin}
           disabled={controller.waits.lesson.waiting}
-          onDecide={(requestId, decision) => controller.decideJoin.mutate({ requestId, decision })}
+          onDecide={(requestId, decision) => {
+            if (decision === 'approve') setAdmitted(lesson.joinRequests.find((request) => request.id === requestId)?.studentId ?? null);
+            controller.decideJoin.mutate({ requestId, decision }, { onError: () => setAdmitted(null) });
+          }}
         />
       ) : null}
 
       <BoardStanding lesson={lesson} controller={controller} />
 
-      {/* A number removed in a student's sheet can be put back there; once the sheet is closed, here. */}
-      {sheetMode && openId === null ? removedNotice : null}
-
       {theme.tablet ? (
         <Panels testID="lesson-board-list">
-          <Panel
-            padded={false}
-            edges
-            contentStyle={styles.classPanel}
-            header={
-              clock || leaders ? (
-                <View style={styles.panelHead}>
-                  {clock ? <LessonClock clock={clock} /> : null}
-                  {leaders ? (
-                    <Text variant="small" color="textMuted" testID="lesson-board-leaders">
-                      {keepNames(leaders, leaderNames)}
+          {single && panelParticipant ? (
+            // One student: his numbers on the left, the picked one on the right — a class of one row would leave a panel empty.
+            <>
+              <Panel header={panelHead(panelParticipant.studentName)} footer={classFooter} scrollRef={panelScrollRef}>
+                {detailOf(panelParticipant, { split: true })}
+              </Panel>
+              <Panel footer={resultBarOf(panelParticipant)}>
+                {panelParticipant.items.length > 0 ? null : rowsById.get(panelParticipant.id)?.planState.pending ? (
+                  <DraftItemSkeleton testID={`lesson-item-loading-${panelParticipant.id}`} />
+                ) : (
+                  <EmptyState
+                    variant="plain"
+                    title={lesson.status === 'FINISHED' ? dict.planner.common.noTasksFinished : dict.planner.common.noTasksYet}
+                    testID={`lesson-participant-empty-${panelParticipant.id}`}
+                  />
+                )}
+                {cardOf(panelParticipant)}
+              </Panel>
+            </>
+          ) : (
+            <>
+              <Panel padded={false} edges contentStyle={styles.classPanel} header={panelHead()} footer={classFooter}>
+                {nobody ? (
+                  <Text variant="small" color="textMuted" style={styles.nobodyInPanel} testID="lesson-board-nobody">
+                    {dict.schedule.board.noParticipants}
+                  </Text>
+                ) : (
+                  rows
+                )}
+              </Panel>
+              {/* Equal panels: the student's numbers, statement, photos and result buttons need the width. */}
+              <Panel
+                header={
+                  panelParticipant ? (
+                    <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={2}>
+                      {panelParticipant.studentName}
                     </Text>
-                  ) : null}
-                </View>
-              ) : undefined
-            }
-            footer={actions.underClass ?? undefined}
-          >
-            {nobody ? (
-              <Text variant="small" color="textMuted" style={styles.nobodyInPanel} testID="lesson-board-nobody">
-                {dict.schedule.board.noParticipants}
-              </Text>
-            ) : (
-              rows
-            )}
-          </Panel>
-          {/* Equal panels: the student's numbers, statement, photos and result buttons need the width. */}
-          <Panel
-            header={
-              panelParticipant ? (
-                <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={2}>
-                  {panelParticipant.studentName}
-                </Text>
-              ) : undefined
-            }
-            footer={panelParticipant ? resultBarOf(panelParticipant) : undefined}
-          >
-            {panelParticipant ? detailOf(panelParticipant) : null}
-          </Panel>
+                  ) : undefined
+                }
+                footer={panelParticipant ? resultBarOf(panelParticipant) : undefined}
+                scrollRef={panelScrollRef}
+              >
+                {panelParticipant ? detailOf(panelParticipant) : null}
+              </Panel>
+            </>
+          )}
         </Panels>
       ) : (
         <>
@@ -580,7 +732,12 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
               </ListCard>
             )}
           </View>
-          {actions.underClass}
+          {homeworkRows}
+          {/* Apart from the class: a tap meant for the last student does not reach «Завершить занятие». */}
+          {actions.underClass ? <View style={homeworkRows ? undefined : styles.apart}>{actions.underClass}</View> : null}
+          {/* A number removed in a student's sheet can be put back there; once the sheet is closed, here — under everything, so that
+              nothing moves when the line comes and goes. */}
+          {sheetMode && openId === null ? removedNotice : null}
         </>
       )}
 
@@ -589,8 +746,8 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
           visible={openId !== null}
           onClose={() => setOpenId(null)}
           onClosed={() => {
-            steady.reset();
             setPhotos(null);
+            setAttendanceFor(null);
             const next = afterSheet.current;
             afterSheet.current = null;
             next?.();
@@ -598,13 +755,13 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
           closeLabel={m.common.actions.close}
           title={sheetParticipant?.studentName}
           footer={sheetResults ? <View onLayout={steady.onFooter}>{sheetResults}</View> : undefined}
+          scrollRef={sheetScrollRef}
           testID="lesson-participant-sheet"
         >
-          {/* The row of numbers stands still while the teacher goes through them (`useSteadyBody`). */}
-          <View style={{ minHeight: steady.minHeight }}>
-            <View onLayout={steady.onBody}>{sheetParticipant ? detailOf(sheetParticipant, { top: sheetTop }) : null}</View>
-          </View>
+          {/* One height for every student and every number (`useSteadyBody`). */}
+          <View style={{ minHeight: steady.minHeight(sheetResults !== undefined) }}>{sheetParticipant ? detailOf(sheetParticipant, { top: sheetTop }) : null}</View>
           {photosOver('student')}
+          {attendanceInSheet ? attendanceSheet : null}
         </BottomSheet>
       ) : null}
 
@@ -613,10 +770,11 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
           visible={reviewFor !== null && reviewedItem !== undefined}
           item={review.item}
           studentName={review.participant.studentName}
+          redo={namesOf(review.participant.studentName).NOT_SOLVED}
           results={resultBarOf(review.participant, review.item, { meaning: false })}
           next={nextReview?.number}
           onNext={() => {
-            if (nextReview) reviewNumber(review.participant.id, nextReview.id);
+            if (nextReview) reviewNumber(review.participant.id, nextReview);
           }}
           error={controller.itemErrors[review.item.id]}
           announceError={sheetMode}
@@ -629,6 +787,8 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
           }}
         />
       ) : null}
+
+      {attendanceInSheet ? null : attendanceSheet}
 
       <ActionSheet visible={menuOpen} title={t.manage.more} actions={menuActions} onClose={() => setMenuOpen(false)} testID="lesson-board-actions" />
 
@@ -646,6 +806,7 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
 
       <ManualAddSheet
         visible={addParticipant !== null}
+        studentName={addName}
         existingIds={addExistingIds}
         mainCount={addParticipant ? addParticipant.items.filter((item) => !item.isExtra).length : 0}
         extraCount={addParticipant ? addParticipant.items.filter((item) => item.isExtra).length : 0}
@@ -654,7 +815,7 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
         onClose={() => setAddFor(null)}
         onClosed={reopenSheet}
         onAdd={(homeworkNumberIds, toExtra) => {
-          if (addParticipant) controller.addNumbers(addParticipant, homeworkNumberIds, toExtra);
+          if (addParticipant) addNumbers(addParticipant, homeworkNumberIds, toExtra);
         }}
       />
 
@@ -664,6 +825,7 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
           hasItems={aiParticipant.items.length > 0}
           target={lesson.isOpen ? 'open' : 'solo'}
           studentName={aiParticipant.studentName}
+          initialNote={aiParticipant.items.length === 0 ? (classTopic(participants, aiParticipant.id) ?? '') : ''}
           waitSeconds={controller.waits.plan.seconds}
           onClose={() => setAiFor(null)}
           onClosed={reopenSheet}
@@ -729,6 +891,8 @@ const useStyles = makeStyles((t) => ({
   section: { gap: t.space.sm },
   singleCard: { gap: t.space.md },
   panelHead: { gap: t.space.sm },
+  classFooter: { gap: t.space.md },
+  apart: { paddingTop: t.space.xl - t.space.block },
   headerRow: { alignSelf: 'flex-start' },
   // A gap between the head and the soft fill of the selected first row.
   classPanel: { gap: 0, paddingTop: t.space.md, paddingBottom: t.space.sm },

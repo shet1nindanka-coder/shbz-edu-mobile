@@ -5,11 +5,12 @@ import { MathContent } from '@/components/math';
 import { NumberStatusMark, statusLabel } from '@/components/numbers';
 import { homeworkStatusLabel } from '@/domain/statuses';
 import { format, useI18n } from '@/i18n';
-import { makeStyles } from '@/theme';
-import { Card, Icon, ListRow, Text, type IconName } from '@/ui';
+import { makeStyles, useTheme } from '@/theme';
+import { Card, Icon, ListRow, Skeleton, Text, type IconName } from '@/ui';
 
 import { NumberCheckLines, type NumberCheckLinesProps } from '../work/number-check-lines';
 import { NoteField } from './note-field';
+import type { NumberPlace } from './number-model';
 
 /** A place where the number is set, a row that leads there. */
 export type NumberPlaceRow = { text: string; caption?: string; tone?: 'attention' | 'warning' | 'muted'; onOpen: () => void };
@@ -22,12 +23,14 @@ export type NumberCardProps = {
   onOpenTasks?: () => void;
   /** What the checks have said about it, the words of its card in the homework. */
   check?: Omit<NumberCheckLinesProps, 'number'> | null;
+  /** That is still being read. */
+  checkReading?: boolean;
   /** The homework it is set in, or was: where its solution is handed in. */
   homework?: NumberPlaceRow;
   /** The lesson that is on and has set it. */
   lesson?: NumberPlaceRow;
-  /** Not solved, and set nowhere now. */
-  nowhere?: boolean;
+  /** Set nowhere now (`NumberPlace.nowhere`). */
+  nowhere?: NumberPlace['nowhere'];
   /** The teacher reads the note of it: `NoteField`. */
   noteReaches: boolean | null;
 };
@@ -40,9 +43,9 @@ export type NumberCardProps = {
  * it means, with the hints off too: the check says «Верно», and the number is still yellow (99 R16, §7.8).
  * A number with no statement points to its topic's tasks PDF instead, when the topic has one (93 §2.6). Under it stands what the
  * last check has said. Nothing is handed in here, so the card says where the number is set and leads there: its homework — also
- * one that is done — and the lesson that is on; an unsolved number that is set nowhere is told so.
+ * one that is done — and the lesson that is on; a number that is set nowhere is told so.
  */
-export function NumberCard({ detail, onNoteFocus, onOpenTasks, check, homework, lesson, nowhere = false, noteReaches }: NumberCardProps) {
+export function NumberCard({ detail, onNoteFocus, onOpenTasks, check, checkReading = false, homework, lesson, nowhere = null, noteReaches }: NumberCardProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.student.numberCard;
@@ -97,7 +100,7 @@ export function NumberCard({ detail, onNoteFocus, onOpenTasks, check, homework, 
         ) : null}
         {status === null ? hint : null}
 
-        {check ? <NumberCheckLines number={number.number} {...check} /> : null}
+        {check ? <NumberCheckLines number={number.number} {...check} /> : checkReading ? <CheckReading /> : null}
 
         {homework || lesson ? (
           <View>
@@ -106,7 +109,7 @@ export function NumberCard({ detail, onNoteFocus, onOpenTasks, check, homework, 
           </View>
         ) : nowhere ? (
           <Text variant="small" color="textMuted" testID="number-nowhere">
-            {m.student.number.nowhere}
+            {nowhere === 'solved' ? m.student.number.neverSet : m.student.number.nowhere}
           </Text>
         ) : null}
 
@@ -118,11 +121,32 @@ export function NumberCard({ detail, onNoteFocus, onOpenTasks, check, homework, 
             number={number.number}
             serverNote={number.note}
             reaches={noteReaches}
+            atLesson={lesson !== undefined}
             onFocus={onNoteFocus}
           />
         ) : null}
       </View>
     </Card>
+  );
+}
+
+/** The verdict and its remark are on their way: two lines of their height, or the rows under them go down in a second. */
+function CheckReading() {
+  const theme = useTheme();
+  const styles = useStyles();
+  const { m } = useI18n();
+  return (
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={m.student.number.checkReading}
+      accessibilityState={{ busy: true }}
+      style={styles.reading}
+      testID="number-check-reading"
+    >
+      <Skeleton width="55%" height={theme.space.md} />
+      <Skeleton width="85%" height={theme.space.md} index={1} />
+    </View>
   );
 }
 
@@ -146,6 +170,8 @@ function PlaceRow({ row, icon, testID }: { row: NumberPlaceRow; icon: IconName; 
 
 const useStyles = makeStyles((t) => ({
   body: { gap: t.space.md },
+  // As high as the two lines it stands for, with the gap between them.
+  reading: { height: 2 * (t.typography.small.lineHeight ?? t.space.lg) + t.space.xxs, justifyContent: 'space-around' },
   statusBlock: { gap: t.space.xs },
   status: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
 }));

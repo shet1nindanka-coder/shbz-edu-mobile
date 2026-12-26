@@ -35,6 +35,8 @@ const photo = (index: number) => ({ uri: `file:///data/user/0/cache/ImagePicker/
 
 const plain = (text: string) => text.replaceAll('\u00a0', ' ');
 const textIn = (app: AppHandle, testID: string) => plain(textOf(byTestId(app, testID) as HostNode));
+/** The line of a check, its parts joined as in the bell: on the page each has a line of its own. */
+const resultIn = (app: AppHandle) => textIn(app, 'homework-check-result').replaceAll('\n', ' · ');
 const named = (app: AppHandle, name: RegExp) => pressables(root(app)).filter((node) => name.test(String(node.props.accessibilityLabel ?? '')) && !isHidden(node));
 const press = async (app: AppHandle, node: HostNode | undefined) => {
   expect(node).toBeDefined();
@@ -63,7 +65,7 @@ describe('the result of a check (Кирилл, Вера, Саша, Мария)',
     const app = await visit({ as: DASHA, url: '/student/homeworks' });
     await tap(app, '#homework-card-hw_dasha_first');
     // The check ended before this phone was switched on.
-    expect(textIn(app, 'homework-check-result')).toBe('Перерешать: 113 · На фото не нашли: 112');
+    expect(resultIn(app)).toBe('Перерешать: 113 · На фото не нашли: 112');
     await showHomeworkNumber(app, '112');
     expect(textIn(app, 'number-not-found-112')).toBe('Автопроверка: на фото не нашли');
 
@@ -93,7 +95,7 @@ describe('the result of a check (Кирилл, Вера, Саша, Мария)',
     const list = app.queryClient.getQueryData<{ assignments: { id: string; latestCheckStatus: string }[] }>(['studentWork', 'listHomeworks']);
     if (list) expect(list.assignments.find((entry) => entry.id === 'hw_dasha_first')?.latestCheckStatus).toMatch(/PENDING|CHECKING/);
     await wait(app, 60_000, 'the check has ended');
-    const result = textIn(app, 'homework-check-result');
+    const result = resultIn(app);
     expect(result).toMatch(/^(Верно|Засчитано не с первого раза): \d+ · На фото не нашли: \d+$/);
     // Whoever is named has said the same on his card.
     const counted = /Засчитано не с первого раза: (\d+)/.exec(result)?.[1];
@@ -122,7 +124,7 @@ describe('the result of a check (Кирилл, Вера, Саша, Мария)',
       await pick(app, index);
       await tap(app, '#homework-check-start');
       await wait(app, 60_000, 'the check has ended');
-      return textIn(app, 'homework-check-result');
+      return resultIn(app);
     };
     const first = await handIn(1);
     expect(first).toMatch(/ · На фото не нашли: 113$/);
@@ -142,7 +144,7 @@ describe('the result of a check (Кирилл, Вера, Саша, Мария)',
 
     // The homework is done: the line still waits for the cross.
     await go(app, '/student/homeworks/hw_dasha_first');
-    expect(textIn(app, 'homework-check-result')).toBe(second);
+    expect(resultIn(app)).toBe(second);
     await press(app, named(app, /^Закрыть$/)[0]);
     await app.open('/student');
     await go(app, '/student/homeworks/hw_dasha_first');
@@ -156,7 +158,7 @@ describe('a homework that is done (Илья, Мария, Софья)', () => {
     await tap(app, 'radio:Выполненные');
     expect(String(byTestId(app, 'homework-card-hw_maria_legacy')?.props.accessibilityLabel)).not.toContain('фото не отправлено');
     await tap(app, '#homework-card-hw_maria_legacy');
-    expect(textIn(app, 'homework-overview-caption')).toBe('Всё уже решено раньше, сдавать ничего не нужно');
+    expect(textIn(app, 'homework-overview-caption')).toBe('Сдавать ничего не нужно');
     expect(textIn(app, 'homework-check-start')).toBe('Сдать на проверку · 2 фото');
     expect(textIn(app, 'homework-check-optional')).toBe('По желанию: отметки хуже не станут');
     // Nothing is pinned under the page.
@@ -329,7 +331,7 @@ describe('a lesson (Полина, Артём, Софья)', () => {
     const app = await visit({ as: 'sofia@example.com', url: '/student/lesson' });
     const card = all(root(app), (node) => /^lesson-item-\d+$/.test(String(node.props.testID)) && !isHidden(node))[0];
     const number = String(card?.props.testID).slice('lesson-item-'.length);
-    expect(textIn(app, `lesson-outcome-${number}`)).toBe('Фото не разобрали, проверит учитель');
+    expect(textIn(app, `lesson-outcome-${number}`)).toBe('Решение не разобрали, проверит учитель');
     expect(plain(textOf(card as HostNode)).match(/проверит/g)).toHaveLength(1);
     expect(hasTestId(app, `lesson-comment-${number}`)).toBe(false);
   });

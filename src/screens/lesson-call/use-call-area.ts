@@ -1,9 +1,10 @@
-import { useSegments } from 'expo-router';
+import { useGlobalSearchParams, useSegments } from 'expo-router';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AppState, Keyboard, Platform } from 'react-native';
 
 import { useDockFrame } from '@/navigation';
 import { getAppRuntime } from '@/providers';
+import { usePinnedFooterInset } from '@/ui';
 
 import { CALL_WINDOW_KEY, DEFAULT_WINDOW, parseWindowPrefs, type WindowPrefs } from './window-logic';
 
@@ -23,12 +24,26 @@ function useKeyboardTop(): number | null {
   return top;
 }
 
-/** What the window stands among: the dock, the keyboard, the tools of a whiteboard. The host is a layer of the root layout. */
+/**
+ * What the window stands among: the dock, the button pinned under the page in front, the keyboard, the tools of a whiteboard. The host is
+ * a layer of the root layout.
+ */
 export function useCallSurroundings() {
   const dock = useDockFrame();
   const segments = useSegments() as string[];
+  const { lessonId } = useGlobalSearchParams<{ lessonId?: string }>();
   const keyboardTop = useKeyboardTop();
-  return { dock: dock.shown ? dock.inset : 0, keyboardTop, onBoard: segments[0] === 'board' && segments.length === 2 };
+  const footer = usePinnedFooterInset();
+  const onBoard = segments[0] === 'board' && segments.length === 2;
+  return {
+    dock: dock.shown ? dock.inset : 0,
+    keyboardTop,
+    footer,
+    onBoard,
+    /** Whose whiteboard is in front. */
+    boardOf: onBoard ? (lessonId ?? null) : null,
+    onCallPage: segments[0] === 'call',
+  };
 }
 
 function subscribeToAppState(notify: () => void): () => void {
@@ -45,7 +60,7 @@ export function useAppInFront(): boolean {
   );
 }
 
-/** Side, height on the screen and width of the window, as they were left. */
+/** Where the window stood on a page and on the whiteboard, its width, folded or open — as they were left. */
 export function useWindowPrefs(): [WindowPrefs, (patch: Partial<WindowPrefs>) => void] {
   const [prefs, setPrefs] = useState<WindowPrefs | null>(null);
   useEffect(() => {

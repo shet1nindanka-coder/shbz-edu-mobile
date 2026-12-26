@@ -55,8 +55,8 @@ Where an older line further down disagrees with one of them, the newer section w
   the date sheet; one press sets it, the sheet waits for «Готово». The field drops a suggestion that is set already, has passed or is out of its
   bounds. `DateTimeField open? onOpenChange?` — the form opens the sheet with its own button, `m.common.deadline.set` («Поставить срок»).
 - **`@/components/mark-footer`** — `<MarkFooter redo explained next? onNext? onDone error? testID?>{marks}</MarkFooter>`: the foot of every sheet
-  where a teacher marks one number. `explained` — the number is yellow: «Засчитан: … Чтобы переделать — «{redo}»», whose room is kept while it
-  is not said, so the buttons never move; one 44 button, «Дальше: № 305» (test id `{testID}-next`) or «Готово» (`{testID}-done`). `children` —
+  where a teacher marks one number. `explained` — the number is yellow: «Засчитан: … Чтобы переделать — «{redo}»», over the marks and
+  without a kept room (the third walk); one 44 button, «Дальше: № 305» (test id `{testID}-next`) or «Готово» (`{testID}-done`). `children` —
   the marks with their own `ClearedMark` over them. The owner speaks `error`. `<MarkMeaning shown redo silent? />` — the same line without the
   button; `silent` while a window over it marks the same number and speaks the line itself.
 - **`HomeworkCheckFollower`** (`src/providers`, mounted by `ShellEffects` for a student) — while a homework is with the check it reads
@@ -97,6 +97,37 @@ Where an older line further down disagrees with one of them, the newer section w
 - `breakAtDot(text, fits)` (`@/domain/keep-together`) — «Открытое занятие» / «Логарифмические уравнения»: a title too long for a line breaks where
   its dot was, without the dot. Not for «ДЗ 1 · Тема». `nameLines(name, { fits?, lines? })` — the name of a lesson in any row, card or header (rows
   beside `ScheduleRowTime`: `SCHEDULE_NAME_LINE`); `keepLead(text)` — «ДЗ · Логарифмы» inside a sentence.
+
+### The third walk (26.12.2026)
+
+- **A dot never hangs at the end of a line.** `titleLines(text, width, fontSize)` (`@/domain/keep-together`): `ScreenHeader` (so `ShellAppBar`,
+  `DetailAppBar`) and `BottomSheet` draw a string title through it — «Открытое занятие» / «Производная»; a title that fits one line keeps its
+  dot, a short lead («ДЗ 1 · Тема», «№ 204 · Софья») takes the first word along, a name inside «…» is not cut. Pass the name as it is;
+  a `titleNode` of your own is yours. `<FactLine facts variant? color? tabular? factLines? accessibilityLabel? testID? />` (`@/ui`) — facts, strings
+  or nested `<Text>`s, that wrap between them; the mark before a fact is a view, so neither a reader nor the visual check sees it.
+  Without an `accessibilityLabel` the parent speaks. `factsOf(line)` splits «a · b». The subtitle of a header, `ListRow subtitle` with
+  `subtitleLines` ≥ 2 (of short facts: a part over 40 letters is a sentence, and the caption stays one text) and `BottomSheet subtitle` do it by themselves. `titleFacts(title)` — the same for a title whose
+  width nobody measures: `ListRow title` with `titleLines` ≥ 2, the options of a `Select` and the heads of panels are a `FactLine` of it. `breakQuotes` —
+  for a name inside a sentence of a phone's width. `breakAtDot` / `nameLines` stay for the name of a lesson in a row.
+- `NumberTile skipped? busy?` — «не успел» (a dash, muted) and a running check (a ring, no colour of a status); the first that applies: `busy`,
+  the status, `skipped`, `waiting`. `TileGrid columns={4}` from `widthForText(FOUR_TILES_WIDTH, fontScale)` points on: its tiles are `DenseTiles`.
+- `MarkMeaning` stands over the marks and takes no room while it is not shown (`MarkFooter`): the foot grows upwards.
+- `PhotoGrid size="reading"` (`ReadingPhotos`, `@/components/files`) — whole and large, from the file itself; only `photos`, `onOpen`, `testID`, `style`.
+- `BottomSheet subtitle?`, `ActionSheet subtitle?` — a small muted line under the title, read with it.
+- `Notice tone="neutral"` — nothing is broken, only to be known: announced politely, never an `alert`.
+- `NumberSelectCard` says «уровень 2» of a number whose code has a level (`numberLevel`).
+- `usePinnedFooterInset()` (`@/ui`) — how many points the pinned footer in front takes above the dock, 0 without one and while the keyboard
+  is up; of two panels side by side the higher one counts. `Screen` and, on a tablet, every `Panel` with a footer publish it themselves. The
+  window of a call and its capsule stand above it.
+- **Formulas** — one longer than its line breaks between its terms: the pieces of a bracket are held in `[data-mw-group]` while they fit the
+  line (`whole-formulas.ts`; the site's pass looks through the wrapper, marked [MOBILE] in `math-line-breaks.ts`).
+- `keepCheckRecord` — a number an earlier check has left to the teacher keeps that verdict in the record of the next one, when its photos do not
+  hold it: read `record.results`, not the results of the bare check. An `UNCERTAIN` result keeps the mark its number had when it was first seen
+  (`markedAs`): a different mark now is the teacher's answer, and «Проверит учитель» is over in the line (`waitsForVerdict`) and on the card (`isLookedAt`).
+- `useResultNames()` (`@/components/lessons`) — the four marks of a lesson in the gender of the student: the page of the lesson, its dialogs, «Занятия» of his card.
+- `lessonChips` — no «ошибка подбора» at a lesson of one student whose set has numbers: only an edit was refused.
+- Mock: `interpretSetEdit` understands «оставь 519 и 520», «всего 5 номеров» (`cut: true` — nothing comes in the place of what goes; `locked` — what
+  the caller will not take out); `ctx.lessonCalls.refresh(lessonId)` after anything that brings a student into the class.
 
 ## Sync of 24.12.2026 (99)
 
@@ -402,7 +433,8 @@ Changed rules every caller meets: `progress-policy` returns a cleared lesson res
 - **The camera loan** — `@/services/camera`: the running call registers itself (`registerCameraHolder`), a solution photo borrows the
   camera (`withBorrowedCamera(run)` around the system camera; it goes back 150 ms after). A phone has one camera.
 - **Room for the window** — `setFloatingInset(height)` (`@/ui`): `Screen` adds it under its scrolled content by itself. A pinned footer is
-  not lifted (a phone would have no page left) and tablet panels do not shrink: the window lies over them and is dragged away.
+  not lifted: the window stands above it (`usePinnedFooterInset`), and above the footers of tablet panels (the marks of a number, the button of
+  the lesson). The panels themselves do not shrink: over their content the window lies until it is dragged aside or folded.
   `useFloatingInset()` for a list that pads on its own (`useListPageStyle` does). Where the dock is: `useDockFrame()` → `{ shown, inset }` (`@/navigation`;
   `inset` is meaningful only while `shown`).
 - `expo-camera` is the one new dependency (in Expo Go); one camera text in `app.json` and `locales/{ru,en}.json`, no microphone
@@ -981,7 +1013,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `Badge` — `tone="GREEN|YELLOW|RED|none|neutral|count"`. Never wider than its row, like `Chip`.
 - `StatusBadge` — `<StatusBadge status={GREEN|YELLOW|RED|null} label />`.
 - `CountBadge` — `<CountBadge count max={9} />`.
-- `Notice` — `<Notice tone="error|success|warning" text title action onDismiss dismissLabel announcement />`. Error and warning notices are announced (Android: live region; iOS: `useAnnounce`). With `announcement` the notice is NOT a live region and exactly that string is spoken on both platforms (`useStatusAnnouncement`): for a message in `children` or a success that must be heard; `null` silences it. Never put a ticking value (a countdown) into a notice's `text`: render it as a `RetryWaitLine` under the notice.
+- `Notice` — `<Notice tone="error|success|warning|neutral" text title action onDismiss dismissLabel announcement />`. Error, warning and neutral notices are announced (Android: live region; iOS: `useAnnounce`). With `announcement` the notice is NOT a live region and exactly that string is spoken on both platforms (`useStatusAnnouncement`): for a message in `children` or a success that must be heard; `null` silences it. Never put a ticking value (a countdown) into a notice's `text`: render it as a `RetryWaitLine` under the notice.
 - Announcements: `useAnnounce(message, enabled?)` speaks a message on iOS when it appears or changes (VoiceOver has no live regions; on Android the element's live region speaks, so nothing is added there). Both announcement hooks speak only while their screen is the focused one (`useNavigationFocused()`: true outside a navigator) and no overlay cover (the biometric lock, the iOS privacy shield; `useOverlayCovered()`) is up; a message that appears on a background tab or a screen under a pushed one is held back and spoken when the user returns, if it is still shown. `useStatusAnnouncement(message, enabled?)` is THE recipe for a transient inline status / error `Text` that has no live region (`accessibilityRole="alert"` alone is silent in TalkBack, and a live region on a conditionally mounted `Text` may not be spoken): it announces once per appearance / change on iOS and Android; do not add `accessibilityLiveRegion` to that text, do not use it for a `Notice`, a field error or next to a direct `announceForAccessibility`, and never with a ticking value. Already used by `Notice`, field errors (`FieldShell`), `ErrorState` (`announcement` prop for a description that counts down), `UndoToast`, the offline strip and the file viewer's page messages. `useEventAnnouncement(active?)` → `announce(text)` speaks an EVENT of a screen (a check finished, «Фото добавлено») on iOS and Android with the same focus rule: away from the screen (or `active` false — the app in the background) the latest message is held and spoken on return; call the hook before the effects that announce. `announceOnIOS(text)` is the imperative form for a moment («Скопировано»; dropped while covered); call `AccessibilityInfo.announceForAccessibility` directly only where no live region speaks the event on Android either. A field's inline error is also its input's `accessibilityHint` (`withErrorHint`) in `TextField`, `TextArea`, `Select`, `DateTimeField`.
 - `ProgressBar` — `<ProgressBar value size="sm|md|lg" accessibilityLabel />`. `completionPercent(done, total)`.
 - `CopyRow` — `<CopyRow value copiedLabel copiedAnnouncement hint label variant="field|plain" mono />`. `useCopyFeedback(holdMs?)` → `{ copied, copy(id, text) }` — the one place that writes to the clipboard (`CopyRow` and every "copy" button use it).
@@ -1101,7 +1133,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `FileCard({ title, description?, file: ViewerFile | null, onOpen?, hideShare?, footer?, testID? })`. Its Open / Share buttons are named after the slot («Открыть: Теория», `m.common.files.actionOf`), so the two cards of a topic do not sound the same.
 - `FileViewer({ files, initialIndex?, title?, onClose, testID? })` — body of the `shared.fileViewer` route.
 - `FileViewerModal({ visible, ...FileViewerProps })` — the same, opened in place.
-- `PhotoGrid({ photos: PhotoGridItem[], columns?, onOpen?, onRemove?, removingKey?, onAdd?, addLabel?, addDisabled?, addBusy? })`; `PhotoGridItem = { key, fileId, name, localUri?, uploading? }`.
+- `PhotoGrid({ photos: PhotoGridItem[], size?: 'tile' | 'reading', columns?, onOpen?, onRemove?, removingKey?, onAdd?, addLabel?, addDisabled?, addBusy? })`; `PhotoGridItem = { key, fileId, name, localUri?, uploading? }`.
 - `PhotoThumb({ fileId, name?, position?, size?, localUri?, onPress?, onRemove?, removeLabel?, removing?, uploading? })`, `PHOTO_THUMB_SIZE`. `position={{ index, total }}` gives every tile of a set its own names («Открыть фото 2 из 3, IMG_2042.jpg», «Удалить фото 2 из 3, …»); `PhotoGrid` passes it. `photoPlaceLabel(template, index, total, name?)` builds the same words (`m.common.photos.photoOf` / `openPhotoOf` / `removePhotoOf`) for a confirmation dialog.
 - `PhotoSourceSheet({ visible, onClose, onSelect: (source: 'camera' | 'library') => void, title? })`.
 - Hooks: `useFileDownload(file, enabled?)` → `idle | loading{progress} | ready{uri} | error{message}` plus `retry`; `useFileActions()` → `{ share, openExternally, pending, error, dismissError }`.

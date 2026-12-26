@@ -1,3 +1,4 @@
+import { useResultNames, type LessonResultNames } from '@/components/lessons';
 import { attendanceLabelFor } from '@/domain/attendance';
 import { formatClockTime } from '@/domain/dates';
 import { describeSegments, formatLessonTopics, type ClassOverviewRow, type ClassOverviewSegment } from '@/domain/lesson-class-overview';
@@ -20,10 +21,15 @@ export type SignalView = {
 };
 
 export type ClassRowView = {
-  /** «Логарифмы» and «и ещё 1» apart: the topic is cut, the rest never is. */
-  topic: { topic: string; more: string | null } | null;
+  /**
+   * «Логарифмы» and «и ещё 1» apart: the topic is cut, the rest never is. `note` — «входа не было» of one who never came to a lesson
+   * that is over; with it nothing is cut, the topic goes to a line of its own.
+   */
+  topic: { note: string | null; topic: string; more: string | null } | null;
   /** The figure on the right: marked / solved of all, the number of problems before the lesson; null — no numbers. */
   figure: string | null;
+  /** The figure counts solved numbers (a finished lesson): the check of «решено» stands before it. */
+  solved: boolean;
   signal: SignalView | null;
   /** Everything the row shows and does not show, in words. */
   label: string[];
@@ -38,12 +44,13 @@ export function useBoardSignals() {
   const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.lessonBoard;
   const overview = t.overview;
+  const namesOf = useResultNames();
 
-  const segmentLabel = (segment: ClassOverviewSegment): string => {
+  const segmentLabel = (segment: ClassOverviewSegment, names: LessonResultNames): string => {
     if (segment === 'awaiting') return overview.segmentAwaiting;
     if (segment === 'checking') return overview.segmentChecking;
     if (segment === 'empty') return overview.segmentEmpty;
-    return dict.students.lessonResult[segment];
+    return names[segment];
   };
 
   const signalView = (signal: BoardSignal, row: Pick<ClassOverviewRow, 'present' | 'joinedAt' | 'studentName' | 'total'>): SignalView | null => {
@@ -51,8 +58,8 @@ export function useBoardSignals() {
     const quiet = { color: 'textMuted', urgent: false, drawn, tellsAbsence: false } as const;
     switch (signal?.kind) {
       case 'planFailed':
-        // The reason is the red notice of the student's sheet.
-        return { text: row.total > 0 ? m.planner.planState.editFailed : m.planner.planState.pickFailed, color: 'redText', urgent: true, drawn, tellsAbsence: false };
+        // Only of an empty set (`boardSignal`); the reason is the red notice of the student's sheet.
+        return { text: m.planner.planState.pickFailed, color: 'redText', urgent: true, drawn, tellsAbsence: false };
       case 'planPending':
         // The row spins instead.
         return { ...quiet, text: t.aiSelecting };
@@ -101,10 +108,9 @@ export function useBoardSignals() {
     const finished = status === 'FINISHED';
     const view = signalView(signal, row);
     const topics = formatLessonTopics(row.topics, t.topicMore);
-    // Who never came: «входа не было» stands before the topic — after a long one it would be cut off.
+    // Who never came: «входа не было» stands before the topic.
     const absentNote = finished && !row.present ? overview.notOpenedFinished : null;
-    const topicText = topics ? [topics.topic, topics.more].filter(Boolean).join(' ') : null;
-    const topic = absentNote ? { topic: [absentNote, topicText].filter(Boolean).join(' · '), more: null } : topics;
+    const topic = topics || absentNote ? { note: absentNote, topic: topics?.topic ?? '', more: topics?.more ?? null } : null;
 
     const solved = [...row.main, ...row.extra].filter((segment) => segment === 'SOLVED' || segment === 'PARTIAL').length;
     const done = live ? row.marked : solved;
@@ -130,6 +136,7 @@ export function useBoardSignals() {
     return {
       topic,
       figure,
+      solved: finished && figure !== null,
       signal: view,
       label: [
         row.studentName,
@@ -138,7 +145,7 @@ export function useBoardSignals() {
         presence,
         absentNote ? [absentNote, ...row.topics].join(', ') : row.topics.join(', ') || null,
         figureText,
-        (live || finished) && row.total > 0 ? describeSegments(row, segmentLabel) : null,
+        (live || finished) && row.total > 0 ? describeSegments(row, (segment) => segmentLabel(segment, namesOf(row.studentName))) : null,
       ].flatMap((part) => (part ? [part] : [])),
     };
   };

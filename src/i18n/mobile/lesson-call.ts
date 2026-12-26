@@ -1,10 +1,25 @@
 // Mobile-only strings of the lesson video call (docs/spec/95-sync-lesson-call.md §3.6). The site texts stay in
 // `dict.call` and `dict.apiCommon.lessonCall`; this file holds only what exists in the app: the demo participants,
 // where a phone allows the camera, the sheet actions. As on the site, no sentence of the call says «ты» or «вы»: the
-// same screen is a student's and a teacher's. The lesson-call area owns this file and adds its keys here.
+// same screen is a student's and a teacher's. Two texts are the exception, each in two forms by the role: the label of one's own
+// picture (`you`; the site's «Вы» stays for the staff) and the line over the check before the call (`setup.unseen…`).
+// The lesson-call area owns this file and adds its keys here.
 const ru = {
-  // Under the check before the call while the other participants are simulated; a real connection has no such line.
+  // On the check before the call while the other participants are simulated; a real connection has no such line.
   demoNote: "Демо: участники показаны, звука нет",
+  // The label of a student's own picture.
+  you: "Ты",
+  setup: {
+    // Over the own picture until «Войти» is pressed.
+    unseenStudent: "Тебя пока не видно и не слышно",
+    unseen: "Вас пока не видно и не слышно",
+    // Two lines under each round button.
+    mic: { name: "микрофон", on: "включён", off: "выключен" },
+    camera: { name: "камера", on: "включена", off: "выключена" },
+    // Next to the site's «Войти в звонок» and «Войти без камеры».
+    withoutMic: "Войти без микрофона",
+    withoutBoth: "Войти без камеры и микрофона"
+  },
   // Under «Звонок ещё не открыт»; the site's «Страница обновится сама.» after it is a hint.
   opens: "Откроется {time}",
   // Instead of `dict.call.help.denied_*`, which explain Safari and Chrome.
@@ -28,6 +43,15 @@ const ru = {
 
 const en: typeof ru = {
   demoNote: "Demo: participants are simulated, no sound",
+  you: "You",
+  setup: {
+    unseenStudent: "Nobody sees or hears you yet",
+    unseen: "Nobody sees or hears you yet",
+    mic: { name: "mic", on: "on", off: "off" },
+    camera: { name: "camera", on: "on", off: "off" },
+    withoutMic: "Enter without a microphone",
+    withoutBoth: "Enter without camera or microphone"
+  },
   opens: "Opens on {time}",
   help: {
     deniedCamera: "Allow the camera in the phone's settings.",

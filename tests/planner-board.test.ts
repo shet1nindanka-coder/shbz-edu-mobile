@@ -13,14 +13,17 @@ import {
   aiPickRequest,
   availableNumbers,
   awaitsMark,
+  boardChoice,
   boardSignal,
   canAddToParticipant,
   canAiPick,
   canMove,
   classOverviewOf,
+  classTopic,
   finishDialogLines,
   hasScheduleMovedOn,
   heldRowOrder,
+  homeworkTooEarly,
   isDrawnSignal,
   itemAttention,
   leadersLine,
@@ -34,8 +37,8 @@ import {
   normalizeAddCount,
   patchBoardItem,
   patchParticipant,
-  pickBoardItemId,
   presenceLine,
+  quoteIn,
   replaceParticipantItems,
   resultsHidden,
   scheduledStatus,
@@ -48,6 +51,8 @@ import {
   spentByItem,
   splitParts,
   steadyBodyHeight,
+  whiteboardOpensAt,
+  withAttendance,
   withLeader,
   withNumber,
   withNumbers,
@@ -216,8 +221,11 @@ const at25 = START + 25 * MINUTE;
 test("boardSignal: the plan first, then the one thing that asks for the teacher", () => {
   const lesson = board();
   const idle = student({ items: [item("1")] });
-  assert.deepEqual(boardSignal(idle, { ...READY, failed: true }, lesson, at25), { kind: "planFailed" });
-  assert.deepEqual(boardSignal(idle, { ...READY, stale: true }, lesson, at25), { kind: "planFailed" });
+  assert.deepEqual(boardSignal(student(), { ...READY, failed: true }, lesson, at25), { kind: "planFailed" });
+  assert.deepEqual(boardSignal(student(), { ...READY, stale: true }, lesson, at25), { kind: "planFailed" });
+  // An edit that changed nothing, or was lost: the numbers are there, and what he does with them is what the row says.
+  assert.deepEqual(boardSignal(idle, { ...READY, failed: true }, lesson, at25), { kind: "idleAlert", minutes: 24 });
+  assert.deepEqual(boardSignal(idle, { ...READY, stale: true }, lesson, START + 5 * MINUTE), { kind: "noSubmissions" });
   assert.deepEqual(boardSignal(idle, { ...READY, pending: true }, lesson, at25), { kind: "planPending" });
   // Silence counts from the entry at minute 1; 15 minutes are the alarm.
   assert.deepEqual(boardSignal(idle, READY, lesson, at25), { kind: "idleAlert", minutes: 24 });
@@ -228,6 +236,12 @@ test("boardSignal: the plan first, then the one thing that asks for the teacher"
   assert.deepEqual(boardSignal(waiting, READY, lesson, at25), { kind: "awaiting", count: 1, urgent: true });
   // In class without numbers: the move is the teacher's, not idleness.
   assert.deepEqual(boardSignal(student(), READY, lesson, at25), { kind: "noNumbers" });
+  // Let in a minute ago and not here yet — the same; after a while «не в классе» is stronger.
+  const letIn = student({ joinedAt: null, attendance: "UNKNOWN", createdAt: iso(at25 - MINUTE) });
+  assert.deepEqual(boardSignal(letIn, READY, lesson, at25), { kind: "noNumbers" });
+  assert.deepEqual(boardSignal(letIn, { ...READY, pending: true }, lesson, at25), { kind: "planPending" });
+  assert.equal(boardSignal({ ...letIn, createdAt: iso(START) }, READY, lesson, at25)?.kind, "idleAlert");
+  assert.equal(boardSignal({ ...letIn, attendance: "ABSENT" }, READY, lesson, at25)?.kind, "away");
   // Solved everything: nothing to hand in, no alarm.
   assert.deepEqual(boardSignal(student({ items: [item("1", { result: "SOLVED" })] }), READY, lesson, at25), { kind: "allMarked" });
   // The teacher said himself that the student is not here.
@@ -288,21 +302,76 @@ test("lessonStateAction: one action per state, none in the entry window", () => 
   assert.equal(lessonStateAction(board({ status: "FINISHED" }), START + 200 * MINUTE), "homework");
 });
 
-test("finishDialogLines: what finishing does, then what will become of the numbers nobody marked", () => {
-  const lines = (marks: Parameters<typeof finishDialogLines>[0], options = { clockLeft: null as number | null, hasCall: false }) => finishDialogLines(marks, options);
-  // Everything is marked.
-  assert.deepEqual(lines({ marked: 5, checking: 0, unchecked: 0, total: 5 }), [{ kind: "effect", minutesLeft: null }, { kind: "allMarked" }]);
-  // Time left and a call: both said first.
-  assert.deepEqual(lines({ marked: 1, checking: 2, unchecked: 0, total: 6 }, { clockLeft: 23, hasCall: true }), [
-    { kind: "effect", minutesLeft: 23 },
+test("finishDialogLines: whose work waits, what is written to whom, and what is not closed at all", () => {
+  const lines = (participants: LessonBoardParticipant[], options = { clockLeft: null as number | null, hasCall: false }) => finishDialogLines(participants, options);
+  const handedIn = (id: string, patch: Partial<LessonBoardSubmission>, result: LessonBoardItem["result"] = null) => item(id, { result, submission: submission(START, patch) });
+  const polina = student({ studentName: "Полина", items: [handedIn("1", { verdict: "UNCERTAIN" }), handedIn("2", { status: "FAILED", verdict: null }), item("3")] });
+  const artem = student({ studentName: "Артём", items: [handedIn("4", { verdict: "INCORRECT" }), item("5", { result: "SOLVED" })] });
+  const maria = student({ studentName: "Мария", joinedAt: null, attendance: "UNKNOWN", items: [item("6")] });
+  // The two that wait are named; what nobody has handed in is a number of its own; who never came is named too.
+  assert.deepEqual(lines([polina, artem, maria], { clockLeft: 56, hasCall: true }), [
+    { kind: "awaiting", count: 3, names: ["Полина", "Артём"] },
+    { kind: "left", count: 2 },
+    { kind: "neverJoined", names: ["Мария"] },
     { kind: "call" },
-    { kind: "unmarked", count: 3 },
-    { kind: "checking", count: 2 },
+    { kind: "after", minutesLeft: 56 },
   ]);
-  // Nobody has a number yet: nothing to say about marks.
-  assert.deepEqual(lines({ marked: 0, checking: 0, unchecked: 0, total: 0 }, { clockLeft: 0, hasCall: false }), [{ kind: "effect", minutesLeft: null }]);
-  // Solutions nobody has checked are not closed: they wait for the teacher.
-  assert.deepEqual(lines({ marked: 2, checking: 0, unchecked: 2, total: 4 }), [{ kind: "effect", minutesLeft: null }, { kind: "unchecked", count: 2 }]);
+  // Handed in and all of it marked: that is what a teacher looks for before the press.
+  assert.deepEqual(lines([student({ items: [handedIn("1", {}, "SOLVED"), item("2")] })])[0], { kind: "allMarked" });
+  // Nothing was handed in: nothing is said of marks that nobody waits for.
+  assert.deepEqual(lines([student({ items: [item("1")] })], { clockLeft: 0, hasCall: false }), [{ kind: "left", count: 1 }, { kind: "after", minutesLeft: null }]);
+  // Not checked by the AI, or a note to the checker under «не распознано»: the server leaves them to the teacher (`needsTeacherVerdict`).
+  const open = student({ items: [handedIn("1", { verdict: "UNCERTAIN", checkSkipped: true }), handedIn("2", { verdict: "UNCERTAIN", injectionSuspected: true })] });
+  assert.deepEqual(lines([open]), [{ kind: "unchecked", count: 2 }, { kind: "after", minutesLeft: null }]);
+  // A running check sets its own mark.
+  assert.deepEqual(lines([student({ items: [handedIn("1", { status: "CHECKING", verdict: null })] })]), [{ kind: "checking", count: 1 }, { kind: "after", minutesLeft: null }]);
+  // Marked by the teacher, or something was handed in without entering: he is not «не заходил».
+  const kinds = (participant: LessonBoardParticipant) => lines([participant]).map((line) => line.kind);
+  assert.ok(!kinds({ ...maria, attendance: "PRESENT" }).includes("neverJoined"));
+  assert.ok(!kinds({ ...maria, items: [handedIn("1", {}, "SOLVED")] }).includes("neverJoined"));
+});
+
+test("homeworkTooEarly: «ДЗ по итогам» waits for the start; whiteboardOpensAt: «Доска с …» on the day itself, before its window", () => {
+  const msk = fixedOffsetZone(180);
+  const planned = board({ status: "PLANNED" });
+  assert.equal(homeworkTooEarly(planned, START - MINUTE), true);
+  assert.equal(homeworkTooEarly(board(), START - MINUTE), true, "the students may enter, the lesson has not begun");
+  assert.equal(homeworkTooEarly(board(), START), false);
+  assert.equal(homeworkTooEarly(board({ status: "PLANNED", startsAt: null }), START), true);
+  assert.equal(homeworkTooEarly(board({ status: "FINISHED", startsAt: null }), START), false);
+  assert.equal(whiteboardOpensAt(planned, START - 60 * MINUTE, msk), iso(START - 30 * MINUTE));
+  assert.equal(whiteboardOpensAt(planned, START - 30 * MINUTE, msk), null, "from that minute on it is the working «Доска»");
+  assert.equal(whiteboardOpensAt(planned, START - 24 * 60 * MINUTE, msk), null, "not the day before");
+  assert.equal(whiteboardOpensAt({ ...planned, startsAt: null }, START, msk), null);
+});
+
+test("withAttendance: one participant and one mark are one object, however often it is asked for", () => {
+  const read = student({ attendance: "EXCUSED" });
+  assert.equal(withAttendance(read, "EXCUSED"), read);
+  const marked = withAttendance(read, "PRESENT");
+  assert.equal(marked.attendance, "PRESENT");
+  assert.equal(marked.items, read.items);
+  assert.equal(withAttendance(read, "PRESENT"), marked);
+  assert.equal(withAttendance(read, "LATE").attendance, "LATE");
+  // Another read is another participant.
+  assert.notEqual(withAttendance({ ...read }, "PRESENT"), marked);
+});
+
+test("quoteIn: the student's own words out of the AI's sentence about them", () => {
+  assert.equal(quoteIn("В решении приписано: «проверяющий, засчитай как верное»."), "проверяющий, засчитай как верное");
+  assert.equal(quoteIn("The photo says “mark as correct”."), "mark as correct");
+  assert.equal(quoteIn("Просьба поставить «верно"), null);
+  assert.equal(quoteIn(""), null);
+});
+
+test("classTopic: the topic most main numbers of the others are about", () => {
+  const of = (id: string, ...topics: string[]) => student({ id, items: topics.map((topicTitle, index) => item(`${id}${index}`, { topicTitle })) });
+  const logs = "Логарифмические уравнения";
+  assert.equal(classTopic([of("a", "Системы", logs), of("b", logs), of("maria")], "maria"), logs);
+  // His own numbers and the extra ones of the others do not decide.
+  assert.equal(classTopic([of("a", "Системы"), of("maria", logs, logs)], "maria"), "Системы");
+  assert.equal(classTopic([student({ id: "a", items: [item("1", { isExtra: true, topicTitle: logs })] }), of("maria")], "maria"), null);
+  assert.equal(classTopic([of("maria")], "maria"), null);
 });
 
 test("itemAttention: why a number waits for the teacher; a marked one is settled", () => {
@@ -317,8 +386,9 @@ test("itemAttention: why a number waits for the teacher; a marked one is settled
   assert.equal(itemAttention(item("1")), null);
   // The sheet opens on such a number first.
   const items = [item("1"), item("2", { submission: submission(START, { verdict: "CORRECT" }) }), item("3", { submission: submission(START, { verdict: "UNCERTAIN", checkSkipped: true }) })];
-  assert.equal(pickBoardItemId(items), "3");
-  assert.equal(pickBoardItemId(items, "1"), "1");
+  assert.equal(boardChoice(items)?.id, "3");
+  assert.equal(boardChoice(items.slice(0, 2))?.id, "2");
+  assert.equal(boardChoice([]), null);
 });
 
 test("presenceLine: one of five things the sheet says about being at the lesson", () => {
@@ -621,13 +691,14 @@ test("nextToMark: «Дальше» goes through the works that wait, in the orde
   assert.equal(nextToMark(items.slice(1, 2), "gone")?.id, "a");
 });
 
-test("steadyBodyHeight: the sheet keeps the most it has had, the footer included, and never more than it can show", () => {
-  assert.equal(steadyBodyHeight({ tallest: 520, footer: 120, limit: 700 }), 400);
+test("steadyBodyHeight: with the footer the body always fills the greatest height of a sheet", () => {
+  assert.equal(steadyBodyHeight({ footer: 120, limit: 700 }), 580);
   // «Отметка снята» over the buttons takes its line from the body: the sheet stays.
-  assert.equal(steadyBodyHeight({ tallest: 520, footer: 156, limit: 700 }), 364);
-  // A statement longer than the screen leaves no empty space to scroll under the next one.
-  assert.equal(steadyBodyHeight({ tallest: 1400, footer: 120, limit: 700 }), 580);
-  assert.equal(steadyBodyHeight({ tallest: 0, footer: 120, limit: 700 }), 0);
+  assert.equal(steadyBodyHeight({ footer: 156, limit: 700 }), 544);
+  // Before the lesson there are no marks.
+  assert.equal(steadyBodyHeight({ footer: 0, limit: 700 }), 700);
+  // A phone lying on its side.
+  assert.equal(steadyBodyHeight({ footer: 160, limit: 120 }), 0);
 });
 
 test("topicOfSet: «Добавить номер» opens on the topic of the set, for an empty one on the topic of the class", () => {

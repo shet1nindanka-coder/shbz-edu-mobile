@@ -12,13 +12,13 @@ import { ProgressHistorySheet } from '@/components/progress-history';
 import { useRetryWait } from '@/components/retry-wait';
 import { useStableGroups } from '@/components/stable-list';
 import { homeworkAssignmentLabel } from '@/domain/homework-label';
-import { keepTimes } from '@/domain/keep-together';
+import { factsOf, keepTimes } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useScreenFocused } from '@/navigation';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { EmptyState, ListCard, ListRow, LoadingState, Notice, Panel, Panels, Text } from '@/ui';
+import { EmptyState, FactLine, ListCard, ListRow, LoadingState, Notice, Panel, Panels } from '@/ui';
 
 import { unbrokenFacts } from '../facts-line';
 import { useLatched } from '../students/use-latched';
@@ -423,9 +423,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
                         // as on a phone, and the student's question.
                         subtitleNode={
                           <View style={styles.rowTexts}>
-                            <Text variant="small" color={summary.attention ? 'redText' : 'textMuted'} numberOfLines={2}>
-                              {keepTimes(unbrokenFacts(summary.caption))}
-                            </Text>
+                            <FactLine facts={factsOf(keepTimes(unbrokenFacts(summary.caption)))} color={summary.attention ? 'redText' : 'textMuted'} factLines={2} />
                             <HomeworkAside aside={summary.aside} assignmentId={`row-${row.assignment.id}`} />
                             <ReviewQuestionLink question={summary.question} />
                           </View>

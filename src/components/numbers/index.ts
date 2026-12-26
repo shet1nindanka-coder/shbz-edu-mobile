@@ -5,4 +5,4 @@ export { AllNumbersSheet, type AllNumbersSheetProps } from './all-numbers-sheet'
 export { NumberStatusMark, type NumberStatusMarkProps } from './number-status-mark';
 export { NumbersOverview, type NumbersOverviewProps } from './numbers-overview';
 export { statusBreakdown, statusGroupTitle, statusLabel } from './status-labels';
-export { TileGrid, type TileGridProps } from './tile-grid';
+export { FOUR_TILES_WIDTH, TileGrid, type TileGridProps } from './tile-grid';

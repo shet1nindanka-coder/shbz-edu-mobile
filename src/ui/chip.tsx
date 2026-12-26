@@ -17,6 +17,8 @@ export type ChipProps = {
   /** `sm` = 28 high, radius 8 (default); `row` = 44 high, radius 12 — sits in a row next to buttons. */
   size?: 'sm' | 'row';
   icon?: IconName;
+  /** After the label: `chevronDown` of a chip that opens a choice. The press is the owner's. */
+  rightIcon?: IconName;
   accessibilityLabel?: string;
   testID?: string;
   style?: StyleProp<ViewStyle>;
@@ -40,7 +42,7 @@ export function chipColors(tone: ChipTone, t: Theme): { bg: string; text: string
 }
 
 /** Borderless chip (`.chip`): 28 high, radius 8, 12 / 600, soft fill + status text; never wraps — a label longer than the row is cut with «…». */
-export function Chip({ label, tone = 'muted', size = 'sm', icon, accessibilityLabel, testID, style }: ChipProps) {
+export function Chip({ label, tone = 'muted', size = 'sm', icon, rightIcon, accessibilityLabel, testID, style }: ChipProps) {
   const theme = useTheme();
   const styles = useStyles();
   const colors = chipColors(tone, theme);
@@ -60,6 +62,7 @@ export function Chip({ label, tone = 'muted', size = 'sm', icon, accessibilityLa
       >
         {label}
       </Text>
+      {rightIcon ? <Icon name={rightIcon} size={16} tint={colors.text} /> : null}
     </View>
   );
 }

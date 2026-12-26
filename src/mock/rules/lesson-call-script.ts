@@ -191,6 +191,12 @@ export function createCallScript(input: {
     const moment = actor.arrivesAt ?? Math.max(joinedAt, startsAt) + T.lateArrival;
     if (moment <= clock.now()) next.present = !next.removed;
     else at(moment, () => enter(next));
+    if (actor.shy) {
+      after(T.shyCameraOn, () => {
+        next.cameraOn = true;
+        onChange();
+      });
+    }
   }
 
   // ── who speaks
@@ -288,10 +294,6 @@ export function createCallScript(input: {
 
   for (const actor of input.actors) add(actor);
   after(T.firstTurn, nextTurn);
-  after(T.shyCameraOn, () => {
-    for (const actor of live.values()) if (actor.shy) actor.cameraOn = true;
-    onChange();
-  });
   if (input.viewerRole === "student") {
     after(T.screenAt, () => {
       const leader = present((actor) => actor.role === "leader")[0];

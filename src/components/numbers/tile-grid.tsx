@@ -2,12 +2,19 @@ import { Children, type ReactNode } from 'react';
 import { View } from 'react-native';
 
 import { makeStyles } from '@/theme';
+import { DenseTiles } from '@/ui';
 
 export type TileGridProps = {
-  /** Three by default: a six-digit number with its mark fits a third of a phone sheet. Two for a narrower panel. */
-  columns?: 2 | 3;
+  /**
+   * Three by default: a six-digit number with its mark fits a third of a phone sheet. Two for a narrower panel; four where the grid
+   * is at least `widthForText(FOUR_TILES_WIDTH, fontScale)` wide, or the numbers are shorter.
+   */
+  columns?: 2 | 3 | 4;
   children: ReactNode;
 };
+
+/** Four six-digit numbers with their marks, whole, need this much: a card of a phone of 390, a bare page of one of 360. */
+export const FOUR_TILES_WIDTH = 318;
 
 /**
  * The number tiles of one set. A full row ends exactly on the edge on which the statement and the buttons under it end, at
@@ -15,13 +22,14 @@ export type TileGridProps = {
  */
 export function TileGrid({ columns = 3, children }: TileGridProps) {
   const styles = useStyles();
-  return (
+  const grid = (
     <View style={styles.grid}>
       {Children.map(children, (tile) => (
-        <View style={[styles.cell, columns === 2 ? styles.half : styles.third]}>{tile}</View>
+        <View style={[styles.cell, columns === 2 ? styles.half : columns === 4 ? styles.quarter : styles.third]}>{tile}</View>
       ))}
     </View>
   );
+  return columns === 4 ? <DenseTiles>{grid}</DenseTiles> : grid;
 }
 
 const useStyles = makeStyles((t) => ({
@@ -31,4 +39,5 @@ const useStyles = makeStyles((t) => ({
   cell: { paddingHorizontal: t.space.xs / 2 },
   third: { width: '33.333%' },
   half: { width: '50%' },
+  quarter: { width: '25%' },
 }));

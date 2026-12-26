@@ -5,17 +5,22 @@ import type { LessonBoardItem } from '@/api/types';
 import { PhotoGrid } from '@/components/files';
 import { MarkFooter } from '@/components/mark-footer';
 import { MathContent, MathInlineText } from '@/components/math';
+import { keepTogether } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
-import { BottomSheet, Card, Chip, Text, accessibilityLabelOf, useStatusAnnouncement } from '@/ui';
+import { BottomSheet, Card, Chip, Divider, Notice, Text, accessibilityLabelOf, useStatusAnnouncement } from '@/ui';
+
+import { quoteIn } from './board-logic';
 
 export type SubmissionReviewSheetProps = {
   visible: boolean;
   /** The number whose latest submission is looked at. */
   item: LessonBoardItem;
-  /** The student it belongs to: the sheet covers the one it was opened from. */
+  /** The student it belongs to: the sheet covers the one it was opened from, and says his name in its title. */
   studentName: string;
+  /** «Не решил» in the student's gender: the mark that gives the number back. */
+  redo: string;
   /** «Итог занятия» of this number (`ItemResultBar`): the teacher marks it here, with the solution before his eyes. */
   results?: ReactNode;
   /** The next number of this student that waits for a mark (`nextToMark`): the sheet goes on to it. */
@@ -34,23 +39,27 @@ export type SubmissionReviewSheetProps = {
 
 /**
  * «Решение и ответ» (the site's `LessonSubmissionReview`, 95-sync-lessons §2.4.6): everything a number is checked by, in one
- * place — the statement, the photos and what the AI made of them (the verdict, the answer it has read, its comment to the
- * student, the note on the error), the reference answer — over the four marks and «Дальше», which stay in sight: a stack of
- * works is gone through without closing the sheet. The teacher checks the automatic result here and marks by hand what the AI did not see. Staff only: none of it reaches a
- * student. A solution accepted without a check has no verdict and no read answer: «не распознано» would not be true.
+ * place and in the order it is needed (test people, 26.12.2026) — the statement with the answer of the bank under it, a note to the
+ * checker found on the photo, the photos large enough to be read, then what the AI made of them: the verdict, the answer it has
+ * read, its comment to the student, the note on the error. Under it the four marks and «Дальше», which stay in sight: a stack of
+ * works is gone through without closing the sheet. The teacher checks the automatic result here and marks by hand what the AI did
+ * not see. Staff only: none of it reaches a student.
  */
-export function SubmissionReviewSheet({ visible, item, studentName, results, next, onNext, error, announceError = true, onOpenPhoto, overlay, onClose, onClosed }: SubmissionReviewSheetProps) {
+export function SubmissionReviewSheet({ visible, item, studentName, redo, results, next, onNext, error, announceError = true, onOpenPhoto, overlay, onClose, onClosed }: SubmissionReviewSheetProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.planner.lessonBoard.review;
-  const numberSign = format(dict.planner.common.numberSign, { n: item.number });
+  const own = m.planner.lessonBoard;
   const submission = item.submission;
+  const note = submission?.injectionNote?.trim();
+  const quote = note ? quoteIn(note) : null;
+  const read = submission?.recognizedAnswer?.trim();
   // It appears without moving focus: spoken on both platforms, as on the card of the number.
   useStatusAnnouncement(error, announceError);
   // Before the lesson nothing is marked, and there is nowhere to go on to: the cross closes the sheet.
   const footer = results ? (
     <MarkFooter
-      redo={dict.students.lessonResult.NOT_SOLVED}
+      redo={redo}
       explained={item.result === 'PARTIAL'}
       next={next}
       onNext={onNext}
@@ -63,22 +72,30 @@ export function SubmissionReviewSheet({ visible, item, studentName, results, nex
   ) : undefined;
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed} closeLabel={m.common.actions.close} title={numberSign} footer={footer} scrollKey={item.id} testID="lesson-review-sheet">
+    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed} closeLabel={m.common.actions.close} title={`${format(dict.planner.common.numberSign, { n: item.number })} · ${studentName}`} footer={footer} scrollKey={item.id} testID="lesson-review-sheet">
       {submission ? (
         <View style={styles.body}>
-          <Text variant="small" color="textMuted">
-            {studentName}
-          </Text>
-
-          {item.conditionLatex ? (
-            <Card testID="lesson-review-condition">
+          <Card style={styles.statement} testID="lesson-review-condition">
+            {item.conditionLatex ? (
               <MathContent value={item.conditionLatex} variant="bare" />
-            </Card>
-          ) : (
-            <Text variant="small" color="textMuted" testID="lesson-review-no-condition">
-              {m.common.math.noStatement}
-            </Text>
-          )}
+            ) : (
+              <Text variant="small" color="textMuted" testID="lesson-review-no-condition">
+                {m.common.math.noStatement}
+              </Text>
+            )}
+            <Divider color="divider" />
+            <Field label={own.answer}>
+              <Answer value={item.answerLatex} empty={t.noReference} testID="lesson-review-reference" />
+            </Field>
+          </Card>
+
+          {submission.injectionSuspected ? (
+            <Notice
+              tone="error"
+              text={quote ? format(own.checkerNoteQuoted, { note: quote }) : [own.checkerNoteTitle, note].filter(Boolean).join(': ')}
+              testID="lesson-review-note"
+            />
+          ) : null}
 
           {submission.photoFileIds.length > 0 ? (
             <PhotoGrid
@@ -87,7 +104,7 @@ export function SubmissionReviewSheet({ visible, item, studentName, results, nex
                 fileId,
                 name: format(t.photoAlt, { number: item.number, n: index + 1 }),
               }))}
-              columns={PHOTO_COLUMNS}
+              size="reading"
               onOpen={onOpenPhoto}
               testID="lesson-review-photos"
             />
@@ -99,14 +116,12 @@ export function SubmissionReviewSheet({ visible, item, studentName, results, nex
 
           <Verdict submission={submission} />
 
-          {submission.checkSkipped ? null : (
+          {read ? (
+            // Nothing read, nothing written: «Не распознано» of the verdict has said it.
             <Field label={t.studentAnswer}>
-              <Answer value={submission.recognizedAnswer} empty={t.notRecognized} written testID="lesson-review-recognized" />
+              <MathInlineText value={read} testID="lesson-review-recognized" />
             </Field>
-          )}
-          <Field label={t.referenceAnswer}>
-            <Answer value={item.answerLatex} empty={t.noReference} testID="lesson-review-reference" />
-          </Field>
+          ) : null}
           {submission.aiComment?.trim() ? (
             <Field label={t.aiComment}>
               <MathInlineText value={submission.aiComment.trim()} testID="lesson-review-comment" />
@@ -130,10 +145,7 @@ export function SubmissionReviewSheet({ visible, item, studentName, results, nex
   );
 }
 
-/** Three photos are the most a submission holds: they share the width of the sheet. */
-const PHOTO_COLUMNS = 3;
-
-/** «Автопроверка»: the verdict with its confidence, or why there is none. */
+/** «Автопроверка: Не распознано, уверенность 41%» in one line, or why there is no verdict. */
 function Verdict({ submission }: { submission: NonNullable<LessonBoardItem['submission']> }) {
   const styles = useStyles();
   const { dict } = useI18n();
@@ -146,19 +158,23 @@ function Verdict({ submission }: { submission: NonNullable<LessonBoardItem['subm
   const word = submission.checkSkipped ? t.skipped : submission.status === 'FAILED' ? t.failed : verdict ? t.verdicts[verdict] : null;
   if (!word) return null;
   return (
-    <View accessible accessibilityLabel={accessibilityLabelOf([t.aiVerdict, word, confidence])} style={styles.field} testID="lesson-review-verdict">
-      <Text variant="label" color="textMuted">
-        {t.aiVerdict}
+    <View accessible accessibilityLabel={accessibilityLabelOf([t.aiVerdict, word, confidence])} style={styles.verdict} testID="lesson-review-verdict">
+      <Text variant="small" color="textMuted">
+        {`${t.aiVerdict}:`}
       </Text>
-      <View style={styles.verdict}>
-        {/* The colour belongs to the verdict that asks for attention; «Верно» is a plain fact. */}
-        {verdict === 'INCORRECT' ? <Chip tone="red" label={word} /> : <Text color={submission.status === 'FAILED' ? 'redText' : 'textStrong'}>{word}</Text>}
-        {confidence ? (
-          <Text variant="small" color="textMuted" tabular>
-            {confidence}
-          </Text>
-        ) : null}
-      </View>
+      {/* The colour belongs to the verdict that asks for attention; «Верно» is a plain fact. */}
+      {verdict === 'INCORRECT' ? (
+        <Chip tone="red" label={word} />
+      ) : (
+        <Text variant="smallStrong" color={submission.status === 'FAILED' ? 'redText' : 'textStrong'} tabular style={styles.word}>
+          {confidence ? `${word},` : word}
+        </Text>
+      )}
+      {confidence ? (
+        <Text variant="small" color="textMuted" tabular>
+          {keepTogether(confidence)}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -175,8 +191,8 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** An answer, or that there is none. `written` — as the AI wrote it (its own text with formulas), else a bank answer. */
-function Answer({ value, empty, written = false, testID }: { value: string | null; empty: string; written?: boolean; testID?: string }) {
+/** The answer of the bank, or that there is none. */
+function Answer({ value, empty, testID }: { value: string | null; empty: string; testID?: string }) {
   const text = value?.trim();
   if (!text) {
     return (
@@ -185,11 +201,13 @@ function Answer({ value, empty, written = false, testID }: { value: string | nul
       </Text>
     );
   }
-  return written ? <MathInlineText value={text} testID={testID} /> : <MathContent value={text} variant="bare" testID={testID} />;
+  return <MathContent value={text} variant="bare" testID={testID} />;
 }
 
 const useStyles = makeStyles((t) => ({
   body: { gap: t.space.lg },
+  statement: { gap: t.space.md },
   field: { gap: t.space.xxs },
-  verdict: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: t.space.sm, rowGap: t.space.xxs },
+  verdict: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: t.space.xxs, rowGap: t.space.xxs },
+  word: { flexShrink: 1 },
 }));

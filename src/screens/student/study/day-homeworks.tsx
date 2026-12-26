@@ -1,5 +1,6 @@
 import { deadlineCaption } from '@/domain/deadline-caption';
 import { formatClockTime } from '@/domain/dates';
+import { keepLead } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { ListRow, Text } from '@/ui';
 
@@ -34,7 +35,7 @@ export function DayHomeworks({ items, now, onOpenHomework, inset }: DayHomeworks
         return (
           <ListRow
             key={item.id}
-            title={item.label}
+            title={keepLead(item.label)}
             titleLines={3}
             // «3/3» says that it is done; the word stays in the accessible name.
             subtitle={tone === 'done' ? undefined : caption}

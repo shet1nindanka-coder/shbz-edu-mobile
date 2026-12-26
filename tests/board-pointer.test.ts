@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 import type { WhiteboardPresenceUpdate } from "../src/api/types";
 import { itemBounds, type Box, type StrokeData, type WhiteboardItem } from "../src/domain/whiteboard";
 import { BoardEngine } from "../src/screens/board/board-engine";
-import { BoardPointer, toolInForce, type BoardPointerUi, type BoardTool } from "../src/screens/board/board-pointer";
+import { BoardPointer, afterHandIn, toolInForce, type BoardPointerUi, type BoardTool } from "../src/screens/board/board-pointer";
 import { BoardPresence } from "../src/screens/board/board-presence";
 import { BoardViewStore } from "../src/screens/board/board-view";
 import { BOARD_STATE, FakeBoardApi, ManualClock } from "./board-support";
@@ -52,14 +52,17 @@ function setup(ui: Partial<BoardPointerUi> = {}, role: "leader" | "student" = "s
   const pointer = new BoardPointer(engine, presence, view, base, clock);
   const selected: string[][] = [];
   const areas: ({ page: number; box: Box } | null)[] = [];
+  const told: string[] = [];
   pointer.setHost({
     setSelectedIds: (ids) => selected.push(ids),
-    stopFollowing: () => undefined,
+    stopFollowing: () => told.push("stopFollowing"),
     viewChanged: () => undefined,
     boundsOf: itemBounds,
     setSubmitArea: (area) => areas.push(area),
+    erasedNothing: () => told.push("erasedNothing"),
+    tappedForeign: (item) => told.push(item.id),
   });
-  return { clock, engine, presence, view, pointer, sent, selected, areas };
+  return { clock, engine, presence, view, pointer, sent, selected, areas, told };
 }
 
 describe("the tool that is lit", () => {
@@ -78,6 +81,8 @@ describe("the tool that is lit", () => {
       assert.equal(engine.items.size, 3);
     }
     for (const chosen of ["select", "hand", "laser", "submit"] as const) assert.equal(toolInForce(chosen, locked), chosen);
+    // An accepted hand-in puts the pen into the hand — not in the place of a tool he has taken while it was on its way.
+    assert.deepEqual((["submit", "eraser", "select"] as const).map(afterHandIn), ["pen", "eraser", "select"]);
   });
 
   it("is the pen again when the lesson has stopped taking solutions", () => {
@@ -139,7 +144,69 @@ describe("the laser", () => {
   });
 });
 
+describe("the hand of a student (Полина, Артём, Мария)", () => {
+  it("whatever he does on the sheet, it no longer follows the teacher; the laser only points at what is shown", () => {
+    for (const tool of ["pen", "highlighter", "eraser", "shape", "select", "submit", "hand"] as const) {
+      const { pointer, told } = setup({ tool });
+      pointer.down(1, 200, 400, "touch");
+      assert.deepEqual(told, ["stopFollowing"], tool);
+    }
+    const laser = setup({ tool: "laser" });
+    laser.pointer.down(1, 200, 400, "touch");
+    assert.deepEqual(laser.told, []);
+    // A teacher goes on seeing what the pupil sees while he marks it, as on the site.
+    const leader = setup({ tool: "pen" }, "leader");
+    leader.pointer.down(1, 200, 400, "touch");
+    assert.deepEqual(leader.told, []);
+  });
+
+  it("the eraser over somebody else's line says so once per touch, and is silent when it has rubbed out his own", () => {
+    const foreign = setup({ tool: "eraser" });
+    foreign.pointer.down(1, 105, 130, "touch");
+    foreign.pointer.move(1, 120, 130, "touch");
+    foreign.pointer.move(1, 130, 130, "touch");
+    assert.deepEqual(foreign.told, ["stopFollowing"], "not in the middle of the touch");
+    foreign.pointer.end(1, false);
+    assert.deepEqual(foreign.told, ["stopFollowing", "erasedNothing"]);
+    assert.ok(foreign.engine.items.has("theirs"));
+
+    const both = setup({ tool: "eraser" });
+    both.pointer.down(1, 105, 130, "touch");
+    both.pointer.move(1, 105, 100, "touch");
+    both.pointer.end(1, false);
+    assert.equal(both.engine.items.has("mine"), false);
+    assert.deepEqual(both.told, ["stopFollowing"]);
+    const paper = setup({ tool: "eraser" });
+    paper.pointer.down(1, 200, 500, "touch");
+    paper.pointer.end(1, false);
+    assert.deepEqual(paper.told, ["stopFollowing"]);
+  });
+
+  it("a tap with «Выбрать» on what is not his names it; a drag from there still draws the rectangle", async () => {
+    const tapped = setup({ tool: "select" });
+    tapped.pointer.down(1, 110, 130, "touch");
+    tapped.pointer.end(1, false);
+    assert.deepEqual(tapped.told, ["stopFollowing", "theirs"]);
+    const dragged = setup({ tool: "select" });
+    dragged.pointer.down(1, 110, 130, "touch");
+    dragged.pointer.move(1, 160, 90, "touch");
+    dragged.pointer.end(1, false);
+    assert.deepEqual(dragged.told, ["stopFollowing"]);
+    assert.deepEqual(dragged.selected.at(-1), ["mine"]);
+  });
+});
+
 describe("the frame of «Сдать»", () => {
+  it("a loop around the solution is a frame too: the box of its whole way (Софья)", () => {
+    const { engine, pointer, areas } = setup({ tool: "submit" });
+    const loop = [[150, 100], [250, 180], [150, 260], [50, 180], [150, 101]] as const;
+    pointer.down(1, loop[0][0], loop[0][1], "touch");
+    for (const [x, y] of loop.slice(1)) pointer.move(1, x, y, "touch");
+    assert.deepEqual(engine.submitFrame?.box, { minX: 50, minY: 100, maxX: 250, maxY: 260 });
+    pointer.end(1, false);
+    assert.deepEqual(areas.at(-1), { page: 0, box: { minX: 50, minY: 100, maxX: 250, maxY: 260 } });
+  });
+
   it("is drawn while dragged, stays after it and asks; a new drag starts over", () => {
     const { engine, pointer, areas } = setup({ tool: "submit" });
     pointer.down(1, 50, 60, "touch");

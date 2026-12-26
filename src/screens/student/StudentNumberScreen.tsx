@@ -6,6 +6,7 @@ import { hasErrorCode, qk, useApi } from '@/api';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { deadlineCaption } from '@/domain/deadline-caption';
 import { homeworkAssignmentLabel } from '@/domain/homework-label';
+import { keepLead } from '@/domain/keep-together';
 import { serverClockOffset } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
@@ -13,11 +14,11 @@ import type { ScreenParams } from '@/navigation';
 import { DetailAppBar, NotFoundScreen } from '@/screens/shell';
 import { useServerNow } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
-import { makeStyles } from '@/theme';
+import { makeStyles, useTheme } from '@/theme';
 import { Screen } from '@/ui';
 
 import { NumberCard, type NumberPlaceRow } from './study/number-card';
-import { numberPlace } from './study/number-model';
+import { numberInHomeworks, numberPlace } from './study/number-model';
 import { NumberSkeleton } from './study/number-skeleton';
 import { RefreshError, staleDataFailure } from './study/refresh-error';
 import { useNumberVerdict } from './study/use-number-verdict';
@@ -36,10 +37,12 @@ const KEYBOARD_SETTLE_MS = 250;
  * question to the teacher. Reached from the number search and from «Мой прогресс»; the recorded and the normalised
  * spelling open the same card (`010203` = `10203`). The page says where the number is set — in which homework, solved or not, on
  * the lesson that is on, or nowhere — and leads there with this number open: a solution is handed in there; under the statement
- * stands what the last check has said. Nothing of it is said until the homeworks are read.
+ * stands what the last check has said, and while that is being read its place is kept. Nothing of it is said until the homeworks
+ * are read.
  */
 export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
   const styles = useStyles();
+  const theme = useTheme();
   const api = useApi();
   const { dict, m, locale, zone } = useI18n();
   const navigation = useAppNavigation();
@@ -62,8 +65,9 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
   useRefetchOnFocus([detail, homeworks, lesson]);
 
   const data = detail.data;
-  const place = data ? numberPlace(data.number, homeworks.data, lesson.data?.active, nowMs) : null;
-  const check = useNumberVerdict(place?.homework?.assignment.id ?? null, data?.number);
+  const known = data?.number ?? numberInHomeworks(homeworks.data?.assignments, number);
+  const place = known && numberPlace(known, homeworks.data, lesson.data?.active, nowMs);
+  const { check, reading } = useNumberVerdict(place?.homework?.assignment ?? null, known);
   const outcomeTexts = useLessonOutcomeTexts();
 
   useEffect(
@@ -84,9 +88,9 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
     const { assignment, done } = place.homework;
     const named = Boolean(assignment.title?.trim());
     const words = done ? (named ? t.wasInNamedHomework : t.wasInHomework) : named ? t.inNamedHomework : t.inHomework;
-    const deadline = done ? null : deadlineCaption(assignment.deadlineAt, false, nowMs, locale, m.common.deadline, zone);
+    const deadline = done ? null : deadlineCaption(assignment.deadlineAt, false, nowMs, locale, m.common.deadline, zone, { withTime: true });
     return {
-      text: format(words, { homework: homeworkAssignmentLabel(assignment, locale) }),
+      text: format(words, { homework: keepLead(homeworkAssignmentLabel(assignment, locale)) }),
       caption: deadline?.text,
       tone: deadline?.attention ? 'attention' : deadline?.urgent ? 'warning' : 'muted',
       onOpen: () => navigation.open({ screen: 'student.homework', assignmentId: assignment.id, number: data.number.number }),
@@ -115,6 +119,8 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
         />
       }
       scrollRef={scroll}
+      // The header of a tablet stands where every page of it does: narrower here, its round buttons jumped.
+      maxWidth={theme.tablet ? 'full' : undefined}
       refreshing={refreshing}
       onRefresh={refresh}
     >
@@ -124,6 +130,7 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
           <NumberCard
             detail={data}
             check={check}
+            checkReading={reading}
             homework={homeworkRow}
             lesson={lessonRow}
             nowhere={place?.nowhere}

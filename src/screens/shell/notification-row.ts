@@ -1,8 +1,8 @@
 // Pure rules of the rows of the bell (97-sync-student-shell §2.12). No React: unit-tested in tests/shell-logic.test.ts.
-import type { NotificationItem } from '@/api/types';
+import type { NotificationItem, ScheduleLessonDto } from '@/api/types';
 import { checkedHomeworkIds, recordOfRow, type CheckRecord } from '@/domain/check-record';
 import { checkSummary, type CheckSummaryTexts } from '@/domain/check-summary';
-import { keepDashes, keepTimes } from '@/domain/keep-together';
+import { breakQuotes, factsOf, keepDashes, keepDots, keepTimes } from '@/domain/keep-together';
 import { DAY_MS } from '@/domain/moscow-time';
 import { NOTIFICATION_TYPES, renderNotificationText } from '@/domain/notification-text';
 import { zonedDayKey, type DisplayZone } from '@/domain/time-zone';
@@ -26,6 +26,20 @@ export function heldText(text: string): string {
     .replace(/([—–]) (?=\d)/g, '$1\u00a0')
     .replace(/(ДЗ|№|Homework|No\.) (?=\d)/g, '$1\u00a0')
     .replace(/(\d) (?=[A-Za-zА-Яа-яЁё])/g, '$1\u00a0');
+}
+
+/**
+ * The title of a row, a sentence: the dot of a name in it («Доска занятия «Открытое занятие · Производная» сохранена») ends no line, and
+ * on a phone (`narrow`) the name breaks there, as in every list.
+ */
+export function heldTitle(title: string, narrow: boolean): string {
+  const held = heldText(title);
+  return keepDots(narrow ? breakQuotes(held) : held);
+}
+
+/** The facts of the line under it, «Верно: 113» and «На фото не нашли: 121», for `FactLine`; «ДЗ 2 · Логарифмы» of a teacher's row is one. */
+export function bodyFacts(body: string): string[] {
+  return factsOf(heldText(body).replace(/^((?:ДЗ|Homework)(?:\u00a0\d+)?)[ \u00a0]· /, '$1\u00a0·\u00a0'));
 }
 
 // ───────────────────────────── the rows of a student ─────────────────────────────
@@ -149,16 +163,30 @@ export function studentRowText(item: StudentRow, { rows, homeworks, texts: t, lo
   return { title: homework.label, body: parts.length > 0 ? format(t.checked, { summary: parts.join(', ') }) : t.checkedNothing };
 }
 
+/** When the lesson of a row begins; null — the row names none. */
+function lessonStartOf(item: Pick<NotificationItem, 'params'>): number | null {
+  const at = Date.parse(String(item.params?.startsAt ?? ''));
+  return Number.isNaN(at) ? null : at;
+}
+
 /**
  * Where a student's row leads: the result of a check — to the homework with that result on top; a lesson set by the teacher —
- * to its day in the schedule, not to today.
+ * to its day in the schedule, not to today, and to the window of that very lesson. The server does not name the lesson, so it is
+ * the student's own one that begins at that moment in the schedule the app has read (`lessons`); of two at one hour, or without a
+ * schedule, the day alone.
  */
-export function studentRowTarget(item: Pick<NotificationItem, 'type' | 'params' | 'target'>, zone: DisplayZone): AppLink | null {
+export function studentRowTarget(
+  item: Pick<NotificationItem, 'type' | 'params' | 'target'>,
+  zone: DisplayZone,
+  lessons: readonly Pick<ScheduleLessonDto, 'id' | 'startsAt' | 'enrolled'>[] = [],
+): AppLink | null {
   const { target } = item;
   if (item.type === NOTIFICATION_TYPES.homeworkChecked && target?.screen === 'student.homework') return { ...target, checked: true };
   if (item.type === NOTIFICATION_TYPES.lessonScheduled && target?.screen === 'student.deadlines') {
-    const at = Date.parse(String(item.params?.startsAt ?? ''));
-    return Number.isNaN(at) ? target : { ...target, day: zonedDayKey(at, zone) };
+    const at = lessonStartOf(item);
+    if (at === null) return target;
+    const [lesson, ...more] = lessons.filter((entry) => entry.enrolled && Date.parse(entry.startsAt) === at);
+    return { ...target, day: zonedDayKey(at, zone), ...(lesson && more.length === 0 ? { lesson: lesson.id } : {}) };
   }
   return target;
 }
@@ -205,4 +233,16 @@ export function homeworkChange(items: readonly StudentRow[], assignmentId: strin
 /** The unread rows about one homework, of a student or of his teacher: read by themselves while it is open. */
 export function unreadOfHomework<T extends Pick<NotificationItem, 'target' | 'readAt'>>(items: readonly T[], assignmentId: string): T[] {
   return items.filter((item) => item.readAt === null && homeworkIdOf(item) === assignmentId);
+}
+
+/**
+ * The unread rows that call a student to the lesson he is at: «Тебя пустили на занятие …», «Назначено занятие …» of the one that
+ * begins at `startsAt`. They are read by themselves while that lesson is open.
+ */
+export function unreadOfLesson<T extends Pick<NotificationItem, 'type' | 'params' | 'readAt'>>(items: readonly T[], startsAt: string): T[] {
+  const start = Date.parse(startsAt);
+  return items.filter((item) => {
+    const calls = item.type === NOTIFICATION_TYPES.lessonScheduled || (item.type === NOTIFICATION_TYPES.lessonJoinDecided && item.params?.decision === 'approve');
+    return item.readAt === null && calls && lessonStartOf(item) === start;
+  });
 }

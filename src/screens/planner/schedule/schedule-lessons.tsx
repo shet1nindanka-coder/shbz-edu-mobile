@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { View } from 'react-native';
 
 import type { ScheduleLessonDto } from '@/api/types';
+import { DisclosureRow } from '@/components/disclosure-row';
 import { ScheduleDayHead } from '@/components/schedule-day-head';
 import { SCHEDULE_NAME_LINE, ScheduleRowTime, SeatsFigure, useTightScheduleRow } from '@/components/schedule-row-time';
 import { formatDayKey, formatInZone } from '@/domain/dates';
@@ -9,10 +11,11 @@ import { lessonRowDay } from '@/domain/lesson-when';
 import { capitalized } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, ListCard, ListCardTitle, ListRow, Spinner, Text, useRowInset } from '@/ui';
+import { Button, FactLine, ListCard, ListCardTitle, ListRow, Spinner, Text, useRowInset } from '@/ui';
 
 import { PartFailure } from '../shared/part-failure';
 import {
+  foldsPast,
   hasMixedLessons,
   relativeDay,
   staffBadge,
@@ -62,7 +65,7 @@ export function StaffLessonRow({ lesson, role, day, markOwn = false, onPress, di
   const over = lesson.status === 'FINISHED';
   const tight = useTightScheduleRow();
   const seats = staffRowSeats(lesson, tight, t);
-  const facts = [meta.caption, seats.caption].filter(Boolean).join('\u00a0· ');
+  const facts = [meta.caption, seats.caption].flatMap((fact) => (fact ? [keepNames(fact, [...lesson.studentNames, ...lesson.otherTeacherNames])] : []));
   const offers = staffRowAction(lesson, role) !== null;
   const label = [day, time, duration, lesson.title, meta.full, badge ? badgeText(badge) : null].filter(Boolean).join(', ');
   const row = (
@@ -71,7 +74,7 @@ export function StaffLessonRow({ lesson, role, day, markOwn = false, onPress, di
       // «Открытое занятие» / «Логарифмические уравнения» next to the time: the topic is the last word.
       titleLines={tight ? 5 : 3}
       subtitleNode={
-        state || facts ? (
+        state || facts.length > 0 ? (
           <View>
             {/* On a line of its own: joined to the facts by a dot it left the dot hanging where the line broke. */}
             {state ? (
@@ -79,11 +82,8 @@ export function StaffLessonRow({ lesson, role, day, markOwn = false, onPress, di
                 {keepTogether(badgeText(state))}
               </Text>
             ) : null}
-            {facts ? (
-              <Text variant="small" color="textMuted" numberOfLines={tight ? 5 : 3}>
-                {keepNames(facts, [...lesson.studentNames, ...lesson.otherTeacherNames])}
-              </Text>
-            ) : null}
+            {/* «Ведущий пока не назначен» / «Записано: 2»: the line breaks between the facts and leaves no dot behind. */}
+            {facts.length > 0 ? <FactLine facts={facts} factLines={tight ? 4 : 2} /> : null}
           </View>
         ) : undefined
       }
@@ -204,13 +204,24 @@ export type StaffDayPanelProps = {
   onOpenLesson: (lesson: ScheduleLessonDto) => void;
 };
 
-/** The picked day under the month: «Сегодня» or the weekday over the date, then its lessons as rows. */
+/**
+ * The picked day under the month: «Сегодня» or the weekday over the date, then its lessons as rows. Of today, while something is on
+ * or still ahead, the lessons that are over stand behind the platform's one fold, the first in the list: by the evening five of them
+ * pushed the running one under the edge of an iPad. One alone stays in its place, and a day that is over is shown whole.
+ */
 export function StaffDayPanel({ dayKey, lessons, role, loading = false, failure = null, onRetry, counted = false, nearestKey, now, onJump, onOpenLesson }: StaffDayPanelProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, locale, zone } = useI18n();
   const t = dict.schedule.calendar;
   const mixed = hasMixedLessons(lessons, role);
+  // The fold belongs to the day: another day, and today picked again, begin folded.
+  const [unfolded, setUnfolded] = useState<string | null>(null);
+  const folds = foldsPast(lessons, dayKey, now, zone);
+  const open = unfolded === dayKey;
+  if (unfolded !== null && !open) setUnfolded(null);
+  const past = folds ? lessons.filter((lesson) => lesson.status === 'FINISHED') : [];
+  const shown = folds ? [...(open ? past : []), ...lessons.filter((lesson) => lesson.status !== 'FINISHED')] : lessons;
 
   return (
     <View accessibilityLiveRegion="polite" testID="staff-schedule-day-panel">
@@ -244,9 +255,21 @@ export function StaffDayPanel({ dayKey, lessons, role, loading = false, failure 
           ) : null}
         </View>
       ) : (
-        lessons.map((lesson, index) => (
-          <StaffLessonRow key={lesson.id} lesson={lesson} role={role} markOwn={mixed} onPress={onOpenLesson} divider={index < lessons.length - 1} />
-        ))
+        <>
+          {folds ? (
+            <View style={styles.fold}>
+              <DisclosureRow
+                label={format(dict.students.lessons.pastLessons, { n: past.length })}
+                expanded={open}
+                onToggle={() => setUnfolded(open ? null : dayKey)}
+                testID="staff-schedule-day-past"
+              />
+            </View>
+          ) : null}
+          {shown.map((lesson, index) => (
+            <StaffLessonRow key={lesson.id} lesson={lesson} role={role} markOwn={mixed} onPress={onOpenLesson} divider={index < shown.length - 1} />
+          ))}
+        </>
       )}
     </View>
   );
@@ -255,6 +278,7 @@ export function StaffDayPanel({ dayKey, lessons, role, loading = false, failure 
 const useStyles = makeStyles((t) => ({
   section: { gap: t.space.sm },
   empty: { paddingHorizontal: t.space.card, gap: t.space.md },
+  fold: { paddingHorizontal: t.space.card },
   jump: { alignSelf: 'flex-start' },
   loading: { minHeight: t.sizes.row, alignItems: 'center', justifyContent: 'center' },
   failure: { marginHorizontal: t.space.card },

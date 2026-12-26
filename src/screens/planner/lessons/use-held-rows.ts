@@ -5,7 +5,7 @@ import { heldRowOrder, ROW_HOLD_MS } from './board-logic';
 export type HeldRows = {
   /** Ids of the rows in the order to draw. */
   order: readonly string[];
-  /** Call it on a press on a row: the order stands still for the next `ROW_HOLD_MS`. */
+  /** Call it on a press on a row, and on a mark that changes who comes first: the order stands still for the next `ROW_HOLD_MS`. */
   hold: () => void;
 };
 

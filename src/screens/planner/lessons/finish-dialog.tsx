@@ -1,9 +1,14 @@
 import type { LessonBoardModel } from '@/api/types';
+import { useResultNames } from '@/components/lessons';
+import { attendanceLabelFor } from '@/domain/attendance';
 import { lessonCallPhase } from '@/domain/lesson-call';
-import { countLessonMarks, formatMinutesSpan, lessonLiveClock } from '@/domain/lesson-live-panel';
+import { formatMinutesSpan, lessonLiveClock } from '@/domain/lesson-live-panel';
+import { guessNameGender } from '@/domain/person-name';
+import { shortStudentNames } from '@/domain/teacher-attention';
 import { format, plural, useI18n } from '@/i18n';
 import { Dialog, Text } from '@/ui';
 
+import { useLatched } from '../shared/use-latched';
 import { finishDialogLines, isEntryWindow, type FinishLine } from './board-logic';
 
 export type FinishDialogProps = {
@@ -11,42 +16,70 @@ export type FinishDialogProps = {
   lesson: LessonBoardModel;
   /** The board's server-corrected clock. */
   now: number;
+  /** The lesson is being finished, or the finished board is being read: the dialog stays with its spinner. */
   pending: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 };
 
+/** So many students are named in one line; the rest is «и ещё 2». */
+const NAMES_SHOWN = 3;
+
 /**
- * «Завершить занятие сейчас?» (95-sync-lessons §2.4.7, §7 item 3): what finishing does and what will become of the
- * numbers nobody has marked — once, in the dialog, because it cannot be undone. A solution accepted without an AI check
- * is not closed: it keeps waiting for the teacher.
+ * «Завершить занятие сейчас?» (95-sync-lessons §2.4.7; test people, 26.12.2026): is everything that was handed in marked, what is
+ * written to whom, how much of the lesson is left — once, in the dialog, because the marks it writes cannot be taken back in one
+ * press. A solution a teacher has to look at himself is not closed: it keeps waiting for him.
  */
 export function FinishDialog({ visible, lesson, now, pending, onConfirm, onCancel }: FinishDialogProps) {
   const { dict, m, locale } = useI18n();
   const t = dict.planner.lessonBoard;
   const live = t.live;
+  const own = m.planner.lessonBoard.finish;
   const results = dict.students.lessonResult;
+  const resultNamesOf = useResultNames();
 
   const clock = lesson.startsAt && !isEntryWindow(lesson, now) ? lessonLiveClock(new Date(lesson.startsAt), lesson.durationMinutes, new Date(now)) : null;
-  const lines = finishDialogLines(countLessonMarks(lesson.participants), {
+  const next = finishDialogLines(lesson.participants, {
     clockLeft: clock && !clock.ended ? clock.left : null,
     hasCall: lesson.call !== null && lessonCallPhase(lesson, 'leader', now) === 'open',
   });
+  // What was asked about stays under the spinner: the finished board comes while the dialog is still there, and nothing waits in it.
+  const lines = useLatched(visible && !pending ? next : null, sameLines) ?? next;
+
+  /** «Полина, Артём, Кирилл и ещё 2»: first names, a full one only for namesakes. */
+  const namesOf = (names: readonly string[]): string => {
+    const short = shortStudentNames(names);
+    const more = short.length - NAMES_SHOWN;
+    return more > 0 ? `${short.slice(0, NAMES_SHOWN).join(', ')} ${format(own.andMore, { n: more })}` : short.join(', ');
+  };
 
   const textOf = (line: FinishLine): string => {
     switch (line.kind) {
-      case 'effect':
-        return line.minutesLeft === null ? live.confirmEffect : `${format(live.confirmLeft, { left: formatMinutesSpan(line.minutesLeft, live) })} ${live.confirmEffect}`;
-      case 'call':
-        return dict.call.finishWarning;
+      case 'awaiting':
+        // Of one student in his gender, as his marks on the page behind the dialog.
+        return format(plural(locale, line.count, own.awaitingForms), {
+          names: namesOf(line.names),
+          result: (line.names.length === 1 ? resultNamesOf(line.names[0]!) : results).NOT_SOLVED,
+        });
       case 'allMarked':
-        return live.confirmAllMarked;
-      case 'unmarked':
-        return format(live.confirmUnmarked, { count: plural(locale, line.count, live.numberForms), skipped: results.SKIPPED, notSolved: results.NOT_SOLVED });
+        return own.allMarked;
+      case 'left':
+        return format(plural(locale, line.count, own.leftForms), { result: results.SKIPPED });
+      case 'neverJoined': {
+        const [first = ''] = line.names;
+        const gender = line.names.length === 1 ? guessNameGender(first) : null;
+        const words = gender === 'female' ? own.neverJoinedHer : gender === 'male' ? own.neverJoinedHim : own.neverJoined;
+        const absent = dict.planner.attendance.labels.ABSENT;
+        return format(words, { names: namesOf(line.names), result: line.names.length === 1 ? attendanceLabelFor(absent, first) : absent.label });
+      }
       case 'checking':
         return format(live.confirmChecking, { count: plural(locale, line.count, live.numberForms) });
       case 'unchecked':
         return format(live.confirmUnchecked, { count: plural(locale, line.count, live.numberForms) });
+      case 'call':
+        return dict.call.finishWarning;
+      case 'after':
+        return [line.minutesLeft === null ? null : format(own.timeLeft, { left: formatMinutesSpan(line.minutesLeft, live) }), own.correctLater].filter(Boolean).join(' ');
     }
   };
 
@@ -72,4 +105,9 @@ export function FinishDialog({ visible, lesson, now, pending, onConfirm, onCance
       ))}
     </Dialog>
   );
+}
+
+/** The lines are made anew in every render. */
+function sameLines(left: FinishLine[], right: FinishLine[]): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
 }

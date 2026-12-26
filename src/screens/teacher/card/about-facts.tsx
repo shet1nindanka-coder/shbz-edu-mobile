@@ -4,10 +4,10 @@ import { View } from 'react-native';
 import type { StudentOverviewDto } from '@/api/types';
 import { shortDay } from '@/domain/dates';
 import { joinCounts } from '@/domain/join-counts';
-import { nameLines } from '@/domain/keep-together';
+import { factsOf, nameLines } from '@/domain/keep-together';
 import { format, plural, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Card, Chip, StatusBar, Text } from '@/ui';
+import { Card, Chip, FactLine, StatusBar, Text } from '@/ui';
 
 import { joinFacts, unbrokenFacts } from '../facts-line';
 import { daysAgoText, lessonExtraTopics, markedCounts, overviewHomeworkChip, overviewLessonResult, overviewMistakes, weekBarHeights } from './about-logic';
@@ -81,8 +81,8 @@ export function AboutFacts({ overview, homeworkNames, now, columns, tail }: Abou
               <View key={index} style={styles.lesson}>
                 {/* The day stands under it: an auto-title is «Математика» here, not «Математика, пятница 18:30» (98 R7). */}
                 <Text variant="bodyStrong">{nameLines(lesson.nameNearTime?.trim() || t.current.untitledLesson)}</Text>
-                <Muted>{joinFacts([date(lesson.date), lessonExtraTopics(lesson).join(', ')].filter(Boolean))}</Muted>
-                <Muted>{unbrokenFacts(overviewLessonResult(lesson, t))}</Muted>
+                <Facts line={joinFacts([date(lesson.date), lessonExtraTopics(lesson).join(', ')].filter(Boolean))} />
+                <Facts line={unbrokenFacts(overviewLessonResult(lesson, t))} />
               </View>
             ))}
           </View>
@@ -103,8 +103,8 @@ export function AboutFacts({ overview, homeworkNames, now, columns, tail }: Abou
                     </Text>
                     <Chip label={chip.label} tone={chip.tone} size="sm" />
                   </View>
-                  <Muted>
-                    {unbrokenFacts(
+                  <Facts
+                    line={unbrokenFacts(
                       [
                         markedCounts(homework, t, m.teacher.card.countsOf),
                         homework.deadlineAt ? format(t.current.homeworkDeadline, { date: date(homework.deadlineAt) }) : null,
@@ -112,7 +112,7 @@ export function AboutFacts({ overview, homeworkNames, now, columns, tail }: Abou
                         .filter(Boolean)
                         .join(' · '),
                     )}
-                  </Muted>
+                  />
                 </View>
               );
             })}
@@ -361,6 +361,11 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
       {children}
     </View>
   );
+}
+
+/** Facts joined by dots, a line of `unbrokenFacts` / `joinFacts`: it wraps between them. */
+function Facts({ line }: { line: string }) {
+  return <FactLine facts={factsOf(line)} accessibilityLabel={line} />;
 }
 
 function Muted({ children }: { children: ReactNode }) {

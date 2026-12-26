@@ -17,8 +17,8 @@ const DENSE_FROM = 25;
 /**
  * The set of one student as a scale (95-sync-lessons §2.4.2 item 5): one equal segment per number, 8 high, the extra
  * part after a wider gap. A result is its status colour, «не успел» is grey; a number that waits for the teacher is an
- * outline, one that is being checked a quieter outline, an untouched one the empty track. Decorative — the row says the
- * same in words (`describeSegments`).
+ * outline — the only thing an outline means here; one that is being checked is a shade darker than the empty track of an untouched
+ * one. Decorative — the row says the same in words (`describeSegments`).
  */
 export function SegmentScale({ main, extra, selected = false, testID }: SegmentScaleProps) {
   const styles = useStyles();
@@ -37,11 +37,14 @@ export function SegmentScale({ main, extra, selected = false, testID }: SegmentS
             ? status.RED.solid
             : state === 'SKIPPED'
               ? colors.textMuted
-              : selected
-                ? colors.line2
-                : colors.progressTrack;
-    const outline = state === 'awaiting' ? colors.textStrong : state === 'checking' ? colors.textMuted : null;
-    return <View key={key} style={[styles.segment, dense ? styles.dense : null, { backgroundColor: fill }, outline ? [styles.outlined, { borderColor: outline }] : null]} />;
+              : state === 'checking'
+                ? selected
+                  ? colors.textMuted
+                  : colors.line2
+                : selected
+                  ? colors.line2
+                  : colors.progressTrack;
+    return <View key={key} style={[styles.segment, dense ? styles.dense : null, { backgroundColor: fill }, state === 'awaiting' ? styles.outlined : null, state === 'checking' && selected ? styles.quiet : null]} />;
   };
 
   return (
@@ -58,6 +61,8 @@ const useStyles = makeStyles((t) => ({
   segment: { flexGrow: 1, flexBasis: 0, minWidth: 0, borderRadius: t.radii.full },
   // A narrow segment with round ends would be a row of dots.
   dense: { borderRadius: 0 },
-  outlined: { borderWidth: t.borders.interactive },
+  outlined: { borderWidth: t.borders.interactive, borderColor: t.colors.textStrong },
+  // On the picked row the empty track is `line2` itself: a shade darker still, and far from the full grey of «не успел».
+  quiet: { opacity: 0.4 },
   between: { width: t.space.xxs },
 }));

@@ -1,7 +1,7 @@
 // Pure rules of the lesson whiteboard screen (93-sync-whiteboard §3.8, 95-sync-whiteboard), ported from the site's client
 // (`components/lesson-whiteboard.tsx`, `components/use-whiteboard-presence.ts`). No React, no RN: the
 // engine, the presence model and the screen use these, and `tests/board-logic.test.ts` checks them.
-import type { BoardView, RealtimeConnectionState, WhiteboardMember } from '@/api/types';
+import type { BoardView, RealtimeConnectionState, WhiteboardConditionGroup, WhiteboardConditionItem, WhiteboardMember } from '@/api/types';
 import { REQUEST_TIMEOUTS } from '@/api/types/limits';
 import type { UserRole } from '@/api/types/primitives';
 import {
@@ -295,6 +295,11 @@ export function followAfterMembers(following: FollowTarget, members: readonly Wh
   return following;
 }
 
+/** «К учителю» stands on the sheet: the student has moved the board himself, and there is somebody to go back to. */
+export function hasWayBack(input: { role: WhiteboardRole; following: FollowTarget; members: readonly Pick<WhiteboardMember, 'role'>[] }): boolean {
+  return input.role === 'student' && input.following === null && input.members.some((member) => member.role === 'leader');
+}
+
 export type LastView = { view: PresenceView; page: number; leader: boolean; at: number };
 
 /** The most recent view of whoever is followed, to show it at once when following is switched on. */
@@ -368,6 +373,29 @@ export function sameBox(a: Box | null, b: Box | null): boolean {
 /** The text of a condition card: «№ 5» and the statement (the site's `putText`). */
 export function conditionCardText(numberSign: string, latex: string | null): string {
   return `${numberSign}\n\n${latex ?? ''}`.trim();
+}
+
+/**
+ * The numbers of «Условие на доску», each once: the set of the first student in its order, then what the others add. A number whose
+ * statement or file only another set has is taken from there.
+ */
+export function lessonConditions(groups: readonly WhiteboardConditionGroup[]): WhiteboardConditionItem[] {
+  const byNumber = new Map<string, WhiteboardConditionItem>();
+  for (const item of groups.flatMap((group) => group.items)) {
+    const known = byNumber.get(item.number);
+    byNumber.set(item.number, known ? { ...known, conditionLatex: known.conditionLatex ?? item.conditionLatex, homeworkFile: known.homeworkFile ?? item.homeworkFile } : item);
+  }
+  return [...byNumber.values()];
+}
+
+/** One number for every homework file that may be used here: the file is of its topic, and the others of the topic have the same. */
+export function topicFiles(items: readonly WhiteboardConditionItem[]): WhiteboardConditionItem[] {
+  const seen = new Set<string>();
+  return items.filter(({ homeworkFile: file }) => {
+    if (!file || conditionFileKind(file.mimeType) === null || seen.has(file.id)) return false;
+    seen.add(file.id);
+    return true;
+  });
 }
 
 /** What a homework file of a condition offers: a picture to the board, a PDF to the viewer. */

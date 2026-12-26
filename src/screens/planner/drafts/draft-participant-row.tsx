@@ -8,7 +8,7 @@ import type { CaptionText } from './use-draft-caption';
 
 export type DraftParticipantRowProps = {
   participant: HomeworkPlanParticipant;
-  /** The state of the student's set: the row draws it when the plan failed or the set is empty. */
+  /** The state of the student's set (`useDraftCaptionText`). */
   caption: CaptionText;
   /** The AI plan of this student is being built. */
   planPending: boolean;
@@ -20,15 +20,15 @@ export type DraftParticipantRowProps = {
 
 /**
  * One student of a homework draft: avatar, name and ONE element on the right — a spinner while the AI selects, «Выдано»
- * once he has the homework, else the number of problems in his set. A caption appears only when the pick failed («ИИ не
- * подобрал номера», red), the set is empty («номеров пока нет») or two students have the same name (the login). The whole row opens the
- * student's set.
+ * once he has the homework, else the number of problems in his set. A caption appears only when the AI has picked nothing («ИИ не
+ * подобрал номера», red) or changed nothing («ИИ не изменил набор», grey), the set is empty («номеров пока нет») or two students have
+ * the same name (the login). The whole row opens the student's set.
  */
 export function DraftParticipantRow({ participant, caption, planPending, selected = false, divider, onPress }: DraftParticipantRowProps) {
   const theme = useTheme();
   const { dict } = useI18n();
   const count = participant.items.length;
-  const meta = isIssued(participant) ? dict.planner.homeworkPlans.board.issued : count > 0 && !caption.attention ? String(count) : undefined;
+  const meta = isIssued(participant) ? dict.planner.homeworkPlans.board.issued : count > 0 ? String(count) : undefined;
   return (
     <ListRow
       left={<Avatar name={participant.studentName} tone="neutral" />}

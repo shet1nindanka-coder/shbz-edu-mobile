@@ -13,7 +13,7 @@ import { useNavTarget } from '@/navigation';
 import { historyReferenceTarget } from '@/navigation/targets';
 import { useCurrentUser } from '@/providers';
 import { makeStyles } from '@/theme';
-import { BottomSheet, Button, Notice, Spinner, Text, TextButton, markNoEnter } from '@/ui';
+import { BottomSheet, Button, FactLine, Notice, Spinner, Text, TextButton, markNoEnter } from '@/ui';
 
 export type ProgressHistorySheetProps = {
   studentId: string;
@@ -82,9 +82,11 @@ export function ProgressHistorySheet(props: ProgressHistorySheetProps) {
         {first ? (
           <>
             <View style={styles.summary}>
-              <Text variant="bodyBold">
-                {[first.studentName, format(dict.topics.widgets.numberLabel, { number: first.number }), first.topicTitle].join(' · ')}
-              </Text>
+              <FactLine
+                variant="bodyBold"
+                color="textStrong"
+                facts={[first.studentName, format(dict.topics.widgets.numberLabel, { number: first.number }), first.topicTitle]}
+              />
               <Text variant="small" color="textMuted">
                 {format(t.current, { status: statusLabel(first.currentStatus) })}
               </Text>
@@ -191,9 +193,7 @@ function HistoryEntryRow({ entry, studentId, currentLessonId, currentAssignmentI
 
   return (
     <View style={[styles.entry, last ? null : styles.entryDivider]} testID={`progress-history-entry-${entry.id}`}>
-      <Text variant="caption" color="textMuted" tabular>
-        {`${formatInZone(entry.createdAt, 'dateTimeSeconds', locale, zone)} · ${actor}`}
-      </Text>
+      <FactLine variant="caption" tabular facts={[formatInZone(entry.createdAt, 'dateTimeSeconds', locale, zone), actor]} />
       <Text variant="smallStrong">{`${sources[entry.source] ?? entry.source}: ${statusLabel(entry.previousStatus)} → ${statusLabel(entry.status)}`}</Text>
       <Text variant="caption" color="textMuted">
         {decisions[entry.decision] ?? entry.decision}

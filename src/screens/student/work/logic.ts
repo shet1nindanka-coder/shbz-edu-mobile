@@ -173,6 +173,7 @@ export type LessonParts = {
   main: LessonItemDto[];
   extra: LessonItemDto[];
   closedMain: number;
+  closedExtra: number;
   /** Main items not passed yet — the count of the "N more" hint on the locked extra part. */
   remainingMain: number;
   /**
@@ -187,8 +188,9 @@ export function lessonParts(items: readonly LessonItemDto[]): LessonParts {
   const main = sorted.filter((item) => !item.isExtra);
   const extra = sorted.filter((item) => item.isExtra);
   const closedMain = main.filter((item) => item.closed).length;
+  const closedExtra = extra.filter((item) => item.closed).length;
   const remainingMain = main.filter((item) => !item.passed).length;
-  return { main, extra, closedMain, remainingMain, extraUnlocked: remainingMain === 0 };
+  return { main, extra, closedMain, closedExtra, remainingMain, extraUnlocked: remainingMain === 0 };
 }
 
 export type LessonOutcomeTexts = {
@@ -289,6 +291,38 @@ export function lessonTileStatus(item: Pick<LessonItemDto, 'result' | 'submissio
 /** Items shown in the strip: the main part, and the extra part once it is unlocked. */
 export function visibleLessonItems(parts: LessonParts): LessonItemDto[] {
   return parts.extraUnlocked ? [...parts.main, ...parts.extra] : parts.main;
+}
+
+/** From this width a phone has four tiles in a row, on a narrower one three. */
+const FOUR_TILES_WINDOW = 390;
+
+/**
+ * How the numbers of a lesson stand on a phone. All of them at once where they fit into two rows, the lock of the extra part included: the
+ * last one and the lock lay past the edge of the strip, and nobody looked for them. More — the strip: many numbers never grow the
+ * page. The number of columns depends on the window alone, so a mark moves nothing. Null — the strip.
+ */
+export function lessonGridColumns(tiles: number, windowWidth: number): 3 | 4 | null {
+  const columns = windowWidth >= FOUR_TILES_WINDOW ? 4 : 3;
+  return tiles <= 2 * columns ? columns : null;
+}
+
+/** So much of the next tile is seen at the edge of the strip: a sign that it goes on. */
+const PEEK = 12;
+
+/**
+ * Where the strip of tiles comes to rest: `x`, or a little further when the edge of the screen falls between two tiles — the last one
+ * then stood flush with it, as if there was nothing more. `tiles` — their widths, all of them.
+ */
+export function stripRest(x: number, strip: { width: number; edge: number; gap: number; tiles: readonly number[] }): number {
+  const { width, edge, gap, tiles } = strip;
+  let left = edge;
+  for (const tile of tiles) {
+    const seen = x + width - left;
+    // The first tile the edge of the screen hides something of.
+    if (left + tile > x + width) return seen < PEEK ? x + PEEK - seen : x;
+    left += tile + gap;
+  }
+  return x;
 }
 
 export type LessonPlanGroup = {

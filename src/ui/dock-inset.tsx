@@ -27,7 +27,7 @@ const floatingListeners = new Set<() => void>();
 
 /**
  * How much more room the bottom of every screen needs for a window that floats above the dock: its height
- * with the gap, in points; 0 when it is closed or collapsed (`CallHost`).
+ * with the gap, in points, folded or open; 0 when it is closed (`CallHost`).
  */
 export function setFloatingInset(height: number): void {
   const next = Number.isFinite(height) ? Math.max(0, Math.round(height)) : 0;
@@ -48,4 +48,39 @@ const getFloatingInset = (): number => floatingInset;
 /** Bottom room taken by the floating window, on top of the dock's; 0 without one. `Screen` adds it itself. */
 export function useFloatingInset(): number {
   return useSyncExternalStore(subscribeFloatingInset, getFloatingInset, getFloatingInset);
+}
+
+// The button pinned to the bottom of a screen («Сдать фото») is known to that screen alone, and the window of a call covered it.
+// Screens under the one in front stay mounted, and one leaves in another commit than the next comes: each speaks for itself, so
+// the one that leaves cannot take away what the next has just said.
+const pinnedFooters = new Map<object, number>();
+let pinnedFooterInset = 0;
+const pinnedListeners = new Set<() => void>();
+
+/**
+ * How many points the pinned footer of `owner` takes above the dock, its padding for the dock not counted; 0 — it has none, or its
+ * screen is no longer in front. `Screen` says it by itself.
+ */
+export function setPinnedFooterInset(owner: object, height: number): void {
+  const own = Number.isFinite(height) ? Math.max(0, Math.round(height)) : 0;
+  if (own > 0) pinnedFooters.set(owner, own);
+  else pinnedFooters.delete(owner);
+  const next = Math.max(0, ...pinnedFooters.values());
+  if (next === pinnedFooterInset) return;
+  pinnedFooterInset = next;
+  pinnedListeners.forEach((listener) => listener());
+}
+
+function subscribePinnedFooter(listener: () => void): () => void {
+  pinnedListeners.add(listener);
+  return () => {
+    pinnedListeners.delete(listener);
+  };
+}
+
+const getPinnedFooterInset = (): number => pinnedFooterInset;
+
+/** Height of the footer pinned above the dock on the screen in front; 0 without one and while the keyboard is up. */
+export function usePinnedFooterInset(): number {
+  return useSyncExternalStore(subscribePinnedFooter, getPinnedFooterInset, getPinnedFooterInset);
 }

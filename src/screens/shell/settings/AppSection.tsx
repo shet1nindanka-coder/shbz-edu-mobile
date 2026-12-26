@@ -14,7 +14,7 @@ import type { ReminderCategory } from '@/services/preferences';
 import { makeStyles } from '@/theme';
 import { Button, Card, Dialog, Icon, Notice, Switch, Text, TextButton } from '@/ui';
 
-type ReminderRow = { category: ReminderCategory; label: string; hint: string };
+type ReminderRow = { category: ReminderCategory; label: string; when: string };
 
 /**
  * The app-only blocks of the profile screen — what exists only in the mobile app: the biometric lock,
@@ -128,12 +128,12 @@ export function AppSection() {
     user.role === 'STUDENT'
       ? [
           // Under «Напоминания» a row says what the reminder is about — not where it leads: «Расписание» named the tab.
-          { category: 'homeworkDeadlines', label: m.shell.tabs.homeworks, hint: t.reminderHomeworkHint },
-          { category: 'lessonStart', label: m.shell.tabs.lessons, hint: t.reminderLessonHint },
+          { category: 'homeworkDeadlines', label: m.shell.tabs.homeworks, when: t.reminderHomeworkHint },
+          { category: 'lessonStart', label: m.shell.tabs.lessons, when: t.reminderLessonHint },
         ]
       : // Parent-call reminders reach the developer only, as on the site (teachers see the states in «Звонки»).
         user.role === 'DEVELOPER'
-        ? [{ category: 'parentCalls', label: dict.planner.calls.title, hint: t.reminderCallsHint }]
+        ? [{ category: 'parentCalls', label: dict.planner.calls.title, when: t.reminderCallsHint }]
         : [];
 
   const biometricsReady = biometrics?.status === 'available';
@@ -192,7 +192,8 @@ export function AppSection() {
               key={row.category}
               trailing
               label={row.label}
-              description={hints ? row.hint : undefined}
+              // Not a hint: when a reminder comes is what the switch switches.
+              description={row.when}
               value={preferences.reminders[row.category] && remindersSupported && remindersAllowed}
               disabled={!remindersSupported}
               onValueChange={(value) => void toggleReminder(row.category, value)}

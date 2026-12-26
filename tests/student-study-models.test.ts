@@ -11,7 +11,7 @@ import type { ActiveLessonDto, GetHomeworksResponse, HomeworkDeadlineSummary, Ho
 import { getDictionary } from "../src/i18n/get-dictionary";
 import { markToneOf, toDeadlineItems } from "../src/screens/student/study/deadline-model";
 import { upcomingHomeworks } from "../src/screens/student/study/home-model";
-import { homeworksWithNumber, numberPlace } from "../src/screens/student/study/number-model";
+import { homeworksWithNumber, numberInHomeworks, numberPlace } from "../src/screens/student/study/number-model";
 import { correctedNow } from "@/domain/server-clock";
 import {
   NOTE_MAX_LENGTH,
@@ -122,26 +122,35 @@ describe("where a number is set", () => {
 
   it("names an unfinished homework first, then the newest one that is done, whatever the mark is", () => {
     const all = list(done, far, near, doneLater);
-    assert.deepEqual(of("113", "GREEN", all), { homework: "near", done: false, lesson: null, nowhere: false });
-    assert.deepEqual(of("113", "RED", list(done)), { homework: "done", done: true, lesson: null, nowhere: false });
-    assert.deepEqual(of("121", "GREEN", all), { homework: "doneLater", done: true, lesson: null, nowhere: false });
+    assert.deepEqual(of("113", "GREEN", all), { homework: "near", done: false, lesson: null, nowhere: null });
+    assert.deepEqual(of("113", "RED", list(done)), { homework: "done", done: true, lesson: null, nowhere: null });
+    assert.deepEqual(of("121", "GREEN", all), { homework: "doneLater", done: true, lesson: null, nowhere: null });
     assert.deepEqual(homeworksWithNumber(all.assignments, "121").map((entry) => entry.id), ["done", "doneLater"]);
   });
 
-  it("an unsolved number of no homework and no lesson is told so; a solved one is not", () => {
-    assert.deepEqual(of("127", "RED", list(near)), { homework: null, done: null, lesson: null, nowhere: true });
-    assert.equal(of("127", null, list())?.nowhere, true);
+  it("an unsolved number of no homework and no lesson is told so, and a solved one that no homework of his has ever had it", () => {
+    assert.deepEqual(of("127", "RED", list(near)), { homework: null, done: null, lesson: null, nowhere: "unset" });
+    assert.equal(of("127", null, list())?.nowhere, "unset");
     // The lesson that may be on is not read yet: «сейчас не задан» about a number of it would not be true.
-    assert.equal(numberPlace({ id: "127", status: null }, list(), undefined, now)?.nowhere, false);
-    assert.equal(of("127", "GREEN", list(near))?.nowhere, false);
+    assert.equal(numberPlace({ id: "127", status: null }, list(), undefined, now)?.nowhere, null);
+    // Саша, round 3: «решено» — of what?
+    assert.equal(of("127", "GREEN", list(near))?.nowhere, "solved");
     // Not read yet, or the section is off: nothing is claimed.
     assert.equal(of("127", "RED", undefined), null);
     assert.equal(of("127", "RED", { available: false, assignments: [] }), null);
   });
 
+  it("is found in the list of homeworks by its label, however it is written: their page is asked for before the number has come", () => {
+    const written = summary({ id: "hw", numbers: [{ homeworkNumberId: "hn_1", number: "010203", status: "RED" }] });
+    assert.deepEqual(numberInHomeworks([near, written], "10203"), { id: "hn_1", status: "RED" });
+    assert.deepEqual(numberInHomeworks([near, written], "010203"), { id: "hn_1", status: "RED" });
+    assert.equal(numberInHomeworks([near, written], "10204"), null);
+    assert.equal(numberInHomeworks(undefined, "10203"), null);
+  });
+
   it("the lesson that is on is named while it is on, and its closed extra part is not", () => {
-    assert.deepEqual(of("207", "RED", list(near), lesson([item({})])), { homework: null, done: null, lesson: "li_1", nowhere: false });
-    assert.equal(of("207", "RED", list(near), lesson([item({})], "2026-11-16T08:59:00.000Z"))?.nowhere, true);
+    assert.deepEqual(of("207", "RED", list(near), lesson([item({})])), { homework: null, done: null, lesson: "li_1", nowhere: null });
+    assert.equal(of("207", "RED", list(near), lesson([item({})], "2026-11-16T08:59:00.000Z"))?.nowhere, "unset");
     const locked = lesson([item({ id: "li_main", homeworkNumberId: "204" }), item({ id: "li_extra", order: 2, isExtra: true })]);
     assert.equal(of("207", null, list(), locked)?.lesson, null);
     const open = lesson([item({ id: "li_main", homeworkNumberId: "204", passed: true }), item({ id: "li_extra", order: 2, isExtra: true })]);

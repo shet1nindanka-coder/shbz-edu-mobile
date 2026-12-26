@@ -16,6 +16,10 @@ import {
   planStateOf,
   statusRowsOnBoard,
   statusSignatureRows,
+  answerKeyOf,
+  exampleNumbers,
+  quotedWish,
+  withClosedAnswer,
 } from "@/screens/planner/shared/plan-state";
 
 const NOW = Date.parse("2026-11-16T12:00:00.000Z");
@@ -177,4 +181,21 @@ test("planProgressMoved: the first signature initialises, a later different one 
   assert.equal(planProgressMoved(pending, pending), false);
   assert.equal(planProgressMoved(pending, ready), true);
   assert.equal(planProgressMoved(pending, null), false);
+});
+
+test("the answer of the AI to an edit: which one was closed, the wish quoted back, the numbers a better one could name", () => {
+  const answer = { id: "lp_1", planError: "plan-error:editNoChanges", planRequestedAt: "2026-12-26T13:41:00.000Z" };
+  const closed = withClosedAnswer([], answerKeyOf(answer));
+  assert.equal(closed.includes(answerKeyOf(answer)), true);
+  assert.equal(withClosedAnswer(closed, answerKeyOf(answer)), closed);
+  // The next request has an answer of its own, even in the same words.
+  assert.equal(closed.includes(answerKeyOf({ ...answer, planRequestedAt: "2026-12-26T13:44:00.000Z" })), false);
+  assert.equal(closed.includes(answerKeyOf({ ...answer, id: "lp_2" })), false);
+
+  assert.equal(quotedWish("  оставь 519\nи 520 "), "оставь 519 и 520");
+  const long = quotedWish("Оставь только 519 и 520, а остальные номера убери, пожалуйста, совсем");
+  assert.equal(long, "Оставь только 519 и 520, а остальные номера…");
+  assert.equal(quotedWish("9".repeat(80)), `${"9".repeat(48)}…`);
+  assert.equal(exampleNumbers([{ number: "207" }, { number: "112" }, { number: "113" }]), "112, 113");
+  assert.equal(exampleNumbers([{ number: "207" }]), "207");
 });

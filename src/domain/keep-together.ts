@@ -44,6 +44,71 @@ export function nameLines(name: string, { fits = NAME_LINE, lines = 3 }: { fits?
   return keepTimes(whole ? name : broken);
 }
 
+/** A dot between two facts of one line; the space before it may be a no-break one. */
+const DOT = /[ \u00a0]· /;
+
+/** «Ведёт Анна Петрова · Записано: 2» → its facts, for a line that wraps between them (`FactLine`). */
+export function factsOf(line: string): string[] {
+  return line.split(DOT).filter((fact) => fact !== "");
+}
+
+/** The width of a letter of a title against its size: Onest at 700 – 800 takes 0.52 – 0.58, a space and a dot about half of it. */
+const LETTER = 0.6;
+const THIN_LETTER = 0.3;
+/** Of a run that cannot break the guess has to be surer: “Homework 3 · Квадратные” is wider than its letters are on average, and was torn. */
+const SURE = 0.95;
+
+/** Whether `text` stands in one line of `width`, on the careful side: what «fits» here is never torn on a phone. */
+function fitsLine(text: string, width: number, fontSize: number): boolean {
+  let letters = 0;
+  for (const letter of text) letters += /[\s·.,:;!|()«»'"-]/.test(letter) ? THIN_LETTER : LETTER;
+  return letters * fontSize <= width;
+}
+
+/** A first part shorter than this is no line of its own: «ДЗ 1», «№ 204»; nor is the longer “Homework 12”. */
+const LEAD_LENGTH = 10;
+const isLead = (part: string): boolean => part.length < LEAD_LENGTH || /^Homework[ \u00a0]\d+$/.test(part);
+
+/**
+ * A title in a place `width` wide, in lines that say something: «Открытое занятие» / «Производная», and no dot is left at the end
+ * of a line. What fits one line stays there with its dot; a part of ten letters and more gives its line up at the dot, which then
+ * goes; a short lead («ДЗ 1 · Логарифмы», «№ 204 · Софья Орлова») takes the first word of the next part along. For the eye only: the
+ * title is spoken as it came. A text the caller has broken himself stays as it is.
+ */
+export function titleLines(text: string, width: number, fontSize: number): string {
+  if (text.includes("\n")) return text;
+  if (fitsLine(text, width, fontSize)) return keepTimes(text);
+  // Inside «…» the dot belongs to the name a sentence quotes: the quote is not cut in two.
+  const dots = [...text.matchAll(new RegExp(DOT, "g"))].filter((dot) => {
+    const before = text.slice(0, dot.index);
+    return before.lastIndexOf("«") <= before.lastIndexOf("»");
+  });
+  const first = dots[0];
+  if (!first) return keepTimes(text);
+  const own = dots.filter((dot) => !isLead(text.slice(0, dot.index)));
+  const at = own.filter((dot) => fitsLine(text.slice(0, dot.index), width, fontSize)).at(-1) ?? own[0];
+  if (at) return [text.slice(0, at.index), text.slice(at.index + at[0].length)].map((part) => titleLines(part, width, fontSize)).join("\n");
+  const rest = text.slice(first.index + first[0].length);
+  const word = /^\S+/.exec(rest)?.[0] ?? "";
+  const lead = keepTogether(text.slice(0, first.index));
+  // A run without a space that is longer than the line is torn inside its word: then the lead does stand alone, without the dot.
+  return fitsLine(`${lead} · ${word}`, width * SURE, fontSize)
+    ? `${lead}\u00a0·\u00a0${keepTimes(rest)}`
+    : `${lead}\n${keepTimes(rest)}`;
+}
+
+/**
+ * A title in a row of a list, whose width nobody has measured: its parts for a `FactLine`, which breaks between them and lets the dot go
+ * — «Парабола: вершина и нули» / «Квадратные функции». A short lead is one with the part after it («ДЗ 1 · Логарифмы»). One part: the
+ * title has nowhere to break, was broken by the caller, or its dot belongs to a name inside «…».
+ */
+export function titleFacts(title: string): string[] {
+  if (/[\n«]/.test(title)) return [title];
+  const [lead = "", next, ...rest] = factsOf(title);
+  if (next === undefined) return [title];
+  return isLead(lead) ? [`${keepTogether(lead)}\u00a0·\u00a0${next}`, ...rest] : [lead, next, ...rest];
+}
+
 /** «ДЗ · Логарифмические уравнения», «ДЗ 2 · Логарифмы» inside a sentence: the short part takes the first word of the topic along, or its dot hangs. */
 export function keepLead(text: string): string {
   return text.replace(/^(\S{1,8})(?:[ \u00a0](\d+))?[ \u00a0]· /, (_, word: string, n?: string) => `${word}${n ? `\u00a0${n}` : ""}\u00a0·\u00a0`);
@@ -84,4 +149,26 @@ const NAME_HELD_LENGTH = 22;
 /** «Ведут: Анна Петрова, Игорь Соколов»: the line breaks between the people — «Игорь» / «Соколов» reads as two of them. */
 export function keepNames(text: string, names: readonly string[]): string {
   return names.reduce((line, name) => (name && name.length <= NAME_HELD_LENGTH ? line.replaceAll(name, keepTogether(name)) : line), text);
+}
+
+/**
+ * «Доска занятия «Открытое занятие» / «Производная» сохранена»: a name of two parts inside a sentence breaks at its dot too, and its
+ * first part stays whole — «Открытое» / «занятие · Производная» read as torn. For a place of a phone's width: where the sentence fits
+ * one line, it must not be called.
+ */
+export function breakQuotes(sentence: string): string {
+  return sentence.replace(/([«“])([^«»“”]*?)[ \u00a0]· ([^«»“”]*)([»”])/g, (_, open: string, kind: string, rest: string, close: string) => `${open}${keepTogether(kind)}\n${rest}${close}`);
+}
+
+/** Two words around a dot that are longer than this may not fit a small phone's line: held, they would be torn inside a word. */
+const PAIR_HELD_LENGTH = 32;
+
+/**
+ * «Доска занятия «Открытое занятие · Производная» сохранена»: the dot of a name inside a sentence goes to the next line between its
+ * two words, and never ends one. A name in lines of its own breaks at the dot instead (`nameLines`, `titleLines`).
+ */
+export function keepDots(sentence: string): string {
+  return sentence.replace(/(\S+)[ \u00a0]· (?=(\S+))/g, (pair: string, before: string, after: string) =>
+    before.length + after.length + 3 <= PAIR_HELD_LENGTH ? `${before}\u00a0·\u00a0` : pair,
+  );
 }

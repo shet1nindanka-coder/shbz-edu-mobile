@@ -125,14 +125,17 @@ describe("callLayout, the check before the call", () => {
   const setup = (index: number, footer = 102) =>
     callLayout({ mode: "setup", ...DEVICES[index], grid: false, tiles: 1, mainIsSelf: true, ownAspect: 3 / 4, ownCameraOn: true, footer });
 
-  it("the preview is 3:4, as large as the texts and the button leave it", () => {
-    const phone = setup(0);
-    assert.deepEqual([Math.round(phone.own.width), Math.round(phone.own.height)], [374, 499]);
+  it("a phone: the frame takes everything between the title and the texts, 8 at the sides — nothing black is left around it", () => {
     for (const index of [0, 1]) {
       const layout = setup(index);
       inside(layout.own, safe(DEVICES[index]), "the preview");
       inside(layout.footer!, safe(DEVICES[index]), "the button");
-      assert.ok(Math.abs(layout.own.width / layout.own.height - 3 / 4) < 0.01);
+      assert.deepEqual(layout.own, layout.body);
+      assert.equal(layout.own.width, DEVICES[index].width - 16);
+      assert.equal(layout.own.y, layout.topRow.y + layout.topRow.height + 8);
+      assert.equal(layout.own.y + layout.own.height, layout.footer!.y - 12);
+      // The camera does not move it, nor its buttons.
+      assert.deepEqual(callLayout({ mode: "setup", ...DEVICES[index], grid: false, tiles: 1, mainIsSelf: true, ownAspect: 16 / 9, ownCameraOn: false, footer: 102 }), layout);
       assert.ok(!overlap(layout.own, layout.footer!) && !overlap(layout.own, layout.topRow));
       inside(layout.bar, layout.own, "the buttons over the preview");
     }
@@ -140,6 +143,13 @@ describe("callLayout, the check before the call", () => {
 
   it("the button does not move when something else appears above it", () => {
     assert.equal(setup(1).footer!.y + setup(1).footer!.height, setup(1, 190).footer!.y + setup(1, 190).footer!.height);
+  });
+
+  it("a window too low for the frame leaves it nothing, never less than nothing", () => {
+    for (const height of [56, 200]) {
+      const low = callLayout({ mode: "setup", ...DEVICES[1], height, grid: false, tiles: 1, mainIsSelf: true, ownAspect: 3 / 4, ownCameraOn: true, footer: 104 });
+      assert.equal(low.own.height, 0);
+    }
   });
 
   it("a tablet: the preview by the window's shape, a column of 320 next to it, the whole in the middle", () => {

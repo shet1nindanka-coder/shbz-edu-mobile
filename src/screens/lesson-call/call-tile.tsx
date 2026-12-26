@@ -14,13 +14,16 @@ import { FULL_NAME_FROM, shortNames } from './logic';
 /** Below this width a tile has no room for a name: the small corner of the window. */
 const LABEL_FROM = 80;
 
-/** What a tile is called, short on a narrow one; `spoken` — for a screen reader, with everything the picture shows. */
-export function useTileNames(tiles: readonly CallTile[]) {
+/**
+ * What a tile is called, short on a narrow one; `spoken` — for a screen reader, with everything the picture shows. To a student the
+ * whole app says «ты» (`student`), to a leader «Вы».
+ */
+export function useTileNames(tiles: readonly CallTile[], student: boolean) {
   const { dict, m } = useI18n();
   const t = dict.call;
   const short = shortNames(tiles);
   const nameOf = (tile: CallTile, width = Infinity) => {
-    const name = tile.self ? t.you : width >= FULL_NAME_FROM ? tile.name : (short.get(tile.userId) ?? tile.name);
+    const name = tile.self ? (student ? m.lessonCall.you : t.you) : width >= FULL_NAME_FROM ? tile.name : (short.get(tile.userId) ?? tile.name);
     return tile.screen ? format(t.tile.screenOf, { name }) : name;
   };
   const spoken = (tile: CallTile) =>
@@ -34,8 +37,8 @@ export function useTileNames(tiles: readonly CallTile[]) {
   return { nameOf, spoken };
 }
 
-/** The camera is off: initials in a circle that fits the tile. */
-export function TileAvatar({ name, box }: { name: string; box: Size }) {
+/** The camera is off: initials in a circle that fits the tile; `caption` — the words under it on the check before the call. */
+export function TileAvatar({ name, box, caption }: { name: string; box: Size; caption?: string }) {
   const theme = useTheme();
   const styles = useStyles();
   const room = Math.min(box.width * 0.42, box.height * 0.52);
@@ -55,6 +58,11 @@ export function TileAvatar({ name, box }: { name: string; box: Size }) {
           <Icon name="videoOff" size={theme.sizes.icon.md} />
         )}
       </View>
+      {caption ? (
+        <Text variant="smallStrong" color="label" align="center">
+          {caption}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -151,7 +159,7 @@ const FILL = { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 } as c
 const useStyles = makeStyles((t) => ({
   fill: FILL,
   tile: { overflow: 'hidden', backgroundColor: t.colors.softBg },
-  centre: { ...FILL, alignItems: 'center', justifyContent: 'center' },
+  centre: { ...FILL, alignItems: 'center', justifyContent: 'center', gap: t.space.sm },
   overLabel: { paddingBottom: t.space.lg },
   avatar: { borderRadius: t.radii.full, backgroundColor: t.colors.line2, alignItems: 'center', justifyContent: 'center' },
   label: {

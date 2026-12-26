@@ -96,6 +96,7 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
   /** What every view of a lesson needs besides the lesson itself. */
   const detailProps = (lesson: TeacherStudentLesson) => ({
     lesson,
+    studentName,
     planState: controller.planStateOf(lesson),
     busy: controller.busy[lesson.id],
     savingItemIds: controller.savingItemIds,

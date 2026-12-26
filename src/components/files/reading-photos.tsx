@@ -1,0 +1,126 @@
+// The photos of a hand-in where they are READ, not counted: a teacher marks a number by the handwriting on them (`PhotoGrid
+// size="reading"`). Whole pictures from the file itself — a cropped thumbnail the size of a stamp sent the teacher to the full
+// screen and back at every number.
+import { Image } from 'expo-image';
+import { useState } from 'react';
+import { View, type StyleProp, type ViewStyle } from 'react-native';
+
+import { useI18n } from '@/i18n';
+import { useFileService } from '@/services/files/file-service-context';
+import { makeStyles, useTheme } from '@/theme';
+import { PressableScale, useOnSheet } from '@/ui';
+
+import type { PhotoGridItem } from './photo-grid';
+import { photoGridPositions, photoPlaceLabel } from './photo-label';
+
+export type ReadingPhotosProps = {
+  photos: PhotoGridItem[];
+  /** Opens photo `index` full screen. */
+  onOpen?: (index: number) => void;
+  testID?: string;
+  style?: StyleProp<ViewStyle>;
+};
+
+/** Height of a frame: a page of a notebook is read at 420, on a phone the statement above it stays in sight. */
+const FRAME_HEIGHT = { phone: 240, tablet: 420 } as const;
+const PAGE = 3 / 4;
+const GAP = 8;
+
+/** In a row: two pages on a tablet; on a phone two as high as one alone, or three. */
+function columnsOf(count: number, tablet: boolean): number {
+  return tablet ? 2 : Math.min(count, 3);
+}
+
+export function ReadingPhotos({ photos, onOpen, testID, style }: ReadingPhotosProps) {
+  const theme = useTheme();
+  const styles = useStyles();
+  const height = FRAME_HEIGHT[theme.tablet ? 'tablet' : 'phone'];
+  const positions = photoGridPositions(photos);
+  const single = photos.length === 1;
+  const share = `${100 / columnsOf(photos.length, theme.tablet)}%` as const;
+  const frames = photos.map((photo, index) => (
+    <ReadingPhoto
+      key={photo.key}
+      photo={photo}
+      position={positions[index]}
+      height={single ? height : undefined}
+      onPress={onOpen ? () => onOpen(index) : undefined}
+    />
+  ));
+  if (single) {
+    return (
+      <View testID={testID} style={[styles.single, style]}>
+        {frames}
+      </View>
+    );
+  }
+  return (
+    <View testID={testID} style={[styles.row, style]}>
+      {frames.map((frame) => (
+        // Never higher than one photo alone: in a wide panel two pages stand at its left edge and do not fill two screens.
+        <View key={frame.key} style={[styles.cell, { width: share, maxWidth: Math.round(height * PAGE) + GAP }]}>
+          {frame}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+type ReadingPhotoProps = {
+  photo: PhotoGridItem;
+  position?: { index: number; total: number };
+  /** One photo alone has a height, and its width follows the picture; of several each is a page as wide as its cell. */
+  height?: number;
+  onPress?: () => void;
+};
+
+function ReadingPhoto({ photo, position, height, onPress }: ReadingPhotoProps) {
+  const styles = useStyles();
+  const files = useFileService();
+  const onSheet = useOnSheet();
+  const { m } = useI18n();
+  // A shot taken on its side gets a wide frame once the picture is there: the height stays, so nothing under it moves.
+  const [lying, setLying] = useState(false);
+  const words = m.common.photos;
+  const label = (template: string) => (position ? photoPlaceLabel(template, position.index, position.total, photo.name) : photo.name);
+  const box = [
+    styles.frame,
+    onSheet ? styles.frameOnSheet : null,
+    height === undefined ? styles.page : { height, aspectRatio: lying ? 1 / PAGE : PAGE, maxWidth: '100%' as const },
+  ];
+  const picture = (
+    <Image
+      source={photo.localUri ? { uri: photo.localUri } : files.source(photo.fileId)}
+      contentFit="contain"
+      transition={150}
+      recyclingKey={photo.localUri ?? photo.fileId}
+      onLoad={(event) => setLying(event.source.width > event.source.height)}
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+      style={styles.picture}
+    />
+  );
+  if (!onPress) {
+    return (
+      <View accessible accessibilityRole="image" accessibilityLabel={label(words.photoOf)} style={box}>
+        {picture}
+      </View>
+    );
+  }
+  return (
+    <PressableScale accessibilityRole="imagebutton" accessibilityLabel={label(words.openPhotoOf)} onPress={onPress} style={box}>
+      {picture}
+    </PressableScale>
+  );
+}
+
+const useStyles = makeStyles((t) => ({
+  single: { alignSelf: 'stretch', alignItems: 'flex-start' },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignSelf: 'stretch', rowGap: GAP, marginHorizontal: -GAP / 2 },
+  cell: { paddingHorizontal: GAP / 2 },
+  frame: { borderRadius: t.radii.md, overflow: 'hidden', backgroundColor: t.colors.soft2 },
+  // The soft fill is the glass's own there and the frame had no edge.
+  frameOnSheet: { backgroundColor: t.colors.cardBg },
+  page: { aspectRatio: PAGE },
+  picture: { flex: 1 },
+}));

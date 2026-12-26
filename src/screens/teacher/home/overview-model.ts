@@ -6,14 +6,16 @@
 import type { CallsAttentionItem, LessonListItem, StudentAttentionItem, StudentPulseRow } from '@/api/types';
 import { lessonRunning } from '@/components/lesson-row/logic';
 import { formatInZone } from '@/domain/dates';
-import { nameLines } from '@/domain/keep-together';
+import { keepTogether, nameLines } from '@/domain/keep-together';
 import { formatLessonWhen, type NearDayTexts } from '@/domain/lesson-when';
 import { laterLessonRows, type NextLessonPick } from '@/domain/teacher-home';
 import { calendarDaysAgo, describePulseMeta, PULSE_EXPANDED_LIMIT } from '@/domain/teacher-pulse';
 import type { DisplayZone } from '@/domain/time-zone';
 import type { MobileDictionary } from '@/i18n';
 import type { AppLink } from '@/navigation';
-import { plural, type Dictionary, type Locale } from '@/lib/i18n';
+import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
+
+import { keepTail } from '../facts-line';
 
 type HomeTexts = Dictionary['teacherHome'];
 
@@ -22,12 +24,21 @@ export function lessonWho(lesson: Pick<LessonListItem, 'soloStudentName' | 'name
   return lesson.soloStudentName ?? lesson.nameNearTime;
 }
 
-/** The card of the overview is wide on a tablet: there a name stands in one line. */
+/** A row of the overview has the whole width of the card: on a tablet a name stands there in one line. */
 const TABLET_NAME_LINE = 60;
+/** The name of the lesson card shares its line with «Перейти к занятию»: an upright tablet leaves it about this much. */
+const BESIDE_BUTTON_LINE = 34;
+/** From here on there is room for both. */
+const WIDE_WINDOW = 1000;
 
 /** «Открытое занятие» / «Логарифмические уравнения» of a phone (`nameLines`). */
 export function lessonNameLines(name: string, tablet: boolean): string {
   return nameLines(name, tablet ? { fits: TABLET_NAME_LINE } : undefined);
+}
+
+/** The same beside the button of the lesson card. `width` — of the window, in points of a text of the usual size. */
+export function lessonHeadLines(name: string, tablet: boolean, width: number): string {
+  return tablet && width < WIDE_WINDOW ? nameLines(name, { fits: BESIDE_BUTTON_LINE }) : lessonNameLines(name, tablet);
 }
 
 /**
@@ -48,12 +59,12 @@ export function lessonEndClock(lesson: { startsAt: string; durationMinutes: numb
   return formatInZone(Date.parse(lesson.startsAt) + lesson.durationMinutes * 60_000, 'time', locale, zone) ?? '';
 }
 
-/** One lesson of the rest of the day: «17:40  Даша Белова». */
-export type LaterLessonRow = { id: string; time: string; who: string };
+/** One lesson of the rest of the day: «17:40–18:25  Даша Белова» — till when, or the breaks have to be counted in the head. */
+export type LaterLessonRow = { id: string; time: string; timeSpoken: string; who: string };
 
-/** What stands under the nearest lesson: «Дальше: Даша Белова · 17:40», or the rest of today row by row. */
+/** What stands under the nearest lesson: «Дальше: Даша Белова · 17:40–18:25», or the rest of today row by row. */
 export type LaterLessons =
-  | { kind: 'then'; id: string; who: string; when: string }
+  | { kind: 'then'; id: string; who: string; when: string; whenSpoken: string }
   /** `hidden` — how many more there are today: «Ещё сегодня: 1» leads to the schedule. */
   | { kind: 'today'; rows: LaterLessonRow[]; hidden: number };
 
@@ -63,16 +74,27 @@ export type LaterLessons =
  */
 export function laterLessonsView(
   pick: Pick<NextLessonPick<LessonListItem>, 'later' | 'live'>,
-  { now, locale, days, zone }: { now: number; locale: Locale; days: NearDayTexts; zone: DisplayZone },
+  { now, locale, days, spanSpoken, zone }: { now: number; locale: Locale; days: NearDayTexts; spanSpoken: string; zone: DisplayZone },
 ): LaterLessons | null {
   const { rows, today, hidden } = laterLessonRows(pick.later, { live: pick.live, now, zone });
-  const clock = (at: string) => formatInZone(at, 'time', locale, zone) ?? '';
+  const span = (lesson: { startsAt: string; durationMinutes: number }) => {
+    const start = formatInZone(lesson.startsAt, 'time', locale, zone) ?? '';
+    const end = lessonEndClock(lesson, locale, zone);
+    return { shown: `${start}–${end}`, spoken: format(spanSpoken, { start, end }) };
+  };
   const [first] = rows;
   if (!first) return null;
   if (rows.length === 1) {
-    return { kind: 'then', id: first.id, who: lessonWho(first), when: today ? clock(first.startsAt) : formatLessonWhen(first.startsAt, now, locale, days, zone) };
+    const then = { kind: 'then', id: first.id, who: lessonWho(first) } as const;
+    if (today) return { ...then, when: span(first).shown, whenSpoken: span(first).spoken };
+    const day = formatLessonWhen(first.startsAt, now, locale, days, zone);
+    return { ...then, when: day, whenSpoken: day };
   }
-  return { kind: 'today', rows: rows.map((lesson) => ({ id: lesson.id, time: clock(lesson.startsAt), who: lessonWho(lesson) })), hidden };
+  return {
+    kind: 'today',
+    rows: rows.map((lesson) => ({ id: lesson.id, time: span(lesson).shown, timeSpoken: span(lesson).spoken, who: lessonWho(lesson) })),
+    hidden,
+  };
 }
 
 /**
@@ -86,12 +108,29 @@ export function attentionTarget(item: StudentAttentionItem | CallsAttentionItem)
 }
 
 /**
- * What a row of «Требует внимания» shows, in the words of the marks: «не решено: 3» for «3 красных», and of the parent calls the
- * names alone — «пора позвонить: 3» stood beside four of them, for the chip already counts the overdue one. The site's full
- * phrases stay for a screen reader.
+ * What a row of «Требует внимания» shows, in the words of the marks: «не решено: 3» for «3 красных». The site's phrases stay for
+ * a screen reader. The parent calls have `callsDetails`.
  */
 export function shownAttentionTexts(t: HomeTexts, m: MobileDictionary['teacher']['home']): HomeTexts {
-  return { ...t, attention: { ...t.attention, redChipForms: m.notSolvedForms, redForms: m.notSolvedForms, callsDueFact: '' } };
+  return { ...t, attention: { ...t.attention, redChipForms: m.notSolvedForms, redForms: m.notSolvedForms } };
+}
+
+/** Names in one part of the calls row; the rest are a number. */
+const CALL_NAMES_MAX = 3;
+
+/**
+ * Whom to call: «просрочено: Кирилл; пора: Софья, Артём, Мария» — four names under «просрочено · 1» did not say which one it is.
+ * The names come with the overdue ones first (`summarizeCalls`). Of one kind they stand alone: the chip says which.
+ */
+export function callsDetails(item: Pick<CallsAttentionItem, 'overdue' | 'due' | 'names'>, andMore: string, m: MobileDictionary['teacher']['home']): string {
+  const list = (names: readonly string[]) => {
+    const shown = names.slice(0, CALL_NAMES_MAX).map(keepTogether).join(', ');
+    return names.length > CALL_NAMES_MAX ? keepTail(format(andMore, { names: shown, n: names.length - CALL_NAMES_MAX }), 2) : shown;
+  };
+  const late = item.names.slice(0, item.overdue);
+  const due = item.names.slice(item.overdue);
+  if (late.length === 0 || due.length === 0) return list(item.names);
+  return `${format(m.callsOverdue, { names: list(late) })}; ${format(m.callsDue, { names: list(due) })}`;
 }
 
 export type PulseRowView = {

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { ApiError } from "../src/api/errors";
+import type { ScheduleLessonDto } from "../src/api/types";
 import { SCHOOL_ZONE } from "../src/domain/time-zone";
 import { getDictionary } from "../src/i18n/get-dictionary";
 import {
@@ -13,6 +14,7 @@ import {
   daysLeftText,
   deadlineTone,
   heldChanges,
+  heldLessonLine,
   homeworkFact,
   homeworkHint,
   homeworkUrgency,
@@ -24,8 +26,10 @@ import {
   lessonTimeFact,
   nextLessonLine,
   numbersByTopic,
+  theoryOfLesson,
   theoryTopics,
   topicCount,
+  requestRows,
 } from "../src/screens/student/work/sync-model";
 
 const ru = getDictionary("ru");
@@ -159,6 +163,43 @@ describe("«Занятие» texts", () => {
     assert.equal(nextLessonLine("2026-11-17T13:00:00Z", NOW, "ru", zone, t), "Следующее занятие — завтра, 16:00");
     assert.equal(nextLessonLine("2026-11-21T08:00:00Z", NOW, "ru", zone, t), "Следующее занятие — сб, 21 ноября, 11:00");
     assert.match(nextLessonLine("2026-11-21T08:00:00Z", NOW, "en", zone, en.student.lesson), /Sat 21 November, 11:00/);
+  });
+
+  it("on a phone always two lines without a dash, on a tablet one; the date stays whole (Вера, Даша, round 3)", () => {
+    assert.equal(heldLessonLine("Следующее занятие — вт, 29 декабря, 12:00"), "Следующее занятие\nВт,\u00a029\u00a0декабря,\u00a012:00");
+    assert.equal(heldLessonLine("Next lesson — tomorrow, 16:00"), "Next lesson\nTomorrow,\u00a016:00");
+    assert.equal(heldLessonLine("Следующее занятие — сегодня, 16:40", true), "Следующее занятие\u00a0— сегодня,\u00a016:40");
+    assert.equal(heldLessonLine("Сейчас занятия нет"), "Сейчас занятия нет");
+  });
+
+  it("every request that waits is a row, the earliest first; the newest alone until the schedule is there (Илья, round 3)", () => {
+    const lesson = (id: string, startsAt: string, signup: ScheduleLessonDto["signup"] = "requested", status: ScheduleLessonDto["status"] = "ACTIVE") =>
+      ({ id, startsAt, durationMinutes: 90, signup, status, enrolled: false, nameNearTime: "Математика" });
+    const newest = { lessonId: "b", title: "Математика, понедельник 11:30", startsAt: "2026-11-16T08:30:00Z" };
+    const rows = (lessons: ReturnType<typeof lesson>[] | undefined, asked: typeof newest | null = newest, now = NOW) =>
+      requestRows(lessons, asked, now, { locale: "ru", zone, days: ru.planner.common.days }).map(({ lessonId, name, when }) => `${lessonId} ${name} ${when}`.replaceAll("\u00a0", " "));
+    assert.deepEqual(rows(undefined), ["b Математика, понедельник 11:30 Сегодня, 11:30"]);
+    assert.deepEqual(rows([lesson("b", "2026-11-16T08:30:00Z"), lesson("a", "2026-11-16T08:15:00Z"), lesson("c", "2026-11-16T08:00:00Z", "request")]), [
+      "a Математика Сегодня, 11:15–12:45",
+      "b Математика Сегодня, 11:30–13:00",
+    ]);
+    // Taken back or answered a moment ago: the schedule knows better.
+    for (const answer of ["request", "declined"] as const) assert.deepEqual(rows([lesson("b", "2026-11-16T08:30:00Z", answer)]), []);
+    assert.deepEqual(rows([{ ...lesson("b", "2026-11-16T08:30:00Z", "locked"), enrolled: true }]), []);
+    // A schedule read before the lesson closed.
+    assert.deepEqual(rows([lesson("a", "2026-11-16T06:00:00Z")], null), []);
+    // Asked a moment ago, and the schedule has not heard of it.
+    assert.deepEqual(rows([]).length, 1);
+    // Five minutes after the end the schedule has the lesson as over, and the teacher may still let him in: the request is there.
+    const end = Date.parse("2026-11-16T10:00:00Z");
+    assert.deepEqual(rows([lesson("b", "2026-11-16T08:30:00Z", "closed", "FINISHED")], newest, end + 5 * 60_000), ["b Математика Сегодня, 11:30–13:00"]);
+    assert.deepEqual(rows([lesson("b", "2026-11-16T08:30:00Z", "closed", "FINISHED")], null, end + 25 * 60_000), []);
+  });
+
+  it("the topics of the next lesson that have a theory file, at most four", () => {
+    const library = ["Б", "А", "В", "Г", "Д"].map((title) => ({ title }));
+    assert.deepEqual(theoryOfLesson(["А", "Нет файла", "Б", "А"], library).map((topic) => topic.title), ["А", "Б"]);
+    assert.equal(theoryOfLesson(["А", "Б", "В", "Г", "Д"], library).length, 4);
   });
 
   it("leaders", () => {

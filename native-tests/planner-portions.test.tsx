@@ -175,6 +175,8 @@ describe("the developer's «Расписание»: a day that does not come", (
 describe('«Расписание» of a teacher', () => {
   it("a colleague's lesson that has begun offers nothing: its row is no button and is still read as one element", async () => {
     const app = await visit({ as: ANNA, url: '/teacher/schedule' });
+    // By this hour it is one of several that are over: they stand behind the fold of today.
+    await tap(app, '#staff-schedule-day-past');
     const dead = byTestId(app, 'staff-schedule-lesson-les_open_empty');
     expect(dead).toBeTruthy();
     expect(dead?.props.accessibilityRole).toBeUndefined();

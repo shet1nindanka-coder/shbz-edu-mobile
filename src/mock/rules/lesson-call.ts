@@ -100,6 +100,8 @@ export interface MockLessonCalls extends DemoCallBackend {
    * their sign-in, the switch was turned. After `scheduleLesson`, at `closesAt` and by the `callSweep` job.
    */
   sync(lessonId?: string): void;
+  /** Somebody of the lesson has come into the class or was marked: he is in the call from now on, or out of it. */
+  refresh(lessonId: string): void;
   /** Ends the person's place in any call: a password change or reset, a deleted account. */
   removeUser(userId: string): void;
   /** For the tile of the developer's panel. */
@@ -149,10 +151,14 @@ type Room = {
   script: MockCallScript | null;
   /** The switches of «Демо-данные» the script was cast with: turning one shows at once. */
   cast: string;
+  /** The students who were in the room when the lesson began: nobody drops out of a running call because of the bell. */
+  stayed: ReadonlySet<string>;
   /** The last real person: he is never among the scripted ones, also while his link is broken. */
   viewerId: string | null;
   /** End of the call by the schedule, the check of the link, the end of the wait for a broken link. */
   closing: MockTimer | null;
+  /** The start of the lesson. */
+  opening: MockTimer | null;
   watching: MockTimer | null;
   waiting: MockTimer | null;
 };
@@ -221,10 +227,16 @@ export function createLessonCallRooms(core: MockCore, deps: MockLessonCallDeps):
    * The scripted people of a lesson, `without` the real ones (95 §3.5.7): its leaders — but not a co-leader whose own
    * lesson runs right now (96 R10) —, its students by name, and with `callCrowd` as many others as the room takes. The
    * first student holds the notebook sideways, the second one comes without the camera, the last one comes late.
+   *
+   * Once the lesson has begun only those who are in the class are in its call. On the real server a pass marks a student
+   * present, so the two never disagree; the scripted people never enter the lesson (96 R12), and one talked in the call while the
+   * class said «не в классе 28 минут».
    */
   function actorsOf(lesson: Lesson, without: ReadonlySet<string>): CallActor[] {
     if (!store.controls.callScript || !lesson.startsAt) return [];
     const start = Date.parse(lesson.startsAt);
+    const started = core.now() >= start;
+    const stayed = rooms.get(lesson.id)?.stayed;
     const leaders = q
       .leaderIds(lesson)
       .filter((id) => !without.has(id) && (id === lesson.teacherId || !leadsAnotherLessonNow(id, lesson.id)))
@@ -236,11 +248,14 @@ export function createLessonCallRooms(core: MockCore, deps: MockLessonCallDeps):
       .filter((row) => row.attendance !== "ABSENT" && row.attendance !== "EXCUSED")
       .flatMap((row) => {
         const user = q.student(row.studentId);
-        return user ? [{ user, removed: isRemoved(row) }] : [];
+        const inClass = row.joinedAt !== null || row.attendance === "PRESENT" || row.attendance === "LATE";
+        return user ? [{ user, removed: isRemoved(row), comes: !started || inClass || Boolean(stayed?.has(user.id)) }] : [];
       })
       .sort((left, right) => compareByName(left.user, right.user));
     const notebooks = notebooksOf(members.map(({ user }) => user.id));
-    const students = members.filter(({ user }) => !without.has(user.id));
+    const students = members.filter(({ user, comes }) => comes && !without.has(user.id));
+    // A moment after the bell: by then it is known who comes at all (`watchStart`).
+    const onTime = started ? start : start + 1;
 
     const actors: CallActor[] = leaders.map((user, index) => ({
       id: user.id,
@@ -259,7 +274,7 @@ export function createLessonCallRooms(core: MockCore, deps: MockLessonCallDeps):
         name: user.name,
         role: "student",
         camera: { key: notebooks.get(user.id) ?? "photo1", ...(index === 0 ? { sideways: true } : {}) },
-        arrivesAt: last ? null : index === 0 ? start - T.studentEarlyMs : start,
+        arrivesAt: last ? null : index === 0 ? start - T.studentEarlyMs : onTime,
         shy: index === 1,
         crowd: false,
         removed,
@@ -329,8 +344,10 @@ export function createLessonCallRooms(core: MockCore, deps: MockLessonCallDeps):
         crowdRemoved: new Map(),
         script: null,
         cast: "",
+        stayed: new Set(),
         viewerId: null,
         closing: null,
+        opening: null,
         watching: null,
         waiting: null,
       };
@@ -348,6 +365,8 @@ export function createLessonCallRooms(core: MockCore, deps: MockLessonCallDeps):
   function stopScript(room: Room): void {
     room.script?.stop();
     room.script = null;
+    room.opening?.cancel();
+    room.opening = null;
     room.waiting?.cancel();
     room.waiting = null;
   }
@@ -398,6 +417,19 @@ export function createLessonCallRooms(core: MockCore, deps: MockLessonCallDeps):
       if (lesson && room.cast !== castNow()) refreshScript(room, lesson);
       watchLink(room);
     }, T.linkCheckMs);
+  }
+
+  /** The lesson begins: who is in the room stays, of the others only those come who are in the class. */
+  function watchStart(room: Room, lesson: Lesson): void {
+    room.opening?.cancel();
+    room.opening = null;
+    const start = Date.parse(lesson.startsAt ?? "");
+    if (!(start > core.now())) return;
+    room.opening = clock.setTimeout(() => {
+      const row = store.lessons.get(room.lessonId);
+      room.stayed = new Set(room.script?.people().map((person) => person.id));
+      if (row) refreshScript(room, row);
+    }, start - core.now());
   }
 
   function watchEnd(room: Room, lesson: Lesson): void {
@@ -458,6 +490,7 @@ export function createLessonCallRooms(core: MockCore, deps: MockLessonCallDeps):
     room.viewerId = user.id;
     room.waiting?.cancel();
     room.waiting = null;
+    watchStart(room, lesson);
     if (room.script) refreshScript(room, lesson);
     else {
       room.cast = castNow();
@@ -537,6 +570,7 @@ export function createLessonCallRooms(core: MockCore, deps: MockLessonCallDeps):
       });
       for (const { id } of intruders) end(room, id, "removed");
       if (room.connections.size > 0) watchEnd(room, lesson);
+      if (room.script) watchStart(room, lesson);
       refreshScript(room, lesson);
     }
   }
@@ -695,6 +729,11 @@ export function createLessonCallRooms(core: MockCore, deps: MockLessonCallDeps):
     },
     close,
     sync,
+    refresh(lessonId) {
+      const room = rooms.get(lessonId);
+      const lesson = store.lessons.get(lessonId);
+      if (room && lesson) refreshScript(room, lesson);
+    },
     removeUser(userId) {
       for (const [token, pass] of passes) if (pass.userId === userId) passes.delete(token);
       for (const room of rooms.values()) {

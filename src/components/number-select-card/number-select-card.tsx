@@ -3,9 +3,11 @@ import { Platform, View } from 'react-native';
 import type { HomeworkNumberStatus } from '@/api/types';
 import { NumberStatusMark } from '@/components/numbers/number-status-mark';
 import { MathContent, buildMathDocument } from '@/components/math';
+import { factsOf } from '@/domain/keep-together';
+import { numberLevel } from '@/domain/number-level';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { Card, CheckMark, Skeleton, Text } from '@/ui';
+import { Card, CheckMark, FactLine, Skeleton, Text } from '@/ui';
 
 export type NumberSelectCardProps = {
   number: string;
@@ -53,6 +55,9 @@ export function NumberSelectCard({ number, status, selected, conditionLatex, con
   // unknown status (the bank) is not said at all.
   const statusText = status === undefined ? null : status ? dict.status[status].label : dict.student.statusBadge.unmarked;
   const statement = conditionLatex?.trim() ?? '';
+  // The words of the number search; a number of another kind («118», «010210») has no level and says nothing.
+  const level = numberLevel(number);
+  const levelText = level === null ? null : format(dict.numberSearch.level, { n: level });
   const missing = conditionLatex !== undefined && statement === '' && !conditionUnread ? m.common.math.noStatement : null;
   const broken = statement !== '' && buildMathDocument(statement).broken ? m.common.math.brokenFormula : null;
   return (
@@ -62,7 +67,7 @@ export function NumberSelectCard({ number, status, selected, conditionLatex, con
       onPress={onToggle}
       accessibilityLabel={name}
       // The footnote changes what a tap means («already assigned»): it is part of the spoken name too.
-      accessibilityParts={[statusText, missing, broken, footnote]}
+      accessibilityParts={[levelText, statusText, missing, broken, footnote]}
       // The source text, as `MathContent` gives it to screen readers everywhere else.
       accessibilityHint={statement === '' ? undefined : statement}
       testID={testID}
@@ -73,6 +78,11 @@ export function NumberSelectCard({ number, status, selected, conditionLatex, con
         <Text variant="numberTitle" tabular numberOfLines={1} style={styles.number}>
           {number}
         </Text>
+        {levelText ? (
+          <Text variant="small" color="textMuted" numberOfLines={1}>
+            {levelText}
+          </Text>
+        ) : null}
         {/* Status is colour: a dot for a solved number, a word only for «не решено» (design doc §1a). */}
         {status === undefined ? null : <NumberStatusMark status={status} />}
       </View>
@@ -90,9 +100,8 @@ export function NumberSelectCard({ number, status, selected, conditionLatex, con
         </Text>
       ) : null}
       {footnote ? (
-        <Text variant="caption" color="textMuted">
-          {footnote}
-        </Text>
+        // «Уже был на занятии · уже в ДЗ до 5 нояб.»
+        <FactLine variant="caption" facts={factsOf(footnote)} />
       ) : null}
     </Card>
   );

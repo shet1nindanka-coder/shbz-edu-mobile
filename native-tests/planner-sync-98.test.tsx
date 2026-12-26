@@ -11,6 +11,9 @@ const ANNA = 'teacher@example.com';
 const NEW_TEACHER = 'teacher3@example.com';
 
 const plain = (text: string): string => text.replace(/\u00a0/g, ' ');
+/** What the parts of it are called for a screen reader: a line of facts («Черновик · ученик его не видит») draws its dots, they are no text. */
+const saidIn = (app: AppHandle, id: string): string =>
+  plain(all(byTestId(app, id)!, (node) => typeof node.props.accessibilityLabel === 'string').map((node) => String(node.props.accessibilityLabel)).join(' | '));
 const textAt = (app: AppHandle, id: string): string => plain(textOf(byTestId(app, id)!));
 const isDisabled = (app: AppHandle, id: string): boolean => ((byTestId(app, id)?.props.accessibilityState ?? {}) as { disabled?: boolean }).disabled === true;
 const idsOf = (app: AppHandle, pattern: RegExp): string[] =>
@@ -62,7 +65,8 @@ describe('«Новое ДЗ» by hand, and the draft it makes (97-sync-staff §2
     await app.settle();
     expect(create).toHaveBeenCalledWith({ deadlineAt: expect.any(String), studentIds: ['usr_timur'], numberIds: ['num_113', 'num_112'] });
     expect(app.path()).toMatch(/^\/teacher\/homework-plans\/hp_/);
-    expect(textAt(app, 'draft-board-app-bar')).toContain('ДЗ · Линейные уравненияЧерновик · ученик его не видит');
+    expect(textAt(app, 'draft-board-app-bar')).toContain('ДЗ · Линейные уравнения');
+    expect(saidIn(app, 'draft-board-app-bar')).toContain('Черновик · ученик его не видит');
     // In the order the student will see them.
     expect(idsOf(app, /^draft-tile-/)).toEqual(['draft-tile-num_112', 'draft-tile-num_113']);
     // One student — one button that issues: no second «Выдать» on his card.
@@ -85,7 +89,7 @@ describe('«Новое ДЗ» by hand, and the draft it makes (97-sync-staff §2
     await tap(app, '#draft-issue-all');
     await app.settle();
     expect(textAt(app, 'draft-notice')).toContain('ДЗ выдано: 1 ученику.');
-    expect(textAt(app, 'draft-board-app-bar')).toMatch(/Выдано · срок: /);
+    expect(saidIn(app, 'draft-board-app-bar')).toMatch(/Выдано · срок: /);
     expect(hasTestId(app, 'draft-issue-all')).toBe(false);
     expect(idsOf(app, /^draft-(item-remove|participant-add|participant-ai)-/)).toEqual([]);
     const homeworks = () => app.mock.backend.store.homeworks.by('studentId', 'usr_timur').length;
@@ -94,7 +98,7 @@ describe('«Новое ДЗ» by hand, and the draft it makes (97-sync-staff §2
     await app.settle();
     expect(homeworks()).toBe(issued - 1);
     expect(textAt(app, 'draft-notice')).toBe('Выдача отменена — это снова черновик, ученик его не видит.');
-    expect(textAt(app, 'draft-board-app-bar')).toContain('Черновик · ученик его не видит');
+    expect(saidIn(app, 'draft-board-app-bar')).toContain('Черновик · ученик его не видит');
 
     // Issued again: after 20 s only the words are left.
     await tap(app, '#draft-issue-all');
@@ -114,7 +118,7 @@ describe('«Новое ДЗ» by hand, and the draft it makes (97-sync-staff §2
 
   it('several students of a lesson: check rows, the bank without marks; without the AI only the manual way', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/homework-plans/new?lessonId=les_g4' });
-    expect(textAt(app, 'draft-new-app-bar')).toContain('По итогам занятия «Открытое занятие · Квадратные функции»');
+    expect(saidIn(app, 'draft-new-app-bar')).toContain('По итогам занятия «Открытое занятие · Квадратные функции»');
     // The students of a lesson are not «changed» here.
     expect(hasTestId(app, 'draft-new-student')).toBe(false);
     expect(String(byTestId(app, 'draft-new-students')?.props.accessibilityLabel)).toBe('Ученики');
@@ -142,7 +146,7 @@ describe('«Изменить с ИИ» of a draft (98 R21)', () => {
     await tap(app, '#draft-participant-ai-lp_hp_ready_ilya');
     await slide(app);
     expect(hasTestId(app, 'draft-participant-sheet')).toBe(false);
-    expect(visibleText(app)).toContain('Изменить с ИИ · Илья Смирнов');
+    expect(plain(visibleText(app))).toContain('Изменить с ИИ · Илья Смирнов');
     // Nothing asked — nothing to send; there is no «Добавить к набору».
     expect(isDisabled(app, 'lesson-ai-pick-submit')).toBe(true);
     expect(visibleText(app)).not.toContain('Добавить к набору');
@@ -193,7 +197,7 @@ describe('the lesson board and the schedule around the start (98 R27, R29)', () 
       arrange: ({ mock }) => void mock.backend.store.lessons.update('les_ilya_tomorrow', { startsAt: new Date(Date.now() + 4 * 60_000 + 30_000).toISOString() }),
     });
     expect(textAt(app, 'lesson-board-kicker')).toMatch(/^Вход открыт · начало через [45] мин$/);
-    expect(textAt(app, 'lesson-board-app-bar')).toMatch(/сегодня, \d{2}:\d{2} · 60 мин/);
+    expect(saidIn(app, 'lesson-board-app-bar')).toMatch(/сегодня, \d{2}:\d{2} · 60 мин/);
   });
 
   /** Leaves the teacher only what stands on the day the app starts on. */

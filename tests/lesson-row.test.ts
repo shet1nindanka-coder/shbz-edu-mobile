@@ -57,19 +57,20 @@ test("audience, chips, a lesson without a time", () => {
   assert.equal(lessonAudience({ isOpen: true, participantsCount: 4, soloStudentName: null }, students), "4 уч.");
   assert.equal(lessonAudience({ isOpen: true, participantsCount: 1, soloStudentName: null }, students), "1 уч.");
   assert.equal(lessonAudience({ isOpen: true, participantsCount: 0, soloStudentName: null }, students), null);
-  assert.deepEqual(lessonChips({ failedCount: 0, readyCount: 3, participantsCount: 3, pendingCount: 0 }), { errors: null, selecting: null });
+  const { manage } = lesson();
+  assert.deepEqual(lessonChips({ manage, failedCount: 0, readyCount: 3, participantsCount: 3, pendingCount: 0 }), { errors: null, selecting: null });
   // «подбор идёт» only while a pick still runs (93-sync-lessons §1.9): a failed one is not "in progress".
-  assert.deepEqual(lessonChips({ failedCount: 2, readyCount: 1, participantsCount: 3, pendingCount: 0 }), { errors: 2, selecting: null });
-  assert.deepEqual(lessonChips({ failedCount: 1, readyCount: 1, participantsCount: 3, pendingCount: 1 }), { errors: 1, selecting: { ready: 1, total: 3 } });
+  assert.deepEqual(lessonChips({ manage, failedCount: 2, readyCount: 1, participantsCount: 3, pendingCount: 0 }), { errors: 2, selecting: null });
+  assert.deepEqual(lessonChips({ manage, failedCount: 1, readyCount: 1, participantsCount: 3, pendingCount: 1 }), { errors: 1, selecting: { ready: 1, total: 3 } });
   // A manual lesson of one student whose set is still empty is not «подбор идёт 0 / 1».
-  assert.deepEqual(lessonChips({ failedCount: 0, readyCount: 0, participantsCount: 1, pendingCount: 0 }), { errors: null, selecting: null });
+  assert.deepEqual(lessonChips({ manage, failedCount: 0, readyCount: 0, participantsCount: 1, pendingCount: 0 }), { errors: null, selecting: null });
   assert.equal(isUntimedLesson({ startsAt: null, status: "PLANNED" }), true);
   assert.equal(isUntimedLesson({ startsAt: null, status: "FINISHED" }), false);
   assert.equal(isUntimedLesson({ startsAt: at(18, 10), status: "PLANNED" }), false);
 });
 
 test("lessonRowMark: the first of «Идёт», the pick, «Завершено» — the last only above the fold (98 §3.5)", () => {
-  const facts = { status: "PLANNED" as const, startsAt: at(17, 17), durationMinutes: 60, failedCount: 0, readyCount: 1, participantsCount: 1, pendingCount: 0 };
+  const facts = { manage: lesson().manage, status: "PLANNED" as const, startsAt: at(17, 17), durationMinutes: 60, failedCount: 0, readyCount: 1, participantsCount: 1, pendingCount: 0 };
   const active = { ...facts, status: "ACTIVE" as const, startsAt: at(16, 11, 30) };
   assert.equal(lessonRowMark(facts, now, false), null);
   // Failed picks are no mark: they stand under the caption with a word, and leave the place on the right alone.
@@ -141,7 +142,17 @@ test("a mark takes the place of the audience, and the audience goes behind the t
 });
 
 test("failed picks have their own line: the student stays on the right", () => {
-  const row = view({ title: "Пробник", nameNearTime: "Пробник", autoTitle: false, failedCount: 1 });
+  const row = view({ title: "Пробник", nameNearTime: "Пробник", autoTitle: false, failedCount: 1, manage: { ...lesson().manage, hasNumbers: false } });
   assert.deepEqual([row.errors, row.mark, row.meta], ["ошибка подбора: 1", null, "Илья Смирнов"]);
   assert.equal(view().errors, null);
+});
+
+test("an edit that was refused does not make a ready lesson of one student look broken", () => {
+  // «Замени 220 на что-нибудь посложнее» did not work: his set is there as it was.
+  const row = view({ failedCount: 1, readyCount: 0 });
+  assert.equal(row.errors, null);
+  assert.ok(!row.spoken.some((part) => part.includes("ошибка") || part.includes("Ошибка")));
+  // His set is empty, or there are several students and the list does not know whose is.
+  assert.equal(view({ failedCount: 1, readyCount: 0, manage: { ...lesson().manage, hasNumbers: false } }).errors, "ошибка подбора: 1");
+  assert.equal(view({ failedCount: 1, participantsCount: 3, soloStudentName: null }).errors, "ошибка подбора: 1");
 });

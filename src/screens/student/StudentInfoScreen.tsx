@@ -5,7 +5,7 @@ import type { ExamKind } from '@/domain/exam-kind';
 import { EGE_PROFILE_MIN_PRIMARY, EGE_PROFILE_SCALE, getEgeProfileTasks, getOgeGrades, getOgeTasks } from '@/domain/exam-scores';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useScreenFocused } from '@/navigation';
-import { Hint } from '@/providers';
+import { useHintsEnabled } from '@/providers';
 import { DetailAppBar, HeadingSwitch, ShellAppBar } from '@/screens/shell';
 import { makeStyles, useTheme } from '@/theme';
 import { Enter, Panels, Screen, Text } from '@/ui';
@@ -30,8 +30,8 @@ export type StudentInfoScreenProps = {
  * the profile, not this very page: «‹ Назад» of the profile came back here, and there was no way out of the two. The back
  * button of Android does the same.
  *
- * The pass threshold is the framed chip of the scale; the sentence that says so is the scale's Hint and part
- * of that chip's accessible name.
+ * The pass threshold is the framed chip of the scale; what the frame means stands under it always, in one short line — with the
+ * hints on it is the site's fuller sentence, which is part of that chip's accessible name.
  */
 export function StudentInfoScreen({ exam }: StudentInfoScreenProps) {
   const styles = useStyles();
@@ -41,6 +41,7 @@ export function StudentInfoScreen({ exam }: StudentInfoScreenProps) {
   const info = dict.student.info;
   const threshold = EGE_PROFILE_SCALE.find((row) => row.primary === EGE_PROFILE_MIN_PRIMARY);
   const thresholdLine = threshold ? format(t.threshold, { primary: threshold.primary, secondary: threshold.secondary }) : null;
+  const hints = useHintsEnabled();
 
   const navigation = useAppNavigation();
   const focused = useScreenFocused();
@@ -95,12 +96,10 @@ export function StudentInfoScreen({ exam }: StudentInfoScreenProps) {
             </ExamSection>
             <ExamSection title={t.scaleTitle} testID="exam-section-scale">
               <ScoreScaleGrid rows={EGE_PROFILE_SCALE} highlightPrimary={EGE_PROFILE_MIN_PRIMARY} highlightLabel={thresholdLine ?? undefined} />
-              {thresholdLine ? (
-                <Hint>
-                  <Text variant="hint" color="textMuted" style={styles.hint} testID="exam-scale-threshold">
-                    {thresholdLine}
-                  </Text>
-                </Hint>
+              {threshold ? (
+                <Text variant="hint" color="textMuted" style={styles.hint} testID="exam-scale-threshold">
+                  {hints ? thresholdLine : format(m.student.info.threshold, { primary: threshold.primary, secondary: threshold.secondary })}
+                </Text>
               ) : null}
             </ExamSection>
           </Panels>

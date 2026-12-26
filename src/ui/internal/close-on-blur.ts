@@ -41,6 +41,9 @@ const readScreenFocus = useIsFocused;
  * screen under a screen pushed on the root stack is not focused either) and re-renders on every change.
  */
 export function useNavigationFocused(): boolean {
+  // `readScreenFocus` is no hook by its name, so the React Compiler kept its first answer for as long as `navigation` was the same
+  // object: a pushed screen of a tab that had been left went on being «in front», and the window of a call stood over its button.
+  'use no memo';
   const navigation = useContext(NavigationContext);
   return navigation ? readScreenFocus() : true;
 }

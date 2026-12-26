@@ -3,9 +3,10 @@ import { View } from 'react-native';
 import type { LessonBoardSubmission } from '@/api/types';
 import { PhotoThumb } from '@/components/files';
 import { shortDateTime } from '@/domain/dates';
+import { keepTogether } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Icon, Spinner, Text, TextButton } from '@/ui';
+import { FactLine, Spinner, Text, TextButton, accessibilityLabelOf } from '@/ui';
 
 import { minutesAgo } from './board-logic';
 
@@ -30,11 +31,11 @@ export type SubmissionInfoProps = {
 
 /**
  * The latest submission of a lesson item (docs/spec/05-teacher-lessons-plans.md §1.3 "Submission info
- * line"; layout: mockup `T-board`): the photos, and next to them when it was sent, how long the problem
- * took (a clock and the minutes), the check state and the teacher-only remarks. Correct / incorrect
- * verdicts set the result automatically, so only "not recognised", "not checked by the AI" (the day's limit was over)
- * and the instruction-text flag are spelled out — in red, because the number then waits for the teacher. The site's
- * words around the figures («сдал …», «… на номер») stay in the accessible names.
+ * line"; layout: mockup `T-board`): the photos, and next to them when it was sent and how long the problem took («11 мин назад» ·
+ * «1 мин на номер»: a clock with «1 мин» beside the first one read as a second time of the hand-in), the check state and the
+ * teacher-only remarks. Correct / incorrect verdicts set the result automatically, so only "not recognised", "not checked by the
+ * AI" (the day's limit was over) and a note to the checker are spelled out — in red, because the number then waits for the
+ * teacher, and in one short line each: what the note says stands in «Решение и ответ», beside the photo.
  */
 export function SubmissionInfo({ submission, spentMinutes, now, live, unmarked, onOpenPhoto, onReview, numberLabel, testID }: SubmissionInfoProps) {
   const styles = useStyles();
@@ -48,10 +49,8 @@ export function SubmissionInfo({ submission, spentMinutes, now, live, unmarked, 
   // has no hover, and «сдал 4826 мин назад» on a lesson of last week says nothing — outside a running
   // lesson the line carries the tooltip's value (the moment of the submission, in the device zone).
   const when = live ? (ago === 0 ? t.justNow : format(t.minutesAgo, { n: ago })) : shortDateTime(submission.submittedAt, locale, zone, now);
-  const injection =
-    submission.status === 'DONE' && submission.injectionSuspected
-      ? `${t.injectionSuspected}${submission.injectionNote ? `: ${submission.injectionNote}` : ''} — ${t.injectionCheckYourself}`
-      : null;
+  const spent = typeof spentMinutes === 'number' ? format(t.minutesOnNumber, { n: spentMinutes }) : null;
+  const sent = format(t.submittedAgo, { ago: when });
 
   return (
     <View style={styles.block} testID={testID}>
@@ -77,19 +76,7 @@ export function SubmissionInfo({ submission, spentMinutes, now, live, unmarked, 
             <Spinner size={theme.sizes.icon.sm} color="accentSolid" />
           </View>
         ) : (
-          <View style={styles.line}>
-            <Text variant="small" color="textMuted" tabular accessibilityLabel={format(t.submittedAgo, { ago: when })}>
-              {when}
-            </Text>
-            {typeof spentMinutes === 'number' ? (
-              <View accessible accessibilityLabel={format(t.minutesOnNumber, { n: spentMinutes })} style={styles.spent}>
-                <Icon name="clock" size={theme.sizes.icon.sm} color="textMuted" />
-                <Text variant="small" color="textMuted" tabular>
-                  {format(dict.planner.common.minutesShort, { n: spentMinutes })}
-                </Text>
-              </View>
-            ) : null}
-          </View>
+          <FactLine facts={[keepTogether(when), spent ? keepTogether(spent) : null]} tabular accessibilityLabel={accessibilityLabelOf([sent, spent])} testID={testID ? `${testID}-when` : undefined} />
         )}
         {submission.status === 'FAILED' ? (
           <Text variant="small" color="redText">
@@ -102,10 +89,10 @@ export function SubmissionInfo({ submission, spentMinutes, now, live, unmarked, 
             {submission.checkSkipped ? t.notChecked : t.uncertain}
           </Text>
         ) : null}
-        {injection ? (
-          // Teacher-only: the model found an instruction to the checker on the photo. The verdict is untouched.
-          <Text variant="small" color="redText">
-            {injection}
+        {submission.status === 'DONE' && submission.injectionSuspected ? (
+          // Teacher-only: the model found a note to the checker on the photo. The verdict is untouched.
+          <Text variant="small" color="redText" testID={testID ? `${testID}-note` : undefined}>
+            {m.planner.lessonBoard.checkerNote}
           </Text>
         ) : null}
         {onReview ? (
@@ -127,6 +114,5 @@ const useStyles = makeStyles((t) => ({
   photos: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.xs, flexShrink: 0, maxWidth: '60%' },
   texts: { flex: 1, minWidth: 0, gap: t.space.xxxs },
   line: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: t.space.md, rowGap: t.space.xxxs },
-  spent: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
   review: { alignSelf: 'flex-start' },
 }));

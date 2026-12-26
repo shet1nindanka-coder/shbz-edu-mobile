@@ -49,7 +49,8 @@ export function HomeworkCard<T extends HomeworkCardHomework>({ homework, nowMs, 
   // «ДЗ 2 · Логарифмы, Дроби»: every topic of the homework, numbered by the main one (91 §2.6).
   const title = homeworkLabelWithTopics(homework, dict.common);
   const completed = isHomeworkCompleted(homework);
-  const deadline = deadlineCaption(homework.deadlineAt, completed, nowMs, locale, m.common.deadline, zone);
+  // With its hour, as on the page of the homework: «до понедельника» leaves a day of doubt.
+  const deadline = deadlineCaption(homework.deadlineAt, completed, nowMs, locale, m.common.deadline, zone, { withTime: true });
   // SPEC-GAP: the site list has no "check running" mark; `latestCheckStatus` exists in the mobile DTO for
   // the list, so a homework whose check is in flight says so with the site's own wording.
   const state = homeworkRowState(homework, news);

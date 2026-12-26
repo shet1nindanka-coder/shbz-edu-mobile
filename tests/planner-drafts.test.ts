@@ -15,6 +15,7 @@ import {
   draftAddTopic,
   draftCreatedAt,
   draftDeadlineCaption,
+  draftChoice,
   draftFormReady,
   draftFormStart,
   draftPickerTopics,
@@ -26,6 +27,8 @@ import {
   draftStateText,
   draftTotalTime,
   formPickerTopics,
+  givenHomework,
+  homeworkGivenTo,
   issueOutcomeOf,
   issueStampSignature,
   issuedPortion,
@@ -36,11 +39,12 @@ import {
   replaceDraftItems,
   sameDraftSeed,
   setNumberIds,
-  shownDraftItem,
   shownPlanError,
   stillIssued,
   toDraftItems,
+  memberFact,
   withDraftNumbers,
+  withLessonHomework,
 } from "@/screens/planner/drafts/drafts-logic";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { getMobileDictionary } from "@/i18n/mobile";
@@ -127,6 +131,9 @@ test("draftRowMark: the first of errors, the pick, «1/3», the size of the only
   // Under «Выданные» nothing is left to say of several; one student keeps the size of his set.
   assert.equal(draftRowMark(plan({ issuedCount: 3 })), null);
   assert.deepEqual(draftRowMark(plan({ participantsCount: 1, soloItemsCount: 4, issuedCount: 1 })), { kind: "numbers", count: 4 });
+  // An edit that changed nothing: the numbers of the only student are there, and nothing is an error.
+  assert.deepEqual(draftRowMark(plan({ participantsCount: 1, soloItemsCount: 26, failedCount: 1 })), { kind: "numbers", count: 26 });
+  assert.deepEqual(draftRowMark(plan({ participantsCount: 1, soloItemsCount: 0, failedCount: 1 })), { kind: "errors", count: 1 });
   assert.equal(draftRowMark(plan({ participantsCount: 1, soloItemsCount: 0 })), null);
 });
 
@@ -344,12 +351,43 @@ test("draftStateText: whose eyes the draft is hidden from, how much of it is iss
   assert.equal(draftStateText({ issued: 1, total: 1 }, texts), "Выдано");
 });
 
-test("shownDraftItem: the picked number, else the first counted one, else the first", () => {
-  const items = [item("120"), item("124", { studentStatus: "YELLOW" }), item("127", { studentStatus: "RED" })];
-  assert.equal(shownDraftItem(items, "num_127")?.number, "127");
-  assert.equal(shownDraftItem(items, "num_gone")?.number, "124");
-  assert.equal(shownDraftItem([item("120"), item("127", { studentStatus: "RED" })], undefined)?.number, "120");
-  assert.equal(shownDraftItem([], undefined), null);
+test("draftChoice: the first counted number, else the first", () => {
+  assert.equal(draftChoice([item("120"), item("124", { studentStatus: "YELLOW" }), item("127", { studentStatus: "RED" })])?.number, "124");
+  assert.equal(draftChoice([item("120"), item("127", { studentStatus: "RED" })])?.number, "120");
+  assert.equal(draftChoice([]), null);
+});
+
+test("withLessonHomework: the newest draft of a lesson first, each once, ten at most", () => {
+  assert.deepEqual(withLessonHomework([], "hp_1"), ["hp_1"]);
+  assert.deepEqual(withLessonHomework(["hp_2", "hp_1"], "hp_1"), ["hp_1", "hp_2"]);
+  const many = Array.from({ length: 12 }, (_, index) => `hp_${index}`).reduce<readonly string[]>((ids, id) => withLessonHomework(ids, id), []);
+  assert.equal(many.length, 10);
+  assert.equal(many[0], "hp_11");
+});
+
+test("givenHomework and homeworkGivenTo: who has the homework of a lesson now, and until when", () => {
+  const older = { ...boardOf([participant("lev", { issuedAssignmentId: "hw_1" }), participant("maria", { issuedAssignmentId: "hw_2" })]), deadlineAt: iso(DAY) };
+  // A cancelled homework has lost its stamp: a draft again.
+  const newer = { ...boardOf([participant("lev", { issuedAssignmentId: "hw_3" }), participant("zahar")]), deadlineAt: iso(3 * DAY) };
+  assert.deepEqual(givenHomework(newer), { issued: ["lev"], drafted: ["zahar"] });
+  assert.deepEqual([...homeworkGivenTo([newer, older])], [["usr_lev", iso(3 * DAY)], ["usr_maria", iso(DAY)]]);
+});
+
+test("memberFact: «ДЗ уже выдано», else «не был», else «решено 4 из 9»", () => {
+  const result = (...results: (LessonBoardItem["result"])[]) => results.map((value) => ({ result: value }) as LessonBoardItem);
+  const participants = [
+    { studentId: "polina", attendance: "PRESENT" as const, items: result("SOLVED", "PARTIAL", "NOT_SOLVED", "SKIPPED") },
+    { studentId: "maria", attendance: "ABSENT" as const, items: result("SKIPPED") },
+    { studentId: "empty", attendance: "PRESENT" as const, items: [] },
+  ];
+  const fact = (id: string, given = new Map<string, string | null>()) => memberFact(id, given, participants);
+  assert.deepEqual(fact("polina"), { kind: "solved", solved: 2, total: 4 });
+  assert.deepEqual(fact("maria"), { kind: "away", attendance: "ABSENT" });
+  assert.deepEqual(fact("maria", new Map([["maria", iso(DAY)]])), { kind: "given", until: iso(DAY) });
+  assert.deepEqual(fact("polina", new Map([["polina", null]])), { kind: "given", until: null });
+  assert.equal(fact("empty"), null);
+  // The lesson is not read yet: the names stand alone.
+  assert.equal(memberFact("polina", new Map(), []), null);
 });
 
 test("toDraftItems: a draft shows only the main part with the draft's fields", () => {

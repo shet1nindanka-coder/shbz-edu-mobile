@@ -6,7 +6,7 @@ import { makeStyles } from '@/theme';
 import { MetricPill, Text } from '@/ui';
 
 import { DraftCaption, useDraftFacts } from './draft-facts';
-import { issuedToAll } from './drafts-logic';
+import { failedPicks, issuedToAll } from './drafts-logic';
 
 export type DraftSummaryProps = {
   plan: HomeworkPlanListItem;
@@ -33,7 +33,7 @@ export function DraftSummary({ plan, now }: DraftSummaryProps) {
     plan.soloItemsCount ? <MetricPill key="tasks" label={board.tasks} value={plan.soloItemsCount} /> : null,
     several && plan.issuedCount > 0 ? <MetricPill key="issued" label={board.issued} value={format(doneOf, { done: plan.issuedCount, total: plan.participantsCount })} /> : null,
     several && plan.pendingCount > 0 ? <MetricPill key="selecting" label={names.selecting} value={format(doneOf, { done: plan.readyCount, total: plan.participantsCount })} /> : null,
-    plan.failedCount > 0 ? <MetricPill key="errors" label={names.errors} value={plan.failedCount} tone="danger" /> : null,
+    failedPicks(plan) > 0 ? <MetricPill key="errors" label={names.errors} value={plan.failedCount} tone="danger" /> : null,
   ].filter((figure) => figure !== null);
 
   return (

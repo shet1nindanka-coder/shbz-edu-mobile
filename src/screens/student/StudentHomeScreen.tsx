@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
-import type { HomeworkSummaryDto } from '@/api/types';
+import type { HomeworkSummaryDto, ScheduleLessonDto } from '@/api/types';
 import { useScheduleChangeRefresh } from '@/components/schedule-refresh';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { correctedNow } from '@/domain/server-clock';
@@ -22,7 +22,9 @@ import { ProgressCard } from './study/progress-card';
 import { RefreshError, staleDataFailure } from './study/refresh-error';
 import { countUpcomingOpenLessons, splitStudentSchedule } from './study/schedule-model';
 import { ScheduleNextUp } from './study/schedule-next-up';
+import { ScheduleRequests } from './study/schedule-requests';
 import { StarterCard } from './study/starter-card';
+import { useLessonSheet } from './study/use-lesson-sheet';
 import { WeekCard } from './study/week-card';
 import { HomeworkCard } from './work/homework-card';
 
@@ -31,7 +33,8 @@ const TICK_MS = 20_000;
 
 /**
  * `student.home` — «Обзор» (93-sync-student S1; layout: docs/design/glass-over-paper.md, the text diet of §1a).
- * From the top: the next lesson (the one after it within a week under a hairline); then either «С чего
+ * From the top: the lessons he has asked to be let into, while the teacher has not answered; the next lesson (the one after it
+ * within a week under a hairline) — a press on either opens the lesson's window over this page; then either «С чего
  * начать» for a newcomer — no homework, no marks, no streak — or the nearest homeworks, the very rows of «дз» (`HomeworkCard`:
  * «фото не отправлено · до вторника», «Проверяется…», «1/3»; what is to be handed in next stands first, the overdue ones last),
  * «Все ДЗ» with the number of overdue ones when not every homework fits, the week and «Мой прогресс» by topic. Nothing stands
@@ -69,6 +72,7 @@ export function StudentHomeScreen() {
     queryKey: qk('studentStudy', 'getProgressTopics'),
     queryFn: ({ signal }) => api.studentStudy.getProgressTopics({ signal }),
   });
+  const lessonSheet = useLessonSheet();
   const news = useHomeworkNews();
   const streak = useStudentStreak();
   // The same day the streak is counted on everywhere in the shell.
@@ -106,7 +110,13 @@ export function StudentHomeScreen() {
   const openLesson = () => navigation.open({ screen: 'student.lesson' });
   const openHomework = (homework: HomeworkSummaryDto) => navigation.open({ screen: 'student.homework', assignmentId: homework.id });
 
-  const nextUp = <ScheduleNextUp variant="lesson" lessons={own} now={now} onEnterLesson={openLesson} onOpenLesson={(lesson) => navigation.open({ screen: 'student.deadlines', lesson: lesson.id })} />;
+  const showLesson = (lesson: ScheduleLessonDto) => lessonSheet.open(lesson.id);
+  const nextUp = (
+    <>
+      <ScheduleRequests lessons={lessons} now={now} onOpenLesson={showLesson} />
+      <ScheduleNextUp variant="lesson" lessons={own} now={now} onEnterLesson={openLesson} onOpenLesson={showLesson} />
+    </>
+  );
   const starterCard = (
     <StarterCard
       openLessonCount={countUpcomingOpenLessons(lessons)}
@@ -242,6 +252,7 @@ export function StudentHomeScreen() {
             </Panel>
           </Panels>
         )}
+        {lessonSheet.sheet}
       </Screen>
     );
   }
@@ -262,6 +273,7 @@ export function StudentHomeScreen() {
           {progressCard}
         </>
       )}
+      {lessonSheet.sheet}
     </Screen>
   );
 }

@@ -673,14 +673,16 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
     const current = q.homeworkNumbers(assignment.id);
     const statuses = q.statusMap(assignment.studentId);
     const verdictIds = new Set(q.homeworkChecks(assignment.id).flatMap((check) => q.checkResults(check.id).map((result) => result.homeworkNumberId)));
+    const locked = new Set(current.map((number) => number.id).filter((id) => (statuses.get(id) ?? null) !== null || verdictIds.has(id)));
     const wish = interpretSetEdit(q, {
       instruction: state.instruction,
       current: current.map((number) => number.id),
       studentId: assignment.studentId,
       mainTopicId: assignment.topicId,
+      locked,
     });
     const plan = planHomeworkEdit({
-      current: current.map((number) => ({ homeworkNumberId: number.id, locked: (statuses.get(number.id) ?? null) !== null || verdictIds.has(number.id) })),
+      current: current.map((number) => ({ homeworkNumberId: number.id, locked: locked.has(number.id) })),
       removeNumberIds: wish.remove,
       addNumberIds: wish.add,
       solvedNumberIds: new Set([...statuses].filter(([, status]) => status === "GREEN" || status === "YELLOW").map(([id]) => id)),

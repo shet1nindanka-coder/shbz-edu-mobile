@@ -52,8 +52,9 @@ export function NumberSearchScreen() {
 
   const view = answer && !failure ? suggestView(answer, t) : null;
   const failureText = failure ? errorText(failure.error, dict.connection.serverFailed) : null;
-  // Until something is found or missed. Not a hint: without a homework a beginner knows no number at all.
-  const formatText = view || failure ? null : user.role === 'STUDENT' ? t.studentFormat : null;
+  // Until something is found or missed. Not a hint: without a homework a beginner knows no number at all. Letters have their own
+  // answer, «Только цифры», and one is enough.
+  const formatText = view || failure || letters ? null : user.role === 'STUDENT' ? t.studentFormat : null;
   // iOS has no live regions.
   useAnnounce([letters ? t.digitsOnly : null, failureText ?? view?.note].filter(Boolean).join(' '));
 

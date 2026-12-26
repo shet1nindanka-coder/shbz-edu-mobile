@@ -15,8 +15,8 @@ import {
   mainTileOf,
   qualityPlan,
   shortNames,
-  shownAspect,
   weakNow,
+  windowTileOf,
 } from "@/screens/lesson-call/logic";
 import type { CallSnapshot, CallTile, CallVideo } from "@/services/call";
 
@@ -142,10 +142,28 @@ describe("the large tile", () => {
     assert.equal(mainTileOf(snapshot({ pinnedKey: ME.key, speakerId: "kirill" }), null), ME);
     assert.equal(mainTileOf(snapshot({ tiles: [ME] }), null), ME);
   });
-  it("its shape is what the viewer sees: turned, and none without a camera", () => {
-    assert.equal(shownAspect(ANNA, 0), 3 / 4);
-    assert.equal(shownAspect(ANNA, 90), 4 / 3);
-    assert.equal(shownAspect(tile("x", { video: null }), 0), null);
+  it("in the window it is somebody with a picture: a speaker without a camera does not take the place of the teacher", () => {
+    const silent = tile("maria", { video: null });
+    const dasha = tile("dasha");
+    const tiles = [silent, KIRILL, dasha, ANNA, ME];
+    const shown = (patch: Partial<CallSnapshot>, previous: string | null = null) => windowTileOf(snapshot({ tiles, ...patch }), previous);
+    assert.equal(shown({}), ANNA);
+    assert.equal(shown({ speakerId: "maria" }), ANNA);
+    assert.equal(shown({ speakerId: "maria" }, KIRILL.key), KIRILL);
+    assert.equal(shown({ speakerId: "maria" }, silent.key), ANNA);
+    assert.equal(shown({ speakerId: "dasha" }, KIRILL.key), dasha);
+    // What was pinned by hand, and a shared screen, are first as everywhere; the page keeps the rules of the site.
+    assert.equal(shown({ pinnedKey: silent.key, speakerId: "dasha" }), silent);
+    const screen = tile("anna", { role: "leader", screen: true });
+    assert.equal(shown({ tiles: [...tiles, screen], speakerId: "dasha" }), screen);
+    assert.equal(mainTileOf(snapshot({ tiles, speakerId: "maria" }), KIRILL.key), silent);
+  });
+  it("without the teacher's picture anybody with one is shown, and with nobody's it is as on the page", () => {
+    const anna = tile("anna", { role: "leader", video: null });
+    const silent = tile("maria", { video: null });
+    assert.equal(windowTileOf(snapshot({ tiles: [anna, silent, KIRILL, ME] }), null), KIRILL);
+    assert.equal(windowTileOf(snapshot({ tiles: [silent, anna, ME], speakerId: "maria" }), null), silent);
+    assert.equal(windowTileOf(snapshot({ tiles: [ME] }), null), ME);
   });
 });
 
@@ -226,7 +244,9 @@ describe("the main button of the check", () => {
   it("says what the press does now", () => {
     assert.equal(joinButton(snapshot({ status: "preview" })), "join");
     assert.equal(joinButton(snapshot({ status: "preview", cameraOn: false, cameraBusy: true })), "join");
-    assert.equal(joinButton(snapshot({ status: "preview", cameraOn: false })), "joinWithout");
+    assert.equal(joinButton(snapshot({ status: "preview", cameraOn: false })), "withoutCamera");
+    assert.equal(joinButton(snapshot({ status: "preview", micOn: false })), "withoutMic");
+    assert.equal(joinButton(snapshot({ status: "preview", cameraOn: false, micOn: false })), "withoutBoth");
     assert.equal(joinButton(snapshot({ status: "connecting" })), "joining");
     assert.equal(joinButton(snapshot({ status: "preview", problem: { kind: "elsewhere" } })), "moveHere");
     assert.equal(joinButton(snapshot({ status: "preview", problem: { kind: "network" } })), "retry");

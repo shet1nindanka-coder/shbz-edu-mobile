@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { breakAtDot, keepDashes, keepEnd, keepNames, keepTimes, keepTogether, keepWhen, keepLead, nameLines } from "@/domain/keep-together";
+import { breakAtDot, breakQuotes, factsOf, keepDashes, keepEnd, keepNames, keepTimes, keepTogether, keepWhen, keepLead, nameLines, titleFacts, titleLines } from "@/domain/keep-together";
 
 test("keepTogether: a short fact goes to the next line as one", () => {
   assert.equal(keepTogether("занятий: 12"), "занятий:\u00a012");
@@ -34,6 +34,69 @@ test("nameLines: a lesson is named the same way in every list, and no dot hangs"
   assert.equal(nameLines(long), "Открытое занятие\nПроизводная и исследование функций");
   assert.equal(nameLines(long, { lines: 2 }), "Открытое занятие\u00a0· Производная и исследование функций");
   assert.equal(nameLines(long, { fits: 60 }), "Открытое занятие\u00a0· Производная и исследование функций");
+});
+
+/** What the title of a pushed screen has beside its buttons: a phone with «⋯» (24), an iPad with four of them (34). */
+const PHONE = (window: number) => window - 2 * 16 - 44 - 12;
+const IPAD = (window: number) => window - 2 * 24 - 4 * 44 - 3 * 8 - 16;
+const spaces = (text: string) => text.replaceAll("\u00a0", " ");
+
+test("titleLines: a title breaks at its dot, and the dot goes", () => {
+  const open = "Открытое занятие · Производная";
+  const solo = "Индивидуальное · Квадратные функции";
+  for (const room of [PHONE(402), PHONE(375)]) {
+    assert.equal(titleLines(open, room, 24), "Открытое занятие\nПроизводная");
+    assert.equal(titleLines(solo, room, 24), "Индивидуальное\nКвадратные функции");
+    assert.equal(titleLines("Домашнее задание 3 · Квадратные функции", room, 24), "Домашнее задание 3\nКвадратные функции");
+  }
+  // An iPad upright holds the second name in two lines, on its side both stand in one, with the dot.
+  assert.equal(titleLines(solo, IPAD(820), 34), "Индивидуальное\nКвадратные функции");
+  assert.equal(spaces(titleLines(open, IPAD(1194), 34)), open);
+  assert.equal(spaces(titleLines(solo, IPAD(1194), 34)), solo);
+  // A name with no-break spaces, as a caller may have held it.
+  assert.equal(titleLines(keepTimes(open), PHONE(402), 24), "Открытое занятие\nПроизводная");
+});
+
+test("titleLines: a short lead takes the topic along, unless its word would be torn", () => {
+  assert.equal(titleLines("ДЗ 1 · Логарифмические уравнения", PHONE(402), 24), "ДЗ\u00a01\u00a0·\u00a0Логарифмические уравнения");
+  assert.equal(titleLines("№ 204 · Софья Орлова", 200, 24), "№\u00a0204\u00a0·\u00a0Софья Орлова");
+  // 360 pt: «ДЗ 1 · Логарифмические» is wider than the line and has no place to break.
+  assert.equal(spaces(titleLines("ДЗ 1 · Логарифмические уравнения", PHONE(360), 24)), "ДЗ 1\nЛогарифмические уравнения");
+});
+
+test("titleLines: several dots, no dot, a quoted name, a text broken already", () => {
+  assert.equal(titleLines("Софья Орлова · ДЗ 1 · Логарифмические уравнения", PHONE(402), 24), "Софья Орлова\u00a0· ДЗ 1\nЛогарифмические уравнения");
+  assert.equal(titleLines("№ 204 · Константин Константинопольский · Пробник", PHONE(402), 24), "№\u00a0204\u00a0·\u00a0Константин Константинопольский\nПробник");
+  assert.equal(titleLines("Математика, вторник 18:00", 100, 24), "Математика, вторник\u00a018:00");
+  assert.equal(spaces(titleLines("Удалить занятие «Открытое занятие · Производная»?", 200, 17)), "Удалить занятие «Открытое занятие · Производная»?");
+  assert.equal(titleLines("Открытое занятие\nПроизводная", 100, 24), "Открытое занятие\nПроизводная");
+});
+
+test("factsOf: a line of facts comes apart at its dots", () => {
+  assert.deepEqual(factsOf("Ведёт Анна Петрова\u00a0· Записано: 2"), ["Ведёт Анна Петрова", "Записано: 2"]);
+  assert.deepEqual(factsOf("сб, 19 декабря, 16:00 · 60 мин · занято 5 из 6"), ["сб, 19 декабря, 16:00", "60 мин", "занято 5 из 6"]);
+  assert.deepEqual(factsOf("время не назначено"), ["время не назначено"]);
+});
+
+test("titleLines: a run that cannot break is not trusted to the last point", () => {
+  assert.equal(titleLines("Homework 3 · Квадратные функции, Производная", 250, 20), "Homework\u00a03\nКвадратные функции, Производная");
+  assert.equal(titleLines("ДЗ 3 · Квадратные функции, Производная", 250, 20), "ДЗ\u00a03\u00a0·\u00a0Квадратные функции, Производная");
+});
+
+test("titleFacts: a title of a row breaks between its parts, a short lead goes with the part after it", () => {
+  assert.deepEqual(titleFacts("Парабола: вершина и нули · Квадратные функции"), ["Парабола: вершина и нули", "Квадратные функции"]);
+  assert.deepEqual(titleFacts("Производная и исследование функций\u00a0· 2\u00a0номера"), ["Производная и исследование функций", "2\u00a0номера"]);
+  assert.deepEqual(titleFacts("ДЗ 1 · Логарифмы · выбрано 2"), ["ДЗ\u00a01\u00a0·\u00a0Логарифмы", "выбрано 2"]);
+  // “Homework 3” alone on a line says as little as «ДЗ 3».
+  assert.deepEqual(titleFacts("Homework 3 · Quadratic functions"), ["Homework\u00a03\u00a0·\u00a0Quadratic functions"]);
+  // Nothing to break at, broken already, or the dot is of a name in quotes.
+  for (const title of ["Математика", "Открытое занятие\nПроизводная", "Доска «Открытое занятие · Производная»"]) assert.deepEqual(titleFacts(title), [title]);
+});
+
+test("breakQuotes: a name inside a sentence breaks at its dot", () => {
+  assert.equal(breakQuotes("Доска занятия «Открытое занятие · Производная» сохранена"), "Доска занятия «Открытое\u00a0занятие\nПроизводная» сохранена");
+  assert.equal(breakQuotes("The board of “Open lesson · Derivative” is saved"), "The board of “Open\u00a0lesson\nDerivative” is saved");
+  assert.equal(breakQuotes("Верно: 113 · Перерешать: 121"), "Верно: 113 · Перерешать: 121");
 });
 
 test("keepLead: «ДЗ ·» takes the first word of the topic along", () => {

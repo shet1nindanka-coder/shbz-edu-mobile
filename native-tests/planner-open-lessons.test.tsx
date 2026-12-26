@@ -255,19 +255,32 @@ describe('open lesson board', () => {
     expect(hasTestId(app, `lesson-join-request-${request.id}`)).toBe(true);
   });
 
-  it('the attendance chip of a running lesson cycles and is saved', async () => {
+  it('the attendance of a running lesson is one choice out of four words, saved once', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons/les_live' });
     const save = jest.spyOn(app.runtime.api.planner, 'setAttendance');
     await tap(app, '#lesson-participant-toggle-lp_les_live_kirill');
     await slide(app);
     const chip = () => byTestId(app, 'lesson-attendance-lp_les_live_kirill');
     expect(chip()).toBeTruthy();
-    const before = textOf(chip()!);
+    expect(textOf(chip()!)).toBe('не отмечено');
     await tap(app, '#lesson-attendance-lp_les_live_kirill');
-    await app.settle();
+    await slide(app);
+    // Nothing is saved on the way to the word.
+    expect(save).not.toHaveBeenCalled();
+    expect(['PRESENT', 'LATE', 'ABSENT', 'EXCUSED'].map((mark) => textOf(byTestId(app, `lesson-attendance-${mark}`)!))).toEqual(['был', 'опоздал', 'не был', 'по уважительной']);
+    await tap(app, '#lesson-attendance-ABSENT');
+    await slide(app);
+    expect(save.mock.calls.map((args) => args.slice(0, 3))).toEqual([['les_live', 'lp_les_live_kirill', 'ABSENT']]);
+    expect(textOf(chip()!)).toBe('не был');
+    expect(hasTestId(app, 'lesson-attendance-sheet')).toBe(false);
+    expect(hasTestId(app, 'lesson-participant-sheet')).toBe(true);
+    // The word that stands already only closes the choice.
+    await tap(app, '#lesson-attendance-lp_les_live_kirill');
+    await slide(app);
+    await tap(app, '#lesson-attendance-ABSENT');
+    await slide(app);
     expect(save).toHaveBeenCalledTimes(1);
-    expect(save.mock.calls[0].slice(0, 2)).toEqual(['les_live', 'lp_les_live_kirill']);
-    expect(textOf(chip()!)).not.toBe(before);
+    expect(hasTestId(app, 'lesson-attendance-sheet')).toBe(false);
   });
 
   it('«Изменить с ИИ»: an edit needs a request; adding sends how many numbers', async () => {

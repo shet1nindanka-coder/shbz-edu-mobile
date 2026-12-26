@@ -4,6 +4,7 @@
 import { describe, expect, it } from '@jest/globals';
 
 import { byTestId, hasTestId, visibleText, visit } from './support/drive';
+import type { AppHandle } from './support/launch';
 import { all, textOf, type HostNode } from './support/tree';
 
 const ANNA = 'teacher@example.com';
@@ -11,6 +12,9 @@ const DEV = 'dev@example.com';
 
 /** The site keeps a number with its unit by a no-break space; the words are what is compared here. */
 const plain = (text: string): string => text.replace(/\u00a0/g, ' ');
+/** What the parts of it are called for a screen reader: a line of facts («Черновик · ученик его не видит») draws its dots, they are no text. */
+const saidIn = (app: AppHandle, id: string): string =>
+  plain(all(byTestId(app, id)!, (node) => typeof node.props.accessibilityLabel === 'string').map((node) => String(node.props.accessibilityLabel)).join(' | '));
 
 /** Whether `node` is rendered inside `ancestor`. */
 function within(ancestor: HostNode, node: HostNode): boolean {
@@ -106,7 +110,7 @@ describe('lesson board: when the lesson is and how much of it is left are in the
   it('before the lesson: its day, time, length and places are in the header, and nothing stands above the class', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons/les_tomorrow_group' });
     // «завтра, 17:00 · 60 мин · занято 3 из 10» (98 R27): the clock of the device zone, without a «МСК» suffix.
-    const header = plain(textOf(byTestId(app, 'lesson-board-app-bar')!));
+    const header = saidIn(app, 'lesson-board-app-bar');
     expect(header).toMatch(/завтра, \d{2}:\d{2} · \d+ мин · занято \d+ из \d+/);
     expect(header).not.toContain('МСК');
     expect(hasTestId(app, 'lesson-board-clock')).toBe(false);
@@ -115,7 +119,7 @@ describe('lesson board: when the lesson is and how much of it is left are in the
   it('after it: the state in a word, the day is in the header', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons/les_held_anna' });
     expect(plain(textOf(byTestId(app, 'lesson-board-kicker')!))).toBe('Завершено');
-    expect(plain(textOf(byTestId(app, 'lesson-board-app-bar')!))).toMatch(/(сегодня|вчера), \d{2}:\d{2} · 30 мин/);
+    expect(saidIn(app, 'lesson-board-app-bar')).toMatch(/(сегодня|вчера), \d{2}:\d{2} · 30 мин/);
   });
 
   it('an open lesson without a leader and a limit: who has signed up and the missing leader stand in the header', async () => {

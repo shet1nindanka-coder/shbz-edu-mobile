@@ -1,5 +1,5 @@
 import type { AttendanceStatus } from '@/api/types';
-import { attendanceLabelFor, nextAttendance } from '@/domain/attendance';
+import { attendanceLabelFor } from '@/domain/attendance';
 import { format, useI18n } from '@/i18n';
 import { Chip, PressableScale, type ChipTone } from '@/ui';
 
@@ -8,7 +8,8 @@ export type AttendanceChipProps = {
   /** The label follows the student's gender: «был / была», «присутствие» when it cannot be told. */
   studentName: string;
   disabled?: boolean;
-  onChange: (next: AttendanceStatus) => void;
+  /** Opens the choice (`AttendanceSheet`). */
+  onPress: () => void;
   testID?: string;
 };
 
@@ -21,11 +22,11 @@ const TONES: Record<AttendanceStatus, ChipTone> = {
 };
 
 /**
- * The attendance mark of a student (the site's `LessonAttendanceToggle`): a chip that cycles on a press —
- * был → опоздал → не был → по уважительной → был. It is shown from the lesson's start; the mark goes into the
- * student's PDF report.
+ * The attendance mark of a student, from the lesson's start; it goes into the student's PDF report. The site's toggle goes round
+ * with every click (был → опоздал → не был → по уважительной) and saves each step: on a phone «не был» was reached through a green
+ * «был» that was saved on the way. Here a press opens the four words, and one more press chooses.
  */
-export function AttendanceChip({ value, studentName, disabled = false, onChange, testID }: AttendanceChipProps) {
+export function AttendanceChip({ value, studentName, disabled = false, onPress, testID }: AttendanceChipProps) {
   const { dict } = useI18n();
   const label = attendanceLabelFor(dict.planner.attendance.labels[value], studentName);
   return (
@@ -34,11 +35,11 @@ export function AttendanceChip({ value, studentName, disabled = false, onChange,
       accessibilityLabel={format(dict.schedule.board.attendanceAria, { label })}
       accessibilityState={{ disabled }}
       disabled={disabled}
-      onPress={() => onChange(nextAttendance(value))}
+      onPress={onPress}
       hitSlop={8}
       testID={testID}
     >
-      <Chip tone={TONES[value]} icon="userCheck" label={label} />
+      <Chip tone={TONES[value]} icon="userCheck" label={label} rightIcon="chevronDown" />
     </PressableScale>
   );
 }

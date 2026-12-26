@@ -389,8 +389,8 @@ describe("what ends a call (95 §3.5.4)", () => {
 
   it("the panel counts the calls with somebody inside, the scripted people included", async () => {
     const mock = callMock();
-    // les_live — Анна, Артём, Кирилл; les_live_igor — Игорь, Лев; les_dasha_soon — Анна is there ten minutes early.
-    assert.deepEqual(mock.ctx.lessonCalls.running(), { calls: 3, people: 6 });
+    // les_live — Анна, Артём; les_live_igor — Игорь, Лев; les_dasha_soon — Анна is there ten minutes early.
+    assert.deepEqual(mock.ctx.lessonCalls.running(), { calls: 3, people: 5 });
     await enter(mock, "usr_artem");
     assert.deepEqual(mock.ctx.lessonCalls.running().calls, 3);
     mock.store.patchControls({ callScript: false });

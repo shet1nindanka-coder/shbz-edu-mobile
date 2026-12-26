@@ -65,7 +65,7 @@ describe('«Звонки» in portions (95 §2.1)', () => {
     expect(first).toHaveLength(30);
     expect(textOf(byTestId(app, 'calls-shown')!)).toBe('Показано 30 из 40');
     // A part of the list says how many wait in all of it; with everybody on the screen the labels of the rows do (98 §3.7).
-    expect(textOf(byTestId(app, 'calls-summary')!).replace(/\u00a0/g, ' ')).toMatch(/^Просрочено: \d+ · Пора позвонить: \d+$/);
+    expect(byTestId(app, 'calls-summary')!.props.accessibilityLabel).toMatch(/^Просрочено: \d+ · Пора позвонить: \d+$/);
 
     await tap(app, '#calls-more');
     await app.settle();

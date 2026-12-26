@@ -9,6 +9,14 @@
 > CORRECTION (96 R28): `board/[lessonId]/pdf` and `board/[lessonId]` are `presentation: "card"` (§3.8).
 >
 > CORRECTION (96 R29): Q1 is answered: «Открыть PDF» and «Картинку на доску» stay (§7).
+>
+> CORRECTION (test people, round 3): a student follows the teacher until he moves the board himself — with his page arrows, a pan or a zoom, or with the first touch of a tool: the sheet never goes from under a hand that writes or frames. «К учителю» on the sheet follows again and shows the teacher's page and place at once (`board-follow.ts`; replaces «switches to the leader's page» of 93 §3.8.6 for him). There is one kind of following the teacher: a tap on him is «Следить за учителем».
+>
+> CORRECTION (test people, round 3): «Условие на доску» is ONE list of the lesson's numbers, each once and with its statement, whoever has it in his set; a press puts it on the board at once, as wide as the window shows and on clean paper, and selected. The homework files are of the topics: a row for each under the numbers («Открыть PDF», «Картинку на доску»); a number without a statement opens the file of its topic.
+>
+> CORRECTION (test people, round 3): on a phone a followed view and the first picture of a page are never smaller than a condition card needs to fill the width (`readableScale`: 0.7, less on a narrow phone), and the sheet moves only for what the teacher writes (kept in the middle 80 % of the window) and for a thing he points at with the laser (shown whole); his mouse and a laser over empty paper move nothing. What is drawn is the limit, not all he sees; a statement of which he sees nine tenths is not left cut at the edge while it and what he shows both fit (`board-places.ts`). «Выбрать» on a card a student cannot move opens its text. Where one was — the page, the places, the following, the own lines that can be undone — is kept while the app lives (`board-memory.ts`), and the cached answer of the board is what it was at leaving, so a page that has just been added is there at once.
+>
+> CORRECTION (test people, round 3): the question of «Сдать» names the number before anything is sent (A1.4).
 
 Baseline: site commit **af41b25** (2026-12-21), the one `93-sync-whiteboard.md` and `94-sync-contract.md` were
 written against. Site now: **437cbe8** (2026-12-23). Some board commits carry dates of 18–19.12: they were made on a
@@ -308,6 +316,10 @@ checks everything itself. It also works while the students are locked: it leaves
   `submit.confirm`, `Button` `primary` (`send`, `submit.send`; busy: `submit.sending` with the spinner) and `Button`
   `outline` `submit.cancel`. The site uses its dark button here; the app's main action is the mint accent —
   **[DECISION] here**.
+- **CORRECTION (test people, round 3)**: the question names the number the frame is of — `m.board.submit.as` «Сдать как № 010206?» — or says why
+  it cannot be handed in («№ 010206 уже принят», «уже проверяется», «не из твоих номеров», «откроется после основных»), and the main button is
+  then «Выбрать номер». `submit.confirm` stays for a number that is not known. On a phone the question stands above the buttons.
+  In the choice below every number has its statement and what has come of it, those not handed in yet are first.
 - **Choice**: a `BottomSheet` titled `submit.chooseTitle`, `submit.chooseHint` inside `<Hint>`, one `ListRow` per number
   (`dict.common.numberSign`; `submit.extra` on the right for the extra part). A tap sends the same frame with
   `itemId`; rows are disabled while it runs. Closing the sheet keeps the frame.

@@ -5,6 +5,7 @@ import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { TileGrid } from '@/components/numbers';
 import { ScheduleRowTime } from '@/components/schedule-row-time';
 import { HeadingSwitch } from '@/screens/shell/HeadingSwitch';
 
@@ -40,6 +41,7 @@ import {
   EmptyState,
   Enter,
   ErrorState,
+  FactLine,
   Icon,
   ICON_NAMES,
   IconButton,
@@ -52,6 +54,7 @@ import {
   NavCard,
   navIcons,
   Notice,
+  NumberTile,
   PageHeader,
   PasswordField,
   ProgressBar,
@@ -458,6 +461,17 @@ function Gallery({ mode, onModeChange }: { mode: ThemeMode; onModeChange: (mode:
             <Badge tone="neutral" label="не успел" />
             <Badge tone="none" label="Без отметки" />
           </Row>
+          <Caption>Number tile: a status, «не успел», a check that runs, a hand-in for the teacher; under them the selected ones</Caption>
+          <View testID="dev-number-tiles" style={{ gap: theme.space.xs }}>
+            {[false, true].map((current) => (
+              <TileGrid key={String(current)} columns={4}>
+                <NumberTile label="010204" status="GREEN" current={current} accessibilityLabel="010204, решено" />
+                <NumberTile label="010205" status={null} skipped current={current} accessibilityLabel="010205, не успел" />
+                <NumberTile label="010206" status="RED" busy current={current} accessibilityLabel="010206, проверяется" />
+                <NumberTile label="010207" status={null} waiting current={current} accessibilityLabel="010207, на проверке у учителя" />
+              </TileGrid>
+            ))}
+          </View>
           <Caption>lesson result (lg)</Caption>
           <StatusOptionGroup
             accessibilityLabel="Lesson result"
@@ -487,6 +501,13 @@ function Gallery({ mode, onModeChange }: { mode: ThemeMode; onModeChange: (mode:
           <Notice tone="error" text="Неверный логин или пароль." />
           <Notice tone="success" text="Изменения сохранены." />
           <Notice tone="warning" text="Миграция не применена: дедлайны временно недоступны." />
+          <Notice
+            tone="neutral"
+            title="Набор прежний"
+            text="ИИ не понял просьбу «замени на посложнее»."
+            onDismiss={() => {}}
+            dismissLabel="Dismiss"
+          />
           {notice ? (
             <Notice
               tone="error"
@@ -750,6 +771,18 @@ function Gallery({ mode, onModeChange }: { mode: ThemeMode; onModeChange: (mode:
           </View>
         </Block>
 
+        <Block title="Facts of a line">
+          <Caption>The line breaks between the facts and leaves no dot at its end</Caption>
+          {[360, 230, 130].map((width) => (
+            <View key={width} style={{ maxWidth: width }}>
+              <FactLine
+                facts={['сб, 19 декабря,\u00a016:00', '60\u00a0мин', 'занято\u00a05\u00a0из\u00a06', 'Ведут: вы, Игорь\u00a0Соколов']}
+                testID={`dev-fact-line-${width}`}
+              />
+            </View>
+          ))}
+        </Block>
+
         <Block title="List rows">
           <View>
             <ListRow
@@ -893,11 +926,15 @@ function Gallery({ mode, onModeChange }: { mode: ThemeMode; onModeChange: (mode:
         visible={sheet}
         onClose={() => setSheet(false)}
         closeLabel="Закрыть"
-        title="Уведомления"
+        title="Открытое занятие · Производная и исследование функций"
+        subtitle="сб, 19 декабря, 16:00 · занято 5 из 6"
         padded={false}
         footer={<Button label="Готово" variant="dark" fullWidth onPress={() => setSheet(false)} />}
         testID="sheet"
       >
+        <View style={{ paddingHorizontal: theme.space.card, paddingTop: theme.space.md }}>
+          <Notice tone="neutral" title="Набор прежний" text="ИИ не понял просьбу." onDismiss={() => {}} dismissLabel="Dismiss" />
+        </View>
         {Array.from({ length: 8 }, (_, index) => (
           <ListRow
             key={index}

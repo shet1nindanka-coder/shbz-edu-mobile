@@ -31,7 +31,7 @@ export const LASER_MAX_POINTS = 600;
 /** The own laser's colour (the site's `#e03131`). */
 export const OWN_LASER_COLOR = '#e03131';
 
-export type BoardCursor = { clientId: string; userId: string; name: string; page: number; x: number; y: number; lastAt: number };
+export type BoardCursor = { clientId: string; userId: string; name: string; page: number; x: number; y: number; /** He points with the laser now. */ laser: boolean; lastAt: number };
 /** `expiresAt` is Infinity while the touch is held; `stroke` — the touch the point belongs to. */
 export type TrailPoint = LaserPoint & { expiresAt: number; stroke: string };
 export type LaserTrail = { key: string; color: string; points: TrailPoint[]; page: number; lastStroke: string | null; lastInputAt: number };
@@ -193,12 +193,12 @@ export class BoardPresence {
 
   /* ───── the others' cursors ───── */
 
-  private placeCursor(clientId: string, member: WhiteboardMember | undefined, page: number, x: number | null, y: number | null): void {
+  private placeCursor(clientId: string, member: WhiteboardMember | undefined, { page, x, y, laser }: { page: number; x: number | null; y: number | null; laser: boolean }): void {
     if (x === null || y === null) {
       if (this.cursors.delete(clientId)) this.bumpOverlay();
       return;
     }
-    this.cursors.set(clientId, { clientId, userId: member?.userId ?? clientId, name: member?.name ?? '', page, x, y, lastAt: this.timers.now() });
+    this.cursors.set(clientId, { clientId, userId: member?.userId ?? clientId, name: member?.name ?? '', page, x, y, laser, lastAt: this.timers.now() });
     this.bumpOverlay();
   }
 
@@ -320,7 +320,7 @@ export class BoardPresence {
     if (event.type !== 'cursor') return false;
     if (event.clientId === this.clientId) return true;
     const member = this.membersByClient.get(event.clientId);
-    this.placeCursor(event.clientId, member, event.page, event.x, event.y);
+    this.placeCursor(event.clientId, member, event);
     const color = presenceColor(member?.userId ?? event.clientId);
     for (const segment of event.trail) {
       for (let index = 0; index + 1 < segment.p.length; index += 2) {

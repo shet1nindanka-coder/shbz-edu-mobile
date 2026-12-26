@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { isCountedAsSolved } from "../src/domain/homework-solved";
-import { interpretSetEdit, problemCountIn, topicsMeantIn } from "../src/mock/rules/homework-edit";
+import { interpretSetEdit, namesEditAction, problemCountIn, topicsMeantIn } from "../src/mock/rules/homework-edit";
 import { createTestMock } from "../src/mock/testing";
 
 const num = (label: string) => `num_${label}`;
@@ -81,6 +81,65 @@ describe("interpretSetEdit: «добавь две»", () => {
     const logarithms = ask("убери 121, добавь два номера по логарифмам", ["112", "121"]);
     assert.deepEqual([logarithms.remove, logarithms.add.length], [["121"], 2]);
     assert.ok(logarithms.add.every((label) => label.startsWith("0102")));
+  });
+});
+
+describe("interpretSetEdit: «оставь» and «всего 5»", () => {
+  const set = ["112", "113", "118", "120", "121", "124", "127", "130"];
+
+  it("«оставь 519 и 520»: everything else goes", () => {
+    for (const request of ["оставь 118 и 121", "Оставьте только номера 118 и 121", "keep 118 and 121", "keep only the problems 118, 121"]) {
+      assert.deepEqual(ask(request, set), { remove: ["112", "113", "120", "124", "127", "130"], add: [] }, request);
+    }
+    // None of the named is in the set: the wish is not to empty it.
+    assert.deepEqual(ask("оставь 519 и 520", set), { remove: [], add: [] });
+  });
+
+  it("«всего 5 номеров»: the set is cut from its end", () => {
+    for (const request of ["всего 5 номеров", "Только 5 номеров", "оставь 5 номеров", "оставь только пять", "номеров много, оставь пять", "5 in total", "keep 5 problems", "only five", "5 номеров всего"]) {
+      assert.deepEqual(ask(request, set), { remove: ["124", "127", "130"], add: [] }, request);
+    }
+    // It is never made longer, and what is no count of problems is none.
+    for (const request of ["всего 10 номеров", "только 2 уровень", "всего 20 минут", "leave it as it is", "оставляй как есть"]) assert.deepEqual(ask(request, set), { remove: [], add: [] }, request);
+  });
+
+  it("both together: the named ones stay, the rest comes from the beginning", () => {
+    for (const request of ["оставь 127 и 130, всего 5 номеров", "127 и 130 обязательно, всего 5 номеров", "keep 127 and 130, 5 in total"]) {
+      assert.deepEqual(ask(request, set), { remove: ["120", "121", "124"], add: [] }, request);
+    }
+  });
+
+  it("goes with «убери» and «добавь»: the new ones are among the five, and «добавь только 2» is no total", () => {
+    assert.deepEqual(ask("убери 112, всего 5 номеров", set), { remove: ["112", "127", "130"], add: [] });
+    const { remove, add } = ask("добавь 010205, всего 5 номеров", set);
+    assert.deepEqual([remove, add], [["121", "124", "127", "130"], ["010205"]]);
+    const two = ask("добавь только 2 номера", ["112", "121"]);
+    assert.deepEqual([two.remove, two.add.length, ask("убери только 112", set).remove], [[], 2, ["112"]]);
+  });
+
+  it("«всего» of an addition or a removal counts what is added or removed, not the set", () => {
+    const eight = ["112", "113", "118", "120", "121", "124", "127", "130"];
+    for (const request of ["добавь всего 2 номера", "добавь всего две", "add only 2 problems"]) {
+      const { remove, add } = ask(request, eight, "top_log");
+      assert.deepEqual([remove, add.length], [[], 2], request);
+    }
+    for (const request of ["добавь по теме всего 1 задачу", "убери всего 2 номера", "убери 2 номера всего", "добавь 010205 и всего 1 задачу"]) {
+      assert.deepEqual(ask(request, eight).remove, [], request);
+    }
+    // «оставь» after another verb, or a clause of its own, is about the set again.
+    assert.deepEqual(ask("убери лишние и оставь всего 5 номеров", eight).remove, ["124", "127", "130"]);
+    assert.deepEqual(ask("убери 112, чтобы было всего 5 номеров", eight).remove, ["112", "127", "130"]);
+    assert.equal(ask("добавь две, всего 5 номеров", eight, "top_log").remove.length, 5);
+  });
+
+  it("numbers that cannot go are among the five", () => {
+    const plan = interpretSetEdit(mock.ctx.q, { instruction: "всего 3 номера", current: set.map(num), studentId: "usr_dasha", mainTopicId: null, locked: new Set([num("127"), num("130")]) });
+    assert.deepEqual([set.filter((label) => !plan.remove.includes(num(label))), plan.cut], [["112", "127", "130"], true]);
+  });
+
+  it("names an action: a code in it is no bare mention", () => {
+    for (const request of ["оставь 112", "keep 112", "112 и 113, всего 5 номеров", "убери 112"]) assert.equal(namesEditAction(request), true, request);
+    for (const request of ["112 слишком лёгкий", "только 2 уровень"]) assert.equal(namesEditAction(request), false, request);
   });
 });
 

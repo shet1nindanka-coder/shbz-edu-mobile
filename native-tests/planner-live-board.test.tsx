@@ -40,7 +40,7 @@ describe('lesson board: finishing a running lesson', () => {
     await tap(app, '#lesson-finish');
     await app.settle();
     const text = plain(visibleText(app));
-    expect(text).toMatch(/осталось \d+ мин/);
+    expect(text).toMatch(/До конца по расписанию \d+ мин\. Отметки можно поправить и потом\./);
     expect(text).toContain('Видеозвонок завершится у всех участников');
     await tap(app, 'button:Отмена');
     await app.settle();

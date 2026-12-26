@@ -1,13 +1,16 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
 import { View, useWindowDimensions } from 'react-native';
 
-import { errorText, useApi } from '@/api';
+import { errorText, qk, useApi } from '@/api';
 import type { CreateHomeworkPlanInput, HomeworkPlanNewModel } from '@/api/types';
 import { LIMITS, META_LIMITS } from '@/api/types/limits';
 import { useDateTimeLabels, useDeadlineSuggestion } from '@/components/date-time';
 import { LessonNumberPicker, countSelectedTopics } from '@/components/lesson-number-picker';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
+import { attendanceLabelFor } from '@/domain/attendance';
+import { formatInZone } from '@/domain/dates';
+import { keepTogether } from '@/domain/keep-together';
 import { zonedDayKey } from '@/domain/time-zone';
 import { topicOfSet } from '@/domain/topic-of-set';
 import { format, useI18n } from '@/i18n';
@@ -22,7 +25,18 @@ import { DurationStepper } from '../lessons/duration-stepper';
 import { checkedMemberIds, composeModeOf, toggleId } from '../lessons/new-lesson-logic';
 import { invalidateDraftLists } from '../shared/invalidate';
 import { PickedSummary } from '../shared/picked-summary';
-import { buildDraftInput, deadlineReady, draftFormReady, draftTotalTime, formPickerTopics, type DraftFormStart, type DraftMode } from './drafts-logic';
+import {
+  buildDraftInput,
+  deadlineReady,
+  draftFormReady,
+  draftTotalTime,
+  formPickerTopics,
+  homeworkGivenTo,
+  memberFact,
+  type DraftFormStart,
+  type DraftMode,
+} from './drafts-logic';
+import { noteLessonHomework, useLessonHomework } from './lesson-homework';
 
 export type DraftFormProps = {
   form: HomeworkPlanNewModel;
@@ -43,7 +57,9 @@ const ROOMY_MIN_WINDOW = 1000;
  * it is for, until when, and the tasks: the AI selects them by a wish and the minutes a day, or the teacher ticks them in
  * the number grid, where a counted number is locked with its reason. The main button is pinned under the form: without a
  * deadline ahead it is «Поставить срок» and opens the date — a grey button did not say what it waited for — then it stays off
- * until there is a student and, by hand, a number. It creates a draft and opens it in place of
+ * until there is a student and, by hand, a number. After a lesson every name says the one thing that decides whether he is given
+ * homework — he has it already, he was not there, how much he has solved — and who has it already is not checked at first: two
+ * teachers gave the same homework twice. It creates a draft and opens it in place of
  * the form for EVERY `plan` outcome: the draft exists even when the AI pick was refused. The student sees nothing yet.
  */
 export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFormProps) {
@@ -62,9 +78,9 @@ export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFo
   const suggestion = useDeadlineSuggestion();
   const now = useNowTick(30_000);
 
-  // Only the teacher's own choices are state. The default ("all members checked") is derived from the form
-  // data, which is re-read after the form has opened from the cache.
-  const [uncheckedIds, setUncheckedIds] = useState<string[]>([]);
+  // Only the teacher's own choices are state. The default — every member but the ones who have homework from this lesson already —
+  // is derived from what has been read, and that may come after the form has opened.
+  const [choices, setChoices] = useState<Readonly<Record<string, boolean>>>({});
   const [deadlineAt, setDeadlineAt] = useState(start.deadlineAt);
   const [deadlineOpen, setDeadlineOpen] = useState(false);
   const [chosenMode, setChosenMode] = useState<DraftMode | null>(start.mode);
@@ -76,6 +92,11 @@ export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFo
   const wait = useRetryWait();
   const { members } = form;
   const only = members.length === 1 ? (members[0] ?? null) : null;
+  // What the names say after a lesson. Neither read holds the form back: until they come the names stand alone.
+  const lessonId = form.sourceLessonId;
+  const lesson = useQuery({ queryKey: qk('planner', 'getLessonBoard', lessonId ?? ''), queryFn: () => api.planner.getLessonBoard(lessonId ?? ''), enabled: lessonId !== null });
+  const given = homeworkGivenTo(useLessonHomework(lessonId));
+  const uncheckedIds = only ? [] : members.filter((member) => !(choices[member.id] ?? !given.has(member.id))).map((member) => member.id);
   const studentIds = checkedMemberIds(members, uncheckedIds);
   const mode = composeModeOf(chosenMode, form.aiAvailable, form.topics.length);
   const solvedBlocked = dict.planner.homeworkPlans.board.solvedBlocked;
@@ -90,6 +111,7 @@ export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFo
     onSuccess: (created, input) => {
       // The next homework of the evening is offered this deadline, and the pick can be asked for again in the same words.
       rememberDeadline(input.deadlineAt);
+      if (form.sourceLessonId) noteLessonHomework(queryClient, form.sourceLessonId, created.planId);
       if (input.numberIds === undefined) rememberWish(created.planId, { note: input.teacherNote ?? '', minutes: input.dailyMinutes ?? dailyMinutes });
       // The draft is also a row at the student («Черновик, ученик его не видит»).
       invalidateDraftLists(queryClient);
@@ -113,19 +135,36 @@ export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFo
     create.mutate(buildDraftInput(state, form, zone));
   };
 
+  const captionOf = (member: { id: string; name: string; login: string | null }): string | null => {
+    const fact = memberFact(member.id, given, lesson.data?.participants ?? []);
+    const overview = dict.planner.lessonBoard.overview;
+    const homework = m.planner.lessonBoard.homework;
+    let text: string | null = null;
+    if (fact?.kind === 'given') {
+      const date = fact.until ? formatInZone(fact.until, 'weekdayDayMonthShort', locale, zone) : null;
+      text = date ? format(homework.alreadyUntil, { date: keepTogether(date) }) : homework.already;
+    } else if (fact?.kind === 'away') {
+      text = attendanceLabelFor(dict.planner.attendance.labels[fact.attendance], member.name);
+    } else if (fact?.kind === 'solved') {
+      text = format(overview.solved, { count: format(overview.count, { done: fact.solved, total: fact.total }) });
+    }
+    // Two students of one full name are told apart by the login.
+    return [member.login, text].filter(Boolean).join(', ') || null;
+  };
+
   const student = only ? (
     <ListRow
       left={<Avatar name={only.name} tone="neutral" />}
       title={only.name}
-      // Only for a namesake: two students of one full name are told apart by the login.
-      subtitle={only.login ?? undefined}
+      subtitle={captionOf(only) ?? undefined}
+      subtitleLines={2}
       chevron={onChangeStudent !== undefined}
       divider={false}
       inset={0}
       style={styles.member}
       // The site's read-only field with «Сменить»: the whole row goes back to the chooser.
       onPress={onChangeStudent}
-      accessibilityLabel={`${lessonForm.studentLabel}: ${[only.name, only.login].filter(Boolean).join(', ')}${onChangeStudent ? `. ${lessonForm.changeStudent}` : ''}`}
+      accessibilityLabel={`${lessonForm.studentLabel}: ${[only.name, captionOf(only)].filter(Boolean).join(', ')}${onChangeStudent ? `. ${lessonForm.changeStudent}` : ''}`}
       disabled={busy}
       testID="draft-new-student"
     />
@@ -139,9 +178,11 @@ export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFo
           key={member.id}
           left={<Avatar name={member.name} tone="neutral" />}
           label={member.name}
-          description={member.login ?? undefined}
+          description={captionOf(member) ?? undefined}
+          descriptionLines={2}
+          accessibilityLabel={[member.name, captionOf(member)].filter(Boolean).join(', ')}
           checked={studentIds.includes(member.id)}
-          onChange={() => setUncheckedIds((current) => toggleId(current, member.id))}
+          onChange={(checked) => setChoices((current) => ({ ...current, [member.id]: checked }))}
           disabled={busy}
           testID={`draft-new-student-${member.id}`}
         />

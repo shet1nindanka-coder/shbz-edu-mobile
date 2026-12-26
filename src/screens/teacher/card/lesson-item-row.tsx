@@ -2,6 +2,7 @@ import { useWindowDimensions, View } from 'react-native';
 
 import type { LessonItemResult } from '@/api/types';
 import { ClearedMark, useClearedMark } from '@/components/cleared-mark';
+import type { LessonResultNames } from '@/components/lessons';
 import { LESSON_RESULT_ORDER, lessonResultMeta } from '@/domain/statuses';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
@@ -14,6 +15,8 @@ const MARKS_IN_ROW_MIN_WINDOW = 1000;
 
 export type LessonItemRowProps = {
   item: LessonItem;
+  /** The four marks in the gender of the student, as on the page of the lesson (`useResultNames`). */
+  names: LessonResultNames;
   /** The lesson has a set save or a retry in flight, or set saves are cooling down: editing is paused. */
   busy: boolean;
   /** The result of this item is being saved. */
@@ -34,13 +37,12 @@ export type LessonItemRowProps = {
  * to a number on a phone; none before the lesson has started (the server would refuse them). The number's
  * topic is spoken with it, not shown: the row is its number, and an extra one says «дополнительный» itself (98 §3.7).
  */
-export function LessonItemRow({ item, busy, saving, resultsBlocked, divider, showResult, onResult, onRemove }: LessonItemRowProps) {
+export function LessonItemRow({ item, names, busy, saving, resultsBlocked, divider, showResult, onResult, onRemove }: LessonItemRowProps) {
   const styles = useStyles();
   const theme = useTheme();
   const window = useWindowDimensions();
   const { dict, m } = useI18n();
   const t = dict.students.lessons;
-  const results = dict.students.lessonResult;
   const numberSign = format(t.number, { n: item.number });
   const { mark, restore } = useClearedMark(item.id, item.result, onResult);
   return (
@@ -70,8 +72,8 @@ export function LessonItemRow({ item, busy, saving, resultsBlocked, divider, sho
           accessibilityLabel={format(m.planner.lessonBoard.resultGroupAria, { number: numberSign })}
           options={LESSON_RESULT_ORDER.map((value) => ({
             value,
-            label: results[value],
-            accessibilityLabel: format(m.planner.lessonBoard.resultOptionAria, { number: numberSign, result: results[value] }),
+            label: names[value],
+            accessibilityLabel: format(m.planner.lessonBoard.resultOptionAria, { number: numberSign, result: names[value] }),
             tone: lessonResultMeta[value].tone,
           }))}
           value={item.result}

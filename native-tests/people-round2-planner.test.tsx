@@ -15,6 +15,9 @@ const WISH = 'Логарифмы, 4 задачи, от простых к сло�
 const plain = (text: string): string => text.replace(/\u00a0/g, ' ');
 const textAt = (app: AppHandle, id: string): string => plain(textOf(byTestId(app, id)!));
 const labelOf = (app: AppHandle, id: string): string => plain(String(byTestId(app, id)?.props.accessibilityLabel ?? ''));
+/** What the parts of it are called for a screen reader: a line of facts («Черновик · ученик его не видит») draws its dots, they are no text. */
+const saidIn = (app: AppHandle, id: string): string =>
+  plain(all(byTestId(app, id)!, (node) => typeof node.props.accessibilityLabel === 'string').map((node) => String(node.props.accessibilityLabel)).join(' | '));
 const stateOf = (app: AppHandle, id: string) => (byTestId(app, id)?.props.accessibilityState ?? {}) as { checked?: boolean; selected?: boolean; disabled?: boolean };
 const idsOf = (app: AppHandle, pattern: RegExp): string[] =>
   all(app.screen.container as unknown as HostNode, (node) => typeof node.props.testID === 'string' && pattern.test(node.props.testID)).map((node) => String(node.props.testID));
@@ -187,7 +190,7 @@ describe('«Выдать ДЗ»', () => {
     await pressOnly(app, 'draft-issue-all');
     expect(reads.waiting()).toBe(1);
     expect(textAt(app, 'draft-notice')).toContain('ДЗ выдано: 1 ученику.');
-    expect(textAt(app, 'draft-board-app-bar')).toMatch(/Выдано · срок: /);
+    expect(saidIn(app, 'draft-board-app-bar')).toMatch(/Выдано · срок: /);
     expect(textAt(app, 'draft-board-app-bar')).not.toContain('ученик его не видит');
     expect(hasTestId(app, 'draft-issue-all')).toBe(false);
     expect(idsOf(app, /^draft-item-remove-/)).toEqual([]);
@@ -197,15 +200,15 @@ describe('«Выдать ДЗ»', () => {
     // The read that comes after it says the same.
     await reads.answer(app);
     expect(textAt(app, 'draft-notice')).toContain('ДЗ выдано: 1 ученику.');
-    expect(textAt(app, 'draft-board-app-bar')).toMatch(/Выдано · срок: /);
+    expect(saidIn(app, 'draft-board-app-bar')).toMatch(/Выдано · срок: /);
 
     await pressOnly(app, 'draft-notice-undo');
     expect(textAt(app, 'draft-notice')).toBe('Выдача отменена — это снова черновик, ученик его не видит.');
-    expect(textAt(app, 'draft-board-app-bar')).toContain('Черновик · ученик его не видит');
+    expect(saidIn(app, 'draft-board-app-bar')).toContain('Черновик · ученик его не видит');
     expect(hasTestId(app, 'draft-issue-all')).toBe(true);
     expect(hasTestId(app, 'draft-same-for-another')).toBe(false);
     await reads.answer(app);
-    expect(textAt(app, 'draft-board-app-bar')).toContain('Черновик · ученик его не видит');
+    expect(saidIn(app, 'draft-board-app-bar')).toContain('Черновик · ученик его не видит');
   });
 });
 
@@ -235,13 +238,11 @@ describe('the lesson: a stack of works', () => {
     for (const [index, tile] of waiting.entries()) {
       const id = tile.replace('lesson-tile-', '');
       expect(hasTestId(app, `lesson-item-result-${id}`)).toBe(true);
-      expect(hasTestId(app, 'lesson-review-meaning')).toBe(true);
-      expect(byTestId(app, 'lesson-review-meaning')?.props.accessibilityElementsHidden).toBe(true);
+      expect(hasTestId(app, 'lesson-review-meaning')).toBe(false);
       await tap(app, `#lesson-item-result-${id}-PARTIAL`);
       await app.settle();
-      // A yellow number is counted: what it takes to have it redone is said under the marks.
-      expect(textAt(app, 'lesson-review-meaning')).toContain('Засчитан: решён не с первого раза или с недочётами. Чтобы переделать — «не решил».');
-      expect(byTestId(app, 'lesson-review-meaning')?.props.accessibilityElementsHidden).toBe(false);
+      // A yellow number is counted: what it takes to have it redone is said over the marks.
+      expect(textAt(app, 'lesson-review-meaning')).toContain('Засчитан: решён не с первого раза или с недочётами. Чтобы переделать — «не решила».');
       if (index < waiting.length - 1) {
         expect(textAt(app, 'lesson-review-next')).toMatch(/^Дальше: № \d+$/);
         await tap(app, '#lesson-review-next');

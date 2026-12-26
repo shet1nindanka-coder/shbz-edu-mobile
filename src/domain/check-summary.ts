@@ -30,10 +30,25 @@ export type CheckSummary = {
   counted: boolean;
 };
 
-export type CheckedNumber = { homeworkNumberId: string; number: string; verdict: "CORRECT" | "INCORRECT" | "UNCERTAIN" };
+export type CheckedNumber = {
+  homeworkNumberId: string;
+  number: string;
+  verdict: "CORRECT" | "INCORRECT" | "UNCERTAIN";
+  /** UNCERTAIN alone: the mark the number had when the device first saw the verdict (`keepCheckRecord`). */
+  markedAs?: HomeworkNumberStatus | null;
+};
 export type MarkedNumber = { homeworkNumberId: string; number: string; status: HomeworkNumberStatus | null };
 
 const isCounted = (status: HomeworkNumberStatus | null) => status === "GREEN" || status === "YELLOW";
+
+/**
+ * «Проверит учитель» is said until he has: a solved number waits for nobody, and a mark that has changed since the verdict is his
+ * answer — «не решено» he has set means «do it again». A number that was red before and is red after his look cannot be told
+ * apart: the server sends the mark alone, not when it was set.
+ */
+export function waitsForVerdict(result: Pick<CheckedNumber, "verdict" | "markedAs">, status: HomeworkNumberStatus | null): boolean {
+  return result.verdict === "UNCERTAIN" && !isCounted(status) && (result.markedAs === undefined || result.markedAs === status);
+}
 
 /**
  * A verdict is said only while the mark of its number agrees with it: a teacher, a lesson or a later check may have changed it.
@@ -67,7 +82,14 @@ export function checkSummary(
   const good = [part(withVerdict("CORRECT", (status) => status === "GREEN"), t.correct, t.more), counted];
   const rest = [
     part(withVerdict("INCORRECT", (status) => !isCounted(status)), t.redo, t.more),
-    part(withVerdict("UNCERTAIN", (status) => !isCounted(status)), t.teacher, t.more),
+    part(
+      results.filter((result) => {
+        const status = statusOf.get(result.homeworkNumberId);
+        return status !== undefined && waitsForVerdict(result, status);
+      }),
+      t.teacher,
+      t.more,
+    ),
     part(missing, t.missing, t.more),
   ];
   // The dot stays with the part before it: no line begins with it.

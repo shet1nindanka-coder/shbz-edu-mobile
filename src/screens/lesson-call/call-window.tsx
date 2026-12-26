@@ -13,7 +13,7 @@ import { CallProblemCard } from './call-problem';
 import { useWindowDragGesture, type WindowDrag } from './call-video';
 import type { CallLayout } from './layout';
 import { callProblem, type CallMessage } from './logic';
-import type { WindowSide } from './window-logic';
+import { CAPSULE_NAME, type WindowSide } from './window-logic';
 
 /** Mint while connected, yellow while the connection is being made (the dot of the whiteboard is the precedent). */
 function ConnectionDot({ snapshot }: { snapshot: CallSnapshot }) {
@@ -57,6 +57,8 @@ export type CallWindowChromeProps = {
   side: WindowSide;
   drag: WindowDrag;
   message: CallMessage | null;
+  /** The window has just appeared under the finger: a drag may begin, the buttons take no press yet. */
+  settling: boolean;
   onCollapse: () => void;
   onExpand: () => void;
   onLeave: () => void;
@@ -70,7 +72,7 @@ export type CallWindowChromeProps = {
 
 /** Everything of the floating window that is not a picture (95 §3.9.3). */
 export function CallWindowChrome(props: CallWindowChromeProps) {
-  const { engine, snapshot, layout, name, main, side, drag, message, onCollapse, onExpand, onLeave, onRetry, onResize, onResizeBy } = props;
+  const { engine, snapshot, layout, name, main, side, drag, message, settling, onCollapse, onExpand, onLeave, onRetry, onResize, onResizeBy } = props;
   const theme = useTheme();
   const styles = useStyles();
   const { dict } = useI18n();
@@ -92,7 +94,9 @@ export function CallWindowChrome(props: CallWindowChromeProps) {
             {name}
           </Text>
         </DragHandle>
-        <HeaderButton icon="chevronDown" label={t.floating.collapse} onPress={onCollapse} testID="call-window-collapse" />
+        <View pointerEvents={settling ? 'none' : 'auto'}>
+          <HeaderButton icon="chevronDown" label={t.floating.collapse} onPress={onCollapse} testID="call-window-collapse" />
+        </View>
       </View>
 
       {/* The tap itself is a gesture of the picture, next to pinch and drag; this is the same press for a screen reader. */}
@@ -113,7 +117,7 @@ export function CallWindowChrome(props: CallWindowChromeProps) {
       </View>
 
       {theme.tablet && main?.video ? (
-        <View style={[styles.over, styles.chips, side === 'right' ? { left: GRIP } : { right: GRIP }, { top: video.y + video.height - (GRIP + CHIP) / 2 }]} pointerEvents="box-none">
+        <View style={[styles.over, styles.chips, side === 'right' ? { left: GRIP } : { right: GRIP }, { top: video.y + video.height - (GRIP + CHIP) / 2 }]} pointerEvents={settling ? 'none' : 'box-none'}>
           <Chip icon="rotateCw" label={t.tile.rotate} onPress={() => engine.rotate(main.key)} testID="call-window-rotate" />
           {pinned ? <Chip icon="pin" label={t.tile.unpin} selected onPress={() => engine.setPinned(null)} testID="call-window-unpin" /> : null}
         </View>
@@ -122,7 +126,7 @@ export function CallWindowChrome(props: CallWindowChromeProps) {
       {/* The card about a problem takes the whole picture of a phone's window. */}
       {problem ? null : <Grip side={side} bottom={video.y + video.height} onResize={onResize} onResizeBy={onResizeBy} />}
 
-      <View style={[styles.bar, { height: layout.bar.height }]}>
+      <View style={[styles.bar, { height: layout.bar.height }]} pointerEvents={settling ? 'none' : 'auto'}>
         <CallBar items={items} size={theme.sizes.control.md} surface="bare" />
       </View>
     </>
@@ -133,6 +137,12 @@ const ACTIVATE = [{ name: 'activate' }];
 const CHIP = 36;
 const GRIP = 44;
 const RESIZE_STEP = 40;
+const GRIP_STROKE = 4;
+/** Two parallel strokes across the corner of the picture, each from its side to its bottom edge, a little away from both. */
+const GRIP_STROKES = [22, 10].map((width) => {
+  const middle = 6 + width / (2 * Math.SQRT2);
+  return { width, side: middle - width / 2, bottom: middle - GRIP_STROKE / 2 };
+});
 
 /** In the inner bottom corner of the picture: the window stands at one side of the screen and grows towards the other. */
 function Grip({ side, bottom, onResize, onResizeBy }: { side: WindowSide; bottom: number; onResize: CallWindowChromeProps['onResize']; onResizeBy: (delta: number) => void }) {
@@ -154,9 +164,9 @@ function Grip({ side, bottom, onResize, onResizeBy }: { side: WindowSide; bottom
         style={[styles.grip, { top: bottom - GRIP }, side === 'right' ? { left: 0 } : { right: 0 }]}
         testID="call-window-grip"
       >
-        <View style={styles.gripPlate}>
-          <View style={[styles.gripMark, side === 'right' ? styles.gripLeft : styles.gripRight]} />
-        </View>
+        {GRIP_STROKES.map(({ width, side: aside, bottom: up }) => (
+          <View key={width} style={[styles.gripStroke, { width, bottom: up }, side === 'right' ? [styles.gripLeft, { left: aside }] : [styles.gripRight, { right: aside }]]} />
+        ))}
       </View>
     </GestureDetector>
   );
@@ -184,40 +194,50 @@ function HeaderButton({ icon, label, onPress, testID }: { icon: IconName; label:
   );
 }
 
-/** Collapsed: one glass capsule. It asks for no video; to leave the call it is opened first (95 §3.9.3, on purpose). */
+/**
+ * Collapsed: one glass capsule. It asks for no video; to leave the call it is opened first (95 §3.9.3, on purpose). The name has a room of
+ * its own, so with another speaker nothing in it moves; its size is `capsuleSize`.
+ */
 export function CallCapsule({
   engine,
   snapshot,
   name,
+  camera,
+  settling,
   side,
   drag,
   onOpen,
-  onWidth,
 }: {
   engine: CallEngine;
   snapshot: CallSnapshot;
   name: string;
-  /** The edge of the screen it holds on to: another name makes it longer or shorter at the other end. */
+  /** The own camera was on when the window was folded: it is seen here, and switched off here. */
+  camera: boolean;
+  settling: boolean;
+  /** The edge of the screen it holds on to: with the button of the camera it is longer at the other end. */
   side: WindowSide;
   drag: WindowDrag;
   onOpen: () => void;
-  onWidth: (width: number) => void;
 }) {
   const theme = useTheme();
   const styles = useStyles();
   const { dict } = useI18n();
-  const [mic] = useDeviceItems(engine, snapshot);
+  const items = useDeviceItems(engine, snapshot).filter(({ key }) => key === 'mic' || (key === 'camera' && camera));
   return (
     <Glass variant="regular" style={[styles.capsule, side === 'right' ? { right: 0 } : { left: 0 }]}>
-      <View style={styles.capsuleRow} onLayout={(event) => onWidth(Math.ceil(event.nativeEvent.layout.width))}>
-        <DragHandle drag={drag} onTap={onOpen} style={styles.capsuleHandle}>
+      <View style={styles.capsuleRow}>
+        <DragHandle drag={drag} onTap={settling ? undefined : onOpen} style={styles.capsuleHandle}>
           <ConnectionDot snapshot={snapshot} />
           <Text variant="smallBold" color="textStrong" numberOfLines={1} style={styles.capsuleName}>
             {name}
           </Text>
         </DragHandle>
-        <CallControl item={mic} size={theme.sizes.control.md} plain />
-        <HeaderButton icon="chevronUp" label={dict.call.floating.expand} onPress={onOpen} testID="call-window-open" />
+        <View style={styles.capsuleRow} pointerEvents={settling ? 'none' : 'auto'}>
+          {items.map((item) => (
+            <CallControl key={item.key} item={item} size={theme.sizes.control.md} plain />
+          ))}
+          <HeaderButton icon="chevronUp" label={dict.call.floating.expand} onPress={onOpen} testID="call-window-open" />
+        </View>
       </View>
     </Glass>
   );
@@ -235,24 +255,22 @@ const useStyles = makeStyles((t) => ({
   chips: { flexDirection: 'row', gap: t.space.xs },
   chip: { width: CHIP, height: CHIP, borderRadius: t.radii.full, alignItems: 'center', justifyContent: 'center' },
   chipOn: { backgroundColor: t.colors.tabActiveBg },
-  // On one line with the round button beside it.
-  grip: { position: 'absolute', width: GRIP, height: GRIP, alignItems: 'center', justifyContent: 'center' },
-  // A plate of its own: a light mark would be lost on a white notebook.
-  gripPlate: {
-    width: t.sizes.control.xs,
-    height: t.sizes.control.xs,
+  grip: { position: 'absolute', width: GRIP, height: GRIP },
+  // Two slanting strokes across the corner, the mark of a corner that is pulled: light, with a dark edge that is seen on a notebook.
+  gripStroke: {
+    position: 'absolute',
+    height: GRIP_STROKE,
     borderRadius: t.radii.full,
-    backgroundColor: t.colors.overlay,
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: t.colors.textStrong,
+    borderWidth: t.borders.hairline,
+    borderColor: t.colors.overlay,
   },
-  gripMark: { width: t.space.md, height: t.space.md, borderColor: t.colors.textStrong, borderBottomWidth: t.borders.strong },
-  gripLeft: { borderLeftWidth: t.borders.strong, borderBottomLeftRadius: t.space.xxs },
-  gripRight: { borderRightWidth: t.borders.strong, borderBottomRightRadius: t.space.xxs },
+  gripLeft: { transform: [{ rotate: '45deg' }] },
+  gripRight: { transform: [{ rotate: '-45deg' }] },
   bar: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
   capsule: { position: 'absolute', top: 0 },
   capsuleRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start' },
   // The microphone that is off is a white disc as wide as its button: without the gap it stood on the last letter of the name.
   capsuleHandle: { height: t.sizes.control.md, flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingLeft: t.space.lg, paddingRight: t.space.sm },
-  capsuleName: { maxWidth: 96 },
+  capsuleName: { width: CAPSULE_NAME },
 }));

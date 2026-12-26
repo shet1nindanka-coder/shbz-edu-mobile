@@ -1,10 +1,10 @@
 import { View } from 'react-native';
 
 import type { LessonListItem } from '@/api/types';
-import { nameLines } from '@/domain/keep-together';
+import { factsOf, nameLines } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Chip, ListRow, Spinner, Text, accessibilityLabelOf } from '@/ui';
+import { Chip, FactLine, ListRow, Spinner, accessibilityLabelOf } from '@/ui';
 
 import { lessonRowView, type LessonRowMark } from './logic';
 
@@ -49,9 +49,7 @@ export function LessonRowBase({ title, caption, attention = false, errors, mark,
       subtitleNode={
         errors ? (
           <View style={styles.caption}>
-            <Text variant="small" color={attention ? 'redText' : 'textMuted'} numberOfLines={2}>
-              {caption}
-            </Text>
+            <FactLine facts={factsOf(caption)} color={attention ? 'redText' : 'textMuted'} factLines={2} />
             <Chip tone="red" label={errors} />
           </View>
         ) : undefined

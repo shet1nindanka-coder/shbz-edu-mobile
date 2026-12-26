@@ -17,6 +17,8 @@ export type NoteFieldProps = {
   serverNote: string;
   /** The teacher reads it: the number stands in a homework of the student. Null — not known yet. */
   reaches: boolean | null;
+  /** It is a number of the lesson that is on: there the teacher can be asked. */
+  atLesson?: boolean;
   /** The field got the focus: the screen scrolls it above the keyboard. */
   onFocus?: () => void;
 };
@@ -25,10 +27,11 @@ export type NoteFieldProps = {
  * The student's question to the teacher — the site's personal note (02 S3, §4.7): a two-line sticker, 240 characters at most,
  * saved by itself — on a typing pause, on blur and when the screen goes away. Clearing the text deletes the note. The field
  * has one name: the placeholder while it is empty, «Учитель видит этот вопрос» under it (`NoteFooter`) once it has text.
- * A number that stands in no homework has a note that nobody else reads: the field says so and promises no answer.
+ * A number that stands in no homework has a note that nobody else reads: the field says so before a word is typed, and under what
+ * has been written — at the lesson that is on also where to ask instead.
  * Mount it with `key={homeworkNumberId}`: the draft belongs to one problem.
  */
-export function NoteField({ homeworkNumberId, number, serverNote, reaches, onFocus }: NoteFieldProps) {
+export function NoteField({ homeworkNumberId, number, serverNote, reaches, atLesson = false, onFocus }: NoteFieldProps) {
   const styles = useStyles();
   const { m } = useI18n();
   const t = m.student.note;
@@ -76,7 +79,7 @@ export function NoteField({ homeworkNumberId, number, serverNote, reaches, onFoc
           text={editor.text}
           maxLength={NOTE_MAX_LENGTH}
           status={editor.status}
-          owner={reaches === null ? null : own ? t.notSeen : t.seen}
+          owner={reaches === null ? null : !own ? t.seen : atLesson ? t.askAtLesson : t.notSeen}
           testID="number-note-status"
         />
       </View>

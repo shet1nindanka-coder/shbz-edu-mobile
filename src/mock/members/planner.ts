@@ -723,33 +723,37 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
   /**
    * «Изменить по просьбе» of a lesson, mocked: what the request takes out and what it brings in is said by
    * `interpretSetEdit` — a code after «убери» never comes in, one after «добавь» never goes. Numbers go when they are
-   * untouched (no submission, no result); every removed number without a named substitute is replaced by the next candidate.
+   * untouched (no submission, no result); every removed number without a named substitute is replaced by the next candidate,
+   * unless the request is to leave less («всего 5 номеров»).
    * A request with codes and no verb («010205 слишком длинный»): the one of the set is replaced, one outside it comes in.
    * Nothing to change → `editNoChanges`.
    */
   const generateEdit = (participant: LessonParticipant, instruction: string, candidates: AvailableNumber[], speed: number | null, locale: Locale): GenerationOutcome => {
     const items = q.items(participant.id);
     const inSet = new Set(items.map((item) => item.homeworkNumberId));
+    const isUntouched = (item: (typeof items)[number]) => item.result === null && store.submissions.by("itemId", item.id).length === 0;
     const wish = interpretSetEdit(q, {
       instruction,
       current: [...inSet],
       studentId: participant.studentId,
       mainTopicId: pickMainTopicId([...inSet].flatMap((id) => q.number(id)?.topicId ?? [])),
+      locked: new Set(items.filter((item) => !isUntouched(item)).map((item) => item.homeworkNumberId)),
     });
     const mentioned = namesEditAction(instruction) ? [] : namedNumberLabels(instruction).flatMap((label) => q.findNumberByLabel(label)?.id ?? []);
     const goes = new Set([...wish.remove, ...mentioned]);
     const removeItemIds = items
       .filter((item) => goes.has(item.homeworkNumberId))
-      .filter((item) => item.result === null && store.submissions.by("itemId", item.id).length === 0)
+      .filter(isUntouched)
       .map((item) => item.id);
     const named: PlannedItem[] = [...new Set([...wish.add, ...mentioned])]
       .filter((id) => !inSet.has(id))
       .map((id) => ({ homeworkNumberId: id, reason: "NEW", minutes: minutesFor(q.number(id)?.estimatedMinutes ?? null, speed), comment: null }));
+    const comesInstead = wish.cut ? 0 : Math.max(0, removeItemIds.length - named.length);
     const fill = composePlan(
       candidates.filter((candidate) => !named.some((item) => item.homeworkNumberId === candidate.id)),
-      { budgetMinutes: Number.POSITIVE_INFINITY, maxMain: Math.max(0, removeItemIds.length - named.length), maxExtra: 0, speed, texts: MODEL_TEXTS[locale].lesson, gapComment: MODEL_TEXTS[locale].gapComment },
+      { budgetMinutes: Number.POSITIVE_INFINITY, maxMain: comesInstead, maxExtra: 0, speed, texts: MODEL_TEXTS[locale].lesson, gapComment: MODEL_TEXTS[locale].gapComment },
     );
-    const main = [...named, ...(removeItemIds.length > named.length ? fill.main : [])];
+    const main = [...named, ...(comesInstead > 0 ? fill.main : [])];
     if (removeItemIds.length === 0 && main.length === 0) return { kind: "error", code: "editNoChanges", modelCalled: true, candidates: candidates.length };
     const summary = editSummary(locale, removeItemIds.length, main.length);
     return { kind: "plan", plan: { main, extra: [], summary, mode: "edit", removeItemIds }, candidates: candidates.length };
@@ -2486,6 +2490,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
 
       // Only the mark changes: `joinedAt`, results and progress are untouched; any lesson status is allowed.
       store.participants.update(participant.id, { attendance, updatedAt: ctx.nowIso() });
+      ctx.lessonCalls.refresh(lesson.id);
       ctx.emit({ kind: "lesson-activity", lessonId: lesson.id, teacherId: lesson.teacherId, studentId: participant.studentId });
       // The chip cycles (был → опоздал → не был …): a series of taps is one journal row.
       ctx.audit.write({

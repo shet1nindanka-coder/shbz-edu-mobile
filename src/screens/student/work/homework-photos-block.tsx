@@ -60,8 +60,10 @@ export function HomeworkPhotosBlock({ state, maxPhotos, manyNumbers, sentAt, wai
   const leftOut = source.problem?.tone === 'warning' ? source.problem.text : null;
   const unsentReason = [batch.failure ?? t.uploadFailed, ...batch.rejected, leftOut].filter(Boolean).join(' ');
 
+  // A photo of this visit is the shot that has been standing here since it was taken: the same tile, the same picture.
+  const keyOf = (photo: AttachedPhoto) => batch.shots[photo.fileId]?.key ?? photo.id;
   const items: PhotoGridItem[] = [
-    ...photos.map((photo, index) => ({ key: photo.id, fileId: photo.fileId, name: photo.originalName, locked: index < sent.length })),
+    ...photos.map((photo, index) => ({ key: keyOf(photo), fileId: photo.fileId, name: photo.originalName, localUri: batch.shots[photo.fileId]?.uri, locked: index < sent.length })),
     ...batch.photos.map(({ key, file, status }) => ({
       key,
       fileId: key,
@@ -168,10 +170,10 @@ export function HomeworkPhotosBlock({ state, maxPhotos, manyNumbers, sentAt, wai
         onOpen={openPhoto}
         onRemove={(item) => {
           if (item.failed) return batch.removeFailed(item.key);
-          const photo = photos.find((candidate) => candidate.id === item.key);
+          const photo = photos.find((candidate) => keyOf(candidate) === item.key);
           if (photo) state.askDelete(photo);
         }}
-        removingKey={state.removing ? (deleting?.id ?? null) : null}
+        removingKey={state.removing && deleting ? keyOf(deleting) : null}
         onAdd={source.openSheet}
         addDisabled={free === 0 || limit.waiting}
         addBusy={source.preparing && !buttonSays}

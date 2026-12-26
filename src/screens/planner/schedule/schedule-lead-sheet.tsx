@@ -4,11 +4,11 @@ import { View } from 'react-native';
 import { errorText, useApi } from '@/api';
 import type { ScheduleLessonDto } from '@/api/types';
 import { RetryWaitLine, type RetryWait } from '@/components/retry-wait';
-import { keepNames, nameLines } from '@/domain/keep-together';
+import { factsOf, keepNames } from '@/domain/keep-together';
 import { capitalized } from '@/domain/text';
 import { useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { BottomSheet, Button, Notice, Text } from '@/ui';
+import { BottomSheet, Button, FactLine, Notice } from '@/ui';
 
 import { useLessonWhen } from '../lessons/use-lesson-when';
 import { invalidateAroundLesson } from '../shared/invalidate';
@@ -56,6 +56,7 @@ export function ScheduleLeadSheet({ visible, lesson, gone, now, wait, onClose }:
 
   const action = lesson && !gone ? staffRowAction(lesson, 'TEACHER') : null;
   const facts = lesson ? staffLessonMeta(lesson, 'TEACHER', t).full : '';
+  const when = capitalized((lesson ? whenOf(lesson) : null) ?? '');
 
   return (
     <BottomSheet
@@ -69,7 +70,7 @@ export function ScheduleLeadSheet({ visible, lesson, gone, now, wait, onClose }:
       closeLabel={m.common.actions.close}
       dismissible={!lead.isPending}
       // «Когда» is the line under it: an auto-title leaves out its own day and time there.
-      title={lesson ? nameLines(lesson.nameNearTime, { lines: 2 }) : undefined}
+      title={lesson?.nameNearTime}
       footer={
         lesson && (action === 'lead' || action === 'join') ? (
           <Button
@@ -88,13 +89,9 @@ export function ScheduleLeadSheet({ visible, lesson, gone, now, wait, onClose }:
       {lesson ? (
         <View style={styles.body}>
           <View style={styles.facts}>
-            <Text variant="bodyStrong" tabular testID="schedule-lead-when">
-              {capitalized(whenOf(lesson) ?? '')}
-            </Text>
+            <FactLine facts={factsOf(when)} variant="bodyStrong" color="textStrong" tabular accessibilityLabel={when} testID="schedule-lead-when" />
             {facts ? (
-              <Text variant="small" color="textMuted" tabular testID="schedule-lead-meta">
-                {keepNames(facts, lesson.otherTeacherNames)}
-              </Text>
+              <FactLine facts={factsOf(facts).map((fact) => keepNames(fact, lesson.otherTeacherNames))} tabular accessibilityLabel={facts} testID="schedule-lead-meta" />
             ) : null}
           </View>
           {lead.isError ? <Notice tone="error" text={errorText(lead.error, t.actionFailed)} testID="schedule-lead-error" /> : null}

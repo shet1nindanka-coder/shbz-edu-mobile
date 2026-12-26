@@ -9,7 +9,7 @@ import { statusLabel } from '@/components/numbers';
 import { shortenRecognizedAnswer } from '@/domain/latex-inline';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { Card, Chip, PressableScale, Text, TextButton } from '@/ui';
+import { Card, Chip, Divider, PressableScale, Text, TextButton } from '@/ui';
 
 import { hasResultDiagnostics, numberWord } from './review-logic';
 
@@ -30,14 +30,13 @@ export type ReviewNumberCardProps = {
   onHistory: () => void;
 };
 
-/** Three to a row, as on a lesson: they share the width of the sheet. */
-const PHOTO_COLUMNS = 3;
-
 /**
  * Everything a number of a homework is marked by, in one place and nothing folded — the same window as «Решение и ответ» of a
- * lesson (docs/spec/04-teacher-students.md S4 "number card"): the student's question, the statement, the photos, what the AI
- * made of them — its verdict, what it has read, its comment, formulas typeset — and the reference answer. The marks stand under
- * it, always in sight (`ReviewNumberFooter`). Only the staff's diagnostics are folded: they are not about the solution.
+ * lesson (docs/spec/04-teacher-students.md S4 "number card"): the student's question, one card of the statement and its answer,
+ * the photos large enough to read, and what the AI made of them — its verdict, what it has read, its comment, formulas typeset.
+ * The answer stands before the solution it is compared with: at the end it had to be scrolled to and kept in the head. With the
+ * phone turned to the student it is at the end. The marks stand under it all, always in sight (`ReviewNumberFooter`). Only the
+ * staff's diagnostics are folded: they are not about the solution.
  */
 export function ReviewNumberCard({ number, result, doubt, missing, photos, lessonMode, onOpenPhoto, onHistory }: ReviewNumberCardProps) {
   const styles = useStyles();
@@ -50,6 +49,17 @@ export function ReviewNumberCard({ number, result, doubt, missing, photos, lesso
   const recognized = result && result.verdict !== 'UNCERTAIN' ? (result.recognizedAnswer ?? '').trim() : '';
   const shortRecognized = recognized ? shortenRecognizedAnswer(recognized) : '';
   const showDiagnostics = !lessonMode && result !== undefined && hasResultDiagnostics(result);
+  const answer = (
+    <Field label={dict.topics.viewNumbers.answer}>
+      {number.answerLatex ? (
+        <MathContent value={number.answerLatex} variant="bare" testID={`review-number-answer-${number.homeworkNumberId}`} />
+      ) : (
+        <Text variant="small" color="textMuted" testID={`review-number-answer-${number.homeworkNumberId}`}>
+          {mt.noAnswer}
+        </Text>
+      )}
+    </Field>
+  );
   const verdict = result ? t.verdict[result.verdict].chip : missing ? mt.notOnPhoto : '';
 
   return (
@@ -63,20 +73,26 @@ export function ReviewNumberCard({ number, result, doubt, missing, photos, lesso
         </Card>
       ) : null}
 
-      {number.conditionLatex ? (
-        <Card testID={`review-number-condition-${number.homeworkNumberId}`}>
-          <MathContent value={number.conditionLatex} variant="bare" />
-        </Card>
-      ) : (
-        <Text variant="small" color="textMuted" testID={`review-number-no-condition-${number.homeworkNumberId}`}>
-          {m.common.math.noStatement}
-        </Text>
-      )}
+      <Card style={styles.task} testID={`review-number-task-${number.homeworkNumberId}`}>
+        {number.conditionLatex ? (
+          <MathContent value={number.conditionLatex} variant="bare" testID={`review-number-condition-${number.homeworkNumberId}`} />
+        ) : (
+          <Text variant="small" color="textMuted" testID={`review-number-no-condition-${number.homeworkNumberId}`}>
+            {m.common.math.noStatement}
+          </Text>
+        )}
+        {lessonMode ? null : (
+          <>
+            <Divider color="rowBorder" />
+            {answer}
+          </>
+        )}
+      </Card>
 
       {photos.length > 0 ? (
         <PhotoGrid
           photos={photos.map((photo) => ({ key: photo.fileId, fileId: photo.fileId, name: photo.originalName }))}
-          columns={PHOTO_COLUMNS}
+          size="reading"
           onOpen={onOpenPhoto}
           testID={`review-number-photos-${number.homeworkNumberId}`}
         />
@@ -119,15 +135,7 @@ export function ReviewNumberCard({ number, result, doubt, missing, photos, lesso
         </View>
       ) : null}
 
-      <Field label={dict.topics.viewNumbers.answer}>
-        {number.answerLatex ? (
-          <MathContent value={number.answerLatex} variant="bare" testID={`review-number-answer-${number.homeworkNumberId}`} />
-        ) : (
-          <Text variant="small" color="textMuted" testID={`review-number-answer-${number.homeworkNumberId}`}>
-            {mt.noAnswer}
-          </Text>
-        )}
-      </Field>
+      {lessonMode ? answer : null}
 
       {showDiagnostics && result ? (
         <View>
@@ -183,6 +191,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 const useStyles = makeStyles((t) => ({
   card: { gap: t.space.lg },
   field: { gap: t.space.xxs },
+  task: { gap: t.space.md },
   said: { gap: t.space.sm },
   verdict: { alignSelf: 'flex-start' },
   diagnostics: { gap: t.space.xxs, paddingLeft: t.sizes.icon.sm + t.space.sm, paddingBottom: t.space.xs },

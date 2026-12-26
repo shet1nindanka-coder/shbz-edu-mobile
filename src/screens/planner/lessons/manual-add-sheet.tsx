@@ -16,6 +16,8 @@ import { addPickerTopics } from './board-logic';
 
 export type ManualAddSheetProps = {
   visible: boolean;
+  /** Whose set gets the numbers: the title says it, as the AI pick's does; the owner keeps the name while the sheet slides away. */
+  studentName: string | null;
   /** Numbers already in the participant's set: they are not offered. */
   existingIds: readonly string[];
   /** How many numbers each part of the set holds now: a part takes at most 40 (owner 18.12.2026). */
@@ -42,7 +44,7 @@ const BANK_STALE_MS = 10 * 60 * 1000;
  * «В доп.». The whole set is saved (`saveLessonItems`). A part that cannot take the picked numbers is locked and the
  * line above the buttons says how many places it has left; when neither can take one more, nothing else is picked.
  */
-export function ManualAddSheet({ visible, existingIds, mainCount, extraCount, inHomeworkUntil, topicOf, onClose, onClosed, onAdd }: ManualAddSheetProps) {
+export function ManualAddSheet({ visible, studentName, existingIds, mainCount, extraCount, inHomeworkUntil, topicOf, onClose, onClosed, onAdd }: ManualAddSheetProps) {
   const styles = useStyles();
   const api = useApi();
   const { dict, m } = useI18n();
@@ -89,7 +91,7 @@ export function ManualAddSheet({ visible, existingIds, mainCount, extraCount, in
         onClosed?.();
       }}
       closeLabel={m.common.actions.close}
-      title={t.label}
+      title={[t.label, studentName].filter(Boolean).join(' · ')}
       footer={
         <View style={styles.footer}>
           <PickedSummary count={picked.length} topics={pickedTopics} limits={limits} onClear={() => setPickedIds([])} testID="lesson-add" />

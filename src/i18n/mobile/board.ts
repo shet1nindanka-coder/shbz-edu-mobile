@@ -1,13 +1,27 @@
 // Mobile-only strings of the lesson whiteboard (docs/spec/95-sync-whiteboard.md §3.9). The site texts of the
 // board stay in `dict.whiteboard` and `dict.apiCommon.whiteboard`; this file holds only what exists in the app:
-// accessibility names of the canvas, the photo source sheet, the condition actions the app keeps (96 R29) and the
-// Demo data switch. The board area owns this file and adds its keys here.
+// accessibility names of the canvas, the photo source sheet, the condition actions the app keeps (96 R29), the way back to
+// the teacher, whose a line is, the number a frame is handed in as, and the Demo data switch. What only a student sees says
+// «ты» (`you`, `watching`, `others`, `submit`); the staff keep the site's words. The board area owns this file.
 const ru = {
   a11y: {
     canvas: "Лист доски",
     page: "Страница {n} из {total}",
     // The «+N» circle after the avatars.
     morePeople: "Ещё {n} на доске"
+  },
+  // For a student in place of the site's «{name} — это вы», «Вы следите за участником…».
+  you: "{name} — это ты",
+  watching: "Ты смотришь: {name}",
+  // The button on the sheet of a student who has moved the board himself.
+  toTeacher: "К учителю",
+  // At the head of «⋯»; the short one — in the title island of a wide tablet, spoken in full.
+  openUntil: "Открыта до {time}, потом PDF в расписании",
+  openUntilShort: "Открыта до {time}",
+  menu: {
+    clear: "Очистить страницу",
+    // The name of the button with the percent.
+    fit: "{percent} %, показать всё"
   },
   // Under «Доска ещё не открыта». The site's line names a time without its day and says twice as much; it is a hint.
   opens: {
@@ -22,6 +36,23 @@ const ru = {
     openPdf: "Открыть PDF",
     putImage: "Картинку на доску"
   },
+  // A student's tool has met something of the others.
+  others: {
+    erase: "Стирать можно только своё",
+    author: "Автор — {name}",
+    foreign: "Это чужое: менять можно только своё"
+  },
+  // «Сдать»: which number the frame is of. {number} — «№ 010206».
+  submit: {
+    as: "Сдать как {number}?",
+    accepted: "{number} уже принят",
+    checking: "{number} уже проверяется",
+    foreign: "{number} — не из твоих номеров",
+    later: "{number} откроется после основных",
+    choose: "Выбрать номер",
+    // After the number in the sheet «К какому номеру это решение?».
+    row: { accepted: "уже принят", checking: "уже проверяется", foreign: "не из твоих номеров", later: "после основных" }
+  },
   demo: {
     script: "Участник на доске"
   }
@@ -32,6 +63,15 @@ const en: typeof ru = {
     canvas: "Board sheet",
     page: "Page {n} of {total}",
     morePeople: "{n} more on the board"
+  },
+  you: "{name} — that's you",
+  watching: "You are watching {name}",
+  toTeacher: "To the teacher",
+  openUntil: "Open until {time}, then a PDF in the schedule",
+  openUntilShort: "Open until {time}",
+  menu: {
+    clear: "Clear page",
+    fit: "{percent}%, show everything"
   },
   opens: {
     today: "Opens at {time}",
@@ -44,6 +84,20 @@ const en: typeof ru = {
   conditions: {
     openPdf: "Open PDF",
     putImage: "Image to the board"
+  },
+  others: {
+    erase: "You can only erase your own",
+    author: "By {name}",
+    foreign: "Not yours: you can only change your own"
+  },
+  submit: {
+    as: "Submit as {number}?",
+    accepted: "{number} is already accepted",
+    checking: "{number} is already being checked",
+    foreign: "{number} is not one of yours",
+    later: "{number} opens after the main ones",
+    choose: "Choose a problem",
+    row: { accepted: "already accepted", checking: "being checked", foreign: "not one of yours", later: "after the main ones" }
   },
   demo: {
     script: "Participant on the board"

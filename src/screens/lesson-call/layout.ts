@@ -19,6 +19,9 @@ const ROUND = 44;
 export const BAR_BUTTON = 52;
 const BAR_PADDING = 8;
 export const BAR_HEIGHT = BAR_BUTTON + 2 * BAR_PADDING;
+/** The check before the call: two lines of 11 under every round button say what is on now. */
+export const BAR_WORDS = 28;
+const SETUP_BAR_HEIGHT = BAR_HEIGHT + BAR_WORDS;
 /** The home indicator, or this much where there is none. */
 const BAR_BOTTOM = 12;
 
@@ -55,6 +58,8 @@ export type CallLayoutInput = {
   footer?: number;
   /** `window`: the side of the screen it stands at; the own tile goes to the outer corner. */
   side?: "left" | "right";
+  /** `window`: the row of the others has its room (`windowHasStrip`; once shown it keeps it until the window is folded). */
+  strip?: boolean;
 };
 
 export type CallLayout = {
@@ -105,7 +110,7 @@ function setupLayout({ width, height, insets, tablet, footer: footerHeight = 0 }
   const topRow = { x: insets.left + edge, y: top, width: width - insets.left - insets.right - 2 * edge, height: ROUND };
   const bottom = height - Math.max(insets.bottom, BAR_BOTTOM);
   const wide = width > height;
-  const barIn = (own: Rect): Rect => ({ x: own.x, y: own.y + own.height - BAR_HEIGHT - CALL_GAP, width: own.width, height: BAR_HEIGHT });
+  const barIn = (own: Rect): Rect => ({ x: own.x, y: own.y + own.height - SETUP_BAR_HEIGHT - CALL_GAP, width: own.width, height: SETUP_BAR_HEIGHT });
 
   if (tablet) {
     const box = {
@@ -123,21 +128,17 @@ function setupLayout({ width, height, insets, tablet, footer: footerHeight = 0 }
     return { body: own, main: null, own, ownAt: "preview", strip: null, cells: null, bar: barIn(own), topRow, footer };
   }
 
-  // A phone: the texts and the button stand at the bottom, under a thumb, and never move; the picture takes the rest.
+  // A phone: the texts and the button stand at the bottom, under a thumb, and never move; the frame takes the rest, whatever the
+  // camera sends: the picture stands in it whole, on the frame's own fill, and neither the frame nor its buttons ever move.
   const footer = { x: topRow.x, y: bottom - footerHeight, width: topRow.width, height: footerHeight };
   const body = {
     x: insets.left + CALL_GAP,
     y: top + ROUND + CALL_GAP,
     width: width - insets.left - insets.right - 2 * CALL_GAP,
-    height: footer.y - BAR_BOTTOM - (top + ROUND + CALL_GAP),
+    // Nothing when there is no room at all (a low split window).
+    height: Math.max(0, footer.y - BAR_BOTTOM - (top + ROUND + CALL_GAP)),
   };
-  const preview = fitInside(body, 3 / 4);
-  const own = {
-    x: body.x + (body.width - preview.width) / 2,
-    y: Math.round(body.y + (body.height - preview.height) / 2),
-    ...preview,
-  };
-  return { body, main: null, own, ownAt: "preview", strip: null, cells: null, bar: barIn(own), topRow, footer };
+  return { body, main: null, own: body, ownAt: "preview", strip: null, cells: null, bar: barIn(body), topRow, footer };
 }
 
 function stageLayout({ width, height, insets, tablet, grid, tiles, mainIsSelf, ownAspect, ownCameraOn }: CallLayoutInput): CallLayout {
@@ -188,11 +189,10 @@ function stageLayout({ width, height, insets, tablet, grid, tiles, mainIsSelf, o
   return { body, main, own: mainIsSelf ? main : first, ownAt: mainIsSelf ? "main" : "strip", strip, cells: null, bar, topRow, footer: null };
 }
 
-function windowLayout({ width, height, tiles, mainIsSelf, ownAspect, ownCameraOn, side = "right" }: CallLayoutInput): CallLayout {
+function windowLayout({ width, height, tiles, mainIsSelf, ownAspect, ownCameraOn, side = "right", strip: withStrip = windowHasStrip(width, tiles) }: CallLayoutInput): CallLayout {
   const topRow = { x: 0, y: 0, width, height: WINDOW_HEADER };
   const bar = { x: 0, y: height - WINDOW_BAR, width, height: WINDOW_BAR };
   const others = tiles - 1 - (mainIsSelf ? 0 : 1);
-  const withStrip = windowHasStrip(width, tiles);
   const main = { x: 0, y: WINDOW_HEADER, width, height: height - WINDOW_HEADER - WINDOW_BAR - (withStrip ? WINDOW_STRIP : 0) };
   const base = { body: main, main, cells: null, bar, topRow, footer: null };
   if (withStrip) {

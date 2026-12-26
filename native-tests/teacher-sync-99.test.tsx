@@ -41,7 +41,7 @@ describe('«Обзор» is one feed (§7.2)', () => {
     expect(textOf(byTestId(app, 'teacher-home-later')!)).toMatch(/^Дальше сегодня/);
     expect(idsOf(app, /^teacher-home-later-les_/)).toEqual(['teacher-home-later-les_igor_day_1', 'teacher-home-later-les_igor_day_2', 'teacher-home-later-les_igor_day_3', 'teacher-home-later-les_igor_day_4']);
     // (The time is of the machine's zone.)
-    expect(label(app, 'teacher-home-later-les_igor_day_1')).toMatch(/^\d\d:10, Софья Орлова$/);
+    expect(label(app, 'teacher-home-later-les_igor_day_1')).toMatch(/^\d\d:10, до \d\d:55, Софья Орлова$/);
     await tap(app, '#teacher-home-later-les_igor_day_1');
     expect(app.path()).toBe('/teacher/lessons/les_igor_day_1');
 
@@ -54,7 +54,7 @@ describe('«Обзор» is one feed (§7.2)', () => {
   it('one more lesson is a line; with nothing ahead there are no rows', async () => {
     const anna = await visit({ as: ANNA, url: '/teacher' });
     expect(idsOf(anna, /^teacher-home-later-/)).toHaveLength(1);
-    expect(text(anna, 'teacher-home-later')).toMatch(/^Дальше: Даша Белова · \d\d:\d\d$/);
+    expect(text(anna, 'teacher-home-later')).toMatch(/^Дальше: Даша Белова\d\d:\d\d–\d\d:\d\d$/);
     const olga = await visit({ as: OLGA, url: '/teacher' });
     expect(hasTestId(olga, 'teacher-home-later')).toBe(false);
   });
@@ -215,7 +215,7 @@ describe('one list, one behaviour (§6, §7.5)', () => {
     const [toggle] = idsOf(app, /^student-lesson-toggle-/);
     await tap(app, `#${toggle}`);
     const [pdf] = idsOf(app, /^student-lesson-pdf-les/);
-    expect(label(app, pdf!)).toMatch(/^Скачать PDF: .+/);
+    expect(label(app, pdf!)).toMatch(/^Задания \(PDF\): .+/);
     expect(idsOf(app, /^student-lesson-more-/)).toEqual([]);
     await tap(app, `#${pdf}`);
     expect(app.path()).toContain('/file-viewer');

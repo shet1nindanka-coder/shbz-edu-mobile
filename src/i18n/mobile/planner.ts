@@ -25,6 +25,54 @@ const ru = {
     resultOptionAria: "{result}, {number}",
     historyAria: "История статуса, {number}",
     attendanceFailed: "Не удалось сохранить посещаемость.",
+    // the sheet the attendance chip opens
+    attendanceTitle: "Посещаемость · {name}",
+    // the marks of a lesson for a girl; for a boy and for a name that cannot be told — the site's `students.lessonResult`
+    resultsHer: { SOLVED: "решила", PARTIAL: "с ошибками", NOT_SOLVED: "не решила", SKIPPED: "не успела" },
+    // the answer of the bank under the statement: one press for all the numbers of the page
+    showAnswer: "Показать ответ",
+    hideAnswer: "Скрыть ответ",
+    answer: "Ответ",
+    // a remark on the card of a number; the note itself is in «Решение и ответ»
+    checkerNote: "на фото приписка для проверяющего",
+    checkerNoteTitle: "На фото приписка для проверяющего",
+    checkerNoteQuoted: "На фото приписка для проверяющего: «{note}»",
+    // the row of «⋯» before the lesson begins: the cause stands in place of `issueHomework`
+    homeworkLater: "ДЗ по итогам — после занятия",
+    // «Доска» before its window opens, beside «Видеозвонок с 17:10»
+    boardFrom: "Доска с {time}",
+    startsByItself: "Занятие начнётся само в {time}",
+    // the dialog «Завершить занятие сейчас?»: whose work waits, what is written to whom
+    finish: {
+      awaitingForms: [
+        "Ждёт отметки: {n} — {names}. Без неё запишется «{result}».",
+        "Ждут отметки: {n} — {names}. Без неё запишется «{result}».",
+        "Ждут отметки: {n} — {names}. Без неё запишется «{result}»."
+      ],
+      allMarked: "Все сданные работы отмечены.",
+      leftForms: [
+        "{n} несданный номер получит «{result}».",
+        "{n} несданных номера получат «{result}».",
+        "{n} несданных номеров получат «{result}»."
+      ],
+      neverJoined: "Не заходили: {names} — запишется «{result}».",
+      neverJoinedHim: "Не заходил: {names} — запишется «{result}».",
+      neverJoinedHer: "Не заходила: {names} — запишется «{result}».",
+      andMore: "и ещё {n}",
+      timeLeft: "До конца по расписанию {left}.",
+      correctLater: "Отметки можно поправить и потом."
+    },
+    // the homework made from this lesson, over its button and under the names of «Новое ДЗ»
+    homework: {
+      issued: "ДЗ выдано: {names}",
+      until: "до {when}",
+      drafted: "черновик: {names}",
+      draftSolo: "Черновик ДЗ, ученик его не видит",
+      draftMany: "Черновик ДЗ, ученики его не видят",
+      more: "Выдать ещё ДЗ",
+      already: "ДЗ уже выдано",
+      alreadyUntil: "ДЗ уже выдано, до {date}"
+    },
     // the «−» / «+» of «Сколько номеров добавить» in the AI pick sheet
     addCountDecrease: "На один меньше",
     addCountIncrease: "На один больше",
@@ -36,6 +84,8 @@ const ru = {
   planState: {
     pickFailed: "ИИ не подобрал номера",
     editFailed: "ИИ не изменил набор",
+    // `planErrors.editNoChanges` when the app knows what was asked: the teacher sees his own words and how to say it better
+    editNoChanges: "По просьбе «{wish}» ничего не изменилось. Назовите номера, например: «убери {numbers}».",
     // `planErrors.noCandidates` and `homeworkNoCandidates` are silent about the numbers that lie in another draft
     noCandidates: "Свободных номеров по этой просьбе нет: они решены, выданы, были на занятии или лежат в другом черновике."
   },
@@ -55,17 +105,20 @@ const ru = {
     noStudents: "Учеников пока нет",
     durationDecrease: "Уменьшить на 5 минут",
     durationIncrease: "Увеличить на 5 минут",
-    // the teacher's own lesson at the time he is choosing: a warning, nothing is forbidden
-    busy: "В это время у вас: {title}, {time}",
-    busyMore: "В это время у вас: {title}, {time} и\u00a0ещё\u00a0{n}",
+    // the teacher's own lessons at the time he is choosing: a warning, nothing is forbidden
+    busy: "В это время у вас: {lessons}",
+    busyLesson: "{title}, {time}",
+    busyMore: "и\u00a0ещё\u00a0{n}",
+    // the first start of that day from which the whole lesson fits; a press puts it into the field
+    freeFrom: "Свободно с {time}",
     // the two ends of «Скорость решения» in the open list (between them the site's «{n} из 10»)
     speedSlow: "1 — медленно",
     speedFast: "10 — быстро"
   },
   handout: {
-    title: "Раздатка",
+    title: "Задания",
     answersTitle: "Ответы",
-    failed: "Не удалось подготовить раздатку. Попробуйте ещё раз.",
+    failed: "Не удалось подготовить PDF. Попробуйте ещё раз.",
     // replaces `dict.apiPlanner.lessons.pdfRendererFallback` (Ctrl+P is an instruction for a browser)
     rendererUnavailable:
       "PDF сейчас не собрать: рендерер на сервере недоступен. Откройте версию для печати и сохраните её как PDF."
@@ -116,6 +169,38 @@ const en: typeof ru = {
     resultOptionAria: "{result}, {number}",
     historyAria: "Status history, {number}",
     attendanceFailed: "Could not save attendance.",
+    attendanceTitle: "Attendance · {name}",
+    resultsHer: { SOLVED: "solved", PARTIAL: "with mistakes", NOT_SOLVED: "not solved", SKIPPED: "not reached" },
+    showAnswer: "Show answer",
+    hideAnswer: "Hide answer",
+    answer: "Answer",
+    checkerNote: "a note to the checker on the photo",
+    checkerNoteTitle: "A note to the checker on the photo",
+    checkerNoteQuoted: "A note to the checker on the photo: “{note}”",
+    homeworkLater: "Homework from results: after the lesson",
+    boardFrom: "Board from {time}",
+    startsByItself: "The lesson starts by itself at {time}",
+    finish: {
+      awaitingForms: ["Waiting for a mark: {n} — {names}. Without it “{result}” is recorded.", "Waiting for a mark: {n} — {names}. Without it “{result}” is recorded."],
+      allMarked: "All handed-in work is marked.",
+      leftForms: ["{n} not handed in: “{result}” is recorded.", "{n} not handed in: “{result}” is recorded."],
+      neverJoined: "Never joined: {names} — “{result}” is recorded.",
+      neverJoinedHim: "Never joined: {names} — “{result}” is recorded.",
+      neverJoinedHer: "Never joined: {names} — “{result}” is recorded.",
+      andMore: "and {n} more",
+      timeLeft: "{left} left by the schedule.",
+      correctLater: "Marks can be corrected later."
+    },
+    homework: {
+      issued: "Homework issued: {names}",
+      until: "until {when}",
+      drafted: "draft: {names}",
+      draftSolo: "Homework draft, the student cannot see it",
+      draftMany: "Homework draft, students cannot see it",
+      more: "Assign more homework",
+      already: "homework already issued",
+      alreadyUntil: "homework already issued, until {date}"
+    },
     addCountDecrease: "One fewer",
     addCountIncrease: "One more",
     aiModeShort: { append: "Add", edit: "Change", replace: "Replace" }
@@ -123,6 +208,7 @@ const en: typeof ru = {
   planState: {
     pickFailed: "The AI selected no problems",
     editFailed: "The AI did not change the set",
+    editNoChanges: "Nothing changed for “{wish}”. Name the problems, e.g. “remove {numbers}”.",
     noCandidates: "No free problems for this request: they are solved, issued, used at a lesson or in another draft."
   },
   lessonsList: {
@@ -137,15 +223,17 @@ const en: typeof ru = {
     noStudents: "No students yet",
     durationDecrease: "Decrease by 5 minutes",
     durationIncrease: "Increase by 5 minutes",
-    busy: "You already have at this time: {title}, {time}",
-    busyMore: "You already have at this time: {title}, {time} and\u00a0{n}\u00a0more",
+    busy: "You already have at this time: {lessons}",
+    busyLesson: "{title}, {time}",
+    busyMore: "and\u00a0{n}\u00a0more",
+    freeFrom: "Free from {time}",
     speedSlow: "1 — slow",
     speedFast: "10 — fast"
   },
   handout: {
-    title: "Handout",
+    title: "Problems",
     answersTitle: "Answers",
-    failed: "Could not prepare the handout. Please try again.",
+    failed: "Could not prepare the PDF. Please try again.",
     rendererUnavailable:
       "The PDF cannot be built right now: the server renderer is unavailable. Open the print version and save it as a PDF."
   },

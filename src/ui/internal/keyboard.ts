@@ -22,17 +22,18 @@ export function useDismissKeyboardWhen(active: boolean): void {
   }, [active]);
 }
 
-/** Set by the iOS `keyboardWill…` events: they arrive with the animation, `Keyboard.isVisible()` after it. */
+/** Set by the keyboard's events: on iOS they arrive with the animation, `Keyboard.isVisible()` after it. */
 let willBeShown: boolean | null = null;
 let subscribers = 0;
 
 function subscribeToKeyboard(notify: () => void): () => void {
   subscribers += 1;
-  const show = Keyboard.addListener('keyboardWillShow', () => {
+  // Android has no `Will` events.
+  const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => {
     willBeShown = true;
     notify();
   });
-  const hide = Keyboard.addListener('keyboardWillHide', () => {
+  const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => {
     willBeShown = false;
     notify();
   });
@@ -52,6 +53,11 @@ function subscribeToNothing(): () => void {
 const keyboardShownNow = () => willBeShown ?? Keyboard.isVisible();
 const notShown = () => false;
 
+/** Whether the software keyboard is up. `enabled: false` skips the subscription. */
+export function useKeyboardShown(enabled = true): boolean {
+  return useSyncExternalStore(enabled ? subscribeToKeyboard : subscribeToNothing, enabled ? keyboardShownNow : notShown, notShown);
+}
+
 /**
  * Whether the software keyboard is up, on iOS only — where the keyboard frame already covers the home
  * indicator, so a footer above a `KeyboardAvoidingView` must drop its bottom safe-area padding while it is
@@ -60,6 +66,5 @@ const notShown = () => false;
  * `enabled: false` skips the subscription (a screen without a footer has nothing to adjust).
  */
 export function useKeyboardCoversHomeIndicator(enabled = true): boolean {
-  const active = enabled && Platform.OS === 'ios';
-  return useSyncExternalStore(active ? subscribeToKeyboard : subscribeToNothing, active ? keyboardShownNow : notShown, notShown);
+  return useKeyboardShown(enabled && Platform.OS === 'ios');
 }

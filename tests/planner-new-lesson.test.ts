@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { isNumberLocked } from "@/components/lesson-number-picker/logic";
 import { MAX_PLAN_ITEMS } from "@/domain/lesson-plan";
-import { fixedOffsetZone } from "@/domain/time-zone";
+import { fixedOffsetZone, toLocalDateTimeInput } from "@/domain/time-zone";
 import {
   CAPACITY_DEFAULT,
   EMPTY_LESSON_WHEN,
@@ -24,6 +24,7 @@ import {
   lessonWhenPayload,
   lessonWhenProblem,
   lessonWhenReady,
+  nextFreeStart,
   overlappingLessons,
   stepDuration,
   targetQuery,
@@ -223,4 +224,32 @@ test("overlappingLessons: the teacher's own lessons at the picked time", () => {
   assert.equal(at(""), null);
   assert.equal(at("2026-12-27"), null);
   assert.deepEqual(ids(null), []);
+});
+
+test("nextFreeStart: «Свободно с 21:45» — the whole lesson fits between the others, on the same day", () => {
+  const msk = fixedOffsetZone(180);
+  const lesson = (id: string, startsAt: string, durationMinutes: number, patch: Partial<{ status: "PLANNED" | "FINISHED"; canOpenBoard: boolean }> = {}) => ({
+    id,
+    startsAt,
+    durationMinutes,
+    status: "PLANNED" as const,
+    canOpenBoard: true,
+    ...patch,
+  });
+  // At UTC+3: 19:20 – 20:05, 20:10 – 20:55 and 21:05 – 21:43.
+  const evening = [lesson("lev", "2026-12-27T16:20:00.000Z", 45), lesson("egor", "2026-12-27T17:10:00.000Z", 45), lesson("last", "2026-12-27T18:05:00.000Z", 38)];
+  const free = (startsAt: string, durationMinutes: number, lessons = evening, except?: string) => {
+    const from = nextFreeStart(lessonSlot({ startsAt, durationMinutes }, msk), lessons, except, msk);
+    return from === null ? null : toLocalDateTimeInput(new Date(from).toISOString(), msk);
+  };
+  // The ten minutes between two lessons do not hold an hour; the end is rounded up to the picker's five minutes.
+  assert.equal(free("2026-12-27T20:00", 60), "2026-12-27T21:45");
+  // The moved lesson is not in its own way.
+  assert.equal(free("2026-12-27T21:10", 30, evening, "last"), null);
+  assert.equal(free("2026-12-27T19:30", 45, evening, "egor"), "2026-12-27T20:05");
+  // The picked time is free itself, or nothing is chosen yet.
+  assert.equal(free("2026-12-27T18:00", 60), null);
+  assert.equal(free("", 60), null);
+  // Nothing is left of the day.
+  assert.equal(free("2026-12-27T22:30", 60, [lesson("night", "2026-12-27T19:00:00.000Z", 130)]), null);
 });

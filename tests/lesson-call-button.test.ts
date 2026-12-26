@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { LessonCallPage } from "../src/api/types";
-import { MIN_LABEL_SCALE, callButtonFit, callGlance, callPhaseAt, lessonCallButtonState, startsAnew, type CallWindow } from "../src/components/lesson-call-button/logic";
+import { MIN_LABEL_SCALE, callButtonFit, callButtonGuest, callCounterWidth, callGlance, callPhaseAt, lessonCallButtonState, startsAnew, type CallWindow } from "../src/components/lesson-call-button/logic";
 import { withoutViewer } from "../src/services/call/call-session";
 
 const at = (time: string) => `2026-12-16T${time}:00.000Z`;
@@ -110,11 +110,25 @@ describe("what fits into the row", () => {
   const board = (window: number, label: string, counter = 0) => callButtonFit({ width: window - 32 - 115, label, fontSize: 15, chrome: 35 + counter, iconWidth: 28 });
   const tab = (window: number, label: string, counter = 0) => callButtonFit({ width: window - 32 - 97, label, fontSize: 13, chrome: 27 + counter, iconWidth: 24 });
 
-  it("«Видеозвонок» with a counter keeps its icon everywhere", () => {
+  it("«Видеозвонок» with the people and their number keeps its icon everywhere", () => {
+    const counter = callCounterWidth(12, 16, 4, 13) + 8;
+    assert.equal(counter, 44);
+    // Not read yet: as wide as with one figure, so nothing moves when it comes.
+    assert.equal(callCounterWidth(0, 16, 4, 13), callCounterWidth(9, 16, 4, 13));
     for (const window of [360, 375, 390, 430]) {
-      assert.deepEqual(board(window, "Видеозвонок", 32), { icon: true, labelScale: 1 }, String(window));
-      assert.deepEqual(tab(window, "Видеозвонок", 32), { icon: true, labelScale: 1 }, String(window));
+      assert.deepEqual(board(window, "Видеозвонок", counter), { icon: true, labelScale: 1 }, String(window));
+      assert.deepEqual(tab(window, "Видеозвонок", counter), { icon: true, labelScale: 1 }, String(window));
     }
+  });
+
+  it("the only one inside is called by the first name, where it fits", () => {
+    const guest = (window: number, names: string[] | null) => callButtonGuest({ names, width: window - 32 - 97, label: "Видеозвонок", fontSize: 13, chrome: 27, iconWidth: 24 });
+    for (const window of [360, 375, 402]) assert.equal(guest(window, ["Анна Петрова"]), "Анна", String(window));
+    assert.equal(guest(375, ["Константин Константинопольский"]), "Константин");
+    assert.equal(guest(320, ["Константин Константинопольский"]), null);
+    assert.equal(guest(402, ["Анна Петрова", "Артём Кузнецов"]), null);
+    assert.equal(guest(402, []), null);
+    assert.equal(guest(402, null), null);
   });
 
   it("the icon goes first, then the letters shrink", () => {

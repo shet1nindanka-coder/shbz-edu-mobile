@@ -1,10 +1,25 @@
+import { createContext, use, type ReactNode } from 'react';
 import { View, type GestureResponderEvent, type StyleProp, type ViewStyle } from 'react-native';
 
 import { makeStyles, useTheme, type HomeworkNumberStatus } from '@/theme';
 
 import { Icon, type IconName } from './icon';
 import { PressableScale } from './internal/pressable-scale';
+import { Spinner } from './spinner';
 import { Text } from './text';
+
+const DenseContext = createContext(false);
+
+/**
+ * Tiles that share a width four in a row (`TileGrid`): the air at the sides is what the cell leaves, not a padding, or a six-digit
+ * number beside its mark was cut to «0102…».
+ */
+export function DenseTiles({ children }: { children: ReactNode }) {
+  return <DenseContext value>{children}</DenseContext>;
+}
+
+/** The ring of a running check, inside the 16-point place of a mark. */
+const SPINNER_SIZE = 14;
 
 /** Mark of a status: «решено» — check, «с ошибками» — turn-back arrow, «не решено» — cross. */
 export const STATUS_ICONS: Record<HomeworkNumberStatus, IconName> = { GREEN: 'check', YELLOW: 'rotateCcw', RED: 'close' };
@@ -21,7 +36,17 @@ export type NumberTileProps = {
    * Drawn only without a status. The caller says it in `accessibilityLabel`.
    */
   waiting?: boolean;
-  /** Show the status mark before the label. Default on; switch off in dense grids. */
+  /**
+   * The lesson ended before it («не успел»): the grey tile with a dash, its number muted. Drawn only without a status. The
+   * caller says it in `accessibilityLabel` («124, не успел»).
+   */
+  skipped?: boolean;
+  /**
+   * A check of the number runs («проверяется»): a ring in the place of the mark, and no colour — the old mark may be about to
+   * change. The caller says it in `accessibilityLabel`.
+   */
+  busy?: boolean;
+  /** Show the mark before the label. Default on; switch off in dense grids. */
   icon?: boolean;
   onPress?: (event: GestureResponderEvent) => void;
   /** The full number and its status: «051004, не решено». */
@@ -36,27 +61,55 @@ export type NumberTileProps = {
  *
  * The ink tile keeps the mark of the status: a selected number says how it was solved like any other, and a tile is as wide
  * selected as not, so its neighbours stay where they are under the finger.
+ *
+ * One tile shows one thing, the first that applies: `busy`, the status, `skipped`, `waiting`.
  */
-export function NumberTile({ label, status, current = false, waiting = false, icon = true, onPress, accessibilityLabel, testID, style }: NumberTileProps) {
+export function NumberTile({
+  label,
+  status: marking,
+  current = false,
+  waiting: awaited = false,
+  skipped: left = false,
+  busy = false,
+  icon = true,
+  onPress,
+  accessibilityLabel,
+  testID,
+  style,
+}: NumberTileProps) {
   const theme = useTheme();
   const styles = useStyles();
+  const dense = use(DenseContext);
+  const status = busy ? null : marking;
+  const skipped = left && !busy && status === null;
+  const waiting = awaited && !busy && !skipped && status === null;
   const palette = current
     ? { bg: theme.colors.tabActiveBg, text: theme.colors.tabActiveText }
     : status
       ? theme.status[status]
-      : theme.status.none;
-  const marked = icon && status !== null;
+      : skipped
+        ? { bg: theme.status.none.bg, text: theme.colors.textMuted }
+        : theme.status.none;
+  const mark = status ? STATUS_ICONS[status] : skipped ? 'minus' : null;
+  const marked = icon && (busy || mark !== null);
   const content = (
     <>
-      {marked ? <Icon name={STATUS_ICONS[status]} size={theme.sizes.icon.sm} tint={palette.text} /> : null}
-      <Text variant="tile" tabular numberOfLines={1} style={{ color: palette.text }}>
+      {marked && busy ? (
+        // As wide as the mark it stands for: the number does not move when the check ends.
+        <View style={styles.ring}>
+          <Spinner size={SPINNER_SIZE} tint={palette.text} />
+        </View>
+      ) : null}
+      {marked && mark ? <Icon name={mark} size={theme.sizes.icon.sm} tint={palette.text} /> : null}
+      {/* In a tight cell the digits stand as wide as they are: equal ones take six points more. */}
+      <Text variant="tile" tabular={!dense} numberOfLines={1} style={{ color: palette.text }}>
         {label}
       </Text>
       {/* Over the box, not a border of it: the tile is one size with the outline and without. */}
-      {waiting && status === null ? <View style={[styles.outline, current ? styles.outlineOnInk : null, { borderColor: current ? palette.text : theme.colors.textStrong }]} /> : null}
+      {waiting ? <View style={[styles.outline, current ? styles.outlineOnInk : null, { borderColor: current ? palette.text : theme.colors.textStrong }]} /> : null}
     </>
   );
-  const box = [styles.tile, marked ? styles.marked : null, { backgroundColor: palette.bg }, style];
+  const box = [styles.tile, marked ? styles.marked : null, dense ? styles.dense : null, { backgroundColor: palette.bg }, style];
   if (!onPress) {
     return (
       <View accessible accessibilityLabel={accessibilityLabel ?? label} testID={testID} style={box}>
@@ -89,8 +142,10 @@ const useStyles = makeStyles((t) => ({
     paddingHorizontal: t.space.md,
     borderRadius: t.radii.md,
   },
-  // The mark brings its own air; a six-digit number beside it has to fit a third of a small phone's card whole.
+  // Any mark brings its own air; a six-digit number beside it has to fit a third of a small phone's card whole.
   marked: { paddingHorizontal: t.space.sm },
+  dense: { paddingHorizontal: t.space.xxxs, gap: t.space.xxxs },
+  ring: { width: t.sizes.icon.sm, height: t.sizes.icon.sm, alignItems: 'center', justifyContent: 'center' },
   outline: {
     position: 'absolute',
     top: 0,

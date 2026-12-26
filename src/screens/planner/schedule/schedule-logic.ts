@@ -129,6 +129,16 @@ export function upcomingLessons<T extends Pick<ScheduleLessonDto, 'status' | 'st
   return { lessons: rest, hidden };
 }
 
+/** The least number of finished lessons worth a fold: one row in its place says more than «Прошедшие занятия (1)». */
+const FOLDED_FROM = 2;
+
+/** The finished lessons of a day are folded: it is today, and something is running or still ahead. */
+export function foldsPast(lessons: readonly Pick<ScheduleLessonDto, 'status'>[], dayKey: string, now: number, zone: DisplayZone): boolean {
+  if (dayKey !== zonedDayKey(now, zone)) return false;
+  const over = lessons.filter((lesson) => lesson.status === 'FINISHED').length;
+  return over >= FOLDED_FROM && over < lessons.length;
+}
+
 /** The teacher's own lessons and others' in one list or one day. A developer has none of his own. */
 export function hasMixedLessons(lessons: readonly Pick<ScheduleLessonDto, 'enrolled' | 'canOpenBoard'>[], role: StaffRole): boolean {
   const own = lessons.filter((lesson) => isOwnScheduleLesson(lesson, role)).length;

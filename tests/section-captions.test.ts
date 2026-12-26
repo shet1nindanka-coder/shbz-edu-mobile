@@ -18,7 +18,6 @@ const SRC = join(process.cwd(), "src");
 
 /** File → what stands above the part in the same surface. */
 const PARTS: Record<string, string> = {
-  "screens/board/board-conditions-sheet.tsx": "the sheet «Условие на доску»: the student over his numbers, when there are several",
   "screens/developer/panel/server-monitor-block.tsx": "the card «Сервер»: «Инциденты за неделю»",
   "screens/lesson-call/call-menus.tsx": "who was removed from the call: under the check before it and in its «⋯»",
   "screens/stats/parts/block-head.tsx": "a block of the statistics: «Тема», «Учитель», «Требуют внимания · 5»",

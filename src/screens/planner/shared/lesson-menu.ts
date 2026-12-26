@@ -88,7 +88,7 @@ export type LessonMenuRow = Omit<SheetAction, 'key' | 'onPress'> & { key: Lesson
 /** «Повторить можно через 12 секунд.» of a row that is cooling down after a refusal; null — nothing to wait for. */
 export type LessonMenuWaits = { handout: string | null; leave: string | null; remove: string | null };
 
-export type LessonMenuTexts = Pick<Dictionary, 'planner' | 'schedule' | 'whiteboard'>;
+export type LessonMenuTexts = Pick<Dictionary, 'planner' | 'schedule' | 'students' | 'whiteboard'>;
 
 const NO_WAITS: LessonMenuWaits = { handout: null, leave: null, remove: null };
 
@@ -104,7 +104,8 @@ export function lessonMenuRows(lesson: Pick<LessonMenuLesson, 'status' | 'boardP
 
   const printed = blockedBy(hasNumbers ? waits.handout : board.pdfNoNumbers);
   const rows: LessonMenuRow[] = [
-    { key: 'handout', label: board.downloadPdf, icon: 'fileDown', ...printed },
+    // The words of the homework menu: beside «Ответы (PDF)» and «PDF доски» the site's «Скачать PDF» did not say which one.
+    { key: 'handout', label: texts.students.review.pdfTasks, icon: 'fileDown', ...printed },
     { key: 'answers', label: board.answersPdf, icon: 'fileDown', ...printed },
     {
       key: 'board-pdf',

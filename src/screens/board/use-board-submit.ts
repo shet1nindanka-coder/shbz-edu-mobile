@@ -1,10 +1,10 @@
 // «Сдать решение» (95-sync-whiteboard A1.4): the framed part of the board, the hand-in and the choice of the number. The
-// screen sends only the frame — the server draws the picture and finds the number, or asks. Never repeated by itself
-// (96 R38): a failure is said in the toast, the frame stays, «Сдать» can be pressed again.
+// screen sends the frame, and the number when it knows it (`board-hand-in`) — the server draws the picture and finds the number,
+// or asks. Never repeated by itself (96 R38): a failure is said in the toast, the frame stays, «Сдать» can be pressed again.
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 
-import { errorText, qk, useApi, type GetLessonResponse, type SubmitBoardRegionResult } from '@/api';
+import { errorText, hasErrorCode, qk, useApi, type GetLessonResponse, type SubmitBoardRegionResult } from '@/api';
 import type { Box } from '@/domain/whiteboard';
 import { format, useI18n } from '@/i18n';
 import { mergeQueryData } from '@/services/query';
@@ -18,6 +18,8 @@ export type BoardSubmitChoice = Extract<SubmitBoardRegionResult, { status: 'need
 type Question = { items: BoardSubmitChoice; area: BoardSubmitArea };
 
 const round1 = (value: number) => Math.round(value * 10) / 10;
+/** «Сейчас нечего сдавать…» after a colon goes on with a small letter; «ИИ …» stays as it is. */
+const afterColon = (text: string) => (/^\p{Lu}(?!\p{Lu})/u.test(text) ? text[0].toLowerCase() + text.slice(1) : text);
 
 export type BoardSubmit = {
   /** The frame waiting for «Сдать»; null — nothing is framed. */
@@ -26,15 +28,17 @@ export type BoardSubmit = {
   /** Takes the frame off the sheet: «Отмена», another tool or page, the window closed. */
   clear: () => void;
   busy: boolean;
-  /** Hands the frame in; `itemId` — the number picked in the sheet. */
+  /** Hands the frame in; `itemId` — the number the frame is known to be of, or the one picked in the sheet. */
   send: (itemId?: string) => void;
+  /** «Выбрать номер»: the sheet with these numbers, without a question to the server. */
+  ask: (items: BoardSubmitChoice) => void;
   /** The numbers to choose from; null — no question. Closing it keeps the frame. */
   choice: BoardSubmitChoice | null;
   closeChoice: () => void;
 };
 
-export function useBoardSubmit(input: { lessonId: string; engine: BoardEngine; onToast: (text: string) => void }): BoardSubmit {
-  const { lessonId, engine, onToast } = input;
+export function useBoardSubmit(input: { lessonId: string; engine: BoardEngine; onToast: (text: string) => void; onHandedIn: () => void }): BoardSubmit {
+  const { lessonId, engine, onToast, onHandedIn } = input;
   const api = useApi();
   const queryClient = useQueryClient();
   const { dict } = useI18n();
@@ -65,6 +69,7 @@ export function useBoardSubmit(input: { lessonId: string; engine: BoardEngine; o
         return;
       }
       clear();
+      onHandedIn();
       onToast(format(result.submission.checkSkipped ? t.doneUnchecked : t.done, { number: format(dict.common.numberSign, { n: result.number }) }));
       // The tab «Занятие» under the board learns of the hand-in at once, not from the read that follows: it turns to this
       // number while the student is still here, and he comes back to its check (`latestHandIn` in the student's work).
@@ -86,19 +91,26 @@ export function useBoardSubmit(input: { lessonId: string; engine: BoardEngine; o
     onError: (error) => {
       // The sheet would cover the toast; the frame stays on the board.
       setQuestion(null);
-      onToast(format(t.failed, { error: errorText(error, dict.whiteboard.errors.generic) }));
+      const text = errorText(error, dict.whiteboard.errors.generic);
+      // There is nothing to press «Сдать» for once more: the frame goes, and the sentence of the server says it all.
+      if (hasErrorCode(error, 'boardNothingToSubmit')) {
+        clear();
+        void queryClient.invalidateQueries({ queryKey: qk('studentWork', 'getLiveLesson') });
+        onToast(text);
+      } else onToast(format(t.failed, { error: afterColon(text) }));
     },
   });
 
   const { mutate, isPending } = mutation;
   const send = useCallback(
     (itemId?: string) => {
-      const target = itemId === undefined ? area : question?.area;
+      const target = question?.area ?? area;
       if (target && !isPending) mutate({ ...target, itemId });
     },
     [area, isPending, mutate, question],
   );
+  const ask = useCallback((items: BoardSubmitChoice) => setQuestion(area && { items, area }), [area]);
   const closeChoice = useCallback(() => setQuestion(null), []);
 
-  return { area, setArea, clear, busy: isPending, send, choice: question?.items ?? null, closeChoice };
+  return { area, setArea, clear, busy: isPending, send, ask, choice: question?.items ?? null, closeChoice };
 }

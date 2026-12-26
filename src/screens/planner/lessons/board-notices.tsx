@@ -7,8 +7,8 @@ import type { Handout } from '@/components/lessons';
 import { refreshFailureOf } from '@/components/load-failure';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
-import { makeStyles, useTheme } from '@/theme';
-import { Notice, Spinner, Text } from '@/ui';
+import { makeStyles } from '@/theme';
+import { Notice } from '@/ui';
 
 import { needsSchedule } from './board-logic';
 import { ScheduleBanner } from './schedule-banner';
@@ -54,13 +54,12 @@ export type BoardStandingProps = {
 
 /**
  * What is true of the lesson for as long as it is: «no time yet» with the field that sets it, the AI pick switched off,
- * the generation counter («1/3» next to a spinner). Under the requests of late students, which are always the first
- * block of a running lesson. Each line appears only while it has something to say, so a quiet board starts with its class.
+ * and for a screen reader how many sets are ready. Under the requests of late students, which are always the first block of a running
+ * lesson. Each line appears only while it has something to say, so a quiet board starts with its class.
  */
 export function BoardStanding({ lesson, controller }: BoardStandingProps) {
   const styles = useStyles();
-  const theme = useTheme();
-  const { dict, m } = useI18n();
+  const { dict } = useI18n();
 
   return (
     <>
@@ -71,7 +70,7 @@ export function BoardStanding({ lesson, controller }: BoardStandingProps) {
       {/* The short site wording; what to do instead («добавляйте номера…») is the board itself. */}
       {!lesson.aiAvailable ? <Notice tone="warning" text={dict.planner.lessonCompose.aiUnavailable} testID="lesson-ai-unavailable" /> : null}
 
-      {/* One student: his card spins by itself, «0/1» above it would say the same. */}
+      {/* Heard only: every row whose set is on its way spins by itself, and a bare «3/4» over the class moved the page by a line. */}
       {controller.pendingCount > 0 && lesson.participants.length > 1 ? (
         <View
           accessible
@@ -80,17 +79,13 @@ export function BoardStanding({ lesson, controller }: BoardStandingProps) {
           accessibilityLiveRegion="polite"
           style={styles.progress}
           testID="lesson-ready-of"
-        >
-          <Spinner size={theme.sizes.icon.sm} color="accentSolid" />
-          <Text variant="small" color="textMuted" tabular>
-            {format(m.common.numbers.doneOf, { done: controller.readyCount, total: lesson.participants.length })}
-          </Text>
-        </View>
+        />
       ) : null}
     </>
   );
 }
 
 const useStyles = makeStyles((t) => ({
-  progress: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs, paddingHorizontal: t.space.xxs },
+  // Out of the column: a part without height would still bring its gap.
+  progress: { position: 'absolute', width: t.borders.hairline, height: t.borders.hairline },
 }));

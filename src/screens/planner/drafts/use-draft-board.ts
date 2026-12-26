@@ -8,6 +8,7 @@ import { useRetryWait } from '@/components/retry-wait';
 import { serverClockOffset } from '@/domain/server-clock';
 import { format, plural, useI18n } from '@/i18n';
 
+import { noteEditWish } from '../shared/edit-answer';
 import { invalidateDraftLists } from '../shared/invalidate';
 import { countReady, planSignature, planStateOf, statusRowsOnBoard } from '../shared/plan-state';
 import { usePlanProgressObservers } from '../shared/use-plan-progress-observers';
@@ -30,6 +31,7 @@ import {
   withDraftNumbers,
   type IssueOutcome,
 } from './drafts-logic';
+import { forgetLessonHomework, useNoteLessonHomework } from './lesson-homework';
 
 export type DraftNotice = {
   tone: 'success' | 'error';
@@ -45,7 +47,7 @@ export type DraftParticipantBusy = 'items' | 'regenerate' | 'issue';
 export type DraftBusy = 'issueAll' | 'undoIssue' | 'deadline';
 
 /** «№ 12 убран из набора»: the set before the removal, for as long as it can be put back. */
-export type DraftUndoRemoval = { participantId: string; numberIds: string[]; label: string };
+export type DraftUndoRemoval = { participantId: string; homeworkNumberId: string; numberIds: string[]; label: string };
 
 /** How long a removed number can be put back (the site's `UNDO_REMOVE_MS`, as on the lesson board). */
 const UNDO_REMOVE_MS = 5000;
@@ -71,6 +73,8 @@ export function useDraftBoard(planId: string) {
   // The board stays mounted under the screens it opens (the student card, the source lesson): what went
   // stale meanwhile is re-read when it comes back (00 §2.3 "refetch on focus" — the realtime fallback).
   useRefetchOnFocus([board]);
+  // The lesson it was made from shows it over its button, also when it was made on another device.
+  useNoteLessonHomework(board.data);
   // The generation poll below runs only while the board is on screen and the app is in the foreground.
   const screenLive = useScreenLive();
   const data = board.data;
@@ -249,7 +253,7 @@ export function useDraftBoard(planId: string) {
         participantId: participant.id,
         ids: numberIds.filter((id) => id !== item.homeworkNumberId),
         known: numberIds,
-        undo: { participantId: participant.id, numberIds, label: format(dict.planner.lessonBoard.removedFromSet, { n: item.number }) },
+        undo: { participantId: participant.id, homeworkNumberId: item.homeworkNumberId, numberIds, label: format(dict.planner.lessonBoard.removedFromSet, { n: item.number }) },
       });
     },
     [mutateSet, dict.planner.lessonBoard.removedFromSet],
@@ -289,6 +293,7 @@ export function useDraftBoard(planId: string) {
         const minutes = wishFor(participantId)?.minutes ?? META_LIMITS.homeworkDailyMinutes.default;
         rememberWish(data?.participants.length === 1 ? planId : participantId, { note: params.teacherNote, minutes });
       }
+      noteEditWish(queryClient, participantId, params);
       // The stale timer restarts from the moment the server accepted the request.
       patchBoard((current) => markDraftParticipantPending(current, participantId, accepted.planRequestedAt));
       invalidateDraftLists(queryClient);
@@ -416,6 +421,7 @@ export function useDraftBoard(planId: string) {
       // The cached board is left alone: dropping it now would make this still-mounted screen read the
       // deleted draft once more and flash "not found" during the transition.
       invalidateDraftLists(queryClient);
+      if (data?.sourceLesson) forgetLessonHomework(queryClient, data.sourceLesson.id, planId);
       // Only from the board itself: a teacher who has left it meanwhile is not moved.
       if (stillHere()) navigation.open({ screen: 'planner.drafts' });
     },

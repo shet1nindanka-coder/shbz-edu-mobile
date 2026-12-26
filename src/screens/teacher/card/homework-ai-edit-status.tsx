@@ -32,9 +32,10 @@ function doneText(edit: HomeworkAiEditView, t: EditTexts): string {
 
 /**
  * The state of the last AI edit under the head of a homework (the site's status line): running, done or failed. One notice, with
- * a cross. When nothing has changed it names the wish and why, number by number (`editRefusalReasons`): the site's sentence for
- * every case sends the teacher to «поправьте набор вручную», and an issued homework has no such place. The marks of the bank,
- * which some of the reasons need, are read for this notice alone; it comes with them.
+ * a cross. A refusal names the wish — it may be read half an hour later. When nothing has changed it says why, number by number
+ * (`editRefusalReasons`): the site's sentence for every case sends the teacher to «поправьте набор вручную», and an issued
+ * homework has no such place. The marks of the bank, which some of the reasons need, are read for this notice alone; it comes
+ * with them.
  */
 export function HomeworkAiEditStatus({ studentId, assignment, aiEdit, testID }: HomeworkAiEditStatusProps) {
   const styles = useStyles();
@@ -68,9 +69,15 @@ export function HomeworkAiEditStatus({ studentId, assignment, aiEdit, testID }: 
     const reasons = editRefusalReasons(edit.instruction, assignment, board.data ?? null).map((reason) => reasonText(reason, t.reasons));
     return <Notice tone="error" title={format(t.refused, { instruction: edit.instruction })} text={reasons.join('\n') || undefined} {...close} />;
   }
+  const title = format(t.notDone, { instruction: edit.instruction });
   const code = edit.error ?? 'failed';
+  if (code === 'editWhileChecking') {
+    // The refusal stays for an hour and a check takes a minute: «Дождитесь результата» stood over the result.
+    const running = assignment.latestCheck?.status === 'PENDING' || assignment.latestCheck?.status === 'CHECKING';
+    return <Notice tone={running ? 'error' : 'neutral'} title={title} text={running ? t.whileChecking : t.whileCheckingOver} {...close} />;
+  }
   const own: Partial<Record<PlanErrorCode, string>> = t.errors;
-  return <Notice tone="error" title={t.failed} text={own[code] ?? planErrorText(planErrorValue(code), dict.planner.planErrors)} {...close} />;
+  return <Notice tone="error" title={title} text={own[code] ?? planErrorText(planErrorValue(code), dict.planner.planErrors)} {...close} />;
 }
 
 const useStyles = makeStyles((t) => ({

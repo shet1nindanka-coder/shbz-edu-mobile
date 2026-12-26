@@ -16,7 +16,8 @@ export type MarkMeaningProps = {
 
 /**
  * «Засчитан: решён не с первого раза или с недочётами. Чтобы переделать — «не решено».» — a consequence, so it stays with the
- * hints off. It keeps its place while it is not shown, at any text size and width: marking a number must not move the buttons.
+ * hints off. It stands OVER the marks and takes no room while it is not shown: the foot it stands in lies on the bottom edge and
+ * grows upwards, so no button moves under the finger when the line comes or goes.
  */
 export function MarkMeaning({ shown, redo, silent = false, testID }: MarkMeaningProps) {
   const { m } = useI18n();
@@ -25,16 +26,9 @@ export function MarkMeaning({ shown, redo, silent = false, testID }: MarkMeaning
   const heard = shown && (silent || saidThere);
   if (heard !== saidThere) setSaidThere(heard);
   useStatusAnnouncement(shown && !heard ? text : null);
+  if (!shown) return null;
   return (
-    <Text
-      variant="small"
-      color="textMuted"
-      aria-hidden={!shown}
-      accessibilityElementsHidden={!shown}
-      importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
-      style={shown ? null : { opacity: 0 }}
-      testID={testID}
-    >
+    <Text variant="small" color="textMuted" testID={testID}>
       {text}
     </Text>
   );

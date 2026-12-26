@@ -11,6 +11,9 @@ const ANNA = 'teacher@example.com';
 const DEV = 'dev@example.com';
 
 const plain = (text: string): string => text.replace(/\u00a0/g, ' ');
+/** What the parts of it are called for a screen reader: a line of facts («Черновик · ученик его не видит») draws its dots, they are no text. */
+const saidIn = (app: AppHandle, id: string): string =>
+  plain(all(byTestId(app, id)!, (node) => typeof node.props.accessibilityLabel === 'string').map((node) => String(node.props.accessibilityLabel)).join(' | '));
 const textAt = (app: AppHandle, id: string): string => plain(textOf(byTestId(app, id)!));
 const isDisabled = (app: AppHandle, id: string): boolean => ((byTestId(app, id)?.props.accessibilityState ?? {}) as { disabled?: boolean }).disabled === true;
 /** The test ids of the screen in the order they are drawn. */
@@ -42,9 +45,9 @@ const scrollTo = (): jest.Mock => (require('react-native') as unknown as { Scrol
 const SOLO = 'lp_hp_solo_ilya';
 
 describe('the answer stands where the finger is', () => {
-  it('a draft: the removed number under its bin, the AI pick and its failure beside its button', async () => {
+  it('a draft: the removed number under its bin, the AI pick and its answer over the numbers', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/homework-plans/hp_solo' });
-    const order = /^(draft-tile-num_010208|draft-item-num_|draft-removed|draft-item-remove-|draft-plan-lp_.*-(pending|error)|draft-participant-(ai|add)-)/;
+    const order = /^(draft-tile-num_010208|draft-item-num_|draft-removed|draft-item-remove-|draft-plan-lp_.*-(pending|answer)|draft-participant-(ai|add)-)/;
     await tap(app, '#draft-item-remove-num_010206');
     await app.settle();
     expect(textAt(app, 'draft-removed')).toContain('№ 010206 убран из набора');
@@ -64,19 +67,19 @@ describe('the answer stands where the finger is', () => {
     await app.advance(1000);
     // While the AI selects there is nothing to ask it for: its button is away, as on the lesson board.
     expect(idsOf(app, order)).toEqual([
+      `draft-plan-${SOLO}-pending`,
       'draft-tile-num_010208',
       'draft-item-num_010208',
       'draft-item-remove-num_010208',
-      `draft-plan-${SOLO}-pending`,
       `draft-participant-add-${SOLO}`,
     ]);
     await wait(app, 9000);
-    expect(textAt(app, `draft-plan-${SOLO}-error`)).toContain('ИИ ничего не изменил');
+    expect(textAt(app, `draft-plan-${SOLO}-answer`)).toContain('По просьбе «убери 999999» ничего не изменилось');
     expect(idsOf(app, order)).toEqual([
+      `draft-plan-${SOLO}-answer`,
       'draft-tile-num_010208',
       'draft-item-num_010208',
       'draft-item-remove-num_010208',
-      `draft-plan-${SOLO}-error`,
       `draft-participant-ai-${SOLO}`,
       `draft-participant-add-${SOLO}`,
     ]);
@@ -160,7 +163,7 @@ describe('a draft after its deadline or its homework has changed', () => {
     await elsewhere(app, () => app.runtime.api.teacherStudents.cancelHomework(homework.id));
     await app.rntl.act(async () => app.router.back());
     await app.settle();
-    expect(textAt(app, 'draft-board-app-bar')).toContain('Черновик · ученик его не видит');
+    expect(saidIn(app, 'draft-board-app-bar')).toContain('Черновик · ученик его не видит');
     expect(hasTestId(app, 'draft-notice')).toBe(false);
   });
 

@@ -35,7 +35,7 @@ const read = (rows: readonly LessonMenuRow[]): string[] =>
 describe("lessonMenuRows", () => {
   it("an individual lesson of the primary leader: documents, then the deletion — nothing to step down from", () => {
     assert.deepEqual(rowsOf().map((row) => row.key), ["handout", "answers", "board-pdf", "delete"]);
-    assert.deepEqual(read(rowsOf()), ["Скачать PDF", "Ответы (PDF)", "[PDF доски появится после занятия]", "Удалить занятие"]);
+    assert.deepEqual(read(rowsOf()), ["Задания (PDF)", "Ответы (PDF)", "[PDF доски появится после занятия]", "Удалить занятие"]);
     assert.deepEqual(rowsOf().map((row) => row.icon), ["fileDown", "fileDown", "fileDown", "trash"]);
     // The hairline of the sheet is drawn before the first red row.
     assert.deepEqual(rowsOf().filter((row) => row.tone === "danger").map((row) => row.key), ["delete"]);
@@ -51,7 +51,7 @@ describe("lessonMenuRows", () => {
 
   it("every grey row names its cause, in place of the label when the cause names the action", () => {
     assert.deepEqual(read(rowsOf({ status: "ACTIVE", manage: { canDelete: false, leave: "late", hasNumbers: false } })), [
-      "[Скачать PDF / Пока в наборе нет номеров]",
+      "[Задания (PDF) / Пока в наборе нет номеров]",
       "[Ответы (PDF) / Пока в наборе нет номеров]",
       "[PDF доски появится после занятия]",
       "[Отказаться можно до начала]",
@@ -77,13 +77,13 @@ describe("lessonMenuRows", () => {
   it("a cool-down greys only its own rows and says when; a lasting cause comes first", () => {
     const waits = { handout: "через 12 с", leave: "через 30 с", remove: "через 40 с" };
     assert.deepEqual(read(rowsOf({ status: "FINISHED", boardPdfUntil: KEPT, manage: { leave: "can" } }, waits)), [
-      "[Скачать PDF / через 12 с]",
+      "[Задания (PDF) / через 12 с]",
       "[Ответы (PDF) / через 12 с]",
       "PDF доски",
       "[Отказаться / через 30 с]",
       "[Удалить занятие / через 40 с]",
     ]);
-    assert.deepEqual(read(rowsOf({ manage: { leave: "late", canDelete: false, hasNumbers: false } }, waits)).slice(0, 1), ["[Скачать PDF / Пока в наборе нет номеров]"]);
+    assert.deepEqual(read(rowsOf({ manage: { leave: "late", canDelete: false, hasNumbers: false } }, waits)).slice(0, 1), ["[Задания (PDF) / Пока в наборе нет номеров]"]);
     assert.deepEqual(read(rowsOf({ manage: { leave: "late", canDelete: false } }, waits)).slice(3), ["[Отказаться можно до начала]", "[Удалить может только Анна Петрова]"]);
   });
 

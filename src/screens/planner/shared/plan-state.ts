@@ -68,6 +68,41 @@ export function planRetryHelps(planError: string): boolean {
   return !HOPELESS_CODES.has(planErrorCodeOf(planError));
 }
 
+/** What tells one answer of the AI from another. */
+export type PlanAnswerOf = Pick<PlanParticipantLike, 'id' | 'planError'> & { planRequestedAt: string };
+
+/** This very answer: whose, what, and when it came (the server's `planRequestedAt` moves with every request and every answer). */
+export function answerKeyOf(participant: PlanAnswerOf): string {
+  return `${participant.id}|${participant.planError ?? 'lost'}|${participant.planRequestedAt}`;
+}
+
+/** More answers than one class can give in an evening; the oldest leave first. */
+const CLOSED_ANSWERS_KEPT = 60;
+
+export function withClosedAnswer(closed: readonly string[], key: string): readonly string[] {
+  return closed.includes(key) ? closed : [...closed, key].slice(-CLOSED_ANSWERS_KEPT);
+}
+
+/** How much of a wish is quoted back: enough to know it again. */
+const WISH_LENGTH = 48;
+
+/** «оставь 519 и 520…»: the teacher's words in one line, cut after a whole word. */
+export function quotedWish(wish: string): string {
+  const line = wish.trim().replace(/\s+/g, ' ');
+  if (line.length <= WISH_LENGTH) return line;
+  const cut = line.slice(0, WISH_LENGTH + 1);
+  const end = cut.lastIndexOf(' ');
+  return `${(end > WISH_LENGTH / 2 ? cut.slice(0, end) : cut.slice(0, WISH_LENGTH)).replace(/[\s.,;:—–-]+$/, '')}…`;
+}
+
+/** The numbers a better request could name («убери 112, 113»): the last two of the set, which the teacher sees under the notice. */
+export function exampleNumbers(items: readonly { number: string }[]): string {
+  return items
+    .slice(-2)
+    .map((item) => item.number)
+    .join(', ');
+}
+
 /** Participants whose plan exists (`planGeneratedAt`) — the "ready" of «Готово {ready} из {total}…». */
 export function countReady(participants: readonly Pick<PlanParticipantLike, 'planGeneratedAt'>[]): number {
   return participants.filter((participant) => participant.planGeneratedAt !== null).length;

@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react';
+import { useEffect, useState, type ReactNode, type Ref } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -13,8 +13,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { makeStyles, useTheme } from '@/theme';
 
-import { useDockInset, useFloatingInset } from './dock-inset';
-import { useKeyboardCoversHomeIndicator } from './internal/keyboard';
+import { setPinnedFooterInset, useDockInset, useFloatingInset } from './dock-inset';
+import { useNavigationFocused } from './internal/close-on-blur';
+import { useKeyboardCoversHomeIndicator, useKeyboardShown } from './internal/keyboard';
 import { WholeEntrance, cascadeBlocks, contentGapOf } from './internal/screen-entrance';
 import { PageGlow, StatusStrip } from './page-glow';
 import { useWindowContentTop } from './window-insets';
@@ -97,6 +98,15 @@ export function Screen({
   const edge = underDock ? dockInset : bottomInset ? insets.bottom : 0;
   // A pinned footer stays where it is: lifted above the window it would leave a phone no room for the page.
   const footerInset = keyboardShown ? 0 : edge;
+  // The window of a call keeps off the footer of the screen in front (`usePinnedFooterInset`). Lifted by the keyboard it is no
+  // longer at the bottom.
+  const inFront = useNavigationFocused();
+  const lifted = useKeyboardShown(Boolean(footer));
+  const [owner] = useState(() => ({}));
+  const [footerHeight, setFooterHeight] = useState(0);
+  const pinned = footer && inFront && !lifted ? footerHeight - footerInset : 0;
+  useEffect(() => setPinnedFooterInset(owner, pinned), [owner, pinned]);
+  useEffect(() => () => setPinnedFooterInset(owner, 0), [owner]);
   // The window of a call floats above the dock: its room comes on top, so nothing of the page stays hidden behind it.
   const bottom = (footer ? 0 : edge) + floatingInset;
   const column: ViewStyle = { width: '100%', maxWidth: maxWidth === 'full' ? undefined : maxWidth, alignSelf: 'center' };
@@ -154,7 +164,10 @@ export function Screen({
     <>
       {content}
       {footer ? (
-        <View style={[styles.footer, { paddingBottom: theme.space.md + footerInset }]}>
+        <View
+          onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}
+          style={[styles.footer, { paddingBottom: theme.space.md + footerInset }]}
+        >
           {/* The gutter sits INSIDE the column, as on the content: on a window wider than the column both
               boxes are `maxWidth` including the gutter, so the footer lines up with the cards above it. */}
           <View style={[column, styles.footerColumn]}>{footer}</View>

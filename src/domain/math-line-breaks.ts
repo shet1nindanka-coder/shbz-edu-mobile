@@ -75,8 +75,14 @@ function applyMathLineBreaks(root) {
     // не получил копию знака. Дальше по формуле решения после вставки могут
     // устареть, поэтому за проход — одна вставка на формулу.
     active.forEach(function (formula) {
-      var bases = Array.prototype.filter.call(formula.children, function (child) {
-        return child.classList && child.classList.contains("base");
+      // [MOBILE] Сегменты одной скобки приложение держит в обёртке data-mw-group (components/math/whole-formulas.ts):
+      // для прохода она прозрачна, порядок сегментов тот же.
+      var bases = [];
+      Array.prototype.forEach.call(formula.children, function (child) {
+        var parts = child.hasAttribute("data-mw-group") ? child.children : [child];
+        Array.prototype.forEach.call(parts, function (part) {
+          if (part.classList.contains("base")) bases.push(part);
+        });
       });
 
       for (var index = 1; index < bases.length; index += 1) {

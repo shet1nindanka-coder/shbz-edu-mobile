@@ -13,6 +13,7 @@ import type {
   IssueResult,
   LessonBankTopic,
   LessonBoardItem,
+  LessonBoardParticipant,
   StudentHomeworkDraft,
 } from '@/api/types';
 import { LIMITS, META_LIMITS } from '@/api/types/limits';
@@ -63,11 +64,19 @@ export function draftRowName(
   return { title: plan.title, fact: plan.participantsCount > 0 ? students(plan.participantsCount) : null };
 }
 
+/** How many picks have left somebody without numbers, as far as the list knows: whose set is empty it says of one student only. */
+export function failedPicks(plan: Pick<HomeworkPlanListItem, 'failedCount' | 'soloItemsCount'>): number {
+  return plan.soloItemsCount ? 0 : plan.failedCount;
+}
+
 export type DraftRowMark = { kind: 'errors'; count: number } | { kind: 'selecting' } | { kind: 'partly'; issued: number; total: number } | { kind: 'numbers'; count: number } | null;
 
-/** The one element on the right of a row: the first that applies; the size of a set only for one student — sets differ. */
+/**
+ * The one element on the right of a row: the first that applies; the size of a set only for one student — sets differ. A failed
+ * pick of the only student whose numbers are there is no error: an edit has changed nothing, and the draft says so quietly.
+ */
 export function draftRowMark(plan: Pick<HomeworkPlanListItem, 'failedCount' | 'pendingCount' | 'issuedCount' | 'participantsCount' | 'soloItemsCount'>): DraftRowMark {
-  if (plan.failedCount > 0) return { kind: 'errors', count: plan.failedCount };
+  if (failedPicks(plan) > 0) return { kind: 'errors', count: plan.failedCount };
   if (plan.pendingCount > 0) return { kind: 'selecting' };
   if (plan.issuedCount > 0 && !issuedToAll(plan)) return { kind: 'partly', issued: plan.issuedCount, total: plan.participantsCount };
   return plan.soloItemsCount ? { kind: 'numbers', count: plan.soloItemsCount } : null;
@@ -351,11 +360,11 @@ export function withDraftNumbers(ids: readonly string[], added: readonly string[
 }
 
 /**
- * The number whose card is shown: the picked one while it is in the set, else the first counted one — it has to leave the
- * set before the issue — else the first.
+ * The number whose card the draft itself shows: the first counted one — it has to leave the set before the issue — else the
+ * first. What the teacher has picked is `shownNumber` (`shared/number-pick`).
  */
-export function shownDraftItem(items: readonly HomeworkPlanItem[], pickedNumberId: string | undefined): HomeworkPlanItem | null {
-  return items.find((item) => item.homeworkNumberId === pickedNumberId) ?? items.find((item) => isCountedAsSolved(item.studentStatus)) ?? items[0] ?? null;
+export function draftChoice<T extends Pick<HomeworkPlanItem, 'studentStatus'>>(items: readonly T[]): T | null {
+  return items.find((item) => isCountedAsSolved(item.studentStatus)) ?? items[0] ?? null;
 }
 
 /** «Черновик · ученик его не видит», «Черновик · выдано 1 из 2», «Выдано»: the state under the title. */
@@ -433,6 +442,50 @@ export function draftCreatedAt(board: Pick<HomeworkPlanBoardModel, 'participants
     if (earliest === null || toEpochMs(participant.createdAt) < toEpochMs(earliest)) earliest = participant.createdAt;
   }
   return earliest ?? board.serverNow;
+}
+
+// ───────────────────────────── the homework of a lesson ─────────────────────────────
+
+/** So many drafts of one lesson are remembered: more is not one evening's homework any more. */
+const LESSON_HOMEWORK_KEPT = 10;
+
+/** The drafts made from one lesson with one more, the newest first, each once. */
+export function withLessonHomework(planIds: readonly string[], planId: string): readonly string[] {
+  return [planId, ...planIds.filter((id) => id !== planId)].slice(0, LESSON_HOMEWORK_KEPT);
+}
+
+/** Who has the homework of one draft now — a cancelled one has left its student — and for whom it is still a draft. */
+export function givenHomework(plan: Pick<HomeworkPlanBoardModel, 'participants'>): { issued: string[]; drafted: string[] } {
+  const names = (given: boolean) => plan.participants.filter((participant) => isIssued(participant) === given).map((participant) => participant.studentName);
+  return { issued: names(true), drafted: names(false) };
+}
+
+/** Until when a student has homework from this lesson already, by student id; `null` — a homework without a deadline. The newest wins. */
+export function homeworkGivenTo(plans: readonly Pick<HomeworkPlanBoardModel, 'participants' | 'deadlineAt'>[]): Map<string, string | null> {
+  const given = new Map<string, string | null>();
+  for (const plan of plans) {
+    for (const participant of plan.participants) {
+      if (isIssued(participant) && !given.has(participant.studentId)) given.set(participant.studentId, plan.deadlineAt);
+    }
+  }
+  return given;
+}
+
+/** What a name of «Новое ДЗ» after a lesson says of the student, the first that applies. */
+export type MemberFact = { kind: 'given'; until: string | null } | { kind: 'away'; attendance: 'ABSENT' | 'EXCUSED' } | { kind: 'solved'; solved: number; total: number } | null;
+
+export function memberFact(
+  studentId: string,
+  given: ReadonlyMap<string, string | null>,
+  participants: readonly Pick<LessonBoardParticipant, 'studentId' | 'attendance' | 'items'>[],
+): MemberFact {
+  const until = given.get(studentId);
+  if (until !== undefined) return { kind: 'given', until };
+  const participant = participants.find((entry) => entry.studentId === studentId);
+  if (!participant) return null;
+  if (participant.attendance === 'ABSENT' || participant.attendance === 'EXCUSED') return { kind: 'away', attendance: participant.attendance };
+  const total = participant.items.length;
+  return total > 0 ? { kind: 'solved', solved: participant.items.filter((item) => item.result === 'SOLVED' || item.result === 'PARTIAL').length, total } : null;
 }
 
 // ───────────────────────────── generation poll ─────────────────────────────

@@ -6,7 +6,7 @@ import { formatInZone } from '@/domain/dates';
 import { makeStyles, useTheme } from '@/theme';
 import { hitSlopFor, Icon, PressableScale, Text, useTextScale } from '@/ui';
 
-import { callButtonFit, type LessonCallButtonState } from './logic';
+import { callButtonFit, callButtonGuest, callCounterWidth, type LessonCallButtonState } from './logic';
 
 export type LessonCallButtonViewProps = {
   state: Exclude<LessonCallButtonState, { kind: 'none' }>;
@@ -21,7 +21,8 @@ const BOARD_SHARE = { sm: 98, md: 116 } as const;
 
 /**
  * «Видеозвонок» in the header of a lesson: always `outline`, so the one accent of the screen stays where it is
- * (96 R3), with the number of people inside as a plain counter — not the red one of unread things.
+ * (96 R3). Who is inside stands after it, muted: the first name of the only one, or people and their number — never a figure in a
+ * circle, that one is of unread things and was taken for a missed call.
  */
 export function LessonCallButton({ state, size, beside, onPress }: LessonCallButtonViewProps) {
   const theme = useTheme();
@@ -52,17 +53,13 @@ export function LessonCallButton({ state, size, beside, onPress }: LessonCallBut
   else if (state.kind === 'open' && names) spoken = `${label}. ${names.length > 0 ? format(t.inside, { names: names.join(', ') }) : t.empty}`;
 
   const width = measured ?? window.width - 2 * theme.space.lg - (beside ? BOARD_SHARE[size] : 0);
-  const counterWidth = counter ? theme.sizes.icon.lg + theme.space.xs : 0;
+  const sides = 2 * (padding + theme.borders.interactive);
+  const counterWidth = counter ? callCounterWidth(names?.length ?? 1, theme.sizes.icon.sm, theme.space.xxs, theme.typography.small.fontSize * scale) + theme.space.xs : 0;
+  const fit = { width: theme.tablet ? Infinity : width, fontSize, iconWidth: iconSize + theme.space.xs };
+  const guest = counter ? callButtonGuest({ ...fit, names, label, chrome: sides }) : null;
+  const shown = guest ? `${label} · ${guest}` : label;
   // A tablet gives the button its own width: everything fits.
-  const { icon, labelScale } = theme.tablet
-    ? { icon: true, labelScale: 1 }
-    : callButtonFit({
-        width,
-        label,
-        fontSize,
-        chrome: 2 * (padding + theme.borders.interactive) + counterWidth,
-        iconWidth: iconSize + theme.space.xs,
-      });
+  const { icon, labelScale } = callButtonFit({ ...fit, label: shown, chrome: sides + (guest ? 0 : counterWidth) });
 
   return (
     <PressableScale
@@ -86,15 +83,14 @@ export function LessonCallButton({ state, size, beside, onPress }: LessonCallBut
         minimumFontScale={0.85}
         style={[styles.label, labelScale < 1 ? { fontSize: theme.typography[variant].fontSize * labelScale } : null]}
       >
-        {label}
+        {shown}
       </Text>
-      {counter ? (
+      {counter && !guest ? (
         <View style={[styles.counter, names ? null : styles.unread]}>
-          {names ? (
-            <Text variant="small" tabular numberOfLines={1} style={styles.count}>
-              {String(names.length)}
-            </Text>
-          ) : null}
+          <Icon name="users" size={theme.sizes.icon.sm} color="textMuted" />
+          <Text variant="small" color="textMuted" tabular numberOfLines={1}>
+            {String(names?.length ?? 1)}
+          </Text>
         </View>
       ) : null}
     </PressableScale>
@@ -116,15 +112,6 @@ const useStyles = makeStyles((t) => ({
   soon: { opacity: 0.5 },
   label: { flexShrink: 1, minWidth: 0, color: t.colors.textStrong },
   dot: { width: t.space.sm, height: t.space.sm, borderRadius: t.radii.full, backgroundColor: t.colors.accentSolid },
-  counter: {
-    minWidth: t.sizes.icon.lg,
-    height: t.sizes.icon.lg,
-    paddingHorizontal: t.space.xxs,
-    borderRadius: t.radii.full,
-    backgroundColor: t.colors.softBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  counter: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
   unread: { opacity: 0 },
-  count: { color: t.colors.textStrong },
 }));

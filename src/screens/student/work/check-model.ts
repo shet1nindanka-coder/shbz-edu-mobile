@@ -119,9 +119,9 @@ export type NumberVerdict = 'correct' | 'correctLater' | 'redo' | 'teacher';
 /**
  * What the card of a number says of its last check. The mark is newer than the verdict whenever the two disagree — the teacher
  * has corrected it, or a lesson has — and then nothing is said: «перерешай» under a solved number would send the student back
- * for nothing.
+ * for nothing. `looked` — the mark has changed since the check left the number to the teacher (`isLookedAt`): his answer is the mark.
  */
-export function numberVerdict(status: HomeworkNumberStatus | null, result: Pick<StudentCheckResultDto, 'verdict'> | undefined): NumberVerdict | null {
+export function numberVerdict(status: HomeworkNumberStatus | null, result: Pick<StudentCheckResultDto, 'verdict'> | undefined, looked = false): NumberVerdict | null {
   if (!result) return null;
   switch (result.verdict) {
     case 'CORRECT':
@@ -129,7 +129,9 @@ export function numberVerdict(status: HomeworkNumberStatus | null, result: Pick<
     case 'INCORRECT':
       return status === 'RED' || status === null ? 'redo' : null;
     default:
-      return status === null ? 'teacher' : null;
+      // As the line over the numbers judges it (`checkSummary`): of a number that was red already the card was silent, and the line
+      // said «Проверит учитель: 218».
+      return !looked && (status === null || status === 'RED') ? 'teacher' : null;
   }
 }
 

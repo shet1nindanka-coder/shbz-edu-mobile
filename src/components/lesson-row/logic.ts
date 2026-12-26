@@ -23,15 +23,24 @@ export function lessonAudience(lesson: Pick<LessonListItem, 'soloStudentName' | 
 }
 
 export type LessonChips = {
-  /** Participants whose plan failed; `null` = no chip. */
+  /** Participants whose plan failed; `null` = no chip. Not the refused edit of a ready set of one student: the lesson is ready. */
   errors: number | null;
   /** «подбор идёт {ready} / {total}»: only while a pick is still running (`pendingCount > 0`, 93-sync-lessons §1.9). */
   selecting: { ready: number; total: number } | null;
 };
 
-export function lessonChips(lesson: Pick<LessonListItem, 'failedCount' | 'readyCount' | 'participantsCount' | 'pendingCount'>): LessonChips {
+/** What the chips of a lesson are counted from. */
+type LessonCounts = Pick<LessonListItem, 'failedCount' | 'readyCount' | 'participantsCount' | 'pendingCount' | 'manage'>;
+
+/**
+ * A failed pick and a failed edit of a set are one `planError` to the server. With one student it is known which: his set has
+ * numbers — nothing is missing, and what became of the edit is said on the lesson's page. With several the list does not know
+ * whose set is empty, and the chip stays.
+ */
+export function lessonChips(lesson: LessonCounts): LessonChips {
+  const ready = lesson.participantsCount === 1 && lesson.manage.hasNumbers;
   return {
-    errors: lesson.failedCount > 0 ? lesson.failedCount : null,
+    errors: lesson.failedCount > 0 && !ready ? lesson.failedCount : null,
     selecting: lesson.pendingCount > 0 ? { ready: lesson.readyCount, total: lesson.participantsCount } : null,
   };
 }
@@ -54,7 +63,7 @@ export type LessonRowMark =
  * fold: under «Прошедшие занятия» everything is over. Failed picks are no mark: they have a line of their own with a word.
  */
 export function lessonRowMark(
-  lesson: Pick<LessonListItem, 'status' | 'startsAt' | 'durationMinutes' | 'failedCount' | 'readyCount' | 'participantsCount' | 'pendingCount'>,
+  lesson: Pick<LessonListItem, 'status' | 'startsAt' | 'durationMinutes'> & LessonCounts,
   now: number,
   past: boolean,
 ): LessonRowMark {

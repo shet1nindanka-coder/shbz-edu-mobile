@@ -1,20 +1,25 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { factsOf, titleLines } from '@/domain/keep-together';
 import { makeStyles, useTheme } from '@/theme';
 
-import { widthForText } from './font-scale';
+import { FactLine } from './fact-line';
+import { effectiveFontScale, widthForText } from './font-scale';
 import { Icon } from './icon';
 import { PressableScale } from './internal/pressable-scale';
 import { Text } from './text';
 
 export type ScreenHeaderProps = {
-  /** Screen title: 24 on a phone, 34 on a tablet. */
+  /**
+   * Screen title: 24 on a phone, 34 on a tablet. «Открытое занятие · Производная» that does not fit one line breaks at its dot by
+   * itself (`titleLines`): pass the name as it is.
+   */
   title?: string;
   /** Replaces the title text (a logo). */
   titleNode?: ReactNode;
-  /** One muted line under the title (13): «11А · осталось 52 минуты». */
+  /** One muted line under the title (13): «11А · осталось 52 минуты». Facts joined by a dot wrap between them (`FactLine`). */
   subtitle?: string;
   /**
    * For a title that switches pages (`HeadingSwitch`): the longest of their subtitles; for a subtitle that comes with the
@@ -86,14 +91,22 @@ export function ScreenHeader({
   const below = titleOwnRow && !theme.tablet && Boolean(actions);
   // A section root on a phone has nothing above or under its title: the title stands level with the round buttons.
   const alone = !theme.tablet && !back && !subtitle && !subtitleRoom && !below;
-  // Three lines, as the title: on a 360-point phone the topic of a lesson takes the third.
-  const subtitleText = subtitle ? (
-    <Text variant="small" color="textMuted" numberOfLines={3}>
-      {subtitle}
-    </Text>
-  ) : null;
+  const [measured, setMeasured] = useState<number | null>(null);
+  // Until the column is measured: the window without its gutters and the round buttons that usually stand there — on a pushed
+  // screen of a phone one of its own, on a section root the three of the shell, on a tablet both.
+  const buttons = !actions || below ? 0 : theme.tablet ? (back ? 4 : 3) : back ? 1 : 3;
+  const room = measured ?? window.width - 2 * theme.space.gutter - buttons * (theme.sizes.minTouch + theme.space.sm);
+  const heading = titleNode || !title ? '' : titleLines(title, room, theme.typography.pageTitle.fontSize * effectiveFontScale(window.fontScale));
+  const subtitleText = subtitle ? <SubtitleLine text={subtitle} /> : null;
   const titles = (
-    <View style={[styles.titles, alone ? styles.titlesAlone : null]}>
+    <View
+      onLayout={(event) => {
+        // The web lays a covered screen out with no size at all: that is not a new width.
+        const width = Math.round(event.nativeEvent.layout.width);
+        if (width > 0) setMeasured(width);
+      }}
+      style={[styles.titles, alone ? styles.titlesAlone : null]}
+    >
       {back ? (
         <PressableScale
           accessibilityRole="button"
@@ -115,8 +128,14 @@ export function ScreenHeader({
         (title ? (
           // Three lines: a phone shares the row with the round buttons and a tablet with the header's aside,
           // and a lesson or homework title («Домашнее задание 3 · Квадратные функции») must keep its topic.
-          <Text variant="pageTitle" accessibilityRole="header" numberOfLines={3}>
-            {title}
+          // One more when the first of them is the kind of the lesson alone.
+          <Text
+            variant="pageTitle"
+            accessibilityRole="header"
+            accessibilityLabel={heading.includes('\n') ? title : undefined}
+            numberOfLines={heading.includes('\n') ? 4 : 3}
+          >
+            {heading}
           </Text>
         ) : back ? (
           // A page that has no title («Страница не найдена» in the place of any other): the link and the round buttons
@@ -126,9 +145,7 @@ export function ScreenHeader({
       {subtitleRoom && subtitleRoom !== subtitle ? (
         <View>
           <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.room}>
-            <Text variant="small" numberOfLines={3}>
-              {subtitleRoom}
-            </Text>
+            <SubtitleLine text={subtitleRoom} />
           </View>
           {subtitleText ? <View style={styles.inRoom}>{subtitleText}</View> : null}
         </View>
@@ -153,6 +170,18 @@ export function ScreenHeader({
       </View>
       {!asideInRow && aside ? <View style={theme.tablet ? styles.asideBelowWide : styles.asideBelow}>{aside}</View> : null}
     </View>
+  );
+}
+
+/** Three lines, as the title: on a 360-point phone the topic of a lesson takes the third. */
+function SubtitleLine({ text }: { text: string }) {
+  const facts = factsOf(text);
+  return facts.length > 1 ? (
+    <FactLine facts={facts} factLines={3} accessibilityLabel={text} />
+  ) : (
+    <Text variant="small" color="textMuted" numberOfLines={3}>
+      {text}
+    </Text>
   );
 }
 

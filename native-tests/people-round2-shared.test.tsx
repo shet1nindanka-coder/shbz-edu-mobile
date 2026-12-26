@@ -9,7 +9,7 @@ import { Text as NativeText, View } from 'react-native';
 import type { FocusNumber } from '@/domain/number-focus';
 
 import { byTestId, hasTestId, press, tap, visit } from './support/drive';
-import { all, flattenStyle, textOf, type HostNode } from './support/tree';
+import { all, textOf, type HostNode } from './support/tree';
 
 // The app launched by the last group has a module registry of its own, so the modules are required where they are used.
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -124,19 +124,17 @@ describe('the foot under the marks of a number', () => {
           <View testID="marks" />
         </MarkFooter>,
       );
-    const hidden = { includeHiddenElements: true };
     const view = await rntl.render(foot({ explained: false, next: '305' }));
-    // The words keep their place while they are not said: to the ear there is nothing.
-    const text = textOf(view.getByTestId('foot-meaning', hidden) as unknown as HostNode);
-    expect(plain(text)).toBe('Засчитан: решён не с первого раза или с недочётами. Чтобы переделать — «не решено».');
-    expect(view.queryByTestId('foot-meaning')).toBeNull();
-    expect(flattenStyle(view.getByTestId('foot-meaning', hidden).props.style).opacity).toBe(0);
+    // No room is kept for the line while it is not said (round 3): the foot was a strip of nothing over a statement cut off.
+    expect(view.queryByTestId('foot-meaning', { includeHiddenElements: true })).toBeNull();
     await rntl.fireEvent.press(view.getByText('Дальше: № 305'));
     expect(next).toHaveBeenCalledTimes(1);
 
     await view.rerender(foot({ explained: true, next: null, error: 'Не удалось сохранить' }));
-    expect(textOf(view.getByTestId('foot-meaning') as unknown as HostNode)).toBe(text);
-    expect(flattenStyle(view.getByTestId('foot-meaning').props.style).opacity).toBeUndefined();
+    expect(plain(textOf(view.getByTestId('foot-meaning') as unknown as HostNode))).toBe('Засчитан: решён не с первого раза или с недочётами. Чтобы переделать — «не решено».');
+    // What comes and goes stands over the marks: they and the button are the lowest, and stay where they are.
+    const order = all(view.getByTestId('foot') as unknown as HostNode, (node) => typeof node.props.testID === 'string').map((node) => node.props.testID);
+    expect(order.filter((id) => ['foot-error', 'foot-meaning', 'marks', 'foot-done'].includes(id as string))).toEqual(['foot-error', 'foot-meaning', 'marks', 'foot-done']);
     expect(view.getByTestId('foot-error')).toBeTruthy();
     expect(view.queryByTestId('foot-next')).toBeNull();
     await rntl.fireEvent.press(view.getByText('Готово'));

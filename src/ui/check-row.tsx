@@ -14,6 +14,8 @@ export type CheckRowProps = {
   onChange?: (checked: boolean) => void;
   /** Second line under the label (12, muted). */
   description?: string;
+  /** Lines the second line may take; default 1. */
+  descriptionLines?: number;
   /** Node before the label (avatar, icon). */
   left?: ReactNode;
   disabled?: boolean;
@@ -32,6 +34,7 @@ export function CheckRow({
   checked,
   onChange,
   description,
+  descriptionLines = 1,
   left,
   disabled = false,
   accessibilityLabel,
@@ -56,7 +59,7 @@ export function CheckRow({
           {label}
         </Text>
         {description ? (
-          <Text variant="caption" numberOfLines={1}>
+          <Text variant="caption" numberOfLines={descriptionLines}>
             {description}
           </Text>
         ) : null}

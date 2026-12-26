@@ -1,11 +1,12 @@
 import { View } from 'react-native';
 
 import type { TeacherHomeworkAssignment } from '@/api/types';
+import { factsOf } from '@/domain/keep-together';
 import { useI18n } from '@/i18n';
 import { useScreenFocused } from '@/navigation';
 import { useReadHomeworkNews } from '@/screens/shell';
 import { makeStyles } from '@/theme';
-import { Badge, ProgressBar, Text } from '@/ui';
+import { Badge, FactLine, ProgressBar, Text } from '@/ui';
 
 import { unbrokenFacts } from '../facts-line';
 import { HomeworkAiEditStatus } from './homework-ai-edit-status';
@@ -50,11 +51,7 @@ export function ReviewAssignmentPanel({ studentId, assignment, folded, now, aiEd
           </Text>
           {summary.completed && !folded ? <Badge label={dict.students.review.completed} tone="GREEN" /> : null}
         </View>
-        {summary.meta ? (
-          <Text variant="small" color="textMuted">
-            {unbrokenFacts(summary.meta)}
-          </Text>
-        ) : null}
+        {summary.meta ? <FactLine facts={factsOf(unbrokenFacts(summary.meta))} accessibilityLabel={summary.meta} /> : null}
         {/* Beside the deadline, not the figures: an upright iPad has no room for it there, between them and the two buttons. */}
         <View style={styles.deadline}>
           <HomeworkDeadline summary={summary} testID={`review-deadline-${assignment.id}`} />

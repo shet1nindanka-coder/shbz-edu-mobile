@@ -276,6 +276,10 @@ function Gallery({
               onPress={() => setViewer({ files: photoFiles, index: 1 })}
             />
             <PhotoGrid photos={photos.slice(0, 4)} columns={4} onOpen={(index) => setViewer({ files: photoFiles, index })} />
+            {/* Where a solution is read to be marked: one photo, and several. */}
+            <PhotoGrid testID="reading-one" size="reading" photos={photos.slice(0, 1)} onOpen={(index) => setViewer({ files: photoFiles, index })} />
+            <PhotoGrid testID="reading-two" size="reading" photos={photos.slice(0, 2)} onOpen={(index) => setViewer({ files: photoFiles, index })} />
+            <PhotoGrid testID="reading-three" size="reading" photos={photos.slice(0, 3)} onOpen={(index) => setViewer({ files: photoFiles, index })} />
           </View>
         </SectionCard>
       </View>

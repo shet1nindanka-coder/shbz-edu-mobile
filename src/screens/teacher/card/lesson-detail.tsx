@@ -1,7 +1,7 @@
 import { View } from 'react-native';
 
 import type { LessonItemResult, TeacherStudentLesson } from '@/api/types';
-import { HandoutNotice } from '@/components/lessons';
+import { HandoutNotice, useResultNames } from '@/components/lessons';
 import type { Handout } from '@/components/lessons';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { planErrorText } from '@/domain/plan-error';
@@ -17,6 +17,7 @@ import type { LessonBusy } from './use-student-lessons';
 export type LessonDetailProps = {
   /** The lesson with the in-flight results applied. */
   lesson: TeacherStudentLesson;
+  studentName: string;
   /** «пт, 18 декабря, 18:30 · 60 мин · Завершено»: part of the accessible name of «Открыть». */
   meta: string;
   planState: LessonPlanState;
@@ -51,6 +52,7 @@ export type LessonDetailProps = {
  */
 export function LessonDetail({
   lesson,
+  studentName,
   meta,
   planState,
   busy,
@@ -74,6 +76,7 @@ export function LessonDetail({
   const { dict, m } = useI18n();
   const t = dict.students.lessons;
   const items = lessonSetInOrder(lesson.items);
+  const names = useResultNames()(studentName);
   const marksShown = items.some((item) => showsItemResult(lesson, item));
   const pending = planState === 'pending';
   const editingPaused = busy !== undefined || itemsBlocked;
@@ -108,7 +111,14 @@ export function LessonDetail({
       ) : planState === 'stale' ? (
         <Notice tone="error" text={t.stalePlan} action={retry} testID={`student-lesson-stale-${lesson.id}`} />
       ) : lesson.planError !== null ? (
-        <Notice tone="error" text={planErrorText(lesson.planError, dict.planner.planErrors)} action={retry} testID={`student-lesson-plan-error-${lesson.id}`} />
+        // His set has numbers: the AI has only refused to change them, and nothing is broken (as on the page of the lesson).
+        <Notice
+          tone={items.length > 0 ? 'neutral' : 'error'}
+          title={items.length > 0 ? m.planner.planState.editFailed : undefined}
+          text={planErrorText(lesson.planError, dict.planner.planErrors)}
+          action={retry}
+          testID={`student-lesson-plan-error-${lesson.id}`}
+        />
       ) : null}
 
       {items.length > 0 ? (
@@ -124,6 +134,7 @@ export function LessonDetail({
             <LessonItemRow
               key={item.id}
               item={item}
+              names={names}
               busy={editingPaused}
               saving={savingItemIds.includes(item.id)}
               resultsBlocked={resultsBlocked}
@@ -146,7 +157,7 @@ export function LessonDetail({
         <HandoutNotice handout={handout} testID={`student-lesson-handout-error-${lesson.id}`} />
       ) : (
         // The PDF bucket is shared by every lesson: a dismissed notice, or one on another lesson, still
-        // leaves this lesson's «Скачать PDF» locked — say for how long.
+        // leaves this lesson's «Задания (PDF)» locked — say for how long.
         <RetryWaitLine wait={handout.wait} testID={`student-lesson-pdf-wait-${lesson.id}`} />
       )}
 
@@ -171,7 +182,7 @@ export function LessonDetail({
         {/* While the bucket cools down the line over the row says for how long. */}
         <IconButton
           icon="fileDown"
-          accessibilityLabel={`${t.downloadPdf}: ${lesson.title}`}
+          accessibilityLabel={format(m.teacher.lessons.pdfOf, { title: lesson.title })}
           disabled={handout.wait.waiting}
           onPress={onDownloadPdf}
           testID={`student-lesson-pdf-${lesson.id}`}

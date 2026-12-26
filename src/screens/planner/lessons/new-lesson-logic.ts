@@ -6,7 +6,7 @@ import type { CreateLessonInput, CreateOpenLessonInput, LessonFormMember, Lesson
 import { META_LIMITS } from '@/api/types/limits';
 import { pickerTimeMissing, pickerValueInPast } from '@/domain/datetime-picker-value';
 import { OPEN_LESSON_DEFAULT_CAPACITY, OPEN_LESSON_MAX_CAPACITY } from '@/domain/open-lesson';
-import { DEVICE_ZONE, parseLocalDateTimeInput, type DisplayZone } from '@/domain/time-zone';
+import { DEVICE_ZONE, parseLocalDateTimeInput, zonedDayKey, type DisplayZone } from '@/domain/time-zone';
 
 // ───────────────────────────── the kind ─────────────────────────────
 
@@ -115,6 +115,31 @@ export function overlappingLessons<T extends Pick<ScheduleLessonDto, 'id' | 'sta
         lesson.canOpenBoard && lesson.status !== 'FINISHED' && lesson.id !== exceptId && Date.parse(lesson.startsAt) < slot.to && slot.from < lessonEndsAt(lesson),
     )
     .sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt));
+}
+
+/** The hands of the picker's clock go by five minutes. */
+const FREE_STEP_MS = 5 * 60_000;
+
+/**
+ * The first start on the same day, not earlier than the picked one, from which the whole lesson fits between the teacher's others:
+ * «Свободно с 21:45». Null — the picked time is free itself, or nothing is left of that day.
+ */
+export function nextFreeStart<T extends Pick<ScheduleLessonDto, 'id' | 'startsAt' | 'durationMinutes' | 'status' | 'canOpenBoard'>>(
+  slot: LessonSlot | null,
+  lessons: readonly T[],
+  exceptId?: string,
+  zone: DisplayZone = DEVICE_ZONE,
+): number | null {
+  if (!slot) return null;
+  const length = slot.to - slot.from;
+  let from = slot.from;
+  for (;;) {
+    const inTheWay = overlappingLessons({ from, to: from + length }, lessons, exceptId);
+    if (inTheWay.length === 0) break;
+    // Every round goes past the end of at least one lesson.
+    from = Math.ceil(Math.max(...inTheWay.map(lessonEndsAt)) / FREE_STEP_MS) * FREE_STEP_MS;
+  }
+  return from === slot.from || zonedDayKey(from, zone) !== zonedDayKey(slot.from, zone) ? null : from;
 }
 
 // ───────────────────────────── solo: the tasks ─────────────────────────────

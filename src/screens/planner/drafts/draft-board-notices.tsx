@@ -7,8 +7,8 @@ import type { Handout } from '@/components/lessons';
 import { refreshFailureOf } from '@/components/load-failure';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
-import { makeStyles, useTheme } from '@/theme';
-import { Button, Notice, Spinner, Text, TextButton } from '@/ui';
+import { makeStyles } from '@/theme';
+import { Button, Notice, Text, TextButton } from '@/ui';
 
 import type { DraftBoardController } from './use-draft-board';
 
@@ -40,17 +40,18 @@ export type DraftBoardNoticesProps = {
   /** The deadline has passed and somebody has not got the homework. */
   deadlinePassed: boolean;
   onDeadline: () => void;
+  /** The answer to the last action stands under the list (`PlannerDraftBoardScreen`). */
+  answerBelow: boolean;
 };
 
 /**
  * What the homework-draft board says above its students (97-sync-staff §2.7): a failed refresh, the passed deadline with the
  * way to a new one, AI unavailable, the answer to the last action with the cool-down line, the students the homework
- * could not be assigned to, a handout that did not open — then «Готово 1 из 3…» of a draft for several. Each line appears
- * only while it has something to say.
+ * could not be assigned to, a handout that did not open — and, for a screen reader only, «Готово 1 из 3…» of a draft for several.
+ * Each line appears only while it has something to say.
  */
-export function DraftBoardNotices({ plan, controller, handout, deadlinePassed, onDeadline }: DraftBoardNoticesProps) {
+export function DraftBoardNotices({ plan, controller, handout, deadlinePassed, onDeadline, answerBelow }: DraftBoardNoticesProps) {
   const styles = useStyles();
-  const theme = useTheme();
   const { dict, m } = useI18n();
   const t = dict.planner.homeworkPlans.board;
   const { waits, board, issueFailures, allIssued } = controller;
@@ -75,7 +76,7 @@ export function DraftBoardNotices({ plan, controller, handout, deadlinePassed, o
 
       {!plan.aiAvailable && !allIssued ? <Notice tone="warning" text={t.aiUnavailable} testID="draft-ai-unavailable" /> : null}
 
-      <DraftAnswer controller={controller} testID="draft-notice" />
+      {answerBelow ? null : <DraftAnswer controller={controller} testID="draft-notice" />}
       {/* Outside the notice: dismissing it does not unlock the buttons, so the reason stays as long as the lock. */}
       <RetryWaitLine seconds={waitSeconds} testID="draft-wait" />
 
@@ -96,13 +97,9 @@ export function DraftBoardNotices({ plan, controller, handout, deadlinePassed, o
 
       <HandoutNotice handout={handout} testID="draft-handout-error" />
 
+      {/* Heard only, as on the lesson: every row whose set is on its way spins by itself, and the line moved the list down and up. */}
       {controller.pendingCount > 0 && plan.participants.length > 1 ? (
-        <View accessible accessibilityRole="progressbar" accessibilityLabel={readyOf} accessibilityLiveRegion="polite" style={styles.progress} testID="draft-ready-of">
-          <Spinner size={theme.sizes.icon.sm} color="accentSolid" />
-          <Text variant="small" color="textMuted" tabular>
-            {readyOf}
-          </Text>
-        </View>
+        <View accessible accessibilityRole="progressbar" accessibilityLabel={readyOf} accessibilityLiveRegion="polite" style={styles.progress} testID="draft-ready-of" />
       ) : null}
     </>
   );
@@ -110,5 +107,6 @@ export function DraftBoardNotices({ plan, controller, handout, deadlinePassed, o
 
 const useStyles = makeStyles((t) => ({
   failures: { gap: t.space.xs },
-  progress: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs, paddingHorizontal: t.space.xxs },
+  // Out of the column: a part without height would still bring its gap.
+  progress: { position: 'absolute', width: t.borders.hairline, height: t.borders.hairline },
 }));

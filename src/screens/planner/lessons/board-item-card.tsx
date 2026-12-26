@@ -7,7 +7,7 @@ import { statusLabel } from '@/components/numbers';
 import { shortDay } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Badge, Card, IconButton, Text, accessibilityLabelOf, useStatusAnnouncement } from '@/ui';
+import { Badge, Card, IconButton, Text, TextButton, accessibilityLabelOf, useStatusAnnouncement } from '@/ui';
 
 import { SubmissionInfo } from './submission-info';
 
@@ -21,6 +21,9 @@ export type BoardItemCardProps = {
   now: number;
   /** The lesson is running. */
   live: boolean;
+  /** The answer of the bank stands under the statement: one choice for all the numbers of the page. */
+  answerShown: boolean;
+  onToggleAnswer: () => void;
   /** The number that has just been taken out with this very bin, while it can be put back. */
   removed?: ReactNode;
   onRemove: () => void;
@@ -37,21 +40,31 @@ export type BoardItemCardProps = {
  * statement in a soft panel and the latest submission with the check's remarks. The student's own status
  * of the number is spelled out only when it is «не решено». The result buttons stay under the card,
  * always in the same place.
+ *
+ * The bank's answer is under the statement behind «Показать ответ»: a teacher who prepares the lesson solved every number by hand,
+ * though the page knew it. Closed at first — the screen may be turned to the student; a number without an answer has no link.
  */
-export function BoardItemCard({ item, busy, error, spentMinutes, now, live, removed, onRemove, onHistory, onOpenPhoto, onReview }: BoardItemCardProps) {
+export function BoardItemCard({ item, busy, error, spentMinutes, now, live, answerShown, onToggleAnswer, removed, onRemove, onHistory, onOpenPhoto, onReview }: BoardItemCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
   const common = dict.planner.common;
   const numberSign = format(common.numberSign, { n: item.number });
-  const reasons: Record<string, string> = m.planner.lessonBoard.reasons;
+  const t = m.planner.lessonBoard;
+  const reasons: Record<string, string> = t.reasons;
+  const answer = item.answerLatex?.trim() || null;
+  const noStatement = (
+    <Text variant="small" color="textMuted">
+      {m.common.math.noStatement}
+    </Text>
+  );
   // «уже в ДЗ до 24 дек.» is the one caption when the number sits in an active homework of the student
   // (93-sync-lessons §2.7.4): a fact, grey; the reason is still read out.
   const inHomework = item.inHomeworkUntil
     ? format(dict.planner.lessonBoard.row.inHomeworkUntil, { date: shortDay(item.inHomeworkUntil, locale, zone, now) })
     : null;
   // Once the number has a result the reason is over: beside a mark «новый номер» reads as the state of the work.
-  const reason = item.result === null ? (reasons[item.reason] ?? m.planner.lessonBoard.reasons.NEW) : null;
+  const reason = item.result === null ? (reasons[item.reason] ?? t.reasons.NEW) : null;
   const caption = inHomework ?? reason;
   // The row's error appears without moving focus: spoken on both platforms (an Android `alert` role alone
   // is silent), the web reads the alert.
@@ -106,14 +119,30 @@ export function BoardItemCard({ item, busy, error, spentMinutes, now, live, remo
 
       {removed}
 
-      {item.conditionLatex ? (
-        <Card>
-          <MathContent value={item.conditionLatex} variant="bare" />
+      {item.conditionLatex || answer ? (
+        <Card style={styles.statement}>
+          {item.conditionLatex ? <MathContent value={item.conditionLatex} variant="bare" /> : noStatement}
+          {answer && answerShown ? (
+            <View style={styles.answer} testID={`lesson-item-answer-${item.id}`}>
+              <Text variant="label" color="textMuted">
+                {t.answer}
+              </Text>
+              <MathContent value={answer} variant="bare" />
+            </View>
+          ) : null}
+          {answer ? (
+            <TextButton
+              label={answerShown ? t.hideAnswer : t.showAnswer}
+              accessibilityLabel={`${answerShown ? t.hideAnswer : t.showAnswer}, ${numberSign}`}
+              expanded={answerShown}
+              onPress={onToggleAnswer}
+              style={styles.answerLink}
+              testID={`lesson-item-answer-toggle-${item.id}`}
+            />
+          ) : null}
         </Card>
       ) : (
-        <Text variant="small" color="textMuted">
-          {m.common.math.noStatement}
-        </Text>
+        noStatement
       )}
 
       {item.submission ? (
@@ -143,5 +172,8 @@ const useStyles = makeStyles((t) => ({
   block: { gap: t.space.md },
   head: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
   titles: { flex: 1, minWidth: 0 },
+  statement: { gap: t.space.sm },
+  answer: { gap: t.space.xxs },
+  answerLink: { alignSelf: 'flex-start' },
   number: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: t.space.sm, rowGap: t.space.xxxs },
 }));

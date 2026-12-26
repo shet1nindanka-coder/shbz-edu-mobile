@@ -51,7 +51,7 @@ export function LessonWhenFields({ value, onChange, disabled = false, testID }: 
         disabled={disabled}
         testID={`${testID}-duration`}
       />
-      <BusyNotice startsAt={value.startsAt} durationMinutes={value.durationMinutes} testID={`${testID}-busy`} />
+      <BusyNotice startsAt={value.startsAt} durationMinutes={value.durationMinutes} onPick={(startsAt) => onChange({ startsAt })} testID={`${testID}-busy`} />
       <TextField
         label={t.titleLabel}
         // The site's «Необязательно. Иначе: …» is cut in a one-line field before its example auto-title.

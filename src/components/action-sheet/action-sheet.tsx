@@ -28,6 +28,8 @@ export type SheetAction = {
 export type ActionSheetProps = {
   visible: boolean;
   title: string;
+  /** What the menu is about, one small muted line under the title («№ 204 · до среды»): read together with the title. */
+  subtitle?: string;
   actions: readonly SheetAction[];
   onClose: () => void;
   /** A line under the actions (e.g. why an expected action is missing); usually a `<Hint>`. */
@@ -43,7 +45,7 @@ export type ActionSheetProps = {
  * overlap: on iOS a `Modal` that is asked to appear while another one is still presented (this sheet
  * during its exit animation) is refused by UIKit and never shown, so "Delete" would do nothing.
  */
-export function ActionSheet({ visible, title, actions, onClose, note, testID }: ActionSheetProps) {
+export function ActionSheet({ visible, title, subtitle, actions, onClose, note, testID }: ActionSheetProps) {
   const styles = useStyles();
   const { m } = useI18n();
   const firstDanger = actions.findIndex((action) => action.tone === 'danger');
@@ -71,7 +73,7 @@ export function ActionSheet({ visible, title, actions, onClose, note, testID }: 
   };
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} onClosed={runChosen} closeLabel={m.common.actions.close} title={title} testID={testID}>
+    <BottomSheet visible={visible} onClose={onClose} onClosed={runChosen} closeLabel={m.common.actions.close} title={title} subtitle={subtitle} testID={testID}>
       <View accessibilityRole="menu" style={styles.list}>
         {actions.map((action, index) => (
           <Fragment key={action.key}>

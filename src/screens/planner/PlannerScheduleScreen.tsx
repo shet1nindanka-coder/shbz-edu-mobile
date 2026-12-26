@@ -8,7 +8,9 @@ import { ActionSheet, type SheetAction } from '@/components/action-sheet';
 import { useDayPanelReveal } from '@/components/day-panel-reveal';
 import { LoadFailure, isWaitingForNetwork } from '@/components/load-failure';
 import { useScheduleChangeRefresh } from '@/components/schedule-refresh';
-import { useI18n } from '@/i18n';
+import { keepNames, keepTogether, keepWhen } from '@/domain/keep-together';
+import { formatLessonWhen } from '@/domain/lesson-when';
+import { plural, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { useRole } from '@/providers';
 import { ShellAppBar, screenTitle } from '@/screens/shell';
@@ -43,7 +45,7 @@ export function PlannerScheduleScreen() {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
-  const { dict, m } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const role: StaffRole = useRole() === 'DEVELOPER' ? 'DEVELOPER' : 'TEACHER';
   const t = dict.schedule;
 
@@ -98,6 +100,18 @@ export function PlannerScheduleScreen() {
         ...menu.actionsOf(subject),
       ]
     : [];
+
+  // Under the dimmed page the row with its day, time and student is out of sight, and «Удалить занятие» is in this sheet.
+  const menuAbout = menuLesson
+    ? [
+        keepWhen(formatLessonWhen(menuLesson.startsAt, now, locale, dict.planner.common.days, zone)),
+        menuLesson.studentNames.length === 1
+          ? keepNames(menuLesson.studentNames.join(''), menuLesson.studentNames)
+          : menuLesson.taken > 0
+            ? keepTogether(plural(locale, menuLesson.taken, dict.planner.common.studentForms))
+            : dict.planner.lessonsList.nobodyEnrolled,
+      ].join(' · ')
+    : undefined;
 
   const header = <ShellAppBar title={screenTitle('planner.schedule', m.shell.tabs)} />;
 
@@ -165,7 +179,8 @@ export function PlannerScheduleScreen() {
     <>
       <ActionSheet
         visible={menuId !== null && Boolean(ofMenu?.manage)}
-        title={menuLesson?.title ?? ''}
+        title={menuLesson?.nameNearTime ?? ''}
+        subtitle={menuAbout}
         actions={menuActions}
         onClose={() => setMenuId(null)}
         testID="schedule-lesson-actions"

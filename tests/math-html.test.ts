@@ -23,9 +23,11 @@ import {
 } from "@/components/math/math-html";
 import { buildRenderCall, getMathShellHtml, parseShellMessage } from "@/components/math/math-shell";
 import { MATH_WHOLE_VAR, WHOLE_FORMULAS_SCRIPT } from "@/components/math/whole-formulas";
+import { MATH_LINE_BREAKS_SCRIPT } from "@/domain/math-line-breaks";
 import { buildMathCssVars, MATH_CONTENT_CSS } from "@/components/math/math-styles";
 import { LruCache } from "@/components/math/lru-cache";
 import { parseMathContent } from "@/components/math/parse-math-content";
+import { JSDOM } from "jsdom";
 import katexPackage from "katex/package.json";
 
 test("inline formula renders KaTeX HTML without the MathML half", () => {
@@ -200,32 +202,76 @@ test("shell: self-contained page with the bridge and the line-break function", (
   assert.equal(shell.split("<script>").length - 1, 1);
 });
 
-test("a formula that fits a line is not torn; a longer one, a display one and a card of the board break as on the site", () => {
-  const keepFormulasWhole = new Function(`${WHOLE_FORMULAS_SCRIPT}; return keepFormulasWhole;`)() as (roots: unknown) => void;
-  const box = (width: number) => ({ getBoundingClientRect: () => ({ width }) });
-  const formula = (widths: number[], display = false) => {
-    const removed: string[] = [];
-    const clone = { parentNode: { removeChild: () => removed.push("clone") } };
-    return {
-      style: { whiteSpace: "" },
-      removed,
-      closest: () => (display ? {} : null),
-      querySelectorAll: (selector: string) => (selector.includes("clone") ? [clone] : widths.map(box)),
-    };
+/** A page `width` wide in which every piece of a formula is `10 × its letters` wide, drawn by both passes as an engine draws them. */
+function typesetPage(width: number) {
+  const { window } = new JSDOM(`<!doctype html><body><style>.katex{font-size:10px}</style></body>`);
+  const { document } = window;
+  const letters = (node: Element): number => (node.textContent ?? "").length * 10;
+  /** The line of each piece: it goes to the next one when it does not fit, and what is held together goes as one. */
+  const place = (piece: Element): { line: number; width: number } => {
+    const formula = piece.closest(".katex-html")!;
+    const whole = (formula.closest(".katex") as HTMLElement).style.whiteSpace === "nowrap";
+    let line = 0;
+    let left = width;
+    for (const unit of Array.from(formula.children)) {
+      const own = letters(unit);
+      if (!whole && own > left && left < width) {
+        line += 1;
+        left = width;
+      }
+      left -= own;
+      if (unit === piece || unit.contains(piece)) return { line, width: letters(piece) };
+    }
+    throw new Error("a piece outside its formula");
   };
-  const root = (formulas: unknown[], width: number, whole = "") => ({
-    ...box(width),
-    style: { getPropertyValue: (name: string) => (name === MATH_WHOLE_VAR ? whole : "") },
-    querySelectorAll: () => formulas,
-  });
-  const [fits, exact, long, shown, onBoard] = [formula([40, 60, 50]), formula([150, 142]), formula([200, 93]), formula([40], true), formula([40])];
-  keepFormulasWhole([root([fits, exact, long, shown], 292), root([onBoard], 292, "0"), null]);
-  assert.deepEqual([fits, exact, long, shown, onBoard].map((entry) => entry.style.whiteSpace), ["nowrap", "nowrap", "", "", ""]);
-  // The repeated signs of the last pass went before the measuring.
-  assert.deepEqual([fits.removed.length, onBoard.removed.length], [1, 0]);
-  // The phone is turned, the text is larger: the same formula no longer fits and may break again.
-  keepFormulasWhole(root([fits], 140));
-  assert.equal(fits.style.whiteSpace, "");
+  window.Element.prototype.getBoundingClientRect = function (this: Element) {
+    const box = this.classList.contains("base") ? place(this) : { line: 0, width };
+    return { width: box.width, top: box.line * 30, bottom: box.line * 30 + 20 } as DOMRect;
+  };
+  const passes = new Function("window", "document", `${WHOLE_FORMULAS_SCRIPT}${MATH_LINE_BREAKS_SCRIPT}; return function (root) { keepFormulasWhole(root); applyMathLineBreaks(root); };`)(
+    window,
+    document,
+  ) as (root: Element) => void;
+  return {
+    /** What stands in every line of the formula of `value`. */
+    lines(value: string, { whole = "" }: { whole?: string } = {}): string[] {
+      const root = document.createElement("div");
+      if (whole) root.style.setProperty(MATH_WHOLE_VAR, whole);
+      root.innerHTML = buildMathDocument(value).html;
+      document.body.append(root);
+      // A second pass (the phone is turned, a font has come) finds the same formula, not what the first one has added to it.
+      passes(root);
+      passes(root);
+      const rows: string[] = [];
+      root.querySelectorAll(".katex-html .base").forEach((piece) => {
+        const { line } = place(piece);
+        rows[line] = `${rows[line] ?? ""}${piece.textContent}`;
+      });
+      root.remove();
+      return rows.map((row) => row.replaceAll("\u2212", "-"));
+    },
+  };
+}
+
+test("a formula that fits a line goes there whole; a longer one breaks after a sign, and the sign is said again", () => {
+  assert.deepEqual(typesetPage(120).lines("Решите $x^2-5x+6=0$"), ["x2-5x+6=0"]);
+  assert.deepEqual(typesetPage(80).lines("Решите $x^2-5x+6=0$"), ["x2-5x+6=", "=0"]);
+  // A card of the board has the site's own lines: what is drawn over it elsewhere is drawn over the same words.
+  assert.deepEqual(typesetPage(70).lines("$(a+1)+(b+2)$", { whole: "0" }), ["(a+1)+", "+(b+2)"]);
+  assert.deepEqual(typesetPage(90).lines("$(a+1)+(b+2)$", { whole: "0" }), ["(a+1)+(b+", "+2)"]);
+});
+
+test("a long formula breaks between its terms: a bracket is never torn while it fits a line", () => {
+  const sum = "$$(a+1)^2+(a+2)^2+(a+3)^2+(a+4)^2+(a+5)^2-5a^2-30a$$";
+  // № 130 on a phone: «…+ (a +» / «+ 4)²» was read as two brackets.
+  assert.deepEqual(typesetPage(240).lines(sum), ["(a+1)2+(a+2)2+(a+3)2+", "+(a+4)2+(a+5)2-5a2-30a"]);
+  assert.deepEqual(typesetPage(100).lines(sum), ["(a+1)2+", "+(a+2)2+", "+(a+3)2+", "+(a+4)2+", "+(a+5)2-", "-5a2-30a"]);
+  // An outer bracket longer than the line comes apart, the ones inside it do not.
+  assert.deepEqual(typesetPage(120).lines("$$((a+b)^2-(c+d)^2)\\cdot 2$$"), ["((a+b)2-", "-(c+d)2)⋅2"]);
+  // One bracket longer than the line breaks as on the site.
+  assert.deepEqual(typesetPage(60).lines("$$(a+b+c+d+e)$$"), ["(a+b+", "+c+d+", "+e)"]);
+  // A half-open interval that never closes holds nothing that the line has no room for.
+  assert.deepEqual(typesetPage(50).lines("$$(a+b+c+d$$"), ["(a+b+", "+c+d"]);
 });
 
 test("a statement with an unreadable formula is known as broken from what was drawn", () => {

@@ -83,7 +83,7 @@ export function MoveSheet({ visible, lessonId, durationMinutes, currentStartsAt,
           disabled={pending}
           testID="lesson-move-value"
         />
-        <BusyNotice startsAt={value} durationMinutes={durationMinutes} exceptId={lessonId} testID="lesson-move-busy" />
+        <BusyNotice startsAt={value} durationMinutes={durationMinutes} exceptId={lessonId} onPick={setValue} testID="lesson-move-busy" />
         <Hint>
           <Text variant="small" color="textMuted">
             {t.moveHint}

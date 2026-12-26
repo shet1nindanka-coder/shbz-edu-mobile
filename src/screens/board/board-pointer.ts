@@ -49,6 +49,9 @@ export function toolInForce(chosen: BoardTool, may: { submit: boolean; draw: boo
   return !may.draw && DRAWS.includes(tool) ? 'hand' : tool;
 }
 
+/** The tool once a hand-in has been accepted: «Сдать» has done its work; one he has taken while it was on its way stays in his hand. */
+export const afterHandIn = (tool: BoardTool): BoardTool => (tool === 'submit' ? 'pen' : tool);
+
 /** What the pointer logic reads from the screen at the moment of a touch. */
 export type BoardPointerUi = {
   tool: BoardTool;
@@ -60,7 +63,7 @@ export type BoardPointerUi = {
   page: number;
   selectedIds: readonly string[];
   selectionBox: Box | null;
-  /** A framed part is being handed in: the frame on the sheet is the one that was sent, no new one is drawn. */
+  /** A framed part is being handed in — the frame on the sheet is the one that was sent — or there is nothing to hand in: no new one is drawn. */
   submitBusy: boolean;
 };
 
@@ -74,6 +77,10 @@ export type BoardPointerHost = {
   boundsOf: (item: WhiteboardItem) => Box;
   /** The framed part of the board waits for «Сдать»; null — a new frame is being drawn. */
   setSubmitArea: (area: { page: number; box: Box } | null) => void;
+  /** The eraser went over lines of the others only, once per touch. */
+  erasedNothing: () => void;
+  /** «Выбрать»: a tap on an item the viewer may not change. */
+  tappedForeign: (item: WhiteboardItem) => void;
 };
 
 const NO_HOST: BoardPointerHost = {
@@ -82,21 +89,24 @@ const NO_HOST: BoardPointerHost = {
   viewChanged: () => undefined,
   boundsOf: itemBounds,
   setSubmitArea: () => undefined,
+  erasedNothing: () => undefined,
+  tappedForeign: () => undefined,
 };
 
 type Selection = Map<string, Pick<WhiteboardItem, 'kind' | 'data'>>;
 
 type Gesture =
   | { kind: 'draw'; pointerId: number; pointerType: BoardPointerType; draft: LiveDraft }
-  | { kind: 'erase'; pointerId: number; ids: string[] }
+  | { kind: 'erase'; pointerId: number; ids: string[]; /** A line somebody else has drawn was under the eraser. */ foreign: boolean }
   | { kind: 'pan'; pointerId: number; startX: number; startY: number; view: WhiteboardView }
   | { kind: 'pinch'; ids: [number, number]; startDistance: number; startMid: { x: number; y: number }; view: WhiteboardView }
   | { kind: 'groupMove'; pointerId: number; startX: number; startY: number; before: Selection; moved: boolean; sentAt: number }
   | { kind: 'groupScale'; pointerId: number; anchorX: number; anchorY: number; width: number; height: number; before: Selection; moved: boolean; sentAt: number }
-  | { kind: 'marquee'; pointerId: number; startX: number; startY: number; endX: number; endY: number; moved: boolean }
+  | { kind: 'marquee'; pointerId: number; startX: number; startY: number; endX: number; endY: number; moved: boolean; /** What was under the finger and is not the viewer's to take. */ foreign: WhiteboardItem | null }
   | { kind: 'shape'; pointerId: number; shape: ShapeKind; startX: number; startY: number; points: number[] }
   | { kind: 'laser'; pointerId: number }
-  | { kind: 'submitArea'; pointerId: number; startX: number; startY: number; endX: number; endY: number; moved: boolean };
+  /** The frame is the box around the whole way of the finger: a loop ends where it began, and between its ends there was nothing. */
+  | { kind: 'submitArea'; pointerId: number; box: Box; moved: boolean };
 
 /** A rectangle starts to be drawn once the finger has moved this far on screen. */
 const DRAG_START_PX = 3;
@@ -177,14 +187,9 @@ export class BoardPointer {
     const page = this.ui.page;
     const hits: string[] = [];
     for (const item of this.engine.items.values()) {
-      if (
-        item.kind === 'STROKE' &&
-        item.page === page &&
-        canEditWhiteboardItem(this.engine.role, this.engine.userId, item, this.engine.state) &&
-        strokeHit(item.data as StrokeData, world.x, world.y, radius)
-      ) {
-        hits.push(item.id);
-      }
+      if (item.kind !== 'STROKE' || item.page !== page || !strokeHit(item.data as StrokeData, world.x, world.y, radius)) continue;
+      if (canEditWhiteboardItem(this.engine.role, this.engine.userId, item, this.engine.state)) hits.push(item.id);
+      else gesture.foreign = true;
     }
     if (hits.length > 0) {
       gesture.ids.push(...hits);
@@ -307,12 +312,15 @@ export class BoardPointer {
     }
     // SPEC-GAP: the stylus eraser end is not reported in RNGH touch events; the eraser tool erases.
     const tool = ui.tool;
+    // [MOBILE] A student who writes, selects or frames works at his own place: the teacher's page and view do not take the sheet from
+    // under his hand. «К учителю» brings him back. The laser only points at what is shown.
+    if (this.engine.role === 'student' && tool !== 'laser' && !(tool === 'submit' && ui.submitBusy)) this.host.stopFollowing();
     // «Сдать» works while drawing is locked too: the frame leaves nothing on the board.
     if (tool === 'submit') {
       if (ui.submitBusy) return;
       this.host.setSubmitArea(null);
       this.engine.setSubmitFrame(null);
-      this.gesture = { kind: 'submitArea', pointerId, startX: world.x, startY: world.y, endX: world.x, endY: world.y, moved: false };
+      this.gesture = { kind: 'submitArea', pointerId, box: normalizeBox(world.x, world.y, world.x, world.y), moved: false };
       return;
     }
     // The laser is for everyone, also when drawing is locked: it leaves nothing on the board.
@@ -355,7 +363,7 @@ export class BoardPointer {
       }
       // Empty space: a selection rectangle.
       this.host.setSelectedIds([]);
-      this.gesture = { kind: 'marquee', pointerId, startX: world.x, startY: world.y, endX: world.x, endY: world.y, moved: false };
+      this.gesture = { kind: 'marquee', pointerId, startX: world.x, startY: world.y, endX: world.x, endY: world.y, moved: false, foreign: item };
       return;
     }
     if (!this.engine.canDraw()) {
@@ -368,7 +376,7 @@ export class BoardPointer {
       return;
     }
     if (tool === 'eraser') {
-      const gesture: Gesture = { kind: 'erase', pointerId, ids: [] };
+      const gesture: Gesture = { kind: 'erase', pointerId, ids: [], foreign: false };
       this.gesture = gesture;
       this.eraseAt(gesture, x, y);
       return;
@@ -428,17 +436,19 @@ export class BoardPointer {
       this.engine.setOwnStroke({ tool: 'pen', color: ui.penColor, width: ui.penWidth, points: gesture.points, straight: true, arrow: gesture.shape === 'arrow' });
       return;
     }
-    if (gesture.kind === 'marquee' || gesture.kind === 'submitArea') {
+    if (gesture.kind === 'submitArea') {
+      const { minX, minY, maxX, maxY } = gesture.box;
+      gesture.box = { minX: Math.min(minX, world.x), minY: Math.min(minY, world.y), maxX: Math.max(maxX, world.x), maxY: Math.max(maxY, world.y) };
+      gesture.moved = gesture.moved || Math.hypot(gesture.box.maxX - gesture.box.minX, gesture.box.maxY - gesture.box.minY) * this.view.scale > DRAG_START_PX;
+      if (gesture.moved) this.engine.setSubmitFrame({ page: this.ui.page, box: gesture.box });
+      return;
+    }
+    if (gesture.kind === 'marquee') {
       gesture.endX = world.x;
       gesture.endY = world.y;
       gesture.moved = gesture.moved || Math.hypot(world.x - gesture.startX, world.y - gesture.startY) * this.view.scale > DRAG_START_PX;
       if (!gesture.moved) return;
-      const box = normalizeBox(gesture.startX, gesture.startY, gesture.endX, gesture.endY);
-      if (gesture.kind === 'submitArea') {
-        this.engine.setSubmitFrame({ page: this.ui.page, box });
-        return;
-      }
-      this.engine.setMarquee(box);
+      this.engine.setMarquee(normalizeBox(gesture.startX, gesture.startY, gesture.endX, gesture.endY));
       this.queueHits();
       return;
     }
@@ -535,6 +545,7 @@ export class BoardPointer {
     if (gesture.kind === 'erase') {
       // The erasing went out during the gesture; here only the one undo entry.
       if (gesture.ids.length > 0) this.engine.pushUndo({ kind: 'remove', ids: gesture.ids });
+      else if (gesture.foreign && !cancelled) this.host.erasedNothing();
       return;
     }
     if (gesture.kind === 'laser') {
@@ -542,7 +553,7 @@ export class BoardPointer {
       return;
     }
     if (gesture.kind === 'submitArea') {
-      const box = normalizeBox(gesture.startX, gesture.startY, gesture.endX, gesture.endY);
+      const { box } = gesture;
       const big = box.maxX - box.minX >= WHITEBOARD_REGION_MIN && box.maxY - box.minY >= WHITEBOARD_REGION_MIN;
       if (cancelled || !gesture.moved || !big) {
         this.engine.setSubmitFrame(null);
@@ -557,6 +568,7 @@ export class BoardPointer {
     if (gesture.kind === 'marquee') {
       this.clearMarquee();
       if (gesture.moved) this.host.setSelectedIds(this.marqueeItems(gesture));
+      else if (gesture.foreign && !cancelled) this.host.tappedForeign(gesture.foreign);
       return;
     }
     if ((gesture.kind === 'groupMove' || gesture.kind === 'groupScale') && gesture.moved) {

@@ -46,8 +46,8 @@ export type WindowDrag = {
   morph: Morph;
   size: Size;
   area: FreeArea;
-  /** Let go: which side it went to and how far its bottom edge is from the top of the screen. */
-  onDrop: (side: WindowSide, bottomEdge: number) => void;
+  /** Let go: which side it went to and where its top edge is now. */
+  onDrop: (side: WindowSide, top: number) => void;
 };
 
 /** A finger on the header or on the picture carries the window; on release it goes to the nearer side. */
@@ -58,7 +58,7 @@ export function useWindowDragGesture(drag: WindowDrag | null, options: { blocked
   const startY = useSharedValue(0);
   const speed = useSharedValue(0);
   const moving = useSharedValue(false);
-  const drop = (side: WindowSide, bottomEdge: number) => drag?.onDrop(side, bottomEdge);
+  const drop = (side: WindowSide, top: number) => drag?.onDrop(side, top);
   const morph = drag?.morph;
   const area = drag?.area;
   const width = drag?.size.width ?? 0;
@@ -90,7 +90,7 @@ export function useWindowDragGesture(drag: WindowDrag | null, options: { blocked
       const side = snapSide(morph.x.get(), width, speed.get(), area);
       const target = side === 'left' ? area.left : Math.max(area.left, area.right - width);
       morph.x.set(reducedMotion ? target : withSpring(target, CALL_SPRING));
-      scheduleOnRN(drop, side, morph.y.get() + height);
+      scheduleOnRN(drop, side, morph.y.get());
     },
   });
 }

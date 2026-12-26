@@ -12,7 +12,7 @@ import { useWindowContentTop } from '@/ui';
 import { CallSurface } from './call-surface';
 import { ResumeChip } from './resume-chip';
 import { useCallSurroundings } from './use-call-area';
-import { boardGap, freeArea } from './window-logic';
+import { freeArea } from './window-logic';
 
 /**
  * The one place the lesson call is drawn (docs/spec/95-sync-lesson-call.md §3.8.2): an overlay of the root layout
@@ -70,14 +70,14 @@ function Resume({ lessonId, field }: { lessonId: string; field: { width: number;
   const insets = useSafeAreaInsets();
   const navigation = useAppNavigation();
   const { resumable, open, forget } = useLessonCall();
-  const { dock, keyboardTop, onBoard } = useCallSurroundings();
+  const { dock, footer, keyboardTop, onBoard } = useCallSurroundings();
   // The button of this very lesson says the same words on the screen under it.
   const onLesson = useSyncExternalStore(subscribeRejoinShown, rejoinShownOf, rejoinShownOf) === lessonId;
   if (!resumable || onLesson) return null;
-  const area = freeArea({ screen: field, insets, dock, keyboardTop });
+  const area = freeArea({ screen: field, insets, dock, footer, keyboardTop, onBoard });
   return (
     <ResumeChip
-      bottom={onBoard ? insets.bottom + boardGap(field.width) : field.height - area.bottom}
+      bottom={field.height - area.bottom}
       right={insets.right + theme.space.gutter}
       onResume={() => {
         open(resumable, { joinNow: true });

@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
 import { View, type GestureResponderEvent, type StyleProp, type ViewStyle } from 'react-native';
 
+import { factsOf, titleFacts } from '@/domain/keep-together';
 import { makeStyles, useTheme } from '@/theme';
 
+import { FactLine } from './fact-line';
 import { Icon } from './icon';
 import { PressableScale } from './internal/pressable-scale';
 import { Text } from './text';
@@ -39,7 +41,9 @@ export type ListRowProps = {
   emphasized?: boolean;
   /** The row whose content the panel next to the list shows (tablet): a soft fill behind it. */
   selected?: boolean;
+  /** From two on, a name of two parts breaks between them (`titleFacts`): «Парабола: вершина и нули» / «Квадратные функции». */
   titleLines?: number;
+  /** From two on, short facts joined by a dot wrap between them (`FactLine`): «сб, 19 декабря, 16:00» / «пока никто не записался». */
   subtitleLines?: number;
   disabled?: boolean;
   accessibilityLabel?: string;
@@ -47,6 +51,12 @@ export type ListRowProps = {
   testID?: string;
   style?: StyleProp<ViewStyle>;
 };
+
+/**
+ * A longer part is a sentence, not a fact («Открытое занятие · Итоги закрыты автоматически: не решил — 1, …» of the journal): such a
+ * caption stays one text of `subtitleLines` lines, or every part of it would take that many.
+ */
+const FACT_LENGTH = 40;
 
 /**
  * List row (`.row`): at least 60 high — a title (15 / 600), one caption (13, muted) and at most one element
@@ -77,20 +87,27 @@ export function ListRow({
   const styles = useStyles();
   const theme = useTheme();
   const showChevron = chevron ?? false;
+  const captionColor = subtitleTone === 'attention' ? 'redText' : subtitleTone === 'warning' ? 'yellowText' : 'textMuted';
+  const parts = subtitle && subtitleLines > 1 ? factsOf(subtitle) : [];
+  const facts = parts.every((part) => part.length <= FACT_LENGTH) ? parts : [];
+  const names = titleLines !== undefined && titleLines > 1 ? titleFacts(title) : [];
+  const titleVariant = emphasized ? 'bodyBold' : 'bodyStrong';
   const content = (
     <>
       {left}
       <View style={styles.texts}>
-        <Text variant={emphasized ? 'bodyBold' : 'bodyStrong'} numberOfLines={titleLines}>
-          {title}
-        </Text>
+        {names.length > 1 ? (
+          <FactLine facts={names} variant={titleVariant} color="textStrong" factLines={titleLines} />
+        ) : (
+          <Text variant={titleVariant} numberOfLines={titleLines}>
+            {title}
+          </Text>
+        )}
         {subtitleNode ??
-          (subtitle ? (
-            <Text
-              variant="small"
-              color={subtitleTone === 'attention' ? 'redText' : subtitleTone === 'warning' ? 'yellowText' : 'textMuted'}
-              numberOfLines={subtitleLines}
-            >
+          (facts.length > 1 ? (
+            <FactLine facts={facts} color={captionColor} factLines={subtitleLines} />
+          ) : subtitle ? (
+            <Text variant="small" color={captionColor} numberOfLines={subtitleLines}>
               {subtitle}
             </Text>
           ) : null)}

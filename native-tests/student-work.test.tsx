@@ -492,9 +492,12 @@ describe('deadline card title wraps inside the card', () => {
     expect(String(card.props.accessibilityLabel ?? '')).toContain(textOf(title));
     // It wraps (two lines) rather than being cut at one.
     expect(title.props.numberOfLines).toBe(3);
-    const column = flattenStyle(title.parent?.props.style);
-    expect(column.flex).toBe(1);
-    expect(column.minWidth).toBe(0);
+    // A name of two parts stands in a `FactLine`: every part shrinks inside it, and the line itself inside the column of the row.
+    const styles: ReturnType<typeof flattenStyle>[] = [];
+    for (let node = title.parent; node; node = node.parent) styles.push(flattenStyle(node.props.style));
+    const column = styles.findIndex((style) => style.flex === 1 && style.minWidth === 0);
+    expect(column).toBeGreaterThanOrEqual(0);
+    expect(styles.slice(0, column).every((style) => style.flexShrink !== 0 && style.width === undefined)).toBe(true);
   });
 
   // What «Обзор» shows instead of the hero card: the homework rows, the next to hand in first. It is the flex item

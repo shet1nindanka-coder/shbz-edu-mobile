@@ -58,6 +58,37 @@ export function useShowUnder(
 }
 
 /**
+ * For a page that opens on something in particular: when `part` ends below the edge of what is seen, the page goes down by as much as
+ * is missing, and by `gap` more — never past `over`, the card that leads to it. What stands above scrolls away first: it is read first.
+ */
+export function useBringIntoSight(
+  scrollRef: RefObject<ScrollViewInstance | null>,
+  { underStatusBar }: { underStatusBar: boolean },
+): (part: ViewInstance | null, over: ViewInstance | null, covered: number) => void {
+  const theme = useTheme();
+  const margin = useTopMargin(underStatusBar);
+  const reducedMotion = useReducedMotion();
+  const gap = theme.space.md;
+  return (part, over, covered) => {
+    const scroll = scrollRef.current;
+    const content = scroll?.getInnerViewRef();
+    if (!scroll || !content || !part || !over) return;
+    part.measureInWindow((_px, partY, _pw, partHeight) =>
+      scroll.measureInWindow((_sx, pageY, _sw, pageHeight) => {
+        const missing = partY + partHeight - (pageY + pageHeight - covered);
+        if (partHeight === 0 || missing <= 0) return;
+        over.measureInWindow((_ox, overY) =>
+          content.measureInWindow((_cx, contentY) => {
+            const by = Math.min(missing + gap, overY - pageY - margin);
+            if (by > 0) scroll.scrollTo({ y: pageY - contentY + by, animated: !reducedMotion });
+          }),
+        );
+      }),
+    );
+  };
+}
+
+/**
  * For a part that comes in over what the student is busy with: the page moves on by its height at once, and the field he is typing
  * in stays under his eye, above the keyboard. `gap` — between the parts of the page.
  */
