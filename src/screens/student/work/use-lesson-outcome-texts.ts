@@ -17,7 +17,7 @@ export function useLessonOutcomeTexts(): LessonOutcomeTexts {
       skipped: results.SKIPPED,
       correct: verdicts.CORRECT,
       teacher: verdicts.UNCERTAIN,
-      withTeacher: own.withTeacher,
+      unclear: own.unclear,
     };
   }, [dict, m]);
 }

@@ -170,14 +170,13 @@ describe('a mark closes the photos that were before the teacher (§7.4)', () => 
     expect(text(app, photos)).toMatch(/^Ждут проверки/);
     const { store } = app.mock.backend;
     const unread = () => store.notifications.filter((row) => row.userId === 'usr_igor' && row.params?.assignmentId === 'hw_ilya_open' && row.readAt === null).length;
-    expect(unread()).toBe(1);
+    // He has opened the homework himself: his row of the bell goes out with that (round 2 of the test people), not with the mark.
+    expect(unread()).toBe(0);
 
-    await tap(app, '#review-all-numbers-hw_ilya_open');
-    await tap(app, '#review-numbers-sheet-302');
+    await tap(app, '#review-number-open-num_302');
     await tap(app, '#review-number-sheet-status-num_302-GREEN');
     expect(store.progressEvents.all().at(-1)!.context).toEqual({ assignmentId: 'hw_ilya_open', photosSeenAt: app.mock.backend.q.homeworkPhotos('hw_ilya_open').at(-1)!.createdAt });
-    expect(text(app, photos)).toMatch(/^Проверены учителем · /);
-    expect(unread()).toBe(0);
+    expect(text(app, photos)).toMatch(/^Проверены учителем · [^·]+отмечено 2 из 3$/);
   });
 
   it('keeps «Изменить с ИИ» on somebody else’s homework, disabled, and the cancel row reads why', async () => {

@@ -116,12 +116,12 @@ describe('teacher forms', () => {
     await tap(app, '#review-assignment-toggle-hw_ilya_uncertain');
     // The unfolded card lists the numbers that wait for the teacher, each with the three marks.
     await tap(app, '#review-number-status-num_211-RED');
-    // Everything else about a number is in the sheet its row (or its tile in «Все номера») opens.
-    await tap(app, '#review-all-numbers-hw_ilya_uncertain');
-    await tap(app, '#review-numbers-sheet-207');
+    // Everything else about a number is in the window its row or its tile opens.
+    await tap(app, '#review-tile-num_207');
     await tap(app, '#review-number-diagnostics-num_207');
-    await tap(app, '#review-numbers-sheet-back');
-    await tap(app, '#review-numbers-sheet-204');
+    await tap(app, '#review-number-footer-done');
+    await wait(app, 1000, 'number: the window has left');
+    await tap(app, '#review-tile-num_204');
     await tap(app, '#review-number-history-num_204');
     expect(hasTestId(app, 'progress-history-sheet')).toBe(true);
     const again = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
@@ -130,8 +130,10 @@ describe('teacher forms', () => {
     await tap(again, '#review-more-sheet-hw_ilya_uncertain-cancel');
     await wait(again, 1000, 'cancel: the menu has left');
     expect(hasTestId(again, 'cancel-homework-dialog')).toBe(true);
-    await tap(again, 'button:Отмена');
+    await tap(again, 'button:Оставить');
     await tap(again, '#review-completed-toggle');
+    await wait(again, 1000, 'cancel: the question has left');
+    await tap(again, '#student-card-menu');
     await tap(again, '#review-lesson-mode');
   });
 

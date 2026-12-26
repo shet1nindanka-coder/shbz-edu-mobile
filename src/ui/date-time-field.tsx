@@ -12,6 +12,7 @@ import { mskToday } from '@/domain/moscow-time';
 
 import {
   currentToday,
+  dayOfFieldValue,
   fieldDisplayEms,
   formatFieldDisplay,
   isDayInBounds,
@@ -54,6 +55,9 @@ export type DateTimeFieldLabels = {
   /** `…datetime.timeInPast` — under a `requireTime` field whose time has passed. */
   timeInPast?: string;
 };
+
+/** A value offered in words over the picker: «Как в прошлый раз: ср, 30 дек., 20:00». */
+export type DateTimeSuggestion = { label: string; value: string };
 
 export type DateTimeFieldProps = {
   /**
@@ -100,6 +104,17 @@ export type DateTimeFieldProps = {
   /** Bounds of the day (`YYYY-MM-DD`, inclusive). */
   minDay?: string;
   maxDay?: string;
+  /**
+   * The first line of the sheet: one press sets this value, and the sheet stays open for «Готово». Not shown while it is the
+   * value already, and never for a moment that has passed or a day that cannot be picked.
+   */
+  suggestion?: DateTimeSuggestion | null;
+  /**
+   * The sheet opened from outside too — the form's own button «Поставить срок». Without `open` the field keeps the state itself;
+   * `onOpenChange` is told either way.
+   */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   disabled?: boolean;
   /** Required when there is no `label`. */
   accessibilityLabel?: string;
@@ -132,6 +147,9 @@ export function DateTimeField({
   mode = 'datetime',
   minDay,
   maxDay,
+  suggestion,
+  open: openFromOutside,
+  onOpenChange,
   accessibilityLabel,
   testID,
   style,
@@ -139,7 +157,12 @@ export function DateTimeField({
   const styles = useStyles();
   const theme = useTheme();
   const { scale, minimumFontScale } = useTextScale();
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openFromOutside ?? ownOpen;
+  const setOpen = (next: boolean) => {
+    setOwnOpen(next);
+    onOpenChange?.(next);
+  };
   /** Width of the text in the field, 0 until measured. */
   const [room, setRoom] = useState(0);
   const dateOnly = mode === 'date';
@@ -164,6 +187,11 @@ export function DateTimeField({
         ? (labels.timeInPast ?? null)
         : null;
   const shownError = error ?? ownError;
+  const suggestedDay = suggestion ? dayOfFieldValue(suggestion.value) : null;
+  const suggested =
+    suggestion && suggestedDay !== null && suggestion.value !== value && !pickerValueInPast(suggestion.value, new Date()) && isDayInBounds(suggestedDay, lowerDay, upperDay)
+      ? suggestion
+      : null;
 
   const close = (finalValue: string) => {
     setOpen(false);
@@ -246,6 +274,17 @@ export function DateTimeField({
         </View>
       }
     >
+      {suggested ? (
+        <Button
+          label={suggested.label}
+          variant="outline"
+          size="sm"
+          leftIcon="calendar"
+          onPress={() => change(suggested.value)}
+          testID={testID ? `${testID}-suggestion` : undefined}
+          style={styles.suggestion}
+        />
+      ) : null}
       <DateTimePickerBody
         value={value}
         today={resolveToday}
@@ -320,6 +359,7 @@ const useStyles = makeStyles((t) => ({
   },
   compactOpen: { borderColor: t.colors.inputBorderFocus, boxShadow: `0 0 0 3px ${t.colors.inputRing}` },
   value: { flex: 1, minWidth: 0 },
+  suggestion: { alignSelf: 'stretch', marginBottom: t.space.md },
   footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md },
   footerRight: { flexDirection: 'row', alignItems: 'center', gap: t.space.lg },
   disabled: { opacity: 0.55 },

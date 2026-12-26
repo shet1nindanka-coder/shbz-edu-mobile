@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
@@ -8,7 +8,7 @@ import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-f
 import { serverClockOffset } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useCurrentTab, type ScreenParams } from '@/navigation';
-import { ShellAppBar, screenTitle, useNewHomeworkIds } from '@/screens/shell';
+import { ShellAppBar, screenTitle, useHomeworkNews } from '@/screens/shell';
 import { useServerNow } from '@/services/clock';
 import { refreshQueries, usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
@@ -17,6 +17,7 @@ import { EmptyState, Icon, ListCard, ListCardTitle, LoadingState, Notice, Panel,
 import { HomeworkCard } from './work/homework-card';
 import { HomeworkDetail } from './work/homework-detail';
 import { hiddenOverdue, splitHomeworks } from './work/logic';
+import { useOpenHomework } from './work/use-open-homework';
 import { useOnReturn, useScreenLive } from './work/use-screen-live';
 import { useScrollTo } from './work/use-scroll-to';
 
@@ -38,13 +39,17 @@ export type StudentHomeworksScreenProps = NonNullable<ScreenParams['student.home
  * (95-sync-student §2.1): a homework moves down by itself when its deadline passes. «Выполненные» is what is closed. Number search lives in the header (shell action).
  *
  * `gone`: an open homework turned out to be cancelled (a notification link, a re-read answering 404) and
- * sent the student here; a dismissible notice says so (93-sync-student §2.5 item 1).
+ * sent the student here; a dismissible notice says so (93-sync-student §2.5 item 1). It answers that one press: it goes with the
+ * student's next step — a homework opened, the other half of the list, another section — or it would stand over what he has just
+ * done.
  *
- * When the overdue ones lie past the first rows, a red line over the list says how many and leads to them. Left for another
- * section, the page is on «Активные» again: a homework opened from the bell was not to be found under «Выполненные».
+ * When the overdue ones lie past the first rows, a red line over the list says how many: one opens by it, several are led to and
+ * lit for a moment. Left for another section, the page is on «Активные» again: a homework opened from the bell was not to be
+ * found under «Выполненные».
  *
  * A tablet shows both halves in the left panel as two titled parts of one list and the selected homework in the right one, so a
- * row selects instead of pushing a screen; a link to a homework shows the same with it picked.
+ * row selects instead of pushing a screen; a link to a homework shows the same with it picked. The one that was open last is
+ * open again when he comes back to the section (`useOpenHomework`).
  */
 export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomeworksScreenProps = {}) {
   const styles = useStyles();
@@ -58,8 +63,9 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
 
   const [segment, setSegment] = useState<Segment>('active');
   const tab = useCurrentTab();
-  if (segment !== 'active' && tab !== null && tab !== TAB) setSegment('active');
-  const newIds = useNewHomeworkIds();
+  const elsewhere = tab !== null && tab !== TAB;
+  if (segment !== 'active' && elsewhere) setSegment('active');
+  const news = useHomeworkNews();
 
   const scrollRef = useRef<ScrollViewInstance>(null);
   const detailScrollRef = useRef<ScrollViewInstance>(null);
@@ -73,6 +79,12 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
     setGoneParam(gone);
     setGoneDismissed(false);
   }
+  if (gone && elsewhere && !goneDismissed) setGoneDismissed(true);
+  // The address forgets it too: the same news once more is a new one, and a reload does not bring it back.
+  const dropGone = live && Boolean(gone) && goneDismissed;
+  useEffect(() => {
+    if (dropGone) navigation.setParams({ gone: undefined });
+  }, [dropGone, navigation]);
   const goneNotice =
     gone && !goneDismissed ? (
       <Notice
@@ -100,14 +112,13 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
 
   const nowMs = useServerNow(data ? serverClockOffset(data.serverNow, homeworks.dataUpdatedAt) : 0);
   const { refreshing, refresh } = usePullRefresh([homeworks]);
-  const open = (homework: HomeworkSummaryDto) => navigation.push({ screen: 'student.homework', assignmentId: homework.id });
 
   const hasHomeworks = Boolean(data && data.available && data.assignments.length > 0);
   const { active, archived } = splitHomeworks(data?.assignments ?? [], nowMs);
   const shown = segment === 'active' ? active : archived;
 
   // Tablet: the homework shown in the right panel — the picked one while it exists, else the first active.
-  const [pickedId, setPickedId] = useState<string | null>(linked?.assignmentId ?? null);
+  const [pickedId, setPickedId] = useOpenHomework(linked?.assignmentId ?? null, live && theme.tablet);
   const all = [...active, ...archived];
   // A linked homework is shown also when the list does not have it: its own request says whether it exists.
   const known = pickedId !== null && (pickedId === linked?.assignmentId || all.some((homework) => homework.id === pickedId));
@@ -115,6 +126,12 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
   // The homework the screen chose itself is kept too: the order follows the clock, and a deadline that passes must not
   // swap the panel the student is working in.
   if (theme.tablet && selectedId !== null && pickedId !== selectedId) setPickedId(selectedId);
+  // The student's next step: the word about a homework that is gone has been read.
+  const open = (homework: HomeworkSummaryDto) => {
+    setGoneDismissed(true);
+    if (theme.tablet) setPickedId(homework.id);
+    else navigation.push({ screen: 'student.homework', assignmentId: homework.id });
+  };
   // Cached homework stays on screen when a refresh fails: say so instead of replacing it.
   const refreshFailure = data ? refreshFailureOf(homeworks) : null;
   const refreshNotice = refreshFailure ? (
@@ -122,19 +139,32 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
   ) : null;
 
   const overdue = hiddenOverdue(active, nowMs);
+  // One is opened by the line; several are led to, and lit for a moment: in a list that fits the screen nothing would move.
+  const [lit, setLit] = useState(false);
+  const { freshMark } = theme.motion.duration;
+  useEffect(() => {
+    if (!lit) return;
+    const timer = setTimeout(() => setLit(false), freshMark);
+    return () => clearTimeout(timer);
+  }, [freshMark, lit]);
+  const litIds = new Set(lit ? overdue?.map((homework) => homework.id) : []);
   const overdueLine = overdue ? (
     <PressableScale
       accessibilityRole="button"
-      onPress={() => scrollTo(overdueRef.current)}
+      onPress={() => {
+        if (overdue.length === 1) return open(overdue[0]);
+        scrollTo(overdueRef.current);
+        setLit(true);
+      }}
       scaleTo={1}
       style={[styles.overdue, theme.tablet ? styles.overdueInPanel : null]}
       pressedStyle={styles.pressed}
       testID="homeworks-overdue"
     >
       <Text variant="smallStrong" color="redText">
-        {format(dict.student.upcoming.overdueCount, { n: overdue.count })}
+        {format(dict.student.upcoming.overdueCount, { n: overdue.length })}
       </Text>
-      <Icon name="chevronDown" size={theme.sizes.icon.sm} color="redText" />
+      <Icon name={overdue.length === 1 ? 'chevronRight' : 'chevronDown'} size={theme.sizes.icon.sm} color="redText" />
     </PressableScale>
   ) : null;
 
@@ -143,13 +173,14 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
     const both = active.length > 0 && archived.length > 0;
     const rows = (list: HomeworkSummaryDto[], last: boolean) =>
       list.map((homework, index) => (
-        <View key={homework.id} ref={homework.id === overdue?.firstId ? overdueRef : undefined}>
+        <View key={homework.id} ref={homework.id === overdue?.[0].id ? overdueRef : undefined}>
           <HomeworkCard
             homework={homework}
             nowMs={nowMs}
-            isNew={newIds.has(homework.id)}
-            onOpen={(picked) => setPickedId(picked.id)}
+            news={news.get(homework.id)}
+            onOpen={open}
             selected={homework.id === selectedId}
+            lit={litIds.has(homework.id)}
             divider={!last || index < list.length - 1}
           />
         </View>
@@ -190,7 +221,7 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
               grid
               checked={selectedId === linked?.assignmentId && linked.checked}
               initialNumber={selectedId === linked?.assignmentId ? linked.number : undefined}
-              onScrollToTop={() => detailScrollRef.current?.scrollTo({ y: 0, animated: true })}
+              scrollRef={detailScrollRef}
             >
               {({ title, subtitle, action, body, footer }) => (
                 <Panel
@@ -240,7 +271,10 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
                   { value: 'done', label: m.studentWork.list.done },
                 ]}
                 value={segment}
-                onChange={setSegment}
+                onChange={(next) => {
+                  setSegment(next);
+                  setGoneDismissed(true);
+                }}
                 accessibilityLabel={m.studentWork.list.segmentsA11y}
                 fill
                 testID="homeworks-segments"
@@ -274,8 +308,15 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
             {segment === 'active' ? overdueLine : null}
             <ListCard testID="homeworks-list">
               {shown.map((homework, index) => (
-                <View key={homework.id} ref={homework.id === overdue?.firstId ? overdueRef : undefined}>
-                  <HomeworkCard homework={homework} nowMs={nowMs} isNew={newIds.has(homework.id)} onOpen={open} divider={index < shown.length - 1} />
+                <View key={homework.id} ref={homework.id === overdue?.[0].id ? overdueRef : undefined}>
+                  <HomeworkCard
+                    homework={homework}
+                    nowMs={nowMs}
+                    news={news.get(homework.id)}
+                    onOpen={open}
+                    lit={litIds.has(homework.id)}
+                    divider={index < shown.length - 1}
+                  />
                 </View>
               ))}
             </ListCard>

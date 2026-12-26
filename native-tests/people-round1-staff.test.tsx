@@ -222,6 +222,7 @@ describe('«ДЗ» of a student', () => {
   });
 
   it('says why a colleague’s homework cannot be edited, once it is open', async () => {
+    // The first press on the grey button of a folded card is in people-round2-teacher.test.tsx.
     const app = await visit({ as: IGOR, url: '/teacher/students/usr_sasha/review' });
     const why = () => plain(visibleText(app)).split('Изменить может только выдавший').length - 1;
     expect(why()).toBe(0);
@@ -234,15 +235,17 @@ describe('«ДЗ» of a student', () => {
     expect(hasTestId(app, `review-all-numbers-${id}`)).toBe(false);
   });
 
-  it('a number the teacher has marked otherwise is called by his word; its sheet has the marks in words', async () => {
+  it('the AI’s word goes once the teacher has marked otherwise; the marks are in words in the row and in the sheet', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
     await tap(app, '#review-assignment-toggle-hw_ilya_uncertain');
     await app.settle();
-    expect(textAt(app, 'review-number-open-num_211')).toBe('211на проверке');
-    expect(hasTestId(app, 'review-all-numbers-hw_ilya_uncertain')).toBe(true);
+    expect(textAt(app, 'review-number-open-num_211')).toBe('211ИИ: на проверке');
+    expect(textAt(app, 'review-number-status-num_211')).toBe('решенос ошибкамине решено');
     await tap(app, '#review-number-status-num_211-YELLOW');
     await app.settle();
-    expect(textAt(app, 'review-number-open-num_211')).toBe('211с ошибками');
+    // His own mark is the lit button: it is not written a second time, but it is spoken.
+    expect(textAt(app, 'review-number-open-num_211')).toBe('211');
+    expect(stateOf(byTestId(app, 'review-number-status-num_211-YELLOW')).checked).toBe(true);
     expect(labelOf(app, 'review-number-open-num_211')).toBe('№ 211. с ошибками');
     await tap(app, '#review-number-open-num_211');
     await app.settle();

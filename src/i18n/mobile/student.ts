@@ -12,6 +12,11 @@ const ru = {
     name: "Вопрос учителю, № {number}",
     // Under a field with text: who reads it. A consequence, not a hint.
     seen: "Учитель видит этот вопрос",
+    // The field of a number that stands in none of the student's homeworks: the teacher reads the notes of homework numbers
+    // alone, so this one is no question and does not promise an answer.
+    own: "Заметка для себя",
+    ownName: "Заметка, № {number}",
+    notSeen: "Учитель видит вопросы только к номерам из ДЗ",
     failed: "Вопрос не сохранился.",
     // the draft is kept on the device while there is no connection (02 Q12); the one wording of this
     // state for every note field of the student (number screen and homework cards)
@@ -46,10 +51,17 @@ const ru = {
     downloadAria: "Скачать файл теории по теме «{title}»"
   },
   number: {
-    // The page of a problem that is not solved: the homework it waits in, under that homework's own label («ДЗ 2 · …»).
+    // Where the problem is set: the homework it belongs to, under that homework's own label («ДЗ 2 · …»).
     inHomework: "Задан в {homework}",
     // … and under a name the teacher gave it.
-    inNamedHomework: "Задан в ДЗ «{homework}»"
+    inNamedHomework: "Задан в ДЗ «{homework}»",
+    // The same of a homework that is done.
+    wasInHomework: "Был в {homework}",
+    wasInNamedHomework: "Был в ДЗ «{homework}»",
+    // The lesson that is on now has it.
+    atLesson: "Задан на занятии",
+    // An unsolved one that is set nowhere: nothing has to be done with it.
+    nowhere: "Сейчас не задан: в твоих ДЗ его нет"
   },
   schedule: {
     // The sheet of an own lesson that is ahead: where and when one goes in.
@@ -73,6 +85,9 @@ const en: typeof ru = {
     placeholder: "A question for the teacher: what is unclear?",
     name: "A question for the teacher, No. {number}",
     seen: "The teacher sees this question",
+    own: "A note to yourself",
+    ownName: "Note, No. {number}",
+    notSeen: "The teacher sees questions about homework problems only",
     failed: "Could not save the question.",
     queued: "Will save when online",
     retrying: "Not saved yet, retrying"
@@ -97,7 +112,11 @@ const en: typeof ru = {
   },
   number: {
     inHomework: "Part of {homework}",
-    inNamedHomework: "Part of the homework “{homework}”"
+    inNamedHomework: "Part of the homework “{homework}”",
+    wasInHomework: "Was in {homework}",
+    wasInNamedHomework: "Was in the homework “{homework}”",
+    atLesson: "Set at the lesson",
+    nowhere: "Not set now: none of your homework has it"
   },
   schedule: {
     entry: "Enter in the “Lesson” tab from {time}",

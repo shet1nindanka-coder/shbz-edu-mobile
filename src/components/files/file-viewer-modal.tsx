@@ -1,5 +1,6 @@
 // `FileViewer` in a full-screen modal, for screens that open a file in place instead of navigating to
 // the `shared.fileViewer` route. Closes on the close button and on the system back gesture / Esc.
+import type { ReactNode } from 'react';
 import { Modal, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
@@ -15,9 +16,13 @@ import {
 
 import { FileViewer, type FileViewerProps } from './file-viewer';
 
-export type FileViewerModalProps = FileViewerProps & { visible: boolean };
+export type FileViewerModalProps = FileViewerProps & {
+  visible: boolean;
+  /** A window that opens over this one (the question before a removal): iOS presents a modal only from the window on top. */
+  overlay?: ReactNode;
+};
 
-export function FileViewerModal({ visible, onClose, ...viewer }: FileViewerModalProps) {
+export function FileViewerModal({ visible, overlay, onClose, ...viewer }: FileViewerModalProps) {
   // Under the lock cover the viewer stays open but the back button must not close it.
   const covered = useOverlayCovered();
   // A full-screen window of its own: leaving the screen that opened it closes it (`useCloseOnBlur`).
@@ -42,6 +47,7 @@ export function FileViewerModal({ visible, onClose, ...viewer }: FileViewerModal
         <View style={styles.root} {...coveredAccessibilityProps(covered)}>
           <WindowInsetsScope>{visible ? <FileViewer {...viewer} onClose={onClose} /> : null}</WindowInsetsScope>
         </View>
+        {overlay}
         {/* The app-wide cover (biometric lock) is repeated inside this window; the root one cannot reach it. */}
         <OverlayCoverSlot />
       </GestureHandlerRootView>

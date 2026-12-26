@@ -1,7 +1,7 @@
 import { View } from 'react-native';
 
 import type { TeacherStudentLesson } from '@/api/types';
-import { keepTimes } from '@/domain/keep-together';
+import { nameLines } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Card, CardPressArea, Icon, Text } from '@/ui';
@@ -41,8 +41,8 @@ export function LessonCard({ lesson, texts, expanded, onToggle, ...detail }: Les
         style={styles.head}
       >
         <View style={styles.texts}>
-          <Text variant="bodyBold" accessibilityRole="header" numberOfLines={2}>
-            {keepTimes(texts.title)}
+          <Text variant="bodyBold" accessibilityRole="header" numberOfLines={3}>
+            {nameLines(texts.title)}
           </Text>
           <LessonCaption texts={texts} />
         </View>

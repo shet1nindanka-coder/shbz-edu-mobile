@@ -1,19 +1,28 @@
+import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 
 import type { HomeworkNumberStatus, TeacherHomeworkAssignment } from '@/api/types';
-import { statusGroupTitle, statusLabel } from '@/components/numbers';
-import { commonPrefixLength, groupByStatus, shortNumber, type StatusKey } from '@/domain/number-focus';
+import { FileViewerModal } from '@/components/files';
+import { statusGroupTitle, statusLabel, TileGrid } from '@/components/numbers';
+import { homeworkAssignmentLabel } from '@/domain/homework-label';
+import { groupByStatus, shortNumber, tilePrefixLength, type StatusKey } from '@/domain/number-focus';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Icon, NumberTile, PressableScale, STATUS_ICONS, Text } from '@/ui';
 
-import { freshestVerdicts } from './review-logic';
+import { freshestVerdicts, nextToMark, numberPhotos, numberWaits, type OpenDoubts } from './review-logic';
 import { ReviewNumberCard } from './review-number-card';
+import { ReviewNumberFooter } from './review-number-footer';
+import { viewerPhotos } from './viewer-photos';
 
 export type ReviewNumbersSheetProps = {
   visible: boolean;
   /** The homework whose numbers are shown, with the in-flight colours applied; kept while the sheet closes. */
   assignment: TeacherHomeworkAssignment | null;
+  /** The marked numbers of it that wait for the teacher all the same (`useOpenDoubts`). */
+  doubts: OpenDoubts;
+  /** «На фото не нашли» (`missingNumbers`). */
+  missing: readonly string[];
   /** The number whose details are shown; `null` — the grid of all numbers. */
   numberId: string | null;
   /** The details were opened from the grid: they offer the way back to it. */
@@ -26,7 +35,7 @@ export type ReviewNumbersSheetProps = {
   onClose: () => void;
   /** After the exit animation: the screen opens the status history only now (two modals never overlap). */
   onClosed?: () => void;
-  /** A tile of the grid was pressed, or «Все номера» of the details (`null`). */
+  /** A tile of the grid was pressed, «Дальше: № 305», or «Все номера» of the details (`null`). */
   onShow: (numberId: string | null) => void;
   onStatus: (homeworkNumberId: string, status: HomeworkNumberStatus | null) => void;
   onHistory: (homeworkNumberId: string) => void;
@@ -35,12 +44,15 @@ export type ReviewNumbersSheetProps = {
 /**
  * The numbers of a homework in the review, in one sheet (docs/design/glass-over-paper.md §1 rule 5): «Все
  * номера» — every number grouped by status, the ones that need help first — and, after a tap on a tile or
- * on a row of the review, the details of one number with its status marks (`ReviewNumberCard`). The grid
- * and the details share the sheet, so going from one to the other never stacks two modals.
+ * on a row of the review, one number: what it is judged by (`ReviewNumberCard`) over its marks and the way to the next one
+ * (`ReviewNumberFooter`), so a homework is gone through without closing the sheet. The grid and the number share the sheet: going
+ * from one to the other never stacks two modals. A photo opens in a window over it, and its cross comes back to the same number.
  */
 export function ReviewNumbersSheet({
   visible,
   assignment,
+  doubts,
+  missing,
   numberId,
   viaAll,
   lessonMode,
@@ -55,14 +67,22 @@ export function ReviewNumbersSheet({
 }: ReviewNumbersSheetProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const { dict, m } = useI18n();
+  const { dict, m, locale } = useI18n();
   const statuses = m.common.statuses;
   const numbers = assignment?.numbers ?? [];
   const number = numberId ? numbers.find((entry) => entry.homeworkNumberId === numberId) : undefined;
+  const verdicts = freshestVerdicts(assignment?.checks ?? []);
+  const waits = (entry: TeacherHomeworkAssignment['numbers'][number]) => numberWaits(entry, verdicts.get(entry.number)?.verdict, doubts);
+  // The photo that is open over the number.
+  const [photo, setPhoto] = useState<number | null>(null);
+  const photos = assignment && number ? numberPhotos(assignment, number.number) : [];
   const toneColor = (status: StatusKey) => (status === 'none' ? theme.colors.label : theme.status[status].text);
 
   let body = null;
+  let footer = undefined;
   if (assignment && number) {
+    const doubt = number.status !== null && waits(number);
+    const { pending } = assignment.photoGallery;
     body = (
       <View style={styles.body}>
         {viaAll ? (
@@ -86,19 +106,35 @@ export function ReviewNumbersSheet({
           // Another number must not carry this one's open disclosures.
           key={number.homeworkNumberId}
           number={number}
-          result={freshestVerdicts(assignment.checks).get(number.number)}
+          result={verdicts.get(number.number)}
+          doubt={doubt}
+          missing={pending.length === 0 && number.status === null && missing.includes(number.number)}
+          photos={photos}
           lessonMode={lessonMode}
-          saving={savingIds.includes(number.homeworkNumberId)}
-          blocked={blocked}
-          error={numberErrors[number.homeworkNumberId]}
-          onStatus={(status) => onStatus(number.homeworkNumberId, status)}
+          onOpenPhoto={setPhoto}
           onHistory={() => onHistory(number.homeworkNumberId)}
         />
       </View>
     );
+    footer = (
+      <ReviewNumberFooter
+        key={number.homeworkNumberId}
+        number={number}
+        doubt={doubt}
+        disabled={blocked || savingIds.includes(number.homeworkNumberId)}
+        error={numberErrors[number.homeworkNumberId]}
+        next={nextToMark(assignment, number.homeworkNumberId, doubts)}
+        onStatus={(status) => onStatus(number.homeworkNumberId, status)}
+        onNext={onShow}
+        onDone={onClose}
+      />
+    );
   } else if (assignment) {
-    const prefix = commonPrefixLength(numbers.map((entry) => ({ number: entry.number })));
-    const groups = groupByStatus(numbers.map((entry) => ({ id: entry.homeworkNumberId, number: entry.number, status: entry.status })));
+    const prefix = tilePrefixLength(numbers);
+    // A number that waits has no answer yet, whatever colour it had before the check: outlined, and not among «не решено».
+    const groups = groupByStatus(
+      numbers.map((entry) => ({ id: entry.homeworkNumberId, number: entry.number, status: waits(entry) ? null : entry.status, waiting: waits(entry) })),
+    );
     body = (
       <View style={styles.grid}>
         {/* The tiles show the numbers themselves; only when they are cut to their tails is it said what they begin with. */}
@@ -115,20 +151,24 @@ export function ReviewNumbersSheet({
                 {statusGroupTitle(group.status, group.numbers.length, statuses)}
               </Text>
             </View>
-            <View style={styles.tiles}>
+            <Tiles whole={prefix === 0}>
               {group.numbers.map((entry) => (
                 <NumberTile
                   key={entry.id}
                   label={shortNumber(entry.number, prefix)}
                   status={entry.status}
+                  waiting={entry.waiting}
                   icon={false}
                   onPress={() => onShow(entry.id)}
-                  accessibilityLabel={format(m.common.numbers.tileA11y, { number: entry.number, status: statusLabel(entry.status, statuses) })}
+                  accessibilityLabel={format(m.common.numbers.tileA11y, {
+                    number: entry.number,
+                    status: entry.waiting ? dict.students.review.verdict.UNCERTAIN.short : statusLabel(entry.status, statuses),
+                  })}
                   testID={`review-numbers-sheet-${entry.number}`}
                   style={prefix > 0 ? styles.cellShort : null}
                 />
               ))}
-            </View>
+            </Tiles>
           </View>
         ))}
       </View>
@@ -142,11 +182,28 @@ export function ReviewNumbersSheet({
       onClosed={onClosed}
       closeLabel={m.common.actions.close}
       title={number ? format(dict.students.review.number, { n: number.number }) : m.common.numbers.all}
+      scrollKey={numberId ?? 'all'}
+      footer={footer}
       testID="review-numbers-sheet"
     >
       {body}
+      <FileViewerModal
+        visible={photo !== null && number !== undefined}
+        files={viewerPhotos(photos)}
+        initialIndex={photo ?? 0}
+        // The number first: the name of the homework is long, and the end of the line is cut.
+        title={assignment && number ? `${format(dict.students.review.number, { n: number.number })} · ${homeworkAssignmentLabel(assignment, locale)}` : undefined}
+        onClose={() => setPhoto(null)}
+        testID="review-number-photo"
+      />
     </BottomSheet>
   );
+}
+
+/** Whole numbers stand in three equal columns; the three-digit tails of a long set are small, seven to a phone row. */
+function Tiles({ whole, children }: { whole: boolean; children: ReactNode }) {
+  const styles = useStyles();
+  return whole ? <TileGrid>{children}</TileGrid> : <View style={styles.tiles}>{children}</View>;
 }
 
 const useStyles = makeStyles((t) => ({

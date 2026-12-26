@@ -2,9 +2,9 @@ import { View } from 'react-native';
 
 import type { ScheduleLessonDto } from '@/api/types';
 import { ScheduleDayHead } from '@/components/schedule-day-head';
-import { ScheduleRowTime, SeatsFigure, useTightScheduleRow } from '@/components/schedule-row-time';
+import { SCHEDULE_NAME_LINE, ScheduleRowTime, SeatsFigure, useTightScheduleRow } from '@/components/schedule-row-time';
 import { formatDayKey, formatInZone } from '@/domain/dates';
-import { keepNames, keepTimes, keepTogether } from '@/domain/keep-together';
+import { keepNames, keepTogether, nameLines } from '@/domain/keep-together';
 import { lessonRowDay } from '@/domain/lesson-when';
 import { capitalized } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
@@ -67,8 +67,8 @@ export function StaffLessonRow({ lesson, role, day, markOwn = false, onPress, di
   const label = [day, time, duration, lesson.title, meta.full, badge ? badgeText(badge) : null].filter(Boolean).join(', ');
   const row = (
     <ListRow
-      title={keepTimes(staffRowName(lesson).name)}
-      // «Открытое занятие · Логарифмические уравнения» next to the time: the topic is the last word.
+      title={nameLines(staffRowName(lesson).name, { fits: SCHEDULE_NAME_LINE })}
+      // «Открытое занятие» / «Логарифмические уравнения» next to the time: the topic is the last word.
       titleLines={tight ? 5 : 3}
       subtitleNode={
         state || facts ? (

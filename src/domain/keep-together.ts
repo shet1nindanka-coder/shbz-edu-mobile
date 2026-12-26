@@ -18,6 +18,38 @@ export function keepTimes(text: string): string {
 }
 
 /**
+ * «Открытое занятие · Логарифмические уравнения» in two lines of a card or a header: the line breaks where the dot was, and the
+ * dot goes — at the end of a line it hangs in the air. `fits` — how many characters one line holds; a shorter text stays as it
+ * is. Of several dots the last one up to which the text still fits; the first, when no part does. For the eye only: a label is
+ * spoken with the text as it came. Not for «ДЗ 1 · Тема» — «ДЗ 1» alone on a line says nothing.
+ */
+export function breakAtDot(text: string, fits: number): string {
+  if (text.length <= fits) return text;
+  const dots = [...text.matchAll(/[ \u00a0]· /g)];
+  const dot = dots.filter((entry) => entry.index <= fits).at(-1) ?? dots[0];
+  return dot ? `${text.slice(0, dot.index)}\n${text.slice(dot.index + dot[0].length)}` : text;
+}
+
+/** What a line of a phone's row holds of a name, beside the chip or the figure at its right edge. */
+const NAME_LINE = 28;
+
+/**
+ * The name of a lesson wherever it stands in its own lines — a row, a card, a header: «Открытое занятие» and under it
+ * «Логарифмические уравнения», the same in every list. `lines` — how many the place has: where there are two, a topic that needs
+ * both of them by itself stays in one text with the first part, or its last word would be cut.
+ */
+export function nameLines(name: string, { fits = NAME_LINE, lines = 3 }: { fits?: number; lines?: number } = {}): string {
+  const broken = breakAtDot(name, fits);
+  const whole = lines < 3 && broken.split("\n").some((line) => line.length > fits);
+  return keepTimes(whole ? name : broken);
+}
+
+/** «ДЗ · Логарифмические уравнения», «ДЗ 2 · Логарифмы» inside a sentence: the short part takes the first word of the topic along, or its dot hangs. */
+export function keepLead(text: string): string {
+  return text.replace(/^(\S{1,8})(?:[ \u00a0](\d+))?[ \u00a0]· /, (_, word: string, n?: string) => `${word}${n ? `\u00a0${n}` : ""}\u00a0·\u00a0`);
+}
+
+/**
  * «пт, 18 декабря, 18:30» of `formatLessonWhen` breaks, if it must, after the weekday alone: «18» and «18:30» left at the end
  * or at the start of a line read as two figures.
  */

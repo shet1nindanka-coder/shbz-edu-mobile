@@ -3,6 +3,7 @@ import { View, type StyleProp, type ViewStyle } from 'react-native';
 import type { LessonItemDto } from '@/api/types';
 import { MathContent, MathInlineText } from '@/components/math';
 import { RetryWaitLine, type RetryWaitLineProps } from '@/components/retry-wait';
+import { keepEnd } from '@/domain/keep-together';
 import { checkErrorText } from '@/domain/solution-check-error-text';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
@@ -40,6 +41,8 @@ export type LessonItemCardProps = {
   onDismissPickProblem: () => void;
   /** The photos for this item are being prepared. */
   preparing: boolean;
+  /** The student has solved it in a homework (`solvedInHomeworks`). */
+  solvedInHomework: boolean;
   /** Shots of this number that were taken and not sent: the button says so and opens them (`useLessonDrafts`). */
   kept: number;
   onSubmit: (item: LessonItemDto) => void;
@@ -71,6 +74,7 @@ export function LessonItemCard({
   pickProblem,
   onDismissPickProblem,
   preparing,
+  solvedInHomework,
   kept,
   onSubmit,
   style,
@@ -167,6 +171,12 @@ export function LessonItemCard({
 
       {showSubmit ? (
         <View style={styles.submit}>
+          {/* The number is his move here although the homework has counted it: said before the button asks for it again. */}
+          {solvedInHomework && todo ? (
+            <Text variant="small" color="textMuted" testID={`lesson-solved-in-homework-${item.number}`}>
+              {keepEnd(m.studentWork.lesson.solvedInHomework)}
+            </Text>
+          ) : null}
           <Button
             label={
               uploading

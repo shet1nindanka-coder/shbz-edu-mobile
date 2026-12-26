@@ -23,7 +23,7 @@
  * │ (mock builds) Demo data   │ /demo                                         │ root stack               │
  * ├───────────────────────────┼───────────────────────────────────────────────┼──────────────────────────┤
  * │ student.home              │ /student                                      │ tab 1 «обзор» (stack)    │
- * │ student.lesson            │ /student/lesson                               │ tab 2 «занятие»          │
+ * │ student.lesson            │ /student/lesson ?number=                      │ tab 2 «занятие»          │
  * │ student.homeworks         │ /student/homeworks ?gone=1                    │ tab 3 «дз» (stack)       │
  * │ student.homework          │ /student/homeworks/[assignmentId] ?checked=1  │ tab 3 stack              │
  * │ student.deadlines         │ /student/deadlines ?day ?lesson               │ tab 4 «расписание»       │
@@ -135,7 +135,8 @@ export type ScreenParams = {
   "board.pdf": { lessonId: string };
   "lessonCall.main": { lessonId: string };
   "student.home": undefined;
-  "student.lesson": undefined;
+  /** `number` — the number of the lesson whose card is open (`?number=312`), from the page of that number. */
+  "student.lesson": { number?: string } | undefined;
   /** `gone` — the homework the student opened was cancelled or is not his (`?gone=1`, the site's redirect). */
   "student.homeworks": { gone?: true } | undefined;
   /** `checked` — opened from a finished check (`?checked=1`): the student came for its result, not for the list of numbers. */
@@ -359,6 +360,9 @@ function paramsOf(link: AppLink): Record<string, string> {
     case "board.pdf":
     case "lessonCall.main":
       params.lessonId = link.lessonId;
+      break;
+    case "student.lesson":
+      if (link.number) params.number = link.number;
       break;
     case "student.homeworks":
       if (link.gone) params.gone = "1";

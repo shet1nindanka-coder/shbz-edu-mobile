@@ -1,13 +1,14 @@
+import { useState } from 'react';
 import { View } from 'react-native';
 
 import type { AttachedPhoto } from '@/api/types';
-import { PhotoGrid, PhotoSourceSheet, photoPlaceLabel, type PhotoGridItem } from '@/components/files';
+import { FileViewerModal, PhotoGrid, PhotoSourceSheet, type PhotoGridItem } from '@/components/files';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { formatInZone } from '@/domain/dates';
 import { format, plural, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { makeStyles } from '@/theme';
-import { Dialog, Notice, ProgressBar, Text, TextButton } from '@/ui';
+import { Dialog, Notice, Text, TextButton } from '@/ui';
 
 import { photoCounterShown } from './check-model';
 import type { HomeworkPhotos } from './use-homework-photos';
@@ -23,13 +24,19 @@ export type HomeworkPhotosBlockProps = {
   sentAt: string | null;
   /** The pinned «Сдать фото» is locked by the same wait and says until when: once on a page is enough. */
   waitSaid: boolean;
+  /** A button of the page says that a photo is being prepared; without one — a homework that is done, a check that runs — the plus does. */
+  buttonSays: boolean;
 };
 
 /**
  * «Фото ко всему ДЗ» — the photo batch of a homework (docs/spec/03-student-homework-lesson.md §1 H2.a, H4;
- * 95-sync-student §2.2, S1): a grid of thumbnails with an "add" tile (camera first, then the gallery), the real upload
- * percentage, and a confirmation before a photo is deleted. The title says what the photos are of: the card stands under the
- * card of ONE number and was taken for its own. The counter comes near the limit only.
+ * 95-sync-student §2.2, S1): a grid of thumbnails with an "add" tile (camera first, then the gallery) and a question before a
+ * photo is deleted. The title says what the photos are of: the card stands under the card of ONE number and was taken for its
+ * own. The counter comes near the limit only. An upload is seen once by the spinner on its thumbnail and once, with the
+ * percentage, on the button of the page: a third sign here made the card jump.
+ *
+ * A photo that has not been handed in opens over the page with a bin: whether it is the right one to take off is seen there, not
+ * on a thumbnail. The question stands over it, and the photo is called by its place — nobody knows it as «photo-4.jpg».
  *
  * While a check runs, the photos it has taken stand under «Отправлены в 16:36» without a ✕ (the server keeps its snapshot of
  * them, so nothing would be deleted); the ones added since stand after them with theirs.
@@ -38,16 +45,15 @@ export type HomeworkPhotosBlockProps = {
  * deleted), and ONE notice says how many, why, and offers «Повторить». It cannot be dismissed while such photos are
  * there, or the only way to send them would go with it.
  */
-export function HomeworkPhotosBlock({ state, maxPhotos, manyNumbers, sentAt, waitSaid }: HomeworkPhotosBlockProps) {
+export function HomeworkPhotosBlock({ state, maxPhotos, manyNumbers, sentAt, waitSaid, buttonSays }: HomeworkPhotosBlockProps) {
   const styles = useStyles();
   const navigation = useAppNavigation();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.student.photos;
   const copy = m.studentWork.photos;
-  const confirm = dict.topics.widgets.confirm;
-  const { photos, sent, batch, source, free, limit, deleting } = state;
+  const { photos, sent, waiting, batch, source, free, limit, deleting } = state;
 
-  const { uploading, progress, added } = batch;
+  const { uploading } = batch;
   const unsent = batch.photos.filter((photo) => photo.status === 'failed');
   const atLimit = photos.length >= maxPhotos;
   // Files that can never be sent are named in the same notice: «Повторить» will not bring them.
@@ -67,21 +73,36 @@ export function HomeworkPhotosBlock({ state, maxPhotos, manyNumbers, sentAt, wai
   ];
 
   const title = manyNumbers ? copy.titleAll : copy.titleOne;
+  const filesOf = (list: readonly AttachedPhoto[]) => list.map((photo) => ({ id: photo.fileId, originalName: photo.originalName, mimeType: photo.mimeType }));
+  /** The photo the viewer over the page opens on, by its place among those that wait. */
+  const [shown, setShown] = useState<number | null>(null);
+  // The last one has been taken off, or a refusal has something to say under the viewer.
+  if (shown !== null && (waiting.length === 0 || state.error)) setShown(null);
   const openPhoto = (index: number) => {
+    if (index < sent.length) return navigation.openFiles(filesOf(sent), { initialIndex: index, title });
     if (index >= photos.length) return;
-    navigation.openFiles(
-      photos.map((photo) => ({ id: photo.fileId, originalName: photo.originalName, mimeType: photo.mimeType })),
-      { initialIndex: index, title },
-    );
+    // An old refusal would close the viewer at once.
+    state.dismissError();
+    setShown(index - sent.length);
   };
 
-  // The dialog names the photo («Фото 2 из 3, IMG_2.jpg»): its place is looked up by id in the current
-  // batch, so a batch that changed while the dialog is open still names the right one.
-  const placeOf = (photo: AttachedPhoto) => photos.findIndex((candidate) => candidate.id === photo.id);
-  const deleteDescription =
-    deleting && placeOf(deleting) >= 0
-      ? `${t.deleteDescription} ${photoPlaceLabel(m.common.photos.photoOf, placeOf(deleting), photos.length, deleting.originalName)}`
-      : t.deleteDescription;
+  // «Убрать фото 2 из 3?»: the place is looked up by id in the current batch, so a batch that changed while the question is open
+  // still names the right one.
+  const place = deleting ? waiting.findIndex((photo) => photo.id === deleting.id) : -1;
+  const question = (
+    <Dialog
+      visible={deleting !== null}
+      title={waiting.length > 1 && place >= 0 ? format(copy.removeOf, { index: place + 1, total: waiting.length }) : copy.removeOne}
+      description={copy.removeNote}
+      confirmLabel={copy.remove}
+      pendingLabel={copy.removing}
+      cancelLabel={dict.topics.widgets.confirm.cancel}
+      pending={state.removing}
+      onConfirm={state.confirmDelete}
+      onCancel={() => state.askDelete(null)}
+      testID="homework-photo-delete"
+    />
+  );
 
   return (
     <View style={styles.block} testID="homework-photos">
@@ -152,18 +173,12 @@ export function HomeworkPhotosBlock({ state, maxPhotos, manyNumbers, sentAt, wai
         }}
         removingKey={state.removing ? (deleting?.id ?? null) : null}
         onAdd={source.openSheet}
-        // The tile carries the state, like the site's dropzone title: uploading → "added" for a moment → idle.
-        addLabel={uploading ? t.uploading : source.preparing ? m.common.photos.preparing : added ? copy.added : undefined}
         addDisabled={free === 0 || limit.waiting}
-        addBusy={uploading || source.preparing}
+        addBusy={source.preparing && !buttonSays}
         testID="homework-photos-grid"
       />
       {/* Why the add tile is off, for as long as it is — not inside the dismissible notice (90-addendum-1 A.3). */}
       {waitSaid ? null : <RetryWaitLine wait={limit} testID="homework-photos-wait" />}
-
-      {progress !== null ? (
-        <ProgressBar value={progress} transition="linear" accessibilityLabel={format(copy.uploadProgressA11y, { percent: progress })} />
-      ) : null}
 
       {atLimit ? (
         // The limit is said when it is reached: it is why the add tile is switched off.
@@ -181,18 +196,18 @@ export function HomeworkPhotosBlock({ state, maxPhotos, manyNumbers, sentAt, wai
       />
       {source.cropSheet}
 
-      <Dialog
-        visible={deleting !== null}
-        title={t.deleteTitle}
-        description={deleteDescription}
-        confirmLabel={confirm.confirm}
-        pendingLabel={confirm.pending}
-        cancelLabel={confirm.cancel}
-        pending={state.removing}
-        onConfirm={state.confirmDelete}
-        onCancel={() => state.askDelete(null)}
-        testID="homework-photo-delete"
+      <FileViewerModal
+        visible={shown !== null}
+        files={filesOf(waiting)}
+        initialIndex={shown ?? 0}
+        title={title}
+        onRemove={(file) => state.askDelete(waiting.find((photo) => photo.fileId === file.id) ?? null)}
+        // Asked over the viewer: the photo in question is in sight, and iOS opens a window only from the one on top.
+        overlay={shown === null ? null : question}
+        onClose={() => setShown(null)}
+        testID="homework-photo-viewer"
       />
+      {shown === null ? question : null}
     </View>
   );
 }

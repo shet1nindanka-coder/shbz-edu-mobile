@@ -3,6 +3,7 @@ import { View } from 'react-native';
 
 import type { LessonBoardItem } from '@/api/types';
 import { PhotoGrid } from '@/components/files';
+import { MarkFooter } from '@/components/mark-footer';
 import { MathContent, MathInlineText } from '@/components/math';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
@@ -17,6 +18,9 @@ export type SubmissionReviewSheetProps = {
   studentName: string;
   /** «Итог занятия» of this number (`ItemResultBar`): the teacher marks it here, with the solution before his eyes. */
   results?: ReactNode;
+  /** The next number of this student that waits for a mark (`nextToMark`): the sheet goes on to it. */
+  next?: string | null;
+  onNext?: () => void;
   /** Why the last mark of this number was not saved: next to the buttons, the card that says it is under this sheet. */
   error?: string;
   /** Speak that error here: the number's own card is not on the page behind the sheet (it would speak it a second time). */
@@ -31,10 +35,11 @@ export type SubmissionReviewSheetProps = {
 /**
  * «Решение и ответ» (the site's `LessonSubmissionReview`, 95-sync-lessons §2.4.6): everything a number is checked by, in one
  * place — the statement, the photos and what the AI made of them (the verdict, the answer it has read, its comment to the
- * student, the note on the error), the reference answer — over the four marks, which stay in sight. The teacher checks the automatic result here and marks by hand what the AI did not see. Staff only: none of it reaches a
+ * student, the note on the error), the reference answer — over the four marks and «Дальше», which stay in sight: a stack of
+ * works is gone through without closing the sheet. The teacher checks the automatic result here and marks by hand what the AI did not see. Staff only: none of it reaches a
  * student. A solution accepted without a check has no verdict and no read answer: «не распознано» would not be true.
  */
-export function SubmissionReviewSheet({ visible, item, studentName, results, error, announceError = true, onOpenPhoto, overlay, onClose, onClosed }: SubmissionReviewSheetProps) {
+export function SubmissionReviewSheet({ visible, item, studentName, results, next, onNext, error, announceError = true, onOpenPhoto, overlay, onClose, onClosed }: SubmissionReviewSheetProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.planner.lessonBoard.review;
@@ -42,20 +47,23 @@ export function SubmissionReviewSheet({ visible, item, studentName, results, err
   const submission = item.submission;
   // It appears without moving focus: spoken on both platforms, as on the card of the number.
   useStatusAnnouncement(error, announceError);
-  const footer =
-    error && results ? (
-      <View style={styles.footer}>
-        <Text variant="smallStrong" color="redText" accessibilityRole="alert" testID="lesson-review-error">
-          {error}
-        </Text>
-        {results}
-      </View>
-    ) : (
-      results
-    );
+  // Before the lesson nothing is marked, and there is nowhere to go on to: the cross closes the sheet.
+  const footer = results ? (
+    <MarkFooter
+      redo={dict.students.lessonResult.NOT_SOLVED}
+      explained={item.result === 'PARTIAL'}
+      next={next}
+      onNext={onNext}
+      onDone={onClose}
+      error={error}
+      testID="lesson-review"
+    >
+      {results}
+    </MarkFooter>
+  ) : undefined;
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed} closeLabel={m.common.actions.close} title={numberSign} footer={footer} testID="lesson-review-sheet">
+    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed} closeLabel={m.common.actions.close} title={numberSign} footer={footer} scrollKey={item.id} testID="lesson-review-sheet">
       {submission ? (
         <View style={styles.body}>
           <Text variant="small" color="textMuted">
@@ -66,7 +74,11 @@ export function SubmissionReviewSheet({ visible, item, studentName, results, err
             <Card testID="lesson-review-condition">
               <MathContent value={item.conditionLatex} variant="bare" />
             </Card>
-          ) : null}
+          ) : (
+            <Text variant="small" color="textMuted" testID="lesson-review-no-condition">
+              {m.common.math.noStatement}
+            </Text>
+          )}
 
           {submission.photoFileIds.length > 0 ? (
             <PhotoGrid
@@ -178,7 +190,6 @@ function Answer({ value, empty, written = false, testID }: { value: string | nul
 
 const useStyles = makeStyles((t) => ({
   body: { gap: t.space.lg },
-  footer: { gap: t.space.xs },
   field: { gap: t.space.xxs },
   verdict: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: t.space.sm, rowGap: t.space.xxs },
 }));

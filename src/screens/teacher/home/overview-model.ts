@@ -6,10 +6,12 @@
 import type { CallsAttentionItem, LessonListItem, StudentAttentionItem, StudentPulseRow } from '@/api/types';
 import { lessonRunning } from '@/components/lesson-row/logic';
 import { formatInZone } from '@/domain/dates';
+import { nameLines } from '@/domain/keep-together';
 import { formatLessonWhen, type NearDayTexts } from '@/domain/lesson-when';
 import { laterLessonRows, type NextLessonPick } from '@/domain/teacher-home';
 import { calendarDaysAgo, describePulseMeta, PULSE_EXPANDED_LIMIT } from '@/domain/teacher-pulse';
 import type { DisplayZone } from '@/domain/time-zone';
+import type { MobileDictionary } from '@/i18n';
 import type { AppLink } from '@/navigation';
 import { plural, type Dictionary, type Locale } from '@/lib/i18n';
 
@@ -18,6 +20,14 @@ type HomeTexts = Dictionary['teacherHome'];
 /** Who a lesson is with: the only student of an individual one, else its name without the day and time that stand beside it. */
 export function lessonWho(lesson: Pick<LessonListItem, 'soloStudentName' | 'nameNearTime'>): string {
   return lesson.soloStudentName ?? lesson.nameNearTime;
+}
+
+/** The card of the overview is wide on a tablet: there a name stands in one line. */
+const TABLET_NAME_LINE = 60;
+
+/** «Открытое занятие» / «Логарифмические уравнения» of a phone (`nameLines`). */
+export function lessonNameLines(name: string, tablet: boolean): string {
+  return nameLines(name, tablet ? { fits: TABLET_NAME_LINE } : undefined);
 }
 
 /**
@@ -75,10 +85,19 @@ export function attentionTarget(item: StudentAttentionItem | CallsAttentionItem)
   return { screen: 'teacher.student.review', studentId: item.id };
 }
 
+/**
+ * What a row of «Требует внимания» shows, in the words of the marks: «не решено: 3» for «3 красных», and of the parent calls the
+ * names alone — «пора позвонить: 3» stood beside four of them, for the chip already counts the overdue one. The site's full
+ * phrases stay for a screen reader.
+ */
+export function shownAttentionTexts(t: HomeTexts, m: MobileDictionary['teacher']['home']): HomeTexts {
+  return { ...t, attention: { ...t.attention, redChipForms: m.notSolvedForms, redForms: m.notSolvedForms, callsDueFact: '' } };
+}
+
 export type PulseRowView = {
   id: string;
   name: string;
-  /** «4 за 7 дней · вчера» or «занятие сегодня в 17:00». */
+  /** «решено 4 за 7 дней · вчера» or «занятие сегодня в 17:00». */
   meta: string;
   /** The same in words for a screen reader. */
   metaSpoken: string;

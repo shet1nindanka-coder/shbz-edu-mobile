@@ -34,7 +34,7 @@ export { Chip, chipColors, type ChipProps, type ChipTone } from './chip';
 export { CopyRow, type CopyRowProps } from './copy-row';
 export { useCopyFeedback } from './use-copy-feedback';
 export { CountBadge, type CountBadgeProps } from './count-badge';
-export { DateTimeField, type DateTimeFieldLabels, type DateTimeFieldProps } from './date-time-field';
+export { DateTimeField, type DateTimeFieldLabels, type DateTimeFieldProps, type DateTimeSuggestion } from './date-time-field';
 export { Dialog, type DialogProps } from './dialog';
 export { Divider, type DividerProps } from './divider';
 export { EmptyState, type EmptyStateProps } from './empty-state';

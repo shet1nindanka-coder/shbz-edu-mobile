@@ -9,7 +9,7 @@ import { useListPage } from '@/components/list-portions';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { lessonRowName } from '@/domain/auto-title';
 import { describeAttentionItem } from '@/domain/teacher-attention';
-import { keepTimes, keepTogether } from '@/domain/keep-together';
+import { keepTogether } from '@/domain/keep-together';
 import { correctedNow } from '@/domain/server-clock';
 import { pickNextLesson } from '@/domain/teacher-home';
 import { format, plural, useI18n } from '@/i18n';
@@ -38,9 +38,9 @@ import {
   navIcons,
 } from '@/ui';
 
-import { joinFacts } from './facts-line';
+import { joinFacts, keepFact } from './facts-line';
 import { LaterLessons, LiveLessons } from './home/later-lessons';
-import { alsoLive, attentionTarget, laterLessonsView, lessonEndClock, lessonWho } from './home/overview-model';
+import { alsoLive, attentionTarget, laterLessonsView, lessonEndClock, lessonNameLines, lessonWho, shownAttentionTexts } from './home/overview-model';
 import { PulseCard } from './home/pulse-card';
 
 /**
@@ -101,12 +101,14 @@ export function TeacherHomeScreen() {
   const openBoard = (lesson: { id: string }) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id });
   const compose = () => navigation.open({ screen: 'planner.lessonNew' });
 
+  const shownTexts = shownAttentionTexts(t, mt);
   /** Rows of «Требует внимания». */
   const attentionRows = (items: readonly (StudentAttentionItem | CallsAttentionItem)[]) =>
     items.map((item) => {
-      const row = describeAttentionItem(item, locale, t);
-      // A line wraps between the facts: «1 номер на проверку» does not leave its figure behind.
-      const details = joinFacts(row.details);
+      const row = describeAttentionItem(item, locale, shownTexts);
+      const spoken = describeAttentionItem(item, locale, t);
+      // A line wraps between the facts: «1 номер на проверку» does not leave its figure behind. A comma may end a line, a dot not.
+      const details = row.details.map(keepFact).join(', ');
       const chip = <Chip label={row.chip} tone={row.chipTone} size="sm" />;
       return (
         <ListRow
@@ -139,7 +141,7 @@ export function TeacherHomeScreen() {
           }
           subtitleLines={2}
           right={theme.tablet ? chip : undefined}
-          accessibilityLabel={[row.title, row.chip, details].filter(Boolean).join('. ')}
+          accessibilityLabel={[spoken.title, spoken.chip, joinFacts(spoken.details)].filter(Boolean).join('. ')}
           onPress={() => navigation.open(attentionTarget(item))}
           testID={`teacher-home-attention-${row.key}`}
         />
@@ -184,7 +186,7 @@ export function TeacherHomeScreen() {
             <IconTile icon={navIcons.teacher.lessons} />
             <View style={styles.lessonTexts}>
               <Text variant={theme.tablet ? 'sectionTitle' : 'bodyBold'} numberOfLines={3}>
-                {keepTimes(next.title)}
+                {lessonNameLines(next.title, theme.tablet)}
               </Text>
               <Text variant="small" color="textMuted" numberOfLines={2} testID="teacher-home-lesson-when">
                 {liveCaption ? (

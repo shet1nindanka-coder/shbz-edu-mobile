@@ -1,13 +1,13 @@
 /**
  * The hand-in of a homework and what the check has said about it: which photos a running check has already taken, which one
- * button the page offers, the line over the numbers when a check has ended, and the verdict that stands on the card of its
- * number. No React, no React Native — covered by `tests/student-check-model.test.ts`.
+ * button the page offers, how long the line of a check stands over the numbers (its words are `checkSummary`,
+ * `@/domain/check-summary`), and the verdict that stands on the card of its number. No React, no React Native — covered by
+ * `tests/student-check-model.test.ts`.
  */
 import type { HomeworkNumberStatus, StudentCheckDto, StudentCheckResultDto } from '@/api/types';
-import { keepTogether } from '@/domain/keep-together';
-import { format } from '@/lib/i18n';
+import { DAY_MS } from '@/domain/moscow-time';
+import { pickFocusNumberId, type FocusNumber } from '@/domain/number-focus';
 
-import { joinFacts } from '../study/schedule-model';
 import { isCheckRunning } from './logic';
 
 // ───────────────────────────── the batch ─────────────────────────────
@@ -35,15 +35,21 @@ export function photoCounterShown(count: number, max: number): boolean {
 }
 
 /**
- * The one button of the homework: a check runs → `checking`; photos are attached → `check`; else `photo`. Nothing to do in a
- * homework whose every number is solved — then there is no button (null).
+ * The one button of the homework: a check runs → `checking`; photos are attached → `check`; else `photo`. A homework whose every
+ * number is solved calls to nothing: without a photo there is no button (null), and a photo that is there may still be handed in
+ * (`optional`) — quietly, in its own card, not with the main button of the page.
  */
-export type HandInStep = 'photo' | 'check' | 'checking' | null;
+export type HandInStep = 'photo' | 'check' | 'optional' | 'checking' | null;
 
 export function handInStep(state: { running: boolean; attached: number; completed: boolean }): HandInStep {
   if (state.running) return 'checking';
-  if (state.attached > 0) return 'check';
+  if (state.attached > 0) return state.completed ? 'optional' : 'check';
   return state.completed ? null : 'photo';
+}
+
+/** The button says that a photo is being prepared. Without it — nothing calls to be handed in, or it says «Проверяется…» — the plus does. */
+export function saysPreparing(step: HandInStep): boolean {
+  return step !== null && step !== 'checking';
 }
 
 // ───────────────────────────── the end of a check ─────────────────────────────
@@ -57,41 +63,40 @@ export function isSettling(check: Pick<StudentCheckDto, 'status'> | null, sent: 
   return check?.status === 'DONE' && sent > 0 && reading;
 }
 
-/** More numbers than this do not make a line. */
-const NUMBERS_SHOWN = 6;
-
-export type CheckSummaryTexts = {
-  correct: string;
-  redo: string;
-  teacher: string;
-  more: string;
-  notFound: string;
-};
-
-export type CheckSummary = { tone: 'success' | 'warning'; text: string };
+/**
+ * Whether the line of the last check stands over the numbers: at every visit until the student closes it or hands in again. Seen
+ * only by one who waited for it, it was looked for in the bell, and one that went by itself was missed. A homework that is done
+ * keeps it for a day: there is nothing to do by it. A check that broke off while its photos still wait is said every time —
+ * nothing else on the page tells that they were not checked — and so is one the student came for from the bell.
+ */
+export function resultStands(state: {
+  /** ✕ on this visit. */
+  closedHere: boolean;
+  /** ✕ on an earlier one. */
+  closedBefore: boolean;
+  /** The check has ended on this page. */
+  news: boolean;
+  cameFor: boolean;
+  failedWaiting: boolean;
+  completed: boolean;
+  /** Since the check ended. */
+  ageMs: number;
+}): boolean {
+  if (state.closedHere) return false;
+  if (state.news || state.cameFor || state.failedWaiting) return true;
+  return !state.closedBefore && (!state.completed || state.ageMs < DAY_MS);
+}
 
 /**
- * «Верно: 204 · Перерешать: 207 · Проверит учитель: 211», empty parts dropped. `asked` — the unsolved number that was open when
- * the photos were handed in: when the photos have nothing about it, that is said too, or the student waits for a verdict that
- * will not come. Null — the check found none of the numbers (the site's own sentence says it).
+ * The number open under a result the student came for: the first to be solved again; when there is none, the first that is not
+ * solved; in a homework that is done, the first the result is about.
  */
-export function checkSummary(results: readonly Pick<StudentCheckResultDto, 'number' | 'verdict'>[], asked: string | null, t: CheckSummaryTexts): CheckSummary | null {
-  if (results.length === 0) return null;
-  const part = (verdict: StudentCheckResultDto['verdict'], text: string): string | null => {
-    const numbers = results.filter((result) => result.verdict === verdict).map((result) => result.number);
-    if (numbers.length === 0) return null;
-    const rest = numbers.length - NUMBERS_SHOWN;
-    const shown = rest > 1 ? [...numbers.slice(0, NUMBERS_SHOWN), format(t.more, { n: rest })] : numbers;
-    // «Верно:» does not stay behind without its first number.
-    return format(text, { numbers: shown.map(keepTogether).join(', ') }).replace(/: /, ':\u00a0');
-  };
-  const parts = [
-    part('CORRECT', t.correct),
-    part('INCORRECT', t.redo),
-    part('UNCERTAIN', t.teacher),
-    asked !== null && !results.some((result) => result.number === asked) ? format(t.notFound, { number: asked }).replace(/ (?=\d)/, '\u00a0') : null,
-  ];
-  return { tone: parts.slice(1).every((text) => text === null) ? 'success' : 'warning', text: joinFacts(parts) };
+export function resultFocusId(numbers: readonly FocusNumber[], results: readonly Pick<StudentCheckResultDto, 'homeworkNumberId' | 'verdict'>[]): string | null {
+  const open = new Set(numbers.filter((number) => number.status === 'RED' || number.status === null).map((number) => number.id));
+  const redo = results.find((result) => result.verdict === 'INCORRECT' && open.has(result.homeworkNumberId));
+  if (redo) return redo.homeworkNumberId;
+  const about = open.size === 0 ? results.find((result) => numbers.some((number) => number.id === result.homeworkNumberId)) : undefined;
+  return about?.homeworkNumberId ?? pickFocusNumberId(numbers);
 }
 
 /**
@@ -129,7 +134,16 @@ export function numberVerdict(status: HomeworkNumberStatus | null, result: Pick<
 }
 
 /** The last verdict of every number of one homework, by number id, kept on the device. */
-export type KeptVerdicts = Readonly<Record<string, { result: StudentCheckResultDto; at: string }>>;
+export type KeptVerdicts = Readonly<Record<string, KeptVerdict>>;
+export type KeptVerdict = { result: StudentCheckResultDto; at: string };
+
+/**
+ * The verdict is of a check before the last one that has ended: the last photos had nothing about this number (`isMissingIn`), and
+ * «перерешай» alone read as said of them.
+ */
+export function isEarlierVerdict(kept: KeptVerdict | undefined, check: Pick<StudentCheckDto, 'status' | 'createdAt'> | null | undefined): boolean {
+  return kept !== undefined && check?.status === 'DONE' && Date.parse(kept.at) < Date.parse(check.createdAt);
+}
 
 /**
  * Adds the results of a finished check: the server sends the latest check alone, and handing in № 211 wiped what was said about

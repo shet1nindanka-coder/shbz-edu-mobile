@@ -2,6 +2,7 @@
 // board (docs/spec/05-teacher-lessons-plans.md §4.2, §5.2, §5.3). No React, no RN imports — unit-tested
 // in tests/planner-plan-state.test.ts.
 import { LIMITS } from '@/api/types/limits';
+import { planErrorCodeOf } from '@/domain/plan-error';
 
 /** The fields of a participant the plan state depends on (lesson and draft participants both have them). */
 export type PlanParticipantLike = {
@@ -49,6 +50,22 @@ export function planStateOf(participant: PlanParticipantLike, now: number, planR
   const anchor = planAnchorMs(participant, planRequestedAt);
   const stale = !Number.isNaN(anchor) && now - anchor > LIMITS.stalePlanMs;
   return { pending: !stale, stale, failed: false };
+}
+
+/** The pick has found no number left: `noCandidates` of a lesson, `homeworkNoCandidates` of a homework. */
+export function isNoCandidates(code: string | null): boolean {
+  return code === 'noCandidates' || code === 'homeworkNoCandidates';
+}
+
+/** Failures the very same request would end in again: something else has to change first — the request, the set, the deadline. */
+const HOPELESS_CODES: ReadonlySet<string | null> = new Set(['noCandidates', 'homeworkNoCandidates', 'editNoChanges', 'setFull', 'studentMissing', 'homeworkParams']);
+
+/**
+ * Whether «Повторить» can help: the model did not answer, the queue was full, the day's limit was used up, the planner was off.
+ * An unknown reason may pass as well.
+ */
+export function planRetryHelps(planError: string): boolean {
+  return !HOPELESS_CODES.has(planErrorCodeOf(planError));
 }
 
 /** Participants whose plan exists (`planGeneratedAt`) — the "ready" of «Готово {ready} из {total}…». */

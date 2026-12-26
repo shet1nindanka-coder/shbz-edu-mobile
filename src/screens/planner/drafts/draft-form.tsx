@@ -5,14 +5,16 @@ import { View, useWindowDimensions } from 'react-native';
 import { errorText, useApi } from '@/api';
 import type { CreateHomeworkPlanInput, HomeworkPlanNewModel } from '@/api/types';
 import { LIMITS, META_LIMITS } from '@/api/types/limits';
-import { useDateTimeLabels } from '@/components/date-time';
+import { useDateTimeLabels, useDeadlineSuggestion } from '@/components/date-time';
 import { LessonNumberPicker, countSelectedTopics } from '@/components/lesson-number-picker';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { zonedDayKey } from '@/domain/time-zone';
+import { topicOfSet } from '@/domain/topic-of-set';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useStillHere } from '@/navigation';
 import { Hint } from '@/providers';
 import { useNowTick } from '@/services/clock';
+import { rememberDeadline, rememberWish } from '@/services/homework-memory';
 import { makeStyles, useTheme } from '@/theme';
 import { Avatar, Button, Card, CheckRow, DateTimeField, ListRow, Notice, Panel, Panels, Screen, Segmented, Text, TextArea } from '@/ui';
 
@@ -20,10 +22,12 @@ import { DurationStepper } from '../lessons/duration-stepper';
 import { checkedMemberIds, composeModeOf, toggleId } from '../lessons/new-lesson-logic';
 import { invalidateDraftLists } from '../shared/invalidate';
 import { PickedSummary } from '../shared/picked-summary';
-import { buildDraftInput, draftFormReady, draftTotalTime, formPickerTopics, type DraftMode } from './drafts-logic';
+import { buildDraftInput, deadlineReady, draftFormReady, draftTotalTime, formPickerTopics, type DraftFormStart, type DraftMode } from './drafts-logic';
 
 export type DraftFormProps = {
   form: HomeworkPlanNewModel;
+  /** What the fields begin with (`draftFormStart`). */
+  start: DraftFormStart;
   header: ReactNode;
   /** Banners above the form (a failed refresh, «ИИ-подбор сейчас недоступен…»). */
   top?: ReactNode;
@@ -37,11 +41,12 @@ const ROOMY_MIN_WINDOW = 1000;
 /**
  * «Новое ДЗ» (97-sync-staff §2.6; owner 23.12.2026: «из частей занятия») — the form of «Новое занятие», for a homework: whom
  * it is for, until when, and the tasks: the AI selects them by a wish and the minutes a day, or the teacher ticks them in
- * the number grid, where a counted number is locked with its reason. The main button is pinned under the form and
- * stays off until there is a deadline ahead, a student and — by hand — a number. It creates a draft and opens it in place of
+ * the number grid, where a counted number is locked with its reason. The main button is pinned under the form: without a
+ * deadline ahead it is «Поставить срок» and opens the date — a grey button did not say what it waited for — then it stays off
+ * until there is a student and, by hand, a number. It creates a draft and opens it in place of
  * the form for EVERY `plan` outcome: the draft exists even when the AI pick was refused. The student sees nothing yet.
  */
-export function DraftForm({ form, header, top, onChangeStudent }: DraftFormProps) {
+export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFormProps) {
   const styles = useStyles();
   const theme = useTheme();
   const roomy = useWindowDimensions().width >= ROOMY_MIN_WINDOW;
@@ -54,16 +59,18 @@ export function DraftForm({ form, header, top, onChangeStudent }: DraftFormProps
   const tc = dict.planner.lessonCompose;
   const lessonForm = dict.planner.lessonCreateForm;
   const dateTimeLabels = useDateTimeLabels();
+  const suggestion = useDeadlineSuggestion();
   const now = useNowTick(30_000);
 
   // Only the teacher's own choices are state. The default ("all members checked") is derived from the form
   // data, which is re-read after the form has opened from the cache.
   const [uncheckedIds, setUncheckedIds] = useState<string[]>([]);
-  const [deadlineAt, setDeadlineAt] = useState('');
-  const [chosenMode, setChosenMode] = useState<DraftMode | null>(null);
-  const [dailyMinutes, setDailyMinutes] = useState<number>(META_LIMITS.homeworkDailyMinutes.default);
-  const [teacherNote, setTeacherNote] = useState('');
-  const [numberIds, setNumberIds] = useState<string[]>([]);
+  const [deadlineAt, setDeadlineAt] = useState(start.deadlineAt);
+  const [deadlineOpen, setDeadlineOpen] = useState(false);
+  const [chosenMode, setChosenMode] = useState<DraftMode | null>(start.mode);
+  const [dailyMinutes, setDailyMinutes] = useState(start.dailyMinutes);
+  const [teacherNote, setTeacherNote] = useState(start.teacherNote);
+  const [numberIds, setNumberIds] = useState<readonly string[]>(start.numberIds);
   const [error, setError] = useState<string | null>(null);
 
   const wait = useRetryWait();
@@ -80,7 +87,10 @@ export function DraftForm({ form, header, top, onChangeStudent }: DraftFormProps
 
   const create = useMutation({
     mutationFn: (input: CreateHomeworkPlanInput) => api.planner.createHomeworkPlan(input),
-    onSuccess: (created) => {
+    onSuccess: (created, input) => {
+      // The next homework of the evening is offered this deadline, and the pick can be asked for again in the same words.
+      rememberDeadline(input.deadlineAt);
+      if (input.numberIds === undefined) rememberWish(created.planId, { note: input.teacherNote ?? '', minutes: input.dailyMinutes ?? dailyMinutes });
       // The draft is also a row at the student («Черновик, ученик его не видит»).
       invalidateDraftLists(queryClient);
       // The form is replaced, not covered: "back" from the board must not return to a form that would
@@ -150,6 +160,9 @@ export function DraftForm({ form, header, top, onChangeStudent }: DraftFormProps
         // A deadline cannot be a day that has passed (93-sync-lessons §2.9); it keeps the 23:59 default.
         disablePastDays
         placeholder={t.deadlinePlaceholder}
+        suggestion={suggestion}
+        open={deadlineOpen}
+        onOpenChange={setDeadlineOpen}
         labels={dateTimeLabels}
         locale={locale}
         disabled={busy}
@@ -204,7 +217,8 @@ export function DraftForm({ form, header, top, onChangeStudent }: DraftFormProps
         <TextArea
           label={t.noteLabel}
           // The «287 / 500» counter near the limit is the field's own (94 R14).
-          placeholder={t.notePlaceholder}
+          // After a lesson an empty wish has a meaning of its own: the topics of that lesson.
+          placeholder={form.sourceLessonId ? m.planner.draftNew.lessonNote : t.notePlaceholder}
           value={teacherNote}
           onChangeText={setTeacherNote}
           maxLength={META_LIMITS.maxTeacherNoteLength}
@@ -228,16 +242,27 @@ export function DraftForm({ form, header, top, onChangeStudent }: DraftFormProps
           testID="draft-new"
         />
       ) : null}
-      <Button
-        label={busy ? t.creating : mode === 'ai' ? t.submit : t.submitManual}
-        leftIcon={mode === 'ai' ? 'sparkles' : 'plus'}
-        fullWidth
-        size={theme.tablet ? 'md' : 'lg'}
-        loading={busy}
-        disabled={!draftFormReady(state, new Date(now)) || wait.waiting}
-        onPress={submit}
-        testID="draft-new-submit"
-      />
+      {!busy && !deadlineReady(deadlineAt, new Date(now)) ? (
+        <Button
+          label={m.common.deadline.set}
+          leftIcon="calendar"
+          fullWidth
+          size={theme.tablet ? 'md' : 'lg'}
+          onPress={() => setDeadlineOpen(true)}
+          testID="draft-new-set-deadline"
+        />
+      ) : (
+        <Button
+          label={busy ? t.creating : mode === 'ai' ? t.submit : t.submitManual}
+          leftIcon={mode === 'ai' ? 'sparkles' : 'plus'}
+          fullWidth
+          size={theme.tablet ? 'md' : 'lg'}
+          loading={busy}
+          disabled={!draftFormReady(state, new Date(now)) || wait.waiting}
+          onPress={submit}
+          testID="draft-new-submit"
+        />
+      )}
       <RetryWaitLine seconds={wait.seconds} testID="draft-new-wait" />
     </View>
   );
@@ -245,6 +270,8 @@ export function DraftForm({ form, header, top, onChangeStudent }: DraftFormProps
   const picker = (layout: 'list' | 'inline', above?: ReactNode) => (
     <LessonNumberPicker
       topics={topics}
+      // Numbers handed over with the form: their topic is the first thing to see, not the first topic of the bank.
+      initialTopicId={topicOfSet(form.topics.map((topic) => ({ topicId: topic.id, numbers: topic.numbers })), start.numberIds)}
       selectedIds={numberIds}
       onToggle={(id) => {
         setNumberIds((current) => toggleId(current, id));

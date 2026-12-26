@@ -1,6 +1,29 @@
 // Pure rules of the student «Обзор» (site `app/(dashboard)/student/page.tsx`, 93-sync-student S1). No React.
 import type { StudentProgressCountsDto } from "@/api/types";
+import { isHomeworkOverdue } from "@/domain/statuses";
 import { progressBarShares } from "@/domain/student-progress";
+
+import { splitHomeworks } from "../work/logic";
+
+/** The site's `UpcomingDeadlinesCard limit={4}`. */
+const UPCOMING_LIMIT = 4;
+
+/**
+ * The homework rows of the overview: the first four of «Активные», in the same order — what is to be handed in next first, the
+ * overdue ones last: four old overdue ones used to push tomorrow's off the home screen. `more` — the row «Все ДЗ» under a list
+ * that does not hold every unfinished one, with how many of them ALL are overdue; null when every one fits.
+ */
+export function upcomingHomeworks<T extends Parameters<typeof splitHomeworks>[0][number]>(
+  assignments: readonly T[],
+  now: number,
+  limit: number = UPCOMING_LIMIT,
+): { upcoming: T[]; more: { overdue: number } | null } {
+  const { active } = splitHomeworks(assignments, now);
+  return {
+    upcoming: active.slice(0, limit),
+    more: active.length > limit ? { overdue: active.filter((homework) => isHomeworkOverdue(homework.deadlineAt, false, now)).length } : null,
+  };
+}
 
 /** The four parts of a thin status bar, as `StatusBar` takes them (flex weights that sum to 100). */
 export type ProgressBarParts = { green: number; yellow: number; red: number; none: number };

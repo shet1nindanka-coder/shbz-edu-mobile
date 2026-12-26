@@ -11,6 +11,7 @@ import {
   countReady,
   planAnchorMs,
   planProgressMoved,
+  planRetryHelps,
   planSignature,
   planStateOf,
   statusRowsOnBoard,
@@ -70,6 +71,14 @@ test("planAnchorMs: the later of createdAt and the retry time; a broken retry ti
   assert.equal(planAnchorMs({ createdAt: iso(-5) }, iso(-10)), NOW - 5);
   assert.equal(planAnchorMs({ createdAt: iso(-5) }, "nonsense"), NOW - 5);
   assert.equal(planAnchorMs({ createdAt: iso(-5) }, null), NOW - 5);
+});
+
+test("planRetryHelps: only where the same request can end in another answer", () => {
+  for (const code of ["failed", "emptyPlan", "queueFull", "budgetExhausted", "unavailable"]) assert.equal(planRetryHelps(`plan-error:${code}`), true, code);
+  for (const code of ["noCandidates", "homeworkNoCandidates", "editNoChanges", "setFull", "studentMissing", "homeworkParams"]) assert.equal(planRetryHelps(`plan-error:${code}`), false, code);
+  // A sentence written before the codes is read as its code; one nobody knows may pass.
+  assert.equal(planRetryHelps("Нет доступных номеров: всё уже решено, выдано на уроках или в активных ДЗ. Добавьте номера вручную."), false);
+  assert.equal(planRetryHelps("Что-то новое"), true);
 });
 
 test("countReady counts participants with a plan, failed ones included only when they have one", () => {

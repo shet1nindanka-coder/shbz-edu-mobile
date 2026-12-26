@@ -1,7 +1,7 @@
 // One homework of the review as its card head reads it (the site's `.shbz-hw-head`, owner decision 02.12.2026):
 // the label «ДЗ N · Тема», the topics and when it was issued, the deadline with the countdown («через 3 дня»,
-// «просрочено на 2 дня» — calendar days in the device zone) and the status boxes (solved of all, red,
-// unmarked). No React — unit-tested in tests/teacher-card.test.ts.
+// «просрочено на 2 дня» — calendar days in the device zone), the status boxes (solved of all, with mistakes, red,
+// unmarked) and the one thing that stands beside them. No React — unit-tested in tests/teacher-card.test.ts.
 import type { TeacherHomeworkAssignment } from '@/api/types';
 import { homeworkLabelTopics } from '@/domain/auto-title';
 import { formatDayMonthTime, shortDay } from '@/domain/dates';
@@ -9,11 +9,12 @@ import { homeworkAssignmentLabel } from '@/domain/homework-label';
 import { homeworkDeadlineState, homeworkDeadlineText, type HomeworkDeadlineTone } from '@/domain/homework-deadline';
 import type { NumberCounts } from '@/domain/number-focus';
 import { guessNameGender } from '@/domain/person-name';
-import type { DisplayZone } from '@/domain/time-zone';
+import { formatPastMoment } from '@/domain/lesson-when';
+import { DEVICE_ZONE, zonedDayNumber, type DisplayZone } from '@/domain/time-zone';
 import type { MobileDictionary } from '@/i18n';
 import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
 
-import { homeworkWaits, isAssignmentCompleted, unmarkedCount } from './review-logic';
+import { hasQuestion, homeworkWaits, isAssignmentCompleted, lastPhotoAt, NO_DOUBTS, NOTHING_MARKED, unmarkedCount, type MarkedHere, type OpenDoubts } from './review-logic';
 
 type ReviewDict = Dictionary['students']['review'];
 
@@ -24,6 +25,14 @@ export type ReviewDeadline = {
   relative: string | null;
   tone: HomeworkDeadlineTone;
 };
+
+/**
+ * The one thing beside the figures of a homework — a tired teacher reads the list by it, without opening the cards:
+ * - `waiting` — «на проверку · 1 номер», «Ждут проверки»: it waits for the teacher, in the words of the overview;
+ * - `unmarked` — «без отметки · 1 номер»: he has marked a part of it, or the check has not found a number;
+ * - `photos` — «фото сегодня, 16:39» or «фото нет»: whether the student has sent anything.
+ */
+export type ReviewAside = { kind: 'waiting' | 'unmarked' | 'photos'; text: string };
 
 export type ReviewSummary = {
   /** «ДЗ 2 · Логарифмические уравнения», or the teacher's own title. */
@@ -40,12 +49,14 @@ export type ReviewSummary = {
   /** The deadline has passed and the homework is not done. */
   attention: boolean;
   completed: boolean;
-  /** The chip of a homework that waits for the teacher, in the words of the overview: «на проверку · 1 номер», «Ждут проверки»; null — nothing waits. */
-  waiting: string | null;
+  /** What stands beside the figures; null — the homework is done. */
+  aside: ReviewAside | null;
+  /** «Вопрос к № 310», «Вопросы: № 310, 312»: the unsolved numbers the student has asked about, and the first of them (`hasQuestion`). */
+  question: { text: string; numberId: string } | null;
   /** «37/50». */
   done: string;
-  /** The status boxes: solved (green + yellow) of all, red, unmarked. */
-  stats: { solved: number; total: number; red: number; unmarked: number };
+  /** The status boxes: solved (green + yellow) of all, how many of those are green and with mistakes, red, unmarked. */
+  stats: { solved: number; total: number; green: number; yellow: number; red: number; unmarked: number };
   /** Counts for the bar by status. */
   counts: NumberCounts;
 };
@@ -67,6 +78,25 @@ export function issuedText(
   return format(template, { name: assignment.issuedByName, date });
 }
 
+/** More numbers than this do not make a line. */
+const QUESTIONS_NAMED = 3;
+
+function questionOf(assignment: Pick<TeacherHomeworkAssignment, 'numbers'>, marked: MarkedHere, t: MobileDictionary['teacher']['review']): ReviewSummary['question'] {
+  const asked = assignment.numbers.filter((number) => hasQuestion(number, marked));
+  const [first] = asked;
+  if (!first) return null;
+  if (asked.length === 1) return { text: format(t.questionTo, { n: first.number }), numberId: first.homeworkNumberId };
+  const named = asked.slice(0, QUESTIONS_NAMED).map((number) => number.number).join(', ');
+  const numbers = asked.length > QUESTIONS_NAMED ? format(t.questionsMore, { numbers: named, n: asked.length - QUESTIONS_NAMED }) : named;
+  return { text: format(t.questionsTo, { numbers }), numberId: first.homeworkNumberId };
+}
+
+/** «сегодня, 16:39», «вчера, 16:39», «23 дек., 16:39». */
+export function photoMoment(at: string, now: number, locale: Locale, days: Dictionary['planner']['common']['days'], zone: DisplayZone = DEVICE_ZONE): string {
+  const moment = formatPastMoment(at, now, locale, days, zone);
+  return zonedDayNumber(at, zone) === zonedDayNumber(now, zone) ? `${days.today}, ${moment}` : moment;
+}
+
 export function reviewSummary(
   assignment: TeacherHomeworkAssignment,
   now: number,
@@ -74,6 +104,7 @@ export function reviewSummary(
   dict: Dictionary,
   m: MobileDictionary,
   zone: DisplayZone,
+  { doubts = NO_DOUBTS, marked = NOTHING_MARKED }: { doubts?: OpenDoubts; marked?: MarkedHere } = {},
 ): ReviewSummary {
   const t = dict.students.review;
   const completed = isAssignmentCompleted(assignment);
@@ -88,8 +119,15 @@ export function reviewSummary(
   }
   // «3 дек.» — day numeric + month short in the device zone (93 §2.8.1).
   const issued = shortDay(assignment.createdAt, locale, zone, now);
-  const waits = homeworkWaits(assignment);
+  const waits = homeworkWaits(assignment, doubts);
   const unmarked = unmarkedCount(assignment);
+  const photoAt = lastPhotoAt(assignment.photoGallery);
+  let aside: ReviewAside | null = null;
+  if (waits.numbers > 0) aside = { kind: 'waiting', text: plural(locale, waits.numbers, dict.teacherHome.attention.reviewChipForms) };
+  else if (waits.photos) aside = { kind: 'waiting', text: dict.student.photos.gallery.pending };
+  // Nothing to mark by — and a number without a mark is no news: the student has not sent it.
+  else if (photoAt && assignment.markedCount > 0 && unmarked > 0) aside = { kind: 'unmarked', text: plural(locale, unmarked, m.teacher.review.unmarkedForms) };
+  else if (!completed) aside = { kind: 'photos', text: photoAt ? format(m.teacher.review.photosAt, { when: photoMoment(photoAt, now, locale, dict.planner.common.days, zone) }) : m.teacher.review.noPhotos };
   const caption = deadline ? [format(t.deadlineUntil, { date: deadline.date }), deadline.relative].filter(Boolean).join(' · ') : m.common.deadline.none;
   return {
     title: homeworkAssignmentLabel(assignment, locale),
@@ -99,10 +137,10 @@ export function reviewSummary(
     caption,
     attention: deadline?.tone === 'overdue',
     completed,
-    waiting:
-      waits.numbers > 0 ? plural(locale, waits.numbers, dict.teacherHome.attention.reviewChipForms) : waits.photos ? dict.student.photos.gallery.pending : null,
+    aside,
+    question: questionOf(assignment, marked, m.teacher.review),
     done: format(m.common.numbers.doneOf, { done: assignment.solvedCount, total: assignment.totalNumbers }),
-    stats: { solved: assignment.solvedCount, total: assignment.totalNumbers, red: assignment.redCount, unmarked },
+    stats: { solved: assignment.solvedCount, total: assignment.totalNumbers, green: assignment.greenCount, yellow: assignment.yellowCount, red: assignment.redCount, unmarked },
     counts: { green: assignment.greenCount, yellow: assignment.yellowCount, red: assignment.redCount, none: unmarked },
   };
 }

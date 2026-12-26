@@ -27,6 +27,7 @@ export {
   type StudentNotePayload,
   type StudentNoteResult,
 } from './pending-writes';
+export { useBellRows, useCheckRecords, useKeptCheckRecords, useNoteAskedNumber } from './check-records';
 export { markLaunchReady } from './launch-ready';
 export { Hint, PreferencesProvider, useHintsEnabled, usePreferences, type PreferencesValue } from './preferences-provider';
 export { getQueryClient } from './query';

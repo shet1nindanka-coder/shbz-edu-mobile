@@ -110,7 +110,11 @@ export function BoardItemCard({ item, busy, error, spentMinutes, now, live, remo
         <Card>
           <MathContent value={item.conditionLatex} variant="bare" />
         </Card>
-      ) : null}
+      ) : (
+        <Text variant="small" color="textMuted">
+          {m.common.math.noStatement}
+        </Text>
+      )}
 
       {item.submission ? (
         <SubmissionInfo

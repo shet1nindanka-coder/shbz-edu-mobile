@@ -7,7 +7,7 @@ import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-f
 import { lessonOpensAt } from '@/domain/lesson-status';
 import { serverClockOffset } from '@/domain/server-clock';
 import { useI18n } from '@/i18n';
-import { useAppNavigation } from '@/navigation';
+import { useAppNavigation, type ScreenParams } from '@/navigation';
 import { ShellAppBar, screenTitle } from '@/screens/shell';
 import { useServerNow } from '@/services/clock';
 import { useKeepScreenAwake } from '@/services/keep-awake';
@@ -55,6 +55,9 @@ function useLessonEdgeRefresh(options: {
   }, [dataUpdatedAt, live, moment, serverOffsetMs]);
 }
 
+/** Route params of `student.lesson` (`ScreenParams` in src/navigation/routes.ts). */
+export type StudentLessonScreenProps = NonNullable<ScreenParams['student.lesson']>;
+
 /**
  * `student.lesson` (docs/spec/03-student-homework-lesson.md §1 L1 / L2; 93-sync-student §2.9): one tab, two
  * states. While no lesson is in progress it waits (and says when the next one is); during a lesson it is the
@@ -65,8 +68,11 @@ function useLessonEdgeRefresh(options: {
  * the start to an hour after the end): mint when it is the screen's main action, outlined next to a lesson
  * that is on (one accent per screen). Next to it stands «Видеозвонок» of the lesson that is on (96 R1, R2): the call
  * itself has a page of its own, nothing unfolds here.
+ *
+ * `number` — the student has come from the page of that number: its card is open. Followed once, the link leaves the address, and
+ * the next press on a tile is his.
  */
-export function StudentLessonScreen() {
+export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
   const api = useApi();
   const queryClient = useQueryClient();
   const navigation = useAppNavigation();
@@ -102,6 +108,15 @@ export function StudentLessonScreen() {
   // A cached "active" lesson that has closed (20 minutes after its end, or finished early) is not shown as
   // live (offline, a cold start from the persisted cache): the tab waits while the re-read is on its way.
   const active = data?.active && secondsUntil(data.active.closesAt, nowMs) > 0 ? data.active : null;
+
+  // A kept lesson may not have the number yet: the link waits for the read that is on its way.
+  const followed = number !== undefined && data !== undefined && (!lesson.isFetching || active?.items.some((item) => item.number === number) === true);
+  useEffect(() => {
+    if (!live || !followed) return;
+    // A moment later: on arrival the page he has come from may still be the one the router calls the current.
+    const timer = setTimeout(() => navigation.setParams({ number: undefined }), 0);
+    return () => clearTimeout(timer);
+  }, [followed, live, navigation]);
 
   // During the classwork the phone lies next to the notebook, untouched for minutes: the screen stays on
   // (03 §6 "keep the screen awake", optional). Only while this tab is in front and the app is open.
@@ -168,6 +183,7 @@ export function StudentLessonScreen() {
           lesson={active}
           serverOffsetMs={serverOffsetMs}
           live={live}
+          asked={number}
           refreshError={refreshError}
         />
       </Screen>

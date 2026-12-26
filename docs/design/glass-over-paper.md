@@ -19,7 +19,8 @@ one accent, liquid glass only on navigation and controls.
 5. **Many numbers never grow the screen.** A homework of 50 numbers is: «Осталось 13 из 50», the bar by
    status, ONE row of tiles with the numbers that still need work (those that need help first, then the
    unmarked) and ONE card of the selected number. Every number is in the sheet «Все номера», grouped by
-   status; when all numbers share a prefix the tiles show the last three digits.
+   status. **Up to six numbers are all in the row**, in the order of the homework, solved or not. Up to twelve are written
+   whole («204» in place of 010204 is another real number); of more that share a prefix the tiles show the last three digits.
 6. **«Add…» forms and secondary actions are folded** behind a button. A screen starts with its list.
 7. **A tablet screen is never half empty.** Panels run the full height down to the dock; where it fits —
    a list on the left, the content of the selected item on the right. **The teacher's overview is one feed on a tablet too**
@@ -48,9 +49,13 @@ number → one or two words. Each visible string must pass «would the screen be
   the list whose names look the same (`namesakeIds`, `@/domain/student-list`) have the **login** as their caption, or
   they cannot be told apart; a row whose title gave way to the student's name keeps in the caption what the title was
   («Логарифмы · до пятницы» of a homework draft); a homework of a student may have ONE state before its deadline, in bold, when it
-  waits for him: «фото не отправлено · до вторника», «новое · до пятницы» (`homeworkRowState`); an open lesson nobody has signed up for says so after its time;
+  waits for him: «фото не отправлено · до вторника», «новое · до пятницы», «изменено · до пятницы» — the teacher has changed it
+  (`homeworkRowState`); an open lesson nobody has signed up for says so after its time;
   a lesson with a mark on the right («Идёт», the spinner, «Завершено») says there with whom it is («сегодня, 15:50 · 3 ученика»), and
   its failed picks are a red chip with a word under the caption. The whole table of rows: docs/spec/98-sync-contract.md §3.5.
+- **The name of a lesson has no dot hanging at the end of its line.** One that does not fit is two lines, the same in every list, card and
+  header: «Открытое занятие» / «Логарифмические уравнения» (`nameLines`). «ДЗ ·» takes the first word of its topic along
+  (`keepLead`), and a sentence that wraps has a semicolon in place of the dot («добавлены № 308, 310; убран № 211»).
 - **The fact on the right is a number or a glyph**, not a phrase: «1/3», «5», a status dot / chip only for
   attention. Never «решено 11», «выдано 0 из 3».
 - **Numbers speak with a label of one or two words.** A statistic is a figure and its name; no note line
@@ -237,7 +242,7 @@ Font: **Onest** (`@expo-google-fonts/onest`), one `fontFamily` per weight (400 /
 | The time of a schedule row | `<ScheduleRowTime day time duration />` (`@/components/schedule-row-time`): the day, the time, the duration in one column; no day in the panel of the picked day. On a phone with a large OS font the seats go from the right of the row into its caption, in words; else they are `<SeatsFigure />`, the people and «3/10» |
 | The main card's leading mark | `<IconTile icon />` (44, mint) |
 | Buttons | `<Button variant size>`: `primary` — the main action, ONE per screen (`size="lg"` = 52); `outline` — an ordinary action; `dark` — an action with consequences («Завершить занятие»); `danger` — the confirm button of a dialog that deletes, sign out (a dialog that deletes nothing — «Отказаться», «Отменить запись», «Завершить» — confirms with `dark`, `tone="neutral"`): **no screen or sheet has a red delete button of its own**, delete lives under «⋯» (§7); `tonal` — neutral. A transition is a `<TextButton>`. `size="sm"` (36) inside rows. |
-| Icon buttons | `<IconButton>`: default = the 44 outlined mark for content (close, arrows, the «⋯» of a card or a panel); `variant="glass"` — **every** icon button in a header's row of round buttons (and the round ones over a call or a photo), nowhere else; `active` — a switch that is on: on glass a fill of ink (the eye of «Проверка ДЗ», as an «on» tool of the whiteboard), otherwise an outline of ink; `loading` — the action behind it runs: a spinner in the glyph's place, no press; `filled` — a filled glyph: the star of a favourite, yellow in every list of students (an empty one is a grey outline) |
+| Icon buttons | `<IconButton>`: default = the 44 outlined mark for content (close, arrows, the «⋯» of a card or a panel); `variant="glass"` — **every** icon button in a header's row of round buttons (and the round ones over a call or a photo), nowhere else; `active` — a switch that is on: on glass a fill of ink (as an «on» tool of the whiteboard), otherwise an outline of ink; `loading` — the action behind it runs: a spinner in the glyph's place, no press; `filled` — a filled glyph: the star of a favourite, yellow in every list of students (an empty one is a grey outline) |
 | Rare actions | from two on: `<MoreButton name variant busy onPress />` + `<ActionSheet actions>` (`@/components/action-sheet`) — §7, the «⋯» rule; a sheet of details ends with the same rows (`<SheetActionRow>`). One rare action is a button. A disabled row says why in one line: `disabledLabel` in place of the label when the reason names the action, `reason` under the label when it does not |
 | A long list | `<ListToolbar>` (search · «что показано» with the number of rows; two rows under 375 pt, and where a third button has no room beside them: a phone, an iPad under 1000 pt) over `<ListCard>` portions, or over a FlashList that is the whole page (`LIST_PAGE`, `useListPageStyle`): the rows always run **under** the dock, never end in a straight cut above it |
 | A fold | `<DisclosureRow label expanded onToggle busy />` (`@/components/disclosure-row`): «Прошедшие занятия (14)», «История проверок» |
@@ -263,8 +268,8 @@ Status names are the site's words (owner 09.12.2026, docs/spec/94-sync-contract.
 ## 5. Navigation
 
 **Header of a screen:** the title on the left (with the link «‹ Back» above it on a pushed screen), on the
-right three round glass buttons 44 — number search, notifications, the avatar. A page's own icon buttons beside them («⋯», the
-eye, a book, a download) are of the same glass: a header has one kind of icon button. The avatar opens the
+right three round glass buttons 44 — number search, notifications, the avatar. A page's own icon buttons beside them («⋯», a
+book, a download) are of the same glass: a header has one kind of icon button. The avatar opens the
 profile. Search opens a panel at the top of the dimmed screen (docs/spec/99-sync-contract.md §7.1): one large line to type in, 52
 high, without a frame, a ring or a submit arrow, and under it, while one types, up to six numbers — the typed digits strong, the rest
 muted, the topic, the level on the right. «Найти» of the keyboard opens the first found one; a number only close to the typed one is
@@ -416,20 +421,45 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   subtitle («Черновик · ученик его не видит»), **one** main button («Выдать ДЗ»), the deadline as an `outline` button that opens a sheet («Срок:
   24 дек., 20:00», red when it has passed), the rest under «⋯». The set is number tiles and one card of the picked number; under them
   «Добавить номер» and «Изменить с ИИ». After the issue a notice offers «Отменить» for 20 s. A number that already counts as done is
-  disabled in every picker of a homework, with its reason. An unissued draft is a row at the student: «Черновик, ученик его не
-  видит».
+  disabled in every picker of a homework, with its reason, and folded after the ones that can be picked («Уже засчитаны (5)»). An
+  unissued draft is a row at the student: «Черновик, ученик его не видит». The same homework for one more student is «Такое же ещё
+  ученику» in the «⋯» of the draft: a new form with its wish and its deadline. The date sheet of every homework form begins with «Как в
+  прошлый раз: ср, 30 дек., 20:00», and a form without a deadline has the button «Поставить срок», which opens it.
 - **Status next to a number** is `NumberStatusMark` (`@/components/numbers`): a coloured dot for a solved
   number, the word only for «не решено», nothing for an unmarked one. On the student's card of ONE number the dot has its word beside
-  it («решено», «с ошибками»): nothing else on the card says it.
+  it («решено», «с ошибками»): nothing else on the card says it. In the teacher's review of a homework the status is the lit mark, in
+  words; a word of the AI beside a number is always said by its name («ИИ: Ошибка»), or it is read as the teacher's own.
 - **A homework of a student** (`student.homework`; test people, 26.12.2026). One button, pinned under the page: «Сдать фото» → «Сдать на
-  проверку» → «Проверяется…» with «Можно уйти: результат придёт в уведомления» — on a tablet in the footer of the panel. The photos are
-  «Фото ко всему ДЗ»: their card stands under the card of one number and was taken for its own. What a check has taken has no ✕; old
-  batches are folded. The end of a check is one line over the numbers — it comes together with the new marks, not before them
-  (`isSettling`), and every number it names has a tile — and the verdict of a number stands on its card
-  (`OutcomeLine`: the glyph and the colour of its tile), kept on the device when the next check speaks of others.
+  проверку · 2 фото» → «Проверяется…» with «Можно уйти: результат придёт в уведомления» — on a tablet in the footer of the panel. It is
+  true: the check is followed from any page (`HomeworkCheckFollower`), and the bell rings with the result. A homework that is done calls
+  to nothing: no pinned button. After «Готово» of a photo the page goes to the photos, where the new one is. The photos are
+  «Фото ко всему ДЗ»: their card stands under the card of one number and was taken for its own. What a check has taken has no ✕ and
+  is folded under «Сданные фото · 6». The end of a check is one line over the numbers — it comes together with the new marks, not before them
+  (`isSettling`), names every number that is still not solved («Верно: 204 · На фото не нашли: 207, 211»), says the same as the bell
+  (`checkSummary`) and stands until its ✕, in a homework that is done as well (there for a day at the most) — and the verdict of a
+  number stands on its card (`OutcomeLine`: the glyph and the colour of its tile), kept on the device when the next check speaks of others:
+  «Автопроверка: на фото не нашли» of the last photos, and under it what was said before, by its name — «Прошлая проверка:
+  перерешай». A row of the bell that has named its numbers goes on naming them after the next check (`check-record`). «Не нашли» is
+  said only of a number the photos could have held: never of a solved one, never of one the teacher has added since. The page of
+  the number says all this in the same words.
 - **A mark is taken off by a second press on it** — in every place where a teacher marks, one line beside the buttons says so for 8 s, «Отметка снята
   · Вернуть» (`ClearedMark`, `@/components/cleared-mark`): over them where they stand on the bottom edge of a sheet or a panel, under them on a
-  page, so the buttons do not leave the finger. Where there is room the marks are words; the three glyphs are for the rows of a homework only.
+  page, so the buttons do not leave the finger. **The marks are words everywhere**, also in the rows of a homework: a turned-back arrow was read as
+  «cancel».
+- **One number is judged in one window** (test people, 26.12.2026), of a homework and of a lesson alike — «Решение и ответ»: the statement, the
+  photos, what the AI has read, the answer, the student's question; under them the foot that never moves (`MarkFooter`,
+  `@/components/mark-footer`): the marks, one muted line while «с ошибками» is lit («Засчитан: решён не с первого раза или с недочётами.
+  Чтобы переделать — «не решено»»: a consequence, not a hint), and one neutral button, «Дальше: № 305» to the next number that waits, or «Готово».
+  On a wide screen the window has its full height from the start (`BottomSheet`: a `footer` with a `scrollKey`): it stands in the middle, and as
+  high as its content it moved «Дальше» with every number.
+- **«Проверка ДЗ»** of a teacher: the numbers that wait for a mark or have none are rows with their three marks, the others are tiles under
+  them. The line of a number ends with a chevron: a bare «302» over three buttons did not look like something to press. The student's
+  question is on the card of the homework, not only inside the number, and stays when the number is marked: **nothing that stands over
+  the marks goes out with a mark**, or the next number comes under the finger. The figures by the dots add up to the homework: with yellow
+  ones among the solved «3/5» has no dot, and the green ones are a figure of their own. «Скрыть диагностику на время занятия» is a row
+  of the «⋯», not an eye in the header.
+- **What cannot be pressed answers a press** when the reason is not on the screen: a pale number of «Изменить с ИИ» says under the tiles that the
+  student has worked on it, the grey «Изменить с ИИ» of somebody else's homework says who may.
 - **The sheet of a student on the lesson** does not shrink while the teacher goes from number to number (`useSteadyBody`): the tiles stay where
   the finger knows them. A photo opened from a sheet opens **over** it (`FileViewerModal`), never as a page: a page takes the focus and closes the sheet.
 - **«ДЗ» and «Выдать» of a student's card**: the tab is named by what it holds; the one homework that waits for the teacher has the chip of the

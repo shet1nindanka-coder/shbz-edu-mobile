@@ -1,9 +1,9 @@
 import { View } from 'react-native';
 
 import type { ScheduleLessonDto } from '@/api/types';
-import { ScheduleRowTime, SeatsFigure, useTightScheduleRow } from '@/components/schedule-row-time';
+import { SCHEDULE_NAME_LINE, ScheduleRowTime, SeatsFigure, useTightScheduleRow } from '@/components/schedule-row-time';
 import { formatInZone } from '@/domain/dates';
-import { keepNames, keepTimes, keepTogether } from '@/domain/keep-together';
+import { keepNames, keepTimes, keepTogether, nameLines } from '@/domain/keep-together';
 import { lessonRowDay } from '@/domain/lesson-when';
 import type { ScheduleListParts } from '@/domain/open-lesson';
 import { format, useI18n } from '@/i18n';
@@ -51,7 +51,7 @@ export function ScheduleLessonRow({ lesson, onPress, day, ownSaid, divider, inse
   const facts = tight ? joinFacts([keepTimes(caption.replaceAll('\u00a0', ' ')) || null, seatsWords]) : caption;
   return (
     <ListRow
-      title={keepTimes(lesson.nameNearTime)}
+      title={nameLines(lesson.nameNearTime, { fits: SCHEDULE_NAME_LINE })}
       titleLines={tight ? 5 : 3}
       subtitleNode={
         lead || facts ? (

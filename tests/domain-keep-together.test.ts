@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { keepDashes, keepEnd, keepNames, keepTimes, keepTogether, keepWhen } from "@/domain/keep-together";
+import { breakAtDot, keepDashes, keepEnd, keepNames, keepTimes, keepTogether, keepWhen, keepLead, nameLines } from "@/domain/keep-together";
 
 test("keepTogether: a short fact goes to the next line as one", () => {
   assert.equal(keepTogether("занятий: 12"), "занятий:\u00a012");
@@ -14,6 +14,32 @@ test("keepTimes: a clock time and a dot are never alone on a line", () => {
   assert.equal(keepTimes("Открытое занятие · Производная"), "Открытое занятие\u00a0· Производная");
   assert.equal(keepTimes("срок 26 декабря в 20:00"), "срок 26 декабря\u00a0в\u00a020:00");
   assert.equal(keepTimes("Глава 12 и 100:200"), "Глава 12 и 100:200");
+});
+
+test("breakAtDot: a long title breaks where its dot was, and the dot goes", () => {
+  assert.equal(breakAtDot("Открытое занятие · Логарифмические уравнения", 30), "Открытое занятие\nЛогарифмические уравнения");
+  assert.equal(breakAtDot(keepTimes("Открытое занятие · Логарифмические уравнения"), 30), "Открытое занятие\nЛогарифмические уравнения");
+  assert.equal(breakAtDot("Индивидуальное · Пробник", 30), "Индивидуальное · Пробник");
+  // Of several dots the last one up to which the text fits; a first part that is too long itself still breaks at its dot.
+  assert.equal(breakAtDot("Софья · ДЗ 1 · Логарифмические уравнения", 20), "Софья · ДЗ 1\nЛогарифмические уравнения");
+  assert.equal(breakAtDot("Тригонометрические уравнения · Пробник", 20), "Тригонометрические уравнения\nПробник");
+  assert.equal(breakAtDot("Тригонометрические уравнения", 20), "Тригонометрические уравнения");
+});
+
+test("nameLines: a lesson is named the same way in every list, and no dot hangs", () => {
+  assert.equal(nameLines("Открытое занятие · Логарифмические уравнения"), "Открытое занятие\nЛогарифмические уравнения");
+  assert.equal(nameLines("Индивидуальное · Пробник"), "Индивидуальное\u00a0· Пробник");
+  // Where there are two lines, a topic that needs both by itself would lose its last word.
+  const long = "Открытое занятие · Производная и исследование функций";
+  assert.equal(nameLines(long), "Открытое занятие\nПроизводная и исследование функций");
+  assert.equal(nameLines(long, { lines: 2 }), "Открытое занятие\u00a0· Производная и исследование функций");
+  assert.equal(nameLines(long, { fits: 60 }), "Открытое занятие\u00a0· Производная и исследование функций");
+});
+
+test("keepLead: «ДЗ ·» takes the first word of the topic along", () => {
+  assert.equal(keepLead("ДЗ · Логарифмические уравнения"), "ДЗ\u00a0·\u00a0Логарифмические уравнения");
+  assert.equal(keepLead("ДЗ 2 · Логарифмы и степени"), "ДЗ\u00a02\u00a0·\u00a0Логарифмы и степени");
+  assert.equal(keepLead("Логарифмы к пятнице"), "Логарифмы к пятнице");
 });
 
 test("keepWhen: the day stays with its month and its time", () => {

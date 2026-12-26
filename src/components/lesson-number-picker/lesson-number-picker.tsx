@@ -4,19 +4,22 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { View, useWindowDimensions } from 'react-native';
 
 import { qk, useApi } from '@/api';
+import { DisclosureRow } from '@/components/disclosure-row';
 import { NumberSelectCard } from '@/components/number-select-card';
-import { useI18n } from '@/i18n';
+import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { EmptyState, Select, useOnSheet, widthForText } from '@/ui';
+import { EmptyState, Select, Text, useOnSheet, widthForText } from '@/ui';
 
 import {
   countSelectedInTopic,
   isNumberLocked,
   numberFootnote,
+  pickerRows,
   pickerStatement,
   topicOptionLabel,
   topicStatementsOf,
   type PickerNumber,
+  type PickerRow,
   type PickerTopic,
 } from './logic';
 import { TopicConditionsNotice } from './topic-conditions-notice';
@@ -46,7 +49,7 @@ export type LessonNumberPickerProps = {
    * picked are locked and dimmed; a picked one can always be taken out. The caller says the limit in words.
    */
   remaining?: number;
-  /** Prefix of every test id: `-topic`, `-list`, `-empty`, `-number-{N}`, `-conditions-error`. */
+  /** Prefix of every test id: `-topic`, `-list`, `-empty`, `-number-{N}`, `-counted-toggle`, `-all-counted`, `-conditions-error`. */
   testID: string;
 };
 
@@ -57,7 +60,7 @@ export type LessonNumberPickerProps = {
  * student's status (none for the bank), the statement (a skeleton while it loads), the footnote «Уже был на
  * занятии» / «уже в ДЗ до …». The selection survives a topic change. Statements come with the first topic;
  * the others are read once, when chosen; a failed read is said above the grid with «Повторить», and the cards
- * stay selectable without them.
+ * stay selectable without them. For a homework the numbers that already count as done come last, folded (`pickerRows`).
  * Used by the lesson composer, the lesson board's «+ Добавить номер» and the student card's «Занятия».
  */
 export function LessonNumberPicker({ topics, initialTopicId, selectedIds, onToggle, header, layout = 'list', disabled = false, remaining, testID }: LessonNumberPickerProps) {
@@ -75,6 +78,8 @@ export function LessonNumberPicker({ topics, initialTopicId, selectedIds, onTogg
   // Adjusted while rendering (React's «state from the previous render» pattern), not in an effect: the sheet
   // never paints the unpinned topic.
   if (topic !== null && topic.id !== topicId) setTopicId(topic.id);
+  // The numbers of a homework that already count as done, folded anew with every topic.
+  const [countedOpen, setCountedOpen] = useState(false);
 
   const needsStatements = topic !== null && !topic.conditionsLoaded;
   const statements = useQuery({
@@ -106,7 +111,10 @@ export function LessonNumberPicker({ topics, initialTopicId, selectedIds, onTogg
       sheetTitle={dict.planner.common.topic}
       options={topicOptions}
       value={topic?.id ?? null}
-      onChange={setTopicId}
+      onChange={(next) => {
+        setTopicId(next);
+        setCountedOpen(false);
+      }}
       placeholder={dict.planner.common.topic}
       closeLabel={m.common.actions.close}
       testID={`${testID}-topic`}
@@ -135,7 +143,28 @@ export function LessonNumberPicker({ topics, initialTopicId, selectedIds, onTogg
       />
     ) : null;
   const empty = <EmptyState title={dict.topics.viewNumbers.emptyTitle} testID={`${testID}-empty`} />;
-  const numbers = topic?.numbers ?? [];
+  const rows = pickerRows(topic?.numbers ?? [], selected, countedOpen);
+  const line = (row: PickerRow) => {
+    switch (row.kind) {
+      case 'number':
+        return card(row.number);
+      case 'allCounted':
+        return (
+          <Text variant="small" color="textMuted" testID={`${testID}-all-counted`}>
+            {m.common.numbers.allCounted}
+          </Text>
+        );
+      case 'countedToggle':
+        return (
+          <DisclosureRow
+            label={format(m.common.numbers.counted, { n: row.count })}
+            expanded={row.open}
+            onToggle={() => setCountedOpen(!row.open)}
+            testID={`${testID}-counted-toggle`}
+          />
+        );
+    }
+  };
 
   if (layout === 'inline') {
     return (
@@ -143,7 +172,7 @@ export function LessonNumberPicker({ topics, initialTopicId, selectedIds, onTogg
         {header}
         {topics.length > 0 ? select : null}
         {statementsNotice}
-        {numbers.length === 0 ? empty : numbers.map((number) => <View key={number.id}>{card(number)}</View>)}
+        {rows.length === 0 ? empty : rows.map((row) => <View key={row.key}>{line(row)}</View>)}
       </View>
     );
   }
@@ -153,10 +182,15 @@ export function LessonNumberPicker({ topics, initialTopicId, selectedIds, onTogg
     <FlashList
       // A new column count is a new layout: remount instead of reflowing the recycled cells.
       key={columns}
-      data={numbers}
+      data={rows}
       numColumns={columns}
-      keyExtractor={(number) => number.id}
-      renderItem={({ item }) => <View style={styles.item}>{card(item)}</View>}
+      keyExtractor={(row) => row.key}
+      getItemType={(row) => row.kind}
+      // A line between the two parts takes the whole width.
+      overrideItemLayout={(layout, row) => {
+        if (row.kind !== 'number') layout.span = columns;
+      }}
+      renderItem={({ item }) => <View style={styles.item}>{line(item)}</View>}
       // The selection and the lazily read statements live outside the rows.
       extraData={[selected, fetched, failed, topic?.id, disabled, remaining !== undefined && remaining <= 0]}
       ListHeaderComponent={

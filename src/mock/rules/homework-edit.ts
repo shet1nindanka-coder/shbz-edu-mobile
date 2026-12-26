@@ -12,10 +12,13 @@
  *   removes the numbers of the CURRENT set whose statement holds every such word, by a stem of five letters. Only when no
  *   code stands after «убери»: a teacher who names a code means the code.
  */
-import { topicsNamedInInstruction } from "@/domain/homework-topics";
 import { isCountedAsSolved } from "@/domain/homework-solved";
+import { stemsOf, tellingStemsOf, topicsMeantIn } from "@/domain/topic-of-set";
 
 import type { MockQueries } from "./queries";
+
+// The mock's name for the domain's rule: the pick of a new set asks it the same way (`members/planner.ts`).
+export { topicsMeantIn };
 
 export type SetEditRequest = {
   /** The teacher's own words. */
@@ -58,33 +61,7 @@ const countOf = (raw: string): number => (/^\d+$/.test(raw) ? Number(raw) : (COU
 /** «убери … » up to the end of its clause: a comma, a full stop, a semicolon or the next verb. */
 const REMOVE_CLAUSE = new RegExp(`${REMOVE_VERB}\\s*:?\\s*([^,.;]*?)(?=[,.;]|\\s+(?:и|and)?\\s*${ADD_VERB}|$)`, "giu");
 
-const STEM_LENGTH = 5;
-/** Words of a request that name neither a statement nor a topic: «убери задачу, которая …», “remove the problem with …”. */
-const FILLER_STEMS = new Set(["задач", "задан", "номер", "приме", "котор", "после", "перво", "самую", "самые", "лишни", "probl", "numbe", "about", "which", "exerc", "tasks", "every"]);
-
 const codesIn = (text: string, pattern: RegExp): string[] => [...text.matchAll(pattern)].flatMap((match) => (match[1] ?? "").match(/\d{3,6}/g) ?? []);
-
-/** Stems of the words of five letters and more, «ё» as «е». */
-function stemsOf(text: string): string[] {
-  const words = text.toLowerCase().replace(/ё/g, "е").match(/\p{L}+/gu) ?? [];
-  return words.filter((word) => word.length >= STEM_LENGTH).map((word) => word.slice(0, STEM_LENGTH));
-}
-
-/** The stems of a request that say something about its problems. */
-const tellingStemsOf = (text: string): string[] => stemsOf(text).filter((stem) => !FILLER_STEMS.has(stem));
-
-/**
- * The topics a teacher means in his own words, where the site asks a cheap model (`resolveNamedTopicsWithModel`): the ones
- * named by their titles, else the ones a word of which only their title has — «по логарифмам» is «Логарифмические уравнения»,
- * «уравнения» alone is nobody's, and «4 задачи» is a count, not «Текстовые задачи».
- */
-export function topicsMeantIn<T extends { id: string; title: string }>(text: string, topics: readonly T[]): T[] {
-  const named = topicsNamedInInstruction(text, topics);
-  if (named.length > 0) return named;
-  const stems = new Set(tellingStemsOf(text));
-  const titles = topics.map((topic) => ({ topic, stems: new Set(stemsOf(topic.title)) }));
-  return titles.filter((entry) => [...entry.stems].some((stem) => stems.has(stem) && titles.every((other) => other === entry || !other.stems.has(stem)))).map((entry) => entry.topic);
-}
 
 /**
  * How many problems a wish for a new set asks for («дискриминант, 4 задачи, без параметра»), null when it does not say. The

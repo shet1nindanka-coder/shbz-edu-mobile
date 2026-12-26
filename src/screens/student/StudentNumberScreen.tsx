@@ -16,10 +16,13 @@ import { usePullRefresh } from '@/services/query';
 import { makeStyles } from '@/theme';
 import { Screen } from '@/ui';
 
-import { NumberCard } from './study/number-card';
+import { NumberCard, type NumberPlaceRow } from './study/number-card';
+import { numberPlace } from './study/number-model';
 import { NumberSkeleton } from './study/number-skeleton';
 import { RefreshError, staleDataFailure } from './study/refresh-error';
-import { homeworkOfNumber } from './work/logic';
+import { useNumberVerdict } from './study/use-number-verdict';
+import { lessonOutcome } from './work/logic';
+import { useLessonOutcomeTexts } from './work/use-lesson-outcome-texts';
 
 /** Route params of `student.number` (docs/spec/00-unified-contract.md §3; `ScreenParams` in src/navigation/routes.ts). */
 export type StudentNumberScreenProps = ScreenParams['student.number'];
@@ -31,8 +34,9 @@ const KEYBOARD_SETTLE_MS = 250;
  * `student.number` — «Номер {number}» (docs/spec/02-student-study.md S3, 93-sync-student §2.6): one problem
  * with its statement (or the way to its topic's tasks PDF), the student's own status (read-only) and the
  * question to the teacher. Reached from the number search and from «Мой прогресс»; the recorded and the normalised
- * spelling open the same card (`010203` = `10203`). An unsolved number that stands in a homework says in which, and leads to it
- * with this number open: a solution is handed in there.
+ * spelling open the same card (`010203` = `10203`). The page says where the number is set — in which homework, solved or not, on
+ * the lesson that is on, or nowhere — and leads there with this number open: a solution is handed in there; under the statement
+ * stands what the last check has said. Nothing of it is said until the homeworks are read.
  */
 export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
   const styles = useStyles();
@@ -46,16 +50,21 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
     queryKey: qk('studentStudy', 'getNumberDetail', number),
     queryFn: () => api.studentStudy.getNumberDetail(number),
   });
-  // The list of homeworks as the app has it; asked for only when it has none.
   const homeworks = useQuery({
     queryKey: qk('studentWork', 'listHomeworks'),
     queryFn: ({ signal }) => api.studentWork.listHomeworks({ signal }),
-    staleTime: Infinity,
   });
+  // The lesson that is on: read here too, for the student may have come before he opened «Занятие», or the lesson has begun since.
+  const lesson = useQuery({ queryKey: qk('studentWork', 'getLiveLesson'), queryFn: ({ signal }) => api.studentWork.getLiveLesson({ signal }) });
   const nowMs = useServerNow(homeworks.data ? serverClockOffset(homeworks.data.serverNow, homeworks.dataUpdatedAt) : 0);
-  const { refreshing, refresh } = usePullRefresh([detail]);
+  const { refreshing, refresh } = usePullRefresh([detail, homeworks, lesson]);
   // 00 §2.3 (statements): a refetch when the screen is uncovered again with stale data.
-  useRefetchOnFocus([detail]);
+  useRefetchOnFocus([detail, homeworks, lesson]);
+
+  const data = detail.data;
+  const place = data ? numberPlace(data.number, homeworks.data, lesson.data?.active, nowMs) : null;
+  const check = useNumberVerdict(place?.homework?.assignment.id ?? null, data?.number);
+  const outcomeTexts = useLessonOutcomeTexts();
 
   useEffect(
     () => () => {
@@ -68,20 +77,24 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
   // here, so this is the fallback for a deep link or a number removed meanwhile).
   if (hasErrorCode(detail.error, 'numberNotFound', 'invalidNumber')) return <NotFoundScreen />;
 
-  const data = detail.data;
   const refreshFailure = staleDataFailure([detail]);
-  const waitsIn = data ? homeworkOfNumber(homeworks.data?.assignments ?? [], data.number, nowMs) : null;
-  const homework = (() => {
-    if (!waitsIn || !data) return undefined;
-    const caption = deadlineCaption(waitsIn.deadlineAt, false, nowMs, locale, m.common.deadline, zone);
-    const t = m.student.number;
+  const t = m.student.number;
+  const homeworkRow = ((): NumberPlaceRow | undefined => {
+    if (!place?.homework || !data) return undefined;
+    const { assignment, done } = place.homework;
+    const named = Boolean(assignment.title?.trim());
+    const words = done ? (named ? t.wasInNamedHomework : t.wasInHomework) : named ? t.inNamedHomework : t.inHomework;
+    const deadline = done ? null : deadlineCaption(assignment.deadlineAt, false, nowMs, locale, m.common.deadline, zone);
     return {
-      text: format(waitsIn.title?.trim() ? t.inNamedHomework : t.inHomework, { homework: homeworkAssignmentLabel(waitsIn, locale) }),
-      deadline: caption.text,
-      tone: caption.attention ? ('attention' as const) : caption.urgent ? ('warning' as const) : ('muted' as const),
-      onOpen: () => navigation.open({ screen: 'student.homework', assignmentId: waitsIn.id, number: data.number.number }),
+      text: format(words, { homework: homeworkAssignmentLabel(assignment, locale) }),
+      caption: deadline?.text,
+      tone: deadline?.attention ? 'attention' : deadline?.urgent ? 'warning' : 'muted',
+      onOpen: () => navigation.open({ screen: 'student.homework', assignmentId: assignment.id, number: data.number.number }),
     };
   })();
+  const lessonRow: NumberPlaceRow | undefined = place?.lessonItem
+    ? { text: t.atLesson, caption: lessonOutcome(place.lessonItem, outcomeTexts)?.text, onOpen: () => navigation.open({ screen: 'student.lesson', number: data?.number.number }) }
+    : undefined;
   const revealNote = () => {
     if (scrollTimer.current) clearTimeout(scrollTimer.current);
     scrollTimer.current = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), KEYBOARD_SETTLE_MS);
@@ -110,7 +123,12 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
           {refreshFailure ? <RefreshError error={refreshFailure.error} testID="number-refresh-error" style={styles.notice} /> : null}
           <NumberCard
             detail={data}
-            homework={homework}
+            check={check}
+            homework={homeworkRow}
+            lesson={lessonRow}
+            nowhere={place?.nowhere}
+            // He reads the notes in the homeworks he has given, the finished ones too.
+            noteReaches={place ? place.homework !== null : null}
             onNoteFocus={revealNote}
             onOpenTasks={() => {
               const file = data.topic.tasksFile;

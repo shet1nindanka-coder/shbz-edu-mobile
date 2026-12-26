@@ -1,12 +1,15 @@
 import { View } from 'react-native';
 
 import type { LessonListItem } from '@/api/types';
-import { keepTimes } from '@/domain/keep-together';
+import { nameLines } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Chip, ListRow, Spinner, Text, accessibilityLabelOf } from '@/ui';
 
 import { lessonRowView, type LessonRowMark } from './logic';
+
+/** What a phone's line of the row holds of the name: a student's name may stand at its right edge («Софья Орлова»). */
+const ROW_NAME_LINE = 22;
 
 export type LessonRowBaseProps = {
   /** The name of the row (`lessonRowName`): the student, «Математика» or the teacher's own title. */
@@ -37,8 +40,8 @@ export function LessonRowBase({ title, caption, attention = false, errors, mark,
   const { dict } = useI18n();
   return (
     <ListRow
-      title={keepTimes(title)}
-      // «Открытое занятие · Производная и исследование функций»: the topic may take a third line.
+      title={nameLines(title, { fits: ROW_NAME_LINE })}
+      // «Открытое занятие» / «Производная и исследование функций»: the topic may take a third line.
       titleLines={3}
       subtitle={caption}
       subtitleLines={2}

@@ -6,6 +6,7 @@
 import type {
   AttachedPhoto,
   GetHomeworkResponse,
+  GetHomeworksResponse,
   GetLessonResponse,
   HomeworkNumberStatus,
   LatestHomeworkCheckResponse,
@@ -30,8 +31,8 @@ export function isHomeworkCompleted(homework: { totalNumbers: number; solvedCoun
 /**
  * What is still to do and what is closed. The active ones stand in the student's order — the nearest deadline ahead
  * first, the overdue ones last (95-sync-student §2.1; the server's order starts with the oldest overdue one, as staff
- * need it); of two with one deadline the newer stands first, as on «Обзор» (`toDeadlineItems`). The closed ones keep the server's
- * order.
+ * need it); of two with one deadline the newer stands first, as on «Обзор» (`toDeadlineItems`). The closed ones: the newest
+ * first — the one just finished is what he looks for there, and when it was finished the server does not say.
  */
 export function splitHomeworks<T extends { id: string; createdAt: string; totalNumbers: number; solvedCount: number; deadlineAt: string | null }>(
   assignments: readonly T[],
@@ -40,7 +41,9 @@ export function splitHomeworks<T extends { id: string; createdAt: string; totalN
   const active: T[] = [];
   const archived: T[] = [];
   for (const assignment of assignments) (isHomeworkCompleted(assignment) ? archived : active).push(assignment);
-  active.sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt) || left.id.localeCompare(right.id));
+  const newestFirst = (left: T, right: T) => Date.parse(right.createdAt) - Date.parse(left.createdAt) || left.id.localeCompare(right.id);
+  active.sort(newestFirst);
+  archived.sort(newestFirst);
   return { active: sortHomeworksForStudent(active, nowMs), archived };
 }
 
@@ -49,35 +52,36 @@ const FIRST_ROWS = 3;
 
 /**
  * The overdue homeworks stand last (owner 09.12.2026), so on a phone they may lie past the edge: then a red line over the list
- * says how many there are and leads to the first of them. Null — none, or one is among the first rows.
+ * says how many there are and leads to them. Null — none, or one is among the first rows.
  */
-export function hiddenOverdue<T extends { id: string; deadlineAt: string | null }>(active: readonly T[], nowMs: number): { count: number; firstId: string } | null {
-  const overdue = active.filter((homework) => isHomeworkOverdue(homework.deadlineAt, false, nowMs));
-  const first = overdue[0];
-  return first && active.indexOf(first) >= FIRST_ROWS ? { count: overdue.length, firstId: first.id } : null;
+export function hiddenOverdue<T extends { id: string; deadlineAt: string | null }>(active: readonly T[], nowMs: number): [T, ...T[]] | null {
+  const [first, ...rest] = active.filter((homework) => isHomeworkOverdue(homework.deadlineAt, false, nowMs));
+  return first && active.indexOf(first) >= FIRST_ROWS ? [first, ...rest] : null;
 }
 
-/**
- * The homework an unsolved number is to be handed in with: the unfinished one with the nearest deadline that holds it. Null —
- * the number is solved, or it stands in none.
- */
-export function homeworkOfNumber<
-  T extends { id: string; createdAt: string; totalNumbers: number; solvedCount: number; deadlineAt: string | null; numbers: readonly { homeworkNumberId: string }[] },
->(homeworks: readonly T[], number: { id: string; status: HomeworkNumberStatus | null }, nowMs: number): T | null {
-  if (number.status === 'GREEN' || number.status === 'YELLOW') return null;
-  return splitHomeworks(homeworks, nowMs).active.find((homework) => homework.numbers.some((entry) => entry.homeworkNumberId === number.id)) ?? null;
-}
-
-export type HomeworkRowState = 'running' | 'unsent' | 'new' | null;
+export type HomeworkRowState = 'running' | 'unsent' | 'new' | 'changed' | null;
 
 /**
  * What a row of the list says before its deadline, one thing at a time: the check runs; photos were taken and forgotten — «0/2»
- * alone looked like nothing had been done; the homework has not been opened yet.
+ * alone looked like nothing had been done; the homework has not been opened yet; the teacher has changed it. A photo in a
+ * homework that is done waits for nothing: nobody has forgotten it. And one that has been checked is not new, whatever the bell
+ * still has unread. `news` — `useHomeworkNews().get(id)`.
  */
-export function homeworkRowState(homework: { photosCount: number; latestCheckStatus: SolutionCheckStatus | null }, isNew: boolean): HomeworkRowState {
+export function homeworkRowState(
+  homework: { photosCount: number; latestCheckStatus: SolutionCheckStatus | null; totalNumbers: number; solvedCount: number },
+  news?: { isNew: boolean; isChanged: boolean },
+): HomeworkRowState {
   if (isCheckRunning(homework.latestCheckStatus)) return 'running';
-  if (homework.photosCount > 0) return 'unsent';
-  return isNew ? 'new' : null;
+  if (homework.photosCount > 0 && !isHomeworkCompleted(homework)) return 'unsent';
+  if (news?.isNew && homework.latestCheckStatus === null) return 'new';
+  return news?.isChanged ? 'changed' : null;
+}
+
+/** A hand-in was accepted: the row in the list says so at once, not after the list has been read again. */
+export function applyCheckToList(list: GetHomeworksResponse, assignmentId: string, status: SolutionCheckStatus): GetHomeworksResponse {
+  const known = list.assignments.find((homework) => homework.id === assignmentId);
+  if (!known || known.latestCheckStatus === status) return list;
+  return { ...list, assignments: list.assignments.map((homework) => (homework === known ? { ...homework, latestCheckStatus: status } : homework)) };
 }
 
 // ───────────────────────────── AI check (H2.b) ─────────────────────────────
@@ -198,9 +202,10 @@ export type LessonOutcomeTexts = {
   skipped: string;
   /** «Верно» of a check whose result the lesson has not taken yet. */
   correct: string;
-  /** «Проверит учитель» and the one line under it. */
+  /** «Проверит учитель»: accepted without a check. */
   teacher: string;
-  withTeacher: string;
+  /** «Фото не разобрали, проверит учитель» */
+  unclear: string;
 };
 
 export type LessonOutcome = {
@@ -239,9 +244,19 @@ export function lessonOutcome(item: Pick<LessonItemDto, 'result' | 'submission'>
   if (!submission || verdict === null) return null;
   if (verdict === 'CORRECT') return { tone: 'muted', text: t.correct, remark: comment };
   if (verdict === 'INCORRECT') return { tone: 'RED', text: t.redo, remark: comment };
-  // Accepted without a check, the site's sentence says why; of a photo nobody could read its «Покажи его учителю» asked for
-  // what has been done already.
-  return { tone: 'waiting', text: t.teacher, remark: submission.checkSkipped ? comment : t.withTeacher };
+  // Accepted without a check, the site's sentence says why; of a photo nobody could read one line says all, in place of the
+  // site's «Покажи его учителю»: that has been done already.
+  return submission.checkSkipped ? { tone: 'waiting', text: t.teacher, remark: comment } : { tone: 'waiting', text: t.unclear, remark: null };
+}
+
+/**
+ * The numbers that are solved in a homework, by id. One of them stood on the lesson as if nothing had been done, or under
+ * «Перерешай», a minute after the homework had counted it.
+ */
+export function solvedInHomeworks(homeworks: readonly { numbers: readonly { homeworkNumberId: string; status: HomeworkNumberStatus | null }[] }[]): ReadonlySet<string> {
+  return new Set(
+    homeworks.flatMap((homework) => homework.numbers.filter((number) => number.status === 'GREEN' || number.status === 'YELLOW').map((number) => number.homeworkNumberId)),
+  );
 }
 
 /**

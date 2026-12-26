@@ -3,7 +3,7 @@ import type { ClassOverview } from '@/domain/lesson-class-overview';
 import { keepTogether } from '@/domain/keep-together';
 import { describePlannedStart, formatMinutesSpan, lessonClockElapsed, lessonClockLeft, lessonLiveClock } from '@/domain/lesson-live-panel';
 import { lessonClosesAt } from '@/domain/lesson-status';
-import { format, useI18n } from '@/i18n';
+import { format, plural, useI18n } from '@/i18n';
 
 import { isEntryWindow, seatsLine } from './board-logic';
 
@@ -71,7 +71,7 @@ export function useLessonClock(lesson: LessonBoardModel, overview: ClassOverview
     const count = (done: number) => format(t.overview.count, { done, total: overview.total });
     const marked =
       lesson.status === 'ACTIVE' ? format(t.overview.marked, { count: count(overview.marked) }) : format(t.overview.solvedTotal, { count: count(overview.solved) });
-    const awaiting = overview.awaiting > 0 ? format(t.overview.awaitingTotal, { n: overview.awaiting }) : null;
+    const awaiting = overview.awaiting > 0 ? plural(locale, overview.awaiting, m.planner.lessonBoard.awaitingForms) : null;
     figure = awaiting ?? marked;
     figureLabel = awaiting ? `${awaiting}, ${marked}` : marked;
   } else if (lesson.status !== 'FINISHED' && lesson.isOpen) {

@@ -1,6 +1,6 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshControl, View, type ScrollViewInstance } from 'react-native';
+import { RefreshControl, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 
 import { errorText } from '@/api';
 import type { HomeworkNumberStatus, TeacherHomeworkAssignment, TeacherHomeworkCheck } from '@/api/types';
@@ -11,7 +11,6 @@ import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-
 import { ProgressHistorySheet } from '@/components/progress-history';
 import { useRetryWait } from '@/components/retry-wait';
 import { useStableGroups } from '@/components/stable-list';
-import { getFileExtension, getMimeTypeFromExtension } from '@/domain/files';
 import { homeworkAssignmentLabel } from '@/domain/homework-label';
 import { keepTimes } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
@@ -19,25 +18,27 @@ import { useAppNavigation, useScreenFocused } from '@/navigation';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Chip, EmptyState, IconButton, ListCard, ListRow, LoadingState, Notice, Panel, Panels, Text } from '@/ui';
+import { EmptyState, ListCard, ListRow, LoadingState, Notice, Panel, Panels, Text } from '@/ui';
 
 import { unbrokenFacts } from '../facts-line';
 import { useLatched } from '../students/use-latched';
 import { usePanelRow } from '../students/use-panel-row';
 import { useNoticeScroll } from '../students/use-notice-scroll';
 import { CancelHomeworkDialog } from './cancel-homework-dialog';
-import { CardScreen, type CardChrome } from './card-screen';
+import { CardScreen, type CardChrome, type CardMenuRow } from './card-screen';
 import { ReviewAssignmentCard } from './review-assignment-card';
 import { ReviewAssignmentPanel } from './review-assignment-panel';
-import { buildReviewRows, hasDiagnostics, reviewAssignmentGroup, reviewOrder, reviewRowIndex, type ReviewOrder, type ReviewRow } from './review-logic';
+import { HomeworkAside } from './homework-head';
+import { buildReviewRows, galleryPhotos, hasDiagnostics, missingNumbers, NO_DOUBTS, reviewAssignmentGroup, reviewOrder, reviewRowIndex, type ReviewOrder, type ReviewRow } from './review-logic';
 import { ReviewNumbersSheet } from './review-numbers-sheet';
-import { galleryPhotos } from './review-photo-gallery';
+import { ReviewQuestionLink } from './review-question-link';
 import { reviewSummary } from './review-summary';
 import { StudentDrafts } from './student-drafts';
 import { useReview } from './use-review';
 import { useStudentDrafts } from './use-student-drafts';
 import { useStudentGone } from './use-student-gone';
 import { useWaitingLesson } from './use-waiting-lesson';
+import { viewerPhotos } from './viewer-photos';
 
 export type ReviewTabProps = {
   studentId: string;
@@ -54,15 +55,15 @@ type ListNotice = { tone: 'success' | 'error'; text: string };
 
 const NO_ROWS: readonly ReviewRow[] = [];
 const NO_ASSIGNMENTS: readonly TeacherHomeworkAssignment[] = [];
+const NO_NUMBERS: readonly string[] = [];
 const assignmentKey = (assignment: TeacherHomeworkAssignment) => assignment.id;
 /** Lets the list lay out the rows of a fresh response before it is scrolled. */
 const SCROLL_DELAY_MS = 350;
 
-/** A check snapshot photo has no stored MIME type; the name's extension tells PNG from JPEG. */
-function photoMimeType(originalName: string): string {
-  const mime = getMimeTypeFromExtension(getFileExtension(originalName));
-  return mime.startsWith('image/') ? mime : 'image/jpeg';
-}
+/** A card pressed lower than this share of the window is brought up to the tabs as it opens: what opens would lie under the dock. */
+const LOW_ON_SCREEN = 0.4;
+/** The opened card is laid out before the list is moved to it. */
+const OPENED_DELAY_MS = 60;
 
 /** The numbers sheet: the grid of one homework's numbers (`numberId` null) or the details of one of them. */
 type NumbersTarget = { assignmentId: string; numberId: string | null; viaAll: boolean };
@@ -71,11 +72,12 @@ type NumbersTarget = { assignmentId: string; numberId: string | null; viaAll: bo
  * `teacher.student.review` (docs/spec/04-teacher-students.md S4; layout: the `PT-student` / `T-student`
  * mockups): every homework issued to the student. A phone lists them as cards — a summary with the bar by
  * status that unfolds into the review; a tablet lists them on the left and shows the selected one on the
- * right. The review of a homework is the rows of numbers that wait for the teacher, with the three status
- * marks, every solution photo, the check history; the head carries the deadline with the countdown, the
+ * right. The review of a homework is its numbers — a row with the three marks for each one to be marked, a tile for the
+ * others — every solution photo, the check history; the head carries the deadline with the countdown, the
  * status boxes and «Изменить с ИИ» · «⋯» (the PDFs, cancel) — editing and cancelling are the issuer's; every
  * number, with its verdict, diagnostics and statement, opens in one sheet. Completed homework is folded
- * under one disclosure. "Hide diagnostics for the lesson" is an eye button of the header, next to "⋯". On top stands the way to
+ * under one disclosure. "Hide diagnostics for the lesson" is a row of the «⋯» of the card (a crossed-out eye of the header was
+ * taken for «hide the student»). On top stands the way to
  * the lesson whose numbers wait for a mark (`useWaitingLesson`), then the homework drafts prepared for the student and not
  * issued (98 R19).
  *
@@ -116,10 +118,16 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   const [cancelFor, setCancelFor] = useState<TeacherHomeworkAssignment | null>(null);
   // Cancelling has its own bucket (shared with issuing, 120 / 60 s), separate from the status marks.
   const cancelWait = useRetryWait();
-  const [historyFor, setHistoryFor] = useState<string | null>(null);
+  const [historyFor, setHistoryFor] = useState<NumbersTarget & { numberId: string } | null>(null);
   const [numbersFor, setNumbersFor] = useState<NumbersTarget | null>(null);
-  // The status history asked for from the numbers sheet: opened once that sheet has left.
-  const queuedHistory = useRef<string | null>(null);
+  // The status history asked for from the numbers sheet: opened once that sheet has left, and closed it comes back to the
+  // same number — unless one of its links was followed.
+  const queuedHistory = useRef<typeof historyFor>(null);
+  const backToNumber = useRef<NumbersTarget | null>(null);
+  const inFront = useRef(focused);
+  useEffect(() => {
+    inFront.current = focused;
+  }, [focused]);
   // The homework the tablet's second panel shows; null = the first of the list.
   const [pickedId, setPickedId] = useState<string | null>(assignmentId ?? null);
   // The homework to bring into view: from the route (a history reference) or from the open history sheet.
@@ -202,13 +210,20 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   const announce = (next: ListNotice) => setNotice(next);
   useNoticeScroll(listRef, notice);
 
-  const toggle = (id: string) => setExpandedIds((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
+  const { height: windowHeight } = useWindowDimensions();
+  const toggle = (id: string, pressY: number) => {
+    const opens = !expandedIds.includes(id);
+    setExpandedIds(opens ? [...expandedIds, id] : expandedIds.filter((entry) => entry !== id));
+    if (!opens || pressY <= windowHeight * LOW_ON_SCREEN) return;
+    const index = reviewRowIndex(rows, id);
+    timers.current.push(setTimeout(() => void listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0 }), OPENED_DELAY_MS));
+  };
 
   // Every photo of the homework — attached now and the checked batches — in one viewer.
   const openPhoto = (assignment: TeacherHomeworkAssignment, index: number) => {
     onOpenViewer();
     navigation.openFiles(
-      galleryPhotos(assignment.photoGallery).map((photo) => ({ id: photo.fileId, originalName: photo.originalName, mimeType: photoMimeType(photo.originalName) })),
+      viewerPhotos(galleryPhotos(assignment.photoGallery)),
       { initialIndex: index, title: homeworkAssignmentLabel(assignment, locale) },
     );
   };
@@ -216,12 +231,10 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   const openCheckPhoto = (check: TeacherHomeworkCheck, index: number) => {
     onOpenViewer();
     navigation.openFiles(
-      check.photos.map((photo) => ({ id: photo.fileId, originalName: photo.originalName, mimeType: photoMimeType(photo.originalName) })),
+      viewerPhotos(check.photos),
       { initialIndex: index, title: t.attemptPhotos },
     );
   };
-
-  const showLessonMode = assignments ? hasDiagnostics(assignments) : false;
 
   // The sheet keeps its homework while it slides away.
   const shownNumbers = useLatched(numbersFor);
@@ -240,17 +253,14 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
     </>
   );
 
-  // An icon button of the header: the site's long caption is its accessible name (§1a).
-  const lessonModeButton = showLessonMode ? (
-    <IconButton
-      icon={lessonMode ? 'eye' : 'eyeOff'}
-      variant="glass"
-      accessibilityLabel={lessonMode ? t.showDiagnostics : t.hideDiagnostics}
-      active={lessonMode}
-      onPress={() => setLessonMode((value) => !value)}
-      testID="review-lesson-mode"
-    />
-  ) : null;
+  // Always there on this segment — what a menu holds goes by the place, not by the moment (99 §6.1).
+  const lessonModeRow: CardMenuRow = {
+    label: lessonMode ? t.showDiagnostics : t.hideDiagnostics,
+    icon: lessonMode ? 'eye' : 'eyeOff',
+    disabledReason: assignments && hasDiagnostics(assignments) ? null : m.teacher.review.noDiagnostics,
+    onSelect: () => setLessonMode((value) => !value),
+    testID: 'review-lesson-mode',
+  };
 
   const besidePanel = tablet && rows.length > 0;
   const top = data ? (
@@ -282,9 +292,16 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
     <LoadingState variant="list" count={3} accessibilityLabel={m.common.a11y.loading} testID="review-loading" />
   );
 
+  const missingOf = (assignment: TeacherHomeworkAssignment) => missingNumbers(assignment, review.checked.get(assignment.id) ?? null);
+
   /** What every view of a homework's review needs besides the homework itself. */
   const reviewProps = (assignment: TeacherHomeworkAssignment) => ({
+    studentId,
     assignment,
+    doubts: review.doubts.get(assignment.id) ?? NO_DOUBTS,
+    touched: review.touchedIds.includes(assignment.id),
+    marked: review.markedHere,
+    missing: missingOf(assignment),
     lessonMode,
     now,
     savingIds: review.savingIds,
@@ -323,7 +340,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
           expanded={expandedIds.includes(assignment.id)}
           folded={row.folded}
           highlighted={flashId === assignment.id}
-          onToggle={() => toggle(assignment.id)}
+          onToggle={(pressY) => toggle(assignment.id, pressY)}
         />
       </View>
     );
@@ -340,7 +357,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
         renderItem={renderRow}
         // Everything a card shows besides its homework: expansion, lesson mode, the clock, the request states
         // and the number whose sheet is open.
-        extraData={[expandedIds, lessonMode, now, flashId, review.savingIds, review.numberErrors, review.wait.seconds, numbersFor, data?.aiEditAvailable]}
+        extraData={[expandedIds, lessonMode, now, flashId, review.savingIds, review.numberErrors, review.wait.seconds, numbersFor, data?.aiEditAvailable, review.doubts, review.touchedIds, review.markedHere, review.checked]}
         // Nothing to say — no header: an empty one would still add its padding above the first card.
         ListHeaderComponent={
           hasNotices || hasTop ? (
@@ -393,7 +410,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
                       </View>
                     );
                   }
-                  const summary = reviewSummary(row.assignment, now, locale, dict, m, zone);
+                  const summary = reviewSummary(row.assignment, now, locale, dict, m, zone, { doubts: review.doubts.get(row.assignment.id), marked: review.markedHere });
                   return (
                     <View key={row.key} onLayout={(event) => rowTops.current.set(row.assignment.id, event.nativeEvent.layout.y)}>
                       <ListRow
@@ -402,21 +419,22 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
                         // takes a third line rather than lose its last word.
                         titleLines={3}
                         // The countdown at its end is the attention fact: it wraps instead of being cut, and as a whole —
-                        // no lonely «дня» in the narrow list of an upright iPad. Under it the chip of the overview, as on a
-                        // phone: the red figure that stood here counted the red numbers too and did not say what it counts.
+                        // no lonely «дня» in the narrow list of an upright iPad. Under it the one thing the list is read for,
+                        // as on a phone, and the student's question.
                         subtitleNode={
                           <View style={styles.rowTexts}>
                             <Text variant="small" color={summary.attention ? 'redText' : 'textMuted'} numberOfLines={2}>
                               {keepTimes(unbrokenFacts(summary.caption))}
                             </Text>
-                            {summary.waiting ? <Chip tone="yellow" label={summary.waiting} testID={`review-waiting-${row.assignment.id}`} /> : null}
+                            <HomeworkAside aside={summary.aside} assignmentId={`row-${row.assignment.id}`} />
+                            <ReviewQuestionLink question={summary.question} />
                           </View>
                         }
                         meta={summary.done}
                         selected={row.assignment.id === selectedAssignment?.id}
                         {...panelRow(row.assignment.id === selectedAssignment?.id, true)}
                         onPress={() => setPickedId(row.assignment.id)}
-                        accessibilityLabel={[summary.title, summary.waiting, summary.caption, summary.done].filter(Boolean).join('. ')}
+                        accessibilityLabel={[summary.title, summary.aside?.text, summary.question?.text, summary.caption, summary.done].filter(Boolean).join('. ')}
                         testID={`review-assignment-toggle-${row.assignment.id}`}
                       />
                     </View>
@@ -437,7 +455,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   }
 
   return (
-    <CardScreen chrome={chrome} headerActions={lessonModeButton} panels={tablet}>
+    <CardScreen chrome={chrome} menuRow={lessonModeRow} panels={tablet}>
       {content}
 
       <CancelHomeworkDialog
@@ -454,6 +472,8 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
       <ReviewNumbersSheet
         visible={numbersFor !== null}
         assignment={numbersAssignment}
+        doubts={(numbersAssignment && review.doubts.get(numbersAssignment.id)) ?? NO_DOUBTS}
+        missing={numbersAssignment ? missingOf(numbersAssignment) : NO_NUMBERS}
         numberId={shownNumbers?.numberId ?? null}
         viaAll={shownNumbers?.viaAll ?? false}
         lessonMode={lessonMode}
@@ -474,7 +494,8 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
           if (numbersAssignment) review.setStatus(numbersAssignment, homeworkNumberId, status);
         }}
         onHistory={(homeworkNumberId) => {
-          queuedHistory.current = homeworkNumberId;
+          if (!numbersFor) return;
+          queuedHistory.current = { ...numbersFor, numberId: homeworkNumberId };
           setNumbersFor(null);
         }}
       />
@@ -482,10 +503,23 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
       <ProgressHistorySheet
         visible={historyFor !== null}
         studentId={studentId}
-        homeworkNumberId={historyFor ?? ''}
-        onClose={() => setHistoryFor(null)}
+        homeworkNumberId={historyFor?.numberId ?? ''}
+        currentAssignmentId={historyFor?.assignmentId}
+        onClose={() => {
+          backToNumber.current = historyFor;
+          setHistoryFor(null);
+        }}
+        onClosed={() => {
+          const number = backToNumber.current;
+          backToNumber.current = null;
+          // A link of the history has led to another screen: its page is not covered by a sheet of this one.
+          if (number && inFront.current) setNumbersFor(number);
+        }}
         // Already on this student's review: bring the homework into view instead of opening the card again.
-        onOpenHomework={focusAssignment}
+        onOpenHomework={(id) => {
+          backToNumber.current = null;
+          focusAssignment(id);
+        }}
       />
     </CardScreen>
   );

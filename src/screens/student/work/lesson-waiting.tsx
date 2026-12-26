@@ -2,7 +2,7 @@ import { View } from 'react-native';
 
 import type { GetLessonResponse, UpcomingLessonDto } from '@/api/types';
 import { useCountdown, useWaitText } from '@/components/retry-wait';
-import { keepNames, keepTimes, keepTogether, keepWhen } from '@/domain/keep-together';
+import { keepNames, keepTimes, keepTogether, keepWhen, nameLines } from '@/domain/keep-together';
 import { formatInZone } from '@/domain/dates';
 import { lessonOpensAt } from '@/domain/lesson-status';
 import { capitalized } from '@/domain/text';
@@ -17,6 +17,8 @@ import { secondsUntil } from './logic';
 import { leadersLabel, nextLessonLine } from './sync-model';
 
 /** The countdown appears in the last hour before the lesson starts. */
+/** What a phone's line of small text holds of the lesson's name. */
+const SMALL_LINE = 40;
 const COUNTDOWN_WINDOW_SECONDS = 60 * 60;
 
 export type LessonWaitingProps = {
@@ -106,7 +108,7 @@ export function LessonWaiting({ upcoming, pendingJoinRequest, serverOffsetMs }: 
             {keepWhen(line)}
           </Text>
           <Text variant="small" color="textMuted" numberOfLines={2} testID="lesson-upcoming-title">
-            {keepTimes(upcoming.nameNearTime)}
+            {nameLines(upcoming.nameNearTime, { fits: SMALL_LINE, lines: 2 })}
           </Text>
           {/* A line of its own: after a dot the leaders wrapped, and the dot hung at the end of the line above. */}
           {leadersHeld ? (

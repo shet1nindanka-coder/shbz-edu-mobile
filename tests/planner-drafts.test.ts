@@ -12,9 +12,11 @@ import {
   countIssuable,
   countIssued,
   deadlineReady,
+  draftAddTopic,
   draftCreatedAt,
   draftDeadlineCaption,
   draftFormReady,
+  draftFormStart,
   draftPickerTopics,
   draftRoom,
   draftRowMark,
@@ -27,8 +29,12 @@ import {
   issueOutcomeOf,
   issueStampSignature,
   issuedPortion,
+  markDraftIssued,
   markDraftParticipantPending,
+  markDraftUnissued,
+  otherDraftsOf,
   replaceDraftItems,
+  sameDraftSeed,
   setNumberIds,
   shownDraftItem,
   shownPlanError,
@@ -236,6 +242,71 @@ test("formPickerTopics: a counted number is locked with its reason; several stud
   assert.ok(several[0]?.numbers.every((entry) => entry.status === undefined && !entry.blockedReason && entry.lessonMark === null && entry.inHomeworkUntil === null));
 });
 
+const formOf = (members: { id: string; name: string }[], topics: ComposeBoardTopic[]) => ({ members: members.map((member) => ({ ...member, login: null })), topics });
+const composeTopic = (id: string, title: string, numbers: [string, "GREEN" | "YELLOW" | "RED" | null][]): ComposeBoardTopic => ({
+  id,
+  title,
+  totalNumbers: numbers.length,
+  conditionsLoaded: false,
+  numbers: numbers.map(([number, status]) => ({ id: `num_${number}`, number, status, lessonMark: null, inHomeworkUntil: null, conditionLatex: null })),
+});
+const POLINA = { id: "usr_polina", name: "Полина" };
+const LOGS = composeTopic("top_log", "Логарифмические уравнения", [["203", "GREEN"], ["204", null], ["205", "RED"], ["206", "YELLOW"]]);
+
+test("draftFormStart: the fields of a form handed over by another screen; nothing handed over — the form's own defaults", () => {
+  const now = new Date(NOW);
+  const empty = { deadlineAt: "", dailyMinutes: 60, teacherNote: "", numberIds: [], mode: null };
+  const form = formOf([POLINA], [LOGS]);
+  assert.deepEqual(draftFormStart(null, form, now, MSK), empty);
+  // The same wish for somebody else: the student is not named, any will do; the deadline is shown on the device's clock.
+  assert.deepEqual(draftFormStart({ deadlineAt: "2026-11-20T17:00:00.000Z", note: "логарифмы, 4 задачи", minutes: 45 }, form, now, MSK), {
+    ...empty,
+    deadlineAt: "2026-11-20T20:00",
+    dailyMinutes: 45,
+    teacherNote: "логарифмы, 4 задачи",
+  });
+  // A deadline that has passed is not offered.
+  assert.equal(draftFormStart({ deadlineAt: iso(-1000), note: "логарифмы" }, form, now, MSK).deadlineAt, "");
+  // About another student, or about one while the form is for a class: not taken.
+  assert.deepEqual(draftFormStart({ studentId: "usr_ilya", note: "логарифмы" }, form, now, MSK), empty);
+  assert.deepEqual(draftFormStart({ studentId: "usr_polina", note: "логарифмы" }, formOf([POLINA, { id: "usr_ilya", name: "Илья" }], [LOGS]), now, MSK), empty);
+  assert.equal(draftFormStart({ studentId: "usr_polina", note: "логарифмы" }, form, now, MSK).teacherNote, "логарифмы");
+});
+
+test("draftFormStart: numbers open the form on «Выбрать вручную»; the ones this student has counted, or gone ones, are left out", () => {
+  const form = formOf([POLINA], [LOGS]);
+  const start = draftFormStart({ numberIds: ["num_203", "num_205", "num_206", "num_204", "num_gone"] }, form, new Date(NOW), MSK);
+  assert.deepEqual([start.mode, start.numberIds], ["manual", ["num_205", "num_204"]]);
+  // Nothing of them is left: an empty grid would be a riddle, the form opens as usual.
+  assert.equal(draftFormStart({ numberIds: ["num_203"] }, form, new Date(NOW), MSK).mode, null);
+});
+
+test("sameDraftSeed: the wish and the minutes with the deadline; of a set nobody asked for in words — its numbers", () => {
+  const plan = { deadlineAt: iso(5 * DAY) };
+  assert.deepEqual(sameDraftSeed(plan, [item("204")], { note: "логарифмы, 4 задачи", minutes: 45 }), { deadlineAt: plan.deadlineAt, note: "логарифмы, 4 задачи", minutes: 45 });
+  assert.deepEqual(sameDraftSeed(plan, [item("204")], { note: "", minutes: 45 }), { deadlineAt: plan.deadlineAt, numberIds: ["num_204"] });
+  assert.deepEqual(sameDraftSeed({ deadlineAt: null }, [item("204")], null), { numberIds: ["num_204"] });
+  assert.deepEqual(sameDraftSeed({ deadlineAt: null }, [], null), {});
+});
+
+test("draftAddTopic: the topic of the set; of an empty one — the topic it was asked for", () => {
+  const bank = [
+    { topicId: "top_linear", topicTitle: "Линейные уравнения", numbers: [{ id: "num_112", number: "112" }] },
+    { topicId: "top_log", topicTitle: "Логарифмические уравнения", numbers: [{ id: "num_204", number: "204" }] },
+  ];
+  assert.equal(draftAddTopic(bank, [item("204")], "линейные уравнения"), "top_log");
+  assert.equal(draftAddTopic(bank, [], "Логарифмы, 4 задачи, от простых к сложным"), "top_log");
+  assert.equal(draftAddTopic(bank, [], "что-нибудь попроще"), null);
+  assert.equal(draftAddTopic(bank, [], ""), null);
+});
+
+test("otherDraftsOf: up to two other drafts that hold numbers", () => {
+  const draft = (id: string, numbersCount: number) => ({ id, title: id, deadlineAt: null, numbersCount, selecting: false });
+  const drafts = [draft("hp_this", 3), draft("hp_empty", 0), draft("hp_a", 4), draft("hp_b", 1), draft("hp_c", 2)];
+  assert.deepEqual(otherDraftsOf(drafts, "hp_this").map((entry) => entry.id), ["hp_a", "hp_b"]);
+  assert.deepEqual(otherDraftsOf([draft("hp_this", 3)], "hp_this"), []);
+});
+
 test("draftPickerTopics: the draft's topics first, without the numbers of the set; an empty topic is dropped", () => {
   const bank = [
     { topicId: "a", topicTitle: "A", numbers: [{ id: "a1", number: "1" }, { id: "a2", number: "2" }] },
@@ -309,6 +380,31 @@ test("replaceDraftItems / markDraftParticipantPending: only the named participan
   // The set stays until the new plan arrives.
   assert.deepEqual(pending.participants[0]?.items, [item("120")]);
   assert.equal(pending.participants[1], board.participants[1]);
+});
+
+test("markDraftIssued / markDraftUnissued: the stamps of an issue and of its undo, on the board before it is read again", () => {
+  const board = boardOf([participant("a", { items: [item("1")] }), participant("b", { items: [item("2")] }), participant("c", { issuedAssignmentId: "hw_old", issuedAt: iso(-DAY) })]);
+  const issued = markDraftIssued(board, [{ participantId: "a", studentId: "usr_a", name: "a", assignmentId: "hw_a" }], iso(0));
+  assert.deepEqual(issued.participants.map((entry) => [entry.issuedAssignmentId, entry.issuedAt]), [["hw_a", iso(0)], [null, null], ["hw_old", iso(-DAY)]]);
+  // Of a partial issue only the ones who got it are frozen; the rest can still be issued.
+  assert.equal(issued.participants[1], board.participants[1]);
+  assert.equal(countIssued(issued.participants), 2);
+  assert.equal(countIssuable(issued.participants), 1);
+  assert.equal(stillIssued(["hw_a"], issued.participants), true);
+
+  const undone = markDraftUnissued(issued, ["hw_a"]);
+  assert.deepEqual(undone.participants.map((entry) => entry.issuedAssignmentId), [null, null, "hw_old"]);
+  assert.equal(undone.participants[0]?.issuedAt, null);
+  assert.equal(countIssuable(undone.participants), 2);
+});
+
+test("markDraftUnissued: the numbers of the cancelled homework are not «уже в ДЗ» till its deadline any more", () => {
+  const until = iso(4 * DAY);
+  const issued = { ...boardOf([participant("a", { items: [item("1"), item("2")], issuedAssignmentId: "hw_a", issuedAt: iso(0), inHomeworkUntil: {} })]), deadlineAt: until };
+  const [first, second] = issued.participants[0]!.items.map((entry) => entry.homeworkNumberId);
+  issued.participants[0]!.inHomeworkUntil = { [first!]: until, [second!]: iso(DAY), other: until };
+  // The second one is in another homework as well, and a number that is not of this set is none of its business.
+  assert.deepEqual(markDraftUnissued(issued, ["hw_a"]).participants[0]!.inHomeworkUntil, { [second!]: iso(DAY), other: until });
 });
 
 test("draftCreatedAt: the earliest participant, or the server clock for an empty draft", () => {

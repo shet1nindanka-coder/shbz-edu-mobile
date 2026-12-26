@@ -5,7 +5,7 @@ import { RefreshControl, View } from 'react-native';
 
 import { errorText, hasErrorCode, qk, useApi } from '@/api';
 import type { IssueHomeworkRequest } from '@/api/types';
-import { useDateTimeLabels } from '@/components/date-time';
+import { useDateTimeLabels, useDeadlineSuggestion } from '@/components/date-time';
 import { DisclosureRow } from '@/components/disclosure-row';
 import { TopicConditionsNotice } from '@/components/lesson-number-picker';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
@@ -13,9 +13,11 @@ import { NumberSelectCard } from '@/components/number-select-card';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { shortDay } from '@/domain/dates';
 import { keepDashes, keepWhen } from '@/domain/keep-together';
-import { zonedDayKey } from '@/domain/time-zone';
+import { parseLocalDateTimeInput, zonedDayKey, zonedDayNumber } from '@/domain/time-zone';
 import { format, plural, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused } from '@/navigation';
+import { useNowTick } from '@/services/clock';
+import { handDraftSeed, rememberDeadline } from '@/services/homework-memory';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import {
@@ -32,7 +34,7 @@ import {
   TextField,
 } from '@/ui';
 
-import { keepTail } from '../facts-line';
+import { joinFacts, keepTail } from '../facts-line';
 import {
   ASSIGN_TITLE_MAX,
   assignRows,
@@ -40,9 +42,11 @@ import {
   canAssign,
   issuedDeadline,
   liveSelection,
+  openingTopicId,
   pickTopic,
   selectedByTopic,
   toggleSelection,
+  unmarkedLessonNumbers,
   withConditions,
   type AssignNumber,
 } from './assign-logic';
@@ -70,6 +74,10 @@ const NO_NUMBERS: readonly AssignNumber[] = [];
  * reason of a refusal. The drafts prepared for the student and not issued stand on top (98 R19), several of them folded. A
  * number that already counts as done (solved, or with mistakes) cannot be chosen — a homework with it would be born half
  * done, and the server refuses it (98 O4): such numbers are folded after the others, their cards say why.
+ *
+ * The page opens on the topic the student works on (`openingTopicId`). The button at the bottom always names the next step: with
+ * numbers and no deadline it is «Поставить срок» and opens the date sheet, whose first line is the deadline of the last homework
+ * given; what is set here goes with «Подобрать ИИ» into «Новое ДЗ».
  */
 export function AssignTab({ studentId, chrome }: AssignTabProps) {
   const styles = useStyles();
@@ -89,11 +97,24 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   useStudentGone(studentId, board.error);
   const boardFailure = loadFailureOf(board);
   const drafts = useStudentDrafts(studentId);
-  useRefetchOnFocus([board]);
+  // What the student works on («Сводка» has read it already) and which numbers his lessons still hold.
+  const overview = useQuery({
+    queryKey: qk('teacherStudents', 'getStudentOverview', studentId),
+    queryFn: () => api.teacherStudents.getStudentOverview(studentId),
+  });
+  const lessons = useQuery({
+    queryKey: qk('teacherStudents', 'listStudentLessons', studentId),
+    queryFn: () => api.teacherStudents.listStudentLessons(studentId),
+  });
+  useRefetchOnFocus([board, lessons]);
+  const now = useNowTick(60_000);
+  const onLessons = unmarkedLessonNumbers(lessons.data?.lessons ?? [], now);
+  const suggestion = useDeadlineSuggestion();
 
   const [topicId, setTopicId] = useState<string | null>(null);
   const [selected, setSelected] = useState<readonly string[]>([]);
   const [deadline, setDeadline] = useState('');
+  const [deadlineOpen, setDeadlineOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [titleOpen, setTitleOpen] = useState(false);
   const [notice, setNotice] = useState<BarNotice | null>(null);
@@ -109,15 +130,17 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   const wait = useRetryWait();
 
   // The drafts stand over the numbers: the page waits for their first answer, or it would jump down under the finger.
-  const data = drafts.data === undefined && loadFailureOf(drafts) === null ? undefined : board.data;
+  // It waits for the overview too: the topic must not change once it is shown. Not read — the first topic, as on the site.
+  const settled = (drafts.data !== undefined || loadFailureOf(drafts) !== null) && (topicId !== null || overview.data !== undefined || loadFailureOf(overview) !== null);
+  const data = settled ? board.data : undefined;
   const enabled = data?.deadlinesEnabled ?? false;
   const topics = data?.topics;
-  // The first topic is pinned as soon as the board arrives (the site's `useState(topics[0]?.id)`): a refetch
+  // The opening topic is pinned as soon as the board arrives (the site's `useState(topics[0]?.id)`): a refetch
   // that reorders the topics (the developer moved one, pull-to-refresh) must not switch the topic under the
   // teacher and drop the numbers they picked. `pickTopic` falls back to the first one only when the pinned
   // topic has left the list — and that fallback is pinned in its turn, so a later reordering refetch does not
   // switch the topic again (#413).
-  const shownTopic = topics ? pickTopic(topics, topicId) : null;
+  const shownTopic = topics ? pickTopic(topics, topicId ?? openingTopicId(topics, overview.data?.overview.current ?? null)) : null;
   if (shownTopic && shownTopic.id !== topicId) setTopicId(shownTopic.id);
   const topic = enabled ? shownTopic : null;
 
@@ -141,6 +164,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
     mutationFn: (request: IssueHomeworkRequest) => api.teacherStudents.issueHomework(request),
     onMutate: () => setNotice(null),
     onSuccess: (result, request) => {
+      rememberDeadline(request.deadlineAt);
       setSelected([]);
       setDeadline('');
       setTitle('');
@@ -171,6 +195,11 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
       return;
     }
     issue.mutate(request);
+  };
+
+  const pickWithAi = () => {
+    if (topic) handDraftSeed({ studentId, note: topic.title, deadlineAt: parseLocalDateTimeInput(deadline, zone)?.toISOString() });
+    navigation.open({ screen: 'planner.draftNew', studentId });
   };
 
   const changeTopic = (next: string) => {
@@ -216,7 +245,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
             testID="assign-topic"
           />
           <View style={styles.links}>
-            <TextButton label={t.pickWithAi} onPress={() => navigation.open({ screen: 'planner.draftNew', studentId })} testID="assign-pick-ai" />
+            <TextButton label={t.pickWithAi} onPress={pickWithAi} testID="assign-pick-ai" />
             {/* Always there: appearing with the first number it moved the grid under the finger (95 §2.8 item 4). */}
             <TextButton
               label={t.clearSelection}
@@ -249,6 +278,22 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
     <LoadingState variant="cards" count={4} cardHeight={120} accessibilityLabel={m.common.a11y.loading} testID="assign-loading" />
   );
 
+  /** Why this number may not be a new one for the student: his lesson holds it, a homework does. */
+  const footnoteOf = (item: AssignNumber): string | null => {
+    const startsAt = onLessons.get(item.id);
+    const days = dict.planner.common.days;
+    const daysAgo = startsAt === undefined ? 0 : zonedDayNumber(now, zone) - zonedDayNumber(startsAt, zone);
+    const day = startsAt === undefined ? null : daysAgo <= 0 ? days.today : daysAgo === 1 ? days.yesterday : shortDay(startsAt, locale, zone, now);
+    const facts = [
+      day === null ? null : format(m.teacher.assign.onLesson, { when: day }),
+      // «Уже в ДЗ до 9 дек.» (`inHomeworkUntil`, 94 R13; day numeric + month short, device zone; 93 §2.9.1).
+      item.inHomeworkUntil === null ? null : format(t.alreadyAssigned, { date: shortDay(item.inHomeworkUntil, locale, zone) }),
+    ].filter((fact) => fact !== null);
+    return facts.length > 0 ? joinFacts(facts) : null;
+  };
+
+  // The step that is left: numbers without a deadline ask for it, a grey «Выдать» did not say what was missing.
+  const asksDeadline = picked.length > 0 && !canAssign(picked.length, deadline);
   const typedTitle = title.trim();
   // «Выдать · 3»: the count of selected numbers lives in the button it unlocks.
   const submitLabel =
@@ -291,6 +336,9 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
             placeholder={t.deadlinePlaceholder}
             labels={dateTimeLabels}
             locale={locale}
+            suggestion={suggestion}
+            open={deadlineOpen}
+            onOpenChange={setDeadlineOpen}
             disabled={issue.isPending}
             testID="assign-deadline"
             style={styles.grow}
@@ -306,17 +354,18 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
           />
         </View>
         <Button
-          label={issue.isPending ? t.assigning : submitLabel}
+          label={issue.isPending ? t.assigning : asksDeadline ? m.common.deadline.set : submitLabel}
+          leftIcon={asksDeadline && !issue.isPending ? 'calendar' : undefined}
           // With a count the name starts with the visible words (voice control, WCAG 2.5.3): «Выдать · 3.
           // Выбрано: 3»; without one it is the site's «Выдать ДЗ».
           accessibilityLabel={
-            issue.isPending ? t.assigning : `${picked.length > 0 ? submitLabel : t.assign}. ${format(t.selected, { n: picked.length })}`
+            issue.isPending ? t.assigning : `${asksDeadline ? m.common.deadline.set : picked.length > 0 ? submitLabel : t.assign}. ${format(t.selected, { n: picked.length })}`
           }
           // In the tablet's one row the button is as high as the field next to it.
           size={theme.tablet ? 'md' : 'lg'}
           loading={issue.isPending}
-          disabled={!canAssign(picked.length, deadline) || wait.waiting}
-          onPress={submit}
+          disabled={picked.length === 0 || wait.waiting}
+          onPress={asksDeadline ? () => setDeadlineOpen(true) : submit}
           testID="assign-submit"
           style={theme.tablet ? styles.submitWide : null}
         />
@@ -341,7 +390,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
           if (row.kind === 'allCounted') {
             return (
               <Text variant="small" color="textMuted" style={styles.item} testID="assign-all-counted">
-                {m.teacher.assign.allCounted}
+                {m.common.numbers.allCounted}
               </Text>
             );
           }
@@ -349,7 +398,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
             return (
               <View style={styles.toggle}>
                 <DisclosureRow
-                  label={format(m.teacher.assign.counted, { n: row.count })}
+                  label={format(m.common.numbers.counted, { n: row.count })}
                   expanded={row.open}
                   onToggle={() => setCountedOpen(!row.open)}
                   testID="assign-counted-toggle"
@@ -367,15 +416,8 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
                 // Read apart from the numbers (04 S5): on its way — a place held for it, not «no statement».
                 conditionLatex={needsConditions && conditions.isPending ? undefined : item.conditionLatex}
                 conditionUnread={needsConditions && conditions.isError}
-                // Why it cannot be chosen; else that it already sits in an active homework (`inHomeworkUntil`, 94 R13):
-                // «Уже в ДЗ до 9 дек.» (day numeric + month short, device zone; 93 §2.9.1).
-                footnote={
-                  counted
-                    ? keepTail(keepDashes(dict.planner.homeworkPlans.board.solvedBlocked), 2)
-                    : item.inHomeworkUntil !== null
-                      ? format(t.alreadyAssigned, { date: shortDay(item.inHomeworkUntil, locale, zone) })
-                      : null
-                }
+                // Why it cannot be chosen; else where it is already (`footnoteOf`).
+                footnote={counted ? keepTail(keepDashes(dict.planner.homeworkPlans.board.solvedBlocked), 2) : footnoteOf(item)}
                 disabled={counted || issue.isPending}
                 onToggle={() => toggle(item.id)}
                 testID={`assign-number-${item.number}`}
@@ -383,7 +425,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
             </View>
           );
         }}
-        extraData={[picked, issue.isPending, columns, locale, zone, needsConditions, conditions.isPending, conditions.isError]}
+        extraData={[picked, issue.isPending, columns, locale, zone, needsConditions, conditions.isPending, conditions.isError, lessons.data, now]}
         ListHeaderComponent={header}
         ListEmptyComponent={body}
         contentContainerStyle={styles.listContent}

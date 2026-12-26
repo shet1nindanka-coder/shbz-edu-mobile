@@ -43,7 +43,7 @@ const SCREEN = {
 } as const;
 
 /**
- * The least window of a tablet with room for the name beside the four full tabs, the «⋯», the eye of the review and the
+ * The least window of a tablet with room for the name beside the four full tabs, the «⋯» and the
  * three round buttons. An iPad held upright has less: its tabs stand in a row under the name.
  */
 const TABS_BESIDE_NAME_MIN_WINDOW = 1000;
@@ -117,7 +117,8 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
     if (!action) return;
     // The banner of the previous action would read as the result of this one.
     setNotice(null);
-    if (action.kind === 'report') report.start(action.period);
+    if (action.kind === 'segment') action.run();
+    else if (action.kind === 'report') report.start(action.period);
     else if (action.kind === 'deleteStudent') {
       // The question counts what will go: the facts of now, not of the moment the card was opened.
       void card.refetch();
@@ -131,14 +132,28 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   const hasBanners = notice !== null || report.ready !== null || Boolean(report.error) || report.waitSeconds > 0 || refreshFailure !== null;
 
   const chrome: CardChrome = {
-    header: (actions) => (
+    header: (menuRow) => (
       <DetailAppBar
         title={student.name}
         backTitle={backTitle}
         right={
           <>
-            {actions}
             <MoreButton variant="glass" name={student.name} onPress={() => setOverlay('menu')} testID="student-card-menu" />
+            {/* A window of its own, declared here for the row of the segment in front. */}
+            <StudentMenuSheet
+              visible={overlay === 'menu'}
+              student={student}
+              reportsBlocked={report.blocked}
+              reportsWaitSeconds={report.waitSeconds}
+              canDelete={isDeveloper}
+              segmentRow={menuRow}
+              onClose={() => setOverlay(null)}
+              onSelect={(action) => {
+                queued.current = action;
+                setOverlay(null);
+              }}
+              onClosed={runQueued}
+            />
           </>
         }
         aside={
@@ -224,20 +239,6 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
       ) : (
         <LessonsTab studentId={studentId} studentName={student.name} chrome={chrome} visit={visit.n} onOpenViewer={visit.openingViewer} />
       )}
-
-      <StudentMenuSheet
-        visible={overlay === 'menu'}
-        student={student}
-        reportsBlocked={report.blocked}
-        reportsWaitSeconds={report.waitSeconds}
-        canDelete={isDeveloper}
-        onClose={() => setOverlay(null)}
-        onSelect={(action) => {
-          queued.current = action;
-          setOverlay(null);
-        }}
-        onClosed={runQueued}
-      />
 
       {/* S8: generation takes seconds — a blocking indicator; the report opens when the sheet is gone.
           Leaving the card (a deep link pushes a screen over it) does not end the build: BottomSheet hides its

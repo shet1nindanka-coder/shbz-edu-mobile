@@ -1,9 +1,7 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
-import { isApiError, isRateLimited, qk } from '@/api';
-import type { StudentNumberDetailResponse } from '@/api/types';
+import { isApiError, isRateLimited } from '@/api';
 import { advanceWaitClock, startWaitClock, waitClockSeconds, type WaitClock } from '@/components/retry-wait';
 import {
   STUDENT_NOTE_WRITE,
@@ -115,7 +113,6 @@ function clockUntil(retryAt: number | null | undefined, nowMs: number): WaitCloc
  * background stays in the queue with its refusal, which this editor shows like the refusal of its own save.
  */
 export function useNoteEditor(homeworkNumberId: string, serverNote: string, fallbackError: string): NoteEditor {
-  const queryClient = useQueryClient();
   const online = useIsOnline();
   const entry = usePendingStudentNote(homeworkNumberId);
   const entrySending = usePendingWriteSending(STUDENT_NOTE_WRITE, homeworkNumberId);
@@ -187,22 +184,6 @@ export function useNoteEditor(homeworkNumberId: string, serverNote: string, fall
     if (loopRef.current.mounted) setSavedFlash(true);
   }, []);
 
-  // The cached detail of this problem gets the saved note at once: a save that ends after the screen has
-  // gone (the flush on leaving) would otherwise leave the pre-save note in the cache, and the next visit
-  // would start from it. The entries stay marked stale, so the next mount still asks the server.
-  const rememberSavedNote = useCallback(
-    (note: string) => {
-      const queryKey = qk('studentStudy', 'getNumberDetail');
-      queryClient.setQueriesData<StudentNumberDetailResponse>({ queryKey }, (cached) =>
-        cached && cached.number.id === homeworkNumberId && cached.number.note !== note
-          ? { ...cached, number: { ...cached.number, note } }
-          : cached,
-      );
-      void queryClient.invalidateQueries({ queryKey, refetchType: 'none' });
-    },
-    [queryClient, homeworkNumberId],
-  );
-
   /** The text waiting in the queue now (not refused), read outside render: the other editor may have changed it. */
   const waitingNow = useCallback((): string | null => {
     const current = getPendingStudentNote(homeworkNumberId);
@@ -253,7 +234,6 @@ export function useNoteEditor(homeworkNumberId: string, serverNote: string, fall
 
       if (outcome.status === 'sent') {
         loop.saved = outcome.result.note;
-        rememberSavedNote(outcome.result.note);
         if (loop.mounted && !outcome.result.notesEnabled) setDisabledByServer(true);
         if (!superseded && !isNoteDirty(loop.draft, outcome.result.note)) showSaved();
       } else if (outcome.status === 'rejected' && !superseded) {
@@ -267,7 +247,7 @@ export function useNoteEditor(homeworkNumberId: string, serverNote: string, fall
       }
       // `queued`: the entry holds the draft; its status comes from the entry.
     },
-    [homeworkNumberId, fallbackError, showSaved, rememberSavedNote, waitingNow, readBlock, startBlock],
+    [homeworkNumberId, fallbackError, showSaved, waitingNow, readBlock, startBlock],
   );
 
   // The server's note changed under the editor (rules in `adoptServerNote`). A draft still waiting in the

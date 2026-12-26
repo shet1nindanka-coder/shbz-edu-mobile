@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  centredOffset,
   commonPrefixLength,
   countByStatus,
   groupByStatus,
@@ -15,17 +16,18 @@ import {
   pickFocusNumberId,
   shortNumber,
   stripNumbers,
+  tilePrefixLength,
   type FocusNumber,
 } from "@/domain/number-focus";
 
 const n = (number: string, status: FocusNumber["status"]): FocusNumber => ({ id: `id-${number}`, number, status });
 
-const numbers: FocusNumber[] = [n("051001", "GREEN"), n("051002", null), n("051003", "YELLOW"), n("051004", "RED"), n("051005", null), n("051017", "RED")];
+const numbers: FocusNumber[] = [n("051001", "GREEN"), n("051002", null), n("051003", "YELLOW"), n("051004", "RED"), n("051005", null), n("051017", "RED"), n("051018", "GREEN"), n("051019", "GREEN")];
 
 describe("number focus", () => {
   it("counts the numbers by status", () => {
     const counts = countByStatus(numbers);
-    assert.deepEqual(counts, { green: 1, yellow: 1, red: 2, none: 2 });
+    assert.deepEqual(counts, { green: 3, yellow: 1, red: 2, none: 2 });
     assert.equal(leftCount(counts), 4);
   });
 
@@ -37,8 +39,21 @@ describe("number focus", () => {
   });
 
   it("shows every number in the strip when nothing is left", () => {
-    const closed = [n("051001", "GREEN"), n("051002", "YELLOW")];
+    const closed = numbers.map((entry) => ({ ...entry, status: "GREEN" as const }));
     assert.deepEqual(stripNumbers(closed), closed);
+  });
+
+  // Софья, 26.12.2026: a homework of two numbers showed one of them, and the next day the other one alone.
+  it("a homework of up to six numbers is one row of all of them, in its own order, whatever happens to the marks", () => {
+    const small = numbers.slice(0, 6);
+    const ids = small.map((entry) => entry.id);
+    assert.deepEqual(stripNumbers(small), small);
+    const solved = small.map((entry) => (entry.number === "051004" ? { ...entry, status: "GREEN" as const } : entry));
+    assert.deepEqual(keepStrip(ids, solved, "id-051004"), solved);
+    // Opened from the bell, or after another homework stood in the same place.
+    assert.deepEqual(keepStrip([], small, "id-051017", ["id-051001"]), small);
+    assert.deepEqual(keepStrip(["id-051017"], small, "id-051017"), small);
+    assert.equal(stripNumbers(numbers.slice(0, 7)).length, 4);
   });
 
   it("keeps the numbers of an open page in their places, with their new colour", () => {
@@ -63,8 +78,10 @@ describe("number focus", () => {
     const reopened = numbers.map((entry) => (entry.number === "051003" ? { ...entry, status: "RED" as const } : entry));
     assert.deepEqual(keepStrip(ids, reopened, null).map((entry) => entry.id), [...ids, "id-051003"]);
     // A number taken out of the homework goes; another homework in the same place starts its own row.
-    assert.deepEqual(keepStrip(ids, numbers.slice(0, 4), null).map((entry) => entry.id), ["id-051004", "id-051002"]);
-    assert.deepEqual(keepStrip(ids, [n("7", "RED"), n("8", "GREEN")], null).map((entry) => entry.number), ["7"]);
+    const without = numbers.filter((entry) => entry.number !== "051017");
+    assert.deepEqual(keepStrip(ids, without, null).map((entry) => entry.id), ["id-051004", "id-051002", "id-051005"]);
+    const other = Array.from({ length: 8 }, (_, index) => n(String(index), index === 7 ? "RED" : "GREEN"));
+    assert.deepEqual(keepStrip(ids, other, null).map((entry) => entry.number), ["7"]);
   });
 
   // Кирилл, 26.12.2026: he came from the bell, the page said «Верно: 204», and 204 was not on it.
@@ -90,7 +107,7 @@ describe("number focus", () => {
         ["RED", ["051004", "051017"]],
         ["none", ["051002", "051005"]],
         ["YELLOW", ["051003"]],
-        ["GREEN", ["051001"]],
+        ["GREEN", ["051001", "051018", "051019"]],
       ],
     );
     assert.deepEqual(groupByStatus([n("1", "GREEN")]).map((group) => group.status), ["GREEN"]);
@@ -106,5 +123,22 @@ describe("number focus", () => {
     assert.equal(commonPrefixLength([n("118", null), n("120", null)]), 0);
     assert.equal(commonPrefixLength([n("051004", null)]), 0);
     assert.equal(commonPrefixLength([n("051004", null), n("0510100", null)]), 0);
+  });
+
+  // «204» in place of 010204 is another number of the bank, and «Изменить с ИИ» would take that one.
+  it("writes up to twelve numbers whole", () => {
+    const set = (count: number) => Array.from({ length: count }, (_, index) => n(String(10201 + index).padStart(6, "0"), null));
+    assert.equal(tilePrefixLength(set(2)), 0);
+    assert.equal(tilePrefixLength(set(12)), 0);
+    assert.equal(tilePrefixLength(set(13)), 3);
+    assert.equal(tilePrefixLength([...set(13), n("118", null)]), 0);
+  });
+
+  it("puts the selected tile in the middle of the row, and leaves the ends of the row at the edges", () => {
+    assert.equal(centredOffset({ x: 300, width: 80 }, 360, 900), 160);
+    assert.equal(centredOffset({ x: 16, width: 80 }, 360, 900), 0);
+    assert.equal(centredOffset({ x: 800, width: 80 }, 360, 900), 540);
+    // Everything fits: nothing to scroll.
+    assert.equal(centredOffset({ x: 200, width: 80 }, 360, 300), 0);
   });
 });

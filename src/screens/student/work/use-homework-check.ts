@@ -2,13 +2,13 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { errorText, hasErrorCode, qk, useApi } from '@/api';
-import type { GetHomeworkResponse, StudentCheckDto } from '@/api/types';
+import type { GetHomeworkResponse, GetHomeworksResponse, StudentCheckDto } from '@/api/types';
 import { useRetryWait, type RetryWait } from '@/components/retry-wait';
 import { useI18n } from '@/i18n';
 import { mergeQueryData, refreshQueries } from '@/services/query';
 import { useEventAnnouncement } from '@/ui';
 
-import { applyLatestCheck, applyStartedCheck, isCheckRunning } from './logic';
+import { applyCheckToList, applyLatestCheck, applyStartedCheck, isCheckRunning } from './logic';
 import { mergeLocalWrite } from './merge-local-write';
 import { usePoller } from './use-poller';
 
@@ -38,13 +38,15 @@ export function useHomeworkCheck(options: {
   check: StudentCheckDto | null;
   /** The detail has been read: until then `check` null means "not known yet", not "never checked". */
   loaded: boolean;
+  /** The check is done and the marks it has set are still being read (`isSettling`): its end is told with them. */
+  settling: boolean;
   /** The screen is focused and the app is in the foreground. */
   live: boolean;
-  /** What a finished check has come to, in the words the page shows (`checkSummary`, the text of the failure). */
-  outcomeOf: (check: StudentCheckDto) => string;
+  /** What a finished check has come to, in the words the page shows (`checkSummary`, the text of the failure); null — nothing. */
+  outcomeOf: (check: StudentCheckDto) => string | null;
   onGone: () => void;
 }): HomeworkCheckState {
-  const { assignmentId, check, loaded, live, outcomeOf, onGone } = options;
+  const { assignmentId, check, loaded, settling, live, outcomeOf, onGone } = options;
   const api = useApi();
   const queryClient = useQueryClient();
   const { dict, m } = useI18n();
@@ -96,7 +98,10 @@ export function useHomeworkCheck(options: {
       mergeLocalWrite<GetHomeworkResponse>(queryClient, qk('studentWork', 'getHomework', assignmentId), (detail) =>
         applyStartedCheck(detail, result.check),
       );
-      void queryClient.invalidateQueries({ queryKey: qk('studentWork', 'listHomeworks') });
+      // The row in the list beside it on a tablet said «фото не отправлено» until the list had been read again.
+      const listKey = qk('studentWork', 'listHomeworks');
+      mergeQueryData<GetHomeworksResponse>(queryClient, listKey, (list) => applyCheckToList(list, assignmentId, result.check.status));
+      void queryClient.invalidateQueries({ queryKey: listKey });
     },
     onError: (failure) => {
       if (hasErrorCode(failure, 'homeworkNotFound')) return onGone();
@@ -118,7 +123,7 @@ export function useHomeworkCheck(options: {
   const announce = useEventAnnouncement(live);
   const announced = useRef<string | null>(null);
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || settling) return;
     if (!check) {
       // The screen opened with no check at all: the first check the student starts is a change and is
       // announced. Not reset when a check later vanishes from the cache, so its return is not "new".
@@ -131,8 +136,11 @@ export function useHomeworkCheck(options: {
     // Nothing is announced for the state the screen opened with.
     if (previous === null || previous === signature) return;
     if (running) announce(`${m.studentWork.check.sent}. ${m.studentWork.check.leave}`);
-    else if (!isCheckRunning(check.status)) announce(outcomeOf(check));
-  }, [announce, check, loaded, m, outcomeOf, running]);
+    else if (!isCheckRunning(check.status)) {
+      const outcome = outcomeOf(check);
+      if (outcome) announce(outcome);
+    }
+  }, [announce, check, loaded, m, outcomeOf, running, settling]);
 
   const { mutate } = start;
   return {

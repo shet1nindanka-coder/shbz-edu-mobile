@@ -22,11 +22,18 @@ export type ProgressHistorySheetProps = {
   onClose: () => void;
   /** The lesson whose board the sheet was opened from: a reference to it is not offered as a link. */
   currentLessonId?: string;
+  /** The homework the sheet was opened from: a reference to it is not a link either — the teacher is in it. */
+  currentAssignmentId?: string;
   /**
    * The sheet is open on this student's homework review: an "open homework" reference calls this (the
    * screen scrolls to that homework) instead of opening the student card a second time.
    */
   onOpenHomework?: (assignmentId: string) => void;
+  /**
+   * The sheet has left the screen (`BottomSheet`): the place to bring the number's own sheet back. Also after a reference was
+   * followed — then the owner decides by himself.
+   */
+  onClosed?: () => void;
   testID?: string;
 };
 
@@ -35,7 +42,7 @@ export type ProgressHistorySheetProps = {
  * status write invalidates the `teacherStudents` queries while it is open.
  */
 export function ProgressHistorySheet(props: ProgressHistorySheetProps) {
-  const { visible, onClose, currentLessonId, onOpenHomework, testID } = props;
+  const { visible, onClose, onClosed, currentLessonId, currentAssignmentId, onOpenHomework, testID } = props;
   const styles = useStyles();
   const api = useApi();
   const { dict, m } = useI18n();
@@ -70,7 +77,7 @@ export function ProgressHistorySheet(props: ProgressHistorySheetProps) {
   const statusLabel = (status: HomeworkNumberStatus | null) => statuses[status ?? 'none'];
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} closeLabel={m.common.actions.close} title={t.show} testID={testID ?? 'progress-history-sheet'}>
+    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed} closeLabel={m.common.actions.close} title={t.show} testID={testID ?? 'progress-history-sheet'}>
       <View style={styles.content}>
         {first ? (
           <>
@@ -101,6 +108,7 @@ export function ProgressHistorySheet(props: ProgressHistorySheetProps) {
                     entry={entry}
                     studentId={studentId}
                     currentLessonId={currentLessonId}
+                    currentAssignmentId={currentAssignmentId}
                     last={index === entries.length - 1}
                     statusLabel={statusLabel}
                     onNavigate={onClose}
@@ -154,6 +162,7 @@ type HistoryEntryRowProps = {
   entry: ProgressHistoryEntry;
   studentId: string;
   currentLessonId?: string;
+  currentAssignmentId?: string;
   last: boolean;
   statusLabel: (status: HomeworkNumberStatus | null) => string;
   /** Called before following a reference, so the sheet does not stay over the screen it leads to. */
@@ -161,7 +170,7 @@ type HistoryEntryRowProps = {
   onOpenHomework?: (assignmentId: string) => void;
 };
 
-function HistoryEntryRow({ entry, studentId, currentLessonId, last, statusLabel, onNavigate, onOpenHomework }: HistoryEntryRowProps) {
+function HistoryEntryRow({ entry, studentId, currentLessonId, currentAssignmentId, last, statusLabel, onNavigate, onOpenHomework }: HistoryEntryRowProps) {
   const styles = useStyles();
   const { dict, locale, zone } = useI18n();
   const lib = dict.topics.lib.history;
@@ -169,13 +178,16 @@ function HistoryEntryRow({ entry, studentId, currentLessonId, last, statusLabel,
   const sources: Record<string, string> = dict.progress.sources;
   const decisions: Record<string, string> = dict.progress.decisions;
 
-  const isCurrentLesson = entry.reference?.kind === 'lesson' && entry.reference.lessonId === currentLessonId;
+  const isHere =
+    entry.reference?.kind === 'lesson'
+      ? entry.reference.lessonId === currentLessonId
+      : entry.reference?.kind === 'homework' && entry.reference.assignmentId === currentAssignmentId;
   // A screen that is not registered for the viewer's role is never offered as a link (90-addendum-2 B.2).
-  const target = useNavTarget(isCurrentLesson ? null : historyReferenceTarget(entry.reference, studentId, user.role));
+  const target = useNavTarget(isHere ? null : historyReferenceTarget(entry.reference, studentId, user.role));
   const actor = entry.actorName ?? (entry.source === 'lesson_end' ? lib.system : lib.ai);
   const reference = entry.reference;
   // On the student's own review the homework is on the screen under the sheet.
-  const inPlace = reference?.kind === 'homework' && onOpenHomework ? () => onOpenHomework(reference.assignmentId) : null;
+  const inPlace = reference?.kind === 'homework' && !isHere && onOpenHomework ? () => onOpenHomework(reference.assignmentId) : null;
 
   return (
     <View style={[styles.entry, last ? null : styles.entryDivider]} testID={`progress-history-entry-${entry.id}`}>

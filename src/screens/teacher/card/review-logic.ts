@@ -6,13 +6,16 @@ import type {
   HomeworkNumberStatus,
   HomeworkPhotoGallery,
   HomeworkPhotoRef,
+  ProgressHistoryEntry,
   SolutionVerdict,
   TeacherHomeworkAssignment,
   TeacherHomeworkCheck,
   TeacherHomeworkCheckResult,
+  TeacherHomeworkNumber,
   TeacherStudentHomeworks,
 } from '@/api/types';
 import { isSentLate } from '@/domain/homework-photos';
+import { isCountedAsSolved } from '@/domain/homework-solved';
 import { format, type Dictionary } from '@/lib/i18n';
 
 export type StatusChangeEntry = { homeworkNumberId: string; status: HomeworkNumberStatus | null };
@@ -22,22 +25,66 @@ export function markSeenOf(assignment: { id: string; photoGallery: Pick<Homework
   return { assignmentId: assignment.id, photosSeenAt: assignment.photoGallery.newestAt };
 }
 
-/** Attached photos nobody has looked at yet: «Ждут проверки» stands over them, so «Проверять нечего» must not stand beside. */
+/** Attached photos nobody has looked at yet: «Ждут проверки» stands over them. */
 export function photosWait(gallery: Pick<HomeworkPhotoGallery, 'pending' | 'reviewedAt'>): boolean {
   return gallery.pending.length > 0 && gallery.reviewedAt === null;
 }
 
+// ───────────────────────────── a doubt of the AI ─────────────────────────────
+
+type Checked = Pick<TeacherHomeworkAssignment, 'numbers' | 'checks'>;
+
+/** Ids of the numbers of ONE homework that carry a mark older than the AI's doubt about them (`doubtCandidates`, `isDoubtOpen`). */
+export type OpenDoubts = ReadonlySet<string>;
+export const NO_DOUBTS: OpenDoubts = new Set();
+
+/** A marked number the last finished check could not judge: whether the mark came after that check only the history says. */
+export type DoubtCandidate = { assignmentId: string; homeworkNumberId: string; checkId: string; checkedAt: string };
+
 /**
- * What of a homework really waits for the teacher: the numbers the AI could not judge and nobody has marked, and attached
- * photos nobody has looked at. A red number alone is no reason — the student is at work on it. The overview counts the same.
+ * The numbers whose history has to be asked for. An answer of a teacher closes a doubt, and so does a repeated mark of the same
+ * colour; a red mark that was there before the check does not, or the overview says «на проверку» of a homework in which nothing
+ * waits. A finished homework is not asked about, as on the overview. There are one or two such numbers in a class.
  */
-export function homeworkWaits(assignment: Pick<TeacherHomeworkAssignment, 'numbers' | 'checks'> & { photoGallery: Pick<HomeworkPhotoGallery, 'pending' | 'reviewedAt'> }): {
-  numbers: number;
-  photos: boolean;
-} {
+export function doubtCandidates(assignments: readonly (Checked & Counted & Pick<TeacherHomeworkAssignment, 'id'>)[]): DoubtCandidate[] {
+  return assignments.flatMap((assignment) => {
+    const check = isAssignmentCompleted(assignment) ? null : latestDoneCheck(assignment.checks);
+    if (!check?.checkedAt) return [];
+    const { id: checkId, checkedAt } = check;
+    const doubted = new Set(check.results.filter((result) => result.verdict === 'UNCERTAIN').map((result) => result.number));
+    return assignment.numbers
+      .filter((number) => number.status !== null && doubted.has(number.number))
+      .map((number) => ({ assignmentId: assignment.id, homeworkNumberId: number.homeworkNumberId, checkId, checkedAt }));
+  });
+}
+
+/** One doubt: a number may be in two homeworks, and a later check may doubt it again. */
+export function doubtKey(doubt: Pick<DoubtCandidate, 'checkId' | 'homeworkNumberId'>): string {
+  return `${doubt.checkId}|${doubt.homeworkNumberId}`;
+}
+
+/** No mark has been written since the check: the rule of the overview (`countHomeworkReview`, the time of the status). */
+export function isDoubtOpen(checkedAt: string, history: readonly Pick<ProgressHistoryEntry, 'createdAt' | 'decision'>[]): boolean {
+  const written = (entry: Pick<ProgressHistoryEntry, 'decision'>) => entry.decision === 'changed' || entry.decision === 'reaffirmed';
+  return !history.some((entry) => written(entry) && Date.parse(entry.createdAt) > Date.parse(checkedAt));
+}
+
+/** The AI has given this number up to the teacher, and he has not answered yet. */
+export function numberWaits(number: Pick<TeacherHomeworkNumber, 'homeworkNumberId' | 'status'>, verdict: SolutionVerdict | undefined, doubts: OpenDoubts): boolean {
+  return number.status === null ? verdict === 'UNCERTAIN' : doubts.has(number.homeworkNumberId);
+}
+
+/**
+ * What of a homework really waits for the teacher: the numbers the AI could not judge, and attached photos nobody has looked
+ * at. A red number alone is no reason — the student is at work on it. The overview counts the same.
+ */
+export function homeworkWaits(
+  assignment: Checked & { photoGallery: Pick<HomeworkPhotoGallery, 'pending' | 'reviewedAt'> },
+  doubts: OpenDoubts = NO_DOUBTS,
+): { numbers: number; photos: boolean } {
   const verdicts = freshestVerdicts(assignment.checks);
   return {
-    numbers: assignment.numbers.filter((number) => number.status === null && verdicts.get(number.number)?.verdict === 'UNCERTAIN').length,
+    numbers: assignment.numbers.filter((number) => numberWaits(number, verdicts.get(number.number)?.verdict, doubts)).length,
     photos: photosWait(assignment.photoGallery),
   };
 }
@@ -103,19 +150,71 @@ export function countVerdicts(results: readonly Pick<TeacherHomeworkCheckResult,
   return counts;
 }
 
+/** Ids of the numbers the teacher has marked while the page is open. */
+export type MarkedHere = ReadonlySet<string>;
+export const NOTHING_MARKED: MarkedHere = new Set();
+
 /**
- * The numbers of a homework that wait for the teacher — the rows of the card (docs/design/glass-over-paper.md
- * §1 rule 5: many numbers never grow the screen, the rest is in «Все номера»):
- * - a number marked «не решено»;
- * - a number the AI could not judge («на проверке») and nobody has marked yet.
- * A definite verdict sets the colour itself (CORRECT → green, INCORRECT → red), so nothing else waits.
- * In the homework's own order.
+ * The student's question under a number that is still to be solved; a solved one is settled. One he has marked just now keeps it
+ * until he leaves: the two lines that went out with the mark brought the next number under his finger.
  */
-export function numbersToCheck(assignment: Pick<TeacherHomeworkAssignment, 'numbers' | 'checks'>): string[] {
+export function hasQuestion(number: Pick<TeacherHomeworkNumber, 'homeworkNumberId' | 'note' | 'status'>, marked: MarkedHere = NOTHING_MARKED): boolean {
+  return number.note.trim() !== '' && (!isCountedAsSolved(number.status) || marked.has(number.homeworkNumberId));
+}
+
+/**
+ * The numbers of a homework that stand as rows with their marks, in its own order; the others are tiles. Once there is a photo
+ * to mark by, that is every number that is not solved — also one the check has not found, or the homework would say that there
+ * is nothing to do while a number of it has no mark. A doubt of the AI and a question of the student are rows at any time.
+ */
+export function rowNumberIds(assignment: Checked & { photoGallery: Pick<HomeworkPhotoGallery, 'total'> }, doubts: OpenDoubts = NO_DOUBTS): string[] {
+  const verdicts = freshestVerdicts(assignment.checks);
+  const photos = assignment.photoGallery.total > 0;
+  return assignment.numbers
+    .filter((number) => numberWaits(number, verdicts.get(number.number)?.verdict, doubts) || hasQuestion(number) || (photos && !isCountedAsSolved(number.status)))
+    .map((number) => number.homeworkNumberId);
+}
+
+/** The numbers a homework had when its last check was first seen to have ended. */
+export type CheckedNumbers = { checkId: string; numbers: readonly string[] };
+
+/**
+ * The numbers the last finished check could have found, from what is kept of them (the same object while the check is the same).
+ * A check that is seen for the first time after «Изменить с ИИ» has added something: which numbers are new is not known, so only
+ * those a check has judged count. Null — no check has ended.
+ */
+export function checkedNumbers(kept: CheckedNumbers | undefined, assignment: Checked & Pick<TeacherHomeworkAssignment, 'aiEdit'>): CheckedNumbers | null {
+  const check = latestDoneCheck(assignment.checks);
+  if (!check) return null;
+  if (kept?.checkId === check.id) return kept;
+  const { aiEdit } = assignment;
+  const grown = aiEdit?.status === 'done' && aiEdit.added > 0 && Date.parse(aiEdit.requestedAt) > Date.parse(check.createdAt);
+  const verdicts = freshestVerdicts(assignment.checks);
+  return { checkId: check.id, numbers: assignment.numbers.filter((number) => !grown || verdicts.has(number.number)).map((number) => number.number) };
+}
+
+/** «На фото не нашли»: the unsolved numbers no finished check has said a word about, of those it could have found (`checkedNumbers`). */
+export function missingNumbers(assignment: Checked, checked: CheckedNumbers | null): string[] {
+  if (!checked) return [];
   const verdicts = freshestVerdicts(assignment.checks);
   return assignment.numbers
-    .filter((number) => number.status === 'RED' || (number.status === null && verdicts.get(number.number)?.verdict === 'UNCERTAIN'))
-    .map((number) => number.homeworkNumberId);
+    .filter((number) => !isCountedAsSolved(number.status) && !verdicts.has(number.number) && checked.numbers.includes(number.number))
+    .map((number) => number.number);
+}
+
+/**
+ * «Дальше»: the next number, in the order of the homework and round its end, that has no mark or whose doubt is open. There is
+ * no way on where there are no photos: marks are not made of nothing.
+ */
+export function nextToMark(
+  assignment: Checked & { photoGallery: Pick<HomeworkPhotoGallery, 'total'> },
+  currentId: string,
+  doubts: OpenDoubts = NO_DOUBTS,
+): TeacherHomeworkNumber | null {
+  if (assignment.photoGallery.total === 0) return null;
+  const at = assignment.numbers.findIndex((number) => number.homeworkNumberId === currentId);
+  const after = [...assignment.numbers.slice(at + 1), ...assignment.numbers.slice(0, Math.max(0, at))];
+  return after.find((number) => number.status === null || doubts.has(number.homeworkNumberId)) ?? null;
 }
 
 /**
@@ -255,6 +354,28 @@ export function reviewRowIndex(rows: readonly ReviewRow[], assignmentId: string)
   return rows.findIndex((row) => row.kind === 'assignment' && row.assignment.id === assignmentId);
 }
 
+/** Every photo of a homework in the order the gallery shows them: attached now, then the checked batches (newest first). */
+export function galleryPhotos(gallery: Pick<HomeworkPhotoGallery, 'pending' | 'checked'>): HomeworkPhotoRef[] {
+  return [...gallery.pending, ...gallery.checked.flatMap((batch) => batch.photos)];
+}
+
+/**
+ * The photos to judge ONE number by: those attached now — it may have been solved again on them — and then those of the check
+ * that read it last. No check has found it and nothing is attached — every photo of the homework.
+ */
+export function numberPhotos(assignment: Pick<TeacherHomeworkAssignment, 'checks'> & { photoGallery: Pick<HomeworkPhotoGallery, 'pending' | 'checked'> }, number: string): HomeworkPhotoRef[] {
+  const judged = assignment.checks.find((check) => check.status === 'DONE' && check.results.some((result) => result.number === number));
+  const own = [...assignment.photoGallery.pending, ...(judged?.photos ?? []).map(({ fileId, originalName }) => ({ fileId, originalName }))];
+  const photos = own.length > 0 ? own : galleryPhotos(assignment.photoGallery);
+  return photos.filter((photo, index) => photos.findIndex((other) => other.fileId === photo.fileId) === index);
+}
+
+/** When the last photo of a homework came: attached now, or sent with a batch; null — there are none. */
+export function lastPhotoAt(gallery: Pick<HomeworkPhotoGallery, 'pending' | 'newestAt' | 'checked'>): string | null {
+  const moments = [...(gallery.pending.length > 0 && gallery.newestAt ? [gallery.newestAt] : []), ...gallery.checked.filter((batch) => batch.photos.length > 0).map((batch) => batch.sentAt)];
+  return moments.reduce<string | null>((latest, moment) => (latest === null || Date.parse(moment) > Date.parse(latest) ? moment : latest), null);
+}
+
 /** Time of a check in the history: when it finished, else when it was started. */
 export function checkMoment(check: Pick<TeacherHomeworkCheck, 'checkedAt' | 'createdAt'>): string {
   return check.checkedAt ?? check.createdAt;
@@ -262,11 +383,14 @@ export function checkMoment(check: Pick<TeacherHomeworkCheck, 'checkedAt' | 'cre
 
 // ───────────────────────────── the photo gallery ─────────────────────────────
 
-type GalleryDict = Dictionary['student']['photos']['gallery'];
+type GalleryTexts = Dictionary['student']['photos']['gallery'] & {
+  /** «Проверил ИИ · отправлены 26 дек., 13:30»: the site's «Проверены» does not say who has checked. */
+  checkedByAi: string;
+};
 
 export type PhotoGalleryGroup = {
   key: string;
-  /** «Ждут проверки» / «Проверены учителем · 16 дек., 17:30» / «Проверены · отправлены 3 дек., 18:40 · после срока». */
+  /** «Ждут проверки» / «Проверены учителем · 16 дек., 17:30 · отмечено 1 из 2» / «Проверил ИИ · отправлены 3 дек., 18:40 · после срока». */
   label: string;
   photos: HomeworkPhotoRef[];
   /** Index of the group's first photo in `galleryPhotos(gallery)` (the viewer's order). */
@@ -277,20 +401,22 @@ export type PhotoGalleryGroup = {
  * The batches of the teacher's gallery (the site's `HomeworkPhotoGallery`, variant teacher): the photos
  * attached now — they wait, or a teacher's mark came after the last of them (`reviewedAt`, 99 §7.4) — then every checked
  * batch with when it was sent; a batch sent after the deadline says so (93 §2.8.4, `isSentLate`). `formatDate` renders the
- * moment in the device zone.
+ * moment in the device zone. `marked` («отмечено 1 из 2») — while some numbers are still without a mark: one mark makes the
+ * photos «Проверены учителем».
  */
 export function photoGalleryGroups(
   gallery: HomeworkPhotoGallery,
   deadlineAt: string | null,
-  t: GalleryDict,
+  t: GalleryTexts,
   formatDate: (iso: string) => string,
+  marked: string | null = null,
 ): PhotoGalleryGroup[] {
   const groups: Omit<PhotoGalleryGroup, 'start'>[] = [
     ...(gallery.pending.length > 0
       ? [
           {
             key: 'pending',
-            label: gallery.reviewedAt ? format(t.reviewed, { date: formatDate(gallery.reviewedAt) }) : t.pending,
+            label: gallery.reviewedAt ? [format(t.reviewed, { date: formatDate(gallery.reviewedAt) }), marked].filter(Boolean).join(' · ') : t.pending,
             photos: gallery.pending,
           },
         ]
@@ -298,7 +424,7 @@ export function photoGalleryGroups(
     ...gallery.checked.map((batch) => {
       const date = formatDate(batch.sentAt);
       const label =
-        batch.status === 'DONE' ? format(t.checked, { date }) : batch.status === 'FAILED' ? format(t.failed, { date }) : format(t.running, { date });
+        batch.status === 'DONE' ? format(t.checkedByAi, { date }) : batch.status === 'FAILED' ? format(t.failed, { date }) : format(t.running, { date });
       return { key: batch.checkId, label: isSentLate(batch.sentAt, deadlineAt) ? `${label} · ${t.late}` : label, photos: batch.photos };
     }),
   ];

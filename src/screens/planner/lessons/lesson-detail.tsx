@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import type { LessonListItem } from '@/api/types';
 import { lessonChips } from '@/components/lesson-row';
 import { lessonRowName } from '@/domain/auto-title';
-import { keepNames, keepTimes } from '@/domain/keep-together';
+import { keepNames, nameLines } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { useCurrentUser } from '@/providers';
 import { makeStyles } from '@/theme';
@@ -11,6 +11,9 @@ import { Chip, MetricPill, Text } from '@/ui';
 
 import { leadersLine } from './board-logic';
 import { useLessonWhen } from './use-lesson-when';
+
+/** What a line of the panel's title holds on an upright iPad. */
+const PANEL_TITLE = 36;
 
 export type LessonDetailProps = {
   lesson: LessonListItem;
@@ -52,7 +55,7 @@ export function LessonDetail({ lesson, now }: LessonDetailProps) {
     <View style={styles.block} testID={`lesson-detail-${lesson.id}`}>
       <View style={styles.titles}>
         <Text variant="sectionTitle" accessibilityRole="header">
-          {keepTimes(name)}
+          {nameLines(name, { fits: PANEL_TITLE })}
         </Text>
         <View style={styles.meta}>
           <Text variant="small" color="textMuted" tabular>

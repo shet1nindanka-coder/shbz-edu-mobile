@@ -1,6 +1,8 @@
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 
+import { qk, useApi } from '@/api';
 import type { ActiveLessonDto, GetLessonResponse, LessonItemDto } from '@/api/types';
 import { PhotoSourceSheet } from '@/components/files';
 import { formatInZone } from '@/domain/dates';
@@ -14,7 +16,7 @@ import { LessonItemCard } from './lesson-item-card';
 import { LessonNumberStrip, LessonPlan } from './lesson-numbers';
 import { LessonSubmitSheet } from './lesson-submit-sheet';
 import { LessonSummaryBar } from './lesson-summary-bar';
-import { latestHandIn, lessonParts, pickLessonItemId, visibleLessonItems } from './logic';
+import { latestHandIn, lessonParts, pickLessonItemId, solvedInHomeworks, visibleLessonItems } from './logic';
 import { lessonTopics } from './sync-model';
 import { useLiveLesson } from './use-live-lesson';
 import { usePhotoSource } from './use-photo-source';
@@ -29,6 +31,8 @@ export type LessonLiveProps = {
   serverOffsetMs: number;
   /** The tab is focused and the app is in the foreground. */
   live: boolean;
+  /** The number a link asks for (`?number=`), until it is followed. */
+  asked?: string;
   /** Text of a failed re-read while the cached lesson stays on screen. */
   refreshError: string | null;
 };
@@ -41,7 +45,7 @@ export type LessonLiveProps = {
  * The tiles are coloured by the outcome; a student only chooses which number to look at. The extra part
  * that is still closed is a lock tile with its count at the end of the strip; a press on it says for a moment when it opens.
  */
-export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }: LessonLiveProps) {
+export function LessonLive({ data, lesson, serverOffsetMs, live, asked, refreshError }: LessonLiveProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -69,7 +73,11 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
   const [seenHandInAt, setSeenHandInAt] = useState(handIn?.atMs ?? 0);
   const fresh = handIn !== null && handIn.atMs > seenHandInAt;
   if (fresh) setSeenHandInAt(handIn.atMs);
-  const currentId = pickLessonItemId(items, fresh && !live ? handIn.itemId : pickedId);
+  // A link opens its number once: after that the tiles are his, though it may still stand in the address.
+  const [followedAsk, setFollowedAsk] = useState<string | undefined>(undefined);
+  const askedItem = asked === undefined || asked === followedAsk ? undefined : items.find((item) => item.number === asked);
+  if (askedItem || (asked === undefined && followedAsk !== undefined)) setFollowedAsk(asked);
+  const currentId = pickLessonItemId(items, askedItem?.id ?? (fresh && !live ? handIn.itemId : pickedId));
   // The number the screen chose itself is kept too: once it is handed in (or marked by the teacher) another one waits for
   // the student, and the card would leave before it has shown the check and its outcome.
   if (currentId !== null && pickedId !== currentId) setPickedId(currentId);
@@ -78,6 +86,15 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
   const currentIndex = current ? items.indexOf(current) + 1 : 0;
   // One topic is in the header; of several each number names its own. A tablet's plan has them over the numbers.
   const severalTopics = lessonTopics(items).length > 1;
+
+  // The homeworks as the app has them (`studentWork` events keep them fresh); asked for only when it has none.
+  const api = useApi();
+  const homeworks = useQuery({
+    queryKey: qk('studentWork', 'listHomeworks'),
+    queryFn: ({ signal }) => api.studentWork.listHomeworks({ signal }),
+    staleTime: Infinity,
+  });
+  const solved = useMemo(() => solvedInHomeworks(homeworks.data?.assignments ?? []), [homeworks.data]);
 
   // The item whose photos are being taken, and the shots of every number that wait for «Отправить».
   const [target, setTarget] = useState<LessonItemDto | null>(null);
@@ -187,6 +204,7 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
       pickProblem={isTarget && !previewOpen ? source.problem : null}
       onDismissPickProblem={clearProblem}
       preparing={isTarget && source.preparing && !previewOpen}
+      solvedInHomework={solved.has(current.homeworkNumberId)}
       kept={draftOf(drafts, current.id).length}
       onSubmit={begin}
       style={theme.tablet ? styles.cardWide : undefined}

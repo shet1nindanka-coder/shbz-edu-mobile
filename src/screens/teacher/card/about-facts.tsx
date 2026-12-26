@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import type { StudentOverviewDto } from '@/api/types';
 import { shortDay } from '@/domain/dates';
 import { joinCounts } from '@/domain/join-counts';
+import { nameLines } from '@/domain/keep-together';
 import { format, plural, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Card, Chip, StatusBar, Text } from '@/ui';
@@ -13,6 +14,8 @@ import { daysAgoText, lessonExtraTopics, markedCounts, overviewHomeworkChip, ove
 
 export type AboutFactsProps = {
   overview: StudentOverviewDto;
+  /** The names of the last homework, by when they were issued (`homeworkNames`); one it does not know is called by its topic. */
+  homeworkNames: ReadonlyMap<number, string>;
   /** «Сейчас» of "N days ago", in ms. */
   now: number;
   /** A tablet lays the four blocks out in two columns. */
@@ -29,7 +32,7 @@ const WEEK_BAR_MAX = 40;
  * words is the portrait card above. The next numbers are never named (owner decision 01.12.2026), and there
  * is no «Разборы последних ошибок» block.
  */
-export function AboutFacts({ overview, now, columns, tail }: AboutFactsProps) {
+export function AboutFacts({ overview, homeworkNames, now, columns, tail }: AboutFactsProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -77,7 +80,7 @@ export function AboutFacts({ overview, now, columns, tail }: AboutFactsProps) {
             {current.lessons.map((lesson, index) => (
               <View key={index} style={styles.lesson}>
                 {/* The day stands under it: an auto-title is «Математика» here, not «Математика, пятница 18:30» (98 R7). */}
-                <Text variant="bodyStrong">{lesson.nameNearTime?.trim() || t.current.untitledLesson}</Text>
+                <Text variant="bodyStrong">{nameLines(lesson.nameNearTime?.trim() || t.current.untitledLesson)}</Text>
                 <Muted>{joinFacts([date(lesson.date), lessonExtraTopics(lesson).join(', ')].filter(Boolean))}</Muted>
                 <Muted>{unbrokenFacts(overviewLessonResult(lesson, t))}</Muted>
               </View>
@@ -96,7 +99,7 @@ export function AboutFacts({ overview, now, columns, tail }: AboutFactsProps) {
                 <View key={index} style={styles.homework}>
                   <View style={styles.homeworkHead}>
                     <Text variant="bodyStrong" style={styles.shrink}>
-                      {homework.topic?.trim() || t.current.noTopicHomework}
+                      {homeworkNames.get(Date.parse(homework.issuedAt)) ?? (homework.topic?.trim() || t.current.noTopicHomework)}
                     </Text>
                     <Chip label={chip.label} tone={chip.tone} size="sm" />
                   </View>

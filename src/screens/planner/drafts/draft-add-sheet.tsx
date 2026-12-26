@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
-import type { HomeworkPlanParticipant } from '@/api/types';
+import type { HomeworkPlanParticipant, LessonBankTopic } from '@/api/types';
 import { LIMITS } from '@/api/types/limits';
 import { LessonNumberPicker, countSelectedTopics, togglePickedId } from '@/components/lesson-number-picker';
 import { format, useI18n } from '@/i18n';
@@ -17,8 +17,10 @@ export type DraftAddSheetProps = {
   visible: boolean;
   /** Whose set gets the numbers: his marks and active homework are said on the cards. */
   participant: HomeworkPlanParticipant | null;
-  /** The topics of the draft: they come first, the sheet opens on the main one. */
+  /** The topics of the draft: they come first. */
   topicIds: readonly string[];
+  /** The topic of the bank the sheet opens on: of this set, of an empty one — of what it was asked for; null — the first. */
+  topicOf: (bank: readonly LessonBankTopic[]) => string | null;
   onClose: () => void;
   /** The sheet has left the screen: the place to bring back the sheet it was opened from. */
   onClosed?: () => void;
@@ -33,7 +35,7 @@ const BANK_STALE_MS = 10 * 60 * 1000;
  * numbers of the set, several at once, with the student's marks. A counted number is dimmed and says why: the homework
  * would be refused with it.
  */
-export function DraftAddSheet({ visible, participant, topicIds, onClose, onClosed, onAdd }: DraftAddSheetProps) {
+export function DraftAddSheet({ visible, participant, topicIds, topicOf, onClose, onClosed, onAdd }: DraftAddSheetProps) {
   const styles = useStyles();
   const api = useApi();
   const { dict, m } = useI18n();
@@ -97,6 +99,7 @@ export function DraftAddSheet({ visible, participant, topicIds, onClose, onClose
       {topics ? (
         <LessonNumberPicker
           topics={topics}
+          initialTopicId={bankTopics ? topicOf(bankTopics) : null}
           selectedIds={picked}
           onToggle={(id) => setPickedIds((current) => togglePickedId(current, id))}
           remaining={room - picked.length}

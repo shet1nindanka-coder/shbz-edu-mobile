@@ -24,8 +24,8 @@ export type PickerNumber = {
   /** Deadline of an active homework of the student with this number — «уже в ДЗ до …». */
   inHomeworkUntil?: IsoDateTime | null;
   /**
-   * Why the number cannot be picked — «уже засчитан»: a homework takes no counted number (98 O4). The card is dimmed and
-   * says the reason in place of its footnote, to the eye and to the screen reader. Absent / null = it can.
+   * Why the number cannot be picked — «уже засчитан»: a homework takes no counted number (98 O4). The card is folded after the
+   * others, dimmed, and says the reason in place of its footnote, to the eye and to the screen reader. Absent / null = it can.
    */
   blockedReason?: string | null;
   /** The statement; only trusted when the topic's `conditionsLoaded`. */
@@ -140,6 +140,32 @@ export function topicStatementsOf(read: { isError: boolean; data: Record<string,
  */
 export function isNumberLocked(input: { selected: boolean; disabled: boolean; remaining: number | undefined; blocked?: boolean }): boolean {
   return input.disabled || (!input.selected && (input.blocked === true || (input.remaining !== undefined && input.remaining <= 0)));
+}
+
+/** A line of the grid: a card, or what stands between the numbers that can be picked and those that cannot. */
+export type PickerRow =
+  | { kind: 'number'; key: string; number: PickerNumber }
+  /** «Все номера темы уже засчитаны»: there is nothing to pick. */
+  | { kind: 'allCounted'; key: string }
+  /** «Уже засчитаны (5)»: the fold over the blocked numbers. */
+  | { kind: 'countedToggle'; key: string; count: number; open: boolean };
+
+/**
+ * The cards of a topic: first the numbers that can be picked, then — folded — the ones that already count as done. Mixed in the
+ * order of the bank they hid the first number to pick under five grey cards. The order of the bank is kept in both parts, and a
+ * picked number is always in the first one: it can be taken out.
+ */
+export function pickerRows(numbers: readonly PickerNumber[], selected: ReadonlySet<string>, countedOpen: boolean): PickerRow[] {
+  const rowsOf = (part: readonly PickerNumber[]): PickerRow[] => part.map((number) => ({ kind: 'number', key: number.id, number }));
+  const isFolded = (number: PickerNumber) => Boolean(number.blockedReason) && !selected.has(number.id);
+  const free = numbers.filter((number) => !isFolded(number));
+  const counted = numbers.filter(isFolded);
+  if (counted.length === 0) return rowsOf(free);
+  return [
+    ...(free.length > 0 ? rowsOf(free) : [{ kind: 'allCounted' as const, key: 'all-counted' }]),
+    { kind: 'countedToggle', key: 'counted-toggle', count: counted.length, open: countedOpen },
+    ...(countedOpen ? rowsOf(counted) : []),
+  ];
 }
 
 /** Toggles an id; the selection keeps the order of the presses (the lesson's order of numbers). */

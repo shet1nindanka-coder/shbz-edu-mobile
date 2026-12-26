@@ -74,7 +74,7 @@ describe('a cool-down keeps its reason on screen for as long as the control is l
     expect(hasTestId(app, 'assign-wait')).toBe(true);
   });
 
-  it('cancel homework: a 429 locks «Да, отменить» and counts down, also after the dialog is reopened', async () => {
+  it('cancel homework: a 429 locks «Отменить ДЗ» and counts down, also after the dialog is reopened', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
     const openCancel = async () => {
       await tap(app, '#review-more-actions-hw_ilya_uncertain');
@@ -84,17 +84,17 @@ describe('a cool-down keeps its reason on screen for as long as the control is l
     await openCancel();
     const cancel = jest.spyOn(app.runtime.api.teacherStudents, 'cancelHomework');
     // `locate` finds enabled controls only: null while the confirm button is shown but locked.
-    const confirmEnabled = () => locate(app, 'button:Да, отменить') !== null;
+    const confirmEnabled = () => locate(app, 'button:Отменить ДЗ') !== null;
     armRateLimit(app, 'teacherStudents.cancelHomework');
-    await tap(app, 'button:Да, отменить');
+    await tap(app, 'button:Отменить ДЗ');
     expect(cancel).toHaveBeenCalledTimes(1);
     expect(hasTestId(app, 'cancel-homework-wait')).toBe(true);
-    expect(visibleText(app)).toContain('Да, отменить');
+    expect(visibleText(app)).toContain('Отменить ДЗ');
     expect(confirmEnabled()).toBe(false);
-    await tap(app, 'button:Отмена');
+    await tap(app, 'button:Оставить');
     await openCancel();
     expect(hasTestId(app, 'cancel-homework-wait')).toBe(true);
-    expect(visibleText(app)).toContain('Да, отменить');
+    expect(visibleText(app)).toContain('Отменить ДЗ');
     expect(confirmEnabled()).toBe(false);
     // Over the wait the button unlocks and the line goes.
     await wait(app, 61_000, 'cancel dialog: after the wait');

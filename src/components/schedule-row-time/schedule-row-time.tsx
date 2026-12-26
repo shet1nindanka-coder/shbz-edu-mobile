@@ -3,6 +3,9 @@ import { View } from 'react-native';
 import { makeStyles, useTheme } from '@/theme';
 import { Text, useTextScale, widthForText } from '@/ui';
 
+/** What a phone's row holds of a lesson's name beside this column and the seats (`nameLines`). */
+export const SCHEDULE_NAME_LINE = 20;
+
 export type ScheduleRowTimeProps = {
   /** «Сегодня», «Пт, 18 дек.» (`lessonRowDay`): a list of many days says the day in the row; the panel of one day does not. */
   day?: string;

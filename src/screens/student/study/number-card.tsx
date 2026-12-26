@@ -6,9 +6,13 @@ import { NumberStatusMark, statusLabel } from '@/components/numbers';
 import { homeworkStatusLabel } from '@/domain/statuses';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { Card, Icon, ListRow, Text } from '@/ui';
+import { Card, Icon, ListRow, Text, type IconName } from '@/ui';
 
+import { NumberCheckLines, type NumberCheckLinesProps } from '../work/number-check-lines';
 import { NoteField } from './note-field';
+
+/** A place where the number is set, a row that leads there. */
+export type NumberPlaceRow = { text: string; caption?: string; tone?: 'attention' | 'warning' | 'muted'; onOpen: () => void };
 
 export type NumberCardProps = {
   detail: StudentNumberDetailResponse;
@@ -16,8 +20,16 @@ export type NumberCardProps = {
   onNoteFocus?: () => void;
   /** «Условие — в PDF заданий темы» was pressed: open the topic's tasks file. */
   onOpenTasks?: () => void;
-  /** The unfinished homework an unsolved number waits in: where its solution is handed in. */
-  homework?: { text: string; deadline: string; tone: 'attention' | 'warning' | 'muted'; onOpen: () => void };
+  /** What the checks have said about it, the words of its card in the homework. */
+  check?: Omit<NumberCheckLinesProps, 'number'> | null;
+  /** The homework it is set in, or was: where its solution is handed in. */
+  homework?: NumberPlaceRow;
+  /** The lesson that is on and has set it. */
+  lesson?: NumberPlaceRow;
+  /** Not solved, and set nowhere now. */
+  nowhere?: boolean;
+  /** The teacher reads the note of it: `NoteField`. */
+  noteReaches: boolean | null;
 };
 
 /**
@@ -26,10 +38,11 @@ export type NumberCardProps = {
  * of the page and is not said again (98 §3.1; the site's `showNumberHeading={false}`), so a mark has its word beside it
  * and an unmarked problem begins with its statement. No status picker, no answer, no deadline. Under «с ошибками» stands what
  * it means, with the hints off too: the check says «Верно», and the number is still yellow (99 R16, §7.8).
- * A number with no statement points to its topic's tasks PDF instead, when the topic has one (93 §2.6). Nothing is handed in
- * here, so an unsolved number that stands in a homework leads to it.
+ * A number with no statement points to its topic's tasks PDF instead, when the topic has one (93 §2.6). Under it stands what the
+ * last check has said. Nothing is handed in here, so the card says where the number is set and leads there: its homework — also
+ * one that is done — and the lesson that is on; an unsolved number that is set nowhere is told so.
  */
-export function NumberCard({ detail, onNoteFocus, onOpenTasks, homework }: NumberCardProps) {
+export function NumberCard({ detail, onNoteFocus, onOpenTasks, check, homework, lesson, nowhere = false, noteReaches }: NumberCardProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.student.numberCard;
@@ -59,7 +72,8 @@ export function NumberCard({ detail, onNoteFocus, onOpenTasks, homework }: Numbe
                 </Text>
               )}
             </View>
-            {status === 'YELLOW' ? (
+            {/* The verdict under the statement says it better: «верно, но не с первого раза». */}
+            {status === 'YELLOW' && check?.verdict !== 'correctLater' ? (
               <Text variant="small" color="textMuted" testID="number-card-mistakes">
                 {t.mistakesHint}
               </Text>
@@ -83,19 +97,17 @@ export function NumberCard({ detail, onNoteFocus, onOpenTasks, homework }: Numbe
         ) : null}
         {status === null ? hint : null}
 
-        {homework ? (
-          <ListRow
-            inset={0}
-            left={<Icon name="notebookPen" size={20} color="textMuted" />}
-            title={homework.text}
-            titleLines={3}
-            subtitle={homework.deadline}
-            subtitleTone={homework.tone}
-            chevron
-            divider={false}
-            onPress={homework.onOpen}
-            testID="number-homework"
-          />
+        {check ? <NumberCheckLines number={number.number} {...check} /> : null}
+
+        {homework || lesson ? (
+          <View>
+            {homework ? <PlaceRow row={homework} icon="notebookPen" testID="number-homework" /> : null}
+            {lesson ? <PlaceRow row={lesson} icon="presentation" testID="number-lesson" /> : null}
+          </View>
+        ) : nowhere ? (
+          <Text variant="small" color="textMuted" testID="number-nowhere">
+            {m.student.number.nowhere}
+          </Text>
         ) : null}
 
         {detail.notesEnabled ? (
@@ -105,11 +117,30 @@ export function NumberCard({ detail, onNoteFocus, onOpenTasks, homework }: Numbe
             homeworkNumberId={number.id}
             number={number.number}
             serverNote={number.note}
+            reaches={noteReaches}
             onFocus={onNoteFocus}
           />
         ) : null}
       </View>
     </Card>
+  );
+}
+
+function PlaceRow({ row, icon, testID }: { row: NumberPlaceRow; icon: IconName; testID: string }) {
+  return (
+    <ListRow
+      inset={0}
+      left={<Icon name={icon} size={20} color="textMuted" />}
+      title={row.text}
+      titleLines={3}
+      subtitle={row.caption}
+      subtitleLines={2}
+      subtitleTone={row.tone}
+      chevron
+      divider={false}
+      onPress={row.onOpen}
+      testID={testID}
+    />
   );
 }
 

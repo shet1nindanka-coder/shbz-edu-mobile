@@ -15,9 +15,11 @@ const ru = {
     doneEmpty: "Выполненных пока нет",
     rowA11y: "{title}. {caption}. Решено {done}",
     refreshFailed: "Не удалось обновить список. Показываем сохранённые данные.",
-    // States said before the deadline of a row (glass-over-paper §1a): photos taken and forgotten; not opened yet.
+    // States said before the deadline of a row (glass-over-paper §1a): photos taken and forgotten; not opened yet; the
+    // teacher has changed the set of numbers or the deadline.
     unsent: "фото не отправлено",
     isNew: "новое",
+    changed: "изменено",
     // Under «ДЗ пока не выдавали»: what follows, and where a question can be asked.
     emptyNext: "ДЗ выдаст учитель. Под каждым номером можно написать ему вопрос"
   },
@@ -25,8 +27,15 @@ const ru = {
     // The page title until the homework is read.
     titleLoading: "Домашнее задание",
     refreshFailed: "Не удалось обновить ДЗ. Показываем сохранённые данные.",
-    // A mark belongs to the number, not to the homework: a new homework may be red or even done before it is opened.
-    oldMarks: "Отметки — с прошлых работ по этим номерам",
+    // A mark belongs to the number, not to the homework: a new homework may be red or even done before it is opened. The line
+    // stands in place of the site's `statusHint` («Отметки ставит автопроверка…»): one line about the marks, not two.
+    oldMarks: "Отметки — с прошлых работ. Новые поставит автопроверка, учитель может их поправить.",
+    // Under the bar, one of the three: what the teacher has changed («добавлен № 121; убран № 010205»), a homework whose every
+    // number was solved before anything was handed in, the numbers counted with mistakes.
+    changed: "Учитель изменил ДЗ: {changes}",
+    changedDeadline: "Учитель изменил срок",
+    solvedBefore: "Всё уже решено раньше, сдавать ничего не нужно",
+    withMistakes: "засчитано с ошибками: {n}",
     // «Повторить» of a refused note save: every card of the list has its own, so it names the number.
     noteRetryA11y: "Повторить сохранение вопроса к № {number}"
   },
@@ -39,7 +48,20 @@ const ru = {
     limit: "За один раз — до {max} фото. Сдай эти, потом добавишь ещё",
     // Over the photos a running check has already taken.
     sentAt: "Отправлены в {time}",
-    // replaces `dict.student.photos.successTitle` («Файлы добавлены»)
+    // The fold of the batches that were checked, in place of the site's «Уже отправлены на проверку · {n}»: it sounded like «still
+    // being checked». `handedInAt` — the title of the viewer, open over one batch.
+    handedIn: "Сданные фото · {n}",
+    handedInAt: "Сдано {date}",
+    // The server has skipped files that are attached already.
+    alreadyThere: "Такое фото уже есть в этом ДЗ",
+    alreadyThereForms: ["{n} фото уже есть в этом ДЗ", "{n} фото уже есть в этом ДЗ", "{n} фото уже есть в этом ДЗ"],
+    // The question before an attached photo is taken off; the site's asks about a file by a name the student has never seen.
+    removeOne: "Убрать это фото?",
+    removeOf: "Убрать фото {index} из {total}?",
+    removeNote: "Вернуть его не получится",
+    remove: "Убрать",
+    removing: "Убираем…",
+    // Spoken when they have been attached (`dict.student.photos.successTitle` is «Файлы добавлены»)
     added: "Фото добавлены",
     counterA11y: "Прикреплено фото: {count} из {max}",
     uploadProgressA11y: "Загрузка фото: {percent}%",
@@ -50,21 +72,33 @@ const ru = {
   check: {
     // replaces `dict.student.check.pollBroken` / `dict.student.lessonView.pollBroken` («Обновите страницу»)
     pollBroken: "Статус проверки не обновляется: нет связи с сервером.",
-    // The one button of the homework once photos are attached (`lesson.submit` before that).
-    submit: "Сдать на проверку",
+    // The one button of the homework once photos are attached (`lesson.submit` before that): how many go with it. While they are
+    // on their way it says how far they are.
+    submitForms: ["Сдать на проверку · {n} фото", "Сдать на проверку · {n} фото", "Сдать на проверку · {n} фото"],
+    uploading: "Загружаем… {percent}%",
+    // Under the quiet button of a homework that is done already.
+    optional: "По желанию: отметки хуже не станут",
     // Spoken when the hand-in was accepted; `leave` is the line under the button while the check runs.
     sent: "Отправлено",
     leave: "Можно уйти: результат придёт в уведомления",
-    // The one line over the numbers when a check has ended: «Верно: 204 · Перерешать: 207 · Проверит учитель: 211».
+    // The one line over the numbers when a check has ended: «Верно: 204 · Перерешать: 207 · Проверит учитель: 211 · На фото не
+    // нашли: 215». The bell says the same of the last check.
     correct: "Верно: {numbers}",
+    counted: "Засчитано не с первого раза: {numbers}",
     redo: "Перерешать: {numbers}",
     teacher: "Проверит учитель: {numbers}",
+    missing: "На фото не нашли: {numbers}",
     more: "ещё {n}",
-    notFound: "№ {number} на фото не нашли",
     // The verdict on the card of its number; the one of `UNCERTAIN` is the site's «Проверит учитель».
     verdictCorrect: "Автопроверка: верно",
     verdictCorrectLater: "Автопроверка: верно, но не с первого раза",
     verdictRedo: "Автопроверка: перерешай",
+    verdictMissing: "Автопроверка: на фото не нашли",
+    // The verdict of a check before the last one: the last photos had nothing about the number, and the old word is not about them.
+    verdictRedoEarlier: "Прошлая проверка: перерешай",
+    verdictTeacherEarlier: "Прошлое решение проверит учитель",
+    // What the check has read: «Ответ: …» alone could be the right one.
+    answer: "Твой ответ на фото: {answer}",
     answerExpandA11y: "Показать ответ полностью: {answer}",
     answerCollapseA11y: "Свернуть ответ: {answer}"
   },
@@ -93,8 +127,10 @@ const ru = {
     // The outcome of a number where the site's one word leaves a question: `results.PARTIAL` is «С ошибками», and under it
     // stood «Верно.»
     partial: "Засчитано, но не с первого раза или с недочётами",
-    // Under «Проверит учитель», in place of the site's «Покажи его учителю»: nothing is left for the student to do
-    withTeacher: "Фото не разобрали. Решение у учителя, он проверит",
+    // In place of the site's «Проверит учитель» and «Покажи его учителю»: why, who, and nothing is left for the student to do
+    unclear: "Фото не разобрали, проверит учитель",
+    // Over the button of a number his homework has solved already: the lesson asks for it all the same
+    solvedInHomework: "Этот номер уже решён в ДЗ. На занятии отметка отдельная",
     itemA11y: "{index}. № {number}",
     // Spoken when the check of a photo sent from this screen ends: «№ 010208: Перерешай. Ошибка …»
     outcomeA11y: "№ {number}: {outcome}",
@@ -116,12 +152,17 @@ const en: typeof ru = {
     refreshFailed: "Could not refresh the list. Showing saved data.",
     unsent: "photo not sent",
     isNew: "new",
+    changed: "changed",
     emptyNext: "Your teacher sets the homework. Under every problem you can write a question"
   },
   homework: {
     titleLoading: "Homework assignment",
     refreshFailed: "Could not refresh the homework. Showing saved data.",
-    oldMarks: "The marks come from earlier work on these problems",
+    oldMarks: "The marks come from earlier work. New ones come from the auto-check; the teacher can adjust them.",
+    changed: "The teacher changed the homework: {changes}",
+    changedDeadline: "The teacher changed the deadline",
+    solvedBefore: "Already solved earlier, nothing to hand in",
+    withMistakes: "counted with mistakes: {n}",
     noteRetryA11y: "Retry saving the question for No. {number}"
   },
   photos: {
@@ -130,6 +171,15 @@ const en: typeof ru = {
     counter: "{count} of {max}",
     limit: "Up to {max} photos at a time. Hand these in, then add more",
     sentAt: "Sent at {time}",
+    handedIn: "Photos handed in · {n}",
+    handedInAt: "Handed in {date}",
+    alreadyThere: "This photo is already in the homework",
+    alreadyThereForms: ["{n} of the photos is already in the homework", "{n} of the photos are already in the homework"],
+    removeOne: "Remove this photo?",
+    removeOf: "Remove photo {index} of {total}?",
+    removeNote: "It cannot be brought back",
+    remove: "Remove",
+    removing: "Removing…",
     added: "Photos added",
     counterA11y: "Photos attached: {count} of {max}",
     uploadProgressA11y: "Uploading photos: {percent}%",
@@ -137,17 +187,24 @@ const en: typeof ru = {
   },
   check: {
     pollBroken: "The check status is not updating: no connection to the server.",
-    submit: "Hand in for checking",
+    submitForms: ["Hand in for checking · {n} photo", "Hand in for checking · {n} photos"],
+    uploading: "Uploading… {percent}%",
+    optional: "Optional: your marks will not get worse",
     sent: "Sent",
     leave: "You can leave: the result will come to the bell",
     correct: "Correct: {numbers}",
+    counted: "Counted, not on the first try: {numbers}",
     redo: "Redo: {numbers}",
     teacher: "Teacher will check: {numbers}",
+    missing: "Not found in the photos: {numbers}",
     more: "{n} more",
-    notFound: "No. {number} was not found in the photos",
     verdictCorrect: "Auto-check: correct",
     verdictCorrectLater: "Auto-check: correct, but not on the first try",
     verdictRedo: "Auto-check: solve again",
+    verdictMissing: "Auto-check: not found in the photos",
+    verdictRedoEarlier: "Earlier check: solve again",
+    verdictTeacherEarlier: "The teacher will check the earlier solution",
+    answer: "Your answer in the photo: {answer}",
     answerExpandA11y: "Show the full answer: {answer}",
     answerCollapseA11y: "Collapse the answer: {answer}"
   },
@@ -166,7 +223,8 @@ const en: typeof ru = {
     resubmit: "Resubmit",
     submitKept: "Submit photo · {n}",
     partial: "Counted, but not on the first try or with flaws",
-    withTeacher: "The photo was unclear. The teacher has it and will check",
+    unclear: "The photo was unclear, the teacher will check",
+    solvedInHomework: "Already solved in homework. The lesson has its own mark",
     itemA11y: "{index}. No. {number}",
     outcomeA11y: "No. {number}: {outcome}",
     refreshFailed: "Could not refresh the lesson. Showing saved data."

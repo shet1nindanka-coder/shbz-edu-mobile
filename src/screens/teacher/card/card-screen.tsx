@@ -3,19 +3,29 @@ import { View } from 'react-native';
 
 import { LIST_PAGE } from '@/components/list-page';
 import { makeStyles } from '@/theme';
-import { Screen } from '@/ui';
+import { Screen, type IconName } from '@/ui';
+
+/** A row the segment in front adds to the "⋯" of the card (the review's «Скрыть диагностику на время занятия»). */
+export type CardMenuRow = {
+  label: string;
+  icon: IconName;
+  /** Why it cannot be used now; null — it can. */
+  disabledReason: string | null;
+  onSelect: () => void;
+  testID: string;
+};
 
 /**
  * The parts of the student card every segment shares: the header (the student's name, the "⋯" menu and
- * the three segments) and the banners under it (`null` when there is nothing to say). The header takes the
- * segment's own compact controls and shows them before the "⋯" (the review's "hide diagnostics" eye).
+ * the segments) and the banners under it (`null` when there is nothing to say). The header takes the row the segment adds to
+ * the menu.
  */
-export type CardChrome = { header: (actions?: ReactNode) => ReactNode; top: ReactNode | null };
+export type CardChrome = { header: (menuRow?: CardMenuRow) => ReactNode; top: ReactNode | null };
 
 export type CardScreenProps = {
   chrome: CardChrome;
-  /** Icon buttons of the segment for the header, next to the "⋯" menu. */
-  headerActions?: ReactNode;
+  /** The segment's own row of the "⋯" menu. */
+  menuRow?: CardMenuRow;
   /** Sticky bar under the list (the assign segment's "selected · deadline · assign" bar). */
   footer?: ReactNode;
   /**
@@ -30,12 +40,12 @@ export type CardScreenProps = {
  * Frame of the student card (docs/spec/04-teacher-students.md S3): the header with the segments and one
  * segment's own content below it. Each segment is a route of its own, so each renders this frame itself.
  */
-export function CardScreen({ chrome, headerActions, footer, panels = false, children }: CardScreenProps) {
+export function CardScreen({ chrome, menuRow, footer, panels = false, children }: CardScreenProps) {
   const styles = useStyles();
   return (
     <Screen
       testID="teacher-student-screen"
-      header={chrome.header(headerActions)}
+      header={chrome.header(menuRow)}
       footer={footer}
       scroll={false}
       padded={panels}

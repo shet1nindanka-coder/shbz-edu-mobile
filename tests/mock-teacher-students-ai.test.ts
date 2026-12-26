@@ -192,7 +192,7 @@ describe("teacherStudents: AI edit of an issued homework", () => {
 
     mock.clock.advance(MODEL_MS);
     const done = (await api.getHomeworkAiEdit("hw_ilya_far")).edit!;
-    assert.deepEqual([done.status, done.removed, done.added, done.summary], ["done", 1, 2, "Убрано номеров: 1, добавлено: 2."]);
+    assert.deepEqual([done.status, done.removed, done.added, done.summary], ["done", 1, 2, "Убран № 512, добавлены № 513, 514"]);
     const labels = mock.ctx.q.homeworkNumbers("hw_ilya_far").map((number) => number.number);
     assert.equal(labels.length, before + 1);
     assert.equal(labels.includes("512"), false);

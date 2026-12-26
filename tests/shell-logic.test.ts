@@ -15,7 +15,9 @@ import { keepsPassword, loginFailureOf, loginFailureText, loginWaitMinutes, type
 import { SAME_CRASH_MS, crashedAgain, planRetry, rememberRetry } from "@/screens/shell/route-retry";
 import { fixedOffsetZone } from "@/domain/time-zone";
 import { shell as shellStrings } from "@/i18n/mobile/shell";
-import { heldText, newHomeworkIds, newsKey, studentRowTarget, studentRowText, unreadOfHomework } from "@/screens/shell/notification-row";
+import { studentWork as studentWorkStrings } from "@/i18n/mobile/student-work";
+import { checkedHomeworkIds } from "@/domain/check-record";
+import { heldText, homeworkChange, homeworkNews, newsKey, studentRowTarget, studentRowText, unreadOfHomework, type BellHomework } from "@/screens/shell/notification-row";
 import { diffReminders, reminderCategoryOf, reminderIdentifier, type LocalReminder } from "@/services/notifications/reminders";
 
 describe("wait countdown", () => {
@@ -205,41 +207,64 @@ describe("rows of the bell (97-sync-student-shell §2.12)", () => {
 
 // Round 1 of the test people (26.12.2026): «верно — 1, перерешать — 0. Обновлено статусов: 1» named no homework.
 describe("rows of a student's bell", () => {
-  const texts = shellStrings.ru.notifications;
-  const homeworks = new Map([
+  const homeworks = new Map<string, BellHomework>([
     ["hw_1", { label: "ДЗ 1 · Квадратные функции", named: false }],
     ["hw_2", { label: "Логарифмы: повторить ошибки", named: true }],
   ]);
+  const zone = fixedOffsetZone(180);
+  const NOON = Date.parse("2026-12-26T09:00:00.000Z");
+  const at = (minutes: number) => new Date(NOON + minutes * 60_000).toISOString();
   type Row = Parameters<typeof studentRowText>[0] & { readAt: string | null };
-  const row = (type: string, params: Row["params"], assignmentId: string | null = "hw_1", readAt: string | null = null): Row => ({
+  const row = (type: string, params: Row["params"], assignmentId: string | null = "hw_1", readAt: string | null = null, minutes = 0): Row => ({
     type,
     params,
     title: "Заголовок сервера",
     body: "Текст сервера",
     target: assignmentId === null ? null : { screen: "student.homework", assignmentId },
     readAt,
+    createdAt: at(minutes),
   });
-  const said = (item: Row) => {
-    const { title, body } = studentRowText(item, homeworks, texts);
+  const said = (item: Row, rows: Row[] = [item], locale: "ru" | "en" = "ru", known = homeworks) => {
+    const { title, body } = studentRowText(item, { rows, homeworks: known, texts: shellStrings[locale].notifications, locale, zone });
     return [title, body];
   };
 
-  it("a finished check names the homework and what came of it, without zeros", () => {
-    assert.deepEqual(said(row("homework-checked", { correct: 1, incorrect: 1, uncertain: 1, applied: 2 })), [
-      "ДЗ 1 · Квадратные функции",
-      "Проверено: верно 1, перерешать 1, проверит учитель 1",
-    ]);
-    assert.deepEqual(said(row("homework-checked", { correct: 2, incorrect: 0, uncertain: 0, applied: 0 }))[1], "Проверено: верно 2");
-    assert.equal(said(row("homework-checked", { correct: 0, incorrect: 0, uncertain: 0, applied: 0 }))[1], texts.checkedNothing);
+  it("a finished check names the homework and counts what came of it, without zeros", () => {
+    // Round 2: «верно 1» was read as «№ 1» and as «only one is right».
+    const mixed = row("homework-checked", { correct: 1, incorrect: 1, uncertain: 1, applied: 2 });
+    assert.deepEqual(said(mixed), ["ДЗ 1 · Квадратные функции", "Проверено: 1 номер верно, 1 перерешать, 1 проверит учитель"]);
+    assert.equal(said(mixed, [mixed], "en")[1], "Checked: 1 problem correct, 1 to redo, 1 for the teacher");
+    assert.equal(said(row("homework-checked", { correct: 2, incorrect: 0, uncertain: 0, applied: 0 }))[1], "Проверено: 2 номера верно");
+    assert.equal(said(row("homework-checked", { correct: 0, incorrect: 5, uncertain: 0, applied: 0 }))[1], "Проверено: 5 номеров перерешать");
+    assert.equal(said(row("homework-checked", { correct: 0, incorrect: 0, uncertain: 0, applied: 0 }))[1], shellStrings.ru.notifications.checkedNothing);
   });
 
-  it("a new homework is told by its name; an edited one and the rest stay the server's words", () => {
+  // Саша, Даша, round 2 again: the row that had named the numbers became «Проверено: 1 номер верно» after the next hand-in.
+  it("every result names its own numbers, as long as the device has the record of its check", () => {
+    const result = { correct: 1, incorrect: 0, uncertain: 0, applied: 1 };
+    const older = row("homework-checked", result, "hw_1", null, -20);
+    const last = row("homework-checked", result);
+    const other = row("homework-checked", result, "hw_2", null, 5);
+    const rows = [other, last, older];
+    const known = (...checks: { at: string; summary: string | null; completed: boolean }[]) => new Map(homeworks).set("hw_1", { label: "ДЗ 1 · Квадратные функции", named: false, checks });
+    const body = (item: Row, facts: Map<string, BellHomework>, locale: "ru" | "en" = "ru") => said(item, rows, locale, facts)[1];
+    const both = known({ at: at(0), summary: "Верно: 121", completed: true }, { at: at(-20), summary: "Верно: 113 · На фото не нашли: 121", completed: false });
+    assert.equal(body(last, both), "Верно: 121 · ДЗ выполнено");
+    assert.equal(body(older, both), "Верно: 113 · На фото не нашли: 121");
+    assert.equal(body(last, known({ at: at(0), summary: "Correct: 121", completed: true }), "en"), "Correct: 121 · homework done");
+    // Another check, nothing to name: the server's figures.
+    assert.equal(body(older, known({ at: at(0), summary: "Верно: 121", completed: true })), "Проверено: 1 номер верно");
+    assert.equal(body(last, known({ at: at(0), summary: null, completed: false })), "Проверено: 1 номер верно");
+    assert.deepEqual(checkedHomeworkIds(rows), ["hw_2", "hw_1"]);
+  });
+
+  it("a new homework is told by its name, the rest stay the server's words", () => {
     assert.deepEqual(said(row("homework-assigned", { variant: "assigned" })), ["Новое: ДЗ 1 · Квадратные функции", "Текст сервера"]);
     assert.deepEqual(said(row("homework-assigned", { variant: "assigned" }, "hw_2")), ["Новое ДЗ: Логарифмы: повторить ошибки", "Текст сервера"]);
     for (const kept of [
-      row("homework-assigned", { variant: "edited" }),
       row("homework-assigned", { variant: "deadline" }),
       // A homework the app does not know, an old row without params, another kind of news.
+      row("homework-assigned", { variant: "edited", addedNumbers: "121" }, "hw_gone"),
       row("homework-checked", { correct: 1 }, "hw_gone"),
       row("homework-checked", null),
       row("lesson-scheduled", { startsAt: "2026-12-27T14:00:00.000Z" }, null),
@@ -248,8 +273,33 @@ describe("rows of a student's bell", () => {
     }
   });
 
+  // Даша, round 2: «срок 28 декабря, 20:00» in the row about № 121 read as a new deadline.
+  it("a changed homework says what has been changed, the deadline only when it is another one", () => {
+    const set = row("homework-assigned", { variant: "assigned", numbers: "112, 113", deadlineAt: "2026-12-28T17:00:00.000Z" }, "hw_1", null, -600);
+    const edit = (params: Row["params"], assignmentId = "hw_1") => row("homework-assigned", { variant: "edited", deadlineAt: "2026-12-28T17:00:00.000Z", ...params }, assignmentId);
+    const added = edit({ addedNumbers: "121" });
+    assert.deepEqual(said(added, [added, set]), ["Изменено: ДЗ 1 · Квадратные функции", "Добавлен № 121"]);
+    assert.deepEqual(said(added, [added, set], "en"), ["Changed: ДЗ 1 · Квадратные функции", "Added No. 121"]);
+    const both = edit({ addedNumbers: "121", removedNumbers: "010205", deadlineAt: "2026-12-30T17:00:00.000Z" });
+    assert.equal(said(both, [both, set])[1], "Добавлен № 121 · убран № 010205 · срок 30 декабря в 20:00");
+    // The app does not know what was told before: nothing is kept back.
+    const named = edit({ addedNumbers: "121" }, "hw_2");
+    assert.deepEqual(said(named, [named, set]), ["Изменено ДЗ: Логарифмы: повторить ошибки", "Добавлен № 121 · срок 28 декабря в 20:00"]);
+  });
+
+  it("the page of a homework tells of its last change for a day, read or not", () => {
+    const edit = (params: Row["params"], minutes = 0) => row("homework-assigned", { variant: "edited", deadlineAt: "2026-12-28T17:00:00.000Z", ...params }, "hw_1", at(1), minutes);
+    const rows = [edit({ addedNumbers: "121", removedNumbers: "010205" }), edit({ addedNumbers: "118" }, -60), row("homework-assigned", { variant: "assigned" }, "hw_1", null, 5)];
+    const change = (items: Row[], id = "hw_1", minutes = 1) => homeworkChange(items, id, NOON + minutes * 60_000, "ru", zone);
+    assert.deepEqual(change(rows), { text: "добавлен № 121 · убран № 010205", at: at(0) });
+    assert.deepEqual(change([edit({ added: 0, removed: 0 })]), { text: null, at: at(0) });
+    assert.equal(homeworkChange(rows, "hw_1", NOON, "en", zone)?.text, "added No. 121 · removed No. 010205");
+    assert.equal(change(rows, "hw_2"), null);
+    assert.notEqual(change(rows, "hw_1", 24 * 60), null);
+    assert.equal(change(rows, "hw_1", 24 * 60 + 1), null);
+  });
+
   it("leads to the result of the check and to the day of the lesson", () => {
-    const zone = fixedOffsetZone(180);
     assert.deepEqual(studentRowTarget(row("homework-checked", {}), zone), { screen: "student.homework", assignmentId: "hw_1", checked: true });
     assert.deepEqual(studentRowTarget(row("homework-assigned", {}), zone), { screen: "student.homework", assignmentId: "hw_1" });
     const lesson = { type: "lesson-scheduled", params: { startsAt: "2026-12-27T22:30:00.000Z" }, target: { screen: "student.deadlines" as const } };
@@ -257,17 +307,36 @@ describe("rows of a student's bell", () => {
     assert.deepEqual(studentRowTarget({ ...lesson, params: null }, zone), { screen: "student.deadlines" });
   });
 
-  it("knows which homeworks are new and which rows an open homework answers", () => {
+  it("knows which homeworks are new or changed and which rows an open homework answers", () => {
     const rows = [
       row("homework-assigned", { variant: "assigned" }, "hw_1"),
       row("homework-assigned", { variant: "edited" }, "hw_2"),
       row("homework-assigned", { variant: "assigned" }, "hw_3", "2026-12-26T10:00:00.000Z"),
+      row("homework-assigned", { variant: "edited" }, "hw_3", "2026-12-26T10:00:00.000Z"),
       row("homework-checked", { correct: 1 }, "hw_1"),
     ];
     // Артём, 26.12.2026: «новое · 1/4» — it has been checked already.
-    assert.deepEqual([...newHomeworkIds(rows)], []);
-    assert.deepEqual([...newHomeworkIds(rows.filter((item) => item.type !== "homework-checked"))], ["hw_1"]);
+    assert.deepEqual([...homeworkNews(rows)], [["hw_2", { isNew: false, isChanged: true }]]);
+    assert.deepEqual([...homeworkNews(rows.filter((item) => item.type !== "homework-checked"))], [
+      ["hw_1", { isNew: true, isChanged: false }],
+      ["hw_2", { isNew: false, isChanged: true }],
+    ]);
+    const both = [row("homework-assigned", { variant: "edited" }), row("homework-assigned", { variant: "assigned" })];
+    assert.deepEqual([...homeworkNews(both)], [["hw_1", { isNew: true, isChanged: true }]]);
     assert.deepEqual(unreadOfHomework(rows, "hw_1").map((item) => item.type), ["homework-assigned", "homework-checked"]);
     assert.deepEqual(unreadOfHomework(rows, "hw_3"), []);
+  });
+
+  // Анна, round 2: she marked the homework, and «Даша прислала решение» still called her to it.
+  it("a teacher's row about a sent solution is found by its homework, and keeps the server's words", () => {
+    const sent = (assignmentId?: string): Row => ({
+      ...row("homework-submitted", { photos: 2 }, null),
+      target: assignmentId ? { screen: "teacher.student.review", studentId: "usr_dasha", assignmentId } : { screen: "teacher.student.review", studentId: "usr_dasha" },
+    });
+    const rows = [sent("hw_1"), sent("hw_2"), sent()];
+    assert.deepEqual(unreadOfHomework(rows, "hw_1"), [rows[0]]);
+    assert.deepEqual(unreadOfHomework([{ ...sent("hw_1"), readAt: at(0) }], "hw_1"), []);
+    assert.deepEqual(said(rows[0]), ["Заголовок сервера", "Текст сервера"]);
+    assert.equal(homeworkNews(rows).size, 0);
   });
 });

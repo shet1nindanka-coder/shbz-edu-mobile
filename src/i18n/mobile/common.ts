@@ -86,7 +86,11 @@ const ru = {
   // A second press on the lit mark takes it off (05 §1.3): the line that says so, with the way back.
   marks: {
     removed: "Отметка снята",
-    putBack: "Вернуть"
+    putBack: "Вернуть",
+    // The way on from the marks of one number (`MarkFooter`).
+    next: "Дальше: № {n}",
+    // A yellow number counts as done, and nothing on the button says so. {redo} — the word of the mark that gives it back.
+    mistakesMean: "Засчитан: решён не с первого раза или с недочётами. Чтобы переделать — «{redo}»."
   },
   numbers: {
     all: "Все номера",
@@ -95,7 +99,10 @@ const ru = {
     doneOf: "{done}/{total}",
     tileA11y: "{number}, {status}",
     // Over tiles that show only the last three digits.
-    prefix: "Номера начинаются с {prefix}"
+    prefix: "Номера начинаются с {prefix}",
+    // Numbers a homework does not take, folded after the ones that can be picked.
+    counted: "Уже засчитаны ({n})",
+    allCounted: "Все номера темы уже засчитаны"
   },
   // What a statement says about itself when it cannot be shown whole.
   math: {
@@ -104,6 +111,9 @@ const ru = {
   },
   // The one caption of a homework row (`deadlineCaption`). Weekdays are in the genitive («до пятницы»).
   deadline: {
+    // The button of a homework form that has no deadline yet, and the first line of its date sheet.
+    set: "Поставить срок",
+    again: "Как в прошлый раз: {when}",
     none: "без срока",
     done: "выполнено",
     today: "сегодня до {time}",
@@ -200,7 +210,9 @@ const en: typeof ru = {
   },
   marks: {
     removed: "Mark removed",
-    putBack: "Put back"
+    putBack: "Put back",
+    next: "Next: No. {n}",
+    mistakesMean: "Counted: solved not on the first try or with slips. To have it redone, mark “{redo}”."
   },
   numbers: {
     all: "All problems",
@@ -208,13 +220,17 @@ const en: typeof ru = {
     allSolved: "All problems are solved",
     doneOf: "{done}/{total}",
     tileA11y: "{number}, {status}",
-    prefix: "Numbers start with {prefix}"
+    prefix: "Numbers start with {prefix}",
+    counted: "Already counted ({n})",
+    allCounted: "Every problem of the topic is counted"
   },
   math: {
     brokenFormula: "The formula is written with an error",
     noStatement: "No statement on the platform"
   },
   deadline: {
+    set: "Set the deadline",
+    again: "Same as last time: {when}",
     none: "no deadline",
     done: "done",
     today: "today by {time}",

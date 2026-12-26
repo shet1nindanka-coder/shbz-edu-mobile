@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { errorText, isNotFoundError, qk, useApi } from '@/api';
 import type { HomeworkPlanBoardModel, HomeworkPlanItem, HomeworkPlanParticipant, ParticipantPlanRequest } from '@/api/types';
-import { POLLING } from '@/api/types/limits';
+import { META_LIMITS, POLLING } from '@/api/types/limits';
 import { useRetryWait } from '@/components/retry-wait';
 import { serverClockOffset } from '@/domain/server-clock';
 import { format, plural, useI18n } from '@/i18n';
@@ -13,13 +13,16 @@ import { countReady, planSignature, planStateOf, statusRowsOnBoard } from '../sh
 import { usePlanProgressObservers } from '../shared/use-plan-progress-observers';
 import { useAppNavigation, useRefetchOnFocus, useScreenLive, useStillHere } from '@/navigation';
 import { useNowTick } from '@/services/clock';
+import { rememberDeadline, rememberWish, wishOf } from '@/services/homework-memory';
 import { mergeQueryData, refreshQueries } from '@/services/query';
 import {
   countIssuable,
   countIssued,
   issueOutcomeOf,
   issueStampSignature,
+  markDraftIssued,
   markDraftParticipantPending,
+  markDraftUnissued,
   replaceDraftItems,
   setNumberIds,
   stillIssued,
@@ -266,6 +269,12 @@ export function useDraftBoard(planId: string) {
 
   // ───────────────────────────── regenerate ─────────────────────────────
 
+  /**
+   * What this student's set was asked for in words: his own request, else the wish of the form. Null — made by hand, or before
+   * the app was started: the server does not tell. For handlers only, never while rendering: the memory is no state.
+   */
+  const wishFor = (participantId: string) => wishOf(participantId) ?? wishOf(planId);
+
   const regenerate = useMutation({
     // No `params` = «Повторить»: the student's stored request runs once more.
     mutationFn: (input: { participantId: string; params?: ParticipantPlanRequest }) => api.planner.regenerateParticipant(planId, input.participantId, input.params),
@@ -273,7 +282,13 @@ export function useDraftBoard(planId: string) {
       begin();
       setBusyFor(participantId, 'regenerate');
     },
-    onSuccess: (accepted, { participantId }) => {
+    onSuccess: (accepted, { participantId, params }) => {
+      // The words of a whole set begin the next request of it. An empty one repeats what was asked before, an edit is about
+      // single numbers. One student's own request is not the wish of the others.
+      if (params && !('edit' in params) && params.teacherNote !== '') {
+        const minutes = wishFor(participantId)?.minutes ?? META_LIMITS.homeworkDailyMinutes.default;
+        rememberWish(data?.participants.length === 1 ? planId : participantId, { note: params.teacherNote, minutes });
+      }
       // The stale timer restarts from the moment the server accepted the request.
       patchBoard((current) => markDraftParticipantPending(current, participantId, accepted.planRequestedAt));
       invalidateDraftLists(queryClient);
@@ -311,6 +326,9 @@ export function useDraftBoard(planId: string) {
     },
     onSuccess: (result) => {
       const outcome = issueOutcomeOf(result);
+      // The notice, «Выдано» in the header and the button that leaves it come in one frame.
+      patchBoard((current) => markDraftIssued(current, result.issued, new Date(now).toISOString()));
+      if (result.issued.length > 0 && data?.deadlineAt) rememberDeadline(data.deadlineAt);
       if (outcome.notice === 'issuedTo') {
         setNotice({
           tone: 'success',
@@ -355,7 +373,10 @@ export function useDraftBoard(planId: string) {
       begin();
       setDraftBusy('undoIssue');
     },
-    onSuccess: () => setNotice({ tone: 'success', text: t.issueUndone }),
+    onSuccess: (_result, assignmentIds) => {
+      patchBoard((current) => markDraftUnissued(current, assignmentIds));
+      setNotice({ tone: 'success', text: t.issueUndone });
+    },
     onError: (error) => setNotice({ tone: 'error', text: errorText(error, t.undoFailed) }),
     onSettled: () => {
       setDraftBusy(null);
@@ -375,6 +396,7 @@ export function useDraftBoard(planId: string) {
     },
     onSuccess: (saved) => {
       patchBoard((current) => ({ ...current, deadlineAt: saved.deadlineAt }));
+      if (saved.deadlineAt) rememberDeadline(saved.deadlineAt);
       invalidateDraftLists(queryClient);
     },
     onError: (error) => {
@@ -433,6 +455,7 @@ export function useDraftBoard(planId: string) {
     addNumbers,
     regenerate: (participantId: string) => regenerate.mutate({ participantId }),
     askAi,
+    wishFor,
     issueOne: (participantId: string) => issue.mutate(participantId),
     issueAll: () => issue.mutate(null),
     undoIssue: (assignmentIds: readonly string[]) => undoIssue.mutate(assignmentIds),

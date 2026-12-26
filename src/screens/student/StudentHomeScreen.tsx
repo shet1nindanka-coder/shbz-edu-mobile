@@ -3,29 +3,28 @@ import { useMemo } from 'react';
 import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
+import type { HomeworkSummaryDto } from '@/api/types';
 import { useScheduleChangeRefresh } from '@/components/schedule-refresh';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
-import { deadlineCaption } from '@/domain/deadline-caption';
-import { homeworkDaysLeft } from '@/domain/homework-deadline';
 import { correctedNow } from '@/domain/server-clock';
 import { showStudentStarter } from '@/domain/student-starter';
-import { format, plural, useI18n } from '@/i18n';
+import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { useCurrentUser } from '@/providers';
-import { ShellAppBar, useNewHomeworkIds, useStreakToday, useStudentStreak } from '@/screens/shell';
+import { ShellAppBar, useHomeworkNews, useStreakToday, useStudentStreak } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { ListCard, ListRow, LoadingState, Notice, Panel, Panels, Screen, Text, TextButton } from '@/ui';
 
-import { moreHomeworks, selectUpcoming, toDeadlineItems, type DeadlineItem } from './study/deadline-model';
+import { upcomingHomeworks } from './study/home-model';
 import { ProgressCard } from './study/progress-card';
 import { RefreshError, staleDataFailure } from './study/refresh-error';
 import { countUpcomingOpenLessons, splitStudentSchedule } from './study/schedule-model';
 import { ScheduleNextUp } from './study/schedule-next-up';
 import { StarterCard } from './study/starter-card';
 import { WeekCard } from './study/week-card';
-import { HomeworkStateCaption } from './work/homework-state-caption';
+import { HomeworkCard } from './work/homework-card';
 
 /** The clock of the next-up card (site `TICK_MS`): «Перейти к занятию» appears without a refetch. */
 const TICK_MS = 20_000;
@@ -33,12 +32,13 @@ const TICK_MS = 20_000;
 /**
  * `student.home` — «Обзор» (93-sync-student S1; layout: docs/design/glass-over-paper.md, the text diet of §1a).
  * From the top: the next lesson (the one after it within a week under a hairline); then either «С чего
- * начать» for a newcomer — no homework, no marks, no streak — or the nearest homeworks as rows (a title, the
- * deadline, «1/3»; what is to be handed in next stands first, the overdue ones last), «Все ДЗ» with the number of
- * overdue ones when not every homework fits, the week and «Мой прогресс» by topic. Nothing stands above a card (98 §3.7): the
- * lesson and the homeworks explain themselves, the week and the progress have their titles inside.
+ * начать» for a newcomer — no homework, no marks, no streak — or the nearest homeworks, the very rows of «дз» (`HomeworkCard`:
+ * «фото не отправлено · до вторника», «Проверяется…», «1/3»; what is to be handed in next stands first, the overdue ones last),
+ * «Все ДЗ» with the number of overdue ones when not every homework fits, the week and «Мой прогресс» by topic. Nothing stands
+ * above a card (98 §3.7): the lesson and the homeworks explain themselves, the week and the progress have their titles inside.
  *
- * Reads the light deadline list, the shell's streak query, the shared schedule cache and the progress topics.
+ * Reads the list of homeworks — one cache entry with «дз», so the two pages cannot disagree —, the shell's streak query, the
+ * shared schedule cache and the progress topics.
  * Freshness (00 §2.3): the realtime bridge invalidates them on the student's own events, they are refetched
  * when the tab regains focus with stale data, the schedule re-reads itself when a lesson starts or ends,
  * and pull-to-refresh re-queries everything.
@@ -48,9 +48,15 @@ export function StudentHomeScreen() {
   const theme = useTheme();
   const api = useApi();
   const user = useCurrentUser();
-  const { dict, m, locale, zone } = useI18n();
+  const { dict, m } = useI18n();
   const navigation = useAppNavigation();
 
+  const homeworks = useQuery({
+    queryKey: qk('studentWork', 'listHomeworks'),
+    queryFn: ({ signal }) => api.studentWork.listHomeworks({ signal }),
+  });
+  // Not for this page: the names of the homeworks in the bell and the day of the streak live on this read (`use-shell-data`), and
+  // the overview is the page that makes it. Nothing here waits for it.
   const deadlines = useQuery({
     queryKey: qk('studentStudy', 'getHomeworkDeadlines'),
     queryFn: () => api.studentStudy.getHomeworkDeadlines(),
@@ -63,21 +69,20 @@ export function StudentHomeScreen() {
     queryKey: qk('studentStudy', 'getProgressTopics'),
     queryFn: ({ signal }) => api.studentStudy.getProgressTopics({ signal }),
   });
-  const newIds = useNewHomeworkIds();
+  const news = useHomeworkNews();
   const streak = useStudentStreak();
   // The same day the streak is counted on everywhere in the shell.
   const streakToday = useStreakToday();
-  const { refreshing, refresh } = usePullRefresh([deadlines, streak, schedule, progress]);
-  useRefetchOnFocus([deadlines, streak, schedule, progress]);
+  const { refreshing, refresh } = usePullRefresh([homeworks, deadlines, streak, schedule, progress]);
+  useRefetchOnFocus([homeworks, deadlines, streak, schedule, progress]);
   useScheduleChangeRefresh(schedule.data?.lessons, schedule.data?.serverNow, schedule.refetch);
 
   const deviceNow = useNowTick(TICK_MS);
   const now = schedule.data
     ? correctedNow(schedule.data.serverNow, schedule.dataUpdatedAt, deviceNow)
-    : correctedNow(deadlines.data?.serverNow, deadlines.dataUpdatedAt, deviceNow);
-  const items = useMemo(() => (deadlines.data ? toDeadlineItems(deadlines.data.items, locale) : null), [deadlines.data, locale]);
-  const upcoming = items ? selectUpcoming(items, now) : null;
-  const more = items ? moreHomeworks(items, now) : null;
+    : correctedNow(homeworks.data?.serverNow, homeworks.dataUpdatedAt, deviceNow);
+  const assignments = homeworks.data?.assignments ?? [];
+  const { upcoming, more } = upcomingHomeworks(assignments, now);
   const lessons = useMemo(() => schedule.data?.lessons ?? [], [schedule.data]);
   const own = useMemo(() => splitStudentSchedule(lessons).own, [lessons]);
 
@@ -88,18 +93,18 @@ export function StudentHomeScreen() {
   // A newcomer — no homework, no marks, no streak — gets the next step instead of zeros (owner, 09.12.2026).
   // Decided once all three reads have answered, so the page does not switch under the eye.
   const starter =
-    deadlines.data && progress.data && streak.data
+    homeworks.data && progress.data && streak.data
       ? showStudentStarter({
-          homeworkCount: deadlines.data.items.length,
+          homeworkCount: assignments.length,
           progressTopicCount: progress.data.topics.length,
           currentStreak: streak.data.currentStreak,
           solvedThisWeek: streak.data.solvedThisWeek,
         })
       : false;
-  const settled = Boolean(deadlines.data) && !progress.isPending && !streak.isPending;
+  const settled = Boolean(homeworks.data) && !progress.isPending && !streak.isPending;
 
   const openLesson = () => navigation.open({ screen: 'student.lesson' });
-  const openHomework = (item: DeadlineItem) => navigation.open({ screen: 'student.homework', assignmentId: item.assignmentId });
+  const openHomework = (homework: HomeworkSummaryDto) => navigation.open({ screen: 'student.homework', assignmentId: homework.id });
 
   const nextUp = <ScheduleNextUp variant="lesson" lessons={own} now={now} onEnterLesson={openLesson} onOpenLesson={(lesson) => navigation.open({ screen: 'student.deadlines', lesson: lesson.id })} />;
   const starterCard = (
@@ -112,53 +117,28 @@ export function StudentHomeScreen() {
   );
 
   const homeworkRows = (inset?: number) =>
-    !upcoming ? null : upcoming.length === 0 ? (
+    upcoming.length === 0 ? (
       // «Пока нет назначенных ДЗ» is for one who has never had any; who has done them all is told so, as in «дз».
       <ListRow
-        title={items?.length ? dict.student.submissions.allDone : dict.student.upcoming.empty}
+        title={assignments.length > 0 ? dict.student.submissions.allDone : dict.student.upcoming.empty}
         titleLines={2}
         inset={inset}
+        divider={false}
         testID="home-upcoming-empty"
       />
     ) : (
-      upcoming.map((item, index) => {
-        const done = item.status === 'DONE';
-        const caption = deadlineCaption(item.deadlineAt, done, now, locale, m.common.deadline, zone);
-        const left = homeworkDaysLeft(new Date(item.deadlineAt), new Date(now), zone, done);
-        const leftText = !left
-          ? null
-          : left.days === 0
-            ? dict.student.daysLeft.today
-            : format(plural(locale, left.days, dict.student.daysLeft.forms), { n: left.days });
-        const figure = format(m.common.numbers.doneOf, { done: item.solvedNumbers, total: item.totalNumbers });
-        const tone = caption.attention ? 'attention' : caption.urgent ? 'warning' : 'muted';
-        const isNew = newIds.has(item.assignmentId);
-        const spoken = isNew ? `${m.studentWork.list.isNew}, ${caption.text}` : caption.text;
-        const label = [
-          format(m.studentWork.list.rowA11y, { title: item.label, caption: spoken, done: figure }),
-          leftText,
-          item.mistakesNumbers > 0 ? format(dict.student.deadlineList.withMistakes, { n: item.mistakesNumbers }) : null,
-        ]
-          .filter(Boolean)
-          .join('. ');
-        return (
-          <ListRow
-            key={item.id}
-            title={item.label}
-            titleLines={3}
-            subtitle={caption.text}
-            // Overdue is red; a day or less left is the owner's warning yellow (94 R25).
-            subtitleTone={tone}
-            subtitleNode={isNew ? <HomeworkStateCaption state={m.studentWork.list.isNew} deadline={caption.text} tone={tone} /> : undefined}
-            meta={figure}
-            divider={more !== null || index < upcoming.length - 1}
-            inset={inset}
-            onPress={() => openHomework(item)}
-            accessibilityLabel={label}
-            testID={`home-upcoming-card-${item.id}`}
-          />
-        );
-      })
+      upcoming.map((homework, index) => (
+        <HomeworkCard
+          key={homework.id}
+          homework={homework}
+          nowMs={now}
+          news={news.get(homework.id)}
+          onOpen={openHomework}
+          divider={more !== null || index < upcoming.length - 1}
+          inset={inset}
+          testID={`home-upcoming-card-${homework.id}`}
+        />
+      ))
     );
   const overdueText = more && more.overdue > 0 ? format(dict.student.upcoming.overdueCount, { n: more.overdue }) : null;
   const allHomeworks = (inset?: number) =>
@@ -203,21 +183,21 @@ export function StudentHomeScreen() {
       testID="home-progress-error"
     />
   ) : null;
-  const refreshFailure = staleDataFailure([deadlines]);
+  const refreshFailure = staleDataFailure([homeworks]);
   const refreshError = refreshFailure ? <RefreshError error={refreshFailure.error} testID="home-refresh-error" /> : null;
 
   // A tablet keeps one width from the first frame: a header that jumps when the data comes is worse than a wide skeleton.
-  if (isLoadFailed(deadlines) && !deadlines.data) {
+  if (isLoadFailed(homeworks) && !homeworks.data) {
     return (
       <Screen testID="student-home-screen" header={header} maxWidth={theme.tablet ? 'full' : undefined} refreshing={refreshing} onRefresh={refresh}>
         {/* No «На главную» here: this is the home screen. «Попробовать снова» re-reads everything. */}
         <LoadFailure
           query={{
-            isError: deadlines.isError,
-            error: deadlines.error,
-            failureReason: deadlines.failureReason,
-            fetchStatus: deadlines.fetchStatus,
-            errorUpdatedAt: deadlines.errorUpdatedAt,
+            isError: homeworks.isError,
+            error: homeworks.error,
+            failureReason: homeworks.failureReason,
+            fetchStatus: homeworks.fetchStatus,
+            errorUpdatedAt: homeworks.errorUpdatedAt,
             refetch: refresh,
           }}
           testID="home-error"

@@ -25,6 +25,7 @@ import {
 } from '@/services/query';
 
 import { getQueryClient } from './query';
+import { rememberSavedNote } from './saved-note';
 import { getAppRuntime } from './services';
 
 /** What a pending-write handler receives. */
@@ -98,6 +99,7 @@ function registerStudentNoteWrite(target: PendingWritesQueue<PendingWriteContext
     async (write, { api, queryClient }) => {
       const saved = await api.studentStudy.saveNumberNote(write.id, write.payload.note);
       // The note is shown on the number screen and inside a homework.
+      rememberSavedNote(queryClient, write.id, saved.note);
       void queryClient.invalidateQueries({ queryKey: qk('studentStudy', 'getNumberDetail') });
       void queryClient.invalidateQueries({ queryKey: qk('studentWork', 'getHomework') });
       return saved;

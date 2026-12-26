@@ -35,7 +35,7 @@ export type ClassRowView = {
  * the student's sheet and the tablet panel say the same words with the same minutes.
  */
 export function useBoardSignals() {
-  const { dict, locale, zone } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.lessonBoard;
   const overview = t.overview;
 
@@ -46,13 +46,13 @@ export function useBoardSignals() {
     return dict.students.lessonResult[segment];
   };
 
-  const signalView = (signal: BoardSignal, row: Pick<ClassOverviewRow, 'present' | 'joinedAt' | 'studentName'>): SignalView | null => {
+  const signalView = (signal: BoardSignal, row: Pick<ClassOverviewRow, 'present' | 'joinedAt' | 'studentName' | 'total'>): SignalView | null => {
     const drawn = isDrawnSignal(signal);
     const quiet = { color: 'textMuted', urgent: false, drawn, tellsAbsence: false } as const;
     switch (signal?.kind) {
       case 'planFailed':
         // The reason is the red notice of the student's sheet.
-        return { text: dict.planner.common.error, color: 'redText', urgent: true, drawn, tellsAbsence: false };
+        return { text: row.total > 0 ? m.planner.planState.editFailed : m.planner.planState.pickFailed, color: 'redText', urgent: true, drawn, tellsAbsence: false };
       case 'planPending':
         // The row spins instead.
         return { ...quiet, text: t.aiSelecting };

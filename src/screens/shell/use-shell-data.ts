@@ -4,15 +4,25 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 
 import { qk, useApi } from '@/api';
-import type { NotificationsResponse } from '@/api/types';
+import type { NotificationItem, NotificationsResponse } from '@/api/types';
+import { checkedHomeworkIds } from '@/domain/check-record';
 import { homeworkAssignmentLabel } from '@/domain/homework-label';
 import { correctedNow } from '@/domain/server-clock';
 import { mskToday } from '@/domain/moscow-time';
 import { useI18n } from '@/i18n';
-import { useRole, useSession } from '@/providers';
+import { useBellRows, useKeptCheckRecords, useRole, useSession } from '@/providers';
 import { useNowTick } from '@/services/clock';
 
-import { newHomeworkIds, newsKey, unreadOfHomework, type HomeworkName } from './notification-row';
+import {
+  homeworkChange,
+  homeworkNews,
+  toldCheck,
+  newsKey,
+  unreadOfHomework,
+  type BellHomework,
+  type HomeworkChange,
+  type HomeworkNews,
+} from './notification-row';
 
 const NOTIFICATIONS_KEY = qk('shell', 'listNotifications');
 
@@ -32,27 +42,49 @@ export function useNotifications() {
   });
 }
 
-/** The cached bell for a screen that only looks at it: this observer never fetches, the shell owns that read. */
-function useCachedNotifications(): NotificationsResponse | undefined {
+/** The deadlines the app has read, for the name of a homework and for the server's clock: this observer never fetches. */
+function useCachedDeadlines() {
   const api = useApi();
-  return useQuery({ queryKey: NOTIFICATIONS_KEY, queryFn: () => api.shell.listNotifications(), enabled: false }).data;
-}
-
-/** Homeworks with an unread «новое ДЗ» in the bell: the word «новое» of their rows. Asks nothing. */
-export function useNewHomeworkIds(): ReadonlySet<string> {
-  return newHomeworkIds(useCachedNotifications()?.notifications ?? []);
-}
-
-/** The names of the student's homeworks for the rows of the bell, from the deadlines the app has read. Asks nothing. */
-export function useHomeworkNames(): ReadonlyMap<string, HomeworkName> {
-  const api = useApi();
-  const { locale } = useI18n();
-  const deadlines = useQuery({
+  return useQuery({
     queryKey: qk('studentStudy', 'getHomeworkDeadlines'),
     queryFn: () => api.studentStudy.getHomeworkDeadlines(),
     enabled: false,
   });
-  return new Map((deadlines.data?.items ?? []).map((item) => [item.id, { label: homeworkAssignmentLabel(item, locale), named: Boolean(item.title?.trim()) }]));
+}
+
+/** Now on the server, to the minute: the answers of the shell have no `serverNow`, the deadlines have. */
+function useShellNow(): number {
+  const deadlines = useCachedDeadlines();
+  const deviceNow = useNowTick(60_000);
+  return correctedNow(deadlines.data?.serverNow, deadlines.dataUpdatedAt, deviceNow);
+}
+
+/** «новое» and «изменено» of the homework rows, by homework: what the bell has unread about them. Asks nothing. */
+export function useHomeworkNews(): ReadonlyMap<string, HomeworkNews> {
+  return homeworkNews(useBellRows() ?? []);
+}
+
+/** What the teacher has changed in this homework within a day, read or not; null — nothing. Asks nothing. */
+export function useHomeworkChange(assignmentId: string): HomeworkChange | null {
+  const { locale, zone } = useI18n();
+  const now = useShellNow();
+  return homeworkChange(useBellRows() ?? [], assignmentId, now, locale, zone);
+}
+
+/**
+ * The student's homeworks for the rows of the bell: their names, from the deadlines the app has read, and the ends of their checks,
+ * as the device keeps them (`useCheckRecords`). Asks nothing.
+ */
+export function useBellHomeworks(rows: readonly NotificationItem[]): ReadonlyMap<string, BellHomework> {
+  const { locale, m } = useI18n();
+  const names = useCachedDeadlines().data?.items ?? [];
+  const records = useKeptCheckRecords(checkedHomeworkIds(rows));
+  return new Map(
+    names.map((item) => [
+      item.id,
+      { label: homeworkAssignmentLabel(item, locale), named: Boolean(item.title?.trim()), checks: records.get(item.id)?.map((record) => toldCheck(record, m.studentWork.check)) },
+    ]),
+  );
 }
 
 /** Marks one row of the bell read, or all of them (no id): at once on the screen, a failure is ignored as on the site. */
@@ -95,7 +127,7 @@ export function useMarkNotificationsRead() {
  * server once: a refusal is not repeated.
  */
 export function useReadHomeworkNews(assignmentId: string, looking: boolean): void {
-  const rows = useCachedNotifications()?.notifications;
+  const rows = useBellRows();
   const { mutate } = useMarkNotificationsRead();
   const told = useRef(new Set<string>());
   useEffect(() => {
@@ -128,12 +160,5 @@ export function useStudentStreak() {
  * This observer never fetches — the overview and the reminders own that read; it only follows the cache.
  */
 export function useStreakToday(): string {
-  const api = useApi();
-  const deadlines = useQuery({
-    queryKey: qk('studentStudy', 'getHomeworkDeadlines'),
-    queryFn: () => api.studentStudy.getHomeworkDeadlines(),
-    enabled: false,
-  });
-  const deviceNow = useNowTick(60_000);
-  return mskToday(correctedNow(deadlines.data?.serverNow, deadlines.dataUpdatedAt, deviceNow));
+  return mskToday(useShellNow());
 }

@@ -6,6 +6,7 @@ import { isApiError, isSessionExpired, type ApiError } from '@/api/errors';
 import type { AuthenticatedUser, LoginRequest, UserRole } from '@/api/types';
 import { clearViewerHandoff } from '@/navigation/viewer-handoff';
 import { clearFileCache } from '@/services/files';
+import { forgetHomeworkMemory } from '@/services/homework-memory';
 import { subscribeOnline } from '@/services/network';
 import { clearOneShotNotices } from '@/services/notices';
 import { clearNumberDrafts } from '@/services/number-drafts';
@@ -107,6 +108,7 @@ async function clearSessionData(options: { keepPendingWrites: boolean }): Promis
   clearViewerHandoff();
   clearOneShotNotices();
   clearNumberDrafts();
+  forgetHomeworkMemory();
   try {
     clearFileCache();
   } catch {

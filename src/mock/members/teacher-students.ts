@@ -714,12 +714,6 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
 
     const numbers = q.homeworkNumbers(assignment.id);
     const topicId = pickMainTopicId(numbers.map((number) => number.topicId), assignment.topicId) ?? assignment.topicId;
-    const summary = format(getMobileDictionary(locale).teacher.aiEditScript.summary, { removed: plan.remove.length, added: plan.add.length });
-    store.homeworks.update(assignment.id, {
-      topicId,
-      aiEdit: { ...state, status: "done", finishedAt, summary, removed: plan.remove.length, added: plan.add.length },
-      updatedAt: now,
-    });
 
     const topicRow = (id: string) => {
       const topic = q.topic(id);
@@ -730,6 +724,21 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       const number = q.number(id);
       return number ? [{ id: number.id, number: number.number }] : [];
     });
+    // The codes, for the student's row of the bell («Добавлен № 204») and for the teacher's notice alike.
+    const addedNumbers = homeworkNumbersLabel(plan.add, labelsOf(plan.add));
+    const removedNumbers = homeworkNumbersLabel(plan.remove, labelsOf(plan.remove));
+    const script = getMobileDictionary(locale).teacher.aiEditScript;
+    const said = [
+      removedNumbers && format(plan.remove.length > 1 ? script.removedMany : script.removedOne, { numbers: removedNumbers }),
+      addedNumbers && format(plan.add.length > 1 ? script.addedMany : script.addedOne, { numbers: addedNumbers }),
+    ]
+      .filter(Boolean)
+      .join(", ");
+    store.homeworks.update(assignment.id, {
+      topicId,
+      aiEdit: { ...state, status: "done", finishedAt, summary: said.charAt(0).toUpperCase() + said.slice(1), removed: plan.remove.length, added: plan.add.length },
+      updatedAt: now,
+    });
     ctx.notify.create({
       userId: assignment.studentId,
       type: "homework-assigned",
@@ -739,9 +748,8 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         topicCount: topics.length,
         added: plan.add.length,
         removed: plan.remove.length,
-        // The codes: the text names them («Добавлен № 204»).
-        addedNumbers: homeworkNumbersLabel(plan.add, labelsOf(plan.add)),
-        removedNumbers: homeworkNumbersLabel(plan.remove, labelsOf(plan.remove)),
+        addedNumbers,
+        removedNumbers,
         deadlineAt: assignment.deadlineAt,
       },
       href: homeworkHref(assignment.id),

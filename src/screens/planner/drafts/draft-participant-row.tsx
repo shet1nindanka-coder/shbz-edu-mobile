@@ -20,8 +20,8 @@ export type DraftParticipantRowProps = {
 
 /**
  * One student of a homework draft: avatar, name and ONE element on the right — a spinner while the AI selects, «Выдано»
- * once he has the homework, else the number of problems in his set. A caption appears only when the pick failed («Ошибка»,
- * red), the set is empty («номеров пока нет») or two students have the same name (the login). The whole row opens the
+ * once he has the homework, else the number of problems in his set. A caption appears only when the pick failed («ИИ не
+ * подобрал номера», red), the set is empty («номеров пока нет») or two students have the same name (the login). The whole row opens the
  * student's set.
  */
 export function DraftParticipantRow({ participant, caption, planPending, selected = false, divider, onPress }: DraftParticipantRowProps) {

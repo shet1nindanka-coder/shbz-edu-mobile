@@ -1,15 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 
 import { errorText, isNotFoundError, qk, useApi } from '@/api';
 import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, type ScreenParams } from '@/navigation';
 import { DetailAppBar, NotFoundScreen, useBackTitle } from '@/screens/shell';
+import { peekDraftSeed, takeDraftSeed, type HomeworkDraftSeed } from '@/services/homework-memory';
 import { useTheme } from '@/theme';
 import { EmptyState, LoadingState, Notice, Screen } from '@/ui';
 
 import { DraftForm } from './drafts/draft-form';
-import { draftSourceKey, draftSourceOf, type DraftSource } from './drafts/drafts-logic';
+import { draftFormStart, draftSourceKey, draftSourceOf, type DraftSource } from './drafts/drafts-logic';
 import { TargetChooser } from './lessons/target-chooser';
 
 /** Route params of `planner.draftNew` (docs/spec/98-sync-contract.md §5.1; `ScreenParams` in src/navigation/routes.ts). */
@@ -20,6 +22,9 @@ export type PlannerDraftNewScreenProps = ScreenParams['planner.draftNew'];
  * the student chooser; with a student — from his card, or just chosen — on the form; with a lesson («Выдать ДЗ по
  * итогам», optionally narrowed to one student) on the form for its participants. Choosing and «Сменить» set the params of
  * this very screen, so "back" always leaves it.
+ *
+ * Another screen may lay down how the form begins («Такое же ещё ученику»): the page takes it when it opens and keeps it for as
+ * long as it is open, so it survives the choice of the student and never turns up in the next homework.
  */
 export function PlannerDraftNewScreen({ lessonId, studentId }: PlannerDraftNewScreenProps) {
   const { dict, m } = useI18n();
@@ -27,6 +32,10 @@ export function PlannerDraftNewScreen({ lessonId, studentId }: PlannerDraftNewSc
   const source = draftSourceOf({ lessonId, studentId });
   // «‹ Черновики ДЗ» from the list, also after a student has been chosen; «‹ Назад» from the student's card and the lesson board.
   const backTitle = useBackTitle();
+  const [seed] = useState(peekDraftSeed);
+  useEffect(() => {
+    takeDraftSeed();
+  }, []);
 
   if (!source) {
     return (
@@ -42,10 +51,10 @@ export function PlannerDraftNewScreen({ lessonId, studentId }: PlannerDraftNewSc
     );
   }
   // A different source is a different form: its fields must not survive the change.
-  return <DraftNew key={draftSourceKey(source)} source={source} backTitle={backTitle} />;
+  return <DraftNew key={draftSourceKey(source)} source={source} seed={seed} backTitle={backTitle} />;
 }
 
-function DraftNew({ source, backTitle }: { source: DraftSource; backTitle: string }) {
+function DraftNew({ source, seed, backTitle }: { source: DraftSource; seed: HomeworkDraftSeed | null; backTitle: string }) {
   const theme = useTheme();
   const api = useApi();
   const navigation = useAppNavigation();
@@ -109,6 +118,12 @@ function DraftNew({ source, backTitle }: { source: DraftSource; backTitle: strin
     ) : undefined;
 
   return (
-    <DraftForm form={data} header={header} top={top} onChangeStudent={fromLesson ? undefined : () => navigation.setParams({ studentId: undefined })} />
+    <DraftForm
+      form={data}
+      start={draftFormStart(seed, data)}
+      header={header}
+      top={top}
+      onChangeStudent={fromLesson ? undefined : () => navigation.setParams({ studentId: undefined })}
+    />
   );
 }

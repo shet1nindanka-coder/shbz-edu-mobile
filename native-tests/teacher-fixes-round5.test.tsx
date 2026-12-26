@@ -84,7 +84,7 @@ describe('the fallback topic is pinned once the pinned one is deleted (#413)', (
     expect(await pressTestId(app, `assign-number-${picked.number}`)).toBe(true);
     await app.settle();
     const barBefore = textOf(byTestId(app, 'assign-bar')!);
-    expect(barBefore).toContain('1');
+    expect(String(byTestId(app, 'assign-submit')!.props.accessibilityLabel)).toContain('Выбрано: 1');
 
     // Then the developer moved the third topic to the top.
     await app.rntl.act(async () => {

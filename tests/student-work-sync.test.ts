@@ -12,6 +12,8 @@ import {
   conditionInPdf,
   daysLeftText,
   deadlineTone,
+  heldChanges,
+  homeworkFact,
   homeworkHint,
   homeworkUrgency,
   joinAnswer,
@@ -70,9 +72,29 @@ describe("homework detail", () => {
     { homeworkNumberId: "d", topicId: "t3", topicTitle: "Логарифмы", topicTheoryFile: null },
   ];
 
-  it("one hint per screen: overdue wins", () => {
-    assert.equal(homeworkHint(true), "overdue");
-    assert.equal(homeworkHint(false), "status");
+  it("one line about the marks: overdue wins, then where they are from", () => {
+    assert.equal(homeworkHint(true, true), "overdue");
+    assert.equal(homeworkHint(false, true), "oldMarks");
+    assert.equal(homeworkHint(false, false), "status");
+  });
+
+  // Даша, round 2: the bell brought her to a homework with one more number, and nothing on the page said which.
+  it("one fact under the bar: changed since the hand-in, solved before it, counted with mistakes", () => {
+    const quiet = { changedAt: null, handedInAt: null, completed: false, untouched: true, mistakes: 0 };
+    const at = (hour: number) => `2026-12-26T${hour}:00:00.000Z`;
+    assert.equal(homeworkFact(quiet), null);
+    assert.equal(homeworkFact({ ...quiet, changedAt: at(12), mistakes: 2, completed: true }), "changed");
+    assert.equal(homeworkFact({ ...quiet, changedAt: at(12), handedInAt: at(11), untouched: false }), "changed");
+    // Handed in since: he has seen it.
+    assert.equal(homeworkFact({ ...quiet, changedAt: at(12), handedInAt: at(13), untouched: false }), null);
+    assert.equal(homeworkFact({ ...quiet, completed: true, mistakes: 1 }), "solvedBefore");
+    assert.equal(homeworkFact({ ...quiet, completed: true, untouched: false, handedInAt: at(11), mistakes: 1 }), "withMistakes");
+    assert.equal(homeworkFact({ ...quiet, completed: true, untouched: false, handedInAt: at(11) }), null);
+  });
+
+  it("the change breaks between its parts, not inside one, and no dot hangs at the end of a line", () => {
+    assert.equal(heldChanges("добавлены № 308, 310 · убран № 211"), "добавлены\u00a0№\u00a0308, 310; убран\u00a0№\u00a0211");
+    assert.equal(heldChanges("added Nos. 308, 310 · removed No. 211"), "added\u00a0Nos.\u00a0308, 310; removed\u00a0No.\u00a0211");
   });
 
   // Кирилл, 26.12.2026: a homework nobody has touched was red the moment it was set.

@@ -171,7 +171,9 @@ describe('homework-draft "add a problem": the one number picker (#121; 97-sync-s
     expect(hasTestId(app, 'draft-add-sheet')).toBe(true);
     // The topic of the draft first; a number that is in the set is not offered.
     expect(byTestId(app, 'draft-add-number-010206')).toBeNull();
-    // 010203 is counted already: the card says why and does not answer.
+    // 010203 is counted already: folded after the numbers that can be added, the card says why and does not answer.
+    expect(byTestId(app, 'draft-add-number-010203')).toBeNull();
+    await tap(app, '#draft-add-counted-toggle');
     expect(isDisabled(byTestId(app, 'draft-add-number-010203'))).toBe(true);
     expect(String(byTestId(app, 'draft-add-number-010203')?.props.accessibilityLabel)).toContain('Уже засчитан ученику');
     expect(isDisabled(byTestId(app, 'draft-add-submit'))).toBe(true);

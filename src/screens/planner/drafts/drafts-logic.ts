@@ -13,6 +13,7 @@ import type {
   IssueResult,
   LessonBankTopic,
   LessonBoardItem,
+  StudentHomeworkDraft,
 } from '@/api/types';
 import { LIMITS, META_LIMITS } from '@/api/types/limits';
 import type { PickerTopic } from '@/components/lesson-number-picker';
@@ -26,8 +27,10 @@ import { keepTogether } from '@/domain/keep-together';
 import { toEpochMs } from '@/domain/moscow-time';
 import { planErrorCodeOf } from '@/domain/plan-error';
 import { formatDuration, type DurationTexts } from '@/domain/teacher-hours';
-import { DEVICE_ZONE, parseLocalDateTimeInput, type DisplayZone } from '@/domain/time-zone';
+import { DEVICE_ZONE, parseLocalDateTimeInput, toLocalDateTimeInput, type DisplayZone } from '@/domain/time-zone';
+import { topicOfSet, topicsMeantIn } from '@/domain/topic-of-set';
 import { format, type Locale } from '@/lib/i18n';
+import type { HomeworkDraftSeed, HomeworkWish } from '@/services/homework-memory';
 
 // ───────────────────────────── list ─────────────────────────────
 
@@ -137,6 +140,46 @@ export function draftFormReady(state: Pick<DraftFormState, 'mode' | 'deadlineAt'
 
 const DAILY = META_LIMITS.homeworkDailyMinutes;
 
+/** What the form opens with; `mode: null` — the form's own default. */
+export type DraftFormStart = Pick<DraftFormState, 'deadlineAt' | 'dailyMinutes' | 'teacherNote' | 'numberIds'> & { mode: DraftMode | null };
+
+/**
+ * The beginning handed over by another screen («Такое же ещё ученику», «Подобрать с ИИ» at the student), as the fields of the
+ * form. It is about the student it names, or about anybody. A deadline that has passed is not offered; of the numbers only those
+ * this student can still be given are left, and with them the form opens on «Выбрать вручную».
+ */
+export function draftFormStart(
+  seed: HomeworkDraftSeed | null,
+  form: Pick<HomeworkPlanNewModel, 'members' | 'topics'>,
+  now: Date = new Date(),
+  zone: DisplayZone = DEVICE_ZONE,
+): DraftFormStart {
+  const solo = form.members.length === 1 ? form.members[0] : undefined;
+  const start = seed && (seed.studentId === undefined || seed.studentId === solo?.id) ? seed : {};
+  const deadlineAt = toLocalDateTimeInput(start.deadlineAt ?? null, zone);
+  const free = new Set(form.topics.flatMap((topic) => topic.numbers.flatMap((number) => (solo && isCountedAsSolved(number.status) ? [] : [number.id]))));
+  const numberIds = (start.numberIds ?? []).filter((id) => free.has(id)).slice(0, LIMITS.maxItemsPerPart);
+  return {
+    deadlineAt: deadlineReady(deadlineAt, now) ? deadlineAt : '',
+    dailyMinutes: clampDailyMinutes(start.minutes ?? DAILY.default),
+    teacherNote: (start.note ?? '').slice(0, META_LIMITS.maxTeacherNoteLength),
+    numberIds,
+    mode: numberIds.length > 0 ? 'manual' : null,
+  };
+}
+
+/**
+ * «Такое же ещё ученику»: the same wish for the AI — it knows what the other student has solved — else, of a set nobody asked for
+ * in words, its numbers. The deadline goes along.
+ */
+export function sameDraftSeed(plan: Pick<HomeworkPlanBoardModel, 'deadlineAt'>, items: readonly Pick<HomeworkPlanItem, 'homeworkNumberId'>[], wish: HomeworkWish | null): HomeworkDraftSeed {
+  const asked = wish !== null && wish.note !== '';
+  return {
+    ...(plan.deadlineAt ? { deadlineAt: plan.deadlineAt } : {}),
+    ...(asked ? { note: wish.note, minutes: wish.minutes } : items.length > 0 ? { numberIds: setNumberIds(items) } : {}),
+  };
+}
+
 export function clampDailyMinutes(value: number): number {
   if (!Number.isFinite(value)) return DAILY.default;
   return Math.min(DAILY.max, Math.max(DAILY.min, Math.round(value)));
@@ -227,6 +270,16 @@ export function draftPickerTopics(
     .sort((left, right) => place(left.id) - place(right.id));
 }
 
+/**
+ * The topic «+ Добавить номер» of a draft opens on: of the student's set; of an empty one — of what it was asked for
+ * («логарифмы, 4 задачи»), which the AI has just found nothing for. Null — the first of the list, the draft's own topic.
+ */
+export function draftAddTopic(bank: readonly LessonBankTopic[], items: readonly Pick<HomeworkPlanItem, 'homeworkNumberId'>[], wish: string): string | null {
+  if (items.length > 0) return topicOfSet(bank, setNumberIds(items));
+  const topics = bank.map((topic) => ({ id: topic.topicId, title: topic.topicTitle }));
+  return topicsMeantIn(wish, topics)[0]?.id ?? null;
+}
+
 /** How many more numbers fit into the set of a draft (40, owner 18.12.2026). */
 export function draftRoom(itemsCount: number): number {
   return Math.max(0, LIMITS.maxItemsPerPart - itemsCount);
@@ -246,6 +299,14 @@ export function isIssued(participant: Pick<HomeworkPlanParticipant, 'issuedAssig
 export function shownPlanError(participant: Pick<HomeworkPlanParticipant, 'issuedAssignmentId' | 'planError'>, deadlineAt: string | null): string | null {
   if (isIssued(participant) || participant.planError === null) return null;
   return deadlineAt !== null && planErrorCodeOf(participant.planError) === 'homeworkParams' ? null : participant.planError;
+}
+
+/** How many other drafts of the student are named under «Свободных номеров по этой просьбе нет». */
+const OTHER_DRAFTS_SHOWN = 2;
+
+/** The other drafts of the student that hold numbers: the ones an AI pick could not take. */
+export function otherDraftsOf(drafts: readonly StudentHomeworkDraft[], planId: string): StudentHomeworkDraft[] {
+  return drafts.filter((draft) => draft.id !== planId && draft.numbersCount > 0).slice(0, OTHER_DRAFTS_SHOWN);
 }
 
 /** Every homework of an issue still stands: none was cancelled since (on the student's card, on another device). */
@@ -321,6 +382,43 @@ export function markDraftParticipantPending(board: HomeworkPlanBoardModel, parti
     ...board,
     participants: board.participants.map((participant) =>
       participant.id === participantId ? { ...participant, planGeneratedAt: null, planError: null, planRequestedAt } : participant,
+    ),
+  };
+}
+
+/**
+ * The answer of an issue on the board at once: whoever got the homework has his stamp, the others stay as they are. Until the
+ * board is read again it would say both «ДЗ выдано» and «Черновик, ученик его не видит», with the button that has just issued it.
+ */
+export function markDraftIssued(board: HomeworkPlanBoardModel, issued: IssueResult['issued'], issuedAt: string): HomeworkPlanBoardModel {
+  const assignments = new Map(issued.map((entry) => [entry.participantId, entry.assignmentId]));
+  return {
+    ...board,
+    participants: board.participants.map((participant) => {
+      const issuedAssignmentId = assignments.get(participant.id);
+      return issuedAssignmentId === undefined ? participant : { ...participant, issuedAssignmentId, issuedAt };
+    }),
+  };
+}
+
+/**
+ * «Отменить» on the board at once: the sets whose homework was cancelled are a draft again, and their numbers are in no homework
+ * till its deadline — «уже в ДЗ до 30 дек.» under them read as if nothing had been taken back.
+ */
+export function markDraftUnissued(board: HomeworkPlanBoardModel, assignmentIds: readonly string[]): HomeworkPlanBoardModel {
+  return {
+    ...board,
+    participants: board.participants.map((participant) =>
+      participant.issuedAssignmentId !== null && assignmentIds.includes(participant.issuedAssignmentId)
+        ? {
+            ...participant,
+            issuedAssignmentId: null,
+            issuedAt: null,
+            inHomeworkUntil: Object.fromEntries(
+              Object.entries(participant.inHomeworkUntil).filter(([id, until]) => until !== board.deadlineAt || !participant.items.some((item) => item.homeworkNumberId === id)),
+            ),
+          }
+        : participant,
     ),
   };
 }

@@ -81,7 +81,11 @@ export function DraftItemCard({ item, inHomeworkUntil, issued, busy, removed, on
         <Card>
           <MathContent value={item.conditionLatex} variant="bare" />
         </Card>
-      ) : null}
+      ) : (
+        <Text variant="small" color="textMuted">
+          {m.common.math.noStatement}
+        </Text>
+      )}
     </View>
   );
 }

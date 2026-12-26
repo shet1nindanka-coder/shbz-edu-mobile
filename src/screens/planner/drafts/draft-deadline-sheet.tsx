@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { useDateTimeLabels } from '@/components/date-time';
+import { useDateTimeLabels, useDeadlineSuggestion } from '@/components/date-time';
 import { parseLocalDateTimeInput, toLocalDateTimeInput, zonedDayKey } from '@/domain/time-zone';
 import { useI18n } from '@/i18n';
 import { BottomSheet, Button, DateTimeField } from '@/ui';
@@ -27,6 +27,7 @@ export function DraftDeadlineSheet({ visible, deadlineAt, pending, disabled, onC
   const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.homeworkPlans.board;
   const labels = useDateTimeLabels();
+  const suggestion = useDeadlineSuggestion();
   const current = toLocalDateTimeInput(deadlineAt, zone);
   const [value, setValue] = useState(current);
   const [shown, setShown] = useState(visible);
@@ -65,6 +66,7 @@ export function DraftDeadlineSheet({ visible, deadlineAt, pending, disabled, onC
         disablePastDays
         placeholder={dict.planner.homeworkPlans.createForm.deadlinePlaceholder}
         accessibilityLabel={dict.planner.homeworkPlans.createForm.deadlineLabel}
+        suggestion={suggestion}
         labels={labels}
         locale={locale}
         disabled={pending}

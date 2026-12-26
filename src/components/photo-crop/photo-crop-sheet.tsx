@@ -1,6 +1,7 @@
 // The crop window of a solution photo (93-sync-student §2.12, §3.8 S8; site components/photo-crop-dialog.tsx):
 // «примерно как в Telegram» — the photo on a dark stage, a frame with corner marks and the outside dimmed,
-// a quarter turn and a reset in a floating glass capsule, «Без обрезки», ✕, and the mint «Готово».
+// a quarter turn and «Сбросить» in a floating glass capsule, «Без обрезки» (without the frame; the turn stays), ✕, and the mint
+// «Готово».
 // The geometry is src/domain/photo-crop.ts; the frame is dragged with one pan gesture over the stage.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Image, Modal, Platform, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
@@ -54,7 +55,7 @@ export type PhotoCropSheetProps = {
   /** «Фото {position} из {total}» among the photos that get the window. */
   position: number;
   total: number;
-  /** The cropped JPEG, or the original: an untouched frame, «Без обрезки», a photo the device cannot draw. */
+  /** The cropped or turned JPEG, or the original: an untouched frame, «Без обрезки» of a photo not turned, one the device cannot draw. */
   onDone: (photo: PhotoUpload) => void;
   /** The student's ✕ (or the system back): this photo is not added. */
   onCancel: () => void;
@@ -252,21 +253,22 @@ function PhotoCropStage({ photo, position, total, onDone, onCancel }: StageProps
     setRotation(0);
     setCrop(FULL_CROP);
   };
-  const apply = () => {
-    if (!natural || untouched) {
+  const apply = (part: CropRect) => {
+    if (!natural || isUntouchedCrop(part, rotation)) {
       finish(photo);
       return;
     }
     setApplying(true);
     // The device could not crop (memory, a format it cannot write): the photo is not lost, it goes whole.
-    cropPhoto(photo, natural, crop, rotation).then(finish, () => finish(photo));
+    cropPhoto(photo, natural, part, rotation).then(finish, () => finish(photo));
   };
 
   // The three controls that decide the photo; a press that belongs to the photo before it is dropped.
   const decide = (action: 'cancel' | 'skip' | 'done') => {
     if (!takesPresses()) return;
-    if (action === 'done') apply();
-    else finish(action === 'skip' ? photo : null);
+    if (action === 'cancel') finish(null);
+    // «Без обрезки» drops the frame alone: a sheet he has just turned upright does not go lying on its side.
+    else apply(action === 'skip' ? FULL_CROP : crop);
   };
 
   const wide = theme.tablet;
@@ -280,7 +282,7 @@ function PhotoCropStage({ photo, position, total, onDone, onCancel }: StageProps
         <Text variant="bodyBold" numberOfLines={1} accessibilityRole="header" style={s.title} tabular>
           {heading}
         </Text>
-        <GlassCapsule single>
+        <GlassCapsule>
           <CropTool icon="image" label={t.skip} accessibilityLabel={t.skipAria} showLabel disabled={applying} onPress={() => decide('skip')} testID="photo-crop-skip" />
         </GlassCapsule>
       </View>
@@ -324,18 +326,23 @@ function PhotoCropStage({ photo, position, total, onDone, onCancel }: StageProps
       </Hint>
 
       <View style={[s.bottomBar, { paddingLeft: insets.left + theme.space.lg, paddingRight: insets.right + theme.space.lg }]}>
-        <GlassCapsule>
-          <CropTool icon="rotateCw" label={t.rotate} accessibilityLabel={t.rotateAria} showLabel={wide} disabled={!ready || applying} onPress={rotate} testID="photo-crop-rotate" />
-          <CropTool
-            icon="rotateCcw"
-            label={t.reset}
-            accessibilityLabel={t.resetAria}
-            showLabel={wide}
-            disabled={!ready || applying || untouched}
-            onPress={reset}
-            testID="photo-crop-reset"
-          />
-        </GlassCapsule>
+        <View style={s.tools}>
+          <GlassCapsule>
+            <CropTool icon="rotateCw" label={t.rotate} accessibilityLabel={t.rotateAria} showLabel={wide} disabled={!ready || applying} onPress={rotate} testID="photo-crop-rotate" />
+          </GlassCapsule>
+          {/* A word on a phone too: the arrow back, a mirror of the one beside it, was taken for a turn the other way. And a capsule
+              of its own: in one with the arrow the two read as one button, like «✓ Готово» beside them. */}
+          <GlassCapsule>
+            <CropTool
+              label={t.reset}
+              accessibilityLabel={t.resetAria}
+              showLabel
+              disabled={!ready || applying || untouched}
+              onPress={reset}
+              testID="photo-crop-reset"
+            />
+          </GlassCapsule>
+        </View>
         <Button
           label={applying ? t.applying : t.done}
           leftIcon={applying ? undefined : 'check'}
@@ -382,21 +389,22 @@ function CropFrame({ frame, bounds, label }: { frame: CropRect; bounds: CropSize
   );
 }
 
-/** A floating glass capsule of the crop tools (liquid glass is for controls: design §2). `single` — one tool: as high as the round button beside it (44). */
-function GlassCapsule({ single = false, children }: { single?: boolean; children: ReactNode }) {
+/** The floating glass capsule of one crop tool (liquid glass is for controls: design §2), as high as the round button beside it (44). */
+function GlassCapsule({ children }: { children: ReactNode }) {
   const s = useStyles();
   return (
-    <Glass style={s.capsule} contentStyle={[s.capsuleContent, single ? s.capsuleSingle : null]}>
+    <Glass style={s.capsule} contentStyle={s.capsuleContent}>
       {children}
     </Glass>
   );
 }
 
 type CropToolProps = {
-  icon: 'image' | 'rotateCw' | 'rotateCcw';
+  /** Left out: the word alone. */
+  icon?: 'image' | 'rotateCw';
   label: string;
   accessibilityLabel: string;
-  /** On a phone the tools are glyphs; the words stay in the label (the site hides them under `sm`). */
+  /** On a phone the turn is a glyph; its word stays in the label (the site hides it under `sm`). */
   showLabel: boolean;
   disabled: boolean;
   onPress: () => void;
@@ -417,7 +425,7 @@ function CropTool({ icon, label, accessibilityLabel, showLabel, disabled, onPres
       pressedStyle={s.toolPressed}
       testID={testID}
     >
-      <Icon name={icon} size={theme.sizes.icon.md} tint={theme.colors.textStrong} />
+      {icon ? <Icon name={icon} size={theme.sizes.icon.md} tint={theme.colors.textStrong} /> : null}
       {showLabel ? (
         <Text variant="smallBold" numberOfLines={1}>
           {label}
@@ -445,8 +453,8 @@ const useStyles = makeStyles((t) => ({
   hint: { paddingHorizontal: t.space.lg, paddingTop: t.space.md },
   bottomBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md, paddingTop: t.space.md },
   capsule: { borderRadius: t.radii.full },
-  capsuleContent: { flexDirection: 'row', alignItems: 'center', padding: t.space.xxs, gap: t.space.xxs },
-  capsuleSingle: { padding: 0 },
+  capsuleContent: { flexDirection: 'row', alignItems: 'center' },
+  tools: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   tool: {
     minWidth: t.sizes.control.md,
     height: t.sizes.control.md,

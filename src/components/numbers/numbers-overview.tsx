@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, View, type ScrollViewInstance } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
-import { commonPrefixLength, countByStatus, keepStrip, leftCount, shortNumber, type FocusNumber } from '@/domain/number-focus';
+import { centredOffset, countByStatus, keepStrip, leftCount, shortNumber, tilePrefixLength, type FocusNumber } from '@/domain/number-focus';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Icon, NumberTile, PressableScale, StatusBar, Text } from '@/ui';
@@ -25,10 +26,12 @@ export type NumbersOverviewProps = {
   asideTone?: 'muted' | 'attention' | 'warning';
   /** One muted line under the status bar: the fact the screen is opened for («с ошибками: 2»). */
   caption?: string;
+  /** `strong` — the caption is a fact to be read first («Отметки — с прошлых работ…»), not a remark. */
+  captionTone?: 'muted' | 'strong';
   /**
    * Show EVERY number as a wrapping grid of tiles instead of one row and the «Все номера» link: a tablet
-   * panel has the room (the map of a homework in the mockups). Tiles show the last three digits when all
-   * numbers share a prefix.
+   * panel has the room (the map of a homework in the mockups). Of more than twelve numbers with one beginning the tiles show the
+   * last three digits, and a line over them says the rest.
    */
   grid?: boolean;
   testID?: string;
@@ -36,13 +39,14 @@ export type NumbersOverviewProps = {
 
 /**
  * The numbers of a homework without growing the screen (docs/design/glass-over-paper.md §7, principle 5):
- * «Осталось 13 из 50», the bar by status, ONE row of tiles with the numbers that still need work (those
- * that need help first, then the unmarked) and — when the row does not hold them all — the way to «Все номера». The owner
+ * «Осталось 13 из 50», the bar by status, ONE row of tiles — up to six numbers all of them, in the order of the homework, of
+ * more the ones that still need work (those that need help first, then the unmarked) with the way to «Все номера». The owner
  * shows one card — of the selected number — under it. Fifty numbers take as much room as five.
  *
- * The row is the one the page was opened with (`keepStrip`): a number solved on it turns green in its place.
+ * The row is the one the page was opened with (`keepStrip`): a number solved on it turns green in its place. The selected tile
+ * comes to the middle of the row by itself: at once when the page opens, with a slide after a press.
  */
-export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, aside, asideTone = 'muted', caption, grid = false, testID }: NumbersOverviewProps) {
+export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, aside, asideTone = 'muted', caption, captionTone = 'muted', grid = false, testID }: NumbersOverviewProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { m } = useI18n();
@@ -54,17 +58,8 @@ export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, aside
   const strip = keepStrip(shownIds, numbers, selectedId, namedIds);
   // Remembered while rendering (React's «state from the previous render» pattern): the row is never drawn without them.
   if (strip.length !== shownIds.length || strip.some((entry, index) => entry.id !== shownIds[index])) setShownIds(strip.map((entry) => entry.id));
-  const row = useRef<ScrollViewInstance>(null);
-  const tileX = useRef(new Map<string, number>());
-  /** The number just picked in the sheet: its tile, which may have only now joined the row, is brought into view. */
-  const revealing = useRef<string | null>(null);
-  const reveal = () => {
-    const x = revealing.current === null ? undefined : tileX.current.get(revealing.current);
-    if (x === undefined) return;
-    revealing.current = null;
-    row.current?.scrollTo({ x: Math.max(0, x - theme.space.card), animated: true });
-  };
-  const prefix = grid ? commonPrefixLength(numbers) : 0;
+  const { rowRef, measureRow, measureContent, measureTile } = useCentredTile(selectedId);
+  const prefix = grid ? tilePrefixLength(numbers) : 0;
 
   return (
     <View style={styles.block} testID={testID}>
@@ -86,8 +81,13 @@ export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, aside
 
       <StatusBar counts={counts} accessibilityLabel={statusBreakdown(counts, statuses, true)} />
       {caption ? (
-        <Text variant="small" color="textMuted" testID={testID ? `${testID}-caption` : undefined}>
+        <Text variant="small" color={captionTone === 'strong' ? 'label' : 'textMuted'} testID={testID ? `${testID}-caption` : undefined}>
           {caption}
+        </Text>
+      ) : null}
+      {prefix > 0 ? (
+        <Text variant="small" color="textMuted" tabular testID={testID ? `${testID}-prefix` : undefined}>
+          {format(m.common.numbers.prefix, { prefix: numbers[0]?.number.slice(0, prefix) ?? '' })}
         </Text>
       ) : null}
 
@@ -109,14 +109,19 @@ export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, aside
       ) : (
         <>
           {/* One row, scrolled sideways; the card's padding is cancelled so the tiles run to its edges. */}
-          <ScrollView ref={row} horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.stripContent}>
+          <ScrollView
+            ref={rowRef}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            onLayout={(event) => measureRow(event.nativeEvent.layout.width)}
+            onContentSizeChange={measureContent}
+            style={styles.strip}
+            contentContainerStyle={styles.stripContent}
+          >
             {strip.map((entry) => (
               <View
                 key={entry.id}
-                onLayout={(event) => {
-                  tileX.current.set(entry.id, event.nativeEvent.layout.x);
-                  reveal();
-                }}
+                onLayout={(event) => measureTile(entry.id, event.nativeEvent.layout)}
               >
                 <NumberTile
                   label={entry.number}
@@ -158,14 +163,68 @@ export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, aside
         selectedId={selectedId}
         onSelect={(id) => {
           setSheetOpen(false);
-          revealing.current = id;
-          reveal();
           onSelect(id);
         }}
         testID={testID ? `${testID}-sheet` : undefined}
       />
     </View>
   );
+}
+
+/**
+ * Brings the tile of the selected number to the middle of the row, once per selection: afterwards the row is the finger's. The
+ * tile picked in «Все номера» joins the row only with the next frame, and its place is known when the tile, the row and the
+ * content are all measured — so the row is moved one frame after the last of them.
+ */
+function useCentredTile(selectedId: string | null) {
+  const reducedMotion = useReducedMotion();
+  const rowRef = useRef<ScrollViewInstance>(null);
+  const sizes = useRef({ row: 0, content: 0, tiles: new Map<string, { x: number; width: number }>() });
+  const wanted = useRef<string | null>(null);
+  const centred = useRef<string | null>(null);
+  const frame = useRef<number | null>(null);
+
+  const settle = () => {
+    if (frame.current !== null || wanted.current === centred.current) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = null;
+      const { row: rowWidth, content, tiles } = sizes.current;
+      const tile = wanted.current === null ? undefined : tiles.get(wanted.current);
+      if (!tile || rowWidth === 0 || content === 0) return;
+      const animated = centred.current !== null && !reducedMotion;
+      centred.current = wanted.current;
+      rowRef.current?.scrollTo({ x: centredOffset(tile, rowWidth, content), animated });
+    });
+  };
+
+  useEffect(() => {
+    wanted.current = selectedId;
+    settle();
+    // `settle` reads refs alone: only another selection moves the row.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId]);
+  useEffect(
+    () => () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+    },
+    [],
+  );
+
+  return {
+    rowRef,
+    measureRow: (width: number) => {
+      sizes.current.row = width;
+      settle();
+    },
+    measureContent: (width: number) => {
+      sizes.current.content = width;
+      settle();
+    },
+    measureTile: (id: string, { x, width }: { x: number; width: number }) => {
+      sizes.current.tiles.set(id, { x, width });
+      settle();
+    },
+  };
 }
 
 const useStyles = makeStyles((t) => ({

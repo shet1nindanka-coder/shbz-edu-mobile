@@ -194,6 +194,8 @@ describe('session isolation, round 4', () => {
     };
     try {
       // A forced expiry whose token removal fails: both messages are on the login screen.
+      // The list of homeworks is read with the home page: it has to be stale, or its page would ask for nothing.
+      await app.advance(20_000);
       app.mock.controls.set('forceNextError', { method: '*', error: 'sessionExpired', times: 1 });
       await press(app, 'dock-homeworks');
       await app.settle();

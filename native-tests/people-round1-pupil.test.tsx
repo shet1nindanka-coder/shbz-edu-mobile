@@ -43,8 +43,8 @@ describe('the one button of a homework (Артём, Кирилл, Вера)', ()
       url: '/student/homeworks/hw_kirill_overdue1',
       arrange: ({ mock }) => mock.controls.set('nextCheckOutcome', { kind: 'verdicts', verdicts: ['CORRECT'] }),
     });
-    // Red before it was touched: the page says where the marks are from, with the hints off too.
-    expect(textIn(app, 'homework-overview-caption')).toBe('Отметки — с прошлых работ по этим номерам');
+    // One line about the marks, and of an overdue homework it is that one (round 2, 20).
+    expect(hasTestId(app, 'homework-overview-caption')).toBe(false);
     expect(textIn(app, 'homework-hint')).toContain('Срок прошёл, но ДЗ ещё можно сдать');
     await showHomeworkNumber(app, '211');
 
@@ -68,7 +68,7 @@ describe('the one button of a homework (Артём, Кирилл, Вера)', ()
     const result = textIn(app, 'homework-check-result');
     expect(result).toMatch(/^Верно: \d+/);
     // He stood on 211, and the photo had another number.
-    if (!result.includes('211')) expect(result).toContain('№ 211 на фото не нашли');
+    if (!/Верно: [\d, ]*211/.test(result)) expect(result).toMatch(/На фото не нашли: [\d, ]*211/);
     // The page stays on his number; the old photos are folded under the new ones.
     expect(hasTestId(app, 'number-card-211')).toBe(true);
     expect(hasTestId(app, 'homework-sent-fold')).toBe(true);
@@ -89,7 +89,7 @@ describe('the one button of a homework (Артём, Кирилл, Вера)', ()
     const app = await visit({ as: 'ilya@example.com', url: '/student' });
     await tap(app, '#app-bar-bell');
     await app.settle();
-    const row = pressables(root(app)).find((node) => /^notification-/.test(String(node.props.testID)) && /Проверено: верно 3, проверит учитель 1/.test(plain(String(node.props.accessibilityLabel))));
+    const row = pressables(root(app)).find((node) => /^notification-/.test(String(node.props.testID)) && /Верно: \d.+ · Проверит учитель: \d+$/.test(plain(String(node.props.accessibilityLabel))));
     expect(row).toBeDefined();
     expect(String(row?.props.accessibilityLabel)).not.toMatch(/статус|— 0/);
     await tap(app, `#${String(row?.props.testID)}`);

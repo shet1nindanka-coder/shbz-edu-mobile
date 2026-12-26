@@ -2,17 +2,22 @@ import { View } from 'react-native';
 
 import type { TeacherHomeworkAssignment } from '@/api/types';
 import { useI18n } from '@/i18n';
+import { useScreenFocused } from '@/navigation';
+import { useReadHomeworkNews } from '@/screens/shell';
 import { makeStyles } from '@/theme';
 import { Badge, ProgressBar, Text } from '@/ui';
 
 import { unbrokenFacts } from '../facts-line';
-import { HomeworkActions, HomeworkAiEditStatus, HomeworkDeadline } from './homework-head';
+import { HomeworkAiEditStatus } from './homework-ai-edit-status';
+import { HomeworkActions, HomeworkAside, HomeworkDeadline } from './homework-head';
 import { ReviewHomework, type ReviewHomeworkProps } from './review-homework';
+import { ReviewQuestionLink } from './review-question-link';
 import { reviewSummary } from './review-summary';
 import { useHomeworkAiEdit } from './use-homework-ai-edit';
 import { useHomeworkPdf } from './use-homework-pdf';
 
 export type ReviewAssignmentPanelProps = ReviewHomeworkProps & {
+  studentId: string;
   assignment: TeacherHomeworkAssignment;
   /** Chosen under the fold «Выполненные ДЗ»: the label «Выполнено» would only repeat it. */
   folded: boolean;
@@ -25,12 +30,14 @@ export type ReviewAssignmentPanelProps = ReviewHomeworkProps & {
 /**
  * The selected homework in the second panel of a tablet: the label with the topics and the deadline — one under the
  * other: beside the title the deadline left it half a line — the status figures opposite the actions («Изменить с
- * ИИ», «⋯»), then the progress bar, the state of the last AI edit and the review itself (`ReviewHomework`).
+ * ИИ», «⋯»), then the progress bar with the way to a question of the student, the state of the last AI edit and the review
+ * itself (`ReviewHomework`). The bell's rows about the selected homework go out, as on an open card of a phone.
  */
-export function ReviewAssignmentPanel({ assignment, folded, now, aiEditAvailable, onCancel, onOpenViewer, ...review }: ReviewAssignmentPanelProps) {
+export function ReviewAssignmentPanel({ studentId, assignment, folded, now, aiEditAvailable, onCancel, onOpenViewer, ...review }: ReviewAssignmentPanelProps) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
-  const summary = reviewSummary(assignment, now, locale, dict, m, zone);
+  useReadHomeworkNews(assignment.id, useScreenFocused());
+  const summary = reviewSummary(assignment, now, locale, dict, m, zone, { doubts: review.doubts, marked: review.marked });
   const aiEdit = useHomeworkAiEdit(assignment.id, assignment.aiEdit);
   const pdf = useHomeworkPdf(assignment.id, summary.title, onOpenViewer);
 
@@ -48,14 +55,22 @@ export function ReviewAssignmentPanel({ assignment, folded, now, aiEditAvailable
             {unbrokenFacts(summary.meta)}
           </Text>
         ) : null}
-        <HomeworkDeadline summary={summary} testID={`review-deadline-${assignment.id}`} />
+        {/* Beside the deadline, not the figures: an upright iPad has no room for it there, between them and the two buttons. */}
+        <View style={styles.deadline}>
+          <HomeworkDeadline summary={summary} testID={`review-deadline-${assignment.id}`} />
+          <HomeworkAside aside={summary.aside} assignmentId={assignment.id} />
+        </View>
       </View>
       <HomeworkActions
-        assignmentId={assignment.id}
+        assignment={assignment}
         label={summary.title}
         stats={summary.stats}
-        bar={<ProgressBar value={assignment.solvedPercent} size="sm" accessibilityLabel={summary.done} />}
-        canCancel={assignment.canCancel}
+        bar={
+          <>
+            <ProgressBar value={assignment.solvedPercent} size="sm" accessibilityLabel={summary.done} />
+            <ReviewQuestionLink question={summary.question} onOpen={review.onOpenNumber} testID={`review-question-${assignment.id}`} />
+          </>
+        }
         aiEditAvailable={aiEditAvailable}
         aiEdit={aiEdit}
         pdf={pdf}
@@ -63,7 +78,7 @@ export function ReviewAssignmentPanel({ assignment, folded, now, aiEditAvailable
         inline
         explained
       />
-      <HomeworkAiEditStatus aiEdit={aiEdit} testID={`review-ai-edit-status-${assignment.id}`} />
+      <HomeworkAiEditStatus studentId={studentId} assignment={assignment} aiEdit={aiEdit} testID={`review-ai-edit-status-${assignment.id}`} />
       <ReviewHomework assignment={assignment} now={now} {...review} />
     </View>
   );
@@ -74,4 +89,5 @@ const useStyles = makeStyles((t) => ({
   texts: { gap: t.space.xxs },
   titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm },
   title: { flexShrink: 1 },
+  deadline: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: t.space.md, rowGap: t.space.sm },
 }));

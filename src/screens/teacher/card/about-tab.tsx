@@ -13,6 +13,7 @@ import { makeStyles, useTheme } from '@/theme';
 import { Button, EmptyState, LoadingState, Text } from '@/ui';
 
 import { AboutFacts } from './about-facts';
+import { homeworkNames } from './about-logic';
 import { AboutPortrait } from './about-portrait';
 import { AboutProfileEditor } from './about-profile-editor';
 import { CardScreen, type CardChrome } from './card-screen';
@@ -34,7 +35,7 @@ export function AboutTab({ studentId, chrome }: AboutTabProps) {
   const api = useApi();
   const navigation = useAppNavigation();
   const hintsOn = useHintsEnabled();
-  const { dict, m } = useI18n();
+  const { dict, m, locale } = useI18n();
   const t = dict.students.about;
   const now = useNowTick(60_000);
 
@@ -43,6 +44,11 @@ export function AboutTab({ studentId, chrome }: AboutTabProps) {
     queryFn: () => api.teacherStudents.getStudentOverview(studentId),
   });
   useRefetchOnFocus([overview]);
+  // Only for the names of the last homework: the page does not wait for it, and a homework it does not know keeps its topic.
+  const homeworks = useQuery({
+    queryKey: qk('teacherStudents', 'getStudentHomeworks', studentId),
+    queryFn: () => api.teacherStudents.getStudentHomeworks(studentId),
+  });
   useStudentGone(studentId, overview.error);
   const failure = loadFailureOf(overview);
   const { refreshing, refresh } = usePullRefresh([overview]);
@@ -92,7 +98,13 @@ export function AboutTab({ studentId, chrome }: AboutTabProps) {
             testID="about-empty"
           />
         ) : (
-          <AboutFacts overview={data.overview} now={now} columns={theme.tablet} tail={editorInColumn ? editor : undefined} />
+          <AboutFacts
+            overview={data.overview}
+            homeworkNames={homeworkNames(homeworks.data?.assignments ?? [], locale)}
+            now={now}
+            columns={theme.tablet}
+            tail={editorInColumn ? editor : undefined}
+          />
         )}
         {/* Homework issued or a lesson planned but nothing solved yet: nothing to summarise. [DECISION] 93
             §3.6.3 — not a card, a hint line (it carries no data). */}

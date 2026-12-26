@@ -23,7 +23,6 @@ const PARTS: Record<string, string> = {
   "screens/lesson-call/call-menus.tsx": "who was removed from the call: under the check before it and in its «⋯»",
   "screens/stats/parts/block-head.tsx": "a block of the statistics: «Тема», «Учитель», «Требуют внимания · 5»",
   "screens/stats/parts/journey-body.tsx": "the sheet of a student's way: the details under his name",
-  "screens/teacher/card/review-number-card.tsx": "the card «№ N»: the student's note, «Ответ» under the statement",
   "screens/teacher/home/later-lessons.tsx": "the card of the next lesson: the rest of the day under it",
   "screens/teacher/students/student-summary.tsx": "the summary of a student: two kinds of rows under his name"
 };

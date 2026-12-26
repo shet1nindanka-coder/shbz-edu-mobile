@@ -85,7 +85,7 @@ describe('lesson board: when the lesson is and how much of it is left are in the
     const kicker = byTestId(app, 'lesson-board-kicker');
     expect(kicker).toBeTruthy();
     expect(plain(textOf(kicker!))).toMatch(/^Осталось \d+ из 90 мин$/);
-    expect(plain(textOf(byTestId(app, 'lesson-board-figure')!))).toMatch(/^ждёт отметки \d+$/);
+    expect(plain(textOf(byTestId(app, 'lesson-board-figure')!))).toMatch(/^(ждёт отметки: 1|ждут отметки: \d+)$/);
     expect(spoken(app)).toContain(plain(textOf(kicker!)));
     expect(spoken(app)).toMatch(/\d+ из \d+/);
     const bar = all(byTestId(app, 'lesson-board-clock')!, (node) => node.props.accessibilityRole === 'progressbar');

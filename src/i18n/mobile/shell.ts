@@ -100,11 +100,17 @@ const ru = {
   notifications: {
     newNumbered: "Новое: {homework}",
     newNamed: "Новое ДЗ: {homework}",
+    changedNumbered: "Изменено: {homework}",
+    changedNamed: "Изменено ДЗ: {homework}",
+    // «Проверено: 1 номер верно, 2 перерешать»: the first figure takes `numberForms` — «верно 1» was read as «№ 1».
     checked: "Проверено: {summary}",
     checkedNothing: "На фото не нашлось номеров из этого ДЗ",
-    correct: "верно {n}",
-    redo: "перерешать {n}",
-    teacher: "проверит учитель {n}"
+    numberForms: ["{n} номер", "{n} номера", "{n} номеров"],
+    correct: "{n} верно",
+    redo: "{n} перерешать",
+    teacher: "{n} проверит учитель",
+    // After the line of the last check («Верно: 121 · ДЗ выполнено»): every number of the homework is solved.
+    done: "ДЗ выполнено"
   },
   biometrics: {
     title: "Вход по биометрии",
@@ -223,11 +229,15 @@ const en: typeof ru = {
   notifications: {
     newNumbered: "New: {homework}",
     newNamed: "New homework: {homework}",
+    changedNumbered: "Changed: {homework}",
+    changedNamed: "Changed homework: {homework}",
     checked: "Checked: {summary}",
     checkedNothing: "None of this homework’s problems were found in the photos",
+    numberForms: ["{n} problem", "{n} problems"],
     correct: "{n} correct",
     redo: "{n} to redo",
-    teacher: "{n} for the teacher"
+    teacher: "{n} for the teacher",
+    done: "homework done"
   },
   biometrics: {
     title: "Biometric sign-in",

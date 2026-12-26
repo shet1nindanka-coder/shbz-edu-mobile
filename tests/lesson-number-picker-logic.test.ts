@@ -11,10 +11,12 @@ import {
   countSelectedTopics,
   isNumberLocked,
   numberFootnote,
+  pickerRows,
   pickerStatement,
   togglePickedId,
   topicOptionLabel,
   topicStatementsOf,
+  type PickerNumber,
   type PickerTopic,
 } from '../src/components/lesson-number-picker/logic';
 import { fixedOffsetZone, SCHOOL_ZONE } from '../src/domain/time-zone';
@@ -169,5 +171,29 @@ describe('the statements of a topic', () => {
 
   it('statements read earlier stay when a later read fails', () => {
     assert.deepEqual(topicStatementsOf({ isError: true, data: { n1: null } }, 1), { failed: false, fetched: { n1: null } });
+  });
+});
+
+// Анна, 26.12.2026: in «Добавить номер» the first five cards of the topic were grey.
+describe('numbers that already count as done', () => {
+  const free = (id: string): PickerNumber => ({ id, number: id });
+  const counted = (id: string): PickerNumber => ({ id, number: id, blockedReason: 'Уже засчитан' });
+  const topic = [counted('1'), free('2'), counted('3'), free('4')];
+  const view = (numbers: PickerNumber[], selected: string[], open: boolean) =>
+    pickerRows(numbers, new Set(selected), open).map((row) => (row.kind === 'number' ? row.number.id : row.kind === 'countedToggle' ? `fold ${row.count}` : row.kind));
+
+  it('stand folded after the ones that can be picked, both parts in the order of the bank', () => {
+    assert.deepEqual(view(topic, [], false), ['2', '4', 'fold 2']);
+    assert.deepEqual(view(topic, [], true), ['2', '4', 'fold 2', '1', '3']);
+  });
+
+  it('a picked one stays above: it can be taken out', () => {
+    assert.deepEqual(view(topic, ['3'], false), ['2', '3', '4', 'fold 1']);
+  });
+
+  it('nothing to pick is said; without blocked numbers the grid is the topic as it is', () => {
+    assert.deepEqual(view([counted('1')], [], false), ['allCounted', 'fold 1']);
+    assert.deepEqual(view([free('2'), free('1')], ['1'], false), ['2', '1']);
+    assert.deepEqual(view([], [], false), []);
   });
 });

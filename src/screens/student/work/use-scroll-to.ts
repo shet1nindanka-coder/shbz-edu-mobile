@@ -6,18 +6,67 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme';
 
 /**
- * Brings a part of a page to its top: a line that names something further down (or up) leads to it by a press. `underStatusBar` —
- * the page itself scrolls and runs under the clock; a tablet panel begins below it.
+ * Brings a part of a page to its top: a line that names something further down (or up) leads to it by a press; `top` — the whole
+ * page back to its beginning. `underStatusBar` — the page itself scrolls and runs under the clock; a tablet panel begins below it.
  */
-export function useScrollTo(scrollRef: RefObject<ScrollViewInstance | null>, { underStatusBar }: { underStatusBar: boolean }): (target: ViewInstance | null) => void {
-  const theme = useTheme();
-  const insets = useSafeAreaInsets();
+export function useScrollTo(scrollRef: RefObject<ScrollViewInstance | null>, { underStatusBar }: { underStatusBar: boolean }): (target: ViewInstance | 'top' | null) => void {
+  const margin = useTopMargin(underStatusBar);
   const reducedMotion = useReducedMotion();
-  const margin = theme.space.md + (underStatusBar ? insets.top : 0);
   return (target) => {
+    if (target === 'top') {
+      scrollRef.current?.scrollTo({ y: 0, animated: !reducedMotion });
+      return;
+    }
     const scroll = scrollRef.current;
     const content = scroll?.getInnerViewRef();
     if (!scroll || !content || !target) return;
     target.measureLayout(content, (_x, y) => scroll.scrollTo({ y: Math.max(0, y - margin), animated: !reducedMotion }));
   };
+}
+
+/** Where a part brought to the top of the page stands: under the clock on a phone. */
+function useTopMargin(underStatusBar: boolean): number {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  return theme.space.md + (underStatusBar ? insets.top : 0);
+}
+
+/**
+ * For a press that changes something lower on the page: when `part` ends below the edge of what is seen, `over` — the control
+ * that was pressed, with its card — goes to the top of the page, and both are in sight. The page only ever goes further down, and
+ * once `over` is at the top it stays: the control does not move under the finger a second time. `covered` — how much of the
+ * scroller's lower end lies under the dock.
+ */
+export function useShowUnder(
+  scrollRef: RefObject<ScrollViewInstance | null>,
+  { underStatusBar }: { underStatusBar: boolean },
+): (part: ViewInstance | null, over: ViewInstance | null, covered: number) => void {
+  const margin = useTopMargin(underStatusBar);
+  const scrollTo = useScrollTo(scrollRef, { underStatusBar });
+  return (part, over, covered) => {
+    const scroll = scrollRef.current;
+    if (!scroll || !part || !over) return;
+    part.measureInWindow((_px, partY, _pw, partHeight) =>
+      scroll.measureInWindow((_sx, pageY, _sw, pageHeight) => {
+        if (partHeight === 0 || partY + partHeight <= pageY + pageHeight - covered) return;
+        over.measureInWindow((_ox, overY) => {
+          if (overY > pageY + margin + 1) scrollTo(over);
+        });
+      }),
+    );
+  };
+}
+
+/**
+ * For a part that comes in over what the student is busy with: the page moves on by its height at once, and the field he is typing
+ * in stays under his eye, above the keyboard. `gap` — between the parts of the page.
+ */
+export function stayUnder(scroll: ScrollViewInstance | null, added: ViewInstance | null, gap: number): void {
+  const content = scroll?.getInnerViewRef();
+  if (!scroll || !content || !added) return;
+  scroll.measureInWindow((_sx, pageY) =>
+    content.measureInWindow((_cx, contentY) =>
+      added.measureInWindow((_ax, _ay, _aw, height) => scroll.scrollTo({ y: pageY - contentY + height + gap, animated: false })),
+    ),
+  );
 }

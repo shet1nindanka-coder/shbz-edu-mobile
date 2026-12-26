@@ -1,7 +1,8 @@
 // Pure rules of the «Об ученике» segment (the site's `components/student-overview-view.tsx`): how the facts
 // of `buildStudentOverview` read. "N days ago" is counted in the device zone (the site shows dates in the
 // reader's zone). No React — unit-tested in tests/teacher-about-logic.test.ts.
-import type { OverviewHomeworkState, StudentOverviewDto } from '@/api/types';
+import type { OverviewHomeworkState, StudentOverviewDto, TeacherHomeworkAssignment } from '@/api/types';
+import { homeworkAssignmentLabel } from '@/domain/homework-label';
 import { joinCounts } from '@/domain/join-counts';
 import { speedScale } from '@/domain/speed-scale';
 import { calendarDaysBetweenZoned, type DisplayZone } from '@/domain/time-zone';
@@ -97,4 +98,12 @@ export function speedOptions(t: AiProfileDict, ends: { slow: string; fast: strin
 export function aiNoteValue(note: string): string | null {
   const trimmed = note.trim();
   return trimmed ? trimmed : null;
+}
+
+/**
+ * What the last homework of the overview are called on «ДЗ» — «ДЗ 2 · Производная и исследование функций» or the teacher's own
+ * title — by the moment they were issued: the overview knows them by their topics alone, and two of one topic read the same.
+ */
+export function homeworkNames(assignments: readonly Pick<TeacherHomeworkAssignment, 'title' | 'orderInTopic' | 'mainTopicTitle' | 'createdAt'>[], locale: Locale): ReadonlyMap<number, string> {
+  return new Map(assignments.map((assignment) => [Date.parse(assignment.createdAt), homeworkAssignmentLabel(assignment, locale)]));
 }

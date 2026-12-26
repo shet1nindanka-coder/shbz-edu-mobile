@@ -246,7 +246,7 @@ describe('homework photos: the delete dialog names the photo (#333)', () => {
     });
     await app.settle();
     const dialog = textIn(byTestId(app, 'homework-photo-delete'));
-    expect(dialog).toContain('Фото решения будет удалено');
-    expect(dialog).toContain('Фото 2 из 3');
+    expect(dialog).toContain('Убрать фото 2 из 3?');
+    expect(dialog).toContain('Вернуть его не получится');
   });
 });

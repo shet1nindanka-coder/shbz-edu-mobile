@@ -91,7 +91,8 @@ const useStyles = makeStyles((t) => ({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 8,
-    paddingHorizontal: 12,
+    // Three marks in a row of a 375-wide phone: with more, «с ошибками» breaks after its «с».
+    paddingHorizontal: 8,
     borderRadius: t.radii.md,
     borderWidth: t.borders.hairline,
   },

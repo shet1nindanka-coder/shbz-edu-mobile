@@ -36,8 +36,9 @@ export type LessonSubmitSheetProps = {
  * "Look before you send" step of a lesson submission (docs/spec/03-student-homework-lesson.md §1 L2
  * "Mobile translation", §7 Q15): the taken photos, a way to retake or add up to the limit (the add buttons
  * go away at the limit — no line explains it), and one button that sends them. A press on a photo shows it on the whole screen, over
- * this window: whether the shot is readable cannot be seen on a thumbnail. Closed, the window keeps the shots (`lesson-drafts`). On the site picking files submits at once; with a camera a blurred shot would burn one
- * of the hourly checks.
+ * this window: whether the shot is readable cannot be seen on a thumbnail, and one that is not goes into the bin right there —
+ * without a question, like its ✕ here: it is on the phone alone. Closed, the window keeps the shots (`lesson-drafts`). On the site
+ * picking files submits at once; with a camera a blurred shot would burn one of the hourly checks.
  */
 export function LessonSubmitSheet({
   visible,
@@ -115,6 +116,11 @@ export function LessonSubmitSheet({
         files={photos.map((photo) => ({ id: photo.uri, originalName: photo.name, mimeType: photo.mimeType, localUri: photo.uri }))}
         initialIndex={shown ?? 0}
         title={title}
+        onRemove={(_file, index) => {
+          // The viewer goes on to the neighbour; without one there is nothing to look at.
+          if (photos.length === 1) setShown(null);
+          onRemove(index);
+        }}
         onClose={() => setShown(null)}
         testID="lesson-preview-viewer"
       />

@@ -4,6 +4,9 @@ import { useState } from 'react';
 import { errorText, hasErrorCode, useApi } from '@/api';
 import type { TeacherHomeworkAssignment } from '@/api/types';
 import { RetryWaitLine, type RetryWait } from '@/components/retry-wait';
+import { formatDayMonthTime } from '@/domain/dates';
+import { homeworkAssignmentLabel } from '@/domain/homework-label';
+import { keepWhen } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { Dialog, Notice, Text } from '@/ui';
 
@@ -25,15 +28,17 @@ export type CancelHomeworkDialogProps = {
 };
 
 /**
- * "Cancel this homework?" (docs/spec/04-teacher-students.md S4, §3.5). The text names what goes with it:
- * the deadlines of its numbers and — when the student has sent anything — the solution photos and the AI
- * check results, which cannot be downloaded afterwards. Statuses already set are kept.
+ * "Cancel this homework?" (docs/spec/04-teacher-students.md S4, §3.5). The question names the homework and its deadline — two
+ * cards of one topic look alike — and its buttons are «Оставить» and «Отменить ДЗ»: «Отмена» beside «Да, отменить» were two
+ * cancels. The text names what goes with it: the deadline and — when the student has sent anything — the solution photos and
+ * the AI check results, which cannot be downloaded afterwards. Statuses already set are kept.
  */
 export function CancelHomeworkDialog({ assignment, onClose, onCancelled, onMissing, wait }: CancelHomeworkDialogProps) {
   const api = useApi();
   const queryClient = useQueryClient();
-  const { dict } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.students.review;
+  const mt = m.teacher.cancelHomework;
   const shown = useLatched(assignment);
   const [error, setError] = useState<string | null>(null);
 
@@ -67,16 +72,17 @@ export function CancelHomeworkDialog({ assignment, onClose, onCancelled, onMissi
   // Cancelling wipes every photo of the homework: the attached ones and the checked batches.
   const photos = shown?.photoGallery.total ?? 0;
   const checks = shown?.checks.length ?? 0;
+  const deadline = shown?.deadlineAt ? formatDayMonthTime(shown.deadlineAt, locale, zone) : null;
 
   return (
     <Dialog
       visible={assignment !== null}
-      title={t.cancelTitle}
-      confirmLabel={t.cancelConfirm}
+      title={shown ? format(mt.title, { title: homeworkAssignmentLabel(shown, locale) }) : t.cancelTitle}
+      confirmLabel={t.cancelLabel}
       pendingLabel={t.cancelPending}
-      cancelLabel={dict.topics.widgets.confirm.cancel}
+      cancelLabel={mt.keep}
       pending={cancel.isPending}
-      // A refusal that named a wait: «Да, отменить» stays locked until it is over (90-addendum-1 A.3 rule 3).
+      // A refusal that named a wait: «Отменить ДЗ» stays locked until it is over (90-addendum-1 A.3 rule 3).
       confirmDisabled={wait.waiting}
       onConfirm={() => {
         if (!assignment || wait.waiting) return;
@@ -86,8 +92,13 @@ export function CancelHomeworkDialog({ assignment, onClose, onCancelled, onMissi
       onCancel={close}
       testID="cancel-homework-dialog"
     >
+      {deadline ? (
+        <Text variant="bodyStrong" testID="cancel-homework-deadline">
+          {keepWhen(format(t.deadlineUntil, { date: deadline }))}
+        </Text>
+      ) : null}
       <Text variant="body" color="label">
-        {t.cancelLine1}
+        {mt.gone}
       </Text>
       {photos > 0 || checks > 0 ? (
         <Text variant="body" color="label" testID="cancel-homework-files">
@@ -103,7 +114,7 @@ export function CancelHomeworkDialog({ assignment, onClose, onCancelled, onMissi
         </Text>
       ) : null}
       <Text variant="body" color="label">
-        {t.cancelLine3}
+        {mt.kept}
       </Text>
       {error ? <Notice tone="error" text={error} testID="cancel-homework-error" /> : null}
       <RetryWaitLine wait={wait} testID="cancel-homework-wait" />

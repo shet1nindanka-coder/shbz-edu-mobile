@@ -4,7 +4,7 @@ import type { TeacherHomeSummary } from '@/api/types';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { makeStyles, useTheme } from '@/theme';
-import { Avatar, ListCard, ListCardTitle, ListRow, SectionCard, Text, TextButton } from '@/ui';
+import { Avatar, Icon, ListCard, ListCardTitle, ListRow, SectionCard, STATUS_ICONS, Text, TextButton } from '@/ui';
 
 import { inPairs, pulseRest, pulseRowView } from './overview-model';
 import { PulseMore } from './pulse-more';
@@ -27,7 +27,7 @@ export type PulseCardProps = {
 export function PulseCard({ pulse, now, loading, failure, onMore }: PulseCardProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const { dict, locale, zone } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.teacherHome.pulse;
   const navigation = useAppNavigation();
   const openList = () => navigation.open({ screen: 'teacher.students' });
@@ -49,18 +49,23 @@ export function PulseCard({ pulse, now, loading, failure, onMore }: PulseCardPro
   // The cells of a tablet lie on the padding of the grid.
   const inset = theme.tablet ? 0 : undefined;
   const student = (source: TeacherHomeSummary['pulse']['rows'][number], divider: boolean) => {
-    const row = pulseRowView(source, now, locale, t, zone, dict.students.row);
+    const row = pulseRowView(source, now, locale, { ...t, meta: m.teacher.home.pulseMeta }, zone, dict.students.row);
     return (
       <ListRow
         key={row.id}
         left={<Avatar name={row.name} tone="neutral" />}
         title={row.name}
         subtitle={row.meta}
+        subtitleLines={2}
         right={
+          // With the mark of «не решено»: a red figure alone does not say what it counts.
           row.red > 0 ? (
-            <Text variant="bodyStrong" color="redText" tabular>
-              {row.red}
-            </Text>
+            <View style={styles.red}>
+              <Icon name={STATUS_ICONS.RED} size={theme.sizes.icon.sm} color="redText" />
+              <Text variant="bodyStrong" color="redText" tabular>
+                {row.red}
+              </Text>
+            </View>
           ) : undefined
         }
         accessibilityLabel={[row.name, row.metaSpoken, row.redSpoken].filter(Boolean).join('. ')}
@@ -118,6 +123,7 @@ export function PulseCard({ pulse, now, loading, failure, onMore }: PulseCardPro
 
 const useStyles = makeStyles((t) => ({
   empty: { gap: t.space.xs, alignItems: 'flex-start' },
+  red: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
   grid: { paddingHorizontal: t.space.card },
   line: { flexDirection: 'row', gap: t.space.xl },
   cell: { flex: 1, minWidth: 0 },

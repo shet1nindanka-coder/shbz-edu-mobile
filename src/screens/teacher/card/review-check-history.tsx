@@ -16,6 +16,8 @@ export type ReviewCheckHistoryProps = {
   checks: readonly TeacherHomeworkCheck[];
   /** Id of the latest finished check — it carries the «Текущая» mark. */
   currentId: string | null;
+  /** The unsolved numbers no check has found: said in the row of the latest finished one, to the student in the same words. */
+  missing: readonly string[];
   onOpenPhoto: (check: TeacherHomeworkCheck, index: number) => void;
   testID?: string;
 };
@@ -33,10 +35,10 @@ const VERDICT_ICONS: Record<SolutionVerdict, IconName> = { CORRECT: 'check', INC
  * glass-over-paper.md §1a). A run that has results unfolds to the photos of that attempt and one verdict
  * per number.
  */
-export function ReviewCheckHistory({ checks, currentId, onOpenPhoto, testID }: ReviewCheckHistoryProps) {
+export function ReviewCheckHistory({ checks, currentId, missing, onOpenPhoto, testID }: ReviewCheckHistoryProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const { dict, locale } = useI18n();
+  const { dict, m, locale } = useI18n();
   const t = dict.students.review;
   const [open, setOpen] = useState(false);
   const [openRuns, setOpenRuns] = useState<readonly string[]>([]);
@@ -67,12 +69,20 @@ export function ReviewCheckHistory({ checks, currentId, onOpenPhoto, testID }: R
             const countsLine = VERDICT_ORDER.filter((verdict) => counts[verdict] > 0)
               .map((verdict) => format(countLabel[verdict], { n: counts[verdict] }))
               .join(' · ');
+            const notFound = check.id === currentId && missing.length > 0 ? format(m.teacher.review.notOnPhotoOf, { numbers: missing.join(', ') }) : null;
             const state = check.id === currentId ? t.current : running ? t.running : null;
             const header = (
               <>
-                <Text variant="bodyStrong" tabular numberOfLines={1} style={styles.runTexts}>
-                  {when}
-                </Text>
+                <View style={styles.runTexts}>
+                  <Text variant="bodyStrong" tabular numberOfLines={1}>
+                    {when}
+                  </Text>
+                  {notFound ? (
+                    <Text variant="small" color="textMuted" testID={`review-check-missing-${check.id}`}>
+                      {notFound}
+                    </Text>
+                  ) : null}
+                </View>
                 {/* A colour only for what went wrong: the failed run and the count of errors. */}
                 {check.status === 'FAILED' ? (
                   <Chip tone="red" label={t.failed} />
@@ -97,7 +107,7 @@ export function ReviewCheckHistory({ checks, currentId, onOpenPhoto, testID }: R
                   <PressableScale
                     accessibilityRole="button"
                     // One element for screen readers: the state and the verdict counts are spoken too.
-                    accessibilityLabel={accessibilityLabelOf([when, check.status === 'FAILED' ? t.failed : state, countsLine, t.showVerdicts])}
+                    accessibilityLabel={accessibilityLabelOf([when, check.status === 'FAILED' ? t.failed : state, countsLine, notFound, t.showVerdicts])}
                     accessibilityState={{ expanded }}
                     scaleTo={1}
                     onPress={() => toggleRun(check.id)}
@@ -108,7 +118,7 @@ export function ReviewCheckHistory({ checks, currentId, onOpenPhoto, testID }: R
                     {header}
                   </PressableScale>
                 ) : (
-                  <View accessibilityLabel={accessibilityLabelOf([when, check.status === 'FAILED' ? t.failed : state, countsLine])} style={styles.run}>
+                  <View accessibilityLabel={accessibilityLabelOf([when, check.status === 'FAILED' ? t.failed : state, countsLine, notFound])} style={styles.run}>
                     {header}
                   </View>
                 )}

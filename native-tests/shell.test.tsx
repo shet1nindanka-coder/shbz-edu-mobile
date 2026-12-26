@@ -121,6 +121,8 @@ describe('login', () => {
 
   it('shows the notice of an expired session after a forced sign-out', async () => {
     const app = await visit({ as: 'ilya@example.com', url: '/student' });
+    // The home page has read the list of homeworks already: it has to be stale, or its page would ask for nothing.
+    await app.advance(20_000);
     app.mock.controls.set('forceNextError', { method: '*', error: 'sessionExpired', times: 1 });
     await pressTestId(app, 'dock-homeworks');
     await app.settle();

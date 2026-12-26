@@ -48,6 +48,12 @@ export type BottomSheetProps = {
   scrimGuardMs?: number;
   /** Wrap the content in a ScrollView (default). Pass `false` when the content owns a list. */
   scroll?: boolean;
+  /**
+   * What the sheet is about now («the next number»): another one begins at its top, not where the last one was scrolled to. The
+   * window of a wide screen stands in the middle, so with a `footer` it takes its whole height at once: as high as its content,
+   * it changed with every number, and «Дальше» left the finger.
+   */
+  scrollKey?: string;
   /** Horizontal + bottom padding around the content. Default on. */
   padded?: boolean;
   /**
@@ -81,6 +87,7 @@ export function BottomSheet({
   dismissible = true,
   scrimGuardMs = 0,
   scroll = true,
+  scrollKey,
   padded = true,
   footer,
   maxHeightRatio = 0.88,
@@ -184,6 +191,8 @@ export function BottomSheet({
 
   if (!mounted) return null;
 
+  const steady = wide && footer !== undefined && scrollKey !== undefined;
+  const maxHeight = Math.round((window.height - insets.top) * maxHeightRatio);
   const closeVisible = showClose ?? Boolean(title);
   // The keyboard covers the home indicator (iOS): while it is up, its inset would only leave an empty
   // strip between the sheet's last row and the keys.
@@ -243,7 +252,8 @@ export function BottomSheet({
               styles.sheet,
               wide ? styles.sheetWide : styles.sheetPhone,
               theme.shadows.popover,
-              { maxHeight: Math.round((window.height - insets.top) * maxHeightRatio) },
+              { maxHeight },
+              steady ? { height: maxHeight } : null,
               sheetStyle,
             ]}
           >
@@ -272,7 +282,8 @@ export function BottomSheet({
             </GestureDetector>
             {scroll ? (
               <ScrollView
-                style={[styles.scroll, wide && !footer ? styles.scrollWide : null]}
+                key={scrollKey}
+                style={[styles.scroll, wide && !footer ? styles.scrollWide : null, steady ? styles.scrollSteady : null]}
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
                 bounces={false}
@@ -330,6 +341,7 @@ const useStyles = makeStyles((t) => ({
   // A centred window has round corners at the bottom too: rows that run to its edges, their hairlines and the fill of a
   // selected one, end with them.
   scrollWide: { borderBottomLeftRadius: t.radii.xl, borderBottomRightRadius: t.radii.xl, overflow: 'hidden' },
+  scrollSteady: { flexGrow: 1 },
   padded: { paddingHorizontal: t.space.card, paddingTop: t.space.md },
   overFooter: { paddingBottom: t.space.md },
   footer: {

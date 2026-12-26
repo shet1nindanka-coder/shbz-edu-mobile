@@ -1,6 +1,6 @@
 // Pure rules of the "Assign homework" segment of the student card (docs/spec/04-teacher-students.md S5,
 // §3.4). No React, no RN imports — unit-tested in tests/teacher-card.test.ts.
-import type { AssignBoardTopic, IssueHomeworkRequest } from '@/api/types';
+import type { AssignBoardTopic, IssueHomeworkRequest, StudentOverviewDto, TeacherStudentLesson } from '@/api/types';
 import { LIMITS } from '@/api/types/limits';
 import { formatInZone } from '@/domain/dates';
 import { isCountedAsSolved } from '@/domain/homework-solved';
@@ -14,6 +14,40 @@ export type AssignNumber = AssignBoardTopic['numbers'][number];
 /** The topic shown on the board: the chosen one while it still exists, else the first (the site's default). */
 export function pickTopic(topics: readonly AssignBoardTopic[], topicId: string | null): AssignBoardTopic | null {
   return topics.find((topic) => topic.id === topicId) ?? topics[0] ?? null;
+}
+
+/**
+ * The topic the page opens on: the first one the student works on now («Что решает сейчас»), else that of his newest homework —
+ * with a number that can still be given — else the first. The first of the bank is «Линейные уравнения» for a student of any
+ * class, and his own topic had to be looked for every time.
+ */
+export function openingTopicId(topics: readonly AssignBoardTopic[], current: { topics: readonly { id: string }[]; homeworks: readonly Pick<StudentOverviewDto['current']['homeworks'][number], 'topic'>[] } | null): string | null {
+  const free = topics.filter((topic) => topic.numbers.some((number) => !isCountedAsSolved(number.status)));
+  const now = current?.topics.find((entry) => free.some((topic) => topic.id === entry.id))?.id;
+  // The overview knows a homework by the title of its topic; the newest stands first.
+  const newest = current?.homeworks[0]?.topic;
+  return now ?? free.find((topic) => topic.title === newest)?.id ?? topics[0]?.id ?? null;
+}
+
+/** A number of an older lesson is no news. */
+const LESSON_IS_RECENT_MS = 7 * 24 * 60 * 60_000;
+
+/**
+ * When each number was set on a lesson that has begun and has no result there yet, by its id. Nothing on the board said so: a
+ * number the student is solving right now looked like a new one and was given as homework. The latest lesson counts.
+ */
+export function unmarkedLessonNumbers(lessons: readonly Pick<TeacherStudentLesson, 'startsAt' | 'items'>[], now: number): ReadonlyMap<string, string> {
+  const byNumber = new Map<string, string>();
+  for (const lesson of lessons) {
+    const { startsAt } = lesson;
+    const startedAgo = startsAt === null ? -1 : now - Date.parse(startsAt);
+    if (startsAt === null || startedAgo < 0 || startedAgo > LESSON_IS_RECENT_MS) continue;
+    for (const item of lesson.items) {
+      const known = byNumber.get(item.homeworkNumberId);
+      if (item.result === null && (known === undefined || Date.parse(known) < Date.parse(startsAt))) byNumber.set(item.homeworkNumberId, startsAt);
+    }
+  }
+  return byNumber;
 }
 
 /** Tapping a card adds the number to the end of the selection or takes it out (tap order is kept). */

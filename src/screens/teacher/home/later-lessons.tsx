@@ -1,11 +1,11 @@
 import { View } from 'react-native';
 
-import { keepTimes, keepWhen } from '@/domain/keep-together';
+import { keepWhen } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Icon, PressableScale, SectionCaption, Text } from '@/ui';
 
-import type { LaterLessons as LaterLessonsView } from './overview-model';
+import { lessonNameLines, type LaterLessons as LaterLessonsView } from './overview-model';
 
 export type LaterLessonsProps = {
   later: LaterLessonsView;
@@ -25,6 +25,7 @@ export type LiveLessonsProps = {
 /** «Идёт  Открытое занятие · Логарифмические уравнения»: a second lesson that is on beside the shown one, under a hairline of its card. */
 export function LiveLessons({ lessons, onOpen }: LiveLessonsProps) {
   const styles = useStyles();
+  const { tablet } = useTheme();
   const { dict } = useI18n();
   const live = dict.planner.lessonStatus.ACTIVE;
   if (lessons.length === 0) return null;
@@ -44,8 +45,8 @@ export function LiveLessons({ lessons, onOpen }: LiveLessonsProps) {
           <Text variant="bodyStrong" color="greenText">
             {live}
           </Text>
-          <Text variant="body" numberOfLines={2} style={styles.text}>
-            {keepTimes(lesson.who)}
+          <Text variant="body" numberOfLines={3} style={styles.text}>
+            {lessonNameLines(lesson.who, tablet)}
           </Text>
         </PressableScale>
       ))}
@@ -103,8 +104,8 @@ export function LaterLessons({ later, onOpen, onMore }: LaterLessonsProps) {
           <Text variant="bodyStrong" tabular>
             {row.time}
           </Text>
-          <Text variant="body" numberOfLines={2} style={styles.text}>
-            {row.who}
+          <Text variant="body" numberOfLines={3} style={styles.text}>
+            {lessonNameLines(row.who, theme.tablet)}
           </Text>
         </PressableScale>
       ))}

@@ -9,7 +9,7 @@ import { useHandout } from '@/components/lessons';
 import { useListPageStyle } from '@/components/list-page';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { useStableGroups } from '@/components/stable-list';
-import { keepTimes } from '@/domain/keep-together';
+import { nameLines } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { useCurrentUser } from '@/providers';
@@ -40,6 +40,8 @@ export type LessonsTabProps = {
 
 const NO_LESSONS: readonly TeacherStudentLesson[] = [];
 const NO_ROWS: readonly LessonRow[] = [];
+/** What a line of the panel's title holds on an upright iPad. */
+const PANEL_TITLE_LINE = 36;
 const lessonKey = (lesson: TeacherStudentLesson) => lesson.id;
 
 /**
@@ -232,7 +234,7 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
                 return (
                   <ListRow
                     key={row.key}
-                    title={keepTimes(texts.title)}
+                    title={nameLines(texts.title)}
                     titleLines={3}
                     subtitleNode={<LessonCaption texts={texts} />}
                     accessibilityLabel={`${lesson.title}. ${texts.spoken}`}
@@ -249,8 +251,8 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
               {selected && selectedTexts ? (
                 <View style={styles.detail} testID={`student-lesson-${selected.id}`}>
                   <View style={styles.detailHead}>
-                    <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={2}>
-                      {keepTimes(selectedTexts.title)}
+                    <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={3}>
+                      {nameLines(selectedTexts.title, { fits: PANEL_TITLE_LINE })}
                     </Text>
                     <LessonCaption texts={selectedTexts} spoken={selectedTexts.spoken} />
                   </View>

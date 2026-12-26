@@ -11,6 +11,7 @@ import { uncapitalized } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, type ScreenParams } from '@/navigation';
 import { DetailAppBar, NotFoundScreen, useBackTitle } from '@/screens/shell';
+import { handDraftSeed } from '@/services/homework-memory';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Card, Dialog, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen } from '@/ui';
@@ -25,7 +26,7 @@ import { DraftParticipantActions } from './drafts/draft-participant-actions';
 import { DraftParticipantDetail } from './drafts/draft-participant-detail';
 import { DraftParticipantRow } from './drafts/draft-participant-row';
 import { DraftStudentHead } from './drafts/draft-student-head';
-import { draftCreatedAt, draftStateText, isIssued, shownDraftItem } from './drafts/drafts-logic';
+import { draftAddTopic, draftCreatedAt, draftStateText, isIssued, sameDraftSeed, shownDraftItem } from './drafts/drafts-logic';
 import { useDraftBoard } from './drafts/use-draft-board';
 import { useDraftCaptionText } from './drafts/use-draft-caption';
 import { useDraftDeadline } from './drafts/use-draft-deadline';
@@ -76,6 +77,8 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
   const [pickedNumbers, setPickedNumbers] = useState<Record<string, string>>({});
   const [addFor, setAddFor] = useState<string | null>(null);
   const [aiFor, setAiFor] = useState<string | null>(null);
+  /** The words the set of that student was asked for: what the AI is asked begins with them, and the picker opens on their topic. */
+  const [askedNote, setAskedNote] = useState('');
 
   // Two modals must never overlap (iOS refuses the second one): «Добавить номер» and the AI open when the student's sheet
   // has left, and that sheet comes back when they have left in their turn.
@@ -159,6 +162,8 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
     setOpenId(null);
   };
 
+  const recallNote = (participantId: string) => setAskedNote(controller.wishFor(participantId)?.note ?? '');
+
   const removedNotice = controller.undo ? (
     <RemovedNotice text={controller.undo.label} onUndo={controller.undoRemoval} testID="draft-removed" undoTestID="draft-undo-remove" />
   ) : null;
@@ -186,6 +191,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
     if (!view) return null;
     return (
       <DraftParticipantDetail
+        planId={planId}
         participant={participant}
         current={currentOf(participant)}
         planState={view.planState}
@@ -201,10 +207,26 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
         split={split}
         onSelect={(item) => setPickedNumbers((picked) => ({ ...picked, [participant.id]: item.homeworkNumberId }))}
         onRetry={() => controller.regenerate(participant.id)}
-        onAdd={() => leaveSheetFor(() => setAddFor(participant.id))}
-        onAi={() => leaveSheetFor(() => setAiFor(participant.id))}
+        onAdd={() =>
+          leaveSheetFor(() => {
+            recallNote(participant.id);
+            setAddFor(participant.id);
+          })
+        }
+        onAi={() =>
+          leaveSheetFor(() => {
+            recallNote(participant.id);
+            setAiFor(participant.id);
+          })
+        }
       />
     );
+  };
+
+  /** «Новое ДЗ» on the choice of the student, begun as this draft was. */
+  const sameForAnother = (participant: HomeworkPlanParticipant) => {
+    handDraftSeed(sameDraftSeed(plan, participant.items, controller.wishFor(participant.id)));
+    navigation.open({ screen: 'planner.draftNew' });
   };
 
   const actionsOf = (participant: HomeworkPlanParticipant) =>
@@ -216,6 +238,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
         deadlinePassed={deadlinePassed}
         single={only !== null}
         primaryIssue={sheetMode}
+        onSame={only !== null ? () => sameForAnother(only) : undefined}
       />
     );
 
@@ -260,6 +283,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
     ...(sourceLesson && sourceLink && navigation.canOpen(sourceLink)
       ? [{ key: 'lesson', label: format(t.openLesson, { title: sourceLesson.title }), icon: 'presentation' as const, onPress: () => navigation.open(sourceLink) }]
       : []),
+    ...(only !== null ? [{ key: 'same', label: m.planner.draftBoard.sameForAnother, icon: 'copy' as const, onPress: () => sameForAnother(only) }] : []),
     {
       key: 'delete',
       label: t.delete,
@@ -400,6 +424,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
         visible={addFor !== null}
         participant={addParticipant}
         topicIds={plan.topicIds ?? NO_IDS}
+        topicOf={(bank) => draftAddTopic(bank, addParticipant?.items ?? [], askedNote)}
         onClose={() => setAddFor(null)}
         onClosed={reopenSheet}
         onAdd={(homeworkNumberIds) => {
@@ -412,6 +437,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
           visible={aiFor !== null}
           hasItems={aiParticipant.items.length > 0}
           target="draft"
+          initialNote={askedNote}
           studentName={aiParticipant.studentName}
           waitSeconds={controller.waits.plan.seconds}
           onClose={() => setAiFor(null)}

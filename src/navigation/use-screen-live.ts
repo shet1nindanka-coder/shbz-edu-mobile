@@ -12,6 +12,11 @@ function isAppActive(): boolean {
   return AppState.currentState === 'active';
 }
 
+/** The app is in the foreground. For background work with no screen of its own; a screen asks `useScreenLive`. */
+export function useAppActive(): boolean {
+  return useSyncExternalStore(subscribeToAppState, isAppActive, () => true);
+}
+
 /**
  * True while the calling screen is the focused one AND the app is in the foreground. Interval polling
  * (`refetchInterval`) runs only then: a tab scene and a screen under a pushed one stay mounted, and
@@ -20,6 +25,6 @@ function isAppActive(): boolean {
  */
 export function useScreenLive(): boolean {
   const focused = useScreenFocused();
-  const active = useSyncExternalStore(subscribeToAppState, isAppActive, () => true);
+  const active = useAppActive();
   return focused && active;
 }

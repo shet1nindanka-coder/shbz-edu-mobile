@@ -20,6 +20,8 @@ export type AiPickSheetProps = {
   target: AiPickTarget;
   /** The student's name: the sheet's title says whose set it is. */
   studentName: string;
+  /** What the set was picked by the last time: a pick of a whole set begins with these words, an edit of the set does not. */
+  initialNote?: string;
   /** The limit of the picks is cooling down (`429`): the owner keeps it, a reopened sheet is still locked. */
   waitSeconds: number;
   onClose: () => void;
@@ -40,7 +42,7 @@ export type AiPickSheetProps = {
  * connection — is said here, under the fields: the wish is still in its field, and the next change of the form takes the refusal
  * away. Said over the board, it was past the edge of the screen and the words were lost.
  */
-export function AiPickSheet({ visible, hasItems, target, studentName, waitSeconds, onClose, onClosed, onSubmit }: AiPickSheetProps) {
+export function AiPickSheet({ visible, hasItems, target, studentName, initialNote = '', waitSeconds, onClose, onClosed, onSubmit }: AiPickSheetProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m } = useI18n();
@@ -48,7 +50,8 @@ export function AiPickSheet({ visible, hasItems, target, studentName, waitSecond
   // The words that differ for a draft: «Подобрать заново», «Весь набор заменится новым.»
   const texts = target === 'draft' ? { ...t, ...dict.planner.homeworkPlans.aiPick } : t;
   const [picked, setPicked] = useState<AiPickMode | null>(null);
-  const [note, setNote] = useState('');
+  /** null — nothing typed yet: the field shows what the mode begins with. */
+  const [typed, setTyped] = useState<string | null>(null);
   const [addCount, setAddCount] = useState(AI_APPEND_DEFAULT);
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -57,11 +60,12 @@ export function AiPickSheet({ visible, hasItems, target, studentName, waitSecond
   const current: AiPickMode | null = picked !== null && modes.includes(picked) ? picked : (modes[0] ?? null);
   const editing = current === 'edit';
   const appending = current === 'append';
+  const note = typed ?? (editing || appending ? '' : initialNote);
   const request = aiPickRequest({ mode: current ?? 'append', note, addCount }, hasItems, target);
 
   const reset = () => {
     setPicked(null);
-    setNote('');
+    setTyped(null);
     setAddCount(AI_APPEND_DEFAULT);
     setRefusal(null);
   };
@@ -130,7 +134,7 @@ export function AiPickSheet({ visible, hasItems, target, studentName, waitSecond
           label={editing ? t.editLabel : t.noteLabel}
           placeholder={editing ? texts.editPlaceholder : t.notePlaceholder}
           value={note}
-          onChangeText={(value) => change(() => setNote(value))}
+          onChangeText={(value) => change(() => setTyped(value))}
           maxLength={META_LIMITS.maxTeacherNoteLength}
           disabled={sending}
           testID="lesson-ai-pick-note"

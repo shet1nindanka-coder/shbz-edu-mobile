@@ -1,11 +1,12 @@
+import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { planErrorText } from '@/domain/plan-error';
 import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Notice, Spinner, Text } from '@/ui';
 
-import type { PlanState } from './plan-state';
+import { planRetryHelps, type PlanState } from './plan-state';
+import { usePlanErrorText } from './use-plan-error-text';
 
 export type PlanStatusBlockProps = {
   state: PlanState;
@@ -20,19 +21,23 @@ export type PlanStatusBlockProps = {
   /** Another request of this participant is running, or the plan limit is cooling down. */
   retryDisabled?: boolean;
   onRetry: () => void;
+  /** Under the reason: where the numbers are that the pick could not take. */
+  more?: ReactNode;
   testID?: string;
 };
 
 /**
  * AI-plan state of one participant on a board (docs/spec/05-teacher-lessons-plans.md §1.3 items 2–4):
  * the spinner while the plan is being built, "the job was lost" after 15 minutes, or the stored plan
- * error — the last two with «Повторить». Renders nothing for a ready participant.
+ * error — the last two with «Повторить», where the same request can end in another answer (`planRetryHelps`). Renders nothing
+ * for a ready participant.
  */
-export function PlanStatusBlock({ state, planError, selectingLabel, aiAvailable, retrying, retryDisabled = false, onRetry, testID }: PlanStatusBlockProps) {
+export function PlanStatusBlock({ state, planError, selectingLabel, aiAvailable, retrying, retryDisabled = false, onRetry, more, testID }: PlanStatusBlockProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict } = useI18n();
   const common = dict.planner.common;
+  const errorTextOf = usePlanErrorText();
 
   const retry = (
     <Button
@@ -65,10 +70,12 @@ export function PlanStatusBlock({ state, planError, selectingLabel, aiAvailable,
     return (
       <Notice
         tone="error"
-        text={planErrorText(planError, dict.planner.planErrors)}
-        action={aiAvailable ? retry : undefined}
+        text={errorTextOf(planError)}
+        action={aiAvailable && planRetryHelps(planError) ? retry : undefined}
         testID={testID ? `${testID}-error` : undefined}
-      />
+      >
+        {more}
+      </Notice>
     );
   }
 

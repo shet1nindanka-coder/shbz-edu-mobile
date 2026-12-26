@@ -18,6 +18,8 @@ const ru = {
     joinRequests: "Просятся на занятие",
     bankLoading: "Загружаем банк номеров…",
     bankFailed: "Не удалось загрузить банк номеров.",
+    // the figure over the time bar, `dict.planner.lessonBoard.overview.awaitingTotal` («ждёт отметки {n}») for more than one
+    awaitingForms: ["ждёт отметки: {n}", "ждут отметки: {n}", "ждут отметки: {n}"],
     // names of a row's controls out of context (explore by touch, the rotor): every row has the same ones
     resultGroupAria: "Итог занятия, {number}",
     resultOptionAria: "{result}, {number}",
@@ -28,6 +30,14 @@ const ru = {
     addCountIncrease: "На один больше",
     // the three modes of that sheet on a phone: the full names (still spoken) were cut to «Добавить к наб…»
     aiModeShort: { append: "Добавить", edit: "Изменить", replace: "Заменить" }
+  },
+  // The row of a student whose pick has failed, on a lesson and in a draft: «Ошибка» did not say of what. Why it failed is told
+  // in his sheet.
+  planState: {
+    pickFailed: "ИИ не подобрал номера",
+    editFailed: "ИИ не изменил набор",
+    // `planErrors.noCandidates` and `homeworkNoCandidates` are silent about the numbers that lie in another draft
+    noCandidates: "Свободных номеров по этой просьбе нет: они решены, выданы, были на занятии или лежат в другом черновике."
   },
   lessonsList: {
     // the header button; its full name («Составить занятие») is the site's and stays the spoken one
@@ -63,7 +73,9 @@ const ru = {
   draftNew: {
     // `dict.planner.homeworkPlans.new.forStudent` as long as the search field of a phone: the site's text («… ученика», “Who
     // the homework is for — student name or login”) is cut in the middle of a word there and stays the spoken one
-    forStudent: "Кому ДЗ — имя или логин"
+    forStudent: "Кому ДЗ — имя или логин",
+    // the placeholder of the wish in «По итогам занятия», where an empty field is an answer too
+    lessonNote: "Можно не писать: ИИ возьмёт темы этого занятия"
   },
   drafts: {
     openDraft: "Открыть черновик «{title}»"
@@ -71,7 +83,13 @@ const ru = {
   draftBoard: {
     actions: "Действия с черновиком",
     // the last row of a student's sheet, whose title is his name (on the site the name itself is the link)
-    studentCard: "Карточка ученика"
+    studentCard: "Карточка ученика",
+    // «Новое ДЗ» with this one's wish and deadline, on the choice of the student
+    sameForAnother: "Такое же ещё ученику",
+    // of an empty set whose pick has failed: the same request would find the same
+    changeWish: "Изменить просьбу",
+    // the way to the numbers the pick could not take; how many they are stands on its right
+    otherDraft: "Черновик «{title}»"
   },
   schedule: {
     capacityDecrease: "Меньше мест",
@@ -93,6 +111,7 @@ const en: typeof ru = {
     joinRequests: "Asking to join",
     bankLoading: "Loading the problem bank…",
     bankFailed: "Could not load the problem bank.",
+    awaitingForms: ["to mark: {n}", "to mark: {n}"],
     resultGroupAria: "Lesson result, {number}",
     resultOptionAria: "{result}, {number}",
     historyAria: "Status history, {number}",
@@ -100,6 +119,11 @@ const en: typeof ru = {
     addCountDecrease: "One fewer",
     addCountIncrease: "One more",
     aiModeShort: { append: "Add", edit: "Change", replace: "Replace" }
+  },
+  planState: {
+    pickFailed: "The AI selected no problems",
+    editFailed: "The AI did not change the set",
+    noCandidates: "No free problems for this request: they are solved, issued, used at a lesson or in another draft."
   },
   lessonsList: {
     compose: "Compose",
@@ -126,14 +150,18 @@ const en: typeof ru = {
       "The PDF cannot be built right now: the server renderer is unavailable. Open the print version and save it as a PDF."
   },
   draftNew: {
-    forStudent: "Homework for — name or login"
+    forStudent: "Homework for — name or login",
+    lessonNote: "You can leave it empty: the AI takes this lesson’s topics"
   },
   drafts: {
     openDraft: "Open draft “{title}”"
   },
   draftBoard: {
     actions: "Draft actions",
-    studentCard: "Student card"
+    studentCard: "Student card",
+    sameForAnother: "The same for another student",
+    changeWish: "Change the request",
+    otherDraft: "Draft “{title}”"
   },
   schedule: {
     capacityDecrease: "Fewer places",

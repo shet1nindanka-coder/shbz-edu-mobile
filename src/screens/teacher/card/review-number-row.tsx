@@ -1,21 +1,28 @@
 import { useState } from 'react';
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 
 import type { HomeworkNumberStatus, TeacherHomeworkCheckResult, TeacherHomeworkNumber } from '@/api/types';
 import { ClearedMark, useClearedMark } from '@/components/cleared-mark';
 import { statusLabel } from '@/components/numbers';
+import { keepTogether } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { PressableScale, Text, useStatusAnnouncement } from '@/ui';
+import { Icon, PressableScale, Text, useStatusAnnouncement } from '@/ui';
 
 import { numberWord } from './review-logic';
-import { StatusMarks } from './status-marks';
+import { ReviewStatusGroup } from './review-status-group';
 
 export type ReviewNumberRowProps = {
   /** The number with its current colour (an in-flight mark already applied). */
   number: TeacherHomeworkNumber;
   /** Verdict of the latest finished check for this number, if it has one. */
   result: TeacherHomeworkCheckResult | undefined;
+  /** Its mark is older than the AI's doubt about it: it waits, no button is lit (`numberWaits`). */
+  doubt: boolean;
+  /** A check has ended and has nothing about this number, and no newer photo may hold it: «на фото не нашли». */
+  missing: boolean;
+  /** What the student asks about it (`hasQuestion`); '' — nothing. */
+  question: string;
   /** This number's status request is in flight. */
   saving: boolean;
   /** Status writes are cooling down after a refusal that named a wait. */
@@ -31,70 +38,88 @@ export type ReviewNumberRowProps = {
   onOpen: () => void;
 };
 
+/** An upright iPad has a panel no wider than a phone: its marks stand under the number, as there. */
+const ONE_LINE_MIN_WINDOW = 1000;
+
 /**
- * One number that waits for the teacher (`.row` of the review mockups): the number, ONE word — the AI's
- * verdict («ошибка» in red) until the teacher has decided otherwise, then his («с ошибками»; `numberWord`), else nothing — and
- * the three status marks on the right; the filled mark is the current status, pressed again it goes off, and a line under the
- * row puts it back. What the AI wrote, the student's note and the statement are in the number's sheet, which
- * the texts open, and in the row's accessibility label (docs/design/glass-over-paper.md §1a). The marks are
- * the texts' sibling, so each has its own touch target.
+ * One number that is still to be marked: the number and beside it what the AI said, by its name («ИИ: Ошибка» in red), a chevron
+ * at the end — the line opens the number — a mark
+ * of the teacher is not written, the lit button is his word — and under them the three marks in words, the same as in the
+ * number's sheet: a turn-back arrow read as «cancel». An iPad held sideways has the room for one line. The lit mark pressed again goes off,
+ * and a line under the row puts it back. The student's question stands in the row. The rest — the solution, the answer, what the
+ * AI wrote — is in the sheet, which the texts open (docs/design/glass-over-paper.md §1a). The marks are the texts' sibling, so
+ * each has its own touch target.
  */
-export function ReviewNumberRow({ number, result, saving, blocked, error, divider, sheetOpen, onStatus, onOpen }: ReviewNumberRowProps) {
+export function ReviewNumberRow({ number, result, doubt, missing, question: asked, saving, blocked, error, divider, sheetOpen, onStatus, onOpen }: ReviewNumberRowProps) {
   const styles = useStyles();
   const theme = useTheme();
+  const wide = useWindowDimensions().width >= ONE_LINE_MIN_WINDOW && theme.tablet;
   const { dict, m } = useI18n();
+  const mt = m.teacher.review;
   // A refused mark appears under the row without moving the focus: screen readers have to be told. While
-  // the number's sheet is open over the row, the sheet tells them (`ReviewNumberCard`): the row must not say
+  // the number's sheet is open over the row, the sheet tells them (`ReviewNumberFooter`): the row must not say
   // the same refusal a second time — neither then, nor when the sheet leaves and the text is still here.
   const [saidBySheet, setSaidBySheet] = useState<string | undefined>(undefined);
   const heard = sheetOpen ? error : error === undefined ? undefined : saidBySheet;
   if (heard !== saidBySheet) setSaidBySheet(heard);
   useStatusAnnouncement(error, !sheetOpen && error !== heard);
   const t = dict.students.review;
-  const comment = result?.comment?.trim() ?? '';
-  // Spoken: what the AI said about the number. A verdict it could not reach leads the line — its comment
-  // alone («Верно.») would read as a verdict.
-  const verdict = result ? t.verdict[result.verdict].chip : '';
-  const said = result ? (comment && result.verdict !== 'UNCERTAIN' ? comment : [verdict, comment].filter(Boolean).join(' · ')) : '';
-  const word = numberWord(number.status, result?.verdict ?? null);
+  const word = doubt ? 'ai' : numberWord(number.status, result?.verdict ?? null);
   const status = statusLabel(number.status, m.common.statuses);
-  const spoken = word === 'teacher' ? [status, result ? '' : number.note.trim()].filter(Boolean).join('. ') : said || number.note.trim() || status;
-  // Shown: one word.
-  const caption = word === 'teacher' ? status : result ? t.verdict[result.verdict].short : '';
-  const attention = word === 'teacher' ? number.status === 'RED' : result?.verdict === 'INCORRECT';
-  const { mark, restore } = useClearedMark(number.homeworkNumberId, number.status, onStatus);
+  const verdict = result && word === 'ai' ? t.verdict[result.verdict].chip : '';
+  const caption = doubt ? format(mt.doubtWas, { verdict, status: keepTogether(status) }) : verdict || (missing ? mt.notOnPhoto : '');
+  const attention = !doubt && word === 'ai' && result?.verdict === 'INCORRECT';
+  const question = asked ? format(mt.questionLine, { text: asked }) : '';
+  // Spoken: what the AI wrote too. A verdict it could not reach leads the line — its comment alone («Верно.») would read as one.
+  const comment = word === 'ai' ? (result?.comment?.trim() ?? '') : '';
+  const said = doubt || result?.verdict === 'UNCERTAIN' ? [caption, comment] : [comment || caption];
+  const spoken = [...(word === 'teacher' ? [status] : said), question].filter(Boolean);
+  // While the number waits, no answer is lit: the same colour once more is an answer, not a mark taken off.
+  const mark = useClearedMark(number.homeworkNumberId, doubt ? null : number.status, onStatus);
 
   return (
-    <View style={[styles.row, divider ? styles.divider : null]} testID={`review-number-${number.homeworkNumberId}`}>
-      <View style={styles.line}>
+    <View style={[wide ? styles.rowWide : styles.row, divider ? styles.divider : null]} testID={`review-number-${number.homeworkNumberId}`}>
+      <View style={wide ? styles.wide : styles.stack}>
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel={`${format(t.number, { n: number.number })}. ${spoken}`}
-          accessibilityHint={format(m.teacher.review.showConditionOf, { n: number.number })}
+          accessibilityLabel={[format(t.number, { n: number.number }), ...(spoken.length > 0 ? spoken : [status])].join('. ')}
+          accessibilityHint={format(mt.openNumberOf, { n: number.number })}
           onPress={onOpen}
           scaleTo={1}
           pressedStyle={styles.pressed}
           testID={`review-number-open-${number.homeworkNumberId}`}
-          style={theme.tablet ? styles.textsWide : styles.texts}
+          style={wide ? styles.textsWide : styles.texts}
         >
-          <Text variant="bodyBold" tabular numberOfLines={1} style={theme.tablet ? styles.numberWide : null}>
-            {number.number}
-          </Text>
-          {caption ? (
-            <Text variant="small" color={attention ? 'redText' : 'textMuted'} numberOfLines={1} style={styles.caption}>
-              {caption}
+          <View style={styles.line}>
+            <View style={styles.facts}>
+              <Text variant="bodyBold" tabular>
+                {number.number}
+              </Text>
+              {caption ? (
+                <Text variant="small" color={attention ? 'redText' : 'textMuted'} style={styles.caption}>
+                  {caption}
+                </Text>
+              ) : null}
+            </View>
+            {/* A bare number over three buttons did not look like something to press, and the statement and the answer are behind it. */}
+            <Icon name="chevronRight" size={theme.sizes.icon.sm} color="textMuted" />
+          </View>
+          {question ? (
+            <Text variant="small" color="label" numberOfLines={wide ? 3 : 2} testID={`review-number-question-${number.homeworkNumberId}`}>
+              {question}
             </Text>
           ) : null}
         </PressableScale>
-        <StatusMarks
-          accessibilityLabel={format(m.teacher.review.statusAria, { n: number.number })}
-          value={number.status}
-          onChange={mark}
+        <ReviewStatusGroup
+          number={number.number}
+          value={doubt ? null : number.status}
+          onChange={mark.mark}
           disabled={saving || blocked}
           testID={`review-number-status-${number.homeworkNumberId}`}
+          style={wide ? styles.marksWide : null}
         />
       </View>
-      <ClearedMark onRestore={restore} disabled={saving || blocked} testID={`review-number-cleared-${number.homeworkNumberId}`} />
+      <ClearedMark onRestore={mark.restore} disabled={saving || blocked} testID={`review-number-cleared-${number.homeworkNumberId}`} />
       {error ? (
         <Text variant="captionStrong" color="dangerText" accessibilityRole="alert" testID={`review-number-row-error-${number.homeworkNumberId}`}>
           {error}
@@ -105,13 +130,17 @@ export function ReviewNumberRow({ number, result, saving, blocked, error, divide
 }
 
 const useStyles = makeStyles((t) => ({
-  row: { minHeight: t.sizes.row, justifyContent: 'center', gap: t.space.xxs, paddingVertical: t.space.sm },
+  // The number has the air of its touch target over it already.
+  row: { gap: t.space.xxs, paddingBottom: t.space.md },
+  rowWide: { minHeight: t.sizes.row, justifyContent: 'center', gap: t.space.xxs, paddingVertical: t.space.sm },
   divider: { borderBottomWidth: t.borders.hairline, borderBottomColor: t.colors.rowBorder },
-  line: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
-  texts: { flex: 1, minWidth: 0, minHeight: t.sizes.minTouch, justifyContent: 'center', gap: t.space.xxxs },
-  // A tablet has the room for one line: the number in its own column, then the caption.
-  textsWide: { flex: 1, minWidth: 0, minHeight: t.sizes.minTouch, flexDirection: 'row', alignItems: 'center', gap: t.space.lg },
-  numberWide: { flexShrink: 0, minWidth: t.sizes.row },
+  stack: { alignSelf: 'stretch' },
+  wide: { flexDirection: 'row', alignItems: 'center', gap: t.space.lg },
+  texts: { minHeight: t.sizes.minTouch, justifyContent: 'center', gap: t.space.xxxs, paddingVertical: t.space.xs },
+  textsWide: { flex: 1, minWidth: 0, minHeight: t.sizes.minTouch, justifyContent: 'center', gap: t.space.xxxs },
+  line: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
+  facts: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: t.space.sm },
   caption: { flexShrink: 1 },
+  marksWide: { width: t.sizes.row * 5.5 },
   pressed: { opacity: 0.6 },
 }));

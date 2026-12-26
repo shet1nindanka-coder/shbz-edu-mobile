@@ -3,6 +3,7 @@ import { View, useWindowDimensions } from 'react-native';
 
 import type { LessonBoardItem, LessonItemResult } from '@/api/types';
 import { ClearedMark, useClearedMark } from '@/components/cleared-mark';
+import { MarkMeaning } from '@/components/mark-footer';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { LESSON_RESULT_ORDER, lessonResultMeta } from '@/domain/statuses';
 import { format, useI18n } from '@/i18n';
@@ -24,6 +25,10 @@ export type ItemResultBarProps = {
    * line «Отметка снята» comes on that side, so the buttons do not leave the finger.
    */
   pinned?: boolean;
+  /** «Засчитан: … Чтобы переделать — «не решил»» under a yellow mark; off where the foot around the bar says it (`MarkFooter`). */
+  meaning?: boolean;
+  /** «Решение и ответ» of the number is open over the bar and speaks that line itself. */
+  silent?: boolean;
 };
 
 /**
@@ -42,7 +47,7 @@ const ONE_ROW_MIN_WINDOW = 1180;
  * never needs a scroll. Tapping the active option clears it — a line next to the buttons says so and puts it back. The four
  * options name themselves: the group's title is only its accessible name.
  */
-export function ItemResultBar({ item, disabled, waitSeconds, onResult, participantId, pinned = true }: ItemResultBarProps) {
+export function ItemResultBar({ item, disabled, waitSeconds, onResult, participantId, pinned = true, meaning = true, silent = false }: ItemResultBarProps) {
   const styles = useStyles();
   const theme = useTheme();
   const window = useWindowDimensions();
@@ -81,6 +86,10 @@ export function ItemResultBar({ item, disabled, waitSeconds, onResult, participa
         testID={`lesson-item-result-${item.id}`}
       />
       {pinned ? null : cleared}
+      {/* In a foot the room for it is always there, or the marks would leave the finger; on the page it comes under them. */}
+      {meaning && (pinned || item.result === 'PARTIAL') ? (
+        <MarkMeaning shown={item.result === 'PARTIAL'} redo={results.NOT_SOLVED} silent={silent} testID={`lesson-item-meaning-${item.id}`} />
+      ) : null}
       {/* The result bucket locks every mark of the board: the reason stays next to the locked buttons. */}
       <RetryWaitLine seconds={waitSeconds} testID={`lesson-result-wait-${participantId}`} />
     </View>

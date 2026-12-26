@@ -197,14 +197,16 @@ describe('review: a status mark keeps its colour and the lock until it is saved 
 });
 
 describe('assign: a refetch that reorders the topics keeps the shown topic and the selection (#318)', () => {
-  it('the first topic is pinned when the board arrives', async () => {
+  it('the opening topic is pinned when the board arrives', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_maria/assign' });
     const { qk } = require('@/api') as typeof import('@/api'); // eslint-disable-line @typescript-eslint/no-require-imports
     type Board = { topics: { id: string; title: string; numbers: { id: string; number: string; status: string | null }[] }[] };
     const key = qk('teacherStudents', 'getAssignBoard', 'usr_maria');
     const board = app.queryClient.getQueryData<Board>(key);
     expect(board && board.topics.length > 1).toBe(true);
-    const first = board!.topics[0];
+    // The one the student works on, wherever it stands in the bank.
+    const shown = textOf(byTestId(app, 'assign-topic')!);
+    const first = board!.topics.find((topic) => shown.includes(topic.title))!;
     // The numbers that count as done already are folded under the others.
     const picked = first.numbers.find((number) => number.status === null || number.status === 'RED')!;
     expect(await pressTestId(app, `assign-number-${picked.number}`)).toBe(true);
@@ -291,12 +293,12 @@ describe('repeated buttons name their object (#338)', () => {
     // The row itself names its number, and says what a tap shows.
     const row = byTestId(app, 'review-number-open-num_118');
     expect(String(row?.props.accessibilityLabel)).toMatch(/^№ 118\. /);
-    expect(row?.props.accessibilityHint).toBe('Условие и ответ № 118');
+    expect(row?.props.accessibilityHint).toBe('Решение и ответ № 118');
     expect(await pressTestId(app, 'review-number-open-num_118')).toBe(true);
     await app.settle();
     expect(byTestId(app, 'review-number-history-num_118')?.props.accessibilityLabel).toBe('История статуса № 118');
-    const condition = byTestId(app, 'review-number-condition-num_118');
-    expect(String(condition?.props.accessibilityLabel)).toBe('Условие и ответ № 118');
+    // The statement and the answer stand open in the window: there is no button to name.
+    expect(hasTestId(app, 'review-number-condition-num_118')).toBe(true);
   });
 });
 
@@ -401,16 +403,18 @@ describe('review: a refused status save is spoken on Android too (#329)', () => 
       expect(await pressTestId(app, 'review-number-open-num_118')).toBe(true);
       await app.settle();
       await pressMark(app, SHEET_GROUP);
-      const error = byTestId(app, 'review-number-error-num_118');
+      const error = byTestId(app, 'review-number-footer-error');
       expect(error).toBeTruthy();
       expect(textOf(error!)).not.toBe('');
       const message = textOf(error!);
       expect(spoken().filter((text) => text === message)).toHaveLength(1);
       // The sheet leaves; the refusal is still written under the row, and is not said again.
-      expect(await tap(app, 'button:Закрыть')).toBe(true);
+      // The cross of the sheet: the notice of an AI edit on the page under it has one too.
+      const cross = all(byTestId(app, 'review-numbers-sheet')!, (node) => node.props.accessibilityRole === 'button' && node.props.accessibilityLabel === 'Закрыть')[0]!;
+      await press(app, cross, 'the cross of the number');
       await app.advance(1000);
       await app.settle();
-      expect(hasTestId(app, 'review-number-error-num_118')).toBe(false);
+      expect(hasTestId(app, 'review-number-footer-error')).toBe(false);
       expect(textOf(byTestId(app, 'review-number-row-error-num_118')!)).toBe(message);
       expect(spoken().filter((text) => text === message)).toHaveLength(1);
     } finally {

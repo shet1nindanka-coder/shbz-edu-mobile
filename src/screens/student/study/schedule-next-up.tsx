@@ -2,9 +2,8 @@ import { View } from 'react-native';
 
 import type { ScheduleLessonDto } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
-import { homeworkDaysLeft } from '@/domain/homework-deadline';
 import { deadlineCaption } from '@/domain/deadline-caption';
-import { keepTimes, keepTogether } from '@/domain/keep-together';
+import { keepTimes, keepTogether, nameLines } from '@/domain/keep-together';
 import { LESSON_OPEN_AFTER_MS, LESSON_OPEN_BEFORE_MS } from '@/domain/lesson-status';
 import { isHomeworkOverdue } from '@/domain/statuses';
 import { countdownParts, dayOffset, pickFollowingLesson, pickNextDeadline, pickNextLesson } from '@/domain/schedule-view';
@@ -142,7 +141,7 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], canS
             </View>
           ) : null}
           <Text variant="cardTitle" numberOfLines={3}>
-            {keepTimes(lesson.nameNearTime)}
+            {nameLines(lesson.nameNearTime)}
           </Text>
           <Text variant="small" color="textMuted" testID="schedule-next-lesson-when">
             {when}
@@ -189,7 +188,7 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], canS
                 <Text variant="small" color="textMuted" numberOfLines={2}>
                   {`${t.followingLabel} `}
                   <Text variant="smallStrong" color="label">
-                    {keepTimes(following.nameNearTime)}
+                    {nameLines(following.nameNearTime, { lines: 2 })}
                   </Text>
                 </Text>
                 <Text variant="small" color="textMuted">
@@ -223,22 +222,15 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], canS
     }
 
     const { item, overdue } = deadline;
-    const deadlineDate = new Date(item.deadlineAt);
-    const daysLeft = dayOffset(deadlineDate, nowDate, zone);
-    const leftLabel = overdue
-      ? null
-      : daysLeft <= 0
-        ? t.deadlineToday
-        : daysLeft === 1
-          ? t.deadlineTomorrow
-          : format(plural(locale, daysLeft, t.deadlineLeftForms), { n: daysLeft });
-    // A day or less left: the owner's warning colour (94 R25, the one sanctioned yellow outside a status).
-    const urgent = homeworkDaysLeft(deadlineDate, nowDate, zone, item.status === 'DONE')?.urgent === true;
-    const due = format(t.deadlineDue, { date: formatInZone(item.deadlineAt, 'dayMonth', locale, zone) ?? '' });
+    // The words of the homework's own page: «до среды, 20:00», «завтра до 20:00», «просрочено 3 дня». «Ближайший дедлайн» is seen
+    // by them, and said. How many days are left is said from two on: beside «завтра» and «сегодня» it was the same word twice.
+    const due = deadlineCaption(item.deadlineAt, item.status === 'DONE', now, locale, m.common.deadline, zone, { withTime: true });
+    const daysLeft = dayOffset(new Date(item.deadlineAt), nowDate, zone);
+    const leftLabel = overdue || daysLeft < 2 ? null : format(plural(locale, daysLeft, t.deadlineLeftForms), { n: daysLeft });
+    // How long ago is seen; the day it was due is said besides.
+    const dueDate = overdue ? format(t.deadlineDue, { date: formatInZone(item.deadlineAt, 'dayMonth', locale, zone) ?? '' }) : null;
     const percent = item.totalNumbers > 0 ? Math.round((item.solvedNumbers / item.totalNumbers) * 100) : 0;
     const progress = format(t.deadlineProgress, { solved: item.solvedNumbers, total: item.totalNumbers });
-    // «просрочено 3 дня», the words of every other page; «Ближайший дедлайн» is seen by the date and «сегодня», and said.
-    const late = overdue ? deadlineCaption(item.deadlineAt, false, now, locale, m.common.deadline, zone).text : null;
     // One of them is shown: how many there are, when there is more than one.
     const overdueCount = deadlines.filter((other) => isHomeworkOverdue(other.deadlineAt, other.status === 'DONE', now)).length;
     const alsoOverdue = overdue && overdueCount > 1 ? format(dict.student.upcoming.overdueCount, { n: overdueCount }) : null;
@@ -247,24 +239,25 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], canS
       <Card
         onPress={onOpenHomework ? () => onOpenHomework(item) : undefined}
         accessibilityLabel={item.label}
-        accessibilityParts={[late ?? t.deadlineKicker, due, leftLabel, progress, alsoOverdue]}
+        accessibilityParts={[overdue ? null : t.deadlineKicker, due.text, dueDate, leftLabel, progress, alsoOverdue]}
         testID="schedule-next-deadline"
       >
-        {late ? (
+        {overdue ? (
           <Text variant="captionStrong" color="redText" testID="schedule-next-deadline-overdue">
-            {late}
+            {due.text}
           </Text>
         ) : null}
         <Text variant="cardTitle" numberOfLines={2} style={overdue ? styles.gapTop : undefined}>
           {item.label}
         </Text>
-        {late ? null : (
-          <Text variant="small" color="textMuted" style={styles.gapTop}>
-            {due}
+        {overdue ? null : (
+          // A day or less left: the owner's warning colour (94 R25, the one sanctioned yellow outside a status).
+          <Text variant="small" color={due.urgent ? 'yellowText' : 'textMuted'} style={styles.gapTop} testID="schedule-next-deadline-due">
+            {keepTimes(due.text)}
             {leftLabel ? (
               <>
                 {'\u00a0· '}
-                <Text variant="smallStrong" color={urgent ? 'yellowText' : 'textStrong'} testID="schedule-next-deadline-left">
+                <Text variant="smallStrong" color="textStrong" testID="schedule-next-deadline-left">
                   {keepTogether(leftLabel)}
                 </Text>
               </>

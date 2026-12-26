@@ -82,16 +82,21 @@ describe('a link to a homework (98 R24)', () => {
 describe('«Выдать ДЗ»: a number that already counts as done (98 O4)', () => {
   it('cannot be chosen, and its card says why', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/assign' });
+    await tap(app, '#assign-topic');
+    await tap(app, 'menuitem:Квадратные функции');
+    await app.settle();
     // Folded under the numbers that can be issued.
-    expect(hasTestId(app, 'assign-number-112')).toBe(false);
+    expect(hasTestId(app, 'assign-number-204')).toBe(false);
     await tap(app, '#assign-counted-toggle');
     await app.settle();
-    const solved = byTestId(app, 'assign-number-112')!;
+    const solved = byTestId(app, 'assign-number-204')!;
     expect(solved.props.accessibilityState).toMatchObject({ disabled: true });
     expect(String(solved.props.accessibilityLabel)).toContain('Уже засчитан ученику');
-    await tap(app, '#assign-number-118');
-    expect(byTestId(app, 'assign-number-118')!.props.accessibilityState).toMatchObject({ disabled: false, selected: true });
-    expect(textOf(byTestId(app, 'assign-submit')!)).toBe('Выдать · 1');
+    await tap(app, '#assign-number-211');
+    expect(byTestId(app, 'assign-number-211')!.props.accessibilityState).toMatchObject({ disabled: false, selected: true });
+    // With a number and without a deadline the button names what is missing.
+    expect(textOf(byTestId(app, 'assign-submit')!)).toBe('Поставить срок');
+    expect(String(byTestId(app, 'assign-submit')!.props.accessibilityLabel)).toContain('Выбрано: 1');
   });
 });
 

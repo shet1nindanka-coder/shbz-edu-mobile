@@ -6,8 +6,8 @@ import type { AppHandle } from './launch';
 
 /**
  * A homework shows ONE number card — of the number selected in the strip of tiles. Brings the card of
- * `number` on screen the way a student does: by its tile in the strip, or — a number that needs no more
- * work is not in the strip — through the «Все номера» sheet. A missing control is recorded as a failed step.
+ * `number` on screen the way a student does: by its tile in the strip, or — of more than six numbers those that need
+ * no more work are not in the strip — through the «Все номера» sheet. A missing control is recorded as a failed step.
  */
 export async function showHomeworkNumber(app: AppHandle, number: string): Promise<void> {
   if (byTestId(app, `number-card-${number}`)) return;

@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 
 import { ApiError } from "../src/api/errors";
 import type { PhotoUpload } from "../src/api/types";
-import { batchParts, isFileRefusal, isTooHeavy, partBytes, photoBatchReducer, type BatchPhoto, type PhotoBatchEvent } from "../src/screens/student/work/photo-batch";
+import { alreadyAttached, batchParts, isFileRefusal, isTooHeavy, partBytes, photoBatchReducer, type BatchPhoto, type PhotoBatchEvent } from "../src/screens/student/work/photo-batch";
 
 const MIB = 1024 * 1024;
 
@@ -33,6 +33,17 @@ describe("photo batch: a photo leaves the list only when the server has answered
     assert.deepEqual(seen(state), ["a:sending", "b:sending"]);
     const untouched = run(added("a"));
     assert.equal(photoBatchReducer(untouched, { type: "retried" })[0], untouched[0]);
+  });
+
+  // Мария, round 2: the same shot added twice vanished without a word.
+  it("a file the server has already is told of — not after «Повторить», when only the answer may have been lost", () => {
+    const answer = (photos: number, rejected = 0) => ({ photos: Array(photos).fill({}), rejected: Array(rejected).fill("") });
+    const part = run(added("a", "b", "c"));
+    assert.equal(alreadyAttached(part, answer(3)), 0);
+    assert.equal(alreadyAttached(part, answer(1, 1)), 1);
+    assert.equal(alreadyAttached(part, answer(0)), 3);
+    const again = run(added("a", "b"), { type: "partFailed", keys: ["a", "b"] }, { type: "retried" });
+    assert.equal(alreadyAttached(again, answer(0)), 0);
   });
 
   it("✕ takes off a photo that was not sent; one being sent cannot be taken back", () => {

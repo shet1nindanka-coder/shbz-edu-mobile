@@ -1,6 +1,6 @@
 import { View } from 'react-native';
 
-import { commonPrefixLength, groupByStatus, shortNumber, type FocusNumber, type StatusKey } from '@/domain/number-focus';
+import { groupByStatus, shortNumber, tilePrefixLength, type FocusNumber, type StatusKey } from '@/domain/number-focus';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Icon, NumberTile, STATUS_ICONS, Text, markNoEnter } from '@/ui';
@@ -22,16 +22,16 @@ export type AllNumbersSheetProps = {
 
 /**
  * «Все номера» (docs/design/glass-over-paper.md §7, principle 5): every number of a set in one sheet,
- * grouped by status — «не решено», the unmarked, «с ошибками», «решено». When all numbers share a
- * prefix the tiles show the last three digits and the line under the title says what they begin with. Whole numbers need no
- * line: «204–211» was read as «everything from 204 to 211».
+ * grouped by status — «не решено», the unmarked, «с ошибками», «решено». When more than twelve numbers share a
+ * prefix the tiles show the last three digits and the line under the title says what they begin with (`tilePrefixLength`). Whole
+ * numbers need no line: «204–211» was read as «everything from 204 to 211».
  */
 export function AllNumbersSheet({ visible, onClose, numbers, selectedId, onSelect, title, testID }: AllNumbersSheetProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { m } = useI18n();
   const statuses = m.common.statuses;
-  const prefix = commonPrefixLength(numbers);
+  const prefix = tilePrefixLength(numbers);
   const groups = groupByStatus(numbers);
   const toneColor = (status: StatusKey) => (status === 'none' ? theme.colors.label : theme.status[status].text);
 

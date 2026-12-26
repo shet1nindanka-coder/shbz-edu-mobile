@@ -9,7 +9,12 @@ const ru = {
     openBoard: "Перейти к занятию",
     openBoardOf: "Перейти к занятию: {title}, {when}",
     // The running lesson: until when it goes («Идёт» alone says neither how much is left nor that it is the right one).
-    liveUntil: "Идёт до {time}"
+    liveUntil: "Идёт до {time}",
+    // Red numbers in the words of the marks, in place of the site's «3 красных», «8 красных номеров»: beside «решено 0 из 3»
+    // nobody knew what a red number is.
+    notSolvedForms: ["не решено: {n}", "не решено: {n}", "не решено: {n}"],
+    // A row of «Ученики» (the site's «{n} за 7 дней · {last}» — thirteen of what?).
+    pulseMeta: "решено {n} за 7 дней · {last}"
   },
   // Students list (`teacher.students`): wording the site does not have, and touch wording for its "click" hints.
   students: {
@@ -41,7 +46,30 @@ const ru = {
     open: "Открыть отчёт"
   },
   review: {
-    nothingToCheck: "Проверять нечего",
+    // What stands beside the figures of a homework when nothing waits for the teacher: numbers nobody has marked although there
+    // are photos to mark them by, else when the last photos came, or that there are none.
+    unmarkedForms: ["без отметки · {n} номер", "без отметки · {n} номера", "без отметки · {n} номеров"],
+    noPhotos: "фото нет",
+    photosAt: "фото {when}",
+    // The site's sentence about the student who «has not attached anything to this homework yet».
+    noPhotosYet: "Фото решений пока нет",
+    // Over the numbers of a homework nothing has been sent for: a mark belongs to the number, not to the homework.
+    oldMarks: "Отметки — с прошлых работ по этим номерам",
+    // The captions of the photo batches: who has checked them, and that a part of the numbers is still without a mark.
+    checkedByAi: "Проверил ИИ · отправлены {date}",
+    markedOf: "отмечено {done} из {total}",
+    // A number the finished check has not seen: under the number, and in the row of that check.
+    notOnPhoto: "на фото не нашли",
+    notOnPhotoOf: "На фото не нашли: {numbers}",
+    // The AI could not judge a number that had a mark already: «ИИ: на проверке · было «не решено»».
+    doubtWas: "{verdict} · было «{status}»",
+    // The student's note under a number is a question to the teacher (the student's field says so); the site's word for it is
+    // «Заметка», the same as of the teacher's own.
+    question: "Вопрос ученика",
+    questionTo: "Вопрос к № {n}",
+    questionsTo: "Вопросы: № {numbers}",
+    questionsMore: "{numbers} и ещё {n}",
+    questionLine: "Вопрос: {text}",
     // Titles of the PDF viewer: «ДЗ 1 · Тема · Задания» (the menu's own «Задания (PDF)» would say PDF twice).
     tasks: "Задания",
     answers: "Ответы",
@@ -49,14 +77,55 @@ const ru = {
     lessonWaits: "Номера с занятия ждут отметки",
     // A status group has no visible caption on a phone; this is its accessible name.
     statusAria: "Статус номера {n}",
-    // The site's review tab hides the statement; on a phone it opens on demand under the number. Spoken
-    // in place of the dash shown for a missing statement / answer.
-    noCondition: "Условие для этого номера не добавлено.",
     noAnswer: "Ответ для этого номера не добавлен.",
     // Accessible names of the per-number buttons: in a list of numbers each one names its number.
-    showConditionOf: "Условие и ответ № {n}",
-    hideConditionOf: "Скрыть условие и ответ № {n}",
+    openNumberOf: "Решение и ответ № {n}",
     historyOf: "История статуса № {n}",
+    // The «⋯» of the card on «ДЗ»: under the disabled «Скрыть диагностику на время занятия».
+    noDiagnostics: "Служебной диагностики нет"
+  },
+  // «Отменить ДЗ»: the question names the homework, and its two buttons are not «Отмена» and «Да, отменить».
+  cancelHomework: {
+    title: "Отменить «{title}»?",
+    gone: "ДЗ исчезнет у ученика вместе со сроком.",
+    kept: "Отметки номеров останутся. Вернуть ДЗ нельзя.",
+    keep: "Оставить"
+  },
+  // «Изменить с ИИ» of an issued homework. The wish is about numbers: the deadline is not the AI's.
+  aiEdit: {
+    label: "Какие номера убрать или добавить",
+    // What a press on a number of the homework writes into the wish; the words are read back when it is pressed again.
+    remove: "убери {numbers}",
+    // Spoken on a tile: pressed, it is in the wish; dimmed, the student has worked on it and it stays.
+    tileRemove: "№ {n}: убрать",
+    tileLocked: "№ {n}: ученик уже решал",
+    done: "ИИ изменил ДЗ",
+    addedCount: "добавлено {n}",
+    removedCount: "убрано {n}",
+    refused: "По просьбе «{instruction}» ничего не изменилось",
+    failed: "ИИ не изменил ДЗ",
+    reasons: {
+      counted: "№ {n} уже засчитан ученику",
+      locked: "№ {n} ученик уже решал — он остаётся",
+      present: "№ {n} уже в этом ДЗ",
+      absent: "В ДЗ нет № {n}",
+      absentHint: "В ДЗ нет № {n}, есть № {found}",
+      unknown: "Номера {n} нет в темах",
+      // Every number is to go: a homework is not left without numbers.
+      all: "Все номера убрать нельзя. ДЗ можно отменить целиком",
+      deadline: "Срок ИИ не меняет",
+      numbers: "Напишите номера: что убрать, что добавить"
+    },
+    // The site's texts of these refusals end in «соберите набор вручную»: an issued homework has no such place.
+    errors: {
+      unavailable: "ИИ сейчас недоступен.",
+      noCandidates: "Свободных номеров не осталось: всё уже решено или выдано.",
+      homeworkNoCandidates: "В этой теме свободных номеров не осталось: всё уже решено или выдано.",
+      emptyPlan: "ИИ не ответил. Попробуйте ещё раз.",
+      failed: "ИИ не ответил. Попробуйте ещё раз.",
+      budgetExhausted: "На сегодня лимит ИИ исчерпан. Попробуйте завтра.",
+      setFull: "В ДЗ уже максимум номеров. Попросите сначала убрать лишние."
+    }
   },
   // Student card (`teacher.student.*`): chrome the site does not have.
   card: {
@@ -78,10 +147,9 @@ const ru = {
     noNumbers: "Нет номеров",
     // The answer to «Выдать», over the emptied form: how much and until when — the teacher checks that he issued the right thing.
     issuedForms: ["ДЗ выдано: {n} номер, до {when}", "ДЗ выдано: {n} номера, до {when}", "ДЗ выдано: {n} номеров, до {when}"],
-    // The numbers that cannot be issued again, folded under those that can.
-    counted: "Уже засчитаны ({n})",
-    allCounted: "Все номера темы уже засчитаны",
-    drafts: "Черновики ДЗ ({n})"
+    drafts: "Черновики ДЗ ({n})",
+    // Under a number of a lesson that has begun and has no result yet: issued now, it comes to the student twice.
+    onLesson: "На занятии {when}, ещё без отметки"
   },
   // Texts the MOCK writes in place of the model (the AI summary of «Об ученике», the result of an AI edit).
   // The gendered sentences follow `guessNameGender` like the site's prompt (`studentGender`): `unknown` is
@@ -104,7 +172,10 @@ const ru = {
     overdueForms: ["Просрочено ДЗ: {n}.", "Просрочено ДЗ: {n}.", "Просрочено ДЗ: {n}."]
   },
   aiEditScript: {
-    summary: "Убрано номеров: {removed}, добавлено: {added}."
+    removedOne: "Убран № {numbers}",
+    removedMany: "Убраны № {numbers}",
+    addedOne: "добавлен № {numbers}",
+    addedMany: "добавлены № {numbers}"
   },
   lessons: {
     bankLoading: "Загружаем номера…",
@@ -117,7 +188,9 @@ const en: typeof ru = {
   home: {
     openBoard: "Go to the lesson",
     openBoardOf: "Go to the lesson: {title}, {when}",
-    liveUntil: "In progress until {time}"
+    liveUntil: "In progress until {time}",
+    notSolvedForms: ["not solved: {n}", "not solved: {n}"],
+    pulseMeta: "{n} solved in 7 days · {last}"
   },
   students: {
     openCardOf: "Open the card: {name}",
@@ -137,16 +210,66 @@ const en: typeof ru = {
     open: "Open the report"
   },
   review: {
-    nothingToCheck: "Nothing to check",
+    unmarkedForms: ["unmarked · {n} problem", "unmarked · {n} problems"],
+    noPhotos: "no photos",
+    photosAt: "photos {when}",
+    noPhotosYet: "No solution photos yet",
+    oldMarks: "The marks come from earlier work on these problems",
+    checkedByAi: "Checked by the AI · sent {date}",
+    markedOf: "{done} of {total} marked",
+    notOnPhoto: "not found in the photos",
+    notOnPhotoOf: "Not found in the photos: {numbers}",
+    doubtWas: "{verdict} · was “{status}”",
+    question: "The student’s question",
+    questionTo: "Question about No. {n}",
+    questionsTo: "Questions: No. {numbers}",
+    questionsMore: "{numbers} and {n} more",
+    questionLine: "Question: {text}",
     tasks: "Tasks",
     answers: "Answers",
     lessonWaits: "Lesson problems to mark",
     statusAria: "Status of problem {n}",
-    noCondition: "No statement has been added for this problem.",
     noAnswer: "No answer has been added for this problem.",
-    showConditionOf: "Statement and answer of problem {n}",
-    hideConditionOf: "Hide the statement and answer of problem {n}",
+    openNumberOf: "Solution and answer of problem {n}",
     historyOf: "Status history of problem {n}",
+    noDiagnostics: "No staff diagnostics here"
+  },
+  cancelHomework: {
+    title: "Cancel “{title}”?",
+    gone: "The homework and its deadline will disappear for the student.",
+    kept: "Problem marks stay. This cannot be undone.",
+    keep: "Keep it"
+  },
+  aiEdit: {
+    label: "Which problems to remove or add",
+    remove: "remove {numbers}",
+    tileRemove: "No. {n}: remove",
+    tileLocked: "No. {n}: the student has worked on it",
+    done: "The AI changed the homework",
+    addedCount: "{n} added",
+    removedCount: "{n} removed",
+    refused: "Nothing changed for “{instruction}”",
+    failed: "The AI did not change the homework",
+    reasons: {
+      counted: "No. {n} is already counted for the student",
+      locked: "The student has worked on No. {n}, so it stays",
+      present: "No. {n} is already in this homework",
+      absent: "No. {n} is not in the homework",
+      absentHint: "No. {n} is not in the homework, No. {found} is",
+      unknown: "There is no problem {n} in the topics",
+      all: "All the numbers cannot go. You can cancel the homework itself",
+      deadline: "The AI does not change the deadline",
+      numbers: "Write the numbers: what to remove, what to add"
+    },
+    errors: {
+      unavailable: "The AI is not available now.",
+      noCandidates: "No free problems left: everything is solved or set already.",
+      homeworkNoCandidates: "No free problems left in this topic: everything is solved or set already.",
+      emptyPlan: "The AI did not answer. Please try again.",
+      failed: "The AI did not answer. Please try again.",
+      budgetExhausted: "The AI limit is used up for today. Try tomorrow.",
+      setFull: "The homework already has the most problems it can hold. Ask to remove some first."
+    }
   },
   card: {
     homeworkTab: "Homework",
@@ -161,9 +284,8 @@ const en: typeof ru = {
     titleSheetOf: "Homework title: {title}",
     noNumbers: "No problems",
     issuedForms: ["Homework issued: {n} problem, due {when}", "Homework issued: {n} problems, due {when}"],
-    counted: "Already counted ({n})",
-    allCounted: "Every problem of the topic is counted",
-    drafts: "Homework drafts ({n})"
+    drafts: "Homework drafts ({n})",
+    onLesson: "At the lesson {when}, not marked yet"
   },
   portraitScript: {
     topics: "{name} is working on: {topics}.",
@@ -183,7 +305,10 @@ const en: typeof ru = {
     overdueForms: ["Overdue homework: {n}.", "Overdue homework: {n}."]
   },
   aiEditScript: {
-    summary: "Problems removed: {removed}, added: {added}."
+    removedOne: "Removed No. {numbers}",
+    removedMany: "Removed No. {numbers}",
+    addedOne: "added No. {numbers}",
+    addedMany: "added No. {numbers}"
   },
   lessons: {
     bankLoading: "Loading problems…",

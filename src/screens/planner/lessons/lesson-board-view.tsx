@@ -8,7 +8,7 @@ import { FileViewerModal, type ViewerFile } from '@/components/files';
 import { planRequestedAtOf, useHandout } from '@/components/lessons';
 import { ProgressHistorySheet } from '@/components/progress-history';
 import { RetryWaitLine, useWaitText } from '@/components/retry-wait';
-import { keepNames, keepTimes, keepTogether } from '@/domain/keep-together';
+import { breakAtDot, keepNames, keepTimes, keepTogether } from '@/domain/keep-together';
 import { topicOfSet } from '@/domain/topic-of-set';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
@@ -44,6 +44,7 @@ import {
   leadersLine,
   lessonStateAction,
   needsTeacherNow,
+  nextToMark,
   pickBoardItemId,
   presenceLine,
   seatsLine,
@@ -86,6 +87,9 @@ const REOPEN_MARGIN_MS = 140;
 const NO_IDS: readonly string[] = [];
 const NO_HOMEWORK: Readonly<Record<string, string>> = {};
 const NO_FILES: ViewerFile[] = [];
+
+/** Letters of the page's title that stand in one line of a phone, beside the round buttons. */
+const TITLE_LINE = 22;
 
 /** A solution photo open over a sheet: which sheet it lies on — the student's or «Решение и ответ» — and what it shows. */
 type SheetPhotos = { over: 'student' | 'review'; files: ViewerFile[]; index: number; title: string };
@@ -205,6 +209,15 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
   const reviewed = reviewFor ? byId.get(reviewFor.participantId) : undefined;
   const reviewedItem = reviewed?.items.find((item) => item.id === reviewFor?.itemId);
   const review = useLatched(reviewed && reviewedItem ? { participant: reviewed, item: reviewedItem } : null, sameReview);
+
+  // Kept while the sheet slides away: «Дальше» must not turn into «Готово» under the eye.
+  const nextReview = useLatched(reviewed && reviewedItem ? { item: nextToMark(reviewed.items, reviewedItem.id) } : null, sameNext)?.item ?? null;
+  /** «Решение и ответ» goes on to another number; the student's sheet comes back on the last one looked at. */
+  const reviewNumber = (participantId: string, itemId: string) => {
+    setPhotos(null);
+    setPickedItems((picked) => ({ ...picked, [participantId]: itemId }));
+    setReviewFor({ participantId, itemId });
+  };
 
   // ───────────────────────────── the class ─────────────────────────────
 
@@ -349,7 +362,7 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
     );
   };
 
-  const resultBarOf = (participant: LessonBoardParticipant, item: LessonBoardItem | null = currentOf(participant), pinned = true) => {
+  const resultBarOf = (participant: LessonBoardParticipant, item: LessonBoardItem | null = currentOf(participant), { pinned = true, meaning = true } = {}) => {
     // Before the start a result cannot be set; one set earlier can still be cleared (93-sync-lessons §2.7.2).
     if (!item || !showsResultToggle(lesson, item)) return undefined;
     const resultWait = controller.waits.result.seconds;
@@ -358,6 +371,8 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
         item={item}
         participantId={participant.id}
         pinned={pinned}
+        meaning={meaning}
+        silent={reviewFor !== null}
         disabled={
           controller.busy[participant.id] !== undefined ||
           controller.waits.items.waiting ||
@@ -437,6 +452,9 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
   ]
     .filter(Boolean)
     .join('\u00a0· ');
+  // Without its day and time: they stand right under it (98 R7, R27). In two lines of a phone it breaks where its dot is.
+  const title = keepTimes(lesson.nameNearTime);
+  const titleLines = theme.tablet ? title : breakAtDot(title, TITLE_LINE);
   // The sheet covers the board: the answer to an action taken in it (a set that was not saved, a plan
   // that was not restarted) and the cool-down are repeated inside it.
   const sheetTop = (
@@ -453,8 +471,14 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
       testID="planner-lesson-board-screen"
       header={
         <DetailAppBar
-          // Without its day and time: they stand right under it (98 R7, R27).
-          title={keepTimes(lesson.nameNearTime)}
+          title={title}
+          titleNode={
+            titleLines === title ? undefined : (
+              <Text variant="pageTitle" accessibilityRole="header" accessibilityLabel={title} numberOfLines={3}>
+                {titleLines}
+              </Text>
+            )
+          }
           subtitle={subtitle || undefined}
           backTitle={backTitle}
           right={<MoreButton variant="glass" label={t.manage.more} onPress={() => setMenuOpen(true)} testID="lesson-board-menu" />}
@@ -547,7 +571,7 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
                   <Text variant="sectionTitle" accessibilityRole="header">
                     {participants[0].studentName}
                   </Text>
-                  {detailOf(participants[0], { results: resultBarOf(participants[0], undefined, false) })}
+                  {detailOf(participants[0], { results: resultBarOf(participants[0], undefined, { pinned: false }) })}
                 </Card>
               </View>
             ) : (
@@ -589,7 +613,11 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
           visible={reviewFor !== null && reviewedItem !== undefined}
           item={review.item}
           studentName={review.participant.studentName}
-          results={resultBarOf(review.participant, review.item)}
+          results={resultBarOf(review.participant, review.item, { meaning: false })}
+          next={nextReview?.number}
+          onNext={() => {
+            if (nextReview) reviewNumber(review.participant.id, nextReview.id);
+          }}
           error={controller.itemErrors[review.item.id]}
           announceError={sheetMode}
           onOpenPhoto={(index) => openPhotos(review.item, index, 'review')}
@@ -691,6 +719,10 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
 
 function sameReview(left: { participant: LessonBoardParticipant; item: LessonBoardItem }, right: { participant: LessonBoardParticipant; item: LessonBoardItem }): boolean {
   return left.item === right.item && left.participant.id === right.participant.id;
+}
+
+function sameNext(left: { item: LessonBoardItem | null }, right: { item: LessonBoardItem | null }): boolean {
+  return left.item === right.item;
 }
 
 const useStyles = makeStyles((t) => ({

@@ -56,11 +56,31 @@ export function deadlineTone(attention: boolean, daysLeft: HomeworkDaysLeft | nu
 }
 
 /**
- * The line of the homework's first card (93-sync-student §2.5 items 2, 4): «срок прошёл, но ДЗ ещё можно сдать»
- * while it is overdue and not done, else how the marks are set. Seen with the hints off too, as on the site (owner 09.12.2026).
+ * The one line under the numbers (93-sync-student §2.5 items 2, 4): «срок прошёл, но ДЗ ещё можно сдать» while it is overdue and
+ * not done; where the marks of a homework nothing has been handed in for come from (`marksAreOld`); else how marks are set. Seen
+ * with the hints off too, as on the site (owner 09.12.2026).
  */
-export function homeworkHint(overdueOpen: boolean): 'overdue' | 'status' {
-  return overdueOpen ? 'overdue' : 'status';
+export function homeworkHint(overdueOpen: boolean, oldMarks: boolean): 'overdue' | 'oldMarks' | 'status' {
+  if (overdueOpen) return 'overdue';
+  return oldMarks ? 'oldMarks' : 'status';
+}
+
+/**
+ * The fact under the bar, one at a time: the teacher has changed the homework since the last hand-in — the bell brought the
+ * student here for that, and its row goes out as he comes; every number was solved before anything was handed in, so there is
+ * nothing to do; some of the numbers are counted with mistakes. `changedAt` — `useHomeworkChange(…).at`, null after a day.
+ */
+export function homeworkFact(state: {
+  changedAt: string | null;
+  handedInAt: string | null;
+  completed: boolean;
+  /** Nothing has been handed in: the marks are of other work. */
+  untouched: boolean;
+  mistakes: number;
+}): 'changed' | 'solvedBefore' | 'withMistakes' | null {
+  if (state.changedAt !== null && (state.handedInAt === null || Date.parse(state.changedAt) > Date.parse(state.handedInAt))) return 'changed';
+  if (state.completed && state.untouched) return 'solvedBefore';
+  return state.mistakes > 0 ? 'withMistakes' : null;
 }
 
 /**
@@ -74,6 +94,14 @@ export function marksAreOld(homework: {
 }): boolean {
   const handedIn = homework.latestCheck !== null || homework.photoGallery.total > 0;
   return !handedIn && homework.numbers.some((number) => number.status !== null);
+}
+
+/**
+ * «добавлены № 308, 310; убран № 211» of a line that wraps: «убран № 211» goes down in one piece, and the parts are told apart by
+ * a semicolon — the dot of the bell hung at the end of the line.
+ */
+export function heldChanges(changes: string): string {
+  return changes.replace(/[ \u00a0]· /g, '; ').replace(/ (?=(?:№|Nos?\.) \d)/g, '\u00a0').replace(/(№|Nos?\.) (?=\d)/g, '$1\u00a0');
 }
 
 type TopicNumber = Pick<StudentHomeworkNumberDto, 'homeworkNumberId' | 'topicId' | 'topicTitle' | 'topicTheoryFile'>;

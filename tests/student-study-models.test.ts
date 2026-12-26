@@ -7,9 +7,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import type { HomeworkDeadlineSummary, StudentStreak } from "../src/api/types";
+import type { ActiveLessonDto, GetHomeworksResponse, HomeworkDeadlineSummary, HomeworkSummaryDto, LessonItemDto, StudentStreak } from "../src/api/types";
 import { getDictionary } from "../src/i18n/get-dictionary";
-import { markToneOf, moreHomeworks, selectUpcoming, toDeadlineItems } from "../src/screens/student/study/deadline-model";
+import { markToneOf, toDeadlineItems } from "../src/screens/student/study/deadline-model";
+import { upcomingHomeworks } from "../src/screens/student/study/home-model";
+import { homeworksWithNumber, numberPlace } from "../src/screens/student/study/number-model";
 import { correctedNow } from "@/domain/server-clock";
 import {
   NOTE_MAX_LENGTH,
@@ -29,22 +31,27 @@ function homework(patch: Partial<HomeworkDeadlineSummary> & { id: string }): Hom
   return { title: null, orderInTopic: 1, mainTopicTitle: "Логарифмы", topicTitle: "Логарифмы", deadlineAt: "2026-11-20T20:59:00.000Z", totalNumbers: 8, solvedCount: 0, mistakesCount: 0, ...patch };
 }
 
-describe("upcoming homeworks (S1)", () => {
-  const items = toDeadlineItems(
-    [
-      homework({ id: "done", deadlineAt: "2026-11-10T17:00:00.000Z", solvedCount: 8 }),
-      homework({ id: "late", deadlineAt: "2026-11-12T17:00:00.000Z", solvedCount: 3, orderInTopic: 2 }),
-      homework({ id: "none", deadlineAt: null }),
-      homework({ id: "c", deadlineAt: "2026-11-25T17:00:00.000Z", title: "Подготовка к контрольной" }),
-      homework({ id: "a", deadlineAt: "2026-11-18T17:00:00.000Z" }),
-      homework({ id: "b", deadlineAt: "2026-11-21T17:00:00.000Z" }),
-      homework({ id: "d", deadlineAt: "2026-11-28T17:00:00.000Z" }),
-      homework({ id: "e", deadlineAt: "2026-11-30T17:00:00.000Z" }),
-    ],
-    "ru",
-  );
+/** A row of `listHomeworks`; `day` — when it was set, the later the newer. */
+function summary(patch: Partial<HomeworkSummaryDto> & { id: string }, day = 1): HomeworkSummaryDto {
+  return {
+    ...homework(patch),
+    topicId: "top_log",
+    createdAt: `2026-11-${String(day).padStart(2, "0")}T09:00:00.000Z`,
+    solvedPercent: 0,
+    photosCount: 0,
+    attentionRank: 2,
+    latestCheckStatus: null,
+    numbers: [],
+    ...patch,
+  };
+}
 
+describe("homeworks of the schedule", () => {
   it("drops homeworks without a deadline and builds the label in the UI language", () => {
+    const items = toDeadlineItems(
+      [homework({ id: "late", orderInTopic: 2 }), homework({ id: "none", deadlineAt: null }), homework({ id: "c", title: "Подготовка к контрольной" })],
+      "ru",
+    );
     assert.equal(items.some((item) => item.id === "none"), false);
     assert.equal(items.find((item) => item.id === "late")?.label, "ДЗ 2 · Логарифмы");
     assert.equal(items.find((item) => item.id === "c")?.label, "Подготовка к контрольной · Логарифмы");
@@ -52,35 +59,93 @@ describe("upcoming homeworks (S1)", () => {
     assert.equal(english[0]?.label, "Homework 3 · Логарифмы");
   });
 
+  // The server sends them in the order they were set; the list of homeworks puts the newer first, and so does the schedule.
+  it("of two with one deadline the newer stands first", () => {
+    assert.deepEqual(toDeadlineItems([homework({ id: "older" }), homework({ id: "newer" })], "ru").map((item) => item.id), ["newer", "older"]);
+  });
+});
+
+describe("homeworks of the overview (S1)", () => {
+  const items = [
+    summary({ id: "done", deadlineAt: "2026-11-10T17:00:00.000Z", solvedCount: 8 }),
+    summary({ id: "late", deadlineAt: "2026-11-12T17:00:00.000Z", solvedCount: 3 }),
+    summary({ id: "c", deadlineAt: "2026-11-25T17:00:00.000Z" }),
+    summary({ id: "a", deadlineAt: "2026-11-18T17:00:00.000Z" }),
+    summary({ id: "b", deadlineAt: "2026-11-21T17:00:00.000Z" }),
+    summary({ id: "d", deadlineAt: "2026-11-28T17:00:00.000Z" }),
+    summary({ id: "e", deadlineAt: "2026-11-30T17:00:00.000Z" }),
+  ];
   const now = Date.parse("2026-11-16T09:00:00.000Z");
+  const ids = (at: number, limit?: number) => upcomingHomeworks(items, at, limit).upcoming.map((item) => item.id);
 
   it("takes the four to hand in next; the overdue one stands after them, a done one never appears", () => {
-    assert.deepEqual(
-      selectUpcoming(items, now).map((item) => item.id),
-      ["a", "b", "c", "d"],
-    );
-    assert.deepEqual(
-      selectUpcoming(items, now, 10).map((item) => item.id),
-      ["a", "b", "c", "d", "e", "late"],
-    );
+    assert.deepEqual(ids(now), ["a", "b", "c", "d"]);
+    assert.deepEqual(ids(now, 10), ["a", "b", "c", "d", "e", "late"]);
     // A deadline exactly now is still ahead; a minute later the homework is overdue and moves down.
     const edge = Date.parse("2026-11-18T17:00:00.000Z");
-    assert.equal(selectUpcoming(items, edge)[0]?.id, "a");
-    assert.equal(selectUpcoming(items, edge + 60_000)[0]?.id, "b");
+    assert.equal(ids(edge)[0], "a");
+    assert.equal(ids(edge + 60_000)[0], "b");
   });
 
-  // The server sends them in the order they were set; the list of homeworks puts the newer first, and so does the overview.
-  it("of two with one deadline the newer stands first", () => {
-    const same = toDeadlineItems([homework({ id: "older", deadlineAt: "2026-11-18T17:00:00.000Z" }), homework({ id: "newer", deadlineAt: "2026-11-18T17:00:00.000Z" })], "ru");
-    assert.deepEqual(selectUpcoming(same, now).map((item) => item.id), ["newer", "older"]);
+  it("keeps the order of «дз»: of two with one deadline the newer first", () => {
+    assert.deepEqual(upcomingHomeworks([summary({ id: "older" }, 1), summary({ id: "newer" }, 2)], now).upcoming.map((item) => item.id), ["newer", "older"]);
   });
 
   it("«Все ДЗ»: only when not every one fits, with the overdue ones of the whole list", () => {
-    assert.deepEqual(moreHomeworks(items, now), { overdue: 1 });
-    assert.deepEqual(moreHomeworks(items, Date.parse("2026-11-22T00:00:00.000Z")), { overdue: 3 });
-    assert.equal(moreHomeworks(items, now, 6), null);
-    assert.equal(moreHomeworks([], now), null);
-    assert.deepEqual(moreHomeworks(items.filter((item) => item.id !== "late"), now), { overdue: 0 });
+    const more = (list: HomeworkSummaryDto[], at = now, limit?: number) => upcomingHomeworks(list, at, limit).more;
+    assert.deepEqual(more(items), { overdue: 1 });
+    assert.deepEqual(more(items, Date.parse("2026-11-22T00:00:00.000Z")), { overdue: 3 });
+    assert.equal(more(items, now, 6), null);
+    assert.equal(more([]), null);
+    assert.deepEqual(more(items.filter((item) => item.id !== "late")), { overdue: 0 });
+  });
+});
+
+// Полина, Даша, Саша, Софья, round 2: a red number of a homework that is done, or of none, said nothing.
+describe("where a number is set", () => {
+  const now = Date.parse("2026-11-16T09:00:00.000Z");
+  const holds = (...ids: string[]) => ids.map((id) => ({ homeworkNumberId: id, number: id, status: null }));
+  const list = (...assignments: HomeworkSummaryDto[]): Pick<GetHomeworksResponse, "available" | "assignments"> => ({ available: true, assignments });
+  const near = summary({ id: "near", deadlineAt: "2026-11-18T17:00:00.000Z", numbers: holds("113") });
+  const far = summary({ id: "far", deadlineAt: "2026-11-25T17:00:00.000Z", numbers: holds("113") }, 5);
+  const done = summary({ id: "done", solvedCount: 8, numbers: holds("113", "121") }, 2);
+  const doneLater = summary({ id: "doneLater", solvedCount: 8, numbers: holds("121") }, 9);
+  const item = (patch: Partial<LessonItemDto>): LessonItemDto => ({
+    id: "li_1", order: 1, isExtra: false, number: "207", homeworkNumberId: "207", topicId: "top", topicTitle: "Тема", conditionLatex: null,
+    result: null, submission: null, closed: false, canSubmit: true, passed: false, ...patch,
+  });
+  const lesson = (items: LessonItemDto[], closesAt = "2026-11-16T10:00:00.000Z"): Pick<ActiveLessonDto, "items" | "closesAt"> => ({ items, closesAt });
+  const of = (id: string, status: "GREEN" | "RED" | null, homeworks: Parameters<typeof numberPlace>[1], active: Parameters<typeof numberPlace>[2] = null) => {
+    const place = numberPlace({ id, status }, homeworks, active, now);
+    return place && { homework: place.homework?.assignment.id ?? null, done: place.homework?.done ?? null, lesson: place.lessonItem?.id ?? null, nowhere: place.nowhere };
+  };
+
+  it("names an unfinished homework first, then the newest one that is done, whatever the mark is", () => {
+    const all = list(done, far, near, doneLater);
+    assert.deepEqual(of("113", "GREEN", all), { homework: "near", done: false, lesson: null, nowhere: false });
+    assert.deepEqual(of("113", "RED", list(done)), { homework: "done", done: true, lesson: null, nowhere: false });
+    assert.deepEqual(of("121", "GREEN", all), { homework: "doneLater", done: true, lesson: null, nowhere: false });
+    assert.deepEqual(homeworksWithNumber(all.assignments, "121").map((entry) => entry.id), ["done", "doneLater"]);
+  });
+
+  it("an unsolved number of no homework and no lesson is told so; a solved one is not", () => {
+    assert.deepEqual(of("127", "RED", list(near)), { homework: null, done: null, lesson: null, nowhere: true });
+    assert.equal(of("127", null, list())?.nowhere, true);
+    // The lesson that may be on is not read yet: «сейчас не задан» about a number of it would not be true.
+    assert.equal(numberPlace({ id: "127", status: null }, list(), undefined, now)?.nowhere, false);
+    assert.equal(of("127", "GREEN", list(near))?.nowhere, false);
+    // Not read yet, or the section is off: nothing is claimed.
+    assert.equal(of("127", "RED", undefined), null);
+    assert.equal(of("127", "RED", { available: false, assignments: [] }), null);
+  });
+
+  it("the lesson that is on is named while it is on, and its closed extra part is not", () => {
+    assert.deepEqual(of("207", "RED", list(near), lesson([item({})])), { homework: null, done: null, lesson: "li_1", nowhere: false });
+    assert.equal(of("207", "RED", list(near), lesson([item({})], "2026-11-16T08:59:00.000Z"))?.nowhere, true);
+    const locked = lesson([item({ id: "li_main", homeworkNumberId: "204" }), item({ id: "li_extra", order: 2, isExtra: true })]);
+    assert.equal(of("207", null, list(), locked)?.lesson, null);
+    const open = lesson([item({ id: "li_main", homeworkNumberId: "204", passed: true }), item({ id: "li_extra", order: 2, isExtra: true })]);
+    assert.equal(of("207", null, list(), open)?.lesson, "li_extra");
   });
 });
 

@@ -30,7 +30,7 @@ function HomeworkPage({ assignmentId, checked, number }: StudentHomeworkScreenPr
       assignmentId={assignmentId}
       checked={checked}
       initialNumber={number}
-      onScrollToTop={() => scrollRef.current?.scrollTo({ y: 0, animated: true })}
+      scrollRef={scrollRef}
     >
       {({ title, subtitle, longTitle, action, body, footer, refreshing, refresh }) => (
         <Screen
@@ -38,8 +38,9 @@ function HomeworkPage({ assignmentId, checked, number }: StudentHomeworkScreenPr
           header={
             <DetailAppBar
               title={title}
-              // «ДЗ 3 · Квадратные функции, Производная и исследование функций»: a step smaller (24 · 20 of the scale) and
-              // whole. The header's own three lines cut the second topic.
+              // «ДЗ 3 · Квадратные функции, Производная и исследование функций», «ДЗ 1 · Логарифмические уравнения»: a step
+              // smaller (24 · 20 of the scale) and whole. The header's own three lines cut the second topic, and took the room of
+              // the statement on a small phone.
               titleNode={
                 longTitle ? (
                   <Text variant="pageTitleRow" accessibilityRole="header">

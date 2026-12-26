@@ -1,44 +1,51 @@
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 
+import type { TeacherHomeworkAssignment } from '@/api/types';
 import { ActionSheet, MoreButton } from '@/components/action-sheet';
 import { RetryWaitLine, useWaitText } from '@/components/retry-wait';
-import { planErrorText, planErrorValue, type PlanErrorCode } from '@/domain/plan-error';
+import { keepTogether } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Chip, Notice, Spinner, Text } from '@/ui';
+import { Button, Chip, Notice, PressableScale, Text, useStatusAnnouncement } from '@/ui';
 
 import { HomeworkAiEditSheet } from './homework-ai-edit-sheet';
-import type { ReviewSummary } from './review-summary';
+import type { ReviewAside, ReviewSummary } from './review-summary';
 import type { HomeworkAiEditState } from './use-homework-ai-edit';
 import type { HomeworkPdf } from './use-homework-pdf';
 
 /**
- * The status figures of a homework (the site's `.shbz-stat-box`): a coloured dot and a number — solved of all,
- * red, unmarked; the last two only when there are any (98 §3.4: a zero is not written, but «0/3» is the size of the
- * homework). The words are for screen readers (the site's `sr-only` and tooltips).
+ * The status figures of a homework (the site's `.shbz-stat-box`): a coloured dot and a number — solved of all, with mistakes, not
+ * solved, unmarked; all but the first only when there are any (98 §3.4: a zero is not written, but «0/3» is the size of the
+ * homework). Every number stands under one dot, so the figures by the dots add up to the homework: with yellow ones among the
+ * solved «3/5» has no dot, and the green ones are a figure of their own. The words are for screen readers (the site's `sr-only`
+ * and tooltips): those of the marks.
  */
 function HomeworkStats({ stats, testID }: { stats: ReviewSummary['stats']; testID?: string }) {
   const styles = useStyles();
   const theme = useTheme();
-  const { dict } = useI18n();
-  const t = dict.students.review;
+  const { dict, m } = useI18n();
+  const { statuses } = m.common;
+  const mixed = stats.yellow > 0;
   const boxes = [
-    { key: 'solved', label: t.statusSolved, value: `${stats.solved}/${stats.total}`, color: theme.colors.greenSolid },
-    ...(stats.red > 0 ? [{ key: 'red', label: t.statusRed, value: String(stats.red), color: theme.colors.redSolid }] : []),
+    { key: 'solved', label: statuses.GREEN.label, value: `${stats.solved}/${stats.total}`, color: mixed ? null : theme.colors.greenSolid },
+    // Seen only: «решено 3/5, с ошибками 1» says it.
+    { key: 'green', label: null, value: String(mixed ? stats.green : 0), color: theme.colors.greenSolid },
+    { key: 'yellow', label: statuses.YELLOW.label, value: String(stats.yellow), color: theme.colors.yellowSolid },
+    { key: 'red', label: statuses.RED.label, value: String(stats.red), color: theme.colors.redSolid },
     // A neutral grey, as the site's muted dot: `cardBorder` is clear in the light palette, so the dot vanished.
-    ...(stats.unmarked > 0 ? [{ key: 'unmarked', label: t.statusUnmarked, value: String(stats.unmarked), color: theme.status.neutral.solid }] : []),
-  ];
+    { key: 'unmarked', label: statuses.none.label, value: String(stats.unmarked), color: theme.status.neutral.solid },
+  ].filter((box) => box.value !== '0');
   return (
     <View
       style={styles.stats}
       accessible
-      accessibilityLabel={`${t.statusAria}: ${boxes.map((box) => `${box.label} ${box.value}`).join(', ')}`}
+      accessibilityLabel={`${dict.students.review.statusAria}: ${boxes.flatMap((box) => (box.label ? [`${box.label} ${box.value}`] : [])).join(', ')}`}
       testID={testID}
     >
       {boxes.map((box) => (
         <View key={box.key} style={styles.box}>
-          <View style={[styles.dot, { backgroundColor: box.color }]} />
+          {box.color ? <View style={[styles.dot, { backgroundColor: box.color }]} /> : null}
           <Text variant="smallStrong" tabular>
             {box.value}
           </Text>
@@ -79,14 +86,12 @@ export function HomeworkDeadline({ summary, testID }: { summary: ReviewSummary; 
 }
 
 export type HomeworkActionsProps = {
-  assignmentId: string;
+  assignment: TeacherHomeworkAssignment;
   /** The homework's label: titles of the sheets and of the PDF viewer. */
   label: string;
   stats: ReviewSummary['stats'];
   /** The progress bar: it draws the figures of `stats`, so it stands right under them and never under the buttons. */
   bar: ReactNode;
-  /** DEVELOPER, or the teacher who issued it: only they edit and cancel, for the others both stand disabled. */
-  canCancel: boolean;
   /** `aiEnabled && homeworkPlanEnabled`. */
   aiEditAvailable: boolean;
   aiEdit: HomeworkAiEditState;
@@ -97,11 +102,13 @@ export type HomeworkActionsProps = {
   /** The homework is open: why its grey «Изменить с ИИ» cannot be used is written under it. A list of folded cards would only repeat it. */
   explained?: boolean;
   /**
-   * «на проверку · 1 номер»: the one of nine homeworks that is waited for, in the words and the colour of «Требует внимания».
-   * It stands at the end of the row of figures, which is always there: with a line of its own it came and went with a mark,
-   * and the numbers under it moved from under the finger.
+   * The one thing beside the figures (`ReviewAside`): the yellow chip of the homework that waits for the teacher, in the words
+   * of «Требует внимания», the grey one of what is not marked, or when the photos came. It stands at the end of the row of
+   * figures, which is always there: with a line of its own it came and went with a mark, and the numbers under it moved from
+   * under the finger. Where four figures leave no room for it, it goes to the next line and the figures stay whole. A
+   * tablet's panel has it by the deadline.
    */
-  waiting?: string | null;
+  aside?: ReviewAside | null;
 };
 
 type Sheet = 'more' | 'aiEdit';
@@ -115,12 +122,19 @@ type Sheet = 'more' | 'aiEdit';
  *
  * Editing and cancelling are the issuer's right. Another teacher sees and checks the homework; both actions stay in their
  * places, disabled (owner 24.12.2026: in one list a button of some cards only is irritating): the cancel row reads
- * «Отменить может только выдавший», and in an open homework one line under the buttons says the same of the edit (99 O7). The menus are bottom sheets; a chosen row runs after the sheet has left (two modals never overlap).
+ * «Отменить может только выдавший», and one line under the buttons says the same of the edit — in an open homework always
+ * (99 O7), in a folded one from the first press on the grey button until the card is opened or left. The menus are bottom
+ * sheets; a chosen row runs after the sheet has left (two modals never overlap).
  */
-export function HomeworkActions({ assignmentId, label, stats, bar, canCancel, aiEditAvailable, aiEdit, pdf, onCancel, inline = false, explained = false, waiting: waits = null }: HomeworkActionsProps) {
+export function HomeworkActions({ assignment, label, stats, bar, aiEditAvailable, aiEdit, pdf, onCancel, inline = false, explained = false, aside = null }: HomeworkActionsProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
+  const { id: assignmentId, canCancel } = assignment;
   const t = dict.students.review;
+  // The grey button of a folded card was pressed. Opened, the card says it by itself; folded again it says nothing.
+  const [asked, setAsked] = useState(false);
+  if (explained && asked) setAsked(false);
+  useStatusAnnouncement(asked ? t.aiEdit.onlyIssuer : null);
   const waitText = useWaitText();
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const close = () => setSheet(null);
@@ -128,7 +142,7 @@ export function HomeworkActions({ assignmentId, label, stats, bar, canCancel, ai
   const blocked = { disabled: waiting, reason: waitText.retryIn(pdf.waitSeconds) };
 
   const boxes = <HomeworkStats stats={stats} testID={`review-stats-${assignmentId}`} />;
-  const edit = aiEditAvailable ? (
+  const button = aiEditAvailable ? (
     <Button
       label={t.aiEdit.open}
       leftIcon="sparkles"
@@ -140,10 +154,30 @@ export function HomeworkActions({ assignmentId, label, stats, bar, canCancel, ai
       testID={`review-ai-edit-${assignmentId}`}
     />
   ) : null;
-  const chip = waits ? <Chip tone="yellow" label={waits} testID={`review-waiting-${assignmentId}`} style={styles.chip} /> : null;
+  // A disabled button takes no press, and on the web it swallows it: the press is taken by what lies over it. A screen reader
+  // has the button itself, whose hint says why.
+  const edit =
+    button && !canCancel && !explained ? (
+      <View>
+        {button}
+        <PressableScale
+          accessible={false}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          tabIndex={-1}
+          scaleTo={1}
+          onPress={() => setAsked(true)}
+          testID={`review-ai-edit-ask-${assignmentId}`}
+          style={styles.over}
+        />
+      </View>
+    ) : (
+      button
+    );
+  const chip = <HomeworkAside aside={aside} assignmentId={assignmentId} />;
   const why =
-    edit && !canCancel && explained ? (
-      <Text variant="small" color="textMuted" numberOfLines={1} testID={`review-ai-edit-why-${assignmentId}`}>
+    edit && !canCancel && (explained || asked) ? (
+      <Text variant="small" color="textMuted" testID={`review-ai-edit-why-${assignmentId}`}>
         {t.aiEdit.onlyIssuer}
       </Text>
     ) : null;
@@ -167,8 +201,12 @@ export function HomeworkActions({ assignmentId, label, stats, bar, canCancel, ai
       ) : (
         <>
           <View style={styles.actions}>
-            <View style={styles.actionsStart}>{boxes}</View>
-            {chip}
+            <View style={styles.actionsStart}>
+              <View style={styles.figures}>
+                {boxes}
+                {chip}
+              </View>
+            </View>
             {edit}
             {more}
           </View>
@@ -210,55 +248,38 @@ export function HomeworkActions({ assignmentId, label, stats, bar, canCancel, ai
         onClose={close}
         testID={`review-more-sheet-${assignmentId}`}
       />
-      <HomeworkAiEditSheet visible={sheet === 'aiEdit'} title={label} state={aiEdit} onClose={close} />
+      <HomeworkAiEditSheet visible={sheet === 'aiEdit'} title={label} assignment={assignment} state={aiEdit} onClose={close} />
     </View>
   );
 }
 
-/** The state of the last AI edit under the head (the site's status line): running, done or failed. */
-export function HomeworkAiEditStatus({ aiEdit, testID }: { aiEdit: HomeworkAiEditState; testID?: string }) {
+/** What stands beside the figures: a chip where a number or a photo is not looked at yet, else quiet words. */
+export function HomeworkAside({ aside, assignmentId }: { aside: ReviewAside | null; assignmentId: string }) {
   const styles = useStyles();
-  const theme = useTheme();
-  const { dict } = useI18n();
-  const t = dict.students.review.aiEdit;
-  const edit = aiEdit.edit;
-  if (!edit) return null;
-  if (edit.status === 'pending') {
+  if (!aside) return null;
+  if (aside.kind === 'photos') {
     return (
-      <View style={styles.pending} accessibilityLiveRegion="polite" testID={testID}>
-        <Spinner size={theme.sizes.icon.sm} color="accentSolid" />
-        <Text variant="small" color="label" style={styles.shrink}>
-          {format(t.pending, { instruction: edit.instruction })}
-        </Text>
-      </View>
+      <Text variant="small" color="textMuted" testID={`review-photos-state-${assignmentId}`} style={styles.photos}>
+        {keepTogether(aside.text)}
+      </Text>
     );
   }
-  if (edit.status === 'failed') {
-    const reason = planErrorText(planErrorValue((edit.error ?? 'failed') as PlanErrorCode), dict.planner.planErrors);
-    return <Notice tone="error" text={`${t.failedPrefix} ${reason}`} testID={testID} />;
-  }
-  return (
-    <Notice
-      tone="success"
-      title={format(t.done, { added: edit.added, removed: edit.removed })}
-      text={edit.summary ?? undefined}
-      testID={testID}
-    />
-  );
+  return <Chip tone={aside.kind === 'waiting' ? 'yellow' : 'muted'} label={aside.text} testID={`review-${aside.kind}-${assignmentId}`} style={styles.chip} />;
 }
 
 const useStyles = makeStyles((t) => ({
-  stats: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.lg },
-  figures: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md },
+  // Four figures are one thing: what stands beside them gives way.
+  stats: { flexDirection: 'row', flexShrink: 0, gap: t.space.lg },
+  figures: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: t.space.md, rowGap: t.space.sm },
   // The row keeps the height of its figures.
   chip: { flexShrink: 1, marginVertical: -t.space.xxs },
+  photos: { flexShrink: 1 },
+  over: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   // No box around a figure: its edge is clear in the light theme, and the first dot stood off the card's left edge.
   box: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
   dot: { width: 8, height: 8, borderRadius: 4 },
   deadline: { flexShrink: 1 },
   actionsBlock: { gap: t.space.sm },
-  pending: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
-  shrink: { flexShrink: 1 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   // The bar belongs to the figures above it: the buttons keep the card's own distance from it.
   actionsUnderBar: { marginTop: t.space.xxs },

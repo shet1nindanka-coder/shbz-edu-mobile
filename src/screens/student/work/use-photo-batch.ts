@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useReducer, useRef, useState } from 'react';
 
 import { errorText, hasErrorCode, qk, useApi } from '@/api';
 import type { GetHomeworkResponse, PhotoUpload } from '@/api/types';
@@ -11,10 +11,7 @@ import { useEventAnnouncement } from '@/ui';
 
 import { applyUploadedPhotos } from './logic';
 import { mergeLocalWrite } from './merge-local-write';
-import { batchParts, isFileRefusal, isTooHeavy, partBytes, photoBatchReducer, type BatchPhoto } from './photo-batch';
-
-/** How long the "photos added" confirmation stays (the site's `SUCCESS_HOLD_MS`). */
-const SUCCESS_HOLD_MS = 900;
+import { alreadyAttached, batchParts, isFileRefusal, isTooHeavy, partBytes, photoBatchReducer, type BatchPhoto } from './photo-batch';
 
 const MEGABYTE = 1024 * 1024;
 
@@ -27,11 +24,9 @@ export type PhotoBatch = {
   uploading: boolean;
   /** 0..100 of the request being sent; null when none is. */
   progress: number | null;
-  /** «Фото добавлены», for a moment after everything has gone. */
-  added: boolean;
   /** Why the photos that were not sent were not sent. */
   failure: string | null;
-  /** Files the server refused while it took the others: ready sentences with their names. */
+  /** Files that were left out while the others were taken: the server's sentences with their names, and «Такое фото уже есть…». */
   rejected: string[];
   add: (files: PhotoUpload[]) => void;
   /** Sends every photo that was not sent once more. */
@@ -42,8 +37,9 @@ export type PhotoBatch = {
 
 /**
  * Sends the photos of a homework (95-sync-student §2.2). Several photos heavier than 15 MB together go in several
- * requests, one after another; a file that does not fit is named and does not cancel the others; what was not sent
- * stays with «Повторить». Nothing is sent again by itself.
+ * requests, one after another; a file that does not fit is named and does not cancel the others, and one that is attached
+ * already is told of: the server passes over it without a word; what was not sent stays with «Повторить». Nothing is sent again by
+ * itself.
  */
 export function usePhotoBatch(options: {
   assignmentId: string;
@@ -62,19 +58,10 @@ export function usePhotoBatch(options: {
 
   const [photos, dispatch] = useReducer(photoBatchReducer, []);
   const [progress, setProgress] = useState<number | null>(null);
-  const [added, setAdded] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [rejected, setRejected] = useState<string[]>([]);
   // Spoken only on this screen; an upload that ends while another tab is in front is spoken on return.
   const announce = useEventAnnouncement();
-
-  const addedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (addedTimer.current) clearTimeout(addedTimer.current);
-    },
-    [],
-  );
 
   const { mutateAsync: upload } = useMutation({
     mutationFn: (files: PhotoUpload[]) =>
@@ -87,10 +74,10 @@ export function usePhotoBatch(options: {
       const refused: string[] = [];
       let reason: string | null = null;
       let failedCount = 0;
+      let there = 0;
       let stopped = false;
       setFailure(null);
       setRejected([]);
-      setAdded(false);
 
       for (const part of batchParts(batch)) {
         const keys = part.map((photo) => photo.key);
@@ -115,6 +102,7 @@ export function usePhotoBatch(options: {
           );
           void queryClient.invalidateQueries({ queryKey: qk('studentWork', 'listHomeworks') });
           refused.push(...result.rejected);
+          there += alreadyAttached(part, result);
           dispatch({ type: 'partSent', keys });
           // Some were attached by an earlier request whose answer was lost: the list on the screen lacks them.
           if (result.photos.length + result.rejected.length < part.length) {
@@ -135,6 +123,8 @@ export function usePhotoBatch(options: {
         }
       }
 
+      const own = m.studentWork.photos;
+      if (there > 0) refused.push(there === 1 ? own.alreadyThere : plural(locale, there, own.alreadyThereForms));
       setProgress(null);
       setFailure(reason);
       setRejected(refused);
@@ -142,13 +132,10 @@ export function usePhotoBatch(options: {
         announce(plural(locale, failedCount, t.notSentForms));
         return;
       }
-      if (refused.length > 0) return;
-      setAdded(true);
-      announce(m.studentWork.photos.added);
-      if (addedTimer.current) clearTimeout(addedTimer.current);
-      addedTimer.current = setTimeout(() => setAdded(false), SUCCESS_HOLD_MS);
+      // What was left out is spoken by its notice.
+      if (refused.length === 0) announce(own.added);
     },
-    [announce, assignmentId, locale, m.studentWork.photos.added, note, onGone, queryClient, t.notSentForms, t.uploadFailed, tooLarge, upload],
+    [announce, assignmentId, locale, m.studentWork.photos, note, onGone, queryClient, t.notSentForms, t.uploadFailed, tooLarge, upload],
   );
 
   // One batch at a time, in the order they were added.
@@ -173,14 +160,13 @@ export function usePhotoBatch(options: {
     const failed = photos.filter((photo) => photo.status === 'failed');
     if (failed.length === 0) return;
     dispatch({ type: 'retried' });
-    enqueue(failed);
+    enqueue(photoBatchReducer(failed, { type: 'retried' }));
   }, [enqueue, photos]);
 
   return {
     photos,
     uploading: photos.some((photo) => photo.status === 'sending'),
     progress,
-    added,
     failure,
     rejected,
     add,

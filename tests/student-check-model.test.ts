@@ -1,5 +1,5 @@
 // The hand-in of a homework and what the check says about it (docs/qa, round 1: fixes 26 – 28): the batch a running check has
-// taken, the one button of the page, the line over the numbers and the verdict on the card of its number.
+// taken, the one button of the page, how long the line over the numbers stands and the verdict on the card of its number.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -7,21 +7,20 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { StudentCheckDto, StudentCheckResultDto } from "../src/api/types";
-import { studentWork } from "../src/i18n/mobile/student-work";
 import {
   checkSignature,
-  checkSummary,
   endedCheckId,
   handInStep,
+  isEarlierVerdict,
   isSettling,
   keepVerdicts,
   numberVerdict,
   photoCounterShown,
+  resultFocusId,
+  resultStands,
+  saysPreparing,
   splitBatch,
 } from "../src/screens/student/work/check-model";
-
-const words = studentWork.ru.check;
-const plain = (text: string) => text.replaceAll("\u00a0", " ");
 
 function result(number: string, verdict: StudentCheckResultDto["verdict"], comment: string | null = null): StudentCheckResultDto {
   return { number, homeworkNumberId: `id_${number}`, verdict, recognizedAnswer: null, comment };
@@ -75,36 +74,50 @@ describe("the one button of a homework", () => {
     assert.equal(handInStep({ running: false, attached: 1, completed: false }), "check");
     assert.equal(handInStep({ running: true, attached: 1, completed: false }), "checking");
     assert.equal(handInStep({ running: false, attached: 0, completed: true }), null);
-    // A photo added to a homework that is done can still be handed in.
-    assert.equal(handInStep({ running: false, attached: 1, completed: true }), "check");
+    // A photo added to a homework that is done can still be handed in, and nothing calls to it (Мария, round 2).
+    assert.equal(handInStep({ running: false, attached: 1, completed: true }), "optional");
+    assert.equal(handInStep({ running: true, attached: 1, completed: true }), "checking");
+  });
+
+  // One more photo while the check runs: neither the button nor the plus said that it was being prepared.
+  it("tells who says that a photo is being prepared", () => {
+    assert.deepEqual((["photo", "check", "optional", "checking", null] as const).map(saysPreparing), [true, true, true, false, false]);
   });
 });
 
-describe("the line when a check has ended", () => {
-  const line = (results: StudentCheckResultDto[], asked: string | null = null) => {
-    const summary = checkSummary(results, asked, words);
-    return summary && [summary.tone, plain(summary.text)];
-  };
+describe("the line when a check has ended (its words: domain-check-summary)", () => {
+  const visit = { closedHere: false, closedBefore: false, news: false, cameFor: false, failedWaiting: false, completed: false, ageMs: 10 * 24 * 3600_000 };
 
-  it("names the numbers by what has come of them, without empty parts", () => {
-    assert.deepEqual(line([result("204", "CORRECT"), result("207", "INCORRECT"), result("211", "UNCERTAIN")]), [
-      "warning",
-      "Верно: 204 · Перерешать: 207 · Проверит учитель: 211",
-    ]);
-    assert.deepEqual(line([result("204", "CORRECT"), result("207", "CORRECT")], "207"), ["success", "Верно: 204, 207"]);
+  // Кирилл, Вера and five more, round 2: seen by one who waited for it, gone for one who came back.
+  it("stands at every visit of a homework that is not done, until it is closed", () => {
+    assert.equal(resultStands(visit), true);
+    assert.equal(resultStands({ ...visit, closedBefore: true }), false);
+    assert.equal(resultStands({ ...visit, closedHere: true, news: true, cameFor: true }), false);
+    // The bell leads to it although it was closed; photos that were not checked wait, and nothing else says so.
+    assert.equal(resultStands({ ...visit, closedBefore: true, cameFor: true }), true);
+    assert.equal(resultStands({ ...visit, closedBefore: true, failedWaiting: true }), true);
   });
 
-  // Кирилл stood on 211, the photos had 204: nothing was said about 211.
-  it("says that the number he stood on is not in the photos", () => {
-    assert.deepEqual(line([result("204", "CORRECT")], "211"), ["warning", "Верно: 204 · № 211 на фото не нашли"]);
+  it("of a homework that is done it stands for a day, until it is closed, or for one who came for it", () => {
+    const done = { ...visit, completed: true };
+    assert.equal(resultStands(done), false);
+    assert.equal(resultStands({ ...done, ageMs: 23 * 3600_000 }), true);
+    assert.equal(resultStands({ ...done, ageMs: 23 * 3600_000, closedBefore: true }), false);
+    assert.equal(resultStands({ ...done, news: true }), true);
+    assert.equal(resultStands({ ...done, closedBefore: true, cameFor: true }), true);
   });
 
-  it("nothing found has the site's own sentence; a long list is cut with its count", () => {
-    assert.equal(line([], "211"), null);
-    const many = Array.from({ length: 9 }, (_, index) => result(String(100 + index), "CORRECT"));
-    assert.deepEqual(line(many), ["success", "Верно: 100, 101, 102, 103, 104, 105, ещё 3"]);
-    // One number is not worth «ещё 1».
-    assert.deepEqual(line(many.slice(0, 7)), ["success", "Верно: 100, 101, 102, 103, 104, 105, 106"]);
+  // Вера handed in 121 alone, and the bell opened 112.
+  it("opens the number the result is about: to be redone, not solved, the first of a done homework", () => {
+    const row = (number: string, status: "GREEN" | "YELLOW" | "RED" | null) => ({ id: `id_${number}`, number, status });
+    const open = [row("112", "GREEN"), row("113", null), row("121", "RED")];
+    assert.equal(resultFocusId(open, [result("112", "CORRECT"), result("121", "INCORRECT")]), "id_121");
+    assert.equal(resultFocusId(open, [result("112", "CORRECT")]), "id_121");
+    // A verdict the teacher has overruled does not send him there.
+    assert.equal(resultFocusId([row("112", "GREEN"), row("113", null)], [result("112", "INCORRECT")]), "id_113");
+    assert.equal(resultFocusId([row("112", "GREEN"), row("121", "YELLOW")], [result("121", "CORRECT")]), "id_121");
+    assert.equal(resultFocusId([row("112", "GREEN")], []), "id_112");
+    assert.equal(resultFocusId([], [result("112", "CORRECT")]), null);
   });
 
   it("is news only on a page that was open before the end", () => {
@@ -126,6 +139,18 @@ describe("the verdict on the card of its number", () => {
     assert.deepEqual(verdicts("INCORRECT"), [null, null, "redo", "redo"]);
     assert.deepEqual(verdicts("UNCERTAIN"), [null, null, null, "teacher"]);
     assert.equal(numberVerdict("RED", undefined), null);
+  });
+
+  // Даша, round 2 again: «перерешай» of yesterday under «на фото не нашли: 113» read as the answer to the new photo.
+  it("a verdict of a check before the last one is known as such", () => {
+    const yesterday = { result: result("113", "INCORRECT"), at: check("c1", "DONE", 10).createdAt };
+    assert.equal(isEarlierVerdict(yesterday, check("c2", "DONE", 36)), true);
+    assert.equal(isEarlierVerdict(yesterday, check("c1", "DONE", 10)), false);
+    // The new photos are still with the check, or it has broken off: the last word is the old one.
+    assert.equal(isEarlierVerdict(yesterday, check("c2", "CHECKING", 36)), false);
+    assert.equal(isEarlierVerdict(yesterday, check("c2", "FAILED", 36)), false);
+    assert.equal(isEarlierVerdict(undefined, check("c2", "DONE", 36)), false);
+    assert.equal(isEarlierVerdict(yesterday, null), false);
   });
 
   // Саша handed in 211 and lost what had been said about 215.

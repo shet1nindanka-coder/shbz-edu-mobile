@@ -11,7 +11,7 @@ import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, EmptyState, LoadingState, PressableScale, Text, TextButton } from '@/ui';
 
 import { heldText, newsKey, studentRowTarget, studentRowText } from './notification-row';
-import { useHomeworkNames, useMarkNotificationsRead, useNotifications } from './use-shell-data';
+import { useBellHomeworks, useMarkNotificationsRead, useNotifications } from './use-shell-data';
 
 /**
  * `shell.notifications` (docs/spec/01-shell-auth.md §1.4): the bell panel as a bottom sheet. Opening it
@@ -70,8 +70,8 @@ export function NotificationsScreen() {
 
   const markRead = useMarkNotificationsRead();
   // A student's rows say which homework they are about; the other roles read the server's words.
-  const homeworks = useHomeworkNames();
   const student = role === 'STUDENT';
+  const homeworks = useBellHomeworks(student ? (items ?? []) : []);
 
   const openRow = (item: NotificationItem) => {
     if (item.readAt === null) markRead.mutate(item.id);
@@ -119,7 +119,7 @@ export function NotificationsScreen() {
       ) : (
         items.map((item, index) => {
           const unread = item.readAt === null;
-          const { title, body } = student ? studentRowText(item, homeworks, m.shell.notifications) : item;
+          const { title, body } = student ? studentRowText(item, { rows: items, homeworks, texts: m.shell.notifications, locale, zone }) : item;
           return (
             <PressableScale
               key={item.id}

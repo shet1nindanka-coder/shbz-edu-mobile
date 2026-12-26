@@ -8,7 +8,13 @@ import type { PhotoUpload } from '@/api/types';
 import { LESSON_SUBMISSION_MAX_TOTAL_BYTES } from '@/domain/lesson-live';
 import { splitBySize } from '@/domain/solution-photo-format';
 
-export type BatchPhoto = { key: string; file: PhotoUpload; status: 'sending' | 'failed' };
+export type BatchPhoto = {
+  key: string;
+  file: PhotoUpload;
+  status: 'sending' | 'failed';
+  /** Sent once before and the answer was lost, perhaps: the server may have it already, and that is no news to the student. */
+  again?: boolean;
+};
 
 export type PhotoBatchEvent =
   | { type: 'added'; photos: { key: string; file: PhotoUpload }[] }
@@ -29,7 +35,7 @@ export function photoBatchReducer(state: BatchPhoto[], event: PhotoBatchEvent): 
     case 'partFailed':
       return state.map((photo) => (event.keys.includes(photo.key) ? { ...photo, status: 'failed' } : photo));
     case 'retried':
-      return state.map((photo) => (photo.status === 'failed' ? { ...photo, status: 'sending' } : photo));
+      return state.map((photo) => (photo.status === 'failed' ? { ...photo, status: 'sending', again: true } : photo));
     case 'removed':
       // A photo being sent cannot be taken back: the server may have it already.
       return state.filter((photo) => photo.key !== event.key || photo.status !== 'failed');
@@ -42,6 +48,12 @@ export function photoBatchReducer(state: BatchPhoto[], event: PhotoBatchEvent): 
  */
 export function batchParts(photos: readonly BatchPhoto[]): BatchPhoto[][] {
   return splitBySize([...photos], LESSON_SUBMISSION_MAX_TOTAL_BYTES);
+}
+
+/** How many photos of a request the server has passed over without a word: their files are attached to the homework already. */
+export function alreadyAttached(part: readonly BatchPhoto[], answer: { photos: readonly unknown[]; rejected: readonly unknown[] }): number {
+  if (part.some((photo) => photo.again)) return 0;
+  return Math.max(0, part.length - answer.photos.length - answer.rejected.length);
 }
 
 export function partBytes(part: readonly { file: { size: number } }[]): number {

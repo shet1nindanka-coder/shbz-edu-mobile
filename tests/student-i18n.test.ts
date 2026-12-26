@@ -75,8 +75,8 @@ describe("student mobile strings", () => {
   });
 
   // The same words for another thing: the site's «За 7 дней» is a period of the staff's report, the student's week says its
-  // figures in a sentence. The name of the key is fixed by 98 R9.
-  const OWN_WORDS = new Set(["m.student.home.weekTitle"]);
+  // figures in a sentence. The name of the key is fixed by 98 R9. The site's «Removing…» is of a person in a call.
+  const OWN_WORDS = new Set(["m.student.home.weekTitle", "m.studentWork.photos.removing"]);
 
   it("does not repeat a text of the site dictionary", () => {
     for (const [locale, site] of [["ru", ru], ["en", en]] as const) {

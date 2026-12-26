@@ -153,6 +153,16 @@ export function awaitsMark(item: Pick<LessonBoardItem, 'isExtra' | 'result' | 's
 }
 
 /**
+ * «Дальше: № 312» under the marks of a number: the next one of the student that waits for a mark, in the order of his tiles,
+ * then from the beginning again — the numbers skipped on the way. Null — this was the last one.
+ */
+export function nextToMark<T extends Pick<LessonBoardItem, 'id' | 'isExtra' | 'result' | 'submission'>>(items: readonly T[], currentId: string): T | null {
+  const order = [...items.filter((item) => !item.isExtra), ...items.filter((item) => item.isExtra)];
+  const at = order.findIndex((item) => item.id === currentId);
+  return [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0))].find(awaitsMark) ?? null;
+}
+
+/**
  * The least height of the body of a student's sheet. The sheet stands on the bottom of the screen and is as high as what is
  * in it, so a shorter statement or a red line that has gone took the row of numbers down under the finger. `tallest` — the
  * most the body and the footer have had together since the sheet was opened, `footer` — what the footer has now (the line over

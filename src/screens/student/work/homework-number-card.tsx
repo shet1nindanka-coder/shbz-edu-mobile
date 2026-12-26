@@ -1,4 +1,5 @@
-import { View } from 'react-native';
+import type { Ref } from 'react';
+import { View, type ViewInstance } from 'react-native';
 
 import type { StudentCheckResultDto, StudentHomeworkNumberDto } from '@/api/types';
 import { MathContent } from '@/components/math';
@@ -13,7 +14,7 @@ import { Card, Icon, Notice, PressableScale, Text, TextArea, TextButton, useInsi
 import { NoteFooter } from '../study/note-footer';
 import { useNoteEditor } from '../study/use-note-editor';
 import { numberVerdict } from './check-model';
-import { CheckResultRow } from './check-result-row';
+import { NumberCheckLines } from './number-check-lines';
 import { conditionInPdf } from './sync-model';
 
 export type HomeworkNumberCardProps = {
@@ -24,6 +25,14 @@ export type HomeworkNumberCardProps = {
   noteMaxLength: number;
   /** What the last check that found the number has said about it (`keepVerdicts`). */
   result?: StudentCheckResultDto;
+  /** … and that was a check before the last one (`isEarlierVerdict`). */
+  earlier?: boolean;
+  /** The last check has not found it in the photos (`isMissingIn`). */
+  notFound?: boolean;
+  /** The number with its statement: whether they are in sight is measured by the page. */
+  statementRef?: Ref<ViewInstance>;
+  /** The statement has got its height, or a new one: a formula is drawn after the card. */
+  onStatementLayout?: () => void;
   /** The number's topic, named under it when the homework has two or more topics (93-sync-student §2.5 item 5). */
   topicTitle?: string | null;
 };
@@ -39,7 +48,7 @@ export type HomeworkNumberCardProps = {
  * component): a refused save stays unsaved and is sent again on blur, on «Повторить» and when the card
  * goes away; saves are sent one at a time.
  */
-export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, result, topicTitle }: HomeworkNumberCardProps) {
+export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, result, earlier = false, notFound = false, statementRef, onStatementLayout, topicTitle }: HomeworkNumberCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
@@ -81,65 +90,68 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, result
       ) : null}
       {note.error ? <RetryWaitLine seconds={wait} testID={`number-note-wait-${number.number}`} /> : null}
 
-      <View style={styles.heading}>
-        <View style={styles.head}>
-          <View style={styles.title}>
-            <Text
-              variant="sectionTitle"
-              tabular
-              accessibilityRole="header"
-              accessibilityLabel={[format(dict.common.numberSign, { n: number.number }), homeworkStatusLabel(number.status, dict), topicTitle]
-                .filter(Boolean)
-                .join(', ')}
-            >
-              {number.number}
+      <View ref={statementRef} onLayout={onStatementLayout} collapsable={false} style={styles.statement}>
+        <View style={styles.heading}>
+          <View style={styles.head}>
+            <View style={styles.title}>
+              <Text
+                variant="sectionTitle"
+                tabular
+                accessibilityRole="header"
+                accessibilityLabel={[format(dict.common.numberSign, { n: number.number }), homeworkStatusLabel(number.status, dict), topicTitle]
+                  .filter(Boolean)
+                  .join(', ')}
+              >
+                {number.number}
+              </Text>
+              {topicTitle ? (
+                <Text variant="small" color="textMuted" numberOfLines={1} importantForAccessibility="no" accessibilityElementsHidden testID={`number-topic-${number.number}`}>
+                  {topicTitle}
+                </Text>
+              ) : null}
+            </View>
+            {/* The status is read-only for a student: it is set by the check or by the teacher. */}
+            <View style={styles.status}>
+              <NumberStatusMark status={number.status} />
+              {/* The mark of «не решено» is its word already; a dot alone does not say what it means. As on the number's page. Over
+                  «верно, но не с первого раза» the word «с ошибками» would argue with it. */}
+              {number.status === null || number.status === 'RED' || verdict === 'correctLater' ? null : (
+                <Text variant="small" color="label" importantForAccessibility="no" accessibilityElementsHidden testID={`number-status-${number.number}`}>
+                  {statusLabel(number.status, m.common.statuses)}
+                </Text>
+              )}
+            </View>
+          </View>
+          {/* The verdict under the statement says it better: «верно, но не с первого раза». */}
+          {number.status === 'YELLOW' && verdict !== 'correctLater' ? (
+            <Text variant="small" color="textMuted" testID={`number-mistakes-${number.number}`}>
+              {t.mistakesHint}
             </Text>
-            {topicTitle ? (
-              <Text variant="small" color="textMuted" numberOfLines={1} importantForAccessibility="no" accessibilityElementsHidden testID={`number-topic-${number.number}`}>
-                {topicTitle}
-              </Text>
-            ) : null}
-          </View>
-          {/* The status is read-only for a student: it is set by the check or by the teacher. */}
-          <View style={styles.status}>
-            <NumberStatusMark status={number.status} />
-            {/* The mark of «не решено» is its word already; a dot alone does not say what it means. As on the number's page. */}
-            {number.status === null || number.status === 'RED' ? null : (
-              <Text variant="small" color="label" importantForAccessibility="no" accessibilityElementsHidden testID={`number-status-${number.number}`}>
-                {statusLabel(number.status, m.common.statuses)}
-              </Text>
-            )}
-          </View>
+          ) : null}
         </View>
-        {/* The verdict under the statement says it better: «верно, но не с первого раза». */}
-        {number.status === 'YELLOW' && verdict !== 'correctLater' ? (
-          <Text variant="small" color="textMuted" testID={`number-mistakes-${number.number}`}>
-            {t.mistakesHint}
-          </Text>
+
+        {number.conditionLatex?.trim() ? (
+          // `MathContent` draws the soft panel of a statement itself.
+          <MathContent value={number.conditionLatex} variant={nested ? 'bare' : 'card'} testID={`number-condition-${number.number}`} />
+        ) : tasksFile ? (
+          <PressableScale
+            accessibilityRole="link"
+            accessibilityLabel={conditionInPdfText}
+            onPress={() => navigation.openFiles([tasksFile], { title: t.conditionPdfLink })}
+            pressedStyle={styles.pressed}
+            scaleTo={1}
+            style={styles.pdf}
+            testID={`number-condition-pdf-${number.number}`}
+          >
+            <Icon name="file" size={theme.sizes.icon.sm} color="accentSolid" />
+            <Text variant="link" color="accentSolid" style={styles.pdfText}>
+              {conditionInPdfText}
+            </Text>
+          </PressableScale>
         ) : null}
       </View>
 
-      {number.conditionLatex?.trim() ? (
-        // `MathContent` draws the soft panel of a statement itself.
-        <MathContent value={number.conditionLatex} variant={nested ? 'bare' : 'card'} testID={`number-condition-${number.number}`} />
-      ) : tasksFile ? (
-        <PressableScale
-          accessibilityRole="link"
-          accessibilityLabel={conditionInPdfText}
-          onPress={() => navigation.openFiles([tasksFile], { title: t.conditionPdfLink })}
-          pressedStyle={styles.pressed}
-          scaleTo={1}
-          style={styles.pdf}
-          testID={`number-condition-pdf-${number.number}`}
-        >
-          <Icon name="file" size={theme.sizes.icon.sm} color="accentSolid" />
-          <Text variant="link" color="accentSolid" style={styles.pdfText}>
-            {conditionInPdfText}
-          </Text>
-        </PressableScale>
-      ) : null}
-
-      {verdict && result ? <CheckResultRow verdict={verdict} result={result} /> : null}
+      <NumberCheckLines number={number.number} verdict={verdict} result={result} earlier={earlier} notFound={notFound} />
 
       {notesEnabled && !note.disabledByServer ? (
         <View style={styles.note}>
@@ -164,6 +176,7 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, result
 
 const useStyles = makeStyles((t) => ({
   card: { gap: t.space.md },
+  statement: { gap: t.space.md },
   heading: { gap: t.space.xs },
   head: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   title: { flex: 1, minWidth: 0 },

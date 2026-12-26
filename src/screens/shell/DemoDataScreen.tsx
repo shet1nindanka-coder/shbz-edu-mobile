@@ -24,6 +24,7 @@ import {
   type MockControls,
 } from '@/providers';
 import { clearFileCache, forgetAllLocalFiles } from '@/services/files';
+import { forgetHomeworkMemory } from '@/services/homework-memory';
 import { clearNumberDrafts } from '@/services/number-drafts';
 import { isSimulatedOffline, setSimulatedOffline } from '@/services/network';
 import { useRealtimeState } from '@/services/realtime';
@@ -218,6 +219,7 @@ export function DemoDataScreen() {
       clearFileCache();
       forgetAllLocalFiles();
       clearNumberDrafts();
+      forgetHomeworkMemory();
       setNotice(m.shell.demo.resetDone);
     } finally {
       setResetting(false);

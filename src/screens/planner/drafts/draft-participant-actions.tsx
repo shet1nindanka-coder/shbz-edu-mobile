@@ -1,6 +1,9 @@
+import { View } from 'react-native';
+
 import type { HomeworkPlanParticipant } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
+import { makeStyles } from '@/theme';
 import { Button } from '@/ui';
 
 import { isIssued } from './drafts-logic';
@@ -20,29 +23,40 @@ export type DraftParticipantActionsProps = {
    * panel — it is an ordinary button: one gradient per screen.
    */
   primaryIssue: boolean;
+  /** «Такое же ещё ученику» of the draft for one student: the next thing done once this one has his homework. */
+  onSame?: () => void;
 };
 
 /**
  * What is done with one student's set, the footer of his sheet or panel: «Выдать» — only where the draft has several
- * students — and, once he has the homework, the way to that very homework.
+ * students — and, once he has the homework, the way to that very homework and to the same one for somebody else.
  */
-export function DraftParticipantActions({ participant, controller, planPending, deadlinePassed, single, primaryIssue }: DraftParticipantActionsProps) {
-  const { dict } = useI18n();
+export function DraftParticipantActions({ participant, controller, planPending, deadlinePassed, single, primaryIssue, onSame }: DraftParticipantActionsProps) {
+  const styles = useStyles();
+  const { dict, m } = useI18n();
   const navigation = useAppNavigation();
   const t = dict.planner.homeworkPlans.board;
 
   if (participant.issuedAssignmentId !== null && isIssued(participant)) {
     const link = { screen: 'teacher.student.review', studentId: participant.studentId, assignmentId: participant.issuedAssignmentId } as const;
-    if (!navigation.canOpen(link)) return null;
+    const canOpen = navigation.canOpen(link);
+    if (!canOpen && !onSame) return null;
     return (
-      <Button
-        label={t.studentHomework}
-        variant="outline"
-        rightIcon="forward"
-        fullWidth
-        onPress={() => navigation.open(link)}
-        testID={`draft-participant-homework-${participant.id}`}
-      />
+      <View style={styles.issued}>
+        {canOpen ? (
+          <Button
+            label={t.studentHomework}
+            variant="outline"
+            rightIcon="forward"
+            fullWidth
+            onPress={() => navigation.open(link)}
+            testID={`draft-participant-homework-${participant.id}`}
+          />
+        ) : null}
+        {onSame ? (
+          <Button label={m.planner.draftBoard.sameForAnother} variant="outline" leftIcon="copy" fullWidth onPress={onSame} testID="draft-same-for-another" />
+        ) : null}
+      </View>
     );
   }
   if (single) return null;
@@ -60,3 +74,7 @@ export function DraftParticipantActions({ participant, controller, planPending, 
     />
   );
 }
+
+const useStyles = makeStyles((t) => ({
+  issued: { gap: t.space.sm },
+}));

@@ -46,8 +46,10 @@ export function useHomeworkPhotos(options: {
   maxPhotos: number;
   /** The homework is gone (`404 homeworkNotFound`): the screen leaves. */
   onGone: () => void;
+  /** Photos have been taken or picked, and the crop window has gone. */
+  onAdded: () => void;
 }): HomeworkPhotos {
-  const { assignmentId, check, maxPhotos, onGone } = options;
+  const { assignmentId, check, maxPhotos, onGone, onAdded } = options;
   const api = useApi();
   const queryClient = useQueryClient();
   const { dict } = useI18n();
@@ -82,10 +84,12 @@ export function useHomeworkPhotos(options: {
   const source = usePhotoSource(free, (files) => {
     setError(null);
     add(files);
+    onAdded();
   });
 
-  // The check has begun meanwhile (on another device): the photo is not his to take back any more, and the question goes.
-  const deleting = asked && !sent.some((photo) => photo.id === asked.id) ? asked : null;
+  // The question goes with its photo: it has been taken off, or a check has begun meanwhile (on another device) and it is not his
+  // to take back any more.
+  const deleting = asked && waiting.some((photo) => photo.id === asked.id) ? asked : null;
   if (asked && !deleting && !remove.isPending) setAsked(null);
 
   return {

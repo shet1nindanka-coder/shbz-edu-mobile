@@ -25,6 +25,7 @@ export type PersonaLogin =
   | 'dasha@example.com'
   | 'timur@example.com'
   | 'sasha@example.com'
+  | 'sofia@example.com'
   | 'egor@example.com'
   | 'teacher@example.com'
   | 'teacher2@example.com'

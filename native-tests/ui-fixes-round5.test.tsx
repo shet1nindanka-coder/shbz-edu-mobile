@@ -199,7 +199,7 @@ describe('progress-history sheet offline (#404)', () => {
     const app = await visit({ as: 'teacher@example.com', url: '/teacher/students/usr_ilya/review' });
     await tap(app, '#review-assignment-toggle-hw_ilya_overdue');
     await app.settle();
-    // The history link is on the card of one number, which the «Все номера» sheet of the homework shows.
+    // The history link is in the window of one number, which its row or its tile in the homework opens.
     const homeworks = await serverCall(app, () => app.runtime.api.teacherStudents.getStudentHomeworks('usr_ilya'));
     const numbers = homeworks.assignments.find((assignment) => assignment.id === 'hw_ilya_overdue')?.numbers ?? [];
     let target: { homeworkNumberId: string; number: string } | null = null;
@@ -212,8 +212,8 @@ describe('progress-history sheet offline (#404)', () => {
     }
     expect(target).not.toBeNull();
     if (!target) return;
-    await tap(app, '#review-all-numbers-hw_ilya_overdue');
-    await tap(app, `#review-numbers-sheet-${target.number}`);
+    const row = `review-number-open-${target.homeworkNumberId}`;
+    await tap(app, `#${hasTestId(app, row) ? row : `review-tile-${target.homeworkNumberId}`}`);
     await tap(app, `#review-number-history-${target.homeworkNumberId}`);
     await app.advance(1500);
     await app.settle();

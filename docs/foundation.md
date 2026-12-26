@@ -26,9 +26,10 @@ Where an older line further down disagrees with one of them, the newer section w
 - `topicOfSet(bank, ownIds, classIds?)` (`@/domain/topic-of-set`) → the `initialTopicId` of `LessonNumberPicker`; `speedScale(texts)`
   (`@/domain/speed-scale`) → «8 из 10», in the open list «1 — медленно», «10 — быстро».
 - `UndoToast` stands above the dock and the window of a call by itself; render it beside the `Screen`, not in it.
-- `NumbersOverview` — the row is the one the page was opened with (`keepStrip(shownIds, numbers, selectedId)`): a solved number stays in
-  its place, one picked in the sheet joins at the end and is scrolled into view. `namedIds` — numbers a line of the page names («Верно: 204»)
-  have a tile too. «Все номера» is drawn only when the row lacks a number; the review of a homework (`ReviewHomework`) does the same.
+- `NumbersOverview` — up to six numbers (`STRIP_HOLDS_ALL`) are all in the row, in the order of the homework. Of more, the row is the one the
+  page was opened with (`keepStrip(shownIds, numbers, selectedId)`): a solved number stays in its place, one picked in the sheet joins at the
+  end. `namedIds` — numbers a line of the page names («Верно: 204») have a tile too. «Все номера» is drawn only when the row lacks a number;
+  the review of a homework (`ReviewHomework`) does the same. The selected tile comes to the middle of the row by itself, once per selection.
   `m.common.numbers.prefix` («Номера начинаются с 051») stands over tiles that show tails; `numbers.range` is gone.
 - `PhotoGridItem.locked?` — the photo opens but has no ✕.
 - `<SeatsFigure taken capacity testID? />` (`@/components/schedule-row-time`) — the people and «3/10», one element, «Занято 3 из 10»; on a
@@ -42,6 +43,60 @@ Where an older line further down disagrees with one of them, the newer section w
   on the right the caption says with whom the lesson is. `lessonRunning(lesson, now)`: «Идёт» by the timetable, not by the five minutes
   before it and the twenty after.
 - `LessonNumberPicker initialTopicId?` — the topic to begin with (the lesson's own).
+
+### The second walk (26.12.2026)
+
+- **`@/services/homework-memory`** — what a teacher typed into the last homework, in memory until the sign-out (`forgetHomeworkMemory`, called by
+  `clearSessionData`): `rememberDeadline(iso)` after a homework was issued, drafted or moved, `lastDeadline()` (null once it has passed);
+  `handDraftSeed({ studentId?, deadlineAt?, note?, minutes?, numberIds? })` right before «Новое ДЗ» is opened and `takeDraftSeed()` in it — given
+  once; `rememberWish(planId, { note, minutes })` / `wishOf(planId)` (`subscribeWishes` for a component): the server keeps the numbers of a draft, not
+  the words they were asked by. A reset of the demo data forgets all of it, too.
+- `useDeadlineSuggestion()` (`@/components/date-time`) → `<DateTimeField suggestion />`: «Как в прошлый раз: ср, 30 дек., 20:00», the first line of
+  the date sheet; one press sets it, the sheet waits for «Готово». The field drops a suggestion that is set already, has passed or is out of its
+  bounds. `DateTimeField open? onOpenChange?` — the form opens the sheet with its own button, `m.common.deadline.set` («Поставить срок»).
+- **`@/components/mark-footer`** — `<MarkFooter redo explained next? onNext? onDone error? testID?>{marks}</MarkFooter>`: the foot of every sheet
+  where a teacher marks one number. `explained` — the number is yellow: «Засчитан: … Чтобы переделать — «{redo}»», whose room is kept while it
+  is not said, so the buttons never move; one 44 button, «Дальше: № 305» (test id `{testID}-next`) or «Готово» (`{testID}-done`). `children` —
+  the marks with their own `ClearedMark` over them. The owner speaks `error`. `<MarkMeaning shown redo silent? />` — the same line without the
+  button; `silent` while a window over it marks the same number and speaks the line itself.
+- **`HomeworkCheckFollower`** (`src/providers`, mounted by `ShellEffects` for a student) — while a homework is with the check it reads
+  `listHomeworks` every 5 s (15 s after three minutes, never in the background); when the check has ended it reads the page of that homework, then
+  the deadlines, the number, the progress and the streak, and the bell last. Pure part: `endedChecks`, `nextCheckWait` (`@/domain/check-follow`).
+  The three minutes count from the first read made after the hand-in: a merge into the list does not move its time.
+  The list of homeworks is therefore an active query for the whole session of a student. `useAppActive()` (`@/navigation/use-screen-live`) — the app
+  is in front, for work that belongs to no screen.
+- **`checkSummary(results, numbers, texts, askedId?)`** (`@/domain/check-summary`, texts `m.studentWork.check`) — the one line about a finished
+  check, on the page of the homework and in the bell: «Верно: 204 · Засчитано не с первого раза: 207 · На фото не нашли: 211». Made of the
+  marks as they are now: a verdict that disagrees with its mark is not said. Null — nothing to say; only when `results` is empty does the
+  site's own «номера не распознаны» fit. `counted` — it names a yellow number, so «засчитано с ошибками: 1» under the bar is left out.
+- **The checks a device remembers** (`@/domain/check-record`, hooks `src/providers/check-records.ts`) — the server sends the latest check alone and does
+  not say when a number was given. `CheckRecord` = the results, the numbers those photos could have held with their marks, and the number that
+  was open at the hand-in. `useCheckRecords(assignmentId, assignment)` — the records of one homework, the newest first (page of the homework, page of
+  a number); `useKeptCheckRecords(ids)` — for the rows of the bell (`recordOfRow`); `useNoteAskedNumber(assignmentId)`; `useBellRows()` — the bell as
+  it is cached, asks nothing. The newest record follows the marks, an older one stays as it was read. `isMissingIn(record, id)` — «на фото не
+  нашли» of one number. The entries live in the query cache (keys `studentWork.checkRecords` / `.askedNumber`), so a sign-out takes them. Written by
+  `HomeworkCheckFollower` for every homework the bell has a result of; the page of such a homework is read once when the device has none.
+  The teacher's side is `checkedNumbers` / `useCheckedNumbers` (`src/screens/teacher/card`): the numbers a homework had when its last check ended.
+- `NumberCheckLines` (`src/screens/student/work`) — what the checks have said about one number, on its card and on its page: «на фото не нашли» and
+  the last verdict, called «Прошлая проверка» when it is of an earlier check (`isEarlierVerdict`).
+- `student.lesson` takes `number?` (`/student/lesson?number=312`): the card of that number is open, once; then the param leaves the address.
+- `tilePrefixLength(numbers)` (`@/domain/number-focus`) — what the tiles of a homework may cut off: nothing up to twelve numbers («204» in place
+  of 010204 is another number of the bank). `commonPrefixLength` stays for the topics of the bank. `NumbersOverview captionTone="strong"`.
+- `LessonNumberPicker` — the numbers with a `blockedReason` stand after the others, folded under «Уже засчитаны (5)» (`pickerRows`); a picked one
+  stays above. Words `m.common.numbers.counted` / `.allCounted`, the same in «Выдать». `topicsMeantIn(text, topics)` lives in
+  `@/domain/topic-of-set` now: the topic a teacher means in his own words, also by the stem of a word.
+- `FileViewer onRemove?(file, index) removeLabel?` — a bin in place of «скачать / поделиться»; the owner asks and removes, and closes the viewer after
+  the last file. `FileViewerModal overlay?` — his question: iOS presents a window only from the one on top.
+- `ProgressHistorySheet currentAssignmentId?` — no «Открыть ДЗ» to the homework it was opened from (as `currentLessonId`); `onClosed?` — the sheet has
+  gone, the place to bring the number's own sheet back.
+- `useHomeworkNews()`, `useHomeworkChange(assignmentId)`, `useReadHomeworkNews(assignmentId, looking)` (`@/screens/shell`) — what the bell knows of the
+  homeworks, for their rows and pages: «новое» / «изменено», what the teacher has changed within a day, and its rows marked read while
+  the homework is open and in front. They read nothing themselves: the shell owns the read of the bell.
+- `BottomSheet scrollKey?` — what the sheet is about now: another key begins at the top («Дальше: № 305»); with a `footer` the window of a wide
+  screen has one height for every key.
+- `breakAtDot(text, fits)` (`@/domain/keep-together`) — «Открытое занятие» / «Логарифмические уравнения»: a title too long for a line breaks where
+  its dot was, without the dot. Not for «ДЗ 1 · Тема». `nameLines(name, { fits?, lines? })` — the name of a lesson in any row, card or header (rows
+  beside `ScheduleRowTime`: `SCHEDULE_NAME_LINE`); `keepLead(text)` — «ДЗ · Логарифмы» inside a sentence.
 
 ## Sync of 24.12.2026 (99)
 

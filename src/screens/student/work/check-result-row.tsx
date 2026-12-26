@@ -18,6 +18,8 @@ export type CheckResultRowProps = {
   /** `numberVerdict(status, result)`. */
   verdict: NumberVerdict;
   result: StudentCheckResultDto;
+  /** Said by a check before the last one (`isEarlierVerdict`). */
+  earlier?: boolean;
 };
 
 /**
@@ -26,22 +28,22 @@ export type CheckResultRowProps = {
  * with the AI's formulas drawn. Of a correct solution nothing more is said: «Ответ: 7. Верно.» under «верно» was the same
  * three times.
  */
-export function CheckResultRow({ verdict, result }: CheckResultRowProps) {
+export function CheckResultRow({ verdict, result, earlier = false }: CheckResultRowProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
-  const t = dict.student.check;
   const copy = m.studentWork.check;
   const [expanded, setExpanded] = useState(false);
 
   const words: Record<NumberVerdict, string> = {
     correct: copy.verdictCorrect,
     correctLater: copy.verdictCorrectLater,
-    redo: copy.verdictRedo,
-    teacher: dict.student.lessonView.verdicts.UNCERTAIN,
+    redo: earlier ? copy.verdictRedoEarlier : copy.verdictRedo,
+    teacher: earlier ? copy.verdictTeacherEarlier : dict.student.lessonView.verdicts.UNCERTAIN,
   };
   const answer = verdict === 'redo' ? recognizedAnswerOf(result) : null;
   const short = answer ? shortenRecognizedAnswer(answer) : null;
-  const shown = <MathInlineText value={format(t.answer, { answer: expanded ? (answer ?? '') : (short ?? '') })} variant="small" color="textMuted" />;
+  // Whose answer it is: «Ответ: x = 3» under «перерешай» could be the right one.
+  const shown = <MathInlineText value={format(copy.answer, { answer: expanded ? (answer ?? '') : (short ?? '') })} variant="small" color="textMuted" />;
 
   return (
     <View style={styles.block} testID={`check-result-${result.number}`}>

@@ -1,9 +1,12 @@
 // Pure rules of the rows of the bell (97-sync-student-shell §2.12). No React: unit-tested in tests/shell-logic.test.ts.
 import type { NotificationItem } from '@/api/types';
+import { checkedHomeworkIds, recordOfRow, type CheckRecord } from '@/domain/check-record';
+import { checkSummary, type CheckSummaryTexts } from '@/domain/check-summary';
 import { keepDashes, keepTimes } from '@/domain/keep-together';
-import { NOTIFICATION_TYPES } from '@/domain/notification-text';
+import { DAY_MS } from '@/domain/moscow-time';
+import { NOTIFICATION_TYPES, renderNotificationText } from '@/domain/notification-text';
 import { zonedDayKey, type DisplayZone } from '@/domain/time-zone';
-import { format } from '@/lib/i18n';
+import { format, plural, type Locale } from '@/lib/i18n';
 import type { AppLink } from '@/navigation/routes';
 
 /**
@@ -31,20 +34,37 @@ export function heldText(text: string): string {
 export type StudentRowTexts = {
   newNumbered: string;
   newNamed: string;
+  changedNumbered: string;
+  changedNamed: string;
   checked: string;
   checkedNothing: string;
+  numberForms: readonly string[];
   correct: string;
   redo: string;
   teacher: string;
+  done: string;
 };
 
 /** A homework as the student knows it: «ДЗ 1 · Квадратные функции», or the teacher's own name of it. */
 export type HomeworkName = { label: string; named: boolean };
 
-type StudentRow = Pick<NotificationItem, 'type' | 'title' | 'body' | 'params' | 'target'>;
+/** The end of a check. `summary` — the line of the homework's page («Верно: 113 · …»), null when the check found nothing to name. */
+export type BellCheck = { at: string; summary: string | null; completed: boolean };
 
-function homeworkIdOf(item: Pick<NotificationItem, 'target'>): string | null {
+/** What the app knows of a homework: its name and the ends of its checks. */
+export type BellHomework = HomeworkName & { checks?: readonly BellCheck[] };
+
+type StudentRow = Pick<NotificationItem, 'type' | 'title' | 'body' | 'params' | 'target' | 'createdAt'>;
+
+/** The homework a student's row is about: its name, its news and its words are for these rows only. */
+function studentHomeworkIdOf(item: Pick<NotificationItem, 'target'>): string | null {
   return item.target?.screen === 'student.homework' ? item.target.assignmentId : null;
+}
+
+/** … and the homework a row of any role is about: the teacher's «прислал решение» leads to its review. */
+function homeworkIdOf(item: Pick<NotificationItem, 'target'>): string | null {
+  if (item.target?.screen === 'teacher.student.review') return item.target.assignmentId ?? null;
+  return studentHomeworkIdOf(item);
 }
 
 /** A homework has been set; its number set or its deadline changed later is another story (`variant`). */
@@ -53,18 +73,68 @@ function isSetHomework(item: Pick<NotificationItem, 'type' | 'params'>): boolean
   return item.type === NOTIFICATION_TYPES.homeworkAssigned && variant !== 'edited' && variant !== 'deadline';
 }
 
+/** The teacher has changed a homework that was set before. */
+function isChangedHomework(item: Pick<NotificationItem, 'type' | 'params'>): boolean {
+  return item.type === NOTIFICATION_TYPES.homeworkAssigned && item.params?.variant === 'edited';
+}
+
+/** The newest row about a homework that `match` accepts; before `than`, when it is given. */
+function newestRow<T extends Pick<NotificationItem, 'type' | 'params' | 'target' | 'createdAt'>>(rows: readonly T[], id: string, match: (row: T) => boolean, than = Infinity): T | null {
+  let newest: T | null = null;
+  for (const row of rows) {
+    if (studentHomeworkIdOf(row) !== id || !match(row) || Date.parse(row.createdAt) >= than) continue;
+    if (!newest || Date.parse(row.createdAt) > Date.parse(newest.createdAt)) newest = row;
+  }
+  return newest;
+}
+
+/** The end of a check in the words of the homework's page. */
+export function toldCheck(record: CheckRecord, texts: CheckSummaryTexts): BellCheck {
+  return { at: record.at, summary: checkSummary(record.results, record.numbers, texts, record.askedId)?.text ?? null, completed: record.completed };
+}
+
+/**
+ * What the teacher has changed, «Добавлен № 121 · убран № 010205»; its deadline only when it is not the one that has been told
+ * before (`rows`): the server writes it always, and «срок 30 декабря» in a row about one number read as a new deadline.
+ */
+function changeText(item: StudentRow, rows: readonly StudentRow[], id: string, locale: Locale, zone: DisplayZone): string | null {
+  const before = newestRow(rows, id, (row) => typeof row.params?.deadlineAt === 'string', Date.parse(item.createdAt));
+  const sameDeadline = before !== null && Date.parse(String(before.params?.deadlineAt)) === Date.parse(String(item.params?.deadlineAt));
+  return renderNotificationText(item.type, sameDeadline ? { ...item.params, deadlineAt: null } : item.params, locale, zone)?.body ?? null;
+}
+
+export type StudentRowContext = {
+  /** Every row of the bell: which of them a check belongs to, and what deadline was told before. */
+  rows: readonly StudentRow[];
+  homeworks: ReadonlyMap<string, BellHomework>;
+  texts: StudentRowTexts;
+  locale: Locale;
+  zone: DisplayZone;
+};
+
 /**
  * What a student's row says. The server's «Результат автопроверки готов — верно — 1, перерешать — 0. Обновлено статусов: 1»
  * names neither the homework nor what to do; the app has its name (`homeworks`, the deadlines it has read) and drops the zeros.
- * Everything else, and a homework it does not know, stays as the server has written it.
+ * A result names the numbers, as the homework's page does («Верно: 113 · …»), and goes on naming them after the next one: what has
+ * been read does not become another text. Of a check this device knows nothing of the server's figures are said: «Проверено: 1
+ * номер верно, 1 перерешать» — «верно 1» was read as «№ 1» and as «only one is right». A changed homework says what has been
+ * added and taken away. Everything else, and a homework the app does not know, stays as the server
+ * has written it.
  */
-export function studentRowText(item: StudentRow, homeworks: ReadonlyMap<string, HomeworkName>, t: StudentRowTexts): { title: string; body: string | null } {
+export function studentRowText(item: StudentRow, { rows, homeworks, texts: t, locale, zone }: StudentRowContext): { title: string; body: string | null } {
   const asWritten = { title: item.title, body: item.body };
-  const id = homeworkIdOf(item);
+  const id = studentHomeworkIdOf(item);
   const homework = id === null ? undefined : homeworks.get(id);
-  if (!homework) return asWritten;
+  if (id === null || !homework) return asWritten;
   if (isSetHomework(item)) return { title: format(homework.named ? t.newNamed : t.newNumbered, { homework: homework.label }), body: item.body };
+  if (isChangedHomework(item)) {
+    return { title: format(homework.named ? t.changedNamed : t.changedNumbered, { homework: homework.label }), body: changeText(item, rows, id, locale, zone) ?? item.body };
+  }
   if (item.type !== NOTIFICATION_TYPES.homeworkChecked || !item.params) return asWritten;
+
+  const check = recordOfRow(item, rows, id, homework.checks ?? []);
+  if (check?.summary) return { title: homework.label, body: [check.summary, check.completed ? t.done : null].filter(Boolean).join(' · ') };
+
   const { params } = item;
   const parts = (
     [
@@ -72,7 +142,10 @@ export function studentRowText(item: StudentRow, homeworks: ReadonlyMap<string, 
       [params.incorrect, t.redo],
       [params.uncertain, t.teacher],
     ] as const
-  ).flatMap(([value, text]) => (Number(value) > 0 ? [format(text, { n: Number(value) })] : []));
+  )
+    .filter(([value]) => Number(value) > 0)
+    // The first figure says what is counted, the others go on from it.
+    .map(([value, text], index) => format(text, { n: index === 0 ? format(plural(locale, Number(value), t.numberForms), { n: Number(value) }) : Number(value) }));
   return { title: homework.label, body: parts.length > 0 ? format(t.checked, { summary: parts.join(', ') }) : t.checkedNothing };
 }
 
@@ -90,17 +163,46 @@ export function studentRowTarget(item: Pick<NotificationItem, 'type' | 'params' 
   return target;
 }
 
+/** What the bell says about a homework in the lists: it has not been opened yet, the teacher has changed it. */
+export type HomeworkNews = { isNew: boolean; isChanged: boolean };
+
 /**
- * Homeworks the student has not opened yet: «новое» in the lists, for as long as the bell says so. One that has a result of a
- * check in the bell has been handed in — on another phone, perhaps — and «новое · 1/4» argued with itself.
+ * The news of the homeworks, for as long as the bell has them unread: «новое», «изменено». One that has a result of a check in
+ * the bell has been handed in — on another phone, perhaps — and «новое · 1/4» argued with itself.
  */
-export function newHomeworkIds(items: readonly Pick<NotificationItem, 'type' | 'params' | 'target' | 'readAt'>[]): ReadonlySet<string> {
-  const handedIn = new Set(items.flatMap((item) => (item.type === NOTIFICATION_TYPES.homeworkChecked ? (homeworkIdOf(item) ?? []) : [])));
-  const unopened = items.flatMap((item) => (item.readAt === null && isSetHomework(item) ? (homeworkIdOf(item) ?? []) : []));
-  return new Set(unopened.filter((id) => !handedIn.has(id)));
+export function homeworkNews(items: readonly Pick<NotificationItem, 'type' | 'params' | 'target' | 'readAt'>[]): ReadonlyMap<string, HomeworkNews> {
+  const handedIn = new Set(checkedHomeworkIds(items));
+  const news = new Map<string, HomeworkNews>();
+  for (const item of items) {
+    const id = item.readAt === null ? studentHomeworkIdOf(item) : null;
+    if (id === null) continue;
+    const isNew = isSetHomework(item) && !handedIn.has(id);
+    const isChanged = isChangedHomework(item);
+    if (!isNew && !isChanged) continue;
+    const before = news.get(id);
+    news.set(id, { isNew: isNew || before?.isNew === true, isChanged: isChanged || before?.isChanged === true });
+  }
+  return news;
 }
 
-/** The unread rows about one homework: read by themselves while it is open. */
+/** What has been changed in a homework, for its own page. */
+export type HomeworkChange = {
+  /** «добавлен № 121 · убран № 010205», inside a line; null — the deadline alone, which the page shows by itself. */
+  text: string | null;
+  at: string;
+};
+
+/** The page of a homework tells of its last change for a day, read or not: the row of the bell goes out as soon as it is opened. */
+const CHANGE_TOLD_MS = DAY_MS;
+
+export function homeworkChange(items: readonly StudentRow[], assignmentId: string, now: number, locale: Locale, zone: DisplayZone): HomeworkChange | null {
+  const row = newestRow(items, assignmentId, isChangedHomework);
+  if (!row || now - Date.parse(row.createdAt) > CHANGE_TOLD_MS) return null;
+  const text = renderNotificationText(row.type, { ...row.params, deadlineAt: null }, locale, zone)?.body ?? null;
+  return { text: text === null ? null : text.charAt(0).toLocaleLowerCase() + text.slice(1), at: row.createdAt };
+}
+
+/** The unread rows about one homework, of a student or of his teacher: read by themselves while it is open. */
 export function unreadOfHomework<T extends Pick<NotificationItem, 'target' | 'readAt'>>(items: readonly T[], assignmentId: string): T[] {
   return items.filter((item) => item.readAt === null && homeworkIdOf(item) === assignmentId);
 }

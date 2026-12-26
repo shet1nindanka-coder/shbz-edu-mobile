@@ -29,6 +29,7 @@ import {
   markParticipantPending,
   minutesAgo,
   needsSchedule,
+  nextToMark,
   nextScheduleRefreshDelay,
   normalizeAddCount,
   patchBoardItem,
@@ -604,6 +605,20 @@ test("awaitsMark: handed in, the check is over or has failed, nobody has marked 
   assert.deepEqual([entry("DONE"), entry("FAILED")], [true, true]);
   // The AI is still at it, nothing was handed in, or the teacher has answered.
   assert.deepEqual([entry("PENDING"), entry("CHECKING"), entry(null), entry("DONE", "PARTIAL"), entry("FAILED", "NOT_SOLVED")], [false, false, false, false, false]);
+});
+
+test("nextToMark: «Дальше» goes through the works that wait, in the order of the tiles, and round to the skipped ones", () => {
+  const waiting = (id: string, patch: Partial<LessonBoardItem> = {}) => item(id, { submission: submission(START), ...patch });
+  // The extra part stands after the main one whatever the order of the answer is.
+  const items = [waiting("extra", { isExtra: true }), waiting("a"), waiting("marked", { result: "SOLVED" }), item("untouched"), waiting("b")];
+  const next = (currentId: string) => nextToMark(items, currentId)?.id ?? null;
+  assert.equal(next("a"), "b");
+  assert.equal(next("marked"), "b");
+  assert.equal(next("b"), "extra");
+  // The first one was skipped: it comes after the last.
+  assert.equal(next("extra"), "a");
+  assert.equal(nextToMark([waiting("a"), item("untouched")], "a"), null);
+  assert.equal(nextToMark(items.slice(1, 2), "gone")?.id, "a");
 });
 
 test("steadyBodyHeight: the sheet keeps the most it has had, the footer included, and never more than it can show", () => {

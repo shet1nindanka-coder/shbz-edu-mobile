@@ -3,18 +3,22 @@ import { View } from 'react-native';
 
 import type { HomeworkPlanItem, HomeworkPlanParticipant } from '@/api/types';
 import { TileGrid, statusLabel } from '@/components/numbers';
+import { planErrorCodeOf } from '@/domain/plan-error';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { EmptyState, NumberTile, Text } from '@/ui';
 
 import { CollapsedText } from '../shared/collapsed-text';
-import type { PlanState } from '../shared/plan-state';
+import { isNoCandidates, planRetryHelps, type PlanState } from '../shared/plan-state';
 import { PlanStatusBlock } from '../shared/plan-status-block';
 import { SetActions } from '../shared/set-actions';
 import { isIssued, shownPlanError } from './drafts-logic';
+import { OtherDraftLinks } from './other-draft-links';
 import type { DraftParticipantBusy } from './use-draft-board';
+import { useWishKnown } from './use-wish-known';
 
 export type DraftParticipantDetailProps = {
+  planId: string;
   participant: HomeworkPlanParticipant;
   /** The number whose card is shown (`shownDraftItem`). */
   current: HomeworkPlanItem | null;
@@ -46,10 +50,13 @@ export type DraftParticipantDetailProps = {
  * One student of a homework draft (98 R17, 97-sync-staff §2.7), made of the parts of the lesson board: the state of the AI
  * pick, its summary folded to a line, the set as number tiles in the order the student will see them, coloured by his
  * own marks, the ONE card of the picked number, and under it «Изменить с ИИ» and «Добавить номер». The state of the AI pick
- * stands beside its button when the set has numbers: the head of a long one is off the screen by then. A set the homework
- * was issued from is only read.
+ * stands beside its button when the set has numbers: the head of a long one is off the screen by then. An empty set whose pick
+ * has failed is asked for again in other words («Изменить просьбу» while the app has the words of the first one: over an empty
+ * field the name asks «which request?»); the button is the main one where «Повторить» cannot help.
+ * A set the homework was issued from is only read.
  */
 export function DraftParticipantDetail({
+  planId,
   participant,
   current,
   planState,
@@ -75,6 +82,9 @@ export function DraftParticipantDetail({
   const working = busy !== undefined || draftBusy;
   const empty = participant.items.length === 0;
   const planError = shownPlanError(participant, deadlineAt);
+  const failed = planState.stale || planError !== null;
+  const wishKnown = useWishKnown(participant.id, planId);
+  const retryOffered = planState.stale || (planError !== null && aiAvailable && planRetryHelps(planError));
   const status = (
     <PlanStatusBlock
       state={planState}
@@ -84,6 +94,7 @@ export function DraftParticipantDetail({
       retrying={busy === 'regenerate'}
       retryDisabled={working || planBlocked}
       onRetry={onRetry}
+      more={planError !== null && isNoCandidates(planErrorCodeOf(planError)) ? <OtherDraftLinks studentId={participant.studentId} planId={planId} /> : undefined}
       testID={`draft-plan-${participant.id}`}
     />
   );
@@ -134,8 +145,8 @@ export function DraftParticipantDetail({
             // While the AI selects there is nothing to ask it for (`canAiPick` of the lesson board).
             aiAvailable && !planState.pending
               ? {
-                  label: empty ? boardTexts.aiPick.open : boardTexts.aiPick.reopen,
-                  prominent: empty,
+                  label: !empty ? boardTexts.aiPick.reopen : failed && wishKnown ? m.planner.draftBoard.changeWish : boardTexts.aiPick.open,
+                  prominent: empty && !retryOffered,
                   // After the deadline a pick has no days to fill: the board asks for a new one first.
                   disabled: working || planBlocked || deadlinePassed,
                   loading: busy === 'regenerate',

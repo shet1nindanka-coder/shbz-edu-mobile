@@ -15,6 +15,8 @@ export type NoteFieldProps = {
   number: string;
   /** The note the server has ("" when none). */
   serverNote: string;
+  /** The teacher reads it: the number stands in a homework of the student. Null — not known yet. */
+  reaches: boolean | null;
   /** The field got the focus: the screen scrolls it above the keyboard. */
   onFocus?: () => void;
 };
@@ -23,12 +25,14 @@ export type NoteFieldProps = {
  * The student's question to the teacher — the site's personal note (02 S3, §4.7): a two-line sticker, 240 characters at most,
  * saved by itself — on a typing pause, on blur and when the screen goes away. Clearing the text deletes the note. The field
  * has one name: the placeholder while it is empty, «Учитель видит этот вопрос» under it (`NoteFooter`) once it has text.
+ * A number that stands in no homework has a note that nobody else reads: the field says so and promises no answer.
  * Mount it with `key={homeworkNumberId}`: the draft belongs to one problem.
  */
-export function NoteField({ homeworkNumberId, number, serverNote, onFocus }: NoteFieldProps) {
+export function NoteField({ homeworkNumberId, number, serverNote, reaches, onFocus }: NoteFieldProps) {
   const styles = useStyles();
   const { m } = useI18n();
   const t = m.student.note;
+  const own = reaches === false;
   const editor = useNoteEditor(homeworkNumberId, serverNote, t.failed);
   // The server's wait is the editor's own gate (a duration: a clock set back does not lengthen it), so
   // «Повторить» appears exactly when it can send.
@@ -58,17 +62,23 @@ export function NoteField({ homeworkNumberId, number, serverNote, onFocus }: Not
           variant="note"
           // The counter stands in the line under the field, with the save state.
           labelAside={false}
-          placeholder={t.placeholder}
+          placeholder={own ? t.own : t.placeholder}
           value={editor.text}
           onChangeText={editor.onChangeText}
           onBlur={editor.flush}
           onFocus={onFocus}
           maxLength={NOTE_MAX_LENGTH}
           numberOfLines={2}
-          accessibilityLabel={format(t.name, { number })}
+          accessibilityLabel={format(own ? t.ownName : t.name, { number })}
           testID="number-note-input"
         />
-        <NoteFooter text={editor.text} maxLength={NOTE_MAX_LENGTH} status={editor.status} testID="number-note-status" />
+        <NoteFooter
+          text={editor.text}
+          maxLength={NOTE_MAX_LENGTH}
+          status={editor.status}
+          owner={reaches === null ? null : own ? t.notSeen : t.seen}
+          testID="number-note-status"
+        />
       </View>
     </View>
   );

@@ -104,7 +104,7 @@ describe('screen readers reach the planner cards and hear their signals (#236)',
       const label = String(row.props.accessibilityLabel);
       // A title keeps «суббота 16:00» in one line with a no-break space; the ear gets the plain text.
       // «вт, 22 декабря, 17:00 · пока никто не записался»: two facts of one caption, said one after the other.
-      for (const text of textsOf(row)) for (const fact of text.replace(/\u00a0/g, ' ').split(' · ')) expect(label).toContain(fact);
+      for (const text of textsOf(row)) for (const fact of text.replace(/\u00a0/g, ' ').split(/ · |\n/)) expect(label).toContain(fact);
     }
     // The label that asks for the teacher (plans that failed) is spoken.
     expect(labelOf(app, 'lesson-open-les_ai_off')).toMatch(/ошибка подбора: \d/);

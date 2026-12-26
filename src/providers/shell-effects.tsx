@@ -22,6 +22,7 @@ import {
 import type { ReminderCategory } from '@/services/preferences';
 import { useRealtimeBridge } from '@/services/realtime';
 
+import { HomeworkCheckFollower } from './homework-check-follower';
 import { usePreferences } from './preferences-provider';
 import { useSession } from './session-provider';
 
@@ -36,7 +37,7 @@ const DUE_CALLS = { scope: 'all', show: STUDENT_LIST_MAX } as const;
 
 /**
  * Background work of the shell while a user is signed in (00 §3.2 "Background calls"): the realtime
- * bridge, the local reminders and what opens after a sign-in. Renders nothing.
+ * bridge, the local reminders, the check of a student's homework and what opens after a sign-in. Renders nothing.
  */
 export function ShellEffects() {
   const { status, user, restored } = useSession();
@@ -46,6 +47,7 @@ export function ShellEffects() {
   return (
     <>
       <ReminderSync />
+      {role === 'STUDENT' ? <HomeworkCheckFollower /> : null}
       {restored ? null : <SignInLanding role={role} />}
     </>
   );

@@ -43,6 +43,13 @@ export type FileViewerProps = {
    * from `FileService.describe` (access checked), never from the reference passed in.
    */
   describeIds?: readonly string[];
+  /**
+   * The file on screen may be taken out of the set: a bin stands in the place of «скачать / поделиться». The owner asks the
+   * question and removes the file; when it was the last one, he closes the viewer too.
+   */
+  onRemove?: (file: ViewerFile, index: number) => void;
+  /** Name of the bin for a screen reader; default «Удалить фото 2 из 3». */
+  removeLabel?: string;
   onClose: () => void;
   testID?: string;
 };
@@ -51,7 +58,7 @@ function clampIndex(index: number, count: number): number {
   return Math.min(Math.max(0, Math.floor(index) || 0), Math.max(0, count - 1));
 }
 
-export function FileViewer({ files: givenFiles, initialIndex = 0, title, describeIds, onClose, testID }: FileViewerProps) {
+export function FileViewer({ files: givenFiles, initialIndex = 0, title, describeIds, onRemove, removeLabel, onClose, testID }: FileViewerProps) {
   const styles = useStyles();
   const { files, pendingIds, missingIds, failedIds, retry: retryDescribe } = useDescribedFiles(givenFiles, describeIds);
   const insets = useSafeAreaInsets();
@@ -78,9 +85,9 @@ export function FileViewer({ files: givenFiles, initialIndex = 0, title, describ
   // Web has no `contentOffset`, and a rotation changes the page width: put the pager back on its page.
   useEffect(() => {
     pager.current?.scrollTo({ x: safeIndex * pageWidth, animated: false });
-    // Only the page width re-aligns the pager; the index is moved by the user or by `goTo`.
+    // Only the page width and a removed file re-align the pager; the index is moved by the user or by `goTo`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageWidth]);
+  }, [pageWidth, files.length]);
 
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (pageWidth <= 0) return;
@@ -130,7 +137,14 @@ export function FileViewer({ files: givenFiles, initialIndex = 0, title, describ
               </Text>
             ) : null}
           </View>
-          {sharing ? (
+          {onRemove ? (
+            <IconButton
+              icon="trash"
+              accessibilityLabel={removeLabel ?? format(m.common.photos.removePhotoOf, { n: safeIndex + 1, total: files.length })}
+              onPress={() => onRemove(current, safeIndex)}
+              testID={testID ? `${testID}-remove` : undefined}
+            />
+          ) : sharing ? (
             <View style={styles.headerSpinner}>
               <Spinner size={18} accessibilityLabel={m.common.files.preparing} />
             </View>

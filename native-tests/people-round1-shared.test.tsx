@@ -77,7 +77,9 @@ it('a number solved on the open page keeps its place; the link leads only to num
   expect(view.queryByTestId('row-all')).toBeNull();
   await view.unmount();
 
-  const mixed: FocusNumber[] = [...start, { id: 'd', number: '116', status: 'GREEN' }];
+  // Up to six numbers are a row of all of them (round 2): the row of seven leaves the solved ones out.
+  const solved = ['116', '118', '120', '122'].map((number): FocusNumber => ({ id: number, number, status: 'GREEN' }));
+  const mixed: FocusNumber[] = [...start, ...solved];
   function Longer() {
     const [selected, setSelected] = useState('a');
     return <NumbersOverview numbers={mixed} selectedId={selected} onSelect={setSelected} testID="row" />;

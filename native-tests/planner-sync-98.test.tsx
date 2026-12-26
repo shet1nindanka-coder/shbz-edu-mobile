@@ -41,9 +41,10 @@ describe('«Новое ДЗ» by hand, and the draft it makes (97-sync-staff §2
     // The student stands in the field, not under the title; back still leads to the list.
     expect(textAt(app, 'draft-new-student')).toBe('ТНТимур Новиков');
     expect(textAt(app, 'draft-new-app-bar')).toBe('Черновики ДЗНовое ДЗ');
-    expect(isDisabled(app, 'draft-new-submit')).toBe(true);
+    // Without a deadline the button asks for it and opens the date (round 2 of the test people).
+    expect(hasTestId(app, 'draft-new-submit')).toBe(false);
     // A deadline takes the end of the picked day by itself.
-    await tap(app, '#draft-new-deadline');
+    await tap(app, '#draft-new-set-deadline');
     await tap(app, 'button:Сегодня');
     await tap(app, 'button:Готово');
     await slide(app);
@@ -125,7 +126,8 @@ describe('«Новое ДЗ» by hand, and the draft it makes (97-sync-staff §2
     const off = await visit({ as: ANNA, url: '/teacher/homework-plans/new?studentId=usr_ilya', arrange: ({ mock }) => void mock.backend.store.patchSettings({ aiEnabled: false }) });
     expect(textAt(off, 'draft-new-ai-unavailable')).toBe('ИИ-подбор сейчас недоступен — выберите номера вручную.');
     expect(hasTestId(off, 'draft-new-mode')).toBe(false);
-    // 112 is counted already: locked, and says why.
+    // 112 is counted already: folded after the others, locked, and says why.
+    await tap(off, '#draft-new-numbers-counted-toggle');
     expect(isDisabled(off, 'draft-new-numbers-number-112')).toBe(true);
     expect(visibleText(off)).toContain('Уже засчитан ученику — повторно в ДЗ не выдаётся');
   });

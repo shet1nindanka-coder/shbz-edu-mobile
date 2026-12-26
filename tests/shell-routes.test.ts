@@ -293,6 +293,8 @@ describe("links", () => {
       return href ? hrefToPath(href) : null;
     };
     assert.equal(path({ screen: "student.homework", assignmentId: "hw 1" }, "STUDENT"), "/student/homeworks/hw%201");
+    assert.equal(path({ screen: "student.lesson" }, "STUDENT"), "/student/lesson");
+    assert.equal(path({ screen: "student.lesson", number: "312" }, "STUDENT"), "/student/lesson?number=312");
     assert.equal(path({ screen: "student.number", number: "010203" }, "STUDENT"), "/student/numbers/010203");
     assert.equal(path({ screen: "calls.list", studentId: "usr_ilya" }, "TEACHER"), "/teacher/calls?studentId=usr_ilya");
     assert.equal(path({ screen: "developer.journal", outcome: "failed", days: 1 }, "DEVELOPER"), "/developer/panel/journal?outcome=failed&days=1");

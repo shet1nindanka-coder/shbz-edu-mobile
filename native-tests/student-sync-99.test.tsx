@@ -34,12 +34,10 @@ describe('what «с ошибками» means', () => {
 
   it('stands on the card of the picked yellow number of a homework, not over all its numbers', async () => {
     const app = await visit({ as: ILYA, url: '/student/homeworks/hw_ilya_soon', hints: false });
-    // The screen starts with the red one: two yellow numbers of the homework need no work.
+    // The screen starts with the red one; the yellow ones stand beside it, a homework of up to six numbers is a row of all.
     expect(hasTestId(app, 'number-card-130')).toBe(true);
     expect(visibleText(app)).not.toContain('решено, но не с первого раза');
-    await tap(app, '#homework-overview-all');
-    await wait(app, 500, 'every number slid up');
-    await tap(app, '#homework-overview-sheet-121');
+    await tap(app, '#homework-overview-tile-121');
     await wait(app, 1000, 'the number was picked');
     expect(textAt(app, 'number-mistakes-121')).toBe(MEANING);
   });

@@ -570,7 +570,7 @@ describe('a tablet header stands still from the first frame', () => {
       url,
       arrange: (handle) => {
         asTablet();
-        const method = { '/student/homeworks': 'studentWork.listHomeworks', '/student/theory': 'studentStudy.getTheoryLibrary', '/student': 'studentStudy.getHomeworkDeadlines' }[url];
+        const method = { '/student/homeworks': 'studentWork.listHomeworks', '/student/theory': 'studentStudy.getTheoryLibrary', '/student': 'studentWork.listHomeworks' }[url];
         handle.mock.controls.set('forceNextError', { method: String(method), error: 'unauthorized', times: 10 });
       },
     });
