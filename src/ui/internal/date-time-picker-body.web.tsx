@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { View } from 'react-native';
 
 import { PICKER_MINUTE_STEP } from '@/domain/datetime-picker-value';
@@ -30,6 +30,9 @@ export function DateTimePickerBody({
   const styles = useStyles();
   const parsed = parseFieldValue(value);
   const parts = parsed?.parts ?? null;
+  // The year is typed digit by digit, and «0002» is a date the browser reports: put back to the value of the field it threw the
+  // digits away, and no day could be typed. A day out of bounds stays in the input until it is whole, or is left.
+  const [typed, setTyped] = useState<string | null>(null);
   const input: CSSProperties = {
     width: '100%',
     height: theme.sizes.dateTrigger,
@@ -55,10 +58,16 @@ export function DateTimePickerBody({
           style={input}
           min={minDay ?? undefined}
           max={maxDay ?? undefined}
-          value={parts ? formatDayValue(parts.year, parts.month, parts.day) : ''}
+          value={typed ?? (parts ? formatDayValue(parts.year, parts.month, parts.day) : '')}
+          onBlur={() => setTyped(null)}
           onChange={(event) => {
             const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(event.target.value);
-            if (!match || !isDayInBounds(event.target.value, minDay, maxDay)) return;
+            if (!match) return;
+            if (match[1] < '1000' || !isDayInBounds(event.target.value, minDay, maxDay)) {
+              setTyped(event.target.value);
+              return;
+            }
+            setTyped(null);
             const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
             onChange(mode === 'date' ? formatDayValue(year, month, day) : withPickedDay(value, year, month, day, requireTime));
           }}

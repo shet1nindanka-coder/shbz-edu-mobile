@@ -13,7 +13,7 @@ import type { DisplayZone } from '@/domain/time-zone';
 import type { MobileDictionary } from '@/i18n';
 import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
 
-import { isAssignmentCompleted, numbersToCheck, unmarkedCount } from './review-logic';
+import { homeworkWaits, isAssignmentCompleted, unmarkedCount } from './review-logic';
 
 type ReviewDict = Dictionary['students']['review'];
 
@@ -40,10 +40,8 @@ export type ReviewSummary = {
   /** The deadline has passed and the homework is not done. */
   attention: boolean;
   completed: boolean;
-  /** How many numbers wait for the teacher: the red counter of a tablet list row. */
-  waiting: number;
-  /** «5 номеров ждут проверки» for screen readers; empty when nothing waits. */
-  waitingLabel: string;
+  /** The chip of a homework that waits for the teacher, in the words of the overview: «на проверку · 1 номер», «Ждут проверки»; null — nothing waits. */
+  waiting: string | null;
   /** «37/50». */
   done: string;
   /** The status boxes: solved (green + yellow) of all, red, unmarked. */
@@ -90,7 +88,7 @@ export function reviewSummary(
   }
   // «3 дек.» — day numeric + month short in the device zone (93 §2.8.1).
   const issued = shortDay(assignment.createdAt, locale, zone, now);
-  const waiting = numbersToCheck(assignment).length;
+  const waits = homeworkWaits(assignment);
   const unmarked = unmarkedCount(assignment);
   const caption = deadline ? [format(t.deadlineUntil, { date: deadline.date }), deadline.relative].filter(Boolean).join(' · ') : m.common.deadline.none;
   return {
@@ -101,8 +99,8 @@ export function reviewSummary(
     caption,
     attention: deadline?.tone === 'overdue',
     completed,
-    waiting,
-    waitingLabel: waiting > 0 ? plural(locale, waiting, m.teacher.review.toCheckForms) : '',
+    waiting:
+      waits.numbers > 0 ? plural(locale, waits.numbers, dict.teacherHome.attention.reviewChipForms) : waits.photos ? dict.student.photos.gallery.pending : null,
     done: format(m.common.numbers.doneOf, { done: assignment.solvedCount, total: assignment.totalNumbers }),
     stats: { solved: assignment.solvedCount, total: assignment.totalNumbers, red: assignment.redCount, unmarked },
     counts: { green: assignment.greenCount, yellow: assignment.yellowCount, red: assignment.redCount, none: unmarked },

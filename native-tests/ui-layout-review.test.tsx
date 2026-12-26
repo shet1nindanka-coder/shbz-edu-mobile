@@ -246,12 +246,12 @@ describe('the fields of one form', () => {
     );
     const edges = ['text', 'area', 'select', 'date'].map((id) => styleOf(view.getByTestId(id)).paddingHorizontal);
     expect(edges).toEqual([12, 12, 12, 12]);
-    const sizes = [view.getByTestId('text'), view.getByTestId('area'), view.getByText('Скорость'), view.getByText('28.12.2026, 16:30')].map(
+    const sizes = [view.getByTestId('text'), view.getByTestId('area'), view.getByText('Скорость'), view.getByText('пн, 28.12.2026, 16:30')].map(
       (node) => (StyleSheet.flatten(node.props.style) as { fontSize?: number }).fontSize,
     );
     expect(sizes).toEqual([15, 15, 15, 15]);
     // Two dates share a row on a small phone: the text shrinks, the year is not cut off.
-    expect(view.getByText('28.12.2026, 16:30').props.adjustsFontSizeToFit).toBe(true);
+    expect(view.getByText('пн, 28.12.2026, 16:30').props.adjustsFontSizeToFit).toBe(true);
     await view.unmount();
   });
 

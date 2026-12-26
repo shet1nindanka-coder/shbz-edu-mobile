@@ -63,7 +63,7 @@ const ru = {
   },
   settings: {
     // rows of the profile screen
-    scores: "Баллы",
+    scores: "Баллы ЕГЭ и ОГЭ",
     account: "Имя и пароль",
     remindersKicker: "Напоминания",
     reminderHomeworkHint: "За сутки и за два часа до срока сдачи.",
@@ -94,6 +94,17 @@ const ru = {
     ],
     version: "Версия {version}",
     signingOut: "Выходим…"
+  },
+  // Rows of the student's bell in the app's own words (`studentRowText`): which homework it is and what to do with it. `homework`
+  // is its label — «ДЗ 1 · Квадратные функции» or the teacher's own name.
+  notifications: {
+    newNumbered: "Новое: {homework}",
+    newNamed: "Новое ДЗ: {homework}",
+    checked: "Проверено: {summary}",
+    checkedNothing: "На фото не нашлось номеров из этого ДЗ",
+    correct: "верно {n}",
+    redo: "перерешать {n}",
+    teacher: "проверит учитель {n}"
   },
   biometrics: {
     title: "Вход по биометрии",
@@ -179,7 +190,7 @@ const en: typeof ru = {
     demoData: "Demo data and switches"
   },
   settings: {
-    scores: "Scores",
+    scores: "EGE and OGE scores",
     account: "Name and password",
     remindersKicker: "Reminders",
     reminderHomeworkHint: "A day and two hours before the deadline.",
@@ -208,6 +219,15 @@ const en: typeof ru = {
     ],
     version: "Version {version}",
     signingOut: "Signing out…"
+  },
+  notifications: {
+    newNumbered: "New: {homework}",
+    newNamed: "New homework: {homework}",
+    checked: "Checked: {summary}",
+    checkedNothing: "None of this homework’s problems were found in the photos",
+    correct: "{n} correct",
+    redo: "{n} to redo",
+    teacher: "{n} for the teacher"
   },
   biometrics: {
     title: "Biometric sign-in",

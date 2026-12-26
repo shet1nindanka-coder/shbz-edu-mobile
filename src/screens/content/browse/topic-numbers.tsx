@@ -20,7 +20,7 @@ export type TopicNumbersProps = {
  * docs/design/glass-over-paper.md §1 rule 5, §1a): every number as a neutral tile — a topic carries no
  * status — and a tap opens the number with its statement and answer. The tiles need no title; the block's
  * name and the count are spoken. When all numbers share a prefix the tiles show the last three digits and
- * the range above gives them whole. Rendered inside a card.
+ * the line above says what they begin with. Rendered inside a card.
  */
 export function TopicNumbers({ numbers, onOpenNumber }: TopicNumbersProps) {
   const styles = useStyles();
@@ -30,16 +30,14 @@ export function TopicNumbers({ numbers, onOpenNumber }: TopicNumbersProps) {
   // Tails of three digits and numbers that short by themselves fit a square tile, seven to a phone row.
   const compact = prefix > 0 || numbers.every((entry) => entry.number.length <= 3);
   const shown = expanded ? numbers : numbers.slice(0, GRID_LIMIT);
-  const first = numbers[0]?.number;
-  const last = numbers[numbers.length - 1]?.number;
 
   if (numbers.length === 0) return <EmptyState variant="plain" title={dict.topics.viewNumbers.emptyTitle} testID="topic-numbers-empty" />;
 
   return (
     <View style={styles.root}>
-      {prefix > 0 && first && last ? (
+      {prefix > 0 ? (
         <Text variant="small" color="textMuted" tabular>
-          {format(m.common.numbers.range, { first, last })}
+          {format(m.common.numbers.prefix, { prefix: numbers[0]?.number.slice(0, prefix) ?? '' })}
         </Text>
       ) : null}
       <View

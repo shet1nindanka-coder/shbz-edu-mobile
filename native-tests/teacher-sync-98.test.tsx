@@ -40,6 +40,9 @@ describe('the drafts of a student over «Проверка» and «Выдать»
     const none = await visit({ as: ANNA, url: '/teacher/students/usr_vera/assign' });
     expect(hasTestId(none, 'student-drafts')).toBe(false);
     const dev = await visit({ as: DEV, url: '/developer/students/usr_ilya/assign' });
+    // On «Выдать» several drafts are one row: the page is opened for its numbers.
+    expect(idsOf(dev, /^student-draft-hp_/)).toHaveLength(0);
+    await tap(dev, '#student-drafts-toggle');
     expect(idsOf(dev, /^student-draft-hp_/)).toHaveLength(3);
   });
 });
@@ -79,6 +82,10 @@ describe('a link to a homework (98 R24)', () => {
 describe('«Выдать ДЗ»: a number that already counts as done (98 O4)', () => {
   it('cannot be chosen, and its card says why', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/assign' });
+    // Folded under the numbers that can be issued.
+    expect(hasTestId(app, 'assign-number-112')).toBe(false);
+    await tap(app, '#assign-counted-toggle');
+    await app.settle();
     const solved = byTestId(app, 'assign-number-112')!;
     expect(solved.props.accessibilityState).toMatchObject({ disabled: true });
     expect(String(solved.props.accessibilityLabel)).toContain('Уже засчитан ученику');

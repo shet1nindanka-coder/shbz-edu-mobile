@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { LessonListItem } from "@/api/types";
-import { isUntimedLesson, lessonAudience, lessonChips, lessonRowMark, lessonRowView } from "@/components/lesson-row/logic";
+import { isUntimedLesson, lessonAudience, lessonChips, lessonRowMark, lessonRowView, lessonRunning } from "@/components/lesson-row/logic";
 import { mskDate } from "@/domain/moscow-time";
 import { fixedOffsetZone } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
@@ -68,14 +68,31 @@ test("audience, chips, a lesson without a time", () => {
   assert.equal(isUntimedLesson({ startsAt: at(18, 10), status: "PLANNED" }), false);
 });
 
-test("lessonRowMark: the first of errors, «Идёт», the pick, «Завершено» — the last only above the fold (98 §3.5)", () => {
-  const facts = { status: "PLANNED" as const, failedCount: 0, readyCount: 1, participantsCount: 1, pendingCount: 0 };
-  assert.equal(lessonRowMark(facts, false), null);
-  assert.deepEqual(lessonRowMark({ ...facts, status: "ACTIVE", failedCount: 2 }, false), { kind: "errors", count: 2 });
-  assert.deepEqual(lessonRowMark({ ...facts, status: "ACTIVE", pendingCount: 1 }, false), { kind: "status", status: "ACTIVE" });
-  assert.deepEqual(lessonRowMark({ ...facts, readyCount: 0, pendingCount: 1 }, false), { kind: "selecting", ready: 0, total: 1 });
-  assert.deepEqual(lessonRowMark({ ...facts, status: "FINISHED" }, false), { kind: "status", status: "FINISHED" });
-  assert.equal(lessonRowMark({ ...facts, status: "FINISHED" }, true), null);
+test("lessonRowMark: the first of «Идёт», the pick, «Завершено» — the last only above the fold (98 §3.5)", () => {
+  const facts = { status: "PLANNED" as const, startsAt: at(17, 17), durationMinutes: 60, failedCount: 0, readyCount: 1, participantsCount: 1, pendingCount: 0 };
+  const active = { ...facts, status: "ACTIVE" as const, startsAt: at(16, 11, 30) };
+  assert.equal(lessonRowMark(facts, now, false), null);
+  // Failed picks are no mark: they stand under the caption with a word, and leave the place on the right alone.
+  assert.equal(lessonRowMark({ ...facts, failedCount: 2 }, now, false), null);
+  assert.deepEqual(lessonRowMark({ ...active, failedCount: 2, pendingCount: 1 }, now, false), { kind: "status", status: "ACTIVE" });
+  assert.deepEqual(lessonRowMark({ ...facts, readyCount: 0, pendingCount: 1 }, now, false), { kind: "selecting", ready: 0, total: 1 });
+  assert.deepEqual(lessonRowMark({ ...facts, status: "FINISHED" }, now, false), { kind: "status", status: "FINISHED" });
+  assert.equal(lessonRowMark({ ...facts, status: "FINISHED" }, now, true), null);
+});
+
+test("«Идёт» only between the start and the end of the timetable", () => {
+  const running = (start: string, clock: string, status: LessonListItem["status"] = "ACTIVE") =>
+    lessonRunning({ startsAt: start, durationMinutes: 60, status }, Date.parse(clock));
+  // The server opens the lesson five minutes earlier: the row still says its time.
+  assert.equal(running(at(16, 12), at(16, 11, 56)), false);
+  assert.equal(running(at(16, 12), at(16, 12)), true);
+  // A cached list of a minute ago: the clock of the screen decides.
+  assert.equal(running(at(16, 12), at(16, 12, 1), "PLANNED"), true);
+  // Solutions are taken for twenty minutes more, the lesson is over.
+  assert.equal(running(at(16, 12), at(16, 13, 5)), false);
+  assert.equal(running(at(16, 12), at(16, 12, 30), "FINISHED"), false);
+  const early = view({ status: "ACTIVE", startsAt: at(16, 12, 3), title: "Пробник", nameNearTime: "Пробник", autoTitle: false });
+  assert.deepEqual([early.mark, early.meta, early.spoken.includes("Идёт")], [null, "Илья Смирнов", false]);
 });
 
 test("an auto-titled lesson is called by its only student, who then is not named again", () => {
@@ -108,8 +125,23 @@ test("only a lesson that still waits for its time asks for an action", () => {
   assert.deepEqual([over.caption, over.attention], ["время не назначено", false]);
 });
 
-test("a mark takes the place of the audience; what it hides is spoken", () => {
-  const row = view({ title: "Пробник", nameNearTime: "Пробник", autoTitle: false, status: "ACTIVE", failedCount: 2, participantsCount: 4, soloStudentName: null });
-  assert.deepEqual([row.mark, row.meta], [{ kind: "errors", count: 2 }, null]);
-  assert.ok(row.spoken.includes("Идёт") && row.spoken.includes("4 ученика"));
+test("a mark takes the place of the audience, and the audience goes behind the time", () => {
+  const own = { title: "Пробник", nameNearTime: "Пробник", autoTitle: false };
+  const now1130 = { status: "ACTIVE" as const, startsAt: at(16, 11, 30) };
+  const row = view({ ...own, ...now1130, failedCount: 2, participantsCount: 4, soloStudentName: null });
+  assert.deepEqual(shown({ ...own, ...now1130, failedCount: 2, participantsCount: 4, soloStudentName: null }), ["Пробник", "сегодня, 11:30 · 4 ученика", "status", null]);
+  assert.equal(row.errors, "ошибка подбора: 2");
+  assert.ok(row.spoken.includes("Идёт") && row.spoken.includes("4 ученика") && row.spoken.includes("ошибка подбора: 2"));
+  // The running lesson of one student does not lose him; unless he is the title.
+  assert.deepEqual(shown({ ...own, ...now1130 }), ["Пробник", "сегодня, 11:30 · Илья Смирнов", "status", null]);
+  assert.deepEqual(shown(now1130), ["Илья Смирнов", "сегодня, 11:30", "status", null]);
+  assert.deepEqual(shown({ ...own, pendingCount: 1 }), ["Пробник", "завтра, 17:00 · Илья Смирнов", "selecting", null]);
+  assert.deepEqual(shown({ ...own, status: "FINISHED", startsAt: at(9, 17) }), ["Пробник", "пн, 9 ноября, 17:00 · Илья Смирнов", null, "Завершено"]);
+  assert.deepEqual(shown({ ...own, status: "FINISHED", startsAt: at(9, 17) }, true), ["Пробник", "пн, 9 ноября, 17:00", null, "Илья Смирнов"]);
+});
+
+test("failed picks have their own line: the student stays on the right", () => {
+  const row = view({ title: "Пробник", nameNearTime: "Пробник", autoTitle: false, failedCount: 1 });
+  assert.deepEqual([row.errors, row.mark, row.meta], ["ошибка подбора: 1", null, "Илья Смирнов"]);
+  assert.equal(view().errors, null);
 });

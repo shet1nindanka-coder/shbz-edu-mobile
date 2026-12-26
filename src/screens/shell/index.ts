@@ -8,7 +8,9 @@
 //                                            «Занятия · Черновики ДЗ», «Дев-панель · Журнал · Статистика»
 //   <DetailAppBar titleNode={<HeadingSwitch … />} />   a title that switches pages which are no section («ЕГЭ · ОГЭ»)
 //   <SyncPlaceholderScreen screen="planner.schedule" />   a section not built yet (SYNC-TODO)
+//   useBackTitle()                           `backTitle` of a pushed screen that is opened from several places
 //   <ShellActions />, useStudentStreak(), useNotifications()
+//   useNewHomeworkIds(), useReadHomeworkNews(id, looking)   the bell for the student's homework pages (they ask nothing)
 //   (the countdown helpers moved to `@/components/retry-wait`)
 //   export { RouteErrorBoundary as ErrorBoundary }   already done by every route file
 export { DemoDataScreen } from './DemoDataScreen';
@@ -30,4 +32,5 @@ export { SettingsScreen } from './SettingsScreen';
 export { ShellAppBar, type ShellAppBarProps } from './ShellAppBar';
 export { ShellActions } from './ShellActions';
 export { screenTitle } from './screen-titles';
-export { useNotifications, useStreakToday, useStudentStreak } from './use-shell-data';
+export { useBackTitle } from './use-back-title';
+export { useNewHomeworkIds, useNotifications, useReadHomeworkNews, useStreakToday, useStudentStreak } from './use-shell-data';

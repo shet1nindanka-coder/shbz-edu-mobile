@@ -11,7 +11,7 @@ import { fixedOffsetZone } from "../src/domain/time-zone";
 import { getDictionary } from "../src/i18n/get-dictionary";
 import { format } from "../src/lib/i18n/format";
 import { pickNextLesson } from "../src/domain/teacher-home";
-import { attentionTarget, inPairs, laterLessonsView, lessonWho, pulseRest, pulseRowView } from "../src/screens/teacher/home/overview-model";
+import { alsoLive, attentionTarget, inPairs, laterLessonsView, lessonEndClock, lessonWho, pulseRest, pulseRowView } from "../src/screens/teacher/home/overview-model";
 
 const lesson = (id: string, extra: Partial<LessonListItem> = {}): LessonListItem => ({
   id,
@@ -80,6 +80,27 @@ describe("overview: the lessons after the nearest one (99 §7.2)", () => {
   it("calls a lesson of several, an open one and an own title by the name without the time", () => {
     assert.equal(lessonWho({ soloStudentName: "Даша Белова", nameNearTime: "Математика" }), "Даша Белова");
     assert.equal(lessonWho({ soloStudentName: null, nameNearTime: "Открытое занятие · Производная" }), "Открытое занятие · Производная");
+  });
+
+  it("a second lesson that is on right now is not lost (test people, 26.12.2026)", () => {
+    const live = solo("live", "Илья Смирнов", "2026-11-16T08:30:00.000Z", { status: "ACTIVE" });
+    const second = lesson("second", { status: "ACTIVE", isOpen: true, participantsCount: 3, startsAt: "2026-11-16T08:45:00.000Z" });
+    const list = [
+      second,
+      live,
+      // Open for the students, not begun; over, taking the last solutions; nobody in it; ahead; without a time.
+      solo("soon", "Лев Орлов", "2026-11-16T09:04:00.000Z", { status: "ACTIVE" }),
+      solo("late", "Лев Орлов", "2026-11-16T07:50:00.000Z", { status: "ACTIVE" }),
+      lesson("nobody", { status: "ACTIVE", isOpen: true, participantsCount: 0, startsAt: "2026-11-16T08:45:00.000Z" }),
+      next,
+      lesson("nowhen", { startsAt: null }),
+    ];
+    const pick = pickNextLesson(list, now);
+    assert.equal(pick?.lesson.id, "live");
+    assert.deepEqual(alsoLive(list, pick, now).map((entry) => entry.id), ["second"]);
+    // Nothing is on: there is no «also».
+    assert.deepEqual(alsoLive([next, second], pickNextLesson([next], now), now), []);
+    assert.equal(lessonEndClock({ startsAt: "2026-11-16T08:30:00.000Z", durationMinutes: 50 }, "ru", zone), "12:20");
   });
 
   it("leaves out what is over, has no time, or has nobody", () => {

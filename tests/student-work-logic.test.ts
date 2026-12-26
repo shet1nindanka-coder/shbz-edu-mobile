@@ -21,7 +21,6 @@ import {
   applyStartedCheck,
   applySubmission,
   applyUploadedPhotos,
-  countVerdicts,
   delayUntilLessonEdge,
   freePhotoSlots,
   hasRunningSubmission,
@@ -30,9 +29,12 @@ import {
   isOlderSubmission,
   isPollBroken,
   latestHandIn,
-  lessonItemChip,
+  hiddenOverdue,
+  homeworkOfNumber,
+  homeworkRowState,
+  lessonFailure,
+  lessonOutcome,
   lessonParts,
-  lessonRemark,
   nextPollDelay,
   pickLessonItemId,
   planGroups,
@@ -40,6 +42,7 @@ import {
   secondsUntil,
   splitHomeworks,
   trackLessonOutcomes,
+  waitsForTeacher,
 } from "@/screens/student/work/logic";
 import { serverClockOffset } from "@/domain/server-clock";
 
@@ -99,15 +102,51 @@ describe("homework list", () => {
   });
 });
 
-describe("check results", () => {
-  it("counts verdicts", () => {
-    assert.deepEqual(
-      countVerdicts([{ verdict: "CORRECT" }, { verdict: "INCORRECT" }, { verdict: "CORRECT" }, { verdict: "UNCERTAIN" }]),
-      { correct: 2, incorrect: 1, uncertain: 1 }
-    );
-    assert.deepEqual(countVerdicts([]), { correct: 0, incorrect: 0, uncertain: 0 });
+describe("homework list: what a row and the line over it say", () => {
+  const NOW = Date.parse("2026-11-16T10:00:00.000Z");
+  const due = (id: string, day: string, extra: Partial<HomeworkSummaryDto> = {}) => hw(id, 0, 3, { deadlineAt: `2026-11-${day}T17:00:00.000Z`, ...extra });
+
+  it("of two with one deadline the newer stands first, then by id", () => {
+    const list = [
+      due("old", "20", { createdAt: "2026-11-01T10:00:00.000Z" }),
+      due("new", "20", { createdAt: "2026-11-10T10:00:00.000Z" }),
+      due("b", "21"),
+      due("a", "21"),
+    ];
+    assert.deepEqual(splitHomeworks(list, NOW).active.map((item) => item.id), ["new", "old", "a", "b"]);
+    assert.deepEqual(splitHomeworks([...list].reverse(), NOW).active.map((item) => item.id), ["new", "old", "a", "b"]);
   });
 
+  it("the overdue ones past the first rows are named over the list", () => {
+    const ahead = [due("1", "17"), due("2", "18"), due("3", "19")];
+    const late = [due("late", "15"), due("later", "10")];
+    assert.deepEqual(hiddenOverdue([...ahead, ...late], NOW), { count: 2, firstId: "late" });
+    // Among the first three they are seen by themselves.
+    assert.equal(hiddenOverdue([...ahead.slice(0, 2), ...late], NOW), null);
+    assert.equal(hiddenOverdue(ahead, NOW), null);
+    assert.equal(hiddenOverdue([], NOW), null);
+  });
+
+  it("one state before the deadline: the check that runs, photos not handed in, new", () => {
+    assert.equal(homeworkRowState({ photosCount: 2, latestCheckStatus: "CHECKING" }, true), "running");
+    assert.equal(homeworkRowState({ photosCount: 1, latestCheckStatus: null }, true), "unsent");
+    assert.equal(homeworkRowState({ photosCount: 1, latestCheckStatus: "DONE" }, false), "unsent");
+    assert.equal(homeworkRowState({ photosCount: 0, latestCheckStatus: null }, true), "new");
+    assert.equal(homeworkRowState({ photosCount: 0, latestCheckStatus: "DONE" }, false), null);
+  });
+
+  it("an unsolved number leads to the unfinished homework with the nearest deadline that holds it", () => {
+    const numbers = (id: string) => [{ homeworkNumberId: id, number: id, status: null }];
+    const list = [due("late", "10", { numbers: numbers("215") }), due("far", "25", { numbers: numbers("215") }), due("near", "18", { numbers: numbers("215") }), due("other", "17", { numbers: numbers("7") })];
+    assert.equal(homeworkOfNumber(list, { id: "215", status: "RED" }, NOW)?.id, "near");
+    assert.equal(homeworkOfNumber(list, { id: "215", status: null }, NOW)?.id, "near");
+    assert.equal(homeworkOfNumber(list, { id: "215", status: "YELLOW" }, NOW), null);
+    assert.equal(homeworkOfNumber(list, { id: "1", status: "RED" }, NOW), null);
+    assert.equal(homeworkOfNumber([hw("done", 3, 3, { numbers: numbers("215") })], { id: "215", status: "RED" }, NOW), null);
+  });
+});
+
+describe("check results", () => {
   it("running = PENDING or CHECKING", () => {
     assert.equal(isCheckRunning("PENDING"), true);
     assert.equal(isCheckRunning("CHECKING"), true);
@@ -375,28 +414,57 @@ describe("live lesson", () => {
     assert.deepEqual(planGroups([]), []);
   });
 
-  it("chip: the result wins, else the verdict of a finished latest submission", () => {
-    assert.deepEqual(lessonItemChip({ result: "PARTIAL", submission: submission("a", { status: "DONE", verdict: "CORRECT" }) }), {
-      kind: "result",
-      result: "PARTIAL"
-    });
-    assert.deepEqual(lessonItemChip({ result: null, submission: submission("a", { status: "DONE", verdict: "UNCERTAIN" }) }), {
-      kind: "verdict",
-      verdict: "UNCERTAIN"
-    });
-    assert.equal(lessonItemChip({ result: null, submission: submission("a") }), null);
-    assert.equal(lessonItemChip({ result: null, submission: submission("a", { status: "FAILED", errorCode: "timeout" }) }), null);
-    assert.equal(lessonItemChip({ result: null, submission: null }), null);
+  const words = { accepted: "принято", partial: "засчитано", redo: "перерешай", skipped: "не успел", correct: "верно", teacher: "проверит", withTeacher: "у учителя" };
+  const of = (verdict: "CORRECT" | "INCORRECT" | "UNCERTAIN", comment: string | null, extra = {}) => submission("a", { status: "DONE", verdict, comment, ...extra });
+  const outcome = (result: LessonItemDto["result"], hand: LessonItemDto["submission"]) => {
+    const found = lessonOutcome({ result, submission: hand }, words);
+    return found && [found.tone, found.text, found.remark];
+  };
+
+  it("the outcome of a number is the result in the colour of its tile, whatever the hand-in was", () => {
+    for (const hand of [null, submission("a"), submission("a", { status: "FAILED", errorCode: "timeout" }), of("CORRECT", "Верно."), of("UNCERTAIN", "Покажи его учителю.")]) {
+      assert.deepEqual(outcome("SOLVED", hand), ["GREEN", "принято", null]);
+      assert.deepEqual(outcome("PARTIAL", hand), ["YELLOW", "засчитано", null]);
+      assert.deepEqual(outcome("NOT_SOLVED", hand), ["RED", "перерешай", null]);
+      assert.deepEqual(outcome("SKIPPED", hand), ["muted", "не успел", null]);
+    }
   });
 
-  it("the remark is the comment of the finished check; «проверит учитель» goes once he has answered", () => {
-    const wrong = submission("a", { status: "DONE", verdict: "INCORRECT", comment: "Ошибка в знаке." });
-    const unsure = submission("a", { status: "DONE", verdict: "UNCERTAIN", comment: "Покажи его учителю." });
-    assert.equal(lessonRemark({ result: "NOT_SOLVED", submission: wrong }), "Ошибка в знаке.");
-    assert.equal(lessonRemark({ result: null, submission: unsure }), "Покажи его учителю.");
-    assert.equal(lessonRemark({ result: "SOLVED", submission: unsure }), null);
-    assert.equal(lessonRemark({ result: null, submission: submission("a", { comment: "x" }) }), null);
-    assert.equal(lessonRemark({ result: null, submission: null }), null);
+  it("a remark that argues with the result is not said: «Верно.» under «Перерешай», «Ошибка…» under «Принято»", () => {
+    const wrong = of("INCORRECT", "Ошибка в знаке.");
+    const praised = of("CORRECT", "Верно, но проверь запись.");
+    assert.deepEqual(outcome("NOT_SOLVED", wrong)?.[2], "Ошибка в знаке.");
+    assert.deepEqual(outcome("NOT_SOLVED", praised)?.[2], null);
+    assert.deepEqual(outcome("SOLVED", wrong)?.[2], null);
+    assert.deepEqual(outcome("SOLVED", praised)?.[2], "Верно, но проверь запись.");
+    assert.deepEqual(outcome("PARTIAL", wrong)?.[2], "Ошибка в знаке.");
+  });
+
+  it("without a result the verdict speaks; what nobody could read is with the teacher, not the student's to do", () => {
+    assert.equal(outcome(null, null), null);
+    assert.equal(outcome(null, submission("a")), null);
+    assert.deepEqual(outcome(null, of("CORRECT", "Верно.")), ["muted", "верно", null]);
+    assert.deepEqual(outcome(null, of("INCORRECT", "Ошибка в знаке.")), ["RED", "перерешай", "Ошибка в знаке."]);
+    assert.deepEqual(outcome(null, of("UNCERTAIN", "Покажи его учителю.")), ["waiting", "проверит", "у учителя"]);
+    // Accepted without a check: why is said by the site's own sentence.
+    assert.deepEqual(outcome(null, of("UNCERTAIN", "Лимит на сегодня.", { checkSkipped: true })), ["waiting", "проверит", "Лимит на сегодня."]);
+  });
+
+  // Полина, 26.12.2026: «запусти её ещё раз» stood under a number the teacher had marked already, and there is no such button.
+  it("a check that broke off is told only until somebody has judged the number", () => {
+    const failed = submission("a", { status: "FAILED", errorCode: "timeout" });
+    assert.equal(lessonFailure({ result: null, submission: failed }), failed);
+    for (const result of ["SOLVED", "PARTIAL", "NOT_SOLVED", "SKIPPED"] as const) assert.equal(lessonFailure({ result, submission: failed }), null, result);
+    assert.equal(lessonFailure({ result: null, submission: of("CORRECT", null) }), null);
+    assert.equal(outcome(null, failed), null);
+  });
+
+  it("a hand-in that waits for the teacher outlines its tile until he has answered", () => {
+    assert.equal(waitsForTeacher({ result: null, submission: of("UNCERTAIN", null) }), true);
+    assert.equal(waitsForTeacher({ result: null, submission: of("UNCERTAIN", null, { checkSkipped: true }) }), true);
+    assert.equal(waitsForTeacher({ result: "PARTIAL", submission: of("UNCERTAIN", null) }), false);
+    assert.equal(waitsForTeacher({ result: null, submission: submission("a") }), false);
+    assert.equal(waitsForTeacher({ result: null, submission: null }), false);
   });
 
   it("something is running while any latest submission is PENDING or CHECKING", () => {

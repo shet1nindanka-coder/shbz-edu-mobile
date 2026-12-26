@@ -21,6 +21,7 @@ import {
   adoptServerNote,
   initialNoteText,
   isNoteDirty,
+  isSavedNote,
   normalizeNoteDraft,
   noteStatus,
   type NoteStatus,
@@ -91,7 +92,8 @@ function clockUntil(retryAt: number | null | undefined, nowMs: number): WaitCloc
 /**
  * The personal note of one problem (02 S3 "Note editing behaviour", §4.7): debounce 650 ms, flush on blur,
  * when the screen goes away and when the app leaves the foreground, the server's text on a refusal. «Сохранено» stays until the next keystroke
- * (site `role="status"`, 93-sync-student §2.6): a state, not a flash that a slow reader misses.
+ * (site `role="status"`, 93-sync-student §2.6): a state, not a flash that a slow reader misses. A later visit finds it too, over
+ * a text the server has.
  *
  * Differences from the site, all from 02 Q12 (offline) and the app's error contract:
  * - saves go through the pending-writes queue, so a draft typed without a connection is kept and sent later;
@@ -395,13 +397,16 @@ export function useNoteEditor(homeworkNumberId: string, serverNote: string, fall
       ? { message: refusal.message ?? fallbackError, rateLimited: refusal.retryAt !== null }
       : null;
 
+  // What the server has is saved, also on a later visit: only a text it has not got yet leaves the line without the word.
+  const atRest = savedFlash || (isSavedNote(text, serverNote) && !error && !keptError);
+
   return {
     text,
     onChangeText,
     flush,
     retry: flush,
     // An entry whose request is in flight (here, in the other editor or in a flush) is «Сохраняем…».
-    status: noteStatus({ saving, queued: pendingNote !== null && !saving, savedFlash, online, sending: entrySending }),
+    status: noteStatus({ saving, queued: pendingNote !== null && !saving, savedFlash: atRest, online, sending: entrySending }),
     error: error ?? keptError,
     waitSeconds,
     disabledByServer,

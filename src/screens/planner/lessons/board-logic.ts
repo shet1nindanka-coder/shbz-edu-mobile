@@ -4,7 +4,7 @@
 import type { AttendanceStatus, HomeworkNumberStatus, LessonBankTopic, LessonBoardItem, LessonBoardModel, LessonBoardParticipant } from '@/api/types';
 import { acceptServerAttendance, type PendingAttendance } from '@/domain/attendance';
 import { pickerTimeMissing, pickerValueInPast } from '@/domain/datetime-picker-value';
-import { buildClassOverview, type ClassOverview, type ClassOverviewParticipant, type ClassOverviewSignal } from '@/domain/lesson-class-overview';
+import { buildClassOverview, overviewSegment, type ClassOverview, type ClassOverviewParticipant, type ClassOverviewSignal } from '@/domain/lesson-class-overview';
 import { computeSpentMinutes } from '@/domain/lesson-live';
 import type { countLessonMarks } from '@/domain/lesson-live-panel';
 import { applyPendingMarks, type PendingMarks } from '@/domain/lesson-pending-marks';
@@ -142,6 +142,24 @@ export function boardTileStatus(item: Pick<LessonBoardItem, 'result'>): Homework
   if (item.result === 'PARTIAL') return 'YELLOW';
   if (item.result === 'NOT_SOLVED') return 'RED';
   return null;
+}
+
+/**
+ * A number the student has handed in and nobody has marked: its check is over — or has failed — and set no result. The
+ * outlined tile of his sheet is the outlined segment of his row («ждёт отметки»): one rule.
+ */
+export function awaitsMark(item: Pick<LessonBoardItem, 'isExtra' | 'result' | 'submission'>): boolean {
+  return overviewSegment(item) === 'awaiting';
+}
+
+/**
+ * The least height of the body of a student's sheet. The sheet stands on the bottom of the screen and is as high as what is
+ * in it, so a shorter statement or a red line that has gone took the row of numbers down under the finger. `tallest` — the
+ * most the body and the footer have had together since the sheet was opened, `footer` — what the footer has now (the line over
+ * the marks comes and goes), `limit` — what both may have before the body scrolls: beyond it there would be empty space to scroll.
+ */
+export function steadyBodyHeight({ tallest, footer, limit }: { tallest: number; footer: number; limit: number }): number {
+  return Math.max(0, Math.min(tallest, limit) - footer);
 }
 
 /** Why a number waits for the teacher, strongest reason first; `null` = it does not. */

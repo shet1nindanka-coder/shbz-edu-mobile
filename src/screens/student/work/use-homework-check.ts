@@ -4,11 +4,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText, hasErrorCode, qk, useApi } from '@/api';
 import type { GetHomeworkResponse, StudentCheckDto } from '@/api/types';
 import { useRetryWait, type RetryWait } from '@/components/retry-wait';
-import { format, useI18n } from '@/i18n';
+import { useI18n } from '@/i18n';
 import { mergeQueryData, refreshQueries } from '@/services/query';
 import { useEventAnnouncement } from '@/ui';
 
-import { applyLatestCheck, applyStartedCheck, countVerdicts, isCheckRunning } from './logic';
+import { applyLatestCheck, applyStartedCheck, isCheckRunning } from './logic';
 import { mergeLocalWrite } from './merge-local-write';
 import { usePoller } from './use-poller';
 
@@ -40,12 +40,14 @@ export function useHomeworkCheck(options: {
   loaded: boolean;
   /** The screen is focused and the app is in the foreground. */
   live: boolean;
+  /** What a finished check has come to, in the words the page shows (`checkSummary`, the text of the failure). */
+  outcomeOf: (check: StudentCheckDto) => string;
   onGone: () => void;
 }): HomeworkCheckState {
-  const { assignmentId, check, loaded, live, onGone } = options;
+  const { assignmentId, check, loaded, live, outcomeOf, onGone } = options;
   const api = useApi();
   const queryClient = useQueryClient();
-  const { dict } = useI18n();
+  const { dict, m } = useI18n();
   const t = dict.student.check;
   const [startError, setStartError] = useState<string | null>(null);
   const limit = useRetryWait();
@@ -110,7 +112,7 @@ export function useHomeworkCheck(options: {
 
   const running = inFlight && !poller.broken;
 
-  // The site's live region: a screen reader hears the status changes it cannot see — only while this
+  // The site's live region: a screen reader hears what the page now shows — only while this
   // screen is in front; a change met in the background (the stack stays mounted and keeps polling) is
   // held and the latest one is spoken on return.
   const announce = useEventAnnouncement(live);
@@ -128,10 +130,9 @@ export function useHomeworkCheck(options: {
     announced.current = signature;
     // Nothing is announced for the state the screen opened with.
     if (previous === null || previous === signature) return;
-    if (running) announce(t.statusRunning);
-    else if (check.status === 'DONE') announce(format(t.statusDone, countVerdicts(check.results)));
-    else if (check.status === 'FAILED') announce(t.statusFailed);
-  }, [announce, check, loaded, running, t]);
+    if (running) announce(`${m.studentWork.check.sent}. ${m.studentWork.check.leave}`);
+    else if (!isCheckRunning(check.status)) announce(outcomeOf(check));
+  }, [announce, check, loaded, m, outcomeOf, running]);
 
   const { mutate } = start;
   return {

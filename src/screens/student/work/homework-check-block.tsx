@@ -1,102 +1,107 @@
 import { View } from 'react-native';
 
-import type { StudentCheckDto, StudentCheckResultDto } from '@/api/types';
 import { RetryWaitLine } from '@/components/retry-wait';
-import { checkErrorText } from '@/domain/solution-check-error-text';
 import { useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { Button, Notice, Text, TextButton } from '@/ui';
 
-import { CheckResultRow } from './check-result-row';
+import type { HandInStep } from './check-model';
 import type { HomeworkCheckState } from './use-homework-check';
+import type { HomeworkPhotos } from './use-homework-photos';
 
 export type HomeworkCheckBlockProps = {
-  /** The latest check of the homework; the student sees no history. */
-  check: StudentCheckDto | null;
-  hasPhotos: boolean;
+  /** `handInStep(…)`. */
+  step: Exclude<HandInStep, null>;
+  photos: HomeworkPhotos;
+  check: HomeworkCheckState;
   /** Runtime switch of the server: with it off the start is refused, so the button is off up front. */
   available: boolean;
-  state: HomeworkCheckState;
-  onRedo: (result: StudentCheckResultDto) => void;
+  /** «Сдать на проверку» was pressed. */
+  onStart: () => void;
 };
 
 /**
- * «Автоматическая проверка» (docs/spec/03-student-homework-lesson.md §1 H2.b): the start button with its
- * states — it is off without photos (a screen reader hears why) and spins while the check runs — the
- * failure text of the check's error class and the verdicts of a finished check. No lines explain the
- * button. A finished result stays until a new check is started.
+ * The one button of a homework, pinned under the page (docs/spec/03-student-homework-lesson.md §1 H2.b): «Сдать фото» opens the
+ * camera or the gallery, with photos attached it is «Сдать на проверку», and while the check runs it says so — and that one
+ * need not wait. It used to stand under the photos, below old batches, grey and silent until there was a photo. Why it is off
+ * stands right under it, a refusal right over it. The end of the check is said at the top of the page and on the card of every
+ * number (`checkSummary`, `CheckResultRow`).
  */
-export function HomeworkCheckBlock({ check, hasPhotos, available, state, onRedo }: HomeworkCheckBlockProps) {
+export function HomeworkCheckBlock({ step, photos, check, available, onStart }: HomeworkCheckBlockProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.student.check;
+  const copy = m.studentWork.check;
 
-  const { running, starting, pollBroken, limit } = state;
-  const label = running ? t.running : starting ? t.starting : t.start;
-  const counts = check && check.status === 'DONE' ? check.results : null;
+  if (check.pollBroken) {
+    return (
+      <Notice
+        tone="error"
+        text={copy.pollBroken}
+        action={<TextButton label={dict.common.retry} onPress={check.retryPoll} testID="homework-check-poll-retry" />}
+        testID="homework-check-poll-broken"
+      />
+    );
+  }
+
+  const running = step === 'checking' || check.starting;
+  const { uploading } = photos.batch;
+  const { preparing } = photos.source;
 
   return (
     <View style={styles.block} testID="homework-check">
-      {!available ? <Notice tone="warning" text={dict.student.checkErrors.disabled} testID="homework-check-disabled" /> : null}
-
-      {state.startError ? (
+      {check.startError ? (
         <Notice
           tone="error"
-          text={state.startError}
-          onDismiss={state.dismissStartError}
+          text={check.startError}
+          onDismiss={check.dismissStartError}
           dismissLabel={m.common.actions.close}
           testID="homework-check-start-error"
         />
       ) : null}
 
-      <Button
-        label={label}
-        onPress={state.start}
-        loading={starting || running}
-        disabled={!hasPhotos || !available || limit.waiting}
-        accessibilityHint={!hasPhotos ? t.needPhotos : undefined}
-        size="lg"
-        leftIcon="sparkles"
-        fullWidth
-        testID="homework-check-start"
-      />
-      {/* Next to the locked button for as long as it is locked (the daily budget can last hours), whether or
-          not the error notice above was dismissed (90-addendum-1 A.3 rule 3). */}
-      <RetryWaitLine wait={limit} testID="homework-check-wait" />
-
-      {pollBroken ? (
-        <Notice
-          tone="error"
-          text={m.studentWork.check.pollBroken}
-          action={<TextButton label={dict.common.retry} onPress={state.retryPoll} testID="homework-check-poll-retry" />}
-          testID="homework-check-poll-broken"
+      {step === 'photo' && !running ? (
+        <Button
+          label={preparing ? m.common.photos.preparing : m.studentWork.lesson.submit}
+          leftIcon="camera"
+          size="lg"
+          fullWidth
+          loading={preparing}
+          disabled={photos.free === 0 || photos.limit.waiting}
+          onPress={photos.source.openSheet}
+          testID="homework-hand-in"
         />
-      ) : null}
+      ) : (
+        <Button
+          label={running ? t.running : uploading ? dict.student.photos.uploading : preparing ? m.common.photos.preparing : copy.submit}
+          leftIcon="send"
+          size="lg"
+          fullWidth
+          loading={running || uploading || preparing}
+          disabled={!available || check.limit.waiting}
+          onPress={onStart}
+          testID="homework-check-start"
+        />
+      )}
 
-      {check && check.status === 'FAILED' ? (
-        <Text variant="smallMedium" color="dangerText" accessibilityRole="alert" testID="homework-check-failed">
-          {checkErrorText(check.errorCode, dict.student.checkErrors)}
+      {step === 'checking' ? (
+        <Text variant="small" color="textMuted" align="center" testID="homework-check-leave">
+          {copy.leave}
+        </Text>
+      ) : step === 'check' && !available ? (
+        <Text variant="small" color="textMuted" align="center" testID="homework-check-disabled">
+          {dict.student.checkErrors.disabled}
         </Text>
       ) : null}
-
-      {check && counts ? (
-        check.results.length === 0 ? (
-          <Text variant="small" color="textMuted" testID="homework-check-empty">
-            {t.statusDoneEmpty}
-          </Text>
-        ) : (
-          <View style={styles.results} testID="homework-check-results">
-            {check.results.map((result, index) => (
-              <CheckResultRow key={result.homeworkNumberId} result={result} onRedo={onRedo} divider={index < check.results.length - 1} />
-            ))}
-          </View>
-        )
-      ) : null}
+      {/* Next to the locked button for as long as it is locked (the daily budget can last hours), whether or
+          not the error notice above was dismissed (90-addendum-1 A.3 rule 3). */}
+      {step === 'check' ? <RetryWaitLine wait={check.limit} style={styles.wait} testID="homework-check-wait" /> : null}
+      {step === 'photo' ? <RetryWaitLine wait={photos.limit} style={styles.wait} testID="homework-photos-wait" /> : null}
     </View>
   );
 }
 
 const useStyles = makeStyles((t) => ({
-  block: { gap: t.space.md },
-  results: { gap: t.space.xxs },
+  block: { gap: t.space.sm },
+  wait: { textAlign: 'center' },
 }));

@@ -234,9 +234,8 @@ test("staffSeats / staffRowSeats: only an open lesson has seats; without a limit
   assert.equal(staffSeats(lesson({ id: "a" }), card), "Занято 3 из 10");
   assert.equal(staffSeats(lesson({ id: "a", capacity: null }), card), "Записано: 3");
   assert.equal(staffSeats(lesson({ id: "a", isOpen: false }), card), null);
-  const texts = { ...card, short: "{taken}/{capacity}" };
-  const seats = (patch: Partial<ScheduleLessonDto>, tight = false) => staffRowSeats(lesson({ id: "a", ...patch }), tight, texts);
-  assert.deepEqual(seats({}), { right: "3/10", caption: null });
+  const seats = (patch: Partial<ScheduleLessonDto>, tight = false) => staffRowSeats(lesson({ id: "a", ...patch }), tight, card);
+  assert.deepEqual(seats({}), { right: { taken: 3, capacity: 10 }, caption: null });
   assert.deepEqual(seats({}, true), { right: null, caption: "Занято\u00a03\u00a0из\u00a010" });
   for (const tight of [false, true]) {
     assert.deepEqual(seats({ capacity: null }, tight), { right: null, caption: "Записано:\u00a03" });

@@ -18,14 +18,27 @@ const at = (iso: string) => deadlineCaption(iso, false, NOW, "ru", ru, SCHOOL_ZO
 
 describe("deadline caption", () => {
   it("names today and tomorrow with the time", () => {
-    assert.deepEqual(at("2026-11-18T20:59:00.000Z"), { text: "сегодня, 23:59", attention: false, urgent: true });
-    assert.deepEqual(at("2026-11-19T20:59:00.000Z"), { text: "завтра, 23:59", attention: false, urgent: true });
+    assert.deepEqual(at("2026-11-18T20:59:00.000Z"), { text: "сегодня до 23:59", attention: false, urgent: true });
+    assert.deepEqual(at("2026-11-19T20:59:00.000Z"), { text: "завтра до 23:59", attention: false, urgent: true });
   });
 
   it("names the weekday within a week and the date beyond it", () => {
     assert.deepEqual(at("2026-11-20T20:59:00.000Z"), { text: "до пятницы", attention: false, urgent: false });
     assert.deepEqual(at("2026-11-24T20:59:00.000Z"), { text: "до вторника", attention: false, urgent: false });
     assert.deepEqual(at("2026-11-25T20:59:00.000Z"), { text: "до 25 ноября", attention: false, urgent: false });
+  });
+
+  it("says when exactly on the page of the homework (`withTime`)", () => {
+    const exact = (iso: string, locale: "ru" | "en" = "ru") =>
+      deadlineCaption(iso, false, NOW, locale, locale === "ru" ? ru : en, SCHOOL_ZONE, { withTime: true }).text;
+    // Monday 23 November and Saturday 16 January, 20:00 Moscow time.
+    assert.equal(exact("2026-11-23T17:00:00.000Z"), "до понедельника, 20:00");
+    assert.equal(exact("2027-01-16T17:00:00.000Z"), "до 16 января, 20:00");
+    assert.equal(exact("2026-11-23T17:00:00.000Z", "en"), "due Monday, 20:00");
+    // These have it already, a passed deadline does not need it, and a row stays short.
+    assert.equal(exact("2026-11-19T20:59:00.000Z"), "завтра до 23:59");
+    assert.equal(exact("2026-11-13T20:59:00.000Z"), "просрочено 5 дней");
+    assert.equal(at("2026-11-23T17:00:00.000Z").text, "до понедельника");
   });
 
   it("asks for attention only when the deadline has passed", () => {
@@ -37,7 +50,7 @@ describe("deadline caption", () => {
 
   it("counts Moscow days: 23:59 MSK of the 19th is «завтра» even when the device is a day ahead", () => {
     // 20:59 UTC on the 19th is 23:59 in Moscow on the 19th.
-    assert.equal(at("2026-11-19T20:59:00.000Z").text, "завтра, 23:59");
+    assert.equal(at("2026-11-19T20:59:00.000Z").text, "завтра до 23:59");
   });
 
   it("a finished homework and a homework without a deadline are plain facts", () => {
@@ -55,7 +68,7 @@ describe("deadline caption", () => {
   });
 
   it("has an English wording", () => {
-    assert.equal(deadlineCaption("2026-11-19T20:59:00.000Z", false, NOW, "en", en, SCHOOL_ZONE).text, "tomorrow, 23:59");
+    assert.equal(deadlineCaption("2026-11-19T20:59:00.000Z", false, NOW, "en", en, SCHOOL_ZONE).text, "tomorrow by 23:59");
     assert.equal(deadlineCaption("2026-11-20T20:59:00.000Z", false, NOW, "en", en, SCHOOL_ZONE).text, "due Friday");
     assert.equal(deadlineCaption("2026-11-16T20:59:00.000Z", false, NOW, "en", en, SCHOOL_ZONE).text, "2 days overdue");
   });
@@ -73,7 +86,7 @@ describe("the reader's zone", () => {
   });
 
   it("names the day and time of the zone it is given", () => {
-    assert.equal(deadlineCaption(late, false, NOW, "en", en, SCHOOL_ZONE).text, "tomorrow, 01:30");
+    assert.equal(deadlineCaption(late, false, NOW, "en", en, SCHOOL_ZONE).text, "tomorrow by 01:30");
     assert.equal(deadlineCaption(late, false, NOW, "en", en, utc).text.includes("22:30"), true);
   });
 });

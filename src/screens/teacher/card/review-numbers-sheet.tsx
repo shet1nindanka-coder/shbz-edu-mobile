@@ -99,14 +99,12 @@ export function ReviewNumbersSheet({
   } else if (assignment) {
     const prefix = commonPrefixLength(numbers.map((entry) => ({ number: entry.number })));
     const groups = groupByStatus(numbers.map((entry) => ({ id: entry.homeworkNumberId, number: entry.number, status: entry.status })));
-    const first = numbers[0]?.number;
-    const last = numbers[numbers.length - 1]?.number;
     body = (
       <View style={styles.grid}>
-        {/* The tiles show the numbers themselves; the range is said only when they are cut to their tails. */}
-        {first && last && numbers.length > 1 && prefix > 0 ? (
+        {/* The tiles show the numbers themselves; only when they are cut to their tails is it said what they begin with. */}
+        {prefix > 0 ? (
           <Text variant="small" color="textMuted" tabular>
-            {format(m.common.numbers.range, { first, last })}
+            {format(m.common.numbers.prefix, { prefix: numbers[0]?.number.slice(0, prefix) ?? '' })}
           </Text>
         ) : null}
         {groups.map((group) => (

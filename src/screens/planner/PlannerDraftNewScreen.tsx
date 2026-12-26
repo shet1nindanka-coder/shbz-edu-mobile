@@ -1,11 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
 
 import { errorText, isNotFoundError, qk, useApi } from '@/api';
 import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, type ScreenParams } from '@/navigation';
-import { DetailAppBar, NotFoundScreen } from '@/screens/shell';
+import { DetailAppBar, NotFoundScreen, useBackTitle } from '@/screens/shell';
 import { useTheme } from '@/theme';
 import { EmptyState, LoadingState, Notice, Screen } from '@/ui';
 
@@ -26,10 +25,8 @@ export function PlannerDraftNewScreen({ lessonId, studentId }: PlannerDraftNewSc
   const { dict, m } = useI18n();
   const navigation = useAppNavigation();
   const source = draftSourceOf({ lessonId, studentId });
-  // The list has only the entry without a student: then "back" names it, also after a student has been chosen. The
-  // student's card and the lesson board open the form at once; the plain «Назад» is right for both.
-  const [fromList] = useState(source === null);
-  const backTitle = fromList ? m.shell.tabs.drafts : undefined;
+  // «‹ Черновики ДЗ» from the list, also after a student has been chosen; «‹ Назад» from the student's card and the lesson board.
+  const backTitle = useBackTitle();
 
   if (!source) {
     return (
@@ -48,7 +45,7 @@ export function PlannerDraftNewScreen({ lessonId, studentId }: PlannerDraftNewSc
   return <DraftNew key={draftSourceKey(source)} source={source} backTitle={backTitle} />;
 }
 
-function DraftNew({ source, backTitle }: { source: DraftSource; backTitle: string | undefined }) {
+function DraftNew({ source, backTitle }: { source: DraftSource; backTitle: string }) {
   const theme = useTheme();
   const api = useApi();
   const navigation = useAppNavigation();

@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
-import type { IsoDateTime } from '@/api/types';
+import type { IsoDateTime, LessonBankTopic } from '@/api/types';
 import { LessonNumberPicker, countSelectedTopics, togglePickedId } from '@/components/lesson-number-picker';
 import { LIMITS } from '@/api/types/limits';
 import { planItemsRoom } from '@/domain/plan-items-limit';
@@ -23,6 +23,8 @@ export type ManualAddSheetProps = {
   extraCount: number;
   /** The student's active homework per number — the «уже в ДЗ до …» footnote. */
   inHomeworkUntil: Readonly<Record<string, IsoDateTime>>;
+  /** The topic of the bank the sheet opens on: the one of this set (`topicOfSet`), not the first of the bank. */
+  topicOf: (bank: readonly LessonBankTopic[]) => string | null;
   onClose: () => void;
   /** The sheet has left the screen: the place to bring back the sheet it was opened from. */
   onClosed?: () => void;
@@ -40,7 +42,7 @@ const BANK_STALE_MS = 10 * 60 * 1000;
  * «В доп.». The whole set is saved (`saveLessonItems`). A part that cannot take the picked numbers is locked and the
  * line above the buttons says how many places it has left; when neither can take one more, nothing else is picked.
  */
-export function ManualAddSheet({ visible, existingIds, mainCount, extraCount, inHomeworkUntil, onClose, onClosed, onAdd }: ManualAddSheetProps) {
+export function ManualAddSheet({ visible, existingIds, mainCount, extraCount, inHomeworkUntil, topicOf, onClose, onClosed, onAdd }: ManualAddSheetProps) {
   const styles = useStyles();
   const api = useApi();
   const { dict, m } = useI18n();
@@ -102,6 +104,7 @@ export function ManualAddSheet({ visible, existingIds, mainCount, extraCount, in
       {topics ? (
         <LessonNumberPicker
           topics={topics}
+          initialTopicId={bankTopics ? topicOf(bankTopics) : null}
           selectedIds={picked}
           onToggle={(id) => setPickedIds((current) => togglePickedId(current, id))}
           remaining={room.pick - picked.length}

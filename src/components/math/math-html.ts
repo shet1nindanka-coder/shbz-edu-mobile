@@ -101,6 +101,8 @@ export type MathDocument = {
   /** False → no formula anywhere: render with native text, `html` is empty. */
   hasMath: boolean;
   html: string;
+  /** A formula KaTeX cannot read is among them: its source stands in its place (`renderTex`). */
+  broken: boolean;
 };
 
 // The same statement is rendered again and again (list rows, detail screen, lesson board), and KaTeX
@@ -113,7 +115,9 @@ export function buildMathDocument(value: string): MathDocument {
   if (cached) return cached;
   const blocks = parseMathContent(value);
   const math = hasMath(blocks);
-  const document: MathDocument = { blocks, hasMath: math, html: math ? renderMathHtml(blocks) : '' };
+  const html = math ? renderMathHtml(blocks) : '';
+  // What was drawn, not a second reading: the author's own «<» is escaped, so the chip can only be ours.
+  const document: MathDocument = { blocks, hasMath: math, html, broken: html.includes('<code class="mc-error') };
   documents.set(value, document);
   return document;
 }

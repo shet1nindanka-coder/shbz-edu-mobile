@@ -10,7 +10,7 @@ import { RetryWaitLine, useWaitText } from '@/components/retry-wait';
 import { uncapitalized } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, type ScreenParams } from '@/navigation';
-import { DetailAppBar, NotFoundScreen } from '@/screens/shell';
+import { DetailAppBar, NotFoundScreen, useBackTitle } from '@/screens/shell';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Card, Dialog, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen } from '@/ui';
@@ -53,6 +53,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
+  const backTitle = useBackTitle();
   const { dict, m } = useI18n();
   const t = dict.planner.homeworkPlans.board;
   const confirm = dict.topics.widgets.confirm;
@@ -107,7 +108,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
     return (
       <Screen
         testID="planner-draft-board-screen"
-        header={<DetailAppBar title={dict.planner.lessonsSection.drafts} backTitle={m.shell.tabs.drafts} />}
+        header={<DetailAppBar title={dict.planner.lessonsSection.drafts} backTitle={backTitle} />}
         // As wide as the loaded board: its header must not move when the draft arrives.
         maxWidth="full"
       >
@@ -307,7 +308,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
           title={plan.title}
           // Issued to everybody: the homework lives on its own, and its deadline is no longer changed here.
           subtitle={allIssued ? `${state} · ${uncapitalized(deadline.text)}` : state}
-          backTitle={m.shell.tabs.drafts}
+          backTitle={backTitle}
           right={<MoreButton variant="glass" label={m.planner.draftBoard.actions} onPress={() => setMenuOpen(true)} testID="draft-board-menu" />}
           aside={allIssued ? undefined : <DraftHeaderActions controller={controller} single={only !== null} deadline={deadline} onDeadline={() => setDeadlineOpen(true)} />}
           asideMinWindow={ASIDE_MIN_WINDOW}

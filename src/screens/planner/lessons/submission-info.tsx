@@ -21,7 +21,7 @@ export type SubmissionInfoProps = {
   unmarked: boolean;
   /** Opens the photos of the submission full screen at `index`. */
   onOpenPhoto: (index: number) => void;
-  /** «Решение»: what the AI has read next to the reference answer; absent while the check is running. */
+  /** «Решение и ответ»: what the AI has read next to the reference answer; absent while the check is running. */
   onReview?: () => void;
   /** «№ 215»: every number has photos, so their names carry the number. */
   numberLabel?: string;
@@ -39,8 +39,9 @@ export type SubmissionInfoProps = {
 export function SubmissionInfo({ submission, spentMinutes, now, live, unmarked, onOpenPhoto, onReview, numberLabel, testID }: SubmissionInfoProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const { dict, locale, zone } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.lessonBoard;
+  const reviewLabel = m.planner.lessonBoard.review;
   const checking = submission.status === 'PENDING' || submission.status === 'CHECKING';
   const ago = minutesAgo(submission.submittedAt, now);
   // SPEC-GAP: the site always prints "N min ago" and keeps the absolute time in a hover tooltip. A phone
@@ -109,8 +110,8 @@ export function SubmissionInfo({ submission, spentMinutes, now, live, unmarked, 
         ) : null}
         {onReview ? (
           <TextButton
-            label={t.review.open}
-            accessibilityLabel={numberLabel ? `${t.review.open}, ${numberLabel}` : t.review.open}
+            label={reviewLabel}
+            accessibilityLabel={numberLabel ? `${reviewLabel}, ${numberLabel}` : reviewLabel}
             onPress={onReview}
             style={styles.review}
             testID={testID ? `${testID}-review` : undefined}

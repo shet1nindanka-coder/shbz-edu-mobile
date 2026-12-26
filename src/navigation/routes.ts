@@ -25,8 +25,8 @@
  * │ student.home              │ /student                                      │ tab 1 «обзор» (stack)    │
  * │ student.lesson            │ /student/lesson                               │ tab 2 «занятие»          │
  * │ student.homeworks         │ /student/homeworks ?gone=1                    │ tab 3 «дз» (stack)       │
- * │ student.homework          │ /student/homeworks/[assignmentId]             │ tab 3 stack              │
- * │ student.deadlines         │ /student/deadlines                            │ tab 4 «расписание»       │
+ * │ student.homework          │ /student/homeworks/[assignmentId] ?checked=1  │ tab 3 stack              │
+ * │ student.deadlines         │ /student/deadlines ?day ?lesson               │ tab 4 «расписание»       │
  * │ student.theory            │ /student/theory ?topic                        │ tab 5 «теория»           │
  * │ student.info              │ /student/info ?exam                           │ tab 6 «инфа» (tablet dock; a phone opens it from the profile) │
  * │ student.number            │ /student/numbers/[number]                     │ student stack, over tabs │
@@ -138,8 +138,11 @@ export type ScreenParams = {
   "student.lesson": undefined;
   /** `gone` — the homework the student opened was cancelled or is not his (`?gone=1`, the site's redirect). */
   "student.homeworks": { gone?: true } | undefined;
-  "student.homework": { assignmentId: string };
-  "student.deadlines": undefined;
+  /** `checked` — opened from a finished check (`?checked=1`): the student came for its result, not for the list of numbers. */
+  /** … `number` — the number whose card is open (`?number=215`), from the page of that number. */
+  "student.homework": { assignmentId: string; checked?: true; number?: string };
+  /** `day` — the calendar day to show («2026-12-27»), `lesson` — the lesson of that day the student came for. */
+  "student.deadlines": { day?: string; lesson?: string } | undefined;
   /** `topicId` — the topic's card is scrolled into view and lit for a moment (`?topic=`). */
   "student.theory": { topicId?: string } | undefined;
   /** `oge` — the title «ОГЭ» is open; ЕГЭ, the default, has no param (98 §5.1). */
@@ -368,6 +371,12 @@ function paramsOf(link: AppLink): Record<string, string> {
       break;
     case "student.homework":
       params.assignmentId = link.assignmentId;
+      if (link.checked) params.checked = "1";
+      if (link.number) params.number = link.number;
+      break;
+    case "student.deadlines":
+      if (link.day) params.day = link.day;
+      if (link.lesson) params.lesson = link.lesson;
       break;
     case "student.number":
       params.number = link.number;
@@ -554,6 +563,19 @@ export function tabLandingHref(tabRoot: AppHref, firstRouteName: string | null |
 }
 
 /**
+ * The page a tab's stack begins with: `routeName` of its first route → the screen («calls» of «(students)» is «Звонки»). null
+ * for a tab without such pages, and for a detail a link has left alone in the stack: that one is no root.
+ */
+export function tabSegmentScreen(tabRoot: string, routeName: string, role: UserRole): ScreenId | null {
+  const segment = TAB_SEGMENTS[tabRoot]?.find((candidate) => candidate.routeName === routeName);
+  if (!segment) return null;
+  for (const [screen, route] of Object.entries(ROLE_ROUTES[role])) {
+    if (route?.pattern === segment.pattern) return route.placement === "tabDetail" ? null : (screen as ScreenId);
+  }
+  return null;
+}
+
+/**
  * Where the user is, from `useSegments()`: inside a tab ("tabs") or on a screen that sits above the tabs
  * ("above": a role-stack screen, settings, a sheet or a modal). Getting to a tab differs between the two.
  */
@@ -595,8 +617,8 @@ export function panelTabParam(value: RawParam): DeveloperPanelTab {
   return (DEVELOPER_PANEL_TABS as readonly string[]).includes(raw ?? "") ? (raw as DeveloperPanelTab) : "status";
 }
 
-/** A Moscow day «2026-12-01» out of a param; anything that is not a day → undefined. */
-function dayParam(value: RawParam): string | undefined {
+/** A calendar day «2026-12-01» out of a param; anything that is not a day → undefined. */
+export function dayParam(value: RawParam): string | undefined {
   const day = stringParam(value)?.trim();
   return day && parseDayKey(day) ? day : undefined;
 }
@@ -670,6 +692,11 @@ export function goneParam(value: RawParam): true | undefined {
   return stringParam(value) === "1" ? true : undefined;
 }
 
+/** `checked` of a homework: only "1" is true. */
+export function checkedParam(value: RawParam): true | undefined {
+  return stringParam(value) === "1" ? true : undefined;
+}
+
 /** `activity` of the accounts list: only "inactive" is kept (the statistics' «gone» link). */
 export function accountsActivityParam(value: RawParam): "inactive" | undefined {
   return stringParam(value) === "inactive" ? "inactive" : undefined;
@@ -738,7 +765,6 @@ export function parseAppLink(raw: unknown): AppLink | null {
   switch (data.screen) {
     case "student.home":
     case "student.lesson":
-    case "student.deadlines":
     case "teacher.home":
     case "teacher.students":
     case "content.topics":
@@ -760,7 +786,13 @@ export function parseAppLink(raw: unknown): AppLink | null {
       return data.activity === "inactive" ? { screen: "developer.accounts", activity: "inactive" } : { screen: "developer.accounts" };
     case "student.homework": {
       const assignmentId = text(data.assignmentId);
-      return assignmentId ? { screen: "student.homework", assignmentId } : null;
+      if (!assignmentId) return null;
+      return data.checked === true ? { screen: "student.homework", assignmentId, checked: true } : { screen: "student.homework", assignmentId };
+    }
+    case "student.deadlines": {
+      const day = dayParam(text(data.day));
+      const lesson = text(data.lesson);
+      return { screen: "student.deadlines", ...(day ? { day } : {}), ...(lesson ? { lesson } : {}) };
     }
     case "student.number": {
       const number = text(data.number);

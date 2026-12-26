@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import { qk, useApi } from '@/api';
 import type { TeacherStudentRow } from '@/api/types';
 import { MoreButton } from '@/components/action-sheet';
-import { LessonRowBase, type LessonRowMark } from '@/components/lesson-row';
+import { LessonRowBase, lessonRunning, type LessonRowMark } from '@/components/lesson-row';
 import { deadlineCaption } from '@/domain/deadline-caption';
 import { homeworkAssignmentLabelWithTopics } from '@/domain/homework-label';
 import { keepWhen } from '@/domain/keep-together';
@@ -116,29 +116,23 @@ export function StudentSummary({ student }: StudentSummaryProps) {
             const common = dict.planner.common;
             // A lesson with no time says so instead of the day it was created (93 §2.13.2).
             const when = lesson.startsAt ? formatLessonWhen(lesson.startsAt, now, locale, common.days, zone) : common.noTimeShort;
-            const active = lesson.status === 'ACTIVE';
-            // One student: his failed or running selection is the lesson's one mark (98 §3.5).
-            const mark: LessonRowMark =
-              lesson.planError !== null
-                ? { kind: 'errors', count: 1 }
-                : active
-                  ? { kind: 'status', status: 'ACTIVE' }
-                  : lesson.planPending
-                    ? { kind: 'selecting', ready: 0, total: 1 }
-                    : null;
+            const active = lessonRunning(lesson, now);
+            const failed = lesson.planError !== null ? format(common.errorsCount, { n: 1 }) : null;
+            const mark: LessonRowMark = active ? { kind: 'status', status: 'ACTIVE' } : lesson.planPending ? { kind: 'selecting', ready: 0, total: 1 } : null;
             return (
               <LessonRowBase
                 key={lesson.id}
                 title={lesson.nameNearTime}
                 caption={lesson.startsAt ? keepWhen(when) : when}
                 attention={!lesson.startsAt}
+                errors={failed}
                 mark={mark}
                 accessibilityLabel={[
                   lesson.title,
                   when,
                   format(common.minutesShort, { n: lesson.durationMinutes }),
                   active ? dict.planner.lessonStatus.ACTIVE : null,
-                  lesson.planError !== null ? format(common.errorsCount, { n: 1 }) : lesson.planPending ? dict.students.lessons.aiPicking : null,
+                  failed ?? (lesson.planPending ? dict.students.lessons.aiPicking : null),
                 ]
                   .filter(Boolean)
                   .join('. ')}

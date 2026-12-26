@@ -114,8 +114,8 @@ describe('homework check (#305, #341)', () => {
     await app.settle();
     expect(checkIsRunning(app)).toBe(true);
     expect(textIn(byTestId(app, 'homework-check-start'))).toContain('Проверяется…');
-    // The sentence under the button was removed from view; a screen reader is still told, once.
-    expect(spoken()).toEqual(['Проверка решения выполняется.']);
+    // What the page now shows under the button is told to a screen reader, once.
+    expect(spoken()).toEqual(['Отправлено. Можно уйти: результат придёт в уведомления']);
   });
 
   it('a poll answer read before an upload does not hide the uploaded photo; the detail is re-read', async () => {
@@ -151,8 +151,8 @@ describe('homework check (#305, #341)', () => {
     expect(onServer.assignment.photos.length).toBe(1);
     expect(onServer.assignment.latestCheck?.status).toBe('DONE');
     // The counter of the batch: «1/10» for the eye, in words for a screen reader.
-    expect(textIn(byTestId(app, 'homework-photos'))).toContain('1/10');
-    expect(app.rntl.within(byTestId(app, 'homework-photos') as never).queryByLabelText('Прикреплено фото: 1 из 10')).not.toBeNull();
+    // The counter comes near the limit only; a screen reader hears it with the title.
+    expect(app.rntl.within(byTestId(app, 'homework-photos') as never).queryByLabelText('Фото ко всему ДЗ. Прикреплено фото: 1 из 10')).not.toBeNull();
     expect(checkIsRunning(app)).toBe(false);
   });
 });

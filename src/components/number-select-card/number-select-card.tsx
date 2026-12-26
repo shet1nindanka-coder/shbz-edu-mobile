@@ -2,7 +2,7 @@ import { Platform, View } from 'react-native';
 
 import type { HomeworkNumberStatus } from '@/api/types';
 import { NumberStatusMark } from '@/components/numbers/number-status-mark';
-import { MathContent } from '@/components/math';
+import { MathContent, buildMathDocument } from '@/components/math';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { Card, CheckMark, Skeleton, Text } from '@/ui';
@@ -16,10 +16,12 @@ export type NumberSelectCardProps = {
   status?: HomeworkNumberStatus | null;
   selected: boolean;
   /**
-   * Statement of the problem; `null` — none (or its read failed). Absent (`undefined`) — still loading: a
-   * skeleton of one line holds its place, so the grid does not jump when it arrives.
+   * Statement of the problem; `null` or blank — the platform has none, and the card says so: a bare number was picked unseen.
+   * Absent (`undefined`) — still loading: a skeleton of one line holds its place, so the grid does not jump when it arrives.
    */
   conditionLatex?: string | null;
+  /** The statements could not be read (the grid says it above the cards): that there is none is not known. */
+  conditionUnread?: boolean;
   /** Footnote under the statement, e.g. «Уже был на занятии», «Уже выдан с дедлайном». */
   footnote?: string | null;
   /**
@@ -42,15 +44,17 @@ export type NumberSelectCardProps = {
  * The whole card toggles. One component for every place where a teacher picks numbers for a student —
  * assigning homework on the student card and composing a lesson by hand.
  */
-export function NumberSelectCard({ number, status, selected, conditionLatex, footnote, disabled, soft = false, onToggle, testID }: NumberSelectCardProps) {
+export function NumberSelectCard({ number, status, selected, conditionLatex, conditionUnread = false, footnote, disabled, soft = false, onToggle, testID }: NumberSelectCardProps) {
   const styles = useStyles();
-  const { dict } = useI18n();
+  const { dict, m } = useI18n();
   const name = format(dict.topics.widgets.numberSelectAria, { number });
   // The card is one element for a screen reader (iOS reads none of its children): the student's status
   // — what the card exists to show — and the footnote are in the name, the statement in the hint. An
   // unknown status (the bank) is not said at all.
   const statusText = status === undefined ? null : status ? dict.status[status].label : dict.student.statusBadge.unmarked;
   const statement = conditionLatex?.trim() ?? '';
+  const missing = conditionLatex !== undefined && statement === '' && !conditionUnread ? m.common.math.noStatement : null;
+  const broken = statement !== '' && buildMathDocument(statement).broken ? m.common.math.brokenFormula : null;
   return (
     <Card
       selected={selected}
@@ -58,7 +62,7 @@ export function NumberSelectCard({ number, status, selected, conditionLatex, foo
       onPress={onToggle}
       accessibilityLabel={name}
       // The footnote changes what a tap means («already assigned»): it is part of the spoken name too.
-      accessibilityParts={[statusText, footnote]}
+      accessibilityParts={[statusText, missing, broken, footnote]}
       // The source text, as `MathContent` gives it to screen readers everywhere else.
       accessibilityHint={statement === '' ? undefined : statement}
       testID={testID}
@@ -72,7 +76,7 @@ export function NumberSelectCard({ number, status, selected, conditionLatex, foo
         {/* Status is colour: a dot for a solved number, a word only for «не решено» (design doc §1a). */}
         {status === undefined ? null : <NumberStatusMark status={status} />}
       </View>
-      {conditionLatex ? (
+      {conditionLatex && statement !== '' ? (
         // A formula is a web view on a phone: without `pointerEvents` it would swallow the tap that toggles
         // the card. On web a pressable card is a <button>, whose centred text the formula markup would inherit.
         <View style={styles.statement}>
@@ -80,6 +84,10 @@ export function NumberSelectCard({ number, status, selected, conditionLatex, foo
         </View>
       ) : conditionLatex === undefined ? (
         <Skeleton height={52} radius="lg" />
+      ) : missing ? (
+        <Text variant="small" color="textMuted">
+          {missing}
+        </Text>
       ) : null}
       {footnote ? (
         <Text variant="caption" color="textMuted">

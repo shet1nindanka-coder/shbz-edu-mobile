@@ -3,6 +3,7 @@
 // Two more forms exist since the site's 09.12.2026 picker (93-sync-shell §2.11): a date-only `YYYY-MM-DD` —
 // a lesson start whose time is not chosen yet (`requireTime`) and the value of `mode="date"`. The rules of
 // those forms are the site's `lib/datetime-picker-value.ts` (`src/domain/datetime-picker-value.ts`).
+import { weekdayShort } from '@/domain/dates';
 import { bumpPickerValueToFuture, PICKER_MINUTE_STEP } from '@/domain/datetime-picker-value';
 import {
   addDaysToDayKey,
@@ -174,13 +175,27 @@ export function dayOfFieldValue(value: string): string | null {
 /**
  * What the trigger shows: `mode="date"` — the day alone; a date-only value of a lesson start — the site's
  * «01.12.2026, --:--»; otherwise `formatDateTimeDisplay`. "" for an empty or malformed value.
+ * [MOBILE] The weekday stands first («пт, 01.01.2027, 23:59»): a teacher sets a homework «to Friday», not «to the first».
+ * `weekday: false` — the site's own text, for a field too narrow for it.
  */
-export function formatFieldDisplay(value: string, locale: DateTimeLocale = 'ru', mode: 'datetime' | 'date' = 'datetime'): string {
+export function formatFieldDisplay(
+  value: string,
+  locale: DateTimeLocale = 'ru',
+  mode: 'datetime' | 'date' = 'datetime',
+  { weekday = true }: { weekday?: boolean } = {},
+): string {
   const parsed = parseFieldValue(value);
   if (!parsed) return '';
-  const date = formatDateDisplay(parsed.parts, locale);
+  const { year, month, day } = parsed.parts;
+  const name = weekday ? weekdayShort(mskParts(mskDate({ year, month, day })).weekday, locale) : '';
+  const date = `${name ? `${name}, ` : ''}${formatDateDisplay(parsed.parts, locale)}`;
   if (mode === 'date') return date;
   return parsed.hasTime ? `${date}, ${formatTimeDisplay(parsed.parts)}` : `${date}, --:--`;
+}
+
+/** Width of such a text in font sizes, a little generous: digits and letters are wide, points, commas and spaces narrow. */
+export function fieldDisplayEms(text: string): number {
+  return [...text].reduce((sum, char) => sum + (/[\p{L}\d]/u.test(char) ? 0.62 : 0.3), 0);
 }
 
 /**

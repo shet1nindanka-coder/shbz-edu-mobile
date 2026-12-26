@@ -12,6 +12,7 @@ import {
   aiPickModes,
   aiPickRequest,
   availableNumbers,
+  awaitsMark,
   boardSignal,
   canAddToParticipant,
   canAiPick,
@@ -45,6 +46,7 @@ import {
   shownAttendance,
   spentByItem,
   splitParts,
+  steadyBodyHeight,
   withLeader,
   withNumber,
   withNumbers,
@@ -53,6 +55,7 @@ import {
   withoutNumber,
   withPendingMarks,
 } from "@/screens/planner/lessons/board-logic";
+import { topicOfSet } from "@/domain/topic-of-set";
 import { handoutFileId, handoutFileName } from "@/components/lessons/handout-file";
 import { fixedOffsetZone, parseLocalDateTimeInput, toLocalDateTimeInput } from "@/domain/time-zone";
 
@@ -593,4 +596,33 @@ test("shownAttendance: a fresh click wins over a stale board read for 10 seconds
   assert.equal(shownAttendance("LATE", pending, since + 10_000), "LATE");
   // The same value is a confirmation at any time.
   assert.equal(shownAttendance("PRESENT", pending, since + 1), "PRESENT");
+});
+
+test("awaitsMark: handed in, the check is over or has failed, nobody has marked it — the outlined tile", () => {
+  const entry = (status: LessonBoardSubmission["status"] | null, result: LessonBoardItem["result"] = null) =>
+    awaitsMark({ isExtra: false, result, submission: status ? submission(START, { status }) : null });
+  assert.deepEqual([entry("DONE"), entry("FAILED")], [true, true]);
+  // The AI is still at it, nothing was handed in, or the teacher has answered.
+  assert.deepEqual([entry("PENDING"), entry("CHECKING"), entry(null), entry("DONE", "PARTIAL"), entry("FAILED", "NOT_SOLVED")], [false, false, false, false, false]);
+});
+
+test("steadyBodyHeight: the sheet keeps the most it has had, the footer included, and never more than it can show", () => {
+  assert.equal(steadyBodyHeight({ tallest: 520, footer: 120, limit: 700 }), 400);
+  // «Отметка снята» over the buttons takes its line from the body: the sheet stays.
+  assert.equal(steadyBodyHeight({ tallest: 520, footer: 156, limit: 700 }), 364);
+  // A statement longer than the screen leaves no empty space to scroll under the next one.
+  assert.equal(steadyBodyHeight({ tallest: 1400, footer: 120, limit: 700 }), 580);
+  assert.equal(steadyBodyHeight({ tallest: 0, footer: 120, limit: 700 }), 0);
+});
+
+test("topicOfSet: «Добавить номер» opens on the topic of the set, for an empty one on the topic of the class", () => {
+  const topic = (topicId: string, ...ids: string[]) => ({ topicId, numbers: ids.map((id) => ({ id })) });
+  const bank = [topic("first", "1", "2"), topic("quadratic", "223", "211", "215"), topic("logs", "9", "8")];
+  assert.equal(topicOfSet(bank, ["1", "223", "211", "215"]), "quadratic");
+  assert.equal(topicOfSet(bank, ["9", "223"]), "logs", "of two equal ones the first met");
+  assert.equal(topicOfSet(bank, [], ["8", "9", "1"]), "logs");
+  // His own set decides, whatever the class does; a number that has left the bank decides nothing.
+  assert.equal(topicOfSet(bank, ["1"], ["8", "9"]), "first");
+  assert.equal(topicOfSet(bank, ["gone"]), null);
+  assert.equal(topicOfSet(bank, []), null);
 });

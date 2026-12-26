@@ -1,27 +1,26 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import { qk, useApi } from '@/api';
-import type { NavTarget, NotificationItem, NotificationsResponse } from '@/api/types';
+import type { NotificationItem } from '@/api/types';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { formatNotificationTime } from '@/domain/dates';
 import { useI18n } from '@/i18n';
-import { navigateTo, useAppNavigation } from '@/navigation';
+import { navigateTo, useAppNavigation, type AppLink } from '@/navigation';
 import { useRole } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, EmptyState, LoadingState, PressableScale, Text, TextButton } from '@/ui';
 
-import { heldText, newsKey } from './notification-row';
-import { useNotifications } from './use-shell-data';
-
-const QUERY_KEY = qk('shell', 'listNotifications');
+import { heldText, newsKey, studentRowTarget, studentRowText } from './notification-row';
+import { useHomeworkNames, useMarkNotificationsRead, useNotifications } from './use-shell-data';
 
 /**
  * `shell.notifications` (docs/spec/01-shell-auth.md §1.4): the bell panel as a bottom sheet. Opening it
  * re-fetches the list; a tap on a row closes the sheet, marks the row read (optimistically — failures are
  * ignored, as on the site) and opens its target. A row whose target the current role cannot open, or
  * that has none (a broadcast), is only marked read.
+ *
+ * A student's row names the homework and what came of it, and leads to that result or to the day of the lesson
+ * (`studentRowText`, `studentRowTarget`).
  *
  * The list is the newest 20 and every older unread row (97-sync-student-shell §2.12), 120 at most: plain rows of the sheet's
  * scroll. Without a connection a tap still opens the target, which shows what is saved or says that there is no connection; the
@@ -30,15 +29,13 @@ const QUERY_KEY = qk('shell', 'listNotifications');
 export function NotificationsScreen() {
   const styles = useStyles();
   const theme = useTheme();
-  const api = useApi();
-  const queryClient = useQueryClient();
-  const { locale, dict, m } = useI18n();
+  const { locale, dict, m, zone } = useI18n();
   const t = dict.student.notifications;
   const role = useRole();
   const navigation = useAppNavigation();
   const notifications = useNotifications();
   const [visible, setVisible] = useState(true);
-  const pendingTarget = useRef<NavTarget | null>(null);
+  const pendingTarget = useRef<AppLink | null>(null);
 
   // Every opening re-fetches (01 §1.4 "Interactions").
   const { refetch } = notifications;
@@ -71,38 +68,15 @@ export function NotificationsScreen() {
     return () => clearTimeout(timer);
   }, [fresh, freshMark]);
 
-  const markRead = useMutation({
-    mutationFn: (notificationId?: string) => api.shell.markNotificationsRead(notificationId ? { notificationId } : {}),
-    onMutate: async (notificationId) => {
-      // The sheet's opening refetch may still be in flight: its answer was read before this write and would
-      // overwrite the optimistic rows with unread ones, while onSuccess zeroes the count and hides the button.
-      await queryClient.cancelQueries({ queryKey: QUERY_KEY });
-      const now = new Date().toISOString();
-      queryClient.setQueryData<NotificationsResponse>(QUERY_KEY, (current) => {
-        if (!current) return current;
-        const wasUnread = notificationId
-          ? current.notifications.some((item) => item.id === notificationId && item.readAt === null)
-          : true;
-        return {
-          notifications: current.notifications.map((item) =>
-            item.readAt === null && (!notificationId || item.id === notificationId) ? { ...item, readAt: now } : item,
-          ),
-          unreadCount: notificationId ? Math.max(0, current.unreadCount - (wasUnread ? 1 : 0)) : 0,
-        };
-      });
-    },
-    onSuccess: ({ unreadCount }) => {
-      // The server's count covers rows beyond the ones shown.
-      queryClient.setQueryData<NotificationsResponse>(QUERY_KEY, (current) => (current ? { ...current, unreadCount } : current));
-    },
-    // A read that starts after the write is consistent with it (and restores the list a cancelled refetch
-    // did not deliver).
-    onSettled: () => queryClient.invalidateQueries({ queryKey: QUERY_KEY }),
-  });
+  const markRead = useMarkNotificationsRead();
+  // A student's rows say which homework they are about; the other roles read the server's words.
+  const homeworks = useHomeworkNames();
+  const student = role === 'STUDENT';
 
   const openRow = (item: NotificationItem) => {
     if (item.readAt === null) markRead.mutate(item.id);
-    pendingTarget.current = navigation.canOpen(item.target) ? item.target : null;
+    const target = student ? studentRowTarget(item, zone) : item.target;
+    pendingTarget.current = navigation.canOpen(target) ? target : null;
     setVisible(false);
   };
 
@@ -145,11 +119,12 @@ export function NotificationsScreen() {
       ) : (
         items.map((item, index) => {
           const unread = item.readAt === null;
+          const { title, body } = student ? studentRowText(item, homeworks, m.shell.notifications) : item;
           return (
             <PressableScale
               key={item.id}
               accessibilityRole="button"
-              accessibilityLabel={item.body ? `${item.title}. ${item.body}` : item.title}
+              accessibilityLabel={body ? `${title}. ${body}` : title}
               accessibilityState={{ selected: unread }}
               onPress={() => openRow(item)}
               scaleTo={1}
@@ -166,10 +141,10 @@ export function NotificationsScreen() {
                 {/* As on the site's bell: the title, the whole text and, under it, when. A broadcast opens
                     nothing, and a cancelled lesson's target no longer shows it: the row is the only place
                     where the message can be read. */}
-                <Text variant={unread ? 'bodyBold' : 'bodyStrong'}>{heldText(item.title)}</Text>
-                {item.body ? (
+                <Text variant={unread ? 'bodyBold' : 'bodyStrong'}>{heldText(title)}</Text>
+                {body ? (
                   <Text variant="small" color="textMuted">
-                    {heldText(item.body)}
+                    {heldText(body)}
                   </Text>
                 ) : null}
                 <Text variant="statLabel" color="textMuted" style={styles.time}>

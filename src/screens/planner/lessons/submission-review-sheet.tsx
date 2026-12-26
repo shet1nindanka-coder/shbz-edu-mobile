@@ -7,7 +7,7 @@ import { MathContent, MathInlineText } from '@/components/math';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
-import { BottomSheet, Chip, Text, accessibilityLabelOf, useStatusAnnouncement } from '@/ui';
+import { BottomSheet, Card, Chip, Text, accessibilityLabelOf, useStatusAnnouncement } from '@/ui';
 
 export type SubmissionReviewSheetProps = {
   visible: boolean;
@@ -22,17 +22,19 @@ export type SubmissionReviewSheetProps = {
   /** Speak that error here: the number's own card is not on the page behind the sheet (it would speak it a second time). */
   announceError?: boolean;
   onOpenPhoto: (index: number) => void;
+  /** A window that opens over this one (the photo): iOS presents a modal only from the window on top. */
+  overlay?: ReactNode;
   onClose: () => void;
   onClosed?: () => void;
 };
 
 /**
- * «Решение» (the site's `LessonSubmissionReview`, 95-sync-lessons §2.4.6): the photos and what the AI made of them — the
- * verdict, the answer it has read, its comment to the student, the note on the error — next to the reference answer. The
- * teacher checks the automatic result here and marks by hand what the AI did not see. Staff only: none of it reaches a
+ * «Решение и ответ» (the site's `LessonSubmissionReview`, 95-sync-lessons §2.4.6): everything a number is checked by, in one
+ * place — the statement, the photos and what the AI made of them (the verdict, the answer it has read, its comment to the
+ * student, the note on the error), the reference answer — over the four marks, which stay in sight. The teacher checks the automatic result here and marks by hand what the AI did not see. Staff only: none of it reaches a
  * student. A solution accepted without a check has no verdict and no read answer: «не распознано» would not be true.
  */
-export function SubmissionReviewSheet({ visible, item, studentName, results, error, announceError = true, onOpenPhoto, onClose, onClosed }: SubmissionReviewSheetProps) {
+export function SubmissionReviewSheet({ visible, item, studentName, results, error, announceError = true, onOpenPhoto, overlay, onClose, onClosed }: SubmissionReviewSheetProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.planner.lessonBoard.review;
@@ -59,6 +61,12 @@ export function SubmissionReviewSheet({ visible, item, studentName, results, err
           <Text variant="small" color="textMuted">
             {studentName}
           </Text>
+
+          {item.conditionLatex ? (
+            <Card testID="lesson-review-condition">
+              <MathContent value={item.conditionLatex} variant="bare" />
+            </Card>
+          ) : null}
 
           {submission.photoFileIds.length > 0 ? (
             <PhotoGrid
@@ -105,6 +113,7 @@ export function SubmissionReviewSheet({ visible, item, studentName, results, err
           </Hint>
         </View>
       ) : null}
+      {overlay}
     </BottomSheet>
   );
 }

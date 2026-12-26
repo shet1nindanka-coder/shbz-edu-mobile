@@ -16,3 +16,5 @@ export { StudentActionsSheet, type StudentActionsSheetProps } from './student-ac
 export { StudentRow, type StudentRowProps } from './student-row';
 export { useLatched } from './use-latched';
 export { useNoticeScroll } from './use-notice-scroll';
+export { withNamedFavorites } from './unstarred';
+export { useUnstarred, type Unstarred } from './use-unstarred';

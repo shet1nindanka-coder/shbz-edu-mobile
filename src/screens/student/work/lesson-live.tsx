@@ -1,22 +1,26 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 
-import type { ActiveLessonDto, GetLessonResponse, LessonItemDto, PhotoUpload } from '@/api/types';
+import type { ActiveLessonDto, GetLessonResponse, LessonItemDto } from '@/api/types';
 import { PhotoSourceSheet } from '@/components/files';
 import { formatInZone } from '@/domain/dates';
 import { format, plural, useI18n } from '@/i18n';
 import { useServerNow } from '@/services/clock';
 import { makeStyles, useTheme } from '@/theme';
-import { Card, Icon, Notice, Panel, Panels, Text, TextButton } from '@/ui';
+import { Card, Icon, Notice, Panel, Panels, PressableScale, Text, TextButton, useEventAnnouncement } from '@/ui';
 
+import { NO_DRAFTS, addShots, draftOf, openDrafts, removeShot, withoutDraft, type LessonDrafts } from './lesson-drafts';
 import { LessonItemCard } from './lesson-item-card';
 import { LessonNumberStrip, LessonPlan } from './lesson-numbers';
 import { LessonSubmitSheet } from './lesson-submit-sheet';
-import { LessonSummaryBar, LessonTimeLeft } from './lesson-summary-bar';
+import { LessonSummaryBar } from './lesson-summary-bar';
 import { latestHandIn, lessonParts, pickLessonItemId, visibleLessonItems } from './logic';
 import { lessonTopics } from './sync-model';
 import { useLiveLesson } from './use-live-lesson';
 import { usePhotoSource } from './use-photo-source';
+
+/** How long the lock of the extra part explains itself. */
+const LOCK_LINE_MS = 6000;
 
 export type LessonLiveProps = {
   data: GetLessonResponse;
@@ -35,7 +39,7 @@ export type LessonLiveProps = {
  * every main item is closed — and ONE card, of the current number, with its statement, the check's remark
  * and the main action «Сдать фото» (camera first, then a look at the shots before they go to the check).
  * The tiles are coloured by the outcome; a student only chooses which number to look at. The extra part
- * that is still closed is a lock tile with its count at the end of the strip, not a sentence.
+ * that is still closed is a lock tile with its count at the end of the strip; a press on it says for a moment when it opens.
  */
 export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }: LessonLiveProps) {
   const styles = useStyles();
@@ -75,36 +79,62 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
   // One topic is in the header; of several each number names its own. A tablet's plan has them over the numbers.
   const severalTopics = lessonTopics(items).length > 1;
 
-  // The item whose photos are being taken, and the shots waiting for «Отправить на проверку».
+  // The item whose photos are being taken, and the shots of every number that wait for «Отправить».
   const [target, setTarget] = useState<LessonItemDto | null>(null);
-  const [draft, setDraft] = useState<PhotoUpload[]>([]);
+  const [kept, setDrafts] = useState<LessonDrafts>(NO_DRAFTS);
+  const drafts = openDrafts(kept, lesson.items);
+  if (drafts !== kept) setDrafts(drafts);
+  const draft = draftOf(drafts, target?.id);
   const [previewOpen, setPreviewOpen] = useState(false);
 
   const source = usePhotoSource(maxPhotos - draft.length, (files) => {
-    setDraft((current) => [...current, ...files].slice(0, maxPhotos));
+    if (!target) return;
+    setDrafts((current) => addShots(current, target.id, files, maxPhotos));
     setPreviewOpen(true);
   });
   const { clearProblem, openSheet } = source;
+
+  // When the extra part opens: said under the row for a moment, or until the next press.
+  const [lockLine, setLockLine] = useState(false);
+  useEffect(() => {
+    if (!lockLine) return;
+    const timer = setTimeout(() => setLockLine(false), LOCK_LINE_MS);
+    return () => clearTimeout(timer);
+  }, [lockLine]);
+  const announce = useEventAnnouncement(live);
+  const select = (itemId: string) => {
+    setLockLine(false);
+    setPickedId(itemId);
+  };
 
   const begin = (item: LessonItemDto) => {
     // New shots replace the ones of a hand-in that failed.
     state.forgetFailed(item.id);
     setTarget(item);
-    setDraft([]);
+    clearProblem();
+    // Shots taken before and not sent: the same window with them.
+    if (draftOf(drafts, item.id).length > 0) {
+      // Marked open and not on the screen (below): closed and asked for once more.
+      if (previewOpen) setPreviewOpen(false);
+      setTimeout(() => setPreviewOpen(true), 0);
+      return;
+    }
     // A preview that is still marked open was never presented (iOS refuses a modal asked for while the
     // system picker is still leaving the screen, and React Native does not ask again): the cards could only
     // be pressed because it is not on screen. Drop it, so the next pick presents a fresh sheet.
     setPreviewOpen(false);
-    clearProblem();
     openSheet();
   };
+  // Nothing is asked and nothing is lost: the shots stay with their number, and its button says how many.
   const closePreview = () => {
     setPreviewOpen(false);
-    setDraft([]);
     clearProblem();
   };
   const send = () => {
-    if (target && draft.length > 0) state.submit(target, draft);
+    if (target && draft.length > 0) {
+      state.submit(target, [...draft]);
+      setDrafts((current) => withoutDraft(current, target.id));
+    }
     closePreview();
   };
 
@@ -157,20 +187,23 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
       pickProblem={isTarget && !previewOpen ? source.problem : null}
       onDismissPickProblem={clearProblem}
       preparing={isTarget && source.preparing && !previewOpen}
+      kept={draftOf(drafts, current.id).length}
       onSubmit={begin}
-      // In the 20 minutes after the end the clock counts to the moment submissions close.
-      aside={<LessonTimeLeft endsAtDeviceMs={Date.parse(overtime ? lesson.closesAt : lesson.endsAt) - serverOffsetMs} />}
       style={theme.tablet ? styles.cardWide : undefined}
     />
   ) : null;
   const closed = format(m.studentWork.lesson.closedOf, { closed: parts.closedMain, total: parts.main.length });
   // The extra part, while it is closed: a lock and how many numbers wait behind it. The site's two lines
-  // («Откроется, когда…», «Ещё 2 номера — и…») are what a screen reader hears.
+  // («Откроется, когда…», «Ещё 2 номера — и…») are what a screen reader hears; a press shows the first one.
   const locked =
     parts.extra.length > 0 && !parts.extraUnlocked ? (
-      <View
-        accessible
+      <PressableScale
+        accessibilityRole="button"
         accessibilityLabel={`${t.extraLocked}. ${format(t.extraLockedHint, { count: plural(locale, parts.remainingMain, t.problemForms) })}`}
+        onPress={() => {
+          if (!lockLine) announce(t.extraLocked);
+          setLockLine(!lockLine);
+        }}
         style={styles.locked}
         testID="lesson-extra-locked"
       >
@@ -178,12 +211,18 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
         <Text variant="tile" color="textMuted" tabular>
           {parts.extra.length}
         </Text>
-      </View>
+      </PressableScale>
+    ) : null;
+  const lockWords =
+    locked && lockLine ? (
+      <Text variant="small" color="textMuted" testID="lesson-extra-locked-line">
+        {t.extraLocked}
+      </Text>
     ) : null;
   // No summary at all when the lesson has no items (93-sync-student §2.9 item 6).
   const summary =
     items.length > 0 ? (
-      <LessonSummaryBar lesson={lesson} nowMs={nowMs} closedMain={parts.closedMain} mainTotal={parts.main.length} hasExtra={parts.extra.length > 0} />
+      <LessonSummaryBar lesson={lesson} nowMs={nowMs} serverOffsetMs={serverOffsetMs} closedMain={parts.closedMain} mainTotal={parts.main.length} hasExtra={parts.extra.length > 0} />
     ) : null;
   const noItems = (
     <Card dashed testID="lesson-no-items">
@@ -212,8 +251,9 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
               }
               testID="lesson-items"
             >
-              <LessonPlan items={items} currentId={currentId} onSelect={setPickedId} />
+              <LessonPlan items={items} currentId={currentId} onSelect={select} />
               {locked}
+              {lockWords}
             </Panel>
           </Panels>
         </>
@@ -225,8 +265,9 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
             noItems
           ) : (
             // The tiles are the progress: «Закрыто 1 из 3» is said to a screen reader, not printed above them.
-            <LessonNumberStrip items={items} currentId={currentId} onSelect={setPickedId} accessibilityLabel={closed} trailing={locked} visible={live} />
+            <LessonNumberStrip items={items} currentId={currentId} onSelect={select} accessibilityLabel={closed} trailing={locked} visible={live} />
           )}
+          {lockWords}
           {card}
         </>
       )}
@@ -250,7 +291,9 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, refreshError }:
         onDismissProblem={clearProblem}
         onAddFromCamera={() => source.select('camera')}
         onAddFromLibrary={() => source.select('library')}
-        onRemove={(index) => setDraft((current) => current.filter((_, position) => position !== index))}
+        onRemove={(index) => {
+          if (target) setDrafts((current) => removeShot(current, target.id, index));
+        }}
         onSend={send}
         onClose={closePreview}
         overlay={previewOpen ? source.cropSheet : null}
@@ -263,7 +306,7 @@ const useStyles = makeStyles((t) => ({
   root: { gap: t.space.block },
   rootWide: { flex: 1, minHeight: 0 },
   cardWide: { flex: 3, minWidth: 0 },
-  // A tile of the strip's size that cannot be pressed: dashed, no fill.
+  // A tile of the strip's size that is not a number yet: dashed, no fill.
   locked: {
     height: t.sizes.tile,
     minWidth: t.sizes.tile,

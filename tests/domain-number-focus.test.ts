@@ -10,6 +10,7 @@ import {
   commonPrefixLength,
   countByStatus,
   groupByStatus,
+  keepStrip,
   leftCount,
   pickFocusNumberId,
   shortNumber,
@@ -38,6 +39,39 @@ describe("number focus", () => {
   it("shows every number in the strip when nothing is left", () => {
     const closed = [n("051001", "GREEN"), n("051002", "YELLOW")];
     assert.deepEqual(stripNumbers(closed), closed);
+  });
+
+  it("keeps the numbers of an open page in their places, with their new colour", () => {
+    const words = (strip: FocusNumber[]) => strip.map((entry) => `${entry.number}:${entry.status ?? "none"}`);
+    const opened = keepStrip([], numbers, "id-051004");
+    assert.deepEqual(opened, stripNumbers(numbers));
+    const ids = opened.map((entry) => entry.id);
+    // 051004 is solved while its card is open; nothing moves.
+    const solved = numbers.map((entry) => (entry.number === "051004" ? { ...entry, status: "GREEN" as const } : entry));
+    assert.deepEqual(words(keepStrip(ids, solved, "id-051004")), ["051004:GREEN", "051017:RED", "051002:none", "051005:none"]);
+    // The last one is solved too: the row stays as it was and does not grow to the whole homework.
+    const closed = numbers.map((entry) => (entry.status === "RED" || entry.status === null ? { ...entry, status: "GREEN" as const } : entry));
+    assert.deepEqual(keepStrip(ids, closed, "id-051005").map((entry) => entry.id), ids);
+  });
+
+  it("lets the number picked in the sheet and what needs work again join the row", () => {
+    const ids = stripNumbers(numbers).map((entry) => entry.id);
+    const picked = keepStrip(ids, numbers, "id-051001").map((entry) => entry.id);
+    assert.deepEqual(picked, [...ids, "id-051001"]);
+    // It stays when another one is selected.
+    assert.deepEqual(keepStrip(picked, numbers, "id-051002").map((entry) => entry.id), picked);
+    const reopened = numbers.map((entry) => (entry.number === "051003" ? { ...entry, status: "RED" as const } : entry));
+    assert.deepEqual(keepStrip(ids, reopened, null).map((entry) => entry.id), [...ids, "id-051003"]);
+    // A number taken out of the homework goes; another homework in the same place starts its own row.
+    assert.deepEqual(keepStrip(ids, numbers.slice(0, 4), null).map((entry) => entry.id), ["id-051004", "id-051002"]);
+    assert.deepEqual(keepStrip(ids, [n("7", "RED"), n("8", "GREEN")], null).map((entry) => entry.number), ["7"]);
+  });
+
+  // Кирилл, 26.12.2026: he came from the bell, the page said «Верно: 204», and 204 was not on it.
+  it("gives a tile to the numbers the page names", () => {
+    const names = (strip: FocusNumber[]) => strip.map((entry) => entry.number);
+    assert.deepEqual(names(keepStrip([], numbers, "id-051004", ["id-051001"])), ["051004", "051017", "051002", "051005", "051001"]);
+    assert.deepEqual(names(keepStrip([], numbers, "id-051004", ["id-051002", "gone"])), names(stripNumbers(numbers)));
   });
 
   it("focuses the picked number, else the first that needs help, else the first unmarked, else the first", () => {

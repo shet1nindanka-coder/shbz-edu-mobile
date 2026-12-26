@@ -1,21 +1,21 @@
-import { FlashList, type FlashListRef } from '@shopify/flash-list';
+import { FlashList } from '@shopify/flash-list';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { RefreshControl, View } from 'react-native';
 
 import { errorText, hasErrorCode, qk, useApi } from '@/api';
 import type { IssueHomeworkRequest } from '@/api/types';
 import { useDateTimeLabels } from '@/components/date-time';
+import { DisclosureRow } from '@/components/disclosure-row';
 import { TopicConditionsNotice } from '@/components/lesson-number-picker';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { NumberSelectCard } from '@/components/number-select-card';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { shortDay } from '@/domain/dates';
-import { isCountedAsSolved } from '@/domain/homework-solved';
-import { keepDashes } from '@/domain/keep-together';
+import { keepDashes, keepWhen } from '@/domain/keep-together';
 import { zonedDayKey } from '@/domain/time-zone';
-import { format, useI18n } from '@/i18n';
-import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
+import { format, plural, useI18n } from '@/i18n';
+import { useAppNavigation, useRefetchOnFocus, useScreenFocused } from '@/navigation';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import {
@@ -33,11 +33,12 @@ import {
 } from '@/ui';
 
 import { keepTail } from '../facts-line';
-import { useNoticeScroll } from '../students/use-notice-scroll';
 import {
   ASSIGN_TITLE_MAX,
+  assignRows,
   buildIssueRequest,
   canAssign,
+  issuedDeadline,
   liveSelection,
   pickTopic,
   selectedByTopic,
@@ -54,7 +55,7 @@ import { useStudentGone } from './use-student-gone';
 export type AssignTabProps = { studentId: string; chrome: CardChrome };
 
 /** `assignmentId`: the homework just issued — the success notice opens it («Открыть ДЗ»). */
-type ListNotice = { tone: 'success' | 'error'; text: string; assignmentId?: string };
+type BarNotice = { tone: 'success' | 'error'; text: string; assignmentId?: string };
 
 const NO_NUMBERS: readonly AssignNumber[] = [];
 
@@ -64,9 +65,11 @@ const NO_NUMBERS: readonly AssignNumber[] = [];
  * cards with their statements (two columns on a tablet), and the deadline, the title (a pencil button)
  * and «Выдать · N» — the button carries the count of selected numbers — stay in a bar under the list.
  * The site's three-step instruction, the field captions and «Время московское (МСК)» are not shown: the
- * bar is the instruction (docs/design/glass-over-paper.md §1a). The drafts prepared for the student and not issued stand on
- * top (98 R19). A number that already counts as done (solved, or with mistakes) cannot be chosen, and its card says why:
- * a homework with it would be born half done, and the server refuses it (98 O4).
+ * bar is the instruction (docs/design/glass-over-paper.md §1a), and it is where the answer comes: «ДЗ выдано: 3 номера, до пн,
+ * 28 декабря, 20:00» stands over the emptied form at once — in the head of the list it was above the fold — and so does the
+ * reason of a refusal. The drafts prepared for the student and not issued stand on top (98 R19), several of them folded. A
+ * number that already counts as done (solved, or with mistakes) cannot be chosen — a homework with it would be born half
+ * done, and the server refuses it (98 O4): such numbers are folded after the others, their cards say why.
  */
 export function AssignTab({ studentId, chrome }: AssignTabProps) {
   const styles = useStyles();
@@ -77,7 +80,6 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   const { dict, m, locale, zone } = useI18n();
   const t = dict.students.assign;
   const dateTimeLabels = useDateTimeLabels();
-  const listRef = useRef<FlashListRef<AssignNumber>>(null);
   const columns = theme.tablet ? 2 : 1;
 
   const board = useQuery({
@@ -94,7 +96,15 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   const [deadline, setDeadline] = useState('');
   const [title, setTitle] = useState('');
   const [titleOpen, setTitleOpen] = useState(false);
-  const [notice, setNotice] = useState<ListNotice | null>(null);
+  const [notice, setNotice] = useState<BarNotice | null>(null);
+  const [countedOpen, setCountedOpen] = useState(false);
+  // «ДЗ выдано» goes when the teacher leaves the card: he has read it. One that came while he was away waits for him.
+  const focused = useScreenFocused();
+  const [wasFocused, setWasFocused] = useState(focused);
+  if (focused !== wasFocused) {
+    setWasFocused(focused);
+    if (!focused && notice?.tone === 'success') setNotice(null);
+  }
   // Issue and cancel share one bucket: 120 / 60 s.
   const wait = useRetryWait();
 
@@ -123,21 +133,24 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   });
   const { refreshing, refresh } = usePullRefresh([board, needsConditions && conditions, drafts]);
   const numbers = topic ? withConditions(topic, conditions.data) : NO_NUMBERS;
+  const rows = assignRows(numbers, countedOpen, columns);
   const picked = liveSelection(topics, selected);
   const pickedByTopic = topics ? selectedByTopic(topics, picked) : new Map<string, number>();
-
-  const announce = (next: ListNotice) => setNotice(next);
-  useNoticeScroll(listRef, notice);
 
   const issue = useMutation({
     mutationFn: (request: IssueHomeworkRequest) => api.teacherStudents.issueHomework(request),
     onMutate: () => setNotice(null),
-    onSuccess: (result) => {
+    onSuccess: (result, request) => {
       setSelected([]);
       setDeadline('');
       setTitle('');
-      // «ДЗ выдано.» with «Открыть ДЗ» → the review scrolled to it (93 §2.9.2).
-      announce({ tone: 'success', text: t.assignedShort, assignmentId: result.assignmentId });
+      // With «Открыть ДЗ» → the review scrolled to it (93 §2.9.2).
+      const when = keepWhen(issuedDeadline(request.deadlineAt, Date.now(), locale, zone));
+      setNotice({
+        tone: 'success',
+        text: format(plural(locale, request.homeworkNumberIds.length, m.teacher.assign.issuedForms), { when }),
+        assignmentId: result.assignmentId,
+      });
       invalidateStudentData(queryClient);
     },
     onError: (error) => {
@@ -145,7 +158,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
       // studentOrNumberNotFound, solvedConflict (the message names the solved numbers), migrationMissing,
       // rateLimited, no connection: the selection, the deadline and the title are kept.
       wait.note(error);
-      announce({ tone: 'error', text: errorText(error, t.assignFailed) });
+      setNotice({ tone: 'error', text: errorText(error, t.assignFailed) });
       // A number that is gone, or one the student solved meanwhile: show the board as it is now.
       if (hasErrorCode(error, 'studentOrNumberNotFound', 'solvedConflict')) invalidateStudentData(queryClient);
     },
@@ -154,7 +167,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   const submit = () => {
     const request = buildIssueRequest({ studentId, selected: picked, deadline, title }, zone);
     if (!request) {
-      announce({ tone: 'error', text: t.selectNumbersAndDeadline });
+      setNotice({ tone: 'error', text: t.selectNumbersAndDeadline });
       return;
     }
     issue.mutate(request);
@@ -163,37 +176,23 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   const changeTopic = (next: string) => {
     if (next === topic?.id) return;
     setTopicId(next);
+    setCountedOpen(false);
     // The selection is kept across topics (one homework may hold several); the banners go.
     setNotice(null);
+  };
+
+  const toggle = (id: string) => {
+    setSelected((current) => toggleSelection(current, id));
+    // The next homework has begun.
+    if (notice?.tone === 'success') setNotice(null);
   };
 
   const refreshFailure = data ? refreshFailureOf(board) : null;
   const header = (
     <View style={styles.header}>
-      {notice ? (
-        <Notice
-          tone={notice.tone}
-          text={notice.text}
-          action={
-            notice.assignmentId ? (
-              <TextButton
-                label={t.openAssigned}
-                onPress={() => {
-                  const assignmentId = notice.assignmentId;
-                  if (assignmentId) navigation.replace({ screen: 'teacher.student.review', studentId, assignmentId });
-                }}
-                testID="assign-open-assigned"
-              />
-            ) : undefined
-          }
-          onDismiss={() => setNotice(null)}
-          dismissLabel={m.common.actions.close}
-          testID="assign-notice"
-        />
-      ) : null}
       {refreshFailure ? <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="assign-refresh-error" /> : null}
       {data && !data.deadlinesEnabled ? <Notice tone="warning" text={t.dbOutdated} testID="assign-db-outdated" /> : null}
-      {data ? <StudentDrafts drafts={drafts} /> : null}
+      {data ? <StudentDrafts drafts={drafts} folded /> : null}
       {topic && topics ? (
         <>
           <Select
@@ -256,6 +255,29 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
     picked.length > 0 ? format(m.common.statuses.groupCount, { label: dict.students.detail.tabAssignShort, n: picked.length }) : dict.students.detail.tabAssignShort;
   const footer = topic ? (
     <View style={styles.bar} testID="assign-bar">
+      {notice ? (
+        <Notice
+          tone={notice.tone}
+          text={notice.text}
+          // A success is not spoken by itself, and here it is all that says that the press has worked.
+          announcement={notice.tone === 'success' ? `${notice.text}. ${t.openAssigned}` : undefined}
+          action={
+            notice.assignmentId ? (
+              <TextButton
+                label={t.openAssigned}
+                onPress={() => {
+                  const assignmentId = notice.assignmentId;
+                  if (assignmentId) navigation.replace({ screen: 'teacher.student.review', studentId, assignmentId });
+                }}
+                testID="assign-open-assigned"
+              />
+            ) : undefined
+          }
+          onDismiss={() => setNotice(null)}
+          dismissLabel={m.common.actions.close}
+          testID="assign-notice"
+        />
+      ) : null}
       {/* A phone stacks the deadline row over the button; a tablet has the width for one row. */}
       <View style={theme.tablet ? styles.barWide : styles.barStack}>
         <View style={[styles.barRow, theme.tablet ? styles.grow : null]}>
@@ -307,20 +329,44 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   return (
     <CardScreen chrome={chrome} footer={footer}>
       <FlashList
-        ref={listRef}
-        data={numbers}
-        keyExtractor={(number) => number.id}
-        // A tablet has the room for two columns of statements.
+        data={rows}
+        keyExtractor={(row) => row.key}
+        getItemType={(row) => row.kind}
+        // A tablet has the room for two columns of statements; a line between the two parts takes the whole width.
         numColumns={columns}
-        renderItem={({ item, index }) => {
-          const counted = isCountedAsSolved(item.status);
+        overrideItemLayout={(layout, row) => {
+          if (row.kind !== 'number') layout.span = columns;
+        }}
+        renderItem={({ item: row }) => {
+          if (row.kind === 'allCounted') {
+            return (
+              <Text variant="small" color="textMuted" style={styles.item} testID="assign-all-counted">
+                {m.teacher.assign.allCounted}
+              </Text>
+            );
+          }
+          if (row.kind === 'countedToggle') {
+            return (
+              <View style={styles.toggle}>
+                <DisclosureRow
+                  label={format(m.teacher.assign.counted, { n: row.count })}
+                  expanded={row.open}
+                  onToggle={() => setCountedOpen(!row.open)}
+                  testID="assign-counted-toggle"
+                />
+              </View>
+            );
+          }
+          const { number: item, counted } = row;
           return (
-            <View style={[styles.item, columns > 1 ? (index % columns === 0 ? styles.itemLeft : styles.itemRight) : null]}>
+            <View style={[styles.item, columns > 1 ? (row.column === 0 ? styles.itemLeft : styles.itemRight) : null]}>
               <NumberSelectCard
                 number={item.number}
                 status={item.status}
                 selected={picked.includes(item.id)}
-                conditionLatex={item.conditionLatex}
+                // Read apart from the numbers (04 S5): on its way — a place held for it, not «no statement».
+                conditionLatex={needsConditions && conditions.isPending ? undefined : item.conditionLatex}
+                conditionUnread={needsConditions && conditions.isError}
                 // Why it cannot be chosen; else that it already sits in an active homework (`inHomeworkUntil`, 94 R13):
                 // «Уже в ДЗ до 9 дек.» (day numeric + month short, device zone; 93 §2.9.1).
                 footnote={
@@ -331,13 +377,13 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
                       : null
                 }
                 disabled={counted || issue.isPending}
-                onToggle={() => setSelected((current) => toggleSelection(current, item.id))}
+                onToggle={() => toggle(item.id)}
                 testID={`assign-number-${item.number}`}
               />
             </View>
           );
         }}
-        extraData={[picked, issue.isPending, columns, locale, zone]}
+        extraData={[picked, issue.isPending, columns, locale, zone, needsConditions, conditions.isPending, conditions.isError]}
         ListHeaderComponent={header}
         ListEmptyComponent={body}
         contentContainerStyle={styles.listContent}
@@ -383,6 +429,7 @@ const useStyles = makeStyles((t) => ({
   header: { gap: t.space.block, paddingBottom: t.space.block },
   links: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md, minHeight: t.sizes.control.xs },
   item: { flex: 1, paddingBottom: t.space.block },
+  toggle: { paddingBottom: t.space.sm },
   itemLeft: { paddingRight: t.space.xs },
   itemRight: { paddingLeft: t.space.xs },
   bar: { gap: t.space.sm },

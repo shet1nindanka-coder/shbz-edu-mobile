@@ -1,28 +1,35 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { View } from 'react-native';
+import { useRef, useState } from 'react';
+import { View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { HomeworkSummaryDto } from '@/api/types';
 import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
 import { serverClockOffset } from '@/domain/server-clock';
-import { useI18n } from '@/i18n';
-import { useAppNavigation, type ScreenParams } from '@/navigation';
-import { ShellAppBar, screenTitle } from '@/screens/shell';
+import { format, useI18n } from '@/i18n';
+import { useAppNavigation, useCurrentTab, type ScreenParams } from '@/navigation';
+import { ShellAppBar, screenTitle, useNewHomeworkIds } from '@/screens/shell';
 import { useServerNow } from '@/services/clock';
 import { refreshQueries, usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { EmptyState, ListCard, ListCardTitle, LoadingState, Notice, Panel, Panels, Screen, Segmented, Text } from '@/ui';
+import { EmptyState, Icon, ListCard, ListCardTitle, LoadingState, Notice, Panel, Panels, PressableScale, Screen, Segmented, Text } from '@/ui';
 
 import { HomeworkCard } from './work/homework-card';
 import { HomeworkDetail } from './work/homework-detail';
-import { splitHomeworks } from './work/logic';
+import { hiddenOverdue, splitHomeworks } from './work/logic';
 import { useOnReturn, useScreenLive } from './work/use-screen-live';
+import { useScrollTo } from './work/use-scroll-to';
 
 type Segment = 'active' | 'done';
 
+/** Route name of the tab (`useCurrentTab`). */
+const TAB = 'homeworks';
+
 /** Route params of `student.homeworks` (`?gone=1`, 94 §4.3). */
-export type StudentHomeworksScreenProps = NonNullable<ScreenParams['student.homeworks']>;
+export type StudentHomeworksScreenProps = NonNullable<ScreenParams['student.homeworks']> & {
+  /** Tablet: the homework a link asks for (`student.homework`), picked in the list. */
+  homework?: ScreenParams['student.homework'];
+};
 
 /**
  * `student.homeworks` (docs/spec/03-student-homework-lesson.md §1 H1; layout: docs/design/
@@ -33,10 +40,13 @@ export type StudentHomeworksScreenProps = NonNullable<ScreenParams['student.home
  * `gone`: an open homework turned out to be cancelled (a notification link, a re-read answering 404) and
  * sent the student here; a dismissible notice says so (93-sync-student §2.5 item 1).
  *
+ * When the overdue ones lie past the first rows, a red line over the list says how many and leads to them. Left for another
+ * section, the page is on «Активные» again: a homework opened from the bell was not to be found under «Выполненные».
+ *
  * A tablet shows both halves in the left panel as two titled parts of one list and the selected homework in the right one, so a
- * row selects instead of pushing a screen.
+ * row selects instead of pushing a screen; a link to a homework shows the same with it picked.
  */
-export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {}) {
+export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomeworksScreenProps = {}) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
@@ -47,6 +57,14 @@ export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {
   const live = useScreenLive();
 
   const [segment, setSegment] = useState<Segment>('active');
+  const tab = useCurrentTab();
+  if (segment !== 'active' && tab !== null && tab !== TAB) setSegment('active');
+  const newIds = useNewHomeworkIds();
+
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const detailScrollRef = useRef<ScrollViewInstance>(null);
+  const overdueRef = useRef<ViewInstance>(null);
+  const scrollTo = useScrollTo(scrollRef, { underStatusBar: !theme.tablet });
 
   // The notice is shown again whenever a new `gone` arrives (the param went away and came back).
   const [goneDismissed, setGoneDismissed] = useState(false);
@@ -89,9 +107,11 @@ export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {
   const shown = segment === 'active' ? active : archived;
 
   // Tablet: the homework shown in the right panel — the picked one while it exists, else the first active.
-  const [pickedId, setPickedId] = useState<string | null>(null);
+  const [pickedId, setPickedId] = useState<string | null>(linked?.assignmentId ?? null);
   const all = [...active, ...archived];
-  const selectedId = (pickedId && all.some((homework) => homework.id === pickedId) ? pickedId : null) ?? all[0]?.id ?? null;
+  // A linked homework is shown also when the list does not have it: its own request says whether it exists.
+  const known = pickedId !== null && (pickedId === linked?.assignmentId || all.some((homework) => homework.id === pickedId));
+  const selectedId = (known ? pickedId : null) ?? all[0]?.id ?? null;
   // The homework the screen chose itself is kept too: the order follows the clock, and a deadline that passes must not
   // swap the panel the student is working in.
   if (theme.tablet && selectedId !== null && pickedId !== selectedId) setPickedId(selectedId);
@@ -101,19 +121,38 @@ export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {
     <Notice tone="error" text={errorText(refreshFailure.error, m.studentWork.list.refreshFailed)} testID="homeworks-refresh-error" />
   ) : null;
 
-  if (theme.tablet && data && hasHomeworks) {
+  const overdue = hiddenOverdue(active, nowMs);
+  const overdueLine = overdue ? (
+    <PressableScale
+      accessibilityRole="button"
+      onPress={() => scrollTo(overdueRef.current)}
+      scaleTo={1}
+      style={[styles.overdue, theme.tablet ? styles.overdueInPanel : null]}
+      pressedStyle={styles.pressed}
+      testID="homeworks-overdue"
+    >
+      <Text variant="smallStrong" color="redText">
+        {format(dict.student.upcoming.overdueCount, { n: overdue.count })}
+      </Text>
+      <Icon name="chevronDown" size={theme.sizes.icon.sm} color="redText" />
+    </PressableScale>
+  ) : null;
+
+  if (theme.tablet && data && (hasHomeworks || linked)) {
     // Unfinished homeworks alone need no title; the done ones do: their rows have no caption that says it.
     const both = active.length > 0 && archived.length > 0;
     const rows = (list: HomeworkSummaryDto[], last: boolean) =>
       list.map((homework, index) => (
-        <HomeworkCard
-          key={homework.id}
-          homework={homework}
-          nowMs={nowMs}
-          onOpen={(picked) => setPickedId(picked.id)}
-          selected={homework.id === selectedId}
-          divider={!last || index < list.length - 1}
-        />
+        <View key={homework.id} ref={homework.id === overdue?.firstId ? overdueRef : undefined}>
+          <HomeworkCard
+            homework={homework}
+            nowMs={nowMs}
+            isNew={newIds.has(homework.id)}
+            onOpen={(picked) => setPickedId(picked.id)}
+            selected={homework.id === selectedId}
+            divider={!last || index < list.length - 1}
+          />
+        </View>
       ));
     return (
       <Screen testID="student-homeworks-screen" header={<ShellAppBar title={screenTitle('student.homeworks', m.shell.tabs)} />} scroll={false} maxWidth="full">
@@ -124,11 +163,13 @@ export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {
             weight={2}
             padded={false}
             contentStyle={styles.listPanel}
+            scrollRef={scrollRef}
             accessibilityLabel={screenTitle('student.homeworks', m.shell.tabs)}
             testID="homeworks-list"
           >
+            {overdueLine}
             {both ? (
-              <ListCardTitle first inset={theme.space.card} testID="homeworks-part-active">
+              <ListCardTitle first={!overdueLine} inset={theme.space.card} testID="homeworks-part-active">
                 {m.studentWork.list.active}
               </ListCardTitle>
             ) : null}
@@ -143,10 +184,19 @@ export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {
             {rows(archived, true)}
           </Panel>
           {selectedId ? (
-            <HomeworkDetail key={selectedId} assignmentId={selectedId} grid>
-              {({ title, subtitle, action, body }) => (
+            <HomeworkDetail
+              key={selectedId}
+              assignmentId={selectedId}
+              grid
+              checked={selectedId === linked?.assignmentId && linked.checked}
+              initialNumber={selectedId === linked?.assignmentId ? linked.number : undefined}
+              onScrollToTop={() => detailScrollRef.current?.scrollTo({ y: 0, animated: true })}
+            >
+              {({ title, subtitle, action, body, footer }) => (
                 <Panel
                   weight={3}
+                  scrollRef={detailScrollRef}
+                  footer={footer}
                   header={
                     <View style={styles.detailHead}>
                       <View style={styles.detailTitle}>
@@ -199,6 +249,7 @@ export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {
           }
         />
       }
+      scrollRef={scrollRef}
       onRefresh={refresh}
       refreshing={refreshing}
     >
@@ -210,7 +261,8 @@ export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {
           // The homework tables are missing on the server: the section is unavailable, not broken.
           <Notice tone="warning" text={t.migrationNotice} testID="homeworks-unavailable" />
         ) : data.assignments.length === 0 ? (
-          <EmptyState title={t.emptyTitle} testID="homeworks-empty" />
+          // What follows is said without a button to it: the bell and this list bring it. Not a hint — the page has nothing else.
+          <EmptyState title={t.emptyTitle} hint={m.studentWork.list.emptyNext} testID="homeworks-empty" />
         ) : shown.length === 0 ? (
           segment === 'active' ? (
             <Notice tone="success" text={dict.student.submissions.allDone} testID="homeworks-all-done" />
@@ -218,11 +270,16 @@ export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {
             <EmptyState variant="plain" title={m.studentWork.list.doneEmpty} testID="homeworks-done-empty" />
           )
         ) : (
-          <ListCard testID="homeworks-list">
-            {shown.map((homework, index) => (
-              <HomeworkCard key={homework.id} homework={homework} nowMs={nowMs} onOpen={open} divider={index < shown.length - 1} />
-            ))}
-          </ListCard>
+          <>
+            {segment === 'active' ? overdueLine : null}
+            <ListCard testID="homeworks-list">
+              {shown.map((homework, index) => (
+                <View key={homework.id} ref={homework.id === overdue?.firstId ? overdueRef : undefined}>
+                  <HomeworkCard homework={homework} nowMs={nowMs} isNew={newIds.has(homework.id)} onOpen={open} divider={index < shown.length - 1} />
+                </View>
+              ))}
+            </ListCard>
+          </>
         )
       ) : isLoadFailed(homeworks) ? (
         <LoadFailure query={homeworks} testID="homeworks-error" />
@@ -234,6 +291,10 @@ export function StudentHomeworksScreen({ gone }: StudentHomeworksScreenProps = {
 }
 
 const useStyles = makeStyles((t) => ({
+  // A line of information over the card, level with the text of its rows.
+  overdue: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: t.space.xxs, minHeight: t.sizes.minTouch, paddingHorizontal: t.space.card, marginBottom: -t.space.sm },
+  overdueInPanel: { marginBottom: 0 },
+  pressed: { opacity: 0.6 },
   listPanel: { gap: 0, paddingVertical: t.space.sm },
   // The fill of the selected row starts at its edge: off the title over it.
   underTitle: { height: t.space.xxs },

@@ -47,6 +47,28 @@ export function stripNumbers<T extends FocusNumber>(numbers: readonly T[]): T[] 
 }
 
 /**
+ * The strip of an open page. The numbers it began with (`shownIds`) stay in their places, with their new colour: a number that
+ * left the row the moment it was solved took its tile away from under the eye while its card was still open. What needs work
+ * again joins at the end, and so do the selected number, whichever it is — the card below always has its tile — and those the
+ * page speaks of (`namedIds`: «Верно: 204» of a check that ended while the student was away). Nothing shown yet, or another
+ * homework in the same place: `stripNumbers`.
+ */
+export function keepStrip<T extends FocusNumber>(
+  shownIds: readonly string[],
+  numbers: readonly T[],
+  selectedId: string | null,
+  namedIds: readonly string[] = [],
+): T[] {
+  const byId = new Map(numbers.map((entry) => [entry.id, entry]));
+  const kept = shownIds.flatMap((id) => byId.get(id) ?? []);
+  const row = kept.length > 0 ? kept : stripNumbers(numbers);
+  const inRow = new Set(row.map((entry) => entry.id));
+  const joins = (entry: T) => entry.status === "RED" || entry.status === null || entry.id === selectedId || namedIds.includes(entry.id);
+  const joining = numbers.filter((entry) => !inRow.has(entry.id) && joins(entry));
+  return [...row, ...joining];
+}
+
+/**
  * The number whose card is shown: the picked one while it still exists, else the first «не решено»,
  * else the first without a mark, else the first.
  */

@@ -30,7 +30,8 @@ export type ReviewAssignmentCardProps = ReviewHomeworkProps & {
 /**
  * One homework in the review list of a phone (the site's card head, owner decision 02.12.2026): the label
  * «ДЗ N · Тема» with the topics and the issue date, the deadline with the countdown, the status boxes
- * (solved of all, red, unmarked) with the progress bar under them, the actions «Изменить с ИИ» · «⋯». The
+ * (solved of all, red, unmarked) with the progress bar under them, the actions «Изменить с ИИ» · «⋯»; a homework that waits for
+ * the teacher has the chip of the overview beside its figures. The
  * state of the last AI edit is shown folded or not — its poll must not stop when the card is folded. A tap on
  * the head unfolds the review itself (`ReviewHomework`).
  */
@@ -48,7 +49,7 @@ export function ReviewAssignmentCard({ assignment, expanded, folded, highlighted
           they are what tells several homeworks of the same topic apart. */}
       <CardPressArea
         accessibilityLabel={format(expanded ? m.teacher.card.collapse : m.teacher.card.expand, { title: summary.title })}
-        accessibilityParts={[meta, summary.caption, summary.waitingLabel, summary.completed ? dict.students.review.completed : '']}
+        accessibilityParts={[summary.waiting ?? '', meta, summary.caption, summary.completed ? dict.students.review.completed : '']}
         expanded={expanded}
         onPress={onToggle}
         testID={`review-assignment-toggle-${assignment.id}`}
@@ -78,6 +79,8 @@ export function ReviewAssignmentCard({ assignment, expanded, folded, highlighted
         aiEdit={aiEdit}
         pdf={pdf}
         onCancel={onCancel}
+        explained={expanded}
+        waiting={summary.waiting}
       />
       <HomeworkAiEditStatus aiEdit={aiEdit} testID={`review-ai-edit-status-${assignment.id}`} />
       {expanded ? (

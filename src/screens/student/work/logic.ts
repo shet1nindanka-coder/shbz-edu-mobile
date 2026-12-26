@@ -10,16 +10,15 @@ import type {
   HomeworkNumberStatus,
   LatestHomeworkCheckResponse,
   LessonItemDto,
-  LessonItemResult,
   LessonStateResponse,
   LessonSubmissionDto,
   SolutionCheckStatus,
-  SolutionVerdict,
   StudentCheckDto,
   StudentCheckResultDto,
 } from '@/api/types';
 import { sortHomeworksForStudent } from '@/domain/homework-attention';
 import { openLessonWork } from '@/domain/lesson-live';
+import { isHomeworkOverdue } from '@/domain/statuses';
 
 // ───────────────────────────── homework list (H1) ─────────────────────────────
 
@@ -31,16 +30,54 @@ export function isHomeworkCompleted(homework: { totalNumbers: number; solvedCoun
 /**
  * What is still to do and what is closed. The active ones stand in the student's order — the nearest deadline ahead
  * first, the overdue ones last (95-sync-student §2.1; the server's order starts with the oldest overdue one, as staff
- * need it); the closed ones keep the server's order.
+ * need it); of two with one deadline the newer stands first, as on «Обзор» (`toDeadlineItems`). The closed ones keep the server's
+ * order.
  */
-export function splitHomeworks<T extends { totalNumbers: number; solvedCount: number; deadlineAt: string | null }>(
+export function splitHomeworks<T extends { id: string; createdAt: string; totalNumbers: number; solvedCount: number; deadlineAt: string | null }>(
   assignments: readonly T[],
   nowMs: number,
 ): { active: T[]; archived: T[] } {
   const active: T[] = [];
   const archived: T[] = [];
   for (const assignment of assignments) (isHomeworkCompleted(assignment) ? archived : active).push(assignment);
+  active.sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt) || left.id.localeCompare(right.id));
   return { active: sortHomeworksForStudent(active, nowMs), archived };
+}
+
+/** Rows a phone shows of a list before one scrolls. */
+const FIRST_ROWS = 3;
+
+/**
+ * The overdue homeworks stand last (owner 09.12.2026), so on a phone they may lie past the edge: then a red line over the list
+ * says how many there are and leads to the first of them. Null — none, or one is among the first rows.
+ */
+export function hiddenOverdue<T extends { id: string; deadlineAt: string | null }>(active: readonly T[], nowMs: number): { count: number; firstId: string } | null {
+  const overdue = active.filter((homework) => isHomeworkOverdue(homework.deadlineAt, false, nowMs));
+  const first = overdue[0];
+  return first && active.indexOf(first) >= FIRST_ROWS ? { count: overdue.length, firstId: first.id } : null;
+}
+
+/**
+ * The homework an unsolved number is to be handed in with: the unfinished one with the nearest deadline that holds it. Null —
+ * the number is solved, or it stands in none.
+ */
+export function homeworkOfNumber<
+  T extends { id: string; createdAt: string; totalNumbers: number; solvedCount: number; deadlineAt: string | null; numbers: readonly { homeworkNumberId: string }[] },
+>(homeworks: readonly T[], number: { id: string; status: HomeworkNumberStatus | null }, nowMs: number): T | null {
+  if (number.status === 'GREEN' || number.status === 'YELLOW') return null;
+  return splitHomeworks(homeworks, nowMs).active.find((homework) => homework.numbers.some((entry) => entry.homeworkNumberId === number.id)) ?? null;
+}
+
+export type HomeworkRowState = 'running' | 'unsent' | 'new' | null;
+
+/**
+ * What a row of the list says before its deadline, one thing at a time: the check runs; photos were taken and forgotten — «0/2»
+ * alone looked like nothing had been done; the homework has not been opened yet.
+ */
+export function homeworkRowState(homework: { photosCount: number; latestCheckStatus: SolutionCheckStatus | null }, isNew: boolean): HomeworkRowState {
+  if (isCheckRunning(homework.latestCheckStatus)) return 'running';
+  if (homework.photosCount > 0) return 'unsent';
+  return isNew ? 'new' : null;
 }
 
 // ───────────────────────────── AI check (H2.b) ─────────────────────────────
@@ -48,18 +85,6 @@ export function splitHomeworks<T extends { totalNumbers: number; solvedCount: nu
 /** `PENDING` / `CHECKING` — the check (or a lesson submission) is still in the queue or with the model. */
 export function isCheckRunning(status: SolutionCheckStatus | null | undefined): boolean {
   return status === 'PENDING' || status === 'CHECKING';
-}
-
-export type VerdictCounts = { correct: number; incorrect: number; uncertain: number };
-
-export function countVerdicts(results: readonly { verdict: SolutionVerdict }[]): VerdictCounts {
-  const counts: VerdictCounts = { correct: 0, incorrect: 0, uncertain: 0 };
-  for (const result of results) {
-    if (result.verdict === 'CORRECT') counts.correct += 1;
-    else if (result.verdict === 'INCORRECT') counts.incorrect += 1;
-    else counts.uncertain += 1;
-  }
-  return counts;
 }
 
 /** The answer line of a result row, or null when there is nothing to show (UNCERTAIN, empty answer). */
@@ -162,28 +187,74 @@ export function lessonParts(items: readonly LessonItemDto[]): LessonParts {
   return { main, extra, closedMain, remainingMain, extraUnlocked: remainingMain === 0 };
 }
 
-export type LessonItemChip =
-  | { kind: 'result'; result: LessonItemResult }
-  | { kind: 'verdict'; verdict: SolutionVerdict }
-  | null;
+export type LessonOutcomeTexts = {
+  /** «Принято» */
+  accepted: string;
+  /** «Засчитано, но не с первого раза или с недочётами» */
+  partial: string;
+  /** «Перерешай» */
+  redo: string;
+  /** «Не успел» */
+  skipped: string;
+  /** «Верно» of a check whose result the lesson has not taken yet. */
+  correct: string;
+  /** «Проверит учитель» and the one line under it. */
+  teacher: string;
+  withTeacher: string;
+};
 
-/** The result chip wins; without a result the verdict of a finished latest submission is shown. */
-export function lessonItemChip(item: Pick<LessonItemDto, 'result' | 'submission'>): LessonItemChip {
-  if (item.result) return { kind: 'result', result: item.result };
-  const submission = item.submission;
-  if (submission && submission.status === 'DONE' && submission.verdict) return { kind: 'verdict', verdict: submission.verdict };
-  return null;
+export type LessonOutcome = {
+  /** The status its tile has; `waiting` — the teacher will look; `muted` — nothing to mark. */
+  tone: HomeworkNumberStatus | 'waiting' | 'muted';
+  text: string;
+  /** What the check has to say beyond the outcome itself, when the two agree. */
+  remark: string | null;
+};
+
+/** «Верно.» under a word that says so already. */
+function saysOnlyCorrect(comment: string): boolean {
+  return /^(верно|correct)[.!]?$/i.test(comment.trim());
 }
 
 /**
- * What the check said about the latest hand-in, or null. «Проверит учитель…» of a hand-in the site could not judge is
- * said only until the teacher has answered: under his «Принято» it would send the student to him once more.
+ * What has come of a number of the lesson — one line on its card, and at most one remark. The result (the teacher's, or the one
+ * the check has set) is the last word: a remark that contradicts it is not said — «Верно.» stood under «С ошибками» and under
+ * «Перерешай». Null — nothing has come of it yet: not handed in, being checked, or the check broke off (`lessonFailure`).
  */
-export function lessonRemark(item: Pick<LessonItemDto, 'result' | 'submission'>): string | null {
-  const submission = item.submission;
-  if (!submission || submission.status !== 'DONE') return null;
-  if (submission.verdict === 'UNCERTAIN' && item.result !== null) return null;
-  return submission.comment;
+export function lessonOutcome(item: Pick<LessonItemDto, 'result' | 'submission'>, t: LessonOutcomeTexts): LessonOutcome | null {
+  const { result } = item;
+  const submission = item.submission?.status === 'DONE' ? item.submission : null;
+  const verdict = submission?.verdict ?? null;
+  const comment = submission?.comment && !saysOnlyCorrect(submission.comment) ? submission.comment : null;
+  switch (result) {
+    case 'SOLVED':
+      return { tone: 'GREEN', text: t.accepted, remark: verdict === 'CORRECT' ? comment : null };
+    case 'PARTIAL':
+      return { tone: 'YELLOW', text: t.partial, remark: verdict === 'UNCERTAIN' ? null : comment };
+    case 'NOT_SOLVED':
+      return { tone: 'RED', text: t.redo, remark: verdict === 'INCORRECT' ? comment : null };
+    case 'SKIPPED':
+      return { tone: 'muted', text: t.skipped, remark: verdict === 'UNCERTAIN' ? null : comment };
+  }
+  if (!submission || verdict === null) return null;
+  if (verdict === 'CORRECT') return { tone: 'muted', text: t.correct, remark: comment };
+  if (verdict === 'INCORRECT') return { tone: 'RED', text: t.redo, remark: comment };
+  // Accepted without a check, the site's sentence says why; of a photo nobody could read its «Покажи его учителю» asked for
+  // what has been done already.
+  return { tone: 'waiting', text: t.teacher, remark: submission.checkSkipped ? comment : t.withTeacher };
+}
+
+/**
+ * Why the check of the latest hand-in broke off — while nobody has judged the number: under the teacher's «Перерешай» the old
+ * «проверка шла слишком долго, запусти её ещё раз» sent the student after a button that is not there.
+ */
+export function lessonFailure(item: Pick<LessonItemDto, 'result' | 'submission'>): LessonSubmissionDto | null {
+  return item.result === null && item.submission?.status === 'FAILED' ? item.submission : null;
+}
+
+/** The hand-in is with the teacher: its tile is outlined, as in the scale of the class he sees. */
+export function waitsForTeacher(item: Pick<LessonItemDto, 'result' | 'submission'>): boolean {
+  return item.result === null && item.submission?.status === 'DONE' && item.submission.verdict === 'UNCERTAIN';
 }
 
 /**

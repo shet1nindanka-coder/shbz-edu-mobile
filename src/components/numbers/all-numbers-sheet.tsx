@@ -23,7 +23,8 @@ export type AllNumbersSheetProps = {
 /**
  * «Все номера» (docs/design/glass-over-paper.md §7, principle 5): every number of a set in one sheet,
  * grouped by status — «не решено», the unmarked, «с ошибками», «решено». When all numbers share a
- * prefix the tiles show the last three digits; the range under the title gives the whole numbers.
+ * prefix the tiles show the last three digits and the line under the title says what they begin with. Whole numbers need no
+ * line: «204–211» was read as «everything from 204 to 211».
  */
 export function AllNumbersSheet({ visible, onClose, numbers, selectedId, onSelect, title, testID }: AllNumbersSheetProps) {
   const styles = useStyles();
@@ -32,16 +33,14 @@ export function AllNumbersSheet({ visible, onClose, numbers, selectedId, onSelec
   const statuses = m.common.statuses;
   const prefix = commonPrefixLength(numbers);
   const groups = groupByStatus(numbers);
-  const first = numbers[0]?.number;
-  const last = numbers[numbers.length - 1]?.number;
   const toneColor = (status: StatusKey) => (status === 'none' ? theme.colors.label : theme.status[status].text);
 
   return (
     <BottomSheet visible={visible} onClose={onClose} closeLabel={m.common.actions.close} title={title ?? m.common.numbers.all} testID={testID}>
       <View style={styles.body}>
-        {first && last && numbers.length > 1 ? (
-          <Text variant="small" color="textMuted" tabular>
-            {format(m.common.numbers.range, { first, last })}
+        {prefix > 0 ? (
+          <Text variant="small" color="textMuted" tabular testID={testID ? `${testID}-prefix` : undefined}>
+            {format(m.common.numbers.prefix, { prefix: numbers[0]?.number.slice(0, prefix) ?? '' })}
           </Text>
         ) : null}
         {groups.map((group) => (

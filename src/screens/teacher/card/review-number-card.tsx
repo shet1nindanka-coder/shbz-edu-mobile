@@ -2,15 +2,16 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import type { HomeworkNumberStatus, TeacherHomeworkCheckResult, TeacherHomeworkNumber } from '@/api/types';
+import { ClearedMark, useClearedMark } from '@/components/cleared-mark';
 import { DisclosureRow } from '@/components/disclosure-row';
 import { MathContent, MathInlineText } from '@/components/math';
 import { shortenRecognizedAnswer } from '@/domain/latex-inline';
+import { HOMEWORK_STATUS_ORDER } from '@/domain/statuses';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { Card, Chip, PressableScale, Text, TextButton, useStatusAnnouncement } from '@/ui';
+import { Card, Chip, PressableScale, StatusOptionGroup, Text, TextButton, useStatusAnnouncement } from '@/ui';
 
-import { hasResultDiagnostics } from './review-logic';
-import { StatusMarks } from './status-marks';
+import { hasResultDiagnostics, numberWord } from './review-logic';
 
 export type ReviewNumberCardProps = {
   /** The number with its current colour (an in-flight mark already applied). */
@@ -35,8 +36,9 @@ const NONE = '—';
 /**
  * Everything about one number of a homework in the review (docs/spec/04-teacher-students.md S4 "number
  * card"), shown in the sheet a number row opens: the AI verdict of the latest finished check, what the
- * model recognised and said — with its formulas typeset, the screen reader gets the source — the student's note, the three status marks — the filled one IS the current
- * status, so there is no status label next to them (docs/design/glass-over-paper.md §1a) — the staff-only
+ * model recognised and said — with its formulas typeset, the screen reader gets the source — the student's note, the three
+ * statuses in words (a turned-back arrow read as «cancel»; there is room for the words here, unlike in a row of the list) — the
+ * filled one IS the current status, so there is no status label next to them (docs/design/glass-over-paper.md §1a) — the staff-only
  * diagnostics, the statement with the reference answer on demand and the way to the status history.
  */
 export function ReviewNumberCard({ number, result, lessonMode, saving, blocked, error, onStatus, onHistory }: ReviewNumberCardProps) {
@@ -52,13 +54,15 @@ export function ReviewNumberCard({ number, result, lessonMode, saving, blocked, 
 
   const recognized = result && result.verdict !== 'UNCERTAIN' ? (result.recognizedAnswer ?? '').trim() : '';
   const shortRecognized = recognized ? shortenRecognizedAnswer(recognized) : '';
+  const statuses = m.common.statuses;
+  const { mark, restore } = useClearedMark(number.homeworkNumberId, number.status, onStatus);
   const showDiagnostics = !lessonMode && result !== undefined && hasResultDiagnostics(result);
 
   return (
     <View style={styles.card} testID={`review-number-${number.homeworkNumberId}`}>
-      {/* A colour only where the verdict asks for attention; «Верно» is a plain fact. */}
+      {/* A colour only where the verdict asks for attention; «Верно» is a plain fact, and so is what the teacher has overruled. */}
       {result ? (
-        result.verdict === 'INCORRECT' ? (
+        result.verdict === 'INCORRECT' && numberWord(number.status, result.verdict) === 'ai' ? (
           <Chip tone="red" label={t.verdict.INCORRECT.chip} style={styles.verdict} />
         ) : (
           <Text variant="small" color="textMuted">
@@ -98,13 +102,18 @@ export function ReviewNumberCard({ number, result, lessonMode, saving, blocked, 
         </Card>
       ) : null}
 
-      <StatusMarks
-        accessibilityLabel={format(m.teacher.review.statusAria, { n: number.number })}
-        value={number.status}
-        onChange={onStatus}
-        disabled={saving || blocked}
-        testID={`review-number-sheet-status-${number.homeworkNumberId}`}
-      />
+      <View style={styles.marks}>
+        <ClearedMark onRestore={restore} disabled={saving || blocked} testID={`review-number-sheet-cleared-${number.homeworkNumberId}`} />
+        <StatusOptionGroup
+          accessibilityLabel={format(m.teacher.review.statusAria, { n: number.number })}
+          options={HOMEWORK_STATUS_ORDER.map((status) => ({ value: status, label: statuses[status].label, tone: status, accessibilityLabel: statuses[status].group }))}
+          value={number.status}
+          onChange={mark}
+          columns={3}
+          disabled={saving || blocked}
+          testID={`review-number-sheet-status-${number.homeworkNumberId}`}
+        />
+      </View>
 
       {error ? (
         <Text variant="captionStrong" color="dangerText" accessibilityRole="alert" testID={`review-number-error-${number.homeworkNumberId}`}>
@@ -187,6 +196,7 @@ export function ReviewNumberCard({ number, result, lessonMode, saving, blocked, 
 const useStyles = makeStyles((t) => ({
   card: { gap: t.space.md, paddingBottom: t.space.sm },
   verdict: { alignSelf: 'flex-start' },
+  marks: { gap: t.space.xs },
   diagnostics: { gap: t.space.xxs, paddingLeft: t.sizes.icon.sm + t.space.sm, paddingBottom: t.space.xs },
   note: { gap: t.space.xxs },
   condition: { gap: t.space.xs },

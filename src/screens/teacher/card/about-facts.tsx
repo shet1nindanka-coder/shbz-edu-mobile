@@ -9,7 +9,7 @@ import { makeStyles, useTheme } from '@/theme';
 import { Card, Chip, StatusBar, Text } from '@/ui';
 
 import { joinFacts, unbrokenFacts } from '../facts-line';
-import { daysAgoText, lessonExtraTopics, overviewHomeworkChip, overviewLessonResult, overviewMistakes, weekBarHeights } from './about-logic';
+import { daysAgoText, lessonExtraTopics, markedCounts, overviewHomeworkChip, overviewLessonResult, overviewMistakes, weekBarHeights } from './about-logic';
 
 export type AboutFactsProps = {
   overview: StudentOverviewDto;
@@ -32,7 +32,7 @@ const WEEK_BAR_MAX = 40;
 export function AboutFacts({ overview, now, columns, tail }: AboutFactsProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const { dict, locale, zone } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.students.about;
   const { current, level, weak, discipline } = overview;
   const mistakes = overviewMistakes(weak.mistakes, t);
@@ -62,7 +62,7 @@ export function AboutFacts({ overview, now, columns, tail }: AboutFactsProps) {
               />
               {/* Under the bar, not next to the title: a long topic pushed the day onto a line of its own. */}
               <View style={styles.topicFoot}>
-                <Muted>{format(t.current.homeworkResult, { solved: topic.green + topic.yellow, total: topic.total })}</Muted>
+                <Muted>{unbrokenFacts(markedCounts(topic, t, m.teacher.card.countsOf))}</Muted>
                 {topic.lastActivityAt ? <Muted>{daysAgoText(topic.lastActivityAt, now, zone, t, locale)}</Muted> : null}
               </View>
             </View>
@@ -101,11 +101,14 @@ export function AboutFacts({ overview, now, columns, tail }: AboutFactsProps) {
                     <Chip label={chip.label} tone={chip.tone} size="sm" />
                   </View>
                   <Muted>
-                    {format(t.current.homeworkResult, {
-                      solved: homework.green + homework.yellow,
-                      total: homework.total,
-                    })}
-                    {homework.deadlineAt ? ` · ${format(t.current.homeworkDeadline, { date: date(homework.deadlineAt) })}` : ''}
+                    {unbrokenFacts(
+                      [
+                        markedCounts(homework, t, m.teacher.card.countsOf),
+                        homework.deadlineAt ? format(t.current.homeworkDeadline, { date: date(homework.deadlineAt) }) : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · '),
+                    )}
                   </Muted>
                 </View>
               );
@@ -377,7 +380,8 @@ const useStyles = makeStyles((t) => ({
   fact: { gap: t.space.xxs, minWidth: 0 },
   list: { gap: t.space.md },
   topic: { gap: t.space.xs },
-  topicFoot: { flexDirection: 'row', justifyContent: 'space-between', gap: t.space.md },
+  // The day takes a line of its own where it has no room beside the counts.
+  topicFoot: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: t.space.md, rowGap: t.space.xxxs },
   lesson: { gap: t.space.xxxs },
   homework: { gap: t.space.xxxs },
   homeworkHead: {

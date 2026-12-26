@@ -1,6 +1,6 @@
 import { View } from 'react-native';
 
-import { keepWhen } from '@/domain/keep-together';
+import { keepTimes, keepWhen } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Icon, PressableScale, SectionCaption, Text } from '@/ui';
@@ -14,6 +14,44 @@ export type LaterLessonsProps = {
   /** «Ещё сегодня: 1» opens the schedule. */
   onMore: () => void;
 };
+
+export type LiveLessonsProps = {
+  /** The other lessons that are on right now (`alsoLive`); nothing — nothing is drawn. */
+  lessons: readonly { id: string; who: string }[];
+  /** A row opens the board of its lesson. */
+  onOpen: (lesson: { id: string }) => void;
+};
+
+/** «Идёт  Открытое занятие · Логарифмические уравнения»: a second lesson that is on beside the shown one, under a hairline of its card. */
+export function LiveLessons({ lessons, onOpen }: LiveLessonsProps) {
+  const styles = useStyles();
+  const { dict } = useI18n();
+  const live = dict.planner.lessonStatus.ACTIVE;
+  if (lessons.length === 0) return null;
+  return (
+    <View style={styles.block} testID="teacher-home-live">
+      {lessons.map((lesson) => (
+        <PressableScale
+          key={lesson.id}
+          accessibilityRole="button"
+          accessibilityLabel={`${live}, ${lesson.who}`}
+          scaleTo={1}
+          onPress={() => onOpen(lesson)}
+          testID={`teacher-home-live-${lesson.id}`}
+          style={styles.row}
+          pressedStyle={styles.pressed}
+        >
+          <Text variant="bodyStrong" color="greenText">
+            {live}
+          </Text>
+          <Text variant="body" numberOfLines={2} style={styles.text}>
+            {keepTimes(lesson.who)}
+          </Text>
+        </PressableScale>
+      ))}
+    </View>
+  );
+}
 
 /**
  * What comes after the nearest lesson, under a hairline of the same card (owner 24.12.2026, 99 §7.2): the overview shows the

@@ -125,7 +125,7 @@ describe('selectable number card (#237)', () => {
     await view.rerender(
       wrap(<NumberSelectCard number="120" status={null} selected conditionLatex={null} onToggle={() => undefined} testID="card" />),
     );
-    expect(view.getByTestId('card').props.accessibilityLabel).toBe('Выбрать № 120, Не отмечено');
+    expect(view.getByTestId('card').props.accessibilityLabel).toBe('Выбрать № 120, Не отмечено, Условия на платформе нет');
     await view.unmount();
   });
 

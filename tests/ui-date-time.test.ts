@@ -14,6 +14,7 @@ import {
   dayOfFieldValue,
   formatDateTimeDisplay,
   formatDateTimeValue,
+  fieldDisplayEms,
   formatFieldDisplay,
   isDayInBounds,
   laterDay,
@@ -181,15 +182,23 @@ describe('date-time field: the date-only form and the lesson-start rules', () =>
     assert.equal(dayOfFieldValue(''), null);
   });
 
-  it('shows a date-only value as the site does: «01.12.2026, --:--»; the date mode shows the day alone', () => {
-    assert.equal(formatFieldDisplay('2026-12-01'), '01.12.2026, --:--');
-    assert.equal(formatFieldDisplay('2026-12-01', 'en'), '01/12/2026, --:--');
-    assert.equal(formatFieldDisplay('2026-12-01T18:15'), '01.12.2026, 18:15');
-    assert.equal(formatFieldDisplay('2026-12-01T18:15', 'en'), '01/12/2026, 18:15');
-    assert.equal(formatFieldDisplay('2026-12-01', 'ru', 'date'), '01.12.2026');
-    assert.equal(formatFieldDisplay('2026-12-01T18:15', 'ru', 'date'), '01.12.2026');
+  it('shows the weekday before the date, also for a date-only value («--:--») and in the date mode', () => {
+    assert.equal(formatFieldDisplay('2027-01-01T23:59'), 'пт, 01.01.2027, 23:59');
+    assert.equal(formatFieldDisplay('2027-01-01T23:59', 'en'), 'Fri, 01/01/2027, 23:59');
+    assert.equal(formatFieldDisplay('2026-12-01'), 'вт, 01.12.2026, --:--');
+    assert.equal(formatFieldDisplay('2026-12-01', 'en'), 'Tue, 01/12/2026, --:--');
+    // The day of the wall clock itself, whatever the zone of the device and the hour.
+    assert.equal(formatFieldDisplay('2026-12-06T00:05'), 'вс, 06.12.2026, 00:05');
+    assert.equal(formatFieldDisplay('2026-12-01', 'ru', 'date'), 'вт, 01.12.2026');
+    assert.equal(formatFieldDisplay('2026-12-01T18:15', 'ru', 'date'), 'вт, 01.12.2026');
     assert.equal(formatFieldDisplay(''), '');
     assert.equal(formatFieldDisplay('garbage', 'en', 'date'), '');
+  });
+
+  it('a field too narrow for the weekday shows the site\'s text: the date and the year whole', () => {
+    assert.equal(formatFieldDisplay('2027-01-01T23:59', 'ru', 'datetime', { weekday: false }), '01.01.2027, 23:59');
+    assert.equal(formatFieldDisplay('2026-12-01', 'ru', 'date', { weekday: false }), '01.12.2026');
+    assert.ok(fieldDisplayEms('пт, 01.01.2027') > fieldDisplayEms('01.01.2027'));
   });
 
   it('picking a day: a lesson start stays the day alone, a deadline gets 23:59, a chosen time is kept', () => {

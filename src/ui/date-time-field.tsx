@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Platform, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { pickerTimeMissing, pickerValueInPast } from '@/domain/datetime-picker-value';
-import { makeStyles } from '@/theme';
+import { makeStyles, useTheme } from '@/theme';
 
 import { withErrorHint } from './a11y';
 import { BottomSheet } from './bottom-sheet';
@@ -12,6 +12,7 @@ import { mskToday } from '@/domain/moscow-time';
 
 import {
   currentToday,
+  fieldDisplayEms,
   formatFieldDisplay,
   isDayInBounds,
   laterDay,
@@ -136,13 +137,21 @@ export function DateTimeField({
   style,
 }: DateTimeFieldProps) {
   const styles = useStyles();
-  const { minimumFontScale } = useTextScale();
+  const theme = useTheme();
+  const { scale, minimumFontScale } = useTextScale();
   const [open, setOpen] = useState(false);
+  /** Width of the text in the field, 0 until measured. */
+  const [room, setRoom] = useState(0);
   const dateOnly = mode === 'date';
   // The site's `futureOnly`: a lesson start has no past days or hours.
   const futureOnly = requireTime && !dateOnly;
   const display = formatFieldDisplay(value, locale, mode);
   const compact = variant === 'compact';
+  // «пт, 01.01.2027, 23:59». Where even the shrunken text has no room for it the weekday goes, never the year. (A browser does
+  // not shrink a text.)
+  const textScale = scale * (Platform.OS === 'web' ? 1 : minimumFontScale);
+  const cramped = !compact && room > 0 && room < fieldDisplayEms(display) * theme.typography.bodyMedium.fontSize * textScale;
+  const fieldText = cramped ? formatFieldDisplay(value, locale, mode, { weekday: false }) : display;
   const resolveToday = useTodayResolver(today);
   const todayKey = resolveToday();
   const lowerDay = laterDay(disablePastDays || futureOnly ? todayKey : null, minDay ?? null);
@@ -203,9 +212,10 @@ export function DateTimeField({
         adjustsFontSizeToFit={!compact}
         minimumFontScale={minimumFontScale}
         tabular
+        onLayout={compact ? undefined : (event) => setRoom(Math.round(event.nativeEvent.layout.width))}
         style={compact ? null : styles.value}
       >
-        {display || placeholder}
+        {fieldText || placeholder}
       </Text>
       {compact ? null : <Icon name="calendar" size={16} color="kicker" />}
     </PressableScale>

@@ -16,8 +16,8 @@ import { ProfileSection } from './settings/ProfileSection';
 /**
  * `shell.settings` — «Профиль» (docs/spec/01-shell-auth.md §1.5; layout: docs/design/glass-over-paper.md
  * §8): opened by the avatar of a screen header. Top to bottom: who is signed in; the rows that lead on —
- * «Баллы» for a student, «Имя и пароль», the demo data of mock builds; the interface switches; the
- * app-only blocks (biometric lock, reminders, saved data); and «Выйти».
+ * «Имя и пароль», «Баллы ЕГЭ и ОГЭ» for a student, the demo data of mock builds; the interface switches; the
+ * app-only blocks (biometric lock, reminders, saved data); and «Выйти», last, where no thumb passes on the way to a switch.
  *
  * The forms — the display name and the password — are folded behind «Имя и пароль»: the screen starts
  * with what one looks at, not with what one rarely edits.
@@ -86,6 +86,7 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
       </Card>
 
       <ListCard testID="settings-links">
+        <ListRow title={m.shell.settings.account} left={rowIcon('user')} inset={rowInset} chevron onPress={() => setAccountOpen(true)} testID="settings-account" />
         {user.role === 'STUDENT' ? (
           <ListRow
             title={m.shell.settings.scores}
@@ -96,12 +97,16 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
             testID="settings-student-info"
           />
         ) : null}
-        <ListRow title={m.shell.settings.account} left={rowIcon('user')} inset={rowInset} chevron onPress={() => setAccountOpen(true)} testID="settings-account" />
         {IS_MOCK_BUILD ? (
           <ListRow title={m.shell.demo.title} left={rowIcon('database')} inset={rowInset} chevron onPress={navigation.openDemoData} testID="settings-demo-data" />
         ) : null}
       </ListCard>
-
+    </>
+  );
+  const device = (
+    <>
+      <InterfaceSection />
+      <AppSection />
       <Button
         label={signingOut ? m.shell.settings.signingOut : dict.nav.logout}
         variant="danger"
@@ -111,12 +116,6 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
         onPress={requestLogout}
         testID="settings-logout"
       />
-    </>
-  );
-  const device = (
-    <>
-      <InterfaceSection />
-      <AppSection />
     </>
   );
 

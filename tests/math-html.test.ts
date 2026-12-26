@@ -22,6 +22,7 @@ import {
   renderTex
 } from "@/components/math/math-html";
 import { buildRenderCall, getMathShellHtml, parseShellMessage } from "@/components/math/math-shell";
+import { MATH_WHOLE_VAR, WHOLE_FORMULAS_SCRIPT } from "@/components/math/whole-formulas";
 import { buildMathCssVars, MATH_CONTENT_CSS } from "@/components/math/math-styles";
 import { LruCache } from "@/components/math/lru-cache";
 import { parseMathContent } from "@/components/math/parse-math-content";
@@ -189,11 +190,49 @@ test("shell: self-contained page with the bridge and the line-break function", (
   assert.match(shell, /^<!doctype html>/);
   assert.match(shell, /user-scalable=no/);
   assert.match(shell, /function applyMathLineBreaks\(root\)/);
+  // Which formulas stay whole is settled before the signs of the broken ones are repeated.
+  assert.match(shell, /function keepFormulasWhole\(root\)/);
+  assert.match(shell, /keepFormulasWhole\(root\);\s+applyMathLineBreaks\(root\);/);
   assert.match(shell, /window\.__render = function/);
   assert.match(shell, /<div id="root" class="shbz-math"><\/div>/);
   // Nothing is fetched: no link/script/img with a src, no http(s) URL outside the KaTeX licence comment.
   assert.doesNotMatch(shell, /<link|<img|<script src|<iframe/);
   assert.equal(shell.split("<script>").length - 1, 1);
+});
+
+test("a formula that fits a line is not torn; a longer one, a display one and a card of the board break as on the site", () => {
+  const keepFormulasWhole = new Function(`${WHOLE_FORMULAS_SCRIPT}; return keepFormulasWhole;`)() as (roots: unknown) => void;
+  const box = (width: number) => ({ getBoundingClientRect: () => ({ width }) });
+  const formula = (widths: number[], display = false) => {
+    const removed: string[] = [];
+    const clone = { parentNode: { removeChild: () => removed.push("clone") } };
+    return {
+      style: { whiteSpace: "" },
+      removed,
+      closest: () => (display ? {} : null),
+      querySelectorAll: (selector: string) => (selector.includes("clone") ? [clone] : widths.map(box)),
+    };
+  };
+  const root = (formulas: unknown[], width: number, whole = "") => ({
+    ...box(width),
+    style: { getPropertyValue: (name: string) => (name === MATH_WHOLE_VAR ? whole : "") },
+    querySelectorAll: () => formulas,
+  });
+  const [fits, exact, long, shown, onBoard] = [formula([40, 60, 50]), formula([150, 142]), formula([200, 93]), formula([40], true), formula([40])];
+  keepFormulasWhole([root([fits, exact, long, shown], 292), root([onBoard], 292, "0"), null]);
+  assert.deepEqual([fits, exact, long, shown, onBoard].map((entry) => entry.style.whiteSpace), ["nowrap", "nowrap", "", "", ""]);
+  // The repeated signs of the last pass went before the measuring.
+  assert.deepEqual([fits.removed.length, onBoard.removed.length], [1, 0]);
+  // The phone is turned, the text is larger: the same formula no longer fits and may break again.
+  keepFormulasWhole(root([fits], 140));
+  assert.equal(fits.style.whiteSpace, "");
+});
+
+test("a statement with an unreadable formula is known as broken from what was drawn", () => {
+  assert.equal(buildMathDocument("Найдите $\\frac{1}{x$ при $x = 2$.").broken, true);
+  assert.equal(buildMathDocument("$$\\frac{1}{x + \\sqrt{2$$").broken, true);
+  assert.equal(buildMathDocument('Текст <code class="mc-error"> и $x = 2$.').broken, false);
+  assert.equal(buildMathDocument("Просто текст.").broken, false);
 });
 
 test("render call is one JS statement with JSON-encoded arguments", () => {

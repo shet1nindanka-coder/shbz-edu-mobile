@@ -13,9 +13,11 @@ import { getDictionary } from "../src/i18n/get-dictionary";
 import { GALLERY_COLLAPSED_LIMIT, collapseGallery } from "../src/screens/student/work/logic";
 import { keepTogether } from "../src/domain/keep-together";
 import {
+  boardPdfNote,
   bucketByDay,
   buildScheduleWeeks,
   cancelBlockedReason,
+  clashingLessons,
   fewSeatsLeft,
   isGreenBadge,
   joinFacts,
@@ -37,7 +39,7 @@ import {
 } from "../src/screens/student/study/schedule-model";
 
 const ru = getDictionary("ru");
-const card = ru.schedule.card;
+const card = { ...ru.schedule.card, individual: "Индивидуальное" };
 const MSK = fixedOffsetZone(180);
 const NEW_YORK = fixedOffsetZone(-300);
 
@@ -92,27 +94,69 @@ describe("the two lists under the calendar", () => {
     assert.deepEqual(sections.mine.map((entry) => entry.id), ["mine", "assigned", "mine-live"]);
   });
 
-  it("keeps a started open lesson in «Открытые» only while the student can ask, waits, or was declined", () => {
-    assert.deepEqual(sections.open.map((entry) => entry.id), ["open", "full", "live-request", "live-requested", "live-declined"]);
+  // Testers, 26.12.2026: a full lesson under «Можно записаться» cannot be signed up for; it stays in its day under the month.
+  it("keeps under «Можно записаться» only what the student can ask for, waits on, or was declined at", () => {
+    assert.deepEqual(sections.open.map((entry) => entry.id), ["open", "live-request", "live-requested", "live-declined"]);
   });
 });
 
 describe("a lesson row", () => {
-  it("offers the site's actions by the signup state, and «Перейти к уроку» while an own lesson is on", () => {
-    assert.deepEqual(lessonActions(lesson({ id: "a", signup: "available" })), { mutation: "signUp", goToLesson: false });
-    assert.deepEqual(lessonActions(lesson({ id: "b", signup: "enrolled", enrolled: true })), { mutation: "cancel", goToLesson: false });
-    assert.deepEqual(lessonActions(lesson({ id: "c", signup: "request", status: "ACTIVE" })), { mutation: "requestJoin", goToLesson: false });
-    assert.deepEqual(lessonActions(lesson({ id: "d", signup: "requested", status: "ACTIVE" })), { mutation: "withdrawRequest", goToLesson: false });
-    assert.deepEqual(lessonActions(lesson({ id: "e", signup: "locked", enrolled: true, status: "ACTIVE" })), { mutation: null, goToLesson: true });
-    assert.deepEqual(lessonActions(lesson({ id: "f", signup: null, isOpen: false, enrolled: true, status: "ACTIVE" })), { mutation: null, goToLesson: true });
-    for (const signup of ["full", "declined", "locked", "closed"] as const) {
-      assert.deepEqual(lessonActions(lesson({ id: signup, signup })), { mutation: null, goToLesson: false });
-    }
+  // 12 December 2026, 17:00 in Moscow: an hour before the lesson of the fixture.
+  const BEFORE = Date.parse("2026-12-12T14:00:00.000Z");
+
+  it("offers the site's actions by the signup state", () => {
+    const mutationOf = (patch: Partial<ScheduleLessonDto>) => lessonActions(lesson({ id: "a", ...patch }), BEFORE).mutation;
+    assert.equal(mutationOf({ signup: "available" }), "signUp");
+    assert.equal(mutationOf({ signup: "enrolled", enrolled: true }), "cancel");
+    assert.equal(mutationOf({ signup: "request", status: "ACTIVE" }), "requestJoin");
+    assert.equal(mutationOf({ signup: "requested", status: "ACTIVE" }), "withdrawRequest");
+    for (const signup of ["full", "declined", "locked", "closed"] as const) assert.equal(mutationOf({ signup }), null, signup);
+  });
+
+  it("«Перейти к занятию» of an own lesson: from five minutes before the start through twenty minutes after the end", () => {
+    // 18:00 – 19:30 in Moscow.
+    const goes = (at: string, patch: Partial<ScheduleLessonDto> = {}) =>
+      lessonActions(lesson({ id: "a", enrolled: true, signup: "locked", ...patch }), Date.parse(`2026-12-12T${at}:00.000Z`)).goToLesson;
+    assert.equal(goes("14:54"), false);
+    assert.equal(goes("14:55"), true);
+    assert.equal(goes("15:30", { status: "ACTIVE" }), true);
+    assert.equal(goes("16:49", { status: "FINISHED", openForWork: true }), true);
+    assert.equal(goes("16:51", { status: "FINISHED" }), false);
+    // Finished early by the teacher; and a lesson of others is never entered from here.
+    assert.equal(goes("15:30", { status: "FINISHED" }), false);
+    assert.equal(goes("15:30", { status: "ACTIVE", enrolled: false, signup: "request" }), false);
+  });
+
+  it("an own lesson that is over says what became of its board: the PDF comes when the board closes, an hour after the end", () => {
+    const note = (at: string, patch: Partial<ScheduleLessonDto> = {}) =>
+      boardPdfNote(lesson({ id: "a", enrolled: true, signup: "locked", status: "FINISHED", ...patch }), Date.parse(at));
+    assert.equal(note("2026-12-12T17:29:00.000Z"), "boardPdfLater");
+    assert.equal(note("2026-12-12T17:30:00.000Z"), "boardPdfNone");
+    assert.equal(note("2026-12-14T17:30:00.000Z", { boardPdfUntil: "2026-12-19T17:30:00.000Z" }), null);
+    assert.equal(note("2026-12-12T17:29:00.000Z", { enrolled: false, signup: "closed" }), null);
+    assert.equal(note("2026-12-12T15:30:00.000Z", { status: "ACTIVE" }), null);
+  });
+
+  it("names the student's other lessons that go at the same time; touching ends are no clash", () => {
+    const at = (id: string, startsAt: string, patch: Partial<ScheduleLessonDto> = {}) => lesson({ id, startsAt: `2026-12-12T${startsAt}:00.000Z`, enrolled: true, signup: "enrolled", ...patch });
+    const wanted = lesson({ id: "wanted" });
+    const lessons = [
+      wanted,
+      at("inside", "15:30", { durationMinutes: 30 }),
+      at("begins-before", "14:00"),
+      at("ends-at-its-start", "13:30"),
+      at("starts-at-its-end", "16:30"),
+      at("over", "15:00", { status: "FINISHED" }),
+      at("others", "15:00", { enrolled: false, signup: "available" }),
+    ];
+    assert.deepEqual(clashingLessons(wanted, lessons).map((entry) => entry.id), ["begins-before", "inside"]);
+    // An own lesson does not clash with itself.
+    assert.deepEqual(clashingLessons(lessons[1]!, lessons).map((entry) => entry.id), []);
   });
 
   it("«Отменить запись» stands at every own lesson that is not over: a press or a cause, never neither", () => {
     const own = (patch: Partial<ScheduleLessonDto>) => lesson({ id: "x", enrolled: true, ...patch });
-    const offers = (row: ScheduleLessonDto) => [lessonActions(row).mutation, cancelBlockedReason(row)];
+    const offers = (row: ScheduleLessonDto) => [lessonActions(row, BEFORE).mutation, cancelBlockedReason(row)];
     assert.deepEqual(offers(own({ signup: "enrolled" })), ["cancel", null]);
     // An open lesson that has begun; a lesson the teacher set up, before the start and while it runs.
     assert.deepEqual(offers(own({ signup: "locked", status: "ACTIVE" })), [null, "cancelStarted"]);
@@ -130,15 +174,17 @@ describe("a lesson row", () => {
     }
   });
 
-  it("carries one label: the status first, then the student's state", () => {
+  it("carries one label: the answer to his request, the status, then the student's state", () => {
     assert.equal(lessonBadge(lesson({ id: "a", status: "ACTIVE", enrolled: true, signup: "locked" })), "statusActive");
     assert.equal(lessonBadge(lesson({ id: "b", status: "FINISHED", signup: "closed" })), "statusFinished");
     assert.equal(lessonBadge(lesson({ id: "c", enrolled: true, signup: "enrolled" })), "enrolledBadge");
     assert.equal(lessonBadge(lesson({ id: "d", enrolled: true, isOpen: false, signup: null })), "assignedBadge");
     assert.equal(lessonBadge(lesson({ id: "e", signup: "full" })), "fullBadge");
     assert.equal(lessonBadge(lesson({ id: "f", signup: "available" })), null);
-    // A started lesson says «Идёт сейчас» — the request state is in the sheet.
-    assert.equal(lessonBadge(lesson({ id: "g", status: "ACTIVE", signup: "requested" })), "statusActive");
+    // «Попроситься» was pressed at a lesson that is on: the row says what he waits for (testers, 26.12.2026).
+    assert.equal(lessonBadge(lesson({ id: "g", status: "ACTIVE", signup: "requested" })), "requestedBadge");
+    assert.equal(lessonBadge(lesson({ id: "h", status: "ACTIVE", signup: "declined" })), "declinedBadge");
+    assert.equal(lessonBadge(lesson({ id: "i", status: "ACTIVE", signup: "request" })), "statusActive");
     assert.equal(lessonBadge({ status: "PLANNED", enrolled: false, isOpen: true, signup: "requested" }), "requestedBadge");
     assert.equal(lessonBadge({ status: "PLANNED", enrolled: false, isOpen: true, signup: "declined" }), "declinedBadge");
     assert.equal(lessonBadge({ status: "PLANNED", enrolled: false, isOpen: true, signup: "request" }), "requestBadge");
@@ -155,18 +201,24 @@ describe("a lesson row", () => {
     assert.equal(rowBadge(lesson({ id: "f", signup: "available" })), null);
   });
 
-  it("paints only the site's green labels green", () => {
-    assert.equal(isGreenBadge("statusActive", { isOpen: true }), true);
-    assert.equal(isGreenBadge("enrolledBadge", { isOpen: true }), true);
-    assert.equal(isGreenBadge("requestedBadge", { isOpen: true }), true);
-    assert.equal(isGreenBadge("assignedBadge", { isOpen: false }), false);
-    assert.equal(isGreenBadge("fullBadge", { isOpen: true }), false);
+  // Testers, 26.12.2026: «Идёт сейчас» of everybody's lessons was the brightest thing of a day, one's own was grey.
+  it("green is of the student's own lessons while they are not over, and of the request he waits on", () => {
+    const own = { enrolled: true, status: "PLANNED" } as const;
+    for (const key of ["statusActive", "enrolledBadge", "assignedBadge"] as const) {
+      assert.equal(isGreenBadge(key, own), true, key);
+      assert.equal(isGreenBadge(key, { enrolled: true, status: "FINISHED" }), false, key);
+    }
+    assert.equal(isGreenBadge("statusActive", { enrolled: false, status: "ACTIVE" }), false);
+    assert.equal(isGreenBadge("requestedBadge", { enrolled: false, status: "ACTIVE" }), true);
+    assert.equal(isGreenBadge("fullBadge", { enrolled: false, status: "PLANNED" }), false);
   });
 
   it("names the leaders, or says nobody leads it yet", () => {
     assert.equal(teachersLine(lesson({ id: "a" }), card), "Ведёт Анна Смирнова");
     assert.equal(teachersLine(lesson({ id: "b", teacherNames: ["Анна", "Игорь"] }), card), "Ведут: Анна, Игорь");
     assert.equal(teachersLine(lesson({ id: "c", teacherNames: [], hasTeacher: false }), card), "Ведущий пока не назначен");
+    // One that is over does not wait for a leader any more.
+    assert.equal(teachersLine(lesson({ id: "e", teacherNames: [], hasTeacher: false, status: "FINISHED" }), card), null);
     // The leader is a developer: nobody is named, and the lesson is not «without a leader» either.
     assert.equal(teachersLine(lesson({ id: "d", teacherNames: [], hasTeacher: true }), card), null);
   });
@@ -195,7 +247,7 @@ describe("a lesson row", () => {
     // Under «Мои занятия», where the title says whose lesson it is.
     const facts = (patch: Partial<ScheduleLessonDto>) => {
       const { lead, caption, seats } = lessonRowFacts(lesson({ id: "x", ...patch }), card, { ownSaid: true });
-      return [lead?.text ?? null, plain(caption), seats ? `${seats.taken}/${seats.capacity}` : null];
+      return [lead ? plain(lead.text) : null, plain(caption), seats ? `${seats.taken}/${seats.capacity}` : null];
     };
     const who = "Ведёт Анна Смирнова";
     assert.deepEqual(facts({}), [null, who, "4/10"]);
@@ -206,20 +258,21 @@ describe("a lesson row", () => {
     assert.deepEqual(facts({ taken: 8, enrolled: true, signup: "enrolled" }), [null, who, "8/10"]);
     assert.deepEqual(facts({ taken: 8, status: "FINISHED", signup: "closed" }), [null, who, "8/10"]);
     assert.deepEqual(facts({ capacity: null, taken: 2, teacherNames: [], hasTeacher: false }), [null, "Ведущий пока не назначен · Записано: 2", null]);
-    assert.deepEqual(facts({ isOpen: false, enrolled: true, signup: null }), [null, who, null]);
-    assert.equal(lessonRowFacts(lesson({ id: "y", status: "ACTIVE" }), card).lead?.green, true);
+    assert.deepEqual(facts({ isOpen: false, enrolled: true, signup: null }), [null, `Индивидуальное · ${who}`, null]);
+    assert.deepEqual(facts({ isOpen: false, enrolled: true, signup: null, nameNearTime: "Индивидуальное · Дроби" }), [null, who, null]);
+    assert.equal(lessonRowFacts(lesson({ id: "y", status: "ACTIVE" }), card).lead?.green, false);
   });
 
   it("an own lesson says so itself wherever no title does: the panel of the day, a list of own lessons alone", () => {
     const facts = (patch: Partial<ScheduleLessonDto>) => {
       const { lead, caption } = lessonRowFacts(lesson({ id: "x", ...patch }), card);
-      return [lead?.text ?? null, lead?.green ?? null, plain(caption)];
+      return [lead ? plain(lead.text) : null, lead?.green ?? null, plain(caption)];
     };
     const who = "Ведёт Анна Смирнова";
     assert.deepEqual(facts({ enrolled: true, signup: "enrolled" }), ["Ты в списке", true, who]);
-    assert.deepEqual(facts({ enrolled: true, isOpen: false, signup: null }), ["Назначено учителем", false, who]);
-    // Beside a running lesson it follows the state.
-    assert.deepEqual(facts({ enrolled: true, signup: "locked", status: "ACTIVE" }), ["Идёт сейчас", true, `Ты в списке · ${who}`]);
+    assert.deepEqual(facts({ enrolled: true, isOpen: false, signup: null }), ["Назначено учителем", true, who]);
+    // Beside a running lesson it follows the state, in the same line.
+    assert.deepEqual(facts({ enrolled: true, signup: "locked", status: "ACTIVE" }), ["Идёт сейчас · Ты в списке", true, who]);
     // A lesson that is over is muted as a whole.
     assert.deepEqual(facts({ enrolled: true, signup: "closed", status: "FINISHED" }), ["Ты в списке", false, who]);
     assert.deepEqual(facts({}), [null, null, who]);

@@ -10,6 +10,7 @@ import { useTheme } from '@/theme';
 import { KATEX_CSS } from './generated/katex-css';
 import { buildMathCssVars, MATH_CONTENT_CSS, MATH_ROOT_CLASS } from './math-styles';
 import type { MathViewProps } from './math-view.types';
+import { WHOLE_FORMULAS_GLOBAL, WHOLE_FORMULAS_INLINE_SCRIPT } from './whole-formulas';
 
 const STYLE_ELEMENT_ID = 'shbz-math-css';
 const SCRIPT_ELEMENT_ID = 'shbz-math-line-breaks';
@@ -28,7 +29,7 @@ function ensureDocumentAssets(): void {
     // through a script element needs neither `eval` nor `new Function`.
     const script = document.createElement('script');
     script.id = SCRIPT_ELEMENT_ID;
-    script.textContent = MATH_LINE_BREAKS_INLINE_SCRIPT;
+    script.textContent = `${WHOLE_FORMULAS_INLINE_SCRIPT}\n${MATH_LINE_BREAKS_INLINE_SCRIPT}`;
     document.head.appendChild(script);
   }
 }
@@ -44,11 +45,14 @@ let windowListenerAttached = false;
 
 function flush(): void {
   frame = 0;
-  const apply = (window as unknown as Record<string, unknown>)[MATH_LINE_BREAKS_GLOBAL];
+  const globals = window as unknown as Record<string, unknown>;
   const batch = Array.from(queued).filter((root) => root.isConnected);
   queued.clear();
-  if (typeof apply === 'function' && batch.length > 0) {
-    (apply as (nodes: ParentNode[]) => void)(batch);
+  if (batch.length === 0) return;
+  // Which formulas may break at all comes first: the second pass repeats the signs where a line has broken.
+  for (const name of [WHOLE_FORMULAS_GLOBAL, MATH_LINE_BREAKS_GLOBAL]) {
+    const apply = globals[name];
+    if (typeof apply === 'function') (apply as (nodes: ParentNode[]) => void)(batch);
   }
 }
 

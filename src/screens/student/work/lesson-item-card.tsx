@@ -1,22 +1,19 @@
-import type { ReactNode } from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
 
-import type { LessonItemDto, LessonItemResult, SolutionVerdict } from '@/api/types';
+import type { LessonItemDto } from '@/api/types';
 import { MathContent, MathInlineText } from '@/components/math';
 import { RetryWaitLine, type RetryWaitLineProps } from '@/components/retry-wait';
 import { checkErrorText } from '@/domain/solution-check-error-text';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
-import { Button, Card, Icon, Notice, ProgressBar, Spinner, Text, TextButton } from '@/ui';
+import { Button, Card, Notice, ProgressBar, Spinner, Text, TextButton } from '@/ui';
 
 import { joinFacts } from '../study/schedule-model';
-import { isCheckRunning, lessonItemChip, lessonRemark } from './logic';
+import { isCheckRunning, lessonFailure, lessonOutcome } from './logic';
+import { OutcomeLine } from './outcome-line';
+import { useLessonOutcomeTexts } from './use-lesson-outcome-texts';
 import { PickProblemNotice, type PickProblem } from './use-photo-source';
-
-/** Only «перерешай» asks for attention; every other outcome is a plain caption (the tile carries the colour). */
-const RESULT_ATTENTION: Record<LessonItemResult, boolean> = { SOLVED: false, PARTIAL: false, NOT_SOLVED: true, SKIPPED: false };
-const VERDICT_ATTENTION: Record<SolutionVerdict, boolean> = { CORRECT: false, INCORRECT: true, UNCERTAIN: false };
 
 export type LessonItemCardProps = {
   item: LessonItemDto;
@@ -43,19 +40,21 @@ export type LessonItemCardProps = {
   onDismissPickProblem: () => void;
   /** The photos for this item are being prepared. */
   preparing: boolean;
+  /** Shots of this number that were taken and not sent: the button says so and opens them (`useLessonDrafts`). */
+  kept: number;
   onSubmit: (item: LessonItemDto) => void;
-  /** Node on the right of the number: the time left until the end of the lesson. */
-  aside?: ReactNode;
   /** Layout of the card in its container (a tablet panel stretches it). */
   style?: StyleProp<ViewStyle>;
 };
 
 /**
  * The card of the current problem of a live lesson (docs/spec/03-student-homework-lesson.md §1 L2 "Lesson
- * item card"; layout: docs/design/glass-over-paper.md §8, §1a): the number with the time left; what it is — its topic when the
- * lesson is of several, «дополнительный» (nothing above the cards says that, 98 §3.7); the outcome in a word or the running
- * check; the statement, the check's remark, and the one main action of the screen: «Сдать фото». The number in the button is
- * said to a screen reader only. The control is visible only while the item can be submitted.
+ * item card"; layout: docs/design/glass-over-paper.md §8, §1a): the number; what it is — its topic when the
+ * lesson is of several, «дополнительный» (nothing above the cards says that, 98 §3.7); the outcome in one line, glyph and words
+ * in the colour of the tile, or the running check; the statement, the check's remark, and the one main action of the screen:
+ * «Сдать фото». The number in the button is said to a screen reader only. The control is visible only while the item can be
+ * submitted; once there is nothing the student has to do about the number it is an ordinary one, not the call of the screen.
+ * The time left is of the lesson, not of the number, and stands in the line over the numbers.
  */
 export function LessonItemCard({
   item,
@@ -72,8 +71,8 @@ export function LessonItemCard({
   pickProblem,
   onDismissPickProblem,
   preparing,
+  kept,
   onSubmit,
-  aside,
   style,
 }: LessonItemCardProps) {
   const styles = useStyles();
@@ -82,30 +81,26 @@ export function LessonItemCard({
 
   const submission = item.submission;
   const checking = isCheckRunning(submission?.status);
-  const chip = lessonItemChip(item);
   const showSubmit = item.canSubmit || uploading;
 
-  const outcome = chip?.kind === 'result' ? t.results[chip.result] : chip?.kind === 'verdict' ? t.verdicts[chip.verdict] : null;
-  const attention = chip?.kind === 'result' ? RESULT_ATTENTION[chip.result] : chip?.kind === 'verdict' ? VERDICT_ATTENTION[chip.verdict] : false;
-  const remark = lessonRemark(item);
+  const outcome = lessonOutcome(item, useLessonOutcomeTexts());
+  const failure = lessonFailure(item);
+  // His move: not handed in, «перерешай», or a check that broke off.
+  const todo = outcome === null || outcome.tone === 'RED';
   const about = joinFacts([topicTitle, item.isExtra ? t.extraChip : null]);
 
   return (
     <Card style={[styles.card, style]} testID={`lesson-item-${item.number}`}>
-      <View style={styles.head}>
-        <Text
-          variant="sectionTitle"
-          tabular
-          accessibilityRole="header"
-          accessibilityLabel={[format(m.studentWork.lesson.itemA11y, { index, number: item.number }), item.topicTitle, item.isExtra ? t.extraChip : null]
-            .filter(Boolean)
-            .join(', ')}
-          style={styles.title}
-        >
-          {item.number}
-        </Text>
-        {aside}
-      </View>
+      <Text
+        variant="sectionTitle"
+        tabular
+        accessibilityRole="header"
+        accessibilityLabel={[format(m.studentWork.lesson.itemA11y, { index, number: item.number }), item.topicTitle, item.isExtra ? t.extraChip : null]
+          .filter(Boolean)
+          .join(', ')}
+      >
+        {item.number}
+      </Text>
 
       {about ? (
         <Text
@@ -129,26 +124,21 @@ export function LessonItemCard({
           </Text>
         </View>
       ) : outcome ? (
-        <Text variant="small" color={attention ? 'redText' : 'textMuted'} style={styles.meta} testID={`lesson-outcome-${item.number}`}>
-          {outcome}
-        </Text>
+        <View style={styles.meta}>
+          <OutcomeLine tone={outcome.tone} text={outcome.text} testID={`lesson-outcome-${item.number}`} />
+        </View>
       ) : null}
 
       {item.conditionLatex ? <MathContent value={item.conditionLatex} testID={`lesson-condition-${item.number}`} /> : null}
 
-      {remark ? (
-        <View style={styles.remark}>
-          {attention ? <Icon name="close" size={16} color="redText" /> : null}
-          <View style={styles.remarkText}>
-            {/* The AI may write formulas into its comment. */}
-            <MathInlineText value={remark} variant="small" color={attention ? 'redText' : 'label'} testID={`lesson-comment-${item.number}`} />
-          </View>
-        </View>
+      {outcome?.remark && !checking ? (
+        // The AI may write formulas into its comment.
+        <MathInlineText value={outcome.remark} variant="small" color="label" testID={`lesson-comment-${item.number}`} />
       ) : null}
 
-      {submission && submission.status === 'FAILED' ? (
+      {failure ? (
         <Text variant="smallMedium" color="dangerText" accessibilityRole="alert" testID={`lesson-check-error-${item.number}`}>
-          {checkErrorText(submission.errorCode, dict.student.checkErrors)}
+          {checkErrorText(failure.errorCode, dict.student.checkErrors)}
         </Text>
       ) : null}
 
@@ -183,13 +173,16 @@ export function LessonItemCard({
                 ? t.uploading
                 : preparing
                   ? m.common.photos.preparing
-                  : submission
+                  : kept > 0
+                    ? format(m.studentWork.lesson.submitKept, { n: kept })
+                    : submission
                     ? m.studentWork.lesson.resubmit
                     : m.studentWork.lesson.submit
             }
             // The card is of one number, so the button does not repeat it; a screen reader hears it.
             accessibilityLabel={uploading || preparing ? undefined : format(submission ? t.resubmit : t.submit, { number: item.number })}
             size="lg"
+            variant={todo || kept > 0 || uploading ? 'primary' : 'outline'}
             leftIcon="camera"
             loading={uploading || preparing}
             disabled={submitDisabled}
@@ -217,13 +210,9 @@ export function LessonItemCard({
 
 const useStyles = makeStyles((t) => ({
   card: { gap: t.space.md },
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md },
-  title: { flexShrink: 1, minWidth: 0 },
   // A caption sits right under the number, the next one right under it.
   meta: { marginTop: -t.space.sm },
   checking: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
-  remark: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.sm },
-  remarkText: { flex: 1, minWidth: 0 },
   submit: { gap: t.space.sm },
   wait: { textAlign: 'center' },
 }));

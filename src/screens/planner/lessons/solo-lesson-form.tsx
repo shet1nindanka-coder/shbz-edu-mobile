@@ -7,6 +7,7 @@ import { LIMITS, META_LIMITS } from '@/api/types/limits';
 import { LessonNumberPicker, countSelectedTopics } from '@/components/lesson-number-picker';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { keepDashes } from '@/domain/keep-together';
+import { speedScale } from '@/domain/speed-scale';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { Hint } from '@/providers';
@@ -38,7 +39,6 @@ export type SoloLessonFormProps = {
 /** Narrower, two fifths of the window do not hold a field with its example title («Иначе: Математика, суббота 18:00»). */
 const ROOMY_MIN_WINDOW = 1000;
 
-const SPEED = META_LIMITS.speed;
 /** "Not set" in the speed picker (the wire value is `null`). */
 const NO_SPEED = 0;
 
@@ -81,7 +81,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
 
   const speedOptions: SelectOption<number>[] = [
     { value: NO_SPEED, label: t.speedNotSet },
-    ...Array.from({ length: SPEED.max - SPEED.min + 1 }, (_, index) => ({ value: SPEED.min + index, label: String(SPEED.min + index) })),
+    ...speedScale({ of: dict.students.aiProfile.speedOf, slow: m.planner.lessonNew.speedSlow, fast: m.planner.lessonNew.speedFast }),
   ];
 
   const submit = () => {

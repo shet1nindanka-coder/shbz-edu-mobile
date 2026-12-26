@@ -13,7 +13,9 @@ import { getDictionary } from "@/i18n/get-dictionary";
 import { getMobileDictionary } from "@/i18n/mobile";
 import { keepsPassword, loginFailureOf, loginFailureText, loginWaitMinutes, type LoginErrorTexts } from "@/screens/shell/login-error";
 import { SAME_CRASH_MS, crashedAgain, planRetry, rememberRetry } from "@/screens/shell/route-retry";
-import { heldText, newsKey } from "@/screens/shell/notification-row";
+import { fixedOffsetZone } from "@/domain/time-zone";
+import { shell as shellStrings } from "@/i18n/mobile/shell";
+import { heldText, newHomeworkIds, newsKey, studentRowTarget, studentRowText, unreadOfHomework } from "@/screens/shell/notification-row";
 import { diffReminders, reminderCategoryOf, reminderIdentifier, type LocalReminder } from "@/services/notifications/reminders";
 
 describe("wait countdown", () => {
@@ -198,5 +200,74 @@ describe("rows of the bell (97-sync-student-shell §2.12)", () => {
     assert.equal(heldText("ДЗ 1 · Дроби · 3 фото ждут проверки").replaceAll("\u00a0", "_"), "ДЗ_1_· Дроби_· 3_фото ждут проверки");
     // The words of a message stay as they are written.
     assert.equal(heldText("Завтра занятия не будет, приходите в пятницу"), "Завтра занятия не будет, приходите в пятницу");
+  });
+});
+
+// Round 1 of the test people (26.12.2026): «верно — 1, перерешать — 0. Обновлено статусов: 1» named no homework.
+describe("rows of a student's bell", () => {
+  const texts = shellStrings.ru.notifications;
+  const homeworks = new Map([
+    ["hw_1", { label: "ДЗ 1 · Квадратные функции", named: false }],
+    ["hw_2", { label: "Логарифмы: повторить ошибки", named: true }],
+  ]);
+  type Row = Parameters<typeof studentRowText>[0] & { readAt: string | null };
+  const row = (type: string, params: Row["params"], assignmentId: string | null = "hw_1", readAt: string | null = null): Row => ({
+    type,
+    params,
+    title: "Заголовок сервера",
+    body: "Текст сервера",
+    target: assignmentId === null ? null : { screen: "student.homework", assignmentId },
+    readAt,
+  });
+  const said = (item: Row) => {
+    const { title, body } = studentRowText(item, homeworks, texts);
+    return [title, body];
+  };
+
+  it("a finished check names the homework and what came of it, without zeros", () => {
+    assert.deepEqual(said(row("homework-checked", { correct: 1, incorrect: 1, uncertain: 1, applied: 2 })), [
+      "ДЗ 1 · Квадратные функции",
+      "Проверено: верно 1, перерешать 1, проверит учитель 1",
+    ]);
+    assert.deepEqual(said(row("homework-checked", { correct: 2, incorrect: 0, uncertain: 0, applied: 0 }))[1], "Проверено: верно 2");
+    assert.equal(said(row("homework-checked", { correct: 0, incorrect: 0, uncertain: 0, applied: 0 }))[1], texts.checkedNothing);
+  });
+
+  it("a new homework is told by its name; an edited one and the rest stay the server's words", () => {
+    assert.deepEqual(said(row("homework-assigned", { variant: "assigned" })), ["Новое: ДЗ 1 · Квадратные функции", "Текст сервера"]);
+    assert.deepEqual(said(row("homework-assigned", { variant: "assigned" }, "hw_2")), ["Новое ДЗ: Логарифмы: повторить ошибки", "Текст сервера"]);
+    for (const kept of [
+      row("homework-assigned", { variant: "edited" }),
+      row("homework-assigned", { variant: "deadline" }),
+      // A homework the app does not know, an old row without params, another kind of news.
+      row("homework-checked", { correct: 1 }, "hw_gone"),
+      row("homework-checked", null),
+      row("lesson-scheduled", { startsAt: "2026-12-27T14:00:00.000Z" }, null),
+    ]) {
+      assert.deepEqual(said(kept), ["Заголовок сервера", "Текст сервера"]);
+    }
+  });
+
+  it("leads to the result of the check and to the day of the lesson", () => {
+    const zone = fixedOffsetZone(180);
+    assert.deepEqual(studentRowTarget(row("homework-checked", {}), zone), { screen: "student.homework", assignmentId: "hw_1", checked: true });
+    assert.deepEqual(studentRowTarget(row("homework-assigned", {}), zone), { screen: "student.homework", assignmentId: "hw_1" });
+    const lesson = { type: "lesson-scheduled", params: { startsAt: "2026-12-27T22:30:00.000Z" }, target: { screen: "student.deadlines" as const } };
+    assert.deepEqual(studentRowTarget(lesson, zone), { screen: "student.deadlines", day: "2026-12-28" });
+    assert.deepEqual(studentRowTarget({ ...lesson, params: null }, zone), { screen: "student.deadlines" });
+  });
+
+  it("knows which homeworks are new and which rows an open homework answers", () => {
+    const rows = [
+      row("homework-assigned", { variant: "assigned" }, "hw_1"),
+      row("homework-assigned", { variant: "edited" }, "hw_2"),
+      row("homework-assigned", { variant: "assigned" }, "hw_3", "2026-12-26T10:00:00.000Z"),
+      row("homework-checked", { correct: 1 }, "hw_1"),
+    ];
+    // Артём, 26.12.2026: «новое · 1/4» — it has been checked already.
+    assert.deepEqual([...newHomeworkIds(rows)], []);
+    assert.deepEqual([...newHomeworkIds(rows.filter((item) => item.type !== "homework-checked"))], ["hw_1"]);
+    assert.deepEqual(unreadOfHomework(rows, "hw_1").map((item) => item.type), ["homework-assigned", "homework-checked"]);
+    assert.deepEqual(unreadOfHomework(rows, "hw_3"), []);
   });
 });

@@ -7,6 +7,7 @@ import { LessonNumberPicker, togglePickedId } from '@/components/lesson-number-p
 import { loadFailureOf } from '@/components/load-failure';
 import { MAX_PLAN_ITEMS } from '@/domain/lesson-plan';
 import { planItemsRoom } from '@/domain/plan-items-limit';
+import { topicOfSet } from '@/domain/topic-of-set';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { BottomSheet, Button, LoadingState, Notice, Text } from '@/ui';
@@ -125,6 +126,8 @@ export function LessonAddSheet({ visible, existingIds, mainCount, extraCount, on
         <LessonNumberPicker
           layout="inline"
           topics={topics}
+          // The topic of the set, not the first one of the bank.
+          initialTopicId={bank.data ? topicOfSet(bank.data.topics, existingIds) : null}
           selectedIds={picked}
           remaining={room.pick - picked.length}
           onToggle={(id) => setSelected((current) => togglePickedId(current, id))}

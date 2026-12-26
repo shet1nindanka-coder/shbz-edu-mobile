@@ -1,32 +1,31 @@
 import { View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { makeStyles, useTheme } from '@/theme';
-import { Enter, Text, TextButton, accessibilityLabelOf, markNoEnter, useAnnounce } from '@/ui';
+import { Enter, Text, TextButton, accessibilityLabelOf, markNoEnter, useAnnounce, useDockInset, useFloatingInset } from '@/ui';
 
 export type UndoToastProps = {
-  /** What happened: «№ 12 убран из набора», «Вердикты ИИ приняты: 3». */
+  /** What happened: «Убрали из избранных: Даша Белова». */
   text: string;
-  /** «Отменить». */
+  /** «Вернуть». */
   undoLabel: string;
   onUndo: () => void;
   testID?: string;
 };
 
 /**
- * The floating "done — Undo" card (05 §1.3 the lesson board's removed number; 04 S4 item 5 the accepted
- * AI verdicts): bottom centre, above the list, never blocking it. The owner decides how long it stays and
- * removes it.
+ * The floating "done — Undo" card (a student taken off the favorites): bottom centre, above the list, the dock and the window
+ * of a running call, never blocking them. It is a sibling of the `Screen`, not a part of what scrolls. The owner decides how
+ * long it stays and removes it.
  */
 export function UndoToast({ text, undoLabel, onUndo, testID }: UndoToastProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
+  const room = useDockInset() + useFloatingInset();
   // iOS has no live regions. The undo action is part of the announcement: the toast leaves on its own
   // after a few seconds, and a VoiceOver user must learn that there is something to undo.
   useAnnounce(accessibilityLabelOf([text, undoLabel], '. '));
   return (
-    <View style={[styles.layer, { bottom: theme.space.lg + insets.bottom }]}>
+    <View style={[styles.layer, { bottom: theme.space.sm + room }]}>
       <Enter>
         <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.toast, theme.shadows.card]} testID={testID}>
           <Text variant="smallStrong" style={styles.text}>

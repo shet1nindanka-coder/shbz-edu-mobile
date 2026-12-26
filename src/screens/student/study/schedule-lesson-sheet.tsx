@@ -3,19 +3,35 @@ import { View } from 'react-native';
 
 import type { ScheduleLessonDto } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
-import { dayOffset } from '@/domain/schedule-view';
+import { keepTimes } from '@/domain/keep-together';
+import { lessonOpensAt } from '@/domain/lesson-status';
+import { dayOffset, lessonPhase } from '@/domain/schedule-view';
 import { capitalized } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
 import { useScreenFocused } from '@/navigation';
 import { makeStyles } from '@/theme';
-import { Badge, BottomSheet, Button, Dialog, Notice, Text, accessibilityLabelOf } from '@/ui';
+import { Badge, BottomSheet, Button, Dialog, Notice, Text, accessibilityLabelOf, useEventAnnouncement } from '@/ui';
 
-import { cancelBlockedReason, isGreenBadge, lessonActions, lessonBadge, lessonEnd, lessonMeta, type ScheduleMutation } from './schedule-model';
+import {
+  boardPdfNote,
+  cancelBlockedReason,
+  clashingLessons,
+  isGreenBadge,
+  joinFacts,
+  lessonActions,
+  lessonBadge,
+  lessonEnd,
+  lessonMeta,
+  oneToOne,
+  type ScheduleMutation,
+} from './schedule-model';
 import type { ScheduleActionState } from './use-schedule-action';
 
 export type ScheduleLessonSheetProps = {
   /** The lesson shown, read from the latest schedule; null = closed. */
   lesson: ScheduleLessonDto | null;
+  /** The whole schedule: another own lesson at the same time is named. */
+  lessons: readonly ScheduleLessonDto[];
   visible: boolean;
   now: number;
   action: ScheduleActionState;
@@ -33,10 +49,12 @@ const BUSY = { signUp: 'signingUp', requestJoin: 'requestingJoin' } as const;
 
 /**
  * A lesson of the schedule unfolded: when, who leads it, the seats, the student's state and the one action
- * the site's row offers — «Записаться», «Отменить запись», «Попроситься», «Отозвать просьбу» — plus «Перейти
- * к занятию» while an own lesson is on. A failed request keeps the sheet open with the server's text; a done
- * one closes it (the schedule is re-read either way). A past lesson of the student's own offers «PDF доски» for the week
- * the document is kept (95-sync-student §2.6).
+ * the site's row offers — «Записаться», «Отменить запись», «Попроситься на занятие», «Отозвать просьбу» — plus «Перейти
+ * к занятию» while an own lesson can be entered. An own lesson that is ahead says where and from when one goes in. Another own
+ * lesson at the same time is named over the button: nothing is forbidden. A failed request keeps the sheet open with the
+ * server's text; so does a sign-up or a request that was accepted — with the new state in it, or the press would have no answer
+ * (a cancelled one closes the sheet). A past lesson of the student's own offers «PDF доски» for the week
+ * the document is kept (95-sync-student §2.6), or says that there is none.
  *
  * The rare action — cancel, withdraw — is the quiet button under the main one: a student can do one thing with a lesson, and
  * a menu of one row is not made (96 R21, 99 §6). «Отменить запись» stands at every own lesson that is not over; where it
@@ -48,11 +66,13 @@ const BUSY = { signUp: 'signingUp', requestJoin: 'requestingJoin' } as const;
  * «Оставить запись» (or dismissing the dialog) brings the sheet back after the dialog has left.
  */
 // SPEC-GAP: 93-sync-student S3 keeps the sheet open under the dialog; two modals never overlap on iOS, so the sheet leaves and comes back on keep.
-export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onClosed, onEnterLesson, onOpenBoardPdf, onReopen }: ScheduleLessonSheetProps) {
+export function ScheduleLessonSheet({ lesson, lessons, visible, now, action, onClose, onClosed, onEnterLesson, onOpenBoardPdf, onReopen }: ScheduleLessonSheetProps) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.schedule.card;
   const next = dict.schedule.nextUp;
+  const copy = m.student.schedule;
+  const announce = useEventAnnouncement();
 
   const busy = action.pending !== null;
   const pendingHere = lesson !== null && action.pending?.lessonId === lesson.id;
@@ -69,12 +89,16 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
 
   const footer = (() => {
     if (!lesson) return null;
-    const { mutation, goToLesson } = lessonActions(lesson);
+    const { mutation, goToLesson } = lessonActions(lesson, now);
     const blocked = cancelBlockedReason(lesson);
     const { boardPdfUntil } = lesson;
     if (!mutation && !blocked && !goToLesson && !boardPdfUntil) return null;
     const run = (kind: ScheduleMutation) => async () => {
-      if (await action.run(lesson.id, kind)) onClose();
+      if (!(await action.run(lesson.id, kind))) return;
+      // The sheet now shows what has come of it; taking something back has nothing more to say.
+      if (kind === 'signUp') announce(t.enrolledBadge);
+      else if (kind === 'requestJoin') announce(t.requestedBadge);
+      else onClose();
     };
     const askCancel = () => {
       setConfirm({ id: lesson.id, title: lesson.title });
@@ -88,7 +112,21 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
         {mutation === 'signUp' ? (
           <Button label={label('signUp', t.signUp)} leftIcon="calendarPlus" fullWidth loading={pendingHere} disabled={busy} onPress={run('signUp')} testID="schedule-sheet-signup" />
         ) : mutation === 'requestJoin' ? (
-          <Button label={label('requestJoin', t.requestJoin)} leftIcon="userPlus" fullWidth loading={pendingHere} disabled={busy} onPress={run('requestJoin')} testID="schedule-sheet-request" />
+          <>
+            {/* A consequence, not a hint: the press does not let him in by itself. */}
+            <Text variant="caption" color="textMuted" align="center" testID="schedule-sheet-request-note">
+              {copy.requestDecides}
+            </Text>
+            <Button
+              label={label('requestJoin', copy.requestJoin)}
+              leftIcon="userPlus"
+              fullWidth
+              loading={pendingHere}
+              disabled={busy}
+              onPress={run('requestJoin')}
+              testID="schedule-sheet-request"
+            />
+          </>
         ) : mutation === 'cancel' ? (
           <Button label={t.cancel} leftIcon="close" variant="outline" fullWidth disabled={busy} onPress={askCancel} testID="schedule-sheet-cancel" />
         ) : mutation === 'withdrawRequest' ? (
@@ -146,7 +184,8 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
   const body = (() => {
     if (!lesson) return null;
     const start = new Date(lesson.startsAt);
-    const range = `${formatInZone(start, 'time', locale, zone) ?? ''}–${formatInZone(lessonEnd(lesson), 'time', locale, zone) ?? ''}`;
+    const rangeOf = (of: ScheduleLessonDto) => `${formatInZone(of.startsAt, 'time', locale, zone) ?? ''}–${formatInZone(lessonEnd(of), 'time', locale, zone) ?? ''}`;
+    const range = rangeOf(lesson);
     const offset = dayOffset(start, new Date(now), zone);
     const when =
       offset === 0
@@ -154,7 +193,16 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
         : offset === 1
           ? format(next.whenTomorrow, { time: range })
           : format(next.whenDate, { date: formatInZone(start, 'weekdayDayMonth', locale, zone) ?? '', time: range });
-    const meta = lessonMeta(lesson, t);
+    const meta = joinFacts([oneToOne(lesson, copy.individual), lessonMeta(lesson, t)]);
+    const entry =
+      lesson.enrolled && lessonPhase(lesson, now) === 'upcoming'
+        ? format(copy.entry, { time: formatInZone(lessonOpensAt(lesson.startsAt), 'time', locale, zone) ?? '' })
+        : null;
+    const pdfNote = boardPdfNote(lesson, now);
+    // Another own lesson at the same time matters while something can still be done about this one.
+    const concerns = lesson.status !== 'FINISHED' && (lesson.enrolled || lessonActions(lesson, now).mutation !== null);
+    const [clash, ...more] = concerns ? clashingLessons(lesson, lessons) : [];
+    const clashText = clash ? format(copy.busy, { title: clash.nameNearTime, time: rangeOf(clash) }) : null;
     const badge = lessonBadge(lesson);
     const error = action.errors[lesson.id];
     return (
@@ -172,6 +220,23 @@ export function ScheduleLessonSheet({ lesson, visible, now, action, onClose, onC
           <View style={styles.badge}>
             <Badge label={t[badge]} tone={isGreenBadge(badge, lesson) ? 'GREEN' : 'none'} />
           </View>
+        ) : null}
+        {entry ? (
+          <Text variant="small" color="textMuted" testID="schedule-sheet-entry">
+            {keepTimes(entry)}
+          </Text>
+        ) : null}
+        {pdfNote ? (
+          <Text variant="small" color="textMuted" testID="schedule-sheet-pdf-note">
+            {t[pdfNote]}
+          </Text>
+        ) : null}
+        {clashText ? (
+          <Notice
+            tone="warning"
+            text={more.length > 0 ? format(copy.busyMore, { busy: clashText, n: more.length }) : clashText}
+            testID="schedule-sheet-clash"
+          />
         ) : null}
         {error ? <Notice tone="error" text={error} testID="schedule-sheet-error" /> : null}
       </View>

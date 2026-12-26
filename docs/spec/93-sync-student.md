@@ -167,7 +167,8 @@ This is a shared change (common + design doc). The reconciler applies it once fo
    The site writes «срок сегодня» / «осталось N дней» (`dict.student.daysLeft.today` / `.forms`). When urgent,
    that text is yellow and semibold.
 2. **[DECISION — this spec]** Row captions keep `deadlineCaption`:
-   - Its wording is already relative: «сегодня, 23:59», «завтра, 23:59», «до пятницы», «до 20 декабря». It
+   - Its wording is already relative: «сегодня до 23:59», «завтра до 23:59», «до пятницы», «до 20 декабря» (CORRECTION
+     26.12.2026: «до» in every form; «новое · сегодня, 20:00» read as the time it was set). It
      carries the same fact as «осталось N дней» in fewer words (design §1a).
    - `deadlineCaption` gains `urgent: boolean`, equal to `homeworkDaysLeft(...)?.urgent === true`. An urgent
      caption is drawn in `theme.status.YELLOW.text`, which follows the owner's «цвет предупреждения».

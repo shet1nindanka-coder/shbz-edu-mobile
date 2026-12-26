@@ -32,7 +32,7 @@ export type BoardItemCardProps = {
 
 /**
  * The ONE card of the number picked in a student's grid (docs/spec/05-teacher-lessons-plans.md §1.3 "Item
- * row"; layout: mockup `T-board`): the number with the one word why it is in the set, the two things done
+ * row"; layout: mockup `T-board`): the number with why it is in the set — until it has a result — the two things done
  * to a number besides its result — its status history and taking it out of the set — as icon buttons, its
  * statement in a soft panel and the latest submission with the check's remarks. The student's own status
  * of the number is spelled out only when it is «не решено». The result buttons stay under the card,
@@ -44,13 +44,15 @@ export function BoardItemCard({ item, busy, error, spentMinutes, now, live, remo
   const { dict, m, locale, zone } = useI18n();
   const common = dict.planner.common;
   const numberSign = format(common.numberSign, { n: item.number });
-  const reasons: Record<string, string> = dict.planner.reasons;
+  const reasons: Record<string, string> = m.planner.lessonBoard.reasons;
   // «уже в ДЗ до 24 дек.» is the one caption when the number sits in an active homework of the student
   // (93-sync-lessons §2.7.4): a fact, grey; the reason is still read out.
   const inHomework = item.inHomeworkUntil
     ? format(dict.planner.lessonBoard.row.inHomeworkUntil, { date: shortDay(item.inHomeworkUntil, locale, zone, now) })
     : null;
-  const reason = reasons[item.reason] ?? dict.planner.reasons.NEW;
+  // Once the number has a result the reason is over: beside a mark «новый номер» reads as the state of the work.
+  const reason = item.result === null ? (reasons[item.reason] ?? m.planner.lessonBoard.reasons.NEW) : null;
+  const caption = inHomework ?? reason;
   // The row's error appears without moving focus: spoken on both platforms (an Android `alert` role alone
   // is silent), the web reads the alert.
   useStatusAnnouncement(error);
@@ -71,14 +73,16 @@ export function BoardItemCard({ item, busy, error, spentMinutes, now, live, remo
             {/* There is no caption over the extra tiles: the number says itself that it is one (98 §3.7). */}
             {item.isExtra ? <Badge tone="none" label={dict.planner.lessonBoard.extraChip} /> : null}
           </View>
-          <Text variant="small" color="textMuted" numberOfLines={1} testID={inHomework ? `lesson-item-in-homework-${item.id}` : undefined}>
-            {inHomework ?? reason}
-            {studentStatus === 'RED' ? (
-              <Text variant="small" color="redText">
-                {` · ${statusText}`}
-              </Text>
-            ) : null}
-          </Text>
+          {caption ? (
+            <Text variant="small" color="textMuted" numberOfLines={1} testID={inHomework ? `lesson-item-in-homework-${item.id}` : undefined}>
+              {caption}
+              {studentStatus === 'RED' ? (
+                <Text variant="small" color="redText">
+                  {` · ${statusText}`}
+                </Text>
+              ) : null}
+            </Text>
+          ) : null}
         </View>
         <IconButton
           icon="history"

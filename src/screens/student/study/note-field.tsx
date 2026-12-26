@@ -20,16 +20,16 @@ export type NoteFieldProps = {
 };
 
 /**
- * The student's personal note (02 S3, §4.7): a two-line sticker, 240 characters at most, saved by itself —
- * on a typing pause, on blur and when the screen goes away. Clearing the text deletes the note. The field
- * has one name: the placeholder while it is empty, «Заметка, её видит учитель» under it (`NoteFooter`) once it has text.
+ * The student's question to the teacher — the site's personal note (02 S3, §4.7): a two-line sticker, 240 characters at most,
+ * saved by itself — on a typing pause, on blur and when the screen goes away. Clearing the text deletes the note. The field
+ * has one name: the placeholder while it is empty, «Учитель видит этот вопрос» under it (`NoteFooter`) once it has text.
  * Mount it with `key={homeworkNumberId}`: the draft belongs to one problem.
  */
 export function NoteField({ homeworkNumberId, number, serverNote, onFocus }: NoteFieldProps) {
   const styles = useStyles();
-  const { dict, m } = useI18n();
-  const t = dict.student.numberCard;
-  const editor = useNoteEditor(homeworkNumberId, serverNote, t.noteSaveFailed);
+  const { m } = useI18n();
+  const t = m.student.note;
+  const editor = useNoteEditor(homeworkNumberId, serverNote, t.failed);
   // The server's wait is the editor's own gate (a duration: a clock set back does not lengthen it), so
   // «Повторить» appears exactly when it can send.
   const wait = editor.error ? editor.waitSeconds : 0;
@@ -58,14 +58,14 @@ export function NoteField({ homeworkNumberId, number, serverNote, onFocus }: Not
           variant="note"
           // The counter stands in the line under the field, with the save state.
           labelAside={false}
-          placeholder={t.notePlaceholder}
+          placeholder={t.placeholder}
           value={editor.text}
           onChangeText={editor.onChangeText}
           onBlur={editor.flush}
           onFocus={onFocus}
           maxLength={NOTE_MAX_LENGTH}
           numberOfLines={2}
-          accessibilityLabel={format(t.noteAria, { number })}
+          accessibilityLabel={format(t.name, { number })}
           testID="number-note-input"
         />
         <NoteFooter text={editor.text} maxLength={NOTE_MAX_LENGTH} status={editor.status} testID="number-note-status" />

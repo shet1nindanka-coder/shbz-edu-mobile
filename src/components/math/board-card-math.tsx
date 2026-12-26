@@ -10,6 +10,7 @@ import { lightColors } from '@/theme';
 import { buildMathDocument, estimateMathHeight } from './math-html';
 import { MathText } from './math-text';
 import { MathView } from './math-view';
+import { MATH_WHOLE_VAR } from './whole-formulas';
 
 /** The text of `.wb-card`: the board's black ink. The sheet is white in both themes, so it never follows the theme. */
 const CARD_TEXT = WHITEBOARD_PEN_COLORS[0];
@@ -42,6 +43,8 @@ export function BoardCardMath({ text, fontSize, accessibilityLabel, testID }: Bo
       '--mc-font-size': `${fontSize}px`,
       '--mc-line-height': String(CARD_LINE_HEIGHT),
       '--mc-scale': String(scale),
+      // The site's own lines: ink drawn over the card elsewhere lies on the same words.
+      [MATH_WHOLE_VAR]: '0',
     }),
     [fontSize, scale],
   );

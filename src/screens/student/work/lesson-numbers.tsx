@@ -9,7 +9,7 @@ import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { NumberTile, Text } from '@/ui';
 
-import { lessonTileStatus, planGroups } from './logic';
+import { lessonTileStatus, planGroups, waitsForTeacher } from './logic';
 import { lessonTopics } from './sync-model';
 
 /** Narrower, two fifths of the window hold two six-digit numbers with their marks in a row, not three. */
@@ -22,12 +22,13 @@ export type LessonNumbersProps = {
   onSelect: (itemId: string) => void;
 };
 
-/** «010203, решено»: the colour of a tile in words; an unmarked number is just its number. */
+/** «010203, решено», «010208, проверит учитель»: the look of a tile in words; an untouched number is just its number. */
 function useTileLabel(): (item: LessonItemDto) => string {
   const { dict } = useI18n();
   return (item) => {
     const status = lessonTileStatus(item);
-    return status ? `${item.number}, ${homeworkStatusLabel(status, dict)}` : item.number;
+    if (status) return `${item.number}, ${homeworkStatusLabel(status, dict)}`;
+    return waitsForTeacher(item) ? `${item.number}, ${dict.student.lessonView.verdicts.UNCERTAIN.toLocaleLowerCase()}` : item.number;
   };
 }
 
@@ -110,6 +111,7 @@ export function LessonNumberStrip({ items, currentId, onSelect, accessibilityLab
           <NumberTile
             label={item.number}
             status={lessonTileStatus(item)}
+            waiting={waitsForTeacher(item)}
             current={item.id === currentId}
             onPress={() => onSelect(item.id)}
             accessibilityLabel={tileLabel(item)}
@@ -147,6 +149,7 @@ export function LessonPlan({ items, currentId, onSelect }: LessonNumbersProps) {
                 key={item.id}
                 label={item.number}
                 status={lessonTileStatus(item)}
+                waiting={waitsForTeacher(item)}
                 current={item.id === currentId}
                 onPress={() => onSelect(item.id)}
                 accessibilityLabel={tileLabel(item)}

@@ -4,7 +4,9 @@
 import { useMemo } from 'react';
 import { useWindowDimensions, View } from 'react-native';
 
+import { useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
+import { Text } from '@/ui';
 
 import { buildMathDocument, estimateMathHeight } from './math-html';
 import { clampFontScale, MATH_CARD_PADDING, MATH_LINE_HEIGHT } from './math-metrics';
@@ -18,12 +20,22 @@ export type MathContentProps = {
   variant?: 'card' | 'bare';
   /** Collapse to this many text lines (list rows). The content is cut, not scrolled. */
   maxCollapsedLines?: number;
+  /**
+   * The line «Формула записана с ошибкой» under a statement with a formula nobody can read. Off in the developer's editor,
+   * which names the broken formulas itself.
+   */
+  brokenNote?: boolean;
   testID?: string;
 };
 
-/** Renders nothing for an empty value, exactly like the site. */
-export function MathContent({ value, variant = 'card', maxCollapsedLines, testID }: MathContentProps) {
+/**
+ * Renders nothing for an empty value, exactly like the site. A formula with a typo is shown as its source («\\frac{1}{x»), and
+ * one line [MOBILE] says that this is a mistake in the task and not a sign to be learnt: the student asks about it, the teacher
+ * sees it before the lesson.
+ */
+export function MathContent({ value, variant = 'card', maxCollapsedLines, brokenNote = true, testID }: MathContentProps) {
   const styles = useStyles();
+  const { m } = useI18n();
   const window = useWindowDimensions();
   const fontScale = clampFontScale(window.fontScale);
   const document = useMemo(() => buildMathDocument(value), [value]);
@@ -58,10 +70,27 @@ export function MathContent({ value, variant = 'card', maxCollapsedLines, testID
     />
   );
 
-  if (variant === 'bare') return content;
+  const note =
+    brokenNote && document.broken ? (
+      <Text variant="small" color="textMuted" testID={testID ? `${testID}-broken` : undefined}>
+        {m.common.math.brokenFormula}
+      </Text>
+    ) : null;
+
+  if (variant === 'bare') {
+    return note ? (
+      <View style={styles.noted}>
+        {content}
+        {note}
+      </View>
+    ) : (
+      content
+    );
+  }
   return (
     <View testID={testID} style={styles.card}>
       {content}
+      {note}
     </View>
   );
 }
@@ -73,5 +102,7 @@ const useStyles = makeStyles((t) => ({
     borderRadius: t.radii.lg,
     backgroundColor: t.colors.softBg,
     padding: MATH_CARD_PADDING,
+    gap: t.space.xs,
   },
+  noted: { alignSelf: 'stretch', gap: t.space.xs },
 }));

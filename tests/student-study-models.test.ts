@@ -16,6 +16,7 @@ import {
   adoptServerNote,
   initialNoteText,
   isNoteDirty,
+  isSavedNote,
   normalizeNoteDraft,
   noteStatus,
 } from "../src/screens/student/study/note-model";
@@ -66,6 +67,12 @@ describe("upcoming homeworks (S1)", () => {
     const edge = Date.parse("2026-11-18T17:00:00.000Z");
     assert.equal(selectUpcoming(items, edge)[0]?.id, "a");
     assert.equal(selectUpcoming(items, edge + 60_000)[0]?.id, "b");
+  });
+
+  // The server sends them in the order they were set; the list of homeworks puts the newer first, and so does the overview.
+  it("of two with one deadline the newer stands first", () => {
+    const same = toDeadlineItems([homework({ id: "older", deadlineAt: "2026-11-18T17:00:00.000Z" }), homework({ id: "newer", deadlineAt: "2026-11-18T17:00:00.000Z" })], "ru");
+    assert.deepEqual(selectUpcoming(same, now).map((item) => item.id), ["newer", "older"]);
   });
 
   it("«Все ДЗ»: only when not every one fits, with the overdue ones of the whole list", () => {
@@ -172,6 +179,14 @@ describe("personal note (S3)", () => {
     assert.equal(isNoteDirty("", "   "), false);
     assert.equal(isNoteDirty("", "спросить"), true);
     assert.equal(isNoteDirty("спросить!", "спросить"), true);
+  });
+
+  // Софья, 26.12.2026: after a return nothing said whether the question had arrived.
+  it("a text the server has is saved on every visit, an empty field is not", () => {
+    assert.equal(isSavedNote("почему минус?", "почему минус?"), true);
+    assert.equal(isSavedNote(" почему минус? ", "почему минус?"), true);
+    assert.equal(isSavedNote("почему минус", "почему минус?"), false);
+    assert.equal(isSavedNote("", ""), false);
   });
 
   it("normalises a draft like the server: trim, then cut to 240", () => {

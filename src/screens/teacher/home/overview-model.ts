@@ -4,6 +4,7 @@
 // coming week); the lessons come from the lessons list, picked by `@/domain/teacher-home`. Days are calendar days of the device zone.
 // No React, no React Native — unit-tested in tests/teacher-home.test.ts.
 import type { CallsAttentionItem, LessonListItem, StudentAttentionItem, StudentPulseRow } from '@/api/types';
+import { lessonRunning } from '@/components/lesson-row/logic';
 import { formatInZone } from '@/domain/dates';
 import { formatLessonWhen, type NearDayTexts } from '@/domain/lesson-when';
 import { laterLessonRows, type NextLessonPick } from '@/domain/teacher-home';
@@ -17,6 +18,24 @@ type HomeTexts = Dictionary['teacherHome'];
 /** Who a lesson is with: the only student of an individual one, else its name without the day and time that stand beside it. */
 export function lessonWho(lesson: Pick<LessonListItem, 'soloStudentName' | 'nameNearTime'>): string {
   return lesson.soloStudentName ?? lesson.nameNearTime;
+}
+
+/**
+ * The other lessons that are on right now — by the schedule, and with somebody in them, as the shown one. Two may run at once
+ * (an individual one and an open one with a colleague); `pickNextLesson`, a port of the site, shows the first and keeps for later
+ * only what is still ahead, so the second one was nowhere on the overview.
+ */
+export function alsoLive(lessons: readonly LessonListItem[], pick: Pick<NextLessonPick<LessonListItem>, 'lesson' | 'live'> | null, now: number): LessonListItem[] {
+  if (!pick?.live) return [];
+  const startOf = (lesson: LessonListItem) => (lesson.startsAt ? Date.parse(lesson.startsAt) : Number.NaN);
+  return lessons
+    .filter((lesson) => lesson.id !== pick.lesson.id && lesson.participantsCount > 0 && Number.isFinite(startOf(lesson)) && lessonRunning(lesson, now))
+    .sort((left, right) => startOf(left) - startOf(right));
+}
+
+/** «17:20» — when a lesson ends by its duration. */
+export function lessonEndClock(lesson: { startsAt: string; durationMinutes: number }, locale: Locale, zone: DisplayZone): string {
+  return formatInZone(Date.parse(lesson.startsAt) + lesson.durationMinutes * 60_000, 'time', locale, zone) ?? '';
 }
 
 /** One lesson of the rest of the day: «17:40  Даша Белова». */

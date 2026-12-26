@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { View, useWindowDimensions } from 'react-native';
 
 import type { LessonBoardItem, LessonItemResult } from '@/api/types';
+import { ClearedMark, useClearedMark } from '@/components/cleared-mark';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { LESSON_RESULT_ORDER, lessonResultMeta } from '@/domain/statuses';
 import { format, useI18n } from '@/i18n';
@@ -18,6 +19,11 @@ export type ItemResultBarProps = {
   onResult: (result: LessonItemResult | null) => void;
   /** Whose results these are: the id of the wait line. */
   participantId: string;
+  /**
+   * The bar stands on the bottom edge of a sheet or a panel and grows upwards; otherwise (right on the page) downwards. The
+   * line «Отметка снята» comes on that side, so the buttons do not leave the finger.
+   */
+  pinned?: boolean;
 };
 
 /**
@@ -33,10 +39,10 @@ const ONE_ROW_MIN_WINDOW = 1180;
  * «Итог занятия» of the picked number (docs/spec/05-teacher-lessons-plans.md §1.3 "Result toggle"; layout:
  * mockup `T-board`): the lesson-result options with the site's wording, pinned under the student's numbers
  * — the sheet's footer on a phone, the panel's footer on a tablet — so tapping a tile and then a result
- * never needs a scroll. Tapping the active option clears it. The four options name themselves: the group's
- * title is only its accessible name.
+ * never needs a scroll. Tapping the active option clears it — a line next to the buttons says so and puts it back. The four
+ * options name themselves: the group's title is only its accessible name.
  */
-export function ItemResultBar({ item, disabled, waitSeconds, onResult, participantId }: ItemResultBarProps) {
+export function ItemResultBar({ item, disabled, waitSeconds, onResult, participantId, pinned = true }: ItemResultBarProps) {
   const styles = useStyles();
   const theme = useTheme();
   const window = useWindowDimensions();
@@ -44,6 +50,9 @@ export function ItemResultBar({ item, disabled, waitSeconds, onResult, participa
   const results = dict.students.lessonResult;
   const numberSign = format(dict.planner.common.numberSign, { n: item.number });
   const [oneRow, setOneRow] = useState(() => theme.tablet && window.width >= ONE_ROW_MIN_WINDOW);
+  const { mark, restore } = useClearedMark(item.id, item.result, onResult);
+
+  const cleared = <ClearedMark onRestore={restore} disabled={disabled} testID={`lesson-item-cleared-${item.id}`} />;
 
   return (
     <View
@@ -53,6 +62,7 @@ export function ItemResultBar({ item, disabled, waitSeconds, onResult, participa
         if (next !== oneRow) setOneRow(next);
       }}
     >
+      {pinned ? cleared : null}
       <StatusOptionGroup
         // The same group serves every number: the number tells its options apart out of context.
         accessibilityLabel={format(m.planner.lessonBoard.resultGroupAria, { number: numberSign })}
@@ -63,13 +73,14 @@ export function ItemResultBar({ item, disabled, waitSeconds, onResult, participa
           tone: lessonResultMeta[value].tone,
         }))}
         value={item.result}
-        onChange={onResult}
+        onChange={mark}
         // One row where the four labels of the site («с ошибками») fit — the panel of a landscape tablet;
         // a 2 × 2 grid in a phone sheet and in a narrower panel.
         columns={oneRow ? 4 : 2}
         disabled={disabled}
         testID={`lesson-item-result-${item.id}`}
       />
+      {pinned ? null : cleared}
       {/* The result bucket locks every mark of the board: the reason stays next to the locked buttons. */}
       <RetryWaitLine seconds={waitSeconds} testID={`lesson-result-wait-${participantId}`} />
     </View>

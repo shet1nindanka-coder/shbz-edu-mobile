@@ -20,9 +20,11 @@ import {
   currentSpeed,
   defaultComposeMode,
   lessonKindOf,
+  lessonSlot,
   lessonWhenPayload,
   lessonWhenProblem,
   lessonWhenReady,
+  overlappingLessons,
   stepDuration,
   targetQuery,
   toggleId,
@@ -186,4 +188,39 @@ test("the 41st number cannot be picked, a picked one can always be taken out (ow
   tap("n41");
   assert.equal(picked.length, 40);
   assert.deepEqual([picked.includes("n1"), picked.at(-1)], [false, "n41"]);
+});
+
+test("overlappingLessons: the teacher's own lessons at the picked time", () => {
+  const msk = fixedOffsetZone(180);
+  const lesson = (id: string, startsAt: string, patch: Partial<{ durationMinutes: number; status: "PLANNED" | "ACTIVE" | "FINISHED"; canOpenBoard: boolean }> = {}) => ({
+    id,
+    startsAt,
+    durationMinutes: 60,
+    status: "PLANNED" as const,
+    canOpenBoard: true,
+    ...patch,
+  });
+  const at = (startsAt: string, durationMinutes = 60) => lessonSlot({ startsAt, durationMinutes }, msk);
+  // 17:00 – 18:00 at UTC+3.
+  const open = lesson("open", "2026-12-27T14:00:00.000Z");
+  const ids = (slot: ReturnType<typeof at>, lessons = [open], except?: string) => overlappingLessons(slot, lessons, except).map((entry) => entry.id);
+
+  assert.deepEqual(ids(at("2026-12-27T17:00")), ["open"]);
+  assert.deepEqual(ids(at("2026-12-27T16:15")), ["open"]);
+  assert.deepEqual(ids(at("2026-12-27T17:20", 15)), ["open"], "inside it");
+  // One begins the minute the other ends.
+  assert.deepEqual(ids(at("2026-12-27T16:00")), []);
+  assert.deepEqual(ids(at("2026-12-27T18:00")), []);
+  assert.deepEqual(ids(at("2026-12-27T19:00")), []);
+  // Over midnight.
+  assert.deepEqual(ids(at("2026-12-28T00:10"), [lesson("late", "2026-12-27T20:30:00.000Z")]), ["late"]);
+  // Not the one being moved, a finished one, or somebody else's.
+  assert.deepEqual(ids(at("2026-12-27T17:30"), [open], "open"), []);
+  assert.deepEqual(ids(at("2026-12-27T17:00"), [{ ...open, status: "FINISHED" as never }, { ...open, canOpenBoard: false }]), []);
+  // The nearest first.
+  assert.deepEqual(ids(at("2026-12-27T16:30", 180), [lesson("second", "2026-12-27T15:30:00.000Z"), open]), ["open", "second"]);
+  // Not chosen whole yet: nothing to say.
+  assert.equal(at(""), null);
+  assert.equal(at("2026-12-27"), null);
+  assert.deepEqual(ids(null), []);
 });

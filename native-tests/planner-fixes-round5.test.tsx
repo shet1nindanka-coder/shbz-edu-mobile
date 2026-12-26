@@ -33,7 +33,7 @@ describe('lesson board «add a problem»: the fallback topic is pinned once the 
     expect(withNumbers.length).toBeGreaterThan(2);
     const [first, second, third] = withNumbers;
     // The topic select shows «Тема · N номеров» (the one number grid of the platform, 94 R18).
-    const topicSelect = () => String((byTestId(app, 'lesson-add-topic')?.props.accessibilityValue as { text?: string } | undefined)?.text ?? '').split(' · ')[0];
+    const topicSelect = () => String((byTestId(app, 'lesson-add-topic')?.props.accessibilityValue as { text?: string } | undefined)?.text ?? '').replace(/\u00a0/g, ' ').split(' · ')[0];
     // A number is picked by its card; the picked one is the card that says so.
     const pickedCards = () =>
       app.screen

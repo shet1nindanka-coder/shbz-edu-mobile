@@ -9,9 +9,13 @@ import { makeStyles } from '@/theme';
 import { BottomSheet, Button, DateTimeField, Text } from '@/ui';
 
 import { moveReady } from './board-logic';
+import { BusyNotice } from './busy-notice';
 
 export type MoveSheetProps = {
   visible: boolean;
+  /** The lesson being moved and its length: it does not stand in its own way. */
+  lessonId: string;
+  durationMinutes: number;
   /** The current start: picking the same instant again changes nothing, so it cannot be sent. */
   currentStartsAt: string | null;
   pending: boolean;
@@ -28,7 +32,7 @@ export type MoveSheetProps = {
  * «Сохранить время». The sheet's close is the cancel. The students are told about the move by the server;
  * that is said only in a hint.
  */
-export function MoveSheet({ visible, currentStartsAt, pending, disabled, onClose, onSubmit }: MoveSheetProps) {
+export function MoveSheet({ visible, lessonId, durationMinutes, currentStartsAt, pending, disabled, onClose, onSubmit }: MoveSheetProps) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.lessonBoard;
@@ -79,6 +83,7 @@ export function MoveSheet({ visible, currentStartsAt, pending, disabled, onClose
           disabled={pending}
           testID="lesson-move-value"
         />
+        <BusyNotice startsAt={value} durationMinutes={durationMinutes} exceptId={lessonId} testID="lesson-move-busy" />
         <Hint>
           <Text variant="small" color="textMuted">
             {t.moveHint}

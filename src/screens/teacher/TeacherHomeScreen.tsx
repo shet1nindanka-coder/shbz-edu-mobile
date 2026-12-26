@@ -4,14 +4,15 @@ import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { StudentAttentionItem, CallsAttentionItem } from '@/api/types';
-import { lessonRowView } from '@/components/lesson-row';
+import { lessonAudience, lessonRowView } from '@/components/lesson-row';
 import { useListPage } from '@/components/list-portions';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
+import { lessonRowName } from '@/domain/auto-title';
 import { describeAttentionItem } from '@/domain/teacher-attention';
-import { keepTimes } from '@/domain/keep-together';
+import { keepTimes, keepTogether } from '@/domain/keep-together';
 import { correctedNow } from '@/domain/server-clock';
 import { pickNextLesson } from '@/domain/teacher-home';
-import { format, useI18n } from '@/i18n';
+import { format, plural, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { Hint } from '@/providers';
 import { ShellAppBar } from '@/screens/shell';
@@ -38,8 +39,8 @@ import {
 } from '@/ui';
 
 import { joinFacts } from './facts-line';
-import { LaterLessons } from './home/later-lessons';
-import { attentionTarget, laterLessonsView } from './home/overview-model';
+import { LaterLessons, LiveLessons } from './home/later-lessons';
+import { alsoLive, attentionTarget, laterLessonsView, lessonEndClock, lessonWho } from './home/overview-model';
 import { PulseCard } from './home/pulse-card';
 
 /**
@@ -47,8 +48,9 @@ import { PulseCard } from './home/pulse-card';
  * teacher. ONE feed of three full-width cards, on a phone and on a tablet (owner 23.12.2026: two blocks of different length
  * never stand side by side, the longer one outweighs the other); the page scrolls.
  *
- * 1. The nearest lesson with «Открыть доску» — it says itself what it is, by its name and «сегодня, 17:00» or a green «Идёт»
- *    (98 §3.7) — and under a hairline what comes after it (`LaterLessons`). With nothing ahead it is the invitation to compose one.
+ * 1. The nearest lesson with «Перейти к занятию» — it says itself what it is, by its name and «сегодня, 17:00» or a green «Идёт
+ *    до 17:20» with whom (98 §3.7) — under a hairline the other lessons that are on right now (`LiveLessons`) and what comes
+ *    after it (`LaterLessons`). With nothing ahead it is the invitation to compose one.
  * 2. «Требует внимания» — the site's queue (an overdue homework, numbers to check, red numbers, and one row for the parent
  *    calls that are due), each row with its one chip and a line of details.
  * 3. «Ученики» — the pulse of the focus students (the favorites and the students of the lessons of the coming week; an idle one
@@ -162,31 +164,50 @@ export function TeacherHomeScreen() {
 
   const next = nextLesson ? lessonRowView(nextLesson, { now, locale, t: dict.planner, zone }) : null;
   const live = pick?.live === true;
+  // A running lesson: until when, and with whom — unless its name is that student already.
+  const liveCaption = pick?.live
+    ? {
+        until: format(mt.liveUntil, { time: lessonEndClock(pick.lesson, locale, zone) }),
+        audience: lessonAudience({ ...pick.lesson, soloStudentName: lessonRowName(pick.lesson, pick.lesson.soloStudentName).student }, (count) =>
+          plural(locale, count, dict.planner.common.studentForms),
+        ),
+      }
+    : null;
+  const liveSpoken = liveCaption ? [liveCaption.until, liveCaption.audience].filter(Boolean).join(', ') : null;
+  const others = lessons.data ? alsoLive(lessons.data.lessons, pick, now).map((lesson) => ({ id: lesson.id, who: lessonWho(lesson) })) : [];
   const lessonCard =
     nextLesson && next ? (
       <Card style={styles.lesson} accessibilityLabel={live ? t.next.labelLive : t.next.label} testID="teacher-home-lesson">
         <View style={styles.lessonMain}>
           {/* One element for a screen reader: «Следующее занятие» is said, on the screen «завтра, 17:00» says it (98 §3.5). */}
-          <View style={styles.lessonHead} accessible accessibilityLabel={[live ? t.next.labelLive : t.next.label, nextLesson.title, ...next.spoken].join('. ')}>
+          <View style={styles.lessonHead} accessible accessibilityLabel={[live ? t.next.labelLive : t.next.label, nextLesson.title, liveCaption?.until, ...next.spoken].filter(Boolean).join('. ')}>
             <IconTile icon={navIcons.teacher.lessons} />
             <View style={styles.lessonTexts}>
               <Text variant={theme.tablet ? 'sectionTitle' : 'bodyBold'} numberOfLines={3}>
                 {keepTimes(next.title)}
               </Text>
-              <Text variant={live ? 'smallStrong' : 'small'} color={live ? 'greenText' : 'textMuted'} numberOfLines={2}>
-                {live ? dict.planner.lessonStatus.ACTIVE : next.caption}
+              <Text variant="small" color="textMuted" numberOfLines={2} testID="teacher-home-lesson-when">
+                {liveCaption ? (
+                  <Text variant="smallStrong" color="greenText">
+                    {keepTogether(liveCaption.until)}
+                  </Text>
+                ) : (
+                  next.caption
+                )}
+                {liveCaption?.audience ? `\u00a0· ${keepTogether(liveCaption.audience)}` : null}
               </Text>
             </View>
           </View>
           <Button
             label={mt.openBoard}
-            accessibilityLabel={format(mt.openBoardOf, { title: nextLesson.title, when: live ? dict.planner.lessonStatus.ACTIVE : next.caption.replace(/\u00a0/g, ' ') })}
+            accessibilityLabel={format(mt.openBoardOf, { title: nextLesson.title, when: liveSpoken ?? next.caption.replace(/\u00a0/g, ' ') })}
             size={theme.tablet ? 'md' : 'lg'}
             rightIcon={theme.tablet ? 'forward' : undefined}
             onPress={() => openBoard(nextLesson)}
             testID="teacher-home-open-board"
           />
         </View>
+        <LiveLessons lessons={others} onOpen={openBoard} />
         {later ? <LaterLessons later={later} onOpen={openBoard} onMore={() => navigation.open({ screen: 'planner.schedule' })} /> : null}
       </Card>
     ) : lessons.data ? (

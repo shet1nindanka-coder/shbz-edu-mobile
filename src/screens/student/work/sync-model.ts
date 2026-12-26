@@ -2,7 +2,7 @@
 // §2.4, §2.5, §2.9; 94 R8) and in the evening of 23.12.2026 (97-sync-student-shell §2.4, §2.5). No React Native import:
 // unit-tested (tests/student-work-sync.test.ts).
 import { hasErrorCode, isApiError } from '@/api/errors';
-import type { ActiveLessonDto, GetLessonResponse, LessonItemDto, StudentHomeworkNumberDto } from '@/api/types';
+import type { ActiveLessonDto, GetLessonResponse, HomeworkNumberStatus, LessonItemDto, StoredFileRef, StudentHomeworkNumberDto } from '@/api/types';
 import { homeworkLabel, homeworkLabelWithTopics } from '@/domain/auto-title';
 import { formatInZone } from '@/domain/dates';
 import { homeworkDaysLeft, type HomeworkDaysLeft } from '@/domain/homework-deadline';
@@ -56,11 +56,24 @@ export function deadlineTone(attention: boolean, daysLeft: HomeworkDaysLeft | nu
 }
 
 /**
- * The homework screen's one hint (93-sync-student §2.5 items 2, 4): «срок прошёл, но ДЗ ещё можно сдать»
- * while it is overdue and not done, else how the marks are set.
+ * The line of the homework's first card (93-sync-student §2.5 items 2, 4): «срок прошёл, но ДЗ ещё можно сдать»
+ * while it is overdue and not done, else how the marks are set. Seen with the hints off too, as on the site (owner 09.12.2026).
  */
 export function homeworkHint(overdueOpen: boolean): 'overdue' | 'status' {
   return overdueOpen ? 'overdue' : 'status';
+}
+
+/**
+ * The marks were there before the homework: a mark belongs to the number, so a homework nothing has been handed in for yet may
+ * open red, or even done — and says why. A photo that is only attached has marked nothing: the line stays until it is sent.
+ */
+export function marksAreOld(homework: {
+  numbers: readonly { status: HomeworkNumberStatus | null }[];
+  latestCheck: unknown;
+  photoGallery: { total: number };
+}): boolean {
+  const handedIn = homework.latestCheck !== null || homework.photoGallery.total > 0;
+  return !handedIn && homework.numbers.some((number) => number.status !== null);
 }
 
 type TopicNumber = Pick<StudentHomeworkNumberDto, 'homeworkNumberId' | 'topicId' | 'topicTitle' | 'topicTheoryFile'>;
@@ -77,12 +90,16 @@ export function topicCount(numbers: readonly Pick<StudentHomeworkNumberDto, 'top
 
 /**
  * Topics of the homework that have a theory file, main first, in the order of `assignmentTopics`: one → the
- * «Теория» button opens it; several → a sheet with «Теория: {topic}» rows (93-sync-student §2.5 item 3).
+ * «Теория» button opens its file; several → a sheet with «Теория: {topic}» rows (93-sync-student §2.5 item 3).
  */
-export function theoryTopics(mainTopicId: string | null, numbers: readonly TopicNumber[]): { topicId: string; topicTitle: string }[] {
-  return groupNumbersByTopic(mainTopicId, numbers)
-    .filter((group) => group.numbers.some((number) => number.topicTheoryFile !== null))
-    .map(({ topicId, topicTitle }) => ({ topicId, topicTitle }));
+export function theoryTopics(
+  mainTopicId: string | null,
+  numbers: readonly TopicNumber[],
+): { topicId: string; topicTitle: string; file: StoredFileRef }[] {
+  return groupNumbersByTopic(mainTopicId, numbers).flatMap(({ topicId, topicTitle, numbers: ofTopic }) => {
+    const file = ofTopic.find((number) => number.topicTheoryFile !== null)?.topicTheoryFile;
+    return file ? [{ topicId, topicTitle, file }] : [];
+  });
 }
 
 /** No condition text, and the topic has its tasks PDF: the card offers «Условие — в PDF заданий темы». */

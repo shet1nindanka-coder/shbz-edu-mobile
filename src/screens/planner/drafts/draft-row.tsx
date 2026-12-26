@@ -1,6 +1,8 @@
+import { View } from 'react-native';
+
 import type { HomeworkPlanListItem } from '@/api/types';
 import { format, plural, useI18n } from '@/i18n';
-import { useTheme } from '@/theme';
+import { makeStyles, useTheme } from '@/theme';
 import { Chip, ListRow, Spinner, accessibilityLabelOf } from '@/ui';
 
 import { draftRowMark } from './drafts-logic';
@@ -19,11 +21,13 @@ export type DraftRowProps = {
 /**
  * One homework draft of the list (98 §3.5, R18). The draft of one student is his name, with the topic and the deadline under
  * it; of several — its title, «3 ученика» and the deadline. Only the deadline turns red, when it has passed with sets still
- * to issue. On the right one element: the red count of failed picks, a spinner while the AI selects, «1/3» of a partly
- * issued one, else the number of problems of the only student. What the eye does not get is the row's spoken name.
+ * to issue. Failed picks are a red chip with a word under the caption, as in the row of a lesson. On the right one element: a
+ * spinner while the AI selects, «1/3» of a partly issued one, else the number of problems of the only student. What the eye
+ * does not get is the row's spoken name.
  */
 export function DraftRow({ plan, now, selected = false, divider, onPress }: DraftRowProps) {
   const theme = useTheme();
+  const styles = useStyles();
   const { dict, m, locale } = useI18n();
   const t = dict.planner.homeworkPlans.list;
   const facts = useDraftFacts(plan, now);
@@ -46,7 +50,16 @@ export function DraftRow({ plan, now, selected = false, divider, onPress }: Draf
       title={facts.title}
       // An auto title («ДЗ · Производная и исследование функций») is long, and its end tells two drafts apart.
       titleLines={2}
-      subtitleNode={<DraftCaption facts={facts} />}
+      subtitleNode={
+        mark?.kind === 'errors' ? (
+          <View style={styles.caption}>
+            <DraftCaption facts={facts} />
+            <Chip tone="red" label={format(dict.planner.common.errorsCount, { n: mark.count })} />
+          </View>
+        ) : (
+          <DraftCaption facts={facts} />
+        )
+      }
       meta={
         mark?.kind === 'partly'
           ? format(m.common.numbers.doneOf, { done: mark.issued, total: mark.total })
@@ -54,13 +67,7 @@ export function DraftRow({ plan, now, selected = false, divider, onPress }: Draf
             ? String(mark.count)
             : undefined
       }
-      right={
-        mark?.kind === 'errors' ? (
-          <Chip tone="red" icon="alert" label={String(mark.count)} />
-        ) : mark?.kind === 'selecting' ? (
-          <Spinner size={theme.sizes.icon.sm} color="accentSolid" />
-        ) : undefined
-      }
+      right={mark?.kind === 'selecting' ? <Spinner size={theme.sizes.icon.sm} color="accentSolid" /> : undefined}
       selected={selected}
       divider={divider}
       onPress={() => onPress(plan)}
@@ -76,3 +83,7 @@ export function DraftRow({ plan, now, selected = false, divider, onPress }: Draf
     />
   );
 }
+
+const useStyles = makeStyles((t) => ({
+  caption: { gap: t.space.xxs, alignItems: 'flex-start' },
+}));

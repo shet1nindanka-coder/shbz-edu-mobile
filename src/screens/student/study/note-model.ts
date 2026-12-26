@@ -10,6 +10,11 @@ export function isNoteDirty(draft: string, saved: string): boolean {
   return draft.trim() !== saved.trim();
 }
 
+/** The field shows a text the server has: «Сохранено», also on a visit that has saved nothing itself. */
+export function isSavedNote(text: string, saved: string): boolean {
+  return text.trim() !== "" && !isNoteDirty(text, saved);
+}
+
 /**
  * What the server keeps for a draft (trim, cut to 240): used as the "saved" value when a queued write is
  * delivered later and its response is not at hand.

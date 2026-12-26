@@ -1,8 +1,8 @@
 import { View } from 'react-native';
 
-import type { StudentHomeworkNumberDto } from '@/api/types';
+import type { StudentCheckResultDto, StudentHomeworkNumberDto } from '@/api/types';
 import { MathContent } from '@/components/math';
-import { NumberStatusMark } from '@/components/numbers';
+import { NumberStatusMark, statusLabel } from '@/components/numbers';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { homeworkStatusLabel } from '@/domain/statuses';
 import { format, useI18n } from '@/i18n';
@@ -12,6 +12,8 @@ import { Card, Icon, Notice, PressableScale, Text, TextArea, TextButton, useInsi
 
 import { NoteFooter } from '../study/note-footer';
 import { useNoteEditor } from '../study/use-note-editor';
+import { numberVerdict } from './check-model';
+import { CheckResultRow } from './check-result-row';
 import { conditionInPdf } from './sync-model';
 
 export type HomeworkNumberCardProps = {
@@ -20,24 +22,24 @@ export type HomeworkNumberCardProps = {
   notesEnabled: boolean;
   /** `limits.noteMaxLength` (240). */
   noteMaxLength: number;
-  /** The card «Перерешать № N» has just scrolled to: accent ring for a moment. */
-  highlighted: boolean;
+  /** What the last check that found the number has said about it (`keepVerdicts`). */
+  result?: StudentCheckResultDto;
   /** The number's topic, named under it when the homework has two or more topics (93-sync-student §2.5 item 5). */
   topicTitle?: string | null;
 };
 
 /**
  * One problem of a homework (docs/spec/03-student-homework-lesson.md §1 H2.c): the number with its
- * read-only status mark (a label only for «не решено»), the statement and the student's own note with
- * autosave — its name is the placeholder while it is empty and the line under it once it has text. A number without a statement whose topic has a tasks
- * PDF offers «Условие — в PDF заданий темы», which opens it (93-sync-student §2.5 item 6). How the marks are
- * set is the screen's one hint, not the card's (item 4); what a yellow mark means is said here, by the mark itself and
- * with the hints off too (99 R16, §7.8). The reference answer is never
+ * read-only status, the mark and its word as on the page of the number; the statement; what the last check has said about it;
+ * and the student's question to the teacher with autosave — the site's note, under a name that says what it is for. A number
+ * without a statement whose topic has a tasks PDF offers «Условие — в PDF заданий темы», which opens it (93-sync-student §2.5
+ * item 6). Who sets the marks is said over the numbers, not on the card (item 4); what a yellow mark means is said here, by the
+ * mark itself and with the hints off too (99 R16, §7.8). The reference answer is never
  * sent to a student. The note uses the same editor as the number screen (the site renders both with one
  * component): a refused save stays unsaved and is sent again on blur, on «Повторить» and when the card
  * goes away; saves are sent one at a time.
  */
-export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, highlighted, topicTitle }: HomeworkNumberCardProps) {
+export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, result, topicTitle }: HomeworkNumberCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
@@ -45,16 +47,17 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, highli
   const t = dict.student.numberCard;
   // In a tablet panel this card is a soft panel itself: a statement on a second one would only be pushed off the edge.
   const nested = useInsideSurface();
-  const note = useNoteEditor(number.homeworkNumberId, number.note, t.noteSaveFailed);
+  const note = useNoteEditor(number.homeworkNumberId, number.note, m.student.note.failed);
   // The server's wait is the editor's own gate (a duration: a clock set back does not lengthen it), so
   // «Повторить» appears exactly when it can send.
   const wait = note.error ? note.waitSeconds : 0;
   // No statement but the topic's tasks PDF holds it; with no file there is no phrase at all.
   const tasksFile = conditionInPdf(number) ? number.topicTasksFile : null;
   const conditionInPdfText = format(t.conditionInPdf, { link: t.conditionPdfLink });
+  const verdict = numberVerdict(number.status, result);
 
   return (
-    <Card selected={highlighted} style={styles.card} testID={`number-card-${number.number}`}>
+    <Card style={styles.card} testID={`number-card-${number.number}`}>
       {note.error ? (
         // The notice holds the server's text only, so its live region speaks it once; the countdown is a
         // plain line under it (a live region around a countdown makes TalkBack read every tick).
@@ -98,9 +101,18 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, highli
             ) : null}
           </View>
           {/* The status is read-only for a student: it is set by the check or by the teacher. */}
-          <NumberStatusMark status={number.status} />
+          <View style={styles.status}>
+            <NumberStatusMark status={number.status} />
+            {/* The mark of «не решено» is its word already; a dot alone does not say what it means. As on the number's page. */}
+            {number.status === null || number.status === 'RED' ? null : (
+              <Text variant="small" color="label" importantForAccessibility="no" accessibilityElementsHidden testID={`number-status-${number.number}`}>
+                {statusLabel(number.status, m.common.statuses)}
+              </Text>
+            )}
+          </View>
         </View>
-        {number.status === 'YELLOW' ? (
+        {/* The verdict under the statement says it better: «верно, но не с первого раза». */}
+        {number.status === 'YELLOW' && verdict !== 'correctLater' ? (
           <Text variant="small" color="textMuted" testID={`number-mistakes-${number.number}`}>
             {t.mistakesHint}
           </Text>
@@ -127,18 +139,20 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, highli
         </PressableScale>
       ) : null}
 
+      {verdict && result ? <CheckResultRow verdict={verdict} result={result} /> : null}
+
       {notesEnabled && !note.disabledByServer ? (
         <View style={styles.note}>
           <TextArea
             variant="note"
             // The counter stands in the line under the field, with the save state.
             labelAside={false}
-            placeholder={t.notePlaceholder}
+            placeholder={m.student.note.placeholder}
             value={note.text}
             onChangeText={note.onChangeText}
             onBlur={note.flush}
             maxLength={noteMaxLength}
-            accessibilityLabel={format(t.noteAria, { number: number.number })}
+            accessibilityLabel={format(m.student.note.name, { number: number.number })}
             testID={`number-note-${number.number}`}
           />
           <NoteFooter text={note.text} maxLength={noteMaxLength} status={note.status} testID={`number-note-status-${number.number}`} />
@@ -153,6 +167,7 @@ const useStyles = makeStyles((t) => ({
   heading: { gap: t.space.xs },
   head: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   title: { flex: 1, minWidth: 0 },
+  status: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
   pdf: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs, minHeight: t.sizes.minTouch, alignSelf: 'flex-start' },
   pdfText: { flexShrink: 1 },
   pressed: { opacity: 0.6 },

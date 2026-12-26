@@ -1,6 +1,7 @@
 import { useWindowDimensions, View } from 'react-native';
 
 import type { LessonItemResult } from '@/api/types';
+import { ClearedMark, useClearedMark } from '@/components/cleared-mark';
 import { LESSON_RESULT_ORDER, lessonResultMeta } from '@/domain/statuses';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
@@ -41,6 +42,7 @@ export function LessonItemRow({ item, busy, saving, resultsBlocked, divider, sho
   const t = dict.students.lessons;
   const results = dict.students.lessonResult;
   const numberSign = format(t.number, { n: item.number });
+  const { mark, restore } = useClearedMark(item.id, item.result, onResult);
   return (
     <View style={[styles.row, divider ? styles.divider : null]} testID={`lesson-item-${item.id}`}>
       <View style={styles.head}>
@@ -73,13 +75,15 @@ export function LessonItemRow({ item, busy, saving, resultsBlocked, divider, sho
             tone: lessonResultMeta[value].tone,
           }))}
           value={item.result}
-          onChange={onResult}
+          onChange={mark}
           columns={theme.tablet && window.width >= widthForText(MARKS_IN_ROW_MIN_WINDOW, window.fontScale) ? 4 : 2}
           size="md"
           disabled={busy || saving || resultsBlocked}
           testID={`lesson-item-result-${item.id}`}
         />
       ) : null}
+      {/* Under the buttons: a line over them would push them from under the finger. */}
+      <ClearedMark onRestore={restore} disabled={busy || saving || resultsBlocked} testID={`lesson-item-cleared-${item.id}`} />
     </View>
   );
 }

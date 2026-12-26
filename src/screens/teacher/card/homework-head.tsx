@@ -6,7 +6,7 @@ import { RetryWaitLine, useWaitText } from '@/components/retry-wait';
 import { planErrorText, planErrorValue, type PlanErrorCode } from '@/domain/plan-error';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Notice, Spinner, Text } from '@/ui';
+import { Button, Chip, Notice, Spinner, Text } from '@/ui';
 
 import { HomeworkAiEditSheet } from './homework-ai-edit-sheet';
 import type { ReviewSummary } from './review-summary';
@@ -94,6 +94,14 @@ export type HomeworkActionsProps = {
   onCancel: () => void;
   /** One row for everything (a tablet's panel); a phone gives «Изменить с ИИ» a row of its own. */
   inline?: boolean;
+  /** The homework is open: why its grey «Изменить с ИИ» cannot be used is written under it. A list of folded cards would only repeat it. */
+  explained?: boolean;
+  /**
+   * «на проверку · 1 номер»: the one of nine homeworks that is waited for, in the words and the colour of «Требует внимания».
+   * It stands at the end of the row of figures, which is always there: with a line of its own it came and went with a mark,
+   * and the numbers under it moved from under the finger.
+   */
+  waiting?: string | null;
 };
 
 type Sheet = 'more' | 'aiEdit';
@@ -107,10 +115,9 @@ type Sheet = 'more' | 'aiEdit';
  *
  * Editing and cancelling are the issuer's right. Another teacher sees and checks the homework; both actions stay in their
  * places, disabled (owner 24.12.2026: in one list a button of some cards only is irritating): the cancel row reads
- * «Отменить может только выдавший», the button says its cause to a screen reader — who issued the homework is in the line under
- * its title. The menus are bottom sheets; a chosen row runs after the sheet has left (two modals never overlap).
+ * «Отменить может только выдавший», and in an open homework one line under the buttons says the same of the edit (99 O7). The menus are bottom sheets; a chosen row runs after the sheet has left (two modals never overlap).
  */
-export function HomeworkActions({ assignmentId, label, stats, bar, canCancel, aiEditAvailable, aiEdit, pdf, onCancel, inline = false }: HomeworkActionsProps) {
+export function HomeworkActions({ assignmentId, label, stats, bar, canCancel, aiEditAvailable, aiEdit, pdf, onCancel, inline = false, explained = false, waiting: waits = null }: HomeworkActionsProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.students.review;
@@ -127,31 +134,45 @@ export function HomeworkActions({ assignmentId, label, stats, bar, canCancel, ai
       leftIcon="sparkles"
       variant="outline"
       disabled={!canCancel || aiEdit.busy}
-      accessibilityHint={canCancel ? undefined : t.aiEdit.onlyIssuer}
+      // In a folded card nothing else says why.
+      accessibilityHint={canCancel || explained ? undefined : t.aiEdit.onlyIssuer}
       onPress={() => setSheet('aiEdit')}
       testID={`review-ai-edit-${assignmentId}`}
     />
   ) : null;
+  const chip = waits ? <Chip tone="yellow" label={waits} testID={`review-waiting-${assignmentId}`} style={styles.chip} /> : null;
+  const why =
+    edit && !canCancel && explained ? (
+      <Text variant="small" color="textMuted" numberOfLines={1} testID={`review-ai-edit-why-${assignmentId}`}>
+        {t.aiEdit.onlyIssuer}
+      </Text>
+    ) : null;
   const more = <MoreButton label={t.moreActions} busy={pdf.pending !== null} onPress={() => setSheet('more')} testID={`review-more-actions-${assignmentId}`} />;
 
   return (
     <View style={styles.actionsBlock}>
       {edit && !inline ? (
         <>
-          {boxes}
+          <View style={styles.figures}>
+            {boxes}
+            {chip}
+          </View>
           {bar}
           <View style={[styles.actions, styles.actionsUnderBar]}>
             <View style={styles.actionsStart}>{edit}</View>
             {more}
           </View>
+          {why}
         </>
       ) : (
         <>
           <View style={styles.actions}>
             <View style={styles.actionsStart}>{boxes}</View>
+            {chip}
             {edit}
             {more}
           </View>
+          {why ? <View style={styles.whyInline}>{why}</View> : null}
           {bar}
         </>
       )}
@@ -228,6 +249,9 @@ export function HomeworkAiEditStatus({ aiEdit, testID }: { aiEdit: HomeworkAiEdi
 
 const useStyles = makeStyles((t) => ({
   stats: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.lg },
+  figures: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md },
+  // The row keeps the height of its figures.
+  chip: { flexShrink: 1, marginVertical: -t.space.xxs },
   // No box around a figure: its edge is clear in the light theme, and the first dot stood off the card's left edge.
   box: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
   dot: { width: 8, height: 8, borderRadius: 4 },
@@ -238,6 +262,8 @@ const useStyles = makeStyles((t) => ({
   actions: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   // The bar belongs to the figures above it: the buttons keep the card's own distance from it.
   actionsUnderBar: { marginTop: t.space.xxs },
+  // Under the buttons, which stand at the right edge of a tablet's row.
+  whyInline: { alignItems: 'flex-end' },
   // Takes the room the buttons leave, so «⋯» stands at the right edge.
   actionsStart: { flex: 1, minWidth: 0, alignItems: 'flex-start' },
 }));

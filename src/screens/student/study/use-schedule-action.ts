@@ -42,13 +42,15 @@ export function useScheduleAction(): ScheduleActionState {
         else if (action === 'cancel') await study.cancelLessonSignup(lessonId);
         else if (action === 'requestJoin') await study.requestToJoinLesson(lessonId);
         else await study.withdrawJoinRequest(lessonId);
+        // The sheet stays open over the new state: its button runs until the schedule has it, not back to «Записаться» first.
+        await queryClient.invalidateQueries({ queryKey: qk('studentStudy', 'getSchedule') });
         return true;
       } catch (error) {
         const message = isNetworkError(error) ? t.networkError : isApiError(error) && error.message ? error.message : t.actionFailed;
         setErrors((current) => ({ ...current, [lessonId]: message }));
+        void queryClient.invalidateQueries({ queryKey: qk('studentStudy', 'getSchedule') });
         return false;
       } finally {
-        void queryClient.invalidateQueries({ queryKey: qk('studentStudy', 'getSchedule') });
         void queryClient.invalidateQueries({ queryKey: qk('studentWork', 'getLiveLesson') });
         busy.current = false;
         setPending(null);

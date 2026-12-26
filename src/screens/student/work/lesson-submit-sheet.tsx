@@ -1,8 +1,8 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 
 import type { PhotoUpload } from '@/api/types';
-import { PhotoGrid } from '@/components/files';
+import { FileViewerModal, PhotoGrid } from '@/components/files';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { BottomSheet, Button } from '@/ui';
@@ -13,7 +13,7 @@ export type LessonSubmitSheetProps = {
   visible: boolean;
   /** Label of the problem the photos are for. */
   number: string;
-  photos: PhotoUpload[];
+  photos: readonly PhotoUpload[];
   /** `limits.maxPhotosPerSubmission` (3). */
   maxPhotos: number;
   /** A picker is open or photos are being re-encoded. */
@@ -35,7 +35,8 @@ export type LessonSubmitSheetProps = {
 /**
  * "Look before you send" step of a lesson submission (docs/spec/03-student-homework-lesson.md §1 L2
  * "Mobile translation", §7 Q15): the taken photos, a way to retake or add up to the limit (the add buttons
- * go away at the limit — no line explains it), and one button that sends them. On the site picking files submits at once; with a camera a blurred shot would burn one
+ * go away at the limit — no line explains it), and one button that sends them. A press on a photo shows it on the whole screen, over
+ * this window: whether the shot is readable cannot be seen on a thumbnail. Closed, the window keeps the shots (`lesson-drafts`). On the site picking files submits at once; with a camera a blurred shot would burn one
  * of the hourly checks.
  */
 export function LessonSubmitSheet({
@@ -57,15 +58,16 @@ export function LessonSubmitSheet({
   const { dict, m } = useI18n();
   const t = m.studentWork.preview;
   const canAdd = photos.length < maxPhotos;
+  const title = format(dict.student.lessonView.camera.title, { number });
+  const [shown, setShown] = useState<number | null>(null);
 
   return (
     <BottomSheet
       visible={visible}
       onClose={onClose}
       closeLabel={m.common.actions.close}
-      title={format(dict.student.lessonView.camera.title, { number })}
+      title={title}
       footer={
-        // Closing the sheet (the cross, the backdrop, a swipe down) is the "cancel": nothing has been sent yet.
         <Button
           label={t.send}
           leftIcon="send"
@@ -81,6 +83,7 @@ export function LessonSubmitSheet({
         {problem ? <PickProblemNotice problem={problem} onDismiss={onDismissProblem} /> : null}
         <PhotoGrid
           photos={photos.map((photo, index) => ({ key: `${index}-${photo.uri}`, fileId: photo.uri, name: photo.name, localUri: photo.uri }))}
+          onOpen={setShown}
           onRemove={(_photo, index) => onRemove(index)}
           testID="lesson-preview-grid"
         />
@@ -107,6 +110,14 @@ export function LessonSubmitSheet({
           </View>
         ) : null}
       </View>
+      <FileViewerModal
+        visible={shown !== null}
+        files={photos.map((photo) => ({ id: photo.uri, originalName: photo.name, mimeType: photo.mimeType, localUri: photo.uri }))}
+        initialIndex={shown ?? 0}
+        title={title}
+        onClose={() => setShown(null)}
+        testID="lesson-preview-viewer"
+      />
       {overlay}
     </BottomSheet>
   );

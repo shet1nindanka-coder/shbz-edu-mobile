@@ -13,7 +13,7 @@ import { RetryWaitLine } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type ScreenParams } from '@/navigation';
 import { useCurrentUser } from '@/providers';
-import { DetailAppBar, NotFoundScreen, screenTitle } from '@/screens/shell';
+import { DetailAppBar, NotFoundScreen, useBackTitle } from '@/screens/shell';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Button, LoadingState, Notice, Screen, Segmented, Spinner, Text } from '@/ui';
 
@@ -89,8 +89,8 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   } | null>(null);
 
   const student = card.data?.student;
-  // Where the back button leads: the developer came from «Аккаунты», the teacher from «Ученики».
-  const backTitle = isDeveloper ? m.shell.tabs.accounts : screenTitle('teacher.students', m.shell.tabs);
+  // «‹ Ученики», «‹ Обзор», «‹ Звонки»: the card is opened from many places.
+  const backTitle = useBackTitle();
 
   // Unknown, deleted or somebody else's student: indistinguishable for a teacher (04 §0.1).
   if (isNotFoundError(card.error)) return <NotFoundScreen />;
@@ -154,13 +154,9 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
               },
               {
                 value: 'review',
-                label: theme.tablet
-                  ? activeCount > 0
-                    ? format(t.tabReviewWithCount, { n: activeCount })
-                    : t.tabReview
-                  : activeCount > 0
-                    ? format(t.tabReviewShortWithCount, { n: activeCount })
-                    : t.tabReviewShort,
+                // By what it holds, on both devices: the count is of homework, not of what is to be checked.
+                label: activeCount > 0 ? format(m.teacher.card.homeworkTabCount, { n: activeCount }) : m.teacher.card.homeworkTab,
+                accessibilityLabel: activeCount > 0 ? format(t.tabReviewWithCount, { n: activeCount }) : t.tabReview,
               },
               {
                 value: 'assign',

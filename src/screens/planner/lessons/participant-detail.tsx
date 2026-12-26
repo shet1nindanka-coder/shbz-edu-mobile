@@ -12,7 +12,7 @@ import type { PlanState } from '../shared/plan-state';
 import { PlanStatusBlock } from '../shared/plan-status-block';
 import { SetActions } from '../shared/set-actions';
 import { BoardItemCard } from './board-item-card';
-import { boardTileStatus, splitParts } from './board-logic';
+import { awaitsMark, boardTileStatus, splitParts } from './board-logic';
 import type { SignalView } from './use-board-signal';
 import type { ParticipantBusy } from './use-lesson-board';
 
@@ -65,7 +65,7 @@ export type ParticipantDetailProps = {
  * One student of the lesson (docs/spec/05-teacher-lessons-plans.md §1.3 "Participant cards"; layout:
  * mockups `PT-board` — a sheet, `T-board` — the panel next to the class): a state line while the lesson
  * runs («в классе с 17:02») with the signal of the class row under it, the AI-plan state, the AI's summary folded to a line, the grid of
- * the student's number tiles coloured by the lesson result — the main part, then the extra one — and ONE
+ * the student's number tiles coloured by the lesson result, a handed-in one without a mark outlined — the main part, then the extra one — and ONE
  * card, of the picked number. The AI pick and "Add a problem" close the body; the state of the AI pick stands beside its
  * button when the set has numbers — the head of a long one is off the screen by then. The result buttons are the footer of
  * the sheet / panel (`ItemResultBar`).
@@ -112,9 +112,15 @@ export function ParticipantDetail({
       label={item.number}
       status={boardTileStatus(item)}
       current={item.id === current?.id}
+      waiting={awaitsMark(item)}
       onPress={() => onSelect(item)}
-      // The full number, what the lesson says about it and whether it is an extra one: «051004, решил, дополнительный».
-      accessibilityLabel={accessibilityLabelOf([item.number, item.result ? resultNames[item.result] : m.common.statuses.none.label, isExtra ? t.extraChip : null])}
+      // The full number, what the lesson says about it and whether it is an extra one: «051004, решил, дополнительный»,
+      // «010206, ждёт отметки».
+      accessibilityLabel={accessibilityLabelOf([
+        item.number,
+        item.result ? resultNames[item.result] : awaitsMark(item) ? t.overview.segmentAwaiting : m.common.statuses.none.label,
+        isExtra ? t.extraChip : null,
+      ])}
       testID={`lesson-tile-${item.id}`}
     />
   );

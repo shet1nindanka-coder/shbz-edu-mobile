@@ -22,6 +22,8 @@ export type PhotoGridItem = {
   uploading?: boolean;
   /** The photo was not sent and waits for «Повторить»: a red edge and its own ✕ (`PhotoThumb.failed`). */
   failed?: boolean;
+  /** The photo is there to look at only (it is already checked): the tile opens but has no ✕, though its neighbours do. */
+  locked?: boolean;
 };
 
 export type PhotoGridProps = {
@@ -30,7 +32,7 @@ export type PhotoGridProps = {
   columns?: number;
   /** Opens photo `index` full screen. */
   onOpen?: (index: number) => void;
-  /** Shows a remove button on every tile. */
+  /** Shows a remove button on every tile that is not `locked`. */
   onRemove?: (photo: PhotoGridItem, index: number) => void;
   /** Key of the photo whose removal is in flight. */
   removingKey?: string | null;
@@ -92,7 +94,7 @@ export function PhotoGrid({
               failed={photo.failed}
               removing={removingKey === photo.key}
               onPress={onOpen ? () => onOpen(index) : undefined}
-              onRemove={onRemove ? () => onRemove(photo, index) : undefined}
+              onRemove={onRemove && !photo.locked ? () => onRemove(photo, index) : undefined}
             />
           ))
         : null}

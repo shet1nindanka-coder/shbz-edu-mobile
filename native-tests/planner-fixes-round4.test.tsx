@@ -32,15 +32,17 @@ describe('lesson board «add a problem»: a bank refetch that reorders the topic
     const key = qk('planner', 'getNumberBank');
     const bank = app.queryClient.getQueryData<Bank>(key);
     expect(bank && bank.topics.length > 1).toBe(true);
-    const first = bank!.topics[0];
     // The topic select shows «Тема · N номеров»; a number is picked by its card (the one number grid, 94 R18).
-    const topicSelect = () => String((byTestId(app, 'lesson-add-topic')?.props.accessibilityValue as { text?: string } | undefined)?.text ?? '').split(' · ')[0];
+    const topicSelect = () => String((byTestId(app, 'lesson-add-topic')?.props.accessibilityValue as { text?: string } | undefined)?.text ?? '').replace(/\u00a0/g, ' ').split(' · ')[0];
     const pickedCards = () =>
       app.screen
         .queryAllByTestId(/^lesson-add-number-/)
         .filter((node) => ((node.props.accessibilityState ?? {}) as { selected?: boolean }).selected === true)
         .map((node) => String(node.props.testID));
-    expect(topicSelect()).toBe(first.topicTitle);
+    // The sheet opens on the topic of the set, not on the first one of the bank.
+    const shown = topicSelect();
+    expect(shown).toBe('Логарифмические уравнения');
+    expect(shown).not.toBe(bank!.topics[0].topicTitle);
     await app.rntl.fireEvent.press(app.screen.getAllByTestId(/^lesson-add-number-/)[0]);
     await app.settle();
     const pickedBefore = pickedCards();
@@ -51,7 +53,7 @@ describe('lesson board «add a problem»: a bank refetch that reorders the topic
       app.queryClient.setQueryData<Bank>(key, (current) => (current ? { ...current, topics: [...current.topics].reverse() } : current));
     });
     await app.settle();
-    expect(topicSelect()).toBe(first.topicTitle);
+    expect(topicSelect()).toBe(shown);
     expect(pickedCards()).toEqual(pickedBefore);
   });
 });

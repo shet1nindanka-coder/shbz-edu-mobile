@@ -23,6 +23,7 @@ import {
   withStudentChoice,
   withStudentQuery,
 } from "../src/screens/teacher/students/list-state";
+import { withKeptRows, withNamedFavorites } from "../src/screens/teacher/students/unstarred";
 
 const t = getDictionary("ru").students;
 const options = { scopes: true, favoritesLabel: t.scope.favorites, sort: true };
@@ -119,5 +120,29 @@ describe("student list: the sheet, the chips and the texts", () => {
     assert.equal(studentFoundLabel(INITIAL_STUDENT_LIST, 12, t), null);
     assert.ok(studentFoundLabel({ ...INITIAL_STUDENT_LIST, q: "и" }, 12, t)?.includes("12"));
     assert.equal(studentFoundLabel({ ...INITIAL_STUDENT_LIST, q: "и" }, null, t), null);
+  });
+});
+
+describe("a star taken off on the favorites", () => {
+  const row = (id: string) => ({ id });
+
+  it("leaves the student in his place until the list is something else", () => {
+    const kept = [{ row: row("b"), at: 1 }];
+    assert.deepEqual(withKeptRows([row("a"), row("c")], kept).map((entry) => entry.id), ["a", "b", "c"]);
+    // Two one after another, the first of the list included.
+    assert.deepEqual(withKeptRows([row("c")], [...kept, { row: row("a"), at: 0 }]).map((entry) => entry.id), ["a", "b", "c"]);
+    assert.deepEqual(withKeptRows([], kept).map((entry) => entry.id), ["b"], "the last favorite");
+  });
+
+  it("gives way to the answer that has him again", () => {
+    const again = { id: "b", fresh: true };
+    assert.deepEqual(withKeptRows([{ id: "a", fresh: true }, again], [{ row: { id: "b", fresh: false }, at: 0 }]), [{ id: "a", fresh: true }, again]);
+  });
+
+  it("names the tab, or without the last star the default would be everyone", () => {
+    assert.equal(withNamedFavorites(INITIAL_STUDENT_LIST, "favorites").scope, "favorites");
+    assert.equal(withNamedFavorites(INITIAL_STUDENT_LIST, "all"), INITIAL_STUDENT_LIST);
+    const all = { ...INITIAL_STUDENT_LIST, scope: "all" as const };
+    assert.equal(withNamedFavorites(all, "favorites"), all);
   });
 });

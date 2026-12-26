@@ -12,8 +12,9 @@ import { useIsOnline } from '@/services/network';
 import { mergeQueryData, refreshQueries } from '@/services/query';
 import { useEventAnnouncement } from '@/ui';
 
-import { applyLessonState, applySubmission, hasRunningSubmission, isCheckRunning, lessonItemChip, trackLessonOutcomes } from './logic';
+import { applyLessonState, applySubmission, hasRunningSubmission, isCheckRunning, lessonFailure, lessonOutcome, trackLessonOutcomes } from './logic';
 import { mergeLocalWrite } from './merge-local-write';
+import { useLessonOutcomeTexts } from './use-lesson-outcome-texts';
 import { canSendAgain, joinAnswer } from './sync-model';
 import { usePoller } from './use-poller';
 
@@ -162,19 +163,19 @@ export function useLiveLesson(lesson: ActiveLessonDto, live: boolean): LiveLesso
   // Only the screen the student is on speaks (another tab can be updated by a realtime re-read): an
   // outcome met in the background is held and spoken on return (`useEventAnnouncement`).
   const announce = useEventAnnouncement(live);
+  const outcomeTexts = useLessonOutcomeTexts();
   const describeOutcome = useCallback(
     (item: Pick<LessonItemDto, 'number' | 'result' | 'submission'>): string | null => {
-      const { submission } = item;
-      if (!submission) return null;
-      if (submission.status === 'FAILED') {
-        return format(m.studentWork.lesson.outcomeA11y, { number: item.number, outcome: checkErrorText(submission.errorCode, dict.student.checkErrors) });
-      }
-      const chip = lessonItemChip(item);
-      const label = chip?.kind === 'result' ? t.results[chip.result] : chip?.kind === 'verdict' ? t.verdicts[chip.verdict] : '';
-      const outcome = [label, submission.comment ?? ''].filter((part) => part.trim() !== '').join('. ');
+      if (!item.submission) return null;
+      const failure = lessonFailure(item);
+      const shown = lessonOutcome(item, outcomeTexts);
+      // The words of the card, in its order.
+      const outcome = failure
+        ? checkErrorText(failure.errorCode, dict.student.checkErrors)
+        : [shown?.text, shown?.remark].filter((part) => part?.trim()).join('. ');
       return outcome ? format(m.studentWork.lesson.outcomeA11y, { number: item.number, outcome }) : null;
     },
-    [dict.student.checkErrors, m.studentWork.lesson.outcomeA11y, t],
+    [dict.student.checkErrors, m.studentWork.lesson.outcomeA11y, outcomeTexts],
   );
   const runningSeen = useRef<Map<string, string>>(new Map());
   useEffect(() => {

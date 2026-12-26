@@ -108,7 +108,7 @@ export function AboutProfileEditor({ studentId, speed, aiNote }: AboutProfileEdi
         <Select
           label={t.speed}
           accessibilityLabel={t.speedAria}
-          options={speedOptions(t)}
+          options={speedOptions(t, { slow: m.planner.lessonNew.speedSlow, fast: m.planner.lessonNew.speedFast })}
           value={currentSpeed}
           placeholder={t.speedNotSet}
           closeLabel={m.common.actions.close}

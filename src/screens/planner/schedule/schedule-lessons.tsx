@@ -2,7 +2,7 @@ import { View } from 'react-native';
 
 import type { ScheduleLessonDto } from '@/api/types';
 import { ScheduleDayHead } from '@/components/schedule-day-head';
-import { ScheduleRowTime, useTightScheduleRow } from '@/components/schedule-row-time';
+import { ScheduleRowTime, SeatsFigure, useTightScheduleRow } from '@/components/schedule-row-time';
 import { formatDayKey, formatInZone } from '@/domain/dates';
 import { keepNames, keepTimes, keepTogether } from '@/domain/keep-together';
 import { lessonRowDay } from '@/domain/lesson-when';
@@ -42,16 +42,16 @@ export type StaffLessonRowProps = {
 
 /**
  * One lesson of the staff schedule (site `ScheduleLessonList`, after ClassPass / Mindbody): the day, the start time and the
- * duration on the left, then the name on the full width — of a lesson for one student it is his — and one caption: the state
- * that matters now («Идёт сейчас»), the students, else who leads it; on the right only the seats of an open lesson, «3/10», which
- * without a limit are words of the caption, «Записано: 3». A state is a word at the head of the caption and not a label on the right: a label took a third of a phone's row and tore the
- * title's words. A lesson that is over is muted, the word «Прошло» is spoken. Everything the row leaves out is spoken.
- * The row opens a sheet — its own lesson's with the one lesson menu, somebody else's with one button; a row does not carry
- * buttons — and is a plain row when there is nothing to do.
+ * duration on the left, then the name on the full width — of a lesson for one student it is his — under it the state that
+ * matters now («Идёт сейчас») on its own line and one caption: the students, else who leads it; on the right only the seats of
+ * an open lesson, people and «3/10», which without a limit are words of the caption, «Записано: 3». The state is not a label
+ * on the right: a label took a third of a phone's row and tore the title's words. A lesson that is over is muted, the word
+ * «Прошло» is spoken. Everything the row leaves out is spoken. The row opens a sheet — its own lesson's with the one lesson
+ * menu, somebody else's with one button; a row does not carry buttons — and is a plain row when there is nothing to do.
  */
 export function StaffLessonRow({ lesson, role, day, markOwn = false, onPress, divider, inset }: StaffLessonRowProps) {
   const styles = useStyles();
-  const { dict, m, locale, zone } = useI18n();
+  const { dict, locale, zone } = useI18n();
   const t = dict.schedule.card;
   const time = formatInZone(lesson.startsAt, 'time', locale, zone) ?? '';
   const duration = format(t.duration, { n: lesson.durationMinutes });
@@ -61,7 +61,7 @@ export function StaffLessonRow({ lesson, role, day, markOwn = false, onPress, di
   const badgeText = useBadgeText();
   const over = lesson.status === 'FINISHED';
   const tight = useTightScheduleRow();
-  const seats = staffRowSeats(lesson, tight, { seats: t.seats, seatsUnlimited: t.seatsUnlimited, short: m.planner.schedule.seatsShort });
+  const seats = staffRowSeats(lesson, tight, t);
   const facts = [meta.caption, seats.caption].filter(Boolean).join('\u00a0· ');
   const offers = staffRowAction(lesson, role) !== null;
   const label = [day, time, duration, lesson.title, meta.full, badge ? badgeText(badge) : null].filter(Boolean).join(', ');
@@ -72,25 +72,23 @@ export function StaffLessonRow({ lesson, role, day, markOwn = false, onPress, di
       titleLines={tight ? 5 : 3}
       subtitleNode={
         state || facts ? (
-          <Text variant="small" color="textMuted" numberOfLines={tight ? 5 : 3}>
+          <View>
+            {/* On a line of its own: joined to the facts by a dot it left the dot hanging where the line broke. */}
             {state ? (
               <Text variant="smallStrong" color={state === 'statusActive' ? 'greenText' : 'label'} testID={`staff-schedule-state-${lesson.id}`}>
                 {keepTogether(badgeText(state))}
               </Text>
             ) : null}
-            {state && facts ? '\u00a0· ' : null}
-            {facts ? keepNames(facts, [...lesson.studentNames, ...lesson.otherTeacherNames]) : null}
-          </Text>
+            {facts ? (
+              <Text variant="small" color="textMuted" numberOfLines={tight ? 5 : 3}>
+                {keepNames(facts, [...lesson.studentNames, ...lesson.otherTeacherNames])}
+              </Text>
+            ) : null}
+          </View>
         ) : undefined
       }
       left={<ScheduleRowTime day={day} time={time} duration={duration} />}
-      right={
-        seats.right ? (
-          <Text variant="small" color="textMuted" tabular testID={`staff-schedule-seats-${lesson.id}`}>
-            {seats.right}
-          </Text>
-        ) : undefined
-      }
+      right={seats.right ? <SeatsFigure {...seats.right} testID={`staff-schedule-seats-${lesson.id}`} /> : undefined}
       onPress={offers ? () => onPress(lesson) : undefined}
       divider={divider}
       inset={inset}

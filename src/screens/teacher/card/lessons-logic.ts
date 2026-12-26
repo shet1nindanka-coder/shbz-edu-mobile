@@ -3,6 +3,8 @@
 import type { LessonBankTopic, LessonBoardItem, LessonItemResult, LessonPlanStatus, TeacherStudentLesson } from '@/api/types';
 import { LIMITS } from '@/api/types/limits';
 import type { PickerTopic } from '@/components/lesson-number-picker/logic';
+import { lessonRunning } from '@/components/lesson-row/logic';
+import { deriveScheduledLessonStatus } from '@/domain/lesson-status';
 import { formatLessonWhen } from '@/domain/lesson-when';
 import { capitalized } from '@/domain/text';
 import type { DisplayZone } from '@/domain/time-zone';
@@ -64,7 +66,8 @@ export type LessonCardTexts = {
 /**
  * One lesson of the student (98 §3.5). All of them are his, and «Математика» at each would tell nothing: a lesson without a
  * title of its own is named by its day and time («Пт, 18 декабря, 18:30»), one the teacher has named says when it is
- * under its name.
+ * under its name. «Идёт» and «Завершено» go by the timetable, as in the schedule: the server opens a lesson to the student five
+ * minutes before its start and takes solutions twenty minutes after its end (`status`), and at 16:36 the card of 16:40 said «Идёт».
  */
 export function lessonCardTexts(
   lesson: Pick<TeacherStudentLesson, 'autoTitle' | 'nameNearTime' | 'startsAt' | 'status' | 'durationMinutes'>,
@@ -80,19 +83,15 @@ export function lessonCardTexts(
   const minutes = format(t.minutes, { n: lesson.durationMinutes });
   const byTime = lesson.autoTitle && when !== null;
   const untimed = when === null && lesson.status === 'PLANNED';
-  const caption =
-    lesson.status === 'ACTIVE'
-      ? t.status.ACTIVE
-      : lesson.status === 'FINISHED' && !folded
-        ? t.status.FINISHED
-        : byTime
-          ? minutes
-          : (when ?? noTimeShort);
+  const running = lessonRunning(lesson, now);
+  const over = lesson.status === 'FINISHED' || (!running && lesson.status === 'ACTIVE' && deriveScheduledLessonStatus(lesson, now) === 'FINISHED');
+  const state = running ? t.status.ACTIVE : over ? t.status.FINISHED : null;
+  const caption = state !== null && !(over && folded) ? state : byTime ? minutes : (when ?? noTimeShort);
   return {
     title: byTime ? capitalized(when) : lesson.nameNearTime,
     caption,
-    tone: lesson.status === 'ACTIVE' ? 'live' : untimed ? 'attention' : 'muted',
-    spoken: [when ?? noTimeShort, minutes, lesson.status === 'PLANNED' ? null : t.status[lesson.status]].filter(Boolean).join(' · '),
+    tone: running ? 'live' : untimed ? 'attention' : 'muted',
+    spoken: [when ?? noTimeShort, minutes, state].filter(Boolean).join(' · '),
   };
 }
 

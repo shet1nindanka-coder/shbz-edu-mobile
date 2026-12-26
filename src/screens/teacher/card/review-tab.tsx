@@ -19,7 +19,7 @@ import { useAppNavigation, useScreenFocused } from '@/navigation';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { EmptyState, IconButton, ListRow, LoadingState, Notice, Panel, Panels } from '@/ui';
+import { Chip, EmptyState, IconButton, ListCard, ListRow, LoadingState, Notice, Panel, Panels, Text } from '@/ui';
 
 import { unbrokenFacts } from '../facts-line';
 import { useLatched } from '../students/use-latched';
@@ -27,7 +27,6 @@ import { usePanelRow } from '../students/use-panel-row';
 import { useNoticeScroll } from '../students/use-notice-scroll';
 import { CancelHomeworkDialog } from './cancel-homework-dialog';
 import { CardScreen, type CardChrome } from './card-screen';
-import { HomeworkFact } from './homework-fact';
 import { ReviewAssignmentCard } from './review-assignment-card';
 import { ReviewAssignmentPanel } from './review-assignment-panel';
 import { buildReviewRows, hasDiagnostics, reviewAssignmentGroup, reviewOrder, reviewRowIndex, type ReviewOrder, type ReviewRow } from './review-logic';
@@ -38,6 +37,7 @@ import { StudentDrafts } from './student-drafts';
 import { useReview } from './use-review';
 import { useStudentDrafts } from './use-student-drafts';
 import { useStudentGone } from './use-student-gone';
+import { useWaitingLesson } from './use-waiting-lesson';
 
 export type ReviewTabProps = {
   studentId: string;
@@ -75,8 +75,9 @@ type NumbersTarget = { assignmentId: string; numberId: string | null; viaAll: bo
  * marks, every solution photo, the check history; the head carries the deadline with the countdown, the
  * status boxes and «Изменить с ИИ» · «⋯» (the PDFs, cancel) — editing and cancelling are the issuer's; every
  * number, with its verdict, diagnostics and statement, opens in one sheet. Completed homework is folded
- * under one disclosure. "Hide diagnostics for the lesson" is an eye button of the header, next to "⋯". On top stand the
- * homework drafts prepared for the student and not issued (98 R19).
+ * under one disclosure. "Hide diagnostics for the lesson" is an eye button of the header, next to "⋯". On top stands the way to
+ * the lesson whose numbers wait for a mark (`useWaitingLesson`), then the homework drafts prepared for the student and not
+ * issued (98 R19).
  *
  * A link to a homework (`assignmentId`) reads the list again, unfolds the card — inside «Выполненные ДЗ» too — scrolls to it
  * and flashes it. Then the param is dropped, so the same link works a second time on the open page (98 R24).
@@ -95,6 +96,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   const review = useReview(studentId);
   const { homeworks, assignments } = review;
   const drafts = useStudentDrafts(studentId);
+  const waitingLesson = useWaitingLesson(studentId);
   // The drafts stand over the list: it waits for their first answer, or it would jump down under the finger.
   const data = drafts.data === undefined && loadFailureOf(drafts) === null ? undefined : review.data;
   useStudentGone(studentId, homeworks.error);
@@ -250,8 +252,25 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
     />
   ) : null;
 
-  const top = data ? <StudentDrafts drafts={drafts} panel={tablet && rows.length > 0} /> : null;
-  const hasDrafts = data !== undefined && drafts.data?.length !== 0;
+  const besidePanel = tablet && rows.length > 0;
+  const top = data ? (
+    <>
+      {waitingLesson ? (
+        <ListCard testID="review-lesson-waits-card">
+          <ListRow
+            title={m.teacher.review.lessonWaits}
+            titleLines={2}
+            chevron
+            {...(besidePanel ? panelRow(false, false) : { divider: false })}
+            onPress={() => navigation.open({ screen: 'planner.lessonBoard', lessonId: waitingLesson })}
+            testID="review-lesson-waits"
+          />
+        </ListCard>
+      ) : null}
+      <StudentDrafts drafts={drafts} panel={besidePanel} />
+    </>
+  ) : null;
+  const hasTop = data !== undefined && (waitingLesson !== null || drafts.data?.length !== 0);
 
   const placeholder = data ? (
     data.assignmentsEnabled ? (
@@ -324,7 +343,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
         extraData={[expandedIds, lessonMode, now, flashId, review.savingIds, review.numberErrors, review.wait.seconds, numbersFor, data?.aiEditAvailable]}
         // Nothing to say — no header: an empty one would still add its padding above the first card.
         ListHeaderComponent={
-          hasNotices || hasDrafts ? (
+          hasNotices || hasTop ? (
             <View style={styles.header}>
               {notices}
               {top}
@@ -383,15 +402,21 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
                         // takes a third line rather than lose its last word.
                         titleLines={3}
                         // The countdown at its end is the attention fact: it wraps instead of being cut, and as a whole —
-                        // no lonely «дня» in the narrow list of an upright iPad.
-                        subtitle={keepTimes(unbrokenFacts(summary.caption))}
-                        subtitleLines={2}
-                        subtitleTone={summary.attention ? 'attention' : 'muted'}
-                        right={<HomeworkFact waiting={summary.waiting} done={summary.done} />}
+                        // no lonely «дня» in the narrow list of an upright iPad. Under it the chip of the overview, as on a
+                        // phone: the red figure that stood here counted the red numbers too and did not say what it counts.
+                        subtitleNode={
+                          <View style={styles.rowTexts}>
+                            <Text variant="small" color={summary.attention ? 'redText' : 'textMuted'} numberOfLines={2}>
+                              {keepTimes(unbrokenFacts(summary.caption))}
+                            </Text>
+                            {summary.waiting ? <Chip tone="yellow" label={summary.waiting} testID={`review-waiting-${row.assignment.id}`} /> : null}
+                          </View>
+                        }
+                        meta={summary.done}
                         selected={row.assignment.id === selectedAssignment?.id}
                         {...panelRow(row.assignment.id === selectedAssignment?.id, true)}
                         onPress={() => setPickedId(row.assignment.id)}
-                        accessibilityLabel={[summary.title, summary.caption, summary.waitingLabel, summary.done].filter(Boolean).join('. ')}
+                        accessibilityLabel={[summary.title, summary.waiting, summary.caption, summary.done].filter(Boolean).join('. ')}
                         testID={`review-assignment-toggle-${row.assignment.id}`}
                       />
                     </View>
@@ -475,4 +500,5 @@ const useStyles = makeStyles((t) => ({
   // Rows bring their own height and hairlines; the panel adds the card's top and bottom room.
   listPanel: { gap: 0, paddingVertical: t.space.sm },
   panelToggle: { paddingHorizontal: t.space.card },
+  rowTexts: { alignItems: 'flex-start', gap: t.space.xxs },
 }));

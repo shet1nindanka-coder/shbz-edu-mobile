@@ -1,4 +1,8 @@
+import { useState } from 'react';
+import { View } from 'react-native';
+
 import { errorText } from '@/api';
+import { DisclosureRow } from '@/components/disclosure-row';
 import { loadFailureOf } from '@/components/load-failure';
 import { formatDayMonthTime } from '@/domain/dates';
 import { format, plural, useI18n } from '@/i18n';
@@ -14,22 +18,25 @@ export type StudentDraftsProps = {
   drafts: StudentDraftsQuery;
   /** Over the list panel of a tablet: its rows and lines stand as those of the panel (`usePanelRow`). */
   panel?: boolean;
+  /** From two drafts on they are one closed row «Черновики ДЗ (3)»: «Выдать» is opened for its numbers. */
+  folded?: boolean;
 };
 
 /**
  * The student's homework drafts over «Выдать» and «Проверка» (the site's `StudentHomeworkDrafts`, owner 23.12.2026: an
  * unissued draft is visible at the student, or a second homework is prepared next to it). A row says what the draft is and
  * that the student does not see it, on the right the size of the set, or a spinner while the AI selects it (98 §3.5); it
- * opens the draft. The deadline is spoken. No drafts — nothing; a read that failed says so, or the teacher would believe
+ * opens the draft. On «Выдать» several of them are folded, or the numbers to choose began a screen lower. The deadline is spoken. No drafts — nothing; a read that failed says so, or the teacher would believe
  * that nothing is prepared.
  */
-export function StudentDrafts({ drafts, panel = false }: StudentDraftsProps) {
+export function StudentDrafts({ drafts, panel = false, folded = false }: StudentDraftsProps) {
   const theme = useTheme();
   const panelRow = usePanelRow();
   const navigation = useAppNavigation();
   const { dict, m, locale, zone } = useI18n();
   const now = useNowTick(60_000);
   const t = dict.planner.homeworkPlans;
+  const [open, setOpen] = useState(false);
   const failure = loadFailureOf(drafts);
 
   if (!drafts.data) {
@@ -44,7 +51,7 @@ export function StudentDrafts({ drafts, panel = false }: StudentDraftsProps) {
   }
   if (drafts.data.length === 0) return null;
 
-  return (
+  const list = (
     <ListCard accessibilityLabel={dict.planner.lessonsSection.drafts} testID="student-drafts">
       {drafts.data.map((draft) => {
         const size = draft.numbersCount > 0 ? plural(locale, draft.numbersCount, t.list.numberForms) : null;
@@ -74,5 +81,17 @@ export function StudentDrafts({ drafts, panel = false }: StudentDraftsProps) {
         );
       })}
     </ListCard>
+  );
+  if (!folded || drafts.data.length < 2) return list;
+  return (
+    <View>
+      <DisclosureRow
+        label={format(m.teacher.assign.drafts, { n: drafts.data.length })}
+        expanded={open}
+        onToggle={() => setOpen(!open)}
+        testID="student-drafts-toggle"
+      />
+      {open ? list : null}
+    </View>
   );
 }

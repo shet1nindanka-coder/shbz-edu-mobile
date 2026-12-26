@@ -13,12 +13,12 @@ const WHO_MARKS = 'Отметки ставит автопроверка по ф�
 const textAt = (app: AppHandle, testID: string) => textOf(byTestId(app, testID)!).replaceAll('\u00a0', ' ');
 
 describe('what «с ошибками» means', () => {
-  it('stands under the mark of a yellow number; who sets the marks stays a hint', async () => {
+  it('stands under the mark of a yellow number; who sets the marks is said with the hints off too, as on the site', async () => {
     for (const hints of [false, true]) {
       const app = await visit({ as: ILYA, url: '/student/numbers/121', hints });
       expect(textAt(app, 'number-card-status')).toBe('с ошибками');
       expect(textAt(app, 'number-card-mistakes')).toBe(MEANING);
-      expect(visibleText(app).includes(WHO_MARKS)).toBe(hints);
+      expect(visibleText(app)).toContain(WHO_MARKS);
     }
   });
 

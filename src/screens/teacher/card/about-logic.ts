@@ -3,6 +3,7 @@
 // reader's zone). No React — unit-tested in tests/teacher-about-logic.test.ts.
 import type { OverviewHomeworkState, StudentOverviewDto } from '@/api/types';
 import { joinCounts } from '@/domain/join-counts';
+import { speedScale } from '@/domain/speed-scale';
 import { calendarDaysBetweenZoned, type DisplayZone } from '@/domain/time-zone';
 import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
 
@@ -66,21 +67,30 @@ export function lessonExtraTopics(lesson: Pick<StudentOverviewDto['current']['le
   return lesson.topics.filter((topic) => !name.includes(topic));
 }
 
+/**
+ * What stands under the bar of a topic and at a homework: «решено 1, с ошибками 3, не решено 2 · из 8» — the names of the bar's
+ * colours, as at the lessons of the same card. The one sum «решено 4 из 8» stood under a bar that was mostly yellow. Nothing
+ * marked yet — the site's «решено 0 из 8».
+ */
+export function markedCounts(marks: { green: number; yellow: number; red: number; total: number }, t: AboutDict, ofTotal: string): string {
+  if (marks.green + marks.yellow + marks.red === 0) return format(t.current.homeworkResult, { solved: 0, total: marks.total });
+  const counts = joinCounts([
+    [marks.green, t.counts.solved],
+    [marks.yellow, t.counts.yellow],
+    [marks.red, t.counts.red],
+  ]);
+  return format(ofTotal, { counts, total: marks.total });
+}
+
 /** Heights of the four week bars (3..max px), the current week last — the site's 40 px column. */
 export function weekBarHeights(solvedByWeek: readonly number[], max: number): number[] {
   const top = Math.max(1, ...solvedByWeek);
   return solvedByWeek.map((count) => Math.max(3, Math.round((count / top) * max)));
 }
 
-/** Options of the speed select: «Не указана» ("") and 1..10. */
-export function speedOptions(t: AiProfileDict): { value: string; label: string }[] {
-  return [
-    { value: '', label: t.speedNotSet },
-    ...Array.from({ length: 10 }, (_, index) => ({
-      value: String(index + 1),
-      label: format(t.speedOf, { n: index + 1 }),
-    })),
-  ];
+/** Options of the speed select: «Не указана» ("") and the scale 1..10, whose ends say which one is fast. */
+export function speedOptions(t: AiProfileDict, ends: { slow: string; fast: string }): { value: string; label: string; shortLabel?: string }[] {
+  return [{ value: '', label: t.speedNotSet }, ...speedScale({ of: t.speedOf, ...ends }).map((option) => ({ ...option, value: String(option.value) }))];
 }
 
 /** The note as the API takes it: trimmed, empty → null. */

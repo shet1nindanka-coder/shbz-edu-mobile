@@ -2,7 +2,7 @@ import { errorText } from '@/api';
 import { LoadFailure, isWaitingForNetwork } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import type { ScreenParams } from '@/navigation';
-import { DetailAppBar, NotFoundScreen } from '@/screens/shell';
+import { DetailAppBar, NotFoundScreen, useBackTitle } from '@/screens/shell';
 import { LoadingState, Screen } from '@/ui';
 
 import { LessonBoardView } from './lessons/lesson-board-view';
@@ -18,6 +18,7 @@ export type PlannerLessonBoardScreenProps = ScreenParams['planner.lessonBoard'];
  */
 export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenProps) {
   const { dict, m } = useI18n();
+  const backTitle = useBackTitle();
   const controller = useLessonBoard(lessonId);
   const { data: lesson, board } = controller;
 
@@ -28,7 +29,7 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
     return (
       <Screen
         testID="planner-lesson-board-screen"
-        header={<DetailAppBar title={dict.planner.lessonsSection.lessons} backTitle={m.shell.tabs.lessons} />}
+        header={<DetailAppBar title={dict.planner.lessonsSection.lessons} backTitle={backTitle} />}
         // As wide as the loaded board: its header must not move when the lesson arrives.
         maxWidth="full"
       >
@@ -41,5 +42,5 @@ export function PlannerLessonBoardScreen({ lessonId }: PlannerLessonBoardScreenP
     );
   }
 
-  return <LessonBoardView lesson={lesson} controller={controller} />;
+  return <LessonBoardView lesson={lesson} controller={controller} backTitle={backTitle} />;
 }

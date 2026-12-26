@@ -3,6 +3,7 @@
 // No React — unit-tested in tests/lesson-number-picker-logic.test.ts.
 import type { HomeworkNumberStatus, IsoDateTime, LessonNumberMark } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
+import { keepTogether } from '@/domain/keep-together';
 import { capitalized } from '@/domain/text';
 import { DEVICE_ZONE, type DisplayZone } from '@/domain/time-zone';
 import { topicConditionsFrom } from '@/domain/topic-conditions';
@@ -77,15 +78,24 @@ export function numberFootnote(
   return capitalized([mark, homework].filter((part): part is string => part !== null).join(' · ')) || null;
 }
 
-/** «Логарифмы · 12 номеров», and with picked numbers «Логарифмы · 12 номеров · выбрано 3». */
+/** « · 6 номеров»: the figure stays with its word and the dot with what stands before it; the line breaks after the dot. */
+function heldFacts(tail: string): string {
+  return tail.split(' · ').map(keepTogether).join('\u00a0· ');
+}
+
+/**
+ * «Логарифмы · 12 номеров», and with picked numbers «Логарифмы · 12 номеров · выбрано 3». The title breaks like any text, the
+ * counts do not: a long title left «6» at the end of one line and «номеров» at the start of the next.
+ */
 export function topicOptionLabel(
   topic: Pick<PickerTopic, 'title' | 'totalNumbers'>,
   pickedInTopic: number,
   texts: TopicOptionTexts,
   locale: Locale,
 ): string {
-  const label = format(plural(locale, topic.totalNumbers, texts.topicOptionForms), { title: topic.title });
-  return pickedInTopic > 0 ? format(texts.topicOptionSelected, { label, n: pickedInTopic }) : label;
+  const count = format(plural(locale, topic.totalNumbers, texts.topicOptionForms), { title: '' });
+  const picked = pickedInTopic > 0 ? format(texts.topicOptionSelected, { label: '', n: pickedInTopic }) : '';
+  return `${topic.title}${heldFacts(count)}${heldFacts(picked)}`;
 }
 
 /**

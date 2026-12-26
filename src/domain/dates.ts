@@ -47,6 +47,11 @@ const WEEKDAYS_SHORT: Record<Locale, WeekdayNames> = {
   en: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 };
 
+/** «пт» / «Fri» — `weekday` counts from Monday (0), as in `zonedParts`. */
+export function weekdayShort(weekday: number, locale: Locale): string {
+  return WEEKDAYS_SHORT[locale][weekday] ?? "";
+}
+
 const noDateLabel: Record<Locale, string> = { ru: "Без даты", en: "No date" };
 
 /**

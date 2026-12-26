@@ -1,7 +1,7 @@
-import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { ScrollView, View, type ScrollViewInstance } from 'react-native';
 
-import { commonPrefixLength, countByStatus, leftCount, shortNumber, stripNumbers, type FocusNumber } from '@/domain/number-focus';
+import { commonPrefixLength, countByStatus, keepStrip, leftCount, shortNumber, type FocusNumber } from '@/domain/number-focus';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Icon, NumberTile, PressableScale, StatusBar, Text } from '@/ui';
@@ -14,7 +14,9 @@ export type NumbersOverviewProps = {
   /** The number whose card is shown below. */
   selectedId: string | null;
   onSelect: (id: string) => void;
-  /** Short fact on the right of the summary line: the deadline («до завтра, 23:59»). */
+  /** Numbers a line of the page names («Верно: 204»): they have a tile in the row, solved or not. */
+  namedIds?: readonly string[];
+  /** Short fact on the right of the summary line: the deadline («завтра до 23:59»). */
   aside?: string;
   /**
    * `attention` paints the aside red: the deadline has passed. `warning` paints it yellow: a day or less is
@@ -35,10 +37,12 @@ export type NumbersOverviewProps = {
 /**
  * The numbers of a homework without growing the screen (docs/design/glass-over-paper.md §7, principle 5):
  * «Осталось 13 из 50», the bar by status, ONE row of tiles with the numbers that still need work (those
- * that need help first, then the unmarked) and the way to «Все номера». The owner shows one card — of the
- * selected number — under it. Fifty numbers take as much room as five.
+ * that need help first, then the unmarked) and — when the row does not hold them all — the way to «Все номера». The owner
+ * shows one card — of the selected number — under it. Fifty numbers take as much room as five.
+ *
+ * The row is the one the page was opened with (`keepStrip`): a number solved on it turns green in its place.
  */
-export function NumbersOverview({ numbers, selectedId, onSelect, aside, asideTone = 'muted', caption, grid = false, testID }: NumbersOverviewProps) {
+export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, aside, asideTone = 'muted', caption, grid = false, testID }: NumbersOverviewProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { m } = useI18n();
@@ -46,7 +50,20 @@ export function NumbersOverview({ numbers, selectedId, onSelect, aside, asideTon
   const statuses = m.common.statuses;
   const counts = countByStatus(numbers);
   const left = leftCount(counts);
-  const strip = stripNumbers(numbers);
+  const [shownIds, setShownIds] = useState<readonly string[]>([]);
+  const strip = keepStrip(shownIds, numbers, selectedId, namedIds);
+  // Remembered while rendering (React's «state from the previous render» pattern): the row is never drawn without them.
+  if (strip.length !== shownIds.length || strip.some((entry, index) => entry.id !== shownIds[index])) setShownIds(strip.map((entry) => entry.id));
+  const row = useRef<ScrollViewInstance>(null);
+  const tileX = useRef(new Map<string, number>());
+  /** The number just picked in the sheet: its tile, which may have only now joined the row, is brought into view. */
+  const revealing = useRef<string | null>(null);
+  const reveal = () => {
+    const x = revealing.current === null ? undefined : tileX.current.get(revealing.current);
+    if (x === undefined) return;
+    revealing.current = null;
+    row.current?.scrollTo({ x: Math.max(0, x - theme.space.card), animated: true });
+  };
   const prefix = grid ? commonPrefixLength(numbers) : 0;
 
   return (
@@ -92,35 +109,45 @@ export function NumbersOverview({ numbers, selectedId, onSelect, aside, asideTon
       ) : (
         <>
           {/* One row, scrolled sideways; the card's padding is cancelled so the tiles run to its edges. */}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.stripContent}>
+          <ScrollView ref={row} horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.stripContent}>
             {strip.map((entry) => (
-              <NumberTile
+              <View
                 key={entry.id}
-                label={entry.number}
-                status={entry.status}
-                current={entry.id === selectedId}
-                onPress={() => onSelect(entry.id)}
-                accessibilityLabel={format(m.common.numbers.tileA11y, { number: entry.number, status: statusLabel(entry.status, statuses) })}
-                testID={testID ? `${testID}-tile-${entry.number}` : undefined}
-              />
+                onLayout={(event) => {
+                  tileX.current.set(entry.id, event.nativeEvent.layout.x);
+                  reveal();
+                }}
+              >
+                <NumberTile
+                  label={entry.number}
+                  status={entry.status}
+                  current={entry.id === selectedId}
+                  onPress={() => onSelect(entry.id)}
+                  accessibilityLabel={format(m.common.numbers.tileA11y, { number: entry.number, status: statusLabel(entry.status, statuses) })}
+                  testID={testID ? `${testID}-tile-${entry.number}` : undefined}
+                />
+              </View>
             ))}
           </ScrollView>
 
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel={m.common.numbers.all}
-            onPress={() => setSheetOpen(true)}
-            scaleTo={1}
-            hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
-            pressedStyle={styles.pressed}
-            testID={testID ? `${testID}-all` : undefined}
-            style={styles.all}
-          >
-            <Text variant="buttonSm" color="accentSolid">
-              {m.common.numbers.all}
-            </Text>
-            <Icon name="chevronRight" size={theme.sizes.icon.sm} color="accentSolid" />
-          </PressableScale>
+          {/* With every number in the row there is nothing more behind the link. */}
+          {strip.length < numbers.length ? (
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel={m.common.numbers.all}
+              onPress={() => setSheetOpen(true)}
+              scaleTo={1}
+              hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
+              pressedStyle={styles.pressed}
+              testID={testID ? `${testID}-all` : undefined}
+              style={styles.all}
+            >
+              <Text variant="buttonSm" color="accentSolid">
+                {m.common.numbers.all}
+              </Text>
+              <Icon name="chevronRight" size={theme.sizes.icon.sm} color="accentSolid" />
+            </PressableScale>
+          ) : null}
         </>
       )}
 
@@ -131,6 +158,8 @@ export function NumbersOverview({ numbers, selectedId, onSelect, aside, asideTon
         selectedId={selectedId}
         onSelect={(id) => {
           setSheetOpen(false);
+          revealing.current = id;
+          reveal();
           onSelect(id);
         }}
         testID={testID ? `${testID}-sheet` : undefined}

@@ -69,7 +69,7 @@ describe('nothing is spoken under the lock cover (#409)', () => {
     await app.settle();
     expect(hasTestId(app, 'lock-screen')).toBe(false);
     // The check finished under the cover: its result is said once the user can see it.
-    expect(spoken().some((text) => text.startsWith('Проверка завершена'))).toBe(true);
+    expect(spoken().some((text) => /^(Верно|Перерешать|Проверит учитель):/.test(text))).toBe(true);
   });
 
   it('the hooks hold a message while a cover is up, inside or outside a navigator', async () => {

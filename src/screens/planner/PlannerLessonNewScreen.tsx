@@ -5,7 +5,7 @@ import { errorText, isNotFoundError, qk, useApi } from '@/api';
 import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, type ScreenParams } from '@/navigation';
-import { DetailAppBar, NotFoundScreen } from '@/screens/shell';
+import { DetailAppBar, NotFoundScreen, useBackTitle } from '@/screens/shell';
 import { useTheme } from '@/theme';
 import { LoadingState, Notice, Screen } from '@/ui';
 
@@ -30,18 +30,19 @@ export function PlannerLessonNewScreen({ studentId, kind: kindParam }: PlannerLe
   const navigation = useAppNavigation();
   const { dict } = useI18n();
   const kind = lessonKindOf(kindParam);
+  const backTitle = useBackTitle();
 
   const switchKind = (next: LessonKind) =>
     navigation.replace(
       next === 'open' ? { screen: 'planner.lessonNew', kind: 'open' } : studentId ? { screen: 'planner.lessonNew', studentId } : { screen: 'planner.lessonNew' },
     );
 
-  // The back link names no section: «Новое занятие» is opened from «Занятия», «Расписание», «Обзор» and the
-  // student's card, and back returns to whichever it was (93-sync-lessons §3.7: the opening section). A fixed
-  // «Занятия» would name the wrong one; the generic «Назад» is right from every opener.
+  // «Новое занятие» is opened from «Занятия», «Обзор» and the student's card, and back returns to whichever it was
+  // (93-sync-lessons §3.7: the opening section): the link names it.
   const header = (
     <DetailAppBar
       title={dict.planner.lessonNew.title}
+      backTitle={backTitle}
       aside={<LessonKindSwitch kind={kind} onChange={switchKind} />}
       testID="lesson-new-app-bar"
     />

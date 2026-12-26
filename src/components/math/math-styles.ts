@@ -7,6 +7,7 @@
 //   --mc-font-family  prose font
 //   --mc-font-size    14px × font scale
 //   --mc-scale        font scale, multiplies the gaps (the site sizes them in rem)
+//   --mc-whole        "0" — formulas break where the site breaks them (whole-formulas.ts; a board card)
 //   --mc-line-height  line height (unset: the statement's 28 / 15; a board card 1.5; an AI text its variant's)
 //
 // Rules are scoped under `.shbz-math`: on web they are injected into the app's own document.

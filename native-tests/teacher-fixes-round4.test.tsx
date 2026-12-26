@@ -200,12 +200,13 @@ describe('assign: a refetch that reorders the topics keeps the shown topic and t
   it('the first topic is pinned when the board arrives', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_maria/assign' });
     const { qk } = require('@/api') as typeof import('@/api'); // eslint-disable-line @typescript-eslint/no-require-imports
-    type Board = { topics: { id: string; title: string; numbers: { id: string; number: string }[] }[] };
+    type Board = { topics: { id: string; title: string; numbers: { id: string; number: string; status: string | null }[] }[] };
     const key = qk('teacherStudents', 'getAssignBoard', 'usr_maria');
     const board = app.queryClient.getQueryData<Board>(key);
     expect(board && board.topics.length > 1).toBe(true);
     const first = board!.topics[0];
-    const picked = first.numbers[0];
+    // The numbers that count as done already are folded under the others.
+    const picked = first.numbers.find((number) => number.status === null || number.status === 'RED')!;
     expect(await pressTestId(app, `assign-number-${picked.number}`)).toBe(true);
     await app.settle();
     const barBefore = textOf(byTestId(app, 'assign-bar')!);

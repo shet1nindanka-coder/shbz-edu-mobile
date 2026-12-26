@@ -2,8 +2,10 @@
 // §3.4). No React, no RN imports — unit-tested in tests/teacher-card.test.ts.
 import type { AssignBoardTopic, IssueHomeworkRequest } from '@/api/types';
 import { LIMITS } from '@/api/types/limits';
+import { formatInZone } from '@/domain/dates';
 import { isCountedAsSolved } from '@/domain/homework-solved';
-import { DEVICE_ZONE, parseLocalDateTimeInput, type DisplayZone } from '@/domain/time-zone';
+import { DEVICE_ZONE, parseLocalDateTimeInput, yearMatters, type DisplayZone } from '@/domain/time-zone';
+import type { Locale } from '@/lib/i18n';
 
 export const ASSIGN_TITLE_MAX = LIMITS.maxTitleLength;
 
@@ -51,6 +53,38 @@ export function selectedByTopic(topics: readonly Pick<AssignBoardTopic, 'id' | '
 export function withConditions(topic: AssignBoardTopic, conditions: Readonly<Record<string, string | null>> | undefined): AssignNumber[] {
   if (topic.conditionsLoaded || !conditions) return topic.numbers;
   return topic.numbers.map((number) => ({ ...number, conditionLatex: conditions[number.id] ?? number.conditionLatex }));
+}
+
+/** A number stands in the grid of a tablet at the left or at the right; on a phone it has the row to itself. */
+export type AssignRow =
+  | { kind: 'number'; key: string; number: AssignNumber; counted: boolean; column: number }
+  /** «Все номера темы уже засчитаны»: there is nothing to choose. */
+  | { kind: 'allCounted'; key: string }
+  /** «Уже засчитаны (5)»: the fold over the numbers that cannot be issued. */
+  | { kind: 'countedToggle'; key: string; count: number; open: boolean };
+
+/**
+ * The rows of a topic: first the numbers that can be issued, then — folded — those that already count as done and only say
+ * why they cannot. Mixed with the others in the order of the bank they put the first number to choose a screen and a half
+ * down. The order of the bank is kept in both parts.
+ */
+export function assignRows(numbers: readonly AssignNumber[], countedOpen: boolean, columns: number): AssignRow[] {
+  const rowsOf = (part: readonly AssignNumber[], counted: boolean): AssignRow[] =>
+    part.map((number, index) => ({ kind: 'number', key: number.id, number, counted, column: index % columns }));
+  const free = numbers.filter((number) => !isCountedAsSolved(number.status));
+  const counted = numbers.filter((number) => isCountedAsSolved(number.status));
+  if (counted.length === 0) return rowsOf(free, false);
+  return [
+    ...(free.length > 0 ? rowsOf(free, false) : [{ kind: 'allCounted' as const, key: 'all-counted' }]),
+    { kind: 'countedToggle', key: 'counted-toggle', count: counted.length, open: countedOpen },
+    ...(countedOpen ? rowsOf(counted, true) : []),
+  ];
+}
+
+/** «пт, 1 января, 23:59»: the exact deadline that was sent, never «завтра» — it is read to be checked. */
+export function issuedDeadline(deadlineAt: string, now: number, locale: Locale, zone: DisplayZone = DEVICE_ZONE): string {
+  const day = formatInZone(deadlineAt, yearMatters(deadlineAt, now) ? 'weekdayDayMonthYear' : 'weekdayDayMonth', locale, zone);
+  return [day, formatInZone(deadlineAt, 'time', locale, zone)].filter(Boolean).join(', ');
 }
 
 /** The assign button is live only with at least one number and a deadline. */

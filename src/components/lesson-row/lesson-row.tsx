@@ -1,19 +1,23 @@
+import { View } from 'react-native';
+
 import type { LessonListItem } from '@/api/types';
 import { keepTimes } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
-import { useTheme } from '@/theme';
-import { Chip, ListRow, Spinner, accessibilityLabelOf } from '@/ui';
+import { makeStyles, useTheme } from '@/theme';
+import { Chip, ListRow, Spinner, Text, accessibilityLabelOf } from '@/ui';
 
 import { lessonRowView, type LessonRowMark } from './logic';
 
 export type LessonRowBaseProps = {
   /** The name of the row (`lessonRowName`): the student, «Математика» or the teacher's own title. */
   title: string;
-  /** ONE caption: when; «время не назначено»; an open lesson nobody has signed up for says so after its time. */
+  /** When; «время не назначено»; an open lesson nobody has signed up for says so after its time, a marked one — with whom it is. */
   caption: string;
   /** The caption asks for an action («время не назначено»): the attention colour. */
   attention?: boolean;
-  /** One element on the right: the red count of failed picks, «Идёт», the spinner of the AI. */
+  /** «ошибка подбора: 3»: a red chip under the caption — a triangle with a bare figure said nothing. */
+  errors?: string | null;
+  /** One element on the right: «Идёт», the spinner of the AI. */
   mark: LessonRowMark;
   /** In its place when there is none: for whom, «Завершено». */
   meta?: string | null;
@@ -27,8 +31,9 @@ export type LessonRowBaseProps = {
 };
 
 /** The look of a lesson in every list of the staff (98 §3.5); what it says comes from the caller. */
-export function LessonRowBase({ title, caption, attention = false, mark, meta, accessibilityLabel, inset, selected, divider, onPress, testID }: LessonRowBaseProps) {
+export function LessonRowBase({ title, caption, attention = false, errors, mark, meta, accessibilityLabel, inset, selected, divider, onPress, testID }: LessonRowBaseProps) {
   const theme = useTheme();
+  const styles = useStyles();
   const { dict } = useI18n();
   return (
     <ListRow
@@ -38,10 +43,18 @@ export function LessonRowBase({ title, caption, attention = false, mark, meta, a
       subtitle={caption}
       subtitleLines={2}
       subtitleTone={attention ? 'attention' : undefined}
+      subtitleNode={
+        errors ? (
+          <View style={styles.caption}>
+            <Text variant="small" color={attention ? 'redText' : 'textMuted'} numberOfLines={2}>
+              {caption}
+            </Text>
+            <Chip tone="red" label={errors} />
+          </View>
+        ) : undefined
+      }
       right={
-        mark?.kind === 'errors' ? (
-          <Chip tone="red" icon="alert" label={String(mark.count)} />
-        ) : mark?.kind === 'status' ? (
+        mark?.kind === 'status' ? (
           <Chip tone="accent" label={dict.planner.lessonStatus[mark.status]} />
         ) : mark?.kind === 'selecting' ? (
           <Spinner size={theme.sizes.icon.sm} color="accentSolid" />
@@ -85,6 +98,7 @@ export function LessonRow({ lesson, now, past, selected, inset, divider, onPress
       title={view.title}
       caption={view.caption}
       attention={view.attention}
+      errors={view.errors}
       mark={view.mark}
       meta={view.meta}
       accessibilityLabel={accessibilityLabelOf([format(m.planner.lessonsList.openLesson, { title: lesson.title }), ...view.spoken])}
@@ -96,3 +110,7 @@ export function LessonRow({ lesson, now, past, selected, inset, divider, onPress
     />
   );
 }
+
+const useStyles = makeStyles((t) => ({
+  caption: { gap: t.space.xxs, alignItems: 'flex-start' },
+}));

@@ -5,7 +5,6 @@ import { MathContent } from '@/components/math';
 import { NumberStatusMark, statusLabel } from '@/components/numbers';
 import { homeworkStatusLabel } from '@/domain/statuses';
 import { format, useI18n } from '@/i18n';
-import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
 import { Card, Icon, ListRow, Text } from '@/ui';
 
@@ -17,6 +16,8 @@ export type NumberCardProps = {
   onNoteFocus?: () => void;
   /** «Условие — в PDF заданий темы» was pressed: open the topic's tasks file. */
   onOpenTasks?: () => void;
+  /** The unfinished homework an unsolved number waits in: where its solution is handed in. */
+  homework?: { text: string; deadline: string; tone: 'attention' | 'warning' | 'muted'; onOpen: () => void };
 };
 
 /**
@@ -25,9 +26,10 @@ export type NumberCardProps = {
  * of the page and is not said again (98 §3.1; the site's `showNumberHeading={false}`), so a mark has its word beside it
  * and an unmarked problem begins with its statement. No status picker, no answer, no deadline. Under «с ошибками» stands what
  * it means, with the hints off too: the check says «Верно», and the number is still yellow (99 R16, §7.8).
- * A number with no statement points to its topic's tasks PDF instead, when the topic has one (93 §2.6).
+ * A number with no statement points to its topic's tasks PDF instead, when the topic has one (93 §2.6). Nothing is handed in
+ * here, so an unsolved number that stands in a homework leads to it.
  */
-export function NumberCard({ detail, onNoteFocus, onOpenTasks }: NumberCardProps) {
+export function NumberCard({ detail, onNoteFocus, onOpenTasks, homework }: NumberCardProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.student.numberCard;
@@ -36,10 +38,11 @@ export function NumberCard({ detail, onNoteFocus, onOpenTasks }: NumberCardProps
   const name = `${format(dict.topics.widgets.numberLabel, { number: number.number })}, ${homeworkStatusLabel(status, dict)}`;
   const hasCondition = Boolean(number.conditionLatex && number.conditionLatex.trim());
 
+  // Who sets the marks: always seen, as over the numbers of a homework (owner 09.12.2026).
   const hint = (
-    <Hint>
-      <Text variant="hint">{t.statusHint}</Text>
-    </Hint>
+    <Text variant="small" color="textMuted" testID="number-card-hint">
+      {t.statusHint}
+    </Text>
   );
 
   return (
@@ -79,6 +82,21 @@ export function NumberCard({ detail, onNoteFocus, onOpenTasks }: NumberCardProps
           />
         ) : null}
         {status === null ? hint : null}
+
+        {homework ? (
+          <ListRow
+            inset={0}
+            left={<Icon name="notebookPen" size={20} color="textMuted" />}
+            title={homework.text}
+            titleLines={3}
+            subtitle={homework.deadline}
+            subtitleTone={homework.tone}
+            chevron
+            divider={false}
+            onPress={homework.onOpen}
+            testID="number-homework"
+          />
+        ) : null}
 
         {detail.notesEnabled ? (
           <NoteField

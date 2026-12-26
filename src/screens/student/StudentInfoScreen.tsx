@@ -1,7 +1,10 @@
+import { useCallback, useEffect } from 'react';
+import { BackHandler } from 'react-native';
+
 import type { ExamKind } from '@/domain/exam-kind';
 import { EGE_PROFILE_MIN_PRIMARY, EGE_PROFILE_SCALE, getEgeProfileTasks, getOgeGrades, getOgeTasks } from '@/domain/exam-scores';
 import { format, useI18n } from '@/i18n';
-import { useAppNavigation } from '@/navigation';
+import { useAppNavigation, useScreenFocused } from '@/navigation';
 import { Hint } from '@/providers';
 import { DetailAppBar, HeadingSwitch, ShellAppBar } from '@/screens/shell';
 import { makeStyles, useTheme } from '@/theme';
@@ -23,7 +26,9 @@ export type StudentInfoScreenProps = {
  * the tables and texts are bundled, nothing is requested. The page title switches the exams and the open one is in the
  * address, so «back» never walks between the two.
  *
- * A tablet has it in the dock («инфа»); a phone opens it from the profile, so its "back" leads there.
+ * A tablet has it in the dock («инфа»); a phone opens it from the profile, so its "back" leads there — with the overview under
+ * the profile, not this very page: «‹ Назад» of the profile came back here, and there was no way out of the two. The back
+ * button of Android does the same.
  *
  * The pass threshold is the framed chip of the scale; the sentence that says so is the scale's Hint and part
  * of that chip's accessible name.
@@ -38,6 +43,20 @@ export function StudentInfoScreen({ exam }: StudentInfoScreenProps) {
   const thresholdLine = threshold ? format(t.threshold, { primary: threshold.primary, secondary: threshold.secondary }) : null;
 
   const navigation = useAppNavigation();
+  const focused = useScreenFocused();
+  const backToProfile = useCallback(() => {
+    // This page is a tab: left as it is, it would lie under the profile.
+    navigation.goHome();
+    navigation.openSettings();
+  }, [navigation]);
+  useEffect(() => {
+    if (theme.tablet || !focused) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      backToProfile();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [backToProfile, focused, theme.tablet]);
   const titles = (
     <HeadingSwitch
       pages={[
@@ -63,7 +82,7 @@ export function StudentInfoScreen({ exam }: StudentInfoScreenProps) {
         theme.tablet ? (
           <ShellAppBar titleNode={titles} subtitle={meta} subtitleRoom={metaRoom} />
         ) : (
-          <DetailAppBar titleNode={titles} subtitle={meta} subtitleRoom={metaRoom} backTitle={m.shell.tabs.profile} onBack={navigation.openSettings} />
+          <DetailAppBar titleNode={titles} subtitle={meta} subtitleRoom={metaRoom} backTitle={m.shell.tabs.profile} onBack={backToProfile} />
         )
       }
     >

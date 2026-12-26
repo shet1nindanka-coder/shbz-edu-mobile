@@ -21,8 +21,10 @@ import type {
   TeacherStudentLesson,
 } from "../src/api/types";
 import {
+  assignRows,
   buildIssueRequest,
   canAssign,
+  issuedDeadline,
   liveSelection,
   pickTopic,
   selectedByTopic,
@@ -55,10 +57,12 @@ import {
   countVerdicts,
   freshestVerdicts,
   hasDiagnostics,
+  homeworkWaits,
   injectionResults,
   isAssignmentCompleted,
   latestDoneCheck,
   nextCardVisit,
+  numberWord,
   numbersToCheck,
   patchHomeworkStatuses,
   markSeenOf,
@@ -79,6 +83,7 @@ import {
   overviewHomeworkChip,
   overviewLessonResult,
   lessonExtraTopics,
+  markedCounts,
   overviewMistakes,
   speedOptions,
   weekBarHeights,
@@ -205,6 +210,43 @@ describe("review: derived flags of a homework", () => {
     assert.equal(hasDiagnostics([{ checks: [flagged] }]), true);
     assert.deepEqual(injectionResults(flagged).map((result) => result.number), ["2"]);
     assert.deepEqual(countVerdicts(flagged.results), { CORRECT: 1, INCORRECT: 0, UNCERTAIN: 1 });
+  });
+});
+
+describe("review: what waits for the teacher, in the words of the overview", () => {
+  const ru = getDictionary("ru");
+  const chipOf = (hw: TeacherHomeworkAssignment) => reviewSummary(hw, Date.parse("2026-11-16T09:00:00.000Z"), "ru", ru, getMobileDictionary("ru"), fixedOffsetZone(180)).waiting;
+  const photos = (reviewedAt: string | null): Partial<TeacherHomeworkAssignment> => ({
+    photoGallery: { pending: [{ fileId: "f1", originalName: "1.jpg" }], newestAt: "2026-11-15T09:00:00.000Z", reviewedAt, checked: [], total: 1 },
+  });
+
+  it("is a doubt of the AI on a number nobody has marked", () => {
+    const hw = assignment("a", { "1": null, "2": null, "3": "GREEN" }, { checks: [check("c", "DONE", { "1": "UNCERTAIN", "3": "UNCERTAIN" })] });
+    assert.deepEqual(homeworkWaits(hw), { numbers: 1, photos: false });
+    assert.equal(chipOf(hw), "на проверку · 1 номер");
+  });
+
+  it("is not a red number: the student is at work on it", () => {
+    const hw = assignment("a", { "1": "RED", "2": "RED" }, { checks: [check("c", "DONE", { "1": "INCORRECT", "2": "UNCERTAIN" })] });
+    assert.deepEqual(homeworkWaits(hw), { numbers: 0, photos: false });
+    assert.equal(chipOf(hw), null);
+  });
+
+  it("is photos nobody has looked at", () => {
+    assert.equal(chipOf(assignment("a", { "1": null }, photos(null))), "Ждут проверки");
+    assert.equal(chipOf(assignment("a", { "1": null }, photos("2026-11-15T10:00:00.000Z"))), null);
+  });
+});
+
+describe("review: whose word stands beside a number", () => {
+  it("the AI's while its verdict is all there is, the teacher's once he has decided otherwise", () => {
+    assert.equal(numberWord(null, "UNCERTAIN"), "ai");
+    assert.equal(numberWord("RED", "INCORRECT"), "ai");
+    assert.equal(numberWord("GREEN", "CORRECT"), "ai");
+    assert.equal(numberWord("YELLOW", "INCORRECT"), "teacher");
+    assert.equal(numberWord("RED", "UNCERTAIN"), "teacher");
+    assert.equal(numberWord("RED", null), "teacher", "marked by hand, no check at all");
+    assert.equal(numberWord(null, null), null);
   });
 });
 
@@ -393,6 +435,34 @@ describe("assign board", () => {
 
 // ───────────────────────────── lessons ─────────────────────────────
 
+describe("assign: what can be issued comes first", () => {
+  const number = (id: string, status: HomeworkNumberStatus | null = null) => ({ id, number: id, status, conditionLatex: null, inHomeworkUntil: null });
+  const view = (rows: ReturnType<typeof assignRows>) => rows.map((row) => (row.kind === "number" ? `${row.number.id}:${row.column}` : row.kind === "countedToggle" ? `fold ${row.count}` : row.kind));
+  const topic = [number("1", "GREEN"), number("2"), number("3", "YELLOW"), number("4", "RED"), number("5")];
+
+  it("folds the counted numbers after the others, each part in the order of the bank", () => {
+    assert.deepEqual(view(assignRows(topic, false, 1)), ["2:0", "4:0", "5:0", "fold 2"]);
+    assert.deepEqual(view(assignRows(topic, true, 1)), ["2:0", "4:0", "5:0", "fold 2", "1:0", "3:0"]);
+  });
+
+  it("counts the columns of a tablet anew in each part", () => {
+    assert.deepEqual(view(assignRows(topic, true, 2)), ["2:0", "4:1", "5:0", "fold 2", "1:0", "3:1"]);
+  });
+
+  it("has no fold without counted numbers, and says so when there is nothing to choose", () => {
+    assert.deepEqual(view(assignRows([number("2"), number("5")], false, 1)), ["2:0", "5:0"]);
+    assert.deepEqual(view(assignRows([number("1", "GREEN")], false, 1)), ["allCounted", "fold 1"]);
+    assert.deepEqual(assignRows([], false, 1), []);
+  });
+
+  it("names the deadline that was sent by its day, never «завтра»", () => {
+    const zone = fixedOffsetZone(180);
+    const now = Date.parse("2026-12-27T09:00:00.000Z");
+    assert.equal(issuedDeadline("2026-12-28T17:00:00.000Z", now, "ru", zone), "пн, 28 декабря, 20:00");
+    assert.equal(issuedDeadline("2027-01-01T20:59:00.000Z", now, "ru", zone), "пт, 1 января, 23:59");
+  });
+});
+
 describe("lessons segment", () => {
   const key = (entry: TeacherStudentLesson) => entry.id;
   const item = (id: string, isExtra: boolean): TeacherStudentLesson["items"][number] => ({
@@ -499,6 +569,19 @@ describe("lessons segment", () => {
       assert.deepEqual(read(own({ status: "FINISHED", startsAt: "2026-11-16T06:00:00.000Z" })), ["Разбор пробника", "Завершено", "muted"]);
       assert.deepEqual(read(own({ status: "FINISHED", startsAt: "2026-11-15T06:00:00.000Z" }), true), ["Разбор пробника", "вчера, 09:00", "muted"]);
       assert.deepEqual(read(auto({ status: "FINISHED", startsAt: "2026-11-15T06:00:00.000Z" }), true), ["Вчера, 09:00", "60 мин", "muted"]);
+    });
+
+    it("goes by the timetable, not by the doors: open five minutes before, taking solutions twenty minutes after", () => {
+      // 12:04 – 13:04, now 12:00: the student may enter already.
+      const soon = { status: "ACTIVE" as const, startsAt: "2026-11-16T09:04:00.000Z" };
+      assert.deepEqual(read(own(soon)), ["Разбор пробника", "сегодня, 12:04", "muted"]);
+      assert.deepEqual(read(auto(soon)), ["Сегодня, 12:04", "60 мин", "muted"]);
+      assert.equal(lessonCardTexts(own(soon), false, now, "ru", ru, msk).spoken, "сегодня, 12:04 · 60 мин");
+      // 10:50 – 11:50: over, the last solutions are still taken.
+      const late = { status: "ACTIVE" as const, startsAt: "2026-11-16T07:50:00.000Z" };
+      assert.deepEqual(read(own(late)), ["Разбор пробника", "Завершено", "muted"]);
+      // The same minute it begins.
+      assert.deepEqual(read(own({ status: "ACTIVE", startsAt: "2026-11-16T09:00:00.000Z" })), ["Разбор пробника", "Идёт", "live"]);
     });
 
     it("speaks everything the eye does not get", () => {
@@ -875,16 +958,28 @@ describe("about: how the facts read", () => {
     assert.equal(joinFacts([counted]), counted, "a tail that is held already is not tied to the word before it");
   });
 
+  it("says under the bar of a topic what its colours are, without zeros", () => {
+    const { countsOf } = getMobileDictionary("ru").teacher.card;
+    const about = getDictionary("ru").students.about;
+    assert.equal(markedCounts({ green: 1, yellow: 3, red: 2, total: 8 }, about, countsOf), "решено 1, с ошибками 3, не решено 2 · из 8");
+    assert.equal(markedCounts({ green: 0, yellow: 3, red: 0, total: 8 }, about, countsOf), "с ошибками 3 · из 8");
+    assert.equal(markedCounts({ green: 0, yellow: 0, red: 0, total: 8 }, about, countsOf), "решено 0 из 8");
+  });
+
   it("scales the week bars to the busiest week, never below 3 px", () => {
     assert.deepEqual(weekBarHeights([0, 5, 10, 2], 40), [3, 20, 40, 8]);
     assert.deepEqual(weekBarHeights([0, 0, 0, 0], 40), [3, 3, 3, 3]);
   });
 
   it("offers speed 1..10 and «не указана», and sends a blank note as null", () => {
-    const options = speedOptions(getDictionary("ru").students.aiProfile);
+    const words = getMobileDictionary("ru").planner.lessonNew;
+    const options = speedOptions(getDictionary("ru").students.aiProfile, { slow: words.speedSlow, fast: words.speedFast });
     assert.equal(options.length, 11);
     assert.deepEqual(options[0], { value: "", label: "Не указана" });
-    assert.deepEqual(options[10], { value: "10", label: "10 из 10" });
+    // The ends of the open list say which one is fast; the closed field always says of how many.
+    assert.deepEqual(options[1], { value: "1", label: "1 — медленно", shortLabel: "1 из 10" });
+    assert.deepEqual(options[8], { value: "8", label: "8 из 10" });
+    assert.deepEqual(options[10], { value: "10", label: "10 — быстро", shortLabel: "10 из 10" });
     assert.equal(aiNoteValue("   "), null);
     assert.equal(aiNoteValue("  медленно читает  "), "медленно читает");
   });

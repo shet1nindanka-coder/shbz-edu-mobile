@@ -83,23 +83,35 @@ const ru = {
     groupCount: "{label} · {n}",
     barPart: "{n} {label}"
   },
+  // A second press on the lit mark takes it off (05 §1.3): the line that says so, with the way back.
+  marks: {
+    removed: "Отметка снята",
+    putBack: "Вернуть"
+  },
   numbers: {
     all: "Все номера",
     leftOf: "Осталось {left} из {total}",
     allSolved: "Все номера решены",
     doneOf: "{done}/{total}",
     tileA11y: "{number}, {status}",
-    range: "{first}–{last}"
+    // Over tiles that show only the last three digits.
+    prefix: "Номера начинаются с {prefix}"
+  },
+  // What a statement says about itself when it cannot be shown whole.
+  math: {
+    brokenFormula: "Формула записана с ошибкой",
+    noStatement: "Условия на платформе нет"
   },
   // The one caption of a homework row (`deadlineCaption`). Weekdays are in the genitive («до пятницы»).
   deadline: {
     none: "без срока",
     done: "выполнено",
-    today: "сегодня, {time}",
-    tomorrow: "завтра, {time}",
+    today: "сегодня до {time}",
+    tomorrow: "завтра до {time}",
     weekday: "до {weekday}",
     weekdays: ["понедельника", "вторника", "среды", "четверга", "пятницы", "субботы", "воскресенья"],
     date: "до {date}",
+    withTime: "{text}, {time}",
     overdueToday: "просрочено сегодня",
     overdue: "просрочено {days}",
     dayForms: ["{n} день", "{n} дня", "{n} дней"] as string[]
@@ -186,22 +198,31 @@ const en: typeof ru = {
     groupCount: "{label} · {n}",
     barPart: "{n} {label}"
   },
+  marks: {
+    removed: "Mark removed",
+    putBack: "Put back"
+  },
   numbers: {
     all: "All problems",
     leftOf: "{left} of {total} left",
     allSolved: "All problems are solved",
     doneOf: "{done}/{total}",
     tileA11y: "{number}, {status}",
-    range: "{first}–{last}"
+    prefix: "Numbers start with {prefix}"
+  },
+  math: {
+    brokenFormula: "The formula is written with an error",
+    noStatement: "No statement on the platform"
   },
   deadline: {
     none: "no deadline",
     done: "done",
-    today: "today, {time}",
-    tomorrow: "tomorrow, {time}",
+    today: "today by {time}",
+    tomorrow: "tomorrow by {time}",
     weekday: "due {weekday}",
     weekdays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
     date: "due {date}",
+    withTime: "{text}, {time}",
     overdueToday: "overdue today",
     overdue: "{days} overdue",
     dayForms: ["{n} day", "{n} days"]

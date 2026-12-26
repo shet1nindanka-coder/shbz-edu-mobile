@@ -26,6 +26,7 @@ export type StatusOptionGroupProps<T extends string> = {
   /** Buttons per row: 2 on phones (default, a 2 × 2 grid), 4 for one row on wide screens. */
   columns?: 1 | 2 | 3 | 4;
   disabled?: boolean;
+  /** Of the group; an option is `{testID}-{value}`. */
   testID?: string;
   style?: StyleProp<ViewStyle>;
 };
@@ -65,6 +66,7 @@ export function StatusOptionGroup<T extends string>({
           size={size}
           basis={basis}
           disabled={disabled}
+          testID={testID ? `${testID}-${option.value}` : undefined}
           onPress={() => onChange(option.value === value ? null : option.value)}
         />
       ))}

@@ -117,18 +117,18 @@ describe('screen events are spoken only from the focused screen (#313 review)', 
       await tap(app, '#homework-check-start');
       await app.advance(1500);
       await app.settle();
-      // The running check is the start button's own state now («Проверяется…», busy); no line under it.
+      // The running check is the start button's own state («Проверяется…», busy); the line under it is what is spoken.
       const start = byTestId(app, 'homework-check-start');
       expect(start?.props.accessibilityLabel).toBe('Проверяется…');
       expect((start?.props.accessibilityState as { busy?: boolean } | undefined)?.busy).toBe(true);
-      expect(voice.spoken()).toEqual(['Проверка решения выполняется.']);
+      expect(voice.spoken()).toEqual(['Отправлено. Можно уйти: результат придёт в уведомления']);
 
       await app.rntl.act(async () => {
         app.router.navigate('/student/lesson' as never);
       });
       for (let step = 0; step < 40; step += 1) await app.advance(1000);
       expect(app.path()).toMatch(/^\/student\/lesson/);
-      const done = () => voice.spoken().filter((text) => text.startsWith('Проверка завершена'));
+      const done = () => voice.spoken().filter((text) => /^(Верно|Перерешать|Проверит учитель):/.test(text));
       const onServer = app.mock.studentWork.getHomework('hw_ilya_open');
       await app.advance(1500);
       expect((await onServer).assignment.latestCheck?.status).toBe('DONE');

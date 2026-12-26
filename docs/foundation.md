@@ -2,10 +2,46 @@
 
 Public API of the shared layers, as reported by the agents that built them. Area screens and mock members build on these; read the section you need before writing code. The code is the final authority — if a signature here disagrees with the source, trust the source and fix this file.
 
-The section **«Sync of 24.12.2026 (99)»** right below lists what the latest sync (`docs/spec/99-sync-contract.md`) added to the
-shared layers; **«Sync of 23.12.2026, evening (98)»** after it, the sync before it; **«Sync of 23.12.2026 (96)»**, the video call's engine, provider and
+The section **«After the first walk of the test people»** right below lists the small shared pieces of that round (`docs/qa/`);
+**«Sync of 24.12.2026 (99)»** — what the latest sync (`docs/spec/99-sync-contract.md`) added to the shared layers; **«Sync of 23.12.2026, evening (98)»** after it, the sync before it; **«Sync of 23.12.2026 (96)»**, the video call's engine, provider and
 host, `ctx.submissions`, `ctx.lessonCalls`, the personal AI shares; **«December sync (94)»**, what the sync of 21.12.2026 did.
 Where an older line further down disagrees with one of them, the newer section wins.
+
+## After the first walk of the test people (26.12.2026)
+
+- **Links** — `student.deadlines` takes `{ day?, lesson? }` (`?day=2026-12-27&lesson=…`; a day that is none is dropped, `dayParam`),
+  `student.homework` takes `checked?: true` (`?checked=1`: opened from a finished check). `NavTarget` has neither: they are links of the app itself.
+- `useOpenedFrom()` (`@/navigation`) → the page of a tab that lies right under the calling pushed screen, or null (another pushed
+  screen, nothing). The second page of a section is told apart («Звонки», «Черновики ДЗ»). The words of the back link are
+  `useBackTitle()` of `@/screens/shell`. Pure rule: `openedFrom` in `navigation/opened-from.ts`. A screen is drawn **before** the navigators
+  commit the state with it: never take `getRootState()` in a first render for the state the screen is in.
+- `deadlineCaption(…, zone, { withTime: true })` — «до понедельника, 20:00», «до 16 января, 20:00» on the page of the homework itself; a row
+  keeps the day alone. Every form of a deadline that is ahead has its «до»: «сегодня до 20:00», «завтра до 20:00» («новое · сегодня, 20:00»
+  read as the time the homework was set).
+- `NumberTile waiting?` — a hand-in that waits for the teacher: outlined, only without a status, said by the caller in the
+  `accessibilityLabel`. The selected tile keeps the mark of its status, so its width never depends on the selection.
+- `useClearedMark(key, value, onMark)` → `{ mark, restore }` with `<ClearedMark onRestore disabled testID />` (`@/components/cleared-mark`) —
+  «Отметка снята · Вернуть» for 8 s after a second press on the lit mark; `mark` stands in place of the owner's handler. Over the buttons where
+  they are pinned to the bottom, under them on a page. An option of `StatusOptionGroup` has the test id `{testID}-{value}`.
+- `topicOfSet(bank, ownIds, classIds?)` (`@/domain/topic-of-set`) → the `initialTopicId` of `LessonNumberPicker`; `speedScale(texts)`
+  (`@/domain/speed-scale`) → «8 из 10», in the open list «1 — медленно», «10 — быстро».
+- `UndoToast` stands above the dock and the window of a call by itself; render it beside the `Screen`, not in it.
+- `NumbersOverview` — the row is the one the page was opened with (`keepStrip(shownIds, numbers, selectedId)`): a solved number stays in
+  its place, one picked in the sheet joins at the end and is scrolled into view. `namedIds` — numbers a line of the page names («Верно: 204»)
+  have a tile too. «Все номера» is drawn only when the row lacks a number; the review of a homework (`ReviewHomework`) does the same.
+  `m.common.numbers.prefix` («Номера начинаются с 051») stands over tiles that show tails; `numbers.range` is gone.
+- `PhotoGridItem.locked?` — the photo opens but has no ✕.
+- `<SeatsFigure taken capacity testID? />` (`@/components/schedule-row-time`) — the people and «3/10», one element, «Занято 3 из 10»; on a
+  window under 375 the people stand over the figure.
+- **Formulas** — an inline formula that fits a line is never broken (`math/whole-formulas.ts`, runs before the site's line-break script in the
+  WebView and on web; `--mc-whole: 0` switches it off, a board card does). `MathContent` says «Формула записана с ошибкой» under a statement
+  with an unreadable formula (`buildMathDocument(value).broken`; `brokenNote={false}`, as in `MathPreview`, hides it).
+- `NumberSelectCard` — a null or blank `conditionLatex` is said («Условия на платформе нет»); `conditionUnread` — the read failed, so nothing is claimed.
+- `DateTimeField` shows the weekday («пт, 01.01.2027, 23:59»); a field too narrow for it drops the weekday, never the year.
+- `LessonRow` — `errors` (a red chip with the word, under the caption) is apart from `mark` («Идёт» · spinner · «Завершено»); while a mark stands
+  on the right the caption says with whom the lesson is. `lessonRunning(lesson, now)`: «Идёт» by the timetable, not by the five minutes
+  before it and the twenty after.
+- `LessonNumberPicker initialTopicId?` — the topic to begin with (the lesson's own).
 
 ## Sync of 24.12.2026 (99)
 
@@ -172,7 +208,7 @@ homework have come, a draft is edited like an issued homework.
 - ★ `@/components/lesson-row` — `<LessonRow lesson now past? selected? inset? divider onPress />`: a lesson of `planner.listLessons` in a
   list of the staff («Занятия»), and `<LessonRowBase title caption attention? mark meta? … />`, the
   same look over another DTO (a student's summary). What a row says is `lessonRowView(lesson, { now, past, locale, t, zone })`
-  (`lesson-row/logic`, pure; the card of the next lesson reads it too): the rule of 98 §3.5 is written once.
+  (`lesson-row/logic`, pure; the card of the next lesson reads it too): the rule of 98 §3.5 is written once. Failed picks are `errors`, not a `mark`.
 - `ScheduleRowTime` comes with `useTightScheduleRow()`: on a phone with a large OS font the seats of a row go from its right edge into
   the caption, in words («Занято 3 из 10»). `ShellAppBar` puts its title under the round buttons when its longest word has no room
   beside them (a 320-pt window, 360 pt with a large font).
@@ -724,6 +760,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `useAppNavigation()` → `{ canOpen, open, push, replace, back, backTo, goHome, openSettings, openNotifications, openNumberSearch, openFiles(files, {initialIndex,title}), openDemoData, openTeacherMore }`. `open(link)` follows the placement rule; `push` / `replace` act in the current stack. A screen never imports `expo-router`.
 - `useNavTarget(target)` → `{ canOpen, open }`; when `canOpen` is false render plain text.
 - `useScreenFocused()` — the calling screen is the focused one (tab scenes and screens under a pushed one stay mounted: polling, the lesson "join" call and keep-awake follow focus, not mounting).
+- `useCurrentTab()` — the route name of the tab in front, null under an overlay or a pushed screen: a page that forgets a choice when the student goes to another section («Выполненные»), and keeps it over a glance at the bell.
 - `useStillHere()` → `() => boolean`: the calling screen is still mounted and focused. Ask it before navigating (or setting screen state) in a mutation's hook-level `onSuccess` / `onError`, which TanStack runs even after the screen was left: an abandoned request must not open its result over whatever the user went to, nor make `navigateTo` pop an overlay they opened since (the number search uses it).
 - `useScreenLive()` — focused AND the app is in the foreground (`AppState`): the condition of every interval poll (`enabled` / `refetchInterval`), since TanStack Query's focus manager does not follow `AppState` on React Native.
 - `useRefetchOnFocus(queries, { always? })` — the app's "refetch on focus" (00 §2.3): refetches the stale queries of the list when the screen comes back into focus; `{ always: true }` refetches fresh ones too (screens without a realtime event that the site renders anew on every visit); `useRefetchOnFocus(() => refresh())` runs a custom refresh on every return. Never fires on the first mount.

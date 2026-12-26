@@ -5,8 +5,9 @@
 import type { ScheduleLessonDto } from "@/api/types";
 import { keepTogether } from "@/domain/keep-together";
 import { scheduleListParts, type ScheduleListParts } from "@/domain/open-lesson";
-import { buildMonthWeeks, dayKeyOf, nearestDayKey, withoutSelectedDay } from "@/domain/schedule-view";
+import { buildMonthWeeks, dayKeyOf, lessonPhase, nearestDayKey } from "@/domain/schedule-view";
 import { nextZonedMidnight, zonedDayKey, zonedParts, type DisplayZone } from "@/domain/time-zone";
+import { WHITEBOARD_KEEP_AFTER_MS } from "@/domain/whiteboard";
 import { format } from "@/lib/i18n";
 
 // ───────────────────────────── lists ─────────────────────────────
@@ -16,13 +17,17 @@ export type StudentScheduleSections = {
   own: ScheduleLessonDto[];
   /** «Мои занятия»: own lessons that are not over. */
   mine: ScheduleLessonDto[];
-  /** «Можно записаться»: open lessons the student can still sign up for, ask to join, or waits on; also full ones. */
+  /** «Можно записаться»: open lessons the student can still sign up for or ask to join, waits on, or was declined at. */
   open: ScheduleLessonDto[];
 };
 
+/** What puts a lesson of others under «Можно записаться». */
+const SIGNUP_LISTED: ReadonlySet<ScheduleLessonDto["signup"]> = new Set(["available", "request", "requested", "declined"]);
+
 /**
  * The site page's split. Past lessons stay only in the calendar; a started open lesson stays among the open ones
- * while the student can ask to join it, waits for the answer, or was declined (so the outcome is seen).
+ * while the student can ask to join it, waits for the answer, or was declined (so the outcome is seen). [MOBILE] A full lesson
+ * is only in its day under the month, «Мест нет»: under «Можно записаться» it was not true.
  */
 export function splitStudentSchedule(lessons: readonly ScheduleLessonDto[]): StudentScheduleSections {
   const own = lessons.filter((lesson) => lesson.enrolled);
@@ -30,13 +35,12 @@ export function splitStudentSchedule(lessons: readonly ScheduleLessonDto[]): Stu
   return {
     own,
     mine: upcoming.filter((lesson) => lesson.enrolled),
-    open: upcoming.filter(
-      (lesson) =>
-        !lesson.enrolled &&
-        (lesson.status === "PLANNED" || lesson.signup === "request" || lesson.signup === "requested" || lesson.signup === "declined"),
-    ),
+    open: upcoming.filter((lesson) => !lesson.enrolled && SIGNUP_LISTED.has(lesson.signup)),
   };
 }
+
+/** A row of the list: a lesson, or the day that is left out because it is open beside the list. */
+export type ScheduleListRow = { kind: "lesson"; lesson: ScheduleLessonDto } | { kind: "day"; dayKey: string; startsAt: string };
 
 export type StudentScheduleLayout = {
   /**
@@ -46,16 +50,28 @@ export type StudentScheduleLayout = {
   openFirst: boolean;
   /** The titles of the two parts of the list: «Мои занятия» only when there are others too. */
   parts: ScheduleListParts;
-  /** The one list, own lessons first and each part by time; null — nothing to draw. */
-  list: ScheduleLessonDto[] | null;
+  /** The one list, its two parts by time; null — nothing to draw. */
+  list: { own: ScheduleListRow[]; other: ScheduleListRow[] } | null;
   /** Nothing ahead and no card on top that says so: the page says it itself, once. */
   empty: boolean;
 };
 
+/** The lessons of a part with those of the chosen day folded into ONE row at the place of the first of them. */
+function withDayFolded(lessons: readonly ScheduleLessonDto[], selectedKey: string | null, zone: DisplayZone): ScheduleListRow[] {
+  let named = false;
+  return lessons.flatMap((lesson): ScheduleListRow[] => {
+    if (selectedKey === null || zonedDayKey(lesson.startsAt, zone) !== selectedKey) return [{ kind: "lesson", lesson }];
+    if (named) return [];
+    named = true;
+    return [{ kind: "day", dayKey: selectedKey, startsAt: lesson.startsAt }];
+  });
+}
+
 /**
  * The page's one list (site `app/(dashboard)/student/deadlines/page.tsx`, `DeadlinesCalendar`; 97-sync-student-shell §2.6). Under
- * the month it leaves out the chosen day: that one is inline there already. The titles are counted on everything ahead, not
- * on what is left, or a part would change its name with the picked day.
+ * the month it leaves out the chosen day: that one is inline there already (owner 09.12.2026: not twice). [MOBILE] The gap is
+ * named, «Вт, 29 дек. — выше, под календарём»: left out without a word, the lessons were taken for cancelled. The titles are
+ * counted on everything ahead, not on what is left, or a part would change its name with the picked day.
  */
 export function studentScheduleLayout(
   sections: StudentScheduleSections,
@@ -64,23 +80,48 @@ export function studentScheduleLayout(
   options: {
     /** A card on top is shown: with nothing ahead it already says «Занятий впереди нет». */
     nextUpShown: boolean;
+    /** Where the list stood when the student came: it does not change its place under his finger. Default — by what is ahead. */
+    openFirst?: boolean;
     /** `dict.schedule.sections`. */
     texts: { mine: string; open: string; canSignUp: string; canLead: string };
   },
 ): StudentScheduleLayout {
   const ahead = [...sections.mine, ...sections.open];
   const parts = scheduleListParts(ahead, "STUDENT", options.texts);
-  const openFirst = sections.mine.length === 0 && sections.open.length > 0;
-  const rest = openFirst ? ahead : withoutSelectedDay(ahead, selectedKey, zone).rest;
-  return { openFirst, parts, list: rest.length > 0 ? rest : null, empty: ahead.length === 0 && !options.nextUpShown };
+  const openFirst = options.openFirst ?? opensFirst(sections);
+  // Above the month the list is whole: the day under it is still out of sight.
+  const folded = openFirst ? null : selectedKey;
+  const list = { own: withDayFolded(sections.mine, folded, zone), other: withDayFolded(sections.open, folded, zone) };
+  return { openFirst, parts, list: ahead.length > 0 ? list : null, empty: ahead.length === 0 && !options.nextUpShown };
+}
+
+/** No lesson of one's own ahead, and there is something to sign up for. */
+export function opensFirst(sections: Pick<StudentScheduleSections, "mine" | "open">): boolean {
+  return sections.mine.length === 0 && sections.open.length > 0;
 }
 
 /**
- * Open lessons ahead the student is not in yet (site `countUpcomingOpenLessons`): the «С чего начать» line
- * of the home screen. Read from the schedule response, which holds every upcoming open lesson.
+ * Open lessons the student can press for right now (site `countUpcomingOpenLessons`): the «С чего начать» line of the home
+ * screen. From the same split as the list it leads to: the figure is the number of rows there with «Записаться» or
+ * «Попроситься» behind them.
  */
-export function countUpcomingOpenLessons(lessons: readonly Pick<ScheduleLessonDto, "isOpen" | "enrolled" | "startsAt">[], now: number): number {
-  return lessons.filter((lesson) => lesson.isOpen && !lesson.enrolled && new Date(lesson.startsAt).getTime() >= now).length;
+export function countUpcomingOpenLessons(lessons: readonly ScheduleLessonDto[]): number {
+  return splitStudentSchedule(lessons).open.filter((lesson) => lesson.signup === "available" || lesson.signup === "request").length;
+}
+
+/**
+ * Other lessons of the student's own that go at the same time: said before he signs up for this one, and at each of the two
+ * after it. One that ends when the other begins is no clash.
+ */
+export function clashingLessons(lesson: Pick<ScheduleLessonDto, "id" | "startsAt" | "durationMinutes">, lessons: readonly ScheduleLessonDto[]): ScheduleLessonDto[] {
+  const start = new Date(lesson.startsAt).getTime();
+  const end = lessonEnd(lesson).getTime();
+  return lessons
+    .filter(
+      (other) =>
+        other.enrolled && other.id !== lesson.id && other.status !== "FINISHED" && new Date(other.startsAt).getTime() < end && lessonEnd(other).getTime() > start,
+    )
+    .sort((left, right) => left.startsAt.localeCompare(right.startsAt));
 }
 
 // ───────────────────────────── a lesson row ─────────────────────────────
@@ -88,8 +129,14 @@ export function countUpcomingOpenLessons(lessons: readonly Pick<ScheduleLessonDt
 /** What a request of the row does: the four student endpoints of 91 §3.2. */
 export type ScheduleMutation = "signUp" | "cancel" | "requestJoin" | "withdrawRequest";
 
-/** The row's actions: at most one request, plus «Перейти к уроку» for an own lesson that is on now. */
-export function lessonActions(lesson: Pick<ScheduleLessonDto, "signup" | "enrolled" | "status">): {
+/**
+ * The row's actions: at most one request, plus «Перейти к занятию» for an own lesson that can be entered now — from five minutes
+ * before the start through the twenty minutes after the end, as on «Обзор» and in the tab «Занятие» itself.
+ */
+export function lessonActions(
+  lesson: Pick<ScheduleLessonDto, "signup" | "enrolled" | "status" | "startsAt" | "durationMinutes" | "openForWork">,
+  now: number,
+): {
   mutation: ScheduleMutation | null;
   goToLesson: boolean;
 } {
@@ -103,7 +150,25 @@ export function lessonActions(lesson: Pick<ScheduleLessonDto, "signup" | "enroll
           : lesson.signup === "requested"
             ? "withdrawRequest"
             : null;
-  return { mutation, goToLesson: lesson.enrolled && lesson.status === "ACTIVE" };
+  const phase = lessonPhase(lesson, now);
+  return { mutation, goToLesson: lesson.enrolled && phase !== null && phase !== "upcoming" };
+}
+
+/**
+ * What an own lesson that is over says of its whiteboard when there is no PDF to open — a key of `dict.schedule.card`: the board
+ * closes an hour after the end, and only then its PDF is made. Null: there is one, or the lesson is not over or not his.
+ */
+export function boardPdfNote(
+  lesson: Pick<ScheduleLessonDto, "enrolled" | "status" | "boardPdfUntil" | "startsAt" | "durationMinutes">,
+  now: number,
+): "boardPdfLater" | "boardPdfNone" | null {
+  if (!lesson.enrolled || lesson.status !== "FINISHED" || lesson.boardPdfUntil) return null;
+  return now < lessonEnd(lesson).getTime() + WHITEBOARD_KEEP_AFTER_MS ? "boardPdfLater" : "boardPdfNone";
+}
+
+/** «Индивидуальное» of a lesson set up for the student alone, unless its name says so. */
+export function oneToOne(lesson: Pick<ScheduleLessonDto, "isOpen" | "enrolled" | "nameNearTime">, word: string): string | null {
+  return lesson.enrolled && !lesson.isOpen && !/индивидуальн|one-to-one|individual/i.test(lesson.nameNearTime) ? word : null;
 }
 
 /**
@@ -130,20 +195,19 @@ export type LessonBadgeKey =
   | "fullBadge";
 
 /**
- * The one state a lesson is told by. The site shows the status and the student's state side by side; here the status
- * wins, then the student's state.
+ * The one state a lesson is told by. The site shows the status and the student's state side by side; here the answer to the
+ * student's own request wins — «Идёт сейчас» after a press on «Попроситься» looked as if nothing had come of it — then the
+ * status, then the student's state.
  */
 export function lessonBadge(lesson: Pick<ScheduleLessonDto, "status" | "enrolled" | "isOpen" | "signup">): LessonBadgeKey | null {
-  if (lesson.status === "ACTIVE") return "statusActive";
   if (lesson.status === "FINISHED") return "statusFinished";
+  if (!lesson.enrolled && lesson.signup === "requested") return "requestedBadge";
+  if (!lesson.enrolled && lesson.signup === "declined") return "declinedBadge";
+  if (lesson.status === "ACTIVE") return "statusActive";
   if (lesson.enrolled) return lesson.isOpen ? "enrolledBadge" : "assignedBadge";
   switch (lesson.signup) {
     case "request":
       return "requestBadge";
-    case "requested":
-      return "requestedBadge";
-    case "declined":
-      return "declinedBadge";
     case "full":
       return "fullBadge";
     default:
@@ -166,9 +230,13 @@ export function ownStateOf(lesson: Pick<ScheduleLessonDto, "enrolled" | "isOpen"
   return lesson.isOpen ? "enrolledBadge" : "assignedBadge";
 }
 
-/** The site paints these labels green; the rest are neutral. */
-export function isGreenBadge(key: LessonBadgeKey, lesson: Pick<ScheduleLessonDto, "isOpen">): boolean {
-  return key === "statusActive" || key === "requestedBadge" || (key === "enrolledBadge" && lesson.isOpen);
+/**
+ * Green is of the student's own lessons, while they are not over, and of the request he waits on: the site paints «Идёт сейчас»
+ * of everybody's, and the brightest rows of a day were not his. The rest are neutral.
+ */
+export function isGreenBadge(key: LessonBadgeKey, lesson: Pick<ScheduleLessonDto, "enrolled" | "status">): boolean {
+  if (key === "requestedBadge") return true;
+  return lesson.enrolled && lesson.status !== "FINISHED" && (key === "statusActive" || key === "enrolledBadge" || key === "assignedBadge");
 }
 
 /**
@@ -190,11 +258,14 @@ export type LessonMetaTexts = {
   seatsLeft: string;
 };
 
-/** Who leads it: «Ведёт …», «Ведут: …», «Ведущий пока не назначен», or nothing. */
-export function teachersLine(lesson: Pick<ScheduleLessonDto, "teacherNames" | "hasTeacher">, texts: Pick<LessonMetaTexts, "teacher" | "teachers" | "noTeacher">): string | null {
+/** Who leads it: «Ведёт …», «Ведут: …», «Ведущий пока не назначен», or nothing. A lesson that is over does not wait for one. */
+export function teachersLine(
+  lesson: Pick<ScheduleLessonDto, "teacherNames" | "hasTeacher" | "status">,
+  texts: Pick<LessonMetaTexts, "teacher" | "teachers" | "noTeacher">,
+): string | null {
   if (lesson.teacherNames.length > 1) return format(texts.teachers, { names: lesson.teacherNames.join(", ") });
   if (lesson.teacherNames.length === 1) return format(texts.teacher, { name: lesson.teacherNames[0] ?? "" });
-  return lesson.hasTeacher ? null : texts.noTeacher;
+  return lesson.hasTeacher || lesson.status === "FINISHED" ? null : texts.noTeacher;
 }
 
 /** The caption of a row: the leaders and, for an open lesson, the seats (few left → «Осталось мест: N»). */
@@ -226,11 +297,11 @@ function heldLeader(lesson: ScheduleLessonDto, texts: LessonMetaTexts): string |
 
 export type LessonRowFacts = {
   /**
-   * The words the caption starts with, in bold: the state, else the student's own state, else «Осталось мест: 2» while a seat
-   * can still be taken.
+   * The line over the caption, in bold: the state («Идёт сейчас», with the student's own one beside it), else the student's own
+   * state, else «Осталось мест: 2» while a seat can still be taken.
    */
   lead: { text: string; green: boolean } | null;
-  /** The rest: the own state beside a running lesson, who leads it, of a lesson without a limit of seats how many signed up. */
+  /** The facts: «Индивидуальное», who leads it, of a lesson without a limit of seats how many signed up. */
   caption: string;
   /** The figure on the right: the seats of an open lesson. Null when the words say it («Мест нет», «Осталось мест»). */
   seats: { taken: number; capacity: number } | null;
@@ -239,29 +310,30 @@ export type LessonRowFacts = {
 /**
  * What a lesson row shows; every fact once. The whole of it (`lessonMeta`) is in its accessible name.
  *
- * `ownSaid` — the row stands under «Мои занятия». Everywhere else (the panel of the picked day, a list without titles) an own
- * lesson says so itself: testers took a lesson of others for theirs (97-sync-student-shell §2.6).
+ * `ownSaid` — the row stands under «Мои занятия»: there a lesson set up for the student alone says «Индивидуальное». Everywhere
+ * else (the panel of the picked day, a list without titles) an own lesson says so itself: testers took a lesson of others for
+ * theirs (97-sync-student-shell §2.6).
  */
 export function lessonRowFacts(
   lesson: ScheduleLessonDto,
-  texts: LessonMetaTexts & Record<LessonBadgeKey, string>,
+  texts: LessonMetaTexts & Record<LessonBadgeKey, string> & { individual: string },
   { ownSaid = false }: { ownSaid?: boolean } = {},
 ): LessonRowFacts {
   const badge = rowBadge(lesson);
   const own = ownSaid ? null : ownStateOf(lesson);
   const left = badge === null && lesson.isOpen ? fewSeatsLeft(lesson) : null;
   const lead = badge
-    ? { text: texts[badge], green: isGreenBadge(badge, lesson) }
+    ? { text: joinFacts([texts[badge], own ? texts[own] : null].map((state) => state && keepTogether(state))), green: isGreenBadge(badge, lesson) }
     : own
       ? // Of a lesson that is over the row is muted, and a green word in it would be its brightest one.
-        { text: texts[own], green: isGreenBadge(own, lesson) && lesson.status !== "FINISHED" }
+        { text: keepTogether(texts[own]), green: isGreenBadge(own, lesson) }
       : left !== null
-        ? { text: format(texts.seatsLeft, { n: left }), green: false }
+        ? { text: keepTogether(format(texts.seatsLeft, { n: left })), green: false }
         : null;
   const unlimited = lesson.isOpen && lesson.capacity === null ? keepTogether(format(texts.seatsUnlimited, { taken: lesson.taken })) : null;
   return {
     lead,
-    caption: joinFacts([badge && own ? keepTogether(texts[own]) : null, heldLeader(lesson, texts), unlimited]),
+    caption: joinFacts([ownSaid ? oneToOne(lesson, texts.individual) : null, heldLeader(lesson, texts), unlimited]),
     seats:
       lesson.isOpen && lesson.capacity !== null && badge !== "fullBadge" && left === null
         ? { taken: lesson.taken, capacity: lesson.capacity }

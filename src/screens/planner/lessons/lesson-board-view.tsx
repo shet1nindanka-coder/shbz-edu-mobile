@@ -4,10 +4,12 @@ import { View, type ScrollViewInstance } from 'react-native';
 import { errorText } from '@/api';
 import type { LessonBoardItem, LessonBoardModel, LessonBoardParticipant } from '@/api/types';
 import { ActionSheet, MoreButton, type SheetAction } from '@/components/action-sheet';
+import { FileViewerModal, type ViewerFile } from '@/components/files';
 import { planRequestedAtOf, useHandout } from '@/components/lessons';
 import { ProgressHistorySheet } from '@/components/progress-history';
 import { RetryWaitLine, useWaitText } from '@/components/retry-wait';
 import { keepNames, keepTimes, keepTogether } from '@/domain/keep-together';
+import { topicOfSet } from '@/domain/topic-of-set';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { useCurrentUser } from '@/providers';
@@ -67,9 +69,15 @@ import { useHeldRows } from './use-held-rows';
 import { useLessonBoardActions } from './use-lesson-board-actions';
 import { useLessonClock } from './use-lesson-clock';
 import { useLessonWhen } from './use-lesson-when';
+import { useSteadyBody } from './use-steady-body';
 import type { LessonBoardController } from './use-lesson-board';
 
-export type LessonBoardViewProps = { lesson: LessonBoardModel; controller: LessonBoardController };
+export type LessonBoardViewProps = {
+  lesson: LessonBoardModel;
+  controller: LessonBoardController;
+  /** Where «back» leads (`useBackTitle`): asked by the screen when it opens, not by the board that appears after the data. */
+  backTitle: string;
+};
 
 /** After a sheet this screen does not own has been told to close: its exit animation plus a margin. */
 const REOPEN_MARGIN_MS = 140;
@@ -77,6 +85,10 @@ const REOPEN_MARGIN_MS = 140;
 // Stable empties: the add sheet memoises its topics on these.
 const NO_IDS: readonly string[] = [];
 const NO_HOMEWORK: Readonly<Record<string, string>> = {};
+const NO_FILES: ViewerFile[] = [];
+
+/** A solution photo open over a sheet: which sheet it lies on — the student's or «Решение и ответ» — and what it shows. */
+type SheetPhotos = { over: 'student' | 'review'; files: ViewerFile[]; index: number; title: string };
 
 /** The signals repeated in the student's sheet and panel (the site's header chip); the others are plain in the sheet itself. */
 const isPersonal = (signal: BoardSignal): boolean => signal?.kind === 'idleAlert' || signal?.kind === 'idleWarn' || signal?.kind === 'awaiting';
@@ -89,7 +101,7 @@ const isPersonal = (signal: BoardSignal): boolean => signal?.kind === 'idleAlert
  * result buttons: a sheet on a phone, the panel next to the class on a tablet; a lesson for one student shows them right
  * on the page. Everything rare is in «⋯». The board explains nothing in sentences (§1a).
  */
-export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
+export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardViewProps) {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
@@ -116,6 +128,7 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
   const [leadersOpen, setLeadersOpen] = useState(false);
   const [historyFor, setHistoryFor] = useState<{ studentId: string; homeworkNumberId: string } | null>(null);
   const [reviewFor, setReviewFor] = useState<{ participantId: string; itemId: string } | null>(null);
+  const [photos, setPhotos] = useState<SheetPhotos | null>(null);
   /** The one student of a phone lesson, once the teacher has worked in his card right on the page. */
   const [workedInline, setWorkedInline] = useState<string | null>(null);
 
@@ -141,6 +154,7 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
     [],
   );
   const reopenSheet = () => reopen.current();
+  const steady = useSteadyBody();
 
   const { refreshing, refresh } = usePullRefresh([board]);
 
@@ -239,13 +253,31 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
     setOpenId(participant.id);
   };
 
-  const openPhotos = (item: LessonBoardItem, index: number) => {
-    const photos = item.submission?.photoFileIds ?? [];
-    navigation.openFiles(
-      photos.map((fileId, position) => ({ id: fileId, originalName: `${format(t.photo, { n: position + 1 })}.jpg`, mimeType: 'image/jpeg' })),
-      { initialIndex: index, title: format(dict.planner.common.numberSign, { n: item.number }) },
-    );
+  /**
+   * From a sheet the photo opens in a window over it: a page would take the focus of the board, its sheets would close, and
+   * the teacher would come back to a class instead of the number he was checking. From the page it is a page of its own — the
+   * board stays under it as it was, and the window of a running call stays in sight.
+   */
+  const openPhotos = (item: LessonBoardItem, index: number, over: SheetPhotos['over'] | null) => {
+    const files = (item.submission?.photoFileIds ?? []).map((fileId, position) => ({
+      id: fileId,
+      originalName: `${format(t.photo, { n: position + 1 })}.jpg`,
+      mimeType: 'image/jpeg',
+    }));
+    const title = format(dict.planner.common.numberSign, { n: item.number });
+    if (over) setPhotos({ over, files, index, title });
+    else navigation.openFiles(files, { initialIndex: index, title });
   };
+  const photosOver = (over: SheetPhotos['over']) => (
+    <FileViewerModal
+      visible={photos?.over === over}
+      files={photos?.files ?? NO_FILES}
+      initialIndex={photos?.index}
+      title={photos?.title}
+      onClose={() => setPhotos(null)}
+      testID={`lesson-photos-${over}`}
+    />
+  );
 
   /** Runs `action` once the student's sheet has left (at once where there is no sheet). */
   const leaveSheetFor = (action: () => void) => {
@@ -311,13 +343,13 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
         onAdd={() => leaveSheetFor(() => setAddFor(participant.id))}
         onRemove={(item) => controller.removeItem(participant, item)}
         onHistory={(item) => leaveSheetFor(() => setHistoryFor({ studentId: participant.studentId, homeworkNumberId: item.homeworkNumberId }))}
-        onOpenPhoto={openPhotos}
+        onOpenPhoto={(item, index) => openPhotos(item, index, sheetMode ? 'student' : null)}
         onReview={(item) => leaveSheetFor(() => setReviewFor({ participantId: participant.id, itemId: item.id }))}
       />
     );
   };
 
-  const resultBarOf = (participant: LessonBoardParticipant, item: LessonBoardItem | null = currentOf(participant)) => {
+  const resultBarOf = (participant: LessonBoardParticipant, item: LessonBoardItem | null = currentOf(participant), pinned = true) => {
     // Before the start a result cannot be set; one set earlier can still be cleared (93-sync-lessons §2.7.2).
     if (!item || !showsResultToggle(lesson, item)) return undefined;
     const resultWait = controller.waits.result.seconds;
@@ -325,6 +357,7 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
       <ItemResultBar
         item={item}
         participantId={participant.id}
+        pinned={pinned}
         disabled={
           controller.busy[participant.id] !== undefined ||
           controller.waits.items.waiting ||
@@ -388,6 +421,7 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
   ];
   const menuActions = withBoardRows<SheetAction>(menu.actionsOf(menuLesson), ownRows, stateAction === 'handout');
 
+  const sheetResults = sheetMode && sheetParticipant ? resultBarOf(sheetParticipant) : undefined;
   const addParticipant = byId.get(addFor ?? '') ?? null;
   const addExistingIds = addParticipant ? addParticipant.items.map((item) => item.homeworkNumberId) : NO_IDS;
   const decidingJoin = controller.decideJoin.isPending && controller.decideJoin.variables ? controller.decideJoin.variables : null;
@@ -422,7 +456,7 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
           // Without its day and time: they stand right under it (98 R7, R27).
           title={keepTimes(lesson.nameNearTime)}
           subtitle={subtitle || undefined}
-          backTitle={m.shell.tabs.lessons}
+          backTitle={backTitle}
           right={<MoreButton variant="glass" label={t.manage.more} onPress={() => setMenuOpen(true)} testID="lesson-board-menu" />}
           aside={actions.header ?? undefined}
           testID="lesson-board-app-bar"
@@ -513,7 +547,7 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
                   <Text variant="sectionTitle" accessibilityRole="header">
                     {participants[0].studentName}
                   </Text>
-                  {detailOf(participants[0], { results: resultBarOf(participants[0]) })}
+                  {detailOf(participants[0], { results: resultBarOf(participants[0], undefined, false) })}
                 </Card>
               </View>
             ) : (
@@ -531,16 +565,22 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
           visible={openId !== null}
           onClose={() => setOpenId(null)}
           onClosed={() => {
+            steady.reset();
+            setPhotos(null);
             const next = afterSheet.current;
             afterSheet.current = null;
             next?.();
           }}
           closeLabel={m.common.actions.close}
           title={sheetParticipant?.studentName}
-          footer={sheetParticipant ? resultBarOf(sheetParticipant) : undefined}
+          footer={sheetResults ? <View onLayout={steady.onFooter}>{sheetResults}</View> : undefined}
           testID="lesson-participant-sheet"
         >
-          {sheetParticipant ? detailOf(sheetParticipant, { top: sheetTop }) : null}
+          {/* The row of numbers stands still while the teacher goes through them (`useSteadyBody`). */}
+          <View style={{ minHeight: steady.minHeight }}>
+            <View onLayout={steady.onBody}>{sheetParticipant ? detailOf(sheetParticipant, { top: sheetTop }) : null}</View>
+          </View>
+          {photosOver('student')}
         </BottomSheet>
       ) : null}
 
@@ -552,9 +592,13 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
           results={resultBarOf(review.participant, review.item)}
           error={controller.itemErrors[review.item.id]}
           announceError={sheetMode}
-          onOpenPhoto={(index) => openPhotos(review.item, index)}
+          onOpenPhoto={(index) => openPhotos(review.item, index, 'review')}
+          overlay={photosOver('review')}
           onClose={() => setReviewFor(null)}
-          onClosed={reopenSheet}
+          onClosed={() => {
+            setPhotos(null);
+            reopenSheet();
+          }}
         />
       ) : null}
 
@@ -562,6 +606,8 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
 
       <MoveSheet
         visible={moveOpen}
+        lessonId={lesson.id}
+        durationMinutes={lesson.durationMinutes}
         currentStartsAt={lesson.startsAt}
         pending={controller.schedule.isPending}
         disabled={controller.waits.lesson.waiting}
@@ -576,6 +622,7 @@ export function LessonBoardView({ lesson, controller }: LessonBoardViewProps) {
         mainCount={addParticipant ? addParticipant.items.filter((item) => !item.isExtra).length : 0}
         extraCount={addParticipant ? addParticipant.items.filter((item) => item.isExtra).length : 0}
         inHomeworkUntil={addParticipant?.inHomeworkUntil ?? NO_HOMEWORK}
+        topicOf={(bank) => topicOfSet(bank, addExistingIds, lesson.participants.flatMap((participant) => participant.items.map((item) => item.homeworkNumberId)))}
         onClose={() => setAddFor(null)}
         onClosed={reopenSheet}
         onAdd={(homeworkNumberIds, toExtra) => {

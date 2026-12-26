@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { qk, useApi } from '@/api';
 import type { ScheduleLessonDto } from '@/api/types';
@@ -9,7 +9,7 @@ import { useScheduleChangeRefresh } from '@/components/schedule-refresh';
 import { correctedNow } from '@/domain/server-clock';
 import { zonedDayKey } from '@/domain/time-zone';
 import { useI18n } from '@/i18n';
-import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
+import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type ScreenParams } from '@/navigation';
 import { ShellAppBar, screenTitle } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
@@ -28,6 +28,7 @@ import {
   monthOf,
   monthOfDayKey,
   nearestEventDay,
+  opensFirst,
   shiftScheduleMonth,
   splitStudentSchedule,
   studentScheduleLayout,
@@ -35,9 +36,13 @@ import {
 } from './study/schedule-model';
 import { ScheduleNextUp, hasNextUp } from './study/schedule-next-up';
 import { useScheduleAction } from './study/use-schedule-action';
+import { useScrollTo } from './work/use-scroll-to';
 
 /** The clock of the next-up card (site `TICK_MS`): the «Перейти к занятию» button appears without a refetch. */
 const TICK_MS = 20_000;
+
+/** Route params of `student.deadlines`: the day a link asks for and the lesson of that day (`ScreenParams`). */
+export type StudentDeadlinesScreenProps = NonNullable<ScreenParams['student.deadlines']>;
 
 /**
  * `student.deadlines` — «Расписание» (site `/student/deadlines`, redesign of 02.12.2026; 91-sync-student
@@ -45,10 +50,11 @@ const TICK_MS = 20_000;
  * the picked day under it in the same card (lessons and homework deadlines of that day); then ONE card of the lessons ahead,
  * the day in every row — «Мои занятия» and «Можно записаться» are titled parts of it, when both are there. Nothing stands above
  * a card. A lesson row opens a sheet with its action (sign up, cancel, ask to join, withdraw the request, go to the lesson).
- * Days and times are in the device zone.
+ * Days and times are in the device zone. A link may name a day (`?day=`, a lesson the bell tells of) or a lesson (`?lesson=`, the
+ * card of «Обзор»): the day is picked and the lesson's sheet opens; followed once, an unknown lesson is ignored.
  *
  * With no lessons of one's own ahead the open ones stand above the month, whole (owner, 09.12.2026; a tablet has them in the
- * right panel anyway). That nothing is ahead is said once: by the card on top or, without one, by one line under the month.
+ * right panel anyway) — and stay there for the visit: signing up for one must not turn the page over under the finger. That nothing is ahead is said once: by the card on top or, without one, by one line under the month.
  *
  * There is deliberately no «Календарь | Занятия» switch: the design allows one segment row per screen and
  * the site shows everything on one page. A tablet puts the month and the day on the left and the rest on
@@ -58,7 +64,7 @@ const TICK_MS = 20_000;
  * Reads `getSchedule` + `getHomeworkDeadlines`; `schedule-changed` and the deadline events invalidate them
  * (shell realtime), a refetch on focus and pull-to-refresh are the fallbacks.
  */
-export function StudentDeadlinesScreen() {
+export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId }: StudentDeadlinesScreenProps = {}) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
@@ -99,10 +105,20 @@ export function StudentDeadlinesScreen() {
   const lessons = useMemo(() => schedule.data?.lessons ?? [], [schedule.data]);
   const items = useMemo(() => (deadlines.data ? toDeadlineItems(deadlines.data.items, locale) : []), [deadlines.data, locale]);
   const sections = useMemo(() => splitStudentSchedule(lessons), [lessons]);
-  const nextUpShown = hasNextUp(sections.own, items, now);
+  const loaded = Boolean(schedule.data && deadlines.data);
+
+  // Where the list stands is decided when the schedule comes and kept until the screen is left; with it the card on top, which
+  // the first sign-up would bring and push the list down by a screen.
+  const focused = useScreenFocused();
+  const [visit, setVisit] = useState<{ openFirst: boolean; nextUp: boolean } | null>(null);
+  const comesUp = hasNextUp(sections.own, items, now);
+  if (focused && loaded && visit === null) setVisit({ openFirst: opensFirst(sections), nextUp: comesUp });
+  if (!focused && visit !== null) setVisit(null);
+  const openFirst = visit?.openFirst ?? opensFirst(sections);
+  const nextUpShown = comesUp && !(visit?.openFirst && !visit.nextUp && !theme.tablet);
   const layout = useMemo(
-    () => studentScheduleLayout(sections, selectedKey, zone, { nextUpShown, texts: dict.schedule.sections }),
-    [sections, selectedKey, zone, nextUpShown, dict],
+    () => studentScheduleLayout(sections, selectedKey, zone, { nextUpShown, openFirst, texts: dict.schedule.sections }),
+    [sections, selectedKey, zone, nextUpShown, openFirst, dict],
   );
   const lessonsByDay = useMemo(() => bucketByDay(lessons, (lesson) => lesson.startsAt, zone), [lessons, zone]);
   const deadlinesByDay = useMemo(() => bucketByDay(items, (item) => item.deadlineAt, zone), [items, zone]);
@@ -125,6 +141,28 @@ export function StudentDeadlinesScreen() {
     setSheetLessonId(lesson.id);
     setSheetVisible(true);
   };
+  // The link is followed once, when the schedule has come and the page is in front; then its params go, so the same lesson can be
+  // asked for again.
+  const link = linkedDay || linkedLessonId ? `${linkedDay ?? ''} ${linkedLessonId ?? ''}` : null;
+  const [followed, setFollowed] = useState<string | null>(null);
+  if (link === null && followed !== null) setFollowed(null);
+  if (link !== null && link !== followed && focused && loaded) {
+    setFollowed(link);
+    const linked = linkedLessonId ? lessons.find((lesson) => lesson.id === linkedLessonId) : undefined;
+    const dayKey = linked ? zonedDayKey(linked.startsAt, zone) : linkedDay;
+    if (dayKey) {
+      setPickedKey(dayKey);
+      setChosenMonth(monthOfDayKey(dayKey));
+    }
+    if (linked) openLesson(linked);
+  }
+  useEffect(() => {
+    if (followed === null || !focused) return;
+    if (!theme.tablet) reveal();
+    navigation.setParams({ day: undefined, lesson: undefined });
+  }, [followed, focused, navigation, reveal, theme.tablet]);
+
+  const scrollTo = useScrollTo(scrollRef, { underStatusBar: true });
   const openHomework = (item: DeadlineItem) => navigation.open({ screen: 'student.homework', assignmentId: item.assignmentId });
   const enterLesson = () => {
     setSheetVisible(false);
@@ -136,7 +174,6 @@ export function StudentDeadlinesScreen() {
   };
 
   const title = screenTitle('student.deadlines', m.shell.tabs);
-  const loaded = Boolean(schedule.data && deadlines.data);
   const failed = isLoadFailed(schedule) ? schedule : isLoadFailed(deadlines) ? deadlines : null;
   const refreshFailure = staleDataFailure([schedule, deadlines]);
   const refreshNotice = refreshFailure ? <RefreshError error={refreshFailure.error} testID="deadlines-refresh-error" /> : null;
@@ -149,6 +186,7 @@ export function StudentDeadlinesScreen() {
       canSignUp={sections.open.length > 0}
       now={now}
       onEnterLesson={enterLesson}
+      onOpenLesson={openLesson}
       onOpenHomework={openHomework}
     />
   );
@@ -187,13 +225,22 @@ export function StudentDeadlinesScreen() {
     />
   );
   const list = layout.list ? (
-    <ScheduleLessonList lessons={layout.list} parts={layout.parts} onOpenLesson={openLesson} now={now} testID="schedule-list" />
+    <ScheduleLessonList
+      rows={layout.list}
+      parts={layout.parts}
+      onOpenLesson={openLesson}
+      dayPlace={theme.tablet ? 'beside' : 'above'}
+      onShowDay={theme.tablet ? undefined : () => scrollTo(dayPanelRef.current)}
+      now={now}
+      testID="schedule-list"
+    />
   ) : layout.empty ? (
     <NothingAhead text={dict.schedule.empty.student} />
   ) : null;
   const sheet = (
     <ScheduleLessonSheet
       lesson={sheetLesson}
+      lessons={lessons}
       visible={sheetVisible}
       now={now}
       action={action}
@@ -243,7 +290,7 @@ export function StudentDeadlinesScreen() {
       {loaded ? (
         <>
           {refreshNotice}
-          {nextUp}
+          {nextUpShown ? nextUp : null}
           {layout.openFirst ? list : null}
           {calendar(false)}
           {layout.openFirst ? null : list}

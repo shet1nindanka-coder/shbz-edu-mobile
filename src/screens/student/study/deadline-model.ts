@@ -13,9 +13,12 @@ export type DeadlineItem = ReturnType<typeof mapStudentHomeworksToDeadlineItems>
 /** The site's `UpcomingDeadlinesCard limit={4}`: one hero + up to three list cards. */
 export const UPCOMING_LIMIT = 4;
 
-/** Homeworks that have a deadline, sorted by it; the label «ДЗ 2 · Тема» is built in the UI language. */
+/**
+ * Homeworks that have a deadline, sorted by it; the label «ДЗ 2 · Тема» is built in the UI language. The server sends them in
+ * the order they were set; of two with one deadline the newer stands first, as in the list of homeworks (`splitHomeworks`).
+ */
 export function toDeadlineItems(items: readonly HomeworkDeadlineSummary[], locale: Locale): DeadlineItem[] {
-  return mapStudentHomeworksToDeadlineItems([...items], locale);
+  return mapStudentHomeworksToDeadlineItems([...items].reverse(), locale);
 }
 
 const pendingOf = (items: readonly DeadlineItem[]): DeadlineItem[] => items.filter((item) => item.status !== "DONE");

@@ -1,6 +1,6 @@
 // The static HTML page every native math WebView loads (docs/spec/09-data-i18n-math.md §4.3 step 4, the
 // inline-HTML variant of step 8): KaTeX CSS with its woff2 fonts inlined, the Onest subset for the
-// prose, the content CSS, the site's line-break script and a tiny bridge. It never changes at runtime —
+// prose, the content CSS, the site's line-break script with ours before it and a tiny bridge. It never changes at runtime —
 // content, colours and font size arrive through `window.__render`, so a recycled row re-renders without
 // reloading the page.
 import { MATH_LINE_BREAKS_SCRIPT } from '@/domain/math-line-breaks';
@@ -8,6 +8,7 @@ import { MATH_LINE_BREAKS_SCRIPT } from '@/domain/math-line-breaks';
 import { KATEX_CSS } from './generated/katex-css';
 import { MATH_TEXT_FONT_BASE64, MATH_TEXT_FONT_FAMILY } from './generated/text-font';
 import { MATH_CONTENT_CSS, MATH_ROOT_CLASS } from './math-styles';
+import { WHOLE_FORMULAS_SCRIPT } from './whole-formulas';
 
 /** The only URL the WebView may ever be at; any other navigation is refused. */
 export const MATH_SHELL_BASE_URL = 'about:blank';
@@ -43,6 +44,7 @@ const BRIDGE_SCRIPT = String.raw`
 
   function relayout() {
     try {
+      keepFormulasWhole(root);
       applyMathLineBreaks(root);
     } catch (error) {
       // A failed pass leaves the formula without repeated operators — still readable.
@@ -106,7 +108,7 @@ export function getMathShellHtml(): string {
       'body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}' +
       `${MATH_CONTENT_CSS}</style>` +
       `</head><body><div id="root" class="${MATH_ROOT_CLASS}"></div>` +
-      `<script>${MATH_LINE_BREAKS_SCRIPT}${BRIDGE_SCRIPT}</script></body></html>`;
+      `<script>${MATH_LINE_BREAKS_SCRIPT}${WHOLE_FORMULAS_SCRIPT}${BRIDGE_SCRIPT}</script></body></html>`;
   }
   return shell;
 }

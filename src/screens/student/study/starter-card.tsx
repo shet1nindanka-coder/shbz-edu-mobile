@@ -1,13 +1,13 @@
 import { View } from 'react-native';
 
-import { keepTogether } from '@/domain/keep-together';
+import { keepEnd, keepTogether } from '@/domain/keep-together';
 import { format, plural, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
 import { Button, Card, Text } from '@/ui';
 
 export type StarterCardProps = {
-  /** Open lessons ahead the student is not in yet (`countUpcomingOpenLessons`). */
+  /** Open lessons the student can press for right now (`countUpcomingOpenLessons`): the rows of «Можно записаться». */
   openLessonCount: number;
   onOpenSchedule: () => void;
   onOpenTheory: () => void;
@@ -16,9 +16,10 @@ export type StarterCardProps = {
 
 /**
  * «С чего начать» (site `components/student-starter-card.tsx`; owner, 09.12.2026, after Duolingo and
- * Skyeng: a newcomer gets the next step, not zeros). An empty state is one line and its actions (design
- * §1a): the line about open lessons stays, the site's two explaining lines go into the Hint. The site's line goes on from
- * the first of them («А пока можно…»), so the app has its own wording of it.
+ * Skyeng: a newcomer gets the next step, not zeros). Two plain lines: the open lessons, and where homework will be — a
+ * newcomer's hints are off, and as a hint nobody read it. The line about the theory stays a Hint, its button is right there. The
+ * site's first line goes on from its second («А пока можно…») and its second names «Мои ДЗ», so the app has its own wording of
+ * both.
  */
 export function StarterCard({ openLessonCount, onOpenSchedule, onOpenTheory, testID }: StarterCardProps) {
   const styles = useStyles();
@@ -38,15 +39,13 @@ export function StarterCard({ openLessonCount, onOpenSchedule, onOpenTheory, tes
       <Text variant="body" color="textMuted" style={styles.line} testID={testID ? `${testID}-line` : undefined}>
         {line}
       </Text>
+      <Text variant="body" color="textMuted" style={styles.line} testID={testID ? `${testID}-homework` : undefined}>
+        {keepEnd(m.student.home.starterHomework)}
+      </Text>
       <Hint>
-        <View style={styles.hint}>
-          <Text variant="hint" color="textMuted">
-            {t.homework}
-          </Text>
-          <Text variant="hint" color="textMuted">
-            {t.theory}
-          </Text>
-        </View>
+        <Text variant="hint" color="textMuted" style={styles.line}>
+          {t.theory}
+        </Text>
       </Hint>
       <View style={styles.actions}>
         <Button label={t.schedule} rightIcon="forward" fullWidth onPress={onOpenSchedule} testID={testID ? `${testID}-schedule` : undefined} />
@@ -65,6 +64,5 @@ export function StarterCard({ openLessonCount, onOpenSchedule, onOpenTheory, tes
 
 const useStyles = makeStyles((t) => ({
   line: { marginTop: t.space.xs },
-  hint: { marginTop: t.space.xs, gap: t.space.xxs },
   actions: { marginTop: t.space.lg, gap: t.space.sm },
 }));

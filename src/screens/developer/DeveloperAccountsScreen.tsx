@@ -8,12 +8,21 @@ import type { AccountStudentRow, AccountTeacherRow } from '@/api/types';
 import { LIST_PAGE, ListPageHeader, useListPageStyle } from '@/components/list-page';
 import { ListToolbar } from '@/components/list-toolbar';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
+import { UndoToast } from '@/components/undo-toast';
 import { namesakeIds } from '@/domain/student-list';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, type ScreenParams } from '@/navigation';
 import { useHintsEnabled } from '@/providers';
 import { SectionTitleSwitch, ShellAppBar } from '@/screens/shell';
-import { CredentialsSheet, invalidateStudents, useLatched, useNoticeScroll, type CreatedCredentials } from '@/screens/teacher/students';
+import {
+  CredentialsSheet,
+  invalidateStudents,
+  useLatched,
+  useNoticeScroll,
+  useUnstarred,
+  withNamedFavorites,
+  type CreatedCredentials,
+} from '@/screens/teacher/students';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, motion, useTheme } from '@/theme';
@@ -74,7 +83,7 @@ type Row = { kind: 'teacher'; teacher: AccountTeacherRow } | { kind: 'student'; 
  * portions of 30 («Показать ещё», up to 300). The header title switches «Аккаунты · Звонки». A student row
  * opens the student's card (its «⋯» holds the login, a password reset and deletion for the developer); its
  * star toggles the favorite, and the first one leaves everyone on the screen (99 O11: the favorites come first the next time
- * the section is opened). A teacher row opens a sheet with the password reset and deletion — his lessons
+ * the section is opened); one taken off on the favorites leaves the row in its place and offers «Вернуть» (`useUnstarred`). A teacher row opens a sheet with the password reset and deletion — his lessons
  * stay without a leader. «Новый аккаунт» is behind the header button on a phone and the panel next to the
  * list on a tablet. `?activity=inactive` (the statistics' link) opens the students with that filter.
  */
@@ -129,7 +138,14 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
     invalidateStudents(queryClient);
   };
 
-  const { refreshing, refresh } = usePullRefresh([accounts]);
+  // The scope the server answered with (its default while nothing was picked); none on the teachers' tab.
+  const resolvedScope = page && page.role === 'students' ? page.scope : null;
+  const unstarred = useUnstarred<AccountStudentRow>([state.role, resolvedScope ?? '', state.q.trim(), state.activity ?? '', state.hw ?? '', state.sort].join('|'));
+  const { refreshing, refresh: reread } = usePullRefresh([accounts]);
+  const refresh = () => {
+    unstarred.clear();
+    reread();
+  };
 
   /** A banner is useless below the fold: bring the list back to its top with it. */
   const announce = (next: PageNotice) => setNotice(next);
@@ -169,6 +185,7 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
     onMutate: (input) => setStarred((current) => new Map(current).set(input.id, input.favorite)),
     onError: (error, input) => {
       dropStar(input.id);
+      unstarred.forget(input.id);
       announce({ tone: 'error', text: errorText(error, dict.students.favorites.failed) });
     },
     onSuccess: (_result, input) => {
@@ -179,12 +196,21 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
   });
   const toggleFavorite = (student: AccountStudentRow) => {
     // At the press, before the answer: a search or a filter pressed right after it keeps everyone too.
-    if (page && !student.favorite) {
+    if (page) {
       const { favorites } = page.counts;
-      const kept = withFirstStar(state, favorites);
-      // «Everyone» named and «everyone» by default are the same rows: with them in hand the list does not dim under the finger.
+      const named = (current: AccountListState) =>
+        student.favorite ? withNamedFavorites(current, resolvedScope) : resolvedScope === 'favorites' ? current : withFirstStar(current, favorites);
+      // A tab named and the same tab by default are the same rows: with them in hand the list does not dim under the finger.
+      const kept = named(state);
       if (kept !== state && !switching) queryClient.setQueryData(qk('accounts', 'listAccounts', toAccountListQuery(kept)), page);
-      setState((current) => withFirstStar(current, favorites));
+      setState(named);
+    }
+    if (!student.favorite) unstarred.forget(student.id);
+    else if (page?.role === 'students' && resolvedScope === 'favorites') {
+      unstarred.takeOff(
+        student,
+        unstarred.withKept(page.rows).findIndex((row) => row.id === student.id),
+      );
     }
     favorite.mutate({ id: student.id, favorite: !student.favorite });
   };
@@ -207,7 +233,7 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
   const rows: Row[] =
     page?.role === 'teachers'
       ? page.rows.map((teacher) => ({ kind: 'teacher', teacher }))
-      : (page?.rows ?? []).map((student) => {
+      : unstarred.withKept(page?.rows ?? []).map((student) => {
           const star = starred.get(student.id);
           return { kind: 'student', student: star === undefined ? student : { ...student, favorite: star } };
         });
@@ -216,8 +242,6 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
   const namesakes = new Set(namesakeIds(rows.map((row) => (row.kind === 'teacher' ? row.teacher : row.student))));
 
   const chips = accountChips(state, dict.students);
-  // The scope the server answered with (its default while nothing was picked); none on the teachers' tab.
-  const resolvedScope = page && page.role === 'students' ? page.scope : null;
   const openCreate = () => {
     setNotice(null);
     setOverlay({ kind: 'create' });
@@ -225,258 +249,273 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
 
   const notices = (
     <>
-      {notice ? (
-        <Notice
-          tone={notice.tone}
-          text={notice.text}
-          onDismiss={() => setNotice(null)}
-          dismissLabel={m.common.actions.close}
-          testID="accounts-notice"
-        />
-      ) : null}
-      {/* The list stays on screen when a refresh fails (offline): say so instead of replacing it. */}
-      {refreshFailure && page ? (
-        <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="accounts-refresh-error" />
-      ) : null}
-    </>
-  );
-
-  const toolbar = (
-    <ListToolbar
-      search={{
-        value: state.q,
-        onChange: (q) => setState((current) => withQuery(current, q)),
-        placeholder: state.role === 'teachers' ? d.searchTeachers : d.searchStudents,
-        accessibilityLabel: d.searchAria,
-        clearLabel: dict.students.scope.reset,
-      }}
-      triggerLabel={accountTriggerLabel(state, resolvedScope, dict.students)}
-      count={page && page.role === state.role ? page.found : null}
-      panelTitle={d.panelTitle}
-      groups={accountGroups(state, page?.counts ?? null, dict.students, resolvedScope)}
-      onSelect={(key, value) => setState((current) => withChoice(current, key, value))}
-      chips={chips}
-      onRemoveChip={(key) => setState((current) => withoutChip(current, key))}
-      onReset={() => setState(withoutFilters)}
-      resetLabel={bar.resetAll}
-      doneLabel={bar.done}
-      removeChipLabel={bar.removeFilter}
-      // «Найдено: 0» would say the empty state's line a second time.
-      foundLabel={page && state.q.trim() && page.found > 0 ? format(bar.found, { n: page.found }) : null}
-      testID="accounts-toolbar"
-    />
-  );
-
-  // The head of the list: on a phone the banners scroll with it, on a tablet they stand above the panels.
-  const listHeader = (
-    <View style={[styles.listHeader, theme.tablet ? styles.listHeaderPanel : null]}>
-      {theme.tablet ? null : notices}
-      {toolbar}
-    </View>
-  );
-
-  // The order is not a filter: a search with «Новые» still says «not found», and only a filter offers the reset.
-  const filtered = hasAccountFilters(state);
-  const empty = page ? accountListEmpty(state, resolvedScope, page.counts[state.role], dict.students) : null;
-
-  // Loading and failure live inside the list, under the same toolbar: the search never jumps.
-  const body = (
-    <View style={theme.tablet ? styles.bodyPanel : null}>
-      {page && empty ? (
-        <EmptyState
-          variant={theme.tablet ? 'plain' : 'panel'}
-          title={empty.title}
-          // The why of an empty list is a hint (design doc §1a): with hints off the title alone.
-          hint={hintsOn ? (empty.hint ?? undefined) : undefined}
-          action={
-            filtered && empty.kind !== 'empty' ? (
-              <Button label={bar.resetAll} variant="outline" onPress={() => setState(withoutFilters)} testID="accounts-empty-reset" />
-            ) : undefined
-          }
-          testID={empty.kind === 'empty' ? 'accounts-empty' : empty.kind === 'favorites' ? 'accounts-favorites-empty' : 'accounts-no-matches'}
-        />
-      ) : failure ? (
-        <LoadFailure query={accounts} testID="accounts-error" />
-      ) : (
-        <LoadingState variant="list" count={6} accessibilityLabel={m.common.a11y.loading} testID="accounts-loading" />
-      )}
-    </View>
-  );
-
-  // The toolbar already counts the list («Избранные 2»): how much of it is on screen is said only while something is not.
-  const footer =
-    page && rows.length > 0 && page.found > rows.length ? (
-      <View style={[styles.footer, theme.tablet ? styles.footerPanel : null]}>
-        <Text variant="small" color="textMuted" align="center" testID="accounts-shown">
-          {format(dict.students.scope.shownOf, { shown: rows.length, total: page.found })}
-        </Text>
-        {page.nextShow !== null ? (
-          <Button
-            label={dict.students.scope.showMore}
-            variant="outline"
-            loading={switching}
-            onPress={() => setState((current) => withMore(current, page.nextShow))}
-            testID="accounts-more"
+        {notice ? (
+          <Notice
+            tone={notice.tone}
+            text={notice.text}
+            onDismiss={() => setNotice(null)}
+            dismissLabel={m.common.actions.close}
+            testID="accounts-notice"
           />
+        ) : null}
+        {/* The list stays on screen when a refresh fails (offline): say so instead of replacing it. */}
+        {refreshFailure && page ? (
+          <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="accounts-refresh-error" />
+        ) : null}
+      </>
+    );
+
+    const toolbar = (
+      <ListToolbar
+        search={{
+          value: state.q,
+          onChange: (q) => setState((current) => withQuery(current, q)),
+          placeholder: state.role === 'teachers' ? d.searchTeachers : d.searchStudents,
+          accessibilityLabel: d.searchAria,
+          clearLabel: dict.students.scope.reset,
+        }}
+        triggerLabel={accountTriggerLabel(state, resolvedScope, dict.students)}
+        count={page && page.role === state.role ? page.found : null}
+        panelTitle={d.panelTitle}
+        groups={accountGroups(state, page?.counts ?? null, dict.students, resolvedScope)}
+        onSelect={(key, value) => setState((current) => withChoice(current, key, value))}
+        chips={chips}
+        onRemoveChip={(key) => setState((current) => withoutChip(current, key))}
+        onReset={() => setState(withoutFilters)}
+        resetLabel={bar.resetAll}
+        doneLabel={bar.done}
+        removeChipLabel={bar.removeFilter}
+        // «Найдено: 0» would say the empty state's line a second time.
+        foundLabel={page && state.q.trim() && page.found > 0 ? format(bar.found, { n: page.found }) : null}
+        testID="accounts-toolbar"
+      />
+    );
+
+    // The head of the list: on a phone the banners scroll with it, on a tablet they stand above the panels.
+    const listHeader = (
+      <View style={[styles.listHeader, theme.tablet ? styles.listHeaderPanel : null]}>
+        {theme.tablet ? null : notices}
+        {toolbar}
+      </View>
+    );
+
+    // The order is not a filter: a search with «Новые» still says «not found», and only a filter offers the reset.
+    const filtered = hasAccountFilters(state);
+    const empty = page ? accountListEmpty(state, resolvedScope, page.counts[state.role], dict.students) : null;
+
+    // Loading and failure live inside the list, under the same toolbar: the search never jumps.
+    const body = (
+      <View style={theme.tablet ? styles.bodyPanel : null}>
+        {page && empty ? (
+          <EmptyState
+            variant={theme.tablet ? 'plain' : 'panel'}
+            title={empty.title}
+            // The why of an empty list is a hint (design doc §1a): with hints off the title alone.
+            hint={hintsOn ? (empty.hint ?? undefined) : undefined}
+            action={
+              filtered && empty.kind !== 'empty' ? (
+                <Button label={bar.resetAll} variant="outline" onPress={() => setState(withoutFilters)} testID="accounts-empty-reset" />
+              ) : undefined
+            }
+            testID={empty.kind === 'empty' ? 'accounts-empty' : empty.kind === 'favorites' ? 'accounts-favorites-empty' : 'accounts-no-matches'}
+          />
+        ) : failure ? (
+          <LoadFailure query={accounts} testID="accounts-error" />
         ) : (
-          <Text variant="small" color="textMuted" align="center" testID="accounts-refine">
-            {dict.students.scope.refineSearch}
-          </Text>
+          <LoadingState variant="list" count={6} accessibilityLabel={m.common.a11y.loading} testID="accounts-loading" />
         )}
       </View>
-    ) : null;
+    );
 
-  const appBar = (
-    <ShellAppBar
-      titleNode={<SectionTitleSwitch active="developer.accounts" />}
-      aside={
-        // A tablet shows the form itself in the panel next to the list.
-        theme.tablet ? null : (
-          <Button
-            label={m.accounts.create.short}
-            accessibilityLabel={t.newAccount}
-            leftIcon="plus"
-            onPress={openCreate}
-            testID="accounts-add"
-          />
-        )
-      }
-    />
-  );
+    // The toolbar already counts the list («Избранные 2»): how much of it is on screen is said only while something is not.
+    const footer =
+      page && rows.length > 0 && page.found > page.rows.length ? (
+        <View style={[styles.footer, theme.tablet ? styles.footerPanel : null]}>
+          <Text variant="small" color="textMuted" align="center" testID="accounts-shown">
+            {format(dict.students.scope.shownOf, { shown: page.rows.length, total: page.found })}
+          </Text>
+          {page.nextShow !== null ? (
+            <Button
+              label={dict.students.scope.showMore}
+              variant="outline"
+              loading={switching}
+              onPress={() => setState((current) => withMore(current, page.nextShow))}
+              testID="accounts-more"
+            />
+          ) : (
+            <Text variant="small" color="textMuted" align="center" testID="accounts-refine">
+              {dict.students.scope.refineSearch}
+            </Text>
+          )}
+        </View>
+      ) : null;
 
-  const list = (
-    <FlashList
-      ref={listRef}
-      data={rows}
-      extraData={[now, switching, starred]}
-      keyExtractor={(row) => (row.kind === 'teacher' ? `t:${row.teacher.id}` : `s:${row.student.id}`)}
-      getItemType={(row) => row.kind}
-      renderItem={({ item, index }) => {
-        const first = index === 0;
-        const last = index === rows.length - 1;
-        return (
-          <View style={switching ? styles.stale : null}>
-            <ListSlice first={first} last={last} inCard={theme.tablet}>
-              {item.kind === 'teacher' ? (
-                <TeacherRow teacher={item.teacher} namesake={namesakes.has(item.teacher.id)} divider={!last} onPress={(teacher) => setOverlay({ kind: 'teacher', teacher })} />
-              ) : (
-                <StudentRow student={item.student} now={now} namesake={namesakes.has(item.student.id)} divider={!last} onPress={openStudent} onToggleFavorite={toggleFavorite} />
-              )}
-            </ListSlice>
-          </View>
-        );
-      }}
-      ListHeaderComponent={
-        theme.tablet ? (
-          listHeader
-        ) : (
-          <>
-            <ListPageHeader>{appBar}</ListPageHeader>
-            {listHeader}
-          </>
-        )
-      }
-      ListEmptyComponent={body}
-      ListFooterComponent={footer}
-      contentContainerStyle={theme.tablet ? styles.panelContent : listStyle}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-      // On web any scroll event counts as a drag and would blur the search field while it is typed in.
-      keyboardDismissMode={Platform.select({ ios: 'interactive', android: 'on-drag', default: 'none' })}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={refresh}
-          tintColor={theme.colors.accentSolid}
-          colors={[theme.colors.accentSolid]}
-          progressBackgroundColor={theme.colors.cardBg}
-        />
-      }
-      testID="accounts-list"
-    />
-  );
-
-  return (
-    <Screen
-      testID="developer-accounts-screen"
-      maxWidth="full"
-      // A tablet: two panels down to the dock under a fixed header. A phone: the list is the page.
-      {...(theme.tablet ? { header: appBar, scroll: false, bottomInset: false } : LIST_PAGE)}
-    >
-      {theme.tablet ? (
-        <>
-          {notices}
-          <Panels>
-            {/* Not a `Panel`: that one scrolls its children, and this list scrolls (and virtualises) itself. */}
-            <Card padded={false} style={styles.listPanel} testID="accounts-directory">
-              {list}
-            </Card>
-            <Panel weight={2} testID="accounts-create-panel">
-              <Text variant="sectionTitle" accessibilityRole="header">
-                {t.newAccount}
-              </Text>
-              <CreateAccountFields form={createForm} nameRef={nameRef} />
-              <CreateAccountSubmit form={createForm} />
-            </Panel>
-          </Panels>
-        </>
-      ) : (
-        list
-      )}
-
-      <CreateAccountSheet visible={overlay?.kind === 'create'} form={createForm} onClose={closeOverlay} onClosed={openQueued} />
-      <CredentialsSheet
-        credentials={overlay?.kind === 'credentials' ? overlay.credentials : null}
-        title={
-          createdRole === 'TEACHER' ? dict.students.actions.createAccount.teacherCreated : dict.students.actions.createAccount.studentCreated
+    const appBar = (
+      <ShellAppBar
+        titleNode={<SectionTitleSwitch active="developer.accounts" />}
+        aside={
+          // A tablet shows the form itself in the panel next to the list.
+          theme.tablet ? null : (
+            <Button
+              label={m.accounts.create.short}
+              accessibilityLabel={t.newAccount}
+              leftIcon="plus"
+              onPress={openCreate}
+              testID="accounts-add"
+            />
+          )
         }
-        onDone={() => {
-          const role = overlay?.kind === 'credentials' ? overlay.role : 'STUDENT';
-          closeOverlay();
-          // The new account must be on screen with the banner: its tab opens.
-          setState((current) => withRole(current, role === 'TEACHER' ? 'teachers' : 'students'));
-          announce({ tone: 'success', text: role === 'TEACHER' ? t.notices.teacherCreated : t.notices.studentCreated });
-          // The site returns the focus to the form's first field (the next account is typed right away). On a
-          // phone the form's sheet is closed by now; on a tablet the panel's field takes it once the sheet is gone.
-          if (theme.tablet) setTimeout(() => nameRef.current?.focus(), motion.duration.sheetOut);
-        }}
       />
+    );
 
-      <TeacherActionsSheet
-        teacher={overlay?.kind === 'teacher' ? overlay.teacher : null}
-        onClose={closeOverlay}
-        onSelect={onTeacherAction}
-        onClosed={openQueued}
+    const list = (
+      <FlashList
+        ref={listRef}
+        data={rows}
+        extraData={[now, switching, starred]}
+        keyExtractor={(row) => (row.kind === 'teacher' ? `t:${row.teacher.id}` : `s:${row.student.id}`)}
+        getItemType={(row) => row.kind}
+        renderItem={({ item, index }) => {
+          const first = index === 0;
+          const last = index === rows.length - 1;
+          return (
+            <View style={switching ? styles.stale : null}>
+              <ListSlice first={first} last={last} inCard={theme.tablet}>
+                {item.kind === 'teacher' ? (
+                  <TeacherRow teacher={item.teacher} namesake={namesakes.has(item.teacher.id)} divider={!last} onPress={(teacher) => setOverlay({ kind: 'teacher', teacher })} />
+                ) : (
+                  <StudentRow student={item.student} now={now} namesake={namesakes.has(item.student.id)} divider={!last} onPress={openStudent} onToggleFavorite={toggleFavorite} />
+                )}
+              </ListSlice>
+            </View>
+          );
+        }}
+        ListHeaderComponent={
+          theme.tablet ? (
+            listHeader
+          ) : (
+            <>
+              <ListPageHeader>{appBar}</ListPageHeader>
+              {listHeader}
+            </>
+          )
+        }
+        ListEmptyComponent={body}
+        ListFooterComponent={footer}
+        contentContainerStyle={theme.tablet ? styles.panelContent : listStyle}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        // On web any scroll event counts as a drag and would blur the search field while it is typed in.
+        keyboardDismissMode={Platform.select({ ios: 'interactive', android: 'on-drag', default: 'none' })}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={refresh}
+            tintColor={theme.colors.accentSolid}
+            colors={[theme.colors.accentSolid]}
+            progressBackgroundColor={theme.colors.cardBg}
+          />
+        }
+        testID="accounts-list"
       />
-      <ResetTeacherPasswordSheet
-        teacher={overlay?.kind === 'resetTeacher' ? overlay.teacher : null}
-        onClose={closeOverlay}
-        onDone={() => {
-          closeOverlay();
-          announce({ tone: 'success', text: t.notices.teacherPasswordReset });
-        }}
-        onMissing={(message) => {
-          closeOverlay();
-          invalidate();
-          announce({ tone: 'error', text: message });
-        }}
-      />
-      <DeleteTeacherDialog
-        teacher={overlay?.kind === 'deleteTeacher' ? overlay.teacher : null}
-        onClose={closeOverlay}
-        onDeleted={() => {
-          closeOverlay();
-          invalidate();
-          announce({ tone: 'success', text: t.notices.teacherDeleted });
-        }}
-        onMissing={(message) => {
-          closeOverlay();
-          invalidate();
-          announce({ tone: 'error', text: message });
-        }}
-      />
+    );
 
-    </Screen>
+    return (
+      <>
+      <Screen
+        testID="developer-accounts-screen"
+        maxWidth="full"
+        // A tablet: two panels down to the dock under a fixed header. A phone: the list is the page.
+        {...(theme.tablet ? { header: appBar, scroll: false, bottomInset: false } : LIST_PAGE)}
+      >
+        {theme.tablet ? (
+          <>
+            {notices}
+            <Panels>
+              {/* Not a `Panel`: that one scrolls its children, and this list scrolls (and virtualises) itself. */}
+              <Card padded={false} style={styles.listPanel} testID="accounts-directory">
+                {list}
+              </Card>
+              <Panel weight={2} testID="accounts-create-panel">
+                <Text variant="sectionTitle" accessibilityRole="header">
+                  {t.newAccount}
+                </Text>
+                <CreateAccountFields form={createForm} nameRef={nameRef} />
+                <CreateAccountSubmit form={createForm} />
+              </Panel>
+            </Panels>
+          </>
+        ) : (
+          list
+        )}
+
+        <CreateAccountSheet visible={overlay?.kind === 'create'} form={createForm} onClose={closeOverlay} onClosed={openQueued} />
+        <CredentialsSheet
+          credentials={overlay?.kind === 'credentials' ? overlay.credentials : null}
+          title={
+            createdRole === 'TEACHER' ? dict.students.actions.createAccount.teacherCreated : dict.students.actions.createAccount.studentCreated
+          }
+          onDone={() => {
+            const role = overlay?.kind === 'credentials' ? overlay.role : 'STUDENT';
+            closeOverlay();
+            // The new account must be on screen with the banner: its tab opens.
+            setState((current) => withRole(current, role === 'TEACHER' ? 'teachers' : 'students'));
+            announce({ tone: 'success', text: role === 'TEACHER' ? t.notices.teacherCreated : t.notices.studentCreated });
+            // The site returns the focus to the form's first field (the next account is typed right away). On a
+            // phone the form's sheet is closed by now; on a tablet the panel's field takes it once the sheet is gone.
+            if (theme.tablet) setTimeout(() => nameRef.current?.focus(), motion.duration.sheetOut);
+          }}
+        />
+
+        <TeacherActionsSheet
+          teacher={overlay?.kind === 'teacher' ? overlay.teacher : null}
+          onClose={closeOverlay}
+          onSelect={onTeacherAction}
+          onClosed={openQueued}
+        />
+        <ResetTeacherPasswordSheet
+          teacher={overlay?.kind === 'resetTeacher' ? overlay.teacher : null}
+          onClose={closeOverlay}
+          onDone={() => {
+            closeOverlay();
+            announce({ tone: 'success', text: t.notices.teacherPasswordReset });
+          }}
+          onMissing={(message) => {
+            closeOverlay();
+            invalidate();
+            announce({ tone: 'error', text: message });
+          }}
+        />
+        <DeleteTeacherDialog
+          teacher={overlay?.kind === 'deleteTeacher' ? overlay.teacher : null}
+          onClose={closeOverlay}
+          onDeleted={() => {
+            closeOverlay();
+            invalidate();
+            announce({ tone: 'success', text: t.notices.teacherDeleted });
+          }}
+          onMissing={(message) => {
+            closeOverlay();
+            invalidate();
+            announce({ tone: 'error', text: message });
+          }}
+        />
+      </Screen>
+      {unstarred.toast ? (
+        <UndoToast
+          key={unstarred.toast.id}
+          text={format(m.teacher.students.unstarred, { name: unstarred.toast.name })}
+          undoLabel={m.common.marks.putBack}
+          onUndo={() => {
+            const { toast } = unstarred;
+            if (!toast) return;
+            unstarred.forget(toast.id);
+            favorite.mutate({ id: toast.id, favorite: true });
+          }}
+          testID="accounts-unstarred"
+        />
+      ) : null}
+    </>
   );
 }
 

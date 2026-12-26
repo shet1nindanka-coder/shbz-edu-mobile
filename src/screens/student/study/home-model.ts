@@ -14,3 +14,21 @@ export function progressBarParts(counts: StudentProgressCountsDto): ProgressBarP
   const none = Math.max(0, 100 - shares.green - shares.yellow - shares.red);
   return { ...shares, none };
 }
+
+/** Route name of the tab «обзор» (`useCurrentTab`). */
+export const HOME_TAB = "(home)";
+
+/** A number was opened from the sheet of a topic: `leaving` — its page is on the way, `over` — it lies over the overview. */
+export type ProgressReturn = "leaving" | "over";
+
+/**
+ * Where a student who opened a number from «Мой прогресс» is now (`tab` — null while something lies over the tabs). `back` — the
+ * overview is in front again: the sheet of the topic opens once more. Another tab in front — he has gone elsewhere, and it is
+ * forgotten.
+ */
+export function progressReturn(state: ProgressReturn | null, tab: string | null): ProgressReturn | "back" | null {
+  if (state === null) return null;
+  if (tab === null) return "over";
+  if (tab !== HOME_TAB) return null;
+  return state === "over" ? "back" : "leaving";
+}

@@ -23,6 +23,11 @@ import { getDictionary } from '../src/i18n/get-dictionary';
 const ru = getDictionary('ru').planner.lessonCompose;
 const en = getDictionary('en').planner.lessonCompose;
 
+const spaces = (text: string) => text.replace(/\u00a0/g, ' ');
+/** The option of the topic select, with ordinary spaces. */
+const option = (topic: Pick<PickerTopic, 'title' | 'totalNumbers'>, picked: number, locale: 'ru' | 'en' = 'ru') =>
+  spaces(topicOptionLabel(topic, picked, locale === 'ru' ? ru : en, locale));
+
 const topics: PickerTopic[] = [
   {
     id: 't1',
@@ -91,15 +96,20 @@ describe('lesson number picker: footnote', () => {
 
 describe('lesson number picker: topic option', () => {
   it('the topic and how many numbers it has, in the right plural form', () => {
-    assert.equal(topicOptionLabel({ title: 'Логарифмы', totalNumbers: 1 }, 0, ru, 'ru'), 'Логарифмы · 1 номер');
-    assert.equal(topicOptionLabel({ title: 'Логарифмы', totalNumbers: 3 }, 0, ru, 'ru'), 'Логарифмы · 3 номера');
-    assert.equal(topicOptionLabel({ title: 'Логарифмы', totalNumbers: 12 }, 0, ru, 'ru'), 'Логарифмы · 12 номеров');
-    assert.equal(topicOptionLabel({ title: 'Logs', totalNumbers: 1 }, 0, en, 'en'), 'Logs · 1 problem');
+    assert.equal(option({ title: 'Логарифмы', totalNumbers: 1 }, 0), 'Логарифмы · 1 номер');
+    assert.equal(option({ title: 'Логарифмы', totalNumbers: 3 }, 0), 'Логарифмы · 3 номера');
+    assert.equal(option({ title: 'Логарифмы', totalNumbers: 12 }, 0), 'Логарифмы · 12 номеров');
+    assert.equal(option({ title: 'Logs', totalNumbers: 1 }, 0, 'en'), 'Logs · 1 problem');
   });
 
   it('adds how many of its numbers are picked', () => {
-    assert.equal(topicOptionLabel({ title: 'Логарифмы', totalNumbers: 12 }, 3, ru, 'ru'), 'Логарифмы · 12 номеров · выбрано 3');
-    assert.equal(topicOptionLabel({ title: 'Logs', totalNumbers: 5 }, 2, en, 'en'), 'Logs · 5 problems · 2 selected');
+    assert.equal(option({ title: 'Логарифмы', totalNumbers: 12 }, 3), 'Логарифмы · 12 номеров · выбрано 3');
+    assert.equal(option({ title: 'Logs', totalNumbers: 5 }, 2, 'en'), 'Logs · 5 problems · 2 selected');
+  });
+
+  it('breaks inside the title or after a dot, never between a figure and its word', () => {
+    const pieces = topicOptionLabel({ title: 'Производная и исследование функций', totalNumbers: 6 }, 2, ru, 'ru').split(' ');
+    assert.deepEqual(pieces.map(spaces), ['Производная', 'и', 'исследование', 'функций ·', '6 номеров ·', 'выбрано 2']);
   });
 });
 

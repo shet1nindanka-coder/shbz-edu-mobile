@@ -26,6 +26,8 @@ const ROOMY_MIN_WINDOW = 1000;
 
 export type LessonNumberPickerProps = {
   topics: readonly PickerTopic[];
+  /** The topic to begin with — the lesson's own; the first of the list when it is not there or not given. */
+  initialTopicId?: string | null;
   /** Selected `homeworkNumberId`s, across all topics, in the order they were picked. */
   selectedIds: readonly string[];
   onToggle: (numberId: string) => void;
@@ -58,7 +60,7 @@ export type LessonNumberPickerProps = {
  * stay selectable without them.
  * Used by the lesson composer, the lesson board's «+ Добавить номер» and the student card's «Занятия».
  */
-export function LessonNumberPicker({ topics, selectedIds, onToggle, header, layout = 'list', disabled = false, remaining, testID }: LessonNumberPickerProps) {
+export function LessonNumberPicker({ topics, initialTopicId, selectedIds, onToggle, header, layout = 'list', disabled = false, remaining, testID }: LessonNumberPickerProps) {
   const styles = useStyles();
   const theme = useTheme();
   const window = useWindowDimensions();
@@ -66,7 +68,7 @@ export function LessonNumberPicker({ topics, selectedIds, onToggle, header, layo
   const api = useApi();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.lessonCompose;
-  const [topicId, setTopicId] = useState<string | null>(topics[0]?.id ?? null);
+  const [topicId, setTopicId] = useState<string | null>(initialTopicId ?? topics[0]?.id ?? null);
   const topic = topics.find((entry) => entry.id === topicId) ?? topics[0] ?? null;
   // The shown topic is pinned (#318, #413): a bank refetch that reorders the topics keeps it, and once it is
   // gone the fallback becomes the pinned one, so a later reorder does not move the sheet to yet another topic.
@@ -123,6 +125,7 @@ export function LessonNumberPicker({ topics, selectedIds, onToggle, header, layo
         status={number.status}
         selected={selected.has(number.id)}
         conditionLatex={pickerStatement(topic, number, fetched)}
+        conditionUnread={needsStatements && failed}
         footnote={numberFootnote(number, t, locale, zone)}
         disabled={isNumberLocked({ selected: selected.has(number.id), disabled, remaining, blocked: Boolean(number.blockedReason) })}
         // «Inline» is a form in a tablet's panel; on its own the list lies on the page or on a sheet.
@@ -155,7 +158,7 @@ export function LessonNumberPicker({ topics, selectedIds, onToggle, header, layo
       keyExtractor={(number) => number.id}
       renderItem={({ item }) => <View style={styles.item}>{card(item)}</View>}
       // The selection and the lazily read statements live outside the rows.
-      extraData={[selected, fetched, topic?.id, disabled, remaining !== undefined && remaining <= 0]}
+      extraData={[selected, fetched, failed, topic?.id, disabled, remaining !== undefined && remaining <= 0]}
       ListHeaderComponent={
         <View style={styles.header}>
           {header}

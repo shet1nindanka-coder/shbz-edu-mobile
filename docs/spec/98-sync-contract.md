@@ -156,6 +156,10 @@ second), the time `bodyBold` tabular, the duration `caption` muted.
 
 A row is a title, one caption (one fact) and at most one element on the right. «First of» means the first that applies.
 
+CORRECTION (26.12.2026, the first walk of the test people): the red count of errors is no longer an element on the right, neither of a
+lesson nor of a draft — it is a red chip with the site's word («ошибка подбора: 3») under the caption. While «Идёт», the spinner or «Завершено» stands on the right of a lesson,
+its caption says with whom it is («сегодня, 15:50 · 3 ученика»). «Идёт» follows the timetable, not the five minutes before it.
+
 | Row | Title | Caption | Right | Always spoken |
 |---|---|---|---|---|
 | **Lesson in «Занятия»**, the following lessons of the overview, the lessons of a student's summary | `lessonRowName`: own title; auto-titled with one student — his name (not in the student's own summary: «Математика»); else «Математика» | `formatLessonWhen` «сегодня, 17:00», «пт, 18 декабря, 18:30» · without a time «время не назначено» (red, as now) · an open lesson with nobody: « · пока никто не записался», over «· никто не записался» (the one second fact; it asks for attention) | first of: red count of errors · «Идёт» · spinner (AI) · «Завершено» as grey text, only above the fold · the student, when he is not the title · «3 ученика» | full title, when, duration, for whom, status |

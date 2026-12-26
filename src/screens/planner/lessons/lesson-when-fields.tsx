@@ -7,6 +7,7 @@ import { useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { DateTimeField, TextField } from '@/ui';
 
+import { BusyNotice } from './busy-notice';
 import { DurationStepper } from './duration-stepper';
 import type { LessonWhen } from './new-lesson-logic';
 
@@ -21,7 +22,7 @@ export type LessonWhenFieldsProps = {
 /**
  * «Когда» of every kind of lesson (the site's `LessonWhenFields`, 93-sync-lessons §2.5.3): the date and time
  * — required, no past, the time picked by hand (owner 09.12.2026) — the duration and an optional title, always
- * in this order. The time is the device's own wall clock, never with a zone suffix.
+ * in this order; under the time, what the teacher already has then (`BusyNotice`). The time is the device's own wall clock, never with a zone suffix.
  */
 export function LessonWhenFields({ value, onChange, disabled = false, testID }: LessonWhenFieldsProps) {
   const styles = useStyles();
@@ -50,6 +51,7 @@ export function LessonWhenFields({ value, onChange, disabled = false, testID }: 
         disabled={disabled}
         testID={`${testID}-duration`}
       />
+      <BusyNotice startsAt={value.startsAt} durationMinutes={value.durationMinutes} testID={`${testID}-busy`} />
       <TextField
         label={t.titleLabel}
         // The site's «Необязательно. Иначе: …» is cut in a one-line field before its example auto-title.

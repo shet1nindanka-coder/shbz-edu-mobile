@@ -23,6 +23,7 @@ export type StatusOptionButtonProps = {
   size: 'lg' | 'md';
   basis: `${number}%`;
   disabled: boolean;
+  testID?: string;
   onPress: () => void;
 };
 
@@ -35,6 +36,7 @@ export function StatusOptionButton({
   size,
   basis,
   disabled,
+  testID,
   onPress,
 }: StatusOptionButtonProps) {
   const theme = useTheme();
@@ -66,6 +68,7 @@ export function StatusOptionButton({
         accessibilityState={{ checked: active, disabled }}
         disabled={disabled}
         onPress={onPress}
+        testID={testID}
         style={[styles.option, { backgroundColor: palette.bg, borderColor: palette.border }]}
       >
         <Text

@@ -44,7 +44,7 @@ const ROWS_COLLAPSED = 8;
  * mockups; texts: docs/design/glass-over-paper.md §1a): every solution photo — attached now and the batches
  * already checked (`photoGallery`; after a check the photos leave `assignment.photos`, error of 02.12.2026)
  * with the time of the last check; a row per number that waits for the teacher — the number, the AI's
- * verdict in a word and the three status marks — with the way to «Все номера»; and the check history. The
+ * verdict in a word and the three status marks — with the way to «Все номера» when not all of them are rows; and the check history. The
  * phone card and the tablet panel both render it. A verdict is taken from the freshest check that judged
  * the number: one check covers only its batch of photos.
  */
@@ -82,6 +82,10 @@ export function ReviewHomework({
   const [showAll, setShowAll] = useState(false);
   const listed = assignment.numbers.filter((number) => kept.includes(number.homeworkNumberId));
   const rows = showAll ? listed : listed.slice(0, ROWS_COLLAPSED);
+  // Rows the teacher has just marked stay listed (`kept`): the line is for a list with no rows. Not over photos that wait.
+  const nothing = listed.length === 0 && !photosWait(assignment.photoGallery);
+  // Every number is a row already: a way to all of them would lead to the same ones (`NumbersOverview` says it to a student so).
+  const complete = rows.length === assignment.numbers.length;
 
   return (
     <View style={styles.body}>
@@ -90,31 +94,34 @@ export function ReviewHomework({
       <RetryWaitLine seconds={waitSeconds} testID={`review-wait-${assignment.id}`} />
 
       <View>
-        <View style={styles.listHead}>
-          {/* Rows the teacher has just marked stay listed (`kept`): the line is for a list with no rows. Not over photos that wait. */}
-          {listed.length === 0 && !photosWait(assignment.photoGallery) ? (
-            <Text variant="small" color="textMuted" style={styles.listTitle} testID={`review-to-check-${assignment.id}`}>
-              {m.teacher.review.nothingToCheck}
-            </Text>
-          ) : (
-            <View />
-          )}
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel={m.common.numbers.all}
-            onPress={onOpenAll}
-            scaleTo={1}
-            hitSlop={{ top: theme.space.md, bottom: theme.space.md, left: theme.space.sm, right: theme.space.sm }}
-            pressedStyle={styles.pressed}
-            testID={`review-all-numbers-${assignment.id}`}
-            style={styles.all}
-          >
-            <Text variant="buttonSm" color="accentSolid">
-              {m.common.numbers.all}
-            </Text>
-            <Icon name="chevronRight" size={theme.sizes.icon.sm} color="accentSolid" />
-          </PressableScale>
-        </View>
+        {nothing || !complete ? (
+          <View style={styles.listHead}>
+            {nothing ? (
+              <Text variant="small" color="textMuted" style={styles.listTitle} testID={`review-to-check-${assignment.id}`}>
+                {m.teacher.review.nothingToCheck}
+              </Text>
+            ) : (
+              <View />
+            )}
+            {complete ? null : (
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel={m.common.numbers.all}
+                onPress={onOpenAll}
+                scaleTo={1}
+                hitSlop={{ top: theme.space.md, bottom: theme.space.md, left: theme.space.sm, right: theme.space.sm }}
+                pressedStyle={styles.pressed}
+                testID={`review-all-numbers-${assignment.id}`}
+                style={styles.all}
+              >
+                <Text variant="buttonSm" color="accentSolid">
+                  {m.common.numbers.all}
+                </Text>
+                <Icon name="chevronRight" size={theme.sizes.icon.sm} color="accentSolid" />
+              </PressableScale>
+            )}
+          </View>
+        ) : null}
         {rows.map((number, index) => (
           <ReviewNumberRow
             key={number.homeworkNumberId}

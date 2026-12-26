@@ -2,7 +2,7 @@
 // `lesson-form-fields.tsx`, `solo-lesson-compose-form.tsx`, `open-lesson-create-form.tsx`): the kind of the
 // lesson, the shared «Когда» fields, the mode of the tasks, the duration stepper, the student chooser's query
 // and the request bodies. No React, no RN imports — unit-tested in tests/planner-new-lesson.test.ts.
-import type { CreateLessonInput, CreateOpenLessonInput, LessonFormMember, LessonTargetQuery } from '@/api/types';
+import type { CreateLessonInput, CreateOpenLessonInput, LessonFormMember, LessonTargetQuery, ScheduleLessonDto } from '@/api/types';
 import { META_LIMITS } from '@/api/types/limits';
 import { pickerTimeMissing, pickerValueInPast } from '@/domain/datetime-picker-value';
 import { OPEN_LESSON_DEFAULT_CAPACITY, OPEN_LESSON_MAX_CAPACITY } from '@/domain/open-lesson';
@@ -82,6 +82,39 @@ export function lessonWhenPayload(when: LessonWhen, zone: DisplayZone = DEVICE_Z
     startsAt: instant ? instant.toISOString() : value,
     durationMinutes: clampDuration(when.durationMinutes),
   };
+}
+
+/** The time a form has picked, as instants; null until the start is complete. */
+export type LessonSlot = { from: number; to: number };
+
+export function lessonSlot(when: Pick<LessonWhen, 'startsAt' | 'durationMinutes'>, zone: DisplayZone = DEVICE_ZONE): LessonSlot | null {
+  const value = when.startsAt.trim();
+  if (!value || pickerTimeMissing(value)) return null;
+  const from = parseLocalDateTimeInput(value, zone)?.getTime();
+  return from === undefined ? null : { from, to: from + clampDuration(when.durationMinutes) * 60_000 };
+}
+
+/** When a lesson of the schedule ends by its duration. */
+export function lessonEndsAt(lesson: Pick<ScheduleLessonDto, 'startsAt' | 'durationMinutes'>): number {
+  return Date.parse(lesson.startsAt) + lesson.durationMinutes * 60_000;
+}
+
+/**
+ * The teacher's own lessons that take a part of the picked time, by their start: he is told, nothing is forbidden. A lesson
+ * that begins the minute another ends is no clash; a finished one, somebody else's and the one being moved do not count.
+ */
+export function overlappingLessons<T extends Pick<ScheduleLessonDto, 'id' | 'startsAt' | 'durationMinutes' | 'status' | 'canOpenBoard'>>(
+  slot: LessonSlot | null,
+  lessons: readonly T[],
+  exceptId?: string,
+): T[] {
+  if (!slot) return [];
+  return lessons
+    .filter(
+      (lesson) =>
+        lesson.canOpenBoard && lesson.status !== 'FINISHED' && lesson.id !== exceptId && Date.parse(lesson.startsAt) < slot.to && slot.from < lessonEndsAt(lesson),
+    )
+    .sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt));
 }
 
 // ───────────────────────────── solo: the tasks ─────────────────────────────

@@ -12,7 +12,7 @@ import { showStudentStarter } from '@/domain/student-starter';
 import { format, plural, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { useCurrentUser } from '@/providers';
-import { ShellAppBar, useStreakToday, useStudentStreak } from '@/screens/shell';
+import { ShellAppBar, useNewHomeworkIds, useStreakToday, useStudentStreak } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
@@ -25,6 +25,7 @@ import { countUpcomingOpenLessons, splitStudentSchedule } from './study/schedule
 import { ScheduleNextUp } from './study/schedule-next-up';
 import { StarterCard } from './study/starter-card';
 import { WeekCard } from './study/week-card';
+import { HomeworkStateCaption } from './work/homework-state-caption';
 
 /** The clock of the next-up card (site `TICK_MS`): «Перейти к занятию» appears without a refetch. */
 const TICK_MS = 20_000;
@@ -62,6 +63,7 @@ export function StudentHomeScreen() {
     queryKey: qk('studentStudy', 'getProgressTopics'),
     queryFn: ({ signal }) => api.studentStudy.getProgressTopics({ signal }),
   });
+  const newIds = useNewHomeworkIds();
   const streak = useStudentStreak();
   // The same day the streak is counted on everywhere in the shell.
   const streakToday = useStreakToday();
@@ -99,10 +101,10 @@ export function StudentHomeScreen() {
   const openLesson = () => navigation.open({ screen: 'student.lesson' });
   const openHomework = (item: DeadlineItem) => navigation.open({ screen: 'student.homework', assignmentId: item.assignmentId });
 
-  const nextUp = <ScheduleNextUp variant="lesson" lessons={own} now={now} onEnterLesson={openLesson} />;
+  const nextUp = <ScheduleNextUp variant="lesson" lessons={own} now={now} onEnterLesson={openLesson} onOpenLesson={(lesson) => navigation.open({ screen: 'student.deadlines', lesson: lesson.id })} />;
   const starterCard = (
     <StarterCard
-      openLessonCount={countUpcomingOpenLessons(lessons, now)}
+      openLessonCount={countUpcomingOpenLessons(lessons)}
       onOpenSchedule={() => navigation.open({ screen: 'student.deadlines' })}
       onOpenTheory={() => navigation.open({ screen: 'student.theory' })}
       testID="home-starter"
@@ -111,7 +113,13 @@ export function StudentHomeScreen() {
 
   const homeworkRows = (inset?: number) =>
     !upcoming ? null : upcoming.length === 0 ? (
-      <ListRow title={dict.student.upcoming.empty} inset={inset} testID="home-upcoming-empty" />
+      // «Пока нет назначенных ДЗ» is for one who has never had any; who has done them all is told so, as in «дз».
+      <ListRow
+        title={items?.length ? dict.student.submissions.allDone : dict.student.upcoming.empty}
+        titleLines={2}
+        inset={inset}
+        testID="home-upcoming-empty"
+      />
     ) : (
       upcoming.map((item, index) => {
         const done = item.status === 'DONE';
@@ -123,8 +131,11 @@ export function StudentHomeScreen() {
             ? dict.student.daysLeft.today
             : format(plural(locale, left.days, dict.student.daysLeft.forms), { n: left.days });
         const figure = format(m.common.numbers.doneOf, { done: item.solvedNumbers, total: item.totalNumbers });
+        const tone = caption.attention ? 'attention' : caption.urgent ? 'warning' : 'muted';
+        const isNew = newIds.has(item.assignmentId);
+        const spoken = isNew ? `${m.studentWork.list.isNew}, ${caption.text}` : caption.text;
         const label = [
-          format(m.studentWork.list.rowA11y, { title: item.label, caption: caption.text, done: figure }),
+          format(m.studentWork.list.rowA11y, { title: item.label, caption: spoken, done: figure }),
           leftText,
           item.mistakesNumbers > 0 ? format(dict.student.deadlineList.withMistakes, { n: item.mistakesNumbers }) : null,
         ]
@@ -137,7 +148,8 @@ export function StudentHomeScreen() {
             titleLines={3}
             subtitle={caption.text}
             // Overdue is red; a day or less left is the owner's warning yellow (94 R25).
-            subtitleTone={caption.attention ? 'attention' : caption.urgent ? 'warning' : 'muted'}
+            subtitleTone={tone}
+            subtitleNode={isNew ? <HomeworkStateCaption state={m.studentWork.list.isNew} deadline={caption.text} tone={tone} /> : undefined}
             meta={figure}
             divider={more !== null || index < upcoming.length - 1}
             inset={inset}

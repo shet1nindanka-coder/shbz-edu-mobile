@@ -5,8 +5,11 @@
 const ru = {
   // Overview (`teacher.home`): the nearest lesson, who needs attention, everybody's progress.
   home: {
-    openBoard: "Открыть доску",
-    openBoardOf: "Открыть доску: {title}, {when}",
+    // The student's word for the same page: «Открыть доску» led to a page that has another «Доска» on it.
+    openBoard: "Перейти к занятию",
+    openBoardOf: "Перейти к занятию: {title}, {when}",
+    // The running lesson: until when it goes («Идёт» alone says neither how much is left nor that it is the right one).
+    liveUntil: "Идёт до {time}"
   },
   // Students list (`teacher.students`): wording the site does not have, and touch wording for its "click" hints.
   students: {
@@ -14,6 +17,8 @@ const ru = {
     openCardOf: "Открыть карточку: {name}",
     copyHint: "Нажмите, чтобы скопировать",
     empty: "Учеников пока нет",
+    // A star taken off on «Избранные»: the row is a thumb's width from it, and it went without a word.
+    unstarred: "Убрали из избранных: {name}",
     // Short banners above the list / on the card: the site's two-sentence notices are cut.
     created: "Ученик добавлен",
     passwordChanged: "Пароль обновлён",
@@ -40,8 +45,8 @@ const ru = {
     // Titles of the PDF viewer: «ДЗ 1 · Тема · Задания» (the menu's own «Задания (PDF)» would say PDF twice).
     tasks: "Задания",
     answers: "Ответы",
-    // Spoken name of the red counter of a homework: «5 номеров ждут проверки».
-    toCheckForms: ["{n} номер ждёт проверки", "{n} номера ждут проверки", "{n} номеров ждут проверки"],
+    // The first row of «ДЗ» when the solutions that wait are not in a homework but on a lesson: it opens that lesson.
+    lessonWaits: "Номера с занятия ждут отметки",
     // A status group has no visible caption on a phone; this is its accessible name.
     statusAria: "Статус номера {n}",
     // The site's review tab hides the statement; on a phone it opens on demand under the number. Spoken
@@ -55,6 +60,12 @@ const ru = {
   },
   // Student card (`teacher.student.*`): chrome the site does not have.
   card: {
+    // The tab with the student's homework, by what it holds: «Проверка · 9» read as nine to check, and the tab said that there
+    // is nothing to check. Spoken it is still «Проверка ДЗ».
+    homeworkTab: "ДЗ",
+    homeworkTabCount: "ДЗ · {n}",
+    // Under the bar of a topic: the words of the bar's colours, then how many numbers there are.
+    countsOf: "{counts} · из {total}",
     expand: "Развернуть: {title}",
     collapse: "Свернуть: {title}",
     // «Открыть» repeats on every lesson card: its accessible name says which lesson.
@@ -64,7 +75,13 @@ const ru = {
     titleSheet: "Название ДЗ",
     // The pencil button is lit once a title is typed: its accessible name carries the title.
     titleSheetOf: "Название ДЗ: {title}",
-    noNumbers: "Нет номеров"
+    noNumbers: "Нет номеров",
+    // The answer to «Выдать», over the emptied form: how much and until when — the teacher checks that he issued the right thing.
+    issuedForms: ["ДЗ выдано: {n} номер, до {when}", "ДЗ выдано: {n} номера, до {when}", "ДЗ выдано: {n} номеров, до {when}"],
+    // The numbers that cannot be issued again, folded under those that can.
+    counted: "Уже засчитаны ({n})",
+    allCounted: "Все номера темы уже засчитаны",
+    drafts: "Черновики ДЗ ({n})"
   },
   // Texts the MOCK writes in place of the model (the AI summary of «Об ученике», the result of an AI edit).
   // The gendered sentences follow `guessNameGender` like the site's prompt (`studentGender`): `unknown` is
@@ -98,13 +115,15 @@ const ru = {
 
 const en: typeof ru = {
   home: {
-    openBoard: "Open the board",
-    openBoardOf: "Open the board: {title}, {when}",
+    openBoard: "Go to the lesson",
+    openBoardOf: "Go to the lesson: {title}, {when}",
+    liveUntil: "In progress until {time}"
   },
   students: {
     openCardOf: "Open the card: {name}",
     copyHint: "Tap to copy",
     empty: "No students yet",
+    unstarred: "Removed from favourites: {name}",
     created: "Student added",
     passwordChanged: "Password updated",
     passwordOnce: "The password is shown only now"
@@ -121,7 +140,7 @@ const en: typeof ru = {
     nothingToCheck: "Nothing to check",
     tasks: "Tasks",
     answers: "Answers",
-    toCheckForms: ["{n} problem to check", "{n} problems to check"],
+    lessonWaits: "Lesson problems to mark",
     statusAria: "Status of problem {n}",
     noCondition: "No statement has been added for this problem.",
     noAnswer: "No answer has been added for this problem.",
@@ -130,6 +149,9 @@ const en: typeof ru = {
     historyOf: "Status history of problem {n}",
   },
   card: {
+    homeworkTab: "Homework",
+    homeworkTabCount: "Homework · {n}",
+    countsOf: "{counts} · of {total}",
     expand: "Expand: {title}",
     collapse: "Collapse: {title}",
     openLessonOf: "Open lesson: {title}, {meta}"
@@ -137,7 +159,11 @@ const en: typeof ru = {
   assign: {
     titleSheet: "Homework title",
     titleSheetOf: "Homework title: {title}",
-    noNumbers: "No problems"
+    noNumbers: "No problems",
+    issuedForms: ["Homework issued: {n} problem, due {when}", "Homework issued: {n} problems, due {when}"],
+    counted: "Already counted ({n})",
+    allCounted: "Every problem of the topic is counted",
+    drafts: "Homework drafts ({n})"
   },
   portraitScript: {
     topics: "{name} is working on: {topics}.",

@@ -17,6 +17,7 @@ import {
   joinAnswer,
   homeworkTitles,
   leadersLabel,
+  marksAreOld,
   lessonHeaderLine,
   lessonTimeFact,
   nextLessonLine,
@@ -74,6 +75,16 @@ describe("homework detail", () => {
     assert.equal(homeworkHint(false), "status");
   });
 
+  // Кирилл, 26.12.2026: a homework nobody has touched was red the moment it was set.
+  it("marks from before the homework say so until something is handed in", () => {
+    const fresh = { numbers: [{ status: "RED" as const }, { status: null }], latestCheck: null, photoGallery: { total: 0 } };
+    assert.equal(marksAreOld(fresh), true);
+    assert.equal(marksAreOld({ ...fresh, numbers: [{ status: "GREEN" }] }), true);
+    assert.equal(marksAreOld({ ...fresh, numbers: [{ status: null }] }), false);
+    assert.equal(marksAreOld({ ...fresh, latestCheck: {} }), false);
+    assert.equal(marksAreOld({ ...fresh, photoGallery: { total: 2 } }), false);
+  });
+
   it("orders numbers main topic first, then by appearance", () => {
     assert.deepEqual(
       numbersByTopic("t1", numbers).map((number) => number.homeworkNumberId),
@@ -89,8 +100,8 @@ describe("homework detail", () => {
 
   it("theory topics: only those with a file, main first", () => {
     assert.deepEqual(theoryTopics("t1", numbers), [
-      { topicId: "t1", topicTitle: "Квадратные функции" },
-      { topicId: "t2", topicTitle: "Производная" },
+      { topicId: "t1", topicTitle: "Квадратные функции", file },
+      { topicId: "t2", topicTitle: "Производная", file },
     ]);
     assert.deepEqual(theoryTopics("t3", numbers.slice(3)), []);
   });

@@ -7,22 +7,32 @@ import { DetailAppBar } from '@/screens/shell';
 import { useTheme } from '@/theme';
 import { Screen, Text } from '@/ui';
 
+import { StudentHomeworksScreen } from './StudentHomeworksScreen';
 import { HomeworkDetail } from './work/homework-detail';
 
 /** Route params of `student.homework` (docs/spec/00-unified-contract.md §3; `ScreenParams` in src/navigation/routes.ts). */
 export type StudentHomeworkScreenProps = ScreenParams['student.homework'];
 
 /**
- * `student.homework` — one homework as a pushed screen of the «дз» section (a phone; a tablet shows the
- * same `HomeworkDetail` in the right panel of the list, and this screen when it is opened by a link).
+ * `student.homework` — one homework: a pushed screen of the «дз» section on a phone. On a tablet a link — a deadline of the
+ * calendar, the bell — shows what the section itself does: the list with this homework picked in it, not a narrow page.
  */
-export function StudentHomeworkScreen({ assignmentId }: StudentHomeworkScreenProps) {
-  const { m } = useI18n();
+export function StudentHomeworkScreen(props: StudentHomeworkScreenProps) {
   const theme = useTheme();
+  return theme.tablet ? <StudentHomeworksScreen homework={props} /> : <HomeworkPage {...props} />;
+}
+
+function HomeworkPage({ assignmentId, checked, number }: StudentHomeworkScreenProps) {
+  const { m } = useI18n();
   const scrollRef = useRef<ScrollViewInstance>(null);
   return (
-    <HomeworkDetail assignmentId={assignmentId} onScrollToTop={() => scrollRef.current?.scrollTo({ y: 0, animated: true })}>
-      {({ title, subtitle, longTitle, action, body, refreshing, refresh }) => (
+    <HomeworkDetail
+      assignmentId={assignmentId}
+      checked={checked}
+      initialNumber={number}
+      onScrollToTop={() => scrollRef.current?.scrollTo({ y: 0, animated: true })}
+    >
+      {({ title, subtitle, longTitle, action, body, footer, refreshing, refresh }) => (
         <Screen
           testID="student-homework-screen"
           header={
@@ -32,7 +42,7 @@ export function StudentHomeworkScreen({ assignmentId }: StudentHomeworkScreenPro
               // whole. The header's own three lines cut the second topic.
               titleNode={
                 longTitle ? (
-                  <Text variant={theme.tablet ? 'loginTitle' : 'pageTitleRow'} accessibilityRole="header">
+                  <Text variant="pageTitleRow" accessibilityRole="header">
                     {title}
                   </Text>
                 ) : undefined
@@ -42,6 +52,7 @@ export function StudentHomeworkScreen({ assignmentId }: StudentHomeworkScreenPro
               right={action}
             />
           }
+          footer={footer ?? undefined}
           scrollRef={scrollRef}
           refreshing={refreshing}
           onRefresh={refresh}

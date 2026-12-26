@@ -61,6 +61,7 @@ export function ReviewAssignmentPanel({ assignment, folded, now, aiEditAvailable
         pdf={pdf}
         onCancel={onCancel}
         inline
+        explained
       />
       <HomeworkAiEditStatus aiEdit={aiEdit} testID={`review-ai-edit-status-${assignment.id}`} />
       <ReviewHomework assignment={assignment} now={now} {...review} />

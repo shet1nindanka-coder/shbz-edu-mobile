@@ -391,7 +391,7 @@ test("draftDeadlineCaption: the deadline in short words; red only while a passed
   const draft = (deadlineAt: string | null, issuedCount: number, participantsCount = 3) => ({ deadlineAt, issuedCount, participantsCount });
 
   assert.deepEqual(draftDeadlineCaption(draft("2026-11-20T17:00:00.000Z", 0), now, "ru", copy, MSK), { text: "до пятницы", attention: false, urgent: false });
-  assert.deepEqual(draftDeadlineCaption(draft("2026-11-19T17:00:00.000Z", 3), now, "ru", copy, MSK), { text: "завтра, 20:00", attention: false, urgent: true });
+  assert.deepEqual(draftDeadlineCaption(draft("2026-11-19T17:00:00.000Z", 3), now, "ru", copy, MSK), { text: "завтра до 20:00", attention: false, urgent: true });
   assert.deepEqual(draftDeadlineCaption(draft(null, 0), now, "ru", copy, MSK), { text: "без срока", attention: false, urgent: false });
   // Passed, and somebody still has no homework: the sets cannot be issued any more.
   assert.deepEqual(draftDeadlineCaption(draft("2026-11-16T17:00:00.000Z", 1), now, "ru", copy, MSK), { text: "просрочено 2 дня", attention: true, urgent: false });

@@ -13,10 +13,10 @@
  *
  * Screens never build paths themselves and never import `expo-router` for navigation.
  */
-import { router, useIsFocused, useNavigationContainerRef, useSegments, type Href } from 'expo-router';
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { router, useIsFocused, useNavigationContainerRef, useRoute, useSegments, type Href } from 'expo-router';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import type { NavTarget, UserRole } from '@/api/types';
+import type { NavTarget, ScreenId, UserRole } from '@/api/types';
 import { useRole } from '@/providers/session-provider';
 
 import {
@@ -33,6 +33,7 @@ import {
   type AppLink,
   type FileViewerFile,
 } from './routes';
+import { openedFrom } from './opened-from';
 import { normalizeRootStack, overlaysAboveTree, type RootStackState } from './root-stack';
 import { paramsForSameScreen, topScreenOf, type TopScreen } from './same-screen';
 import { tabsForRole } from './tabs';
@@ -61,6 +62,12 @@ let treeUnseen = false;
 
 /** A detail that lies over a page of a tab nobody has opened yet: it is pushed once the tab's stack exists (`pushDetail`). */
 let waitingDetail: { root: AppHref; role: UserRole; href: AppHref } | null = null;
+
+/**
+ * The last way to a screen was `replace` (the next page of a student's card, the lesson in place of its form): it is drawn before
+ * the state says so, and `useOpenedFrom` must not take the screen that goes for the one underneath.
+ */
+let replacing = false;
 
 /** The part of a navigation state that `tabIsAboveItsRoot` reads. */
 type NavState = { key?: string; type?: string; index?: number; routes?: readonly { key?: string; name: string; state?: NavState }[] };
@@ -314,6 +321,7 @@ export function navigateTo(link: AppLink, role: UserRole): boolean {
   if (!plan) return false;
   const position = positionOf(currentSegments);
   waitingDetail = null;
+  replacing = false;
 
   switch (plan.kind) {
     case 'tab': {
@@ -439,6 +447,35 @@ export function useScreenFocused(): boolean {
   return useIsFocused();
 }
 
+/**
+ * The page of a tab this pushed screen lies directly on — the schedule, the overview, «Звонки» — for a back link that names
+ * it; null when another pushed screen or nothing is under it (then the link is «Назад»). Found once: what is under a screen
+ * does not change while it is there.
+ */
+export function useOpenedFrom(): ScreenId | null {
+  const role = useRole();
+  const { key } = useRoute();
+  const container = useNavigationContainerRef();
+  const [found, setFound] = useState(() => (role === null ? { page: null, settled: true } : openedFrom(currentRootStack(), role, key, replacing)));
+  const { settled } = found;
+  useEffect(() => {
+    // The first answer is given before the navigators commit the state with this screen in it; the true one is there as soon as
+    // their effects have run. The event alone is not enough: it may have come before this screen was drawn.
+    if (settled || role === null) return;
+    const ask = () => {
+      const next = openedFrom(currentRootStack(), role, key);
+      if (next.settled) setFound(next);
+    };
+    const timer = setTimeout(ask, 0);
+    const unsubscribe = container.addListener('state', ask);
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [container, key, role, settled]);
+  return found.page;
+}
+
 /** Navigation helpers bound to the current role. */
 export function useAppNavigation(): AppNavigation {
   const role = useRole();
@@ -458,8 +495,16 @@ export function useAppNavigation(): AppNavigation {
     return {
       canOpen: (link) => role !== null && canOpen(link, role),
       open: (link) => role !== null && navigateTo(link, role),
-      push: (link) => withHref(link, (href) => router.push(href)),
-      replace: (link) => withHref(link, (href) => router.replace(href)),
+      push: (link) =>
+        withHref(link, (href) => {
+          replacing = false;
+          router.push(href);
+        }),
+      replace: (link) =>
+        withHref(link, (href) => {
+          replacing = true;
+          router.replace(href);
+        }),
       back: () => {
         if (router.canGoBack()) router.back();
         else goHome();

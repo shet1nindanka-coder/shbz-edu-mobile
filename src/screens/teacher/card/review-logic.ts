@@ -27,6 +27,32 @@ export function photosWait(gallery: Pick<HomeworkPhotoGallery, 'pending' | 'revi
   return gallery.pending.length > 0 && gallery.reviewedAt === null;
 }
 
+/**
+ * What of a homework really waits for the teacher: the numbers the AI could not judge and nobody has marked, and attached
+ * photos nobody has looked at. A red number alone is no reason — the student is at work on it. The overview counts the same.
+ */
+export function homeworkWaits(assignment: Pick<TeacherHomeworkAssignment, 'numbers' | 'checks'> & { photoGallery: Pick<HomeworkPhotoGallery, 'pending' | 'reviewedAt'> }): {
+  numbers: number;
+  photos: boolean;
+} {
+  const verdicts = freshestVerdicts(assignment.checks);
+  return {
+    numbers: assignment.numbers.filter((number) => number.status === null && verdicts.get(number.number)?.verdict === 'UNCERTAIN').length,
+    photos: photosWait(assignment.photoGallery),
+  };
+}
+
+const VERDICT_STATUS: Record<SolutionVerdict, HomeworkNumberStatus | null> = { CORRECT: 'GREEN', INCORRECT: 'RED', UNCERTAIN: null };
+
+/**
+ * Whose word stands beside a number: the AI's while its verdict is all there is — a verdict sets the colour itself — and the
+ * teacher's, the status, once the two differ. Null — nobody has said anything.
+ */
+export function numberWord(status: HomeworkNumberStatus | null, verdict: SolutionVerdict | null): 'ai' | 'teacher' | null {
+  if (status === null || (verdict !== null && VERDICT_STATUS[verdict] === status)) return verdict === null ? null : 'ai';
+  return 'teacher';
+}
+
 type Counted = Pick<TeacherHomeworkAssignment, 'totalNumbers' | 'solvedCount'>;
 
 /** Completed ⇔ the homework has numbers and every one of them is green or yellow. */
