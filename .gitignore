@@ -44,3 +44,4 @@ example
 
 # the visual check: web build, screenshots, report
 /.visual
+/.people
